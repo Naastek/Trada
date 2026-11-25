@@ -76,6 +76,7 @@ async function writeRelease(root, releaseCommit) {
     ...['verify-candidate-source.mjs', 'folio-runtime-fence.mjs', 'folio-read-model-cutover.mjs', 'public-static-files.mjs'].map(file => readFile(path.join('trada/tooling/scripts/ops', file)).then(contents => writeFile(path.join(root, 'trada/tooling/scripts/ops', file), contents))),
     readFile(runtime).then((contents) => writeFile(path.join(root, 'trada', 'tooling', 'scripts', 'ops', 'app-release-runtime.mjs'), contents)),
     readFile('trada/tooling/scripts/verification-dependencies.mjs').then(contents=>writeFile(path.join(root,'trada/tooling/scripts/verification-dependencies.mjs'),contents)),
+    readFile('trada/tooling/scripts/path-ownership.mjs').then(contents=>writeFile(path.join(root,'trada/tooling/scripts/path-ownership.mjs'),contents)),
     readFile('trada/tooling/scripts/ops/release-dependency-context.mjs').then(contents=>writeFile(path.join(root,'trada/tooling/scripts/ops/release-dependency-context.mjs'),contents)),
     readFile(appPlan).then((contents) => writeFile(path.join(root, 'trada', 'tooling', 'scripts', 'ops', 'app-release-plan.mjs'), contents)),
     readFile(frontendPlan).then((contents) => writeFile(path.join(root, 'trada', 'tooling', 'scripts', 'ops', 'frontend-release-plan.mjs'), contents)),

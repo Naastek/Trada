@@ -386,11 +386,13 @@ backup_trada() {
   node "$helper" sqlite --source /var/lib/label/label.sqlite --destination "$stage/label.sqlite" --database-identity label --required-table label_user_templates >/dev/null
   node "$helper" sqlite --source /var/lib/buttercheck/buttercheck-permissions.sqlite --destination "$stage/buttercheck.sqlite" --database-identity buttercheck --required-table buttercheck_capability_overrides >/dev/null
 
-  # Policy v5: single consistent snapshot of unified Core PostgreSQL (folio + stoka + richer schemas)
+  # Policy v5: single consistent snapshot of unified Core PostgreSQL (folio + stoka + richer schemas).
+  # Reuse the single consistent pg_dump produced by richer/scripts/backup-production.sh so
+  # richer-postgres-1 is dumped once per daily run instead of twice.
   local core_pg_container="${TRADA_CORE_PG_CONTAINER:-richer-postgres-1}"
-  local core_pg_user="${TRADA_CORE_PG_USER:-richer_app}"
-  local core_pg_db="${TRADA_CORE_PG_DB:-richer}"
-  docker exec "$core_pg_container" pg_dump --format=custom --compress=6 --no-owner --no-privileges --serializable-deferrable -U "$core_pg_user" -d "$core_pg_db" > "$stage/core.dump"
+  bash "$richer_script" /etc/richer/richer.env "$richer_component" >/dev/null
+  verify_richer_daily "$richer_component" || fail 'new Trada Richer component failed validation'
+  cp -- "$richer_component/database.dump" "$stage/core.dump"
   chmod 600 "$stage/core.dump"
   docker exec -i "$core_pg_container" pg_restore --list < "$stage/core.dump" >/dev/null
 
@@ -412,8 +414,6 @@ backup_trada() {
   # Expenses 只保留 SQLite 文字记录及归属；不复制业务上传原件。
   chmod 600 "$stage/seal-files.tar.gz"
 
-  bash "$richer_script" /etc/richer/richer.env "$richer_component" >/dev/null
-  verify_richer_daily "$richer_component" || fail 'new Trada Richer component failed validation'
   mv -- "$richer_component" "$stage/$richer_component_name"
   rm -- "$richer_parent/.owner"
   rmdir -- "$richer_parent"

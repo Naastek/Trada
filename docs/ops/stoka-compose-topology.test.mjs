@@ -5,8 +5,11 @@ import assert from 'node:assert/strict'
 
 const compose = readFileSync(new URL('../../backend/apps/stoka/docker-compose.yml', import.meta.url), 'utf8')
 
-test('stoka passes the Folio consumer address into its isolated container', () => {
-  assert.match(compose, /FOLIO_API_BASE_URL:\s+\$\{FOLIO_API_BASE_URL:-\}/)
+test('stoka connects to Core PG via CORE_DATABASE_URL, stoka schema, and richer_default network', () => {
+  assert.match(compose, /DATABASE_URL:\s+\$\{CORE_DATABASE_URL:-\$\{DATABASE_URL:\?DATABASE_URL or CORE_DATABASE_URL is required\}\}/)
+  assert.match(compose, /STOKA_DB_SCHEMA:\s+\$\{STOKA_DB_SCHEMA:-stoka\}/)
+  assert.match(compose, /name:\s+\$\{TRADA_CORE_PG_NETWORK:-richer_default\}/)
+  assert.doesNotMatch(compose, /^\s+postgres:\s*$/m)
 })
 const dockerfile = readFileSync(new URL('../../backend/apps/stoka/Dockerfile', import.meta.url), 'utf8')
 const envExample = readFileSync(new URL('../../backend/apps/stoka/.env.example', import.meta.url), 'utf8')

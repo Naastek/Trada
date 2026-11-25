@@ -163,7 +163,10 @@ verify_trada_daily() {
   local directory="$1"
   [[ -d "$directory" && ! -L "$directory" ]] || return 1
   local name="${directory##*/}" richer_component backup_date policy
-  if [[ "$name" =~ ^daily-([0-9]{8})-v4(-r([2-9]|[1-9][0-9]+))?$ ]]; then
+  if [[ "$name" =~ ^daily-([0-9]{8})-v5(-r([2-9]|[1-9][0-9]+))?$ ]]; then
+    backup_date="${BASH_REMATCH[1]}"
+    policy=v5
+  elif [[ "$name" =~ ^daily-([0-9]{8})-v4(-r([2-9]|[1-9][0-9]+))?$ ]]; then
     backup_date="${BASH_REMATCH[1]}"
     policy=v4
   elif [[ "$name" =~ ^daily-([0-9]{8})$ ]]; then
@@ -175,7 +178,7 @@ verify_trada_daily() {
   richer_component="$directory/trada-richer-daily-$backup_date"
   [[ -d "$richer_component" && ! -L "$richer_component" ]] || return 1
   (cd "$directory" && sha256sum --check --strict --status SHA256SUMS) || return 1
-  if [[ "$policy" == v4 ]]; then
+  if [[ "$policy" == v5 || "$policy" == v4 ]]; then
     node "$verifier" daily-trada "$directory" >/dev/null || return 1
   elif grep -qx 'policy_version=3' "$directory/metadata.env"; then
     grep -qx 'components=passauth,formdesk,seal,expenses,calculator,folio,label,stoka-postgresql,richer-postgresql,richer-attachments' "$directory/metadata.env" || return 1
@@ -200,7 +203,12 @@ verify_trada_daily() {
     expected_tree="$(printf '%s\n' SHA256SUMS "trada-richer-daily-$backup_date" "$expected" | LC_ALL=C sort)" || return 1
     [[ "$actual_tree" == "$expected_tree" ]] || return 1
   fi
-  docker exec -i richer-postgres-1 pg_restore --list < "$directory/stoka.dump" >/dev/null || return 1
+  if [[ "$policy" == v5 ]]; then
+    docker exec -i richer-postgres-1 pg_restore --list < "$directory/core.dump" >/dev/null || return 1
+    tar --list --gzip --file "$directory/folio-attachments.tar.gz" >/dev/null || return 1
+  else
+    docker exec -i richer-postgres-1 pg_restore --list < "$directory/stoka.dump" >/dev/null || return 1
+  fi
   tar --list --gzip --file "$directory/seal-files.tar.gz" >/dev/null || return 1
   if ! grep -qx 'expenses_attachments=excluded' "$directory/metadata.env"; then
     tar --list --gzip --file "$directory/expenses-uploads.tar.gz" >/dev/null || return 1

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { readFileSync, realpathSync } from 'node:fs'
 import path from 'node:path'
+import { ALL_SHARED_WORKSPACES } from '../path-ownership.mjs'
 
 function checkedJson(bytes, entry) {
   const blob=createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex')
@@ -26,7 +27,7 @@ function matchingJson(roots, sourcePath, inventory, savedSources = {}) {
 }
 
 function workspacePaths(manifest) {
-  return [...new Set([...manifest.apps.flatMap(app=>[app.frontend.workspace,app.backend.workspace]),'packages/formdesk-domain','packages/document-text','trada/design-system'])]
+  return [...new Set([...manifest.apps.flatMap(app=>[app.frontend.workspace,app.backend.workspace]),...ALL_SHARED_WORKSPACES])]
 }
 
 export function validateReleaseDependencySources(inventory,sources) {

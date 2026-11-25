@@ -23,6 +23,7 @@ import {
   pathEntryExistsNoFollow,
   readPrivateRegularFileStable,
   securePrivateDirectory,
+  verifyFolioPostgresPlainDumpFile,
   verifyStokaPostgresPlainDumpFile,
   withStablePrivateRegularFile,
   writeBackupIntegrityManifest,
@@ -413,6 +414,18 @@ export function createDeploymentBackupManifest(directory, operation, {
 
   const artifacts = {}
   for (const [databaseIdentity, spec] of Object.entries(SQLITE_SPECS)) {
+    if (databaseIdentity === 'folio') {
+      const folioSqlPath = path.join(directory, 'folio.sql')
+      if (existsSync(folioSqlPath)) {
+        withStablePrivateRegularFile(
+          folioSqlPath,
+          ({ descriptor }) => fsyncSync(descriptor),
+          { label: 'folio.sql deployment backup' },
+        )
+        artifacts.folio = verifyFolioPostgresPlainDumpFile(folioSqlPath)
+        continue
+      }
+    }
     const filePath = path.join(directory, spec.filename)
     if (optionalIdentities.has(databaseIdentity) && !existsSync(filePath)) {
       continue
@@ -541,6 +554,18 @@ export function createAppDeploymentBackupManifest(directory, operation, apps, {
   const artifacts = {}
   for (const [databaseIdentity, spec] of Object.entries(SQLITE_SPECS)) {
     if (!selected.has(databaseIdentity)) continue
+    if (databaseIdentity === 'folio') {
+      const folioSqlPath = path.join(directory, 'folio.sql')
+      if (existsSync(folioSqlPath)) {
+        withStablePrivateRegularFile(
+          folioSqlPath,
+          ({ descriptor }) => fsyncSync(descriptor),
+          { label: 'folio.sql app deployment backup' },
+        )
+        artifacts.folio = verifyFolioPostgresPlainDumpFile(folioSqlPath)
+        continue
+      }
+    }
     const filePath = path.join(directory, spec.filename)
     artifacts[databaseIdentity] = {
       ...verifySqliteBackupFile(filePath, databaseIdentity, spec.requiredTable),

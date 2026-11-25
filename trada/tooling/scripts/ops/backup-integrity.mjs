@@ -242,6 +242,13 @@ export const STOKA_POSTGRES_BACKUP_IDENTITY = Object.freeze({
   source: 'stoka-postgres',
 })
 
+export const FOLIO_POSTGRES_BACKUP_IDENTITY = Object.freeze({
+  databaseIdentity: 'folio',
+  format: 'postgresql-plain',
+  schemaIdentity: 'folio-core-pg-v1',
+  source: 'folio-postgres',
+})
+
 export const STOKA_CRITICAL_TABLES = Object.freeze([
   'users',
   'customers',
@@ -337,6 +344,45 @@ export function verifyStokaPostgresPlainDumpFile(filePath) {
   return {
     ...verifyStokaPostgresPlainDump(
       readPrivateRegularFileStable(filePath, { label: 'stoka.sql backup' }),
+    ),
+    path: filePath,
+  }
+}
+
+export function verifyFolioPostgresPlainDump(contentsInput) {
+  const contents = Buffer.isBuffer(contentsInput) ? contentsInput : Buffer.from(String(contentsInput))
+  const sql = contents.toString('utf8')
+
+  if (!/^-- PostgreSQL database dump\s*$/m.test(sql)) {
+    throw new Error('folio.sql backup is missing the PostgreSQL dump header')
+  }
+  const dumpedFromVersion = /^-- Dumped from database version\s+([^\n]+)$/m.exec(sql)?.[1]?.trim()
+  if (!dumpedFromVersion) {
+    throw new Error('folio.sql backup is missing the source database version identity')
+  }
+  const pgDumpVersion = /^-- Dumped by pg_dump version\s+([^\n]+)$/m.exec(sql)?.[1]?.trim()
+  if (!pgDumpVersion) {
+    throw new Error('folio.sql backup is missing the pg_dump version identity')
+  }
+  if (!/^CREATE TABLE folio\.records\s*\(/m.test(sql)) {
+    throw new Error('folio.sql backup is missing the folio.records schema marker')
+  }
+  if (!/^-- PostgreSQL database dump complete\s*$/m.test(sql)) {
+    throw new Error('folio.sql backup is truncated or missing the completion footer')
+  }
+  return {
+    ...FOLIO_POSTGRES_BACKUP_IDENTITY,
+    dumpedFromVersion,
+    pgDumpVersion,
+    sha256: sha256Buffer(contents),
+    sizeBytes: contents.length,
+  }
+}
+
+export function verifyFolioPostgresPlainDumpFile(filePath) {
+  return {
+    ...verifyFolioPostgresPlainDump(
+      readPrivateRegularFileStable(filePath, { label: 'folio.sql backup' }),
     ),
     path: filePath,
   }

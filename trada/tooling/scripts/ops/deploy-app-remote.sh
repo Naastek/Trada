@@ -31,7 +31,12 @@ record_full_backend_baseline() {
 app_compose() {
   local app="$1" root="$2" image="$3"; shift 3
   if [[ "$app" == stoka ]]; then
-    sudo env STOKA_STATIC_PARENT="$stoka_static_parent" docker compose -p "$stoka_project" --env-file "$stoka_env_file" -f "$root/backend/apps/stoka/docker-compose.yml" -f "$release_root/docs/ops/postgres-logging.override.yml" "$@"
+    local compose_file="$root/backend/apps/stoka/docker-compose.yml"
+    local -a compose_args=(-p "$stoka_project" --env-file "$stoka_env_file" -f "$compose_file")
+    if [[ -r "$compose_file" ]] && grep -Eq '^[[:space:]]+postgres:[[:space:]]*$' "$compose_file"; then
+      compose_args+=(-f "$release_root/docs/ops/postgres-logging.override.yml")
+    fi
+    sudo env STOKA_STATIC_PARENT="$stoka_static_parent" docker compose "${compose_args[@]}" "$@"
   else
     sudo env RICHER_APP_IMAGE="$image" docker compose -p "$richer_project" --env-file "$richer_env_file" -f "$root/backend/apps/richer/docker-compose.yml" -f "$release_root/docs/ops/postgres-logging.override.yml" "$@"
   fi
@@ -236,15 +241,26 @@ APP_PREBUILT_REQUEST
   for app in "${app_backend_keys[@]}"; do
     case "$app" in
       stoka)
-        (umask 077; app_guarded app_compose stoka "$release_root" "$stoka_stable_image" exec -T postgres pg_dump --format=p --clean --if-exists --no-owner --no-privileges --serializable-deferrable -U stoka -d stoka > "$deployment_backup_stage/stoka.sql")
+        if [[ ! -r "$release_root/backend/apps/stoka/docker-compose.yml" ]] || grep -Eq '^[[:space:]]+postgres:[[:space:]]*$' "$release_root/backend/apps/stoka/docker-compose.yml"; then
+          (umask 077; app_guarded app_compose stoka "$release_root" "$stoka_stable_image" exec -T postgres pg_dump --format=p --clean --if-exists --no-owner --no-privileges --serializable-deferrable -U stoka -d stoka > "$deployment_backup_stage/stoka.sql")
+        else
+          (umask 077; app_guarded app_compose richer "$release_root" "${richer_stable_image:-trada-richer-app:latest}" exec -T postgres sh -c 'pg_dump --format=p --clean --if-exists --no-owner --no-privileges --serializable-deferrable -n stoka -U "${POSTGRES_USER:-richer_app}" -d "${POSTGRES_DB:-richer}"' > "$deployment_backup_stage/stoka.sql")
+        fi
         ;;
       richer)
         richer_backup="$richer_backup_dir/deploy-$release_id"
         app_guarded sudo bash "$release_root/backend/apps/richer/scripts/backup-production.sh" "$richer_env_file" "$richer_backup"
         ;;
+      folio)
+        if [[ -e "$folio_sqlite_path" ]]; then
+          app_guarded node "$release_root/trada/tooling/scripts/ops/create-deploy-backups.mjs" sqlite --source "$folio_sqlite_path" --destination "$deployment_backup_stage/folio.sqlite" --database-identity folio --required-table folio_records
+        else
+          (umask 077; app_guarded app_compose richer "$release_root" "${richer_stable_image:-trada-richer-app:latest}" exec -T postgres sh -c 'pg_dump --format=p --clean --if-exists --no-owner --no-privileges --serializable-deferrable -n folio -U "${POSTGRES_USER:-richer_app}" -d "${POSTGRES_DB:-richer}"' > "$deployment_backup_stage/folio.sql")
+        fi
+        ;;
       *)
         source_variable="${app}_sqlite_path"
-        case "$app" in formdesk) table=users ;; seal) table=seal_cases ;; expenses) table=custom_rule_categories ;; calculator) table=calculator_saved_calculations ;; buttercheck) table=buttercheck_capability_overrides ;; folio) table=folio_records ;; label) table=label_user_templates ;; esac
+        case "$app" in formdesk) table=users ;; seal) table=seal_cases ;; expenses) table=custom_rule_categories ;; calculator) table=calculator_saved_calculations ;; buttercheck) table=buttercheck_capability_overrides ;; label) table=label_user_templates ;; esac
         app_guarded node "$release_root/trada/tooling/scripts/ops/create-deploy-backups.mjs" sqlite --source "${!source_variable}" --destination "$deployment_backup_stage/$app.sqlite" --database-identity "$app" --required-table "$table"
         ;;
     esac

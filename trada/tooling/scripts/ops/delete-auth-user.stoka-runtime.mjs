@@ -1,6 +1,27 @@
+import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { pseudonymizedAuthUserId } from './delete-auth-user.stoka-sql.mjs'
+
+export function stokaComposeHasPostgres(composeDir) {
+  if (!composeDir) return true
+  const composeFile = path.join(composeDir, 'docker-compose.yml')
+  if (!existsSync(composeFile)) return true
+  return /^\s+postgres:\s*$/m.test(readFileSync(composeFile, 'utf8'))
+}
+
+export function resolveStokaPostgresTarget({ composeDir, envFile, dbUser, dbName, corePgComposeDir, corePgEnvFile }) {
+  if (stokaComposeHasPostgres(composeDir)) {
+    return { corePg: false, composeDir, envFile, dbUser, dbName }
+  }
+  return {
+    corePg: true,
+    composeDir: corePgComposeDir ?? path.resolve(composeDir, '../richer'),
+    envFile: corePgEnvFile ?? (envFile === '.env' ? '.env' : envFile),
+    dbUser: dbUser === 'stoka' ? 'richer_app' : dbUser,
+    dbName: dbName === 'stoka' ? 'richer' : dbName,
+  }
+}
 
 function parseKeyValueRows(output) {
   const result = {}
@@ -52,22 +73,26 @@ export function runStokaPsql({
   envFile,
   dbUser,
   dbName,
+  corePgComposeDir,
+  corePgEnvFile,
   useSudo,
   spawnCommand,
 }) {
+  const target = resolveStokaPostgresTarget({ composeDir, envFile, dbUser, dbName, corePgComposeDir, corePgEnvFile })
+  const effectiveSql = target.corePg ? `SET search_path = stoka, public;\n${sql}` : sql
   const dockerArgs = [
     'docker',
     'compose',
     '--env-file',
-    envFile,
+    target.envFile,
     'exec',
     '-T',
     'postgres',
     'psql',
     '-U',
-    dbUser,
+    target.dbUser,
     '-d',
-    dbName,
+    target.dbName,
     '-v',
     'ON_ERROR_STOP=1',
     '-v',
@@ -78,12 +103,12 @@ export function runStokaPsql({
     '-F',
     '\t',
     '-c',
-    sql,
+    effectiveSql,
   ]
   const command = useSudo ? 'sudo' : dockerArgs.shift()
   const args = useSudo ? dockerArgs : dockerArgs
   const result = runCommand(command, args, {
-    cwd: composeDir,
+    cwd: target.composeDir,
     label: 'Stoka psql',
     spawnCommand,
   })

@@ -33,9 +33,9 @@ def daily_inventory(root, *, project=None):
     result, revisions, revision_counts = {}, {}, {}
     set_count, legacy_set_count = 0, 0
     for path in root.glob('daily-*'):
-        # v3 is historical evidence; v4 can have multiple same-day identity
+        # v3 is historical evidence; v4/v5 can have multiple same-day identity
         # states. Match the writer's grammar and select revisions numerically.
-        match = re.fullmatch(r'daily-([0-9]{8})(-v4(?:-r([2-9]|[1-9][0-9]+))?)?', path.name)
+        match = re.fullmatch(r'daily-([0-9]{8})(-v[45](?:-r([2-9]|[1-9][0-9]+))?)?', path.name)
         if match is None or (match[2] and project != 'trada'):
             raise ValueError('unknown daily entry')
         date = dt.datetime.strptime(match[1], '%Y%m%d').date()
@@ -85,9 +85,10 @@ def published_today(name, dates, today):
     if name != 'trada':
         return True
     metadata = root / 'metadata.env'
-    return (re.fullmatch(r'daily-[0-9]{8}-v4(?:-r([2-9]|[1-9][0-9]+))?', root.name) is not None
+    match = re.fullmatch(r'daily-[0-9]{8}-v([45])(?:-r([2-9]|[1-9][0-9]+))?', root.name)
+    return (match is not None
             and not metadata.is_symlink() and metadata.is_file()
-            and 'policy_version=4' in metadata.read_text().splitlines())
+            and f'policy_version={match[1]}' in metadata.read_text().splitlines())
 
 
 def capacity(free, latest_bytes):

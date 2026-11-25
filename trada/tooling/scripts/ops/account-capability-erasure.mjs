@@ -31,6 +31,29 @@ export function eraseAccountCapabilities(options, apply = false) {
   if (typeof target !== 'string' || !target.trim()) throw new Error('Account id required')
   const result = {}
   for (const app of APPS) {
+    if (app === 'folio' && options.folioCorePg) {
+      const { composeDir, envFile = '.env', dbUser = 'richer_app', dbName = 'richer', useSudo = true } = options.folioCorePg
+      const runPg = (sql) => {
+        const dockerArgs = [
+          'docker', 'compose', '--env-file', envFile, 'exec', '-T', 'postgres',
+          'psql', '-U', dbUser, '-d', dbName, '-v', 'ON_ERROR_STOP=1',
+          '-v', `auth_user_id=${target}`, '-qAt', '-c', sql,
+        ]
+        const cmd = useSudo ? 'sudo' : dockerArgs.shift()
+        return execFileSync(cmd, dockerArgs, { cwd: composeDir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+      }
+      const overrides = Number(runPg("select count(*) from folio.capability_overrides where auth_user_id = :'auth_user_id'"))
+      result[app] = { storage: 'core-pg', overrides, auditAnonymized: 0 }
+      if (!apply || overrides === 0) continue
+      const platform = new DatabaseSync(options.platformSqlite, { readOnly: true })
+      try {
+        if (platform.prepare('select status from shared_accounts where id=?').get(target)?.status !== 'disabled') throw new Error('Capability erasure requires the target account to be disabled first')
+      } finally { platform.close() }
+      runPg("delete from folio.capability_overrides where auth_user_id = :'auth_user_id'")
+      const remaining = Number(runPg("select count(*) from folio.capability_overrides where auth_user_id = :'auth_user_id'"))
+      if (remaining !== 0) throw new Error('Folio Core PG capability erasure postcondition failed')
+      continue
+    }
     const source = options[`${app}Sqlite`]
     if (!source) { result[app] = { skipped: true }; continue }
     if (!existsSync(source)) {

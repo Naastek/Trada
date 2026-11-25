@@ -1622,12 +1622,25 @@ NODE
       --required-table calculator_saved_calculations
   fi
   if [[ ! -e "$folio_sqlite_path" ]]; then
-    if [[ "$(sed -n '1p' "$rollback_root/folio.state")" != not-found ]]; then
+    if [[ -r "$folio_env_file" ]] && grep -Eq '^[[:space:]]*DATABASE_URL=' "$folio_env_file"; then
+      if ! (
+        umask 077
+        sudo env RICHER_APP_IMAGE="$richer_stable_image" docker compose -p "$richer_project" \
+          --env-file "$richer_env_file" \
+          -f "$previous_active_release/backend/apps/richer/docker-compose.yml" \
+          exec -T postgres sh -c 'pg_dump --format=p --clean --if-exists --no-owner --no-privileges --serializable-deferrable -n folio -U "${POSTGRES_USER:-richer_app}" -d "${POSTGRES_DB:-richer}"' > "$backup_stage/folio.sql"
+      ); then
+        echo 'Consistent Folio Core PG pg_dump failed; refusing production cutover.' >&2
+        return 1
+      fi
+      chmod 600 "$backup_stage/folio.sql"
+    elif [[ "$(sed -n '1p' "$rollback_root/folio.state")" != not-found ]]; then
       echo "Folio service exists but its SQLite database is missing; refusing production cutover." >&2
       return 1
+    else
+      echo "Skipping Folio deployment backup: database is not initialized yet ($folio_sqlite_path)"
+      folio_backup_created=0
     fi
-    echo "Skipping Folio deployment backup: database is not initialized yet ($folio_sqlite_path)"
-    folio_backup_created=0
   else
     node "$release_root/trada/tooling/scripts/ops/create-deploy-backups.mjs" sqlite \
       --source "$folio_sqlite_path" \

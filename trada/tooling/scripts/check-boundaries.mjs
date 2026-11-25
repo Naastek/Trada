@@ -1,16 +1,11 @@
 import { readdir, readFile, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { APP_OWNED_PACKAGES, FRONTEND_PRODUCT_INTEGRATIONS } from './path-ownership.mjs'
 
 const appManifestRelativePath = 'trada/foundation/shared/src/app-manifest.json'
-const appOwnedPackages = [
-  { packageName: '@trada/formdesk-domain', root: 'packages/formdesk-domain', role: 'app-domain', consumers: ['frontend/apps/formdesk', 'backend/apps/formdesk'] },
-  { packageName: '@trada/document-text', root: 'packages/document-text', role: 'backend-shared', consumers: ['backend/apps/expenses', 'backend/apps/buttercheck'] },
-  { packageName: '@trada/feishu-identity', root: 'packages/feishu-identity', role: 'backend-shared', consumers: ['backend/apps/platform', 'backend/apps/seal', 'backend/apps/expenses'] },
-  { packageName: '@trada/feishu-ingress', root: 'backend/integrations/feishu-ingress', role: 'backend-shared', consumers: ['backend/apps/platform'] },
-  { packageName: '@trada/core-db', root: 'packages/trada-core-db', role: 'backend-shared', consumers: ['backend/apps/folio', 'backend/apps/richer', 'backend/apps/stoka', 'backend/apps/formdesk'] },
-]
-const frontendProductIntegrationRoots = ['frontend/integrations/feishuIdentity', 'frontend/integrations/themePreference', 'frontend/integrations/folioCatalog']
+const appOwnedPackages = APP_OWNED_PACKAGES
+const frontendProductIntegrationRoots = FRONTEND_PRODUCT_INTEGRATIONS.map((entry) => entry.path)
 const sharedSourceDescriptors = [
   ...frontendProductIntegrationRoots.map(sourceRoot => ({ sourceRoot, role: 'frontend-product-integration' })),
   { sourceRoot: 'trada/foundation/contracts/src', role: 'contracts' },
@@ -578,6 +573,18 @@ function ingressStorageImportViolation(repoRoot, file, specifier) {
 
 async function collectSourceFiles(repoRoot, relativeDirectory, files = []) {
   const absoluteDirectory = path.join(repoRoot, relativeDirectory)
+  try {
+    const info = await stat(absoluteDirectory)
+    if (info.isFile()) {
+      const extension = path.extname(relativeDirectory)
+      if (sourceExtensions.has(extension) && !path.basename(relativeDirectory).includes('.test.')) {
+        files.push(absoluteDirectory)
+      }
+      return files
+    }
+  } catch {
+    return files
+  }
   let entries = []
   try {
     entries = await readdir(absoluteDirectory, { withFileTypes: true })
@@ -673,11 +680,8 @@ function classifyPackageManifest(file) {
   if (file === 'trada/foundation/backend-kit/package.json') {
     return 'backend-shared'
   }
-  if (file === 'packages/formdesk-domain/package.json') return 'app-domain'
-  if (file === 'packages/document-text/package.json' || file === 'packages/feishu-identity/package.json') {
-    return 'backend-shared'
-  }
-  if (file === 'backend/integrations/feishu-ingress/package.json') return 'backend-shared'
+  const owned = appOwnedPackages.find((entry) => `${entry.root}/package.json` === file)
+  if (owned) return owned.role
   if (/^backend\/apps\/[^/]+\/package\.json$/.test(file)) {
     return 'backend-app'
   }

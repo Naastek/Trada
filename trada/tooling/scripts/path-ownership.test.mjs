@@ -1,0 +1,118 @@
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import test from 'node:test'
+import { fileURLToPath } from 'node:url'
+
+import {
+  APP_OWNED_PACKAGES,
+  FRONTEND_PRODUCT_INTEGRATIONS,
+  isSharedMigrationOrSchemaPath,
+} from './path-ownership.mjs'
+import { planAppRelease } from './ops/app-release-plan.mjs'
+
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
+
+test('path-ownership stays aligned with releaseVersionPolicy.json', async () => {
+  const policy = JSON.parse(await readFile(path.join(repoRoot, 'trada/foundation/shared/releaseVersionPolicy.json'), 'utf8'))
+
+  for (const pkg of APP_OWNED_PACKAGES) {
+    const key = `${pkg.root}/`
+    assert.ok(Array.isArray(policy.sharedPaths[key]), `releaseVersionPolicy.json missing sharedPaths["${key}"]`)
+    const expectedApps = [...new Set([...pkg.frontendApps, ...pkg.backendApps])].sort()
+    assert.deepEqual([...policy.sharedPaths[key]].sort(), expectedApps, `sharedPaths["${key}"] mismatch`)
+  }
+
+  for (const integration of FRONTEND_PRODUCT_INTEGRATIONS) {
+    const policyKey = integration.kind === 'dir' ? `${integration.path}/` : integration.path
+    if (integration.scope === 'all-frontends') {
+      assert.ok(policy.allAppsPaths.includes(policyKey), `releaseVersionPolicy.json missing allAppsPaths entry "${policyKey}"`)
+    } else {
+      assert.ok(Array.isArray(policy.sharedPaths[policyKey]), `releaseVersionPolicy.json missing sharedPaths["${policyKey}"]`)
+      assert.deepEqual([...policy.sharedPaths[policyKey]].sort(), [...integration.frontendApps].sort())
+    }
+  }
+})
+
+test('verify.mjs maps frontend integrations, docs/ops contracts, config-presets and host-maintenance tests', async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'trada-ownership-verify-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const git = path.join(dir, 'git')
+  await writeFile(git, '#!/bin/sh\nif [ "$1" = diff ]; then printf "%s\\0" "$DIFF_FILE"; fi\n')
+  await chmod(git, 0o755)
+  const cli = path.join(repoRoot, 'trada/tooling/scripts/verify.mjs')
+  const plan = (diff) => {
+    const result = spawnSync(process.execPath, [cli, '--base', 'fixture', '--json'], {
+      env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, DIFF_FILE: diff },
+      encoding: 'utf8',
+    })
+    assert.equal(result.status, 0, result.stderr)
+    return JSON.parse(result.stdout)
+  }
+
+  const folioCatalogPlan = plan('frontend/integrations/folioCatalog/api.ts')
+  assert.equal(folioCatalogPlan.scope, 'affected')
+  assert.deepEqual(folioCatalogPlan.unmapped, [])
+  for (const ws of ['frontend/apps/folio', 'frontend/apps/formdesk', 'frontend/apps/richer', 'frontend/apps/stoka', 'frontend/apps/label']) {
+    assert.ok(folioCatalogPlan.workspaces.includes(ws), `expected ${ws} in folioCatalog plan`)
+  }
+  assert.ok(!folioCatalogPlan.workspaces.includes('frontend/apps/calculator'))
+  assert.ok(folioCatalogPlan.commands.length > 0)
+
+  const passAuthSessionPlan = plan('frontend/integrations/passAuthSession.ts')
+  assert.equal(passAuthSessionPlan.scope, 'affected')
+  assert.deepEqual(passAuthSessionPlan.unmapped, [])
+  assert.ok(passAuthSessionPlan.workspaces.includes('frontend/apps/platform'))
+  assert.ok(passAuthSessionPlan.workspaces.includes('frontend/apps/folio'))
+
+  const docsOpsTestPlan = plan('docs/ops/postgres-logging.test.mjs')
+  assert.equal(docsOpsTestPlan.scope, 'affected')
+  assert.ok(docsOpsTestPlan.commands.some((cmd) => cmd.includes('docs/ops/postgres-logging.test.mjs')))
+
+  const docsOpsOverridePlan = plan('docs/ops/postgres-logging.override.yml')
+  assert.equal(docsOpsOverridePlan.scope, 'affected')
+  assert.ok(docsOpsOverridePlan.commands.some((cmd) => cmd.includes('docs/ops/postgres-logging.test.mjs')))
+
+  const presetPlan = plan('trada/tooling/config-presets/vite.ts')
+  assert.equal(presetPlan.scope, 'affected')
+  assert.ok(presetPlan.commands.some((cmd) => cmd.includes('test:tooling')))
+
+  const pyPlan = plan('trada/tooling/host-maintenance/backup-health.py')
+  assert.equal(pyPlan.scope, 'affected')
+  assert.ok(pyPlan.commands.some((cmd) => cmd.includes('trada/tooling/host-maintenance/backup-health.test.py')))
+})
+
+test('app-release-plan.mjs maps folioCatalog, passAuthSession.ts and trada-core-db migrations accurately', async () => {
+  const manifest = JSON.parse(await readFile(path.join(repoRoot, 'trada/foundation/shared/src/app-manifest.json'), 'utf8'))
+  const base = {
+    schemaVersion: 1,
+    commit: 'a'.repeat(40),
+    nginxHash: 'sha256:0000000000000000000000000000000000000000000000000000000000000000',
+    files: { 'README.md': `100644:${'a'.repeat(40)}` },
+  }
+  const makeCandidate = (file) => ({
+    ...base,
+    commit: 'b'.repeat(40),
+    files: { ...base.files, [file]: `100644:${'b'.repeat(40)}` },
+  })
+
+  const folioCatalogResult = planAppRelease(base, makeCandidate('frontend/integrations/folioCatalog/api.ts'), manifest)
+  assert.equal(folioCatalogResult.mode, 'frontend')
+  assert.deepEqual([...folioCatalogResult.apps].sort(), ['folio', 'formdesk', 'label', 'richer', 'stoka'])
+  assert.ok(!folioCatalogResult.reasons.includes('unknown-path-changed'))
+
+  const passAuthSessionResult = planAppRelease(base, makeCandidate('frontend/integrations/passAuthSession.ts'), manifest)
+  assert.equal(passAuthSessionResult.mode, 'frontend')
+  assert.equal(passAuthSessionResult.apps.length, manifest.apps.length)
+  assert.ok(!passAuthSessionResult.reasons.includes('unknown-path-changed'))
+
+  assert.ok(isSharedMigrationOrSchemaPath('packages/trada-core-db/src/schema.ts'))
+  assert.ok(isSharedMigrationOrSchemaPath('packages/trada-core-db/src/migration.ts'))
+  const coreDbMigrationResult = planAppRelease(base, makeCandidate('packages/trada-core-db/src/schema.ts'), manifest)
+  assert.equal(coreDbMigrationResult.mode, 'full')
+  assert.equal(coreDbMigrationResult.requiresConfirmation, true)
+  assert.ok(coreDbMigrationResult.reasons.includes('migration-review-required'))
+  assert.deepEqual([...coreDbMigrationResult.apps].sort(), ['folio', 'formdesk', 'richer', 'stoka'])
+})

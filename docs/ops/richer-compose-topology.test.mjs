@@ -44,7 +44,7 @@ test('Richer injects Qwen configuration without embedding a secret', () => {
 })
 
 test('Richer image runs generated migrations before the compiled server', () => {
-  assert.match(dockerfile, /npm run db:migrate:server && npm run start/)
+  assert.match(dockerfile, /node dist-server\/server\/db\/migrate\.js && exec node dist-server\/server\/index\.js/)
   assert.match(dockerfile, /COPY --from=build \/app\/backend\/apps\/richer\/drizzle/)
   assert.match(migrationEntrypoint, /path\.resolve\(process\.cwd\(\), 'drizzle'\)/)
   assert.doesNotMatch(migrationEntrypoint, /import\.meta\.url/)
@@ -104,29 +104,10 @@ test('Richer Docker build receives the same archived version metadata as the hos
 })
 
 
-test('container frontend builds include their imported product integrations before compiling', async () => {
-  const appSource = await readFile(new URL('../../frontend/apps/richer/src/App.tsx', import.meta.url), 'utf8')
-  const integrations = [...new Set([...appSource.matchAll(/from ['"]\.\.\/\.\.\/\.\.\/integrations\/([^/'"]+)['"]/g)].map(match => match[1]))]
-  assert.ok(integrations.length > 0, 'Richer product integration imports must be inspected')
-  for (const integration of integrations) {
-    assert.ok((await readFile(new URL(`../../frontend/integrations/${integration}/index.tsx`, import.meta.url), 'utf8')).length > 0)
-  }
-  const verify = (source) => {
+test('container backend images do not rebuild or embed separately released frontends', () => {
+  for (const [name, source] of [['richer', dockerfile], ['stoka', stokaDockerfile]]) {
     const buildStage = source.split(/^FROM .+ AS runtime$/m)[0]
-    const frontendBuild = buildStage.search(/^RUN npm --workspace \.\/frontend\/apps\/richer run build$/m)
-    if (frontendBuild === -1) return false
-    for (const integration of integrations) {
-      const copy = buildStage.indexOf(`COPY frontend/integrations/${integration} ./frontend/integrations/${integration}\n`)
-      assert.ok(copy !== -1 && copy < frontendBuild, `frontend compiler must receive the product integration source: ${integration}`)
-    }
-    return true
+    assert.doesNotMatch(buildStage, new RegExp(`npm --workspace \\./frontend/apps/${name} run build`), `${name} container should compile only its backend`)
+    assert.doesNotMatch(source.split('FROM node:24-slim AS runtime')[1] ?? '', /frontend\/integrations/)
   }
-  assert.equal(verify(dockerfile), true)
-  assert.equal(verify(stokaDockerfile), false, 'Stoka container compiles only its backend')
-  for (const integration of integrations) {
-    const copy = `COPY frontend/integrations/${integration} ./frontend/integrations/${integration}\n`
-    assert.throws(() => verify(dockerfile.replace(copy, '')), /product integration source/)
-    assert.throws(() => verify(dockerfile.replace(copy, '') + copy), /product integration source/)
-  }
-  assert.doesNotMatch(dockerfile.split('FROM node:24-slim AS runtime')[1], /frontend\/integrations/)
 })

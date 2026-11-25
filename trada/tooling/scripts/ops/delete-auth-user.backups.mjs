@@ -5,7 +5,7 @@ import { digestBuffer } from './delete-auth-user.checkpoint.mjs'
 import { ACCOUNT_ERASURE_ADAPTERS } from './delete-auth-user.label-calculator.mjs'
 import { nowStamp } from './delete-auth-user-core.mjs'
 import { spawnSync } from 'node:child_process'
-import { externalCommandFailure } from './delete-auth-user.stoka-runtime.mjs'
+import { externalCommandFailure, resolveStokaPostgresTarget } from './delete-auth-user.stoka-runtime.mjs'
 
 function writeDeleteAuthStokaBackup(contents, filePath, { beforeStorageMutation } = {}) {
   verifyStokaPostgresPlainDump(contents)
@@ -137,25 +137,34 @@ export function backupBeforeApply(
     }))
   }
   if (paths.stoka) {
+    const target = resolveStokaPostgresTarget({
+      composeDir: options.stokaComposeDir,
+      envFile: options.stokaEnvFile,
+      dbUser: options.stokaDbUser,
+      dbName: options.stokaDbName,
+      corePgComposeDir: options.corePgComposeDir,
+      corePgEnvFile: options.corePgEnvFile,
+    })
     const dockerArgs = [
       'docker',
       'compose',
       '--env-file',
-      options.stokaEnvFile,
+      target.envFile,
       'exec',
       '-T',
       'postgres',
       'pg_dump',
+      ...(target.corePg ? ['-n', 'stoka'] : []),
       '-U',
-      options.stokaDbUser,
+      target.dbUser,
       '-d',
-      options.stokaDbName,
+      target.dbName,
     ]
     const command = options.stokaSudo ? 'sudo' : dockerArgs.shift()
     const args = options.stokaSudo ? dockerArgs : dockerArgs
     const spawnCommand = options.spawnCommand ?? spawnSync
     const result = spawnCommand(command, args, {
-      cwd: options.stokaComposeDir,
+      cwd: target.composeDir,
       encoding: 'utf8',
       maxBuffer: 1024 * 1024 * 200,
     })

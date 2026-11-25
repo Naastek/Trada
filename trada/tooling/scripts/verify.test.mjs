@@ -53,7 +53,7 @@ test('valid root dependency and metadata changes retain known checks and report 
     await mkdir(path.dirname(path.join(root, file)), { recursive: true })
     await writeFile(path.join(root, file), JSON.stringify(value))
   }
-  for (const file of ['verify.mjs', 'verify-plan.mjs', 'verification-dependencies.mjs']) {
+  for (const file of ['verify.mjs', 'verify-plan.mjs', 'verification-dependencies.mjs', 'path-ownership.mjs']) {
     await mkdir(path.join(root, 'trada/tooling/scripts'), { recursive: true })
     await copyFile(new URL(file, import.meta.url), path.join(root, 'trada/tooling/scripts', file))
   }

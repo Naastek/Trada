@@ -7,7 +7,11 @@ frontend/apps/*
   -> trada/design-system
   -> trada/foundation/shared pure utilities
   -> trada/foundation/contracts, if present
+  -> frontend/integrations/* (feishuIdentity, themePreference, folioCatalog, passAuthSession.ts)
   -> app-local shared/contracts
+
+frontend/apps/formdesk and backend/apps/formdesk
+  -> packages/formdesk-domain
 
 backend/apps/*
   -> trada/foundation/backend-kit proven backend transport invariants
@@ -17,6 +21,12 @@ backend/apps/*
 
 backend/apps/expenses and backend/apps/buttercheck
   -> packages/document-text for business-neutral PDF/image text extraction
+
+backend/apps/platform, backend/apps/seal, and backend/apps/expenses
+  -> packages/feishu-identity
+
+backend/apps/platform
+  -> backend/integrations/feishu-ingress (HTTP host only)
 
 backend/apps/folio, backend/apps/richer, backend/apps/stoka, and backend/apps/formdesk
   -> packages/trada-core-db for shared Core PostgreSQL schema, native FG/FE/FP/FL/FC sequences, and same-DB contract transactions
@@ -144,7 +154,7 @@ Use staged enforcement:
 
 Current script behavior:
 
-- Dynamically discovers registered frontend/backend App source roots from `trada/foundation/shared/src/app-manifest.json`, then scans `trada/design-system/src`, `trada/foundation/contracts/src`, `trada/foundation/shared/src`, `trada/foundation/backend-kit/src`, and `packages/document-text/src` under explicit roles.
+- Dynamically discovers registered frontend/backend App source roots from `trada/foundation/shared/src/app-manifest.json` and shared/integration ownership from `trada/tooling/scripts/path-ownership.mjs`, then scans `trada/design-system/src`, `trada/foundation/contracts/src`, `trada/foundation/shared/src`, `trada/foundation/backend-kit/src`, `frontend/integrations/{feishuIdentity,themePreference,folioCatalog,passAuthSession.ts}`, `packages/{formdesk-domain,document-text,feishu-identity,trada-core-db}/src`, and `backend/integrations/feishu-ingress/src` under explicit roles.
 - Rejects missing manifest workspaces, unregistered App directories, and same-layer imports from one App into another App.
 - Scans split package manifests for forbidden frontend/backend runtime dependencies. The backend-shared role additionally scans `devDependencies` and rejects every manifest-registered App package plus frontend runtimes such as React, `@trada/ui`, and Vite, while allowing its current `@trada/contracts`, `@trada/shared`, Node/Express transport, test, and type-tool dependencies.
 - Ignores generated/private/local directories including `node_modules`, `dist`, `dist-server`, generated coverage roots, `output`, `outputs`, `.private`, `.codex-local`, `.playwright-cli`, `data`, `backups`, and `uploads`.

@@ -49,21 +49,25 @@ function compose(file, context, merge = false) {
     ...(merge ? ['-f', override] : []), 'config', '--format', 'json'], context.env)
 }
 
-for (const app of ['stoka', 'richer']) {
-  test(`${app}: base and historical rollback merge retain logging and database identity`, () => fixture(context => {
-    const current = compose(path.join(root, `backend/apps/${app}/docker-compose.yml`), context)
-    const legacyPath = path.join(context.temp, `backend/apps/${app}/docker-compose.yml`)
-    const legacy = compose(legacyPath, context)
-    const merged = compose(legacyPath, context, true)
-    assert.equal(legacy.services.postgres.logging, undefined)
-    assert.deepEqual(current.services.postgres.logging, expected)
-    assert.deepEqual(merged.services.postgres.logging, expected)
-    const { logging, ...withoutLogging } = merged.services.postgres
-    assert.deepEqual(withoutLogging, legacy.services.postgres)
-    assert.deepEqual(merged.volumes, legacy.volumes)
-    assert.deepEqual(merged.services.app, legacy.services.app)
-  }))
-}
+test('richer: base and historical rollback merge retain logging and database identity', () => fixture(context => {
+  const current = compose(path.join(root, 'backend/apps/richer/docker-compose.yml'), context)
+  const legacyPath = path.join(context.temp, 'backend/apps/richer/docker-compose.yml')
+  const legacy = compose(legacyPath, context)
+  const merged = compose(legacyPath, context, true)
+  assert.equal(legacy.services.postgres.logging, undefined)
+  assert.deepEqual(current.services.postgres.logging, expected)
+  assert.deepEqual(merged.services.postgres.logging, expected)
+  const { logging, ...withoutLogging } = merged.services.postgres
+  assert.deepEqual(withoutLogging, legacy.services.postgres)
+  assert.deepEqual(merged.volumes, legacy.volumes)
+  assert.deepEqual(merged.services.app, legacy.services.app)
+}))
+
+test('stoka: Core PG compose has no dedicated postgres container and validates cleanly without logging override', () => fixture(context => {
+  const current = compose(path.join(root, 'backend/apps/stoka/docker-compose.yml'), context)
+  assert.equal(current.services.postgres, undefined)
+  assert.ok(current.services.app)
+}))
 
 const shellContext = `set -euo pipefail
 sudo() { command "$@"; }
@@ -83,7 +87,7 @@ const upCommands = controller.replace(/\\\n\s*/g, ' ').split('\n')
   .filter(line => line.includes('docker compose') && line.includes(' up -d'))
 
 test('all full-deploy and rollback up commands actually merge the current logging policy', () => fixture(context => {
-  assert.equal(upCommands.length, 4)
+  assert.equal(upCommands.length, 2)
   for (const command of upCommands) {
     assert.match(command, /-f "\$release_root\/docs\/ops\/postgres-logging.override.yml"/)
     const prefix = command.slice(0, command.indexOf(' up -d'))
@@ -94,15 +98,18 @@ test('all full-deploy and rollback up commands actually merge the current loggin
   }
 }))
 
-test('scoped app compose uses current policy even when restoring an older root', () => fixture(context => {
+test('scoped app compose uses current policy for Core PG and omits override for postgres-less Stoka', () => fixture(context => {
   const functionSource = appController.match(/^app_compose\(\) \{[\s\S]*?^\}/m)?.[0]
   assert.ok(functionSource)
-  for (const app of ['stoka', 'richer']) {
-    const result = run('bash', ['-c', shellContext + functionSource + `\napp_compose ${app} "$previous_active_release" fixture:old config --format json`], {
-      ...context.env, FIXTURE_ROOT: root, FIXTURE_OLD_ROOT: context.temp, FIXTURE_ENV_FILE: context.envFile,
-    })
-    assert.deepEqual(result.services.postgres.logging, expected)
-  }
+  const richerResult = run('bash', ['-c', shellContext + functionSource + '\napp_compose richer "$previous_active_release" fixture:old config --format json'], {
+    ...context.env, FIXTURE_ROOT: root, FIXTURE_OLD_ROOT: context.temp, FIXTURE_ENV_FILE: context.envFile,
+  })
+  assert.deepEqual(richerResult.services.postgres.logging, expected)
+  const stokaResult = run('bash', ['-c', shellContext + functionSource + '\napp_compose stoka "$previous_active_release" fixture:old config --format json'], {
+    ...context.env, FIXTURE_ROOT: root, FIXTURE_OLD_ROOT: context.temp, FIXTURE_ENV_FILE: context.envFile,
+  })
+  assert.equal(stokaResult.services.postgres, undefined)
+  assert.ok(stokaResult.services.app)
 }))
 
 test('Richer restore command merges logging before any restoration is attempted', () => fixture(context => {

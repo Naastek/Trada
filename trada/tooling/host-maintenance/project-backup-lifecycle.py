@@ -51,14 +51,14 @@ def policy(project):
 def date_revision(name):
     require(base.SET_NAME.fullmatch(name), '集合身份非法')
     date = dt.datetime.strptime(name[6:14], '%Y%m%d').date()
-    revision = int(name.split('-r')[-1]) if '-r' in name else 1 if '-v4' in name else 0
+    revision = int(name.split('-r')[-1]) if '-r' in name else 1 if ('-v4' in name or '-v5' in name) else 0
     require(revision <= 1000000, '同日版本过大')
     return date, revision
 
 
 def retain_plan(records, keep, project):
     # 与旧保留器一致：按实际可恢复业务日期计数，保留同日整个 r1..rN。
-    eligible = [r for r in records if project != 'trada' or r['metadata'].get('policy_version') == '4']
+    eligible = [r for r in records if project != 'trada' or r['metadata'].get('policy_version') in ('4', '5')]
     dates = sorted({date_revision(r['set'])[0] for r in eligible}, reverse=True)
     retained = set(dates[:keep])
     return [r for r in eligible if date_revision(r['set'])[0] not in retained]
@@ -111,12 +111,12 @@ class ManagedRepository(base.Repository):
         end = today.date() - dt.timedelta(days=today.hour < 6 and today.date() not in selected)
         missing = [(end - dt.timedelta(days=i)).isoformat() for i in range(keep)
                    if end - dt.timedelta(days=i) not in selected]
-        legacy = sum(self.project == 'trada' and r['metadata'].get('policy_version') != '4' for r in records)
+        legacy = sum(self.project == 'trada' and r['metadata'].get('policy_version') not in ('4', '5') for r in records)
         return {'backend': 'restic', 'project': self.project, 'latest': max(selected).isoformat() if selected else None,
                 'missing_dates': missing, 'set_count': len(records), 'date_count': len(selected),
                 'legacy_set_count': legacy, 'revision_set_count': (
-                    len([r for r in records if '-v4' in r['set']]) -
-                    len({r['set'][6:14] for r in records if '-v4' in r['set']})
+                    len([r for r in records if '-v4' in r['set'] or '-v5' in r['set']]) -
+                    len({r['set'][6:14] for r in records if '-v4' in r['set'] or '-v5' in r['set']})
                     if self.project == 'trada' else len(records) - len(selected)),
                 'latest_bytes': selected[max(selected)]['bytes'] if selected else 0,
                 'retention_backlog': len(retain_plan(records, keep, self.project)),

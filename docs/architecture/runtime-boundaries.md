@@ -85,20 +85,20 @@ Backend `.env.example` files contain server-only placeholders for ports, persist
 
 | App | Env template | Server-owned examples |
 |---|---|---|
-| Platform | `backend/apps/platform/.env.example` | `PLATFORM_SQLITE_PATH`, `PLATFORM_SESSION_SECRET`, `TRADA_INTERNAL_TOKEN`, internal module base URLs, initial admin placeholders. |
-| FormDesk | `backend/apps/formdesk/.env.example` | `SQLITE_PATH`, FormDesk session cookie settings, `AUTH_BRIDGE_SECRET`, `TRADA_INTERNAL_TOKEN`, required-mode `PLATFORM_AUTH_MODE` / `PLATFORM_AUTH_VERIFY_URL`, optional `CHROME_BIN`. |
-| Stoka | `backend/apps/stoka/.env.example` | Postgres password placeholder, Stoka session and bridge secrets, internal token, auth bridge settings, initial admin placeholder, optional compatibility user JSON, optional `FRONTEND_DIST_PATH`. |
+| Platform | `backend/apps/platform/.env.example` | `PLATFORM_SQLITE_PATH`, `PLATFORM_SESSION_SECRET`, `TRADA_INTERNAL_TOKEN`, internal module base URLs (`/internal/platform`), initial admin placeholders. |
+| FormDesk | `backend/apps/formdesk/.env.example` | `SQLITE_PATH`, optional Core PG `DATABASE_URL` (read-only `folio.*`), FormDesk session cookie settings, `AUTH_BRIDGE_SECRET`, `TRADA_INTERNAL_TOKEN`, required-mode `PLATFORM_AUTH_MODE` / `PLATFORM_AUTH_VERIFY_URL`, optional `CHROME_BIN`. |
+| Stoka | `backend/apps/stoka/.env.example` | Core PG `CORE_DATABASE_URL` / `STOKA_DB_SCHEMA=stoka`, Stoka session and bridge secrets, internal token, auth bridge settings, initial admin placeholder, optional compatibility user JSON, optional `FRONTEND_DIST_PATH`. |
 | Seal | `backend/apps/seal/.env.example` | SQLite/data/upload paths, internal token, required-mode PassAuth verifier settings and bootstrap placeholders. Seal does not issue a local session cookie. |
 | Expenses | `backend/apps/expenses/.env.example` | SQLite/upload paths, Expenses-only Feishu settings and encryption secret, internal token, and required-mode PassAuth verifier settings. |
-| Richer | `backend/apps/richer/.env.example` | Dedicated PostgreSQL/storage/backup identities, Qwen server settings, internal token, and required-mode PassAuth verifier settings. |
+| Richer | `backend/apps/richer/.env.example` | Core PostgreSQL (`public.*` + `folio.*`), storage/backup identities, Qwen server settings, internal token, and required-mode PassAuth verifier settings. |
 | Calculator | `backend/apps/calculator/.env.example` | SQLite path and required-mode PassAuth verifier settings. |
-| Folio | `backend/apps/folio/.env.example` | Dedicated SQLite path, required-mode PassAuth verifier, and private Feishu/projection configuration paths. |
+| Folio | `backend/apps/folio/.env.example` | Core PostgreSQL `DATABASE_URL` (`folio.*` schema), `FOLIO_STORAGE_DIR`, `TRADA_INTERNAL_TOKEN`, `FOLIO_LABEL_TOKEN`, and required-mode PassAuth verifier settings. |
+| Buttercheck | `backend/apps/buttercheck/.env.example` | Required-mode PassAuth verifier settings, `BUTTERCHECK_MAX_MEMORY_MIB`, and capability-override SQLite (`buttercheck-permissions.sqlite`). |
+| Label | `backend/apps/label/.env.example` | Independent SQLite path, `FOLIO_BASE_URL`, `FOLIO_LABEL_TOKEN`, and required-mode PassAuth verifier settings. |
 
-ButterCheck uses required-mode PassAuth verification and bounded in-memory evidence; it has no database, upload directory, or persistent business backup.
+ButterCheck uses required-mode PassAuth verification and bounded in-memory evidence; it persists only permission overrides and permission audit in `buttercheck-permissions.sqlite`, with no upload directory or persistent business evidence archive.
 
-Label uses required-mode PassAuth with no local profile. Its own SQLite stores
-per-account templates; Folio owns entities and contacts. The Folio service token
-stays server-side. Local runtime is implemented; production onboarding is pending.
+Label is runtime-enabled in production using required-mode PassAuth with no local profile. Its own SQLite stores per-account templates; Folio owns entities and contacts, and the Folio service token stays server-side.
 
 `FRONTEND_DIST_PATH` is a backend-only Stoka override for serving the built frontend from a non-default path. If unset, the Stoka API resolves the split workspace default at `frontend/apps/stoka/dist`.
 

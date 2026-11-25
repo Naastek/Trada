@@ -8,7 +8,7 @@ Trada 是多 App 统一工作区：PassAuth、FormDesk、Stoka、Seal、Expenses
 
 App 身份、端口、路径和生命周期以 `trada/foundation/shared/src/app-manifest.json` 为唯一机器来源（`runtimeEnabled` 表示在运行）。
 
-技术栈：Node >= 22.16、TypeScript、React 19 + Vite、Express 5、Drizzle、Vitest、lucide-react。Stoka / Richer 用 Postgres，其余用 SQLite。
+技术栈：Node >= 22.16、TypeScript、React 19 + Vite、Express 5、Drizzle、Vitest、lucide-react。Folio / Richer / Stoka（及 FormDesk 主档只读）共用 Core PostgreSQL（按 schema 隔离），其余应用各自独立 SQLite（Buttercheck 业务态仅存会话内存）。
 
 ## 文档入口
 
@@ -25,7 +25,7 @@ App 身份、端口、路径和生命周期以 `trada/foundation/shared/src/app-
 ## 硬约束（违反会损坏数据或生产）
 
 **数据与权限隔离**
-- 各 App 的数据库、上传、备份、日志和业务权限严格隔离，跨 App 只走明确 HTTP 契约。
+- 各 App 的数据（独立 SQLite 或 Core PG 独立 schema）、上传、备份、日志和业务权限严格隔离；跨 App 交互除 Core PG 经由 `@trada/core-db` 的显式只读/同库事务契约外，均走明确 HTTP 契约。
 - PassAuth 只存共享账号、密码哈希、状态、管理员标记、模块 grant 和会话；业务权限与 profile 归各 App。`authUserId` 是跨 App 身份桥。
 - 共享层（`trada/foundation/*`、`trada/design-system/`、`packages/*`）不放业务数据、业务权限、凭据或生产配置。
 

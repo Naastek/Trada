@@ -78,6 +78,7 @@ async function writeRelease(releaseRoot, inventory) {
       }))
     }),
     readFile('trada/tooling/scripts/verification-dependencies.mjs').then(contents=>writeFile(path.join(releaseRoot,'trada/tooling/scripts/verification-dependencies.mjs'),contents)),
+    readFile('trada/tooling/scripts/path-ownership.mjs').then((contents) => writeFile(path.join(releaseRoot, 'trada/tooling/scripts/path-ownership.mjs'), contents)),
     ...['app-release-bundle.mjs', 'app-release-build.mjs', 'release-build-runner.mjs', 'release-dependency-context.mjs','app-release-plan.mjs', 'verify-candidate-source.mjs', 'app-release-runtime.mjs', 'folio-runtime-fence.mjs', 'folio-read-model-cutover.mjs', 'public-static-files.mjs', 'tooling-release-state.mjs', 'verify-preserved-nginx-locations.mjs', 'trada-maintenance-page.mjs'].map((file) => readFile(path.join('trada/tooling/scripts/ops', file)).then((contents) => writeFile(path.join(releaseRoot, 'trada/tooling/scripts/ops', file), contents))),
     writeFile(path.join(releaseRoot, '.trada-source.json'), `${JSON.stringify(inventory)}\n`),
     writeFile(path.join(releaseRoot, '.trada-release.json'), `${JSON.stringify({ source: { commit: inventory.commit, dirty: false } })}\n`),

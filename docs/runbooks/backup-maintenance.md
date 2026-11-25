@@ -1,6 +1,6 @@
 # 备份维护与保留
 
-状态：现行维护契约。共享主机维护工具于 2026-09-29 安装并完成当时范围的真实日备份验证；现行 v4 生产者的安装状态以主机 `--installed` 检查及实际执行回执为准，不能仅凭覆盖声明推断。本文记录可公开的规则；服务器位置、脚本哈希、权限、锁、回滚副本和执行回执保存在[共享服务器信息目录](../../docs/runbooks/online-dual-app-runbook.md)的 `docs/shared-backup-maintenance.md`。
+状态：现行维护契约。共享主机维护工具于 2026-09-29 安装并完成当时范围的真实日备份验证；现行 v5 生产者的安装状态以主机 `--installed` 检查及实际执行回执为准，不能仅凭覆盖声明推断。本文记录可公开的规则；服务器位置、脚本哈希、权限、锁、回滚副本和执行回执保存在[共享服务器信息目录](../../docs/runbooks/online-dual-app-runbook.md)的 `docs/shared-backup-maintenance.md`。
 
 ## Expenses 的备份范围
 
@@ -44,25 +44,25 @@ SQLite 使用在线备份 API。只读核验已有 SQLite 快照时使用 immuta
 
 ## 每日覆盖
 
-现行 Trada 每日备份使用 `policy_version=4`，覆盖：
+现行 Trada 每日备份使用 `policy_version=5`（Core PG 统一架构），覆盖：
 
-- SQLite：PassAuth、FormDesk、Seal、Expenses、Calculator、Folio、Label、Buttercheck 权限库。
-- PostgreSQL：Stoka、Richer 的一致性逻辑备份。
-- 附件：Seal 文件、Richer 附件及附件清单。Expenses 保留 SQLite 文字数据，元数据标记 `expenses_attachments=excluded`。
+- SQLite：PassAuth、FormDesk、Seal、Expenses、Calculator、Label、Buttercheck 权限库（`buttercheck-permissions.sqlite`）。
+- Core PostgreSQL（`core.dump`）：统一核心库 `richer-postgres-1` 的单次一致性逻辑快照，同时覆盖 `folio.*`、`stoka.*` 与 `public.*`（Richer）三套业务 schema。
+- 附件：Folio 附件（`folio-attachments.tar.gz`）、Seal 文件（`seal-files.tar.gz`）、Richer 附件及附件清单（`trada-richer-daily-YYYYMMDD/`）。Expenses 保留 SQLite 文字数据，元数据标记 `expenses_attachments=excluded`。
 
-历史 v3 和早期 v4 集合可能包含 Expenses 上传附件。对旧混合集合按[上述文字备份范围](#expenses-的备份范围)核验和处理。
+历史 v3 和 v4 集合（含独立 `folio.sqlite`、`stoka.dump` 及早期 Expenses 上传附件）继续保持只读核验与恢复兼容。对旧混合集合按[上述文字备份范围](#expenses-的备份范围)核验和处理。
 
 Buttercheck 只持久化权限覆盖与权限审计（`buttercheck-permissions.sqlite`），任务和材料仍只存在于会话内存、退出或重启即清除。详见[后端说明](../../backend/apps/buttercheck/README.md)。
 
-现行 v4 同时以 `feishu_identity_state` 明确飞书身份库状态：
+现行 v5 同时以 `feishu_identity_state` 明确飞书身份库状态：
 
-| 状态 | 身份库与首次初始化痕迹 | v4 每日集合 |
+| 状态 | 身份库与首次初始化痕迹 | v5 每日集合 |
 |---|---|---|
 | `disabled-uninitialized` | 数据库与 marker 均不存在 | 不含身份库快照；记录状态 |
 | `disabled-existing` | 数据库与 marker 成对存在，开关关闭 | 必须含 `feishu-identity.sqlite` 在线快照及 marker 原件 |
 | `enabled-existing` | 数据库与 marker 成对存在，开关开启 | 必须含 `feishu-identity.sqlite` 在线快照及 marker 原件 |
 
-marker 是首次初始化的不可重建意图证据；marker 存在而数据库缺失必须走恢复，数据库存在却无 marker 也拒绝，备份任务不静默创建或补写。`feishu-identity.sqlite` 是 PassAuth 托管的独立数据库，快照要校验 SQLite 完整性、`integration_identity_schema` 版本和专属表集合；marker 须按原始字节备份并校验元数据、权限与哈希。每日集合带覆盖元数据和 SHA-256 清单；Folio 和 Label 快照分别校验 `folio_records`、`label_user_templates` 表身份。历史 v3 集合即使校验完整，也属于 `kept-incomplete`，不占 v4 完整集合的保留配额；同日旧目录保留，v4 使用独立目录，不覆盖或伪装升级。
+marker 是首次初始化的不可重建意图证据；marker 存在而数据库缺失必须走恢复，数据库存在却无 marker 也拒绝，备份任务不静默创建或补写。`feishu-identity.sqlite` 是 PassAuth 托管的独立数据库，快照要校验 SQLite 完整性、`integration_identity_schema` 版本和专属表集合；marker 须按原始字节备份并校验元数据、权限与哈希。每日集合带覆盖元数据和 SHA-256 清单；Label 与 Buttercheck 权限快照分别校验 `label_user_templates`、`buttercheck_capability_overrides` 表身份。历史 v3 集合即使校验完整，也属于 `kept-incomplete`，不占 v4/v5 完整集合的保留配额；同日旧目录保留，v5 使用独立目录（`daily-YYYYMMDD-v5`），不覆盖或伪装升级。
 
 ## 清单和保留判定
 

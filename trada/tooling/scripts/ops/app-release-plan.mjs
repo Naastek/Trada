@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url'
 import { validateInventory } from './frontend-release-plan.mjs'
 import { analyzeDependencyChanges } from '../verification-dependencies.mjs'
 import { isToolingPath } from './tooling-release-state.mjs'
+import { APP_OWNED_PACKAGES, isSharedMigrationOrSchemaPath, matchFrontendIntegration } from '../path-ownership.mjs'
 
 const BUSINESS_KIND = 'business-app'
 const MARKDOWN = /\.(?:md|mdx)$/i
@@ -235,9 +236,14 @@ export function planAppRelease(baselineValue, candidateValue, manifestValue, { d
     if (sourcePath === SELECTOR_TYPOGRAPHY_PATH || sourcePath.startsWith(SELECTOR_FONT_PREFIX)) {
       addBlocker('shared-ui-selector-typography-changed', apps.map((app) => app.key)); continue
     }
-    if (sourcePath.startsWith('frontend/integrations/themePreference/') || sourcePath.startsWith('frontend/integrations/feishuIdentity/')) {
+    const frontendIntegration = matchFrontendIntegration(sourcePath)
+    if (frontendIntegration) {
       if (!SOURCE_FILE.test(sourcePath) && !TEST_FILE.test(sourcePath)) { addBlocker('unknown-path-changed'); continue }
-      sharedUiSource = true
+      if (frontendIntegration.scope === 'all-frontends') {
+        sharedUiSource = true
+      } else {
+        for (const key of frontendIntegration.frontendApps) if (apps.some((app) => app.key === key)) frontendApps.add(key)
+      }
       reasons.add('shared-frontend-integration-source')
       continue
     }
@@ -280,14 +286,18 @@ export function planAppRelease(baselineValue, candidateValue, manifestValue, { d
       if (!/\.json$/i.test(sourcePath) && relocatedMigrationPaths.includes(sourcePath)) { reasons.add('migration-source-relocated'); continue }
       addBlocker('migration-review-required', [backendWorkspace.key]); continue
     }
-    const localPackage = [
-      ['packages/formdesk-domain/', ['formdesk'], ['formdesk']],
-      ['packages/document-text/', [], ['expenses','buttercheck']],
-    ].find(([prefix]) => sourcePath.startsWith(prefix) && (sourcePath.startsWith(prefix+'src/') || packagePath))
+    const sharedMigrationPkg = isSharedMigrationOrSchemaPath(sourcePath)
+    if (sharedMigrationPkg) {
+      addBlocker('migration-review-required', sharedMigrationPkg.backendApps.filter((key) => apps.some((app) => app.key === key)))
+      continue
+    }
+    const localPackage = APP_OWNED_PACKAGES
+      .filter((entry) => entry.root === 'packages/formdesk-domain' || entry.root === 'packages/document-text')
+      .find((entry) => sourcePath.startsWith(`${entry.root}/`) && (sourcePath.startsWith(`${entry.root}/src/`) || packagePath))
     if (localPackage) {
       if (!packagePath && !SOURCE_FILE.test(sourcePath)) { addBlocker('owned-runtime-input-review-required'); continue }
-      for (const key of localPackage[1]) if (apps.some(app=>app.key===key)) frontendApps.add(key)
-      for (const key of localPackage[2]) if (apps.some(app=>app.key===key)) backendApps.add(key)
+      for (const key of localPackage.frontendApps) if (apps.some(app=>app.key===key)) frontendApps.add(key)
+      for (const key of localPackage.backendApps) if (apps.some(app=>app.key===key)) backendApps.add(key)
       reasons.add('owned-runtime-package-source')
       continue
     }

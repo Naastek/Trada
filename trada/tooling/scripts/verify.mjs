@@ -5,6 +5,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { calculateDependencyImpact } from './verification-dependencies.mjs'
 import { fullPlan, npm } from './verify-plan.mjs'
+import { frontendWorkspaceForAppKey, matchFrontendIntegration } from './path-ownership.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
 const readJson = file => JSON.parse(readFileSync(path.join(root, file), 'utf8'))
@@ -50,9 +51,10 @@ if (base) {
   const git = (...argv) => execFileSync('git', argv, { cwd: root, encoding: 'utf8' }).split('\0').filter(Boolean)
   const files = [...new Set([...git('diff', '--name-only', '--no-renames', '-z', base, '--'),
     ...git('ls-files', '--others', '--exclude-standard', '-z')])]
-  // Markdown and docs/ stay inert. Tests belong to the workspace that owns them:
-  // a broken fixture or test must still run that App's suite instead of skipping it.
-  const documentationOnly = file => /(?:^|\/)docs?\//.test(file) || /\.(?:md|mdx)$/i.test(file)
+  // Markdown and ordinary docs/ stay inert. Deployment contract files and tests
+  // under docs/ops/ are executable verification inputs, not inert documentation.
+  const isDocsOpsExecutable = file => file.startsWith('docs/ops/') && /\.(?:mjs|conf|ya?ml)$/i.test(file)
+  const documentationOnly = file => !isDocsOpsExecutable(file) && (/(?:^|\/)docs?\//.test(file) || /\.(?:md|mdx)$/i.test(file))
   const packages = new Map(workspaces.filter(dir => existsSync(path.join(root, dir, 'package.json')))
     .map(dir => [dir, readJson(`${dir}/package.json`)]))
   const dependencyFiles = []
@@ -68,7 +70,18 @@ if (base) {
     dependencyFiles.push(...analysis.files)
     dependencyUnmapped.push(...analysis.unmapped)
   }
-  const owners = [...files, ...dependencyFiles].filter(file => !documentationOnly(file)).map(file => workspaces.find(dir => file.startsWith(`${dir}/`))).filter(Boolean)
+  const allFrontendWorkspaces = manifest.apps.map(app => app.frontend.workspace).filter(dir => existsSync(path.join(root, dir, 'package.json')))
+  const owners = [...files, ...dependencyFiles].filter(file => !documentationOnly(file)).flatMap(file => {
+    const integration = matchFrontendIntegration(file)
+    if (integration) {
+      const consumers = integration.scope === 'all-frontends'
+        ? allFrontendWorkspaces
+        : integration.frontendApps.map(key => frontendWorkspaceForAppKey(key, manifest)).filter(dir => dir && existsSync(path.join(root, dir, 'package.json')))
+      return [...(integration.kind === 'dir' ? [integration.path] : []), ...consumers]
+    }
+    const workspace = workspaces.find(dir => file.startsWith(`${dir}/`))
+    return workspace ? [workspace] : []
+  })
   const selected = new Set(owners)
   // Follow declared workspace dependencies, including transitive consumers.
   let changed = true
@@ -107,14 +120,41 @@ if (base) {
     if (appWorkspaces.has(dir) && scripts['build:workspace']) commands.push(npm('--workspace', `./${dir}`, 'run', 'build:workspace'))
   }
   const tooling = files.filter(file => file.startsWith('trada/tooling/') && !documentationOnly(file))
+  const docsOps = files.filter(isDocsOpsExecutable)
   // Tool changes run their owning tests rather than every deployment simulation.
-  const tests = new Set(tooling.flatMap(file => {
-    if (!/\.(?:mjs|sh)$/.test(file)) return []
-    const test = file.replace(/\.(?:mjs|sh)$/, '.test.mjs')
-    return file.endsWith('.test.mjs') ? (existsSync(path.join(root, file)) ? [file] : []) : existsSync(path.join(root, test)) ? [test] : []
-  }))
+  const tests = new Set([
+    ...tooling.flatMap(file => {
+      if (!/\.(?:mjs|sh)$/.test(file)) return []
+      const test = file.replace(/\.(?:mjs|sh)$/, '.test.mjs')
+      return file.endsWith('.test.mjs') ? (existsSync(path.join(root, file)) ? [file] : []) : existsSync(path.join(root, test)) ? [test] : []
+    }),
+    ...docsOps.flatMap(file => {
+      if (file.endsWith('.test.mjs')) return existsSync(path.join(root, file)) ? [file] : []
+      if (file === 'docs/ops/postgres-logging.override.yml') {
+        return existsSync(path.join(root, 'docs/ops/postgres-logging.test.mjs')) ? ['docs/ops/postgres-logging.test.mjs'] : []
+      }
+      if (file.endsWith('.conf')) {
+        const test = file.replace(/\.conf$/, '.test.mjs')
+        return existsSync(path.join(root, test)) ? [test] : []
+      }
+      return []
+    }),
+  ])
   if (tests.size) commands.push(['node', '--test', ...tests])
-  const unmapped = files.filter(file => !documentationOnly(file) && !workspaces.some(dir => file.startsWith(`${dir}/`)) && !tooling.includes(file))
+  if (tooling.some(file => file.startsWith('trada/tooling/config-presets/') && /\.[cm]?[jt]s$/.test(file))) {
+    commands.push(npm('run', 'test:tooling'))
+  }
+  const pythonTests = new Set(tooling.flatMap(file => {
+    if (!file.startsWith('trada/tooling/host-maintenance/') || !file.endsWith('.py')) return []
+    const test = file.endsWith('.test.py') ? file : file.replace(/\.py$/, '.test.py')
+    return existsSync(path.join(root, test)) ? [test] : []
+  }))
+  for (const pyTest of pythonTests) commands.push(['python3', pyTest])
+  const unmapped = files.filter(file => !documentationOnly(file)
+    && !matchFrontendIntegration(file)
+    && !workspaces.some(dir => file.startsWith(`${dir}/`))
+    && !tooling.includes(file)
+    && !docsOps.includes(file))
   plan = { scope: files.every(documentationOnly) ? 'docs-only' : 'affected', workspaces: [...selected].sort(), commands, unmapped: [...unmapped, ...dependencyUnmapped] }
 
 }
