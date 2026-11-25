@@ -28,12 +28,12 @@ describe('为了黄油！单工作台', () => {
   it('marks the current App in the mobile switcher without replacing the current session', async () => {
     render(<App />)
     await screen.findByText('梅')
-    fireEvent.click(screen.getByRole('button', { name: '打开导航菜单' }))
-    const current = document.querySelector<HTMLAnchorElement>('.mobile-menu a[href="/trada/buttercheck/"]')!
+    fireEvent.click(screen.getByRole('button', { name: '打开软件切换' }))
+    const current = document.querySelector<HTMLAnchorElement>('.mobile-app-switch-panel a[href="/trada/buttercheck/"]')!
     expect(current).toHaveAttribute('aria-current', 'page')
     expect(current).toHaveClass('mobile-menu__item--active')
+    expect(document.querySelector('.mobile-app-switch-panel a[href="/trada/passauth/"]')).not.toHaveAttribute('aria-current')
     expect(fireEvent.click(current)).toBe(false)
-    expect(document.querySelector('.mobile-menu a[href="/trada/passauth/"]')).not.toHaveAttribute('aria-current')
   })
   afterEach(() => cleanup())
   beforeEach(() => {

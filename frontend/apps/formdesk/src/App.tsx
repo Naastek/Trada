@@ -1,7 +1,7 @@
 import { PersonalPreferences } from './components/PersonalPreferences'
 import { AccountThemeProvider } from '../../../integrations/themePreference'
 import { FeishuSettingsProvider, FeishuSettingsSidebarAction, FeishuSettingsMobileAction } from '../../../integrations/feishuIdentity'
-import { MobileAppSwitch, MobileMenuSection, SidebarUserMenu, SidebarUserMenuAction, MobileMenuAction, usePreviewChrome } from '@trada/ui/shell'
+import { MobileMenuSection, SidebarUserMenu, SidebarUserMenuAction, MobileMenuAction, usePreviewChrome } from '@trada/ui/shell'
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { displayRemark } from "@trada/ui/displayRemark"
 import { useEffect, useMemo, useRef, useState } from "react"
@@ -266,7 +266,6 @@ function FormDeskMobileMenu({
     <>
       {navItems.filter(item => !accountViews.has(item.id)).map(renderItem)}
       {accountItems.length ? <MobileMenuSection label="设置与账号">{accountItems.map(renderItem)}</MobileMenuSection> : null}
-      <MobileAppSwitch options={APP_SWITCH_OPTIONS} />
       <MobileMenuLogoutAction disabled={logoutDisabled} onLogout={onLogout} />
     </>
   )

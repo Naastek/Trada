@@ -13,10 +13,10 @@ vi.mock('./api', async importOriginal => ({
 
 const emptyCatalog: Catalog = { entities: [], contacts: [] }
 
-it('keeps every manifest App available in the mobile menu and marks Label as current', async () => {
+it('keeps every manifest App available in the mobile switcher and marks Label as current', async () => {
   await renderEditor()
-  fireEvent.click(screen.getByRole('button', { name: '打开导航菜单' }))
-  const menu = document.querySelector('.mobile-menu')!
+  fireEvent.click(screen.getByRole('button', { name: '打开软件切换' }))
+  const menu = document.querySelector('.mobile-app-switch-panel')!
   const options = appSwitchOptionsFor('label')
   expect(within(menu as HTMLElement).getAllByRole('link')).toHaveLength(options.length)
   for (const option of options) {

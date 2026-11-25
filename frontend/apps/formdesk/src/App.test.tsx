@@ -385,19 +385,20 @@ describe('App', () => {
     expect(screen.queryByRole('button', { name: '导出合同、业务配置与签章' })).not.toBeInTheDocument()
   })
 
-  it('keeps software switching available inside the mobile menu', async () => {
+  it('keeps software switching available from the dedicated mobile header button', async () => {
     render(<App />)
 
     expect(await screen.findByRole('heading', { name: '制单台' })).toBeInTheDocument()
 
     const mobileToggle = screen.getByRole('button', { name: '打开导航菜单' })
     expect(mobileToggle).not.toHaveClass('icon-button--light')
-    await userEvent.click(mobileToggle)
+    const switchToggle = screen.getByRole('button', { name: '打开软件切换' })
+    await userEvent.click(switchToggle)
 
-    const mobileNavigation = screen.getByRole('navigation', { name: '手机导航' })
-    expect(within(mobileNavigation).getByRole('link', { name: 'FormDesk 制单' })).toHaveAttribute('href', '/trada/formdesk/')
-    expect(within(mobileNavigation).getByRole('link', { name: 'Stoka 计划' })).toHaveAttribute('href', '/trada/stoka/')
-    expect(within(mobileNavigation).getByRole('link', { name: 'PassAuth 账号' })).toHaveAttribute('href', '/trada/passauth/')
+    const switcher = screen.getByRole('navigation', { name: '切换软件' })
+    expect(within(switcher).getByRole('link', { name: 'FormDesk 制单' })).toHaveAttribute('href', '/trada/formdesk/')
+    expect(within(switcher).getByRole('link', { name: 'Stoka 计划' })).toHaveAttribute('href', '/trada/stoka/')
+    expect(within(switcher).getByRole('link', { name: 'PassAuth 账号' })).toHaveAttribute('href', '/trada/passauth/')
   })
 
   it('starts the PassAuth-first logout policy from the real mobile menu and disables it while pending', async () => {

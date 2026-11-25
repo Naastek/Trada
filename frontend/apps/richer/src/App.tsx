@@ -1,6 +1,6 @@
 import { AccountThemeProvider } from '../../../integrations/themePreference'
 import { FeishuSettingsProvider, FeishuSettingsSidebarAction, FeishuSettingsMobileAction } from '../../../integrations/feishuIdentity'
-import { MobileAppSwitch, SidebarUserMenu, SidebarUserMenuAction } from '@trada/ui/shell'
+import { SidebarUserMenu, SidebarUserMenuAction } from '@trada/ui/shell'
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { useBootstrapRefresh } from "./useBootstrapRefresh"
 import { getAppReleaseVersion } from "@trada/shared/releaseVersions"
@@ -533,7 +533,6 @@ export default function App() {
         menu: (
           <>
             {nav.map(item => navigationItem(item, true))}
-            <MobileAppSwitch options={RICHER_APP_SWITCH_OPTIONS} />
             <MobileMenuLogoutAction
                 disabled={loggingOut}
                 label={loggingOut ? "正在退出…" : "退出登录"}

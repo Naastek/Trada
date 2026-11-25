@@ -283,16 +283,16 @@ describe('Folio runtime', () => {
     window.history.replaceState(null, '', '/trada/folio/?view=entities&source=stoka#list')
     renderFolio()
     await screen.findByRole('navigation', { name: '资料类别' })
-    fireEvent.click(screen.getByRole('button', { name: '打开导航菜单' }))
-    const mobile = screen.getByRole('navigation', { name: '手机导航' })
-    const current = within(mobile).getByRole('link', { name: /^Folio/ })
-    expect(mobile.querySelectorAll('a[aria-current="page"]')).toHaveLength(1)
+    fireEvent.click(screen.getByRole('button', { name: '打开软件切换' }))
+    const switcher = screen.getByRole('navigation', { name: '切换软件' })
+    const current = within(switcher).getByRole('link', { name: /^Folio/ })
+    expect(switcher.querySelectorAll('a[aria-current="page"]')).toHaveLength(1)
     expect(current).toHaveAttribute('aria-current', 'page')
     expect(current).toHaveClass('mobile-menu__item--active')
+    expect(within(switcher).getByRole('link', { name: /^Stoka/ })).not.toHaveAttribute('aria-current')
     const before = window.location.href
     expect(fireEvent.click(current)).toBe(false)
     expect(window.location.href).toBe(before)
-    expect(within(mobile).getByRole('link', { name: /^Stoka/ })).not.toHaveAttribute('aria-current')
   })
   it('keeps a Folio contact deep link and shows its linked entity and version history', async () => {
     const entity = { ...record, id: 'entity-1', kind: 'entities', availability: 'available', fields: { 全名: '主体甲', 资料状态: '正常' } }

@@ -4,11 +4,11 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSP
 import {
   columnFilteringFeature, createFilteredRowModel, createSortedRowModel, rowSortingFeature, tableFeatures, useTable,
 } from '@tanstack/react-table'
-import { Ellipsis, Pencil, Pin, SlidersHorizontal } from 'lucide-react'
+import { Ellipsis, Pencil, Pin, Search, SlidersHorizontal } from 'lucide-react'
 import { Button as MenuButton, Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components'
 import { Checkbox } from '@trada/ui/checkbox'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
-import { Button } from '@trada/ui/controls'
+import { Button, IconButton } from '@trada/ui/controls'
 import { Modal, ModalActions } from '@trada/ui/surfaces'
 import { SearchField } from '@trada/ui/form'
 import { LoadingState } from '@trada/ui/states'
@@ -251,6 +251,14 @@ export function FolioCatalogTable({
     return offset === undefined ? {} : { className: 'folio-frozen-cell', style: { insetInlineStart: offset } }
   }
 
+  const [searchOpen, setSearchOpen] = useState(false)
+  const searchId = useId()
+  const searchWrapRef = useRef<HTMLDivElement>(null)
+  const searchExpanded = searchOpen || Boolean(query)
+  useEffect(() => {
+    if (!searchOpen) return
+    searchWrapRef.current?.querySelector<HTMLInputElement>('input[type="search"]')?.focus({ preventScroll: true })
+  }, [searchOpen])
   const [filtersOpen, setFiltersOpen] = useState(false)
   const filtersId = useId()
   const [filters, setFilters] = useState<Record<string, string[]>>({})
@@ -581,17 +589,57 @@ export function FolioCatalogTable({
       ) : null}
       <div ref={controlsRef} className="folio-catalog-controls">
       <TableToolbar className="folio-catalog-toolbar" actions={<>
-        {onStageSelect && singleSelectColumns.length > 0 ? <Button aria-pressed={batchMode}
-          disabled={!batchMode && (!bulkEnabled || rangePending)} onClick={toggleBatchMode}>
-          {batchMode ? '退出批量修改' : '批量修改'}
-        </Button> : null}
+        {onStageSelect && singleSelectColumns.length > 0 ? <>
+          <Button className="folio-batch-toggle" aria-pressed={batchMode}
+            disabled={!batchMode && (!bulkEnabled || rangePending)} onClick={toggleBatchMode}>
+            {batchMode ? '退出批量修改' : '批量修改'}
+          </Button>
+          <MenuTrigger>
+            <MenuButton className="folio-more-toggle" aria-label="更多操作">
+              <Ellipsis size={16} aria-hidden="true" />
+            </MenuButton>
+            <Popover className="folio-table-popover" placement="bottom end">
+              <Menu aria-label="更多操作" onAction={key => { if (key === 'batch') toggleBatchMode() }}>
+                <MenuItem id="batch" isDisabled={!batchMode && (!bulkEnabled || rangePending)}>
+                  {batchMode ? '退出批量修改' : '批量修改'}
+                </MenuItem>
+              </Menu>
+            </Popover>
+          </MenuTrigger>
+        </> : null}
         {toolbarActions}
       </>} label={`筛选${catalog.label}`} summary={`当前 ${visibleRows.length} 条`}
         onReset={query || scoped || filterCount ? () => {
           setFilters({})
+          setSearchOpen(false)
           onResetFilters()
         } : undefined}>
-        <SearchField clearable ariaLabel={`搜索${catalog.label}`} placeholder={catalog.key === 'locations' ? '搜索地点名称、集团或编号' : '搜索名称、简称或编号'} size="compact" value={query} onValueChange={onQueryChange} />
+        <IconButton
+          className={`folio-search-toggle${searchExpanded ? ' folio-search-toggle--active' : ''}`}
+          aria-expanded={searchExpanded}
+          aria-controls={searchId}
+          icon={<Search size={16} aria-hidden="true" />}
+          label={searchExpanded ? '收起搜索' : `搜索${catalog.label}`}
+          onClick={() => {
+            if (searchExpanded && !query) setSearchOpen(false)
+            else setSearchOpen(open => !open)
+          }}
+        />
+        <div
+          id={searchId}
+          ref={searchWrapRef}
+          className="folio-catalog-search"
+          data-expanded={searchExpanded}
+          onKeyDown={event => {
+            if (event.key === 'Escape' && !query && searchOpen) {
+              event.preventDefault()
+              setSearchOpen(false)
+              controlsRef.current?.querySelector<HTMLElement>('.folio-search-toggle')?.focus({ preventScroll: true })
+            }
+          }}
+        >
+          <SearchField clearable ariaLabel={`搜索${catalog.label}`} placeholder={catalog.key === 'locations' ? '搜索地点名称、集团或编号' : '搜索名称、简称或编号'} size="compact" value={query} onValueChange={onQueryChange} />
+        </div>
         <Button className="folio-filter-toggle" aria-expanded={filtersOpen} aria-controls={filtersId}
           icon={<SlidersHorizontal size={16} aria-hidden="true" />} onClick={() => setFiltersOpen(open => !open)}>
           {filterCount ? `筛选 · ${filterCount}` : '筛选'}
@@ -641,6 +689,7 @@ export function FolioCatalogTable({
             <Button variant={visibleBatchDrafts.length ? "secondary" : "primary"} disabled={!bulkEnabled || rangePending || !eligibleAssignments.length}
               onClick={openBatch}>修改已选行</Button>
             {canFill && !rangePending ? <Button onClick={fillDown} title="从当前单选格向下复制（Ctrl+D / ⌘D）">填充已选行</Button> : null}
+            <Button className="folio-batch-exit-mobile" onClick={toggleBatchMode}>退出批量</Button>
           </> : null}
           {visibleBatchDrafts.length > 0 && !rangePending ? <Button variant="primary" disabled={disabled} onClick={() => void onSaveBatch?.(visibleBatchDrafts.map(record => record.id))}>
             {hasFailures ? '重试保存' : '保存草稿'}（{visibleBatchDrafts.length} 条）

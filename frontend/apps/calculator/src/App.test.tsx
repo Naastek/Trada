@@ -59,12 +59,12 @@ describe('Calculator', () => {
   it('marks the current App in the mobile switcher without reloading the calculation', async () => {
     render(<App />)
     await screen.findByText('测试用户')
-    fireEvent.click(screen.getByRole('button', { name: '打开导航菜单' }))
-    const current = document.querySelector<HTMLAnchorElement>('.mobile-menu a[href="/trada/calculator/"]')!
+    fireEvent.click(screen.getByRole('button', { name: '打开软件切换' }))
+    const current = document.querySelector<HTMLAnchorElement>('.mobile-app-switch-panel a[href="/trada/calculator/"]')!
     expect(current).toHaveAttribute('aria-current', 'page')
     expect(current).toHaveClass('mobile-menu__item--active')
+    expect(document.querySelector('.mobile-app-switch-panel a[href="/trada/passauth/"]')).not.toHaveAttribute('aria-current')
     expect(fireEvent.click(current)).toBe(false)
-    expect(document.querySelector('.mobile-menu a[href="/trada/passauth/"]')).not.toHaveAttribute('aria-current')
   })
   it('shows only the derived platform-administrator role when PassAuth marks the actor as an administrator', async () => {
     vi.mocked(fetch).mockImplementation(async (url: string | URL | Request) => ({

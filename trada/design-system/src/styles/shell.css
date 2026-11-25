@@ -634,10 +634,45 @@
     white-space: nowrap;
   }
 
+  .mobile-header__actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+
+  .mobile-app-switch-toggle {
+    width: 44px;
+    height: 44px;
+    touch-action: manipulation;
+  }
+
+  .mobile-app-switch-toggle[aria-expanded="true"] {
+    border-color: var(--color-brand);
+    background: var(--color-brand-soft);
+    color: var(--color-brand-strong);
+  }
+
   .mobile-menu-toggle {
     width: 44px;
     height: 44px;
     background: var(--color-brand-strong);
+    touch-action: manipulation;
+  }
+
+  .mobile-app-switch-panel {
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+    max-height: max(0px, calc(100dvh - 72px - env(safe-area-inset-top)
+      - max(env(safe-area-inset-bottom), var(--trada-viewport-bottom, 0px))));
+    padding: 10px;
+  }
+
+  .mobile-app-switch--standalone {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
   }
 
   .mobile-menu {
@@ -845,12 +880,25 @@
     min-height: 52px;
     padding-block: 6px;
     overflow-wrap: anywhere;
+    touch-action: manipulation;
+  }
+
+  .mobile-menu__item.mobile-app-switch__option:active {
+    background: var(--color-brand-soft);
+    border-color: var(--color-brand);
   }
 
   .mobile-app-switch__option[aria-current="page"] {
     border-color: var(--color-brand);
     background: var(--color-brand-soft);
     color: var(--color-text);
+  }
+
+  .mobile-app-switch__option--pending {
+    border-color: var(--color-brand);
+    background: var(--color-brand-soft);
+    color: var(--color-brand-strong);
+    cursor: progress;
   }
 
   .mobile-app-switch__option strong {
@@ -861,9 +909,22 @@
   }
 
   .mobile-app-switch__option > span {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
     color: var(--color-text-muted);
     font-size: 12px;
     font-weight: 500;
+  }
+
+  .mobile-app-switch__option--pending > span {
+    color: var(--color-brand-strong);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .mobile-app-switch__option--pending .trada-button__spinner {
+      animation: trada-button-spin 900ms linear infinite;
+    }
   }
 
   .mobile-menu__theme .theme-selector__heading:not(:has([role="status"])) { display: none; }

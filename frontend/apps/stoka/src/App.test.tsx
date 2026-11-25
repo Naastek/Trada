@@ -690,7 +690,7 @@ describe('App account management', () => {
     expect(appStyles).not.toContain('.result-tab')
   })
 
-  it('keeps software switching available inside the mobile menu', async () => {
+  it('keeps software switching available from the dedicated mobile header button', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input)
 
@@ -705,12 +705,12 @@ describe('App account management', () => {
 
     expect(await screen.findByRole('heading', { name: '全盘透视' })).toBeInTheDocument()
 
-    await userEvent.click(screen.getByRole('button', { name: '打开导航菜单' }))
+    await userEvent.click(screen.getByRole('button', { name: '打开软件切换' }))
 
-    const mobileNavigation = screen.getByRole('navigation', { name: '手机导航' })
-    expect(within(mobileNavigation).getByRole('link', { name: 'Stoka 计划' })).toHaveAttribute('href', '/trada/stoka/')
-    expect(within(mobileNavigation).getByRole('link', { name: 'FormDesk 制单' })).toHaveAttribute('href', '/trada/formdesk/')
-    expect(within(mobileNavigation).getByRole('link', { name: 'PassAuth 账号' })).toHaveAttribute('href', '/trada/passauth/')
+    const switcher = screen.getByRole('navigation', { name: '切换软件' })
+    expect(within(switcher).getByRole('link', { name: 'Stoka 计划' })).toHaveAttribute('href', '/trada/stoka/')
+    expect(within(switcher).getByRole('link', { name: 'FormDesk 制单' })).toHaveAttribute('href', '/trada/formdesk/')
+    expect(within(switcher).getByRole('link', { name: 'PassAuth 账号' })).toHaveAttribute('href', '/trada/passauth/')
   })
 
   it('ignores a retired dashboard view and opens the full matrix', async () => {

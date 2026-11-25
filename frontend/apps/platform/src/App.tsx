@@ -4,6 +4,7 @@ import { AccountThemeProvider } from '../../../integrations/themePreference'
 import { displayRemark } from '@trada/ui/displayRemark'
 import { useEffect, useRef, useState } from 'react'
 import {
+  ArrowLeftRight,
   Home,
   Link2,
   LogOut,
@@ -282,9 +283,15 @@ function PassAuthWorkspace({
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const previewChrome = usePreviewChrome()
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
+  const [appSwitchOpen, setAppSwitchOpen] = useState(false)
+  const lastMobileTriggerRef = useRef('.mobile-menu-toggle')
   const { headerRef: mobileHeaderRef, menuRef: mobileMenuRef } = useMobileNavigationDisclosure({
-    open: mobileMenuOpen,
-    onClose: () => setMobileMenuOpen(false),
+    open: mobileMenuOpen || appSwitchOpen,
+    onClose: () => {
+      setMobileMenuOpen(false)
+      setAppSwitchOpen(false)
+    },
+    returnFocusSelector: lastMobileTriggerRef.current,
   })
   const activeViewLabel = view === 'permissions' ? '用户与权限' : view === 'permission-debug' ? '权限检查' : view === 'feishu' ? '飞书集成' : '我的账号'
 
@@ -359,14 +366,40 @@ function PassAuthWorkspace({
           <strong>PassAuth</strong>
           <span>{activeViewLabel}</span>
         </div>
-        <IconButton
-          aria-expanded={mobileMenuOpen}
-          className="mobile-menu-toggle"
-          icon={mobileMenuOpen ? <X aria-hidden="true" size={18} /> : <Menu aria-hidden="true" size={18} />}
-          label={mobileMenuOpen ? '关闭导航菜单' : '打开导航菜单'}
-          light={false}
-          onClick={() => setMobileMenuOpen((value) => !value)}
-        />
+        <div className="mobile-header__actions">
+          <IconButton
+            aria-expanded={appSwitchOpen}
+            className="mobile-app-switch-toggle"
+            icon={appSwitchOpen ? <X aria-hidden="true" size={18} /> : <ArrowLeftRight aria-hidden="true" size={18} />}
+            label={appSwitchOpen ? '关闭软件切换' : '打开软件切换'}
+            light={true}
+            onClick={() => {
+              lastMobileTriggerRef.current = '.mobile-app-switch-toggle'
+              setMobileMenuOpen(false)
+              setAppSwitchOpen((value) => !value)
+            }}
+          />
+          <IconButton
+            aria-expanded={mobileMenuOpen}
+            className="mobile-menu-toggle"
+            icon={mobileMenuOpen ? <X aria-hidden="true" size={18} /> : <Menu aria-hidden="true" size={18} />}
+            label={mobileMenuOpen ? '关闭导航菜单' : '打开导航菜单'}
+            light={false}
+            onClick={() => {
+              lastMobileTriggerRef.current = '.mobile-menu-toggle'
+              setAppSwitchOpen(false)
+              setMobileMenuOpen((value) => !value)
+            }}
+          />
+        </div>
+        {appSwitchOpen ? (
+          <>
+            <div className="mobile-menu__scrim" aria-hidden="true" onClick={() => setAppSwitchOpen(false)} />
+            <div className="mobile-menu mobile-app-switch-panel" ref={node => { mobileMenuRef.current = node }}>
+              <MobileAppSwitch options={PLATFORM_SWITCH_OPTIONS} standalone onSelect={() => setAppSwitchOpen(false)} />
+            </div>
+          </>
+        ) : null}
         {mobileMenuOpen ? (
           <>
             <div className="mobile-menu__scrim" aria-hidden="true" onClick={() => setMobileMenuOpen(false)} />
@@ -403,7 +436,6 @@ function PassAuthWorkspace({
                 </>
               ) : null}
               <button className={view === 'feishu' ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'} onClick={() => changeView('feishu')} type="button"><Link2 aria-hidden="true" size={16} /><span>飞书集成</span></button>
-              <MobileAppSwitch options={PLATFORM_SWITCH_OPTIONS} />
               <MobileMenuLogoutAction disabled={loggingOut} label="退出" onLogout={() => void requestLogout()} />
               <FeishuSettingsMobileAction />
               <MobileMenuTheme onSelect={() => setMobileMenuOpen(false)} />
