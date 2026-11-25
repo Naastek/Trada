@@ -177,13 +177,28 @@ export function verifyBackendEntries(entries, deployRoot, run = command, options
   }
 }
 
+export function directBackendExecStart(app) {
+  return `ExecStart=/usr/bin/node ./backend/apps/${app}/dist-server/server/index.js`
+}
+
+export function legacyBackendExecStart(app) {
+  return `ExecStart=/usr/bin/npm --workspace ./backend/apps/${app} run start`
+}
+
 export function rewriteBackendUnit(contents, app, previousRoot, candidateRoot) {
   if (!backendApps.includes(app) || ['stoka', 'richer'].includes(app)
     || ![previousRoot, candidateRoot].every((root) => path.isAbsolute(root) && !/[\s%"\\]/.test(root))) throw new Error('Unsafe systemd release path')
   const directories = contents.match(/^WorkingDirectory=.*$/gm) ?? []
+  const execStarts = contents.match(/^ExecStart=.*$/gm) ?? []
+  const direct = directBackendExecStart(app)
+  const legacy = legacyBackendExecStart(app)
+  const hasDirect = execStarts.includes(direct)
+  const hasLegacy = execStarts.includes(legacy)
   if (directories.length !== 1 || directories[0] !== `WorkingDirectory=${previousRoot}`
-    || !(contents.match(/^ExecStart=.*$/gm) ?? []).includes(`ExecStart=/usr/bin/npm --workspace ./backend/apps/${app} run start`)) throw new Error('Unrecognized backend service unit; full release required')
-  return contents.replace(`WorkingDirectory=${previousRoot}`, `WorkingDirectory=${candidateRoot}`)
+    || execStarts.length !== 1 || (!hasDirect && !hasLegacy)) throw new Error('Unrecognized backend service unit; full release required')
+  let updated = contents.replace(`WorkingDirectory=${previousRoot}`, `WorkingDirectory=${candidateRoot}`)
+  if (hasLegacy) updated = updated.replace(legacy, direct)
+  return updated
 }
 
 export function readBackends(runtimeRoot, state) {

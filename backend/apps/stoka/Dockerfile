@@ -44,4 +44,4 @@ COPY --from=build /app/backend/apps/stoka/drizzle ./backend/apps/stoka/drizzle
 
 WORKDIR /app/backend/apps/stoka
 EXPOSE 3000
-CMD ["sh", "-c", "npm run db:migrate:server && npm run db:seed:server && npm run start"]
+CMD ["sh", "-c", "node dist-server/server/db/migrate.js && node dist-server/server/db/seed.js && exec node dist-server/server/index.js"]

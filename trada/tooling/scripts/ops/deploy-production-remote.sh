@@ -1023,6 +1023,51 @@ cleanup_failed_release() {
   return "$cleanup_status"
 }
 
+prune_trada_release_images() {
+  local keep_stoka_rollback="${1:-}" keep_richer_rollback="${2:-}"
+  local repo tag keep_tag
+  local -a tags=()
+  for repo in trada-stoka-candidate trada-richer-candidate; do
+    tags=()
+    while IFS= read -r tag; do
+      [[ -n "$tag" && "$tag" == "$repo:"* ]] || continue
+      tags+=("$tag")
+    done < <(sudo docker image ls --format '{{.Repository}}:{{.Tag}}' "$repo" 2>/dev/null | LC_ALL=C sort -u || true)
+    for tag in ${tags[@]+"${tags[@]}"}; do
+      sudo docker image rm "$tag" >/dev/null 2>&1 || echo "Committed image cleanup needs attention: $tag" >&2
+    done
+  done
+  for repo in trada-stoka-rollback trada-richer-rollback; do
+    keep_tag="$keep_stoka_rollback"
+    [[ "$repo" != trada-richer-rollback ]] || keep_tag="$keep_richer_rollback"
+    tags=()
+    while IFS= read -r tag; do
+      [[ -n "$tag" && "$tag" == "$repo:"* ]] || continue
+      tags+=("$tag")
+    done < <(sudo docker image ls --format '{{.Repository}}:{{.Tag}}' "$repo" 2>/dev/null | LC_ALL=C sort -u || true)
+    if [[ -z "$keep_tag" && "${#tags[@]}" -gt 0 ]]; then
+      keep_tag="$(printf '%s\n' "${tags[@]}" | awk -F: '{ id=$2; ts=id; if (match(id, /[0-9]{8}T[0-9]{6}Z/)) ts=substr(id, RSTART, RLENGTH); print ts "|" $0 }' | LC_ALL=C sort -r | head -n 1 | cut -d'|' -f2)"
+    fi
+    for tag in ${tags[@]+"${tags[@]}"}; do
+      [[ "$tag" == "$keep_tag" ]] && continue
+      sudo docker image rm "$tag" >/dev/null 2>&1 || echo "Committed image cleanup needs attention: $tag" >&2
+    done
+  done
+}
+
+prune_trada_stale_static_dirs() {
+  local live parent base candidate
+  for live in "$@"; do
+    [[ -n "$live" && "$live" == /* && "$live" != / ]] || continue
+    parent="$(dirname -- "$live")"
+    base="$(basename -- "$live")"
+    for candidate in "$parent/.${base}.trada-old-"* "$parent/.${base}.trada-stage-"*; do
+      [[ -d "$candidate" && ! -L "$candidate" ]] || continue
+      sudo rm -rf -- "$candidate" || echo "Committed static cleanup needs attention: $candidate" >&2
+    done
+  done
+}
+
 cleanup_success_artifacts() {
   local cleanup_status=0 path
   for path in "$passauth_old" "$selector_old" "$formdesk_old" "$seal_old" "$expenses_old" "$richer_old" "$calculator_old" "$folio_old" "$buttercheck_old" "$label_old" "$stoka_old" \
@@ -1034,12 +1079,17 @@ cleanup_success_artifacts() {
     "$systemd_unit_dir/.trada-buttercheck.service.trada-old-$release_id" "$systemd_unit_dir/.trada-label.service.trada-old-$release_id"; do
     sudo rm -rf -- "$path" || cleanup_status=1
   done
+  prune_trada_stale_static_dirs \
+    "$passauth_web_root" "$trada_selector_root" "$formdesk_web_root" "$seal_web_root" "$expenses_web_root" \
+    "$richer_web_root" "$calculator_web_root" "$folio_web_root" "$buttercheck_web_root" "$label_web_root" "$stoka_web_root"
   [[ -z "${systemd_unit_stage_dir:-}" ]] || sudo rm -rf -- "$systemd_unit_stage_dir" || cleanup_status=1
   rm -rf -- "$rollback_root" || cleanup_status=1
   sudo docker image rm "$stoka_candidate_image" >/dev/null 2>&1 || cleanup_status=1
-  [[ "$stoka_rollback_tag_created" != 1 ]] || sudo docker image rm "$stoka_rollback_image" >/dev/null 2>&1 || cleanup_status=1
   sudo docker image rm "$richer_candidate_image" >/dev/null 2>&1 || cleanup_status=1
-  [[ "$richer_rollback_tag_created" != 1 ]] || sudo docker image rm "$richer_rollback_image" >/dev/null 2>&1 || cleanup_status=1
+  local keep_stoka_rollback="" keep_richer_rollback=""
+  [[ "$stoka_rollback_tag_created" != 1 ]] || keep_stoka_rollback="$stoka_rollback_image"
+  [[ "$richer_rollback_tag_created" != 1 ]] || keep_richer_rollback="$richer_rollback_image"
+  prune_trada_release_images "$keep_stoka_rollback" "$keep_richer_rollback"
 
   local candidate candidates
   if candidates="$(find "$releases_root" -mindepth 1 -maxdepth 1 -type d -print)"; then
@@ -1719,7 +1769,7 @@ Group=ubuntu
 WorkingDirectory=$release_root_unit
 EnvironmentFile=$passauth_env_file_unit
 Environment=NODE_ENV=production
-ExecStart=/usr/bin/npm --workspace ./backend/apps/platform run start
+ExecStart=/usr/bin/node ./backend/apps/platform/dist-server/server/index.js
 Restart=always
 RestartSec=5
 NoNewPrivileges=true
@@ -1750,7 +1800,7 @@ Environment=SESSION_COOKIE_PATH=/
 Environment=SESSION_COOKIE_SECURE=true
 Environment=CHROME_BIN=/usr/bin/google-chrome
 EnvironmentFile=-$formdesk_auth_bridge_env_file_unit
-ExecStart=/usr/bin/npm --workspace ./backend/apps/formdesk run start
+ExecStart=/usr/bin/node ./backend/apps/formdesk/dist-server/server/index.js
 Restart=always
 RestartSec=5
 NoNewPrivileges=true
@@ -1782,7 +1832,7 @@ Environment=PLATFORM_AUTH_VERIFY_URL=http://127.0.0.1:5176
 Environment=PLATFORM_SESSION_COOKIE_NAME=passauth_session
 Environment=LIBREOFFICE_BIN=/usr/bin/soffice
 EnvironmentFile=-$seal_auth_bridge_env_file_unit
-ExecStart=/usr/bin/npm --workspace ./backend/apps/seal run start
+ExecStart=/usr/bin/node ./backend/apps/seal/dist-server/server/index.js
 Restart=always
 RestartSec=5
 NoNewPrivileges=true
@@ -1815,7 +1865,7 @@ Environment=PLATFORM_AUTH_VERIFY_URL=http://127.0.0.1:5176
 Environment=PLATFORM_SESSION_COOKIE_NAME=passauth_session
 EnvironmentFile=$expenses_env_file_unit
 EnvironmentFile=$capability_env_file_unit
-ExecStart=/usr/bin/npm --workspace ./backend/apps/expenses run start
+ExecStart=/usr/bin/node ./backend/apps/expenses/dist-server/server/index.js
 Restart=always
 RestartSec=5
 NoNewPrivileges=true
@@ -1847,7 +1897,7 @@ Environment=PLATFORM_AUTH_MODE=required
 Environment=PLATFORM_AUTH_VERIFY_URL=http://127.0.0.1:5176
 Environment=PLATFORM_SESSION_COOKIE_NAME=passauth_session
 EnvironmentFile=$capability_env_file_unit
-ExecStart=/usr/bin/npm --workspace ./backend/apps/calculator run start
+ExecStart=/usr/bin/node ./backend/apps/calculator/dist-server/server/index.js
 Restart=always
 RestartSec=5
 NoNewPrivileges=true
@@ -1880,7 +1930,7 @@ Environment=PLATFORM_AUTH_VERIFY_URL=http://127.0.0.1:5176
 Environment=PLATFORM_SESSION_COOKIE_NAME=passauth_session
 EnvironmentFile=$folio_env_file_unit
 EnvironmentFile=$capability_env_file_unit
-ExecStart=/usr/bin/npm --workspace ./backend/apps/folio run start
+ExecStart=/usr/bin/node ./backend/apps/folio/dist-server/server/index.js
 Restart=always
 RestartSec=5
 NoNewPrivileges=true
@@ -1914,7 +1964,7 @@ Environment=PLATFORM_SESSION_COOKIE_NAME=passauth_session
 Environment=BUTTERCHECK_MAX_MEMORY_MIB=256
 Environment="SQLITE_PATH=$(systemd_escape "$buttercheck_sqlite_path")"
 EnvironmentFile=$capability_env_file_unit
-ExecStart=/usr/bin/npm --workspace ./backend/apps/buttercheck run start
+ExecStart=/usr/bin/node ./backend/apps/buttercheck/dist-server/server/index.js
 Restart=always
 RestartSec=5
 NoNewPrivileges=true
@@ -1948,7 +1998,7 @@ Environment=PLATFORM_AUTH_VERIFY_URL=http://127.0.0.1:5176
 Environment=PLATFORM_SESSION_COOKIE_NAME=passauth_session
 EnvironmentFile=$label_env_file_unit
 EnvironmentFile=$capability_env_file_unit
-ExecStart=/usr/bin/npm --workspace ./backend/apps/label run start
+ExecStart=/usr/bin/node ./backend/apps/label/dist-server/server/index.js
 Restart=always
 RestartSec=5
 NoNewPrivileges=true

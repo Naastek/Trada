@@ -1,8 +1,10 @@
 import { SharedIdentityError,type IdentityBridge } from '@trada/feishu-identity'
 import express from 'express'
 import multer from 'multer'
+import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join,resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { registerCapabilityRoutes } from './capabilityPermissions.js'
 import { registerCapabilityGuards } from './capabilityPolicy.js'
 
@@ -29,6 +31,16 @@ import { registerExpensesRuleRoutes } from './registerExpensesRuleRoutes.js'
 
 export { assertBatchInformationConfirmed,assertBatchUploadTotalSize,assertNoDuplicateInvoices,assertNoOpenBatchExceptions,buildExpensePdf,buildExpenseWorkbook,buildFeishuExpensePdf,createBatchUpload,exportRows,FEISHU_PDF_IMAGE_COMPRESSION,FEISHU_PDF_TARGET_BYTES,MAX_REQUEST_UPLOAD_BYTES,reimbursementDate,storedFilename,validateFeishuMappingTarget } from './expensesFields.js'
 
+export function resolveDefaultPdfFontPath(): string {
+  for (const candidate of [
+    fileURLToPath(new URL('./assets/NotoSansCJKsc-Regular.otf', import.meta.url)),
+    fileURLToPath(new URL('../../server/assets/NotoSansCJKsc-Regular.otf', import.meta.url)),
+  ]) {
+    if (existsSync(candidate)) return candidate
+  }
+  return resolve(process.cwd(), 'server/assets/NotoSansCJKsc-Regular.otf')
+}
+
 export interface CreateAppOptions extends AuthOptions { identityBridge?: IdentityBridge; feishuIntegration?: ExpensesFeishuIntegration; validateFeishuMappingTarget?: (authUserId: string) => Promise<void>; internalPlatformToken?: string; storageDir?: string; pdfFontPath?: string; removeStoredBatchFiles?: (paths: string[], storageDir: string) => Promise<void>; readPdfFile?: (path: string) => Promise<Buffer>; renderPdfPreview?: (path: string, pageNumber: number) => Promise<Buffer>; ocrPage?: OcrPage; now?: () => Date }
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 1024 * 1024 } })
 export function createApp(repository: Repository, options: CreateAppOptions = {}) {
@@ -37,7 +49,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   app.use((request, response, next) => { if (request.headers.cookie?.includes('passauth_readonly_preview=')) response.setHeader('Cache-Control', 'no-store'); next() })
   const internalToken = options.internalPlatformToken ?? 'dev-internal-token'
   const storageDir = options.storageDir ?? resolve(process.cwd(), 'data/uploads')
-  const pdfFontPath = options.pdfFontPath ?? resolve(process.cwd(), 'server/assets/NotoSansCJKsc-Regular.otf')
+  const pdfFontPath = options.pdfFontPath ?? resolveDefaultPdfFontPath()
   const now = options.now ?? (() => new Date())
   const batchUpload = createBatchUpload(storageDir)
   const attachmentUpload = createBatchUpload(storageDir, MAX_REQUEST_UPLOAD_BYTES, 20)

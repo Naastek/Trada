@@ -51,11 +51,13 @@ export function parseRemoteState(stdout) {
     try { sourceInventory = validateInventory(JSON.parse(effectiveSource)) }
     catch { sourceError = 'production-effective-source-unavailable-or-invalid' }
   }
+  const isCorePgJournal = journalPhase === 'active:core-pg'
+  const normalizedPhase = isCorePgJournal ? 'active' : journalPhase
   return {
     ...(effectiveSource ? { sourceInventory, sourceError } : {}),
     releaseCommit,
     releasePath,
-    journal: journalPhase ? { phase: journalPhase, commit: journalCommit || null } : null,
+    journal: normalizedPhase ? { phase: normalizedPhase, commit: journalCommit || null, ...(isCorePgJournal ? { corePg: true } : {}) } : null,
     maintenanceGates: Number(maintenanceGates || 0),
     deployLockUsers: Number(deployLockUsers || 0),
   }
@@ -73,10 +75,14 @@ export function remoteStateScript(env, { includeSource = false } = {}) {
     'release_commit="$(sudo node -e \'console.log(require(process.argv[1]).source.commit)\' "$release_path/.trada-release.json")"',
     'journal_phase=""',
     'journal_commit=""',
+    'folio_env_file='+shellQuote(env.TRADA_FOLIO_ENV_FILE || '/etc/trada/folio.env'),
     'if sudo test -f /var/lib/trada-folio-cutover/pending.json; then',
     '  journal="$(sudo node -e \'const j=require(process.argv[1]);console.log(j.phase+" "+j.commit)\' /var/lib/trada-folio-cutover/pending.json)"',
     '  journal_phase="$(printf %s "$journal" | cut -d" " -f1)"',
     '  journal_commit="$(printf %s "$journal" | cut -d" " -f2)"',
+    '  if [[ "$journal_phase" == active ]] && sudo test -f "$folio_env_file" && sudo grep -Eq "^[[:space:]]*(export[[:space:]]+)?DATABASE_URL=.+" "$folio_env_file" && ! sudo test -e /etc/systemd/system/trada-folio.service.d/90-read-model-fence.conf; then',
+    '    journal_phase="active:core-pg"',
+    '  fi',
     'fi',
     'maintenance="$(sudo grep -rl TRADA_MAINTENANCE_GATE /etc/nginx/sites-enabled 2>/dev/null | wc -l | tr -d " " || true)"',
     'lock_users="$(sudo fuser /opt/trada/.trada-deploy/deploy.lock 2>/dev/null | wc -w | tr -d " " || true)"',
@@ -156,7 +162,7 @@ export function suggestDeployCommand({ plan, production, metadataError, dirty, b
   if (plan.mode === 'full') {
     if (production.journal && production.journal.phase !== 'active') return { ready: false, blockers: ['folio-journal-recovery-required'], hint: '先恢复已有失败记录，不要删除 journal。', maintenance: false }
     const command = 'npm run deploy:production -- --confirm-production-head ' + head
-      + (production.journal ? ' --folio-read-model' : ' --full')
+      + (production.journal && !production.journal.corePg ? ' --folio-read-model' : ' --full')
       + (plan.requiresConfirmation ? ' --confirm-risky-change' : '')
     return { ready: true, command, message: plan.requiresConfirmation
       ? '迁移或 seed 变化：说明影响并取得一次人工确认后使用此命令；无需生成审查记录。'

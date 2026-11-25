@@ -41,8 +41,16 @@ export function captureFolioFence(root, commit, config, unitContents, property, 
   const backupManifest = path.join(deployRoot, 'backups', path.basename(root) + (journal.scopedBackup ? '' : '-quiesced'), 'backup-manifest.json')
   check(journal.backupDigest === hash(readFileSync(backupManifest)), 'backup binding drift')
   assertStart(journalFile, { mode, releasePath: root, commit, sqlitePath: config.sqlitePath, sourceIdentity: journal.sourceIdentity })
-  for (const line of ['User=ubuntu', 'Group=ubuntu', 'UMask=0077', 'Environment=NODE_ENV=production', 'Environment=HOST=127.0.0.1', 'Environment=PORT=8797', 'Environment=PLATFORM_AUTH_MODE=required', 'Environment=PLATFORM_AUTH_VERIFY_URL=http://127.0.0.1:5176', 'Environment=PLATFORM_SESSION_COOKIE_NAME=passauth_session', 'NoNewPrivileges=true', 'PrivateTmp=true', 'ProtectSystem=full', `WorkingDirectory=${root}`, 'ExecStart=/usr/bin/npm --workspace ./backend/apps/folio run start']) directive(unitContents, line)
-  check(property('ExecStart').includes('/usr/bin/npm') && property('ExecStart').includes('--workspace ./backend/apps/folio run start'), 'loaded executable drift')
+  for (const line of ['User=ubuntu', 'Group=ubuntu', 'UMask=0077', 'Environment=NODE_ENV=production', 'Environment=HOST=127.0.0.1', 'Environment=PORT=8797', 'Environment=PLATFORM_AUTH_MODE=required', 'Environment=PLATFORM_AUTH_VERIFY_URL=http://127.0.0.1:5176', 'Environment=PLATFORM_SESSION_COOKIE_NAME=passauth_session', 'NoNewPrivileges=true', 'PrivateTmp=true', 'ProtectSystem=full', `WorkingDirectory=${root}`]) directive(unitContents, line)
+  const execStarts = unitContents.split('\n').filter(value => value.startsWith('ExecStart='))
+  const directExec = 'ExecStart=/usr/bin/node ./backend/apps/folio/dist-server/server/index.js'
+  const legacyExec = 'ExecStart=/usr/bin/npm --workspace ./backend/apps/folio run start'
+  check(execStarts.length === 1 && (execStarts[0] === directExec || execStarts[0] === legacyExec), 'unit directive mismatch')
+  const loadedExec = property('ExecStart')
+  const matchesLoaded = execStarts[0] === directExec
+    ? loadedExec.includes('/usr/bin/node') && loadedExec.includes('./backend/apps/folio/dist-server/server/index.js')
+    : loadedExec.includes('/usr/bin/npm') && loadedExec.includes('--workspace ./backend/apps/folio run start')
+  check(matchesLoaded, 'loaded executable drift')
   return { schemaVersion: 1, dropInPaths: [drop], guardPath: installedGuard, guardHash: hash(guardText), runtimeEnvPath: runtimeEnv, runtimeEnvHash: hash(runtimeText), dropInHash: hash(dropText), journalPath: journalFile,
     journalBinding: { commit: journal.commit, releasePath: journal.releasePath, previousRelease: journal.previousRelease, sqlitePath: journal.sqlitePath, sourceIdentity: journal.sourceIdentity, backupDigest: journal.backupDigest, phase: journal.phase } }
 }

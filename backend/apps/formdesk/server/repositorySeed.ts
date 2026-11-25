@@ -64,11 +64,17 @@ function imageAssetDataUrl(
     return `data:${mimeType};base64,${bytes.toString('base64')}`
   } catch {
     try {
-      const bytes = readFileSync(join(process.cwd(), 'server', 'assets', fileName))
+      const bytes = readFileSync(new URL(`../../server/assets/${fileName}`, import.meta.url))
 
       return `data:${mimeType};base64,${bytes.toString('base64')}`
     } catch {
-      return createDefaultSigningImage(fallbackKind)
+      try {
+        const bytes = readFileSync(join(process.cwd(), 'server', 'assets', fileName))
+
+        return `data:${mimeType};base64,${bytes.toString('base64')}`
+      } catch {
+        return createDefaultSigningImage(fallbackKind)
+      }
     }
   }
 }

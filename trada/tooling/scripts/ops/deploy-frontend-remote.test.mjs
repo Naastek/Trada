@@ -788,6 +788,27 @@ for (const full of [false, true]) {
   })
 }
 
+test('core-pg Folio with historical active journal and no drop-in fence allows normal --full release', async () => {
+  const fixture = await createFixture()
+  try {
+    await installPersistentFolioFence(fixture, 'active')
+    const folioEnv = path.join(fixture.root, 'folio.env')
+    const unitDir = path.join(fixture.root, 'units')
+    await mkdir(unitDir, { recursive: true })
+    await writeFile(folioEnv, 'DATABASE_URL=postgresql://folio:secret@127.0.0.1:5432/richer\n')
+    await writeFile(path.join(fixture.releaseRoot, 'trada/tooling/scripts/ops/frontend-release-artifacts.mjs'),
+      `if(!['plan', 'plan-full'].includes(process.argv[2])) process.exit(93); console.log(JSON.stringify({mode:'full',apps:[],backendApps:[],frontendApps:[],reasons:[]}))`)
+    await writeFile(path.join(fixture.releaseRoot, '.trada-force-full'), '')
+    const harness = path.join(fixture.root, 'harness.sh')
+    await writeFile(harness, (await readFile(harness, 'utf8')).replace('folio_v2_cutover=0',
+      `folio_v2_cutover=0\nfolio_env_file=${JSON.stringify(folioEnv)}\nsystemd_unit_dir=${JSON.stringify(unitDir)}`))
+    const result = runFixture(fixture)
+    assert.equal(result.status, 0, result.stderr)
+    assert.doesNotMatch(result.stderr, /persistently fenced/)
+    assert.match(result.stdout, /backend-path-reached/)
+  } finally { await rm(fixture.root, { recursive: true, force: true }) }
+})
+
 for (const matches of [true, false]) {
   test(`scoped Folio backend gate ${matches ? 'accepts' : 'rejects'} the planned journal binding`, async () => {
     const fixture = await createFixture()

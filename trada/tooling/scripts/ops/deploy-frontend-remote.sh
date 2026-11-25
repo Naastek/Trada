@@ -184,6 +184,10 @@ try_frontend_release() {
         sudo rm -rf -- "$candidate" || cleanup_status=1
       fi
     done
+    for candidate in "$(dirname "${frontend_lives[$i]}")/.$app.frontend-stage-"*; do
+      [[ -d "$candidate" && ! -L "$candidate" ]] || continue
+      sudo rm -rf -- "$candidate" || cleanup_status=1
+    done
   done
   if [[ "${mixed_tooling_committed:-0}" != 1 ]]; then rm -rf -- "$release_root" || cleanup_status=1; fi
   rm -rf -- "$rollback_root" || cleanup_status=1

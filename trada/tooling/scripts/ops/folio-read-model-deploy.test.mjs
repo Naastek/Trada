@@ -199,3 +199,136 @@ test('Folio static cleanup rejects uncommitted or mismatched paths before deleti
     }
   } finally { rmSync(root, { recursive: true, force: true }) }
 })
+
+test('prune_trada_release_images removes all candidate tags and keeps only the latest rollback pair without touching other repos', () => {
+  const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'trada-image-prune-')))
+  try {
+    const logFile = path.join(root, 'docker.log')
+    const deploySource = readFileSync(path.join(here, 'deploy-production-remote.sh'), 'utf8')
+    const start = deploySource.indexOf('prune_trada_release_images() {')
+    const end = deploySource.indexOf('\nprune_trada_stale_static_dirs() {', start)
+    assert.ok(start > 0 && end > start)
+    const fn = deploySource.slice(start, end)
+    const script = `set -euo pipefail
+${fn}
+sudo() { "$@"; }
+docker() {
+  if [[ "$1" == image && "$2" == ls ]]; then
+    case "$5" in
+      trada-stoka-candidate) printf '%s\\n' trada-stoka-candidate:old-1 trada-stoka-candidate:new-2 ;;
+      trada-richer-candidate) printf '%s\\n' trada-richer-candidate:old-1 ;;
+      trada-stoka-rollback) printf '%s\\n' trada-stoka-rollback:aaaa11111111-20261124T010000Z-1 trada-stoka-rollback:bbbb22222222-20261125T020000Z-2 ;;
+      trada-richer-rollback) printf '%s\\n' trada-richer-rollback:cccc33333333-20261124T010000Z-1 trada-richer-rollback:dddd44444444-20261125T020000Z-2 ;;
+    esac
+  elif [[ "$1" == image && "$2" == rm ]]; then
+    printf '%s\\n' "$3" >> ${quote(logFile)}
+  fi
+}
+prune_trada_release_images trada-stoka-rollback:bbbb22222222-20261125T020000Z-2 ''
+`
+    const result = spawnSync('bash', ['-c', script], { encoding: 'utf8' })
+    assert.equal(result.status, 0, result.stderr)
+    const removed = readFileSync(logFile, 'utf8').trim().split('\n').sort()
+    assert.deepEqual(removed, [
+      'trada-richer-candidate:old-1',
+      'trada-richer-rollback:cccc33333333-20261124T010000Z-1',
+      'trada-stoka-candidate:new-2',
+      'trada-stoka-candidate:old-1',
+      'trada-stoka-rollback:aaaa11111111-20261124T010000Z-1',
+    ])
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+test('cleanup_success_artifacts retains the rollback images created by the latest full release across consecutive releases', () => {
+  const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'trada-cleanup-success-')))
+  try {
+    const releasesRoot = path.join(root, 'releases')
+    const r1 = path.join(releasesRoot, 'aaaa11111111-20261125T010000Z-1')
+    const r2 = path.join(releasesRoot, 'bbbb22222222-20261125T020000Z-2')
+    const r3 = path.join(releasesRoot, 'cccc33333333-20261125T030000Z-3')
+    const unitDir = path.join(root, 'units')
+    const webRoot = path.join(root, 'www')
+    for (const dir of [r1, r2, r3, unitDir, webRoot]) mkdirSync(dir, { recursive: true })
+    writeFileSync(path.join(r2, '.trada-retained-backend-roots'), '')
+    writeFileSync(path.join(r3, '.trada-retained-backend-roots'), '')
+    const stateFile = path.join(root, 'images.txt')
+    writeFileSync(stateFile, [
+      'trada-stoka-candidate:aaaa11111111-20261125T010000Z-1',
+      'trada-stoka-rollback:aaaa11111111-20261125T010000Z-1',
+      'trada-richer-candidate:aaaa11111111-20261125T010000Z-1',
+      'trada-richer-rollback:aaaa11111111-20261125T010000Z-1',
+      'stoka-app:latest',
+      'trada-richer-app:latest',
+      'cogentia-app:latest',
+    ].join('\n') + '\n')
+    const deploySource = readFileSync(path.join(here, 'deploy-production-remote.sh'), 'utf8')
+    const start = deploySource.indexOf('prune_trada_release_images() {')
+    const end = deploySource.indexOf('\nacquire_identity_lifecycle_lock() {', start)
+    assert.ok(start > 0 && end > start)
+    const fns = deploySource.slice(start, end)
+    const script = `set -euo pipefail
+${fns}
+sudo() { "$@"; }
+docker() {
+  if [[ "$1" == image && "$2" == ls ]]; then
+    grep "^$5:" ${quote(stateFile)} || true
+  elif [[ "$1" == image && "$2" == rm ]]; then
+    grep -Fxv -- "$3" ${quote(stateFile)} > ${quote(stateFile)}.tmp || true
+    mv ${quote(stateFile)}.tmp ${quote(stateFile)}
+  fi
+}
+releases_root=${quote(releasesRoot)}
+systemd_unit_dir=${quote(unitDir)}
+passauth_web_root=${quote(path.join(webRoot, 'passauth'))}
+trada_selector_root=${quote(path.join(webRoot, 'selector'))}
+formdesk_web_root=${quote(path.join(webRoot, 'formdesk'))}
+seal_web_root=${quote(path.join(webRoot, 'seal'))}
+expenses_web_root=${quote(path.join(webRoot, 'expenses'))}
+richer_web_root=${quote(path.join(webRoot, 'richer'))}
+calculator_web_root=${quote(path.join(webRoot, 'calculator'))}
+folio_web_root=${quote(path.join(webRoot, 'folio'))}
+buttercheck_web_root=${quote(path.join(webRoot, 'buttercheck'))}
+label_web_root=${quote(path.join(webRoot, 'label'))}
+stoka_web_root=${quote(path.join(webRoot, 'stoka'))}
+for k in passauth selector formdesk seal expenses richer calculator folio buttercheck label stoka; do printf -v "\${k}_old" '%s' "${webRoot}/.\${k}.trada-old-none"; done
+
+# First full release (r2) creates rollback tags for r1->r2
+release_id=bbbb22222222-20261125T020000Z-2
+release_root=${quote(r2)}
+previous_active_release=${quote(r1)}
+rollback_root=${quote(path.join(root, 'rb2'))}
+stoka_candidate_image="trada-stoka-candidate:$release_id"
+stoka_rollback_image="trada-stoka-rollback:$release_id"
+richer_candidate_image="trada-richer-candidate:$release_id"
+richer_rollback_image="trada-richer-rollback:$release_id"
+stoka_rollback_tag_created=1
+richer_rollback_tag_created=1
+printf '%s\\n' "$stoka_candidate_image" "$stoka_rollback_image" "$richer_candidate_image" "$richer_rollback_image" >> ${quote(stateFile)}
+cleanup_success_artifacts
+
+# Second full release (r3) creates rollback tags for r2->r3
+release_id=cccc33333333-20261125T030000Z-3
+release_root=${quote(r3)}
+previous_active_release=${quote(r2)}
+rollback_root=${quote(path.join(root, 'rb3'))}
+stoka_candidate_image="trada-stoka-candidate:$release_id"
+stoka_rollback_image="trada-stoka-rollback:$release_id"
+richer_candidate_image="trada-richer-candidate:$release_id"
+richer_rollback_image="trada-richer-rollback:$release_id"
+stoka_rollback_tag_created=1
+richer_rollback_tag_created=1
+printf '%s\\n' "$stoka_candidate_image" "$stoka_rollback_image" "$richer_candidate_image" "$richer_rollback_image" >> ${quote(stateFile)}
+cleanup_success_artifacts
+`
+    const result = spawnSync('bash', ['-c', script], { encoding: 'utf8' })
+    assert.equal(result.status, 0, result.stderr)
+    const remaining = readFileSync(stateFile, 'utf8').trim().split('\n').sort()
+    assert.deepEqual(remaining, [
+      'cogentia-app:latest',
+      'stoka-app:latest',
+      'trada-richer-app:latest',
+      'trada-richer-rollback:cccc33333333-20261125T030000Z-3',
+      'trada-stoka-rollback:cccc33333333-20261125T030000Z-3',
+    ])
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})

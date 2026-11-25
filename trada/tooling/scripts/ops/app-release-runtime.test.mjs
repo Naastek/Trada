@@ -191,12 +191,15 @@ test('container identity is the running immutable image with matching revision, 
   assert.throws(() => captureBackend(f.root, 'stoka', commit, config, f.run), /running/)
 })
 
-test('systemd rewrite preserves service policy and changes exactly the immutable working directory', () => {
-  const original = '[Service]\nWorkingDirectory=/releases/a\nEnvironmentFile=/private/config\nExecStart=/usr/bin/npm --workspace ./backend/apps/expenses run start\nRestart=always\n'
-  assert.equal(rewriteBackendUnit(original, 'expenses', '/releases/a', '/releases/b'), original.replace('WorkingDirectory=/releases/a', 'WorkingDirectory=/releases/b'))
-  assert.throws(() => rewriteBackendUnit(`${original}WorkingDirectory=/evil\n`, 'expenses', '/releases/a', '/releases/b'), /Unrecognized/)
-  assert.throws(() => rewriteBackendUnit(original, 'expenses', '/releases/a', '/releases/%n'), /Unsafe/)
-  assert.throws(() => rewriteBackendUnit(original, 'seal', '/releases/a', '/releases/b'), /Unrecognized/)
+test('systemd rewrite preserves service policy, updates working directory, and upgrades legacy npm ExecStart to direct node', () => {
+  const legacy = '[Service]\nWorkingDirectory=/releases/a\nEnvironmentFile=/private/config\nExecStart=/usr/bin/npm --workspace ./backend/apps/expenses run start\nRestart=always\n'
+  const direct = '[Service]\nWorkingDirectory=/releases/a\nEnvironmentFile=/private/config\nExecStart=/usr/bin/node ./backend/apps/expenses/dist-server/server/index.js\nRestart=always\n'
+  const expected = '[Service]\nWorkingDirectory=/releases/b\nEnvironmentFile=/private/config\nExecStart=/usr/bin/node ./backend/apps/expenses/dist-server/server/index.js\nRestart=always\n'
+  assert.equal(rewriteBackendUnit(legacy, 'expenses', '/releases/a', '/releases/b'), expected)
+  assert.equal(rewriteBackendUnit(direct, 'expenses', '/releases/a', '/releases/b'), expected)
+  assert.throws(() => rewriteBackendUnit(`${direct}WorkingDirectory=/evil\n`, 'expenses', '/releases/a', '/releases/b'), /Unrecognized/)
+  assert.throws(() => rewriteBackendUnit(direct, 'expenses', '/releases/a', '/releases/%n'), /Unsafe/)
+  assert.throws(() => rewriteBackendUnit(direct, 'seal', '/releases/a', '/releases/b'), /Unrecognized/)
 })
 
 test('scope upper bound refuses full or multi-App release and result distinguishes front/back', () => {

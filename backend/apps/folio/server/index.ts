@@ -1,5 +1,4 @@
 import { mkdirSync } from 'node:fs'
-import { isAbsolute, resolve } from 'node:path'
 import pg from 'pg'
 import { assertStrongProductionSecret, isProductionLikeEnvironment, parsePlatformAuthMode, parsePlatformAuthVerifyUrl } from '@trada/shared/moduleAccess'
 import { localHttpOrigin } from '@trada/shared/runtimeTopology'
@@ -8,6 +7,7 @@ import { createCoreFolioApp } from './createCoreApp.js'
 import { createTaskAssigneeDirectory } from './taskAssignees.js'
 import { loadLabelToken } from './labelToken.js'
 import { PostgresFolioRepository } from './postgresRepository.js'
+import { resolveFolioStorageDir } from './storagePath.js'
 
 const internalToken = process.env.TRADA_INTERNAL_TOKEN?.trim()
 if (isProductionLikeEnvironment(process.env.NODE_ENV)) assertStrongProductionSecret('TRADA_INTERNAL_TOKEN', internalToken)
@@ -19,8 +19,7 @@ if (!Number.isInteger(port) || port < 1 || port > 65_535) throw new Error('PORT 
 const databaseUrl = process.env.DATABASE_URL?.trim()
 if (!databaseUrl) throw new Error('Folio 需要配置 DATABASE_URL 连接核心 PostgreSQL 数据库')
 
-const rawStorageDir = process.env.FOLIO_STORAGE_DIR?.trim() || process.env.STORAGE_DIR?.trim() || 'data/files'
-const storageDir = isAbsolute(rawStorageDir) ? rawStorageDir : resolve(process.cwd(), rawStorageDir)
+const storageDir = resolveFolioStorageDir(process.env, import.meta.url)
 mkdirSync(storageDir, { recursive: true })
 
 const platformAuthMode = parsePlatformAuthMode(process.env.PLATFORM_AUTH_MODE, 'required')

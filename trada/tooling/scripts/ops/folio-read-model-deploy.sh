@@ -54,10 +54,26 @@ folio_read_model_preflight() {
   fi
 }
 
+# Once Folio runs on Core PostgreSQL (DATABASE_URL configured and no active
+# read-model systemd drop-in fence), an active historical journal stays only
+# as a backup/retention anchor and must not force deprecated --folio-read-model.
+folio_is_core_pg_active() {
+  [[ -n "${folio_env_file:-}" ]] || return 1
+  sudo test -f "$folio_env_file" || return 1
+  sudo grep -Eq '^[[:space:]]*(export[[:space:]]+)?DATABASE_URL=.+' "$folio_env_file" || return 1
+  ! sudo test -e "$systemd_unit_dir/trada-folio.service.d/90-read-model-fence.conf" || return 1
+  sudo node "$release_root/trada/tooling/scripts/ops/folio-read-model-cutover.mjs" inspect --journal "$folio_read_model_journal" 2>/dev/null |
+    node --input-type=module -e 'let raw="";for await(const c of process.stdin)raw+=c;process.exit(JSON.parse(raw).phase==="active"?0:1)'
+}
+
 # A scoped release may update Folio only through the active-fence binding
-# recorded by the backend planner. Full releases still require explicit handling.
+# recorded by the backend planner. Full releases still require explicit handling
+# unless Folio has already migrated to Core PostgreSQL without a live drop-in fence.
 folio_read_model_require_backend_mode() {
   if sudo test -e "$folio_read_model_journal" || sudo test -L "$folio_read_model_journal"; then
+    if folio_is_core_pg_active; then
+      return 0
+    fi
     if [[ ! -f "$release_root/.trada-force-full" && -f "$rollback_root/frontend-plan.json" ]] &&
       node -e '
         const p=JSON.parse(require("fs").readFileSync(process.argv[1]));
@@ -87,7 +103,8 @@ folio_read_model_verify_failed_topology() {
     cwd="$(sudo systemctl show "$unit" -p WorkingDirectory --value)" || return 1
     command="$(sudo systemctl show "$unit" -p ExecStart --value)" || return 1
     [[ "$cwd" == "$folio_read_model_failed_release" &&
-       "$command" == *"/usr/bin/npm --workspace ./backend/apps/$package run start"* ]] || {
+       ( "$command" == *"/usr/bin/node ./backend/apps/$package/dist-server/server/index.js"* ||
+         "$command" == *"/usr/bin/npm --workspace ./backend/apps/$package run start"* ) ]] || {
       echo "Recovery service identity differs from the failed candidate: $unit" >&2
       return 1
     }
@@ -286,6 +303,25 @@ folio_read_model_cleanup_releases() {
     rm -rf -- "$candidate" || return 1
   done <<< "$candidates"
   folio_read_model_cleanup_static || return 1
+  local unit_old
+  for unit_old in \
+    "$systemd_unit_dir/.passauth.service.trada-old-$release_id" \
+    "$systemd_unit_dir/.formdesk.service.trada-old-$release_id" \
+    "$systemd_unit_dir/.seal.service.trada-old-$release_id" \
+    "$systemd_unit_dir/.expenses.service.trada-old-$release_id" \
+    "$systemd_unit_dir/.calculator.service.trada-old-$release_id" \
+    "$systemd_unit_dir/.trada-folio.service.trada-old-$release_id" \
+    "$systemd_unit_dir/.trada-buttercheck.service.trada-old-$release_id" \
+    "$systemd_unit_dir/.trada-label.service.trada-old-$release_id"; do
+    [[ -n "$systemd_unit_dir" ]] && sudo rm -rf -- "$unit_old" || true
+  done
+  [[ -z "${systemd_unit_stage_dir:-}" ]] || sudo rm -rf -- "$systemd_unit_stage_dir" || true
+  if declare -F prune_trada_release_images >/dev/null 2>&1; then
+    local keep_stoka="" keep_richer=""
+    [[ "${stoka_rollback_tag_created:-0}" != 1 ]] || keep_stoka="${stoka_rollback_image:-}"
+    [[ "${richer_rollback_tag_created:-0}" != 1 ]] || keep_richer="${richer_rollback_image:-}"
+    prune_trada_release_images "$keep_stoka" "$keep_richer"
+  fi
 }
 
 # The committed full release has replaced these web roots and passed public

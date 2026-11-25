@@ -343,6 +343,10 @@ APP_PREBUILT_REQUEST
         sudo rm -rf -- "$candidate" || echo "Committed static backup cleanup needs attention: $candidate" >&2
       fi
     done
+    for candidate in "$(dirname "${app_lives[$i]}")/.$app.app-stage-"*; do
+      [[ -d "$candidate" && ! -L "$candidate" ]] || continue
+      sudo rm -rf -- "$candidate" || echo "Committed static stage cleanup needs attention: $candidate" >&2
+    done
   done
   node "$app_helper" app-cleanup-plan "$deploy_root" "$app_state" > "$rollback_root/app-cleanup.json"
   while IFS= read -r candidate; do
@@ -353,6 +357,14 @@ APP_PREBUILT_REQUEST
     [[ -n "$image_tag" ]] || continue
     sudo docker image rm "$image_tag" >/dev/null 2>&1 || echo "Committed image cleanup needs attention: $image_tag" >&2
   done < <(node -e 'for(const tag of JSON.parse(require("fs").readFileSync(process.argv[1])).images) console.log(tag)' "$rollback_root/app-cleanup.json")
+  if declare -F prune_trada_release_images >/dev/null 2>&1; then
+    local keep_stoka="" keep_richer=""
+    for app in "${app_backend_keys[@]}"; do
+      [[ "$app" != stoka ]] || keep_stoka="trada-stoka-rollback:$release_id"
+      [[ "$app" != richer ]] || keep_richer="trada-richer-rollback:$release_id"
+    done
+    prune_trada_release_images "$keep_stoka" "$keep_richer"
+  fi
   while IFS= read -r candidate; do
     [[ -n "$candidate" ]] || continue
     rm -rf -- "$candidate" || echo "Committed evidence cleanup needs attention: $candidate" >&2

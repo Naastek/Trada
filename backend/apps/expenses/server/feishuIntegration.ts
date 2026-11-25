@@ -1,7 +1,6 @@
 import type { IdentityBridge,IdentityConnection } from '@trada/feishu-identity'
 import { createCipheriv,createDecipheriv,createHash,randomBytes,randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
-import { resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { createExpensesFeishuApi,errorText,FeishuCreateRejected,type FeishuApi } from './feishuApi.js'
 import { buildConnectFields } from './feishuConnectFields.js'
@@ -16,7 +15,7 @@ export { createExpensesFeishuApi,FeishuCreateRejected } from './feishuApi.js'
 export type { FeishuApprovalRecord,FeishuConnection,FeishuConnectionDraft,FeishuConnectionInput,FeishuFieldMapping,FeishuIdentityLink,FeishuReceiptAccountRequirement,FeishuStateRefreshSource,FeishuWorkflowField } from './feishuTypes.js'
 
 import type { ExpensesActor } from './auth.js'
-import { assertBatchInformationConfirmed,assertNoDuplicateInvoices,assertNoOpenBatchExceptions,buildExpenseWorkbook,buildFeishuExpensePdf,reimbursementDate } from './createApp.js'
+import { assertBatchInformationConfirmed,assertNoDuplicateInvoices,assertNoOpenBatchExceptions,buildExpenseWorkbook,buildFeishuExpensePdf,reimbursementDate,resolveDefaultPdfFontPath } from './createApp.js'
 import { cachedActivityMetadata } from './feishuActivityMetadataCache.js'
 import { defaultBatchTarget,listFeishuTargets,resolveDefaultFeishuConnection,selectBatchTarget,systemDefaultFeishuConnection } from './feishuBatchTarget.js'
 import { planCanonicalPromotion,promoteCanonicalConnection,promoteCanonicalCredentials,type SystemPromotionAuthority } from './feishuCanonicalPromotion.js'
@@ -1001,7 +1000,7 @@ export class ExpensesFeishuIntegration {
     try {
       if (detail.batch.updated_at !== preview.batchUpdatedAt) throw new HttpError(409, '报销批次已变化，请重新预览后提交')
       const exportDate = expected.exportDate
-      const [xlsx, pdf] = await Promise.all([buildExpenseWorkbook(detail), buildFeishuExpensePdf(detail, { exportDate, pdfExportSettings: expected.pdfExportSettings ?? this.repository.getPdfExportSettings(), pdfFontPath: this.options.pdfFontPath ?? resolve(process.cwd(), 'server/assets/NotoSansCJKsc-Regular.otf'), readPdfFile: this.options.readPdfFile ?? readFile })])
+      const [xlsx, pdf] = await Promise.all([buildExpenseWorkbook(detail), buildFeishuExpensePdf(detail, { exportDate, pdfExportSettings: expected.pdfExportSettings ?? this.repository.getPdfExportSettings(), pdfFontPath: this.options.pdfFontPath ?? resolveDefaultPdfFontPath(), readPdfFile: this.options.readPdfFile ?? readFile })])
       const [xlsxCode, pdfCode, ...itineraryCodes] = await Promise.all([
         this.api.uploadFile(connection, '报销明细.xlsx', xlsx, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'),
         this.api.uploadFile(connection, '报销附件.pdf', pdf, 'application/pdf'),

@@ -174,3 +174,18 @@ test('scoped Folio release binds the actual startup directory and can restore th
  f.live.cwd=f.root
  verifyBackendEntries({folio:original},f.deploy,f.run,f.options)
 })
+
+test('persistent fence accepts direct node ExecStart and rejects mismatch between unit and loaded executable', t => {
+  const f = fixture(t, 'primary')
+  const directExec = 'ExecStart=/usr/bin/node ./backend/apps/folio/dist-server/server/index.js'
+  f.save(f.unit, fs.readFileSync(f.unit, 'utf8').replace('ExecStart=/usr/bin/npm --workspace ./backend/apps/folio run start', directExec))
+  assert.throws(() => f.capture(), /loaded executable drift/)
+  const directRun = (cmd, args) => {
+    if (cmd === 'sudo' && args[0] === 'systemctl' && args.includes('--property=ExecStart')) {
+      return '{ path=/usr/bin/node ; argv[]=/usr/bin/node ./backend/apps/folio/dist-server/server/index.js ; }'
+    }
+    return f.run(cmd, args)
+  }
+  const entry = captureBackend(f.root, 'folio', f.commit, f.config, directRun, f.options)
+  verifyBackendEntries({ folio: entry }, f.deploy, directRun, f.options)
+})

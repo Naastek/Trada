@@ -107,6 +107,21 @@ test('migration plan uses one confirmation and retains the existing runtime mode
   assert.ok(result.command.endsWith(' --folio-read-model --confirm-risky-change'))
 })
 
+test('core-pg production with historical active journal suggests normal --full instead of retired --folio-read-model', () => {
+  const parsed = parseRemoteState([SHA, '/opt/trada/current', 'active:core-pg', SHA, '0', '0'].join('\t') + '\n')
+  assert.deepEqual(parsed.journal, { phase: 'active', commit: SHA, corePg: true })
+  const result = suggestDeployCommand({
+    plan: { mode: 'full', apps: [], reasons: ['shared-runtime-changed'] },
+    production: { ...production, journal: parsed.journal },
+    metadataError: null,
+    dirty: false,
+    baseline: SHA,
+  })
+  assert.equal(result.ready, true)
+  assert.ok(result.command.endsWith(' --full'))
+  assert.doesNotMatch(result.command, /--folio-read-model/)
+})
+
 test('failed runtime journal requires recovery even for a normal full plan', () => {
   const result=suggestDeployCommand({plan:{mode:'full',apps:[],reasons:[]},production:{...production,journal:{phase:'recovery-required',commit:SHA}},metadataError:null,dirty:false,baseline:SHA})
   assert.equal(result.ready,false)

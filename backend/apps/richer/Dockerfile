@@ -59,4 +59,4 @@ COPY --from=build /app/backend/apps/richer/drizzle ./backend/apps/richer/drizzle
 
 WORKDIR /app/backend/apps/richer
 EXPOSE 8795
-CMD ["sh", "-c", "npm run db:migrate:server && npm run start"]
+CMD ["sh", "-c", "node dist-server/server/db/migrate.js && exec node dist-server/server/index.js"]
