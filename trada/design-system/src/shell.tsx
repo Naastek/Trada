@@ -454,6 +454,7 @@ export function AppShell({
     : 'app-shell'
   return (
     <div className={shellClassName}>
+      <div className="mobile-status-bar-backdrop" aria-hidden="true" />
       <header className="mobile-header" ref={mobileHeaderRef}>
         <div className="mobile-header__brand">
           <strong>{mobileTitle}</strong>

@@ -233,3 +233,30 @@ test('mobile header exposes an independent app switcher with explicit navigation
     }
   })
 })
+
+test('mobile header uses an opaque surface with a fixed safe-area backdrop to prevent iOS PWA top blur', async () => {
+  await withDom(async render => {
+    await render(h(AppShell, shellProps(), '内容'))
+    const backdrop = document.querySelector('.mobile-status-bar-backdrop')
+    assert.ok(backdrop, 'AppShell must render a real DOM status-bar backdrop for iOS PWA top sampling')
+    assert.equal(backdrop.getAttribute('aria-hidden'), 'true')
+  })
+
+  const mobileRules = collectCssRules(shellCss)
+  const mobileHeader = mobileRules.find(item =>
+    splitSelectorList(item.selector).includes('.mobile-header') && item.body.includes('position: sticky'),
+  )
+  assert.ok(mobileHeader, 'missing mobile @media .mobile-header rule')
+  assert.match(mobileHeader.body, /background:\s*var\(--color-surface\)\s*;/)
+  assert.doesNotMatch(mobileHeader.body, /backdrop-filter\s*:/)
+  assert.match(mobileHeader.body, /padding:\s*calc\(14px \+ env\(safe-area-inset-top,\s*0px\)\)/)
+
+  const backdropRule = mobileRules.find(item =>
+    splitSelectorList(item.selector).includes('.mobile-status-bar-backdrop') && item.body.includes('position: fixed'),
+  )
+  assert.ok(backdropRule, 'missing mobile @media .mobile-status-bar-backdrop rule')
+  assert.match(backdropRule.body, /inset:\s*0 0 auto\s*;/)
+  assert.match(backdropRule.body, /height:\s*env\(safe-area-inset-top,\s*0px\)\s*;/)
+  assert.match(backdropRule.body, /background:\s*var\(--color-surface\)\s*;/)
+  assert.match(backdropRule.body, /pointer-events:\s*none\s*;/)
+})

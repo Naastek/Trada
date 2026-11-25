@@ -361,6 +361,7 @@ function PassAuthWorkspace({
   return (
     <AccountThemeProvider authUserId={account.id} toastEventName={PASSAUTH_TOAST_EVENT}><FeishuSettingsProvider key={account.id} disabled={sessionExpired} onOpenPage={() => { void openPersonalFeishu() }}><SummaryPreferencesProvider appId="passauth" userId={account.id}>
     <div className={sidebarCollapsed ? 'passauth-layout passauth-layout--sidebar-collapsed trada-root-ready' : 'passauth-layout trada-root-ready'}>
+      <div className="mobile-status-bar-backdrop" aria-hidden="true" />
       <header className="mobile-header passauth-mobile-header" ref={mobileHeaderRef}>
         <div className="mobile-header__brand">
           <strong>PassAuth</strong>

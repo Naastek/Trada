@@ -213,10 +213,24 @@ h1 {
   }
 }
 
+.status-bar-backdrop {
+  display: none;
+}
+
 @media (max-width: 1023px) {
+  .status-bar-backdrop {
+    position: fixed;
+    inset: 0 0 auto;
+    z-index: 121;
+    display: block;
+    height: env(safe-area-inset-top, 0px);
+    background: var(--color-app-bg);
+    pointer-events: none;
+  }
+
   .shell {
     min-height: 100dvh;
-    padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+    padding: calc(16px + env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right))
       max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
   }
 }
