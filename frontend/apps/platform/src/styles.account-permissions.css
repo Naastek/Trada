@@ -101,7 +101,8 @@
 }
 
 .create-account-dialog {
-  width: min(520px, 100%);
+  width: fit-content;
+  max-width: min(520px, calc(100vw - 40px));
 }
 
 .create-account-dialog-body {
@@ -116,7 +117,8 @@
 }
 
 .role-label-dialog {
-  width: min(1180px, 100%);
+  width: fit-content;
+  max-width: min(1180px, calc(100vw - 40px));
 }
 
 .role-label-dialog-header-actions {
@@ -401,7 +403,9 @@
 }
 
 .account-detail-dialog {
-  width: min(840px, 100%);
+  width: fit-content;
+  max-width: min(840px, calc(100vw - 40px));
+  height: auto;
   max-height: calc(100dvh - 40px);
   overflow: hidden;
   padding: 0;
@@ -777,9 +781,9 @@
   gap: 12px;
 }
 
-.account-detail-dialog .modal-panel__viewport { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; height: min(840px, calc(100dvh - 42px)); max-height: calc(100dvh - 42px); overflow: hidden; padding: 16px 0 0; }
-.account-detail-dialog-body-scroll-area { min-height: 0; }
-.account-detail-dialog-body { height: 100%; }
+.account-detail-dialog .modal-panel__viewport { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; height: auto; max-height: calc(100dvh - 42px); overflow: hidden; padding: 16px 0 0; }
+.account-detail-dialog-body-scroll-area { min-height: 0; max-height: 100%; display: grid; }
+.account-detail-dialog-body { height: 100%; max-height: 100%; min-height: 0; overflow: auto; }
 .account-detail-tabs { height: auto; }
 
 .account-detail-dialog [hidden] { display: none !important; }

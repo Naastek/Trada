@@ -7,9 +7,40 @@ import { postJson, putJson } from '../../api/client'
 import { emptyData, type AppData } from '../../types'
 import { CustomerCenterPage } from './CustomerCenterPage'
 
+vi.mock('../../../../../integrations/folioCatalog', () => ({
+  FolioRecordEditorModal: (props: {
+    open: boolean
+    catalogKey: string
+    recordId?: string | null
+    initialFields?: Record<string, unknown>
+    onClose: () => void
+    onSaved?: (record: { id: string; kind: string }) => void
+  }) => {
+    if (!props.open) return null
+    return (
+      <div
+        role="dialog"
+        aria-label={`folio-modal-${props.catalogKey}-${props.recordId ?? 'create'}`}
+        data-initial-fields={props.initialFields ? JSON.stringify(props.initialFields) : ''}
+      >
+        <button
+          type="button"
+          onClick={() => {
+            props.onSaved?.({ id: props.recordId ?? 'folio-group-new', kind: props.catalogKey })
+            props.onClose()
+          }}
+        >
+          模拟保存往来集团
+        </button>
+      </div>
+    )
+  },
+}))
+
 vi.mock('../../api/client', () => ({
   putJson: vi.fn(),
-  postJson: vi.fn(),
+  postJson: vi.fn(async () => ({ row: {} })),
+  requestErrorMessage: vi.fn((err: unknown, fallback: string) => (err instanceof Error ? err.message : fallback)),
   requestErrorStatus: vi.fn(() => null),
   requestJson: vi.fn(async () => ({ records: [], mappings: [] })),
 }))
@@ -313,5 +344,53 @@ describe('CustomerCenterPage', () => {
         { productId: 'SKU-001', substituteProductIds: ['SKU-003', 'SKU-002'] },
       ],
     })))
+  })
+
+  it('opens native Folio modal for creating and editing customer groups without external jump', async () => {
+    const user = userEvent.setup()
+    const reload = vi.fn(async () => undefined)
+    const dataWithFolio: AppData = {
+      ...customerCenterData,
+      customers: [{ id: 'CUST-001', folio_record_id: 'folio-group-1', customer_code: 'CUST-001', customer_name: '塔斯汀' }],
+    }
+
+    render(<CustomerCenterPage data={dataWithFolio} reload={reload} />)
+    expect(screen.queryByRole('button', { name: '去 Folio 新增' })).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '新增往来集团' }))
+    const createDialog = screen.getByRole('dialog', { name: 'folio-modal-groups-create' })
+    expect(createDialog).toHaveAttribute('data-initial-fields', JSON.stringify({ 往来角色: ['客户'] }))
+    await user.click(screen.getByRole('button', { name: '模拟保存往来集团' }))
+    await waitFor(() => {
+      expect(postJson).toHaveBeenCalledWith('/api/folio-catalog/customers/adopt', { recordId: 'folio-group-new' })
+      expect(reload).toHaveBeenCalledTimes(1)
+    })
+
+    await user.click(screen.getByRole('button', { name: '编辑 Folio 资料' }))
+    expect(screen.getByRole('dialog', { name: 'folio-modal-groups-folio-group-1' })).toBeInTheDocument()
+  })
+
+  it('surfaces Stoka customer adoption error with retry and keeps previous selection until confirmed', async () => {
+    const user = userEvent.setup()
+    const reload = vi.fn(async () => undefined)
+    vi.mocked(postJson)
+      .mockRejectedValueOnce(new Error('仅带有“客户”角色的往来集团可接入 Stoka'))
+      .mockResolvedValueOnce({ row: { id: 'folio-group-new' } })
+
+    render(<CustomerCenterPage data={customerCenterData} reload={reload} />)
+
+    await user.click(screen.getByRole('button', { name: '新增往来集团' }))
+    await user.click(screen.getByRole('button', { name: '模拟保存往来集团' }))
+
+    expect(await screen.findByText('Folio 往来集团已保存，但接入 Stoka 失败')).toBeInTheDocument()
+    expect(screen.getByText(/folio-group-new/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '塔斯汀1 SKU' })).toHaveAttribute('aria-pressed', 'true')
+    expect(reload).not.toHaveBeenCalled()
+
+    await user.click(screen.getByRole('button', { name: '重试接入 Stoka' }))
+    await waitFor(() => {
+      expect(postJson).toHaveBeenNthCalledWith(2, '/api/folio-catalog/customers/adopt', { recordId: 'folio-group-new' })
+      expect(reload).toHaveBeenCalledTimes(1)
+    })
   })
 })

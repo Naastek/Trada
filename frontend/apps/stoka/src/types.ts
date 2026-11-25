@@ -39,6 +39,7 @@ export type User = {
 
 export type Product = {
   id: string
+  folio_record_id?: string | null
   product_code: string
   product_name: string
   folio_snapshot?: FolioBusinessSnapshot | null
@@ -60,12 +61,14 @@ export type Product = {
 
 export type Customer = {
   id: string
+  folio_record_id?: string | null
   customer_code: string
   customer_name: string
 }
 
 export type WarehouseRow = {
   id: string
+  folio_record_id?: string | null
   warehouse_code: string
   warehouse_name: string
   port_name: string

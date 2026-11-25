@@ -98,7 +98,8 @@
 }
 
 .plan-entry-modal {
-  width: min(1120px, 100%);
+  width: fit-content;
+  max-width: min(1120px, calc(100vw - 40px));
 }
 
 .plan-entry-layout--modal {
@@ -564,7 +565,8 @@ code {
 }
 
 .stoka-guide-modal {
-  width: min(1120px, 100%);
+  width: fit-content;
+  max-width: min(1120px, calc(100vw - 40px));
   padding: 0;
 }
 
@@ -595,7 +597,7 @@ code {
 }
 
 .stoka-guide-shell {
-  min-height: min(620px, calc(100dvh - 210px));
+  max-height: calc(100dvh - 210px);
   display: grid;
   grid-template-columns: 220px minmax(0, 1fr);
 }

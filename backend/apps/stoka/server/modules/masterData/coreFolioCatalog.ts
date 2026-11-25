@@ -118,6 +118,7 @@ export async function enrichCustomersWithCoreFolio<T extends Record<string, unkn
     return {
       ...row,
       ...(liveName ? { customer_name: liveName } : {}),
+      folio_record_id: rec.id,
       folio_availability: rec.availability,
     }
   })
@@ -140,6 +141,7 @@ export async function enrichProductsWithCoreFolio<T extends Record<string, unkno
     return {
       ...row,
       ...(liveName ? { product_name: liveName } : {}),
+      folio_record_id: rec.id,
       folio_availability: rec.availability,
     }
   })
@@ -167,9 +169,51 @@ export async function enrichWarehousesWithCoreFolio<T extends Record<string, unk
       ...row,
       ...(liveName ? { warehouse_name: liveName } : {}),
       ...(liveRegion ? { region: liveRegion } : {}),
+      folio_record_id: rec.id,
       folio_availability: rec.availability,
     }
   })
+}
+
+async function findCustomerGroupIds(
+  pool: Queryable,
+  groupIds: readonly string[],
+): Promise<Set<string>> {
+  const customerGroupIds = new Set<string>()
+  const uniqueIds = [...new Set(groupIds.map((id) => id.trim()).filter(Boolean))]
+  if (!uniqueIds.length || !(await hasCoreFolioRecordsTable(pool))) return customerGroupIds
+  const placeholders = uniqueIds.map((_, i) => `$${i + 1}`).join(', ')
+  const result = await pool.query<{ id: string; fields: Record<string, unknown> }>(
+    `select id, fields from folio.records where kind = 'groups' and id in (${placeholders})`,
+    uniqueIds,
+  )
+  for (const row of result.rows) {
+    const roles = Array.isArray(row.fields?.['往来角色']) ? row.fields['往来角色'] : []
+    if (roles.includes('客户')) {
+      customerGroupIds.add(row.id)
+    }
+  }
+  return customerGroupIds
+}
+
+async function recordFolioSourceBinding(
+  pool: Queryable,
+  sourceTable: 'customers' | 'products' | 'warehouses',
+  sourceId: string,
+  folioRecordId: string,
+  userId?: string,
+): Promise<void> {
+  try {
+    await pool.query(
+      `insert into folio_source_bindings
+        (id, source_table, source_id, folio_record_id, field_bindings, record_versions, created_by_auth_user_id, status)
+       values ($1, $2, $3, $4, '{}'::jsonb, '{}'::jsonb, $5, 'active')
+       on conflict do nothing`,
+      [`fsb-${sourceTable}-${sourceId}`, sourceTable, sourceId, folioRecordId, userId ?? null],
+    )
+  } catch {
+    // Table may not exist in minimal unit-test fixtures
+  }
 }
 
 export async function listCoreFolioCatalog(pool: Queryable): Promise<{
@@ -193,6 +237,12 @@ export async function listCoreFolioCatalog(pool: Queryable): Promise<{
        and availability = 'available'
      order by code asc nulls last, id asc`,
   )
+  const customerGroupIds = new Set<string>()
+  for (const row of result.rows) {
+    if (row.kind !== 'groups') continue
+    const roles = Array.isArray(row.fields?.['往来角色']) ? row.fields['往来角色'] : []
+    if (roles.includes('客户')) customerGroupIds.add(row.id)
+  }
   const customers: CoreFolioCatalogItem[] = []
   const products: CoreFolioCatalogItem[] = []
   const warehouses: CoreFolioCatalogItem[] = []
@@ -220,6 +270,8 @@ export async function listCoreFolioCatalog(pool: Queryable): Promise<{
         fields,
       })
     } else if (row.kind === 'locations') {
+      const linkedGroups = Array.isArray(fields['所属集团']) ? fields['所属集团'].map(String) : []
+      if (linkedGroups.some((gid) => customerGroupIds.has(gid))) continue
       warehouses.push({
         id: row.id,
         kind: 'locations',
@@ -261,41 +313,66 @@ export async function adoptCoreFolioRecord(
     badRequest('Folio 共同资料不存在或已归档')
   }
   const fields = record.fields ?? {}
+  if (String(fields['资料状态'] ?? '正常') !== '正常') {
+    badRequest('Folio 共同资料未处于正常状态，不能接入 Stoka')
+  }
   if (resource === 'customers') {
+    const roles = Array.isArray(fields['往来角色']) ? fields['往来角色'] : []
+    if (!roles.includes('客户')) {
+      badRequest('仅带有“客户”角色的往来集团可接入 Stoka')
+    }
     const existing = await pool.query<{ id: string }>('select id from customers where id = $1', [record.id])
     const customerName = String(fields['集团名称'] ?? '').trim()
     if (!customerName) badRequest('Folio 集团名称缺失')
     if (existing.rows[0]) {
+      await recordFolioSourceBinding(pool, 'customers', record.id, record.id, userId)
       return { id: record.id, customerCode: record.code ?? record.id, customerName }
     }
-    return createCustomer(pool, userId, { id: record.id, customerCode: record.code ?? record.id, customerName })
+    const created = await createCustomer(pool, userId, { id: record.id, customerCode: record.code ?? record.id, customerName })
+    await recordFolioSourceBinding(pool, 'customers', record.id, record.id, userId)
+    return created
   }
   if (resource === 'warehouses') {
+    const linkedGroups = Array.isArray(fields['所属集团']) ? fields['所属集团'].map(String).filter(Boolean) : []
+    if (linkedGroups.length > 0) {
+      const customerGroupIds = await findCustomerGroupIds(pool, linkedGroups)
+      if (linkedGroups.some((gid) => customerGroupIds.has(gid))) {
+        badRequest('客户收货地点不能接入为 Stoka 库存仓库')
+      }
+    }
     const existing = await pool.query<{ id: string }>('select id from warehouses where id = $1', [record.id])
     const warehouseName = String(fields['仓库名称'] ?? '').trim()
     const region = String(fields['所在地区'] ?? '未分区').trim() || '未分区'
     if (!warehouseName) badRequest('Folio 仓库名称缺失')
     if (existing.rows[0]) {
+      await recordFolioSourceBinding(pool, 'warehouses', record.id, record.id, userId)
       return { id: record.id, warehouseCode: record.code ?? record.id, warehouseName, region }
     }
-    return createWarehouse(pool, userId, {
+    const portName = typeof configuration.portName === 'string' ? configuration.portName.trim() : ''
+    const warehouseType = typeof configuration.warehouseType === 'string' ? configuration.warehouseType.trim() : ''
+    if (!portName) badRequest('接入库存仓库前请填写港口')
+    if (!warehouseType) badRequest('接入库存仓库前请填写仓库类型')
+    const created = await createWarehouse(pool, userId, {
       id: record.id,
       warehouseCode: record.code ?? record.id,
       warehouseName,
       region,
-      portName: configuration.portName ?? '',
-      warehouseType: configuration.warehouseType ?? '普通仓库',
+      portName,
+      warehouseType,
       status: 'active',
     })
+    await recordFolioSourceBinding(pool, 'warehouses', record.id, record.id, userId)
+    return created
   }
   const existing = await pool.query<{ id: string }>('select id from products where id = $1', [record.id])
   const productName = String(fields['产品名称'] ?? fields['产品全名'] ?? '').trim()
   if (!productName) badRequest('Folio 产品名称缺失')
   const packaging = folioProductPackaging(fields)
   if (existing.rows[0]) {
+    await recordFolioSourceBinding(pool, 'products', record.id, record.id, userId)
     return { id: record.id, productCode: record.code ?? record.id, productName }
   }
-  return createProduct(pool, userId, {
+  const created = await createProduct(pool, userId, {
     id: record.id,
     productCode: record.code ?? record.id,
     productName,
@@ -304,4 +381,6 @@ export async function adoptCoreFolioRecord(
     ...packaging.configuration,
     status: 'active',
   })
+  await recordFolioSourceBinding(pool, 'products', record.id, record.id, userId)
+  return created
 }

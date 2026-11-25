@@ -17,12 +17,12 @@
 .butter-candidates { display: grid; gap: 10px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--color-divider); }
 .butter-candidate { display: grid; gap: 8px; padding: 10px; border: 1px solid var(--color-border-panel); border-radius: 8px; background: var(--color-surface-subtle); }
 .butter-candidate-values { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px 12px; color: var(--color-text-secondary); }
-.butter-preview-modal { width: min(1100px, calc(100vw - 28px)); }
-.butter-preview-modal img { display: block; width: 100%; max-height: calc(100vh - 180px); object-fit: contain; background: var(--color-surface-muted); }
+.butter-preview-modal { width: fit-content; max-width: min(1100px, calc(100vw - 28px)); }
+.butter-preview-modal img { display: block; width: auto; max-width: 100%; max-height: calc(100vh - 180px); object-fit: contain; background: var(--color-surface-muted); }
 .butter-page-preview { position: relative; width: 100%; overflow: auto; background: var(--color-surface-muted); }
 .butter-page-preview img { max-height: none; object-fit: initial; }
 .butter-page-preview__region { position: absolute; box-sizing: border-box; border: 3px solid var(--color-brand); background: color-mix(in srgb, var(--color-brand-soft) 35%, transparent); pointer-events: none; }
-.butter-original-frame { display: block; width: 100%; height: min(760px, calc(100vh - 180px)); border: 0; background: var(--color-surface-muted); }
+.butter-original-frame { display: block; width: min(1020px, calc(100vw - 72px)); height: min(760px, calc(100vh - 180px)); border: 0; background: var(--color-surface-muted); }
 .butter-preview-modal p { color: var(--color-text-secondary); }
 .butter-original-value { margin: 0; padding: 8px 10px; border-radius: 6px; background: var(--color-surface-subtle); color: var(--color-text-secondary); }
 @media (max-width: 600px) { .butter-sources, .butter-candidate-values { grid-template-columns: 1fr; } .butter-source { grid-template-rows: auto auto; } .butter-source__details { min-height: 0; } }

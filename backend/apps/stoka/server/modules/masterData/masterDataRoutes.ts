@@ -1,6 +1,6 @@
 import { createMutationAwareRouter } from '../../shared/mutationHandlerCompletion.js'
 import { HttpError } from '../../shared/errors.js'
-import { assertCanAccessCustomer, customerScopeQuery, requireAnyPermission, requireAuth, requirePermission } from '../auth/permissions.js'
+import { assertCanAccessCustomer, customerScopeQuery, getEffectivePermissionKeys, requireAnyPermission, requireAuth, requirePermission } from '../auth/permissions.js'
 import { withAutomaticCalculation } from '../calculation/autoCalculation.js'
 import {
   adoptCoreFolioRecord,
@@ -248,14 +248,22 @@ export function createMasterDataRoutes() {
       next(error)
     }
   })
-  router.post('/folio-catalog/:resource/adopt', ...manageMasterData, async (request, response, next) => {
+  router.post('/folio-catalog/:resource/adopt', requireAuth, requireAnyPermission('config.master_data.write', 'config.customer_workbench.write'), async (request, response, next) => {
     try {
       const resource = String(request.params.resource)
       if (resource !== 'customers' && resource !== 'products' && resource !== 'warehouses') {
         throw new HttpError(400, '不支持的资料类别')
       }
+      const allowedKey = resource === 'customers' ? 'config.customer_workbench.write' : 'config.master_data.write'
+      const effectiveKeys = request.currentUser ? await getEffectivePermissionKeys(request.pool, request.currentUser) : []
+      if (!effectiveKeys.includes(allowedKey) && !effectiveKeys.includes('config.master_data.write')) {
+        throw new HttpError(403, '无权接入该类 Folio 共同资料')
+      }
       const recordId = typeof request.body?.recordId === 'string' ? request.body.recordId.trim() : ''
       if (!recordId) throw new HttpError(400, '缺少 Folio 资料 ID')
+      if (resource === 'customers') {
+        await assertCanAccessCustomer(request.pool, request.currentUser, recordId)
+      }
       response.status(201).json(await withAutomaticCalculation(request, async (client) => ({
         row: await adoptCoreFolioRecord(client, request.currentUser?.id, resource, recordId, request.body?.configuration ?? {}),
       })))

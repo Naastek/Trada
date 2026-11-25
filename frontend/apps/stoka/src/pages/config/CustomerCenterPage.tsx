@@ -1,12 +1,12 @@
 import { PageActions } from '@trada/ui/layout'
 import { ScrollArea } from '@trada/ui/scrollArea'
 import { HelpTip } from '@trada/ui/surfaces'
-import { goToFolioCreate } from '../../components/folioNavigation'
+import { FolioRecordEditorModal, type FolioRecord } from '../../../../../integrations/folioCatalog'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Check, ChevronDown, ChevronUp, GripVertical } from 'lucide-react'
 import { readAllowedSearchParam, replaceSearchParams } from '@trada/shared/navigationState'
 import { AppData, Product } from '../../types'
-import { requestErrorMessage, putJson } from '../../api/client'
+import { requestErrorMessage, postJson, putJson } from '../../api/client'
 import { activeProducts } from '../../utils/format'
 import {
   Button,
@@ -20,7 +20,7 @@ import {
   TextAction,
 } from '../../components/Primitives'
 import { useConfirmDialog } from '@trada/ui/surfaces'
-import { EmptyState } from '@trada/ui/states'
+import { EmptyState, ErrorState } from '@trada/ui/states'
 import { WorkspaceTabsPage } from '@trada/ui/workspaceTabs'
 import './customerCenter.css'
 
@@ -92,6 +92,9 @@ export function CustomerCenterPage({ data, reload, title = '客户中心', canMa
   const [draggedSubstitute, setDraggedSubstitute] = useState<{ productId: string; substituteProductId: string } | null>(null)
   const [message, setMessage] = useState('')
   const [savingAcceptedProducts, setSavingAcceptedProducts] = useState(false)
+  const [folioEditor, setFolioEditor] = useState<{ recordId?: string | null } | null>(null)
+  const [pendingAdoption, setPendingAdoption] = useState<{ recordId: string; label: string; error: string; submitting: boolean } | null>(null)
+  const customerInitialFields = useMemo(() => ({ 往来角色: ['客户'] }), [])
 
   const { confirm, confirmDialog } = useConfirmDialog()
   const selectedCustomer = data.customers.find((row) => row.id === selectedCustomerId)
@@ -425,6 +428,34 @@ export function CustomerCenterPage({ data, reload, title = '客户中心', canMa
     return visibleBindings.filter((binding) => binding.customer_id === customerId).length
   }
 
+  async function adoptCustomerRecord(recordId: string, label: string) {
+    setPendingAdoption({ recordId, label, error: '', submitting: true })
+    try {
+      await postJson('/api/folio-catalog/customers/adopt', { recordId })
+      await reload()
+      setPendingAdoption(null)
+      setSelectedCustomerId(recordId)
+      setMessage('往来集团已保存并接入 Stoka')
+    } catch (reason) {
+      setPendingAdoption({
+        recordId,
+        label,
+        error: requestErrorMessage(reason, '接入 Stoka 失败，请重试'),
+        submitting: false,
+      })
+    }
+  }
+
+  async function handleFolioSaved(record: FolioRecord) {
+    const isCreate = !folioEditor?.recordId
+    if (!isCreate) {
+      await reload()
+      return
+    }
+    const label = String(record.fields?.['集团名称'] ?? record.code ?? record.id)
+    await adoptCustomerRecord(record.id, label)
+  }
+
   return (
     <WorkspaceTabsPage
       title={title}
@@ -435,11 +466,32 @@ export function CustomerCenterPage({ data, reload, title = '客户中心', canMa
         { value: 'supply-products', label: '供应产品' },
         { value: 'priorities', label: '供应优先级' },
       ]}
-      actions={canManage ? <PageActions><Button onClick={() => goToFolioCreate('customers')}>去 Folio 新增</Button></PageActions> : undefined}
+      actions={canManage ? <PageActions><Button variant="primary" onClick={() => setFolioEditor({ recordId: null })}>新增往来集团</Button></PageActions> : undefined}
     >
       <Stack>
         <Message value={message} />
+        {pendingAdoption?.error ? (
+          <ErrorState
+            title="Folio 往来集团已保存，但接入 Stoka 失败"
+            message={`${pendingAdoption.label}（${pendingAdoption.recordId}）：${pendingAdoption.error}`}
+            action={
+              <PageActions>
+                <Button variant="primary" loading={pendingAdoption.submitting} onClick={() => void adoptCustomerRecord(pendingAdoption.recordId, pendingAdoption.label)}>重试接入 Stoka</Button>
+                <Button disabled={pendingAdoption.submitting} onClick={() => setPendingAdoption(null)}>关闭</Button>
+              </PageActions>
+            }
+          />
+        ) : null}
         {confirmDialog}
+        <FolioRecordEditorModal
+          open={Boolean(folioEditor)}
+          catalogKey="groups"
+          recordId={folioEditor?.recordId ?? null}
+          initialFields={folioEditor?.recordId ? undefined : customerInitialFields}
+          toastEventName="stoka:toast"
+          onClose={() => setFolioEditor(null)}
+          onSaved={(record) => { void handleFolioSaved(record) }}
+        />
         <div className="customer-center-content">
           <div className="customer-center-toolbar">
             <ScrollArea className="customer-center-customer-tabs-scroll-area" viewportClassName="customer-center-customer-tabs"  viewportProps={{ "aria-label": "当前往来集团", "role": "group" }}>
@@ -463,7 +515,7 @@ export function CustomerCenterPage({ data, reload, title = '客户中心', canMa
               <Panel
                 title={selectedCustomer.customer_name}
                 titleHint="当前客户的配置会保存在客户维度，不会影响其他客户。"
-
+                actions={canManage && selectedCustomer.folio_record_id ? <Button onClick={() => setFolioEditor({ recordId: selectedCustomer.folio_record_id })}>编辑 Folio 资料</Button> : undefined}
               >
                 <div className="customer-management-summary" aria-label={`${selectedCustomer.customer_name} 配置摘要`}>
                   <span><small>供应产品</small><strong>{selectedBindings.length}</strong></span>
@@ -490,7 +542,7 @@ export function CustomerCenterPage({ data, reload, title = '客户中心', canMa
                   </Button>
                 </FormActions></div> : null}
               </Panel> : null}
-            </> : <EmptyState title="还没有客户" message="请在 Folio 新增有效客户集团后在核心库中选用。" />}
+            </> : <EmptyState title="还没有客户" message="点击右上角「新增往来集团」可直接录入 Folio 共同资料。" />}
         </div>
       </Stack>
     </WorkspaceTabsPage>

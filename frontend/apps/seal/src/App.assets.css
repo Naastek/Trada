@@ -179,13 +179,15 @@
 }
 
 .asset-modal {
-  width: min(460px, 100%);
+  width: fit-content;
+  max-width: min(460px, calc(100vw - 40px));
   overflow: hidden;
   box-shadow: 0 22px 70px rgba(21, 36, 31, 0.18);
 }
 
 .asset-image-settings-modal {
-  width: min(620px, 100%);
+  width: fit-content;
+  max-width: min(620px, calc(100vw - 40px));
   overflow: hidden;
 }
 
@@ -396,7 +398,8 @@
 }
 
 .draft-leave-dialog {
-  width: min(500px, 100%);
+  width: fit-content;
+  max-width: min(500px, calc(100vw - 40px));
 }
 
 .draft-leave-dialog__body {

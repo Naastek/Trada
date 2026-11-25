@@ -1,7 +1,8 @@
 /* modal base → shared @trada/ui/styles/components.css */
 
 .shipment-reminder-modal {
-  width: min(560px, 100%);
+  width: fit-content;
+  max-width: min(560px, calc(100vw - 40px));
   border-color: color-mix(in srgb, var(--color-danger) 42%, transparent);
   background: var(--color-danger-soft);
 }
@@ -11,7 +12,8 @@
 }
 
 .session-expired-modal {
-  width: min(420px, 100%);
+  width: fit-content;
+  max-width: min(420px, calc(100vw - 40px));
 }
 
 .session-expired-modal h2 {

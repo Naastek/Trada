@@ -692,7 +692,7 @@ function StokaWorkspace({
       case 'products':
         return <ProductPage data={data} reload={reload} canManage={hasStokaPermission(user, 'config.master_data.write', ['admin', 'planner'])} />
       case 'warehouses':
-        return <WarehousePage data={data} reload={reload} />
+        return <WarehousePage data={data} reload={reload} canManage={hasStokaPermission(user, 'config.master_data.write', ['admin', 'planner'])} />
       case 'customer_workbench':
         return <CustomerWorkbenchPage data={data} reload={reload} canManage={hasStokaPermission(user, 'config.customer_workbench.write', ['admin', 'planner'])} />
       case 'logs':

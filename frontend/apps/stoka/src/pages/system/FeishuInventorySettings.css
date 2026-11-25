@@ -15,7 +15,9 @@
 }
 
 .feishu-inventory-settings-modal {
-  min-width: min(760px, calc(100vw - 48px));
+  width: fit-content;
+  min-width: min(360px, 100%);
+  max-width: min(880px, calc(100vw - 40px));
 }
 
 .feishu-inventory-mapping-heading {
