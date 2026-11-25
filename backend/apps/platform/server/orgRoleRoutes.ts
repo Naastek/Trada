@@ -217,11 +217,13 @@ export function registerOrgRoleRoutes(app: express.Express, ctx: AppContext) {
       const accounts = await Promise.all(
         rawAccounts.map(async (account) => {
           const subordinateIds = repository.listSubordinateAccountIds(account.id)
+          const directSubordinateCount = directChildrenCount.get(account.id) ?? 0
           return {
             ...toPublicAccount(account),
+            inOrgTree: account.inOrgTree || Boolean(account.managerAccountId) || directSubordinateCount > 0,
             displayName: await accountDisplayName(moduleAdminClient, account),
             grants: repository.listModuleGrants(account.id),
-            directSubordinateCount: directChildrenCount.get(account.id) ?? 0,
+            directSubordinateCount,
             totalSubordinateCount: subordinateIds.length,
           }
         }),
@@ -241,21 +243,32 @@ export function registerOrgRoleRoutes(app: express.Express, ctx: AppContext) {
       throw new HttpError(400, 'managerAccountId 必须是字符串或 null')
     }
     const managerAccountId = typeof rawManagerId === 'string' && rawManagerId.trim() ? rawManagerId.trim() : null
+    if (payload.inOrgTree !== undefined && typeof payload.inOrgTree !== 'boolean') {
+      throw new HttpError(400, 'inOrgTree 必须是布尔值')
+    }
+    const inOrgTree = payload.inOrgTree as boolean | undefined
 
     const updatedAccount = await serializeExistingAdminAccountMutation(
       requestActor.id,
       request.params.id,
       async (account, actor) =>
-        repository.setAccountManagerWithAudit(account.id, managerAccountId, {
-          actorAccountId: actor.id,
-          targetAccountId: account.id,
-          action: 'update_account_manager',
-          detail: {
-            username: account.username,
-            previousManagerAccountId: account.managerAccountId,
-            managerAccountId,
+        repository.setAccountManagerWithAudit(
+          account.id,
+          managerAccountId,
+          {
+            actorAccountId: actor.id,
+            targetAccountId: account.id,
+            action: 'update_account_manager',
+            detail: {
+              username: account.username,
+              previousManagerAccountId: account.managerAccountId,
+              managerAccountId,
+              previousInOrgTree: account.inOrgTree,
+              inOrgTree: managerAccountId ? true : inOrgTree !== false,
+            },
           },
-        }),
+          { inOrgTree },
+        ),
     )
 
     response.json({

@@ -219,6 +219,7 @@ export function createRepository(options: CreateRepositoryOptions): PlatformRepo
       mustChangePassword: input.mustChangePassword ?? false,
       managerAccountId: null,
       roleTemplateId: null,
+      inOrgTree: false,
       createdAt,
       updatedAt: createdAt,
     }

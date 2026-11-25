@@ -14,6 +14,7 @@ export interface PublicAccount {
   mustChangePassword: boolean
   managerAccountId?: string | null
   roleTemplateId?: string | null
+  inOrgTree?: boolean
   createdAt: string
   updatedAt: string
 }
@@ -39,6 +40,7 @@ export interface RoleTemplate {
 export interface OrgTreeAccount extends AccountWithGrants {
   managerAccountId: string | null
   roleTemplateId: string | null
+  inOrgTree?: boolean
   directSubordinateCount: number
   totalSubordinateCount: number
 }
@@ -752,10 +754,17 @@ export async function deleteRoleTemplate(templateId: string) {
   })
 }
 
-export async function setAccountManager(accountId: string, managerAccountId: string | null) {
+export async function setAccountManager(
+  accountId: string,
+  managerAccountId: string | null,
+  options?: { inOrgTree?: boolean },
+) {
   return requestJson<{ account: AccountWithGrants }>(`/api/passauth/accounts/${encodeURIComponent(accountId)}/manager`, {
     method: 'PUT',
-    body: JSON.stringify({ managerAccountId }),
+    body: JSON.stringify({
+      managerAccountId,
+      ...(options?.inOrgTree !== undefined ? { inOrgTree: options.inOrgTree } : {}),
+    }),
   })
 }
 

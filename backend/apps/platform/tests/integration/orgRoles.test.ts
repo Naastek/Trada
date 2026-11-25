@@ -150,4 +150,64 @@ describe('PassAuth role templates and reporting hierarchy API', () => {
     await directorAgent.get('/api/passauth/org-tree').expect(403)
     await directorAgent.get('/api/passauth/role-templates').expect(403)
   })
+
+  it('distinguishes org-tree placement from standalone pool and protects subordinate chains', async () => {
+    const sysAdmin = await createAccount('admin', { displayName: '系统管理员', isPlatformAdmin: true })
+    const boss = await createAccount('boss', { displayName: '张总' })
+    const staff = await createAccount('staff1', { displayName: '王员工' })
+
+    const app = await createTestApp(repository)
+    const admin = request.agent(app)
+    await login(admin, 'admin')
+
+    // Initially, accounts with neither manager nor subordinates stay in standalone pool (inOrgTree = false)
+    const initialTree = await admin.get('/api/passauth/org-tree').expect(200)
+    expect(initialTree.body.accounts.find((a: { id: string }) => a.id === sysAdmin.id).inOrgTree).toBe(false)
+    expect(initialTree.body.accounts.find((a: { id: string }) => a.id === boss.id).inOrgTree).toBe(false)
+
+    // Pin boss as top-level root on the canvas
+    await admin
+      .put(`/api/passauth/accounts/${boss.id}/manager`)
+      .send({ managerAccountId: null, inOrgTree: true })
+      .expect(200)
+
+    // Assign staff under boss -> both in tree; non-boss platform admin remains in standalone pool
+    await admin
+      .put(`/api/passauth/accounts/${staff.id}/manager`)
+      .send({ managerAccountId: boss.id })
+      .expect(200)
+
+    const midTree = await admin.get('/api/passauth/org-tree').expect(200)
+    expect(midTree.body.accounts.find((a: { id: string }) => a.id === boss.id).inOrgTree).toBe(true)
+    expect(midTree.body.accounts.find((a: { id: string }) => a.id === staff.id).inOrgTree).toBe(true)
+    expect(midTree.body.accounts.find((a: { id: string }) => a.id === sysAdmin.id).inOrgTree).toBe(false)
+
+    // Cannot move boss to standalone pool while boss still has direct subordinates
+    await admin
+      .put(`/api/passauth/accounts/${boss.id}/manager`)
+      .send({ managerAccountId: null, inOrgTree: false })
+      .expect(400)
+
+    // Non-boss platform admin can be placed under boss while keeping isPlatformAdmin = true
+    const placedAdmin = await admin
+      .put(`/api/passauth/accounts/${sysAdmin.id}/manager`)
+      .send({ managerAccountId: boss.id })
+      .expect(200)
+    expect(placedAdmin.body.account).toMatchObject({
+      managerAccountId: boss.id,
+      inOrgTree: true,
+      isPlatformAdmin: true,
+    })
+
+    // Leaf node (sysAdmin) can be moved back to standalone pool
+    const backToPool = await admin
+      .put(`/api/passauth/accounts/${sysAdmin.id}/manager`)
+      .send({ managerAccountId: null, inOrgTree: false })
+      .expect(200)
+    expect(backToPool.body.account).toMatchObject({
+      managerAccountId: null,
+      inOrgTree: false,
+      isPlatformAdmin: true,
+    })
+  })
 })

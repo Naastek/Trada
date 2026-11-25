@@ -301,6 +301,7 @@ export function createRepositoryOrgRoles(deps: {
     accountId: string,
     managerAccountId: string | null,
     audit: AuditLogInput,
+    options?: { inOrgTree?: boolean },
   ): PlatformAccount {
     return runImmediateTransaction(() => {
       const target = getAccountById(accountId)
@@ -311,6 +312,19 @@ export function createRepositoryOrgRoles(deps: {
       const normalizedManagerId = managerAccountId?.trim() || null
       if (normalizedManagerId === accountId) {
         throw new InvalidReportingHierarchyError('不能将账号设为自己的直属上级')
+      }
+
+      const nextInOrgTree = normalizedManagerId
+        ? true
+        : options?.inOrgTree !== false
+
+      if (!nextInOrgTree) {
+        const directSubordinate = db
+          .prepare('select id from shared_accounts where manager_account_id = ? limit 1')
+          .get(accountId) as { id: string } | undefined
+        if (directSubordinate) {
+          throw new InvalidReportingHierarchyError('该成员仍有直属下属，请先调整下属的直属上级后再移出架构树')
+        }
       }
 
       if (normalizedManagerId) {
@@ -337,9 +351,17 @@ export function createRepositoryOrgRoles(deps: {
       const updatedAt = nowIso()
       db.prepare(
         `update shared_accounts
-         set manager_account_id = ?, updated_at = ?
+         set manager_account_id = ?, in_org_tree = ?, updated_at = ?
          where id = ?`,
-      ).run(normalizedManagerId, updatedAt, accountId)
+      ).run(normalizedManagerId, nextInOrgTree ? 1 : 0, updatedAt, accountId)
+
+      if (normalizedManagerId) {
+        db.prepare(
+          `update shared_accounts
+           set in_org_tree = 1, updated_at = ?
+           where id = ? and in_org_tree = 0`,
+        ).run(updatedAt, normalizedManagerId)
+      }
 
       insertAuditLog(audit)
 

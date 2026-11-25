@@ -15,6 +15,7 @@ export interface AccountRow {
   must_change_password: 0 | 1
   manager_account_id: string | null
   role_template_id: string | null
+  in_org_tree?: 0 | 1
   created_at: string
   updated_at: string
 }
@@ -95,6 +96,7 @@ export function toAccount(row: AccountRow): PlatformAccount {
     mustChangePassword: row.must_change_password === 1,
     managerAccountId: row.manager_account_id ?? null,
     roleTemplateId: row.role_template_id ?? null,
+    inOrgTree: row.in_org_tree === 1,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   }

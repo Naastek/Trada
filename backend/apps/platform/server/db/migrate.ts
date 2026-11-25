@@ -33,6 +33,7 @@ export function migratePlatformDatabase(db: DatabaseSync) {
   ensureColumn(db, 'module_grants', 'display_label', "display_label text not null default ''")
   ensureColumn(db, 'shared_accounts', 'manager_account_id', 'manager_account_id text')
   ensureColumn(db, 'shared_accounts', 'role_template_id', 'role_template_id text')
+  ensureColumn(db, 'shared_accounts', 'in_org_tree', 'in_org_tree integer not null default 0')
   db.exec(`
     create table if not exists platform_role_templates (
       id text primary key,

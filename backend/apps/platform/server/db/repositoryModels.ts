@@ -24,6 +24,7 @@ export interface PlatformAccount {
   mustChangePassword: boolean
   managerAccountId: string | null
   roleTemplateId: string | null
+  inOrgTree: boolean
   createdAt: string
   updatedAt: string
 }
@@ -111,6 +112,7 @@ export interface PublicPlatformAccount {
   mustChangePassword: boolean
   managerAccountId: string | null
   roleTemplateId: string | null
+  inOrgTree: boolean
   createdAt: string
   updatedAt: string
 }
@@ -225,7 +227,12 @@ export interface PlatformRepository {
   createRoleTemplateWithAudit(input: SaveRoleTemplateInput, audit: Omit<AuditLogInput, 'targetAccountId'>): PlatformRoleTemplate
   updateRoleTemplateWithAudit(id: string, input: SaveRoleTemplateInput, audit: Omit<AuditLogInput, 'targetAccountId'>): PlatformRoleTemplate
   deleteRoleTemplateWithAudit(id: string, audit: Omit<AuditLogInput, 'targetAccountId'>): void
-  setAccountManagerWithAudit(accountId: string, managerAccountId: string | null, audit: AuditLogInput): PlatformAccount
+  setAccountManagerWithAudit(
+    accountId: string,
+    managerAccountId: string | null,
+    audit: AuditLogInput,
+    options?: { inOrgTree?: boolean },
+  ): PlatformAccount
   setAccountRoleTemplateWithAudit(accountId: string, roleTemplateId: string | null, audit: AuditLogInput): PlatformAccount
   listSubordinateAccountIds(managerAccountId: string): string[]
 }

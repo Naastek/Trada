@@ -12,6 +12,7 @@ export function toPublicAccount(account: PlatformAccount): PublicPlatformAccount
     mustChangePassword: account.mustChangePassword,
     managerAccountId: account.managerAccountId,
     roleTemplateId: account.roleTemplateId,
+    inOrgTree: account.inOrgTree,
     createdAt: account.createdAt,
     updatedAt: account.updatedAt,
   }

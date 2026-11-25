@@ -11,6 +11,40 @@ export interface ModuleRoleOption {
   label: string
 }
 
+export const ORG_NODE_WIDTH = 228
+export const ORG_NODE_HEIGHT = 104
+export const ORG_H_GAP = 28
+export const ORG_V_GAP = 56
+export const ORG_TREE_GAP = 64
+export const ORG_CANVAS_PADDING = 48
+
+export interface OrgLayoutNode {
+  account: OrgTreeAccount
+  x: number
+  y: number
+  width: number
+  height: number
+  depth: number
+}
+
+export interface OrgLayoutEdge {
+  id: string
+  parentId: string
+  childId: string
+  fromX: number
+  fromY: number
+  toX: number
+  toY: number
+  path: string
+}
+
+export interface OrgCanvasLayout {
+  nodes: OrgLayoutNode[]
+  edges: OrgLayoutEdge[]
+  width: number
+  height: number
+}
+
 export const MODULE_ROLE_OPTIONS: Partial<Record<ModuleKey, ModuleRoleOption[]>> = {
   formdesk: [
     { value: 'user', label: '普通用户' },
@@ -58,13 +92,71 @@ export function roleTemplateRoleForModule(
   return undefined
 }
 
-function compareAccounts(left: OrgTreeAccount, right: OrgTreeAccount) {
-  if (left.isPlatformAdmin !== right.isPlatformAdmin) {
-    return left.isPlatformAdmin ? -1 : 1
-  }
+function compareAccountsByName(left: OrgTreeAccount, right: OrgTreeAccount) {
   const leftName = left.displayName.trim() || left.username
   const rightName = right.displayName.trim() || right.username
   return leftName.localeCompare(rightName, 'zh-CN') || left.username.localeCompare(right.username, 'zh-CN')
+}
+
+function compareTreeAccounts(left: OrgTreeAccount, right: OrgTreeAccount) {
+  if (left.totalSubordinateCount !== right.totalSubordinateCount) {
+    return right.totalSubordinateCount - left.totalSubordinateCount
+  }
+  if (left.directSubordinateCount !== right.directSubordinateCount) {
+    return right.directSubordinateCount - left.directSubordinateCount
+  }
+  return compareAccountsByName(left, right)
+}
+
+function compareStandaloneAccounts(left: OrgTreeAccount, right: OrgTreeAccount) {
+  if (left.isPlatformAdmin !== right.isPlatformAdmin) {
+    return left.isPlatformAdmin ? -1 : 1
+  }
+  return compareAccountsByName(left, right)
+}
+
+export function isAccountPlacedInOrgTree(
+  account: OrgTreeAccount,
+  accounts?: readonly OrgTreeAccount[],
+): boolean {
+  if (account.inOrgTree) return true
+  if (account.managerAccountId) return true
+  if (account.directSubordinateCount > 0) return true
+  if (accounts) {
+    return accounts.some((candidate) => candidate.managerAccountId === account.id)
+  }
+  return false
+}
+
+export function partitionOrgAccounts(accounts: readonly OrgTreeAccount[]): {
+  treeAccounts: OrgTreeAccount[]
+  standaloneAccounts: OrgTreeAccount[]
+} {
+  const managerIds = new Set<string>()
+  for (const account of accounts) {
+    if (account.managerAccountId) {
+      managerIds.add(account.managerAccountId)
+    }
+  }
+
+  const treeAccounts: OrgTreeAccount[] = []
+  const standaloneAccounts: OrgTreeAccount[] = []
+
+  for (const account of accounts) {
+    const placed =
+      Boolean(account.inOrgTree) ||
+      Boolean(account.managerAccountId) ||
+      account.directSubordinateCount > 0 ||
+      managerIds.has(account.id)
+    if (placed) {
+      treeAccounts.push(account)
+    } else {
+      standaloneAccounts.push(account)
+    }
+  }
+
+  standaloneAccounts.sort(compareStandaloneAccounts)
+  return { treeAccounts, standaloneAccounts }
 }
 
 export function buildOrgForest(accounts: readonly OrgTreeAccount[]): OrgTreeNode[] {
@@ -92,23 +184,134 @@ export function buildOrgForest(accounts: readonly OrgTreeAccount[]): OrgTreeNode
     visited.add(account.id)
     const directChildren = [...(childrenMap.get(account.id) ?? [])]
       .filter((child) => !visited.has(child.id))
-      .sort(compareAccounts)
+      .sort(compareTreeAccounts)
     return {
       account,
       children: directChildren.map(buildNode),
     }
   }
 
-  const forest = [...roots].sort(compareAccounts).map(buildNode)
+  const forest = [...roots].sort(compareTreeAccounts).map(buildNode)
 
   // Defensive fallback if persisted data ever contained an unexpected cycle.
-  for (const account of [...accounts].sort(compareAccounts)) {
+  for (const account of [...accounts].sort(compareTreeAccounts)) {
     if (!visited.has(account.id)) {
       forest.push(buildNode(account))
     }
   }
 
   return forest
+}
+
+function buildElbowPath(fromX: number, fromY: number, toX: number, toY: number): string {
+  const midY = Math.round(fromY + (toY - fromY) / 2)
+  const dx = toX - fromX
+  if (Math.abs(dx) < 2) {
+    return `M ${fromX} ${fromY} V ${toY}`
+  }
+  const radius = Math.min(10, Math.abs(dx) / 2, Math.abs(midY - fromY) / 2, Math.abs(toY - midY) / 2)
+  const dirX = dx > 0 ? 1 : -1
+  return [
+    `M ${fromX} ${fromY}`,
+    `V ${midY - radius}`,
+    `Q ${fromX} ${midY} ${fromX + dirX * radius} ${midY}`,
+    `H ${toX - dirX * radius}`,
+    `Q ${toX} ${midY} ${toX} ${midY + radius}`,
+    `V ${toY}`,
+  ].join(' ')
+}
+
+export function layoutOrgForest(forest: readonly OrgTreeNode[]): OrgCanvasLayout {
+  if (forest.length === 0) {
+    return { nodes: [], edges: [], width: 0, height: 0 }
+  }
+
+  const subtreeWidths = new Map<string, number>()
+
+  function measure(node: OrgTreeNode): number {
+    if (node.children.length === 0) {
+      subtreeWidths.set(node.account.id, ORG_NODE_WIDTH)
+      return ORG_NODE_WIDTH
+    }
+    const childrenTotal =
+      node.children.reduce((sum, child) => sum + measure(child), 0) +
+      (node.children.length - 1) * ORG_H_GAP
+    const width = Math.max(ORG_NODE_WIDTH, childrenTotal)
+    subtreeWidths.set(node.account.id, width)
+    return width
+  }
+
+  for (const root of forest) {
+    measure(root)
+  }
+
+  const nodes: OrgLayoutNode[] = []
+  const edges: OrgLayoutEdge[] = []
+  let maxX = 0
+  let maxY = 0
+
+  function place(node: OrgTreeNode, leftX: number, depth: number) {
+    const subtreeWidth = subtreeWidths.get(node.account.id) ?? ORG_NODE_WIDTH
+    const x = Math.round(leftX + (subtreeWidth - ORG_NODE_WIDTH) / 2)
+    const y = ORG_CANVAS_PADDING + depth * (ORG_NODE_HEIGHT + ORG_V_GAP)
+
+    nodes.push({
+      account: node.account,
+      x,
+      y,
+      width: ORG_NODE_WIDTH,
+      height: ORG_NODE_HEIGHT,
+      depth,
+    })
+
+    maxX = Math.max(maxX, x + ORG_NODE_WIDTH)
+    maxY = Math.max(maxY, y + ORG_NODE_HEIGHT)
+
+    if (node.children.length === 0) return
+
+    const childrenTotalWidth =
+      node.children.reduce((sum, child) => sum + (subtreeWidths.get(child.account.id) ?? ORG_NODE_WIDTH), 0) +
+      (node.children.length - 1) * ORG_H_GAP
+    let childCursorX = leftX + (subtreeWidth - childrenTotalWidth) / 2
+
+    const parentBottomX = Math.round(x + ORG_NODE_WIDTH / 2)
+    const parentBottomY = y + ORG_NODE_HEIGHT
+
+    for (const child of node.children) {
+      const childSubtreeWidth = subtreeWidths.get(child.account.id) ?? ORG_NODE_WIDTH
+      const childX = Math.round(childCursorX + (childSubtreeWidth - ORG_NODE_WIDTH) / 2)
+      const childTopX = Math.round(childX + ORG_NODE_WIDTH / 2)
+      const childTopY = ORG_CANVAS_PADDING + (depth + 1) * (ORG_NODE_HEIGHT + ORG_V_GAP)
+
+      edges.push({
+        id: `${node.account.id}->${child.account.id}`,
+        parentId: node.account.id,
+        childId: child.account.id,
+        fromX: parentBottomX,
+        fromY: parentBottomY,
+        toX: childTopX,
+        toY: childTopY,
+        path: buildElbowPath(parentBottomX, parentBottomY, childTopX, childTopY),
+      })
+
+      place(child, childCursorX, depth + 1)
+      childCursorX += childSubtreeWidth + ORG_H_GAP
+    }
+  }
+
+  let cursorX = ORG_CANVAS_PADDING
+  for (const root of forest) {
+    const rootSubtreeWidth = subtreeWidths.get(root.account.id) ?? ORG_NODE_WIDTH
+    place(root, cursorX, 0)
+    cursorX += rootSubtreeWidth + ORG_TREE_GAP
+  }
+
+  return {
+    nodes,
+    edges,
+    width: maxX + ORG_CANVAS_PADDING,
+    height: maxY + ORG_CANVAS_PADDING,
+  }
 }
 
 export function collectDescendantIds(accounts: readonly OrgTreeAccount[], rootAccountId: string): Set<string> {
@@ -151,4 +354,23 @@ export function canAssignManager(
   if (candidateManagerId === targetAccountId) return false
   const descendants = collectDescendantIds(accounts, targetAccountId)
   return !descendants.has(candidateManagerId)
+}
+
+export function recomputeOrgAccountCounts(accounts: readonly OrgTreeAccount[]): OrgTreeAccount[] {
+  const directCount = new Map<string, number>()
+  for (const account of accounts) {
+    if (account.managerAccountId) {
+      directCount.set(account.managerAccountId, (directCount.get(account.managerAccountId) ?? 0) + 1)
+    }
+  }
+  return accounts.map((account) => {
+    const directSubordinateCount = directCount.get(account.id) ?? 0
+    const totalSubordinateCount = collectDescendantIds(accounts, account.id).size
+    return {
+      ...account,
+      directSubordinateCount,
+      totalSubordinateCount,
+      inOrgTree: Boolean(account.inOrgTree) || Boolean(account.managerAccountId) || directSubordinateCount > 0,
+    }
+  })
 }
