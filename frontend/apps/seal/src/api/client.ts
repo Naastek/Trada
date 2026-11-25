@@ -1,6 +1,13 @@
-import { previewReadUrl } from '@trada/shared/browserTransport'
+import {
+  createBrowserTransport,
+  previewReadUrl,
+  requestErrorMessage as browserRequestErrorMessage,
+} from '@trada/shared/browserTransport'
 import { TRADA_API_BASE_PATHS } from '@trada/shared/runtimeTopology'
-import { createBrowserTransport, requestErrorStatus as browserRequestErrorStatus } from '@trada/shared/browserTransport'
+import {
+  refreshPassAuthSession as sharedRefreshPassAuthSession,
+  revokePassAuthSession as sharedRevokePassAuthSession,
+} from '../../../../integrations/passAuthSession'
 import type {
   FeishuAdminConnection,
   FeishuBindingStatus,
@@ -33,30 +40,7 @@ function createRequestError(message: string, status: number): RequestError {
   return Object.assign(new Error(message), { status })
 }
 
-const requestErrorStatus = browserRequestErrorStatus
-
-const technicalErrorDetail = /(?:error|exception|stack|sqlite|sqlstate|sql|node|errno|econn|enotfound|typeerror|referenceerror|http|undefined|null)/i
-
-// A slash inside a business value (for example PNG/JPEG) is not a filesystem path.
-const absolutePathDetail = /(?:^|[\s：:（(])(?:\/(?:[^/\s]+\/)*[^/\s]+|[A-Za-z]:\\(?:[^\\\s]+\\)*[^\\\s]+)/
-
-export function requestErrorMessage(error: unknown, fallback: string): string {
-  const message = error instanceof Error ? error.message.trim() : ''
-  if (
-    !message ||
-    message.length > 160 ||
-    technicalErrorDetail.test(message) ||
-    absolutePathDetail.test(message)
-  ) {
-    return fallback
-  }
-
-  return /[\u3400-\u9fff]/.test(message) ? message : fallback
-}
-
-function isAbortError(error: unknown): boolean {
-  return error instanceof DOMException && error.name === 'AbortError'
-}
+export const requestErrorMessage = browserRequestErrorMessage
 
 function isLegacySealApiPath(path: string) {
   return /^\/seal\/api(?:[/?#]|$)/.test(path)
@@ -243,42 +227,15 @@ export function acknowledgeFeishuImportFailure(batchId: string) {
   )
 }
 
-export async function revokePassAuthSession(): Promise<void> {
-  const response = await fetch(`${TRADA_API_BASE_PATHS.passauth}/auth/logout`, {
-    method: 'POST',
-    credentials: 'include',
-  })
-
-  if (!response.ok) {
-    let message = 'PassAuth 退出失败'
-    try {
-      const body = (await response.json()) as { message?: string }
-      message = body.message ?? message
-    } catch {
-      // Keep fallback message.
-    }
-    throw createRequestError(message, response.status)
-  }
+export function revokePassAuthSession(): Promise<void> {
+  return sharedRevokePassAuthSession({ createError: createRequestError })
 }
 
-export async function refreshPassAuthSession(signal?: AbortSignal): Promise<void> {
-  try {
-    const payload = await requestJson<{ account?: unknown }>(`${TRADA_API_BASE_PATHS.passauth}/auth/me`, { signal })
-
-    if (!payload.account || typeof payload.account !== 'object') {
-      window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT))
-    }
-  } catch (error) {
-    const status = requestErrorStatus(error)
-
-    if (status === 401 || isAbortError(error)) {
-      return
-    }
-
-    console.warn(status
-      ? `PassAuth session refresh failed with status ${status}; will retry.`
-      : 'PassAuth session refresh failed; will retry.')
-  }
+export function refreshPassAuthSession(signal?: AbortSignal): Promise<void> {
+  return sharedRefreshPassAuthSession({
+    signal,
+    onExpired: () => window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT)),
+  })
 }
 
 export function createAssetFolder(input: { name: string }) {

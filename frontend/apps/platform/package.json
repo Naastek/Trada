@@ -15,6 +15,7 @@
     "lint": "eslint ."
   },
   "dependencies": {
+    "@trada/contracts": "file:../../../trada/foundation/contracts",
     "@trada/shared": "file:../../../trada/foundation/shared",
     "@trada/ui": "file:../../../trada/design-system",
     "lucide-react": "^1.8.0",

@@ -1,3 +1,4 @@
+import { useUnsavedChangesGuard } from '@trada/ui/sessionGuard'
 import { requestErrorMessage } from '../errorMessage'
 import { TableActions } from '@trada/ui/layout'
 import { ScrollArea } from '@trada/ui/scrollArea'
@@ -108,12 +109,7 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin, onOpenIdent
 
   useEffect(() => { onRegisterLeaveGuard?.(persistDraft); return () => onRegisterLeaveGuard?.(null) }, [onRegisterLeaveGuard, persistDraft])
 
-  useEffect(() => {
-    if (!isPlatformAdmin || !isEditingConnection || draftSignature(draft) === lastSavedDraftSignatureRef.current) return
-    const guard = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = '' }
-    window.addEventListener('beforeunload', guard)
-    return () => window.removeEventListener('beforeunload', guard)
-  }, [draft, isEditingConnection, isPlatformAdmin])
+  useUnsavedChangesGuard(isPlatformAdmin && isEditingConnection && draftSignature(draft) !== lastSavedDraftSignatureRef.current)
 
   const load = useCallback(async () => {
     const sequence = ++loadSequenceRef.current

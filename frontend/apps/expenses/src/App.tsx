@@ -17,7 +17,7 @@ import { Field, FileInput, FormGrid, SelectField } from '@trada/ui/form'
 import { PageActions } from '@trada/ui/layout'
 import { AppShell, MobileMenuLogoutAction } from '@trada/ui/shell'
 import { ContentRefreshTransition } from '@trada/ui/motion'
-import { notifySessionRevoked, useIdleSessionGuard } from '@trada/ui/sessionGuard'
+import { notifySessionRevoked, useIdleSessionGuard, useUnsavedChangesGuard } from '@trada/ui/sessionGuard'
 import { checkPassAuthSession } from '../../../integrations/passAuthSession'
 import { HelpTip, Modal, ModalActions, Page, Panel, useConfirmDialog } from '@trada/ui/surfaces'
 import { SummaryPreferencesProvider } from '@trada/ui/dynamicSummary'
@@ -146,15 +146,7 @@ export default function App() {
   useEffect(() => { void loadBootstrap() }, [loadBootstrap])
   useEffect(() => { if (view === 'audit' && state && isPlatformAdmin) void loadAudit() }, [state, view, isPlatformAdmin, loadAudit])
   const currentViewDirty = (view === 'rules' && ruleDraftDirty) || (view === 'workbench' && workbenchDraftDirty) || (view === 'pdf-export-settings' && pdfSettingsDraftDirty)
-  useEffect(() => {
-    if (!currentViewDirty) return
-    const preventDraftLoss = (event: BeforeUnloadEvent) => {
-      event.preventDefault()
-      event.returnValue = ''
-    }
-    window.addEventListener('beforeunload', preventDraftLoss)
-    return () => window.removeEventListener('beforeunload', preventDraftLoss)
-  }, [currentViewDirty])
+  useUnsavedChangesGuard(currentViewDirty)
   const sessionExpired = useIdleSessionGuard({ checkSession: checkPassAuthSession, enabled: Boolean(state) && !needsLogin && !loggingOut, keepAlive: fetchState, passAuthKeepAlive: refreshPassAuthSession, sessionExpiredEventName: SESSION_EXPIRED_EVENT })
   const categories = useMemo(() => state?.categories ?? [], [state])
   const visibleNav = useMemo(() => NAV.filter((item) => !('adminOnly' in item) || !item.adminOnly || isPlatformAdmin), [isPlatformAdmin])

@@ -342,10 +342,27 @@
   max-height: min(320px, var(--available-height));
   overflow: auto;
   padding: 4px;
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--color-border-medium, var(--color-border));
   border-radius: 8px;
   background: var(--color-surface);
+  box-shadow: var(--shadow-panel);
   color: var(--color-text);
+  --trada-floating-enter-x: 0px;
+  --trada-floating-enter-y: -4px;
+  transform-origin: top center;
+}
+.folio-group-options[data-placement="top"] {
+  --trada-floating-enter-y: 4px;
+  transform-origin: bottom center;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .folio-group-options[data-entering] {
+    animation: trada-floating-enter var(--trada-motion-duration-fast) var(--trada-motion-ease-enter) both;
+  }
+  .folio-group-options[data-exiting] {
+    animation: trada-floating-exit var(--trada-motion-duration-micro) var(--trada-motion-ease-exit) both;
+    pointer-events: none;
+  }
 }
 .folio-group-options [role="option"] { padding: 8px; border-radius: 4px; cursor: pointer; }
 .folio-group-options [data-focused] { background: var(--color-brand-soft); }

@@ -1,7 +1,4 @@
-@import '@trada/ui/styles/foundation.css';
-@import '@trada/ui/styles/shell.css';
-@import '@trada/ui/styles/components.css';
-@import '@trada/ui/styles/pendingCount.css';
+@import '@trada/ui/styles.css';
 
 * {
   box-sizing: border-box;

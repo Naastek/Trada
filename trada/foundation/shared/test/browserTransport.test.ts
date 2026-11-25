@@ -1,6 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { createBrowserTransport, requestErrorStatus } from '../src/browserTransport'
+import {
+  createBrowserTransport,
+  downloadResponseBlob,
+  parseContentDispositionFilename,
+  requestErrorMessage,
+  requestErrorStatus,
+  sanitizeErrorMessage,
+} from '../src/browserTransport'
 
 describe('browser transport', () => {
   afterEach(() => {
@@ -85,5 +92,72 @@ describe('browser transport', () => {
 
     await expect(transport.requestJson('/api/bootstrap')).rejects.toMatchObject({ status: 401 })
     expect(onSessionExpired).toHaveBeenCalledTimes(1)
+  })
+
+  it('sanitizes technical error details while preserving safe Chinese business messages', () => {
+    expect(sanitizeErrorMessage('权限不足，无法执行此操作', '默认提示')).toBe('权限不足，无法执行此操作')
+    expect(sanitizeErrorMessage('支持 PNG/JPEG 格式图片', '默认提示')).toBe('支持 PNG/JPEG 格式图片')
+    expect(sanitizeErrorMessage('SQLITE_BUSY: database is locked', '默认提示')).toBe('默认提示')
+    expect(sanitizeErrorMessage('读取 /var/lib/trada/secret.db 失败', '默认提示')).toBe('默认提示')
+    expect(sanitizeErrorMessage('Plain English message', '默认提示')).toBe('默认提示')
+    expect(requestErrorMessage(new Error('客户名称已存在'), '默认提示')).toBe('客户名称已存在')
+    expect(requestErrorMessage(new TypeError('网络异常'), '默认提示')).toBe('默认提示')
+  })
+
+  it('parses RFC 5987 UTF-8 and quoted Content-Disposition filenames and downloads response blobs', async () => {
+    expect(
+      parseContentDispositionFilename("attachment; filename*=UTF-8''%E6%8F%90%E8%B4%A7%E5%8D%95.pdf", 'fallback.pdf'),
+    ).toBe('提货单.pdf')
+    expect(parseContentDispositionFilename('attachment; filename="report-2026.xlsx"', 'fallback.xlsx')).toBe('report-2026.xlsx')
+    expect(parseContentDispositionFilename(null, 'fallback.bin')).toBe('fallback.bin')
+
+    const click = vi.fn()
+    const remove = vi.fn()
+    const anchor = { href: '', download: '', style: { display: '' }, click, remove }
+    const appendChild = vi.fn()
+    vi.stubGlobal('document', {
+      createElement: vi.fn(() => anchor),
+      body: { appendChild },
+    })
+    const createObjectURL = vi.fn(() => 'blob:download-1')
+    const revokeObjectURL = vi.fn()
+    vi.stubGlobal('URL', Object.assign(class extends URL {}, { createObjectURL, revokeObjectURL }))
+
+    const response = new Response(new Blob(['hello']), {
+      status: 200,
+      headers: { 'Content-Disposition': "attachment; filename*=UTF-8''%E9%80%81%E8%B4%A7%E5%8D%95.pdf" },
+    })
+    await downloadResponseBlob(response, 'fallback.pdf')
+
+    expect(createObjectURL).toHaveBeenCalledTimes(1)
+    expect(anchor.download).toBe('送货单.pdf')
+    expect(click).toHaveBeenCalledTimes(1)
+    expect(remove).toHaveBeenCalledTimes(1)
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:download-1')
+  })
+
+  it('supports relative pathMode, custom headers, 5xx body suppression, and custom error mapping', async () => {
+    const fetchImpl = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ message: 'internal stack trace' }), { status: 500 }))
+    const transport = createBrowserTransport({
+      apiBasePath: '/trada/buttercheck/api',
+      pathMode: 'relative',
+      fetchImpl,
+      ignoreErrorBodyOn5xx: true,
+      defaultErrorMessage: '操作未完成，请重试。',
+      getHeaders: () => ({ 'X-Custom-Gen': '7' }),
+      onErrorResponse: ({ response, message }) => Object.assign(new Error(`custom:${message}`), { status: response.status }),
+    })
+
+    await expect(transport.requestJson<{ ok: boolean }>('/bootstrap')).resolves.toEqual({ ok: true })
+    expect(fetchImpl).toHaveBeenNthCalledWith(1, '/trada/buttercheck/api/bootstrap', expect.anything())
+    expect(new Headers((fetchImpl.mock.calls[0]?.[1] as RequestInit).headers).get('x-custom-gen')).toBe('7')
+    expect(transport.apiUrl('/trada/passauth/api/auth/me')).toBe('/trada/passauth/api/auth/me')
+
+    await expect(transport.requestJson('/tasks')).rejects.toMatchObject({
+      message: 'custom:操作未完成，请重试。',
+      status: 500,
+    })
   })
 })

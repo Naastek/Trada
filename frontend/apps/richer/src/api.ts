@@ -1,4 +1,9 @@
+import { createBrowserTransport } from '@trada/shared/browserTransport'
 import { TRADA_API_BASE_PATHS } from '@trada/shared/runtimeTopology'
+import {
+  refreshPassAuthSession as sharedRefreshPassAuthSession,
+  revokePassAuthSession as sharedRevokePassAuthSession,
+} from '../../../integrations/passAuthSession'
 import { requestMessage } from './errorMessage'
 
 export type RicherRole = 'admin' | 'finance' | 'sales'
@@ -177,33 +182,31 @@ function requiredRecord(value: unknown): Record<string, unknown> { if (!isRecord
 function requiredArray<T>(value: unknown): T[] { if (!Array.isArray(value)) throw new ApiError('读取的数据不完整，请刷新后重试。', 502); return value as T[] }
 function requiredValue<T>(value: unknown): T { if (value === undefined || value === null) throw new ApiError('读取的数据不完整，请刷新后重试。', 502); return value as T }
 
-export async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const headers = new Headers(init.headers)
-  if (init.body && !headers.has('content-type')) headers.set('content-type', 'application/json')
-  const response = await fetch(`${RICHER_API_ROOT}${path}`, { ...init, credentials: 'include', headers })
-  if (!response.ok) {
-    if (response.status === 401) notifySessionExpired()
-    const body = await response.json().catch(() => null)
-    const message = requestMessage(isRecord(body) ? body.message : undefined)
-    throw new ApiError(message, response.status)
-  }
-  if (response.status === 204) return undefined as T
-  return response.json() as Promise<T>
+const richerTransport = createBrowserTransport({
+  apiBasePath: RICHER_API_ROOT,
+  pathMode: 'relative',
+  defaultErrorMessage: '请求失败，请稍后重试。',
+  sanitizeErrorMessages: true,
+  onSessionExpired: notifySessionExpired,
+  onErrorResponse: ({ response, message }) => new ApiError(message, response.status),
+})
+
+const folioNoticeTransport = createBrowserTransport({
+  apiBasePath: TRADA_API_BASE_PATHS.folio,
+  pathMode: 'relative',
+  defaultErrorMessage: '请求失败，请稍后重试。',
+  sanitizeErrorMessages: true,
+  onSessionExpired: notifySessionExpired,
+  onErrorResponse: ({ response, message }) => new ApiError(message, response.status),
+})
+
+export function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  return richerTransport.requestJson<T>(path, init)
 }
 
 /** Richer owns session handling while Folio owns the shared deletion-notice feed. */
-export async function folioNoticeRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const headers = new Headers(init.headers)
-  if (init.body && !headers.has('content-type')) headers.set('content-type', 'application/json')
-  const response = await fetch(`${TRADA_API_BASE_PATHS.folio}${path}`, { ...init, credentials: 'include', headers })
-  if (!response.ok) {
-    if (response.status === 401) notifySessionExpired()
-    const body = await response.json().catch(() => null)
-    const message = requestMessage(isRecord(body) ? body.message : undefined)
-    throw new ApiError(message, response.status)
-  }
-  if (response.status === 204) return undefined as T
-  return response.json() as Promise<T>
+export function folioNoticeRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
+  return folioNoticeTransport.requestJson<T>(path, init)
 }
 
 function key(): string { return globalThis.crypto?.randomUUID?.() ?? `richer-${Date.now()}-${Math.random().toString(36).slice(2)}` }
@@ -329,11 +332,11 @@ export const richerApi = {
   addAdjustment: async (periodId: string, payload: { executionId: string; amount: string; reason: string }) => unwrap<SettlementPeriod>(await request<unknown>(`/settlement-periods/${encodeURIComponent(periodId)}/adjustments`, { method: 'POST', body: JSON.stringify(payload) }), 'settlementPeriod'),
   documents: async (signal?: AbortSignal) => listEnvelope<BusinessDocument>(await request<unknown>('/documents', { signal }), 'documents'),
   uploadDocument: async (payload: { fileName: string; mimeType: string; base64: string; linkedType: LinkedType; linkedId: string; documentKind?: DocumentKind; replacesDocumentId?: string; changeReason?: string }) => unwrap<BusinessDocument>(await request<unknown>('/documents', { method: 'POST', body: JSON.stringify(payload) }), 'document'),
-  downloadDocument: async (id: string) => {
-    const response = await fetch(`${RICHER_API_ROOT}/documents/${encodeURIComponent(id)}/download`, { credentials: 'include' })
-    if (!response.ok) { if (response.status === 401) notifySessionExpired(); const body = await response.json().catch(() => null); throw new ApiError(requestMessage(isRecord(body) ? body.message : undefined, '文件下载失败'), response.status) }
-    return response.blob()
-  },
+  downloadDocument: (id: string) => richerTransport.requestBlob(
+    `/documents/${encodeURIComponent(id)}/download`,
+    undefined,
+    '文件下载失败',
+  ),
   reporting: async (filters: { customerGroupId?: string; customerPartyId?: string; productId?: string; month?: string } = {}, signal?: AbortSignal) => {
     const params = new URLSearchParams()
     if (filters.customerGroupId) params.set('customerGroupId', filters.customerGroupId)
@@ -348,15 +351,16 @@ export const richerApi = {
   updateQwenSettings: async (payload: ApiSettingsUpdate) => unwrap<ApiSettingsStatus>(await request<unknown>('/settings/api/qwen', { method: 'PATCH', body: JSON.stringify(payload) }), 'apiSettings'),
   testQwenSettings: async (payload: ApiSettingsUpdate) => unwrap<ApiSettingsConnection>(await request<unknown>('/settings/api/qwen/test', { method: 'POST', body: JSON.stringify(payload) }), 'connection'),
   audit: async (signal?: AbortSignal) => listEnvelope<AuditEvent>(await request<unknown>('/audit', { signal }), 'auditEvents'),
-  async refreshPassAuthSession(signal: AbortSignal) {
-    const response = await fetch(`${TRADA_API_BASE_PATHS.passauth}/auth/me`, { credentials: 'include', headers: { accept: 'application/json' }, signal })
-    if (response.status === 401) { notifySessionExpired(); return }
-    if (!response.ok) throw new ApiError('登录状态刷新失败。', response.status)
-    const body = await response.json()
-    if (!isRecord(body) || !body.account) notifySessionExpired()
-  },
-  async logout() {
-    const response = await fetch(`${TRADA_API_BASE_PATHS.passauth}/auth/logout`, { method: 'POST', credentials: 'include' })
-    if (!response.ok) { const body = await response.json().catch(() => null); throw new ApiError(requestMessage(isRecord(body) ? body.message : undefined, '退出登录失败'), response.status) }
-  },
+  refreshPassAuthSession: (signal: AbortSignal) => sharedRefreshPassAuthSession({
+    signal,
+    onExpired: notifySessionExpired,
+    throwOnError: true,
+    errorMessage: '登录状态刷新失败。',
+    createError: (message, status) => new ApiError(message, status),
+  }),
+  logout: () => sharedRevokePassAuthSession({
+    fallbackMessage: '退出登录失败',
+    createError: (message, status) => new ApiError(message, status),
+    formatMessage: (raw, fallback) => requestMessage(raw, fallback),
+  }),
 }

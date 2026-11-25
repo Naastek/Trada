@@ -1,9 +1,11 @@
+import { defaultFrontendDevOrigin } from "@trada/shared/runtimeTopology";
+
 export type RicherBindingTable = "customer_groups" | "own_entities" | "parties" | "products";
 
 const folioKinds: Record<RicherBindingTable, string> = { customer_groups: "groups", own_entities: "entities", parties: "entities", products: "products" };
 
 export function folioOrigin() {
-  return import.meta.env.DEV ? (import.meta.env.VITE_FOLIO_WEB_ORIGIN || "http://127.0.0.1:5182") : window.location.origin;
+  return import.meta.env.DEV ? (import.meta.env.VITE_FOLIO_WEB_ORIGIN || defaultFrontendDevOrigin("folio")) : window.location.origin;
 }
 
 export function folioUrl(table: RicherBindingTable, action?: "create") {

@@ -1,9 +1,5 @@
 /* Shared Trada UI base. FormDesk keeps business-specific draft/table CSS locally. */
-@import '@trada/ui/styles/foundation.css';
-@import '@trada/ui/styles/shell.css';
-@import '@trada/ui/styles/components.css';
-@import '@trada/ui/styles/deletionNotices.css';
-@import '@trada/ui/styles/workspaceTabs.css';
+@import '@trada/ui/styles.css';
 
 :root {
   --color-danger-strong: #9f2f2f;

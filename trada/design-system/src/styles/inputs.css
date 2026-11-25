@@ -714,13 +714,12 @@
 .field--invalid > textarea { border-color: var(--color-danger); }
 .field__error { color: var(--color-danger); }
 @media (prefers-reduced-motion: no-preference) {
-  .trada-button--loading .trada-button__spinner { animation: trada-button-spin 900ms linear infinite; }
+  .trada-button--loading .trada-button__spinner { animation: trada-spin 900ms linear infinite; }
   @media (hover: hover) {
     :is(.primary-button, .secondary-button, .danger-button, .black-button):not(:disabled):not([aria-disabled="true"]) { transition: transform var(--trada-motion-duration-micro, 120ms) var(--trada-motion-ease-standard, ease-out), background-color var(--trada-motion-duration-fast, 160ms) var(--trada-motion-ease-standard, ease-out), border-color var(--trada-motion-duration-fast, 160ms) var(--trada-motion-ease-standard, ease-out); }
     :is(.primary-button, .secondary-button, .danger-button, .black-button):not(:disabled):not([aria-disabled="true"]):active { transform: translateY(var(--trada-control-press-offset, 1px)); }
   }
 }
-@keyframes trada-button-spin { to { transform: rotate(360deg); } }
 
 .trada-table-toolbar { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 10px 16px; margin-bottom: 12px; }
 .trada-table-toolbar__controls { display: flex; flex: 1 1 280px; flex-wrap: wrap; align-items: end; gap: 8px; min-width: 0; }

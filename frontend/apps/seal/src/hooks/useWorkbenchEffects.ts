@@ -1,4 +1,5 @@
 import { useEffect, type Dispatch, type RefObject, type SetStateAction } from 'react'
+import { useUnsavedChangesGuard } from '@trada/ui/sessionGuard'
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import type { FeishuBatchWorkbench, SealAssetFolder, SealAssetVersion, SealCaseRecord, SealLayer } from '../../shared/types'
 import { fetchBootstrap, fetchFeishuBatch, fetchFeishuImportFailures, prepareCaseWorkspace, requestErrorMessage, type BootstrapPayload } from '../api/client'
@@ -241,16 +242,6 @@ export function useWorkbenchEffects({ ALL_STAMP_FOLDER_ID, UNFILED_STAMP_FOLDER_
     }
   }, [activeView, assetFolders, selectedLibraryAssetId, selectedStampFolderId, visibleStampLibraryAssets])
 
-  useEffect(() => {
-    if (!shouldPromptBeforeLeavingDraft) return undefined
-
-    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
-      event.preventDefault()
-      event.returnValue = ''
-    }
-
-    window.addEventListener('beforeunload', handleBeforeUnload)
-    return () => window.removeEventListener('beforeunload', handleBeforeUnload)
-  }, [shouldPromptBeforeLeavingDraft])
+  useUnsavedChangesGuard(shouldPromptBeforeLeavingDraft)
 
 }

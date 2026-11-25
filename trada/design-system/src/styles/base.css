@@ -149,11 +149,7 @@ body[data-trada-pull="loading"] .trada-pull-refresh::before {
   border: 2px solid currentColor;
   border-inline-end-color: transparent;
   border-radius: 50%;
-  animation: trada-refresh-spin 700ms linear infinite;
-}
-
-@keyframes trada-refresh-spin {
-  to { rotate: 360deg; }
+  animation: trada-spin 700ms linear infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {

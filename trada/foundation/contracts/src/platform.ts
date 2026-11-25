@@ -25,6 +25,8 @@ export type BusinessPermissionCatalogItemDto = {
   key: string
   label: string
   group: string
+  overrideable?: boolean
+  overrideReason?: string
 }
 
 export type AppPagePermissionStateDto<Role extends string = string> = {
@@ -35,6 +37,12 @@ export type AppPagePermissionStateDto<Role extends string = string> = {
   overrides: BusinessPermissionOverrideDto
   effectivePermissionKeys: string[]
   locked: boolean
+}
+
+export type AppRolePermissionDefaultDto<Role extends string = string> = {
+  role: Role
+  label: string
+  defaultPermissionKeys: string[]
 }
 
 export type AppCustomerScopeStateDto = {
@@ -52,6 +60,30 @@ export type StokaRoleDto =
   | 'upstream_china'
   | 'upstream_singapore'
   | 'dashboard_viewer'
+
+export type StokaLocalStatusDto = 'active' | 'inactive'
+export type RicherRoleDto = 'admin' | 'finance' | 'sales'
+export type RicherLocalStatusDto = 'active' | 'inactive'
+export type SealLocalStatusDto = 'active' | 'inactive'
+
+export type CapabilityAppDto = 'folio' | 'expenses' | 'calculator' | 'buttercheck' | 'label'
+
+export type CapabilityCatalogItemDto = {
+  key: string
+  label: string
+  group: string
+  requires?: string[]
+  adminOnly?: boolean
+}
+
+export type CapabilityStateDto = {
+  catalog: CapabilityCatalogItemDto[]
+  defaultPermissionKeys: string[]
+  effectivePermissionKeys: string[]
+  deniedKeys: string[]
+  version: number
+  locked: boolean
+}
 
 export type FormDeskPermissionProfileDto = {
   authUserId: string
@@ -122,6 +154,7 @@ export type FormDeskBusinessPermissionsDto = {
   profile: FormDeskPermissionProfileDto | null
   customers: FormDeskCustomerPermissionOptionDto[]
   pagePermissions?: AppPagePermissionStateDto<FormDeskRoleDto>
+  rolePermissionDefaults?: AppRolePermissionDefaultDto<FormDeskRoleDto>[]
 }
 
 export type StokaBusinessPermissionsDto = {
@@ -130,11 +163,31 @@ export type StokaBusinessPermissionsDto = {
   customers: StokaCustomerPermissionOptionDto[]
   customerScope?: AppCustomerScopeStateDto
   pagePermissions?: AppPagePermissionStateDto<StokaRoleDto>
+  rolePermissionDefaults?: AppRolePermissionDefaultDto<StokaRoleDto>[]
 }
 
 export type SealBusinessPermissionsDto = {
   profile: SealPermissionProfileDto | null
   pagePermissions?: AppPagePermissionStateDto
+  rolePermissionDefaults?: AppRolePermissionDefaultDto[]
+  note?: string
+}
+
+export type RicherPermissionProfileDto = {
+  authUserId: string
+  id: string
+  displayName: string
+  role: RicherRoleDto
+  status: RicherLocalStatusDto
+  createdAt: unknown
+  updatedAt: unknown
+}
+
+export type RicherBusinessPermissionsDto = {
+  profile: RicherPermissionProfileDto | null
+  effectiveRole?: RicherRoleDto
+  pagePermissions?: AppPagePermissionStateDto<RicherRoleDto>
+  rolePermissionDefaults?: AppRolePermissionDefaultDto<RicherRoleDto>[]
   note?: string
 }
 
@@ -142,6 +195,7 @@ export type AccountBusinessPermissionsResponseDto = {
   formdesk: PlatformModulePermissionResultDto<FormDeskBusinessPermissionsDto>
   stoka: PlatformModulePermissionResultDto<StokaBusinessPermissionsDto>
   seal: PlatformModulePermissionResultDto<SealBusinessPermissionsDto>
+  richer?: PlatformModulePermissionResultDto<RicherBusinessPermissionsDto>
 }
 
 export type AppPagePermissionOverrideUpdateDto = {

@@ -1,7 +1,17 @@
-import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
+import {
+  createBrowserTransport,
+  downloadBlob,
+  isReadOnlyPreviewActive,
+  parseContentDispositionFilename,
+  requestErrorMessage as browserRequestErrorMessage,
+  requestErrorStatus as browserRequestErrorStatus,
+} from '@trada/shared/browserTransport'
 import type { BootstrapPayload, DraftFormValues, FolioDocumentSnapshotReference, SignatureLayerState } from '../../shared/types'
-import { createBrowserTransport, requestErrorStatus as browserRequestErrorStatus } from '@trada/shared/browserTransport'
 import { TRADA_API_BASE_PATHS } from '@trada/shared/runtimeTopology'
+import {
+  refreshPassAuthSession as sharedRefreshPassAuthSession,
+  revokePassAuthSession as sharedRevokePassAuthSession,
+} from '../../../../integrations/passAuthSession'
 import { previewRequest, previewUserId } from './userPreview'
 
 export const SESSION_EXPIRED_EVENT = 'formdesk:session-expired'
@@ -30,28 +40,7 @@ function createRequestError(message: string, status: number): RequestError {
 
 export const requestErrorStatus = browserRequestErrorStatus
 
-const technicalErrorDetail = /(?:error|exception|stack|sqlite|sqlstate|sql|node|errno|econn|enotfound|typeerror|referenceerror|http|undefined|null)/i
-
-// A slash inside a business value (for example PNG/JPEG) is not a filesystem path.
-const absolutePathDetail = /(?:^|[\s：:（(])(?:\/(?:[^/\s]+\/)*[^/\s]+|[A-Za-z]:\\(?:[^\\\s]+\\)*[^\\\s]+)/
-
-export function requestErrorMessage(error: unknown, fallback: string): string {
-  const message = error instanceof Error ? error.message.trim() : ''
-  if (
-    !message ||
-    message.length > 160 ||
-    technicalErrorDetail.test(message) ||
-    absolutePathDetail.test(message)
-  ) {
-    return fallback
-  }
-
-  return /[\u3400-\u9fff]/.test(message) ? message : fallback
-}
-
-function isAbortError(error: unknown): boolean {
-  return error instanceof DOMException && error.name === 'AbortError'
-}
+export const requestErrorMessage = browserRequestErrorMessage
 
 function notifySessionExpired(url: string) {
   const queryOrHashIndex = url.search(/[?#]/)
@@ -79,36 +68,15 @@ export async function requestJson<T>(url: string, init?: RequestInit): Promise<T
   return payload
 }
 
-export async function revokePassAuthSession(): Promise<void> {
-  const response = await fetch(`${TRADA_API_BASE_PATHS.passauth}/auth/logout`, {
-    method: 'POST',
-    credentials: 'include',
-  })
-
-  if (!response.ok) {
-    const body = (await response.json().catch(() => null)) as { message?: string } | null
-    throw createRequestError(body?.message ?? 'PassAuth 退出失败', response.status)
-  }
+export function revokePassAuthSession(): Promise<void> {
+  return sharedRevokePassAuthSession({ createError: createRequestError })
 }
 
-export async function refreshPassAuthSession(signal?: AbortSignal): Promise<void> {
-  try {
-    const payload = await requestJson<{ account?: unknown }>(`${TRADA_API_BASE_PATHS.passauth}/auth/me`, { signal })
-
-    if (!payload.account || typeof payload.account !== 'object') {
-      window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT))
-    }
-  } catch (error) {
-    const status = requestErrorStatus(error)
-
-    if (status === 401 || isAbortError(error)) {
-      return
-    }
-
-    console.warn(status
-      ? `PassAuth session refresh failed with status ${status}; will retry.`
-      : 'PassAuth session refresh failed; will retry.')
-  }
+export function refreshPassAuthSession(signal?: AbortSignal): Promise<void> {
+  return sharedRefreshPassAuthSession({
+    signal,
+    onExpired: () => window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT)),
+  })
 }
 
 function isBootstrapPayload(value: unknown): value is BootstrapPayload {
@@ -261,22 +229,15 @@ async function prepareDocumentPdfDownload({
   }
 
   const blob = await response.blob()
-  const disposition = response.headers.get('Content-Disposition')
-  const matched = disposition?.match(/filename\*=UTF-8''([^;]+)/i)
-  const filename = matched
-    ? decodeURIComponent(matched[1])
-    : `${side === 'pickup' ? '提货单' : '送货单'}.pdf`
+  const filename = parseContentDispositionFilename(
+    response.headers.get('Content-Disposition'),
+    `${side === 'pickup' ? '提货单' : '送货单'}.pdf`,
+  )
   return { blob, filename }
 }
 
 function triggerDocumentPdfDownload({ blob, filename }: PreparedDocumentPdfDownload) {
-  const url = window.URL.createObjectURL(blob)
-  const anchor = document.createElement('a')
-
-  anchor.href = url
-  anchor.download = filename
-  anchor.click()
-  window.URL.revokeObjectURL(url)
+  downloadBlob(blob, filename)
 }
 
 export async function downloadDocumentPdf(request: DocumentPdfDownloadRequest) {

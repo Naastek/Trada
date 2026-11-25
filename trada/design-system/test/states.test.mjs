@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { JSDOM } from 'jsdom'
 import { tsImport } from 'tsx/esm/api'
 
-const { LoadingState, EmptyState, ErrorState, SuccessState, PermissionGate } = await tsImport('../src/states.tsx', import.meta.url)
+const { LoadingState, EmptyState, ErrorState, SuccessState, PermissionGate, StatusBadge } = await tsImport('../src/states.tsx', import.meta.url)
 const h = React.createElement
 const render = (element) => new JSDOM(renderToStaticMarkup(element)).window.document
 
@@ -27,6 +27,16 @@ test('PermissionGate renders only the permitted branch', () => {
     assert.equal(doc.body.textContent, allowed ? 'Allowed' : 'Denied')
   }
   assert.equal(render(h(PermissionGate, { allowed: false }, 'Allowed')).body.textContent, '')
+})
+
+test('StatusBadge renders semantic tones and preserves custom classes', () => {
+  for (const tone of ['neutral', 'info', 'ok', 'warning', 'danger']) {
+    const doc = render(h(StatusBadge, { tone, className: 'extra' }, `Label-${tone}`))
+    const badge = doc.querySelector(`.trada-status-badge.trada-status-badge--${tone}.extra`)
+    assert.ok(badge, `expected badge for tone ${tone}`)
+    assert.equal(badge.getAttribute('data-tone'), tone)
+    assert.equal(badge.textContent, `Label-${tone}`)
+  }
 })
 
 test('states public package entry resolves to its implementation', () => {

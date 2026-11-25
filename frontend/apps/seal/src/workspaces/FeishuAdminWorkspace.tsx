@@ -1,4 +1,5 @@
 import { ScrollArea } from '@trada/ui/scrollArea'
+import { useUnsavedChangesGuard } from '@trada/ui/sessionGuard'
 import { notifyFeishuIntegrationNavigation } from '../../../../integrations/feishuIdentity/navigation'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import { Button, TextAction } from '@trada/ui/controls'
@@ -478,12 +479,7 @@ export function FeishuAdminWorkspace({ ref, active, assetFolders, stampLibraryAs
   }
 
 
-  useEffect(() => {
-    if (!isSaving && !feishuConnectionDirty && !feishuMappingDirty && !identityDirty) return
-    const guard = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = '' }
-    window.addEventListener('beforeunload', guard)
-    return () => window.removeEventListener('beforeunload', guard)
-  }, [isSaving, feishuConnectionDirty, feishuMappingDirty, identityDirty])
+  useUnsavedChangesGuard(isSaving || feishuConnectionDirty || feishuMappingDirty || identityDirty)
 
   async function prepareLeave() {
     if (isSaving) return false

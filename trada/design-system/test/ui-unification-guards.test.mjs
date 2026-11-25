@@ -200,8 +200,8 @@ test('Platform and FormDesk reserve native confirmation for registered dirty bef
   const roots = [new URL('platform/src/', appSourceRoot), new URL('formdesk/src/', appSourceRoot)]
   const files = (await Promise.all(roots.map(root => collectFiles(root, name => /\.(ts|tsx)$/.test(name) && !/\.(test|spec)\./.test(name) && name !== 'designMode.ts')))).flat()
   const allowed = new Map([
-    ['frontend/apps/formdesk/src/App.tsx', ['hasUnsavedDraftWork', 'handleBeforeUnload']],
-    ['frontend/apps/platform/src/routes/IdManager.tsx', ['hasUnsavedDetailChanges', 'handleBeforeUnload']],
+    ['frontend/apps/formdesk/src/App.tsx', 'hasUnsavedDraftWork'],
+    ['frontend/apps/platform/src/routes/IdManager.tsx', 'hasUnsavedDetailChanges'],
   ])
   const violations = []
   const seen = new Map()
@@ -210,29 +210,17 @@ test('Platform and FormDesk reserve native confirmation for registered dirty bef
     const tree = ast(await readFile(file, 'utf8'))
     for (const call of nodes(tree, node => ts.isCallExpression(node))) {
       if (ts.isPropertyAccessExpression(call.expression) && call.expression.expression.getText(tree) === 'window' && call.expression.name.text === 'confirm') violations.push(`${path}: window.confirm`)
+      if (ts.isIdentifier(call.expression) && call.expression.text === 'useUnsavedChangesGuard') {
+        const expectedDirty = allowed.get(path)
+        if (!expectedDirty || call.arguments[0]?.getText(tree) !== expectedDirty) {
+          violations.push(`${path}: unexpected useUnsavedChangesGuard usage`)
+        } else {
+          seen.set(path, (seen.get(path) ?? 0) + 1)
+        }
+      }
     }
     for (const assignment of nodes(tree, node => ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isPropertyAccessExpression(node.left) && node.left.name.text === 'returnValue')) {
-      const contract = allowed.get(path)
-      if (!contract) { violations.push(`${path}: returnValue`); continue }
-      const expectedValue = path === 'frontend/apps/formdesk/src/App.tsx' ? '你确认要离开吗？' : ''
-      if (!ts.isPropertyAccessExpression(assignment.left) || assignment.left.expression.getText(tree) !== 'event' || literal(assignment.right) !== expectedValue) violations.push(`${path}: unexpected unload value`)
-      seen.set(path, (seen.get(path) ?? 0) + 1)
-      let effect = assignment.parent
-      while (effect && !(ts.isCallExpression(effect) && effect.expression.getText(tree) === 'useEffect')) effect = effect.parent
-      if (!effect) { violations.push(`${path}: missing effect`); continue }
-      const [dirty, handler] = contract
-      const calls = nodes(effect, node => ts.isCallExpression(node))
-      const listener = method => calls.find(call => ts.isPropertyAccessExpression(call.expression) && call.expression.expression.getText(tree) === 'window' && call.expression.name.text === method && call.arguments[0] && literal(call.arguments[0]) === 'beforeunload' && call.arguments[1]?.getText(tree) === handler)
-      const add = listener('addEventListener')
-      const remove = listener('removeEventListener')
-      const cleanup = remove && (() => { let node = remove.parent; while (node && node !== effect) { if (ts.isReturnStatement(node)) return true; node = node.parent } return false })()
-      const dirtyGuard = nodes(effect, node => ts.isIfStatement(node)).some(node => nodes(node.expression, item => ts.isPrefixUnaryExpression(item) && item.operator === ts.SyntaxKind.ExclamationToken && ts.isIdentifier(item.operand) && item.operand.text === dirty).length && nodes(node.thenStatement, ts.isReturnStatement).length)
-      const deps = effect.arguments[1] && ts.isArrayLiteralExpression(effect.arguments[1]) && effect.arguments[1].elements.some(node => ts.isIdentifier(node) && node.text === dirty)
-      let handlerNode = assignment.parent
-      while (handlerNode && handlerNode !== effect && !(ts.isFunctionDeclaration(handlerNode) || ts.isArrowFunction(handlerNode))) handlerNode = handlerNode.parent
-      const handlerName = ts.isFunctionDeclaration(handlerNode) ? handlerNode.name?.text : ts.isArrowFunction(handlerNode) && ts.isVariableDeclaration(handlerNode.parent) ? handlerNode.parent.name.getText(tree) : ''
-      const prevent = handlerNode && nodes(handlerNode, ts.isCallExpression).some(call => ts.isPropertyAccessExpression(call.expression) && call.expression.expression.getText(tree) === 'event' && call.expression.name.text === 'preventDefault')
-      if (!dirtyGuard || !deps || !add || !cleanup || !prevent || handlerName !== handler) violations.push(`${path}: incomplete dirty unload effect`)
+      violations.push(`${path}: raw returnValue assignment (use useUnsavedChangesGuard)`)
     }
   }
   assert.deepEqual(violations, [])

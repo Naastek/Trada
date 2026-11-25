@@ -216,7 +216,8 @@ describe('App', () => {
     expect(sharedComponentStyles).toContain('.modal-backdrop')
     expect(sharedComponentStyles).toContain('.modal-panel')
     expect(sharedComponentStyles).toContain('animation: trada-motion-backdrop-enter var(--trada-motion-duration-panel)')
-    expect(sharedComponentStyles).toContain('animation: trada-motion-dialog-enter var(--trada-motion-duration-panel)')
+    const sharedMotionStyles = readFileSync(resolve(__dirname, '../../../../trada/design-system/src/motion.css'), 'utf8')
+    expect(sharedMotionStyles).toContain('animation: trada-motion-dialog-enter var(--trada-motion-duration-panel)')
     expect(appStyles).not.toContain('.unrecognized-info-backdrop')
   })
 

@@ -11,9 +11,8 @@
 .richer-draft-attachment__meta strong { overflow-wrap: anywhere; }
 .richer-draft-attachment__meta span { color: var(--color-text-muted); font-size: 12px; }
 .richer-draft-attachment__actions, .richer-draft-attachment__failure, .richer-draft-attachments__notice { align-items: center; display: flex; flex-wrap: wrap; gap: 8px; }
-.richer-draft-attachment__spinner { animation: richer-draft-spin 900ms linear infinite; vertical-align: text-bottom; }
+.richer-draft-attachment__spinner { animation: trada-spin 900ms linear infinite; vertical-align: text-bottom; }
 .richer-draft-attachments__notice { color: var(--color-text-muted); font-size: 13px; margin: 0; }
-@keyframes richer-draft-spin { to { transform: rotate(360deg); } }
 @media (max-width: 640px) { .richer-draft-attachments__choices { grid-template-columns: 1fr; } .richer-draft-attachment { align-items: start; flex-direction: column; } }
 .modal-panel.richer-input-draft-list { width: fit-content; min-width: min(360px, 100%); max-width: min(720px, calc(100vw - 40px)); height: auto; }
 .richer-input-draft-list__intro { color: var(--color-text-muted); margin: 0 0 16px; }

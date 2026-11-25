@@ -387,6 +387,7 @@ function ExpandedSheetDialog({
   draft,
   deliveryDocument,
   expandedSide,
+  open,
   fieldOptions,
   fieldValues,
   highlightMissing,
@@ -403,6 +404,7 @@ function ExpandedSheetDialog({
   draft: ResolvedDocumentDraft
   deliveryDocument?: ResolvedDocumentDraft['deliveryDocument']
   expandedSide: DocumentSide
+  open: boolean
   fieldOptions: Partial<Record<PreviewEditableField, PreviewFieldOption[]>>
   fieldValues: PreviewFieldValues
   highlightMissing: boolean
@@ -428,7 +430,7 @@ function ExpandedSheetDialog({
   const activateField = readOnly ? () => undefined : setLocalEditableField
 
   return (
-    <DocumentPreviewDialog title={title} onClose={onClose}>
+    <DocumentPreviewDialog open={open} title={title} onClose={onClose}>
       {expandedSide === 'pickup' ? (
         <PickupSheet
           draft={draft.pickupDocument}
@@ -581,29 +583,28 @@ export const DocumentPreview = forwardRef<HTMLDivElement, DocumentPreviewProps>(
           </ScrollArea>
         </div>
 
-        {expandedSide ? (
-          <ExpandedSheetDialog
-            draft={draft}
-            deliveryDocument={deliveryDocuments[expandedDeliveryIndex] ?? deliveryDocuments[0]}
-            deliveryContext={deliveryPreviewContext(
-              deliveryDocuments[expandedDeliveryIndex] ?? deliveryDocuments[0],
-              expandedDeliveryIndex,
-              deliveryDocuments.length,
-            )}
-            expandedSide={expandedSide}
-            readOnly={readOnly}
-            fieldOptions={fieldOptions}
-            fieldValues={fieldValues}
-            highlightMissing={highlightMissing}
-            missingFields={missingFields}
-            requiredMissingFields={requiredMissingFields}
-            selectedSignatureLayer={selectedSignatureLayer}
-            onChangeField={onChangeField}
-            onChangeSignatureLayer={onChangeSignatureLayer}
-            onClose={() => setExpandedSide(null)}
-            onSelectSignatureLayer={onSelectSignatureLayer}
-          />
-        ) : null}
+        <ExpandedSheetDialog
+          draft={draft}
+          deliveryDocument={deliveryDocuments[expandedDeliveryIndex] ?? deliveryDocuments[0]}
+          deliveryContext={deliveryPreviewContext(
+            deliveryDocuments[expandedDeliveryIndex] ?? deliveryDocuments[0],
+            expandedDeliveryIndex,
+            deliveryDocuments.length,
+          )}
+          expandedSide={expandedSide ?? 'pickup'}
+          open={Boolean(expandedSide)}
+          readOnly={readOnly}
+          fieldOptions={fieldOptions}
+          fieldValues={fieldValues}
+          highlightMissing={highlightMissing}
+          missingFields={missingFields}
+          requiredMissingFields={requiredMissingFields}
+          selectedSignatureLayer={selectedSignatureLayer}
+          onChangeField={onChangeField}
+          onChangeSignatureLayer={onChangeSignatureLayer}
+          onClose={() => setExpandedSide(null)}
+          onSelectSignatureLayer={onSelectSignatureLayer}
+        />
       </PreviewReadOnlyContext.Provider>
     )
   },

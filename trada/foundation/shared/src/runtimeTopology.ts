@@ -19,6 +19,19 @@ function appRecord<Value>(read: (app: typeof TRADA_APP_MANIFEST[number]) => Valu
 
 export const TRADA_LOCAL_PORTS = appRecord((app) => app.localPort)
 
+export const TRADA_FRONTEND_DEV_PORTS: Readonly<Record<AppKey, number>> = {
+  passauth: 5173,
+  formdesk: 5174,
+  stoka: 5175,
+  seal: 5177,
+  expenses: 5179,
+  richer: 5180,
+  calculator: 5181,
+  folio: 5182,
+  buttercheck: 5183,
+  label: 5184,
+}
+
 export const TRADA_PUBLIC_ROOT_PATH = '/trada'
 export const TRADA_PUBLIC_ROOT_WITH_SLASH = `${TRADA_PUBLIC_ROOT_PATH}/`
 
@@ -48,6 +61,10 @@ export function localHttpOrigin(port: number) {
 
 export function defaultViteApiProxyTarget(appKey: RuntimeAppKey) {
   return localHttpOrigin(TRADA_LOCAL_PORTS[appKey])
+}
+
+export function defaultFrontendDevOrigin(appKey: RuntimeAppKey) {
+  return localHttpOrigin(TRADA_FRONTEND_DEV_PORTS[appKey])
 }
 
 export function defaultModuleInternalBaseUrl(moduleKey: ModuleKey) {

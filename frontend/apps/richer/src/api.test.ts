@@ -34,10 +34,9 @@ describe('Richer API adapter', () => {
     vi.stubEnv('VITE_API_BASE_PATH', '/trada/richer/api'); const fetch = vi.fn(() => json({ execution: { id: 'e-1' } }, 201)); vi.stubGlobal('fetch', fetch)
     const { richerApi, RICHER_API_ROOT } = await import('./api'); expect(RICHER_API_ROOT).toBe('/trada/richer/api')
     await richerApi.createExecution({ dealId: 'd-1', purchaseContractId: 'pc-1', saleContractId: 'sc-1', executionDate: '2026-08-01', quantity: '1.000', reference: 'EX-1' }, 'idem-execution')
-    expect(fetch).toHaveBeenCalledWith('/trada/richer/api/executions', expect.objectContaining({ method: 'POST', headers: expect.any(Headers), body: JSON.stringify({ dealId: 'd-1', purchaseContractId: 'pc-1', saleContractId: 'sc-1', executionDate: '2026-08-01', quantity: '1.000', reference: 'EX-1', idempotencyKey: 'idem-execution' }) }))
+    expect(fetch).toHaveBeenCalledWith('/trada/richer/api/executions', expect.objectContaining({ method: 'POST', headers: expect.objectContaining({ 'Idempotency-Key': 'idem-execution' }), body: JSON.stringify({ dealId: 'd-1', purchaseContractId: 'pc-1', saleContractId: 'sc-1', executionDate: '2026-08-01', quantity: '1.000', reference: 'EX-1', idempotencyKey: 'idem-execution' }) }))
     const executionRequest = fetch.mock.calls[0] as unknown as [RequestInfo | URL, RequestInit]
-    expect(executionRequest[1].headers).toBeInstanceOf(Headers)
-    expect((executionRequest[1].headers as Headers).get('Idempotency-Key')).toBe('idem-execution')
+    expect(new Headers(executionRequest[1].headers).get('Idempotency-Key')).toBe('idem-execution')
   })
   it('creates a customer-bound business with a product id instead of a client-supplied category', async () => {
     const fetch = vi.fn(() => json({ tradeDeal: { id: 'd-1' } }, 201)); vi.stubGlobal('fetch', fetch)
@@ -143,8 +142,8 @@ describe('Richer API adapter', () => {
     const { richerApi } = await import('./api')
     await richerApi.createOtherCost('link-1', { costType: 'freight', label: '8 月干线运费', currency: 'CNY', entryType: 'estimate', amount: '28000', occurredOn: '2026-08-05' }, 'estimate-1')
     await richerApi.reconcileOtherCost('cost-1', { actualAmount: '26480', occurredOn: '2026-09-02', fileName: '运费对账单.pdf', mimeType: 'application/pdf', base64: 'YWJj' }, 'actual-1')
-    expect(fetch).toHaveBeenNthCalledWith(1, '/trada/richer/api/contract-links/link-1/other-costs', expect.objectContaining({ method: 'POST', headers: expect.any(Headers), body: JSON.stringify({ costType: 'freight', label: '8 月干线运费', currency: 'CNY', entryType: 'estimate', amount: '28000', occurredOn: '2026-08-05', idempotencyKey: 'estimate-1' }) }))
-    expect(fetch).toHaveBeenNthCalledWith(2, '/trada/richer/api/other-costs/cost-1/reconcile', expect.objectContaining({ method: 'POST', headers: expect.any(Headers), body: JSON.stringify({ actualAmount: '26480', occurredOn: '2026-09-02', fileName: '运费对账单.pdf', mimeType: 'application/pdf', base64: 'YWJj', idempotencyKey: 'actual-1' }) }))
+    expect(fetch).toHaveBeenNthCalledWith(1, '/trada/richer/api/contract-links/link-1/other-costs', expect.objectContaining({ method: 'POST', headers: expect.objectContaining({ 'Idempotency-Key': 'estimate-1' }), body: JSON.stringify({ costType: 'freight', label: '8 月干线运费', currency: 'CNY', entryType: 'estimate', amount: '28000', occurredOn: '2026-08-05', idempotencyKey: 'estimate-1' }) }))
+    expect(fetch).toHaveBeenNthCalledWith(2, '/trada/richer/api/other-costs/cost-1/reconcile', expect.objectContaining({ method: 'POST', headers: expect.objectContaining({ 'Idempotency-Key': 'actual-1' }), body: JSON.stringify({ actualAmount: '26480', occurredOn: '2026-09-02', fileName: '运费对账单.pdf', mimeType: 'application/pdf', base64: 'YWJj', idempotencyKey: 'actual-1' }) }))
   })
 it('uses the exact freight, settlement and base64 document contracts', async () => {
     const fetch = vi.fn((input: RequestInfo | URL) => {
@@ -159,15 +158,15 @@ it('uses the exact freight, settlement and base64 document contracts', async () 
     await richerApi.reopenSettlement('s-1', '补充对账单')
     await richerApi.addAdjustment('s-1', { executionId: 'e-1', amount: '5.00', reason: '尾差' })
     await richerApi.uploadDocument({ fileName: 'contract.pdf', mimeType: 'application/pdf', base64: 'YWJj', linkedType: 'trade_deal', linkedId: 'd-1' })
-    expect(fetch).toHaveBeenNthCalledWith(1, '/trada/richer/api/freight-orders', expect.objectContaining({ headers: expect.any(Headers), body: JSON.stringify({ carrierPartyId: 'p-t', reference: 'F-1', amount: '20.00', executionIds: ['e-1'], idempotencyKey: 'idem-freight' }) }))
-    expect(fetch).toHaveBeenNthCalledWith(2, '/trada/richer/api/settlement-periods/s-1/confirm', expect.objectContaining({ headers: expect.any(Headers), body: JSON.stringify({ lines: [{ executionId: 'e-1', confirmedAmount: '100.00' }], idempotencyKey: 'idem-settlement' }) }))
+    expect(fetch).toHaveBeenNthCalledWith(1, '/trada/richer/api/freight-orders', expect.objectContaining({ headers: expect.objectContaining({ 'Idempotency-Key': 'idem-freight' }), body: JSON.stringify({ carrierPartyId: 'p-t', reference: 'F-1', amount: '20.00', executionIds: ['e-1'], idempotencyKey: 'idem-freight' }) }))
+    expect(fetch).toHaveBeenNthCalledWith(2, '/trada/richer/api/settlement-periods/s-1/confirm', expect.objectContaining({ headers: expect.objectContaining({ 'Idempotency-Key': 'idem-settlement' }), body: JSON.stringify({ lines: [{ executionId: 'e-1', confirmedAmount: '100.00' }], idempotencyKey: 'idem-settlement' }) }))
     expect(fetch).toHaveBeenNthCalledWith(3, '/trada/richer/api/settlement-periods/s-1/reopen', expect.objectContaining({ body: JSON.stringify({ reason: '补充对账单' }) }))
     expect(fetch).toHaveBeenNthCalledWith(4, '/trada/richer/api/settlement-periods/s-1/adjustments', expect.objectContaining({ body: JSON.stringify({ executionId: 'e-1', amount: '5.00', reason: '尾差' }) }))
     expect(fetch).toHaveBeenNthCalledWith(5, '/trada/richer/api/documents', expect.objectContaining({ body: JSON.stringify({ fileName: 'contract.pdf', mimeType: 'application/pdf', base64: 'YWJj', linkedType: 'trade_deal', linkedId: 'd-1' }) }))
     const freightRequest = fetch.mock.calls[0] as unknown as [RequestInfo | URL, RequestInit]
     const settlementRequest = fetch.mock.calls[1] as unknown as [RequestInfo | URL, RequestInit]
-    expect((freightRequest[1].headers as Headers).get('Idempotency-Key')).toBe('idem-freight')
-    expect((settlementRequest[1].headers as Headers).get('Idempotency-Key')).toBe('idem-settlement')
+    expect(new Headers(freightRequest[1].headers).get('Idempotency-Key')).toBe('idem-freight')
+    expect(new Headers(settlementRequest[1].headers).get('Idempotency-Key')).toBe('idem-settlement')
   })
   it('fails closed when an envelope is invalid', async () => {
     vi.stubGlobal('fetch', vi.fn(() => json({ parties: {} }))); const { richerApi, ApiError } = await import('./api')

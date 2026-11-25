@@ -1,3 +1,4 @@
+import { useUnsavedChangesGuard } from '@trada/ui/sessionGuard'
 import { errorMessage } from './errorMessage'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
@@ -314,15 +315,10 @@ export function useInputDraft(options: UseInputDraftOptions) {
     return () => window.clearTimeout(timer)
   }, [contextKey, editRevision, enabled, save])
 
-  useEffect(() => {
-    const protect = (event: BeforeUnloadEvent) => {
-      if (optionsRef.current.enabled === false || (latestSnapshotRef.current.serialized === persistedSnapshotRef.current && pendingOperationsRef.current === 0)) return
-      event.preventDefault()
-      event.returnValue = ''
-    }
-    window.addEventListener('beforeunload', protect)
-    return () => window.removeEventListener('beforeunload', protect)
-  }, [])
+  useUnsavedChangesGuard(() => (
+    optionsRef.current.enabled !== false &&
+    (latestSnapshotRef.current.serialized !== persistedSnapshotRef.current || pendingOperationsRef.current > 0)
+  ))
 
   const dirty = snapshot.serialized !== persistedSerialized
   return useMemo(() => ({

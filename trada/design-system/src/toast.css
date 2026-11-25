@@ -24,16 +24,16 @@
   max-width: 100%;
   overflow-wrap: anywhere;
   padding: 10px 12px;
-  border: 1px solid var(--trada-toast-border, #d7dfd8);
+  border: 1px solid var(--trada-toast-border, var(--color-border-medium, #d7dfd8));
   border-radius: 8px;
-  background: var(--trada-toast-background, #ffffff);
-  color: var(--trada-toast-color, #23302a);
-  box-shadow: var(--trada-toast-shadow, 0 12px 32px rgba(24, 36, 30, 0.14));
+  background: var(--trada-toast-background, var(--color-surface, #fbf9f4));
+  color: var(--trada-toast-color, var(--color-text, #1c2a25));
+  box-shadow: var(--trada-toast-shadow, var(--shadow-panel, 0 12px 32px rgba(24, 36, 30, 0.14)));
 }
 
 .trada-toast--loading {
-  border-color: var(--trada-toast-loading-border, rgba(28, 74, 63, 0.24));
-  color: var(--trada-toast-loading-color, #1c4a3f);
+  border-color: var(--trada-toast-loading-border, color-mix(in srgb, var(--color-brand, #1c4a3f) 28%, transparent));
+  color: var(--trada-toast-loading-color, var(--color-brand-strong, #15241f));
 }
 
 .trada-toast--loading::before {
@@ -44,23 +44,17 @@
   border-right-color: transparent;
   border-radius: 50%;
   content: '';
-  animation: trada-toast-loading-spin 760ms linear infinite;
+  animation: trada-spin 760ms linear infinite;
 }
 
 .trada-toast--success {
-  border-color: var(--trada-toast-success-border, rgba(34, 117, 76, 0.24));
-  color: var(--trada-toast-success-color, #1f5b3d);
+  border-color: var(--trada-toast-success-border, color-mix(in srgb, var(--color-ok, #176b4a) 28%, transparent));
+  color: var(--trada-toast-success-color, var(--color-ok, #176b4a));
 }
 
 .trada-toast--error {
-  border-color: var(--trada-toast-error-border, rgba(159, 47, 47, 0.26));
-  color: var(--trada-toast-error-color, #8a2c22);
-}
-
-@keyframes trada-toast-loading-spin {
-  to {
-    transform: rotate(360deg);
-  }
+  border-color: var(--trada-toast-error-border, color-mix(in srgb, var(--color-danger, #a5402f) 30%, transparent));
+  color: var(--trada-toast-error-color, var(--color-danger, #a5402f));
 }
 
 @media (prefers-reduced-motion: reduce) {

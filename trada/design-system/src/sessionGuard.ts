@@ -259,3 +259,53 @@ export function useIdleSessionGuard({
 
   return sessionExpired
 }
+
+export interface UnsavedChangesGuardOptions {
+  /** Optional returnValue for beforeunload (default ''). */
+  returnValue?: string
+  /** Optional extra callback when beforeunload fires while dirty. */
+  onBeforeUnload?: (event: BeforeUnloadEvent) => void
+  /** Optional extra callback when trada:before-page-refresh fires while dirty. */
+  onBeforePageRefresh?: (event: Event) => void
+}
+
+/**
+ * Protects unsaved drafts against both browser unload (`beforeunload`)
+ * and mobile pull-to-refresh (`trada:before-page-refresh`).
+ */
+export function useUnsavedChangesGuard(
+  dirty: boolean | (() => boolean),
+  options: UnsavedChangesGuardOptions = {},
+) {
+  const dirtyRef = useRef(dirty)
+  dirtyRef.current = dirty
+  const optionsRef = useRef(options)
+  optionsRef.current = options
+  const active = typeof dirty === 'function' ? true : dirty
+
+  useEffect(() => {
+    if (!active) return undefined
+
+    const isDirty = () => (typeof dirtyRef.current === 'function' ? dirtyRef.current() : dirtyRef.current)
+
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (!isDirty()) return
+      event.preventDefault()
+      event.returnValue = optionsRef.current.returnValue ?? ''
+      optionsRef.current.onBeforeUnload?.(event)
+    }
+
+    const handleBeforePageRefresh = (event: Event) => {
+      if (!isDirty()) return
+      event.preventDefault()
+      optionsRef.current.onBeforePageRefresh?.(event)
+    }
+
+    window.addEventListener('beforeunload', handleBeforeUnload)
+    window.addEventListener('trada:before-page-refresh', handleBeforePageRefresh)
+    return () => {
+      window.removeEventListener('beforeunload', handleBeforeUnload)
+      window.removeEventListener('trada:before-page-refresh', handleBeforePageRefresh)
+    }
+  }, [active])
+}

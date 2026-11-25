@@ -1,3 +1,20 @@
+import type {
+  AppCustomerScopeStateDto,
+  AppPagePermissionStateDto,
+  AppRolePermissionDefaultDto,
+  BusinessPermissionCatalogItemDto,
+  BusinessPermissionOverrideDto,
+  CapabilityAppDto,
+  CapabilityStateDto,
+  FormDeskRoleDto,
+  PlatformModulePermissionResultDto,
+  RicherLocalStatusDto,
+  RicherRoleDto,
+  SealLocalStatusDto,
+  StokaLocalStatusDto,
+  StokaRoleDto,
+} from '@trada/contracts/platform'
+import { createBrowserTransport, sanitizeErrorMessage } from '@trada/shared/browserTransport'
 import { MODULE_KEYS, type ModuleGrant, type ModuleKey, type ReadOnlyPreviewContext } from '@trada/shared/moduleAccess'
 import { TRADA_API_BASE_PATHS } from '@trada/shared/runtimeTopology'
 
@@ -84,12 +101,12 @@ export interface FormDeskPermissionProfile {
   updatedAt: string
 }
 
-export type FormDeskRole = 'admin' | 'user'
-export type StokaRole = 'admin' | 'planner' | 'sales_assistant' | 'key_account' | 'upstream_china' | 'upstream_singapore' | 'dashboard_viewer'
-export type StokaLocalStatus = 'active' | 'inactive'
-export type RicherRole = 'admin' | 'finance' | 'sales'
-export type RicherLocalStatus = 'active' | 'inactive'
-export type SealLocalStatus = 'active' | 'inactive'
+export type FormDeskRole = FormDeskRoleDto
+export type StokaRole = StokaRoleDto
+export type StokaLocalStatus = StokaLocalStatusDto
+export type RicherRole = RicherRoleDto
+export type RicherLocalStatus = RicherLocalStatusDto
+export type SealLocalStatus = SealLocalStatusDto
 
 export interface StokaCustomerPermissionOption {
   id: string
@@ -129,43 +146,12 @@ export interface StokaPermissionProfile {
   updatedAt: string
 }
 
-export interface BusinessPermissionOverride {
-  allow: string[]
-  deny: string[]
-}
-
-export interface BusinessPermissionCatalogItem {
-  key: string
-  label: string
-  group: string
-  overrideable?: boolean
-  overrideReason?: string
-}
-
-export interface AppPagePermissionState<Role extends string = string> {
-  catalog: BusinessPermissionCatalogItem[]
-  role: Role
-  roleLabel: string
-  roleDefaultPermissionKeys: string[]
-  overrides: BusinessPermissionOverride
-  effectivePermissionKeys: string[]
-  locked: boolean
-}
-
-export interface AppRolePermissionDefault<Role extends string = string> {
-  role: Role
-  label: string
-  defaultPermissionKeys: string[]
-}
-
-export interface AppCustomerScopeState {
-  customerIds: string[]
-  locked: boolean
-}
-
-export type ModulePermissionResult<T> =
-  | { ok: true; data: T }
-  | { ok: false; error: { status: number; message: string; category: string } }
+export type BusinessPermissionOverride = BusinessPermissionOverrideDto
+export type BusinessPermissionCatalogItem = BusinessPermissionCatalogItemDto
+export type AppPagePermissionState<Role extends string = string> = AppPagePermissionStateDto<Role>
+export type AppRolePermissionDefault<Role extends string = string> = AppRolePermissionDefaultDto<Role>
+export type AppCustomerScopeState = AppCustomerScopeStateDto
+export type ModulePermissionResult<T> = PlatformModulePermissionResultDto<T>
 
 export interface FormDeskBusinessPermissions {
   profile: FormDeskPermissionProfile | null
@@ -311,23 +297,8 @@ export class PassAuthApiError extends Error {
   }
 }
 
-const technicalErrorDetail = /(?:[<>]|error|exception|stack|sqlite|sqlstate|sql|node|errno|econn|enotfound|typeerror|referenceerror|http|undefined|null)/i
-
-// A slash inside a business value (for example PNG/JPEG) is not a filesystem path.
-const absolutePathDetail = /(?:^|[\s：:（(])(?:\/(?:[^/\s]+\/)*[^/\s]+|[A-Za-z]:\\(?:[^\\\s]+\\)*[^\\\s]+)/
-
 export function requestErrorMessage(error: unknown, fallback: string): string {
-  const message = error instanceof PassAuthApiError ? error.message.trim() : ''
-  if (
-    !message ||
-    message.length > 160 ||
-    technicalErrorDetail.test(message) ||
-    absolutePathDetail.test(message)
-  ) {
-    return fallback
-  }
-
-  return /[\u3400-\u9fff]/.test(message) ? message : fallback
+  return error instanceof PassAuthApiError ? sanitizeErrorMessage(error.message, fallback) : fallback
 }
 
 export const SESSION_EXPIRED_EVENT = 'passauth:session-expired'
@@ -348,48 +319,27 @@ function apiBasePath(): string {
   return import.meta.env.VITE_API_BASE_PATH?.replace(/\/$/, '') || defaultApiBasePath()
 }
 
-function apiUrl(path: string): string {
-  return path.startsWith('/api') ? `${apiBasePath()}${path.slice('/api'.length)}` : path
-}
-
-async function requestJson<T>(path: string, options: RequestInit = {}): Promise<T> {
-  const response = await fetch(apiUrl(path), {
+function requestJson<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const transport = createBrowserTransport({
+    apiBasePath: apiBasePath(),
     credentials: 'same-origin',
-    ...options,
-    headers: {
-      accept: 'application/json',
-      ...(options.body ? { 'content-type': 'application/json' } : {}),
-      ...options.headers,
-    },
-  })
-
-  if (!response.ok) {
-    if (response.status === 401) {
-      notifySessionExpired(path)
-    }
-
-    let body: ApiErrorBody = {}
-
-    try {
-      const value: unknown = await response.json()
-      if (value && typeof value === 'object' && !Array.isArray(value)) {
-        const fields = value as Record<string, unknown>
-        body = {
+    onSessionExpired: notifySessionExpired,
+    onErrorResponse: ({ init, response, body }) => {
+      let parsed: ApiErrorBody = {}
+      if (body && typeof body === 'object' && !Array.isArray(body)) {
+        const fields = body as Record<string, unknown>
+        parsed = {
           ...(typeof fields.message === 'string' ? { message: fields.message } : {}),
           ...(typeof fields.code === 'string' ? { code: fields.code } : {}),
           ...(typeof fields.committed === 'boolean' ? { committed: fields.committed } : {}),
           ...(typeof fields.retryable === 'boolean' ? { retryable: fields.retryable } : {}),
         }
       }
-    } catch {
-      body = {}
-    }
-
-    const mutation = !['GET', 'HEAD', 'OPTIONS'].includes((options.method ?? 'GET').toUpperCase())
-    throw new PassAuthApiError(response.status, body, mutation)
-  }
-
-  return (await response.json()) as T
+      const mutation = !['GET', 'HEAD', 'OPTIONS'].includes((init?.method ?? 'GET').toUpperCase())
+      return new PassAuthApiError(response.status, parsed, mutation)
+    },
+  })
+  return transport.requestJson<T>(path, options)
 }
 
 export async function getCurrentAccount() {
@@ -540,15 +490,8 @@ export async function getBusinessPermissions(accountId: string, moduleKey?: keyo
   return Object.fromEntries(entries) as unknown as BusinessPermissions
 }
 
-export type CapabilityApp = 'folio' | 'expenses' | 'calculator' | 'buttercheck' | 'label'
-export interface CapabilityState {
-  catalog: Array<{ key: string; label: string; group: string; requires?: string[]; adminOnly?: boolean }>
-  defaultPermissionKeys: string[]
-  effectivePermissionKeys: string[]
-  deniedKeys: string[]
-  version: number
-  locked: boolean
-}
+export type CapabilityApp = CapabilityAppDto
+export type CapabilityState = CapabilityStateDto
 export interface CapabilityResponse { permissions: CapabilityState; accessStatus: ModuleAccessStatus }
 export function getCapabilities(accountId: string, app: CapabilityApp) {
   return requestJson<CapabilityResponse>(`/api/passauth/accounts/${accountId}/capabilities/${app}`)

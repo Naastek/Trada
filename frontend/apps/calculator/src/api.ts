@@ -1,4 +1,9 @@
+import { createBrowserTransport } from '@trada/shared/browserTransport'
 import { TRADA_API_BASE_PATHS } from '@trada/shared/runtimeTopology'
+import {
+  refreshPassAuthSession as sharedRefreshPassAuthSession,
+  revokePassAuthSession as sharedRevokePassAuthSession,
+} from '../../../integrations/passAuthSession'
 
 export type Unit = 'kg' | 'ton' | 'piece' | 'carton'
 export type CostMethod = 'per_unit' | 'fixed' | 'per_vehicle'
@@ -14,14 +19,17 @@ const root = TRADA_API_BASE_PATHS.calculator.replace(/\/$/, '')
 function notifySessionExpired() {
   window.dispatchEvent(new Event(CALCULATOR_SESSION_EXPIRED_EVENT))
 }
-async function request<T>(path: string, init: RequestInit = {}) {
-  const response = await fetch(`${root}${path}`, { ...init, credentials: 'include', headers: { 'content-type': 'application/json', ...init.headers } })
-  if (!response.ok) {
-    if (response.status === 401) notifySessionExpired()
-    const body = response.status < 500 ? await response.json().catch(() => null) : null
-    throw new ApiError(typeof body?.message === 'string' ? body.message.trim() : '', response.status)
-  }
-  return response.status === 204 ? undefined as T : response.json() as Promise<T>
+const transport = createBrowserTransport({
+  apiBasePath: root,
+  pathMode: 'relative',
+  jsonContentType: 'always',
+  ignoreErrorBodyOn5xx: true,
+  defaultErrorMessage: '',
+  onSessionExpired: notifySessionExpired,
+  onErrorResponse: ({ response, message }) => new ApiError(message, response.status),
+})
+function request<T>(path: string, init: RequestInit = {}) {
+  return transport.requestJson<T>(path, init)
 }
 export const calculatorApi = {
   bootstrap: () => request<{ actor: Actor; calculations: SavedCalculation[] }>('/bootstrap'),
@@ -29,15 +37,15 @@ export const calculatorApi = {
   create: (name: string, input: CalculationInput) => request<{ calculation: SavedCalculation }>('/calculations', { method: 'POST', body: JSON.stringify({ name, input }) }),
   update: (id: string, version: number, name: string, input: CalculationInput) => request<{ calculation: SavedCalculation }>(`/calculations/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify({ version, name, input }) }),
   remove: (id: string) => request<void>(`/calculations/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-  async refreshPassAuthSession(signal: AbortSignal) {
-    const response = await fetch(`${TRADA_API_BASE_PATHS.passauth}/auth/me`, { credentials: 'include', headers: { accept: 'application/json' }, signal })
-    if (response.status === 401) { notifySessionExpired(); return }
-    if (!response.ok) throw new ApiError('会话检查失败，请重试。', response.status)
-    const body = await response.json() as { account?: unknown }
-    if (!body.account) notifySessionExpired()
-  },
-  async logout() {
-    const response = await fetch(`${TRADA_API_BASE_PATHS.passauth}/auth/logout`, { method: 'POST', credentials: 'include' })
-    if (!response.ok) throw new ApiError('退出失败，请重试。', response.status)
-  },
+  refreshPassAuthSession: (signal: AbortSignal) => sharedRefreshPassAuthSession({
+    signal,
+    onExpired: notifySessionExpired,
+    throwOnError: true,
+    errorMessage: '会话检查失败，请重试。',
+    createError: (message, status) => new ApiError(message, status),
+  }),
+  logout: () => sharedRevokePassAuthSession({
+    fallbackMessage: '退出失败，请重试。',
+    createError: (message, status) => new ApiError(message, status),
+  }),
 }

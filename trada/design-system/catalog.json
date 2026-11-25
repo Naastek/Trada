@@ -732,6 +732,9 @@
             "LoadingStateProps",
             "PermissionGate",
             "PermissionGateProps",
+            "StatusBadge",
+            "StatusBadgeProps",
+            "StatusBadgeTone",
             "SuccessState",
             "SuccessStateProps"
           ]
@@ -971,8 +974,10 @@
             "SESSION_KEEPALIVE_INTERVAL_MS",
             "SESSION_REVOKED_EVENT",
             "SESSION_REVOKED_STORAGE_KEY",
+            "UnsavedChangesGuardOptions",
             "notifySessionRevoked",
-            "useIdleSessionGuard"
+            "useIdleSessionGuard",
+            "useUnsavedChangesGuard"
           ]
         }
       ],
@@ -1225,12 +1230,12 @@
         {
           "app": "expenses",
           "source": "frontend/apps/expenses/src/App.css",
-          "import": "@trada/ui/styles/foundation.css"
+          "import": "@trada/ui/styles.css"
         },
         {
           "app": "formdesk",
           "source": "frontend/apps/formdesk/src/App.css",
-          "import": "@trada/ui/styles/foundation.css"
+          "import": "@trada/ui/styles.css"
         }
       ],
       "evidence": [
@@ -1297,12 +1302,12 @@
         {
           "app": "expenses",
           "source": "frontend/apps/expenses/src/App.css",
-          "import": "@trada/ui/styles/components.css"
+          "import": "@trada/ui/styles.css"
         },
         {
           "app": "formdesk",
           "source": "frontend/apps/formdesk/src/App.css",
-          "import": "@trada/ui/styles/components.css"
+          "import": "@trada/ui/styles.css"
         }
       ],
       "evidence": [
@@ -1336,7 +1341,7 @@
         {
           "app": "expenses",
           "source": "frontend/apps/expenses/src/App.css",
-          "import": "@trada/ui/styles/workspaceTabs.css"
+          "import": "@trada/ui/styles.css"
         },
         {
           "app": "buttercheck",
@@ -1369,7 +1374,7 @@
         {
           "app": "formdesk",
           "source": "frontend/apps/formdesk/src/App.css",
-          "import": "@trada/ui/styles/deletionNotices.css"
+          "import": "@trada/ui/styles.css"
         },
         {
           "app": "buttercheck",
@@ -1402,7 +1407,7 @@
         {
           "app": "seal",
           "source": "frontend/apps/seal/src/App.css",
-          "import": "@trada/ui/styles/pendingCount.css"
+          "import": "@trada/ui/styles.css"
         },
         {
           "app": "buttercheck",
@@ -1435,12 +1440,12 @@
         {
           "app": "expenses",
           "source": "frontend/apps/expenses/src/App.css",
-          "import": "@trada/ui/styles/shell.css"
+          "import": "@trada/ui/styles.css"
         },
         {
           "app": "formdesk",
           "source": "frontend/apps/formdesk/src/App.css",
-          "import": "@trada/ui/styles/shell.css"
+          "import": "@trada/ui/styles.css"
         }
       ],
       "evidence": [

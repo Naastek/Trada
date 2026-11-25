@@ -1,7 +1,31 @@
-import type { ReactNode } from 'react'
+import type { HTMLAttributes, ReactNode } from 'react'
 
 function classNames(values: Array<string | false | null | undefined>) {
   return values.filter(Boolean).join(' ')
+}
+
+export type StatusBadgeTone = 'neutral' | 'info' | 'ok' | 'warning' | 'danger'
+
+export interface StatusBadgeProps extends HTMLAttributes<HTMLSpanElement> {
+  tone?: StatusBadgeTone
+  children: ReactNode
+}
+
+export function StatusBadge({
+  tone = 'neutral',
+  className,
+  children,
+  ...rest
+}: StatusBadgeProps) {
+  return (
+    <span
+      {...rest}
+      className={classNames(['trada-status-badge', `trada-status-badge--${tone}`, className])}
+      data-tone={tone}
+    >
+      {children}
+    </span>
+  )
 }
 
 export interface FullscreenStateProps {

@@ -45,7 +45,7 @@
 }
 
 .stoka-feishu-floating__icon--spinning {
-  animation: stoka-spin 1s linear infinite;
+  animation: trada-spin 1s linear infinite;
 }
 
 /* Compact tools use Stoka's small surface elevation, not the large panel shadow. */
@@ -180,10 +180,6 @@
   .stoka-feishu-pull-status {
     flex-wrap: nowrap;
   }
-}
-
-@keyframes stoka-spin {
-  to { transform: rotate(360deg); }
 }
 
 @media (prefers-reduced-motion: reduce) {

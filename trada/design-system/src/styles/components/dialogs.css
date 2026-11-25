@@ -82,10 +82,6 @@
   .modal-backdrop {
     animation: trada-motion-backdrop-enter var(--trada-motion-duration-panel) var(--trada-motion-ease-standard);
   }
-
-  .modal-panel {
-    animation: trada-motion-dialog-enter var(--trada-motion-duration-panel) var(--trada-motion-ease-enter);
-  }
 }
 
 .modal-heading {

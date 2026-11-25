@@ -1,4 +1,9 @@
+import { createBrowserTransport } from '@trada/shared/browserTransport'
 import { TRADA_API_BASE_PATHS } from '@trada/shared/runtimeTopology'
+import {
+  refreshPassAuthSession as sharedRefreshPassAuthSession,
+  revokePassAuthSession as sharedRevokePassAuthSession,
+} from '../../../integrations/passAuthSession'
 
 export type DocumentKind = 'delivery' | 'quarantine' | 'coa' | 'customs' | 'seals' | 'driver' | 'other'
 export type CheckStatus = 'consistent' | 'conflict' | 'missing' | 'unlinked' | 'failed'
@@ -29,9 +34,6 @@ function notifyExpired() { window.dispatchEvent(new Event(BUTTERCHECK_SESSION_EX
 function notifyWorkspaceInvalid(status: number, message: string, generation?: number) {
   if (status === 409 && Number.isInteger(generation) && generation! > 0 && (message === '当前核对页面已失效，请重新开始' || message === '当前核对页面尚未开始，请重新开始')) window.dispatchEvent(new CustomEvent(BUTTERCHECK_WORKSPACE_INVALID_EVENT, { detail: { generation } }))
 }
-function messageFrom(body: unknown, fallback: string) {
-  return typeof body === 'object' && body !== null && 'message' in body && typeof body.message === 'string' && body.message.trim() ? body.message : fallback
-}
 
 export type SessionSnapshot = { actor: Actor; tasks: Task[]; sessionGeneration: number }
 export type StartedSessionSnapshot = Omit<SessionSnapshot, 'sessionGeneration'> & { sessionGeneration: number }
@@ -40,33 +42,37 @@ function generationHeaders(generation: number) {
   return { 'X-Buttercheck-Generation': String(generation) }
 }
 
+const transport = createBrowserTransport({
+  apiBasePath: root,
+  pathMode: 'relative',
+  jsonContentType: 'always',
+  ignoreErrorBodyOn5xx: true,
+  defaultErrorMessage: '操作未完成，请重试。',
+  shouldNotifySessionExpired: (path, response) => response.status === 401 && path !== '/session',
+  onSessionExpired: notifyExpired,
+  onErrorResponse: ({ response, message }) => new ApiError(message, response.status),
+})
+
 async function request<T>(path: string, init: RequestInit = {}, generation?: number) {
-  const isForm = init.body instanceof FormData
-  const response = await fetch(`${root}${path}`, {
-    ...init,
-    credentials: 'include',
-    headers: { ...(isForm ? {} : { 'content-type': 'application/json' }), accept: 'application/json', ...(generation === undefined ? {} : generationHeaders(generation)), ...init.headers },
-  })
-  if (!response.ok) {
-    if (response.status === 401) notifyExpired()
-    const body = response.status < 500 ? await response.json().catch(() => null) : null
-    const message = messageFrom(body, '操作未完成，请重试。')
-    notifyWorkspaceInvalid(response.status, message, generation)
-    throw new ApiError(message, response.status)
+  try {
+    return await transport.requestJson<T>(path, {
+      ...init,
+      headers: { ...(generation === undefined ? {} : generationHeaders(generation)), ...init.headers },
+    })
+  } catch (error) {
+    if (error instanceof ApiError) notifyWorkspaceInvalid(error.status, error.message, generation)
+    throw error
   }
-  return response.status === 204 ? undefined as T : response.json() as Promise<T>
 }
 
 export async function protectedBlob(path: string, generation: number) {
-  const response = await fetch(resolveResourceUrl(path), { credentials: 'include', headers: generationHeaders(generation) })
-  if (!response.ok) {
-    if (response.status === 401) notifyExpired()
-    const body = response.status < 500 ? await response.json().catch(() => null) : null
-    const message = messageFrom(body, '证据加载失败，请重试。')
-    notifyWorkspaceInvalid(response.status, message, generation)
-    throw new ApiError(message, response.status)
+  const url = resolveResourceUrl(path)
+  try {
+    return await transport.requestBlob(url, { headers: generationHeaders(generation) }, '证据加载失败，请重试。')
+  } catch (error) {
+    if (error instanceof ApiError) notifyWorkspaceInvalid(error.status, error.message, generation)
+    throw error
   }
-  return response.blob()
 }
 
 export function resolveResourceUrl(path: string) {
@@ -96,24 +102,28 @@ export const buttercheckApi = {
   ignore: (id: string, revision: number, fileId: string, reason: string, generation: number) => mutate(id, 'ignore', { revision, fileId, reason }, generation),
   complete: (id: string, revision: number, generation: number) => mutate(id, 'complete', { revision }, generation),
   async clearSession(generation: number, { keepalive = false }: { keepalive?: boolean } = {}) {
-    const response = await fetch(`${root}/session`, { method: 'DELETE', credentials: 'include', keepalive, headers: { accept: 'application/json', ...generationHeaders(generation) } })
-    if (!response.ok) {
-      const body = response.status < 500 ? await response.json().catch(() => null) : null
-      const message = messageFrom(body, '清除当前核对失败，请重试退出。')
-      notifyWorkspaceInvalid(response.status, message, generation)
-      throw new ApiError(message, response.status)
+    try {
+      await transport.requestRaw('/session', {
+        method: 'DELETE',
+        keepalive,
+        headers: generationHeaders(generation),
+      }, '清除当前核对失败，请重试退出。')
+    } catch (error) {
+      if (error instanceof ApiError) notifyWorkspaceInvalid(error.status, error.message, generation)
+      throw error
     }
   },
-  async refreshPassAuthSession(signal: AbortSignal) {
-    const response = await fetch(`${TRADA_API_BASE_PATHS.passauth}/auth/me`, { credentials: 'include', headers: { accept: 'application/json' }, signal })
-    if (response.status === 401) { notifyExpired(); return }
-    if (!response.ok) throw new ApiError('会话检查失败，请重试。', response.status)
-    if (!(await response.json() as { account?: unknown }).account) notifyExpired()
-  },
-  async logout() {
-    const response = await fetch(`${TRADA_API_BASE_PATHS.passauth}/auth/logout`, { method: 'POST', credentials: 'include' })
-    if (!response.ok) throw new ApiError('退出登录失败，请重试。', response.status)
-  },
+  refreshPassAuthSession: (signal: AbortSignal) => sharedRefreshPassAuthSession({
+    signal,
+    onExpired: notifyExpired,
+    throwOnError: true,
+    errorMessage: '会话检查失败，请重试。',
+    createError: (message, status) => new ApiError(message, status),
+  }),
+  logout: () => sharedRevokePassAuthSession({
+    fallbackMessage: '退出登录失败，请重试。',
+    createError: (message, status) => new ApiError(message, status),
+  }),
 }
 
 function mutate(id: string, action: string, body: object, generation: number) {

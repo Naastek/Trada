@@ -1,6 +1,17 @@
+import {
+  createBrowserTransport,
+  downloadBlob,
+  parseContentDispositionFilename,
+  requestErrorMessage as browserRequestErrorMessage,
+  requestErrorStatus as browserRequestErrorStatus,
+} from '@trada/shared/browserTransport'
 import { planViewHeaders, resetInvalidPlanView, setPlanViewToken } from '../planViewContext'
 import { dataReadActivity, isBusinessDataRead } from './dataReadActivity'
 import { TRADA_API_BASE_PATHS } from '@trada/shared/runtimeTopology'
+import {
+  refreshPassAuthSession as sharedRefreshPassAuthSession,
+  revokePassAuthSession as sharedRevokePassAuthSession,
+} from '../../../../integrations/passAuthSession'
 import type { BackupRow, OperationLogRow } from '../types'
 
 export const apiBasePath = (import.meta.env.VITE_API_BASE_PATH?.replace(/\/$/, '') || TRADA_API_BASE_PATHS.stoka)
@@ -38,33 +49,9 @@ export function createRequestError(
   return Object.assign(new Error(message), { status, ...details })
 }
 
-export function requestErrorStatus(error: unknown): number | null {
-  return typeof error === 'object' &&
-    error !== null &&
-    'status' in error &&
-    typeof (error as { status?: unknown }).status === 'number'
-    ? (error as { status: number }).status
-    : null
-}
+export const requestErrorStatus = browserRequestErrorStatus
 
-const technicalErrorDetail = /(?:[<>]|error|exception|stack|sqlite|sqlstate|sql|node|errno|econn|enotfound|typeerror|referenceerror|http|undefined|null)/i
-
-// A slash inside a business value (for example PNG/JPEG) is not a filesystem path.
-const absolutePathDetail = /(?:^|[\s：:（(])(?:\/(?:[^/\s]+\/)*[^/\s]+|[A-Za-z]:\\(?:[^\\\s]+\\)*[^\\\s]+)/
-
-export function requestErrorMessage(error: unknown, fallback: string): string {
-  const message = error instanceof Error ? error.message.trim() : ''
-  if (
-    !message ||
-    message.length > 160 ||
-    technicalErrorDetail.test(message) ||
-    absolutePathDetail.test(message)
-  ) {
-    return fallback
-  }
-
-  return /[\u3400-\u9fff]/.test(message) ? message : fallback
-}
+export const requestErrorMessage = browserRequestErrorMessage
 
 function isAbortError(error: unknown): boolean {
   return error instanceof DOMException && error.name === 'AbortError'
@@ -107,40 +94,26 @@ export async function requestJson<T>(url: string, init?: RequestInit): Promise<T
   }
 }
 
-async function requestJsonPayload<T>(url: string, init?: RequestInit): Promise<T> {
-  const isForm = init?.body instanceof FormData
-  const response = await fetch(apiUrl(url), {
-    credentials: 'include',
-    ...init,
-    headers: {
-      Accept: 'application/json',
-      ...planViewHeaders(url, init?.method),
-      ...(init?.body && !isForm ? { 'Content-Type': 'application/json' } : {}),
-      ...init?.headers,
-    },
-  })
-  if (!response.ok) {
-    const body = (await response.json().catch(() => null)) as {
-      code?: unknown
-      message?: unknown
-      reauthRequired?: unknown
-    } | null
-    const code = typeof body?.code === 'string' ? body.code : undefined
-    const reauthRequired = body?.reauthRequired === true
+const browserTransport = createBrowserTransport({
+  apiBasePath,
+  getHeaders: (url, init) => planViewHeaders(url, init?.method),
+  onSessionExpired: (url) => notifySessionExpired(url),
+  onErrorResponse: ({ response, body, message }) => {
+    const parsed = body as { code?: unknown; reauthRequired?: unknown } | null
+    const code = typeof parsed?.code === 'string' ? parsed.code : undefined
+    const reauthRequired = parsed?.reauthRequired === true
     if (code === 'STOKA_PLAN_VIEW_EXPIRED' || code === 'STOKA_PLAN_VIEW_STALE') {
       resetInvalidPlanView('个人计划放大已失效，已恢复全员设置，请重新调整。')
     }
-    if (response.status === 401) notifySessionExpired(url)
     if (code === RESTORE_REAUTH_ERROR_CODE && reauthRequired) {
       window.dispatchEvent(new Event(RESTORE_REAUTH_REQUIRED_EVENT))
     }
-    throw createRequestError(
-      typeof body?.message === 'string' ? body.message : '请求失败',
-      response.status,
-      { code, reauthRequired },
-    )
-  }
-  const payload = (await response.json()) as T
+    return createRequestError(message, response.status, { code, reauthRequired })
+  },
+})
+
+async function requestJsonPayload<T>(url: string, init?: RequestInit): Promise<T> {
+  const payload = await browserTransport.requestJson<T>(url, init)
   const calculationRunId = calculationRunIdFromPayload(payload)
   const method = (init?.method ?? 'GET').toUpperCase()
   if (calculationRunId) {
@@ -186,50 +159,19 @@ export async function downloadXlsx(url: string, filename: string): Promise<void>
   }
 
   const blob = await response.blob()
-  const objectUrl = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = objectUrl
-  link.download = filename
-  link.style.display = 'none'
-  document.body.appendChild(link)
-  try {
-    link.click()
-  } finally {
-    link.remove()
-    URL.revokeObjectURL(objectUrl)
-  }
+  const resolvedFilename = parseContentDispositionFilename(response.headers.get('Content-Disposition'), filename)
+  downloadBlob(blob, resolvedFilename)
 }
 
-export async function revokePassAuthSession(): Promise<void> {
-  const response = await fetch(`${TRADA_API_BASE_PATHS.passauth}/auth/logout`, {
-    method: 'POST',
-    credentials: 'include',
+export function revokePassAuthSession(): Promise<void> {
+  return sharedRevokePassAuthSession({ createError: createRequestError })
+}
+
+export function refreshPassAuthSession(signal?: AbortSignal): Promise<void> {
+  return sharedRefreshPassAuthSession({
+    signal,
+    onExpired: () => window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT)),
   })
-
-  if (!response.ok) {
-    const body = (await response.json().catch(() => null)) as { message?: string } | null
-    throw createRequestError(body?.message ?? 'PassAuth 退出失败', response.status)
-  }
-}
-
-export async function refreshPassAuthSession(signal?: AbortSignal): Promise<void> {
-  try {
-    const payload = await requestJson<{ account?: unknown }>(`${TRADA_API_BASE_PATHS.passauth}/auth/me`, { signal })
-
-    if (!payload.account || typeof payload.account !== 'object') {
-      window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT))
-    }
-  } catch (error) {
-    const status = requestErrorStatus(error)
-
-    if (status === 401 || isAbortError(error)) {
-      return
-    }
-
-    console.warn(status
-      ? `PassAuth session refresh failed with status ${status}; will retry.`
-      : 'PassAuth session refresh failed; will retry.')
-  }
 }
 
 export async function rows<T>(url: string, init?: RequestInit): Promise<T[]> {

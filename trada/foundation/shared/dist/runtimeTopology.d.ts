@@ -6,6 +6,7 @@ export type SharedToolKey = SharedToolAppEntry['key'];
 export declare const SHARED_TOOL_KEYS: readonly SharedToolKey[];
 export type RuntimeAppKey = AppKey;
 export declare const TRADA_LOCAL_PORTS: Readonly<Record<"passauth" | "formdesk" | "stoka" | "seal" | "expenses" | "richer" | "calculator" | "folio" | "buttercheck" | "label", 5176 | 8791 | 3000 | 8792 | 8794 | 8795 | 8796 | 8797 | 8798 | 8799>>;
+export declare const TRADA_FRONTEND_DEV_PORTS: Readonly<Record<AppKey, number>>;
 export declare const TRADA_PUBLIC_ROOT_PATH = "/trada";
 export declare const TRADA_PUBLIC_ROOT_WITH_SLASH = "/trada/";
 export declare const TRADA_LOGIN_PATH = "/trada/login";
@@ -18,5 +19,6 @@ export declare function tradaAuthRecoveryPath(appKey: RuntimeAppKey, status: num
 export declare const TRADA_INTERNAL_PLATFORM_PATH = "/internal/platform";
 export declare function localHttpOrigin(port: number): string;
 export declare function defaultViteApiProxyTarget(appKey: RuntimeAppKey): string;
+export declare function defaultFrontendDevOrigin(appKey: RuntimeAppKey): string;
 export declare function defaultModuleInternalBaseUrl(moduleKey: ModuleKey): string;
 export {};

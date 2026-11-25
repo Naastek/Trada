@@ -5,6 +5,7 @@ import { Button } from '@trada/ui/controls'
 import { FloatingAction, FloatingPopover } from '@trada/ui/floating'
 import { CollapsiblePanel, Modal, Panel, Section, useConfirmDialog } from '@trada/ui/surfaces'
 import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
+import { createBrowserTransport } from '@trada/shared/browserTransport'
 import { notifySessionRevoked } from '@trada/ui/sessionGuard'
 import type { FeishuSettingsRequest } from './index'
 import { notifyFeishuIdentityChanged } from './identityChanges'
@@ -14,10 +15,12 @@ type Capability = Connection & {selfBindAllowed:boolean;verifyOwnIdentityAllowed
 type Identity = {tenantKey:string;displayName:string;status:'active'|'revoked';version:number}
 type IdentityStatus = {enabled:boolean;connections:Connection[];identities:Identity[]}
 const disabledStatus:IdentityStatus={enabled:false,connections:[],identities:[]}
-function assertResponseOk(response:Response){
-  if(response.status===401)notifySessionRevoked()
-  if(!response.ok)throw new Error('settings unavailable')
-}
+const feishuSettingsTransport = createBrowserTransport({
+  apiBasePath: '/trada',
+  defaultErrorMessage: 'settings unavailable',
+  onSessionExpired: notifySessionRevoked,
+  onErrorResponse: () => new Error('settings unavailable'),
+})
 function parseCapabilities(value:unknown,module:Connection['module']):{enabled:boolean;connections:Capability[]}{
   if(!value||typeof value!=='object')throw new Error('invalid capability response')
   const result=value as {enabled?:unknown;connections?:unknown}
@@ -67,10 +70,7 @@ export function FeishuSettingsDialog({ open, onClose, request, navigate, canCont
     const controller=new AbortController();let active=true
     const timeout=window.setTimeout(()=>controller.abort(),15000)
     const get=async(path:string)=>{
-      const response=await fetch(path,{credentials:'include',signal:controller.signal,cache:'no-store'})
-      if (controller.signal.aborted || !isCurrent()) throw new Error('settings read cancelled')
-      assertResponseOk(response)
-      const result: unknown = await response.json()
+      const result: unknown = await feishuSettingsTransport.requestJson(path, { signal: controller.signal, cache: 'no-store' })
       if (controller.signal.aborted || !isCurrent()) throw new Error('settings read cancelled')
       return result
     }
@@ -108,10 +108,12 @@ export function FeishuSettingsDialog({ open, onClose, request, navigate, canCont
     return () => window.removeEventListener('trada:feishu-identity-changed', refresh)
   }, [open, presentation, isCurrent])
   async function mutate(path:string,body:unknown, currentGeneration=generation.current){
-    const response=await fetch(path,{method:'POST',credentials:'include',headers:{'content-type':'application/json'},body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(15000)})
-    if(!isCurrentGeneration(currentGeneration))throw new Error('settings mutation no longer current')
-    assertResponseOk(response)
-    const result = await response.json() as {authorizeHref?:string}
+    const result = await feishuSettingsTransport.requestJson<{authorizeHref?:string}>(path, {
+      method: 'POST',
+      body: JSON.stringify(body),
+      redirect: 'error',
+      signal: AbortSignal.timeout(15000),
+    })
     if(!isCurrentGeneration(currentGeneration))throw new Error('settings mutation no longer current')
     return result
   }
@@ -140,10 +142,7 @@ export function FeishuSettingsDialog({ open, onClose, request, navigate, canCont
       void (async()=>{
         try{
           const path=sharedBinding?'/trada/passauth/api/passauth/feishu-identities':connection.module==='seal'?'/trada/seal/api/bootstrap':'/trada/expenses/api/feishu/status'
-          const response=await fetch(path,{credentials:'include',cache:'no-store',signal:AbortSignal.timeout(15000)})
-          if(!isCurrentGeneration(currentGeneration))return
-          assertResponseOk(response)
-          const current=await response.json() as IdentityStatus & {feishuBindings?:Array<{connectionId:string;status:string}>}
+          const current=await feishuSettingsTransport.requestJson<IdentityStatus & {feishuBindings?:Array<{connectionId:string;status:string}>}>(path,{cache:'no-store',signal:AbortSignal.timeout(15000)})
           if(!isCurrentGeneration(currentGeneration))return
           const confirmed=sharedBinding
             ? current.enabled===true&&current.identities?.some(item=>item.tenantKey===connection.tenantKey&&item.status==='active')
@@ -168,11 +167,9 @@ export function FeishuSettingsDialog({ open, onClose, request, navigate, canCont
     setBusy(true);setMutationError('')
     try{
       // Module ownership and permissions may have changed while the dialog was open.
-      const response=await fetch(`/trada/${connection.module}/api/identity-connections`,{credentials:'include',cache:'no-store',signal:AbortSignal.timeout(15000)})
+      const currentPayload=await feishuSettingsTransport.requestJson<unknown>(`/trada/${connection.module}/api/identity-connections`,{cache:'no-store',signal:AbortSignal.timeout(15000)})
       if (!isCurrentGeneration(currentGeneration)) { popupCleanup.current=null; cleanup(); return }
-      assertResponseOk(response)
-      const currentResponse=parseCapabilities(await response.json(),connection.module)
-      if (!isCurrentGeneration(currentGeneration)) { popupCleanup.current=null; cleanup(); return }
+      const currentResponse=parseCapabilities(currentPayload,connection.module)
       if(currentResponse.enabled!==status.enabled)throw new Error('identity mode changed')
       const current=currentResponse.connections
       setCapabilities(previous=>[...previous.filter(item=>item.module!==connection.module),...current])

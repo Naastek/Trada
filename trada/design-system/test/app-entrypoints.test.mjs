@@ -75,12 +75,21 @@ test('every runtime-enabled App shows the shared app sub-version in the desktop 
 })
 
 test('every runtime-enabled App enforces the shared session lifecycle contract', () => {
+  const sharedPassAuthSession = readFileSync(new URL('frontend/integrations/passAuthSession.ts', repoRoot), 'utf8')
+  assert.ok(sharedPassAuthSession.includes('/auth/logout'), 'shared passAuthSession must call /auth/logout')
   for (const app of runtimeEnabledApps) {
     const files = sources(app)
     assert.ok(files.some(text => jsx(text, 'SessionExpiredDialog').length), `${app.key} session gate`)
     assert.ok(files.some(text => hasCall(text, 'useSessionGuard') || hasCall(text, 'useIdleSessionGuard')), `${app.key} session guard`)
     assert.ok(files.some(text => hasCall(text, 'notifySessionRevoked')), `${app.key} logout broadcast`)
-    assert.ok(files.some(text => nodes(text, n => (ts.isStringLiteral(n) || ts.isTemplateTail(n) || ts.isNoSubstitutionTemplateLiteral(n)) && n.text.includes('auth/logout')).length), `${app.key} revoke endpoint`)
+    assert.ok(
+      files.some(text =>
+        nodes(text, n => (ts.isStringLiteral(n) || ts.isTemplateTail(n) || ts.isNoSubstitutionTemplateLiteral(n)) && n.text.includes('auth/logout')).length > 0 ||
+        hasCall(text, 'revokePassAuthSession') ||
+        hasCall(text, 'sharedRevokePassAuthSession')
+      ),
+      `${app.key} revoke endpoint`,
+    )
   }
 })
 

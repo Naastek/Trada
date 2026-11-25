@@ -1,8 +1,9 @@
 import { ScrollArea } from '@trada/ui/scrollArea'
 import { X } from 'lucide-react'
+import { FloatingInteractionScope, useFloatingPresence } from '@trada/ui/floating'
 import { MotionSurface } from '@trada/ui/motion'
 import { useDialogFocusLifecycle } from '@trada/ui/surfaces'
-import type { ReactNode } from 'react'
+import { useLayoutEffect, useState, type ReactNode } from 'react'
 import { IconButton } from './Primitives'
 
 export function DrillDrawer({
@@ -22,26 +23,44 @@ export function DrillDrawer({
     open,
     onClose,
   })
+  const { present, state } = useFloatingPresence(open)
+  const [lastVisual, setLastVisual] = useState({ title, header, children })
+  useLayoutEffect(() => {
+    if (open) setLastVisual({ title, header, children })
+  }, [open, title, header, children])
+  const visual = open ? { title, header, children } : lastVisual
 
-  if (!open) return null
+  if (!present) return null
   return (
-    <div
-      aria-label={title}
-      aria-modal="true"
-      className="drill-drawer"
-      ref={containerRef}
-      role="dialog"
-      tabIndex={-1}
-      onKeyDown={handleDialogKeyDown}
-    >
-      <button className="drill-drawer__scrim" type="button" tabIndex={-1} aria-label="关闭明细" onClick={onClose} />
-      <MotionSurface as="aside" className="drill-drawer__panel" variant="drawer">
-        <header className="drill-drawer__header">
-          {header ?? <h2>{title}</h2>}
-          <IconButton data-modal-initial-focus="true" icon={<X aria-hidden="true" size={16} />} label="关闭" onClick={onClose} />
-        </header>
-        <ScrollArea className="drill-drawer__body-scroll-area" viewportClassName="drill-drawer__body" >{children}</ScrollArea>
-      </MotionSurface>
-    </div>
+    <FloatingInteractionScope active={open}>
+      <div
+        aria-hidden={!open || undefined}
+        aria-label={visual.title}
+        aria-modal="true"
+        className="drill-drawer"
+        data-state={state}
+        inert={!open || undefined}
+        ref={containerRef}
+        role="dialog"
+        tabIndex={-1}
+        onKeyDown={handleDialogKeyDown}
+      >
+        <button
+          className="drill-drawer__scrim trada-motion-backdrop"
+          data-state={state}
+          type="button"
+          tabIndex={-1}
+          aria-label="关闭明细"
+          onClick={onClose}
+        />
+        <MotionSurface as="aside" className="drill-drawer__panel" data-state={state} variant="drawer">
+          <header className="drill-drawer__header">
+            {visual.header ?? <h2>{visual.title}</h2>}
+            <IconButton data-modal-initial-focus="true" icon={<X aria-hidden="true" size={16} />} label="关闭" onClick={onClose} />
+          </header>
+          <ScrollArea className="drill-drawer__body-scroll-area" viewportClassName="drill-drawer__body">{visual.children}</ScrollArea>
+        </MotionSurface>
+      </div>
+    </FloatingInteractionScope>
   )
 }

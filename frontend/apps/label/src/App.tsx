@@ -16,7 +16,7 @@ import { AppShell, MobileMenuLogoutAction } from '@trada/ui/shell'
 import { ContentRefreshTransition } from '@trada/ui/motion'
 import { Modal, ModalActions, Page, Panel } from '@trada/ui/surfaces'
 import { ErrorState, FullscreenState, LoadingState } from '@trada/ui/states'
-import { notifySessionRevoked, useIdleSessionGuard } from '@trada/ui/sessionGuard'
+import { notifySessionRevoked, useIdleSessionGuard, useUnsavedChangesGuard } from '@trada/ui/sessionGuard'
 import { FOLIO_SESSION_EXPIRED_EVENT, FolioRecordEditorModal } from '../../../integrations/folioCatalog'
 import { checkPassAuthSession } from '../../../integrations/passAuthSession'
 import { api, ApiError, SESSION_EXPIRED_EVENT, TOAST_EVENT, toast } from './api'
@@ -86,7 +86,7 @@ export default function App() {
       .finally(() => { if (request === sequence.value) setCatalogBusy(false) })
     return () => { sequence.value++ }
   }, [actor])
-  useEffect(() => { if (!dirty) return; const handler = (e: BeforeUnloadEvent) => { e.preventDefault() }; window.addEventListener('beforeunload', handler); return () => window.removeEventListener('beforeunload', handler) }, [dirty])
+  useUnsavedChangesGuard(dirty)
   useEffect(() => {
     const beforePrint = () => { if (!printAuthorizationRef.current) setPrintAuthorized(false) }
     const afterPrint = () => { printAuthorizationRef.current = false; setPrintAuthorized(false) }

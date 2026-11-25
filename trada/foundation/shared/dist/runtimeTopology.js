@@ -4,6 +4,18 @@ function appRecord(read) {
     return Object.fromEntries(TRADA_APP_MANIFEST.map((app) => [app.key, read(app)]));
 }
 export const TRADA_LOCAL_PORTS = appRecord((app) => app.localPort);
+export const TRADA_FRONTEND_DEV_PORTS = {
+    passauth: 5173,
+    formdesk: 5174,
+    stoka: 5175,
+    seal: 5177,
+    expenses: 5179,
+    richer: 5180,
+    calculator: 5181,
+    folio: 5182,
+    buttercheck: 5183,
+    label: 5184,
+};
 export const TRADA_PUBLIC_ROOT_PATH = '/trada';
 export const TRADA_PUBLIC_ROOT_WITH_SLASH = `${TRADA_PUBLIC_ROOT_PATH}/`;
 export const TRADA_LOGIN_PATH = `${TRADA_PUBLIC_ROOT_PATH}/login`;
@@ -25,6 +37,9 @@ export function localHttpOrigin(port) {
 }
 export function defaultViteApiProxyTarget(appKey) {
     return localHttpOrigin(TRADA_LOCAL_PORTS[appKey]);
+}
+export function defaultFrontendDevOrigin(appKey) {
+    return localHttpOrigin(TRADA_FRONTEND_DEV_PORTS[appKey]);
 }
 export function defaultModuleInternalBaseUrl(moduleKey) {
     return `${defaultViteApiProxyTarget(moduleKey)}${TRADA_INTERNAL_PLATFORM_PATH}`;

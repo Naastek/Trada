@@ -1,4 +1,9 @@
+import { createBrowserTransport } from '@trada/shared/browserTransport'
 import { TRADA_API_BASE_PATHS } from '@trada/shared/runtimeTopology'
+import {
+  refreshPassAuthSession as sharedRefreshPassAuthSession,
+  revokePassAuthSession as sharedRevokePassAuthSession,
+} from '../passAuthSession'
 
 export type FieldType = 'text' | 'number' | 'date' | 'select' | 'multiSelect' | 'link' | 'attachment'
 export type CatalogField = { name: string; type: FieldType; required?: boolean; options?: string[]; target?: string; single?: boolean; derived?: boolean }
@@ -39,16 +44,16 @@ const root = TRADA_API_BASE_PATHS.folio.replace(/\/$/, '')
 
 function expireSession() { window.dispatchEvent(new Event(FOLIO_SESSION_EXPIRED_EVENT)) }
 
-async function request<T>(path: string, init: RequestInit = {}) {
-  const headers = new Headers(init.headers)
-  if (init.body && !(init.body instanceof Blob) && !headers.has('content-type')) headers.set('content-type', 'application/json')
-  const response = await fetch(`${root}${path}`, { ...init, credentials: 'include', headers })
-  if (!response.ok) {
-    if (response.status === 401) expireSession()
-    const body = await response.json().catch(() => null) as { message?: string } | null
-    throw new ApiError(body?.message || '请求未完成，请稍后重试。', response.status)
-  }
-  return response.status === 204 ? undefined as T : response.json() as Promise<T>
+const transport = createBrowserTransport({
+  apiBasePath: root,
+  pathMode: 'relative',
+  defaultErrorMessage: '请求未完成，请稍后重试。',
+  onSessionExpired: expireSession,
+  onErrorResponse: ({ response, message }) => new ApiError(message, response.status),
+})
+
+function request<T>(path: string, init: RequestInit = {}) {
+  return transport.requestJson<T>(path, init)
 }
 
 export { request as folioRequest }
@@ -119,21 +124,20 @@ export const folioApi = {
   async upload(file: File) {
     return request<{ attachment: Attachment }>('/attachments', { method: 'POST', body: file, headers: { 'x-file-name': encodeURIComponent(file.name), 'content-type': file.type || 'application/octet-stream' } })
   },
-  async download(fileToken: string) {
-    const response = await fetch(`${root}/attachments/${encodeURIComponent(fileToken)}`, { credentials: 'include' })
-    if (response.status === 401) expireSession()
-    if (!response.ok) throw new ApiError('附件下载失败，请重试。', response.status)
-    return response.blob()
-  },
-  async refreshPassAuthSession(signal: AbortSignal) {
-    const response = await fetch(`${TRADA_API_BASE_PATHS.passauth}/auth/me`, { credentials: 'include', headers: { accept: 'application/json' }, signal })
-    if (response.status === 401) { expireSession(); return }
-    if (!response.ok) throw new ApiError('登录状态检查失败。', response.status)
-    const body = await response.json() as { account?: unknown }
-    if (!body.account) expireSession()
-  },
-  async logout() {
-    const response = await fetch(`${TRADA_API_BASE_PATHS.passauth}/auth/logout`, { method: 'POST', credentials: 'include' })
-    if (!response.ok) throw new ApiError('退出失败，请重试。', response.status)
-  },
+  download: (fileToken: string) => transport.requestBlob(
+    `/attachments/${encodeURIComponent(fileToken)}`,
+    undefined,
+    '附件下载失败，请重试。',
+  ),
+  refreshPassAuthSession: (signal: AbortSignal) => sharedRefreshPassAuthSession({
+    signal,
+    onExpired: expireSession,
+    throwOnError: true,
+    errorMessage: '登录状态检查失败。',
+    createError: (message, status) => new ApiError(message, status),
+  }),
+  logout: () => sharedRevokePassAuthSession({
+    fallbackMessage: '退出失败，请重试。',
+    createError: (message, status) => new ApiError(message, status),
+  }),
 }

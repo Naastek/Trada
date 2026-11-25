@@ -1,3 +1,4 @@
+import { useUnsavedChangesGuard } from '@trada/ui/sessionGuard'
 import { requestErrorMessage } from '../api'
 import { mergePermissionSnapshot } from './businessPermissionAccess'
 import { ScrollArea } from '@trada/ui/scrollArea'
@@ -342,15 +343,7 @@ export function IdManager({ currentAccount, onCurrentAccountChange, onRegisterLe
     return () => onRegisterLeaveGuard?.(null)
   }, [onRegisterLeaveGuard, requestLeave])
 
-  useEffect(() => {
-    if (!hasUnsavedDetailChanges) return
-    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
-      event.preventDefault()
-      event.returnValue = ''
-    }
-    window.addEventListener('beforeunload', handleBeforeUnload)
-    return () => window.removeEventListener('beforeunload', handleBeforeUnload)
-  }, [hasUnsavedDetailChanges])
+  useUnsavedChangesGuard(hasUnsavedDetailChanges)
 
   useEffect(() => {
     if (detailHistoryIndex() === null) markDetailHistoryEntry(currentHistoryIndexRef.current)

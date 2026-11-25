@@ -8,6 +8,17 @@ export type ToastItem = {
   id: string
   message: string
   tone: ToastTone
+  exiting?: boolean
+}
+
+const TOAST_EXIT_DURATION_MS = 120
+
+function shouldAnimateToastExit() {
+  return (
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  )
 }
 
 export type ToastEventDetail = {
@@ -98,17 +109,33 @@ export function createToastDispatcher(eventName: string, resolveTone?: ToastTone
 export function useToast({ durationMs = DEFAULT_TOAST_DURATION_MS }: { durationMs?: number } = {}) {
   const [toasts, setToasts] = useState<ToastItem[]>([])
   const timersRef = useRef(new Map<string, number>())
+  const exitTimersRef = useRef(new Map<string, number>())
 
   const clearToastTimer = useCallback((id: string) => {
     const timer = timersRef.current.get(id)
-    if (timer === undefined) return
-    window.clearTimeout(timer)
-    timersRef.current.delete(id)
+    if (timer !== undefined) {
+      window.clearTimeout(timer)
+      timersRef.current.delete(id)
+    }
+    const exitTimer = exitTimersRef.current.get(id)
+    if (exitTimer !== undefined) {
+      window.clearTimeout(exitTimer)
+      exitTimersRef.current.delete(id)
+    }
   }, [])
 
   const removeToast = useCallback((id: string) => {
     clearToastTimer(id)
-    setToasts((rows) => rows.filter((row) => row.id !== id))
+    if (!shouldAnimateToastExit()) {
+      setToasts((rows) => rows.filter((row) => row.id !== id))
+      return
+    }
+    setToasts((rows) => rows.map((row) => (row.id === id ? { ...row, exiting: true } : row)))
+    const exitTimer = window.setTimeout(() => {
+      exitTimersRef.current.delete(id)
+      setToasts((rows) => rows.filter((row) => row.id !== id))
+    }, TOAST_EXIT_DURATION_MS)
+    exitTimersRef.current.set(id, exitTimer)
   }, [clearToastTimer])
 
   const scheduleToastRemoval = useCallback((id: string, tone: ToastTone, requestedDurationMs?: number | null) => {
@@ -120,10 +147,10 @@ export function useToast({ durationMs = DEFAULT_TOAST_DURATION_MS }: { durationM
 
     const timer = window.setTimeout(() => {
       timersRef.current.delete(id)
-      setToasts((rows) => rows.filter((row) => row.id !== id))
+      removeToast(id)
     }, Math.max(0, resolvedDurationMs))
     timersRef.current.set(id, timer)
-  }, [clearToastTimer, durationMs])
+  }, [clearToastTimer, durationMs, removeToast])
 
   const pushToast = useCallback((message: string, tone: ToastTone = 'info', options: ToastOptions & { id?: string } = {}) => {
     const normalizedMessage = normalizeMessage(message)
@@ -131,7 +158,7 @@ export function useToast({ durationMs = DEFAULT_TOAST_DURATION_MS }: { durationM
 
     const id = options.id?.trim() || nextToastId()
     setToasts((rows) => {
-      const item = { id, message: normalizedMessage, tone }
+      const item: ToastItem = { id, message: normalizedMessage, tone, exiting: false }
       return rows.some((row) => row.id === id)
         ? rows.map((row) => row.id === id ? item : row)
         : [...rows, item]
@@ -146,7 +173,7 @@ export function useToast({ durationMs = DEFAULT_TOAST_DURATION_MS }: { durationM
     if (!normalizedId || !normalizedMessage) return false
 
     setToasts((rows) => {
-      const item = { id: normalizedId, message: normalizedMessage, tone }
+      const item: ToastItem = { id: normalizedId, message: normalizedMessage, tone, exiting: false }
       return rows.some((row) => row.id === normalizedId)
         ? rows.map((row) => row.id === normalizedId ? item : row)
         : [...rows, item]
@@ -160,6 +187,10 @@ export function useToast({ durationMs = DEFAULT_TOAST_DURATION_MS }: { durationM
       window.clearTimeout(timer)
     }
     timersRef.current.clear()
+    for (const timer of exitTimersRef.current.values()) {
+      window.clearTimeout(timer)
+    }
+    exitTimersRef.current.clear()
   }, [])
 
   return { toasts, pushToast, updateToast, removeToast }
@@ -223,6 +254,8 @@ export function ToastViewport({
             toastClassName && `${toastClassName}--${toast.tone}`,
           ])}
           aria-busy={toast.tone === 'loading' || undefined}
+          aria-hidden={toast.exiting || undefined}
+          data-state={toast.exiting ? 'closed' : 'open'}
           data-toast-id={toast.id}
           key={toast.id}
           role={toast.tone === 'error' ? 'alert' : 'status'}

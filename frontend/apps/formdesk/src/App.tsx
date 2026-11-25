@@ -16,7 +16,7 @@ import { useConfirmDialog } from "@trada/ui/surfaces"
 import { ErrorState, FullscreenState, LoadingState } from "@trada/ui/states"
 import { AppShell, MobileMenuLogoutAction, PermissionDebugFloatingNotice as PermissionDebugNotice } from "@trada/ui/shell"
 import { AccessDeniedScreen as SharedAccessDeniedScreen, PassAuthRedirectScreen as SharedPassAuthRedirectScreen, SessionExpiredDialog } from "@trada/ui/authScreens"
-import { notifySessionRevoked, useIdleSessionGuard } from "@trada/ui/sessionGuard"
+import { notifySessionRevoked, useIdleSessionGuard, useUnsavedChangesGuard } from "@trada/ui/sessionGuard"
 import { checkPassAuthSession } from '../../../integrations/passAuthSession'
 import type { ToastTone } from "@trada/ui/toast"
 import { createBlankDraftValues, createNextDraftValues } from "../shared/draftModel"
@@ -492,19 +492,7 @@ export default function App() {
     return resolveDocument(bootstrap, draft, effectiveSignatureLayers)
   }, [bootstrap, draft, effectiveSignatureLayers])
 
-  useEffect(() => {
-    if (!hasUnsavedDraftWork) {
-      return undefined
-    }
-
-    function handleBeforeUnload(event: BeforeUnloadEvent) {
-      event.preventDefault()
-      event.returnValue = '你确认要离开吗？'
-    }
-
-    window.addEventListener('beforeunload', handleBeforeUnload)
-    return () => window.removeEventListener('beforeunload', handleBeforeUnload)
-  }, [hasUnsavedDraftWork])
+  useUnsavedChangesGuard(hasUnsavedDraftWork, { returnValue: '你确认要离开吗？' })
 
   async function confirmDraftExit(): Promise<boolean> {
     if (!hasUnsavedDraftWork) {

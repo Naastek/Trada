@@ -27,7 +27,7 @@ import { AppShell, MobileMenuLogoutAction } from '@trada/ui/shell'
 import { ContentRefreshTransition } from '@trada/ui/motion'
 import { Modal, ModalActions, Page, useConfirmDialog } from '@trada/ui/surfaces'
 import { ErrorState, FullscreenState, LoadingState } from '@trada/ui/states'
-import { notifySessionRevoked, useIdleSessionGuard } from '@trada/ui/sessionGuard'
+import { notifySessionRevoked, useIdleSessionGuard, useUnsavedChangesGuard } from '@trada/ui/sessionGuard'
 import { checkPassAuthSession } from '../../../integrations/passAuthSession'
 import { createToastDispatcher } from '@trada/ui/toast'
 import { ApiError, FOLIO_SESSION_EXPIRED_EVENT, folioApi, type Attachment, type Bootstrap, type Catalog, type CatalogField, type FolioRecord, type ProjectionStatus, type SyncConflict, type UncertainRecord } from './api'
@@ -438,20 +438,7 @@ export default function App() {
   // The bootstrap request is intentionally made once when this application mounts.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { void load() }, [])
-  useEffect(() => {
-    if (!dirty && !contactsDirty && !hasParkedDrafts) return
-    const protectDraft = (event: Event) => event.preventDefault()
-    const beforeUnload = (event: BeforeUnloadEvent) => {
-      protectDraft(event)
-      event.returnValue = ''
-    }
-    window.addEventListener('beforeunload', beforeUnload)
-    window.addEventListener('trada:before-page-refresh', protectDraft)
-    return () => {
-      window.removeEventListener('beforeunload', beforeUnload)
-      window.removeEventListener('trada:before-page-refresh', protectDraft)
-    }
-  }, [dirty, contactsDirty, hasParkedDrafts])
+  useUnsavedChangesGuard(dirty || contactsDirty || hasParkedDrafts)
   useEffect(() => {
     if (!returnToFormDeskId || dirty || saving) return
     const handoff = formDeskDraft.current

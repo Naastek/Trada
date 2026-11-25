@@ -1,6 +1,10 @@
 import { TRADA_API_BASE_PATHS } from '@trada/shared/runtimeTopology'
 import type { ModuleGrant } from '@trada/shared/moduleAccess'
 import { createBrowserTransport, requestErrorStatus as browserRequestErrorStatus } from '@trada/shared/browserTransport'
+import {
+  refreshPassAuthSession as sharedRefreshPassAuthSession,
+  revokePassAuthSession as sharedRevokePassAuthSession,
+} from '../../../../integrations/passAuthSession'
 
 const apiBasePath = import.meta.env.VITE_API_BASE_PATH?.replace(/\/$/, '') || TRADA_API_BASE_PATHS.expenses
 export const SESSION_EXPIRED_EVENT = 'expenses:session-expired'
@@ -146,35 +150,25 @@ export const submitFeishuApproval = (batchId: string, preview: Pick<FeishuPrevie
 
 export const reconcileFeishuSubmission = (batchId: string) => requestJson<{ status: 'unknown' | 'submitted'; duplicate: true; localAuditPending?: boolean; instanceCode?: string }>(`/api/batches/${encodeURIComponent(batchId)}/feishu/reconcile`, { method: 'POST' })
 
-export async function downloadCurrentRules() {
-  const path = '/api/rules/export/current'
-  const response = await fetch(apiUrl(path), { credentials: 'include', headers: { Accept: 'application/json' } })
-  if (!response.ok) { if (response.status === 401) expired(path); const body = await response.json().catch(() => null) as { message?: string } | null; throw error(body?.message ?? '下载失败', response.status) }
-  return response.blob()
+export function downloadCurrentRules() {
+  return browserTransport.requestBlob('/api/rules/export/current', undefined, '下载失败')
 }
 
-export async function downloadRuleBackup(id: string) {
-  const path = `/api/rules/backups/${encodeURIComponent(id)}/download`
-  const response = await fetch(apiUrl(path), { credentials: 'include', headers: { Accept: 'application/json' } })
-  if (!response.ok) { if (response.status === 401) expired(path); const body = await response.json().catch(() => null) as { message?: string } | null; throw error(body?.message ?? '下载备份失败', response.status) }
-  return response.blob()
+export function downloadRuleBackup(id: string) {
+  return browserTransport.requestBlob(`/api/rules/backups/${encodeURIComponent(id)}/download`, undefined, '下载备份失败')
 }
 
-export async function downloadBatchExport(batchId: string, kind: 'xlsx' | 'pdf') {
-  const path = `/api/batches/${encodeURIComponent(batchId)}/export.${kind}`
-  const response = await fetch(apiUrl(path), { credentials: 'include', headers: { Accept: 'application/json' } })
-  if (!response.ok) { if (response.status === 401) expired(path); const body = await response.json().catch(() => null) as { message?: string } | null; throw error(body?.message ?? '下载失败', response.status) }
-  return response.blob()
+export function downloadBatchExport(batchId: string, kind: 'xlsx' | 'pdf') {
+  return browserTransport.requestBlob(`/api/batches/${encodeURIComponent(batchId)}/export.${kind}`, undefined, '下载失败')
 }
 
-export async function refreshPassAuthSession(signal?: AbortSignal) {
-  try {
-    const payload = await requestJson<{ account?: unknown }>(`${TRADA_API_BASE_PATHS.passauth}/auth/me`, { signal })
-    if (!payload.account || typeof payload.account !== 'object') expired('/api/session')
-  } catch (cause) { if (requestErrorStatus(cause) !== 401 && !(cause instanceof DOMException && cause.name === 'AbortError')) console.warn('PassAuth session refresh failed; will retry.') }
+export function refreshPassAuthSession(signal?: AbortSignal) {
+  return sharedRefreshPassAuthSession({
+    signal,
+    onExpired: () => expired('/api/session'),
+  })
 }
 
-export async function revokePassAuthSession() {
-  const response = await fetch(`${TRADA_API_BASE_PATHS.passauth}/auth/logout`, { method: 'POST', credentials: 'include' })
-  if (!response.ok) { const body = await response.json().catch(() => null) as { message?: string } | null; throw error(body?.message ?? 'PassAuth 退出失败', response.status) }
+export function revokePassAuthSession() {
+  return sharedRevokePassAuthSession({ createError: error })
 }
