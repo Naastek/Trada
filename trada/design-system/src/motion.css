@@ -3,7 +3,9 @@
   --trada-motion-duration-fast: 160ms;
   --trada-motion-duration-panel: 220ms;
   --trada-motion-duration-page: 260ms;
+  --trada-motion-duration-stage: 300ms;
   --trada-motion-ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --trada-motion-ease-page: cubic-bezier(0.22, 0.61, 0.36, 1);
   --trada-motion-ease-enter: cubic-bezier(0.22, 1, 0.36, 1);
   --trada-motion-ease-exit: cubic-bezier(0.4, 0, 1, 1);
   --trada-motion-stagger-step: 24ms;
@@ -39,26 +41,43 @@
     navigation: auto;
   }
 
+  ::view-transition-group(root) {
+    animation-duration: var(--trada-motion-duration-stage);
+    animation-timing-function: var(--trada-motion-ease-page);
+  }
+
   ::view-transition-old(root) {
-    animation: trada-motion-app-exit var(--trada-motion-duration-fast) var(--trada-motion-ease-exit) both;
+    animation: trada-motion-app-exit var(--trada-motion-duration-panel) var(--trada-motion-ease-exit) both;
   }
 
   ::view-transition-new(root) {
-    animation: trada-motion-app-enter var(--trada-motion-duration-page) var(--trada-motion-ease-enter) both;
+    animation: trada-motion-app-enter var(--trada-motion-duration-stage) var(--trada-motion-ease-page) both;
   }
 
   :root.trada-app-navigating-out {
     opacity: 0;
-    transition: opacity var(--trada-motion-duration-micro) var(--trada-motion-ease-exit);
+    transition: opacity var(--trada-motion-duration-fast) var(--trada-motion-ease-exit);
+  }
+
+  :root.trada-app-navigating-out .app-shell > :is(.main-area, .main-content) {
+    opacity: 0;
+    transform: translateY(-6px);
+    transition:
+      opacity var(--trada-motion-duration-fast) var(--trada-motion-ease-exit),
+      transform var(--trada-motion-duration-fast) var(--trada-motion-ease-exit);
   }
 
   .app-shell,
   .trada-root-ready {
-    animation: trada-motion-view-enter var(--trada-motion-duration-page) var(--trada-motion-ease-enter) both;
+    animation: trada-motion-view-enter var(--trada-motion-duration-page) var(--trada-motion-ease-page) backwards;
+  }
+
+  .app-shell > :is(.main-area, .main-content) > .app-shell__main-viewport {
+    animation: trada-motion-stage-enter var(--trada-motion-duration-stage) var(--trada-motion-ease-page) backwards;
   }
 
   .trada-fullscreen-state > * {
-    animation: trada-motion-view-content-enter var(--trada-motion-duration-panel) var(--trada-motion-ease-enter) both;
+    animation: trada-motion-view-content-enter var(--trada-motion-duration-panel) var(--trada-motion-ease-page) backwards;
   }
 
   .trada-fullscreen-state--loading::before {
@@ -66,13 +85,21 @@
     transform-origin: center;
   }
 
+  .nav-item.nav-item--active::before,
+  .nav-item--active::before,
+  .nav-item.active::before,
+  .nav-item.is-active::before {
+    transform-origin: center;
+    animation: trada-motion-nav-indicator-enter var(--trada-motion-duration-panel) var(--trada-motion-ease-page) backwards;
+  }
+
   .trada-content-transition--animating {
-    animation: trada-motion-view-enter var(--trada-motion-duration-page) var(--trada-motion-ease-enter) both;
+    animation: trada-motion-view-enter var(--trada-motion-duration-page) var(--trada-motion-ease-page) backwards;
   }
 
   .trada-content-transition--animating > *,
   .trada-route-loading {
-    animation: trada-motion-view-content-enter var(--trada-motion-duration-page) var(--trada-motion-ease-enter) both;
+    animation: trada-motion-view-content-enter var(--trada-motion-duration-page) var(--trada-motion-ease-page) backwards;
   }
 
   .trada-content-transition--animating.trada-content-transition--pulse-a {
@@ -187,10 +214,13 @@
   }
 
   .app-shell,
+  .app-shell > :is(.main-area, .main-content) > .app-shell__main-viewport,
   .trada-root-ready,
   .trada-fullscreen-state > *,
   .trada-fullscreen-state--loading::before,
-  :root.trada-app-navigating-out {
+  .nav-item::before,
+  :root.trada-app-navigating-out,
+  :root.trada-app-navigating-out .app-shell > :is(.main-area, .main-content) {
     animation: none !important;
     transform: none !important;
     opacity: 1 !important;
@@ -200,20 +230,48 @@
 @keyframes trada-motion-app-exit {
   from {
     opacity: 1;
+    transform: translateY(0) scale(1);
   }
 
   to {
     opacity: 0;
+    transform: translateY(-8px) scale(0.992);
   }
 }
 
 @keyframes trada-motion-app-enter {
   from {
     opacity: 0;
+    transform: translateY(12px) scale(0.994);
   }
 
   to {
     opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes trada-motion-stage-enter {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes trada-motion-nav-indicator-enter {
+  from {
+    opacity: 0;
+    transform: scaleY(0.35);
+  }
+
+  to {
+    opacity: 1;
+    transform: scaleY(1);
   }
 }
 
@@ -250,30 +308,36 @@
 @keyframes trada-motion-view-content-enter {
   from {
     opacity: 0;
+    transform: translateY(10px);
   }
 
   to {
     opacity: 1;
+    transform: translateY(0);
   }
 }
 
 @keyframes trada-motion-view-content-enter-a {
   from {
     opacity: 0;
+    transform: translateY(10px);
   }
 
   to {
     opacity: 1;
+    transform: translateY(0);
   }
 }
 
 @keyframes trada-motion-view-content-enter-b {
   from {
     opacity: 0;
+    transform: translateY(10px);
   }
 
   to {
     opacity: 1;
+    transform: translateY(0);
   }
 }
 
@@ -440,17 +504,34 @@
 }
 
 @media (max-width: 767px) and (prefers-reduced-motion: no-preference) {
-  :is(.app-shell, .trada-root-ready, .trada-content-transition--animating, .trada-content-transition--animating > *) {
+  :is(.app-shell, .trada-root-ready, .trada-content-transition--animating) {
     animation-name: trada-mobile-view-enter;
     animation-duration: var(--trada-motion-duration-panel);
+    animation-timing-function: var(--trada-motion-ease-page);
+    animation-fill-mode: backwards;
   }
 
-  :is(.trada-content-transition--animating.trada-content-transition--pulse-a, .trada-content-transition--animating.trada-content-transition--pulse-a > *) {
+  .trada-content-transition--animating > * {
+    animation-name: trada-mobile-content-enter;
+    animation-duration: var(--trada-motion-duration-panel);
+    animation-timing-function: var(--trada-motion-ease-page);
+    animation-fill-mode: backwards;
+  }
+
+  .trada-content-transition--animating.trada-content-transition--pulse-a {
     animation-name: trada-mobile-view-enter-a;
   }
 
-  :is(.trada-content-transition--animating.trada-content-transition--pulse-b, .trada-content-transition--animating.trada-content-transition--pulse-b > *) {
+  .trada-content-transition--animating.trada-content-transition--pulse-b {
     animation-name: trada-mobile-view-enter-b;
+  }
+
+  .trada-content-transition--animating.trada-content-transition--pulse-a > * {
+    animation-name: trada-mobile-content-enter-a;
+  }
+
+  .trada-content-transition--animating.trada-content-transition--pulse-b > * {
+    animation-name: trada-mobile-content-enter-b;
   }
 
   @keyframes trada-mobile-view-enter {
@@ -459,12 +540,27 @@
   }
 
   @keyframes trada-mobile-view-enter-a {
-    from { opacity: 0; }
+    from { opacity: 0.96; }
     to { opacity: 1; }
   }
 
   @keyframes trada-mobile-view-enter-b {
-    from { opacity: 0; }
+    from { opacity: 0.96; }
     to { opacity: 1; }
+  }
+
+  @keyframes trada-mobile-content-enter {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  @keyframes trada-mobile-content-enter-a {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  @keyframes trada-mobile-content-enter-b {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: translateY(0); }
   }
 }

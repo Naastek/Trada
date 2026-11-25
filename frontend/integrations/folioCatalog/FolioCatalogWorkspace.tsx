@@ -7,6 +7,7 @@ import { ChoiceSelectField } from '@trada/ui/choiceSelect'
 import { Button, TextAction } from '@trada/ui/controls'
 import { DisplayField, Field, FileInput, FormGrid, SelectField } from '@trada/ui/form'
 import { Chip, ChipList, Stack } from '@trada/ui/layout'
+import { ContentRefreshTransition } from '@trada/ui/motion'
 import { ErrorState, LoadingState } from '@trada/ui/states'
 import { Modal, ModalActions, Page, useConfirmDialog } from '@trada/ui/surfaces'
 import { createToastDispatcher } from '@trada/ui/toast'
@@ -792,7 +793,9 @@ export function FolioCatalogWorkspace({
   if (loading && !boot) {
     return (
       <Page title={pageTitle}>
-        <LoadingState message="正在加载 Folio 共同资料。" />
+        <ContentRefreshTransition preserveScroll={false} transitionKey="loading">
+          <LoadingState message="正在加载 Folio 共同资料。" />
+        </ContentRefreshTransition>
       </Page>
     )
   }
@@ -1215,35 +1218,39 @@ export function FolioCatalogWorkspace({
 
   const workspaceBody = (
     <>
-      {headerActions}
-      {rowValidationMessage && !mobileRowEditing ? (
-        <p className="inline-error" role="alert">
-          {rowValidationMessage}
-        </p>
-      ) : null}
-      {error && (!editorOpen || editingRow) && !mobileRowEditing ? (
-        <ErrorState message={error} action={<Button onClick={() => setError('')}>关闭</Button>} />
-      ) : null}
-      {readModelMode ? (
-        <p className="folio-readonly" role="status">
-          共同资料仅供查看。
-        </p>
-      ) : !boot.actor.canEdit ? (
-        <p className="folio-readonly" role="status">
-          当前账号仅可查看 Folio 资料。
-        </p>
-      ) : null}
-      {catalog.key === 'locations' ? (
-        <FolioLocationTable {...tableProps} rows={records} sortValue={catalogSortValue} rowEditor={rowEditor} />
-      ) : (
-        <FolioCatalogTable
-          key={`${catalog.key}:${presetFilter ?? ''}`}
-          {...tableProps}
-          rows={visibleRecords}
-          rowEditor={rowEditor}
-          emptyKind={!records.length ? 'none' : !visibleRecords.length ? 'filtered' : null}
-        />
-      )}
+      <ContentRefreshTransition preserveScroll={false} transitionKey={`${activeWarehouseGroup}:ready`}>
+        <div className="stack">
+          {headerActions}
+          {rowValidationMessage && !mobileRowEditing ? (
+            <p className="inline-error" role="alert">
+              {rowValidationMessage}
+            </p>
+          ) : null}
+          {error && (!editorOpen || editingRow) && !mobileRowEditing ? (
+            <ErrorState message={error} action={<Button onClick={() => setError('')}>关闭</Button>} />
+          ) : null}
+          {readModelMode ? (
+            <p className="folio-readonly" role="status">
+              共同资料仅供查看。
+            </p>
+          ) : !boot.actor.canEdit ? (
+            <p className="folio-readonly" role="status">
+              当前账号仅可查看 Folio 资料。
+            </p>
+          ) : null}
+          {catalog.key === 'locations' ? (
+            <FolioLocationTable {...tableProps} rows={records} sortValue={catalogSortValue} rowEditor={rowEditor} />
+          ) : (
+            <FolioCatalogTable
+              key={`${catalog.key}:${presetFilter ?? ''}`}
+              {...tableProps}
+              rows={visibleRecords}
+              rowEditor={rowEditor}
+              emptyKind={!records.length ? 'none' : !visibleRecords.length ? 'filtered' : null}
+            />
+          )}
+        </div>
+      </ContentRefreshTransition>
       {editor}
       {confirmDialog}
     </>

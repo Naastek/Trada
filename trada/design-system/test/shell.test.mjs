@@ -391,3 +391,33 @@ test('cross-app switch skips fallback fade when cross-document View Transitions 
     }
   })
 })
+
+test('shared motion styles deliver perceptible page and cross-app transitions without persistent fixed containing blocks', async () => {
+  const motionCss = await readFile(new URL('../src/motion.css', import.meta.url), 'utf8')
+  const launcherCss = await readFile(new URL('frontend/apps/platform/static/styles.css', repoRoot), 'utf8')
+
+  // Smooth non-steep easing and perceptible spatial glide on page switches and cross-app transitions.
+  assert.match(motionCss, /--trada-motion-ease-page:\s*cubic-bezier\(0\.22,\s*0\.61,\s*0\.36,\s*1\)/)
+  assert.match(motionCss, /--trada-motion-duration-stage:\s*300ms/)
+  assert.match(motionCss, /::view-transition-group\(root\)/)
+  assert.match(motionCss, /@keyframes trada-motion-app-exit[\s\S]*?translateY\(-8px\)/)
+  assert.match(motionCss, /@keyframes trada-motion-app-enter[\s\S]*?translateY\(12px\)/)
+  assert.match(motionCss, /@keyframes trada-motion-view-content-enter[\s\S]*?translateY\(10px\)/)
+  assert.match(motionCss, /@keyframes trada-motion-nav-indicator-enter[\s\S]*?scaleY\(0\.35\)/)
+
+  // Launcher cross-document view transitions stay aligned with shared motion.
+  assert.match(launcherCss, /::view-transition-group\(root\)/)
+  assert.match(launcherCss, /@keyframes trada-launcher-exit[\s\S]*?translateY\(-8px\)/)
+  assert.match(launcherCss, /@keyframes trada-launcher-enter[\s\S]*?translateY\(12px\)/)
+
+  // Never leave persistent transform, filter, or will-change: transform on modal-wrapping containers (#208).
+  const baseTransitionRule = rule(motionCss, '.trada-content-transition')
+  assert.equal(baseTransitionRule.transform, undefined)
+  assert.equal(baseTransitionRule.filter, undefined)
+  assert.equal(baseTransitionRule['will-change'], undefined)
+  assert.doesNotMatch(motionCss, /will-change:\s*[^;]*transform/)
+
+  // DOM transform animations must use backwards fill-mode (never forwards/both) so transform returns to none on finish.
+  assert.match(motionCss, /\.trada-content-transition--animating > \*,\s*\n\s*\.trada-route-loading\s*\{[^}]*backwards;/s)
+  assert.match(motionCss, /\.app-shell > :is\(\.main-area,\s*\.main-content\) > \.app-shell__main-viewport\s*\{[^}]*backwards;/s)
+})
