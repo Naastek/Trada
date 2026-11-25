@@ -6,7 +6,7 @@ import type { Execution,RicherActor,RicherDocument,SettlementPeriod } from './do
 import { HttpError } from './httpError.js'
 import type { PostgresRicherBusinessRepository } from './postgresBusinessRepository.js'
 import { nowIso } from './postgresDealRows.js'
-import { audit,dec,idempotencyReplay,loadDeals,loadExecutions,Queryable,recordIdempotency,requestFingerprint,required,visibleSql,withTransaction } from './postgresRepositoryHelpers.js'
+import { audit,dec,idempotencyReplay,loadDeals,loadExecutions,Queryable,recordIdempotency,requestFingerprint,required,visibleOwnerAuthUserIds,visibleSql,withTransaction } from './postgresRepositoryHelpers.js'
 import { decimalString } from './validation.js'
 
 export async function repo_listPendingDocumentCleanup(this: PostgresRicherBusinessRepository) { return (await this.pool.query<{ storage_key: string }>('select storage_key from document_cleanup_jobs order by created_at')).rows.map((row) => row.storage_key) }
@@ -27,8 +27,8 @@ export async function repo_loadSettlementPeriods(this: PostgresRicherBusinessRep
       where += ` and sp.id=$${params.length}`
     }
     if (actor.role === 'sales') {
-      params.push(actor.authUserId)
-      where += ` and td.owner_auth_user_id=$${params.length}`
+      params.push(visibleOwnerAuthUserIds(actor))
+      where += ` and td.owner_auth_user_id=any($${params.length}::text[])`
     }
     const periods = (
       await queryable.query<
@@ -139,7 +139,7 @@ export async function repo_loadSettlementPeriods(this: PostgresRicherBusinessRep
 
 export async function repo_markSettlementUnderReview(this: PostgresRicherBusinessRepository, periodId: string, actor: RicherActor) {
     return withTransaction(this.pool, async client => {
-      const params = actor.role === 'sales' ? [periodId, actor.authUserId] : [periodId]
+      const params = actor.role === 'sales' ? [periodId, visibleOwnerAuthUserIds(actor)] : [periodId]
       const candidate = (await client.query<{ deal_id: string }>(`select sp.deal_id from settlement_periods sp join trade_deals td on td.id=sp.deal_id where sp.id=$1${visibleSql(actor)}`, params)).rows[0]
       if (!candidate) throw new HttpError(404, '结算期间不存在')
       await client.query('select id from trade_deals where id=$1 for update', [candidate.deal_id])
@@ -159,7 +159,7 @@ export async function repo_confirmSettlement(this: PostgresRicherBusinessReposit
         periodId,
         lines: [...(input.lines ?? [])].sort((left, right) => left.executionId.localeCompare(right.executionId))
       })
-      const visibilityParams = actor.role === 'sales' ? [periodId, actor.authUserId] : [periodId]
+      const visibilityParams = actor.role === 'sales' ? [periodId, visibleOwnerAuthUserIds(actor)] : [periodId]
       const candidate = (await client.query<{ deal_id: string }>(`select sp.deal_id from settlement_periods sp join trade_deals td on td.id=sp.deal_id where sp.id=$1${visibleSql(actor)}`, visibilityParams)).rows[0]
       if (!candidate) throw new HttpError(404, '结算期间不存在')
       await client.query('select id from trade_deals where id=$1 for update', [candidate.deal_id])
@@ -217,7 +217,7 @@ export async function repo_confirmSettlement(this: PostgresRicherBusinessReposit
 export async function repo_reopenSettlement(this: PostgresRicherBusinessRepository, periodId: string, reason: string, actor: RicherActor) {
     return withTransaction(this.pool, async client => {
       required(reason, '重开原因', 500)
-      const params = actor.role === 'sales' ? [periodId, actor.authUserId] : [periodId]
+      const params = actor.role === 'sales' ? [periodId, visibleOwnerAuthUserIds(actor)] : [periodId]
       const candidate = (await client.query<{ deal_id: string }>(`select sp.deal_id from settlement_periods sp join trade_deals td on td.id=sp.deal_id where sp.id=$1${visibleSql(actor)}`, params)).rows[0]
       if (!candidate) throw new HttpError(404, '结算期间不存在')
       await client.query('select id from trade_deals where id=$1 for update', [candidate.deal_id])
@@ -230,7 +230,7 @@ export async function repo_reopenSettlement(this: PostgresRicherBusinessReposito
 
 export async function repo_addAdjustment(this: PostgresRicherBusinessRepository, periodId: string, input: { executionId: string; amount: string; reason: string }, actor: RicherActor) {
     return withTransaction(this.pool, async client => {
-      const params = actor.role === 'sales' ? [periodId, actor.authUserId] : [periodId]
+      const params = actor.role === 'sales' ? [periodId, visibleOwnerAuthUserIds(actor)] : [periodId]
       const candidate = (await client.query<{ deal_id: string }>(`select sp.deal_id from settlement_periods sp join trade_deals td on td.id=sp.deal_id where sp.id=$1${visibleSql(actor)}`, params)).rows[0]
       if (!candidate) throw new HttpError(404, '结算期间不存在')
       await client.query('select id from trade_deals where id=$1 for update', [candidate.deal_id])
@@ -326,11 +326,11 @@ export async function repo_assertDocumentTargetWith(this: PostgresRicherBusiness
       return
     }
     if (linkedType === 'trade_deal') {
-      const params = actor.role === 'sales' ? [linkedId, actor.authUserId] : [linkedId]
+      const params = actor.role === 'sales' ? [linkedId, visibleOwnerAuthUserIds(actor)] : [linkedId]
       if (!(await queryable.query(`select 1 from trade_deals td where td.id=$1${visibleSql(actor)} for update`, params)).rowCount) throw new HttpError(404, '文件关联对象不存在')
       return
     }
-    const visible = linkedType === 'execution' ? (await loadExecutions(queryable, actor)).filter(row => row.id === linkedId) : linkedType === 'settlement_period' ? await this.loadSettlementPeriods(queryable, actor, linkedId) : (await queryable.query(`select lc.id from legal_contracts lc join trade_deals td on td.id=lc.deal_id where lc.id=$1${actor.role === 'sales' ? ' and td.owner_auth_user_id=$2' : ''} for update of lc`, actor.role === 'sales' ? [linkedId, actor.authUserId] : [linkedId])).rows
+    const visible = linkedType === 'execution' ? (await loadExecutions(queryable, actor)).filter(row => row.id === linkedId) : linkedType === 'settlement_period' ? await this.loadSettlementPeriods(queryable, actor, linkedId) : (await queryable.query(`select lc.id from legal_contracts lc join trade_deals td on td.id=lc.deal_id where lc.id=$1${actor.role === 'sales' ? ' and td.owner_auth_user_id=any($2::text[])' : ''} for update of lc`, actor.role === 'sales' ? [linkedId, visibleOwnerAuthUserIds(actor)] : [linkedId])).rows
     if (!visible.length) throw new HttpError(404, '文件关联对象不存在')
   }
 
@@ -346,8 +346,8 @@ export async function repo_loadDocuments(this: PostgresRicherBusinessRepository,
       filter = ` and d.id=$${params.length}`
     }
     if (actor.role === 'sales') {
-      params.push(actor.authUserId)
-      filter += ` and (d.owner_auth_user_id=$${params.length} or (dl.linked_type='trade_deal' and exists(select 1 from trade_deals td where td.id=dl.linked_id and td.owner_auth_user_id=$${params.length})) or (dl.linked_type='execution' and exists(select 1 from executions e join trade_deals td on td.id=e.deal_id where e.id=dl.linked_id and td.owner_auth_user_id=$${params.length})) or (dl.linked_type='settlement_period' and exists(select 1 from settlement_periods sp join trade_deals td on td.id=sp.deal_id where sp.id=dl.linked_id and td.owner_auth_user_id=$${params.length})) or (dl.linked_type='legal_contract' and exists(select 1 from legal_contracts lc join trade_deals td on td.id=lc.deal_id where lc.id=dl.linked_id and td.owner_auth_user_id=$${params.length})))`
+      params.push(visibleOwnerAuthUserIds(actor))
+      filter += ` and (d.owner_auth_user_id=any($${params.length}::text[]) or (dl.linked_type='trade_deal' and exists(select 1 from trade_deals td where td.id=dl.linked_id and td.owner_auth_user_id=any($${params.length}::text[]))) or (dl.linked_type='execution' and exists(select 1 from executions e join trade_deals td on td.id=e.deal_id where e.id=dl.linked_id and td.owner_auth_user_id=any($${params.length}::text[]))) or (dl.linked_type='settlement_period' and exists(select 1 from settlement_periods sp join trade_deals td on td.id=sp.deal_id where sp.id=dl.linked_id and td.owner_auth_user_id=any($${params.length}::text[]))) or (dl.linked_type='legal_contract' and exists(select 1 from legal_contracts lc join trade_deals td on td.id=lc.deal_id where lc.id=dl.linked_id and td.owner_auth_user_id=any($${params.length}::text[]))))`
     }
     const rows = (
       await this.pool.query<

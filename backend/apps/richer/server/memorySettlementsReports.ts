@@ -166,9 +166,11 @@ export async function repo_listDocuments(this: MemoryRicherBusinessRepository, a
 export async function repo_getDocument(this: MemoryRicherBusinessRepository, id: string, actor: RicherActor) {
     const document = this.documents.get(id)
     if (!document) return null
-    if (isGlobalReader(actor) || document.ownerAuthUserId === actor.authUserId) return document
+    const visibleOwners = new Set([actor.authUserId, ...(actor.subordinateAuthUserIds ?? [])])
+    if (isGlobalReader(actor) || visibleOwners.has(document.ownerAuthUserId)) return document
     const dealId = document.linkedType === 'trade_deal' ? document.linkedId : document.linkedType === 'execution' ? this.executions.get(document.linkedId)?.dealId : document.linkedType === 'settlement_period' ? this.settlements.get(document.linkedId)?.dealId : document.linkedType === 'legal_contract' ? this.legalContracts.get(document.linkedId)?.dealId : undefined
-    return dealId && this.deals.get(dealId)?.ownerAuthUserId === actor.authUserId ? document : null
+    const dealOwner = dealId ? this.deals.get(dealId)?.ownerAuthUserId : undefined
+    return dealOwner && visibleOwners.has(dealOwner) ? document : null
   }
 
 export async function repo_contributionSourceData(this: MemoryRicherBusinessRepository, actor: RicherActor): Promise<ContributionSourceData> {

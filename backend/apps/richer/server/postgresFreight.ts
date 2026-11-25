@@ -6,10 +6,10 @@ import type { Currency,FreightOrder,RicherActor } from './domain.js'
 import { HttpError } from './httpError.js'
 import type { PostgresRicherBusinessRepository } from './postgresBusinessRepository.js'
 import { nowIso } from './postgresDealRows.js'
-import { audit,businessProfitSnapshot,dec,effectiveContractUnitPrice,folioReferencesByOwner,idempotencyReplay,insertSnapshot,loadContracts,loadDeals,loadExecutions,Queryable,recordIdempotency,replaceFolioReferences,requestFingerprint,required,withTransaction } from './postgresRepositoryHelpers.js'
+import { audit,businessProfitSnapshot,dec,effectiveContractUnitPrice,folioReferencesByOwner,idempotencyReplay,insertSnapshot,loadContracts,loadDeals,loadExecutions,Queryable,recordIdempotency,replaceFolioReferences,requestFingerprint,required,visibleOwnerAuthUserIds,withTransaction } from './postgresRepositoryHelpers.js'
 
 export async function repo_listFreight(this: PostgresRicherBusinessRepository, actor: RicherActor) {
-    const params = actor.role === 'sales' ? [actor.authUserId] : []
+    const params = actor.role === 'sales' ? [visibleOwnerAuthUserIds(actor)] : []
     const rows = (
       await this.pool.query<
         QueryResultRow & {
@@ -21,12 +21,12 @@ export async function repo_listFreight(this: PostgresRicherBusinessRepository, a
           status: 'allocated'
           created_at: Date
         }
-      >(`select distinct fo.* from freight_orders fo join freight_allocations fa on fa.freight_order_id=fo.id join executions e on e.id=fa.execution_id join trade_deals td on td.id=e.deal_id where true${actor.role === 'sales' ? ' and td.owner_auth_user_id=$1' : ''} order by fo.created_at desc`, params)
+      >(`select distinct fo.* from freight_orders fo join freight_allocations fa on fa.freight_order_id=fo.id join executions e on e.id=fa.execution_id join trade_deals td on td.id=e.deal_id where true${actor.role === 'sales' ? ' and td.owner_auth_user_id=any($1::text[])' : ''} order by fo.created_at desc`, params)
     ).rows
     if (!rows.length) return []
     const folioReferences = await folioReferencesByOwner(this.pool, 'freight_order', rows.map(row => row.id))
     const allocationParams: unknown[] = [rows.map(row => row.id)]
-    const allocationScope = actor.role === 'sales' ? (allocationParams.push(actor.authUserId), ' and td.owner_auth_user_id=$2') : ''
+    const allocationScope = actor.role === 'sales' ? (allocationParams.push(visibleOwnerAuthUserIds(actor)), ' and td.owner_auth_user_id=any($2::text[])') : ''
     const allocations = (
       await this.pool.query<
         QueryResultRow & {
@@ -77,8 +77,8 @@ export async function repo_createFreight(this: PostgresRicherBusinessRepository,
       const params: unknown[] = [ids]
       let scope = ''
       if (actor.role === 'sales') {
-        params.push(actor.authUserId)
-        scope = ' and td.owner_auth_user_id=$2'
+        params.push(visibleOwnerAuthUserIds(actor))
+        scope = ' and td.owner_auth_user_id=any($2::text[])'
       }
       const candidates = (
         await client.query<
@@ -154,8 +154,8 @@ export async function repo_loadFreight(this: PostgresRicherBusinessRepository, q
       where += ` and fo.id=$${params.length}`
     }
     if (actor.role === 'sales') {
-      params.push(actor.authUserId)
-      where += ` and td.owner_auth_user_id=$${params.length}`
+      params.push(visibleOwnerAuthUserIds(actor))
+      where += ` and td.owner_auth_user_id=any($${params.length}::text[])`
     }
     const rows = (
       await queryable.query<
@@ -173,7 +173,7 @@ export async function repo_loadFreight(this: PostgresRicherBusinessRepository, q
     if (!rows.length) return []
     const folioReferences = await folioReferencesByOwner(queryable, 'freight_order', rows.map(row => row.id))
     const allocationParams: unknown[] = [rows.map(row => row.id)]
-    const scope = actor.role === 'sales' ? (allocationParams.push(actor.authUserId), ' and td.owner_auth_user_id=$2') : ''
+    const scope = actor.role === 'sales' ? (allocationParams.push(visibleOwnerAuthUserIds(actor)), ' and td.owner_auth_user_id=any($2::text[])') : ''
     const allocations = (
       await queryable.query<
         QueryResultRow & {

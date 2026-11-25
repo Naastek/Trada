@@ -54,6 +54,7 @@ export async function attachRicherActor(request: RicherAuthenticatedRequest, pro
     displayName: access.displayName?.trim() || profile.displayName,
     role,
     isPlatformAdmin,
+    ...(access.subordinateAccountIds?.length ? { subordinateAuthUserIds: access.subordinateAccountIds } : {}),
     permissionKeys: resolveRicherPermissionKeys(role, profile.permissionOverrides, { locked: isPlatformAdmin }),
   }
 }

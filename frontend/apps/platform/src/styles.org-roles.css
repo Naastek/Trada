@@ -1,0 +1,321 @@
+.org-role-tabs {
+  display: inline-flex;
+  gap: 8px;
+  padding: 4px;
+  border-radius: 10px;
+  background: var(--color-surface-subtle, rgba(0, 0, 0, 0.04));
+  border: 1px solid var(--color-border);
+  margin-bottom: 16px;
+}
+
+.org-role-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.org-role-toolbar-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.org-tree-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 360px;
+  gap: 16px;
+  align-items: start;
+}
+
+.org-tree-canvas-panel {
+  min-width: 0;
+}
+
+.org-root-dropzone {
+  border: 1.5px dashed var(--color-border-medium, var(--color-border));
+  border-radius: 10px;
+  padding: 10px 14px;
+  margin-bottom: 14px;
+  font-size: 13px;
+  color: var(--color-text-muted);
+  background: var(--color-surface);
+  transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
+}
+
+.org-root-dropzone.is-active {
+  border-color: var(--color-brand);
+  background: color-mix(in srgb, var(--color-brand) 8%, var(--color-surface));
+  color: var(--color-text);
+}
+
+.org-tree-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.org-tree-children {
+  list-style: none;
+  margin: 10px 0 0 26px;
+  padding: 0 0 0 18px;
+  border-left: 2px solid var(--color-border);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.org-tree-branch {
+  position: relative;
+}
+
+.org-tree-children > .org-tree-branch::before {
+  content: '';
+  position: absolute;
+  left: -18px;
+  top: 24px;
+  width: 18px;
+  border-top: 2px solid var(--color-border);
+}
+
+.org-node-card {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  cursor: pointer;
+  transition: border-color 140ms ease, box-shadow 140ms ease, background-color 140ms ease, opacity 140ms ease;
+}
+
+.org-node-card:hover {
+  border-color: var(--color-border-strong, var(--color-brand));
+}
+
+.org-node-card.is-selected {
+  border-color: var(--color-brand);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-brand) 18%, transparent);
+}
+
+.org-node-card.is-dragging {
+  opacity: 0.55;
+}
+
+.org-node-card.is-drop-target {
+  border-color: var(--color-brand);
+  background: color-mix(in srgb, var(--color-brand) 10%, var(--color-surface));
+}
+
+.org-node-card.is-drop-invalid {
+  border-color: var(--color-danger, #c62828);
+  opacity: 0.7;
+  cursor: not-allowed;
+}
+
+.org-node-card.is-search-match {
+  background: color-mix(in srgb, var(--color-brand) 7%, var(--color-surface));
+}
+
+.org-node-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+
+.org-node-grip {
+  color: var(--color-text-muted);
+  margin-top: 2px;
+  flex: none;
+  cursor: grab;
+}
+
+.org-node-info {
+  min-width: 0;
+}
+
+.org-node-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.org-node-username {
+  font-weight: 400;
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+
+.org-node-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.org-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  line-height: 1.4;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-subtle, rgba(0, 0, 0, 0.03));
+  color: var(--color-text);
+}
+
+.org-pill--role {
+  border-color: color-mix(in srgb, var(--color-brand) 40%, var(--color-border));
+  background: color-mix(in srgb, var(--color-brand) 10%, var(--color-surface));
+}
+
+.org-pill--muted {
+  color: var(--color-text-muted);
+}
+
+.org-inspector-panel {
+  position: sticky;
+  top: 16px;
+}
+
+.org-inspector-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 12px;
+  margin-top: 12px;
+  border-top: 1px solid var(--color-border);
+}
+
+.org-inspector-section:first-child {
+  padding-top: 0;
+  margin-top: 0;
+  border-top: none;
+}
+
+.org-inspector-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.role-template-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+  gap: 14px;
+}
+
+.role-template-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: 10px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+
+.role-template-card-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.role-template-card-header h3 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.role-template-card-desc {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--color-text-muted);
+}
+
+.role-template-module-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.role-template-card-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px solid var(--color-border);
+}
+
+.role-template-editor-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.role-template-module-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 10px;
+}
+
+.role-template-module-item {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+
+.role-template-module-item.is-enabled {
+  border-color: color-mix(in srgb, var(--color-brand) 55%, var(--color-border));
+  background: color-mix(in srgb, var(--color-brand) 6%, var(--color-surface));
+}
+
+.role-template-module-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-weight: 500;
+}
+
+@media (max-width: 1023px) {
+  .org-tree-workspace {
+    grid-template-columns: 1fr;
+  }
+
+  .org-inspector-panel {
+    position: static;
+  }
+
+  .org-tree-children {
+    margin-left: 14px;
+    padding-left: 12px;
+  }
+
+  .org-tree-children > .org-tree-branch::before {
+    left: -12px;
+    width: 12px;
+  }
+}

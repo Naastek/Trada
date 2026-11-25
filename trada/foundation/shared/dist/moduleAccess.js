@@ -231,6 +231,9 @@ export function createPlatformModuleAccessVerifier({ endpointBaseUrl, requestTim
                 throw new PlatformModuleAccessError(403, '只读模拟会话不可用，请退出后重试', { cause });
             }
         }
+        const subordinateAccountIds = Array.isArray(access.subordinateAccountIds)
+            ? access.subordinateAccountIds.filter((item) => typeof item === 'string' && item.trim().length > 0)
+            : undefined;
         return {
             accountId: access.accountId,
             username: access.username,
@@ -238,6 +241,7 @@ export function createPlatformModuleAccessVerifier({ endpointBaseUrl, requestTim
             roleLabel: optionalTrimmedString(access.roleLabel),
             isPlatformAdmin: access.isPlatformAdmin === true,
             moduleKey: responseModuleKey,
+            ...(subordinateAccountIds && subordinateAccountIds.length > 0 ? { subordinateAccountIds } : {}),
             permissionDebug: parsePermissionDebugContext(access.permissionDebug, responseModuleKey),
             ...(readonlyPreview ? { readonlyPreview } : {}),
         };

@@ -1,4 +1,5 @@
 import { createRepositoryPermissionDebug } from './repositoryPermissionDebug.js'
+import { createRepositoryOrgRoles } from './repositoryOrgRoles.js'
 import { TRUSTED_DEVICE_IDLE_TIMEOUT_MS } from './repositorySessionConstants.js'
 import { createRepositoryLoginThrottle } from './repositoryLoginThrottle.js'
 import { nowIso, sessionExpiresAt, idleCutoffIso, absoluteCutoffIso, createId, normalizeDisplayName, normalizeRoleLabel, toAccount, toModuleGrant, profileSyncSnapshot, profileSyncSnapshotsEqual, moduleGrantsEqual, toAuditLog, toLoginRecord, passwordMatchesAccount, type AccountRow, type ProfileSyncTargetRow, type ModuleGrantRow, type AuditLogRow } from './repositoryMapping.js'
@@ -44,7 +45,16 @@ export type {
   InitialAdminBootstrapResult,
   PlatformRepository,
   CreateRepositoryOptions,
+  PlatformRoleTemplate,
+  RoleTemplateModuleRoleMap,
+  SaveRoleTemplateInput,
 } from './repositoryModels.js'
+
+export {
+  DuplicateRoleTemplateNameError,
+  RoleTemplateNotFoundError,
+  InvalidReportingHierarchyError,
+} from './repositoryOrgRoles.js'
 
 export { PLATFORM_SESSION_IDLE_TIMEOUT_MS, PLATFORM_SESSION_ABSOLUTE_TIMEOUT_MS } from './repositorySessionConstants.js'
 
@@ -207,6 +217,8 @@ export function createRepository(options: CreateRepositoryOptions): PlatformRepo
       status: input.status ?? 'active',
       isPlatformAdmin: input.isPlatformAdmin ?? false,
       mustChangePassword: input.mustChangePassword ?? false,
+      managerAccountId: null,
+      roleTemplateId: null,
       createdAt,
       updatedAt: createdAt,
     }
@@ -825,6 +837,12 @@ export function createRepository(options: CreateRepositoryOptions): PlatformRepo
         return grant
       })
     },
+    ...createRepositoryOrgRoles({
+      db,
+      runImmediateTransaction,
+      getAccountById,
+      insertAuditLog,
+    }),
   }
 
   const guardedMethods = new Map<PropertyKey, (...args: unknown[]) => unknown>()

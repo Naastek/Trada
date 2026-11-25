@@ -22,8 +22,34 @@ export interface PlatformAccount {
   status: PlatformAccountStatus
   isPlatformAdmin: boolean
   mustChangePassword: boolean
+  managerAccountId: string | null
+  roleTemplateId: string | null
   createdAt: string
   updatedAt: string
+}
+
+export type RoleTemplateModuleRoleMap = {
+  formdesk?: 'admin' | 'user'
+  stoka?: 'admin' | 'planner' | 'sales_assistant' | 'key_account' | 'upstream_china' | 'upstream_singapore' | 'dashboard_viewer'
+  seal?: 'admin' | 'operator'
+  richer?: 'admin' | 'finance' | 'sales'
+}
+
+export interface PlatformRoleTemplate {
+  id: string
+  name: string
+  description: string
+  moduleKeys: ModuleKey[]
+  moduleRoles: RoleTemplateModuleRoleMap
+  createdAt: string
+  updatedAt: string
+}
+
+export interface SaveRoleTemplateInput {
+  name: string
+  description?: string
+  moduleKeys: ModuleKey[]
+  moduleRoles: RoleTemplateModuleRoleMap
 }
 
 export interface ProfileSyncSnapshot {
@@ -83,6 +109,8 @@ export interface PublicPlatformAccount {
   status: PlatformAccountStatus
   isPlatformAdmin: boolean
   mustChangePassword: boolean
+  managerAccountId: string | null
+  roleTemplateId: string | null
   createdAt: string
   updatedAt: string
 }
@@ -192,6 +220,14 @@ export interface PlatformRepository {
     expected: ModuleGrantSyncExpectation,
     audit: AuditLogInput,
   ): ModuleGrant
+  listRoleTemplates(): PlatformRoleTemplate[]
+  getRoleTemplateById(id: string): PlatformRoleTemplate | null
+  createRoleTemplateWithAudit(input: SaveRoleTemplateInput, audit: Omit<AuditLogInput, 'targetAccountId'>): PlatformRoleTemplate
+  updateRoleTemplateWithAudit(id: string, input: SaveRoleTemplateInput, audit: Omit<AuditLogInput, 'targetAccountId'>): PlatformRoleTemplate
+  deleteRoleTemplateWithAudit(id: string, audit: Omit<AuditLogInput, 'targetAccountId'>): void
+  setAccountManagerWithAudit(accountId: string, managerAccountId: string | null, audit: AuditLogInput): PlatformAccount
+  setAccountRoleTemplateWithAudit(accountId: string, roleTemplateId: string | null, audit: AuditLogInput): PlatformAccount
+  listSubordinateAccountIds(managerAccountId: string): string[]
 }
 
 export interface CreateRepositoryOptions {

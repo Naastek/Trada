@@ -20,7 +20,8 @@ export function registerInternalRoutes(app: express.Express, ctx: AppContext) {
       // No profile creation or grant expansion while simulating a user.
       repository.recordAuditLog({ actorAccountId: account.id, targetAccountId: target.id,
         action: 'verify_readonly_preview', moduleKey, detail: { previewId: preview.id } })
-      const result = platformModuleAccessResponse(target, grant, moduleKey)
+      const subordinateIds = repository.listSubordinateAccountIds(target.id)
+      const result = platformModuleAccessResponse(target, grant, moduleKey, undefined, subordinateIds)
       result.access.readonlyPreview = preview
       response.set('Cache-Control', 'no-store').json(result)
       return
@@ -38,7 +39,8 @@ export function registerInternalRoutes(app: express.Express, ctx: AppContext) {
       await ensureModuleProfile(moduleKey, moduleAdminClient, account, account)
     }
 
-    response.json(platformModuleAccessResponse(account, grant, moduleKey))
+    const subordinateIds = repository.listSubordinateAccountIds(account.id)
+    response.json(platformModuleAccessResponse(account, grant, moduleKey, undefined, subordinateIds))
   })
 
   app.get('/internal/passauth/module-users/:moduleKey', (request, response) => {

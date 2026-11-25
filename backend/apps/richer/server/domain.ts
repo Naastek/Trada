@@ -8,6 +8,7 @@ export type RicherActor = {
   displayName: string
   role: RicherRole
   isPlatformAdmin: boolean
+  subordinateAuthUserIds?: string[]
   permissionKeys?: RicherPermissionKey[]
 }
 
@@ -900,3 +901,15 @@ export type EstimatedPeakCashOccupation = {
 export function canManageMasterData(actor: RicherActor) { return hasRicherPermission(actor, 'master_data.manage') }
 export function canSettle(actor: RicherActor) { return hasRicherPermission(actor, 'settlements.manage') }
 export function isGlobalReader(actor: RicherActor) { return actor.role === 'admin' || actor.role === 'finance' }
+export function visibleOwnerAuthUserIds(actor: RicherActor): string[] {
+  const seen = new Set<string>([actor.authUserId])
+  for (const id of actor.subordinateAuthUserIds ?? []) {
+    if (id) seen.add(id)
+  }
+  return [...seen]
+}
+export function isOwnerVisibleToActor(ownerAuthUserId: string, actor: RicherActor): boolean {
+  if (isGlobalReader(actor)) return true
+  if (ownerAuthUserId === actor.authUserId) return true
+  return (actor.subordinateAuthUserIds ?? []).includes(ownerAuthUserId)
+}

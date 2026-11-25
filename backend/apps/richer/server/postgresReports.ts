@@ -4,7 +4,7 @@ import type { AuditEvent,Category,ContributionFilters,ContributionReport,CreateV
 import { HttpError } from './httpError.js'
 import { PostgresRicherBusinessRepository } from './postgresBusinessRepository.js'
 import { nowIso } from './postgresDealRows.js'
-import { audit,loadContracts,loadDeals,loadExecutions,loadOtherCosts,Queryable,requestFingerprint,required,visibleSql,withTransaction } from './postgresRepositoryHelpers.js'
+import { audit,loadContracts,loadDeals,loadExecutions,loadOtherCosts,Queryable,requestFingerprint,required,visibleOwnerAuthUserIds,visibleSql,withTransaction } from './postgresRepositoryHelpers.js'
 import { buildContributionReport,buildVerifiedProfitReview,prepareVerifiedProfitComponents,type ContributionSourceData } from './verifiedProfit.js'
 
 export async function repo_loadVerifiedProfitDeclarations(this: PostgresRicherBusinessRepository, queryable: Queryable, actor: RicherActor, filters: { dealId?: string; month?: string; currency?: Currency } = {}) {
@@ -13,7 +13,7 @@ export async function repo_loadVerifiedProfitDeclarations(this: PostgresRicherBu
     if (filters.dealId) { params.push(filters.dealId); where += ` and vpd.deal_id=$${params.length}` }
     if (filters.month) { params.push(`${filters.month}-01`); where += ` and vpd.month=$${params.length}::date` }
     if (filters.currency) { params.push(filters.currency); where += ` and vpd.currency=$${params.length}` }
-    if (actor.role === 'sales') { params.push(actor.authUserId); where += ` and td.owner_auth_user_id=$${params.length}` }
+    if (actor.role === 'sales') { params.push(visibleOwnerAuthUserIds(actor)); where += ` and td.owner_auth_user_id=any($${params.length}::text[])` }
     const rows = (await queryable.query<QueryResultRow & {
       id: string; deal_id: string; month: string; currency: Currency; revision: number; components: VerifiedProfitDeclaration['components']; reason: string; evidence_document_ids: unknown; created_by_auth_user_id: string; idempotency_key: string; input_hash: string; created_at: Date
     }>(`select vpd.* from verified_profit_declarations vpd join trade_deals td on td.id=vpd.deal_id ${where} order by vpd.month desc,vpd.revision desc`, params)).rows
@@ -72,7 +72,7 @@ export async function repo_createVerifiedProfitDeclaration(this: PostgresRicherB
     const fingerprint = requestFingerprint({ dealId, ...input, evidenceDocumentIds })
     return withTransaction(this.pool, async client => {
       const scoped = new PostgresRicherBusinessRepository(client)
-      const visibleParams = actor.role === 'sales' ? [dealId, actor.authUserId] : [dealId]
+      const visibleParams = actor.role === 'sales' ? [dealId, visibleOwnerAuthUserIds(actor)] : [dealId]
       const lockedDeal = (await client.query<{ id: string; status: TradeDeal['status'] }>(`select td.id,td.status from trade_deals td where td.id=$1${visibleSql(actor)} for update`, visibleParams)).rows[0]
       if (!lockedDeal) throw new HttpError(404, '业务不存在')
       if (lockedDeal.status !== 'active') throw new HttpError(409, '只有进行中的业务可以新增已核实利润声明')

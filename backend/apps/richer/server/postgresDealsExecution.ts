@@ -6,7 +6,7 @@ import type { BusinessPortfolio,LegalContract,RicherActor,TradeDeal } from './do
 import { HttpError } from './httpError.js'
 import type { PostgresRicherBusinessRepository } from './postgresBusinessRepository.js'
 import { type DealRow } from './postgresDealRows.js'
-import { assertFolioReferenceSources,audit,dec,loadDeals,loadExecutions,Queryable,replaceFolioReferences,required,validDate,visibleSql,withTransaction } from './postgresRepositoryHelpers.js'
+import { assertFolioReferenceSources,audit,dec,loadDeals,loadExecutions,Queryable,replaceFolioReferences,required,validDate,visibleOwnerAuthUserIds,visibleSql,withTransaction } from './postgresRepositoryHelpers.js'
 
 export async function repo_listDeals(this: PostgresRicherBusinessRepository, actor: RicherActor) {
     return loadDeals(this.pool, actor)
@@ -133,7 +133,7 @@ export async function repo_createDeal(this: PostgresRicherBusinessRepository, in
 
 export async function repo_updateDeal(this: PostgresRicherBusinessRepository, id: string, input: UpdateTradeDealInput, actor: RicherActor) {
     return withTransaction(this.pool, async client => {
-      const params = actor.role === 'sales' ? [id, actor.authUserId] : [id]
+      const params = actor.role === 'sales' ? [id, visibleOwnerAuthUserIds(actor)] : [id]
       const deal = (await client.query<DealRow>(`select td.*,c.name category,p.name product_name,cg.name customer_group_name,bp.name business_portfolio_name,customer.name customer_name from trade_deals td join categories c on c.id=td.category_id left join products p on p.id=td.product_id left join customer_groups cg on cg.id=td.customer_group_id left join business_portfolios bp on bp.id=td.business_portfolio_id left join parties customer on customer.id=td.customer_party_id where td.id=$1${visibleSql(actor)} for update of td`, params)).rows[0]
       if (!deal) throw new HttpError(404, '业务不存在')
       if (deal.status !== 'active') throw new HttpError(409, '只有进行中的业务可以编辑')
@@ -194,7 +194,7 @@ export async function repo_updateDeal(this: PostgresRicherBusinessRepository, id
 
 export async function repo_deleteDeal(this: PostgresRicherBusinessRepository, id: string, actor: RicherActor) {
     await withTransaction(this.pool, async client => {
-      const params = actor.role === 'sales' ? [id, actor.authUserId] : [id]
+      const params = actor.role === 'sales' ? [id, visibleOwnerAuthUserIds(actor)] : [id]
       const deal = (await client.query<{ status: TradeDeal['status'] }>(`select status from trade_deals td where id=$1${visibleSql(actor)} for update`, params)).rows[0]
       if (!deal) throw new HttpError(404, '业务不存在')
       if (deal.status !== 'active') throw new HttpError(409, '只有进行中的空业务可以删除')
@@ -215,7 +215,7 @@ export async function repo_deleteDeal(this: PostgresRicherBusinessRepository, id
 
 export async function repo_archiveDeal(this: PostgresRicherBusinessRepository, id: string, actor: RicherActor) {
     return withTransaction(this.pool, async client => {
-      const params = actor.role === 'sales' ? [id, actor.authUserId] : [id]
+      const params = actor.role === 'sales' ? [id, visibleOwnerAuthUserIds(actor)] : [id]
       const deal = (await client.query<{ status: TradeDeal['status'] }>(`select status from trade_deals td where id=$1${visibleSql(actor)} for update`, params)).rows[0]
       if (!deal) throw new HttpError(404, '业务不存在')
       if (deal.status !== 'active') throw new HttpError(409, '只有进行中的业务可以归档')

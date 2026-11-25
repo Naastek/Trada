@@ -5,7 +5,7 @@ import type { BusinessPortfolio,CustomerGroup,CustomerTitle,OwnEntity,Party,Prod
 import { HttpError } from './httpError.js'
 import type { PostgresRicherBusinessRepository } from './postgresBusinessRepository.js'
 import { nowIso } from './postgresDealRows.js'
-import { audit,MasterDataRow,ownEntityFrom,partyFrom,partyQuery,PartyRow,productFrom,requireActiveCategory,required,withTransaction } from './postgresRepositoryHelpers.js'
+import { audit,MasterDataRow,ownEntityFrom,partyFrom,partyQuery,PartyRow,productFrom,requireActiveCategory,required,visibleOwnerAuthUserIds,withTransaction } from './postgresRepositoryHelpers.js'
 import { nextProductCode } from './productCode.js'
 
 export async function repo_listParties(this: PostgresRicherBusinessRepository) {
@@ -65,10 +65,10 @@ export async function repo_deleteCustomerGroup(this: PostgresRicherBusinessRepos
   }
 
 export async function repo_listBusinessPortfolios(this: PostgresRicherBusinessRepository, actor: RicherActor) {
-    const scope = actor.role === 'sales' ? ' and td.owner_auth_user_id=$1' : ''
-    const visibility = actor.role === 'sales' ? `where exists(select 1 from trade_deals visible_td where visible_td.business_portfolio_id=bp.id and visible_td.owner_auth_user_id=$1)
-       or (bp.created_by_auth_user_id=$1 and not exists(select 1 from trade_deals any_td where any_td.business_portfolio_id=bp.id))` : ''
-    const params = actor.role === 'sales' ? [actor.authUserId] : []
+    const scope = actor.role === 'sales' ? ' and td.owner_auth_user_id=any($1::text[])' : ''
+    const visibility = actor.role === 'sales' ? `where exists(select 1 from trade_deals visible_td where visible_td.business_portfolio_id=bp.id and visible_td.owner_auth_user_id=any($1::text[]))
+       or (bp.created_by_auth_user_id=any($1::text[]) and not exists(select 1 from trade_deals any_td where any_td.business_portfolio_id=bp.id))` : ''
+    const params = actor.role === 'sales' ? [visibleOwnerAuthUserIds(actor)] : []
     const rows = (await this.pool.query<QueryResultRow & {
       id: string; customer_group_id: string; customer_group_name: string; name: string; status: BusinessPortfolio['status']; created_by_auth_user_id: string; deal_count: number; active_deal_count: number; created_at: Date; updated_at: Date
     }>(`select bp.*,cg.name customer_group_name,count(td.id)::int deal_count,count(td.id) filter(where td.status='active')::int active_deal_count

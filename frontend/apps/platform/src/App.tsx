@@ -6,6 +6,7 @@ import {
   Home,
   Link2,
   LogOut,
+  Network,
   Search,
   Users,
 } from 'lucide-react'
@@ -33,12 +34,13 @@ import { PASSAUTH_TOAST_EVENT } from './components/toastEvents'
 import { IdManager, PASSAUTH_DETAIL_NAVIGATION_EVENT } from './routes/IdManager'
 import { pushPassAuthViewHistory } from './routes/passAuthHistory'
 import { Login } from './routes/Login'
+import { OrgRoleManager } from './routes/OrgRoleManager'
 import { PermissionDebug } from './routes/PermissionDebug'
 import { FeishuIntegration } from './routes/FeishuIntegration'
 import { isPassAuthNextPath, isTradaRootNextPath, loginDestinationIsAvailable, loginDestinationLaunchUrl, safeNextPath } from './routes/loginNextPath'
 
-type PassAuthView = 'account' | 'permissions' | 'permission-debug' | 'feishu'
-const PASSAUTH_VIEWS: PassAuthView[] = ['account', 'permissions', 'permission-debug', 'feishu']
+type PassAuthView = 'account' | 'permissions' | 'org' | 'permission-debug' | 'feishu'
+const PASSAUTH_VIEWS: PassAuthView[] = ['account', 'permissions', 'org', 'permission-debug', 'feishu']
 
 function initialPassAuthView(): PassAuthView {
   return readAllowedSearchParam('view', PASSAUTH_VIEWS) ?? 'account'
@@ -198,7 +200,7 @@ function PassAuthWorkspace({
   const feishuLeaveGuardRef = useRef<(() => Promise<boolean>) | null>(null)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
-  const activeViewLabel = view === 'permissions' ? '用户与权限' : view === 'permission-debug' ? '权限检查' : view === 'feishu' ? '飞书集成' : '我的账号'
+  const activeViewLabel = view === 'permissions' ? '用户与权限' : view === 'org' ? '角色与组织' : view === 'permission-debug' ? '权限检查' : view === 'feishu' ? '飞书集成' : '我的账号'
 
   useEffect(() => {
     if (!account.isPlatformAdmin && view !== 'account' && view !== 'feishu') {
@@ -308,6 +310,14 @@ function PassAuthWorkspace({
                   <span>用户与权限</span>
                 </button>
                 <button
+                  className={view === 'org' ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'}
+                  onClick={() => changeView('org')}
+                  type="button"
+                >
+                  <Network aria-hidden="true" size={16} />
+                  <span>角色与组织</span>
+                </button>
+                <button
                   className={
                     view === 'permission-debug' ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'
                   }
@@ -345,6 +355,14 @@ function PassAuthWorkspace({
                 <span className="passauth-nav-label">用户与权限</span>
               </button>
               <button
+                className={`nav-item passauth-nav-item ${view === 'org' ? 'nav-item--active' : ''}`}
+                type="button"
+                onClick={() => changeView('org')}
+              >
+                <Network aria-hidden="true" size={16} />
+                <span className="passauth-nav-label">角色与组织</span>
+              </button>
+              <button
                 className={`nav-item passauth-nav-item ${view === 'permission-debug' ? 'nav-item--active' : ''}`}
                 type="button"
                 onClick={() => changeView('permission-debug')}
@@ -379,6 +397,17 @@ function PassAuthWorkspace({
       <ContentRefreshTransition preserveScroll={false} transitionKey={view}>
         {view === 'permissions' && account.isPlatformAdmin ? (
           <IdManager currentAccount={account} onCurrentAccountChange={onAccountChange} onRegisterLeaveGuard={(guard) => { detailLeaveGuardRef.current = guard }} />
+        ) : view === 'org' && account.isPlatformAdmin ? (
+          <OrgRoleManager
+            onOpenAccountPermissions={(accountId) => {
+              const url = new URL(window.location.href)
+              url.searchParams.set('view', 'permissions')
+              url.searchParams.set('account', accountId)
+              url.searchParams.set('section', 'business')
+              pushPassAuthViewHistory(url)
+              setView('permissions')
+            }}
+          />
         ) : view === 'permission-debug' && account.isPlatformAdmin ? (
           <PermissionDebug currentAccount={account} />
         ) : view === 'feishu' ? (

@@ -14,11 +14,11 @@ manifest 中全部运行应用（包括 Folio、Buttercheck、Label）与 platfo
 
 | 应用 | 普通账号可配置的业务角色 | 数据与管理边界 |
 | --- | --- | --- |
-| PassAuth | 普通账号 / 平台管理员（账号类型） | 共享账号、会话、App 开通；不持久化业务角色 |
+| PassAuth | 普通账号 / 平台管理员（账号类型）；跨软件岗位模板与汇报关系 | 共享账号、会话、App 开通、跨软件岗位模板定义与直属上级汇报树；不持久化单人业务权限副本 |
 | FormDesk | 管理员 / 普通用户 | 客户授权与可访问资料范围；产品常用和个人显示偏好不授予权限；本人签名留在 FormDesk |
 | Stoka | 管理员 / 计划员 / 销售助理 / KA / 库存更新员 / 船期计划员 / 总览看板 | 功能权限与客户范围；默认客户只是筛选偏好 |
 | Seal | 管理员 / 用印员 | 本地启停、功能权限、用印记录归属和资产授权 |
-| Richer | 管理员 / 财务 / 业务员 | 业务员只看本人业务；财务/管理员看全局；治理权限仍仅管理员 |
+| Richer | 管理员 / 财务 / 业务员 | 业务员看本人及组织树下属业务与合同；财务/管理员看全局；治理权限仍仅管理员 |
 | Expenses | 无独立业务角色 | 普通账号使用本人报销；平台管理员另可维护共享规则 |
 | Calculator | 无独立业务角色 | 所有账号（含平台管理员）只管理本人测算记录 |
 | Folio | 无独立业务角色 | 显式 Folio grant 控制进入与资料维护；来源投影冲突限平台管理员；只读模式仍限制主档写入 |
@@ -46,6 +46,7 @@ manifest 中全部运行应用（包括 Folio、Buttercheck、Label）与 platfo
 - 必要的账号创建/更新时间
 - 本人的四值主题偏好及并发版本（`shared_accounts.theme_preference` / `theme_revision`），仅由有效本人会话的 `/api/auth/preferences/theme` 读写；不含业务数据、权限或任意样式。浏览器使用 PassAuth 规范代理路径，以可信账号 ID 校验会话，以服务端版本进行条件更新；模拟会话拒绝读写，账号管理 DTO 不暴露这两列。
 - 模块访问授权，例如账号是否可以打开 FormDesk、Stoka、Seal、Expenses、Richer 或 Calculator
+- 跨软件岗位模板定义（`platform_role_templates`）及账号关联的 `role_template_id`、直属上级 `manager_account_id`；分配岗位模板时通过模块内部管理 API 实时同步各软件角色，仍支持按人微调且不替代模块本地权限持久化；平台管理员始终保持全模块管理员权限不受普通岗位模板降级；`/internal/passauth/module-access/:moduleKey` 返回该账号在组织树下的递归下属 `subordinateAccountIds`，供 Richer 等支持按负责人隔离的业务模块放行上级查看下属业务与合同
 - 登录失败限流桶；键只保存不可逆摘要，不保存用户提交的密码
 
 `authUserId` 是全部 Trada 应用之间唯一稳定的身份桥。账号擦除范围仅包含当前应用及其明确归属的数据。

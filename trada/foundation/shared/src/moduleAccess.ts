@@ -22,6 +22,7 @@ export interface PlatformModuleAccess {
   roleLabel?: string
   isPlatformAdmin?: boolean
   moduleKey: ModuleKey
+  subordinateAccountIds?: string[]
   permissionDebug?: PermissionDebugContext
   readonlyPreview?: ReadOnlyPreviewContext
 }
@@ -370,6 +371,10 @@ export function createPlatformModuleAccessVerifier({
       }
     }
 
+    const subordinateAccountIds = Array.isArray(access.subordinateAccountIds)
+      ? access.subordinateAccountIds.filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+      : undefined
+
     return {
       accountId: access.accountId,
       username: access.username,
@@ -377,6 +382,7 @@ export function createPlatformModuleAccessVerifier({
       roleLabel: optionalTrimmedString(access.roleLabel),
       isPlatformAdmin: access.isPlatformAdmin === true,
       moduleKey: responseModuleKey,
+      ...(subordinateAccountIds && subordinateAccountIds.length > 0 ? { subordinateAccountIds } : {}),
       permissionDebug: parsePermissionDebugContext(access.permissionDebug, responseModuleKey),
       ...(readonlyPreview ? { readonlyPreview } : {}),
     }

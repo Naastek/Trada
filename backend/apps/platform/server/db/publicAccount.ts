@@ -10,6 +10,8 @@ export function toPublicAccount(account: PlatformAccount): PublicPlatformAccount
     status: account.status,
     isPlatformAdmin: account.isPlatformAdmin,
     mustChangePassword: account.mustChangePassword,
+    managerAccountId: account.managerAccountId,
+    roleTemplateId: account.roleTemplateId,
     createdAt: account.createdAt,
     updatedAt: account.updatedAt,
   }

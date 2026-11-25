@@ -17,6 +17,7 @@ export interface PlatformModuleAccess {
     roleLabel?: string;
     isPlatformAdmin?: boolean;
     moduleKey: ModuleKey;
+    subordinateAccountIds?: string[];
     permissionDebug?: PermissionDebugContext;
     readonlyPreview?: ReadOnlyPreviewContext;
 }

@@ -5,7 +5,9 @@ import pg,{ type Pool,type PoolClient,type QueryResultRow } from 'pg'
 
 import type { ExecutionBasisInput } from './businessRepository.js'
 
-import type { ContractAmountItem,ContractLegalEvent,ContractLink,Currency,Execution,ExecutionBasis,FolioReferenceSnapshot,LegalContract,OtherCostEntry,OtherCostItem,OwnEntity,Party,PriceInterval,Product,ReportingFilters,RicherActor } from './domain.js'
+import { visibleOwnerAuthUserIds, type ContractAmountItem, type ContractLegalEvent, type ContractLink, type Currency, type Execution, type ExecutionBasis, type FolioReferenceSnapshot, type LegalContract, type OtherCostEntry, type OtherCostItem, type OwnEntity, type Party, type PriceInterval, type Product, type ReportingFilters, type RicherActor } from './domain.js'
+
+export { visibleOwnerAuthUserIds }
 
 import { deriveContractLifecycle } from './contractLifecycle.js'
 
@@ -134,7 +136,7 @@ export const dec = (value: string, field: string, positive = false, scale = 6) =
   }
 }
 
-export const visibleSql = (actor: RicherActor, alias = 'td') => (actor.role === 'sales' ? ` and ${alias}.owner_auth_user_id = $2` : '')
+export const visibleSql = (actor: RicherActor, alias = 'td') => (actor.role === 'sales' ? ` and ${alias}.owner_auth_user_id = any($2::text[])` : '')
 
 export const auditReason = 'Richer business operation'
 
@@ -480,8 +482,8 @@ export async function loadContracts(queryable: Queryable, actor: RicherActor, id
     where += ` and lc.deal_id=$${params.length}`
   }
   if (actor.role === 'sales') {
-    params.push(actor.authUserId)
-    where += ` and td.owner_auth_user_id=$${params.length}`
+    params.push(visibleOwnerAuthUserIds(actor))
+    where += ` and td.owner_auth_user_id=any($${params.length}::text[])`
   }
   const rows = (await queryable.query<ContractRow>(`select lc.* from legal_contracts lc join trade_deals td on td.id=lc.deal_id ${where} order by lc.updated_at desc,lc.created_at desc`, params)).rows
   if (!rows.length) return []
@@ -621,8 +623,8 @@ export async function loadContractLinks(queryable: Queryable, actor: RicherActor
     where += ` and cl.deal_id=$${params.length}`
   }
   if (actor.role === 'sales') {
-    params.push(actor.authUserId)
-    where += ` and td.owner_auth_user_id=$${params.length}`
+    params.push(visibleOwnerAuthUserIds(actor))
+    where += ` and td.owner_auth_user_id=any($${params.length}::text[])`
   }
   const rows = (await queryable.query<QueryResultRow & {
     id: string
@@ -662,7 +664,10 @@ export async function loadOtherCosts(queryable: Queryable, actor: RicherActor, f
   if (filters.dealId) add('cl.deal_id', filters.dealId)
   if (filters.contractLinkId) add('oci.contract_link_id', filters.contractLinkId)
   if (filters.id) add('oci.id', filters.id)
-  if (actor.role === 'sales') add('td.owner_auth_user_id', actor.authUserId)
+  if (actor.role === 'sales') {
+    params.push(visibleOwnerAuthUserIds(actor))
+    where += ` and td.owner_auth_user_id=any($${params.length}::text[])`
+  }
   const items = (await queryable.query<OtherCostItemRow>(`select oci.*,cl.deal_id,cl.purchase_contract_id,cl.sale_contract_id from other_cost_items oci join contract_links cl on cl.id=oci.contract_link_id join trade_deals td on td.id=cl.deal_id ${where} order by oci.created_at desc,oci.id`, params)).rows
   if (!items.length) return []
   const entries = (await queryable.query<OtherCostEntryRow>('select * from other_cost_entries where cost_item_id=any($1::text[]) order by created_at,id', [items.map(item => item.id)])).rows
@@ -683,8 +688,8 @@ export async function loadDeals(queryable: Queryable, actor: RicherActor, id?: s
   const params: unknown[] = id ? [id] : []
   let where = id ? ' where td.id=$1' : ' where true'
   if (actor.role === 'sales') {
-    params.push(actor.authUserId)
-    where += ` and td.owner_auth_user_id=$${params.length}`
+    params.push(visibleOwnerAuthUserIds(actor))
+    where += ` and td.owner_auth_user_id=any($${params.length}::text[])`
   }
   const deals = (await queryable.query<DealRow>(`select td.*,c.name category,p.name product_name,cg.name customer_group_name,bp.name business_portfolio_name,customer.name customer_name from trade_deals td join categories c on c.id=td.category_id left join products p on p.id=td.product_id left join customer_groups cg on cg.id=td.customer_group_id left join business_portfolios bp on bp.id=td.business_portfolio_id left join parties customer on customer.id=td.customer_party_id${where} order by td.created_at desc`, params)).rows
   if (deals.length === 0) return []
@@ -727,8 +732,8 @@ export async function loadExecutions(queryable: Queryable, actor: RicherActor, d
     where += ` and e.deal_id=$${params.length}`
   }
   if (actor.role === 'sales') {
-    params.push(actor.authUserId)
-    where += ` and td.owner_auth_user_id=$${params.length}`
+    params.push(visibleOwnerAuthUserIds(actor))
+    where += ` and td.owner_auth_user_id=any($${params.length}::text[])`
   }
   const rows = (
     await queryable.query<ExecutionRow>(

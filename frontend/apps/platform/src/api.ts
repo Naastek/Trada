@@ -12,8 +12,50 @@ export interface PublicAccount {
   status: AccountStatus
   isPlatformAdmin: boolean
   mustChangePassword: boolean
+  managerAccountId?: string | null
+  roleTemplateId?: string | null
   createdAt: string
   updatedAt: string
+}
+
+export interface RoleTemplateModuleRoles {
+  formdesk?: FormDeskRole
+  stoka?: StokaRole
+  seal?: 'admin' | 'operator'
+  richer?: RicherRole
+}
+
+export interface RoleTemplate {
+  id: string
+  name: string
+  description: string
+  moduleKeys: ModuleKey[]
+  moduleRoles: RoleTemplateModuleRoles
+  assignedAccountCount: number
+  createdAt: string
+  updatedAt: string
+}
+
+export interface OrgTreeAccount extends AccountWithGrants {
+  managerAccountId: string | null
+  roleTemplateId: string | null
+  directSubordinateCount: number
+  totalSubordinateCount: number
+}
+
+export interface RoleTemplateSyncResult {
+  applied: boolean
+  skippedForPlatformAdmin: boolean
+  enabledModules: ModuleKey[]
+  syncedRoles: Array<{ moduleKey: ModuleKey; role: string }>
+  warnings: Array<{ moduleKey: ModuleKey; message: string }>
+}
+
+export interface SaveRoleTemplatePayload {
+  name: string
+  description?: string
+  moduleKeys: ModuleKey[]
+  moduleRoles: RoleTemplateModuleRoles
 }
 
 export interface CurrentAccount extends PublicAccount {
@@ -678,6 +720,55 @@ export async function setRicherPagePermissions(
     {
       method: 'PUT',
       body: JSON.stringify({ allowKeys, denyKeys, confirmation }),
+    },
+  )
+}
+
+export async function getOrgTree() {
+  return requestJson<{ accounts: OrgTreeAccount[]; templates: RoleTemplate[] }>('/api/passauth/org-tree')
+}
+
+export async function listRoleTemplates() {
+  return requestJson<{ templates: RoleTemplate[] }>('/api/passauth/role-templates')
+}
+
+export async function createRoleTemplate(payload: SaveRoleTemplatePayload) {
+  return requestJson<{ template: RoleTemplate }>('/api/passauth/role-templates', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function updateRoleTemplate(templateId: string, payload: SaveRoleTemplatePayload) {
+  return requestJson<{ template: RoleTemplate }>(`/api/passauth/role-templates/${encodeURIComponent(templateId)}`, {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function deleteRoleTemplate(templateId: string) {
+  return requestJson<{ ok: true }>(`/api/passauth/role-templates/${encodeURIComponent(templateId)}`, {
+    method: 'DELETE',
+  })
+}
+
+export async function setAccountManager(accountId: string, managerAccountId: string | null) {
+  return requestJson<{ account: AccountWithGrants }>(`/api/passauth/accounts/${encodeURIComponent(accountId)}/manager`, {
+    method: 'PUT',
+    body: JSON.stringify({ managerAccountId }),
+  })
+}
+
+export async function assignAccountRoleTemplate(
+  accountId: string,
+  roleTemplateId: string | null,
+  applyPermissions = true,
+) {
+  return requestJson<{ account: AccountWithGrants; syncResult: RoleTemplateSyncResult }>(
+    `/api/passauth/accounts/${encodeURIComponent(accountId)}/role-template`,
+    {
+      method: 'PUT',
+      body: JSON.stringify({ roleTemplateId, applyPermissions }),
     },
   )
 }

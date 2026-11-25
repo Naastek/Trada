@@ -31,4 +31,19 @@ export function migratePlatformDatabase(db: DatabaseSync) {
   ensureColumn(db, 'shared_sessions', 'last_activity_at', 'last_activity_at text')
   ensureColumn(db, 'shared_sessions', 'trusted_device_name', 'trusted_device_name text')
   ensureColumn(db, 'module_grants', 'display_label', "display_label text not null default ''")
+  ensureColumn(db, 'shared_accounts', 'manager_account_id', 'manager_account_id text')
+  ensureColumn(db, 'shared_accounts', 'role_template_id', 'role_template_id text')
+  db.exec(`
+    create table if not exists platform_role_templates (
+      id text primary key,
+      name text not null unique,
+      description text not null default '',
+      module_grants_json text not null default '[]',
+      module_roles_json text not null default '{}',
+      created_at text not null,
+      updated_at text not null
+    );
+    create index if not exists idx_shared_accounts_manager on shared_accounts(manager_account_id);
+    create index if not exists idx_shared_accounts_role_template on shared_accounts(role_template_id);
+  `)
 }

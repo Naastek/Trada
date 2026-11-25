@@ -11,7 +11,7 @@ import { repo_archiveDeal,repo_contractCommercial,repo_contractProductIds,repo_c
 import { repo_createFreight,repo_listFreight,repo_loadFreight,repo_refreshSnapshot } from './postgresFreight.js'
 import { repo_createBusinessPortfolio,repo_createCustomerGroup,repo_createCustomerTitle,repo_createOwnEntity,repo_createParty,repo_createProduct,repo_deleteBusinessPortfolio,repo_deleteCustomerGroup,repo_deleteCustomerTitle,repo_deleteOwnEntity,repo_deleteParty,repo_deleteProduct,repo_listBusinessPortfolios,repo_listCustomerGroups,repo_listCustomerTitles,repo_listOwnEntities,repo_listParties,repo_listProducts,repo_updateBusinessPortfolio,repo_updateCustomerGroup,repo_updateCustomerGroupBusinessSettings,repo_updateCustomerTitle,repo_updateOwnEntity,repo_updateOwnEntityBusinessSettings,repo_updateParty,repo_updatePartyBusinessSettings,repo_updateProduct,repo_updateProductBusinessSettings } from './postgresMasterData.js'
 import { repo_contributionReport,repo_contributionSourceData,repo_createCategory,repo_createVerifiedProfitDeclaration,repo_deleteCategory,repo_listAudit,repo_listCategories,repo_listVerifiedProfitDeclarations,repo_loadVerifiedProfitDeclarations,repo_rebuildReporting,repo_recordAudit,repo_updateCategory,repo_verifiedProfitReview } from './postgresReports.js'
-import { audit,businessProfitSnapshot,dec,directCostAllocations,effectiveContractUnitPrice,ExecutionBasisRow,idempotencyReplay,insertSnapshot,loadContracts,loadDeals,loadExecutions,loadOtherCosts,normalizedReportingFilters,normalizeExecutionBasisInput,previousDate,PriceIntervalRow,Queryable,recordIdempotency,requestFingerprint,required,totalPriceAllocations,validDate,visibleSql,withTransaction } from './postgresRepositoryHelpers.js'
+import { audit,businessProfitSnapshot,dec,directCostAllocations,effectiveContractUnitPrice,ExecutionBasisRow,idempotencyReplay,insertSnapshot,loadContracts,loadDeals,loadExecutions,loadOtherCosts,normalizedReportingFilters,normalizeExecutionBasisInput,previousDate,PriceIntervalRow,Queryable,recordIdempotency,requestFingerprint,required,totalPriceAllocations,validDate,visibleOwnerAuthUserIds,visibleSql,withTransaction } from './postgresRepositoryHelpers.js'
 import { repo_addAdjustment,repo_assertDocumentTarget,repo_assertDocumentTargetWith,repo_completeDocumentCleanup,repo_confirmSettlement,repo_failDocumentCleanup,repo_getDocument,repo_insertDocument,repo_listDocuments,repo_listPendingDocumentCleanup,repo_listSettlementPeriods,repo_loadDocuments,repo_loadSettlementPeriods,repo_markSettlementUnderReview,repo_reopenSettlement } from './postgresSettlementsDocuments.js'
 import { buildContractAmountSummary,buildContractAnalysis,buildFullCyclePortfolio,buildReportingAnalytics,calculateContributionMarginRate,deriveCashBaseDates } from './reporting.js'
 import { type ContributionSourceData } from './verifiedProfit.js'
@@ -158,7 +158,7 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
         quantity: input.quantity,
         reference: input.reference?.trim() || ''
       })
-      const params = actor.role === 'sales' ? [input.dealId, actor.authUserId] : [input.dealId]
+      const params = actor.role === 'sales' ? [input.dealId, visibleOwnerAuthUserIds(actor)] : [input.dealId]
       const deal = (
         await client.query<
           QueryResultRow & {
@@ -444,7 +444,7 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
   async createSettlementPeriod(input: CreateSettlementPeriodInput, actor: RicherActor) {
     return withTransaction(this.pool, async client => {
       if (!['receivable', 'payable'].includes(input.direction)) throw new HttpError(400, '结算方向无效')
-      const lockParams = actor.role === 'sales' ? [input.dealId, actor.authUserId] : [input.dealId]
+      const lockParams = actor.role === 'sales' ? [input.dealId, visibleOwnerAuthUserIds(actor)] : [input.dealId]
       if (!(await client.query(`select td.id from trade_deals td where td.id=$1${visibleSql(actor)} for update`, lockParams)).rowCount) throw new HttpError(404, '业务不存在')
       const deal = (await loadDeals(client, actor, input.dealId))[0]!
       const start = validDate(input.periodStart, '期间开始日期')

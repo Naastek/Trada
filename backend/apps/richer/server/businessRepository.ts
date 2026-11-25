@@ -36,7 +36,7 @@ VerifiedProfitDeclaration,
 VerifiedProfitReview
 } from './domain.js'
 
-import { isGlobalReader } from './domain.js'
+import { isOwnerVisibleToActor } from './domain.js'
 
 import type {
 BusinessPortfolioInput,
@@ -140,7 +140,7 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
   }
 
    visibleDeal(deal: TradeDeal, actor: RicherActor) {
-    return isGlobalReader(actor) || deal.ownerAuthUserId === actor.authUserId
+    return isOwnerVisibleToActor(deal.ownerAuthUserId, actor)
   }
 
    requiredDeal(id: string, actor: RicherActor) {

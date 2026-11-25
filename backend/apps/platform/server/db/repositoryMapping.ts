@@ -13,6 +13,8 @@ export interface AccountRow {
   status: PlatformAccountStatus
   is_platform_admin: 0 | 1
   must_change_password: 0 | 1
+  manager_account_id: string | null
+  role_template_id: string | null
   created_at: string
   updated_at: string
 }
@@ -91,6 +93,8 @@ export function toAccount(row: AccountRow): PlatformAccount {
     status: row.status,
     isPlatformAdmin: row.is_platform_admin === 1,
     mustChangePassword: row.must_change_password === 1,
+    managerAccountId: row.manager_account_id ?? null,
+    roleTemplateId: row.role_template_id ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   }

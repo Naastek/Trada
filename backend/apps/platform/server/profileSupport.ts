@@ -120,6 +120,7 @@ export function platformModuleAccessResponse(
   grant: { roleLabel?: string },
   moduleKey: ModuleKey,
   permissionDebug?: PlatformModuleAccessResponseDto['access']['permissionDebug'],
+  subordinateAccountIds?: string[],
 ): PlatformModuleAccessResponseDto {
   return {
     access: {
@@ -129,6 +130,7 @@ export function platformModuleAccessResponse(
       ...(grant.roleLabel ? { roleLabel: grant.roleLabel } : {}),
       isPlatformAdmin: account.isPlatformAdmin,
       moduleKey,
+      ...(subordinateAccountIds && subordinateAccountIds.length > 0 ? { subordinateAccountIds } : {}),
       ...(permissionDebug ? { permissionDebug } : {}),
     },
   }

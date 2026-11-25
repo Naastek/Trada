@@ -16,13 +16,17 @@ import {
 import {
   AccountMutationConflictError,
   DuplicatePlatformUsernameError,
+  DuplicateRoleTemplateNameError,
+  InvalidReportingHierarchyError,
   LastActivePlatformAdminError,
   PlatformCommitOutcomeUnknownError,
   PlatformRepositoryUnavailableError,
+  RoleTemplateNotFoundError,
   type PlatformRepository,
 } from './db/repository.js'
 import { registerFeishuIdentityRoutes } from './feishuIdentityRoutes.js'
 import { registerInternalRoutes } from './internalRoutes.js'
+import { registerOrgRoleRoutes } from './orgRoleRoutes.js'
 import { ModuleAdminHttpError } from './moduleAdminClient.js'
 import { registerPreviewRoutes } from './previewRoutes.js'
 import { moduleErrorMessage, shouldRecoverBrowserAuthNavigation, statusFromError } from './profileSupport.js'
@@ -126,6 +130,7 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
   registerAuthRoutes(app, ctx)
   registerAccountRoutes(app, ctx)
   registerAccountPermissionRoutes(app, ctx)
+  registerOrgRoleRoutes(app, ctx)
   registerInternalRoutes(app, ctx)
   app.use((error: unknown, request: express.Request, response: express.Response, next: express.NextFunction) => {
     if (response.headersSent) {
@@ -175,6 +180,21 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
 
     if (error instanceof DuplicatePlatformUsernameError) {
       response.status(409).json({ message: '账号用户名已存在' })
+      return
+    }
+
+    if (error instanceof DuplicateRoleTemplateNameError) {
+      response.status(409).json({ message: error.message })
+      return
+    }
+
+    if (error instanceof RoleTemplateNotFoundError) {
+      response.status(404).json({ message: error.message })
+      return
+    }
+
+    if (error instanceof InvalidReportingHierarchyError) {
+      response.status(400).json({ message: error.message })
       return
     }
 

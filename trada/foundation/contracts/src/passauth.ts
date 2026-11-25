@@ -29,6 +29,7 @@ export type PlatformModuleAccessDto = {
   roleLabel?: string
   isPlatformAdmin?: boolean
   moduleKey: TradaModuleKeyDto
+  subordinateAccountIds?: string[]
   permissionDebug?: PlatformPermissionDebugContextDto
   readonlyPreview?: PlatformReadOnlyPreviewContextDto
 }
