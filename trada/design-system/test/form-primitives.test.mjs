@@ -528,14 +528,16 @@ test('Stoka weekly-arrival toolbar uses label-less ChoiceSelectControl and stays
   assert.ok(jsx(inventory, 'SearchField').some(node => attrText(node, 'ariaLabel') === '搜索库存'))
 })
 
-test('Platform account filters and Richer contract/order filters use label-less ChoiceSelectControl next to SearchField', () => {
+test('Platform account filters use TableToolbar + header column filters and Richer order/statement filters use label-less ChoiceSelectControl', () => {
   const idManager = readFileSync(new URL('../../../frontend/apps/platform/src/routes/IdManager.tsx', import.meta.url), 'utf8')
+  const accountTable = readFileSync(new URL('../../../frontend/apps/platform/src/components/AccountTable.tsx', import.meta.url), 'utf8')
   const richerApp = appSource('richer')
   function filterRow(text, tag, predicate) {
     return nodes(text, node => ts.isJsxElement(node) && node.openingElement.tagName.getText() === tag && predicate(node.openingElement)).find(Boolean)
   }
-  const platform = filterRow(idManager, 'section', node => attrText(node, 'className') === 'filters-bar' && attrText(node, 'aria-label') === '账号筛选')
-  assert.ok(platform); assert.equal(jsx(platform.getText(), 'SelectField').length, 0); assert.ok(jsx(platform.getText(), 'ChoiceSelectControl').length >= 2)
+  const platform = filterRow(idManager, 'TableToolbar', node => attrText(node, 'label') === '账号筛选')
+  assert.ok(platform); assert.equal(jsx(platform.getText(), 'SelectField').length, 0); assert.ok(jsx(platform.getText(), 'SearchField').length >= 1)
+  assert.ok(jsx(accountTable, 'TableFilterHeader').length >= 2)
   for (const label of ['搜索订单', '搜索对账']) {
     const row = filterRow(richerApp, 'div', node => attrText(node, 'className') === 'richer-filters' && node.parent.children.some(child => ts.isJsxSelfClosingElement(child) && child.tagName.getText() === 'SearchField' && attrText(child, 'ariaLabel') === label))
     assert.ok(row, label); assert.equal(jsx(row.getText(), 'SelectField').length, 0); assert.ok(jsx(row.getText(), 'ChoiceSelectControl').length)

@@ -428,8 +428,8 @@
   color: var(--color-brand);
 }
 
-.folio-catalog-toolbar .folio-catalog-filters > .choice-select { flex: 0 0 auto; max-width: 100%; }
-.folio-catalog-toolbar .folio-catalog-filters > .choice-select .choice-select-trigger { width: auto; max-width: 100%; }
+.folio-catalog-toolbar .trada-table-toolbar__controls > .choice-select { flex: 0 0 auto; max-width: 100%; }
+.folio-catalog-toolbar .trada-table-toolbar__controls > .choice-select .choice-select-trigger { width: auto; max-width: 100%; }
 
 .folio-row-identity, .folio-batch-controls { display: flex; align-items: center; gap: 6px; }
 .folio-row-identity > .trada-checkbox { flex: none; }
@@ -496,6 +496,27 @@
   margin-bottom: calc(0px - var(--page-content-gap));
   color: var(--color-text-muted, #666);
 }
+.folio-history__head-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.folio-tasks__head {
+  display: grid;
+  grid-template-columns: minmax(140px, auto) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--color-divider);
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  font-weight: 700;
+}
+.folio-tasks__head-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
 .folio-history__head::after { content: '查看内容'; visibility: hidden; }
 .folio-history__columns > * { min-width: 0; overflow-wrap: anywhere; }
 .folio-history__entry > button { justify-self: start; text-align: left; }
@@ -516,9 +537,6 @@
   .folio-history__actor { grid-area: 4 / 1; }
   .folio-history__entry > button:last-child { grid-area: 4 / 2; }
 }
-
-.folio-catalog-toolbar .folio-filter-toggle { display: none; }
-.folio-catalog-filters { display: contents; }
 
 @media (max-width: 1023px) {
   .folio-catalog-toolbar {
@@ -551,13 +569,6 @@
     background: var(--color-brand-soft);
     color: var(--color-brand-strong);
   }
-  .folio-catalog-toolbar .folio-filter-toggle {
-    order: 3;
-    display: inline-flex;
-    min-height: 36px;
-    padding: 0 10px;
-    font-size: 13px;
-  }
   .folio-catalog-toolbar .folio-more-toggle {
     order: 4;
     display: inline-grid;
@@ -589,14 +600,6 @@
     flex: 1 0 100%;
   }
   .folio-catalog-search[data-expanded="false"] { display: none; }
-  .folio-catalog-filters {
-    order: 11;
-    display: flex;
-    flex: 1 0 100%;
-    flex-wrap: wrap;
-    gap: 8px;
-  }
-  .folio-catalog-filters[data-expanded="false"] { display: none; }
   .folio-batch-controls .folio-batch-exit-mobile { display: inline-flex; }
   .mobile-menu .folio-nav {
     grid-column: 1 / -1;

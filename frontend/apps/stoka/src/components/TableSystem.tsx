@@ -2,10 +2,15 @@ import { ScrollArea } from '@trada/ui/scrollArea'
 /* eslint-disable react-refresh/only-export-components */
 import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from 'react'
 import { ChevronRight, GripVertical, ListFilter, X } from 'lucide-react'
-import { ChoiceSelectControl, ChoiceSelectMenu, type ChoiceSelectOption } from '@trada/ui/choiceSelect'
-import { DateInput } from '@trada/ui/form'
+import { ChoiceSelectControl, type ChoiceSelectOption } from '@trada/ui/choiceSelect'
 import { FloatingPopover } from '@trada/ui/floating'
-import { DataTableColumnGroup, TableEmptyState, type DataTableColumnSpec } from '@trada/ui/table'
+import {
+  DataTableColumnGroup,
+  TableEmptyState,
+  TableFilterDateRange as SharedTableFilterDateRange,
+  TableFilterOptions,
+  type DataTableColumnSpec,
+} from '@trada/ui/table'
 import {
   type DateColumnFilter,
   type NumberColumnFilter,
@@ -165,7 +170,6 @@ export function DataTable({
   const filterAnchorRef = useRef<HTMLButtonElement | null>(null)
   const filterButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({})
   const [openFilterKey, setOpenFilterKey] = useState<string | null>(null)
-  const [filterPopoverWidth, setFilterPopoverWidth] = useState(168)
   const [viewportState, setViewportState] = useState({ scrollLeft: 0, scrollTop: 0, width: 0 })
   useEffect(() => {
     const element = viewportRef.current
@@ -269,7 +273,6 @@ export function DataTable({
       return
     }
     filterAnchorRef.current = anchor
-    setFilterPopoverWidth(Math.max(168, Math.ceil(anchor.getBoundingClientRect().width)))
     setOpenFilterKey(filterKey)
   }
 
@@ -564,16 +567,18 @@ export function DataTable({
       <FloatingPopover
           anchorRef={filterAnchorRef}
           className={[
+            'trada-column-filter-popover',
             'table-header-filter',
             'table-filter-layer',
             openFilterColumn?.filterActive ? 'table-header-filter--active' : undefined,
           ].filter(Boolean).join(' ')}
+          exclusiveGroup="trada-table-column-filter"
           id={`${tableId}-${openFilterColumn?.key ?? 'filter'}-filter-menu`}
           label={`${openFilterColumn?.title ?? '表格'}筛选选单`}
           open={Boolean(openFilterColumn)}
           placement="bottom-start"
           role="dialog"
-          width={filterPopoverWidth}
+          width="auto"
           onChangeCapture={(event) => closeFilterAfterSelection(event.target)}
           onClick={(event) => closeFilterAfterOptionClick(event.target)}
           onClose={() => setOpenFilterKey(null)}
@@ -601,28 +606,8 @@ type TableFilterSelectProps = {
   }
 )
 
-export function TableFilterSelect({
-  label,
-  value,
-  onChange,
-  options,
-  allLabel = '全部',
-  allowMultiSelect = false,
-}: TableFilterSelectProps) {
-  const selectedValues = Array.isArray(value) ? [...value] : value ? [value] : []
-  return (
-    <ChoiceSelectMenu
-      label={label}
-      selectedValues={selectedValues}
-      onSelectedValuesChange={(values) => {
-        if (allowMultiSelect) (onChange as (next: string[]) => void)(values)
-        else (onChange as (next: string) => void)(values[0] ?? '')
-      }}
-      options={options}
-      allLabel={allLabel}
-      allowMultiSelect={allowMultiSelect}
-    />
-  )
+export function TableFilterSelect(props: TableFilterSelectProps) {
+  return <TableFilterOptions {...props} />
 }
 
 const numberFilterOpOptions: Array<{ value: NumberFilterOp; label: string }> = [
@@ -704,26 +689,14 @@ export function TableFilterDateRange({
   value: DateColumnFilter | null
   onChange: (value: DateColumnFilter | null) => void
 }) {
-  const filter = value ?? {}
-  const empty = Boolean(filter.empty)
-
   return (
-    <div className="table-filter-date-range">
-      <Checkbox
-        ariaLabel="筛选空值"
-        checked={empty}
-        size="compact"
-        onCheckedChange={(checked) => onChange(checked ? { empty: true } : { from: '', to: '' })}
-      >
-        为空
-      </Checkbox>
-      {empty ? null : (
-        <>
-          <DateInput ariaLabel="筛选开始日期" value={filter.from ?? ''} onChange={(from) => onChange({ empty: false, from, to: filter.to ?? '' })} />
-          <DateInput ariaLabel="筛选结束日期" value={filter.to ?? ''} onChange={(to) => onChange({ empty: false, from: filter.from ?? '', to })} />
-        </>
-      )}
-    </div>
+    <SharedTableFilterDateRange
+      allowEmpty
+      fromLabel="筛选开始日期"
+      toLabel="筛选结束日期"
+      value={value}
+      onChange={onChange}
+    />
   )
 }
 

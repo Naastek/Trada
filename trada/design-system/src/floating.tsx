@@ -166,7 +166,7 @@ export interface FloatingPopoverProps extends Omit<HTMLAttributes<HTMLElement>, 
   anchorRef?: RefObject<HTMLElement | null>
   anchorPoint?: FloatingPoint
   placement?: FloatingPlacement
-  width?: number
+  width?: number | 'auto'
   matchAnchorWidth?: boolean
   role?: 'dialog' | 'menu' | 'tooltip'
   label: string
@@ -194,7 +194,7 @@ export function FloatingPopover({ open: requestedOpen, onClose, anchorRef, ancho
   const previousChildren = useRef(children)
   const { present, state } = useFloatingPresence(open)
   const position = useFloatingLayerPosition(open, anchorRef ?? emptyAnchor, rootRef, {
-    placement, fallbackWidth: width, anchorPoint, matchAnchorWidth,
+    placement, fallbackWidth: width === 'auto' ? 220 : width, anchorPoint, matchAnchorWidth,
   })
   useLayoutEffect(() => { closeRef.current = onClose; if (open) previousChildren.current = children })
   useLayoutEffect(() => {
@@ -262,7 +262,7 @@ export function FloatingPopover({ open: requestedOpen, onClose, anchorRef, ancho
       <FloatingInteractionScope active={open}>
       <div ref={rootRef} className="trada-floating-layer" data-trada-floating-root={id} data-placement={position.placement}
         data-state={state} aria-hidden={!open || undefined} inert={!open || undefined}
-        style={{ ...position.style, width: position.style.width ?? `min(${width}px, calc(100vw - 24px))` }}>
+        style={{ ...position.style, width: position.style.width ?? (width === 'auto' ? 'fit-content' : `min(${width}px, calc(100vw - 24px))`) }}>
         <ScrollArea {...props} ref={(viewport) => {
           const surface = viewport?.closest<HTMLDivElement>('.trada-floating-surface') ?? null
           innerRef.current = surface

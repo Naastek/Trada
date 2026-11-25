@@ -780,8 +780,19 @@
             "DataTableColumnGroupProps",
             "DataTableColumnSpec",
             "DataTableColumnWidth",
+            "TableColumnFilter",
+            "TableColumnFilterProps",
+            "TableDateRangeFilterValue",
             "TableEmptyState",
             "TableEmptyStateProps",
+            "TableFilterDateRange",
+            "TableFilterDateRangeProps",
+            "TableFilterHeader",
+            "TableFilterHeaderProps",
+            "TableFilterOptions",
+            "TableFilterOptionsProps",
+            "TableFilterText",
+            "TableFilterTextProps",
             "TableToolbar"
           ]
         }

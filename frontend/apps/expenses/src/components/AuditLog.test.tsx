@@ -37,6 +37,7 @@ describe('AuditLog', () => {
     const local = new Date(value)
     const pad = (part: number) => String(part).padStart(2, '0')
     const date = `${local.getFullYear()}-${pad(local.getMonth() + 1)}-${pad(local.getDate())}`
+    fireEvent.click(screen.getByRole('button', { name: '时间筛选' }))
     fireEvent.change(screen.getByLabelText('开始日期'), { target: { value: date } })
     fireEvent.change(screen.getByLabelText('结束日期'), { target: { value: date } })
 

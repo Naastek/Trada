@@ -6,6 +6,7 @@ import { Checkbox } from '@trada/ui/checkbox'
 import { SelectField } from '@trada/ui/form'
 import { Page } from '@trada/ui/surfaces'
 import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
+import { TableToolbar } from '@trada/ui/table'
 
 import { requestErrorMessage,
   getBusinessPermissions,
@@ -275,7 +276,7 @@ export function PermissionDebug({ currentAccount }: PermissionDebugProps) {
       title="权限检查"
     >
 
-      <section className="filters-bar permission-debug-picker" aria-label="权限检查筛选">
+      <TableToolbar className="permission-debug-picker" label="权限检查筛选">
         <SelectField
           ariaLabel="选择检查账号"
           disabled={isLoadingAccounts || accounts.length === 0}
@@ -285,7 +286,7 @@ export function PermissionDebug({ currentAccount }: PermissionDebugProps) {
           value={selectedAccountId}
           onChange={setSelectedAccountId}
         />
-      </section>
+      </TableToolbar>
 
       {errorMessage ? <ErrorState message={errorMessage} /> : null}
       {isLoadingAccounts ? <LoadingState message="正在加载账号..." /> : null}

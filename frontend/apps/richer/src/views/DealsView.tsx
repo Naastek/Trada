@@ -1,12 +1,11 @@
 import { useDeferredValue, useEffect, useMemo, useState } from "react"
 import { Archive, ArrowLeft, Pencil, Plus, Trash2 } from "lucide-react"
-import { ChoiceSelectControl } from "@trada/ui/choiceSelect"
 import { Button, TextAction } from "@trada/ui/controls"
 import { SearchField } from "@trada/ui/form"
 import { PageActions, Stack } from "@trada/ui/layout"
 import { EmptyState } from "@trada/ui/states"
 import { Panel, useConfirmDialog } from "@trada/ui/surfaces"
-import { TableEmptyState, TableToolbar } from "@trada/ui/table"
+import { TableEmptyState, TableFilterHeader, TableFilterOptions, TableToolbar } from "@trada/ui/table"
 import {
   richerApi,
   type Bootstrap,
@@ -367,36 +366,51 @@ export function DealsView({
           onReset={query || groupFilter !== "all" || statusFilter !== "active" ? () => { setQuery(""); setGroupFilter("all"); setStatusFilter("active") } : undefined}
         >
           <SearchField ariaLabel="搜索业务项目" placeholder="搜索项目名称、编号、客户集团或负责人" value={query} onValueChange={setQuery} />
-          <ChoiceSelectControl
-            label="客户集团"
-            options={customerGroupOptions}
-            selectedValues={[groupFilter]}
-            onSelectedValuesChange={(values) => setGroupFilter(values[0] ?? "all")}
-            sortOptions={false}
-          />
-          <ChoiceSelectControl
-            label="状态"
-            options={[
-              { value: "active", label: "进行中" },
-              { value: "closed", label: "已归档" },
-              { value: "all", label: "全部状态" },
-            ]}
-            selectedValues={[statusFilter]}
-            onSelectedValuesChange={(values) => setStatusFilter((values[0] as "all" | "active" | "closed") ?? "active")}
-            sortOptions={false}
-          />
         </TableToolbar>
 
         <Table label="业务项目列表">
           <thead>
             <tr>
               <th>业务项目</th>
-              <th>客户集团</th>
+              <th>
+                <TableFilterHeader
+                  active={groupFilter !== "all"}
+                  filter={
+                    <TableFilterOptions
+                      allLabel="全部客户集团"
+                      label="客户集团"
+                      options={customerGroupOptions.filter((option) => option.value !== "all")}
+                      sortOptions={false}
+                      value={groupFilter === "all" ? "" : groupFilter}
+                      onChange={(value) => setGroupFilter(value || "all")}
+                    />
+                  }
+                  label="客户集团"
+                />
+              </th>
               <th>负责人</th>
               <th>采 / 销合同</th>
               <th>合同预计毛利</th>
               <th>预计最大资金占用</th>
-              <th>状态</th>
+              <th>
+                <TableFilterHeader
+                  active={statusFilter !== "active"}
+                  filter={
+                    <TableFilterOptions
+                      allLabel="全部状态"
+                      label="状态"
+                      options={[
+                        { value: "active", label: "进行中" },
+                        { value: "closed", label: "已归档" },
+                      ]}
+                      sortOptions={false}
+                      value={statusFilter === "all" ? "" : statusFilter}
+                      onChange={(value) => setStatusFilter((value || "all") as "all" | "active" | "closed")}
+                    />
+                  }
+                  label="状态"
+                />
+              </th>
               <th>操作</th>
             </tr>
           </thead>

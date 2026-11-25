@@ -1,5 +1,5 @@
 import { ScrollArea } from '@trada/ui/scrollArea'
-import { TableToolbar } from '@trada/ui/table'
+import { TableEmptyState, TableFilterHeader, TableFilterOptions, TableToolbar } from '@trada/ui/table'
 import { BusinessContractPairs } from "../BusinessContractPairs"
 import { folioReferenceLabel } from '../folioReferenceLabel'
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react"
@@ -10,7 +10,6 @@ import { FloatingPopover } from "@trada/ui/floating"
 import { SearchField, SelectField } from "@trada/ui/form"
 import { PageActions, Stack } from "@trada/ui/layout"
 import { HelpTip, Panel, useConfirmDialog } from "@trada/ui/surfaces"
-import { TableEmptyState } from "@trada/ui/table"
 import { EmptyState } from "@trada/ui/states"
 import { richerApi, type Bootstrap, type LegalContract, type Product, type OtherCostItem, type TradeDeal } from "../api"
 import { type Selection } from "../workflowTypes"
@@ -450,13 +449,74 @@ export function ContractsView({
         ) : null}
         <TableToolbar label="筛选合同" summary={`${rows.length} 份合同`} onReset={query || status !== "all" || quickFilter !== "all" || direction !== "all" || projectFilter !== "all" ? () => { setQuery(""); setStatus("all"); setQuickFilter("all"); setDirection("all"); setProjectFilter("all") } : undefined}>
           {!deal ? <SearchField ariaLabel="搜索合同" placeholder="搜索合同号、Folio 编号、项目或相对方" value={query} onValueChange={setQuery} /> : null}
-          <ChoiceSelectControl label="状态" options={[{ value: "all", label: "全部状态" }, { value: "draft", label: "草稿" }, { value: "effective", label: "生效" }, { value: "terminated", label: "已终止" }, { value: "expired", label: "已到期" }, { value: "archived", label: "已归档" }]} selectedValues={[status]} onSelectedValuesChange={(values) => setStatus(values[0] ?? "all")} sortOptions={false} />
-          <ChoiceSelectControl label="方向" options={[{ value: "all", label: "全部方向" }, { value: "purchase", label: "采购合同" }, { value: "sale", label: "销售合同" }]} selectedValues={[direction]} onSelectedValuesChange={(values) => setDirection(values[0] ?? "all")} sortOptions={false} />
-          {!deal ? <ChoiceSelectControl label="业务项目" allLabel="全部业务项目" options={dealProjectFilterOptions(boot)} selectedValues={projectFilter === "all" ? [] : [projectFilter]} onSelectedValuesChange={(values) => setProjectFilter(values[0] || "all")} sortOptions={false} /> : null}
           {!deal ? <ChoiceSelectControl label="分组方式" options={CONTRACT_GROUP_OPTIONS} selectedValues={[groupBy]} onSelectedValuesChange={(values) => setGroupBy((values[0] as ContractGroupBy) ?? "none")} sortOptions={false} /> : null}
         </TableToolbar>
         <Table className="richer-contract-table" label={deal ? "当前项目合同" : "合同管理"}>
-          <thead><tr><th>合同编号 / Folio</th>{!deal ? <th>所属业务项目</th> : null}<th>我方抬头 / 相对方</th><th>方向</th><th>采销关系</th><th>合同条款 / 报价行</th><th>履行区间</th><th>录入 / 法律 / 执行</th><th>资料与修订</th></tr></thead>
+          <thead><tr>
+            <th>合同编号 / Folio</th>
+            {!deal ? (
+              <th>
+                <TableFilterHeader
+                  active={projectFilter !== "all"}
+                  filter={
+                    <TableFilterOptions
+                      allLabel="全部业务项目"
+                      label="业务项目"
+                      options={dealProjectFilterOptions(boot)}
+                      sortOptions={false}
+                      value={projectFilter === "all" ? "" : projectFilter}
+                      onChange={(value) => setProjectFilter(value || "all")}
+                    />
+                  }
+                  label="所属业务项目"
+                />
+              </th>
+            ) : null}
+            <th>我方抬头 / 相对方</th>
+            <th>
+              <TableFilterHeader
+                active={direction !== "all"}
+                filter={
+                  <TableFilterOptions
+                    allLabel="全部方向"
+                    label="方向"
+                    options={[{ value: "purchase", label: "采购合同" }, { value: "sale", label: "销售合同" }]}
+                    sortOptions={false}
+                    value={direction === "all" ? "" : direction}
+                    onChange={(value) => setDirection(value || "all")}
+                  />
+                }
+                label="方向"
+              />
+            </th>
+            <th>采销关系</th>
+            <th>合同条款 / 报价行</th>
+            <th>履行区间</th>
+            <th>
+              <TableFilterHeader
+                active={status !== "all"}
+                filter={
+                  <TableFilterOptions
+                    allLabel="全部状态"
+                    label="状态"
+                    options={[
+                      { value: "draft", label: "草稿" },
+                      { value: "effective", label: "生效" },
+                      { value: "terminated", label: "已终止" },
+                      { value: "expired", label: "已到期" },
+                      { value: "archived", label: "已归档" },
+                    ]}
+                    sortOptions={false}
+                    value={status === "all" ? "" : status}
+                    onChange={(value) => setStatus(value || "all")}
+                  />
+                }
+                filterAriaLabel={status !== "all" ? "状态筛选，已筛选" : "状态筛选"}
+                label="录入 / 法律 / 执行"
+              />
+            </th>
+            <th>资料与修订</th>
+          </tr></thead>
           <tbody>{rows.length === 0 ? <TableEmptyState colSpan={deal ? 8 : 9} title={scopedContracts.length ? "没有匹配的合同" : deal ? "当前业务暂无合同" : "暂无合同"} message={scopedContracts.length ? "调整筛选条件。" : "新增采购或销售合同后，可建立背靠背关系。"} /> : ledgerEntries.map((entry) => {
             if (entry.kind === "group") {
               const collapsed = collapsedGroups.has(entry.group.key);

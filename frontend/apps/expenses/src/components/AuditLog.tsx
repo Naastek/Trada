@@ -1,8 +1,7 @@
 import { ScrollArea } from '@trada/ui/scrollArea'
 import { useMemo, useState } from 'react'
-import { Button } from '@trada/ui/controls'
-import { Field, SearchField, SelectField } from '@trada/ui/form'
-import { EmptyState } from '@trada/ui/states'
+import { SearchField } from '@trada/ui/form'
+import { TableEmptyState, TableFilterDateRange, TableFilterHeader, TableFilterOptions, TableToolbar } from '@trada/ui/table'
 import type { AuditEntry } from '../api/client'
 import { formatDisplayDateTime } from '../formatDisplayDateTime'
 
@@ -60,15 +59,91 @@ export function AuditLog({ entries, onOpenCategory }: { entries: AuditEntry[]; o
     })
   }, [action, category, endDate, entries, query, startDate])
 
+  const hasFilters = Boolean(query || action || category || startDate || endDate)
+
   return <div className="audit-log">
-    <div className="audit-filters">
-      <SearchField ariaLabel="搜索变更记录" placeholder="操作人、分类、项目或摘要" value={query} onValueChange={setQuery} />
-      <SelectField ariaLabel="筛选动作" emptyLabel="全部动作" label="动作" options={actions.map((value) => ({ value, label: actionLabel(value) }))} sortOptions={false} value={action} onChange={setAction} />
-      <SelectField ariaLabel="筛选分类或项目" emptyLabel="全部分类和项目" label="分类或项目" options={categories.map((value) => ({ value, label: value }))} sortOptions={false} value={category} onChange={setCategory} />
-      <Field label="开始日期" type="date" value={startDate} onChange={setStartDate} />
-      <Field label="结束日期" type="date" value={endDate} onChange={setEndDate} />
-      {(query || action || category || startDate || endDate) ? <Button onClick={() => { setQuery(''); setAction(''); setCategory(''); setStartDate(''); setEndDate('') }}>清除筛选</Button> : null}
-    </div>
-    {filtered.length ? <ScrollArea className="trada-table-scroll-area" viewportClassName="table-wrap table-viewport" ><table><thead><tr><th>时间</th><th>操作人</th><th>动作</th><th>分类或项目</th><th>摘要</th></tr></thead><tbody>{filtered.map((entry) => <tr key={entry.id}><td>{formatDisplayDateTime(entry.when)}</td><td>{entry.who.displayName?.trim() || '未记录操作者'}</td><td>{actionLabel(entry.action)}</td><td>{entry.categoryName && NAVIGABLE_CATEGORY_ACTIONS.has(entry.action) ? <button className="audit-category-link" type="button" onClick={() => onOpenCategory(entry.categoryName!)}>{entry.categoryName}</button> : entry.categoryName ?? '-'}</td><td title={displaySummary(entry)}>{displaySummary(entry)}</td></tr>)}</tbody></table></ScrollArea> : <EmptyState message={entries.length ? '没有符合筛选条件的变更记录。' : '暂无变更记录。'} />}
+    <TableToolbar
+      label="筛选变更记录"
+      summary={`当前 ${filtered.length} 条`}
+      onReset={hasFilters ? () => { setQuery(''); setAction(''); setCategory(''); setStartDate(''); setEndDate('') } : undefined}
+    >
+      <SearchField ariaLabel="搜索变更记录" clearable placeholder="操作人、分类、项目或摘要" size="compact" value={query} onValueChange={setQuery} />
+    </TableToolbar>
+    <ScrollArea className="trada-table-scroll-area" viewportClassName="table-wrap table-viewport" >
+      <table>
+        <thead>
+          <tr>
+            <th>
+              <TableFilterHeader
+                active={Boolean(startDate || endDate)}
+                filter={
+                  <TableFilterDateRange
+                    fromLabel="开始日期"
+                    toLabel="结束日期"
+                    value={{ from: startDate, to: endDate }}
+                    onChange={(next) => {
+                      setStartDate(next?.from ?? '')
+                      setEndDate(next?.to ?? '')
+                    }}
+                    onClear={() => {
+                      setStartDate('')
+                      setEndDate('')
+                    }}
+                  />
+                }
+                label="时间"
+              />
+            </th>
+            <th>操作人</th>
+            <th>
+              <TableFilterHeader
+                active={Boolean(action)}
+                filter={
+                  <TableFilterOptions
+                    allLabel="全部动作"
+                    label="动作"
+                    options={actions.map((value) => ({ value, label: actionLabel(value) }))}
+                    sortOptions={false}
+                    value={action}
+                    onChange={setAction}
+                  />
+                }
+                label="动作"
+              />
+            </th>
+            <th>
+              <TableFilterHeader
+                active={Boolean(category)}
+                filter={
+                  <TableFilterOptions
+                    allLabel="全部分类和项目"
+                    label="分类或项目"
+                    options={categories.map((value) => ({ value, label: value }))}
+                    sortOptions={false}
+                    value={category}
+                    onChange={setCategory}
+                  />
+                }
+                label="分类或项目"
+              />
+            </th>
+            <th>摘要</th>
+          </tr>
+        </thead>
+        <tbody>
+          {filtered.length ? filtered.map((entry) => (
+            <tr key={entry.id}>
+              <td>{formatDisplayDateTime(entry.when)}</td>
+              <td>{entry.who.displayName?.trim() || '未记录操作者'}</td>
+              <td>{actionLabel(entry.action)}</td>
+              <td>{entry.categoryName && NAVIGABLE_CATEGORY_ACTIONS.has(entry.action) ? <button className="audit-category-link" type="button" onClick={() => onOpenCategory(entry.categoryName!)}>{entry.categoryName}</button> : entry.categoryName ?? '-'}</td>
+              <td title={displaySummary(entry)}>{displaySummary(entry)}</td>
+            </tr>
+          )) : (
+            <TableEmptyState colSpan={5} message={entries.length ? '没有符合筛选条件的变更记录。' : '暂无变更记录。'} />
+          )}
+        </tbody>
+      </table>
+    </ScrollArea>
   </div>
 }

@@ -13,7 +13,7 @@ import { SearchField, SelectField } from "@trada/ui/form"
 import { HelpTip, Modal, ModalActions, Page, Section, useConfirmDialog } from "@trada/ui/surfaces"
 import { DynamicSummary, type DynamicSummaryItem } from "@trada/ui/dynamicSummary"
 import { EmptyState, ErrorState, LoadingState, SuccessState } from "@trada/ui/states"
-import { TableEmptyState } from "@trada/ui/table"
+import { TableEmptyState, TableToolbar } from "@trada/ui/table"
 import { createAccount, generateAccountTemporaryPassword, getBusinessPermissions, getSystemConnections, listAccounts, listLoginRecords, resetAccountPassword, setAccountProfile, setAccountStatus, setModuleRoleLabel, setPlatformRoleLabel, type AccountStatus, type AccountType, type AccountWithGrants, type BusinessPermissions, type LoginRecord, type ModuleConnectionDiagnostic, type PublicAccount } from "../api"
 import { AccountTable } from "../components/AccountTable"
 import type { TemporaryPasswordRowState } from "../components/AccountTable"
@@ -575,17 +575,26 @@ export function IdManager({ currentAccount, onCurrentAccountChange, onRegisterLe
       <ToastMessage value={createMessage} />
       <DynamicSummary defaultVisibleCount={5} items={accountSummaryItems} preferenceKey="user-permissions" scopeLabel="全部账号" title="账号与访问摘要" />
 
-      <section className="filters-bar" aria-label="账号筛选">
+      <TableToolbar
+        label="账号筛选"
+        summary={`当前 ${filteredAccounts.length} 个账号`}
+        onReset={usernameFilter || statusFilter !== 'all' || accountTypeFilter !== 'all' || moduleFilter !== 'all' ? () => {
+          setUsernameFilter('')
+          setStatusFilter('all')
+          setAccountTypeFilter('all')
+          setModuleFilter('all')
+        } : undefined}
+      >
         <SearchField
           ariaLabel="按显示名或用户名筛选"
+          clearable
           placeholder="筛选显示名或用户名"
+          size="compact"
           value={usernameFilter}
           onValueChange={setUsernameFilter}
         />
-        <ChoiceSelectControl ariaLabel="状态" label="状态" options={[{ value: 'all', label: '全部状态' }, { value: 'active', label: '启用' }, { value: 'disabled', label: '停用' }]} sortOptions={false} selectedValues={[statusFilter]} onSelectedValuesChange={(values) => setStatusFilter((values[0] as StatusFilter) ?? 'all')} />
-        <ChoiceSelectControl ariaLabel="账号类型筛选" label="账号类型" options={[{ value: 'all', label: '全部账号类型' }, { value: 'standard', label: '普通账号' }, { value: 'platform_admin', label: '平台管理员' }]} sortOptions={false} selectedValues={[accountTypeFilter]} onSelectedValuesChange={(values) => setAccountTypeFilter((values[0] as 'all' | AccountType) ?? 'all')} />
         <ChoiceSelectControl ariaLabel="模块访问" label="模块访问" options={[{ value: 'all', label: '全部模块' }, ...MODULE_OPTIONS.map((module) => ({ value: module.key, label: `已开通 ${module.label}` }))]} sortOptions={false} selectedValues={[moduleFilter]} onSelectedValuesChange={(values) => setModuleFilter((values[0] as ModuleFilter) ?? 'all')} />
-      </section>
+      </TableToolbar>
 
       {error ? <ErrorState message={error} /> : null}
       {isLoading ? <LoadingState message="正在加载账号..." /> : null}
@@ -600,13 +609,17 @@ export function IdManager({ currentAccount, onCurrentAccountChange, onRegisterLe
           </div>
           <AccountTable
             accounts={filteredAccounts}
+            accountTypeFilter={accountTypeFilter}
             currentAccountId={currentAccount.id}
             resettingAccountId={resettingAccountId}
             selectedAccountId={selectedAccountId}
+            statusFilter={statusFilter}
             temporaryPasswords={temporaryPasswords}
+            onAccountTypeFilterChange={setAccountTypeFilter}
             onCopyTemporaryPassword={(account) => void copyTemporaryPassword(account)}
             onGenerateTemporaryPassword={(account) => void resetTemporaryPassword(account)}
             onSelect={(account) => void selectAccount(account)}
+            onStatusFilterChange={setStatusFilter}
           />
         </section>
 

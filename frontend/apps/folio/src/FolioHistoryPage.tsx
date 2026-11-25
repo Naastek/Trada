@@ -1,9 +1,10 @@
 import type { ReactNode } from 'react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from '@trada/ui/controls'
-import { Field, FilterGrid, SelectField } from '@trada/ui/form'
+import { SearchField } from '@trada/ui/form'
 import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
 import { Page } from '@trada/ui/surfaces'
+import { TableColumnFilter, TableFilterDateRange, TableFilterOptions, TableFilterText, TableToolbar } from '@trada/ui/table'
 import { folioApi, type Bootstrap, type HistoryChange } from './api'
 import { FolioChangeList } from './FolioChangeList'
 import { historyModule, historyModules } from './historyValue'
@@ -60,29 +61,97 @@ export function FolioHistoryPage({ header, boot, onOpenRecord }: { header?: Reac
   }, [])
   function apply(filters: Filters) {
     if (filters.from && filters.to && filters.from > filters.to) { setError('结束日期不能早于开始日期。'); return }
+    setError('')
     const params = new URLSearchParams(window.location.search)
     keys.forEach(key => { if (filters[key]) params.set(`history_${key}`, filters[key]); else params.delete(`history_${key}`) })
     window.history.replaceState(window.history.state, '', `${window.location.pathname}?${params}${window.location.hash}`)
     setApplied({ ...filters })
   }
-  const change = (key: keyof Filters, value: string) => setDraft(previous => ({ ...previous, [key]: value }))
+  const updateFilter = (patch: Partial<Filters>) => {
+    const next = { ...draft, ...patch }
+    setDraft(next)
+    apply(next)
+  }
+  const hasFilters = keys.some(key => Boolean(draft[key] || applied[key]))
+  const dateError = draft.from && draft.to && draft.from > draft.to ? '结束日期不能早于开始日期。' : ''
   return <Page title="修改记录">
     {header}
-    <form className="folio-activity-filters folio-history-filters" onSubmit={event => { event.preventDefault(); apply(draft) }}>
-      <FilterGrid>
-        <Field label="搜索资料或字段" type="search" value={draft.q} onChange={value => change('q', value)} />
-        <SelectField emptyLabel="全部模块" label="资料模块" value={draft.kind} onChange={value => change('kind', value)} options={[{ value: '', label: '全部模块' }, ...Array.from(historyModules, ([value, label]) => ({ value, label })), { value: 'unknown', label: '模块未记录' }]} />
-        <Field label="操作者" value={draft.actor} onChange={value => change('actor', value)} />
-        <SelectField emptyLabel="全部来源" label="修改来源" value={draft.source} onChange={value => change('source', value)} options={[{ value: '', label: '全部来源' }, { value: 'folio', label: 'Folio' }, { value: 'feishu', label: '飞书' }, { value: 'application', label: '业务应用' }, { value: 'system', label: '系统' }]} />
-        <Field label="记录开始日期" type="date" value={draft.from} onChange={value => change('from', value)} />
-        <Field label="记录结束日期" type="date" value={draft.to} onChange={value => change('to', value)} />
-        <div className="folio-activity-actions"><Button type="submit" disabled={loading}>筛选</Button><Button disabled={loading} onClick={() => { setDraft(empty); apply(empty) }}>重置</Button><Button disabled={loading} onClick={() => void load(applied)}>刷新</Button></div>
-      </FilterGrid>
-    </form>
+    <TableToolbar
+      label="筛选修改记录"
+      summary={loading ? '正在加载…' : `当前 ${changes.length} 条`}
+      onReset={hasFilters ? () => { setDraft(empty); apply(empty) } : undefined}
+      actions={<Button disabled={loading} onClick={() => void load(applied)}>刷新</Button>}
+    >
+      <SearchField
+        ariaLabel="搜索资料或字段"
+        clearable
+        placeholder="搜索资料或字段"
+        size="compact"
+        value={draft.q}
+        onValueChange={value => updateFilter({ q: value })}
+      />
+    </TableToolbar>
     {error ? <ErrorState message={error} action={<Button onClick={() => void load(applied)}>重试</Button>} /> : null}
     {loading ? <LoadingState message="正在加载修改记录" /> : null}
+    <FolioChangeList
+      changes={changes}
+      catalogs={boot.catalogs}
+      records={boot.records}
+      actor={boot.actor}
+      showRecord
+      showHeadWhenEmpty
+      columnFilters={{
+        when: (
+          <TableColumnFilter active={Boolean(applied.from || applied.to)} label="时间">
+            <TableFilterDateRange
+              error={dateError}
+              fromLabel="记录开始日期"
+              toLabel="记录结束日期"
+              value={{ from: draft.from, to: draft.to }}
+              onChange={(next) => updateFilter({ from: next?.from ?? '', to: next?.to ?? '' })}
+              onClear={() => updateFilter({ from: '', to: '' })}
+            />
+          </TableColumnFilter>
+        ),
+        module: (
+          <TableColumnFilter active={Boolean(applied.kind)} label="资料模块">
+            <TableFilterOptions
+              allLabel="全部模块"
+              label="资料模块"
+              options={[...Array.from(historyModules, ([value, label]) => ({ value, label })), { value: 'unknown', label: '模块未记录' }]}
+              sortOptions={false}
+              value={applied.kind}
+              onChange={(value) => updateFilter({ kind: value })}
+            />
+          </TableColumnFilter>
+        ),
+        change: (
+          <TableColumnFilter active={Boolean(applied.source)} label="修改来源">
+            <TableFilterOptions
+              allLabel="全部来源"
+              label="修改来源"
+              options={[{ value: 'folio', label: 'Folio' }, { value: 'feishu', label: '飞书' }, { value: 'application', label: '业务应用' }, { value: 'system', label: '系统' }]}
+              sortOptions={false}
+              value={applied.source}
+              onChange={(value) => updateFilter({ source: value })}
+            />
+          </TableColumnFilter>
+        ),
+        actor: (
+          <TableColumnFilter active={Boolean(applied.actor)} label="操作者">
+            <TableFilterText
+              ariaLabel="操作者"
+              label="操作者"
+              placeholder="筛选操作者"
+              value={draft.actor}
+              onChange={(value) => updateFilter({ actor: value })}
+            />
+          </TableColumnFilter>
+        ),
+      }}
+      onOpenRecord={onOpenRecord}
+    />
     {!loading && !error && !changes.length ? <EmptyState message="没有匹配的修改记录。" /> : null}
-    <FolioChangeList changes={changes} catalogs={boot.catalogs} records={boot.records} actor={boot.actor} showRecord onOpenRecord={onOpenRecord} />
     {cursor ? <Button disabled={loading} onClick={() => { if (!inFlight.current) void load(applied, cursor) }}>加载更早记录</Button> : null}
   </Page>
 }

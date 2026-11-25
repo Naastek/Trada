@@ -2,9 +2,9 @@ import { ScrollArea } from '@trada/ui/scrollArea'
 import type { CSSProperties } from 'react'
 import { TextAction } from '@trada/ui/controls'
 import { TableActions } from '@trada/ui/layout'
-import { DataTableColumnGroup, TableEmptyState, type DataTableColumnSpec } from '@trada/ui/table'
+import { DataTableColumnGroup, TableEmptyState, TableFilterHeader, TableFilterOptions, type DataTableColumnSpec } from '@trada/ui/table'
 
-import type { AccountWithGrants, TemporaryPasswordCredential } from '../api'
+import type { AccountStatus, AccountType, AccountWithGrants, TemporaryPasswordCredential } from '../api'
 
 export interface TemporaryPasswordRowState {
   credential: TemporaryPasswordCredential
@@ -16,6 +16,10 @@ interface AccountTableProps {
   currentAccountId: string
   resettingAccountId: string | null
   selectedAccountId: string | null
+  statusFilter?: 'all' | AccountStatus
+  onStatusFilterChange?: (status: 'all' | AccountStatus) => void
+  accountTypeFilter?: 'all' | AccountType
+  onAccountTypeFilterChange?: (accountType: 'all' | AccountType) => void
   onSelect: (account: AccountWithGrants) => void
   onGenerateTemporaryPassword: (account: AccountWithGrants) => void
   onCopyTemporaryPassword: (account: AccountWithGrants) => void
@@ -61,6 +65,10 @@ export function AccountTable({
   currentAccountId,
   resettingAccountId,
   selectedAccountId,
+  statusFilter = 'all',
+  onStatusFilterChange,
+  accountTypeFilter = 'all',
+  onAccountTypeFilterChange,
   temporaryPasswords,
   onCopyTemporaryPassword,
   onGenerateTemporaryPassword,
@@ -74,8 +82,42 @@ export function AccountTable({
           <tr>
             <th scope="col">显示名</th>
             <th scope="col">用户名</th>
-            <th scope="col">状态</th>
-            <th scope="col">账号类型</th>
+            <th scope="col">
+              {onStatusFilterChange ? (
+                <TableFilterHeader
+                  active={statusFilter !== 'all'}
+                  filter={
+                    <TableFilterOptions
+                      allLabel="全部状态"
+                      label="状态"
+                      options={[{ value: 'active', label: '启用' }, { value: 'disabled', label: '停用' }]}
+                      sortOptions={false}
+                      value={statusFilter === 'all' ? '' : statusFilter}
+                      onChange={(value) => onStatusFilterChange((value || 'all') as 'all' | AccountStatus)}
+                    />
+                  }
+                  label="状态"
+                />
+              ) : '状态'}
+            </th>
+            <th scope="col">
+              {onAccountTypeFilterChange ? (
+                <TableFilterHeader
+                  active={accountTypeFilter !== 'all'}
+                  filter={
+                    <TableFilterOptions
+                      allLabel="全部账号类型"
+                      label="账号类型"
+                      options={[{ value: 'standard', label: '普通账号' }, { value: 'platform_admin', label: '平台管理员' }]}
+                      sortOptions={false}
+                      value={accountTypeFilter === 'all' ? '' : accountTypeFilter}
+                      onChange={(value) => onAccountTypeFilterChange((value || 'all') as 'all' | AccountType)}
+                    />
+                  }
+                  label="账号类型"
+                />
+              ) : '账号类型'}
+            </th>
             <th scope="col">更新时间</th>
             <th scope="col">操作</th>
           </tr>

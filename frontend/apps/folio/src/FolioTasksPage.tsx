@@ -3,9 +3,10 @@ import { ScrollArea } from '@trada/ui/scrollArea'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowRightLeft, Check, ChevronDown, ChevronRight, RefreshCw, UserRound } from 'lucide-react'
 import { Button, TextAction } from '@trada/ui/controls'
-import { Field, FilterGrid, SelectField } from '@trada/ui/form'
+import { Field, SearchField, SelectField } from '@trada/ui/form'
 import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
 import { Modal, ModalActions, Page } from '@trada/ui/surfaces'
+import { TableColumnFilter, TableFilterOptions, TableToolbar } from '@trada/ui/table'
 import type { Bootstrap, Catalog, FolioRecord } from './api'
 import { ApiError } from './api'
 import { valueText } from './historyValue'
@@ -110,6 +111,7 @@ export function FolioTasksPage({
   onOpenRecord: (id: string) => void
   onChanged: () => void
 }) {
+  const [query, setQuery] = useState('')
   const [status, setStatus] = useState<StatusScope>(initialStatus)
   const [assigneeScope, setAssigneeScope] = useState<AssigneeScope>(initialAssignee)
   const [tasks, setTasks] = useState<taskApi.FolioTask[]>([])
@@ -262,27 +264,75 @@ export function FolioTasksPage({
     }
   }
 
+  const visibleTasks = useMemo(() => {
+    const needle = query.trim().toLowerCase()
+    if (!needle) return tasks
+    return tasks.filter(task => [
+      typeLabel(task.type),
+      task.label,
+      task.assignee?.displayName ?? '未分配',
+      statusLabel(task.status),
+    ].some(part => part.toLowerCase().includes(needle)))
+  }, [query, tasks])
+  const hasActiveFilters = Boolean(query.trim() || status || assigneeScope)
+
   return <Page title="待处理事项">
     {header}
-    <div className="folio-tasks__heading">
-      <div>{hasCounts ? <><strong>待处理 {counts.pending}</strong><span>{counts.unread ? `${counts.unread} 项未读` : '全部已读'}</span></> : <span>{loading ? '正在读取事项数量' : '事项数量未取得'}</span>}</div>
-      <Button disabled={loading} icon={<RefreshCw size={15} />} onClick={() => void load()}>刷新</Button>
+    <TableToolbar
+      label="筛选待处理事项"
+      summary={hasCounts ? <><strong>待处理 {counts.pending}</strong> · <span>{counts.unread ? `${counts.unread} 项未读` : '全部已读'}</span></> : <span>{loading ? '正在读取事项数量' : '事项数量未取得'}</span>}
+      onReset={hasActiveFilters ? () => { setQuery(''); setStatus(''); setAssigneeScope('') } : undefined}
+      actions={<Button disabled={loading} icon={<RefreshCw size={15} />} onClick={() => void load()}>刷新</Button>}
+    >
+      <SearchField
+        ariaLabel="搜索待处理事项"
+        clearable
+        placeholder="搜索事项类型、资料或负责人"
+        size="compact"
+        value={query}
+        onValueChange={setQuery}
+      />
+    </TableToolbar>
+    <div className="folio-tasks__head" role="group" aria-label="待处理事项列筛选">
+      <span>事项类型</span>
+      <span className="folio-tasks__head-cell">
+        <span>关联资料 / 负责人</span>
+        <TableColumnFilter active={Boolean(assigneeScope)} label="负责人">
+          <TableFilterOptions
+            allLabel="全部负责人"
+            label="负责人"
+            options={assigneeOptions.filter(option => option.value !== '')}
+            sortOptions={false}
+            value={assigneeScope}
+            onChange={(value) => {
+              setAssigneeScope(value)
+              if (value === '__unassigned__') setStatus('unassigned')
+            }}
+          />
+        </TableColumnFilter>
+      </span>
+      <span className="folio-tasks__head-cell">
+        <span>处理状态</span>
+        <TableColumnFilter active={Boolean(status)} label="处理状态">
+          <TableFilterOptions
+            allLabel="全部状态"
+            label="处理状态"
+            options={statusOptions.filter(option => option.value !== '')}
+            sortOptions={false}
+            value={status}
+            onChange={(value) => {
+              const next = value as StatusScope
+              setStatus(next)
+              if (assigneeScope === '__unassigned__' && next !== 'unassigned') setAssigneeScope('')
+            }}
+          />
+        </TableColumnFilter>
+      </span>
     </div>
-    <div className="folio-tasks__filters"><FilterGrid>
-      <SelectField emptyLabel="全部状态" label="处理状态" options={statusOptions} sortOptions={false} value={status} onChange={value => {
-        const next = value as StatusScope
-        setStatus(next)
-        if (assigneeScope === '__unassigned__' && next !== 'unassigned') setAssigneeScope('')
-      }} />
-      <SelectField emptyLabel="全部负责人" label="负责人" options={assigneeOptions} sortOptions={false} value={assigneeScope} onChange={value => {
-        setAssigneeScope(value)
-        if (value === '__unassigned__') setStatus('unassigned')
-      }} />
-    </FilterGrid></div>
     {error ? <ErrorState message={error} action={<Button onClick={() => void load()}>重试</Button>} /> : null}
     {loading ? <LoadingState message="正在加载待处理事项" /> : null}
-    {!loading && !error && tasks.length === 0 ? <EmptyState title="暂无待处理事项" message="当前筛选条件下没有需要处理的事项。" /> : null}
-    <ol className="folio-tasks__list" aria-label="待处理事项列表">{tasks.map(task => {
+    {!loading && !error && visibleTasks.length === 0 ? <EmptyState title="暂无待处理事项" message="当前筛选条件下没有需要处理的事项。" /> : null}
+    <ol className="folio-tasks__list" aria-label="待处理事项列表">{visibleTasks.map(task => {
       const open = expanded === task.id
       const resolving = pendingAction === `resolve:${task.id}`
       const taskComparison = comparison(task, boot.catalogs)

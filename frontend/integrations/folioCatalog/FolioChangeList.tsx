@@ -45,13 +45,32 @@ function snapshotEvidence(change: HistoryChange) {
 }
 
 
-export function FolioChangeList({ changes, catalogs, records, actor, showRecord = false, onOpenRecord, renderSnapshot }: { changes: HistoryChange[]; catalogs: Catalog[]; records: FolioRecord[]; actor: Actor; showRecord?: boolean; onOpenRecord?: (id: string) => void; renderSnapshot?: (version: number) => ReactNode }) {
+export type FolioChangeColumnFilters = {
+  when?: ReactNode
+  module?: ReactNode
+  change?: ReactNode
+  actor?: ReactNode
+}
+
+export function FolioChangeList({ changes, catalogs, records, actor, showRecord = false, showHeadWhenEmpty = false, columnFilters, onOpenRecord, renderSnapshot }: { changes: HistoryChange[]; catalogs: Catalog[]; records: FolioRecord[]; actor: Actor; showRecord?: boolean; showHeadWhenEmpty?: boolean; columnFilters?: FolioChangeColumnFilters; onOpenRecord?: (id: string) => void; renderSnapshot?: (version: number) => ReactNode }) {
   const [expanded, setExpanded] = useState<string | null>(null)
   const [snapshotId, setSnapshotId] = useState<string | null>(null)
-  const headings = ['时间', '资料模块', '资料', '变更摘要', '操作者']
+  const headings: Array<{ key: string; label: string; filter?: ReactNode }> = [
+    { key: 'when', label: '时间', filter: columnFilters?.when },
+    { key: 'module', label: '资料模块', filter: columnFilters?.module },
+    { key: 'record', label: '资料' },
+    { key: 'change', label: '变更摘要', filter: columnFilters?.change },
+    { key: 'actor', label: '操作者', filter: columnFilters?.actor },
+  ]
+  const hasFilters = Boolean(columnFilters && (columnFilters.when || columnFilters.module || columnFilters.change || columnFilters.actor))
   return <>
-    {showRecord && changes.length > 0 ? <div className="folio-history__columns folio-history__head" aria-hidden="true">
-      {headings.map(heading => <span key={heading}>{heading}</span>)}
+    {showRecord && (changes.length > 0 || showHeadWhenEmpty) ? <div className="folio-history__columns folio-history__head" aria-hidden={hasFilters ? undefined : true} role={hasFilters ? 'group' : undefined} aria-label={hasFilters ? '修改记录列筛选' : undefined}>
+      {headings.map(heading => (
+        <span key={heading.key} className="folio-history__head-cell">
+          <span>{heading.label}</span>
+          {heading.filter}
+        </span>
+      ))}
     </div> : null}
     <ol className="folio-history__list">{changes.map(change => {
       const module = historyModules.get(historyModule(change, records)) ?? '模块未记录'

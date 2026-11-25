@@ -4,7 +4,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSP
 import {
   columnFilteringFeature, createFilteredRowModel, createSortedRowModel, rowSortingFeature, tableFeatures, useTable,
 } from '@tanstack/react-table'
-import { Ellipsis, Pencil, Pin, Search, SlidersHorizontal } from 'lucide-react'
+import { Ellipsis, Pencil, Pin, Search } from 'lucide-react'
 import { Button as MenuButton, Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components'
 import { Checkbox } from '@trada/ui/checkbox'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
@@ -12,7 +12,7 @@ import { Button, IconButton } from '@trada/ui/controls'
 import { Modal, ModalActions } from '@trada/ui/surfaces'
 import { SearchField } from '@trada/ui/form'
 import { LoadingState } from '@trada/ui/states'
-import { DataTableColumnGroup, TableEmptyState, TableToolbar } from '@trada/ui/table'
+import { DataTableColumnGroup, TableColumnFilter, TableEmptyState, TableFilterOptions, TableToolbar } from '@trada/ui/table'
 import { folioApi, type Catalog, type CatalogField, type FolioRecord } from './api'
 import { createToastDispatcher } from '@trada/ui/toast'
 import {
@@ -259,8 +259,6 @@ export function FolioCatalogTable({
     if (!searchOpen) return
     searchWrapRef.current?.querySelector<HTMLInputElement>('input[type="search"]')?.focus({ preventScroll: true })
   }, [searchOpen])
-  const [filtersOpen, setFiltersOpen] = useState(false)
-  const filtersId = useId()
   const [filters, setFilters] = useState<Record<string, string[]>>({})
   const [groupingOverride, setGroupingOverride] = useState<string | null>(null)
   const [groupingDefault, setGroupingDefault] = useState<string | null>(null)
@@ -640,47 +638,15 @@ export function FolioCatalogTable({
         >
           <SearchField clearable ariaLabel={`搜索${catalog.label}`} placeholder={catalog.key === 'locations' ? '搜索地点名称、集团或编号' : '搜索名称、简称或编号'} size="compact" value={query} onValueChange={onQueryChange} />
         </div>
-        <Button className="folio-filter-toggle" aria-expanded={filtersOpen} aria-controls={filtersId}
-          icon={<SlidersHorizontal size={16} aria-hidden="true" />} onClick={() => setFiltersOpen(open => !open)}>
-          {filterCount ? `筛选 · ${filterCount}` : '筛选'}
-        </Button>
-        <div id={filtersId} className="folio-catalog-filters" data-expanded={filtersOpen}>
-          <ChoiceSelectControl
-            label="资料状态"
-            ariaLabel="筛选资料状态"
-            allLabel="全部状态"
-            sortOptions={false}
-            selectedValues={statusScope === 'all' ? [] : [statusScope]}
-            options={[...FOLIO_STATUS_FILTER_OPTIONS]}
-            onSelectedValuesChange={(values) => onStatusScopeChange(parseStatusScope(values))}
-          />
-          {filterFields.map(field => {
-            const selectedValues = filters[field.name] ?? []
-            const values = new Set([
-              ...selectedValues, ...(field.options ?? []),
-              ...filterSource.flatMap(record => valuesFor(record, field.name)),
-            ])
-            const options = [...values].map(value => ({
-              value: `value:${value}`, label: valueLabel(field.name, value),
-            }))
-            return <ChoiceSelectControl key={field.name}
-              label={headerLabel(field.name)} ariaLabel={`筛选${headerLabel(field.name)}`}
-              allLabel={`全部${headerLabel(field.name)}`} allowMultiSelect
-              selectedValues={selectedValues.map(value => `value:${value}`)} options={options}
-              onSelectedValuesChange={values => setFilters(current => ({
-                ...current, [field.name]: values.map(value => value.slice(6)),
-              }))} />
-          })}
-          {hasGrouping ? <ChoiceSelectControl
-            label="分组" ariaLabel="分组" allLabel="分组" showEmptyOption={false} sortOptions={false}
-            disabled={loadingGrouping}
-            selectedValues={loadingGrouping ? [] : [groupBy || 'none']}
-            options={[{ value: 'none', label: '不分组' }, ...[...dimensions.map(field => field.name), '资料状态'].map(value => ({
-              value, label: `按${headerLabel(value)}分组`,
-            })), ...(canSaveGroupingDefault ? [{ value: 'save-default', label: '保存为全员默认', disabled: savingGrouping || (groupingOverride === null && groupingDefault === null) }] : [])]}
-            onSelectedValuesChange={values => { if (values[0]) void chooseGrouping(values[0]) }}
-          /> : null}
-        </div>
+        {hasGrouping ? <ChoiceSelectControl
+          label="分组" ariaLabel="分组" allLabel="分组" showEmptyOption={false} sortOptions={false}
+          disabled={loadingGrouping}
+          selectedValues={loadingGrouping ? [] : [groupBy || 'none']}
+          options={[{ value: 'none', label: '不分组' }, ...[...dimensions.map(field => field.name), '资料状态'].map(value => ({
+            value, label: `按${headerLabel(value)}分组`,
+          })), ...(canSaveGroupingDefault ? [{ value: 'save-default', label: '保存为全员默认', disabled: savingGrouping || (groupingOverride === null && groupingDefault === null) }] : [])]}
+          onSelectedValuesChange={values => { if (values[0]) void chooseGrouping(values[0]) }}
+        /> : null}
       </TableToolbar>
       {onStageSelect && (batchMode || visibleBatchDrafts.length > 0 || batchSummary) ? (
         <div className="folio-batch-controls" role="group" aria-label="批量修改操作">
@@ -750,12 +716,60 @@ export function FolioCatalogTable({
             : <DataTableColumnGroup columns={showActions ? [...columns, { key: 'actions', width: 'actions' }] : columns} />}
           <thead>
             <tr>
-              {columns.map((column) => (
+              {columns.map((column) => {
+                const columnField = catalogColumnField(catalog, column.key)
+                const isStatusColumn = column.key === '资料状态' || (catalog.key === 'skus' && column.key === 'status')
+                const dimensionFilter = columnField ? filterFields.find(field => field.name === columnField.name) : undefined
+                const selectedDimensionValues = dimensionFilter ? (filters[dimensionFilter.name] ?? []) : []
+                const dimensionOptions = dimensionFilter ? [...new Set([
+                  ...selectedDimensionValues,
+                  ...(dimensionFilter.options ?? []),
+                  ...filterSource.flatMap(record => valuesFor(record, dimensionFilter.name)),
+                ])].map(value => ({
+                  value: `value:${value}`,
+                  label: valueLabel(dimensionFilter.name, value),
+                })) : []
+
+                return (
                 <th key={column.key} {...frozenCell(column.key)} aria-sort={sort?.field === column.key ? (sort.direction === 'asc' ? 'ascending' : 'descending') : 'none'}>
                   <div className="folio-column-heading">
                     <button className="folio-sort" type="button" onClick={() => onSort(column.key)}>
                       {headerLabel(column.key)}{sort?.field === column.key ? sortIndicator(sort.direction) : ''}
                     </button>
+                    {isStatusColumn ? (
+                      <TableColumnFilter
+                        active={statusScope !== 'active'}
+                        ariaLabel={statusScope !== 'active' ? '筛选资料状态，已筛选' : '筛选资料状态'}
+                        label="资料状态"
+                      >
+                        <TableFilterOptions
+                          allLabel="全部状态"
+                          label="资料状态"
+                          options={[...FOLIO_STATUS_FILTER_OPTIONS]}
+                          sortOptions={false}
+                          value={statusScope === 'all' ? '' : statusScope}
+                          onChange={(value) => onStatusScopeChange(parseStatusScope(value ? [value] : []))}
+                        />
+                      </TableColumnFilter>
+                    ) : dimensionFilter ? (
+                      <TableColumnFilter
+                        active={selectedDimensionValues.length > 0}
+                        ariaLabel={selectedDimensionValues.length > 0 ? `筛选${headerLabel(dimensionFilter.name)}，已筛选` : `筛选${headerLabel(dimensionFilter.name)}`}
+                        label={headerLabel(dimensionFilter.name)}
+                      >
+                        <TableFilterOptions
+                          allLabel={`全部${headerLabel(dimensionFilter.name)}`}
+                          allowMultiSelect
+                          label={headerLabel(dimensionFilter.name)}
+                          options={dimensionOptions}
+                          value={selectedDimensionValues.map(value => `value:${value}`)}
+                          onChange={(values) => setFilters(current => ({
+                            ...current,
+                            [dimensionFilter.name]: values.map(value => value.slice(6)),
+                          }))}
+                        />
+                      </TableColumnFilter>
+                    ) : null}
                     <MenuTrigger>
                       <MenuButton className="folio-column-menu-trigger" aria-label={`${headerLabel(column.key)}列操作`}>
                         {frozen?.includes(column.key) ? <Pin size={13} /> : <Ellipsis size={14} />}
@@ -794,7 +808,8 @@ export function FolioCatalogTable({
                       resizeColumn(column.key, width + (event.key === 'ArrowRight' ? 16 : -16))
                     }} /> : null}
                 </th>
-              ))}
+                )
+              })}
               {showActions ? <th scope="col" className="folio-edit-actions--frozen">编辑操作</th> : null}
             </tr>
           </thead>

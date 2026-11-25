@@ -11,7 +11,7 @@ const initialDom = new JSDOM('<!doctype html>')
 globalThis.window = initialDom.window
 globalThis.document = initialDom.window.document
 const { createRoot } = await import('react-dom/client')
-const { DataTableColumnGroup } = await tsImport('../src/table.tsx', import.meta.url)
+const { DataTableColumnGroup, TableFilterHeader, TableFilterOptions } = await tsImport('../src/table.tsx', import.meta.url)
 
 test('shared operational tables expose a deliberately small semantic column contract', async () => {
   // TypeScript checks the component export and props shape.
@@ -53,4 +53,60 @@ test('shared operational tables expose a deliberately small semantic column cont
   assert.equal(find('.trada-data-table__column--grant'), undefined)
   const allRules = collectCssRules(readCssBundle(new URL('../src/styles/components.css', import.meta.url)))
   assert.ok(!allRules.some(rule => splitSelectorList(rule.selector).some(selector => selector.includes('data-table--semantic') || selector.includes('nth-child'))))
+})
+
+test('shared TableFilterHeader opens a content-sized viewport-bounded column funnel popover', async () => {
+  const dom = new JSDOM('<!doctype html><div id="root"></div>', { url: 'http://localhost', pretendToBeVisual: true })
+  globalThis.window = dom.window
+  globalThis.document = dom.window.document
+  globalThis.HTMLElement = dom.window.HTMLElement
+  globalThis.Element = dom.window.Element
+  globalThis.Node = dom.window.Node
+  globalThis.KeyboardEvent = dom.window.KeyboardEvent
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  dom.window.matchMedia = () => ({ matches: true })
+  const root = createRoot(document.getElementById('root'))
+  let selected = ''
+  try {
+    await act(async () => root.render(
+      React.createElement('table', null,
+        React.createElement('thead', null,
+          React.createElement('tr', null,
+            React.createElement('th', null,
+              React.createElement(TableFilterHeader, {
+                label: '状态',
+                active: Boolean(selected),
+                filter: React.createElement(TableFilterOptions, {
+                  label: '状态',
+                  allLabel: '全部状态',
+                  value: selected,
+                  options: [{ value: 'active', label: '正常' }, { value: 'archived', label: '归档' }],
+                  onChange: (value) => { selected = value },
+                }),
+              }),
+            ),
+          ),
+        ),
+      ),
+    ))
+    const trigger = document.querySelector('button[aria-label="状态筛选"]')
+    assert.ok(trigger)
+    assert.equal(trigger.getAttribute('aria-expanded'), 'false')
+    await act(async () => { trigger.click() })
+    assert.equal(trigger.getAttribute('aria-expanded'), 'true')
+    const layer = document.querySelector('.trada-floating-layer')
+    assert.ok(layer)
+    assert.equal(layer.style.width, 'fit-content')
+    const option = Array.from(document.querySelectorAll('[role="option"]')).find((el) => el.textContent === '正常')
+    assert.ok(option)
+    await act(async () => { option.click() })
+    assert.equal(selected, 'active')
+    assert.equal(trigger.getAttribute('aria-expanded'), 'false')
+  } finally {
+    try { await act(async () => root.unmount()) } finally { dom.window.close() }
+  }
+  const rules = collectCssRules(await readFile(new URL('../src/styles/components/data-table.css', import.meta.url), 'utf8'))
+  const popoverRule = rules.find(rule => splitSelectorList(rule.selector).includes('.trada-column-filter-popover'))
+  assert.ok(popoverRule)
+  assert.match(popoverRule.body, /max-width:\s*min\(22rem,\s*calc\(100vw - 24px\)\)/)
 })
