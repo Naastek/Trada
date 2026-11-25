@@ -19,6 +19,9 @@ const toolPaths = Object.freeze([
 // receive an explicit reviewed App/storage/component binding here. Changing
 // only release-coverage.json cannot make an old daily script cover a new App.
 const reviewedToolCoverage = Object.freeze({
+  // Policy v5 (2026-11-25): shared-backup-retention updated to verify stoka.dump via richer-postgres-1 (Core PG).
+  '81e3e800f7a0548fdba09272b2f4426b85cde700820a8813fb21ce31a0bdfd3d:8fe12c6145db090ec904bdb03d4ea5609bc2fe43dfd1483045aec16f9f63d039:9659c3594583b5732ac14a6d34cf7e6bf38d143e60cee3ff0031bca76e608235':
+    '9cfb8fa6225a3933f906f99fdd0d64625d34b448728f55a48cfbe6c5fb6f7d89',
   // Policy v5: unified Core PostgreSQL (folio + stoka + richer) + folio-attachments + formdesk.sqlite.
   '81e3e800f7a0548fdba09272b2f4426b85cde700820a8813fb21ce31a0bdfd3d:7c504e85ac66773d07d11f103dd7d091fdcf795b6b224c0db7d28127543f01aa:9659c3594583b5732ac14a6d34cf7e6bf38d143e60cee3ff0031bca76e608235':
     '9cfb8fa6225a3933f906f99fdd0d64625d34b448728f55a48cfbe6c5fb6f7d89',
