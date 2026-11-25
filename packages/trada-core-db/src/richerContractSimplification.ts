@@ -117,6 +117,65 @@ async function countRows(client: PoolClient, tableSql: string): Promise<number> 
   }
 }
 
+const COMPOSITE_DEAL_CONTRACT_FKS: ReadonlyArray<{ table: string; constraint: string }> = [
+  { table: 'contract_links', constraint: 'fk_contract_links_purchase_deal' },
+  { table: 'contract_links', constraint: 'fk_contract_links_sale_deal' },
+  { table: 'executions', constraint: 'fk_executions_purchase_contract_deal' },
+  { table: 'executions', constraint: 'fk_executions_sale_contract_deal' },
+]
+
+/**
+ * Pure read-only probe (called before BEGIN) to find composite `(deal_id, *_contract_id) -> legal_contracts(deal_id, id)`
+ * foreign keys that are currently `NOT DEFERRABLE` in PostgreSQL. Returns `[]` on test engines (e.g. pg-mem).
+ */
+async function findNonDeferrableCompositeDealContractFks(
+  client: PoolClient,
+): Promise<Array<{ table: string; constraint: string }>> {
+  try {
+    const names = COMPOSITE_DEAL_CONTRACT_FKS.map((item) => item.constraint)
+    const rows = (
+      await client.query<QueryResultRow & { table_name: string; conname: string; condeferrable: boolean }>(
+        `SELECT c.relname AS table_name, con.conname, con.condeferrable
+         FROM pg_constraint con
+         JOIN pg_class c ON c.oid = con.conrelid
+         JOIN pg_namespace n ON n.oid = c.relnamespace
+         WHERE n.nspname = 'public'
+           AND con.contype = 'f'
+           AND con.conname = ANY($1::text[])`,
+        [names],
+      )
+    ).rows
+    return COMPOSITE_DEAL_CONTRACT_FKS.filter((item) => {
+      const found = rows.find((r) => r.table_name === item.table && r.conname === item.constraint)
+      return Boolean(found && !found.condeferrable)
+    })
+  } catch {
+    return []
+  }
+}
+
+async function deferCompositeDealContractFks(
+  client: PoolClient,
+  targets: ReadonlyArray<{ table: string; constraint: string }>,
+): Promise<void> {
+  for (const item of targets) {
+    await client.query(
+      `ALTER TABLE "${item.table}" ALTER CONSTRAINT "${item.constraint}" DEFERRABLE INITIALLY DEFERRED`,
+    )
+  }
+}
+
+async function restoreCompositeDealContractFks(
+  client: PoolClient,
+  targets: ReadonlyArray<{ table: string; constraint: string }>,
+): Promise<void> {
+  if (targets.length === 0) return
+  await client.query('SET CONSTRAINTS ALL IMMEDIATE')
+  for (const item of targets) {
+    await client.query(`ALTER TABLE "${item.table}" ALTER CONSTRAINT "${item.constraint}" NOT DEFERRABLE`)
+  }
+}
+
 /**
  * Ensures schema additions required for the 1:1 contract & business project model exist idempotently.
  * Must be called inside the migration transaction so `--dry-run` exercises full DDL/DML and rolls back cleanly.
@@ -213,10 +272,11 @@ export async function runRicherContractSimplification(
 
   const client = await options.pool.connect()
   try {
-    // Pure read-only probe before BEGIN so a missing folio schema cannot abort the transaction
+    // Pure read-only probes before BEGIN so missing schema or test engines cannot abort the transaction
     const hadFolioContractsBefore = await client
       .query(`SELECT 1 FROM folio.contracts LIMIT 0`)
       .then(() => true, () => false)
+    const deferredCompositeFks = await findNonDeferrableCompositeDealContractFks(client)
 
     await client.query('BEGIN')
 
@@ -237,6 +297,7 @@ export async function runRicherContractSimplification(
 
     await ensureCoreSchema(client)
     await ensureSimplificationSchema(client)
+    await deferCompositeDealContractFks(client, deferredCompositeFks)
 
     const hasFolioContracts = true
     const hasDeals = await tableExists(client, 'trade_deals')
@@ -672,14 +733,6 @@ export async function runRicherContractSimplification(
 
         for (const dup of duplicates) {
           if (hasContracts) {
-            // In dryRun mode, legacy uq_legal_contracts_identity(deal_id, direction, contract_number) may still exist:
-            // disambiguate duplicate contract_number before repointing deal_id so rollback stays clean with zero DDL.
-            if (dryRun) {
-              await client.query(
-                `UPDATE legal_contracts SET contract_number = contract_number || '__merge_' || id WHERE deal_id = $1`,
-                [dup.id],
-              )
-            }
             await client.query(`UPDATE legal_contracts SET deal_id = $2 WHERE deal_id = $1`, [dup.id, primary.id])
           }
           if (hasContractLinks) {
@@ -1130,6 +1183,9 @@ export async function runRicherContractSimplification(
         ? await countRows(client, 'contract_lines')
         : beforeCounts.contractLines + contractLinesCreated,
     }
+
+    // Flush deferred composite FK triggers and restore NOT DEFERRABLE before CREATE UNIQUE INDEX on legal_contracts
+    await restoreCompositeDealContractFks(client, deferredCompositeFks)
 
     if (hasContracts) {
       // Enforce strict 1:1 unique index inside the transaction so rollback / dry-run stays atomic

@@ -433,11 +433,12 @@ describe('@trada/core-db', () => {
           ('deal-zx-2', '20260824-ZXJT-002', 'local-cg-zx', 'bp-zx', 'local-p-thick', 'lizizhao', '2026-08-24T02:00:00Z');
 
         -- Richer 4 duplicate legal_contracts with placeholder numbers '0' and '1'
+        -- (match production where deal-zx-2 contracts were created slightly before deal-zx-1 contracts)
         INSERT INTO legal_contracts (id, deal_id, direction, contract_structure, own_entity_id, party_id, contract_number, signed_date, effective_date, expiry_date, status, current_revision, folio_contract_id, folio_code, created_at) VALUES
-          ('lc-p1', 'deal-zx-1', 'purchase', 'framework', 'local-own-hw', 'local-sup-aw', '0', NULL, '2026-09-01', '2027-03-31', 'draft', 1, 'fc-3', 'FC-000003', '2026-09-01T01:00:00Z'),
-          ('lc-p2', 'deal-zx-2', 'purchase', 'framework', 'local-own-hw', 'local-sup-aw', '0', NULL, '2026-09-01', '2027-03-31', 'draft', 1, 'fc-3', 'FC-000003', '2026-09-01T02:00:00Z'),
-          ('lc-s1', 'deal-zx-1', 'sale', 'framework', 'local-own-hw', 'local-cus-zx', '1', '2026-01-01', '2026-01-01', '2026-12-31', 'draft', 1, 'fc-4', 'FC-000004', '2026-09-01T03:00:00Z'),
-          ('lc-s2', 'deal-zx-2', 'sale', 'framework', 'local-own-hw', 'local-cus-zx', '1', '2026-01-01', '2026-01-01', '2026-12-31', 'draft', 1, 'fc-4', 'FC-000004', '2026-09-01T04:00:00Z');
+          ('lc-p2', 'deal-zx-2', 'purchase', 'framework', 'local-own-hw', 'local-sup-aw', '0', NULL, '2026-09-01', '2027-03-31', 'draft', 1, 'fc-3', 'FC-000003', '2026-09-01T01:00:00Z'),
+          ('lc-p1', 'deal-zx-1', 'purchase', 'framework', 'local-own-hw', 'local-sup-aw', '0', NULL, '2026-09-01', '2027-03-31', 'draft', 1, 'fc-3', 'FC-000003', '2026-09-01T02:00:00Z'),
+          ('lc-s2', 'deal-zx-2', 'sale', 'framework', 'local-own-hw', 'local-cus-zx', '1', '2026-01-01', '2026-01-01', '2026-12-31', 'draft', 1, 'fc-4', 'FC-000004', '2026-09-01T03:00:00Z'),
+          ('lc-s1', 'deal-zx-1', 'sale', 'framework', 'local-own-hw', 'local-cus-zx', '1', '2026-01-01', '2026-01-01', '2026-12-31', 'draft', 1, 'fc-4', 'FC-000004', '2026-09-01T04:00:00Z');
 
         INSERT INTO legal_contract_revisions VALUES
           ('rev-p1', 'lc-p1', 1, '0'), ('rev-p2', 'lc-p2', 1, '0'),
@@ -503,6 +504,10 @@ describe('@trada/core-db', () => {
     expect(dryReport.folioContractsRepaired).toHaveLength(2)
     expect(dryReport.projectsMerged).toHaveLength(1)
     expect(dryReport.contractsMerged).toHaveLength(2)
+    expect(dryReport.contractsMerged.map((c) => [c.contractNumberBefore, c.contractNumberAfter])).toEqual([
+      ['0', 'FC-000003'],
+      ['1', 'FC-000004'],
+    ])
     expect(dryReport.draftsRebound).toBe(1)
 
     // 2. Apply mode commits exact 2=2 alignment & repairs
@@ -540,8 +545,8 @@ describe('@trada/core-db', () => {
 
     const contracts = (await pool.query(`SELECT id, deal_id, contract_number, folio_code FROM legal_contracts ORDER BY folio_code`)).rows
     expect(contracts).toEqual([
-      { id: 'lc-p1', deal_id: 'deal-zx-1', contract_number: 'FC-000003', folio_code: 'FC-000003' },
-      { id: 'lc-s1', deal_id: 'deal-zx-1', contract_number: 'FC-000004', folio_code: 'FC-000004' },
+      { id: 'lc-p2', deal_id: 'deal-zx-1', contract_number: 'FC-000003', folio_code: 'FC-000003' },
+      { id: 'lc-s2', deal_id: 'deal-zx-1', contract_number: 'FC-000004', folio_code: 'FC-000004' },
     ])
 
     const draft = (await pool.query(`SELECT deal_id, fields FROM input_drafts WHERE id = 'draft-1'`)).rows[0]
@@ -587,5 +592,39 @@ describe('@trada/core-db', () => {
       ownerAuthUserId: 'admin',
     })
     expect((await getFolioContract(pool, 'fc-3'))?.files.map((f) => f.fileName)).toContain('补充报价单.pdf')
+  })
+
+  it('resolves legacy Richer local UUIDs to folio.records by exact name when folio_source_bindings has no row', async () => {
+    const pool = createTestPool()
+    await ensureCoreSchema(pool)
+    await pool.query(`
+      CREATE TABLE customer_groups (id text primary key, name text not null);
+      CREATE TABLE own_entities (id text primary key, name text not null);
+      CREATE TABLE parties (id text primary key, name text not null);
+      CREATE TABLE products (id text primary key, name text not null);
+      CREATE TABLE folio_source_bindings (
+        id text primary key, source_table text not null, source_id text not null,
+        folio_record_id text not null, status text not null default 'active', updated_at timestamptz default now()
+      );
+      INSERT INTO folio.records (id, kind, code, fields) VALUES
+        ('fg-zx', 'groups', 'FG-000001', '{"集团名称":"正新集团"}'::jsonb),
+        ('fe-hw', 'entities', 'FE-000001', '{"全名":"恒伟实创（上海）食品科技有限公司"}'::jsonb),
+        ('fe-aw', 'entities', 'FE-000011', '{"全名":"爱味客（上海）实业有限公司"}'::jsonb),
+        ('fp-thin', 'products', 'FP-000002', '{"产品名称":"1/4细薯"}'::jsonb);
+      INSERT INTO customer_groups VALUES ('legacy-cg-zx', '正新集团');
+      INSERT INTO own_entities VALUES ('legacy-own-hw', '恒伟实创（上海）食品科技有限公司');
+      INSERT INTO parties VALUES ('legacy-party-aw', '爱味客（上海）实业有限公司');
+      INSERT INTO products VALUES ('legacy-prod-thin', '1/4细薯');
+    `)
+
+    expect(await resolveFolioRecordId(pool, 'customer_groups', 'legacy-cg-zx')).toBe('fg-zx')
+    expect(await resolveFolioRecordId(pool, 'own_entities', 'legacy-own-hw')).toBe('fe-hw')
+    expect(await resolveFolioRecordId(pool, 'parties', 'legacy-party-aw')).toBe('fe-aw')
+    expect(await resolveFolioRecordId(pool, 'products', 'legacy-prod-thin')).toBe('fp-thin')
+
+    expect(await resolveLocalSourceId(pool, 'customer_groups', 'fg-zx')).toBe('legacy-cg-zx')
+    expect(await resolveLocalSourceId(pool, 'own_entities', 'fe-hw')).toBe('legacy-own-hw')
+    expect(await resolveLocalSourceId(pool, 'parties', 'fe-aw')).toBe('legacy-party-aw')
+    expect(await resolveLocalSourceId(pool, 'products', 'fp-thin')).toBe('legacy-prod-thin')
   })
 })

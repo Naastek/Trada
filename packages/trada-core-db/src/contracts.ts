@@ -170,6 +170,13 @@ export function toDateOnly(value: unknown): string | null {
 
 export type FolioBindingSourceTable = 'customer_groups' | 'own_entities' | 'parties' | 'products'
 
+const FOLIO_BINDING_MATCH_SPEC: Record<FolioBindingSourceTable, { kind: 'groups' | 'entities' | 'products'; fieldKey: string }> = {
+  customer_groups: { kind: 'groups', fieldKey: '集团名称' },
+  own_entities: { kind: 'entities', fieldKey: '全名' },
+  parties: { kind: 'entities', fieldKey: '全名' },
+  products: { kind: 'products', fieldKey: '产品名称' },
+}
+
 async function hasPublicTable(client: Queryable, tableName: string): Promise<boolean> {
   const res = await client.query<QueryResultRow & { exists: boolean }>(
     `SELECT EXISTS (
@@ -183,7 +190,8 @@ async function hasPublicTable(client: Queryable, tableName: string): Promise<boo
 
 /**
  * Resolves either a canonical `folio.records.id` or a Richer-local UUID (via
- * `public.folio_source_bindings`) to the verified `folio.records.id`.
+ * `public.folio_source_bindings` or exact name fallback against `folio.records`)
+ * to the verified `folio.records.id`.
  */
 export async function resolveFolioRecordId(
   client: Queryable,
@@ -199,24 +207,52 @@ export async function resolveFolioRecordId(
   )
   if (direct.rows[0]?.id) return direct.rows[0].id
 
-  if (!(await hasPublicTable(client, 'folio_source_bindings'))) return null
+  if (await hasPublicTable(client, 'folio_source_bindings')) {
+    const bound = await client.query<QueryResultRow & { folio_record_id: string }>(
+      `SELECT fsb.folio_record_id
+       FROM folio_source_bindings fsb
+       JOIN folio.records fr ON fr.id = fsb.folio_record_id
+       WHERE fsb.source_table = $1 AND fsb.source_id = $2
+       ORDER BY CASE WHEN fsb.status = 'active' THEN 0 ELSE 1 END, fsb.updated_at DESC
+       LIMIT 1`,
+      [sourceTable, candidate],
+    )
+    if (bound.rows[0]?.folio_record_id) return bound.rows[0].folio_record_id
+  }
 
-  const bound = await client.query<QueryResultRow & { folio_record_id: string }>(
-    `SELECT fsb.folio_record_id
-     FROM folio_source_bindings fsb
-     JOIN folio.records fr ON fr.id = fsb.folio_record_id
-     WHERE fsb.source_table = $1 AND fsb.source_id = $2
-     ORDER BY CASE WHEN fsb.status = 'active' THEN 0 ELSE 1 END, fsb.updated_at DESC
-     LIMIT 1`,
-    [sourceTable, candidate],
-  )
-  return bound.rows[0]?.folio_record_id ?? null
+  // Fallback for pre-Folio legacy Richer records that were never registered in folio_source_bindings:
+  // look up the local record's exact trimmed name and match it against canonical folio.records.
+  if (await hasPublicTable(client, sourceTable)) {
+    const localRow = (
+      await client.query<QueryResultRow & { name: string | null }>(
+        `SELECT name FROM ${sourceTable} WHERE id = $1 LIMIT 1`,
+        [candidate],
+      )
+    ).rows[0]
+    const trimmedName = localRow?.name?.trim()
+    if (trimmedName) {
+      const spec = FOLIO_BINDING_MATCH_SPEC[sourceTable]
+      const candidates = (
+        await client.query<QueryResultRow & { id: string; record_name: string | null }>(
+          `SELECT id, fields->>$2 AS record_name
+           FROM folio.records
+           WHERE kind = $1
+           ORDER BY CASE WHEN availability = 'available' THEN 0 ELSE 1 END, code ASC NULLS LAST, id ASC`,
+          [spec.kind, spec.fieldKey],
+        )
+      ).rows
+      const matched = candidates.find((row) => row.record_name?.trim() === trimmedName)
+      if (matched?.id) return matched.id
+    }
+  }
+
+  return null
 }
 
 /**
  * Reverse lookup: resolves a `folio.records.id` to Richer's local `source_id`
- * via `public.folio_source_bindings`, or returns the ID itself if it already exists
- * in the target Richer table (`customer_groups`, `own_entities`, `parties`, `products`).
+ * via `public.folio_source_bindings`, direct ID presence, or exact trimmed name
+ * fallback in the target Richer table (`customer_groups`, `own_entities`, `parties`, `products`).
  */
 export async function resolveLocalSourceId(
   client: Queryable,
@@ -244,6 +280,29 @@ export async function resolveLocalSourceId(
       [candidate],
     )
     if (direct.rows[0]?.id) return direct.rows[0].id
+
+    const spec = FOLIO_BINDING_MATCH_SPEC[sourceTable]
+    const folioRow = (
+      await client.query<QueryResultRow & { record_name: string | null }>(
+        `SELECT fields->>$2 AS record_name
+         FROM folio.records
+         WHERE id = $1 AND kind = $3
+         LIMIT 1`,
+        [candidate, spec.fieldKey, spec.kind],
+      )
+    ).rows[0]
+    const recordName = folioRow?.record_name?.trim()
+    if (recordName) {
+      const localCandidates = (
+        await client.query<QueryResultRow & { id: string; name: string | null }>(
+          `SELECT id, name
+           FROM ${sourceTable}
+           ORDER BY CASE WHEN id LIKE 'FOLIO-%' THEN 0 ELSE 1 END, id ASC`,
+        )
+      ).rows
+      const localMatch = localCandidates.find((row) => row.name?.trim() === recordName)
+      if (localMatch?.id) return localMatch.id
+    }
   }
 
   return null
