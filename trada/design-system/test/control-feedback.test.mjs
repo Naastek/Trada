@@ -9,7 +9,7 @@ globalThis.window = initial.window
 globalThis.document = initial.window.document
 const { createRoot } = await import('react-dom/client')
 const { Button, SegmentedControl, CopyButton } = await tsImport('../src/controls.tsx', import.meta.url)
-const { EvidenceMarker } = await tsImport('../src/evidence.tsx', import.meta.url)
+const { DocumentViewportToolbar, EvidenceMarker, FieldProvenance, useEvidenceSync } = await tsImport('../src/evidence.tsx', import.meta.url)
 const { Field, TextAreaField, SelectField, FileInput, NumericField, focusFirstInvalidField } = await tsImport('../src/form.tsx', import.meta.url)
 const { Modal, ModalActions, Drawer } = await tsImport('../src/surfaces.tsx', import.meta.url)
 const { useMenuKeyboardNavigation } = await tsImport('../src/floating.tsx', import.meta.url)
@@ -265,4 +265,127 @@ test('useMenuKeyboardNavigation moves focus across menu items with ArrowDown/Arr
   assert.equal(document.activeElement, m3)
   await act(async () => menu.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Home', bubbles: true })))
   assert.equal(document.activeElement, m1)
+})
+
+test('EvidenceMarker supports semantic tones with non-color corner badges and active pulse class', async () => {
+  await render(h('div', null,
+    h(EvidenceMarker, { label: '冲突税额', tone: 'conflict', active: true, onActivate() {} }, '3.14'),
+    h(EvidenceMarker, { label: '一致金额', tone: 'match', showToneBadge: true, onActivate() {} }, '48.00'),
+  ))
+  const markers = [...document.querySelectorAll('.trada-evidence-marker')]
+  assert.equal(markers[0].getAttribute('data-tone'), 'conflict')
+  assert.ok(markers[0].classList.contains('trada-evidence-marker--conflict'))
+  assert.ok(markers[0].classList.contains('trada-evidence-marker--active'))
+  assert.ok(markers[0].querySelector('.trada-evidence-marker__badge--conflict'))
+  assert.equal(markers[1].getAttribute('data-tone'), 'match')
+  assert.ok(markers[1].querySelector('.trada-evidence-marker__badge--match'))
+})
+
+test('FieldProvenance opens source excerpt popover with locate and revert actions without synthetic confidence', async () => {
+  dom.window.matchMedia = () => ({ matches: true, addEventListener() {}, removeEventListener() {} })
+  let located = 0
+  let reverted = 0
+  await render(h(FieldProvenance, {
+    source: 'edited',
+    location: '第 2 页',
+    excerpt: '含税金额合计：¥1,280.00',
+    originalValue: '1280.00',
+    onLocate: () => { located++ },
+    onRevert: () => { reverted++ },
+  }))
+  const trigger = document.querySelector('.trada-field-provenance--interactive')
+  assert.ok(trigger)
+  assert.match(trigger.textContent, /人工已改/)
+  await act(async () => { trigger.click() })
+  const popover = document.querySelector('.trada-field-provenance__popover')
+  assert.ok(popover)
+  assert.match(popover.textContent, /第 2 页/)
+  assert.match(popover.textContent, /含税金额合计：¥1,280\.00/)
+  assert.match(popover.textContent, /1280\.00/)
+  const locateBtn = Array.from(popover.querySelectorAll('button')).find(b => b.textContent.includes('定位原件'))
+  const revertBtn = Array.from(popover.querySelectorAll('button')).find(b => b.textContent.includes('恢复原值'))
+  assert.ok(locateBtn && revertBtn)
+  await act(async () => { locateBtn.click() })
+  assert.equal(located, 1)
+  await act(async () => { trigger.click() })
+  const revertBtn2 = Array.from(document.querySelectorAll('.trada-field-provenance__popover button')).find(b => b.textContent.includes('恢复原值'))
+  await act(async () => { revertBtn2.click() })
+  assert.equal(reverted, 1)
+})
+
+test('DocumentViewportToolbar controls page, zoom, fitWidth, issue jump and keyboard shortcuts', async () => {
+  let page = 1
+  let zoom = 1
+  let fitClicks = 0
+  let issueIndex = 0
+  const renderBar = () => render(h(DocumentViewportToolbar, {
+    page,
+    pageCount: 4,
+    onPageChange: (next) => { page = next },
+    zoom,
+    onZoomChange: (next) => { zoom = next },
+    onFitWidth: () => { fitClicks++ },
+    issueCount: 3,
+    activeIssueIndex: issueIndex,
+    onPrevIssue: () => { issueIndex = Math.max(0, issueIndex - 1) },
+    onNextIssue: () => { issueIndex = Math.min(2, issueIndex + 1) },
+  }))
+  await renderBar()
+  await act(async () => { document.querySelector('button[aria-label="下一页"]').click() })
+  assert.equal(page, 2)
+  await act(async () => { document.querySelector('button[aria-label="放大"]').click() })
+  assert.equal(zoom, 1.25)
+  await act(async () => { document.querySelector('button[aria-label="适应宽度"]').click() })
+  assert.equal(fitClicks, 1)
+  await renderBar()
+  await act(async () => {
+    dom.window.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: '0', ctrlKey: true, bubbles: true, cancelable: true }))
+  })
+  assert.equal(zoom, 1)
+  await act(async () => {
+    dom.window.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowDown', altKey: true, bubbles: true, cancelable: true }))
+  })
+  assert.equal(issueIndex, 1)
+})
+
+test('useEvidenceSync scrolls only the preview container and never calls scrollIntoView', async () => {
+  dom.window.matchMedia = () => ({ matches: true })
+  let pageChangedTo = null
+  let scrollCalls = []
+  let scrollIntoViewCalls = 0
+  let api
+  function SyncFixture() {
+    api = useEvidenceSync({ onPageChange: (p) => { pageChangedTo = p } })
+    return h('div', {
+      id: 'preview-container',
+      ref: (node) => {
+        api.containerRef.current = node
+        if (node) {
+          node.getBoundingClientRect = () => ({ top: 100, left: 50, width: 400, height: 300, right: 450, bottom: 400 })
+          Object.defineProperty(node, 'clientHeight', { configurable: true, value: 300 })
+          Object.defineProperty(node, 'clientWidth', { configurable: true, value: 400 })
+          node.scrollTo = (options) => { scrollCalls.push(options) }
+        }
+      },
+    },
+    h(EvidenceMarker, {
+      label: '税额',
+      active: api.activeId === 'tax',
+      onActivate: () => api.focusEvidence('tax'),
+      ref: (node) => {
+        if (node) {
+          node.getBoundingClientRect = () => ({ top: 520, left: 180, width: 80, height: 24, right: 260, bottom: 544 })
+          node.scrollIntoView = () => { scrollIntoViewCalls++ }
+        }
+        api.registerAnchor('tax')(node)
+      },
+    }, '¥3.14'))
+  }
+  await render(h(SyncFixture))
+  await act(async () => { api.focusEvidence({ id: 'tax', page: 2 }) })
+  assert.equal(pageChangedTo, 2)
+  assert.equal(api.activeId, 'tax')
+  assert.equal(scrollCalls.length, 1)
+  assert.ok(scrollCalls[0].top > 0)
+  assert.equal(scrollIntoViewCalls, 0, 'useEvidenceSync must never call scrollIntoView')
 })

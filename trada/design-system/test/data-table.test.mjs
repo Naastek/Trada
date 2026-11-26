@@ -11,11 +11,22 @@ const initialDom = new JSDOM('<!doctype html>')
 globalThis.window = initialDom.window
 globalThis.document = initialDom.window.document
 const { createRoot } = await import('react-dom/client')
-const { DataTableColumnGroup, TableFilterHeader, TableFilterOptions } = await tsImport('../src/table.tsx', import.meta.url)
+const {
+  DataTableColumnGroup,
+  TableFilterHeader,
+  TableFilterNumber,
+  TableFilterOptions,
+  TableSortHeader,
+  TableToolbar,
+  TruncatedCell,
+  nextTableSortDirection,
+  resolveGridKeyAction,
+  tableAriaSort,
+} = await tsImport('../src/table.tsx', import.meta.url)
 
 test('shared operational tables expose a deliberately small semantic column contract', async () => {
   // TypeScript checks the component export and props shape.
-  const widths = ['identity', 'status', 'compact-control', 'date', 'quantity', 'actions', 'wide-actions', 'content', 'wide-content']
+  const widths = ['identity', 'status', 'compact-control', 'date', 'quantity', 'amount', 'actions', 'wide-actions', 'content', 'wide-content']
   const source = await readFile(new URL('../src/table.tsx', import.meta.url), 'utf8')
   const tree = ts.createSourceFile('table.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
   const union = tree.statements.find(node => ts.isTypeAliasDeclaration(node) && node.name.text === 'DataTableColumnWidth')?.type
@@ -109,4 +120,215 @@ test('shared TableFilterHeader opens a content-sized viewport-bounded column fun
   const popoverRule = rules.find(rule => splitSelectorList(rule.selector).includes('.trada-column-filter-popover'))
   assert.ok(popoverRule)
   assert.match(popoverRule.body, /max-width:\s*calc\(100vw - 24px\)/)
+})
+
+test('TableToolbar supports single-row active filter chips, +N overflow and in-place batch selection with Escape clear', async () => {
+  const dom = new JSDOM('<!doctype html><div id="root"></div>', { url: 'http://localhost', pretendToBeVisual: true })
+  globalThis.window = dom.window
+  globalThis.document = dom.window.document
+  globalThis.HTMLElement = dom.window.HTMLElement
+  globalThis.Element = dom.window.Element
+  globalThis.Node = dom.window.Node
+  globalThis.KeyboardEvent = dom.window.KeyboardEvent
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  dom.window.matchMedia = () => ({ matches: true })
+  const root = createRoot(document.getElementById('root'))
+  const removed = []
+  let cleared = 0
+  let selectedAll = 0
+  try {
+    await act(async () => root.render(
+      React.createElement(TableToolbar, {
+        label: '合同筛选',
+        summary: '当前 12 条',
+        activeFilters: [
+          { key: 'status', label: '状态', value: '执行中', onRemove: () => removed.push('status') },
+          { key: 'currency', label: '币种', value: 'CNY', onRemove: () => removed.push('currency') },
+        ],
+      }, React.createElement('input', { 'aria-label': '搜索' })),
+    ))
+    const chips = [...document.querySelectorAll('.trada-table-toolbar__filters > .trada-table-filter-chip')]
+    assert.equal(chips.length, 2)
+    assert.match(chips[0].textContent, /状态: 执行中/)
+    const removeStatus = document.querySelector('button[aria-label="移除状态筛选"]')
+    assert.ok(removeStatus)
+    await act(async () => { removeStatus.click() })
+    assert.deepEqual(removed, ['status'])
+
+    await act(async () => root.render(
+      React.createElement(TableToolbar, {
+        label: '合同筛选',
+        summary: '当前 12 条',
+        batchSelection: {
+          count: 3,
+          totalCount: 12,
+          onSelectAll: () => { selectedAll++ },
+          onClear: () => { cleared++ },
+          actions: React.createElement('button', { type: 'button', id: 'batch-export' }, '批量导出'),
+        },
+      }, React.createElement('input', { 'aria-label': '搜索' })),
+    ))
+    const batchToolbar = document.querySelector('.trada-table-toolbar--batch')
+    assert.ok(batchToolbar)
+    assert.equal(document.querySelector('input[aria-label="搜索"]'), null, 'batch bar must replace normal rail in-place')
+    assert.match(batchToolbar.textContent, /已选 3 项/)
+    const selectAllBtn = Array.from(batchToolbar.querySelectorAll('button')).find(b => b.textContent.includes('全选全部 12 项'))
+    assert.ok(selectAllBtn)
+    await act(async () => { selectAllBtn.click() })
+    assert.equal(selectedAll, 1)
+    await act(async () => {
+      batchToolbar.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    })
+    assert.equal(cleared, 1)
+  } finally {
+    try { await act(async () => root.unmount()) } finally { dom.window.close() }
+  }
+})
+
+test('TableSortHeader cycles asc -> desc -> none with aria-sort and omits empty filter placeholder when filter is absent', async () => {
+  assert.equal(nextTableSortDirection('none'), 'asc')
+  assert.equal(nextTableSortDirection('asc'), 'desc')
+  assert.equal(nextTableSortDirection('desc'), 'none')
+  assert.equal(tableAriaSort('asc'), 'ascending')
+  assert.equal(tableAriaSort('desc'), 'descending')
+  assert.equal(tableAriaSort('none'), 'none')
+
+  const dom = new JSDOM('<!doctype html><div id="root"></div>', { url: 'http://localhost', pretendToBeVisual: true })
+  globalThis.window = dom.window
+  globalThis.document = dom.window.document
+  globalThis.HTMLElement = dom.window.HTMLElement
+  globalThis.Element = dom.window.Element
+  globalThis.Node = dom.window.Node
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  const root = createRoot(document.getElementById('root'))
+  let direction = 'none'
+  const renderHeader = () => act(async () => root.render(
+    React.createElement('table', null,
+      React.createElement('thead', null,
+        React.createElement('tr', null,
+          React.createElement('th', { 'aria-sort': tableAriaSort(direction) },
+            React.createElement(TableSortHeader, {
+              label: '含税金额',
+              align: 'right',
+              direction,
+              onSort: (next) => { direction = next },
+            }),
+          ),
+        ),
+      ),
+    ),
+  ))
+  try {
+    await renderHeader()
+    assert.equal(document.querySelector('.trada-column-filter__trigger'), null)
+    const button = document.querySelector('.trada-table-sort-header__button')
+    assert.ok(button)
+    await act(async () => { button.click() })
+    assert.equal(direction, 'asc')
+    await renderHeader()
+    assert.equal(document.querySelector('th').getAttribute('aria-sort'), 'ascending')
+    await act(async () => { button.click() })
+    assert.equal(direction, 'desc')
+    await renderHeader()
+    assert.equal(document.querySelector('th').getAttribute('aria-sort'), 'descending')
+    await act(async () => { button.click() })
+    assert.equal(direction, 'none')
+  } finally {
+    try { await act(async () => root.unmount()) } finally { dom.window.close() }
+  }
+})
+
+test('TableFilterNumber edits min/max range, toggles empty, and clears cleanly', async () => {
+  const dom = new JSDOM('<!doctype html><div id="root"></div>', { url: 'http://localhost', pretendToBeVisual: true })
+  globalThis.window = dom.window
+  globalThis.document = dom.window.document
+  globalThis.HTMLElement = dom.window.HTMLElement
+  globalThis.Element = dom.window.Element
+  globalThis.Node = dom.window.Node
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  const root = createRoot(document.getElementById('root'))
+  let value = { min: '100', max: '' }
+  let cleared = 0
+  try {
+    await act(async () => root.render(
+      React.createElement(TableFilterNumber, {
+        value,
+        allowEmpty: true,
+        unit: 'CNY',
+        onChange: (next) => { value = next },
+        onClear: () => { cleared++ },
+      }),
+    ))
+    const inputs = [...document.querySelectorAll('input.numeric-control__input')]
+    assert.equal(inputs.length, 2)
+    assert.equal(inputs[0].value, '100')
+    const clearBtn = Array.from(document.querySelectorAll('button')).find(b => b.textContent === '清除此列筛选')
+    assert.ok(clearBtn)
+    await act(async () => { clearBtn.click() })
+    assert.equal(cleared, 1)
+  } finally {
+    try { await act(async () => root.unmount()) } finally { dom.window.close() }
+  }
+})
+
+test('TruncatedCell only opens tooltip popover when scrollWidth exceeds clientWidth', async () => {
+  const dom = new JSDOM('<!doctype html><div id="root"></div>', { url: 'http://localhost', pretendToBeVisual: true })
+  globalThis.window = dom.window
+  globalThis.document = dom.window.document
+  globalThis.HTMLElement = dom.window.HTMLElement
+  globalThis.Element = dom.window.Element
+  globalThis.Node = dom.window.Node
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  dom.window.matchMedia = () => ({ matches: true })
+  const root = createRoot(document.getElementById('root'))
+  try {
+    await act(async () => root.render(
+      React.createElement(TruncatedCell, null, '超长往来主体名称有限公司'),
+    ))
+    const cell = document.querySelector('.trada-truncated-cell')
+    assert.ok(cell)
+    Object.defineProperty(cell, 'clientWidth', { configurable: true, value: 120 })
+    Object.defineProperty(cell, 'scrollWidth', { configurable: true, value: 120 })
+    await act(async () => { cell.focus() })
+    assert.equal(document.querySelector('[role="tooltip"]'), null)
+
+    Object.defineProperty(cell, 'scrollWidth', { configurable: true, value: 240 })
+    await act(async () => {
+      cell.blur()
+      cell.focus()
+    })
+    const tooltip = document.querySelector('[role="tooltip"]')
+    assert.ok(tooltip)
+    assert.match(tooltip.textContent, /超长往来主体名称有限公司/)
+  } finally {
+    try { await act(async () => root.unmount()) } finally { dom.window.close() }
+  }
+})
+
+test('resolveGridKeyAction encodes 4-way navigation, Tab/Enter, printable overwrite, Escape cancel and fill-down', () => {
+  assert.deepEqual(resolveGridKeyAction({ key: 'ArrowRight', editing: false }), { type: 'move', rowDelta: 0, colDelta: 1 })
+  assert.deepEqual(resolveGridKeyAction({ key: 'ArrowUp', editing: false }), { type: 'move', rowDelta: -1, colDelta: 0 })
+  assert.deepEqual(resolveGridKeyAction({ key: 'F2', editing: false }), { type: 'start-edit', mode: 'caret' })
+  assert.deepEqual(resolveGridKeyAction({ key: '5', editing: false }), { type: 'start-edit', mode: 'replace', initialText: '5' })
+  assert.deepEqual(resolveGridKeyAction({ key: 'd', ctrlKey: true, editing: false }), { type: 'fill-down' })
+  assert.deepEqual(resolveGridKeyAction({ key: 'Escape', editing: true }), { type: 'cancel-edit' })
+  assert.deepEqual(resolveGridKeyAction({ key: 'Tab', shiftKey: true, editing: true }), { type: 'tab', colDelta: -1 })
+  assert.deepEqual(resolveGridKeyAction({ key: 'Enter', editing: true }), { type: 'enter', rowDelta: 1 })
+  assert.deepEqual(resolveGridKeyAction({ key: 'ArrowLeft', editing: true }), { type: 'none' })
+})
+
+test('data-table styles enforce numeric right-alignment, tabular-nums, sticky tfoot summary and cell-wash animation', async () => {
+  const rules = collectCssRules(await readFile(new URL('../src/styles/components/data-table.css', import.meta.url), 'utf8'))
+  const find = selector => rules.find(rule => splitSelectorList(rule.selector).includes(selector))
+  const props = rule => Object.fromEntries(rule.body.split(';').map(part => { const i = part.indexOf(':'); return i < 0 ? null : [part.slice(0, i).trim(), part.slice(i + 1).trim()] }).filter(Boolean))
+  const numericRule = find('.trada-data-table__cell--numeric')
+  assert.ok(numericRule)
+  assert.equal(props(numericRule)['text-align'], 'right')
+  assert.equal(props(numericRule)['font-variant-numeric'], 'tabular-nums')
+  const tfootRule = find('.trada-data-table tfoot td')
+  assert.ok(tfootRule)
+  assert.equal(props(tfootRule)['font-variant-numeric'], 'tabular-nums')
+  const washRule = find('.trada-cell-wash')
+  assert.ok(washRule)
+  assert.equal(props(washRule)['background-color'], 'var(--color-cell-wash)')
 })

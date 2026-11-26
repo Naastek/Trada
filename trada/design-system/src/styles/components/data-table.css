@@ -49,6 +49,10 @@
   width: 7.5rem;
 }
 
+.trada-data-table__column--amount {
+  width: 8.5rem;
+}
+
 .trada-data-table__column--actions {
   width: 10rem;
 }
@@ -167,5 +171,136 @@
   margin: 0;
   color: var(--color-danger);
   font-size: 12px;
+}
+
+.trada-table-filter-number {
+  min-width: 12.5rem;
+  display: grid;
+  gap: 8px;
+}
+
+.trada-table-filter-number__field {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--color-text-secondary);
+}
+
+.trada-table-sort-header--align-right {
+  justify-content: flex-end;
+}
+
+.trada-table-sort-header__button {
+  min-width: 0;
+  min-height: 24px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 2px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.trada-table-sort-header__button:hover {
+  color: var(--color-heading);
+}
+
+.trada-table-sort-header__button:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 1px;
+}
+
+.trada-table-sort-header__button--active {
+  color: var(--color-brand-strong);
+}
+
+.trada-table-sort-header__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.trada-table-sort-header__icon {
+  flex: 0 0 auto;
+  opacity: 0.65;
+}
+
+.trada-table-sort-header__button--active .trada-table-sort-header__icon,
+.trada-table-sort-header__button:hover .trada-table-sort-header__icon {
+  opacity: 1;
+}
+
+.trada-data-table th[data-align="right"],
+.trada-data-table td[data-align="right"],
+.trada-data-table__cell--numeric {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.trada-data-table tfoot td,
+.trada-data-table tfoot th {
+  border-top: 1px solid var(--color-border-medium);
+  border-bottom: 0;
+  background: var(--color-surface-subtle);
+  color: var(--color-heading);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.trada-truncated-cell {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border-radius: 2px;
+}
+
+.trada-truncated-cell--align-right {
+  text-align: right;
+}
+
+.trada-truncated-cell:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 1px;
+}
+
+.trada-truncated-cell__popover {
+  max-width: min(28rem, calc(100vw - 24px));
+  padding: 6px 10px;
+}
+
+.trada-truncated-cell__content {
+  display: block;
+  color: var(--color-text);
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: normal;
+  word-break: break-word;
+}
+
+@keyframes trada-cell-wash-fade {
+  from {
+    background-color: var(--color-cell-wash);
+  }
+  to {
+    background-color: transparent;
+  }
+}
+
+.trada-cell-wash {
+  background-color: var(--color-cell-wash);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .trada-cell-wash {
+    animation: trada-cell-wash-fade 900ms var(--trada-motion-ease-standard, ease-out) forwards;
+  }
 }
 

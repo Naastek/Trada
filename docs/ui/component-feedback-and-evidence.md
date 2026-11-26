@@ -53,22 +53,24 @@ import { TableToolbar } from '@trada/ui/table'
 </TableToolbar>
 ```
 
-组件只排列筛选控件、结果读数、清除动作和补充动作。结果使用礼貌播报，数据范围和“当前条数”的含义由 App 提供。筛选、排序、分页、分组、URL 和服务端读取均由 App 持有。
+组件只排列筛选控件、单轨已选筛选胶囊（`activeFilters`，超宽自动折叠为 `+N` 浮层且绝不换行撑高）、同轨覆盖式批量操作栏（`batchSelection`，勾选行时原地切换并支持 `Esc` 清空，零高度位移）、结果读数、清除动作和补充动作。结果使用礼貌播报，数据范围和“当前条数”的含义由 App 提供。筛选、排序、分页、分组、URL 和服务端读取均由 App 持有。
+
+列头三态排序使用 `TableSortHeader`（`asc -> desc -> none` 与 `tableAriaSort`），数值区间漏斗使用 `TableFilterNumber`（基于 `NumericControl`），单行溢出按需提示使用 `TruncatedCell`（仅在 `scrollWidth > clientWidth` 时展示浮层），矩阵键盘协议使用 `resolveGridKeyAction` 与 `.trada-cell-wash` 900ms 微光动画；`DataTableColumnWidth` 新增 `amount` 语义列宽，数值列配合 `data-align="right"` 或 `.trada-data-table__cell--numeric` 右对齐并启用 `tabular-nums`。
 
 多个查询参数必须在一个 reset 回调中原子更新。不能连续调用两个都读取旧 URL 闭包的 setter，否则后一次可能恢复前一次刚清除的筛选。Folio 保留排序；Richer 保留原合同分组与金额口径。`TableToolbar` 不构成新的表格数据引擎，也没有添加虚拟化。
 
 ## 原件关联
 
 ```tsx
-import { EvidenceMarker } from '@trada/ui/evidence'
+import { DocumentViewportToolbar, EvidenceMarker, FieldProvenance, useEvidenceSync } from '@trada/ui/evidence'
 
-<EvidenceMarker label="原文税额，返回税额字段" active={active}
+<EvidenceMarker label="原文税额，返回税额字段" active={active} tone="warning"
   onActivate={focusTaxField} style={callerOwnedGeometry}>
   {highlightContent}
 </EvidenceMarker>
 ```
 
-该组件是有名称的原生 `button type="button"`，支持键盘激活、选中和禁用。App 提供来源 ID、页码、坐标、可见内容与激活回调；共享层不读取原件、不生成置信度、不推断财务结论。
+`EvidenceMarker` 是有名称的原生 `button type="button"`，支持键盘激活、选中、禁用与 `tone: 'neutral' | 'match' | 'warning' | 'conflict'` 语义分级（待复核/冲突默认附带非色彩角标图标）。`FieldProvenance` 提供紧凑来源标签（`extracted / ai / derived / edited / needs-review`），点击浮层展示真实原文片段、位置、`定位原件` 与 `恢复原值`，严禁编造百分比置信度。`DocumentViewportToolbar` 提供 `32px` 单轨页码、缩放（含 `Ctrl/Cmd + =/-/0` 快捷键）、适应宽度与异常项快跳（`Alt + ↑/↓`）。`useEvidenceSync` 仅通过预览容器的 `scrollTo` / `scrollTop` / `scrollLeft` 定位目标锚点，绝不调用整页 `scrollIntoView`。App 提供来源 ID、页码、坐标、可见内容与激活回调；共享层不读取原件、不生成置信度、不推断财务结论。
 
 Expenses 只把唯一匹配的发票类别、总额、税额标记接到当前编辑字段；模糊匹配仍保留被动高亮。字段到 PDF 的定位只滚动预览内部容器；原件标记到字段只改变焦点，不保存值、不替代提交确认。切换票据时清除旧选中。Buttercheck 使用同一交互原语，仍由自己的证据图层持有坐标和生命周期。
 

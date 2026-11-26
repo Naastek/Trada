@@ -780,12 +780,48 @@
 .trada-table-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; min-height: var(--trada-rail-height, 32px); margin-bottom: 12px; }
 .trada-table-toolbar__controls { display: flex; flex: 1 1 280px; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; min-height: var(--trada-rail-height, 32px); }
 .trada-table-toolbar__result { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-height: var(--trada-rail-height, 32px); color: var(--color-text-secondary); font-size: 12px; }
-.trada-table-toolbar__controls > .trada-search-field { flex: 1 1 180px; }
+.trada-table-toolbar__controls > .trada-search-field { flex: 0 1 220px; min-width: 160px; }
+.trada-table-toolbar__filters { position: relative; display: flex; flex: 1 1 120px; flex-wrap: nowrap; align-items: center; gap: 6px; min-width: 0; height: var(--trada-rail-height, 32px); overflow: hidden; }
+.trada-table-toolbar__filters-measure { position: absolute; visibility: hidden; pointer-events: none; inset: 0 auto auto 0; display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; white-space: nowrap; }
+.trada-table-filter-chip { flex: 0 0 auto; max-width: 220px; height: 24px; display: inline-flex; align-items: center; gap: 4px; padding: 0 4px 0 8px; border: 1px solid color-mix(in srgb, var(--color-brand) 26%, transparent); border-radius: var(--radius-sm); background: var(--color-brand-soft); color: var(--color-brand-strong); font-size: 12px; font-weight: 600; line-height: 1; }
+.trada-table-filter-chip__text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trada-table-filter-chip__remove-spacer { width: 18px; height: 18px; flex: 0 0 18px; }
+.trada-table-filter-chip__remove { flex: 0 0 18px; width: 18px; height: 18px; display: inline-flex; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: 4px; background: transparent; color: inherit; cursor: pointer; }
+.trada-table-filter-chip__remove:hover { background: color-mix(in srgb, var(--color-brand) 16%, transparent); }
+.trada-table-filter-chip__remove:focus-visible { outline: 2px solid var(--color-focus-ring); outline-offset: 1px; }
+.trada-table-toolbar__overflow-trigger { flex: 0 0 auto; height: 24px; padding: 0 8px; border: 1px solid var(--color-border-medium); border-radius: var(--radius-sm); background: var(--color-surface); color: var(--color-brand-strong); font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; cursor: pointer; }
+.trada-table-toolbar__overflow-trigger:hover { background: var(--color-brand-soft); border-color: var(--color-brand); }
+.trada-table-toolbar__overflow-trigger:focus-visible { outline: 2px solid var(--color-focus-ring); outline-offset: 1px; }
+.trada-table-toolbar__overflow-popover { min-width: 12rem; max-width: min(24rem, calc(100vw - 24px)); padding: 8px; }
+.trada-table-toolbar__overflow-list { display: grid; gap: 6px; }
+.trada-table-toolbar__overflow-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 26px; padding: 2px 6px; border-radius: var(--radius-sm); background: var(--color-surface-subtle); color: var(--color-text); font-size: 12px; }
+.trada-table-toolbar__overflow-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trada-table-toolbar--batch { align-items: center; padding: 0 10px; border: 1px solid color-mix(in srgb, var(--color-brand) 30%, transparent); border-radius: var(--radius-sm); background: var(--color-brand-soft); color: var(--color-brand-strong); min-height: var(--trada-rail-height, 32px); }
+.trada-table-toolbar__batch-summary { min-height: var(--trada-rail-height, 32px); align-items: center; }
+.trada-table-toolbar__batch-count { font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--color-brand-strong); white-space: nowrap; }
+.trada-table-toolbar__batch-actions { min-height: var(--trada-rail-height, 32px); align-items: center; color: var(--color-brand-strong); }
 
-.trada-evidence-marker { padding: 0; border: 0; border-radius: 2px; background: transparent; color: inherit; font: inherit; text-align: inherit; cursor: pointer; }
+.trada-evidence-marker { position: relative; padding: 0; border: 0; border-radius: 2px; background: transparent; color: inherit; font: inherit; text-align: inherit; cursor: pointer; }
 .trada-evidence-marker:focus-visible { outline: 2px solid var(--color-focus-ring); outline-offset: 2px; }
 .trada-evidence-marker[aria-pressed="true"] { outline: 2px solid var(--color-brand); outline-offset: 1px; }
 .trada-evidence-marker:disabled { cursor: default; opacity: .6; }
+.trada-evidence-marker--match { box-shadow: inset 0 0 0 1.5px var(--color-ok); background: color-mix(in srgb, var(--color-ok-soft) 55%, transparent); }
+.trada-evidence-marker--match[aria-pressed="true"] { outline-color: var(--color-ok); }
+.trada-evidence-marker--warning { box-shadow: inset 0 0 0 1.5px var(--color-warning); background: color-mix(in srgb, var(--color-warning-soft) 65%, transparent); }
+.trada-evidence-marker--warning[aria-pressed="true"] { outline-color: var(--color-warning); }
+.trada-evidence-marker--conflict { box-shadow: inset 0 0 0 2px var(--color-danger); background: color-mix(in srgb, var(--color-danger-soft) 65%, transparent); }
+.trada-evidence-marker--conflict[aria-pressed="true"] { outline-color: var(--color-danger); }
+.trada-evidence-marker__badge { position: absolute; top: -7px; right: -7px; width: 16px; height: 16px; display: inline-flex; align-items: center; justify-content: center; border-radius: 999px; pointer-events: none; }
+.trada-evidence-marker__badge--match { background: var(--color-ok); color: var(--color-brand-contrast); }
+.trada-evidence-marker__badge--warning { background: var(--color-warning); color: var(--color-brand-contrast); }
+.trada-evidence-marker__badge--conflict { background: var(--color-danger); color: var(--color-brand-contrast); }
+@keyframes trada-evidence-pulse {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-brand) 42%, transparent); }
+  100% { box-shadow: 0 0 0 6px transparent; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .trada-evidence-marker--active { animation: trada-evidence-pulse 420ms var(--trada-motion-ease-standard, ease-out); }
+}
 
 .field--invalid .choice-select-trigger, .file-input-control[aria-invalid="true"] { border-color: var(--color-danger); }
 

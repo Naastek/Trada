@@ -1,26 +1,392 @@
-import { useId, useRef, useState, type ReactNode, type Ref } from 'react'
-import { ListFilter } from 'lucide-react'
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
+  type Ref,
+} from 'react'
+import { ArrowDown, ArrowUp, ArrowUpDown, ListFilter, X } from 'lucide-react'
 import { Checkbox } from './checkbox'
 import { ChoiceSelectMenu, type ChoiceSelectOption } from './choiceSelect'
+import { TextAction } from './controls'
 import { FloatingPopover } from './floating'
-import { DateInput } from './form'
+import { DateInput, NumericControl } from './form'
 import { SearchField } from './searchField'
 import { EmptyState } from './states'
-import { TextAction } from './controls'
 
-/** Controlled filtering pattern: query, URL, row scope and reset semantics belong to the App. */
-export function TableToolbar({ label = '筛选记录', children, summary, actions, onReset, className }: {
+export interface TableActiveFilter {
+  key: string
+  label: string
+  value?: string
+  onRemove: () => void
+}
+
+export interface TableBatchSelection {
+  count: number
+  totalCount?: number
+  summary?: ReactNode
+  onSelectAll?: () => void
+  selectAllLabel?: string
+  onClear: () => void
+  clearLabel?: string
+  actions?: ReactNode
+}
+
+export interface TableToolbarProps {
   label?: string
   children: ReactNode
   summary?: ReactNode
   actions?: ReactNode
   onReset?: () => void
+  activeFilters?: readonly TableActiveFilter[]
+  batchSelection?: TableBatchSelection | null
   className?: string
-}) {
-  return <div aria-label={label} className={['trada-table-toolbar', className].filter(Boolean).join(' ')} role="group">
-    <div className="trada-table-toolbar__controls">{children}</div>
-    <div className="trada-table-toolbar__result"><span aria-live="polite" aria-atomic="true">{summary}</span>{onReset ? <TextAction onClick={onReset}>清除筛选</TextAction> : null}{actions}</div>
-  </div>
+}
+
+/** Controlled filtering pattern: query, URL, row scope and reset semantics belong to the App. */
+export function TableToolbar({
+  label = '筛选记录',
+  children,
+  summary,
+  actions,
+  onReset,
+  activeFilters,
+  batchSelection,
+  className,
+}: TableToolbarProps) {
+  const filters = activeFilters ?? []
+  const batchActive = Boolean(batchSelection && batchSelection.count > 0)
+  const [overflowOpen, setOverflowOpen] = useState(false)
+  const [visibleFilterCount, setVisibleFilterCount] = useState(filters.length)
+  const filterRailRef = useRef<HTMLDivElement | null>(null)
+  const overflowTriggerRef = useRef<HTMLButtonElement | null>(null)
+  const chipButtonRefs = useRef<Map<string, HTMLButtonElement>>(new Map())
+  const pendingFocusKeyRef = useRef<string | 'overflow' | null>(null)
+  const overflowPopoverId = useId()
+
+  useEffect(() => {
+    setVisibleFilterCount(filters.length)
+  }, [filters.length])
+
+  useEffect(() => {
+    if (batchActive) setOverflowOpen(false)
+  }, [batchActive])
+
+  const recomputeVisibleFilters = useCallback(() => {
+    const rail = filterRailRef.current
+    if (!rail || filters.length === 0) {
+      setVisibleFilterCount(filters.length)
+      return
+    }
+    const availableWidth = rail.clientWidth
+    if (availableWidth <= 0) {
+      setVisibleFilterCount(filters.length)
+      return
+    }
+    const chipNodes = Array.from(rail.querySelectorAll<HTMLElement>('[data-toolbar-filter-measure]'))
+    if (chipNodes.length === 0) {
+      setVisibleFilterCount(filters.length)
+      return
+    }
+    const gap = 6
+    const overflowBadgeWidth = 44
+    let used = 0
+    let fitAll = true
+    for (let index = 0; index < chipNodes.length; index++) {
+      const width = chipNodes[index].offsetWidth
+      const next = used + (index > 0 ? gap : 0) + width
+      if (next > availableWidth) {
+        fitAll = false
+        break
+      }
+      used = next
+    }
+    if (fitAll) {
+      setVisibleFilterCount(filters.length)
+      return
+    }
+    let count = 0
+    used = 0
+    const budget = Math.max(0, availableWidth - overflowBadgeWidth - gap)
+    for (let index = 0; index < chipNodes.length; index++) {
+      const width = chipNodes[index].offsetWidth
+      const next = used + (index > 0 ? gap : 0) + width
+      if (next > budget) break
+      used = next
+      count++
+    }
+    setVisibleFilterCount(count)
+  }, [filters.length])
+
+  useLayoutEffect(() => {
+    recomputeVisibleFilters()
+  }, [recomputeVisibleFilters, filters])
+
+  useEffect(() => {
+    const rail = filterRailRef.current
+    if (!rail || filters.length === 0 || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => recomputeVisibleFilters())
+    observer.observe(rail)
+    return () => observer.disconnect()
+  }, [filters.length, recomputeVisibleFilters])
+
+  useEffect(() => {
+    const target = pendingFocusKeyRef.current
+    if (!target) return
+    pendingFocusKeyRef.current = null
+    if (target === 'overflow') {
+      overflowTriggerRef.current?.focus({ preventScroll: true })
+      return
+    }
+    chipButtonRefs.current.get(target)?.focus({ preventScroll: true })
+  }, [filters])
+
+  const clampedVisibleCount = Math.min(visibleFilterCount, filters.length)
+  const visibleFilters = filters.slice(0, clampedVisibleCount)
+  const hiddenFilters = filters.slice(clampedVisibleCount)
+
+  useEffect(() => {
+    if (hiddenFilters.length === 0) setOverflowOpen(false)
+  }, [hiddenFilters.length])
+
+  const handleRemoveFilter = (index: number, item: TableActiveFilter) => {
+    const nextVisible = visibleFilters[index + 1] ?? visibleFilters[index - 1]
+    if (nextVisible) pendingFocusKeyRef.current = nextVisible.key
+    else if (hiddenFilters.length > 0) pendingFocusKeyRef.current = 'overflow'
+    item.onRemove()
+  }
+
+  if (batchActive && batchSelection) {
+    const defaultSelectAllLabel = batchSelection.totalCount !== undefined
+      ? `全选全部 ${batchSelection.totalCount} 项`
+      : '全选当前结果'
+    return (
+      <div
+        aria-label={`${label}，批量操作`}
+        className={['trada-table-toolbar', 'trada-table-toolbar--batch', className].filter(Boolean).join(' ')}
+        role="region"
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') {
+            event.preventDefault()
+            event.stopPropagation()
+            batchSelection.onClear()
+          }
+        }}
+      >
+        <div className="trada-table-toolbar__controls trada-table-toolbar__batch-summary">
+          <span aria-atomic="true" aria-live="polite" className="trada-table-toolbar__batch-count">
+            {batchSelection.summary ?? `已选 ${batchSelection.count} 项`}
+          </span>
+          {batchSelection.onSelectAll ? (
+            <TextAction onClick={batchSelection.onSelectAll}>
+              {batchSelection.selectAllLabel ?? defaultSelectAllLabel}
+            </TextAction>
+          ) : null}
+        </div>
+        <div className="trada-table-toolbar__result trada-table-toolbar__batch-actions">
+          {batchSelection.actions}
+          <TextAction onClick={batchSelection.onClear}>
+            {batchSelection.clearLabel ?? '取消选择'}
+          </TextAction>
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div aria-label={label} className={['trada-table-toolbar', className].filter(Boolean).join(' ')} role="group">
+      <div className="trada-table-toolbar__controls">
+        {children}
+        {filters.length > 0 ? (
+          <div className="trada-table-toolbar__filters" ref={filterRailRef}>
+            <div aria-hidden="true" className="trada-table-toolbar__filters-measure">
+              {filters.map((item) => (
+                <span className="trada-table-filter-chip" data-toolbar-filter-measure={item.key} key={item.key}>
+                  <span className="trada-table-filter-chip__text">
+                    {item.value ? `${item.label}: ${item.value}` : item.label}
+                  </span>
+                  <span className="trada-table-filter-chip__remove-spacer" />
+                </span>
+              ))}
+            </div>
+            {visibleFilters.map((item, index) => {
+              const displayText = item.value ? `${item.label}: ${item.value}` : item.label
+              return (
+                <span className="trada-table-filter-chip" key={item.key}>
+                  <span className="trada-table-filter-chip__text" title={displayText}>{displayText}</span>
+                  <button
+                    aria-label={`移除${item.label}筛选`}
+                    className="trada-table-filter-chip__remove"
+                    ref={(node) => {
+                      if (node) chipButtonRefs.current.set(item.key, node)
+                      else chipButtonRefs.current.delete(item.key)
+                    }}
+                    type="button"
+                    onClick={() => handleRemoveFilter(index, item)}
+                  >
+                    <X aria-hidden="true" size={12} strokeWidth={2.2} />
+                  </button>
+                </span>
+              )
+            })}
+            {hiddenFilters.length > 0 ? (
+              <>
+                <button
+                  aria-controls={overflowOpen ? overflowPopoverId : undefined}
+                  aria-expanded={overflowOpen}
+                  aria-haspopup="dialog"
+                  aria-label={`查看其余 ${hiddenFilters.length} 项已选筛选`}
+                  className="trada-table-toolbar__overflow-trigger"
+                  ref={overflowTriggerRef}
+                  type="button"
+                  onClick={() => setOverflowOpen((current) => !current)}
+                >
+                  +{hiddenFilters.length}
+                </button>
+                <FloatingPopover
+                  anchorRef={overflowTriggerRef}
+                  className="trada-table-toolbar__overflow-popover"
+                  exclusiveGroup="trada-table-toolbar-overflow"
+                  id={overflowPopoverId}
+                  label="更多已选筛选"
+                  open={overflowOpen}
+                  placement="bottom-start"
+                  role="dialog"
+                  width="auto"
+                  onClose={() => setOverflowOpen(false)}
+                >
+                  <div className="trada-table-toolbar__overflow-list">
+                    {hiddenFilters.map((item) => {
+                      const displayText = item.value ? `${item.label}: ${item.value}` : item.label
+                      return (
+                        <div className="trada-table-toolbar__overflow-item" key={item.key}>
+                          <span className="trada-table-toolbar__overflow-text">{displayText}</span>
+                          <button
+                            aria-label={`移除${item.label}筛选`}
+                            className="trada-table-filter-chip__remove"
+                            type="button"
+                            onClick={item.onRemove}
+                          >
+                            <X aria-hidden="true" size={12} strokeWidth={2.2} />
+                          </button>
+                        </div>
+                      )
+                    })}
+                    {onReset ? (
+                      <div className="trada-table-filter-actions">
+                        <TextAction
+                          onClick={() => {
+                            setOverflowOpen(false)
+                            onReset()
+                          }}
+                        >
+                          清除全部筛选
+                        </TextAction>
+                      </div>
+                    ) : null}
+                  </div>
+                </FloatingPopover>
+              </>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+      <div className="trada-table-toolbar__result">
+        <span aria-atomic="true" aria-live="polite">{summary}</span>
+        {onReset ? <TextAction onClick={onReset}>清除筛选</TextAction> : null}
+        {actions}
+      </div>
+    </div>
+  )
+}
+
+export type TableSortDirection = 'asc' | 'desc' | 'none'
+
+export function nextTableSortDirection(current: TableSortDirection): TableSortDirection {
+  if (current === 'none') return 'asc'
+  if (current === 'asc') return 'desc'
+  return 'none'
+}
+
+export function tableAriaSort(direction: TableSortDirection): 'ascending' | 'descending' | 'none' {
+  if (direction === 'asc') return 'ascending'
+  if (direction === 'desc') return 'descending'
+  return 'none'
+}
+
+export interface TableSortHeaderProps {
+  label: string
+  direction: TableSortDirection
+  onSort: (nextDirection: TableSortDirection) => void
+  align?: 'left' | 'right'
+  activeFilter?: boolean
+  filter?: ReactNode | ((controls: { close: () => void }) => ReactNode)
+  filterAriaLabel?: string
+  className?: string
+  ariaLabel?: string
+}
+
+/** Tri-state column header sort button (asc -> desc -> none) with optional column funnel. */
+export function TableSortHeader({
+  label,
+  direction,
+  onSort,
+  align = 'left',
+  activeFilter = false,
+  filter,
+  filterAriaLabel,
+  className,
+  ariaLabel,
+}: TableSortHeaderProps) {
+  const nextDirection = nextTableSortDirection(direction)
+  const resolvedAriaLabel = ariaLabel ?? (
+    direction === 'asc'
+      ? `${label}，当前升序，点击切换为降序`
+      : direction === 'desc'
+        ? `${label}，当前降序，点击取消排序`
+        : `${label}，点击升序排列`
+  )
+  const SortIcon = direction === 'asc' ? ArrowUp : direction === 'desc' ? ArrowDown : ArrowUpDown
+
+  return (
+    <div
+      className={[
+        'trada-table-filter-header',
+        'trada-table-sort-header',
+        align === 'right' ? 'trada-table-sort-header--align-right' : undefined,
+        className,
+      ].filter(Boolean).join(' ')}
+      data-sort={direction}
+    >
+      <button
+        aria-label={resolvedAriaLabel}
+        className={[
+          'trada-table-sort-header__button',
+          direction !== 'none' ? 'trada-table-sort-header__button--active' : undefined,
+        ].filter(Boolean).join(' ')}
+        data-sort-direction={direction}
+        type="button"
+        onClick={() => onSort(nextDirection)}
+      >
+        <span className="trada-table-sort-header__label">{label}</span>
+        <SortIcon
+          aria-hidden="true"
+          className="trada-table-sort-header__icon"
+          size={13}
+          strokeWidth={2.2}
+        />
+      </button>
+      {filter ? (
+        <TableColumnFilter active={activeFilter} ariaLabel={filterAriaLabel} label={label}>
+          {filter}
+        </TableColumnFilter>
+      ) : null}
+    </div>
+  )
 }
 
 export interface TableColumnFilterProps {
@@ -274,6 +640,96 @@ export function TableFilterDateRange({
   )
 }
 
+export interface TableNumberRangeFilterValue {
+  empty?: boolean
+  min?: string
+  max?: string
+}
+
+export interface TableFilterNumberProps {
+  value: TableNumberRangeFilterValue | null
+  onChange: (value: TableNumberRangeFilterValue | null) => void
+  allowEmpty?: boolean
+  minLabel?: string
+  maxLabel?: string
+  minPlaceholder?: string
+  maxPlaceholder?: string
+  integer?: boolean
+  allowNegative?: boolean
+  unit?: ReactNode
+  error?: string
+  onClear?: () => void
+}
+
+/** Numeric min/max range filter body for TableColumnFilter popovers. */
+export function TableFilterNumber({
+  value,
+  onChange,
+  allowEmpty = false,
+  minLabel = '最小值',
+  maxLabel = '最大值',
+  minPlaceholder = '不限',
+  maxPlaceholder = '不限',
+  integer = false,
+  allowNegative = true,
+  unit,
+  error,
+  onClear,
+}: TableFilterNumberProps) {
+  const filter = value ?? {}
+  const empty = Boolean(allowEmpty && filter.empty)
+  const hasValue = Boolean(empty || (filter.min ?? '') !== '' || (filter.max ?? '') !== '')
+
+  return (
+    <div className="trada-table-filter-number">
+      {allowEmpty ? (
+        <Checkbox
+          ariaLabel="筛选空值"
+          checked={empty}
+          size="compact"
+          onCheckedChange={(checked) => onChange(checked ? { empty: true } : { min: '', max: '' })}
+        >
+          为空
+        </Checkbox>
+      ) : null}
+      {empty ? null : (
+        <>
+          <label className="trada-table-filter-number__field">
+            <span>{minLabel}</span>
+            <NumericControl
+              allowNegative={allowNegative}
+              ariaLabel={minLabel}
+              integer={integer}
+              placeholder={minPlaceholder}
+              suffix={unit}
+              value={filter.min ?? ''}
+              onChange={(min) => onChange({ ...(allowEmpty ? { empty: false } : {}), min, max: filter.max ?? '' })}
+            />
+          </label>
+          <label className="trada-table-filter-number__field">
+            <span>{maxLabel}</span>
+            <NumericControl
+              allowNegative={allowNegative}
+              ariaLabel={maxLabel}
+              integer={integer}
+              placeholder={maxPlaceholder}
+              suffix={unit}
+              value={filter.max ?? ''}
+              onChange={(max) => onChange({ ...(allowEmpty ? { empty: false } : {}), min: filter.min ?? '', max })}
+            />
+          </label>
+        </>
+      )}
+      {error ? <p className="trada-table-filter-error" role="alert">{error}</p> : null}
+      {hasValue && onClear ? (
+        <div className="trada-table-filter-actions">
+          <TextAction onClick={onClear}>清除此列筛选</TextAction>
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
 export interface TableFilterTextProps {
   label: string
   value: string
@@ -302,6 +758,138 @@ export function TableFilterText({
       />
     </div>
   )
+}
+
+export interface TruncatedCellProps {
+  children: ReactNode
+  text?: string
+  align?: 'left' | 'right'
+  className?: string
+}
+
+/** Single-line ellipsis cell that lazily reveals a tooltip popover only when text truly overflows. */
+export function TruncatedCell({
+  children,
+  text,
+  align = 'left',
+  className,
+}: TruncatedCellProps) {
+  const cellRef = useRef<HTMLSpanElement | null>(null)
+  const [open, setOpen] = useState(false)
+  const [overflowing, setOverflowing] = useState(false)
+  const tooltipId = useId()
+
+  const measureOverflow = useCallback(() => {
+    const node = cellRef.current
+    if (!node) return false
+    const isOverflowing = node.scrollWidth > node.clientWidth + 1
+    setOverflowing(isOverflowing)
+    return isOverflowing
+  }, [])
+
+  const handleEnterOrFocus = () => {
+    if (measureOverflow()) setOpen(true)
+    else setOpen(false)
+  }
+
+  const handleKeyDown = (event: ReactKeyboardEvent<HTMLSpanElement>) => {
+    if (event.key === 'Escape' && open) {
+      event.preventDefault()
+      setOpen(false)
+    }
+  }
+
+  return (
+    <>
+      <span
+        aria-describedby={open ? tooltipId : undefined}
+        className={[
+          'trada-truncated-cell',
+          align === 'right' ? 'trada-truncated-cell--align-right' : undefined,
+          className,
+        ].filter(Boolean).join(' ')}
+        data-truncated={overflowing ? 'true' : undefined}
+        ref={cellRef}
+        tabIndex={0}
+        onBlur={() => setOpen(false)}
+        onFocus={handleEnterOrFocus}
+        onKeyDown={handleKeyDown}
+        onMouseEnter={handleEnterOrFocus}
+        onMouseLeave={() => setOpen(false)}
+      >
+        {children}
+      </span>
+      <FloatingPopover
+        anchorRef={cellRef}
+        className="trada-truncated-cell__popover"
+        id={tooltipId}
+        label="完整内容"
+        open={open}
+        placement="top-start"
+        role="tooltip"
+        width="auto"
+        onClose={() => setOpen(false)}
+      >
+        <span className="trada-truncated-cell__content">{text ?? children}</span>
+      </FloatingPopover>
+    </>
+  )
+}
+
+export type GridKeyAction =
+  | { type: 'move'; rowDelta: number; colDelta: number }
+  | { type: 'tab'; colDelta: 1 | -1 }
+  | { type: 'enter'; rowDelta: 1 | -1 }
+  | { type: 'start-edit'; mode: 'caret' | 'replace'; initialText?: string }
+  | { type: 'cancel-edit' }
+  | { type: 'fill-down' }
+  | { type: 'none' }
+
+export interface GridKeyContext {
+  key: string
+  shiftKey?: boolean
+  ctrlKey?: boolean
+  metaKey?: boolean
+  altKey?: boolean
+  editing: boolean
+}
+
+/** Pure keyboard navigation & editing protocol for dense spreadsheet/matrix grids. */
+export function resolveGridKeyAction({
+  key,
+  shiftKey = false,
+  ctrlKey = false,
+  metaKey = false,
+  altKey = false,
+  editing,
+}: GridKeyContext): GridKeyAction {
+  if (editing) {
+    if (key === 'Escape') return { type: 'cancel-edit' }
+    if (key === 'Tab') return { type: 'tab', colDelta: shiftKey ? -1 : 1 }
+    if (key === 'Enter') return { type: 'enter', rowDelta: shiftKey ? -1 : 1 }
+    return { type: 'none' }
+  }
+
+  if ((ctrlKey || metaKey) && !altKey && key.toLowerCase() === 'd') {
+    return { type: 'fill-down' }
+  }
+
+  if (!ctrlKey && !metaKey && !altKey) {
+    if (key === 'ArrowUp') return { type: 'move', rowDelta: -1, colDelta: 0 }
+    if (key === 'ArrowDown') return { type: 'move', rowDelta: 1, colDelta: 0 }
+    if (key === 'ArrowLeft') return { type: 'move', rowDelta: 0, colDelta: -1 }
+    if (key === 'ArrowRight') return { type: 'move', rowDelta: 0, colDelta: 1 }
+    if (key === 'Tab') return { type: 'tab', colDelta: shiftKey ? -1 : 1 }
+    if (key === 'F2') return { type: 'start-edit', mode: 'caret' }
+    if (key === 'Enter') {
+      return shiftKey ? { type: 'enter', rowDelta: -1 } : { type: 'start-edit', mode: 'caret' }
+    }
+    if (key.length === 1) {
+      return { type: 'start-edit', mode: 'replace', initialText: key }
+    }
+  }
+
+  return { type: 'none' }
 }
 
 /**
@@ -345,6 +933,7 @@ export type DataTableColumnWidth =
   | 'compact-control'
   | 'date'
   | 'quantity'
+  | 'amount'
   | 'actions'
   | 'wide-actions'
   | 'content'

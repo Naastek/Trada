@@ -817,6 +817,10 @@
             "DataTableColumnGroupProps",
             "DataTableColumnSpec",
             "DataTableColumnWidth",
+            "GridKeyAction",
+            "GridKeyContext",
+            "TableActiveFilter",
+            "TableBatchSelection",
             "TableColumnFilter",
             "TableColumnFilterProps",
             "TableDateRangeFilterValue",
@@ -826,11 +830,23 @@
             "TableFilterDateRangeProps",
             "TableFilterHeader",
             "TableFilterHeaderProps",
+            "TableFilterNumber",
+            "TableFilterNumberProps",
             "TableFilterOptions",
             "TableFilterOptionsProps",
             "TableFilterText",
             "TableFilterTextProps",
-            "TableToolbar"
+            "TableNumberRangeFilterValue",
+            "TableSortDirection",
+            "TableSortHeader",
+            "TableSortHeaderProps",
+            "TableToolbar",
+            "TableToolbarProps",
+            "TruncatedCell",
+            "TruncatedCellProps",
+            "nextTableSortDirection",
+            "resolveGridKeyAction",
+            "tableAriaSort"
           ]
         }
       ],
@@ -1692,7 +1708,18 @@
         {
           "layer": "component",
           "names": [
-            "EvidenceMarker"
+            "DocumentViewportToolbar",
+            "DocumentViewportToolbarProps",
+            "EvidenceMarker",
+            "EvidenceMarkerProps",
+            "EvidenceSyncTarget",
+            "EvidenceTone",
+            "FieldProvenance",
+            "FieldProvenanceProps",
+            "FieldProvenanceSource",
+            "UseEvidenceSyncOptions",
+            "UseEvidenceSyncResult",
+            "useEvidenceSync"
           ]
         }
       ],

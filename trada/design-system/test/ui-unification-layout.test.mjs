@@ -214,10 +214,14 @@ test('shared horizontal rails enforce constant single-row rail height and center
     assert.ok(declaration(components, selector, 'min-height')?.includes('--trada-rail-height'), `${selector} must anchor min-height to --trada-rail-height`)
   }
 
-  for (const selector of ['.trada-table-toolbar', '.trada-table-toolbar__controls', '.trada-table-toolbar__result']) {
+  for (const selector of ['.trada-table-toolbar', '.trada-table-toolbar__controls', '.trada-table-toolbar__result', '.trada-table-toolbar--batch', '.trada-table-toolbar__batch-summary', '.trada-table-toolbar__batch-actions']) {
     assert.equal(declaration(inputs, selector, 'align-items'), 'center', `${selector} must align items on the horizontal center rail`)
     assert.ok(declaration(inputs, selector, 'min-height')?.includes('--trada-rail-height'), `${selector} must anchor min-height to --trada-rail-height`)
   }
+  assert.equal(declaration(inputs, '.trada-table-toolbar__filters', 'flex-wrap'), 'nowrap')
+  assert.ok(declaration(inputs, '.trada-table-toolbar__filters', 'height')?.includes('--trada-rail-height'))
+  assert.equal(declaration(components, '.trada-document-toolbar', 'align-items'), 'center')
+  assert.ok(declaration(components, '.trada-document-toolbar', 'min-height')?.includes('--trada-rail-height'))
 
   assert.equal(declaration(workspaceTabs, '.trada-workspace-tabs__bar', 'align-items'), 'center')
   assert.ok(declaration(workspaceTabs, '.trada-workspace-tabs__bar', 'min-height')?.includes('--trada-rail-height'))

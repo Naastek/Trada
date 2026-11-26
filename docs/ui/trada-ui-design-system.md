@@ -466,8 +466,8 @@ Stoka 标准业务表格统一使用 `frontend/apps/stoka/src/components/TableSy
 
 - 异步写入使用共享 `Button loading` 表达进度，提交函数仍检查保存状态；失败保留草稿，未知结果不得当作成功。弹窗底部保存按钮在表单外时，通过 `form` 和唯一表单 `id` 关联，使用 `type="submit"` 与单一 `onSubmit` 路径，保证多输入表单 Enter 可用。
 - 字段错误与说明使用 `Field` / `TextAreaField` / `SelectField` 的 `error` / `description`，上传错误使用 `FileInput error`。共享层负责真实焦点目标的 ARIA 关联；校验规则、时机、首错定位和业务请求归 App。
-- 普通清单工具条可使用 `@trada/ui/table` 的 `TableToolbar`，由 App 传入已授权结果数量及一次性 reset 回调；不能让共享组件接管 URL、查询、排序、分页或业务范围。
-- 原件上的可激活关联使用 `@trada/ui/evidence` 的 `EvidenceMarker`，必须提供可理解的名称与回调。坐标、页码、可信度、唯一匹配和保存语义归 App。跳转只改变定位或焦点，不得暗中写入业务值。
+- 普通清单工具条可使用 `@trada/ui/table` 的 `TableToolbar`，由 App 传入已授权结果数量及一次性 reset 回调；支持单轨 `activeFilters` 已选筛选胶囊（超宽自动收拢为 `+N` 浮层，严禁换行或新增第二排筛选栏）与 `batchSelection` 同轨覆盖式批量操作栏（`Esc` 取消选择，零高度跳动）；列头筛选与排序分别使用 `TableColumnFilter` / `TableFilterHeader`、`TableFilterOptions`、`TableFilterDateRange`、`TableFilterNumber`、`TableFilterText`、`TableSortHeader`（`asc -> desc -> none` 三态排序），单行省略按需提示使用 `TruncatedCell`，矩阵键盘协议使用 `resolveGridKeyAction` 与 `.trada-cell-wash`；不能让共享组件接管 URL、查询、排序、分页或业务范围。
+- 原件上的可激活关联使用 `@trada/ui/evidence` 的 `EvidenceMarker`（支持 `tone: 'neutral' | 'match' | 'warning' | 'conflict'` 语义分级与非色彩角标图标）、`FieldProvenance`（真实来源标签与原文片段/定位/恢复原值浮层，严禁编造百分比置信度）、`DocumentViewportToolbar`（32px 单轨页码、缩放、适应宽度与异常项快跳）与 `useEvidenceSync`（仅滚动预览内部容器，禁用整页 `scrollIntoView`）。坐标、页码、可信度、唯一匹配和保存语义归 App。跳转只改变定位或焦点，不得暗中写入业务值。
 - 以上组件的示例、边界与动效规则见[使用说明](../../docs/ui/component-feedback-and-evidence.md)。`ThemeProvider scheme` 是受控明暗接口；本人偏好仍只保存四个品牌预设，开放正式暗色入口前须完成业务页验收，不能由基础 token 已存在推导出产品暗色认证。
 - 历史选择器重绘的未迁移范围由 `test/fixtures/shared-choice-legacy-overrides.json` 精确冻结到文件、选择器、媒体条件、属性和值，并注明 owner 和退出条件。它是待消除债务，不构成新的样式许可；新增、扩大或失效登记均由所有权门禁拒绝。
 
