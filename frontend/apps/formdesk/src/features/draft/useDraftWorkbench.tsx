@@ -924,33 +924,56 @@ export function useDraftWorkbench({
       return
     }
 
-    const controls = Array.from(
-      document.querySelectorAll<HTMLElement>(
-        '.draft-info-panel input, .draft-info-panel textarea, .draft-info-panel .choice-select-trigger, .draft-lines-panel input, .draft-lines-panel textarea, .draft-lines-panel .choice-select-trigger',
-      ),
-    )
-    const target = controls.find((control) => {
-      if (control.getAttribute('aria-label') === field) {
-        return true
+    const findTarget = () => {
+      const controls = Array.from(
+        document.querySelectorAll<HTMLElement>(
+          '.draft-info-panel input, .draft-info-panel textarea, .draft-info-panel .choice-select-trigger, .draft-lines-panel input, .draft-lines-panel textarea, .draft-lines-panel .choice-select-trigger',
+        ),
+      )
+      return controls.find((control) => {
+        if (control.getAttribute('aria-label') === field) {
+          return true
+        }
+        if (control.getAttribute('placeholder') === (field === '车牌号' ? '车号' : field)) {
+          return true
+        }
+
+        const fieldLabel = control.closest('.field')
+        const fieldLabelText = fieldLabel
+          ? Array.from(fieldLabel.children)
+              .find((child) => child.tagName === 'SPAN')
+              ?.textContent
+              ?.trim()
+          : ''
+
+        return fieldLabelText === field
+      })
+    }
+
+    const focusControl = (target: HTMLElement | undefined) => {
+      target?.focus({ preventScroll: true })
+      if (typeof target?.scrollIntoView === 'function') {
+        target.scrollIntoView({ block: 'center', behavior: 'smooth' })
       }
-      if (control.getAttribute('placeholder') === (field === '车牌号' ? '车号' : field)) {
-        return true
+    }
+
+    const direct = findTarget()
+    if (direct) {
+      focusControl(direct)
+      return
+    }
+
+    // Expand collapsed vehicle cards first if the missing field is inside a collapsed card
+    const collapsedIndexes = vehicleGroups
+      .map((group) => group.lineIndexes[0])
+      .filter((index): index is number => typeof index === 'number' && !expandedLineItems.has(index))
+    if (collapsedIndexes.length > 0) {
+      for (const idx of collapsedIndexes) {
+        toggleLineItemExpanded(idx)
       }
-
-      const fieldLabel = control.closest('.field')
-      const fieldLabelText = fieldLabel
-        ? Array.from(fieldLabel.children)
-            .find((child) => child.tagName === 'SPAN')
-            ?.textContent
-            ?.trim()
-        : ''
-
-      return fieldLabelText === field
-    })
-
-    target?.focus({ preventScroll: true })
-    if (typeof target?.scrollIntoView === 'function') {
-      target.scrollIntoView({ block: 'center', behavior: 'smooth' })
+      requestAnimationFrame(() => {
+        focusControl(findTarget())
+      })
     }
   }
 

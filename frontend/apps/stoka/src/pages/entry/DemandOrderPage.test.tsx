@@ -334,7 +334,7 @@ describe('DemandOrderPage workspace', () => {
     await interaction.click(screen.getByRole('button', { name: '全部客户' }))
     const save = screen.getByRole('button', { name: '设为默认客户' })
     await interaction.click(save)
-    expect(save).toBeDisabled()
+    expect(save).toHaveAttribute('aria-disabled', 'true')
     expect(save).toHaveAttribute('aria-busy', 'true')
     await act(async () => rejectSave(new Error('示例保存失败')))
     expect(screen.getByText('示例保存失败')).toBeInTheDocument()

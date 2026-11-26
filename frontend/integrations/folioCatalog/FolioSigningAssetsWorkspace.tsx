@@ -2,7 +2,7 @@ import './signingAssets.css'
 import { useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import { LayoutGrid, Pencil, Plus, RefreshCw, Signature, Stamp, Table2, Trash2 } from 'lucide-react'
 import { Checkbox } from '@trada/ui/checkbox'
-import { Button, TextAction } from '@trada/ui/controls'
+import { Button, SegmentedControl, TextAction } from '@trada/ui/controls'
 import { Field, FileInput, SearchField, SelectField } from '@trada/ui/form'
 import { TableActions } from '@trada/ui/layout'
 import { ScrollArea } from '@trada/ui/scrollArea'
@@ -594,53 +594,54 @@ export function FolioSigningAssetsWorkspace({
       <div className="folio-signing-workspace">
         <div className="folio-signing-toolbar" role="toolbar" aria-label="签章筛选与切换">
           <div className="folio-signing-toolbar__left">
-            <div className="folio-signing-tabs" role="tablist" aria-label="签章分类">
-              <button
-                aria-selected={activeTab === 'stamp'}
-                className={`folio-signing-tab ${activeTab === 'stamp' ? 'folio-signing-tab--active' : ''}`}
-                role="tab"
-                type="button"
-                onClick={() => setActiveTab('stamp')}
-              >
-                <Stamp size={14} />
-                <span>公共印章（{stamps.length}）</span>
-              </button>
-              <button
-                aria-selected={activeTab === 'signature'}
-                className={`folio-signing-tab ${activeTab === 'signature' ? 'folio-signing-tab--active' : ''}`}
-                role="tab"
-                type="button"
-                onClick={() => setActiveTab('signature')}
-              >
-                <Signature size={14} />
-                <span>
-                  {actor?.isPlatformAdmin
-                    ? `全员签名（${boundMemberCount}/${owners.length || boundMemberCount}）`
-                    : `我的签名（${signatures.length}）`}
-                </span>
-              </button>
-            </div>
+            <SegmentedControl
+              ariaLabel="签章分类"
+              options={[
+                {
+                  value: 'stamp',
+                  label: <>
+                    <Stamp size={14} aria-hidden="true" />
+                    <span>公共印章（{stamps.length}）</span>
+                  </>,
+                },
+                {
+                  value: 'signature',
+                  label: <>
+                    <Signature size={14} aria-hidden="true" />
+                    <span>
+                      {actor?.isPlatformAdmin
+                        ? `全员签名（${boundMemberCount}/${owners.length || boundMemberCount}）`
+                        : `我的签名（${signatures.length}）`}
+                    </span>
+                  </>,
+                },
+              ]}
+              value={activeTab}
+              onChange={(value) => setActiveTab(value)}
+            />
 
-            <div className="folio-signing-tabs" role="group" aria-label="视图切换">
-              <button
-                aria-pressed={viewMode === 'table'}
-                className={`folio-signing-tab ${viewMode === 'table' ? 'folio-signing-tab--active' : ''}`}
-                type="button"
-                onClick={() => setViewMode('table')}
-              >
-                <Table2 size={14} />
-                <span>表格视图</span>
-              </button>
-              <button
-                aria-pressed={viewMode === 'cards'}
-                className={`folio-signing-tab ${viewMode === 'cards' ? 'folio-signing-tab--active' : ''}`}
-                type="button"
-                onClick={() => setViewMode('cards')}
-              >
-                <LayoutGrid size={14} />
-                <span>卡片视图</span>
-              </button>
-            </div>
+            <SegmentedControl
+              ariaLabel="视图切换"
+              mode="group"
+              options={[
+                {
+                  value: 'table',
+                  label: <>
+                    <Table2 size={14} aria-hidden="true" />
+                    <span>表格视图</span>
+                  </>,
+                },
+                {
+                  value: 'cards',
+                  label: <>
+                    <LayoutGrid size={14} aria-hidden="true" />
+                    <span>卡片视图</span>
+                  </>,
+                },
+              ]}
+              value={viewMode}
+              onChange={(value) => setViewMode(value)}
+            />
           </div>
 
           <div className="folio-signing-toolbar__controls">

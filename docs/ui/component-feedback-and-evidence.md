@@ -57,7 +57,7 @@ import { TableToolbar } from '@trada/ui/table'
 
 列头三态排序使用 `TableSortHeader`（`asc -> desc -> none` 与 `tableAriaSort`），数值区间漏斗使用 `TableFilterNumber`（基于 `NumericControl`），单行溢出按需提示使用 `TruncatedCell`（仅在 `scrollWidth > clientWidth` 时展示浮层），矩阵键盘协议使用 `resolveGridKeyAction` 与 `.trada-cell-wash` 900ms 微光动画；`DataTableColumnWidth` 新增 `amount` 语义列宽，数值列配合 `data-align="right"` 或 `.trada-data-table__cell--numeric` 右对齐并启用 `tabular-nums`。
 
-多个查询参数必须在一个 reset 回调中原子更新。不能连续调用两个都读取旧 URL 闭包的 setter，否则后一次可能恢复前一次刚清除的筛选。Folio 保留排序；Richer 保留原合同分组与金额口径。`TableToolbar` 不构成新的表格数据引擎，也没有添加虚拟化。
+多个查询参数必须在一个 reset 回调中原子更新。不能连续调用两个都读取旧 URL 闭包的 setter，否则后一次可能恢复前一次刚清除的筛选。Folio 保留排序与印章签名表布局；FormDesk 保留 A4 纸面与多车快编并接入 `NumericControl` 与折叠卡展开聚焦；Richer 保留三排多栏合同登记、带说明虚线附件上传框与原合同分组口径；Stoka 保留左侧产品栏矩阵与跨年表头并接入四向键盘、`trada-cell-wash` 微光与离开守卫。`TableToolbar` 不构成新的表格数据引擎，也没有添加虚拟化。
 
 ## 原件关联
 

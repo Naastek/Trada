@@ -4,7 +4,7 @@ import { Button } from '@trada/ui/controls'
 import { SearchField } from '@trada/ui/form'
 import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
 import { Page } from '@trada/ui/surfaces'
-import { TableColumnFilter, TableFilterDateRange, TableFilterOptions, TableFilterText, TableToolbar } from '@trada/ui/table'
+import { TableColumnFilter, TableFilterDateRange, TableFilterOptions, TableFilterText, TableToolbar, type TableActiveFilter } from '@trada/ui/table'
 import { folioApi, type Bootstrap, type HistoryChange } from './api'
 import { FolioChangeList } from './FolioChangeList'
 import { historyModule, historyModules } from './historyValue'
@@ -74,9 +74,44 @@ export function FolioHistoryPage({ header, boot, onOpenRecord }: { header?: Reac
   }
   const hasFilters = keys.some(key => Boolean(draft[key] || applied[key]))
   const dateError = draft.from && draft.to && draft.from > draft.to ? '结束日期不能早于开始日期。' : ''
+  const activeFilterChips: TableActiveFilter[] = []
+  if (applied.from || applied.to) {
+    activeFilterChips.push({
+      key: 'date',
+      label: '时间',
+      value: `${applied.from || '不限'} 至 ${applied.to || '不限'}`,
+      onRemove: () => updateFilter({ from: '', to: '' }),
+    })
+  }
+  if (applied.kind) {
+    activeFilterChips.push({
+      key: 'kind',
+      label: '资料模块',
+      value: historyModules.get(applied.kind) ?? '模块未记录',
+      onRemove: () => updateFilter({ kind: '' }),
+    })
+  }
+  if (applied.source) {
+    const sourceNames: Record<string, string> = { folio: 'Folio', feishu: '飞书', application: '业务应用', system: '系统' }
+    activeFilterChips.push({
+      key: 'source',
+      label: '修改来源',
+      value: sourceNames[applied.source] ?? applied.source,
+      onRemove: () => updateFilter({ source: '' }),
+    })
+  }
+  if (applied.actor) {
+    activeFilterChips.push({
+      key: 'actor',
+      label: '操作者',
+      value: applied.actor,
+      onRemove: () => updateFilter({ actor: '' }),
+    })
+  }
   return <Page title="修改记录">
     {header}
     <TableToolbar
+      activeFilters={activeFilterChips}
       label="筛选修改记录"
       summary={loading ? '正在加载…' : `当前 ${changes.length} 条`}
       onReset={hasFilters ? () => { setDraft(empty); apply(empty) } : undefined}

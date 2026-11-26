@@ -43,27 +43,27 @@
   min-height: 28px;
   padding: 0 10px;
   border-radius: 999px;
-  border: 1px solid var(--border-subtle, rgba(128, 128, 128, 0.22));
-  background: var(--surface-subtle, rgba(128, 128, 128, 0.06));
+  border: 1px solid var(--color-border-subtle);
+  background: var(--color-surface-subtle);
   color: inherit;
   font-size: 12px;
   cursor: pointer;
 }
 
 .folio-signing-coverage__pill:hover {
-  background: var(--surface-subtle, rgba(128, 128, 128, 0.14));
+  background: var(--color-surface-hover, var(--color-surface-subtle));
 }
 
 .folio-signing-coverage__pill--active {
-  border-color: var(--accent, #2563eb);
-  background: var(--accent-soft, rgba(37, 99, 235, 0.14));
-  color: var(--accent, #2563eb);
+  border-color: var(--color-brand);
+  background: var(--color-brand-soft);
+  color: var(--color-brand-strong, var(--color-brand));
   font-weight: 600;
 }
 
 .folio-signing-coverage__pill--warn {
-  border-color: rgba(217, 119, 6, 0.4);
-  color: #b45309;
+  border-color: var(--color-warning-border, rgba(217, 119, 6, 0.4));
+  color: var(--color-warning-text, #b45309);
 }
 
 .folio-signing-table-thumb {
@@ -100,18 +100,18 @@
 
 .folio-signing-scope-text {
   font-size: 12px;
-  color: var(--text-secondary, inherit);
+  color: var(--color-text-muted);
 }
 
 .folio-signing-badge--shipping {
-  background: rgba(22, 163, 74, 0.14);
-  color: #15803d;
+  background: var(--color-ok-soft, rgba(22, 163, 74, 0.14));
+  color: var(--color-ok-text, #15803d);
   font-weight: 600;
 }
 
 .folio-signing-badge--warn {
-  background: rgba(217, 119, 6, 0.14);
-  color: #b45309;
+  background: var(--color-warning-soft, rgba(217, 119, 6, 0.14));
+  color: var(--color-warning-text, #b45309);
   font-weight: 600;
 }
 
@@ -140,7 +140,7 @@
 .folio-signing-replace-inline .file-input-button {
   font-size: 13px;
   font-weight: 500;
-  color: var(--accent, #2563eb);
+  color: var(--color-brand);
 }
 
 .folio-entity-stamps {
@@ -173,8 +173,8 @@
   min-height: var(--trada-control-height, 32px);
   padding: 2px;
   border-radius: 8px;
-  background: var(--surface-subtle, rgba(128, 128, 128, 0.08));
-  border: 1px solid var(--border-subtle, rgba(128, 128, 128, 0.16));
+  background: var(--color-surface-subtle);
+  border: 1px solid var(--color-border-subtle);
 }
 
 .folio-signing-tab {
@@ -186,7 +186,7 @@
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: var(--text-secondary, inherit);
+  color: var(--color-text-muted);
   font-size: 13px;
   font-weight: 500;
   line-height: 1;
@@ -194,8 +194,8 @@
 }
 
 .folio-signing-tab--active {
-  background: var(--surface-elevated, #ffffff);
-  color: var(--text-primary, inherit);
+  background: var(--color-surface);
+  color: var(--color-text);
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
 }
 
@@ -241,12 +241,12 @@
 }
 
 .folio-signing-folder-btn:hover {
-  background: var(--surface-subtle, rgba(128, 128, 128, 0.08));
+  background: var(--color-surface-subtle);
 }
 
 .folio-signing-folder-btn--active {
-  background: var(--accent-soft, rgba(37, 99, 235, 0.12));
-  color: var(--accent, #2563eb);
+  background: var(--color-brand-soft);
+  color: var(--color-brand-strong, var(--color-brand));
   font-weight: 600;
 }
 
@@ -259,12 +259,12 @@
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: var(--text-secondary, inherit);
+  color: var(--color-text-muted);
   cursor: pointer;
 }
 
 .folio-signing-folder-edit:hover {
-  background: var(--surface-subtle, rgba(128, 128, 128, 0.12));
+  background: var(--color-surface-subtle);
 }
 
 .folio-signing-grid {
@@ -279,8 +279,8 @@
   gap: 10px;
   padding: 12px;
   border-radius: 12px;
-  border: 1px solid var(--border-subtle, rgba(128, 128, 128, 0.2));
-  background: var(--surface-elevated, transparent);
+  border: 1px solid var(--color-border-subtle);
+  background: var(--color-surface);
 }
 
 .folio-signing-preview {
@@ -316,7 +316,7 @@
   flex-wrap: wrap;
   gap: 6px;
   font-size: 12px;
-  color: var(--text-secondary, #666);
+  color: var(--color-text-muted);
 }
 
 .folio-signing-badge {
@@ -324,14 +324,14 @@
   align-items: center;
   padding: 2px 7px;
   border-radius: 999px;
-  font-size: 11px;
-  background: var(--surface-subtle, rgba(128, 128, 128, 0.12));
+  font-size: 12px;
+  background: var(--color-surface-subtle);
   color: inherit;
 }
 
 .folio-signing-badge--default {
-  background: var(--accent-soft, rgba(37, 99, 235, 0.14));
-  color: var(--accent, #2563eb);
+  background: var(--color-brand-soft);
+  color: var(--color-brand-strong, var(--color-brand));
   font-weight: 600;
 }
 
@@ -342,7 +342,7 @@
   gap: 6px;
   margin-top: auto;
   padding-top: 6px;
-  border-top: 1px solid var(--border-subtle, rgba(128, 128, 128, 0.14));
+  border-top: 1px solid var(--color-border-subtle);
 }
 
 .folio-signing-replace-file-input {
@@ -398,8 +398,8 @@
   justify-content: center;
   padding: 12px;
   border-radius: 8px;
-  border: 1px dashed var(--border-subtle, rgba(128, 128, 128, 0.3));
-  background: var(--surface-subtle, rgba(128, 128, 128, 0.05));
+  border: 1px dashed var(--color-border-medium);
+  background: var(--color-surface-subtle);
 }
 
 .folio-signing-upload-preview img {

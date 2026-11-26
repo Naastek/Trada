@@ -13,6 +13,7 @@ import {
 import { ChevronDown, Clock, GripVertical, Pencil, Plus, RotateCcw, Save, Trash2, Undo2 } from 'lucide-react'
 import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
 import { FloatingPopover } from '@trada/ui/floating'
+import { useUnsavedChangesGuard } from '@trada/ui/sessionGuard'
 import { useConfirmDialog } from '@trada/ui/surfaces'
 import { replaceSearchParams } from '@trada/shared/navigationState'
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
@@ -243,6 +244,8 @@ export function InventoryMatrixWorkspace({
     if (!draft) return false
     return serializeDraftForCompare(draft) !== baselineHash
   }, [baselineHash, draft])
+
+  useUnsavedChangesGuard(isDirty)
 
   useAutoDataSync(async (change) => {
     if (isDirty || saving) return
@@ -530,19 +533,30 @@ export function InventoryMatrixWorkspace({
     let nextRow = rowIndex
     let nextCol = colIndex
     let moved = false
+    const input = event.currentTarget
+    const caretAtStart = (input.selectionStart ?? 0) === 0 && (input.selectionEnd ?? 0) === 0
+    const caretAtEnd = (input.selectionStart ?? input.value.length) === input.value.length && (input.selectionEnd ?? input.value.length) === input.value.length
     if (event.key === 'Enter' || event.key === 'ArrowDown') {
       if (rowIndex < maxRow) { nextRow = rowIndex + 1; moved = true }
     } else if (event.key === 'ArrowUp') {
       if (rowIndex > 0) { nextRow = rowIndex - 1; moved = true }
-    } else if (event.key === 'ArrowRight' && event.shiftKey) {
+    } else if (event.key === 'Tab') {
+      if (event.shiftKey) {
+        if (colIndex > 0) { nextCol = colIndex - 1; moved = true }
+        else if (rowIndex > 0) { nextRow = rowIndex - 1; nextCol = maxCol; moved = true }
+      } else {
+        if (colIndex < maxCol) { nextCol = colIndex + 1; moved = true }
+        else if (rowIndex < maxRow) { nextRow = rowIndex + 1; nextCol = 0; moved = true }
+      }
+    } else if (event.key === 'ArrowRight' && (event.shiftKey || caretAtEnd)) {
       if (colIndex < maxCol) { nextCol = colIndex + 1; moved = true }
-    } else if (event.key === 'ArrowLeft' && event.shiftKey) {
+    } else if (event.key === 'ArrowLeft' && (event.shiftKey || caretAtStart)) {
       if (colIndex > 0) { nextCol = colIndex - 1; moved = true }
     }
 
     if (moved) {
       event.preventDefault()
-      if (event.shiftKey) {
+      if (event.shiftKey && event.key !== 'Tab') {
         const anchor = selectionAnchor ?? { row: rowIndex, col: colIndex }
         const curFocus = selectionFocus ?? { row: rowIndex, col: colIndex }
         const targetFocus: CellCoord = {
@@ -1055,7 +1069,7 @@ export function InventoryMatrixWorkspace({
                         className={[
                           'inventory-matrix-td inventory-matrix-td--cell',
                           invError ? 'inventory-matrix-td--error' : '',
-                          pastedCells.has(`${row.warehouseId}::inventory`) ? 'inventory-matrix-td--pasted' : '',
+                          pastedCells.has(`${row.warehouseId}::inventory`) ? 'inventory-matrix-td--pasted trada-cell-wash' : '',
                           ...(effectiveCanWriteInventory ? cellSelectionClasses(rowIndex, 0) : []),
                         ].filter(Boolean).join(' ')}
                         title={invError ?? undefined}
@@ -1103,7 +1117,7 @@ export function InventoryMatrixWorkspace({
                                 'inventory-matrix-td inventory-matrix-td--cell',
                                 isYearSplit ? 'inventory-matrix-td--year-split' : '',
                                 cellError ? 'inventory-matrix-td--error' : '',
-                                pastedCells.has(cellKey) ? 'inventory-matrix-td--pasted' : '',
+                                pastedCells.has(cellKey) ? 'inventory-matrix-td--pasted trada-cell-wash' : '',
                                 ...(effectiveCanWriteTransit ? cellSelectionClasses(rowIndex, colIndex) : []),
                               ].filter(Boolean).join(' ')}
                               title={cellError ?? (delay?.delayDays ? `已设延迟 +${delay.delayDays} 天，可入仓日 ${delay.availableDate}` : undefined)}

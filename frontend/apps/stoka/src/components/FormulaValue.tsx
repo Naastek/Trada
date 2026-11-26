@@ -20,8 +20,18 @@ export function FormulaValue({
       className={['formula-value', className].filter(Boolean).join(' ')}
       aria-describedby={tooltipId}
       ref={anchorRef}
+      tabIndex={0}
       onBlur={() => setOpen(false)}
+      onClick={() => setOpen((current) => !current)}
       onFocus={() => setOpen(true)}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') {
+          setOpen(false)
+        } else if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault()
+          setOpen((current) => !current)
+        }
+      }}
       onMouseEnter={() => setOpen(true)}
       onMouseLeave={() => setOpen(false)}
     >

@@ -99,8 +99,27 @@ export function SegmentedControl({
     className,
   ].filter(Boolean).join(' ')
 
+  function handleKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
+    if (role !== 'tablist' || options.length < 2) return
+    const prevKey = orientation === 'vertical' ? 'ArrowUp' : 'ArrowLeft'
+    const nextKey = orientation === 'vertical' ? 'ArrowDown' : 'ArrowRight'
+    const currentIndex = Math.max(0, options.findIndex((option) => option.value === value))
+    let nextIndex = -1
+    if (event.key === nextKey) nextIndex = (currentIndex + 1) % options.length
+    else if (event.key === prevKey) nextIndex = (currentIndex - 1 + options.length) % options.length
+    else if (event.key === 'Home') nextIndex = 0
+    else if (event.key === 'End') nextIndex = options.length - 1
+    if (nextIndex < 0) return
+    event.preventDefault()
+    const nextOption = options[nextIndex]
+    if (!nextOption) return
+    onChange(nextOption.value)
+    const buttons = event.currentTarget.querySelectorAll<HTMLButtonElement>('button[role="tab"]')
+    buttons[nextIndex]?.focus({ preventScroll: true })
+  }
+
   return (
-    <ScrollArea className="segmented-control-scroll-area" viewportClassName={classes} viewportProps={{ "aria-label": label, "aria-orientation": orientation, role }}>
+    <ScrollArea className="segmented-control-scroll-area" viewportClassName={classes} viewportProps={{ "aria-label": label, "aria-orientation": orientation, role, onKeyDown: handleKeyDown }}>
       {options.map((option) => {
         const descriptionId = option.description ? `${tooltipIdPrefix}-${optionDescriptionId(label, option.value)}` : undefined
 

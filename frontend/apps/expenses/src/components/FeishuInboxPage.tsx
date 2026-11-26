@@ -3,7 +3,8 @@ import { ScrollArea } from '@trada/ui/scrollArea'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ExternalLink, FilePenLine, RefreshCw } from 'lucide-react'
 import { Button, TextAction } from '@trada/ui/controls'
-import { SearchField, SelectField } from '@trada/ui/form'
+import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
+import { SearchField } from '@trada/ui/form'
 import { TableActions } from '@trada/ui/layout'
 import { Panel } from '@trada/ui/surfaces'
 import { DynamicSummary, type DynamicSummaryItem } from '@trada/ui/dynamicSummary'
@@ -84,7 +85,7 @@ export function FeishuInboxPage({ isPlatformAdmin = false, openingId = null, onO
   const refresh = <Button disabled={loading} icon={<RefreshCw size={15} />} onClick={() => void load()}>刷新状态</Button>
   const toolbar = <TableToolbar activeFilters={activeFilters} label="筛选审批记录" summary={`共 ${filteredApprovals.length} 笔`} onReset={activeFilters.length ? resetFilters : undefined}>
     <SearchField ariaLabel="搜索审批记录" clearable placeholder="搜索标题、编号或提交人" value={query} onValueChange={setQuery} />
-    <SelectField ariaLabel="按审批状态筛选" emptyLabel="全部状态" label="" options={Object.entries(STATUS).map(([value, entry]) => ({ value, label: entry.label }))} sortOptions={false} value={statusFilter} onChange={setStatusFilter} />
+    <ChoiceSelectControl allLabel="全部状态" ariaLabel="按审批状态筛选" label="审批状态" options={Object.entries(STATUS).map(([value, entry]) => ({ value, label: entry.label }))} selectedValues={statusFilter ? [statusFilter] : []} sortOptions={false} onSelectedValuesChange={(values) => setStatusFilter(values[0] ?? '')} />
   </TableToolbar>
   const content = (records: FeishuApprovalRecord[], totalCount: number, emptyMessage: string, showSubmitter = false) => loading
     ? <LoadingState message="正在加载审批记录" />
