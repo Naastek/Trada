@@ -70,7 +70,7 @@ export function openContractActions(contractNumber = 'PO-001') {
 }
 export function uploadContractForRecognition(fileName = 'recognition-source.pdf') {
   const source = new File([new Uint8Array([0x25, 0x50, 0x44, 0x46])], fileName, { type: 'application/pdf' })
-  fireEvent.change(screen.getByLabelText('上传附件'), { target: { files: [source] } })
+  fireEvent.change(screen.getByLabelText('上传合同附件'), { target: { files: [source] } })
 }
 export function setViewport(width: number) {
   Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: width })

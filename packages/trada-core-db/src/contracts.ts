@@ -128,6 +128,7 @@ export interface UpsertRicherContractInput {
   folioContractId?: string | null
   direction: 'purchase' | 'sale'
   contractStructure: 'complete' | 'framework'
+  documentNature?: FolioDocumentNature
   title: string
   originalContractNumber?: string | null
   ownEntityId: string
@@ -884,6 +885,8 @@ export async function upsertFolioContractFromRicher(
       }
     }
 
+    const nextTitle = input.title?.trim() || existing.title
+    const nextDocumentNature = input.documentNature ?? existing.documentNature
     const nextGroupId = replaceRelations
       ? (input.customerGroupId !== undefined ? input.customerGroupId : existing.customerGroupId)
       : (existing.customerGroupId ?? input.customerGroupId ?? null)
@@ -897,17 +900,21 @@ export async function upsertFolioContractFromRicher(
 
     await client.query(
       `UPDATE folio.contracts
-       SET customer_group_id = $2,
-           original_contract_number = $3,
-           signed_date = $4,
-           effective_date = $5,
-           expiry_date = $6,
-           currency = $7,
-           total_amount = $8,
+       SET title = $2,
+           document_nature = $3,
+           customer_group_id = $4,
+           original_contract_number = $5,
+           signed_date = $6,
+           effective_date = $7,
+           expiry_date = $8,
+           currency = $9,
+           total_amount = $10,
            updated_at = now()
        WHERE id = $1`,
       [
         existing.id,
+        nextTitle,
+        nextDocumentNature,
         nextGroupId,
         nextOriginalNumber,
         nextSignedDate ?? null,
@@ -960,7 +967,7 @@ export async function upsertFolioContractFromRicher(
     title: input.title,
     originalContractNumber: input.originalContractNumber ?? null,
     contractKind: input.direction === 'purchase' ? 'purchase' : 'sale',
-    documentNature: input.contractStructure === 'framework' ? 'framework' : 'formal',
+    documentNature: input.documentNature ?? (input.contractStructure === 'framework' ? 'framework' : 'formal'),
     ownEntityIds: [input.ownEntityId],
     counterpartyEntityIds: [input.counterpartyEntityId],
     customerGroupId: input.customerGroupId ?? null,

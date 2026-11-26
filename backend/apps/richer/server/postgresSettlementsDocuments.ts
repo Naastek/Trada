@@ -347,7 +347,7 @@ export async function repo_assertDocumentTargetWith(this: PostgresRicherBusiness
       if (!(await queryable.query(`select 1 from trade_deals td where td.id=$1${visibleSql(actor)} for update`, params)).rowCount) throw new HttpError(404, '文件关联对象不存在')
       return
     }
-    const visible = linkedType === 'execution' ? (await loadExecutions(queryable, actor)).filter(row => row.id === linkedId) : linkedType === 'settlement_period' ? await this.loadSettlementPeriods(queryable, actor, linkedId) : (await queryable.query(`select lc.id from legal_contracts lc join trade_deals td on td.id=lc.deal_id where lc.id=$1${actor.role === 'sales' ? ' and td.owner_auth_user_id=any($2::text[])' : ''} for update of lc`, actor.role === 'sales' ? [linkedId, visibleOwnerAuthUserIds(actor)] : [linkedId])).rows
+    const visible = linkedType === 'execution' ? (await loadExecutions(queryable, actor)).filter(row => row.id === linkedId) : linkedType === 'settlement_period' ? await this.loadSettlementPeriods(queryable, actor, linkedId) : (await queryable.query(`select lc.id from legal_contracts lc left join trade_deals td on td.id=lc.deal_id where lc.id=$1${actor.role === 'sales' ? ' and coalesce(td.owner_auth_user_id, lc.owner_auth_user_id)=any($2::text[])' : ''} for update of lc`, actor.role === 'sales' ? [linkedId, visibleOwnerAuthUserIds(actor)] : [linkedId])).rows
     if (!visible.length) throw new HttpError(404, '文件关联对象不存在')
   }
 
@@ -364,7 +364,7 @@ export async function repo_loadDocuments(this: PostgresRicherBusinessRepository,
     }
     if (actor.role === 'sales') {
       params.push(visibleOwnerAuthUserIds(actor))
-      filter += ` and (d.owner_auth_user_id=any($${params.length}::text[]) or (dl.linked_type='trade_deal' and exists(select 1 from trade_deals td where td.id=dl.linked_id and td.owner_auth_user_id=any($${params.length}::text[]))) or (dl.linked_type='execution' and exists(select 1 from executions e join trade_deals td on td.id=e.deal_id where e.id=dl.linked_id and td.owner_auth_user_id=any($${params.length}::text[]))) or (dl.linked_type='settlement_period' and exists(select 1 from settlement_periods sp join trade_deals td on td.id=sp.deal_id where sp.id=dl.linked_id and td.owner_auth_user_id=any($${params.length}::text[]))) or (dl.linked_type='legal_contract' and exists(select 1 from legal_contracts lc join trade_deals td on td.id=lc.deal_id where lc.id=dl.linked_id and td.owner_auth_user_id=any($${params.length}::text[]))))`
+      filter += ` and (d.owner_auth_user_id=any($${params.length}::text[]) or (dl.linked_type='trade_deal' and exists(select 1 from trade_deals td where td.id=dl.linked_id and td.owner_auth_user_id=any($${params.length}::text[]))) or (dl.linked_type='execution' and exists(select 1 from executions e join trade_deals td on td.id=e.deal_id where e.id=dl.linked_id and td.owner_auth_user_id=any($${params.length}::text[]))) or (dl.linked_type='settlement_period' and exists(select 1 from settlement_periods sp join trade_deals td on td.id=sp.deal_id where sp.id=dl.linked_id and td.owner_auth_user_id=any($${params.length}::text[]))) or (dl.linked_type='legal_contract' and exists(select 1 from legal_contracts lc left join trade_deals td on td.id=lc.deal_id where lc.id=dl.linked_id and coalesce(td.owner_auth_user_id, lc.owner_auth_user_id)=any($${params.length}::text[]))))`
     }
     const rows = (
       await this.pool.query<

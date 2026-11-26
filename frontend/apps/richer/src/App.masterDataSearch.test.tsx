@@ -46,11 +46,11 @@ it('keeps an unsaved contract field while refreshed directories add another prod
   mockApi(); render(<App />)
   await screen.findByText('合同资金与利润摘要')
   openContractEntry()
-  const number = await screen.findByLabelText('合同编号')
-  fireEvent.change(number, { target: { value: 'QA-UNSAVED-123' } })
+  const titleInput = await screen.findByLabelText('合同名称')
+  fireEvent.change(titleInput, { target: { value: 'QA-UNSAVED-123' } })
   const current = responses[`${API}/products`] as { products: Array<Record<string, unknown>> }
   responses[`${API}/products`] = { products: [...current.products, { ...current.products[0], id: 'auto-new-product', code: 'QA-NEW', name: '自动新增产品' }] }
   await act(async () => { window.dispatchEvent(new Event('focus')) })
-  expect(screen.getByLabelText('合同编号')).toBe(number)
-  expect(number).toHaveValue('QA-UNSAVED-123')
+  expect(screen.getByLabelText('合同名称')).toBe(titleInput)
+  expect(titleInput).toHaveValue('QA-UNSAVED-123')
 })

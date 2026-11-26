@@ -386,8 +386,8 @@ export function buildContractAnalysis(
 ): ContractAnalysisSummary {
   const dealsById = new Map(deals.map(deal => [deal.id, deal]))
   const allEvaluated = contracts
-    .filter(contract => (contract.status === 'effective' || contract.status === 'draft') && dealsById.has(contract.dealId))
-    .map(contract => evaluateContract(contract, dealsById.get(contract.dealId)!))
+    .filter(contract => (contract.status === 'effective' || contract.status === 'draft') && Boolean(contract.dealId) && dealsById.has(contract.dealId!))
+    .map(contract => evaluateContract(contract, dealsById.get(contract.dealId!)!))
 
   const availableMonths = collectAvailableMonths(allEvaluated)
   const filtered = options.month

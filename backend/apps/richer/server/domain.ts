@@ -14,6 +14,13 @@ export type RicherActor = {
 
 export type PartyRole = 'customer' | 'supplier' | 'carrier'
 export type Currency = 'CNY' | 'USD' | 'HKD' | 'EUR'
+export type ContractDocumentNature = 'formal' | 'framework' | 'addendum' | 'quotation' | 'other'
+export const CONTRACT_DOCUMENT_NATURES = ['formal', 'framework', 'addendum', 'quotation', 'other'] as const
+export type TradeTerm = 'EXW' | 'FCA' | 'FAS' | 'FOB' | 'CFR' | 'CIF' | 'CPT' | 'CIP' | 'DAP' | 'DPU' | 'DDP'
+export const TRADE_TERMS = ['EXW', 'FCA', 'FAS', 'FOB', 'CFR', 'CIF', 'CPT', 'CIP', 'DAP', 'DPU', 'DDP'] as const
+export function tradeTermToPriceBasis(term: TradeTerm): PriceBasis {
+  return term === 'EXW' || term === 'FCA' || term === 'FAS' || term === 'FOB' ? 'ex_works' : 'delivered'
+}
 /** Immutable Folio evidence captured by Richer at an explicit selection. */
 export type FolioReferenceSnapshot = {
   sourceTable: 'customer_groups' | 'own_entities' | 'parties' | 'products'
@@ -137,11 +144,13 @@ export type ContractLine = {
 
 export type LegalContract = {
   id: string
-  dealId: string
+  dealId: string | null
   productIds: string[]
   lines?: ContractLine[]
   direction: 'purchase' | 'sale'
   contractStructure: 'complete' | 'framework'
+  documentNature?: ContractDocumentNature | null
+  title?: string | null
   ownEntityId: string | null
   partyId: string
   customerTitleId: string | null
@@ -157,6 +166,7 @@ export type LegalContract = {
   taxBasis: TaxBasis | null
   taxRate: string | null
   priceBasis: PriceBasis | null
+  tradeTerm?: TradeTerm | null
   paymentDays: number | null
   executionStartDate: string | null
   executionEndDate: string | null
@@ -165,6 +175,7 @@ export type LegalContract = {
   effectiveDate: string | null
   expiryDate: string | null
   status: 'draft' | 'effective' | 'terminated' | 'expired' | 'archived'
+  ownerAuthUserId?: string
   entryStatus?: ContractEntryStatus
   dateStatus?: ContractDateStatus
   executionStatus?: ContractExecutionStatus
@@ -211,6 +222,7 @@ export type PriceInterval = {
   taxBasis: TaxBasis | null
   taxRate: string | null
   priceBasis: PriceBasis | null
+  tradeTerm?: TradeTerm | null
   paymentDays: number | null
   directCosts: DirectCost[]
   entryStatus: 'draft' | 'completed'
@@ -285,6 +297,7 @@ export type LegalContractRevision = {
   taxBasis: TaxBasis | null
   taxRate: string | null
   priceBasis: PriceBasis | null
+  tradeTerm?: TradeTerm | null
   paymentDays: number | null
   executionStartDate: string | null
   executionEndDate: string | null
@@ -722,6 +735,7 @@ export type ContractAnalysisContractRow = {
   taxBasis: TaxBasis | null
   taxRate: string | null
   priceBasis: PriceBasis | null
+  tradeTerm?: TradeTerm | null
   paymentDays: number | null
   executionStartDate: string | null
   executionEndDate: string | null

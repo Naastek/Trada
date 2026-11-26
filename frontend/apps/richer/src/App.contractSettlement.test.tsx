@@ -299,7 +299,7 @@ describe('Richer management accounting workspace', () => {
     expect(screen.queryByRole('button', { name: '基础档案' })).not.toBeInTheDocument()
     const nav = screen.getByRole('navigation', { name: 'Richer 主导航' })
     const folioGroup = within(nav).getByRole('group', { name: 'Folio' })
-    expect(within(folioGroup).getAllByRole('button').map((button) => button.textContent)).toEqual(['往来集团', '往来主体', '我方主体', '产品', '合同原档'])
+    expect(within(folioGroup).getAllByRole('button').map((button) => button.textContent)).toEqual(['往来集团', '往来主体', '我方主体', '产品', '合同'])
     fireEvent.click(screen.getByRole('button', { name: '系统设置' }))
     expect(await screen.findByText('铜精矿')).toBeInTheDocument()
     expect(screen.queryByText('历史资料维护')).not.toBeInTheDocument()
@@ -312,7 +312,7 @@ describe('Richer management accounting workspace', () => {
     const source = { id: 'p-folio-customer-1', name: 'Folio 华南客户公司', taxId: null, customerGroupId: 'cg-2', customerGroupName: '华南往来集团', roles: ['customer'], contactName: null, contactPhone: null, status: 'active', createdAt: '', updatedAt: '' }
     const ungrouped = { ...source, id: 'ungrouped', name: '历史无集团客户', customerGroupId: null, customerGroupName: null }
     const fetch = mockApi({ [`${API}/parties`]: { parties: [...(responses[`${API}/parties`] as { parties: unknown[] }).parties, source, ungrouped] } })
-    render(<App />); await screen.findByText('合同资金与利润摘要'); openContractEntry(); fireEvent.click(screen.getByRole('tab', { name: /销售合同/ }))
+    render(<App />); await screen.findByText('合同资金与利润摘要'); openContractEntry(); fireEvent.click(screen.getByRole('combobox', { name: '选择合同类型' })); fireEvent.click(screen.getByRole('option', { name: '销售合同' }))
     expect(screen.getByLabelText('业务往来集团')).toHaveTextContent('广州往来集团')
     expect(screen.getByLabelText('合同往来集团')).toHaveTextContent('选择客户往来主体后带入')
     fireEvent.click(screen.getByRole('combobox', { name: '选择客户往来主体' })); fireEvent.click(screen.getByRole('option', { name: source.name }))
@@ -324,7 +324,7 @@ describe('Richer management accounting workspace', () => {
     expect(fetch.mock.calls.some(([url]) => String(url).includes('/folio-bindings'))).toBe(false)
   })
   it('excludes an already received supplier from a customer contract selector', async () => {
-    mockApi(); render(<App />); await screen.findByText('合同资金与利润摘要'); openContractEntry(); fireEvent.click(screen.getByRole('tab', { name: /销售合同/ }))
+    mockApi(); render(<App />); await screen.findByText('合同资金与利润摘要'); openContractEntry(); fireEvent.click(screen.getByRole('combobox', { name: '选择合同类型' })); fireEvent.click(screen.getByRole('option', { name: '销售合同' }))
     fireEvent.click(screen.getByRole('combobox', { name: '选择客户往来主体' }))
     expect(screen.queryByRole('option', { name: '上海供应商' })).not.toBeInTheDocument()
     expect(screen.getByRole('option', { name: /广州客户华南分公司/ })).toBeInTheDocument()
@@ -373,10 +373,12 @@ describe('Richer management accounting workspace', () => {
     await screen.findByText('合同资金与利润摘要'); openContractEntry(); uploadContractForRecognition()
     await waitFor(() => expect(screen.getByRole('button', { name: 'AI 识别上传文件' })).toBeEnabled())
     fireEvent.click(screen.getByRole('button', { name: 'AI 识别上传文件' }))
-    fireEvent.click(screen.getByRole('tab', { name: /销售合同/ }))
+    fireEvent.click(screen.getByRole('combobox', { name: '选择合同类型' }))
+    fireEvent.click(screen.getByRole('option', { name: '销售合同' }))
     resolveRecognition(new Response(JSON.stringify({ recognition }), { status: 200, headers: { 'content-type': 'application/json' } }))
-    await waitFor(() => expect(screen.getByRole('tab', { name: /销售合同/ })).toHaveAttribute('aria-selected', 'true'))
-    fireEvent.click(screen.getByRole('tab', { name: /采购合同/ }))
+    await waitFor(() => expect(screen.getByRole('combobox', { name: '选择合同类型' })).toHaveTextContent('销售合同'))
+    fireEvent.click(screen.getByRole('combobox', { name: '选择合同类型' }))
+    fireEvent.click(screen.getByRole('option', { name: '采购合同' }))
     expect(screen.queryByText(/识别结果，/)).not.toBeInTheDocument(); expect(screen.queryByRole('button', { name: '全部填入' })).not.toBeInTheDocument()
   })
   it('ignores an in-flight recognition result after closing and reopening the contract workflow', async () => {

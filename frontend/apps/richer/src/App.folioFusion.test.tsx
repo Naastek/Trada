@@ -75,7 +75,7 @@ describe('Richer Folio fusion review regressions', () => {
     const table = await screen.findByRole('table', { name: '合同管理' })
     fireEvent.click(within(table).getByRole('button', { name: 'PO-001' }))
     const detailsDialog = await screen.findByRole('dialog', { name: /采购合同 PO-001/ })
-    fireEvent.click(within(detailsDialog).getByRole('button', { name: '查看合同原档' }))
+    fireEvent.click(within(detailsDialog).getByRole('button', { name: '查看 Folio 合同' }))
 
     const folioDialog = await screen.findByRole('dialog', { name: /编辑合同/ })
     expect(await within(folioDialog).findByDisplayValue('2026 华南原档合同')).toBeInTheDocument()
@@ -124,7 +124,7 @@ describe('Richer Folio fusion review regressions', () => {
     })
     render(<ToastProvider eventName={RICHER_TOAST_EVENT}><App /></ToastProvider>)
 
-    const openOriginalButton = await screen.findByRole('button', { name: '查看合同原档' })
+    const openOriginalButton = await screen.findByRole('button', { name: '查看 Folio 合同' })
     fireEvent.click(openOriginalButton)
 
     const folioDialog = await screen.findByRole('dialog', { name: /编辑合同/ })

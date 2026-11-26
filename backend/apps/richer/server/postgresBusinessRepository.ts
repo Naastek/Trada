@@ -62,8 +62,10 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
 
    async saveExecutionBasis(client: PoolClient, contract: LegalContract, input: ExecutionBasisInput, actor: RicherActor, document?: ContractEvidenceDocumentInput, existingId?: string) {
     const normalized = normalizeExecutionBasisInput(input, contract.status)
-    const deal = (await client.query<{ status: TradeDeal['status'] }>('select status from trade_deals where id=$1 for update', [contract.dealId])).rows[0]
-    if (deal?.status !== 'active') throw new HttpError(409, '已归档业务不能维护执行依据')
+    if (contract.dealId) {
+      const deal = (await client.query<{ status: TradeDeal['status'] }>('select status from trade_deals where id=$1 for update', [contract.dealId])).rows[0]
+      if (deal?.status !== 'active') throw new HttpError(409, '已归档业务不能维护执行依据')
+    }
     if (contract.status !== 'effective') throw new HttpError(409, '只有生效中的合同可以维护执行依据')
     const existing = existingId ? (await client.query<ExecutionBasisRow>('select * from execution_bases where id=$1 for update', [existingId])).rows[0] : undefined
     if (existingId && (!existing || existing.contract_id !== contract.id)) throw new HttpError(404, '执行依据草稿不存在')
@@ -139,7 +141,7 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
 
    async requirePartyRole(client: Queryable, partyId: string, role: string) { return repo_requirePartyRole.call(this, client, partyId, role) }
    async contractCommercial(client: Queryable, input: Partial<CreateLegalContractInput>, direction: 'purchase' | 'sale', current?: LegalContract) { return repo_contractCommercial.call(this, client, input, direction, current) }
-   async contractProductIds(client: Queryable, inputProductIds: string[] | undefined, deal: TradeDeal, current?: LegalContract) { return repo_contractProductIds.call(this, client, inputProductIds, deal, current) }
+   async contractProductIds(client: Queryable, inputProductIds: string[] | undefined, deal: TradeDeal | null, current?: LegalContract) { return repo_contractProductIds.call(this, client, inputProductIds, deal, current) }
   async createDeal(input: CreateTradeDealInput, actor: RicherActor) { return repo_createDeal.call(this, input, actor) }
   async updateDeal(id: string, input: UpdateTradeDealInput, actor: RicherActor) { return repo_updateDeal.call(this, id, input, actor) }
   async deleteDeal(id: string, actor: RicherActor) { return repo_deleteDeal.call(this, id, actor) }
@@ -520,7 +522,7 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
     const dealIds = new Set(deals.map(deal => deal.id))
     const executions = (await loadExecutions(this.pool, actor)).filter(execution => dealIds.has(execution.dealId) && (!month || execution.executionDate.startsWith(`${month}-`)))
     const contracts = allContracts
-    const visibleContracts = contracts.filter(contract => dealIds.has(contract.dealId))
+    const visibleContracts = contracts.filter(contract => Boolean(contract.dealId) && dealIds.has(contract.dealId!))
     const amountContexts = visibleContracts.flatMap(contract => (contract.amountItems ?? []).filter(item => !month || item.occurredOn.startsWith(`${month}-`)).map(item => ({ item, deal: deals.find(deal => deal.id === contract.dealId)! })))
     const otherCostContexts = (await loadOtherCosts(this.pool, actor)).flatMap(item => {
       if (!dealIds.has(item.dealId)) return []

@@ -299,6 +299,7 @@ export type ContractCommercialRow = {
   tax_basis: LegalContract['taxBasis']
   tax_rate: string | null
   price_basis: LegalContract['priceBasis']
+  trade_term?: LegalContract['tradeTerm']
   payment_days: number | null
   execution_start_date: string | null
   execution_end_date: string | null
@@ -307,9 +308,12 @@ export type ContractCommercialRow = {
 export type ContractRow = QueryResultRow &
   ContractCommercialRow & {
     id: string
-    deal_id: string
+    deal_id: string | null
     direction: 'purchase' | 'sale'
     contract_structure: LegalContract['contractStructure']
+    document_nature?: LegalContract['documentNature']
+    title?: string | null
+    owner_auth_user_id?: string
     party_id: string
     contract_number: string
     signed_date: string | null
@@ -484,9 +488,9 @@ export async function loadContracts(queryable: Queryable, actor: RicherActor, id
   }
   if (actor.role === 'sales') {
     params.push(visibleOwnerAuthUserIds(actor))
-    where += ` and td.owner_auth_user_id=any($${params.length}::text[])`
+    where += ` and coalesce(td.owner_auth_user_id, lc.owner_auth_user_id)=any($${params.length}::text[])`
   }
-  const rows = (await queryable.query<ContractRow>(`select lc.* from legal_contracts lc join trade_deals td on td.id=lc.deal_id ${where} order by lc.updated_at desc,lc.created_at desc`, params)).rows
+  const rows = (await queryable.query<ContractRow>(`select lc.* from legal_contracts lc left join trade_deals td on td.id=lc.deal_id ${where} order by lc.updated_at desc,lc.created_at desc`, params)).rows
   if (!rows.length) return []
   const revisions = (await queryable.query<ContractRevisionRow>('select * from legal_contract_revisions where contract_id=any($1::text[]) order by contract_id,revision_number', [rows.map(row => row.id)])).rows
   const folioReferences = await folioReferencesByOwner(queryable, 'legal_contract_revision', revisions.map(row => row.id))
@@ -539,6 +543,7 @@ export async function loadContracts(queryable: Queryable, actor: RicherActor, id
     taxBasis: value.tax_basis,
     taxRate: value.tax_rate,
     priceBasis: value.price_basis,
+    tradeTerm: value.trade_term ?? null,
     paymentDays: value.payment_days,
     executionStartDate: value.execution_start_date,
     executionEndDate: value.execution_end_date,
@@ -603,11 +608,14 @@ export async function loadContracts(queryable: Queryable, actor: RicherActor, id
     }))
     const contract = {
       id: row.id,
-      dealId: row.deal_id,
+      dealId: row.deal_id ?? null,
       productIds: contractProducts.filter(item => item.contract_id === row.id).map(item => item.product_id),
       lines,
       direction: row.direction,
       contractStructure: row.contract_structure,
+      documentNature: row.document_nature ?? (row.contract_structure === 'framework' ? 'framework' : 'formal'),
+      title: row.title ?? null,
+      ownerAuthUserId: row.owner_auth_user_id,
       ...commercial(row, currentRevision?.id),
       partyId: row.party_id,
       contractNumber: row.contract_number,

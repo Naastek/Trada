@@ -156,7 +156,12 @@ export async function repo_assertDocumentTarget(this: MemoryRicherBusinessReposi
       if (!this.parties.has(linkedId)) throw new HttpError(404, '文件关联对象不存在')
       return
     }
-    const dealId = linkedType === 'trade_deal' ? linkedId : linkedType === 'execution' ? this.executions.get(linkedId)?.dealId : linkedType === 'settlement_period' ? this.settlements.get(linkedId)?.dealId : this.legalContracts.get(linkedId)?.dealId
+    if (linkedType === 'legal_contract') {
+      const contract = this.legalContracts.get(linkedId)
+      if (!contract || !this.visibleContract(contract, actor)) throw new HttpError(404, '文件关联对象不存在')
+      return
+    }
+    const dealId = linkedType === 'trade_deal' ? linkedId : linkedType === 'execution' ? this.executions.get(linkedId)?.dealId : this.settlements.get(linkedId)?.dealId
     if (!dealId) throw new HttpError(404, '文件关联对象不存在')
     this.requiredDeal(dealId, actor)
   }
@@ -176,7 +181,7 @@ export async function repo_getDocument(this: MemoryRicherBusinessRepository, id:
 export async function repo_contributionSourceData(this: MemoryRicherBusinessRepository, actor: RicherActor): Promise<ContributionSourceData> {
     const deals = await this.listDeals(actor)
     const dealIds = new Set(deals.map(deal => deal.id))
-    const contracts = (await this.listLegalContracts(actor)).filter(contract => dealIds.has(contract.dealId))
+    const contracts = (await this.listLegalContracts(actor)).filter(contract => Boolean(contract.dealId) && dealIds.has(contract.dealId!))
     const executions = (await this.listExecutions(actor)).map(execution => {
       const deal = this.deals.get(execution.dealId)!
       const sale = execution.saleContractRevisionId
@@ -192,7 +197,7 @@ export async function repo_contributionSourceData(this: MemoryRicherBusinessRepo
       freightOrders: await this.listFreight(actor),
       settlements: await this.listSettlementPeriods(actor),
       otherCosts: await this.listOtherCosts(actor),
-      contractAmountItems: contracts.flatMap(contract => (contract.amountItems ?? []).map(item => ({ item, dealId: contract.dealId }))),
+      contractAmountItems: contracts.flatMap(contract => contract.dealId ? (contract.amountItems ?? []).map(item => ({ item, dealId: contract.dealId! })) : []),
       declarations: await this.listVerifiedProfitDeclarations(actor),
     }
   }
@@ -271,8 +276,8 @@ export async function repo_reportingSummary(this: MemoryRicherBusinessRepository
     const deals = (await this.listDeals(actor)).filter(deal => (!customerGroupId || deal.customerGroupId === customerGroupId) && (!businessPortfolioId || deal.businessPortfolioId === businessPortfolioId) && (!dealId || deal.id === dealId) && (!customerPartyId || deal.customerPartyId === customerPartyId) && (!productId || deal.productId === productId || Boolean(dealsMatchingProduct?.has(deal.id))))
     const dealIds = new Set(deals.map(deal => deal.id))
     const executions = (await this.listExecutions(actor)).filter(execution => dealIds.has(execution.dealId) && (!month || execution.executionDate.startsWith(`${month}-`)))
-    const contracts = allContracts.filter(contract => dealIds.has(contract.dealId))
-    const amountContexts = contracts.flatMap(contract => (contract.amountItems ?? []).filter(item => !month || item.occurredOn.startsWith(`${month}-`)).map(item => ({ item, deal: this.deals.get(contract.dealId)! })))
+    const contracts = allContracts.filter(contract => Boolean(contract.dealId) && dealIds.has(contract.dealId!))
+    const amountContexts = contracts.flatMap(contract => (contract.amountItems ?? []).filter(item => !month || item.occurredOn.startsWith(`${month}-`)).map(item => ({ item, deal: this.deals.get(contract.dealId!)! })))
     const otherCostContexts = (await this.listOtherCosts(actor)).flatMap(item => {
       if (!dealIds.has(item.dealId)) return []
       const reportingItem = otherCostForReportingMonth(item, month)

@@ -17,7 +17,7 @@ const FOLIO_VIEW_CONFIG: Partial<Record<View, { catalogKey: FolioCatalogKey; pre
   folioCounterparties: { catalogKey: "entities", presetFilter: "counterparty", title: "往来主体" },
   folioOwnEntities: { catalogKey: "entities", presetFilter: "own", title: "我方主体" },
   folioProducts: { catalogKey: "products", title: "产品" },
-  folioContracts: { catalogKey: "contracts", title: "合同原档" },
+  folioContracts: { catalogKey: "contracts", title: "合同" },
 }
 
 export function ViewContent({

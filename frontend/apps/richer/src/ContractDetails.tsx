@@ -141,7 +141,8 @@ export function ContractDetails({ boot, contract, revisionId, priceIntervalId, o
         ) : null}
 
         <FormGrid>
-          <DisplayField label="所属业务项目" value={deal ? dealBusinessPath(boot, deal) : "项目已不可见"} />
+          {contract.title ? <DisplayField label="合同名称" value={contract.title} /> : null}
+          <DisplayField label="所属业务项目" value={deal ? dealBusinessPath(boot, deal) : contract.dealId ? "项目已不可见" : "未关联业务项目"} />
           <DisplayField label="合同状态" value={`${CONTRACT_STATUS_LABELS[contract.status]}${revisionId ? (revision ? `（冻结版本 v${revision.revisionNumber}）` : "（冻结版本不可见）") : ` · v${contract.currentRevision}`}`} />
           {contract.folioCode ? (
             <DisplayField label="Folio 编号" value={contract.folioCode} />
@@ -150,12 +151,12 @@ export function ContractDetails({ boot, contract, revisionId, priceIntervalId, o
           {(!revisionId || revision) ? <>
             <DisplayField label="我方签约主体" value={boot.ownEntities.find(row => row.id === terms.ownEntityId)?.name ?? "—"} />
             <DisplayField label="往来主体" value={labelOfParty(boot.parties, terms.partyId)} />
-            <DisplayField label="合同结构" value={contract.contractStructure === "framework" ? "框架合同" : "完整合同"} />
+            <DisplayField label="合同种类" value={contract.documentNature === "framework" ? "框架合同" : contract.documentNature === "addendum" ? "补充协议" : contract.documentNature === "quotation" ? "报价单" : contract.documentNature === "other" ? "其他" : contract.contractStructure === "framework" ? "框架合同" : "正式合同"} />
             <DisplayField label="签署日期" value={formatBusinessDate(terms.signedDate ?? undefined)} />
             <DisplayField label="生效 / 到期日期" value={`${formatBusinessDate(terms.effectiveDate ?? undefined)} ~ ${formatBusinessDate(terms.expiryDate ?? undefined)}`} />
             <DisplayField label="履行区间与账期" value={`${formatBusinessDate(terms.executionStartDate ?? undefined)} ~ ${formatBusinessDate(terms.executionEndDate ?? undefined)} · ${terms.paymentDays !== null ? `${terms.paymentDays} 天` : "账期未填"}`} />
             <DisplayField label="合同口径金额" value={terms.pricingMode === "total_amount" ? formatAmount(terms.totalAmount, terms.currency) : terms.quantity && terms.unitPrice ? `${formatQuantity(terms.quantity)} ${terms.quantityUnit ?? ""} × ${formatAmount(terms.unitPrice, terms.currency)}` : "按产品报价行或待补报价"} />
-            <DisplayField label="税率与交付" value={`${terms.taxBasis === "tax_inclusive" ? "含税" : terms.taxBasis === "tax_exclusive" ? "不含税" : "未填"}${terms.taxRate !== null ? ` ${terms.taxRate}%` : ""} · ${terms.priceBasis === "delivered" ? "到货价" : terms.priceBasis === "ex_works" ? "出厂价" : "交付方式未填"}`} />
+            <DisplayField label="税率与交付" value={`${terms.taxBasis === "tax_inclusive" ? "含税" : terms.taxBasis === "tax_exclusive" ? "不含税" : "未填"}${terms.taxRate !== null ? ` ${terms.taxRate}%` : ""} · ${terms.tradeTerm ? `${terms.tradeTerm} · ` : ""}${terms.priceBasis === "delivered" ? "到货价" : terms.priceBasis === "ex_works" ? "出厂价" : "交付方式未填"}`} />
           </> : null}
         </FormGrid>
 
@@ -221,7 +222,7 @@ export function ContractDetails({ boot, contract, revisionId, priceIntervalId, o
             icon={<ScrollText aria-hidden="true" size={14} />}
             onClick={() => onOpenFolioContract({ recordId: contract.folioContractId, code: contract.folioCode })}
           >
-            查看合同原档
+            查看 Folio 合同
           </Button>
         ) : null}
         {deal ? <Button onClick={() => onGoToBusiness(deal)}>进入所属项目</Button> : null}

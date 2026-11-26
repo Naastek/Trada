@@ -187,7 +187,7 @@ export function ContractsView({
       : quickFilter === "effective" ? row.status === "effective"
       : row.status === "archived";
     return matchesQuick
-      && (!deferred || `${row.contractNumber} ${row.folioCode ?? ""} ${labelOfDeal(boot.deals, row.dealId)} ${labelOfContractProducts(boot.products, row, boot.deals)} ${contractPartyName(boot, row)} ${contractOwnEntityName(boot, row)}`.toLowerCase().includes(deferred))
+      && (!deferred || `${row.contractNumber} ${row.title ?? ""} ${row.folioCode ?? ""} ${row.dealId ? labelOfDeal(boot.deals, row.dealId) : ""} ${labelOfContractProducts(boot.products, row, boot.deals)} ${contractPartyName(boot, row)} ${contractOwnEntityName(boot, row)}`.toLowerCase().includes(deferred))
       && (status === "all" || row.status === status)
       && (direction === "all" || row.direction === direction)
       && (projectFilter === "all" || row.dealId === projectFilter);
@@ -215,7 +215,7 @@ export function ContractsView({
     const partiesById = new Map(boot.parties.map((party) => [party.id, party]));
     const grouped = new Map<string, ContractLedgerGroup>();
     for (const contract of rows) {
-      const deal = dealsById.get(contract.dealId);
+      const deal = contract.dealId ? dealsById.get(contract.dealId) : undefined;
       if (groupBy === "product") {
         const productIds = contract.productIds?.length ? contract.productIds : deal?.productId ? [deal.productId] : [];
         const identities = productIds.length
@@ -580,7 +580,7 @@ export function ContractsView({
                 ) : null}
                 <span className="richer-cell-muted">更新于 {formatBusinessDate(row.updatedAt)}</span>
               </td>
-              {!deal ? <td>{(() => { const rowDeal = boot.deals.find((item) => item.id === row.dealId); return rowDeal ? <>{dealBusinessPath(boot, rowDeal)}<br /><TextAction onClick={() => onNavigateToBusinessDeal(rowDeal, "contracts")}>进入项目</TextAction><br /><span className="richer-cell-muted">产品：{labelOfContractProducts(boot.products, row, boot.deals)}</span></> : labelOfDeal(boot.deals, row.dealId); })()}</td> : null}
+              {!deal ? <td>{(() => { const rowDeal = row.dealId ? boot.deals.find((item) => item.id === row.dealId) : undefined; return rowDeal ? <>{dealBusinessPath(boot, rowDeal)}<br /><TextAction onClick={() => onNavigateToBusinessDeal(rowDeal, "contracts")}>进入项目</TextAction><br /><span className="richer-cell-muted">产品：{labelOfContractProducts(boot.products, row, boot.deals)}</span></> : row.dealId ? labelOfDeal(boot.deals, row.dealId) : <span className="richer-cell-muted">未关联业务项目</span>; })()}</td> : null}
               <td>{contractOwnEntityName(boot, row)}<br /><span className="richer-cell-muted">{contractPartyName(boot, row)}</span></td>
               <td>{row.direction === "purchase" ? "采购合同" : "销售合同"}</td>
               <td>{links.length ? <ul className="richer-evidence-list">{links.map((link) => {

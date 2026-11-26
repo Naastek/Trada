@@ -64,6 +64,8 @@ export function DraftAttachments({
   defaultRole = 'supporting',
   allowedRoles,
   title = '附件',
+  compact = false,
+  uploadLabel = '上传合同附件',
   onPendingCountChange,
   uploadAttachment,
   removeAttachment,
@@ -76,6 +78,8 @@ export function DraftAttachments({
   defaultRole?: InputDraftAttachmentRole
   allowedRoles?: InputDraftAttachmentRole[]
   title?: string
+  compact?: boolean
+  uploadLabel?: string
   onPendingCountChange?: (count: number) => void
   uploadAttachment: (file: File, role: InputDraftAttachmentRole, replacesAttachmentId?: string) => Promise<InputDraftAttachment>
   removeAttachment: (attachmentId: string) => Promise<unknown>
@@ -92,9 +96,15 @@ export function DraftAttachments({
   const [removingId, setRemovingId] = useState<string | null>(null)
   const [removeError, setRemoveError] = useState<string | null>(null)
   const [fileActionError, setFileActionError] = useState<string | null>(null)
+  const [dragActive, setDragActive] = useState(false)
   const aiAnchorRef = useRef<HTMLDivElement | null>(null)
+  const compactFileInputRef = useRef<HTMLInputElement | null>(null)
   const activeAttachments = useMemo(() => attachments.filter((attachment) => attachment.isCurrent), [attachments])
   const activeAttachmentIds = useMemo(() => new Set(activeAttachments.map((attachment) => attachment.id)), [activeAttachments])
+
+  useEffect(() => {
+    if (compact) setRole(defaultRole)
+  }, [compact, defaultRole])
 
   useEffect(() => {
     setLocalAttachments((current) => {
@@ -155,34 +165,49 @@ export function DraftAttachments({
   const popoverOpen = Boolean(aiRecognition?.popoverOpen && hasPopoverResult)
 
   return (
-    <section className="richer-draft-attachments" aria-label="草稿附件">
-      <div className="richer-draft-attachments__bar">
-        <div className="richer-draft-attachments__title">
-          <h3>{title}</h3>
-          {activeAttachments.length > 0 ? <span>{activeAttachments.length} 份</span> : null}
-        </div>
-        <div className="richer-draft-attachments__toolbar">
-          <ChoiceSelectControl
-            ariaLabel="附件类型"
-            label="附件类型"
-            selectedValues={[role]}
-            onSelectedValuesChange={(values) => setRole((values[0] as InputDraftAttachmentRole) ?? defaultRole)}
-            options={roleOptions}
-            sortOptions={false}
-            disabled={disabled}
-          />
-          {activeAttachments.length > 0 ? (
-            <ChoiceSelectControl
-              ariaLabel="替换的附件"
-              label="替换已有附件（可选）"
-              selectedValues={replacesAttachmentId ? [replacesAttachmentId] : []}
-              onSelectedValuesChange={(values) => setReplacesAttachmentId(values[0] ?? '')}
-              options={activeAttachments.map((attachment) => ({ value: attachment.id, label: attachment.fileName }))}
-              allLabel="新增附件"
-              sortOptions={false}
+    <section className={`richer-draft-attachments${compact ? ' richer-draft-attachments--compact' : ''}`} aria-label="草稿附件">
+      {compact ? (
+        <div className="richer-draft-attachments__compact-bar">
+          <label
+            className={`richer-compact-upload${dragActive ? ' is-dragover' : ''}${disabled ? ' is-disabled' : ''}`}
+            onDragOver={(event) => {
+              if (disabled) return
+              event.preventDefault()
+              setDragActive(true)
+            }}
+            onDragLeave={() => setDragActive(false)}
+            onDrop={(event) => {
+              event.preventDefault()
+              setDragActive(false)
+              if (disabled) return
+              const dropped = Array.from(event.dataTransfer.files ?? [])
+              if (dropped.length) addFiles(dropped)
+            }}
+            onPaste={(event) => {
+              if (disabled) return
+              const pasted = Array.from(event.clipboardData.files ?? [])
+              if (pasted.length) {
+                event.preventDefault()
+                addFiles(pasted)
+              }
+            }}
+          >
+            <input
+              ref={compactFileInputRef}
+              type="file"
+              multiple
+              accept="application/pdf,image/png,image/jpeg"
               disabled={disabled}
+              className="sr-only"
+              onChange={(event) => {
+                const picked = Array.from(event.target.files ?? [])
+                if (picked.length) addFiles(picked)
+                event.target.value = ''
+              }}
             />
-          ) : null}
+            <Upload aria-hidden="true" size={15} />
+            <span>{uploadLabel}</span>
+          </label>
           {aiRecognition ? (
             <div ref={aiAnchorRef} className="richer-ai-recognition__trigger">
               <Button
@@ -205,20 +230,75 @@ export function DraftAttachments({
               ) : null}
             </div>
           ) : null}
+          {aiRecognition && !aiReady ? <span className="richer-ai-recognition__configuration">识别服务暂不可用</span> : null}
         </div>
-      </div>
-      {aiRecognition && !aiReady ? <p className="richer-ai-recognition__configuration">识别服务暂不可用</p> : null}
-      <FileInput
-        label="上传附件"
-        files={localAttachments.filter((item) => item.state !== 'saved').map((item) => item.file)}
-        multiple
-        accept="application/pdf,image/png,image/jpeg"
-        formats={['PDF', 'PNG', 'JPG']}
-        placeholder=""
-        instruction="选择、拖拽或粘贴附件"
-        onFilesSelect={addFiles}
-        disabled={disabled}
-      />
+      ) : (
+        <>
+          <div className="richer-draft-attachments__bar">
+            <div className="richer-draft-attachments__title">
+              <h3>{title}</h3>
+              {activeAttachments.length > 0 ? <span>{activeAttachments.length} 份</span> : null}
+            </div>
+            <div className="richer-draft-attachments__toolbar">
+              <ChoiceSelectControl
+                ariaLabel="附件类型"
+                label="附件类型"
+                selectedValues={[role]}
+                onSelectedValuesChange={(values) => setRole((values[0] as InputDraftAttachmentRole) ?? defaultRole)}
+                options={roleOptions}
+                sortOptions={false}
+                disabled={disabled}
+              />
+              {activeAttachments.length > 0 ? (
+                <ChoiceSelectControl
+                  ariaLabel="替换的附件"
+                  label="替换已有附件（可选）"
+                  selectedValues={replacesAttachmentId ? [replacesAttachmentId] : []}
+                  onSelectedValuesChange={(values) => setReplacesAttachmentId(values[0] ?? '')}
+                  options={activeAttachments.map((attachment) => ({ value: attachment.id, label: attachment.fileName }))}
+                  allLabel="新增附件"
+                  sortOptions={false}
+                  disabled={disabled}
+                />
+              ) : null}
+              {aiRecognition ? (
+                <div ref={aiAnchorRef} className="richer-ai-recognition__trigger">
+                  <Button
+                    aria-label="AI 识别上传文件"
+                    disabled={disabled || aiRecognition.recognizing || activeAttachments.length === 0 || !aiReady}
+                    icon={<Sparkles aria-hidden="true" size={15} />}
+                    variant={aiRecognition.error ? 'primary' : 'secondary'}
+                    onClick={() => aiRecognition.onRecognize()}
+                  >
+                    {aiRecognition.recognizing ? '正在识别…' : aiRecognition.error ? '重新识别' : aiRecognition.hasResult ? '再次识别' : 'AI 识别'}
+                  </Button>
+                  {hasPopoverResult && aiRecognition.onPopoverOpenChange ? (
+                    <Button
+                      variant="secondary"
+                      aria-expanded={popoverOpen}
+                      onClick={() => aiRecognition.onPopoverOpenChange?.(!popoverOpen)}
+                    >
+                      {popoverOpen ? '收起识别结果' : '查看识别结果'}
+                    </Button>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+          </div>
+          {aiRecognition && !aiReady ? <p className="richer-ai-recognition__configuration">识别服务暂不可用</p> : null}
+          <FileInput
+            label="上传附件"
+            files={localAttachments.filter((item) => item.state !== 'saved').map((item) => item.file)}
+            multiple
+            accept="application/pdf,image/png,image/jpeg"
+            formats={['PDF', 'PNG', 'JPG']}
+            placeholder=""
+            instruction="选择、拖拽或粘贴附件"
+            onFilesSelect={addFiles}
+            disabled={disabled}
+          />
+        </>
+      )}
       {removeError ? <ErrorState message={removeError} /> : null}
       {fileActionError ? <ErrorState message={fileActionError} /> : null}
       {duplicateBanner}

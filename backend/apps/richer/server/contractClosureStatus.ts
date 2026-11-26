@@ -84,6 +84,7 @@ export function deriveContractClosureStatuses(dealIds: readonly string[], contra
   const contractsByDeal = new Map<string, ClosureContract[]>()
   const linksByDeal = new Map<string, ClosureLink[]>()
   for (const contract of contracts) {
+    if (!contract.dealId) continue
     const group = contractsByDeal.get(contract.dealId) ?? []
     group.push(contract)
     contractsByDeal.set(contract.dealId, group)

@@ -200,7 +200,7 @@ export function useWorkflowModalState({
     if (selection.ownEntity) Object.assign(next, { name: selection.ownEntity.name, shortName: selection.ownEntity.shortName ?? "", taxId: selection.ownEntity.taxId ?? "", masterStatus: selection.ownEntity.status });
     if (selection.category) Object.assign(next, { category: selection.category.name, masterStatus: selection.category.status });
     if (selection.product) Object.assign(next, { productCode: selection.product.code, productName: selection.product.name, productCategoryId: selection.product.categoryId, specification: selection.product.specification ?? "", masterStatus: selection.product.status });
-    if (selection.contract) Object.assign(next, { contractNumber: selection.contract.contractNumber, ownEntityId: selection.contract.ownEntityId ?? "", contractPartyId: selection.contract.partyId, currency: selection.contract.currency ?? "CNY", quantity: selection.contract.quantity ?? "", quantityUnit: selection.contract.quantityUnit ?? "", pricingMode: selection.contract.pricingMode, unitPrice: selection.contract.unitPrice ?? "", totalAmount: selection.contract.totalAmount ?? "", taxBasis: selection.contract.taxBasis ?? "tax_inclusive", taxRate: selection.contract.taxRate ?? "13", priceBasis: selection.contract.priceBasis ?? "delivered", paymentDays: String(selection.contract.paymentDays ?? 0), start: selection.contract.executionStartDate ?? "", end: selection.contract.executionEndDate ?? "", directCosts: (selection.contract.directCosts ?? []).map((cost) => `${cost.label}=${cost.amount}`).join("\n"), contractDirection: selection.contract.direction, signedDate: selection.contract.signedDate ?? "", effectiveDate: selection.contract.effectiveDate ?? "", expiryDate: selection.contract.expiryDate ?? "", dealId: selection.contract.dealId, commercialTermsMode: selection.contract.contractStructure === "framework" ? "framework" : "priced", revisionDocumentKind: selection.contract.contractStructure === "framework" ? "addendum" : "main_contract" });
+    if (selection.contract) Object.assign(next, { contractTitle: selection.contract.title ?? "", documentNature: selection.contract.documentNature ?? (selection.contract.contractStructure === "framework" ? "framework" : "formal"), tradeTerm: selection.contract.tradeTerm ?? "", contractNumber: selection.contract.contractNumber, ownEntityId: selection.contract.ownEntityId ?? "", contractPartyId: selection.contract.partyId, currency: selection.contract.currency ?? "CNY", quantity: selection.contract.quantity ?? "", quantityUnit: selection.contract.quantityUnit ?? "", pricingMode: selection.contract.pricingMode, unitPrice: selection.contract.unitPrice ?? "", totalAmount: selection.contract.totalAmount ?? "", taxBasis: selection.contract.taxBasis ?? "tax_inclusive", taxRate: selection.contract.taxRate ?? "13", priceBasis: selection.contract.priceBasis ?? "delivered", paymentDays: String(selection.contract.paymentDays ?? 0), start: selection.contract.executionStartDate ?? "", end: selection.contract.executionEndDate ?? "", directCosts: (selection.contract.directCosts ?? []).map((cost) => `${cost.label}=${cost.amount}`).join("\n"), contractDirection: selection.contract.direction, signedDate: selection.contract.signedDate ?? "", effectiveDate: selection.contract.effectiveDate ?? "", expiryDate: selection.contract.expiryDate ?? "", dealId: selection.contract.dealId ?? "", commercialTermsMode: selection.contract.contractStructure === "framework" ? "framework" : "priced", revisionDocumentKind: selection.contract.contractStructure === "framework" ? "addendum" : "main_contract" });
     if (selection.kind === "contractLines" && selection.contract) {
       const today = new Date().toISOString().slice(0, 10);
       const existingLines = selection.contract.lines ?? [];
@@ -1166,9 +1166,9 @@ export function useWorkflowModalState({
     if (selection.kind === "legalContract" || (selection.kind === "contractRevision" && selection.contract?.status === "draft" && !selection.document)) {
       setShowContractValidation(true);
       validatedContractLines();
-      if (!draftContext.dealId) throw new ApiError("请选择合同所属业务项目；没有合适项目时可在下拉框内新建。", 400);
-      if (!required("ownEntityId", "contractPartyId") || (hasPricedContractLine && !required("contractNumber"))) throw new ApiError(`请补齐${hasPricedContractLine ? "合同编号、" : ""}我方签约主体和往来主体；未完成时可保存草稿。`, 400);
-      if (selection.kind === "legalContract" && !currentDraftAttachments.some(attachment => attachment.role === "main_contract")) throw new ApiError("请上传正式合同文件（主件）；文件还没准备好时可以先保存草稿。", 400);
+      const requireContractNumber = selection.kind === "contractRevision";
+      if (!required("ownEntityId", "contractPartyId") || (requireContractNumber && !required("contractNumber"))) throw new ApiError(`请补齐${requireContractNumber ? "合同编号、" : ""}我方签约主体和往来主体；未完成时可保存草稿。`, 400);
+      if (selection.kind === "legalContract" && currentDraftAttachments.length === 0) throw new ApiError("请上传合同附件；文件还没准备好时可以先保存草稿。", 400);
     }
     const action = workflowDraftSubmitAction(selection);
     const acceptsPrimary = ["revise_legal_contract", "create_execution_basis", "create_other_cost", "reconcile_other_cost"].includes(action);
@@ -1193,13 +1193,15 @@ export function useWorkflowModalState({
       const lines = validatedContractLines();
       const productIds = lines.map((line) => line.productId);
       if (!contractFile) throw new ApiError("请先上传合同文件。", 400);
-      if (!dealId || !required("ownEntityId", "contractPartyId") || (hasPricedContractLine && !required("contractNumber"))) throw new ApiError(`请完整填写${hasPricedContractLine ? "合同编号、" : ""}我方签约主体和${form.contractDirection === "purchase" ? "供应商" : "客户往来主体"}。`, 400);
+      if (!required("ownEntityId", "contractPartyId")) throw new ApiError(`请完整填写我方签约主体和${form.contractDirection === "purchase" ? "供应商" : "客户往来主体"}。`, 400);
       setSaving(true);
       setContractSaveStatus((current) => ({ ...current, [direction]: "saving" }));
       const contract = await richerApi.createLegalContract({
-        dealId,
+        dealId: dealId || null,
         direction,
-        contractStructure: hasPricedContractLine ? "complete" : "framework",
+        contractStructure: form.documentNature === "framework" ? "framework" : (hasPricedContractLine ? "complete" : "framework"),
+        ...(form.documentNature ? { documentNature: form.documentNature as import("../api").ContractDocumentNature } : {}),
+        ...(form.contractTitle.trim() ? { title: form.contractTitle.trim() } : {}),
         contractNumber: form.contractNumber,
         productIds,
         lines,
@@ -1208,6 +1210,7 @@ export function useWorkflowModalState({
         ...(form.currency ? { currency: form.currency as Currency } : {}),
         ...(form.taxBasis ? { taxBasis: form.taxBasis as "tax_inclusive" | "tax_exclusive" } : {}),
         ...(form.priceBasis ? { priceBasis: form.priceBasis as "delivered" | "ex_works" } : {}),
+        ...(form.tradeTerm ? { tradeTerm: form.tradeTerm as import("../api").TradeTerm } : {}),
         ...(form.paymentDays !== "" ? { paymentDays: Number(form.paymentDays) } : {}),
         ...(form.start ? { executionStartDate: form.start } : {}),
         ...(form.end ? { executionEndDate: form.end } : {}),

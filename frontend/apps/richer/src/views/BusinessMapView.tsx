@@ -274,7 +274,7 @@ function BusinessActionList({ actions, onRun }: { actions: BusinessAction[]; onR
 function BusinessScopeOverview({ boot, deals, title, portfolio, customerGroup, onOpen, onSelect }: { boot: Bootstrap; deals: TradeDeal[]; title: string; portfolio?: BusinessPortfolio; customerGroup?: CustomerGroup; onOpen: (selection: Selection) => void; onSelect: (deal: TradeDeal) => void }) {
   const openDelete = useDeleteResolution();
   const ids = new Set(deals.map((deal) => deal.id));
-  const contracts = boot.legalContracts.filter((contract) => ids.has(contract.dealId));
+  const contracts = boot.legalContracts.filter((contract) => Boolean(contract.dealId) && ids.has(contract.dealId!));
   const orders = boot.executions.filter((order) => ids.has(order.dealId));
   const settlements = boot.settlementPeriods.filter((period) => ids.has(period.dealId));
   const currentRows = boot.reporting.portfolio.filter((row) => ids.has(row.dealId));

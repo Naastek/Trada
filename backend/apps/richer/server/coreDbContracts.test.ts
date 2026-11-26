@@ -71,10 +71,10 @@ async function createCoreRicherFixture() {
     CREATE TABLE deal_leg_terms (id text PRIMARY KEY, terms_version_id text NOT NULL, direction text NOT NULL, party_id text NOT NULL, unit_price numeric(18,6) NOT NULL, tax_rate numeric(5,2), price_basis text NOT NULL, payment_days integer NOT NULL DEFAULT 0);
     CREATE TABLE direct_costs (id text PRIMARY KEY, terms_version_id text, contract_revision_id text, label text NOT NULL, amount numeric(18,2) NOT NULL, allocation_policy text NOT NULL DEFAULT 'quantity', created_at timestamptz NOT NULL DEFAULT now());
     CREATE TABLE legal_contracts (
-      id text PRIMARY KEY, deal_id text NOT NULL, direction text NOT NULL, own_entity_id text, party_id text NOT NULL,
-      customer_title_id text, contract_number text NOT NULL, contract_structure text NOT NULL DEFAULT 'complete',
+      id text PRIMARY KEY, deal_id text, direction text NOT NULL, own_entity_id text, party_id text NOT NULL,
+      customer_title_id text, contract_number text NOT NULL, title text, document_nature text, contract_structure text NOT NULL DEFAULT 'complete',
       currency text, quantity numeric(18,3), quantity_unit text, pricing_mode text NOT NULL DEFAULT 'unit_price',
-      unit_price numeric(18,6), total_amount numeric(18,2), tax_basis text, tax_rate numeric(5,2), price_basis text,
+      unit_price numeric(18,6), total_amount numeric(18,2), tax_basis text, tax_rate numeric(5,2), price_basis text, trade_term text,
       payment_days integer, execution_start_date date, execution_end_date date, signed_date date, effective_date date,
       expiry_date date, status text NOT NULL DEFAULT 'draft', current_revision integer NOT NULL DEFAULT 1,
       owner_auth_user_id text NOT NULL DEFAULT 'system', folio_contract_id text, folio_code text,
@@ -93,7 +93,7 @@ async function createCoreRicherFixture() {
       id text PRIMARY KEY, contract_id text NOT NULL, revision_number integer NOT NULL, amendment_type text NOT NULL,
       change_reason text NOT NULL DEFAULT '', contract_number text NOT NULL, own_entity_id text, party_id text,
       customer_title_id text, currency text, quantity numeric(18,3), quantity_unit text, pricing_mode text NOT NULL DEFAULT 'unit_price',
-      unit_price numeric(18,6), total_amount numeric(18,2), tax_basis text, tax_rate numeric(5,2), price_basis text,
+      unit_price numeric(18,6), total_amount numeric(18,2), tax_basis text, tax_rate numeric(5,2), price_basis text, trade_term text,
       payment_days integer, execution_start_date date, execution_end_date date, signed_date date, effective_date date,
       expiry_date date, status text NOT NULL, created_by_auth_user_id text NOT NULL, created_at timestamptz NOT NULL DEFAULT now()
     );
@@ -442,6 +442,35 @@ describe('Richer + Folio Core PG single-transaction contracts', () => {
       const declOnlyProject = await repo.createDeal({ customerGroupId: groupLocalId, name: '有核实利润申报的项目' }, admin)
       await pool.query(`INSERT INTO verified_profit_declarations (id, deal_id) VALUES ('vpd-1', $1)`, [declOnlyProject.id])
       await expect(repo.deleteDeal(declOnlyProject.id, admin)).rejects.toMatchObject({ status: 409 })
+
+      // Optional dealId + custom title + documentNature + tradeTerm synced with Folio
+      const standaloneRes = await request(app)
+        .post('/api/legal-contracts')
+        .set('Cookie', 'passauth_session=ok')
+        .send({
+          direction: 'purchase',
+          title: '2026 华南薯条 DDP 补充协议',
+          documentNature: 'addendum',
+          tradeTerm: 'DDP',
+          ownEntityId: ownLocalId,
+          partyId: supplierLocalId,
+          productIds: [p1LocalId],
+          lines: [{ productId: p1LocalId, quantity: '50', quantityUnit: '吨', unitPrice: '8600', taxRate: '13' }],
+          currency: 'CNY',
+          taxBasis: 'tax_inclusive',
+        })
+        .expect(201)
+      const standalone = standaloneRes.body.legalContract
+      expect(standalone.dealId).toBeNull()
+      expect(standalone.title).toBe('2026 华南薯条 DDP 补充协议')
+      expect(standalone.documentNature).toBe('addendum')
+      expect(standalone.tradeTerm).toBe('DDP')
+      expect(standalone.priceBasis).toBe('delivered')
+      expect(standalone.contractNumber).toMatch(/^FC-\d{6}$/)
+      expect(standalone.folioContractId).toBeTruthy()
+      const syncedFolio = await getFolioContract(pool, standalone.folioContractId)
+      expect(syncedFolio?.title).toBe('2026 华南薯条 DDP 补充协议')
+      expect(syncedFolio?.documentNature).toBe('addendum')
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

@@ -181,7 +181,9 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
     if (contractTaxBasis && !['tax_inclusive', 'tax_exclusive'].includes(contractTaxBasis)) throw new HttpError(400, '合同计价税基无效')
     const taxRateSource = input.taxRate ?? current?.taxRate
     const contractTaxRate = taxRateSource ? taxRate(taxRateSource, '合同税点') : null
-    const priceBasis = input.priceBasis ?? current?.priceBasis ?? null
+    const tradeTerm = input.tradeTerm !== undefined ? (input.tradeTerm ?? null) : (current?.tradeTerm ?? null)
+    if (tradeTerm && !['EXW', 'FCA', 'FAS', 'FOB', 'CFR', 'CIF', 'CPT', 'CIP', 'DAP', 'DPU', 'DDP'].includes(tradeTerm)) throw new HttpError(400, '贸易术语无效')
+    const priceBasis = input.priceBasis ?? (tradeTerm ? (['EXW', 'FCA', 'FAS', 'FOB'].includes(tradeTerm) ? 'ex_works' as const : 'delivered' as const) : current?.priceBasis ?? null)
     if (priceBasis && !['delivered', 'ex_works'].includes(priceBasis)) throw new HttpError(400, '合同价格基准无效')
     const paymentDays = input.paymentDays ?? current?.paymentDays ?? null
     if (paymentDays !== null && (!Number.isInteger(paymentDays) || paymentDays < 0 || paymentDays > 3650)) throw new HttpError(400, '合同账期天数无效')
@@ -191,11 +193,22 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
     const executionEndDate = executionEndSource ? dateValue(executionEndSource, '合同履行结束日期') : null
     if (executionStartDate && executionEndDate && executionEndDate < executionStartDate) throw new HttpError(400, '合同履行结束日期不能早于开始日期')
     const directCosts = (current?.directCosts ?? []).map((cost) => ({ id: randomUUID(), label: cost.label, amount: cost.amount, allocationPolicy: 'quantity' as const }))
-    return { ownEntityId, partyId, customerTitleId, currency, quantity, quantityUnit, pricingMode, unitPrice, totalAmount, taxBasis: contractTaxBasis, taxRate: contractTaxRate, priceBasis, paymentDays, executionStartDate, executionEndDate, directCosts }
+    return { ownEntityId, partyId, customerTitleId, currency, quantity, quantityUnit, pricingMode, unitPrice, totalAmount, taxBasis: contractTaxBasis, taxRate: contractTaxRate, priceBasis, tradeTerm, paymentDays, executionStartDate, executionEndDate, directCosts }
   }
 
-   contractProductIds(inputProductIds: string[] | undefined, deal: TradeDeal, current?: LegalContract) {
-    const productIds = (inputProductIds ?? current?.productIds ?? (deal.productId ? [deal.productId] : [])).map((id) => id.trim())
+   visibleContract(contract: LegalContract | undefined, actor: RicherActor) {
+    if (!contract) return false
+    if (contract.dealId) {
+      const deal = this.deals.get(contract.dealId)
+      return Boolean(deal && this.visibleDeal(deal, actor))
+    }
+    if (actor.role !== 'sales') return true
+    const owner = contract.ownerAuthUserId ?? ''
+    return owner === actor.authUserId || Boolean(actor.subordinateAuthUserIds?.includes(owner))
+  }
+
+   contractProductIds(inputProductIds: string[] | undefined, deal: TradeDeal | null, current?: LegalContract) {
+    const productIds = (inputProductIds ?? current?.productIds ?? (deal?.productId ? [deal.productId] : [])).map((id) => id.trim())
     if (!productIds.length) throw new HttpError(400, '请至少选择一个合同产品')
     if (productIds.some((id) => !id)) throw new HttpError(400, '合同产品不能为空')
     if (new Set(productIds).size !== productIds.length) throw new HttpError(400, '同一个合同产品不能重复关联')

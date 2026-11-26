@@ -15,6 +15,39 @@ export const PRICE_OPTIONS = [
   { value: "ex_works", label: "出厂价（运费另计）" },
 ];
 
+export const CONTRACT_DIRECTION_OPTIONS = [
+  { value: "purchase", label: "采购合同" },
+  { value: "sale", label: "销售合同" },
+];
+
+export const DOCUMENT_NATURE_OPTIONS = [
+  { value: "formal", label: "正式合同" },
+  { value: "framework", label: "框架合同" },
+  { value: "addendum", label: "补充协议" },
+  { value: "quotation", label: "报价单" },
+  { value: "other", label: "其他" },
+];
+
+export const TRADE_TERM_OPTIONS = [
+  { value: "DDP", label: "DDP（完税后交货）" },
+  { value: "DAP", label: "DAP（目的地交货）" },
+  { value: "DPU", label: "DPU（卸货地交货）" },
+  { value: "CIF", label: "CIF（成本、保险费加运费）" },
+  { value: "CFR", label: "CFR（成本加运费）" },
+  { value: "CIP", label: "CIP（运费、保险费付至）" },
+  { value: "CPT", label: "CPT（运费付至）" },
+  { value: "FOB", label: "FOB（船上交货）" },
+  { value: "FCA", label: "FCA（货交承运人）" },
+  { value: "FAS", label: "FAS（船边交货）" },
+  { value: "EXW", label: "EXW（工厂交货）" },
+];
+
+export function tradeTermToPriceBasis(term: string): "delivered" | "ex_works" | null {
+  if (!term) return null;
+  if (term === "EXW" || term === "FCA" || term === "FAS" || term === "FOB") return "ex_works";
+  return "delivered";
+}
+
 export const BORNE_OPTIONS = [
   { value: "company", label: "本公司承担" },
   { value: "supplier", label: "供应商承担" },
@@ -219,6 +252,7 @@ export function emptyWorkflowForm(): Record<string, string> {
     totalAmount: "",
     taxRate: "13",
     priceBasis: "delivered",
+    tradeTerm: "",
     paymentDays: "",
     dealId: "",
     purchaseContractId: "",
@@ -238,6 +272,8 @@ export function emptyWorkflowForm(): Record<string, string> {
     periodStart: "",
     periodEnd: "",
     contractDirection: "purchase",
+    contractTitle: "",
+    documentNature: "formal",
     commercialTermsMode: "priced",
     contractNumber: "",
     signedDate: "",

@@ -4,8 +4,7 @@ import { isReadOnlyPreviewActive } from "@trada/shared/browserTransport"
 import { Button } from "@trada/ui/controls"
 import { PageActions } from "@trada/ui/layout"
 import { EmptyState, ErrorState, LoadingState } from "@trada/ui/states"
-import { Panel, useConfirmDialog } from "@trada/ui/surfaces"
-import { WorkspaceTabsPage } from "@trada/ui/workspaceTabs"
+import { Modal, ModalActions, Page, useConfirmDialog } from "@trada/ui/surfaces"
 import {
   type Bootstrap,
   type BusinessPortfolio,
@@ -22,11 +21,9 @@ import {
   type BusinessMapTab,
 } from "../workspaceModel"
 
-type EntryTab = "register" | "drafts"
-
 const FORM_KIND_LABELS: Record<InputDraftFormKind, string> = {
   trade_deal: "业务项目",
-  legal_contract: "合同电子档",
+  legal_contract: "合同",
   execution_basis: "执行依据",
   execution: "订单登记",
   freight: "运费登记",
@@ -43,13 +40,17 @@ function formatEditedAt(value: string) {
 }
 
 function labelForDraft(draft: InputDraft, boot: Bootstrap) {
-  const contractNumber = draft.formKind === "legal_contract" && typeof draft.fields.contractNumber === "string"
-    ? draft.fields.contractNumber
+  const contractTitle = draft.formKind === "legal_contract" && typeof draft.fields.contractTitle === "string"
+    ? draft.fields.contractTitle.trim()
     : ""
-  if (!draft.dealId) return [contractNumber, "未选择业务项目"].filter(Boolean).join(" · ")
+  const contractNumber = draft.formKind === "legal_contract" && typeof draft.fields.contractNumber === "string"
+    ? draft.fields.contractNumber.trim()
+    : ""
+  const heading = contractTitle || contractNumber
+  if (!draft.dealId) return heading || "未关联业务项目"
   const deal = boot.deals.find(item => item.id === draft.dealId)
   return deal
-    ? [contractNumber, deal.customerGroupName, dealProjectName(deal), deal.code].filter(Boolean).join(" · ")
+    ? [heading, deal.customerGroupName, dealProjectName(deal), deal.code].filter(Boolean).join(" · ")
     : `项目 ${draft.dealId}`
 }
 
@@ -80,7 +81,7 @@ export function BusinessEntryView({
   notices?: ReactNode
 }) {
   const readOnlyPreview = isReadOnlyPreviewActive()
-  const [entryTab, setEntryTab] = useState<EntryTab>("register")
+  const [draftsOpen, setDraftsOpen] = useState(false)
   const [inlineSessionKey, setInlineSessionKey] = useState(0)
   const [inlineSelection, setInlineSelection] = useState<Selection>({
     kind: "legalContract",
@@ -137,9 +138,10 @@ export function BusinessEntryView({
       const next = selectionFromInputDraft(draft, boot)
       if (next.kind === "legalContract" && !readOnlyPreview && boot.capabilities.manageContracts) {
         setInlineSelection(next)
-        setEntryTab("register")
+        setDraftsOpen(false)
         return
       }
+      setDraftsOpen(false)
       onResumeDraft(draft)
     } catch (cause) {
       notify(errorMessage(cause), "error")
@@ -166,120 +168,122 @@ export function BusinessEntryView({
     }
   }
 
-  const tabs = useMemo(() => [
-    { value: "register" as const, label: "登记合同" },
-    {
-      value: "drafts" as const,
-      label: editableDrafts.length ? `待续填草稿（${editableDrafts.length}）` : "待续填草稿",
-    },
-  ], [editableDrafts.length])
+  const headerActions = (
+    <PageActions>
+      {actions}
+      {!readOnlyPreview ? (
+        <Button
+          icon={<FilePenLine size={15} />}
+          onClick={() => {
+            setDraftsOpen(true)
+            void loadDrafts()
+          }}
+        >
+          {editableDrafts.length ? `草稿（${editableDrafts.length}）` : "草稿"}
+        </Button>
+      ) : null}
+    </PageActions>
+  )
 
   return (
-    <WorkspaceTabsPage
-      title="登记合同"
-      label="合同登记视图"
-      options={tabs}
-      value={entryTab}
-      onChange={setEntryTab}
-      actions={actions}
-      beforeTabs={notices}
-    >
-      {entryTab === "register" ? (
-        readOnlyPreview ? (
-          <EmptyState
-            title="只读预览模式不支持登记合同"
-            message="退出只读预览后可直接登记合同电子档，当前可前往「合同管理」查看全部合同。"
-          />
-        ) : !boot.capabilities.manageContracts ? (
-          <EmptyState
-            title="当前账号暂无合同登记权限"
-            message="如需登记合同电子档，请联系管理员开通合同管理权限。"
-          />
-        ) : (
-          <WorkflowModalContent
-            key={`inline-entry:${inlineSessionKey}:${inlineSelection.inputDraftId ?? "new"}`}
-            inline
-            boot={boot}
-            selection={inlineSelection}
-            onClose={resetInlineContract}
-            onOpenContract={(contract) => onOpen({ kind: "contractDetails", contract })}
-            onOpenFolioContract={onOpenFolioContract}
-            onBusinessPortfolioCreated={onBusinessPortfolioCreated}
-            onDealCreated={onDealCreated}
-            onDraftPersisted={() => {
-              void loadDrafts()
-            }}
-            onContractRegistered={(draft) => {
-              resetInlineContract()
-              onContractRegistered(draft)
-            }}
-            onSwitchContractDirection={(direction) => {
-              setInlineSelection(current => ({
-                ...current,
-                inputDraftId: undefined,
-                inputDraftBaseVersion: undefined,
-                contractDirection: direction,
-              }))
-            }}
-            onSaved={(message, tone = "success") => {
-              if (message) notify(message, tone)
-              resetInlineContract()
-              onReload()
-            }}
-          />
-        )
-      ) : null}
+    <Page title="登记合同" action={headerActions}>
+      {notices}
+      {readOnlyPreview ? (
+        <EmptyState
+          title="只读预览模式不支持登记合同"
+          message="退出只读预览后可直接登记合同，当前可前往「合同管理」查看全部合同。"
+        />
+      ) : !boot.capabilities.manageContracts ? (
+        <EmptyState
+          title="当前账号暂无合同登记权限"
+          message="如需登记合同，请联系管理员开通合同管理权限。"
+        />
+      ) : (
+        <WorkflowModalContent
+          key={`inline-entry:${inlineSessionKey}:${inlineSelection.inputDraftId ?? "new"}`}
+          inline
+          boot={boot}
+          selection={inlineSelection}
+          onClose={resetInlineContract}
+          onOpenContract={(contract) => onOpen({ kind: "contractDetails", contract })}
+          onOpenFolioContract={onOpenFolioContract}
+          onBusinessPortfolioCreated={onBusinessPortfolioCreated}
+          onDealCreated={onDealCreated}
+          onDraftPersisted={() => {
+            void loadDrafts()
+          }}
+          onContractRegistered={(draft) => {
+            resetInlineContract()
+            onContractRegistered(draft)
+          }}
+          onSwitchContractDirection={(direction) => {
+            setInlineSelection(current => ({
+              ...current,
+              inputDraftId: undefined,
+              inputDraftBaseVersion: undefined,
+              contractDirection: direction,
+            }))
+          }}
+          onSaved={(message, tone = "success") => {
+            if (message) notify(message, tone)
+            resetInlineContract()
+            onReload()
+          }}
+        />
+      )}
 
-      {entryTab === "drafts" ? (
-        <Panel
-          title={`我的待续填草稿${editableDrafts.length ? `（${editableDrafts.length}）` : ""}`}
-          actions={!readOnlyPreview ? <Button icon={<RefreshCw size={14} />} onClick={() => void loadDrafts()}>刷新草稿</Button> : undefined}
-        >
-          {readOnlyPreview ? (
-            <EmptyState title="只读预览模式不展示私人草稿" message="退出只读预览后可查看本账号的录入草稿。" />
-          ) : draftsLoading ? (
-            <LoadingState message="正在加载待续填草稿…" />
-          ) : draftsError ? (
-            <ErrorState message={draftsError} action={<Button onClick={() => void loadDrafts()}>重试</Button>} />
-          ) : !editableDrafts.length && !completedDrafts.length ? (
-            <EmptyState title="暂无待续填草稿" message="未提交的草稿会自动保存在这里。" />
-          ) : (
-            <div className="richer-input-draft-list__rows">
-              {editableDrafts.map(draft => (
-                <article className="richer-input-draft-row" key={draft.id}>
-                  <div>
-                    <strong>{FORM_KIND_LABELS[draft.formKind]}</strong>
-                    <span>{labelForDraft(draft, boot)}</span>
-                    <small>最近编辑：{formatEditedAt(draft.updatedAt)}</small>
-                  </div>
-                  {draft.status === "submitting" ? (
-                    <p className="richer-input-draft-row__submitting">正在提交，请稍候…</p>
-                  ) : (
-                    <PageActions>
-                      <Button variant="primary" icon={<FilePenLine size={15} />} onClick={() => handleResumeDraft(draft)}>继续填写</Button>
-                      <Button variant="danger" disabled={archivingId === draft.id} icon={<Archive size={15} />} onClick={() => void archiveDraft(draft)}>移除</Button>
-                    </PageActions>
-                  )}
-                </article>
-              ))}
-              {completedDrafts.map(draft => (
-                <article className="richer-input-draft-row richer-input-draft-row--completed" key={draft.id}>
-                  <div>
-                    <strong>{FORM_KIND_LABELS[draft.formKind]}（已提交）</strong>
-                    <span>{labelForDraft(draft, boot)}</span>
-                    <small>提交时间：{formatEditedAt(draft.updatedAt)}</small>
-                  </div>
+      <Modal
+        open={draftsOpen}
+        title={`草稿${editableDrafts.length ? `（${editableDrafts.length}）` : ""}`}
+        onClose={() => setDraftsOpen(false)}
+        className="richer-input-draft-list"
+      >
+        {draftsLoading ? (
+          <LoadingState message="正在加载草稿…" />
+        ) : draftsError ? (
+          <ErrorState message={draftsError} action={<Button onClick={() => void loadDrafts()}>重试</Button>} />
+        ) : !editableDrafts.length && !completedDrafts.length ? (
+          <EmptyState title="暂无草稿" message="未提交的草稿会自动保存在这里。" />
+        ) : (
+          <div className="richer-input-draft-list__rows">
+            {editableDrafts.map(draft => (
+              <article className="richer-input-draft-row" key={draft.id}>
+                <div>
+                  <strong>{FORM_KIND_LABELS[draft.formKind]}</strong>
+                  <span>{labelForDraft(draft, boot)}</span>
+                  <small>最近编辑：{formatEditedAt(draft.updatedAt)}</small>
+                </div>
+                {draft.status === "submitting" ? (
+                  <p className="richer-input-draft-row__submitting">正在提交，请稍候…</p>
+                ) : (
                   <PageActions>
-                    <Button icon={<CheckCircle2 size={15} />} onClick={() => onViewCompletedDraft(draft)}>查看电子档</Button>
+                    <Button variant="primary" icon={<FilePenLine size={15} />} onClick={() => handleResumeDraft(draft)}>继续填写</Button>
+                    <Button variant="danger" disabled={archivingId === draft.id} icon={<Archive size={15} />} onClick={() => void archiveDraft(draft)}>移除</Button>
                   </PageActions>
-                </article>
-              ))}
-            </div>
-          )}
-        </Panel>
-      ) : null}
+                )}
+              </article>
+            ))}
+            {completedDrafts.map(draft => (
+              <article className="richer-input-draft-row richer-input-draft-row--completed" key={draft.id}>
+                <div>
+                  <strong>{FORM_KIND_LABELS[draft.formKind]}（已提交）</strong>
+                  <span>{labelForDraft(draft, boot)}</span>
+                  <small>提交时间：{formatEditedAt(draft.updatedAt)}</small>
+                </div>
+                <PageActions>
+                  <Button icon={<CheckCircle2 size={15} />} onClick={() => { setDraftsOpen(false); onViewCompletedDraft(draft) }}>查看合同</Button>
+                </PageActions>
+              </article>
+            ))}
+          </div>
+        )}
+        <ModalActions align="end">
+          <Button icon={<RefreshCw size={14} />} onClick={() => void loadDrafts()}>刷新</Button>
+          <Button onClick={() => setDraftsOpen(false)}>关闭</Button>
+        </ModalActions>
+      </Modal>
 
       {confirmDialog}
-    </WorkspaceTabsPage>
+    </Page>
   )
 }

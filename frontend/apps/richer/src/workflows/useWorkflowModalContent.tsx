@@ -64,14 +64,16 @@ const save = async () => {
       }
       if (selection.kind === "legalContract") {
         setShowContractValidation(true);
-        const dealId = selection.deal?.id || form.dealId;
+        const dealId = selection.deal?.id || form.dealId || null;
         const lines = validatedContractLines();
         const productIds = lines.map((line) => line.productId);
-        if (!dealId || !required("ownEntityId", "contractPartyId") || (hasPricedContractLine && !required("contractNumber"))) throw new ApiError(`请完整填写${hasPricedContractLine ? "合同编号、" : ""}我方签约主体和${form.contractDirection === "purchase" ? "供应商" : "客户往来主体"}。`, 400);
+        if (!required("ownEntityId", "contractPartyId")) throw new ApiError(`请完整填写我方签约主体和${form.contractDirection === "purchase" ? "供应商" : "客户往来主体"}。`, 400);
         await richerApi.createLegalContract({
           dealId,
           direction: form.contractDirection as "purchase" | "sale",
-          contractStructure: hasPricedContractLine ? "complete" : "framework",
+          contractStructure: form.documentNature === "framework" ? "framework" : (hasPricedContractLine ? "complete" : "framework"),
+          ...(form.documentNature ? { documentNature: form.documentNature as import("../api").ContractDocumentNature } : {}),
+          ...(form.contractTitle.trim() ? { title: form.contractTitle.trim() } : {}),
           contractNumber: form.contractNumber,
           productIds,
           lines,
@@ -80,6 +82,7 @@ const save = async () => {
           ...(form.currency ? { currency: form.currency as Currency } : {}),
           ...(form.taxBasis ? { taxBasis: form.taxBasis as "tax_inclusive" | "tax_exclusive" } : {}),
           ...(form.priceBasis ? { priceBasis: form.priceBasis as "delivered" | "ex_works" } : {}),
+          ...(form.tradeTerm ? { tradeTerm: form.tradeTerm as import("../api").TradeTerm } : {}),
           ...(form.paymentDays !== "" ? { paymentDays: Number(form.paymentDays) } : {}),
           ...(form.start ? { executionStartDate: form.start } : {}),
           ...(form.end ? { executionEndDate: form.end } : {}),
@@ -104,6 +107,8 @@ const save = async () => {
           if (!required("contractNumber", "ownEntityId", "contractPartyId")) throw new ApiError(`请完整填写合同编号、我方签约主体和${form.contractDirection === "purchase" ? "供应商" : "客户往来主体"}。`, 400);
           await richerApi.updateDraftLegalContract(selection.contract.id, {
             contractNumber: form.contractNumber,
+            ...(form.documentNature ? { documentNature: form.documentNature as import("../api").ContractDocumentNature } : {}),
+            ...(form.contractTitle.trim() ? { title: form.contractTitle.trim() } : {}),
             productIds,
             lines,
             ownEntityId: form.ownEntityId,
@@ -111,6 +116,7 @@ const save = async () => {
             ...(form.currency ? { currency: form.currency as Currency } : {}),
             ...(form.taxBasis ? { taxBasis: form.taxBasis as "tax_inclusive" | "tax_exclusive" } : {}),
             ...(form.priceBasis ? { priceBasis: form.priceBasis as "delivered" | "ex_works" } : {}),
+            ...(form.tradeTerm ? { tradeTerm: form.tradeTerm as import("../api").TradeTerm } : {}),
             ...(form.paymentDays !== "" ? { paymentDays: Number(form.paymentDays) } : {}),
             ...(form.start ? { executionStartDate: form.start } : {}),
             ...(form.end ? { executionEndDate: form.end } : {}),

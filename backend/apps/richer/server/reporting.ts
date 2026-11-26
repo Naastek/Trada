@@ -346,13 +346,13 @@ export function buildFullCyclePortfolio(deals: TradeDeal[], contracts: LegalCont
   const visibleDeals = new Map(deals.map(deal => [deal.id, deal]))
   const buckets = new Map<string, LegalContract[]>()
   for (const contract of contracts) {
-    if (contract.status !== 'effective' || !visibleDeals.has(contract.dealId) || !contract.currency || !contract.quantityUnit) continue
+    if (contract.status !== 'effective' || !contract.dealId || !visibleDeals.has(contract.dealId) || !contract.currency || !contract.quantityUnit) continue
     const key = `${contract.dealId}\u0000${contract.currency}\u0000${contract.quantityUnit}`
     buckets.set(key, [...(buckets.get(key) ?? []), contract])
   }
   return [...buckets.values()].map(rows => {
     const first = rows[0]!
-    const deal = visibleDeals.get(first.dealId)!
+    const deal = visibleDeals.get(first.dealId!)!
     const purchases = rows.filter(row => row.direction === 'purchase')
     const sales = rows.filter(row => row.direction === 'sale')
     const purchaseQuantity = sum(purchases.map(row => row.quantity!))

@@ -41,7 +41,7 @@ export async function repo_listVerifiedProfitDeclarations(this: PostgresRicherBu
 export async function repo_contributionSourceData(this: PostgresRicherBusinessRepository, actor: RicherActor): Promise<ContributionSourceData> {
     const deals = await loadDeals(this.pool, actor)
     const dealIds = new Set(deals.map(deal => deal.id))
-    const contracts = (await loadContracts(this.pool, actor)).filter(contract => dealIds.has(contract.dealId))
+    const contracts = (await loadContracts(this.pool, actor)).filter(contract => Boolean(contract.dealId) && dealIds.has(contract.dealId!))
     const executions = (await loadExecutions(this.pool, actor)).map(execution => {
       const deal = deals.find(row => row.id === execution.dealId)!
       const sale = execution.saleContractRevisionId ? contracts.find(contract => contract.id === execution.saleContractId)?.revisions.find(revision => revision.id === execution.saleContractRevisionId) : undefined
@@ -55,7 +55,7 @@ export async function repo_contributionSourceData(this: PostgresRicherBusinessRe
       freightOrders: await this.listFreight(actor),
       settlements: await this.loadSettlementPeriods(this.pool, actor),
       otherCosts: await loadOtherCosts(this.pool, actor),
-      contractAmountItems: contracts.flatMap(contract => (contract.amountItems ?? []).map(item => ({ item, dealId: contract.dealId }))),
+      contractAmountItems: contracts.flatMap(contract => contract.dealId ? (contract.amountItems ?? []).map(item => ({ item, dealId: contract.dealId! })) : []),
       declarations: await this.loadVerifiedProfitDeclarations(this.pool, actor),
     }
   }

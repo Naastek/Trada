@@ -29,7 +29,7 @@ import type {
   UpdatePartyInput,
   UpdateTradeDealInput,
 } from './businessRepository.js'
-import { canManageMasterData, canSettle } from './domain.js'
+import { CONTRACT_DOCUMENT_NATURES, TRADE_TERMS, canManageMasterData, canSettle, tradeTermToPriceBasis } from './domain.js'
 import type { CreateVerifiedProfitDeclarationInput, Currency, PartyRole, VerifiedProfitComponentDeclaration } from './domain.js'
 import { validatedDocument, type DocumentStorage } from './documentStorage.js'
 import { HttpError } from './httpError.js'
@@ -354,16 +354,26 @@ function parseLegalContract(value: unknown): CreateLegalContractInput {
   const contractStructure = body.contractStructure === undefined || body.contractStructure === null || body.contractStructure === ''
     ? undefined
     : enumValue(body.contractStructure, 'contractStructure', ['complete', 'framework'] as const)
+  const documentNature = body.documentNature === undefined || body.documentNature === null || body.documentNature === ''
+    ? undefined
+    : enumValue(body.documentNature, 'documentNature', CONTRACT_DOCUMENT_NATURES)
+  const title = stringValue(body.title ?? body.contractTitle, 'title', { required: false, max: 200 })
   const contractNumber = stringValue(body.contractNumber, 'contractNumber', { required: false, max: 120 }) ?? ''
   const folioContractId = stringValue(body.folioContractId, 'folioContractId', { required: false, max: 120 })
+  const dealId = stringValue(body.dealId, 'dealId', { required: false, max: 120 }) ?? null
   const lines = body.lines === undefined ? undefined : parseContractLines(body.lines)
-  return { dealId: stringValue(body.dealId, 'dealId')!, productIds: body.productIds === undefined ? undefined : stringArray(body.productIds, 'productIds'), ...(lines ? { lines } : {}), direction: enumValue(body.direction, 'direction', ['purchase', 'sale'] as const), ...(contractStructure ? { contractStructure } : {}), contractNumber, ...(folioContractId ? { folioContractId } : {}), ...parseContractCommercial(body, true), signedDate: body.signedDate === undefined || body.signedDate === null || body.signedDate === '' ? undefined : dateString(body.signedDate, 'signedDate'), effectiveDate: body.effectiveDate === undefined || body.effectiveDate === null || body.effectiveDate === '' ? undefined : dateString(body.effectiveDate, 'effectiveDate'), expiryDate: body.expiryDate === undefined || body.expiryDate === null || body.expiryDate === '' ? undefined : dateString(body.expiryDate, 'expiryDate') }
+  return { dealId, productIds: body.productIds === undefined ? undefined : stringArray(body.productIds, 'productIds'), ...(lines ? { lines } : {}), direction: enumValue(body.direction, 'direction', ['purchase', 'sale'] as const), ...(contractStructure ? { contractStructure } : {}), ...(documentNature ? { documentNature } : {}), ...(title ? { title } : {}), contractNumber, ...(folioContractId ? { folioContractId } : {}), ...parseContractCommercial(body, true), signedDate: body.signedDate === undefined || body.signedDate === null || body.signedDate === '' ? undefined : dateString(body.signedDate, 'signedDate'), effectiveDate: body.effectiveDate === undefined || body.effectiveDate === null || body.effectiveDate === '' ? undefined : dateString(body.effectiveDate, 'effectiveDate'), expiryDate: body.expiryDate === undefined || body.expiryDate === null || body.expiryDate === '' ? undefined : dateString(body.expiryDate, 'expiryDate') }
 }
 
 function parseDraftLegalContract(value: unknown): UpdateDraftLegalContractInput {
   const body = objectValue(value)
   const lines = body.lines === undefined ? undefined : parseContractLines(body.lines)
-  return { productIds: body.productIds === undefined ? undefined : stringArray(body.productIds, 'productIds'), ...(lines ? { lines } : {}), contractNumber: stringValue(body.contractNumber, 'contractNumber', { max: 120 })!, ...parseContractCommercial(body, true), signedDate: optionalDate(body.signedDate, 'signedDate'), effectiveDate: optionalDate(body.effectiveDate, 'effectiveDate'), expiryDate: optionalDate(body.expiryDate, 'expiryDate') }
+  const documentNature = body.documentNature === undefined || body.documentNature === null || body.documentNature === ''
+    ? undefined
+    : enumValue(body.documentNature, 'documentNature', CONTRACT_DOCUMENT_NATURES)
+  const title = stringValue(body.title ?? body.contractTitle, 'title', { required: false, max: 200 })
+  const dealId = body.dealId === undefined ? undefined : (stringValue(body.dealId, 'dealId', { required: false, max: 120 }) ?? null)
+  return { ...(dealId !== undefined ? { dealId } : {}), productIds: body.productIds === undefined ? undefined : stringArray(body.productIds, 'productIds'), ...(lines ? { lines } : {}), ...(documentNature ? { documentNature } : {}), ...(title !== undefined ? { title } : {}), contractNumber: stringValue(body.contractNumber, 'contractNumber', { max: 120 })!, ...parseContractCommercial(body, true), signedDate: optionalDate(body.signedDate, 'signedDate'), effectiveDate: optionalDate(body.effectiveDate, 'effectiveDate'), expiryDate: optionalDate(body.expiryDate, 'expiryDate') }
 }
 
 function parseContractRevision(value: unknown): ReviseLegalContractInput {
@@ -371,8 +381,8 @@ function parseContractRevision(value: unknown): ReviseLegalContractInput {
   return { productIds: body.productIds === undefined ? undefined : stringArray(body.productIds, 'productIds'), amendmentType: enumValue(body.amendmentType, 'amendmentType', ['administrative', 'content_update', 'renewal', 'termination'] as const), changeReason: stringValue(body.changeReason, 'changeReason', { max: 500 })!, contractNumber: stringValue(body.contractNumber, 'contractNumber', { max: 120 })!, ...parseContractCommercial(body, false), signedDate: body.signedDate ? dateString(body.signedDate, 'signedDate') : undefined, effectiveDate: body.effectiveDate ? dateString(body.effectiveDate, 'effectiveDate') : undefined, expiryDate: body.expiryDate ? dateString(body.expiryDate, 'expiryDate') : undefined }
 }
 
-function parseContractCommercial(body: Record<string, unknown>, requiredFields: true): Pick<CreateLegalContractInput, 'ownEntityId' | 'partyId'> & Partial<Pick<CreateLegalContractInput, 'customerTitleId' | 'currency' | 'quantity' | 'quantityUnit' | 'pricingMode' | 'unitPrice' | 'totalAmount' | 'taxBasis' | 'taxRate' | 'priceBasis' | 'paymentDays' | 'executionStartDate' | 'executionEndDate' | 'directCosts'>>
-function parseContractCommercial(body: Record<string, unknown>, requiredFields: false): Partial<Pick<CreateLegalContractInput, 'ownEntityId' | 'partyId' | 'customerTitleId' | 'currency' | 'quantity' | 'quantityUnit' | 'pricingMode' | 'unitPrice' | 'totalAmount' | 'taxBasis' | 'taxRate' | 'priceBasis' | 'paymentDays' | 'executionStartDate' | 'executionEndDate' | 'directCosts'>>
+function parseContractCommercial(body: Record<string, unknown>, requiredFields: true): Pick<CreateLegalContractInput, 'ownEntityId' | 'partyId'> & Partial<Pick<CreateLegalContractInput, 'customerTitleId' | 'currency' | 'quantity' | 'quantityUnit' | 'pricingMode' | 'unitPrice' | 'totalAmount' | 'taxBasis' | 'taxRate' | 'priceBasis' | 'tradeTerm' | 'paymentDays' | 'executionStartDate' | 'executionEndDate' | 'directCosts'>>
+function parseContractCommercial(body: Record<string, unknown>, requiredFields: false): Partial<Pick<CreateLegalContractInput, 'ownEntityId' | 'partyId' | 'customerTitleId' | 'currency' | 'quantity' | 'quantityUnit' | 'pricingMode' | 'unitPrice' | 'totalAmount' | 'taxBasis' | 'taxRate' | 'priceBasis' | 'tradeTerm' | 'paymentDays' | 'executionStartDate' | 'executionEndDate' | 'directCosts'>>
 function parseContractCommercial(body: Record<string, unknown>, requiredFields: boolean) {
   const missing = (value: unknown) => value === undefined || value === null || value === ''
   const pricingMode = missing(body.pricingMode) ? 'unit_price' : enumValue(body.pricingMode, 'pricingMode', ['unit_price', 'total_amount'] as const)
@@ -398,6 +408,11 @@ function parseContractCommercial(body: Record<string, unknown>, requiredFields: 
   if (!missing(body.totalAmount)) result.totalAmount = decimalString(body.totalAmount, 'totalAmount', 2, { nonNegative: true })
   if (!missing(body.taxBasis)) result.taxBasis = enumValue(body.taxBasis, 'taxBasis', ['tax_inclusive', 'tax_exclusive'] as const)
   if (!missing(body.taxRate)) result.taxRate = decimalString(body.taxRate, 'taxRate', 2, { nonNegative: true })
+  if (!missing(body.tradeTerm)) {
+    const term = enumValue(body.tradeTerm, 'tradeTerm', TRADE_TERMS)
+    result.tradeTerm = term
+    if (missing(body.priceBasis)) result.priceBasis = tradeTermToPriceBasis(term)
+  }
   if (!missing(body.priceBasis)) result.priceBasis = enumValue(body.priceBasis, 'priceBasis', ['delivered', 'ex_works'] as const)
   if (!missing(body.paymentDays)) result.paymentDays = integerValue(body.paymentDays, 'paymentDays', 0, 3650)
   if (!missing(body.executionStartDate)) result.executionStartDate = dateString(body.executionStartDate, 'executionStartDate')

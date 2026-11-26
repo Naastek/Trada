@@ -247,13 +247,13 @@ describe('Richer management accounting workspace', () => {
     expect(navigation).toHaveClass('richer-nav')
     expect(within(navigation).getAllByRole('button').map((button) => button.textContent)).toEqual([
       '登记合同', '资金与利润', '合同管理', '业务项目',
-      '往来集团', '往来主体', '我方主体', '产品', '合同原档',
+      '往来集团', '往来主体', '我方主体', '产品', '合同',
       '权限与审计', '系统设置',
     ])
     const coreGroup = within(navigation).getByRole('region', { name: '核心业务' })
     expect(coreGroup).toHaveClass('richer-nav-group')
     expect(within(coreGroup).getAllByRole('button').map((button) => button.textContent)).toEqual(['登记合同', '资金与利润', '合同管理', '业务项目'])
-    expect(within(within(navigation).getByRole('group', { name: 'Folio' })).getAllByRole('button').map((button) => button.textContent)).toEqual(['往来集团', '往来主体', '我方主体', '产品', '合同原档'])
+    expect(within(within(navigation).getByRole('group', { name: 'Folio' })).getAllByRole('button').map((button) => button.textContent)).toEqual(['往来集团', '往来主体', '我方主体', '产品', '合同'])
     expect(within(within(navigation).getByRole('region', { name: '系统管理' })).getAllByRole('button').map((button) => button.textContent)).toEqual(['权限与审计', '系统设置'])
     const footer = container.querySelector('.sidebar-footer')
     expect(footer?.querySelectorAll('.sidebar-user-menu__trigger')).toHaveLength(1)
@@ -406,15 +406,14 @@ describe('Richer management accounting workspace', () => {
 
     fireEvent.click(within(getBusinessAnalysisRow()).getByRole('button', { name: '+合同' }))
     expect(await screen.findByRole('heading', { name: '新增一份合同' })).toBeInTheDocument()
-    expect(screen.getByRole('group', { name: '业务归属' })).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: '业务归属（选填）' })).toBeInTheDocument()
     expect(screen.getByLabelText('所属业务项目')).toHaveTextContent('广州往来集团 · 华南现货')
     expect(screen.queryByRole('combobox', { name: '选择所属业务项目' })).not.toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: '新增采购合同' })).toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: '新增销售合同' })).toBeInTheDocument()
-    const purchaseTab = screen.getByRole('tab', { name: /采购合同/ }); const saleTab = screen.getByRole('tab', { name: /销售合同/ })
-    expect(purchaseTab).toHaveAttribute('tabindex', '0'); expect(saleTab).toHaveAttribute('tabindex', '-1')
-    fireEvent.keyDown(purchaseTab, { key: 'ArrowRight' })
-    await waitFor(() => expect(screen.getByRole('tab', { name: /销售合同/ })).toHaveAttribute('aria-selected', 'true'))
+    const directionSelect = screen.getByRole('combobox', { name: '选择合同类型' })
+    expect(directionSelect).toHaveTextContent('采购合同')
+    fireEvent.click(directionSelect)
+    fireEvent.click(screen.getByRole('option', { name: '销售合同' }))
+    await waitFor(() => expect(screen.getByRole('combobox', { name: '选择合同类型' })).toHaveTextContent('销售合同'))
     expect(screen.getByRole('combobox', { name: '选择客户往来主体' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '完成录入' })).toBeEnabled()
   })

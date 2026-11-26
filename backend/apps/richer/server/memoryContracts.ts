@@ -29,7 +29,7 @@ import { HttpError } from './httpError.js'
 import { cleanText,dateValue,decimal } from './memoryRepositoryHelpers.js'
 import { withOtherCostAmounts } from './otherCosts.js'
 
-export async function repo_listLegalContracts(this: MemoryRicherBusinessRepository, actor: RicherActor, dealId?: string) { return [...this.legalContracts.values()].filter((contract) => (!dealId || contract.dealId === dealId) && this.visibleDeal(this.deals.get(contract.dealId)!, actor)).map((contract) => this.legalContractView(contract)) }
+export async function repo_listLegalContracts(this: MemoryRicherBusinessRepository, actor: RicherActor, dealId?: string) { return [...this.legalContracts.values()].filter((contract) => (!dealId || contract.dealId === dealId) && this.visibleContract(contract, actor)).map((contract) => this.legalContractView(contract)) }
 
 export async function repo_listContractLinks(this: MemoryRicherBusinessRepository, actor: RicherActor, dealId?: string) {
     return [...this.contractLinks.values()].filter((link) => (!dealId || link.dealId === dealId) && this.visibleDeal(this.deals.get(link.dealId)!, actor))
@@ -38,9 +38,9 @@ export async function repo_listContractLinks(this: MemoryRicherBusinessRepositor
 export async function repo_createContractLink(this: MemoryRicherBusinessRepository, input: CreateContractLinkInput, actor: RicherActor) {
     const purchase = this.legalContracts.get(input.purchaseContractId)
     const sale = this.legalContracts.get(input.saleContractId)
-    if (!purchase || !sale || !this.visibleDeal(this.deals.get(purchase.dealId)!, actor) || !this.visibleDeal(this.deals.get(sale.dealId)!, actor)) throw new HttpError(404, '合同不存在或无权访问')
+    if (!purchase || !sale || !this.visibleContract(purchase, actor) || !this.visibleContract(sale, actor)) throw new HttpError(404, '合同不存在或无权访问')
     if (purchase.direction !== 'purchase' || sale.direction !== 'sale') throw new HttpError(400, '背靠背关系必须连接采购合同和销售合同')
-    if (purchase.dealId !== sale.dealId) throw new HttpError(400, '背靠背合同必须属于同一业务')
+    if (!purchase.dealId || !sale.dealId || purchase.dealId !== sale.dealId) throw new HttpError(400, '背靠背合同必须属于同一业务')
     if (this.deals.get(purchase.dealId)!.status !== 'active') throw new HttpError(409, '已归档业务不能维护背靠背关系')
     if ([...this.contractLinks.values()].some((row) => row.purchaseContractId === purchase.id && row.saleContractId === sale.id)) throw new HttpError(409, '该背靠背关系已经存在')
     const link: ContractLink = { id: randomUUID(), dealId: purchase.dealId, purchaseContractId: purchase.id, saleContractId: sale.id, createdByAuthUserId: actor.authUserId, createdAt: new Date().toISOString() }
@@ -179,25 +179,33 @@ export async function repo_reconcileOtherCost(this: MemoryRicherBusinessReposito
   }
 
 export async function repo_createLegalContract(this: MemoryRicherBusinessRepository, input: CreateLegalContractInput, actor: RicherActor) {
-    const deal = this.requiredDeal(input.dealId, actor); if (input.direction !== 'purchase' && input.direction !== 'sale') throw new HttpError(400, '合同方向无效')
-    if (deal.status !== 'active') throw new HttpError(409, '已归档业务不能新增合同')
-    const contractNumber = cleanText(input.contractNumber, '合同编号', 120)
-    if ([...this.legalContracts.values()].some((row) => row.dealId === deal.id && row.direction === input.direction && row.contractNumber === contractNumber)) throw new HttpError(409, '法律合同已存在')
+    const requestedDealId = input.dealId?.trim() || null
+    const deal = requestedDealId ? this.requiredDeal(requestedDealId, actor) : null
+    if (input.direction !== 'purchase' && input.direction !== 'sale') throw new HttpError(400, '合同方向无效')
+    if (deal && deal.status !== 'active') throw new HttpError(409, '已归档业务不能新增合同')
+    const id = randomUUID()
+    const rawContractNumber = input.contractNumber?.trim() ?? ''
+    if (rawContractNumber.length > 120) throw new HttpError(400, '合同编号长度不能超过 120')
+    const contractNumber = rawContractNumber || `FC-${id.slice(0, 8).toUpperCase()}`
+    if (deal && [...this.legalContracts.values()].some((row) => row.dealId === deal.id && row.direction === input.direction && row.contractNumber === contractNumber)) throw new HttpError(409, '法律合同已存在')
+    const customTitle = input.title?.trim() || null
+    if (customTitle && customTitle.length > 200) throw new HttpError(400, '合同名称长度不能超过 200')
     const effectiveDate = input.effectiveDate ? dateValue(input.effectiveDate, '生效日期') : null
     const expiryDate = input.expiryDate ? dateValue(input.expiryDate, '到期日期') : null
     if (effectiveDate && expiryDate && expiryDate < effectiveDate) throw new HttpError(400, '到期日期不能早于生效日期')
-    const legacyTerms = deal.terms.find((row) => row.version === deal.currentTermsVersion)
+    const legacyTerms = deal?.terms.find((row) => row.version === deal.currentTermsVersion)
     const commercial = input.ownEntityId ? this.contractCommercial(input, input.direction) : (() => {
-      if (!legacyTerms || !deal.currency || !deal.committedQuantity || !deal.executionStartDate || !deal.executionEndDate) throw new HttpError(400, '请选择合同抬头并完整填写合同条款')
-      return { ownEntityId: null, partyId: input.direction === 'purchase' ? legacyTerms.purchasePartyId : legacyTerms.salePartyId, customerTitleId: null, currency: deal.currency, quantity: deal.committedQuantity, quantityUnit: '件', pricingMode: 'unit_price' as const, unitPrice: input.direction === 'purchase' ? legacyTerms.purchaseUnitPrice : legacyTerms.saleUnitPrice, totalAmount: null, taxBasis: legacyTerms.taxBasis, taxRate: (input.direction === 'purchase' ? legacyTerms.purchaseTaxRate : legacyTerms.saleTaxRate) ?? '0.00', priceBasis: input.direction === 'purchase' ? legacyTerms.purchasePriceBasis : legacyTerms.salePriceBasis, paymentDays: input.direction === 'purchase' ? legacyTerms.purchasePaymentDays : legacyTerms.salePaymentDays, executionStartDate: deal.executionStartDate, executionEndDate: deal.executionEndDate, directCosts: [] }
+      if (!deal || !legacyTerms || !deal.currency || !deal.committedQuantity || !deal.executionStartDate || !deal.executionEndDate) throw new HttpError(400, '请选择合同抬头并完整填写合同条款')
+      return { ownEntityId: null, partyId: input.direction === 'purchase' ? legacyTerms.purchasePartyId : legacyTerms.salePartyId, customerTitleId: null, currency: deal.currency, quantity: deal.committedQuantity, quantityUnit: '件', pricingMode: 'unit_price' as const, unitPrice: input.direction === 'purchase' ? legacyTerms.purchaseUnitPrice : legacyTerms.saleUnitPrice, totalAmount: null, taxBasis: legacyTerms.taxBasis, taxRate: (input.direction === 'purchase' ? legacyTerms.purchaseTaxRate : legacyTerms.saleTaxRate) ?? '0.00', priceBasis: input.direction === 'purchase' ? legacyTerms.purchasePriceBasis : legacyTerms.salePriceBasis, tradeTerm: null, paymentDays: input.direction === 'purchase' ? legacyTerms.purchasePaymentDays : legacyTerms.salePaymentDays, executionStartDate: deal.executionStartDate, executionEndDate: deal.executionEndDate, directCosts: [] }
     })()
-    if (input.direction === 'sale' && !deal.customerGroupId) throw new HttpError(409, '历史业务必须先补绑客户集团，才能新增销售合同')
+    if (deal && input.direction === 'sale' && !deal.customerGroupId) throw new HttpError(409, '历史业务必须先补绑客户集团，才能新增销售合同')
     if (input.direction === 'sale' && !input.ownEntityId) this.requiredPartyRole(commercial.partyId, 'customer')
     const hasLines = Boolean(input.lines?.length)
     const hasPricedLines = Boolean(input.lines?.some((line) => line.pricingMode === 'total_amount' ? Boolean(line.totalAmount) : Boolean(line.unitPrice)))
     const completeCommercialTerms = Boolean(commercial.currency && (hasLines || (commercial.quantity && commercial.quantityUnit && (commercial.pricingMode === 'unit_price' ? commercial.unitPrice !== null : commercial.totalAmount !== null))) && commercial.taxBasis && commercial.taxRate !== null && commercial.priceBasis && commercial.paymentDays !== null && commercial.executionStartDate && commercial.executionEndDate)
-    const contractStructure = input.contractStructure ?? (hasPricedLines || Boolean(commercial.quantity && (commercial.pricingMode === 'unit_price' ? commercial.unitPrice !== null : commercial.totalAmount !== null)) ? 'complete' : 'framework')
+    const contractStructure = input.contractStructure ?? (input.documentNature === 'framework' ? 'framework' : (hasPricedLines || Boolean(commercial.quantity && (commercial.pricingMode === 'unit_price' ? commercial.unitPrice !== null : commercial.totalAmount !== null)) ? 'complete' : 'framework'))
     if (contractStructure !== 'complete' && contractStructure !== 'framework') throw new HttpError(400, '合同结构无效')
+    const documentNature = input.documentNature ?? (contractStructure === 'framework' ? 'framework' : 'formal')
     if (!hasLines && contractStructure === 'complete' && !completeCommercialTerms) throw new HttpError(400, '完整合同必须填写完整商业条款；如需后补报价或协议，请选择框架合同')
     const lineProductIds = input.lines?.length ? [...new Set(input.lines.map(l => l.productId.trim()).filter(Boolean))] : []
     const extraLineProductIds = lineProductIds.filter(pid => !(input.productIds ?? []).includes(pid))
@@ -207,7 +215,7 @@ export async function repo_createLegalContract(this: MemoryRicherBusinessReposit
         ? extraLineProductIds
         : undefined
     const productIds = this.contractProductIds(mergedProductIds, deal)
-    const now = new Date().toISOString(); const id = randomUUID(); const signedDate = input.signedDate ? dateValue(input.signedDate, '签署日期') : null
+    const now = new Date().toISOString(); const signedDate = input.signedDate ? dateValue(input.signedDate, '签署日期') : null
     const lines: ContractLine[] | undefined = input.lines?.length ? input.lines.map((line, idx) => {
       const pricingMode = line.pricingMode === 'total_amount' ? 'total_amount' : 'unit_price'
       const validFrom = line.validFrom ? dateValue(line.validFrom, '价格生效日') : null
@@ -236,18 +244,21 @@ export async function repo_createLegalContract(this: MemoryRicherBusinessReposit
       }
     }) : undefined
     const revision = { id: randomUUID(), contractId: id, productIds, revisionNumber: 1, amendmentType: 'initial' as const, changeReason: '初始版本', contractNumber, ...commercial, signedDate, effectiveDate, expiryDate, status: 'draft' as const, createdByAuthUserId: actor.authUserId, createdAt: now, ...(input.folioReferences?.length ? { folioReferences: structuredClone(input.folioReferences) } : {}) }
-    const contract: LegalContract = { id, dealId: deal.id, productIds, ...(lines ? { lines } : {}), direction: input.direction, contractStructure, ...commercial, contractNumber, signedDate, effectiveDate, expiryDate, status: 'draft', currentRevision: 1, revisions: [revision], createdAt: now, updatedAt: now }
+    const contract: LegalContract = { id, dealId: deal?.id ?? null, productIds, ...(lines ? { lines } : {}), direction: input.direction, contractStructure, documentNature, title: customTitle, ...commercial, contractNumber, signedDate, effectiveDate, expiryDate, status: 'draft', ownerAuthUserId: actor.authUserId, currentRevision: 1, revisions: [revision], createdAt: now, updatedAt: now }
     this.legalContracts.set(contract.id, contract); this.auditEvent('legal_contract.created', 'legal_contract', contract.id, actor); return this.legalContractView(contract)
   }
 
 export async function repo_updateDraftLegalContract(this: MemoryRicherBusinessRepository, id: string, input: UpdateDraftLegalContractInput, actor: RicherActor) {
     const contract = this.legalContracts.get(id)
-    if (!contract || !this.visibleDeal(this.deals.get(contract.dealId)!, actor)) throw new HttpError(404, '法律合同不存在')
+    if (!contract || !this.visibleContract(contract, actor)) throw new HttpError(404, '法律合同不存在')
     if (contract.status !== 'draft') throw new HttpError(409, '只有录入草稿可以直接编辑')
-    const deal = this.requiredDeal(contract.dealId, actor)
-    if (deal.status !== 'active') throw new HttpError(409, '已归档业务不能编辑合同草稿')
+    const nextDealId = input.dealId !== undefined ? (input.dealId?.trim() || null) : contract.dealId
+    const deal = nextDealId ? this.requiredDeal(nextDealId, actor) : null
+    if (deal && deal.status !== 'active') throw new HttpError(409, '已归档业务不能编辑合同草稿')
     const contractNumber = cleanText(input.contractNumber, '合同编号', 120)
-    if ([...this.legalContracts.values()].some((row) => row.id !== id && row.dealId === deal.id && row.direction === contract.direction && row.contractNumber === contractNumber)) throw new HttpError(409, '法律合同已存在')
+    if (deal && [...this.legalContracts.values()].some((row) => row.id !== id && row.dealId === deal.id && row.direction === contract.direction && row.contractNumber === contractNumber)) throw new HttpError(409, '法律合同已存在')
+    const nextTitle = input.title !== undefined ? (input.title?.trim() || null) : (contract.title ?? null)
+    const nextDocumentNature = input.documentNature ?? contract.documentNature ?? (contract.contractStructure === 'framework' ? 'framework' : 'formal')
     const signedDate = input.signedDate ? dateValue(input.signedDate, '签署日期') : null
     const effectiveDate = input.effectiveDate ? dateValue(input.effectiveDate, '生效日期') : null
     const expiryDate = input.expiryDate ? dateValue(input.expiryDate, '到期日期') : null
@@ -262,7 +273,7 @@ export async function repo_updateDraftLegalContract(this: MemoryRicherBusinessRe
         ? [...contract.productIds, ...extraLineProductIds]
         : undefined
     const productIds = this.contractProductIds(requestedProductIds, deal, contract)
-    if (contract.direction === 'sale' && !deal.customerGroupId) throw new HttpError(409, '历史业务必须先补绑客户集团，才能编辑销售合同草稿')
+    if (deal && contract.direction === 'sale' && !deal.customerGroupId) throw new HttpError(409, '历史业务必须先补绑客户集团，才能编辑销售合同草稿')
     const hasLines = input.lines !== undefined && input.lines.length > 0
     const completeCommercialTerms = Boolean(commercial.currency && commercial.quantity && commercial.quantityUnit && (commercial.pricingMode === 'unit_price' ? commercial.unitPrice !== null : commercial.totalAmount !== null) && commercial.taxBasis && commercial.taxRate !== null && commercial.priceBasis && commercial.paymentDays !== null && commercial.executionStartDate && commercial.executionEndDate)
     if (!hasLines && contract.contractStructure === 'complete' && !completeCommercialTerms) throw new HttpError(400, '完整合同必须填写完整商业条款；如需后补报价或协议，请选择框架合同')
@@ -297,7 +308,7 @@ export async function repo_updateDraftLegalContract(this: MemoryRicherBusinessRe
         updatedAt: now,
       }
     }) : undefined
-    Object.assign(contract, commercial, { contractStructure: nextStructure, productIds, ...(updatedLines !== undefined ? { lines: updatedLines } : {}), contractNumber, signedDate, effectiveDate, expiryDate, updatedAt: now })
+    Object.assign(contract, commercial, { dealId: nextDealId, contractStructure: nextStructure, documentNature: nextDocumentNature, title: nextTitle, productIds, ...(updatedLines !== undefined ? { lines: updatedLines } : {}), contractNumber, signedDate, effectiveDate, expiryDate, updatedAt: now })
     const revision = contract.revisions.find((row) => row.revisionNumber === contract.currentRevision) ?? contract.revisions.at(-1)!
     Object.assign(revision, commercial, { productIds, contractNumber, signedDate, effectiveDate, expiryDate, status: 'draft' as const, ...(input.folioReferences !== undefined ? { folioReferences: structuredClone(input.folioReferences) } : {}) })
     this.auditEvent('legal_contract.draft_updated', 'legal_contract', id, actor)
@@ -306,7 +317,7 @@ export async function repo_updateDraftLegalContract(this: MemoryRicherBusinessRe
 
 export async function repo_reviseLegalContract(this: MemoryRicherBusinessRepository, id: string, input: ReviseLegalContractInput, actor: RicherActor, documentInput?: ContractMainDocumentInput) {
     const contract = this.legalContracts.get(id)
-    if (!contract || !this.visibleDeal(this.deals.get(contract.dealId)!, actor)) throw new HttpError(404, '法律合同不存在')
+    if (!contract || !this.visibleContract(contract, actor)) throw new HttpError(404, '法律合同不存在')
     if (contract.status === 'archived' || contract.status === 'terminated') throw new HttpError(409, '已终止或归档合同不能继续修订')
     if (!['administrative', 'content_update', 'renewal', 'termination'].includes(input.amendmentType)) throw new HttpError(400, '修订类型无效')
     if ((input.amendmentType === 'content_update' || input.amendmentType === 'renewal') && !documentInput) throw new HttpError(400, '内容变更或续签必须上传报价单、补充协议或新版合同主件')
@@ -317,9 +328,9 @@ export async function repo_reviseLegalContract(this: MemoryRicherBusinessReposit
     const expiryDate = input.expiryDate === undefined ? contract.expiryDate : dateValue(input.expiryDate, '到期日期')
     if (effectiveDate && expiryDate && expiryDate < effectiveDate) throw new HttpError(400, '到期日期不能早于生效日期')
     const commercial = this.contractCommercial(input, contract.direction, contract)
-    const deal = this.deals.get(contract.dealId)!
+    const deal = contract.dealId ? this.deals.get(contract.dealId) ?? null : null
     const productIds = this.contractProductIds(input.productIds, deal, contract)
-    if (contract.direction === 'sale' && !deal.customerGroupId) throw new HttpError(409, '历史业务必须先补绑客户集团，才能修订销售合同')
+    if (deal && contract.direction === 'sale' && !deal.customerGroupId) throw new HttpError(409, '历史业务必须先补绑客户集团，才能修订销售合同')
     const comparable = (value: typeof commercial | LegalContract) => JSON.stringify({ ownEntityId: value.ownEntityId, partyId: value.partyId, customerTitleId: value.customerTitleId, currency: value.currency, quantity: value.quantity, quantityUnit: value.quantityUnit, pricingMode: value.pricingMode, unitPrice: value.unitPrice, totalAmount: value.totalAmount, taxBasis: value.taxBasis, taxRate: value.taxRate, priceBasis: value.priceBasis, paymentDays: value.paymentDays, executionStartDate: value.executionStartDate, executionEndDate: value.executionEndDate, directCosts: value.directCosts.map(({ label, amount }) => ({ label, amount })) })
     const contentChanged = comparable(commercial) !== comparable(contract) || JSON.stringify(productIds) !== JSON.stringify(contract.productIds) || contractNumber !== contract.contractNumber || signedDate !== contract.signedDate || effectiveDate !== contract.effectiveDate || expiryDate !== contract.expiryDate
     if (contentChanged && input.amendmentType !== 'content_update' && input.amendmentType !== 'renewal') throw new HttpError(400, '商业内容变更必须选择内容变更或续签，并上传新版合同主件')
@@ -340,11 +351,11 @@ export async function repo_reviseLegalContract(this: MemoryRicherBusinessReposit
 
 export async function repo_activateLegalContract(this: MemoryRicherBusinessRepository, id: string, actor: RicherActor) {
     const contract = this.legalContracts.get(id)
-    if (!contract || !this.visibleDeal(this.deals.get(contract.dealId)!, actor)) throw new HttpError(404, '法律合同不存在')
+    if (!contract || !this.visibleContract(contract, actor)) throw new HttpError(404, '法律合同不存在')
     if (contract.status !== 'draft' && contract.status !== 'archived') throw new HttpError(409, '只有草稿或已停用合同可以启用')
-    const deal = this.deals.get(contract.dealId)!
-    if (deal.status !== 'active') throw new HttpError(409, '已归档业务不能启用合同')
-    if (contract.direction === 'sale' && !deal.customerGroupId) throw new HttpError(409, '历史业务必须先补绑客户集团，才能启用销售合同')
+    const deal = contract.dealId ? this.deals.get(contract.dealId) ?? null : null
+    if (deal && deal.status !== 'active') throw new HttpError(409, '已归档业务不能启用合同')
+    if (deal && contract.direction === 'sale' && !deal.customerGroupId) throw new HttpError(409, '历史业务必须先补绑客户集团，才能启用销售合同')
     if (contract.direction === 'sale') this.requiredPartyRole(contract.partyId, 'customer')
     if (contract.direction === 'sale' && contract.customerTitleId && this.customerTitles.get(contract.customerTitleId)?.status !== 'active') throw new HttpError(409, '销售合同的客户抬头已停用，不能启用合同')
     const commercialTermsComplete = Boolean(contract.currency && contract.quantity && contract.quantityUnit && (contract.pricingMode === 'unit_price' ? contract.unitPrice !== null : contract.totalAmount !== null) && contract.taxBasis && contract.taxRate !== null && contract.priceBasis && contract.paymentDays !== null && contract.executionStartDate && contract.executionEndDate)
@@ -359,16 +370,16 @@ export async function repo_activateLegalContract(this: MemoryRicherBusinessRepos
 
 export async function repo_deactivateLegalContract(this: MemoryRicherBusinessRepository, id: string, actor: RicherActor) {
     const contract = this.legalContracts.get(id)
-    if (!contract || !this.visibleDeal(this.deals.get(contract.dealId)!, actor)) throw new HttpError(404, '法律合同不存在')
+    if (!contract || !this.visibleContract(contract, actor)) throw new HttpError(404, '法律合同不存在')
     if (contract.status !== 'effective') throw new HttpError(409, '只有生效中的合同可以停用')
-    if (this.deals.get(contract.dealId)!.status !== 'active') throw new HttpError(409, '已归档业务不能停用合同')
+    if (contract.dealId && this.deals.get(contract.dealId)?.status !== 'active') throw new HttpError(409, '已归档业务不能停用合同')
     contract.status = 'archived'; contract.updatedAt = new Date().toISOString()
     this.auditEvent('legal_contract.deactivated', 'legal_contract', id, actor)
     return this.legalContractView(contract)
   }
 
 export function repo_saveExecutionBasis(this: MemoryRicherBusinessRepository, contract: LegalContract, input: ExecutionBasisInput, actor: RicherActor, document: ContractEvidenceDocumentInput | undefined, existing?: ExecutionBasis) {
-    if (this.deals.get(contract.dealId)!.status !== 'active') throw new HttpError(409, '已归档业务不能维护执行依据')
+    if (contract.dealId && this.deals.get(contract.dealId)?.status !== 'active') throw new HttpError(409, '已归档业务不能维护执行依据')
     if (contract.status !== 'effective') throw new HttpError(409, '只有生效中的合同可以维护执行依据')
     if (existing && existing.entryStatus !== 'draft') throw new HttpError(409, '只有未完成的执行依据草稿可以继续编辑')
     const normalized = this.normalizeExecutionBasisInput(contract, input)
@@ -448,22 +459,22 @@ export function repo_saveExecutionBasis(this: MemoryRicherBusinessRepository, co
 
 export async function repo_createExecutionBasis(this: MemoryRicherBusinessRepository, contractId: string, input: ExecutionBasisInput, actor: RicherActor, document: ContractEvidenceDocumentInput) {
     const contract = this.legalContracts.get(contractId)
-    if (!contract || !this.visibleDeal(this.deals.get(contract.dealId)!, actor)) throw new HttpError(404, '法律合同不存在')
+    if (!contract || !this.visibleContract(contract, actor)) throw new HttpError(404, '法律合同不存在')
     return this.saveExecutionBasis(contract, input, actor, document)
   }
 
 export async function repo_updateExecutionBasis(this: MemoryRicherBusinessRepository, id: string, input: ExecutionBasisInput, actor: RicherActor, document?: ContractEvidenceDocumentInput) {
     const current = this.executionBases.get(id)
     const contract = current ? this.legalContracts.get(current.contractId) : null
-    if (!current || !contract || !this.visibleDeal(this.deals.get(contract.dealId)!, actor)) throw new HttpError(404, '执行依据草稿不存在')
+    if (!current || !contract || !this.visibleContract(contract, actor)) throw new HttpError(404, '执行依据草稿不存在')
     return this.saveExecutionBasis(contract, input, actor, document, current)
   }
 
 export async function repo_createContractLegalEvent(this: MemoryRicherBusinessRepository, contractId: string, input: CreateContractLegalEventInput, actor: RicherActor, document: ContractEvidenceDocumentInput) {
     const contract = this.legalContracts.get(contractId)
-    if (!contract || !this.visibleDeal(this.deals.get(contract.dealId)!, actor)) throw new HttpError(404, '法律合同不存在')
+    if (!contract || !this.visibleContract(contract, actor)) throw new HttpError(404, '法律合同不存在')
     if (contract.status === 'draft') throw new HttpError(409, '合同录入完成后才能登记终止或解约')
-    if (this.deals.get(contract.dealId)!.status !== 'active') throw new HttpError(409, '已归档业务不能登记合同法律事件')
+    if (contract.dealId && this.deals.get(contract.dealId)?.status !== 'active') throw new HttpError(409, '已归档业务不能登记合同法律事件')
     if (input.eventType !== 'termination' && input.eventType !== 'rescission') throw new HttpError(400, '法律事件类型无效')
     const lastExecutableDate = dateValue(input.lastExecutableDate, '最后可执行日期')
     if (contract.effectiveDate && lastExecutableDate < contract.effectiveDate) throw new HttpError(400, '最后可执行日期不能早于合同生效日期')
@@ -477,7 +488,7 @@ export async function repo_createContractLegalEvent(this: MemoryRicherBusinessRe
 
 export async function repo_createContractAmountItem(this: MemoryRicherBusinessRepository, contractId: string, input: CreateContractAmountItemInput, actor: RicherActor, document?: ContractEvidenceDocumentInput) {
     const contract = this.legalContracts.get(contractId)
-    if (!contract || !this.visibleDeal(this.deals.get(contract.dealId)!, actor)) throw new HttpError(404, '法律合同不存在')
+    if (!contract || !this.visibleContract(contract, actor)) throw new HttpError(404, '法律合同不存在')
     if (contract.status === 'draft') throw new HttpError(409, '合同录入完成后才能登记附加金额')
     const receivable = input.financialEffect === 'increase_receivable' || input.financialEffect === 'decrease_receivable'
     if (contract.direction === 'sale' ? !receivable : receivable) throw new HttpError(400, `${contract.direction === 'sale' ? '销售' : '采购'}合同的财务影响方向不正确`)
@@ -505,9 +516,9 @@ export async function repo_createContractAmountItem(this: MemoryRicherBusinessRe
 
 export async function repo_deleteLegalContract(this: MemoryRicherBusinessRepository, id: string, actor: RicherActor) {
     const contract = this.legalContracts.get(id)
-    const deal = contract ? this.deals.get(contract.dealId) : undefined
-    if (!contract || !deal || !this.visibleDeal(deal, actor)) throw new HttpError(404, '法律合同不存在')
-    if (deal.status !== 'active') throw new HttpError(409, '已归档业务中的合同不能删除；请先恢复业务')
+    const deal = contract?.dealId ? this.deals.get(contract.dealId) : undefined
+    if (!contract || !this.visibleContract(contract, actor)) throw new HttpError(404, '法律合同不存在')
+    if (deal && deal.status !== 'active') throw new HttpError(409, '已归档业务中的合同不能删除；请先恢复业务')
     if (!['draft', 'effective', 'archived'].includes(contract.status)) throw new HttpError(409, '终止或解约合同属于法律历史，不能删除')
     const links = [...this.contractLinks.values()].filter((link) => link.purchaseContractId === id || link.saleContractId === id)
     const hasBusinessEvidence = [...this.executions.values()].some((execution) => execution.purchaseContractId === id || execution.saleContractId === id)
@@ -544,9 +555,9 @@ export async function repo_upsertContractLines(
   options: { mode?: 'replace' | 'quote_update'; sourceDocument?: ContractEvidenceDocumentInput } = {},
 ) {
   const contract = this.legalContracts.get(contractId)
-  if (!contract || !this.visibleDeal(this.deals.get(contract.dealId)!, actor)) throw new HttpError(404, '法律合同不存在')
-  const deal = this.deals.get(contract.dealId)!
-  if (deal.status !== 'active') throw new HttpError(409, '已归档业务项目不能维护合同价格明细')
+  if (!contract || !this.visibleContract(contract, actor)) throw new HttpError(404, '法律合同不存在')
+  const deal = contract.dealId ? this.deals.get(contract.dealId) ?? null : null
+  if (deal && deal.status !== 'active') throw new HttpError(409, '已归档业务项目不能维护合同价格明细')
   if (contract.status === 'archived' || contract.status === 'terminated') throw new HttpError(409, '已终止或归档合同不能维护价格明细')
   if (!lines.length) throw new HttpError(400, '请至少提供一条产品与价格明细')
   const mode = options.mode ?? 'quote_update'
@@ -616,12 +627,12 @@ export async function repo_findContractByFileSha256(
   const doc = [...this.documents.values()].find(d => d.sha256 === normalized && d.isCurrent && d.linkedType === 'legal_contract')
   if (!doc) return { legalContract: null, folioContractId: null, folioCode: null, title: null }
   const contract = this.legalContracts.get(doc.linkedId)
-  if (!contract || !this.visibleDeal(this.deals.get(contract.dealId)!, actor)) return { legalContract: null, folioContractId: null, folioCode: null, title: null }
+  if (!contract || !this.visibleContract(contract, actor)) return { legalContract: null, folioContractId: null, folioCode: null, title: null }
   return {
     legalContract: this.legalContractView(contract),
     folioContractId: contract.folioContractId ?? null,
     folioCode: contract.folioCode ?? null,
-    title: contract.contractNumber,
+    title: contract.title || contract.contractNumber,
   }
 }
 

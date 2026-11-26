@@ -9,7 +9,7 @@ import type {
   RicherBusinessRepository,
 } from './businessRepository.js'
 import { requireRicherActor, type RicherAuthenticatedRequest } from './auth.js'
-import type { FolioReferenceSnapshot, RicherActor, RicherDocument } from './domain.js'
+import { CONTRACT_DOCUMENT_NATURES, TRADE_TERMS, tradeTermToPriceBasis, type FolioReferenceSnapshot, type RicherActor, type RicherDocument } from './domain.js'
 import type { DocumentStorage } from './documentStorage.js'
 import { HttpError } from './httpError.js'
 import type { InputDraftRepository } from './inputDraftRepository.js'
@@ -107,13 +107,13 @@ async function assertDraftContext(repository: RicherBusinessRepository, actor: R
     return
   }
   if (!draft.targetId) return
+  if (draft.formKind === 'legal_contract') {
+    if (!(await repository.listLegalContracts(actor, draft.dealId ?? undefined)).some(item => item.id === draft.targetId)) throw new HttpError(404, '草稿目标合同不存在或无权访问')
+    return
+  }
   if (!draft.dealId) throw new HttpError(400, '已有对象草稿必须关联业务')
   if (draft.formKind === 'trade_deal') {
     if (draft.targetId !== draft.dealId) throw new HttpError(400, '业务草稿对象与关联业务不一致')
-    return
-  }
-  if (draft.formKind === 'legal_contract') {
-    if (!(await repository.listLegalContracts(actor, draft.dealId!)).some(item => item.id === draft.targetId)) throw new HttpError(404, '草稿目标合同不存在或无权访问')
     return
   }
   if (draft.formKind === 'execution_basis') {
@@ -289,7 +289,7 @@ function optionalStringArray(body: Record<string, unknown>, key: string) {
 }
 type ContractCommercialFields = Partial<Pick<CreateLegalContractInput,
   'ownEntityId' | 'partyId' | 'customerTitleId' | 'currency' | 'quantity' | 'quantityUnit' | 'pricingMode' |
-  'unitPrice' | 'totalAmount' | 'taxBasis' | 'taxRate' | 'priceBasis' | 'paymentDays' | 'executionStartDate' | 'executionEndDate'
+  'unitPrice' | 'totalAmount' | 'taxBasis' | 'taxRate' | 'priceBasis' | 'tradeTerm' | 'paymentDays' | 'executionStartDate' | 'executionEndDate'
 >>
 
 function parseDraftContractLines(body: Record<string, unknown>) {
@@ -339,6 +339,11 @@ function contractCommercial(body: Record<string, unknown>, requiredFields = true
   if (!missing(body.totalAmount)) result.totalAmount = decimalString(body.totalAmount, 'totalAmount', 2, { nonNegative: true })
   if (!missing(body.taxBasis)) result.taxBasis = enumValue(body.taxBasis, 'taxBasis', ['tax_inclusive', 'tax_exclusive'] as const)
   if (!missing(body.taxRate)) result.taxRate = decimalString(body.taxRate, 'taxRate', 2, { nonNegative: true })
+  if (!missing(body.tradeTerm)) {
+    const term = enumValue(body.tradeTerm, 'tradeTerm', TRADE_TERMS)
+    result.tradeTerm = term
+    if (missing(body.priceBasis)) result.priceBasis = tradeTermToPriceBasis(term)
+  }
   if (!missing(body.priceBasis)) result.priceBasis = enumValue(body.priceBasis, 'priceBasis', ['delivered', 'ex_works'] as const)
   if (!missing(body.paymentDays)) result.paymentDays = optionalInteger(body, 'paymentDays', 0, 3650)
   if (!missing(body.executionStartDate)) result.executionStartDate = dateString(body.executionStartDate, 'executionStartDate')
@@ -465,18 +470,27 @@ async function executeSubmit(
     const lines = parseDraftContractLines(body)
     const newDeal = body.contractDealMode === 'new'
     const mainAttachment = selected.find(item => item.attachment.role === 'main_contract')
+      ?? selected.find(item => item.attachment.role === 'addendum' || item.attachment.role === 'quotation')
+      ?? selected[0]
     const contractStructure = body.contractStructure === undefined || body.contractStructure === null || body.contractStructure === ''
       ? undefined
       : enumValue(body.contractStructure, 'contractStructure', ['complete', 'framework'] as const)
+    const documentNature = body.documentNature === undefined || body.documentNature === null || body.documentNature === ''
+      ? undefined
+      : enumValue(body.documentNature, 'documentNature', CONTRACT_DOCUMENT_NATURES)
+    const contractTitle = optionalText(body, 'contractTitle', 200)
     const rawNumber = optionalText(body, 'contractNumber', 120) ?? ''
     const folioContractId = optionalText(body, 'folioContractId', 120)
+    const resolvedDealId = newDeal ? '' : (draft.dealId ?? optionalText(body, 'dealId', 120) ?? null)
     const input: CreateLegalContractInput = {
-      ...requiredContractCommercial(body), dealId: newDeal ? '' : draft.dealId ?? stringValue(body.dealId, 'dealId', { max: 120 })!,
+      ...requiredContractCommercial(body), dealId: resolvedDealId,
       productIds, ...(lines ? { lines } : {}), direction: enumValue(body.direction ?? body.contractDirection, 'direction', ['purchase', 'sale'] as const),
       ...(contractStructure ? { contractStructure } : {}),
+      ...(documentNature ? { documentNature } : {}),
+      ...(contractTitle ? { title: contractTitle } : {}),
       contractNumber: rawNumber,
       ...(folioContractId ? { folioContractId } : {}),
-      ...(mainAttachment ? { mainDocument: { fileName: mainAttachment.attachment.fileName, mimeType: mainAttachment.attachment.mimeType, byteSize: mainAttachment.attachment.byteSize, sha256: mainAttachment.attachment.sha256, storageKey: mainAttachment.attachment.storageKey, documentKind: 'main_contract' as const } } : {}),
+      ...(mainAttachment ? { mainDocument: { fileName: mainAttachment.attachment.fileName, mimeType: mainAttachment.attachment.mimeType, byteSize: mainAttachment.attachment.byteSize, sha256: mainAttachment.attachment.sha256, storageKey: mainAttachment.attachment.storageKey, documentKind: mainAttachment.attachment.role === 'quotation' || mainAttachment.attachment.role === 'addendum' ? mainAttachment.attachment.role : 'main_contract' as const } } : {}),
       signedDate: optionalDate(body, 'signedDate'), effectiveDate: optionalDate(body, 'effectiveDate'), expiryDate: optionalDate(body, 'expiryDate'), folioReferences,
     }
     if ((newDeal || body.contractDealMode === 'existing') && !mainAttachment && !folioContractId) {
@@ -528,8 +542,12 @@ async function executeSubmit(
       if (primary[0]?.attachment.role !== 'main_contract') throw new HttpError(400, '合同主件替换必须选择一份新版合同主件')
     }
     const draftLines = parseDraftContractLines(body)
+    const documentNature = body.documentNature === undefined || body.documentNature === null || body.documentNature === ''
+      ? undefined
+      : enumValue(body.documentNature, 'documentNature', CONTRACT_DOCUMENT_NATURES)
+    const contractTitle = optionalText(body, 'contractTitle', 200)
     const result = action === 'update_legal_contract'
-      ? await repository.updateDraftLegalContract(draft.targetId, { ...requiredContractCommercial(body), productIds: optionalStringArray(body, 'productIds'), ...(draftLines ? { lines: draftLines } : {}), contractNumber, signedDate: optionalDate(body, 'signedDate'), effectiveDate: optionalDate(body, 'effectiveDate'), expiryDate: optionalDate(body, 'expiryDate'), folioReferences }, actor)
+      ? await repository.updateDraftLegalContract(draft.targetId, { ...requiredContractCommercial(body), ...(draft.dealId !== undefined ? { dealId: draft.dealId ?? optionalText(body, 'dealId', 120) ?? null } : {}), productIds: optionalStringArray(body, 'productIds'), ...(draftLines ? { lines: draftLines } : {}), ...(documentNature ? { documentNature } : {}), ...(contractTitle !== undefined ? { title: contractTitle } : {}), contractNumber, signedDate: optionalDate(body, 'signedDate'), effectiveDate: optionalDate(body, 'effectiveDate'), expiryDate: optionalDate(body, 'expiryDate'), folioReferences }, actor)
       : await repository.reviseLegalContract(draft.targetId, { ...revisionContractCommercial(body), productIds: optionalStringArray(body, 'productIds'), amendmentType: enumValue(body.amendmentType, 'amendmentType', ['administrative', 'content_update', 'renewal', 'termination'] as const), changeReason: stringValue(body.changeReason, 'changeReason', { max: 500 })!, contractNumber, signedDate: optionalDate(body, 'signedDate'), effectiveDate: optionalDate(body, 'effectiveDate'), expiryDate: optionalDate(body, 'expiryDate'), folioReferences }, actor, primary[0] ? revisionDocument(primary[0].attachment) : undefined)
     resourceType = 'legal_contract'; resourceId = result.id; documentTarget = { linkedType: 'legal_contract', linkedId: result.id }
   } else if (action === 'create_execution_basis' || action === 'update_execution_basis') {

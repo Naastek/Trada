@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { CreateLegalContractInput,CreateTradeDealInput,UpdateTradeDealInput } from './businessRepository.js'
 import { dealCodePrefix,nextDealCode } from './dealCode.js'
 import { DecimalValue } from './decimal.js'
-import type { BusinessPortfolio,LegalContract,RicherActor,TradeDeal } from './domain.js'
+import { TRADE_TERMS, tradeTermToPriceBasis, type BusinessPortfolio, type LegalContract, type RicherActor, type TradeDeal } from './domain.js'
 import { HttpError } from './httpError.js'
 import type { PostgresRicherBusinessRepository } from './postgresBusinessRepository.js'
 import { type DealRow } from './postgresDealRows.js'
@@ -49,7 +49,9 @@ export async function repo_contractCommercial(this: PostgresRicherBusinessReposi
     const taxRateSource = input.taxRate ?? current?.taxRate
     const taxRateValue = taxRateSource ? dec(taxRateSource, '合同税点', false, 2) : null
     if (taxRateValue?.isGreaterThan(DecimalValue.parse('100'))) throw new HttpError(400, '合同税点不能超过 100%')
-    const priceBasis = input.priceBasis ?? current?.priceBasis ?? null
+    const tradeTerm = input.tradeTerm !== undefined ? (input.tradeTerm ?? null) : (current?.tradeTerm ?? null)
+    if (tradeTerm && !(TRADE_TERMS as readonly string[]).includes(tradeTerm)) throw new HttpError(400, '贸易术语无效')
+    const priceBasis = input.priceBasis ?? (tradeTerm ? tradeTermToPriceBasis(tradeTerm) : current?.priceBasis ?? null)
     if (priceBasis && !['delivered', 'ex_works'].includes(priceBasis)) throw new HttpError(400, '合同价格基准无效')
     const paymentDays = input.paymentDays ?? current?.paymentDays ?? null
     if (paymentDays !== null && (!Number.isInteger(paymentDays) || paymentDays < 0 || paymentDays > 3650)) throw new HttpError(400, '合同账期天数无效')
@@ -72,6 +74,7 @@ export async function repo_contractCommercial(this: PostgresRicherBusinessReposi
       taxBasis,
       taxRate: taxRateValue?.toString(2) ?? null,
       priceBasis,
+      tradeTerm,
       paymentDays,
       executionStartDate,
       executionEndDate,
@@ -79,8 +82,8 @@ export async function repo_contractCommercial(this: PostgresRicherBusinessReposi
     }
   }
 
-export async function repo_contractProductIds(this: PostgresRicherBusinessRepository, client: Queryable, inputProductIds: string[] | undefined, deal: TradeDeal, current?: LegalContract) {
-    const productIds = (inputProductIds ?? current?.productIds ?? (deal.productId ? [deal.productId] : [])).map(id => id.trim())
+export async function repo_contractProductIds(this: PostgresRicherBusinessRepository, client: Queryable, inputProductIds: string[] | undefined, deal: TradeDeal | null, current?: LegalContract) {
+    const productIds = (inputProductIds ?? current?.productIds ?? (deal?.productId ? [deal.productId] : [])).map(id => id.trim())
     if (!productIds.length) throw new HttpError(400, '请至少选择一个合同产品')
     if (productIds.some(id => !id)) throw new HttpError(400, '合同产品不能为空')
     if (new Set(productIds).size !== productIds.length) throw new HttpError(400, '同一个合同产品不能重复关联')

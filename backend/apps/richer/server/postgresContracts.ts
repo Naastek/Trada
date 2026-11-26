@@ -22,7 +22,7 @@ export async function repo_createContractLink(this: PostgresRicherBusinessReposi
       const sale = contracts.find((row) => row.id === input.saleContractId)
       if (!purchase || !sale) throw new HttpError(404, '合同不存在或无权访问')
       if (purchase.direction !== 'purchase' || sale.direction !== 'sale') throw new HttpError(400, '背靠背关系必须连接采购合同和销售合同')
-      if (purchase.dealId !== sale.dealId) throw new HttpError(400, '背靠背合同必须属于同一业务')
+      if (!purchase.dealId || !sale.dealId || purchase.dealId !== sale.dealId) throw new HttpError(400, '背靠背合同必须属于同一业务')
       const dealParams = actor.role === 'sales' ? [purchase.dealId, visibleOwnerAuthUserIds(actor)] : [purchase.dealId]
       const deal = (await client.query<{ status: string }>(`select td.status from trade_deals td where td.id=$1${visibleSql(actor)} for update`, dealParams)).rows[0]
       if (!deal) throw new HttpError(404, '合同不存在或无权访问')
@@ -202,16 +202,20 @@ export async function repo_createLegalContract(this: PostgresRicherBusinessRepos
     const hasFolioContracts = await this.pool.query('select 1 from folio.contracts limit 0').then(() => true, () => false)
     return withTransaction(this.pool, async client => {
       if (input.direction !== 'purchase' && input.direction !== 'sale') throw new HttpError(400, '合同方向无效')
-      const params = actor.role === 'sales' ? [input.dealId, visibleOwnerAuthUserIds(actor)] : [input.dealId]
-      if (!(await client.query(`select td.id from trade_deals td where td.id=$1${visibleSql(actor)} for update`, params)).rowCount) throw new HttpError(404, '业务不存在')
-      const deal = (await loadDeals(client, actor, input.dealId))[0]!
-      if (deal.status !== 'active') throw new HttpError(409, '已归档业务不能新增合同')
-      const legacyTerms = deal.terms.find(row => row.version === deal.currentTermsVersion)
-      const legacyQuantityUnit = deal.productId ? (await client.query<{ unit: string }>('select unit from products where id=$1', [deal.productId])).rows[0]?.unit?.trim() || '件' : '件'
+      const requestedDealId = input.dealId?.trim() || null
+      let deal: TradeDeal | null = null
+      if (requestedDealId) {
+        const params = actor.role === 'sales' ? [requestedDealId, visibleOwnerAuthUserIds(actor)] : [requestedDealId]
+        if (!(await client.query(`select td.id from trade_deals td where td.id=$1${visibleSql(actor)} for update`, params)).rowCount) throw new HttpError(404, '业务不存在')
+        deal = (await loadDeals(client, actor, requestedDealId))[0]!
+        if (deal.status !== 'active') throw new HttpError(409, '已归档业务不能新增合同')
+      }
+      const legacyTerms = deal?.terms.find(row => row.version === deal!.currentTermsVersion)
+      const legacyQuantityUnit = deal?.productId ? (await client.query<{ unit: string }>('select unit from products where id=$1', [deal.productId])).rows[0]?.unit?.trim() || '件' : '件'
       const commercial = input.ownEntityId
         ? await this.contractCommercial(client, input, input.direction)
         : (() => {
-            if (!legacyTerms || !deal.currency || !deal.committedQuantity || !deal.executionStartDate || !deal.executionEndDate) throw new HttpError(400, '请选择合同抬头并完整填写合同条款')
+            if (!deal || !legacyTerms || !deal.currency || !deal.committedQuantity || !deal.executionStartDate || !deal.executionEndDate) throw new HttpError(400, '请选择合同抬头并完整填写合同条款')
             return {
               ownEntityId: null,
               partyId: input.direction === 'purchase' ? legacyTerms.purchasePartyId : legacyTerms.salePartyId,
@@ -225,24 +229,28 @@ export async function repo_createLegalContract(this: PostgresRicherBusinessRepos
               taxBasis: legacyTerms.taxBasis,
               taxRate: (input.direction === 'purchase' ? legacyTerms.purchaseTaxRate : legacyTerms.saleTaxRate) ?? '0.00',
               priceBasis: input.direction === 'purchase' ? legacyTerms.purchasePriceBasis : legacyTerms.salePriceBasis,
+              tradeTerm: null,
               paymentDays: input.direction === 'purchase' ? legacyTerms.purchasePaymentDays : legacyTerms.salePaymentDays,
               executionStartDate: deal.executionStartDate,
               executionEndDate: deal.executionEndDate,
               directCosts: []
             }
           })()
-      if (input.direction === 'sale' && !deal.customerGroupId) throw new HttpError(409, '历史业务必须先补绑客户集团，才能新增销售合同')
+      if (deal && input.direction === 'sale' && !deal.customerGroupId) throw new HttpError(409, '历史业务必须先补绑客户集团，才能新增销售合同')
       if (input.direction === 'sale' && !input.ownEntityId) await this.requirePartyRole(client, commercial.partyId, 'customer')
       const hasLines = Boolean(input.lines?.length)
       const hasPricedLines = Boolean(input.lines?.some((line) => line.pricingMode === 'total_amount' ? Boolean(line.totalAmount) : Boolean(line.unitPrice)))
       const completeCommercialTerms = Boolean(commercial.currency && (hasLines || (commercial.quantity && commercial.quantityUnit && (commercial.pricingMode === 'unit_price' ? commercial.unitPrice !== null : commercial.totalAmount !== null))) && commercial.taxBasis && commercial.taxRate !== null && commercial.priceBasis && commercial.paymentDays !== null && commercial.executionStartDate && commercial.executionEndDate)
-      const contractStructure = input.contractStructure ?? (hasPricedLines || Boolean(commercial.quantity && (commercial.pricingMode === 'unit_price' ? commercial.unitPrice !== null : commercial.totalAmount !== null)) ? 'complete' : 'framework')
+      const contractStructure = input.contractStructure ?? (input.documentNature === 'framework' ? 'framework' : (hasPricedLines || Boolean(commercial.quantity && (commercial.pricingMode === 'unit_price' ? commercial.unitPrice !== null : commercial.totalAmount !== null)) ? 'complete' : 'framework'))
       if (contractStructure !== 'complete' && contractStructure !== 'framework') throw new HttpError(400, '合同结构无效')
+      const documentNature = input.documentNature ?? (contractStructure === 'framework' ? 'framework' : 'formal')
       if (!hasLines && contractStructure === 'complete' && !completeCommercialTerms) throw new HttpError(400, '完整合同必须填写完整商业条款；如需后补报价或协议，请选择框架合同')
       const id = randomUUID()
       const revisionId = randomUUID()
       const rawContractNumber = input.contractNumber?.trim() ?? ''
       if (rawContractNumber.length > 120) throw new HttpError(400, '合同编号长度不能超过 120')
+      const customTitle = input.title?.trim() || null
+      if (customTitle && customTitle.length > 200) throw new HttpError(400, '合同名称长度不能超过 200')
       const signedDate = input.signedDate ? validDate(input.signedDate, '签署日期') : null
       const effectiveDate = input.effectiveDate ? validDate(input.effectiveDate, '生效日期') : null
       const expiryDate = input.expiryDate ? validDate(input.expiryDate, '到期日期') : null
@@ -274,16 +282,21 @@ export async function repo_createLegalContract(this: PostgresRicherBusinessRepos
             const resolvedProd = await resolveFolioRecordId(client, 'products', pid)
             if (resolvedProd && !validFolioProducts.includes(resolvedProd)) validFolioProducts.push(resolvedProd)
           }
-          const validFolioGroup = await resolveFolioRecordId(client, 'customer_groups', deal.customerGroupId)
+          const partyGroupId = !deal?.customerGroupId && input.direction === 'sale'
+            ? (await client.query<{ customer_group_id: string | null }>('select customer_group_id from parties where id=$1', [commercial.partyId])).rows[0]?.customer_group_id ?? null
+            : null
+          const validFolioGroup = await resolveFolioRecordId(client, 'customer_groups', deal?.customerGroupId ?? partyGroupId)
+          const folioTitle = customTitle
+            || (input.mainDocument?.fileName ? input.mainDocument.fileName.replace(/\.[^.]+$/, '') : '')
+            || (rawContractNumber
+              ? `${input.direction === 'purchase' ? '采购' : '销售'}${contractStructure === 'framework' ? '框架' : '正式'}合同 ${rawContractNumber}`
+              : `${input.direction === 'purchase' ? '采购' : '销售'}${contractStructure === 'framework' ? '框架' : '正式'}合同`)
           const folioContract = await upsertFolioContractFromRicher(client, {
             folioContractId,
             direction: input.direction,
             contractStructure,
-            title: input.mainDocument?.fileName
-              ? input.mainDocument.fileName.replace(/\.[^.]+$/, '')
-              : rawContractNumber
-                ? `${input.direction === 'purchase' ? '采购' : '销售'}${contractStructure === 'framework' ? '框架' : '正式'}合同 ${rawContractNumber}`
-                : `${input.direction === 'purchase' ? '采购' : '销售'}${contractStructure === 'framework' ? '框架' : '正式'}合同`,
+            documentNature,
+            title: folioTitle,
             originalContractNumber: rawContractNumber || null,
             ownEntityId: resolvedOwnId ?? commercial.ownEntityId!,
             counterpartyEntityId: resolvedPartyId ?? commercial.partyId,
@@ -322,14 +335,11 @@ export async function repo_createLegalContract(this: PostgresRicherBusinessRepos
         }
       }
 
-      if (!rawContractNumber && !folioCode && contractStructure !== 'framework') {
-        throw new HttpError(400, '合同编号不能为空')
-      }
-      const contractNumber = rawContractNumber || folioCode || `FW-${id.slice(0, 8)}`
-      const values = [commercial.ownEntityId, commercial.partyId, commercial.customerTitleId, commercial.currency, commercial.quantity, commercial.quantityUnit, commercial.pricingMode, commercial.unitPrice, commercial.totalAmount, commercial.taxBasis, commercial.taxRate, commercial.priceBasis, commercial.paymentDays, commercial.executionStartDate, commercial.executionEndDate]
+      const contractNumber = rawContractNumber || folioCode || `FC-${id.slice(0, 8).toUpperCase()}`
+      const values = [commercial.ownEntityId, commercial.partyId, commercial.customerTitleId, commercial.currency, commercial.quantity, commercial.quantityUnit, commercial.pricingMode, commercial.unitPrice, commercial.totalAmount, commercial.taxBasis, commercial.taxRate, commercial.priceBasis, commercial.tradeTerm ?? null, commercial.paymentDays, commercial.executionStartDate, commercial.executionEndDate]
       try {
-        await client.query('insert into legal_contracts(id,deal_id,direction,contract_structure,contract_number,own_entity_id,party_id,customer_title_id,currency,quantity,quantity_unit,pricing_mode,unit_price,total_amount,tax_basis,tax_rate,price_basis,payment_days,execution_start_date,execution_end_date,signed_date,effective_date,expiry_date,owner_auth_user_id,folio_contract_id,folio_code) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26)', [id, deal.id, input.direction, contractStructure, contractNumber, ...values, signedDate, effectiveDate, expiryDate, actor.authUserId, folioContractId, folioCode])
-        await client.query("insert into legal_contract_revisions(id,contract_id,revision_number,amendment_type,change_reason,contract_number,own_entity_id,party_id,customer_title_id,currency,quantity,quantity_unit,pricing_mode,unit_price,total_amount,tax_basis,tax_rate,price_basis,payment_days,execution_start_date,execution_end_date,signed_date,effective_date,expiry_date,status,created_by_auth_user_id) values($1,$2,1,'initial','初始版本',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,'draft',$22)", [revisionId, id, contractNumber, ...values, signedDate, effectiveDate, expiryDate, actor.authUserId])
+        await client.query('insert into legal_contracts(id,deal_id,direction,contract_structure,document_nature,title,contract_number,own_entity_id,party_id,customer_title_id,currency,quantity,quantity_unit,pricing_mode,unit_price,total_amount,tax_basis,tax_rate,price_basis,trade_term,payment_days,execution_start_date,execution_end_date,signed_date,effective_date,expiry_date,owner_auth_user_id,folio_contract_id,folio_code) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29)', [id, deal?.id ?? null, input.direction, contractStructure, documentNature, customTitle, contractNumber, ...values, signedDate, effectiveDate, expiryDate, actor.authUserId, folioContractId, folioCode])
+        await client.query("insert into legal_contract_revisions(id,contract_id,revision_number,amendment_type,change_reason,contract_number,own_entity_id,party_id,customer_title_id,currency,quantity,quantity_unit,pricing_mode,unit_price,total_amount,tax_basis,tax_rate,price_basis,trade_term,payment_days,execution_start_date,execution_end_date,signed_date,effective_date,expiry_date,status,created_by_auth_user_id) values($1,$2,1,'initial','初始版本',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,'draft',$23)", [revisionId, id, contractNumber, ...values, signedDate, effectiveDate, expiryDate, actor.authUserId])
         if (input.mainDocument) {
           await this.insertContractEvidence(client, id, revisionId, { ...input.mainDocument, documentKind: input.mainDocument.documentKind ?? 'main_contract' }, actor)
         } else if (inheritedFolioFile) {
@@ -362,9 +372,13 @@ export async function repo_updateDraftLegalContract(this: PostgresRicherBusiness
       if (!currentContract) throw new HttpError(404, '法律合同不存在')
       const row = (await client.query<ContractRow>('select * from legal_contracts where id=$1 for update', [id])).rows[0]!
       if (row.status !== 'draft') throw new HttpError(409, '只有录入草稿可以直接编辑')
-      const deal = (await loadDeals(client, actor, currentContract.dealId))[0]!
-      if (deal.status !== 'active') throw new HttpError(409, '已归档业务不能编辑合同草稿')
+      const nextDealId = input.dealId !== undefined ? (input.dealId?.trim() || null) : currentContract.dealId
+      const deal = nextDealId ? (await loadDeals(client, actor, nextDealId))[0] ?? null : null
+      if (nextDealId && !deal) throw new HttpError(404, '业务不存在')
+      if (deal && deal.status !== 'active') throw new HttpError(409, '已归档业务不能编辑合同草稿')
       const contractNumber = required(input.contractNumber, '合同编号', 120)
+      const nextTitle = input.title !== undefined ? (input.title?.trim() || null) : (currentContract.title ?? null)
+      const nextDocumentNature = input.documentNature ?? currentContract.documentNature ?? (row.contract_structure === 'framework' ? 'framework' : 'formal')
       const signedDate = input.signedDate ? validDate(input.signedDate, '签署日期') : null
       const effectiveDate = input.effectiveDate ? validDate(input.effectiveDate, '生效日期') : null
       const expiryDate = input.expiryDate ? validDate(input.expiryDate, '到期日期') : null
@@ -379,17 +393,17 @@ export async function repo_updateDraftLegalContract(this: PostgresRicherBusiness
           ? [...currentContract.productIds, ...extraLineProductIds]
           : undefined
       const productIds = await this.contractProductIds(client, requestedProductIds, deal, currentContract)
-      if (row.direction === 'sale' && !deal.customerGroupId) throw new HttpError(409, '历史业务必须先补绑客户集团，才能编辑销售合同草稿')
+      if (deal && row.direction === 'sale' && !deal.customerGroupId) throw new HttpError(409, '历史业务必须先补绑客户集团，才能编辑销售合同草稿')
       const hasLines = input.lines !== undefined && input.lines.length > 0
       const nextStructure = hasLines
         ? (input.lines!.some((line) => line.pricingMode === 'total_amount' ? Boolean(line.totalAmount) : Boolean(line.unitPrice)) ? 'complete' : 'framework')
         : row.contract_structure
       const completeCommercialTerms = Boolean(commercial.currency && commercial.quantity && commercial.quantityUnit && (commercial.pricingMode === 'unit_price' ? commercial.unitPrice !== null : commercial.totalAmount !== null) && commercial.taxBasis && commercial.taxRate !== null && commercial.priceBasis && commercial.paymentDays !== null && commercial.executionStartDate && commercial.executionEndDate)
       if (!hasLines && row.contract_structure === 'complete' && !completeCommercialTerms) throw new HttpError(400, '完整合同必须填写完整商业条款；如需后补报价或协议，请选择框架合同')
-      const values = [commercial.ownEntityId, commercial.partyId, commercial.customerTitleId, commercial.currency, commercial.quantity, commercial.quantityUnit, commercial.pricingMode, commercial.unitPrice, commercial.totalAmount, commercial.taxBasis, commercial.taxRate, commercial.priceBasis, commercial.paymentDays, commercial.executionStartDate, commercial.executionEndDate]
+      const values = [commercial.ownEntityId, commercial.partyId, commercial.customerTitleId, commercial.currency, commercial.quantity, commercial.quantityUnit, commercial.pricingMode, commercial.unitPrice, commercial.totalAmount, commercial.taxBasis, commercial.taxRate, commercial.priceBasis, commercial.tradeTerm ?? null, commercial.paymentDays, commercial.executionStartDate, commercial.executionEndDate]
       try {
-        await client.query('update legal_contracts set contract_structure=$2,contract_number=$3,own_entity_id=$4,party_id=$5,customer_title_id=$6,currency=$7,quantity=$8,quantity_unit=$9,pricing_mode=$10,unit_price=$11,total_amount=$12,tax_basis=$13,tax_rate=$14,price_basis=$15,payment_days=$16,execution_start_date=$17,execution_end_date=$18,signed_date=$19,effective_date=$20,expiry_date=$21,updated_at=now() where id=$1', [id, nextStructure, contractNumber, ...values, signedDate, effectiveDate, expiryDate])
-        await client.query("update legal_contract_revisions set contract_number=$3,own_entity_id=$4,party_id=$5,customer_title_id=$6,currency=$7,quantity=$8,quantity_unit=$9,pricing_mode=$10,unit_price=$11,total_amount=$12,tax_basis=$13,tax_rate=$14,price_basis=$15,payment_days=$16,execution_start_date=$17,execution_end_date=$18,signed_date=$19,effective_date=$20,expiry_date=$21,status='draft' where contract_id=$1 and revision_number=$2", [id, row.current_revision, contractNumber, ...values, signedDate, effectiveDate, expiryDate])
+        await client.query('update legal_contracts set deal_id=$2,contract_structure=$3,document_nature=$4,title=$5,contract_number=$6,own_entity_id=$7,party_id=$8,customer_title_id=$9,currency=$10,quantity=$11,quantity_unit=$12,pricing_mode=$13,unit_price=$14,total_amount=$15,tax_basis=$16,tax_rate=$17,price_basis=$18,trade_term=$19,payment_days=$20,execution_start_date=$21,execution_end_date=$22,signed_date=$23,effective_date=$24,expiry_date=$25,updated_at=now() where id=$1', [id, nextDealId, nextStructure, nextDocumentNature, nextTitle, contractNumber, ...values, signedDate, effectiveDate, expiryDate])
+        await client.query("update legal_contract_revisions set contract_number=$3,own_entity_id=$4,party_id=$5,customer_title_id=$6,currency=$7,quantity=$8,quantity_unit=$9,pricing_mode=$10,unit_price=$11,total_amount=$12,tax_basis=$13,tax_rate=$14,price_basis=$15,trade_term=$16,payment_days=$17,execution_start_date=$18,execution_end_date=$19,signed_date=$20,effective_date=$21,expiry_date=$22,status='draft' where contract_id=$1 and revision_number=$2", [id, row.current_revision, contractNumber, ...values, signedDate, effectiveDate, expiryDate])
         const revisionId = currentContract.revisions.find(revision => revision.revisionNumber === row.current_revision)?.id
         if (!revisionId) throw new HttpError(409, '合同当前修订不存在')
         assertFolioReferenceSources(input.folioReferences, [{ sourceTable: 'own_entities', sourceRecordId: commercial.ownEntityId }, { sourceTable: 'parties', sourceRecordId: commercial.partyId }, ...productIds.map(sourceRecordId => ({ sourceTable: 'products' as const, sourceRecordId }))])
@@ -413,12 +427,13 @@ export async function repo_updateDraftLegalContract(this: PostgresRicherBusiness
           }
           const resolvedOwn = await resolveFolioRecordId(client, 'own_entities', commercial.ownEntityId)
           const resolvedParty = await resolveFolioRecordId(client, 'parties', commercial.partyId)
-          const resolvedGroup = await resolveFolioRecordId(client, 'customer_groups', deal.customerGroupId)
+          const resolvedGroup = await resolveFolioRecordId(client, 'customer_groups', deal?.customerGroupId ?? null)
           await upsertFolioContractFromRicher(client, {
             folioContractId: currentContract.folioContractId,
             direction: row.direction,
-            contractStructure: row.contract_structure,
-            title: contractNumber,
+            contractStructure: nextStructure,
+            documentNature: nextDocumentNature,
+            title: nextTitle || contractNumber,
             originalContractNumber: contractNumber === currentContract.folioCode ? null : contractNumber,
             ownEntityId: resolvedOwn ?? '',
             counterpartyEntityId: resolvedParty ?? '',
@@ -460,9 +475,9 @@ export async function repo_reviseLegalContract(this: PostgresRicherBusinessRepos
       const expiryDate = input.expiryDate === undefined ? currentContract.expiryDate : validDate(input.expiryDate, '到期日期')
       if (effectiveDate && expiryDate && expiryDate < effectiveDate) throw new HttpError(400, '到期日期不能早于生效日期')
       const commercial = await this.contractCommercial(client, input, row.direction, currentContract)
-      const deal = (await loadDeals(client, actor, currentContract.dealId))[0]!
+      const deal = currentContract.dealId ? (await loadDeals(client, actor, currentContract.dealId))[0] ?? null : null
       const productIds = await this.contractProductIds(client, input.productIds, deal, currentContract)
-      if (row.direction === 'sale' && !deal.customerGroupId) throw new HttpError(409, '历史业务必须先补绑客户集团，才能修订销售合同')
+      if (deal && row.direction === 'sale' && !deal.customerGroupId) throw new HttpError(409, '历史业务必须先补绑客户集团，才能修订销售合同')
       const comparable = (value: typeof commercial | LegalContract) =>
         JSON.stringify({
           ownEntityId: value.ownEntityId,
@@ -537,12 +552,12 @@ export async function repo_reviseLegalContract(this: PostgresRicherBusinessRepos
         }
         const resolvedOwn = await resolveFolioRecordId(client, 'own_entities', commercial.ownEntityId)
         const resolvedParty = await resolveFolioRecordId(client, 'parties', commercial.partyId)
-        const resolvedGroup = await resolveFolioRecordId(client, 'customer_groups', deal.customerGroupId)
+        const resolvedGroup = await resolveFolioRecordId(client, 'customer_groups', deal?.customerGroupId ?? null)
         await upsertFolioContractFromRicher(client, {
           folioContractId: currentContract.folioContractId,
           direction: row.direction,
           contractStructure: row.contract_structure,
-          title: contractNumber,
+          title: currentContract.title || contractNumber,
           originalContractNumber: contractNumber === currentContract.folioCode ? null : contractNumber,
           ownEntityId: resolvedOwn ?? '',
           counterpartyEntityId: resolvedParty ?? '',
@@ -577,13 +592,16 @@ export async function repo_activateLegalContract(this: PostgresRicherBusinessRep
     return withTransaction(this.pool, async client => {
       const visibleContract = (await loadContracts(client, actor, id))[0]
       if (!visibleContract) throw new HttpError(404, '法律合同不存在')
-      const dealParams = actor.role === 'sales' ? [visibleContract.dealId, visibleOwnerAuthUserIds(actor)] : [visibleContract.dealId]
-      const deal = (await client.query<{ customer_group_id: string | null; customer_party_id: string | null; status: TradeDeal['status'] }>(`select td.customer_group_id,td.customer_party_id,td.status from trade_deals td where td.id=$1${visibleSql(actor)} for update`, dealParams)).rows[0]
-      if (!deal) throw new HttpError(404, '法律合同不存在')
+      let deal: { customer_group_id: string | null; customer_party_id: string | null; status: TradeDeal['status'] } | null = null
+      if (visibleContract.dealId) {
+        const dealParams = actor.role === 'sales' ? [visibleContract.dealId, visibleOwnerAuthUserIds(actor)] : [visibleContract.dealId]
+        deal = (await client.query<{ customer_group_id: string | null; customer_party_id: string | null; status: TradeDeal['status'] }>(`select td.customer_group_id,td.customer_party_id,td.status from trade_deals td where td.id=$1${visibleSql(actor)} for update`, dealParams)).rows[0] ?? null
+        if (!deal) throw new HttpError(404, '法律合同不存在')
+      }
       const row = (await client.query<ContractRow>('select * from legal_contracts where id=$1 for update', [id])).rows[0]!
       if (row.status !== 'draft' && row.status !== 'archived') throw new HttpError(409, '只有草稿或已停用合同可以启用')
-      if (deal.status !== 'active') throw new HttpError(409, '已归档业务不能启用合同')
-      if (row.direction === 'sale' && !deal.customer_group_id) throw new HttpError(409, '历史业务必须先补绑客户集团，才能启用销售合同')
+      if (deal && deal.status !== 'active') throw new HttpError(409, '已归档业务不能启用合同')
+      if (deal && row.direction === 'sale' && !deal.customer_group_id) throw new HttpError(409, '历史业务必须先补绑客户集团，才能启用销售合同')
       if (row.direction === 'sale') await this.requirePartyRole(client, row.party_id, 'customer')
       const commercialTermsComplete = Boolean(row.currency && row.quantity && row.quantity_unit && (row.pricing_mode === 'unit_price' ? row.unit_price !== null : row.total_amount !== null) && row.tax_basis && row.tax_rate !== null && row.price_basis && row.payment_days !== null && row.execution_start_date && row.execution_end_date)
       if (row.contract_structure === 'complete' && !commercialTermsComplete) throw new HttpError(409, '完整合同商业条款尚未完整，不能完成录入')
@@ -607,10 +625,11 @@ export async function repo_activateLegalContract(this: PostgresRicherBusinessRep
 export async function repo_deactivateLegalContract(this: PostgresRicherBusinessRepository, id: string, actor: RicherActor) {
     return withTransaction(this.pool, async client => {
       const params = actor.role === 'sales' ? [id, visibleOwnerAuthUserIds(actor)] : [id]
-      const contract = (await client.query<{ status: LegalContract['status']; deal_status: TradeDeal['status'] }>(`select lc.status,td.status deal_status from legal_contracts lc join trade_deals td on td.id=lc.deal_id where lc.id=$1${visibleSql(actor)} for update of lc,td`, params)).rows[0]
+      const ownerWhere = actor.role === 'sales' ? ' and coalesce(td.owner_auth_user_id, lc.owner_auth_user_id)=any($2::text[])' : ''
+      const contract = (await client.query<{ status: LegalContract['status']; deal_status: TradeDeal['status'] | null }>(`select lc.status,td.status deal_status from legal_contracts lc left join trade_deals td on td.id=lc.deal_id where lc.id=$1${ownerWhere} for update of lc`, params)).rows[0]
       if (!contract) throw new HttpError(404, '法律合同不存在')
       if (contract.status !== 'effective') throw new HttpError(409, '只有生效中的合同可以停用')
-      if (contract.deal_status !== 'active') throw new HttpError(409, '已归档业务不能停用合同')
+      if (contract.deal_status && contract.deal_status !== 'active') throw new HttpError(409, '已归档业务不能停用合同')
       await client.query("update legal_contracts set status='archived',updated_at=now() where id=$1", [id])
       await audit(client, actor, 'legal_contract.deactivated', 'legal_contract', id)
       return (await loadContracts(client, actor, id))[0]!
@@ -643,7 +662,7 @@ export async function repo_createContractLegalEvent(this: PostgresRicherBusiness
       if (!contract) throw new HttpError(404, '法律合同不存在')
       const row = (await client.query<ContractRow>('select * from legal_contracts where id=$1 for update', [contractId])).rows[0]!
       if (row.status === 'draft') throw new HttpError(409, '合同录入完成后才能登记终止或解约')
-      if (!(await client.query("select 1 from trade_deals where id=$1 and status='active' for update", [row.deal_id])).rowCount) throw new HttpError(409, '已归档业务不能登记合同法律事件')
+      if (row.deal_id && !(await client.query("select 1 from trade_deals where id=$1 and status='active' for update", [row.deal_id])).rowCount) throw new HttpError(409, '已归档业务不能登记合同法律事件')
       if (input.eventType !== 'termination' && input.eventType !== 'rescission') throw new HttpError(400, '法律事件类型无效')
       const lastExecutableDate = validDate(input.lastExecutableDate, '最后可执行日期')
       if (row.effective_date && lastExecutableDate < row.effective_date) throw new HttpError(400, '最后可执行日期不能早于合同生效日期')
@@ -689,9 +708,10 @@ export async function repo_createContractAmountItem(this: PostgresRicherBusiness
 export async function repo_deleteLegalContract(this: PostgresRicherBusinessRepository, id: string, actor: RicherActor) {
     return withTransaction(this.pool, async client => {
       const params = actor.role === 'sales' ? [id, visibleOwnerAuthUserIds(actor)] : [id]
-      const contract = (await client.query<{ status: LegalContract['status']; deal_status: TradeDeal['status'] }>(`select lc.status,td.status deal_status from legal_contracts lc join trade_deals td on td.id=lc.deal_id where lc.id=$1${visibleSql(actor)} for update of lc,td`, params)).rows[0]
+      const ownerWhere = actor.role === 'sales' ? ' and coalesce(td.owner_auth_user_id, lc.owner_auth_user_id)=any($2::text[])' : ''
+      const contract = (await client.query<{ status: LegalContract['status']; deal_status: TradeDeal['status'] | null }>(`select lc.status,td.status deal_status from legal_contracts lc left join trade_deals td on td.id=lc.deal_id where lc.id=$1${ownerWhere} for update of lc`, params)).rows[0]
       if (!contract) throw new HttpError(404, '法律合同不存在')
-      if (contract.deal_status !== 'active') throw new HttpError(409, '已归档业务中的合同不能删除；请先恢复业务')
+      if (contract.deal_status && contract.deal_status !== 'active') throw new HttpError(409, '已归档业务中的合同不能删除；请先恢复业务')
       if (!['draft', 'effective', 'archived'].includes(contract.status)) throw new HttpError(409, '终止或解约合同属于法律历史，不能删除')
       const links = (await client.query<{ id: string }>('select id from contract_links where purchase_contract_id=$1 or sale_contract_id=$1 order by id for update', [id])).rows
       const linkIds = links.map((link) => link.id)
@@ -762,8 +782,8 @@ export async function repo_upsertContractLines(
   return withTransaction(this.pool, async client => {
     const current = (await loadContracts(client, actor, contractId))[0]
     if (!current) throw new HttpError(404, '法律合同不存在')
-    const deal = (await loadDeals(client, actor, current.dealId))[0]!
-    if (deal.status !== 'active') throw new HttpError(409, '已归档业务项目不能维护合同价格明细')
+    const deal = current.dealId ? (await loadDeals(client, actor, current.dealId))[0] ?? null : null
+    if (deal && deal.status !== 'active') throw new HttpError(409, '已归档业务项目不能维护合同价格明细')
     if (current.status === 'archived' || current.status === 'terminated') throw new HttpError(409, '已终止或归档合同不能维护价格明细')
     if (!lines.length) throw new HttpError(400, '请至少提供一条产品与价格明细')
     const mode = options.mode ?? 'quote_update'

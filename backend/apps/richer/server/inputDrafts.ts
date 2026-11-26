@@ -103,7 +103,7 @@ const common = { workflowKind: text(60), notes: text(5_000), primaryAttachmentId
 const commercial = {
   ownEntityId: id(), partyId: id(), contractPartyId: id(), customerTitleId: id(), currency: text(10),
   quantity: text(80), quantityUnit: text(40), pricingMode: text(40), unitPrice: text(80), totalAmount: text(80),
-  taxBasis: text(40), taxRate: text(80), priceBasis: text(40), paymentDays: text(20),
+  taxBasis: text(40), taxRate: text(80), priceBasis: text(40), tradeTerm: text(20), paymentDays: text(20),
   executionStartDate: text(20), executionEndDate: text(20), directCostsText: text(10_000), directCosts,
 }
 
@@ -113,7 +113,7 @@ export const inputDraftFieldRules: Record<InputDraftFormKind, Record<string, Fie
     embeddedMasterData,
   },
   legal_contract: {
-    ...common, ...commercial, dealId: id(), name: text(200), customerGroupId: id(), folioContractId: id(), contractDealMode: text(20), businessPortfolioId: id(), ownerAuthUserId: id(), productIds: ids(50), contractLines, direction: text(20), contractDirection: text(20),
+    ...common, ...commercial, dealId: id(), name: text(200), contractTitle: text(200), documentNature: text(40), customerGroupId: id(), folioContractId: id(), contractDealMode: text(20), businessPortfolioId: id(), ownerAuthUserId: id(), productIds: ids(50), contractLines, direction: text(20), contractDirection: text(20),
     contractStructure: text(40), contractNumber: text(120), signedDate: text(20), effectiveDate: text(20), expiryDate: text(20),
     commercialTermsMode: text(40), amendmentType: text(40), revisionDocumentKind: text(40), replacesDocumentId: id(), changeReason: text(500),
     recognitionDocumentType: text(40), recognizedFields, recognitionAppliedFields: ids(100), embeddedMasterData,

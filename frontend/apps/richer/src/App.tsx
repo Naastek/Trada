@@ -53,7 +53,10 @@ function completedDraftDestination(draft: InputDraft, boot: Bootstrap): Complete
     return deal ? { kind: "business" as const, deal, tab, label } : null;
   };
   if (completedResourceType === "trade_deal") return business(completedResourceId, "overview", "业务记录");
-  if (completedResourceType === "legal_contract") return business(boot.legalContracts.find((row) => row.id === completedResourceId)?.dealId, "contracts", "合同记录");
+  if (completedResourceType === "legal_contract") {
+    const contract = boot.legalContracts.find((row) => row.id === completedResourceId);
+    return business(contract?.dealId, "contracts", "合同记录") ?? (contract ? { kind: "globalLedger", tab: "contracts", label: "合同记录" } : null);
+  }
   if (completedResourceType === "execution_basis") {
     const contract = boot.legalContracts.find((row) => row.executionBases?.some((basis) => basis.id === completedResourceId));
     return business(contract?.dealId, "contracts", "执行依据");
@@ -90,7 +93,7 @@ const NAV: Array<{
   { view: "folioCounterparties", label: "往来主体", icon: BookUser, group: "Folio" },
   { view: "folioOwnEntities", label: "我方主体", icon: Building2, group: "Folio" },
   { view: "folioProducts", label: "产品", icon: Package, group: "Folio" },
-  { view: "folioContracts", label: "合同原档", icon: ScrollText, group: "Folio" },
+  { view: "folioContracts", label: "合同", icon: ScrollText, group: "Folio" },
   { view: "access", label: "权限与审计", icon: ShieldCheck, group: "系统管理", gated: "audit" },
   { view: "settings", label: "系统设置", icon: Settings, group: "系统管理", gated: "systemSettings" },
 ];
@@ -385,11 +388,11 @@ export default function App() {
       if (matched) {
         setFolioContractRecordId(matched.id);
       } else {
-        notify(`未在共同资料中找到合同原档 ${code}`, "error");
+        notify(`未在共同资料中找到合同 ${code}`, "error");
       }
     } catch (cause) {
       if (folioContractLookupSeq.current !== seq) return;
-      notify(errorMessage(cause, `无法打开合同原档 ${code}`), "error");
+      notify(errorMessage(cause, `无法打开合同 ${code}`), "error");
     }
   }, []);
   useEffect(() => {

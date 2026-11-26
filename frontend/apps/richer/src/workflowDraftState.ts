@@ -42,9 +42,11 @@ export function workflowDraftFields(input: {
   const hasPricedLine = Boolean(input.contractLines?.some((line) =>
     line.pricingMode === 'total_amount' ? Boolean(line.totalAmount?.trim()) : Boolean(line.unitPrice?.trim()),
   ))
-  const derivedStructure = input.contractLines
-    ? (hasPricedLine ? 'complete' : 'framework')
-    : (input.form.commercialTermsMode === 'framework' ? 'framework' : 'complete')
+  const derivedStructure = input.form.documentNature === 'framework'
+    ? 'framework'
+    : input.contractLines
+      ? (hasPricedLine ? 'complete' : 'framework')
+      : (input.form.commercialTermsMode === 'framework' ? 'framework' : 'complete')
   const values: Record<string, unknown> = {
     ...input.form,
     workflowKind: input.selection.kind === 'contractFile' && input.selection.document ? 'contractRevision' : input.selection.kind,

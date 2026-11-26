@@ -110,7 +110,7 @@ export function InputDraftSaveStatus({ state, savedAt, error, pendingAttachmentC
 }) {
   if (state === 'loading') return <p className="richer-input-draft-status" aria-live="polite">正在恢复已保存草稿...</p>
   if (state === 'saving') return <p className="richer-input-draft-status" aria-live="polite">正在保存字段...</p>
-  if (state === 'unsynced') return <p className="richer-input-draft-status richer-input-draft-status--pending" role="status">字段尚未同步。</p>
+  if (state === 'unsynced') return null
   if (state === 'conflict') return <p className="richer-input-draft-status richer-input-draft-status--error" role="alert">草稿版本发生冲突，请重新加载后比较修改。</p>
   if (state === 'failed') return <p className="richer-input-draft-status richer-input-draft-status--error" role="alert">{error ?? '字段保存失败，请重试。'}</p>
   if (state === 'saved') return <p className="richer-input-draft-status" aria-live="polite">字段已保存{savedAt ? `：${formatEditedAt(savedAt)}` : ''}{pendingAttachmentCount ? `，另有 ${pendingAttachmentCount} 个附件未完成。` : ''}</p>

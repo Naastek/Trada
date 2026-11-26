@@ -129,7 +129,7 @@ describe('Richer 4-menu restructure, single-layer 业务项目, and attachment-e
     fireEvent.click(screen.getByRole('button', { name: 'PO-001' }))
     const dialog = await screen.findByRole('dialog', { name: '采购合同 PO-001' })
     expect(within(dialog).getByRole('button', { name: '录报价 / 调价' })).toBeInTheDocument()
-    expect(within(dialog).getByRole('button', { name: '查看合同原档' })).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: '查看 Folio 合同' })).toBeInTheDocument()
     expect(within(dialog).getByRole('button', { name: '进入所属项目' })).toBeInTheDocument()
     fireEvent.click(within(dialog).getByRole('button', { name: '关闭' }))
 
@@ -219,7 +219,7 @@ describe('Richer 4-menu restructure, single-layer 业务项目, and attachment-e
 
     // Upload PDF BEFORE selecting any business project -> on-demand AI recognition opens in popover
     const pdf = new File([new Uint8Array([0x25, 0x50, 0x44, 0x46])], 'no-deal-first.pdf', { type: 'application/pdf' })
-    fireEvent.change(screen.getByLabelText('上传附件'), { target: { files: [pdf] } })
+    fireEvent.change(screen.getByLabelText('上传合同附件'), { target: { files: [pdf] } })
     await waitFor(() => expect(screen.getByRole('button', { name: 'AI 识别上传文件' })).toBeEnabled())
     fireEvent.click(screen.getByRole('button', { name: 'AI 识别上传文件' }))
     await waitFor(() => expect(fetch).toHaveBeenCalledWith(`${API}/contract-recognitions`, expect.objectContaining({ method: 'POST' })))
@@ -272,17 +272,23 @@ describe('Richer 4-menu restructure, single-layer 业务项目, and attachment-e
     expect(screen.queryByText(/尚未添加附件/)).not.toBeInTheDocument()
     expect(screen.queryByText(/视觉输入/)).not.toBeInTheDocument()
     expect(screen.queryByText(/对照原件填写/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('tab', { name: '登记合同' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '登记合同电子档' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^草稿/ })).toBeInTheDocument()
+    expect(screen.queryByLabelText('合同编号')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('合同名称')).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: '选择合同类型' })).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: '选择贸易术语' })).toBeInTheDocument()
     // Per-product line fields are rendered directly
     expect(screen.getByLabelText('数量')).toBeInTheDocument()
     expect(screen.getByLabelText('单价')).toBeInTheDocument()
     expect(screen.getByRole('combobox', { name: '选择增值税率' })).toBeInTheDocument()
-    // Attachment roles exclude 订单 and 对账单
-    fireEvent.click(screen.getByRole('combobox', { name: '附件类型' }))
-    expect(screen.getByRole('option', { name: '主合同' })).toBeInTheDocument()
-    expect(screen.getByRole('option', { name: '报价单' })).toBeInTheDocument()
+    // Contract nature moved into form fields aligned with Folio
+    fireEvent.click(screen.getByRole('combobox', { name: '选择合同种类' }))
+    expect(screen.getByRole('option', { name: '正式合同' })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: '框架合同' })).toBeInTheDocument()
     expect(screen.getByRole('option', { name: '补充协议' })).toBeInTheDocument()
-    expect(screen.getByRole('option', { name: '补充材料' })).toBeInTheDocument()
-    expect(screen.queryByRole('option', { name: '订单' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('option', { name: '对账单' })).not.toBeInTheDocument()
+    expect(screen.getByRole('option', { name: '报价单' })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: '其他' })).toBeInTheDocument()
   })
 })
