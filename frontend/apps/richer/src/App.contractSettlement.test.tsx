@@ -1,8 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ToastProvider } from '@trada/ui/toast'
 import App from './App'
-import { RICHER_TOAST_EVENT } from './toast'
 import { API, createRicherFixtures, setViewport, confirmGuidedDelete, json, selectContractBusiness, navButton, openBusinessLedger, openContractEntry, openGlobalLedger, openContractActions, uploadContractForRecognition } from './appTestFixtures'
 
 type RicherFixtures = ReturnType<typeof createRicherFixtures>
@@ -11,7 +9,6 @@ let deal: RicherFixtures['deal']
 let execution: RicherFixtures['execution']
 let legalContract: RicherFixtures['legalContract']
 let saleContract: RicherFixtures['saleContract']
-let purchaseBasis: RicherFixtures['purchaseBasis']
 let effectivePurchaseContract: RicherFixtures['effectivePurchaseContract']
 let effectiveSaleContract: RicherFixtures['effectiveSaleContract']
 let reportingSummary: RicherFixtures['reportingSummary']
@@ -26,7 +23,6 @@ beforeEach(() => {
   execution = fixtures.execution
   legalContract = fixtures.legalContract
   saleContract = fixtures.saleContract
-  purchaseBasis = fixtures.purchaseBasis
   effectivePurchaseContract = fixtures.effectivePurchaseContract
   effectiveSaleContract = fixtures.effectiveSaleContract
   reportingSummary = fixtures.reportingSummary
@@ -106,13 +102,14 @@ describe('Richer management accounting workspace', () => {
     await screen.findByRole('table', { name: '合同管理' })
     const menu = openContractActions()
     expect(within(menu).getByRole('menuitem', { name: '编辑正式合同' })).toBeInTheDocument()
-    expect(within(menu).getByRole('menuitem', { name: '新增独立执行依据' })).toBeInTheDocument()
-    expect(within(menu).getByRole('menuitem', { name: '从指定日期调整价格' })).toBeInTheDocument()
+    expect(within(menu).queryByRole('menuitem', { name: '新增独立执行依据' })).not.toBeInTheDocument()
+    expect(within(menu).queryByRole('menuitem', { name: '从指定日期调整价格' })).not.toBeInTheDocument()
     expect(within(menu).getByRole('menuitem', { name: '登记终止 / 解约' })).toBeInTheDocument()
-    expect(within(menu).getByRole('menuitem', { name: '登记合同额外金额' })).toBeInTheDocument()
+    expect(within(menu).queryByRole('menuitem', { name: '登记合同额外金额' })).not.toBeInTheDocument()
+    expect(within(menu).queryByRole('menuitem', { name: '建立背靠背关系' })).not.toBeInTheDocument()
     fireEvent.click(within(menu).getByRole('menuitem', { name: '归档合同' }))
     const confirmDialog = await screen.findByRole('dialog', { name: '确认归档合同' })
-    expect(within(confirmDialog).getByText(/合同、修订、订单和对账历史会完整保留/)).toBeInTheDocument()
+    expect(within(confirmDialog).getByText(/合同、修订、报价行和附件历史会完整保留/)).toBeInTheDocument()
     fireEvent.click(within(confirmDialog).getByRole('button', { name: '确认归档' }))
     await waitFor(() => expect(archiveFetch).toHaveBeenCalledWith(`${API}/legal-contracts/${effective.id}/deactivate`, expect.objectContaining({ method: 'POST' })))
     await waitFor(() => expect(archiveFetch.mock.calls.filter(([input, init]) => String(input) === `${API}/legal-contracts` && !init?.method)).toHaveLength(2))
@@ -134,36 +131,11 @@ describe('Richer management accounting workspace', () => {
     fireEvent.click(within(restoreDialog).getByRole('button', { name: '确认恢复' }))
     await waitFor(() => expect(restoreFetch).toHaveBeenCalledWith(`${API}/legal-contracts/${effective.id}/activate`, expect.objectContaining({ method: 'POST' })))
   })
-  it('creates an explicit back-to-back relationship from the contract ledger', async () => {
-    const fetch = mockApi({
-      [`${API}/legal-contracts`]: { legalContracts: [legalContract, saleContract] },
-      [`POST ${API}/contract-links`]: { contractLink: { id: 'cl-1', dealId: deal.id, purchaseContractId: legalContract.id, saleContractId: saleContract.id, createdByAuthUserId: actor.authUserId, createdAt: '2026-08-20T00:00:00Z' } },
-    })
-    render(<App />)
-    await screen.findByText('经营透视摘要')
-    openGlobalLedger()
-    const menu = openContractActions()
-    fireEvent.click(within(menu).getByRole('menuitem', { name: '建立背靠背关系' }))
-    expect(await screen.findByRole('heading', { name: '建立背靠背关系' })).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('combobox', { name: '选择关联销售合同' }))
-    fireEvent.click(screen.getByRole('option', { name: /SO-001/ }))
-    fireEvent.click(screen.getByRole('button', { name: '保存' }))
-    await waitFor(() => expect(fetch).toHaveBeenCalledWith(`${API}/contract-links`, expect.objectContaining({
-      method: 'POST',
-      body: JSON.stringify({ purchaseContractId: legalContract.id, saleContractId: saleContract.id }),
-    })))
-  })
-  it('groups the contract ledger by customer, product, own entity, or many-to-many back-to-back relationships', async () => {
+  it('groups the contract ledger by customer, product, or own entity without legacy back-to-back grouping', async () => {
     const purchaseTwo = { ...legalContract, id: 'lc-purchase-2', contractNumber: 'PO-002', revisions: [{ ...legalContract.revisions[0], id: 'lcr-purchase-2', contractId: 'lc-purchase-2', contractNumber: 'PO-002' }] }
     const saleTwo = { ...saleContract, id: 'lc-sale-2', contractNumber: 'SO-002', revisions: [{ ...saleContract.revisions[0], id: 'lcr-sale-2', contractId: 'lc-sale-2', contractNumber: 'SO-002' }] }
-    const links = [
-      { id: 'cl-1', dealId: deal.id, purchaseContractId: legalContract.id, saleContractId: saleContract.id, createdByAuthUserId: actor.authUserId, createdAt: '' },
-      { id: 'cl-2', dealId: deal.id, purchaseContractId: purchaseTwo.id, saleContractId: saleContract.id, createdByAuthUserId: actor.authUserId, createdAt: '' },
-      { id: 'cl-3', dealId: deal.id, purchaseContractId: legalContract.id, saleContractId: saleTwo.id, createdByAuthUserId: actor.authUserId, createdAt: '' },
-    ]
     mockApi({
       [`${API}/legal-contracts`]: { legalContracts: [legalContract, purchaseTwo, saleContract, saleTwo] },
-      [`${API}/contract-links`]: { contractLinks: links },
     })
     render(<App />)
     await screen.findByText('经营透视摘要')
@@ -172,75 +144,16 @@ describe('Richer management accounting workspace', () => {
     expect(screen.getByRole('table', { name: '合同管理' })).toBeInTheDocument()
 
     const groupSelect = screen.getByRole('combobox', { name: '选择分组方式' })
-    fireEvent.click(groupSelect); fireEvent.click(screen.getByRole('option', { name: '按客户分组' }))
+    fireEvent.click(groupSelect)
+    expect(screen.queryByRole('option', { name: '按背靠背关系分组' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('option', { name: '按客户分组' }))
     expect(screen.getByRole('button', { name: '收起广州往来集团分组' })).toHaveTextContent('4 份合同')
     fireEvent.click(groupSelect); fireEvent.click(screen.getByRole('option', { name: '按产品分组' }))
     expect(screen.getByRole('button', { name: '收起标准铜精矿 Cu 25%分组' })).toHaveTextContent('4 份合同')
     fireEvent.click(groupSelect); fireEvent.click(screen.getByRole('option', { name: '按我方主体分组' }))
     expect(screen.getByRole('button', { name: '收起上海自营分组' })).toHaveTextContent('4 份合同')
-    fireEvent.click(groupSelect); fireEvent.click(screen.getByRole('option', { name: '按背靠背关系分组' }))
-
-    const table = screen.getByRole('table', { name: '合同管理' })
-    expect(screen.getByRole('button', { name: '收起PO-001 ↔ SO-001分组' })).toHaveTextContent('2 份合同')
-    expect(screen.getByRole('button', { name: '收起PO-002 ↔ SO-001分组' })).toHaveTextContent('2 份合同')
-    expect(screen.getByRole('button', { name: '收起PO-001 ↔ SO-002分组' })).toHaveTextContent('2 份合同')
-    expect(within(table).getAllByRole('row', { name: '打开合同 PO-001 操作' })).toHaveLength(2)
-    expect(within(table).getAllByRole('row', { name: '打开合同 SO-001 操作' })).toHaveLength(2)
-
-    fireEvent.click(screen.getByRole('button', { name: '收起PO-001 ↔ SO-001分组' }))
-    expect(screen.getByRole('button', { name: '展开PO-001 ↔ SO-001分组' })).toHaveAttribute('aria-expanded', 'false')
-    expect(within(table).getAllByRole('row', { name: '打开合同 PO-001 操作' })).toHaveLength(1)
-    expect(within(table).getAllByRole('row', { name: '打开合同 SO-001 操作' })).toHaveLength(1)
-  })
-  it('visualizes execution prices and keeps estimated other costs on the relationship ledger', async () => {
-    const link = { id: 'cl-calendar', dealId: deal.id, purchaseContractId: effectivePurchaseContract.id, saleContractId: effectiveSaleContract.id, createdByAuthUserId: actor.authUserId, createdAt: '2026-08-01T00:00:00Z' }
-    const calendarPurchaseContract = { ...effectivePurchaseContract, executionBases: [{ ...purchaseBasis, priceIntervals: [...purchaseBasis.priceIntervals, { ...purchaseBasis.priceIntervals[0], id: 'price-purchase-draft', unitPrice: '999.000000', entryStatus: 'draft' as const, changeReason: '待确认草稿价' }] }] }
-    const otherCost = { id: 'cost-1', contractLinkId: link.id, dealId: deal.id, purchaseContractId: effectivePurchaseContract.id, saleContractId: effectiveSaleContract.id, costType: 'freight' as const, label: '8 月干线运费', currency: 'CNY' as const, periodStart: '2026-08-01', periodEnd: '2026-08-31', expectedPaymentDate: '2026-09-10', notes: '', estimatedAmount: '28000.00', actualAmount: '0.00', offsetAmount: '0.00', effectiveAmount: '28000.00', varianceAmount: null, status: 'estimated' as const, entries: [{ id: 'entry-1', costItemId: 'cost-1', entryType: 'estimate' as const, amount: '28000.00', occurredOn: '2026-08-05', evidenceDocumentId: null, notes: '', createdByAuthUserId: actor.authUserId, createdAt: '2026-08-05T00:00:00Z' }], createdByAuthUserId: actor.authUserId, createdAt: '2026-08-05T00:00:00Z', updatedAt: '2026-08-05T00:00:00Z' }
-    const reconciledZeroCost = { ...otherCost, id: 'cost-zero', label: '免收短驳费', estimatedAmount: '500.00', actualAmount: '0.00', offsetAmount: '500.00', effectiveAmount: '0.00', varianceAmount: '-500.00', status: 'reconciled' as const, entries: [{ ...otherCost.entries[0], id: 'entry-zero-estimate', costItemId: 'cost-zero', amount: '500.00' }, { ...otherCost.entries[0], id: 'entry-zero-actual', costItemId: 'cost-zero', entryType: 'actual' as const, amount: '0.00', evidenceDocumentId: 'doc-zero' }, { ...otherCost.entries[0], id: 'entry-zero-offset', costItemId: 'cost-zero', entryType: 'offset' as const, amount: '500.00', evidenceDocumentId: 'doc-zero' }] }
-    mockApi({ [`${API}/legal-contracts`]: { legalContracts: [calendarPurchaseContract, effectiveSaleContract] }, [`${API}/contract-links`]: { contractLinks: [link] }, [`${API}/other-costs`]: { otherCosts: [otherCost, reconciledZeroCost] } })
-    render(<App />)
-    await screen.findByText('经营透视摘要')
-    openGlobalLedger()
-    await screen.findByRole('heading', { name: '合同列表', level: 2 })
-    fireEvent.click(within(screen.getByRole('table', { name: '合同管理' })).getAllByRole('button', { name: '进入项目' })[0]!)
-    fireEvent.click(screen.getByRole('button', { name: '价格时间轴' }))
-    expect(screen.getByRole('heading', { name: '标准铜精矿，PO-001 ↔ SO-001' })).toBeInTheDocument()
-    expect(screen.getByRole('region', { name: '合同执行价格时间轴' })).toBeInTheDocument()
-    expect(screen.queryByText('横轴为日期，色块表示价格生效区间，不表示订单进度或排期。')).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '价格时间轴说明' }))
-    expect(screen.getByRole('tooltip', { name: '价格时间轴说明' })).toHaveTextContent('横轴为日期，色块表示价格生效区间，不表示订单进度或排期。')
-    fireEvent.keyDown(document, { key: 'Escape' })
-    expect(screen.getByRole('complementary', { name: '所选价格区间详情' })).toHaveTextContent('PO-Q-001')
-    expect(screen.queryByText(/999\.00/)).not.toBeInTheDocument()
-    const costLedger = screen.getByRole('table', { name: '背靠背关系其他成本' })
-    expect(within(costLedger).getByText('8 月干线运费')).toBeInTheDocument()
-    expect(within(costLedger).getAllByText('¥28,000.00')).toHaveLength(2)
-    expect(within(costLedger).getByText('预估待对账')).toBeInTheDocument()
-    expect(within(within(costLedger).getByRole('row', { name: /免收短驳费/ })).getAllByText('¥0.00')).toHaveLength(2)
-    fireEvent.click(screen.getByRole('button', { name: '追加其他成本' }))
-    expect(screen.getByRole('dialog', { name: '记一笔归组费用' })).toHaveTextContent('费用归属当前背靠背关系，不写入采购或销售合同条款')
-    fireEvent.click(screen.getByRole('button', { name: '保存并离开' }))
-    fireEvent.click(screen.getByRole('button', { name: '登记实际并冲抵' }))
-    expect(screen.getByRole('dialog', { name: '登记实际成本并冲抵预估' })).toHaveTextContent('历史流水不会被覆盖')
-  })
-  it('lists orders that prevent removing a back-to-back relationship', async () => {
-    const link = { id: 'cl-used', dealId: deal.id, purchaseContractId: legalContract.id, saleContractId: saleContract.id, createdByAuthUserId: actor.authUserId, createdAt: '2026-08-20T00:00:00Z' }
-    const fetch = mockApi({
-      [`${API}/legal-contracts`]: { legalContracts: [legalContract, saleContract] },
-      [`${API}/contract-links`]: { contractLinks: [link] },
-      [`DELETE ${API}/contract-links/${link.id}`]: new Response(JSON.stringify({ message: '该背靠背关系已有订单执行记录，不能解除' }), { status: 409, headers: { 'content-type': 'application/json' } }),
-    })
-    render(<ToastProvider eventName={RICHER_TOAST_EVENT}><App /></ToastProvider>)
-    await screen.findByText('经营透视摘要')
-    openGlobalLedger()
-    const menu = openContractActions()
-    fireEvent.click(within(menu).getByRole('menuitem', { name: '解除关系' }))
-    const resolution = await screen.findByRole('dialog', { name: '删除前处理' })
-    expect(within(resolution).getByText(/EX-001/)).toBeInTheDocument()
-    expect(within(resolution).getByRole('button', { name: '解除当前背靠背关系' })).toBeDisabled()
-    expect(fetch.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(false)
-    fireEvent.click(within(resolution).getByRole('button', { name: '查看 / 编辑当前记录' }))
-    expect(new URLSearchParams(window.location.search).get('tab')).toBe('contracts')
+    fireEvent.click(screen.getByRole('button', { name: '收起上海自营分组' }))
+    expect(screen.getByRole('button', { name: '展开上海自营分组' })).toHaveAttribute('aria-expanded', 'false')
   })
   it('re-uploads and re-recognizes an existing contract before saving a new revision', async () => {
     const recognition = minimalRecognition('PO-001-RECOGNIZED')

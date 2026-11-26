@@ -241,9 +241,17 @@ export function useWorkflowModalState({
       setGroupContractSearch("");
       setGroupContractDirection("all");
       if (initIds.length > 0 && !next.customerGroupId) {
-        const firstContract = boot.legalContracts.find((c) => c.id === initIds[0]);
-        const partyGroup = firstContract ? boot.parties.find((p) => p.id === firstContract.partyId)?.customerGroupId : null;
-        if (partyGroup) next.customerGroupId = partyGroup;
+        const selectedContracts = initIds
+          .map((id) => boot.legalContracts.find((c) => c.id === id))
+          .filter((c): c is LegalContract => Boolean(c));
+        const ordered = [
+          ...selectedContracts.filter((c) => c.direction === "sale"),
+          ...selectedContracts.filter((c) => c.direction !== "sale"),
+        ];
+        const inferredGroup = ordered
+          .map((c) => boot.parties.find((p) => p.id === c.partyId)?.customerGroupId ?? (c.dealId ? boot.deals.find((d) => d.id === c.dealId)?.customerGroupId : null))
+          .find((groupId): groupId is string => Boolean(groupId));
+        if (inferredGroup) next.customerGroupId = inferredGroup;
       }
     } else if (selection.kind === "dealEdit" && selection.deal) {
       setSelectedGroupContractIds(boot.legalContracts.filter((c) => c.dealId === selection.deal!.id).map((c) => c.id));

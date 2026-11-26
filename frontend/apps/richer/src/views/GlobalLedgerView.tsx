@@ -4,7 +4,7 @@ import { Stack } from "@trada/ui/layout"
 import { Page } from "@trada/ui/surfaces"
 import { type Bootstrap, type TradeDeal } from "../api"
 import { type Selection } from "../workflowTypes"
-import { globalLedgerSummaryItems } from "../summaryItems"
+import { contractLedgerSummaryItems } from "../summaryItems"
 import { type GlobalLedgerTab, type ContractViewMode, type BusinessMapTab, type View } from "../workspaceModel"
 import { ContractsView } from "./ContractsView"
 
@@ -39,11 +39,7 @@ export function GlobalLedgerView({
     if (contractViewMode !== "ledger") onContractViewModeChange("ledger")
   }, [contractViewMode, onContractViewModeChange])
 
-  const summaryItems = globalLedgerSummaryItems(boot).filter(item =>
-    item.id === "contracts-needing-evidence"
-    || item.id === "scheduled-legal-events"
-    || item.id === "documents",
-  )
+  const summaryItems = contractLedgerSummaryItems(boot)
 
   return (
     <Page title="合同管理" action={actions}>

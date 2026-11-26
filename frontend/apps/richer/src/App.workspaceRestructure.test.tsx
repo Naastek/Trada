@@ -413,4 +413,155 @@ describe('Richer 4-menu restructure, single-layer 业务项目, and attachment-e
     fireEvent.click(within(dialog).getByRole('button', { name: '完成录入' }))
     await waitFor(() => expect(fetch).toHaveBeenCalledWith(`${API}/input-drafts/draft-1/submit`, expect.objectContaining({ method: 'POST' })))
   })
+
+  it('lands finance users directly on 收付款提醒 by default and omits legacy order/contribution panels in 经营透视', async () => {
+    const baseBootstrap = responses[`${API}/bootstrap`] as Record<string, unknown>
+    mockApi({
+      [`${API}/bootstrap`]: {
+        ...baseBootstrap,
+        actor: { authUserId: 'u-fin', username: 'finance', displayName: '财务甲', role: 'finance', isPlatformAdmin: false },
+      },
+      [`${API}/legal-contracts`]: { legalContracts: [effectivePurchaseContract, effectiveSaleContract] },
+    })
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { level: 1, name: '收付款提醒' })).toBeInTheDocument()
+    expect(within(screen.getByRole('navigation', { name: 'Richer 主导航' })).getByRole('button', { name: '收付款提醒' })).toHaveAttribute('aria-current', 'page')
+
+    // Switch to 经营透视 -> legacy order/contribution panels must not be rendered
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Richer 主导航' })).getByRole('button', { name: '经营透视' }))
+    await screen.findByText('经营透视摘要')
+    expect(screen.queryByText(/历史订单与核实利润口径/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('table', { name: '历史订单经营明细表' })).not.toBeInTheDocument()
+  })
+
+  it('supports multi-select batch grouping in 合同管理 for creating a new group and moving into an existing group', async () => {
+    const ungroupedPurchase = { ...effectivePurchaseContract, id: 'lc-ug-p', dealId: null, contractNumber: 'PO-UG-01' }
+    const ungroupedSale = { ...effectiveSaleContract, id: 'lc-ug-s', dealId: null, contractNumber: 'SO-UG-01' }
+    const fetch = mockApi({
+      [`${API}/legal-contracts`]: { legalContracts: [ungroupedPurchase, ungroupedSale] },
+      [`PATCH ${API}/legal-contracts/lc-ug-p/deal`]: { legalContract: { ...ungroupedPurchase, dealId: 'd-1' } },
+      [`PATCH ${API}/legal-contracts/lc-ug-s/deal`]: { legalContract: { ...ungroupedSale, dealId: 'd-1' } },
+    })
+    render(<App />)
+    await screen.findByText('经营透视摘要')
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Richer 主导航' })).getByRole('button', { name: '合同管理' }))
+
+    const table = await screen.findByRole('table', { name: '合同管理' })
+    fireEvent.click(within(table).getByRole('checkbox', { name: '勾选合同 PO-UG-01' }))
+    fireEvent.click(within(table).getByRole('checkbox', { name: '勾选合同 SO-UG-01' }))
+
+    const batchBar = await screen.findByRole('region', { name: '批量合同归组操作' })
+    expect(batchBar).toHaveTextContent('已选 2 份合同')
+    expect(batchBar).toHaveTextContent('采购 1 份 · 销售 1 份')
+
+    // Action 1: Create new contract group with pre-checked contracts and auto-inferred customer group
+    fireEvent.click(within(batchBar).getByRole('button', { name: '新建合同归组' }))
+    const dialog = await screen.findByRole('dialog', { name: '新建合同归组' })
+    expect(within(dialog).getByRole('combobox', { name: '选择往来集团' })).toHaveTextContent('广州往来集团')
+    expect(within(dialog).getByRole('checkbox', { name: /PO-UG-01/ })).toBeChecked()
+    expect(within(dialog).getByRole('checkbox', { name: /SO-UG-01/ })).toBeChecked()
+    fireEvent.click(within(dialog).getByRole('button', { name: '关闭弹窗' }))
+
+    // Action 2: Batch move into existing contract group
+    fireEvent.click(within(table).getByRole('checkbox', { name: '勾选合同 PO-UG-01' }))
+    fireEvent.click(within(table).getByRole('checkbox', { name: '勾选合同 SO-UG-01' }))
+    const moveBar = await screen.findByRole('region', { name: '批量合同归组操作' })
+    fireEvent.click(within(moveBar).getByRole('combobox', { name: '选择移入已有归组' }))
+    fireEvent.click(screen.getByRole('option', { name: /华南现货/ }))
+    fireEvent.click(within(moveBar).getByRole('button', { name: '确认移入' }))
+
+    await waitFor(() => {
+      expect(fetch).toHaveBeenCalledWith(`${API}/legal-contracts/lc-ug-p/deal`, expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ dealId: 'd-1' }) }))
+      expect(fetch).toHaveBeenCalledWith(`${API}/legal-contracts/lc-ug-s/deal`, expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ dealId: 'd-1' }) }))
+    })
+  })
+
+  it('splits per-product payment-term reminders by distinct due dates in 收付款提醒', async () => {
+    const splitContract = {
+      ...effectivePurchaseContract,
+      id: 'lc-split-terms',
+      contractNumber: 'PO-SPLIT-01',
+      paymentDays: null,
+      executionStartDate: '2026-08-01',
+      lines: [
+        {
+          id: 'line-1',
+          contractId: 'lc-split-terms',
+          productId: 'prod-1',
+          quantity: '10',
+          quantityUnit: '吨',
+          unitWeightKg: null,
+          pricingMode: 'unit_price' as const,
+          unitPrice: '100',
+          totalAmount: null,
+          taxRate: '13',
+          taxBasis: 'tax_inclusive' as const,
+          tradeTerm: null,
+          priceBasis: 'delivered' as const,
+          paymentDays: 30,
+          validFrom: null,
+          validTo: null,
+          sourceFileId: null,
+          changeReason: '',
+          sortOrder: 0,
+          createdAt: '',
+          updatedAt: '',
+        },
+        {
+          id: 'line-2',
+          contractId: 'lc-split-terms',
+          productId: 'prod-2',
+          quantity: '20',
+          quantityUnit: '吨',
+          unitWeightKg: null,
+          pricingMode: 'unit_price' as const,
+          unitPrice: '200',
+          totalAmount: null,
+          taxRate: '13',
+          taxBasis: 'tax_inclusive' as const,
+          tradeTerm: null,
+          priceBasis: 'delivered' as const,
+          paymentDays: 60,
+          validFrom: null,
+          validTo: null,
+          sourceFileId: null,
+          changeReason: '',
+          sortOrder: 1,
+          createdAt: '',
+          updatedAt: '',
+        },
+      ],
+    }
+    mockApi({
+      [`${API}/executions`]: { executions: [] },
+      [`${API}/legal-contracts`]: { legalContracts: [splitContract] },
+    })
+    render(<App />)
+    await screen.findByText('经营透视摘要')
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Richer 主导航' })).getByRole('button', { name: '收付款提醒' }))
+
+    const payableTable = await screen.findByRole('table', { name: '应付打款提醒表' })
+    expect(within(payableTable).getAllByText('PO-SPLIT-01')).toHaveLength(2)
+    expect(within(payableTable).getByText('2026-08-31')).toBeInTheDocument()
+    expect(within(payableTable).getByText('¥1,000.00')).toBeInTheDocument()
+    expect(within(payableTable).getByText('2026-09-30')).toBeInTheDocument()
+    expect(within(payableTable).getByText('¥4,000.00')).toBeInTheDocument()
+  })
+
+  it('keeps ContractDetails top actions focused without legacy 登记额外金额 button', async () => {
+    mockApi({ [`${API}/legal-contracts`]: { legalContracts: [effectivePurchaseContract] } })
+    render(<App />)
+    await screen.findByText('经营透视摘要')
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Richer 主导航' })).getByRole('button', { name: '合同管理' }))
+    fireEvent.click(within(await screen.findByRole('table', { name: '合同管理' })).getByRole('button', { name: 'PO-001' }))
+    const dialog = await screen.findByRole('dialog', { name: '采购合同 PO-001' })
+    expect(within(dialog).queryByRole('button', { name: '登记额外金额' })).not.toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: '修订合同' })).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: '录报价 / 调价' })).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: '记合同费用' })).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: '调整归组' })).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: '上传合同原件' })).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: '归档' })).toBeInTheDocument()
+  })
 })

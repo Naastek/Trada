@@ -418,16 +418,17 @@ describe('Richer management accounting workspace', () => {
       },
     })
   })
-  it('keeps a completed framework contract formal while showing that it has no execution basis', async () => {
+  it('keeps a completed framework contract formal while showing that it needs quote lines without legacy execution basis menu', async () => {
     const framework = { ...legalContract, contractStructure: 'framework' as const, contractNumber: 'PO-FRAMEWORK', currency: null, quantity: null, unitPrice: null, taxRate: null, paymentDays: null, priceBasis: null, status: 'effective' as const, entryStatus: 'completed' as const, executionStatus: 'no_basis' as const }
     const frameworkMain = { id: 'doc-framework-main', fileName: 'framework.pdf', mimeType: 'application/pdf', byteSize: 10, sha256: 'framework', storageKey: 'framework', linkedType: 'legal_contract', linkedId: framework.id, ownerAuthUserId: actor.authUserId, contractRevisionId: framework.revisions[0]!.id, rootDocumentId: 'doc-framework-main', version: 1, isCurrent: true, documentKind: 'main_contract', changeReason: '', createdAt: '2026-08-01T00:00:00Z' }
     const fetch = mockApi({ [`${API}/legal-contracts`]: { legalContracts: [framework] }, [`${API}/documents`]: { documents: [frameworkMain] }, [`POST ${API}/legal-contracts/${framework.id}/revisions`]: { legalContract: framework } }); render(<App />)
     await screen.findByText('经营透视摘要'); openGlobalLedger()
     expect(screen.getByText('框架合同')).toBeInTheDocument()
     expect(screen.getByText('待补报价')).toBeInTheDocument()
-    expect(screen.getByText('无执行依据')).toBeInTheDocument()
+    expect(screen.getByText('待补报价行')).toBeInTheDocument()
     openContractActions('PO-FRAMEWORK')
-    expect(screen.getByRole('menuitem', { name: '新增独立执行依据' })).toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: '新增独立执行依据' })).not.toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: '录报价 / 调价' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '停用合同' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('menuitem', { name: '更新正式合同文件' }))
     expect(screen.getByRole('dialog', { name: '更新正式合同文件' })).toBeInTheDocument()
@@ -451,7 +452,7 @@ describe('Richer management accounting workspace', () => {
     expect(emptyCell).toHaveAttribute('colspan', '9')
     expect(emptyCell).toHaveClass('trada-table-empty-state__cell')
     expect(emptyCell?.closest('tr')).toHaveClass('trada-table-empty-state')
-    expect(emptyCell?.querySelector('.trada-table-empty-state__content')).toHaveTextContent('新增采购或销售合同后，可建立背靠背关系。')
+    expect(emptyCell?.querySelector('.trada-table-empty-state__content')).toHaveTextContent('前往「合同录入」登记采购或销售合同，勾选后即可一键归组。')
   })
   it('omits the redundant contract action column and opens actions from the row', async () => {
     mockApi(); render(<App />)

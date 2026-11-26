@@ -178,7 +178,9 @@ function roleSummary(actor: Bootstrap['actor']) {
 }
 
 function defaultViewForRole(role: Bootstrap["actor"]["role"]): View {
-  return role === "sales" ? "entry" : "analysis";
+  if (role === "sales") return "entry";
+  if (role === "finance") return "finance";
+  return "analysis";
 }
 
 function allowed(boot: Bootstrap, item: (typeof NAV)[number]) {
@@ -654,7 +656,7 @@ export default function App() {
         boot={boot} contract={boot.legalContracts.find(item => item.id === selection.contract?.id) ?? selection.contract} revisionId={selection.contractRevisionId} priceIntervalId={selection.contractPriceIntervalId}
         onClose={closeWorkflow} onOpen={openWorkflow} onReload={load} onGoToBusiness={deal => { closeWorkflow(); navigateToBusinessDeal(deal, "contracts"); }} onOpenFolioContract={(target) => { closeWorkflow(); void openFolioContract(target); }}
       /> : selection.kind ? <WorkflowModal
-        key={`${selection.kind}:${selection.inputDraftId ?? "new"}:${selection.contractDirection ?? ""}:${selection.contract?.id ?? selection.deal?.id ?? selection.period?.id ?? selection.otherCost?.id ?? ""}`}
+        key={`${selection.kind}:${selection.inputDraftId ?? "new"}:${selection.contractDirection ?? ""}:${selection.contract?.id ?? selection.deal?.id ?? selection.period?.id ?? selection.otherCost?.id ?? ""}:${selection.initialContractIds?.join(",") ?? ""}`}
         boot={boot}
         selection={selection}
         onClose={closeWorkflow}

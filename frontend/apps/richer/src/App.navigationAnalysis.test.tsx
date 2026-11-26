@@ -86,24 +86,24 @@ describe('Richer management accounting workspace', () => {
     expect(await screen.findByRole('table', { name: '合同归组列表' })).toBeInTheDocument()
   })
 
-  it('uses responsive contract cards and a single primary action in a narrow selected business project', async () => {
+  it('shows the unified contract table and a single add-contract action in a narrow selected contract group', async () => {
     setViewport(390)
     window.history.replaceState({}, '', '/trada/richer/?view=business&deal=d-1&tab=contracts')
     mockApi()
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '当前业务合同', level: 2 })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '当前归组合同', level: 2 })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '返回合同归组' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '新增合同' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '打开合同 PO-001 操作' })).toBeInTheDocument()
-    expect(screen.queryByRole('table', { name: '当前业务合同' })).not.toBeInTheDocument()
+    expect(screen.getByRole('row', { name: '打开合同 PO-001 操作' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '价格时间轴' })).not.toBeInTheDocument()
   })
 
   it('restores a selected business project from URL and preserves hash while switching tabs', async () => {
     window.history.replaceState({}, '', '/trada/richer/?view=business&deal=d-1&tab=contracts#map')
     mockApi()
     render(<App />)
-    expect(await screen.findByRole('heading', { name: '当前业务合同', level: 2 })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '当前归组合同', level: 2 })).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: /采销合同/ })).toHaveAttribute('aria-selected', 'true')
     fireEvent.click(screen.getByRole('tab', { name: /费用与附件/ }))
     expect(screen.getByRole('tab', { name: /费用与附件/ })).toHaveAttribute('aria-selected', 'true')
@@ -194,7 +194,8 @@ describe('Richer management accounting workspace', () => {
     expect(await screen.findByText('经营透视摘要')).toBeInTheDocument()
     openGlobalLedger('合同')
     const ledgerSummary = screen.getByRole('group', { name: '合同管理摘要' })
-    expect(ledgerSummary).toHaveTextContent('合同待补依据')
+    expect(ledgerSummary).toHaveTextContent('待核对 / 待补报价')
+    expect(ledgerSummary).toHaveTextContent('未归组合同')
     const brand = screen.getAllByText('Richer', { selector: 'strong' })
       .find(element => element.closest('.sidebar'))?.parentElement
     expect(brand).toHaveTextContent('Richer')

@@ -186,7 +186,7 @@ export function WorkflowModalContent(props: Parameters<typeof useWorkflowModalCo
                 </dd>
               </div>];
             })}</dl>
-            {recognitionDirectCosts.length > 0 ? <div className="richer-ai-recognition__costs"><strong>识别到 {recognitionDirectCosts.length} 项其他成本</strong><p className="richer-guidance">其他成本不会写入合同。保存后可在所属业务项目的「费用与附件」直接记账。</p></div> : null}
+            {recognitionDirectCosts.length > 0 ? <div className="richer-ai-recognition__costs"><strong>识别到 {recognitionDirectCosts.length} 项其他成本</strong><p className="richer-guidance">其他成本不会写入合同。保存后可在合同详情的「记合同费用」或所属合同归组的「费用与附件」直接记账。</p></div> : null}
           </div>
         </div>;
       })() : null}

@@ -188,6 +188,23 @@ export function nonReadyAnalysisSummaryItems(
   }))
 }
 
+export function contractLedgerSummaryItems(boot: Bootstrap): RicherSummaryItem[] {
+  const activeContracts = boot.legalContracts.filter((contract) => contract.status !== 'archived' && contract.status !== 'terminated')
+  const ungrouped = activeContracts.filter((contract) => !contract.dealId).length
+  const needsAttention = activeContracts.filter((contract) => {
+    if (contract.status === 'draft') return true
+    const hasPricedLines = Boolean(contract.lines?.some((line) => line.unitPrice !== null || line.totalAmount !== null))
+    if (contract.contractStructure === 'framework') return !hasPricedLines
+    return !hasPricedLines && !(contract.quantity && (contract.unitPrice || contract.totalAmount))
+  }).length
+  const documents = boot.documents.filter((document) => document.isCurrent).length
+  return [
+    { id: 'contracts-needing-attention', label: '待核对 / 待补报价', value: `${needsAttention} 份`, description: '草稿或尚未补齐产品报价行', severity: needsAttention ? 'warning' : 'normal', active: needsAttention > 0, priority: 0 },
+    { id: 'contracts-ungrouped', label: '未归组合同', value: `${ungrouped} 份`, description: ungrouped ? '勾选合同即可一键归组' : '所有有效合同均已归组', severity: ungrouped ? 'attention' : 'normal', active: ungrouped > 0, priority: 1 },
+    { id: 'documents', label: '当前资料', value: `${documents} 份`, description: '当前可见版本，不含已替换版本', severity: 'normal', active: false, priority: 2 },
+  ]
+}
+
 export function globalLedgerSummaryItems(boot: Bootstrap): RicherSummaryItem[] {
   const contractsNeedingEvidence = boot.legalContracts.filter((contract) => contract.entryStatus === 'draft' || contract.executionStatus === 'no_basis' || contract.executionStatus === 'no_current_price').length
   const unsettled = boot.settlementPeriods.filter((period) => period.status !== 'confirmed').length

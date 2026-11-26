@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Archive, CheckCircle2, FileUp, FolderKanban, Pencil, PlusCircle, Receipt, RefreshCw, ScrollText, Tag } from "lucide-react";
+import { Archive, CheckCircle2, FileUp, FolderKanban, Pencil, Receipt, RefreshCw, ScrollText, Tag } from "lucide-react";
 import { isReadOnlyPreviewActive } from "@trada/shared/browserTransport";
 import { Button, TextAction } from "@trada/ui/controls";
 import { DisplayField, FormGrid } from "@trada/ui/form";
@@ -103,7 +103,7 @@ export function ContractDetails({ boot, contract, revisionId, priceIntervalId, o
   return <>
     <Modal open title={`${contract.direction === "purchase" ? "采购" : "销售"}合同 ${terms.contractNumber}`} onClose={onClose}>
       <Stack>
-        {canEdit && onOpen ? (
+        {canEdit && onOpen && (boot.capabilities.manageContracts || (boot.capabilities.settle && contract.status === "draft")) ? (
           <PageActions>
             {boot.capabilities.manageContracts ? (
               <Button icon={<Pencil size={15} />} variant="primary" onClick={() => onOpen({ kind: "contractRevision", contract })}>
@@ -125,31 +125,11 @@ export function ContractDetails({ boot, contract, revisionId, priceIntervalId, o
                 调整归组
               </Button>
             ) : null}
-            {boot.capabilities.uploadDocuments ? (
-              <Button icon={<FileUp size={15} />} onClick={() => onOpen(currentMainDocument ? { kind: "contractRevision", contract, document: currentMainDocument } : { kind: "contractFile", contract })}>
-                {currentMainDocument ? "更新合同原件" : "上传合同原件"}
-              </Button>
-            ) : null}
             {boot.capabilities.settle && contract.status === "draft" ? (
               <Button disabled={busy} icon={<CheckCircle2 size={15} />} onClick={() => void runLifecycle("activate")}>
                 核对生效
               </Button>
             ) : null}
-            {boot.capabilities.settle && contract.entryStatus === "completed" ? (
-              <Button icon={<PlusCircle size={15} />} onClick={() => onOpen({ kind: "contractAmount", contract })}>
-                登记额外金额
-              </Button>
-            ) : null}
-            {boot.capabilities.settle && contract.entryStatus === "completed" && (contract.legalEvents ?? []).length === 0 ? (
-              <Button onClick={() => onOpen({ kind: "legalEvent", contract })}>登记终止 / 解约</Button>
-            ) : null}
-            {boot.capabilities.settle && contract.status === "effective" ? (
-              <Button disabled={busy} icon={<Archive size={15} />} onClick={() => void runLifecycle("archive")}>归档</Button>
-            ) : null}
-          </PageActions>
-        ) : !readOnly && !revisionId && dealActive && boot.capabilities.settle && contract.status === "archived" ? (
-          <PageActions>
-            <Button disabled={busy} icon={<RefreshCw size={15} />} onClick={() => void runLifecycle("restore")}>恢复归档合同</Button>
           </PageActions>
         ) : null}
 
@@ -267,7 +247,14 @@ export function ContractDetails({ boot, contract, revisionId, priceIntervalId, o
         </section>
 
         <section aria-label="合同文件">
-          <h3>合同文件</h3>
+          <div className="richer-section-header-row">
+            <h3>合同文件</h3>
+            {canEdit && onOpen && boot.capabilities.uploadDocuments ? (
+              <Button icon={<FileUp size={15} />} onClick={() => onOpen(currentMainDocument ? { kind: "contractRevision", contract, document: currentMainDocument } : { kind: "contractFile", contract })}>
+                {currentMainDocument ? "更新合同原件" : "上传合同原件"}
+              </Button>
+            ) : null}
+          </div>
           {documents.length ? <ul>{documents.map(document => <li key={document.id}>
             <TextAction onClick={() => void downloadDocument(document)}>{document.fileName} · 文件 v{document.version}</TextAction>
           </li>)}</ul> : <p>本版本暂无可查看的合同文件。</p>}
@@ -283,6 +270,12 @@ export function ContractDetails({ boot, contract, revisionId, priceIntervalId, o
         ) : null}
       </Stack>
       <ModalActions>
+        {canEdit && boot.capabilities.settle && contract.status === "effective" ? (
+          <Button disabled={busy} icon={<Archive size={15} />} onClick={() => void runLifecycle("archive")}>归档</Button>
+        ) : null}
+        {!readOnly && !revisionId && dealActive && boot.capabilities.settle && contract.status === "archived" ? (
+          <Button disabled={busy} icon={<RefreshCw size={15} />} onClick={() => void runLifecycle("restore")}>恢复归档合同</Button>
+        ) : null}
         {(contract.folioContractId || contract.folioCode) && onOpenFolioContract ? (
           <Button
             icon={<ScrollText aria-hidden="true" size={14} />}

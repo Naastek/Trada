@@ -11,12 +11,10 @@ import {
   type BusinessHealth,
   type ContractAnalysisSummary,
   type Currency,
-  type PortfolioHealthRow,
   type ReportingSummary,
   type TradeDeal,
 } from "../api"
 import { analysisResultsAreCurrent } from "../analysisState"
-import { ContributionDashboard } from "../ContributionDashboard"
 import { contractAnalysisSummaryItems, nonReadyAnalysisSummaryItems } from "../summaryItems"
 import type { Selection } from "../workflowTypes"
 import {
@@ -117,41 +115,6 @@ function cashCoverageBadge(coverage: "complete" | "partial" | "unavailable") {
   if (coverage === "complete") return <Status tone="positive">时间线完整</Status>
   if (coverage === "partial") return <Status tone="warning">部分覆盖</Status>
   return <Status tone="warning">缺日期/账期</Status>
-}
-
-function PortfolioHealthTable({ boot, rows }: { boot: Bootstrap; rows: PortfolioHealthRow[] }) {
-  if (!rows.length) return <EmptyState title="暂无订单经营结果" message="并入订单模块后将显示订单口径明细。" />
-  return (
-    <Table label="历史订单经营明细表">
-      <thead>
-        <tr>
-          <th>业务</th>
-          {boot.reporting.scope === "global" ? <th>负责人</th> : null}
-          <th>执行数量</th>
-          <th>经营毛利</th>
-          <th>单位毛利</th>
-          <th>毛利率</th>
-          <th>健康状态</th>
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map(row => (
-          <tr key={`${row.dealId}-${row.currency}-${row.quantityUnit}`}>
-            <td>
-              <strong>{row.code}</strong>
-              <div className="richer-cell-muted">{row.category}，{row.currency}</div>
-            </td>
-            {boot.reporting.scope === "global" ? <td>{labelOfOwner(boot, row.ownerAuthUserId)}</td> : null}
-            <td>{formatQuantity(row.quantity)} {row.quantityUnit}</td>
-            <td>{formatAmount(row.contributionMarginAmount, row.currency)}</td>
-            <td>{formatAmount(row.unitMargin, row.currency)} / {row.quantityUnit}</td>
-            <td>{formatPercent(row.marginRate)}</td>
-            <td><Status tone={HEALTH_TONES[row.health]}>{HEALTH_LABELS[row.health]}</Status></td>
-          </tr>
-        ))}
-      </tbody>
-    </Table>
-  )
 }
 
 export function Reports({
@@ -906,18 +869,6 @@ export function Reports({
             </Stack>
           ) : null}
         </Panel>
-      ) : null}
-
-      {reporting.executionCount > 0 || reporting.portfolio.length > 0 ? (
-        <details className="richer-analysis-detail-toggle">
-          <summary>历史订单与核实利润口径（供参考，共 {reporting.executionCount} 笔订单）</summary>
-          <Stack>
-            <ContributionDashboard boot={boot} onOpenDeal={deal => onNavigateToBusinessDeal(deal, "overview")} />
-            <Panel title="历史订单业务经营明细">
-              <PortfolioHealthTable boot={boot} rows={reporting.portfolio} />
-            </Panel>
-          </Stack>
-        </details>
       ) : null}
     </Stack>
   )

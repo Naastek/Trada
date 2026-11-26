@@ -15,6 +15,7 @@ import {
   formatAmount,
   formatBusinessDate,
   labelOfParty,
+  labelOfProduct,
   type BusinessMapTab,
 } from "../workspaceModel"
 
@@ -73,6 +74,23 @@ function diffCalendarDays(fromDate: string, toDate: string): number {
   return Math.round((toUtc - fromUtc) / 86_400_000)
 }
 
+function lineGrossAmount(
+  line: NonNullable<LegalContract["lines"]>[number],
+  contract: LegalContract,
+): number | null {
+  const raw = line.pricingMode === "total_amount"
+    ? (line.totalAmount ? Number(line.totalAmount) : null)
+    : (line.quantity && line.unitPrice ? Number(line.quantity) * Number(line.unitPrice) : null)
+  if (raw === null || !Number.isFinite(raw)) return null
+  const basis = line.taxBasis ?? contract.taxBasis
+  const rate = line.taxRate ?? contract.taxRate
+  if (basis === "tax_exclusive") {
+    if (rate == null) return null
+    return Math.round(raw * (1 + Number(rate) / 100) * 100) / 100
+  }
+  return Math.round(raw * 100) / 100
+}
+
 function contractGrossAmount(contract: LegalContract): number | null {
   const lines = contract.lines ?? []
   const pricedLines = lines.filter((line) =>
@@ -83,18 +101,9 @@ function contractGrossAmount(contract: LegalContract): number | null {
   if (pricedLines.length > 0) {
     let sum = 0
     for (const line of pricedLines) {
-      const raw = line.pricingMode === "total_amount"
-        ? Number(line.totalAmount)
-        : Number(line.quantity) * Number(line.unitPrice)
-      if (!Number.isFinite(raw)) return null
-      const basis = line.taxBasis ?? contract.taxBasis
-      const rate = line.taxRate ?? contract.taxRate
-      if (basis === "tax_exclusive") {
-        if (rate == null) return null
-        sum += raw * (1 + Number(rate) / 100)
-      } else {
-        sum += raw
-      }
+      const amount = lineGrossAmount(line, contract)
+      if (amount === null) return null
+      sum += amount
     }
     return Math.round(sum * 100) / 100
   }
@@ -169,16 +178,109 @@ export function FinanceRemindersView({
       if (contract.status === "archived" || contract.status === "terminated") continue
       const deal = contract.dealId ? dealsById.get(contract.dealId) ?? null : null
       const baseDate = contract.executionStartDate ?? contract.effectiveDate ?? null
-      const linePaymentDays = (contract.lines ?? [])
-        .map((line) => line.paymentDays ?? contract.paymentDays)
-        .filter((days): days is number => days !== null && days !== undefined)
+      const counterparty = labelOfParty(boot.parties, contract.partyId)
+      const dealSubtitle = deal ? `${dealProjectName(deal)}${deal.tradeType ? ` · ${deal.tradeType}` : ""}` : "未归组合同"
+      const pricedLines = (contract.lines ?? []).filter((line) =>
+        line.pricingMode === "total_amount"
+          ? Boolean(line.totalAmount)
+          : Boolean(line.quantity && line.unitPrice),
+      )
+
+      if (pricedLines.length > 0) {
+        const lineBuckets = new Map<number, { paymentDays: number; amount: number; productNames: string[] }>()
+        const missingLineReasons = new Set<string>()
+        for (const line of pricedLines) {
+          const days = line.paymentDays ?? contract.paymentDays ?? null
+          const gross = lineGrossAmount(line, contract)
+          const productName = labelOfProduct(boot.products, line.productId) ?? "产品"
+          if (days === null || days === undefined) {
+            missingLineReasons.add(`${productName}缺少收付款账期天数`)
+            continue
+          }
+          if (gross === null) {
+            missingLineReasons.add(`${productName}缺少含税金额或税率`)
+            continue
+          }
+          const existing = lineBuckets.get(days)
+          if (existing) {
+            existing.amount = Math.round((existing.amount + gross) * 100) / 100
+            if (!existing.productNames.includes(productName)) existing.productNames.push(productName)
+          } else {
+            lineBuckets.set(days, { paymentDays: days, amount: gross, productNames: [productName] })
+          }
+        }
+
+        const contractReasons: string[] = []
+        if (!baseDate) contractReasons.push("缺少履行开始日或生效日期")
+        if (!contract.currency) contractReasons.push("缺少合同币种")
+        if (lineBuckets.size === 0) {
+          contractReasons.push(...(missingLineReasons.size ? [...missingLineReasons] : ["缺少收付款账期或金额条款"]))
+        }
+
+        if (contractReasons.length > 0) {
+          nextMissing.push({
+            id: `contract:${contract.id}`,
+            kind: "contract",
+            title: contract.contractNumber,
+            directionLabel: contract.direction === "purchase" ? "采购合同（应付）" : "销售合同（应收）",
+            counterparty,
+            deal,
+            contract,
+            otherCost: null,
+            missingReasons: contractReasons,
+          })
+          continue
+        }
+
+        const sortedBuckets = [...lineBuckets.values()].sort((a, b) => a.paymentDays - b.paymentDays)
+        const isSplitByProductTerms = sortedBuckets.length > 1 || missingLineReasons.size > 0
+        for (const bucket of sortedBuckets) {
+          const dueDate = addCalendarDays(baseDate!, bucket.paymentDays)
+          const daysUntilDue = diffCalendarDays(today, dueDate)
+          const item: ScheduledReminderItem = {
+            id: isSplitByProductTerms ? `contract:${contract.id}:days:${bucket.paymentDays}` : `contract:${contract.id}`,
+            kind: contract.direction === "purchase" ? "purchase_contract" : "sale_contract",
+            direction: contract.direction === "purchase" ? "payable" : "receivable",
+            dueDate,
+            daysUntilDue,
+            title: contract.contractNumber,
+            subtitle: isSplitByProductTerms
+              ? `${bucket.productNames.join("、")}（账期 ${bucket.paymentDays} 天） · ${dealSubtitle}`
+              : dealSubtitle,
+            counterparty,
+            deal,
+            contract,
+            otherCost: null,
+            currency: contract.currency!,
+            amount: bucket.amount.toFixed(2),
+            basisText: `${contract.executionStartDate ? "履行日" : "生效日"} ${formatBusinessDate(baseDate!)} + ${bucket.paymentDays} 天${isSplitByProductTerms ? "（分产品账期）" : ""}`,
+            statusText: contract.status === "effective" ? "已生效" : "待核对草稿",
+            statusTone: contract.status === "effective" ? "positive" : "warning",
+          }
+          if (item.direction === "payable") nextPayables.push(item)
+          else nextReceivables.push(item)
+        }
+
+        if (missingLineReasons.size > 0) {
+          nextMissing.push({
+            id: `contract:${contract.id}:partial`,
+            kind: "contract",
+            title: contract.contractNumber,
+            directionLabel: contract.direction === "purchase" ? "采购合同（应付）" : "销售合同（应收）",
+            counterparty,
+            deal,
+            contract,
+            otherCost: null,
+            missingReasons: [...missingLineReasons],
+          })
+        }
+        continue
+      }
+
       const effectivePaymentDays = contract.paymentDays !== null && contract.paymentDays !== undefined
         ? contract.paymentDays
-        : linePaymentDays.length > 0
-          ? Math.min(...linePaymentDays)
-          : null
+        : null
       const amount = contractGrossAmount(contract)
-      const counterparty = labelOfParty(boot.parties, contract.partyId)
 
       const reasons: string[] = []
       if (!baseDate) reasons.push("缺少履行开始日或生效日期")
@@ -210,7 +312,7 @@ export function FinanceRemindersView({
         dueDate,
         daysUntilDue,
         title: contract.contractNumber,
-        subtitle: deal ? `${dealProjectName(deal)}${deal.tradeType ? ` · ${deal.tradeType}` : ""}` : "未归组合同",
+        subtitle: dealSubtitle,
         counterparty,
         deal,
         contract,
@@ -275,7 +377,7 @@ export function FinanceRemindersView({
     nextPayables.sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.title.localeCompare(b.title))
     nextReceivables.sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.title.localeCompare(b.title))
     return { payables: nextPayables, receivables: nextReceivables, missingItems: nextMissing }
-  }, [boot.legalContracts, boot.otherCosts, boot.parties, contractsById, dealsById, today])
+  }, [boot.legalContracts, boot.otherCosts, boot.parties, boot.products, contractsById, dealsById, today])
 
   const currencies = useMemo(() => {
     const set = new Set<Currency>([
