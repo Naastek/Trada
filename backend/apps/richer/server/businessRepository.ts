@@ -150,6 +150,12 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
     return deal
   }
 
+   requiredActiveParty(id: string) {
+    const party = this.parties.get(id)
+    if (!party || party.status !== 'active') throw new HttpError(400, '请选择启用的往来主体')
+    return party
+  }
+
    requiredPartyRole(id: string, role: PartyRole) {
     const party = this.parties.get(id)
     if (!party || party.status !== 'active' || !party.roles.includes(role)) throw new HttpError(400, `所选往来单位不具备 ${role} 角色`)
@@ -157,12 +163,13 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
   }
 
    contractCommercial(input: Partial<ContractCommercialInput>, direction: 'purchase' | 'sale', current?: LegalContract) {
+    void direction
     if (input.directCosts !== undefined) throw new HttpError(400, '其他成本不属于合同内容，请在背靠背关系中追加')
     const ownEntityId = input.ownEntityId ?? current?.ownEntityId ?? null
     const ownEntity = ownEntityId ? this.ownEntities.get(ownEntityId) : undefined
     if ((!ownEntityId && !current) || (ownEntityId && (!ownEntity || (ownEntity.status !== 'active' && ownEntityId !== current?.ownEntityId)))) throw new HttpError(400, '请选择启用的合同抬头')
     const partyId = input.partyId ?? current?.partyId ?? ''
-    this.requiredPartyRole(partyId, direction === 'purchase' ? 'supplier' : 'customer')
+    this.requiredActiveParty(partyId)
     // customer_title_id is retained only as a historical compatibility field.
     const customerTitleId = current?.customerTitleId ?? null
     const currency = input.currency ?? current?.currency ?? null

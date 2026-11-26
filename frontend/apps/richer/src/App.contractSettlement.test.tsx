@@ -323,10 +323,14 @@ describe('Richer management accounting workspace', () => {
     expect(screen.getByLabelText('合同往来集团')).toHaveTextContent('主体未关联集团')
     expect(fetch.mock.calls.some(([url]) => String(url).includes('/folio-bindings'))).toBe(false)
   })
-  it('excludes an already received supplier from a customer contract selector', async () => {
-    mockApi(); render(<App />); await screen.findByText('合同资金与利润摘要'); openContractEntry(); fireEvent.click(screen.getByRole('combobox', { name: '选择合同类型' })); fireEvent.click(screen.getByRole('option', { name: '销售合同' }))
+  it('allows selecting any active counterparty regardless of supplier or customer role in both purchase and sale contracts', async () => {
+    mockApi(); render(<App />); await screen.findByText('合同资金与利润摘要'); openContractEntry()
+    fireEvent.click(screen.getByRole('combobox', { name: '选择供应商往来主体' }))
+    expect(screen.getByRole('option', { name: '上海供应商' })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: /广州客户华南分公司/ })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('combobox', { name: '选择合同类型' })); fireEvent.click(screen.getByRole('option', { name: '销售合同' }))
     fireEvent.click(screen.getByRole('combobox', { name: '选择客户往来主体' }))
-    expect(screen.queryByRole('option', { name: '上海供应商' })).not.toBeInTheDocument()
+    expect(screen.getByRole('option', { name: '上海供应商' })).toBeInTheDocument()
     expect(screen.getByRole('option', { name: /广州客户华南分公司/ })).toBeInTheDocument()
   })
   it('shows automatically received suppliers to sales readers without master-data maintenance permission', async () => {

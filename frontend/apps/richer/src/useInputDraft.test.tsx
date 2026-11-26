@@ -125,4 +125,23 @@ describe('useInputDraft', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(2_100) })
     expect(api.update).not.toHaveBeenCalled()
   })
+
+  it('recovers from a 409 version conflict during removeAttachment by refreshing and retrying', async () => {
+    const { ApiError } = await import('./api')
+    const file = { id: 'file-1', rootAttachmentId: 'file-1', generation: 1, role: 'main_contract' as const, fileName: 'contract.pdf', mimeType: 'application/pdf' as const, byteSize: 128, isCurrent: true, createdAt: '2026-09-05T00:00:00.000Z' }
+    api.get
+      .mockResolvedValueOnce({ ...draft({ notes: 'v2' }, 2), attachments: [file] })
+      .mockResolvedValueOnce({ ...draft({ notes: 'v3' }, 3), attachments: [file] })
+    api.removeAttachment
+      .mockRejectedValueOnce(new ApiError('草稿已被更新，请重新加载后再保存', 409))
+      .mockResolvedValueOnce({ draft: { ...draft({ notes: 'v3' }, 4), attachments: [] }, replayed: false })
+
+    const { result } = renderHook(() => useInputDraft({ contextKey: 'contract:remove-retry', draftId: 'draft-1', formKind: 'legal_contract', fields: { notes: 'v2' }, editRevision: 'v2' }))
+    await waitFor(() => expect(result.current.attachments).toHaveLength(1))
+
+    await act(async () => { await result.current.removeAttachment('file-1') })
+    expect(api.removeAttachment).toHaveBeenNthCalledWith(1, 'draft-1', 'file-1', expect.objectContaining({ expectedVersion: 2 }), expect.anything())
+    expect(api.removeAttachment).toHaveBeenNthCalledWith(2, 'draft-1', 'file-1', expect.objectContaining({ expectedVersion: 3 }), expect.anything())
+    expect(result.current.attachments).toHaveLength(0)
+  })
 })

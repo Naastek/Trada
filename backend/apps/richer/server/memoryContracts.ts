@@ -199,7 +199,7 @@ export async function repo_createLegalContract(this: MemoryRicherBusinessReposit
       return { ownEntityId: null, partyId: input.direction === 'purchase' ? legacyTerms.purchasePartyId : legacyTerms.salePartyId, customerTitleId: null, currency: deal.currency, quantity: deal.committedQuantity, quantityUnit: '件', pricingMode: 'unit_price' as const, unitPrice: input.direction === 'purchase' ? legacyTerms.purchaseUnitPrice : legacyTerms.saleUnitPrice, totalAmount: null, taxBasis: legacyTerms.taxBasis, taxRate: (input.direction === 'purchase' ? legacyTerms.purchaseTaxRate : legacyTerms.saleTaxRate) ?? '0.00', priceBasis: input.direction === 'purchase' ? legacyTerms.purchasePriceBasis : legacyTerms.salePriceBasis, tradeTerm: null, paymentDays: input.direction === 'purchase' ? legacyTerms.purchasePaymentDays : legacyTerms.salePaymentDays, executionStartDate: deal.executionStartDate, executionEndDate: deal.executionEndDate, directCosts: [] }
     })()
     if (deal && input.direction === 'sale' && !deal.customerGroupId) throw new HttpError(409, '历史业务必须先补绑客户集团，才能新增销售合同')
-    if (input.direction === 'sale' && !input.ownEntityId) this.requiredPartyRole(commercial.partyId, 'customer')
+    if (input.direction === 'sale' && !input.ownEntityId) this.requiredActiveParty(commercial.partyId)
     const hasLines = Boolean(input.lines?.length)
     const hasPricedLines = Boolean(input.lines?.some((line) => line.pricingMode === 'total_amount' ? Boolean(line.totalAmount) : Boolean(line.unitPrice)))
     const completeCommercialTerms = Boolean(commercial.currency && (hasLines || (commercial.quantity && commercial.quantityUnit && (commercial.pricingMode === 'unit_price' ? commercial.unitPrice !== null : commercial.totalAmount !== null))) && commercial.taxBasis && commercial.taxRate !== null && commercial.priceBasis && commercial.paymentDays !== null && commercial.executionStartDate && commercial.executionEndDate)
@@ -356,7 +356,7 @@ export async function repo_activateLegalContract(this: MemoryRicherBusinessRepos
     const deal = contract.dealId ? this.deals.get(contract.dealId) ?? null : null
     if (deal && deal.status !== 'active') throw new HttpError(409, '已归档业务不能启用合同')
     if (deal && contract.direction === 'sale' && !deal.customerGroupId) throw new HttpError(409, '历史业务必须先补绑客户集团，才能启用销售合同')
-    if (contract.direction === 'sale') this.requiredPartyRole(contract.partyId, 'customer')
+    if (contract.direction === 'sale') this.requiredActiveParty(contract.partyId)
     if (contract.direction === 'sale' && contract.customerTitleId && this.customerTitles.get(contract.customerTitleId)?.status !== 'active') throw new HttpError(409, '销售合同的客户抬头已停用，不能启用合同')
     const commercialTermsComplete = Boolean(contract.currency && contract.quantity && contract.quantityUnit && (contract.pricingMode === 'unit_price' ? contract.unitPrice !== null : contract.totalAmount !== null) && contract.taxBasis && contract.taxRate !== null && contract.priceBasis && contract.paymentDays !== null && contract.executionStartDate && contract.executionEndDate)
     if (contract.contractStructure === 'complete' && !commercialTermsComplete) throw new HttpError(409, '完整合同商业条款尚未完整，不能完成录入')

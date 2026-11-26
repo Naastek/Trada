@@ -118,24 +118,18 @@ function recognitionMatches(
   const warnings: string[] = []
   const ownEntity = exactIdentityMatch(fields.ownEntityName, fields.ownEntityTaxId, ownEntities.filter((row) => row.status === 'active'))
   if ((fields.ownEntityName.value || fields.ownEntityTaxId.value) && !ownEntity) warnings.push('识别到的我方主体未能唯一匹配启用中的自有主体，请人工选择')
-  if (direction === 'sale') {
-    const customers = parties.filter((row) => row.status === 'active' && row.roles.includes('customer'))
-    const hasRecognizedCounterparty = Boolean(fields.counterpartyName.value || fields.counterpartyTaxId.value)
-    const customer = exactIdentityMatch(fields.counterpartyName, fields.counterpartyTaxId, customers)
-    if (hasRecognizedCounterparty && !customer) warnings.push('识别到的客户未能唯一匹配启用中的客户往来主体，请人工选择')
-    return {
-      ownEntityId: ownEntity?.id ?? null,
-      partyId: customer?.id ?? null,
-      partyMatchStatus: customer ? 'matched' as const : 'unresolved' as const,
-      warnings,
-    }
+  const activeParties = parties.filter((row) => row.status === 'active')
+  const hasRecognizedCounterparty = Boolean(fields.counterpartyName.value || fields.counterpartyTaxId.value)
+  const counterparty = exactIdentityMatch(fields.counterpartyName, fields.counterpartyTaxId, activeParties)
+  if (hasRecognizedCounterparty && !counterparty) {
+    warnings.push(direction === 'sale'
+      ? '识别到的客户未能唯一匹配启用中的往来主体，请人工选择'
+      : '识别到的供应商未能唯一匹配启用中的往来主体，请人工选择或新增往来主体')
   }
-  const supplier = exactIdentityMatch(fields.counterpartyName, fields.counterpartyTaxId, parties.filter((row) => row.status === 'active' && row.roles.includes('supplier')))
-  if ((fields.counterpartyName.value || fields.counterpartyTaxId.value) && !supplier) warnings.push('识别到的供应商未能唯一匹配启用中的供应商，请人工选择或新增往来单位')
   return {
     ownEntityId: ownEntity?.id ?? null,
-    partyId: supplier?.id ?? null,
-    partyMatchStatus: supplier ? 'matched' as const : 'unresolved' as const,
+    partyId: counterparty?.id ?? null,
+    partyMatchStatus: counterparty ? 'matched' as const : 'unresolved' as const,
     warnings,
   }
 }

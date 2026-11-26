@@ -296,6 +296,32 @@ describe('Richer input draft routes', () => {
     ]))
   })
 
+  it('removes draft attachments via POST /remove and query-param DELETE fallback', async () => {
+    const server = await httpServers.listen(app)
+    const created = await request(server).post('/api/input-drafts').send({
+      formKind: 'legal_contract', fields: { workflowKind: 'legalContract' }, idempotencyKey: 'remove-att-draft',
+    }).expect(201)
+    const draftId = created.body.draft.id
+
+    const up1 = await request(server).post(`/api/input-drafts/${draftId}/attachments`).send({
+      expectedVersion: 1, idempotencyKey: 'remove-att-up-1', fileName: 'contract-1.pdf', mimeType: 'application/pdf', role: 'main_contract', base64: Buffer.from('%PDF-1.4\n1').toString('base64'),
+    }).expect(201)
+    const rem1 = await request(server).post(`/api/input-drafts/${draftId}/attachments/${up1.body.attachment.id}/remove`).send({
+      expectedVersion: 2, idempotencyKey: 'remove-att-del-1',
+    }).expect(200)
+    expect(rem1.body.draft.attachments).toHaveLength(0)
+    expect(rem1.body.draft.version).toBe(3)
+
+    const up2 = await request(server).post(`/api/input-drafts/${draftId}/attachments`).send({
+      expectedVersion: 3, idempotencyKey: 'remove-att-up-2', fileName: 'contract-2.pdf', mimeType: 'application/pdf', role: 'main_contract', base64: Buffer.from('%PDF-1.4\n2').toString('base64'),
+    }).expect(201)
+    const rem2 = await request(server)
+      .delete(`/api/input-drafts/${draftId}/attachments/${up2.body.attachment.id}?expectedVersion=4&idempotencyKey=remove-att-del-2`)
+      .expect(200)
+    expect(rem2.body.draft.attachments).toHaveLength(0)
+    expect(rem2.body.draft.version).toBe(5)
+  })
+
   it('keeps drafts owner-private even when another actor knows the id', async () => {
     const created = await request(await httpServers.listen(app)).post('/api/input-drafts').send({ formKind: 'trade_deal', fields: { workflowKind: 'deal' }, idempotencyKey: 'private-draft' }).expect(201)
     const otherApp = createApp({

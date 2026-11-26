@@ -192,7 +192,7 @@ function apiStatus(cause: unknown) {
 
 export default function App() {
   const [initialNavigation] = useState(readNavigationState);
-  const { boot, setBoot, loading, failure, commonDataError, refresh } = useBootstrapRefresh();
+  const { boot, setBoot, loading, failure, refresh } = useBootstrapRefresh();
   const [view, setView] = useState<View>(initialNavigation.requestedView ?? "analysis");
   const [businessLedgerView, setBusinessLedgerView] = useState<BusinessLedgerView>(initialNavigation.subviews.business);
   const [globalLedgerTab, setGlobalLedgerTab] = useState<GlobalLedgerTab>(initialNavigation.subviews.globalLedger);
@@ -542,7 +542,6 @@ export default function App() {
     </PageActions>
   ) : undefined;
   const viewNotices = <>
-    {commonDataError ? <ErrorState title="共同资料刷新失败" message={commonDataError} /> : null}
     {folioRefreshError ? <ErrorState title="资料已保存，业务目录刷新失败" message={folioRefreshError} action={<Button onClick={() => void refreshAfterFolioMutation()}>重试刷新</Button>} /> : null}
     {draftResumeError ? <ErrorState message={draftResumeError} action={<Button onClick={() => { setDraftResumeError(""); setDraftsOpen(true); }}>查看我的草稿</Button>} /> : null}
     {draftCompletionMessage ? <SuccessState message={draftCompletionMessage} /> : null}

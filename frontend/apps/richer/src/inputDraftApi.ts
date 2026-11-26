@@ -86,7 +86,7 @@ export const inputDraftApi = {
     })
   },
   removeAttachment: (draftId: string, attachmentId: string, payload: { expectedVersion: number; idempotencyKey?: string }, signal?: AbortSignal) =>
-    request<DraftEnvelope>(`/input-drafts/${encodeURIComponent(draftId)}/attachments/${encodeURIComponent(attachmentId)}`, { method: 'DELETE', signal, body: JSON.stringify({ ...payload, idempotencyKey: payload.idempotencyKey ?? freshKey() }) }),
+    request<DraftEnvelope>(`/input-drafts/${encodeURIComponent(draftId)}/attachments/${encodeURIComponent(attachmentId)}/remove`, { method: 'POST', signal, body: JSON.stringify({ ...payload, idempotencyKey: payload.idempotencyKey ?? freshKey() }) }),
   previewAttachment: (draftId: string, attachmentId: string, signal?: AbortSignal) => binary(`/input-drafts/${encodeURIComponent(draftId)}/attachments/${encodeURIComponent(attachmentId)}/preview`, 'preview', signal),
   downloadAttachment: (draftId: string, attachmentId: string, signal?: AbortSignal) => binary(`/input-drafts/${encodeURIComponent(draftId)}/attachments/${encodeURIComponent(attachmentId)}/download`, 'download', signal),
   submit: (id: string, payload: { expectedVersion: number; action: string; attachmentBindings?: Array<{ attachmentId: string; usage: InputDraftAttachmentUsage }>; idempotencyKey?: string }, signal?: AbortSignal) =>

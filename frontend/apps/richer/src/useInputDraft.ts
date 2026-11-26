@@ -214,14 +214,28 @@ export function useInputDraft(options: UseInputDraftOptions) {
       if (submissionRef.current) throw new ApiError('提交结果仍在确认，暂不能修改附件', 409)
       const current = currentDraftRef.current
       if (!current) throw new ApiError('草稿尚未保存，无法删除附件', 409)
-      const response = await inputDraftApi.removeAttachment(current.id, attachmentId, {
-        expectedVersion: current.version,
-        idempotencyKey: idempotencyKey('remove-attachment', `${current.id}:${current.version}:${attachmentId}`),
-      }, abortRef.current?.signal)
-      if (!updateCurrentDraft(response.draft, requestContext)) throw cancelled
-      return response.draft
+      const signal = abortRef.current?.signal
+      const sendRemove = (target: InputDraft) => inputDraftApi.removeAttachment(target.id, attachmentId, {
+        expectedVersion: target.version,
+        idempotencyKey: idempotencyKey('remove-attachment', `${target.id}:${target.version}:${attachmentId}`),
+      }, signal)
+      try {
+        const response = await sendRemove(current)
+        if (!updateCurrentDraft(response.draft, requestContext)) throw cancelled
+        return response.draft
+      } catch (cause) {
+        if (!isVersionConflict(cause) || !isCurrent(requestContext)) throw cause
+        const latest = await inputDraftApi.get(current.id, signal)
+        if (!updateCurrentDraft(latest, requestContext)) throw cancelled
+        if (!latest.attachments.some((item) => item.id === attachmentId && item.isCurrent)) {
+          return latest
+        }
+        const retryResponse = await sendRemove(latest)
+        if (!updateCurrentDraft(retryResponse.draft, requestContext)) throw cancelled
+        return retryResponse.draft
+      }
     })
-  }, [enqueue, idempotencyKey, updateCurrentDraft])
+  }, [enqueue, idempotencyKey, isCurrent, updateCurrentDraft])
 
   const submit = useCallback((action: string, attachmentBindings?: Array<{ attachmentId: string; usage: InputDraftAttachmentUsage }>) => {
     const requestContext = contextRef.current

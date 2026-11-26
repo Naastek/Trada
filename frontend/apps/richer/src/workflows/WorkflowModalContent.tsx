@@ -81,7 +81,7 @@ export function WorkflowModalContent(props: Parameters<typeof useWorkflowModalCo
     }),
   } : undefined;
   const contractCounterpartyField = form.contractDirection === "purchase"
-    ? <SelectField label="供应商往来主体" required highlight={missingContractField("contractPartyId")} options={supplierOptionsWithFolio} value={form.contractPartyId} onChange={(value) => chooseParty(value, ["supplier"])} createAction={createSupplierAction} />
+    ? <SelectField label="供应商往来主体" required highlight={missingContractField("contractPartyId")} options={supplierOptionsWithFolio} value={form.contractPartyId} onChange={(value) => chooseParty(value, ["supplier"])} createAction={createSupplierAction} wrapOptionLabels />
     : <>
       <SelectField label="客户往来主体" required highlight={missingContractField("contractPartyId")} options={customerPartyOptions} value={form.contractPartyId} onChange={(value) => chooseParty(value, ["customer"])} createAction={createCustomerAction} wrapOptionLabels />
       <DisplayField label="合同往来集团" value={contractCustomerGroup} hint={contractCustomerGroupHint} />

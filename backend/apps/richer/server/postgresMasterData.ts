@@ -9,7 +9,113 @@ import { audit,MasterDataRow,ownEntityFrom,partyFrom,partyQuery,PartyRow,product
 import { nextProductCode } from './productCode.js'
 
 export async function repo_listParties(this: PostgresRicherBusinessRepository) {
-    return (await this.pool.query<PartyRow>(`${partyQuery} order by p.name`)).rows.map(partyFrom)
+    const [partyRows, roleRows, contactRows] = await Promise.all([
+      this.pool.query<QueryResultRow & {
+        id: string
+        name: string
+        tax_id: string | null
+        customer_group_id: string | null
+        customer_group_name: string | null
+        status: 'active' | 'inactive'
+        created_at: Date
+        updated_at: Date
+      }>(
+        'select p.*, cg.name as customer_group_name from parties p left join customer_groups cg on cg.id = p.customer_group_id order by p.name',
+      ),
+      this.pool.query<{ party_id: string; role: string }>('select party_id, role from party_roles order by role'),
+      this.pool.query<{ party_id: string; name: string; phone: string }>('select party_id, name, phone from party_contacts order by is_primary desc, created_at asc'),
+    ])
+    const rolesByPartyId = new Map<string, string[]>()
+    for (const row of roleRows.rows) {
+      const list = rolesByPartyId.get(row.party_id)
+      if (list) list.push(row.role)
+      else rolesByPartyId.set(row.party_id, [row.role])
+    }
+    const contactByPartyId = new Map<string, { name: string; phone: string }>()
+    for (const row of contactRows.rows) {
+      if (!contactByPartyId.has(row.party_id)) contactByPartyId.set(row.party_id, { name: row.name, phone: row.phone })
+    }
+    const localParties = partyRows.rows.map((row) => partyFrom({
+      ...row,
+      roles: rolesByPartyId.get(row.id) ?? [],
+      contact_name: contactByPartyId.get(row.id)?.name ?? null,
+      contact_phone: contactByPartyId.get(row.id)?.phone ?? null,
+    }))
+    const hasFolioRecords = await this.pool.query('select 1 from folio.records limit 0').then(() => true, () => false)
+    if (!hasFolioRecords) return localParties
+
+    const folioRows = (await this.pool.query<{
+      id: string
+      code: string | null
+      fields: Record<string, unknown> | null
+      availability: string | null
+      created_at: Date
+      updated_at: Date
+    }>("select id, code, fields, availability, created_at, updated_at from folio.records where kind = 'entities'")).rows
+    if (!folioRows.length) return localParties
+
+    const hasBindingsTable = await this.pool.query('select 1 from folio_source_bindings limit 0').then(() => true, () => false)
+    const boundPartyFolioIds = new Set<string>()
+    const groupBindingByFolioId = new Map<string, string>()
+    if (hasBindingsTable) {
+      const bindings = (await this.pool.query<{ source_table: string; source_id: string; folio_record_id: string }>(
+        "select source_table, source_id, folio_record_id from folio_source_bindings where source_table in ('parties', 'customer_groups')",
+      )).rows
+      for (const row of bindings) {
+        if (row.source_table === 'parties') boundPartyFolioIds.add(row.folio_record_id)
+        else if (row.source_table === 'customer_groups' && !groupBindingByFolioId.has(row.folio_record_id)) {
+          groupBindingByFolioId.set(row.folio_record_id, row.source_id)
+        }
+      }
+    }
+
+    const customerGroups = (await this.pool.query<{ id: string; name: string }>('select id, name from customer_groups')).rows
+    const groupNameById = new Map(customerGroups.map((group) => [group.id, group.name]))
+    const localById = new Set(localParties.map((party) => party.id))
+    const localByName = new Set(localParties.map((party) => party.name.trim()))
+    const roleMap: Record<string, Party['roles'][number]> = { 客户: 'customer', 供应商: 'supplier', 物流商: 'carrier' }
+
+    const merged: Party[] = [...localParties]
+    for (const row of folioRows) {
+      const fields = (row.fields ?? {}) as Record<string, unknown>
+      const purposes = Array.isArray(fields['主体用途']) ? fields['主体用途'].map(String) : []
+      const isCounterparty = purposes.length === 0 || purposes.includes('往来主体')
+      if (!isCounterparty) continue
+
+      const name = (typeof fields['全名'] === 'string' && fields['全名'].trim())
+        || (typeof fields['简称'] === 'string' && fields['简称'].trim())
+        || row.code?.trim()
+        || row.id
+      if (boundPartyFolioIds.has(row.id) || localById.has(row.id) || localByName.has(name.trim())) continue
+
+      const status: Party['status'] = fields['资料状态'] === '归档' || row.availability === 'archived' ? 'inactive' : 'active'
+      const taxId = typeof fields['税号'] === 'string' && fields['税号'].trim() ? fields['税号'].trim() : null
+      const rawRoles = Array.isArray(fields['往来角色']) ? fields['往来角色'].map(String) : []
+      const roles = [...new Set(rawRoles.map((item) => roleMap[item]).filter((item): item is Party['roles'][number] => Boolean(item)))]
+      const folioGroupIds = Array.isArray(fields['所属集团']) ? fields['所属集团'].map(String).filter(Boolean) : []
+      const firstFolioGroupId = folioGroupIds[0]
+      const customerGroupId = firstFolioGroupId
+        ? (groupBindingByFolioId.get(firstFolioGroupId) ?? (groupNameById.has(firstFolioGroupId) ? firstFolioGroupId : null))
+        : null
+      const customerGroupName = customerGroupId ? (groupNameById.get(customerGroupId) ?? null) : null
+
+      merged.push({
+        id: row.id,
+        name,
+        taxId,
+        customerGroupId,
+        customerGroupName,
+        roles,
+        contactName: null,
+        contactPhone: null,
+        status,
+        createdAt: nowIso(row.created_at),
+        updatedAt: nowIso(row.updated_at),
+      })
+      localById.add(row.id)
+      localByName.add(name.trim())
+    }
+    return merged.sort((left, right) => left.name.localeCompare(right.name))
   }
 
 export async function repo_listCustomerGroups(this: PostgresRicherBusinessRepository) {

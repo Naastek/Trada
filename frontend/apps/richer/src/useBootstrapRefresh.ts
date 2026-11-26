@@ -1,4 +1,3 @@
-import { errorMessage } from './errorMessage'
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { ApiError, richerApi, RICHER_SESSION_EXPIRED_EVENT, type Bootstrap } from './api'
 
@@ -6,7 +5,6 @@ import { ApiError, richerApi, RICHER_SESSION_EXPIRED_EVENT, type Bootstrap } fro
 export function useBootstrapRefresh() {
   const [boot, setBoot] = useState<Bootstrap | null>(null)
   const [loading, setLoading] = useState(true)
-  const [commonDataError, setCommonDataError] = useState('')
   const [failure, setFailure] = useState<unknown>(null)
   const active = useRef<AbortController | null>(null)
   const authenticated = useRef(false)
@@ -43,8 +41,9 @@ export function useBootstrapRefresh() {
       ])
       if (signal.aborted) return
       setBoot(previous => previous ? { ...previous, products, parties, ownEntities, customerGroups, categories } : previous)
-      setCommonDataError('')
-    } catch (error) { if (!signal.aborted) setCommonDataError(errorMessage(error, '共同资料刷新失败')) }
+    } catch {
+      // Background refresh is best-effort; keep current workspace data without showing a jumping error banner.
+    }
   })
   useEffect(() => {
     const controller = new AbortController()
@@ -58,5 +57,5 @@ export function useBootstrapRefresh() {
     window.addEventListener('focus', run)
     return () => { controller.abort(); window.clearInterval(timer); window.removeEventListener('focus', run) }
   }, [])
-  return { boot, setBoot, loading, failure, commonDataError, refresh }
+  return { boot, setBoot, loading, failure, commonDataError: '', refresh }
 }

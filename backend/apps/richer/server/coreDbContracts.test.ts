@@ -471,6 +471,34 @@ describe('Richer + Folio Core PG single-transaction contracts', () => {
       const syncedFolio = await getFolioContract(pool, standalone.folioContractId)
       expect(syncedFolio?.title).toBe('2026 华南薯条 DDP 补充协议')
       expect(syncedFolio?.documentNature).toBe('addendum')
+
+      // Unbound Folio counterparty entities (including customer-only or dual-role) are listed and directly usable on purchase contracts
+      await pool.query(
+        `INSERT INTO folio.records (id, kind, code, fields, availability) VALUES
+         ('folio-dual-1', 'entities', 'FE-000101', '{"全名":"双角色往来科技有限公司","主体用途":["往来主体"],"往来角色":["客户"]}'::jsonb, 'available'),
+         ('folio-own-only-1', 'entities', 'FE-000102', '{"全名":"仅我方主体公司","主体用途":["我方主体"]}'::jsonb, 'available')`,
+      )
+      const partiesRes = await request(app)
+        .get('/api/parties')
+        .set('Cookie', 'passauth_session=ok')
+        .expect(200)
+      const listedNames = (partiesRes.body.parties as Array<{ name: string }>).map((p) => p.name)
+      expect(listedNames).toContain('双角色往来科技有限公司')
+      expect(listedNames).not.toContain('仅我方主体公司')
+
+      const crossRoleContractRes = await request(app)
+        .post('/api/legal-contracts')
+        .set('Cookie', 'passauth_session=ok')
+        .send({
+          direction: 'purchase',
+          title: '客户角色主体签采购合同',
+          documentNature: 'framework',
+          ownEntityId: ownLocalId,
+          partyId: 'folio-dual-1',
+          productIds: [p1LocalId],
+        })
+        .expect(201)
+      expect(crossRoleContractRes.body.legalContract.partyId).toBe('folio-dual-1')
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

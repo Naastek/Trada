@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { resolveLocalSourceId } from '@trada/core-db'
 import type { CreateLegalContractInput,CreateTradeDealInput,UpdateTradeDealInput } from './businessRepository.js'
 import { dealCodePrefix,nextDealCode } from './dealCode.js'
 import { DecimalValue } from './decimal.js'
@@ -16,6 +17,79 @@ export async function repo_getDeal(this: PostgresRicherBusinessRepository, id: s
     return (await loadDeals(this.pool, actor, id))[0] ?? null
   }
 
+export async function repo_requireActiveParty(this: PostgresRicherBusinessRepository, client: Queryable, partyId: string) {
+    const existing = (await client.query<{ id: string; name: string }>("select p.id,p.name from parties p where p.id=$1 and p.status='active' for update of p", [partyId])).rows[0]
+    if (existing) {
+      await this.assertFolioSourceAvailable(client, 'parties', existing.id)
+      return existing
+    }
+    const hasFolioRecords = await client.query('select 1 from folio.records limit 0').then(() => true, () => false)
+    if (hasFolioRecords) {
+      const folioRow = (await client.query<{
+        id: string
+        code: string | null
+        fields: Record<string, unknown> | null
+        version: number
+        availability: string | null
+      }>("select id, code, fields, version, availability from folio.records where id = $1 and kind = 'entities' limit 1", [partyId])).rows[0]
+      if (folioRow) {
+        const fields = (folioRow.fields ?? {}) as Record<string, unknown>
+        const purposes = Array.isArray(fields['主体用途']) ? fields['主体用途'].map(String) : []
+        const isCounterparty = purposes.length === 0 || purposes.includes('往来主体')
+        const isActive = fields['资料状态'] !== '归档' && folioRow.availability !== 'archived'
+        if (isCounterparty && isActive) {
+          const name = (typeof fields['全名'] === 'string' && fields['全名'].trim())
+            || (typeof fields['简称'] === 'string' && fields['简称'].trim())
+            || folioRow.code?.trim()
+            || folioRow.id
+          const taxId = typeof fields['税号'] === 'string' && fields['税号'].trim() ? fields['税号'].trim() : null
+          const rawRoles = Array.isArray(fields['往来角色']) ? fields['往来角色'].map(String) : []
+          const roleMap: Record<string, 'customer' | 'supplier' | 'carrier'> = { 客户: 'customer', 供应商: 'supplier', 物流商: 'carrier' }
+          const mappedRoles = [...new Set(rawRoles.map((item) => roleMap[item]).filter((item): item is 'customer' | 'supplier' | 'carrier' => Boolean(item)))]
+          const folioGroupIds = Array.isArray(fields['所属集团']) ? fields['所属集团'].map(String).filter(Boolean) : []
+          const localGroupId = folioGroupIds[0] ? await resolveLocalSourceId(client, 'customer_groups', folioGroupIds[0]) : null
+          const byName = (await client.query<{ id: string; status: string }>('select id, status from parties where name=$1 limit 1 for update', [name])).rows[0]
+          const ensuredId = byName?.id ?? folioRow.id
+          if (!byName) {
+            await client.query(
+              'insert into parties(id, name, tax_id, customer_group_id, status) values($1, $2, $3, $4, \'active\') on conflict(id) do update set name=excluded.name, tax_id=coalesce(excluded.tax_id, parties.tax_id), customer_group_id=coalesce(excluded.customer_group_id, parties.customer_group_id), status=\'active\', updated_at=now()',
+              [ensuredId, name, taxId, localGroupId],
+            )
+          } else if (byName.status !== 'active') {
+            throw new HttpError(400, '请选择启用的往来主体')
+          }
+          for (const role of mappedRoles) {
+            const hasRole = (await client.query('select 1 from party_roles where party_id=$1 and role=$2 limit 1', [ensuredId, role])).rowCount
+            if (!hasRole) {
+              await client.query('insert into party_roles(id, party_id, role) values($1, $2, $3)', [randomUUID(), ensuredId, role])
+            }
+          }
+          const hasBindingsTable = await client.query('select 1 from folio_source_bindings limit 0').then(() => true, () => false)
+          if (hasBindingsTable) {
+            const existingBinding = (await client.query<{ id: string }>(
+              `select id from folio_source_bindings where source_table = 'parties' and (folio_record_id = $1 or source_id = $2) limit 1`,
+              [folioRow.id, ensuredId],
+            )).rows[0]
+            const versionsJson = JSON.stringify({ [folioRow.id]: folioRow.version ?? 1 })
+            if (existingBinding) {
+              await client.query(
+                `update folio_source_bindings set source_id = $2, folio_record_id = $3, record_versions = $4::jsonb, status = 'active', updated_at = now() where id = $1`,
+                [existingBinding.id, ensuredId, folioRow.id, versionsJson],
+              )
+            } else {
+              await client.query(
+                `insert into folio_source_bindings(id, source_table, source_id, folio_record_id, record_versions, status) values($1, 'parties', $2, $3, $4::jsonb, 'active')`,
+                [randomUUID(), ensuredId, folioRow.id, versionsJson],
+              )
+            }
+          }
+          return { id: ensuredId, name }
+        }
+      }
+    }
+    throw new HttpError(400, '请选择启用的往来主体')
+  }
+
 export async function repo_requirePartyRole(this: PostgresRicherBusinessRepository, client: Queryable, partyId: string, role: string) {
     const party = (await client.query<{ id: string; name: string }>("select p.id,p.name from parties p join party_roles pr on pr.party_id=p.id where p.id=$1 and p.status='active' and pr.role=$2 for update of p", [partyId, role])).rows[0]
     if (!party) throw new HttpError(400, `所选往来单位不具备 ${role} 角色`)
@@ -24,12 +98,14 @@ export async function repo_requirePartyRole(this: PostgresRicherBusinessReposito
   }
 
 export async function repo_contractCommercial(this: PostgresRicherBusinessRepository, client: Queryable, input: Partial<CreateLegalContractInput>, direction: 'purchase' | 'sale', current?: LegalContract) {
+    void direction
     if (input.directCosts !== undefined) throw new HttpError(400, '其他成本不属于合同内容，请在背靠背关系中追加')
     const ownEntityId = input.ownEntityId ?? current?.ownEntityId ?? null
     if ((!ownEntityId && !current) || (ownEntityId && !(await client.query("select 1 from own_entities where id=$1 and (status='active' or id=$2) for update", [ownEntityId, current?.ownEntityId ?? ''])).rowCount)) throw new HttpError(400, '请选择启用的合同抬头')
     if (ownEntityId) await this.assertFolioSourceAvailable(client, 'own_entities', ownEntityId)
-    const partyId = input.partyId ?? current?.partyId ?? ''
-    await this.requirePartyRole(client, partyId, direction === 'purchase' ? 'supplier' : 'customer')
+    const rawPartyId = input.partyId ?? current?.partyId ?? ''
+    const resolvedParty = await this.requireActiveParty(client, rawPartyId)
+    const partyId = resolvedParty.id
     // customer_title_id is retained only as historical compatibility data.
     const customerTitleId = current?.customerTitleId ?? null
     const currency = input.currency ?? current?.currency ?? null

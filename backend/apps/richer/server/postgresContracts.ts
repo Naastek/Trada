@@ -237,7 +237,7 @@ export async function repo_createLegalContract(this: PostgresRicherBusinessRepos
             }
           })()
       if (deal && input.direction === 'sale' && !deal.customerGroupId) throw new HttpError(409, '历史业务必须先补绑客户集团，才能新增销售合同')
-      if (input.direction === 'sale' && !input.ownEntityId) await this.requirePartyRole(client, commercial.partyId, 'customer')
+      if (input.direction === 'sale' && !input.ownEntityId) await this.requireActiveParty(client, commercial.partyId)
       const hasLines = Boolean(input.lines?.length)
       const hasPricedLines = Boolean(input.lines?.some((line) => line.pricingMode === 'total_amount' ? Boolean(line.totalAmount) : Boolean(line.unitPrice)))
       const completeCommercialTerms = Boolean(commercial.currency && (hasLines || (commercial.quantity && commercial.quantityUnit && (commercial.pricingMode === 'unit_price' ? commercial.unitPrice !== null : commercial.totalAmount !== null))) && commercial.taxBasis && commercial.taxRate !== null && commercial.priceBasis && commercial.paymentDays !== null && commercial.executionStartDate && commercial.executionEndDate)
@@ -602,7 +602,7 @@ export async function repo_activateLegalContract(this: PostgresRicherBusinessRep
       if (row.status !== 'draft' && row.status !== 'archived') throw new HttpError(409, '只有草稿或已停用合同可以启用')
       if (deal && deal.status !== 'active') throw new HttpError(409, '已归档业务不能启用合同')
       if (deal && row.direction === 'sale' && !deal.customer_group_id) throw new HttpError(409, '历史业务必须先补绑客户集团，才能启用销售合同')
-      if (row.direction === 'sale') await this.requirePartyRole(client, row.party_id, 'customer')
+      if (row.direction === 'sale') await this.requireActiveParty(client, row.party_id)
       const commercialTermsComplete = Boolean(row.currency && row.quantity && row.quantity_unit && (row.pricing_mode === 'unit_price' ? row.unit_price !== null : row.total_amount !== null) && row.tax_basis && row.tax_rate !== null && row.price_basis && row.payment_days !== null && row.execution_start_date && row.execution_end_date)
       if (row.contract_structure === 'complete' && !commercialTermsComplete) throw new HttpError(409, '完整合同商业条款尚未完整，不能完成录入')
       if (!(await client.query('select 1 from contract_document_heads where contract_id=$1', [id])).rowCount) throw new HttpError(409, '启用前必须上传合同主件')

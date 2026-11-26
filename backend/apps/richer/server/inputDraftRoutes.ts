@@ -734,18 +734,30 @@ export function createInputDraftRouter(options: {
     }
   })
 
-  router.delete('/input-drafts/:id/attachments/:attachmentId', async (request: RicherAuthenticatedRequest, response) => {
+  const handleRemoveAttachment = async (request: RicherAuthenticatedRequest, response: express.Response) => {
     const actor = requireRicherActor(request); const id = stringValue(request.params.id, 'id', { max: 120 })!; const attachmentId = stringValue(request.params.attachmentId, 'attachmentId', { max: 120 })!
     const draft = await options.repository.get(id, actor.authUserId)
     if (!draft) throw new HttpError(404, '草稿不存在或无权访问')
     await assertDraftContext(options.businessRepository, actor, draft)
     if (!hasRicherPermission(actor, 'documents.upload')) throw new HttpError(403, '没有 Richer 附件上传权限')
-    const body = objectValue(request.body)
-    const input = { attachmentId, expectedVersion: requestInt(body.expectedVersion, 'expectedVersion'), idempotencyKey: stringValue(body.idempotencyKey, 'idempotencyKey', { max: 200 })! }
+    const rawBody = request.body && typeof request.body === 'object' && !Array.isArray(request.body) ? request.body as Record<string, unknown> : {}
+    const expectedVersionSource = rawBody.expectedVersion !== undefined
+      ? rawBody.expectedVersion
+      : typeof request.query.expectedVersion === 'string' && /^\d+$/.test(request.query.expectedVersion)
+        ? Number(request.query.expectedVersion)
+        : undefined
+    const idempotencyKeySource = rawBody.idempotencyKey !== undefined
+      ? rawBody.idempotencyKey
+      : typeof request.query.idempotencyKey === 'string'
+        ? request.query.idempotencyKey
+        : undefined
+    const input = { attachmentId, expectedVersion: requestInt(expectedVersionSource, 'expectedVersion'), idempotencyKey: stringValue(idempotencyKeySource, 'idempotencyKey', { max: 200 })! }
     const result = await options.repository.removeAttachment(id, { ...input, requestFingerprint: inputDraftFingerprint(input) }, actor.authUserId)
     await discardFiles(result.discardedStorageKeys)
     response.json({ draft: publicInputDraft(result.draft), replayed: result.replayed })
-  })
+  }
+  router.delete('/input-drafts/:id/attachments/:attachmentId', handleRemoveAttachment)
+  router.post('/input-drafts/:id/attachments/:attachmentId/remove', handleRemoveAttachment)
 
   async function sendAttachment(request: RicherAuthenticatedRequest, response: express.Response, disposition: 'inline' | 'attachment') {
     const actor = requireRicherActor(request); const id = stringValue(request.params.id, 'id', { max: 120 })!; const attachmentId = stringValue(request.params.attachmentId, 'attachmentId', { max: 120 })!

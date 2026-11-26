@@ -37,8 +37,13 @@ describe('InputDraftList', () => {
     await waitFor(() => expect(api.archive).toHaveBeenCalledWith('draft-1', { expectedVersion: 2 }))
   })
 
-  it('does not claim unfinished attachments have been saved', () => {
-    render(<InputDraftSaveStatus state="saved" savedAt="2026-09-05T00:00:00.000Z" pendingAttachmentCount={2} />)
-    expect(screen.getByText(/字段已保存.*另有 2 个附件未完成/)).toBeInTheDocument()
+  it('omits noisy saved timestamps and saving text while still surfacing unfinished attachments', () => {
+    const { rerender, container } = render(<InputDraftSaveStatus state="saving" />)
+    expect(container).toBeEmptyDOMElement()
+    rerender(<InputDraftSaveStatus state="saved" savedAt="2026-09-05T00:00:00.000Z" pendingAttachmentCount={0} />)
+    expect(container).toBeEmptyDOMElement()
+    rerender(<InputDraftSaveStatus state="saved" savedAt="2026-09-05T00:00:00.000Z" pendingAttachmentCount={2} />)
+    expect(screen.getByText('另有 2 个附件未完成。')).toBeInTheDocument()
+    expect(screen.queryByText(/字段已保存/)).not.toBeInTheDocument()
   })
 })

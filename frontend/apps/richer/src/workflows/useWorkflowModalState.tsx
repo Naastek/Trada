@@ -532,8 +532,8 @@ export function useWorkflowModalState({
     label: `${row.name}（${row.roles.join("、")}）`,
   }));
   const supplierOptions = parties
-    .filter((row) => row.status === "active" && row.roles.includes("supplier"))
-    .map((row) => ({ value: row.id, label: row.name }));
+    .filter((row) => row.status === "active" || row.id === selection.contract?.partyId)
+    .map((row) => ({ value: row.id, label: row.taxId ? `${row.name}，${row.taxId}` : row.name }));
   const customerGroupOptions = prependFrozen(customerGroups.filter(row => row.status === 'active' || row.id === selection.customerGroup?.id).map(row => ({ value: row.id, label: row.name })), 'customer_groups', form.customerGroupId);
   const businessPortfolioOptions = businessPortfolios
     .filter((row) => row.customerGroupId === form.customerGroupId && (row.status === "active" || row.id === selection.deal?.businessPortfolioId))
@@ -858,7 +858,7 @@ export function useWorkflowModalState({
   );
   const customerPartyOptions = prependFrozen([
     ...parties
-    .filter((row) => row.roles.includes("customer") && (row.status === "active" || row.id === selection.contract?.partyId))
+    .filter((row) => row.status === "active" || row.id === selection.contract?.partyId)
     .map((row) => ({ value: row.id, label: row.taxId ? `${row.name}，${row.taxId}` : row.name })),
   ], 'parties', form.contractPartyId);
   const contractCustomer = parties.find((row) => row.id === form.contractPartyId);
@@ -878,10 +878,6 @@ export function useWorkflowModalState({
     if (!selected) { set("contractPartyId")(value); return; }
     void bindFolioDirect("parties", selected, { roles }, async (sourceId) => {
       const refreshed = await richerApi.parties();
-      const party = refreshed.find((row) => row.id === sourceId);
-      if (!party || roles.some((role) => !party.roles.includes(role))) {
-        throw new ApiError("该 Folio 资料已接入的往来主体不符合当前业务角色，请先核对 Richer 业务资料。", 409);
-      }
       setParties(refreshed);
       set("contractPartyId")(sourceId);
     });
