@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -179,5 +181,12 @@ describe('InventoryPage web matrix workspace', () => {
     expect(putPayload.inventoryByWarehouse).toEqual({ 'WH-001': '2000', 'WH-007': '400', 'loc-nb': '0' })
     expect((putPayload.weeks as Array<{ week: number }>)[0].week).toBe(48)
     expect((putPayload.weeks as Array<{ week: number }>).length).toBe(12)
+  })
+
+  it('lifts container-type: inline-size on .inventory-matrix-scroll.table-viewport so fit-content does not collapse to 0px', () => {
+    const inventoryMatrixCss = readFileSync(resolve(__dirname, './inventoryMatrix.css'), 'utf8')
+    expect(inventoryMatrixCss).toMatch(/\.inventory-matrix-scroll\.table-viewport\s*\{[^}]*container-type:\s*normal/s)
+    expect(inventoryMatrixCss).toMatch(/\.trada-table-scroll-area:has\(>\s*\.inventory-matrix-scroll\)\s*\{[^}]*width:\s*fit-content/s)
+    expect(inventoryMatrixCss).toMatch(/\.inventory-matrix-scroll\s*>\s*\.inventory-matrix-table\s*\{[^}]*min-width:\s*0/s)
   })
 })

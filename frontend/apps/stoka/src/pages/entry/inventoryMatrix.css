@@ -116,7 +116,18 @@
   color: var(--color-danger-text, #9f1c1c);
 }
 
-/* Compact adaptive table width: never stretches unnecessarily across wide screens */
+/* Compact adaptive table width: never stretches unnecessarily across wide screens.
+   Lift .table-viewport's container-type: inline-size inside this matrix viewport so
+   width: fit-content measures the table instead of collapsing to 0px. */
+.trada-table-scroll-area:has(> .inventory-matrix-scroll) {
+  width: fit-content;
+  max-width: 100%;
+}
+
+.inventory-matrix-scroll.table-viewport {
+  container-type: normal;
+}
+
 .inventory-matrix-scroll {
   width: fit-content;
   max-width: 100%;
@@ -126,7 +137,7 @@
   background: var(--color-surface);
 }
 
-.inventory-matrix-table {
+.inventory-matrix-scroll > .inventory-matrix-table {
   width: max-content;
   min-width: 0;
   border-collapse: collapse;
