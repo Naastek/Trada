@@ -349,3 +349,65 @@ test('a closing modal retains a coherent last-open heading and content', async (
   assert.match(closing.textContent, /Existing content/)
   assert.doesNotMatch(closing.textContent, /Create new/)
 })
+
+test('scrolling locks placement direction, tracks anchor synchronously without viewport clamping, and resets on reopen', async () => {
+  let rect = { left: 100, right: 260, top: 100, bottom: 132, width: 160, height: 32 }
+  anchor.current.getBoundingClientRect = () => rect
+  await render({ placement: 'bottom-start' })
+  const layer = document.querySelector('.trada-floating-layer')
+  assert.equal(layer.dataset.placement, 'bottom-start')
+  assert.equal(layer.style.top, '140px')
+
+  // Scroll anchor near bottom where bottom space < height: direction stays bottom-start and top is not clamped to viewport edge.
+  rect = { left: 100, right: 260, top: 520, bottom: 552, width: 160, height: 32 }
+  await act(async () => {
+    window.dispatchEvent(new window.Event('scroll'))
+    assert.equal(layer.dataset.placement, 'bottom-start')
+    assert.equal(layer.style.top, '560px')
+  })
+  assert.equal(closeCount, 0)
+
+  // Close and reopen while near bottom: direction should now pick top-start.
+  await render({ open: false })
+  await render({ open: true, placement: 'bottom-start' })
+  const reopenedLayer = document.querySelector('.trada-floating-layer')
+  assert.equal(reopenedLayer.dataset.placement, 'top-start')
+  assert.equal(reopenedLayer.style.top, '392px')
+
+  // Scroll anchor near top where top space < height: direction stays top-start and top follows anchor above viewport edge.
+  rect = { left: 100, right: 260, top: 40, bottom: 72, width: 160, height: 32 }
+  await act(async () => {
+    window.dispatchEvent(new window.Event('scroll'))
+    assert.equal(reopenedLayer.dataset.placement, 'top-start')
+    assert.equal(reopenedLayer.style.top, '-88px')
+  })
+  assert.equal(closeCount, 0)
+})
+
+test('scrolling trigger out of viewport or scroll container invokes onClose', async () => {
+  let rect = { left: 100, right: 260, top: 100, bottom: 132, width: 160, height: 32 }
+  anchor.current.getBoundingClientRect = () => rect
+  await render({ placement: 'bottom-start' })
+  assert.equal(closeCount, 0)
+
+  // Scroll trigger above viewport.
+  rect = { left: 100, right: 260, top: -40, bottom: -8, width: 160, height: 32 }
+  await act(async () => { window.dispatchEvent(new window.Event('scroll')) })
+  assert.equal(closeCount, 1)
+
+  // Reset and test inside a scrollable container (non-bubbling scroll event captured on window).
+  await render({ open: false })
+  closeCount = 0
+  const scroller = document.createElement('div')
+  scroller.style.overflow = 'auto'
+  scroller.getBoundingClientRect = () => ({ left: 0, right: 800, top: 50, bottom: 400, width: 800, height: 350 })
+  document.body.append(scroller)
+  scroller.append(anchor.current)
+  rect = { left: 100, right: 260, top: 350, bottom: 382, width: 160, height: 32 }
+  await render({ open: true, placement: 'bottom-start' })
+  assert.equal(closeCount, 0)
+
+  rect = { left: 100, right: 260, top: 410, bottom: 442, width: 160, height: 32 }
+  await act(async () => { scroller.dispatchEvent(new window.Event('scroll', { bubbles: false })) })
+  assert.equal(closeCount, 1)
+})

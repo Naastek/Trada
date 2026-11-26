@@ -17,6 +17,7 @@ export type FloatingLayerOptions = {
   matchAnchorWidth?: boolean
   hideWhenAnchorOutOfView?: boolean
   anchorPoint?: FloatingPoint
+  onAnchorOutOfView?: () => void
 }
 const EXIT_MS = 120
 const ParentLayer = createContext<string | null>(null)
@@ -35,12 +36,20 @@ export function useFloatingLayerPosition(
   anchorRef: RefObject<HTMLElement | null>,
   layerRef: RefObject<HTMLElement | null>,
   { placement = 'bottom-end', gap = 8, margin = 12, fallbackWidth = 280, fallbackHeight = 120,
-    matchAnchorWidth = false, hideWhenAnchorOutOfView = true, anchorPoint }: FloatingLayerOptions = {},
+    matchAnchorWidth = false, hideWhenAnchorOutOfView = true, anchorPoint, onAnchorOutOfView }: FloatingLayerOptions = {},
 ) {
   const [position, setPosition] = useState<{ placement: FloatingPlacement; style: CSSProperties } | null>(null)
+  const lockedSideRef = useRef<Side | null>(null)
+  const outOfViewNotifiedRef = useRef(false)
+  const outOfViewCallbackRef = useRef(onAnchorOutOfView)
+  outOfViewCallbackRef.current = onAnchorOutOfView
   const x = anchorPoint?.x
   const y = anchorPoint?.y
-  const updatePosition = useCallback(() => {
+  useLayoutEffect(() => {
+    lockedSideRef.current = null
+    outOfViewNotifiedRef.current = false
+  }, [open, placement, x, y])
+  const updatePosition = useCallback((syncDom = false) => {
     const anchor = anchorRef.current
     if (!anchor && (x === undefined || y === undefined)) return
     const viewportWidth = document.documentElement.clientWidth || window.innerWidth
@@ -59,7 +68,9 @@ export function useFloatingLayerPosition(
       left: rect.left - margin - distance, right: viewportWidth - rect.right - margin - distance }
     const opposite: Record<Side, Side> = { top: 'bottom', bottom: 'top', left: 'right', right: 'left' }
     const candidates: Side[] = [preferredSide, opposite[preferredSide]]
-    const side = candidates.find((value) => available[value] >= (value === 'top' || value === 'bottom' ? height : width)) ?? preferredSide
+    const side = lockedSideRef.current
+      ?? (candidates.find((value) => available[value] >= (value === 'top' || value === 'bottom' ? height : width)) ?? preferredSide)
+    if (!lockedSideRef.current && (element || point)) lockedSideRef.current = side
     let left = rect.left
     let top = rect.top
     if (point) {
@@ -94,11 +105,35 @@ export function useFloatingLayerPosition(
         if (parent === modalScope) break
       }
     }
-    const next = { placement: (align === 'center' ? side : `${side}-${align}`) as FloatingPlacement,
-      style: { position: 'fixed' as const, left: clamp(Math.round(left), minLeft, maxLeft),
-        top: clamp(Math.round(top), margin, viewportHeight - height - margin),
-        minWidth: minAnchorWidth > 0 ? minAnchorWidth : undefined, visibility: visible ? undefined : 'hidden' as const,
-        zIndex: 'var(--trada-z-popover)' } }
+    const resolvedPlacement = (align === 'center' ? side : `${side}-${align}`) as FloatingPlacement
+    const resolvedLeft = clamp(Math.round(left), minLeft, maxLeft)
+    const resolvedTop = point || side === 'left' || side === 'right'
+      ? clamp(Math.round(top), margin, viewportHeight - height - margin)
+      : Math.round(top)
+    const nextStyle: CSSProperties = {
+      position: 'fixed' as const,
+      left: resolvedLeft,
+      top: resolvedTop,
+      minWidth: minAnchorWidth > 0 ? minAnchorWidth : undefined,
+      visibility: visible ? undefined : 'hidden' as const,
+      zIndex: 'var(--trada-z-popover)',
+    }
+    if (syncDom && element) {
+      element.dataset.placement = resolvedPlacement
+      element.style.left = `${resolvedLeft}px`
+      element.style.top = `${resolvedTop}px`
+      element.style.minWidth = minAnchorWidth > 0 ? `${minAnchorWidth}px` : ''
+      element.style.visibility = visible ? '' : 'hidden'
+    }
+    if (!visible) {
+      if (!outOfViewNotifiedRef.current) {
+        outOfViewNotifiedRef.current = true
+        outOfViewCallbackRef.current?.()
+      }
+    } else {
+      outOfViewNotifiedRef.current = false
+    }
+    const next = { placement: resolvedPlacement, style: nextStyle }
     setPosition((previous) => JSON.stringify(previous) === JSON.stringify(next) ? previous : next)
   }, [anchorRef, layerRef, placement, gap, margin, fallbackWidth, fallbackHeight, matchAnchorWidth, hideWhenAnchorOutOfView, x, y])
 
@@ -106,20 +141,21 @@ export function useFloatingLayerPosition(
   useEffect(() => {
     if (!open) return
     let frame = 0
+    const updateOnScroll = () => updatePosition(true)
     const update = () => {
       if (frame) return
-      frame = window.requestAnimationFrame(() => { frame = 0; updatePosition() })
+      frame = window.requestAnimationFrame(() => { frame = 0; updatePosition(true) })
     }
     window.addEventListener('resize', update)
-    window.addEventListener('scroll', update, true)
+    window.addEventListener('scroll', updateOnScroll, true)
     window.visualViewport?.addEventListener('resize', update)
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(updatePosition)
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => updatePosition())
     if (anchorRef.current) observer?.observe(anchorRef.current)
     if (layerRef.current) observer?.observe(layerRef.current)
     return () => {
       window.cancelAnimationFrame(frame)
       window.removeEventListener('resize', update)
-      window.removeEventListener('scroll', update, true)
+      window.removeEventListener('scroll', updateOnScroll, true)
       window.visualViewport?.removeEventListener('resize', update)
       observer?.disconnect()
     }
@@ -197,6 +233,7 @@ export function FloatingPopover({ open: requestedOpen, onClose, anchorRef, ancho
   const { present, state } = useFloatingPresence(open)
   const position = useFloatingLayerPosition(open, anchorRef ?? emptyAnchor, rootRef, {
     placement, fallbackWidth: width === 'auto' ? 220 : width, anchorPoint, matchAnchorWidth,
+    onAnchorOutOfView: () => closeRef.current(),
   })
   useLayoutEffect(() => { closeRef.current = onClose; if (open) previousChildren.current = children })
   useLayoutEffect(() => {
