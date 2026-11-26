@@ -330,6 +330,7 @@ export async function deleteCustomer(pool: Queryable, userId: string | undefined
       )).rowCount ?? 0,
       customers: (await client.query('delete from customers where id = $1', [id])).rowCount ?? 0,
     }
+    await client.query(`delete from folio_source_bindings where source_table = 'customers' and source_id = $1`, [id]).catch(() => undefined)
 
     await logOperation(client, {
       userId,

@@ -1,8 +1,96 @@
+import { extractFolioProductSpecification } from '@trada/core-db'
 import { HttpError } from '../../shared/errors.js'
+import { positiveNumeric12Scale3 } from '../shared/inputValidation.js'
 import { normalizeProductMeasureUnit, normalizeProductPackageUnit, productWeightFromMeasure } from '../shared/productPackaging.js'
 
+export interface FolioProductSpecOverlay {
+  specification?: string
+  package_unit?: string
+  package_quantity?: string
+  measure_unit?: string
+  box_weight_kg?: string
+  box_conversion_rate?: string
+}
+
+function parsePositiveWeightInput(weight: unknown): string | null {
+  if (typeof weight === 'number') {
+    if (!Number.isFinite(weight) || weight <= 0) return null
+    return String(weight)
+  }
+  if (typeof weight === 'string') {
+    const trimmed = weight.trim()
+    if (!trimmed) return null
+    const parsed = Number(trimmed)
+    if (!Number.isFinite(parsed) || parsed <= 0) return null
+    return trimmed
+  }
+  return null
+}
+
+function formatSpecificationFromParts(quantity: string, measureUnit: string, packageUnit: string): string {
+  const trimmedQty = quantity.includes('.') ? quantity.replace(/\.?0+$/, '') : quantity
+  return `${trimmedQty} ${measureUnit}/${packageUnit}`
+}
+
+export function resolveFolioProductSpecOverlay(fields: Record<string, unknown>): FolioProductSpecOverlay {
+  const overlay: FolioProductSpecOverlay = {}
+  const weightInput = parsePositiveWeightInput(fields['每包装净重'])
+  const rawUnit = fields['净重单位']
+  const rawPackageUnit = fields['包装单位']
+
+  let measureUnit: string | undefined
+  let packageQuantity: string | undefined
+  let boxWeightKg: string | undefined
+  let boxConversionRate: string | undefined
+  let normalizedPackageUnit: string | undefined
+
+  if (weightInput !== null && typeof rawUnit === 'string' && rawUnit.trim()) {
+    try {
+      measureUnit = normalizeProductMeasureUnit(rawUnit)
+      packageQuantity = positiveNumeric12Scale3(weightInput, '每包装数值')
+      const kilograms = productWeightFromMeasure(packageQuantity, measureUnit)
+      if (kilograms !== null) {
+        const rate = Number((1000 / Number(kilograms)).toFixed(3))
+        if (Number.isFinite(rate) && rate > 0) {
+          boxWeightKg = kilograms
+          boxConversionRate = positiveNumeric12Scale3(rate.toFixed(3), '箱规换算率')
+        }
+      }
+    } catch (error) {
+      if (!(error instanceof HttpError) || error.status !== 400) throw error
+    }
+  }
+
+  if (typeof rawPackageUnit === 'string' && rawPackageUnit.trim()) {
+    try {
+      normalizedPackageUnit = normalizeProductPackageUnit(rawPackageUnit, '')
+    } catch (error) {
+      if (!(error instanceof HttpError) || error.status !== 400) throw error
+    }
+  }
+
+  if (measureUnit) overlay.measure_unit = measureUnit
+  if (packageQuantity) overlay.package_quantity = packageQuantity
+  if (normalizedPackageUnit) overlay.package_unit = normalizedPackageUnit
+  if (boxWeightKg && boxConversionRate) {
+    overlay.box_weight_kg = boxWeightKg
+    overlay.box_conversion_rate = boxConversionRate
+  }
+
+  if (packageQuantity && measureUnit && normalizedPackageUnit) {
+    overlay.specification = formatSpecificationFromParts(packageQuantity, measureUnit, normalizedPackageUnit)
+  } else {
+    const fallbackSpec = extractFolioProductSpecification(fields)
+    if (fallbackSpec) {
+      overlay.specification = fallbackSpec
+    }
+  }
+
+  return overlay
+}
+
 export function folioProductPackaging(fields: Record<string, unknown>) {
-  const weight = fields['每包装净重']
+  const weightInput = parsePositiveWeightInput(fields['每包装净重'])
   const unit = fields['净重单位']
   const packageUnit = fields['包装单位']
   const missingFields: string[] = []
@@ -10,9 +98,9 @@ export function folioProductPackaging(fields: Record<string, unknown>) {
   let measureUnit: string | undefined
   let normalizedPackageUnit: string | undefined
   try {
-    if (typeof weight === 'number' && Number.isFinite(weight) && weight > 0 && typeof unit === 'string') {
+    if (weightInput !== null && typeof unit === 'string') {
       measureUnit = normalizeProductMeasureUnit(unit)
-      kilograms = productWeightFromMeasure(String(weight), measureUnit)
+      kilograms = productWeightFromMeasure(weightInput, measureUnit)
     }
   } catch (error) {
     if (!(error instanceof HttpError) || error.status !== 400) throw error
@@ -28,6 +116,6 @@ export function folioProductPackaging(fields: Record<string, unknown>) {
   }
   return {
     missingFields,
-    configuration: { packageQuantity: String(weight ?? ''), measureUnit, packageUnit: normalizedPackageUnit },
+    configuration: { packageQuantity: weightInput ?? '', measureUnit, packageUnit: normalizedPackageUnit },
   }
 }

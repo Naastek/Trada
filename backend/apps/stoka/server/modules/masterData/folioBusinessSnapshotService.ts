@@ -2,7 +2,7 @@ import { HttpError } from '../../shared/errors.js'
 import { createId } from '../../shared/ids.js'
 import type { Queryable } from '../../shared/types.js'
 import { logOperation } from '../operationLog/operationLogService.js'
-import { hasCoreFolioRecordsTable } from './coreFolioCatalog.js'
+import { hasCoreFolioRecordsTable, resolveBoundFolioIds } from './coreFolioCatalog.js'
 
 type Source = { sourceTable: 'customers' | 'products' | 'warehouses'; sourceRecordId: string }
 type Identities = { customerId?: string; productId?: string; warehouseId?: string }
@@ -49,7 +49,16 @@ async function resolveSnapshot(client: Queryable, input: SnapshotInput, previous
   )
 
   if (sources.length && (await hasCoreFolioRecordsTable(client))) {
-    const ids = sources.map((source) => source.sourceRecordId)
+    const resolvedFolioIdByKey = new Map<string, string>()
+    const lookupIds = new Set<string>()
+    for (const source of sources) {
+      const bound = await resolveBoundFolioIds(client, source.sourceTable, [source.sourceRecordId])
+      const folioId = bound.get(source.sourceRecordId) ?? source.sourceRecordId
+      resolvedFolioIdByKey.set(`${source.sourceTable}:${source.sourceRecordId}`, folioId)
+      lookupIds.add(folioId)
+      lookupIds.add(source.sourceRecordId)
+    }
+    const ids = [...lookupIds]
     const placeholders = ids.map((_, index) => `$${index + 1}`).join(', ')
     const folioRows = await client.query<{
       id: string
@@ -66,7 +75,8 @@ async function resolveSnapshot(client: Queryable, input: SnapshotInput, previous
     )
     const byId = new Map(folioRows.rows.map((row) => [row.id, row]))
     for (const source of sources) {
-      const record = byId.get(source.sourceRecordId)
+      const targetFolioId = resolvedFolioIdByKey.get(`${source.sourceTable}:${source.sourceRecordId}`) ?? source.sourceRecordId
+      const record = byId.get(targetFolioId) ?? byId.get(source.sourceRecordId)
       if (!record) continue
       if (record.availability === 'archived') {
         throw new HttpError(409, 'Folio 共同资料已归档，不能保存业务事实')

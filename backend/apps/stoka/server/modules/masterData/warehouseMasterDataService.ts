@@ -169,6 +169,7 @@ export async function deleteWarehouse(pool: Queryable, userId: string | undefine
       splitTemplateLines: (await client.query('delete from customer_plan_split_template_lines where warehouse_id = $1', [id])).rowCount ?? 0,
       warehouses: (await client.query('delete from warehouses where id = $1', [id])).rowCount ?? 0,
     }
+    await client.query(`delete from folio_source_bindings where source_table = 'warehouses' and source_id = $1`, [id]).catch(() => undefined)
 
     await logOperation(client, {
       userId,

@@ -15,6 +15,7 @@ import {
 import { parsePlanModel } from '../customerPlan/customerPlanService.js'
 import { logOperation } from '../operationLog/operationLogService.js'
 import { captureFolioBusinessSnapshot, folioBusinessSnapshotFields, reselectFolioBusinessSnapshot } from '../masterData/folioBusinessSnapshotService.js'
+import { enrichProductsWithCoreFolio } from '../masterData/coreFolioCatalog.js'
 import { isExplicitUnsupportedAdvisoryLockError } from '../shared/advisoryLocks.js'
 import { getCalculationFreshness } from '../calculation/calculationFreshness.js'
 import { getParameterNumber } from '../parameters/parameterService.js'
@@ -97,7 +98,8 @@ async function getProduct(pool: Queryable, productId: string): Promise<ProductRo
   if (!product) {
     badRequest('产品已停用')
   }
-  return product
+  const [enriched] = await enrichProductsWithCoreFolio(pool, [product as unknown as Record<string, unknown>])
+  return (enriched as unknown as ProductRow) ?? product
 }
 
 function pickupDto(row: ActualPickupRow, coverageKnown?: boolean) {

@@ -16,6 +16,11 @@ import { expandPlanSupplyDemands, listPlanSupplyInputs, parsePlanModel, planMode
 import { activeInventoriesSql, activeShipmentSnapshotsSql } from '../inventory/inventorySourceSql.js'
 import { getPlanningProductScope, sortAndFilterPlanningProducts } from '../masterData/planningProductsService.js'
 import { getPlanningCustomerScope } from '../masterData/planningCustomersService.js'
+import {
+  enrichCustomersWithCoreFolio,
+  enrichProductsWithCoreFolio,
+  enrichWarehousesWithCoreFolio,
+} from '../masterData/coreFolioCatalog.js'
 import { weeklyShipmentSupplySql } from '../shipment/shipmentScheduleSupply.js'
 import { shipmentSnapshotProductDate } from '../shipment/shipmentSnapshotDates.js'
 import { DemandCustomerMetric, WarehouseInventorySkuRow, buildPoolRows, buildSummary, riskSortValue } from './warehouseInventoryAggregation.js'
@@ -205,14 +210,19 @@ export async function getWarehouseInventoryOverview(
     currentShipmentSnapshot && shipmentSnapshotProductDate(currentShipmentSnapshot, productId),
   )
 
+  const [enrichedProducts, enrichedWarehouses, enrichedCustomers] = await Promise.all([
+    enrichProductsWithCoreFolio(pool, rawProducts.rows as unknown as Record<string, unknown>[]) as Promise<unknown> as Promise<ProductRow[]>,
+    enrichWarehousesWithCoreFolio(pool, warehouses.rows as unknown as Record<string, unknown>[]) as Promise<unknown> as Promise<WarehouseRow[]>,
+    enrichCustomersWithCoreFolio(pool, customers.rows as unknown as Record<string, unknown>[]) as Promise<unknown> as Promise<CustomerRow[]>,
+  ])
   const products = {
     rows: planningProductScope.configured
-      ? sortAndFilterPlanningProducts(rawProducts.rows, planningProductScope)
-      : rawProducts.rows,
+      ? sortAndFilterPlanningProducts(enrichedProducts, planningProductScope)
+      : enrichedProducts,
   }
   const productById = new Map(products.rows.map((product) => [product.id, product]))
-  const warehouseById = new Map(warehouses.rows.map((warehouse) => [warehouse.id, warehouse]))
-  const customerById = new Map(customers.rows.map((customer) => [customer.id, customer]))
+  const warehouseById = new Map(enrichedWarehouses.map((warehouse) => [warehouse.id, warehouse]))
+  const customerById = new Map(enrichedCustomers.map((customer) => [customer.id, customer]))
   const acceptedCustomersByProduct = new Map<string, Set<string>>()
   for (const binding of bindings.rows.filter((row) => !scopedCustomerSet || scopedCustomerSet.has(row.customer_id))) {
     const customerIds = acceptedCustomersByProduct.get(binding.product_id) ?? new Set<string>()

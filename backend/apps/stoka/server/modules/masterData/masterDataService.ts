@@ -355,6 +355,7 @@ async function deleteProductPermanently(
     const pending = await client.query<Record<string, unknown>>("select * from pending_product_specifications where id = $1 and lifecycle = 'pending' for update", [id])
     if (pending.rows[0]) {
       await client.query("update pending_product_specifications set lifecycle = 'deleted', updated_at = now() where id = $1 and lifecycle = 'pending'", [id])
+      await client.query(`delete from folio_source_bindings where source_table = 'products' and source_id = $1`, [id]).catch(() => undefined)
       await logOperation(client, { userId, actionType, objectType: 'product', objectId: id, newValue: { id, deleted: true, storageState: 'pending' } })
       return { id, deleted: true, removed: { pendingSpecifications: 1 } }
     }
@@ -404,6 +405,7 @@ async function deleteProductPermanently(
       bindings: (await client.query('delete from product_customer_bindings where product_id = $1', [id])).rowCount ?? 0,
       products: (await client.query('delete from products where id = $1', [id])).rowCount ?? 0,
     }
+    await client.query(`delete from folio_source_bindings where source_table = 'products' and source_id = $1`, [id]).catch(() => undefined)
 
     await logOperation(client, {
       userId,

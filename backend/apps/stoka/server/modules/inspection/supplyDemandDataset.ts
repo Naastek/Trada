@@ -1,5 +1,6 @@
 import { getPlanningProductScope, sortAndFilterPlanningProducts } from '../masterData/planningProductsService.js'
 import { getPlanningCustomerScope } from '../masterData/planningCustomersService.js'
+import { enrichProductsWithCoreFolio, enrichWarehousesWithCoreFolio } from '../masterData/coreFolioCatalog.js'
 import { activeInventoriesSql, activeShipmentSnapshotsSql } from '../inventory/inventorySourceSql.js'
 import { addDays, dateOnly, daysBetween } from '../../shared/dates.js'
 import { toNumber } from '../../shared/numbers.js'
@@ -253,22 +254,32 @@ export async function loadSupplyDemandDataset(
      order by p.id`,
     productParams,
   )
+  const enrichedProductRows = await enrichProductsWithCoreFolio(
+    pool,
+    rawProductsResult.rows as unknown as Record<string, unknown>[],
+  ) as unknown as ProductRow[]
   const products = {
     rows: planningScope.configured && query.productIds.length === 0
-      ? sortAndFilterPlanningProducts(rawProductsResult.rows, planningScope)
-      : rawProductsResult.rows,
+      ? sortAndFilterPlanningProducts(enrichedProductRows, planningScope)
+      : enrichedProductRows,
   }
 
   const warehouseParams: unknown[] = []
   const warehouseClauses = ["w.status = 'active'"]
   addInFilter(warehouseParams, warehouseClauses, 'w.id', query.warehouseIds)
-  const warehouses = await pool.query<WarehouseRow>(
+  const rawWarehouses = await pool.query<WarehouseRow>(
     `select w.id, w.warehouse_code, w.warehouse_name
      from warehouses w
      where ${warehouseClauses.join(' and ')}
      order by w.id`,
     warehouseParams,
   )
+  const warehouses = {
+    rows: await enrichWarehousesWithCoreFolio(
+      pool,
+      rawWarehouses.rows as unknown as Record<string, unknown>[],
+    ) as unknown as WarehouseRow[],
+  }
 
   const productById = new Map(products.rows.map((product) => [product.id, product]))
   const warehouseById = new Map(warehouses.rows.map((warehouse) => [warehouse.id, warehouse]))

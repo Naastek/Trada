@@ -15,6 +15,7 @@ import {
   folioBusinessSnapshotFields,
   reselectFolioBusinessSnapshot,
 } from '../masterData/folioBusinessSnapshotService.js'
+import { enrichProductsWithCoreFolio } from '../masterData/coreFolioCatalog.js'
 import {
   nonNegativeNumeric12Scale3,
   positiveNumeric12Scale3,
@@ -263,7 +264,8 @@ async function getProduct(pool: Queryable, productId: string): Promise<ProductRo
   if (!product) {
     badRequest('产品已停用')
   }
-  return product
+  const [enriched] = await enrichProductsWithCoreFolio(pool, [product as unknown as Record<string, unknown>])
+  return (enriched as unknown as ProductRow) ?? product
 }
 
 

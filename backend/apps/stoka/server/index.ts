@@ -3,6 +3,7 @@ import { createPool } from './db/client.js'
 import { env } from './env.js'
 import { recoverStaleRunningBackups } from './modules/backup/backupService.js'
 import { ensurePrivateBackupDirectory } from './modules/backup/privateBackupFile.js'
+import { reconcileStokaFolioBindings } from './modules/masterData/coreFolioCatalog.js'
 
 await ensurePrivateBackupDirectory(env.BACKUP_DIR)
 
@@ -11,6 +12,24 @@ const pool = process.env.USE_MEMORY_DB === 'true'
   : createPool()
 
 await recoverStaleRunningBackups(pool)
+try {
+  const reconciled = await reconcileStokaFolioBindings(pool)
+  if (!reconciled.skipped) {
+    const removedTotal =
+      reconciled.removedDangling.customers +
+      reconciled.removedDangling.products +
+      reconciled.removedDangling.warehouses
+    const createdTotal =
+      reconciled.createdBindings.customers +
+      reconciled.createdBindings.products +
+      reconciled.createdBindings.warehouses
+    if (removedTotal > 0 || createdTotal > 0) {
+      console.log('Reconciled Stoka Folio source bindings:', JSON.stringify(reconciled))
+    }
+  }
+} catch (error) {
+  console.warn('Stoka Folio source binding reconciliation skipped:', error instanceof Error ? error.message : String(error))
+}
 
 const app = createApp({ pool, ...(process.env.USE_MEMORY_DB === 'true' ? { useMemorySession: true } : {}) })
 
