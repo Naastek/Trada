@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Archive, CheckCircle2, FileUp, Pencil, PlusCircle, RefreshCw, ScrollText, Tag } from "lucide-react";
+import { Archive, CheckCircle2, FileUp, FolderKanban, Pencil, PlusCircle, Receipt, RefreshCw, ScrollText, Tag } from "lucide-react";
 import { isReadOnlyPreviewActive } from "@trada/shared/browserTransport";
 import { Button, TextAction } from "@trada/ui/controls";
 import { DisplayField, FormGrid } from "@trada/ui/form";
@@ -9,6 +9,7 @@ import { richerApi, type Bootstrap, type Execution, type LegalContract, type Tra
 import { Status, Table } from "./components/WorkspacePrimitives";
 import { notify } from "./toast";
 import {
+  OTHER_COST_TYPE_LABELS,
   dealBusinessPath,
   downloadDocument,
   errorMessage,
@@ -73,6 +74,7 @@ export function ContractDetails({ boot, contract, revisionId, priceIntervalId, o
   const currentMainDocument = boot.documents.find(item => item.linkedType === "legal_contract" && item.linkedId === contract.id && item.documentKind === "main_contract" && item.isCurrent);
   const orders = boot.executions.filter(item => item.dealId === contract.dealId
     && (item.purchaseContractId === contract.id || item.saleContractId === contract.id));
+  const contractCosts = boot.otherCosts.filter(item => item.contractId === contract.id);
   const lines = contract.lines ?? [];
   const perProductTerms = lines.some((line) => Boolean(line.taxBasis || line.tradeTerm || line.priceBasis || line.paymentDays != null));
   const dealActive = !deal || deal.status === "active";
@@ -113,6 +115,16 @@ export function ContractDetails({ boot, contract, revisionId, priceIntervalId, o
                 录报价 / 调价
               </Button>
             ) : null}
+            {boot.capabilities.manageContracts ? (
+              <Button icon={<Receipt size={15} />} onClick={() => onOpen({ kind: "otherCost", contract })}>
+                记合同费用
+              </Button>
+            ) : null}
+            {boot.capabilities.manageContracts ? (
+              <Button icon={<FolderKanban size={15} />} onClick={() => onOpen({ kind: "contractGroupAssign", contract })}>
+                调整归组
+              </Button>
+            ) : null}
             {boot.capabilities.uploadDocuments ? (
               <Button icon={<FileUp size={15} />} onClick={() => onOpen(currentMainDocument ? { kind: "contractRevision", contract, document: currentMainDocument } : { kind: "contractFile", contract })}>
                 {currentMainDocument ? "更新合同原件" : "上传合同原件"}
@@ -143,7 +155,7 @@ export function ContractDetails({ boot, contract, revisionId, priceIntervalId, o
 
         <FormGrid>
           {contract.title ? <DisplayField label="合同名称" value={contract.title} /> : null}
-          <DisplayField label="所属业务项目" value={deal ? dealBusinessPath(boot, deal) : contract.dealId ? "项目已不可见" : "未关联业务项目"} />
+          <DisplayField label="所属合同归组" value={deal ? `${dealBusinessPath(boot, deal)}${deal.tradeType ? ` · ${deal.tradeType}` : ""}` : contract.dealId ? "归组已不可见" : "未归组"} />
           <DisplayField label="合同状态" value={`${CONTRACT_STATUS_LABELS[contract.status]}${revisionId ? (revision ? `（冻结版本 v${revision.revisionNumber}）` : "（冻结版本不可见）") : ` · v${contract.currentRevision}`}`} />
           {contract.folioCode ? (
             <DisplayField label="Folio 编号" value={contract.folioCode} />
@@ -212,6 +224,48 @@ export function ContractDetails({ boot, contract, revisionId, priceIntervalId, o
           )}
         </section>
 
+        <section aria-label="合同其他费用">
+          <h3>合同其他费用（{contractCosts.length} 项）</h3>
+          {contractCosts.length ? (
+            <Table label="合同挂接其他费用">
+              <thead>
+                <tr>
+                  <th>费用类型与名称</th>
+                  <th>预计付款日</th>
+                  <th>当前经营口径</th>
+                  <th>状态</th>
+                </tr>
+              </thead>
+              <tbody>
+                {contractCosts.map((cost) => (
+                  <tr key={cost.id}>
+                    <td>
+                      <strong>{cost.label}</strong>
+                      <div className="richer-cell-muted">{OTHER_COST_TYPE_LABELS[cost.costType]}</div>
+                    </td>
+                    <td>{formatBusinessDate(cost.expectedPaymentDate ?? undefined)}</td>
+                    <td><strong>{formatAmount(cost.effectiveAmount, cost.currency)}</strong></td>
+                    <td>
+                      <Status tone={cost.status === "reconciled" ? "positive" : "warning"}>
+                        {cost.status === "estimated" ? "预估待对账" : cost.status === "actual" ? "已登记实际" : "已冲抵"}
+                      </Status>
+                      {cost.status === "estimated" && canEdit && onOpen && boot.capabilities.manageContracts ? (
+                        <div>
+                          <TextAction onClick={() => onOpen({ kind: "otherCostReconcile", otherCost: cost, contract, deal })}>
+                            登记实际并冲抵
+                          </TextAction>
+                        </div>
+                      ) : null}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </Table>
+          ) : (
+            <p className="richer-cell-muted">暂未挂接运费、仓储费、样品费等其他费用；点击上方「记合同费用」即可挂接并自动汇总到所属合同归组。</p>
+          )}
+        </section>
+
         <section aria-label="合同文件">
           <h3>合同文件</h3>
           {documents.length ? <ul>{documents.map(document => <li key={document.id}>
@@ -237,7 +291,7 @@ export function ContractDetails({ boot, contract, revisionId, priceIntervalId, o
             查看 Folio 合同
           </Button>
         ) : null}
-        {deal ? <Button onClick={() => onGoToBusiness(deal)}>进入所属项目</Button> : null}
+        {deal ? <Button onClick={() => onGoToBusiness(deal)}>进入所属归组</Button> : null}
         <Button onClick={onClose}>关闭</Button>
       </ModalActions>
     </Modal>

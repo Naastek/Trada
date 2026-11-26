@@ -166,6 +166,14 @@
 .richer-settings-source-note { margin: -4px 0 0; }
 .richer-settings-actions { display: flex; justify-content: flex-end; gap: 8px; padding-top: 2px; }
 .richer-checkbox-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.richer-group-contract-picker { display: grid; gap: 10px; }
+.richer-group-contract-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.richer-group-contract-list { display: grid; gap: 6px; max-height: 260px; overflow-y: auto; padding: 6px; border: 1px solid var(--color-border-panel); border-radius: 8px; background: var(--color-surface-subtle); }
+.richer-group-contract-option { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--color-border-panel); border-radius: 6px; background: var(--color-surface); cursor: pointer; }
+.richer-group-contract-option.is-selected { border-color: var(--color-brand); background: var(--color-brand-soft); }
+.richer-group-contract-option > div { display: grid; gap: 2px; min-width: 0; }
+.richer-group-contract-option strong { color: var(--color-heading); font-size: 13px; }
+.richer-group-contract-option span { color: var(--color-text-secondary); font-size: 12px; }
 .richer-link-button { border: 0; padding: 0; background: transparent; color: var(--color-link); font: inherit; text-align: left; cursor: pointer; }
 .richer-link-button:hover { text-decoration: underline; }
 .richer-evidence-list { display: grid; gap: 4px; margin: 8px 0 0; padding-left: 18px; color: var(--color-text-secondary); font-size: 12px; line-height: 1.55; }

@@ -14,6 +14,7 @@ export type DealRow = QueryResultRow & {
   id: string
   code: string
   name?: string | null
+  trade_type?: string | null
   product_id: string | null
   product_name: string | null
   category: string | null
@@ -88,6 +89,7 @@ export function mapDealRows(
       id: deal.id,
       code: deal.code,
       name: deal.name ?? null,
+      tradeType: deal.trade_type ?? null,
       productId: deal.product_id,
       productName: frozenReferenceField(references, 'products', deal.product_id, 'name') ?? deal.product_name,
       category: deal.category ?? '未分类',

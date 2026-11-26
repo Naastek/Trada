@@ -414,4 +414,80 @@ describe('buildContractAnalysis', () => {
     expect(result.byCurrency[0]?.cash.totalSaleInflowAmount).toBe('2220.00')
     expect(result.byCurrency[0]?.cash.warnings).toContain('存在出厂价合同，另计运费尚未纳入资金测算')
   })
+
+  it('aggregates byTradeType, filters by tradeType, and deducts contract-attached sample/other costs from profit and cash', () => {
+    const dealImport = { ...dealA, id: 'deal-import', code: 'TD-IMP', tradeType: '进口' }
+    const dealDomestic = { ...dealB, id: 'deal-dom', code: 'TD-DOM', tradeType: '内贸' }
+    const pImport = makeContract({
+      id: 'p-imp', dealId: dealImport.id, direction: 'purchase', contractNumber: 'PO-IMP',
+      quantity: '10', unitPrice: '100', paymentDays: 0, executionStartDate: '2026-08-01',
+    })
+    const sImport = makeContract({
+      id: 's-imp', dealId: dealImport.id, direction: 'sale', contractNumber: 'SO-IMP',
+      quantity: '10', unitPrice: '150', paymentDays: 30, executionStartDate: '2026-08-01',
+    })
+    const pDom = makeContract({
+      id: 'p-dom', dealId: dealDomestic.id, direction: 'purchase', contractNumber: 'PO-DOM',
+      quantity: '10', unitPrice: '200', paymentDays: 0, executionStartDate: '2026-08-01',
+    })
+    const sDom = makeContract({
+      id: 's-dom', dealId: dealDomestic.id, direction: 'sale', contractNumber: 'SO-DOM',
+      quantity: '10', unitPrice: '260', paymentDays: 10, executionStartDate: '2026-08-01',
+    })
+    const sampleCost = {
+      id: 'oc-sample',
+      dealId: dealImport.id,
+      contractId: pImport.id,
+      contractLinkId: null,
+      costType: 'sample' as const,
+      label: '首批样品检测费',
+      currency: 'CNY' as const,
+      periodStart: null,
+      periodEnd: null,
+      expectedPaymentDate: '2026-08-05',
+      notes: '',
+      createdByAuthUserId: 'u-1',
+      createdAt: '2026-08-01T00:00:00Z',
+      updatedAt: '2026-08-01T00:00:00Z',
+      plannedAmount: '100.00',
+      actualAmount: '0.00',
+      reconciledAmount: '0.00',
+      effectiveAmount: '100.00',
+      outstandingAmount: '100.00',
+      status: 'planned' as const,
+      entries: [],
+    }
+
+    const sampleCostContext = {
+      item: sampleCost,
+      deal: dealImport,
+      currency: 'CNY' as const,
+    }
+
+    const full = buildContractAnalysis([dealImport, dealDomestic], [pImport, sImport, pDom, sDom], [sampleCostContext])
+    expect(full.availableTradeTypes).toEqual(expect.arrayContaining(['进口', '内贸']))
+    const importGroup = full.byTradeType.find(row => row.tradeType === '进口')
+    expect(importGroup).toMatchObject({
+      tradeType: '进口',
+      dealCount: 1,
+      contractCount: 2,
+      estimatedOtherCostAmount: '100.00',
+      // Revenue 1500 - Purchase 1000 - Sample 100 = 400
+      estimatedContributionMarginAmount: '400.00',
+      // Peak cash: 2026-08-01 (-1000) + 2026-08-05 (-100) = -1100
+      peakCashOccupationAmount: '1100.00',
+      peakDate: '2026-08-05',
+    })
+    expect(full.byDeal.find(row => row.dealId === dealImport.id)).toMatchObject({
+      tradeType: '进口',
+      otherCostAmount: '100.00',
+      contributionMarginAmount: '400.00',
+      peakCashOccupationAmount: '1100.00',
+    })
+
+    const filtered = buildContractAnalysis([dealImport, dealDomestic], [pImport, sImport, pDom, sDom], [sampleCostContext], { tradeType: '进口' })
+    expect(filtered.contracts.map(c => c.contractNumber)).toEqual(['PO-IMP', 'SO-IMP'])
+    expect(filtered.byTradeType).toHaveLength(1)
+    expect(filtered.byTradeType[0]?.tradeType).toBe('进口')
+  })
 })

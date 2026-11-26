@@ -65,17 +65,42 @@ export async function repo_createDeal(this: MemoryRicherBusinessRepository, inpu
       categoryName = category.name
     }
     const name = input.name?.trim() || (portfolio ? `${customerGroup.name} · ${portfolio.name}` : null)
-    if (!productId && !name) throw new HttpError(400, '请填写业务项目名称')
+    if (!productId && !name) throw new HttpError(400, '请填写合同归组名称')
+    const tradeType = input.tradeType?.trim() ? input.tradeType.trim().slice(0, 60) : null
+    const contractIds = input.contractIds !== undefined ? [...new Set(input.contractIds.map(item => item.trim()).filter(Boolean))] : undefined
+    if (contractIds !== undefined && contractIds.length === 0) throw new HttpError(400, '合同归组至少需要包含一份合同')
+    if (contractIds?.length) {
+      for (const cid of contractIds) {
+        const contract = this.legalContracts.get(cid)
+        if (!contract || !this.visibleContract(contract, actor)) throw new HttpError(404, '部分所选合同不存在或无权访问')
+        if (contract.dealId) {
+          const locked = [...this.contractLinks.values()].some(l => l.purchaseContractId === cid || l.saleContractId === cid)
+            || [...this.executions.values()].some(e => e.purchaseContractId === cid || e.saleContractId === cid)
+            || [...this.settlements.values()].some(s => s.contractId === cid)
+          if (locked) throw new HttpError(409, '部分所选合同已在原归组中存在背靠背关系、订单或对账记录，暂不能直接移入新归组')
+        }
+      }
+    }
     const ownerAuthUserId = actor.role === 'sales' ? actor.authUserId : cleanText(input.ownerAuthUserId ?? actor.authUserId, '负责人')
     const now = new Date().toISOString()
     const deal: TradeDeal = {
-      id: randomUUID(), code, name, productId, productName, category: categoryName, customerGroupId: customerGroup.id, customerGroupName: customerGroup.name, customerPartyId: input.customerPartyId ?? null, customerName: input.customerPartyId ? this.parties.get(input.customerPartyId)?.name ?? null : null, ownerAuthUserId,
+      id: randomUUID(), code, name, tradeType, productId, productName, category: categoryName, customerGroupId: customerGroup.id, customerGroupName: customerGroup.name, customerPartyId: input.customerPartyId ?? null, customerName: input.customerPartyId ? this.parties.get(input.customerPartyId)?.name ?? null : null, ownerAuthUserId,
       businessPortfolioId: portfolio?.id ?? null, businessPortfolioName: portfolio?.name ?? null,
       committedQuantity: null, executionStartDate: null, executionEndDate: null,
       currency: null, status: 'active', currentTermsVersion: 0, ...(input.folioReferences?.length ? { folioReferences: structuredClone(input.folioReferences) } : {}), terms: [],
       createdAt: now, updatedAt: now,
     }
     this.deals.set(deal.id, deal)
+    if (contractIds?.length) {
+      for (const cid of contractIds) {
+        const contract = this.legalContracts.get(cid)!
+        contract.dealId = deal.id
+        contract.updatedAt = now
+        for (const cost of this.otherCosts.values()) {
+          if (cost.contractId === cid) cost.dealId = deal.id
+        }
+      }
+    }
     this.auditEvent('trade_deal.created', 'trade_deal', deal.id, actor)
     return this.presentDeal(deal)
   }
@@ -93,7 +118,8 @@ export async function repo_updateDeal(this: MemoryRicherBusinessRepository, id: 
     let customerPartyId = deal.customerPartyId
     let customerName = deal.customerName
     let category = deal.category
-    const name = input.name !== undefined ? cleanText(input.name, '业务项目名称', 200) : (deal.name ?? null)
+    const name = input.name !== undefined ? cleanText(input.name, '合同归组名称', 200) : (deal.name ?? null)
+    const tradeType = input.tradeType !== undefined ? (input.tradeType?.trim() ? input.tradeType.trim().slice(0, 60) : null) : (deal.tradeType ?? null)
     if (input.businessPortfolioId !== undefined) {
       const portfolio = this.businessPortfolios.get(cleanText(input.businessPortfolioId, '业务组', 120))
       if (!portfolio) throw new HttpError(400, '业务组不存在')
@@ -137,7 +163,49 @@ export async function repo_updateDeal(this: MemoryRicherBusinessRepository, id: 
       category = productCategory.name
     }
     if (input.customerPartyId !== undefined) { customerPartyId = input.customerPartyId; customerName = customerPartyId ? this.parties.get(customerPartyId)?.name ?? null : null }
-    Object.assign(deal, { name, customerGroupId, customerGroupName, businessPortfolioId, businessPortfolioName, customerPartyId, customerName, ownerAuthUserId, productId, productName, category, ...(input.folioReferences !== undefined ? { folioReferences: structuredClone(input.folioReferences) } : {}), updatedAt: new Date().toISOString() })
+    if (input.contractIds !== undefined) {
+      const nextContractIds = [...new Set(input.contractIds.map(item => item.trim()).filter(Boolean))]
+      if (nextContractIds.length === 0) throw new HttpError(400, '合同归组至少需要包含一份合同')
+      const currentIds = [...this.legalContracts.values()].filter(c => c.dealId === id).map(c => c.id)
+      const currentSet = new Set(currentIds)
+      const nextSet = new Set(nextContractIds)
+      const removedIds = currentIds.filter(cid => !nextSet.has(cid))
+      const addedIds = nextContractIds.filter(cid => !currentSet.has(cid))
+      for (const cid of removedIds) {
+        const locked = [...this.contractLinks.values()].some(l => l.purchaseContractId === cid || l.saleContractId === cid)
+          || [...this.executions.values()].some(e => e.purchaseContractId === cid || e.saleContractId === cid)
+          || [...this.settlements.values()].some(s => s.contractId === cid)
+        if (locked) throw new HttpError(409, '部分待移出合同已存在背靠背关系、订单或对账记录，不能移出当前归组')
+      }
+      for (const cid of addedIds) {
+        const contract = this.legalContracts.get(cid)
+        if (!contract || !this.visibleContract(contract, actor)) throw new HttpError(404, '部分所选合同不存在或无权访问')
+        if (contract.dealId && contract.dealId !== id) {
+          const locked = [...this.contractLinks.values()].some(l => l.purchaseContractId === cid || l.saleContractId === cid)
+            || [...this.executions.values()].some(e => e.purchaseContractId === cid || e.saleContractId === cid)
+            || [...this.settlements.values()].some(s => s.contractId === cid)
+          if (locked) throw new HttpError(409, '部分所选合同在原归组中已存在背靠背关系、订单或对账记录，暂不能移入当前归组')
+        }
+      }
+      const now = new Date().toISOString()
+      for (const cid of removedIds) {
+        const contract = this.legalContracts.get(cid)!
+        contract.dealId = null
+        contract.updatedAt = now
+        for (const cost of this.otherCosts.values()) {
+          if (cost.contractId === cid) cost.dealId = null
+        }
+      }
+      for (const cid of addedIds) {
+        const contract = this.legalContracts.get(cid)!
+        contract.dealId = id
+        contract.updatedAt = now
+        for (const cost of this.otherCosts.values()) {
+          if (cost.contractId === cid) cost.dealId = id
+        }
+      }
+    }
+    Object.assign(deal, { name, tradeType, customerGroupId, customerGroupName, businessPortfolioId, businessPortfolioName, customerPartyId, customerName, ownerAuthUserId, productId, productName, category, ...(input.folioReferences !== undefined ? { folioReferences: structuredClone(input.folioReferences) } : {}), updatedAt: new Date().toISOString() })
     this.auditEvent('trade_deal.updated', 'trade_deal', deal.id, actor)
     return this.presentDeal(deal)
   }

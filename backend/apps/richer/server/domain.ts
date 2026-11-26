@@ -100,6 +100,7 @@ export type TradeDeal = {
   id: string
   code: string
   name?: string | null
+  tradeType?: string | null
   productId: string | null
   productName: string | null
   category: string
@@ -324,7 +325,8 @@ export type ContractLink = {
   createdAt: string
 }
 
-export type OtherCostType = 'freight' | 'warehousing' | 'handling' | 'customs' | 'inspection' | 'insurance' | 'commission' | 'other'
+export type OtherCostType = 'freight' | 'warehousing' | 'handling' | 'customs' | 'inspection' | 'insurance' | 'commission' | 'sample' | 'other'
+export const OTHER_COST_TYPES = ['freight', 'warehousing', 'handling', 'customs', 'inspection', 'insurance', 'commission', 'sample', 'other'] as const
 export type OtherCostEntry = {
   id: string
   costItemId: string
@@ -338,8 +340,9 @@ export type OtherCostEntry = {
 }
 export type OtherCostItem = {
   id: string
+  contractId?: string | null
   contractLinkId: string | null
-  dealId: string
+  dealId: string | null
   purchaseContractId: string | null
   saleContractId: string | null
   costType: OtherCostType
@@ -495,6 +498,7 @@ export type ReportingFilters = {
   dealId?: string
   customerPartyId?: string
   productId?: string
+  tradeType?: string
   month?: string
 }
 
@@ -716,8 +720,10 @@ export type ContractCashBaseDateSource = 'execution_start' | 'effective_date' | 
 
 export type ContractAnalysisContractRow = {
   contractId: string
-  dealId: string
+  dealId: string | null
   dealCode: string
+  dealName?: string | null
+  tradeType?: string | null
   contractNumber: string
   direction: 'purchase' | 'sale'
   contractStructure: 'complete' | 'framework'
@@ -749,6 +755,7 @@ export type ContractAnalysisContractRow = {
   contractAmount: string | null
   cashAmount: string | null
   taxExclusiveAmount: string | null
+  otherCostAmount?: string
   cashBaseDate: string | null
   cashBaseDateSource: ContractCashBaseDateSource
   expectedCashDate: string | null
@@ -757,9 +764,11 @@ export type ContractAnalysisContractRow = {
 }
 
 export type ContractCashEvent = {
-  contractId: string
+  sourceType?: 'contract' | 'other_cost'
+  contractId: string | null
+  otherCostItemId?: string | null
   contractNumber: string
-  dealId: string
+  dealId: string | null
   dealCode: string
   customerGroupId: string | null
   customerGroupName: string | null
@@ -767,7 +776,7 @@ export type ContractCashEvent = {
   date: string
   amount: string
   currency: Currency
-  status: 'effective' | 'draft'
+  status: 'effective' | 'draft' | 'estimated' | 'actual' | 'reconciled'
 }
 
 export type ContractCurrencyCashSummary = {
@@ -798,6 +807,7 @@ export type ContractCurrencyOverview = {
   gapContractCount: number
   estimatedRevenueAmount: string | null
   estimatedPurchaseCostAmount: string | null
+  estimatedOtherCostAmount?: string
   estimatedDirectCostAmount: string
   estimatedContributionMarginAmount: string | null
   estimatedContributionMarginRate: string | null
@@ -808,6 +818,8 @@ export type ContractCurrencyOverview = {
 export type ContractDealRow = {
   dealId: string
   code: string
+  name?: string | null
+  tradeType?: string | null
   category: string
   productId: string | null
   productName: string | null
@@ -822,6 +834,7 @@ export type ContractDealRow = {
   saleQuantity: string | null
   revenueAmount: string | null
   purchaseCostAmount: string | null
+  otherCostAmount?: string
   directCostAmount: string
   contributionMarginAmount: string | null
   marginRate: string | null
@@ -846,6 +859,30 @@ export type ContractCustomerRow = {
   gapContractCount: number
   estimatedRevenueAmount: string | null
   estimatedPurchaseCostAmount: string | null
+  estimatedOtherCostAmount?: string
+  estimatedDirectCostAmount: string
+  estimatedContributionMarginAmount: string | null
+  estimatedContributionMarginRate: string | null
+  health: BusinessHealth | null
+  totalPurchaseOutflowAmount: string
+  totalSaleInflowAmount: string
+  peakCashOccupationAmount: string | null
+  peakDate: string | null
+  cashCoverage: 'complete' | 'partial' | 'unavailable'
+  warnings: string[]
+}
+
+export type ContractTradeTypeRow = {
+  tradeType: string
+  isUnclassified: boolean
+  currency: Currency
+  dealCount: number
+  contractCount: number
+  purchaseContractCount: number
+  saleContractCount: number
+  estimatedRevenueAmount: string | null
+  estimatedPurchaseCostAmount: string | null
+  estimatedOtherCostAmount: string
   estimatedDirectCostAmount: string
   estimatedContributionMarginAmount: string | null
   estimatedContributionMarginRate: string | null
@@ -876,6 +913,7 @@ export type ContractMonthRow = {
 
 export type ContractAnalysisSummary = {
   availableMonths: string[]
+  availableTradeTypes?: string[]
   totalContractCount: number
   effectiveContractCount: number
   draftContractCount: number
@@ -884,6 +922,7 @@ export type ContractAnalysisSummary = {
   byCurrency: ContractCurrencyOverview[]
   byDeal: ContractDealRow[]
   byCustomer: ContractCustomerRow[]
+  byTradeType?: ContractTradeTypeRow[]
   byMonth: ContractMonthRow[]
   contracts: ContractAnalysisContractRow[]
   unscheduledContracts: ContractAnalysisContractRow[]

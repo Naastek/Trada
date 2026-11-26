@@ -123,9 +123,10 @@ export const normalizedReportingFilters = (filters: ReportingFilters = {}) => {
   const dealId = filters.dealId?.trim() || undefined
   const customerPartyId = filters.customerPartyId?.trim() || undefined
   const productId = filters.productId?.trim() || undefined
+  const tradeType = filters.tradeType?.trim() || undefined
   const month = filters.month?.trim() || undefined
   if (month && !/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new HttpError(400, 'month 必须是 YYYY-MM')
-  return { customerGroupId, businessPortfolioId, dealId, customerPartyId, productId, month }
+  return { customerGroupId, businessPortfolioId, dealId, customerPartyId, productId, tradeType, month }
 }
 
 export const dec = (value: string, field: string, positive = false, scale = 6) => {
@@ -690,7 +691,7 @@ export async function loadContractLinks(queryable: Queryable, actor: RicherActor
 
 
 export type OtherCostItemRow = QueryResultRow & {
-  id: string; contract_link_id: string | null; deal_id: string; purchase_contract_id: string | null; sale_contract_id: string | null
+  id: string; contract_id: string | null; contract_link_id: string | null; deal_id: string | null; purchase_contract_id: string | null; sale_contract_id: string | null
   cost_type: OtherCostItem['costType']; label: string; currency: Currency; period_start: string | null; period_end: string | null
   expected_payment_date: string | null; notes: string; created_by_auth_user_id: string; created_at: Date; updated_at: Date
 }
@@ -701,12 +702,16 @@ export type OtherCostEntryRow = QueryResultRow & {
 }
 
 
-export async function loadOtherCosts(queryable: Queryable, actor: RicherActor, filters: { dealId?: string; contractLinkId?: string; id?: string } = {}) {
+export async function loadOtherCosts(queryable: Queryable, actor: RicherActor, filters: { dealId?: string; contractId?: string; contractLinkId?: string; id?: string } = {}) {
   const params: unknown[] = []
   const clauses: string[] = []
   if (filters.dealId) {
     params.push(filters.dealId)
-    clauses.push(`(oci.deal_id=$${params.length} or cl.deal_id=$${params.length})`)
+    clauses.push(`(lc_direct.deal_id=$${params.length} or oci.deal_id=$${params.length} or cl.deal_id=$${params.length})`)
+  }
+  if (filters.contractId) {
+    params.push(filters.contractId)
+    clauses.push(`oci.contract_id=$${params.length}`)
   }
   if (filters.contractLinkId) {
     params.push(filters.contractLinkId)
@@ -718,14 +723,16 @@ export async function loadOtherCosts(queryable: Queryable, actor: RicherActor, f
   }
   if (actor.role === 'sales') {
     params.push(visibleOwnerAuthUserIds(actor))
-    clauses.push(`coalesce(td_direct.owner_auth_user_id, td_link.owner_auth_user_id)=any($${params.length}::text[])`)
+    clauses.push(`coalesce(td_contract.owner_auth_user_id, lc_direct.owner_auth_user_id, td_direct.owner_auth_user_id, td_link.owner_auth_user_id)=any($${params.length}::text[])`)
   }
   const where = clauses.length ? `where ${clauses.join(' and ')}` : ''
   const items = (await queryable.query<OtherCostItemRow>(
-    `select oci.id,oci.contract_link_id,coalesce(oci.deal_id,cl.deal_id) as deal_id,cl.purchase_contract_id,cl.sale_contract_id,
+    `select oci.id,oci.contract_id,oci.contract_link_id,coalesce(lc_direct.deal_id,oci.deal_id,cl.deal_id) as deal_id,cl.purchase_contract_id,cl.sale_contract_id,
             oci.cost_type,oci.label,oci.currency,oci.period_start,oci.period_end,oci.expected_payment_date,oci.notes,
             oci.created_by_auth_user_id,oci.created_at,oci.updated_at
      from other_cost_items oci
+     left join legal_contracts lc_direct on lc_direct.id=oci.contract_id
+     left join trade_deals td_contract on td_contract.id=lc_direct.deal_id
      left join contract_links cl on cl.id=oci.contract_link_id
      left join trade_deals td_direct on td_direct.id=oci.deal_id
      left join trade_deals td_link on td_link.id=cl.deal_id
@@ -735,7 +742,7 @@ export async function loadOtherCosts(queryable: Queryable, actor: RicherActor, f
   if (!items.length) return []
   const entries = (await queryable.query<OtherCostEntryRow>('select * from other_cost_entries where cost_item_id=any($1::text[]) order by created_at,id', [items.map(item => item.id)])).rows
   return items.map((item) => withOtherCostAmounts({
-    id: item.id, contractLinkId: item.contract_link_id, dealId: item.deal_id, purchaseContractId: item.purchase_contract_id, saleContractId: item.sale_contract_id,
+    id: item.id, contractId: item.contract_id, contractLinkId: item.contract_link_id, dealId: item.deal_id, purchaseContractId: item.purchase_contract_id, saleContractId: item.sale_contract_id,
     costType: item.cost_type, label: item.label, currency: item.currency, periodStart: toDateOnly(item.period_start), periodEnd: toDateOnly(item.period_end),
     expectedPaymentDate: toDateOnly(item.expected_payment_date), notes: item.notes, createdByAuthUserId: item.created_by_auth_user_id,
     createdAt: nowIso(item.created_at), updatedAt: nowIso(item.updated_at),

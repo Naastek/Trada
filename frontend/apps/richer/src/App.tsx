@@ -18,7 +18,7 @@ import { AppShell,MobileMenuLogoutAction } from "@trada/ui/shell"
 import { ErrorState,FullscreenState,LoadingState,SuccessState } from "@trada/ui/states"
 import { Page, useConfirmDialog } from "@trada/ui/surfaces"
 import { DeletionNoticeCenter, type DeletionNoticeAdapter } from "@trada/ui/deletionNotices"
-import { BarChart3,BookOpenCheck,BookUser,Building2,FilePenLine,FileText,Gauge,LogOut,Package,Plus,RefreshCw,ScrollText,Settings,ShieldCheck,Users } from "lucide-react"
+import { BarChart3,BookUser,Building2,CalendarClock,FilePenLine,FileText,FolderKanban,Gauge,LogOut,Package,Plus,RefreshCw,ScrollText,Settings,ShieldCheck,Users } from "lucide-react"
 import { useCallback,useEffect,useMemo,useRef,useState } from "react"
 import { ApiError,folioNoticeRequest,RICHER_SESSION_EXPIRED_EVENT,richerApi,type Bootstrap,type TradeDeal } from "./api"
 import { DeleteResolutionProvider } from "./DeleteResolution"
@@ -73,7 +73,7 @@ function completedDraftDestination(draft: InputDraft, boot: Bootstrap): Complete
   return null;
 }
 
-const NAV_GROUPS = ["核心业务", "Folio", "系统管理"] as const;
+const NAV_GROUPS = ["经营与财务", "合同与业务", "Folio", "系统管理"] as const;
 const RICHER_APP_SWITCH_OPTIONS = appSwitchOptionsFor("richer");
 
 type NavGroup = (typeof NAV_GROUPS)[number];
@@ -85,10 +85,11 @@ const NAV: Array<{
   group: NavGroup;
   gated?: "audit" | "systemSettings";
 }> = [
-  { view: "entry", label: "合同录入", icon: FilePenLine, group: "核心业务" },
-  { view: "analysis", label: "资金与利润", icon: Gauge, group: "核心业务" },
-  { view: "globalLedger", label: "合同管理", icon: FileText, group: "核心业务" },
-  { view: "business", label: "业务项目", icon: BookOpenCheck, group: "核心业务" },
+  { view: "analysis", label: "经营透视", icon: Gauge, group: "经营与财务" },
+  { view: "finance", label: "收付款提醒", icon: CalendarClock, group: "经营与财务" },
+  { view: "entry", label: "合同录入", icon: FilePenLine, group: "合同与业务" },
+  { view: "business", label: "合同归组", icon: FolderKanban, group: "合同与业务" },
+  { view: "globalLedger", label: "合同管理", icon: FileText, group: "合同与业务" },
   { view: "folioGroups", label: "往来集团", icon: Users, group: "Folio" },
   { view: "folioCounterparties", label: "往来主体", icon: BookUser, group: "Folio" },
   { view: "folioOwnEntities", label: "我方主体", icon: Building2, group: "Folio" },
@@ -701,7 +702,7 @@ export default function App() {
 function WorkflowActions({ view, boot, onOpen, onNavigate }: { view: View; boot: Bootstrap; onOpen: (selection: Selection) => void; onNavigate: (view: View) => void }) {
   if (view === "business" && boot.capabilities.createDeals) {
     return (
-      <Button icon={<Plus size={15} />} variant="primary" onClick={() => onOpen({ kind: "deal" })}>新建业务项目</Button>
+      <Button icon={<Plus size={15} />} variant="primary" onClick={() => onOpen({ kind: "deal" })}>新建合同归组</Button>
     );
   }
   if (view === "globalLedger" && boot.capabilities.manageContracts) {

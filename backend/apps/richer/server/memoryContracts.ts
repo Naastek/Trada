@@ -16,6 +16,7 @@ ReviseLegalContractInput,
 UpdateDraftLegalContractInput
 } from './businessRepositoryTypes.js'
 import {
+OTHER_COST_TYPES,
 TRADE_TERMS,
 tradeTermToPriceBasis,
 type ContractAmountItem,
@@ -109,13 +110,22 @@ export async function repo_deleteContractLink(this: MemoryRicherBusinessReposito
     this.auditEvent('contract_link.deleted', 'contract_link', id, actor)
   }
 
-export async function repo_listOtherCosts(this: MemoryRicherBusinessRepository, actor: RicherActor, filters: { dealId?: string; contractLinkId?: string } = {}) {
+export async function repo_listOtherCosts(this: MemoryRicherBusinessRepository, actor: RicherActor, filters: { dealId?: string; contractId?: string; contractLinkId?: string } = {}) {
     return [...this.otherCosts.values()]
-      .filter((item) => {
+      .map((item) => {
+        const contract = item.contractId ? this.legalContracts.get(item.contractId) : undefined
         const link = item.contractLinkId ? this.contractLinks.get(item.contractLinkId) : undefined
-        const dealId = item.dealId || link?.dealId
-        const deal = dealId ? this.deals.get(dealId) : undefined
-        return Boolean(deal && this.visibleDeal(deal, actor) && (!filters.dealId || deal.id === filters.dealId) && (!filters.contractLinkId || item.contractLinkId === filters.contractLinkId))
+        const resolvedDealId = contract?.dealId ?? item.dealId ?? link?.dealId ?? null
+        return { ...item, dealId: resolvedDealId }
+      })
+      .filter((item) => {
+        const contract = item.contractId ? this.legalContracts.get(item.contractId) : undefined
+        const deal = item.dealId ? this.deals.get(item.dealId) : undefined
+        const visible = contract ? this.visibleContract(contract, actor) : Boolean(deal && this.visibleDeal(deal, actor))
+        return visible
+          && (!filters.dealId || item.dealId === filters.dealId)
+          && (!filters.contractId || item.contractId === filters.contractId)
+          && (!filters.contractLinkId || item.contractLinkId === filters.contractLinkId)
       })
       .sort((left, right) => right.createdAt.localeCompare(left.createdAt))
   }
@@ -131,7 +141,7 @@ export function repo_requiredOtherCostLink(this: MemoryRicherBusinessRepository,
 
 export async function repo_createOtherCost(this: MemoryRicherBusinessRepository, contractLinkId: string, input: CreateOtherCostInput, actor: RicherActor, document?: ContractEvidenceDocumentInput) {
     const link = this.requiredOtherCostLink(contractLinkId, actor)
-    if (!['freight', 'warehousing', 'handling', 'customs', 'inspection', 'insurance', 'commission', 'other'].includes(input.costType)) throw new HttpError(400, '其他成本类型无效')
+    if (!(OTHER_COST_TYPES as readonly string[]).includes(input.costType)) throw new HttpError(400, '其他成本类型无效')
     if (!['CNY', 'USD', 'HKD', 'EUR'].includes(input.currency)) throw new HttpError(400, '其他成本币种无效')
     if (input.entryType !== 'estimate' && input.entryType !== 'actual') throw new HttpError(400, '其他成本金额类型无效')
     if (input.entryType === 'actual' && !document) throw new HttpError(400, '登记实际成本必须上传对账单或费用凭证')
@@ -165,7 +175,7 @@ export async function repo_createOtherCost(this: MemoryRicherBusinessRepository,
 export async function repo_createDealOtherCost(this: MemoryRicherBusinessRepository, dealId: string, input: CreateOtherCostInput, actor: RicherActor, document?: ContractEvidenceDocumentInput) {
     const deal = this.requiredDeal(dealId, actor)
     if (deal.status !== 'active') throw new HttpError(409, '已归档业务项目不能维护费用')
-    if (!['freight', 'warehousing', 'handling', 'customs', 'inspection', 'insurance', 'commission', 'other'].includes(input.costType)) throw new HttpError(400, '其他成本类型无效')
+    if (!(OTHER_COST_TYPES as readonly string[]).includes(input.costType)) throw new HttpError(400, '其他成本类型无效')
     if (!['CNY', 'USD', 'HKD', 'EUR'].includes(input.currency)) throw new HttpError(400, '其他成本币种无效')
     if (input.entryType !== 'estimate' && input.entryType !== 'actual') throw new HttpError(400, '其他成本金额类型无效')
     if (input.entryType === 'actual' && !document) throw new HttpError(400, '登记实际成本必须上传对账单或费用凭证')
@@ -196,11 +206,81 @@ export async function repo_createDealOtherCost(this: MemoryRicherBusinessReposit
     return { otherCost: item, replayed: false }
   }
 
+export async function repo_createContractOtherCost(this: MemoryRicherBusinessRepository, contractId: string, input: CreateOtherCostInput, actor: RicherActor, document?: ContractEvidenceDocumentInput) {
+    const contract = this.legalContracts.get(contractId)
+    if (!contract || !this.visibleContract(contract, actor)) throw new HttpError(404, '法律合同不存在或无权访问')
+    if (contract.status === 'archived' || contract.status === 'terminated') throw new HttpError(409, '已归档或终止的合同不能追加费用')
+    const deal = contract.dealId ? this.deals.get(contract.dealId) : undefined
+    if (deal && deal.status !== 'active') throw new HttpError(409, '已归档合同归组不能维护费用')
+    if (!(OTHER_COST_TYPES as readonly string[]).includes(input.costType)) throw new HttpError(400, '其他成本类型无效')
+    if (!['CNY', 'USD', 'HKD', 'EUR'].includes(input.currency)) throw new HttpError(400, '其他成本币种无效')
+    if (input.entryType !== 'estimate' && input.entryType !== 'actual') throw new HttpError(400, '其他成本金额类型无效')
+    if (input.entryType === 'actual' && !document) throw new HttpError(400, '登记实际成本必须上传对账单或费用凭证')
+    const label = cleanText(input.label, '其他成本名称', 120)
+    const amount = decimal(input.amount, '其他成本金额', false, 2).toString(2)
+    const occurredOn = dateValue(input.occurredOn, '成本发生日期')
+    const periodStart = input.periodStart ? dateValue(input.periodStart, '成本周期开始日期') : null
+    const periodEnd = input.periodEnd ? dateValue(input.periodEnd, '成本周期结束日期') : null
+    if (periodStart && periodEnd && periodEnd < periodStart) throw new HttpError(400, '成本周期结束日期不能早于开始日期')
+    const expectedPaymentDate = input.expectedPaymentDate ? dateValue(input.expectedPaymentDate, '预计付款日期') : null
+    const notes = input.notes?.trim() || ''
+    const key = cleanText(input.idempotencyKey, 'Idempotency-Key', 200)
+    const fingerprint = this.requestFingerprint({ contractId, ...input, document: document ? { sha256: document.sha256, fileName: document.fileName } : null })
+    const prior = this.replay(`contract-other-cost:${contractId}`, key, actor, fingerprint)
+    if (prior) return { otherCost: this.otherCosts.get(prior.id)!, replayed: true }
+    const evidenceDocumentId = document ? (await this.insertDocument({ ...document, linkedType: 'legal_contract', linkedId: contractId, ownerAuthUserId: actor.authUserId }, actor)).id : null
+    const now = new Date().toISOString()
+    const itemId = randomUUID()
+    const item = withOtherCostAmounts({
+      id: itemId, contractId, contractLinkId: null, dealId: contract.dealId, purchaseContractId: null, saleContractId: null, costType: input.costType, label, currency: input.currency,
+      periodStart, periodEnd, expectedPaymentDate, notes, createdByAuthUserId: actor.authUserId,
+      createdAt: now, updatedAt: now,
+      entries: [{ id: randomUUID(), costItemId: itemId, entryType: input.entryType, amount, occurredOn, evidenceDocumentId, notes, createdByAuthUserId: actor.authUserId, createdAt: now }],
+    })
+    this.otherCosts.set(item.id, item)
+    this.idempotency.set(`contract-other-cost:${contractId}:${key}`, { type: 'other_cost', id: item.id, actorAuthUserId: actor.authUserId, fingerprint })
+    this.auditEvent('other_cost.created', 'other_cost', item.id, actor)
+    return { otherCost: item, replayed: false }
+  }
+
+export async function repo_assignLegalContractDeal(this: MemoryRicherBusinessRepository, id: string, dealId: string | null, actor: RicherActor) {
+    const contract = this.legalContracts.get(id)
+    if (!contract || !this.visibleContract(contract, actor)) throw new HttpError(404, '法律合同不存在')
+    if (contract.status === 'archived' || contract.status === 'terminated') throw new HttpError(409, '已归档或终止的合同不能调整所属归组')
+    const nextDealId = dealId?.trim() || null
+    if (nextDealId === contract.dealId) return this.legalContractView(contract)
+    if (contract.dealId) {
+      const locked = [...this.contractLinks.values()].some(l => l.purchaseContractId === id || l.saleContractId === id)
+        || [...this.executions.values()].some(e => e.purchaseContractId === id || e.saleContractId === id)
+        || [...this.settlements.values()].some(s => s.contractId === id)
+      if (locked) throw new HttpError(409, '该合同在原归组中已存在背靠背关系、订单或对账记录，不能变更所属归组')
+    }
+    if (nextDealId) {
+      const targetDeal = this.requiredDeal(nextDealId, actor)
+      if (targetDeal.status !== 'active') throw new HttpError(409, '已归档合同归组不能接收合同')
+    }
+    const now = new Date().toISOString()
+    contract.dealId = nextDealId
+    contract.updatedAt = now
+    for (const cost of this.otherCosts.values()) {
+      if (cost.contractId === id) cost.dealId = nextDealId
+    }
+    this.auditEvent('legal_contract.deal_assigned', 'legal_contract', id, actor)
+    return this.legalContractView(contract)
+  }
+
 export async function repo_reconcileOtherCost(this: MemoryRicherBusinessRepository, id: string, input: ReconcileOtherCostInput, actor: RicherActor, document: ContractEvidenceDocumentInput) {
     const current = this.otherCosts.get(id)
     if (!current) throw new HttpError(404, '其他成本不存在')
     const link = current.contractLinkId ? this.requiredOtherCostLink(current.contractLinkId, actor) : null
-    if (!link) {
+    const attachedContract = !link && current.contractId ? this.legalContracts.get(current.contractId) : null
+    if (!link && attachedContract) {
+      if (!this.visibleContract(attachedContract, actor)) throw new HttpError(404, '其他成本不存在')
+      if (attachedContract.status === 'archived' || attachedContract.status === 'terminated') throw new HttpError(409, '已归档或终止的合同不能维护其他成本')
+      const deal = attachedContract.dealId ? this.deals.get(attachedContract.dealId) : undefined
+      if (deal && deal.status !== 'active') throw new HttpError(409, '已归档合同归组不能维护其他成本')
+    } else if (!link) {
+      if (!current.dealId) throw new HttpError(404, '其他成本不存在')
       const deal = this.requiredDeal(current.dealId, actor)
       if (deal.status !== 'active') throw new HttpError(409, '已归档业务项目不能维护其他成本')
     }
@@ -215,7 +295,9 @@ export async function repo_reconcileOtherCost(this: MemoryRicherBusinessReposito
     if (current.entries.some(entry => entry.entryType === 'actual')) throw new HttpError(409, '该其他成本已登记实际金额')
     const evidenceDocumentId = link
       ? (await this.insertDocument({ ...document, linkedType: 'legal_contract', linkedId: link.saleContractId, ownerAuthUserId: actor.authUserId }, actor)).id
-      : (await this.insertDocument({ ...document, linkedType: 'trade_deal', linkedId: current.dealId, ownerAuthUserId: actor.authUserId }, actor)).id
+      : attachedContract
+        ? (await this.insertDocument({ ...document, linkedType: 'legal_contract', linkedId: attachedContract.id, ownerAuthUserId: actor.authUserId }, actor)).id
+        : (await this.insertDocument({ ...document, linkedType: 'trade_deal', linkedId: current.dealId!, ownerAuthUserId: actor.authUserId }, actor)).id
     const now = new Date().toISOString()
     const entries = [...current.entries,
       { id: randomUUID(), costItemId: id, entryType: 'actual' as const, amount: actualAmount, occurredOn, evidenceDocumentId, notes, createdByAuthUserId: actor.authUserId, createdAt: now },
@@ -525,6 +607,7 @@ export async function repo_deleteLegalContract(this: MemoryRicherBusinessReposit
       || [...this.settlements.values()].some((period) => period.contractId === id)
       || [...this.contractLegalEvents.values()].some((event) => event.contractId === id)
       || [...this.contractAmountItems.values()].some((item) => item.contractId === id)
+      || [...this.otherCosts.values()].some((item) => item.contractId === id)
       || links.some((link) => [...this.otherCosts.values()].some((item) => item.contractLinkId === link.id))
     if (hasBusinessEvidence) throw new HttpError(409, '合同已有订单、对账、其他成本或其他财务证据，不能删除；请改用归档')
     for (const link of links) {

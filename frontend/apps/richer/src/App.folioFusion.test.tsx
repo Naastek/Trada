@@ -70,7 +70,7 @@ describe('Richer Folio fusion review regressions', () => {
     })
     render(<ToastProvider eventName={RICHER_TOAST_EVENT}><App /></ToastProvider>)
 
-    await screen.findByText('合同资金与利润摘要')
+    await screen.findByText('经营透视摘要')
     openGlobalLedger()
     const table = await screen.findByRole('table', { name: '合同管理' })
     fireEvent.click(within(table).getByRole('button', { name: 'PO-001' }))
@@ -137,7 +137,7 @@ describe('Richer Folio fusion review regressions', () => {
     })
     render(<App />)
 
-    await screen.findByText('合同资金与利润摘要')
+    await screen.findByText('经营透视摘要')
     fireEvent.click(within(screen.getByRole('navigation', { name: 'Richer 主导航' })).getByRole('button', { name: '往来集团' }))
 
     const expiredDialog = await screen.findByRole('dialog', { name: '登录已过期' })
@@ -171,7 +171,7 @@ describe('Richer Folio fusion review regressions', () => {
     })
     render(<ToastProvider eventName={RICHER_TOAST_EVENT}><App /></ToastProvider>)
 
-    await screen.findByText('合同资金与利润摘要')
+    await screen.findByText('经营透视摘要')
     fireEvent.click(within(screen.getByRole('navigation', { name: 'Richer 主导航' })).getByRole('button', { name: '往来集团' }))
     fireEvent.click(await screen.findByRole('button', { name: /新建集团|新增集团|新建资料/ }))
     const createDialog = await screen.findByRole('dialog')
@@ -194,7 +194,7 @@ describe('Richer Folio fusion review regressions', () => {
     })
     render(<ToastProvider eventName={RICHER_TOAST_EVENT}><App /></ToastProvider>)
 
-    await screen.findByText('合同资金与利润摘要')
+    await screen.findByText('经营透视摘要')
     fireEvent.click(screen.getByRole('button', { name: '系统设置' }))
     fireEvent.click(within(await screen.findByRole('row', { name: /铜精矿/ })).getByRole('button', { name: '编辑' }))
     const dialog = await screen.findByRole('dialog', { name: '编辑品类' })

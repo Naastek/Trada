@@ -95,8 +95,27 @@ export function contractAnalysisSummaryItems(
 
   return [
     {
+      id: 'contract-margin',
+      label: '整体预计毛利',
+      value: mixed
+        ? '多币种分列'
+        : marginKnown
+          ? amount(single!.estimatedContributionMarginAmount!, single!.currency)
+          : '待配齐采销',
+      description: mixed
+        ? '不同币种不可直接相加'
+        : marginKnown
+          ? single!.estimatedContributionMarginRate ? `整体毛利率 ${single!.estimatedContributionMarginRate}%` : '已扣除挂接其他费用'
+          : '需同时具备采购与销售合同条款',
+      severity: marginLoss ? 'critical' : !marginKnown && analysis.totalContractCount > 0 ? 'attention' : 'normal',
+      state: marginKnown ? 'ready' : 'unknown',
+      statusLabel: mixed ? '多币种' : '待配齐',
+      active: marginLoss,
+      priority: 0,
+    },
+    {
       id: 'contract-peak-cash',
-      label: '预计最大资金占用',
+      label: '所需资金（最大占用）',
       value: mixed
         ? '多币种分列'
         : cashReady
@@ -112,11 +131,11 @@ export function contractAnalysisSummaryItems(
       statusLabel: mixed ? '多币种' : '待补齐',
       active: cashPartial || (!cashReady && analysis.totalContractCount > 0),
       dueAt: single?.cash.peakDate ?? undefined,
-      priority: 0,
+      priority: 1,
     },
     {
       id: 'contract-purchase-outflow',
-      label: '预计采购资金需求',
+      label: '预计采购与费用流出',
       value: mixed
         ? '多币种分列'
         : single
@@ -125,29 +144,10 @@ export function contractAnalysisSummaryItems(
       description: mixed
         ? '不同币种不合并汇总'
         : purchaseKnown
-          ? `含税采购流出（合同采购额 ${amount(single!.estimatedPurchaseCostAmount!, single!.currency)}）`
+          ? `合同采购 ${amount(single!.estimatedPurchaseCostAmount!, single!.currency)}${single!.estimatedOtherCostAmount && single!.estimatedOtherCostAmount !== '0.00' ? ` · 其他费用 ${amount(single!.estimatedOtherCostAmount, single!.currency)}` : ''}`
           : '暂无已计价采购合同',
       severity: 'info',
       state: mixed || !single ? 'unknown' : 'ready',
-      priority: 1,
-    },
-    {
-      id: 'contract-margin',
-      label: '预计合同毛利',
-      value: mixed
-        ? '多币种分列'
-        : marginKnown
-          ? amount(single!.estimatedContributionMarginAmount!, single!.currency)
-          : '待配齐采销',
-      description: mixed
-        ? '不同币种不可直接相加'
-        : marginKnown
-          ? single!.estimatedContributionMarginRate ? `预计毛利率 ${single!.estimatedContributionMarginRate}%` : '按已配齐采销合同测算'
-          : '需同时具备采购与销售合同条款',
-      severity: marginLoss ? 'critical' : !marginKnown && analysis.totalContractCount > 0 ? 'attention' : 'normal',
-      state: marginKnown ? 'ready' : 'unknown',
-      statusLabel: mixed ? '多币种' : '待配齐',
-      active: marginLoss,
       priority: 2,
     },
     {

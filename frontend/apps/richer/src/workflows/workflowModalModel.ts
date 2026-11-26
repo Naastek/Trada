@@ -377,6 +377,8 @@ export function emptyWorkflowForm(): Record<string, string> {
     unit: "",
     code: "",
     category: "",
+    tradeType: "",
+    tradeTypeCustom: "",
     currency: "CNY",
     ownerAuthUserId: "",
     quantity: "",

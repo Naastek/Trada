@@ -45,6 +45,7 @@ const HEALTH_TONES: Record<BusinessHealth, "critical" | "warning" | "positive"> 
 
 const EMPTY_CONTRACT_ANALYSIS: ContractAnalysisSummary = {
   availableMonths: [],
+  availableTradeTypes: [],
   totalContractCount: 0,
   effectiveContractCount: 0,
   draftContractCount: 0,
@@ -53,12 +54,13 @@ const EMPTY_CONTRACT_ANALYSIS: ContractAnalysisSummary = {
   byCurrency: [],
   byDeal: [],
   byCustomer: [],
+  byTradeType: [],
   byMonth: [],
   contracts: [],
   unscheduledContracts: [],
 }
 
-type DimensionTab = "contracts" | "customers" | "months"
+type DimensionTab = "contracts" | "customers" | "tradeTypes" | "months"
 type ChartPoint = { label: string; value: number; valueLabel: string; emphasized?: boolean }
 
 function LineChart({ title, points, tone = "brand" }: { title: string; points: ChartPoint[]; tone?: "brand" | "warning" }) {
@@ -161,9 +163,10 @@ export function Reports({
   onNavigateToBusinessDeal: (deal: TradeDeal, tab: BusinessMapTab) => void
   onOpen?: (selection: Selection) => void
 }) {
-  const [filters, setFilters] = useState<{ customerGroupId: string; productId: string; month: string; currency: Currency | "" }>({
+  const [filters, setFilters] = useState<{ customerGroupId: string; productId: string; tradeType: string; month: string; currency: Currency | "" }>({
     customerGroupId: "",
     productId: "",
+    tradeType: "",
     month: "",
     currency: "",
   })
@@ -174,12 +177,12 @@ export function Reports({
   const [loadFailure, setLoadFailure] = useState<{ filterKey: string; message: string } | null>(null)
   const [retryNonce, setRetryNonce] = useState(0)
 
-  const filterKey = filters.customerGroupId || filters.productId || filters.month
-    ? [filters.customerGroupId, filters.productId, filters.month].join("|")
+  const filterKey = filters.customerGroupId || filters.productId || filters.tradeType || filters.month
+    ? [filters.customerGroupId, filters.productId, filters.tradeType, filters.month].join("|")
     : ""
 
   useEffect(() => {
-    if (!filters.customerGroupId && !filters.productId && !filters.month) {
+    if (!filters.customerGroupId && !filters.productId && !filters.tradeType && !filters.month) {
       setReporting(boot.reporting)
       setAppliedFilterKey("")
       setLoading(false)
@@ -187,8 +190,8 @@ export function Reports({
       return
     }
     let cancelled = false
-    const requestFilters = { customerGroupId: filters.customerGroupId, productId: filters.productId, month: filters.month }
-    const requestFilterKey = [requestFilters.customerGroupId, requestFilters.productId, requestFilters.month].join("|")
+    const requestFilters = { customerGroupId: filters.customerGroupId, productId: filters.productId, tradeType: filters.tradeType, month: filters.month }
+    const requestFilterKey = [requestFilters.customerGroupId, requestFilters.productId, requestFilters.tradeType, requestFilters.month].join("|")
     setLoading(true)
     setLoadFailure(null)
     void richerApi.reporting(requestFilters).then(next => {
@@ -202,7 +205,7 @@ export function Reports({
       if (!cancelled) setLoading(false)
     })
     return () => { cancelled = true }
-  }, [boot.reporting, filters.customerGroupId, filters.productId, filters.month, retryNonce])
+  }, [boot.reporting, filters.customerGroupId, filters.productId, filters.tradeType, filters.month, retryNonce])
 
   const analysis = reporting.contractAnalysis ?? EMPTY_CONTRACT_ANALYSIS
   const currencyOptions = useMemo(
@@ -253,7 +256,20 @@ export function Reports({
     return [...months].sort().reverse().map(value => ({ value, label: value }))
   }, [analysis.availableMonths, boot.executions, boot.reporting.contractAnalysis?.availableMonths])
 
+  const tradeTypeOptions = useMemo(() => {
+    const types = new Set<string>([
+      ...(boot.reporting.contractAnalysis?.availableTradeTypes ?? []),
+      ...boot.deals.map(deal => deal.tradeType?.trim()).filter((value): value is string => Boolean(value)),
+    ])
+    const options = [...types].sort((left, right) => left.localeCompare(right, "zh-CN")).map(value => ({ value, label: value }))
+    if (boot.deals.some(deal => !deal.tradeType?.trim())) {
+      options.push({ value: "__unclassified__", label: "未分类" })
+    }
+    return options
+  }, [boot.deals, boot.reporting.contractAnalysis?.availableTradeTypes])
+
   const activeFilterLabels = [
+    filters.tradeType ? (filters.tradeType === "__unclassified__" ? "未分类贸易类型" : filters.tradeType) : "",
     filters.customerGroupId ? customerOptions.find(option => option.value === filters.customerGroupId)?.label : "",
     filters.productId ? productOptions.find(option => option.value === filters.productId)?.label : "",
     filters.month,
@@ -273,6 +289,9 @@ export function Reports({
   const visibleCustomers = activeCurrency
     ? analysis.byCustomer.filter(item => item.currency === activeCurrency)
     : analysis.byCustomer
+  const visibleTradeTypes = activeCurrency
+    ? (analysis.byTradeType ?? []).filter(item => item.currency === activeCurrency)
+    : (analysis.byTradeType ?? [])
   const visibleMonths = activeCurrency
     ? analysis.byMonth.filter(item => item.currency === activeCurrency)
     : analysis.byMonth
@@ -304,16 +323,26 @@ export function Reports({
     <Stack>
       <DynamicSummary
         preferenceKey="contract-analysis"
-        title={reporting.scope === "owner" ? "我的合同资金与利润摘要" : "合同资金与利润摘要"}
-        scopeLabel={activeFilterLabels.length ? activeFilterLabels.join("，") : "全部可见合同"}
+        title={reporting.scope === "owner" ? "我的经营透视摘要" : "经营透视摘要"}
+        scopeLabel={activeFilterLabels.length ? activeFilterLabels.join("，") : "全部可见合同与归组"}
         items={summaryItems}
         defaultVisibleCount={5}
       />
 
       <Panel
-        title="筛选范围"
+        title="经营总览与筛选"
         actions={
           <div className="richer-analysis-tools">
+            {tradeTypeOptions.length > 0 ? (
+              <ChoiceSelectControl
+                label="贸易类型"
+                allLabel="全部类型"
+                options={tradeTypeOptions}
+                selectedValues={filters.tradeType ? [filters.tradeType] : []}
+                onSelectedValuesChange={values => setFilters(current => ({ ...current, tradeType: values[0] ?? "" }))}
+                sortOptions={false}
+              />
+            ) : null}
             <ChoiceSelectControl
               label="客户集团"
               allLabel="全部客户"
@@ -349,51 +378,47 @@ export function Reports({
               />
             ) : null}
             {activeFilterLabels.length ? (
-              <TextAction onClick={() => setFilters({ customerGroupId: "", productId: "", month: "", currency: "" })}>
+              <TextAction onClick={() => setFilters({ customerGroupId: "", productId: "", tradeType: "", month: "", currency: "" })}>
                 重置筛选
               </TextAction>
             ) : null}
           </div>
         }
       >
-        {pending ? <LoadingState message="正在更新资金与利润测算…" /> : null}
+        {pending ? <LoadingState message="正在更新经营透视测算…" /> : null}
         {loadError ? <ErrorState message={loadError} action={<Button onClick={() => setRetryNonce(value => value + 1)}>重试</Button>} /> : null}
         {resultsReady && visibleCurrencies.length > 0 ? (
           <Stack compact>
             {visibleCurrencies.map(bucket => (
               <div className="richer-currency-overview" key={bucket.currency}>
                 <div className="richer-currency-overview__head">
-                  <strong>{bucket.currency} 资金与利润总览</strong>
+                  <strong>{bucket.currency} 经营利润与资金总览</strong>
                   <span>{bucket.contractCount} 份合同（采购 {bucket.purchaseContractCount} · 销售 {bucket.saleContractCount}）</span>
                   {cashCoverageBadge(bucket.cash.coverage)}
                 </div>
                 <div className="richer-metrics">
                   <Metric
-                    label="预计最大资金占用"
-                    value={bucket.cash.coverage === "unavailable" ? "待补日期/账期" : formatAmount(bucket.cash.peakCashOccupationAmount, bucket.currency)}
-                    tone={bucket.cash.coverage === "partial" ? "warning" : undefined}
-                    note={bucket.cash.peakDate ? `预计峰值日 ${formatBusinessDate(bucket.cash.peakDate)}` : "按采购流出与销售回款按日轧差"}
-                  />
-                  <Metric
-                    label="预计采购资金流出"
-                    value={formatAmount(bucket.cash.totalPurchaseOutflowAmount, bucket.currency)}
-                    note="含税预计付款额"
-                  />
-                  <Metric
-                    label="预计销售回款流入"
-                    value={formatAmount(bucket.cash.totalSaleInflowAmount, bucket.currency)}
-                    note="含税预计回款额"
-                  />
-                  <Metric
-                    label="预计合同销售额"
-                    value={formatAmount(bucket.estimatedRevenueAmount, bucket.currency)}
-                    note={`采购额 ${formatAmount(bucket.estimatedPurchaseCostAmount, bucket.currency)}`}
-                  />
-                  <Metric
-                    label="预计合同毛利"
+                    label="整体预计利润"
                     value={bucket.estimatedContributionMarginAmount !== null ? formatAmount(bucket.estimatedContributionMarginAmount, bucket.currency) : "待配齐采销"}
                     tone={bucket.estimatedContributionMarginAmount?.startsWith("-") ? "critical" : "positive"}
-                    note={bucket.estimatedContributionMarginRate ? `毛利率 ${formatPercent(bucket.estimatedContributionMarginRate)}` : "仅汇总采销条款齐全业务"}
+                    note={bucket.estimatedContributionMarginRate ? `整体毛利率 ${formatPercent(bucket.estimatedContributionMarginRate)}` : "已扣减挂接的其他费用"}
+                  />
+                  <Metric
+                    label="整体毛利率"
+                    value={bucket.estimatedContributionMarginRate ? formatPercent(bucket.estimatedContributionMarginRate) : "—"}
+                    tone={bucket.estimatedContributionMarginAmount?.startsWith("-") ? "critical" : "positive"}
+                    note={`预计销售额 ${formatAmount(bucket.estimatedRevenueAmount, bucket.currency)}`}
+                  />
+                  <Metric
+                    label="所需资金（最大占用）"
+                    value={bucket.cash.coverage === "unavailable" ? "待补日期/账期" : formatAmount(bucket.cash.peakCashOccupationAmount, bucket.currency)}
+                    tone={bucket.cash.coverage === "partial" ? "warning" : undefined}
+                    note={bucket.cash.peakDate ? `预计峰值日 ${formatBusinessDate(bucket.cash.peakDate)}` : "按采购、费用流出与销售回款轧差"}
+                  />
+                  <Metric
+                    label="采购成本 / 其他费用"
+                    value={formatAmount(bucket.estimatedPurchaseCostAmount, bucket.currency)}
+                    note={`挂接其他费用 ${formatAmount(bucket.estimatedOtherCostAmount ?? bucket.estimatedDirectCostAmount, bucket.currency)}`}
                   />
                 </div>
                 {bucket.warnings.length ? (
@@ -407,17 +432,17 @@ export function Reports({
           </Stack>
         ) : resultsReady ? (
           <EmptyState
-            title="当前范围暂无已录入合同"
-            message="请先前往「合同录入」录入采购或销售合同。"
+            title="当前范围暂无已归组合同"
+            message="请先前往「合同录入」录入合同，并在「合同归组」中将相关合同归组。"
           />
         ) : null}
       </Panel>
 
       {resultsReady && analysis.totalContractCount > 0 ? (
         <Panel
-          title="多维度查看"
+          title="多维经营透视"
           actions={
-            <div className="richer-dimension-tabs" role="tablist" aria-label="查看维度">
+            <div className="richer-dimension-tabs" role="tablist" aria-label="透视维度">
               <button
                 type="button"
                 role="tab"
@@ -425,7 +450,7 @@ export function Reports({
                 className={dimension === "contracts" ? "richer-dimension-tab is-active" : "richer-dimension-tab"}
                 onClick={() => setDimension("contracts")}
               >
-                按合同查看（{visibleContracts.length}）
+                按合同组 / 单合同（{visibleDeals.length}）
               </button>
               <button
                 type="button"
@@ -434,7 +459,16 @@ export function Reports({
                 className={dimension === "customers" ? "richer-dimension-tab is-active" : "richer-dimension-tab"}
                 onClick={() => setDimension("customers")}
               >
-                按客户查看（{visibleCustomers.length}）
+                按客户（{visibleCustomers.length}）
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={dimension === "tradeTypes"}
+                className={dimension === "tradeTypes" ? "richer-dimension-tab is-active" : "richer-dimension-tab"}
+                onClick={() => setDimension("tradeTypes")}
+              >
+                按贸易类型（{visibleTradeTypes.length}）
               </button>
               <button
                 type="button"
@@ -443,26 +477,26 @@ export function Reports({
                 className={dimension === "months" ? "richer-dimension-tab is-active" : "richer-dimension-tab"}
                 onClick={() => setDimension("months")}
               >
-                按时间查看（{visibleMonths.length}）
+                按时间（{visibleMonths.length}）
               </button>
             </div>
           }
         >
           {dimension === "contracts" ? (
             <Stack>
-              <section aria-label="按业务采销配对汇总">
-                <h3 className="richer-section-heading">业务采销利润与资金占用</h3>
+              <section aria-label="按合同归组汇总">
+                <h3 className="richer-section-heading">合同归组利润与所需资金</h3>
                 {visibleDeals.length ? (
-                  <Table label="业务采销合同利润与资金占用表">
+                  <Table label="合同归组利润与资金占用表">
                     <thead>
                       <tr>
-                        <th>业务 / 客户与产品</th>
+                        <th>合同归组 / 客户与贸易类型</th>
                         {reporting.scope === "global" ? <th>负责人</th> : null}
                         <th>采销合同与数量</th>
                         <th>预计销售额</th>
-                        <th>预计采购成本</th>
-                        <th>预计毛利 / 毛利率</th>
-                        <th>预计最大资金占用</th>
+                        <th>采购成本 / 其他费用</th>
+                        <th>整体毛利 / 毛利率</th>
+                        <th>所需资金（峰值）</th>
                         <th>口径与缺口</th>
                         <th>操作</th>
                       </tr>
@@ -471,8 +505,12 @@ export function Reports({
                       {visibleDeals.map(row => (
                         <tr key={`${row.dealId}-${row.currency}`}>
                           <td>
-                            <strong>{row.code}</strong>
-                            <div className="richer-cell-muted">{row.customerGroupName ?? "未归类客户"} · {row.productName ?? row.category}</div>
+                            <strong>{row.name?.trim() || row.code}</strong>
+                            <div className="richer-cell-muted">
+                              {row.customerGroupName ?? "未归类客户"}
+                              {row.tradeType ? ` · ${row.tradeType}` : ""}
+                              {` · ${row.code}`}
+                            </div>
                           </td>
                           {reporting.scope === "global" ? <td>{labelOfOwner(boot, row.ownerAuthUserId)}</td> : null}
                           <td>
@@ -484,7 +522,10 @@ export function Reports({
                             </div>
                           </td>
                           <td>{formatAmount(row.revenueAmount, row.currency)}</td>
-                          <td>{formatAmount(row.purchaseCostAmount, row.currency)}</td>
+                          <td>
+                            <div>{formatAmount(row.purchaseCostAmount, row.currency)}</div>
+                            <div className="richer-cell-muted">其他费用 {formatAmount(row.otherCostAmount ?? row.directCostAmount, row.currency)}</div>
+                          </td>
                           <td>
                             <div>
                               <strong>{row.contributionMarginAmount !== null ? formatAmount(row.contributionMarginAmount, row.currency) : "待补条款"}</strong>
@@ -513,14 +554,14 @@ export function Reports({
                             )}
                           </td>
                           <td>
-                            <TextAction onClick={() => openDeal(row.dealId, "outcome")}>进入业务</TextAction>
+                            <TextAction onClick={() => openDeal(row.dealId, "outcome")}>进入归组</TextAction>
                           </td>
                         </tr>
                       ))}
                     </tbody>
                   </Table>
                 ) : (
-                  <EmptyState title="暂无按业务汇总记录" message="登记含币种的采购或销售合同后将自动生成配对测算。" />
+                  <EmptyState title="暂无合同归组汇总记录" message="在「合同归组」中将相关采销合同归组后将自动生成配对盈亏与资金测算。" />
                 )}
               </section>
 
@@ -530,9 +571,10 @@ export function Reports({
                   <thead>
                     <tr>
                       <th>合同编号 / 方向</th>
-                      <th>客户与往来主体</th>
+                      <th>客户与所属归组</th>
                       <th>产品与数量</th>
                       <th>合同金额 / 税率</th>
+                      <th>挂接其他费用</th>
                       <th>含税资金额</th>
                       <th>账期与预计收付日</th>
                       <th>状态与缺口</th>
@@ -555,7 +597,10 @@ export function Reports({
                         </td>
                         <td>
                           <div>{row.customerGroupName ?? "未归类客户"}</div>
-                          <div className="richer-cell-muted">{labelOfParty(boot.parties, row.partyId)} · {row.dealCode}</div>
+                          <div className="richer-cell-muted">
+                            {labelOfParty(boot.parties, row.partyId)} · {row.dealName?.trim() || row.dealCode}
+                            {row.tradeType ? `（${row.tradeType}）` : ""}
+                          </div>
                         </td>
                         <td>
                           <div>{row.productName ?? row.category}</div>
@@ -566,6 +611,9 @@ export function Reports({
                         <td>
                           <div>{formatAmount(row.contractAmount, row.currency)}</div>
                           <div className="richer-cell-muted">{taxSummaryLabel(row.taxBasis, row.taxRate)}</div>
+                        </td>
+                        <td>
+                          <div>{row.otherCostAmount && row.otherCostAmount !== "0.00" ? formatAmount(row.otherCostAmount, row.currency) : "—"}</div>
                         </td>
                         <td>
                           <strong>{formatAmount(row.cashAmount, row.currency)}</strong>
@@ -662,6 +710,67 @@ export function Reports({
             )
           ) : null}
 
+          {dimension === "tradeTypes" ? (
+            visibleTradeTypes.length ? (
+              <Table label="按贸易类型利润与资金对比表">
+                <thead>
+                  <tr>
+                    <th>贸易类型 / 币种</th>
+                    <th>合同组与合同数</th>
+                    <th>预计销售额</th>
+                    <th>采购成本 / 其他费用</th>
+                    <th>整体毛利 / 毛利率</th>
+                    <th>采购与费用流出</th>
+                    <th>销售回款流入</th>
+                    <th>所需资金（峰值）</th>
+                    <th>操作</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {visibleTradeTypes.map(row => (
+                    <tr key={`${row.tradeType}-${row.currency}`}>
+                      <td>
+                        <strong>{row.tradeType}</strong>
+                        <div className="richer-cell-muted">{row.currency}</div>
+                      </td>
+                      <td>
+                        <div>{row.dealCount} 个合同组 · {row.contractCount} 份合同</div>
+                        <div className="richer-cell-muted">采 {row.purchaseContractCount} / 销 {row.saleContractCount}</div>
+                      </td>
+                      <td>{formatAmount(row.estimatedRevenueAmount, row.currency)}</td>
+                      <td>
+                        <div>{formatAmount(row.estimatedPurchaseCostAmount, row.currency)}</div>
+                        <div className="richer-cell-muted">其他费用 {formatAmount(row.estimatedOtherCostAmount, row.currency)}</div>
+                      </td>
+                      <td>
+                        <div><strong>{row.estimatedContributionMarginAmount !== null ? formatAmount(row.estimatedContributionMarginAmount, row.currency) : "待配齐采销"}</strong></div>
+                        <div className="richer-cell-muted">
+                          {row.estimatedContributionMarginRate ? formatPercent(row.estimatedContributionMarginRate) : "—"}
+                          {row.health ? <> · <Status tone={HEALTH_TONES[row.health]}>{HEALTH_LABELS[row.health]}</Status></> : null}
+                        </div>
+                      </td>
+                      <td>{formatAmount(row.totalPurchaseOutflowAmount, row.currency)}</td>
+                      <td>{formatAmount(row.totalSaleInflowAmount, row.currency)}</td>
+                      <td>
+                        <div><strong>{row.peakCashOccupationAmount !== null ? formatAmount(row.peakCashOccupationAmount, row.currency) : "暂无法测算"}</strong></div>
+                        <div className="richer-cell-muted">
+                          {row.peakDate ? `峰值 ${formatBusinessDate(row.peakDate)}` : row.cashCoverage === "unavailable" ? "缺日期或账期" : "无垫付峰值"}
+                        </div>
+                      </td>
+                      <td>
+                        <TextAction onClick={() => { setFilters(current => ({ ...current, tradeType: row.isUnclassified ? "__unclassified__" : row.tradeType })); setDimension("contracts") }}>
+                          查看该类归组
+                        </TextAction>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </Table>
+            ) : (
+              <EmptyState title="暂无贸易类型汇总数据" message="为合同归组标记「贸易类型」（如内贸、进口、出口、转口）后，将按贸易业务类型自动汇总盈亏与资金需求。" />
+            )
+          ) : null}
+
           {dimension === "months" ? (
             <Stack>
               {visibleMonths.length ? (
@@ -735,18 +844,18 @@ export function Reports({
                         </tr>
                       </thead>
                       <tbody>
-                        {bucket.cash.events.map(event => (
-                          <tr key={`${event.contractId}-${event.date}`}>
+                        {bucket.cash.events.map((event, idx) => (
+                          <tr key={`${event.contractId ?? event.otherCostItemId ?? idx}-${event.date}-${idx}`}>
                             <td>{formatBusinessDate(event.date)}</td>
                             <td>
-                              {onOpen ? (
-                                <TextAction onClick={() => openContract(event.contractId)}>{event.contractNumber}</TextAction>
+                              {event.contractId && onOpen ? (
+                                <TextAction onClick={() => openContract(event.contractId!)}>{event.contractNumber}</TextAction>
                               ) : event.contractNumber}
                             </td>
                             <td>{event.customerGroupName ?? "未归类客户"} · {event.dealCode}</td>
-                            <td><Status tone={event.direction === "outflow" ? "warning" : "positive"}>{event.direction === "outflow" ? "采购流出" : "销售回款"}</Status></td>
+                            <td><Status tone={event.direction === "outflow" ? "warning" : "positive"}>{event.sourceType === "other_cost" ? "其他费用流出" : event.direction === "outflow" ? "采购流出" : "销售回款"}</Status></td>
                             <td>{formatAmount(event.amount, event.currency)}</td>
-                            <td><Status tone={event.status === "effective" ? "positive" : "neutral"}>{event.status === "effective" ? "已生效" : "待核对"}</Status></td>
+                            <td><Status tone={event.status === "effective" || event.status === "reconciled" ? "positive" : "neutral"}>{event.status === "effective" ? "已生效" : event.status === "draft" ? "待核对" : event.status === "reconciled" ? "已冲抵" : event.status === "actual" ? "实际费用" : "预估费用"}</Status></td>
                           </tr>
                         ))}
                       </tbody>

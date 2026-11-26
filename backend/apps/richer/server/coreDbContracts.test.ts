@@ -62,7 +62,7 @@ async function createCoreRicherFixture() {
     CREATE TABLE customer_titles (id text PRIMARY KEY, customer_party_id text NOT NULL, name text NOT NULL, tax_id text, status text NOT NULL DEFAULT 'active', created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now());
     CREATE TABLE products (id text NOT NULL, code text NOT NULL UNIQUE, name text NOT NULL, category_id text NOT NULL, specification text, unit text NOT NULL DEFAULT '', status text NOT NULL DEFAULT 'active', created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now());
     CREATE TABLE trade_deals (
-      id text PRIMARY KEY, code text NOT NULL UNIQUE, name text, category_id text, product_id text, customer_group_id text,
+      id text PRIMARY KEY, code text NOT NULL UNIQUE, name text, trade_type text, category_id text, product_id text, customer_group_id text,
       business_portfolio_id text, customer_party_id text, owner_auth_user_id text NOT NULL, committed_quantity numeric(18,3),
       execution_start_date date, execution_end_date date, currency text, status text NOT NULL DEFAULT 'active',
       current_terms_version integer NOT NULL DEFAULT 0, created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now()
@@ -101,7 +101,7 @@ async function createCoreRicherFixture() {
     CREATE TABLE legal_contract_revision_products (contract_revision_id text NOT NULL, product_id text NOT NULL, sort_order integer NOT NULL);
     CREATE TABLE contract_links (id text PRIMARY KEY, deal_id text NOT NULL, purchase_contract_id text NOT NULL, sale_contract_id text NOT NULL, created_by_auth_user_id text NOT NULL, created_at timestamptz NOT NULL DEFAULT now());
     CREATE TABLE other_cost_items (
-      id text PRIMARY KEY, deal_id text NOT NULL, contract_link_id text, cost_type text NOT NULL, label text NOT NULL,
+      id text PRIMARY KEY, deal_id text, contract_id text, contract_link_id text, cost_type text NOT NULL, label text NOT NULL,
       currency text NOT NULL DEFAULT 'CNY', period_start date, period_end date, expected_payment_date date,
       notes text NOT NULL DEFAULT '', created_by_auth_user_id text NOT NULL,
       created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now()

@@ -1,5 +1,5 @@
 import { createHash,randomUUID } from 'node:crypto'
-import { repo_activateLegalContract,repo_createContractAmountItem,repo_createContractLegalEvent,repo_createContractLink,repo_createDealOtherCost,repo_createExecutionBasis,repo_createLegalContract,repo_createOtherCost,repo_deactivateLegalContract,repo_deleteContractLink,repo_deleteLegalContract,repo_findContractByFileSha256,repo_listContractLinks,repo_listLegalContracts,repo_listOtherCosts,repo_reconcileOtherCost,repo_requiredOtherCostLink,repo_reviseLegalContract,repo_saveExecutionBasis,repo_updateDraftLegalContract,repo_updateExecutionBasis,repo_upsertContractLines } from './memoryContracts.js'
+import { repo_activateLegalContract,repo_assignLegalContractDeal,repo_createContractAmountItem,repo_createContractLegalEvent,repo_createContractLink,repo_createContractOtherCost,repo_createDealOtherCost,repo_createExecutionBasis,repo_createLegalContract,repo_createOtherCost,repo_deactivateLegalContract,repo_deleteContractLink,repo_deleteLegalContract,repo_findContractByFileSha256,repo_listContractLinks,repo_listLegalContracts,repo_listOtherCosts,repo_reconcileOtherCost,repo_requiredOtherCostLink,repo_reviseLegalContract,repo_saveExecutionBasis,repo_updateDraftLegalContract,repo_updateExecutionBasis,repo_upsertContractLines } from './memoryContracts.js'
 import { repo_archiveDeal,repo_createDeal,repo_createExecution,repo_createFreight,repo_deleteDeal,repo_getDeal,repo_listDeals,repo_listExecutions,repo_listFreight,repo_presentDeal,repo_refreshSnapshot,repo_updateDeal } from './memoryDealsExecution.js'
 import { repo_buildOwnEntity,repo_buildProduct,repo_createBusinessPortfolio,repo_createCategory,repo_createCustomerGroup,repo_createCustomerTitle,repo_createOwnEntity,repo_createParty,repo_createProduct,repo_deleteBusinessPortfolio,repo_deleteCategory,repo_deleteCustomerGroup,repo_deleteCustomerTitle,repo_deleteOwnEntity,repo_deleteParty,repo_deleteProduct,repo_listBusinessPortfolios,repo_listCategories,repo_listCustomerGroups,repo_listCustomerTitles,repo_listOwnEntities,repo_listParties,repo_listProducts,repo_updateBusinessPortfolio,repo_updateCategory,repo_updateCustomerGroup,repo_updateCustomerGroupBusinessSettings,repo_updateCustomerTitle,repo_updateOwnEntity,repo_updateOwnEntityBusinessSettings,repo_updateParty,repo_updatePartyBusinessSettings,repo_updateProduct,repo_updateProductBusinessSettings } from './memoryMasterData.js'
 import { cleanText,dateValue,decimal,redactReason,taxRate } from './memoryRepositoryHelpers.js'
@@ -411,7 +411,7 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
 
   async deleteContractLink(id: string, actor: RicherActor) { return repo_deleteContractLink.call(this, id, actor) }
 
-  async listOtherCosts(actor: RicherActor, filters: { dealId?: string; contractLinkId?: string } = {}) { return repo_listOtherCosts.call(this, actor, filters) }
+  async listOtherCosts(actor: RicherActor, filters: { dealId?: string; contractId?: string; contractLinkId?: string } = {}) { return repo_listOtherCosts.call(this, actor, filters) }
 
    requiredOtherCostLink(id: string, actor: RicherActor) { return repo_requiredOtherCostLink.call(this, id, actor) }
 
@@ -419,7 +419,11 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
 
   async createDealOtherCost(dealId: string, input: CreateOtherCostInput, actor: RicherActor, document?: ContractEvidenceDocumentInput) { return repo_createDealOtherCost.call(this, dealId, input, actor, document) }
 
+  async createContractOtherCost(contractId: string, input: CreateOtherCostInput, actor: RicherActor, document?: ContractEvidenceDocumentInput) { return repo_createContractOtherCost.call(this, contractId, input, actor, document) }
+
   async reconcileOtherCost(id: string, input: ReconcileOtherCostInput, actor: RicherActor, document: ContractEvidenceDocumentInput) { return repo_reconcileOtherCost.call(this, id, input, actor, document) }
+
+  async assignLegalContractDeal(id: string, dealId: string | null, actor: RicherActor) { return repo_assignLegalContractDeal.call(this, id, dealId, actor) }
 
   async createLegalContract(input: CreateLegalContractInput, actor: RicherActor) { return repo_createLegalContract.call(this, input, actor) }
 

@@ -1,0 +1,577 @@
+import { useDeferredValue, useMemo, useState } from "react"
+import { ChoiceSelectControl } from "@trada/ui/choiceSelect"
+import { TextAction } from "@trada/ui/controls"
+import { SearchField } from "@trada/ui/form"
+import { Stack } from "@trada/ui/layout"
+import { EmptyState } from "@trada/ui/states"
+import { Panel } from "@trada/ui/surfaces"
+import { TableEmptyState, TableToolbar } from "@trada/ui/table"
+import type { Bootstrap, Currency, LegalContract, OtherCostItem, TradeDeal } from "../api"
+import { Metric, Status, Table } from "../components/WorkspacePrimitives"
+import type { Selection } from "../workflowTypes"
+import {
+  OTHER_COST_TYPE_LABELS,
+  dealProjectName,
+  formatAmount,
+  formatBusinessDate,
+  labelOfParty,
+  type BusinessMapTab,
+} from "../workspaceModel"
+
+type ReminderTab = "payable" | "receivable" | "missing"
+type WindowFilter = "all" | "overdue" | "7d" | "30d" | "later"
+
+type ScheduledReminderItem = {
+  id: string
+  kind: "purchase_contract" | "sale_contract" | "other_cost"
+  direction: "payable" | "receivable"
+  dueDate: string
+  daysUntilDue: number
+  title: string
+  subtitle: string
+  counterparty: string
+  deal: TradeDeal | null
+  contract: LegalContract | null
+  otherCost: OtherCostItem | null
+  currency: Currency
+  amount: string
+  basisText: string
+  statusText: string
+  statusTone: "positive" | "warning" | "critical" | "neutral"
+}
+
+type MissingReminderItem = {
+  id: string
+  kind: "contract" | "other_cost"
+  title: string
+  directionLabel: string
+  counterparty: string
+  deal: TradeDeal | null
+  contract: LegalContract | null
+  otherCost: OtherCostItem | null
+  missingReasons: string[]
+}
+
+function shanghaiToday(): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Shanghai",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date())
+}
+
+function addCalendarDays(date: string, days: number): string {
+  const [year, month, day] = date.split("-").map(Number)
+  const value = new Date(Date.UTC(year!, month! - 1, day! + days))
+  return `${value.getUTCFullYear().toString().padStart(4, "0")}-${String(value.getUTCMonth() + 1).padStart(2, "0")}-${String(value.getUTCDate()).padStart(2, "0")}`
+}
+
+function diffCalendarDays(fromDate: string, toDate: string): number {
+  const fromUtc = Date.parse(`${fromDate}T00:00:00Z`)
+  const toUtc = Date.parse(`${toDate}T00:00:00Z`)
+  return Math.round((toUtc - fromUtc) / 86_400_000)
+}
+
+function contractGrossAmount(contract: LegalContract): number | null {
+  const lines = contract.lines ?? []
+  const pricedLines = lines.filter((line) =>
+    line.pricingMode === "total_amount"
+      ? Boolean(line.totalAmount)
+      : Boolean(line.quantity && line.unitPrice),
+  )
+  if (pricedLines.length > 0) {
+    let sum = 0
+    for (const line of pricedLines) {
+      const raw = line.pricingMode === "total_amount"
+        ? Number(line.totalAmount)
+        : Number(line.quantity) * Number(line.unitPrice)
+      if (!Number.isFinite(raw)) return null
+      const basis = line.taxBasis ?? contract.taxBasis
+      const rate = line.taxRate ?? contract.taxRate
+      if (basis === "tax_exclusive") {
+        if (rate == null) return null
+        sum += raw * (1 + Number(rate) / 100)
+      } else {
+        sum += raw
+      }
+    }
+    return Math.round(sum * 100) / 100
+  }
+  const raw = contract.pricingMode === "total_amount"
+    ? (contract.totalAmount ? Number(contract.totalAmount) : null)
+    : (contract.quantity && contract.unitPrice ? Number(contract.quantity) * Number(contract.unitPrice) : null)
+  if (raw === null || !Number.isFinite(raw)) return null
+  if (contract.taxBasis === "tax_exclusive") {
+    if (contract.taxRate == null) return null
+    return Math.round(raw * (1 + Number(contract.taxRate) / 100) * 100) / 100
+  }
+  return Math.round(raw * 100) / 100
+}
+
+function dueBadge(daysUntilDue: number): { label: string; tone: "critical" | "warning" | "positive" | "neutral" } {
+  if (daysUntilDue < 0) return { label: `已逾期 ${Math.abs(daysUntilDue)} 天`, tone: "critical" }
+  if (daysUntilDue === 0) return { label: "今日到期", tone: "critical" }
+  if (daysUntilDue <= 7) return { label: `${daysUntilDue} 天后到期`, tone: "warning" }
+  if (daysUntilDue <= 30) return { label: `${daysUntilDue} 天后到期`, tone: "positive" }
+  return { label: `${daysUntilDue} 天后`, tone: "neutral" }
+}
+
+function matchesWindow(daysUntilDue: number, windowFilter: WindowFilter): boolean {
+  if (windowFilter === "all") return true
+  if (windowFilter === "overdue") return daysUntilDue <= 0
+  if (windowFilter === "7d") return daysUntilDue > 0 && daysUntilDue <= 7
+  if (windowFilter === "30d") return daysUntilDue >= 0 && daysUntilDue <= 30
+  return daysUntilDue > 30
+}
+
+function summarizeByCurrency(items: ScheduledReminderItem[]): string {
+  if (!items.length) return "¥0.00"
+  const totals = new Map<Currency, number>()
+  for (const item of items) {
+    const val = Number(item.amount)
+    if (!Number.isFinite(val)) continue
+    totals.set(item.currency, (totals.get(item.currency) ?? 0) + val)
+  }
+  const entries = [...totals.entries()]
+  if (entries.length === 1) {
+    const [currency, sum] = entries[0]!
+    return formatAmount(sum.toFixed(2), currency)
+  }
+  return entries.map(([currency, sum]) => formatAmount(sum.toFixed(2), currency)).join(" / ")
+}
+
+export function FinanceRemindersView({
+  boot,
+  onNavigateToBusinessDeal,
+  onOpen,
+}: {
+  boot: Bootstrap
+  onNavigateToBusinessDeal: (deal: TradeDeal, tab: BusinessMapTab) => void
+  onOpen: (selection: Selection) => void
+}) {
+  const [tab, setTab] = useState<ReminderTab>("payable")
+  const [windowFilter, setWindowFilter] = useState<WindowFilter>("all")
+  const [currencyFilter, setCurrencyFilter] = useState<Currency | "">("")
+  const [query, setQuery] = useState("")
+  const deferredQuery = useDeferredValue(query.trim().toLowerCase())
+  const today = useMemo(() => shanghaiToday(), [])
+
+  const dealsById = useMemo(() => new Map(boot.deals.map((deal) => [deal.id, deal])), [boot.deals])
+  const contractsById = useMemo(() => new Map(boot.legalContracts.map((contract) => [contract.id, contract])), [boot.legalContracts])
+
+  const { payables, receivables, missingItems } = useMemo(() => {
+    const nextPayables: ScheduledReminderItem[] = []
+    const nextReceivables: ScheduledReminderItem[] = []
+    const nextMissing: MissingReminderItem[] = []
+
+    for (const contract of boot.legalContracts) {
+      if (contract.status === "archived" || contract.status === "terminated") continue
+      const deal = contract.dealId ? dealsById.get(contract.dealId) ?? null : null
+      const baseDate = contract.executionStartDate ?? contract.effectiveDate ?? null
+      const linePaymentDays = (contract.lines ?? [])
+        .map((line) => line.paymentDays ?? contract.paymentDays)
+        .filter((days): days is number => days !== null && days !== undefined)
+      const effectivePaymentDays = contract.paymentDays !== null && contract.paymentDays !== undefined
+        ? contract.paymentDays
+        : linePaymentDays.length > 0
+          ? Math.min(...linePaymentDays)
+          : null
+      const amount = contractGrossAmount(contract)
+      const counterparty = labelOfParty(boot.parties, contract.partyId)
+
+      const reasons: string[] = []
+      if (!baseDate) reasons.push("缺少履行开始日或生效日期")
+      if (effectivePaymentDays === null) reasons.push("缺少收付款账期天数")
+      if (!contract.currency) reasons.push("缺少合同币种")
+      if (amount === null) reasons.push("缺少报价或金额条款")
+
+      if (reasons.length > 0) {
+        nextMissing.push({
+          id: `contract:${contract.id}`,
+          kind: "contract",
+          title: contract.contractNumber,
+          directionLabel: contract.direction === "purchase" ? "采购合同（应付）" : "销售合同（应收）",
+          counterparty,
+          deal,
+          contract,
+          otherCost: null,
+          missingReasons: reasons,
+        })
+        continue
+      }
+
+      const dueDate = addCalendarDays(baseDate!, effectivePaymentDays!)
+      const daysUntilDue = diffCalendarDays(today, dueDate)
+      const item: ScheduledReminderItem = {
+        id: `contract:${contract.id}`,
+        kind: contract.direction === "purchase" ? "purchase_contract" : "sale_contract",
+        direction: contract.direction === "purchase" ? "payable" : "receivable",
+        dueDate,
+        daysUntilDue,
+        title: contract.contractNumber,
+        subtitle: deal ? `${dealProjectName(deal)}${deal.tradeType ? ` · ${deal.tradeType}` : ""}` : "未归组合同",
+        counterparty,
+        deal,
+        contract,
+        otherCost: null,
+        currency: contract.currency!,
+        amount: amount!.toFixed(2),
+        basisText: `${contract.executionStartDate ? "履行日" : "生效日"} ${formatBusinessDate(baseDate!)} + ${effectivePaymentDays} 天`,
+        statusText: contract.status === "effective" ? "已生效" : "待核对草稿",
+        statusTone: contract.status === "effective" ? "positive" : "warning",
+      }
+      if (item.direction === "payable") nextPayables.push(item)
+      else nextReceivables.push(item)
+    }
+
+    for (const cost of boot.otherCosts) {
+      const effectiveVal = Number(cost.effectiveAmount)
+      if (!Number.isFinite(effectiveVal) || effectiveVal <= 0) continue
+      const contract = cost.contractId ? contractsById.get(cost.contractId) ?? null : null
+      const dealId = contract?.dealId ?? cost.dealId ?? null
+      const deal = dealId ? dealsById.get(dealId) ?? null : null
+
+      if (!cost.expectedPaymentDate) {
+        nextMissing.push({
+          id: `cost:${cost.id}`,
+          kind: "other_cost",
+          title: `${cost.label}（${OTHER_COST_TYPE_LABELS[cost.costType]}）`,
+          directionLabel: "其他费用（应付）",
+          counterparty: contract ? `挂接合同 ${contract.contractNumber}` : deal ? dealProjectName(deal) : "费用项",
+          deal,
+          contract,
+          otherCost: cost,
+          missingReasons: ["缺少预计付款日期"],
+        })
+        continue
+      }
+
+      const daysUntilDue = diffCalendarDays(today, cost.expectedPaymentDate)
+      nextPayables.push({
+        id: `cost:${cost.id}`,
+        kind: "other_cost",
+        direction: "payable",
+        dueDate: cost.expectedPaymentDate,
+        daysUntilDue,
+        title: cost.label,
+        subtitle: contract
+          ? `${OTHER_COST_TYPE_LABELS[cost.costType]} · 合同 ${contract.contractNumber}`
+          : deal
+            ? `${OTHER_COST_TYPE_LABELS[cost.costType]} · ${dealProjectName(deal)}`
+            : OTHER_COST_TYPE_LABELS[cost.costType],
+        counterparty: contract ? labelOfParty(boot.parties, contract.partyId) : (deal?.customerGroupName ?? "—"),
+        deal,
+        contract,
+        otherCost: cost,
+        currency: cost.currency,
+        amount: cost.effectiveAmount,
+        basisText: `预计付款日 ${formatBusinessDate(cost.expectedPaymentDate)}`,
+        statusText: cost.status === "reconciled" ? "已冲抵" : cost.status === "actual" ? "已登记实际" : "预估待对账",
+        statusTone: cost.status === "reconciled" ? "positive" : "warning",
+      })
+    }
+
+    nextPayables.sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.title.localeCompare(b.title))
+    nextReceivables.sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.title.localeCompare(b.title))
+    return { payables: nextPayables, receivables: nextReceivables, missingItems: nextMissing }
+  }, [boot.legalContracts, boot.otherCosts, boot.parties, contractsById, dealsById, today])
+
+  const currencies = useMemo(() => {
+    const set = new Set<Currency>([
+      ...payables.map((item) => item.currency),
+      ...receivables.map((item) => item.currency),
+    ])
+    return [...set].sort()
+  }, [payables, receivables])
+
+  const visiblePayables = useMemo(() => payables.filter((item) => {
+    if (!matchesWindow(item.daysUntilDue, windowFilter)) return false
+    if (currencyFilter && item.currency !== currencyFilter) return false
+    if (!deferredQuery) return true
+    const haystack = `${item.title} ${item.subtitle} ${item.counterparty} ${item.dueDate}`.toLowerCase()
+    return haystack.includes(deferredQuery)
+  }), [payables, windowFilter, currencyFilter, deferredQuery])
+  const visibleReceivables = useMemo(() => receivables.filter((item) => {
+    if (!matchesWindow(item.daysUntilDue, windowFilter)) return false
+    if (currencyFilter && item.currency !== currencyFilter) return false
+    if (!deferredQuery) return true
+    const haystack = `${item.title} ${item.subtitle} ${item.counterparty} ${item.dueDate}`.toLowerCase()
+    return haystack.includes(deferredQuery)
+  }), [receivables, windowFilter, currencyFilter, deferredQuery])
+  const visibleMissing = useMemo(() => missingItems.filter((item) => {
+    if (!deferredQuery) return true
+    const haystack = `${item.title} ${item.directionLabel} ${item.counterparty} ${item.missingReasons.join(" ")}`.toLowerCase()
+    return haystack.includes(deferredQuery)
+  }), [missingItems, deferredQuery])
+
+  const nearPayables = payables.filter((item) => item.daysUntilDue <= 30)
+  const nearReceivables = receivables.filter((item) => item.daysUntilDue <= 30)
+  const overduePayablesCount = payables.filter((item) => item.daysUntilDue < 0).length
+  const overdueReceivablesCount = receivables.filter((item) => item.daysUntilDue < 0).length
+
+  return (
+    <Stack>
+      <div className="richer-coverage-note" role="status" style={{ marginTop: 0, paddingTop: 0, borderTop: 0 }}>
+        <Status tone="neutral">财务提醒预览</Status>
+        <span>在线打款与核销执行尚未接入，当前页面基于已录入合同与挂接费用的账期和预计收付日，为您汇总近期应付打款、应收回款及待补账期提醒。</span>
+      </div>
+
+      <Panel title="收付款提醒概览">
+        <div className="richer-metrics">
+          <Metric
+            label="30 天内应付打款"
+            value={summarizeByCurrency(nearPayables)}
+            tone={overduePayablesCount > 0 ? "critical" : nearPayables.length > 0 ? "warning" : undefined}
+            note={`共 ${nearPayables.length} 笔${overduePayablesCount > 0 ? `（含 ${overduePayablesCount} 笔已逾期）` : ""}`}
+          />
+          <Metric
+            label="30 天内应收回款"
+            value={summarizeByCurrency(nearReceivables)}
+            tone={overdueReceivablesCount > 0 ? "warning" : "positive"}
+            note={`共 ${nearReceivables.length} 笔${overdueReceivablesCount > 0 ? `（含 ${overdueReceivablesCount} 笔已逾期）` : ""}`}
+          />
+          <Metric
+            label="已排期收付款总数"
+            value={`${payables.length + receivables.length} 笔`}
+            note={`应付 ${payables.length} 笔 · 应收 ${receivables.length} 笔`}
+          />
+          <Metric
+            label="待补账期 / 日期提醒"
+            value={`${missingItems.length} 项`}
+            tone={missingItems.length > 0 ? "warning" : "positive"}
+            note={missingItems.length > 0 ? "补齐日期与账期后自动纳入提醒" : "所有合同与费用均已具备收付日期"}
+          />
+        </div>
+      </Panel>
+
+      <Panel
+        title="收付款提醒清单"
+        actions={
+          <div className="richer-dimension-tabs" role="tablist" aria-label="收付款提醒分类">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === "payable"}
+              className={tab === "payable" ? "richer-dimension-tab is-active" : "richer-dimension-tab"}
+              onClick={() => setTab("payable")}
+            >
+              应付打款提醒（{payables.length}）
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === "receivable"}
+              className={tab === "receivable" ? "richer-dimension-tab is-active" : "richer-dimension-tab"}
+              onClick={() => setTab("receivable")}
+            >
+              应收回款提醒（{receivables.length}）
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === "missing"}
+              className={tab === "missing" ? "richer-dimension-tab is-active" : "richer-dimension-tab"}
+              onClick={() => setTab("missing")}
+            >
+              待补账期/日期（{missingItems.length}）
+            </button>
+          </div>
+        }
+      >
+        <TableToolbar
+          label="筛选收付款提醒"
+          summary={
+            tab === "payable"
+              ? `${visiblePayables.length} 笔应付`
+              : tab === "receivable"
+                ? `${visibleReceivables.length} 笔应收`
+                : `${visibleMissing.length} 项待补`
+          }
+          onReset={query || windowFilter !== "all" || currencyFilter ? () => { setQuery(""); setWindowFilter("all"); setCurrencyFilter("") } : undefined}
+        >
+          <SearchField ariaLabel="搜索收付款提醒" placeholder="搜索合同号、费用名称、往来方或合同组" value={query} onValueChange={setQuery} />
+          {tab !== "missing" ? (
+            <ChoiceSelectControl
+              label="到期窗口"
+              options={[
+                { value: "all", label: "全部时间" },
+                { value: "overdue", label: "已逾期 / 今日到期" },
+                { value: "7d", label: "未来 7 天" },
+                { value: "30d", label: "未来 30 天" },
+                { value: "later", label: "30 天以后" },
+              ]}
+              selectedValues={[windowFilter]}
+              onSelectedValuesChange={(values) => setWindowFilter((values[0] as WindowFilter) ?? "all")}
+              sortOptions={false}
+            />
+          ) : null}
+          {tab !== "missing" && currencies.length > 1 ? (
+            <ChoiceSelectControl
+              label="币种"
+              allLabel="全部币种"
+              options={currencies.map((currency) => ({ value: currency, label: currency }))}
+              selectedValues={currencyFilter ? [currencyFilter] : []}
+              onSelectedValuesChange={(values) => setCurrencyFilter((values[0] as Currency) ?? "")}
+              sortOptions={false}
+            />
+          ) : null}
+        </TableToolbar>
+
+        {tab === "payable" ? (
+          <Table label="应付打款提醒表">
+            <thead>
+              <tr>
+                <th>预计付款日</th>
+                <th>款项来源</th>
+                <th>合同 / 费用与归组</th>
+                <th>相对方</th>
+                <th>预计付款额</th>
+                <th>账期依据</th>
+                <th>状态</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              {visiblePayables.length === 0 ? (
+                <TableEmptyState
+                  colSpan={8}
+                  title="当前范围暂无应付打款提醒"
+                  message="录入含账期的采购合同，或为合同挂接含预计付款日的其他费用后将自动显示。"
+                />
+              ) : visiblePayables.map((item) => {
+                const badge = dueBadge(item.daysUntilDue)
+                return (
+                  <tr key={item.id}>
+                    <td>
+                      <strong>{formatBusinessDate(item.dueDate)}</strong>
+                      <div><Status tone={badge.tone}>{badge.label}</Status></div>
+                    </td>
+                    <td>
+                      <Status tone={item.kind === "other_cost" ? "neutral" : "warning"}>
+                        {item.kind === "other_cost" ? "其他费用" : "采购合同"}
+                      </Status>
+                    </td>
+                    <td>
+                      <strong>{item.title}</strong>
+                      <div className="richer-cell-muted">{item.subtitle}</div>
+                    </td>
+                    <td>{item.counterparty}</td>
+                    <td><strong>{formatAmount(item.amount, item.currency)}</strong></td>
+                    <td className="richer-cell-muted">{item.basisText}</td>
+                    <td><Status tone={item.statusTone}>{item.statusText}</Status></td>
+                    <td>
+                      <div className="richer-row-actions">
+                        {item.contract ? <TextAction onClick={() => onOpen({ kind: "contractDetails", contract: item.contract! })}>查看合同</TextAction> : null}
+                        {item.deal ? <TextAction onClick={() => onNavigateToBusinessDeal(item.deal!, "overview")}>进入归组</TextAction> : null}
+                      </div>
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </Table>
+        ) : null}
+
+        {tab === "receivable" ? (
+          <Table label="应收回款提醒表">
+            <thead>
+              <tr>
+                <th>预计回款日</th>
+                <th>销售合同与归组</th>
+                <th>客户往来主体</th>
+                <th>预计回款额</th>
+                <th>账期依据</th>
+                <th>状态</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              {visibleReceivables.length === 0 ? (
+                <TableEmptyState
+                  colSpan={7}
+                  title="当前范围暂无应收回款提醒"
+                  message="录入含回款账期和生效/履行日期的销售合同后，系统将自动生成回款提醒。"
+                />
+              ) : visibleReceivables.map((item) => {
+                const badge = dueBadge(item.daysUntilDue)
+                return (
+                  <tr key={item.id}>
+                    <td>
+                      <strong>{formatBusinessDate(item.dueDate)}</strong>
+                      <div><Status tone={badge.tone}>{badge.label}</Status></div>
+                    </td>
+                    <td>
+                      <strong>{item.title}</strong>
+                      <div className="richer-cell-muted">{item.subtitle}</div>
+                    </td>
+                    <td>{item.counterparty}</td>
+                    <td><strong>{formatAmount(item.amount, item.currency)}</strong></td>
+                    <td className="richer-cell-muted">{item.basisText}</td>
+                    <td><Status tone={item.statusTone}>{item.statusText}</Status></td>
+                    <td>
+                      <div className="richer-row-actions">
+                        {item.contract ? <TextAction onClick={() => onOpen({ kind: "contractDetails", contract: item.contract! })}>查看合同</TextAction> : null}
+                        {item.deal ? <TextAction onClick={() => onNavigateToBusinessDeal(item.deal!, "overview")}>进入归组</TextAction> : null}
+                      </div>
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </Table>
+        ) : null}
+
+        {tab === "missing" ? (
+          visibleMissing.length === 0 ? (
+            <EmptyState title="所有合同与费用均已具备收付排期" message="当前没有缺少账期、生效/履行日期或预计付款日的记录。" />
+          ) : (
+            <Table label="待补账期与日期提醒表">
+              <thead>
+                <tr>
+                  <th>项目 / 合同编号</th>
+                  <th>类型</th>
+                  <th>往来方 / 归属</th>
+                  <th>缺失项</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visibleMissing.map((item) => (
+                  <tr key={item.id}>
+                    <td>
+                      <strong>{item.title}</strong>
+                      {item.deal ? <div className="richer-cell-muted">{dealProjectName(item.deal)}</div> : null}
+                    </td>
+                    <td>{item.directionLabel}</td>
+                    <td>{item.counterparty}</td>
+                    <td>
+                      <div className="richer-attention-labels">
+                        {item.missingReasons.map((reason) => (
+                          <Status key={reason} tone="warning">{reason}</Status>
+                        ))}
+                      </div>
+                    </td>
+                    <td>
+                      <div className="richer-row-actions">
+                        {item.contract && boot.capabilities.manageContracts ? (
+                          <TextAction onClick={() => onOpen({ kind: "contractRevision", contract: item.contract! })}>去补全条款</TextAction>
+                        ) : item.contract ? (
+                          <TextAction onClick={() => onOpen({ kind: "contractDetails", contract: item.contract! })}>查看合同</TextAction>
+                        ) : null}
+                        {item.otherCost && item.otherCost.status === "estimated" && boot.capabilities.manageContracts ? (
+                          <TextAction onClick={() => onOpen({ kind: "otherCostReconcile", otherCost: item.otherCost!, deal: item.deal ?? undefined, contract: item.contract ?? undefined })}>补填实际与付款日</TextAction>
+                        ) : null}
+                        {item.deal ? <TextAction onClick={() => onNavigateToBusinessDeal(item.deal!, "overview")}>进入归组</TextAction> : null}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </Table>
+          )
+        ) : null}
+      </Panel>
+    </Stack>
+  )
+}

@@ -268,20 +268,28 @@ export async function repo_contributionReport(this: MemoryRicherBusinessReposito
   }
 
 export async function repo_reportingSummary(this: MemoryRicherBusinessRepository, actor: RicherActor, filters: ReportingFilters = {}) {
-    const { customerGroupId, businessPortfolioId, dealId, customerPartyId, productId, month } = normalizedReportingFilters(filters)
+    const { customerGroupId, businessPortfolioId, dealId, customerPartyId, productId, tradeType, month } = normalizedReportingFilters(filters)
     const allContracts = await this.listLegalContracts(actor)
     const dealsMatchingProduct = productId
       ? new Set(allContracts.filter(c => (c.productIds ?? []).includes(productId) || (c.lines ?? []).some(l => l.productId === productId)).map(c => c.dealId))
       : null
-    const deals = (await this.listDeals(actor)).filter(deal => (!customerGroupId || deal.customerGroupId === customerGroupId) && (!businessPortfolioId || deal.businessPortfolioId === businessPortfolioId) && (!dealId || deal.id === dealId) && (!customerPartyId || deal.customerPartyId === customerPartyId) && (!productId || deal.productId === productId || Boolean(dealsMatchingProduct?.has(deal.id))))
+    const deals = (await this.listDeals(actor)).filter(deal =>
+      (!customerGroupId || deal.customerGroupId === customerGroupId)
+      && (!businessPortfolioId || deal.businessPortfolioId === businessPortfolioId)
+      && (!dealId || deal.id === dealId)
+      && (!customerPartyId || deal.customerPartyId === customerPartyId)
+      && (!productId || deal.productId === productId || Boolean(dealsMatchingProduct?.has(deal.id)))
+      && (!tradeType || (tradeType === '__unclassified__' ? !deal.tradeType?.trim() : deal.tradeType?.trim() === tradeType)),
+    )
     const dealIds = new Set(deals.map(deal => deal.id))
     const executions = (await this.listExecutions(actor)).filter(execution => dealIds.has(execution.dealId) && (!month || execution.executionDate.startsWith(`${month}-`)))
     const contracts = allContracts.filter(contract => Boolean(contract.dealId) && dealIds.has(contract.dealId!))
     const amountContexts = contracts.flatMap(contract => (contract.amountItems ?? []).filter(item => !month || item.occurredOn.startsWith(`${month}-`)).map(item => ({ item, deal: this.deals.get(contract.dealId!)! })))
     const otherCostContexts = (await this.listOtherCosts(actor)).flatMap(item => {
-      if (!dealIds.has(item.dealId)) return []
+      if (!item.dealId || !dealIds.has(item.dealId)) return []
       const reportingItem = otherCostForReportingMonth(item, month)
-      return reportingItem ? [{ item: reportingItem, deal: this.deals.get(item.dealId)!, quantityUnit: (item.saleContractId ? this.legalContracts.get(item.saleContractId)?.quantityUnit : undefined) ?? (item.purchaseContractId ? this.legalContracts.get(item.purchaseContractId)?.quantityUnit : undefined) ?? '件' }] : []
+      const linkedContract = item.contractId ? this.legalContracts.get(item.contractId) : undefined
+      return reportingItem ? [{ item: reportingItem, deal: this.deals.get(item.dealId)!, quantityUnit: linkedContract?.quantityUnit ?? (item.saleContractId ? this.legalContracts.get(item.saleContractId)?.quantityUnit : undefined) ?? (item.purchaseContractId ? this.legalContracts.get(item.purchaseContractId)?.quantityUnit : undefined) ?? '件' }] : []
     })
     const settlements = (await this.listSettlementPeriods(actor)).filter(period => dealIds.has(period.dealId))
     const contexts = executions.map((execution) => {

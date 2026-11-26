@@ -8,6 +8,7 @@ import { type View, type BusinessLedgerView, type GlobalLedgerTab, type Contract
 import { AccessView } from "./AccessView"
 import { BusinessEntryView } from "./BusinessEntryView"
 import { DealsView } from "./DealsView"
+import { FinanceRemindersView } from "./FinanceRemindersView"
 import { GlobalLedgerView } from "./GlobalLedgerView"
 import { ManagementCockpitView } from "./ManagementCockpitView"
 import { SettingsView } from "./SettingsView"
@@ -109,6 +110,7 @@ export function ViewContent({
   if (view === "business") return <DealsView boot={boot} ledgerView={businessLedgerView} contractViewMode={contractViewMode} onLedgerViewChange={onBusinessLedgerViewChange} onContractViewModeChange={onContractViewModeChange} onNavigate={onNavigate} onNavigateToGlobalLedger={onNavigateToGlobalLedger} onBusinessMapDealSelectedChange={onBusinessMapDealSelectedChange} onOpenFolioContract={onOpenFolioContract} onOpen={onOpen} onReload={onReload} />
   if (view === "globalLedger") return <GlobalLedgerView boot={boot} tab={globalLedgerTab} contractViewMode={contractViewMode} onTabChange={onGlobalLedgerTabChange} onContractViewModeChange={onContractViewModeChange} onNavigate={onNavigate} onNavigateToBusinessDeal={onNavigateToBusinessDeal} onOpenFolioContract={onOpenFolioContract} onOpen={onOpen} onReload={onReload} actions={pageActions} notices={pageNotices} />
   if (view === "analysis") return <ManagementCockpitView boot={boot} onNavigateToBusinessDeal={onNavigateToBusinessDeal} onOpen={onOpen} />
+  if (view === "finance") return <FinanceRemindersView boot={boot} onNavigateToBusinessDeal={onNavigateToBusinessDeal} onOpen={onOpen} />
   if (view === "settings") return <SettingsView boot={boot} onReload={onReload} onOpen={onOpen} />
   return <AccessView boot={boot} />
 }

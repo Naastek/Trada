@@ -29,7 +29,7 @@ import type {
   UpdatePartyInput,
   UpdateTradeDealInput,
 } from './businessRepository.js'
-import { CONTRACT_DOCUMENT_NATURES, TRADE_TERMS, canManageMasterData, canSettle, tradeTermToPriceBasis } from './domain.js'
+import { CONTRACT_DOCUMENT_NATURES, OTHER_COST_TYPES, TRADE_TERMS, canManageMasterData, canSettle, tradeTermToPriceBasis } from './domain.js'
 import type { CreateVerifiedProfitDeclarationInput, Currency, PartyRole, VerifiedProfitComponentDeclaration } from './domain.js'
 import { validatedDocument, type DocumentStorage } from './documentStorage.js'
 import { HttpError } from './httpError.js'
@@ -224,19 +224,30 @@ function parseProductBusinessSettings(value: unknown): ProductBusinessSettingsIn
 function parseDeal(value: unknown): CreateTradeDealInput {
   const body = objectValue(value)
   const name = stringValue(body.name, 'name', { required: false, max: 200 })
+  const tradeType = body.tradeType === undefined || body.tradeType === null || body.tradeType === ''
+    ? undefined
+    : stringValue(body.tradeType, 'tradeType', { max: 60 })
+  const contractIds = body.contractIds === undefined ? undefined : stringArray(body.contractIds, 'contractIds')
+  if (contractIds !== undefined && contractIds.length === 0) throw new HttpError(400, '合同归组至少需要包含一份合同')
   const businessPortfolioId = stringValue(body.businessPortfolioId, 'businessPortfolioId', { required: false, max: 120 })
   const customerGroupId = stringValue(body.customerGroupId, 'customerGroupId', { required: false, max: 120 })
   const customerPartyId = stringValue(body.customerPartyId, 'customerPartyId', { required: false, max: 120 })
   const productId = stringValue(body.productId, 'productId', { required: false, max: 120 })
   if (!businessPortfolioId && !customerGroupId) throw new HttpError(400, '请选择往来集团')
-  if (!productId && !name) throw new HttpError(400, '请填写业务项目名称')
-  return { name, productId, businessPortfolioId, customerGroupId, customerPartyId, ownerAuthUserId: stringValue(body.ownerAuthUserId, 'ownerAuthUserId', { required: false }) }
+  if (!productId && !name) throw new HttpError(400, '请填写合同归组名称')
+  return { name, tradeType, ...(contractIds !== undefined ? { contractIds } : {}), productId, businessPortfolioId, customerGroupId, customerPartyId, ownerAuthUserId: stringValue(body.ownerAuthUserId, 'ownerAuthUserId', { required: false }) }
 }
 
 function parseDealUpdate(value: unknown): UpdateTradeDealInput {
   const body = objectValue(value)
   const result: UpdateTradeDealInput = {}
   if (body.name !== undefined) result.name = stringValue(body.name, 'name', { max: 200 })!
+  if (body.tradeType !== undefined) result.tradeType = body.tradeType === null || body.tradeType === '' ? null : stringValue(body.tradeType, 'tradeType', { max: 60 })!
+  if (body.contractIds !== undefined) {
+    const contractIds = stringArray(body.contractIds, 'contractIds')
+    if (contractIds.length === 0) throw new HttpError(400, '合同归组至少需要包含一份合同')
+    result.contractIds = contractIds
+  }
   if (body.businessPortfolioId !== undefined) result.businessPortfolioId = stringValue(body.businessPortfolioId, 'businessPortfolioId', { max: 120 })!
   if (body.customerGroupId !== undefined) result.customerGroupId = stringValue(body.customerGroupId, 'customerGroupId', { max: 120 })!
   if (body.customerPartyId !== undefined) result.customerPartyId = stringValue(body.customerPartyId, 'customerPartyId', { max: 120 })!
@@ -368,7 +379,7 @@ function parseLegalContract(value: unknown): CreateLegalContractInput {
   const title = stringValue(body.title ?? body.contractTitle, 'title', { required: false, max: 200 })
   const contractNumber = stringValue(body.contractNumber, 'contractNumber', { required: false, max: 120 }) ?? ''
   const folioContractId = stringValue(body.folioContractId, 'folioContractId', { required: false, max: 120 })
-  const dealId = stringValue(body.dealId, 'dealId', { required: false, max: 120 }) ?? null
+  const dealId = body.dealId === null ? null : (stringValue(body.dealId, 'dealId', { required: false, max: 120 }) ?? null)
   const lines = body.lines === undefined ? undefined : parseContractLines(body.lines)
   return { dealId, productIds: body.productIds === undefined ? undefined : stringArray(body.productIds, 'productIds'), ...(lines ? { lines } : {}), direction: enumValue(body.direction, 'direction', ['purchase', 'sale'] as const), ...(contractStructure ? { contractStructure } : {}), ...(documentNature ? { documentNature } : {}), ...(title ? { title } : {}), contractNumber, ...(folioContractId ? { folioContractId } : {}), ...parseContractCommercial(body, true), signedDate: body.signedDate === undefined || body.signedDate === null || body.signedDate === '' ? undefined : dateString(body.signedDate, 'signedDate'), effectiveDate: body.effectiveDate === undefined || body.effectiveDate === null || body.effectiveDate === '' ? undefined : dateString(body.effectiveDate, 'effectiveDate'), expiryDate: body.expiryDate === undefined || body.expiryDate === null || body.expiryDate === '' ? undefined : dateString(body.expiryDate, 'expiryDate') }
 }
@@ -380,7 +391,7 @@ function parseDraftLegalContract(value: unknown): UpdateDraftLegalContractInput 
     ? undefined
     : enumValue(body.documentNature, 'documentNature', CONTRACT_DOCUMENT_NATURES)
   const title = stringValue(body.title ?? body.contractTitle, 'title', { required: false, max: 200 })
-  const dealId = body.dealId === undefined ? undefined : (stringValue(body.dealId, 'dealId', { required: false, max: 120 }) ?? null)
+  const dealId = body.dealId === undefined ? undefined : (body.dealId === null ? null : (stringValue(body.dealId, 'dealId', { required: false, max: 120 }) ?? null))
   return { ...(dealId !== undefined ? { dealId } : {}), productIds: body.productIds === undefined ? undefined : stringArray(body.productIds, 'productIds'), ...(lines ? { lines } : {}), ...(documentNature ? { documentNature } : {}), ...(title !== undefined ? { title } : {}), contractNumber: stringValue(body.contractNumber, 'contractNumber', { max: 120 })!, ...parseContractCommercial(body, true), signedDate: optionalDate(body.signedDate, 'signedDate'), effectiveDate: optionalDate(body.effectiveDate, 'effectiveDate'), expiryDate: optionalDate(body.expiryDate, 'expiryDate') }
 }
 
@@ -444,7 +455,7 @@ function parseContractCommercial(body: Record<string, unknown>, requiredFields: 
 function parseOtherCost(request: express.Request): CreateOtherCostInput {
   const body = objectValue(request.body)
   return {
-    costType: enumValue(body.costType, 'costType', ['freight', 'warehousing', 'handling', 'customs', 'inspection', 'insurance', 'commission', 'other'] as const),
+    costType: enumValue(body.costType, 'costType', OTHER_COST_TYPES),
     label: stringValue(body.label, 'label', { max: 120 })!,
     currency: enumValue(body.currency, 'currency', ['CNY', 'USD', 'HKD', 'EUR'] as const),
     entryType: enumValue(body.entryType, 'entryType', ['estimate', 'actual'] as const),
@@ -700,6 +711,7 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
   })
   router.get('/other-costs', async (request: RicherAuthenticatedRequest, response) => response.json({ otherCosts: await repository.listOtherCosts(requireRicherActor(request), {
     dealId: typeof request.query.dealId === 'string' ? request.query.dealId : undefined,
+    contractId: typeof request.query.contractId === 'string' ? request.query.contractId : undefined,
     contractLinkId: typeof request.query.contractLinkId === 'string' ? request.query.contractLinkId : undefined,
   }) }))
   router.post('/contract-links/:id/other-costs', async (request: RicherAuthenticatedRequest, response) => {
@@ -774,6 +786,41 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
       if (stored) await storage.remove(stored.storageKey).catch(() => undefined)
       throw error
     }
+  })
+  router.post('/legal-contracts/:id/other-costs', async (request: RicherAuthenticatedRequest, response) => {
+    const actor = requireRicherActor(request)
+    requirePermission(actor, 'contracts.manage', '没有 Richer 合同维护权限')
+    const body = objectValue(request.body)
+    const input = parseOtherCost(request)
+    const base64 = stringValue(body.base64, 'base64', { required: false, max: 14_000_000 })
+    if (input.entryType === 'actual' && !base64) throw new HttpError(400, '登记实际成本必须上传对账单或费用凭证')
+    let stored: Awaited<ReturnType<DocumentStorage['save']>> | undefined
+    try {
+      const document = base64 ? {
+        fileName: stringValue(body.fileName, 'fileName', { max: 255 })!,
+        mimeType: enumValue(body.mimeType, 'mimeType', ['application/pdf', 'image/png', 'image/jpeg'] as const),
+        documentKind: 'supporting' as const,
+      } : undefined
+      if (base64 && document) stored = await storage.save({ base64, mimeType: document.mimeType })
+      const result = await repository.createContractOtherCost(requiredString(request.params.id, 'id'), input, actor, document && stored ? { ...document, ...stored } : undefined)
+      if (result.replayed && stored) {
+        await storage.remove(stored.storageKey)
+        stored = undefined
+      }
+      response.status(201).json({ otherCost: result.otherCost })
+    } catch (error) {
+      if (stored) await storage.remove(stored.storageKey).catch(() => undefined)
+      throw error
+    }
+  })
+  router.patch('/legal-contracts/:id/deal', async (request: RicherAuthenticatedRequest, response) => {
+    const actor = requireRicherActor(request)
+    requirePermission(actor, 'contracts.manage', '没有 Richer 合同维护权限')
+    const body = objectValue(request.body)
+    const dealId = body.dealId === null || body.dealId === '' || body.dealId === undefined
+      ? null
+      : stringValue(body.dealId, 'dealId', { max: 120 })!
+    response.json({ legalContract: await repository.assignLegalContractDeal(requiredString(request.params.id, 'id'), dealId, actor) })
   })
   router.get('/legal-contracts/by-sha256/:sha256', async (request: RicherAuthenticatedRequest, response) => {
     const actor = requireRicherActor(request)
@@ -1023,6 +1070,7 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
       dealId: typeof request.query.dealId === 'string' ? request.query.dealId : undefined,
       customerPartyId: typeof request.query.customerPartyId === 'string' ? request.query.customerPartyId : undefined,
       productId: typeof request.query.productId === 'string' ? request.query.productId : undefined,
+      tradeType: typeof request.query.tradeType === 'string' ? request.query.tradeType : undefined,
       month: typeof request.query.month === 'string' ? request.query.month : undefined,
     }
     response.json({ summary: await repository.reportingSummary(requireRicherActor(request), filters) })

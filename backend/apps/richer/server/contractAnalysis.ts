@@ -9,6 +9,7 @@ import {
   type ContractCustomerRow,
   type ContractDealRow,
   type ContractMonthRow,
+  type ContractTradeTypeRow,
   type Currency,
   type LegalContract,
   type TradeDeal,
@@ -92,7 +93,7 @@ function selectEffectivePricedLines(lines: NonNullable<LegalContract['lines']>, 
   return [...byProduct.values()].map(pickBest)
 }
 
-function evaluateContract(contract: LegalContract, deal: TradeDeal): EvaluatedContract {
+function evaluateContract(contract: LegalContract, deal: TradeDeal, contractOtherCosts: ReportingOtherCostContext[] = []): EvaluatedContract {
   const gaps: string[] = []
   const isFramework = contract.contractStructure === 'framework'
   if (contract.status === 'draft') gaps.push('合同待核对生效')
@@ -267,10 +268,18 @@ function evaluateContract(contract: LegalContract, deal: TradeDeal): EvaluatedCo
   const expectedCashDate = cashEvents[0]?.date ?? (cashBaseDate && resolvedPaymentDays !== null ? addShanghaiCalendarDays(cashBaseDate, resolvedPaymentDays) : null)
   const cashTimingReady = Boolean(contract.currency && cashAmount !== null && cashEvents.length > 0)
 
+  const contractOtherCostTotal = sumDecimals(
+    contractOtherCosts
+      .filter(context => !contract.currency || context.item.currency === contract.currency)
+      .map(context => DecimalValue.parse(context.item.effectiveAmount)),
+  )
+
   const row: ContractAnalysisContractRow = {
     contractId: contract.id,
     dealId: deal.id,
     dealCode: deal.code,
+    dealName: deal.name ?? null,
+    tradeType: deal.tradeType ?? null,
     contractNumber: contract.contractNumber,
     direction: contract.direction,
     contractStructure: contract.contractStructure,
@@ -301,6 +310,7 @@ function evaluateContract(contract: LegalContract, deal: TradeDeal): EvaluatedCo
     contractAmount: rawAmount ? rawAmount.toString(2) : null,
     cashAmount: cashAmount ? cashAmount.toString(2) : null,
     taxExclusiveAmount: taxExclusiveAmount ? taxExclusiveAmount.toString(2) : null,
+    otherCostAmount: contractOtherCostTotal.toString(2),
     cashBaseDate,
     cashBaseDateSource,
     expectedCashDate,
@@ -340,7 +350,7 @@ function collectAvailableMonths(items: EvaluatedContract[]) {
   return [...months].filter(value => /^\d{4}-\d{2}$/.test(value)).sort((left, right) => right.localeCompare(left))
 }
 
-function computeCurrencyCash(currency: Currency, items: EvaluatedContract[]): ContractCurrencyCashSummary {
+function computeCurrencyCash(currency: Currency, items: EvaluatedContract[], scopedOtherCosts: ReportingOtherCostContext[] = []): ContractCurrencyCashSummary {
   const dailyFlows = new Map<string, DecimalValue>()
   const events: ContractCashEvent[] = []
   const warnings = new Set<string>()
@@ -366,6 +376,7 @@ function computeCurrencyCash(currency: Currency, items: EvaluatedContract[]): Co
         dailyFlows.set(event.date, (dailyFlows.get(event.date) ?? DecimalValue.fromUnits(0n)).add(event.amount))
       }
       events.push({
+        sourceType: 'contract',
         contractId: row.contractId,
         contractNumber: row.contractNumber,
         dealId: row.dealId,
@@ -381,8 +392,39 @@ function computeCurrencyCash(currency: Currency, items: EvaluatedContract[]): Co
     }
   }
 
+  let unscheduledOtherCostCount = 0
+  for (const { item, deal } of scopedOtherCosts) {
+    if (item.currency !== currency) continue
+    const amount = DecimalValue.parse(item.effectiveAmount)
+    if (amount.isZero()) continue
+    if (!item.expectedPaymentDate) {
+      unscheduledOtherCostCount += 1
+      continue
+    }
+    totalOutflow = totalOutflow.add(amount)
+    dailyFlows.set(item.expectedPaymentDate, (dailyFlows.get(item.expectedPaymentDate) ?? DecimalValue.fromUnits(0n)).subtract(amount))
+    events.push({
+      sourceType: 'other_cost',
+      contractId: item.contractId ?? null,
+      otherCostItemId: item.id,
+      contractNumber: item.label,
+      dealId: deal.id,
+      dealCode: deal.code,
+      customerGroupId: deal.customerGroupId,
+      customerGroupName: deal.customerGroupName ?? deal.customerName ?? null,
+      direction: 'outflow',
+      date: item.expectedPaymentDate,
+      amount: amount.toString(2),
+      currency,
+      status: item.status,
+    })
+  }
+
   if (excludedContractCount > 0) {
     warnings.add(`${excludedContractCount} 份合同缺少数量、价格、日期或账期，未纳入资金占用时间线`)
+  }
+  if (unscheduledOtherCostCount > 0) {
+    warnings.add(`${unscheduledOtherCostCount} 笔其他费用缺少预计付款日，未纳入资金占用时间线`)
   }
   if (items.some(item => item.row.status === 'draft' && item.row.cashTimingReady)) {
     warnings.add('包含待核对草稿合同，核对生效前仅供参考')
@@ -412,9 +454,9 @@ function computeCurrencyCash(currency: Currency, items: EvaluatedContract[]): Co
     })
 
   const peakCashOccupationAmount = DecimalValue.fromUnits(0n).subtract(minimum).toString(2)
-  const coverage: ContractCurrencyCashSummary['coverage'] = includedContractCount === 0
+  const coverage: ContractCurrencyCashSummary['coverage'] = includedContractCount === 0 && events.length === 0
     ? 'unavailable'
-    : excludedContractCount > 0
+    : excludedContractCount > 0 || unscheduledOtherCostCount > 0
       ? 'partial'
       : 'complete'
 
@@ -440,17 +482,26 @@ export function buildContractAnalysis(
   deals: TradeDeal[],
   contracts: LegalContract[],
   otherCosts: ReportingOtherCostContext[] = [],
-  options: { month?: string } = {},
+  options: { month?: string; tradeType?: string } = {},
 ): ContractAnalysisSummary {
   const dealsById = new Map(deals.map(deal => [deal.id, deal]))
+  const otherCostsByContract = new Map<string, ReportingOtherCostContext[]>()
+  for (const context of otherCosts) {
+    if (!context.item.contractId) continue
+    otherCostsByContract.set(context.item.contractId, [...(otherCostsByContract.get(context.item.contractId) ?? []), context])
+  }
   const allEvaluated = contracts
     .filter(contract => (contract.status === 'effective' || contract.status === 'draft') && Boolean(contract.dealId) && dealsById.has(contract.dealId!))
-    .map(contract => evaluateContract(contract, dealsById.get(contract.dealId!)!))
+    .map(contract => evaluateContract(contract, dealsById.get(contract.dealId!)!, otherCostsByContract.get(contract.id) ?? []))
 
   const availableMonths = collectAvailableMonths(allEvaluated)
-  const filtered = options.month
-    ? allEvaluated.filter(item => contractMatchesMonth(item, options.month!))
+  const availableTradeTypes = [...new Set(deals.map(deal => deal.tradeType?.trim()).filter((value): value is string => Boolean(value)))].sort((left, right) => left.localeCompare(right, 'zh-CN'))
+  const tradeTypeFiltered = options.tradeType
+    ? allEvaluated.filter(item => (item.deal.tradeType?.trim() || '未分类') === options.tradeType)
     : allEvaluated
+  const filtered = options.month
+    ? tradeTypeFiltered.filter(item => contractMatchesMonth(item, options.month!))
+    : tradeTypeFiltered
 
   const sortedContracts = filtered
     .map(item => item.row)
@@ -513,9 +564,9 @@ export function buildContractAnalysis(
       ? sumDecimals(saleAmounts)
       : null
 
-    const relationshipCosts = otherCosts
-      .filter(context => context.deal.id === deal.id && context.item.currency === currency)
-      .map(context => DecimalValue.parse(context.item.effectiveAmount))
+    const dealOtherCosts = otherCosts.filter(context => context.deal.id === deal.id && context.item.currency === currency)
+    const relationshipCosts = dealOtherCosts.map(context => DecimalValue.parse(context.item.effectiveAmount))
+    const otherCostTotal = sumDecimals(relationshipCosts)
     const directCost = sumDecimals([
       ...items.flatMap(item => item.contract.directCosts.map(cost => DecimalValue.parse(cost.amount))),
       ...relationshipCosts,
@@ -536,13 +587,15 @@ export function buildContractAnalysis(
     else if (items.some(item => item.row.priceBasis === 'ex_works')) warnings.push('存在出厂价合同，预计毛利尚未包含另计运费')
     else warnings.push('部分合同交付方式未填，无法判断是否另计运费')
 
-    const cash = computeCurrencyCash(currency, items)
+    const cash = computeCurrencyCash(currency, items, dealOtherCosts)
     if (cash.coverage === 'unavailable') warnings.push('缺少履行/生效日期或账期，暂无法测算资金占用')
-    else if (cash.coverage === 'partial') warnings.push('部分合同缺少日期或账期，资金占用仅为部分覆盖')
+    else if (cash.coverage === 'partial') warnings.push('部分合同或费用缺少日期/账期，资金占用仅为部分覆盖')
 
     return {
       dealId: deal.id,
       code: deal.code,
+      name: deal.name ?? null,
+      tradeType: deal.tradeType ?? null,
       category: deal.category,
       productId: deal.productId,
       productName: deal.productName,
@@ -557,6 +610,7 @@ export function buildContractAnalysis(
       saleQuantity: saleQuantity?.toString(3) ?? null,
       revenueAmount: revenue?.toString(2) ?? null,
       purchaseCostAmount: purchaseCost?.toString(2) ?? null,
+      otherCostAmount: otherCostTotal.toString(2),
       directCostAmount: directCost.toString(2),
       contributionMarginAmount: margin?.toString(2) ?? null,
       marginRate,
@@ -575,7 +629,9 @@ export function buildContractAnalysis(
   const byCurrency: ContractCurrencyOverview[] = currencies.map(currency => {
     const currencyItems = filtered.filter(item => item.row.currency === currency)
     const currencyDeals = byDeal.filter(row => row.currency === currency)
-    const cash = computeCurrencyCash(currency, currencyItems)
+    const currencyDealIds = new Set(currencyDeals.map(row => row.dealId))
+    const currencyOtherCosts = otherCosts.filter(context => context.item.currency === currency && currencyDealIds.has(context.deal.id))
+    const cash = computeCurrencyCash(currency, currencyItems, currencyOtherCosts)
     const warnings = new Set<string>(cash.warnings)
 
     const saleRawAmounts = currencyItems.filter(item => item.row.direction === 'sale' && item.rawAmount !== null).map(item => item.rawAmount!)
@@ -585,6 +641,7 @@ export function buildContractAnalysis(
 
     const estimatedRevenue = saleRawAmounts.length > 0 ? sumDecimals(saleRawAmounts) : null
     const estimatedPurchaseCost = purchaseRawAmounts.length > 0 ? sumDecimals(purchaseRawAmounts) : null
+    const estimatedOtherCost = sumDecimals(currencyDeals.map(row => DecimalValue.parse(row.otherCostAmount ?? '0')))
     const estimatedDirectCost = sumDecimals(currencyDeals.map(row => DecimalValue.parse(row.directCostAmount)))
 
     const pricedDeals = currencyDeals.filter(row => row.contributionMarginAmount !== null)
@@ -613,6 +670,7 @@ export function buildContractAnalysis(
       gapContractCount: currencyItems.filter(item => item.row.gaps.length > 0).length,
       estimatedRevenueAmount: estimatedRevenue?.toString(2) ?? null,
       estimatedPurchaseCostAmount: estimatedPurchaseCost?.toString(2) ?? null,
+      estimatedOtherCostAmount: estimatedOtherCost.toString(2),
       estimatedDirectCostAmount: estimatedDirectCost.toString(2),
       estimatedContributionMarginAmount: estimatedMargin?.toString(2) ?? null,
       estimatedContributionMarginRate: estimatedMarginRate,
@@ -636,13 +694,15 @@ export function buildContractAnalysis(
     const customerGroupName = first.row.customerGroupName ?? '未归类往来集团'
     const customerDealIds = new Set(items.map(item => item.deal.id))
     const customerDeals = byDeal.filter(row => row.currency === currency && customerDealIds.has(row.dealId))
-    const cash = computeCurrencyCash(currency, items)
+    const customerOtherCosts = otherCosts.filter(context => context.item.currency === currency && customerDealIds.has(context.deal.id))
+    const cash = computeCurrencyCash(currency, items, customerOtherCosts)
     const warnings = new Set<string>(cash.warnings)
 
     const saleAmounts = items.filter(item => item.row.direction === 'sale' && item.rawAmount !== null).map(item => item.rawAmount!)
     const purchaseAmounts = items.filter(item => item.row.direction === 'purchase' && item.rawAmount !== null).map(item => item.rawAmount!)
     const estimatedRevenue = saleAmounts.length > 0 ? sumDecimals(saleAmounts) : null
     const estimatedPurchaseCost = purchaseAmounts.length > 0 ? sumDecimals(purchaseAmounts) : null
+    const estimatedOtherCost = sumDecimals(customerDeals.map(row => DecimalValue.parse(row.otherCostAmount ?? '0')))
     const estimatedDirectCost = sumDecimals(customerDeals.map(row => DecimalValue.parse(row.directCostAmount)))
 
     const pricedDeals = customerDeals.filter(row => row.contributionMarginAmount !== null)
@@ -672,6 +732,7 @@ export function buildContractAnalysis(
       gapContractCount: items.filter(item => item.row.gaps.length > 0).length,
       estimatedRevenueAmount: estimatedRevenue?.toString(2) ?? null,
       estimatedPurchaseCostAmount: estimatedPurchaseCost?.toString(2) ?? null,
+      estimatedOtherCostAmount: estimatedOtherCost.toString(2),
       estimatedDirectCostAmount: estimatedDirectCost.toString(2),
       estimatedContributionMarginAmount: estimatedMargin?.toString(2) ?? null,
       estimatedContributionMarginRate: estimatedMarginRate,
@@ -684,6 +745,74 @@ export function buildContractAnalysis(
       warnings: [...warnings],
     }
   }).sort((left, right) => left.customerGroupName.localeCompare(right.customerGroupName, 'zh-CN') || left.currency.localeCompare(right.currency))
+
+  const tradeTypeBuckets = new Map<string, EvaluatedContract[]>()
+  for (const item of filtered) {
+    if (!item.row.currency) continue
+    const rawType = item.deal.tradeType?.trim() || '__unclassified__'
+    const key = `${rawType}\u0000${item.row.currency}`
+    tradeTypeBuckets.set(key, [...(tradeTypeBuckets.get(key) ?? []), item])
+  }
+
+  const byTradeType: ContractTradeTypeRow[] = [...tradeTypeBuckets.entries()].map(([bucketKey, items]) => {
+    const rawType = bucketKey.split('\u0000')[0]!
+    const isUnclassified = rawType === '__unclassified__'
+    const tradeType = isUnclassified ? '未分类' : rawType
+    const currency = items[0]!.row.currency!
+    const typeDealIds = new Set(items.map(item => item.deal.id))
+    const typeDeals = byDeal.filter(row => row.currency === currency && typeDealIds.has(row.dealId))
+    const typeOtherCosts = otherCosts.filter(context => context.item.currency === currency && typeDealIds.has(context.deal.id))
+    const cash = computeCurrencyCash(currency, items, typeOtherCosts)
+    const warnings = new Set<string>(cash.warnings)
+
+    const saleAmounts = items.filter(item => item.row.direction === 'sale' && item.rawAmount !== null).map(item => item.rawAmount!)
+    const purchaseAmounts = items.filter(item => item.row.direction === 'purchase' && item.rawAmount !== null).map(item => item.rawAmount!)
+    const estimatedRevenue = saleAmounts.length > 0 ? sumDecimals(saleAmounts) : null
+    const estimatedPurchaseCost = purchaseAmounts.length > 0 ? sumDecimals(purchaseAmounts) : null
+    const estimatedOtherCost = sumDecimals(typeDeals.map(row => DecimalValue.parse(row.otherCostAmount ?? '0')))
+    const estimatedDirectCost = sumDecimals(typeDeals.map(row => DecimalValue.parse(row.directCostAmount)))
+
+    const pricedDeals = typeDeals.filter(row => row.contributionMarginAmount !== null)
+    const estimatedMargin = pricedDeals.length > 0
+      ? sumDecimals(pricedDeals.map(row => DecimalValue.parse(row.contributionMarginAmount!)))
+      : null
+    const pricedRevenue = pricedDeals.length > 0
+      ? sumDecimals(pricedDeals.map(row => DecimalValue.parse(row.revenueAmount ?? '0')))
+      : null
+    const estimatedMarginRate = estimatedMargin && pricedRevenue && !pricedRevenue.isZero()
+      ? marginRateAmount(estimatedMargin, pricedRevenue)
+      : null
+
+    if (typeDeals.length > pricedDeals.length) {
+      warnings.add(`${typeDeals.length - pricedDeals.length} 个合同组缺少采销完整条款，未计入利润汇总`)
+    }
+
+    return {
+      tradeType,
+      isUnclassified,
+      currency,
+      dealCount: typeDealIds.size,
+      contractCount: items.length,
+      purchaseContractCount: items.filter(item => item.row.direction === 'purchase').length,
+      saleContractCount: items.filter(item => item.row.direction === 'sale').length,
+      estimatedRevenueAmount: estimatedRevenue?.toString(2) ?? null,
+      estimatedPurchaseCostAmount: estimatedPurchaseCost?.toString(2) ?? null,
+      estimatedOtherCostAmount: estimatedOtherCost.toString(2),
+      estimatedDirectCostAmount: estimatedDirectCost.toString(2),
+      estimatedContributionMarginAmount: estimatedMargin?.toString(2) ?? null,
+      estimatedContributionMarginRate: estimatedMarginRate,
+      health: estimatedMargin && estimatedMarginRate ? classifyBusinessHealth(estimatedMargin.toString(2), estimatedMarginRate) : null,
+      totalPurchaseOutflowAmount: cash.totalPurchaseOutflowAmount,
+      totalSaleInflowAmount: cash.totalSaleInflowAmount,
+      peakCashOccupationAmount: cash.coverage === 'unavailable' ? null : cash.peakCashOccupationAmount,
+      peakDate: cash.peakDate,
+      cashCoverage: cash.coverage,
+      warnings: [...warnings],
+    }
+  }).sort((left, right) => {
+    if (left.isUnclassified !== right.isUnclassified) return left.isUnclassified ? 1 : -1
+    return left.tradeType.localeCompare(right.tradeType, 'zh-CN') || left.currency.localeCompare(right.currency)
+  })
 
   const byMonth: ContractMonthRow[] = []
   for (const currencyOverview of byCurrency) {
@@ -759,6 +888,7 @@ export function buildContractAnalysis(
 
   return {
     availableMonths,
+    availableTradeTypes,
     totalContractCount: sortedContracts.length,
     effectiveContractCount: sortedContracts.filter(row => row.status === 'effective').length,
     draftContractCount: sortedContracts.filter(row => row.status === 'draft').length,
@@ -767,6 +897,7 @@ export function buildContractAnalysis(
     byCurrency,
     byDeal,
     byCustomer,
+    byTradeType,
     byMonth,
     contracts: sortedContracts,
     unscheduledContracts,

@@ -218,14 +218,39 @@ export async function repo_createDeal(this: PostgresRicherBusinessRepository, in
         categoryId = product.category_id
       }
       const projectName = input.name?.trim() || (portfolioName ? `${customerGroup.name} · ${portfolioName}` : null)
-      if (!productId && !projectName) throw new HttpError(400, '请填写业务项目名称')
+      if (!productId && !projectName) throw new HttpError(400, '请填写合同归组名称')
+      const tradeType = input.tradeType?.trim() ? input.tradeType.trim().slice(0, 60) : null
+      const contractIds = input.contractIds !== undefined ? [...new Set(input.contractIds.map(item => item.trim()).filter(Boolean))] : undefined
+      if (contractIds !== undefined && contractIds.length === 0) throw new HttpError(400, '合同归组至少需要包含一份合同')
 
       const id = randomUUID()
       try {
-        await client.query('insert into trade_deals(id,code,name,category_id,product_id,customer_group_id,business_portfolio_id,customer_party_id,owner_auth_user_id,committed_quantity,execution_start_date,execution_end_date,currency,current_terms_version) values($1,$2,$3,$4,$5,$6,$7,$8,$9,null,null,null,null,0)', [id, code, projectName, categoryId, productId, customerGroup.id, portfolioId, input.customerPartyId ?? null, owner])
+        await client.query('insert into trade_deals(id,code,name,trade_type,category_id,product_id,customer_group_id,business_portfolio_id,customer_party_id,owner_auth_user_id,committed_quantity,execution_start_date,execution_end_date,currency,current_terms_version) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,null,null,null,null,0)', [id, code, projectName, tradeType, categoryId, productId, customerGroup.id, portfolioId, input.customerPartyId ?? null, owner])
       } catch (error) {
         if ((error as { code?: string }).code === '23505') throw new HttpError(409, '业务编号已存在')
         throw error
+      }
+      if (contractIds?.length) {
+        const ownerWhere = actor.role === 'sales' ? ' and coalesce(td.owner_auth_user_id, lc.owner_auth_user_id)=any($2::text[])' : ''
+        const contractParams = actor.role === 'sales' ? [contractIds, visibleOwnerAuthUserIds(actor)] : [contractIds]
+        const foundContracts = (await client.query<{ id: string; deal_id: string | null; status: LegalContract['status'] }>(
+          `select lc.id,lc.deal_id,lc.status from legal_contracts lc left join trade_deals td on td.id=lc.deal_id where lc.id=any($1::text[])${ownerWhere} for update of lc`,
+          contractParams,
+        )).rows
+        if (foundContracts.length !== contractIds.length) throw new HttpError(404, '部分所选合同不存在或无权访问')
+        const movingIds = foundContracts.filter(row => row.deal_id && row.deal_id !== id).map(row => row.id)
+        if (movingIds.length) {
+          const locked = await client.query(
+            `select 1 from contract_links where purchase_contract_id=any($1::text[]) or sale_contract_id=any($1::text[])
+             union all select 1 from executions where purchase_contract_id=any($1::text[]) or sale_contract_id=any($1::text[])
+             union all select 1 from settlement_periods where legal_contract_id=any($1::text[])
+             limit 1`,
+            [movingIds],
+          )
+          if (locked.rowCount) throw new HttpError(409, '部分所选合同已在原归组中存在背靠背关系、订单或对账记录，暂不能直接移入新归组')
+        }
+        await client.query('update legal_contracts set deal_id=$1,updated_at=now() where id=any($2::text[])', [id, contractIds])
+        await client.query('update other_cost_items set deal_id=$1,updated_at=now() where contract_id=any($2::text[])', [id, contractIds])
       }
       assertFolioReferenceSources(input.folioReferences, [{ sourceTable: 'products', sourceRecordId: productId }, { sourceTable: 'customer_groups', sourceRecordId: customerGroup.id }, { sourceTable: 'parties', sourceRecordId: input.customerPartyId ?? null }])
       await replaceFolioReferences(client, 'trade_deal', id, input.folioReferences)
@@ -243,7 +268,8 @@ export async function repo_updateDeal(this: PostgresRicherBusinessRepository, id
       let customerGroupId = deal.customer_group_id
       let customerPartyId = deal.customer_party_id
       let businessPortfolioId = deal.business_portfolio_id
-      const nextName = input.name !== undefined ? required(input.name, '业务项目名称', 200) : (deal.name ?? null)
+      const nextName = input.name !== undefined ? required(input.name, '合同归组名称', 200) : (deal.name ?? null)
+      const nextTradeType = input.tradeType !== undefined ? (input.tradeType?.trim() ? input.tradeType.trim().slice(0, 60) : null) : (deal.trade_type ?? null)
       if (input.businessPortfolioId !== undefined) {
         const portfolio = (await client.query<{ id: string; customer_group_id: string; status: BusinessPortfolio['status'] }>('select id,customer_group_id,status from business_portfolios where id=$1 for update', [required(input.businessPortfolioId, '业务组', 120)])).rows[0]
         if (!portfolio) throw new HttpError(400, '业务组不存在')
@@ -295,7 +321,50 @@ export async function repo_updateDeal(this: PostgresRicherBusinessRepository, id
         productId = product.id
         categoryId = product.category_id
       }
-      await client.query('update trade_deals set name=$2,customer_group_id=$3,business_portfolio_id=$4,customer_party_id=$5,product_id=$6,category_id=$7,owner_auth_user_id=$8,updated_at=now() where id=$1', [id, nextName, customerGroupId, businessPortfolioId, customerPartyId, productId, categoryId, input.ownerAuthUserId === undefined ? deal.owner_auth_user_id : required(input.ownerAuthUserId, '负责人')])
+      await client.query('update trade_deals set name=$2,trade_type=$3,customer_group_id=$4,business_portfolio_id=$5,customer_party_id=$6,product_id=$7,category_id=$8,owner_auth_user_id=$9,updated_at=now() where id=$1', [id, nextName, nextTradeType, customerGroupId, businessPortfolioId, customerPartyId, productId, categoryId, input.ownerAuthUserId === undefined ? deal.owner_auth_user_id : required(input.ownerAuthUserId, '负责人')])
+      if (input.contractIds !== undefined) {
+        const nextContractIds = [...new Set(input.contractIds.map(item => item.trim()).filter(Boolean))]
+        if (nextContractIds.length === 0) throw new HttpError(400, '合同归组至少需要包含一份合同')
+        const currentIds = (await client.query<{ id: string }>('select id from legal_contracts where deal_id=$1 for update', [id])).rows.map(row => row.id)
+        const currentSet = new Set(currentIds)
+        const nextSet = new Set(nextContractIds)
+        const removedIds = currentIds.filter(cid => !nextSet.has(cid))
+        const addedIds = nextContractIds.filter(cid => !currentSet.has(cid))
+        if (removedIds.length) {
+          const lockedRemoved = await client.query(
+            `select 1 from contract_links where purchase_contract_id=any($1::text[]) or sale_contract_id=any($1::text[])
+             union all select 1 from executions where purchase_contract_id=any($1::text[]) or sale_contract_id=any($1::text[])
+             union all select 1 from settlement_periods where legal_contract_id=any($1::text[])
+             limit 1`,
+            [removedIds],
+          )
+          if (lockedRemoved.rowCount) throw new HttpError(409, '部分待移出合同已存在背靠背关系、订单或对账记录，不能移出当前归组')
+          await client.query('update legal_contracts set deal_id=null,updated_at=now() where id=any($1::text[])', [removedIds])
+          await client.query('update other_cost_items set deal_id=null,updated_at=now() where contract_id=any($1::text[])', [removedIds])
+        }
+        if (addedIds.length) {
+          const ownerWhere = actor.role === 'sales' ? ' and coalesce(td.owner_auth_user_id, lc.owner_auth_user_id)=any($2::text[])' : ''
+          const contractParams = actor.role === 'sales' ? [addedIds, visibleOwnerAuthUserIds(actor)] : [addedIds]
+          const foundAdded = (await client.query<{ id: string; deal_id: string | null }>(
+            `select lc.id,lc.deal_id from legal_contracts lc left join trade_deals td on td.id=lc.deal_id where lc.id=any($1::text[])${ownerWhere} for update of lc`,
+            contractParams,
+          )).rows
+          if (foundAdded.length !== addedIds.length) throw new HttpError(404, '部分所选合同不存在或无权访问')
+          const movingFromOther = foundAdded.filter(row => row.deal_id && row.deal_id !== id).map(row => row.id)
+          if (movingFromOther.length) {
+            const lockedMoving = await client.query(
+              `select 1 from contract_links where purchase_contract_id=any($1::text[]) or sale_contract_id=any($1::text[])
+               union all select 1 from executions where purchase_contract_id=any($1::text[]) or sale_contract_id=any($1::text[])
+               union all select 1 from settlement_periods where legal_contract_id=any($1::text[])
+               limit 1`,
+              [movingFromOther],
+            )
+            if (lockedMoving.rowCount) throw new HttpError(409, '部分所选合同在原归组中已存在背靠背关系、订单或对账记录，暂不能移入当前归组')
+          }
+          await client.query('update legal_contracts set deal_id=$1,updated_at=now() where id=any($2::text[])', [id, addedIds])
+          await client.query('update other_cost_items set deal_id=$1,updated_at=now() where contract_id=any($2::text[])', [id, addedIds])
+        }
+      }
       assertFolioReferenceSources(input.folioReferences, [{ sourceTable: 'products', sourceRecordId: productId }, { sourceTable: 'customer_groups', sourceRecordId: customerGroupId }, { sourceTable: 'parties', sourceRecordId: customerPartyId }])
       const folioTransition = await replaceFolioReferences(client, 'trade_deal', id, input.folioReferences)
       if (folioTransition.changed && folioTransition.previous.length) await audit(client, actor, 'folio_reference.reselected', 'trade_deal', id)

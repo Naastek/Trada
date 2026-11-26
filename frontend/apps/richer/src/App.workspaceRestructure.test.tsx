@@ -45,16 +45,21 @@ describe('Richer 4-menu restructure, single-layer 业务项目, and attachment-e
     })
     render(<App />)
 
-    await screen.findByText('合同资金与利润摘要')
+    await screen.findByText('经营透视摘要')
     const nav = screen.getByRole('navigation', { name: 'Richer 主导航' })
-    expect(within(nav).getByText('核心业务')).toBeInTheDocument()
+    expect(within(nav).getByText('经营与财务')).toBeInTheDocument()
+    expect(within(nav).getByText('合同与业务')).toBeInTheDocument()
     expect(within(nav).getByText('系统管理')).toBeInTheDocument()
-    expect(within(within(nav).getByRole('region', { name: '核心业务' })).getAllByRole('button').map((btn) => btn.textContent)).toEqual([
-      '合同录入',
-      '资金与利润',
-      '合同管理',
-      '业务项目',
+    expect(within(within(nav).getByRole('region', { name: '经营与财务' })).getAllByRole('button').map((btn) => btn.textContent)).toEqual([
+      '经营透视',
+      '收付款提醒',
     ])
+    expect(within(within(nav).getByRole('region', { name: '合同与业务' })).getAllByRole('button').map((btn) => btn.textContent)).toEqual([
+      '合同录入',
+      '合同归组',
+      '合同管理',
+    ])
+    expect(within(nav).queryByText('老板视角')).not.toBeInTheDocument()
     expect(within(nav).queryByRole('button', { name: '基础档案' })).not.toBeInTheDocument()
     expect(screen.queryByText('日常办理')).not.toBeInTheDocument()
   })
@@ -125,17 +130,17 @@ describe('Richer 4-menu restructure, single-layer 业务项目, and attachment-e
     })
     render(<App />)
 
-    await screen.findByText('合同资金与利润摘要')
+    await screen.findByText('经营透视摘要')
     fireEvent.click(screen.getByRole('button', { name: 'PO-001' }))
     const dialog = await screen.findByRole('dialog', { name: '采购合同 PO-001' })
     expect(within(dialog).getByRole('button', { name: '录报价 / 调价' })).toBeInTheDocument()
     expect(within(dialog).getByRole('button', { name: '查看 Folio 合同' })).toBeInTheDocument()
-    expect(within(dialog).getByRole('button', { name: '进入所属项目' })).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: '进入所属归组' })).toBeInTheDocument()
     fireEvent.click(within(dialog).getByRole('button', { name: '关闭' }))
 
-    fireEvent.click(screen.getByRole('tab', { name: /按客户查看/ }))
+    fireEvent.click(screen.getByRole('tab', { name: /按客户/ }))
     expect(screen.getByRole('table', { name: '按客户资金需求与利润对比表' })).toHaveTextContent('广州往来集团')
-    fireEvent.click(screen.getByRole('tab', { name: /按时间查看/ }))
+    fireEvent.click(screen.getByRole('tab', { name: /按时间/ }))
     expect(screen.getByRole('table', { name: '未排期合同缺口清单' })).toHaveTextContent('FW-2026-01')
   })
 
@@ -242,28 +247,28 @@ describe('Richer 4-menu restructure, single-layer 业务项目, and attachment-e
     mockApi({ [`${API}/executions`]: { executions: [] } })
     render(<App />)
 
-    await screen.findByText('合同资金与利润摘要')
+    await screen.findByText('经营透视摘要')
     fireEvent.click(within(screen.getByRole('navigation', { name: 'Richer 主导航' })).getByRole('button', { name: '合同管理' }))
     expect(screen.getByRole('heading', { level: 1, name: '合同管理' })).toBeInTheDocument()
     expect(screen.getByRole('tablist', { name: '合同快捷筛选' })).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: /框架待补报价/ })).toBeInTheDocument()
 
-    fireEvent.click(within(screen.getByRole('navigation', { name: 'Richer 主导航' })).getByRole('button', { name: '业务项目' }))
-    expect(screen.getByRole('heading', { level: 1, name: '业务项目' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '新建业务项目' })).toBeInTheDocument()
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Richer 主导航' })).getByRole('button', { name: '合同归组' }))
+    expect(screen.getByRole('heading', { level: 1, name: '合同归组' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '新建合同归组' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '进入' }))
     expect(screen.getByRole('tab', { name: '概览与测算' })).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: /采销合同/ })).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: /费用与附件/ })).toBeInTheDocument()
     // Project-direct cost button works without requiring contract_links
-    fireEvent.click(screen.getByRole('button', { name: '记一笔项目费用' }))
-    expect(await screen.findByRole('dialog', { name: '记一笔项目费用' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '记一笔归组费用' }))
+    expect(await screen.findByRole('dialog', { name: '记一笔归组费用' })).toBeInTheDocument()
   })
 
   it('omits existing Folio contract picker and contract structure toggle on new contract registration, with single-column top upload and per-product line fields', async () => {
     mockApi({ [`${API}/executions`]: { executions: [] } })
     render(<App />)
-    await screen.findByText('合同资金与利润摘要')
+    await screen.findByText('经营透视摘要')
     fireEvent.click(within(screen.getByRole('navigation', { name: 'Richer 主导航' })).getByRole('button', { name: '合同录入' }))
     await screen.findByRole('heading', { level: 1, name: '合同录入' })
     expect(screen.queryByRole('combobox', { name: /选用 Folio 已有合同/ })).not.toBeInTheDocument()
@@ -290,5 +295,78 @@ describe('Richer 4-menu restructure, single-layer 业务项目, and attachment-e
     expect(screen.getByRole('option', { name: '补充协议' })).toBeInTheDocument()
     expect(screen.getByRole('option', { name: '报价单' })).toBeInTheDocument()
     expect(screen.getByRole('option', { name: '其他' })).toBeInTheDocument()
+  })
+
+  it('renders 收付款提醒 with payable contracts + other costs, receivable contracts, and missing-terms reminders', async () => {
+    const sampleCost = {
+      id: 'oc-sample-1',
+      dealId: 'd-1',
+      contractId: effectivePurchaseContract.id,
+      contractLinkId: null,
+      costType: 'sample' as const,
+      label: '首批样品检测费',
+      currency: 'CNY' as const,
+      periodStart: null,
+      periodEnd: null,
+      expectedPaymentDate: '2026-08-15',
+      notes: '',
+      createdByAuthUserId: 'u-1',
+      createdAt: '2026-08-01T00:00:00Z',
+      updatedAt: '2026-08-01T00:00:00Z',
+      plannedAmount: '500.00',
+      actualAmount: '0.00',
+      reconciledAmount: '0.00',
+      effectiveAmount: '500.00',
+      outstandingAmount: '500.00',
+      status: 'estimated' as const,
+      entries: [],
+    }
+    const missingDateContract = {
+      ...effectivePurchaseContract,
+      id: 'lc-missing',
+      contractNumber: 'PO-MISSING',
+      paymentDays: null,
+      executionStartDate: null,
+      effectiveDate: null,
+      signedDate: null,
+    }
+    mockApi({
+      [`${API}/executions`]: { executions: [] },
+      [`${API}/legal-contracts`]: { legalContracts: [effectivePurchaseContract, effectiveSaleContract, missingDateContract] },
+      [`${API}/other-costs`]: { otherCosts: [sampleCost] },
+    })
+    render(<App />)
+    await screen.findByText('经营透视摘要')
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Richer 主导航' })).getByRole('button', { name: '收付款提醒' }))
+    expect(await screen.findByRole('heading', { level: 1, name: '收付款提醒' })).toBeInTheDocument()
+    // Default tab: 应付打款提醒 includes both purchase contract PO-001 and sample cost
+    expect(screen.getByText('PO-001')).toBeInTheDocument()
+    expect(screen.getByText('首批样品检测费')).toBeInTheDocument()
+    // Switch to 应收回款提醒
+    fireEvent.click(screen.getByRole('tab', { name: /应收回款提醒/ }))
+    expect(screen.getByText('SO-001')).toBeInTheDocument()
+    // Switch to 待补账期/日期
+    fireEvent.click(screen.getByRole('tab', { name: /待补账期\/日期/ }))
+    expect(screen.getByText('PO-MISSING')).toBeInTheDocument()
+  })
+
+  it('requires at least one contract when creating a new 合同归组', async () => {
+    const fetch = mockApi({ [`${API}/executions`]: { executions: [] } })
+    render(<App />)
+    await screen.findByText('经营透视摘要')
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Richer 主导航' })).getByRole('button', { name: '合同归组' }))
+    fireEvent.click(screen.getByRole('button', { name: '新建合同归组' }))
+    const dialog = await screen.findByRole('dialog', { name: '新建合同归组' })
+    fireEvent.click(within(dialog).getByRole('combobox', { name: '选择往来集团' }))
+    fireEvent.click(screen.getByRole('option', { name: '广州往来集团' }))
+    fireEvent.change(within(dialog).getByLabelText('合同归组名称'), { target: { value: '进口铜精矿组' } })
+    // Try submitting with 0 contracts selected -> blocked with validation error
+    fireEvent.click(within(dialog).getByRole('button', { name: '完成录入' }))
+    expect(await within(dialog).findByText(/合同归组必须包含至少一份合同/)).toBeInTheDocument()
+    expect(fetch.mock.calls.some(([url]) => String(url).endsWith('/submit'))).toBe(false)
+    // Check PO-001 -> submits cleanly
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: /PO-001/ }))
+    fireEvent.click(within(dialog).getByRole('button', { name: '完成录入' }))
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith(`${API}/input-drafts/draft-1/submit`, expect.objectContaining({ method: 'POST' })))
   })
 })

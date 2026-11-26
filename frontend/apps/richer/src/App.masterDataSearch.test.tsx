@@ -44,7 +44,7 @@ it('keeps product category maintenance in 系统设置 without legacy master-dat
 
 it('keeps an unsaved contract field while refreshed directories add another product', async () => {
   mockApi(); render(<App />)
-  await screen.findByText('合同资金与利润摘要')
+  await screen.findByText('经营透视摘要')
   openContractEntry()
   const titleInput = await screen.findByLabelText('合同名称')
   fireEvent.change(titleInput, { target: { value: 'QA-UNSAVED-123' } })

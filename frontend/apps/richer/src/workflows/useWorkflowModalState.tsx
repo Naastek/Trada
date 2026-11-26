@@ -13,7 +13,7 @@ import { notify } from "../toast";
 import { useInputDraft } from "../useInputDraft";
 import { restoreWorkflowForm,workflowDraftContext,workflowDraftFields,workflowDraftSubmitAction } from "../workflowDraftState";
 import { type Selection } from "../workflowTypes";
-import { dealBusinessPath,dealDisplayName,dealProjectName,errorMessage,formatAmount,labelOfDeal,labelOfExecution,productDisplayName } from "../workspaceModel";
+import { TRADE_TYPE_PRESETS, dealBusinessPath,dealDisplayName,dealProjectName,errorMessage,formatAmount,labelOfDeal,labelOfExecution,productDisplayName } from "../workspaceModel";
 import { CONTRACT_RECOGNITION_FIELD_LABELS,CONTRACT_RECOGNITION_FORM_FIELDS,MAX_CONTRACT_RECOGNITION_FILE_BYTES,ORDER_RECOGNITION_FORM_FIELDS,PRICE_OPTIONS,RECOGNITION_DOCUMENT_TYPE_LABELS,STANDARD_TAX_RATE_OPTIONS,TAX_OPTIONS,TRADE_TERM_OPTIONS,computeContractLineSubtotal,computeContractLinesTaxSummary,emptyWorkflowForm,folioOptionSelection,hasPerProductCommercialTerms,paymentTermsLabel,recognitionDocumentKind,tradeTermToPriceBasis,type FolioSelection } from "./workflowModalModel";
 
 export type EditableContractLine = {
@@ -138,6 +138,9 @@ export function useWorkflowModalState({
   const [selectedExecutionIds, setSelectedExecutionIds] = useState<string[]>(
     [],
   );
+  const [selectedGroupContractIds, setSelectedGroupContractIds] = useState<string[]>([]);
+  const [groupContractSearch, setGroupContractSearch] = useState("");
+  const [groupContractDirection, setGroupContractDirection] = useState<"all" | "purchase" | "sale">("all");
   const [categories, setCategories] = useState<Category[]>(boot.categories);
   const [products, setProducts] = useState<Product[]>(boot.products);
   const [parties, setParties] = useState<Party[]>(boot.parties);
@@ -218,7 +221,40 @@ export function useWorkflowModalState({
     setRecognitionIdentityTargets({ first: "ownEntity", second: "party" });
     setRecognitionIdentitySelections({ first: "", second: "" });
     const next = emptyWorkflowForm();
-    if (selection.deal) Object.assign(next, { dealId: selection.deal.id, name: selection.deal.name?.trim() || dealProjectName(selection.deal), customerGroupId: selection.deal.customerGroupId ?? "", businessPortfolioId: selection.deal.businessPortfolioId ?? "", productId: selection.deal.productId ?? "", ownerAuthUserId: selection.deal.ownerAuthUserId });
+    if (selection.deal) {
+      const rawTradeType = selection.deal.tradeType?.trim() ?? "";
+      const isPreset = (TRADE_TYPE_PRESETS as readonly string[]).includes(rawTradeType);
+      Object.assign(next, {
+        dealId: selection.deal.id,
+        name: selection.deal.name?.trim() || dealProjectName(selection.deal),
+        tradeType: !rawTradeType ? "" : isPreset ? rawTradeType : "__custom__",
+        tradeTypeCustom: !rawTradeType || isPreset ? "" : rawTradeType,
+        customerGroupId: selection.deal.customerGroupId ?? "",
+        businessPortfolioId: selection.deal.businessPortfolioId ?? "",
+        productId: selection.deal.productId ?? "",
+        ownerAuthUserId: selection.deal.ownerAuthUserId,
+      });
+    }
+    if (selection.kind === "deal") {
+      const initIds = selection.initialContractIds ?? [];
+      setSelectedGroupContractIds(initIds);
+      setGroupContractSearch("");
+      setGroupContractDirection("all");
+      if (initIds.length > 0 && !next.customerGroupId) {
+        const firstContract = boot.legalContracts.find((c) => c.id === initIds[0]);
+        const partyGroup = firstContract ? boot.parties.find((p) => p.id === firstContract.partyId)?.customerGroupId : null;
+        if (partyGroup) next.customerGroupId = partyGroup;
+      }
+    } else if (selection.kind === "dealEdit" && selection.deal) {
+      setSelectedGroupContractIds(boot.legalContracts.filter((c) => c.dealId === selection.deal!.id).map((c) => c.id));
+      setGroupContractSearch("");
+      setGroupContractDirection("all");
+    } else {
+      setSelectedGroupContractIds([]);
+    }
+    if (selection.kind === "contractGroupAssign" && selection.contract) {
+      next.dealId = selection.contract.dealId ?? "";
+    }
     if (selection.kind === "deal" && selection.businessPortfolio) {
       next.customerGroupId = selection.businessPortfolio.customerGroupId;
       next.businessPortfolioId = selection.businessPortfolio.id;
@@ -323,6 +359,8 @@ export function useWorkflowModalState({
       if (selection.contractLink) {
         const saleContract = boot.legalContracts.find((contract) => contract.id === selection.contractLink?.saleContractId);
         Object.assign(next, { dealId: selection.contractLink.dealId, name: "", currency: saleContract?.currency ?? "CNY", occurredOn: new Date().toISOString().slice(0, 10), periodStart: saleContract?.executionStartDate ?? "", periodEnd: saleContract?.executionEndDate ?? "" });
+      } else if (selection.contract) {
+        Object.assign(next, { dealId: selection.contract.dealId ?? "", name: "", currency: selection.contract.currency ?? "CNY", occurredOn: new Date().toISOString().slice(0, 10), periodStart: selection.contract.executionStartDate ?? "", periodEnd: selection.contract.executionEndDate ?? "" });
       } else if (selection.deal) {
         Object.assign(next, { dealId: selection.deal.id, name: "", currency: selection.deal.currency ?? "CNY", occurredOn: new Date().toISOString().slice(0, 10) });
       }
@@ -425,6 +463,7 @@ export function useWorkflowModalState({
   const usesLineEditor = selection.kind === "legalContract" || (selection.kind === "contractRevision" && selection.contract?.status === "draft" && !selection.document);
   const draftFields = workflowDraftFields({
     selection, form, productIds: contractProductIds[draftDirection],
+    selectedGroupContractIds: (selection.kind === "deal" || selection.kind === "dealEdit") ? selectedGroupContractIds : undefined,
     ...(usesLineEditor ? {
       contractLines: contractProductLines[draftDirection].map((line) => ({
         ...(line.id ? { id: line.id } : {}),
@@ -1532,6 +1571,18 @@ export function useWorkflowModalState({
     setNewTaxRate("");
     setError("");
   };
+  const toggleGroupContract = (contractId: string) => {
+    setSelectedGroupContractIds((current) => {
+      const exists = current.includes(contractId);
+      const next = exists ? current.filter((id) => id !== contractId) : [...current, contractId];
+      if (!exists && !form.customerGroupId) {
+        const contract = boot.legalContracts.find((c) => c.id === contractId);
+        const partyGroup = contract ? parties.find((p) => p.id === contract.partyId)?.customerGroupId : null;
+        if (partyGroup) setForm((prev) => (prev.customerGroupId ? prev : { ...prev, customerGroupId: partyGroup }));
+      }
+      return next;
+    });
+  };
   const removeDeal = () => { if (selection.deal) openDelete({ kind: "deals", id: selection.deal.id, name: selection.deal.code }); };
   const inlineTaxRateEditor = addingTaxRate ? (
     <div className="richer-inline-create">
@@ -1545,5 +1596,5 @@ export function useWorkflowModalState({
       <Button disabled={!newQuantityUnit.trim()} onClick={() => { set("quantityUnit")(newQuantityUnit.trim()); setAddingQuantityUnit(false); setNewQuantityUnit(""); }}>使用此单位</Button>
     </div>
   ) : null;
-    return { addContractLineRow, addingCategory, addingTaxRate, aiPopoverOpen, applyContractRecognition, applyExecutionOrderField, applyExecutionOrderRecognition, applyRecognizedField, beginRecognizedIdentityCreate, bindFolioDirect, boot, businessPortfolios, businessPortfolioOptions, carrierOptionsWithFolio, changeRecognitionIdentityTarget, chooseContractBusinessPortfolio, chooseContractDeal, chooseOwnEntity, chooseParty, clearFolioBinding, confirm, confirmDialog, confirmRecognizedIdentity, contractBusinessPortfolioOptions, contractCommercialPayload, contractDealOptions, contractDocumentTypes, contractFiles, contractLineRows, contractProductEditor, contractRecognition, contractSaveStatus, createInlineCategory, creatingBusinessPortfolio, creatingDeal, currentDraftAttachments, customerGroupOptions, customerGroups, contractCustomerGroup, contractCustomerGroupHint, customerPartyOptions, dealOptions, deals, displayFolioCode, draftEnabled, draftFolioReferences, duplicateContract, error, executionBasisOptions, executionOptions, executionOrderAppliedFields, executionOrderDirection, executionOrderFile, executionOrderRecognition, feedbackAction, file, folioBinding, folioBindingGeneration, folioCreate, form, handleInlineDealCreated, handleInlinePortfolioCreated, hasPricedContractLine, inlineQuantityUnitEditor, inlineSaving, inlineTaxRateEditor, inputDraft, isPerProductTerms, linkedOptions, missingContractField, newCategory, onClose, onOpenContract, onSaved, openFolioCreateModal, ownEntityOptions, ownEntityOptionsWithFrozen, ownerOptions, pendingAttachmentCount, productOptions, products, quantityUnitOptions, recognitionApplied, recognitionAppliedFields, recognitionDirectCosts, recognitionError, recognitionFieldValues, recognitionIdentitySelections, recognitionIdentityTargets, recognitionPartyLabel, recognitionRequestIdRef, recognizeContract, recognizeExecutionOrder, recognizedIdentitySuggestions, recognizing, removeContractLineRow, removeDeal, required, saveContractSide, saving, selectFromFolio, selectedContractDeal, selectedContractLines, selectedContractProductIds, selectedDraftAttachment, selectedExecutionIds, selectedProductCategory, selectedPurchaseBasis, selection, set, setAddingQuantityUnit, setAddingTaxRate, setAiPopoverOpen, setContractDocumentTypes, setContractDrafts, setContractFiles, setContractProductIds, setContractRecognition, setCreatingBusinessPortfolio, setCreatingDeal, setCustomerGroups, setError, setExecutionOrderAppliedFields, setExecutionOrderDirection, setExecutionOrderFile, setExecutionOrderRecognition, setFeedbackAction, setFile, setFolioCreate, setForm, setNewCategory, setOwnEntities, setParties, setPendingAttachmentCount, setProducts, setRecognitionApplied, setRecognitionAppliedFields, setRecognitionDirectCosts, setRecognitionError, setRecognitionFieldValues, setRecognitionIdentitySelections, setRecognizing, setSaving, setSelectedExecutionIds, setSharedContractDealId, setShowContractValidation, sharedContractDealId, submitWorkflowDraft, supplierOptions, supplierOptionsWithFolio, switchCommercialTermsScope, switchContractDirection, taxRateOptions, updateContractLineRow, validatedContractLines, validatedContractProductIds };
+    return { addContractLineRow, addingCategory, addingTaxRate, aiPopoverOpen, applyContractRecognition, applyExecutionOrderField, applyExecutionOrderRecognition, applyRecognizedField, beginRecognizedIdentityCreate, bindFolioDirect, boot, businessPortfolios, businessPortfolioOptions, carrierOptionsWithFolio, changeRecognitionIdentityTarget, chooseContractBusinessPortfolio, chooseContractDeal, chooseOwnEntity, chooseParty, clearFolioBinding, confirm, confirmDialog, confirmRecognizedIdentity, contractBusinessPortfolioOptions, contractCommercialPayload, contractDealOptions, contractDocumentTypes, contractFiles, contractLineRows, contractProductEditor, contractRecognition, contractSaveStatus, createInlineCategory, creatingBusinessPortfolio, creatingDeal, currentDraftAttachments, customerGroupOptions, customerGroups, contractCustomerGroup, contractCustomerGroupHint, customerPartyOptions, dealOptions, deals, displayFolioCode, draftEnabled, draftFolioReferences, duplicateContract, error, executionBasisOptions, executionOptions, executionOrderAppliedFields, executionOrderDirection, executionOrderFile, executionOrderRecognition, feedbackAction, file, folioBinding, folioBindingGeneration, folioCreate, form, groupContractDirection, groupContractSearch, handleInlineDealCreated, handleInlinePortfolioCreated, hasPricedContractLine, inlineQuantityUnitEditor, inlineSaving, inlineTaxRateEditor, inputDraft, isPerProductTerms, linkedOptions, missingContractField, newCategory, onClose, onOpenContract, onSaved, openFolioCreateModal, ownEntityOptions, ownEntityOptionsWithFrozen, ownerOptions, pendingAttachmentCount, productOptions, products, quantityUnitOptions, recognitionApplied, recognitionAppliedFields, recognitionDirectCosts, recognitionError, recognitionFieldValues, recognitionIdentitySelections, recognitionIdentityTargets, recognitionPartyLabel, recognitionRequestIdRef, recognizeContract, recognizeExecutionOrder, recognizedIdentitySuggestions, recognizing, removeContractLineRow, removeDeal, required, saveContractSide, saving, selectFromFolio, selectedContractDeal, selectedContractLines, selectedContractProductIds, selectedDraftAttachment, selectedExecutionIds, selectedGroupContractIds, selectedProductCategory, selectedPurchaseBasis, selection, set, setAddingQuantityUnit, setAddingTaxRate, setAiPopoverOpen, setContractDocumentTypes, setContractDrafts, setContractFiles, setContractProductIds, setContractRecognition, setCreatingBusinessPortfolio, setCreatingDeal, setCustomerGroups, setError, setExecutionOrderAppliedFields, setExecutionOrderDirection, setExecutionOrderFile, setExecutionOrderRecognition, setFeedbackAction, setFile, setFolioCreate, setForm, setGroupContractDirection, setGroupContractSearch, setNewCategory, setOwnEntities, setParties, setPendingAttachmentCount, setProducts, setRecognitionApplied, setRecognitionAppliedFields, setRecognitionDirectCosts, setRecognitionError, setRecognitionFieldValues, setRecognitionIdentitySelections, setRecognizing, setSaving, setSelectedExecutionIds, setSelectedGroupContractIds, setSharedContractDealId, setShowContractValidation, sharedContractDealId, submitWorkflowDraft, supplierOptions, supplierOptionsWithFolio, switchCommercialTermsScope, switchContractDirection, taxRateOptions, toggleGroupContract, updateContractLineRow, validatedContractLines, validatedContractProductIds };
 }

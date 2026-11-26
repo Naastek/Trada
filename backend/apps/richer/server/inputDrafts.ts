@@ -110,7 +110,7 @@ const commercial = {
 
 export const inputDraftFieldRules: Record<InputDraftFormKind, Record<string, FieldRule>> = {
   trade_deal: {
-    ...common, name: text(200), productId: id(), businessPortfolioId: id(), customerGroupId: id(), customerPartyId: id(), ownerAuthUserId: id(),
+    ...common, name: text(200), tradeType: text(60), contractIds: ids(200), productId: id(), businessPortfolioId: id(), customerGroupId: id(), customerPartyId: id(), ownerAuthUserId: id(),
     embeddedMasterData,
   },
   legal_contract: {
@@ -133,7 +133,7 @@ export const inputDraftFieldRules: Record<InputDraftFormKind, Record<string, Fie
     ...common, carrierPartyId: id(), reference: text(120), amount: text(80), borneBy: text(40), executionIds: ids(500), selectedExecutionIds: ids(500), embeddedMasterData,
   },
   other_cost: {
-    ...common, dealId: id(), contractLinkId: id(), otherCostId: id(), costType: text(40), label: text(120), currency: text(10),
+    ...common, dealId: id(), contractId: id(), contractLinkId: id(), otherCostId: id(), costType: text(40), label: text(120), currency: text(10),
     entryType: text(40), costEntryType: text(40), amount: text(80), actualAmount: text(80), occurredOn: text(20),
     periodStart: text(20), periodEnd: text(20), expectedPaymentDate: text(20),
   },

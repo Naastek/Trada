@@ -500,8 +500,12 @@ async function executeSubmit(
   let documentReplacement: { replacesDocumentId?: string; changeReason?: string; documentKind?: RicherDocument['documentKind'] } | undefined
 
   if (action === 'create_trade_deal') {
+    const contractIds = optionalStringArray(body, 'contractIds')
+    if (contractIds !== undefined && contractIds.length === 0) throw new HttpError(400, '合同归组至少需要包含一份合同')
     const result = await repository.createDeal({
       name: optionalText(body, 'name', 200),
+      tradeType: optionalText(body, 'tradeType', 60) ?? null,
+      ...(contractIds ? { contractIds } : {}),
       productId: optionalText(body, 'productId', 120),
       businessPortfolioId: optionalText(body, 'businessPortfolioId', 120),
       customerGroupId: optionalText(body, 'customerGroupId', 120), customerPartyId: optionalText(body, 'customerPartyId', 120), ownerAuthUserId: optionalText(body, 'ownerAuthUserId', 120), folioReferences,
@@ -509,8 +513,12 @@ async function executeSubmit(
     resourceType = 'trade_deal'; resourceId = result.id; documentTarget = { linkedType: 'trade_deal', linkedId: result.id }
   } else if (action === 'update_trade_deal') {
     if (!draft.targetId) throw new HttpError(400, '编辑业务草稿缺少 targetId')
+    const contractIds = optionalStringArray(body, 'contractIds')
+    if (contractIds !== undefined && contractIds.length === 0) throw new HttpError(400, '合同归组至少需要包含一份合同')
     const result = await repository.updateDeal(draft.targetId, {
       name: optionalText(body, 'name', 200),
+      ...(body.tradeType !== undefined ? { tradeType: optionalText(body, 'tradeType', 60) ?? null } : {}),
+      ...(contractIds ? { contractIds } : {}),
       productId: optionalText(body, 'productId', 120), businessPortfolioId: optionalText(body, 'businessPortfolioId', 120), customerGroupId: optionalText(body, 'customerGroupId', 120),
       customerPartyId: optionalText(body, 'customerPartyId', 120), ownerAuthUserId: optionalText(body, 'ownerAuthUserId', 120), folioReferences,
     }, actor)
@@ -627,15 +635,18 @@ async function executeSubmit(
     const entryType = enumValue(body.entryType ?? body.costEntryType, 'entryType', ['estimate', 'actual'] as const)
     if (entryType === 'actual' && !evidence) throw new HttpError(400, '登记实际成本必须选择一份主凭证')
     const costPayload = {
-      costType: enumValue(body.costType, 'costType', ['freight', 'warehousing', 'handling', 'customs', 'inspection', 'insurance', 'commission', 'other'] as const),
+      costType: enumValue(body.costType, 'costType', ['freight', 'warehousing', 'handling', 'customs', 'inspection', 'insurance', 'commission', 'sample', 'other'] as const),
       label: stringValue(body.label, 'label', { max: 120 })!, currency: enumValue(body.currency, 'currency', ['CNY', 'USD', 'HKD', 'EUR'] as const), entryType,
       amount: decimalString(body.amount, 'amount', 2, { positive: true }), occurredOn: dateString(body.occurredOn, 'occurredOn'),
       periodStart: optionalDate(body, 'periodStart'), periodEnd: optionalDate(body, 'periodEnd'), expectedPaymentDate: optionalDate(body, 'expectedPaymentDate'), notes: optionalText(body, 'notes', 2_000), idempotencyKey,
     }
     const contractLinkId = optionalText(body, 'contractLinkId', 120)
+    const contractId = optionalText(body, 'contractId', 120)
     const result = contractLinkId
       ? await repository.createOtherCost(contractLinkId, costPayload, actor, evidence)
-      : await repository.createDealOtherCost(draft.dealId ?? stringValue(body.dealId, 'dealId', { max: 120 })!, costPayload, actor, evidence)
+      : contractId
+        ? await repository.createContractOtherCost(contractId, costPayload, actor, evidence)
+        : await repository.createDealOtherCost(draft.dealId ?? stringValue(body.dealId, 'dealId', { max: 120 })!, costPayload, actor, evidence)
     resourceType = 'other_cost'; resourceId = result.otherCost.id
     if (draft.dealId) documentTarget = { linkedType: 'trade_deal', linkedId: draft.dealId }
   } else if (action === 'reconcile_other_cost') {

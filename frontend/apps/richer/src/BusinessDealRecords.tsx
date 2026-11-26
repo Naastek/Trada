@@ -32,6 +32,7 @@ const settlementLabels: Record<SettlementPeriod["status"], string> = {
 const otherCostLabels = {
   freight: "运费",
   warehousing: "仓储费",
+  sample: "样品费",
   handling: "装卸费",
   customs: "报关费",
   inspection: "检验费",

@@ -5,6 +5,8 @@ export const workflowDraftFieldKeys = {
     "notes",
     "primaryAttachmentId",
     "name",
+    "tradeType",
+    "contractIds",
     "productId",
     "businessPortfolioId",
     "customerGroupId",

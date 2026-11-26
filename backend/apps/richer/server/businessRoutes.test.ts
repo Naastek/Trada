@@ -646,4 +646,69 @@ describe('Richer first vertical business slice', () => {
     const response = await request(await httpServers.listen(app)).get('/api/bootstrap').set('Cookie', 'passauth_session=session-value').expect(200)
     expect(response.body.actor.role).toBe('admin')
   })
+
+  it('supports contract-level sample/other costs, tradeType grouping, contract reassignment, and rejects empty contractIds', async () => {
+    const { deal, supplier, customerGroup } = await createDeal()
+    const app = appFor(admin)
+    // 1. Create an ungrouped purchase contract
+    const ungrouped = (await request(app).post('/api/legal-contracts').send({
+      dealId: null,
+      productIds: [productId],
+      direction: 'purchase',
+      contractStructure: 'complete',
+      ownEntityId,
+      partyId: supplier.id,
+      contractNumber: 'PO-UNGROUPED-1',
+      currency: 'CNY',
+      quantity: '10',
+      quantityUnit: '吨',
+      pricingMode: 'unit_price',
+      unitPrice: '100',
+      taxBasis: 'tax_inclusive',
+      taxRate: '13',
+      priceBasis: 'delivered',
+      paymentDays: 0,
+      executionStartDate: '2026-08-01',
+      executionEndDate: '2026-09-30',
+    }).expect(201)).body.legalContract
+
+    // 2. Attach a sample fee directly to the ungrouped contract
+    const createdCost = (await request(app).post(`/api/legal-contracts/${ungrouped.id}/other-costs`).set('Idempotency-Key', 'sample-cost-1').send({
+      costType: 'sample',
+      label: '首批样品费',
+      currency: 'CNY',
+      entryType: 'estimate',
+      amount: '250.00',
+      occurredOn: '2026-08-01',
+      expectedPaymentDate: '2026-08-03',
+    }).expect(201)).body.otherCost
+    expect(createdCost).toMatchObject({ contractId: ungrouped.id, dealId: null, costType: 'sample', effectiveAmount: '250.00' })
+
+    // 3. Creating a contract group with empty contractIds is rejected
+    await request(app).post('/api/trade-deals').send({
+      customerGroupId: customerGroup.id,
+      name: '空合同组',
+      tradeType: '进口',
+      contractIds: [],
+    }).expect(400)
+
+    // 4. Creating a contract group with contractIds binds both the contract and its attached other costs
+    const newGroup = (await request(app).post('/api/trade-deals').send({
+      customerGroupId: customerGroup.id,
+      name: '进口样品组',
+      tradeType: '进口',
+      ownerAuthUserId: sales.authUserId,
+      contractIds: [ungrouped.id],
+    }).expect(201)).body.tradeDeal
+    expect(newGroup.tradeType).toBe('进口')
+
+    const costsAfterGroup = (await request(app).get(`/api/other-costs?contractId=${ungrouped.id}`).expect(200)).body.otherCosts
+    expect(costsAfterGroup).toEqual([expect.objectContaining({ id: createdCost.id, dealId: newGroup.id, contractId: ungrouped.id })])
+
+    // 5. Reassigning the contract to another group moves its attached other costs as well
+    const moved = (await request(app).patch(`/api/legal-contracts/${ungrouped.id}/deal`).send({ dealId: deal.id }).expect(200)).body.legalContract
+    expect(moved.dealId).toBe(deal.id)
+    const costsAfterMove = (await request(app).get(`/api/other-costs?contractId=${ungrouped.id}`).expect(200)).body.otherCosts
+    expect(costsAfterMove).toEqual([expect.objectContaining({ id: createdCost.id, dealId: deal.id, contractId: ungrouped.id })])
+  })
 })

@@ -9,7 +9,6 @@ import { TableEmptyState, TableFilterHeader, TableFilterOptions, TableToolbar } 
 import {
   richerApi,
   type Bootstrap,
-  type OtherCostItem,
   type TradeDeal,
 } from "../api"
 import { BusinessDealDocuments } from "../BusinessDealRecords"
@@ -18,6 +17,7 @@ import { useDeleteResolution } from "../deleteContext"
 import { notify } from "../toast"
 import { type Selection } from "../workflowTypes"
 import {
+  OTHER_COST_TYPE_LABELS,
   dealProjectName,
   errorMessage,
   formatAmount,
@@ -35,17 +35,6 @@ import {
 import { ContractsView } from "./ContractsView"
 
 type ProjectDetailTab = "overview" | "contracts" | "costs"
-
-const COST_TYPE_LABELS: Record<OtherCostItem["costType"], string> = {
-  freight: "运费",
-  warehousing: "仓储费",
-  handling: "装卸费",
-  customs: "报关费",
-  inspection: "检验费",
-  insurance: "保险费",
-  commission: "佣金",
-  other: "其他费用",
-}
 
 function toDetailTab(tab: BusinessMapTab): ProjectDetailTab {
   if (tab === "contracts") return "contracts"
@@ -83,6 +72,7 @@ export function DealsView({
   const [detailTab, setDetailTab] = useState<ProjectDetailTab>(() => toDetailTab(initialLocation.tab))
   const [query, setQuery] = useState("")
   const [groupFilter, setGroupFilter] = useState<string>(initialLocation.customerGroupId && initialLocation.customerGroupId !== "__unclassified__" ? initialLocation.customerGroupId : "all")
+  const [tradeTypeFilter, setTradeTypeFilter] = useState<string>("all")
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "closed">("active")
   const deferredQuery = useDeferredValue(query.trim().toLowerCase())
 
@@ -113,15 +103,15 @@ export function DealsView({
 
   const archiveProject = async (deal: TradeDeal) => {
     const confirmed = await confirm({
-      title: "确认归档业务项目",
-      message: `确定归档业务项目「${dealProjectName(deal)}」（${deal.code}）吗？`,
-      impact: ["项目下的合同、费用、对账和文件会完整保留。", "归档后项目只读，不能再新增合同或费用。"],
+      title: "确认归档合同归组",
+      message: `确定归档合同归组「${dealProjectName(deal)}」（${deal.code}）吗？`,
+      impact: ["归组下的合同、费用、对账和文件会完整保留。", "归档后合同归组只读，不能再新增合同或费用。"],
       confirmLabel: "确认归档",
     })
     if (!confirmed) return
     try {
       await richerApi.archiveDeal(deal.id)
-      notify("业务项目已归档", "success")
+      notify("合同归组已归档", "success")
       onReload()
     } catch (cause) {
       notify(errorMessage(cause), "error")
@@ -145,22 +135,35 @@ export function DealsView({
     ...boot.customerGroups.map((group) => ({ value: group.id, label: group.name })),
   ], [boot.customerGroups])
 
+  const tradeTypeOptions = useMemo(() => {
+    const types = [...new Set(boot.deals.map((deal) => deal.tradeType?.trim()).filter((value): value is string => Boolean(value)))]
+      .sort((left, right) => left.localeCompare(right, "zh-CN"))
+    return [
+      ...types.map((value) => ({ value, label: value })),
+      ...(boot.deals.some((deal) => !deal.tradeType?.trim()) ? [{ value: "__unclassified__", label: "未分类" }] : []),
+    ]
+  }, [boot.deals])
+
   const filteredDeals = useMemo(() => {
     return boot.deals.filter((deal) => {
       if (statusFilter === "active" && deal.status !== "active") return false
       if (statusFilter === "closed" && deal.status !== "closed") return false
       if (groupFilter !== "all" && deal.customerGroupId !== groupFilter) return false
+      if (tradeTypeFilter !== "all") {
+        if (tradeTypeFilter === "__unclassified__" ? Boolean(deal.tradeType?.trim()) : deal.tradeType?.trim() !== tradeTypeFilter) return false
+      }
       if (!deferredQuery) return true
       const haystack = [
         dealProjectName(deal),
         deal.code,
+        deal.tradeType ?? "",
         deal.customerGroupName ?? deal.customerName ?? "",
         deal.productName ?? "",
         labelOfOwner(boot, deal.ownerAuthUserId),
       ].join(" ").toLowerCase()
       return haystack.includes(deferredQuery)
     })
-  }, [boot, deferredQuery, groupFilter, statusFilter])
+  }, [boot, deferredQuery, groupFilter, statusFilter, tradeTypeFilter])
 
   if (selectedDeal) {
     const dealContracts = boot.legalContracts.filter((contract) => contract.dealId === selectedDeal.id)
@@ -175,10 +178,10 @@ export function DealsView({
       <Stack>
         <Panel
           title={`${selectedDeal.customerGroupName ?? "未归类集团"} · ${dealProjectName(selectedDeal)}`}
-          titleHint={`项目编号 ${selectedDeal.code} · 负责人 ${labelOfOwner(boot, selectedDeal.ownerAuthUserId)}`}
+          titleHint={`归组编号 ${selectedDeal.code}${selectedDeal.tradeType ? ` · 贸易类型 ${selectedDeal.tradeType}` : ""} · 负责人 ${labelOfOwner(boot, selectedDeal.ownerAuthUserId)}`}
           actions={
             <PageActions>
-              <Button icon={<ArrowLeft size={15} />} onClick={backToList}>返回项目列表</Button>
+              <Button icon={<ArrowLeft size={15} />} onClick={backToList}>返回合同归组</Button>
               {isActive && boot.capabilities.manageContracts ? (
                 <>
                   <Button icon={<Plus size={15} />} variant="primary" onClick={() => onOpen({ kind: "legalContract", deal: selectedDeal, contractDirection: "purchase" })}>
@@ -188,12 +191,12 @@ export function DealsView({
                     登记销售合同
                   </Button>
                   <Button icon={<Plus size={15} />} onClick={() => onOpen({ kind: "otherCost", deal: selectedDeal })}>
-                    记一笔项目费用
+                    记一笔归组费用
                   </Button>
                 </>
               ) : null}
               {isActive && boot.capabilities.createDeals ? (
-                <Button icon={<Pencil size={15} />} onClick={() => onOpen({ kind: "dealEdit", deal: selectedDeal })}>编辑项目</Button>
+                <Button icon={<Pencil size={15} />} onClick={() => onOpen({ kind: "dealEdit", deal: selectedDeal })}>编辑归组</Button>
               ) : null}
               {isActive && boot.capabilities.createDeals ? (
                 <Button icon={<Archive size={15} />} onClick={() => void archiveProject(selectedDeal)}>归档</Button>
@@ -231,23 +234,23 @@ export function DealsView({
 
         {detailTab === "overview" ? (
           <Stack>
-            <Panel title="项目经营测算">
+            <Panel title="归组经营测算">
               <div className="richer-metrics">
-                <Metric label="采购 / 销售合同" value={`${purchaseContracts.length} 采 / ${saleContracts.length} 销`} note={`共 ${dealContracts.length} 份真实合同`} />
+                <Metric label="采购 / 销售合同" value={`${purchaseContracts.length} 采 / ${saleContracts.length} 销`} note={`共 ${dealContracts.length} 份合同`} />
                 <Metric label="预计合同销售额" value={primaryAnalysis ? formatAmount(primaryAnalysis.revenueAmount, primaryAnalysis.currency) : "—"} note={primaryAnalysis ? primaryAnalysis.currency : "待补销售合同条款"} />
-                <Metric label="预计采购成本" value={primaryAnalysis ? formatAmount(primaryAnalysis.purchaseCostAmount, primaryAnalysis.currency) : "—"} note={primaryAnalysis ? primaryAnalysis.currency : "待补采购合同条款"} />
+                <Metric label="预计采购成本" value={primaryAnalysis ? formatAmount(primaryAnalysis.purchaseCostAmount, primaryAnalysis.currency) : "—"} note={primaryAnalysis?.otherCostAmount && primaryAnalysis.otherCostAmount !== "0.00" ? `其他费用 ${formatAmount(primaryAnalysis.otherCostAmount, primaryAnalysis.currency)}` : "含运费/仓储/样品等"} />
                 <Metric
-                  label="预计合同毛利"
+                  label="整体预计毛利"
                   value={primaryAnalysis?.contributionMarginAmount != null ? formatAmount(primaryAnalysis.contributionMarginAmount, primaryAnalysis.currency) : "待配齐采销"}
                   tone={primaryAnalysis?.contributionMarginAmount?.startsWith("-") ? "critical" : "positive"}
-                  note={primaryAnalysis?.marginRate ? `毛利率 ${formatPercent(primaryAnalysis.marginRate)}` : "补齐采销报价后自动测算"}
+                  note={primaryAnalysis?.marginRate ? `整体毛利率 ${formatPercent(primaryAnalysis.marginRate)}` : "补齐采销报价后自动测算"}
                 />
                 <Metric
-                  label="预计最大资金占用"
+                  label="所需资金（最大占用）"
                   value={primaryAnalysis?.peakCashOccupationAmount != null ? formatAmount(primaryAnalysis.peakCashOccupationAmount, primaryAnalysis.currency) : "待补日期/账期"}
-                  note={primaryAnalysis?.peakDate ? `预计峰值日 ${formatBusinessDate(primaryAnalysis.peakDate)}` : "按采销日期与账期轧差"}
+                  note={primaryAnalysis?.peakDate ? `预计峰值日 ${formatBusinessDate(primaryAnalysis.peakDate)}` : "按采销与费用日期轧差"}
                 />
-                <Metric label="项目直接费用项" value={`${dealCosts.length} 项`} note="含运费、仓储、装卸等项目费用" />
+                <Metric label="挂接其他费用" value={`${dealCosts.length} 项`} note="含挂接到具体合同及归组级的费用" />
               </div>
               {primaryAnalysis?.warnings?.length ? (
                 <div className="richer-coverage-note richer-coverage-note--warning" role="status" style={{ marginTop: 12 }}>
@@ -277,20 +280,21 @@ export function DealsView({
         {detailTab === "costs" ? (
           <Stack>
             <Panel
-              title={`项目费用（${dealCosts.length}）`}
+              title={`归组及合同挂接费用（${dealCosts.length}）`}
               actions={
                 isActive && boot.capabilities.manageContracts ? (
                   <Button icon={<Plus size={15} />} variant="primary" onClick={() => onOpen({ kind: "otherCost", deal: selectedDeal })}>
-                    记一笔项目费用
+                    记一笔归组费用
                   </Button>
                 ) : undefined
               }
             >
               {dealCosts.length ? (
-                <Table label="业务项目费用列表">
+                <Table label="合同归组费用列表">
                   <thead>
                     <tr>
                       <th>费用项目</th>
+                      <th>挂接来源</th>
                       <th>周期 / 预计付款日</th>
                       <th>预估</th>
                       <th>实际</th>
@@ -299,11 +303,20 @@ export function DealsView({
                     </tr>
                   </thead>
                   <tbody>
-                    {dealCosts.map((cost) => (
+                    {dealCosts.map((cost) => {
+                      const attachedContract = cost.contractId ? boot.legalContracts.find((c) => c.id === cost.contractId) : undefined
+                      return (
                       <tr key={cost.id}>
                         <td>
                           <strong>{cost.label}</strong>
-                          <div className="richer-cell-muted">{COST_TYPE_LABELS[cost.costType]}</div>
+                          <div className="richer-cell-muted">{OTHER_COST_TYPE_LABELS[cost.costType]}</div>
+                        </td>
+                        <td>
+                          {attachedContract ? (
+                            <TextAction onClick={() => onOpen({ kind: "contractDetails", contract: attachedContract })}>
+                              合同 {attachedContract.contractNumber}
+                            </TextAction>
+                          ) : <span className="richer-cell-muted">归组级费用</span>}
                         </td>
                         <td>
                           <div>{cost.periodStart || "—"} 至 {cost.periodEnd || "—"}</div>
@@ -318,20 +331,21 @@ export function DealsView({
                           </Status>
                           {cost.status === "estimated" && isActive && boot.capabilities.manageContracts ? (
                             <div>
-                              <TextAction onClick={() => onOpen({ kind: "otherCostReconcile", otherCost: cost, deal: selectedDeal })}>
+                              <TextAction onClick={() => onOpen({ kind: "otherCostReconcile", otherCost: cost, deal: selectedDeal, contract: attachedContract })}>
                                 登记实际并冲抵
                               </TextAction>
                             </div>
                           ) : null}
                         </td>
                       </tr>
-                    ))}
+                      )
+                    })}
                   </tbody>
                 </Table>
               ) : (
                 <EmptyState
-                  title="当前项目暂无费用记录"
-                  message="可点击右上角「记一笔项目费用」直接记录运费、仓储、装卸或检验等费用。"
+                  title="当前归组暂无其他费用记录"
+                  message="可在单份合同详情中挂接运费、仓储费、样品费等，或点击右上角「记一笔归组费用」。"
                 />
               )}
             </Panel>
@@ -346,32 +360,48 @@ export function DealsView({
 
   const activeCount = boot.deals.filter((deal) => deal.status === "active").length
   const closedCount = boot.deals.filter((deal) => deal.status === "closed").length
-  const groupCount = new Set(boot.deals.map((deal) => deal.customerGroupId).filter(Boolean)).size
+  const ungroupedContractCount = boot.legalContracts.filter((c) => !c.dealId && c.status !== "archived" && c.status !== "terminated").length
 
   return (
     <Stack>
-      <Panel title="业务项目总览">
+      <Panel title="合同归组总览">
         <div className="richer-metrics">
-          <Metric label="进行中项目" value={`${activeCount} 个`} note={`已归档 ${closedCount} 个`} />
-          <Metric label="覆盖往来集团" value={`${groupCount} 个`} />
-          <Metric label="已录入合同" value={`${boot.legalContracts.length} 份`} />
-          <Metric label="项目费用条目" value={`${boot.otherCosts.length} 笔`} />
+          <Metric label="进行中合同组" value={`${activeCount} 个`} note={`已归档 ${closedCount} 个`} />
+          <Metric label="已归组合同" value={`${boot.legalContracts.filter((c) => Boolean(c.dealId)).length} 份`} note={`共 ${boot.legalContracts.length} 份合同`} />
+          <Metric label="待归组合同" value={`${ungroupedContractCount} 份`} tone={ungroupedContractCount > 0 ? "warning" : "positive"} note={ungroupedContractCount > 0 ? "新建归组时可直接勾选入组" : "所有有效合同均已归组"} />
+          <Metric label="其他费用条目" value={`${boot.otherCosts.length} 笔`} note="含运费、仓储费、样品费等" />
         </div>
       </Panel>
 
-      <Panel title={`业务项目列表（${filteredDeals.length}）`}>
+      <Panel title={`合同归组列表（${filteredDeals.length}）`}>
         <TableToolbar
-          label="筛选业务项目"
-          summary={`${filteredDeals.length} 个项目`}
-          onReset={query || groupFilter !== "all" || statusFilter !== "active" ? () => { setQuery(""); setGroupFilter("all"); setStatusFilter("active") } : undefined}
+          label="筛选合同归组"
+          summary={`${filteredDeals.length} 个合同组`}
+          onReset={query || groupFilter !== "all" || tradeTypeFilter !== "all" || statusFilter !== "active" ? () => { setQuery(""); setGroupFilter("all"); setTradeTypeFilter("all"); setStatusFilter("active") } : undefined}
         >
-          <SearchField ariaLabel="搜索业务项目" placeholder="搜索项目名称、编号、客户集团或负责人" value={query} onValueChange={setQuery} />
+          <SearchField ariaLabel="搜索合同归组" placeholder="搜索归组名称、编号、贸易类型、客户集团或负责人" value={query} onValueChange={setQuery} />
         </TableToolbar>
 
-        <Table label="业务项目列表">
+        <Table label="合同归组列表">
           <thead>
             <tr>
-              <th>业务项目</th>
+              <th>合同归组</th>
+              <th>
+                <TableFilterHeader
+                  active={tradeTypeFilter !== "all"}
+                  filter={
+                    <TableFilterOptions
+                      allLabel="全部贸易类型"
+                      label="贸易类型"
+                      options={tradeTypeOptions}
+                      sortOptions={false}
+                      value={tradeTypeFilter === "all" ? "" : tradeTypeFilter}
+                      onChange={(value) => setTradeTypeFilter(value || "all")}
+                    />
+                  }
+                  label="贸易类型"
+                />
+              </th>
               <th>
                 <TableFilterHeader
                   active={groupFilter !== "all"}
@@ -390,8 +420,8 @@ export function DealsView({
               </th>
               <th>负责人</th>
               <th>采 / 销合同</th>
-              <th>合同预计毛利</th>
-              <th>预计最大资金占用</th>
+              <th>整体预计毛利</th>
+              <th>所需资金（峰值）</th>
               <th>
                 <TableFilterHeader
                   active={statusFilter !== "active"}
@@ -417,9 +447,9 @@ export function DealsView({
           <tbody>
             {filteredDeals.length === 0 ? (
               <TableEmptyState
-                colSpan={8}
-                title={query || groupFilter !== "all" ? "没有匹配的业务项目" : "暂无业务项目"}
-                message={query || groupFilter !== "all" ? "调整筛选条件后再试。" : "点击右上角「新建业务项目」即可创建第一个合作项目。"}
+                colSpan={9}
+                title={query || groupFilter !== "all" || tradeTypeFilter !== "all" ? "没有匹配的合同归组" : "暂无合同归组"}
+                message={query || groupFilter !== "all" || tradeTypeFilter !== "all" ? "调整筛选条件后再试。" : "点击右上角「新建合同归组」，勾选相关采销合同即可完成归组。"}
               />
             ) : filteredDeals.map((deal) => {
               const contracts = boot.legalContracts.filter((c) => c.dealId === deal.id)
@@ -435,6 +465,9 @@ export function DealsView({
                       <strong>{dealProjectName(deal)}</strong>
                     </TextAction>
                     <div className="richer-cell-muted">{deal.code}</div>
+                  </td>
+                  <td>
+                    {deal.tradeType ? <Status tone="neutral">{deal.tradeType}</Status> : <span className="richer-cell-muted">未分类</span>}
                   </td>
                   <td>{deal.customerGroupName ?? deal.customerName ?? "未绑定集团"}</td>
                   <td>{labelOfOwner(boot, deal.ownerAuthUserId)}</td>

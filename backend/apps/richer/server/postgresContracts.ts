@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { type PoolClient,type QueryResultRow } from 'pg'
 import { findFolioContractByFileSha256,resolveFolioRecordId,upsertFolioContractFromRicher,upsertFolioFile } from '@trada/core-db'
 import type { ContractEvidenceDocumentInput,ContractLineInput,ContractMainDocumentInput,CreateContractAmountItemInput,CreateContractLegalEventInput,CreateContractLinkInput,CreateLegalContractInput,CreateOtherCostInput,DuplicateContractLookupResult,ExecutionBasisInput,ReconcileOtherCostInput,ReviseLegalContractInput,UpdateDraftLegalContractInput } from './businessRepository.js'
-import { TRADE_TERMS, tradeTermToPriceBasis, type LegalContract, type RicherActor, type RicherDocument, type TradeDeal } from './domain.js'
+import { OTHER_COST_TYPES, TRADE_TERMS, tradeTermToPriceBasis, type LegalContract, type RicherActor, type RicherDocument, type TradeDeal } from './domain.js'
 import { HttpError } from './httpError.js'
 import type { PostgresRicherBusinessRepository } from './postgresBusinessRepository.js'
 import { assertFolioReferenceSources,audit,ContractRow,dec,ExecutionBasisRow,idempotencyReplay,loadContractLinks,loadContracts,loadDeals,loadOtherCosts,previousDate,recordIdempotency,replaceFolioReferences,requestFingerprint,required,validDate,visibleOwnerAuthUserIds,visibleSql,withTransaction } from './postgresRepositoryHelpers.js'
@@ -59,7 +59,7 @@ export async function repo_deleteContractLink(this: PostgresRicherBusinessReposi
     })
   }
 
-export async function repo_listOtherCosts(this: PostgresRicherBusinessRepository, actor: RicherActor, filters: { dealId?: string; contractLinkId?: string } = {}) {
+export async function repo_listOtherCosts(this: PostgresRicherBusinessRepository, actor: RicherActor, filters: { dealId?: string; contractId?: string; contractLinkId?: string } = {}) {
     return loadOtherCosts(this.pool, actor, filters)
   }
 
@@ -81,7 +81,7 @@ export async function repo_lockOtherCostLink(this: PostgresRicherBusinessReposit
 export async function repo_createOtherCost(this: PostgresRicherBusinessRepository, contractLinkId: string, input: CreateOtherCostInput, actor: RicherActor, document?: ContractEvidenceDocumentInput) {
     return withTransaction(this.pool, async client => {
       const link = await this.lockOtherCostLink(client, contractLinkId, actor)
-      if (!['freight', 'warehousing', 'handling', 'customs', 'inspection', 'insurance', 'commission', 'other'].includes(input.costType)) throw new HttpError(400, '其他成本类型无效')
+      if (!(OTHER_COST_TYPES as readonly string[]).includes(input.costType)) throw new HttpError(400, '其他成本类型无效')
       if (!['CNY', 'USD', 'HKD', 'EUR'].includes(input.currency)) throw new HttpError(400, '其他成本币种无效')
       if (input.entryType !== 'estimate' && input.entryType !== 'actual') throw new HttpError(400, '其他成本金额类型无效')
       if (input.entryType === 'actual' && !document) throw new HttpError(400, '登记实际成本必须上传对账单或费用凭证')
@@ -108,13 +108,99 @@ export async function repo_createOtherCost(this: PostgresRicherBusinessRepositor
     })
   }
 
+export async function repo_createContractOtherCost(this: PostgresRicherBusinessRepository, contractId: string, input: CreateOtherCostInput, actor: RicherActor, document?: ContractEvidenceDocumentInput) {
+    return withTransaction(this.pool, async client => {
+      const ownerWhere = actor.role === 'sales' ? ' and coalesce(td.owner_auth_user_id, lc.owner_auth_user_id)=any($2::text[])' : ''
+      const params = actor.role === 'sales' ? [contractId, visibleOwnerAuthUserIds(actor)] : [contractId]
+      const contract = (await client.query<{
+        id: string; deal_id: string | null; status: LegalContract['status']; deal_status: TradeDeal['status'] | null; current_revision_id: string | null
+      }>(
+        `select lc.id,lc.deal_id,lc.status,td.status deal_status,
+          (select id from legal_contract_revisions where contract_id=lc.id and revision_number=lc.current_revision) current_revision_id
+         from legal_contracts lc left join trade_deals td on td.id=lc.deal_id where lc.id=$1${ownerWhere} for update of lc`,
+        params,
+      )).rows[0]
+      if (!contract) throw new HttpError(404, '法律合同不存在或无权访问')
+      if (contract.status === 'archived' || contract.status === 'terminated') throw new HttpError(409, '已归档或终止的合同不能追加费用')
+      if (contract.deal_status && contract.deal_status !== 'active') throw new HttpError(409, '已归档合同归组不能维护费用')
+      if (!(OTHER_COST_TYPES as readonly string[]).includes(input.costType)) throw new HttpError(400, '其他成本类型无效')
+      if (!['CNY', 'USD', 'HKD', 'EUR'].includes(input.currency)) throw new HttpError(400, '其他成本币种无效')
+      if (input.entryType !== 'estimate' && input.entryType !== 'actual') throw new HttpError(400, '其他成本金额类型无效')
+      if (input.entryType === 'actual' && !document) throw new HttpError(400, '登记实际成本必须上传对账单或费用凭证')
+      const label = required(input.label, '其他成本名称', 120)
+      const amount = dec(input.amount, '其他成本金额', false, 2).toString(2)
+      const occurredOn = validDate(input.occurredOn, '成本发生日期')
+      const periodStart = input.periodStart ? validDate(input.periodStart, '成本周期开始日期') : null
+      const periodEnd = input.periodEnd ? validDate(input.periodEnd, '成本周期结束日期') : null
+      if (periodStart && periodEnd && periodEnd < periodStart) throw new HttpError(400, '成本周期结束日期不能早于开始日期')
+      const expectedPaymentDate = input.expectedPaymentDate ? validDate(input.expectedPaymentDate, '预计付款日期') : null
+      const notes = input.notes?.trim() || ''
+      const key = required(input.idempotencyKey, 'Idempotency-Key', 200)
+      const fingerprint = requestFingerprint({ contractId, ...input, document: document ? { sha256: document.sha256, fileName: document.fileName } : null })
+      const replayId = await idempotencyReplay(client, `contract-other-cost:${contractId}`, key, actor, fingerprint)
+      if (replayId) return { otherCost: (await loadOtherCosts(client, actor, { id: replayId }))[0]!, replayed: true }
+      const itemId = randomUUID()
+      let evidenceDocumentId: string | null = null
+      if (document) {
+        if (contract.current_revision_id) {
+          evidenceDocumentId = await this.insertContractEvidence(client, contract.id, contract.current_revision_id, document, actor)
+        } else {
+          evidenceDocumentId = randomUUID()
+          await client.query('insert into documents(id,file_name,mime_type,byte_size,sha256,storage_key,owner_auth_user_id,root_document_id,version,is_current,document_kind,change_reason) values($1,$2,$3,$4,$5,$6,$7,$1,1,1,$8,\'\')', [evidenceDocumentId, required(document.fileName, '文件名', 255), document.mimeType, document.byteSize, document.sha256, document.storageKey, actor.authUserId, document.documentKind])
+          await client.query("insert into document_links(id,document_id,linked_type,linked_id) values($1,$2,'legal_contract',$3)", [randomUUID(), evidenceDocumentId, contract.id])
+          await audit(client, actor, 'document.created', 'document', evidenceDocumentId)
+        }
+      }
+      await client.query('insert into other_cost_items(id,deal_id,contract_id,contract_link_id,cost_type,label,currency,period_start,period_end,expected_payment_date,notes,created_by_auth_user_id) values($1,$2,$3,null,$4,$5,$6,$7,$8,$9,$10,$11)', [itemId, contract.deal_id, contract.id, input.costType, label, input.currency, periodStart, periodEnd, expectedPaymentDate, notes, actor.authUserId])
+      await client.query('insert into other_cost_entries(id,cost_item_id,entry_type,amount,occurred_on,evidence_document_id,notes,created_by_auth_user_id,idempotency_key) values($1,$2,$3,$4,$5,$6,$7,$8,$9)', [randomUUID(), itemId, input.entryType, amount, occurredOn, evidenceDocumentId, notes, actor.authUserId, key])
+      await recordIdempotency(client, `contract-other-cost:${contractId}`, key, actor, fingerprint, itemId)
+      await audit(client, actor, 'other_cost.created', 'other_cost', itemId)
+      return { otherCost: (await loadOtherCosts(client, actor, { id: itemId }))[0]!, replayed: false }
+    })
+  }
+
+export async function repo_assignLegalContractDeal(this: PostgresRicherBusinessRepository, id: string, dealId: string | null, actor: RicherActor) {
+    return withTransaction(this.pool, async client => {
+      const ownerWhere = actor.role === 'sales' ? ' and coalesce(td.owner_auth_user_id, lc.owner_auth_user_id)=any($2::text[])' : ''
+      const params = actor.role === 'sales' ? [id, visibleOwnerAuthUserIds(actor)] : [id]
+      const current = (await client.query<{ id: string; deal_id: string | null; status: LegalContract['status'] }>(
+        `select lc.id,lc.deal_id,lc.status from legal_contracts lc left join trade_deals td on td.id=lc.deal_id where lc.id=$1${ownerWhere} for update of lc`,
+        params,
+      )).rows[0]
+      if (!current) throw new HttpError(404, '法律合同不存在')
+      if (current.status === 'archived' || current.status === 'terminated') throw new HttpError(409, '已归档或终止的合同不能调整所属归组')
+      const nextDealId = dealId?.trim() || null
+      if (nextDealId === current.deal_id) return (await loadContracts(client, actor, id))[0]!
+      if (current.deal_id) {
+        const locked = await client.query(
+          `select 1 from contract_links where purchase_contract_id=$1 or sale_contract_id=$1
+           union all select 1 from executions where purchase_contract_id=$1 or sale_contract_id=$1
+           union all select 1 from settlement_periods where legal_contract_id=$1
+           limit 1`,
+          [id],
+        )
+        if (locked.rowCount) throw new HttpError(409, '该合同在原归组中已存在背靠背关系、订单或对账记录，不能变更所属归组')
+      }
+      if (nextDealId) {
+        const dealParams = actor.role === 'sales' ? [nextDealId, visibleOwnerAuthUserIds(actor)] : [nextDealId]
+        const targetDeal = (await client.query<{ id: string; status: TradeDeal['status'] }>(`select td.id,td.status from trade_deals td where td.id=$1${visibleSql(actor)} for update`, dealParams)).rows[0]
+        if (!targetDeal) throw new HttpError(404, '目标合同归组不存在或无权访问')
+        if (targetDeal.status !== 'active') throw new HttpError(409, '已归档合同归组不能接收合同')
+      }
+      await client.query('update legal_contracts set deal_id=$2,updated_at=now() where id=$1', [id, nextDealId])
+      await client.query('update other_cost_items set deal_id=$2,updated_at=now() where contract_id=$1', [id, nextDealId])
+      await audit(client, actor, 'legal_contract.deal_assigned', 'legal_contract', id)
+      return (await loadContracts(client, actor, id))[0]!
+    })
+  }
+
 export async function repo_createDealOtherCost(this: PostgresRicherBusinessRepository, dealId: string, input: CreateOtherCostInput, actor: RicherActor, document?: ContractEvidenceDocumentInput) {
     return withTransaction(this.pool, async client => {
       const dealParams = actor.role === 'sales' ? [dealId, visibleOwnerAuthUserIds(actor)] : [dealId]
       const deal = (await client.query<{ id: string; status: TradeDeal['status'] }>(`select td.id,td.status from trade_deals td where td.id=$1${visibleSql(actor)} for update`, dealParams)).rows[0]
       if (!deal) throw new HttpError(404, '业务项目不存在或无权访问')
       if (deal.status !== 'active') throw new HttpError(409, '已归档业务项目不能维护费用')
-      if (!['freight', 'warehousing', 'handling', 'customs', 'inspection', 'insurance', 'commission', 'other'].includes(input.costType)) throw new HttpError(400, '其他成本类型无效')
+      if (!(OTHER_COST_TYPES as readonly string[]).includes(input.costType)) throw new HttpError(400, '其他成本类型无效')
       if (!['CNY', 'USD', 'HKD', 'EUR'].includes(input.currency)) throw new HttpError(400, '其他成本币种无效')
       if (input.entryType !== 'estimate' && input.entryType !== 'actual') throw new HttpError(400, '其他成本金额类型无效')
       if (input.entryType === 'actual' && !document) throw new HttpError(400, '登记实际成本必须上传对账单或费用凭证')
@@ -171,6 +257,44 @@ export async function repo_reconcileOtherCost(this: PostgresRicherBusinessReposi
         await audit(client, actor, 'other_cost.reconciled', 'other_cost', id)
         return { otherCost: (await loadOtherCosts(client, actor, { id }))[0]!, replayed: false }
       }
+      if (visible.contractId) {
+        const ownerWhere = actor.role === 'sales' ? ' and coalesce(td.owner_auth_user_id, lc.owner_auth_user_id)=any($2::text[])' : ''
+        const contractParams = actor.role === 'sales' ? [visible.contractId, visibleOwnerAuthUserIds(actor)] : [visible.contractId]
+        const contract = (await client.query<{ id: string; status: LegalContract['status']; deal_status: TradeDeal['status'] | null; current_revision_id: string | null }>(
+          `select lc.id,lc.status,td.status deal_status,
+            (select id from legal_contract_revisions where contract_id=lc.id and revision_number=lc.current_revision) current_revision_id
+           from legal_contracts lc left join trade_deals td on td.id=lc.deal_id where lc.id=$1${ownerWhere} for update of lc`,
+          contractParams,
+        )).rows[0]
+        if (!contract) throw new HttpError(404, '其他成本不存在')
+        if (contract.status === 'archived' || contract.status === 'terminated') throw new HttpError(409, '已归档或终止的合同不能维护其他成本')
+        if (contract.deal_status && contract.deal_status !== 'active') throw new HttpError(409, '已归档合同归组不能维护其他成本')
+        await client.query('select id from other_cost_items where id=$1 for update', [id])
+        const actualAmount = dec(input.actualAmount, '实际成本金额', false, 2).toString(2)
+        const occurredOn = validDate(input.occurredOn, '实际成本发生日期')
+        const expectedPaymentDate = input.expectedPaymentDate ? validDate(input.expectedPaymentDate, '预计付款日期') : visible.expectedPaymentDate
+        const notes = input.notes?.trim() || ''
+        const key = required(input.idempotencyKey, 'Idempotency-Key', 200)
+        const fingerprint = requestFingerprint({ id, ...input, document: { sha256: document.sha256, fileName: document.fileName } })
+        const replayId = await idempotencyReplay(client, `other-cost-reconcile:${id}`, key, actor, fingerprint)
+        if (replayId) return { otherCost: (await loadOtherCosts(client, actor, { id: replayId }))[0]!, replayed: true }
+        const locked = (await loadOtherCosts(client, actor, { id }))[0]!
+        if (locked.entries.some(entry => entry.entryType === 'actual')) throw new HttpError(409, '该其他成本已登记实际金额')
+        if (contract.current_revision_id) {
+          evidenceDocumentId = await this.insertContractEvidence(client, contract.id, contract.current_revision_id, document, actor)
+        } else {
+          evidenceDocumentId = randomUUID()
+          await client.query('insert into documents(id,file_name,mime_type,byte_size,sha256,storage_key,owner_auth_user_id,root_document_id,version,is_current,document_kind,change_reason) values($1,$2,$3,$4,$5,$6,$7,$1,1,1,$8,\'\')', [evidenceDocumentId, required(document.fileName, '文件名', 255), document.mimeType, document.byteSize, document.sha256, document.storageKey, actor.authUserId, document.documentKind])
+          await client.query("insert into document_links(id,document_id,linked_type,linked_id) values($1,$2,'legal_contract',$3)", [randomUUID(), evidenceDocumentId, contract.id])
+          await audit(client, actor, 'document.created', 'document', evidenceDocumentId)
+        }
+        await client.query('insert into other_cost_entries(id,cost_item_id,entry_type,amount,occurred_on,evidence_document_id,notes,created_by_auth_user_id,idempotency_key) values($1,$2,\'actual\',$3,$4,$5,$6,$7,$8),($9,$2,\'offset\',$10,$4,$5,$11,$7,$8)', [randomUUID(), id, actualAmount, occurredOn, evidenceDocumentId, notes, actor.authUserId, key, randomUUID(), locked.estimatedAmount, '实际成本入账后冲抵预估'])
+        await client.query('update other_cost_items set expected_payment_date=$2,notes=case when $3=\'\' then notes else $3 end,updated_at=now() where id=$1', [id, expectedPaymentDate, notes])
+        await recordIdempotency(client, `other-cost-reconcile:${id}`, key, actor, fingerprint, id)
+        await audit(client, actor, 'other_cost.reconciled', 'other_cost', id)
+        return { otherCost: (await loadOtherCosts(client, actor, { id }))[0]!, replayed: false }
+      }
+      if (!visible.dealId) throw new HttpError(404, '其他成本不存在')
       const dealParams = actor.role === 'sales' ? [visible.dealId, visibleOwnerAuthUserIds(actor)] : [visible.dealId]
       const deal = (await client.query<{ status: TradeDeal['status'] }>(`select td.status from trade_deals td where td.id=$1${visibleSql(actor)} for update`, dealParams)).rows[0]
       if (!deal) throw new HttpError(404, '其他成本不存在')
@@ -722,7 +846,7 @@ export async function repo_deleteLegalContract(this: PostgresRicherBusinessRepos
         union all select 1 from settlement_periods where legal_contract_id=$1
         union all select 1 from contract_legal_events where contract_id=$1
         union all select 1 from contract_amount_items where contract_id=$1
-        union all select 1 from other_cost_items where contract_link_id=any($2::text[])
+        union all select 1 from other_cost_items where contract_id=$1 or contract_link_id=any($2::text[])
         limit 1
       `, [id, linkIds])
       if (evidence.rowCount) throw new HttpError(409, '合同已有订单、对账、其他成本或其他财务证据，不能删除；请改用归档')

@@ -15,7 +15,7 @@ import { richerApi, type Bootstrap, type LegalContract, type Product, type Other
 import { type Selection } from "../workflowTypes"
 import { notify } from "../toast"
 import { useDeleteResolution } from "../deleteContext"
-import { labelOfParty, labelOfProduct, formatAmount, downloadDocument, type ContractViewMode, type BusinessMapTab, type View, labelOfDeal, labelOfOwnEntity, errorMessage, dealProjectFilterOptions, hasCompleteCommercialTerms, formatBusinessDate, dealBusinessPath, formatQuantity } from "../workspaceModel";
+import { OTHER_COST_TYPE_LABELS, labelOfParty, labelOfProduct, formatAmount, downloadDocument, type ContractViewMode, type BusinessMapTab, type View, labelOfDeal, labelOfOwnEntity, errorMessage, dealProjectFilterOptions, hasCompleteCommercialTerms, formatBusinessDate, dealBusinessPath, formatQuantity } from "../workspaceModel";
 import { Status, Table, ContractClosureSummary } from "../components/WorkspacePrimitives";
 
 type ContractGroupBy = "none" | "customer" | "product" | "ownEntity" | "relationship";
@@ -81,7 +81,7 @@ function ContractPriceCalendar({ boot, selectedLinkId, onSelectLink, onOpen }: {
   }
   const costs = boot.otherCosts.filter((item) => item.contractLinkId === link?.id);
   const canManageCosts = boot.capabilities.manageContracts && deal?.status === "active";
-  const costTypeLabels: Record<OtherCostItem["costType"], string> = { freight: "运费", warehousing: "仓储费", handling: "装卸费", customs: "报关费", inspection: "检验费", insurance: "保险费", commission: "佣金", other: "其他成本" };
+  const costTypeLabels: Record<OtherCostItem["costType"], string> = OTHER_COST_TYPE_LABELS;
   if (!link || !purchase || !sale) return <EmptyState title="暂无价格时间轴" message="请先将一份采购合同与一份销售合同建立背靠背关系，再补齐执行价格区间。" />;
   return <div className="richer-price-calendar">
     <div className="richer-price-calendar__heading">
@@ -144,7 +144,7 @@ export function ContractsView({
   const [selectedLinkId, setSelectedLinkId] = useState(scopedLinks[0]?.id ?? "");
   const [query, setQuery] = useState(initialQuery);
   const [status, setStatus] = useState("all");
-  const [quickFilter, setQuickFilter] = useState<"all" | "draft" | "gaps" | "framework_unquoted" | "effective" | "archived">("all");
+  const [quickFilter, setQuickFilter] = useState<"all" | "ungrouped" | "draft" | "gaps" | "framework_unquoted" | "effective" | "archived">("all");
   const [direction, setDirection] = useState("all");
   const [projectFilter, setProjectFilter] = useState("all");
   const [groupBy, setGroupBy] = useState<ContractGroupBy>("none");
@@ -181,6 +181,7 @@ export function ContractsView({
   const rows = useMemo(() => scopedContracts.filter((row) => {
     const matchesQuick =
       quickFilter === "all" ? true
+      : quickFilter === "ungrouped" ? !row.dealId && row.status !== "archived" && row.status !== "terminated"
       : quickFilter === "draft" ? row.status === "draft"
       : quickFilter === "gaps" ? hasContractGaps(row)
       : quickFilter === "framework_unquoted" ? isFrameworkUnquoted(row)
@@ -252,6 +253,7 @@ export function ContractsView({
     ]), [collapsedGroups, groupBy, groups, rows]);
   const quickFilterCounts = useMemo(() => ({
     all: scopedContracts.length,
+    ungrouped: scopedContracts.filter((row) => !row.dealId && row.status !== "archived" && row.status !== "terminated").length,
     draft: scopedContracts.filter((row) => row.status === "draft").length,
     gaps: scopedContracts.filter((row) => hasContractGaps(row)).length,
     framework_unquoted: scopedContracts.filter((row) => isFrameworkUnquoted(row)).length,
@@ -306,7 +308,7 @@ export function ContractsView({
   const actionMenuContract = actionMenu?.contract ?? null;
   const actionMenuEntryStatus = actionMenuContract?.entryStatus ?? (actionMenuContract?.status === "draft" ? "draft" : "completed");
   const actionMenuDeal = actionMenuContract ? boot.deals.find((deal) => deal.id === actionMenuContract.dealId) : undefined;
-  const lifecycleLocked = actionMenuDeal?.status !== "active";
+  const lifecycleLocked = Boolean(actionMenuDeal && actionMenuDeal.status !== "active");
   const actionMenuCanDelete = actionMenuContract ? ["draft", "effective", "archived"].includes(actionMenuContract.status) : false;
   const actionMenuMainDocument = actionMenuContract ? boot.documents.find((item) => item.linkedType === "legal_contract" && item.linkedId === actionMenuContract.id && item.documentKind === "main_contract" && item.isCurrent) : undefined;
   const actionMenuLinks = actionMenuContract ? scopedLinks.filter((link) => link.purchaseContractId === actionMenuContract.id || link.saleContractId === actionMenuContract.id) : [];
@@ -331,6 +333,8 @@ export function ContractsView({
       </div>
       <div className="richer-contract-row-menu__actions">
         <Button role="menuitem" variant="secondary" onClick={() => { closeActionMenu(false); onOpen({ kind: "contractDetails", contract: actionMenuContract }); }}>查看合同详情</Button>
+        {!lifecycleLocked && boot.capabilities.manageContracts && actionMenuContract.status !== "archived" && actionMenuContract.status !== "terminated" ? <Button role="menuitem" variant="secondary" onClick={() => { const contract = actionMenuContract; closeActionMenu(false); onOpen({ kind: "contractGroupAssign", contract }); }}>归组 / 调整合同组</Button> : null}
+        {!lifecycleLocked && boot.capabilities.manageContracts && actionMenuContract.status !== "archived" && actionMenuContract.status !== "terminated" ? <Button role="menuitem" variant="secondary" onClick={() => { const contract = actionMenuContract; closeActionMenu(false); onOpen({ kind: "otherCost", contract }); }}>记一笔合同费用</Button> : null}
         {!lifecycleLocked && boot.capabilities.manageContracts && actionMenuContract.status !== "archived" && actionMenuContract.status !== "terminated" ? <Button role="menuitem" variant="secondary" onClick={() => { const contract = actionMenuContract; closeActionMenu(false); onOpen({ kind: "contractLines", contract }); }}>录报价 / 调价</Button> : null}
         {!lifecycleLocked && boot.capabilities.manageContracts ? <Button role="menuitem" variant="secondary" onClick={() => { const contract = actionMenuContract; closeActionMenu(false); onOpen({ kind: "contractLink", contract }); }}>建立背靠背关系</Button> : null}
         {!lifecycleLocked && boot.capabilities.manageContracts && actionMenuContract.status !== "archived" && actionMenuContract.status !== "terminated" ? <Button role="menuitem" variant="secondary" onClick={() => { const contract = actionMenuContract; closeActionMenu(false); onOpen({ kind: "contractRevision", contract }); }}>{actionMenuEntryStatus === "draft" ? "编辑合同草稿" : "编辑正式合同"}</Button> : null}
@@ -439,6 +443,7 @@ export function ContractsView({
           <div className="richer-dimension-tabs" role="tablist" aria-label="合同快捷筛选" style={{ marginBottom: 12 }}>
             {([
               ["all", `全部（${quickFilterCounts.all}）`],
+              ["ungrouped", `未归组（${quickFilterCounts.ungrouped}）`],
               ["draft", `待核对（${quickFilterCounts.draft}）`],
               ["gaps", `有缺口（${quickFilterCounts.gaps}）`],
               ["framework_unquoted", `框架待补报价（${quickFilterCounts.framework_unquoted}）`],

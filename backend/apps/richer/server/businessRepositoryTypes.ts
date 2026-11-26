@@ -54,6 +54,8 @@ export type CreateProductInput = { name: string; categoryId: string; specificati
 export type UpdateProductInput = CreateProductInput & { status: Product['status'] }
 export type CreateTradeDealInput = {
   name?: string
+  tradeType?: string | null
+  contractIds?: string[]
   productId?: string
   businessPortfolioId?: string
   customerGroupId?: string
@@ -62,7 +64,17 @@ export type CreateTradeDealInput = {
   /** Server-resolved Folio evidence; public request parsers never accept it. */
   folioReferences?: FolioReferenceSnapshot[]
 }
-export type UpdateTradeDealInput = { name?: string; businessPortfolioId?: string; customerGroupId?: string; customerPartyId?: string; productId?: string; ownerAuthUserId?: string; folioReferences?: FolioReferenceSnapshot[] }
+export type UpdateTradeDealInput = {
+  name?: string
+  tradeType?: string | null
+  contractIds?: string[]
+  businessPortfolioId?: string
+  customerGroupId?: string
+  customerPartyId?: string
+  productId?: string
+  ownerAuthUserId?: string
+  folioReferences?: FolioReferenceSnapshot[]
+}
 export type ContractLineInput = {
   id?: string
   productId: string
@@ -231,10 +243,12 @@ export interface RicherBusinessRepository {
   listContractLinks(actor: RicherActor, dealId?: string): Promise<ContractLink[]>
   createContractLink(input: CreateContractLinkInput, actor: RicherActor): Promise<ContractLink>
   deleteContractLink(id: string, actor: RicherActor): Promise<void>
-  listOtherCosts(actor: RicherActor, filters?: { dealId?: string; contractLinkId?: string }): Promise<OtherCostItem[]>
+  listOtherCosts(actor: RicherActor, filters?: { dealId?: string; contractId?: string; contractLinkId?: string }): Promise<OtherCostItem[]>
   createOtherCost(contractLinkId: string, input: CreateOtherCostInput, actor: RicherActor, document?: ContractEvidenceDocumentInput): Promise<OtherCostWriteResult>
   createDealOtherCost(dealId: string, input: CreateOtherCostInput, actor: RicherActor, document?: ContractEvidenceDocumentInput): Promise<OtherCostWriteResult>
+  createContractOtherCost(contractId: string, input: CreateOtherCostInput, actor: RicherActor, document?: ContractEvidenceDocumentInput): Promise<OtherCostWriteResult>
   reconcileOtherCost(id: string, input: ReconcileOtherCostInput, actor: RicherActor, document: ContractEvidenceDocumentInput): Promise<OtherCostWriteResult>
+  assignLegalContractDeal(id: string, dealId: string | null, actor: RicherActor): Promise<LegalContract>
   createLegalContract(input: CreateLegalContractInput, actor: RicherActor): Promise<LegalContract>
   updateDraftLegalContract(id: string, input: UpdateDraftLegalContractInput, actor: RicherActor): Promise<LegalContract>
   reviseLegalContract(id: string, input: ReviseLegalContractInput, actor: RicherActor, document?: ContractMainDocumentInput): Promise<LegalContract>

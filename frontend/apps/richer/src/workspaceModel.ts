@@ -5,6 +5,7 @@ import { notify } from "./toast";
 export type View =
   | "entry"
   | "analysis"
+  | "finance"
   | "business"
   | "globalLedger"
   | "folioGroups"
@@ -14,6 +15,20 @@ export type View =
   | "folioContracts"
   | "access"
   | "settings";
+
+export const TRADE_TYPE_PRESETS = ["内贸", "进口", "出口", "转口"] as const;
+
+export const OTHER_COST_TYPE_LABELS: Record<import("./api").OtherCostType, string> = {
+  freight: "运费",
+  warehousing: "仓储费",
+  sample: "样品费",
+  handling: "装卸费",
+  customs: "报关费",
+  inspection: "检验费",
+  insurance: "保险费",
+  commission: "佣金",
+  other: "其他费用",
+};
 
 export const FOLIO_CATALOG_VIEWS = new Set<View>([
   "folioGroups",

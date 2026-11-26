@@ -37,6 +37,7 @@ export type ModalKind =
   | "legalContract"
   | "contractRevision"
   | "contractLines"
+  | "contractGroupAssign"
   | "contractLink"
   | "contractFile"
   | "executionBasis"
@@ -72,6 +73,7 @@ export type Selection = {
   category?: Category;
   product?: Product;
   contract?: LegalContract;
+  initialContractIds?: string[];
   requireExecutableCounterpart?: boolean;
   executionBasis?: ExecutionBasis;
   contractLink?: ContractLink;

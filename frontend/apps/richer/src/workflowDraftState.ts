@@ -28,6 +28,7 @@ export function workflowDraftFields(input: {
   selection: Selection
   form: Record<string, string>
   productIds: string[]
+  selectedGroupContractIds?: string[]
   contractLines?: Array<Record<string, string>>
   confirmedAmounts?: Record<string, string>
   selectedExecutionIds: string[]
@@ -59,8 +60,10 @@ export function workflowDraftFields(input: {
     validFrom: input.form.start,
     validTo: input.form.end,
     label: input.form.name,
+    tradeType: input.form.tradeType === '__custom__' ? (input.form.tradeTypeCustom?.trim() ?? '') : (input.form.tradeType?.trim() ?? ''),
+    ...(input.selectedGroupContractIds ? { contractIds: input.selectedGroupContractIds } : {}),
     actualAmount: input.form.amount,
-    contractId: input.selection.contract?.id ?? input.form.settlementContractId,
+    contractId: input.selection.contract?.id ?? (input.form.settlementContractId || undefined),
     contractLinkId: input.selection.contractLink?.id ?? input.selection.otherCost?.contractLinkId ?? undefined,
     dealId: input.selection.deal?.id ?? input.selection.contract?.dealId ?? input.selection.contractLink?.dealId ?? input.selection.otherCost?.dealId ?? input.form.dealId,
     folioContractId: input.form.folioContractId || undefined,
@@ -131,7 +134,7 @@ export function selectionFromInputDraft(draft: InputDraft, boot: Bootstrap): Sel
   const period = kind === 'confirm' ? boot.settlementPeriods.find(row => row.id === draft.targetId) : linkedPeriod
   const otherCost = kind === 'otherCostReconcile' ? boot.otherCosts.find(row => row.id === draft.targetId) : undefined
   const contractLink = boot.contractLinks.find(row => row.id === string('contractLinkId'))
-  if ((kind === 'contractRevision' || kind === 'executionBasis' || kind === 'contractFile') && !contract || kind === 'confirm' && !period || kind === 'otherCostReconcile' && !otherCost || kind === 'otherCost' && !contractLink && !deal || kind === 'document' && linkedType === 'settlement_period' && !period || kind === 'document' && linkedType === 'legal_contract' && !contract) throw new ApiError('草稿对应的业务依据已不可用，请刷新后核对。', 409)
+  if ((kind === 'contractRevision' || kind === 'executionBasis' || kind === 'contractFile') && !contract || kind === 'confirm' && !period || kind === 'otherCostReconcile' && !otherCost || kind === 'otherCost' && !contractLink && !deal && !contract || kind === 'document' && linkedType === 'settlement_period' && !period || kind === 'document' && linkedType === 'legal_contract' && !contract) throw new ApiError('草稿对应的业务依据已不可用，请刷新后核对。', 409)
   const document = (kind === 'contractFile' || kind === 'contractRevision') && string('replacesDocumentId') ? boot.documents.find(row => row.id === string('replacesDocumentId')) : undefined
   return {
     kind, deal: (string("contractDealMode") === "existing" || string("contractDealMode") === "new" ? undefined : deal) ?? (linkedType === 'trade_deal' ? boot.deals.find(row => row.id === linkedId) : undefined), contract, period, otherCost, contractLink, document,

@@ -46,9 +46,10 @@ export function normalizedReportingFilters(filters: ReportingFilters = {}) {
   const dealId = filters.dealId?.trim() || undefined
   const customerPartyId = filters.customerPartyId?.trim() || undefined
   const productId = filters.productId?.trim() || undefined
+  const tradeType = filters.tradeType?.trim() || undefined
   const month = filters.month?.trim() || undefined
   if (month && !/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new HttpError(400, 'month 必须是 YYYY-MM')
-  return { customerGroupId, businessPortfolioId, dealId, customerPartyId, productId, month }
+  return { customerGroupId, businessPortfolioId, dealId, customerPartyId, productId, tradeType, month }
 }
 
 

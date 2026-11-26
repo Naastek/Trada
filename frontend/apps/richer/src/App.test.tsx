@@ -99,14 +99,14 @@ describe('Richer management accounting workspace', () => {
     expect(window.location.search).toContain('view=folioCounterparties')
   })
 
-  it('opens a project from 业务项目 list and displays its overview metrics and tabs', async () => {
+  it('opens a project from 合同归组 list and displays its overview metrics and tabs', async () => {
     window.history.replaceState({}, '', '/trada/richer/?view=business&source=acceptance#scope')
     mockApi(); render(<App />)
-    const table = await screen.findByRole('table', { name: '业务项目列表' })
+    const table = await screen.findByRole('table', { name: '合同归组列表' })
     expect(within(table).getByText('华南现货')).toBeInTheDocument()
     fireEvent.click(within(table).getByRole('button', { name: '华南现货' }))
     expect(await screen.findByRole('heading', { name: '广州往来集团 · 华南现货', level: 2 })).toBeInTheDocument()
-    expect(screen.getByText('项目经营测算')).toBeInTheDocument()
+    expect(screen.getByText('归组经营测算')).toBeInTheDocument()
     expect(screen.getByText('¥2,800.00')).toBeInTheDocument()
     expect(window.location.search).toContain('deal=d-1')
     expect(window.location.hash).toBe('#scope')
@@ -146,7 +146,7 @@ describe('Richer management accounting workspace', () => {
     const contractWithFolio = { ...effectivePurchaseContract, folioCode: 'FC-000004' }
     mockApi({ [`${API}/legal-contracts`]: { legalContracts: [contractWithFolio] } })
     render(<App />)
-    await screen.findByText('合同资金与利润摘要')
+    await screen.findByText('经营透视摘要')
     openGlobalLedger()
     const table = await screen.findByRole('table', { name: '合同管理' })
     fireEvent.click(within(table).getByRole('button', { name: 'PO-001' }))
@@ -157,15 +157,16 @@ describe('Richer management accounting workspace', () => {
     expect(await screen.findByRole('dialog', { name: '录报价 / 调价' })).toBeInTheDocument()
   })
 
-  it('consolidates the side navigation into 4 core menus under 核心业务', async () => {
+  it('consolidates the side navigation into 经营与财务 and 合同与业务 groups', async () => {
     mockApi()
     render(<App />)
-    await screen.findByText('合同资金与利润摘要')
+    await screen.findByText('经营透视摘要')
     const nav = screen.getByRole('navigation', { name: 'Richer 主导航' })
+    expect(within(nav).getByRole('button', { name: '经营透视' })).toBeInTheDocument()
+    expect(within(nav).getByRole('button', { name: '收付款提醒' })).toBeInTheDocument()
     expect(within(nav).getByRole('button', { name: '合同录入' })).toBeInTheDocument()
-    expect(within(nav).getByRole('button', { name: '资金与利润' })).toBeInTheDocument()
+    expect(within(nav).getByRole('button', { name: '合同归组' })).toBeInTheDocument()
     expect(within(nav).getByRole('button', { name: '合同管理' })).toBeInTheDocument()
-    expect(within(nav).getByRole('button', { name: '业务项目' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '待办' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '对账单' })).not.toBeInTheDocument()
   })
@@ -450,7 +451,7 @@ describe('Richer management accounting workspace', () => {
     })
     render(<App />)
 
-    await screen.findByText('合同资金与利润摘要')
+    await screen.findByText('经营透视摘要')
     openGlobalLedger()
     openContractActions(legalContract.contractNumber)
     expect(screen.queryByRole('menuitem', { name: '更新正式合同文件' })).not.toBeInTheDocument()
