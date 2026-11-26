@@ -230,7 +230,7 @@ export function FeishuSettingsDialog({ open, onClose, request, navigate, canCont
             const modules=[...new Set(connections.map(connection=>connection.module==='seal'?'用印归档':'费用报销'))]
             return <div key={tenant} className="trada-section__header feishu-identity-row" aria-label={organizationName}>
               <div className="trada-section__heading feishu-identity-row__body"><strong>{organizationName}</strong>{tenant===targetTenant?<span className="muted">当前选择的组织</span>:null}<span>{statusText}</span>{modules.length?<span className="muted">用于：{modules.join('、')}</span>:null}{identity?.status!=='active'&&!source?<p className="muted">{reason}</p>:null}</div>
-              <div className="trada-section__actions">{identity?.status==='active'?<IdentityActions name={organizationName} disabled={busy} onReconnect={source?()=>void bind(source,identity):undefined} reconnectLabel={verifyOnly?'验证我的飞书身份':'重新连接飞书账号'} onRevoke={()=>void revoke(identity)}/>:source?<Button disabled={busy} onClick={()=>void bind(source,identity)}>{verifyOnly?'验证我的飞书身份':identity?'重新绑定飞书账号':'绑定飞书账号'}</Button>:null}</div>
+              <div className="trada-section__actions">{identity?.status==='active'?<IdentityActions name={organizationName} disabled={busy} onReconnect={source?()=>void bind(source,identity):undefined} reconnectLabel={verifyOnly?'验证我的飞书身份':'重新连接飞书账号'} onRevoke={()=>void revoke(identity)}/>:source?<Button disabled={busy} loading={busy} onClick={()=>void bind(source,identity)}>{verifyOnly?'验证我的飞书身份':identity?'重新绑定飞书账号':'绑定飞书账号'}</Button>:null}</div>
             </div>
           })}
           {!tenants.length?<EmptyState message="暂无可绑定的飞书组织，请联系管理员核实应用连接。"/>:null}
@@ -238,14 +238,14 @@ export function FeishuSettingsDialog({ open, onClose, request, navigate, canCont
           <p className="muted">当前按应用分别绑定飞书账号。</p>
           {capabilities.map(connection=><div key={capabilityKey(connection.module,connection.connectionId)} className="trada-section__header">
             <div className="trada-section__heading"><strong>{connection.name}</strong><p className="muted">{connection.module==='seal'?'Seal':'Expenses'} 独立绑定</p>{!connection.selfBindAllowed?<p className="muted">{connection.reason==='admin_managed'?'该连接由管理员配置，不能自行绑定。':connection.reason==='missing_permissions'?'当前账号缺少绑定权限，请联系管理员。':'该连接目前不可自行绑定。'}</p>:null}</div>
-            {connection.selfBindAllowed?<div className="trada-section__actions"><Button disabled={busy} onClick={()=>void bind(connection)}>连接飞书账号</Button></div>:null}
+            {connection.selfBindAllowed?<div className="trada-section__actions"><Button disabled={busy} loading={busy} onClick={()=>void bind(connection)}>连接飞书账号</Button></div>:null}
           </div>)}
           {!capabilities.length?<EmptyState message="暂无可绑定的飞书连接，请联系管理员核实应用设置。"/>:null}
         </IdentityContainer>}
         {legacyConnections.length?<CollapsiblePanel title="原有飞书连接" hint={`${legacyConnections.length} 个连接`} defaultOpen={legacyConnections.some(connection=>connection.connectionId===request?.connectionId&&(!request.module||request.module===connection.module))}>
           {legacyConnections.map(connection=><div key={capabilityKey(connection.module,connection.connectionId)} className="trada-section__header">
             <div className="trada-section__heading"><strong>{connection.name}</strong><p className="muted">{connection.module==='seal'?'用印审批':'报销审批'}</p>{!connection.selfBindAllowed?<p className="muted">{connection.reason==='admin_managed'?'该连接由管理员配置，不能自行绑定。':connection.reason==='missing_permissions'?'当前账号缺少绑定权限，请联系管理员。':'该连接目前不可自行绑定。'}</p>:null}</div>
-            {connection.selfBindAllowed?<div className="trada-section__actions"><Button disabled={busy} onClick={()=>void bind(connection)}>连接飞书账号</Button></div>:null}
+            {connection.selfBindAllowed?<div className="trada-section__actions"><Button disabled={busy} loading={busy} onClick={()=>void bind(connection)}>连接飞书账号</Button></div>:null}
           </div>)}
         </CollapsiblePanel>:null}
         {mutationError?<ErrorState message={mutationError}/>:null}

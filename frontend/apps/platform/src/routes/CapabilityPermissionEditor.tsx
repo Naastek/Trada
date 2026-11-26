@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Checkbox } from '@trada/ui/checkbox'
 import { Button } from '@trada/ui/controls'
+import { Field } from '@trada/ui/form'
 import { ErrorState, LoadingState, SuccessState } from '@trada/ui/states'
 import { requestErrorMessage, getCapabilities, setCapabilities, type AccountWithGrants, type CapabilityApp, type CapabilityResponse } from '../api'
 
@@ -90,7 +91,7 @@ export function CapabilityPermissionEditor({ account, app, label, active, onChan
         </Checkbox>)}
       </fieldset>)}</div>
       <div className="permission-save-row">
-        <input className="passauth-text-input" aria-label={`输入 ${account.username} 确认${label}`} placeholder={`输入 ${account.username} 确认`} value={confirmation} disabled={locked || busy || pending} onChange={event => setConfirmation(event.target.value)} />
+        <Field label={`输入 ${account.username} 确认${label}`} placeholder={`输入 ${account.username} 确认`} value={confirmation} disabled={locked || busy || pending} onChange={setConfirmation} />
         <Button disabled={locked || busy || pending || !dirty || confirmation !== account.username} onClick={() => void save()}>保存{label}权限</Button>
         {dirty ? <Button disabled={busy || pending} onClick={discard}>放弃此 App 修改</Button> : null}
       </div>

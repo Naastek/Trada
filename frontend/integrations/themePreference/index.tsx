@@ -41,19 +41,19 @@ export function AccountThemeProvider({ authUserId, preview = false, toastEventNa
   // The theme menu may have closed before an asynchronous failure arrives.
   // Reuse the App's existing ToastProvider and keep the menu error for retry.
   useEffect(() => {
-    if (state.error && authUserId && !isPreview && !state.revoked) toast?.(state.error, 'error')
-  }, [authUserId, isPreview, state.error, state.revoked, toast])
+    if (state.error && !state.silentError && authUserId && !isPreview && !state.revoked) toast?.(state.error, 'error')
+  }, [authUserId, isPreview, state.error, state.revoked, state.silentError, toast])
 
   useEffect(() => {
     if (!authUserId || isPreview) return
     const cacheKey = `${THEME_CACHE_PREFIX}${authUserId}`
     const onStorage = (event: StorageEvent) => {
       if (event.key === SESSION_REVOKED_STORAGE_KEY && event.newValue !== null) { controller.revoke(false); return }
-      if (event.key === cacheKey) void controller.refresh()
+      if (event.key === cacheKey) void controller.refresh(false, false, false, true)
     }
     const onRevoked = () => controller.revoke(false)
-    const onFocus = () => { void controller.refresh() }
-    const onPageShow = (event: PageTransitionEvent) => { if (event.persisted) void controller.refresh() }
+    const onFocus = () => { void controller.refresh(false, false, false, true) }
+    const onPageShow = (event: PageTransitionEvent) => { if (event.persisted) void controller.refresh(false, false, false, true) }
     window.addEventListener('storage', onStorage)
     window.addEventListener(SESSION_REVOKED_EVENT, onRevoked)
     window.addEventListener('focus', onFocus)

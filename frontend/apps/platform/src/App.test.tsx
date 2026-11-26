@@ -627,7 +627,8 @@ describe('PassAuth UI', () => {
     formDeskEnabled = false
     deferLaunchVerification = true
     await user.click(screen.getByRole('button', { name: /打开软件/i }))
-    expect(screen.getByRole('button', { name: /^正在确认$/i })).toBeDisabled()
+    expect(screen.getByRole('button', { name: /^正在确认$/i })).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.getByRole('button', { name: /^正在确认$/i })).toHaveAttribute('aria-busy', 'true')
     expect(formDeskRadio).toBeDisabled()
     expect(formDeskRadio).toHaveAttribute('aria-disabled', 'true')
     expect(formDeskRadio).toHaveAttribute('tabindex', '-1')

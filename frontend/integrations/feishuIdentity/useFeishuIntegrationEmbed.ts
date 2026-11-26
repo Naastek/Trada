@@ -9,8 +9,8 @@ export function useFeishuIntegrationEmbed({ enabled, sessionExpired, sessionExpi
 }) {
   useEffect(() => {
     if (!enabled) return
-    const leave = (event: Event) => (event as FeishuEmbedLeaveRequest).detail.respond(prepareLeave?.() ?? Promise.resolve(!document.querySelector('[role="dialog"]')))
-    const unload = (event: BeforeUnloadEvent) => { if (document.querySelector('[role="dialog"]')) { event.preventDefault(); event.returnValue = '' } }
+    const leave = (event: Event) => (event as FeishuEmbedLeaveRequest).detail.respond(prepareLeave?.() ?? Promise.resolve(!document.querySelector('[role="dialog"][aria-modal="true"]')))
+    const unload = (event: BeforeUnloadEvent) => { if (document.querySelector('[role="dialog"][aria-modal="true"]')) { event.preventDefault(); event.returnValue = '' } }
     window.addEventListener(FEISHU_EMBED_LEAVE_EVENT, leave)
     window.addEventListener('beforeunload', unload)
     return () => { window.removeEventListener(FEISHU_EMBED_LEAVE_EVENT, leave); window.removeEventListener('beforeunload', unload) }

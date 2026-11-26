@@ -28,6 +28,7 @@ export type ThemePreferenceState = {
   uncertain: boolean
   revisionKnown: boolean
   error: string | null
+  silentError?: boolean
   revoked: boolean
   notifyRevocation: boolean
   localOnlyRevocation: boolean
@@ -110,12 +111,13 @@ export function createThemePreferenceController(options: ThemePreferenceOptions)
     : options.storage
   const listeners = new Set<() => void>()
   const cacheAllowed = Boolean(authUserId) && !preview
-  let state: ThemePreferenceState = { theme: DEFAULT_THEME, ready: preview, saving: false, uncertain: false, revisionKnown: false, error: null, revoked: false, notifyRevocation: false, localOnlyRevocation: false }
+  const initialCached = cacheAllowed && authUserId ? readCachedTheme(storage, authUserId) : null
+  let state: ThemePreferenceState = { theme: initialCached ?? DEFAULT_THEME, ready: preview || initialCached !== null, saving: false, uncertain: false, revisionKnown: false, error: null, silentError: false, revoked: false, notifyRevocation: false, localOnlyRevocation: false }
   let active = false
   let epoch = 0
   let readSequence = 0
   let mutationSequence = 0
-  let confirmed: ThemeId = DEFAULT_THEME
+  let confirmed: ThemeId = initialCached ?? DEFAULT_THEME
   let confirmedRevision: number | null = null
   let queued: { theme: ThemeId; sequence: number } | null = null
   let inFlight = false
@@ -143,7 +145,7 @@ export function createThemePreferenceController(options: ThemePreferenceOptions)
     publish({ theme: DEFAULT_THEME, ready: true, saving: false, uncertain: false, revisionKnown: false, error: null, revoked: true, notifyRevocation: notify, localOnlyRevocation: localOnly })
     if (notify) onRevoked?.(localOnly)
   }
-  async function refresh(initial = false, reconcileUnknown = false, conflict = false) {
+  async function refresh(initial = false, reconcileUnknown = false, conflict = false, background = false) {
     if (!active || !cacheAllowed || !authUserId || state.revoked) return
     if (state.uncertain && !reconcileUnknown) return
     if (inFlight || queued) { refreshAfterWrite = true; return }
@@ -161,20 +163,21 @@ export function createThemePreferenceController(options: ThemePreferenceOptions)
       writeCachedTheme(storage, authUserId, result.theme)
       publish({ theme: result.theme, ready: true, saving: false, uncertain: false, revisionKnown: true,
         error: conflict ? '主题已在其他位置更新，已读取最新设置。' : null,
+        silentError: false,
         revoked: false, notifyRevocation: false, localOnlyRevocation: false })
     } catch (error) {
       if (!current(requestEpoch) || controller.signal.aborted) return
       if (error instanceof ThemeRequestError && error.status === 401) { revoke(true, error.code === 'SESSION_IDENTITY_CHANGED'); return }
       if (sequence !== readSequence) return
       if (state.uncertain) {
-        publish({ ...state, error: conflict ? '主题已在其他位置更新，重新读取失败，请重试。' : '保存结果暂时无法确认，重新读取失败，请重试。' })
+        publish({ ...state, error: conflict ? '主题已在其他位置更新，重新读取失败，请重试。' : '保存结果暂时无法确认，重新读取失败，请重试。', silentError: false })
         return
       }
       if (selectionAtStart !== mutationSequence) return
       const fallback = initial ? readCachedTheme(storage, authUserId) ?? DEFAULT_THEME : state.theme
       confirmed = fallback
       publish({ ...state, theme: fallback, ready: true, revisionKnown: confirmedRevision !== null,
-        error: '主题偏好读取失败，当前使用上次设置或默认主题。请重试。' })
+        error: '主题偏好读取失败，当前使用上次设置或默认主题。请重试。', silentError: background })
     } finally {
       if (readAbort === controller) readAbort = null
     }

@@ -18,7 +18,7 @@ import { MODULE_KEYS, type ModuleKey } from '@trada/shared/moduleAccess'
 import { Checkbox } from '@trada/ui/checkbox'
 import { Button } from '@trada/ui/controls'
 import { DynamicSummary, type DynamicSummaryItem } from '@trada/ui/dynamicSummary'
-import { SearchField, SelectField } from '@trada/ui/form'
+import { Field, SearchField, SelectField } from '@trada/ui/form'
 import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
 import { HelpTip, Modal, ModalActions, Page, Panel, useConfirmDialog } from '@trada/ui/surfaces'
 import {
@@ -195,26 +195,20 @@ function RoleTemplateEditorModal({ open, editingTemplate, onClose, onSaved }: Ro
         <p className="summary-copy">
           将岗位模板分配给普通账号时，系统会自动开通勾选的软件并同步对应软件内角色；之后仍可在「用户与权限」按人微调。平台管理员不受普通岗位降级。
         </p>
-        <label className="passauth-field">
-          岗位名称
-          <input
-            className="passauth-text-input"
-            maxLength={60}
-            placeholder="例如：销售主管、外贸业务员、财务专员"
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-          />
-        </label>
-        <label className="passauth-field">
-          岗位说明（可选）
-          <input
-            className="passauth-text-input"
-            maxLength={200}
-            placeholder="说明该岗位的职责范围与默认软件组合"
-            value={description}
-            onChange={(event) => setDescription(event.target.value)}
-          />
-        </label>
+        <Field
+          label="岗位名称"
+          maxLength={60}
+          placeholder="例如：销售主管、外贸业务员、财务专员"
+          value={name}
+          onChange={setName}
+        />
+        <Field
+          label="岗位说明（可选）"
+          maxLength={200}
+          placeholder="说明该岗位的职责范围与默认软件组合"
+          value={description}
+          onChange={setDescription}
+        />
 
         <div>
           <div className="panel-title-row" style={{ marginBottom: 8 }}>

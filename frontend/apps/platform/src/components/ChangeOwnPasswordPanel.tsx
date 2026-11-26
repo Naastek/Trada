@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { Button } from '@trada/ui/controls'
+import { Field } from '@trada/ui/form'
 import { evaluatePassword } from '@trada/shared/passwordPolicy'
 
 import { requestErrorMessage, changeOwnPassword } from '../api'
@@ -55,30 +56,24 @@ export function ChangeOwnPasswordPanel({
         {username ? (
           <input autoComplete="username" hidden name="username" readOnly type="text" value={username} />
         ) : null}
-        <label className="passauth-field">
-          当前密码
-          <input
-            className="passauth-text-input"
-            autoComplete="current-password"
-            id="own-current-password"
-            name="currentPassword"
-            type="password"
-            value={currentPassword}
-            onChange={(event) => setCurrentPassword(event.target.value)}
-          />
-        </label>
-        <label className="passauth-field">
-          新密码
-          <input
-            className="passauth-text-input"
-            autoComplete="new-password"
-            id="own-new-password"
-            name="newPassword"
-            type="password"
-            value={newPassword}
-            onChange={(event) => setNewPassword(event.target.value)}
-          />
-        </label>
+        <Field
+          label="当前密码"
+          autoComplete="current-password"
+          id="own-current-password"
+          name="currentPassword"
+          type="password"
+          value={currentPassword}
+          onChange={setCurrentPassword}
+        />
+        <Field
+          label="新密码"
+          autoComplete="new-password"
+          id="own-new-password"
+          name="newPassword"
+          type="password"
+          value={newPassword}
+          onChange={setNewPassword}
+        />
         <PasswordStrength password={newPassword} />
         <Button disabled={!canSubmit} type="submit">
           修改密码

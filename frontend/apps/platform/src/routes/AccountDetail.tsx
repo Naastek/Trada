@@ -5,7 +5,8 @@ import { evaluatePassword } from "@trada/shared/passwordPolicy"
 import type { ModuleKey } from "@trada/shared/moduleAccess"
 import { Button } from "@trada/ui/controls"
 import { Checkbox } from "@trada/ui/checkbox"
-import { SelectField } from "@trada/ui/form"
+import { Field, SelectField } from "@trada/ui/form"
+import { StatusBadge } from "@trada/ui/states"
 import { Modal, ModalActions } from "@trada/ui/surfaces"
 import type { AccountStatus, AccountType, AccountWithGrants, BusinessPermissions } from "../api"
 import { PasswordStrength } from "../components/PasswordStrength"
@@ -404,9 +405,9 @@ export function AccountDetailPanel({
               <div>
                 <dt>状态</dt>
                 <dd>
-                  <span className={`status-pill status-${activeAccount.status}`}>
+                  <StatusBadge tone={activeAccount.status === 'active' ? 'ok' : 'neutral'} indicator="dot">
                     {accountStatusLabel(activeAccount.status)}
-                  </span>
+                  </StatusBadge>
                 </dd>
               </div>
               <div>
@@ -422,27 +423,21 @@ export function AccountDetailPanel({
             </dl>
 
             <div className="shared-profile-grid">
-              <label className="passauth-field">
-                显示名
-                <input
-                  className="passauth-text-input"
-                  value={draftDisplayName}
-                  onChange={(event) => setDraftDisplayName(event.target.value)}
-                />
-              </label>
+              <Field
+                label="显示名"
+                value={draftDisplayName}
+                onChange={setDraftDisplayName}
+              />
               <SelectField ariaLabel="账号类型" label="账号类型" options={[{ value: 'standard', label: '普通账号' }, { value: 'platform_admin', label: '平台管理员' }]} sortOptions={false} value={draftAccountType} onChange={(value) => setDraftAccountType(value as AccountType)} />
               {hasFormDeskAccess && !operatorPhoneUnavailable ? (
-                <label className="passauth-field">
-                  负责人联系电话
-                  <input
-                    className="passauth-text-input"
-                    disabled={operatorPhoneLoading}
-                    maxLength={40}
-                    placeholder="用于制单台提货单底栏"
-                    value={draftOperatorPhone}
-                    onChange={(event) => setDraftOperatorPhone(event.target.value)}
-                  />
-                </label>
+                <Field
+                  label="负责人联系电话"
+                  disabled={operatorPhoneLoading}
+                  maxLength={40}
+                  placeholder="用于制单台提货单底栏"
+                  value={draftOperatorPhone}
+                  onChange={setDraftOperatorPhone}
+                />
               ) : null}
             </div>
 
@@ -462,14 +457,11 @@ export function AccountDetailPanel({
           </section>
 
           {requiresSharedConfirmation ? (
-            <label className="shared-confirm-field passauth-field">
-              输入 {activeAccount.username} 确认账号设置变更
-              <input
-                className="passauth-text-input"
-                value={sharedConfirmation}
-                onChange={(event) => setSharedConfirmation(event.target.value)}
-              />
-            </label>
+            <Field
+              label={`输入 ${activeAccount.username} 确认账号设置变更`}
+              value={sharedConfirmation}
+              onChange={setSharedConfirmation}
+            />
           ) : null}
 
           <ToastMessage value={sharedMessage} />
@@ -543,15 +535,12 @@ export function AccountDetailPanel({
                 </Button>
               ) : (
                 <div className="confirm-stack">
-                  <label className="passauth-field">
-                    新密码
-                    <input
-                      className="passauth-text-input"
-                      type="password"
-                      value={temporaryPassword}
-                      onChange={(event) => setTemporaryPassword(event.target.value)}
-                    />
-                  </label>
+                  <Field
+                    label="新密码"
+                    type="password"
+                    value={temporaryPassword}
+                    onChange={setTemporaryPassword}
+                  />
                   <PasswordStrength password={temporaryPassword} />
                   <Checkbox
                     ariaLabel="要求用户下次登录修改密码"
@@ -561,10 +550,11 @@ export function AccountDetailPanel({
                   >
                     要求用户下次登录修改密码
                   </Checkbox>
-                  <label className="passauth-field">
-                    输入 {activeAccount.username} 确认
-                    <input className="passauth-text-input" value={resetConfirmation} onChange={(event) => setResetConfirmation(event.target.value)} />
-                  </label>
+                  <Field
+                    label={`输入 ${activeAccount.username} 确认`}
+                    value={resetConfirmation}
+                    onChange={setResetConfirmation}
+                  />
                   <Button
                     disabled={!canReset}
                     variant="danger"

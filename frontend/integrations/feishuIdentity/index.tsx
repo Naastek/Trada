@@ -74,7 +74,7 @@ export function FeishuSettingsProvider({ children, disabled = false, navigate, o
     canContinue: () => allowed.current,
   }}>
     {children}
-    {open && !blocked ? <FeishuSettingsDialog key={requestId} open request={request} onClose={() => { setOpen(false); setRequest(undefined) }} navigate={navigate} canContinue={() => allowed.current} /> : null}
+    <FeishuSettingsDialog key={requestId} open={open && !blocked} request={request} onClose={() => { setOpen(false); setRequest(undefined) }} navigate={navigate} canContinue={() => allowed.current} />
   </SettingsContext.Provider>
 }
 

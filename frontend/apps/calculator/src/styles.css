@@ -1,15 +1,19 @@
 .app-shell--sidebar-collapsed .calculator-records .calculator-nav-empty { display: none; }
 .mobile-menu .calculator-nav-empty { color: var(--color-text-muted); }
+.calculator-nav-search { padding: 4px 2px; }
 .calculator-nav-empty { padding: 8px 10px; color: var(--color-sidebar-muted); font-size: 12px; }
 .calculator-two-column { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--panel-gap); }
 .cost-list { display: grid; gap: 10px; }
-.cost-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); gap: 8px; align-items: end; padding: 12px; border: 1px solid var(--color-border-panel); border-radius: var(--radius); background: var(--color-surface-subtle); }
+.cost-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); gap: 8px; align-items: start; padding: 12px; border: 1px solid var(--color-border-panel); border-radius: var(--radius); background: var(--color-surface-subtle); }
 .cost-row .danger-button { justify-self: start; }
-.result-layout { display: grid; gap: 14px; }
+.result-layout { display: grid; gap: 14px; transition: opacity 150ms ease; }
+.result-layout--stale { opacity: 0.6; }
 .result-overview { display: grid; grid-template-columns: repeat(3, minmax(180px, 1fr)); gap: 10px; }
 .result-primary { display: grid; gap: 5px; padding: 14px; border: 1px solid var(--color-border-medium); border-radius: var(--radius); background: var(--color-brand-soft); }
+.result-primary--negative { border-color: var(--color-danger-border, var(--color-danger)); background: var(--color-danger-soft, rgba(220, 38, 38, 0.08)); }
 .result-primary span, .result-line span, .result-cost-total span { color: var(--color-text-secondary); font-size: 12px; }
 .result-primary strong { color: var(--color-brand-strong); font-size: 23px; font-variant-numeric: tabular-nums; }
+.result-primary--negative strong { color: var(--color-danger); }
 .result-breakdown { display: grid; grid-template-columns: repeat(4, minmax(180px, 1fr)); gap: 10px; align-items: start; }
 .result-category { min-width: 0; display: grid; gap: 8px; padding: 12px; border: 1px solid var(--color-border-panel); border-radius: var(--radius); background: var(--color-surface-subtle); }
 .result-category h3 { margin: 0 0 2px; color: var(--color-heading); font-size: 14px; }

@@ -22,7 +22,7 @@ import { ContentRefreshTransition } from '@trada/ui/motion'
 import { Page, Panel } from '@trada/ui/surfaces'
 import { SummaryPreferencesProvider } from '@trada/ui/dynamicSummary'
 import { AppShell, SidebarUserMenu, SidebarUserMenuAction, MobileMenuLogoutAction, usePreviewChrome } from '@trada/ui/shell'
-import { ErrorState, FullscreenState, LoadingState } from '@trada/ui/states'
+import { ErrorState, FullscreenState, LoadingState, StatusBadge } from '@trada/ui/states'
 import { SessionExpiredDialog } from '@trada/ui/authScreens'
 import { notifySessionRevoked, useIdleSessionGuard } from '@trada/ui/sessionGuard'
 import { checkPassAuthSession } from '../../../integrations/passAuthSession'
@@ -130,7 +130,7 @@ function MyAccountDashboard({
             <div>
               <dt>状态</dt>
               <dd>
-                <span className={`status-pill status-${account.status}`}>{accountStatusLabel(account.status)}</span>
+                <StatusBadge tone={account.status === 'active' ? 'ok' : 'neutral'} indicator="dot">{accountStatusLabel(account.status)}</StatusBadge>
               </dd>
             </div>
             <div>

@@ -9,11 +9,11 @@ import { TRADA_LOGIN_PATH } from "@trada/shared/runtimeTopology"
 import { readAllowedSearchParam } from "@trada/shared/navigationState"
 import { ChoiceSelectControl } from "@trada/ui/choiceSelect"
 import { Button } from "@trada/ui/controls"
-import { SearchField, SelectField } from "@trada/ui/form"
+import { Field, SearchField, SelectField } from "@trada/ui/form"
 import { HelpTip, Modal, ModalActions, Page, Section, useConfirmDialog } from "@trada/ui/surfaces"
 import { DynamicSummary, type DynamicSummaryItem } from "@trada/ui/dynamicSummary"
-import { EmptyState, ErrorState, LoadingState, SuccessState } from "@trada/ui/states"
-import { TableEmptyState, TableToolbar } from "@trada/ui/table"
+import { EmptyState, ErrorState, LoadingState, StatusBadge, SuccessState } from "@trada/ui/states"
+import { TableEmptyState, TableSortHeader, TableToolbar, type TableSortDirection } from "@trada/ui/table"
 import { createAccount, generateAccountTemporaryPassword, getBusinessPermissions, getSystemConnections, listAccounts, listLoginRecords, resetAccountPassword, setAccountProfile, setAccountStatus, setModuleRoleLabel, setPlatformRoleLabel, type AccountStatus, type AccountType, type AccountWithGrants, type BusinessPermissions, type LoginRecord, type ModuleConnectionDiagnostic, type PublicAccount } from "../api"
 import { AccountTable } from "../components/AccountTable"
 import type { TemporaryPasswordRowState } from "../components/AccountTable"
@@ -703,24 +703,18 @@ export function IdManager({ currentAccount, onCurrentAccountChange, onRegisterLe
             <>
               <p className="summary-copy">创建时随机生成初始密码，首次登录须修改。</p>
               <form id="create-account-form" className="create-account-form" onSubmit={(event) => void submitNewAccount(event)}>
-                <label className="passauth-field">
-                  用户名
-                  <input
-                    className="passauth-text-input"
-                    autoComplete="username"
-                    value={newUsername}
-                    onChange={(event) => setNewUsername(event.target.value)}
-                  />
-                </label>
-                <label className="passauth-field">
-                  显示名
-                  <input
-                    className="passauth-text-input"
-                    autoComplete="name"
-                    value={newDisplayName}
-                    onChange={(event) => setNewDisplayName(event.target.value)}
-                  />
-                </label>
+                <Field
+                  label="用户名"
+                  autoComplete="username"
+                  value={newUsername}
+                  onChange={setNewUsername}
+                />
+                <Field
+                  label="显示名"
+                  autoComplete="name"
+                  value={newDisplayName}
+                  onChange={setNewDisplayName}
+                />
                 <SelectField ariaLabel="账号类型" label="账号类型" options={[{ value: 'standard', label: '普通账号' }, { value: 'platform_admin', label: '平台管理员' }]} sortOptions={false} value={newAccountType} onChange={(value) => setNewAccountType(value as AccountType)} />
               </form>
               <ToastMessage value={createMessage} />
@@ -776,6 +770,38 @@ function LoginRecordsPanel() {
     }
   }, [])
 
+  const [query, setQuery] = useState('')
+  const [sortKey, setSortKey] = useState<'loggedInAt' | 'username' | null>(null)
+  const [sortDirection, setSortDirection] = useState<TableSortDirection>(null)
+
+  const filteredRecords = useMemo(() => {
+    const normalized = query.trim().toLowerCase()
+    const matched = normalized
+      ? records.filter((record) =>
+          record.username.toLowerCase().includes(normalized) ||
+          (record.displayName ?? '').toLowerCase().includes(normalized) ||
+          (record.userAgent ?? '').toLowerCase().includes(normalized),
+        )
+      : records
+    if (!sortKey || !sortDirection) return matched
+    const factor = sortDirection === 'asc' ? 1 : -1
+    return [...matched].sort((left, right) => {
+      if (sortKey === 'loggedInAt') return (Date.parse(left.loggedInAt) - Date.parse(right.loggedInAt)) * factor
+      return left.username.localeCompare(right.username, 'zh-CN') * factor
+    })
+  }, [query, records, sortDirection, sortKey])
+
+  function toggleSort(key: 'loggedInAt' | 'username') {
+    if (sortKey !== key) {
+      setSortKey(key)
+      setSortDirection('desc')
+      return
+    }
+    const next: TableSortDirection = sortDirection === 'desc' ? 'asc' : sortDirection === 'asc' ? null : 'desc'
+    setSortKey(next ? key : null)
+    setSortDirection(next)
+  }
+
   return (
     <section className="login-records-panel" aria-labelledby="login-records-title">
       <div className="panel-heading">
@@ -786,6 +812,16 @@ function LoginRecordsPanel() {
           <span className="muted">最近 200 条成功登录</span>
         </div>
       </div>
+      {!isLoading && !message && records.length > 0 ? (
+        <TableToolbar
+          search={{
+            label: '搜索登录记录',
+            placeholder: '搜索账号、姓名或设备',
+            value: query,
+            onChange: setQuery,
+          }}
+        />
+      ) : null}
       {isLoading ? <LoadingState message="正在加载登录记录..." /> : null}
       {message ? <ErrorState message={message} /> : null}
       {!isLoading && !message && records.length === 0 ? (
@@ -796,13 +832,27 @@ function LoginRecordsPanel() {
           <table className="account-table login-records-table" aria-label="登录记录">
             <thead>
               <tr>
-                <th>登录时间</th>
-                <th>账号</th>
+                <th>
+                  <TableSortHeader
+                    direction={sortKey === 'loggedInAt' ? sortDirection : null}
+                    label="登录时间"
+                    onToggle={() => toggleSort('loggedInAt')}
+                  />
+                </th>
+                <th>
+                  <TableSortHeader
+                    direction={sortKey === 'username' ? sortDirection : null}
+                    label="账号"
+                    onToggle={() => toggleSort('username')}
+                  />
+                </th>
                 <th>用户代理</th>
               </tr>
             </thead>
             <tbody>
-              {records.map((record) => (
+              {filteredRecords.length === 0 ? (
+                <TableEmptyState colSpan={3} message="没有匹配的登录记录。" />
+              ) : filteredRecords.map((record) => (
                 <tr key={record.id}>
                   <td>{formatLoginTime(record.loggedInAt)}</td>
                   <td>
@@ -875,9 +925,9 @@ function SystemConnectionsPanel() {
                 <span>{connection.baseUrl ? `${connection.baseUrl.origin}${connection.baseUrl.path}` : '内部 URL 未配置'}</span>
               </div>
               <div>
-                <span className={`status-pill ${connection.status === 'ok' ? 'status-active' : 'status-disabled'}`}>
+                <StatusBadge tone={connection.status === 'ok' ? 'ok' : 'neutral'} indicator="dot">
                   {connectionStatusLabel(connection.status)}
-                </span>
+                </StatusBadge>
                 {connection.message !== connectionStatusLabel(connection.status) ? <span>{connection.message}</span> : null}
               </div>
             </div>

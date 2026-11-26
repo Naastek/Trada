@@ -40,8 +40,26 @@ describe('Calculator', () => {
     fireEvent.click(screen.getByRole('button', { name: '更新记录' }))
     expect(name).toHaveAttribute('aria-invalid', 'true')
     fireEvent.click(screen.getByRole('button', { name: '新建计算' }))
-    expect(name).toHaveValue('')
+    fireEvent.click(await screen.findByRole('button', { name: '确认放弃' }))
+    await waitFor(() => expect(name).toHaveValue(''))
     expect(name).not.toHaveAttribute('aria-invalid', 'true')
+  })
+
+  it('ignores non-numeric input without rendering NaN and highlights negative profit in danger tone', async () => {
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request) => ({
+      ok: true, status: 200,
+      json: async () => String(url).endsWith('/calculate')
+        ? { result: { ...calculationResult, contractProfit: '-500.00', profitPerUnit: '-50.00', marginRate: '-5.00' } }
+        : { actor: { authUserId: 'u1', displayName: '测试用户', username: 'tester', isPlatformAdmin: false }, calculations: [] },
+    }) as Response)
+    render(<App />)
+    const qty = await screen.findByLabelText(/合同数量/)
+    fireEvent.change(qty, { target: { value: 'abc' } })
+    expect(qty).not.toHaveValue('NaN')
+    await waitFor(() => {
+      const primary = screen.getByText('总合同盈利').closest('.result-primary')
+      expect(primary).toHaveClass('result-primary--negative')
+    })
   })
   it('shows the profit calculator and default cost rows', async () => {
     render(<App />)

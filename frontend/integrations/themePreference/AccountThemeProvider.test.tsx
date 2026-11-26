@@ -172,4 +172,31 @@ describe('AccountThemeProvider', () => {
     expect(toastEvent).not.toHaveBeenCalled()
     window.removeEventListener('passauth:toast', toastEvent)
   })
+
+  it('renders immediately from cached actor theme without second fullscreen loading', async () => {
+    localStorage.setItem('trada.theme.v1:actor-cached', JSON.stringify({ version: 1, theme: 'indigo' }))
+    const pending = deferred<Response>()
+    vi.stubGlobal('fetch', vi.fn(() => pending.promise))
+    render(<AccountThemeProvider authUserId="actor-cached"><Workspace /></AccountThemeProvider>)
+    expect(screen.queryByText('正在读取主题设置…')).toBeNull()
+    expect(screen.getByRole('button', { name: '工作区：indigo' })).toBeTruthy()
+    await act(async () => { pending.resolve(Response.json({ theme: 'terracotta', revision: 1 })); await pending.promise })
+    await waitFor(() => expect(screen.getByRole('button', { name: '工作区：terracotta' })).toBeTruthy())
+  })
+
+  it('does not emit error toast when background focus refresh fails', async () => {
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce(Response.json({ theme: 'indigo', revision: 0 }))
+      .mockRejectedValueOnce(new Error('offline')))
+    const toastEvent = vi.fn()
+    window.addEventListener('passauth:toast', toastEvent)
+    render(<AccountThemeProvider authUserId="actor" toastEventName="passauth:toast">
+      <ToastProvider eventName="passauth:toast"><Workspace /></ToastProvider>
+    </AccountThemeProvider>)
+    await screen.findByRole('button', { name: '工作区：indigo' })
+    act(() => window.dispatchEvent(new Event('focus')))
+    await waitFor(() => expect(vi.mocked(fetch)).toHaveBeenCalledTimes(2))
+    expect(toastEvent).not.toHaveBeenCalled()
+    window.removeEventListener('passauth:toast', toastEvent)
+  })
 })

@@ -470,7 +470,8 @@ describe('PassAuth UI', () => {
 
     expect(within(dialog).queryByRole('button', { name: '关闭弹窗' })).not.toBeInTheDocument()
     expect(within(dialog).getByRole('button', { name: '关闭' })).toBeDisabled()
-    expect(within(dialog).getByRole('button', { name: /^确认保存$/i })).toBeDisabled()
+    expect(within(dialog).getByRole('button', { name: /^确认保存$/i })).toHaveAttribute('aria-disabled', 'true')
+    expect(within(dialog).getByRole('button', { name: /^确认保存$/i })).toHaveAttribute('aria-busy', 'true')
 
     resolveProfileSave(jsonResponse({
       account: { ...operatorAccount, displayName: '保存中的运营账号' },
@@ -679,7 +680,7 @@ describe('PassAuth UI', () => {
     await user.click(within(getAccountRow('operator')).getByRole('button', { name: /复制 operator 临时密码/i }))
 
     expect(writeText).toHaveBeenCalledWith('username: operator\npassword: TempPass-123456')
-    expect(await within(getAccountRow('operator')).findByText(/已复制/i)).toBeInTheDocument()
+    expect((await within(getAccountRow('operator')).findAllByText(/已复制/i)).length).toBeGreaterThan(0)
   })
 
   it('admin can set a permanent reset password so a standard account can use Expenses immediately', async () => {

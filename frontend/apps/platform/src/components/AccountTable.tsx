@@ -1,7 +1,8 @@
 import { ScrollArea } from '@trada/ui/scrollArea'
 import type { CSSProperties } from 'react'
-import { TextAction } from '@trada/ui/controls'
+import { CopyButton, TextAction } from '@trada/ui/controls'
 import { TableActions } from '@trada/ui/layout'
+import { StatusBadge } from '@trada/ui/states'
 import { DataTableColumnGroup, TableEmptyState, TableFilterHeader, TableFilterOptions, type DataTableColumnSpec } from '@trada/ui/table'
 
 import type { AccountStatus, AccountType, AccountWithGrants, TemporaryPasswordCredential } from '../api'
@@ -145,7 +146,7 @@ export function AccountTable({
                   <span className="account-name">{account.username}</span>
                 </td>
                 <td>
-                  <span className={`status-pill status-${account.status}`}>{statusLabel(account.status)}</span>
+                  <StatusBadge tone={account.status === 'active' ? 'ok' : 'neutral'} indicator="dot">{statusLabel(account.status)}</StatusBadge>
                   {account.mustChangePassword ? <small className="account-password-gate">待修改密码</small> : null}
                 </td>
                 <td>{account.isPlatformAdmin ? '平台管理员' : '普通账号'}</td>
@@ -173,14 +174,14 @@ export function AccountTable({
                     <div className="temporary-password-result">
                       <ScrollArea viewportClassName="trada-pre-viewport"><pre>{formatCredential(temporaryPassword.credential)}</pre></ScrollArea>
                       <TableActions>
-                        <TextAction
+                        <CopyButton
                           aria-label={`复制 ${account.username} 临时密码`}
-                          onClick={() => onCopyTemporaryPassword(account)}
-                        >
-                          一键复制
-                        </TextAction>
+                          copiedLabel="已复制"
+                          label="一键复制"
+                          onCopied={() => onCopyTemporaryPassword(account)}
+                          value={formatCredential(temporaryPassword.credential)}
+                        />
                       </TableActions>
-                      {temporaryPassword.copied ? <span className="copy-state">已复制</span> : null}
                     </div>
                   ) : null}
                 </td>
