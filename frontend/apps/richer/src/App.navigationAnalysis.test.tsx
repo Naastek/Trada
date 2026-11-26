@@ -154,8 +154,8 @@ describe('Richer management accounting workspace', () => {
     })
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '登记合同', level: 1 })).toBeInTheDocument()
-    expect(navButton('登记合同')).toHaveAttribute('aria-current', 'page')
+    expect(await screen.findByRole('heading', { name: '合同录入', level: 1 })).toBeInTheDocument()
+    expect(navButton('合同录入')).toHaveAttribute('aria-current', 'page')
     const params = new URLSearchParams(window.location.search)
     expect(params.get('view')).toBe('entry')
     expect(params.get('source')).toBe('bookmark')
@@ -246,13 +246,13 @@ describe('Richer management accounting workspace', () => {
     expect(navigation).toHaveClass('nav-list')
     expect(navigation).toHaveClass('richer-nav')
     expect(within(navigation).getAllByRole('button').map((button) => button.textContent)).toEqual([
-      '登记合同', '资金与利润', '合同管理', '业务项目',
+      '合同录入', '资金与利润', '合同管理', '业务项目',
       '往来集团', '往来主体', '我方主体', '产品', '合同',
       '权限与审计', '系统设置',
     ])
     const coreGroup = within(navigation).getByRole('region', { name: '核心业务' })
     expect(coreGroup).toHaveClass('richer-nav-group')
-    expect(within(coreGroup).getAllByRole('button').map((button) => button.textContent)).toEqual(['登记合同', '资金与利润', '合同管理', '业务项目'])
+    expect(within(coreGroup).getAllByRole('button').map((button) => button.textContent)).toEqual(['合同录入', '资金与利润', '合同管理', '业务项目'])
     expect(within(within(navigation).getByRole('group', { name: 'Folio' })).getAllByRole('button').map((button) => button.textContent)).toEqual(['往来集团', '往来主体', '我方主体', '产品', '合同'])
     expect(within(within(navigation).getByRole('region', { name: '系统管理' })).getAllByRole('button').map((button) => button.textContent)).toEqual(['权限与审计', '系统设置'])
     const footer = container.querySelector('.sidebar-footer')
@@ -372,7 +372,7 @@ describe('Richer management accounting workspace', () => {
   it('uses shared mobile navigation items without repeating account identity', async () => {
     mockApi(); render(<App />); await screen.findByText('合同资金与利润摘要'); fireEvent.click(screen.getByRole('button', { name: '打开导航菜单' }))
     const drawer = screen.getByRole('navigation', { name: '手机导航' }); expect(drawer).toHaveClass('mobile-menu')
-    for (const label of ['登记合同', '资金与利润', '合同管理', '业务项目', '退出登录']) {
+    for (const label of ['合同录入', '资金与利润', '合同管理', '业务项目', '退出登录']) {
       expect(within(drawer).getByRole('button', { name: label })).toHaveClass('mobile-menu__item')
     }
     expect(within(drawer).queryByText('林可')).not.toBeInTheDocument()

@@ -407,8 +407,8 @@ export function Reports({
           </Stack>
         ) : resultsReady ? (
           <EmptyState
-            title="当前范围暂无已登记合同"
-            message="请先前往「登记合同」录入采购或销售合同。"
+            title="当前范围暂无已录入合同"
+            message="请先前往「合同录入」录入采购或销售合同。"
           />
         ) : null}
       </Panel>

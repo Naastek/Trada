@@ -354,7 +354,7 @@ export function DealsView({
         <div className="richer-metrics">
           <Metric label="进行中项目" value={`${activeCount} 个`} note={`已归档 ${closedCount} 个`} />
           <Metric label="覆盖往来集团" value={`${groupCount} 个`} />
-          <Metric label="已登记合同" value={`${boot.legalContracts.length} 份`} />
+          <Metric label="已录入合同" value={`${boot.legalContracts.length} 份`} />
           <Metric label="项目费用条目" value={`${boot.otherCosts.length} 笔`} />
         </div>
       </Panel>

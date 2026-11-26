@@ -152,7 +152,7 @@ export function contractAnalysisSummaryItems(
     },
     {
       id: 'contract-count',
-      label: '已登记合同',
+      label: '已录入合同',
       value: `${analysis.totalContractCount} 份`,
       description: `已生效 ${analysis.effectiveContractCount} · 待核对 ${analysis.draftContractCount}${analysis.frameworkContractCount ? ` · 框架 ${analysis.frameworkContractCount}` : ''}`,
       severity: 'info',
@@ -164,7 +164,7 @@ export function contractAnalysisSummaryItems(
       value: `${analysis.gapContractCount} 份`,
       description: analysis.unscheduledContracts.length
         ? `${analysis.unscheduledContracts.length} 份暂无法排入资金时间线`
-        : '所有已登记合同均可进入测算',
+        : '所有已录入合同均可进入测算',
       severity: analysis.gapContractCount ? 'warning' : 'normal',
       active: analysis.gapContractCount > 0,
       priority: 4,

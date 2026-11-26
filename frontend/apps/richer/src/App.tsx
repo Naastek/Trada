@@ -69,7 +69,7 @@ function completedDraftDestination(draft: InputDraft, boot: Bootstrap): Complete
   }
   if (completedResourceType === "other_cost") return business(boot.otherCosts.find((row) => row.id === completedResourceId)?.dealId, "orders", "其他成本记录");
   if (completedResourceType === "settlement_period") return business(boot.settlementPeriods.find((row) => row.id === completedResourceId)?.dealId, "settlements", "对账记录");
-  if (completedResourceType === "party" && boot.parties.some((row) => row.id === completedResourceId)) return { kind: "entry", label: "登记合同" };
+  if (completedResourceType === "party" && boot.parties.some((row) => row.id === completedResourceId)) return { kind: "entry", label: "合同录入" };
   return null;
 }
 
@@ -85,7 +85,7 @@ const NAV: Array<{
   group: NavGroup;
   gated?: "audit" | "systemSettings";
 }> = [
-  { view: "entry", label: "登记合同", icon: FilePenLine, group: "核心业务" },
+  { view: "entry", label: "合同录入", icon: FilePenLine, group: "核心业务" },
   { view: "analysis", label: "资金与利润", icon: Gauge, group: "核心业务" },
   { view: "globalLedger", label: "合同管理", icon: FileText, group: "核心业务" },
   { view: "business", label: "业务项目", icon: BookOpenCheck, group: "核心业务" },
@@ -706,7 +706,7 @@ function WorkflowActions({ view, boot, onOpen, onNavigate }: { view: View; boot:
   }
   if (view === "globalLedger" && boot.capabilities.manageContracts) {
     return (
-      <Button icon={<Plus size={15} />} variant="primary" onClick={() => onNavigate("entry")}>登记合同</Button>
+      <Button icon={<Plus size={15} />} variant="primary" onClick={() => onNavigate("entry")}>合同录入</Button>
     );
   }
   return null;

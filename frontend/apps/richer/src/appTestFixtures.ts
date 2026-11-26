@@ -21,8 +21,8 @@ export function selectContractBusiness() {
   fireEvent.click(selector)
   fireEvent.click(screen.getByRole('option', { name: /广州往来集团/ }))
 }
-export function navButton(name: '登记合同' | '合同录入与草稿' | '资金与利润' | '业务项目' | '业务总览' | '合同管理' | '合同台账' | '基础档案' | '业务地图' | '全局台账') {
-  const mapped = name === '合同录入与草稿' ? '登记合同'
+export function navButton(name: '合同录入' | '合同录入与草稿' | '资金与利润' | '业务项目' | '业务总览' | '合同管理' | '合同台账' | '基础档案' | '业务地图' | '全局台账') {
+  const mapped = name === '合同录入与草稿' ? '合同录入'
     : (name === '业务地图' || name === '业务总览') ? '业务项目'
       : (name === '全局台账' || name === '合同台账') ? '合同管理'
         : name

@@ -100,7 +100,7 @@ export function WorkflowModalContent(props: Parameters<typeof useWorkflowModalCo
     .filter((item): item is NonNullable<typeof item> => Boolean(item));
   const duplicateBanner = duplicateContract && (duplicateContract.legalContract || duplicateContract.folioContractId) ? (
     <div className="richer-coverage-note richer-coverage-note--warning" role="alert">
-      <strong>该合同文件已归档（{duplicateContract.folioCode ?? duplicateContract.title ?? "已登记合同"}）</strong>
+      <strong>该合同文件已归档（{duplicateContract.folioCode ?? duplicateContract.title ?? "已录入合同"}）</strong>
       <span>该合同已有记录，请勿重复登记。</span>
       {duplicateContract.legalContract && onOpenContract ? (
         <Button variant="secondary" onClick={() => onOpenContract(duplicateContract.legalContract!)}>打开已有合同</Button>
@@ -234,7 +234,7 @@ export function WorkflowModalContent(props: Parameters<typeof useWorkflowModalCo
           <div className="richer-deal-form-sections">
             <fieldset className="richer-form-section">
               <legend>业务项目信息</legend>
-              <p className="richer-guidance">{selection.kind === "dealEdit" ? "修改项目名称或负责人不影响已登记合同的编码与归属。" : "每个客户集团下的合作主题建为一个业务项目（如「正新集团 · 薯条」），可挂多份采购与销售合同。"}</p>
+              <p className="richer-guidance">{selection.kind === "dealEdit" ? "修改项目名称或负责人不影响已录入合同的编码与归属。" : "每个客户集团下的合作主题建为一个业务项目（如「正新集团 · 薯条」），可挂多份采购与销售合同。"}</p>
               <FormGrid>
                 {selection.deal?.customerGroupId ? (
                   <DisplayField label="往来集团" value={selection.deal.customerGroupName ?? "已绑定往来集团"} hint="所属往来集团不可变更" />
@@ -405,7 +405,7 @@ export function WorkflowModalContent(props: Parameters<typeof useWorkflowModalCo
                   <legend>签约信息</legend>
                   <div className="richer-contract-signing-modules">
                     <div className="richer-contract-signing-row richer-contract-signing-row--basic">
-                      <Field label="Folio 编号" readOnly value={displayFolioCode} onChange={() => {}} />
+                      <DisplayField label="Folio 编号" value={displayFolioCode} />
                       <Field label="合同名称" placeholder="请填写合同名称" value={form.contractTitle} onChange={set("contractTitle")} />
                       <SelectField
                         label="合同类型"
@@ -512,7 +512,7 @@ export function WorkflowModalContent(props: Parameters<typeof useWorkflowModalCo
           <Stack compact>
             <fieldset className="richer-form-section"><legend>签约信息</legend>
               <FormGrid>
-                <Field label="Folio 编号" readOnly value={displayFolioCode} onChange={() => {}} />
+                <DisplayField label="Folio 编号" value={displayFolioCode} />
                 <Field label="合同名称" placeholder="请填写合同名称" value={form.contractTitle} onChange={set("contractTitle")} />
                 <DisplayField label="合同类型" value={selection.contract.direction === "purchase" ? "采购合同" : "销售合同"} />
                 <SelectField label="合同种类" options={DOCUMENT_NATURE_OPTIONS} value={form.documentNature} onChange={set("documentNature")} sortOptions={false} />
@@ -890,7 +890,7 @@ export function WorkflowModalContent(props: Parameters<typeof useWorkflowModalCo
             variant="primary"
             onClick={() => { setFeedbackAction("complete"); void (selection.kind === "legalContract" ? saveContractSide() : save()); }} loading={saving && feedbackAction === "complete"}
           >
-            {draftEnabled ? selection.kind === "legalContract" && !selection.deal ? "确认登记合同" : "完成录入" : selection.kind === "legalContract" && contractSaveStatus[form.contractDirection as "purchase" | "sale"] === "saved" ? `${form.contractDirection === "purchase" ? "采购" : "销售"}合同已保存` : selection.kind === "legalContract" && contractSaveStatus[form.contractDirection as "purchase" | "sale"] === "saved_missing_attachment" ? "合同已保存，正式合同文件待补" : selection.kind === "legalContract" ? `保存${form.contractDirection === "purchase" ? "采购" : "销售"}合同草稿` : "保存"}
+            {draftEnabled ? selection.kind === "legalContract" && !selection.deal ? "确认合同录入" : "完成录入" : selection.kind === "legalContract" && contractSaveStatus[form.contractDirection as "purchase" | "sale"] === "saved" ? `${form.contractDirection === "purchase" ? "采购" : "销售"}合同已保存` : selection.kind === "legalContract" && contractSaveStatus[form.contractDirection as "purchase" | "sale"] === "saved_missing_attachment" ? "合同已保存，正式合同文件待补" : selection.kind === "legalContract" ? `保存${form.contractDirection === "purchase" ? "采购" : "销售"}合同草稿` : "保存"}
           </Button>
           {!inline ? (
             <Button disabled={saving || inlineSaving} onClick={() => { setFeedbackAction("leave"); void closeWorkflow(true); }} loading={saving && feedbackAction === "leave"}>

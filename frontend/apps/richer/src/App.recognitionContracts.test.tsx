@@ -594,13 +594,13 @@ describe('Richer management accounting workspace', () => {
       [`POST ${API}/contract-recognitions`]: { recognition },
     })
     render(<App />)
-    await screen.findByRole('heading', { name: '登记合同' })
+    await screen.findByRole('heading', { name: '合同录入' })
 
     expect(screen.getByText(/支持正式合同、框架合同、补充协议或报价单/)).toBeInTheDocument()
     expect(screen.getByText('PDF')).toBeInTheDocument()
     expect(screen.queryByLabelText('履行开始日期')).not.toBeInTheDocument()
     expect(screen.queryByLabelText('履行结束日期')).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '确认登记合同' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '确认合同录入' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '清空重填' })).toBeInTheDocument()
 
     fireEvent.change(screen.getByLabelText('数量'), { target: { value: '12' } })
@@ -631,7 +631,7 @@ describe('Richer management accounting workspace', () => {
     const base = responses[`${API}/bootstrap`] as { capabilities: Record<string, boolean>; [key: string]: unknown }
     mockApi({ [`${API}/bootstrap`]: { ...base, actor: salesActor } })
     render(<App />)
-    await screen.findByRole('heading', { name: '登记合同' })
+    await screen.findByRole('heading', { name: '合同录入' })
 
     const commercialSection = screen.getByRole('group', { name: '商业条款' })
     expect(within(commercialSection).getByRole('button', { name: '整份合同统一' })).toHaveAttribute('aria-pressed', 'true')
@@ -660,9 +660,10 @@ describe('Richer management accounting workspace', () => {
     expect(screen.queryByText('签约主体')).not.toBeInTheDocument()
     expect(screen.queryByText('合同日期')).not.toBeInTheDocument()
     expect(screen.getByPlaceholderText('请填写合同名称')).toBeInTheDocument()
-    const folioCodeInput = screen.getByLabelText('Folio 编号')
-    expect(folioCodeInput).toHaveAttribute('readonly')
-    expect(folioCodeInput).toHaveValue('FC-000001')
+    expect(screen.queryByRole('textbox', { name: 'Folio 编号' })).not.toBeInTheDocument()
+    const folioCodeField = screen.getByLabelText('Folio 编号')
+    expect(folioCodeField.tagName).toBe('OUTPUT')
+    expect(folioCodeField).toHaveTextContent('FC-000001')
   })
 
 })

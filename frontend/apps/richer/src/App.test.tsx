@@ -162,7 +162,7 @@ describe('Richer management accounting workspace', () => {
     render(<App />)
     await screen.findByText('合同资金与利润摘要')
     const nav = screen.getByRole('navigation', { name: 'Richer 主导航' })
-    expect(within(nav).getByRole('button', { name: '登记合同' })).toBeInTheDocument()
+    expect(within(nav).getByRole('button', { name: '合同录入' })).toBeInTheDocument()
     expect(within(nav).getByRole('button', { name: '资金与利润' })).toBeInTheDocument()
     expect(within(nav).getByRole('button', { name: '合同管理' })).toBeInTheDocument()
     expect(within(nav).getByRole('button', { name: '业务项目' })).toBeInTheDocument()

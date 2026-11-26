@@ -312,7 +312,7 @@ const save = async () => {
     productEdit: "编辑产品",
     deal: "新建业务项目",
     dealEdit: "编辑业务项目",
-    legalContract: selection.deal ? "新增一份合同" : "登记合同电子档",
+    legalContract: selection.deal ? "新增一份合同" : "录入合同电子档",
     contractDetails: "合同详情",
     contractRevision: "新增合同修订",
     contractLines: "录报价 / 调价",

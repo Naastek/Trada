@@ -50,7 +50,7 @@ describe('Richer 4-menu restructure, single-layer 业务项目, and attachment-e
     expect(within(nav).getByText('核心业务')).toBeInTheDocument()
     expect(within(nav).getByText('系统管理')).toBeInTheDocument()
     expect(within(within(nav).getByRole('region', { name: '核心业务' })).getAllByRole('button').map((btn) => btn.textContent)).toEqual([
-      '登记合同',
+      '合同录入',
       '资金与利润',
       '合同管理',
       '业务项目',
@@ -139,7 +139,7 @@ describe('Richer 4-menu restructure, single-layer 业务项目, and attachment-e
     expect(screen.getByRole('table', { name: '未排期合同缺口清单' })).toHaveTextContent('FW-2026-01')
   })
 
-  it('lands sales on 登记合同 without duplicate 已登记合同 tab, allows single-layer 业务项目 creation, and triggers embedded AI recognition without selecting a project first', async () => {
+  it('lands sales on 合同录入 without duplicate 已录入合同 tab, allows single-layer 业务项目 creation, and triggers embedded AI recognition without selecting a project first', async () => {
     const baseBootstrap = responses[`${API}/bootstrap`] as Record<string, unknown>
     const createdDeal = {
       id: 'd-new',
@@ -209,9 +209,9 @@ describe('Richer 4-menu restructure, single-layer 业务项目, and attachment-e
     })
     render(<App />)
 
-    expect(await screen.findByRole('heading', { level: 1, name: '登记合同' })).toBeInTheDocument()
-    // Duplicate 已登记合同 tab and redundant 前往合同管理 button are removed
-    expect(screen.queryByRole('tab', { name: /已登记合同/ })).not.toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 1, name: '合同录入' })).toBeInTheDocument()
+    // Duplicate 已录入合同 tab and redundant 前往合同管理 button are removed
+    expect(screen.queryByRole('tab', { name: /已录入合同/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /前往合同管理/ })).not.toBeInTheDocument()
     // Single-layer project selector (no separate 业务组 dropdown)
     expect(screen.queryByRole('combobox', { name: '选择业务组' })).not.toBeInTheDocument()
@@ -264,16 +264,16 @@ describe('Richer 4-menu restructure, single-layer 业务项目, and attachment-e
     mockApi({ [`${API}/executions`]: { executions: [] } })
     render(<App />)
     await screen.findByText('合同资金与利润摘要')
-    fireEvent.click(within(screen.getByRole('navigation', { name: 'Richer 主导航' })).getByRole('button', { name: '登记合同' }))
-    await screen.findByRole('heading', { level: 1, name: '登记合同' })
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Richer 主导航' })).getByRole('button', { name: '合同录入' }))
+    await screen.findByRole('heading', { level: 1, name: '合同录入' })
     expect(screen.queryByRole('combobox', { name: /选用 Folio 已有合同/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('combobox', { name: '选择合同结构' })).not.toBeInTheDocument()
     expect(screen.queryByText(/可以先上传合同附件触发 AI 识别/)).not.toBeInTheDocument()
     expect(screen.queryByText(/尚未添加附件/)).not.toBeInTheDocument()
     expect(screen.queryByText(/视觉输入/)).not.toBeInTheDocument()
     expect(screen.queryByText(/对照原件填写/)).not.toBeInTheDocument()
-    expect(screen.queryByRole('tab', { name: '登记合同' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: '登记合同电子档' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('tab', { name: '合同录入' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '录入合同电子档' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: /^草稿/ })).toBeInTheDocument()
     expect(screen.queryByLabelText('合同编号')).not.toBeInTheDocument()
     expect(screen.getByLabelText('合同名称')).toBeInTheDocument()

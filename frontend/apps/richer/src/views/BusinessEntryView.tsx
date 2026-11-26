@@ -186,17 +186,17 @@ export function BusinessEntryView({
   )
 
   return (
-    <Page title="登记合同" action={headerActions}>
+    <Page title="合同录入" action={headerActions}>
       {notices}
       {readOnlyPreview ? (
         <EmptyState
-          title="只读预览模式不支持登记合同"
-          message="退出只读预览后可直接登记合同，当前可前往「合同管理」查看全部合同。"
+          title="只读预览模式不支持合同录入"
+          message="退出只读预览后可直接录入合同，当前可前往「合同管理」查看全部合同。"
         />
       ) : !boot.capabilities.manageContracts ? (
         <EmptyState
-          title="当前账号暂无合同登记权限"
-          message="如需登记合同，请联系管理员开通合同管理权限。"
+          title="当前账号暂无合同录入权限"
+          message="如需录入合同，请联系管理员开通合同管理权限。"
         />
       ) : (
         <WorkflowModalContent
