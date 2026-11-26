@@ -87,6 +87,10 @@ export const contractLines = pgTable('contract_lines', {
   unitPrice: numeric('unit_price', { precision: 18, scale: 6 }),
   totalAmount: numeric('total_amount', { precision: 18, scale: 2 }),
   taxRate: numeric('tax_rate', { precision: 5, scale: 2 }),
+  taxBasis: text('tax_basis'),
+  tradeTerm: text('trade_term'),
+  priceBasis: text('price_basis'),
+  paymentDays: integer('payment_days'),
   validFrom: date('valid_from'),
   validTo: date('valid_to'),
   sourceFileId: text('source_file_id'),
@@ -102,6 +106,10 @@ export const contractLines = pgTable('contract_lines', {
   check('chk_contract_lines_unit_price', sql`${table.unitPrice} is null or ${table.unitPrice} >= 0`),
   check('chk_contract_lines_total_amount', sql`${table.totalAmount} is null or ${table.totalAmount} >= 0`),
   check('chk_contract_lines_tax_rate', sql`${table.taxRate} is null or ${table.taxRate} between 0 and 100`),
+  check('chk_contract_lines_tax_basis', sql`${table.taxBasis} is null or ${table.taxBasis} in ('tax_inclusive', 'tax_exclusive')`),
+  check('chk_contract_lines_trade_term', sql`${table.tradeTerm} is null or ${table.tradeTerm} in ('EXW', 'FCA', 'FAS', 'FOB', 'CFR', 'CIF', 'CPT', 'CIP', 'DAP', 'DPU', 'DDP')`),
+  check('chk_contract_lines_price_basis', sql`${table.priceBasis} is null or ${table.priceBasis} in ('delivered', 'ex_works')`),
+  check('chk_contract_lines_payment_days', sql`${table.paymentDays} is null or ${table.paymentDays} between 0 and 3650`),
   check('chk_contract_lines_dates', sql`${table.validFrom} is null or ${table.validTo} is null or ${table.validTo} >= ${table.validFrom}`),
 ])
 

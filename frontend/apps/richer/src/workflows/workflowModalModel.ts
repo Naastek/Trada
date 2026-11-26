@@ -54,6 +54,11 @@ export const BORNE_OPTIONS = [
   { value: "customer", label: "客户承担" },
 ];
 
+export const COMMERCIAL_TERMS_SCOPE_OPTIONS = [
+  { value: "unified", label: "整份合同统一" },
+  { value: "per_product", label: "按产品分别设置" },
+];
+
 export const CONTRACT_STRUCTURE_OPTIONS = [
   { value: "priced", label: "完整合同（正文已有商业条款）" },
   { value: "framework", label: "框架合同（稍后补充报价或协议）" },
@@ -247,6 +252,107 @@ export function computeContractLinesTotal(lines: Array<{
   };
 }
 
+export function hasPerProductCommercialTerms(lines?: Array<{
+  taxBasis?: string | null;
+  tradeTerm?: string | null;
+  priceBasis?: string | null;
+  paymentDays?: number | string | null;
+}>): boolean {
+  return Boolean(lines?.some((line) =>
+    Boolean(line.taxBasis)
+    || Boolean(line.tradeTerm)
+    || Boolean(line.priceBasis)
+    || (line.paymentDays !== undefined && line.paymentDays !== null && line.paymentDays !== ""),
+  ));
+}
+
+export function computeContractLinesTaxSummary(
+  lines: Array<{
+    quantity: string;
+    pricingMode: "unit_price" | "total_amount";
+    unitPrice: string;
+    totalAmount: string;
+    taxRate?: string;
+    taxBasis?: string;
+  }>,
+  fallbackTaxBasis: string,
+  perProduct: boolean,
+): {
+  total: number | null;
+  taxInclusiveTotal: number | null;
+  taxExclusiveTotal: number | null;
+  taxBasis: "tax_inclusive" | "tax_exclusive" | "mixed";
+  missingTaxRateForMixed: boolean;
+  pricedLineCount: number;
+} {
+  const defaultBasis = fallbackTaxBasis === "tax_exclusive" ? "tax_exclusive" as const : "tax_inclusive" as const;
+  let rawSum = 0;
+  let inclSum = 0;
+  let exclSum = 0;
+  let pricedLineCount = 0;
+  let missingRateForIncl = false;
+  let missingRateForExcl = false;
+  const bases = new Set<"tax_inclusive" | "tax_exclusive">();
+
+  for (const line of lines) {
+    const subtotal = computeContractLineSubtotal(line);
+    if (subtotal === null) continue;
+    pricedLineCount += 1;
+    rawSum += subtotal;
+    const effectiveBasis = (perProduct ? (line.taxBasis || defaultBasis) : defaultBasis) === "tax_exclusive"
+      ? "tax_exclusive" as const
+      : "tax_inclusive" as const;
+    bases.add(effectiveBasis);
+    const rateRaw = (line.taxRate ?? "").trim();
+    const rate = rateRaw && /^\d+(?:\.\d+)?$/.test(rateRaw) ? Number(rateRaw) : null;
+    const validRate = rate !== null && Number.isFinite(rate) && rate >= 0 && rate <= 100 ? rate : null;
+
+    if (effectiveBasis === "tax_inclusive") {
+      inclSum += subtotal;
+      if (validRate !== null) exclSum += subtotal / (1 + validRate / 100);
+      else missingRateForExcl = true;
+    } else {
+      exclSum += subtotal;
+      if (validRate !== null) inclSum += subtotal * (1 + validRate / 100);
+      else missingRateForIncl = true;
+    }
+  }
+
+  if (pricedLineCount === 0) {
+    return {
+      total: null,
+      taxInclusiveTotal: null,
+      taxExclusiveTotal: null,
+      taxBasis: defaultBasis,
+      missingTaxRateForMixed: false,
+      pricedLineCount: 0,
+    };
+  }
+
+  const taxInclusiveTotal = missingRateForIncl ? null : Math.round(inclSum * 100) / 100;
+  const taxExclusiveTotal = missingRateForExcl ? null : Math.round(exclSum * 100) / 100;
+
+  if (bases.size > 1) {
+    return {
+      total: taxInclusiveTotal,
+      taxInclusiveTotal,
+      taxExclusiveTotal,
+      taxBasis: "mixed",
+      missingTaxRateForMixed: missingRateForIncl || missingRateForExcl,
+      pricedLineCount,
+    };
+  }
+
+  return {
+    total: Math.round(rawSum * 100) / 100,
+    taxInclusiveTotal,
+    taxExclusiveTotal,
+    taxBasis: [...bases][0]!,
+    missingTaxRateForMixed: false,
+    pricedLineCount,
+  };
+}
+
 export function emptyWorkflowForm(): Record<string, string> {
   return {
     primaryAttachmentId: "",
@@ -319,6 +425,7 @@ export function emptyWorkflowForm(): Record<string, string> {
     contractTitle: "",
     documentNature: "formal",
     commercialTermsMode: "priced",
+    commercialTermsScope: "unified",
     contractNumber: "",
     signedDate: "",
     effectiveDate: "",

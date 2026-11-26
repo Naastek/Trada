@@ -3,6 +3,7 @@ import express from 'express'
 import { getTradaApp } from '@trada/shared/appManifest'
 import { createInternalPlatformTokenGuard } from '@trada/backend-kit/internalToken'
 import { listFolioContracts, resolveFolioRecordId, resolveLocalSourceId, type FolioContractKind } from '@trada/core-db'
+import { previewNextFolioContractCode } from './folioNextContractCode.js'
 
 import { HttpError } from './httpError.js'
 import {
@@ -113,6 +114,20 @@ export function createApp(options: CreateAppOptions = {}) {
         if (request.permissionDebug) { runWithPermissionDebug(request.permissionDebug, next); return }
         next()
       } catch (error) { next(error) }
+    })
+
+    // Read-only preview of next Folio contract code (FC-XXXXXX) without consuming sequence
+    app.get('/api/folio-contracts/next-code', async (request: RicherAuthenticatedRequest, response, next) => {
+      try {
+        const actor = requireRicherActor(request)
+        const fallbackCodes = corePool || !options.businessRepository
+          ? []
+          : (await options.businessRepository.listLegalContracts(actor)).flatMap((c) => [c.folioCode, c.contractNumber])
+        const preview = await previewNextFolioContractCode(corePool, fallbackCodes)
+        response.json(preview)
+      } catch (error) {
+        next(error)
+      }
     })
 
     // Direct Core PG query for Folio contracts (used by Richer "选用 Folio 已有合同")

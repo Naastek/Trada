@@ -626,4 +626,43 @@ describe('Richer management accounting workspace', () => {
     expect(screen.getByLabelText('合同名称')).toHaveValue('2026年度冷链原料采购合同')
   })
 
+  it('switches commercial terms between unified and per-product modes, carrying over filled values and inheriting on new lines', async () => {
+    const salesActor = { ...actor, authUserId: 'u-sales', displayName: '销售甲', role: 'sales' as const }
+    const base = responses[`${API}/bootstrap`] as { capabilities: Record<string, boolean>; [key: string]: unknown }
+    mockApi({ [`${API}/bootstrap`]: { ...base, actor: salesActor } })
+    render(<App />)
+    await screen.findByRole('heading', { name: '登记合同' })
+
+    const commercialSection = screen.getByRole('group', { name: '商业条款' })
+    expect(within(commercialSection).getByRole('button', { name: '整份合同统一' })).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.change(within(commercialSection).getByLabelText('付款账期（天）'), { target: { value: '45' } })
+
+    fireEvent.click(within(commercialSection).getByRole('button', { name: '按产品分别设置' }))
+    expect(within(commercialSection).getByRole('button', { name: '按产品分别设置' })).toHaveAttribute('aria-pressed', 'true')
+    expect(within(commercialSection).queryByLabelText('付款账期（天）')).not.toBeInTheDocument()
+    expect(within(commercialSection).getByRole('combobox', { name: '选择币种' })).toBeInTheDocument()
+
+    const line1Terms = screen.getByLabelText('产品 1 商业条款')
+    expect(within(line1Terms).getByLabelText('付款账期（天）')).toHaveValue('45')
+
+    fireEvent.click(screen.getByRole('combobox', { name: '选择产品 1' }))
+    fireEvent.click(screen.getByRole('option', { name: /标准铜精矿/ }))
+    fireEvent.click(screen.getByRole('button', { name: '增加产品' }))
+
+    const line2Terms = screen.getByLabelText('产品 2 商业条款')
+    expect(within(line2Terms).getByLabelText('付款账期（天）')).toHaveValue('45')
+
+    fireEvent.click(within(commercialSection).getByRole('button', { name: '整份合同统一' }))
+    expect(within(commercialSection).getByLabelText('付款账期（天）')).toHaveValue('45')
+
+    // Signing section refinements: no sub-module titles, simplified placeholder, read-only Folio code
+    expect(screen.queryByText('合同基础')).not.toBeInTheDocument()
+    expect(screen.queryByText('签约主体')).not.toBeInTheDocument()
+    expect(screen.queryByText('合同日期')).not.toBeInTheDocument()
+    expect(screen.getByPlaceholderText('请填写合同名称')).toBeInTheDocument()
+    const folioCodeInput = screen.getByLabelText('Folio 编号')
+    expect(folioCodeInput).toHaveAttribute('readonly')
+    expect(folioCodeInput).toHaveValue('FC-000001')
+  })
+
 })

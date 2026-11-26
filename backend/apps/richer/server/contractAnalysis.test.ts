@@ -330,4 +330,88 @@ describe('buildContractAnalysis', () => {
     expect(row.taxExclusiveAmount).toBe('2000.00')
     expect(row.gaps).not.toContain('缺少税率')
   })
+
+  it('calculates per-line mixed taxBasis, tradeTerm/priceBasis, and split paymentDays cashflow events accurately', () => {
+    const mixedContract = makeContract({
+      id: 'per-product-terms',
+      dealId: dealA.id,
+      direction: 'sale',
+      contractNumber: 'SO-PER-PROD',
+      quantity: null,
+      quantityUnit: null,
+      unitPrice: null,
+      totalAmount: null,
+      taxBasis: null,
+      taxRate: null,
+      priceBasis: null,
+      paymentDays: null,
+      executionStartDate: '2026-08-01',
+      lines: [
+        {
+          id: 'pl-1',
+          contractId: 'per-product-terms',
+          productId: 'prod-1',
+          quantity: '10',
+          quantityUnit: '吨',
+          unitWeightKg: null,
+          pricingMode: 'unit_price',
+          unitPrice: '113',
+          totalAmount: null,
+          taxRate: '13.00',
+          taxBasis: 'tax_inclusive',
+          tradeTerm: 'DDP',
+          priceBasis: 'delivered',
+          paymentDays: 10,
+          validFrom: null,
+          validTo: null,
+          sourceFileId: null,
+          changeReason: '',
+          sortOrder: 0,
+          createdAt: '2026-08-01T00:00:00Z',
+          updatedAt: '2026-08-01T00:00:00Z',
+        },
+        {
+          id: 'pl-2',
+          contractId: 'per-product-terms',
+          productId: 'prod-2',
+          quantity: '10',
+          quantityUnit: '吨',
+          unitWeightKg: null,
+          pricingMode: 'unit_price',
+          unitPrice: '100',
+          totalAmount: null,
+          taxRate: '9.00',
+          taxBasis: 'tax_exclusive',
+          tradeTerm: 'EXW',
+          priceBasis: 'ex_works',
+          paymentDays: 30,
+          validFrom: null,
+          validTo: null,
+          sourceFileId: null,
+          changeReason: '',
+          sortOrder: 1,
+          createdAt: '2026-08-01T00:00:00Z',
+          updatedAt: '2026-08-01T00:00:00Z',
+        },
+      ],
+    })
+    const result = buildContractAnalysis([dealA], [mixedContract])
+    const row = result.contracts[0]!
+    // Line 1: 10 * 113 = 1130 (tax_inclusive @ 13%) -> cash 1130.00, taxExcl 1000.00, due 2026-08-11
+    // Line 2: 10 * 100 = 1000 (tax_exclusive @ 9%) -> cash 1090.00, taxExcl 1000.00, due 2026-08-31
+    expect(row.cashAmount).toBe('2220.00')
+    expect(row.taxExclusiveAmount).toBe('2000.00')
+    expect(row.taxBasis).toBeNull()
+    expect(row.priceBasis).toBe('ex_works')
+    expect(row.paymentDays).toBeNull()
+    expect(row.expectedCashDate).toBe('2026-08-11')
+    expect(row.cashTimingReady).toBe(true)
+    expect(row.gaps).toEqual([])
+    expect(result.byCurrency[0]?.cash.events).toEqual([
+      expect.objectContaining({ date: '2026-08-11', amount: '1130.00', direction: 'inflow' }),
+      expect.objectContaining({ date: '2026-08-31', amount: '1090.00', direction: 'inflow' }),
+    ])
+    expect(result.byCurrency[0]?.cash.totalSaleInflowAmount).toBe('2220.00')
+    expect(result.byCurrency[0]?.cash.warnings).toContain('存在出厂价合同，另计运费尚未纳入资金测算')
+  })
 })

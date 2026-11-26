@@ -47,6 +47,10 @@ export type ContractLine = {
   unitPrice: string | null
   totalAmount: string | null
   taxRate: string | null
+  taxBasis?: 'tax_inclusive' | 'tax_exclusive' | null
+  tradeTerm?: TradeTerm | null
+  priceBasis?: 'delivered' | 'ex_works' | null
+  paymentDays?: number | null
   validFrom: string | null
   validTo: string | null
   sourceFileId: string | null
@@ -65,6 +69,10 @@ export type ContractLineInput = {
   unitPrice?: string | null
   totalAmount?: string | null
   taxRate?: string | null
+  taxBasis?: 'tax_inclusive' | 'tax_exclusive' | null
+  tradeTerm?: TradeTerm | null
+  priceBasis?: 'delivered' | 'ex_works' | null
+  paymentDays?: number | null
   validFrom?: string | null
   validTo?: string | null
   changeReason?: string
@@ -314,6 +322,8 @@ export const richerApi = {
       await request<unknown>(direction ? `/folio-contracts?direction=${encodeURIComponent(direction)}` : '/folio-contracts'),
       'contracts',
     ),
+  nextFolioContractCode: async (signal?: AbortSignal) =>
+    request<{ nextCode: string; nextSequence: number }>('/folio-contracts/next-code', { signal }),
   createLegalContract: async (payload: ContractCommercialInput & { dealId?: string | null; direction: 'purchase' | 'sale'; contractStructure?: LegalContract['contractStructure']; documentNature?: ContractDocumentNature; title?: string; contractNumber: string; lines?: ContractLineInput[]; folioContractId?: string; signedDate?: string; effectiveDate?: string; expiryDate?: string }) => unwrap<LegalContract>(await request<unknown>('/legal-contracts', { method: 'POST', body: JSON.stringify(payload) }), 'legalContract'),
   updateDraftLegalContract: async (id: string, payload: ContractCommercialInput & { dealId?: string | null; documentNature?: ContractDocumentNature; title?: string; contractNumber: string; lines?: ContractLineInput[]; signedDate?: string; effectiveDate?: string; expiryDate?: string }) => unwrap<LegalContract>(await request<unknown>(`/legal-contracts/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(payload) }), 'legalContract'),
   reviseLegalContract: async (id: string, payload: Partial<ContractCommercialInput> & { amendmentType: Exclude<ContractAmendmentType, 'initial'>; changeReason: string; contractNumber: string; signedDate?: string; effectiveDate?: string; expiryDate?: string; fileName?: string; mimeType?: string; base64?: string; documentKind?: 'main_contract' | 'quotation' | 'addendum' }) => unwrap<LegalContract>(await request<unknown>(`/legal-contracts/${encodeURIComponent(id)}/revisions`, { method: 'POST', body: JSON.stringify(payload) }), 'legalContract'),

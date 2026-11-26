@@ -85,7 +85,7 @@ async function createCoreRicherFixture() {
       id text PRIMARY KEY, contract_id text NOT NULL, product_id text NOT NULL,
       quantity numeric(18,3), quantity_unit text, unit_weight_kg numeric(18,4),
       pricing_mode text NOT NULL DEFAULT 'unit_price', unit_price numeric(18,6), total_amount numeric(18,2),
-      tax_rate numeric(5,2),
+      tax_rate numeric(5,2), tax_basis text, trade_term text, price_basis text, payment_days integer,
       valid_from date, valid_to date, source_file_id text, change_reason text NOT NULL DEFAULT '',
       sort_order integer NOT NULL DEFAULT 0, created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now()
     );
@@ -499,6 +499,38 @@ describe('Richer + Folio Core PG single-transaction contracts', () => {
         })
         .expect(201)
       expect(crossRoleContractRes.body.legalContract.partyId).toBe('folio-dual-1')
+
+      // Read-only next Folio contract code preview: repeated calls do NOT consume sequence, creating a contract advances it
+      const previewBefore1 = await request(app).get('/api/folio-contracts/next-code').set('Cookie', 'passauth_session=ok').expect(200)
+      const previewBefore2 = await request(app).get('/api/folio-contracts/next-code').set('Cookie', 'passauth_session=ok').expect(200)
+      expect(previewBefore1.body.nextCode).toBe(previewBefore2.body.nextCode)
+      expect(previewBefore1.body.nextSequence).toBe(previewBefore2.body.nextSequence)
+
+      // Per-product commercial terms persistence on contract_lines (and auto-derived priceBasis from tradeTerm)
+      const perProductRes = await request(app)
+        .post('/api/legal-contracts')
+        .set('Cookie', 'passauth_session=ok')
+        .send({
+          direction: 'purchase',
+          title: '分产品商业条款测试合同',
+          documentNature: 'formal',
+          ownEntityId: ownLocalId,
+          partyId: supplierLocalId,
+          productIds: [p1LocalId, p2LocalId],
+          currency: 'CNY',
+          lines: [
+            { productId: p1LocalId, quantity: '10', quantityUnit: '吨', unitPrice: '8500', taxRate: '13', taxBasis: 'tax_inclusive', tradeTerm: 'DDP', paymentDays: 15 },
+            { productId: p2LocalId, quantity: '20', quantityUnit: '吨', unitPrice: '8000', taxRate: '9', taxBasis: 'tax_exclusive', tradeTerm: 'EXW', paymentDays: 30 },
+          ],
+        })
+        .expect(201)
+      expect(perProductRes.body.legalContract.folioCode).toBe(previewBefore1.body.nextCode)
+      const previewAfter = await request(app).get('/api/folio-contracts/next-code').set('Cookie', 'passauth_session=ok').expect(200)
+      expect(previewAfter.body.nextSequence).toBe(previewBefore1.body.nextSequence + 1)
+      expect(perProductRes.body.legalContract.lines).toEqual([
+        expect.objectContaining({ productId: p1LocalId, taxBasis: 'tax_inclusive', tradeTerm: 'DDP', priceBasis: 'delivered', paymentDays: 15 }),
+        expect.objectContaining({ productId: p2LocalId, taxBasis: 'tax_exclusive', tradeTerm: 'EXW', priceBasis: 'ex_works', paymentDays: 30 }),
+      ])
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

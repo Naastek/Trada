@@ -1,17 +1,19 @@
 import { DecimalValue, sumDecimals } from './decimal.js'
-import type {
-  ContractAnalysisContractRow,
-  ContractAnalysisSummary,
-  ContractCashEvent,
-  ContractCurrencyCashSummary,
-  ContractCurrencyOverview,
-  ContractCustomerRow,
-  ContractDealRow,
-  ContractMonthRow,
-  Currency,
-  LegalContract,
-  TradeDeal,
+import {
+  tradeTermToPriceBasis,
+  type ContractAnalysisContractRow,
+  type ContractAnalysisSummary,
+  type ContractCashEvent,
+  type ContractCurrencyCashSummary,
+  type ContractCurrencyOverview,
+  type ContractCustomerRow,
+  type ContractDealRow,
+  type ContractMonthRow,
+  type Currency,
+  type LegalContract,
+  type TradeDeal,
 } from './domain.js'
+import type { PriceBasis, TaxBasis } from './profit.js'
 import { classifyBusinessHealth, type ReportingOtherCostContext } from './reporting.js'
 
 function addShanghaiCalendarDays(date: string, days: number) {
@@ -54,6 +56,8 @@ type EvaluatedContract = {
   rawAmount: DecimalValue | null
   cashAmount: DecimalValue | null
   taxExclusiveAmount: DecimalValue | null
+  hasMixedLineTaxBasis: boolean
+  cashEvents: Array<{ date: string; amount: DecimalValue }>
 }
 
 function selectEffectivePricedLines(lines: NonNullable<LegalContract['lines']>, referenceDate: string) {
@@ -132,45 +136,105 @@ function evaluateContract(contract: LegalContract, deal: TradeDeal): EvaluatedCo
 
   let cashAmount: DecimalValue | null = null
   let taxExclusiveAmount: DecimalValue | null = null
+  let resolvedTaxBasis: TaxBasis | null = contract.taxBasis
+  let resolvedPriceBasis: PriceBasis | null = contract.priceBasis
+  let resolvedPaymentDays: number | null = contract.paymentDays
+  let hasMixedLineTaxBasis = false
+  let cashEvents: Array<{ date: string; amount: DecimalValue }> = []
+
+  const cashBaseDate = contract.executionStartDate ?? contract.effectiveDate ?? null
+  const cashBaseDateSource = contract.executionStartDate
+    ? 'execution_start' as const
+    : contract.effectiveDate
+      ? 'effective_date' as const
+      : 'none' as const
+
+  if (!cashBaseDate) {
+    gaps.push(isFramework ? '框架合同缺少履行或生效日期，暂无法排入资金时间线' : '缺少履行开始日或生效日期，暂无法排入资金时间线')
+  }
+
   if (pricedLines.length > 0 && rawAmount !== null) {
-    if (contract.taxBasis === 'tax_inclusive') {
-      cashAmount = rawAmount
-      const lineTaxExcl: DecimalValue[] = []
-      let missingTaxRate = false
-      for (const line of pricedLines) {
-        const lineRaw = line.pricingMode === 'total_amount'
-          ? DecimalValue.parse(line.totalAmount!)
-          : DecimalValue.parse(line.quantity!).multiply(DecimalValue.parse(line.unitPrice!))
-        const effectiveRate = line.taxRate ?? contract.taxRate
-        if (effectiveRate === null) {
-          missingTaxRate = true
-          break
+    const lineCashAmounts: DecimalValue[] = []
+    const lineTaxExclAmounts: DecimalValue[] = []
+    const effectiveTaxBases = new Set<TaxBasis>()
+    const effectivePriceBases = new Set<PriceBasis>()
+    const effectivePaymentDaysSet = new Set<number>()
+    const lineCashByDate = new Map<string, DecimalValue>()
+    let missingTaxBasis = false
+    let missingTaxRateForCash = false
+    let missingTaxRateForExcl = false
+    let missingPaymentDays = false
+
+    for (const line of pricedLines) {
+      const lineRaw = line.pricingMode === 'total_amount'
+        ? DecimalValue.parse(line.totalAmount!)
+        : DecimalValue.parse(line.quantity!).multiply(DecimalValue.parse(line.unitPrice!))
+      const effectiveTaxBasis = line.taxBasis ?? contract.taxBasis
+      const effectiveRate = line.taxRate ?? contract.taxRate
+      const effectivePriceBasis = line.priceBasis ?? (line.tradeTerm ? tradeTermToPriceBasis(line.tradeTerm) : null) ?? contract.priceBasis
+      const effectivePaymentDays = line.paymentDays ?? contract.paymentDays
+
+      if (effectivePriceBasis) effectivePriceBases.add(effectivePriceBasis)
+      if (effectivePaymentDays !== null) effectivePaymentDaysSet.add(effectivePaymentDays)
+      else missingPaymentDays = true
+
+      let lineCash: DecimalValue | null = null
+      if (effectiveTaxBasis === 'tax_inclusive') {
+        effectiveTaxBases.add('tax_inclusive')
+        lineCash = lineRaw
+        lineCashAmounts.push(lineRaw)
+        if (effectiveRate !== null) {
+          const factor = DecimalValue.parse('100').add(DecimalValue.parse(effectiveRate)).divide(DecimalValue.parse('100'))
+          lineTaxExclAmounts.push(lineRaw.divide(factor))
+        } else {
+          missingTaxRateForExcl = true
         }
-        const factor = DecimalValue.parse('100').add(DecimalValue.parse(effectiveRate)).divide(DecimalValue.parse('100'))
-        lineTaxExcl.push(lineRaw.divide(factor))
-      }
-      if (missingTaxRate) gaps.push('缺少税率')
-      else taxExclusiveAmount = sumDecimals(lineTaxExcl)
-    } else if (contract.taxBasis === 'tax_exclusive') {
-      taxExclusiveAmount = rawAmount
-      const lineCash: DecimalValue[] = []
-      let missingTaxRate = false
-      for (const line of pricedLines) {
-        const lineRaw = line.pricingMode === 'total_amount'
-          ? DecimalValue.parse(line.totalAmount!)
-          : DecimalValue.parse(line.quantity!).multiply(DecimalValue.parse(line.unitPrice!))
-        const effectiveRate = line.taxRate ?? contract.taxRate
-        if (effectiveRate === null) {
-          missingTaxRate = true
-          break
+      } else if (effectiveTaxBasis === 'tax_exclusive') {
+        effectiveTaxBases.add('tax_exclusive')
+        lineTaxExclAmounts.push(lineRaw)
+        if (effectiveRate !== null) {
+          const factor = DecimalValue.parse('100').add(DecimalValue.parse(effectiveRate)).divide(DecimalValue.parse('100'))
+          lineCash = lineRaw.multiply(factor)
+          lineCashAmounts.push(lineCash)
+        } else {
+          missingTaxRateForCash = true
         }
-        const factor = DecimalValue.parse('100').add(DecimalValue.parse(effectiveRate)).divide(DecimalValue.parse('100'))
-        lineCash.push(lineRaw.multiply(factor))
+      } else {
+        missingTaxBasis = true
       }
-      if (missingTaxRate) gaps.push('不含税合同缺少税率，暂无法计算含税资金额')
-      else cashAmount = sumDecimals(lineCash)
-    } else {
+
+      if (cashBaseDate && effectivePaymentDays !== null && lineCash !== null) {
+        const lineDate = addShanghaiCalendarDays(cashBaseDate, effectivePaymentDays)
+        lineCashByDate.set(lineDate, (lineCashByDate.get(lineDate) ?? DecimalValue.fromUnits(0n)).add(lineCash))
+      }
+    }
+
+    hasMixedLineTaxBasis = effectiveTaxBases.size > 1
+    resolvedTaxBasis = effectiveTaxBases.size === 1 ? [...effectiveTaxBases][0]! : null
+    resolvedPriceBasis = effectivePriceBases.has('ex_works')
+      ? 'ex_works'
+      : effectivePriceBases.size === 1
+        ? [...effectivePriceBases][0]!
+        : contract.priceBasis
+    resolvedPaymentDays = !missingPaymentDays && effectivePaymentDaysSet.size === 1
+      ? [...effectivePaymentDaysSet][0]!
+      : null
+
+    if (missingTaxBasis) {
       gaps.push('缺少含税/不含税口径')
+    } else {
+      if (missingTaxRateForCash) gaps.push('不含税合同缺少税率，暂无法计算含税资金额')
+      else cashAmount = sumDecimals(lineCashAmounts)
+      if (missingTaxRateForExcl && !missingTaxRateForCash) gaps.push('缺少税率')
+      else if (!missingTaxRateForExcl) taxExclusiveAmount = sumDecimals(lineTaxExclAmounts)
+    }
+
+    if (missingPaymentDays) {
+      gaps.push('缺少账期天数，暂无法测算预计收付日期')
+    } else if (cashBaseDate && cashAmount !== null) {
+      cashEvents = [...lineCashByDate.entries()]
+        .sort(([left], [right]) => left.localeCompare(right))
+        .map(([date, amount]) => ({ date, amount }))
     }
   } else if (rawAmount !== null) {
     const taxFactor = contract.taxRate !== null
@@ -190,29 +254,18 @@ function evaluateContract(contract: LegalContract, deal: TradeDeal): EvaluatedCo
     } else {
       gaps.push('缺少含税/不含税口径')
     }
-  } else if (!contract.taxBasis) {
-    gaps.push('缺少含税/不含税口径')
+    if (contract.paymentDays === null) {
+      gaps.push('缺少账期天数，暂无法测算预计收付日期')
+    } else if (cashBaseDate && cashAmount !== null) {
+      cashEvents = [{ date: addShanghaiCalendarDays(cashBaseDate, contract.paymentDays), amount: cashAmount }]
+    }
+  } else {
+    if (!contract.taxBasis) gaps.push('缺少含税/不含税口径')
+    if (contract.paymentDays === null) gaps.push('缺少账期天数，暂无法测算预计收付日期')
   }
 
-  const cashBaseDate = contract.executionStartDate ?? contract.effectiveDate ?? null
-  const cashBaseDateSource = contract.executionStartDate
-    ? 'execution_start' as const
-    : contract.effectiveDate
-      ? 'effective_date' as const
-      : 'none' as const
-
-  if (!cashBaseDate) {
-    gaps.push(isFramework ? '框架合同缺少履行或生效日期，暂无法排入资金时间线' : '缺少履行开始日或生效日期，暂无法排入资金时间线')
-  }
-  if (contract.paymentDays === null) {
-    gaps.push('缺少账期天数，暂无法测算预计收付日期')
-  }
-
-  const expectedCashDate = cashBaseDate && contract.paymentDays !== null
-    ? addShanghaiCalendarDays(cashBaseDate, contract.paymentDays)
-    : null
-
-  const cashTimingReady = Boolean(contract.currency && cashAmount !== null && expectedCashDate !== null)
+  const expectedCashDate = cashEvents[0]?.date ?? (cashBaseDate && resolvedPaymentDays !== null ? addShanghaiCalendarDays(cashBaseDate, resolvedPaymentDays) : null)
+  const cashTimingReady = Boolean(contract.currency && cashAmount !== null && cashEvents.length > 0)
 
   const row: ContractAnalysisContractRow = {
     contractId: contract.id,
@@ -236,10 +289,10 @@ function evaluateContract(contract: LegalContract, deal: TradeDeal): EvaluatedCo
     pricingMode: contract.pricingMode,
     unitPrice: contract.unitPrice,
     totalAmount: contract.totalAmount,
-    taxBasis: contract.taxBasis,
+    taxBasis: resolvedTaxBasis,
     taxRate: contract.taxRate,
-    priceBasis: contract.priceBasis,
-    paymentDays: contract.paymentDays,
+    priceBasis: resolvedPriceBasis,
+    paymentDays: resolvedPaymentDays,
     executionStartDate: contract.executionStartDate,
     executionEndDate: contract.executionEndDate,
     effectiveDate: contract.effectiveDate,
@@ -255,11 +308,12 @@ function evaluateContract(contract: LegalContract, deal: TradeDeal): EvaluatedCo
     gaps,
   }
 
-  return { contract, deal, row, rawAmount, cashAmount, taxExclusiveAmount }
+  return { contract, deal, row, rawAmount, cashAmount, taxExclusiveAmount, hasMixedLineTaxBasis, cashEvents }
 }
 
 function contractMatchesMonth(item: EvaluatedContract, month: string) {
   const { row } = item
+  if (item.cashEvents.some(event => event.date.startsWith(`${month}-`))) return true
   if (row.expectedCashDate?.startsWith(`${month}-`)) return true
   if (row.executionStartDate && row.executionEndDate) {
     if (row.executionStartDate.slice(0, 7) <= month && row.executionEndDate.slice(0, 7) >= month) return true
@@ -271,7 +325,9 @@ function contractMatchesMonth(item: EvaluatedContract, month: string) {
 
 function collectAvailableMonths(items: EvaluatedContract[]) {
   const months = new Set<string>()
-  for (const { row } of items) {
+  for (const item of items) {
+    const { row } = item
+    for (const event of item.cashEvents) months.add(event.date.slice(0, 7))
     if (row.expectedCashDate) months.add(row.expectedCashDate.slice(0, 7))
     if (row.cashBaseDate) months.add(row.cashBaseDate.slice(0, 7))
     if (row.signedDate) months.add(row.signedDate.slice(0, 7))
@@ -294,33 +350,35 @@ function computeCurrencyCash(currency: Currency, items: EvaluatedContract[]): Co
   let excludedContractCount = 0
 
   for (const item of items) {
-    const { row, cashAmount } = item
-    if (!row.cashTimingReady || cashAmount === null || !row.expectedCashDate) {
+    const { row, cashEvents } = item
+    if (!row.cashTimingReady || cashEvents.length === 0) {
       excludedContractCount += 1
       continue
     }
     includedContractCount += 1
     const direction = row.direction === 'purchase' ? 'outflow' as const : 'inflow' as const
-    if (direction === 'outflow') {
-      totalOutflow = totalOutflow.add(cashAmount)
-      dailyFlows.set(row.expectedCashDate, (dailyFlows.get(row.expectedCashDate) ?? DecimalValue.fromUnits(0n)).subtract(cashAmount))
-    } else {
-      totalInflow = totalInflow.add(cashAmount)
-      dailyFlows.set(row.expectedCashDate, (dailyFlows.get(row.expectedCashDate) ?? DecimalValue.fromUnits(0n)).add(cashAmount))
+    for (const event of cashEvents) {
+      if (direction === 'outflow') {
+        totalOutflow = totalOutflow.add(event.amount)
+        dailyFlows.set(event.date, (dailyFlows.get(event.date) ?? DecimalValue.fromUnits(0n)).subtract(event.amount))
+      } else {
+        totalInflow = totalInflow.add(event.amount)
+        dailyFlows.set(event.date, (dailyFlows.get(event.date) ?? DecimalValue.fromUnits(0n)).add(event.amount))
+      }
+      events.push({
+        contractId: row.contractId,
+        contractNumber: row.contractNumber,
+        dealId: row.dealId,
+        dealCode: row.dealCode,
+        customerGroupId: row.customerGroupId,
+        customerGroupName: row.customerGroupName,
+        direction,
+        date: event.date,
+        amount: event.amount.toString(2),
+        currency,
+        status: row.status === 'effective' ? 'effective' : 'draft',
+      })
     }
-    events.push({
-      contractId: row.contractId,
-      contractNumber: row.contractNumber,
-      dealId: row.dealId,
-      dealCode: row.dealCode,
-      customerGroupId: row.customerGroupId,
-      customerGroupName: row.customerGroupName,
-      direction,
-      date: row.expectedCashDate,
-      amount: cashAmount.toString(2),
-      currency,
-      status: row.status === 'effective' ? 'effective' : 'draft',
-    })
   }
 
   if (excludedContractCount > 0) {
@@ -434,7 +492,7 @@ export function buildContractAnalysis(
       : null
 
     const taxBases = new Set(items.map(item => item.row.taxBasis).filter(Boolean))
-    const mixedTaxBasis = taxBases.size > 1
+    const mixedTaxBasis = taxBases.size > 1 || items.some(item => item.hasMixedLineTaxBasis)
     let useTaxExclusiveForProfit = false
     if (mixedTaxBasis) {
       if (items.every(item => item.taxExclusiveAmount !== null)) {
@@ -633,7 +691,9 @@ export function buildContractAnalysis(
     const currencyItems = filtered.filter(item => item.row.currency === currency)
     const months = new Set<string>()
     for (const item of currencyItems) {
-      if (item.row.expectedCashDate) months.add(item.row.expectedCashDate.slice(0, 7))
+      if (item.cashEvents.length > 0) {
+        for (const event of item.cashEvents) months.add(event.date.slice(0, 7))
+      } else if (item.row.expectedCashDate) months.add(item.row.expectedCashDate.slice(0, 7))
       else if (item.row.cashBaseDate) months.add(item.row.cashBaseDate.slice(0, 7))
     }
     const sortedMonths = [...months].sort()

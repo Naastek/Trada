@@ -76,6 +76,20 @@ export const SETTLEMENT_STATUS_LABELS: Record<SettlementPeriod["status"], string
 };
 
 export function hasCompleteCommercialTerms(contract: LegalContract) {
+  const hasDates = Boolean((contract.executionStartDate || contract.effectiveDate) && (contract.executionEndDate || contract.expiryDate));
+  if (contract.lines?.length) {
+    const allLinesComplete = contract.lines.every((line) => {
+      const hasPrice = line.pricingMode === "total_amount"
+        ? line.totalAmount !== null
+        : Boolean(line.quantity && line.quantityUnit && line.unitPrice !== null);
+      const effectiveTaxBasis = line.taxBasis ?? contract.taxBasis;
+      const effectiveTaxRate = line.taxRate ?? contract.taxRate;
+      const effectivePriceBasis = line.priceBasis ?? contract.priceBasis;
+      const effectivePaymentDays = line.paymentDays ?? contract.paymentDays;
+      return Boolean(hasPrice && effectiveTaxBasis && effectiveTaxRate !== null && effectivePriceBasis && effectivePaymentDays !== null);
+    });
+    return Boolean(contract.currency && hasDates && allLinesComplete);
+  }
   return Boolean(
     contract.currency &&
     contract.quantity &&
@@ -85,8 +99,7 @@ export function hasCompleteCommercialTerms(contract: LegalContract) {
     contract.taxRate !== null &&
     contract.priceBasis &&
     contract.paymentDays !== null &&
-    (contract.executionStartDate || contract.effectiveDate) &&
-    (contract.executionEndDate || contract.expiryDate),
+    hasDates,
   );
 }
 

@@ -74,6 +74,7 @@ export function ContractDetails({ boot, contract, revisionId, priceIntervalId, o
   const orders = boot.executions.filter(item => item.dealId === contract.dealId
     && (item.purchaseContractId === contract.id || item.saleContractId === contract.id));
   const lines = contract.lines ?? [];
+  const perProductTerms = lines.some((line) => Boolean(line.taxBasis || line.tradeTerm || line.priceBasis || line.paymentDays != null));
   const dealActive = !deal || deal.status === "active";
   const canEdit = !readOnly && !revisionId && dealActive && contract.status !== "archived" && contract.status !== "terminated";
 
@@ -154,9 +155,9 @@ export function ContractDetails({ boot, contract, revisionId, priceIntervalId, o
             <DisplayField label="合同种类" value={contract.documentNature === "framework" ? "框架合同" : contract.documentNature === "addendum" ? "补充协议" : contract.documentNature === "quotation" ? "报价单" : contract.documentNature === "other" ? "其他" : contract.contractStructure === "framework" ? "框架合同" : "正式合同"} />
             <DisplayField label="签署日期" value={formatBusinessDate(terms.signedDate ?? undefined)} />
             <DisplayField label="生效 / 到期日期" value={`${formatBusinessDate(terms.effectiveDate ?? undefined)} ~ ${formatBusinessDate(terms.expiryDate ?? undefined)}`} />
-            <DisplayField label="履行区间与账期" value={`${formatBusinessDate(terms.executionStartDate ?? undefined)} ~ ${formatBusinessDate(terms.executionEndDate ?? undefined)} · ${terms.paymentDays !== null ? `${terms.paymentDays} 天` : "账期未填"}`} />
+            <DisplayField label="履行区间与账期" value={`${formatBusinessDate(terms.executionStartDate ?? undefined)} ~ ${formatBusinessDate(terms.executionEndDate ?? undefined)} · ${terms.paymentDays !== null ? `${terms.paymentDays} 天` : perProductTerms ? "按产品分别设置" : "账期未填"}`} />
             <DisplayField label="合同口径金额" value={terms.pricingMode === "total_amount" ? formatAmount(terms.totalAmount, terms.currency) : terms.quantity && terms.unitPrice ? `${formatQuantity(terms.quantity)} ${terms.quantityUnit ?? ""} × ${formatAmount(terms.unitPrice, terms.currency)}` : "按产品报价行或待补报价"} />
-            <DisplayField label="税率与交付" value={`${terms.taxBasis === "tax_inclusive" ? "含税" : terms.taxBasis === "tax_exclusive" ? "不含税" : "未填"}${terms.taxRate !== null ? ` ${terms.taxRate}%` : ""} · ${terms.tradeTerm ? `${terms.tradeTerm} · ` : ""}${terms.priceBasis === "delivered" ? "到货价" : terms.priceBasis === "ex_works" ? "出厂价" : "交付方式未填"}`} />
+            <DisplayField label="税率与交付" value={perProductTerms && !terms.taxBasis && !terms.priceBasis ? "按产品分别设置（见下方明细）" : `${terms.taxBasis === "tax_inclusive" ? "含税" : terms.taxBasis === "tax_exclusive" ? "不含税" : perProductTerms ? "按产品设置" : "未填"}${terms.taxRate !== null ? ` ${terms.taxRate}%` : ""} · ${terms.tradeTerm ? `${terms.tradeTerm} · ` : ""}${terms.priceBasis === "delivered" ? "到货价" : terms.priceBasis === "ex_works" ? "出厂价" : perProductTerms ? "按产品设置" : "交付方式未填"}`} />
           </> : null}
         </FormGrid>
 
@@ -169,13 +170,21 @@ export function ContractDetails({ boot, contract, revisionId, priceIntervalId, o
                   <th>产品</th>
                   <th>数量</th>
                   <th>单价 / 总价</th>
-                  <th>税率</th>
+                  <th>含税 / 税率</th>
+                  {perProductTerms ? <th>贸易术语 / 交付</th> : null}
+                  {perProductTerms ? <th>账期</th> : null}
                   <th>有效期</th>
                   <th>说明</th>
                 </tr>
               </thead>
               <tbody>
-                {lines.map(line => (
+                {lines.map(line => {
+                  const effectiveTaxBasis = line.taxBasis ?? contract.taxBasis;
+                  const effectiveTaxRate = line.taxRate ?? contract.taxRate;
+                  const effectiveTradeTerm = line.tradeTerm ?? contract.tradeTerm;
+                  const effectivePriceBasis = line.priceBasis ?? contract.priceBasis;
+                  const effectivePaymentDays = line.paymentDays ?? contract.paymentDays;
+                  return (
                   <tr key={line.id}>
                     <td><strong>{labelOfProduct(boot.products, line.productId) ?? line.productId}</strong></td>
                     <td>{line.quantity ? `${formatQuantity(line.quantity)} ${line.quantityUnit ?? ""}` : "—"}</td>
@@ -184,11 +193,14 @@ export function ContractDetails({ boot, contract, revisionId, priceIntervalId, o
                         ? formatAmount(line.totalAmount, contract.currency)
                         : line.unitPrice ? formatAmount(line.unitPrice, contract.currency) : <Status tone="warning">待报价</Status>}
                     </td>
-                    <td>{line.taxRate != null ? `${line.taxRate}%` : contract.taxRate != null ? `${contract.taxRate}%` : "—"}</td>
+                    <td>{`${effectiveTaxBasis === "tax_inclusive" ? "含税" : effectiveTaxBasis === "tax_exclusive" ? "未税" : ""}${effectiveTaxRate != null ? `${effectiveTaxBasis ? " " : ""}${effectiveTaxRate}%` : ""}` || "—"}</td>
+                    {perProductTerms ? <td>{[effectiveTradeTerm, effectivePriceBasis === "delivered" ? "到货价" : effectivePriceBasis === "ex_works" ? "出厂价" : null].filter(Boolean).join(" · ") || "—"}</td> : null}
+                    {perProductTerms ? <td>{effectivePaymentDays != null ? `${effectivePaymentDays} 天` : "—"}</td> : null}
                     <td>{line.validFrom || "不限"} ~ {line.validTo || "长期有效"}</td>
                     <td>{line.changeReason || "—"}</td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </Table>
           ) : (

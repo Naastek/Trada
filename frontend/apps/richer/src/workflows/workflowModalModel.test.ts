@@ -5,11 +5,13 @@ import {
   CONTRACT_RECOGNITION_FORM_FIELDS,
   ORDER_RECOGNITION_FORM_FIELDS,
   computeContractLineSubtotal,
+  computeContractLinesTaxSummary,
   computeContractLinesTotal,
   contractRecognitionFieldLabel,
   emptyWorkflowForm,
   folioOptionSelection,
   folioOptionValue,
+  hasPerProductCommercialTerms,
   paymentTermsHelp,
   paymentTermsLabel,
   recognitionDocumentKind,
@@ -82,5 +84,32 @@ describe("workflow modal pure model", () => {
     expect(computeContractLineSubtotal(lines[1]!)).toBe(450.55);
     expect(computeContractLineSubtotal(lines[2]!)).toBeNull();
     expect(computeContractLinesTotal(lines)).toEqual({ total: 1450.55, pricedLineCount: 2 });
+  });
+
+  it("detects per-product commercial terms and converts mixed tax-inclusive/tax-exclusive totals accurately", () => {
+    expect(hasPerProductCommercialTerms([{ taxBasis: null, tradeTerm: null, priceBasis: null, paymentDays: null }])).toBe(false);
+    expect(hasPerProductCommercialTerms([{ taxBasis: "tax_exclusive", tradeTerm: null, priceBasis: null, paymentDays: null }])).toBe(true);
+    expect(hasPerProductCommercialTerms([{ taxBasis: null, tradeTerm: null, priceBasis: null, paymentDays: 0 }])).toBe(true);
+
+    const mixedLines = [
+      { quantity: "10", pricingMode: "unit_price" as const, unitPrice: "113", totalAmount: "", taxRate: "13", taxBasis: "tax_inclusive" },
+      { quantity: "10", pricingMode: "unit_price" as const, unitPrice: "100", totalAmount: "", taxRate: "9", taxBasis: "tax_exclusive" },
+    ];
+    expect(computeContractLinesTaxSummary(mixedLines, "tax_inclusive", true)).toEqual({
+      total: 2220,
+      taxInclusiveTotal: 2220,
+      taxExclusiveTotal: 2000,
+      taxBasis: "mixed",
+      missingTaxRateForMixed: false,
+      pricedLineCount: 2,
+    });
+    expect(computeContractLinesTaxSummary(mixedLines, "tax_inclusive", false)).toEqual({
+      total: 2130,
+      taxInclusiveTotal: 2130,
+      taxExclusiveTotal: 1917.43,
+      taxBasis: "tax_inclusive",
+      missingTaxRateForMixed: false,
+      pricedLineCount: 2,
+    });
   });
 });

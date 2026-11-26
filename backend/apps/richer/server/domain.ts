@@ -133,6 +133,10 @@ export type ContractLine = {
   unitPrice: string | null
   totalAmount: string | null
   taxRate: string | null
+  taxBasis?: TaxBasis | null
+  tradeTerm?: TradeTerm | null
+  priceBasis?: PriceBasis | null
+  paymentDays?: number | null
   validFrom: string | null
   validTo: string | null
   sourceFileId: string | null

@@ -81,6 +81,7 @@ const contractLines: FieldRule = {
   fields: {
     id: id(), productId: id(), quantity: text(80), quantityUnit: text(40), unitWeightKg: text(80),
     pricingMode: text(40), unitPrice: text(80), totalAmount: text(80), taxRate: text(80),
+    taxBasis: text(40), tradeTerm: text(20), priceBasis: text(40), paymentDays: text(20),
     validFrom: text(20), validTo: text(20), changeReason: text(500),
   },
 }
@@ -115,7 +116,7 @@ export const inputDraftFieldRules: Record<InputDraftFormKind, Record<string, Fie
   legal_contract: {
     ...common, ...commercial, dealId: id(), name: text(200), contractTitle: text(200), documentNature: text(40), customerGroupId: id(), folioContractId: id(), contractDealMode: text(20), businessPortfolioId: id(), ownerAuthUserId: id(), productIds: ids(50), contractLines, direction: text(20), contractDirection: text(20),
     contractStructure: text(40), contractNumber: text(120), signedDate: text(20), effectiveDate: text(20), expiryDate: text(20),
-    commercialTermsMode: text(40), amendmentType: text(40), revisionDocumentKind: text(40), replacesDocumentId: id(), changeReason: text(500),
+    commercialTermsMode: text(40), commercialTermsScope: text(40), amendmentType: text(40), revisionDocumentKind: text(40), replacesDocumentId: id(), changeReason: text(500),
     recognitionDocumentType: text(40), recognizedFields, recognitionAppliedFields: ids(100), embeddedMasterData,
   },
   execution_basis: {

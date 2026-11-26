@@ -53,6 +53,7 @@ export const workflowDraftFieldKeys = {
     "effectiveDate",
     "expiryDate",
     "commercialTermsMode",
+    "commercialTermsScope",
     "amendmentType",
     "revisionDocumentKind",
     "changeReason",

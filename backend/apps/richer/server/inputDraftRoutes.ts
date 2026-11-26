@@ -298,20 +298,43 @@ function parseDraftContractLines(body: Record<string, unknown>) {
     .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object' && !Array.isArray(item))
     .filter((row) => typeof row.productId === 'string' && row.productId.trim().length > 0)
   if (rows.length === 0) return undefined
-  return rows.map((row, idx) => ({
-    id: optionalText(row, 'id', 120),
-    productId: stringValue(row.productId, `contractLines[${idx}].productId`, { max: 120 })!,
-    quantity: optionalDecimal(row, 'quantity', 3, { positive: true }) ?? null,
-    quantityUnit: optionalText(row, 'quantityUnit', 40) ?? null,
-    unitWeightKg: optionalDecimal(row, 'unitWeightKg', 4, { positive: true }) ?? null,
-    pricingMode: row.pricingMode === undefined || row.pricingMode === '' ? 'unit_price' as const : enumValue(row.pricingMode, `contractLines[${idx}].pricingMode`, ['unit_price', 'total_amount'] as const),
-    unitPrice: optionalDecimal(row, 'unitPrice', 6, { nonNegative: true }) ?? null,
-    totalAmount: optionalDecimal(row, 'totalAmount', 2, { nonNegative: true }) ?? null,
-    taxRate: optionalDecimal(row, 'taxRate', 2, { nonNegative: true }) ?? null,
-    validFrom: optionalDate(row, 'validFrom') ?? null,
-    validTo: optionalDate(row, 'validTo') ?? null,
-    changeReason: optionalText(row, 'changeReason', 500) ?? '',
-  }))
+  const perProduct = body.commercialTermsScope === 'per_product'
+  return rows.map((row, idx) => {
+    const tradeTerm = perProduct && row.tradeTerm !== undefined && row.tradeTerm !== null && row.tradeTerm !== ''
+      ? enumValue(row.tradeTerm, `contractLines[${idx}].tradeTerm`, TRADE_TERMS)
+      : null
+    const explicitPriceBasis = perProduct && row.priceBasis !== undefined && row.priceBasis !== null && row.priceBasis !== ''
+      ? enumValue(row.priceBasis, `contractLines[${idx}].priceBasis`, ['delivered', 'ex_works'] as const)
+      : null
+    const priceBasis = explicitPriceBasis ?? (tradeTerm ? tradeTermToPriceBasis(tradeTerm) : null)
+    return {
+      id: optionalText(row, 'id', 120),
+      productId: stringValue(row.productId, `contractLines[${idx}].productId`, { max: 120 })!,
+      quantity: optionalDecimal(row, 'quantity', 3, { positive: true }) ?? null,
+      quantityUnit: optionalText(row, 'quantityUnit', 40) ?? null,
+      unitWeightKg: optionalDecimal(row, 'unitWeightKg', 4, { positive: true }) ?? null,
+      pricingMode: row.pricingMode === undefined || row.pricingMode === '' ? 'unit_price' as const : enumValue(row.pricingMode, `contractLines[${idx}].pricingMode`, ['unit_price', 'total_amount'] as const),
+      unitPrice: optionalDecimal(row, 'unitPrice', 6, { nonNegative: true }) ?? null,
+      totalAmount: optionalDecimal(row, 'totalAmount', 2, { nonNegative: true }) ?? null,
+      taxRate: optionalDecimal(row, 'taxRate', 2, { nonNegative: true }) ?? null,
+      taxBasis: perProduct && row.taxBasis !== undefined && row.taxBasis !== null && row.taxBasis !== ''
+        ? enumValue(row.taxBasis, `contractLines[${idx}].taxBasis`, ['tax_inclusive', 'tax_exclusive'] as const)
+        : null,
+      tradeTerm,
+      priceBasis,
+      paymentDays: perProduct ? (optionalInteger(row, 'paymentDays', 0, 3650) ?? null) : null,
+      validFrom: optionalDate(row, 'validFrom') ?? null,
+      validTo: optionalDate(row, 'validTo') ?? null,
+      changeReason: optionalText(row, 'changeReason', 500) ?? '',
+    }
+  })
+}
+
+function commonLineValue<T>(values: Array<T | null | undefined>): T | undefined {
+  if (!values.length) return undefined
+  const first = values[0]
+  if (first === null || first === undefined) return undefined
+  return values.every(value => value === first) ? first : undefined
 }
 
 function contractCommercial(body: Record<string, unknown>, requiredFields = true): ContractCommercialFields {
@@ -350,15 +373,29 @@ function contractCommercial(body: Record<string, unknown>, requiredFields = true
   if (hasCommercialTerms || !missing(body.pricingMode)) result.pricingMode = pricingMode
   if (!missing(body.unitPrice)) result.unitPrice = decimalString(body.unitPrice, 'unitPrice', 6, { nonNegative: true })
   if (!missing(body.totalAmount)) result.totalAmount = decimalString(body.totalAmount, 'totalAmount', 2, { nonNegative: true })
-  if (!missing(body.taxBasis)) result.taxBasis = enumValue(body.taxBasis, 'taxBasis', ['tax_inclusive', 'tax_exclusive'] as const)
-  if (!missing(body.taxRate)) result.taxRate = decimalString(body.taxRate, 'taxRate', 2, { nonNegative: true })
-  if (!missing(body.tradeTerm)) {
-    const term = enumValue(body.tradeTerm, 'tradeTerm', TRADE_TERMS)
-    result.tradeTerm = term
-    if (missing(body.priceBasis)) result.priceBasis = tradeTermToPriceBasis(term)
+  if (body.commercialTermsScope === 'per_product') {
+    const parsedLines = parseDraftContractLines(body)
+    if (parsedLines?.length) {
+      const commonTaxBasis = commonLineValue(parsedLines.map(line => line.taxBasis))
+      const commonTradeTerm = commonLineValue(parsedLines.map(line => line.tradeTerm))
+      const commonPriceBasis = commonLineValue(parsedLines.map(line => line.priceBasis))
+      const commonPaymentDays = commonLineValue(parsedLines.map(line => line.paymentDays))
+      if (commonTaxBasis !== undefined) result.taxBasis = commonTaxBasis
+      if (commonTradeTerm !== undefined) result.tradeTerm = commonTradeTerm
+      if (commonPriceBasis !== undefined) result.priceBasis = commonPriceBasis
+      if (commonPaymentDays !== undefined) result.paymentDays = commonPaymentDays
+    }
+  } else {
+    if (!missing(body.taxBasis)) result.taxBasis = enumValue(body.taxBasis, 'taxBasis', ['tax_inclusive', 'tax_exclusive'] as const)
+    if (!missing(body.tradeTerm)) {
+      const term = enumValue(body.tradeTerm, 'tradeTerm', TRADE_TERMS)
+      result.tradeTerm = term
+      if (missing(body.priceBasis)) result.priceBasis = tradeTermToPriceBasis(term)
+    }
+    if (!missing(body.priceBasis)) result.priceBasis = enumValue(body.priceBasis, 'priceBasis', ['delivered', 'ex_works'] as const)
+    if (!missing(body.paymentDays)) result.paymentDays = optionalInteger(body, 'paymentDays', 0, 3650)
   }
-  if (!missing(body.priceBasis)) result.priceBasis = enumValue(body.priceBasis, 'priceBasis', ['delivered', 'ex_works'] as const)
-  if (!missing(body.paymentDays)) result.paymentDays = optionalInteger(body, 'paymentDays', 0, 3650)
+  if (!missing(body.taxRate)) result.taxRate = decimalString(body.taxRate, 'taxRate', 2, { nonNegative: true })
   if (!missing(executionStartInput)) result.executionStartDate = dateString(executionStartInput, 'executionStartDate')
   if (!missing(executionEndInput)) result.executionEndDate = dateString(executionEndInput, 'executionEndDate')
   return result

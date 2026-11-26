@@ -17,27 +17,29 @@
 .richer-contract-top-grid { display: grid; grid-template-columns: minmax(290px, 0.92fr) minmax(0, 1.48fr); gap: 14px; align-items: stretch; }
 .richer-contract-upload-section, .richer-contract-signing-section, .richer-contract-commercial-section, .richer-contract-attribution-section { align-content: start; }
 .richer-contract-signing-modules { display: grid; gap: 12px; }
-.richer-contract-signing-module { display: grid; gap: 6px; min-width: 0; }
-.richer-contract-signing-module + .richer-contract-signing-module { padding-top: 10px; border-top: 1px solid var(--color-divider); }
-.richer-contract-signing-module__title { font-size: 12px; font-weight: 650; color: var(--color-text-secondary); letter-spacing: 0.02em; }
 .richer-contract-signing-row { display: grid; gap: 10px; align-items: end; min-width: 0; }
-.richer-contract-signing-row--basic { grid-template-columns: minmax(0, 1.45fr) minmax(110px, 0.85fr) minmax(110px, 0.85fr); }
+.richer-contract-signing-row--basic { grid-template-columns: minmax(112px, 0.72fr) minmax(0, 1.45fr) minmax(105px, 0.75fr) minmax(105px, 0.75fr); }
 .richer-contract-signing-row--parties { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .richer-contract-signing-row--dates { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.richer-contract-line-row { display: grid; grid-template-columns: minmax(180px, 1.75fr) minmax(90px, 0.85fr) minmax(82px, 0.72fr) minmax(96px, 0.85fr) minmax(105px, 0.95fr) minmax(82px, 0.72fr) minmax(96px, auto); gap: 10px; align-items: end; padding-bottom: 10px; }
+.richer-contract-line-item { display: grid; gap: 8px; padding-bottom: 10px; }
+.richer-contract-line-item + .richer-contract-line-item { padding-top: 10px; border-top: 1px solid var(--color-divider); }
+.richer-contract-line-item:last-child { padding-bottom: 0; }
+.richer-contract-line-row { display: grid; grid-template-columns: minmax(180px, 1.75fr) minmax(90px, 0.85fr) minmax(82px, 0.72fr) minmax(96px, 0.85fr) minmax(105px, 0.95fr) minmax(82px, 0.72fr) minmax(96px, auto); gap: 10px; align-items: end; }
 .richer-contract-line-row.has-remove { grid-template-columns: minmax(180px, 1.75fr) minmax(90px, 0.85fr) minmax(82px, 0.72fr) minmax(96px, 0.85fr) minmax(105px, 0.95fr) minmax(82px, 0.72fr) minmax(96px, auto) auto; }
-.richer-contract-line-row + .richer-contract-line-row { padding-top: 10px; border-top: 1px solid var(--color-divider); }
-.richer-contract-line-row:last-child { padding-bottom: 0; }
+.richer-contract-line-terms-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; align-items: end; padding: 8px 10px; border-radius: 6px; border: 1px solid var(--color-border-panel); background: var(--color-surface); }
 .richer-contract-line-row__subtotal { display: grid; gap: 4px; min-width: 0; text-align: right; padding-bottom: 7px; }
 .richer-contract-line-row__subtotal > span { font-size: 12px; color: var(--color-text-secondary); white-space: nowrap; }
 .richer-contract-line-row__subtotal > strong { font-family: var(--font-numeric); font-variant-numeric: tabular-nums; font-size: 13px; color: var(--color-heading); white-space: nowrap; }
 .richer-contract-line-row__remove { display: flex; align-items: flex-end; }
 .richer-contract-products__footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding-top: 4px; }
-.richer-contract-products__total { display: inline-flex; align-items: baseline; gap: 8px; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--color-border-panel); background: var(--color-surface); }
+.richer-contract-products__total { display: inline-flex; align-items: baseline; flex-wrap: wrap; gap: 8px; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--color-border-panel); background: var(--color-surface); }
 .richer-contract-products__total > span { font-size: 12px; color: var(--color-text-secondary); }
 .richer-contract-products__total > strong { font-family: var(--font-numeric); font-variant-numeric: tabular-nums; font-size: 15px; color: var(--color-brand-strong); }
+.richer-contract-products__total > small { font-family: var(--font-numeric); font-variant-numeric: tabular-nums; font-size: 12px; color: var(--color-text-secondary); }
 .richer-contract-bottom-grid { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(260px, 0.85fr); gap: 14px; align-items: stretch; }
+.richer-contract-commercial-header { display: flex; align-items: center; justify-content: flex-start; margin-bottom: 10px; }
 .richer-contract-commercial-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; align-items: end; }
+.richer-contract-commercial-hint { margin: 0; align-self: center; font-size: 12px; line-height: 1.5; color: var(--color-text-secondary); grid-column: span 2; }
 .richer-contract-attribution-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-items: start; }
 .richer-input-workspace__footer--inline { justify-content: flex-end; }
 .richer-footer-reset-btn { margin-right: auto; opacity: 0.76; }
@@ -45,10 +47,12 @@
 @media (max-width: 960px) {
   .richer-contract-top-grid, .richer-contract-bottom-grid { grid-template-columns: minmax(0, 1fr); }
   .richer-contract-line-row, .richer-contract-line-row.has-remove { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
+  .richer-contract-line-terms-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .richer-contract-line-row__subtotal { text-align: left; }
+  .richer-contract-commercial-hint { grid-column: auto; }
 }
 @media (max-width: 640px) {
-  .richer-contract-signing-row--basic, .richer-contract-signing-row--parties, .richer-contract-signing-row--dates { grid-template-columns: minmax(0, 1fr); }
+  .richer-contract-signing-row--basic, .richer-contract-signing-row--parties, .richer-contract-signing-row--dates, .richer-contract-line-terms-row { grid-template-columns: minmax(0, 1fr); }
 }
 .richer-draft-attachments__list { display: grid; gap: 8px; }
 .richer-draft-attachment { align-items: center; border: 1px solid var(--color-border); border-radius: 8px; display: flex; gap: 12px; justify-content: space-between; min-height: 58px; padding: 10px 12px; }

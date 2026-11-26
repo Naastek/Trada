@@ -251,6 +251,16 @@ function parseContractLines(value: unknown): ContractLineInput[] {
   if (value.length > 100) throw new HttpError(400, '合同明细行不能超过 100 条')
   return value.map((entry, idx) => {
     const row = objectValue(entry, `lines[${idx}]`)
+    const tradeTerm = row.tradeTerm === undefined || row.tradeTerm === null || row.tradeTerm === ''
+      ? null
+      : enumValue(row.tradeTerm, `lines[${idx}].tradeTerm`, TRADE_TERMS)
+    const explicitPriceBasis = row.priceBasis === undefined || row.priceBasis === null || row.priceBasis === ''
+      ? null
+      : enumValue(row.priceBasis, `lines[${idx}].priceBasis`, ['delivered', 'ex_works'] as const)
+    const priceBasis = explicitPriceBasis ?? (tradeTerm ? tradeTermToPriceBasis(tradeTerm) : null)
+    const paymentDays = row.paymentDays === undefined || row.paymentDays === null || row.paymentDays === ''
+      ? null
+      : integerValue(typeof row.paymentDays === 'string' && /^\d+$/.test(row.paymentDays) ? Number(row.paymentDays) : row.paymentDays, `lines[${idx}].paymentDays`, 0, 3650)
     return {
       id: stringValue(row.id, `lines[${idx}].id`, { required: false, max: 120 }),
       productId: stringValue(row.productId, `lines[${idx}].productId`, { max: 120 })!,
@@ -261,6 +271,10 @@ function parseContractLines(value: unknown): ContractLineInput[] {
       unitPrice: optionalDecimal(row.unitPrice, `lines[${idx}].unitPrice`, 6) ?? null,
       totalAmount: optionalDecimal(row.totalAmount, `lines[${idx}].totalAmount`, 2) ?? null,
       taxRate: optionalDecimal(row.taxRate, `lines[${idx}].taxRate`, 2) ?? null,
+      taxBasis: row.taxBasis === undefined || row.taxBasis === null || row.taxBasis === '' ? null : enumValue(row.taxBasis, `lines[${idx}].taxBasis`, ['tax_inclusive', 'tax_exclusive'] as const),
+      tradeTerm,
+      priceBasis,
+      paymentDays,
       validFrom: optionalDate(row.validFrom, `lines[${idx}].validFrom`) ?? null,
       validTo: optionalDate(row.validTo, `lines[${idx}].validTo`) ?? null,
       sourceFileId: stringValue(row.sourceFileId, `lines[${idx}].sourceFileId`, { required: false, max: 120 }) ?? null,

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { type PoolClient,type QueryResultRow } from 'pg'
 import { findFolioContractByFileSha256,resolveFolioRecordId,upsertFolioContractFromRicher,upsertFolioFile } from '@trada/core-db'
 import type { ContractEvidenceDocumentInput,ContractLineInput,ContractMainDocumentInput,CreateContractAmountItemInput,CreateContractLegalEventInput,CreateContractLinkInput,CreateLegalContractInput,CreateOtherCostInput,DuplicateContractLookupResult,ExecutionBasisInput,ReconcileOtherCostInput,ReviseLegalContractInput,UpdateDraftLegalContractInput } from './businessRepository.js'
-import type { LegalContract,RicherActor,RicherDocument,TradeDeal } from './domain.js'
+import { TRADE_TERMS, tradeTermToPriceBasis, type LegalContract, type RicherActor, type RicherDocument, type TradeDeal } from './domain.js'
 import { HttpError } from './httpError.js'
 import type { PostgresRicherBusinessRepository } from './postgresBusinessRepository.js'
 import { assertFolioReferenceSources,audit,ContractRow,dec,ExecutionBasisRow,idempotencyReplay,loadContractLinks,loadContracts,loadDeals,loadOtherCosts,previousDate,recordIdempotency,replaceFolioReferences,requestFingerprint,required,validDate,visibleOwnerAuthUserIds,visibleSql,withTransaction } from './postgresRepositoryHelpers.js'
@@ -762,13 +762,21 @@ async function insertNormalizedContractLines(client: PoolClient, contractId: str
     const totalAmount = pricingMode === 'total_amount' && line.totalAmount ? dec(line.totalAmount, '明细总价', false, 2).toString(2) : null
     const taxRate = line.taxRate !== undefined && line.taxRate !== null && line.taxRate !== '' ? dec(line.taxRate, '明细税率', false, 2).toString(2) : null
     if (taxRate !== null && Number(taxRate) > 100) throw new HttpError(400, '明细税率不能超过 100')
+    const taxBasis = line.taxBasis ?? null
+    if (taxBasis !== null && taxBasis !== 'tax_inclusive' && taxBasis !== 'tax_exclusive') throw new HttpError(400, '明细含税口径无效')
+    const tradeTerm = line.tradeTerm ?? null
+    if (tradeTerm !== null && !(TRADE_TERMS as readonly string[]).includes(tradeTerm)) throw new HttpError(400, '明细贸易术语无效')
+    const priceBasis = line.priceBasis ?? (tradeTerm ? tradeTermToPriceBasis(tradeTerm) : null)
+    if (priceBasis !== null && priceBasis !== 'delivered' && priceBasis !== 'ex_works') throw new HttpError(400, '明细报价交付方式无效')
+    const paymentDays = line.paymentDays ?? null
+    if (paymentDays !== null && (!Number.isInteger(paymentDays) || paymentDays < 0 || paymentDays > 3650)) throw new HttpError(400, '明细账期天数无效')
     const validFrom = line.validFrom ? validDate(line.validFrom, '价格生效日') : null
     const validTo = line.validTo ? validDate(line.validTo, '价格截止日') : null
     if (validFrom && validTo && validTo < validFrom) throw new HttpError(400, '明细价格截止日不能早于生效日')
     const changeReason = line.changeReason?.trim().slice(0, 500) ?? ''
     await client.query(
-      'insert into contract_lines(id,contract_id,product_id,quantity,quantity_unit,unit_weight_kg,pricing_mode,unit_price,total_amount,tax_rate,valid_from,valid_to,source_file_id,change_reason,sort_order) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)',
-      [line.id?.trim() || randomUUID(), contractId, productId, quantity, quantityUnit, unitWeightKg, pricingMode, unitPrice, totalAmount, taxRate, validFrom, validTo, line.sourceFileId ?? sourceFileId ?? null, changeReason, startSortOrder + idx],
+      'insert into contract_lines(id,contract_id,product_id,quantity,quantity_unit,unit_weight_kg,pricing_mode,unit_price,total_amount,tax_rate,tax_basis,trade_term,price_basis,payment_days,valid_from,valid_to,source_file_id,change_reason,sort_order) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)',
+      [line.id?.trim() || randomUUID(), contractId, productId, quantity, quantityUnit, unitWeightKg, pricingMode, unitPrice, totalAmount, taxRate, taxBasis, tradeTerm, priceBasis, paymentDays, validFrom, validTo, line.sourceFileId ?? sourceFileId ?? null, changeReason, startSortOrder + idx],
     )
   }
 }

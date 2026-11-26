@@ -14,7 +14,7 @@ import { useInputDraft } from "../useInputDraft";
 import { restoreWorkflowForm,workflowDraftContext,workflowDraftFields,workflowDraftSubmitAction } from "../workflowDraftState";
 import { type Selection } from "../workflowTypes";
 import { dealBusinessPath,dealDisplayName,dealProjectName,errorMessage,formatAmount,labelOfDeal,labelOfExecution,productDisplayName } from "../workspaceModel";
-import { CONTRACT_RECOGNITION_FIELD_LABELS,CONTRACT_RECOGNITION_FORM_FIELDS,MAX_CONTRACT_RECOGNITION_FILE_BYTES,ORDER_RECOGNITION_FORM_FIELDS,RECOGNITION_DOCUMENT_TYPE_LABELS,STANDARD_TAX_RATE_OPTIONS,computeContractLineSubtotal,computeContractLinesTotal,emptyWorkflowForm,folioOptionSelection,recognitionDocumentKind,type FolioSelection } from "./workflowModalModel";
+import { CONTRACT_RECOGNITION_FIELD_LABELS,CONTRACT_RECOGNITION_FORM_FIELDS,MAX_CONTRACT_RECOGNITION_FILE_BYTES,ORDER_RECOGNITION_FORM_FIELDS,PRICE_OPTIONS,RECOGNITION_DOCUMENT_TYPE_LABELS,STANDARD_TAX_RATE_OPTIONS,TAX_OPTIONS,TRADE_TERM_OPTIONS,computeContractLineSubtotal,computeContractLinesTaxSummary,emptyWorkflowForm,folioOptionSelection,hasPerProductCommercialTerms,paymentTermsLabel,recognitionDocumentKind,tradeTermToPriceBasis,type FolioSelection } from "./workflowModalModel";
 
 export type EditableContractLine = {
   id?: string;
@@ -26,6 +26,10 @@ export type EditableContractLine = {
   unitPrice: string;
   totalAmount: string;
   taxRate: string;
+  taxBasis: string;
+  tradeTerm: string;
+  priceBasis: string;
+  paymentDays: string;
   validFrom: string;
   validTo: string;
   changeReason: string;
@@ -41,11 +45,22 @@ function createEmptyContractLine(productId = "", overrides?: Partial<EditableCon
     unitPrice: "",
     totalAmount: "",
     taxRate: "13",
+    taxBasis: "",
+    tradeTerm: "",
+    priceBasis: "",
+    paymentDays: "",
     validFrom: "",
     validTo: "",
     changeReason: "",
     ...overrides,
   };
+}
+
+function consensusLineValue<T>(values: Array<T | null | undefined>): T | undefined {
+  if (!values.length) return undefined;
+  const first = values[0];
+  if (first === null || first === undefined) return undefined;
+  return values.every((value) => value === first) ? first : undefined;
 }
 
 export function useWorkflowModalState({
@@ -97,6 +112,16 @@ export function useWorkflowModalState({
   const [recognitionError, setRecognitionError] = useState("");
   const [contractRecognition, setContractRecognition] = useState<ContractRecognition | null>(null);
   const [duplicateContract, setDuplicateContract] = useState<DuplicateContractLookupResult | null>(null);
+  const [nextFolioCode, setNextFolioCode] = useState<string>(() => {
+    let maxSeq = 0;
+    for (const c of boot.legalContracts) {
+      for (const candidate of [c.folioCode, c.contractNumber]) {
+        const match = candidate ? /^FC-(\d+)$/.exec(candidate.trim()) : null;
+        if (match) maxSeq = Math.max(maxSeq, Number.parseInt(match[1]!, 10));
+      }
+    }
+    return `FC-${String(maxSeq + 1).padStart(6, "0")}`;
+  });
   const [contractLineRows, setContractLineRows] = useState<EditableContractLine[]>([]);
   const [executionOrderFile, setExecutionOrderFile] = useState<File | null>(null);
   const [executionOrderDirection, setExecutionOrderDirection] = useState<"purchase" | "sale">("sale");
@@ -203,7 +228,43 @@ export function useWorkflowModalState({
     if (selection.ownEntity) Object.assign(next, { name: selection.ownEntity.name, shortName: selection.ownEntity.shortName ?? "", taxId: selection.ownEntity.taxId ?? "", masterStatus: selection.ownEntity.status });
     if (selection.category) Object.assign(next, { category: selection.category.name, masterStatus: selection.category.status });
     if (selection.product) Object.assign(next, { productCode: selection.product.code, productName: selection.product.name, productCategoryId: selection.product.categoryId, specification: selection.product.specification ?? "", masterStatus: selection.product.status });
-    if (selection.contract) Object.assign(next, { contractTitle: selection.contract.title ?? "", documentNature: selection.contract.documentNature ?? (selection.contract.contractStructure === "framework" ? "framework" : "formal"), tradeTerm: selection.contract.tradeTerm ?? "", contractNumber: selection.contract.contractNumber, ownEntityId: selection.contract.ownEntityId ?? "", contractPartyId: selection.contract.partyId, currency: selection.contract.currency ?? "CNY", quantity: selection.contract.quantity ?? "", quantityUnit: selection.contract.quantityUnit ?? "", pricingMode: selection.contract.pricingMode, unitPrice: selection.contract.unitPrice ?? "", totalAmount: selection.contract.totalAmount ?? "", taxBasis: selection.contract.taxBasis ?? "tax_inclusive", taxRate: selection.contract.taxRate ?? "13", priceBasis: selection.contract.priceBasis ?? "delivered", paymentDays: String(selection.contract.paymentDays ?? 0), start: selection.contract.executionStartDate ?? "", end: selection.contract.executionEndDate ?? "", directCosts: (selection.contract.directCosts ?? []).map((cost) => `${cost.label}=${cost.amount}`).join("\n"), contractDirection: selection.contract.direction, signedDate: selection.contract.signedDate ?? "", effectiveDate: selection.contract.effectiveDate ?? selection.contract.executionStartDate ?? "", expiryDate: selection.contract.expiryDate ?? selection.contract.executionEndDate ?? "", dealId: selection.contract.dealId ?? "", commercialTermsMode: selection.contract.contractStructure === "framework" ? "framework" : "priced", revisionDocumentKind: selection.contract.contractStructure === "framework" ? "addendum" : "main_contract" });
+    if (selection.contract) {
+      const initialPerProduct = hasPerProductCommercialTerms(selection.contract.lines);
+      const firstLine = selection.contract.lines?.[0];
+      Object.assign(next, {
+        contractTitle: selection.contract.title ?? "",
+        documentNature: selection.contract.documentNature ?? (selection.contract.contractStructure === "framework" ? "framework" : "formal"),
+        tradeTerm: selection.contract.tradeTerm ?? firstLine?.tradeTerm ?? "",
+        contractNumber: selection.contract.contractNumber,
+        ownEntityId: selection.contract.ownEntityId ?? "",
+        contractPartyId: selection.contract.partyId,
+        currency: selection.contract.currency ?? "CNY",
+        quantity: selection.contract.quantity ?? "",
+        quantityUnit: selection.contract.quantityUnit ?? "",
+        pricingMode: selection.contract.pricingMode,
+        unitPrice: selection.contract.unitPrice ?? "",
+        totalAmount: selection.contract.totalAmount ?? "",
+        taxBasis: selection.contract.taxBasis ?? firstLine?.taxBasis ?? "tax_inclusive",
+        taxRate: selection.contract.taxRate ?? "13",
+        priceBasis: selection.contract.priceBasis ?? firstLine?.priceBasis ?? "delivered",
+        paymentDays: selection.contract.paymentDays !== null && selection.contract.paymentDays !== undefined
+          ? String(selection.contract.paymentDays)
+          : firstLine?.paymentDays !== null && firstLine?.paymentDays !== undefined
+            ? String(firstLine.paymentDays)
+            : "",
+        start: selection.contract.executionStartDate ?? "",
+        end: selection.contract.executionEndDate ?? "",
+        directCosts: (selection.contract.directCosts ?? []).map((cost) => `${cost.label}=${cost.amount}`).join("\n"),
+        contractDirection: selection.contract.direction,
+        signedDate: selection.contract.signedDate ?? "",
+        effectiveDate: selection.contract.effectiveDate ?? selection.contract.executionStartDate ?? "",
+        expiryDate: selection.contract.expiryDate ?? selection.contract.executionEndDate ?? "",
+        dealId: selection.contract.dealId ?? "",
+        commercialTermsMode: selection.contract.contractStructure === "framework" ? "framework" : "priced",
+        commercialTermsScope: initialPerProduct ? "per_product" : "unified",
+        revisionDocumentKind: selection.contract.contractStructure === "framework" ? "addendum" : "main_contract",
+      });
+    }
     if (selection.kind === "contractLines" && selection.contract) {
       const today = new Date().toISOString().slice(0, 10);
       const existingLines = selection.contract.lines ?? [];
@@ -218,6 +279,10 @@ export function useWorkflowModalState({
           unitPrice: line.unitPrice ?? "",
           totalAmount: line.totalAmount ?? "",
           taxRate: line.taxRate ?? selection.contract?.taxRate ?? "13",
+          taxBasis: line.taxBasis ?? "",
+          tradeTerm: line.tradeTerm ?? "",
+          priceBasis: line.priceBasis ?? "",
+          paymentDays: line.paymentDays != null ? String(line.paymentDays) : "",
           validFrom: line.validFrom ?? "",
           validTo: line.validTo ?? "",
           changeReason: line.changeReason ?? "",
@@ -235,6 +300,10 @@ export function useWorkflowModalState({
             unitPrice: latest?.unitPrice ?? "",
             totalAmount: latest?.totalAmount ?? "",
             taxRate: latest?.taxRate ?? selection.contract?.taxRate ?? "13",
+            taxBasis: latest?.taxBasis ?? "",
+            tradeTerm: latest?.tradeTerm ?? "",
+            priceBasis: latest?.priceBasis ?? "",
+            paymentDays: latest?.paymentDays != null ? String(latest.paymentDays) : "",
             validFrom: today,
             validTo: "",
             changeReason: "",
@@ -291,6 +360,10 @@ export function useWorkflowModalState({
         unitPrice: line.unitPrice ?? "",
         totalAmount: line.totalAmount ?? "",
         taxRate: line.taxRate ?? selection.contract?.taxRate ?? "13",
+        taxBasis: line.taxBasis ?? "",
+        tradeTerm: line.tradeTerm ?? "",
+        priceBasis: line.priceBasis ?? "",
+        paymentDays: line.paymentDays != null ? String(line.paymentDays) : "",
         validFrom: line.validFrom ?? "",
         validTo: line.validTo ?? "",
         changeReason: line.changeReason ?? "",
@@ -323,6 +396,29 @@ export function useWorkflowModalState({
   useEffect(() => { setProducts(boot.products); }, [boot.products]);
   useEffect(() => { setParties(boot.parties); }, [boot.parties]);
   useEffect(() => { setCategories(boot.categories); }, [boot.categories]);
+  useEffect(() => {
+    if (selection.kind !== "legalContract" && selection.kind !== "contractRevision") return;
+    if (selection.contract?.folioCode) return;
+    let maxSeq = 0;
+    for (const c of boot.legalContracts) {
+      for (const candidate of [c.folioCode, c.contractNumber]) {
+        const match = candidate ? /^FC-(\d+)$/.exec(candidate.trim()) : null;
+        if (match) maxSeq = Math.max(maxSeq, Number.parseInt(match[1]!, 10));
+      }
+    }
+    const fallbackCode = `FC-${String(maxSeq + 1).padStart(6, "0")}`;
+    setNextFolioCode(fallbackCode);
+    const controller = new AbortController();
+    void richerApi.nextFolioContractCode(controller.signal)
+      .then((res) => {
+        if (!controller.signal.aborted && res?.nextCode) setNextFolioCode(res.nextCode);
+      })
+      .catch(() => {
+        // Fallback to local max + 1 when endpoint is unavailable in isolated tests.
+      });
+    return () => controller.abort();
+  }, [selection.kind, selection.contract?.id, selection.contract?.folioCode, boot.legalContracts]);
+  const displayFolioCode = selection.contract?.folioCode || nextFolioCode;
   const draftContext = workflowDraftContext(selection, form, selectedExecutionIds.map(id => boot.executions.find(row => row.id === id)?.dealId ?? ""));
   const draftEnabled = Boolean(draftContext.formKind) && formReady;
   const draftDirection = form.contractDirection === "sale" ? "sale" : "purchase";
@@ -340,6 +436,10 @@ export function useWorkflowModalState({
         unitPrice: line.unitPrice,
         totalAmount: line.totalAmount,
         taxRate: line.taxRate,
+        taxBasis: line.taxBasis,
+        tradeTerm: line.tradeTerm,
+        priceBasis: line.priceBasis,
+        paymentDays: line.paymentDays,
         validFrom: line.validFrom,
         validTo: line.validTo,
         changeReason: line.changeReason,
@@ -385,6 +485,10 @@ export function useWorkflowModalState({
             unitPrice: typeof row.unitPrice === "string" ? row.unitPrice : "",
             totalAmount: typeof row.totalAmount === "string" ? row.totalAmount : "",
             taxRate: typeof row.taxRate === "string" ? row.taxRate : "13",
+            taxBasis: typeof row.taxBasis === "string" ? row.taxBasis : "",
+            tradeTerm: typeof row.tradeTerm === "string" ? row.tradeTerm : "",
+            priceBasis: typeof row.priceBasis === "string" ? row.priceBasis : "",
+            paymentDays: typeof row.paymentDays === "string" ? row.paymentDays : "",
             validFrom: typeof row.validFrom === "string" ? row.validFrom : "",
             validTo: typeof row.validTo === "string" ? row.validTo : "",
             changeReason: typeof row.changeReason === "string" ? row.changeReason : "",
@@ -392,6 +496,9 @@ export function useWorkflowModalState({
         ));
         setContractProductLines(current => ({ ...current, [direction]: hydratedLines }));
         setContractProductIds(current => ({ ...current, [direction]: hydratedLines.map((row) => row.productId) }));
+        if (typeof draft.fields.commercialTermsScope !== "string" && hasPerProductCommercialTerms(hydratedLines)) {
+          setForm(current => ({ ...current, commercialTermsScope: "per_product" }));
+        }
       } else if (Array.isArray(draft.fields.productIds)) {
         const hydratedIds = draft.fields.productIds as string[];
         setContractProductIds(current => ({ ...current, [direction]: hydratedIds }));
@@ -683,7 +790,7 @@ export function useWorkflowModalState({
     const today = new Date().toISOString().slice(0, 10);
     setContractLineRows((current) => [
       ...current,
-      { productId: "", quantity: "", quantityUnit: selection.contract?.quantityUnit ?? "箱", unitWeightKg: "", pricingMode: "unit_price", unitPrice: "", totalAmount: "", taxRate: selection.contract?.taxRate ?? "13", validFrom: today, validTo: "", changeReason: "" },
+      { productId: "", quantity: "", quantityUnit: selection.contract?.quantityUnit ?? "箱", unitWeightKg: "", pricingMode: "unit_price", unitPrice: "", totalAmount: "", taxRate: selection.contract?.taxRate ?? "13", taxBasis: "", tradeTerm: "", priceBasis: "", paymentDays: "", validFrom: today, validTo: "", changeReason: "" },
     ]);
   };
   const updateContractLineRow = (index: number, patch: Partial<EditableContractLine>) => {
@@ -705,11 +812,41 @@ export function useWorkflowModalState({
     notify("业务已新建并自动选中", "success");
   };
   const contractDirection = form.contractDirection === "sale" ? "sale" : "purchase";
+  const isPerProductTerms = form.commercialTermsScope === "per_product";
   const selectedContractProductIds = contractProductIds[contractDirection];
   const selectedContractLines = contractProductLines[contractDirection];
   const hasPricedContractLine = selectedContractLines.some((row) =>
     row.pricingMode === "total_amount" ? Boolean(row.totalAmount.trim()) : Boolean(row.unitPrice.trim()),
   );
+  const switchCommercialTermsScope = (nextScope: "unified" | "per_product") => {
+    if (nextScope === (isPerProductTerms ? "per_product" : "unified")) return;
+    if (nextScope === "per_product") {
+      setContractProductLines((current) => ({
+        ...current,
+        [contractDirection]: current[contractDirection].map((line) => ({
+          ...line,
+          taxBasis: line.taxBasis || form.taxBasis || "tax_inclusive",
+          tradeTerm: line.tradeTerm || form.tradeTerm || "",
+          priceBasis: line.priceBasis || form.priceBasis || "delivered",
+          paymentDays: line.paymentDays !== "" ? line.paymentDays : form.paymentDays,
+        })),
+      }));
+      setForm((current) => ({ ...current, commercialTermsScope: "per_product" }));
+      return;
+    }
+    const firstWithTax = selectedContractLines.find((line) => line.taxBasis)?.taxBasis;
+    const firstWithTradeTerm = selectedContractLines.find((line) => line.tradeTerm)?.tradeTerm;
+    const firstWithPriceBasis = selectedContractLines.find((line) => line.priceBasis)?.priceBasis;
+    const firstWithPaymentDays = selectedContractLines.find((line) => line.paymentDays !== "")?.paymentDays;
+    setForm((current) => ({
+      ...current,
+      commercialTermsScope: "unified",
+      taxBasis: current.taxBasis || firstWithTax || "tax_inclusive",
+      tradeTerm: current.tradeTerm || firstWithTradeTerm || "",
+      priceBasis: current.priceBasis || firstWithPriceBasis || "delivered",
+      paymentDays: current.paymentDays !== "" ? current.paymentDays : (firstWithPaymentDays ?? ""),
+    }));
+  };
   const updateContractProduct = (index: number, productId: string) => {
     setContractProductIds((current) => ({
       ...current,
@@ -734,7 +871,20 @@ export function useWorkflowModalState({
   };
   const addContractProduct = () => {
     setContractProductIds((current) => ({ ...current, [contractDirection]: [...current[contractDirection], ""] }));
-    setContractProductLines((current) => ({ ...current, [contractDirection]: [...current[contractDirection], createEmptyContractLine()] }));
+    setContractProductLines((current) => {
+      const prev = current[contractDirection].at(-1);
+      const nextLine = createEmptyContractLine("", prev ? {
+        quantityUnit: prev.quantityUnit || "吨",
+        taxRate: prev.taxRate || "13",
+        ...(isPerProductTerms ? {
+          taxBasis: prev.taxBasis || form.taxBasis || "tax_inclusive",
+          tradeTerm: prev.tradeTerm || form.tradeTerm || "",
+          priceBasis: prev.priceBasis || form.priceBasis || "delivered",
+          paymentDays: prev.paymentDays !== "" ? prev.paymentDays : form.paymentDays,
+        } : {}),
+      } : undefined);
+      return { ...current, [contractDirection]: [...current[contractDirection], nextLine] };
+    });
   };
   const removeContractProduct = (index: number) => {
     setContractProductIds((current) => ({
@@ -754,24 +904,42 @@ export function useWorkflowModalState({
   };
   const validatedContractLines = (): ContractLineInput[] => {
     validatedContractProductIds();
-    return selectedContractLines.map((row) => ({
-      ...(row.id ? { id: row.id } : {}),
-      productId: row.productId.trim(),
-      quantity: row.quantity.trim() || null,
-      quantityUnit: row.quantityUnit.trim() || null,
-      unitWeightKg: row.unitWeightKg.trim() || null,
-      pricingMode: row.pricingMode,
-      unitPrice: row.pricingMode === "unit_price" ? (row.unitPrice.trim() || null) : null,
-      totalAmount: row.pricingMode === "total_amount" ? (row.totalAmount.trim() || null) : null,
-      taxRate: row.taxRate.trim() || null,
-      validFrom: row.validFrom.trim() || null,
-      validTo: row.validTo.trim() || null,
-      changeReason: row.changeReason.trim(),
-    }));
+    return selectedContractLines.map((row, index) => {
+      let paymentDays: number | null = null;
+      if (isPerProductTerms && row.paymentDays.trim() !== "") {
+        const rawDays = row.paymentDays.trim();
+        if (!/^\d+$/.test(rawDays) || Number(rawDays) > 3650) {
+          throw new ApiError(`产品 ${index + 1} 的账期请输入 0 到 3650 之间的整数天数。`, 400);
+        }
+        paymentDays = Number(rawDays);
+      }
+      return {
+        ...(row.id ? { id: row.id } : {}),
+        productId: row.productId.trim(),
+        quantity: row.quantity.trim() || null,
+        quantityUnit: row.quantityUnit.trim() || null,
+        unitWeightKg: row.unitWeightKg.trim() || null,
+        pricingMode: row.pricingMode,
+        unitPrice: row.pricingMode === "unit_price" ? (row.unitPrice.trim() || null) : null,
+        totalAmount: row.pricingMode === "total_amount" ? (row.totalAmount.trim() || null) : null,
+        taxRate: row.taxRate.trim() || null,
+        taxBasis: isPerProductTerms ? ((row.taxBasis.trim() || null) as ContractLineInput["taxBasis"]) : null,
+        tradeTerm: isPerProductTerms ? ((row.tradeTerm.trim() || null) as ContractLineInput["tradeTerm"]) : null,
+        priceBasis: isPerProductTerms ? ((row.priceBasis.trim() || null) as ContractLineInput["priceBasis"]) : null,
+        paymentDays,
+        validFrom: row.validFrom.trim() || null,
+        validTo: row.validTo.trim() || null,
+        changeReason: row.changeReason.trim(),
+      };
+    });
   };
-  const contractLinesTotal = computeContractLinesTotal(selectedContractLines);
+  const contractLinesSummary = computeContractLinesTaxSummary(selectedContractLines, form.taxBasis || "tax_inclusive", isPerProductTerms);
   const contractCurrency = (form.currency || "CNY") as Currency;
-  const contractTaxTag = form.taxBasis === "tax_exclusive" ? "未税" : "含税";
+  const contractTaxTag = contractLinesSummary.taxBasis === "mixed"
+    ? "折算含税"
+    : contractLinesSummary.taxBasis === "tax_exclusive"
+      ? "未税"
+      : "含税";
   const contractProductEditor = usesLineEditor ? (
     <fieldset className="richer-form-section richer-contract-products">
       <legend>产品明细</legend>
@@ -785,8 +953,8 @@ export function useWorkflowModalState({
             ...productOptions.filter((option) => folioOptionSelection(option.value) && !selectedElsewhere.has(option.value)),
           ], 'products', row.productId);
           const lineSubtotal = computeContractLineSubtotal(row);
-          return (
-            <div className={`richer-contract-line-row${selectedContractLines.length > 1 ? " has-remove" : ""}`} key={`${index}:${row.id ?? row.productId}`}>
+          const lineRow = (
+            <div className={`richer-contract-line-row${selectedContractLines.length > 1 ? " has-remove" : ""}`}>
               <SelectField
                 label={`产品 ${index + 1}`}
                 required
@@ -827,16 +995,69 @@ export function useWorkflowModalState({
               ) : null}
             </div>
           );
+          if (!isPerProductTerms) {
+            return <div className="richer-contract-line-item" key={`${index}:${row.id ?? row.productId}`}>{lineRow}</div>;
+          }
+          return (
+            <div className="richer-contract-line-item is-per-product" key={`${index}:${row.id ?? row.productId}`}>
+              {lineRow}
+              <div className="richer-contract-line-terms-row" aria-label={`产品 ${index + 1} 商业条款`}>
+                <SelectField
+                  label="当前报价是否含税"
+                  options={TAX_OPTIONS}
+                  value={row.taxBasis || form.taxBasis || "tax_inclusive"}
+                  onChange={(value) => updateContractProductLine(index, { taxBasis: value })}
+                  sortOptions={false}
+                />
+                <SelectField
+                  label="贸易术语"
+                  emptyLabel="选填，如 DDP / FOB / EXW"
+                  options={TRADE_TERM_OPTIONS}
+                  value={row.tradeTerm}
+                  onChange={(value) => {
+                    const derivedBasis = tradeTermToPriceBasis(value);
+                    updateContractProductLine(index, {
+                      tradeTerm: value,
+                      ...(derivedBasis ? { priceBasis: derivedBasis } : {}),
+                    });
+                  }}
+                  sortOptions={false}
+                />
+                <SelectField
+                  label="报价交付方式"
+                  options={PRICE_OPTIONS}
+                  value={row.priceBasis || form.priceBasis || "delivered"}
+                  onChange={(value) => updateContractProductLine(index, { priceBasis: value })}
+                  sortOptions={false}
+                />
+                <Field
+                  label={paymentTermsLabel(contractDirection)}
+                  inputMode="numeric"
+                  value={row.paymentDays}
+                  onChange={(value) => updateContractProductLine(index, { paymentDays: value })}
+                />
+              </div>
+            </div>
+          );
         })}
       </div>
       <div className="richer-contract-products__footer">
         <div className="richer-contract-products__actions">
           <Button disabled={selectedContractLines.length >= 50 || selectedContractLines.some((row) => !row.productId)} icon={<Plus size={15} />} variant="secondary" onClick={addContractProduct}>增加产品</Button>
         </div>
-        {contractLinesTotal.total !== null ? (
+        {contractLinesSummary.pricedLineCount > 0 ? (
           <div className="richer-contract-products__total" role="status" aria-live="polite">
-            <span>预计合同总额（{contractTaxTag}）</span>
-            <strong>{formatAmount(contractLinesTotal.total.toFixed(2), contractCurrency)}</strong>
+            {contractLinesSummary.total !== null ? (
+              <>
+                <span>预计合同总额（{contractTaxTag}）</span>
+                <strong>{formatAmount(contractLinesSummary.total.toFixed(2), contractCurrency)}</strong>
+                {contractLinesSummary.taxBasis === "mixed" && contractLinesSummary.taxExclusiveTotal !== null ? (
+                  <small>未税 {formatAmount(contractLinesSummary.taxExclusiveTotal.toFixed(2), contractCurrency)}</small>
+                ) : null}
+              </>
+            ) : (
+              <span>预计合同总额（含税/未税混合，补齐税率后自动折算）</span>
+            )}
           </div>
         ) : null}
       </div>
@@ -1235,6 +1456,10 @@ export function useWorkflowModalState({
       if (!required("ownEntityId", "contractPartyId")) throw new ApiError(`请完整填写我方签约主体和${form.contractDirection === "purchase" ? "供应商" : "客户往来主体"}。`, 400);
       setSaving(true);
       setContractSaveStatus((current) => ({ ...current, [direction]: "saving" }));
+      const commonTaxBasis = isPerProductTerms ? consensusLineValue(lines.map((line) => line.taxBasis)) : (form.taxBasis ? form.taxBasis as "tax_inclusive" | "tax_exclusive" : undefined);
+      const commonPriceBasis = isPerProductTerms ? consensusLineValue(lines.map((line) => line.priceBasis)) : (form.priceBasis ? form.priceBasis as "delivered" | "ex_works" : undefined);
+      const commonTradeTerm = isPerProductTerms ? consensusLineValue(lines.map((line) => line.tradeTerm)) : (form.tradeTerm ? form.tradeTerm as import("../api").TradeTerm : undefined);
+      const commonPaymentDays = isPerProductTerms ? consensusLineValue(lines.map((line) => line.paymentDays)) : (form.paymentDays !== "" ? Number(form.paymentDays) : undefined);
       const contract = await richerApi.createLegalContract({
         dealId: dealId || null,
         direction,
@@ -1247,10 +1472,10 @@ export function useWorkflowModalState({
         ownEntityId: form.ownEntityId,
         partyId: form.contractPartyId,
         ...(form.currency ? { currency: form.currency as Currency } : {}),
-        ...(form.taxBasis ? { taxBasis: form.taxBasis as "tax_inclusive" | "tax_exclusive" } : {}),
-        ...(form.priceBasis ? { priceBasis: form.priceBasis as "delivered" | "ex_works" } : {}),
-        ...(form.tradeTerm ? { tradeTerm: form.tradeTerm as import("../api").TradeTerm } : {}),
-        ...(form.paymentDays !== "" ? { paymentDays: Number(form.paymentDays) } : {}),
+        ...(commonTaxBasis ? { taxBasis: commonTaxBasis } : {}),
+        ...(commonPriceBasis ? { priceBasis: commonPriceBasis } : {}),
+        ...(commonTradeTerm ? { tradeTerm: commonTradeTerm } : {}),
+        ...(commonPaymentDays !== undefined ? { paymentDays: commonPaymentDays } : {}),
         ...(form.effectiveDate || form.start ? { executionStartDate: form.effectiveDate || form.start } : {}),
         ...(form.expiryDate || form.end ? { executionEndDate: form.expiryDate || form.end } : {}),
         signedDate: form.signedDate || undefined,
@@ -1320,5 +1545,5 @@ export function useWorkflowModalState({
       <Button disabled={!newQuantityUnit.trim()} onClick={() => { set("quantityUnit")(newQuantityUnit.trim()); setAddingQuantityUnit(false); setNewQuantityUnit(""); }}>使用此单位</Button>
     </div>
   ) : null;
-    return { addContractLineRow, addingCategory, addingTaxRate, aiPopoverOpen, applyContractRecognition, applyExecutionOrderField, applyExecutionOrderRecognition, applyRecognizedField, beginRecognizedIdentityCreate, bindFolioDirect, boot, businessPortfolios, businessPortfolioOptions, carrierOptionsWithFolio, changeRecognitionIdentityTarget, chooseContractBusinessPortfolio, chooseContractDeal, chooseOwnEntity, chooseParty, clearFolioBinding, confirm, confirmDialog, confirmRecognizedIdentity, contractBusinessPortfolioOptions, contractCommercialPayload, contractDealOptions, contractDocumentTypes, contractFiles, contractLineRows, contractProductEditor, contractRecognition, contractSaveStatus, createInlineCategory, creatingBusinessPortfolio, creatingDeal, currentDraftAttachments, customerGroupOptions, customerGroups, contractCustomerGroup, contractCustomerGroupHint, customerPartyOptions, dealOptions, deals, draftEnabled, draftFolioReferences, duplicateContract, error, executionBasisOptions, executionOptions, executionOrderAppliedFields, executionOrderDirection, executionOrderFile, executionOrderRecognition, feedbackAction, file, folioBinding, folioBindingGeneration, folioCreate, form, handleInlineDealCreated, handleInlinePortfolioCreated, hasPricedContractLine, inlineQuantityUnitEditor, inlineSaving, inlineTaxRateEditor, inputDraft, linkedOptions, missingContractField, newCategory, onClose, onOpenContract, onSaved, openFolioCreateModal, ownEntityOptions, ownEntityOptionsWithFrozen, ownerOptions, pendingAttachmentCount, productOptions, products, quantityUnitOptions, recognitionApplied, recognitionAppliedFields, recognitionDirectCosts, recognitionError, recognitionFieldValues, recognitionIdentitySelections, recognitionIdentityTargets, recognitionPartyLabel, recognitionRequestIdRef, recognizeContract, recognizeExecutionOrder, recognizedIdentitySuggestions, recognizing, removeContractLineRow, removeDeal, required, saveContractSide, saving, selectFromFolio, selectedContractDeal, selectedContractLines, selectedContractProductIds, selectedDraftAttachment, selectedExecutionIds, selectedProductCategory, selectedPurchaseBasis, selection, set, setAddingQuantityUnit, setAddingTaxRate, setAiPopoverOpen, setContractDocumentTypes, setContractDrafts, setContractFiles, setContractProductIds, setContractRecognition, setCreatingBusinessPortfolio, setCreatingDeal, setCustomerGroups, setError, setExecutionOrderAppliedFields, setExecutionOrderDirection, setExecutionOrderFile, setExecutionOrderRecognition, setFeedbackAction, setFile, setFolioCreate, setForm, setNewCategory, setOwnEntities, setParties, setPendingAttachmentCount, setProducts, setRecognitionApplied, setRecognitionAppliedFields, setRecognitionDirectCosts, setRecognitionError, setRecognitionFieldValues, setRecognitionIdentitySelections, setRecognizing, setSaving, setSelectedExecutionIds, setSharedContractDealId, setShowContractValidation, sharedContractDealId, submitWorkflowDraft, supplierOptions, supplierOptionsWithFolio, switchContractDirection, taxRateOptions, updateContractLineRow, validatedContractLines, validatedContractProductIds };
+    return { addContractLineRow, addingCategory, addingTaxRate, aiPopoverOpen, applyContractRecognition, applyExecutionOrderField, applyExecutionOrderRecognition, applyRecognizedField, beginRecognizedIdentityCreate, bindFolioDirect, boot, businessPortfolios, businessPortfolioOptions, carrierOptionsWithFolio, changeRecognitionIdentityTarget, chooseContractBusinessPortfolio, chooseContractDeal, chooseOwnEntity, chooseParty, clearFolioBinding, confirm, confirmDialog, confirmRecognizedIdentity, contractBusinessPortfolioOptions, contractCommercialPayload, contractDealOptions, contractDocumentTypes, contractFiles, contractLineRows, contractProductEditor, contractRecognition, contractSaveStatus, createInlineCategory, creatingBusinessPortfolio, creatingDeal, currentDraftAttachments, customerGroupOptions, customerGroups, contractCustomerGroup, contractCustomerGroupHint, customerPartyOptions, dealOptions, deals, displayFolioCode, draftEnabled, draftFolioReferences, duplicateContract, error, executionBasisOptions, executionOptions, executionOrderAppliedFields, executionOrderDirection, executionOrderFile, executionOrderRecognition, feedbackAction, file, folioBinding, folioBindingGeneration, folioCreate, form, handleInlineDealCreated, handleInlinePortfolioCreated, hasPricedContractLine, inlineQuantityUnitEditor, inlineSaving, inlineTaxRateEditor, inputDraft, isPerProductTerms, linkedOptions, missingContractField, newCategory, onClose, onOpenContract, onSaved, openFolioCreateModal, ownEntityOptions, ownEntityOptionsWithFrozen, ownerOptions, pendingAttachmentCount, productOptions, products, quantityUnitOptions, recognitionApplied, recognitionAppliedFields, recognitionDirectCosts, recognitionError, recognitionFieldValues, recognitionIdentitySelections, recognitionIdentityTargets, recognitionPartyLabel, recognitionRequestIdRef, recognizeContract, recognizeExecutionOrder, recognizedIdentitySuggestions, recognizing, removeContractLineRow, removeDeal, required, saveContractSide, saving, selectFromFolio, selectedContractDeal, selectedContractLines, selectedContractProductIds, selectedDraftAttachment, selectedExecutionIds, selectedProductCategory, selectedPurchaseBasis, selection, set, setAddingQuantityUnit, setAddingTaxRate, setAiPopoverOpen, setContractDocumentTypes, setContractDrafts, setContractFiles, setContractProductIds, setContractRecognition, setCreatingBusinessPortfolio, setCreatingDeal, setCustomerGroups, setError, setExecutionOrderAppliedFields, setExecutionOrderDirection, setExecutionOrderFile, setExecutionOrderRecognition, setFeedbackAction, setFile, setFolioCreate, setForm, setNewCategory, setOwnEntities, setParties, setPendingAttachmentCount, setProducts, setRecognitionApplied, setRecognitionAppliedFields, setRecognitionDirectCosts, setRecognitionError, setRecognitionFieldValues, setRecognitionIdentitySelections, setRecognizing, setSaving, setSelectedExecutionIds, setSharedContractDealId, setShowContractValidation, sharedContractDealId, submitWorkflowDraft, supplierOptions, supplierOptionsWithFolio, switchCommercialTermsScope, switchContractDirection, taxRateOptions, updateContractLineRow, validatedContractLines, validatedContractProductIds };
 }
