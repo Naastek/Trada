@@ -83,3 +83,38 @@ it('ignores URL role and usage values outside their separate allowlists', async 
   await waitFor(() => expect(mock.writes).toHaveLength(1))
   expect(mock.writes[0].fields).toMatchObject({ 主体用途: [], 往来角色: [] })
 })
+
+it('auto-adds 往来主体 when selecting a role tag and blocks saving 往来主体 without any role tag', async () => {
+  window.history.replaceState(null, '', '/trada/folio/?view=entities&action=create')
+  const mock = setupFetch()
+  renderFolio()
+  const editor = await screen.findByRole('dialog', { name: '新建主体' })
+
+  expect(within(editor).getByText(/我方主体 → 提货\/送货抬头/)).toBeInTheDocument()
+  expect(within(editor).getByText(/供应商 → 上游公司/)).toBeInTheDocument()
+
+  fireEvent.change(within(editor).getByRole('textbox', { name: '全名' }), { target: { value: '吉维尼测试主体' } })
+  fireEvent.click(within(editor).getByRole('combobox', { name: '选择主体用途' }))
+  fireEvent.click(screen.getByRole('option', { name: '往来主体' }))
+  fireEvent.click(within(editor).getByRole('button', { name: '保存资料' }))
+
+  expect(await within(editor).findByRole('alert')).toHaveTextContent('已勾选往来主体，请至少选择一个往来角色')
+  expect(mock.writes).toHaveLength(0)
+
+  // Clear usage back to empty, then pick 供应商 directly and verify 往来主体 is auto-added
+  fireEvent.click(within(editor).getByRole('combobox', { name: '选择主体用途' }))
+  fireEvent.click(screen.getByRole('button', { name: '未选择' }))
+  expect(within(editor).getByRole('combobox', { name: '选择主体用途' })).toHaveTextContent('未选择')
+
+  fireEvent.click(within(editor).getByRole('combobox', { name: '选择标签' }))
+  fireEvent.click(screen.getByRole('option', { name: '供应商' }))
+
+  expect(within(editor).getByRole('combobox', { name: '选择主体用途' })).toHaveTextContent('往来主体')
+  fireEvent.click(within(editor).getByRole('button', { name: '保存资料' }))
+  await waitFor(() => expect(mock.writes).toHaveLength(1))
+  expect(mock.writes[0].fields).toMatchObject({
+    全名: '吉维尼测试主体',
+    主体用途: ['往来主体'],
+    往来角色: ['供应商'],
+  })
+})

@@ -20,6 +20,13 @@ import {
 } from './api'
 import { EntityContacts } from './EntityContacts'
 import { CatalogEditorFields } from './EntityEditorFields'
+import {
+  applyEntityRoleLinkage,
+  entityFieldDescription,
+  isEntityRoleRequired,
+  shouldClearEntityRoleError,
+  validateEntityUsageAndRoles,
+} from './entityRoleRules'
 import { EntityStampsPanel, isOwnEntityRecord } from './EntityStampsPanel'
 import { FolioGroupComboBox } from './FolioGroupComboBox'
 import { FolioHistory } from './FolioHistory'
@@ -204,6 +211,7 @@ export function FolioRecordEditorModal({
           return [field.name, value ?? null]
         }),
     )
+    Object.assign(errors, validateEntityUsageAndRoles(catalog.key, fields))
     setFieldErrors(errors)
     if (Object.keys(errors).length > 0) return
 
@@ -229,11 +237,13 @@ export function FolioRecordEditorModal({
     const disabled = !canEdit || saving || Boolean(selected?.readonlyFields.includes(field.name))
     const err = fieldErrors[field.name]
     const onChange = (next: unknown) => {
-      setDraft((current) => ({ ...current, [field.name]: next }))
+      setDraft((current) => applyEntityRoleLinkage(catalog?.key, current, field.name, next))
       setFieldErrors((current) => {
-        if (!current[field.name]) return current
+        const clearRole = shouldClearEntityRoleError(catalog?.key, field.name, next)
+        if (!current[field.name] && (!clearRole || !current['往来角色'])) return current
         const copy = { ...current }
         delete copy[field.name]
+        if (clearRole) delete copy['往来角色']
         return copy
       })
       setDirty(true)
@@ -285,10 +295,12 @@ export function FolioRecordEditorModal({
         <ChoiceSelectField
           key={field.name}
           label={field.name === '往来角色' ? '标签' : field.name}
+          description={entityFieldDescription(catalog?.key, field.name)}
+          allLabel={field.type === 'link' && !field.required ? '不关联' : '未选择'}
           allowMultiSelect={field.type === 'multiSelect' || !field.single}
           options={choices}
           selectedValues={selectedValues}
-          required={field.required}
+          required={field.required || isEntityRoleRequired(catalog?.key, field.name, draft)}
           disabled={disabled}
           error={err}
           sortOptions={false}

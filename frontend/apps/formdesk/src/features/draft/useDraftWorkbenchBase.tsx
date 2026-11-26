@@ -531,13 +531,17 @@ export function useDraftWorkbenchBase({
     const next = await updateDraft('productId', value)
     if (next) void captureFolioSnapshot('products', value, next)
   }
-  async function selectFolioCustomer(value: string) {
-    const next = await updateDraft('customerId', value)
+  async function selectFolioCustomer(value: string, sourceBootstrap = bootstrap) {
+    const next = await updateDraft('customerId', value, sourceBootstrap)
     if (next) void captureFolioSnapshot('customers', value, next)
   }
 
-  async function selectFolioServiceCompany(value: string, field: 'pickupServiceCompanyId' | 'deliveryServiceCompanyId') {
-    const next = await updateDraft(field, value)
+  async function selectFolioServiceCompany(
+    value: string,
+    field: 'pickupServiceCompanyId' | 'deliveryServiceCompanyId',
+    sourceBootstrap = bootstrap,
+  ) {
+    const next = await updateDraft(field, value, sourceBootstrap)
     if (next) void captureFolioSnapshot('serviceCompanies', value, next)
   }
 
