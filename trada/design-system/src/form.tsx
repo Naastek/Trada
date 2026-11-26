@@ -647,7 +647,7 @@ export function SelectField({
   required = false,
   disabled = false,
   emptyLabel = '请选择',
-  showEmptyOption = true,
+  showEmptyOption,
   fieldClassName,
   highlight = false,
   sortOptions = true,
@@ -677,6 +677,9 @@ export function SelectField({
     isRequiredHighlight ? 'field--missing' : '',
     highlight === 'optional' ? 'field--optional' : '',
   ].filter(Boolean).join(' ')
+  const trimmedEmptyLabel = emptyLabel.trim()
+  const isPlaceholderPrompt = trimmedEmptyLabel === '请选择' || trimmedEmptyLabel.startsWith('请选择')
+  const effectiveShowEmptyOption = showEmptyOption ?? !isPlaceholderPrompt
   return (
     <ChoiceSelectField
       ariaLabel={ariaLabel}
@@ -685,9 +688,9 @@ export function SelectField({
       label={label}
       selectedValues={value ? [value] : []}
       onSelectedValuesChange={(values) => onChange(values[0] ?? '')}
-      options={showEmptyOption ? options : options.filter(option => Boolean(option.value))}
+      options={showEmptyOption === false ? options.filter(option => Boolean(option.value)) : options}
       allLabel={emptyLabel}
-      showEmptyOption={showEmptyOption}
+      showEmptyOption={effectiveShowEmptyOption}
       disabled={disabled}
       fieldClassName={resolvedFieldClassName}
       invalid={isRequiredHighlight}

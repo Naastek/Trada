@@ -87,6 +87,54 @@ function focusAdjacentDocumentControl(anchor: HTMLElement, excluded: HTMLElement
   ;(adjacent ?? anchor).focus({ preventScroll: true })
 }
 
+const PINYIN_BOUNDARIES = [
+  ['a', '吖'], ['b', '丷'], ['c', '嚓'], ['d', '咑'], ['e', '妸'], ['f', '发'], ['g', '旮'],
+  ['h', '哈'], ['j', '丌'], ['k', '咔'], ['l', '垃'], ['m', '呣'], ['n', '拏'], ['o', '喔'],
+  ['p', '妑'], ['q', '七'], ['r', '呥'], ['s', '仨'], ['t', '他'], ['w', '屲'], ['x', '夕'],
+  ['y', '丫'], ['z', '帀'],
+] as const
+
+const pinyinCollator = new Intl.Collator('zh-CN-u-co-pinyin')
+
+function charPinyinInitial(character: string): string {
+  let initial = 'a'
+  for (const [letter, boundary] of PINYIN_BOUNDARIES) {
+    if (pinyinCollator.compare(character, boundary) < 0) break
+    initial = letter
+  }
+  return initial
+}
+
+function optionSearchTokens(label: string) {
+  const lower = label.toLocaleLowerCase()
+  let charInitials = ''
+  let wordInitials = ''
+  let inLatinWord = false
+  for (const character of label) {
+    if (/[A-Za-z0-9]/.test(character)) {
+      const ch = character.toLowerCase()
+      charInitials += ch
+      if (!inLatinWord) {
+        wordInitials += ch
+        inLatinWord = true
+      }
+    } else {
+      inLatinWord = false
+      if (/[\u3400-\u9fff]/.test(character)) {
+        const ch = charPinyinInitial(character)
+        charInitials += ch
+        wordInitials += ch
+      }
+    }
+  }
+  return { lower, charInitials, wordInitials }
+}
+
+function isPlaceholderPromptLabel(label: string | undefined) {
+  const normalized = label?.trim() ?? ''
+  return normalized === '请选择' || normalized.startsWith('请选择')
+}
+
 function optionClassName(selected: boolean) {
   return selected
     ? 'choice-select-option choice-select-option--selected table-filter-option table-filter-option--selected'
@@ -126,17 +174,36 @@ export function ChoiceSelectMenu({
 }: ChoiceSelectMenuProps) {
   const [multiSelect, setMultiSelect] = useState(defaultMultiSelect)
   const [query, setQuery] = useState('')
-  const [searchAvailable, setSearchAvailable] = useState(options.length > 8)
+  const selectableOptions = useMemo(
+    () => options.filter((option) => Boolean(option.value) || !isPlaceholderPromptLabel(option.label)),
+    [options],
+  )
+  const [searchAvailable, setSearchAvailable] = useState(selectableOptions.length > 7)
   useEffect(() => {
-    if (options.length > 8) setSearchAvailable(true)
-  }, [options.length])
+    if (selectableOptions.length > 7) setSearchAvailable(true)
+  }, [selectableOptions.length])
   const visibleOptions = useMemo(
-    () => sortOptions ? options.slice().sort((left, right) => left.label.localeCompare(right.label, 'zh-Hans-CN')) : options.slice(),
-    [options, sortOptions],
+    () => sortOptions ? selectableOptions.slice().sort((left, right) => left.label.localeCompare(right.label, 'zh-Hans-CN')) : selectableOptions.slice(),
+    [selectableOptions, sortOptions],
+  )
+  const searchableOptions = useMemo(
+    () => visibleOptions.map((option) => ({ option, ...optionSearchTokens(option.label) })),
+    [visibleOptions],
   )
   const selectedValueSet = useMemo(() => new Set(selectedValues), [selectedValues])
   const singleSelectedValue = selectedValues[0] ?? ''
-  const matchingOptions = visibleOptions.filter(option => option.label.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
+  const normalizedQuery = query.trim().toLocaleLowerCase()
+  const compactQuery = normalizedQuery.replace(/\s+/g, '')
+  const matchingOptions = useMemo(() => {
+    if (!normalizedQuery) return visibleOptions
+    return searchableOptions
+      .filter(({ lower, charInitials, wordInitials }) => (
+        lower.includes(normalizedQuery)
+        || (compactQuery.length > 0 && (charInitials.includes(compactQuery) || wordInitials.includes(compactQuery)))
+      ))
+      .map(({ option }) => option)
+  }, [compactQuery, normalizedQuery, searchableOptions, visibleOptions])
+  const showAllButton = showEmptyOption && !isPlaceholderPromptLabel(allLabel)
 
   function selectSingle(value: string) {
     onSelectedValuesChange(value ? [value] : [])
@@ -171,28 +238,30 @@ export function ChoiceSelectMenu({
 
   return (
     <div className={wrapOptionLabels ? 'choice-select-menu choice-select-menu--wrap-labels' : 'choice-select-menu'} role="group" aria-label={`${label}选项`} onKeyDown={handleMenuKeyDown}>
-      <div className="choice-select-menu__top-row">
-        {showEmptyOption ? <button
-          aria-pressed={selectedValues.length === 0}
-          className={`${optionClassName(selectedValues.length === 0)} choice-select-menu__all-button`}
-          data-table-filter-option={!multiSelect ? true : undefined}
-          type="button"
-          onClick={() => selectSingle('')}
-        >
-          {allLabel}
-        </button> : null}
-        {allowMultiSelect ? (
-          <button
-            aria-label={multiSelect ? `切回${label}单选` : `启用${label}多选`}
-            aria-pressed={multiSelect}
-            className={multiSelect ? 'choice-select-menu__mode-button choice-select-menu__mode-button--active' : 'choice-select-menu__mode-button'}
+      {showAllButton || allowMultiSelect ? (
+        <div className="choice-select-menu__top-row">
+          {showAllButton ? <button
+            aria-pressed={selectedValues.length === 0}
+            className={`${optionClassName(selectedValues.length === 0)} choice-select-menu__all-button`}
+            data-table-filter-option={!multiSelect ? true : undefined}
             type="button"
-            onClick={() => setMultiSelect((current) => !current)}
+            onClick={() => selectSingle('')}
           >
-            {multiSelect ? '单选' : '多选'}
-          </button>
-        ) : null}
-      </div>
+            {allLabel}
+          </button> : null}
+          {allowMultiSelect ? (
+            <button
+              aria-label={multiSelect ? `切回${label}单选` : `启用${label}多选`}
+              aria-pressed={multiSelect}
+              className={multiSelect ? 'choice-select-menu__mode-button choice-select-menu__mode-button--active' : 'choice-select-menu__mode-button'}
+              type="button"
+              onClick={() => setMultiSelect((current) => !current)}
+            >
+              {multiSelect ? '单选' : '多选'}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
 
       {searchAvailable ? <SearchField ariaLabel={`搜索${label}`} placeholder={`搜索${label}`} value={query} onValueChange={setQuery} clearable size="compact" /> : null}
       <div

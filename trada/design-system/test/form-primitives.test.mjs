@@ -556,3 +556,94 @@ test('FileInput copy and filename styles do not use truncation ellipses', () => 
   const format = parsedRule(foundationCss, '.file-input-format')
   assert.equal(format.background, 'var(--color-surface)'); assert.equal(format['font-weight'], '800')
 })
+
+test('ChoiceSelect enables search above 7 options with Chinese pinyin initials and English initials', async () => {
+  await withDom(async (render, win) => {
+    const sevenOptions = Array.from({ length: 7 }, (_, index) => ({ value: `v${index}`, label: `选项${index + 1}` }))
+    await render(h(ChoiceSelectControl, { label: '客户', selectedValues: [], onSelectedValuesChange: () => {}, options: sevenOptions }))
+    await act(async () => document.querySelector('button[aria-label="选择客户"]').click())
+    assert.equal(document.querySelector('[role="dialog"] input[type="search"]'), null)
+
+    const eightOptions = [
+      { value: 'ali', label: '阿里巴巴' },
+      { value: 'zs', label: '张三' },
+      { value: 'ab', label: 'Apple Banana' },
+      { value: 'sf', label: '顺丰SF' },
+      { value: 'ca', label: '擦' },
+      { value: 'zjhw', label: '镇江恒伟' },
+      { value: 'jwn', label: '吉维尼' },
+      { value: 'awk', label: '爱味客' },
+    ]
+    await render(h(ChoiceSelectControl, { label: '客户', selectedValues: [], onSelectedValuesChange: () => {}, options: eightOptions, sortOptions: false }))
+    const search = document.querySelector('[role="dialog"] input[type="search"]')
+    assert.ok(search)
+
+    const setSearch = async value => {
+      const setter = Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, 'value').set
+      await act(async () => {
+        setter.call(search, value)
+        search.dispatchEvent(new win.Event('input', { bubbles: true }))
+      })
+    }
+    const labels = () => [...document.querySelectorAll('[role="dialog"] [role="option"]')].map(node => node.textContent)
+
+    await setSearch('albb')
+    assert.deepEqual(labels(), ['阿里巴巴'])
+    await setSearch('zs')
+    assert.deepEqual(labels(), ['张三'])
+    await setSearch('ab')
+    assert.deepEqual(labels(), ['Apple Banana'])
+    await setSearch('sfsf')
+    assert.deepEqual(labels(), ['顺丰SF'])
+    await setSearch('c')
+    assert.deepEqual(labels(), ['擦'])
+    await setSearch('zjhw')
+    assert.deepEqual(labels(), ['镇江恒伟'])
+    await setSearch('jwn')
+    assert.deepEqual(labels(), ['吉维尼'])
+    await setSearch('awk')
+    assert.deepEqual(labels(), ['爱味客'])
+    await setSearch('阿里')
+    assert.deepEqual(labels(), ['阿里巴巴'])
+  })
+})
+
+test('SelectField and ChoiceSelect omit redundant 请选择 options inside menus while keeping trigger prompts and real empty choices', async () => {
+  await withDom(async render => {
+    await render(h(formExports.SelectField, {
+      label: '报销流程',
+      value: '',
+      onChange: () => {},
+      options: [{ value: '', label: '请选择' }, { value: 'p1', label: '日常报销' }],
+    }))
+    const trigger = document.querySelector('button[aria-label="选择报销流程"]')
+    assert.equal(trigger.textContent.trim(), '请选择')
+    await act(async () => trigger.click())
+    assert.equal(document.querySelector('[role="dialog"] .choice-select-menu__top-row'), null)
+    const menuButtons = [...document.querySelectorAll('[role="dialog"] .choice-select-option')].map(node => node.textContent)
+    assert.deepEqual(menuButtons, ['日常报销'])
+
+    await render(h(ChoiceSelectControl, {
+      label: '印章',
+      selectedValues: [],
+      onSelectedValuesChange: () => {},
+      allLabel: '请选择',
+      options: [{ value: 's1', label: '公章' }],
+    }))
+    const stampTrigger = document.querySelector('button[aria-label="选择印章"]')
+    assert.equal(stampTrigger.textContent.trim(), '请选择')
+    await act(async () => stampTrigger.click())
+    assert.deepEqual([...document.querySelectorAll('[role="dialog"] .choice-select-option')].map(node => node.textContent), ['公章'])
+
+    await render(h(formExports.SelectField, {
+      label: '仓库',
+      value: '',
+      onChange: () => {},
+      emptyLabel: '全部仓库',
+      options: [{ value: 'w1', label: '一号仓' }],
+    }))
+    const warehouseTrigger = document.querySelector('button[aria-label="选择仓库"]')
+    await act(async () => warehouseTrigger.click())
+    assert.deepEqual([...document.querySelectorAll('[role="dialog"] .choice-select-option')].map(node => node.textContent), ['全部仓库', '一号仓'])
+  })
+})
