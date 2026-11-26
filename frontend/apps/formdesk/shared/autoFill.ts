@@ -326,6 +326,23 @@ export function recognizeDraftFromRawInput(
       return lineItem
     })
 
+    const firstVehicleProductId = next.lineItems[0]?.productId || next.productId
+    if (firstVehicleProductId) {
+      next.lineItems = next.lineItems.map((item, index) => {
+        const parsedLine = parsed.lineItems[index]
+        if (
+          index > 0 &&
+          parsedLine &&
+          hasParsedLineItemContent(parsedLine) &&
+          !parsedLine.product &&
+          !item.productId
+        ) {
+          return { ...item, productId: firstVehicleProductId }
+        }
+        return item
+      })
+    }
+
     const firstDeliveryLine = next.lineItems.find(
       (item) => item.destinationName || item.receiverWarehouseName || item.receiverName,
     )

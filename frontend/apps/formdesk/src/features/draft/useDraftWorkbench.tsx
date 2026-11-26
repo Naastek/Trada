@@ -128,7 +128,7 @@ export function useDraftWorkbench({
     summaryInitialFocus, attentionMissingFields, draftCompletionPercent, draftInfoPanelClassName,
     highlightMissing, selectFolioServiceCompany, selectFolioUpstreamCompany, contractRequired,
     upstreamContracts,
-    selectFolioWarehouse, downstreamContracts, arrivalOffsetInput,
+    selectFolioWarehouse, selectFolioVehicleWarehouse, downstreamContracts, arrivalOffsetInput,
     updateArrivalOffsetInput, applyArrivalOffsetDays, arrivalOffsetDays, setSigningTargetSide,
     setSelectedSignaturePresetId, setSelectedStampPresetId, activePreviewField, previewFieldOptions,
     previewFieldValues, setActivePreviewField,
@@ -288,16 +288,24 @@ export function useDraftWorkbench({
   }
 
   function addVehicle() {
-    const availableIndex = draft.lineItems.findIndex((item, index) =>
+    const currentDraft = latestDraftRef.current
+    const availableIndex = currentDraft.lineItems.findIndex((item, index) =>
       !item.vehicleKey && index !== 0 && !lineHasCargoContent(item) && !item.vehicleNumber && !item.driverName,
     )
     if (availableIndex < 0) {
       onToast(`最多可维护 ${DOCUMENT_DETAIL_LINE_COUNT} 条货物，请先删除不需要的货物。`, 'error')
       return
     }
-    const nextLineItems = [...draft.lineItems]
-    nextLineItems[availableIndex] = { ...createEmptyLineItem(), vehicleKey: createVehicleKey() }
-    onDraftChange(syncDraftFromLineItems({ ...draft, lineItems: nextLineItems }, bootstrap))
+    const firstVehicleProductId = currentDraft.lineItems[0]?.productId || currentDraft.productId || ''
+    const nextLineItems = [...currentDraft.lineItems]
+    nextLineItems[availableIndex] = {
+      ...createEmptyLineItem(),
+      vehicleKey: createVehicleKey(),
+      productId: firstVehicleProductId,
+    }
+    const synchronized = syncDraftFromLineItems({ ...currentDraft, lineItems: nextLineItems }, bootstrap)
+    latestDraftRef.current = synchronized
+    onDraftChange(synchronized)
     setExpandedLineItems((current) => new Set([...current, availableIndex]))
   }
 
@@ -330,14 +338,15 @@ export function useDraftWorkbench({
       return
     }
 
-    const currentItem = draft.lineItems[index] ?? createEmptyLineItem()
+    const currentDraft = latestDraftRef.current
+    const currentItem = currentDraft.lineItems[index] ?? createEmptyLineItem()
     const value = currentItem[field]
 
     if (typeof value !== 'string' || value.trim()) {
       return
     }
 
-    const nextLineItems = [...draft.lineItems]
+    const nextLineItems = [...currentDraft.lineItems]
     const manualFlags: Partial<DraftLineItem> =
       field === 'deliveryTonnage'
         ? { isDeliveryTonnageManual: false }
@@ -353,7 +362,9 @@ export function useDraftWorkbench({
       ...currentItem,
       ...manualFlags,
     }
-    onDraftChange(syncDraftFromLineItems({ ...draft, lineItems: nextLineItems }, bootstrap))
+    const synchronized = syncDraftFromLineItems({ ...currentDraft, lineItems: nextLineItems }, bootstrap)
+    latestDraftRef.current = synchronized
+    onDraftChange(synchronized)
   }
 
   function updateRawInput(index: number, value: string) {
@@ -557,7 +568,9 @@ export function useDraftWorkbench({
 
     setRecognitionAttempted(true)
     const result = recognizeDraftFromRawInput(bootstrapWithPreferences(), createRecognitionBaseDraft(), sourceRawInput)
-    onDraftChange(syncDraftFromLineItems(applyVehicleKeys(result.draftValues, recognitionMode), bootstrap))
+    const nextDraft = syncDraftFromLineItems(applyVehicleKeys(result.draftValues, recognitionMode), bootstrap)
+    latestDraftRef.current = nextDraft
+    onDraftChange(nextDraft)
     const compactedRawInputs = compactRecognizedRawInputs(
       rawInputs,
       vehicleRawInputs,
@@ -862,7 +875,7 @@ export function useDraftWorkbench({
     selectFolioServiceCompany, upstreamCompanyOptions, upstreamCompanySelectValue, selectFolioUpstreamCompany,
     contractRequired, contractOptions, upstreamContracts, updateDraft,
     bootstrap: bootstrapWithPreferences(),
-    selectFolioCustomer, selectFolioWarehouse, downstreamContracts,
+    selectFolioCustomer, selectFolioWarehouse, selectFolioVehicleWarehouse, downstreamContracts,
     arrivalOffsetInput, updateArrivalOffsetInput, applyArrivalOffsetDays, arrivalOffsetDays,
     signingTargetSide, setSigningTargetSide, signaturePresets, selectedSignaturePresetId,
     setSelectedSignaturePresetId, addSignatureLayer, stampPresets, selectedStampPresetId,

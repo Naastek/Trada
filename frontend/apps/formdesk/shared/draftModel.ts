@@ -681,5 +681,11 @@ export function createNextDraftValues(bootstrap: BootstrapPayload, previous: Dra
   if (bootstrap.masterData.upstreamCompanies.some(row => row.name === previous.upstreamCompanyName)) {
     next.upstreamCompanyName = previous.upstreamCompanyName
   }
+  if (previous.upstreamContractNumber.trim()) {
+    next.upstreamContractNumber = previous.upstreamContractNumber
+  }
+  if (previous.downstreamContractNumber.trim()) {
+    next.downstreamContractNumber = previous.downstreamContractNumber
+  }
   return next
 }

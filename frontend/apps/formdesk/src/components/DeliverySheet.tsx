@@ -403,6 +403,7 @@ export function DeliverySheet({
             <tbody>
               {deliveryRows.map((lineItem, index) => {
                 const rowLabel = `送货单第${index + 1}行`
+                const isSplitPaddedEmptyRow = sourceLineIndex !== undefined && lineItem.sourceLineIndex === undefined
                 const slotRowNumber = (lineItem.sourceLineIndex ?? index) + 1
                 const hasBatchContent = index === 0 || Boolean(lineItem.productId)
 
@@ -410,6 +411,7 @@ export function DeliverySheet({
                   <tr key={rowLabel}>
                     <td>{index + 1}</td>
                     <td>
+                      {isSplitPaddedEmptyRow ? renderStaticValue('') : (
                       <EditablePreviewValue
                         displayValue={lineItem.productName === '/' ? '' : lineItem.productName}
                         editorValue={lineItem.productId}
@@ -424,10 +426,12 @@ export function DeliverySheet({
                         onActivateField={onActivateField}
                         onChangeField={onChangeField}
                       />
+                      )}
                     </td>
                     <td>{renderStaticValue(lineItem.productSpecification === '/' ? '' : lineItem.productSpecification)}</td>
                     <td>{renderStaticValue(lineItem.productUnit === '/' ? '' : lineItem.productUnit)}</td>
                     <td>
+                      {isSplitPaddedEmptyRow ? renderStaticValue('') : (
                       <EditablePreviewValue
                         displayValue={lineItem.deliveryTonnage === '/' ? '' : lineItem.deliveryTonnage}
                         editorValue={lineItem.deliveryTonnage === '/' ? '' : lineItem.deliveryTonnage}
@@ -442,8 +446,10 @@ export function DeliverySheet({
                         onActivateField={onActivateField}
                         onChangeField={onChangeField}
                       />
+                      )}
                     </td>
                     <td>
+                      {isSplitPaddedEmptyRow ? renderStaticValue('') : (
                       <EditablePreviewValue
                         displayValue={lineItem.deliveryQuantity}
                         editorValue={lineItem.deliveryQuantity === '/' ? '' : lineItem.deliveryQuantity}
@@ -458,8 +464,10 @@ export function DeliverySheet({
                         onActivateField={onActivateField}
                         onChangeField={onChangeField}
                       />
+                      )}
                     </td>
                     <td className="paper-cell--batch">
+                      {isSplitPaddedEmptyRow ? renderStaticValue('') : (
                       <EditablePreviewValue
                         displayValue={hasBatchContent && lineItem.batch !== '/' ? normalizeBatchText(lineItem.batch) : ''}
                         editorValue={lineItem.batch === '/' ? '' : lineItem.batch}
@@ -474,8 +482,10 @@ export function DeliverySheet({
                         onActivateField={onActivateField}
                         onChangeField={onChangeField}
                       />
+                      )}
                     </td>
                     <td className="paper-cell--wrap">
+                      {isSplitPaddedEmptyRow ? renderStaticValue('') : (
                       <EditablePreviewValue
                         displayValue={lineItem.deliveryNotes === '/' ? '' : lineItem.deliveryNotes}
                         editorValue={lineItem.deliveryNotes === '/' ? '' : lineItem.deliveryNotes}
@@ -490,6 +500,7 @@ export function DeliverySheet({
                         onActivateField={onActivateField}
                         onChangeField={onChangeField}
                       />
+                      )}
                     </td>
                   </tr>
                 )

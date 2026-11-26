@@ -178,6 +178,7 @@ function hasLineDeliveryOverride(lineItem: DraftLineItem): boolean {
 
 function hasDeliveryLineContent(lineItem: DraftLineItem, resolvedLineItem: ResolvedDocumentLineItem): boolean {
   return (
+    Boolean(lineItem.vehicleKey?.trim()) ||
     hasLineDeliveryOverride(lineItem) ||
     resolvedLineItem.deliveryQuantity !== '/' ||
     resolvedLineItem.vehicleNumber !== '/' ||

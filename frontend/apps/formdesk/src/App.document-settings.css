@@ -35,10 +35,16 @@
 }
 
 .line-items__global-controls {
-  display: grid;
-  grid-template-columns: minmax(160px, 0.5fr);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
   gap: 8px;
   margin-bottom: 10px;
+}
+
+.line-items__global-controls > .field {
+  flex: 1 1 220px;
+  max-width: 320px;
 }
 
 .line-items {

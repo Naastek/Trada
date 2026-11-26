@@ -591,16 +591,59 @@ export function useDraftWorkbenchBase({
     updateDraft('upstreamCompanyName', value)
   }
 
-  function syncLineItemReceiverFromMasterData(lineItem: DraftLineItem): DraftLineItem {
+  function syncLineItemReceiverFromMasterData(
+    lineItem: DraftLineItem,
+    customerId = latestDraftRef.current.customerId,
+  ): DraftLineItem {
     const warehouse = findReceiverWarehouseMatch(
       bootstrapWithPreferences(),
-      draft.customerId,
+      customerId,
       lineItem.receiverWarehouseName || lineItem.destinationName || '',
       lineItem.receiverWarehouseId,
     )
 
     return { ...syncReceiverFields(lineItem, warehouse), receiverWarehouseId: warehouse?.id }
 
+  }
+
+  function selectFolioVehicleWarehouse(index: number, warehouseId: string) {
+    if (isReadOnly || !warehouseId) return
+    const currentDraft = latestDraftRef.current
+    if (!currentDraft.customerId) {
+      onToast('请先选择客户，再选择收货仓。', 'error')
+      return
+    }
+    const warehouse = availableCustomerWarehouses.find((item) => item.id === warehouseId)
+    if (!warehouse) return
+    const destinationName = warehouse.destinationName || warehouse.warehouseName || ''
+    const warehouseName = warehouse.warehouseName || destinationName
+    const vehicleKey = vehicleKeyForLine(currentDraft.lineItems[index] ?? createEmptyLineItem(), index, recognitionMode)
+    const nextLineItems = currentDraft.lineItems.map((item, lineIndex) => {
+      if (vehicleKeyForLine(item, lineIndex, recognitionMode) !== vehicleKey) return item
+      const nextItem: DraftLineItem = {
+        ...item,
+        vehicleKey,
+        destinationName,
+        receiverWarehouseName: warehouseName,
+        receiverWarehouseId: warehouse.id,
+        receiverName: '',
+        receiverPhone: '',
+        receiverAddress: '',
+        receiverAutoValues: undefined,
+        receiverManualFields: [],
+      }
+      return { ...syncReceiverFields(nextItem, warehouse), receiverWarehouseId: warehouse.id }
+    })
+    const synchronized = syncDraftFromLineItems(
+      {
+        ...currentDraft,
+        ...(index === 0 ? primaryReceiverValues(nextLineItems[0]) : {}),
+        lineItems: nextLineItems,
+      },
+      bootstrap,
+    )
+    latestDraftRef.current = synchronized
+    onDraftChange(synchronized)
   }
 
   function primaryReceiverValues(item: DraftLineItem) {
@@ -625,7 +668,9 @@ export function useDraftWorkbenchBase({
       syncRawInputProduct(index, value)
     }
 
-    const nextLineItems = [...draft.lineItems]
+    const currentDraft = latestDraftRef.current
+    const previousFirstProductId = currentDraft.lineItems[0]?.productId || currentDraft.productId || ''
+    const nextLineItems = [...currentDraft.lineItems]
     const manualFlags: Partial<DraftLineItem> =
       field === 'pickupTonnage'
         ? { isPickupTonnageManual: value.trim().length > 0 }
@@ -650,9 +695,20 @@ export function useDraftWorkbenchBase({
     } as DraftLineItem
     nextLineItems[index] =
       field === 'destinationName' || field === 'receiverWarehouseName' || field === 'receiverWarehouseId'
-        ? syncLineItemReceiverFromMasterData(nextLineItem)
+        ? syncLineItemReceiverFromMasterData(nextLineItem, currentDraft.customerId)
         : nextLineItem
-    const synchronized = syncDraftFromLineItems({ ...latestDraftRef.current, ...(index === 0 ? primaryReceiverValues(nextLineItems[0]) : {}), lineItems: nextLineItems }, bootstrap)
+
+    if (recognitionMode === 'multi' && field === 'productId' && index === 0) {
+      for (let lineIndex = 1; lineIndex < nextLineItems.length; lineIndex += 1) {
+        const candidate = nextLineItems[lineIndex]
+        if (!candidate?.vehicleKey?.trim()) continue
+        if (!candidate.productId || (previousFirstProductId && candidate.productId === previousFirstProductId)) {
+          nextLineItems[lineIndex] = { ...candidate, productId: value }
+        }
+      }
+    }
+
+    const synchronized = syncDraftFromLineItems({ ...currentDraft, ...(index === 0 ? primaryReceiverValues(nextLineItems[0]) : {}), lineItems: nextLineItems }, bootstrap)
     latestDraftRef.current = synchronized
     setFolioSnapshots(current => retainFolioSnapshots(current, synchronized))
     onDraftChange(synchronized)
@@ -660,21 +716,27 @@ export function useDraftWorkbenchBase({
   }
 
   function updateVehicleFields(index: number, field: keyof DraftLineItem, value: string) {
-    const vehicleKey = vehicleKeyForLine(draft.lineItems[index] ?? createEmptyLineItem(), index, recognitionMode)
-    const nextLineItems = draft.lineItems.map((item, lineIndex) => {
+    if (isReadOnly) {
+      return
+    }
+    const currentDraft = latestDraftRef.current
+    const vehicleKey = vehicleKeyForLine(currentDraft.lineItems[index] ?? createEmptyLineItem(), index, recognitionMode)
+    const nextLineItems = currentDraft.lineItems.map((item, lineIndex) => {
       if (vehicleKeyForLine(item, lineIndex, recognitionMode) !== vehicleKey) return item
       const linkedValues =
         field === 'destinationName' || field === 'receiverWarehouseName'
-          ? { destinationName: value, receiverWarehouseName: value }
+          ? { destinationName: value, receiverWarehouseName: value, receiverWarehouseId: undefined }
           : { [field]: value }
       const nextItem = { ...item, vehicleKey, ...linkedValues, ...(receiverFields.some(key => key === field) ? { receiverManualFields: [...new Set([...(item.receiverManualFields ?? []), field as typeof receiverFields[number]])] } : {}) } as DraftLineItem
 
       return field === 'destinationName' || field === 'receiverWarehouseName' || field === 'receiverWarehouseId'
-        ? syncLineItemReceiverFromMasterData(nextItem)
+        ? syncLineItemReceiverFromMasterData(nextItem, currentDraft.customerId)
         : nextItem
     })
 
-    onDraftChange(syncDraftFromLineItems({ ...draft, ...(index === 0 ? primaryReceiverValues(nextLineItems[0]) : {}), lineItems: nextLineItems }, bootstrap))
+    const synchronized = syncDraftFromLineItems({ ...currentDraft, ...(index === 0 ? primaryReceiverValues(nextLineItems[0]) : {}), lineItems: nextLineItems }, bootstrap)
+    latestDraftRef.current = synchronized
+    onDraftChange(synchronized)
   }
 
   function createVehicleKey() {
@@ -736,7 +798,7 @@ export function useDraftWorkbenchBase({
     summaryInitialFocus, attentionMissingFields, draftCompletionPercent, draftInfoPanelClassName,
     highlightMissing, selectFolioServiceCompany, selectFolioUpstreamCompany, contractRequired,
     upstreamContracts,
-    selectFolioWarehouse, downstreamContracts, arrivalOffsetInput,
+    selectFolioWarehouse, selectFolioVehicleWarehouse, downstreamContracts, arrivalOffsetInput,
     updateArrivalOffsetInput, applyArrivalOffsetDays, arrivalOffsetDays, setSigningTargetSide,
     setSelectedSignaturePresetId, setSelectedStampPresetId, activePreviewField, previewFieldOptions,
     previewFieldValues, setActivePreviewField,

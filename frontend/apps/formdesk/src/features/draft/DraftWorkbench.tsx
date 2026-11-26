@@ -122,7 +122,7 @@ export function DraftWorkbench({
     selectFolioServiceCompany, upstreamCompanyOptions, upstreamCompanySelectValue, selectFolioUpstreamCompany,
     contractRequired, contractOptions, upstreamContracts, updateDraft,
     bootstrap,
-    selectFolioCustomer, selectFolioWarehouse, downstreamContracts,
+    selectFolioCustomer, selectFolioWarehouse, selectFolioVehicleWarehouse, downstreamContracts,
     arrivalOffsetInput, updateArrivalOffsetInput, applyArrivalOffsetDays, arrivalOffsetDays,
     signingTargetSide, setSigningTargetSide, signaturePresets, selectedSignaturePresetId,
     setSelectedSignaturePresetId, addSignatureLayer, stampPresets, selectedStampPresetId,
@@ -189,6 +189,7 @@ export function DraftWorkbench({
                             <FieldFrame messageId={`vehicle-receiving-${vehicleIndex}`} description={feedback.description ? <span role="status">{feedback.description}</span> : undefined} error={feedback.error}>
                               <input aria-label={`第${vehicleIndex}车送达仓`} aria-invalid={Boolean(feedback.error) || undefined} aria-describedby={[feedback.description ? `vehicle-receiving-${vehicleIndex}-description` : '', feedback.error ? `vehicle-receiving-${vehicleIndex}-error` : ''].filter(Boolean).join(' ') || undefined} placeholder="送达仓" readOnly={isReadOnly} value={primary.receiverWarehouseName || primary.destinationName || ''} onChange={event => updateVehicleFields(primaryIndex, 'receiverWarehouseName', event.target.value)} />
                             </FieldFrame>
+                            {selectableWarehouseOptions.length > 0 ? <SelectField showEmptyOption={false} ariaLabel={`第${vehicleIndex}车选择客户收货仓`} disabled={isReadOnly} emptyLabel="从可用收货仓选择" label="选择收货仓" options={selectableWarehouseOptions} sortOptions={false} value={primary.receiverWarehouseId || ''} onChange={value => selectFolioVehicleWarehouse(primaryIndex, value)} /> : null}
                             {feedback.candidates.length > 1 ? <SelectField showEmptyOption={false} label="确认收货仓库" ariaLabel={`第${vehicleIndex}车确认收货仓库`} value={primary.receiverWarehouseId || ''} options={feedback.candidates.map(row => ({ value: row.id, label: `${row.warehouseName}（${row.receiverAddress || '地址待补'}）` }))} onChange={value => updateVehicleFields(primaryIndex, 'receiverWarehouseId', value)} disabled={isReadOnly} /> : null}
                           </>
                         })()}

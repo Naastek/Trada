@@ -327,7 +327,7 @@ describe('个人客户默认', () => {
   })
 })
 
-it('下一单只沿用仍存在的公司选择，不沿用合同或车辆', () => {
+it('下一单沿用仍存在的公司选择和同会话已选合同编号，不沿用车辆', () => {
   const bootstrap = createBootstrapForUser('jessie', 'Jessie')
   const previous = createBlankDraftValues(bootstrap)
   previous.customerId = bootstrap.masterData.customers.at(-1)!.id
@@ -336,13 +336,15 @@ it('下一单只沿用仍存在的公司选择，不沿用合同或车辆', () =
   previous.deliveryServiceCompanyId = bootstrap.masterData.serviceCompanies[0].id
   previous.vehicleNumber = '旧车牌'
   previous.upstreamContractNumber = '旧合同'
+  previous.downstreamContractNumber = '下游旧合同'
   const next = createNextDraftValues(bootstrap, previous)
   expect(next.pickupServiceCompanyId).toBe(previous.pickupServiceCompanyId)
   expect(next.deliveryServiceCompanyId).toBe(previous.deliveryServiceCompanyId)
   expect(next.customerId).toBe(previous.customerId)
   expect(next.upstreamCompanyName).toBe(previous.upstreamCompanyName)
   expect(next.vehicleNumber).toBe('')
-  expect(next.upstreamContractNumber).toBe('')
+  expect(next.upstreamContractNumber).toBe('旧合同')
+  expect(next.downstreamContractNumber).toBe('下游旧合同')
   previous.customerId = 'removed'
   expect(createNextDraftValues(bootstrap, previous).customerId).not.toBe('removed')
 })

@@ -772,4 +772,103 @@ describe('App', () => {
     }
   })
 
+  it('renders and edits second-vehicle delivery sheets independently without slot collisions', async () => {
+    const { container } = render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+    await userEvent.click(screen.getByRole('button', { name: '多车模式' }))
+
+    await userEvent.type(screen.getByLabelText('第1车车号'), '沪A10001')
+    await userEvent.click(screen.getByRole('button', { name: '添加车辆' }))
+
+    await waitFor(() => {
+      expect(container.querySelectorAll('.paper-sheet.delivery-sheet')).toHaveLength(2)
+    })
+
+    const deliverySheets = container.querySelectorAll('.paper-sheet.delivery-sheet')
+    const secondSheet = within(deliverySheets[1] as HTMLElement)
+
+    await userEvent.click(secondSheet.getByRole('button', { name: /车号：/ }))
+    const vehicleEditor = secondSheet.getByLabelText('快速填写-车号')
+    await userEvent.clear(vehicleEditor)
+    await userEvent.type(vehicleEditor, '沪B20002')
+    await userEvent.tab()
+    await waitFor(() => {
+      expect(screen.getByLabelText('第2车车号')).toHaveValue('沪B20002')
+      expect(screen.getByLabelText('第1车车号')).toHaveValue('沪A10001')
+    })
+
+    await userEvent.click(secondSheet.getByRole('button', { name: /收货人：/ }))
+    const receiverEditor = secondSheet.getByLabelText('快速填写-收货人')
+    await userEvent.clear(receiverEditor)
+    await userEvent.type(receiverEditor, '二车收货人')
+    await userEvent.tab()
+    await waitFor(() => {
+      expect(screen.getByLabelText('第2车收货人')).toHaveValue('二车收货人')
+    })
+
+    await userEvent.click(secondSheet.getByRole('button', { name: /送货单第1行送货件数/ }))
+    const qtyEditor = secondSheet.getByLabelText('快速填写-送货单第1行送货件数')
+    await userEvent.type(qtyEditor, '300')
+    await userEvent.tab()
+    await waitFor(() => {
+      expect(screen.getByLabelText('第2车货物1送货件数')).toHaveValue('300')
+      expect(screen.getByLabelText('第1车货物1送货件数')).toHaveValue('')
+    })
+  })
+
+  it('defaults subsequent vehicles to the first vehicle product while allowing independent edits', async () => {
+    const multiProductBootstrap: BootstrapPayload = {
+      ...bootstrap,
+      masterData: {
+        ...bootstrap.masterData,
+        products: [
+          ...bootstrap.masterData.products,
+          {
+            id: 'product-oil',
+            officialName: '特级食用油',
+            aliasName: '食用油',
+            specification: '20L/桶',
+            unit: '桶',
+            requiresContract: true,
+          },
+        ],
+      },
+    }
+    vi.mocked(fetch).mockImplementationOnce(async () => new Response(JSON.stringify(multiProductBootstrap), { status: 200 }))
+
+    render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+    await userEvent.click(screen.getByRole('button', { name: '多车模式' }))
+
+    selectChoice(screen.getByLabelText('第1车货物1产品'), 'product-butter')
+    await waitFor(() => {
+      expect(screen.getByLabelText('第1车货物1产品')).toHaveTextContent('维艺起酥油')
+    })
+
+    await userEvent.click(screen.getByRole('button', { name: '添加车辆' }))
+    await waitFor(() => {
+      expect(screen.getByLabelText('第2车货物1产品')).toHaveTextContent('维艺起酥油')
+    })
+
+    await userEvent.click(screen.getByRole('button', { name: '添加车辆' }))
+    await waitFor(() => {
+      expect(screen.getByLabelText('第3车货物1产品')).toHaveTextContent('维艺起酥油')
+    })
+
+    selectChoice(screen.getByLabelText('第2车货物1产品'), 'product-oil')
+    await waitFor(() => {
+      expect(screen.getByLabelText('第2车货物1产品')).toHaveTextContent('特级食用油')
+      expect(screen.getByLabelText('第1车货物1产品')).toHaveTextContent('维艺起酥油')
+      expect(screen.getByLabelText('第3车货物1产品')).toHaveTextContent('维艺起酥油')
+    })
+
+    // Changing vehicle 1 updates vehicle 3 (still following default) but keeps vehicle 2's override.
+    selectChoice(screen.getByLabelText('第1车货物1产品'), 'product-oil')
+    await waitFor(() => {
+      expect(screen.getByLabelText('第1车货物1产品')).toHaveTextContent('特级食用油')
+      expect(screen.getByLabelText('第2车货物1产品')).toHaveTextContent('特级食用油')
+      expect(screen.getByLabelText('第3车货物1产品')).toHaveTextContent('特级食用油')
+    })
+  })
+
 })

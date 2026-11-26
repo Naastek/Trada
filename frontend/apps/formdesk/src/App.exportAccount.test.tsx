@@ -723,5 +723,52 @@ describe('App', () => {
     expect(screen.queryByRole('button', { name: /修改密码/i })).not.toBeInTheDocument()
   })
 
+  it('preserves selected contract numbers across next-order reset in the same session and resets on fresh load', async () => {
+    const firstRender = render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+
+    selectChoice(screen.getByLabelText('产品'), 'product-butter')
+    selectChoice(screen.getByLabelText('客户'), 'customer-tastient')
+    selectChoice(screen.getByLabelText('合同编号'), 'UP-2026-001')
+    await userEvent.type(screen.getByLabelText('原文识别'), `客户：塔斯汀
+提货日期：2026/06/13
+起止地：天津-徐州
+接收人：徐州收货人
+车号：陕B3217挂
+装运数量：1500件
+司机姓名：温永杰
+电话：13514729809`)
+    await userEvent.click(screen.getByRole('button', { name: '识别填入' }))
+
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      const url = String(input)
+      if (url.includes('/api/document-export/pdf/')) {
+        return new Response('%PDF-1.4 test', {
+          status: 200,
+          headers: {
+            'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent('单据.pdf')}`,
+          },
+        })
+      }
+      return new Response(JSON.stringify(bootstrap), { status: 200 })
+    })
+
+    await userEvent.click(screen.getByRole('button', { name: '制单导出' }))
+    await waitFor(() => {
+      expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).endsWith('/api/document-export/pdf/delivery'))).toBe(true)
+    })
+
+    await waitFor(() => {
+      expect(screen.getByLabelText('合同编号')).toHaveTextContent('UP-2026-001')
+      expect(screen.getByLabelText('第1车车号')).toHaveValue('')
+    })
+
+    firstRender.unmount()
+
+    // Simulating page refresh / re-login starts with an unselected contract number.
+    render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+    expect(screen.getByLabelText('合同编号')).not.toHaveTextContent('UP-2026-001')
+  })
 
 })
