@@ -4,6 +4,7 @@
   border: 1px solid var(--color-border-panel);
   border-radius: 8px;
   background: var(--surface-layer-1, var(--color-panel));
+  box-shadow: var(--shadow-resting), var(--surface-rim-light);
 }
 
 .panel .panel,
@@ -12,8 +13,8 @@
   --surface-layer-1: var(--surface-layer-2);
   --control-bg-on-layer: var(--color-surface);
   background: var(--surface-layer-2);
+  box-shadow: none;
 }
-
 
 .trada-checkbox,
 .trada-switch {
@@ -32,34 +33,106 @@
   height: 18px;
   display: inline-grid;
   place-items: center;
-  border: 1px solid var(--color-border-control);
-  border-radius: 4px;
-  background: var(--color-surface);
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
   color: var(--color-brand-contrast);
 }
 
 .trada-checkbox--compact {
   width: 14px;
   height: 14px;
-  border-radius: 3px;
-}
-
-.trada-checkbox--checked,
-.trada-checkbox--mixed {
-  border-color: var(--color-brand);
-  background: var(--color-brand);
+  border-radius: 4px;
 }
 
 .trada-checkbox__indicator {
-  width: 100%;
-  height: 100%;
+  position: relative;
+  width: 18px;
+  height: 18px;
+  flex: 0 0 auto;
   display: grid;
   place-items: center;
+  border: 1px solid var(--color-border-control);
+  border-radius: 5px;
+  background: var(--color-surface-control);
+  color: var(--color-brand-contrast);
+  box-shadow: var(--input-inset-shadow);
+  transition:
+    border-color var(--trada-motion-duration-fast, 160ms) var(--trada-motion-ease-standard, ease-out),
+    transform var(--trada-motion-duration-spring, 340ms) var(--trada-motion-ease-spring, ease-out);
 }
 
-.trada-checkbox--compact .trada-checkbox__indicator svg {
-  width: 11px;
-  height: 11px;
+.trada-checkbox--compact .trada-checkbox__indicator {
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .trada-checkbox:hover:not(:disabled):not(.trada-checkbox--readonly) .trada-checkbox__indicator {
+    border-color: var(--color-heading);
+  }
+}
+
+.trada-checkbox:active:not(:disabled):not(.trada-checkbox--readonly) .trada-checkbox__indicator {
+  transform: scale(0.92);
+  transition-duration: var(--trada-motion-duration-micro, 120ms);
+}
+
+.trada-checkbox__fill {
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  background: var(--color-brand);
+  opacity: 0;
+  transform: scale(0.58);
+  transition:
+    opacity var(--trada-motion-duration-micro, 120ms) var(--trada-motion-ease-standard, ease-out),
+    transform var(--trada-motion-duration-spring, 340ms) var(--trada-motion-ease-spring, ease-out);
+}
+
+.trada-checkbox--checked .trada-checkbox__indicator,
+.trada-checkbox--mixed .trada-checkbox__indicator,
+.trada-checkbox--with-content.trada-checkbox--checked .trada-checkbox__indicator,
+.trada-checkbox--with-content.trada-checkbox--mixed .trada-checkbox__indicator {
+  border-color: var(--color-brand);
+  background: var(--color-brand);
+  color: var(--color-brand-contrast);
+}
+
+.trada-checkbox--checked .trada-checkbox__fill,
+.trada-checkbox--mixed .trada-checkbox__fill {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.trada-checkbox__svg {
+  position: relative;
+  z-index: 1;
+  width: 15px;
+  height: 15px;
+  overflow: visible;
+}
+
+.trada-checkbox--compact .trada-checkbox__svg {
+  width: 12px;
+  height: 12px;
+}
+
+.trada-checkbox__path {
+  stroke-dasharray: 20;
+  stroke-dashoffset: 20;
+  opacity: 0;
+  transition:
+    stroke-dashoffset var(--trada-motion-duration-panel, 220ms) var(--trada-motion-ease-spring, ease-out),
+    d var(--trada-motion-duration-spring, 340ms) var(--trada-motion-ease-spring, ease-out),
+    opacity var(--trada-motion-duration-micro, 120ms) var(--trada-motion-ease-standard, ease-out);
+}
+
+.trada-checkbox--checked .trada-checkbox__path,
+.trada-checkbox--mixed .trada-checkbox__path {
+  stroke-dashoffset: 0;
+  opacity: 1;
 }
 
 .trada-checkbox--with-content,
@@ -74,28 +147,6 @@
   background: transparent;
   color: var(--color-text-secondary);
   text-align: left;
-}
-
-.trada-checkbox--with-content .trada-checkbox__indicator {
-  width: 18px;
-  height: 18px;
-  flex: 0 0 auto;
-  border: 1px solid var(--color-border-control);
-  border-radius: 4px;
-  background: var(--color-surface);
-}
-
-.trada-checkbox--with-content.trada-checkbox--compact .trada-checkbox__indicator {
-  width: 14px;
-  height: 14px;
-  border-radius: 3px;
-}
-
-.trada-checkbox--with-content.trada-checkbox--checked .trada-checkbox__indicator,
-.trada-checkbox--with-content.trada-checkbox--mixed .trada-checkbox__indicator {
-  border-color: var(--color-brand);
-  background: var(--color-brand);
-  color: var(--color-brand-contrast);
 }
 
 .trada-checkbox:focus-visible,
@@ -162,6 +213,8 @@
 }
 
 .trada-switch__track {
+  position: relative;
+  isolation: isolate;
   width: 100%;
   height: 100%;
   display: flex;
@@ -170,7 +223,27 @@
   border: 1px solid var(--color-border-medium);
   border-radius: 999px;
   background: var(--color-surface-muted);
-  transition: background var(--trada-motion-duration-fast) var(--trada-motion-ease-standard), border-color var(--trada-motion-duration-fast) var(--trada-motion-ease-standard);
+  box-shadow: var(--input-inset-shadow);
+  transition:
+    background-color var(--trada-motion-duration-fast, 160ms) var(--trada-motion-ease-standard, ease-out),
+    border-color var(--trada-motion-duration-fast, 160ms) var(--trada-motion-ease-standard, ease-out);
+}
+
+.trada-switch__track::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--color-brand);
+  opacity: 0;
+  transition: opacity var(--trada-motion-duration-panel, 220ms) var(--trada-motion-ease-standard, ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .trada-switch:not(.trada-switch--checked):not(:disabled):not(.trada-switch--readonly):hover .trada-switch__track {
+    background: color-mix(in srgb, var(--color-surface-muted) 86%, var(--color-text));
+  }
 }
 
 .trada-switch--with-content .trada-switch__track {
@@ -189,10 +262,12 @@
   width: 18px;
   height: 18px;
   display: block;
-  border-radius: 50%;
+  border-radius: 999px;
   background: var(--color-surface-control);
-  box-shadow: var(--shadow-soft);
-  transition: transform var(--trada-motion-duration-fast) var(--trada-motion-ease-standard);
+  box-shadow: var(--shadow-switch-thumb);
+  transition:
+    transform var(--trada-motion-duration-spring, 340ms) var(--trada-motion-ease-spring, ease-out),
+    width var(--trada-motion-duration-fast, 160ms) var(--trada-motion-ease-spring, ease-out);
 }
 
 .trada-switch--compact .trada-switch__track {
@@ -206,23 +281,50 @@
 
 .trada-switch--checked .trada-switch__track {
   border-color: var(--color-brand);
-  background: var(--color-brand);
+}
+
+.trada-switch--checked .trada-switch__track::before {
+  opacity: 1;
 }
 
 .trada-switch--checked .trada-switch__thumb {
   transform: translateX(18px);
 }
 
+.trada-switch:not(.trada-switch--checked):not(:disabled):not(.trada-switch--readonly):is(:active, [data-held="true"]) .trada-switch__thumb {
+  width: 22px;
+}
+
+.trada-switch--checked:not(:disabled):not(.trada-switch--readonly):is(:active, [data-held="true"]) .trada-switch__thumb {
+  width: 22px;
+  transform: translateX(14px);
+}
+
 .trada-switch--compact.trada-switch--checked .trada-switch__thumb {
   transform: translateX(14px);
 }
 
+.trada-switch--compact:not(.trada-switch--checked):not(:disabled):not(.trada-switch--readonly):is(:active, [data-held="true"]) .trada-switch__thumb {
+  width: 19px;
+}
+
+.trada-switch--compact.trada-switch--checked:not(:disabled):not(.trada-switch--readonly):is(:active, [data-held="true"]) .trada-switch__thumb {
+  width: 19px;
+  transform: translateX(11px);
+}
+
+/* --- SegmentedControl with critically damped gliding pill --- */
 .trada-segmented-control {
+  position: relative;
+  isolation: isolate;
   box-sizing: border-box;
   display: inline-flex;
   align-items: center;
   flex: 0 0 auto;
   min-height: var(--trada-rail-height, 32px);
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
   padding: 2px;
   gap: 2px;
   border: 1px solid var(--color-border-panel);
@@ -230,7 +332,39 @@
   background: var(--color-surface-muted);
 }
 
+.trada-segmented-control::-webkit-scrollbar {
+  display: none;
+}
+
+.trada-segmented-control__pill {
+  position: absolute;
+  z-index: -1;
+  top: 2px;
+  bottom: 2px;
+  left: 0;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 4px;
+  background: var(--color-surface-control);
+  box-shadow: var(--shadow-resting), var(--surface-rim-light);
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    transform var(--trada-motion-duration-spring, 340ms) var(--trada-motion-ease-spring, ease-out),
+    width var(--trada-motion-duration-spring, 340ms) var(--trada-motion-ease-spring, ease-out),
+    opacity var(--trada-motion-duration-micro, 120ms) var(--trada-motion-ease-standard, ease-out);
+}
+
+.trada-segmented-control--gliding .trada-segmented-control__pill {
+  opacity: 1;
+}
+
+.trada-segmented-control__pill[data-instant="true"] {
+  transition: none;
+}
+
 .trada-segmented-control__item {
+  position: relative;
+  z-index: 1;
   box-sizing: border-box;
   min-height: calc(var(--trada-rail-height, 32px) - 6px);
   display: inline-flex;
@@ -248,20 +382,25 @@
   line-height: 1;
   white-space: nowrap;
   cursor: pointer;
-  transition: background-color var(--trada-motion-duration-micro, 120ms) var(--trada-motion-ease-standard, ease-out),
-    color var(--trada-motion-duration-micro, 120ms) var(--trada-motion-ease-standard, ease-out),
-    border-color var(--trada-motion-duration-micro, 120ms) var(--trada-motion-ease-standard, ease-out);
+  transition:
+    color var(--trada-motion-duration-fast, 160ms) var(--trada-motion-ease-standard, ease-out),
+    background-color var(--trada-motion-duration-fast, 160ms) var(--trada-motion-ease-standard, ease-out);
 }
 
-.trada-segmented-control__item:hover:not(:disabled):not(.trada-segmented-control__item--active) {
-  color: var(--color-heading);
+@media (hover: hover) and (pointer: fine) {
+  .trada-segmented-control__item:hover:not(:disabled):not(.trada-segmented-control__item--active) {
+    color: var(--color-heading);
+  }
 }
 
 .trada-segmented-control__item--active {
-  border-color: var(--color-border-subtle);
-  background: var(--color-surface);
   color: var(--color-brand-strong);
-  box-shadow: var(--shadow-hairline);
+}
+
+.trada-segmented-control:not(.trada-segmented-control--gliding) .trada-segmented-control__item--active {
+  border-color: var(--color-border-subtle);
+  background: var(--color-surface-control);
+  box-shadow: var(--shadow-resting), var(--surface-rim-light);
 }
 
 .trada-segmented-control__item:focus:not(:focus-visible) {
@@ -278,10 +417,16 @@
   opacity: 0.5;
 }
 
+/* --- CopyButton with drawn checkmark path --- */
 .trada-copy-button {
   display: inline-grid;
   align-items: center;
   justify-items: center;
+}
+
+.trada-copy-button[data-copied="true"] {
+  border-color: color-mix(in srgb, var(--color-ok) 36%, var(--color-border-medium));
+  color: var(--color-ok);
 }
 
 .trada-copy-button__layer {
@@ -290,19 +435,43 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
+  transition:
+    opacity var(--trada-motion-duration-fast, 160ms) var(--trada-motion-ease-standard, ease-out),
+    transform var(--trada-motion-duration-fast, 160ms) var(--trada-motion-ease-standard, ease-out);
 }
 
 .trada-copy-button__layer--copied {
   visibility: hidden;
+  opacity: 0;
+  transform: scale(0.92);
   color: var(--color-ok);
 }
 
 .trada-copy-button--copied .trada-copy-button__layer--idle {
   visibility: hidden;
+  opacity: 0;
+  transform: scale(0.92);
 }
 
 .trada-copy-button--copied .trada-copy-button__layer--copied {
   visibility: visible;
+  opacity: 1;
+  transform: scale(1);
+}
+
+.trada-copy-button__check path {
+  stroke-dasharray: 24;
+  stroke-dashoffset: 24;
+}
+
+.trada-copy-button--copied .trada-copy-button__check path {
+  animation: trada-draw-check var(--trada-motion-duration-panel, 220ms) var(--trada-motion-ease-enter, ease-out) forwards;
+}
+
+@keyframes trada-draw-check {
+  to {
+    stroke-dashoffset: 0;
+  }
 }
 
 .trada-copy-button--icon {
@@ -311,9 +480,253 @@
   padding: 0;
 }
 
+/* --- RollingNumber per-digit odometer --- */
+.trada-rolling-number {
+  display: inline-flex;
+  align-items: baseline;
+  font-family: var(--font-numeric, var(--font-body));
+  font-variant-numeric: tabular-nums;
+}
+
+.trada-rolling-number__visual {
+  display: inline-flex;
+  align-items: baseline;
+}
+
+.trada-rolling-number__col {
+  position: relative;
+  display: inline-block;
+  height: 1.2em;
+  line-height: 1.2em;
+  overflow: hidden;
+  vertical-align: bottom;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, var(--color-text) 14%, var(--color-text) 86%, transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0%, var(--color-text) 14%, var(--color-text) 86%, transparent 100%);
+}
+
+.trada-rolling-number__sizer {
+  visibility: hidden;
+  display: block;
+}
+
+.trada-rolling-number__track {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  display: flex;
+  flex-direction: column;
+  will-change: transform;
+  transition: transform var(--trada-motion-duration-spring, 340ms) var(--trada-motion-ease-spring, ease-out);
+}
+
+.trada-rolling-number__digit {
+  display: block;
+  height: 1.2em;
+  line-height: 1.2em;
+  text-align: center;
+}
+
+.trada-rolling-number__sym {
+  display: inline-block;
+  line-height: 1.2em;
+}
+
+.trada-rolling-number__sym--suffix {
+  margin-inline-start: 0.16em;
+}
+
+/* --- InlineEdit zero-shift quick edit --- */
+.trada-inline-edit {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+}
+
+.trada-inline-edit__box {
+  position: relative;
+  display: inline-grid;
+  align-items: center;
+  min-width: 0;
+}
+
+.trada-inline-edit__display,
+.trada-inline-edit__input {
+  grid-area: 1 / 1;
+  min-height: 28px;
+  padding: 3px 24px 3px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  font: inherit;
+  font-weight: 650;
+  line-height: 20px;
+  margin: 0;
+  text-align: left;
+  background: transparent;
+  color: var(--color-heading);
+}
+
+.trada-inline-edit__display {
+  cursor: text;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition:
+    background-color var(--trada-motion-duration-fast, 160ms) var(--trada-motion-ease-standard, ease-out),
+    border-color var(--trada-motion-duration-fast, 160ms) var(--trada-motion-ease-standard, ease-out);
+}
+
+.trada-inline-edit__display--placeholder {
+  color: var(--color-text-muted);
+  font-weight: 500;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .trada-inline-edit__display:hover:not(:disabled) {
+    background: var(--color-surface-subtle);
+    border-color: var(--color-border-subtle);
+  }
+}
+
+.trada-inline-edit__display:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 1px;
+}
+
+.trada-inline-edit__pencil {
+  position: absolute;
+  right: 7px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--color-text-muted);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--trada-motion-duration-fast, 160ms) var(--trada-motion-ease-standard, ease-out);
+}
+
+.trada-inline-edit__display:hover + .trada-inline-edit__pencil,
+.trada-inline-edit__display:focus-visible + .trada-inline-edit__pencil {
+  opacity: 1;
+}
+
+@media (hover: none), (pointer: coarse) {
+  .trada-inline-edit__pencil {
+    opacity: 0.72;
+  }
+}
+
+.trada-inline-edit[data-editing="true"] .trada-inline-edit__display {
+  visibility: hidden;
+}
+
+.trada-inline-edit__input {
+  width: 100%;
+  min-width: 0;
+  border-color: var(--color-brand);
+  background: var(--color-surface-control);
+  box-shadow: 0 0 0 3px var(--color-brand-soft);
+  outline: none;
+}
+
+.trada-inline-edit--disabled .trada-inline-edit__display {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+/* --- ButtonGroup divider-avoiding gliding spotlight --- */
+.trada-button-group {
+  position: relative;
+  isolation: isolate;
+  display: inline-flex;
+  align-items: stretch;
+  min-height: var(--trada-control-height, 32px);
+  border: 1px solid var(--color-border-medium);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-control);
+  box-shadow: var(--shadow-resting), var(--surface-rim-light);
+}
+
+.trada-button-group--compact {
+  min-height: 26px;
+}
+
+.trada-button-group__highlight {
+  position: absolute;
+  z-index: 0;
+  top: 2px;
+  bottom: 2px;
+  left: 0;
+  border-radius: 4px;
+  background: var(--color-surface-muted);
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    transform var(--trada-motion-duration-fast, 160ms) var(--trada-motion-ease-spring, ease-out),
+    width var(--trada-motion-duration-fast, 160ms) var(--trada-motion-ease-spring, ease-out),
+    opacity var(--trada-motion-duration-micro, 120ms) var(--trada-motion-ease-standard, ease-out);
+}
+
+.trada-button-group__slot {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+}
+
+.trada-button-group__slot > button {
+  min-height: calc(var(--trada-control-height, 32px) - 2px);
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  box-shadow: none;
+}
+
+.trada-button-group--compact .trada-button-group__slot > button {
+  min-height: 24px;
+}
+
+.trada-button-group__slot > button:hover:not(:disabled) {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.trada-button-group__divider {
+  width: 1px;
+  margin-block: 7px;
+  background: var(--color-divider);
+  transition: opacity var(--trada-motion-duration-fast, 160ms) var(--trada-motion-ease-standard, ease-out);
+}
+
+.trada-button-group--compact .trada-button-group__divider {
+  margin-block: 5px;
+}
+
+.trada-button-group__divider[data-hidden="true"] {
+  opacity: 0;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .trada-segmented-control__item {
+  .trada-checkbox__indicator,
+  .trada-checkbox__fill,
+  .trada-checkbox__path,
+  .trada-switch__track,
+  .trada-switch__track::before,
+  .trada-switch__thumb,
+  .trada-segmented-control__pill,
+  .trada-segmented-control__item,
+  .trada-copy-button__layer,
+  .trada-rolling-number__track,
+  .trada-inline-edit__display,
+  .trada-inline-edit__pencil,
+  .trada-button-group__highlight,
+  .trada-button-group__divider {
     transition: none;
+  }
+
+  .trada-copy-button--copied .trada-copy-button__check path {
+    animation: none;
+    stroke-dashoffset: 0;
   }
 }
 

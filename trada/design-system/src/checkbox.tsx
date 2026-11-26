@@ -1,5 +1,4 @@
-import { Check, Minus } from 'lucide-react'
-import { useId, type ReactNode } from 'react'
+import { useId, useState, type ReactNode } from 'react'
 
 export type CheckedState = boolean | 'mixed'
 
@@ -77,10 +76,23 @@ function classNames(values: Array<string | false | null | undefined>) {
   return values.filter(Boolean).join(' ')
 }
 
+const CHECKBOX_CHECK_PATH = 'M3.8 8.4 L6.8 11.4 L12.4 5.2'
+const CHECKBOX_MIXED_PATH = 'M4.2 8.2 L8.1 8.2 L12.0 8.2'
+
 function CheckboxIndicator({ checked }: { checked: CheckedState }) {
   return (
     <span aria-hidden="true" className="trada-checkbox__indicator">
-      {checked === true ? <Check size={13} strokeWidth={3} /> : checked === 'mixed' ? <Minus size={13} strokeWidth={3} /> : null}
+      <span className="trada-checkbox__fill" />
+      <svg className="trada-checkbox__svg" fill="none" viewBox="0 0 16 16">
+        <path
+          className="trada-checkbox__path"
+          d={checked === 'mixed' ? CHECKBOX_MIXED_PATH : CHECKBOX_CHECK_PATH}
+          stroke="currentColor"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          strokeWidth="2.1"
+        />
+      </svg>
     </span>
   )
 }
@@ -179,6 +191,9 @@ export function Switch({
   size = 'default',
   title,
 }: SwitchProps) {
+  const [held, setHeld] = useState(false)
+  const interactive = !disabled && !readOnly
+
   return (
     <button
       aria-checked={checked}
@@ -195,14 +210,28 @@ export function Switch({
         readOnly ? 'trada-switch--readonly' : '',
         className,
       ])}
+      data-held={held && interactive ? 'true' : undefined}
       disabled={disabled}
       id={id}
       role="switch"
       title={title}
       type="button"
+      onBlur={() => setHeld(false)}
       onClick={() => {
         if (!readOnly) onCheckedChange?.(!checked)
       }}
+      onKeyDown={(event) => {
+        if (interactive && event.key === ' ') setHeld(true)
+      }}
+      onKeyUp={(event) => {
+        if (event.key === ' ') setHeld(false)
+      }}
+      onPointerCancel={() => setHeld(false)}
+      onPointerDown={() => {
+        if (interactive) setHeld(true)
+      }}
+      onPointerLeave={() => setHeld(false)}
+      onPointerUp={() => setHeld(false)}
     >
       {children ? <span className="trada-switch__content">{children}</span> : null}
       <span aria-hidden="true" className="trada-switch__track"><span className="trada-switch__thumb" /></span>

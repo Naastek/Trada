@@ -27,7 +27,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react'
-import { TextAction } from './controls'
+import { ButtonGroup, TextAction } from './controls'
 import { FloatingPopover } from './floating'
 
 export type EvidenceTone = 'neutral' | 'match' | 'warning' | 'conflict'
@@ -361,33 +361,35 @@ export function DocumentViewportToolbar({
       </div>
 
       <div className="trada-document-toolbar__group">
-        <button
-          aria-label="缩小"
-          className="trada-document-toolbar__button"
-          disabled={!onZoomChange || zoom <= minZoom}
-          type="button"
-          onClick={() => onZoomChange?.(clampZoom(zoom - zoomStep))}
-        >
-          <ZoomOut aria-hidden="true" size={14} strokeWidth={2.1} />
-        </button>
-        <button
-          aria-label={`当前缩放 ${zoomPercent}%，点击重置为 100%`}
-          className="trada-document-toolbar__readout-button"
-          disabled={!onZoomChange}
-          type="button"
-          onClick={() => onZoomChange?.(clampZoom(1))}
-        >
-          {zoomPercent}%
-        </button>
-        <button
-          aria-label="放大"
-          className="trada-document-toolbar__button"
-          disabled={!onZoomChange || zoom >= maxZoom}
-          type="button"
-          onClick={() => onZoomChange?.(clampZoom(zoom + zoomStep))}
-        >
-          <ZoomIn aria-hidden="true" size={14} strokeWidth={2.1} />
-        </button>
+        <ButtonGroup ariaLabel="缩放控制" compact>
+          <button
+            aria-label="缩小"
+            className="trada-document-toolbar__button"
+            disabled={!onZoomChange || zoom <= minZoom}
+            type="button"
+            onClick={() => onZoomChange?.(clampZoom(zoom - zoomStep))}
+          >
+            <ZoomOut aria-hidden="true" size={14} strokeWidth={2.1} />
+          </button>
+          <button
+            aria-label={`当前缩放 ${zoomPercent}%，点击重置为 100%`}
+            className="trada-document-toolbar__readout-button"
+            disabled={!onZoomChange}
+            type="button"
+            onClick={() => onZoomChange?.(clampZoom(1))}
+          >
+            {zoomPercent}%
+          </button>
+          <button
+            aria-label="放大"
+            className="trada-document-toolbar__button"
+            disabled={!onZoomChange || zoom >= maxZoom}
+            type="button"
+            onClick={() => onZoomChange?.(clampZoom(zoom + zoomStep))}
+          >
+            <ZoomIn aria-hidden="true" size={14} strokeWidth={2.1} />
+          </button>
+        </ButtonGroup>
         {onFitWidth ? (
           <button
             aria-label="适应宽度"

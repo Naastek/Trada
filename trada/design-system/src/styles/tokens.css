@@ -22,7 +22,17 @@
   --trada-ref-dark-border: rgba(224, 238, 220, .2);
   --trada-ref-dark-border-subtle: rgba(224, 238, 220, .14);
   --trada-ref-dark-border-medium: rgba(224, 238, 220, .3);
+  --trada-ref-dark-border-strong: rgba(224, 238, 220, .42);
   --trada-ref-dark-border-control: #81917c;
+  --trada-ref-dark-rim-light: rgba(255, 255, 255, .065);
+  --trada-ref-dark-primary-rim-light: rgba(255, 255, 255, .24);
+  --trada-ref-dark-shadow-resting: rgba(0, 0, 0, .28);
+  --trada-ref-dark-shadow-raised: rgba(0, 0, 0, .36);
+  --trada-ref-dark-shadow-raised-edge: rgba(0, 0, 0, .24);
+  --trada-ref-dark-shadow-floating: rgba(0, 0, 0, .48);
+  --trada-ref-dark-shadow-thumb: rgba(0, 0, 0, .45);
+  --trada-ref-dark-shadow-thumb-ring: rgba(0, 0, 0, .35);
+  --trada-ref-dark-input-inset: rgba(0, 0, 0, .24);
   --trada-ref-dark-sidebar-hover: rgba(232, 238, 229, .06);
   --trada-ref-dark-sidebar-active-bg: rgba(232, 238, 229, .12);
   --trada-ref-dark-ok: #acd8bc;
@@ -89,9 +99,15 @@
   --trada-ref-ink-alpha-10: rgba(28, 42, 37, 0.1);
   --trada-ref-ink-alpha-08: rgba(28, 42, 37, 0.08);
   --trada-ref-ink-alpha-16: rgba(28, 42, 37, 0.16);
+  --trada-ref-ink-alpha-28: rgba(28, 42, 37, 0.28);
+  --trada-ref-rim-light: rgba(255, 255, 255, 0.72);
+  --trada-ref-primary-rim-light: rgba(255, 255, 255, 0.18);
   --trada-ref-shadow-alpha-14: rgba(20, 31, 26, 0.14);
   --trada-ref-shadow-alpha-22: rgba(20, 31, 26, 0.22);
+  --trada-ref-shadow-alpha-16: rgba(20, 31, 26, 0.16);
   --trada-ref-shadow-alpha-08: rgba(20, 31, 26, 0.08);
+  --trada-ref-shadow-alpha-05: rgba(20, 31, 26, 0.05);
+  --trada-ref-shadow-alpha-04: rgba(20, 31, 26, 0.04);
   --trada-ref-shadow-alpha-03: rgba(20, 31, 26, 0.03);
 
   /* Semantic roles: public stable names. */
@@ -131,6 +147,7 @@
   --color-border-subtle: var(--trada-ref-ink-alpha-08);
   --color-border-panel: var(--color-border);
   --color-border-medium: var(--trada-ref-ink-alpha-16);
+  --color-border-strong: var(--trada-ref-ink-alpha-28);
   --color-border-control: var(--trada-ref-ink-450);
   --color-divider: var(--color-border);
   --color-focus-ring: var(--color-brand);
@@ -145,9 +162,15 @@
   --color-danger: var(--trada-ref-danger-700);
   --color-danger-soft: var(--trada-ref-danger-50);
   --shadow-panel: 0 24px 60px var(--trada-ref-shadow-alpha-14);
-  --shadow-floating: 0 30px 80px var(--trada-ref-shadow-alpha-22);
+  --shadow-floating: 0 18px 42px var(--trada-ref-shadow-alpha-16), 0 2px 8px var(--trada-ref-shadow-alpha-08);
   --shadow-soft: 0 8px 20px var(--trada-ref-shadow-alpha-08);
   --shadow-hairline: 0 1px 0 var(--trada-ref-shadow-alpha-03);
+  --surface-rim-light: inset 0 1px 0 var(--trada-ref-rim-light);
+  --primary-rim-light: inset 0 1px 0 var(--trada-ref-primary-rim-light);
+  --shadow-resting: 0 1px 2px var(--trada-ref-shadow-alpha-05), 0 0 0 0.5px var(--trada-ref-shadow-alpha-03);
+  --shadow-raised: 0 6px 18px var(--trada-ref-shadow-alpha-08), 0 1px 3px var(--trada-ref-shadow-alpha-04);
+  --shadow-switch-thumb: 0 0 0 0.5px var(--trada-ref-shadow-alpha-08), 0 1px 2px var(--trada-ref-shadow-alpha-16), 0 2px 5px var(--trada-ref-shadow-alpha-08);
+  --input-inset-shadow: inset 0 1px 1.5px var(--trada-ref-shadow-alpha-05);
 
   /* Component geometry and interaction layers. */
   --radius: 8px;
@@ -241,9 +264,17 @@
   --color-border: var(--trada-ref-dark-border);
   --color-border-subtle: var(--trada-ref-dark-border-subtle);
   --color-border-medium: var(--trada-ref-dark-border-medium);
+  --color-border-strong: var(--trada-ref-dark-border-strong);
   --color-border-control: var(--trada-ref-dark-border-control);
   --color-border-panel: var(--color-border);
   --color-divider: var(--color-border);
+  --surface-rim-light: inset 0 1px 0 var(--trada-ref-dark-rim-light);
+  --primary-rim-light: inset 0 1px 0 var(--trada-ref-dark-primary-rim-light);
+  --shadow-resting: 0 1px 3px var(--trada-ref-dark-shadow-resting);
+  --shadow-raised: 0 8px 22px var(--trada-ref-dark-shadow-raised), 0 1px 3px var(--trada-ref-dark-shadow-raised-edge);
+  --shadow-floating: 0 22px 52px var(--trada-ref-dark-shadow-floating), 0 3px 10px var(--trada-ref-dark-shadow-resting);
+  --shadow-switch-thumb: 0 0 0 0.5px var(--trada-ref-dark-shadow-thumb-ring), 0 1px 3px var(--trada-ref-dark-shadow-thumb);
+  --input-inset-shadow: inset 0 1px 2px var(--trada-ref-dark-input-inset);
   --color-sidebar-bg: var(--trada-ref-dark-brand-contrast);
   --color-sidebar-active-border: var(--color-brand);
   --color-sidebar-text: var(--trada-ref-dark-text);

@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type AnchorHTMLAttributes, type ButtonHTMLAttributes, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
-import { Check, Copy, LoaderCircle } from 'lucide-react'
+import { Children, Fragment, isValidElement, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type AnchorHTMLAttributes, type ButtonHTMLAttributes, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
+import { Copy, LoaderCircle, Pencil } from 'lucide-react'
 
 type NativeButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'>
 
@@ -168,12 +168,45 @@ export function SegmentedControl<T extends string = string>({
   className?: string
   disabled?: boolean
 }) {
+  const containerRef = useRef<HTMLDivElement | null>(null)
+  const pillRef = useRef<HTMLSpanElement | null>(null)
   const buttonRefs = useRef<Array<HTMLButtonElement | null>>([])
+  const hasMeasuredRef = useRef(false)
+  const [gliderReady, setGliderReady] = useState(false)
   const enabledIndexes = options
     .map((option, index) => (!disabled && !option.disabled ? index : -1))
     .filter((index) => index >= 0)
   const activeIndex = options.findIndex((option) => option.value === value && !disabled && !option.disabled)
+  const selectedIndex = options.findIndex((option) => option.value === value)
   const tabStopIndex = activeIndex >= 0 ? activeIndex : (enabledIndexes[0] ?? -1)
+
+  useLayoutEffect(() => {
+    const container = containerRef.current
+    const pill = pillRef.current
+    if (!container || !pill) return
+
+    const syncPill = () => {
+      const target = selectedIndex >= 0 ? buttonRefs.current[selectedIndex] : null
+      if (!target || target.offsetWidth <= 0) return
+      if (!hasMeasuredRef.current) {
+        pill.dataset.instant = 'true'
+      }
+      pill.style.width = `${target.offsetWidth}px`
+      pill.style.transform = `translate3d(${target.offsetLeft}px, 0, 0)`
+      if (!hasMeasuredRef.current) {
+        hasMeasuredRef.current = true
+        setGliderReady(true)
+        window.requestAnimationFrame(() => {
+          if (pillRef.current) delete pillRef.current.dataset.instant
+        })
+      }
+    }
+
+    syncPill()
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(syncPill)
+    observer?.observe(container)
+    return () => observer?.disconnect()
+  }, [selectedIndex, options.length])
 
   function handleKeyDown(event: ReactKeyboardEvent<HTMLButtonElement>, currentIndex: number) {
     if (enabledIndexes.length === 0) return
@@ -201,9 +234,11 @@ export function SegmentedControl<T extends string = string>({
   return (
     <div
       aria-label={ariaLabel}
-      className={['trada-segmented-control', className].filter(Boolean).join(' ')}
+      className={['trada-segmented-control', gliderReady ? 'trada-segmented-control--gliding' : '', className].filter(Boolean).join(' ')}
+      ref={containerRef}
       role={mode === 'tablist' ? 'tablist' : 'group'}
     >
+      <span aria-hidden="true" className="trada-segmented-control__pill" ref={pillRef} />
       {options.map((option, index) => {
         const isActive = option.value === value
         const isDisabled = disabled || Boolean(option.disabled)
@@ -320,7 +355,20 @@ export function CopyButton({
           {iconOnly ? null : <span>{label}</span>}
         </span>
         <span aria-hidden={!copied || undefined} className="trada-copy-button__layer trada-copy-button__layer--copied">
-          <Check aria-hidden="true" size={14} />
+          <svg
+            aria-hidden="true"
+            className="trada-copy-button__check"
+            fill="none"
+            height="14"
+            stroke="currentColor"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeWidth="2.2"
+            viewBox="0 0 24 24"
+            width="14"
+          >
+            <path d="M4 12.5l5 5L20 6" />
+          </svg>
           {iconOnly ? null : <span>{copiedLabel}</span>}
         </span>
       </button>
@@ -328,5 +376,324 @@ export function CopyButton({
         {copied ? copiedLabel : ''}
       </span>
     </>
+  )
+}
+
+export interface RollingNumberProps {
+  value: number
+  prefix?: string
+  suffix?: string
+  decimals?: number
+  locale?: string
+  formatOptions?: Intl.NumberFormatOptions
+  className?: string
+}
+
+type RollingToken =
+  | { key: string; kind: 'digit'; digit: number }
+  | { key: string; kind: 'symbol'; text: string; isSuffix?: boolean }
+
+const ODOMETER_DIGITS = Array.from({ length: 30 }, (_, index) => index % 10)
+
+/** Per-place directional rolling number with feathered mask and exact screen-reader readout. */
+export function RollingNumber({
+  value,
+  prefix = '',
+  suffix = '',
+  decimals,
+  locale = 'en-US',
+  formatOptions,
+  className,
+}: RollingNumberProps) {
+  const safeValue = Number.isFinite(value) ? value : 0
+  const formatter = useMemo(() => new Intl.NumberFormat(locale, {
+    ...(decimals !== undefined ? { minimumFractionDigits: decimals, maximumFractionDigits: decimals } : {}),
+    ...formatOptions,
+  }), [decimals, formatOptions, locale])
+
+  const formatted = formatter.format(safeValue)
+  const tokens = useMemo<RollingToken[]>(() => {
+    const parts = formatter.formatToParts(safeValue)
+    let intCount = parts.reduce((sum, part) => sum + (part.type === 'integer' ? part.value.length : 0), 0)
+    let fracIndex = 0
+    const list: RollingToken[] = []
+    if (prefix) list.push({ key: 'pre', kind: 'symbol', text: prefix })
+    parts.forEach((part, index) => {
+      if (part.type === 'integer') {
+        for (const ch of part.value) {
+          intCount -= 1
+          list.push({ key: `i${intCount}`, kind: 'digit', digit: Number(ch) })
+        }
+      } else if (part.type === 'fraction') {
+        for (const ch of part.value) {
+          list.push({ key: `f${fracIndex++}`, kind: 'digit', digit: Number(ch) })
+        }
+      } else {
+        list.push({ key: `${part.type}-${index}`, kind: 'symbol', text: part.value })
+      }
+    })
+    if (suffix) list.push({ key: 'suf', kind: 'symbol', text: suffix, isSuffix: true })
+    return list
+  }, [formatter, prefix, safeValue, suffix])
+
+  const prevValueRef = useRef(safeValue)
+  const wheelStateRef = useRef<Map<string, { digit: number; pos: number }>>(new Map())
+  const trackRefs = useRef<Map<string, HTMLSpanElement>>(new Map())
+  const initializedRef = useRef(false)
+
+  useLayoutEffect(() => {
+    const prevValue = prevValueRef.current
+    const dir = safeValue >= prevValue ? 1 : -1
+    prevValueRef.current = safeValue
+    const reduced = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    const shouldAnimate = initializedRef.current && !reduced
+
+    for (const token of tokens) {
+      if (token.kind !== 'digit') continue
+      const track = trackRefs.current.get(token.key)
+      if (!track) continue
+      const existing = wheelStateRef.current.get(token.key)
+      if (!existing) {
+        const initPos = 10 + token.digit
+        wheelStateRef.current.set(token.key, { digit: token.digit, pos: initPos })
+        track.style.transition = 'none'
+        track.style.transform = `translate3d(0, -${(initPos * 1.2).toFixed(4)}em, 0)`
+        window.requestAnimationFrame(() => {
+          track.style.transition = ''
+        })
+        continue
+      }
+      if (existing.digit !== token.digit) {
+        let delta = dir > 0
+          ? (token.digit - existing.digit + 10) % 10
+          : -((existing.digit - token.digit + 10) % 10)
+        if (Math.abs(delta) > 5) delta -= Math.sign(delta) * 10
+        let targetPos = existing.pos + delta
+        if (targetPos < 2 || targetPos > 27) {
+          const snapped = 10 + existing.digit
+          track.style.transition = 'none'
+          track.style.transform = `translate3d(0, -${(snapped * 1.2).toFixed(4)}em, 0)`
+          void track.offsetHeight
+          track.style.transition = ''
+          targetPos = snapped + delta
+        }
+        existing.digit = token.digit
+        existing.pos = targetPos
+        wheelStateRef.current.set(token.key, existing)
+        if (!shouldAnimate) track.style.transition = 'none'
+        track.style.transform = `translate3d(0, -${(targetPos * 1.2).toFixed(4)}em, 0)`
+        if (!shouldAnimate) {
+          window.requestAnimationFrame(() => {
+            track.style.transition = ''
+          })
+        }
+      }
+    }
+    initializedRef.current = true
+  }, [safeValue, tokens])
+
+  return (
+    <span className={['trada-rolling-number', className].filter(Boolean).join(' ')}>
+      <span className="sr-only">{prefix}{formatted}{suffix}</span>
+      <span aria-hidden="true" className="trada-rolling-number__visual">
+        {tokens.map((token) => (
+          token.kind === 'symbol' ? (
+            <span
+              className={['trada-rolling-number__sym', token.isSuffix ? 'trada-rolling-number__sym--suffix' : ''].filter(Boolean).join(' ')}
+              key={token.key}
+            >
+              {token.text}
+            </span>
+          ) : (
+            <span className="trada-rolling-number__col" key={token.key}>
+              <span className="trada-rolling-number__sizer">0</span>
+              <span
+                className="trada-rolling-number__track"
+                ref={(node) => {
+                  if (node) trackRefs.current.set(token.key, node)
+                  else trackRefs.current.delete(token.key)
+                }}
+              >
+                {ODOMETER_DIGITS.map((digit, index) => (
+                  <span className="trada-rolling-number__digit" key={index}>{digit}</span>
+                ))}
+              </span>
+            </span>
+          )
+        ))}
+      </span>
+    </span>
+  )
+}
+
+export interface InlineEditProps {
+  value: string
+  onCommit: (nextValue: string) => void
+  placeholder?: string
+  ariaLabel?: string
+  disabled?: boolean
+  maxLength?: number
+  className?: string
+}
+
+/** Zero-shift inline text editor with intent-based hover icon reveal. */
+export function InlineEdit({
+  value,
+  onCommit,
+  placeholder = '点击编辑',
+  ariaLabel,
+  disabled = false,
+  maxLength,
+  className,
+}: InlineEditProps) {
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState(value)
+  const inputRef = useRef<HTMLInputElement | null>(null)
+  const triggerRef = useRef<HTMLButtonElement | null>(null)
+
+  useEffect(() => {
+    if (!editing) setDraft(value)
+  }, [editing, value])
+
+  const startEditing = useCallback(() => {
+    if (disabled) return
+    setDraft(value)
+    setEditing(true)
+    window.requestAnimationFrame(() => {
+      inputRef.current?.focus({ preventScroll: true })
+      inputRef.current?.select()
+    })
+  }, [disabled, value])
+
+  const finishEditing = useCallback((save: boolean) => {
+    if (!editing) return
+    setEditing(false)
+    if (save) {
+      const next = draft.trim()
+      if (next !== value) onCommit(next)
+    } else {
+      setDraft(value)
+    }
+    window.requestAnimationFrame(() => {
+      triggerRef.current?.focus({ preventScroll: true })
+    })
+  }, [draft, editing, onCommit, value])
+
+  return (
+    <span
+      className={['trada-inline-edit', disabled ? 'trada-inline-edit--disabled' : '', className].filter(Boolean).join(' ')}
+      data-editing={editing ? 'true' : undefined}
+    >
+      <span className="trada-inline-edit__box">
+        <button
+          aria-label={ariaLabel ?? `编辑 ${value || placeholder}`}
+          className={['trada-inline-edit__display', !value ? 'trada-inline-edit__display--placeholder' : ''].filter(Boolean).join(' ')}
+          disabled={disabled}
+          ref={triggerRef}
+          type="button"
+          onClick={startEditing}
+        >
+          <span>{value || placeholder}</span>
+        </button>
+        {!editing && !disabled ? <Pencil aria-hidden="true" className="trada-inline-edit__pencil" size={12} /> : null}
+        {editing ? (
+          <input
+            aria-label={ariaLabel ?? '原位编辑'}
+            className="trada-inline-edit__input"
+            maxLength={maxLength}
+            placeholder={placeholder}
+            ref={inputRef}
+            type="text"
+            value={draft}
+            onBlur={() => finishEditing(true)}
+            onChange={(event) => setDraft(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') {
+                event.preventDefault()
+                finishEditing(true)
+              } else if (event.key === 'Escape') {
+                event.preventDefault()
+                finishEditing(false)
+              }
+            }}
+          />
+        ) : null}
+      </span>
+    </span>
+  )
+}
+
+export interface ButtonGroupProps {
+  children: ReactNode
+  ariaLabel?: string
+  className?: string
+  compact?: boolean
+}
+
+/** Joined toolbar button group with gliding hover/focus spotlight and automatic divider fade-out. */
+export function ButtonGroup({
+  children,
+  ariaLabel,
+  className,
+  compact = false,
+}: ButtonGroupProps) {
+  const groupRef = useRef<HTMLDivElement | null>(null)
+  const highlightRef = useRef<HTMLSpanElement | null>(null)
+  const [activeIndex, setActiveIndex] = useState<number | null>(null)
+
+  const items = Children.toArray(children).filter((child) => isValidElement(child))
+
+  const spotlightAt = useCallback((index: number, element: HTMLElement | null) => {
+    setActiveIndex(index)
+    const hl = highlightRef.current
+    const group = groupRef.current
+    if (!hl || !group || !element || element.offsetWidth <= 0) return
+    const left = element.offsetLeft + 2
+    const width = Math.max(0, element.offsetWidth - 4)
+    hl.style.width = `${width}px`
+    hl.style.transform = `translate3d(${left}px, 0, 0)`
+    hl.style.opacity = '1'
+  }, [])
+
+  const clearSpotlight = useCallback(() => {
+    setActiveIndex(null)
+    if (highlightRef.current) {
+      highlightRef.current.style.opacity = '0'
+    }
+  }, [])
+
+  return (
+    <div
+      aria-label={ariaLabel}
+      className={['trada-button-group', compact ? 'trada-button-group--compact' : '', className].filter(Boolean).join(' ')}
+      ref={groupRef}
+      role="group"
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+          clearSpotlight()
+        }
+      }}
+      onPointerLeave={clearSpotlight}
+    >
+      <span aria-hidden="true" className="trada-button-group__highlight" ref={highlightRef} />
+      {items.map((child, index) => (
+        <Fragment key={isValidElement(child) && child.key !== null ? child.key : index}>
+          {index > 0 ? (
+            <span
+              aria-hidden="true"
+              className="trada-button-group__divider"
+              data-hidden={activeIndex === index || activeIndex === index - 1 ? 'true' : undefined}
+            />
+          ) : null}
+          <span
+            className="trada-button-group__slot"
+            onFocusCapture={(event) => spotlightAt(index, event.currentTarget)}
+            onPointerEnter={(event) => spotlightAt(index, event.currentTarget)}
+          >
+            {child}
+          </span>
+        </Fragment>
+      ))}
+    </div>
   )
 }

@@ -1,5 +1,5 @@
 import { forwardRef, useCallback, useEffect, useId, useMemo, useRef, useState, type ClipboardEvent as ReactClipboardEvent, type DragEvent as ReactDragEvent, type FormHTMLAttributes, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type TextareaHTMLAttributes } from 'react'
-import { ChevronLeft, ChevronRight, Upload } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Minus, Plus, Upload } from 'lucide-react'
 import { ChoiceSelectField, type ChoiceSelectCreateAction, type ChoiceSelectOption } from './choiceSelect'
 import { ScrollArea } from './scrollArea'
 import { FloatingPopover } from './floating'
@@ -1040,6 +1040,12 @@ export interface NumericControlProps {
   onBlur?: () => void
   integer?: boolean
   allowNegative?: boolean
+  min?: number
+  max?: number
+  step?: number
+  showStepper?: boolean
+  minLimitLabel?: string
+  maxLimitLabel?: string
   prefix?: ReactNode
   suffix?: ReactNode
   align?: 'left' | 'right'
@@ -1056,6 +1062,14 @@ export interface NumericControlProps {
   className?: string
 }
 
+function formatSteppedNumeric(value: number, step: number, integer: boolean): string {
+  if (integer) return String(Math.round(value))
+  const stepText = String(step)
+  const decimalIdx = stepText.indexOf('.')
+  const precision = decimalIdx >= 0 ? stepText.length - decimalIdx - 1 : 0
+  return precision > 0 ? Number(value.toFixed(precision)).toString() : String(value)
+}
+
 export function NumericControl({
   value,
   onChange,
@@ -1063,6 +1077,12 @@ export function NumericControl({
   onBlur,
   integer = false,
   allowNegative = true,
+  min,
+  max,
+  step = 1,
+  showStepper = false,
+  minLimitLabel,
+  maxLimitLabel,
   prefix,
   suffix,
   align = 'left',
@@ -1080,6 +1100,15 @@ export function NumericControl({
 }: NumericControlProps) {
   const externalText = formatNumericExternalValue(value)
   const [draft, setDraft] = useState(externalText)
+  const [nudgeDir, setNudgeDir] = useState<'min' | 'max' | null>(null)
+  const [limitHint, setLimitHint] = useState('')
+  const nudgeTimerRef = useRef<number | null>(null)
+  const hintTimerRef = useRef<number | null>(null)
+
+  useEffect(() => () => {
+    if (nudgeTimerRef.current !== null) window.clearTimeout(nudgeTimerRef.current)
+    if (hintTimerRef.current !== null) window.clearTimeout(hintTimerRef.current)
+  }, [])
 
   useEffect(() => {
     setDraft((current) => {
@@ -1100,50 +1129,150 @@ export function NumericControl({
     onValueChange?.(parseNumericDraft(next), next)
   }, [allowNegative, integer, onChange, onValueChange])
 
+  const effectiveMin = min !== undefined ? min : (allowNegative ? undefined : 0)
+  const currentNumeric = parseNumericDraft(draft)
+  const atMin = effectiveMin !== undefined && currentNumeric !== null && currentNumeric <= effectiveMin
+  const atMax = max !== undefined && currentNumeric !== null && currentNumeric >= max
+
+  const triggerBoundaryNudge = useCallback((bound: 'min' | 'max') => {
+    setNudgeDir(null)
+    window.requestAnimationFrame(() => setNudgeDir(bound))
+    if (nudgeTimerRef.current !== null) window.clearTimeout(nudgeTimerRef.current)
+    nudgeTimerRef.current = window.setTimeout(() => {
+      nudgeTimerRef.current = null
+      setNudgeDir(null)
+    }, 300)
+    const label = bound === 'min'
+      ? (minLimitLabel ?? (effectiveMin !== undefined ? `最低为 ${effectiveMin}` : '已达下限'))
+      : (maxLimitLabel ?? (max !== undefined ? `最高为 ${max}` : '已达上限'))
+    setLimitHint(label)
+    if (hintTimerRef.current !== null) window.clearTimeout(hintTimerRef.current)
+    hintTimerRef.current = window.setTimeout(() => {
+      hintTimerRef.current = null
+      setLimitHint('')
+    }, 1500)
+  }, [effectiveMin, max, maxLimitLabel, minLimitLabel])
+
+  const stepBy = useCallback((direction: -1 | 1) => {
+    if (disabled || readOnly) return
+    const base = currentNumeric ?? (effectiveMin !== undefined ? effectiveMin : 0)
+    const rawNext = base + direction * step
+    if (effectiveMin !== undefined && rawNext < effectiveMin) {
+      if (base <= effectiveMin) {
+        triggerBoundaryNudge('min')
+        return
+      }
+      commit(formatSteppedNumeric(effectiveMin, step, integer))
+      return
+    }
+    if (max !== undefined && rawNext > max) {
+      if (base >= max) {
+        triggerBoundaryNudge('max')
+        return
+      }
+      commit(formatSteppedNumeric(max, step, integer))
+      return
+    }
+    if (!allowNegative && rawNext < 0) {
+      triggerBoundaryNudge('min')
+      return
+    }
+    commit(formatSteppedNumeric(rawNext, step, integer))
+  }, [allowNegative, commit, currentNumeric, disabled, effectiveMin, integer, max, readOnly, step, triggerBoundaryNudge])
+
   return (
-    <span
-      className={[
-        'numeric-control',
-        align === 'right' ? 'numeric-control--align-right' : '',
-        disabled ? 'numeric-control--disabled' : '',
-        className,
-      ].filter(Boolean).join(' ')}
-      data-invalid={ariaInvalid ? 'true' : undefined}
-    >
-      {prefix ? <span aria-hidden="true" className="numeric-control__affix">{prefix}</span> : null}
-      <input
-        aria-describedby={ariaDescribedBy}
-        aria-invalid={ariaInvalid || undefined}
-        aria-label={ariaLabel}
-        aria-labelledby={ariaLabelledBy}
-        className="numeric-control__input"
-        disabled={disabled}
-        id={id}
-        inputMode={integer ? 'numeric' : 'decimal'}
-        name={name}
-        placeholder={placeholder}
-        readOnly={readOnly}
-        required={required}
-        type="text"
-        value={draft}
-        onBlur={onBlur}
-        onChange={(event) => commit(event.target.value)}
-        onPaste={(event) => {
-          const text = event.clipboardData?.getData('text')
-          if (!text) return
-          event.preventDefault()
-          const input = event.currentTarget
-          const start = input.selectionStart ?? draft.length
-          const end = input.selectionEnd ?? draft.length
-          commit(`${draft.slice(0, start)}${text}${draft.slice(end)}`)
-        }}
-        onWheel={(event) => {
-          if (document.activeElement === event.currentTarget) {
+    <span className="numeric-control-wrap">
+      <span
+        className={[
+          'numeric-control',
+          showStepper ? 'numeric-control--stepper' : '',
+          align === 'right' ? 'numeric-control--align-right' : '',
+          disabled ? 'numeric-control--disabled' : '',
+          nudgeDir ? `numeric-control--nudge-${nudgeDir}` : '',
+          className,
+        ].filter(Boolean).join(' ')}
+        data-invalid={ariaInvalid ? 'true' : undefined}
+        data-nudge={nudgeDir ?? undefined}
+      >
+        {showStepper ? (
+          <button
+            aria-disabled={disabled || readOnly || atMin || undefined}
+            aria-label="减少"
+            className={['numeric-control__step', nudgeDir === 'min' ? 'numeric-control__step--shake' : ''].filter(Boolean).join(' ')}
+            disabled={disabled || readOnly}
+            tabIndex={-1}
+            type="button"
+            onClick={() => stepBy(-1)}
+          >
+            <Minus aria-hidden="true" size={13} />
+          </button>
+        ) : null}
+        {prefix ? <span aria-hidden="true" className="numeric-control__affix">{prefix}</span> : null}
+        <input
+          aria-describedby={ariaDescribedBy}
+          aria-invalid={ariaInvalid || undefined}
+          aria-label={ariaLabel}
+          aria-labelledby={ariaLabelledBy}
+          aria-valuemax={max}
+          aria-valuemin={effectiveMin}
+          aria-valuenow={currentNumeric ?? undefined}
+          className="numeric-control__input"
+          disabled={disabled}
+          id={id}
+          inputMode={integer ? 'numeric' : 'decimal'}
+          name={name}
+          placeholder={placeholder}
+          readOnly={readOnly}
+          required={required}
+          type="text"
+          value={draft}
+          onBlur={onBlur}
+          onChange={(event) => commit(event.target.value)}
+          onKeyDown={(event) => {
+            if (!showStepper && effectiveMin === undefined && max === undefined) return
+            if (event.key === 'ArrowUp') {
+              event.preventDefault()
+              stepBy(1)
+            } else if (event.key === 'ArrowDown') {
+              event.preventDefault()
+              stepBy(-1)
+            }
+          }}
+          onPaste={(event) => {
+            const text = event.clipboardData?.getData('text')
+            if (!text) return
             event.preventDefault()
-          }
-        }}
-      />
-      {suffix ? <span aria-hidden="true" className="numeric-control__affix">{suffix}</span> : null}
+            const input = event.currentTarget
+            const start = input.selectionStart ?? draft.length
+            const end = input.selectionEnd ?? draft.length
+            commit(`${draft.slice(0, start)}${text}${draft.slice(end)}`)
+          }}
+          onWheel={(event) => {
+            if (document.activeElement === event.currentTarget) {
+              event.preventDefault()
+            }
+          }}
+        />
+        {suffix ? <span aria-hidden="true" className="numeric-control__affix">{suffix}</span> : null}
+        {showStepper ? (
+          <button
+            aria-disabled={disabled || readOnly || atMax || undefined}
+            aria-label="增加"
+            className={['numeric-control__step', nudgeDir === 'max' ? 'numeric-control__step--shake' : ''].filter(Boolean).join(' ')}
+            disabled={disabled || readOnly}
+            tabIndex={-1}
+            type="button"
+            onClick={() => stepBy(1)}
+          >
+            <Plus aria-hidden="true" size={13} />
+          </button>
+        ) : null}
+      </span>
+      {limitHint ? (
+        <span aria-live="polite" className="numeric-control__limit-hint" role="status">
+          {limitHint}
+        </span>
+      ) : null}
     </span>
   )
 }

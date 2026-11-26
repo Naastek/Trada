@@ -1,7 +1,7 @@
 import { Children, isValidElement, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, HTMLAttributes, KeyboardEvent as ReactKeyboardEvent, ReactNode, RefObject } from 'react'
 import { createPortal } from 'react-dom'
-import { ChevronDown, ChevronRight, Info, X } from 'lucide-react'
+import { ChevronDown, Info, X } from 'lucide-react'
 import { Button, type ButtonVariant } from './controls'
 import { MotionSurface } from './motion'
 import { FloatingInteractionScope, FloatingPopover, useFloatingPresence } from './floating'
@@ -129,6 +129,8 @@ export function CollapsiblePanel({
   hint,
   children,
   defaultOpen = false,
+  open: controlledOpen,
+  onOpenChange,
   actions,
 }: {
   title: string
@@ -136,15 +138,31 @@ export function CollapsiblePanel({
   hint?: ReactNode
   children: ReactNode
   defaultOpen?: boolean
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
   actions?: ReactNode
 }) {
-  const [open, setOpen] = useState(defaultOpen)
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(defaultOpen)
+  const contentId = useId()
+  const open = controlledOpen ?? uncontrolledOpen
+  const toggleOpen = () => {
+    const next = !open
+    if (controlledOpen === undefined) setUncontrolledOpen(next)
+    onOpenChange?.(next)
+  }
+
   return (
-    <section className="panel collapsible-panel">
-      <div className="panel-heading">
+    <section className="panel collapsible-panel" data-open={open ? 'true' : 'false'}>
+      <div className="panel-heading collapsible-panel__heading">
         <div className="panel-title-row">
-          <button aria-expanded={open} className="collapse-title" type="button" onClick={() => setOpen((value) => !value)}>
-            {open ? <ChevronDown aria-hidden="true" size={16} /> : <ChevronRight aria-hidden="true" size={16} />}
+          <button
+            aria-controls={contentId}
+            aria-expanded={open}
+            className="collapse-title"
+            type="button"
+            onClick={toggleOpen}
+          >
+            <ChevronDown aria-hidden="true" className="collapse-title__chevron" size={16} />
             <span>{title}</span>
           </button>
           <PanelTitleHelp title={title} titleHint={titleHint} />
@@ -154,7 +172,17 @@ export function CollapsiblePanel({
           {actions}
         </div>
       </div>
-      {open ? children : null}
+      <div
+        aria-hidden={!open || undefined}
+        className="collapsible-panel__grid"
+        data-open={open ? 'true' : 'false'}
+        id={contentId}
+        inert={!open || undefined}
+      >
+        <div className="collapsible-panel__inner">
+          <div className="collapsible-panel__body">{children}</div>
+        </div>
+      </div>
     </section>
   )
 }

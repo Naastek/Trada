@@ -4,11 +4,25 @@
   --trada-motion-duration-panel: 220ms;
   --trada-motion-duration-page: 260ms;
   --trada-motion-duration-stage: 300ms;
-  --trada-motion-ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --trada-motion-duration-spring: 340ms;
+  --trada-motion-ease-standard: cubic-bezier(0.22, 1, 0.36, 1);
   --trada-motion-ease-page: cubic-bezier(0.22, 0.61, 0.36, 1);
-  --trada-motion-ease-enter: cubic-bezier(0.22, 1, 0.36, 1);
+  --trada-motion-ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
   --trada-motion-ease-exit: cubic-bezier(0.4, 0, 1, 1);
+  --trada-motion-ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
   --trada-motion-stagger-step: 24ms;
+}
+
+@supports (transition-timing-function: linear(0, 1)) {
+  :root {
+    --trada-motion-ease-spring: linear(
+      0, 0.0213, 0.0739, 0.1443, 0.2235, 0.305, 0.3849, 0.4606, 0.5305,
+      0.594, 0.6508, 0.7011, 0.7452, 0.7836, 0.8168, 0.8454, 0.8699,
+      0.8907, 0.9084, 0.9234, 0.9361, 0.9467, 0.9557, 0.9632, 0.9694,
+      0.9747, 0.979, 0.9826, 0.9857, 0.9882, 0.9902, 0.992, 0.9934,
+      0.9946, 0.9955, 0.9963, 1
+    );
+  }
 }
 
 .trada-content-transition {

@@ -1,5 +1,8 @@
 import { CircleHelp, Download, Pencil, Plus, Server, SlidersHorizontal, Trash2, Upload } from 'lucide-react'
 import { useId, useRef, useState } from 'react'
+import { ButtonGroup, CopyButton, InlineEdit, RollingNumber, SegmentedControl as SharedSegmentedControl } from '@trada/ui/controls'
+import { NumericField } from '@trada/ui/form'
+import { CollapsiblePanel } from '@trada/ui/surfaces'
 import { RadioGroup } from '@trada/ui/radio'
 import { FloatingAction, FloatingPopover, FloatingToolbar } from '@trada/ui/floating'
 import { FeishuMark, SyncStatusBar, SyncStatusReadout } from '@trada/ui/syncStatus'
@@ -34,6 +37,11 @@ export function ComponentDemoPage() {
   const [exampleChoice, setExampleChoice] = useState('summary')
   const [checkboxChecked, setCheckboxChecked] = useState(true)
   const [switchChecked, setSwitchChecked] = useState(true)
+  const [demoSegment, setDemoSegment] = useState('matrix')
+  const [demoNumber, setDemoNumber] = useState(1482600)
+  const [demoStepQty, setDemoStepQty] = useState('2')
+  const [demoInlineTitle, setDemoInlineTitle] = useState('上海洋山保税仓')
+  const [demoZoom, setDemoZoom] = useState(100)
   const [summaryOpen, setSummaryOpen] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const [tooltipOpen, setTooltipOpen] = useState(false)
@@ -221,6 +229,52 @@ export function ComponentDemoPage() {
             </PageActions>
             <CheckboxField checked={checkboxChecked} description="用于表单中的普通布尔选择。" label="随表单保存" onCheckedChange={setCheckboxChecked} />
             <SwitchField checked={switchChecked} description="用于立即生效的启用或停用状态。" label="启用自动处理" onCheckedChange={setSwitchChecked} />
+          </Stack>
+        </Panel>
+        <Panel title="微交互与精修原语">
+          <Stack compact>
+            <PageActions>
+              <SharedSegmentedControl
+                ariaLabel="视图分段切换"
+                options={[
+                  { value: 'matrix', label: '全盘矩阵' },
+                  { value: 'pool', label: '仓库产品池' },
+                  { value: 'queue', label: '补货队列' },
+                ]}
+                value={demoSegment}
+                onChange={(next) => {
+                  setDemoSegment(next)
+                  setDemoNumber(next === 'matrix' ? 1482600 : next === 'pool' ? 892450 : 2134900)
+                }}
+              />
+              <CopyButton copiedLabel="已复制" label="复制合同号" value="RC-2026-1108" />
+              <ButtonGroup ariaLabel="缩放操作组">
+                <Button onClick={() => setDemoZoom((z) => Math.max(50, z - 25))}>缩小</Button>
+                <Button onClick={() => setDemoZoom(100)}>{demoZoom}%</Button>
+                <Button onClick={() => setDemoZoom((z) => Math.min(200, z + 25))}>放大</Button>
+              </ButtonGroup>
+            </PageActions>
+            <PageActions>
+              <strong><RollingNumber prefix="¥" value={demoNumber} /></strong>
+              <InlineEdit ariaLabel="仓库简称" value={demoInlineTitle} onCommit={setDemoInlineTitle} />
+            </PageActions>
+            <FormGrid onSubmit={(event) => event.preventDefault()}>
+              <NumericField
+                allowNegative={false}
+                integer
+                label="安全库存下限"
+                max={10}
+                min={0}
+                showStepper
+                step={1}
+                suffix="吨"
+                value={demoStepQty}
+                onChange={setDemoStepQty}
+              />
+            </FormGrid>
+            <CollapsiblePanel title="平滑折叠面板样例" hint="0fr → 1fr 高度过渡">
+              <span>展开收起无硬跳，收起态自动设置 inert 隔离键盘焦点。</span>
+            </CollapsiblePanel>
           </Stack>
         </Panel>
         <Panel title="标签与拆分明细" titleHint="ChipList / Chip 用于大仓拆分、模板比例等短标签组">

@@ -4,6 +4,7 @@
   border: 1px solid var(--color-border-panel);
   border-radius: var(--radius);
   background: var(--color-surface);
+  box-shadow: var(--shadow-resting), var(--surface-rim-light);
   color: var(--color-text);
 }
 

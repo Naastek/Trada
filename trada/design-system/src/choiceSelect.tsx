@@ -174,6 +174,27 @@ export function ChoiceSelectMenu({
 }: ChoiceSelectMenuProps) {
   const [multiSelect, setMultiSelect] = useState(defaultMultiSelect)
   const [query, setQuery] = useState('')
+  const optionsListRef = useRef<HTMLDivElement | null>(null)
+  const highlightRef = useRef<HTMLSpanElement | null>(null)
+  const hadHighlightRef = useRef(false)
+
+  const moveHighlight = useCallback((item: HTMLElement, instant: boolean) => {
+    const hl = highlightRef.current
+    if (!hl || item.offsetHeight <= 0) return
+    hl.dataset.instant = String(instant || !hadHighlightRef.current)
+    hl.dataset.danger = String(item.dataset.danger === 'true')
+    hl.style.height = `${item.offsetHeight}px`
+    hl.style.transform = `translate3d(0, ${item.offsetTop}px, 0)`
+    hl.style.opacity = '1'
+    hadHighlightRef.current = true
+  }, [])
+
+  const clearHighlight = useCallback(() => {
+    const hl = highlightRef.current
+    if (!hl) return
+    hl.style.opacity = '0'
+    hadHighlightRef.current = false
+  }, [])
   const selectableOptions = useMemo(
     () => options.filter((option) => Boolean(option.value) || !isPlaceholderPromptLabel(option.label)),
     [options],
@@ -267,8 +288,11 @@ export function ChoiceSelectMenu({
       <div
         aria-label={label}
         className={multiSelect ? 'choice-select-menu__options choice-select-menu__options--multi' : 'choice-select-menu__options table-filter-options'}
+        ref={optionsListRef}
         role={multiSelect ? undefined : 'listbox'}
+        onPointerLeave={clearHighlight}
       >
+      <span aria-hidden="true" className="choice-select-menu__highlight" ref={highlightRef} />
       {multiSelect ? (
         <>
           {matchingOptions.map((option) => (
@@ -298,6 +322,8 @@ export function ChoiceSelectMenu({
               role="option"
               type="button"
               onClick={() => selectSingle(option.value)}
+              onFocus={(event) => moveHighlight(event.currentTarget, true)}
+              onPointerEnter={(event) => moveHighlight(event.currentTarget, false)}
             >
               {option.label}
             </button>
@@ -579,7 +605,7 @@ export function ChoiceSelectControl({
         }}
       >
         <span>{summary}</span>
-        <ChevronDown size={14} aria-hidden="true" />
+        <ChevronDown size={14} aria-hidden="true" className="choice-select-trigger__chevron" />
       </button>
       {popover}
     </div>

@@ -7,7 +7,7 @@ import { getAppReleaseVersion } from '@trada/shared/releaseVersions'
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
 import { appBrandFor, appSwitchOptionsFor } from '@trada/ui/appSwitch'
 import { AccessDeniedScreen, PassAuthRedirectScreen, SessionExpiredDialog } from '@trada/ui/authScreens'
-import { Button } from '@trada/ui/controls'
+import { Button, RollingNumber } from '@trada/ui/controls'
 import { Field, FormGrid, NumericField, SearchField, SelectField } from '@trada/ui/form'
 import { PageActions } from '@trada/ui/layout'
 import { AppShell, MobileMenuLogoutAction } from '@trada/ui/shell'
@@ -144,7 +144,7 @@ export default function App() {
           <Field label="记录名称" error={nameError} value={name} onChange={(value) => { setName(value); setDirty(true); if (nameError) setNameError('') }} placeholder="例如：华东客户 8 月订单" required />
           <SelectField label="币种" value={input.currency} onChange={(value) => update('currency', value as CalculationInput['currency'])} options={CURRENCY_OPTIONS} sortOptions={false} />
           <SelectField label="计价单位" value={input.unit} onChange={(value) => update('unit', value as Unit)} options={UNIT_OPTIONS} sortOptions={false} />
-          <NumericField allowNegative={false} label={`合同数量（${unitLabel[input.unit]}）`} suffix={unitLabel[input.unit]} value={input.quantity} onChange={(value) => update('quantity', value)} />
+          <NumericField allowNegative={false} min={0} showStepper step={1} label={`合同数量（${unitLabel[input.unit]}）`} suffix={unitLabel[input.unit]} value={input.quantity} onChange={(value) => update('quantity', value)} />
         </FormGrid>
       </Panel>
       <div className="calculator-two-column">
@@ -173,9 +173,9 @@ export default function App() {
         {result ? (
         <div className={calculationError ? 'result-layout result-layout--stale' : 'result-layout'}>
           <div className="result-overview">
-            <div className={Number(result.contractProfit) < 0 ? 'result-primary result-primary--negative' : 'result-primary'}><span>总合同盈利</span><strong>{amount(Number(result.contractProfit), input.currency)}</strong></div>
-            <div className={Number(result.profitPerUnit) < 0 ? 'result-primary result-primary--negative' : 'result-primary'}><span>单位盈利</span><strong>{amount(Number(result.profitPerUnit), input.currency)} / {unitLabel[input.unit]}</strong></div>
-            <div className={Number(result.marginRate) < 0 ? 'result-primary result-primary--negative' : 'result-primary'}><span>销售利润率</span><strong>{Number(result.marginRate).toFixed(2)}%</strong></div>
+            <div className={Number(result.contractProfit) < 0 ? 'result-primary result-primary--negative' : 'result-primary'}><span>总合同盈利</span><strong><RollingNumber formatOptions={{ style: 'currency', currency: input.currency, maximumFractionDigits: 2 }} locale="zh-CN" value={Number(result.contractProfit)} /></strong></div>
+            <div className={Number(result.profitPerUnit) < 0 ? 'result-primary result-primary--negative' : 'result-primary'}><span>单位盈利</span><strong><RollingNumber formatOptions={{ style: 'currency', currency: input.currency, maximumFractionDigits: 2 }} locale="zh-CN" suffix={` / ${unitLabel[input.unit]}`} value={Number(result.profitPerUnit)} /></strong></div>
+            <div className={Number(result.marginRate) < 0 ? 'result-primary result-primary--negative' : 'result-primary'}><span>销售利润率</span><strong><RollingNumber decimals={2} suffix="%" value={Number(result.marginRate)} /></strong></div>
           </div>
           <div className="result-breakdown">
             <article className="result-category">

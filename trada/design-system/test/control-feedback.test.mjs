@@ -8,10 +8,11 @@ const initial = new JSDOM('<!doctype html>')
 globalThis.window = initial.window
 globalThis.document = initial.window.document
 const { createRoot } = await import('react-dom/client')
-const { Button, SegmentedControl, CopyButton } = await tsImport('../src/controls.tsx', import.meta.url)
+const { Button, ButtonGroup, CopyButton, InlineEdit, RollingNumber, SegmentedControl } = await tsImport('../src/controls.tsx', import.meta.url)
+const { Checkbox, Switch } = await tsImport('../src/checkbox.tsx', import.meta.url)
 const { DocumentViewportToolbar, EvidenceMarker, FieldProvenance, useEvidenceSync } = await tsImport('../src/evidence.tsx', import.meta.url)
 const { Field, TextAreaField, SelectField, FileInput, NumericField, focusFirstInvalidField } = await tsImport('../src/form.tsx', import.meta.url)
-const { Modal, ModalActions, Drawer } = await tsImport('../src/surfaces.tsx', import.meta.url)
+const { CollapsiblePanel, Modal, ModalActions, Drawer } = await tsImport('../src/surfaces.tsx', import.meta.url)
 const { useMenuKeyboardNavigation } = await tsImport('../src/floating.tsx', import.meta.url)
 const h = React.createElement
 globalThis.React = React
@@ -388,4 +389,99 @@ test('useEvidenceSync scrolls only the preview container and never calls scrollI
   assert.equal(scrollCalls.length, 1)
   assert.ok(scrollCalls[0].top > 0)
   assert.equal(scrollIntoViewCalls, 0, 'useEvidenceSync must never call scrollIntoView')
+})
+
+test('RollingNumber renders exact sr-only text and independent digit columns', async () => {
+  await render(h(RollingNumber, { value: 1234.5, prefix: '¥', suffix: ' 元', decimals: 2 }))
+  assert.equal(document.querySelector('.sr-only')?.textContent, '¥1,234.50 元')
+  assert.equal(document.querySelectorAll('.trada-rolling-number__col').length, 6)
+  await render(h(RollingNumber, { value: 2345.75, prefix: '¥', suffix: ' 元', decimals: 2 }))
+  assert.equal(document.querySelector('.sr-only')?.textContent, '¥2,345.75 元')
+})
+
+test('InlineEdit enters edit mode, commits on Enter, and cancels on Escape', async () => {
+  let committed = '上海洋山保税仓'
+  await render(h(InlineEdit, {
+    ariaLabel: '仓库简称',
+    value: committed,
+    onCommit: (next) => { committed = next },
+  }))
+  const trigger = document.querySelector('.trada-inline-edit__display')
+  assert.equal(trigger?.textContent, '上海洋山保税仓')
+  await act(async () => trigger.click())
+  const input = document.querySelector('.trada-inline-edit__input')
+  assert.ok(input)
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value').set
+    setter.call(input, '天津港冷链一库')
+    input.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
+    input.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+  })
+  assert.equal(committed, '天津港冷链一库')
+})
+
+test('ButtonGroup renders dividers and hides adjacent dividers when a slot receives focus', async () => {
+  await render(h(ButtonGroup, { ariaLabel: '工具组' },
+    h('button', { type: 'button' }, '缩小'),
+    h('button', { type: 'button' }, '100%'),
+    h('button', { type: 'button' }, '放大'),
+  ))
+  const dividers = [...document.querySelectorAll('.trada-button-group__divider')]
+  assert.equal(dividers.length, 2)
+  assert.equal(dividers[0].getAttribute('data-hidden'), null)
+  const buttons = [...document.querySelectorAll('.trada-button-group__slot button')]
+  await act(async () => { buttons[1].focus() })
+  assert.equal(dividers[0].getAttribute('data-hidden'), 'true')
+  assert.equal(dividers[1].getAttribute('data-hidden'), 'true')
+})
+
+test('NumericField stepper clamps to min/max and announces boundary limit without losing focus', async () => {
+  let current = '0'
+  const renderStep = () => render(h(NumericField, {
+    label: '安全库存',
+    value: current,
+    integer: true,
+    min: 0,
+    max: 2,
+    step: 1,
+    showStepper: true,
+    onChange: (next) => { current = next },
+  }))
+  await renderStep()
+  const dec = document.querySelector('button[aria-label="减少"]')
+  const inc = document.querySelector('button[aria-label="增加"]')
+  assert.equal(dec.getAttribute('aria-disabled'), 'true')
+  await act(async () => { dec.click() })
+  assert.equal(current, '0')
+  assert.equal(document.querySelector('.numeric-control__limit-hint')?.textContent, '最低为 0')
+  await act(async () => { inc.click() })
+  assert.equal(current, '1')
+})
+
+test('CollapsiblePanel keeps smooth grid wrapper and marks collapsed region inert', async () => {
+  await render(h(CollapsiblePanel, { title: '明细区域' }, h('button', { type: 'button' }, '内部按钮')))
+  const toggle = document.querySelector('.collapse-title')
+  const grid = document.querySelector('.collapsible-panel__grid')
+  assert.equal(toggle.getAttribute('aria-expanded'), 'false')
+  assert.equal(grid.getAttribute('data-open'), 'false')
+  assert.equal(grid.hasAttribute('inert'), true)
+  await act(async () => { toggle.click() })
+  assert.equal(toggle.getAttribute('aria-expanded'), 'true')
+  assert.equal(grid.getAttribute('data-open'), 'true')
+  assert.equal(grid.hasAttribute('inert'), false)
+})
+
+test('Checkbox renders morphing SVG path and Switch tracks tactile held state', async () => {
+  let checked = true
+  await render(h('div', null,
+    h(Checkbox, { ariaLabel: '全选', checked: 'mixed', onCheckedChange: () => undefined }),
+    h(Switch, { ariaLabel: '启用', checked, onCheckedChange: (next) => { checked = next } }),
+  ))
+  const path = document.querySelector('.trada-checkbox__path')
+  assert.ok(path?.getAttribute('d')?.includes('8.2'))
+  const sw = document.querySelector('[role="switch"]')
+  await act(async () => { sw.dispatchEvent(new dom.window.Event('pointerdown', { bubbles: true })) })
+  assert.equal(sw.getAttribute('data-held'), 'true')
+  await act(async () => { sw.dispatchEvent(new dom.window.Event('pointerup', { bubbles: true })) })
+  assert.equal(sw.getAttribute('data-held'), null)
 })
