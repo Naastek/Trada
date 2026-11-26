@@ -247,7 +247,7 @@ export function buildBootstrapForUsers(
   modulePermissionOptions: { locked?: boolean } = {},
   authenticatedPermissionOptions: { locked?: boolean } = modulePermissionOptions,
   readonlyPreview = false,
-  options: { skipLocalMasterData?: boolean } = {},
+  options: { skipLocalMasterData?: boolean; skipLocalSigningPresets?: boolean } = {},
 ) {
   const currentUserWithPermissions = withModulePermissions(repository, currentUser, modulePermissionOptions)
   const authenticatedUserWithPermissions = authenticatedUser.id === currentUser.id
@@ -279,7 +279,7 @@ export function buildBootstrapForUsers(
       operatorName: currentUser.name,
       operatorPhone: currentUser.phone,
     },
-    signingPresets: hasPermissions('formdesk.page.signingPresets', 'formdesk.signingPresets.read')
+    signingPresets: !options.skipLocalSigningPresets && hasPermissions('formdesk.page.signingPresets', 'formdesk.signingPresets.read')
       ? repository.listSigningPresets(dataAccessUser, { sharedOnly: readonlyPreview })
       : [],
   }
@@ -288,7 +288,7 @@ export function buildBootstrapForUsers(
 export function buildBootstrap(
   repository: Repository,
   request: AuthenticatedRequest,
-  options: { skipLocalMasterData?: boolean } = {},
+  options: { skipLocalMasterData?: boolean; skipLocalSigningPresets?: boolean } = {},
 ) {
   const authenticatedUser = requireUser(request)
   const currentUser = effectiveUser(request)

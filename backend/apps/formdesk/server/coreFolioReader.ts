@@ -194,6 +194,50 @@ export async function fetchCoreFolioCatalog(pool: CoreQueryable, repository?: Re
   return { records, mappings }
 }
 
+function formatVersionTimestamp(value: unknown): string {
+  if (value instanceof Date) return value.toISOString()
+  if (typeof value === 'string') return value
+  return ''
+}
+
+export async function fetchCoreBootstrapVersion(pool: CoreQueryable): Promise<string | null> {
+  try {
+    const result = await pool.query<{
+      records_cnt?: unknown
+      records_ts?: unknown
+      contracts_cnt?: unknown
+      contracts_ts?: unknown
+      signing_cnt?: unknown
+      signing_ts?: unknown
+    }>(
+      `select
+         (select count(*) from folio.records) as records_cnt,
+         (select max(updated_at) from folio.records) as records_ts,
+         (select count(*) from folio.contracts) as contracts_cnt,
+         (select max(updated_at) from folio.contracts) as contracts_ts,
+         (select count(*) from folio.signing_assets) as signing_cnt,
+         (select max(updated_at) from folio.signing_assets) as signing_ts`,
+    )
+    const row = result.rows[0]
+    if (
+      !row ||
+      row.records_cnt === undefined ||
+      row.contracts_cnt === undefined ||
+      row.signing_cnt === undefined
+    ) {
+      return null
+    }
+    return [
+      'v2',
+      `${row.records_cnt}:${formatVersionTimestamp(row.records_ts)}`,
+      `${row.contracts_cnt}:${formatVersionTimestamp(row.contracts_ts)}`,
+      `${row.signing_cnt}:${formatVersionTimestamp(row.signing_ts)}`,
+    ].join('|')
+  } catch {
+    return null
+  }
+}
+
 export async function loadCoreContracts(pool: CoreQueryable): Promise<ContractRecord[]> {
   const result = await pool.query<{
     id: string
@@ -215,8 +259,14 @@ export async function loadCoreContracts(pool: CoreQueryable): Promise<ContractRe
        c.customer_group_id,
        c.signed_date,
        c.created_at,
-       (select cp.entity_id from folio.contract_parties cp where cp.contract_id = c.id and cp.party_side = 'counterparty' order by cp.sort_order asc limit 1) as counterparty_entity_id
+       cp.entity_id as counterparty_entity_id
      from folio.contracts c
+     left join (
+       select distinct on (contract_id) contract_id, entity_id
+       from folio.contract_parties
+       where party_side = 'counterparty'
+       order by contract_id, sort_order asc
+     ) cp on cp.contract_id = c.id
      where c.status = 'active'
      order by c.created_at desc, c.code desc`,
   )
@@ -283,8 +333,27 @@ export function canonicalizeBootstrapForCore(
   catalog: FolioConsumerCatalog,
 ): BootstrapPayload {
   const byId = new Map(catalog.records.map((rec) => [rec.id, rec]))
-  const mapId = (resource: FolioManagedMasterDataResource, id: string) =>
-    canonicalizeFolioId(catalog, resource, id)
+  const mappingLookup = buildMappingLookup(catalog)
+  const mapId = (resource: FolioManagedMasterDataResource, id: string) => {
+    const trimmed = id.trim()
+    if (!trimmed) return trimmed
+    return mappingLookup.get(`${RESOURCE_TABLE[resource]}:${trimmed}`) ?? trimmed
+  }
+
+  let customersByGroupId: Map<string, string[]> | null = null
+  const getCustomersByGroupId = () => {
+    if (customersByGroupId) return customersByGroupId
+    customersByGroupId = new Map<string, string[]>()
+    for (const candidate of catalog.records) {
+      if (!isCustomerEntity(candidate) || !isRecordActive(candidate)) continue
+      for (const gid of groupIdsForRecord(candidate)) {
+        const list = customersByGroupId.get(gid)
+        if (list) list.push(candidate.id)
+        else customersByGroupId.set(gid, [candidate.id])
+      }
+    }
+    return customersByGroupId
+  }
 
   const expandCustomerIds = (rawIds: string[] | undefined): string[] | undefined => {
     if (!rawIds) return undefined
@@ -293,10 +362,8 @@ export function canonicalizeBootstrapForCore(
       const canonical = mapId('customers', rawId)
       const rec = byId.get(canonical)
       if (rec?.kind === 'groups') {
-        for (const candidate of catalog.records) {
-          if (isCustomerEntity(candidate) && isRecordActive(candidate) && groupIdsForRecord(candidate).includes(rec.id)) {
-            resolved.add(candidate.id)
-          }
+        for (const customerId of getCustomersByGroupId().get(rec.id) ?? []) {
+          resolved.add(customerId)
         }
       } else {
         resolved.add(canonical)

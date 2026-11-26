@@ -6,7 +6,9 @@ import { applyAutomaticSigningLayers } from '../shared/signingLayers.js'
 import type {
 DraftFormValues,
 ExportDocumentInput,
-FolioDocumentSnapshotReference
+FolioDocumentSnapshotReference,
+SignatureLayerState,
+SigningPresetRecord
 } from '../shared/types.js'
 import type { CreateAppOptions } from './createApp.js'
 import type { CoreQueryable } from './coreFolioReader.js'
@@ -23,16 +25,39 @@ export function registerFormdeskDocumentRoutes(app: express.Express, ctx: {
   corePool?: CoreQueryable
 }) {
   const { repository, renderPdf, folioDocumentSnapshots, corePool } = ctx
-  async function loadSigningPresets(authRequest: AuthenticatedRequest, user: ReturnType<typeof repositoryUserForRequest>, serviceCompanyIds: string[]) {
+  async function loadSigningPresets(
+    authRequest: AuthenticatedRequest,
+    user: ReturnType<typeof repositoryUserForRequest>,
+    serviceCompanyIds: string[],
+    options: { includeImageData?: boolean } = {},
+  ) {
     const sharedOnly = Boolean(authRequest.readonlyPreview)
-    const localPresets = repository.listSigningPresets(user, { sharedOnly })
-    if (!corePool) return localPresets
+    if (!corePool) return repository.listSigningPresets(user, { sharedOnly })
     return listCoreFormDeskSigningPresets(corePool, user, {
       authUserId: authRequest.previewUser ? undefined : authRequest.platformAccess?.accountId,
       sharedOnly,
       visibleServiceCompanyIds: new Set(serviceCompanyIds),
-      fallbackPresets: localPresets,
+      fallbackPresets: () => repository.listSigningPresets(user, { sharedOnly }),
+      includeImageData: options.includeImageData ?? true,
     })
+  }
+
+  function hydrateSignatureLayersForPdf(
+    layers: SignatureLayerState,
+    presets: SigningPresetRecord[],
+  ): SignatureLayerState {
+    const presetById = new Map(presets.map((preset) => [preset.id, preset]))
+    const hydrateList = (list: SignatureLayerState['pickup']) =>
+      list.map((layer) => {
+        if (layer.imageUrl.startsWith('data:') || !layer.presetId) return layer
+        const preset = presetById.get(layer.presetId)
+        if (!preset || !preset.imageData.startsWith('data:')) return layer
+        return { ...layer, imageUrl: preset.imageData }
+      })
+    return {
+      pickup: hydrateList(layers.pickup ?? []),
+      delivery: hydrateList(layers.delivery ?? []),
+    }
   }
   app.post('/api/folio-document-snapshots', async (request, response, next) => {
     try {
@@ -152,7 +177,10 @@ export function registerFormdeskDocumentRoutes(app: express.Express, ctx: {
         resolved = resolveDocument(
           bootstrap,
           snapshots.resolvedDraft,
-          applyAutomaticSigningLayers(bootstrap, snapshots.resolvedDraft, payload.signatureLayers),
+          hydrateSignatureLayersForPdf(
+            applyAutomaticSigningLayers(bootstrap, snapshots.resolvedDraft, payload.signatureLayers),
+            bootstrap.signingPresets,
+          ),
         )
         folioSnapshots = snapshots.folioSnapshots
         serviceCompanyLabels = Object.fromEntries(bootstrap.masterData.serviceCompanies.map(company => [company.id, company.shortName || company.name]))

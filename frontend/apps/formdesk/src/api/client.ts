@@ -144,8 +144,17 @@ export function clearCachedBootstrap() {
   }
 }
 
-export async function fetchBootstrapWithCache(): Promise<BootstrapPayload> {
-  if (previewUserId() || isReadOnlyPreviewActive()) return requestJson<BootstrapPayload>('/api/bootstrap')
+export function readCachedBootstrapPayload(): BootstrapPayload | null {
+  if (previewUserId() || isReadOnlyPreviewActive()) {
+    return null
+  }
+  return readCachedBootstrap()?.payload ?? null
+}
+
+export async function fetchBootstrapStatusWithCache(): Promise<{ payload: BootstrapPayload; notModified: boolean }> {
+  if (previewUserId() || isReadOnlyPreviewActive()) {
+    return { payload: await requestJson<BootstrapPayload>('/api/bootstrap'), notModified: false }
+  }
   const cached = readCachedBootstrap()
   const response = await fetch(apiUrl('/api/bootstrap'), {
     credentials: 'include',
@@ -156,7 +165,7 @@ export async function fetchBootstrapWithCache(): Promise<BootstrapPayload> {
   })
 
   if (response.status === 304 && cached) {
-    return cached.payload
+    return { payload: cached.payload, notModified: true }
   }
 
   if (!response.ok) {
@@ -175,7 +184,11 @@ export async function fetchBootstrapWithCache(): Promise<BootstrapPayload> {
   }
 
   storeCachedBootstrap(response.headers.get('ETag'), payload)
-  return payload
+  return { payload, notModified: false }
+}
+
+export async function fetchBootstrapWithCache(): Promise<BootstrapPayload> {
+  return (await fetchBootstrapStatusWithCache()).payload
 }
 
 export function clearLegacyBridgeBootstrapHandoff() {

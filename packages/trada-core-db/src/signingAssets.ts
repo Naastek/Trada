@@ -106,6 +106,8 @@ export interface ListFolioSigningAssetsOptions {
   ownerAuthUserId?: string
   includeAllSignatures?: boolean
   sharedOnly?: boolean
+  /** Defaults to true. Set false to avoid reading multi-MB image_data blobs on metadata/bootstrap listings. */
+  includeImageData?: boolean
 }
 
 export interface SigningAssetsMigrationOptions {
@@ -343,15 +345,21 @@ export async function listFolioSigningAssets(
   }
 
   const where = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : ''
+  const selectColumns = options.includeImageData === false
+    ? `id, asset_id, kind, name, folder_id, entity_id, owner_auth_user_id,
+       '' AS image_data, image_hash, image_size_bytes, width_px, height_px,
+       default_rotation, document_sides, default_layers, is_default, enabled,
+       crop_source_version_id, source_app, created_at, updated_at`
+    : '*'
   const result = await client.query(
-    `SELECT *
+    `SELECT ${selectColumns}
      FROM folio.signing_assets
      ${where}
      ORDER BY kind ASC, enabled DESC, is_default DESC, name ASC, created_at DESC`,
     params,
   )
   return result.rows
-    .filter((row) => typeof row.asset_id === 'string' && typeof row.image_data === 'string')
+    .filter((row) => typeof row.asset_id === 'string' && (options.includeImageData === false || typeof row.image_data === 'string'))
     .map(mapAssetRow)
 }
 

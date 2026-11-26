@@ -1,10 +1,10 @@
 import { AccountThemeProvider } from '../../../integrations/themePreference'
 import { FeishuSettingsProvider, FeishuSettingsSidebarAction, FeishuSettingsMobileAction } from '../../../integrations/feishuIdentity'
-import { FolioCatalogWorkspace, FolioSigningAssetsWorkspace, type FolioCatalogKey, type FolioEntityPresetFilter } from '../../../integrations/folioCatalog'
+import type { FolioCatalogKey, FolioEntityPresetFilter } from '../../../integrations/folioCatalog'
 import { MobileMenuSection, SidebarFolioGroup, SidebarUserMenu, SidebarUserMenuAction, MobileMenuAction, usePreviewChrome } from '@trada/ui/shell'
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { displayRemark } from "@trada/ui/displayRemark"
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { BookUser, Building2, Eye, FileText, LogOut, Package, ScrollText, SlidersHorizontal, Signature, Warehouse } from "lucide-react"
 import { appSwitchOptionsFor } from "@trada/ui/appSwitch"
 import { getAppReleaseVersion } from "@trada/shared/releaseVersions"
@@ -31,8 +31,18 @@ import { LegacyUserPreviewNotice } from "./components/LegacyUserPreviewNotice"
 import { LocalUserPreviewDialog } from "./components/LocalUserPreviewDialog"
 import { previewUserId, setPreviewUserId } from "./api/userPreview"
 import { DraftWorkbench } from "./features/draft/DraftWorkbench"
-import { PreferencesHubWorkspace, type PreferencesHubTab } from "./features/preferences/PreferencesHubWorkspace"
+import type { PreferencesHubTab } from "./features/preferences/PreferencesHubWorkspace"
 import { useLiveBootstrap } from './useLiveBootstrap'
+
+const FolioCatalogWorkspace = lazy(() =>
+  import('../../../integrations/folioCatalog').then((mod) => ({ default: mod.FolioCatalogWorkspace })),
+)
+const FolioSigningAssetsWorkspace = lazy(() =>
+  import('../../../integrations/folioCatalog').then((mod) => ({ default: mod.FolioSigningAssetsWorkspace })),
+)
+const PreferencesHubWorkspace = lazy(() =>
+  import('./features/preferences/PreferencesHubWorkspace').then((mod) => ({ default: mod.PreferencesHubWorkspace })),
+)
 
 type NavGroup = 'draft' | 'folio' | 'settings'
 type NavItem = { id: ViewKey; label: string; icon: typeof FileText; permissionKey: FormDeskPagePermissionKey; group: NavGroup }
@@ -792,32 +802,38 @@ export default function App() {
             />
           ) : null}
           {activeFolioCatalog ? (
-            <FolioCatalogWorkspace
-              catalogKey={activeFolioCatalog.catalogKey}
-              presetFilter={activeFolioCatalog.presetFilter}
-              title={activeFolioCatalog.title}
-              headerActions={workspaceTools}
-              toastEventName="formdesk:toast"
-              onDirtyChange={setFolioWorkspaceDirty}
-              onRecordMutated={() => void refreshBootstrapCatalog()}
-            />
+            <Suspense fallback={<LoadingState message="正在加载共同资料…" />}>
+              <FolioCatalogWorkspace
+                catalogKey={activeFolioCatalog.catalogKey}
+                presetFilter={activeFolioCatalog.presetFilter}
+                title={activeFolioCatalog.title}
+                headerActions={workspaceTools}
+                toastEventName="formdesk:toast"
+                onDirtyChange={setFolioWorkspaceDirty}
+                onRecordMutated={() => void refreshBootstrapCatalog()}
+              />
+            </Suspense>
           ) : null}
           {activeView === 'signingPresets' ? (
-            <FolioSigningAssetsWorkspace
-              title="印章与签名"
-              sourceApp="formdesk"
-              headerActions={workspaceTools}
-              toastEventName="formdesk:toast"
-              onAssetMutated={() => void refreshBootstrapCatalog()}
-            />
+            <Suspense fallback={<LoadingState message="正在加载签章管理…" />}>
+              <FolioSigningAssetsWorkspace
+                title="印章与签名"
+                sourceApp="formdesk"
+                headerActions={workspaceTools}
+                toastEventName="formdesk:toast"
+                onAssetMutated={() => void refreshBootstrapCatalog()}
+              />
+            </Suspense>
           ) : null}
           {activeView === 'preferences' ? (
-            <PreferencesHubWorkspace
-              bootstrap={bootstrap}
-              initialTab={preferencesTab}
-              onBootstrapChange={replaceBootstrapForActiveUser}
-              onToast={pushToast}
-            />
+            <Suspense fallback={<LoadingState message="正在加载权限与偏好…" />}>
+              <PreferencesHubWorkspace
+                bootstrap={bootstrap}
+                initialTab={preferencesTab}
+                onBootstrapChange={replaceBootstrapForActiveUser}
+                onToast={pushToast}
+              />
+            </Suspense>
           ) : null}
         </ContentRefreshTransition>
       </>

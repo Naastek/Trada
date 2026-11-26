@@ -1,4 +1,6 @@
+import { createHash } from 'node:crypto'
 import express from 'express'
+import { parseDataUrlBytes } from '@trada/core-db'
 import type {
 CreateRecordInputMap,
 SigningPresetInput,
@@ -11,11 +13,29 @@ import {
 import {
   createCoreFormDeskSigningPreset,
   deleteCoreFormDeskSigningPreset,
+  getCoreFormDeskSigningAssetImage,
   updateCoreFormDeskSigningPreset,
 } from './coreSigningAssets.js'
-import { extractResource, isFolioManagedMasterDataResource, masterDataPermissionKeys, repositoryUserForRequest, requirePermissions, retiredMasterDataWriteError, type AuthenticatedRequest } from './formdeskFields.js'
+import { effectiveUser, extractResource, isFolioManagedMasterDataResource, masterDataPermissionKeys, permissionOptions, repositoryUserForRequest, requirePermissions, retiredMasterDataWriteError, type AuthenticatedRequest } from './formdeskFields.js'
 import { HttpError } from './httpError.js'
 import type { Repository } from './repository.js'
+
+function decodeSigningImageDataUrl(imageData: string): { mimeType: string; bytes: Buffer } | null {
+  const parsed = parseDataUrlBytes(imageData)
+  if (parsed) return parsed
+  const trimmed = imageData.trim()
+  const match = /^data:([^;,]+)(?:;charset=[^;,]+)?;utf8,(.+)$/s.exec(trimmed)
+    ?? /^data:([^;,]+),(.+)$/s.exec(trimmed)
+  if (!match) return null
+  const mimeType = match[1].toLowerCase()
+  try {
+    const bytes = Buffer.from(decodeURIComponent(match[2]), 'utf8')
+    return bytes.length > 0 ? { mimeType, bytes } : null
+  } catch {
+    const bytes = Buffer.from(match[2], 'utf8')
+    return bytes.length > 0 ? { mimeType, bytes } : null
+  }
+}
 
 const EMPTY_MASTER_DATA = {
   customers: [],
@@ -136,6 +156,71 @@ export function registerFormdeskMasterDataRoutes(app: express.Express, ctx: {
 
     repository.deleteRecord(resource, request.params.id, repositoryUserForRequest(currentUser))
     response.status(204).send()
+  })
+
+  app.get('/api/signing-presets/:id/image', async (request, response, next) => {
+    try {
+      const authRequest = request as AuthenticatedRequest
+      const currentUser = effectiveUser(authRequest)
+      const permOpts = permissionOptions(authRequest)
+      const canRead =
+        repository.hasUserPermission(currentUser.id, 'formdesk.page.draft', permOpts) ||
+        repository.hasUserPermission(currentUser.id, 'formdesk.signingPresets.read', permOpts)
+      if (!canRead) {
+        throw new HttpError(403, '无权访问该 FormDesk 功能')
+      }
+
+      const accessUser = repositoryUserForRequest(currentUser)
+      const sharedOnly = Boolean(authRequest.readonlyPreview)
+      let imagePayload: { imageData: string; imageHash: string } | null = null
+
+      if (corePool) {
+        imagePayload = await getCoreFormDeskSigningAssetImage(corePool, request.params.id, accessUser, {
+          authUserId: authRequest.previewUser ? undefined : authRequest.platformAccess?.accountId,
+          sharedOnly,
+        })
+      }
+
+      if (!imagePayload) {
+        const localPreset = repository
+          .listSigningPresets(accessUser, { sharedOnly })
+          .find((item) => item.id === request.params.id)
+        if (localPreset) {
+          imagePayload = { imageData: localPreset.imageData, imageHash: '' }
+        }
+      }
+
+      if (!imagePayload) {
+        throw new HttpError(404, '印章或签名不存在')
+      }
+
+      const decoded = decodeSigningImageDataUrl(imagePayload.imageData)
+      if (!decoded) {
+        throw new HttpError(404, '签章图片数据无效')
+      }
+
+      const etag = `"${imagePayload.imageHash || createHash('sha256').update(decoded.bytes).digest('hex')}"`
+      const isPreview = Boolean(authRequest.readonlyPreview || authRequest.previewUser)
+      const hasVersionQuery = typeof request.query.v === 'string' && request.query.v.trim().length > 0
+
+      response.setHeader('Content-Type', decoded.mimeType)
+      response.setHeader('ETag', etag)
+      response.setHeader(
+        'Cache-Control',
+        isPreview
+          ? 'private, no-store'
+          : hasVersionQuery
+            ? 'private, max-age=31536000, immutable'
+            : 'private, max-age=0, must-revalidate',
+      )
+
+      if (!isPreview && request.headers['if-none-match'] === etag) {
+        response.status(304).end()
+        return
+      }
+
+      response.send(decoded.bytes)
+    } catch (error) { next(error) }
   })
 
   app.post('/api/signing-presets', async (request, response, next) => {

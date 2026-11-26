@@ -8,6 +8,7 @@ import {
   type SigningDefaultLayers,
   type SigningDocumentSide,
 } from '@trada/core-db'
+import { TRADA_API_BASE_PATHS } from '@trada/shared/runtimeTopology'
 import type { SigningPresetInput, SigningPresetRecord, UserRecord } from '../shared/types.js'
 import type { CoreQueryable } from './coreFolioReader.js'
 import { HttpError } from './httpError.js'
@@ -16,18 +17,28 @@ function ownerKeyForUser(user: UserRecord, authUserId?: string | null): string {
   return authUserId?.trim() || user.id
 }
 
+export function buildCoreSigningPresetImageUrl(assetId: string, imageHash?: string | null): string {
+  const base = `${TRADA_API_BASE_PATHS.formdesk}/signing-presets/${encodeURIComponent(assetId)}/image`
+  const hash = imageHash?.trim()
+  return hash ? `${base}?v=${encodeURIComponent(hash)}` : base
+}
+
 export function mapCoreSigningAssetToFormDeskPreset(
   asset: FolioSigningAsset,
   currentUser: UserRecord,
+  options: { imageMode?: 'url' | 'dataUrl' } = {},
 ): SigningPresetRecord {
   const defaultLayers = asset.defaultLayers && typeof asset.defaultLayers === 'object'
     ? (asset.defaultLayers as SigningPresetRecord['defaultLayers'])
     : undefined
+  const imageData = options.imageMode === 'url'
+    ? buildCoreSigningPresetImageUrl(asset.id, asset.imageHash)
+    : asset.imageData
   return {
     id: asset.id,
     kind: asset.kind,
     name: asset.name,
-    imageData: asset.imageData,
+    imageData,
     userId: asset.kind === 'signature' ? currentUser.id : '',
     serviceCompanyId: asset.kind === 'stamp' ? asset.entityId : '',
     documentSides: asset.documentSides,
@@ -43,33 +54,72 @@ export async function listCoreFormDeskSigningPresets(
     authUserId?: string | null
     sharedOnly?: boolean
     visibleServiceCompanyIds?: Set<string>
-    fallbackPresets?: SigningPresetRecord[]
+    fallbackPresets?: SigningPresetRecord[] | (() => SigningPresetRecord[])
+    includeImageData?: boolean
   } = {},
 ): Promise<SigningPresetRecord[]> {
+  const resolveFallback = () =>
+    typeof options.fallbackPresets === 'function'
+      ? options.fallbackPresets()
+      : (options.fallbackPresets ?? [])
+  const includeImageData = options.includeImageData !== false
   let coreAssets: FolioSigningAsset[]
   try {
     coreAssets = await listFolioSigningAssets(corePool, {
       enabledOnly: true,
       ownerAuthUserId: ownerKeyForUser(user, options.authUserId),
       sharedOnly: options.sharedOnly,
+      includeImageData,
     })
   } catch {
     // Table may not exist in older mock test fixtures that only created folio.records
-    return options.fallbackPresets ?? []
+    return resolveFallback()
   }
 
-  if (coreAssets.length === 0 && options.fallbackPresets && options.fallbackPresets.length > 0) {
-    return options.fallbackPresets
+  if (coreAssets.length === 0) {
+    const fallback = resolveFallback()
+    if (fallback.length > 0) return fallback
   }
 
+  const imageMode = includeImageData ? 'dataUrl' : 'url'
   return coreAssets
-    .map((asset) => mapCoreSigningAssetToFormDeskPreset(asset, user))
+    .map((asset) => mapCoreSigningAssetToFormDeskPreset(asset, user, { imageMode }))
     .filter((preset) => {
       if (preset.kind !== 'stamp') return true
       if (!preset.serviceCompanyId) return true
       if (!options.visibleServiceCompanyIds) return true
       return options.visibleServiceCompanyIds.has(preset.serviceCompanyId)
     })
+}
+
+export async function getCoreFormDeskSigningAssetImage(
+  corePool: CoreQueryable,
+  id: string,
+  user: UserRecord,
+  options: {
+    authUserId?: string | null
+    sharedOnly?: boolean
+  } = {},
+): Promise<{ imageData: string; imageHash: string } | null> {
+  let asset: FolioSigningAsset | null = null
+  try {
+    asset = await getFolioSigningAssetById(corePool, id)
+  } catch {
+    return null
+  }
+  if (!asset) return null
+  if (asset.kind === 'signature') {
+    if (options.sharedOnly) {
+      throw new HttpError(403, '私人签名不可在模拟中查看')
+    }
+    if (user.role !== 'admin' && asset.ownerAuthUserId !== ownerKeyForUser(user, options.authUserId)) {
+      throw new HttpError(403, '无权查看他人个人签名')
+    }
+  }
+  return {
+    imageData: asset.imageData,
+    imageHash: asset.imageHash,
+  }
 }
 
 export async function createCoreFormDeskSigningPreset(
@@ -90,7 +140,7 @@ export async function createCoreFormDeskSigningPreset(
     isDefault: Boolean(input.isDefault),
     sourceApp: 'formdesk',
   })
-  return mapCoreSigningAssetToFormDeskPreset(asset, user)
+  return mapCoreSigningAssetToFormDeskPreset(asset, user, { imageMode: 'url' })
 }
 
 export async function updateCoreFormDeskSigningPreset(
@@ -118,7 +168,7 @@ export async function updateCoreFormDeskSigningPreset(
     defaultLayers: input.defaultLayers !== undefined ? (input.defaultLayers as SigningDefaultLayers | null) : undefined,
     isDefault: input.isDefault,
   })
-  return updated ? mapCoreSigningAssetToFormDeskPreset(updated, user) : null
+  return updated ? mapCoreSigningAssetToFormDeskPreset(updated, user, { imageMode: 'url' }) : null
 }
 
 export async function deleteCoreFormDeskSigningPreset(

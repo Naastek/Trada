@@ -1,6 +1,14 @@
 import express from 'express'
 import { receivingRelations } from './receivingRelations.js'
-import { canonicalizeBootstrapForCore, overlayCoreMasterData, type CoreQueryable, type FolioConsumerCatalog } from './coreFolioReader.js'
+import {
+  applyCoreMasterDataOverlay,
+  canonicalizeBootstrapForCore,
+  fetchCoreBootstrapVersion,
+  fetchCoreFolioCatalog,
+  loadCoreContracts,
+  type CoreQueryable,
+  type FolioConsumerCatalog,
+} from './coreFolioReader.js'
 import { listCoreFormDeskSigningPresets } from './coreSigningAssets.js'
 import { createAuthBridgeToken } from './authBridge.js'
 import { createBootstrapEtag } from './bootstrapCache.js'
@@ -54,11 +62,33 @@ export function registerFormdeskAccountRoutes(app: express.Express, ctx: {
     }
 
     if (ctx.corePool) {
-      response.removeHeader('ETag')
-      response.setHeader('Cache-Control', 'private, no-store')
       try {
-        const baseBootstrap = buildBootstrap(repository, authRequest, { skipLocalMasterData: true })
-        const catalog = ctx.loadReceivingCatalog ? await ctx.loadReceivingCatalog() : undefined
+        const isPreview = Boolean(authRequest.previewUser || authRequest.readonlyPreview)
+        const lockedPermissions = authRequest.previewUser ? false : authRequest.platformAccess?.isPlatformAdmin === true
+        const coreVersion = await fetchCoreBootstrapVersion(ctx.corePool)
+        if (coreVersion) {
+          const coreEtag = createBootstrapEtag({
+            userId: authRequest.previewUser ? `${authenticatedUser.id}:${currentUser.id}:preview` : authenticatedUser.id,
+            roleLabel: currentUser.roleLabel ?? '',
+            lockedPermissions,
+            dataVersion: repository.getDataVersion(),
+            coreVersion,
+          })
+          response.setHeader('ETag', coreEtag)
+          response.setHeader('Cache-Control', isPreview ? 'private, no-store' : 'private, no-cache')
+          if (!isPreview && request.headers['if-none-match'] === coreEtag) {
+            response.status(304).send()
+            return
+          }
+        } else {
+          response.removeHeader('ETag')
+          response.setHeader('Cache-Control', 'private, no-store')
+        }
+
+        const baseBootstrap = buildBootstrap(repository, authRequest, {
+          skipLocalMasterData: true,
+          skipLocalSigningPresets: true,
+        })
         const emptyMasterData = {
           customers: [],
           serviceCompanies: [],
@@ -67,36 +97,47 @@ export function registerFormdeskAccountRoutes(app: express.Express, ctx: {
           contracts: [],
           warehouses: [],
         }
-        const coreMasterData = await overlayCoreMasterData(ctx.corePool, emptyMasterData, {
+        const canReadSigningPresets = repository.hasUserPermission(currentUser.id, 'formdesk.signingPresets.read', {
+          locked: lockedPermissions,
+        })
+        const [catalog, coreContracts, rawSigningPresets] = await Promise.all([
+          ctx.loadReceivingCatalog ? ctx.loadReceivingCatalog() : fetchCoreFolioCatalog(ctx.corePool, repository),
+          loadCoreContracts(ctx.corePool),
+          canReadSigningPresets
+            ? listCoreFormDeskSigningPresets(ctx.corePool, currentUser, {
+                authUserId: authRequest.previewUser ? undefined : authRequest.platformAccess?.accountId,
+                sharedOnly: Boolean(authRequest.readonlyPreview),
+                includeImageData: false,
+                fallbackPresets: () =>
+                  repository.listSigningPresets(currentUser, { sharedOnly: Boolean(authRequest.readonlyPreview) }),
+              })
+            : Promise.resolve([]),
+        ])
+        const coreMasterData = applyCoreMasterDataOverlay(catalog, coreContracts, emptyMasterData, {
           repository,
           user: currentUser,
-          catalog,
         })
         const hiddenHeaders = repository.listUserMasterDataPreferenceHiddenKeys(currentUser.id).serviceCompanies
+        const hiddenHeaderSet = new Set(hiddenHeaders)
         const hiddenServiceCompanyIds = coreMasterData.serviceCompanies
-          .filter((company) => hiddenHeaders.includes(`local:${company.id}`) || hiddenHeaders.includes(`folio:${company.id}`))
+          .filter((company) => hiddenHeaderSet.has(`local:${company.id}`) || hiddenHeaderSet.has(`folio:${company.id}`))
           .map((company) => company.id)
         const visibleServiceCompanyIds = new Set(coreMasterData.serviceCompanies.map((company) => company.id))
-        const signingPresets = baseBootstrap.signingPresets.length > 0 || repository.hasUserPermission(currentUser.id, 'formdesk.signingPresets.read', {
-          locked: authRequest.previewUser ? false : authRequest.platformAccess?.isPlatformAdmin === true,
+        const signingPresets = rawSigningPresets.filter((preset) => {
+          if (preset.kind !== 'stamp') return true
+          if (!preset.serviceCompanyId) return true
+          return visibleServiceCompanyIds.has(preset.serviceCompanyId)
         })
-          ? await listCoreFormDeskSigningPresets(ctx.corePool, currentUser, {
-              authUserId: authRequest.previewUser ? undefined : authRequest.platformAccess?.accountId,
-              sharedOnly: Boolean(authRequest.readonlyPreview),
-              visibleServiceCompanyIds,
-              fallbackPresets: baseBootstrap.signingPresets,
-            })
-          : []
         const overlaidBootstrap = {
           ...baseBootstrap,
           hiddenServiceCompanyIds,
           masterData: coreMasterData,
           signingPresets,
         }
-        const bootstrap = catalog
+        const bootstrap = ctx.loadReceivingCatalog
           ? canonicalizeBootstrapForCore(overlaidBootstrap, catalog)
           : overlaidBootstrap
-        if (catalog) {
+        if (ctx.loadReceivingCatalog) {
           response.json({ ...bootstrap, receivingRelations: receivingRelations(bootstrap, catalog) })
         } else {
           response.json(bootstrap)

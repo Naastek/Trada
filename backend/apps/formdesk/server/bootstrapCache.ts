@@ -5,6 +5,7 @@ export interface BootstrapEtagInput {
   roleLabel?: string
   lockedPermissions?: boolean
   dataVersion: number
+  coreVersion?: string
 }
 
 export function createBootstrapEtag(input: BootstrapEtagInput): string {
@@ -14,6 +15,7 @@ export function createBootstrapEtag(input: BootstrapEtagInput): string {
       roleLabel: input.roleLabel?.trim() ?? '',
       lockedPermissions: input.lockedPermissions === true,
       dataVersion: input.dataVersion,
+      ...(input.coreVersion !== undefined ? { coreVersion: input.coreVersion } : {}),
     }))
     .digest('hex')
 
