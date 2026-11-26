@@ -80,7 +80,7 @@ async function copyTextToClipboard(text: string): Promise<void> {
   throw new Error('Clipboard unavailable')
 }
 
-import { type DraftInputSessionState } from './draftSessionStorage'
+import { ensureDraftDispatchSessionId, type DraftInputSessionState } from './draftSessionStorage'
 import { useDraftWorkbenchBase } from './useDraftWorkbenchBase'
 export function useDraftWorkbench({
   notices,
@@ -126,12 +126,12 @@ export function useDraftWorkbench({
     selectedStampPresetId, signingTargetSide, setSelectedSignatureLayer, selectedSignatureLayer,
     selectedLayer, canExport, exportBlockers, missingFields, resolved,
     folioSnapshots, setFolioSnapshotErrors, firstIncompleteField, hasLineMissing,
-    selectableProductOptions, selectableWarehouseOptions, directFolioOptions, hasMissingField,
+    selectableProductOptions, selectableWarehouseOptions, selectableShipFromOptions, selectedShipFromWarehouseId, directFolioOptions, hasMissingField,
     setProductSelectionScope, productSelectionScope, expandedLineItems, unrecognizedItems,
     isSummaryOpen, summaryTriggerRef,
     setSummaryInitialFocus, setIsSummaryOpen, isSigningOpen, setIsSigningOpen,
     summaryInitialFocus, attentionMissingFields, draftCompletionPercent, draftInfoPanelClassName,
-    highlightMissing, selectFolioServiceCompany, selectFolioUpstreamCompany, contractRequired,
+    highlightMissing, selectFolioServiceCompany, selectFolioUpstreamCompany, selectFolioShipFromWarehouse, contractRequired,
     upstreamContracts,
     selectFolioWarehouse, selectFolioVehicleWarehouse, downstreamContracts, arrivalOffsetInput,
     updateArrivalOffsetInput, applyArrivalOffsetDays, arrivalOffsetDays, setSigningTargetSide,
@@ -528,6 +528,7 @@ export function useDraftWorkbench({
 
     return {
       ...blankDraft,
+      dispatchSessionId: draft.dispatchSessionId,
       manualHeaderFields: draft.manualHeaderFields,
       receiverManualFields: draft.receiverManualFields,
       receiverName: draft.receiverManualFields?.includes('receiverName') ? draft.receiverName : '',
@@ -893,12 +894,16 @@ export function useDraftWorkbench({
     try {
       const deliveryCount = Math.max(resolved.deliveryDocuments.length, 1)
       const exportId = globalThis.crypto.randomUUID()
+      const exportDraft = ensureDraftDispatchSessionId(draft)
+      if (exportDraft.dispatchSessionId !== draft.dispatchSessionId) {
+        onDraftChange(exportDraft)
+      }
       const references = folioSnapshots.map(({ sourceTable, sourceRecordId, fieldRefs }) => ({ sourceTable, sourceRecordId, fieldRefs }))
       await downloadDocumentPdfs([
-        { draft, exportId, folioSnapshots: references, side: 'pickup', signatureLayers },
+        { draft: exportDraft, exportId, folioSnapshots: references, side: 'pickup', signatureLayers },
         ...Array.from({ length: deliveryCount }, (_, deliveryIndex) => ({
           ...(deliveryCount > 1 ? { deliveryIndex } : {}),
-          draft,
+          draft: exportDraft,
           exportId,
           folioSnapshots: references,
           side: 'delivery' as const,
@@ -999,6 +1004,7 @@ export function useDraftWorkbench({
     recognitionVehicleGroups, vehicleRawInputs, updateVehicleRawInput, rawInputs,
     updateRawInput, draftInfoPanelClassName, highlightMissing, visibleLocal,
     selectFolioServiceCompany, upstreamCompanyOptions, upstreamCompanySelectValue, selectFolioUpstreamCompany,
+    selectableShipFromOptions, selectedShipFromWarehouseId, selectFolioShipFromWarehouse,
     contractRequired, contractOptions, upstreamContracts, updateDraft,
     bootstrap: bootstrapWithPreferences(),
     selectFolioCustomer, selectFolioWarehouse, selectFolioVehicleWarehouse, downstreamContracts,

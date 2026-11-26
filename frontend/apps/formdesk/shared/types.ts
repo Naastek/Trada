@@ -93,10 +93,23 @@ export interface CreateRecordInputMap {
 
 export type UpdateRecordInputMap = CreateRecordInputMap
 
+export type ShipFromWarehouseKind = 'xsy_port_warehouse' | 'supplier_factory' | 'external_other'
+
+export interface ShipFromWarehouseOption {
+  id: string
+  code: string | null
+  warehouseName: string
+  region: string
+  groupId: string | null
+  groupName: string
+  warehouseKind: ShipFromWarehouseKind
+}
+
 export interface BootstrapPayload extends DocumentBootstrapLike {
   currentUser: UserRecord
   authenticatedUser?: UserRecord
   permissionDebug?: PermissionDebugContext
+  shipFromWarehouses?: ShipFromWarehouseOption[]
 }
 
 export interface CreateUserInput {

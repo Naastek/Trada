@@ -35,6 +35,7 @@ import {
   clearDraftSession,
   createEmptyDraftInputSession,
   draftSessionStorageKey,
+  ensureDraftDispatchSessionId,
   loadDraftSession,
   saveDraftSession,
   type DraftInputSessionState,
@@ -153,7 +154,7 @@ function writeActiveViewHash(view: ViewKey, mode: LocationHashMode = 'push') {
 }
 
 function createDraftWithBootstrap(bootstrap: BootstrapPayload): DraftFormValues {
-  return createBlankDraftValues(bootstrap)
+  return ensureDraftDispatchSessionId(createBlankDraftValues(bootstrap))
 }
 
 type InitialAppState = {
@@ -580,7 +581,7 @@ export default function App() {
       return
     }
 
-    const nextDraft = createNextDraftValues(bootstrap, draft)
+    const nextDraft = ensureDraftDispatchSessionId(createNextDraftValues(bootstrap, draft))
     const emptyInputs = createEmptyDraftInputSession()
     const emptyLayers = createEmptySignatureLayers()
 

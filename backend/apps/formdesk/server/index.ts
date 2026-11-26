@@ -2,6 +2,7 @@ import pg from 'pg'
 import { assertCoreFolioReadable } from './coreFolioReader.js'
 import { createApp } from './createApp.js'
 import { closePdfRenderer } from './documentPdfRenderer.js'
+import { startPactaExportSyncWorker } from './pactaExportSync.js'
 import { createRepository } from './repository.js'
 import { ensureRuntimeDirectories, loadRuntimeConfig } from './runtimeConfig.js'
 import { fetchPassAuthFormDeskUsers } from './passauthUsers.js'
@@ -36,6 +37,8 @@ const server = app.listen(config.port, config.host, () => {
   console.log(`FormDesk 制单台 API listening on http://${config.host}:${config.port}`)
 })
 
+const pactaSyncWorker = startPactaExportSyncWorker({ repository, corePool })
+
 let isShuttingDown = false
 
 function shutdown() {
@@ -44,6 +47,7 @@ function shutdown() {
   }
 
   isShuttingDown = true
+  pactaSyncWorker.stop()
   server.close(() => {
     void (async () => {
       try {

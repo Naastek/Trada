@@ -4,12 +4,13 @@ import { DatabaseSync } from 'node:sqlite'
 import { todayInputValue } from '../shared/draftModel.js'
 import { ensureDocumentEvidenceStorage } from './documentEvidenceStorage.js'
 import { ensureFolioSourceBindingStorage,folioSourceBindingSchemaSql } from './folioSourceBindingStorage.js'
+import { ensurePactaExportSyncStorage } from './pactaExportSync.js'
 import type { CreateRepositoryOptions,InitialPasswordEntropyProvider,InitialPasswordProvider,Repository } from './repositoryContracts.js'
 import { FormDeskRuntimeRepository } from './repositoryRuntime.js'
 import { seedDefaults } from './repositorySeed.js'
 import { automaticWarehouseSchema } from './automaticFolioStorage.js'
 
-export type { CreateRepositoryOptions,CustomerPermissionAuditActor,CustomerPermissionAuditLog,DocumentEvidenceAccess,DocumentExportEvidence,DocumentExportFileEvidence,FormDeskPermissionAuditLog,InitialPasswordEntropyProvider,InitialPasswordProvider,PermissionAuditActor,Repository } from './repositoryContracts.js'
+export type { CreateRepositoryOptions,CustomerPermissionAuditActor,CustomerPermissionAuditLog,DocumentEvidenceAccess,DocumentExportEvidence,DocumentExportFileEvidence,FormDeskPermissionAuditLog,InitialPasswordEntropyProvider,InitialPasswordProvider,PactaExportSyncRecord,PactaExportSyncStatus,PactaExportSyncSummary,PactaExportSyncUpsertInput,PermissionAuditActor,Repository } from './repositoryContracts.js'
 
 
 export function nowIso(): string {
@@ -746,6 +747,7 @@ export function createRepository({ sqlitePath, initialPasswordProvider, initialP
   // the adapter prototype so ordinary writes do not change the startup fingerprint.
   ensureSchema(db, initialPasswordForUsername)
   ensureDocumentEvidenceStorage(db)
+  ensurePactaExportSyncStorage(db)
   seedDefaults(db, initialPasswordForUsername)
   db.exec(automaticWarehouseSchema)
   const runtime = new FormDeskRuntimeRepository(db, initialPasswordForUsername, evidenceDeduplicationEnabled)
@@ -818,7 +820,12 @@ export function createRepository({ sqlitePath, initialPasswordProvider, initialP
     updateSigningPreset: runtime.updateSigningPreset.bind(runtime),
     deleteSigningPreset: runtime.deleteSigningPreset.bind(runtime),
     getDocumentExportEvidence: runtime.getDocumentExportEvidence.bind(runtime),
+    getDocumentExportEvidenceForSync: runtime.getDocumentExportEvidenceForSync.bind(runtime),
     createDocumentExportEvidence: runtime.createDocumentExportEvidence.bind(runtime),
     recordDocumentExportFile: runtime.recordDocumentExportFile.bind(runtime),
+    getPactaExportSyncRecord: runtime.getPactaExportSyncRecord.bind(runtime),
+    upsertPactaExportSyncRecord: runtime.upsertPactaExportSyncRecord.bind(runtime),
+    listPendingPactaExportSyncRecords: runtime.listPendingPactaExportSyncRecords.bind(runtime),
+    listPactaExportSyncSummary: runtime.listPactaExportSyncSummary.bind(runtime),
   }
 }

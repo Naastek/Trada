@@ -5,6 +5,7 @@ import {
   canonicalizeBootstrapForCore,
   fetchCoreBootstrapVersion,
   fetchCoreFolioCatalog,
+  listCoreShipFromWarehouses,
   loadCoreContracts,
   type CoreQueryable,
   type FolioConsumerCatalog,
@@ -128,11 +129,13 @@ export function registerFormdeskAccountRoutes(app: express.Express, ctx: {
           if (!preset.serviceCompanyId) return true
           return visibleServiceCompanyIds.has(preset.serviceCompanyId)
         })
+        const shipFromWarehouses = listCoreShipFromWarehouses(catalog, repository)
         const overlaidBootstrap = {
           ...baseBootstrap,
           hiddenServiceCompanyIds,
           masterData: coreMasterData,
           signingPresets,
+          shipFromWarehouses,
         }
         const bootstrap = ctx.loadReceivingCatalog
           ? canonicalizeBootstrapForCore(overlaidBootstrap, catalog)

@@ -1,7 +1,8 @@
-import type { CreateRecordInputMap,MasterDataResourceName,MasterDataSet,SigningPresetInput,SigningPresetRecord,UpdateRecordInputMap,UserRecord } from '../shared/types.js'
+import type { CreateRecordInputMap,ExportDocumentSide,MasterDataResourceName,MasterDataSet,SigningPresetInput,SigningPresetRecord,UpdateRecordInputMap,UserRecord } from '../shared/types.js'
+import type { PactaAttributionStatus } from '@trada/core-db'
 import { insertDocumentEvidence,readDocumentEvidence } from './documentEvidenceStorage.js'
 import { HttpError } from './httpError.js'
-import type { DocumentEvidenceAccess,DocumentExportEvidence,DocumentExportFileEvidence } from './repository.js'
+import type { DocumentEvidenceAccess,DocumentExportEvidence,DocumentExportFileEvidence,PactaExportSyncRecord,PactaExportSyncStatus,PactaExportSyncSummary,PactaExportSyncUpsertInput } from './repository.js'
 import { createId,hashPassword,nowIso } from './repository.js'
 
 import type { FormDeskRuntimeRepository } from './repositoryRuntime.js'
@@ -481,6 +482,22 @@ getDocumentExportEvidence(this: FormDeskRuntimeRepository, exportId: string, acc
       return readDocumentEvidence(this.db, exportId, access)
     }
 
+getDocumentExportEvidenceForSync(this: FormDeskRuntimeRepository, exportId: string): DocumentExportEvidence | undefined {
+      const header = this.db
+        .prepare('select actor_user_id as actorUserId, request_fingerprint as requestFingerprint from document_export_evidence where export_id = ?')
+        .get(exportId) as { actorUserId: string; requestFingerprint: string } | undefined
+      if (!header) return undefined
+      try {
+        return readDocumentEvidence(this.db, exportId, {
+          actorUserId: header.actorUserId,
+          requestFingerprint: header.requestFingerprint,
+          assertCurrentAccess: () => {},
+        })
+      } catch {
+        return undefined
+      }
+    }
+
 createDocumentExportEvidence(this: FormDeskRuntimeRepository, input: DocumentExportEvidence, assertCurrentAccess: DocumentEvidenceAccess['assertCurrentAccess']): { evidence: DocumentExportEvidence; created: boolean } {
       this.db.exec('begin immediate')
       try {
@@ -529,6 +546,210 @@ recordDocumentExportFile(this: FormDeskRuntimeRepository, input: DocumentExportF
       } catch (error) {
         this.db.exec('rollback')
         throw error
+      }
+    }
+
+getPactaExportSyncRecord(
+      this: FormDeskRuntimeRepository,
+      exportId: string,
+      side: ExportDocumentSide,
+      deliveryIndex: number | null,
+    ): PactaExportSyncRecord | undefined {
+      const normalizedIndex = deliveryIndex ?? -1
+      const row = this.db.prepare(
+        `select
+           export_id as exportId,
+           side,
+           delivery_index as rawDeliveryIndex,
+           session_id as sessionId,
+           file_name as fileName,
+           sha256,
+           actor_user_id as actorUserId,
+           actor_auth_user_id as actorAuthUserId,
+           status,
+           attempt_count as attemptCount,
+           last_attempt_at as lastAttemptAt,
+           synced_at as syncedAt,
+           last_error as lastError,
+           dispatch_batch_id as dispatchBatchId,
+           batch_code as batchCode,
+           export_revision as exportRevision,
+           attribution_status as attributionStatus,
+           attribution_reason as attributionReason,
+           created_at as createdAt,
+           updated_at as updatedAt
+         from pacta_export_sync_records
+         where export_id = ? and side = ? and delivery_index = ?`,
+      ).get(exportId, side, normalizedIndex) as
+        | (Omit<PactaExportSyncRecord, 'deliveryIndex' | 'status' | 'attributionStatus'> & {
+            rawDeliveryIndex: number
+            status: string
+            attributionStatus: string | null
+          })
+        | undefined
+      if (!row) return undefined
+      return {
+        exportId: row.exportId,
+        side: row.side,
+        deliveryIndex: row.rawDeliveryIndex < 0 ? null : row.rawDeliveryIndex,
+        sessionId: row.sessionId,
+        fileName: row.fileName,
+        sha256: row.sha256,
+        actorUserId: row.actorUserId,
+        actorAuthUserId: row.actorAuthUserId,
+        status: row.status as PactaExportSyncStatus,
+        attemptCount: row.attemptCount,
+        lastAttemptAt: row.lastAttemptAt,
+        syncedAt: row.syncedAt,
+        lastError: row.lastError,
+        dispatchBatchId: row.dispatchBatchId,
+        batchCode: row.batchCode,
+        exportRevision: row.exportRevision,
+        attributionStatus: (row.attributionStatus as PactaAttributionStatus | null) ?? null,
+        attributionReason: row.attributionReason,
+        createdAt: row.createdAt,
+        updatedAt: row.updatedAt,
+      }
+    }
+
+upsertPactaExportSyncRecord(
+      this: FormDeskRuntimeRepository,
+      input: PactaExportSyncUpsertInput,
+    ): PactaExportSyncRecord {
+      const normalizedIndex = input.deliveryIndex ?? -1
+      const now = nowIso()
+      const increment = input.attemptIncrement ?? 0
+      this.db.prepare(
+        `insert into pacta_export_sync_records (
+           export_id, side, delivery_index, session_id, file_name, sha256,
+           actor_user_id, actor_auth_user_id, status, attempt_count,
+           last_attempt_at, synced_at, last_error, dispatch_batch_id, batch_code,
+           export_revision, attribution_status, attribution_reason, created_at, updated_at
+         ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         on conflict(export_id, side, delivery_index) do update set
+           session_id = excluded.session_id,
+           file_name = excluded.file_name,
+           sha256 = coalesce(excluded.sha256, pacta_export_sync_records.sha256),
+           actor_auth_user_id = coalesce(excluded.actor_auth_user_id, pacta_export_sync_records.actor_auth_user_id),
+           status = excluded.status,
+           attempt_count = pacta_export_sync_records.attempt_count + ?,
+           last_attempt_at = excluded.last_attempt_at,
+           synced_at = coalesce(excluded.synced_at, pacta_export_sync_records.synced_at),
+           last_error = excluded.last_error,
+           dispatch_batch_id = coalesce(excluded.dispatch_batch_id, pacta_export_sync_records.dispatch_batch_id),
+           batch_code = coalesce(excluded.batch_code, pacta_export_sync_records.batch_code),
+           export_revision = coalesce(excluded.export_revision, pacta_export_sync_records.export_revision),
+           attribution_status = coalesce(excluded.attribution_status, pacta_export_sync_records.attribution_status),
+           attribution_reason = excluded.attribution_reason,
+           updated_at = excluded.updated_at`,
+      ).run(
+        input.exportId,
+        input.side,
+        normalizedIndex,
+        input.sessionId,
+        input.fileName,
+        input.sha256,
+        input.actorUserId,
+        input.actorAuthUserId,
+        input.status,
+        increment,
+        input.lastAttemptAt,
+        input.syncedAt,
+        input.lastError,
+        input.dispatchBatchId ?? null,
+        input.batchCode ?? null,
+        input.exportRevision ?? null,
+        input.attributionStatus ?? null,
+        input.attributionReason ?? null,
+        now,
+        now,
+        increment,
+      )
+      return this.getPactaExportSyncRecord(input.exportId, input.side, input.deliveryIndex)!
+    }
+
+listPendingPactaExportSyncRecords(
+      this: FormDeskRuntimeRepository,
+      limit = 50,
+    ): PactaExportSyncRecord[] {
+      const rows = this.db.prepare(
+        `select
+           export_id as exportId,
+           side,
+           delivery_index as rawDeliveryIndex,
+           session_id as sessionId,
+           file_name as fileName,
+           sha256,
+           actor_user_id as actorUserId,
+           actor_auth_user_id as actorAuthUserId,
+           status,
+           attempt_count as attemptCount,
+           last_attempt_at as lastAttemptAt,
+           synced_at as syncedAt,
+           last_error as lastError,
+           dispatch_batch_id as dispatchBatchId,
+           batch_code as batchCode,
+           export_revision as exportRevision,
+           attribution_status as attributionStatus,
+           attribution_reason as attributionReason,
+           created_at as createdAt,
+           updated_at as updatedAt
+         from pacta_export_sync_records
+         where status = 'pending'
+         order by created_at asc, export_id asc, case when side = 'pickup' then 0 else 1 end asc, delivery_index asc
+         limit ?`,
+      ).all(limit) as Array<
+        Omit<PactaExportSyncRecord, 'deliveryIndex' | 'status' | 'attributionStatus'> & {
+          rawDeliveryIndex: number
+          status: string
+          attributionStatus: string | null
+        }
+      >
+      return rows.map((row) => ({
+        exportId: row.exportId,
+        side: row.side,
+        deliveryIndex: row.rawDeliveryIndex < 0 ? null : row.rawDeliveryIndex,
+        sessionId: row.sessionId,
+        fileName: row.fileName,
+        sha256: row.sha256,
+        actorUserId: row.actorUserId,
+        actorAuthUserId: row.actorAuthUserId,
+        status: row.status as PactaExportSyncStatus,
+        attemptCount: row.attemptCount,
+        lastAttemptAt: row.lastAttemptAt,
+        syncedAt: row.syncedAt,
+        lastError: row.lastError,
+        dispatchBatchId: row.dispatchBatchId,
+        batchCode: row.batchCode,
+        exportRevision: row.exportRevision,
+        attributionStatus: (row.attributionStatus as PactaAttributionStatus | null) ?? null,
+        attributionReason: row.attributionReason,
+        createdAt: row.createdAt,
+        updatedAt: row.updatedAt,
+      }))
+    }
+
+listPactaExportSyncSummary(this: FormDeskRuntimeRepository): PactaExportSyncSummary {
+      const counts = this.db.prepare(
+        `select status, count(*) as count from pacta_export_sync_records group by status`,
+      ).all() as Array<{ status: string; count: number }>
+      const countByStatus = new Map(counts.map((c) => [c.status, Number(c.count)]))
+      const recentPending = this.listPendingPactaExportSyncRecords(20).map((row) => ({
+        exportId: row.exportId,
+        side: row.side,
+        deliveryIndex: row.deliveryIndex,
+        sessionId: row.sessionId,
+        fileName: row.fileName,
+        status: row.status,
+        attemptCount: row.attemptCount,
+        lastAttemptAt: row.lastAttemptAt,
+        lastError: row.lastError,
+      }))
+      return {
+        pendingCount: countByStatus.get('pending') ?? 0,
+        syncedCount: countByStatus.get('synced') ?? 0,
+        skippedCount: countByStatus.get('skipped') ?? 0,
+        recentPending,
       }
     }
 }

@@ -1,4 +1,5 @@
-import type { DraftFormValues, FolioDocumentSnapshotReference, ResolvedDocumentDraft, SignatureLayerState, CreateRecordInputMap, CreateUserInput, AssignableUserAccount, CustomerAssignmentsPayload, CustomerRecord, CustomerSettingsInput, FolioAvailability, FolioManagedMasterDataResource, FormDeskModulePermissions, FormDeskPermissionOverrides, MasterDataResourceName, MasterDataSet, MasterDataVisibilityPayload, MasterDataVisibilityResource, ProductRecord, ProductSettingsInput, ProvisionPlatformUserProfileInput, SigningPresetInput, SigningPresetRecord, UpdateUserInput, UpdateRecordInputMap, UserRole, UserRecord, WarehouseRecord, WarehouseSettingsInput } from '../shared/types.js'
+import type { DraftFormValues, ExportDocumentSide, FolioDocumentSnapshotReference, ResolvedDocumentDraft, SignatureLayerState, CreateRecordInputMap, CreateUserInput, AssignableUserAccount, CustomerAssignmentsPayload, CustomerRecord, CustomerSettingsInput, FolioAvailability, FolioManagedMasterDataResource, FormDeskModulePermissions, FormDeskPermissionOverrides, MasterDataResourceName, MasterDataSet, MasterDataVisibilityPayload, MasterDataVisibilityResource, ProductRecord, ProductSettingsInput, ProvisionPlatformUserProfileInput, SigningPresetInput, SigningPresetRecord, UpdateUserInput, UpdateRecordInputMap, UserRole, UserRecord, WarehouseRecord, WarehouseSettingsInput } from '../shared/types.js'
+import type { PactaAttributionStatus } from '@trada/core-db'
 import type { FolioBindingMetadata } from './folioSourceBindingStorage.js'
 
 export interface CustomerPermissionAuditActor {
@@ -64,6 +65,64 @@ export interface DocumentExportFileEvidence {
   byteLength: number
   sha256: string
   createdAt: string
+}
+
+export type PactaExportSyncStatus = 'pending' | 'synced' | 'skipped'
+
+export interface PactaExportSyncRecord {
+  exportId: string
+  side: ExportDocumentSide
+  deliveryIndex: number | null
+  sessionId: string
+  fileName: string
+  sha256: string | null
+  actorUserId: string
+  actorAuthUserId: string | null
+  status: PactaExportSyncStatus
+  attemptCount: number
+  lastAttemptAt: string | null
+  syncedAt: string | null
+  lastError: string | null
+  dispatchBatchId: string | null
+  batchCode: string | null
+  exportRevision: number | null
+  attributionStatus: PactaAttributionStatus | null
+  attributionReason: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface PactaExportSyncUpsertInput {
+  exportId: string
+  side: ExportDocumentSide
+  deliveryIndex: number | null
+  sessionId: string
+  fileName: string
+  sha256: string | null
+  actorUserId: string
+  actorAuthUserId: string | null
+  status: PactaExportSyncStatus
+  attemptIncrement?: number
+  lastAttemptAt: string | null
+  syncedAt: string | null
+  lastError: string | null
+  dispatchBatchId?: string | null
+  batchCode?: string | null
+  exportRevision?: number | null
+  attributionStatus?: PactaAttributionStatus | null
+  attributionReason?: string | null
+}
+
+export interface PactaExportSyncSummary {
+  pendingCount: number
+  syncedCount: number
+  skippedCount: number
+  recentPending: Array<
+    Pick<
+      PactaExportSyncRecord,
+      'exportId' | 'side' | 'deliveryIndex' | 'sessionId' | 'fileName' | 'status' | 'attemptCount' | 'lastAttemptAt' | 'lastError'
+    >
+  >
 }
 
 export interface Repository {
@@ -182,8 +241,13 @@ export interface Repository {
   updateSigningPreset(id: string, input: SigningPresetInput, user?: UserRecord): SigningPresetRecord
   deleteSigningPreset(id: string, user?: UserRecord): void
   getDocumentExportEvidence(exportId: string, access: DocumentEvidenceAccess): DocumentExportEvidence | undefined
+  getDocumentExportEvidenceForSync(exportId: string): DocumentExportEvidence | undefined
   createDocumentExportEvidence(input: DocumentExportEvidence, assertCurrentAccess: DocumentEvidenceAccess['assertCurrentAccess']): { evidence: DocumentExportEvidence; created: boolean }
   recordDocumentExportFile(input: DocumentExportFileEvidence): void
+  getPactaExportSyncRecord(exportId: string, side: ExportDocumentSide, deliveryIndex: number | null): PactaExportSyncRecord | undefined
+  upsertPactaExportSyncRecord(input: PactaExportSyncUpsertInput): PactaExportSyncRecord
+  listPendingPactaExportSyncRecords(limit?: number): PactaExportSyncRecord[]
+  listPactaExportSyncSummary(): PactaExportSyncSummary
 }
 
 export type InitialPasswordProvider = (username: string) => string

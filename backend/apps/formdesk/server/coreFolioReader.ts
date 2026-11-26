@@ -11,6 +11,7 @@ import {
   folioStringArray,
   folioText,
   isFolioCustomerEntity,
+  isFolioCustomerGroup,
   isFolioOwnEntity,
   isFolioRecordActive,
   isFolioSupplierEntity,
@@ -27,6 +28,8 @@ import type {
   MasterDataVisibilityResource,
   ProductRecord,
   ServiceCompanyRecord,
+  ShipFromWarehouseKind,
+  ShipFromWarehouseOption,
   UpstreamCompanyRecord,
   UserRecord,
   WarehouseRecord,
@@ -741,4 +744,189 @@ export function buildCoreMasterDataVisibility(
   )
 
   return { resource, users, assignments }
+}
+
+function normalizeShipFromKey(value: string): string {
+  return value
+    .normalize('NFKC')
+    .replace(/[（）()\s]+/g, '')
+    .replace(/(?:港口大仓|港口仓|大仓|仓库|仓|库|港)$/g, '')
+    .trim()
+}
+
+function stripXsyPrefix(key: string): string {
+  return key.replace(/^星双耀/, '')
+}
+
+function shipFromKindSortOrder(kind: ShipFromWarehouseKind): number {
+  if (kind === 'xsy_port_warehouse') return 0
+  if (kind === 'supplier_factory') return 1
+  return 2
+}
+
+/**
+ * Lists Folio locations eligible as ship-from warehouses (星双耀港口大仓 & supplier factories).
+ * Strictly excludes customer-group locations and customer-linked warehouses.
+ */
+export function listCoreShipFromWarehouses(
+  catalog: FolioConsumerCatalog,
+  repository?: Repository,
+): ShipFromWarehouseOption[] {
+  const byId = new Map(catalog.records.map((rec) => [rec.id, rec]))
+  const customerGroupIds = new Set<string>()
+  const xsyGroupIds = new Set<string>()
+  const supplierGroupIds = new Set<string>()
+  const groupNames = new Map<string, string>()
+
+  for (const rec of catalog.records) {
+    if (rec.kind !== 'groups' || !isRecordActive(rec)) continue
+    const name = folioGroupName(rec.fields) || rec.code || rec.id
+    groupNames.set(rec.id, name)
+    if (isFolioCustomerGroup(rec)) {
+      customerGroupIds.add(rec.id)
+    } else if (name.includes('星双耀')) {
+      xsyGroupIds.add(rec.id)
+    } else if (isFolioSupplierOnlyGroup(rec)) {
+      supplierGroupIds.add(rec.id)
+    }
+  }
+
+  const warehouseCustomerLinks = repository?.listWarehouseCustomerLinks?.() ?? {}
+  const folioToLegacyIds = new Map<string, string[]>()
+  for (const m of catalog.mappings) {
+    if (m.sourceSystem !== 'formdesk' || m.sourceTable !== 'warehouses' || m.sourceRecordId === m.recordId) continue
+    const list = folioToLegacyIds.get(m.recordId) ?? []
+    list.push(m.sourceRecordId)
+    folioToLegacyIds.set(m.recordId, list)
+  }
+
+  const options: ShipFromWarehouseOption[] = []
+  for (const rec of catalog.records) {
+    if (rec.kind !== 'locations' || !isRecordActive(rec)) continue
+    const linkedGroups = folioLinkedGroupIds(rec.fields)
+    if (linkedGroups.some((gid) => customerGroupIds.has(gid))) continue
+
+    const legacyIds = folioToLegacyIds.get(rec.id) ?? []
+    const linkedCustomer =
+      warehouseCustomerLinks[rec.id] ??
+      legacyIds.map((id) => warehouseCustomerLinks[id]).find(Boolean) ??
+      ''
+    if (linkedCustomer) continue
+
+    const warehouseName = folioLocationName(rec.fields)
+    if (!warehouseName) continue
+    const region = folioLocationRegion(rec.fields)
+
+    let warehouseKind: ShipFromWarehouseKind | null = null
+    let primaryGroupId: string | null = null
+
+    const matchedXsyGroup = linkedGroups.find((gid) => xsyGroupIds.has(gid))
+    const matchedSupplierGroup = linkedGroups.find((gid) => supplierGroupIds.has(gid))
+    if (matchedXsyGroup || warehouseName.includes('星双耀')) {
+      warehouseKind = 'xsy_port_warehouse'
+      primaryGroupId = matchedXsyGroup ?? linkedGroups[0] ?? null
+    } else if (
+      matchedSupplierGroup ||
+      (linkedGroups.length === 0 && (warehouseName.includes('工厂') || region.includes('工厂')))
+    ) {
+      warehouseKind = 'supplier_factory'
+      primaryGroupId = matchedSupplierGroup ?? linkedGroups[0] ?? null
+    }
+
+    if (!warehouseKind) continue
+    const groupRec = primaryGroupId ? byId.get(primaryGroupId) : undefined
+    const groupName =
+      (primaryGroupId ? groupNames.get(primaryGroupId) : undefined) ??
+      (groupRec ? folioGroupName(groupRec.fields) : '') ??
+      ''
+
+    options.push({
+      id: rec.id,
+      code: rec.code,
+      warehouseName,
+      region,
+      groupId: primaryGroupId,
+      groupName,
+      warehouseKind,
+    })
+  }
+
+  return options.sort((a, b) => {
+    const kindDiff = shipFromKindSortOrder(a.warehouseKind) - shipFromKindSortOrder(b.warehouseKind)
+    if (kindDiff !== 0) return kindDiff
+    const codeDiff = (a.code ?? '').localeCompare(b.code ?? '')
+    if (codeDiff !== 0) return codeDiff
+    return a.warehouseName.localeCompare(b.warehouseName, 'zh-Hans-CN')
+  })
+}
+
+export function matchCoreShipFromWarehouse(
+  catalog: FolioConsumerCatalog,
+  rawWarehouseName: string | null | undefined,
+  repository?: Repository,
+): {
+  shipFromWarehouseId: string | null
+  shipFromWarehouseKind: ShipFromWarehouseKind
+  shipFromWarehouseRaw: string | null
+  ambiguous: boolean
+} {
+  const raw = rawWarehouseName?.trim() ?? ''
+  if (!raw) {
+    return {
+      shipFromWarehouseId: null,
+      shipFromWarehouseKind: 'external_other',
+      shipFromWarehouseRaw: null,
+      ambiguous: false,
+    }
+  }
+
+  const candidates = listCoreShipFromWarehouses(catalog, repository)
+  const exactClean = raw.normalize('NFKC').replace(/[（）()\s]+/g, '')
+  const exactMatches = candidates.filter(
+    (c) => c.warehouseName.normalize('NFKC').replace(/[（）()\s]+/g, '') === exactClean,
+  )
+  if (exactMatches.length === 1) {
+    return {
+      shipFromWarehouseId: exactMatches[0]!.id,
+      shipFromWarehouseKind: exactMatches[0]!.warehouseKind,
+      shipFromWarehouseRaw: raw,
+      ambiguous: false,
+    }
+  }
+
+  const rawKey = normalizeShipFromKey(raw)
+  if (!rawKey) {
+    return {
+      shipFromWarehouseId: null,
+      shipFromWarehouseKind: 'external_other',
+      shipFromWarehouseRaw: raw,
+      ambiguous: false,
+    }
+  }
+  const rawKeys = [...new Set([rawKey, stripXsyPrefix(rawKey)].filter(Boolean))]
+  const keyMatches = candidates.filter((c) => {
+    const nameKey = normalizeShipFromKey(c.warehouseName)
+    const candidateKeys = new Set([nameKey, stripXsyPrefix(nameKey)].filter(Boolean))
+    if (c.warehouseKind === 'xsy_port_warehouse' && c.region) {
+      const regionKey = normalizeShipFromKey(c.region)
+      if (regionKey) candidateKeys.add(regionKey)
+    }
+    return rawKeys.some((rk) => candidateKeys.has(rk))
+  })
+
+  if (keyMatches.length === 1) {
+    return {
+      shipFromWarehouseId: keyMatches[0]!.id,
+      shipFromWarehouseKind: keyMatches[0]!.warehouseKind,
+      shipFromWarehouseRaw: raw,
+      ambiguous: false,
+    }
+  }
+
+  return {
+    shipFromWarehouseId: null,
+    shipFromWarehouseKind: 'external_other',
+    shipFromWarehouseRaw: raw,
+    ambiguous: keyMatches.length > 1,
+  }
 }

@@ -16,6 +16,7 @@ import { listCoreFormDeskSigningPresets } from './coreSigningAssets.js'
 import { createDocumentFolioSnapshotResolver } from './documentFolioSnapshots.js'
 import { documentExportFingerprint,documentExportId,frozenDocumentExportFilename,knownRequestError,permissionOptions,readDeliveryIndex,repositoryUserForRequest,requirePermissions,sideFromParam,type AuthenticatedRequest } from './formdeskFields.js'
 import { HttpError } from './httpError.js'
+import { retryPendingPactaExports, syncRecordedExportFileToPacta } from './pactaExportSync.js'
 import type { Repository } from './repository.js'
 
 export function registerFormdeskDocumentRoutes(app: express.Express, ctx: {
@@ -249,17 +250,36 @@ export function registerFormdeskDocumentRoutes(app: express.Express, ctx: {
         side === 'delivery' ? deliveryDocument : undefined,
         deliveryIndex,
       )
+      const sha256 = createHash('sha256').update(buffer).digest('hex')
       repository.recordDocumentExportFile({
         exportId,
         side,
         deliveryIndex,
         filename,
         byteLength: buffer.length,
-        sha256: createHash('sha256').update(buffer).digest('hex'),
+        sha256,
         createdAt: new Date().toISOString(),
       })
 
+      const actorAuthUserId =
+        (currentUser as { authUserId?: string }).authUserId ??
+        authRequest.platformAccess?.accountId ??
+        null
+      const syncOutcome = await syncRecordedExportFileToPacta({
+        repository,
+        corePool,
+        exportId,
+        side,
+        deliveryIndex,
+        evidence,
+        fileName: filename,
+        sha256,
+        actorAuthUserId,
+        coreCatalog,
+      })
+
       response.setHeader('Content-Type', 'application/pdf')
+      response.setHeader('X-Formdesk-Pacta-Sync', syncOutcome.status)
       if (deliveryIndex !== null) {
         response.setHeader('X-Formdesk-Delivery-Index', String(deliveryIndex))
       }
@@ -268,6 +288,50 @@ export function registerFormdeskDocumentRoutes(app: express.Express, ctx: {
         `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`,
       )
       response.send(buffer)
+    } catch (error) {
+      next(knownRequestError(error))
+    }
+  })
+
+  app.get('/api/pacta-sync/status', (request, response) => {
+    const authRequest = request as AuthenticatedRequest
+    requirePermissions(repository, authRequest, ['formdesk.page.settings'])
+    response.json({
+      coreDatabaseConfigured: Boolean(corePool),
+      ...repository.listPactaExportSyncSummary(),
+    })
+  })
+
+  app.post('/api/pacta-sync/retry', async (request, response, next) => {
+    try {
+      const authRequest = request as AuthenticatedRequest
+      requirePermissions(repository, authRequest, ['formdesk.page.settings'], { mutable: true })
+      const limitRaw = (request.body as { limit?: unknown } | undefined)?.limit
+      const limit = typeof limitRaw === 'number' && Number.isInteger(limitRaw) && limitRaw > 0 && limitRaw <= 200
+        ? limitRaw
+        : 50
+      if (!corePool) {
+        const summary = repository.listPactaExportSyncSummary()
+        response.json({
+          coreDatabaseConfigured: false,
+          attempted: 0,
+          synced: 0,
+          skipped: 0,
+          pending: summary.pendingCount,
+          summary,
+        })
+        return
+      }
+      const result = await retryPendingPactaExports({ repository, corePool, limit })
+      const summary = repository.listPactaExportSyncSummary()
+      response.json({
+        coreDatabaseConfigured: true,
+        attempted: result.attempted,
+        synced: result.synced,
+        skipped: result.skipped,
+        pending: result.pending,
+        summary,
+      })
     } catch (error) {
       next(knownRequestError(error))
     }

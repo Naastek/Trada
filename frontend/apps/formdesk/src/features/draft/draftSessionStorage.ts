@@ -5,6 +5,23 @@ import { createEmptyRawInputs, type RecognitionMode } from './rawInput'
 
 const DRAFT_SESSION_PREFIX = 'formdesk:draft-session:'
 
+export function createDispatchSessionId(): string {
+  if (typeof globalThis.crypto?.randomUUID === 'function') {
+    return globalThis.crypto.randomUUID()
+  }
+  return `fd-sess-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+}
+
+export function ensureDraftDispatchSessionId(draft: DraftFormValues): DraftFormValues {
+  if (draft.dispatchSessionId?.trim()) {
+    return draft
+  }
+  return {
+    ...draft,
+    dispatchSessionId: createDispatchSessionId(),
+  }
+}
+
 export interface DraftInputSessionState {
   rawInputs: string[]
   vehicleRawInputs: string[]
@@ -89,11 +106,11 @@ export function loadDraftSession(
     }
 
     const blank = createBlankDraftValues(bootstrap)
-    const mergedDraft: DraftFormValues = {
+    const mergedDraft: DraftFormValues = ensureDraftDispatchSessionId({
       ...blank,
       ...parsed.draft,
       lineItems: normalizeLineItems(bootstrap, parsed.draft),
-    }
+    })
 
     return {
       version: 1,

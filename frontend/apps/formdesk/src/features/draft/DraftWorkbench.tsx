@@ -140,6 +140,7 @@ export function DraftWorkbench({
     recognitionVehicleGroups, vehicleRawInputs, updateVehicleRawInput, rawInputs,
     updateRawInput, draftInfoPanelClassName, highlightMissing, visibleLocal,
     selectFolioServiceCompany, upstreamCompanyOptions, upstreamCompanySelectValue, selectFolioUpstreamCompany,
+    selectableShipFromOptions, selectedShipFromWarehouseId, selectFolioShipFromWarehouse,
     contractRequired, contractOptions, upstreamContracts, updateDraft,
     bootstrap,
     selectFolioCustomer, selectFolioWarehouse, selectFolioVehicleWarehouse, downstreamContracts,
@@ -533,6 +534,7 @@ export function DraftWorkbench({
                 <SelectField showEmptyOption={false} ariaLabel="上游公司" disabled={isReadOnly} label="上游公司" options={upstreamCompanyOptions()} sortOptions={false} value={upstreamCompanySelectValue} onChange={selectFolioUpstreamCompany} highlight={hasMissingField('上游公司')} createAction={!isReadOnly ? { label: '新增上游公司', onSelect: () => setQuickCreateTarget('upstreamCompany') } : undefined} />
                 <SelectField showEmptyOption={false} ariaLabel={contractRequired ? '合同编号' : '合同编号（选填）'} disabled={isReadOnly} label={contractRequired ? '合同编号' : '合同编号（选填）'} options={contractOptions(upstreamContracts, draft.upstreamContractNumber)} sortOptions={false} value={draft.upstreamContractNumber} onChange={(value) => updateDraft('upstreamContractNumber', value)} highlight={hasMissingField('合同编号')} />
                 <TextField label="提货仓" value={draft.pickupWarehouseName} onChange={(value) => updateDraft('pickupWarehouseName', value)} highlight={hasMissingField('提货仓')} readOnly={isReadOnly} />
+                {selectableShipFromOptions.length > 0 ? <SelectField showEmptyOption={false} ariaLabel="选择发货大仓" disabled={isReadOnly} emptyLabel="从 Folio 发货大仓选择" label="选择发货大仓" options={selectableShipFromOptions} sortOptions={false} value={selectedShipFromWarehouseId} onChange={selectFolioShipFromWarehouse} /> : null}
                 <TextField label="提货日期" type="date" value={draft.pickupDate} onChange={(value) => updateDraft('pickupDate', value)} highlight={hasMissingField('提货日期')} readOnly={isReadOnly} />
                 <TextField label="填表日期" type="date" value={draft.fillDate} onChange={(value) => updateDraft('fillDate', value)} highlight={hasMissingField('填表日期')} readOnly={isReadOnly} />
               </FilterGrid>

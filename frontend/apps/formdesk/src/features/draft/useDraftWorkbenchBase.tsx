@@ -372,6 +372,26 @@ export function useDraftWorkbenchBase({
     }),
     [availableCustomerWarehouses],
   )
+  const shipFromWarehouses = useMemo(
+    () => bootstrap.shipFromWarehouses ?? [],
+    [bootstrap.shipFromWarehouses],
+  )
+  const selectableShipFromOptions = useMemo(
+    () => shipFromWarehouses.map((warehouse) => {
+      const kindLabel = warehouse.warehouseKind === 'xsy_port_warehouse' ? '星双耀大仓' : '上游工厂'
+      const detail = [kindLabel, warehouse.groupName, warehouse.region].filter(Boolean).join(' · ')
+      return {
+        value: warehouse.id,
+        label: detail ? `${warehouse.warehouseName}（${detail}）` : warehouse.warehouseName,
+      }
+    }),
+    [shipFromWarehouses],
+  )
+  const selectedShipFromWarehouseId = useMemo(() => {
+    const raw = (draft.pickupWarehouseName || draft.originName || '').trim().toLowerCase()
+    if (!raw) return ''
+    return shipFromWarehouses.find((warehouse) => warehouse.warehouseName.trim().toLowerCase() === raw)?.id ?? ''
+  }, [draft.originName, draft.pickupWarehouseName, shipFromWarehouses])
   const previewFieldOptions: Partial<Record<PreviewEditableField, PreviewFieldOption[]>> = {
     serviceCompanyId: [
       { label: '请选择', value: '' },
@@ -566,6 +586,13 @@ export function useDraftWorkbenchBase({
 
   function selectFolioUpstreamCompany(value: string) {
     applyUpstreamCompany(value)
+  }
+
+  function selectFolioShipFromWarehouse(warehouseId: string) {
+    if (isReadOnly || !warehouseId) return
+    const warehouse = shipFromWarehouses.find((item) => item.id === warehouseId)
+    if (!warehouse) return
+    void updateDraft('pickupWarehouseName', warehouse.warehouseName)
   }
 
   function selectFolioWarehouse(warehouseId: string) {
@@ -810,12 +837,12 @@ export function useDraftWorkbenchBase({
     selectedStampPresetId, signingTargetSide, setSelectedSignatureLayer, selectedSignatureLayer,
     selectedLayer, canExport, exportBlockers, missingFields, resolved,
     folioSnapshots, setFolioSnapshotErrors, firstIncompleteField, hasLineMissing,
-    selectableProductOptions, selectableWarehouseOptions, directFolioOptions, hasMissingField,
+    selectableProductOptions, selectableWarehouseOptions, selectableShipFromOptions, selectedShipFromWarehouseId, directFolioOptions, hasMissingField,
     setProductSelectionScope, productSelectionScope, expandedLineItems, unrecognizedItems,
     isSummaryOpen, summaryTriggerRef,
     setSummaryInitialFocus, setIsSummaryOpen, isSigningOpen, setIsSigningOpen,
     summaryInitialFocus, attentionMissingFields, draftCompletionPercent, draftInfoPanelClassName,
-    highlightMissing, selectFolioServiceCompany, selectFolioUpstreamCompany, contractRequired,
+    highlightMissing, selectFolioServiceCompany, selectFolioUpstreamCompany, selectFolioShipFromWarehouse, contractRequired,
     upstreamContracts,
     selectFolioWarehouse, selectFolioVehicleWarehouse, downstreamContracts, arrivalOffsetInput,
     updateArrivalOffsetInput, applyArrivalOffsetDays, arrivalOffsetDays, setSigningTargetSide,
