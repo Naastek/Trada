@@ -1,5 +1,5 @@
 import { ScrollArea } from '@trada/ui/scrollArea'
-import { EvidenceMarker } from '@trada/ui/evidence'
+import { DocumentViewportToolbar, EvidenceMarker, type EvidenceTone } from '@trada/ui/evidence'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { PDFPageProxy } from 'pdfjs-dist'
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
@@ -55,8 +55,8 @@ async function preparePage(page: PDFPageProxy, terms: string[], amountTerms: str
   return { height: viewport.height, page, positionedText, width: viewport.width }
 }
 
-function PdfReviewPage({ activeEvidenceField, onEvidenceSelect, active, availableHeight, availableWidth, data, infoBandText, loaded, onError, onRendered, readablePreviewUrl }: { activeEvidenceField?: ReviewEvidenceField | null; onEvidenceSelect?: (field: ReviewEvidenceField) => void; active: boolean; availableHeight: number; availableWidth: number; data: RenderPage; infoBandText: string; loaded: boolean; onError: () => void; onRendered: (pageNumber: number) => void; readablePreviewUrl: (pageNumber: number) => string }) {
-  const fitScale = pdfReviewFitScale(data.width, data.height, availableWidth, availableHeight)
+function PdfReviewPage({ activeEvidenceField, evidenceTone = 'neutral', onEvidenceSelect, active, availableHeight, availableWidth, data, infoBandText, loaded, onError, onRendered, readablePreviewUrl, zoom = 1 }: { activeEvidenceField?: ReviewEvidenceField | null; evidenceTone?: EvidenceTone; onEvidenceSelect?: (field: ReviewEvidenceField) => void; active: boolean; availableHeight: number; availableWidth: number; data: RenderPage; infoBandText: string; loaded: boolean; onError: () => void; onRendered: (pageNumber: number) => void; readablePreviewUrl: (pageNumber: number) => string; zoom?: number }) {
+  const fitScale = pdfReviewFitScale(data.width, data.height, availableWidth, availableHeight) * zoom
   return <div className="invoice-pdf-review__sheet" style={{ width: data.width * fitScale }}>
     <div className="invoice-pdf-review__page" style={{ height: data.height * fitScale, width: data.width * fitScale }}>
       {active || loaded ? <img alt="" aria-hidden="true" src={readablePreviewUrl(data.page.pageNumber)} style={{ objectFit: 'contain' }} onError={onError} onLoad={() => onRendered(data.page.pageNumber)} /> : null}
@@ -65,21 +65,23 @@ function PdfReviewPage({ activeEvidenceField, onEvidenceSelect, active, availabl
           const style = { height: item.height, left: item.left, top: item.top, width: item.width }
           return item.highlighted && item.field && onEvidenceSelect ? <EvidenceMarker
             key={`${index}-${item.text}`} label={`第 ${data.page.pageNumber} 页原文匹配：${item.text}，返回${({ category: '类别', amount: '金额', taxAmount: '税额' })[item.field]}字段`}
-            active={activeEvidenceField === item.field} className="invoice-pdf-review__match is-highlighted" style={style}
+            active={activeEvidenceField === item.field} className="invoice-pdf-review__match is-highlighted" style={style} tone={evidenceTone}
             onActivate={() => onEvidenceSelect(item.field!)}><span data-evidence-field={item.field}>{item.text}</span></EvidenceMarker>
             : <span aria-label={item.highlighted ? `识别位置：${item.text}` : undefined} className={item.highlighted ? 'is-highlighted' : ''} key={`${index}-${item.text}`} style={style}>{item.text}</span>
         })}
       </div>
     </div>
-    <div aria-label="PDF 下方信息栏" className="invoice-pdf-review__info-band"><strong>发票信息</strong><span>{infoBandText}</span></div>
+    {infoBandText ? <div aria-label="PDF 下方信息栏" className="invoice-pdf-review__info-band"><strong>发票信息</strong><span>{infoBandText}</span></div> : null}
   </div>
 }
 
-export function InvoicePdfReview({ activeEvidenceField, onEvidenceSelect, amountCents, category, infoBandText = '', itemTypeKeys, onStatusChange, readablePreviewUrl, taxAmountCents, title, url }: { activeEvidenceField?: ReviewEvidenceField | null; onEvidenceSelect?: (field: ReviewEvidenceField) => void; amountCents: number | null | undefined; category: string | null; infoBandText?: string; itemTypeKeys: string[]; onStatusChange: (status: 'loading' | 'ready' | 'error') => void; readablePreviewUrl: (pageNumber: number) => string; taxAmountCents?: number | null; title: string; url: string }) {
+export function InvoicePdfReview({ activeEvidenceField, evidenceTone = 'neutral', onEvidenceSelect, amountCents, category, infoBandText = '', itemTypeKeys, onStatusChange, readablePreviewUrl, showToolbar = false, taxAmountCents, title, url }: { activeEvidenceField?: ReviewEvidenceField | null; evidenceTone?: EvidenceTone; onEvidenceSelect?: (field: ReviewEvidenceField) => void; amountCents: number | null | undefined; category: string | null; infoBandText?: string; itemTypeKeys: string[]; onStatusChange: (status: 'loading' | 'ready' | 'error') => void; readablePreviewUrl: (pageNumber: number) => string; showToolbar?: boolean; taxAmountCents?: number | null; title: string; url: string }) {
   const containerRef = useRef<HTMLDivElement>(null)
   const [pageSet, setPageSet] = useState<{ sourceUrl: string; pages: RenderPage[] }>({ sourceUrl: '', pages: [] })
   const [renderedPages, setRenderedPages] = useState<Set<number>>(new Set())
   const [viewport, setViewport] = useState({ height: 0, width: 0 })
+  const [zoom, setZoom] = useState(1)
+  const [currentPage, setCurrentPage] = useState(1)
   const [error, setError] = useState('')
   const [retryRevision, setRetryRevision] = useState(0)
   const handleRenderError = useCallback(() => {
@@ -176,7 +178,20 @@ export function InvoicePdfReview({ activeEvidenceField, onEvidenceSelect, amount
     }
   }, [activeEvidenceField, pageSet])
 
-  return <ScrollArea className="invoice-pdf-review-scroll-area" viewportClassName="invoice-pdf-review" ref={containerRef} viewportProps={{ "aria-label": title, "tabIndex": 0 }}>
-    {error ? <ErrorState action={<Button onClick={handleRetry}>重新加载票面</Button>} message={error} /> : pages.length ? pages.map((page) => <PdfReviewPage activeEvidenceField={activeEvidenceField} onEvidenceSelect={onEvidenceSelect} active={page.page.pageNumber === activePageNumber} availableHeight={viewport.height || page.height} availableWidth={viewport.width || page.width} data={page} infoBandText={infoBandText} key={page.page.pageNumber} loaded={renderedPages.has(page.page.pageNumber)} onError={handleRenderError} onRendered={handlePageRendered} readablePreviewUrl={(pageNumber) => withRetryToken(readablePreviewUrl(pageNumber), retryRevision)} />) : <LoadingState message="正在渲染 PDF 票面与识别位置…" />}
-  </ScrollArea>
+  const scrollToPage = useCallback((pageNumber: number) => {
+    setCurrentPage(pageNumber)
+    const container = containerRef.current
+    const sheet = container?.querySelectorAll<HTMLElement>('.invoice-pdf-review__sheet')[pageNumber - 1]
+    if (container && sheet) {
+      const offset = sheet.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop
+      container.scrollTo({ top: Math.max(0, offset - 8), behavior: 'smooth' })
+    }
+  }, [])
+
+  return <div className="invoice-pdf-review__shell">
+    {showToolbar && !error && pages.length > 0 ? <DocumentViewportToolbar enableShortcuts page={currentPage} pageCount={pages.length} zoom={zoom} onFitWidth={() => setZoom(1)} onPageChange={scrollToPage} onZoomChange={setZoom} /> : null}
+    <ScrollArea className="invoice-pdf-review-scroll-area" viewportClassName="invoice-pdf-review" ref={containerRef} viewportProps={{ "aria-label": title, "tabIndex": 0 }}>
+      {error ? <ErrorState action={<Button onClick={handleRetry}>重新加载票面</Button>} message={error} /> : pages.length ? pages.map((page) => <PdfReviewPage activeEvidenceField={activeEvidenceField} active={page.page.pageNumber === activePageNumber} availableHeight={viewport.height || page.height} availableWidth={viewport.width || page.width} data={page} evidenceTone={evidenceTone} infoBandText={infoBandText} key={page.page.pageNumber} loaded={renderedPages.has(page.page.pageNumber)} onError={handleRenderError} onEvidenceSelect={onEvidenceSelect} onRendered={handlePageRendered} readablePreviewUrl={(pageNumber) => withRetryToken(readablePreviewUrl(pageNumber), retryRevision)} zoom={zoom} />) : <LoadingState message="正在渲染 PDF 票面与识别位置…" />}
+    </ScrollArea>
+  </div>
 }

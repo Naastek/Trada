@@ -664,7 +664,7 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
 .feishu-credential-field .button { justify-self: start; }
 .feishu-actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin-top: 4px; padding-top: 16px; border-top: 1px solid var(--color-divider); }
 .feishu-actions > div { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.feishu-actions a { display: inline-flex; gap: 6px; align-items: center; color: var(--color-accent); font-size: 13px; }
+.feishu-actions a { display: inline-flex; gap: 6px; align-items: center; color: var(--color-brand); font-size: 13px; }
 .feishu-submit-preview { display: grid; gap: 14px; }
 .feishu-submit-preview pre { max-height: 280px; margin: 0; padding: 14px; overflow: auto; border: 1px solid var(--color-divider); border-radius: 8px; background: var(--color-surface-muted); font: inherit; white-space: pre-wrap; }
 .feishu-submit-preview section { display: grid; gap: 6px; }

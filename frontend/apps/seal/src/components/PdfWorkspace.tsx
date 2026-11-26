@@ -780,6 +780,8 @@ export function PdfWorkspace({
                           page={page}
                           selected={selectedLayerId === layer.id}
                           onChangeLayer={onChangeLayer}
+                          onDeleteLayer={onDeleteSelectedLayer}
+                          onDeselectLayer={() => onSelectLayer('')}
                           onSelectLayer={onSelectLayer}
                           registerGesture={registerLayerGesture}
                           revealLayer={revealSelectedLayer}
@@ -805,6 +807,15 @@ export function PdfWorkspace({
             <Minus size={14} />
           </button>
           <span className="pdf-workspace-toolbar__value" aria-label="预览比例">{previewZoomPercent}%</span>
+          <button
+            aria-label="重置预览比例为 100%"
+            disabled={previewZoomPercent === 100}
+            title="适应宽度 / 100%"
+            type="button"
+            onClick={() => setPreviewZoomPercent(100)}
+          >
+            适应
+          </button>
           <button
             aria-label="放大预览"
             disabled={previewZoomPercent >= MAX_PREVIEW_ZOOM_PERCENT}

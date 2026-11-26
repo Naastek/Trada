@@ -223,8 +223,8 @@ describe('Seal workspace', () => {
   it('uses the shared table empty state for every empty Seal data table', () => {
     expect(appSource).toContain("import { TableEmptyState } from '@trada/ui/table'")
     expect((appSource.match(/<TableEmptyState/g) ?? [])).toHaveLength(3)
-    expect(appSource).toContain("<TableEmptyState colSpan={feishuOnly ? 6 : 7} title={feishuOnly ? '暂无待办用印任务' : '暂无草稿'} />")
-    expect(appSource).toContain('<TableEmptyState colSpan={feishuOnly ? 8 : 7} title="暂无历史用印记录" />')
+    expect(appSource).toContain("title={feishuOnly ? '暂无待办用印任务' : '暂无草稿'}")
+    expect(appSource).toContain('title="暂无历史用印记录"')
     expect(appSource).toContain('colSpan={editing ? 5 : 4}')
     expect(appSource).toContain('{editing ? <th>操作</th> : null}')
     expect(appSource).toContain('title="当前连接暂无绑定"')
@@ -753,7 +753,6 @@ describe('Seal workspace', () => {
   it('uses shared confirmation and z-index layers and splits the heavy PDF vendor path', () => {
     expect(appSource).toContain('useConfirmDialog')
     expect(appSource).not.toContain('window.confirm(')
-    expect(appSource).toContain('<Modal className="asset-modal"')
     expect(appSource).not.toContain('asset-modal-backdrop')
     expect(appStyles).not.toContain('.asset-modal-backdrop')
     expect(viteConfigSource).toContain('pdfjs-dist')

@@ -5,7 +5,7 @@ import type { ReviewEvidenceField } from './InvoicePdfReview'
 import { AlertTriangle, Check, CheckCircle2, ChevronDown, ChevronUp, Pencil, Save } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Button, IconButton } from '@trada/ui/controls'
-import { Field, SelectField, TextAreaField } from '@trada/ui/form'
+import { Field, NumericField, SelectField, TextAreaField } from '@trada/ui/form'
 import { Modal } from '@trada/ui/surfaces'
 import { ErrorState, LoadingState } from '@trada/ui/states'
 import { type BatchItem, type BatchRevision,  type FeishuPreview, type PdfExportField, type PdfExportSettings } from '../api/client'
@@ -239,7 +239,8 @@ export function SubmissionReviewModal({
     setCurrentIndex((index) => Math.max(0, Math.min(orderedItems.length - 1, index + direction)))
   }
 
-  async function saveDraft(input = draft) {
+  async function saveDraft(confirmAfterSave = false) {
+    const input = draft
     if (!currentItem || mutationsDisabled) return
     const parsedAmount = Number(input.amount)
     const parsedTaxAmount = input.taxAmount.trim() ? Number(input.taxAmount) : null
@@ -272,9 +273,13 @@ export function SubmissionReviewModal({
       setModulePickerOpen(false)
       setReviewedIds((current) => {
         const nextIds = new Set(current)
-        nextIds.delete(currentItem.id)
+        if (confirmAfterSave) nextIds.add(currentItem.id)
+        else nextIds.delete(currentItem.id)
         return nextIds
       })
+      if (confirmAfterSave && currentIndex < orderedItems.length - 1) {
+        setCurrentIndex((index) => index + 1)
+      }
     } catch (cause) {
       setLocalError(requestErrorMessage(cause, '保存发票信息失败'))
     } finally {
@@ -381,7 +386,7 @@ export function SubmissionReviewModal({
       {error || localError ? <ErrorState message={localError || error} action={<Button onClick={() => { setLocalError(''); onClearError() }}>关闭提示</Button>} /> : null}
 
       <section className="submission-review__document" aria-label={`发票预览：${currentItem.original_filename}`}>
-        <SubmissionReviewPreview activeEvidenceField={activeEvidenceField} onEvidenceSelect={focusEvidenceField} batchId={batchId} currentIndex={currentIndex} infoBandText={pdfInfoText} items={orderedItems} onStatusChange={handlePreviewStatus} />
+        <SubmissionReviewPreview activeEvidenceField={activeEvidenceField} evidenceTone={currentItem.amount_verification_status === 'mismatch' ? 'conflict' : currentItem.amount_verification_status === 'missing' ? 'warning' : 'match'} onEvidenceSelect={focusEvidenceField} batchId={batchId} currentIndex={currentIndex} infoBandText={pdfInfoText} items={orderedItems} onStatusChange={handlePreviewStatus} />
         <div className="submission-review__highlight-layer" aria-label="识别内容高亮">
           {recognizedLabels.map((entry) => <mark key={entry.label}><span>{entry.label}</span><strong>{entry.value}</strong></mark>)}
         </div>
@@ -405,7 +410,7 @@ export function SubmissionReviewModal({
           </div>
           <div data-evidence-field="amount" tabIndex={-1} onFocusCapture={() => setActiveEvidenceField('amount')}>
             <span>金额</span>
-            {editingField === 'amount' ? <Field disabled={mutationsDisabled} inputMode="decimal" label="修改金额" value={draft.amount} onChange={(value) => setDraft((current) => ({ ...current, amount: value }))} /> : <button disabled={mutationsDisabled} type="button" onClick={() => setEditingField('amount')}>{draft.amount ? `¥${draft.amount}` : '待补充'}</button>}
+            {editingField === 'amount' ? <NumericField allowNegative={false} disabled={mutationsDisabled} label="修改金额" suffix="元" value={draft.amount} onChange={(value) => setDraft((current) => ({ ...current, amount: value }))} /> : <button disabled={mutationsDisabled} type="button" onClick={() => setEditingField('amount')}>{draft.amount ? `¥${draft.amount}` : '待补充'}</button>}
           </div>
           <div>
             <span>发票类型</span>
@@ -416,7 +421,7 @@ export function SubmissionReviewModal({
             {draft.invoiceType === '普通发票'
               ? <strong>不适用</strong>
               : editingField === 'taxAmount'
-                ? <Field disabled={mutationsDisabled} inputMode="decimal" label="修改税额" value={draft.taxAmount} onChange={(value) => setDraft((current) => ({ ...current, taxAmount: value }))} />
+                ? <NumericField allowNegative={false} disabled={mutationsDisabled} label="修改税额" suffix="元" value={draft.taxAmount} onChange={(value) => setDraft((current) => ({ ...current, taxAmount: value }))} />
                 : <button disabled={mutationsDisabled} type="button" onClick={() => setEditingField('taxAmount')}>{draft.taxAmount ? `¥${draft.taxAmount}` : '待补充'}</button>}
           </div>
           <div className="submission-review__metadata-note">
@@ -424,7 +429,7 @@ export function SubmissionReviewModal({
             {editingField === 'note' ? <Field disabled={mutationsDisabled} label="修改备注" maxLength={500} value={draft.note} onChange={(value) => setDraft((current) => ({ ...current, note: value }))} /> : <button disabled={mutationsDisabled} type="button" onClick={() => setEditingField('note')}>{draft.note || '无备注'}</button>}
           </div>
         </div>
-        {dirty || editingField ? <div className="submission-review__edit-actions"><Button disabled={mutationsDisabled || !dirty} icon={<Save size={14} />} variant="primary" onClick={() => void saveDraft()}>{saving ? '正在保存…' : '保存本张修改'}</Button><Button disabled={mutationsDisabled} onClick={() => { setDraft(baseline); setEditingField(null); setLocalError('') }}>撤销</Button></div> : null}
+        {dirty || editingField ? <div className="submission-review__edit-actions"><Button disabled={mutationsDisabled || !dirty} icon={<Save size={14} />} loading={saving} variant="primary" onClick={() => void saveDraft()}>{saving ? '正在保存…' : '保存本张修改'}</Button>{dirty && previewStatus === 'ready' ? <Button disabled={mutationsDisabled} icon={<Check size={14} />} loading={saving} onClick={() => void saveDraft(true)}>{currentIndex === orderedItems.length - 1 ? '保存并确认无误' : '保存并确认下一张'}</Button> : null}<Button disabled={mutationsDisabled} onClick={() => { setDraft(baseline); setEditingField(null); setLocalError('') }}>撤销</Button></div> : null}
       </section>
 
       <section className="submission-review__batch-summary">

@@ -1,13 +1,14 @@
 import { requestErrorMessage } from '../errorMessage'
 import { ScrollArea } from '@trada/ui/scrollArea'
-import { useCallback, useEffect, useState } from 'react'
-import { Ban, CheckCircle2, Clock3, ExternalLink, FilePenLine, RefreshCw, XCircle } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { ExternalLink, FilePenLine, RefreshCw } from 'lucide-react'
 import { Button, TextAction } from '@trada/ui/controls'
+import { SearchField, SelectField } from '@trada/ui/form'
 import { TableActions } from '@trada/ui/layout'
 import { Panel } from '@trada/ui/surfaces'
 import { DynamicSummary, type DynamicSummaryItem } from '@trada/ui/dynamicSummary'
-import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
-import { DataTableColumnGroup, type DataTableColumnSpec } from '@trada/ui/table'
+import { EmptyState, ErrorState, LoadingState, StatusBadge, type StatusBadgeTone } from '@trada/ui/states'
+import { DataTableColumnGroup, TableEmptyState, TableToolbar, type DataTableColumnSpec, type TableActiveFilter } from '@trada/ui/table'
 
 import { fetchFeishuInbox, type FeishuApprovalRecord } from '../api/client'
 import { formatDisplayDateTime } from '../formatDisplayDateTime'
@@ -25,24 +26,23 @@ const ADMIN_APPROVAL_COLUMNS = [
   ...APPROVAL_COLUMNS,
 ] satisfies readonly DataTableColumnSpec[]
 
-const STATUS = {
-  pending: { label: '审批中', icon: Clock3 },
-  approved: { label: '已通过', icon: CheckCircle2 },
-  rejected: { label: '已拒绝', icon: XCircle },
-  canceled: { label: '已撤销', icon: Ban },
-  returned: { label: '退回待修改', icon: FilePenLine },
-} satisfies Record<FeishuApprovalRecord['status'], { label: string; icon: typeof Clock3 }>
+const STATUS: Record<FeishuApprovalRecord['status'], { label: string; tone: StatusBadgeTone }> = {
+  pending: { label: '审批中', tone: 'info' },
+  approved: { label: '已通过', tone: 'ok' },
+  rejected: { label: '已拒绝', tone: 'danger' },
+  canceled: { label: '已撤销', tone: 'neutral' },
+  returned: { label: '退回待修改', tone: 'warning' },
+}
 function formatAmount(cents: number) { return new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'CNY' }).format(cents / 100) }
 
-function ApprovalTable({ approvals, openingId, showSubmitter, onOpenApproval, onReviseApproval }: { approvals: FeishuApprovalRecord[]; openingId: string | null; showSubmitter: boolean; onOpenApproval?: (approval: FeishuApprovalRecord) => void | Promise<void>; onReviseApproval?: (approval: FeishuApprovalRecord) => void | Promise<void> }) {
+function ApprovalTable({ approvals, openingId, showSubmitter, hasFilters, onResetFilters, onOpenApproval, onReviseApproval }: { approvals: FeishuApprovalRecord[]; openingId: string | null; showSubmitter: boolean; hasFilters?: boolean; onResetFilters?: () => void; onOpenApproval?: (approval: FeishuApprovalRecord) => void | Promise<void>; onReviseApproval?: (approval: FeishuApprovalRecord) => void | Promise<void> }) {
   return <ScrollArea className="trada-table-scroll-area" viewportClassName="table-wrap table-viewport" ><table className="feishu-approval-table">
     <DataTableColumnGroup columns={showSubmitter ? ADMIN_APPROVAL_COLUMNS : APPROVAL_COLUMNS} />
     <thead><tr>{showSubmitter ? <th>提交人</th> : null}<th>报销金额</th><th>审批状态</th><th>发票</th><th>提交时间</th><th><span className="sr-only">操作</span></th></tr></thead>
-    <tbody>{approvals.map((approval) => {
+    <tbody>{approvals.length ? approvals.map((approval) => {
       const status = STATUS[approval.status]
-      const StatusIcon = status.icon
-      return <tr key={approval.id}>{showSubmitter ? <td><div className="feishu-approval-amount"><strong>{approval.submittedBy?.displayName || '未知用户'}</strong>{approval.submittedBy?.username ? <small>{approval.submittedBy.username}</small> : null}</div></td> : null}<td><div className="feishu-approval-amount"><strong>{formatAmount(approval.totalAmountCents)}</strong><small>{approval.batchTitle || '报销申请'}</small>{approval.serialNumber ? <small>编号：{approval.serialNumber}</small> : null}</div></td><td><div className="feishu-approval-status-detail"><span className={`feishu-approval-status feishu-approval-status--${approval.status}`}><StatusIcon aria-hidden="true" size={14} />{status.label}</span>{approval.status === 'returned' && approval.returnReason ? <small>退回意见：{approval.returnReason}</small> : null}</div></td><td>{approval.invoiceCount} 张</td><td>{formatDisplayDateTime(approval.submittedAt)}</td><td>{approval.status === 'returned' && approval.canRevise ? <TableActions><TextAction disabled={Boolean(openingId)} icon={<FilePenLine size={14} />} onClick={() => void onReviseApproval?.(approval)}>{openingId === approval.id ? '正在创建修订草稿' : '修改后重新提交'}</TextAction>{approval.canOpenDetail !== false ? <TextAction disabled={Boolean(openingId)} icon={<ExternalLink size={14} />} onClick={() => void onOpenApproval?.(approval)}>查看原提交</TextAction> : null}</TableActions> : approval.canOpenDetail === false ? <span className="muted">{approval.isOwn ? '详情已清理' : '仅查看记录'}</span> : <TableActions><TextAction disabled={Boolean(openingId)} icon={<ExternalLink size={14} />} onClick={() => void onOpenApproval?.(approval)}>{openingId === approval.id ? '正在打开' : '查看详情'}</TextAction></TableActions>}</td></tr>
-    })}</tbody>
+      return <tr key={approval.id}>{showSubmitter ? <td><div className="feishu-approval-amount"><strong>{approval.submittedBy?.displayName || '未知用户'}</strong>{approval.submittedBy?.username ? <small>{approval.submittedBy.username}</small> : null}</div></td> : null}<td><div className="feishu-approval-amount"><strong>{formatAmount(approval.totalAmountCents)}</strong><small>{approval.batchTitle || '报销申请'}</small>{approval.serialNumber ? <small>编号：{approval.serialNumber}</small> : null}</div></td><td><div className="feishu-approval-status-detail"><StatusBadge indicator="icon" tone={status.tone}>{status.label}</StatusBadge>{approval.status === 'returned' && approval.returnReason ? <small>退回意见：{approval.returnReason}</small> : null}</div></td><td>{approval.invoiceCount} 张</td><td>{formatDisplayDateTime(approval.submittedAt)}</td><td>{approval.status === 'returned' && approval.canRevise ? <TableActions><TextAction disabled={Boolean(openingId)} icon={<FilePenLine size={14} />} onClick={() => void onReviseApproval?.(approval)}>{openingId === approval.id ? '正在创建修订草稿' : '修改后重新提交'}</TextAction>{approval.canOpenDetail !== false ? <TextAction disabled={Boolean(openingId)} icon={<ExternalLink size={14} />} onClick={() => void onOpenApproval?.(approval)}>查看原提交</TextAction> : null}</TableActions> : approval.canOpenDetail === false ? <span className="muted">{approval.isOwn ? '详情已清理' : '仅查看记录'}</span> : <TableActions><TextAction disabled={Boolean(openingId)} icon={<ExternalLink size={14} />} onClick={() => void onOpenApproval?.(approval)}>{openingId === approval.id ? '正在打开' : '查看详情'}</TextAction></TableActions>}</td></tr>
+    }) : <TableEmptyState colSpan={showSubmitter ? 6 : 5} title="无匹配的审批记录" action={hasFilters && onResetFilters ? <TextAction onClick={onResetFilters}>清空筛选</TextAction> : undefined} />}</tbody>
   </table></ScrollArea>
 }
 
@@ -50,6 +50,8 @@ export function FeishuInboxPage({ isPlatformAdmin = false, openingId = null, onO
   const [approvals, setApprovals] = useState<FeishuApprovalRecord[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [query, setQuery] = useState('')
+  const [statusFilter, setStatusFilter] = useState('')
   const load = useCallback(async () => {
     setLoading(true); setError('')
     try { setApprovals((await fetchFeishuInbox()).approvals) }
@@ -58,13 +60,38 @@ export function FeishuInboxPage({ isPlatformAdmin = false, openingId = null, onO
   }, [])
   useEffect(() => { void load() }, [load])
 
+  const filteredApprovals = useMemo(() => {
+    const normalized = query.trim().toLowerCase()
+    return approvals.filter((approval) => {
+      if (statusFilter && approval.status !== statusFilter) return false
+      if (!normalized) return true
+      const haystack = [
+        approval.batchTitle ?? '',
+        approval.serialNumber ?? '',
+        approval.submittedBy?.displayName ?? '',
+        approval.submittedBy?.username ?? '',
+        STATUS[approval.status].label,
+      ].join(' ').toLowerCase()
+      return haystack.includes(normalized)
+    })
+  }, [approvals, query, statusFilter])
+
+  const activeFilters: TableActiveFilter[] = []
+  if (query.trim()) activeFilters.push({ key: 'query', label: '关键词', value: query.trim(), onRemove: () => setQuery('') })
+  if (statusFilter) activeFilters.push({ key: 'status', label: '审批状态', value: STATUS[statusFilter as FeishuApprovalRecord['status']]?.label ?? statusFilter, onRemove: () => setStatusFilter('') })
+  const resetFilters = () => { setQuery(''); setStatusFilter('') }
+
   const refresh = <Button disabled={loading} icon={<RefreshCw size={15} />} onClick={() => void load()}>刷新状态</Button>
-  const content = (records: FeishuApprovalRecord[], emptyMessage: string, showSubmitter = false) => loading
+  const toolbar = <TableToolbar activeFilters={activeFilters} label="筛选审批记录" summary={`共 ${filteredApprovals.length} 笔`} onReset={activeFilters.length ? resetFilters : undefined}>
+    <SearchField ariaLabel="搜索审批记录" clearable placeholder="搜索标题、编号或提交人" value={query} onValueChange={setQuery} />
+    <SelectField ariaLabel="按审批状态筛选" emptyLabel="全部状态" label="" options={Object.entries(STATUS).map(([value, entry]) => ({ value, label: entry.label }))} sortOptions={false} value={statusFilter} onChange={setStatusFilter} />
+  </TableToolbar>
+  const content = (records: FeishuApprovalRecord[], totalCount: number, emptyMessage: string, showSubmitter = false) => loading
     ? <LoadingState message="正在加载审批记录" />
     : error
       ? <ErrorState message={error} action={<Button onClick={() => void load()}>重试</Button>} />
-      : records.length
-        ? <ApprovalTable approvals={records} openingId={openingId} showSubmitter={showSubmitter} onOpenApproval={onOpenApproval} onReviseApproval={onReviseApproval} />
+      : totalCount
+        ? <ApprovalTable approvals={records} hasFilters={activeFilters.length > 0} openingId={openingId} showSubmitter={showSubmitter} onResetFilters={resetFilters} onOpenApproval={onOpenApproval} onReviseApproval={onReviseApproval} />
         : <EmptyState message={emptyMessage} />
 
   const pendingCount = approvals.filter((approval) => approval.status === 'pending').length
@@ -78,12 +105,15 @@ export function FeishuInboxPage({ isPlatformAdmin = false, openingId = null, onO
     { id: 'approved', label: '已通过', value: `${approvedCount} 笔`, state: loading ? 'loading' : error ? 'error' : 'ready', statusLabel: error ? '读取失败' : undefined, active: approvedCount > 0, priority: 4 },
     { id: 'visible-records', label: '可见审批', value: `${approvals.length} 笔`, state: loading ? 'loading' : error ? 'error' : 'ready', statusLabel: error ? '读取失败' : undefined, active: approvals.length > 0, priority: 5 },
   ]
-  if (!isPlatformAdmin) return <div className="stack"><DynamicSummary defaultVisibleCount={5} items={summaryItems} preferenceKey="approval-progress" scopeLabel="本人审批" title="审批摘要" /><Panel title="报销审批" actions={refresh}>{content(approvals, '暂无报销审批。')}</Panel></div>
-  const ownApprovals = approvals.filter((approval) => approval.isOwn)
-  const otherApprovals = approvals.filter((approval) => !approval.isOwn)
+  if (!isPlatformAdmin) return <div className="stack"><DynamicSummary defaultVisibleCount={5} items={summaryItems} preferenceKey="approval-progress" scopeLabel="本人审批" title="审批摘要" /><Panel title="报销审批" actions={refresh}>{approvals.length ? toolbar : null}{content(filteredApprovals, approvals.length, '暂无报销审批。')}</Panel></div>
+  const ownAll = approvals.filter((approval) => approval.isOwn)
+  const otherAll = approvals.filter((approval) => !approval.isOwn)
+  const ownApprovals = filteredApprovals.filter((approval) => approval.isOwn)
+  const otherApprovals = filteredApprovals.filter((approval) => !approval.isOwn)
   return <div className="stack">
     <DynamicSummary defaultVisibleCount={5} items={summaryItems} preferenceKey="approval-progress" scopeLabel="全部可见审批" title="审批摘要" />
-    <Panel title="我的流程" actions={refresh}>{content(ownApprovals, '暂无本人流程记录。')}</Panel>
-    <Panel title="其他用户流程">{content(otherApprovals, '暂无其他用户流程记录。', true)}</Panel>
+    {approvals.length ? toolbar : null}
+    <Panel title="我的流程" actions={refresh}>{content(ownApprovals, ownAll.length, '暂无本人流程记录。')}</Panel>
+    <Panel title="其他用户流程">{content(otherApprovals, otherAll.length, '暂无其他用户流程记录。', true)}</Panel>
   </div>
 }

@@ -23,9 +23,6 @@ type NavigationOptions = {
   setActiveCaseId: Dispatch<SetStateAction<string>>
   setActiveView: Dispatch<SetStateAction<ViewKey>>
   setCaseForm: Dispatch<SetStateAction<{ sealReason: string }>>
-  setEditingAssetFolderId: Dispatch<SetStateAction<string>>
-  setEditingAssetId: Dispatch<SetStateAction<string>>
-  setEditingAssetName: Dispatch<SetStateAction<string>>
   setError: Dispatch<SetStateAction<string>>
   setHasPendingCreatedCase: Dispatch<SetStateAction<boolean>>
   setLayers: Dispatch<SetStateAction<SealLayer[]>>
@@ -40,7 +37,7 @@ type NavigationOptions = {
   writeCaseIdToUrl: (id: string) => void
 }
 
-export function useWorkbenchNavigation({ activeCase, activeView, canOpenView, clearLocalDraftFiles, feishuWorkspaceRef, loggingOut, manualCaseCreationEnabled, pendingCreatedCaseRef, pendingLeaveIntent, resetWorkbenchLocalState, setActiveCaseId, setActiveView, setCaseForm, setEditingAssetFolderId, setEditingAssetId, setEditingAssetName, setError, setHasPendingCreatedCase, setLayers, setLayersDirty, setLoggingOut, setLogoutError, setMobileMenuOpen, setPageSizes, setPendingLeaveIntent, setSelectedLayerId, shouldPromptBeforeLeavingDraft, writeCaseIdToUrl }: NavigationOptions) {
+export function useWorkbenchNavigation({ activeCase, activeView, canOpenView, clearLocalDraftFiles, feishuWorkspaceRef, loggingOut, manualCaseCreationEnabled, pendingCreatedCaseRef, pendingLeaveIntent, resetWorkbenchLocalState, setActiveCaseId, setActiveView, setCaseForm, setError, setHasPendingCreatedCase, setLayers, setLayersDirty, setLoggingOut, setLogoutError, setMobileMenuOpen, setPageSizes, setPendingLeaveIntent, setSelectedLayerId, shouldPromptBeforeLeavingDraft, writeCaseIdToUrl }: NavigationOptions) {
   function restorePersistedWorkbenchState() {
     clearLocalDraftFiles()
     pendingCreatedCaseRef.current = null
@@ -54,9 +51,6 @@ export function useWorkbenchNavigation({ activeCase, activeView, canOpenView, cl
 
   function startNewDraftImmediately() {
     setActiveCaseId('')
-    setEditingAssetFolderId('')
-    setEditingAssetId('')
-    setEditingAssetName('')
     resetWorkbenchLocalState()
     setActiveView('workbench')
   }

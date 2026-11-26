@@ -200,6 +200,8 @@ export function LayerView({
   selected,
   onChangeLayer,
   onSelectLayer,
+  onDeleteLayer,
+  onDeselectLayer,
   registerGesture,
   revealLayer,
 }: {
@@ -208,6 +210,8 @@ export function LayerView({
   selected: boolean
   onChangeLayer: (id: string, patch: Partial<SealLayer>, groupPatch?: boolean) => void
   onSelectLayer: (id: string) => void
+  onDeleteLayer?: () => void
+  onDeselectLayer?: () => void
   registerGesture: (cleanup: (() => void) | null) => void
   revealLayer: () => void
 }) {
@@ -333,6 +337,37 @@ export function LayerView({
         onClick={(event) => {
           event.stopPropagation()
           onSelectLayer(layer.id)
+        }}
+        onKeyDown={(event) => {
+          if (!selected) return
+          const stepMm = event.shiftKey ? 5 : 1
+          const stepX = stepMm / page.sizeMm.widthMm
+          const stepY = stepMm / page.sizeMm.heightMm
+          if (event.key === 'ArrowLeft') {
+            event.preventDefault()
+            onChangeLayer(layer.id, { xRatio: clampLayerTopLeftRatio(layer.xRatio - stepX, layer.widthRatio) }, layer.placement === 'consecutive')
+          } else if (event.key === 'ArrowRight') {
+            event.preventDefault()
+            onChangeLayer(layer.id, { xRatio: clampLayerTopLeftRatio(layer.xRatio + stepX, layer.widthRatio) }, layer.placement === 'consecutive')
+          } else if (event.key === 'ArrowUp') {
+            event.preventDefault()
+            onChangeLayer(layer.id, { yRatio: clampLayerTopLeftRatio(layer.yRatio - stepY, layer.heightRatio) }, layer.placement === 'consecutive')
+          } else if (event.key === 'ArrowDown') {
+            event.preventDefault()
+            onChangeLayer(layer.id, { yRatio: clampLayerTopLeftRatio(layer.yRatio + stepY, layer.heightRatio) }, layer.placement === 'consecutive')
+          } else if (event.key === '[' && layer.placement !== 'consecutive') {
+            event.preventDefault()
+            onChangeLayer(layer.id, { rotation: layer.rotation - 1 }, false)
+          } else if (event.key === ']' && layer.placement !== 'consecutive') {
+            event.preventDefault()
+            onChangeLayer(layer.id, { rotation: layer.rotation + 1 }, false)
+          } else if (event.key === 'Delete' || event.key === 'Backspace') {
+            event.preventDefault()
+            onDeleteLayer?.()
+          } else if (event.key === 'Escape') {
+            event.preventDefault()
+            onDeselectLayer?.()
+          }
         }}
         onPointerDown={startDrag}
       >

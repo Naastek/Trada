@@ -233,7 +233,7 @@ describe('Workbench', () => {
     await waitFor(() => expect(api.updateBatchItem).toHaveBeenCalledTimes(2), { timeout: 1500 })
   })
 
-  it('keeps side columns independently scrollable and follows middle-column scroll deltas', async () => {
+  it('keeps side columns independently scrollable without coupling middle-column scroll', async () => {
     renderLoaded()
     await uploadFile()
     openDetail(autoItem.original_filename)
@@ -245,15 +245,15 @@ describe('Workbench', () => {
     detail.scrollTop = 5
     review.scrollTop = 40
     fireEvent.scroll(review)
-    expect(queue.scrollTop).toBe(60)
-    expect(detail.scrollTop).toBe(45)
+    expect(queue.scrollTop).toBe(20)
+    expect(detail.scrollTop).toBe(5)
 
     queue.scrollTop = 75
     detail.scrollTop = 10
     review.scrollTop = 55
     fireEvent.scroll(review)
-    expect(queue.scrollTop).toBe(90)
-    expect(detail.scrollTop).toBe(25)
+    expect(queue.scrollTop).toBe(75)
+    expect(detail.scrollTop).toBe(10)
   })
 
   it('retains detected itineraries as standalone attachments instead of adding them to the invoice queue', async () => {

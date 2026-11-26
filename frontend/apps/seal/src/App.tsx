@@ -7,7 +7,6 @@ import { useDraftInbox } from './hooks/useDraftInbox'
 import { useSealCaseActions } from './hooks/useSealCaseActions'
 import { usePdfLayers } from './hooks/usePdfLayers'
 import { useFeishuImportFailures } from './hooks/useFeishuImportFailures'
-import { useStampLibrary } from './hooks/useStampLibrary'
 import { requestErrorStatus } from '@trada/shared/browserTransport'
 import { readAllowedSearchParam,replaceSearchParams } from '@trada/shared/navigationState'
 import { getAppReleaseVersion } from '@trada/shared/releaseVersions'
@@ -44,7 +43,6 @@ import { dispatchToast } from './components/toastEvents'
 import { FeishuSettingsBridge } from './FeishuSettingsBridge'
 import { type PageSizeMillimeters,} from './layerGeometry'
 import { ArchiveView } from './views/ArchiveView'
-import { AssetsView } from './views/AssetsView'
 import { DraftsView } from './views/DraftsView'
 import { FeishuView } from './views/FeishuView'
 import { WorkbenchView } from './views/WorkbenchView'
@@ -119,14 +117,8 @@ export default function App() {
   const [feishuBatch, setFeishuBatch] = useState<FeishuBatchWorkbench | null>(null)
   const [activeView, setActiveView] = useState<ViewKey>(initialView)
   const [activeCaseId, setActiveCaseId] = useState('')
-  const [editingImageAssetId, setEditingImageAssetId] = useState('')
-  const [assetDialog, setAssetDialog] = useState<'folder' | 'image' | 'stamp' | ''>('')
   const [assetKind, setAssetKind] = useState<SealAssetVersion['kind']>('stamp')
   const [caseForm, setCaseForm] = useState({ sealReason: '' })
-  const [editingAssetFolderId, setEditingAssetFolderId] = useState('')
-  const [editingAssetId, setEditingAssetId] = useState('')
-  const [editingAssetName, setEditingAssetName] = useState('')
-  const [editingFolderId, setEditingFolderId] = useState('')
   const [error, setError] = useState('')
   const [showHiddenImportFailures, setShowHiddenImportFailures] = useState(false)
   const [importFailureHistoryError, setImportFailureHistoryError] = useState('')
@@ -146,16 +138,12 @@ export default function App() {
   const [localDraftFiles, setLocalDraftFiles] = useState<LocalDraftFiles>(EMPTY_LOCAL_DRAFT_FILES)
   const [layers, setLayers] = useState<SealLayer[]>([])
   const [layersDirty, setLayersDirty] = useState(false)
-  const [newFolderName, setNewFolderName] = useState('')
-  const [newStampFile, setNewStampFile] = useState<File | null>(null)
-  const [newStampFolderId, setNewStampFolderId] = useState('')
-  const [newStampName, setNewStampName] = useState('')
-  const [newStampDefaultRotation, setNewStampDefaultRotation] = useState(0)
   const [pageSizes, setPageSizes] = useState<PageSizeMillimeters[]>([])
   const [activePreviewPageIndex, setActivePreviewPageIndex] = useState(0)
   const [hasPendingCreatedCase, setHasPendingCreatedCase] = useState(false)
   const [pendingLeaveIntent, setPendingLeaveIntent] = useState<LeaveIntent | null>(null)
-  const [query, setQuery] = useState('')
+  const [draftsQuery, setDraftsQuery] = useState('')
+  const [archiveQuery, setArchiveQuery] = useState('')
   const [showAllAdminInboxes, setShowAllAdminInboxes] = useState(false)
   const [draggedInboxCaseId, setDraggedInboxCaseId] = useState('')
   const [transferTargets, setTransferTargets] = useState<Record<string, string>>({})
@@ -288,14 +276,6 @@ export default function App() {
 
     return stampLibraryAssets
   }, [selectedStampFolderId, stampLibraryAssets])
-  const stampFolderCounts = useMemo(() => {
-    const counts = new Map<string, number>()
-    for (const asset of stampLibraryAssets) {
-      counts.set(asset.folderId || UNFILED_STAMP_FOLDER_ID, (counts.get(asset.folderId || UNFILED_STAMP_FOLDER_ID) ?? 0) + 1)
-    }
-
-    return counts
-  }, [stampLibraryAssets])
   const activeCase = cases.find((record) => record.id === activeCaseId) ?? null
   const activeFeishuBatch = activeCase?.source === 'feishu' && activeCase.feishuBatchId && feishuBatch?.batchId === activeCase.feishuBatchId
     ? feishuBatch
@@ -331,7 +311,6 @@ export default function App() {
   )
   const selectedLayer = layers.find((layer) => layer.id === selectedLayerId) ?? null
   const selectedAsset = enabledAssets.find((asset) => asset.id === selectedAssetId && asset.kind === assetKind) ?? selectPreferredAsset(enabledAssets, assetKind)
-  const selectedLibraryAsset = libraryAssets.find((asset) => asset.id === selectedLibraryAssetId) ?? null
   const paperReady = !activeCase?.sourceFileName || activeCase.summaryJson?.workingPaperVersion === WORKING_PAPER_VERSION
   const pdfUrl = localDraftFiles.sourcePreviewUrl || (paperReady && activeCase?.sourceFileName && !localDraftFiles.sourceRemoved ? casePdfUrl(activeCase.id, activeCase.updatedAt) : '')
   const paperGeometryReady = Boolean(pdfUrl) && pageSizes.length > 0
@@ -340,12 +319,12 @@ export default function App() {
   const approvalProofUrl =
     localDraftFiles.approvalProofPreviewUrl ||
     (activeCase?.approvalProofFileName && !localDraftFiles.approvalProofRemoved ? caseApprovalProofUrl(activeCase.id, activeCase.updatedAt) : '')
-  const recordMatchesQuery = useCallback((record: SealCaseRecord) => {
+  const recordMatchesQuery = useCallback((record: SealCaseRecord, term: string) => {
     const usedAssets = caseAssetUsage(record).map((asset) => asset.label).join(' ')
     const value = `${caseDisplayTitle(record)} ${caseDisplayReason(record)} ${record.operatorDisplayName} ${record.sourceFileName} ${usedAssets}`.toLowerCase()
-    return value.includes(query.trim().toLowerCase())
-  }, [query])
-  const filteredDraftCases = inboxCases.filter((record) => taskAttachments(record).some(recordMatchesQuery))
+    return value.includes(term.trim().toLowerCase())
+  }, [])
+  const filteredDraftCases = inboxCases.filter((record) => taskAttachments(record).some((item) => recordMatchesQuery(item, draftsQuery)))
   const visibleDraftCases = isSealAdmin && !showAllAdminInboxes
     ? filteredDraftCases.filter((record) => record.operatorAuthUserId === currentAuthUserId)
     : filteredDraftCases
@@ -370,7 +349,7 @@ export default function App() {
       cases: filteredDraftCases.filter((record) => record.operatorAuthUserId === user.authUserId),
     }))
   }, [activeSealUsers, filteredDraftCases, isSealAdmin, manualCaseCreationEnabled])
-  const filteredArchivedCases = archivedCases.filter(recordMatchesQuery)
+  const filteredArchivedCases = archivedCases.filter((record) => recordMatchesQuery(record, archiveQuery))
   const visibleNavItems = useMemo(() => {
     const visible = bootstrap
       ? SEAL_NAV_ITEMS.filter((item) => item.view !== 'feishu').filter((item) => ADMIN_ONLY_VIEWS.has(item.view) || hasSealPermission(bootstrap.currentUser, item.permissionKey))
@@ -439,7 +418,7 @@ export default function App() {
 
   const { toggleHiddenImportFailures, actOnImportFailure, acknowledgeImportFailure } = useFeishuImportFailures({ importFailureActionRef, noticeReadEpochRef, setAcknowledgingImportFailureId, setBootstrap, setFailureAcknowledgeError, setImportFailureAction, setImportFailureErrors, setImportFailureHistoryError, setNoticeRefreshError, setShowHiddenImportFailures, showHiddenImportFailures })
 
-  const { logoutToLoginImmediately, startNewDraft, openCaseInWorkbench, logoutToLogin, applyLeaveIntent, requestLeave, handleMobileNavigate, cancelDraftLeavePrompt, discardDraftAndLeave } = useWorkbenchNavigation({ activeCase, activeView, canOpenView, clearLocalDraftFiles, feishuWorkspaceRef, loggingOut, manualCaseCreationEnabled, pendingCreatedCaseRef, pendingLeaveIntent, resetWorkbenchLocalState, setActiveCaseId, setActiveView, setCaseForm, setEditingAssetFolderId, setEditingAssetId, setEditingAssetName, setError, setHasPendingCreatedCase, setLayers, setLayersDirty, setLoggingOut, setLogoutError, setMobileMenuOpen, setPageSizes, setPendingLeaveIntent, setSelectedLayerId, shouldPromptBeforeLeavingDraft, writeCaseIdToUrl })
+  const { logoutToLoginImmediately, startNewDraft, openCaseInWorkbench, logoutToLogin, applyLeaveIntent, requestLeave, handleMobileNavigate, cancelDraftLeavePrompt, discardDraftAndLeave } = useWorkbenchNavigation({ activeCase, activeView, canOpenView, clearLocalDraftFiles, feishuWorkspaceRef, loggingOut, manualCaseCreationEnabled, pendingCreatedCaseRef, pendingLeaveIntent, resetWorkbenchLocalState, setActiveCaseId, setActiveView, setCaseForm, setError, setHasPendingCreatedCase, setLayers, setLayersDirty, setLoggingOut, setLogoutError, setMobileMenuOpen, setPageSizes, setPendingLeaveIntent, setSelectedLayerId, shouldPromptBeforeLeavingDraft, writeCaseIdToUrl })
 
   const { persistCurrentDraft } = useDraftPersistence({ activeCase, bootstrap, caseForm, clearLocalDraftFiles, layers, layersDirty, localDraftFiles, paperReady, pendingCreatedCaseRef, replaceCase, setHasPendingCreatedCase, setLayersDirty })
 
@@ -457,42 +436,6 @@ export default function App() {
     } finally {
       setIsSaving(false)
     }
-  }
-
-  function replaceAsset(record: SealAssetVersion) {
-    setBootstrap((current) =>
-      current
-        ? {
-            ...current,
-            assets: current.assets.map((asset) => (asset.id === record.id ? record : asset)),
-          }
-        : current,
-    )
-  }
-
-  const replaceAssetVersion = useCallback((previousAssetVersionId: string, record: SealAssetVersion) => {
-    setBootstrap((current) =>
-      current
-        ? {
-            ...current,
-            assets: [
-              record,
-              ...current.assets
-                .map((asset) => (asset.id === previousAssetVersionId ? { ...asset, enabled: false } : asset))
-                .filter((asset) => asset.id !== record.id),
-            ],
-          }
-        : current,
-    )
-  }, [])
-
-  const editingImageAsset = libraryAssets.find((asset) => asset.id === editingImageAssetId) ?? null
-
-  function onAssetImageSaved(previousId: string, asset: SealAssetVersion) {
-    if (asset.id === previousId) replaceAsset(asset)
-    else replaceAssetVersion(previousId, asset)
-    setSelectedLibraryAssetId(asset.id)
-    setSelectedAssetId((current) => current === previousId ? asset.id : current)
   }
 
   const { uploadProofFile, previewSourceFile, deleteCurrentUpload, deleteDraftCase, startClosingTask, closeFeishuTask, dismissCompletedTask, transferCase } = useSealCaseActions({ activeCase, activeCaseId, activeSealUsers, closeReason, closingTask, confirm, feishuBatchAttachmentCounts, isMultiAttachmentFeishuBatch, layers, layersDirty, persistCurrentDraft, removeCase, resetWorkbenchLocalState, setActiveCaseId, setActiveView, setBootstrap, setCloseReason, setCloseTaskError, setClosingTask, setDraggedInboxCaseId, setError, setIsSaving, setLayers, setLayersDirty, setLocalDraftFiles, setPageSizes, setSelectedLayerId, setTransferTargets, transferTargets })
@@ -538,8 +481,6 @@ export default function App() {
 
   const { bindFeishuConnection, skipCurrentFeishuBinding } = useFeishuConnections({ feishuBindings, feishuSettingsRef, pendingFeishuBindings, setBootstrap, setError, setFeishuBindingModalOpen, setIsSaving })
 
-  const { closeAssetDialog, openEditFolderDialog, submitAssetFolder, submitStampAsset, startEditingAsset, saveAssetMetadata, openAssetImageSettings, deleteAssetFromLibrary, replaceAssetImageFromLibrary, pasteAssetImageFromLibrary } = useStampLibrary({ ALL_STAMP_FOLDER_ID, UNFILED_STAMP_FOLDER_ID, activeView, assetFolders, bootstrap, confirm, editingAssetFolderId, editingAssetName, editingFolderId, isSaving, newFolderName, newStampDefaultRotation, newStampFile, newStampFolderId, newStampName, replaceAsset, replaceAssetVersion, selectedAssetId, selectedLibraryAsset, selectedStampFolderId, setAssetDialog, setBootstrap, setEditingAssetFolderId, setEditingAssetId, setEditingAssetName, setEditingFolderId, setEditingImageAssetId, setError, setIsSaving, setNewFolderName, setNewStampDefaultRotation, setNewStampFile, setNewStampFolderId, setNewStampName, setSelectedAssetId, setSelectedLibraryAssetId, setSelectedStampFolderId })
-
   const { addNormalLayer, addSignatureLayer, addConsecutiveLayerGroup, addDate, placeDroppedTool, dragTool, updateLayer, selectAssetForTool, removeSelectedLayer, selectedLayerWidth } = usePdfLayers({ activeCase, activePreviewPageIndex, canPlaceTools, documentPageCount, enabledAssets, layers, pageSizes, selectedAsset, selectedLayer, selectedLayerId, setLayers, setLayersDirty, setSelectedAssetId, setSelectedLayerId })
 
   useEffect(() => {
@@ -579,9 +520,6 @@ export default function App() {
     />
   ) : null
 
-  const canManageStampAssets = hasSealPermission(bootstrap.currentUser, 'asset.stamp.manage')
-  const canManageAssetFolders = hasSealPermission(bootstrap.currentUser, 'asset.folder.manage')
-  const canMaintainStampLibrary = canManageStampAssets || canManageAssetFolders
   const feishuOnly = bootstrap.manualCaseCreationEnabled === false
   const activeViewAccessible = canOpenView(activeView)
   const navigationLabel = (view: ViewKey, label: string) => feishuOnly
@@ -838,8 +776,8 @@ export default function App() {
             actOnImportFailure={actOnImportFailure}
             acknowledgeImportFailure={acknowledgeImportFailure}
             failureAcknowledgeError={failureAcknowledgeError}
-            query={query}
-            setQuery={setQuery}
+            query={draftsQuery}
+            setQuery={setDraftsQuery}
             adminInboxGroups={adminInboxGroups}
             draggedInboxCaseId={draggedInboxCaseId}
             inboxCases={inboxCases}
@@ -861,63 +799,12 @@ export default function App() {
           /> : null}
 
         {activeView === 'archive' && activeViewAccessible ? <ArchiveView
-            query={query}
-            setQuery={setQuery}
+            query={archiveQuery}
+            setQuery={setArchiveQuery}
             feishuOnly={feishuOnly}
             filteredArchivedCases={filteredArchivedCases}
             canDownloadArchivedPdfs={canDownloadArchivedPdfs}
             bootstrap={bootstrap}
-          /> : null}
-
-
-
-        {activeView === 'assets' && activeViewAccessible ? <AssetsView
-            canMaintainStampLibrary={canMaintainStampLibrary}
-            selectedStampFolderId={selectedStampFolderId}
-            ALL_STAMP_FOLDER_ID={ALL_STAMP_FOLDER_ID}
-            setSelectedStampFolderId={setSelectedStampFolderId}
-            stampLibraryAssets={stampLibraryAssets}
-            assetFolders={assetFolders}
-            stampFolderCounts={stampFolderCounts}
-            canManageAssetFolders={canManageAssetFolders}
-            isSaving={isSaving}
-            openEditFolderDialog={openEditFolderDialog}
-            UNFILED_STAMP_FOLDER_ID={UNFILED_STAMP_FOLDER_ID}
-            visibleStampLibraryAssets={visibleStampLibraryAssets}
-            selectedLibraryAssetId={selectedLibraryAssetId}
-            editingAssetId={editingAssetId}
-            bootstrap={bootstrap}
-            saveAssetMetadata={saveAssetMetadata}
-            editingAssetName={editingAssetName}
-            setEditingAssetName={setEditingAssetName}
-            editingAssetFolderId={editingAssetFolderId}
-            setEditingAssetFolderId={setEditingAssetFolderId}
-            setEditingAssetId={setEditingAssetId}
-            setSelectedLibraryAssetId={setSelectedLibraryAssetId}
-            pasteAssetImageFromLibrary={pasteAssetImageFromLibrary}
-            startEditingAsset={startEditingAsset}
-            openAssetImageSettings={openAssetImageSettings}
-            replaceAssetImageFromLibrary={replaceAssetImageFromLibrary}
-            deleteAssetFromLibrary={deleteAssetFromLibrary}
-            setError={setError}
-            assetDialog={assetDialog}
-            editingFolderId={editingFolderId}
-            closeAssetDialog={closeAssetDialog}
-            submitAssetFolder={submitAssetFolder}
-            newFolderName={newFolderName}
-            setNewFolderName={setNewFolderName}
-            submitStampAsset={submitStampAsset}
-            newStampName={newStampName}
-            setNewStampName={setNewStampName}
-            newStampFolderId={newStampFolderId}
-            setNewStampFolderId={setNewStampFolderId}
-            newStampFile={newStampFile}
-            setNewStampFile={setNewStampFile}
-            newStampDefaultRotation={newStampDefaultRotation}
-            setNewStampDefaultRotation={setNewStampDefaultRotation}
-            editingImageAsset={editingImageAsset}
-            onAssetImageSaved={onAssetImageSaved}
-            setIsSaving={setIsSaving}
           /> : null}
         <Modal
           className="feishu-binding-modal"
