@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -131,9 +131,7 @@ describe('Stoka Design Mode', () => {
     expect(screen.getByRole('heading', { name: '全盘透视', level: 1 })).toHaveClass('sr-only')
     const toolbar = screen.getByRole('toolbar', { name: '工作台视角切换' })
     expect(within(toolbar).getByRole('tablist', { name: '工作台视角' })).toBeInTheDocument()
-    await waitFor(() => {
-      expect(within(screen.getByRole('group', { name: '数据时效' })).getByRole('status', { name: '数据读取状态' })).toHaveTextContent('数据读取')
-    })
+    expect(screen.queryByRole('group', { name: '数据时效' })).not.toBeInTheDocument()
     expect(screen.getByRole('tab', { name: '总览' })).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: '矩阵' })).toHaveAttribute('aria-selected', 'true')
     expect(screen.queryByRole('tab', { name: '补货处理' })).not.toBeInTheDocument()
@@ -149,9 +147,7 @@ describe('Stoka Design Mode', () => {
     expect(await findLazyPageHeading('全盘透视')).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '总览', level: 1 })).not.toBeInTheDocument()
     expect(screen.queryByText(/总览：结论\/摘要/)).not.toBeInTheDocument()
-    await waitFor(() => {
-      expect(within(screen.getByRole('group', { name: '数据时效' })).getByRole('status', { name: '数据读取状态' })).toHaveTextContent('数据读取')
-    })
+    expect(screen.queryByRole('group', { name: '数据时效' })).not.toBeInTheDocument()
     expect((await screen.findAllByText(/黄油鸡排客户/)).length).toBeGreaterThan(0)
 
     await userEvent.click(screen.getByRole('tab', { name: '矩阵' }))
@@ -169,9 +165,7 @@ describe('Stoka Design Mode', () => {
     await userEvent.click(within(mainNav).getByRole('button', { name: '库存与在途' }))
     expect(await findLazyPageHeading('库存与在途')).toHaveClass('sr-only')
     expect((await screen.findAllByText('设计模式黄油鸡排')).length).toBeGreaterThan(0)
-    expect(screen.getByRole('columnheader', { name: /到港周/ })).toBeInTheDocument()
-    expect(screen.getByRole('columnheader', { name: /可入仓日期/ })).toBeInTheDocument()
-    expect(screen.getByRole('columnheader', { name: '延迟天数' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '周度到港' })).not.toBeInTheDocument()
     expect(screen.queryByRole('columnheader', { name: 'ETD POL' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '船期默认天数设置' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'XSY 映射设置' })).not.toBeInTheDocument()

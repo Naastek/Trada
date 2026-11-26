@@ -127,7 +127,7 @@ export async function openWorkbenchOverviewTab() {
   expect(screen.getByRole('heading', { name: '全盘透视', level: 1 })).toHaveClass('sr-only')
   expect(screen.queryByRole('heading', { name: '总览', level: 1 })).not.toBeInTheDocument()
   expect(screen.getByRole('toolbar', { name: '工作台视角切换' })).toBeInTheDocument()
-  await expectWorkbenchToolbarSyncStatus()
+  expect(screen.queryByRole('group', { name: '数据时效' })).not.toBeInTheDocument()
   expect(screen.queryByText(/总览：结论\/摘要/)).not.toBeInTheDocument()
   await screen.findByRole('group', { name: '供货概况' })
 }

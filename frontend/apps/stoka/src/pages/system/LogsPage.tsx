@@ -124,7 +124,6 @@ export function LogsPage() {
     >
       <Panel
         title="操作记录"
-        titleHint="按操作人筛选权限范围内的历史记录。时间统一为北京时间；详情展示已记录的业务字段，未记录的信息无法追溯。"
         actions={(
           <>
             <span className="muted">操作人</span>

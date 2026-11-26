@@ -1,6 +1,6 @@
 import { ScrollArea } from '@trada/ui/scrollArea'
 /* eslint-disable react-refresh/only-export-components */
-import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type DragEvent } from 'react'
 import { ChevronRight, GripVertical, ListFilter, X } from 'lucide-react'
 import { ChoiceSelectControl, type ChoiceSelectOption } from '@trada/ui/choiceSelect'
 import { FloatingPopover } from '@trada/ui/floating'
@@ -16,12 +16,10 @@ import {
   type NumberColumnFilter,
   type NumberFilterOp,
 } from '../tableColumnFilters'
-import { FormulaValue } from './FormulaValue'
 import { Button, Checkbox, type CheckedState } from './Primitives'
 import './tableEnhancements.css'
 import type { TableSortState, TableSortStack, DataTableColumn, TableColumnSettingsState, DataTableProps, DataTableBulkSelection, MatrixTableProps, TableSortChip, RenderedColumn } from './tableSystemTypes'
 import { semanticColumnWidths, minResizableColumnWidth, maxResizableColumnWidth, clampColumnWidth, defaultTableColumnWidth, buildGroupedEntries, groupedColumns } from './tableSystemModel'
-import { shouldExplainTableCell, formulaForTableCell } from './tableSystemPresentation'
 
 function sortStackFromTableSort(sort?: TableSortState | TableSortStack): TableSortStack {
   if (!sort) return []
@@ -101,10 +99,6 @@ const rowClickInteractiveSelector = [
   '[data-row-click-ignore]',
 ].join(',')
 
-function isPrimitiveCellContent(content: ReactNode): content is string | number {
-  return typeof content === 'string' || typeof content === 'number'
-}
-
 function isInteractiveRowClickTarget(target: EventTarget | null, rowElement: HTMLTableRowElement) {
   if (!(target instanceof Element)) return false
   const interactiveElement = target.closest(rowClickInteractiveSelector)
@@ -112,13 +106,7 @@ function isInteractiveRowClickTarget(target: EventTarget | null, rowElement: HTM
 }
 
 function renderTableCellContent<Row extends Record<string, unknown>>(column: DataTableColumn<Row>, row: Row) {
-  const content = column.render(row)
-  if (!isPrimitiveCellContent(content) || !shouldExplainTableCell(column.title, content)) return content
-  return (
-    <FormulaValue label={column.title} formula={formulaForTableCell(column.title, content)}>
-      {content}
-    </FormulaValue>
-  )
+  return column.render(row)
 }
 
 function orderedVisibleColumns<Row extends Record<string, unknown>>(

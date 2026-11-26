@@ -43,7 +43,7 @@ describe('PlanAnalysisPage', () => {
     expect(await screen.findByText(/截至目前 1 项/)).toBeInTheDocument()
     expect(screen.getByRole('table', { name: '计划分析明细' })).toHaveTextContent('截至目前')
     await browser.click(screen.getAllByText('客户甲')[0].closest('tr')!)
-    expect(await screen.findByText('包含截至目前的未结束月份；订单为已登记预计到货，非实际发货，结果会随登记更新。')).toBeInTheDocument()
+    expect(await screen.findByRole('dialog', { name: '计划与订单明细' })).toBeInTheDocument()
   })
   it('does not request either business line for a plan-only account', () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch')

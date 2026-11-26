@@ -694,7 +694,6 @@ export function ResultPage({
         {(!error || (lastSyncedAt !== null && !staleCalculation)) && hasWorklistRows ? (
           <Panel
             title="补货优先级"
-            titleHint="按到仓截止跟进补货任务；点行查看缺口原因、负责人和处理状态。"
             hint={urgent ? `${urgent.customerName} / ${urgent.productName} ${displayDate(urgent.demandDate)} 前入仓` : undefined}
             actions={(
               <PageActions>
@@ -720,7 +719,6 @@ export function ResultPage({
                 value={productionLeadDays}
                 onChange={updateProductionLeadDays}
               />
-              <span className="muted" style={{ paddingBottom: 7 }}>仅用于本页倒推排产日期，不创建生产或船期安排</span>
             </div>
             <DataTable
               ariaLabel="补货优先级"
@@ -770,7 +768,7 @@ export function ResultPage({
                 <div><span>应供量</span><strong>{ton(selected.requiredQtyTon)} 吨</strong></div>
                 <div><span>已覆盖</span><strong>{ton(selected.allocatedQtyTon)} 吨</strong></div>
               </div>
-              <p className="muted">预计入仓日期必须不晚于 {displayDate(selected.demandDate)}；建议生产时间按当前页面提前期倒推，仅用于显示。{selected.reason}，{selected.suggestedAction}</p>
+              {(selected.reason || selected.suggestedAction) ? <p className="muted">{[selected.reason, selected.suggestedAction].filter(Boolean).join('，')}</p> : null}
             </Panel>
             {drillLoading ? <LoadingState message="解释区加载中" /> : null}
             {drillError ? <ErrorState message={drillError} /> : null}

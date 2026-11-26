@@ -139,17 +139,12 @@
 }
 
 .full-matrix-page .full-matrix-table .full-matrix-cell__value {
-  min-height: 0;
-  font-size: 14px;
-  line-height: 1.2;
-}
-
-.full-matrix-page .full-matrix-cell__headline .formula-value__content {
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  font-size: inherit;
-  line-height: inherit;
+  min-height: 0;
+  font-size: 14px;
+  line-height: 1.2;
 }
 
 .full-matrix-page .full-matrix-table .full-matrix-cell__unit {
@@ -170,23 +165,24 @@
   white-space: nowrap;
 }
 
-.full-matrix-page .full-matrix-table .full-matrix-cell__row > .formula-value {
+.full-matrix-page .full-matrix-table .full-matrix-cell__row > .full-matrix-cell__flow,
+.full-matrix-page .full-matrix-table .full-matrix-cell__row > .full-matrix-cell__ending-value {
   margin-left: auto;
 }
 
-.full-matrix-page .full-matrix-table .full-matrix-cell .formula-value,
-.full-matrix-page .full-matrix-table .full-matrix-cell .formula-value__content {
+.full-matrix-page .full-matrix-table .full-matrix-cell :is(.full-matrix-cell__flow, .full-matrix-cell__ending-value) {
   min-width: 0;
   max-width: 100%;
-  flex-wrap: wrap;
-  white-space: normal;
-  overflow-wrap: anywhere;
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+  overflow-wrap: normal;
 }
 
-.full-matrix-page .full-matrix-table .full-matrix-cell .formula-value__content > span {
+.full-matrix-page .full-matrix-table .full-matrix-cell :is(.full-matrix-cell__flow, .full-matrix-cell__ending-value) > span {
   min-width: 0;
-  white-space: normal;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
+  overflow-wrap: normal;
 }
 
 .full-matrix-page .full-matrix-table .full-matrix-cell__ending {
@@ -206,11 +202,8 @@
   gap: 4px;
 }
 
-.full-matrix-page .full-matrix-table .full-matrix-cell__ending > .formula-value {
+.full-matrix-page .full-matrix-table .full-matrix-cell__ending > .full-matrix-cell__ending-value {
   justify-self: end;
-}
-
-.full-matrix-page .full-matrix-table .full-matrix-cell__ending .formula-value__content {
   flex-wrap: nowrap;
   font-size: 20px;
   line-height: 1.1;
@@ -255,7 +248,7 @@
 }
 
 /* Amber consumption and green arrivals keep their meaning on every card tone. */
-.full-matrix-page .formula-value.full-matrix-cell__flow {
+.full-matrix-page .full-matrix-cell__flow {
   padding: 1px 5px;
   text-align: right;
 }
@@ -270,24 +263,20 @@
   --matrix-flow-ink: var(--color-ok);
 }
 
-.full-matrix-page .full-matrix-table .full-matrix-cell__row--in > .formula-value {
+.full-matrix-page .full-matrix-table .full-matrix-cell__row--in > .full-matrix-cell__flow {
   box-sizing: border-box;
   width: 96px;
   max-width: calc(100% - 30px);
   flex: 0 0 auto;
+  justify-content: flex-end;
+  font-variant-numeric: tabular-nums;
   background: var(--color-ok-soft);
   border: 0;
   border-radius: 4px;
 }
 
-.full-matrix-page .full-matrix-table .full-matrix-cell__row--in .formula-value__content {
-  width: 100%;
-  justify-content: flex-end;
-  font-variant-numeric: tabular-nums;
-}
-
-.full-matrix-page .full-matrix-table .full-matrix-cell .full-matrix-cell__flow .formula-value__content,
-.full-matrix-page .full-matrix-table .full-matrix-cell .full-matrix-cell__flow .formula-value__content span {
+.full-matrix-page .full-matrix-table .full-matrix-cell .full-matrix-cell__flow,
+.full-matrix-page .full-matrix-table .full-matrix-cell .full-matrix-cell__flow span {
   color: var(--matrix-flow-ink);
 }
 
@@ -606,7 +595,7 @@
 .full-matrix-page .full-matrix-table .full-matrix-cell { border-left-width: 1px; border-radius: 6px; }
 .full-matrix-page .full-matrix-table .full-matrix-cell:is(:hover, :focus-visible) { transform: none; box-shadow: none; }
 .full-matrix-page .full-matrix-table .full-matrix-cell__label { white-space: nowrap; flex: 0 0 auto; }
-.full-matrix-page .full-matrix-table .full-matrix-cell__ending .formula-value__content { font-size: 18px; }
+.full-matrix-page .full-matrix-table .full-matrix-cell__ending .full-matrix-cell__ending-value { font-size: 18px; }
 .full-matrix-page .full-matrix-table tbody tr > :is(th, td) { border-bottom: 1px solid var(--color-border); }
 @media (max-width: 767px) {
   .full-matrix-page .full-matrix-table tbody tr { grid-template-rows: 64px 84px; }
@@ -620,7 +609,7 @@
 }
 
 /* Stable geometry: never use line wrapping to fit a stock fact into a column. */
-.full-matrix-page .full-matrix-table .full-matrix-cell :is(.formula-value, .formula-value__content, .formula-value__content > span),
+.full-matrix-page .full-matrix-table .full-matrix-cell :is(.full-matrix-cell__flow, .full-matrix-cell__flow > span, .full-matrix-cell__ending-value, .full-matrix-cell__ending-value > span, .full-matrix-cell__runway),
 .full-matrix-page .full-matrix-table .full-matrix-cell__stockout,
 .full-matrix-page .full-matrix-plan-progress__detail {
   white-space: nowrap;

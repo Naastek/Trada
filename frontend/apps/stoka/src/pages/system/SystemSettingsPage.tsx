@@ -1,14 +1,13 @@
 import { feishuIntegrationHref } from '../../../../../integrations/feishuIdentity/navigation'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { BookOpen, DatabaseBackup, RotateCcw, Save, SlidersHorizontal, Upload, UserRound } from 'lucide-react'
+import { DatabaseBackup, RotateCcw, Save, SlidersHorizontal, Upload, UserRound } from 'lucide-react'
 import { AppData, BackupRow, User } from '../../types'
 import { EmptyState, ErrorState, LoadingState, PermissionGate } from '@trada/ui/states'
 import { fetchBackups, patchJson, requestErrorMessage, requestJson } from '../../api/client'
-import { HelpTip, useConfirmDialog } from '@trada/ui/surfaces'
+import { useConfirmDialog } from '@trada/ui/surfaces'
 import { n, parameterLabel, valueText } from '../../utils/format'
 import { Button, DataTable, FileInput, Message, Panel, Stack, TableActions, TextAction } from '../../components/Primitives'
 import { Badge } from '../../components/Badge'
-import { StokaOperationGuideEntry } from './StokaOperationGuide'
 import { readSettingsSection, replaceSettingsSection, type StokaSettingsSection } from '../../settingsQuery'
 import { WorkspaceTabsPage } from '@trada/ui/workspaceTabs'
 import { CustomerWorkspacePreferences, type CustomerWorkspacePreferenceResponse } from './CustomerWorkspacePreferences'
@@ -101,7 +100,6 @@ export function SystemSettingsPage({
     { id: 'preferences', label: '个人偏好', icon: UserRound, allowed: true },
     { id: 'parameters', label: '业务规则', icon: SlidersHorizontal, allowed: canManageParameters },
     { id: 'backups', label: '备份与恢复', icon: DatabaseBackup, allowed: canManageBackups },
-    { id: 'guide', label: '使用帮助', icon: BookOpen, allowed: true },
   ] as const
   const available = sections.filter((section) => section.allowed)
   const active = available.find((section) => section.id === navigation.requested) ?? available[0]
@@ -173,11 +171,6 @@ export function SystemSettingsPage({
               </div>
             ) : null}
           </PermissionGate>
-          {active.id === 'guide' ? (
-            <div id="stoka-settings-content-guide" hidden={active.id !== 'guide'} data-settings-section="guide">
-              <StokaOperationGuideEntry />
-            </div>
-          ) : null}
     </WorkspaceTabsPage>
   )
 }
@@ -247,7 +240,6 @@ function BusinessParameterSettings({ data, reload }: { data: AppData; reload: ()
               <section className="settings-parameter-group" key={category}>
                 <div className="settings-parameter-group__header">
                   <strong>{meta.title}</strong>
-                  <HelpTip label={`${meta.title}说明`} content={meta.hint} />
                 </div>
                 <DataTable
                   rows={rows as unknown as Record<string, unknown>[]}
@@ -256,7 +248,7 @@ function BusinessParameterSettings({ data, reload }: { data: AppData; reload: ()
                       <div className="stoka-parameter-label">
                         <span>{parameterLabel(row)}</span>
                         {row.key === 'demand_consumption_lookback_days' ? (
-                          <><small>天（1–365）</small><HelpTip label="消耗速率回看天数说明" content="包含基准日在内的最近 N 个自然日。优先使用实际出库量；无正数出库时使用基准模型分配量估算。影响日均消耗与可支撑天数，不直接放大计划或扣减库存。" /></>
+                          <small>天（1–365）</small>
                         ) : null}
                       </div>
                     ) },

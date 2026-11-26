@@ -1,6 +1,5 @@
 import { PageActions } from '@trada/ui/layout'
 import { ScrollArea } from '@trada/ui/scrollArea'
-import { HelpTip } from '@trada/ui/surfaces'
 import { FolioRecordEditorModal, type FolioRecord } from '../../../../../integrations/folioCatalog'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Check, ChevronDown, ChevronUp, GripVertical } from 'lucide-react'
@@ -78,8 +77,6 @@ function productFallback(productId: string): Product {
     status: 'active',
   }
 }
-
-const supplyPriorityHelp = '备选产品配置仅保留为参考。当前库存预测和缺口计算按各产品独立计算，不自动替代。'
 
 export function CustomerCenterPage({ data, reload, title = '客户中心', canManage = true }: { data: AppData; reload: () => Promise<void>; title?: string; canManage?: boolean }) {
   const [selectedCustomerId, setSelectedCustomerId] = useState(() => {
@@ -336,7 +333,6 @@ export function CustomerCenterPage({ data, reload, title = '客户中心', canMa
         <legend>
           <span className="substitution-card__title">
             <span>主要产品：{product.product_name}</span>
-            <SupplyPriorityHelp />
           </span>
           <small>{product.product_family}</small>
         </legend>
@@ -514,7 +510,6 @@ export function CustomerCenterPage({ data, reload, title = '客户中心', canMa
             {selectedCustomer ? <>
               <Panel
                 title={selectedCustomer.customer_name}
-                titleHint="当前客户的配置会保存在客户维度，不会影响其他客户。"
                 actions={canManage && selectedCustomer.folio_record_id ? <Button onClick={() => setFolioEditor({ recordId: selectedCustomer.folio_record_id })}>编辑 Folio 资料</Button> : undefined}
               >
                 <div className="customer-management-summary" aria-label={`${selectedCustomer.customer_name} 配置摘要`}>
@@ -522,7 +517,7 @@ export function CustomerCenterPage({ data, reload, title = '客户中心', canMa
                   <span><small>备选产品</small><strong>{acceptedDrafts.reduce((sum, draft) => sum + draft.substituteProductIds.length, 0)}</strong></span>
                 </div>
               </Panel>
-              {activeSection === 'supply-products' ? <Panel title="供应产品" titleHint="勾选当前客户正在供应、可录入计划的主要产品；备选产品只要同类即可在供应优先级中选择。">
+              {activeSection === 'supply-products' ? <Panel title="供应产品">
                 {renderProductPool(acceptedDrafts, setAcceptedDrafts)}
                 {canManage ? <div className="customer-center-save-actions"><FormActions inline>
                   <Button disabled={!selectedCustomerId || savingAcceptedProducts || !hasUnsavedAcceptedProducts} icon={<Check size={15} aria-hidden="true" />} variant="primary" onClick={() => void saveAcceptedProducts()} loading={savingAcceptedProducts}>
@@ -530,7 +525,7 @@ export function CustomerCenterPage({ data, reload, title = '客户中心', canMa
                   </Button>
                 </FormActions></div> : null}
               </Panel> : null}
-              {activeSection === 'priorities' ? <Panel title="供应优先级" titleHint={supplyPriorityHelp}>
+              {activeSection === 'priorities' ? <Panel title="供应优先级">
                 <div className="customer-management-priority-grid">
                   {acceptedDrafts.length
                     ? acceptedDrafts.map((draft) => renderSupplyPriorityCard(draft))
@@ -547,8 +542,4 @@ export function CustomerCenterPage({ data, reload, title = '客户中心', canMa
       </Stack>
     </WorkspaceTabsPage>
   )
-}
-
-function SupplyPriorityHelp() {
-  return <HelpTip label="供应优先级说明" content={supplyPriorityHelp} />
 }

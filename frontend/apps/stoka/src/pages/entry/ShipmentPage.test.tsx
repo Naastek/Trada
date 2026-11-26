@@ -15,7 +15,7 @@ describe('ShipmentPage', () => {
     render(<ShipmentPage data={emptyData} reload={async () => undefined} canReadInventory={false} canReadTransit canEdit={false} />)
 
     expect(screen.getByRole('heading', { name: '库存与在途' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: '周度到港' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '周度到港' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '上传周度船期' })).not.toBeInTheDocument()
   })
 })

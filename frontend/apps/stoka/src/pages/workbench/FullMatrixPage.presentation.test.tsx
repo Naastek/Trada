@@ -234,9 +234,9 @@ describe('FullMatrixPage', () => {
     render(<FullMatrixPage data={data} onOpenShortage={vi.fn()} onOpenTrend={vi.fn()} />)
     const table = await screen.findByRole('table', { name: '全盘透视矩阵' })
     expect(within(table).getByRole('button', { name: /可撑 ≥ 7 天/ })).toBeInTheDocument()
-    expect(table.querySelector('.full-matrix-cell__ending .formula-value__content')).toHaveTextContent('-100')
-    expect(lastCssRule('.full-matrix-cell .full-matrix-cell__ending .formula-value__content')).toContain('font-size: 24px')
-    expect(lastCssRule('.full-matrix-cell.full-matrix-cell--missing .formula-value__content,\n.full-matrix-cell.full-matrix-cell--missing .formula-value__content span,\n.full-matrix-cell.full-matrix-cell--missing .full-matrix-cell__row span:last-child i')).toContain('color: var(--full-matrix-missing-fg)')
+    expect(table.querySelector('.full-matrix-cell__ending .full-matrix-cell__ending-value')).toHaveTextContent('-100')
+    expect(lastCssRule('.full-matrix-cell .full-matrix-cell__ending .full-matrix-cell__ending-value')).toContain('font-size: 24px')
+    expect(lastCssRule('.full-matrix-cell.full-matrix-cell--missing .full-matrix-cell__ending-value,\n.full-matrix-cell.full-matrix-cell--missing .full-matrix-cell__ending-value span,\n.full-matrix-cell.full-matrix-cell--missing .full-matrix-cell__row span:last-child i')).toContain('color: var(--full-matrix-missing-fg)')
     expect(appCssRuleContaining('.full-matrix-scroll', '--trada-table-viewport-max-height: none')).toBeTruthy()
   })
 
@@ -284,14 +284,14 @@ describe('FullMatrixPage', () => {
       const rules = Array.from(style.sheet!.cssRules).filter((rule): rule is CSSStyleRule => rule instanceof CSSStyleRule)
       for (const status of ['ok', 'risk', 'critical', 'missing', 'pending']) {
         card.className = `full-matrix-cell full-matrix-cell--${status}`
-        const incoming = card.querySelector('.full-matrix-cell__row--in > .formula-value')!
-        const outgoing = card.querySelector('.full-matrix-cell__row--out > .formula-value')!
+        const incoming = card.querySelector('.full-matrix-cell__row--in > .full-matrix-cell__flow')!
+        const outgoing = card.querySelector('.full-matrix-cell__row--out > .full-matrix-cell__flow')!
         expect(incoming).toHaveTextContent('+ 846.72')
         expect(outgoing).toHaveTextContent('− 120')
         expect(rules.some(rule => incoming.matches(rule.selectorText) && rule.style.getPropertyValue('background') === 'var(--color-ok-soft)'), status).toBe(true)
         expect(rules.some(rule => outgoing.matches(rule.selectorText) && rule.style.getPropertyValue('background') === 'var(--color-warning-soft)'), status).toBe(true)
         expect(getComputedStyle(incoming).getPropertyValue('--matrix-flow-ink'), status).toBe('var(--color-ok)')
-        expect(getComputedStyle(incoming.querySelector('.formula-value__content > span')!).color, status).toBe('var(--matrix-flow-ink)')
+        expect(getComputedStyle(incoming.querySelector('span')!).color, status).toBe('var(--matrix-flow-ink)')
         expect(getComputedStyle(outgoing).getPropertyValue('--matrix-flow-ink'), status).toBe('var(--color-warning)')
         expect(getComputedStyle(incoming).borderTopWidth, status).toBe('0px')
       }
@@ -323,9 +323,9 @@ describe('FullMatrixPage', () => {
         expect(getComputedStyle(ending).alignSelf, status).toBe('stretch')
         expect(getComputedStyle(ending).gridTemplateRows, status).toBe('auto')
         expect(ending.querySelector('.full-matrix-cell__ending-label > i')).not.toBeNull()
-        expect(ending.querySelector('.formula-value__content > i')).toBeNull()
+        expect(ending.querySelector('.full-matrix-cell__ending-value > i')).toBeNull()
         expect(getComputedStyle(ending.firstElementChild!).whiteSpace, status).toBe('nowrap')
-        const number = ending.querySelector('.formula-value__content > span')!
+        const number = ending.querySelector('.full-matrix-cell__ending-value > span')!
         expect(number).toHaveTextContent('-1,777.766')
         expect(getComputedStyle(number).whiteSpace, status).toBe('nowrap')
         expect(getComputedStyle(number).overflowWrap, status).toBe('normal')
@@ -378,8 +378,8 @@ describe('FullMatrixPage', () => {
       for (const status of ['ok', 'risk', 'critical', 'missing', 'pending']) {
         card.className = `full-matrix-cell full-matrix-cell--${status}`
         const opening = getComputedStyle(card.querySelector('.full-matrix-cell__value')!)
-        const ending = getComputedStyle(card.querySelector('.full-matrix-cell__ending .formula-value__content')!)
-        const endingNumber = getComputedStyle(card.querySelector('.full-matrix-cell__ending .formula-value__content > span')!)
+        const ending = getComputedStyle(card.querySelector('.full-matrix-cell__ending .full-matrix-cell__ending-value')!)
+        const endingNumber = getComputedStyle(card.querySelector('.full-matrix-cell__ending .full-matrix-cell__ending-value > span')!)
         expect(parseFloat(ending.fontSize), status).toBeGreaterThan(parseFloat(opening.fontSize))
         expect(Number(ending.fontWeight), status).toBeGreaterThan(Number(opening.fontWeight))
         expect(opening.color, status).toBe('var(--matrix-opening-ink)')
@@ -392,7 +392,6 @@ describe('FullMatrixPage', () => {
   })
 
   it('shows opening balance as the card headline with order plan and ending balance details', async () => {
-    const user = userEvent.setup()
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse(matrixResponse))
 
     render(
@@ -441,11 +440,7 @@ describe('FullMatrixPage', () => {
     expect(matrixCell).toHaveClass('full-matrix-cell--missing')
     expect(matrixCell).toHaveTextContent('200 吨')
     expect(matrixCell).toHaveTextContent('期初')
-    await user.hover(within(matrixCell).getByText('200'))
-    const openingTooltip = screen.getByRole('tooltip', { name: /期初库存/ })
-    expect(openingTooltip.parentElement).toHaveClass('trada-floating-layer')
-    expect(openingTooltip).toHaveTextContent('上周期期末余量')
-    await user.unhover(within(matrixCell).getByText('200'))
+    expect(matrixCell.querySelector('.formula-value')).toBeNull()
     expect(matrixCell).not.toHaveTextContent('300 吨')
     expect(matrixCell).not.toHaveTextContent('断供')
     expect(within(matrixCell).queryByText('客户需求')).not.toBeInTheDocument()
@@ -454,26 +449,18 @@ describe('FullMatrixPage', () => {
     expect(within(matrixCell).getByText('− 80')).toBeInTheDocument()
     expect(within(matrixCell).getByText('计划余量')).toBeInTheDocument()
     expect(within(matrixCell).getByText('− 220')).toBeInTheDocument()
-    await user.hover(within(matrixCell).getByText('− 220'))
-    expect(screen.getByRole('tooltip', { name: /计划消耗/ })).toHaveTextContent('完整计划先按当前设置放大，再扣除同周期已登记订单后的剩余需求')
-    await user.unhover(within(matrixCell).getByText('− 220'))
     expect(within(matrixCell).getByText('可撑 0 天')).toBeInTheDocument()
     expect(within(matrixCell).getByText('期末')).toBeInTheDocument()
     expect(within(matrixCell).getByText('-100')).toBeInTheDocument()
-    await user.hover(within(matrixCell).getByText('-100'))
-    const endingTooltip = screen.getByRole('tooltip', { name: /期末余量/ })
-    expect(endingTooltip.parentElement).toHaveClass('trada-floating-layer')
-    expect(endingTooltip).toHaveTextContent('期初库存 + 入仓补充 - 订单消耗 - 计划消耗')
     expect(within(matrixCell).queryByText('库存缺口')).not.toBeInTheDocument()
     expect(matrixCell).not.toHaveTextContent('预警')
 
-    const legend = screen.getByRole('group', { name: '颜色说明' })
-    expect(within(legend).getAllByText(/没问题|风险|高风险|断供/)).toHaveLength(5)
+    const legend = screen.getByRole('group', { name: '状态图例' })
+    expect(within(legend).getAllByText(/没问题|风险|高风险|断供/)).toHaveLength(4)
     expect(legend).toHaveTextContent('没问题')
     expect(legend).toHaveTextContent('风险')
     expect(legend).toHaveTextContent('高风险')
     expect(legend).toHaveTextContent('断供')
-    expect(legend).toHaveTextContent('计划风险')
     expect(legend).not.toHaveTextContent('读数')
     expect(legend).not.toHaveTextContent('订单 / 计划')
     expect(legend).not.toHaveTextContent('入仓 到货')
@@ -494,22 +481,7 @@ describe('FullMatrixPage', () => {
     expect(appCssRules('.full-matrix-legend-detail__item > span').join('\n')).toContain('grid-column: 1 / -1')
   })
 
-  it.each(['没问题', '风险', '高风险', '断供'])('keeps %s explanation in a single status-scoped portal', async (label) => {
-    const user = userEvent.setup()
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse(matrixResponse))
-    render(<FullMatrixPage data={data} onOpenShortage={vi.fn()} onOpenTrend={vi.fn()} />)
-    await screen.findByRole('table', { name: '全盘透视矩阵' })
-    await user.hover(screen.getByLabelText(`${label}状态说明`))
-    const detail = await screen.findByRole('tooltip', { name: `${label}说明` })
-    expect(detail.parentElement).toHaveClass('trada-floating-layer')
-    expect(detail).toHaveClass('full-matrix-page', 'full-matrix-legend-detail')
-    expect(detail.querySelectorAll('.full-matrix-legend-detail__item')).toHaveLength(1)
-    expect(detail.querySelector('strong')).toHaveTextContent(label)
-    await user.keyboard('{Escape}')
-    await waitFor(() => expect(screen.queryByRole('tooltip', { name: `${label}说明` })).not.toBeInTheDocument())
-  })
-
-  it('shows each status explanation on hover without a click-opened legend panel', async () => {
+  it('renders static status legend items without hover tooltips', async () => {
     const user = userEvent.setup()
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse(matrixResponse))
 
@@ -522,7 +494,7 @@ describe('FullMatrixPage', () => {
     )
 
     await screen.findByRole('table', { name: '全盘透视矩阵' })
-    const legend = screen.getByRole('group', { name: '颜色说明' })
+    const legend = screen.getByRole('group', { name: '状态图例' })
     const riskItem = within(legend).getByText('风险').closest('.full-matrix-legend__item')
     expect(riskItem).toBeTruthy()
     expect(within(legend).queryByRole('button', { name: '风险' })).not.toBeInTheDocument()
@@ -530,22 +502,7 @@ describe('FullMatrixPage', () => {
 
     await user.hover(riskItem as HTMLElement)
 
-    const detail = await screen.findByRole('tooltip', { name: '风险说明' })
-    expect(detail.parentElement).toHaveClass('trada-floating-layer')
-    expect(detail).toHaveClass('full-matrix-page')
-    expect(within(detail).getByText('风险')).toBeInTheDocument()
-    expect(detail).not.toHaveTextContent('补货缺口')
-    expect(detail).not.toHaveTextContent('未处理预警')
-    expect(detail).toHaveTextContent('库存可撑 8-30 天')
-    expect(detail).toHaveTextContent('30 天内可能断货')
-    expect(detail).not.toHaveTextContent('库存可撑超过 30 天')
-    expect(detail).not.toHaveTextContent('库存可撑 1-7 天')
-    expect(detail).not.toHaveTextContent(/P[0-3]/)
-
-    await user.unhover(riskItem as HTMLElement)
-    await waitFor(() => expect(screen.queryByRole('tooltip', { name: '风险说明' })).not.toBeInTheDocument())
-    expect(screen.queryByRole('tooltip', { name: '颜色说明' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('dialog', { name: '颜色说明' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
   })
 
   it('labels dated arrivals before the word 到货 and uses the first stockout day gap', async () => {

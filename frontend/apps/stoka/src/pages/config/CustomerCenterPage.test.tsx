@@ -286,31 +286,23 @@ describe('CustomerCenterPage', () => {
     expect(window.location.hash).toBe('#anchor')
   })
 
-  it('keeps customer-center instructional copy in title tooltips instead of visible panel text', async () => {
+  it('removes redundant panel help tooltips from customer center', async () => {
     const user = userEvent.setup()
     render(<CustomerCenterPage data={customerCenterData} reload={vi.fn(async () => undefined)} />)
 
     const selectedCustomerHelp = '当前客户的配置会保存在客户维度，不会影响其他客户。'
     const supplyHelp = '勾选当前客户正在供应、可录入计划的主要产品；备选产品只要同类即可在供应优先级中选择。'
-    const productHelp = '备选产品配置仅保留为参考。当前库存预测和缺口计算按各产品独立计算，不自动替代。'
 
     for (const text of [selectedCustomerHelp, supplyHelp]) {
       expect(screen.queryByText(text)).not.toBeInTheDocument()
     }
 
     for (const name of ['塔斯汀说明', '供应产品说明']) {
-      expect(screen.getByRole('button', { name })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name })).not.toBeInTheDocument()
     }
 
-    const supplyHelpButton = screen.getByRole('button', { name: '供应产品说明' })
-    await user.click(supplyHelpButton)
-    expect(screen.getByRole('tooltip')).toHaveTextContent(supplyHelp)
-    fireEvent.blur(supplyHelpButton)
-    await waitFor(() => expect(screen.queryByRole('tooltip')).not.toBeInTheDocument())
-
     await user.click(screen.getByRole('tab', { name: '供应优先级' }))
-    await user.click(within(screen.getByRole('group', { name: '土维艺起酥油 供应优先级' })).getByRole('button', { name: '供应优先级说明' }))
-    expect(screen.getByRole('tooltip')).toHaveTextContent(productHelp)
+    expect(within(screen.getByRole('group', { name: '土维艺起酥油 供应优先级' })).queryByRole('button', { name: '供应优先级说明' })).not.toBeInTheDocument()
   })
 
   it('saves same-family backup products in dragged supply priority order without adding them as current supply products', async () => {

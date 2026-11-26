@@ -4,7 +4,7 @@ import { requestErrorMessage, requestErrorStatus, requestJson } from '../../api/
 import { AppData } from '../../types'
 import { DEFAULT_PLAN_MODEL, type PlanModel } from '../../planModel'
 import { activeCustomers, activeWarehouses, displayDate, n, planningProducts, productName, todayLocalDate, ton, warehouseName } from '../../utils/format'
-import { Button, DataSyncStatus, DataTable, Field, FilterGrid, FormSummary, Message, Page, PageActions, Panel, SegmentedControl, SelectField, Stack } from '../../components/Primitives'
+import { Button, DataTable, Field, FilterGrid, FormSummary, Message, Page, PageActions, Panel, SegmentedControl, SelectField, Stack } from '../../components/Primitives'
 import { DynamicSummary } from '@trada/ui/dynamicSummary'
 import { useAutoDataSync } from '../../hooks/useAutoDataSync'
 import type { CoverageContext } from '../workbench/CoverageBoardPage'
@@ -323,7 +323,6 @@ export function InventoryTimelinePage({
   const [message, setMessage] = useState('')
   const [syncError, setSyncError] = useState('')
   const [loading, setLoading] = useState(true)
-  const [lastSyncedAt, setLastSyncedAt] = useState<Date | null>(null)
   const customerOptions = activeCustomers(data)
   const warehouseOptions = activeWarehouses(data)
   const chartScale = useMemo(() => {
@@ -479,11 +478,10 @@ export function InventoryTimelinePage({
       const response = await requestJson<TrendResponse>(`/api/inspection/sku-trend?${params}`, { signal: controller.signal })
       if (requestId !== trendRequest.current) return
       setTrend(normalizeTrendResponse(response))
-      setLastSyncedAt(new Date())
     } catch (error) {
       if (requestId !== trendRequest.current) return
       const status = requestErrorStatus(error)
-      if (status !== null && status < 500) { setTrend(null); setLastSyncedAt(null) }
+      if (status !== null && status < 500) { setTrend(null) }
       const nextMessage = requestErrorMessage(error, '趋势加载失败')
       setMessage(nextMessage)
       setSyncError(nextMessage)
@@ -498,7 +496,6 @@ export function InventoryTimelinePage({
 
   useEffect(() => {
     setTrend(null)
-    setLastSyncedAt(null)
     setActivePointIndex(null)
     void loadTrend()
     return () => { trendRequest.current += 1; trendController.current?.abort() }
@@ -539,19 +536,11 @@ export function InventoryTimelinePage({
   return (
     <Page
       title="SKU 时间线"
-      action={(
+      action={onBackToWorkbench ? (
         <PageActions>
-          {onBackToWorkbench ? (
-            <Button icon={<ArrowLeft size={15} />} onClick={onBackToWorkbench}>回到全盘透视</Button>
-          ) : null}
-          <DataSyncStatus
-            error={syncError}
-            lastSyncedAt={lastSyncedAt}
-            loading={loading}
-            onRetry={() => void loadTrend()}
-          />
+          <Button icon={<ArrowLeft size={15} />} onClick={onBackToWorkbench}>回到全盘透视</Button>
         </PageActions>
-      )}
+      ) : undefined}
     >
       <Stack>
         <Message value={message} />
@@ -604,7 +593,7 @@ export function InventoryTimelinePage({
             },
           ]}
         />
-        <Panel title="筛选条件" titleHint="调整筛选后自动刷新走势">
+        <Panel title="筛选条件">
           <FilterGrid variant="default">
             <SelectField
               label="客户"

@@ -4,7 +4,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
-import { render, installAppTestEnvironment, createAdminUser, createPlannerUser, createDashboardViewerUser, createInitialUsers, appStyles, appSource, operationGuideSource, rowsResponse, jsonResponse, appFetchFallback, isWarehouseProductOverviewUrl, expectWorkbenchToolbarSyncStatus } from '../tests/fixtures/appTestFixtures'
+import { render, installAppTestEnvironment, createAdminUser, createPlannerUser, createDashboardViewerUser, createInitialUsers, appStyles, appSource, operationGuideSource, rowsResponse, jsonResponse, appFetchFallback, isWarehouseProductOverviewUrl } from '../tests/fixtures/appTestFixtures'
 
 describe('App account management', () => {
   let adminUser: ReturnType<typeof createAdminUser>
@@ -151,7 +151,7 @@ describe('App account management', () => {
     expect(screen.getByRole('tab', { name: '总览' })).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: '矩阵' })).toHaveAttribute('aria-selected', 'true')
     expect(screen.queryByRole('tab', { name: '补货处理' })).not.toBeInTheDocument()
-    await expectWorkbenchToolbarSyncStatus()
+    expect(screen.queryByRole('group', { name: '数据时效' })).not.toBeInTheDocument()
     expect(screen.queryByText(/矩阵：SKU x 大仓 x 周期 明细/)).not.toBeInTheDocument()
     expect(within(mainNav).queryByRole('button', { name: '供货总览' })).not.toBeInTheDocument()
     expect(within(mainNav).queryByRole('button', { name: '补货队列' })).not.toBeInTheDocument()
@@ -448,21 +448,8 @@ describe('App account management', () => {
     render(<App />)
 
     expect(await screen.findByRole('heading', { name: '系统设置' })).toBeInTheDocument()
-    await userEvent.click(await screen.findByRole('tab', { name: '使用帮助' }))
-    expect(screen.getByRole('heading', { name: 'Stoka 操作指南' })).toBeInTheDocument()
-
-    await userEvent.click(screen.getByRole('button', { name: '打开操作指南' }))
-
-    expect(await screen.findByRole('dialog', { name: 'Stoka 操作指南' })).toBeInTheDocument()
-    expect(screen.getByRole('searchbox', { name: '搜索操作指南' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '页面总览' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '抽屉、弹窗和确认动作' })).toBeInTheDocument()
-    expect(screen.getByText('ISO 周连续性模拟')).toBeInTheDocument()
-
-    await userEvent.type(screen.getByRole('searchbox', { name: '搜索操作指南' }), '备选产品')
-
-    expect((await screen.findAllByText('客户级备选产品')).length).toBeGreaterThan(0)
-    expect(await screen.findByText(/当前预测和缺口计算不自动替代产品/)).toBeInTheDocument()
+    expect(screen.queryByRole('tab', { name: '使用帮助' })).not.toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: '个人偏好' })).toHaveAttribute('aria-selected', 'true')
   })
 
   it('renders the operation-guide filtered empty result through shared EmptyState', () => {
@@ -473,7 +460,7 @@ describe('App account management', () => {
     expect(operationGuideSource).not.toContain('<div className="empty-state stoka-guide-empty">')
   })
 
-  it('lets upstream execution users enter system settings to read the guide only', async () => {
+  it('lets upstream execution users enter system settings for personal preferences only', async () => {
     window.localStorage.setItem('stoka:active-view:USER-UPSTREAM-CHINA', 'settings')
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input)
@@ -495,8 +482,8 @@ describe('App account management', () => {
     render(<App />)
 
     expect(await screen.findByRole('heading', { name: '系统设置' })).toBeInTheDocument()
-    await userEvent.click(await screen.findByRole('tab', { name: '使用帮助' }))
-    expect(screen.getByRole('heading', { name: 'Stoka 操作指南' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: '个人偏好' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.queryByRole('tab', { name: '使用帮助' })).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '业务参数' })).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '备份管理' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '库存与在途' })).toBeInTheDocument()

@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react'
 import { AlertTriangle, CheckCircle2, Info, PackageCheck } from 'lucide-react'
-import { FormulaValue } from './FormulaValue'
 
 export type SummaryStripTone = 'ok' | 'warning' | 'danger' | 'neutral'
 
@@ -43,13 +42,7 @@ export function SummaryStrip({
               {item.icon ?? defaultIcons[tone] ?? <Info size={14} aria-hidden="true" />}
               {item.label}
             </span>
-            <strong>
-              {item.formula ? (
-                <FormulaValue label={item.label} formula={item.formula}>
-                  {item.value}
-                </FormulaValue>
-              ) : item.value}
-            </strong>
+            <strong>{item.value}</strong>
             {item.note ? <span className="summary-strip__note">{item.note}</span> : null}
           </>
         )

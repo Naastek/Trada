@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type DragEvent } from 'react'
 import { ArrowDown, ArrowUp, GripVertical, RefreshCw, Save } from 'lucide-react'
 import { ErrorState, LoadingState } from '@trada/ui/states'
-import { HelpTip } from '@trada/ui/surfaces'
 import { putJson, requestErrorMessage, requestJson } from '../../api/client'
 import { Button, Checkbox, CheckboxField, SelectField, DataTable, IconButton, Panel } from '../../components/Primitives'
 import { DEFAULT_PLAN_MODEL, normalizePlanModel, PLAN_MODEL_LABELS, PLAN_MODELS } from '../../planModel'
@@ -135,14 +134,12 @@ function orderedCustomerIds(values: string[], customers: Customer[]) {
 function OrderedCustomerPicker({
   customers,
   disabled,
-  hint,
   label,
   selectedIds,
   onChange,
 }: {
   customers: Customer[]
   disabled?: boolean
-  hint: string
   label: string
   selectedIds: string[]
   onChange: (ids: string[]) => void
@@ -174,7 +171,6 @@ function OrderedCustomerPicker({
   return <section className="customer-workspace-picker" aria-label={label}>
     <div className="customer-workspace-picker__heading">
       <strong>{label}</strong>
-      <HelpTip label={`${label}说明`} content={hint} />
     </div>
     {customers.length === 0 ? <p className="empty-inline">暂无可选客户。</p> : <>
       <div className="customer-workspace-picker__options" role="group" aria-label={`${label}客户选择`}>
@@ -247,7 +243,7 @@ function PlanModelPreference({ user, onUserPreferencesChange }: {
     }
   }
 
-  return <Panel title="计划需求口径" titleHint="每次进入 Stoka 时用此默认值初始化；右上角切换只影响当前会话。">
+  return <Panel title="计划需求口径">
     <div className="plan-model-preference">
       <SelectField
         ariaLabel="默认计划口径"
@@ -383,7 +379,7 @@ export function CustomerWorkspacePreferences({
 
   return <div className="customer-workspace-preferences">
     <PlanModelPreference user={user} onUserPreferencesChange={onUserPreferencesChange} />
-    <Panel title="我的客户工作区" titleHint="此处编辑本人的客户分工与默认顺序，不改变客户数据权限。">
+    <Panel title="我的客户工作区">
       <div className="customer-workspace-preferences__editor">
         {(initialStaleResponsible.length || initialStaleDefaults.length) ? <p className="customer-workspace-preferences__stale" role="status">
           已保存的 {initialStaleResponsible.length + initialStaleDefaults.length} 个客户当前不在可选范围内；保存后会按当前可选客户更新。
@@ -391,7 +387,6 @@ export function CustomerWorkspacePreferences({
         <OrderedCustomerPicker
           customers={customers}
           disabled={saving}
-          hint="可多选，通过拖动或上下箭头调整优先顺序。"
           label="我负责的客户"
           onChange={(responsibleCustomerIds) => { setDraft((current) => ({ ...current, responsibleCustomerIds })); setSaveError(''); setSaveMessage('') }}
           selectedIds={draft.responsibleCustomerIds}
@@ -406,7 +401,6 @@ export function CustomerWorkspacePreferences({
           <OrderedCustomerPicker
             customers={customers}
             disabled={saving || draft.defaultAllCustomers}
-            hint="进入计划与订单时同时显示所选客户，按保存顺序排列；开启全部客户时不使用此筛选。"
             label="我的默认客户"
             onChange={(defaultCustomerIds) => { setDraft((current) => ({ ...current, defaultCustomerIds })); setSaveError(''); setSaveMessage('') }}
             selectedIds={draft.defaultCustomerIds}
@@ -420,7 +414,7 @@ export function CustomerWorkspacePreferences({
         </div>
       </div>
     </Panel>
-    <Panel title="团队客户配置" titleHint="所有 Stoka 用户均可查看客户分工和默认顺序。此处只能编辑自己的配置。">
+    <Panel title="团队客户配置">
       {directoryLoading && directoryRows === null ? <LoadingState message="正在读取团队客户配置" /> : null}
       {directoryError ? <ErrorState action={<Button icon={<RefreshCw aria-hidden="true" size={14} />} onClick={() => void loadDirectory()}>重新读取</Button>} message={directoryError} /> : null}
       {directoryRows && !directoryError ? <DataTable
