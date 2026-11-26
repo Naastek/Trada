@@ -1,13 +1,14 @@
 import { randomUUID } from 'node:crypto'
 import { type Pool,type PoolClient,type QueryResultRow } from 'pg'
-import type { BusinessPortfolioInput,ConfirmSettlementInput,ContractEvidenceDocumentInput,ContractLineInput,ContractMainDocumentInput,CreateContractAmountItemInput,CreateContractLegalEventInput,CreateContractLinkInput,CreateExecutionInput,CreateFreightInput,CreateLegalContractInput,CreateOtherCostInput,CreatePartyInput,CreateProductInput,CreateSettlementPeriodInput,CreateTradeDealInput,CustomerGroupBusinessSettingsInput,CustomerGroupInput,CustomerTitleInput,ExecutionBasisInput,InsertDocumentInput,OwnEntityBusinessSettingsInput,OwnEntityInput,PartyBusinessSettingsInput,ProductBusinessSettingsInput,ReconcileOtherCostInput,ReviseLegalContractInput,RicherBusinessRepository,UpdateBusinessPortfolioInput,UpdateDraftLegalContractInput,UpdatePartyInput,UpdateProductInput,UpdateTradeDealInput } from './businessRepository.js'
+import type { AllocateVehicleFreightInput,BusinessPortfolioInput,ConfirmSettlementInput,ContractEvidenceDocumentInput,ContractLineInput,ContractMainDocumentInput,CreateContractAmountItemInput,CreateContractLegalEventInput,CreateContractLinkInput,CreateExecutionInput,CreateFreightInput,CreateLegalContractInput,CreateOtherCostInput,CreatePartyInput,CreateProductInput,CreateSettlementPeriodInput,CreateTradeDealInput,CustomerGroupBusinessSettingsInput,CustomerGroupInput,CustomerTitleInput,ExecutionBasisInput,InsertDocumentInput,OwnEntityBusinessSettingsInput,OwnEntityInput,PartyBusinessSettingsInput,ProductBusinessSettingsInput,ReconcileOtherCostInput,ResolveVarianceSpecialLossInput,ReviseLegalContractInput,RicherBusinessRepository,SyncPactaFulfillmentsInput,UpdateBusinessPortfolioInput,UpdateDraftLegalContractInput,UpdatePartyInput,UpdateProductInput,UpdateTradeDealInput } from './businessRepository.js'
 import { assertContractExecutableOn,priceIntervalAppliesOn } from './contractLifecycle.js'
 import { allocateMoneyByWeights,DecimalValue,sumDecimals } from './decimal.js'
-import type { Category,ContributionFilters,ContributionReport,CreateVerifiedProfitDeclarationInput,Currency,CustomerGroup,CustomerTitle,Execution,ExecutionBasis,LegalContract,OwnEntity,ReportingFilters,ReportingSummary,RicherActor,RicherDocument,SettlementDirection,TradeDeal,VerifiedProfitReview } from './domain.js'
+import type { Category,ContributionFilters,ContributionReport,CreateVerifiedProfitDeclarationInput,Currency,CustomerGroup,CustomerTitle,Execution,ExecutionBasis,LegalContract,OwnEntity,QuotaDeductionBasis,ReportingFilters,ReportingSummary,RicherActor,RicherDocument,SettlementDirection,TradeDeal,VerifiedProfitReview } from './domain.js'
 import { HttpError } from './httpError.js'
+import { buildFulfillmentOverview,hasPactaTables,resolveExecutionVarianceSpecialLoss,syncPactaFulfillmentsWithClient,updateContractQuotaDeductionBasis } from './pactaFulfillment.js'
 import { repo_activateLegalContract,repo_assignLegalContractDeal,repo_createContractAmountItem,repo_createContractLegalEvent,repo_createContractLink,repo_createContractOtherCost,repo_createDealOtherCost,repo_createExecutionBasis,repo_createLegalContract,repo_createOtherCost,repo_deactivateLegalContract,repo_deleteContractLink,repo_deleteLegalContract,repo_findContractByFileSha256,repo_listContractLinks,repo_listLegalContracts,repo_listOtherCosts,repo_lockOtherCostLink,repo_reconcileOtherCost,repo_reviseLegalContract,repo_updateDraftLegalContract,repo_updateExecutionBasis,repo_upsertContractLines } from './postgresContracts.js'
 import { repo_archiveDeal,repo_contractCommercial,repo_contractProductIds,repo_createDeal,repo_deleteDeal,repo_getDeal,repo_listDeals,repo_listExecutions,repo_requireActiveParty,repo_requirePartyRole,repo_updateDeal } from './postgresDealsExecution.js'
-import { repo_createFreight,repo_listFreight,repo_loadFreight,repo_refreshSnapshot } from './postgresFreight.js'
+import { repo_allocateVehicleGroupFreight,repo_createFreight,repo_listFreight,repo_loadFreight,repo_refreshSnapshot } from './postgresFreight.js'
 import { repo_createBusinessPortfolio,repo_createCustomerGroup,repo_createCustomerTitle,repo_createOwnEntity,repo_createParty,repo_createProduct,repo_deleteBusinessPortfolio,repo_deleteCustomerGroup,repo_deleteCustomerTitle,repo_deleteOwnEntity,repo_deleteParty,repo_deleteProduct,repo_listBusinessPortfolios,repo_listCustomerGroups,repo_listCustomerTitles,repo_listOwnEntities,repo_listParties,repo_listProducts,repo_updateBusinessPortfolio,repo_updateCustomerGroup,repo_updateCustomerGroupBusinessSettings,repo_updateCustomerTitle,repo_updateOwnEntity,repo_updateOwnEntityBusinessSettings,repo_updateParty,repo_updatePartyBusinessSettings,repo_updateProduct,repo_updateProductBusinessSettings } from './postgresMasterData.js'
 import { repo_contributionReport,repo_contributionSourceData,repo_createCategory,repo_createVerifiedProfitDeclaration,repo_deleteCategory,repo_listAudit,repo_listCategories,repo_listVerifiedProfitDeclarations,repo_loadVerifiedProfitDeclarations,repo_rebuildReporting,repo_recordAudit,repo_updateCategory,repo_verifiedProfitReview } from './postgresReports.js'
 import { audit,businessProfitSnapshot,dec,directCostAllocations,effectiveContractUnitPrice,ExecutionBasisRow,idempotencyReplay,insertSnapshot,loadContracts,loadDeals,loadExecutions,loadOtherCosts,normalizedReportingFilters,normalizeExecutionBasisInput,previousDate,PriceIntervalRow,Queryable,recordIdempotency,requestFingerprint,required,totalPriceAllocations,validDate,visibleOwnerAuthUserIds,visibleSql,withTransaction } from './postgresRepositoryHelpers.js'
@@ -398,6 +399,23 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
   }
   async listFreight(actor: RicherActor) { return repo_listFreight.call(this, actor) }
   async createFreight(input: CreateFreightInput, actor: RicherActor) { return repo_createFreight.call(this, input, actor) }
+  async updateContractQuotaDeductionBasis(contractId: string, basis: QuotaDeductionBasis, actor: RicherActor) {
+    return updateContractQuotaDeductionBasis(this.pool, contractId, basis, actor)
+  }
+  async getFulfillmentOverview(actor: RicherActor) {
+    return buildFulfillmentOverview(this.pool, actor, (q, a) => this.loadFreight(q, a))
+  }
+  async syncPactaFulfillments(input: SyncPactaFulfillmentsInput, actor: RicherActor) {
+    const hasPacta = await hasPactaTables(this.pool)
+    if (!hasPacta) return { createdCount: 0, updatedCount: 0, unchangedCount: 0, pendingQuoteCount: 0, skippedLockedCount: 0, executionIds: [] }
+    return withTransaction(this.pool, client => syncPactaFulfillmentsWithClient(client, actor, input, { assumePactaExists: true }))
+  }
+  async allocateVehicleGroupFreight(input: AllocateVehicleFreightInput, actor: RicherActor) {
+    return repo_allocateVehicleGroupFreight.call(this, input, actor)
+  }
+  async resolveExecutionVariance(executionId: string, input: ResolveVarianceSpecialLossInput, actor: RicherActor, document?: ContractEvidenceDocumentInput) {
+    return resolveExecutionVarianceSpecialLoss(this.pool, executionId, input, actor, (c, cid, rid, doc, act) => this.insertContractEvidence(c, cid, rid, doc, act), document)
+  }
    async loadFreight(queryable: Queryable, actor: RicherActor, id?: string) { return repo_loadFreight.call(this, queryable, actor, id) }
    async refreshSnapshot(client: PoolClient, executionId: string, actor: RicherActor, overrides: { allocatedDirectCostAmount?: string; purchaseCostAmount?: string; revenueAmount?: string } = {}) { return repo_refreshSnapshot.call(this, client, executionId, actor, overrides) }
 
@@ -534,11 +552,19 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
     const dealsById = new Map(deals.map(deal => [deal.id, deal]))
     const [parties, products] = await Promise.all([this.listParties(), this.listProducts()])
     const partyById = new Map(parties.map(party => [party.id, party]))
-    const executions = (await loadExecutions(this.pool, actor)).filter(execution => dealIds.has(execution.dealId) && (!month || execution.executionDate.startsWith(`${month}-`)))
     const contracts = allContracts
     const contractsById = new Map(contracts.map(contract => [contract.id, contract]))
     const visibleContracts = filterContractsForReporting(contracts, dealsById, { customerGroupId, businessPortfolioId, dealId, customerPartyId, productId, tradeType }, partyById)
     const visibleContractIds = new Set(visibleContracts.map(contract => contract.id))
+    const executions = (await loadExecutions(this.pool, actor)).filter(execution => {
+      if (month && !execution.executionDate.startsWith(`${month}-`)) return false
+      if (execution.dealId) return dealIds.has(execution.dealId)
+      // Include ungrouped Pacta executions whose purchase or sale contract matches current reporting filters.
+      return Boolean(
+        (execution.purchaseContractId && visibleContractIds.has(execution.purchaseContractId))
+        || (execution.saleContractId && visibleContractIds.has(execution.saleContractId)),
+      )
+    })
     const amountContexts = visibleContracts.filter(contract => Boolean(contract.dealId)).flatMap(contract => (contract.amountItems ?? []).filter(item => !month || item.occurredOn.startsWith(`${month}-`)).map(item => ({ item, deal: dealsById.get(contract.dealId!)! })))
     const { dealContexts: otherCostContexts, analysisContexts: contractAnalysisOtherCostContexts } = buildReportingOtherCostContexts(
       await loadOtherCosts(this.pool, actor),
@@ -548,19 +574,37 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       month,
     )
     const settlements = (await this.loadSettlementPeriods(this.pool, actor)).filter(period => dealIds.has(period.dealId))
+    const freightOrders = await this.loadFreight(this.pool, actor)
     const contexts = executions.map(execution => {
-      const deal = deals.find(row => row.id === execution.dealId)!
+      const deal = execution.dealId ? dealsById.get(execution.dealId) ?? null : null
       const cashBaseDates = deriveCashBaseDates(execution, settlements)
+      if (execution.pactaSyncKey) {
+        const purchaseContract = execution.purchaseContractId ? contractsById.get(execution.purchaseContractId) : undefined
+        const saleContract = execution.saleContractId ? contractsById.get(execution.saleContractId) : undefined
+        const purchaseLine = execution.purchaseContractLineId ? purchaseContract?.lines?.find(l => l.id === execution.purchaseContractLineId) : undefined
+        const saleLine = execution.saleContractLineId ? saleContract?.lines?.find(l => l.id === execution.saleContractLineId) : undefined
+        const currency = saleContract?.currency ?? purchaseContract?.currency ?? deal?.currency ?? 'CNY'
+        const quantityUnit = execution.quantityUnit ?? saleLine?.quantityUnit ?? purchaseLine?.quantityUnit ?? saleContract?.quantityUnit ?? purchaseContract?.quantityUnit ?? '箱'
+        return {
+          execution,
+          deal,
+          currency,
+          quantityUnit,
+          purchasePaymentDays: purchaseLine?.paymentDays ?? purchaseContract?.paymentDays ?? null,
+          salePaymentDays: saleLine?.paymentDays ?? saleContract?.paymentDays ?? null,
+          ...cashBaseDates,
+        }
+      }
       if (execution.purchaseContractRevisionId && execution.saleContractRevisionId) {
         const purchase = contracts.find(contract => contract.id === execution.purchaseContractId)?.revisions.find(revision => revision.id === execution.purchaseContractRevisionId)
         const sale = contracts.find(contract => contract.id === execution.saleContractId)?.revisions.find(revision => revision.id === execution.saleContractRevisionId)
-        const currency = sale?.currency ?? deal.currency
-        const quantityUnit = sale?.quantityUnit ?? purchase?.quantityUnit
+        const currency = sale?.currency ?? purchase?.currency ?? deal?.currency
+        const quantityUnit = execution.quantityUnit ?? sale?.quantityUnit ?? purchase?.quantityUnit
         if (!currency || !quantityUnit) throw new HttpError(409, '执行记录缺少冻结的币种或数量单位证据')
         return { execution, deal, currency, quantityUnit, purchasePaymentDays: purchase?.paymentDays ?? null, salePaymentDays: sale?.paymentDays ?? null, ...cashBaseDates }
       }
-      const terms = deal.terms.find(row => row.version === execution.termsVersion)
-      if (!deal.currency || !terms) throw new HttpError(409, '历史执行记录缺少冻结的条款证据')
+      const terms = deal?.terms.find(row => row.version === execution.termsVersion)
+      if (!deal?.currency || !terms) throw new HttpError(409, '历史执行记录缺少冻结的条款证据')
       return { execution, deal, currency: deal.currency, quantityUnit: '件', purchasePaymentDays: terms.purchasePaymentDays, salePaymentDays: terms.salePaymentDays, ...cashBaseDates }
     })
     const executionIds = new Set(executions.map(execution => execution.id))
@@ -588,8 +632,8 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       contractAmountSummary,
       executionCount: executions.length,
       fullCyclePortfolio: buildFullCyclePortfolio(deals, visibleContracts, otherCostContexts),
-      contractAnalysis: buildContractAnalysis(deals, visibleContracts, contractAnalysisOtherCostContexts, { month, parties, products }),
-      ...buildReportingAnalytics(contexts, amountContexts, otherCostContexts),
+      contractAnalysis: buildContractAnalysis(deals, visibleContracts, contractAnalysisOtherCostContexts, { month, parties, products, freightOrders }),
+      ...buildReportingAnalytics(contexts, amountContexts, otherCostContexts, freightOrders),
       generatedAt: new Date().toISOString()
     }
   }

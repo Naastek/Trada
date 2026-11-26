@@ -2,10 +2,10 @@ import { useState } from "react";
 import { Archive, CheckCircle2, FileUp, FolderKanban, Pencil, Receipt, RefreshCw, ScrollText, Tag } from "lucide-react";
 import { isReadOnlyPreviewActive } from "@trada/shared/browserTransport";
 import { Button, TextAction } from "@trada/ui/controls";
-import { DisplayField, FormGrid } from "@trada/ui/form";
+import { DisplayField, FormGrid, SelectField } from "@trada/ui/form";
 import { PageActions, Stack } from "@trada/ui/layout";
 import { Modal, ModalActions, useConfirmDialog } from "@trada/ui/surfaces";
-import { richerApi, type Bootstrap, type Execution, type LegalContract, type TradeDeal } from "./api";
+import { richerApi, type Bootstrap, type Execution, type LegalContract, type QuotaDeductionBasis, type TradeDeal } from "./api";
 import { Status, Table } from "./components/WorkspacePrimitives";
 import { notify } from "./toast";
 import {
@@ -73,13 +73,31 @@ export function ContractDetails({ boot, contract, revisionId, priceIntervalId, o
   const documents = boot.documents.filter(item => item.linkedType === "legal_contract" && item.linkedId === contract.id
     && (revisionId ? item.contractRevisionId === revisionId || item.id === interval?.sourceDocumentId : item.isCurrent));
   const currentMainDocument = boot.documents.find(item => item.linkedType === "legal_contract" && item.linkedId === contract.id && item.documentKind === "main_contract" && item.isCurrent);
-  const orders = boot.executions.filter(item => item.dealId === contract.dealId
-    && (item.purchaseContractId === contract.id || item.saleContractId === contract.id));
+  const orders = boot.executions.filter(item => item.purchaseContractId === contract.id || item.saleContractId === contract.id);
   const contractCosts = boot.otherCosts.filter(item => item.contractId === contract.id);
   const lines = contract.lines ?? [];
   const perProductTerms = lines.some((line) => Boolean(line.taxBasis || line.tradeTerm || line.priceBasis || line.paymentDays != null));
   const dealActive = !deal || deal.status === "active";
   const canEdit = !readOnly && !revisionId && dealActive && contract.status !== "archived" && contract.status !== "terminated";
+  const [basisValue, setBasisValue] = useState<QuotaDeductionBasis>(contract.quotaDeductionBasis ?? "auto_direction");
+  const [updatingBasis, setUpdatingBasis] = useState(false);
+  const progress = contract.fulfillmentProgress ?? null;
+
+  const handleQuotaBasisChange = async (next: string) => {
+    const nextBasis = next as QuotaDeductionBasis;
+    setBasisValue(nextBasis);
+    setUpdatingBasis(true);
+    try {
+      await richerApi.updateContractQuotaDeductionBasis(contract.id, nextBasis);
+      notify("合同额度扣减口径已更新并同步重算履约", "success");
+      onReload?.();
+    } catch (cause) {
+      setBasisValue(contract.quotaDeductionBasis ?? "auto_direction");
+      notify(errorMessage(cause), "error");
+    } finally {
+      setUpdatingBasis(false);
+    }
+  };
 
   const runLifecycle = async (action: "activate" | "archive" | "restore") => {
     const config = action === "activate"
@@ -153,6 +171,74 @@ export function ContractDetails({ boot, contract, revisionId, priceIntervalId, o
             <DisplayField label="税率与交付" value={perProductTerms && !terms.taxBasis && !terms.priceBasis ? "按产品分别设置（见下方明细）" : `${terms.taxBasis === "tax_inclusive" ? "含税" : terms.taxBasis === "tax_exclusive" ? "不含税" : perProductTerms ? "按产品设置" : "未填"}${terms.taxRate !== null ? ` ${terms.taxRate}%` : ""} · ${terms.tradeTerm ? `${terms.tradeTerm} · ` : ""}${terms.priceBasis === "delivered" ? "到货价" : terms.priceBasis === "ex_works" ? "出厂价" : perProductTerms ? "按产品设置" : "交付方式未填"}`} />
           </> : null}
         </FormGrid>
+
+        <section aria-label="履约执行进度">
+          <div className="richer-section-header-row">
+            <h3>履约执行进度（来自 Pacta 实时同步）</h3>
+            {canEdit && boot.capabilities.manageContracts && (contract.direction === "purchase" || contract.direction === "sale") ? (
+              <SelectField
+                label="额度扣减口径"
+                value={basisValue}
+                disabled={updatingBasis}
+                onChange={(value) => void handleQuotaBasisChange(value)}
+                options={[
+                  { value: "auto_direction", label: contract.direction === "purchase" ? "默认（采购按提货量）" : "默认（销售按实收量）" },
+                  { value: "outbound", label: "按提货量扣减" },
+                  { value: "received", label: "按实收量扣减" },
+                ]}
+              />
+            ) : null}
+          </div>
+          {progress && progress.productProgress.length > 0 ? (
+            <Table label="合同分产品履约进度表">
+              <thead>
+                <tr>
+                  <th>产品</th>
+                  <th>约定总量</th>
+                  <th>已下单待提</th>
+                  <th>已提在途</th>
+                  <th>累计提货</th>
+                  <th>客户实收</th>
+                  <th>剩余可用</th>
+                </tr>
+              </thead>
+              <tbody>
+                {progress.productProgress.map((item) => {
+                  const unit = item.agreedUnit || item.packageUnit || "箱";
+                  const overDispatched = item.remainingAvailableQty !== null && item.remainingAvailableQty < 0;
+                  return (
+                    <tr key={item.quotaId}>
+                      <td>
+                        <strong>{item.productName}</strong>
+                        {item.productSpec ? <div className="richer-cell-muted">{item.productSpec}</div> : null}
+                      </td>
+                      <td>
+                        {item.isFrameworkUnlimited
+                          ? <Status tone="neutral">框架不限量</Status>
+                          : item.agreedQuantity !== null ? `${formatQuantity(String(item.agreedQuantity))} ${unit}` : "—"}
+                      </td>
+                      <td>{formatQuantity(String(item.orderedPendingPickupBoxQty))} {item.packageUnit || "箱"}</td>
+                      <td>{formatQuantity(String(item.pickedUpInTransitBoxQty))} {item.packageUnit || "箱"}</td>
+                      <td>{formatQuantity(String(item.actualPickedUpBoxQty))} {item.packageUnit || "箱"}</td>
+                      <td>{formatQuantity(String(item.receivedBoxQty))} {item.packageUnit || "箱"}</td>
+                      <td>
+                        {item.isFrameworkUnlimited ? (
+                          <span className="richer-cell-muted">不限</span>
+                        ) : item.remainingAvailableQty !== null ? (
+                          overDispatched
+                            ? <Status tone="critical">超发 {formatQuantity(String(Math.abs(item.remainingAvailableQty)))} {unit}</Status>
+                            : <strong>{formatQuantity(String(item.remainingAvailableQty))} {unit}</strong>
+                        ) : "—"}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </Table>
+          ) : (
+            <p className="richer-cell-muted">暂无 Pacta 关联提货或实收记录，Pacta 录入订单与提货后将自动更新本合同进度。</p>
+          )}
+        </section>
 
         <section aria-label="产品与报价明细">
           <h3>产品与报价明细（{lines.length} 行）</h3>

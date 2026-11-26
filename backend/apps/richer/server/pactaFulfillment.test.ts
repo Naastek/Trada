@@ -1,0 +1,644 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { DataType, newDb } from 'pg-mem'
+import request from 'supertest'
+import { describe, expect, it } from 'vitest'
+import {
+  assignPactaDispatchAndPickup,
+  createPactaOrderBatch,
+  ensureCoreSchema,
+  recordPactaReceipt,
+} from '@trada/core-db'
+import { createApp } from './createApp.js'
+import type { Execution, LegalContract } from './domain.js'
+import { FileDocumentStorage } from './documentStorage.js'
+import { PostgresRicherBusinessRepository } from './postgresBusinessRepository.js'
+import { PostgresProfileRepository } from './profileRepository.js'
+
+const admin = { authUserId: 'admin-1', displayName: '管理员', role: 'admin' as const, isPlatformAdmin: true }
+const salesA = { authUserId: 'sales-a', displayName: '业务员甲', role: 'sales' as const, isPlatformAdmin: false }
+const salesB = { authUserId: 'sales-b', displayName: '业务员乙', role: 'sales' as const, isPlatformAdmin: false }
+
+async function createPactaRicherFixture() {
+  const db = newDb()
+  db.public.registerFunction({
+    name: 'hashtextextended',
+    args: [DataType.text, DataType.integer],
+    returns: DataType.bigint,
+    implementation: () => 0,
+  })
+  db.public.registerFunction({
+    name: 'pg_advisory_xact_lock',
+    args: [DataType.bigint],
+    returns: DataType.integer,
+    implementation: () => 0,
+  })
+  const { Pool } = db.adapters.createPg()
+  const rawPool = new Pool()
+  const sanitizeSql = (sql: unknown) =>
+    typeof sql === 'string'
+      ? sql
+          .replace(/\s+for\s+update(?:\s+of\s+[a-z0-9_,\s]+)?/gi, '')
+          .replace(/\bwhere\s+true\s+and\s+/gi, 'where ')
+      : sql
+  const wrapQueryable = <T extends { query: (...args: unknown[]) => unknown }>(q: T): T => {
+    const orig = q.query.bind(q)
+    q.query = ((sql: unknown, ...rest: unknown[]) => orig(sanitizeSql(sql), ...rest)) as T['query']
+    return q
+  }
+  wrapQueryable(rawPool)
+  const origConnect = rawPool.connect.bind(rawPool)
+  rawPool.connect = (async () => wrapQueryable(await origConnect())) as typeof rawPool.connect
+  const pool = rawPool
+  await ensureCoreSchema(pool)
+
+  await pool.query(`
+    CREATE TABLE richer_profiles (
+      id text PRIMARY KEY, auth_user_id text NOT NULL UNIQUE, display_name text NOT NULL,
+      role text NOT NULL, status text NOT NULL DEFAULT 'active',
+      permission_overrides jsonb NOT NULL DEFAULT '{"allow":[],"deny":[]}'::jsonb,
+      created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE TABLE categories (id text PRIMARY KEY, name text NOT NULL UNIQUE, status text NOT NULL DEFAULT 'active', created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now());
+    CREATE TABLE customer_groups (id text PRIMARY KEY, name text NOT NULL UNIQUE, status text NOT NULL DEFAULT 'active', created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now());
+    CREATE TABLE business_portfolios (id text PRIMARY KEY, customer_group_id text NOT NULL, name text NOT NULL, status text NOT NULL DEFAULT 'active', created_by_auth_user_id text NOT NULL, created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now());
+    CREATE TABLE own_entities (id text PRIMARY KEY, name text NOT NULL UNIQUE, short_name text, tax_id text, status text NOT NULL DEFAULT 'active', created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now());
+    CREATE TABLE parties (id text PRIMARY KEY, name text NOT NULL UNIQUE, tax_id text, customer_group_id text, status text NOT NULL DEFAULT 'active', created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now());
+    CREATE TABLE party_roles (id text PRIMARY KEY, party_id text NOT NULL, role text NOT NULL, created_at timestamptz NOT NULL DEFAULT now());
+    CREATE TABLE party_contacts (id text PRIMARY KEY, party_id text NOT NULL, name text NOT NULL DEFAULT '', phone text NOT NULL DEFAULT '', is_primary integer NOT NULL DEFAULT 1, created_at timestamptz NOT NULL DEFAULT now());
+    CREATE TABLE customer_titles (id text PRIMARY KEY, customer_party_id text NOT NULL, name text NOT NULL, tax_id text, status text NOT NULL DEFAULT 'active', created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now());
+    CREATE TABLE products (id text NOT NULL, code text NOT NULL UNIQUE, name text NOT NULL, category_id text NOT NULL, specification text, unit text NOT NULL DEFAULT '', status text NOT NULL DEFAULT 'active', created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now());
+    CREATE TABLE trade_deals (
+      id text PRIMARY KEY, code text NOT NULL UNIQUE, name text, trade_type text, category_id text, product_id text, customer_group_id text,
+      business_portfolio_id text, customer_party_id text, owner_auth_user_id text NOT NULL, committed_quantity numeric(18,3),
+      execution_start_date date, execution_end_date date, currency text, status text NOT NULL DEFAULT 'active',
+      current_terms_version integer NOT NULL DEFAULT 0, created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE TABLE deal_terms_versions (id text PRIMARY KEY, deal_id text NOT NULL, version integer NOT NULL, tax_basis text NOT NULL, created_by_auth_user_id text NOT NULL, created_at timestamptz NOT NULL DEFAULT now());
+    CREATE TABLE deal_leg_terms (id text PRIMARY KEY, terms_version_id text NOT NULL, direction text NOT NULL, party_id text NOT NULL, unit_price numeric(18,6) NOT NULL, tax_rate numeric(5,2), price_basis text NOT NULL, payment_days integer NOT NULL DEFAULT 0);
+    CREATE TABLE direct_costs (id text PRIMARY KEY, terms_version_id text, contract_revision_id text, label text NOT NULL, amount numeric(18,2) NOT NULL, allocation_policy text NOT NULL DEFAULT 'quantity', created_at timestamptz NOT NULL DEFAULT now());
+    CREATE TABLE legal_contracts (
+      id text PRIMARY KEY, deal_id text, direction text NOT NULL, folio_contract_kind text, own_entity_id text, party_id text,
+      customer_title_id text, contract_number text NOT NULL, title text, document_nature text, contract_structure text NOT NULL DEFAULT 'complete',
+      currency text, quantity numeric(18,3), quantity_unit text, pricing_mode text NOT NULL DEFAULT 'unit_price',
+      unit_price numeric(18,6), total_amount numeric(18,2), tax_basis text, tax_rate numeric(5,2), price_basis text, trade_term text,
+      payment_days integer, execution_start_date date, execution_end_date date, signed_date date, effective_date date,
+      expiry_date date, status text NOT NULL DEFAULT 'draft', current_revision integer NOT NULL DEFAULT 1,
+      owner_auth_user_id text NOT NULL DEFAULT 'system', folio_contract_id text, folio_code text,
+      quota_deduction_basis text NOT NULL DEFAULT 'auto_direction',
+      created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE UNIQUE INDEX uq_legal_contracts_folio_contract_id ON legal_contracts (folio_contract_id) WHERE folio_contract_id IS NOT NULL;
+    CREATE TABLE contract_lines (
+      id text PRIMARY KEY, contract_id text NOT NULL, product_id text NOT NULL,
+      quantity numeric(18,3), quantity_unit text, unit_weight_kg numeric(18,4),
+      pricing_mode text NOT NULL DEFAULT 'unit_price', unit_price numeric(18,6), total_amount numeric(18,2),
+      tax_rate numeric(5,2), tax_basis text, trade_term text, price_basis text, payment_days integer,
+      valid_from date, valid_to date, source_file_id text, change_reason text NOT NULL DEFAULT '',
+      sort_order integer NOT NULL DEFAULT 0, created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE TABLE legal_contract_revisions (
+      id text PRIMARY KEY, contract_id text NOT NULL, revision_number integer NOT NULL, amendment_type text NOT NULL,
+      change_reason text NOT NULL DEFAULT '', contract_number text NOT NULL, own_entity_id text, party_id text,
+      customer_title_id text, currency text, quantity numeric(18,3), quantity_unit text, pricing_mode text NOT NULL DEFAULT 'unit_price',
+      unit_price numeric(18,6), total_amount numeric(18,2), tax_basis text, tax_rate numeric(5,2), price_basis text, trade_term text,
+      payment_days integer, execution_start_date date, execution_end_date date, signed_date date, effective_date date,
+      expiry_date date, status text NOT NULL, created_by_auth_user_id text NOT NULL, created_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE TABLE legal_contract_products (contract_id text NOT NULL, product_id text NOT NULL, sort_order integer NOT NULL);
+    CREATE TABLE legal_contract_revision_products (contract_revision_id text NOT NULL, product_id text NOT NULL, sort_order integer NOT NULL);
+    CREATE TABLE contract_links (id text PRIMARY KEY, deal_id text NOT NULL, purchase_contract_id text NOT NULL, sale_contract_id text NOT NULL, created_by_auth_user_id text NOT NULL, created_at timestamptz NOT NULL DEFAULT now());
+    CREATE TABLE other_cost_items (
+      id text PRIMARY KEY, deal_id text, contract_id text, contract_link_id text, cost_type text NOT NULL, label text NOT NULL,
+      currency text NOT NULL DEFAULT 'CNY', period_start date, period_end date, expected_payment_date date,
+      notes text NOT NULL DEFAULT '', created_by_auth_user_id text NOT NULL,
+      created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE TABLE other_cost_entries (
+      id text PRIMARY KEY, cost_item_id text NOT NULL, entry_type text NOT NULL, amount numeric(18,2) NOT NULL,
+      occurred_on date NOT NULL, evidence_document_id text, notes text NOT NULL DEFAULT '',
+      created_by_auth_user_id text NOT NULL, idempotency_key text, created_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE TABLE execution_bases (id text PRIMARY KEY, contract_id text NOT NULL, basis_number text NOT NULL, source_type text NOT NULL, source_document_id text NOT NULL, contract_revision_id text NOT NULL, purpose text NOT NULL DEFAULT 'independent', target_basis_id text, entry_status text NOT NULL DEFAULT 'draft', quantity numeric(18,3), quantity_unit text, valid_from date, valid_to date, created_by_auth_user_id text NOT NULL, completed_at timestamptz, created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now());
+    CREATE TABLE price_intervals (id text PRIMARY KEY, basis_id text NOT NULL, origin_draft_basis_id text, contract_revision_id text NOT NULL, source_document_id text NOT NULL, start_date date, end_date date, currency text, pricing_mode text NOT NULL DEFAULT 'unit_price', unit_price numeric(18,6), total_amount numeric(18,2), tax_basis text, tax_rate numeric(5,2), price_basis text, payment_days integer, direct_costs jsonb NOT NULL DEFAULT '[]'::jsonb, entry_status text NOT NULL DEFAULT 'draft', change_reason text NOT NULL DEFAULT '', created_by_auth_user_id text NOT NULL, created_at timestamptz NOT NULL DEFAULT now());
+    CREATE TABLE contract_legal_events (id text PRIMARY KEY, contract_id text NOT NULL, event_type text NOT NULL, last_executable_date date NOT NULL, reason text NOT NULL, evidence_document_id text NOT NULL, created_by_auth_user_id text NOT NULL, created_at timestamptz NOT NULL DEFAULT now());
+    CREATE TABLE contract_amount_items (id text PRIMARY KEY, contract_id text NOT NULL, legal_event_id text, execution_id text, settlement_period_id text, amount_type text NOT NULL, financial_effect text NOT NULL, amount numeric(18,2) NOT NULL, currency text NOT NULL, occurred_on date NOT NULL, expected_payment_date date, status text NOT NULL DEFAULT 'expected', reason text NOT NULL, notes text NOT NULL DEFAULT '', evidence_document_id text, created_by_auth_user_id text NOT NULL, created_at timestamptz NOT NULL DEFAULT now());
+    CREATE TABLE documents (id text PRIMARY KEY, file_name text NOT NULL, mime_type text NOT NULL, byte_size integer NOT NULL, sha256 text NOT NULL, storage_key text NOT NULL, owner_auth_user_id text NOT NULL, contract_revision_id text, root_document_id text, version integer NOT NULL DEFAULT 1, is_current integer NOT NULL DEFAULT 1, document_kind text NOT NULL DEFAULT 'supporting', change_reason text NOT NULL DEFAULT '', created_at timestamptz NOT NULL DEFAULT now());
+    CREATE TABLE document_links (id text PRIMARY KEY, document_id text NOT NULL, linked_type text NOT NULL, linked_id text NOT NULL, created_at timestamptz NOT NULL DEFAULT now());
+    CREATE TABLE contract_document_heads (contract_id text PRIMARY KEY, document_id text NOT NULL, updated_at timestamptz NOT NULL DEFAULT now());
+    CREATE TABLE executions (
+      id text PRIMARY KEY, deal_id text, terms_version_id text,
+      purchase_contract_id text, sale_contract_id text,
+      purchase_contract_revision_id text, sale_contract_revision_id text,
+      purchase_execution_basis_id text, sale_execution_basis_id text,
+      purchase_price_interval_id text, sale_price_interval_id text,
+      pacta_sync_key text, pacta_fulfillment_line_id text,
+      pacta_purchase_allocation_id text, pacta_sale_allocation_id text,
+      pacta_vehicle_group_id text, pacta_batch_code text, pacta_vehicle_group_code text,
+      product_id text, purchase_contract_line_id text, sale_contract_line_id text,
+      ordered_quantity numeric(18,3), pickup_quantity numeric(18,3), received_quantity numeric(18,3),
+      quantity_unit text, unit_weight_kg numeric(18,4), settlement_qty_status text,
+      pickup_date date, arrival_date date, actual_received_date date,
+      variance_quantity numeric(18,3), variance_reason text, variance_resolved_amount_item_id text,
+      execution_date date NOT NULL, quantity numeric(18,3) NOT NULL, reference text NOT NULL DEFAULT '',
+      status text NOT NULL DEFAULT 'posted', created_by_auth_user_id text NOT NULL, idempotency_key text NOT NULL UNIQUE,
+      created_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE UNIQUE INDEX uq_executions_pacta_sync_key ON executions (pacta_sync_key) WHERE pacta_sync_key IS NOT NULL;
+    CREATE TABLE profit_snapshots (
+      id text PRIMARY KEY, execution_id text NOT NULL, revision integer NOT NULL, policy_version text NOT NULL,
+      terms_version integer, tax_basis text NOT NULL, quantity numeric(18,3) NOT NULL,
+      revenue_amount numeric(18,2) NOT NULL, purchase_cost_amount numeric(18,2) NOT NULL,
+      freight_cost_amount numeric(18,2) NOT NULL, allocated_direct_cost_amount numeric(18,2) NOT NULL,
+      contribution_margin_amount numeric(18,2) NOT NULL, contribution_margin_rate numeric(12,2) NOT NULL,
+      input_hash text NOT NULL, created_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE TABLE freight_orders (
+      id text PRIMARY KEY, carrier_party_id text NOT NULL, reference text NOT NULL,
+      amount numeric(18,2) NOT NULL, currency text NOT NULL DEFAULT 'CNY',
+      expected_payment_date date, allocation_basis text NOT NULL DEFAULT 'quantity',
+      pacta_vehicle_group_id text, pacta_vehicle_group_code text,
+      gross_vehicle_amount numeric(18,2), external_shared_tonnage numeric(18,4),
+      external_shared_amount numeric(18,2), external_tonnage_note text,
+      borne_by text NOT NULL DEFAULT 'company', status text NOT NULL DEFAULT 'allocated',
+      idempotency_key text NOT NULL UNIQUE, created_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE TABLE freight_allocations (
+      id text PRIMARY KEY, freight_order_id text NOT NULL, execution_id text NOT NULL,
+      amount numeric(18,2) NOT NULL, basis text NOT NULL DEFAULT 'quantity', weight_value numeric(18,4),
+      created_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE TABLE settlement_periods (
+      id text PRIMARY KEY, deal_id text NOT NULL, legal_contract_id text, party_id text NOT NULL,
+      direction text NOT NULL, period_start date NOT NULL, period_end date NOT NULL,
+      status text NOT NULL DEFAULT 'open', current_revision integer NOT NULL DEFAULT 0,
+      created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE TABLE settlement_revisions (
+      id text PRIMARY KEY, period_id text NOT NULL, revision_number integer NOT NULL, status text NOT NULL DEFAULT 'confirmed',
+      total_confirmed_amount numeric(18,2) NOT NULL, confirmed_by_auth_user_id text NOT NULL, confirmed_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE TABLE settlement_lines (
+      id text PRIMARY KEY, revision_id text NOT NULL, execution_id text NOT NULL,
+      estimated_amount numeric(18,2) NOT NULL, confirmed_amount numeric(18,2) NOT NULL, adjustment_amount numeric(18,2) NOT NULL
+    );
+    CREATE TABLE adjustments (id text PRIMARY KEY, period_id text NOT NULL, execution_id text NOT NULL, amount numeric(18,2) NOT NULL, reason text NOT NULL, created_by_auth_user_id text NOT NULL, created_at timestamptz NOT NULL DEFAULT now());
+    CREATE TABLE verified_profit_declarations (id text PRIMARY KEY, deal_id text NOT NULL);
+    CREATE TABLE folio_source_bindings (
+      id text PRIMARY KEY, source_table text NOT NULL, source_id text NOT NULL, folio_record_id text NOT NULL,
+      field_bindings jsonb NOT NULL DEFAULT '{}'::jsonb, record_versions jsonb NOT NULL DEFAULT '{}'::jsonb,
+      status text NOT NULL DEFAULT 'active', created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE UNIQUE INDEX uq_folio_source_bindings_source ON folio_source_bindings (source_table, source_id);
+    CREATE UNIQUE INDEX uq_folio_source_bindings_folio ON folio_source_bindings (source_table, folio_record_id);
+    CREATE TABLE folio_reference_snapshots (id text PRIMARY KEY, owner_type text NOT NULL, owner_id text NOT NULL, source_table text NOT NULL, source_record_id text NOT NULL, snapshot jsonb NOT NULL, is_current boolean NOT NULL DEFAULT true, selected_at timestamptz NOT NULL DEFAULT now(), created_at timestamptz NOT NULL DEFAULT now());
+    CREATE TABLE idempotency_requests (id text PRIMARY KEY, operation text NOT NULL, idempotency_key text NOT NULL, actor_auth_user_id text NOT NULL, request_fingerprint text NOT NULL, resource_id text NOT NULL, created_at timestamptz NOT NULL DEFAULT now());
+    CREATE TABLE audit_events (id text PRIMARY KEY, action text NOT NULL, actor_auth_user_id text NOT NULL, target_type text NOT NULL, target_id text NOT NULL, reason text NOT NULL DEFAULT '', created_at timestamptz NOT NULL DEFAULT now());
+  `)
+
+  await pool.query(
+    `INSERT INTO richer_profiles (id, auth_user_id, display_name, role) VALUES
+      ('prof-admin', $1, $2, 'admin'),
+      ('prof-sa', $3, $4, 'sales'),
+      ('prof-sb', $5, $6, 'sales')`,
+    [admin.authUserId, admin.displayName, salesA.authUserId, salesA.displayName, salesB.authUserId, salesB.displayName],
+  )
+
+  const repo = new PostgresRicherBusinessRepository(pool)
+  const profiles = new PostgresProfileRepository(pool)
+  return { pool, repo, profiles }
+}
+
+async function seedMasterData(pool: Awaited<ReturnType<typeof createPactaRicherFixture>>['pool']) {
+  await pool.query(`INSERT INTO categories (id, name) VALUES ('cat-1', '薯制品')`)
+  await pool.query(`INSERT INTO customer_groups (id, name) VALUES ('grp-1', '正新集团')`)
+  await pool.query(`INSERT INTO own_entities (id, name, short_name) VALUES ('own-1', '恒伟实创（上海）', '恒伟实创')`)
+  await pool.query(`INSERT INTO parties (id, name, customer_group_id) VALUES
+    ('sup-1', '爱味客（上海）', null),
+    ('cust-1', '正新食品供应链', 'grp-1'),
+    ('car-1', '顺丰冷运', null)`)
+  await pool.query(`INSERT INTO party_roles (id, party_id, role) VALUES
+    ('pr-1', 'sup-1', 'supplier'),
+    ('pr-2', 'cust-1', 'customer'),
+    ('pr-3', 'car-1', 'carrier')`)
+  await pool.query(`INSERT INTO products (id, code, name, category_id, specification) VALUES
+    ('prod-1', 'FP-000001', '1/4细薯', 'cat-1', '10kg/箱'),
+    ('prod-2', 'FP-000002', '3/8粗薯', 'cat-1', '10kg/箱')`)
+
+  // Folio records & bindings matching Richer local IDs
+  await pool.query(`INSERT INTO folio.records (id, kind, code, fields) VALUES
+    ('f-grp-1', 'groups', 'FG-000001', '{"集团名称":"正新集团"}'::jsonb),
+    ('f-own-1', 'entities', 'FE-000001', '{"全名":"恒伟实创（上海）","简称":"恒伟实创"}'::jsonb),
+    ('f-sup-1', 'entities', 'FE-000002', '{"全名":"爱味客（上海）"}'::jsonb),
+    ('f-cust-1', 'entities', 'FE-000003', '{"全名":"正新食品供应链"}'::jsonb),
+    ('f-prod-1', 'products', 'FP-000001', '{"产品名称":"1/4细薯","规格":"10kg/箱","unitWeightKg":10,"packageUnit":"箱"}'::jsonb),
+    ('f-prod-2', 'products', 'FP-000002', '{"产品名称":"3/8粗薯","规格":"10kg/箱","unitWeightKg":10,"packageUnit":"箱"}'::jsonb)`)
+  await pool.query(`INSERT INTO folio_source_bindings (id, source_table, source_id, folio_record_id) VALUES
+    ('b-1', 'customer_groups', 'grp-1', 'f-grp-1'),
+    ('b-2', 'own_entities', 'own-1', 'f-own-1'),
+    ('b-3', 'parties', 'sup-1', 'f-sup-1'),
+    ('b-4', 'parties', 'cust-1', 'f-cust-1'),
+    ('b-5', 'products', 'prod-1', 'f-prod-1'),
+    ('b-6', 'products', 'prod-2', 'f-prod-2')`)
+}
+
+describe('Richer Pacta zero-re-entry fulfillment costing, variance special loss & vehicle freight', () => {
+  it('syncs in-transit -> actual receipt with shortage, resolves variance without double-deduction, toggles quota basis, and allocates cross-owner vehicle freight with external shared tonnage', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'richer-pacta-'))
+    try {
+      const { pool, repo, profiles } = await createPactaRicherFixture()
+      await seedMasterData(pool)
+
+      const makeAuthedApp = (authOverride: { authUserId: string; username: string; displayName: string; role: 'admin' | 'finance' | 'sales'; isPlatformAdmin: boolean }) =>
+        createApp({
+          coreDbPool: pool,
+          profileRepository: profiles,
+          businessRepository: repo,
+          documentStorage: new FileDocumentStorage(dir),
+          auth: { authOverride },
+        })
+      const app = makeAuthedApp({ ...admin, username: 'admin' })
+      const salesAApp = makeAuthedApp({ ...salesA, username: 'sales-a' })
+      const cookie = 'passauth_session=ok'
+      const dummyPdfBase64 = Buffer.from('%PDF-1.4\n%test\n%%EOF').toString('base64')
+      const activateWithDoc = async (contractId: string) => {
+        await request(app)
+          .post('/api/documents')
+          .set('Cookie', cookie)
+          .send({
+            fileName: `${contractId}.pdf`,
+            mimeType: 'application/pdf',
+            base64: dummyPdfBase64,
+            linkedType: 'legal_contract',
+            linkedId: contractId,
+            documentKind: 'main_contract',
+          })
+          .expect(201)
+        await request(app).post(`/api/legal-contracts/${contractId}/activate`).set('Cookie', cookie).expect(200)
+      }
+
+      // 1. Create deal + purchase & sale contracts in Richer (purchase missing quote initially to test pending-quote queue)
+      const dealRes = await request(app)
+        .post('/api/trade-deals')
+        .set('Cookie', cookie)
+        .send({ customerGroupId: 'grp-1', name: '正新薯条年度项目', ownerAuthUserId: salesA.authUserId })
+        .expect(201)
+      const dealId = dealRes.body.tradeDeal.id as string
+
+      const purchaseRes = await request(app)
+        .post('/api/legal-contracts')
+        .set('Cookie', cookie)
+        .send({
+          dealId,
+          direction: 'purchase',
+          contractStructure: 'framework',
+          ownEntityId: 'own-1',
+          partyId: 'sup-1',
+          contractNumber: 'PO-2026-001',
+          currency: 'CNY',
+          taxBasis: 'tax_inclusive',
+          taxRate: '9',
+          priceBasis: 'ex_works',
+          paymentDays: 15,
+          executionStartDate: '2026-06-01',
+          executionEndDate: '2026-12-31',
+          productIds: ['prod-1'],
+          lines: [
+            // Quantity synced to Folio without unitPrice initially -> triggers pending_quote!
+            { productId: 'prod-1', quantity: '2000', quantityUnit: '箱', unitWeightKg: '10', pricingMode: 'unit_price' },
+          ],
+        })
+      expect(purchaseRes.status, JSON.stringify(purchaseRes.body)).toBe(201)
+      const purchaseContract = purchaseRes.body.legalContract
+      expect(purchaseContract.folioContractId).toBeTruthy()
+      await activateWithDoc(purchaseContract.id)
+
+      const saleRes = await request(app)
+        .post('/api/legal-contracts')
+        .set('Cookie', cookie)
+        .send({
+          dealId,
+          direction: 'sale',
+          contractStructure: 'framework',
+          ownEntityId: 'own-1',
+          partyId: 'cust-1',
+          contractNumber: 'SO-2026-001',
+          currency: 'CNY',
+          taxBasis: 'tax_inclusive',
+          taxRate: '9',
+          priceBasis: 'delivered',
+          paymentDays: 30,
+          executionStartDate: '2026-06-01',
+          executionEndDate: '2026-12-31',
+          productIds: ['prod-1'],
+          lines: [
+            { productId: 'prod-1', quantity: '2000', quantityUnit: '箱', unitWeightKg: '10', pricingMode: 'unit_price', unitPrice: '120' },
+          ],
+        })
+        .expect(201)
+      const saleContract = saleRes.body.legalContract
+      expect(saleContract.folioContractId).toBeTruthy()
+      await activateWithDoc(saleContract.id)
+
+      // Second sale contract owned by salesB (for cross-owner shared-truck freight verification)
+      const dealBRes = await request(app)
+        .post('/api/trade-deals')
+        .set('Cookie', cookie)
+        .send({ customerGroupId: 'grp-1', name: '业务员乙拼车项目', ownerAuthUserId: salesB.authUserId })
+        .expect(201)
+      const saleBRes = await request(app)
+        .post('/api/legal-contracts')
+        .set('Cookie', cookie)
+        .send({
+          dealId: dealBRes.body.tradeDeal.id,
+          direction: 'sale',
+          contractStructure: 'framework',
+          ownEntityId: 'own-1',
+          partyId: 'cust-1',
+          contractNumber: 'SO-2026-B01',
+          currency: 'CNY',
+          taxBasis: 'tax_inclusive',
+          taxRate: '9',
+          priceBasis: 'delivered',
+          paymentDays: 30,
+          executionStartDate: '2026-06-01',
+          executionEndDate: '2026-12-31',
+          productIds: ['prod-2'],
+          lines: [
+            { productId: 'prod-2', quantity: '1000', quantityUnit: '箱', unitWeightKg: '10', pricingMode: 'unit_price', unitPrice: '130' },
+          ],
+        })
+        .expect(201)
+      const saleBContract = saleBRes.body.legalContract
+      await activateWithDoc(saleBContract.id)
+
+      // 2. Create Pacta order batch with 2 lines sharing one truck (1000 boxes = 10t for salesA + 600 boxes = 6t for salesB + 8t external = 24t total!)
+      const batch = await createPactaOrderBatch(pool, {
+        businessType: 'normal_trade',
+        orderDate: '2026-06-10',
+        arrivalDate: '2026-06-12',
+        customerGroupId: 'f-grp-1',
+        customerEntityId: 'f-cust-1',
+        upstreamEntityId: 'f-sup-1',
+        lines: [
+          {
+            productId: 'f-prod-1',
+            packageUnit: '箱',
+            unitWeightKg: 10,
+            orderedBoxQty: 1000,
+            allocations: [
+              { contractDirection: 'purchase', folioContractId: purchaseContract.folioContractId, allocatedOrderedBoxQty: 1000 },
+              { contractDirection: 'sale', folioContractId: saleContract.folioContractId, allocatedOrderedBoxQty: 1000 },
+            ],
+          },
+          {
+            productId: 'f-prod-2',
+            packageUnit: '箱',
+            unitWeightKg: 10,
+            orderedBoxQty: 600,
+            allocations: [
+              { contractDirection: 'sale', folioContractId: saleBContract.folioContractId, allocatedOrderedBoxQty: 600 },
+            ],
+          },
+        ],
+      })
+
+      const dispatched = await assignPactaDispatchAndPickup(pool, batch.dispatchBatchId, {
+        pickupDate: '2026-06-11',
+        shippingDate: '2026-06-11',
+        arrivalDate: '2026-06-13',
+        vehicles: [
+          {
+            vehicleNumber: '沪A88888',
+            vehicleType: '9.6米冷藏车',
+            driverName: '张师傅',
+            externalSharedTonnage: 8,
+            externalTonnageNote: '拼车捎带外部冻品 8 吨',
+            lineUpdates: [
+              { fulfillmentLineId: batch.lineIds[0]!, pickupBoxQty: 1000 },
+              { fulfillmentLineId: batch.lineIds[1]!, pickupBoxQty: 600 },
+            ],
+          },
+        ],
+      })
+      const vehicleGroupId = dispatched.vehicleGroups[0]!.id
+
+      // 3. Before adding purchase quote: overview flags line 0 as pending_quote, line 1 as ready_to_sync
+      const overviewBeforeQuote = await request(app).get('/api/fulfillment/overview').set('Cookie', cookie).expect(200)
+      expect(overviewBeforeQuote.body.overview.pendingQuoteItems).toHaveLength(1)
+      expect(overviewBeforeQuote.body.overview.pendingQuoteItems[0].missingQuoteDirection).toBe('purchase')
+
+      // 4. Add purchase contract quote line via PUT /lines -> automatically unblocks & syncs Stage 1 (estimated_in_transit, rev=1)
+      await request(app)
+        .put(`/api/legal-contracts/${purchaseContract.id}/lines`)
+        .set('Cookie', cookie)
+        .send({
+          mode: 'quote_update',
+          lines: [
+            { productId: 'prod-1', quantity: '2000', quantityUnit: '箱', unitWeightKg: '10', pricingMode: 'unit_price', unitPrice: '80', validFrom: '2026-06-01' },
+          ],
+        })
+        .expect(200)
+
+      // Sync remaining lines (salesB line)
+      const sync1 = await request(app).post('/api/fulfillment/sync').set('Cookie', cookie).send({}).expect(200)
+      expect(sync1.body.result.pendingQuoteCount).toBe(0)
+
+      const execsStage1 = (await request(app).get('/api/executions').set('Cookie', cookie).expect(200)).body.executions as Execution[]
+      const mainExecStage1 = execsStage1.find((e) => e.purchaseContractId === purchaseContract.id)!
+      expect(mainExecStage1.settlementQtyStatus).toBe('estimated_in_transit')
+      expect(mainExecStage1.profitSnapshot.revision).toBe(1)
+      expect(mainExecStage1.profitSnapshot.purchaseCostAmount).toBe('80000.00')
+      expect(mainExecStage1.profitSnapshot.revenueAmount).toBe('120000.00')
+      expect(mainExecStage1.profitSnapshot.contributionMarginAmount).toBe('40000.00')
+
+      // Check live contract fulfillment progress on GET /api/legal-contracts
+      const contractsWithProgress = (await request(app).get('/api/legal-contracts').set('Cookie', cookie).expect(200)).body.legalContracts as LegalContract[]
+      const saleWithProgress = contractsWithProgress.find((c) => c.id === saleContract.id)!
+      expect(saleWithProgress.fulfillmentProgress).toBeTruthy()
+      expect(saleWithProgress.fulfillmentProgress!.agreedTotal).toBe(2000)
+      expect(saleWithProgress.fulfillmentProgress!.inTransitTotal).toBe(1000)
+      expect(saleWithProgress.fulfillmentProgress!.receivedTotal).toBe(0)
+
+      // 5. Stage 2: Customer receives 999 boxes (1 box transit loss!) on line 0, and full 600 boxes on line 1
+      await recordPactaReceipt(pool, batch.lineIds[0]!, {
+        receivedBoxQty: 999,
+        actualReceivedDate: '2026-06-14',
+        varianceReason: '运输破损 1 箱',
+        varianceDisposition: 'close_as_fulfilled',
+      })
+      await recordPactaReceipt(pool, batch.lineIds[1]!, {
+        receivedBoxQty: 600,
+        actualReceivedDate: '2026-06-14',
+      })
+
+      const sync2 = await request(app).post('/api/fulfillment/sync').set('Cookie', cookie).send({}).expect(200)
+      expect(sync2.body.result.updatedCount).toBe(2)
+
+      const execsStage2 = (await request(app).get('/api/executions').set('Cookie', cookie).expect(200)).body.executions as Execution[]
+      const mainExecStage2 = execsStage2.find((e) => e.id === mainExecStage1.id)!
+      expect(mainExecStage2.settlementQtyStatus).toBe('actual_received')
+      expect(mainExecStage2.profitSnapshot.revision).toBe(2)
+      // Purchase stays at pickup qty (1000 * 80 = 80,000), sale recalculates to received qty (999 * 120 = 119,880)
+      expect(mainExecStage2.profitSnapshot.purchaseCostAmount).toBe('80000.00')
+      expect(mainExecStage2.profitSnapshot.revenueAmount).toBe('119880.00')
+      expect(mainExecStage2.varianceQuantity).toBe('1.000')
+
+      // 6. Overview surfaces shortage in varianceCandidates; resolve it via contract_amount_items (no double-deduction!)
+      const overviewAfterReceipt = (await request(app).get('/api/fulfillment/overview').set('Cookie', cookie).expect(200)).body.overview
+      expect(overviewAfterReceipt.varianceCandidates).toHaveLength(1)
+      expect(overviewAfterReceipt.varianceCandidates[0].varianceQty).toBe('1.000')
+
+      const resolvedRes = await request(app)
+        .post(`/api/fulfillment/executions/${mainExecStage2.id}/resolve-variance`)
+        .set('Cookie', cookie)
+        .send({
+          contractId: purchaseContract.id,
+          amountType: 'compensation',
+          financialEffect: 'decrease_payable',
+          amount: '80.00',
+          currency: 'CNY',
+          occurredOn: '2026-06-15',
+          expectedPaymentDate: '2026-06-25',
+          status: 'confirmed',
+          reason: '运输破损 1 箱向供应商扣赔',
+        })
+        .expect(201)
+      expect(resolvedRes.body.amountItem.executionId).toBe(mainExecStage2.id)
+      expect(resolvedRes.body.execution.varianceResolvedAmountItemId).toBe(resolvedRes.body.amountItem.id)
+
+      // Duplicate resolution blocked with 409
+      await request(app)
+        .post(`/api/fulfillment/executions/${mainExecStage2.id}/resolve-variance`)
+        .set('Cookie', cookie)
+        .send({
+          contractId: purchaseContract.id,
+          amountType: 'compensation',
+          financialEffect: 'decrease_payable',
+          amount: '80.00',
+          currency: 'CNY',
+          occurredOn: '2026-06-15',
+          status: 'confirmed',
+          reason: '重复登记',
+        })
+        .expect(409)
+
+      // 7. Cross-owner vehicle freight allocation with external shared tonnage:
+      // First verify salesA cannot allocate a cross-owner truck (403)
+      await request(salesAApp)
+        .post(`/api/fulfillment/vehicle-groups/${vehicleGroupId}/freight`)
+        .set('Cookie', cookie)
+        .send({
+          carrierPartyId: 'car-1',
+          reference: 'FRT-DENIED',
+          grossVehicleAmount: '2400.00',
+          currency: 'CNY',
+          expectedPaymentDate: '2026-06-20',
+          idempotencyKey: 'vg-denied-1',
+        })
+        .expect(403)
+
+      // Admin allocates using dispatched_tonnage (10t + 6t + 8t = 24t -> ¥1,000 + ¥600 business = ¥1,600, ¥800 external!)
+      const freightRes = await request(app)
+        .post(`/api/fulfillment/vehicle-groups/${vehicleGroupId}/freight`)
+        .set('Cookie', cookie)
+        .send({
+          carrierPartyId: 'car-1',
+          reference: 'FRT-PV-001',
+          grossVehicleAmount: '2400.00',
+          currency: 'CNY',
+          borneBy: 'company',
+          allocationBasis: 'dispatched_tonnage',
+          expectedPaymentDate: '2026-06-20',
+          includeExternalSharedTonnage: true,
+          idempotencyKey: 'vg-freight-1',
+        })
+        .expect(201)
+      expect(freightRes.body.freightOrder.grossVehicleAmount).toBe('2400.00')
+      expect(freightRes.body.freightOrder.externalSharedTonnage).toBe('8.0000')
+      expect(freightRes.body.freightOrder.externalSharedAmount).toBe('800.00')
+      expect(freightRes.body.freightOrder.amount).toBe('1600.00')
+      expect(freightRes.body.freightOrder.expectedPaymentDate).toBe('2026-06-20')
+      expect(freightRes.body.freightOrder.allocations).toHaveLength(2)
+
+      // salesA only sees their own ¥1,000 share of the cross-owner freight order!
+      const salesAFreight = (await request(salesAApp).get('/api/freight-orders').set('Cookie', cookie).expect(200)).body.freightOrders
+      expect(salesAFreight).toHaveLength(1)
+      expect(salesAFreight[0].amount).toBe('1000.00')
+      expect(salesAFreight[0].allocations).toHaveLength(1)
+
+      // Profit snapshot appended to rev=3 with freight = ¥1,000.00 and margin = 119,880 - 80,000 - 1,000 = 38,880.00
+      const execAfterFreight = ((await request(app).get('/api/executions').set('Cookie', cookie).expect(200)).body.executions as Execution[]).find((e) => e.id === mainExecStage2.id)!
+      expect(execAfterFreight.profitSnapshot.revision).toBe(3)
+      expect(execAfterFreight.profitSnapshot.freightCostAmount).toBe('1000.00')
+      expect(execAfterFreight.profitSnapshot.contributionMarginAmount).toBe('38880.00')
+
+      // 8. Verify dated company-borne freight flows into reportingSummary.estimatedPeakCashOccupation!
+      const reportingRes = await request(app).get('/api/reporting/summary').set('Cookie', cookie).expect(200)
+      const peakCash = reportingRes.body.summary.estimatedPeakCashOccupation
+      expect(peakCash.includedComponents).toContain('freight')
+      expect(peakCash.excludedComponents.some((c: { component: string }) => c.component === 'freight')).toBe(false)
+
+      // 9. Switch purchase contract quotaDeductionBasis from auto_direction -> received:
+      // Updates folio.contract_products & recalculates purchase cost from 1000*80=80,000 to 999*80=79,920 (rev=4)!
+      const basisRes = await request(app)
+        .patch(`/api/legal-contracts/${purchaseContract.id}/quota-deduction-basis`)
+        .set('Cookie', cookie)
+        .send({ quotaDeductionBasis: 'received' })
+        .expect(200)
+      expect(basisRes.body.legalContract.quotaDeductionBasis).toBe('received')
+
+      const folioBasisRow = (
+        await pool.query<{ quota_deduction_basis: string }>(
+          'select quota_deduction_basis from folio.contract_products where contract_id = $1',
+          [purchaseContract.folioContractId],
+        )
+      ).rows[0]
+      expect(folioBasisRow?.quota_deduction_basis).toBe('received')
+
+      const execAfterBasisToggle = ((await request(app).get('/api/executions').set('Cookie', cookie).expect(200)).body.executions as Execution[]).find((e) => e.id === mainExecStage2.id)!
+      expect(execAfterBasisToggle.profitSnapshot.revision).toBe(4)
+      expect(execAfterBasisToggle.profitSnapshot.purchaseCostAmount).toBe('79920.00')
+      expect(execAfterBasisToggle.profitSnapshot.contributionMarginAmount).toBe('38960.00')
+
+      // 10. Confirmed settlement period locks historical synced execution against re-sync mutation & freight recalculation
+      await pool.query(
+        `INSERT INTO settlement_periods (id, deal_id, legal_contract_id, party_id, direction, period_start, period_end, status, current_revision)
+         VALUES ('sp-lock-1', $1, $2, 'sup-1', 'payable', '2026-06-01', '2026-06-30', 'confirmed', 1)`,
+        [dealId, purchaseContract.id],
+      )
+      await pool.query(
+        `INSERT INTO settlement_revisions (id, period_id, revision_number, status, total_confirmed_amount, confirmed_by_auth_user_id)
+         VALUES ('sr-lock-1', 'sp-lock-1', 1, 'confirmed', 79920.00, $1)`,
+        [admin.authUserId],
+      )
+      await pool.query(
+        `INSERT INTO settlement_lines (id, revision_id, execution_id, estimated_amount, confirmed_amount, adjustment_amount)
+         VALUES ('sl-lock-1', 'sr-lock-1', $1, 79920.00, 79920.00, 0.00)`,
+        [mainExecStage2.id],
+      )
+
+      const syncWhileLocked = await request(app).post('/api/fulfillment/sync').set('Cookie', cookie).send({}).expect(200)
+      expect(syncWhileLocked.body.result.skippedLockedCount).toBe(1)
+
+      await request(app)
+        .post(`/api/fulfillment/vehicle-groups/${vehicleGroupId}/freight`)
+        .set('Cookie', cookie)
+        .send({
+          carrierPartyId: 'car-1',
+          reference: 'FRT-PV-001-RECALC',
+          grossVehicleAmount: '2500.00',
+          currency: 'CNY',
+          borneBy: 'company',
+          allocationBasis: 'received_tonnage',
+          expectedPaymentDate: '2026-06-20',
+          recalculateExisting: true,
+          idempotencyKey: 'vg-freight-locked-recalc',
+        })
+        .expect(409)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})

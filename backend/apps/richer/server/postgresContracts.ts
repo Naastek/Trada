@@ -14,6 +14,7 @@ import { OTHER_COST_TYPES, TRADE_TERMS, tradeTermToPriceBasis, type LegalContrac
 import { HttpError } from './httpError.js'
 import type { PostgresRicherBusinessRepository } from './postgresBusinessRepository.js'
 import { syncFolioContractsToRicher } from './folioContractSync.js'
+import { attachContractFulfillmentProgress, hasPactaTables, syncPactaFulfillmentsWithClient } from './pactaFulfillment.js'
 import { assertFolioReferenceSources,audit,ContractRow,dec,ExecutionBasisRow,idempotencyReplay,loadContractLinks,loadContracts,loadDeals,loadOtherCosts,previousDate,recordIdempotency,replaceFolioReferences,requestFingerprint,required,validDate,visibleOwnerAuthUserIds,visibleSql,withTransaction } from './postgresRepositoryHelpers.js'
 
 function parsePositiveQuantity(value: string | number | null | undefined): number | null {
@@ -92,7 +93,8 @@ async function buildFolioProductQuotasFromRicher(
 
 export async function repo_listLegalContracts(this: PostgresRicherBusinessRepository, actor: RicherActor, dealId?: string) {
     await syncFolioContractsToRicher(this.pool)
-    return loadContracts(this.pool, actor, undefined, dealId)
+    const contracts = await loadContracts(this.pool, actor, undefined, dealId)
+    return attachContractFulfillmentProgress(this.pool, contracts)
   }
 
 export async function repo_listContractLinks(this: PostgresRicherBusinessRepository, actor: RicherActor, dealId?: string) {
@@ -1008,6 +1010,7 @@ export async function repo_upsertContractLines(
   options: { mode?: 'replace' | 'quote_update'; sourceDocument?: ContractEvidenceDocumentInput } = {},
 ) {
   const hasFolioContracts = await this.pool.query('select 1 from folio.contracts limit 0').then(() => true, () => false)
+  const hasPacta = await hasPactaTables(this.pool)
   return withTransaction(this.pool, async client => {
     const current = (await loadContracts(client, actor, contractId))[0]
     if (!current) throw new HttpError(404, '法律合同不存在')
@@ -1093,8 +1096,12 @@ export async function repo_upsertContractLines(
     }
 
     await client.query('update legal_contracts set updated_at=now() where id=$1', [contractId])
+    if (current.folioContractId && hasPacta) {
+      await syncPactaFulfillmentsWithClient(client, actor, { folioContractId: current.folioContractId }, { assumePactaExists: true })
+    }
     await audit(client, actor, mode === 'quote_update' ? 'legal_contract.lines_quoted' : 'legal_contract.lines_replaced', 'legal_contract', contractId)
-    return (await loadContracts(client, actor, contractId))[0]!
+    const refreshed = await loadContracts(client, actor, contractId)
+    return (hasPacta ? await attachContractFulfillmentProgress(client, refreshed) : refreshed)[0]!
   })
 }
 

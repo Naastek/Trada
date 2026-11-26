@@ -27,10 +27,13 @@ OwnEntity,
 Party,
 PartyRole,
 Product,
+QuotaDeductionBasis,
 ReportingFilters,
 RicherActor,
 RicherDocument,
+RicherFulfillmentOverview,
 SettlementPeriod,
+SyncPactaFulfillmentsResult,
 TradeDeal,
 VerifiedProfitDeclaration,
 VerifiedProfitReview
@@ -39,6 +42,7 @@ VerifiedProfitReview
 import { isOwnerVisibleToActor } from './domain.js'
 
 import type {
+AllocateVehicleFreightInput,
 BusinessPortfolioInput,
 ConfirmSettlementInput,
 ContractCommercialInput,
@@ -66,8 +70,10 @@ OwnEntityInput,
 PartyBusinessSettingsInput,
 ProductBusinessSettingsInput,
 ReconcileOtherCostInput,
+ResolveVarianceSpecialLossInput,
 ReviseLegalContractInput,
 RicherBusinessRepository,
+SyncPactaFulfillmentsInput,
 UpdateBusinessPortfolioInput,
 UpdateDraftLegalContractInput,
 UpdatePartyInput,
@@ -76,8 +82,8 @@ UpdateTradeDealInput,
 } from './businessRepositoryTypes.js'
 
 export type {
-BusinessPortfolioInput,ConfirmSettlementInput,
-ContractCommercialInput,ContractEvidenceDocumentInput,ContractLineInput,ContractMainDocumentInput,CreateContractAmountItemInput,CreateContractLegalEventInput,CreateContractLinkInput,CreateExecutionInput,CreateFreightInput,CreateLegalContractInput,CreateOtherCostInput,CreatePartyInput,CreateProductInput,CreateSettlementPeriodInput,CreateTradeDealInput,CustomerGroupBusinessSettingsInput,CustomerGroupInput,CustomerTitleInput,DuplicateContractLookupResult,ExecutionBasisInput,InsertDocumentInput,OtherCostWriteResult,OwnEntityBusinessSettingsInput,OwnEntityInput,PartyBusinessSettingsInput,ProductBusinessSettingsInput,ReconcileOtherCostInput,ReviseLegalContractInput,RicherBusinessRepository,UpdateBusinessPortfolioInput,UpdateDraftLegalContractInput,UpdatePartyInput,UpdateProductInput,UpdateTradeDealInput
+AllocateVehicleFreightInput,BusinessPortfolioInput,ConfirmSettlementInput,
+ContractCommercialInput,ContractEvidenceDocumentInput,ContractLineInput,ContractMainDocumentInput,CreateContractAmountItemInput,CreateContractLegalEventInput,CreateContractLinkInput,CreateExecutionInput,CreateFreightInput,CreateLegalContractInput,CreateOtherCostInput,CreatePartyInput,CreateProductInput,CreateSettlementPeriodInput,CreateTradeDealInput,CustomerGroupBusinessSettingsInput,CustomerGroupInput,CustomerTitleInput,DuplicateContractLookupResult,ExecutionBasisInput,InsertDocumentInput,OtherCostWriteResult,OwnEntityBusinessSettingsInput,OwnEntityInput,PartyBusinessSettingsInput,ProductBusinessSettingsInput,ReconcileOtherCostInput,ResolveVarianceSpecialLossInput,ReviseLegalContractInput,RicherBusinessRepository,SyncPactaFulfillmentsInput,UpdateBusinessPortfolioInput,UpdateDraftLegalContractInput,UpdatePartyInput,UpdateProductInput,UpdateTradeDealInput
 } from './businessRepositoryTypes.js'
 
 import { deriveContractLifecycle } from './contractLifecycle.js'
@@ -400,6 +406,48 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
   async listFreight(actor: RicherActor) { return repo_listFreight.call(this, actor) }
 
   async createFreight(input: CreateFreightInput, actor: RicherActor) { return repo_createFreight.call(this, input, actor) }
+
+  async updateContractQuotaDeductionBasis(contractId: string, basis: QuotaDeductionBasis, actor: RicherActor) {
+    if (!['auto_direction', 'outbound', 'received'].includes(basis)) throw new HttpError(400, '合同扣量口径无效')
+    const contract = this.legalContracts.get(contractId)
+    if (!contract || !this.visibleContract(contract, actor)) throw new HttpError(404, '法律合同不存在或无权访问')
+    if (contract.status === 'archived') throw new HttpError(409, '已归档合同不能修改扣量口径')
+    contract.quotaDeductionBasis = basis
+    contract.updatedAt = new Date().toISOString()
+    this.auditEvent('legal_contract.quota_deduction_basis_updated', 'legal_contract', contractId, actor)
+    return this.legalContractView(contract)
+  }
+
+  async getFulfillmentOverview(_actor: RicherActor): Promise<RicherFulfillmentOverview> {
+    void _actor
+    return {
+      items: [],
+      vehicleGroups: [],
+      pendingQuoteItems: [],
+      varianceCandidates: [],
+      summary: {
+        totalFeedCount: 0, pendingPickupCount: 0, syncedCount: 0, readyToSyncCount: 0,
+        pendingQuoteCount: 0, unallocatedVehicleCount: 0, unresolvedVarianceCount: 0,
+        inTransitCount: 0, actualReceivedCount: 0,
+      },
+      generatedAt: new Date().toISOString(),
+    }
+  }
+
+  async syncPactaFulfillments(_input: SyncPactaFulfillmentsInput, _actor: RicherActor): Promise<SyncPactaFulfillmentsResult> {
+    void _input; void _actor
+    return { createdCount: 0, updatedCount: 0, unchangedCount: 0, pendingQuoteCount: 0, skippedLockedCount: 0, executionIds: [] }
+  }
+
+  async allocateVehicleGroupFreight(_input: AllocateVehicleFreightInput, _actor: RicherActor): Promise<FreightOrder> {
+    void _input; void _actor
+    throw new HttpError(501, '内存测试仓储不支持 Pacta 车辆分摊，请使用 Core PostgreSQL 仓储')
+  }
+
+  async resolveExecutionVariance(_executionId: string, _input: ResolveVarianceSpecialLossInput, _actor: RicherActor, _document?: ContractEvidenceDocumentInput): Promise<{ amountItem: ContractAmountItem; execution: Execution }> {
+    void _executionId; void _input; void _actor; void _document
+    throw new HttpError(501, '内存测试仓储不支持途损特殊单，请使用 Core PostgreSQL 仓储')
+  }
 
    refreshSnapshot(execution: Execution, overrides: { allocatedDirectCostAmount?: string; purchaseCostAmount?: string; revenueAmount?: string } = {}) { return repo_refreshSnapshot.call(this, execution, overrides) }
 

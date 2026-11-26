@@ -115,7 +115,7 @@ describe('Richer PostgreSQL persistence contract', () => {
     expect(repository).toContain('pg_advisory_xact_lock')
     expect(repository).toContain('request_fingerprint')
     expect(repository).toContain('order by id for update')
-    expect(repository).toContain("'revenueamount',ps.revenue_amount::text")
+    expect(repository).toContain('ps.revenue_amount::text')
     expect(repository).toContain('select d.id,d.root_document_id,d.version from contract_document_heads h join documents d on d.id=h.document_id where h.contract_id=$1 for update')
     expect(repository).toContain('select 1 from contract_links where purchase_contract_id=$1 and sale_contract_id=$2 for key share')
     expect(repository).toContain('insert into contract_document_heads(contract_id,document_id,updated_at)')

@@ -6,7 +6,7 @@ import { toDateOnly } from '@trada/core-db'
 
 import type { ExecutionBasisInput } from './businessRepository.js'
 
-import { visibleOwnerAuthUserIds, type ContractAmountItem, type ContractLegalEvent, type ContractLine, type ContractLink, type Currency, type Execution, type ExecutionBasis, type FolioReferenceSnapshot, type LegalContract, type OtherCostEntry, type OtherCostItem, type OwnEntity, type Party, type PriceInterval, type Product, type ReportingFilters, type RicherActor } from './domain.js'
+import { visibleOwnerAuthUserIds, type ContractAmountItem, type ContractLegalEvent, type ContractLine, type ContractLink, type Currency, type Execution, type ExecutionBasis, type FolioReferenceSnapshot, type LegalContract, type OtherCostEntry, type OtherCostItem, type OwnEntity, type Party, type PriceInterval, type Product, type QuotaDeductionBasis, type ReportingFilters, type RicherActor, type SettlementQtyStatus } from './domain.js'
 
 export { visibleOwnerAuthUserIds }
 
@@ -318,6 +318,7 @@ export type ContractRow = QueryResultRow &
     owner_auth_user_id?: string
     party_id: string | null
     contract_number: string
+    quota_deduction_basis?: QuotaDeductionBasis | null
     signed_date: string | null
     effective_date: string | null
     expiry_date: string | null
@@ -335,6 +336,7 @@ export type ContractRevisionRow = QueryResultRow &
     amendment_type: LegalContract['revisions'][number]['amendmentType']
     change_reason: string
     contract_number: string
+    quota_deduction_basis?: QuotaDeductionBasis | null
     signed_date: string | null
     effective_date: string | null
     expiry_date: string | null
@@ -537,25 +539,25 @@ export async function loadContracts(queryable: Queryable, actor: RicherActor, id
     ownEntityId: value.own_entity_id,
     customerTitleId: value.customer_title_id,
     currency: value.currency,
-    quantity: value.quantity,
+    quantity: value.quantity != null ? String(value.quantity) : null,
     quantityUnit: value.quantity_unit,
     pricingMode: value.pricing_mode,
-    unitPrice: value.unit_price,
-    totalAmount: value.total_amount,
+    unitPrice: value.unit_price != null ? String(value.unit_price) : null,
+    totalAmount: value.total_amount != null ? String(value.total_amount) : null,
     taxBasis: value.tax_basis,
-    taxRate: value.tax_rate,
+    taxRate: value.tax_rate != null ? String(value.tax_rate) : null,
     priceBasis: value.price_basis,
     tradeTerm: value.trade_term ?? null,
-    paymentDays: value.payment_days,
-    executionStartDate: value.execution_start_date,
-    executionEndDate: value.execution_end_date,
+    paymentDays: value.payment_days != null ? Number(value.payment_days) : null,
+    executionStartDate: toDateOnly(value.execution_start_date),
+    executionEndDate: toDateOnly(value.execution_end_date),
     directCosts: revisionId
       ? costs
           .filter(cost => cost.contract_revision_id === revisionId)
           .map(cost => ({
             id: cost.id,
             label: cost.label,
-            amount: cost.amount,
+            amount: DecimalValue.parse(String(cost.amount)).toString(2),
             allocationPolicy: 'quantity' as const
           }))
       : []
@@ -564,13 +566,13 @@ export async function loadContracts(queryable: Queryable, actor: RicherActor, id
     const contractRevisions = revisions.filter(revision => revision.contract_id === row.id)
     const currentRevision = contractRevisions.find(revision => revision.revision_number === row.current_revision)
     const legalEvents = legalEventRows.filter(event => event.contract_id === row.id).map((event): ContractLegalEvent => ({
-      id: event.id, contractId: event.contract_id, eventType: event.event_type, lastExecutableDate: event.last_executable_date, reason: event.reason,
+      id: event.id, contractId: event.contract_id, eventType: event.event_type, lastExecutableDate: toDateOnly(event.last_executable_date) ?? String(event.last_executable_date), reason: event.reason,
       evidenceDocumentId: event.evidence_document_id, createdByAuthUserId: event.created_by_auth_user_id, createdAt: nowIso(event.created_at),
     }))
     const amountItems = amountRows.filter(item => item.contract_id === row.id).map((item): ContractAmountItem => ({
       id: item.id, contractId: item.contract_id, legalEventId: item.legal_event_id, executionId: item.execution_id, settlementPeriodId: item.settlement_period_id,
-      amountType: item.amount_type, financialEffect: item.financial_effect, amount: item.amount, currency: item.currency, occurredOn: item.occurred_on,
-      expectedPaymentDate: item.expected_payment_date, status: item.status, reason: item.reason, notes: item.notes, evidenceDocumentId: item.evidence_document_id,
+      amountType: item.amount_type, financialEffect: item.financial_effect, amount: DecimalValue.parse(String(item.amount)).toString(2), currency: item.currency, occurredOn: toDateOnly(item.occurred_on) ?? String(item.occurred_on),
+      expectedPaymentDate: toDateOnly(item.expected_payment_date), status: item.status, reason: item.reason, notes: item.notes, evidenceDocumentId: item.evidence_document_id,
       createdByAuthUserId: item.created_by_auth_user_id, createdAt: nowIso(item.created_at),
     }))
     const executionBases = basisRows.filter(basis => basis.contract_id === row.id).map((basis): ExecutionBasis => {
@@ -628,9 +630,10 @@ export async function loadContracts(queryable: Queryable, actor: RicherActor, id
       contractNumber: row.contract_number,
       folioContractId: (row as ContractRow & { folio_contract_id?: string | null }).folio_contract_id ?? null,
       folioCode: (row as ContractRow & { folio_code?: string | null }).folio_code ?? null,
-      signedDate: row.signed_date,
-      effectiveDate: row.effective_date,
-      expiryDate: row.expiry_date,
+      quotaDeductionBasis: (row.quota_deduction_basis as QuotaDeductionBasis | null | undefined) ?? 'auto_direction',
+      signedDate: toDateOnly(row.signed_date),
+      effectiveDate: toDateOnly(row.effective_date),
+      expiryDate: toDateOnly(row.expiry_date),
       status: row.status,
       currentRevision: row.current_revision,
       createdAt: nowIso(row.created_at),
@@ -645,9 +648,9 @@ export async function loadContracts(queryable: Queryable, actor: RicherActor, id
         contractNumber: revision.contract_number,
         ...commercial(revision, revision.id),
         partyId: revision.party_id ?? row.party_id,
-        signedDate: revision.signed_date,
-        effectiveDate: revision.effective_date,
-        expiryDate: revision.expiry_date,
+        signedDate: toDateOnly(revision.signed_date),
+        effectiveDate: toDateOnly(revision.effective_date),
+        expiryDate: toDateOnly(revision.expiry_date),
         status: revision.status,
         createdByAuthUserId: revision.created_by_auth_user_id,
         createdAt: nowIso(revision.created_at),
@@ -777,7 +780,7 @@ export async function loadDeals(queryable: Queryable, actor: RicherActor, id?: s
 
 export type ExecutionRow = QueryResultRow & {
   id: string
-  deal_id: string
+  deal_id: string | null
   terms_version: number | null
   purchase_contract_id: string | null
   sale_contract_id: string | null
@@ -787,13 +790,52 @@ export type ExecutionRow = QueryResultRow & {
   sale_execution_basis_id: string | null
   purchase_price_interval_id: string | null
   sale_price_interval_id: string | null
-  execution_date: string
+  pacta_sync_key?: string | null
+  pacta_fulfillment_line_id?: string | null
+  pacta_purchase_allocation_id?: string | null
+  pacta_sale_allocation_id?: string | null
+  pacta_vehicle_group_id?: string | null
+  pacta_batch_code?: string | null
+  pacta_vehicle_group_code?: string | null
+  product_id?: string | null
+  purchase_contract_line_id?: string | null
+  sale_contract_line_id?: string | null
+  ordered_quantity?: string | null
+  pickup_quantity?: string | null
+  received_quantity?: string | null
+  quantity_unit?: string | null
+  unit_weight_kg?: string | null
+  settlement_qty_status?: SettlementQtyStatus | null
+  pickup_date?: Date | string | null
+  arrival_date?: Date | string | null
+  actual_received_date?: Date | string | null
+  variance_quantity?: string | null
+  variance_reason?: string | null
+  variance_resolved_amount_item_id?: string | null
+  execution_date: Date | string
   quantity: string
   reference: string
   status: 'posted'
   created_by_auth_user_id: string
   created_at: Date
-  snapshot: ProfitSnapshot
+}
+
+type ProfitSnapshotRow = QueryResultRow & {
+  id: string
+  execution_id: string
+  revision: number
+  policy_version: string
+  terms_version: number | null
+  tax_basis: ProfitSnapshot['taxBasis']
+  quantity: string
+  revenue_amount: string
+  purchase_cost_amount: string
+  freight_cost_amount: string
+  allocated_direct_cost_amount: string
+  contribution_margin_amount: string
+  contribution_margin_rate: string
+  input_hash: string
+  created_at: Date | string
 }
 
 export async function loadExecutions(queryable: Queryable, actor: RicherActor, dealId?: string) {
@@ -805,22 +847,71 @@ export async function loadExecutions(queryable: Queryable, actor: RicherActor, d
   }
   if (actor.role === 'sales') {
     params.push(visibleOwnerAuthUserIds(actor))
-    where += ` and td.owner_auth_user_id=any($${params.length}::text[])`
+    where += ` and coalesce(td.owner_auth_user_id, plc.owner_auth_user_id, slc.owner_auth_user_id, e.created_by_auth_user_id)=any($${params.length}::text[])`
   }
   const rows = (
     await queryable.query<ExecutionRow>(
-      `select e.*,dtv.version terms_version,
-    jsonb_build_object('id',ps.id,'executionId',e.id,'dealId',e.deal_id,'termsVersion',ps.terms_version,'revision',ps.revision,'policyVersion',ps.policy_version,'taxBasis',ps.tax_basis,'quantity',ps.quantity::text,'revenueAmount',ps.revenue_amount::text,'purchaseCostAmount',ps.purchase_cost_amount::text,'freightCostAmount',ps.freight_cost_amount::text,'allocatedDirectCostAmount',ps.allocated_direct_cost_amount::text,'contributionMarginAmount',ps.contribution_margin_amount::text,'contributionMarginRate',ps.contribution_margin_rate::text,'inputHash',ps.input_hash,'createdAt',ps.created_at) snapshot
-    from executions e join trade_deals td on td.id=e.deal_id left join deal_terms_versions dtv on dtv.id=e.terms_version_id
-    join lateral (select * from profit_snapshots p where p.execution_id=e.id order by revision desc limit 1) ps on true ${where} order by e.execution_date desc,e.created_at desc`,
+      `select e.*, dtv.version terms_version
+    from executions e
+    left join trade_deals td on td.id=e.deal_id
+    left join legal_contracts plc on plc.id=e.purchase_contract_id
+    left join legal_contracts slc on slc.id=e.sale_contract_id
+    left join deal_terms_versions dtv on dtv.id=e.terms_version_id
+    ${where} order by e.execution_date desc,e.created_at desc`,
       params
     )
   ).rows
-  return rows.map(
-    (row): Execution => ({
+  if (!rows.length) return []
+  const snapshotRows = (
+    await queryable.query<ProfitSnapshotRow>(
+      `select ps.id, ps.execution_id, ps.revision, ps.policy_version, ps.terms_version, ps.tax_basis,
+              ps.quantity::text as quantity,
+              ps.revenue_amount::text as revenue_amount,
+              ps.purchase_cost_amount::text as purchase_cost_amount,
+              ps.freight_cost_amount::text as freight_cost_amount,
+              ps.allocated_direct_cost_amount::text as allocated_direct_cost_amount,
+              ps.contribution_margin_amount::text as contribution_margin_amount,
+              ps.contribution_margin_rate::text as contribution_margin_rate,
+              ps.input_hash, ps.created_at
+       from profit_snapshots ps
+       where ps.execution_id=any($1::text[])
+       order by ps.execution_id, ps.revision desc`,
+      [rows.map(row => row.id)]
+    )
+  ).rows
+  const latestSnapshotByExecId = new Map<string, ProfitSnapshotRow>()
+  for (const ps of snapshotRows) {
+    if (!latestSnapshotByExecId.has(ps.execution_id)) {
+      latestSnapshotByExecId.set(ps.execution_id, ps)
+    }
+  }
+  return rows.flatMap((row): Execution[] => {
+    const ps = latestSnapshotByExecId.get(row.id)
+    if (!ps) return []
+    const fmtDec = (value: string | number | null | undefined, scale: number) =>
+      value == null ? null : DecimalValue.parse(String(value)).toString(scale)
+    const snapshot: ProfitSnapshot = {
+      id: ps.id,
+      executionId: row.id,
+      dealId: row.deal_id ?? null,
+      termsVersion: ps.terms_version,
+      revision: Number(ps.revision),
+      policyVersion: ps.policy_version,
+      taxBasis: ps.tax_basis,
+      quantity: fmtDec(ps.quantity, 3)!,
+      revenueAmount: fmtDec(ps.revenue_amount, 2)!,
+      purchaseCostAmount: fmtDec(ps.purchase_cost_amount, 2)!,
+      freightCostAmount: fmtDec(ps.freight_cost_amount, 2)!,
+      allocatedDirectCostAmount: fmtDec(ps.allocated_direct_cost_amount, 2)!,
+      contributionMarginAmount: fmtDec(ps.contribution_margin_amount, 2)!,
+      contributionMarginRate: fmtDec(ps.contribution_margin_rate, 2)!,
+      inputHash: ps.input_hash,
+      createdAt: nowIso(ps.created_at),
+    }
+    return [{
       id: row.id,
-      dealId: row.deal_id,
-      termsVersion: row.terms_version ?? row.snapshot.termsVersion,
+      dealId: row.deal_id ?? null,
+      termsVersion: row.terms_version ?? snapshot.termsVersion,
       purchaseContractId: row.purchase_contract_id,
       saleContractId: row.sale_contract_id,
       purchaseContractRevisionId: row.purchase_contract_revision_id,
@@ -829,18 +920,39 @@ export async function loadExecutions(queryable: Queryable, actor: RicherActor, d
       saleExecutionBasisId: row.sale_execution_basis_id,
       purchasePriceIntervalId: row.purchase_price_interval_id,
       salePriceIntervalId: row.sale_price_interval_id,
-      executionDate: row.execution_date,
-      quantity: row.quantity,
+      ...(row.pacta_sync_key ? {
+        pactaSyncKey: row.pacta_sync_key,
+        pactaFulfillmentLineId: row.pacta_fulfillment_line_id ?? null,
+        pactaPurchaseAllocationId: row.pacta_purchase_allocation_id ?? null,
+        pactaSaleAllocationId: row.pacta_sale_allocation_id ?? null,
+        pactaVehicleGroupId: row.pacta_vehicle_group_id ?? null,
+        pactaBatchCode: row.pacta_batch_code ?? null,
+        pactaVehicleGroupCode: row.pacta_vehicle_group_code ?? null,
+        productId: row.product_id ?? null,
+        purchaseContractLineId: row.purchase_contract_line_id ?? null,
+        saleContractLineId: row.sale_contract_line_id ?? null,
+        orderedQuantity: fmtDec(row.ordered_quantity, 3),
+        pickupQuantity: fmtDec(row.pickup_quantity, 3),
+        receivedQuantity: fmtDec(row.received_quantity, 3),
+        quantityUnit: row.quantity_unit ?? null,
+        unitWeightKg: fmtDec(row.unit_weight_kg, 4),
+        settlementQtyStatus: row.settlement_qty_status ?? null,
+        pickupDate: toDateOnly(row.pickup_date),
+        arrivalDate: toDateOnly(row.arrival_date),
+        actualReceivedDate: toDateOnly(row.actual_received_date),
+        varianceQuantity: fmtDec(row.variance_quantity, 3),
+        varianceReason: row.variance_reason ?? null,
+        varianceResolvedAmountItemId: row.variance_resolved_amount_item_id ?? null,
+      } : {}),
+      executionDate: toDateOnly(row.execution_date) ?? String(row.execution_date),
+      quantity: fmtDec(row.quantity, 3)!,
       reference: row.reference,
       status: row.status,
       createdByAuthUserId: row.created_by_auth_user_id,
       createdAt: nowIso(row.created_at),
-      profitSnapshot: {
-        ...row.snapshot,
-        createdAt: nowIso(row.snapshot.createdAt)
-      }
-    })
-  )
+      profitSnapshot: snapshot,
+    }]
+  })
 }
 
 

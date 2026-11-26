@@ -436,7 +436,7 @@ export function buildContributionReport(data: ContributionSourceData, filters: C
     && (!filters.customerPartyId || deal.customerPartyId === filters.customerPartyId)
     && (!filters.productId || deal.productId === filters.productId))
   const dealIds = new Set(selectedDeals.map(deal => deal.id))
-  const selectedExecutions = data.executions.filter(row => dealIds.has(row.execution.dealId) && row.execution.executionDate.startsWith(`${month}-`) && (!filters.currency || row.currency === filters.currency))
+  const selectedExecutions = data.executions.filter(row => Boolean(row.execution.dealId) && dealIds.has(row.execution.dealId!) && row.execution.executionDate.startsWith(`${month}-`) && (!filters.currency || row.currency === filters.currency))
   const scopes = new Map<string, DealScope>()
   for (const row of selectedExecutions) {
     const key = `${row.execution.dealId}\u0000${row.currency}`

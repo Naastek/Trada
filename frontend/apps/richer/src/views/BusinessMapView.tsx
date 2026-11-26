@@ -283,7 +283,7 @@ function BusinessScopeOverview({ boot, deals, title, portfolio, customerGroup, o
   const openDelete = useDeleteResolution();
   const ids = new Set(deals.map((deal) => deal.id));
   const contracts = boot.legalContracts.filter((contract) => Boolean(contract.dealId) && ids.has(contract.dealId!));
-  const orders = boot.executions.filter((order) => ids.has(order.dealId));
+  const orders = boot.executions.filter((order) => Boolean(order.dealId) && ids.has(order.dealId!));
   const settlements = boot.settlementPeriods.filter((period) => ids.has(period.dealId));
   const currentRows = boot.reporting.portfolio.filter((row) => ids.has(row.dealId));
   const fullRows = boot.reporting.fullCyclePortfolio.filter((row) => ids.has(row.dealId));
@@ -336,7 +336,7 @@ export function BusinessMapView({ boot, contractViewMode, onContractViewModeChan
   const maps = useMemo(() => {
     const executionsByDeal = new Map<string, Execution[]>(); const settlementsByDeal = new Map<string, SettlementPeriod[]>(); const documentsByDeal = new Map<string, BusinessDocument[]>();
     const contracts = new Map(boot.legalContracts.map((row) => [row.id, row])); const executions = new Map(boot.executions.map((row) => [row.id, row])); const settlements = new Map(boot.settlementPeriods.map((row) => [row.id, row]));
-    for (const execution of boot.executions) executionsByDeal.set(execution.dealId, [...(executionsByDeal.get(execution.dealId) ?? []), execution]);
+    for (const execution of boot.executions) if (execution.dealId) executionsByDeal.set(execution.dealId, [...(executionsByDeal.get(execution.dealId) ?? []), execution]);
     for (const settlement of boot.settlementPeriods) settlementsByDeal.set(settlement.dealId, [...(settlementsByDeal.get(settlement.dealId) ?? []), settlement]);
     for (const document of boot.documents) { const dealId = document.linkedType === "trade_deal" ? document.linkedId : document.linkedType === "legal_contract" ? contracts.get(document.linkedId)?.dealId : document.linkedType === "execution" ? executions.get(document.linkedId)?.dealId : document.linkedType === "settlement_period" ? settlements.get(document.linkedId)?.dealId : undefined; if (dealId) documentsByDeal.set(dealId, [...(documentsByDeal.get(dealId) ?? []), document]); }
     return { customerGroups: new Map(boot.customerGroups.map((row) => [row.id, row])), portfolios: new Map(boot.businessPortfolios.map((row) => [row.id, row])), deals: new Map(boot.deals.map((row) => [row.id, row])), executionsByDeal, settlementsByDeal, documentsByDeal, healthByDeal: businessHealthByDeal([...(boot.reporting.portfolio ?? []), ...(boot.reporting.fullCyclePortfolio ?? [])]) };

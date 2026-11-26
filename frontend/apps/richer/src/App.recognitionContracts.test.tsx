@@ -449,7 +449,7 @@ describe('Richer management accounting workspace', () => {
 
     const table = await screen.findByRole('table', { name: '合同管理' })
     const emptyCell = within(table).getByText('暂无合同').closest('td')
-    expect(emptyCell).toHaveAttribute('colspan', '9')
+    expect(emptyCell).toHaveAttribute('colspan', '10')
     expect(emptyCell).toHaveClass('trada-table-empty-state__cell')
     expect(emptyCell?.closest('tr')).toHaveClass('trada-table-empty-state')
     expect(emptyCell?.querySelector('.trada-table-empty-state__content')).toHaveTextContent('前往「合同录入」登记采购或销售合同，勾选后即可一键归组。')
@@ -459,7 +459,7 @@ describe('Richer management accounting workspace', () => {
     await screen.findByText('经营透视摘要'); openGlobalLedger()
 
     const table = screen.getByRole('table', { name: '合同管理' })
-    expect(within(table).getAllByRole('columnheader')).toHaveLength(9)
+    expect(within(table).getAllByRole('columnheader')).toHaveLength(10)
     expect(within(table).queryByRole('columnheader', { name: '操作' })).not.toBeInTheDocument()
     const row = within(table).getByRole('row', { name: '打开合同 PO-001 操作' })
     expect(row).toHaveAttribute('tabindex', '0')

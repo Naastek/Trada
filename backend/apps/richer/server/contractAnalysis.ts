@@ -11,6 +11,7 @@ import {
   type ContractMonthRow,
   type ContractTradeTypeRow,
   type Currency,
+  type FreightOrder,
   type LegalContract,
   type Party,
   type Product,
@@ -362,7 +363,7 @@ function collectAvailableMonths(items: EvaluatedContract[]) {
   return [...months].filter(value => /^\d{4}-\d{2}$/.test(value)).sort((left, right) => right.localeCompare(left))
 }
 
-function computeCurrencyCash(currency: Currency, items: EvaluatedContract[], scopedOtherCosts: ReportingOtherCostContext[] = []): ContractCurrencyCashSummary {
+function computeCurrencyCash(currency: Currency, items: EvaluatedContract[], scopedOtherCosts: ReportingOtherCostContext[] = [], scopedFreightOrders: FreightOrder[] = []): ContractCurrencyCashSummary {
   const dailyFlows = new Map<string, DecimalValue>()
   const events: ContractCashEvent[] = []
   const warnings = new Set<string>()
@@ -433,6 +434,31 @@ function computeCurrencyCash(currency: Currency, items: EvaluatedContract[], sco
     })
   }
 
+  for (const order of scopedFreightOrders) {
+    if (order.borneBy !== 'company') continue
+    if ((order.currency ?? 'CNY') !== currency) continue
+    if (!order.expectedPaymentDate) continue
+    const amount = DecimalValue.parse(order.amount)
+    if (amount.isZero()) continue
+    totalOutflow = totalOutflow.add(amount)
+    dailyFlows.set(order.expectedPaymentDate, (dailyFlows.get(order.expectedPaymentDate) ?? DecimalValue.fromUnits(0n)).subtract(amount))
+    events.push({
+      sourceType: 'freight',
+      contractId: null,
+      freightOrderId: order.id,
+      contractNumber: order.pactaVehicleGroupCode ? `${order.reference} (${order.pactaVehicleGroupCode})` : order.reference,
+      dealId: null,
+      dealCode: order.pactaVehicleGroupCode ?? '整车运费',
+      customerGroupId: null,
+      customerGroupName: null,
+      direction: 'outflow',
+      date: order.expectedPaymentDate,
+      amount: amount.toString(2),
+      currency,
+      status: 'allocated',
+    })
+  }
+
   if (excludedContractCount > 0) {
     warnings.add(`${excludedContractCount} 份合同缺少数量、价格、日期或账期，未纳入资金占用时间线`)
   }
@@ -495,7 +521,7 @@ export function buildContractAnalysis(
   deals: TradeDeal[],
   contracts: LegalContract[],
   otherCosts: ReportingOtherCostContext[] = [],
-  options: { month?: string; tradeType?: string; parties?: Party[]; products?: Product[] } = {},
+  options: { month?: string; tradeType?: string; parties?: Party[]; products?: Product[]; freightOrders?: FreightOrder[] } = {},
 ): ContractAnalysisSummary {
   const dealsById = new Map(deals.map(deal => [deal.id, deal]))
   const partyById = new Map((options.parties ?? []).map(party => [party.id, party]))
@@ -653,7 +679,13 @@ export function buildContractAnalysis(
     const currencyDealIds = new Set(currencyDeals.map(row => row.dealId))
     const currencyContractIds = new Set(currencyItems.map(item => item.row.contractId))
     const currencyOtherCosts = scopeOtherCostsFor(currency, currencyDealIds, currencyContractIds)
-    const cash = computeCurrencyCash(currency, currencyItems, currencyOtherCosts)
+    const currencyFreightOrders = (options.freightOrders ?? []).filter(order =>
+      order.borneBy === 'company'
+      && (order.currency ?? 'CNY') === currency
+      && Boolean(order.expectedPaymentDate)
+      && (!options.month || order.expectedPaymentDate!.startsWith(`${options.month}-`)),
+    )
+    const cash = computeCurrencyCash(currency, currencyItems, currencyOtherCosts, currencyFreightOrders)
     const warnings = new Set<string>(cash.warnings)
 
     const saleRawAmounts = currencyItems.filter(item => item.row.direction === 'sale' && item.rawAmount !== null).map(item => item.rawAmount!)

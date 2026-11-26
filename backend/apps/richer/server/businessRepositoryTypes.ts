@@ -22,6 +22,7 @@ import type {
   ExecutionBasisPurpose,
   ExecutionBasisSourceType,
   FolioReferenceSnapshot,
+  FreightAllocationBasis,
   FreightOrder,
   LegalContract,
   OtherCostItem,
@@ -30,12 +31,15 @@ import type {
   Party,
   PartyRole,
   Product,
+  QuotaDeductionBasis,
   ReportingFilters,
   ReportingSummary,
   RicherActor,
   RicherDocument,
+  RicherFulfillmentOverview,
   SettlementDirection,
   SettlementPeriod,
+  SyncPactaFulfillmentsResult,
   TradeDeal,
   TradeTerm,
   VerifiedProfitDeclaration,
@@ -121,10 +125,44 @@ export type CreateFreightInput = {
   carrierPartyId: string
   reference: string
   amount: string
+  currency?: Currency
+  expectedPaymentDate?: string | null
   borneBy?: 'company' | 'supplier' | 'customer'
   executionIds: string[]
   idempotencyKey: string
   folioReferences?: FolioReferenceSnapshot[]
+}
+export type AllocateVehicleFreightInput = {
+  vehicleGroupId: string
+  carrierPartyId: string
+  reference: string
+  grossVehicleAmount: string
+  currency?: Currency
+  borneBy?: 'company' | 'supplier' | 'customer'
+  allocationBasis?: FreightAllocationBasis
+  expectedPaymentDate?: string | null
+  includeExternalSharedTonnage?: boolean
+  externalSharedTonnageOverride?: string | null
+  externalTonnageNote?: string | null
+  recalculateExisting?: boolean
+  idempotencyKey: string
+  folioReferences?: FolioReferenceSnapshot[]
+}
+export type SyncPactaFulfillmentsInput = {
+  folioContractId?: string
+  vehicleGroupId?: string
+}
+export type ResolveVarianceSpecialLossInput = {
+  contractId: string
+  amountType?: ContractAmountType
+  financialEffect: ContractAmountEffect
+  amount: string
+  currency: Currency
+  occurredOn: string
+  expectedPaymentDate?: string | null
+  status: ContractAmountStatus
+  reason: string
+  notes?: string
 }
 export type CreateSettlementPeriodInput = { dealId: string; contractId: string; direction: SettlementDirection; periodStart: string; periodEnd: string }
 export type ConfirmSettlementInput = { idempotencyKey: string; lines?: Array<{ executionId: string; confirmedAmount: string }> }
@@ -239,6 +277,11 @@ export interface RicherBusinessRepository {
   createExecution(input: CreateExecutionInput, actor: RicherActor): Promise<Execution>
   listFreight(actor: RicherActor): Promise<FreightOrder[]>
   createFreight(input: CreateFreightInput, actor: RicherActor): Promise<FreightOrder>
+  updateContractQuotaDeductionBasis(contractId: string, basis: QuotaDeductionBasis, actor: RicherActor): Promise<LegalContract>
+  getFulfillmentOverview(actor: RicherActor): Promise<RicherFulfillmentOverview>
+  syncPactaFulfillments(input: SyncPactaFulfillmentsInput, actor: RicherActor): Promise<SyncPactaFulfillmentsResult>
+  allocateVehicleGroupFreight(input: AllocateVehicleFreightInput, actor: RicherActor): Promise<FreightOrder>
+  resolveExecutionVariance(executionId: string, input: ResolveVarianceSpecialLossInput, actor: RicherActor, document?: ContractEvidenceDocumentInput): Promise<{ amountItem: ContractAmountItem; execution: Execution }>
   listLegalContracts(actor: RicherActor, dealId?: string): Promise<LegalContract[]>
   listContractLinks(actor: RicherActor, dealId?: string): Promise<ContractLink[]>
   createContractLink(input: CreateContractLinkInput, actor: RicherActor): Promise<ContractLink>

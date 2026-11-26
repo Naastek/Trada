@@ -97,6 +97,85 @@ export type ContractRecognition = {
   matches: { ownEntityId: string | null; partyId: string | null; partyMatchStatus: 'matched' | 'mismatch' | 'unresolved'; suggestedDealIds?: string[] }
 }
 export type ContractDocumentNature = 'formal' | 'framework' | 'addendum' | 'quotation' | 'other'
+export type QuotaDeductionBasis = 'auto_direction' | 'outbound' | 'received'
+export type SettlementQtyStatus = 'estimated_in_transit' | 'actual_received'
+export type FreightAllocationBasis = 'quantity' | 'received_tonnage' | 'dispatched_tonnage'
+export type ContractFulfillmentProductProgress = {
+  quotaId: string
+  productId: string
+  localProductId?: string | null
+  productCode: string | null
+  productName: string
+  productSpec: string
+  packageUnit: string | null
+  unitWeightKg: number | null
+  agreedQuantity: number | null
+  agreedUnit: string | null
+  agreedQtyTon: number | null
+  isFrameworkUnlimited: boolean
+  quotaDeductionBasis: QuotaDeductionBasis
+  orderedPendingPickupBoxQty: number
+  orderedPendingPickupTon: number
+  pickedUpInTransitBoxQty: number
+  pickedUpInTransitTon: number
+  inTransitPendingBoxQty: number
+  inTransitPendingTon: number
+  actualPickedUpBoxQty: number
+  actualPickedUpTon: number
+  receivedBoxQty: number
+  receivedTon: number
+  closedVarianceBoxQty: number
+  closedVarianceTon: number
+  remainingAvailableQty: number | null
+  remainingAvailableTon: number | null
+}
+export type ContractFulfillmentOrderSummary = {
+  allocationId: string
+  fulfillmentLineId: string
+  dispatchBatchId: string
+  batchCode: string
+  fulfillmentStatus: string
+  pickupStatus: string
+  receiptStatus: string
+  contractDirection: 'purchase' | 'sale'
+  productId: string
+  productName: string
+  packageUnit: string
+  vehicleGroupCode: string | null
+  vehicleNumber: string | null
+  orderDate: string | null
+  pickupDate: string | null
+  shippingDate: string | null
+  arrivalDate: string | null
+  actualReceivedDate: string | null
+  allocatedOrderedBoxQty: number
+  allocatedPickupBoxQty: number | null
+  allocatedReceivedBoxQty: number | null
+  varianceBoxQty: number | null
+  varianceReason: string | null
+}
+export type ContractFulfillmentProgressSummary = {
+  folioContractId: string
+  quotaDeductionBasis: QuotaDeductionBasis
+  isFrameworkUnlimited: boolean
+  agreedTotal: number | null
+  agreedUnit: string | null
+  orderedPendingPickupTotal: number
+  inTransitTotal: number
+  pickedUpTotal: number
+  receivedTotal: number
+  remainingTotal: number | null
+  completionRate: number | null
+  isOverDispatched: boolean
+  summary: {
+    totalOrderLines: number
+    pendingPickupLines: number
+    pickedUpInTransitLines: number
+    receivedLines: number
+  }
+  productProgress: ContractFulfillmentProductProgress[]
+  orders: ContractFulfillmentOrderSummary[]
+}
 export type TradeTerm = 'EXW' | 'FCA' | 'FAS' | 'FOB' | 'CFR' | 'CIF' | 'CPT' | 'CIP' | 'DAP' | 'DPU' | 'DDP'
 export type ContractCommercial = { ownEntityId: string | null; partyId: string | null; customerTitleId: string | null; currency: Currency | null; quantity: string | null; quantityUnit: string | null; pricingMode: 'unit_price' | 'total_amount'; unitPrice: string | null; totalAmount: string | null; taxBasis: 'tax_inclusive' | 'tax_exclusive' | null; taxRate: string | null; priceBasis: 'delivered' | 'ex_works' | null; tradeTerm?: TradeTerm | null; paymentDays: number | null; executionStartDate: string | null; executionEndDate: string | null; directCosts: ContractDirectCost[] }
 export type LegalContractRevision = ContractCommercial & { id: string; contractId: string; productIds: string[]; revisionNumber: number; amendmentType: ContractAmendmentType; changeReason: string; contractNumber: string; signedDate: string | null; effectiveDate: string | null; expiryDate: string | null; status: ContractStatus; createdByAuthUserId: string; createdAt: string; folioReferences?: FolioReferenceSnapshot[] }
@@ -104,7 +183,7 @@ export type PriceInterval = { id: string; basisId: string; originDraftBasisId: s
 export type ExecutionBasis = { id: string; contractId: string; basisNumber: string; sourceType: 'contract' | 'quotation' | 'addendum' | 'confirmed_order'; sourceDocumentId: string; contractRevisionId: string; purpose: 'independent' | 'price_change'; targetBasisId: string | null; entryStatus: 'draft' | 'completed' | 'applied'; quantity: string | null; quantityUnit: string | null; validFrom: string | null; validTo: string | null; consumedQuantity: string; remainingQuantity: string | null; priceIntervals: PriceInterval[]; createdByAuthUserId: string; completedAt: string | null; createdAt: string; updatedAt: string }
 export type ContractLegalEvent = { id: string; contractId: string; eventType: 'termination' | 'rescission'; lastExecutableDate: string; reason: string; evidenceDocumentId: string; createdByAuthUserId: string; createdAt: string }
 export type ContractAmountItem = { id: string; contractId: string; legalEventId: string | null; executionId: string | null; settlementPeriodId: string | null; amountType: 'compensation' | 'penalty' | 'price_difference' | 'discount_refund' | 'termination_compensation' | 'rescission_compensation' | 'other'; financialEffect: 'increase_receivable' | 'decrease_receivable' | 'increase_payable' | 'decrease_payable'; amount: string; currency: Currency; occurredOn: string; expectedPaymentDate: string | null; status: 'expected' | 'confirmed' | 'received' | 'paid'; reason: string; notes: string; evidenceDocumentId: string | null; createdByAuthUserId: string; createdAt: string; folioReferences?: FolioReferenceSnapshot[] }
-export type LegalContract = ContractCommercial & { id: string; dealId: string | null; productIds: string[]; lines?: ContractLine[]; direction: 'purchase' | 'sale' | 'other'; folioContractKind?: 'purchase' | 'sale' | 'transport' | 'tripartite' | 'other' | null; contractStructure: 'complete' | 'framework'; documentNature?: ContractDocumentNature | null; title?: string | null; contractNumber: string; folioContractId?: string | null; folioCode?: string | null; signedDate: string | null; effectiveDate: string | null; expiryDate: string | null; status: ContractStatus; entryStatus: 'draft' | 'completed'; dateStatus: 'pending' | 'active' | 'expired' | 'terminated' | 'rescinded'; executionStatus: 'no_basis' | 'no_current_price' | 'executable' | 'quantity_exhausted' | 'stopped'; scheduledLegalEvent: ContractLegalEvent | null; legalEvents: ContractLegalEvent[]; executionBases: ExecutionBasis[]; amountItems: ContractAmountItem[]; currentRevision: number; revisions: LegalContractRevision[]; createdAt: string; updatedAt: string }
+export type LegalContract = ContractCommercial & { id: string; dealId: string | null; productIds: string[]; lines?: ContractLine[]; direction: 'purchase' | 'sale' | 'other'; folioContractKind?: 'purchase' | 'sale' | 'transport' | 'tripartite' | 'other' | null; contractStructure: 'complete' | 'framework'; documentNature?: ContractDocumentNature | null; title?: string | null; contractNumber: string; folioContractId?: string | null; folioCode?: string | null; quotaDeductionBasis?: QuotaDeductionBasis; fulfillmentProgress?: ContractFulfillmentProgressSummary | null; signedDate: string | null; effectiveDate: string | null; expiryDate: string | null; status: ContractStatus; entryStatus: 'draft' | 'completed'; dateStatus: 'pending' | 'active' | 'expired' | 'terminated' | 'rescinded'; executionStatus: 'no_basis' | 'no_current_price' | 'executable' | 'quantity_exhausted' | 'stopped'; scheduledLegalEvent: ContractLegalEvent | null; legalEvents: ContractLegalEvent[]; executionBases: ExecutionBasis[]; amountItems: ContractAmountItem[]; currentRevision: number; revisions: LegalContractRevision[]; createdAt: string; updatedAt: string }
 export type FolioContractOption = {
   id: string
   code: string
@@ -129,9 +208,190 @@ export type ContractLink = { id: string; dealId: string; purchaseContractId: str
 export type OtherCostType = 'freight' | 'warehousing' | 'handling' | 'customs' | 'inspection' | 'insurance' | 'commission' | 'sample' | 'other'
 export type OtherCostEntry = { id: string; costItemId: string; entryType: 'estimate' | 'actual' | 'offset'; amount: string; occurredOn: string; evidenceDocumentId: string | null; notes: string; createdByAuthUserId: string; createdAt: string }
 export type OtherCostItem = { id: string; contractId?: string | null; contractLinkId: string | null; dealId: string | null; purchaseContractId: string | null; saleContractId: string | null; costType: OtherCostType; label: string; currency: Currency; periodStart: string | null; periodEnd: string | null; expectedPaymentDate: string | null; notes: string; entries: OtherCostEntry[]; estimatedAmount: string; actualAmount: string; offsetAmount: string; effectiveAmount: string; varianceAmount: string | null; status: 'estimated' | 'actual' | 'reconciled'; createdByAuthUserId: string; createdAt: string; updatedAt: string }
-export type ProfitSnapshot = { id: string; executionId: string; dealId: string; termsVersion: number | null; revision: number; policyVersion: string; taxBasis: 'tax_inclusive' | 'tax_exclusive'; quantity: string; revenueAmount: string; purchaseCostAmount: string; freightCostAmount: string; allocatedDirectCostAmount: string; contributionMarginAmount: string; contributionMarginRate: string; inputHash: string; createdAt: string }
-export type Execution = { id: string; dealId: string; termsVersion: number | null; purchaseContractId: string | null; saleContractId: string | null; purchaseContractRevisionId: string | null; saleContractRevisionId: string | null; purchaseExecutionBasisId: string | null; saleExecutionBasisId: string | null; purchasePriceIntervalId: string | null; salePriceIntervalId: string | null; executionDate: string; quantity: string; reference: string; status: 'posted'; createdByAuthUserId: string; createdAt: string; profitSnapshot: ProfitSnapshot }
-export type FreightOrder = { id: string; carrierPartyId: string; reference: string; amount: string; borneBy: 'company' | 'supplier' | 'customer'; folioReferences?: FolioReferenceSnapshot[]; allocations: Array<{ id: string; executionId: string; amount: string; basis: 'quantity' }>; status: 'allocated'; createdAt: string }
+export type ProfitSnapshot = { id: string; executionId: string; dealId: string | null; termsVersion: number | null; revision: number; policyVersion: string; taxBasis: 'tax_inclusive' | 'tax_exclusive'; quantity: string; revenueAmount: string; purchaseCostAmount: string; freightCostAmount: string; allocatedDirectCostAmount: string; contributionMarginAmount: string; contributionMarginRate: string; inputHash: string; createdAt: string }
+export type Execution = {
+  id: string
+  dealId: string | null
+  termsVersion: number | null
+  purchaseContractId: string | null
+  saleContractId: string | null
+  purchaseContractRevisionId: string | null
+  saleContractRevisionId: string | null
+  purchaseExecutionBasisId: string | null
+  saleExecutionBasisId: string | null
+  purchasePriceIntervalId: string | null
+  salePriceIntervalId: string | null
+  pactaSyncKey?: string | null
+  pactaFulfillmentLineId?: string | null
+  pactaPurchaseAllocationId?: string | null
+  pactaSaleAllocationId?: string | null
+  pactaVehicleGroupId?: string | null
+  pactaBatchCode?: string | null
+  pactaVehicleGroupCode?: string | null
+  productId?: string | null
+  purchaseContractLineId?: string | null
+  saleContractLineId?: string | null
+  orderedQuantity?: string | null
+  pickupQuantity?: string | null
+  receivedQuantity?: string | null
+  quantityUnit?: string | null
+  unitWeightKg?: string | null
+  settlementQtyStatus?: SettlementQtyStatus | null
+  pickupDate?: string | null
+  arrivalDate?: string | null
+  actualReceivedDate?: string | null
+  varianceQuantity?: string | null
+  varianceReason?: string | null
+  varianceResolvedAmountItemId?: string | null
+  executionDate: string
+  quantity: string
+  reference: string
+  status: 'posted'
+  createdByAuthUserId: string
+  createdAt: string
+  profitSnapshot: ProfitSnapshot
+}
+export type FreightOrder = {
+  id: string
+  carrierPartyId: string
+  reference: string
+  amount: string
+  currency?: Currency
+  expectedPaymentDate?: string | null
+  allocationBasis?: FreightAllocationBasis
+  pactaVehicleGroupId?: string | null
+  pactaVehicleGroupCode?: string | null
+  grossVehicleAmount?: string | null
+  externalSharedTonnage?: string | null
+  externalSharedAmount?: string | null
+  externalTonnageNote?: string | null
+  borneBy: 'company' | 'supplier' | 'customer'
+  folioReferences?: FolioReferenceSnapshot[]
+  allocations: Array<{ id: string; executionId: string; amount: string; basis: FreightAllocationBasis; weightValue?: string | null }>
+  status: 'allocated'
+  createdAt: string
+}
+export type RicherFulfillmentSyncItem = {
+  syncKey: string
+  fulfillmentLineId: string
+  dispatchBatchId: string
+  batchCode: string
+  businessType: string
+  pickupStatus: string
+  receiptStatus: string
+  productId: string | null
+  folioProductId: string
+  productName: string
+  packageUnit: string
+  unitWeightKg: number | null
+  orderedQty: string
+  pickupQty: string | null
+  receivedQty: string | null
+  dispatchedTonnage: string | null
+  receivedTonnage: string | null
+  varianceQty: string | null
+  varianceReason: string | null
+  orderDate: string | null
+  pickupDate: string | null
+  shippingDate: string | null
+  arrivalDate: string | null
+  actualReceivedDate: string | null
+  vehicleGroupId: string | null
+  vehicleGroupCode: string | null
+  vehicleNumber: string | null
+  driverName: string | null
+  purchaseContractId: string | null
+  purchaseContractNumber: string | null
+  purchaseOwnerAuthUserId: string | null
+  saleContractId: string | null
+  saleContractNumber: string | null
+  saleOwnerAuthUserId: string | null
+  currency: Currency | null
+  stage: 'pending_pickup' | 'estimated_in_transit' | 'actual_received'
+  syncStatus: 'pending_pickup' | 'ready_to_sync' | 'synced' | 'needs_resync' | 'pending_quote' | 'locked'
+  missingQuoteDirection: 'purchase' | 'sale' | 'both' | null
+  missingQuoteReason: string | null
+  executionId: string | null
+  snapshotRevision: number | null
+  revenueAmount: string | null
+  purchaseCostAmount: string | null
+  freightCostAmount: string | null
+  contributionMarginAmount: string | null
+  varianceResolvedAmountItemId: string | null
+}
+export type RicherVehicleGroupFreightCandidate = {
+  vehicleGroupId: string
+  vehicleGroupCode: string
+  vehicleNumber: string | null
+  vehicleType: string | null
+  driverName: string | null
+  batchCodes: string[]
+  lineCount: number
+  executionIds: string[]
+  readyLineCount: number
+  syncedExecutionCount: number
+  pendingQuoteCount: number
+  ownerAuthUserIds: string[]
+  isCrossOwner: boolean
+  currency: Currency | null
+  hasCurrencyConflict: boolean
+  businessDispatchedTonnage: string
+  businessReceivedTonnage: string
+  hasAllReceivedTonnage: boolean
+  externalSharedTonnage: string
+  externalTonnageNote: string | null
+  totalWeightWithExternal: string
+  existingFreightOrder: FreightOrder | null
+  needsFreightRecalculation: boolean
+}
+export type RicherVarianceSpecialLossCandidate = {
+  executionId: string
+  syncKey: string
+  batchCode: string
+  vehicleGroupCode: string | null
+  productId: string | null
+  productName: string
+  purchaseContractId: string | null
+  purchaseContractNumber: string | null
+  saleContractId: string | null
+  saleContractNumber: string | null
+  orderedQty: string
+  pickupQty: string
+  receivedQty: string
+  varianceQty: string
+  quantityUnit: string
+  varianceReason: string | null
+  actualReceivedDate: string | null
+  currency: Currency
+  estimatedUnitLossAmount: string | null
+  resolvedAmountItemId: string | null
+}
+export type RicherFulfillmentOverview = {
+  items: RicherFulfillmentSyncItem[]
+  vehicleGroups: RicherVehicleGroupFreightCandidate[]
+  pendingQuoteItems: RicherFulfillmentSyncItem[]
+  varianceCandidates: RicherVarianceSpecialLossCandidate[]
+  summary: {
+    totalFeedCount: number
+    pendingPickupCount: number
+    syncedCount: number
+    readyToSyncCount: number
+    pendingQuoteCount: number
+    unallocatedVehicleCount: number
+    unresolvedVarianceCount: number
+    inTransitCount: number
+    actualReceivedCount: number
+  }
+  generatedAt: string
+}
+export type SyncPactaFulfillmentsResult = {
+  createdCount: number
+  updatedCount: number
+  unchangedCount: number
+  pendingQuoteCount: number
+  skippedLockedCount: number
+  executionIds: string[]
+}
 export type SettlementRevision = { id: string; revisionNumber: number; status: 'confirmed'; totalConfirmedAmount: string; confirmedByAuthUserId: string; confirmedAt: string; lines: Array<{ id: string; executionId: string; estimatedAmount: string; confirmedAmount: string; adjustmentAmount: string }> }
 export type SettlementPeriod = { id: string; dealId: string; contractId: string | null; partyId: string; direction: 'receivable' | 'payable'; periodStart: string; periodEnd: string; status: 'open' | 'under_review' | 'confirmed' | 'reopened'; currentRevision: number; revisions: SettlementRevision[]; adjustments: Array<{ id: string; executionId: string; amount: string; reason: string; createdAt: string }>; createdAt: string; updatedAt: string }
 export type DocumentKind = 'main_contract' | 'quotation' | 'addendum' | 'order' | 'supporting' | 'reconciliation_statement'
@@ -143,8 +403,8 @@ export type FullCycleProjectionRow = { dealId: string; code: string; category: s
 export type MarginTrendPoint = { date: string; currency: Currency; quantityUnit: string; quantity: string; contributionMarginAmount: string; unitMargin: string }
 export type CashTimelinePoint = { date: string; netFlowAmount: string; cumulativePosition: string }
 export type CashExcludedComponent = { component: 'purchase_cost' | 'sales_receipt' | 'freight' | 'direct_cost' | 'contract_amount' | 'other_cost' | 'non_cny'; amount: string | null; reason: string }
-export type PeakCashComponent = { executionId: string | null; contractAmountItemId?: string; otherCostItemId?: string; dealId: string; component: 'purchase_cost' | 'sales_receipt' | 'contract_amount' | 'other_cost'; date: string; amount: string; direction: 'outflow' | 'inflow'; status: OtherCostItem['status'] | ContractAmountItem['status'] }
-export type EstimatedPeakCashOccupation = { currency: 'CNY'; timezone: 'Asia/Shanghai'; dateConvention: 'confirmed_settlement_period_end_else_execution_date_then_payment_days_calendar_day_end_netting'; coverage: 'complete' | 'partial'; observationStartDate: string | null; observationEndDate: string | null; peakAmount: string; peakDate: string | null; timeline: CashTimelinePoint[]; peakComponents: PeakCashComponent[]; includedComponents: Array<'purchase_cost' | 'sales_receipt' | 'contract_amount' | 'other_cost'>; excludedComponents: CashExcludedComponent[]; warnings: string[] }
+export type PeakCashComponent = { executionId: string | null; contractAmountItemId?: string; otherCostItemId?: string; freightOrderId?: string; dealId: string | null; component: 'purchase_cost' | 'sales_receipt' | 'contract_amount' | 'other_cost' | 'freight'; date: string; amount: string; direction: 'outflow' | 'inflow'; status: OtherCostItem['status'] | ContractAmountItem['status'] | 'allocated' }
+export type EstimatedPeakCashOccupation = { currency: 'CNY'; timezone: 'Asia/Shanghai'; dateConvention: 'confirmed_settlement_period_end_else_execution_date_then_payment_days_calendar_day_end_netting'; coverage: 'complete' | 'partial'; observationStartDate: string | null; observationEndDate: string | null; peakAmount: string; peakDate: string | null; timeline: CashTimelinePoint[]; peakComponents: PeakCashComponent[]; includedComponents: Array<'purchase_cost' | 'sales_receipt' | 'contract_amount' | 'other_cost' | 'freight'>; excludedComponents: CashExcludedComponent[]; warnings: string[] }
 export type ReportingContractAmountSummary = { count: number; currency: Currency | 'MIXED'; receivableAdjustmentAmount: string | null; payableAdjustmentAmount: string | null; contributionMarginImpactAmount: string | null; items: ContractAmountItem[] }
 export type ContractCashBaseDateSource = 'execution_start' | 'effective_date' | 'none'
 export type ContractAnalysisContractRow = {
@@ -155,7 +415,7 @@ export type ContractAnalysisContractRow = {
   executionStartDate: string | null; executionEndDate: string | null; effectiveDate: string | null; expiryDate: string | null; signedDate: string | null;
   contractAmount: string | null; cashAmount: string | null; taxExclusiveAmount: string | null; otherCostAmount?: string; cashBaseDate: string | null; cashBaseDateSource: ContractCashBaseDateSource; expectedCashDate: string | null; cashTimingReady: boolean; gaps: string[];
 }
-export type ContractCashEvent = { sourceType?: 'contract' | 'other_cost'; contractId: string | null; otherCostItemId?: string | null; contractNumber: string; dealId: string | null; dealCode: string; customerGroupId: string | null; customerGroupName: string | null; direction: 'outflow' | 'inflow'; date: string; amount: string; currency: Currency; status: 'effective' | 'draft' | 'estimated' | 'actual' | 'reconciled' }
+export type ContractCashEvent = { sourceType?: 'contract' | 'other_cost' | 'freight'; contractId: string | null; otherCostItemId?: string | null; freightOrderId?: string | null; contractNumber: string; dealId: string | null; dealCode: string; customerGroupId: string | null; customerGroupName: string | null; direction: 'outflow' | 'inflow'; date: string; amount: string; currency: Currency; status: 'effective' | 'draft' | 'estimated' | 'actual' | 'reconciled' | 'allocated' }
 export type ContractCurrencyCashSummary = { currency: Currency; peakCashOccupationAmount: string; peakDate: string | null; totalPurchaseOutflowAmount: string; totalSaleInflowAmount: string; netCashFlowAmount: string; observationStartDate: string | null; observationEndDate: string | null; timeline: CashTimelinePoint[]; events: ContractCashEvent[]; includedContractCount: number; excludedContractCount: number; coverage: 'complete' | 'partial' | 'unavailable'; warnings: string[] }
 export type ContractCurrencyOverview = { currency: Currency; contractCount: number; purchaseContractCount: number; saleContractCount: number; effectiveContractCount: number; draftContractCount: number; frameworkContractCount: number; gapContractCount: number; estimatedRevenueAmount: string | null; estimatedPurchaseCostAmount: string | null; estimatedOtherCostAmount?: string; estimatedDirectCostAmount: string; estimatedContributionMarginAmount: string | null; estimatedContributionMarginRate: string | null; cash: ContractCurrencyCashSummary; warnings: string[] }
 export type ContractDealRow = { dealId: string; code: string; name?: string | null; tradeType?: string | null; category: string; productId: string | null; productName: string | null; customerGroupId: string | null; customerGroupName: string | null; ownerAuthUserId: string; currency: Currency; quantityUnit: string | null; purchaseContractCount: number; saleContractCount: number; purchaseQuantity: string | null; saleQuantity: string | null; revenueAmount: string | null; purchaseCostAmount: string | null; otherCostAmount?: string; directCostAmount: string; contributionMarginAmount: string | null; marginRate: string | null; health: BusinessHealth | null; peakCashOccupationAmount: string | null; peakDate: string | null; cashCoverage: 'complete' | 'partial' | 'unavailable'; coverage: 'complete' | 'partial'; notes: string[]; warnings: string[] }
@@ -340,7 +600,47 @@ export const richerApi = {
   executions: async (signal?: AbortSignal) => listEnvelope<Execution>(await request<unknown>('/executions', { signal }), 'executions'),
   createExecution: async (payload: { dealId: string; purchaseContractId?: string; saleContractId?: string; purchaseExecutionBasisId?: string; saleExecutionBasisId?: string; executionDate: string; quantity: string; reference?: string }, idempotencyKey?: string) => unwrap<Execution>(await request<unknown>('/executions', { method: 'POST', ...idempotent(payload, idempotencyKey) }), 'execution'),
   freightOrders: async (signal?: AbortSignal) => listEnvelope<FreightOrder>(await request<unknown>('/freight-orders', { signal }), 'freightOrders'),
-  createFreightOrder: async (payload: { carrierPartyId: string; reference: string; amount: string; borneBy?: 'company' | 'supplier' | 'customer'; executionIds: string[] }, idempotencyKey?: string) => unwrap<FreightOrder>(await request<unknown>('/freight-orders', { method: 'POST', ...idempotent(payload, idempotencyKey) }), 'freightOrder'),
+  createFreightOrder: async (payload: { carrierPartyId: string; reference: string; amount: string; currency?: Currency; expectedPaymentDate?: string | null; borneBy?: 'company' | 'supplier' | 'customer'; executionIds: string[] }, idempotencyKey?: string) => unwrap<FreightOrder>(await request<unknown>('/freight-orders', { method: 'POST', ...idempotent(payload, idempotencyKey) }), 'freightOrder'),
+  updateContractQuotaDeductionBasis: async (contractId: string, quotaDeductionBasis: QuotaDeductionBasis) =>
+    unwrap<LegalContract>(await request<unknown>(`/legal-contracts/${encodeURIComponent(contractId)}/quota-deduction-basis`, { method: 'PATCH', body: JSON.stringify({ quotaDeductionBasis }) }), 'legalContract'),
+  fulfillmentOverview: async (signal?: AbortSignal) =>
+    unwrap<RicherFulfillmentOverview>(await request<unknown>('/fulfillment/overview', { signal }), 'overview'),
+  syncFulfillments: async (payload: { folioContractId?: string; vehicleGroupId?: string } = {}) =>
+    unwrap<SyncPactaFulfillmentsResult>(await request<unknown>('/fulfillment/sync', { method: 'POST', body: JSON.stringify(payload) }), 'result'),
+  allocateVehicleGroupFreight: async (
+    vehicleGroupId: string,
+    payload: {
+      carrierPartyId: string
+      reference: string
+      grossVehicleAmount: string
+      currency?: Currency
+      borneBy?: 'company' | 'supplier' | 'customer'
+      allocationBasis?: FreightAllocationBasis
+      expectedPaymentDate?: string | null
+      includeExternalSharedTonnage?: boolean
+      externalSharedTonnageOverride?: string | null
+      externalTonnageNote?: string | null
+      recalculateExisting?: boolean
+    },
+    idempotencyKey?: string,
+  ) =>
+    unwrap<FreightOrder>(await request<unknown>(`/fulfillment/vehicle-groups/${encodeURIComponent(vehicleGroupId)}/freight`, { method: 'POST', ...idempotent(payload, idempotencyKey) }), 'freightOrder'),
+  resolveExecutionVariance: async (
+    executionId: string,
+    payload: {
+      contractId: string
+      amountType?: ContractAmountItem['amountType']
+      financialEffect: ContractAmountItem['financialEffect']
+      amount: string
+      currency: Currency
+      occurredOn: string
+      expectedPaymentDate?: string | null
+      status: ContractAmountItem['status']
+      reason: string
+      notes?: string
+    } & Partial<EvidenceFilePayload>,
+  ) =>
+    request<{ amountItem: ContractAmountItem; execution: Execution }>(`/fulfillment/executions/${encodeURIComponent(executionId)}/resolve-variance`, { method: 'POST', body: JSON.stringify(payload) }),
   settlementPeriods: async (signal?: AbortSignal) => listEnvelope<SettlementPeriod>(await request<unknown>('/settlement-periods', { signal }), 'settlementPeriods'),
   createSettlementPeriod: async (payload: { dealId: string; contractId: string; direction: 'receivable' | 'payable'; periodStart: string; periodEnd: string }) => unwrap<SettlementPeriod>(await request<unknown>('/settlement-periods', { method: 'POST', body: JSON.stringify(payload) }), 'settlementPeriod'),
   markSettlementUnderReview: async (periodId: string) => unwrap<SettlementPeriod>(await request<unknown>(`/settlement-periods/${encodeURIComponent(periodId)}/review`, { method: 'POST' }), 'settlementPeriod'),

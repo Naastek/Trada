@@ -42,12 +42,15 @@ export async function repo_contributionSourceData(this: PostgresRicherBusinessRe
     const deals = await loadDeals(this.pool, actor)
     const dealIds = new Set(deals.map(deal => deal.id))
     const contracts = (await loadContracts(this.pool, actor)).filter(contract => Boolean(contract.dealId) && dealIds.has(contract.dealId!))
-    const executions = (await loadExecutions(this.pool, actor)).map(execution => {
-      const deal = deals.find(row => row.id === execution.dealId)!
+    const executions = (await loadExecutions(this.pool, actor)).flatMap(execution => {
+      if (!execution.dealId) return []
+      const deal = deals.find(row => row.id === execution.dealId)
+      if (!deal) return []
       const sale = execution.saleContractRevisionId ? contracts.find(contract => contract.id === execution.saleContractId)?.revisions.find(revision => revision.id === execution.saleContractRevisionId) : undefined
-      const currency = sale?.currency ?? deal.currency
+      const purchase = execution.purchaseContractRevisionId ? contracts.find(contract => contract.id === execution.purchaseContractId)?.revisions.find(revision => revision.id === execution.purchaseContractRevisionId) : undefined
+      const currency = sale?.currency ?? purchase?.currency ?? deal.currency
       if (!currency) throw new HttpError(409, '执行记录缺少冻结的币种证据')
-      return { execution, currency }
+      return [{ execution, currency }]
     })
     return {
       deals,

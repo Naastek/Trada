@@ -53,7 +53,7 @@ const MISSING_REMINDER_COLUMNS: readonly DataTableColumnSpec[] = [
 
 type ScheduledReminderItem = {
   id: string
-  kind: "purchase_contract" | "sale_contract" | "other_cost"
+  kind: "purchase_contract" | "sale_contract" | "other_cost" | "execution_payable" | "execution_receivable" | "freight_order" | "contract_amount"
   direction: "payable" | "receivable"
   dueDate: string
   daysUntilDue: number
@@ -72,7 +72,7 @@ type ScheduledReminderItem = {
 
 type MissingReminderItem = {
   id: string
-  kind: "contract" | "other_cost"
+  kind: "contract" | "other_cost" | "freight_order" | "execution"
   title: string
   directionLabel: string
   counterparty: string
@@ -203,11 +203,153 @@ export function FinanceRemindersView({
     const nextReceivables: ScheduledReminderItem[] = []
     const nextMissing: MissingReminderItem[] = []
 
+    // Track contracts already covered by synced Pacta executions to prevent double-counting contract-level estimates.
+    const contractsWithSyncedExecutions = new Set<string>()
+    for (const execution of boot.executions) {
+      if (!execution.pactaSyncKey) continue
+      const deal = execution.dealId ? dealsById.get(execution.dealId) ?? null : null
+      const purchaseContract = execution.purchaseContractId ? contractsById.get(execution.purchaseContractId) ?? null : null
+      const saleContract = execution.saleContractId ? contractsById.get(execution.saleContractId) ?? null : null
+      const purchaseAmt = Number(execution.profitSnapshot.purchaseCostAmount)
+      const saleAmt = Number(execution.profitSnapshot.revenueAmount)
+
+      if (purchaseContract && Number.isFinite(purchaseAmt) && purchaseAmt > 0) {
+        contractsWithSyncedExecutions.add(purchaseContract.id)
+        const matchedLine = execution.purchaseContractLineId
+          ? purchaseContract.lines?.find((l) => l.id === execution.purchaseContractLineId)
+          : undefined
+        const paymentDays = matchedLine?.paymentDays ?? purchaseContract.paymentDays ?? null
+        const baseDate = execution.pickupDate ?? execution.executionDate
+        const currency = purchaseContract.currency ?? "CNY"
+        const counterparty = labelOfParty(boot.parties, purchaseContract.partyId)
+        if (paymentDays === null) {
+          nextMissing.push({
+            id: `exec-pay:${execution.id}`,
+            kind: "execution",
+            title: `${execution.pactaBatchCode ?? execution.reference} · ${purchaseContract.contractNumber}`,
+            directionLabel: "履约采购（应付）",
+            counterparty,
+            deal,
+            contract: purchaseContract,
+            otherCost: null,
+            missingReasons: ["缺少采购合同付款账期天数"],
+          })
+        } else {
+          const dueDate = addCalendarDays(baseDate, paymentDays)
+          nextPayables.push({
+            id: `exec-pay:${execution.id}`,
+            kind: "execution_payable",
+            direction: "payable",
+            dueDate,
+            daysUntilDue: diffCalendarDays(today, dueDate),
+            title: `${execution.pactaBatchCode ?? execution.reference} · ${purchaseContract.contractNumber}`,
+            subtitle: execution.pactaVehicleGroupCode ? `车次 ${execution.pactaVehicleGroupCode}` : "Pacta 同步履约",
+            counterparty,
+            deal,
+            contract: purchaseContract,
+            otherCost: null,
+            currency,
+            amount: purchaseAmt.toFixed(2),
+            basisText: `提货日 ${formatBusinessDate(baseDate)} + ${paymentDays} 天`,
+            statusText: execution.settlementQtyStatus === "actual_received" ? "实收核定" : "提货应付",
+            statusTone: execution.settlementQtyStatus === "actual_received" ? "positive" : "warning",
+          })
+        }
+      }
+
+      if (saleContract && Number.isFinite(saleAmt) && saleAmt > 0) {
+        contractsWithSyncedExecutions.add(saleContract.id)
+        const matchedLine = execution.saleContractLineId
+          ? saleContract.lines?.find((l) => l.id === execution.saleContractLineId)
+          : undefined
+        const paymentDays = matchedLine?.paymentDays ?? saleContract.paymentDays ?? null
+        const baseDate = execution.actualReceivedDate ?? execution.arrivalDate ?? execution.executionDate
+        const currency = saleContract.currency ?? "CNY"
+        const counterparty = labelOfParty(boot.parties, saleContract.partyId)
+        if (paymentDays === null) {
+          nextMissing.push({
+            id: `exec-rec:${execution.id}`,
+            kind: "execution",
+            title: `${execution.pactaBatchCode ?? execution.reference} · ${saleContract.contractNumber}`,
+            directionLabel: "履约销售（应收）",
+            counterparty,
+            deal,
+            contract: saleContract,
+            otherCost: null,
+            missingReasons: ["缺少销售合同回款账期天数"],
+          })
+        } else {
+          const dueDate = addCalendarDays(baseDate, paymentDays)
+          const isReceived = execution.settlementQtyStatus === "actual_received"
+          nextReceivables.push({
+            id: `exec-rec:${execution.id}`,
+            kind: "execution_receivable",
+            direction: "receivable",
+            dueDate,
+            daysUntilDue: diffCalendarDays(today, dueDate),
+            title: `${execution.pactaBatchCode ?? execution.reference} · ${saleContract.contractNumber}`,
+            subtitle: execution.pactaVehicleGroupCode ? `车次 ${execution.pactaVehicleGroupCode}` : "Pacta 同步履约",
+            counterparty,
+            deal,
+            contract: saleContract,
+            otherCost: null,
+            currency,
+            amount: saleAmt.toFixed(2),
+            basisText: `${isReceived ? "实收日" : "预计到货日"} ${formatBusinessDate(baseDate)} + ${paymentDays} 天`,
+            statusText: isReceived ? "实收核定" : "在途预估",
+            statusTone: isReceived ? "positive" : "warning",
+          })
+        }
+      }
+    }
+
     for (const contract of boot.legalContracts) {
       if (contract.status === "archived" || contract.status === "terminated") continue
       const deal = contract.dealId ? dealsById.get(contract.dealId) ?? null : null
-      const baseDate = contract.executionStartDate ?? contract.effectiveDate ?? null
       const counterparty = labelOfParty(boot.parties, contract.partyId)
+
+      // Include unsettled contract amount items (e.g. shortage compensation / special loss claims).
+      for (const item of contract.amountItems ?? []) {
+        if (item.status === "received" || item.status === "paid") continue
+        const isInflow = item.financialEffect === "increase_receivable" || item.financialEffect === "decrease_payable"
+        if (!item.expectedPaymentDate) {
+          nextMissing.push({
+            id: `amount-item:${item.id}`,
+            kind: "contract",
+            title: `${contract.contractNumber} · ${item.reason}`,
+            directionLabel: isInflow ? "特殊单/赔付（应收/扣减）" : "特殊单/附加款（应付）",
+            counterparty,
+            deal,
+            contract,
+            otherCost: null,
+            missingReasons: ["缺少预计收付日期"],
+          })
+          continue
+        }
+        const reminder: ScheduledReminderItem = {
+          id: `amount-item:${item.id}`,
+          kind: "contract_amount",
+          direction: isInflow ? "receivable" : "payable",
+          dueDate: item.expectedPaymentDate,
+          daysUntilDue: diffCalendarDays(today, item.expectedPaymentDate),
+          title: `${contract.contractNumber} · ${item.reason}`,
+          subtitle: "合同附加金额 / 途损特殊单",
+          counterparty,
+          deal,
+          contract,
+          otherCost: null,
+          currency: item.currency,
+          amount: item.amount,
+          basisText: `预计收付日 ${formatBusinessDate(item.expectedPaymentDate)}`,
+          statusText: item.status === "confirmed" ? "已确认" : "预计待确认",
+          statusTone: item.status === "confirmed" ? "positive" : "warning",
+        }
+        if (isInflow) nextReceivables.push(reminder)
+        else nextPayables.push(reminder)
+      }
+
+      if (contractsWithSyncedExecutions.has(contract.id)) continue
+      const baseDate = contract.executionStartDate ?? contract.effectiveDate ?? null
       const dealSubtitle = deal ? `${dealProjectName(deal)}${deal.tradeType ? ` · ${deal.tradeType}` : ""}` : "未归组合同"
       const pricedLines = (contract.lines ?? []).filter((line) =>
         line.pricingMode === "total_amount"
@@ -403,10 +545,52 @@ export function FinanceRemindersView({
       })
     }
 
+    for (const freight of boot.freightOrders) {
+      if (freight.borneBy !== "company") continue
+      const amountVal = Number(freight.amount)
+      if (!Number.isFinite(amountVal) || amountVal <= 0) continue
+      const carrierName = labelOfParty(boot.parties, freight.carrierPartyId)
+      const title = freight.pactaVehicleGroupCode ? `${freight.reference} (${freight.pactaVehicleGroupCode})` : freight.reference
+      if (!freight.expectedPaymentDate) {
+        nextMissing.push({
+          id: `freight:${freight.id}`,
+          kind: "freight_order",
+          title,
+          directionLabel: "整车运费（应付）",
+          counterparty: carrierName,
+          deal: null,
+          contract: null,
+          otherCost: null,
+          missingReasons: ["缺少运费预计付款日期"],
+        })
+        continue
+      }
+      nextPayables.push({
+        id: `freight:${freight.id}`,
+        kind: "freight_order",
+        direction: "payable",
+        dueDate: freight.expectedPaymentDate,
+        daysUntilDue: diffCalendarDays(today, freight.expectedPaymentDate),
+        title,
+        subtitle: freight.externalSharedAmount
+          ? `整车 ${formatAmount(freight.grossVehicleAmount, freight.currency ?? "CNY")}（已扣表外共摊 ${formatAmount(freight.externalSharedAmount, freight.currency ?? "CNY")}）`
+          : "我方承担整车运费",
+        counterparty: carrierName,
+        deal: null,
+        contract: null,
+        otherCost: null,
+        currency: freight.currency ?? "CNY",
+        amount: freight.amount,
+        basisText: `预计付款日 ${formatBusinessDate(freight.expectedPaymentDate)}`,
+        statusText: "已分摊",
+        statusTone: "positive",
+      })
+    }
+
     nextPayables.sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.title.localeCompare(b.title))
     nextReceivables.sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.title.localeCompare(b.title))
     return { payables: nextPayables, receivables: nextReceivables, missingItems: nextMissing }
-  }, [boot.legalContracts, boot.otherCosts, boot.parties, boot.products, contractsById, dealsById, today])
+  }, [boot.executions, boot.freightOrders, boot.legalContracts, boot.otherCosts, boot.parties, boot.products, contractsById, dealsById, today])
 
   const currencies = useMemo(() => {
     const set = new Set<Currency>([
@@ -579,8 +763,16 @@ export function FinanceRemindersView({
                       <div><Status tone={badge.tone}>{badge.label}</Status></div>
                     </td>
                     <td>
-                      <Status tone={item.kind === "other_cost" ? "neutral" : "warning"}>
-                        {item.kind === "other_cost" ? "其他费用" : "采购合同"}
+                      <Status tone={item.kind === "other_cost" || item.kind === "freight_order" ? "neutral" : "warning"}>
+                        {item.kind === "other_cost"
+                          ? "其他费用"
+                          : item.kind === "freight_order"
+                            ? "整车运费"
+                            : item.kind === "execution_payable"
+                              ? "履约应付"
+                              : item.kind === "contract_amount"
+                                ? "特殊单"
+                                : "采购合同"}
                       </Status>
                     </td>
                     <td>

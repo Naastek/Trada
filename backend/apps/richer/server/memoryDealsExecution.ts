@@ -236,7 +236,14 @@ export async function repo_archiveDeal(this: MemoryRicherBusinessRepository, id:
   }
 
 export async function repo_listExecutions(this: MemoryRicherBusinessRepository, actor: RicherActor, dealId?: string) {
-    return [...this.executions.values()].filter((execution) => (!dealId || execution.dealId === dealId) && this.visibleDeal(this.deals.get(execution.dealId)!, actor))
+    return [...this.executions.values()].filter((execution) => {
+      if (dealId && execution.dealId !== dealId) return false
+      if (execution.dealId) {
+        const deal = this.deals.get(execution.dealId)
+        return Boolean(deal && this.visibleDeal(deal, actor))
+      }
+      return actor.role !== 'sales' || execution.createdByAuthUserId === actor.authUserId
+    })
   }
 
 export async function repo_createExecution(this: MemoryRicherBusinessRepository, input: CreateExecutionInput, actor: RicherActor) {
@@ -421,7 +428,12 @@ export async function repo_listFreight(this: MemoryRicherBusinessRepository, act
     return [...this.freight.values()].flatMap((order) => {
       const allocations = order.allocations.filter((allocation) => {
         const execution = this.executions.get(allocation.executionId)
-        return execution && this.visibleDeal(this.deals.get(execution.dealId)!, actor)
+        if (!execution) return false
+        if (execution.dealId) {
+          const deal = this.deals.get(execution.dealId)
+          return Boolean(deal && this.visibleDeal(deal, actor))
+        }
+        return actor.role !== 'sales' || execution.createdByAuthUserId === actor.authUserId
       })
       const amount = isGlobalReader(actor) ? order.amount : sumDecimals(allocations.map((allocation) => DecimalValue.parse(allocation.amount))).toString(2)
       return allocations.length ? [{ ...order, amount, allocations }] : []
@@ -432,6 +444,7 @@ export async function repo_createFreight(this: MemoryRicherBusinessRepository, i
     const key = cleanText(input.idempotencyKey, 'Idempotency-Key', 160)
     if (!Array.isArray(input.executionIds)) throw new HttpError(400, 'executionIds 必须是数组')
     if (input.borneBy !== undefined && !['company', 'supplier', 'customer'].includes(input.borneBy)) throw new HttpError(400, 'borneBy 无效')
+    const expectedPaymentDate = input.expectedPaymentDate ? dateValue(input.expectedPaymentDate, '预计付款日期') : null
     const fingerprint = this.requestFingerprint({ ...input, executionIds: [...new Set(input.executionIds)].sort(), idempotencyKey: undefined })
     const prior = this.replay('freight', key, actor, fingerprint)
     if (prior) return this.freight.get(prior.id)!
@@ -442,15 +455,17 @@ export async function repo_createFreight(this: MemoryRicherBusinessRepository, i
     const executions = ids.map((id) => {
       const execution = this.executions.get(id)
       if (!execution) throw new HttpError(404, '执行记录不存在')
-      this.requiredDeal(execution.dealId, actor)
+      if (execution.dealId) this.requiredDeal(execution.dealId, actor)
       return execution
     })
-    if (new Set(executions.map((execution) => this.deals.get(execution.dealId)!.ownerAuthUserId)).size !== 1) throw new HttpError(400, '一张运费单不能跨业务负责人分摊')
-    if (new Set(executions.map((execution) => execution.saleContractId ? this.legalContracts.get(execution.saleContractId)?.currency : this.deals.get(execution.dealId)!.currency)).size !== 1) throw new HttpError(400, '一张运费单不能跨币种分摊')
+    if (new Set(executions.map((execution) => (execution.dealId ? this.deals.get(execution.dealId)?.ownerAuthUserId : execution.createdByAuthUserId))).size !== 1) throw new HttpError(400, '一张运费单不能跨业务负责人分摊')
+    const currencies = new Set(executions.map((execution) => execution.saleContractId ? this.legalContracts.get(execution.saleContractId)?.currency : (execution.dealId ? this.deals.get(execution.dealId)?.currency : 'CNY')))
+    if (currencies.size !== 1) throw new HttpError(400, '一张运费单不能跨币种分摊')
     if (executions.some((execution) => this.isExecutionLocked(execution))) throw new HttpError(409, '已确认结算期间禁止新增运费分摊')
     const shares = allocateMoneyByWeights(total, executions.map((execution) => ({ key: execution.id, weight: DecimalValue.parse(execution.quantity) })))
     const allocations = executions.map((execution) => ({ id: randomUUID(), executionId: execution.id, amount: shares.get(execution.id)!, basis: 'quantity' as const }))
-    const order: FreightOrder = { id: randomUUID(), carrierPartyId: input.carrierPartyId, reference: cleanText(input.reference, '运费单号', 120), amount: total.toString(2), borneBy: input.borneBy ?? 'company', allocations, status: 'allocated', createdAt: new Date().toISOString(), ...(input.folioReferences?.length ? { folioReferences: structuredClone(input.folioReferences) } : {}) }
+    const currency = input.currency ?? ([...currencies][0] ?? 'CNY')
+    const order: FreightOrder = { id: randomUUID(), carrierPartyId: input.carrierPartyId, reference: cleanText(input.reference, '运费单号', 120), amount: total.toString(2), currency, expectedPaymentDate, allocationBasis: 'quantity', borneBy: input.borneBy ?? 'company', allocations, status: 'allocated', createdAt: new Date().toISOString(), ...(input.folioReferences?.length ? { folioReferences: structuredClone(input.folioReferences) } : {}) }
     this.freight.set(order.id, order)
     if (order.borneBy === 'company') {
       for (const execution of executions) this.refreshSnapshot(execution)
@@ -461,7 +476,20 @@ export async function repo_createFreight(this: MemoryRicherBusinessRepository, i
   }
 
 export function repo_refreshSnapshot(this: MemoryRicherBusinessRepository, execution: Execution, overrides: { allocatedDirectCostAmount?: string; purchaseCostAmount?: string; revenueAmount?: string } = {}) {
-    const deal = this.deals.get(execution.dealId)!
+    if (execution.pactaSyncKey) {
+      const amounts = [...this.freight.values()].filter((order) => order.borneBy === 'company').flatMap((order) => order.allocations.filter((allocation) => allocation.executionId === execution.id).map((allocation) => allocation.amount))
+      execution.profitSnapshot = businessProfitSnapshot({
+        executionId: execution.id, dealId: execution.dealId, termsVersion: null, taxBasis: execution.profitSnapshot.taxBasis,
+        quantity: execution.quantity, committedQuantity: execution.quantity,
+        purchaseCostAmount: overrides.purchaseCostAmount ?? execution.profitSnapshot.purchaseCostAmount,
+        revenueAmount: overrides.revenueAmount ?? execution.profitSnapshot.revenueAmount,
+        purchasePriceBasis: 'delivered', salePriceBasis: 'delivered', companyFreightAmounts: amounts,
+        allocatedDirectCostAmount: overrides.allocatedDirectCostAmount ?? execution.profitSnapshot.allocatedDirectCostAmount,
+        revision: execution.profitSnapshot.revision + 1,
+      })
+      return
+    }
+    const deal = this.deals.get(execution.dealId!)!
     if (execution.purchaseExecutionBasisId && execution.saleExecutionBasisId && execution.purchasePriceIntervalId && execution.salePriceIntervalId) {
       const purchaseBasis = this.executionBases.get(execution.purchaseExecutionBasisId)
       const saleBasis = this.executionBases.get(execution.saleExecutionBasisId)

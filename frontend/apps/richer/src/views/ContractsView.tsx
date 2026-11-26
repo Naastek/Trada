@@ -402,7 +402,7 @@ export function ContractsView({
   )
 
   const canCreateContractInDeal = Boolean(deal && deal.status === "active" && boot.capabilities.manageContracts)
-  const colSpan = (canBatchGroup ? 1 : 0) + (deal ? 7 : 8)
+  const colSpan = (canBatchGroup ? 1 : 0) + (deal ? 8 : 9)
   const contractColumns = useMemo<DataTableColumnSpec[]>(() => [
     ...(canBatchGroup ? [{ key: "select", width: "compact-control" as const, minWidth: 44 }] : []),
     { key: "title", width: "wide-content" as const, minWidth: "13rem" },
@@ -410,6 +410,7 @@ export function ContractsView({
     { key: "parties", width: "wide-content" as const, minWidth: "13rem" },
     { key: "direction", width: "status" as const, minWidth: "7.5rem" },
     { key: "products", width: "wide-content" as const, minWidth: "12rem" },
+    { key: "progress", width: "content" as const, minWidth: "10rem" },
     { key: "period", width: "date" as const, minWidth: "11rem" },
     { key: "status", width: "status" as const, minWidth: "8rem" },
     { key: "docs", width: "actions" as const, minWidth: "10rem" },
@@ -606,6 +607,7 @@ export function ContractsView({
                 />
               </th>
               <th>产品与报价</th>
+              <th>履约进度</th>
               <th>履行区间</th>
               <th>
                 <TableFilterHeader
@@ -832,6 +834,51 @@ export function ContractsView({
                     ) : (
                       <span className="richer-cell-muted">待补报价</span>
                     )}
+                  </td>
+                  <td>
+                    {(() => {
+                      const prog = row.fulfillmentProgress
+                      if (!prog) return <span className="richer-cell-muted">—</span>
+                      const unit = prog.agreedUnit ?? "箱"
+                      if (prog.isFrameworkUnlimited || prog.agreedTotal === null) {
+                        const activeTotal = row.direction === "purchase" ? prog.pickedUpTotal : prog.receivedTotal
+                        return (
+                          <div className="richer-progress-cell">
+                            <span>框架 · 累计 {formatQuantity(String(activeTotal))} {unit}</span>
+                            {(prog.inTransitTotal > 0 || prog.orderedPendingPickupTotal > 0) ? (
+                              <span className="richer-cell-muted">在途 {formatQuantity(String(prog.inTransitTotal))} · 待提 {formatQuantity(String(prog.orderedPendingPickupTotal))}</span>
+                            ) : null}
+                          </div>
+                        )
+                      }
+                      const pct = Math.min(100, Math.max(0, prog.completionRate ?? 0))
+                      const fillClass = prog.isOverDispatched
+                        ? "richer-progress-bar__fill is-over"
+                        : pct >= 100
+                          ? "richer-progress-bar__fill is-complete"
+                          : "richer-progress-bar__fill"
+                      return (
+                        <div className="richer-progress-cell">
+                          <div className="richer-progress-bar" aria-label={`履约进度 ${prog.completionRate ?? 0}%`}>
+                            <div className={fillClass} style={{ width: `${pct}%` }} />
+                          </div>
+                          <div>
+                            {prog.isOverDispatched ? (
+                              <Status tone="critical">超发 {formatQuantity(String(Math.abs(prog.remainingTotal ?? 0)))} {unit}</Status>
+                            ) : (
+                              <span>
+                                实收 {formatQuantity(String(prog.receivedTotal))} / 约定 {formatQuantity(String(prog.agreedTotal))} {unit}
+                              </span>
+                            )}
+                          </div>
+                          {(prog.inTransitTotal > 0 || prog.orderedPendingPickupTotal > 0) ? (
+                            <span className="richer-cell-muted">
+                              在途 {formatQuantity(String(prog.inTransitTotal))} · 待提 {formatQuantity(String(prog.orderedPendingPickupTotal))}
+                            </span>
+                          ) : null}
+                        </div>
+                      )
+                    })()}
                   </td>
                   <td>{periodStart || periodEnd ? `${periodStart || "—"} ~ ${periodEnd || "—"}` : <span className="richer-cell-muted">—</span>}</td>
                   <td>

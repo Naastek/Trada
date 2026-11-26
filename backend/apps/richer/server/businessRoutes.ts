@@ -3,6 +3,7 @@ import express from 'express'
 import type { RicherAuthenticatedRequest } from './auth.js'
 import { requireRicherActor } from './auth.js'
 import type {
+  AllocateVehicleFreightInput,
   ConfirmSettlementInput,
   BusinessPortfolioInput,
   ContractLineInput,
@@ -21,15 +22,17 @@ import type {
   OwnEntityBusinessSettingsInput,
   PartyBusinessSettingsInput,
   ProductBusinessSettingsInput,
+  ResolveVarianceSpecialLossInput,
   ReviseLegalContractInput,
   ReconcileOtherCostInput,
   RicherBusinessRepository,
+  SyncPactaFulfillmentsInput,
   UpdateDraftLegalContractInput,
   UpdateBusinessPortfolioInput,
   UpdatePartyInput,
   UpdateTradeDealInput,
 } from './businessRepository.js'
-import { CONTRACT_DOCUMENT_NATURES, OTHER_COST_TYPES, TRADE_TERMS, canManageMasterData, canSettle, tradeTermToPriceBasis } from './domain.js'
+import { CONTRACT_DOCUMENT_NATURES, OTHER_COST_TYPES, QUOTA_DEDUCTION_BASES, TRADE_TERMS, canManageMasterData, canSettle, tradeTermToPriceBasis } from './domain.js'
 import type { CreateVerifiedProfitDeclarationInput, Currency, PartyRole, VerifiedProfitComponentDeclaration } from './domain.js'
 import { validatedDocument, type DocumentStorage } from './documentStorage.js'
 import { HttpError } from './httpError.js'
@@ -360,7 +363,57 @@ function parseContractAmountItem(value: unknown): CreateContractAmountItemInput 
 
 function parseFreight(request: express.Request): CreateFreightInput {
   const body = objectValue(request.body)
-  return { carrierPartyId: stringValue(body.carrierPartyId, 'carrierPartyId')!, reference: stringValue(body.reference, 'reference', { max: 120 })!, amount: decimalString(body.amount, 'amount', 2, { positive: true }), borneBy: body.borneBy === undefined ? undefined : enumValue(body.borneBy, 'borneBy', ['company', 'supplier', 'customer'] as const), executionIds: stringArray(body.executionIds, 'executionIds'), idempotencyKey: idempotencyKey(request, body) }
+  return {
+    carrierPartyId: stringValue(body.carrierPartyId, 'carrierPartyId')!,
+    reference: stringValue(body.reference, 'reference', { max: 120 })!,
+    amount: decimalString(body.amount, 'amount', 2, { positive: true }),
+    currency: body.currency === undefined || body.currency === null || body.currency === '' ? undefined : enumValue(body.currency, 'currency', ['CNY', 'USD', 'HKD', 'EUR'] as const),
+    expectedPaymentDate: optionalDate(body.expectedPaymentDate, 'expectedPaymentDate') ?? null,
+    borneBy: body.borneBy === undefined ? undefined : enumValue(body.borneBy, 'borneBy', ['company', 'supplier', 'customer'] as const),
+    executionIds: stringArray(body.executionIds, 'executionIds'),
+    idempotencyKey: idempotencyKey(request, body),
+  }
+}
+
+function parseVehicleFreight(request: express.Request, vehicleGroupId: string): AllocateVehicleFreightInput {
+  const body = objectValue(request.body)
+  if (body.includeExternalSharedTonnage !== undefined && typeof body.includeExternalSharedTonnage !== 'boolean') {
+    throw new HttpError(400, 'includeExternalSharedTonnage 必须是布尔值')
+  }
+  if (body.recalculateExisting !== undefined && typeof body.recalculateExisting !== 'boolean') {
+    throw new HttpError(400, 'recalculateExisting 必须是布尔值')
+  }
+  return {
+    vehicleGroupId,
+    carrierPartyId: stringValue(body.carrierPartyId, 'carrierPartyId')!,
+    reference: stringValue(body.reference, 'reference', { max: 120 })!,
+    grossVehicleAmount: decimalString(body.grossVehicleAmount ?? body.amount, 'grossVehicleAmount', 2, { positive: true }),
+    currency: body.currency === undefined || body.currency === null || body.currency === '' ? undefined : enumValue(body.currency, 'currency', ['CNY', 'USD', 'HKD', 'EUR'] as const),
+    borneBy: body.borneBy === undefined ? undefined : enumValue(body.borneBy, 'borneBy', ['company', 'supplier', 'customer'] as const),
+    allocationBasis: body.allocationBasis === undefined || body.allocationBasis === null || body.allocationBasis === '' ? undefined : enumValue(body.allocationBasis, 'allocationBasis', ['received_tonnage', 'dispatched_tonnage', 'quantity'] as const),
+    expectedPaymentDate: optionalDate(body.expectedPaymentDate, 'expectedPaymentDate') ?? null,
+    includeExternalSharedTonnage: body.includeExternalSharedTonnage as boolean | undefined,
+    externalSharedTonnageOverride: optionalDecimal(body.externalSharedTonnageOverride, 'externalSharedTonnageOverride', 4) ?? null,
+    externalTonnageNote: stringValue(body.externalTonnageNote, 'externalTonnageNote', { required: false, max: 300 }) ?? null,
+    recalculateExisting: body.recalculateExisting as boolean | undefined,
+    idempotencyKey: idempotencyKey(request, body),
+  }
+}
+
+function parseResolveVariance(value: unknown): ResolveVarianceSpecialLossInput {
+  const body = objectValue(value)
+  return {
+    contractId: stringValue(body.contractId, 'contractId', { max: 120 })!,
+    amountType: body.amountType === undefined ? 'compensation' : enumValue(body.amountType, 'amountType', ['compensation', 'penalty', 'price_difference', 'discount_refund', 'termination_compensation', 'rescission_compensation', 'other'] as const),
+    financialEffect: enumValue(body.financialEffect, 'financialEffect', ['increase_receivable', 'decrease_receivable', 'increase_payable', 'decrease_payable'] as const),
+    amount: decimalString(body.amount, 'amount', 2, { positive: true }),
+    currency: enumValue(body.currency, 'currency', ['CNY', 'USD', 'HKD', 'EUR'] as const),
+    occurredOn: dateString(body.occurredOn, 'occurredOn'),
+    expectedPaymentDate: optionalDate(body.expectedPaymentDate, 'expectedPaymentDate') ?? null,
+    status: enumValue(body.status, 'status', ['expected', 'confirmed', 'received', 'paid'] as const),
+    reason: stringValue(body.reason, 'reason', { max: 500 })!,
+    notes: stringValue(body.notes, 'notes', { required: false, max: 1000 }),
+  }
 }
 
 function parseSettlementPeriod(value: unknown): CreateSettlementPeriodInput {
@@ -695,6 +748,61 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
   router.post('/executions', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requirePermission(actor, 'executions.record', '没有 Richer 订单登记权限'); response.status(201).json({ execution: await repository.createExecution(parseExecution(request), actor) }) })
   router.get('/freight-orders', async (request: RicherAuthenticatedRequest, response) => response.json({ freightOrders: await repository.listFreight(requireRicherActor(request)) }))
   router.post('/freight-orders', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requirePermission(actor, 'freight.record', '没有 Richer 运费登记权限'); const input = parseFreight(request); input.folioReferences = await resolveFolioReferences([{ sourceTable: 'parties', sourceRecordId: input.carrierPartyId }], 'initial'); response.status(201).json({ freightOrder: await repository.createFreight(input, actor) }) })
+  router.get('/fulfillment/overview', async (request: RicherAuthenticatedRequest, response) => {
+    const actor = requireRicherActor(request)
+    response.json({ overview: await repository.getFulfillmentOverview(actor) })
+  })
+  router.post('/fulfillment/sync', async (request: RicherAuthenticatedRequest, response) => {
+    const actor = requireRicherActor(request)
+    if (!hasRicherPermission(actor, 'executions.record') && !hasRicherPermission(actor, 'contracts.manage')) {
+      throw new HttpError(403, '没有 Richer 履约同步与计价权限')
+    }
+    const body = request.body && typeof request.body === 'object' ? (request.body as Record<string, unknown>) : {}
+    const input: SyncPactaFulfillmentsInput = {
+      folioContractId: stringValue(body.folioContractId, 'folioContractId', { required: false, max: 120 }),
+      vehicleGroupId: stringValue(body.vehicleGroupId, 'vehicleGroupId', { required: false, max: 120 }),
+    }
+    const result = await repository.syncPactaFulfillments(input, actor)
+    response.json({ result })
+  })
+  router.post('/fulfillment/vehicle-groups/:vehicleGroupId/freight', async (request: RicherAuthenticatedRequest, response) => {
+    const actor = requireRicherActor(request)
+    requirePermission(actor, 'freight.record', '没有 Richer 运费登记权限')
+    const vehicleGroupId = requiredString(request.params.vehicleGroupId, 'vehicleGroupId')
+    const input = parseVehicleFreight(request, vehicleGroupId)
+    input.folioReferences = await resolveFolioReferences([{ sourceTable: 'parties', sourceRecordId: input.carrierPartyId }], 'initial')
+    response.status(201).json({ freightOrder: await repository.allocateVehicleGroupFreight(input, actor) })
+  })
+  router.post('/fulfillment/executions/:id/resolve-variance', async (request: RicherAuthenticatedRequest, response) => {
+    const actor = requireRicherActor(request)
+    if (!hasRicherPermission(actor, 'contracts.manage') && !canSettle(actor)) {
+      throw new HttpError(403, '没有 Richer 途损特殊单登记权限')
+    }
+    const body = objectValue(request.body)
+    const input = parseResolveVariance(body)
+    const base64 = stringValue(body.base64, 'base64', { required: false, max: 14_000_000 })
+    let stored: Awaited<ReturnType<DocumentStorage['save']>> | undefined
+    try {
+      const document = base64 ? {
+        fileName: stringValue(body.fileName, 'fileName', { max: 255 })!,
+        mimeType: enumValue(body.mimeType, 'mimeType', ['application/pdf', 'image/png', 'image/jpeg'] as const),
+        documentKind: 'supporting' as const,
+      } : undefined
+      if (base64 && document) stored = await storage.save({ base64, mimeType: document.mimeType })
+      const resolved = await repository.resolveExecutionVariance(requiredString(request.params.id, 'id'), input, actor, document && stored ? { ...document, ...stored } : undefined)
+      response.status(201).json(resolved)
+    } catch (error) {
+      if (stored) await storage.remove(stored.storageKey).catch(() => undefined)
+      throw error
+    }
+  })
+  router.patch('/legal-contracts/:id/quota-deduction-basis', async (request: RicherAuthenticatedRequest, response) => {
+    const actor = requireRicherActor(request)
+    requirePermission(actor, 'contracts.manage', '没有 Richer 合同维护权限')
+    const body = objectValue(request.body)
+    const quotaDeductionBasis = enumValue(body.quotaDeductionBasis, 'quotaDeductionBasis', QUOTA_DEDUCTION_BASES)
+    response.json({ legalContract: await repository.updateContractQuotaDeductionBasis(requiredString(request.params.id, 'id'), quotaDeductionBasis, actor) })
+  })
   router.get('/legal-contracts', async (request: RicherAuthenticatedRequest, response) => response.json({ legalContracts: await repository.listLegalContracts(requireRicherActor(request), typeof request.query.dealId === 'string' ? request.query.dealId : undefined) }))
   router.get('/contract-links', async (request: RicherAuthenticatedRequest, response) => response.json({ contractLinks: await repository.listContractLinks(requireRicherActor(request), typeof request.query.dealId === 'string' ? request.query.dealId : undefined) }))
   router.post('/contract-links', async (request: RicherAuthenticatedRequest, response) => {

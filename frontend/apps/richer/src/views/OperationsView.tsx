@@ -24,7 +24,7 @@ export function OperationsView({ boot, onOpen, onNavigateToBusinessDeal }: { boo
   const [businessPortfolioId, setBusinessPortfolioId] = useState("");
   const deferredQuery = useDeferredValue(query.trim().toLowerCase());
   const dealsById = useMemo(() => new Map(boot.deals.map((deal) => [deal.id, deal])), [boot.deals]);
-  const executions = useMemo(() => boot.executions.filter((execution) => { const deal = dealsById.get(execution.dealId); return (!businessPortfolioId || deal?.businessPortfolioId === businessPortfolioId) && (!deferredQuery || `${deal ? dealBusinessPath(boot, deal) : execution.dealId} ${execution.reference}`.toLowerCase().includes(deferredQuery)); }), [boot, businessPortfolioId, dealsById, deferredQuery]);
+  const executions = useMemo(() => boot.executions.filter((execution) => { const deal = execution.dealId ? dealsById.get(execution.dealId) : undefined; return (!businessPortfolioId || deal?.businessPortfolioId === businessPortfolioId) && (!deferredQuery || `${deal ? dealBusinessPath(boot, deal) : execution.dealId ?? ""} ${execution.reference}`.toLowerCase().includes(deferredQuery)); }), [boot, businessPortfolioId, dealsById, deferredQuery]);
   return (
     <Stack>
       <Panel title="订单记录">
@@ -149,7 +149,7 @@ function ExecutionTable({
         {rows.map((row) => (
           <tr key={row.id}>
             <td>{formatBusinessDate(row.executionDate)}</td>
-            <td>{(() => { const deal = deals.find((item) => item.id === row.dealId); return deal && boot ? <>{dealBusinessPath(boot, deal)}<br />{onNavigateToBusinessDeal ? <TextAction onClick={() => onNavigateToBusinessDeal(deal, "orders")}>进入业务</TextAction> : null}</> : labelOfDeal(deals, row.dealId); })()}</td>
+            <td>{(() => { const deal = row.dealId ? deals.find((item) => item.id === row.dealId) : undefined; return deal && boot ? <>{dealBusinessPath(boot, deal)}<br />{onNavigateToBusinessDeal ? <TextAction onClick={() => onNavigateToBusinessDeal(deal, "orders")}>进入业务</TextAction> : null}</> : row.dealId ? labelOfDeal(deals, row.dealId) : "未归组履约"; })()}</td>
             <td>{onOpen && (row.purchaseContractId || row.saleContractId) ? <OrderContractLinks row={row} contracts={legalContracts} onOpen={onOpen} /> : contractRevisionLabel(row)}</td>
             <td>{formatQuantity(row.quantity)}</td>
             <td>{formatAmount(row.profitSnapshot.contributionMarginAmount, deals.find((deal) => deal.id === row.dealId)?.currency)}</td>

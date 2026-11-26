@@ -465,6 +465,40 @@ export function Reports({
                 ) : null}
               </div>
             ))}
+            {reporting.executionCount > 0 && reporting.currency !== "MIXED" ? (
+              <div className="richer-currency-overview">
+                <div className="richer-currency-overview__head">
+                  <strong>已同步履约核算实绩（{reporting.currency}）</strong>
+                  <span>{reporting.executionCount} 笔已入账履约执行（含在途预估与实收核定）</span>
+                  <Status tone={reporting.estimatedPeakCashOccupation.coverage === "complete" ? "positive" : "warning"}>
+                    {reporting.estimatedPeakCashOccupation.coverage === "complete" ? "现金流覆盖完整" : "现金流部分覆盖"}
+                  </Status>
+                </div>
+                <div className="richer-metrics">
+                  <Metric
+                    label="履约销售收入"
+                    value={formatAmount(reporting.estimatedRevenueAmount, reporting.currency)}
+                    note={`采购成本 ${formatAmount(reporting.estimatedPurchaseCostAmount, reporting.currency)}`}
+                  />
+                  <Metric
+                    label="已分摊运费 / 直接成本"
+                    value={formatAmount(reporting.estimatedFreightCostAmount, reporting.currency)}
+                    note={`其他与直接成本 ${formatAmount(reporting.estimatedDirectCostAmount, reporting.currency)}`}
+                  />
+                  <Metric
+                    label="履约边际毛利"
+                    value={formatAmount(reporting.estimatedContributionMarginAmount, reporting.currency)}
+                    tone={reporting.estimatedContributionMarginAmount?.startsWith("-") ? "critical" : "positive"}
+                    note={reporting.estimatedContributionMarginRate ? `毛利率 ${formatPercent(reporting.estimatedContributionMarginRate)}` : "—"}
+                  />
+                  <Metric
+                    label="履约峰值资金占用"
+                    value={formatAmount(reporting.estimatedPeakCashOccupation.peakAmount, "CNY")}
+                    note={reporting.estimatedPeakCashOccupation.peakDate ? `峰值日 ${formatBusinessDate(reporting.estimatedPeakCashOccupation.peakDate)}` : "无垫付峰值"}
+                  />
+                </div>
+              </div>
+            ) : null}
           </Stack>
         ) : resultsReady ? (
           <EmptyState
@@ -902,9 +936,9 @@ export function Reports({
                               ) : event.contractNumber}
                             </td>
                             <td>{event.customerGroupName ?? "未归类客户"} · {event.dealCode}</td>
-                            <td><Status tone={event.direction === "outflow" ? "warning" : "positive"}>{event.sourceType === "other_cost" ? "其他费用流出" : event.direction === "outflow" ? "采购流出" : "销售回款"}</Status></td>
+                            <td><Status tone={event.direction === "outflow" ? "warning" : "positive"}>{event.sourceType === "freight" ? "整车运费流出" : event.sourceType === "other_cost" ? "其他费用流出" : event.direction === "outflow" ? "采购流出" : "销售回款"}</Status></td>
                             <td>{formatAmount(event.amount, event.currency)}</td>
-                            <td><Status tone={event.status === "effective" || event.status === "reconciled" ? "positive" : "neutral"}>{event.status === "effective" ? "已生效" : event.status === "draft" ? "待核对" : event.status === "reconciled" ? "已冲抵" : event.status === "actual" ? "实际费用" : "预估费用"}</Status></td>
+                            <td><Status tone={event.status === "effective" || event.status === "reconciled" || event.status === "allocated" ? "positive" : "neutral"}>{event.status === "effective" ? "已生效" : event.status === "draft" ? "待核对" : event.status === "reconciled" ? "已冲抵" : event.status === "allocated" ? "已分摊" : event.status === "actual" ? "实际费用" : "预估费用"}</Status></td>
                           </tr>
                         ))}
                       </tbody>

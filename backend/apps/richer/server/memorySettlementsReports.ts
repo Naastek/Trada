@@ -125,7 +125,7 @@ export async function repo_addAdjustment(this: MemoryRicherBusinessRepository, p
 
 export async function repo_isDealLocked(this: MemoryRicherBusinessRepository, dealId: string) { return [...this.settlements.values()].some((period) => period.dealId === dealId && period.currentRevision > 0) }
 
-export function repo_executionBelongsToPeriod(this: MemoryRicherBusinessRepository, execution: Execution, period: SettlementPeriod) { const legacy = !execution.purchaseContractId && !execution.saleContractId && this.deals.get(execution.dealId)!.currentTermsVersion > 0; return execution.dealId === period.dealId && execution.executionDate >= period.periodStart && execution.executionDate <= period.periodEnd && (!period.contractId || legacy || (period.direction === 'receivable' ? execution.saleContractId === period.contractId : execution.purchaseContractId === period.contractId)) }
+export function repo_executionBelongsToPeriod(this: MemoryRicherBusinessRepository, execution: Execution, period: SettlementPeriod) { const deal = execution.dealId ? this.deals.get(execution.dealId) : undefined; const legacy = !execution.purchaseContractId && !execution.saleContractId && Boolean(deal && deal.currentTermsVersion > 0); return execution.dealId === period.dealId && execution.executionDate >= period.periodStart && execution.executionDate <= period.periodEnd && (!period.contractId || legacy || (period.direction === 'receivable' ? execution.saleContractId === period.contractId : execution.purchaseContractId === period.contractId)) }
 
 export function repo_isExecutionLocked(this: MemoryRicherBusinessRepository, execution: Execution) { return [...this.settlements.values()].some((period) => period.currentRevision > 0 && this.executionBelongsToPeriod(execution, period)) }
 
@@ -182,14 +182,19 @@ export async function repo_contributionSourceData(this: MemoryRicherBusinessRepo
     const deals = await this.listDeals(actor)
     const dealIds = new Set(deals.map(deal => deal.id))
     const contracts = (await this.listLegalContracts(actor)).filter(contract => Boolean(contract.dealId) && dealIds.has(contract.dealId!))
-    const executions = (await this.listExecutions(actor)).map(execution => {
-      const deal = this.deals.get(execution.dealId)!
+    const executions = (await this.listExecutions(actor)).flatMap(execution => {
+      if (!execution.dealId) return []
+      const deal = this.deals.get(execution.dealId)
+      if (!deal) return []
       const sale = execution.saleContractRevisionId
         ? this.legalContracts.get(execution.saleContractId!)?.revisions.find(revision => revision.id === execution.saleContractRevisionId)
         : undefined
-      const currency = sale?.currency ?? deal.currency
+      const purchase = execution.purchaseContractRevisionId
+        ? this.legalContracts.get(execution.purchaseContractId!)?.revisions.find(revision => revision.id === execution.purchaseContractRevisionId)
+        : undefined
+      const currency = sale?.currency ?? purchase?.currency ?? deal.currency
       if (!currency) throw new HttpError(409, '执行记录缺少冻结的币种证据')
-      return { execution, currency }
+      return [{ execution, currency }]
     })
     return {
       deals,
@@ -285,7 +290,7 @@ export async function repo_reportingSummary(this: MemoryRicherBusinessRepository
     const dealsById = new Map(deals.map(deal => [deal.id, deal]))
     const [parties, products] = await Promise.all([this.listParties(), this.listProducts()])
     const partyById = new Map(parties.map(party => [party.id, party]))
-    const executions = (await this.listExecutions(actor)).filter(execution => dealIds.has(execution.dealId) && (!month || execution.executionDate.startsWith(`${month}-`)))
+    const executions = (await this.listExecutions(actor)).filter(execution => Boolean(execution.dealId) && dealIds.has(execution.dealId!) && (!month || execution.executionDate.startsWith(`${month}-`)))
     const contracts = filterContractsForReporting(allContracts, dealsById, { customerGroupId, businessPortfolioId, dealId, customerPartyId, productId, tradeType }, partyById)
     const visibleContractIds = new Set(contracts.map(contract => contract.id))
     const amountContexts = contracts.filter(contract => Boolean(contract.dealId)).flatMap(contract => (contract.amountItems ?? []).filter(item => !month || item.occurredOn.startsWith(`${month}-`)).map(item => ({ item, deal: dealsById.get(contract.dealId!)! })))
@@ -297,24 +302,25 @@ export async function repo_reportingSummary(this: MemoryRicherBusinessRepository
       month,
     )
     const settlements = (await this.listSettlementPeriods(actor)).filter(period => dealIds.has(period.dealId))
+    const freightOrders = await this.listFreight(actor)
     const contexts = executions.map((execution) => {
-      const deal = this.deals.get(execution.dealId)!
+      const deal = execution.dealId ? this.deals.get(execution.dealId) ?? null : null
       const cashBaseDates = deriveCashBaseDates(execution, settlements)
       if (execution.purchaseContractRevisionId && execution.saleContractRevisionId) {
         const purchase = this.legalContracts.get(execution.purchaseContractId!)?.revisions.find(revision => revision.id === execution.purchaseContractRevisionId)
         const sale = this.legalContracts.get(execution.saleContractId!)?.revisions.find(revision => revision.id === execution.saleContractRevisionId)
-        const currency = sale?.currency ?? deal.currency
-        const quantityUnit = sale?.quantityUnit ?? purchase?.quantityUnit
+        const currency = sale?.currency ?? purchase?.currency ?? deal?.currency
+        const quantityUnit = execution.quantityUnit ?? sale?.quantityUnit ?? purchase?.quantityUnit
         if (!currency || !quantityUnit) throw new HttpError(409, '执行记录缺少冻结的币种或数量单位证据')
         return { execution, deal, currency, quantityUnit, purchasePaymentDays: purchase?.paymentDays ?? null, salePaymentDays: sale?.paymentDays ?? null, ...cashBaseDates }
       }
-      const terms = deal.terms.find(row => row.version === execution.termsVersion)
-      if (!deal.currency || !terms) throw new HttpError(409, '历史执行记录缺少冻结的条款证据')
+      const terms = deal?.terms.find(row => row.version === execution.termsVersion)
+      if (!deal?.currency || !terms) throw new HttpError(409, '历史执行记录缺少冻结的条款证据')
       return { execution, deal, currency: deal.currency, quantityUnit: '件', purchasePaymentDays: terms.purchasePaymentDays, salePaymentDays: terms.salePaymentDays, ...cashBaseDates }
     })
     const executionIds = new Set(executions.map(execution => execution.id))
     const confirmedPeriods = settlements.filter(period => period.status === 'confirmed')
-    const currencies = new Set([...executions.map((execution) => execution.saleContractId ? this.legalContracts.get(execution.saleContractId)?.currency : this.deals.get(execution.dealId)!.currency), ...amountContexts.map(context => context.item.currency), ...otherCostContexts.map(context => context.item.currency)].filter((value): value is Currency => Boolean(value)))
+    const currencies = new Set([...executions.map((execution) => execution.saleContractId ? this.legalContracts.get(execution.saleContractId)?.currency : (execution.dealId ? this.deals.get(execution.dealId)?.currency : 'CNY')), ...amountContexts.map(context => context.item.currency), ...otherCostContexts.map(context => context.item.currency)].filter((value): value is Currency => Boolean(value)))
     const currency = currencies.size > 1 ? 'MIXED' : currencies.values().next().value ?? 'CNY'
     const mixed = currency === 'MIXED'
     const sum = (selector: (execution: Execution) => string) => sumDecimals(executions.map((execution) => DecimalValue.parse(selector(execution)))).toString(2)
@@ -332,7 +338,7 @@ export async function repo_reportingSummary(this: MemoryRicherBusinessRepository
       estimatedFreightCostAmount: mixed ? null : sum((row) => row.profitSnapshot.freightCostAmount), estimatedDirectCostAmount: mixed ? null : DecimalValue.parse(sum((row) => row.profitSnapshot.allocatedDirectCostAmount)).add(DecimalValue.parse(otherCostAmount!)).toString(2), estimatedContributionMarginAmount, estimatedContributionMarginRate,
       estimatedNetReceivablePosition: mixed ? null : sumDecimals(confirmedReceivable.map((value) => DecimalValue.parse(value)).concat(confirmedPayable.map((value) => DecimalValue.parse(value).multiply(DecimalValue.parse('-1')))).concat(DecimalValue.parse(contractAmountSummary.contributionMarginImpactAmount ?? '0')).concat(DecimalValue.parse(otherCostAmount!).multiply(DecimalValue.parse('-1')))).toString(2),
       contractAmountSummary,
-      executionCount: executions.length, fullCyclePortfolio: buildFullCyclePortfolio(deals, contracts, otherCostContexts), contractAnalysis: buildContractAnalysis(deals, contracts, contractAnalysisOtherCostContexts, { month, parties, products }), ...buildReportingAnalytics(contexts, amountContexts, otherCostContexts), generatedAt: new Date().toISOString(),
+      executionCount: executions.length, fullCyclePortfolio: buildFullCyclePortfolio(deals, contracts, otherCostContexts), contractAnalysis: buildContractAnalysis(deals, contracts, contractAnalysisOtherCostContexts, { month, parties, products }), ...buildReportingAnalytics(contexts, amountContexts, otherCostContexts, freightOrders), generatedAt: new Date().toISOString(),
     } satisfies ReportingSummary
   }
 
