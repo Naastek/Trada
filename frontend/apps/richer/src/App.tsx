@@ -1,7 +1,7 @@
 import { AccountThemeProvider } from '../../../integrations/themePreference'
 import { FeishuSettingsProvider, FeishuSettingsSidebarAction, FeishuSettingsMobileAction } from '../../../integrations/feishuIdentity'
 import { folioApi, FOLIO_SESSION_EXPIRED_EVENT, FolioRecordEditorModal } from '../../../integrations/folioCatalog'
-import { SidebarFolioGroup, SidebarUserMenu, SidebarUserMenuAction } from '@trada/ui/shell'
+import { SidebarFolioGroup, SidebarNavGroup, SidebarUserMenu, SidebarUserMenuAction } from '@trada/ui/shell'
 import { ContentRefreshTransition } from '@trada/ui/motion'
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { useBootstrapRefresh } from "./useBootstrapRefresh"
@@ -479,7 +479,7 @@ export default function App() {
     if (group === "Folio") {
       return <SidebarFolioGroup key={group} label={group}>{items.map(item => navigationItem(item))}</SidebarFolioGroup>;
     }
-    return <section className="richer-nav-group" key={group} aria-label={group}><span className="richer-nav-group__label">{group}</span>{items.map(item => navigationItem(item))}</section>;
+    return <SidebarNavGroup key={group} label={group}>{items.map(item => navigationItem(item))}</SidebarNavGroup>;
   });
   const navigation = (
     <nav aria-label="Richer 主导航" className="nav-list richer-nav">

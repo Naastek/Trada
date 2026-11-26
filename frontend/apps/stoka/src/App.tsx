@@ -41,7 +41,7 @@ import { FloatingToolbar } from '@trada/ui/floating'
 import { SessionExpiredDialog } from '@trada/ui/authScreens'
 import { notifySessionRevoked } from '@trada/ui/sessionGuard'
 import { SummaryPreferencesProvider } from '@trada/ui/dynamicSummary'
-import { SidebarFolioGroup, SidebarUserMenu, SidebarUserMenuAction, AppShell, MobileMenuLogoutAction, PermissionDebugFloatingNotice as PermissionDebugNotice } from '@trada/ui/shell'
+import { SidebarFolioGroup, SidebarNavGroup, SidebarUserMenu, SidebarUserMenuAction, AppShell, MobileMenuLogoutAction, PermissionDebugFloatingNotice as PermissionDebugNotice } from '@trada/ui/shell'
 import { ErrorState, FullscreenState, LoadingState } from '@trada/ui/states'
 import { DEFAULT_PLAN_MODEL, normalizePlanModel, type PlanModel } from './planModel'
 import { CUSTOMER_OPERATION_ROLES } from './demandOrderWorkspace'
@@ -707,20 +707,17 @@ function StokaWorkspace({
                 })}
               </SidebarFolioGroup>
             ) : (
-              <section className="nav-group" key={group.label} aria-label={group.label}>
-                <div className="nav-group-title">{group.label}</div>
-                <div className="nav-group-items">
-                  {group.items.map((item) => {
-                    const Icon = item.icon
-                    return (
-                      <button className={activeNavView === item.id ? 'nav-item nav-item--active' : 'nav-item'} key={item.id} onClick={() => openViewFromNav(item.id)} type="button">
-                        <Icon size={17} />
-                        <span>{item.label}</span>
-                      </button>
-                    )
-                  })}
-                </div>
-              </section>
+              <SidebarNavGroup key={group.label} label={group.label}>
+                {group.items.map((item) => {
+                  const Icon = item.icon
+                  return (
+                    <button className={activeNavView === item.id ? 'nav-item nav-item--active' : 'nav-item'} key={item.id} onClick={() => openViewFromNav(item.id)} type="button">
+                      <Icon size={17} />
+                      <span>{item.label}</span>
+                    </button>
+                  )
+                })}
+              </SidebarNavGroup>
             )
           ))}
         </nav>

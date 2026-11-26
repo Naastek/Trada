@@ -106,6 +106,27 @@ export function SidebarCollapseButton({
   )
 }
 
+/** 共享侧栏普通模块分组（分区托盘卡）：展开态以微底色圆角卡包裹同组菜单，折叠态自动隐藏标题文字。 */
+export function SidebarNavGroup({
+  label,
+  className,
+  children,
+}: {
+  label: string
+  className?: string
+  children: ReactNode
+}) {
+  return (
+    <section
+      aria-label={label}
+      className={className ? `sidebar-nav-group ${className}` : 'sidebar-nav-group'}
+    >
+      <div className="sidebar-nav-group__label">{label}</div>
+      <div className="sidebar-nav-group__items">{children}</div>
+    </section>
+  )
+}
+
 /** 共享侧栏 Folio 共同资料圆角框分组：展开态标题压在顶边且不断穿文字，折叠态自动隐藏文字。 */
 export function SidebarFolioGroup({
   label = 'Folio',

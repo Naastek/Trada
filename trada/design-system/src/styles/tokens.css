@@ -60,6 +60,7 @@
   --trada-ref-graphite-950: #262b27;
   --trada-ref-graphite-100: #e8ece8;
   --trada-ref-cream-50: #f7f7ef;
+  --trada-ref-white: #ffffff;
   --trada-ref-sand-200: #e8e4db;
   --trada-ref-sand-25: #fbf9f4;
   --trada-ref-sand-75: #f5f0e7;
@@ -119,6 +120,7 @@
   --color-sidebar-active-border: var(--color-brand-soft);
   --color-sidebar-active-bar: var(--color-sidebar-active-border);
   --color-sidebar-active-text: var(--color-brand-contrast);
+  --color-sidebar-accent: color-mix(in oklch, var(--color-brand) 46%, var(--trada-ref-white));
   --color-text: var(--trada-ref-ink-900);
   --color-text-primary: var(--color-text);
   --color-heading: var(--color-text);
@@ -247,6 +249,7 @@
   --color-sidebar-text: var(--trada-ref-dark-text);
   --color-sidebar-muted: var(--trada-ref-dark-text-muted);
   --color-sidebar-active-text: var(--trada-ref-dark-text);
+  --color-sidebar-accent: var(--color-brand-strong);
   --color-sidebar-hover: var(--trada-ref-dark-sidebar-hover);
   --color-sidebar-active-bg: var(--trada-ref-dark-sidebar-active-bg);
   --color-ok: var(--trada-ref-dark-ok);

@@ -27,25 +27,6 @@ button {
   box-shadow: var(--shadow-panel);
 }
 
-.brand-block {
-  display: grid;
-  gap: 2px;
-}
-
-.brand-block strong {
-  font-size: 18px;
-}
-
-.brand-block span {
-  font-size: 12px;
-  color: var(--color-sidebar-muted);
-}
-
-.nav-list {
-  display: grid;
-  gap: 6px;
-}
-
 .mobile-menu__item:disabled {
   cursor: not-allowed;
   filter: grayscale(1);

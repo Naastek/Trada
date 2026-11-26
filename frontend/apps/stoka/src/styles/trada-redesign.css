@@ -27,15 +27,8 @@
   letter-spacing: 0;
 }
 
-.brand-block span,
-.nav-group-title {
+.brand-block span {
   color: var(--color-sidebar-muted);
-}
-
-.nav-group-title {
-  font-size: 12px;
-  letter-spacing: 0;
-  text-transform: none;
 }
 
 .stat-grid,

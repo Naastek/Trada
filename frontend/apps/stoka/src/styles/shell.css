@@ -1,39 +1,8 @@
-/* Stoka navigation groups and workspace chrome. */
-.app-shell--sidebar-collapsed .nav-group-title {
-  display: none;
-}
-
-.app-shell--sidebar-collapsed .nav-list {
-  padding-right: 0;
-}
-
+/* Stoka workspace chrome. */
 .stoka-common-data-notices:not(:empty) {
   display: grid;
   gap: var(--panel-gap);
   margin-inline: var(--page-padding-x);
-}
-
-.nav-group {
-  display: grid;
-  gap: 6px;
-}
-
-.nav-group + .nav-group {
-  padding-top: 10px;
-  border-top: 1px solid color-mix(in srgb, var(--color-sidebar-text) 10%, transparent);
-}
-
-.nav-group-title {
-  padding: 0 10px;
-  color: var(--color-sidebar-muted);
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0;
-}
-
-.nav-group-items {
-  display: grid;
-  gap: 5px;
 }
 
 @media (min-width: 1024px) {

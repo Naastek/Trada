@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Package } from 'lucide-react'
 import { ScrollArea } from '../../src/scrollArea'
-import { AppShell } from '../../src/shell'
+import { AppShell, SidebarNavGroup } from '../../src/shell'
 import { SidebarUserMenu } from '../../src/userMenu'
 import { Button, ButtonLink } from '../../src/controls'
 import { Page } from '../../src/surfaces'
@@ -27,9 +27,9 @@ function Fixture() {
     const buttons = items()
     if (app === 'label') return <nav className="nav-list">{buttons[0]}</nav>
     let children = buttons
-    if (app === 'stoka') return <nav className="nav-list"><section className="nav-group"><div className="nav-group-title">数据录入</div><div className="nav-group-items">{buttons.map((button, i) => <div key={i} className={i === 2 ? 'nav-item-with-badges' : undefined}>{button}{i === 2 ? <small>示例预警</small> : null}</div>)}</div></section></nav>
-    if (app === 'expenses') children = [<div className="nav-group" key="group"><span className="nav-group__label">工作台</span>{buttons}</div>]
-    if (app === 'richer') children = [<section className="richer-nav-group" key="group"><span className="richer-nav-group__label">工作台</span>{buttons}</section>]
+    if (app === 'stoka') return <nav className="nav-list"><SidebarNavGroup label="数据录入">{buttons.map((button, i) => <div key={i} className={i === 2 ? 'nav-item-with-badges' : undefined}>{button}{i === 2 ? <small>示例预警</small> : null}</div>)}</SidebarNavGroup></nav>
+    if (app === 'expenses') children = [<SidebarNavGroup key="group" label="工作台">{buttons}</SidebarNavGroup>]
+    if (app === 'richer') children = [<SidebarNavGroup key="group" label="工作台">{buttons}</SidebarNavGroup>]
     const className = app === 'folio' ? 'folio-nav' : app === 'platform' ? 'nav-list passauth-sidebar-nav' : 'nav-list'
     return <><nav className={className}>{children}</nav>{app === 'formdesk' ? <nav className="nav-list sidebar-account-nav"><button className="nav-item" type="button"><Package size={17} /><span>账号</span></button></nav> : null}</>
   }

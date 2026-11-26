@@ -12,7 +12,7 @@ const initialDom = new JSDOM('<!doctype html>')
 globalThis.window = initialDom.window
 globalThis.document = initialDom.window.document
 const { createRoot } = await import('react-dom/client')
-const { AppShell, MobileMenuLogoutAction, SidebarFolioGroup, SidebarReleaseVersion } = await tsImport('../src/shell.tsx', import.meta.url)
+const { AppShell, MobileMenuLogoutAction, SidebarFolioGroup, SidebarNavGroup, SidebarReleaseVersion } = await tsImport('../src/shell.tsx', import.meta.url)
 const h = React.createElement
 
 async function withDom(run) {
@@ -143,10 +143,15 @@ test('shared shell owns the app sub-version above the desktop software switch', 
   assert.ok(version.bottom?.includes('100%')); assert.ok(version['font-size']); assert.ok(cluster['margin-top']); assert.equal(version.opacity, undefined); assert.equal(cluster.gap, undefined)
 })
 
-test('shared shell owns the default desktop brand row and collapsed alignment', () => {
+test('shared shell owns the default desktop brand row, C brand bar divider, and collapsed alignment', () => {
   const top = rule(shellCss, '.sidebar-top'), collapsed = rule(shellCss, '.app-shell--sidebar-collapsed .sidebar-top')
+  const brandBar = rule(shellCss, '.sidebar-top::after'), collapsedBrandBar = rule(shellCss, '.app-shell--sidebar-collapsed .sidebar-top::after')
+  assert.equal(top.position, 'relative')
   assert.equal(top.display, 'grid'); assert.ok(top['grid-template-columns']); assert.equal(top['align-items'], 'center')
+  assert.equal(top['padding-bottom'], '14px'); assert.ok(top['border-bottom'])
+  assert.equal(brandBar.width, '28px'); assert.equal(brandBar.height, '2px'); assert.equal(brandBar.background, 'var(--color-sidebar-active-bar)')
   assert.equal(collapsed['grid-template-columns'], '1fr'); assert.equal(collapsed['justify-items'], 'center')
+  assert.equal(collapsedBrandBar.width, '20px')
   for (const name of ['brand-block', 'sidebar-user-menu__identity', 'sidebar-user-menu__chevron']) assert.equal(rule(shellCss, `.app-shell--sidebar-collapsed .${name}`).display, 'none')
 })
 
@@ -260,9 +265,18 @@ test('mobile header uses an opaque surface with a fixed safe-area backdrop to pr
   assert.match(backdropRule.body, /pointer-events:\s*none\s*;/)
 })
 
-test('SidebarFolioGroup frames Folio links with a rounded legend border and hides group labels when collapsed', async () => {
+test('SidebarNavGroup renders B tray card groups, SidebarFolioGroup frames Folio links, and both hide labels when collapsed', async () => {
   await withDom(async render => {
-    await render(h(SidebarFolioGroup, { label: 'Folio' }, h('button', { type: 'button', className: 'nav-item' }, '产品')))
+    await render(h(React.Fragment, null,
+      h(SidebarNavGroup, { label: '工作台' }, h('button', { type: 'button', className: 'nav-item' }, '全盘透视')),
+      h(SidebarFolioGroup, { label: 'Folio' }, h('button', { type: 'button', className: 'nav-item' }, '产品')),
+    ))
+    const section = document.querySelector('section.sidebar-nav-group')
+    assert.ok(section, 'SidebarNavGroup must render a section landmark')
+    assert.equal(section.getAttribute('aria-label'), '工作台')
+    assert.equal(section.querySelector('.sidebar-nav-group__label')?.textContent, '工作台')
+    assert.equal(section.querySelector('.sidebar-nav-group__items button')?.textContent, '全盘透视')
+
     const fieldset = document.querySelector('fieldset.sidebar-folio-group')
     assert.ok(fieldset, 'SidebarFolioGroup must render a fieldset for a clean legend border break')
     assert.equal(fieldset.getAttribute('aria-label'), 'Folio')
@@ -271,16 +285,21 @@ test('SidebarFolioGroup frames Folio links with a rounded legend border and hide
     assert.equal(fieldset.querySelector('.sidebar-folio-group__items button')?.textContent, '产品')
   })
 
+  const navGroupRule = rule(shellCss, '.sidebar-nav-group')
+  assert.equal(navGroupRule['border-radius'], 'var(--radius)')
+  assert.ok(navGroupRule.background?.includes('color-mix'))
+  const navGroupLabelRule = rule(shellCss, '.sidebar-nav-group__label')
+  assert.equal(navGroupLabelRule.color, 'var(--color-sidebar-accent)')
+
   const groupRule = rule(shellCss, '.sidebar-folio-group')
   assert.equal(groupRule['border-radius'], 'var(--radius)')
+  assert.equal(groupRule.background, 'transparent')
   const legendRule = rule(shellCss, '.sidebar-folio-group__legend')
   assert.equal(legendRule.padding, '0 8px')
+  assert.equal(legendRule.color, 'var(--color-sidebar-accent)')
   for (const selector of [
     '.app-shell--sidebar-collapsed .sidebar-folio-group__legend',
-    '.app-shell--sidebar-collapsed .nav-group-label',
-    '.app-shell--sidebar-collapsed .nav-group-title',
-    '.app-shell--sidebar-collapsed .nav-group__label',
-    '.app-shell--sidebar-collapsed .richer-nav-group__label',
+    '.app-shell--sidebar-collapsed .sidebar-nav-group__label',
   ]) {
     assert.equal(rule(shellCss, selector).display, 'none')
   }

@@ -255,10 +255,10 @@ describe('Richer management accounting workspace', () => {
       '权限与审计', '系统设置',
     ])
     const insightGroup = within(navigation).getByRole('region', { name: '经营与财务' })
-    expect(insightGroup).toHaveClass('richer-nav-group')
+    expect(insightGroup).toHaveClass('sidebar-nav-group')
     expect(within(insightGroup).getAllByRole('button').map((button) => button.textContent)).toEqual(['经营透视', '收付款提醒'])
     const contractGroup = within(navigation).getByRole('region', { name: '合同与业务' })
-    expect(contractGroup).toHaveClass('richer-nav-group')
+    expect(contractGroup).toHaveClass('sidebar-nav-group')
     expect(within(contractGroup).getAllByRole('button').map((button) => button.textContent)).toEqual(['合同录入', '合同归组', '合同管理'])
     expect(within(within(navigation).getByRole('group', { name: 'Folio' })).getAllByRole('button').map((button) => button.textContent)).toEqual(['往来集团', '往来主体', '我方主体', '产品', '合同'])
     expect(within(within(navigation).getByRole('region', { name: '系统管理' })).getAllByRole('button').map((button) => button.textContent)).toEqual(['权限与审计', '系统设置'])

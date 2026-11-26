@@ -214,12 +214,6 @@ button {
   font-size: 13px;
 }
 
-.nav-list {
-  width: 100%;
-  display: grid;
-  gap: 6px;
-}
-
 .sidebar-main-nav {
   align-content: start;
 }
@@ -227,25 +221,6 @@ button {
 .sidebar-account-nav {
   padding-top: 12px;
   border-top: 1px solid color-mix(in srgb, var(--color-sidebar-text) 13%, transparent);
-}
-
-.nav-separator {
-  height: 1px;
-  margin: 8px 0;
-  background: color-mix(in srgb, var(--color-sidebar-text) 13%, transparent);
-}
-
-.nav-group-label {
-  padding: 6px 10px 2px;
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  color: color-mix(in srgb, var(--color-sidebar-text) 56%, transparent);
-  user-select: none;
-}
-
-.app-shell--sidebar-collapsed .nav-group-label {
-  display: none;
 }
 
 .workspace--draft {
