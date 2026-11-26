@@ -27,14 +27,16 @@
       "seal"
     ],
     "frontend/integrations/logisticsDocumentPreview/": [
-      "formdesk"
+      "formdesk",
+      "pacta"
     ],
     "packages/trada-core-db/": [
       "folio",
       "formdesk",
       "richer",
       "stoka",
-      "seal"
+      "seal",
+      "pacta"
     ],
     "packages/document-text/": [
       "expenses",
@@ -46,10 +48,12 @@
       "expenses"
     ],
     "packages/formdesk-domain/": [
-      "formdesk"
+      "formdesk",
+      "pacta"
     ],
     "packages/logistics-pdf-renderer/": [
-      "formdesk"
+      "formdesk",
+      "pacta"
     ],
     "backend/integrations/feishu-ingress/": [
       "passauth"

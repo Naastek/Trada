@@ -1,0 +1,589 @@
+import { createHash, randomUUID } from 'node:crypto'
+import { mkdir, writeFile } from 'node:fs/promises'
+import path from 'node:path'
+import express from 'express'
+import { getTradaApp } from '@trada/shared/appManifest'
+import { resolveDocument } from '@trada/formdesk-domain/documentResolver'
+import { draftRequiresContract } from '@trada/formdesk-domain/draftModel'
+import { applyAutomaticSigningLayers } from '@trada/formdesk-domain/signingLayers'
+import type {
+  DraftFormValues,
+  ExportDocumentSide,
+  ResolvedDocumentDraft,
+  SignatureLayerState,
+  SigningPresetRecord,
+} from '@trada/formdesk-domain/types'
+import { renderDocumentPdf } from '@trada/logistics-pdf-renderer'
+import {
+  requireActor,
+  requireAdmin,
+  resolvePassAuthIdentity,
+  type AuthenticatedRequest,
+  type PactaAuthOptions,
+} from './auth.js'
+import { HttpError } from './httpError.js'
+import type { PactaStore } from './pactaStore.js'
+
+const appDefinition = getTradaApp('pacta')
+
+export interface CreatePactaAppOptions extends PactaAuthOptions {
+  storageDir?: string
+  renderPdf?: (resolved: ResolvedDocumentDraft, side: ExportDocumentSide) => Promise<Buffer>
+}
+
+function hydrateSignatureLayersForPdf(
+  layers: SignatureLayerState,
+  presets: SigningPresetRecord[],
+): SignatureLayerState {
+  const presetById = new Map(presets.map((preset) => [preset.id, preset]))
+  const extractPresetIdFromUrl = (url: string): string => {
+    const match = /\/signing-(?:presets|assets)\/([^/?#]+)\/image(?:\?|$)/.exec(url)
+    return match ? decodeURIComponent(match[1]!) : ''
+  }
+  const hydrateList = (list: SignatureLayerState['pickup']) =>
+    list.map((layer) => {
+      if (layer.imageUrl.startsWith('data:')) return layer
+      const resolvedPresetId = layer.presetId || extractPresetIdFromUrl(layer.imageUrl)
+      if (!resolvedPresetId) return layer
+      const preset = presetById.get(resolvedPresetId)
+      if (!preset || !preset.imageData.startsWith('data:')) return layer
+      return { ...layer, presetId: resolvedPresetId, imageUrl: preset.imageData }
+    })
+
+  return {
+    pickup: hydrateList(layers.pickup ?? []),
+    delivery: hydrateList(layers.delivery ?? []),
+  }
+}
+
+function sanitizeFileSegment(value: string): string {
+  return value.replace(/[\\/:*?"<>|\r\n]+/g, '-').trim().slice(0, 64)
+}
+
+function buildExportFilename(
+  side: ExportDocumentSide,
+  draft: DraftFormValues,
+  resolved: ResolvedDocumentDraft,
+  deliveryIndex: number | null,
+): string {
+  const sideLabel = side === 'pickup' ? '提货委托书' : '送货单'
+  const datePart = (side === 'pickup' ? draft.pickupDate || draft.fillDate : draft.shippingDate || draft.arrivalDate) || new Date().toISOString().slice(0, 10)
+  const party =
+    side === 'pickup'
+      ? resolved.pickupDocument.upstreamCompanyName
+      : resolved.deliveryDocument.customerName
+  const suffix = side === 'delivery' && deliveryIndex !== null && resolved.deliveryDocuments.length > 1 ? `-第${deliveryIndex + 1}车` : ''
+  const parts = [sideLabel, sanitizeFileSegment(party), sanitizeFileSegment(datePart)].filter((s) => s && s !== '/')
+  return `${parts.join('_')}${suffix}.pdf`
+}
+
+function contentDispositionHeader(filename: string): string {
+  const asciiFallback = filename.replace(/[^\x20-\x7E]/g, '_')
+  return `attachment; filename="${asciiFallback}"; filename*=UTF-8''${encodeURIComponent(filename)}`
+}
+
+export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions = {}) {
+  const app = express()
+  const renderPdf = options.renderPdf ?? renderDocumentPdf
+
+  app.disable('x-powered-by')
+  app.use((_request, response, next) => {
+    response.setHeader('X-Content-Type-Options', 'nosniff')
+    next()
+  })
+
+  app.get('/api/health', (_request, response) => {
+    response.json({
+      status: 'ok',
+      app: appDefinition.key,
+      label: appDefinition.label,
+      chineseName: appDefinition.chineseName,
+      runtimeEnabled: appDefinition.runtimeEnabled,
+      storage: 'core-pg',
+    })
+  })
+
+  app.use('/api', express.json({ limit: '8mb' }))
+
+  app.use('/api', async (request, _response, next) => {
+    try {
+      const identity = await resolvePassAuthIdentity(request, options)
+      ;(request as AuthenticatedRequest).actor = await store.getOrInitActorProfile(identity)
+      next()
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  // --- Bootstrap & Master Catalog ---
+  app.get('/api/bootstrap', async (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      const [catalog, preferences, pending, signingPresets] = await Promise.all([
+        store.loadCatalog(actor),
+        store.getPreferences(actor),
+        store.listPendingAttributions(actor),
+        store.listSigningPresetsForActor(actor, { includeImageData: false }),
+      ])
+      response.json({
+        actor,
+        catalog,
+        preferences: preferences.profile,
+        personalSignatures: preferences.signatures,
+        signingPresets,
+        pendingAttributionCount: pending.length,
+      })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  // --- Signing asset image proxy (stamps + personal signature from folio.signing_assets) ---
+  app.get('/api/signing-assets/:id/image', async (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      const img = await store.getSigningAssetImage(actor, String(request.params.id))
+      response.setHeader('Content-Type', img.mimeType)
+      response.setHeader('ETag', `"${img.etag}"`)
+      response.setHeader('Cache-Control', 'private, max-age=300')
+      response.send(img.bytes)
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  // --- Page 1: 合同与订单 ---
+  app.get('/api/contracts', async (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      const kindRaw = typeof request.query.kind === 'string' ? request.query.kind : 'all'
+      const contractKind = kindRaw === 'sale' || kindRaw === 'purchase' ? kindRaw : 'all'
+      const statusRaw = typeof request.query.status === 'string' ? request.query.status : 'active'
+      const status = statusRaw === 'archived' ? 'archived' : 'active'
+      const query = typeof request.query.query === 'string' ? request.query.query : undefined
+      const contracts = await store.listContracts(actor, { contractKind, status, query })
+      response.json({ contracts })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.get('/api/contracts/:id', async (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      const contract = await store.getContractDetail(actor, String(request.params.id))
+      response.json({ contract })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.post('/api/contracts/split-preview', async (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      const body = request.body as {
+        primaryContractId?: string
+        productId?: string
+        requestedBoxQty?: number
+        unitWeightKg?: number | null
+      }
+      if (!body?.primaryContractId || !body?.productId || !Number.isInteger(body.requestedBoxQty) || Number(body.requestedBoxQty) <= 0) {
+        throw new HttpError(400, '请提供有效的合同、产品和正整数箱数')
+      }
+      const preview = await store.previewSplit(actor, {
+        primaryContractId: body.primaryContractId,
+        productId: body.productId,
+        requestedBoxQty: Number(body.requestedBoxQty),
+        unitWeightKg: body.unitWeightKg ?? null,
+      })
+      response.json({ preview })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.post('/api/orders', async (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      const body = request.body as Parameters<PactaStore['createOrder']>[1]
+      if (!body || !Array.isArray(body.lines) || body.lines.length === 0) {
+        throw new HttpError(400, '订单至少需要一条产品明细')
+      }
+      const result = await store.createOrder(actor, body)
+      response.status(201).json(result)
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.post('/api/batches/:id/cancel', async (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      const reason = typeof request.body?.reason === 'string' ? request.body.reason : undefined
+      const batch = await store.cancelBatch(actor, String(request.params.id), reason)
+      response.json({ batch })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  // --- Page 2: 提货与运输（制单导出 & 实收回填） ---
+  app.get('/api/dispatches', async (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      const stageRaw = typeof request.query.stage === 'string' ? request.query.stage : 'all'
+      const stage =
+        stageRaw === 'pending_pickup' || stageRaw === 'in_transit' || stageRaw === 'received'
+          ? stageRaw
+          : 'all'
+      const query = typeof request.query.query === 'string' ? request.query.query : undefined
+      const batches = await store.listDispatchBatches(actor, { stage, query })
+      response.json({ batches })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.get('/api/dispatches/:id', async (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      const batch = await store.getDispatchBatch(actor, String(request.params.id))
+      response.json({ batch })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.post('/api/dispatches/:id/assign', async (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      const batch = await store.assignDispatch(actor, String(request.params.id), request.body)
+      response.json({ batch })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.post('/api/dispatches/document/resolve', async (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      const body = request.body as { draft?: DraftFormValues; signatureLayers?: SignatureLayerState }
+      if (!body?.draft) throw new HttpError(400, '缺少制单草稿数据')
+      const bootstrap = await store.buildDocumentBootstrap(actor, { includeImageData: false })
+      const resolved = resolveDocument(
+        bootstrap,
+        body.draft,
+        applyAutomaticSigningLayers(bootstrap, body.draft, body.signatureLayers),
+      )
+      response.json(resolved)
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.post('/api/dispatches/document/export-pdf/:side', async (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      const sideParam = String(request.params.side)
+      if (sideParam !== 'pickup' && sideParam !== 'delivery') {
+        throw new HttpError(400, '单据类型必须是 pickup 或 delivery')
+      }
+      const side: ExportDocumentSide = sideParam
+      const body = request.body as {
+        dispatchBatchId?: string
+        vehicleGroupId?: string | null
+        draft?: DraftFormValues
+        signatureLayers?: SignatureLayerState
+        deliveryIndex?: number
+      }
+      if (!body?.draft) throw new HttpError(400, '缺少制单草稿数据')
+
+      const bootstrap = await store.buildDocumentBootstrap(actor, { includeImageData: true })
+      if (
+        draftRequiresContract(body.draft, bootstrap.masterData.products) &&
+        !body.draft.upstreamContractNumber?.trim() &&
+        !body.draft.downstreamContractNumber?.trim()
+      ) {
+        throw new HttpError(400, '该产品制单时必须填写合同编号')
+      }
+
+      const layers = hydrateSignatureLayersForPdf(
+        applyAutomaticSigningLayers(bootstrap, body.draft, body.signatureLayers),
+        bootstrap.signingPresets,
+      )
+      const resolved = resolveDocument(bootstrap, body.draft, layers)
+
+      const deliveryIndex =
+        side === 'delivery' && typeof body.deliveryIndex === 'number' && Number.isInteger(body.deliveryIndex)
+          ? body.deliveryIndex
+          : null
+      const selectedDelivery =
+        side === 'delivery' && deliveryIndex !== null
+          ? resolved.deliveryDocuments[deliveryIndex]
+          : resolved.deliveryDocument
+      if (side === 'delivery' && deliveryIndex !== null && !selectedDelivery) {
+        throw new HttpError(400, '送货单车辆序号超出范围')
+      }
+
+      const renderInput: ResolvedDocumentDraft =
+        side === 'delivery' && selectedDelivery
+          ? { ...resolved, deliveryDocument: selectedDelivery }
+          : resolved
+
+      const pdfBuffer = await renderPdf(renderInput, side)
+      const sha256 = createHash('sha256').update(pdfBuffer).digest('hex')
+      const filename = buildExportFilename(side, body.draft, renderInput, deliveryIndex)
+      const exportId = randomUUID()
+      let storageKey: string | null = null
+
+      if (options.storageDir) {
+        const subDir = path.join(options.storageDir, 'exports')
+        await mkdir(subDir, { recursive: true })
+        storageKey = `exports/${exportId}-${side}.pdf`
+        await writeFile(path.join(options.storageDir, storageKey), pdfBuffer)
+      }
+
+      if (body.dispatchBatchId) {
+        await store.getDispatchBatch(actor, body.dispatchBatchId)
+        await store.attachExportedDocument(actor, {
+          dispatchBatchId: body.dispatchBatchId,
+          vehicleGroupId: body.vehicleGroupId ?? null,
+          side,
+          exportId,
+          fileName: filename,
+          sha256,
+          storageKey,
+          snapshotJson: {
+            side,
+            deliveryIndex,
+            upstreamContractNumber: body.draft.upstreamContractNumber,
+            downstreamContractNumber: body.draft.downstreamContractNumber,
+          },
+        })
+      }
+
+      response.setHeader('Content-Type', 'application/pdf')
+      response.setHeader('Content-Disposition', contentDispositionHeader(filename))
+      response.setHeader('X-Pacta-Export-Id', exportId)
+      response.send(pdfBuffer)
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.post('/api/fulfillment-lines/:lineId/receipt', async (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      const body = request.body as {
+        receivedBoxQty?: number
+        receivedQtyTon?: number | null
+        actualReceivedDate?: string | null
+        varianceReason?: string | null
+        varianceDisposition?: 'keep_open' | 'close_as_fulfilled'
+        allocationReceivedOverrides?: Array<{
+          allocationId: string
+          receivedBoxQty: number
+          varianceDisposition?: 'keep_open' | 'close_as_fulfilled'
+        }>
+      }
+      if (!Number.isInteger(body?.receivedBoxQty) || Number(body.receivedBoxQty) < 0) {
+        throw new HttpError(400, '实收箱数必须是非负整数')
+      }
+      const outcome = await store.recordReceipt(actor, String(request.params.lineId), {
+        receivedBoxQty: Number(body.receivedBoxQty),
+        receivedQtyTon: body.receivedQtyTon ?? null,
+        actualReceivedDate: body.actualReceivedDate ?? null,
+        varianceReason: body.varianceReason ?? null,
+        varianceDisposition: body.varianceDisposition ?? 'keep_open',
+        allocationReceivedOverrides: body.allocationReceivedOverrides,
+      })
+      response.json(outcome)
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  // --- Page 3: 待归属单据 ---
+  app.get('/api/pending-attributions', async (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      const items = await store.listPendingAttributions(actor)
+      response.json({ items })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.post('/api/pending-attributions/:batchId/confirm', async (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      const batch = await store.confirmAttribution(actor, String(request.params.batchId), request.body)
+      response.json({ batch })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  // --- Preferences (All Users) ---
+  app.get('/api/preferences', async (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      response.json(await store.getPreferences(actor))
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.put('/api/preferences', async (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      const profile = await store.updatePreferences(actor, request.body ?? {})
+      response.json({ profile })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.post('/api/preferences/signature', async (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      const signature = await store.upsertPersonalSignature(actor, request.body ?? {})
+      response.status(201).json({ signature })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.delete('/api/preferences/signature/:id', async (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      await store.deletePersonalSignature(actor, String(request.params.id))
+      response.status(204).end()
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  // --- Admin Settings (Pacta 设置) ---
+  app.get('/api/admin/users', async (request, response, next) => {
+    try {
+      requireAdmin(request as AuthenticatedRequest)
+      const users = await store.listUsers()
+      response.json({ users })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.put('/api/admin/users/:authUserId', async (request, response, next) => {
+    try {
+      const actor = requireAdmin(request as AuthenticatedRequest)
+      const user = await store.upsertUserPermission(actor, String(request.params.authUserId), {
+        username: typeof request.body?.username === 'string' ? request.body.username : undefined,
+        displayName: typeof request.body?.displayName === 'string' ? request.body.displayName : undefined,
+        role: request.body?.role === 'admin' ? 'admin' : 'dispatcher',
+        customerGroupIds: Array.isArray(request.body?.customerGroupIds) ? request.body.customerGroupIds : [],
+      })
+      response.json({ user })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.get('/api/admin/stamps', async (request, response, next) => {
+    try {
+      requireAdmin(request as AuthenticatedRequest)
+      const stamps = await store.listCompanyStamps()
+      response.json({ stamps })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.post('/api/admin/stamps', async (request, response, next) => {
+    try {
+      const actor = requireAdmin(request as AuthenticatedRequest)
+      const stamp = await store.createCompanyStamp(actor, request.body ?? {})
+      response.status(201).json({ stamp })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.patch('/api/admin/stamps/:id', async (request, response, next) => {
+    try {
+      const actor = requireAdmin(request as AuthenticatedRequest)
+      const stamp = await store.updateCompanyStamp(actor, String(request.params.id), request.body ?? {})
+      response.json({ stamp })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.delete('/api/admin/stamps/:id', async (request, response, next) => {
+    try {
+      const actor = requireAdmin(request as AuthenticatedRequest)
+      await store.deleteCompanyStamp(actor, String(request.params.id))
+      response.status(204).end()
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.get('/api/admin/rules', async (request, response, next) => {
+    try {
+      requireAdmin(request as AuthenticatedRequest)
+      const rules = await store.getRulesConfig()
+      response.json({ rules })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.put('/api/admin/rules', async (request, response, next) => {
+    try {
+      const actor = requireAdmin(request as AuthenticatedRequest)
+      const rules = await store.updateRulesConfig(actor, request.body ?? {})
+      response.json({ rules })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.get('/api/admin/sync-status', async (request, response, next) => {
+    try {
+      requireAdmin(request as AuthenticatedRequest)
+      const [status, auditLogs] = await Promise.all([store.getSyncStatus(), store.listAuditLogs(50)])
+      response.json({ status, auditLogs })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.post('/api/admin/sync-rematch', async (request, response, next) => {
+    try {
+      const actor = requireAdmin(request as AuthenticatedRequest)
+      const result = await store.rematchAllPending(actor)
+      response.json(result)
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  app.use((error: unknown, _request: express.Request, response: express.Response, _next: express.NextFunction) => {
+    if (error instanceof HttpError) {
+      response.status(error.status).json({ error: error.message })
+      return
+    }
+    const message = error instanceof Error ? error.message : '服务处理失败'
+    if (/必须是正整数|必须是非负整数|至少需要|不存在|不能排车/.test(message)) {
+      response.status(400).json({ error: message })
+      return
+    }
+    console.error('[pacta-api]', error)
+    response.status(500).json({ error: '服务暂时不可用，请稍后重试' })
+  })
+
+  return app
+}

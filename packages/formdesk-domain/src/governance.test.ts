@@ -14,12 +14,16 @@ const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '
 const repoRoot = path.resolve(packageRoot, '../..')
 const allowedConsumerManifests = new Set([
   'backend/apps/formdesk/package.json',
+  'backend/apps/pacta/package.json',
   'frontend/apps/formdesk/package.json',
+  'frontend/apps/pacta/package.json',
   'packages/logistics-pdf-renderer/package.json',
 ])
 const allowedConsumerSourceRoots = [
   'backend/apps/formdesk/',
+  'backend/apps/pacta/',
   'frontend/apps/formdesk/',
+  'frontend/apps/pacta/',
   'frontend/integrations/logisticsDocumentPreview/',
   'packages/formdesk-domain/',
   'packages/logistics-pdf-renderer/',

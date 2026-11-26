@@ -1,0 +1,531 @@
+import { newDb } from 'pg-mem'
+import request from 'supertest'
+import { describe, expect, it } from 'vitest'
+import {
+  createFolioContract,
+  getContractFulfillmentProgress,
+  syncFormDeskExportToPacta,
+} from '@trada/core-db'
+import type { Pool } from 'pg'
+import { createPactaApp } from './createApp.js'
+import { PactaStore } from './pactaStore.js'
+
+const TINY_PNG_DATA_URL =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO7Z0s0AAAAASUVORK5CYII='
+
+async function createTestFixture() {
+  const db = newDb()
+  const { Pool: MemPool } = db.adapters.createPg()
+  const pool = new MemPool() as unknown as Pool
+  const store = new PactaStore(pool)
+  await store.init()
+
+  await pool.query(`
+    INSERT INTO folio.records (id, kind, code, fields) VALUES
+      ('grp-zx', 'groups', 'FG-000001', '{"集团名称":"正新集团","往来角色":["客户"]}'::jsonb),
+      ('grp-other', 'groups', 'FG-000002', '{"集团名称":"其他集团","往来角色":["客户"]}'::jsonb),
+      ('own-hw', 'entities', 'FE-000001', '{"全名":"恒伟实创（上海）有限公司","简称":"恒伟实创","主体用途":["我方主体"]}'::jsonb),
+      ('sup-1', 'entities', 'FE-000002', '{"全名":"南侨食品集团股份有限公司","简称":"南侨食品","主体用途":["往来主体"],"往来角色":["供应商"]}'::jsonb),
+      ('cust-1', 'entities', 'FE-000003', '{"全名":"上海正新食品有限公司","简称":"上海正新","主体用途":["往来主体"],"往来角色":["客户"],"所属集团":["grp-zx"]}'::jsonb),
+      ('cust-2', 'entities', 'FE-000004', '{"全名":"其他食品有限公司","简称":"其他食品","主体用途":["往来主体"],"往来角色":["客户"],"所属集团":["grp-other"]}'::jsonb),
+      ('prod-16', 'products', 'FP-000001', '{"产品名称":"紫维艺起酥油","产品全名":"紫维艺起酥油 16KG/箱","规格名称":"16 kg/箱","包装单位":"箱","每包装净含量":16,"计量单位":"kg","每包装净重":16,"净重单位":"kg"}'::jsonb),
+      ('prod-20', 'products', 'FP-000002', '{"产品名称":"红维郁起酥油","产品全名":"红维郁起酥油 20KG/箱","规格名称":"20 kg/箱","包装单位":"箱","每包装净含量":20,"计量单位":"kg","每包装净重":20,"净重单位":"kg"}'::jsonb),
+      ('wh-sh', 'locations', 'FL-000001', '{"仓库名称":"星双耀上海大仓","所在地区":"上海"}'::jsonb),
+      ('wh-dc', 'locations', 'FL-000002', '{"仓库名称":"正新昆山DC仓","所在地区":"江苏昆山","收货人":"张收货","收货电话":"13800138000","详细地址":"昆山开发区100号"}'::jsonb)
+  `)
+
+  const saleOld = await createFolioContract(pool, {
+    title: '正新旧销售合同',
+    originalContractNumber: 'XS-2026-01',
+    contractKind: 'sale',
+    documentNature: 'formal',
+    ownEntityIds: ['own-hw'],
+    counterpartyEntityIds: ['cust-1'],
+    customerGroupId: 'grp-zx',
+    productIds: ['prod-16'],
+    productQuotas: [{ productId: 'prod-16', agreedQuantity: 500, agreedUnit: '箱' }],
+    effectiveDate: '2026-05-01',
+    expiryDate: '2026-07-31',
+    currency: 'CNY',
+    totalAmount: 96000,
+    actorAuthUserId: 'admin-1',
+  })
+
+  const saleNew = await createFolioContract(pool, {
+    title: '正新续签销售合同',
+    originalContractNumber: 'XS-2026-02',
+    contractKind: 'sale',
+    documentNature: 'formal',
+    ownEntityIds: ['own-hw'],
+    counterpartyEntityIds: ['cust-1'],
+    customerGroupId: 'grp-zx',
+    productIds: ['prod-16'],
+    productQuotas: [{ productId: 'prod-16', agreedQuantity: 1000, agreedUnit: '箱' }],
+    effectiveDate: '2026-06-01',
+    expiryDate: '2026-09-30',
+    currency: 'CNY',
+    totalAmount: 192000,
+    actorAuthUserId: 'admin-1',
+  })
+
+  const otherGroupSale = await createFolioContract(pool, {
+    title: '其他集团销售合同',
+    originalContractNumber: 'XS-OTHER-01',
+    contractKind: 'sale',
+    documentNature: 'formal',
+    ownEntityIds: ['own-hw'],
+    counterpartyEntityIds: ['cust-2'],
+    customerGroupId: 'grp-other',
+    productIds: ['prod-20'],
+    productQuotas: [{ productId: 'prod-20', agreedQuantity: 300, agreedUnit: '箱' }],
+    effectiveDate: '2026-05-01',
+    currency: 'CNY',
+    totalAmount: 88888,
+    actorAuthUserId: 'admin-1',
+  })
+
+  const purchaseContract = await createFolioContract(pool, {
+    title: '南侨上游采购合同',
+    originalContractNumber: 'CG-2026-01',
+    contractKind: 'purchase',
+    documentNature: 'formal',
+    ownEntityIds: ['own-hw'],
+    counterpartyEntityIds: ['sup-1'],
+    customerGroupId: 'grp-zx',
+    productIds: ['prod-16'],
+    productQuotas: [{ productId: 'prod-16', agreedQuantity: 2000, agreedUnit: '箱' }],
+    effectiveDate: '2026-05-01',
+    currency: 'CNY',
+    totalAmount: 300000,
+    actorAuthUserId: 'admin-1',
+  })
+
+  const renderedCalls: Array<{ side: string; customerName: string; contractNumber: string }> = []
+  const fakeRenderPdf = async (resolved: Parameters<NonNullable<Parameters<typeof createPactaApp>[1]>['renderPdf'] & ((...args: never[]) => unknown)>[0], side: 'pickup' | 'delivery') => {
+    renderedCalls.push({
+      side,
+      customerName: resolved.deliveryDocument.customerName,
+      contractNumber: resolved.pickupDocument.contractNumber,
+    })
+    return Buffer.from(`%PDF-1.4\n%fake-${side}\n%%EOF`, 'utf8')
+  }
+
+  const adminApp = createPactaApp(store, {
+    authOverride: {
+      authUserId: 'admin-1',
+      username: 'admin',
+      displayName: '系统管理员',
+      isPlatformAdmin: true,
+      role: 'admin',
+    },
+    renderPdf: fakeRenderPdf,
+  })
+
+  const unauthApp = createPactaApp(store, {
+    platformAuthMode: 'required',
+    verifySessionIdentity: async () => {
+      throw Object.assign(new Error('unauthorized'), { status: 401 })
+    },
+    renderPdf: fakeRenderPdf,
+  })
+
+  return {
+    pool,
+    store,
+    adminApp,
+    unauthApp,
+    renderedCalls,
+    saleOld,
+    saleNew,
+    otherGroupSale,
+    purchaseContract,
+  }
+}
+
+describe('Pacta API end-to-end contract fulfillment lifecycle', () => {
+  it('enforces PassAuth session auth, admin RBAC, customer-group scoping, and zero price leakage', async () => {
+    const { store, adminApp, unauthApp, otherGroupSale } = await createTestFixture()
+
+    // Health endpoint stays public
+    const health = await request(unauthApp).get('/api/health').expect(200)
+    expect(health.body.app).toBe('pacta')
+    expect(health.body.chineseName).toBe('合同履约')
+
+    // Unauthenticated API access returns 401
+    await request(unauthApp).get('/api/contracts').expect(401)
+
+    // Assign dispatcher role scoped only to grp-zx
+    await request(adminApp)
+      .put('/api/admin/users/disp-1')
+      .send({
+        username: 'zhangsan',
+        displayName: '张三',
+        role: 'dispatcher',
+        customerGroupIds: ['grp-zx'],
+      })
+      .expect(200)
+
+    const dispatcherApp = createPactaApp(store, {
+      authOverride: {
+        authUserId: 'disp-1',
+        username: 'zhangsan',
+        displayName: '张三',
+        isPlatformAdmin: false,
+      },
+    })
+
+    // Dispatcher cannot access admin endpoints
+    await request(dispatcherApp).get('/api/admin/users').expect(403)
+    await request(dispatcherApp).put('/api/admin/rules').send({}).expect(403)
+
+    // Dispatcher only sees grp-zx contracts, NOT grp-other
+    const contractsRes = await request(dispatcherApp).get('/api/contracts?kind=sale').expect(200)
+    const ids = contractsRes.body.contracts.map((c: { contractId: string }) => c.contractId)
+    expect(ids).not.toContain(otherGroupSale.id)
+    expect(ids).toHaveLength(2)
+
+    // Direct IDOR attempt on other group's contract returns 403
+    await request(dispatcherApp).get(`/api/contracts/${otherGroupSale.id}`).expect(403)
+
+    // Zero price/amount/currency/profit leakage anywhere in response
+    const serialized = JSON.stringify(contractsRes.body)
+    expect(serialized).not.toContain('totalAmount')
+    expect(serialized).not.toContain('unitPrice')
+    expect(serialized).not.toContain('96000')
+    expect(serialized).not.toContain('192000')
+    expect(serialized).not.toContain('CNY')
+  })
+
+  it('completes Contract -> Cross-Contract Split Order -> Multi-Vehicle Dispatch -> PDF Export -> Receipt FIFO synced to Folio', async () => {
+    const { pool, adminApp, renderedCalls, saleOld, saleNew, purchaseContract } = await createTestFixture()
+
+    // 1. Preview cross-contract tail split: 700 boxes > 500 remaining on saleOld -> 500 (saleOld) + 200 (saleNew)
+    const splitRes = await request(adminApp)
+      .post('/api/contracts/split-preview')
+      .send({
+        primaryContractId: saleOld.id,
+        productId: 'prod-16',
+        requestedBoxQty: 700,
+      })
+      .expect(200)
+
+    expect(splitRes.body.preview.needsSplit).toBe(true)
+    expect(splitRes.body.preview.allocations).toHaveLength(2)
+    expect(splitRes.body.preview.allocations[0]).toMatchObject({
+      folioContractId: saleOld.id,
+      allocatedBoxQty: 500,
+      allocationMode: 'cross_contract_split',
+      splitSequence: 0,
+    })
+    expect(splitRes.body.preview.allocations[1]).toMatchObject({
+      folioContractId: saleNew.id,
+      allocatedBoxQty: 200,
+      allocationMode: 'cross_contract_split',
+      splitSequence: 1,
+    })
+
+    // 2. Create order with the cross-contract split + paired purchase contract
+    const createOrderRes = await request(adminApp)
+      .post('/api/orders')
+      .send({
+        businessType: 'normal_trade',
+        customerGroupId: 'grp-zx',
+        customerEntityId: 'cust-1',
+        receivingCompanyName: '正新昆山分公司',
+        upstreamEntityId: 'sup-1',
+        pickupServiceEntityId: 'own-hw',
+        deliveryServiceEntityId: 'own-hw',
+        shipFromWarehouseId: 'wh-sh',
+        shipToLocationId: 'wh-dc',
+        destinationCity: '江苏昆山',
+        receiverName: '张收货',
+        receiverPhone: '13800138000',
+        receiverAddress: '昆山开发区100号',
+        orderDate: '2026-06-10',
+        arrivalDate: '2026-06-13',
+        rawUpstreamContractNumber: 'CG-2026-01',
+        rawDownstreamContractNumber: 'XS-2026-01 / XS-2026-02',
+        lines: [
+          {
+            productId: 'prod-16',
+            orderedBoxQty: 700,
+            allocations: [
+              {
+                contractDirection: 'sale',
+                folioContractId: saleOld.id,
+                allocatedOrderedBoxQty: 500,
+                allocationMode: 'cross_contract_split',
+                splitSequence: 0,
+              },
+              {
+                contractDirection: 'sale',
+                folioContractId: saleNew.id,
+                allocatedOrderedBoxQty: 200,
+                allocationMode: 'cross_contract_split',
+                splitSequence: 1,
+              },
+              {
+                contractDirection: 'purchase',
+                folioContractId: purchaseContract.id,
+                allocatedOrderedBoxQty: 700,
+                allocationMode: 'single',
+                splitSequence: 0,
+              },
+            ],
+          },
+        ],
+      })
+      .expect(201)
+
+    const batchId: string = createOrderRes.body.dispatchBatchId
+    const lineId: string = createOrderRes.body.lineIds[0]
+
+    // Immediately reflected in Folio's contract fulfillment progress!
+    const oldProgAfterOrder = await getContractFulfillmentProgress(pool, saleOld.id)
+    expect(oldProgAfterOrder!.productProgress[0]!.orderedPendingPickupBoxQty).toBe(500)
+    expect(oldProgAfterOrder!.productProgress[0]!.remainingAvailableQty).toBe(0)
+
+    const newProgAfterOrder = await getContractFulfillmentProgress(pool, saleNew.id)
+    expect(newProgAfterOrder!.productProgress[0]!.orderedPendingPickupBoxQty).toBe(200)
+    expect(newProgAfterOrder!.productProgress[0]!.remainingAvailableQty).toBe(800)
+
+    // 3. Stage 2: Assign dispatch & vehicle (一单拆两车: 400 + 300)
+    const assignRes = await request(adminApp)
+      .post(`/api/dispatches/${batchId}/assign`)
+      .send({
+        fillDate: '2026-06-11',
+        pickupDate: '2026-06-11',
+        shippingDate: '2026-06-11',
+        arrivalDate: '2026-06-13',
+        shipFromWarehouseId: 'wh-sh',
+        shipToLocationId: 'wh-dc',
+        vehicles: [
+          {
+            vehicleKey: 'vehicle-1',
+            vehicleNumber: '沪A88888',
+            vehicleType: '9.6米冷藏',
+            driverName: '李师傅',
+            driverPhone: '13900001111',
+            driverIdCard: '310101199001011234',
+            lineUpdates: [],
+          },
+          {
+            vehicleKey: 'vehicle-2',
+            vehicleNumber: '沪B66666',
+            vehicleType: '6.8米冷藏',
+            driverName: '王师傅',
+            driverPhone: '13900002222',
+            driverIdCard: '310101199202025678',
+            externalSharedTonnage: 4.5,
+            externalTonnageNote: '拼表外客户4.5吨',
+            lineUpdates: [],
+          },
+        ],
+        lineSplits: [
+          {
+            sourceLineId: lineId,
+            splits: [
+              { vehicleIndex: 0, boxQty: 400, batchText: '20260601' },
+              { vehicleIndex: 1, boxQty: 300, batchText: '20260602' },
+            ],
+          },
+        ],
+      })
+      .expect(200)
+
+    expect(assignRes.body.batch.fulfillmentStatus).toBe('dispatched')
+    expect(assignRes.body.batch.vehicles).toHaveLength(2)
+    expect(assignRes.body.batch.lines).toHaveLength(2)
+    expect(assignRes.body.batch.shipFromWarehouseKind).toBe('xsy_port_warehouse')
+
+    // 4. Upload company shipping stamp & personal signature, resolve document & export real PDF
+    await request(adminApp)
+      .post('/api/admin/stamps')
+      .send({
+        name: '恒伟实创发运章',
+        entityId: 'own-hw',
+        imageData: TINY_PNG_DATA_URL,
+        documentSides: ['pickup', 'delivery'],
+        isDefault: true,
+      })
+      .expect(201)
+
+    await request(adminApp)
+      .post('/api/preferences/signature')
+      .send({
+        name: '管理员签名',
+        imageData: TINY_PNG_DATA_URL,
+      })
+      .expect(201)
+
+    const draft = {
+      serviceCompanyId: 'own-hw',
+      pickupServiceCompanyId: 'own-hw',
+      deliveryServiceCompanyId: 'own-hw',
+      pickupStampEnabled: true,
+      deliveryStampEnabled: true,
+      customerId: 'cust-1',
+      productId: 'prod-16',
+      upstreamCompanyName: '南侨食品',
+      pickupWarehouseName: '星双耀上海大仓',
+      originName: '上海',
+      destinationName: '江苏昆山',
+      receiverWarehouseName: '正新昆山DC仓',
+      receiverName: '张收货',
+      receiverPhone: '13800138000',
+      receiverAddress: '昆山开发区100号',
+      vehicleNumber: '沪A88888',
+      vehicleType: '9.6米冷藏',
+      driverName: '李师傅',
+      driverPhone: '13900001111',
+      driverIdCard: '310101199001011234',
+      pickupDate: '2026-06-11',
+      shippingDate: '2026-06-11',
+      arrivalDate: '2026-06-13',
+      fillDate: '2026-06-11',
+      pickupTonnage: '6.4',
+      deliveryTonnage: '6.4',
+      pickupQuantity: '400',
+      deliveryQuantity: '400',
+      shipmentQuantity: '400',
+      batch: '20260601',
+      upstreamContractNumber: 'CG-2026-01',
+      downstreamContractNumber: 'XS-2026-01 / XS-2026-02',
+      customerReceivingTime: '2026-06-13 09:00',
+      pickupNotes: '',
+      deliveryNotes: '',
+      lineItems: [
+        {
+          vehicleKey: 'vehicle-1',
+          productId: 'prod-16',
+          vehicleNumber: '沪A88888',
+          vehicleType: '9.6米冷藏',
+          driverName: '李师傅',
+          driverPhone: '13900001111',
+          driverIdCard: '310101199001011234',
+          pickupTonnage: '6.4',
+          deliveryTonnage: '6.4',
+          pickupQuantity: '400',
+          deliveryQuantity: '400',
+          shipmentQuantity: '400',
+          batch: '20260601',
+          pickupNotes: '',
+          deliveryNotes: '',
+        },
+      ],
+    }
+
+    const resolveRes = await request(adminApp)
+      .post('/api/dispatches/document/resolve')
+      .send({ draft })
+      .expect(200)
+    // Auto-mounted shipping stamp + personal signature on pickup sheet
+    expect(resolveRes.body.pickupDocument.signatureLayers.pickup.length).toBeGreaterThanOrEqual(2)
+    // Driver ID redacted on delivery sheet
+    expect(resolveRes.body.deliveryDocument.driverIdCard).toBe('/')
+
+    const exportRes = await request(adminApp)
+      .post('/api/dispatches/document/export-pdf/pickup')
+      .send({ dispatchBatchId: batchId, draft })
+      .expect(200)
+    expect(exportRes.headers['content-type']).toContain('application/pdf')
+    expect(renderedCalls).toHaveLength(1)
+
+    const batchAfterExport = await request(adminApp).get(`/api/dispatches/${batchId}`).expect(200)
+    expect(batchAfterExport.body.batch.documents).toHaveLength(1)
+    expect(batchAfterExport.body.batch.documents[0].side).toBe('pickup')
+
+    // 5. Stage 3: Record receipt on both lines (first full 400, second 299 with 1 box variance)
+    const [lineA, lineB] = assignRes.body.batch.lines as Array<{ id: string }>
+    await request(adminApp)
+      .post(`/api/fulfillment-lines/${lineA!.id}/receipt`)
+      .send({ receivedBoxQty: 400, actualReceivedDate: '2026-06-13' })
+      .expect(200)
+
+    const receiptB = await request(adminApp)
+      .post(`/api/fulfillment-lines/${lineB!.id}/receipt`)
+      .send({
+        receivedBoxQty: 299,
+        actualReceivedDate: '2026-06-13',
+        varianceReason: '运输途损1箱',
+        varianceDisposition: 'keep_open',
+      })
+      .expect(200)
+
+    expect(receiptB.body.result.receiptStatus).toBe('received_with_variance')
+    expect(receiptB.body.result.batchFulfillmentStatus).toBe('received')
+
+    // Verify Folio contract progress reflects FIFO settlement (saleOld fully settled 500, saleNew settled 199, remaining 801)
+    const finalOld = await getContractFulfillmentProgress(pool, saleOld.id)
+    expect(finalOld!.productProgress[0]!.receivedBoxQty).toBe(500)
+    expect(finalOld!.productProgress[0]!.remainingAvailableQty).toBe(0)
+
+    const finalNew = await getContractFulfillmentProgress(pool, saleNew.id)
+    expect(finalNew!.productProgress[0]!.receivedBoxQty).toBe(199)
+    expect(finalNew!.productProgress[0]!.remainingAvailableQty).toBe(801)
+  })
+
+  it('handles Pending Attribution queue for synced FormDesk exports with recommendations & confirmation', async () => {
+    const { pool, adminApp, saleNew } = await createTestFixture()
+
+    // Simulate a FormDesk export synced with missing contract number
+    const syncRes = await syncFormDeskExportToPacta(pool, {
+      sessionId: 'fd-sess-1',
+      exportId: 'fd-exp-1',
+      side: 'delivery',
+      fileName: '送货单_正新.pdf',
+      customerGroupId: 'grp-zx',
+      customerEntityId: 'cust-1',
+      shipFromWarehouseId: 'wh-sh',
+      shipFromWarehouseKind: 'xsy_port_warehouse',
+      pickupDate: '2026-06-15',
+      arrivalDate: '2026-06-16',
+      lines: [
+        {
+          productId: 'prod-16',
+          orderedBoxQty: 150,
+          vehicleNumber: '苏E12345',
+        },
+      ],
+    })
+    expect(syncRes.attributionStatus).toBe('pending_attribution')
+
+    // List pending queue with smart recommendations
+    const queueRes = await request(adminApp).get('/api/pending-attributions').expect(200)
+    expect(queueRes.body.items).toHaveLength(1)
+    expect(queueRes.body.items[0].batch.id).toBe(syncRes.dispatchBatchId)
+    expect(queueRes.body.items[0].recommendations.sale.length).toBeGreaterThan(0)
+
+    const pendingLineId: string = queueRes.body.items[0].batch.lines[0].id
+
+    // Confirm attribution onto saleNew
+    const confirmRes = await request(adminApp)
+      .post(`/api/pending-attributions/${syncRes.dispatchBatchId}/confirm`)
+      .send({
+        mode: 'assign_contracts',
+        lineAllocations: [
+          {
+            fulfillmentLineId: pendingLineId,
+            direction: 'sale',
+            allocations: [
+              {
+                folioContractId: saleNew.id,
+                allocatedOrderedBoxQty: 150,
+              },
+            ],
+          },
+        ],
+      })
+      .expect(200)
+
+    expect(confirmRes.body.batch.attributionStatus).toBe('matched')
+
+    // Queue is now empty and Folio progress reflects the 150 boxes in transit
+    const afterQueue = await request(adminApp).get('/api/pending-attributions').expect(200)
+    expect(afterQueue.body.items).toHaveLength(0)
+
+    const saleNewProg = await getContractFulfillmentProgress(pool, saleNew.id)
+    expect(saleNewProg!.productProgress[0]!.pickedUpInTransitBoxQty).toBe(150)
+    expect(saleNewProg!.productProgress[0]!.remainingAvailableQty).toBe(850)
+  })
+})

@@ -1,0 +1,300 @@
+import { createBrowserTransport } from '@trada/shared/browserTransport'
+import { TRADA_API_BASE_PATHS } from '@trada/shared/runtimeTopology'
+import type {
+  DraftFormValues,
+  ExportDocumentSide,
+  ResolvedDocumentDraft,
+  SignatureLayerState,
+} from '@trada/formdesk-domain/types'
+import {
+  refreshPassAuthSession as sharedRefreshPassAuthSession,
+  revokePassAuthSession as sharedRevokePassAuthSession,
+} from '../../../integrations/passAuthSession'
+import type {
+  CrossContractSplitPreview,
+  PactaAuditLog,
+  PactaBootstrapResponse,
+  PactaBusinessType,
+  PactaCompanyStamp,
+  PactaContractDirection,
+  PactaContractSummary,
+  PactaDispatchBatch,
+  PactaPendingAttributionItem,
+  PactaRole,
+  PactaRulesConfig,
+  PactaShipFromWarehouseKind,
+  PactaSyncStatus,
+  PactaUserProfile,
+  PersonalSignatureSummary,
+} from './types'
+
+export const SESSION_EXPIRED_EVENT = 'pacta:session-expired'
+export const TOAST_EVENT = 'pacta:toast'
+
+export function toast(message: string, tone: 'success' | 'error' | 'info' = 'success') {
+  window.dispatchEvent(new CustomEvent(TOAST_EVENT, { detail: { message, tone } }))
+}
+
+export class ApiError extends Error {
+  readonly status: number
+  constructor(message: string, status: number) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+  }
+}
+
+function expire() {
+  window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT))
+}
+
+const transport = createBrowserTransport({
+  apiBasePath: TRADA_API_BASE_PATHS.pacta,
+  pathMode: 'relative',
+  jsonContentType: 'always',
+  ignoreErrorBodyOn5xx: true,
+  defaultErrorMessage: '请求失败，请稍后重试',
+  onSessionExpired: expire,
+  onErrorResponse: ({ response, message }) => new ApiError(message || '请求失败', response.status),
+})
+
+function requestJson<T>(path: string, init: RequestInit = {}): Promise<T> {
+  return transport.requestJson<T>(path, init)
+}
+
+export const api = {
+  refreshPassAuthSession: (signal: AbortSignal) =>
+    sharedRefreshPassAuthSession({
+      signal,
+      onExpired: expire,
+      throwOnError: true,
+      errorMessage: '会话检查失败',
+    }),
+  logout: () =>
+    sharedRevokePassAuthSession({
+      fallbackMessage: '退出登录失败，请稍后重试',
+    }),
+
+  bootstrap: () => requestJson<PactaBootstrapResponse>('/bootstrap'),
+
+  listContracts: (params: { kind?: 'all' | 'sale' | 'purchase'; status?: 'active' | 'archived'; query?: string } = {}) => {
+    const search = new URLSearchParams()
+    if (params.kind) search.set('kind', params.kind)
+    if (params.status) search.set('status', params.status)
+    if (params.query?.trim()) search.set('query', params.query.trim())
+    const suffix = search.toString() ? `?${search.toString()}` : ''
+    return requestJson<{ contracts: PactaContractSummary[] }>(`/contracts${suffix}`)
+  },
+
+  previewSplit: (input: { primaryContractId: string; productId: string; requestedBoxQty: number; unitWeightKg?: number | null }) =>
+    requestJson<{ preview: CrossContractSplitPreview }>('/contracts/split-preview', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
+
+  createOrder: (input: Record<string, unknown>) =>
+    requestJson<{ dispatchBatchId: string; batchCode: string; lineIds: string[]; allocationIds: string[]; batch: PactaDispatchBatch }>('/orders', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
+
+  cancelBatch: (batchId: string, reason?: string) =>
+    requestJson<{ batch: PactaDispatchBatch }>(`/batches/${encodeURIComponent(batchId)}/cancel`, {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    }),
+
+  listDispatches: (params: { stage?: 'all' | 'pending_pickup' | 'in_transit' | 'received'; query?: string } = {}) => {
+    const search = new URLSearchParams()
+    if (params.stage) search.set('stage', params.stage)
+    if (params.query?.trim()) search.set('query', params.query.trim())
+    const suffix = search.toString() ? `?${search.toString()}` : ''
+    return requestJson<{ batches: PactaDispatchBatch[] }>(`/dispatches${suffix}`)
+  },
+
+  getDispatch: (batchId: string) =>
+    requestJson<{ batch: PactaDispatchBatch }>(`/dispatches/${encodeURIComponent(batchId)}`),
+
+  assignDispatch: (batchId: string, input: Record<string, unknown>) =>
+    requestJson<{ batch: PactaDispatchBatch }>(`/dispatches/${encodeURIComponent(batchId)}/assign`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
+
+  resolveDocument: (draft: DraftFormValues, signatureLayers?: SignatureLayerState) =>
+    requestJson<ResolvedDocumentDraft>('/dispatches/document/resolve', {
+      method: 'POST',
+      body: JSON.stringify({ draft, signatureLayers }),
+    }),
+
+  async exportDocumentPdf(
+    side: ExportDocumentSide,
+    payload: {
+      dispatchBatchId?: string
+      vehicleGroupId?: string | null
+      draft: DraftFormValues
+      signatureLayers?: SignatureLayerState
+      deliveryIndex?: number
+    },
+  ): Promise<{ blob: Blob; filename: string }> {
+    const response = await fetch(`/trada/pacta/api/dispatches/document/export-pdf/${side}`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    })
+    if (response.status === 401) {
+      window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT))
+      throw new ApiError('登录状态已失效，请重新登录', 401)
+    }
+    if (!response.ok) {
+      let message = '导出 PDF 失败'
+      try {
+        const body = (await response.json()) as { error?: string }
+        if (body.error) message = body.error
+      } catch {
+        // ignore
+      }
+      throw new ApiError(message, response.status)
+    }
+    const disposition = response.headers.get('content-disposition') ?? ''
+    const utf8Match = /filename\*=UTF-8''([^;]+)/i.exec(disposition)
+    const fallbackMatch = /filename="([^"]+)"/i.exec(disposition)
+    const filename = utf8Match
+      ? decodeURIComponent(utf8Match[1]!)
+      : fallbackMatch
+        ? fallbackMatch[1]!
+        : `${side === 'pickup' ? '提货委托书' : '送货单'}.pdf`
+    const blob = await response.blob()
+    return { blob, filename }
+  },
+
+  recordReceipt: (
+    lineId: string,
+    input: {
+      receivedBoxQty: number
+      actualReceivedDate?: string | null
+      varianceReason?: string | null
+      varianceDisposition?: 'keep_open' | 'close_as_fulfilled'
+      allocationReceivedOverrides?: Array<{
+        allocationId: string
+        receivedBoxQty: number
+        varianceDisposition?: 'keep_open' | 'close_as_fulfilled'
+      }>
+    },
+  ) =>
+    requestJson<{ result: { receiptStatus: string; varianceBoxQty: number; batchFulfillmentStatus: string }; batch: PactaDispatchBatch }>(
+      `/fulfillment-lines/${encodeURIComponent(lineId)}/receipt`,
+      { method: 'POST', body: JSON.stringify(input) },
+    ),
+
+  listPendingAttributions: () =>
+    requestJson<{ items: PactaPendingAttributionItem[] }>('/pending-attributions'),
+
+  confirmAttribution: (
+    batchId: string,
+    input:
+      | {
+          mode: 'assign_contracts'
+          lineAllocations: Array<{
+            fulfillmentLineId: string
+            direction: PactaContractDirection
+            allocations: Array<{
+              folioContractId: string
+              allocatedOrderedBoxQty: number
+              allocationMode?: 'single' | 'cross_contract_split'
+              splitSequence?: number
+            }>
+          }>
+          shipFromWarehouseId?: string | null
+          shipFromWarehouseKind?: PactaShipFromWarehouseKind
+        }
+      | { mode: 'uncontracted'; businessType?: PactaBusinessType; reason?: string }
+      | {
+          mode: 'confirm_warehouse'
+          shipFromWarehouseId: string | null
+          shipFromWarehouseKind: PactaShipFromWarehouseKind
+          shipFromWarehouseRaw?: string | null
+        }
+      | { mode: 'auto_rematch' },
+  ) =>
+    requestJson<{ batch: PactaDispatchBatch }>(
+      `/pending-attributions/${encodeURIComponent(batchId)}/confirm`,
+      { method: 'POST', body: JSON.stringify(input) },
+    ),
+
+  getPreferences: () =>
+    requestJson<{ profile: PactaUserProfile; signatures: PersonalSignatureSummary[] }>('/preferences'),
+
+  updatePreferences: (input: {
+    phone?: string
+    defaultCustomerGroupId?: string | null
+    customerHeaderDefaults?: Record<string, { pickupServiceEntityId: string; deliveryServiceEntityId: string }>
+    favoriteWarehouseIds?: string[]
+  }) =>
+    requestJson<{ profile: PactaUserProfile }>('/preferences', {
+      method: 'PUT',
+      body: JSON.stringify(input),
+    }),
+
+  uploadPersonalSignature: (input: { name?: string; imageData: string }) =>
+    requestJson<{ signature: { id: string; name: string; imageUrl: string } }>('/preferences/signature', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
+
+  deletePersonalSignature: (id: string) =>
+    requestJson<void>(`/preferences/signature/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+
+  // Admin APIs
+  listUsers: () => requestJson<{ users: PactaUserProfile[] }>('/admin/users'),
+
+  upsertUser: (
+    authUserId: string,
+    input: { username?: string; displayName?: string; role: PactaRole; customerGroupIds: string[] },
+  ) =>
+    requestJson<{ user: PactaUserProfile }>(`/admin/users/${encodeURIComponent(authUserId)}`, {
+      method: 'PUT',
+      body: JSON.stringify(input),
+    }),
+
+  listStamps: () => requestJson<{ stamps: PactaCompanyStamp[] }>('/admin/stamps'),
+
+  createStamp: (input: {
+    name: string
+    entityId: string
+    imageData: string
+    documentSides?: Array<'pickup' | 'delivery'>
+    isDefault?: boolean
+  }) =>
+    requestJson<{ stamp: PactaCompanyStamp }>('/admin/stamps', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
+
+  updateStamp: (
+    id: string,
+    input: { name?: string; documentSides?: Array<'pickup' | 'delivery'>; isDefault?: boolean; enabled?: boolean },
+  ) =>
+    requestJson<{ stamp: PactaCompanyStamp }>(`/admin/stamps/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    }),
+
+  deleteStamp: (id: string) =>
+    requestJson<void>(`/admin/stamps/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+
+  getRules: () => requestJson<{ rules: PactaRulesConfig }>('/admin/rules'),
+
+  updateRules: (rules: PactaRulesConfig) =>
+    requestJson<{ rules: PactaRulesConfig }>('/admin/rules', {
+      method: 'PUT',
+      body: JSON.stringify(rules),
+    }),
+
+  getSyncStatus: () =>
+    requestJson<{ status: PactaSyncStatus; auditLogs: PactaAuditLog[] }>('/admin/sync-status'),
+
+  rematchAllPending: () =>
+    requestJson<{ attempted: number; matched: number }>('/admin/sync-rematch', { method: 'POST' }),
+}

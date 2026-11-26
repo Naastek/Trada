@@ -30,6 +30,7 @@ export const TRADA_FRONTEND_DEV_PORTS: Readonly<Record<AppKey, number>> = {
   folio: 5182,
   buttercheck: 5183,
   label: 5184,
+  pacta: 5185,
 }
 
 export const TRADA_PUBLIC_ROOT_PATH = '/trada'

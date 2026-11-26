@@ -13,7 +13,9 @@
     "ownerApp": "formdesk",
     "allowedConsumers": [
       "backend/apps/formdesk/package.json",
+      "backend/apps/pacta/package.json",
       "frontend/apps/formdesk/package.json",
+      "frontend/apps/pacta/package.json",
       "packages/logistics-pdf-renderer/package.json"
     ]
   },

@@ -111,7 +111,7 @@ test('app-release-plan.mjs maps folioCatalog, passAuthSession.ts and trada-core-
 
   const passAuthSessionResult = planAppRelease(base, makeCandidate('frontend/integrations/passAuthSession.ts'), manifest)
   assert.equal(passAuthSessionResult.mode, 'frontend')
-  assert.equal(passAuthSessionResult.apps.length, manifest.apps.length)
+  assert.equal(passAuthSessionResult.apps.length, manifest.apps.filter((app) => app.runtimeEnabled).length)
   assert.ok(!passAuthSessionResult.reasons.includes('unknown-path-changed'))
 
   for (const migrationPath of [

@@ -1,0 +1,302 @@
+import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import App from './App'
+import type { PactaBootstrapResponse, PactaContractSummary, PactaDispatchBatch } from './types'
+
+const mockBootstrap: PactaBootstrapResponse = {
+  actor: {
+    authUserId: 'admin-1',
+    username: 'admin',
+    displayName: '系统管理员',
+    isPlatformAdmin: true,
+    role: 'admin',
+    customerGroupIds: [],
+    phone: '13800001111',
+  },
+  catalog: {
+    groups: [{ id: 'grp-zx', code: 'FG-000001', name: '正新集团' }],
+    entities: [
+      { id: 'own-hw', code: 'FE-000001', name: '恒伟实创（上海）有限公司', shortName: '恒伟实创', usage: ['我方主体'], roles: [], groupIds: [] },
+      { id: 'cust-1', code: 'FE-000003', name: '上海正新食品有限公司', shortName: '上海正新', usage: ['往来主体'], roles: ['客户'], groupIds: ['grp-zx'] },
+    ],
+    serviceCompanies: [
+      { id: 'own-hw', code: 'FE-000001', name: '恒伟实创（上海）有限公司', shortName: '恒伟实创', usage: ['我方主体'], roles: [], groupIds: [] },
+    ],
+    customers: [
+      { id: 'cust-1', code: 'FE-000003', name: '上海正新食品有限公司', shortName: '上海正新', usage: ['往来主体'], roles: ['客户'], groupIds: ['grp-zx'] },
+    ],
+    upstreamCompanies: [],
+    products: [
+      { id: 'prod-16', code: 'FP-000001', officialName: '紫维艺起酥油', aliasName: '紫维艺', specification: '16 kg/箱', packageUnit: '箱', unitWeightKg: 16, requiresContract: false },
+    ],
+    locations: [
+      { id: 'wh-sh', code: 'FL-000001', name: '星双耀上海大仓', region: '上海', address: '上海港', locationKind: 'xsy_port_warehouse', entityIds: [], groupIds: [], receiverName: '', receiverPhone: '', receiverAddress: '' },
+      { id: 'wh-dc', code: 'FL-000002', name: '正新昆山DC仓', region: '江苏昆山', address: '昆山100号', locationKind: 'external_other', entityIds: ['cust-1'], groupIds: ['grp-zx'], receiverName: '张收货', receiverPhone: '13800138000', receiverAddress: '昆山100号' },
+    ],
+    shipFromWarehouses: [
+      { id: 'wh-sh', code: 'FL-000001', name: '星双耀上海大仓', region: '上海', address: '上海港', locationKind: 'xsy_port_warehouse', entityIds: [], groupIds: [], receiverName: '', receiverPhone: '', receiverAddress: '' },
+    ],
+    receivingWarehouses: [
+      { id: 'wh-dc', code: 'FL-000002', name: '正新昆山DC仓', region: '江苏昆山', address: '昆山100号', locationKind: 'external_other', entityIds: ['cust-1'], groupIds: ['grp-zx'], receiverName: '张收货', receiverPhone: '13800138000', receiverAddress: '昆山100号' },
+    ],
+  },
+  preferences: {
+    authUserId: 'admin-1',
+    username: 'admin',
+    displayName: '系统管理员',
+    role: 'admin',
+    phone: '13800001111',
+    customerGroupIds: [],
+    defaultCustomerGroupId: 'grp-zx',
+    customerHeaderDefaults: {},
+    favoriteWarehouseIds: ['wh-sh'],
+    updatedAt: '2026-06-01T00:00:00Z',
+  },
+  personalSignatures: [],
+  signingPresets: [],
+  pendingAttributionCount: 1,
+}
+
+const mockContracts: PactaContractSummary[] = [
+  {
+    contractId: 'c-old',
+    code: 'FC-000001',
+    title: '正新销售合同',
+    originalContractNumber: 'XS-2026-01',
+    contractKind: 'sale',
+    documentNature: 'formal',
+    status: 'active',
+    customerGroupId: 'grp-zx',
+    customerGroupName: '正新集团',
+    parentContractId: null,
+    effectiveDate: '2026-05-01',
+    expiryDate: '2026-08-31',
+    ownEntityIds: ['own-hw'],
+    ownEntityNames: ['恒伟实创'],
+    counterpartyEntityIds: ['cust-1'],
+    counterpartyEntityNames: ['上海正新'],
+    productProgress: [
+      {
+        quotaId: 'q-1',
+        productId: 'prod-16',
+        productCode: 'FP-000001',
+        productName: '紫维艺起酥油',
+        productSpec: '16 kg/箱',
+        packageUnit: '箱',
+        unitWeightKg: 16,
+        agreedQuantity: 500,
+        agreedUnit: '箱',
+        agreedQtyTon: 8,
+        isFrameworkUnlimited: false,
+        quotaDeductionBasis: 'auto_direction',
+        orderedPendingPickupBoxQty: 0,
+        orderedPendingPickupTon: 0,
+        pickedUpInTransitBoxQty: 0,
+        pickedUpInTransitTon: 0,
+        inTransitPendingBoxQty: 0,
+        inTransitPendingTon: 0,
+        actualPickedUpBoxQty: 0,
+        actualPickedUpTon: 0,
+        receivedBoxQty: 0,
+        receivedTon: 0,
+        closedVarianceBoxQty: 0,
+        closedVarianceTon: 0,
+        remainingAvailableQty: 500,
+        remainingAvailableTon: 8,
+      },
+    ],
+    orders: [],
+    summary: { totalOrderLines: 0, pendingPickupLines: 0, pickedUpInTransitLines: 0, receivedLines: 0 },
+  },
+]
+
+const mockBatches: PactaDispatchBatch[] = [
+  {
+    id: 'b-1',
+    code: 'PD-000001',
+    sourceKind: 'pacta_native',
+    sourceExportKey: null,
+    exportRevision: 1,
+    businessType: 'normal_trade',
+    attributionStatus: 'matched',
+    attributionReason: null,
+    fulfillmentStatus: 'ordered',
+    revisionAlert: null,
+    customerGroupId: 'grp-zx',
+    customerGroupName: '正新集团',
+    customerEntityId: 'cust-1',
+    customerEntityName: '上海正新',
+    receivingCompanyName: '上海正新食品有限公司',
+    upstreamEntityId: null,
+    upstreamEntityName: null,
+    pickupServiceEntityId: 'own-hw',
+    deliveryServiceEntityId: 'own-hw',
+    shipFromWarehouseId: 'wh-sh',
+    shipFromWarehouseName: '星双耀上海大仓',
+    shipFromWarehouseKind: 'xsy_port_warehouse',
+    shipFromWarehouseRaw: null,
+    shipToLocationId: 'wh-dc',
+    shipToLocationName: '正新昆山DC仓',
+    shipToWarehouseRaw: null,
+    destinationCity: '江苏昆山',
+    receiverName: '张收货',
+    receiverPhone: '13800138000',
+    receiverAddress: '昆山100号',
+    customerReceivingTime: null,
+    orderDate: '2026-06-10',
+    fillDate: null,
+    pickupDate: null,
+    shippingDate: null,
+    arrivalDate: '2026-06-12',
+    actualReceivedDate: null,
+    rawUpstreamContractNumber: null,
+    rawDownstreamContractNumber: 'XS-2026-01',
+    notes: null,
+    createdAt: '2026-06-10T00:00:00Z',
+    updatedAt: '2026-06-10T00:00:00Z',
+    vehicles: [],
+    lines: [
+      {
+        id: 'l-1',
+        lineNo: 1,
+        vehicleGroupId: null,
+        vehicleCode: null,
+        vehicleNumber: null,
+        productId: 'prod-16',
+        productCode: 'FP-000001',
+        productName: '紫维艺起酥油',
+        productSpec: '16 kg/箱',
+        packageUnit: '箱',
+        unitWeightKg: 16,
+        orderedBoxQty: 300,
+        orderedQtyTon: 4.8,
+        pickupBoxQty: null,
+        pickupQtyTon: null,
+        pickupStatus: 'pending_pickup',
+        receivedBoxQty: null,
+        receivedQtyTon: null,
+        varianceBoxQty: null,
+        varianceReason: null,
+        receiptStatus: 'pending_receipt',
+        batchText: null,
+        pickupNotes: null,
+        deliveryNotes: null,
+        allocations: [
+          {
+            allocationId: 'a-1',
+            contractDirection: 'sale',
+            folioContractId: 'c-old',
+            contractCode: 'FC-000001',
+            originalContractNumber: 'XS-2026-01',
+            allocationMode: 'single',
+            splitSequence: 0,
+            allocationStatus: 'confirmed',
+            allocatedOrderedBoxQty: 300,
+            allocatedOrderedQtyTon: 4.8,
+            allocatedPickupBoxQty: null,
+            allocatedPickupQtyTon: null,
+            allocatedReceivedBoxQty: null,
+            allocatedReceivedQtyTon: null,
+            varianceDisposition: 'keep_open',
+          },
+        ],
+      },
+    ],
+    documents: [],
+  },
+]
+
+function installFetchMock() {
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+    if (url.includes('/bootstrap')) {
+      return new Response(JSON.stringify(mockBootstrap), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }
+    if (url.includes('/contracts/split-preview')) {
+      return new Response(
+        JSON.stringify({
+          preview: {
+            primaryContractId: 'c-old',
+            requestedBoxQty: 700,
+            primaryAvailableBoxQty: 500,
+            needsSplit: true,
+            allocations: [
+              { folioContractId: 'c-old', contractCode: 'FC-000001', originalContractNumber: 'XS-2026-01', allocatedBoxQty: 500, allocatedTon: 8, allocationMode: 'cross_contract_split', splitSequence: 0, allocationStatus: 'confirmed' },
+              { folioContractId: 'c-new', contractCode: 'FC-000002', originalContractNumber: 'XS-2026-02', allocatedBoxQty: 200, allocatedTon: 3.2, allocationMode: 'cross_contract_split', splitSequence: 1, allocationStatus: 'confirmed' },
+            ],
+            overflowPendingBoxQty: 0,
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      )
+    }
+    if (url.includes('/contracts')) {
+      return new Response(JSON.stringify({ contracts: mockContracts }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }
+    if (url.includes('/dispatches')) {
+      return new Response(JSON.stringify({ batches: mockBatches }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }
+    if (url.includes('/pending-attributions')) {
+      return new Response(JSON.stringify({ items: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }
+    if (url.includes('/admin/users')) {
+      return new Response(JSON.stringify({ users: [mockBootstrap.preferences] }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }
+    if (url.includes('/trada/passauth/api/')) {
+      return new Response(JSON.stringify({ theme: 'turquoise' }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }
+    return new Response(JSON.stringify({}), { status: 200, headers: { 'Content-Type': 'application/json' } })
+  })
+}
+
+describe('Pacta App workspace', () => {
+  beforeEach(() => {
+    window.history.replaceState(null, '', '/trada/pacta/')
+    installFetchMock()
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('renders Contract & Orders view by default with 4-dimensional quotas and cross-contract split preview', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+
+    expect(await screen.findByText('XS-2026-01')).toBeInTheDocument()
+    expect(screen.getByText('紫维艺起酥油')).toBeInTheDocument()
+    expect(screen.getByText('500 箱')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /录入订单/ }))
+    const qtyInput = await screen.findByLabelText(/订单数量/)
+    await user.type(qtyInput, '700')
+
+    await waitFor(() => {
+      expect(screen.getByText(/跨合同顺延拆分方案/)).toBeInTheDocument()
+    })
+    expect(screen.getByText('XS-2026-02')).toBeInTheDocument()
+  })
+
+  it('keeps the current page selected when the app reloads via URL query', async () => {
+    window.history.replaceState(null, '', '/trada/pacta/?view=dispatch')
+    render(<App />)
+
+    expect(await screen.findByText('PD-000001')).toBeInTheDocument()
+    expect(window.location.search).toContain('view=dispatch')
+    const dispatchNav = screen.getAllByRole('button', { name: /提货与运输/ })[0]
+    expect(dispatchNav).toHaveAttribute('aria-current', 'page')
+  })
+
+  it('switches to Preferences and admin Pacta Settings from the bottom sidebar tray', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+
+    expect(await screen.findByText('XS-2026-01')).toBeInTheDocument()
+    await user.click(screen.getAllByRole('button', { name: '偏好设置' })[0]!)
+    expect(await screen.findByRole('tab', { name: '个人电子签名' })).toBeInTheDocument()
+
+    await user.click(screen.getAllByRole('button', { name: 'Pacta 设置' })[0]!)
+    expect(await screen.findByRole('tab', { name: '发运章管理' })).toBeInTheDocument()
+  })
+})

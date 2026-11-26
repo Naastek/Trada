@@ -276,6 +276,33 @@ export const RAW_TRADA_APP_MANIFEST = {
           "server"
         ]
       }
+    },
+    {
+      "key": "pacta",
+      "technicalKey": "pacta",
+      "label": "Pacta",
+      "chineseName": "合同履约",
+      "kind": "business-app",
+      "lifecycle": "active",
+      "runtimeEnabled": false,
+      "grantable": false,
+      "localPort": 8800,
+      "publicBasePath": "/trada/pacta/",
+      "apiBasePath": "/trada/pacta/api",
+      "frontend": {
+        "workspace": "frontend/apps/pacta",
+        "packageName": "@trada/pacta-web",
+        "sourceRoots": [
+          "src"
+        ]
+      },
+      "backend": {
+        "workspace": "backend/apps/pacta",
+        "packageName": "@trada/pacta-api",
+        "sourceRoots": [
+          "server"
+        ]
+      }
     }
   ]
 } as const

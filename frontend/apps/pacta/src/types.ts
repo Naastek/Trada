@@ -1,0 +1,436 @@
+export type PactaRole = 'admin' | 'dispatcher'
+export type PactaBusinessType = 'normal_trade' | 'stockpile' | 'transfer' | 'sample'
+export type PactaAttributionStatus = 'matched' | 'pending_attribution' | 'uncontracted_confirmed' | 'cancelled'
+export type PactaFulfillmentStatus = 'draft' | 'ordered' | 'dispatched' | 'partially_received' | 'received' | 'cancelled'
+export type PactaShipFromWarehouseKind = 'xsy_port_warehouse' | 'supplier_factory' | 'external_other'
+export type PactaPickupStatus = 'pending_pickup' | 'picked_up' | 'cancelled'
+export type PactaReceiptStatus = 'pending_receipt' | 'received' | 'received_with_variance'
+export type PactaAllocationMode = 'single' | 'cross_contract_split'
+export type PactaVarianceDisposition = 'keep_open' | 'close_as_fulfilled'
+export type PactaAllocationStatus = 'confirmed' | 'pending_confirm' | 'cancelled'
+export type PactaContractDirection = 'purchase' | 'sale'
+
+export interface PactaActor {
+  authUserId: string
+  username: string
+  displayName: string
+  isPlatformAdmin: boolean
+  role: PactaRole
+  customerGroupIds: string[]
+  phone: string
+}
+
+export interface PactaCatalogGroup {
+  id: string
+  code: string | null
+  name: string
+}
+
+export interface PactaCatalogEntity {
+  id: string
+  code: string | null
+  name: string
+  shortName: string
+  usage: string[]
+  roles: string[]
+  groupIds: string[]
+}
+
+export interface PactaCatalogProduct {
+  id: string
+  code: string | null
+  officialName: string
+  aliasName: string
+  specification: string
+  packageUnit: string
+  unitWeightKg: number | null
+  requiresContract: boolean
+}
+
+export interface PactaCatalogLocation {
+  id: string
+  code: string | null
+  name: string
+  region: string
+  address: string
+  locationKind: PactaShipFromWarehouseKind
+  entityIds: string[]
+  groupIds: string[]
+  receiverName: string
+  receiverPhone: string
+  receiverAddress: string
+}
+
+export interface PactaCatalog {
+  groups: PactaCatalogGroup[]
+  entities: PactaCatalogEntity[]
+  serviceCompanies: PactaCatalogEntity[]
+  customers: PactaCatalogEntity[]
+  upstreamCompanies: PactaCatalogEntity[]
+  products: PactaCatalogProduct[]
+  locations: PactaCatalogLocation[]
+  shipFromWarehouses: PactaCatalogLocation[]
+  receivingWarehouses: PactaCatalogLocation[]
+}
+
+export interface PactaUserProfile {
+  authUserId: string
+  username: string
+  displayName: string
+  role: PactaRole
+  phone: string
+  customerGroupIds: string[]
+  defaultCustomerGroupId: string | null
+  customerHeaderDefaults: Record<
+    string,
+    { pickupServiceEntityId: string; deliveryServiceEntityId: string }
+  >
+  favoriteWarehouseIds: string[]
+  updatedAt: string
+}
+
+export interface PersonalSignatureSummary {
+  id: string
+  name: string
+  isDefault: boolean
+  imageUrl: string
+  updatedAt: string
+}
+
+export interface PactaContractProductProgress {
+  quotaId: string
+  productId: string
+  productCode: string | null
+  productName: string
+  productSpec: string
+  packageUnit: string | null
+  unitWeightKg: number | null
+  agreedQuantity: number | null
+  agreedUnit: string | null
+  agreedQtyTon: number | null
+  isFrameworkUnlimited: boolean
+  quotaDeductionBasis: 'auto_direction' | 'outbound' | 'received'
+  orderedPendingPickupBoxQty: number
+  orderedPendingPickupTon: number
+  pickedUpInTransitBoxQty: number
+  pickedUpInTransitTon: number
+  inTransitPendingBoxQty: number
+  inTransitPendingTon: number
+  actualPickedUpBoxQty: number
+  actualPickedUpTon: number
+  receivedBoxQty: number
+  receivedTon: number
+  closedVarianceBoxQty: number
+  closedVarianceTon: number
+  remainingAvailableQty: number | null
+  remainingAvailableTon: number | null
+}
+
+export interface PactaContractOrderItem {
+  allocationId: string
+  fulfillmentLineId: string
+  dispatchBatchId: string
+  batchCode: string
+  sourceKind: 'pacta_native' | 'formdesk_sync' | 'historical_import'
+  businessType: PactaBusinessType
+  fulfillmentStatus: PactaFulfillmentStatus
+  attributionStatus: PactaAttributionStatus
+  pickupStatus: PactaPickupStatus
+  receiptStatus: PactaReceiptStatus
+  contractDirection: PactaContractDirection
+  allocationMode: PactaAllocationMode
+  splitSequence: number
+  allocationStatus: PactaAllocationStatus
+  productId: string
+  productCode: string | null
+  productName: string
+  productSpec: string
+  packageUnit: string
+  unitWeightKg: number | null
+  customerGroupName: string | null
+  counterpartyName: string | null
+  receivingCompanyName: string | null
+  shipFromWarehouseName: string | null
+  shipFromWarehouseKind: PactaShipFromWarehouseKind
+  shipToLocationName: string | null
+  destinationCity: string | null
+  vehicleGroupCode: string | null
+  vehicleNumber: string | null
+  orderDate: string | null
+  pickupDate: string | null
+  shippingDate: string | null
+  arrivalDate: string | null
+  actualReceivedDate: string | null
+  allocatedOrderedBoxQty: number
+  allocatedOrderedQtyTon: number | null
+  allocatedPickupBoxQty: number | null
+  allocatedPickupQtyTon: number | null
+  allocatedReceivedBoxQty: number | null
+  allocatedReceivedQtyTon: number | null
+  varianceBoxQty: number | null
+  varianceReason: string | null
+  varianceDisposition: PactaVarianceDisposition
+  documentCount: number
+  notes: string | null
+}
+
+export interface PactaContractSummary {
+  contractId: string
+  code: string
+  title: string
+  originalContractNumber: string | null
+  contractKind: 'purchase' | 'sale' | 'transport' | 'tripartite' | 'other'
+  documentNature: 'formal' | 'framework' | 'addendum' | 'quotation' | 'other'
+  status: 'active' | 'archived'
+  customerGroupId: string | null
+  customerGroupName: string | null
+  parentContractId: string | null
+  effectiveDate: string | null
+  expiryDate: string | null
+  ownEntityIds: string[]
+  ownEntityNames: string[]
+  counterpartyEntityIds: string[]
+  counterpartyEntityNames: string[]
+  productProgress: PactaContractProductProgress[]
+  orders: PactaContractOrderItem[]
+  summary: {
+    totalOrderLines: number
+    pendingPickupLines: number
+    pickedUpInTransitLines: number
+    receivedLines: number
+  }
+}
+
+export interface CrossContractSplitPreview {
+  primaryContractId: string
+  requestedBoxQty: number
+  primaryAvailableBoxQty: number | null
+  needsSplit: boolean
+  allocations: Array<{
+    folioContractId: string | null
+    contractCode: string | null
+    originalContractNumber: string | null
+    allocatedBoxQty: number
+    allocatedTon: number | null
+    allocationMode: PactaAllocationMode
+    splitSequence: number
+    allocationStatus: PactaAllocationStatus
+  }>
+  overflowPendingBoxQty: number
+}
+
+export interface PactaDispatchLineAllocation {
+  allocationId: string
+  contractDirection: PactaContractDirection
+  folioContractId: string
+  contractCode: string
+  originalContractNumber: string | null
+  allocationMode: PactaAllocationMode
+  splitSequence: number
+  allocationStatus: PactaAllocationStatus
+  allocatedOrderedBoxQty: number
+  allocatedOrderedQtyTon: number | null
+  allocatedPickupBoxQty: number | null
+  allocatedPickupQtyTon: number | null
+  allocatedReceivedBoxQty: number | null
+  allocatedReceivedQtyTon: number | null
+  varianceDisposition: PactaVarianceDisposition
+}
+
+export interface PactaDispatchVehicle {
+  id: string
+  code: string
+  vehicleKey: string | null
+  vehicleNumber: string | null
+  vehicleType: string | null
+  driverName: string | null
+  driverPhone: string | null
+  driverIdCard: string | null
+  externalSharedTonnage: number | null
+  externalTonnageNote: string | null
+}
+
+export interface PactaDispatchDocument {
+  id: string
+  vehicleGroupId: string | null
+  side: 'pickup' | 'delivery'
+  documentRevision: number
+  exportId: string | null
+  fileName: string
+  sha256: string | null
+  exportedByAuthUserId: string | null
+  exportedAt: string
+}
+
+export interface PactaDispatchLine {
+  id: string
+  lineNo: number
+  vehicleGroupId: string | null
+  vehicleCode: string | null
+  vehicleNumber: string | null
+  productId: string
+  productCode: string | null
+  productName: string
+  productSpec: string
+  packageUnit: string
+  unitWeightKg: number | null
+  orderedBoxQty: number
+  orderedQtyTon: number | null
+  pickupBoxQty: number | null
+  pickupQtyTon: number | null
+  pickupStatus: PactaPickupStatus
+  receivedBoxQty: number | null
+  receivedQtyTon: number | null
+  varianceBoxQty: number | null
+  varianceReason: string | null
+  receiptStatus: PactaReceiptStatus
+  batchText: string | null
+  pickupNotes: string | null
+  deliveryNotes: string | null
+  allocations: PactaDispatchLineAllocation[]
+}
+
+export interface PactaDispatchBatch {
+  id: string
+  code: string
+  sourceKind: 'pacta_native' | 'formdesk_sync' | 'historical_import'
+  sourceExportKey: string | null
+  exportRevision: number
+  businessType: PactaBusinessType
+  attributionStatus: PactaAttributionStatus
+  attributionReason: string | null
+  fulfillmentStatus: PactaFulfillmentStatus
+  revisionAlert: string | null
+  customerGroupId: string | null
+  customerGroupName: string | null
+  customerEntityId: string | null
+  customerEntityName: string | null
+  receivingCompanyName: string | null
+  upstreamEntityId: string | null
+  upstreamEntityName: string | null
+  pickupServiceEntityId: string | null
+  deliveryServiceEntityId: string | null
+  shipFromWarehouseId: string | null
+  shipFromWarehouseName: string | null
+  shipFromWarehouseKind: PactaShipFromWarehouseKind
+  shipFromWarehouseRaw: string | null
+  shipToLocationId: string | null
+  shipToLocationName: string | null
+  shipToWarehouseRaw: string | null
+  destinationCity: string | null
+  receiverName: string | null
+  receiverPhone: string | null
+  receiverAddress: string | null
+  customerReceivingTime: string | null
+  orderDate: string | null
+  fillDate: string | null
+  pickupDate: string | null
+  shippingDate: string | null
+  arrivalDate: string | null
+  actualReceivedDate: string | null
+  rawUpstreamContractNumber: string | null
+  rawDownstreamContractNumber: string | null
+  notes: string | null
+  createdAt: string
+  updatedAt: string
+  vehicles: PactaDispatchVehicle[]
+  lines: PactaDispatchLine[]
+  documents: PactaDispatchDocument[]
+}
+
+export interface PactaRecommendedContract {
+  contractId: string
+  code: string
+  title: string
+  originalContractNumber: string | null
+  contractKind: string
+  customerGroupName: string | null
+  counterpartyName: string | null
+  remainingAvailableQty: number | null
+  remainingAvailableTon: number | null
+  agreedUnit: string | null
+  isFrameworkUnlimited: boolean
+  matchScore: number
+  matchReason: string
+}
+
+export interface PactaPendingAttributionItem {
+  batch: PactaDispatchBatch
+  recommendations: {
+    sale: PactaRecommendedContract[]
+    purchase: PactaRecommendedContract[]
+  }
+}
+
+export interface PactaWarehouseAliasRule {
+  id: string
+  alias: string
+  warehouseId: string | null
+  warehouseKind: PactaShipFromWarehouseKind
+}
+
+export interface PactaRulesConfig {
+  warehouseAliases: PactaWarehouseAliasRule[]
+  contractRequiredProductIds: string[]
+}
+
+export interface PactaCompanyStamp {
+  id: string
+  name: string
+  entityId: string
+  stampType: string
+  documentSides: Array<'pickup' | 'delivery'>
+  defaultLayers: Record<string, unknown> | null
+  isDefault: boolean
+  enabled: boolean
+  imageUrl: string
+  updatedAt: string
+}
+
+export interface PactaSyncStatus {
+  totalBatches: number
+  pactaNativeBatches: number
+  formdeskSyncBatches: number
+  pendingAttributionCount: number
+  revisionAlertCount: number
+  recentFormdeskBatches: Array<{
+    id: string
+    code: string
+    exportRevision: number
+    attributionStatus: PactaAttributionStatus
+    attributionReason: string | null
+    revisionAlert: string | null
+    rawUpstreamContractNumber: string | null
+    rawDownstreamContractNumber: string | null
+    updatedAt: string
+  }>
+}
+
+export interface PactaAuditLog {
+  id: string
+  actorAuthUserId: string
+  action: string
+  targetType: string
+  targetId: string
+  detail: Record<string, unknown>
+  createdAt: string
+}
+
+export interface PactaBootstrapResponse {
+  actor: PactaActor
+  catalog: PactaCatalog
+  preferences: PactaUserProfile
+  personalSignatures: PersonalSignatureSummary[]
+  signingPresets: Array<{
+    id: string
+    kind: 'signature' | 'stamp'
+    stampType?: string
+    name: string
+    imageData: string
+    userId?: string
+    serviceCompanyId?: string
+    isDefault: boolean
+    documentSides?: Array<'pickup' | 'delivery'>
+  }>
+  pendingAttributionCount: number
+}

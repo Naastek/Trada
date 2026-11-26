@@ -248,6 +248,28 @@ export declare const TRADA_APP_MANIFEST: readonly [{
         readonly packageName: "@trada/label-api";
         readonly sourceRoots: readonly ["server"];
     };
+}, {
+    readonly key: "pacta";
+    readonly technicalKey: "pacta";
+    readonly label: "Pacta";
+    readonly chineseName: "合同履约";
+    readonly kind: "business-app";
+    readonly lifecycle: "active";
+    readonly runtimeEnabled: false;
+    readonly grantable: false;
+    readonly localPort: 8800;
+    readonly publicBasePath: "/trada/pacta/";
+    readonly apiBasePath: "/trada/pacta/api";
+    readonly frontend: {
+        readonly workspace: "frontend/apps/pacta";
+        readonly packageName: "@trada/pacta-web";
+        readonly sourceRoots: readonly ["src"];
+    };
+    readonly backend: {
+        readonly workspace: "backend/apps/pacta";
+        readonly packageName: "@trada/pacta-api";
+        readonly sourceRoots: readonly ["server"];
+    };
 }];
 export type TradaAppEntry = (typeof TRADA_APP_MANIFEST)[number];
 export type AppKey = TradaAppEntry['key'];

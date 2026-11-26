@@ -152,6 +152,14 @@ function collectChangedPaths(basePackages, headPackages) {
   return [...paths].filter((packagePath) => stableJson(basePackages[packagePath]) !== stableJson(headPackages[packagePath]))
 }
 
+function workspaceLinkTarget(packages, packagePath, workspaces) {
+  if (!Object.hasOwn(packages, packagePath)) return null
+  const entry = packages[packagePath]
+  if (!isRecord(entry) || !entry.link) return null
+  const target = normalizePackagePath(entry.resolved)
+  return target && workspaces.has(target) ? target : null
+}
+
 /**
  * Compute known workspace consumers independently of release classification.
  * Unmapped changes remain visible without discarding the known impact.
@@ -183,6 +191,14 @@ export function calculateDependencyImpact({
       if (!reachesBase && !reachesHead) continue
       owned = true
       files.add(`${workspace}/package.json`)
+    }
+    for (const target of [
+      workspaceLinkTarget(basePackages, changedPath, workspaces),
+      workspaceLinkTarget(headPackages, changedPath, workspaces),
+    ]) {
+      if (!target) continue
+      owned = true
+      files.add(`${target}/package.json`)
     }
     if (!owned && !reachesRoot) unmapped.add(`unowned-dependency:${changedPath}`)
     reasons.add(`dependency:${changedPath}`)

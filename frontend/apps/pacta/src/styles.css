@@ -1,0 +1,439 @@
+/* Pacta（合同履约）workspace styles — strictly consuming @trada/ui semantic tokens */
+
+.pacta-toolbar-rail {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+
+.pacta-toolbar-rail > * {
+  flex: 0 0 auto;
+}
+
+.pacta-toolbar-search {
+  flex: 1 1 240px;
+  min-width: 180px;
+  max-width: 340px;
+}
+
+.pacta-table-scroll {
+  width: 100%;
+}
+
+.pacta-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 13px;
+}
+
+.pacta-table th,
+.pacta-table td {
+  padding: 9px 10px;
+  text-align: left;
+  vertical-align: middle;
+  border-bottom: 1px solid var(--color-divider);
+}
+
+.pacta-table th {
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+  background: var(--color-surface-subtle);
+}
+
+.pacta-table td.pacta-num,
+.pacta-table th.pacta-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-family: var(--font-numeric, var(--font-sans));
+  white-space: nowrap;
+}
+
+.pacta-table th .pacta-th-inner {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.pacta-table tbody tr.pacta-row:hover {
+  background: var(--color-surface-subtle);
+}
+
+.pacta-row-code {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+
+.pacta-cell-stack {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.pacta-cell-primary {
+  font-weight: 600;
+  color: var(--color-heading);
+}
+
+.pacta-cell-secondary {
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+
+.pacta-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.35;
+  white-space: nowrap;
+  background: var(--color-surface-alt);
+  color: var(--color-text);
+}
+
+.pacta-badge--sale {
+  background: var(--color-brand-soft);
+  color: var(--color-brand-strong);
+}
+
+.pacta-badge--purchase {
+  background: color-mix(in srgb, var(--color-info, #0369a1) 12%, transparent);
+  color: var(--color-info, #0369a1);
+}
+
+.pacta-badge--warn {
+  background: color-mix(in srgb, var(--color-warning, #b45309) 14%, transparent);
+  color: var(--color-warning, #b45309);
+}
+
+.pacta-badge--danger {
+  background: var(--color-danger-surface);
+  color: var(--color-danger);
+}
+
+.pacta-badge--success {
+  background: color-mix(in srgb, var(--color-success, #15803d) 12%, transparent);
+  color: var(--color-success, #15803d);
+}
+
+.pacta-quota-bar {
+  display: grid;
+  gap: 4px;
+  min-width: 128px;
+}
+
+.pacta-quota-track {
+  position: relative;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--color-surface-alt);
+  overflow: hidden;
+}
+
+.pacta-quota-fill {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  border-radius: 999px;
+  background: var(--color-brand);
+}
+
+.pacta-quota-fill--warn {
+  background: var(--color-warning, #d97706);
+}
+
+.pacta-quota-fill--over {
+  background: var(--color-danger);
+}
+
+.pacta-remaining-over {
+  color: var(--color-danger);
+  font-weight: 700;
+}
+
+.pacta-remaining-warn {
+  color: var(--color-warning, #b45309);
+  font-weight: 700;
+}
+
+/* Expanded inline sub-table using subtle surface hierarchy — zero nested borders */
+.pacta-expanded-row > td {
+  padding: 12px 16px 14px 40px;
+  background: var(--color-surface-subtle);
+  border-bottom: 1px solid var(--color-divider);
+}
+
+.pacta-subtable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.pacta-subtable th,
+.pacta-subtable td {
+  padding: 6px 8px;
+  text-align: left;
+  border-bottom: 1px solid var(--color-divider);
+}
+
+.pacta-subtable th {
+  font-weight: 600;
+  color: var(--color-text-muted);
+  background: transparent;
+}
+
+.pacta-subtable tr:last-child td {
+  border-bottom: 0;
+}
+
+.pacta-row-actions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+/* Secondary row actions: silent reveal on hover/focus-within on fine-pointer desktop, zero layout shift */
+.pacta-row-secondary-action {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+
+.pacta-row:hover .pacta-row-secondary-action,
+.pacta-row:focus-within .pacta-row-secondary-action,
+.pacta-subrow:hover .pacta-row-secondary-action,
+.pacta-subrow:focus-within .pacta-row-secondary-action {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+@media (hover: none), (pointer: coarse), (max-width: 1023px) {
+  .pacta-row-secondary-action {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+.pacta-filter-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--color-text-muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.pacta-filter-trigger--active {
+  color: var(--color-brand-strong);
+  background: var(--color-brand-soft);
+}
+
+/* Order entry & split preview strip (subtle surface, zero nested borders) */
+.pacta-summary-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: var(--color-surface-subtle);
+}
+
+.pacta-summary-metric {
+  display: grid;
+  gap: 2px;
+}
+
+.pacta-summary-metric span {
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+
+.pacta-summary-metric strong {
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-heading);
+}
+
+.pacta-split-preview {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--color-warning, #d97706) 8%, var(--color-surface-subtle));
+}
+
+.pacta-split-preview__title {
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--color-heading);
+}
+
+.pacta-split-list {
+  display: grid;
+  gap: 6px;
+}
+
+.pacta-split-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12px;
+}
+
+/* Dispatch & document studio split layout */
+.pacta-studio {
+  display: grid;
+  grid-template-columns: minmax(340px, 460px) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.pacta-studio__form {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+.pacta-studio__section {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 6px;
+  background: var(--color-surface-subtle);
+}
+
+.pacta-studio__section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pacta-studio__section-head h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--color-heading);
+}
+
+.pacta-studio__preview {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  position: sticky;
+  top: 8px;
+}
+
+.pacta-studio__preview-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pacta-studio__preview-canvas {
+  border-radius: 6px;
+  background: var(--color-surface-alt);
+  padding: 10px;
+  min-height: 360px;
+  overflow: hidden;
+}
+
+.pacta-vehicle-block {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 6px;
+  background: var(--color-surface);
+}
+
+.pacta-pending-list {
+  display: grid;
+  gap: 12px;
+}
+
+.pacta-pending-row {
+  display: grid;
+  grid-template-columns: minmax(260px, 1fr) minmax(300px, 1.15fr);
+  gap: 14px;
+  padding: 14px;
+  border-radius: 6px;
+  background: var(--color-surface-subtle);
+  align-items: start;
+}
+
+.pacta-pending-recs {
+  display: grid;
+  gap: 8px;
+}
+
+.pacta-rec-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--color-surface);
+}
+
+.pacta-signature-preview {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.pacta-signature-preview img {
+  width: 148px;
+  height: 58px;
+  object-fit: contain;
+  border-radius: 6px;
+  background: var(--color-surface);
+  padding: 4px;
+}
+
+.pacta-form-stack {
+  display: grid;
+  gap: 12px;
+}
+
+.pacta-inline-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 1180px) {
+  .pacta-studio {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .pacta-studio__preview {
+    position: static;
+  }
+}
+
+@media (max-width: 900px) {
+  .pacta-pending-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .pacta-toolbar-rail {
+    flex-wrap: wrap;
+  }
+}
