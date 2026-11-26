@@ -436,6 +436,7 @@ export async function repo_activateLegalContract(this: MemoryRicherBusinessRepos
     const deal = contract.dealId ? this.deals.get(contract.dealId) ?? null : null
     if (deal && deal.status !== 'active') throw new HttpError(409, '已归档业务不能启用合同')
     if (deal && contract.direction === 'sale' && !deal.customerGroupId) throw new HttpError(409, '历史业务必须先补绑客户集团，才能启用销售合同')
+    if (!contract.partyId) throw new HttpError(409, '启用前请先补全往来主体')
     if (contract.direction === 'sale') this.requiredActiveParty(contract.partyId)
     if (contract.direction === 'sale' && contract.customerTitleId && this.customerTitles.get(contract.customerTitleId)?.status !== 'active') throw new HttpError(409, '销售合同的客户抬头已停用，不能启用合同')
     const effectiveStartDate = contract.executionStartDate ?? contract.effectiveDate

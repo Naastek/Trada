@@ -1,5 +1,5 @@
 import { useDeferredValue, useEffect, useMemo, useState } from "react"
-import { Archive, ArrowLeft, Pencil, Plus, Trash2 } from "lucide-react"
+import { Archive, ArrowLeft, GitFork, List, Pencil, Plus, Trash2 } from "lucide-react"
 import { Button, TextAction } from "@trada/ui/controls"
 import { SearchField } from "@trada/ui/form"
 import { PageActions, Stack } from "@trada/ui/layout"
@@ -24,6 +24,7 @@ import {
   formatBusinessDate,
   formatPercent,
   labelOfOwner,
+  labelOfParty,
   readBusinessMapLocation,
   replaceBusinessMapLocation,
   type BusinessLedgerView,
@@ -33,6 +34,7 @@ import {
   type View,
 } from "../workspaceModel"
 import { ContractsView } from "./ContractsView"
+import { DealTreeWorkspace } from "./DealTreeWorkspace"
 
 type ProjectDetailTab = "overview" | "contracts" | "costs"
 
@@ -70,6 +72,10 @@ export function DealsView({
   const initialLocation = useMemo(() => readBusinessMapLocation(), [])
   const [selectedDealId, setSelectedDealId] = useState<string>(initialLocation.dealId)
   const [detailTab, setDetailTab] = useState<ProjectDetailTab>(() => toDetailTab(initialLocation.tab))
+  const [layout, setLayout] = useState<"list" | "tree">(initialLocation.layout ?? "list")
+  const [highlightDealId, setHighlightDealId] = useState<string>(initialLocation.highlightDealId ?? "")
+  const [highlightContractId, setHighlightContractId] = useState<string>(initialLocation.highlightContractId ?? "")
+  const [fromView, setFromView] = useState<string>(initialLocation.fromView ?? "")
   const [query, setQuery] = useState("")
   const [groupFilter, setGroupFilter] = useState<string>(initialLocation.customerGroupId && initialLocation.customerGroupId !== "__unclassified__" ? initialLocation.customerGroupId : "all")
   const [tradeTypeFilter, setTradeTypeFilter] = useState<string>("all")
@@ -80,10 +86,32 @@ export function DealsView({
     () => boot.deals.find((item) => item.id === selectedDealId) ?? null,
     [boot.deals, selectedDealId],
   )
+  const highlightedDeal = useMemo(
+    () => (highlightDealId ? boot.deals.find((item) => item.id === highlightDealId) ?? null : null),
+    [boot.deals, highlightDealId],
+  )
 
   useEffect(() => {
     onBusinessMapDealSelectedChange(Boolean(selectedDeal))
   }, [onBusinessMapDealSelectedChange, selectedDeal])
+
+  const switchLayout = (nextLayout: "list" | "tree") => {
+    setLayout(nextLayout)
+    replaceBusinessMapLocation({
+      dealId: "",
+      layout: nextLayout,
+      highlightDealId,
+      highlightContractId,
+      fromView,
+    })
+  }
+
+  const clearHighlight = () => {
+    setHighlightDealId("")
+    setHighlightContractId("")
+    setFromView("")
+    replaceBusinessMapLocation({ highlightDealId: "", highlightContractId: "", fromView: "" })
+  }
 
   const openProject = (deal: TradeDeal, tab: ProjectDetailTab = "overview") => {
     setSelectedDealId(deal.id)
@@ -93,12 +121,25 @@ export function DealsView({
       businessPortfolioId: "",
       dealId: deal.id,
       tab: tab === "costs" ? "documents" : tab,
+      layout,
+      highlightDealId: "",
+      highlightContractId: "",
+      fromView,
     })
   }
 
   const backToList = () => {
     setSelectedDealId("")
-    replaceBusinessMapLocation({ customerGroupId: "", businessPortfolioId: "", dealId: "", tab: "overview" })
+    replaceBusinessMapLocation({
+      customerGroupId: "",
+      businessPortfolioId: "",
+      dealId: "",
+      tab: "overview",
+      layout,
+      highlightDealId: "",
+      highlightContractId: "",
+      fromView: "",
+    })
   }
 
   const archiveProject = async (deal: TradeDeal) => {
@@ -153,6 +194,7 @@ export function DealsView({
         if (tradeTypeFilter === "__unclassified__" ? Boolean(deal.tradeType?.trim()) : deal.tradeType?.trim() !== tradeTypeFilter) return false
       }
       if (!deferredQuery) return true
+      const dealContracts = boot.legalContracts.filter((contract) => contract.dealId === deal.id)
       const haystack = [
         dealProjectName(deal),
         deal.code,
@@ -160,6 +202,12 @@ export function DealsView({
         deal.customerGroupName ?? deal.customerName ?? "",
         deal.productName ?? "",
         labelOfOwner(boot, deal.ownerAuthUserId),
+        ...dealContracts.flatMap((contract) => [
+          contract.title ?? "",
+          contract.contractNumber,
+          contract.folioCode ?? "",
+          labelOfParty(boot.parties, contract.partyId),
+        ]),
       ].join(" ").toLowerCase()
       return haystack.includes(deferredQuery)
     })
@@ -182,13 +230,16 @@ export function DealsView({
           actions={
             <PageActions>
               <Button icon={<ArrowLeft size={15} />} onClick={backToList}>返回合同归组</Button>
+              {fromView === "globalLedger" ? (
+                <Button onClick={() => onNavigateToGlobalLedger("contracts")}>返回合同管理</Button>
+              ) : null}
               {isActive && boot.capabilities.manageContracts ? (
                 <>
                   <Button icon={<Plus size={15} />} variant="primary" onClick={() => onOpen({ kind: "legalContract", deal: selectedDeal, contractDirection: "purchase" })}>
-                    登记采购合同
+                    录入采购合同
                   </Button>
                   <Button icon={<Plus size={15} />} onClick={() => onOpen({ kind: "legalContract", deal: selectedDeal, contractDirection: "sale" })}>
-                    登记销售合同
+                    录入销售合同
                   </Button>
                   <Button icon={<Plus size={15} />} onClick={() => onOpen({ kind: "otherCost", deal: selectedDeal })}>
                     记一笔归组费用
@@ -373,15 +424,66 @@ export function DealsView({
         </div>
       </Panel>
 
-      <Panel title={`合同归组列表（${filteredDeals.length}）`}>
+      {highlightedDeal ? (
+        <div className="richer-locate-banner" role="status">
+          <div className="richer-locate-banner__text">
+            <strong>{fromView === "globalLedger" ? "来自「合同管理」" : "已定位合同归组"}</strong>
+            <span>当前定位：「{dealProjectName(highlightedDeal)}」（{highlightedDeal.code}）</span>
+          </div>
+          <div className="richer-locate-banner__actions">
+            <Button variant="primary" onClick={() => openProject(highlightedDeal, "overview")}>进入归组详情</Button>
+            {fromView === "globalLedger" ? (
+              <Button icon={<ArrowLeft size={14} />} onClick={() => onNavigateToGlobalLedger("contracts")}>返回合同管理</Button>
+            ) : null}
+            <TextAction onClick={clearHighlight}>清除定位</TextAction>
+          </div>
+        </div>
+      ) : null}
+
+      <Panel
+        title={layout === "tree" ? `合同归组树状视图（${filteredDeals.length}）` : `合同归组列表（${filteredDeals.length}）`}
+        actions={
+          <div className="richer-view-switch" role="group" aria-label="合同归组展示方式">
+            <Button
+              icon={<List size={15} />}
+              variant={layout === "list" ? "primary" : "secondary"}
+              aria-pressed={layout === "list"}
+              onClick={() => switchLayout("list")}
+            >
+              列表视图
+            </Button>
+            <Button
+              icon={<GitFork size={15} />}
+              variant={layout === "tree" ? "primary" : "secondary"}
+              aria-pressed={layout === "tree"}
+              onClick={() => switchLayout("tree")}
+            >
+              树状视图
+            </Button>
+          </div>
+        }
+      >
         <TableToolbar
           label="筛选合同归组"
           summary={`${filteredDeals.length} 个合同组`}
           onReset={query || groupFilter !== "all" || tradeTypeFilter !== "all" || statusFilter !== "active" ? () => { setQuery(""); setGroupFilter("all"); setTradeTypeFilter("all"); setStatusFilter("active") } : undefined}
         >
-          <SearchField ariaLabel="搜索合同归组" placeholder="搜索归组名称、编号、贸易类型、客户集团或负责人" value={query} onValueChange={setQuery} />
+          <SearchField ariaLabel="搜索合同归组" placeholder="搜索归组名称、编号、合同号、合同名称、客户集团或负责人" value={query} onValueChange={setQuery} />
         </TableToolbar>
 
+        {layout === "tree" ? (
+          <DealTreeWorkspace
+            boot={boot}
+            deals={filteredDeals}
+            deferredQuery={deferredQuery}
+            highlightDealId={highlightDealId}
+            highlightContractId={highlightContractId}
+            contractAnalysisByDeal={contractAnalysisByDeal}
+            onOpenProject={openProject}
+            onOpen={onOpen}
+            onReload={onReload}
+          />
+        ) : (
         <Table label="合同归组列表">
           <thead>
             <tr>
@@ -475,6 +577,21 @@ export function DealsView({
                     <TextAction onClick={() => openProject(deal, "contracts")}>
                       采 {purchaseCount} / 销 {saleCount}
                     </TextAction>
+                    {contracts.length > 0 ? (
+                      <div className="richer-deal-list-contracts">
+                        {contracts.slice(0, 3).map((contract) => (
+                          <button
+                            key={contract.id}
+                            type="button"
+                            className="richer-deal-contract-chip"
+                            onClick={() => onOpen({ kind: "contractDetails", contract })}
+                          >
+                            {contract.title?.trim() || contract.contractNumber}
+                          </button>
+                        ))}
+                        {contracts.length > 3 ? <span className="richer-cell-muted">等 {contracts.length} 份</span> : null}
+                      </div>
+                    ) : null}
                   </td>
                   <td>
                     {analysis?.contributionMarginAmount != null ? (
@@ -517,6 +634,7 @@ export function DealsView({
             })}
           </tbody>
         </Table>
+        )}
       </Panel>
       {confirmDialog}
     </Stack>

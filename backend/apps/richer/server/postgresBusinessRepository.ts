@@ -140,7 +140,7 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
 
    async requireActiveParty(client: Queryable, partyId: string) { return repo_requireActiveParty.call(this, client, partyId) }
    async requirePartyRole(client: Queryable, partyId: string, role: string) { return repo_requirePartyRole.call(this, client, partyId, role) }
-   async contractCommercial(client: Queryable, input: Partial<CreateLegalContractInput>, direction: 'purchase' | 'sale', current?: LegalContract) { return repo_contractCommercial.call(this, client, input, direction, current) }
+   async contractCommercial(client: Queryable, input: Partial<CreateLegalContractInput>, direction: 'purchase' | 'sale' | 'other', current?: LegalContract) { return repo_contractCommercial.call(this, client, input, direction, current) }
    async contractProductIds(client: Queryable, inputProductIds: string[] | undefined, deal: TradeDeal | null, current?: LegalContract) { return repo_contractProductIds.call(this, client, inputProductIds, deal, current) }
   async createDeal(input: CreateTradeDealInput, actor: RicherActor) { return repo_createDeal.call(this, input, actor) }
   async updateDeal(id: string, input: UpdateTradeDealInput, actor: RicherActor) { return repo_updateDeal.call(this, id, input, actor) }

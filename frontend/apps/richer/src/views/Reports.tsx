@@ -186,7 +186,7 @@ export function Reports({
     }
     const partyById = new Map(boot.parties.map(party => [party.id, party]))
     for (const contract of boot.legalContracts) {
-      const party = partyById.get(contract.partyId)
+      const party = contract.partyId ? partyById.get(contract.partyId) : undefined
       if (party?.customerGroupId && party.customerGroupName && !map.has(party.customerGroupId)) {
         map.set(party.customerGroupId, party.customerGroupName)
       }

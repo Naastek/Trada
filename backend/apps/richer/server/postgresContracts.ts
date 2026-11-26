@@ -5,9 +5,11 @@ import type { ContractEvidenceDocumentInput,ContractLineInput,ContractMainDocume
 import { OTHER_COST_TYPES, TRADE_TERMS, tradeTermToPriceBasis, type LegalContract, type RicherActor, type RicherDocument, type TradeDeal } from './domain.js'
 import { HttpError } from './httpError.js'
 import type { PostgresRicherBusinessRepository } from './postgresBusinessRepository.js'
+import { syncFolioContractsToRicher } from './folioContractSync.js'
 import { assertFolioReferenceSources,audit,ContractRow,dec,ExecutionBasisRow,idempotencyReplay,loadContractLinks,loadContracts,loadDeals,loadOtherCosts,previousDate,recordIdempotency,replaceFolioReferences,requestFingerprint,required,validDate,visibleOwnerAuthUserIds,visibleSql,withTransaction } from './postgresRepositoryHelpers.js'
 
 export async function repo_listLegalContracts(this: PostgresRicherBusinessRepository, actor: RicherActor, dealId?: string) {
+    await syncFolioContractsToRicher(this.pool)
     return loadContracts(this.pool, actor, undefined, dealId)
   }
 
@@ -543,7 +545,7 @@ export async function repo_updateDraftLegalContract(this: PostgresRicherBusiness
           await client.query('delete from contract_lines where contract_id=$1', [id])
           if (input.lines.length > 0) await insertNormalizedContractLines(client, id, input.lines)
         }
-        if (currentContract.folioContractId && hasFolioContracts) {
+        if (currentContract.folioContractId && hasFolioContracts && (row.direction === 'purchase' || row.direction === 'sale')) {
           const validFolioProducts: string[] = []
           for (const pid of productIds) {
             const resolved = await resolveFolioRecordId(client, 'products', pid)
@@ -668,7 +670,7 @@ export async function repo_reviseLegalContract(this: PostgresRicherBusinessRepos
         if (documentKind === 'main_contract') await client.query('insert into contract_document_heads(contract_id,document_id,updated_at) values($1,$2,now()) on conflict(contract_id) do update set document_id=excluded.document_id,updated_at=excluded.updated_at', [id, documentId])
         await audit(client, actor, current ? 'document.versioned' : 'document.created', 'document', documentId)
       }
-      if (currentContract.folioContractId && hasFolioContracts) {
+      if (currentContract.folioContractId && hasFolioContracts && (row.direction === 'purchase' || row.direction === 'sale')) {
         const validFolioProducts: string[] = []
         for (const pid of productIds) {
           const resolved = await resolveFolioRecordId(client, 'products', pid)
@@ -726,6 +728,7 @@ export async function repo_activateLegalContract(this: PostgresRicherBusinessRep
       if (row.status !== 'draft' && row.status !== 'archived') throw new HttpError(409, '只有草稿或已停用合同可以启用')
       if (deal && deal.status !== 'active') throw new HttpError(409, '已归档业务不能启用合同')
       if (deal && row.direction === 'sale' && !deal.customer_group_id) throw new HttpError(409, '历史业务必须先补绑客户集团，才能启用销售合同')
+      if (!row.party_id) throw new HttpError(409, '启用前请先补全往来主体')
       if (row.direction === 'sale') await this.requireActiveParty(client, row.party_id)
       const effectiveStartDate = row.execution_start_date ?? row.effective_date
       const effectiveEndDate = row.execution_end_date ?? row.expiry_date

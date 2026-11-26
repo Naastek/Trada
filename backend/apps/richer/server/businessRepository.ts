@@ -162,7 +162,7 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
     return party
   }
 
-   contractCommercial(input: Partial<ContractCommercialInput> & { effectiveDate?: string; expiryDate?: string }, direction: 'purchase' | 'sale', current?: LegalContract) {
+   contractCommercial(input: Partial<ContractCommercialInput> & { effectiveDate?: string; expiryDate?: string }, direction: 'purchase' | 'sale' | 'other', current?: LegalContract) {
     void direction
     if (input.directCosts !== undefined) throw new HttpError(400, '其他成本不属于合同内容，请在背靠背关系中追加')
     const ownEntityId = input.ownEntityId ?? current?.ownEntityId ?? null

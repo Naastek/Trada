@@ -136,7 +136,7 @@ export async function repo_updateDeal(this: MemoryRicherBusinessRepository, id: 
           ...deal.terms.map(terms => terms.salePartyId),
           ...saleContracts.flatMap(contract => [contract.partyId, ...contract.revisions.map(revision => revision.partyId)]),
         ]
-        if (historicalSalePartyIds.some(partyId => this.parties.get(partyId)?.customerGroupId !== group.id)) throw new HttpError(409, '所选客户集团与历史销售往来单位不一致，不能补绑')
+        if (historicalSalePartyIds.some(partyId => partyId !== null && this.parties.get(partyId)?.customerGroupId !== group.id)) throw new HttpError(409, '所选客户集团与历史销售往来单位不一致，不能补绑')
         customerGroupId = group.id
         customerGroupName = group.name
       }
@@ -255,7 +255,7 @@ export async function repo_createExecution(this: MemoryRicherBusinessRepository,
       const sale = saleBasis ? this.legalContracts.get(saleBasis.contractId) : null
       if (!purchaseBasis || !saleBasis || !purchase || !sale || purchase.dealId !== deal.id || sale.dealId !== deal.id || purchase.direction !== 'purchase' || sale.direction !== 'sale' || purchaseBasis.entryStatus !== 'completed' || saleBasis.entryStatus !== 'completed') throw new HttpError(400, '所选采购或销售执行依据与业务不匹配')
       if ((input.purchaseContractId && purchase.id !== input.purchaseContractId) || (input.saleContractId && sale.id !== input.saleContractId)) throw new HttpError(400, '所选执行依据不属于订单关联合同')
-      if (this.parties.get(sale.partyId)?.customerGroupId !== deal.customerGroupId) throw new HttpError(400, '销售合同往来单位必须属于业务客户集团')
+      if (!sale.partyId || this.parties.get(sale.partyId)?.customerGroupId !== deal.customerGroupId) throw new HttpError(400, '销售合同往来单位必须属于业务客户集团')
       if (![...this.contractLinks.values()].some((row) => row.purchaseContractId === purchase.id && row.saleContractId === sale.id)) throw new HttpError(409, '请先在合同台账确认所选采购合同和销售合同的背靠背关系')
       const date = dateValue(input.executionDate, '执行日期')
       assertContractExecutableOn(purchase, [...this.contractLegalEvents.values()].filter((event) => event.contractId === purchase.id), date)
@@ -328,7 +328,7 @@ export async function repo_createExecution(this: MemoryRicherBusinessRepository,
       if (!input.purchaseContractId || !input.saleContractId) throw new HttpError(400, '必须同时选择采购合同和销售合同')
       const purchase = this.legalContracts.get(input.purchaseContractId); const sale = this.legalContracts.get(input.saleContractId)
       if (!purchase || !sale || purchase.dealId !== deal.id || sale.dealId !== deal.id || purchase.direction !== 'purchase' || sale.direction !== 'sale') throw new HttpError(400, '所选采购合同或销售合同与业务不匹配')
-      if (deal.customerGroupId ? this.parties.get(sale.partyId)?.customerGroupId !== deal.customerGroupId : sale.partyId !== deal.customerPartyId) throw new HttpError(400, '销售合同往来单位必须属于业务客户集团')
+      if (deal.customerGroupId ? (!sale.partyId || this.parties.get(sale.partyId)?.customerGroupId !== deal.customerGroupId) : sale.partyId !== deal.customerPartyId) throw new HttpError(400, '销售合同往来单位必须属于业务客户集团')
       const hasMain = (contractId: string) => [...this.documents.values()].some((document) => document.linkedType === 'legal_contract' && document.linkedId === contractId && document.documentKind === 'main_contract' && document.isCurrent)
       if (purchase.status !== 'effective' || sale.status !== 'effective' || !hasMain(purchase.id) || !hasMain(sale.id)) throw new HttpError(409, '执行只能关联已生效且主件齐备的采购合同和销售合同')
       const purchaseUnitPrice = effectiveContractUnitPrice(purchase)

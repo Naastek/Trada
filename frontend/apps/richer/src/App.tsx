@@ -160,6 +160,9 @@ function replaceNavigationState(view: View, subviews: NavigationSubviews) {
     params.delete("customerGroup");
     params.delete("businessPortfolio");
     params.delete("deal");
+    params.delete("highlightDeal");
+    params.delete("highlightContract");
+    params.delete("from");
     params.delete("tab");
     params.delete("filter");
   }
@@ -301,10 +304,35 @@ export default function App() {
       replaceNavigationState(nextView, navigationSubviews);
     });
   }, [confirmFolioExitIfDirty, folioWorkspaceDirty, navigationSubviews, view]);
-  const navigateToBusinessDeal = useCallback((deal: TradeDeal, tab: BusinessMapTab) => {
-    replaceBusinessMapLocation({ customerGroupId: deal.customerGroupId ?? "", businessPortfolioId: deal.businessPortfolioId ?? "", dealId: deal.id, tab });
+  const navigateToBusinessDeal = useCallback((
+    deal: TradeDeal,
+    tab: BusinessMapTab,
+    options?: { locateInTree?: boolean; highlightContractId?: string; fromView?: View },
+  ) => {
+    if (options?.locateInTree) {
+      replaceBusinessMapLocation({
+        customerGroupId: "",
+        businessPortfolioId: "",
+        dealId: "",
+        tab,
+        layout: "tree",
+        highlightDealId: deal.id,
+        highlightContractId: options.highlightContractId ?? "",
+        fromView: options.fromView ?? view,
+      });
+    } else {
+      replaceBusinessMapLocation({
+        customerGroupId: deal.customerGroupId ?? "",
+        businessPortfolioId: deal.businessPortfolioId ?? "",
+        dealId: deal.id,
+        tab,
+        highlightDealId: "",
+        highlightContractId: "",
+        fromView: options?.fromView ?? view,
+      });
+    }
     setView("business");
-  }, []);
+  }, [view]);
   const navigateToGlobalLedger = useCallback((nextTab: GlobalLedgerTab) => {
     setGlobalLedgerTab(nextTab);
     setView("globalLedger");

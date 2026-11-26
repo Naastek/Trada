@@ -56,7 +56,7 @@ export function ViewContent({
   onGlobalLedgerTabChange: (tab: GlobalLedgerTab) => void
   onContractViewModeChange: (view: ContractViewMode) => void
   onNavigate: (view: View) => void
-  onNavigateToBusinessDeal: (deal: TradeDeal, tab: BusinessMapTab) => void
+  onNavigateToBusinessDeal: (deal: TradeDeal, tab: BusinessMapTab, options?: { locateInTree?: boolean; highlightContractId?: string; fromView?: View }) => void
   onNavigateToGlobalLedger: (tab: GlobalLedgerTab) => void
   onBusinessMapDealSelectedChange: (selected: boolean) => void
   onOpen: (selection: Selection) => void

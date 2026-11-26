@@ -97,7 +97,7 @@ export async function repo_requirePartyRole(this: PostgresRicherBusinessReposito
     return party
   }
 
-export async function repo_contractCommercial(this: PostgresRicherBusinessRepository, client: Queryable, input: Partial<CreateLegalContractInput>, direction: 'purchase' | 'sale', current?: LegalContract) {
+export async function repo_contractCommercial(this: PostgresRicherBusinessRepository, client: Queryable, input: Partial<CreateLegalContractInput>, direction: 'purchase' | 'sale' | 'other', current?: LegalContract) {
     void direction
     if (input.directCosts !== undefined) throw new HttpError(400, '其他成本不属于合同内容，请在背靠背关系中追加')
     const ownEntityId = input.ownEntityId ?? current?.ownEntityId ?? null

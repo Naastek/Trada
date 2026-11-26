@@ -310,12 +310,13 @@ export type ContractRow = QueryResultRow &
   ContractCommercialRow & {
     id: string
     deal_id: string | null
-    direction: 'purchase' | 'sale'
+    direction: 'purchase' | 'sale' | 'other'
+    folio_contract_kind?: 'purchase' | 'sale' | 'transport' | 'tripartite' | 'other' | null
     contract_structure: LegalContract['contractStructure']
     document_nature?: LegalContract['documentNature']
     title?: string | null
     owner_auth_user_id?: string
-    party_id: string
+    party_id: string | null
     contract_number: string
     signed_date: string | null
     effective_date: string | null
@@ -617,6 +618,7 @@ export async function loadContracts(queryable: Queryable, actor: RicherActor, id
       productIds: contractProducts.filter(item => item.contract_id === row.id).map(item => item.product_id),
       lines,
       direction: row.direction,
+      folioContractKind: row.folio_contract_kind ?? null,
       contractStructure: row.contract_structure,
       documentNature: row.document_nature ?? (row.contract_structure === 'framework' ? 'framework' : 'formal'),
       title: row.title ?? null,

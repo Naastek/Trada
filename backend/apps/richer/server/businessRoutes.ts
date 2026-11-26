@@ -532,7 +532,7 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
       ...(customerPartyId ? [{ sourceTable: 'parties' as const, sourceRecordId: customerPartyId }] : []),
     ]
   }
-  function contractReferenceSources(input: { ownEntityId?: string | null; partyId?: string; productIds?: string[] }) {
+  function contractReferenceSources(input: { ownEntityId?: string | null; partyId?: string | null; productIds?: string[] }) {
     return [
       ...(input.ownEntityId ? [{ sourceTable: 'own_entities' as const, sourceRecordId: input.ownEntityId }] : []),
       ...(input.partyId ? [{ sourceTable: 'parties' as const, sourceRecordId: input.partyId }] : []),

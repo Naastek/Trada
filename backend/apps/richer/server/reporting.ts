@@ -62,7 +62,7 @@ export function filterContractsForReporting(
     if (filters.dealId || filters.businessPortfolioId) return false
     if (filters.tradeType && filters.tradeType !== '__unclassified__') return false
     if (filters.customerPartyId && contract.partyId !== filters.customerPartyId) return false
-    if (filters.customerGroupId && partyById.get(contract.partyId)?.customerGroupId !== filters.customerGroupId) return false
+    if (filters.customerGroupId && (!contract.partyId || partyById.get(contract.partyId)?.customerGroupId !== filters.customerGroupId)) return false
     if (filters.productId && !(contract.productIds ?? []).includes(filters.productId) && !(contract.lines ?? []).some(line => line.productId === filters.productId)) return false
     return true
   })

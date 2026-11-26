@@ -10,6 +10,7 @@ import { Status, Table } from "./components/WorkspacePrimitives";
 import { notify } from "./toast";
 import {
   OTHER_COST_TYPE_LABELS,
+  contractDirectionLabel,
   dealBusinessPath,
   downloadDocument,
   errorMessage,
@@ -101,7 +102,7 @@ export function ContractDetails({ boot, contract, revisionId, priceIntervalId, o
   };
 
   return <>
-    <Modal open title={`${contract.direction === "purchase" ? "采购" : "销售"}合同 ${terms.contractNumber}`} onClose={onClose}>
+    <Modal open title={`${contractDirectionLabel(contract)} ${terms.contractNumber}`} onClose={onClose}>
       <Stack>
         {canEdit && onOpen && (boot.capabilities.manageContracts || (boot.capabilities.settle && contract.status === "draft")) ? (
           <PageActions>

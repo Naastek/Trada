@@ -55,29 +55,50 @@ export function productDisplayName(product: Pick<Product, "name" | "specificatio
 
 const BUSINESS_MAP_TABS = new Set<BusinessMapTab>(["overview", "next", "outcome", "contracts", "orders", "settlements", "documents"]);
 
-export type BusinessMapLocation = { customerGroupId: string; businessPortfolioId: string; dealId: string; tab: BusinessMapTab };
+export type BusinessMapLocation = {
+  customerGroupId: string;
+  businessPortfolioId: string;
+  dealId: string;
+  tab: BusinessMapTab;
+  layout?: "list" | "tree";
+  highlightDealId?: string;
+  highlightContractId?: string;
+  fromView?: string;
+};
 
 export function readBusinessMapLocation(): BusinessMapLocation {
   const params = new URLSearchParams(window.location.search);
   const tab = params.get("tab");
+  const layout = params.get("layout");
   return {
     customerGroupId: params.get("customerGroup") ?? "",
     businessPortfolioId: params.get("businessPortfolio") ?? "",
     dealId: params.get("deal") ?? "",
     tab: BUSINESS_MAP_TABS.has(tab as BusinessMapTab) ? tab as BusinessMapTab : "overview",
+    layout: layout === "tree" ? "tree" : "list",
+    highlightDealId: params.get("highlightDeal") ?? "",
+    highlightContractId: params.get("highlightContract") ?? "",
+    fromView: params.get("from") ?? "",
   };
 }
 
 export function replaceBusinessMapLocation(location: Partial<BusinessMapLocation>) {
   const params = new URLSearchParams(window.location.search);
   params.set("view", "business");
-  params.set("layout", "tree");
-  const fields: Array<[keyof Omit<BusinessMapLocation, "tab">, string]> = [["customerGroupId", "customerGroup"], ["businessPortfolioId", "businessPortfolio"], ["dealId", "deal"]];
+  const fields: Array<[keyof Omit<BusinessMapLocation, "tab" | "layout">, string]> = [
+    ["customerGroupId", "customerGroup"],
+    ["businessPortfolioId", "businessPortfolio"],
+    ["dealId", "deal"],
+    ["highlightDealId", "highlightDeal"],
+    ["highlightContractId", "highlightContract"],
+    ["fromView", "from"],
+  ];
   for (const [field, queryName] of fields) {
     const value = location[field];
     if (value === undefined) continue;
     if (value) params.set(queryName, value); else params.delete(queryName);
   }
+  if (location.layout) params.set("layout", location.layout);
   if (location.tab) params.set("tab", location.tab);
   const query = params.toString();
   window.history.replaceState(window.history.state, "", `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`);
@@ -154,7 +175,8 @@ export function formatPercent(value?: string | null) {
   })}%`;
 }
 
-export function labelOfParty(parties: Party[], id: string) {
+export function labelOfParty(parties: Party[], id: string | null | undefined) {
+  if (!id) return "未填写";
   return parties.find((row) => row.id === id)?.name ?? "—";
 }
 
@@ -163,9 +185,26 @@ export function labelOfProduct(products: Product[], id: string) {
   return product ? productDisplayName(product) : undefined;
 }
 
-export function labelOfOwnEntity(entities: OwnEntity[], id: string | null) {
+export function labelOfOwnEntity(entities: OwnEntity[], id: string | null | undefined) {
+  if (!id) return "未填写";
   const row = entities.find((entity) => entity.id === id);
-  return row ? (row.shortName || row.name) : "历史合同未记录抬头";
+  return row ? (row.shortName || row.name) : "未填写";
+}
+
+export function contractDirectionLabel(contract: Pick<LegalContract, "direction" | "folioContractKind">) {
+  if (contract.direction === "purchase") return "采购合同";
+  if (contract.direction === "sale") return "销售合同";
+  if (contract.folioContractKind === "transport") return "运输合同";
+  if (contract.folioContractKind === "tripartite") return "三方协议";
+  return "其他协议";
+}
+
+export function contractDocumentNatureLabel(contract: Pick<LegalContract, "documentNature" | "contractStructure">) {
+  if (contract.documentNature === "framework" || (!contract.documentNature && contract.contractStructure === "framework")) return "框架合同";
+  if (contract.documentNature === "addendum") return "补充协议";
+  if (contract.documentNature === "quotation") return "报价单";
+  if (contract.documentNature === "other") return "其他";
+  return "正式合同";
 }
 
 export function dealProjectName(row: TradeDeal) {

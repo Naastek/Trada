@@ -4,7 +4,7 @@ import path from 'node:path'
 import { DataType, newDb } from 'pg-mem'
 import request from 'supertest'
 import { describe, expect, it } from 'vitest'
-import { createFolioContract, ensureCoreSchema, getFolioContract, listFolioContracts } from '@trada/core-db'
+import { createFolioContract, ensureCoreSchema, getFolioContract, listFolioContracts, updateFolioContract } from '@trada/core-db'
 import { createApp } from './createApp.js'
 import { FileDocumentStorage } from './documentStorage.js'
 import { PostgresRicherBusinessRepository } from './postgresBusinessRepository.js'
@@ -71,7 +71,7 @@ async function createCoreRicherFixture() {
     CREATE TABLE deal_leg_terms (id text PRIMARY KEY, terms_version_id text NOT NULL, direction text NOT NULL, party_id text NOT NULL, unit_price numeric(18,6) NOT NULL, tax_rate numeric(5,2), price_basis text NOT NULL, payment_days integer NOT NULL DEFAULT 0);
     CREATE TABLE direct_costs (id text PRIMARY KEY, terms_version_id text, contract_revision_id text, label text NOT NULL, amount numeric(18,2) NOT NULL, allocation_policy text NOT NULL DEFAULT 'quantity', created_at timestamptz NOT NULL DEFAULT now());
     CREATE TABLE legal_contracts (
-      id text PRIMARY KEY, deal_id text, direction text NOT NULL, own_entity_id text, party_id text NOT NULL,
+      id text PRIMARY KEY, deal_id text, direction text NOT NULL, folio_contract_kind text, own_entity_id text, party_id text,
       customer_title_id text, contract_number text NOT NULL, title text, document_nature text, contract_structure text NOT NULL DEFAULT 'complete',
       currency text, quantity numeric(18,3), quantity_unit text, pricing_mode text NOT NULL DEFAULT 'unit_price',
       unit_price numeric(18,6), total_amount numeric(18,2), tax_basis text, tax_rate numeric(5,2), price_basis text, trade_term text,
@@ -531,6 +531,145 @@ describe('Richer + Folio Core PG single-transaction contracts', () => {
         expect.objectContaining({ productId: p1LocalId, taxBasis: 'tax_inclusive', tradeTerm: 'DDP', priceBasis: 'delivered', paymentDays: 15 }),
         expect.objectContaining({ productId: p2LocalId, taxBasis: 'tax_exclusive', tradeTerm: 'EXW', priceBasis: 'ex_works', paymentDays: 30 }),
       ])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('automatically syncs all Folio contracts (including incomplete parties and non-purchase/sale kinds) into Richer without duplicates or clobbering deal assignment', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'richer-folio-sync-'))
+    try {
+      const { pool, repo, profiles } = await createCoreRicherFixture()
+      const app = createApp({
+        coreDbPool: pool,
+        profileRepository: profiles,
+        businessRepository: repo,
+        documentStorage: new FileDocumentStorage(dir),
+        auth: {
+          authOverride: {
+            authUserId: admin.authUserId,
+            username: 'admin',
+            displayName: admin.displayName,
+            role: 'admin',
+            isPlatformAdmin: true,
+          },
+        },
+      })
+
+      // Seed a customer group & deal so we can verify deal assignment is preserved across Folio updates
+      await pool.query(`INSERT INTO customer_groups (id, name, status) VALUES ('cg-sync-1', '正新集团', 'active')`)
+      await pool.query(
+        `INSERT INTO trade_deals (id, code, name, customer_group_id, owner_auth_user_id, status)
+         VALUES ('deal-sync-1', '20261126-ZXJT-001', '正新集团 · 薯条', 'cg-sync-1', $1, 'active')`,
+        [admin.authUserId],
+      )
+
+      // Create two Folio contracts directly: one incomplete purchase contract (no ownEntity/counterparty) and one transport contract
+      const incompletePurchase = await createFolioContract(pool, {
+        title: '采购合同 2026101203 (2026101203)',
+        originalContractNumber: '2026101203',
+        contractKind: 'purchase',
+        documentNature: 'formal',
+        ownEntityIds: [],
+        counterpartyEntityIds: [],
+        actorAuthUserId: admin.authUserId,
+        actorDisplayName: admin.displayName,
+      })
+      const transportContract = await createFolioContract(pool, {
+        title: '华东冷链运输协议 2026',
+        contractKind: 'transport',
+        documentNature: 'framework',
+        ownEntityIds: [],
+        counterpartyEntityIds: [],
+        actorAuthUserId: admin.authUserId,
+        actorDisplayName: admin.displayName,
+      })
+
+      // First GET /api/legal-contracts syncs both into public.legal_contracts
+      const listRes1 = await request(app).get('/api/legal-contracts').set('Cookie', 'passauth_session=ok').expect(200)
+      const syncedList1 = listRes1.body.legalContracts as Array<{
+        id: string
+        folioContractId: string | null
+        folioCode: string | null
+        title: string | null
+        contractNumber: string
+        direction: string
+        folioContractKind: string | null
+        partyId: string | null
+        ownEntityId: string | null
+        dealId: string | null
+        status: string
+      }>
+      expect(syncedList1).toHaveLength(2)
+      const syncedPurchase = syncedList1.find((c) => c.folioContractId === incompletePurchase.id)!
+      const syncedTransport = syncedList1.find((c) => c.folioContractId === transportContract.id)!
+      expect(syncedPurchase).toMatchObject({
+        folioCode: incompletePurchase.code,
+        title: '采购合同 2026101203 (2026101203)',
+        contractNumber: '2026101203',
+        direction: 'purchase',
+        folioContractKind: 'purchase',
+        partyId: null,
+        ownEntityId: null,
+        dealId: null,
+        status: 'draft',
+      })
+      expect(syncedTransport).toMatchObject({
+        folioCode: transportContract.code,
+        title: '华东冷链运输协议 2026',
+        contractNumber: transportContract.code,
+        direction: 'other',
+        folioContractKind: 'transport',
+        partyId: null,
+        dealId: null,
+        status: 'draft',
+      })
+
+      // Repeated reads produce no duplicates
+      const listRes2 = await request(app).get('/api/legal-contracts').set('Cookie', 'passauth_session=ok').expect(200)
+      expect(listRes2.body.legalContracts).toHaveLength(2)
+
+      // Assign synced purchase contract to a deal in Richer
+      await request(app)
+        .patch(`/api/legal-contracts/${syncedPurchase.id}/deal`)
+        .set('Cookie', 'passauth_session=ok')
+        .send({ dealId: 'deal-sync-1' })
+        .expect(200)
+
+      // Update title in Folio and archive the transport contract in Folio
+      await updateFolioContract(pool, incompletePurchase.id, {
+        expectedVersion: incompletePurchase.version,
+        title: '采购合同 2026101203（已补标题）',
+        originalContractNumber: '2026101203',
+        contractKind: 'purchase',
+        documentNature: 'formal',
+        ownEntityIds: [],
+        counterpartyEntityIds: [],
+        status: 'active',
+        actorAuthUserId: admin.authUserId,
+        actorDisplayName: admin.displayName,
+      })
+      await updateFolioContract(pool, transportContract.id, {
+        expectedVersion: transportContract.version,
+        title: '华东冷链运输协议 2026',
+        contractKind: 'transport',
+        documentNature: 'framework',
+        ownEntityIds: [],
+        counterpartyEntityIds: [],
+        status: 'archived',
+        actorAuthUserId: admin.authUserId,
+        actorDisplayName: admin.displayName,
+      })
+
+      // Re-reading reflects Folio updates while preserving Richer's dealId
+      const listRes3 = await request(app).get('/api/legal-contracts').set('Cookie', 'passauth_session=ok').expect(200)
+      const syncedList3 = listRes3.body.legalContracts as typeof syncedList1
+      expect(syncedList3).toHaveLength(2)
+      const updatedPurchase = syncedList3.find((c) => c.folioContractId === incompletePurchase.id)!
+      const updatedTransport = syncedList3.find((c) => c.folioContractId === transportContract.id)!
+      expect(updatedPurchase.title).toBe('采购合同 2026101203（已补标题）')
+      expect(updatedPurchase.dealId).toBe('deal-sync-1')
+      expect(updatedTransport.status).toBe('archived')
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

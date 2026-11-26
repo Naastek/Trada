@@ -282,7 +282,7 @@ function evaluateContract(
       .map(context => DecimalValue.parse(context.item.effectiveAmount)),
   )
 
-  const party = partyById?.get(contract.partyId)
+  const party = contract.partyId ? partyById?.get(contract.partyId) : undefined
   const primaryProductId = contract.productIds?.[0] ?? contract.lines?.[0]?.productId ?? null
   const resolvedProduct = primaryProductId ? productById?.get(primaryProductId) : undefined
 

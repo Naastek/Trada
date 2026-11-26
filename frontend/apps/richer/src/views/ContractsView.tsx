@@ -13,6 +13,8 @@ import { type Selection } from "../workflowTypes"
 import { notify } from "../toast"
 import { useDeleteResolution } from "../deleteContext"
 import {
+  contractDirectionLabel,
+  contractDocumentNatureLabel,
   labelOfParty,
   labelOfProduct,
   formatAmount,
@@ -88,7 +90,7 @@ export function ContractsView({
   viewMode?: ContractViewMode
   onViewModeChange?: (view: ContractViewMode) => void
   onNavigate?: (view: View) => void
-  onNavigateToBusinessDeal: (deal: TradeDeal, tab: BusinessMapTab) => void
+  onNavigateToBusinessDeal: (deal: TradeDeal, tab: BusinessMapTab, options?: { locateInTree?: boolean; highlightContractId?: string; fromView?: View }) => void
   onNavigateToGlobalLedger?: () => void
   onOpenFolioContract?: (target: { recordId?: string | null; code?: string | null }) => void
   onOpen: (selection: Selection) => void
@@ -184,7 +186,7 @@ export function ContractsView({
         }
         continue
       }
-      const party = partiesById.get(contract.partyId)
+      const party = contract.partyId ? partiesById.get(contract.partyId) : undefined
       const identity = groupBy === "customer" && contract.direction === "sale"
         ? party?.customerGroupId
           ? { key: party.customerGroupId, label: party.customerGroupName ?? "集团资料不可见" }
@@ -356,7 +358,7 @@ export function ContractsView({
         <>
           <div className="richer-contract-row-menu__header">
             <strong>合同操作</strong>
-            <span>{actionMenuContract.direction === "purchase" ? "采购合同" : "销售合同"}，{CONTRACT_STATUS_LABELS[actionMenuContract.status]}</span>
+            <span>{contractDirectionLabel(actionMenuContract)}，{CONTRACT_STATUS_LABELS[actionMenuContract.status]}</span>
           </div>
           <div className="richer-contract-row-menu__actions">
             <Button role="menuitem" variant="secondary" onClick={() => { closeActionMenu(false); onOpen({ kind: "contractDetails", contract: actionMenuContract }) }}>查看合同详情</Button>
@@ -508,11 +510,12 @@ export function ContractsView({
                 sortOptions={false}
               />
               <ChoiceSelectControl
-                label="方向"
+                label="类型"
                 options={[
-                  { value: "all", label: "全部方向" },
+                  { value: "all", label: "全部类型" },
                   { value: "purchase", label: "采购合同" },
                   { value: "sale", label: "销售合同" },
+                  { value: "other", label: "其他协议" },
                 ]}
                 selectedValues={[direction]}
                 onSelectedValuesChange={(values) => setDirection(values[0] ?? "all")}
@@ -536,7 +539,7 @@ export function ContractsView({
                   />
                 </th>
               ) : null}
-              <th>合同编号 / Folio</th>
+              <th>合同名称 / 编号</th>
               {!deal ? (
                 <th>
                   <TableFilterHeader
@@ -555,24 +558,28 @@ export function ContractsView({
                   />
                 </th>
               ) : null}
-              <th>我方抬头 / 相对方</th>
+              <th>签约双方</th>
               <th>
                 <TableFilterHeader
                   active={direction !== "all"}
                   filter={
                     <TableFilterOptions
-                      allLabel="全部方向"
-                      label="方向"
-                      options={[{ value: "purchase", label: "采购合同" }, { value: "sale", label: "销售合同" }]}
+                      allLabel="全部类型"
+                      label="类型"
+                      options={[
+                        { value: "purchase", label: "采购合同" },
+                        { value: "sale", label: "销售合同" },
+                        { value: "other", label: "其他协议" },
+                      ]}
                       sortOptions={false}
                       value={direction === "all" ? "" : direction}
                       onChange={(value) => setDirection(value || "all")}
                     />
                   }
-                  label="方向"
+                  label="合同类型"
                 />
               </th>
-              <th>合同条款 / 报价行</th>
+              <th>产品与报价</th>
               <th>履行区间</th>
               <th>
                 <TableFilterHeader
@@ -632,22 +639,33 @@ export function ContractsView({
               const currentMain = documents.find((item) => item.documentKind === "main_contract" && item.isCurrent)
               const completeCommercialTerms = hasCompleteCommercialTerms(row)
               const hasPricedLines = Boolean(row.lines?.some((line) => line.unitPrice !== null || line.totalAmount !== null))
-              const contractStructure = row.contractStructure === "framework" ? "框架合同" : "正式合同"
+              const contractNature = contractDocumentNatureLabel(row)
               const selectable = row.status !== "archived" && row.status !== "terminated"
               const isSelected = selectedContractIds.has(row.id)
+              const missingParty = !row.partyId || !row.ownEntityId
               const readiness = row.status === "archived" || row.status === "terminated" || row.status === "expired"
                 ? null
                 : !currentMain
-                  ? { label: "缺正式合同文件", tone: "critical" as const }
-                  : row.contractStructure === "framework" && !hasPricedLines
-                    ? { label: "待补报价行", tone: "warning" as const }
-                    : !completeCommercialTerms && !hasPricedLines
-                      ? { label: "待补商业条款", tone: "warning" as const }
-                      : row.status === "draft"
-                        ? { label: "待财务核对", tone: "warning" as const }
-                        : null
+                  ? { label: "缺合同原件", tone: "critical" as const }
+                  : missingParty
+                    ? { label: "待补签约主体", tone: "warning" as const }
+                    : row.contractStructure === "framework" && !hasPricedLines
+                      ? { label: "待补报价行", tone: "warning" as const }
+                      : !completeCommercialTerms && !hasPricedLines
+                        ? { label: "待补商业条款", tone: "warning" as const }
+                        : row.status === "draft"
+                          ? { label: "待财务核对", tone: "warning" as const }
+                          : null
               const unboundDocuments = documents.filter((document) => !document.contractRevisionId)
               const rowStatusTone = row.status === "effective" ? "positive" : row.status === "draft" ? "warning" : "neutral"
+              const displayTitle = row.title?.trim() || row.contractNumber
+              const hasDistinctTitle = Boolean(row.title?.trim() && row.title.trim() !== row.contractNumber)
+              const showDistinctFolioCode = Boolean(row.folioCode && row.folioCode !== row.contractNumber)
+              const ownName = contractOwnEntityName(boot, row)
+              const partyName = contractPartyName(boot, row)
+              const productSummary = labelOfContractProducts(boot.products, row, boot.deals)
+              const periodStart = row.executionStartDate || row.effectiveDate
+              const periodEnd = row.executionEndDate || row.expiryDate
               return (
                 <tr
                   aria-controls={actionMenu?.contract.id === row.id ? "richer-contract-row-menu" : undefined}
@@ -682,86 +700,110 @@ export function ContractsView({
                     </td>
                   ) : null}
                   <td>
-                    <span className="richer-contract-number-cell">
+                    <div className="richer-contract-title-cell">
                       <TextAction onClick={() => onOpen({ kind: "contractDetails", contract: row })}>
-                        <strong>{row.contractNumber}</strong>
+                        <strong>{displayTitle}</strong>
                       </TextAction>
-                      {row.contractNumber ? <CopyButton label={`复制合同号 ${row.contractNumber}`} value={row.contractNumber} /> : null}
-                    </span>
-                    {row.folioCode ? (
-                      <div>
-                        {onOpenFolioContract ? (
-                          <TextAction onClick={() => onOpenFolioContract({ recordId: row.folioContractId, code: row.folioCode })}>
-                            {row.folioCode}
-                          </TextAction>
-                        ) : onNavigate ? (
-                          <TextAction onClick={() => onNavigate("folioContracts")}>
-                            {row.folioCode}
-                          </TextAction>
-                        ) : (
-                          <span className="richer-cell-muted">{row.folioCode}</span>
-                        )}
+                      {!hasDistinctTitle && row.contractNumber ? (
+                        <CopyButton iconOnly label={`复制合同号 ${row.contractNumber}`} value={row.contractNumber} />
+                      ) : null}
+                    </div>
+                    {(hasDistinctTitle || row.folioCode) ? (
+                      <div className="richer-contract-code-line">
+                        {hasDistinctTitle ? (
+                          <>
+                            <span className="richer-contract-code">{row.contractNumber}</span>
+                            {row.contractNumber ? <CopyButton iconOnly label={`复制合同号 ${row.contractNumber}`} value={row.contractNumber} /> : null}
+                          </>
+                        ) : null}
+                        {row.folioCode ? (
+                          onOpenFolioContract ? (
+                            <TextAction onClick={() => onOpenFolioContract({ recordId: row.folioContractId, code: row.folioCode })}>
+                              {showDistinctFolioCode ? row.folioCode : "Folio"}
+                            </TextAction>
+                          ) : showDistinctFolioCode ? (
+                            onNavigate ? (
+                              <TextAction onClick={() => onNavigate("folioContracts")}>{row.folioCode}</TextAction>
+                            ) : (
+                              <span className="richer-cell-muted">{row.folioCode}</span>
+                            )
+                          ) : null
+                        ) : null}
                       </div>
                     ) : null}
-                    <span className="richer-cell-muted">更新于 {formatBusinessDate(row.updatedAt)}</span>
                   </td>
                   {!deal ? (
                     <td>
                       {(() => {
                         const rowDeal = row.dealId ? boot.deals.find((item) => item.id === row.dealId) : undefined
                         return rowDeal ? (
-                          <>
-                            {dealBusinessPath(boot, rowDeal)}
-                            <br />
-                            <TextAction onClick={() => onNavigateToBusinessDeal(rowDeal, "contracts")}>进入归组</TextAction>
-                            <br />
-                            <span className="richer-cell-muted">产品：{labelOfContractProducts(boot.products, row, boot.deals)}</span>
-                          </>
+                          <div className="richer-contract-group-cell">
+                            <TextAction onClick={() => onNavigateToBusinessDeal(rowDeal, "contracts", { locateInTree: true, highlightContractId: row.id, fromView: "globalLedger" })}>
+                              <strong>{dealProjectName(rowDeal)}</strong>
+                            </TextAction>
+                            {rowDeal.customerGroupName && !dealProjectName(rowDeal).includes(rowDeal.customerGroupName) ? (
+                              <span className="richer-cell-muted">{rowDeal.customerGroupName}</span>
+                            ) : null}
+                          </div>
                         ) : row.dealId ? (
                           labelOfDeal(boot.deals, row.dealId)
                         ) : (
-                          <span className="richer-cell-muted">未归组</span>
+                          <Status tone="warning">未归组</Status>
                         )
                       })()}
                     </td>
                   ) : null}
                   <td>
-                    {contractOwnEntityName(boot, row)}
-                    <br />
-                    <span className="richer-cell-muted">{contractPartyName(boot, row)}</span>
+                    <div className="richer-contract-parties-cell">
+                      <div>
+                        <span className="richer-cell-muted">我方：</span>
+                        <span className={row.ownEntityId ? undefined : "richer-cell-muted"}>{ownName}</span>
+                      </div>
+                      <div>
+                        <span className="richer-cell-muted">对方：</span>
+                        <span className={row.partyId ? undefined : "richer-cell-muted"}>{partyName}</span>
+                      </div>
+                    </div>
                   </td>
-                  <td>{row.direction === "purchase" ? "采购合同" : "销售合同"}</td>
                   <td>
-                    <Status tone={row.contractStructure === "framework" ? "warning" : "neutral"}>{contractStructure}</Status>
-                    <br />
+                    <div className="richer-contract-kind-cell">
+                      <span>{contractDirectionLabel(row)}</span>
+                      <Status tone={row.contractStructure === "framework" ? "warning" : "neutral"}>{contractNature}</Status>
+                    </div>
+                  </td>
+                  <td>
+                    {productSummary !== "未关联产品" ? (
+                      <div className="richer-contract-products-summary">{productSummary}</div>
+                    ) : null}
                     {row.lines?.length ? (
-                      <>
-                        <span>{row.lines.length} 条产品报价行</span>
-                        <br />
-                        <span className="richer-cell-muted">
-                          {row.lines.slice(0, 2).map((line) => `${labelOfProduct(boot.products, line.productId) ?? "产品"} ${line.unitPrice ? formatAmount(line.unitPrice, row.currency ?? "CNY") : line.totalAmount ? formatAmount(line.totalAmount, row.currency ?? "CNY") : "待报价"}`).join("；")}
-                          {row.lines.length > 2 ? ` 等 ${row.lines.length} 项` : ""}
-                        </span>
-                      </>
+                      <div className="richer-cell-muted">
+                        {row.lines.slice(0, 2).map((line) => `${labelOfProduct(boot.products, line.productId) ?? "产品"} ${line.unitPrice ? formatAmount(line.unitPrice, row.currency ?? "CNY") : line.totalAmount ? formatAmount(line.totalAmount, row.currency ?? "CNY") : "待报价"}`).join("；")}
+                        {row.lines.length > 2 ? ` 等 ${row.lines.length} 项` : ""}
+                      </div>
                     ) : row.quantity ? (
                       <>
-                        {row.pricingMode === "total_amount"
-                          ? `${formatQuantity(row.quantity)} ${row.quantityUnit ?? ""}，总价 ${formatAmount(row.totalAmount, row.currency ?? "CNY")}`
-                          : `${formatQuantity(row.quantity)} ${row.quantityUnit ?? ""} × ${formatAmount(row.unitPrice, row.currency ?? "CNY")}`}
-                        <br />
-                        <span className="richer-cell-muted">
-                          增值税率 {row.taxRate ? `${row.taxRate}%` : "—"}，{row.direction === "purchase" ? "付款账期" : "回款账期"} {row.paymentDays ?? "—"} 天，{row.priceBasis === "delivered" ? "到货价" : row.priceBasis === "ex_works" ? "出厂价" : "—"}
-                        </span>
+                        <div>
+                          {row.pricingMode === "total_amount"
+                            ? `${formatQuantity(row.quantity)} ${row.quantityUnit ?? ""}，总价 ${formatAmount(row.totalAmount, row.currency ?? "CNY")}`
+                            : `${formatQuantity(row.quantity)} ${row.quantityUnit ?? ""} × ${formatAmount(row.unitPrice, row.currency ?? "CNY")}`}
+                        </div>
+                        <div className="richer-cell-muted">
+                          税率 {row.taxRate ? `${row.taxRate}%` : "—"} · 账期 {row.paymentDays ?? "—"} 天 · {row.priceBasis === "delivered" ? "到货价" : row.priceBasis === "ex_works" ? "出厂价" : "—"}
+                        </div>
                       </>
+                    ) : row.totalAmount ? (
+                      <div>总额 {formatAmount(row.totalAmount, row.currency ?? "CNY")}</div>
                     ) : (
                       <span className="richer-cell-muted">待补报价</span>
                     )}
                   </td>
-                  <td>{row.executionStartDate || "—"} 至 {row.executionEndDate || "—"}</td>
+                  <td>{periodStart || periodEnd ? `${periodStart || "—"} ~ ${periodEnd || "—"}` : <span className="richer-cell-muted">—</span>}</td>
                   <td>
-                    <Status tone={rowStatusTone}>{CONTRACT_STATUS_LABELS[row.status]}</Status>
-                    {readiness ? <><br /><Status tone={readiness.tone}>{readiness.label}</Status></> : null}
-                    {row.scheduledLegalEvent ? <><br /><span className="richer-cell-muted">{row.scheduledLegalEvent.lastExecutableDate} 后停止</span></> : null}
+                    <div className="richer-contract-status-cell">
+                      <Status tone={rowStatusTone}>{CONTRACT_STATUS_LABELS[row.status]}</Status>
+                      {readiness ? <Status tone={readiness.tone}>{readiness.label}</Status> : null}
+                      {row.scheduledLegalEvent ? <span className="richer-cell-muted">{row.scheduledLegalEvent.lastExecutableDate} 后停止</span> : null}
+                    </div>
                   </td>
                   <td>
                     <details>
@@ -805,6 +847,7 @@ export function ContractsView({
                         ) : null}
                       </ol>
                     </details>
+                    <div className="richer-cell-muted">更新于 {formatBusinessDate(row.updatedAt)}</div>
                   </td>
                 </tr>
               )

@@ -26,7 +26,7 @@ export function GlobalLedgerView({
   onTabChange: (tab: GlobalLedgerTab) => void
   onContractViewModeChange: (view: ContractViewMode) => void
   onNavigate?: (view: View) => void
-  onNavigateToBusinessDeal: (deal: TradeDeal, tab: BusinessMapTab) => void
+  onNavigateToBusinessDeal: (deal: TradeDeal, tab: BusinessMapTab, options?: { locateInTree?: boolean; highlightContractId?: string; fromView?: View }) => void
   onOpenFolioContract?: (target: { recordId?: string | null; code?: string | null }) => void
   onOpen: (selection: Selection) => void
   onReload: () => void

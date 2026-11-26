@@ -152,12 +152,13 @@ export type LegalContract = {
   dealId: string | null
   productIds: string[]
   lines?: ContractLine[]
-  direction: 'purchase' | 'sale'
+  direction: 'purchase' | 'sale' | 'other'
+  folioContractKind?: 'purchase' | 'sale' | 'transport' | 'tripartite' | 'other' | null
   contractStructure: 'complete' | 'framework'
   documentNature?: ContractDocumentNature | null
   title?: string | null
   ownEntityId: string | null
-  partyId: string
+  partyId: string | null
   customerTitleId: string | null
   contractNumber: string
   folioContractId?: string | null
@@ -291,7 +292,7 @@ export type LegalContractRevision = {
   changeReason: string
   contractNumber: string
   ownEntityId: string | null
-  partyId: string
+  partyId: string | null
   customerTitleId: string | null
   currency: Currency | null
   quantity: string | null
@@ -725,13 +726,13 @@ export type ContractAnalysisContractRow = {
   dealName?: string | null
   tradeType?: string | null
   contractNumber: string
-  direction: 'purchase' | 'sale'
+  direction: 'purchase' | 'sale' | 'other'
   contractStructure: 'complete' | 'framework'
   status: LegalContract['status']
   entryStatus: ContractEntryStatus
   customerGroupId: string | null
   customerGroupName: string | null
-  partyId: string
+  partyId: string | null
   productIds: string[]
   productName: string | null
   category: string
