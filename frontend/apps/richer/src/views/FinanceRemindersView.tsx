@@ -5,7 +5,7 @@ import { SearchField } from "@trada/ui/form"
 import { Stack } from "@trada/ui/layout"
 import { EmptyState } from "@trada/ui/states"
 import { Panel } from "@trada/ui/surfaces"
-import { TableEmptyState, TableToolbar } from "@trada/ui/table"
+import { TableEmptyState, TableToolbar, TruncatedCell, type DataTableColumnSpec } from "@trada/ui/table"
 import type { Bootstrap, Currency, LegalContract, OtherCostItem, TradeDeal } from "../api"
 import { Metric, Status, Table } from "../components/WorkspacePrimitives"
 import type { Selection } from "../workflowTypes"
@@ -21,6 +21,35 @@ import {
 
 type ReminderTab = "payable" | "receivable" | "missing"
 type WindowFilter = "all" | "overdue" | "7d" | "30d" | "later"
+
+const PAYABLE_REMINDER_COLUMNS: readonly DataTableColumnSpec[] = [
+  { key: "dueDate", width: "date", minWidth: "9.5rem" },
+  { key: "source", width: "status", minWidth: "7rem" },
+  { key: "title", width: "wide-content" },
+  { key: "counterparty", width: "content", minWidth: "10rem" },
+  { key: "amount", width: "amount", minWidth: "9.5rem" },
+  { key: "basis", width: "wide-content" },
+  { key: "status", width: "status", minWidth: "7rem" },
+  { key: "actions", width: "actions" },
+]
+
+const RECEIVABLE_REMINDER_COLUMNS: readonly DataTableColumnSpec[] = [
+  { key: "dueDate", width: "date", minWidth: "9.5rem" },
+  { key: "title", width: "wide-content" },
+  { key: "counterparty", width: "content", minWidth: "10rem" },
+  { key: "amount", width: "amount", minWidth: "9.5rem" },
+  { key: "basis", width: "wide-content" },
+  { key: "status", width: "status", minWidth: "7rem" },
+  { key: "actions", width: "actions" },
+]
+
+const MISSING_REMINDER_COLUMNS: readonly DataTableColumnSpec[] = [
+  { key: "title", width: "identity", minWidth: "11rem" },
+  { key: "direction", width: "content", minWidth: "9.5rem" },
+  { key: "counterparty", width: "content", minWidth: "10rem" },
+  { key: "reasons", width: "wide-content", minWidth: "14rem" },
+  { key: "actions", width: "actions", minWidth: "11rem" },
+]
 
 type ScheduledReminderItem = {
   id: string
@@ -521,7 +550,7 @@ export function FinanceRemindersView({
         </TableToolbar>
 
         {tab === "payable" ? (
-          <Table label="应付打款提醒表">
+          <Table columns={PAYABLE_REMINDER_COLUMNS} label="应付打款提醒表">
             <thead>
               <tr>
                 <th>预计付款日</th>
@@ -560,7 +589,7 @@ export function FinanceRemindersView({
                     </td>
                     <td>{item.counterparty}</td>
                     <td><strong>{formatAmount(item.amount, item.currency)}</strong></td>
-                    <td className="richer-cell-muted">{item.basisText}</td>
+                    <td><TruncatedCell className="richer-cell-muted">{item.basisText}</TruncatedCell></td>
                     <td><Status tone={item.statusTone}>{item.statusText}</Status></td>
                     <td>
                       <div className="richer-row-actions">
@@ -576,7 +605,7 @@ export function FinanceRemindersView({
         ) : null}
 
         {tab === "receivable" ? (
-          <Table label="应收回款提醒表">
+          <Table columns={RECEIVABLE_REMINDER_COLUMNS} label="应收回款提醒表">
             <thead>
               <tr>
                 <th>预计回款日</th>
@@ -609,7 +638,7 @@ export function FinanceRemindersView({
                     </td>
                     <td>{item.counterparty}</td>
                     <td><strong>{formatAmount(item.amount, item.currency)}</strong></td>
-                    <td className="richer-cell-muted">{item.basisText}</td>
+                    <td><TruncatedCell className="richer-cell-muted">{item.basisText}</TruncatedCell></td>
                     <td><Status tone={item.statusTone}>{item.statusText}</Status></td>
                     <td>
                       <div className="richer-row-actions">
@@ -628,7 +657,7 @@ export function FinanceRemindersView({
           visibleMissing.length === 0 ? (
             <EmptyState title="所有合同与费用均已具备收付排期" message="当前没有缺少账期、生效/履行日期或预计付款日的记录。" />
           ) : (
-            <Table label="待补账期与日期提醒表">
+            <Table columns={MISSING_REMINDER_COLUMNS} label="待补账期与日期提醒表">
               <thead>
                 <tr>
                   <th>项目 / 合同编号</th>

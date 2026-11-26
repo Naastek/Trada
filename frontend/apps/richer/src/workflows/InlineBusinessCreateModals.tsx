@@ -64,6 +64,7 @@ export function InlinePortfolioCreateModal({
   return (
     <>
       <Modal
+        mobilePresentation="sheet"
         open
         title="新建业务组"
         closeOnEscape={!saving}
@@ -203,6 +204,7 @@ export function InlineDealCreateModal({
   return (
     <>
       <Modal
+        mobilePresentation="sheet"
         open
         title="新建业务项目"
         closeOnEscape={!saving}

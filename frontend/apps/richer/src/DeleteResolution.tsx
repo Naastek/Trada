@@ -63,7 +63,7 @@ export function DeleteResolutionProvider({ boot, children, onRefresh, onInspect,
     } finally { busyRef.current = false; setBusy(false) }
   }
   return <DeleteContext.Provider value={open}>{children}
-    <Modal open={Boolean(target)} title="删除前处理" onClose={() => { if (!busyRef.current) { setPath([]); setError(''); setSuccess('') } }}>
+    <Modal mobilePresentation="sheet" open={Boolean(target)} title="删除前处理" onClose={() => { if (!busyRef.current) { setPath([]); setError(''); setSuccess('') } }}>
       {target && plan ? <Stack>
         <nav aria-label="删除处理路径">{path.map((item, index) => <span key={`${item.kind}:${item.id}`}><TextAction disabled={busy} onClick={() => { setPath(path.slice(0, index + 1)); setError(''); setSuccess('') }}>{item.name}</TextAction>{index < path.length - 1 ? ' / ' : ''}</span>)}</nav>
         {completed ? <SuccessState message={`“${target.name}”已${verb}。关闭后可继续维护其他资料。`} /> : <p>准备{verb}{deleteLabels[target.kind]}“{target.name}”。请先逐项处理关联记录，再返回删除当前记录。</p>}

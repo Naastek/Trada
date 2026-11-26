@@ -1,8 +1,8 @@
-.richer-deal-records__table { min-width: 800px; }
+.richer-deal-records__table { width: 100%; }
 .richer-deal-records__actions { display: flex; flex-wrap: wrap; gap: 8px 14px; margin-top: 12px; }
 .richer-deal-records__row-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .richer-deal-records__row-actions .text-action { white-space: nowrap; }
 .richer-deal-records__table .richer-status { margin-bottom: 4px; }
 .richer-deal-records__preview-frame { width: 100%; min-height: min(68vh, 720px); border: 0; border-radius: 8px; background: var(--color-surface-subtle); }
 .richer-deal-records__preview-image { display: block; max-width: 100%; max-height: min(68vh, 720px); margin: 0 auto; border-radius: 8px; }
-@media (max-width: 560px) { .richer-deal-records__table { min-width: 680px; } .richer-deal-records__actions { align-items: stretch; flex-direction: column; } }
+@media (max-width: 560px) { .richer-deal-records__actions { align-items: stretch; flex-direction: column; } }

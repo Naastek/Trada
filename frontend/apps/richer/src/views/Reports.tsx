@@ -5,6 +5,7 @@ import { Button, TextAction } from "@trada/ui/controls"
 import { Stack } from "@trada/ui/layout"
 import { Panel } from "@trada/ui/surfaces"
 import { EmptyState, ErrorState, LoadingState } from "@trada/ui/states"
+import { TruncatedCell, type DataTableColumnSpec } from "@trada/ui/table"
 import {
   richerApi,
   type Bootstrap,
@@ -60,6 +61,69 @@ const EMPTY_CONTRACT_ANALYSIS: ContractAnalysisSummary = {
 
 type DimensionTab = "contracts" | "customers" | "tradeTypes" | "months"
 type ChartPoint = { label: string; value: number; valueLabel: string; emphasized?: boolean }
+
+const REPORTS_CONTRACTS_COLUMNS: readonly DataTableColumnSpec[] = [
+  { key: "contract", width: "identity", minWidth: "11.5rem" },
+  { key: "customer", width: "wide-content" },
+  { key: "product", width: "content", minWidth: "10rem" },
+  { key: "amount", width: "amount", minWidth: "10rem" },
+  { key: "otherCost", width: "amount" },
+  { key: "cashAmount", width: "amount" },
+  { key: "payment", width: "date", minWidth: "11rem" },
+  { key: "status", width: "wide-content", minWidth: "12rem" },
+]
+
+const REPORTS_CUSTOMERS_COLUMNS: readonly DataTableColumnSpec[] = [
+  { key: "customer", width: "identity", minWidth: "11rem" },
+  { key: "counts", width: "content", minWidth: "10.5rem" },
+  { key: "revenue", width: "amount" },
+  { key: "purchase", width: "amount" },
+  { key: "margin", width: "amount", minWidth: "10.5rem" },
+  { key: "outflow", width: "amount" },
+  { key: "inflow", width: "amount" },
+  { key: "peakCash", width: "amount", minWidth: "10.5rem" },
+  { key: "actions", width: "content", minWidth: "10rem" },
+]
+
+const REPORTS_TRADE_TYPES_COLUMNS: readonly DataTableColumnSpec[] = [
+  { key: "tradeType", width: "identity", minWidth: "10rem" },
+  { key: "counts", width: "content", minWidth: "10.5rem" },
+  { key: "revenue", width: "amount" },
+  { key: "purchase", width: "amount", minWidth: "10.5rem" },
+  { key: "margin", width: "amount", minWidth: "10.5rem" },
+  { key: "outflow", width: "amount" },
+  { key: "inflow", width: "amount" },
+  { key: "peakCash", width: "amount", minWidth: "10.5rem" },
+  { key: "actions", width: "actions" },
+]
+
+const REPORTS_MONTHS_COLUMNS: readonly DataTableColumnSpec[] = [
+  { key: "month", width: "date" },
+  { key: "count", width: "quantity" },
+  { key: "outflow", width: "amount", minWidth: "11rem" },
+  { key: "inflow", width: "amount", minWidth: "11rem" },
+  { key: "net", width: "amount" },
+  { key: "peakCash", width: "amount", minWidth: "10.5rem" },
+  { key: "revenue", width: "amount" },
+  { key: "margin", width: "amount" },
+  { key: "notes", width: "wide-content" },
+]
+
+const REPORTS_CASH_EVENTS_COLUMNS: readonly DataTableColumnSpec[] = [
+  { key: "date", width: "date" },
+  { key: "contract", width: "identity" },
+  { key: "deal", width: "wide-content" },
+  { key: "direction", width: "status", minWidth: "8rem" },
+  { key: "amount", width: "amount" },
+  { key: "status", width: "status", minWidth: "7rem" },
+]
+
+const REPORTS_UNSCHEDULED_COLUMNS: readonly DataTableColumnSpec[] = [
+  { key: "contract", width: "identity" },
+  { key: "kind", width: "content" },
+  { key: "deal", width: "content", minWidth: "11rem" },
+  { key: "gaps", width: "wide-content" },
+]
 
 function LineChart({ title, points, tone = "brand" }: { title: string; points: ChartPoint[]; tone?: "brand" | "warning" }) {
   const width = 720
@@ -459,7 +523,20 @@ export function Reports({
               <section aria-label="按合同归组汇总">
                 <h3 className="richer-section-heading">合同归组利润与所需资金</h3>
                 {visibleDeals.length ? (
-                  <Table label="合同归组利润与资金占用表">
+                  <Table
+                    columns={[
+                      { key: "deal", width: "wide-content" },
+                      ...(reporting.scope === "global" ? [{ key: "owner", width: "status" as const, minWidth: "6.5rem" }] : []),
+                      { key: "contracts", width: "content", minWidth: "11rem" },
+                      { key: "revenue", width: "amount" },
+                      { key: "cost", width: "amount", minWidth: "10.5rem" },
+                      { key: "margin", width: "amount", minWidth: "10.5rem" },
+                      { key: "cash", width: "amount", minWidth: "10.5rem" },
+                      { key: "gaps", width: "content", minWidth: "9.5rem" },
+                      { key: "actions", width: "status", minWidth: "6.5rem" },
+                    ]}
+                    label="合同归组利润与资金占用表"
+                  >
                     <thead>
                       <tr>
                         <th>合同归组 / 客户与贸易类型</th>
@@ -539,7 +616,7 @@ export function Reports({
 
               <section aria-label="逐份合同资金与条款明细">
                 <h3 className="richer-section-heading">逐份合同明细</h3>
-                <Table label="逐份合同资金与条款明细表">
+                <Table columns={REPORTS_CONTRACTS_COLUMNS} label="逐份合同资金与条款明细表">
                   <thead>
                     <tr>
                       <th>合同编号 / 方向</th>
@@ -620,7 +697,7 @@ export function Reports({
 
           {dimension === "customers" ? (
             visibleCustomers.length ? (
-              <Table label="按客户资金需求与利润对比表">
+              <Table columns={REPORTS_CUSTOMERS_COLUMNS} label="按客户资金需求与利润对比表">
                 <thead>
                   <tr>
                     <th>客户集团 / 币种</th>
@@ -684,7 +761,7 @@ export function Reports({
 
           {dimension === "tradeTypes" ? (
             visibleTradeTypes.length ? (
-              <Table label="按贸易类型利润与资金对比表">
+              <Table columns={REPORTS_TRADE_TYPES_COLUMNS} label="按贸易类型利润与资金对比表">
                 <thead>
                   <tr>
                     <th>贸易类型 / 币种</th>
@@ -746,7 +823,7 @@ export function Reports({
           {dimension === "months" ? (
             <Stack>
               {visibleMonths.length ? (
-                <Table label="按月份资金需求与利润表">
+                <Table columns={REPORTS_MONTHS_COLUMNS} label="按月份资金需求与利润表">
                   <thead>
                     <tr>
                       <th>月份 / 币种</th>
@@ -777,7 +854,7 @@ export function Reports({
                         </td>
                         <td>{formatAmount(row.estimatedRevenueAmount, row.currency)}</td>
                         <td>{row.estimatedContributionMarginAmount !== null ? formatAmount(row.estimatedContributionMarginAmount, row.currency) : "—"}</td>
-                        <td>{row.warnings.length ? <span className="richer-cell-muted">{row.warnings.join("；")}</span> : <Status tone="positive">完整</Status>}</td>
+                        <td>{row.warnings.length ? <TruncatedCell className="richer-cell-muted">{row.warnings.join("；")}</TruncatedCell> : <Status tone="positive">完整</Status>}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -804,7 +881,7 @@ export function Reports({
                   />
                   <details className="richer-chart-details">
                     <summary>查看 {bucket.currency} 逐日资金事件明细（{bucket.cash.events.length} 笔）</summary>
-                    <Table label={`${bucket.currency} 合同资金事件明细`}>
+                    <Table columns={REPORTS_CASH_EVENTS_COLUMNS} label={`${bucket.currency} 合同资金事件明细`}>
                       <thead>
                         <tr>
                           <th>预计收付日</th>
@@ -840,7 +917,7 @@ export function Reports({
                 <section className="richer-warning-list" aria-label="暂未排入资金时间线的合同">
                   <strong>暂未排入资金时间线的合同（{visibleUnscheduled.length} 份）</strong>
                   <p className="richer-cell-muted">以下合同（含框架合同）因缺少数量、价格、履行/生效日期或账期，未计入上方时间线与峰值资金占用，请如实补全后再测算：</p>
-                  <Table label="未排期合同缺口清单">
+                  <Table columns={REPORTS_UNSCHEDULED_COLUMNS} label="未排期合同缺口清单">
                     <thead>
                       <tr>
                         <th>合同编号</th>

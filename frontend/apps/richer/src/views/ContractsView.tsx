@@ -1,6 +1,6 @@
-import { TableEmptyState, TableFilterHeader, TableFilterOptions, TableToolbar } from '@trada/ui/table'
+import { TableEmptyState, TableFilterHeader, TableFilterOptions, TableToolbar, type DataTableColumnSpec } from '@trada/ui/table'
 import { folioReferenceLabel } from '../folioReferenceLabel'
-import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react"
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent } from "react"
 import { Archive, ChevronDown, ChevronRight, FolderPlus, Plus, RefreshCw, Trash2 } from "lucide-react"
 import { ChoiceSelectControl } from "@trada/ui/choiceSelect"
 import { Button, CopyButton, TextAction } from "@trada/ui/controls"
@@ -348,6 +348,7 @@ export function ContractsView({
       id="richer-contract-row-menu"
       initialFocus={Boolean(actionMenu?.initialFocus)}
       label={actionMenuContract ? `合同 ${actionMenuContract.contractNumber} 操作` : "合同操作"}
+      mobileSheet
       open={Boolean(actionMenuContract)}
       returnFocusRef={actionMenuAnchorRef}
       role="menu"
@@ -402,6 +403,19 @@ export function ContractsView({
 
   const canCreateContractInDeal = Boolean(deal && deal.status === "active" && boot.capabilities.manageContracts)
   const colSpan = (canBatchGroup ? 1 : 0) + (deal ? 7 : 8)
+  const contractColumns = useMemo<DataTableColumnSpec[]>(() => [
+    ...(canBatchGroup ? [{ key: "select", width: "compact-control" as const, minWidth: 44 }] : []),
+    { key: "title", width: "wide-content" as const, minWidth: "13rem" },
+    ...(!deal ? [{ key: "deal", width: "content" as const, minWidth: "10.5rem" }] : []),
+    { key: "parties", width: "wide-content" as const, minWidth: "13rem" },
+    { key: "direction", width: "status" as const, minWidth: "7.5rem" },
+    { key: "products", width: "wide-content" as const, minWidth: "12rem" },
+    { key: "period", width: "date" as const, minWidth: "11rem" },
+    { key: "status", width: "status" as const, minWidth: "8rem" },
+    { key: "docs", width: "actions" as const, minWidth: "10rem" },
+  ], [canBatchGroup, deal])
+  const frozenCheckStyle = { "--trada-frozen-offset": "0px" } as CSSProperties
+  const frozenTitleStyle = { "--trada-frozen-offset": "44px" } as CSSProperties
 
   return (
     <Stack>
@@ -525,11 +539,16 @@ export function ContractsView({
           ) : null}
         </TableToolbar>
 
-        <Table className="richer-contract-table" label={deal ? "当前归组合同" : "合同管理"}>
+        <Table
+          className={canBatchGroup ? "richer-contract-table richer-contract-table--with-check" : "richer-contract-table"}
+          columns={contractColumns}
+          label={deal ? "当前归组合同" : "合同管理"}
+          stickyFirstColumn={!canBatchGroup}
+        >
           <thead>
             <tr>
               {canBatchGroup ? (
-                <th className="richer-table-check-col">
+                <th className="richer-table-check-col trada-data-table__cell--frozen" data-frozen="true" style={frozenCheckStyle}>
                   <input
                     type="checkbox"
                     aria-label="全选当前列表合同"
@@ -539,7 +558,14 @@ export function ContractsView({
                   />
                 </th>
               ) : null}
-              <th>合同名称 / 编号</th>
+              <th
+                className={canBatchGroup ? "trada-data-table__cell--frozen trada-data-table__cell--frozen-edge" : undefined}
+                data-frozen={canBatchGroup ? "true" : undefined}
+                data-frozen-edge={canBatchGroup ? "true" : undefined}
+                style={canBatchGroup ? frozenTitleStyle : undefined}
+              >
+                合同名称 / 编号
+              </th>
               {!deal ? (
                 <th>
                   <TableFilterHeader
@@ -689,7 +715,12 @@ export function ContractsView({
                   tabIndex={canOpenActions ? 0 : undefined}
                 >
                   {canBatchGroup ? (
-                    <td className="richer-table-check-col" onClick={(event) => event.stopPropagation()}>
+                    <td
+                      className="richer-table-check-col trada-data-table__cell--frozen"
+                      data-frozen="true"
+                      style={frozenCheckStyle}
+                      onClick={(event) => event.stopPropagation()}
+                    >
                       <input
                         type="checkbox"
                         aria-label={`勾选合同 ${row.contractNumber}`}
@@ -699,7 +730,12 @@ export function ContractsView({
                       />
                     </td>
                   ) : null}
-                  <td>
+                  <td
+                    className={canBatchGroup ? "trada-data-table__cell--frozen trada-data-table__cell--frozen-edge" : undefined}
+                    data-frozen={canBatchGroup ? "true" : undefined}
+                    data-frozen-edge={canBatchGroup ? "true" : undefined}
+                    style={canBatchGroup ? frozenTitleStyle : undefined}
+                  >
                     <div className="richer-contract-title-cell">
                       <TextAction onClick={() => onOpen({ kind: "contractDetails", contract: row })}>
                         <strong>{displayTitle}</strong>

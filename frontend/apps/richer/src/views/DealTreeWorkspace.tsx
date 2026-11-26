@@ -56,6 +56,7 @@ export function DealTreeWorkspace({
   const [draggingContractId, setDraggingContractId] = useState<string | null>(null)
   const [dragOverTarget, setDragOverTarget] = useState<string | null>(null)
   const [movingContractId, setMovingContractId] = useState<string | null>(null)
+  const [mobilePane, setMobilePane] = useState<"tree" | "pool">("tree")
   const highlightedNodeRef = useRef<HTMLDivElement | null>(null)
 
   const canDragAssign = boot.capabilities.manageContracts
@@ -191,7 +192,26 @@ export function DealTreeWorkspace({
   const draggingContract = draggingContractId ? boot.legalContracts.find((c) => c.id === draggingContractId) ?? null : null
 
   return (
-    <div className="richer-deal-tree-workspace" role="region" aria-label="合同归组树状拖拽视图">
+    <div className="richer-deal-tree-shell">
+      <div className="richer-deal-tree-mobile-tabs" role="tablist" aria-label="树状视图分区切换">
+        <Button
+          role="tab"
+          aria-selected={mobilePane === "tree"}
+          variant={mobilePane === "tree" ? "primary" : "secondary"}
+          onClick={() => setMobilePane("tree")}
+        >
+          合同归组（{deals.length}）
+        </Button>
+        <Button
+          role="tab"
+          aria-selected={mobilePane === "pool"}
+          variant={mobilePane === "pool" ? "primary" : "secondary"}
+          onClick={() => setMobilePane("pool")}
+        >
+          待归组合同（{ungroupedContracts.length}）
+        </Button>
+      </div>
+      <div className="richer-deal-tree-workspace" data-mobile-pane={mobilePane} role="region" aria-label="合同归组树状拖拽视图">
       <section
         aria-label="待归组合同池"
         className={`richer-deal-tree-pool${dragOverTarget === "__ungrouped__" ? " is-drop-target" : ""}`}
@@ -454,6 +474,7 @@ export function DealTreeWorkspace({
           </div>
         )}
       </section>
+      </div>
     </div>
   )
 }

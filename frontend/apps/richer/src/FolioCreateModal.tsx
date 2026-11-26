@@ -98,6 +98,7 @@ export function FolioCreateModal({ table, role, title, onClose, onCreated }: Fol
   if (syncing || syncError) {
     return (
       <Modal
+        mobilePresentation="sheet"
         open
         title={modalTitleFor(table, role, title)}
         closeOnEscape={!syncing}

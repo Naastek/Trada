@@ -5,7 +5,7 @@ import { Button, TextAction } from "@trada/ui/controls";
 import { Stack } from "@trada/ui/layout";
 import { ScrollArea } from "@trada/ui/scrollArea";
 import { Panel } from "@trada/ui/surfaces";
-import { TableEmptyState } from "@trada/ui/table";
+import { DataTableColumnGroup, TableEmptyState, type DataTableColumnSpec } from "@trada/ui/table";
 import { EmptyState, ErrorState, LoadingState } from "@trada/ui/states";
 import { Modal } from "@trada/ui/surfaces";
 import { richerApi, type Bootstrap, type BusinessDocument, type Currency, type SettlementPeriod, type TradeDeal } from "./api";
@@ -123,8 +123,56 @@ function freightAllocationCurrency(boot: Bootstrap, executionId: string) {
   return boot.deals.find((row) => row.id === execution.dealId)?.currency ?? null;
 }
 
-function DealTable({ label, children }: { label: string; children: React.ReactNode }) {
-  return <ScrollArea className="richer-table-scroll" viewportClassName="table-viewport"><table className="richer-table richer-deal-records__table"><caption className="sr-only">{label}</caption>{children}</table></ScrollArea>;
+const DEAL_ORDERS_COLUMNS: readonly DataTableColumnSpec[] = [
+  { key: "order", width: "wide-content" },
+  { key: "date", width: "date" },
+  { key: "quantity", width: "quantity" },
+  { key: "revenue", width: "amount" },
+  { key: "cost", width: "amount" },
+  { key: "currency", width: "content", minWidth: "10rem" },
+];
+
+const DEAL_EXPENSES_COLUMNS: readonly DataTableColumnSpec[] = [
+  { key: "expense", width: "wide-content" },
+  { key: "linked", width: "content", minWidth: "11rem" },
+  { key: "period", width: "date", minWidth: "11.5rem" },
+  { key: "amount", width: "amount", minWidth: "10.5rem" },
+  { key: "status", width: "actions", minWidth: "10.5rem" },
+];
+
+const DEAL_SETTLEMENTS_COLUMNS: readonly DataTableColumnSpec[] = [
+  { key: "direction", width: "identity", minWidth: "11rem" },
+  { key: "period", width: "date", minWidth: "11.5rem" },
+  { key: "status", width: "status" },
+  { key: "revisions", width: "wide-content" },
+  { key: "actions", width: "wide-actions" },
+];
+
+const DEAL_DOCUMENTS_COLUMNS: readonly DataTableColumnSpec[] = [
+  { key: "file", width: "wide-content" },
+  { key: "owner", width: "content", minWidth: "11rem" },
+  { key: "version", width: "content", minWidth: "10.5rem" },
+  { key: "actions", width: "actions" },
+];
+
+function DealTable({
+  label,
+  columns,
+  children,
+}: {
+  label: string;
+  columns?: readonly DataTableColumnSpec[];
+  children: React.ReactNode;
+}) {
+  return (
+    <ScrollArea className="trada-table-scroll-area richer-table-scroll" viewportClassName="table-viewport">
+      <table className={`trada-data-table richer-table richer-deal-records__table${columns ? "" : " trada-data-table--sticky-first-col"}`}>
+        <caption className="sr-only">{label}</caption>
+        {columns ? <DataTableColumnGroup columns={columns} stickyFirstColumn /> : null}
+        {children}
+      </table>
+    </ScrollArea>
+  );
 }
 
 function Status({ tone = "neutral", children }: { tone?: StatusTone; children: React.ReactNode }) {
@@ -144,13 +192,13 @@ export function BusinessDealOrders({ boot, deal, onOpen }: DealRecordsProps) {
 
   return <Stack>
     <Panel title="订单记录" actions={boot.capabilities.recordExecutions && editable ? <Button icon={<Plus size={15} />} variant="primary" onClick={() => onOpen({ kind: "execution", deal })}>登记订单</Button> : undefined}>
-      <DealTable label="当前业务订单">
+      <DealTable columns={DEAL_ORDERS_COLUMNS} label="当前业务订单">
         <thead><tr><th>订单 / 来源</th><th>日期</th><th>数量</th><th>预估销售额</th><th>预估采购成本</th><th>币种</th></tr></thead>
         <tbody>{executions.length ? executions.map((row) => { const saleCurrency = executionCurrency(boot, row.id, "sale"); const purchaseCurrency = executionCurrency(boot, row.id, "purchase"); return <tr key={row.id}><td><strong>{executionLabel(row, deal.code, executions)}</strong><br /><span className="richer-cell-muted">订单执行，已过账</span><OrderContractLinks row={row} contracts={boot.legalContracts} onOpen={onOpen} /></td><td>{date(row.executionDate)}</td><td>{quantity(row.quantity)} {quantityUnit(boot, row.id)}</td><td>{amount(row.profitSnapshot?.revenueAmount, saleCurrency)}</td><td>{amount(row.profitSnapshot?.purchaseCostAmount, purchaseCurrency)}</td><td>{saleCurrency || purchaseCurrency ? `销售 ${saleCurrency ?? "未记录"} / 采购 ${purchaseCurrency ?? "未记录"}` : "未记录"}</td></tr>; }) : <TableEmptyState colSpan={6} title="暂无订单" message="当前业务登记订单后，数量、收入和采购成本会在这里按订单显示。" />}</tbody>
       </DealTable>
     </Panel>
     <Panel title="当前业务费用" actions={boot.capabilities.recordFreight && editable && executions.length ? <Button icon={<Plus size={15} />} onClick={() => onOpen({ kind: "freight", deal })}>录入运费</Button> : undefined}>
-      {freightAllocations.length || costs.length ? <DealTable label="当前业务费用"><thead><tr><th>费用 / 来源</th><th>关联订单或合同</th><th>日期或周期</th><th>金额</th><th>状态 / 操作</th></tr></thead><tbody>
+      {freightAllocations.length || costs.length ? <DealTable columns={DEAL_EXPENSES_COLUMNS} label="当前业务费用"><thead><tr><th>费用 / 来源</th><th>关联订单或合同</th><th>日期或周期</th><th>金额</th><th>状态 / 操作</th></tr></thead><tbody>
         {freightAllocations.map(({ freight, allocation, execution }) => { const currency = freightAllocationCurrency(boot, allocation.executionId); return <tr key={`${freight.id}-${allocation.id}`}><td><strong>运费，{freight.reference}</strong><br /><span className="richer-cell-muted">物流单分摊，{freightBorneLabels[freight.borneBy]}</span></td><td>{executionLabel(execution, deal.code, executions)}</td><td>按数量分摊</td><td>{amount(allocation.amount, currency)}<br /><span className="richer-cell-muted">{currency ?? "币种未记录"}</span></td><td><Status tone={freight.borneBy === "company" ? "positive" : "neutral"}>{freight.borneBy === "company" ? "本业务已分摊" : "仅记录分摊，不计本公司成本"}</Status></td></tr>; })}
         {costs.map((cost) => {
           const link = cost.contractLinkId ? links.get(cost.contractLinkId) : undefined;
@@ -184,7 +232,7 @@ export function BusinessDealSettlements({ boot, deal, onOpen, onReload }: DealRe
   return <Stack>
     <Panel title="当前业务对账" actions={editable ? <Button icon={<Plus size={15} />} variant="primary" onClick={() => onOpen({ kind: "settlement", deal })}>创建对账</Button> : undefined}>
       {failure ? <ErrorState message={failure.message} action={<Button disabled={submittingId !== null} icon={<RefreshCw size={15} />} onClick={() => void submitReview(failure.row)} loading={submittingId === failure.row.id}>重试提交核对</Button>} /> : null}
-      <DealTable label="当前业务对账期"><thead><tr><th>方向 / 合同</th><th>对账期间</th><th>状态</th><th>修订与逐行证据</th><th>操作</th></tr></thead><tbody>
+      <DealTable columns={DEAL_SETTLEMENTS_COLUMNS} label="当前业务对账期"><thead><tr><th>方向 / 合同</th><th>对账期间</th><th>状态</th><th>修订与逐行证据</th><th>操作</th></tr></thead><tbody>
         {periods.length ? periods.map((period) => { const currency = period.contractId ? contracts.get(period.contractId)?.currency ?? null : null; return <tr key={period.id}><td><strong>{period.direction === "receivable" ? "下游应收" : "上游应付"}</strong><br /><span className="richer-cell-muted">{period.contractId ? contracts.get(period.contractId)?.contractNumber ?? "合同已不可见" : "历史对账（未关联合同）"}</span></td><td>{date(period.periodStart)} 至 {date(period.periodEnd)}</td><td><Status tone={period.status === "confirmed" ? "positive" : "warning"}>{settlementLabels[period.status]}</Status></td><td>{period.revisions.length ? period.revisions.map((revision) => <details key={revision.id}><summary>v{revision.revisionNumber}，{amount(revision.totalConfirmedAmount, currency)}，{date(revision.confirmedAt)}</summary><ul className="richer-evidence-list">{revision.lines.map((line) => <li key={line.id}>{executionLabel(executions.get(line.executionId), deal.code, [...executions.values()])}：预估 {amount(line.estimatedAmount, currency)} / 确认 {amount(line.confirmedAmount, currency)} / 调整 {amount(line.adjustmentAmount, currency)}</li>)}</ul></details>) : <span className="richer-cell-muted">尚未形成确认修订</span>}</td><td><div className="richer-deal-records__row-actions">
           {editable && (period.status === "open" || period.status === "reopened") ? <TextAction disabled={submittingId !== null} onClick={() => void submitReview(period)}>{submittingId === period.id ? "正在提交…" : "提交核对"}</TextAction> : null}
           {editable && period.status === "under_review" ? <TextAction onClick={() => onOpen({ kind: "confirm", period })}>确认</TextAction> : null}
@@ -236,9 +284,9 @@ export function BusinessDealDocuments({ boot, deal, onOpen }: DealRecordsProps) 
   return <Stack>
     <Panel title="关联资料" actions={boot.capabilities.uploadDocuments && deal.status === "active" ? <Button icon={<Paperclip size={15} />} variant="primary" onClick={() => onOpen({ kind: "document", deal })}>上传业务资料</Button> : undefined}>
       {failure?.action === "download" ? <ErrorState message={failure.message} action={<Button icon={<RefreshCw size={15} />} onClick={() => void download(failure.document)}>重试下载</Button>} /> : null}
-      {related.length ? <DealTable label="当前业务关联资料"><thead><tr><th>文件</th><th>归属</th><th>版本 / 状态</th><th>操作</th></tr></thead><tbody>{related.map(({ document, owner }) => <tr key={document.id}><td><strong>{document.fileName}</strong><br /><span className="richer-cell-muted">{document.documentKind === "main_contract" ? "正式合同主件" : document.documentKind === "reconciliation_statement" ? "对账单" : "业务附件"}</span></td><td>{owner}</td><td>v{document.version}，<Status tone={document.isCurrent ? "positive" : "neutral"}>{document.isCurrent ? "当前版本" : "历史版本"}</Status>{document.documentKind === "main_contract" && document.isCurrent ? <div className="richer-cell-muted">已归档主件不可在此替换</div> : null}</td><td><div className="richer-deal-records__row-actions"><TextAction icon={<Eye size={15} />} onClick={() => { setFailure(null); setPreviewTarget({ document, retry: 0 }); }}>预览</TextAction><TextAction icon={<Download size={15} />} onClick={() => void download(document)}>下载</TextAction></div></td></tr>)}</tbody></DealTable> : <EmptyState title="暂无关联资料" message="上传业务资料，或在合同、订单和对账期中补充附件后，会在此处汇总。" />}
+      {related.length ? <DealTable columns={DEAL_DOCUMENTS_COLUMNS} label="当前业务关联资料"><thead><tr><th>文件</th><th>归属</th><th>版本 / 状态</th><th>操作</th></tr></thead><tbody>{related.map(({ document, owner }) => <tr key={document.id}><td><strong>{document.fileName}</strong><br /><span className="richer-cell-muted">{document.documentKind === "main_contract" ? "正式合同主件" : document.documentKind === "reconciliation_statement" ? "对账单" : "业务附件"}</span></td><td>{owner}</td><td>v{document.version}，<Status tone={document.isCurrent ? "positive" : "neutral"}>{document.isCurrent ? "当前版本" : "历史版本"}</Status>{document.documentKind === "main_contract" && document.isCurrent ? <div className="richer-cell-muted">已归档主件不可在此替换</div> : null}</td><td><div className="richer-deal-records__row-actions"><TextAction icon={<Eye size={15} />} onClick={() => { setFailure(null); setPreviewTarget({ document, retry: 0 }); }}>预览</TextAction><TextAction icon={<Download size={15} />} onClick={() => void download(document)}>下载</TextAction></div></td></tr>)}</tbody></DealTable> : <EmptyState title="暂无关联资料" message="上传业务资料，或在合同、订单和对账期中补充附件后，会在此处汇总。" />}
     </Panel>
-    <Modal open={Boolean(previewTarget)} title={previewTarget ? `预览：${previewTarget.document.fileName}` : "预览资料"} onClose={() => { setPreviewTarget(null); setFailure(null); }}>
+    <Modal mobilePresentation="sheet" open={Boolean(previewTarget)} title={previewTarget ? `预览：${previewTarget.document.fileName}` : "预览资料"} onClose={() => { setPreviewTarget(null); setFailure(null); }}>
       {failure?.action === "preview" ? <ErrorState message={failure.message} action={<Button icon={<RefreshCw size={15} />} onClick={() => previewTarget && setPreviewTarget({ ...previewTarget, retry: previewTarget.retry + 1 })}>重试预览</Button>} /> : !preview ? <LoadingState message="正在载入原件…" /> : preview.document.mimeType.startsWith("image/") ? <img className="richer-deal-records__preview-image" src={preview.url} alt={preview.document.fileName} /> : <iframe className="richer-deal-records__preview-frame" src={preview.url} title={`原件预览：${preview.document.fileName}`} />}
     </Modal>
   </Stack>;

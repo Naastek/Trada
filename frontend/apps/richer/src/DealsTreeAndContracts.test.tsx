@@ -125,4 +125,42 @@ describe('Richer contract management readability and contract group tree drag-an
     expect(screen.getByRole('button', { name: '录入销售合同' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '登记采购合同' })).not.toBeInTheDocument()
   })
+
+  it('enables readable column widths, frozen leading columns, mobile sheet modals, and tree mobile pane switching', async () => {
+    mockApi({
+      [`${API}/legal-contracts`]: { legalContracts: [effectiveSaleContract, effectivePurchaseContract] },
+    })
+    render(<App />)
+
+    await screen.findByText('经营透视摘要')
+    openGlobalLedger('合同')
+
+    const contractTable = await screen.findByRole('table', { name: '合同管理' })
+    expect(contractTable).toHaveClass('trada-data-table')
+    expect(contractTable.style.getPropertyValue('--trada-data-table-auto-min-width')).not.toBe('')
+    expect(contractTable.querySelector('thead th[data-frozen="true"]')).not.toBeNull()
+    expect(contractTable.querySelector('thead th[data-frozen-edge="true"]')).not.toBeNull()
+
+    // Opening contract details uses mobile sheet presentation
+    fireEvent.click(within(contractTable).getByRole('button', { name: effectiveSaleContract.contractNumber }))
+    const dialog = await screen.findByRole('dialog', { name: new RegExp(effectiveSaleContract.contractNumber) })
+    expect(dialog).toHaveAttribute('data-mobile-presentation', 'sheet')
+    fireEvent.click(within(dialog).getByRole('button', { name: '关闭弹窗' }))
+
+    // Deal list table uses DataTableColumnGroup + sticky first column
+    openBusinessLedger()
+    const dealTable = await screen.findByRole('table', { name: '合同归组列表' })
+    expect(dealTable).toHaveClass('trada-data-table')
+    expect(dealTable).toHaveAttribute('data-sticky-first-col', 'true')
+    expect(dealTable.style.getPropertyValue('--trada-data-table-auto-min-width')).not.toBe('')
+
+    // Tree view exposes mobile pane switcher between 合同归组 and 待归组合同
+    fireEvent.click(await screen.findByRole('button', { name: '树状视图' }))
+    const treeRegion = await screen.findByRole('region', { name: '合同归组树状拖拽视图' })
+    expect(treeRegion).toHaveAttribute('data-mobile-pane', 'tree')
+    fireEvent.click(screen.getByRole('tab', { name: /待归组合同/ }))
+    expect(treeRegion).toHaveAttribute('data-mobile-pane', 'pool')
+    fireEvent.click(screen.getByRole('tab', { name: /合同归组/ }))
+    expect(treeRegion).toHaveAttribute('data-mobile-pane', 'tree')
+  })
 })

@@ -2,11 +2,21 @@ import { useMemo, useState, type CSSProperties } from 'react'
 import { TextAction } from '@trada/ui/controls'
 import { ScrollArea } from '@trada/ui/scrollArea'
 import { EmptyState } from '@trada/ui/states'
+import { DataTableColumnGroup, type DataTableColumnSpec } from '@trada/ui/table'
 import type { Currency } from './api'
 import { buildContributionSegments, contributionMoney, contributionRatio, contributionUsesSignedAmounts, type ContributionItem, type ContributionSegment } from './contributionModel'
 import './contributionComparison.css'
 
 const PALETTE = ['#17664e', '#447f9a', '#90743c', '#796591', '#a76648', '#6e7d80']
+
+const CONTRIBUTION_TABLE_COLUMNS: readonly DataTableColumnSpec[] = [
+  { key: 'subject', width: 'identity', minWidth: '10.5rem' },
+  { key: 'sales', width: 'amount' },
+  { key: 'salesRatio', width: 'status', minWidth: '6.5rem' },
+  { key: 'profit', width: 'amount' },
+  { key: 'profitRatio', width: 'status', minWidth: '6.5rem' },
+  { key: 'profitRate', width: 'status', minWidth: '6.5rem' },
+]
 
 function amount(value: bigint, currency: Currency) {
   const raw = contributionMoney(value)
@@ -76,8 +86,9 @@ export function ContributionComparison({ items, currency, onSelect }: {
     {bar('profit', '业务利润贡献')}
     <div className="richer-contribution-legend" aria-label="对比对象">{segments.map(row => <button type="button" key={row.id} onClick={() => choose(row)} onMouseEnter={() => setHighlighted(row.id)} onMouseLeave={() => setHighlighted(null)} onFocus={() => setHighlighted(row.id)} onBlur={() => setHighlighted(null)}><i style={{ background: PALETTE[row.colorIndex] }} />{row.label}</button>)}</div>
     <p className="richer-contribution-note">两条分别表示各自总额的构成；相同颜色对应同一对象。</p>
-    <ScrollArea className="richer-contribution-table-scroll" viewportClassName="table-viewport" viewportProps={{ 'aria-label': '贡献金额明细', tabIndex: 0 }}>
-      <table className="richer-contribution-table">
+    <ScrollArea className="trada-table-scroll-area richer-contribution-table-scroll" viewportClassName="table-viewport" viewportProps={{ 'aria-label': '贡献金额明细', tabIndex: 0 }}>
+      <table className="trada-data-table richer-contribution-table">
+        <DataTableColumnGroup columns={CONTRIBUTION_TABLE_COLUMNS} stickyFirstColumn />
         <thead><tr><th>对比对象</th><th>销售额</th><th>销售占比</th><th>业务利润</th><th>利润占比</th><th>利润率</th></tr></thead>
         <tbody>{tableRows.map(row => <tr key={row.id} className={highlighted === row.id || row.members.includes(highlighted ?? '') ? 'is-highlighted' : ''}>
           <td><TextAction onClick={() => choose(row)}>{row.label}{row.members.length > 1 ? `（${row.members.length} 项）` : ''}</TextAction></td>

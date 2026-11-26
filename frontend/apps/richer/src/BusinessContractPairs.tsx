@@ -5,6 +5,7 @@ import { Plus } from "lucide-react";
 import { Button, TextAction } from "@trada/ui/controls";
 import { ScrollArea } from "@trada/ui/scrollArea";
 import { HelpTip } from "@trada/ui/surfaces";
+import { DataTableColumnGroup, type DataTableColumnSpec } from "@trada/ui/table";
 import type {
   Bootstrap,
   BusinessDocument,
@@ -21,6 +22,22 @@ import { ContractPairProfit } from "./ContractPairProfitPanel";
 import { notify } from "./toast";
 import { labelOfProduct } from "./workspaceModel";
 import "./BusinessContractPairs.css";
+
+const PAIR_EXECUTION_COLUMNS: readonly DataTableColumnSpec[] = [
+  { key: "reference", width: "identity" },
+  { key: "date", width: "date" },
+  { key: "quantity", width: "quantity" },
+  { key: "status", width: "status" },
+];
+
+const PAIR_COST_COLUMNS: readonly DataTableColumnSpec[] = [
+  { key: "label", width: "wide-content" },
+  { key: "period", width: "date", minWidth: "11.5rem" },
+  { key: "estimated", width: "amount" },
+  { key: "actual", width: "amount" },
+  { key: "effective", width: "amount" },
+  { key: "status", width: "actions" },
+];
 
 type ContractActionHandler = (
   contract: LegalContract,
@@ -308,8 +325,8 @@ function PairExecutions({ boot, link }: { boot: Bootstrap; link: ContractLink })
   const executions = boot.executions.filter((execution) => execution.dealId === link.dealId && execution.purchaseContractId === link.purchaseContractId && execution.saleContractId === link.saleContractId);
   return <details className="richer-contract-pairs__pair-executions" open>
     <summary>本背靠背关联的订单执行 <span>{executions.length} 条</span></summary>
-    {executions.length ? <ScrollArea className="richer-contract-pairs__inner-scroll" viewportClassName="table-viewport" viewportProps={{ "aria-label": "背靠背订单执行记录", tabIndex: 0 }}>
-      <table><thead><tr><th>订单参考</th><th>执行日期</th><th>数量</th><th>订单状态</th></tr></thead><tbody>{executions.map((execution) => <ExecutionRow key={execution.id} execution={execution} unit={executionUnit(boot, execution)} />)}</tbody></table>
+    {executions.length ? <ScrollArea className="trada-table-scroll-area richer-contract-pairs__inner-scroll" viewportClassName="table-viewport" viewportProps={{ "aria-label": "背靠背订单执行记录", tabIndex: 0 }}>
+      <table className="trada-data-table"><DataTableColumnGroup columns={PAIR_EXECUTION_COLUMNS} stickyFirstColumn /><thead><tr><th>订单参考</th><th>执行日期</th><th>数量</th><th>订单状态</th></tr></thead><tbody>{executions.map((execution) => <ExecutionRow key={execution.id} execution={execution} unit={executionUnit(boot, execution)} />)}</tbody></table>
     </ScrollArea> : <p>暂无同时关联本采购与销售合同的订单；合同范围内的其他订单不会列入本组。</p>}
   </details>;
 }
@@ -333,8 +350,8 @@ function PairCosts({ boot, link, onOpen }: { boot: Bootstrap; link: ContractLink
   return <section className="richer-contract-pairs__costs" aria-label="本背靠背关系其他成本">
     <header><div><h4>其他成本</h4><p>费用按本背靠背关系归集，预估、实际和冲抵独立于双方合同条款。</p></div>{canManageCosts ? <Button icon={<Plus size={15} />} variant="secondary" onClick={() => onOpen({ kind: "otherCost", contractLink: link })}>追加其他成本</Button> : null}</header>
     {readOnly ? <p className="richer-contract-pairs__scope-note">当前业务已关闭，成本记录仅供查阅。</p> : null}
-    {costs.length ? <ScrollArea className="richer-contract-pairs__inner-scroll" viewportClassName="table-viewport" viewportProps={{ "aria-label": "背靠背其他成本", tabIndex: 0 }}>
-      <table><thead><tr><th>费用项目</th><th>周期</th><th>预估</th><th>实际</th><th>当前口径</th><th>状态 / 操作</th></tr></thead><tbody>{costs.map((cost) => <tr key={cost.id}><td><strong>{cost.label}</strong><br /><span className="richer-cell-muted">{otherCostLabels[cost.costType]}，{cost.currency}</span><details><summary>费用流水，{cost.entries.length} 条</summary><ul>{cost.entries.map(entry => { const evidence = boot.documents.find(document => document.id === entry.evidenceDocumentId); return <li key={entry.id}>{date(entry.occurredOn)}，{{ estimate: "预估", actual: "实际", offset: "冲抵" }[entry.entryType]} {amount(entry.amount, cost.currency)} {evidence ? <TextAction onClick={() => void downloadDocument(evidence)}>凭证：{evidence.fileName}</TextAction> : null}</li>; })}</ul></details></td><td>{date(cost.periodStart)} 至 {date(cost.periodEnd)}</td><td>{amount(cost.estimatedAmount, cost.currency)}</td><td>{cost.status === "estimated" ? "—" : amount(cost.actualAmount, cost.currency)}</td><td>{amount(cost.effectiveAmount, cost.currency)}</td><td><Status tone={cost.status === "reconciled" ? "positive" : "warning"}>{cost.status === "estimated" ? "预估待对账" : cost.status === "actual" ? "已登记实际" : "已冲抵"}</Status>{cost.status === "estimated" && canManageCosts ? <><br /><TextAction onClick={() => onOpen({ kind: "otherCostReconcile", otherCost: cost, contractLink: link })}>登记实际并冲抵</TextAction></> : null}</td></tr>)}</tbody></table>
+    {costs.length ? <ScrollArea className="trada-table-scroll-area richer-contract-pairs__inner-scroll" viewportClassName="table-viewport" viewportProps={{ "aria-label": "背靠背其他成本", tabIndex: 0 }}>
+      <table className="trada-data-table"><DataTableColumnGroup columns={PAIR_COST_COLUMNS} stickyFirstColumn /><thead><tr><th>费用项目</th><th>周期</th><th>预估</th><th>实际</th><th>当前口径</th><th>状态 / 操作</th></tr></thead><tbody>{costs.map((cost) => <tr key={cost.id}><td><strong>{cost.label}</strong><br /><span className="richer-cell-muted">{otherCostLabels[cost.costType]}，{cost.currency}</span><details><summary>费用流水，{cost.entries.length} 条</summary><ul>{cost.entries.map(entry => { const evidence = boot.documents.find(document => document.id === entry.evidenceDocumentId); return <li key={entry.id}>{date(entry.occurredOn)}，{{ estimate: "预估", actual: "实际", offset: "冲抵" }[entry.entryType]} {amount(entry.amount, cost.currency)} {evidence ? <TextAction onClick={() => void downloadDocument(evidence)}>凭证：{evidence.fileName}</TextAction> : null}</li>; })}</ul></details></td><td>{date(cost.periodStart)} 至 {date(cost.periodEnd)}</td><td>{amount(cost.estimatedAmount, cost.currency)}</td><td>{cost.status === "estimated" ? "—" : amount(cost.actualAmount, cost.currency)}</td><td>{amount(cost.effectiveAmount, cost.currency)}</td><td><Status tone={cost.status === "reconciled" ? "positive" : "warning"}>{cost.status === "estimated" ? "预估待对账" : cost.status === "actual" ? "已登记实际" : "已冲抵"}</Status>{cost.status === "estimated" && canManageCosts ? <><br /><TextAction onClick={() => onOpen({ kind: "otherCostReconcile", otherCost: cost, contractLink: link })}>登记实际并冲抵</TextAction></> : null}</td></tr>)}</tbody></table>
     </ScrollArea> : <p className="richer-contract-pairs__empty">暂无其他成本记录。</p>}
   </section>;
 }

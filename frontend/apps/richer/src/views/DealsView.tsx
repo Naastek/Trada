@@ -5,7 +5,7 @@ import { SearchField } from "@trada/ui/form"
 import { PageActions, Stack } from "@trada/ui/layout"
 import { EmptyState } from "@trada/ui/states"
 import { Panel, useConfirmDialog } from "@trada/ui/surfaces"
-import { TableEmptyState, TableFilterHeader, TableFilterOptions, TableToolbar } from "@trada/ui/table"
+import { TableEmptyState, TableFilterHeader, TableFilterOptions, TableToolbar, type DataTableColumnSpec } from "@trada/ui/table"
 import {
   richerApi,
   type Bootstrap,
@@ -37,6 +37,28 @@ import { ContractsView } from "./ContractsView"
 import { DealTreeWorkspace } from "./DealTreeWorkspace"
 
 type ProjectDetailTab = "overview" | "contracts" | "costs"
+
+const DEAL_COSTS_COLUMNS: readonly DataTableColumnSpec[] = [
+  { key: "label", width: "wide-content" },
+  { key: "source", width: "identity" },
+  { key: "period", width: "wide-content" },
+  { key: "estimated", width: "amount" },
+  { key: "actual", width: "amount" },
+  { key: "effective", width: "amount" },
+  { key: "status", width: "actions" },
+]
+
+const DEAL_LIST_COLUMNS: readonly DataTableColumnSpec[] = [
+  { key: "deal", width: "wide-content" },
+  { key: "tradeType", width: "status", minWidth: "7.5rem" },
+  { key: "customerGroup", width: "content", minWidth: "10rem" },
+  { key: "owner", width: "status", minWidth: "6.5rem" },
+  { key: "contracts", width: "wide-content" },
+  { key: "margin", width: "amount", minWidth: "10rem" },
+  { key: "cash", width: "amount", minWidth: "10rem" },
+  { key: "status", width: "status" },
+  { key: "actions", width: "wide-actions" },
+]
 
 function toDetailTab(tab: BusinessMapTab): ProjectDetailTab {
   if (tab === "contracts") return "contracts"
@@ -341,7 +363,7 @@ export function DealsView({
               }
             >
               {dealCosts.length ? (
-                <Table label="合同归组费用列表">
+                <Table columns={DEAL_COSTS_COLUMNS} label="合同归组费用列表">
                   <thead>
                     <tr>
                       <th>费用项目</th>
@@ -484,7 +506,7 @@ export function DealsView({
             onReload={onReload}
           />
         ) : (
-        <Table label="合同归组列表">
+        <Table columns={DEAL_LIST_COLUMNS} label="合同归组列表">
           <thead>
             <tr>
               <th>合同归组</th>

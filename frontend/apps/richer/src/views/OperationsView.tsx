@@ -5,6 +5,7 @@ import { SearchField } from "@trada/ui/form"
 import { Stack } from "@trada/ui/layout"
 import { Panel } from "@trada/ui/surfaces"
 import { EmptyState } from "@trada/ui/states"
+import { TruncatedCell, type DataTableColumnSpec } from "@trada/ui/table"
 import { folioReferenceLabel } from '../folioReferenceLabel';
 import { type Bootstrap, type Execution, type LegalContract, type TradeDeal } from "../api"
 import { type BusinessMapTab, dealBusinessPath, businessPortfolioFilterOptions, labelOfParty, formatAmount, labelOfDeal, formatBusinessDate, formatQuantity } from "../workspaceModel";
@@ -39,9 +40,26 @@ export function OperationsView({ boot, onOpen, onNavigateToBusinessDeal }: { boo
   );
 }
 
+const FREIGHT_COLUMNS: readonly DataTableColumnSpec[] = [
+  { key: "reference", width: "identity" },
+  { key: "carrier", width: "content", minWidth: "10rem" },
+  { key: "borneBy", width: "status", minWidth: "7.5rem" },
+  { key: "amount", width: "amount" },
+  { key: "allocations", width: "wide-content", minWidth: "15rem" },
+]
+
+const EXECUTION_COLUMNS: readonly DataTableColumnSpec[] = [
+  { key: "date", width: "date" },
+  { key: "deal", width: "wide-content" },
+  { key: "basis", width: "wide-content" },
+  { key: "quantity", width: "quantity" },
+  { key: "margin", width: "amount", minWidth: "9.5rem" },
+  { key: "revision", width: "status" },
+]
+
 function FreightTable({ boot }: { boot: Bootstrap }) {
   return boot.freightOrders.length ? (
-    <Table label="运费单">
+    <Table columns={FREIGHT_COLUMNS} label="运费单">
       <thead>
         <tr>
           <th>运费单号</th>
@@ -61,17 +79,19 @@ function FreightTable({ boot }: { boot: Bootstrap }) {
             <td>{BORNE_LABELS[row.borneBy]}</td>
             <td>{formatAmount(row.amount, currency)}</td>
             <td>
-              {row.allocations
-                .map(
-                  (allocation) =>
-                    `${labelOfDeal(
-                      boot.deals,
-                      boot.executions.find(
-                        (execution) => execution.id === allocation.executionId,
-                      )?.dealId ?? "",
-                    )}，${formatAmount(allocation.amount, currency)}`,
-                )
-                .join("；")}
+              <TruncatedCell>
+                {row.allocations
+                  .map(
+                    (allocation) =>
+                      `${labelOfDeal(
+                        boot.deals,
+                        boot.executions.find(
+                          (execution) => execution.id === allocation.executionId,
+                        )?.dealId ?? "",
+                      )}，${formatAmount(allocation.amount, currency)}`,
+                  )
+                  .join("；")}
+              </TruncatedCell>
             </td>
           </tr>
         );})}
@@ -114,7 +134,7 @@ function ExecutionTable({
   };
 
   return rows.length ? (
-    <Table label="订单记录">
+    <Table columns={EXECUTION_COLUMNS} label="订单记录">
       <thead>
         <tr>
           <th>执行日期</th>

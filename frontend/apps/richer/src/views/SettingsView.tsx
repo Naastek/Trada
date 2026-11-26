@@ -6,12 +6,21 @@ import { Field, SelectField } from "@trada/ui/form"
 import { Stack } from "@trada/ui/layout"
 import { Panel } from "@trada/ui/surfaces"
 import { EmptyState, ErrorState, LoadingState } from "@trada/ui/states"
+import { type DataTableColumnSpec } from "@trada/ui/table"
 import { richerApi, type Bootstrap, type ApiSettingsStatus } from "../api"
 import { Status, Table } from "../components/WorkspacePrimitives"
 import { notify } from "../toast"
 import { settingsSummaryItems } from "../summaryItems"
 import type { Selection } from "../workflowTypes"
 import { errorMessage, formatBusinessDate } from "../workspaceModel"
+
+const CATEGORY_COLUMNS: readonly DataTableColumnSpec[] = [
+  { key: "name", width: "identity" },
+  { key: "products", width: "quantity" },
+  { key: "deals", width: "quantity" },
+  { key: "status", width: "status" },
+  { key: "actions", width: "actions" },
+]
 
 export function SettingsView({
   boot,
@@ -94,7 +103,7 @@ export function SettingsView({
       actions={<Button icon={<Plus size={15} />} variant="primary" onClick={() => onOpen({ kind: "category" })}>新增品类</Button>}
     >
       {boot.categories.length ? (
-        <Table label="品类">
+        <Table columns={CATEGORY_COLUMNS} label="品类">
           <thead><tr><th>品类名称</th><th>产品数量</th><th>业务数量</th><th>状态</th><th>操作</th></tr></thead>
           <tbody>
             {boot.categories.map((row) => (

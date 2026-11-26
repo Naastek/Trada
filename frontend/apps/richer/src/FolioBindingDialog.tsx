@@ -157,6 +157,7 @@ export function FolioBindingDialog({
   if (!table) return null;
   return (
     <Modal
+      mobilePresentation="sheet"
       open
       title={`${existing ? '关联已有资料，' : '从 Folio 选用'}${labels[table]}`}
       closeOnEscape={!saving}
@@ -338,6 +339,7 @@ export function RicherBusinessSettingsDialog({
   };
   return (
     <Modal
+      mobilePresentation="sheet"
       open
       title={`编辑 Richer ${labels[target.table]}业务资料`}
       onClose={onClose}

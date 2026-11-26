@@ -1,5 +1,6 @@
 import { ScrollArea } from "@trada/ui/scrollArea"
 import { HelpTip } from "@trada/ui/surfaces"
+import { DataTableColumnGroup, type DataTableColumnSpec } from "@trada/ui/table"
 import { type ReactNode } from "react"
 import { type BusinessCashOccupation,type ContractClosureStatus } from "../api"
 import { formatAmount, formatBusinessDate } from "../workspaceModel"
@@ -26,14 +27,46 @@ export function Metric({
   );
 }
 
-export function Table({ children, label, className = "" }: { children: ReactNode; label: string; className?: string }) {
+export function Table({
+  children,
+  label,
+  className = "",
+  columns,
+  stickyFirstColumn = true,
+  minWidth,
+  scrollClassName = "",
+}: {
+  children: ReactNode;
+  label: string;
+  className?: string;
+  columns?: readonly DataTableColumnSpec[];
+  stickyFirstColumn?: boolean;
+  minWidth?: number | string;
+  scrollClassName?: string;
+}) {
+  const tableClassName = [
+    "trada-data-table",
+    "richer-table",
+    stickyFirstColumn && !columns ? "trada-data-table--sticky-first-col" : "",
+    className,
+  ]
+    .filter(Boolean)
+    .join(" ");
+
   return (
     <ScrollArea
-      className="richer-table-scroll"
+      className={["trada-table-scroll-area", "richer-table-scroll", scrollClassName].filter(Boolean).join(" ")}
       viewportClassName="table-viewport"
     >
-      <table className={`richer-table ${className}`.trim()}>
+      <table className={tableClassName}>
         <caption className="sr-only">{label}</caption>
+        {columns ? (
+          <DataTableColumnGroup
+            columns={columns}
+            stickyFirstColumn={stickyFirstColumn}
+            minWidth={minWidth}
+          />
+        ) : null}
         {children}
       </table>
     </ScrollArea>

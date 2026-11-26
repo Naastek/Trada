@@ -62,7 +62,7 @@ export function MasterDataWorkflowModal({ boot, selection, onClose, onSaved }: P
 
   const title = isCategory ? selection.kind === "categoryEdit" ? "编辑品类" : "新增品类" : selection.kind === "businessPortfolioEdit" ? "编辑业务组" : "新建业务组";
   return <>
-    <Modal open title={title} closeOnEscape={!saving} hideCloseButton={saving} onClose={onClose}>
+    <Modal mobilePresentation="sheet" open title={title} closeOnEscape={!saving} hideCloseButton={saving} onClose={onClose}>
       <Stack compact>
         <FormGrid id={formId} noValidate onSubmit={(event) => { event.preventDefault(); void save(); }}>
           {isPortfolio && selection.customerGroup ? <DisplayField label="往来集团" value={selection.customerGroup.name} /> : null}

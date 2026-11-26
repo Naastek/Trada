@@ -1,7 +1,7 @@
 import { Button } from "@trada/ui/controls"
 import { Stack } from "@trada/ui/layout"
 import { Panel } from "@trada/ui/surfaces"
-import { TableEmptyState } from "@trada/ui/table"
+import { TableEmptyState, TruncatedCell, type DataTableColumnSpec } from "@trada/ui/table"
 import { type Bootstrap } from "../api"
 import { labelOfExecution, labelOfSettlementPeriod, formatBusinessDate, labelOfParty, labelOfOwnEntity, labelOfOwner } from "../workspaceModel";
 import { Table } from "../components/WorkspacePrimitives";
@@ -46,6 +46,15 @@ function labelOfAuditTarget(boot: Bootstrap, targetType: string, targetId: strin
   if (targetType === "richer_profile") return labelOfOwner(boot, targetId);
   return "历史记录已不可见";
 }
+
+const AUDIT_COLUMNS: readonly DataTableColumnSpec[] = [
+  { key: "time", width: "date", minWidth: "11rem" },
+  { key: "actor", width: "content", minWidth: "8rem" },
+  { key: "action", width: "content", minWidth: "9.5rem" },
+  { key: "targetType", width: "content", minWidth: "9rem" },
+  { key: "target", width: "wide-content" },
+  { key: "reason", width: "wide-content" },
+]
 
 export function AccessView({ boot }: { boot: Bootstrap }) {
   const actionLabels: Record<string, string> = {
@@ -152,7 +161,7 @@ export function AccessView({ boot }: { boot: Bootstrap }) {
         </Button>
       </Panel>
       <Panel title="审计记录">
-        <Table label="审计记录">
+        <Table columns={AUDIT_COLUMNS} label="审计记录">
           <thead>
             <tr>
               <th>时间</th>
@@ -177,7 +186,7 @@ export function AccessView({ boot }: { boot: Bootstrap }) {
                 <td>{actionLabels[row.action] ?? row.action}</td>
                 <td>{targetLabels[row.targetType] ?? row.targetType}</td>
                 <td>{labelOfAuditTarget(boot, row.targetType, row.targetId)}</td>
-                <td>{reasonLabel(row.reason)}</td>
+                <td><TruncatedCell>{reasonLabel(row.reason)}</TruncatedCell></td>
               </tr>
             ))}
           </tbody>

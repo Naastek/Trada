@@ -8,6 +8,7 @@ import { CheckboxField } from "@trada/ui/form"
 import { PageActions, Stack } from "@trada/ui/layout"
 import { Panel, useConfirmDialog } from "@trada/ui/surfaces"
 import { EmptyState } from "@trada/ui/states"
+import { type DataTableColumnSpec } from "@trada/ui/table"
 import { richerApi, type Bootstrap, type BusinessDocument, type BusinessPortfolio, type ContractClosureStatus, type CustomerGroup, type Execution, type LegalContract, type SettlementPeriod, type TradeDeal } from "../api"
 import { VerifiedProfitReviewEntry } from "../VerifiedProfitReview"
 import { type Selection } from "../workflowTypes"
@@ -271,6 +272,13 @@ function BusinessActionList({ actions, onRun }: { actions: BusinessAction[]; onR
   </section>;
 }
 
+const SCOPE_TABLE_COLUMNS: readonly DataTableColumnSpec[] = [
+  { key: "deal", width: "wide-content" },
+  { key: "contracts", width: "content", minWidth: "11rem" },
+  { key: "orders", width: "wide-content", minWidth: "13rem" },
+  { key: "fullCycle", width: "wide-content", minWidth: "14rem" },
+]
+
 function BusinessScopeOverview({ boot, deals, title, portfolio, customerGroup, onOpen, onSelect }: { boot: Bootstrap; deals: TradeDeal[]; title: string; portfolio?: BusinessPortfolio; customerGroup?: CustomerGroup; onOpen: (selection: Selection) => void; onSelect: (deal: TradeDeal) => void }) {
   const openDelete = useDeleteResolution();
   const ids = new Set(deals.map((deal) => deal.id));
@@ -298,7 +306,7 @@ function BusinessScopeOverview({ boot, deals, title, portfolio, customerGroup, o
     </header>
     <div className="richer-deal-workspace__body">
       <DynamicSummary preferenceKey="business-scope" title="业务范围摘要" scopeLabel={`${title}，${deals.length} 笔业务`} items={scopeSummaryItems} defaultVisibleCount={5} />
-      {deals.length ? <Table label="范围内具体业务" className="richer-scope-table"><thead><tr><th>业务 / 负责人</th><th>合同与履行</th><th>已登记订单预计</th><th>合同全周期预计</th></tr></thead><tbody>{deals.map((deal) => {
+      {deals.length ? <Table columns={SCOPE_TABLE_COLUMNS} label="范围内具体业务" className="richer-scope-table"><thead><tr><th>业务 / 负责人</th><th>合同与履行</th><th>已登记订单预计</th><th>合同全周期预计</th></tr></thead><tbody>{deals.map((deal) => {
         const cue = contractClosureCue(deal.contractClosureStatus);
         const current = currentRows.filter((row) => row.dealId === deal.id);
         const full = fullRows.filter((row) => row.dealId === deal.id);

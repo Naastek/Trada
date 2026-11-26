@@ -1032,6 +1032,7 @@ export function WorkflowModalContent(props: Parameters<typeof useWorkflowModalCo
     ) : (
       <Modal
         className={draftEnabled ? "richer-input-workspace" : selection.kind === "legalContract" || (selection.kind === "contractRevision" && selection.contract?.status === "draft" && !selection.document) ? "richer-contract-modal" : undefined}
+        mobilePresentation="sheet"
         open
         closeOnEscape={!saving && !inlineSaving}
         hideCloseButton={saving || inlineSaving}

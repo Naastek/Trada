@@ -325,6 +325,7 @@ export function DraftAttachments({
           anchorRef={aiAnchorRef}
           placement="bottom-end"
           width="auto"
+          mobileSheet
           role="dialog"
           label="AI 识别结果"
           className="richer-ai-recognition__popover"

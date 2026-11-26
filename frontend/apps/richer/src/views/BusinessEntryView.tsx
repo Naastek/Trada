@@ -233,6 +233,7 @@ export function BusinessEntryView({
       )}
 
       <Modal
+        mobilePresentation="sheet"
         open={draftsOpen}
         title={`草稿${editableDrafts.length ? `（${editableDrafts.length}）` : ""}`}
         onClose={() => setDraftsOpen(false)}

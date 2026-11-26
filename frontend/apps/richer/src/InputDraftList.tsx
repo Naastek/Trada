@@ -128,7 +128,7 @@ export function InputDraftList({
   }
 
   return <>
-    <Modal open={open} title="我的草稿" onClose={onClose} className="richer-input-draft-list">
+    <Modal mobilePresentation="sheet" open={open} title="我的草稿" onClose={onClose} className="richer-input-draft-list">
       <p className="richer-input-draft-list__intro">显示当前账号可继续填写的草稿，以及最近 50 条已完成录入的提交结果。</p>
       {loading ? <LoadingState message="正在加载草稿..." /> : null}
       {error ? <ErrorState message={error} action={<Button icon={<RefreshCw size={16} />} onClick={() => void load()}>重试</Button>} /> : null}
