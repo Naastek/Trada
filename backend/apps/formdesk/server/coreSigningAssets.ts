@@ -2,11 +2,14 @@ import {
   createFolioSigningAsset,
   deleteFolioSigningAsset,
   getFolioSigningAssetById,
+  inferSigningStampType,
   listFolioSigningAssets,
+  replaceFolioSigningAssetImage,
   updateFolioSigningAsset,
   type FolioSigningAsset,
   type SigningDefaultLayers,
   type SigningDocumentSide,
+  type SigningStampType,
 } from '@trada/core-db'
 import { TRADA_API_BASE_PATHS } from '@trada/shared/runtimeTopology'
 import type { SigningPresetInput, SigningPresetRecord, UserRecord } from '../shared/types.js'
@@ -37,6 +40,7 @@ export function mapCoreSigningAssetToFormDeskPreset(
   return {
     id: asset.id,
     kind: asset.kind,
+    ...(asset.kind === 'stamp' ? { stampType: asset.stampType || inferSigningStampType(asset.name) } : {}),
     name: asset.name,
     imageData,
     userId: asset.kind === 'signature' ? currentUser.id : '',
@@ -45,6 +49,17 @@ export function mapCoreSigningAssetToFormDeskPreset(
     isDefault: asset.isDefault,
     ...(defaultLayers ? { defaultLayers } : {}),
   }
+}
+
+export function isCoreAssetEligibleForFormDesk(
+  asset: FolioSigningAsset,
+  visibleServiceCompanyIds?: Set<string>,
+): boolean {
+  if (asset.kind !== 'stamp') return true
+  if (!asset.entityId) return false
+  if (visibleServiceCompanyIds && !visibleServiceCompanyIds.has(asset.entityId)) return false
+  const effectiveStampType = asset.stampType || inferSigningStampType(asset.name)
+  return effectiveStampType === 'shipping'
 }
 
 export async function listCoreFormDeskSigningPresets(
@@ -83,13 +98,8 @@ export async function listCoreFormDeskSigningPresets(
 
   const imageMode = includeImageData ? 'dataUrl' : 'url'
   return coreAssets
+    .filter((asset) => isCoreAssetEligibleForFormDesk(asset, options.visibleServiceCompanyIds))
     .map((asset) => mapCoreSigningAssetToFormDeskPreset(asset, user, { imageMode }))
-    .filter((preset) => {
-      if (preset.kind !== 'stamp') return true
-      if (!preset.serviceCompanyId) return true
-      if (!options.visibleServiceCompanyIds) return true
-      return options.visibleServiceCompanyIds.has(preset.serviceCompanyId)
-    })
 }
 
 export async function getCoreFormDeskSigningAssetImage(
@@ -131,6 +141,7 @@ export async function createCoreFormDeskSigningPreset(
   const kind = input.kind === 'signature' ? 'signature' : 'stamp'
   const asset = await createFolioSigningAsset(corePool, {
     kind,
+    stampType: kind === 'stamp' ? ((input.stampType as SigningStampType | undefined) ?? 'shipping') : '',
     name: input.name,
     entityId: kind === 'stamp' ? (input.serviceCompanyId ?? '') : '',
     ownerAuthUserId: kind === 'signature' ? ownerKeyForUser(user, authUserId) : '',
@@ -161,9 +172,19 @@ export async function updateCoreFormDeskSigningPreset(
     throw new HttpError(403, '只能修改自己的签名')
   }
 
-  const updated = await updateFolioSigningAsset(corePool, id, {
+  let target = existing
+  if (input.imageData && input.imageData.startsWith('data:image/') && input.imageData !== existing.imageData) {
+    const replaced = await replaceFolioSigningAssetImage(corePool, id, {
+      imageData: input.imageData,
+      sourceApp: 'formdesk',
+    })
+    if (replaced) target = replaced
+  }
+
+  const updated = await updateFolioSigningAsset(corePool, target.id, {
     name: input.name,
-    entityId: existing.kind === 'stamp' ? (input.serviceCompanyId ?? existing.entityId) : '',
+    stampType: existing.kind === 'stamp' ? (input.stampType as SigningStampType | undefined) : undefined,
+    entityId: existing.kind === 'stamp' ? (input.serviceCompanyId ?? target.entityId) : '',
     documentSides: input.documentSides as SigningDocumentSide[] | undefined,
     defaultLayers: input.defaultLayers !== undefined ? (input.defaultLayers as SigningDefaultLayers | null) : undefined,
     isDefault: input.isDefault,

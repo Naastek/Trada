@@ -658,6 +658,65 @@ export function useDraftWorkbench({
     })
   }
 
+  const [uploadingOwnSignature, setUploadingOwnSignature] = useState(false)
+
+  async function uploadOwnSignature(file: File | null | undefined) {
+    if (isReadOnly || !file) return
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+      onToast('仅支持 PNG、JPG、WEBP 格式的签名图片。', 'error')
+      return
+    }
+    if (file.size > 6 * 1024 * 1024) {
+      onToast('签名图片大小不能超过 6MB。', 'error')
+      return
+    }
+    setUploadingOwnSignature(true)
+    try {
+      const imageData = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader()
+        reader.onload = () => resolve(String(reader.result ?? ''))
+        reader.onerror = () => reject(new Error('读取签名图片失败'))
+        reader.readAsDataURL(file)
+      })
+      const existing = signaturePresets.find((preset) => preset.isDefault) ?? signaturePresets[0] ?? null
+      const saved = existing
+        ? await requestJson<SigningPresetRecord>(`/api/signing-presets/${existing.id}`, {
+            method: 'PUT',
+            body: JSON.stringify({
+              ...existing,
+              imageData,
+              isDefault: true,
+            }),
+          })
+        : await requestJson<SigningPresetRecord>('/api/signing-presets', {
+            method: 'POST',
+            body: JSON.stringify({
+              kind: 'signature',
+              name: `${bootstrap.currentUser.name || bootstrap.currentUser.username}签名`,
+              imageData,
+              documentSides: ['pickup'],
+              isDefault: true,
+            }),
+          })
+
+      const nextPresets = existing
+        ? [
+            ...liveBootstrap.signingPresets.filter((record) => record.id !== existing.id && record.id !== saved.id),
+            saved,
+          ]
+        : [...liveBootstrap.signingPresets, saved]
+      onBootstrapChange({
+        ...liveBootstrap,
+        signingPresets: nextPresets,
+      })
+      onToast(existing ? '个人签名已更换，提货单已自动同步。' : '个人签名已上传，提货单已自动盖签。', 'success')
+    } catch (error) {
+      onToast(requestErrorMessage(error, '个人签名上传失败，请重试。'), 'error')
+    } finally {
+      setUploadingOwnSignature(false)
+    }
+  }
+
   function addSignatureLayer(kind: SigningPresetKind) {
     if (isReadOnly) {
       return
@@ -881,6 +940,7 @@ export function useDraftWorkbench({
     setSelectedSignaturePresetId, addSignatureLayer, stampPresets, selectedStampPresetId,
     setSelectedStampPresetId, selectedSignatureLayer, setSelectedSignatureLayer, removeSignatureLayer,
     selectedLayer, updateSignatureLayer, saveSelectedSignatureLayerAsPresetDefault, resolved,
+    uploadingOwnSignature, uploadOwnSignature,
     activePreviewField, previewFieldOptions, previewFieldValues, setActivePreviewField,
     updatePreviewField, updateSignatureLayerValues,
   }

@@ -23,6 +23,7 @@ import {
 } from './api'
 import { EntityContacts } from './EntityContacts'
 import { CatalogEditorFields } from './EntityEditorFields'
+import { EntityStampsPanel, isOwnEntityRecord } from './EntityStampsPanel'
 import { FolioCatalogTable, FolioLocationTable, FolioTruncatedText, type FolioCatalogTableProps } from './FolioCatalogTable'
 import { FolioGroupComboBox } from './FolioGroupComboBox'
 import { FolioHistory } from './FolioHistory'
@@ -1053,6 +1054,7 @@ export function FolioCatalogWorkspace({
 
   const showHistory = Boolean(selected) && hasCapability('history.view')
   const showContacts = selected?.kind === 'entities' && hasCapability('contacts.view')
+  const showStamps = isOwnEntityRecord(selected)
   const creatingEntity = catalog.key === 'entities' && !selected
 
   const editor =
@@ -1075,6 +1077,7 @@ export function FolioCatalogWorkspace({
           <TabList className="folio-detail-tabs" aria-label="资料详情" hidden={!selected}>
             <Tab id="details">资料详情</Tab>
             {showContacts ? <Tab id="contacts">联系人</Tab> : null}
+            {showStamps ? <Tab id="stamps">印章</Tab> : null}
             {showHistory ? <Tab id="history">变更历史</Tab> : null}
           </TabList>
           <TabPanel id="details" className="folio-detail-panel" shouldForceMount>
@@ -1163,6 +1166,11 @@ export function FolioCatalogWorkspace({
                 onBusyChange={setContactBusy}
                 onSaved={() => toast('联系人已保存', 'success')}
               />
+            </TabPanel>
+          ) : null}
+          {selected && showStamps ? (
+            <TabPanel id="stamps" className="folio-detail-panel" shouldForceMount>
+              <EntityStampsPanel key={selected.id} entity={selected} onSaved={(msg) => toast(msg, 'success')} />
             </TabPanel>
           ) : null}
           {selected && showHistory ? (

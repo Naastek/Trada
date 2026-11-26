@@ -3,8 +3,8 @@ import { Tab, TabList, TabPanel, Tabs } from 'react-aria-components'
 import { Save } from 'lucide-react'
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { ChoiceSelectField } from '@trada/ui/choiceSelect'
-import { Button } from '@trada/ui/controls'
-import { Field, FormGrid, SelectField } from '@trada/ui/form'
+import { Button, TextAction } from '@trada/ui/controls'
+import { DisplayField, Field, FileInput, FormGrid, SelectField } from '@trada/ui/form'
 import { Stack } from '@trada/ui/layout'
 import { ErrorState, LoadingState } from '@trada/ui/states'
 import { Modal, ModalActions, useConfirmDialog } from '@trada/ui/surfaces'
@@ -12,6 +12,7 @@ import { createToastDispatcher } from '@trada/ui/toast'
 import {
   ApiError,
   folioApi,
+  type Attachment,
   type Bootstrap,
   type Catalog,
   type CatalogField,
@@ -19,6 +20,7 @@ import {
 } from './api'
 import { EntityContacts } from './EntityContacts'
 import { CatalogEditorFields } from './EntityEditorFields'
+import { EntityStampsPanel, isOwnEntityRecord } from './EntityStampsPanel'
 import { FolioGroupComboBox } from './FolioGroupComboBox'
 import { FolioHistory } from './FolioHistory'
 import { canonicalFolioStatus, folioRecordStatus } from './folioTable'
@@ -32,8 +34,8 @@ export interface FolioRecordEditorModalProps {
   recordId?: string | null
   /** Optional initial field values when creating a new record (e.g. `{ 主体用途: ['往来主体'], 往来角色: ['客户'] }`). */
   initialFields?: Record<string, unknown>
-  /** Optional initial detail tab when editing an entity ('details' | 'contacts' | 'history'). */
-  initialTab?: 'details' | 'contacts' | 'history'
+  /** Optional initial detail tab when editing an entity ('details' | 'contacts' | 'stamps' | 'history'). */
+  initialTab?: 'details' | 'contacts' | 'stamps' | 'history'
   toastEventName?: string
   onClose: () => void
   onSaved?: (record: FolioRecord) => void
@@ -73,6 +75,7 @@ export function FolioRecordEditorModal({
   const [contactsDirty, setContactsDirty] = useState(false)
   const [contactBusy, setContactBusy] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [uploading, setUploading] = useState(false)
   const [detailTab, setDetailTab] = useState<string>(initialTab)
 
   const load = useCallback(async () => {
@@ -121,10 +124,45 @@ export function FolioRecordEditorModal({
   const hasCapability = (key: string) => boot?.actor.permissionKeys?.includes(key) ?? true
   const canEdit = Boolean(boot?.actor.canEdit && !readModelMode && !readonlyPreview && hasCapability(selected ? 'records.edit' : 'records.create'))
   const showContacts = selected?.kind === 'entities' && hasCapability('contacts.view')
+  const showStamps = isOwnEntityRecord(selected)
   const showHistory = Boolean(selected) && hasCapability('history.view')
 
+  async function addFiles(field: CatalogField, files: File[]) {
+    if (!canEdit || !hasCapability('attachments.upload') || uploading) return
+    const uploaded: Attachment[] = []
+    setUploading(true)
+    const id = toast('正在上传附件', 'loading', { durationMs: null })
+    try {
+      for (const file of files) uploaded.push((await folioApi.upload(file)).attachment)
+      setDraft((current) => ({ ...current, [field.name]: [...((current[field.name] as Attachment[]) ?? []), ...uploaded] }))
+      setFieldErrors((current) => Object.fromEntries(Object.entries(current).filter(([name]) => name !== field.name)))
+      setDirty(true)
+      if (id) toast.update(id, '附件已上传', 'success')
+    } catch {
+      if (id) toast.update(id, '附件上传失败，请重试。', 'error')
+    } finally {
+      setUploading(false)
+    }
+  }
+
+  async function downloadAttachment(attachment: Attachment) {
+    let url: string | undefined
+    try {
+      const blob = await folioApi.download(attachment.fileToken)
+      url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = attachment.name
+      link.click()
+    } catch {
+      toast('附件下载失败，请重试。', 'error')
+    } finally {
+      if (url) URL.revokeObjectURL(url)
+    }
+  }
+
   async function handleClose() {
-    if (saving || contactBusy) return
+    if (saving || uploading || contactBusy) return
     if (
       (dirty || contactsDirty) &&
       !(await confirm({
@@ -259,6 +297,43 @@ export function FolioRecordEditorModal({
       )
     }
 
+    if (field.type === 'attachment' && readonlyPreview) {
+      return <DisplayField key={field.name} label={field.name} value="附件不可在模拟中查看" />
+    }
+
+    if (field.type === 'attachment') {
+      const attachments = Array.isArray(value)
+        ? value.filter((item): item is Attachment => Boolean(item && typeof item === 'object' && 'fileToken' in item))
+        : []
+      return (
+        <div className="folio-attachments" key={field.name}>
+          <FileInput
+            accept="image/*,.pdf"
+            buttonLabel="选择附件"
+            disabled={disabled || uploading || !hasCapability('attachments.upload')}
+            error={err}
+            formats={['图片', 'PDF']}
+            label={field.name}
+            multiple
+            placeholder="选择、拖拽或粘贴附件"
+            onFilesSelect={(files) => void addFiles(field, files)}
+          />
+          {attachments.map((item) => (
+            <div key={item.fileToken}>
+              <TextAction className="folio-attachment-name" title={item.name} onClick={() => void downloadAttachment(item)}>
+                <span>{item.name}</span>
+              </TextAction>
+              {!disabled ? (
+                <TextAction danger aria-label={`移除 ${item.name}`} onClick={() => onChange(attachments.filter((current) => current.fileToken !== item.fileToken))}>
+                  移除
+                </TextAction>
+              ) : null}
+            </div>
+          ))}
+        </div>
+      )
+    }
+
     if (field.type === 'number') {
       return (
         <Field
@@ -315,6 +390,7 @@ export function FolioRecordEditorModal({
               <TabList className="folio-detail-tabs" aria-label="资料详情" hidden={!selected}>
                 <Tab id="details">资料详情</Tab>
                 {showContacts ? <Tab id="contacts">联系人</Tab> : null}
+                {showStamps ? <Tab id="stamps">印章</Tab> : null}
                 {showHistory ? <Tab id="history">变更历史</Tab> : null}
               </TabList>
               <TabPanel id="details" className="folio-detail-panel" shouldForceMount>
@@ -340,6 +416,11 @@ export function FolioRecordEditorModal({
                     onBusyChange={setContactBusy}
                     onSaved={() => toast('联系人已保存', 'success')}
                   />
+                </TabPanel>
+              ) : null}
+              {selected && showStamps ? (
+                <TabPanel id="stamps" className="folio-detail-panel" shouldForceMount>
+                  <EntityStampsPanel key={selected.id} entity={selected} onSaved={(msg) => toast(msg, 'success')} />
                 </TabPanel>
               ) : null}
               {selected && showHistory ? (

@@ -116,17 +116,29 @@ describe('FolioSigningAssetsWorkspace', () => {
 
     render(<FolioSigningAssetsWorkspace title="印章与签名" sourceApp="folio" />)
 
+    // Default table view shows stamp name, bound own entity, inferred stamp type, and scope
     expect(await screen.findByText('亚太合同章')).toBeInTheDocument()
+    expect(screen.getByRole('table', { name: '公共印章绑定总览' })).toBeInTheDocument()
+    expect(screen.getAllByText('亚太供应链').length).toBeGreaterThan(0)
+    expect(screen.getByText('合同专用章')).toBeInTheDocument()
+    expect(screen.getByText('仅用印（Seal）')).toBeInTheDocument()
+
+    // Switch to card view
+    await userEvent.click(screen.getByRole('button', { name: '卡片视图' }))
     expect(screen.getByText('我方主体：亚太供应链')).toBeInTheDocument()
 
+    // Switch back to table view and open admin full-team signatures tab
+    await userEvent.click(screen.getByRole('button', { name: '表格视图' }))
     await userEvent.click(screen.getByRole('tab', { name: /全员签名/ }))
-    expect(await screen.findByText('张三签名')).toBeInTheDocument()
-    expect(screen.getByText('归属：张三')).toBeInTheDocument()
+    expect(await screen.findByRole('table', { name: '个人签名绑定总览' })).toBeInTheDocument()
+    expect(screen.getByText('张三签名')).toBeInTheDocument()
+    expect(screen.getByText('已绑定')).toBeInTheDocument()
+    expect(screen.getByText('未绑定')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '上传签名' })).toBeInTheDocument()
 
-    // Toolbar uses single-layer ChoiceSelectControl + shared SearchField on one rail (no double-layer .field)
+    // Toolbar uses single-layer controls + shared SearchField on one rail (no double-layer .field)
     const toolbar = screen.getByRole('toolbar', { name: '签章筛选与切换' })
     expect(toolbar.querySelector('.field')).toBeNull()
     expect(toolbar.querySelector('.trada-search-field')).not.toBeNull()
-    expect(screen.getByRole('combobox', { name: '按成员筛选签名' })).toBeInTheDocument()
   })
 })

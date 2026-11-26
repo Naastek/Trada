@@ -47,12 +47,18 @@ export function registerFormdeskDocumentRoutes(app: express.Express, ctx: {
     presets: SigningPresetRecord[],
   ): SignatureLayerState {
     const presetById = new Map(presets.map((preset) => [preset.id, preset]))
+    const extractPresetIdFromUrl = (url: string): string => {
+      const match = /\/signing-(?:presets|assets)\/([^/?#]+)\/image(?:\?|$)/.exec(url)
+      return match ? decodeURIComponent(match[1]) : ''
+    }
     const hydrateList = (list: SignatureLayerState['pickup']) =>
       list.map((layer) => {
-        if (layer.imageUrl.startsWith('data:') || !layer.presetId) return layer
-        const preset = presetById.get(layer.presetId)
+        if (layer.imageUrl.startsWith('data:')) return layer
+        const resolvedPresetId = layer.presetId || extractPresetIdFromUrl(layer.imageUrl)
+        if (!resolvedPresetId) return layer
+        const preset = presetById.get(resolvedPresetId)
         if (!preset || !preset.imageData.startsWith('data:')) return layer
-        return { ...layer, imageUrl: preset.imageData }
+        return { ...layer, presetId: resolvedPresetId, imageUrl: preset.imageData }
       })
     return {
       pickup: hydrateList(layers.pickup ?? []),

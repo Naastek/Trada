@@ -71,6 +71,7 @@ function normalizeSigningLayerImageUrlForPdf(imageUrl: string): string {
 
 function renderSignatureLayers(layers: SignatureLayer[]): string {
   return layers
+    .filter((layer) => layer.imageUrl.startsWith('data:image/'))
     .map((layer, index) => ({ layer, index }))
     .sort((left, right) => (left.layer.kind === 'stamp' ? 1 : 0) - (right.layer.kind === 'stamp' ? 1 : 0) || left.index - right.index)
     .map((entry) => entry.layer)
@@ -174,7 +175,11 @@ function buildPickupHtml(resolved: ResolvedDocumentDraft): string {
             </div>
             <div class="pickup-sheet__signature-cell">
               <span class="pickup-sheet__signature-label">负责人签字</span>
-              ${renderValue(draft.operatorName)}
+              ${
+                draft.signatureLayers.pickup.some((layer) => layer.kind === 'signature' && Boolean(layer.imageUrl.trim()))
+                  ? ''
+                  : renderValue(draft.operatorName)
+              }
             </div>
             <div class="pickup-sheet__signature-cell pickup-sheet__signature-cell--phone">
               <span class="pickup-sheet__signature-label">联系电话</span>

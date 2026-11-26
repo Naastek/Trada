@@ -354,7 +354,7 @@ function createPreviewFixture(signatureLayers?: SignatureLayerState) {
     expect(screen.getByLabelText('客户收货时间').closest('.field')).toHaveClass('field--optional')
     expect(screen.getByLabelText('客户收货时间').closest('.field')).not.toHaveClass('field--missing')
     expect(screen.getByPlaceholderText('备注')).toHaveValue('')
-    expect(screen.getByLabelText('负责人签字')).toHaveValue('陈经理')
+    expect(screen.queryByLabelText('负责人签字')).not.toBeInTheDocument()
     expect(screen.getByLabelText('联系电话')).toHaveValue('13800000000')
     expect(appStyles).toContain('.draft-raw-panel .panel-heading')
     expect(appStyles).toContain('grid-template-columns: minmax(260px, 0.36fr) minmax(500px, 1fr);')

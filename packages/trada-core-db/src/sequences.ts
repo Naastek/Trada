@@ -260,7 +260,16 @@ export async function ensureSigningAssetSchema(client: Queryable): Promise<void>
     .query(`SELECT 1 FROM folio.signing_assets LIMIT 0`)
     .then(() => true)
     .catch(() => false)
-  if (ready) return
+  if (ready) {
+    const hasStampType = await client
+      .query(`SELECT stamp_type FROM folio.signing_assets LIMIT 0`)
+      .then(() => true)
+      .catch(() => false)
+    if (!hasStampType) {
+      await client.query(`ALTER TABLE folio.signing_assets ADD COLUMN stamp_type text NOT NULL DEFAULT ''`)
+    }
+    return
+  }
 
   await client.query(`
     CREATE TABLE IF NOT EXISTS folio.signing_asset_folders (
@@ -281,6 +290,7 @@ export async function ensureSigningAssetSchema(client: Queryable): Promise<void>
       id text PRIMARY KEY,
       asset_id text NOT NULL,
       kind text NOT NULL CHECK (kind IN ('stamp', 'signature')),
+      stamp_type text NOT NULL DEFAULT '',
       name text NOT NULL,
       folder_id text NOT NULL DEFAULT '',
       entity_id text NOT NULL DEFAULT '',

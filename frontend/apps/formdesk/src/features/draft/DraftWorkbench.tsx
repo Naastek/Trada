@@ -4,7 +4,7 @@ import { CheckboxField } from "@trada/ui/checkbox"
 import { ChoiceSelectControl } from "@trada/ui/choiceSelect"
 import { Button } from "@trada/ui/controls"
 import { FloatingAction,FloatingPopover,FloatingToolbar } from "@trada/ui/floating"
-import { FieldFrame,FilterGrid,SelectField,TextAreaControl,Field as TextField } from "@trada/ui/form"
+import { FieldFrame,FileInput,FilterGrid,SelectField,TextAreaControl,Field as TextField } from "@trada/ui/form"
 import { ScrollArea } from '@trada/ui/scrollArea'
 import { EmptyState,ErrorState } from "@trada/ui/states"
 import { HelpTip,Modal,ModalActions,Page } from "@trada/ui/surfaces"
@@ -128,6 +128,7 @@ export function DraftWorkbench({
     setSelectedSignaturePresetId, addSignatureLayer, stampPresets, selectedStampPresetId,
     setSelectedStampPresetId, selectedSignatureLayer, setSelectedSignatureLayer, removeSignatureLayer,
     selectedLayer, updateSignatureLayer, saveSelectedSignatureLayerAsPresetDefault, resolved,
+    uploadingOwnSignature, uploadOwnSignature,
     activePreviewField, previewFieldOptions, previewFieldValues, setActivePreviewField,
     updatePreviewField, updateSignatureLayerValues,
   } = useDraftWorkbench({ notices, bootstrap: liveBootstrap, draft, resolved: liveResolved, signatureLayers, onDraftChange, onDraftAutoSync, onBootstrapChange, onDraftReset, onRawInputDirtyChange, onSignatureLayersChange, onToast })
@@ -468,7 +469,6 @@ export function DraftWorkbench({
                 <TextField label="提货仓" value={draft.pickupWarehouseName} onChange={(value) => updateDraft('pickupWarehouseName', value)} highlight={hasMissingField('提货仓')} readOnly={isReadOnly} />
                 <TextField label="提货日期" type="date" value={draft.pickupDate} onChange={(value) => updateDraft('pickupDate', value)} highlight={hasMissingField('提货日期')} readOnly={isReadOnly} />
                 <TextField label="填表日期" type="date" value={draft.fillDate} onChange={(value) => updateDraft('fillDate', value)} highlight={hasMissingField('填表日期')} readOnly={isReadOnly} />
-                <TextField label="负责人签字" value={bootstrap.documentDefaults.operatorName} onChange={() => undefined} readOnly />
                 <TextField label="联系电话" value={bootstrap.documentDefaults.operatorPhone} onChange={() => undefined} readOnly />
               </FilterGrid>
               </div>
@@ -518,7 +518,7 @@ export function DraftWorkbench({
 
         <Modal className="draft-signing-modal" open={isSigningOpen} title="签章设置" onClose={() => setIsSigningOpen(false)}>
           <div className="draft-signing-modal__content">
-          <p className="muted">签章调整只用于当前草稿，并会随本次导出临时生成。</p>
+          <p className="muted">签章调整只用于当前草稿，并会随本次导出临时生成。制单台仅自动匹配各我方主体绑定的发货专用章。</p>
           <fieldset className="draft-stamp-options">
             <legend>本次用章</legend>
             <CheckboxField
@@ -535,6 +535,43 @@ export function DraftWorkbench({
             />
             <small className="muted">默认均使用；取消仅影响本次制单。</small>
           </fieldset>
+
+          {(() => {
+            const ownSignature = signaturePresets.find((preset) => preset.isDefault) ?? signaturePresets[0] ?? null
+            return (
+              <section className="draft-own-signature-card" aria-label="我的个人签名">
+                <div className="draft-own-signature-card__info">
+                  <div className="draft-own-signature-card__thumb">
+                    {ownSignature ? (
+                      <img alt="" aria-hidden="true" src={ownSignature.imageData} />
+                    ) : (
+                      <Signature aria-hidden="true" size={20} />
+                    )}
+                  </div>
+                  <div className="draft-own-signature-card__text">
+                    <strong>我的个人签名（{bootstrap.currentUser.name || bootstrap.currentUser.username}）</strong>
+                    <span className="muted">
+                      {ownSignature
+                        ? `已绑定「${ownSignature.name}」，提货单底栏将自动盖签手写签名图。`
+                        : '尚未绑定个人签名，当前提货单底栏将回退显示账号姓名文字。'}
+                    </span>
+                  </div>
+                </div>
+                {!isReadOnly ? (
+                  <FileInput
+                    accept="image/png,image/jpeg,image/webp"
+                    buttonLabel={uploadingOwnSignature ? '上传中…' : ownSignature ? '更换签名' : '上传个人签名'}
+                    className="draft-own-signature-card__upload"
+                    disabled={uploadingOwnSignature}
+                    label="上传或更换个人签名"
+                    placeholder=""
+                    onFileSelect={(file) => void uploadOwnSignature(file)}
+                  />
+                ) : null}
+              </section>
+            )
+          })()}
+
           {!isReadOnly ? (
             <div className="signing-composer">
               <SelectField showEmptyOption={false}
@@ -560,7 +597,7 @@ export function DraftWorkbench({
                 </Button>
               </div>
               <div className="signing-add-group">
-                <SelectField showEmptyOption={false} ariaLabel="图章素材" emptyLabel={stampPresets.length ? '请选择' : '当前主体未绑定图章'} label="图章素材" options={stampPresets.map((preset) => ({ value: preset.id, label: preset.isDefault ? `${preset.name}（默认）` : preset.name }))} sortOptions={false} value={selectedStampPresetId} onChange={setSelectedStampPresetId} />
+                <SelectField showEmptyOption={false} ariaLabel="图章素材" emptyLabel={stampPresets.length ? '请选择' : '当前主体未绑定发货专用章'} label="发货章素材" options={stampPresets.map((preset) => ({ value: preset.id, label: preset.isDefault ? `${preset.name}（默认）` : preset.name }))} sortOptions={false} value={selectedStampPresetId} onChange={setSelectedStampPresetId} />
                 <Button onClick={() => addSignatureLayer('stamp')}>
                   加入图章
                 </Button>

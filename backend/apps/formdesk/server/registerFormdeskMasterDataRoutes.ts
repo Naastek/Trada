@@ -226,20 +226,24 @@ export function registerFormdeskMasterDataRoutes(app: express.Express, ctx: {
   app.post('/api/signing-presets', async (request, response, next) => {
     try {
       const authRequest = request as AuthenticatedRequest
+      const body = request.body as SigningPresetInput
+      const isOwnSignature = body?.kind === 'signature'
       const currentUser = requirePermissions(
         repository,
         authRequest,
-        ['formdesk.page.signingPresets', 'formdesk.signingPresets.write'],
+        isOwnSignature
+          ? ['formdesk.page.draft']
+          : ['formdesk.page.signingPresets', 'formdesk.signingPresets.write'],
         { mutable: true },
       )
       const accessUser = repositoryUserForRequest(currentUser)
       if (corePool) {
-        const created = await createCoreFormDeskSigningPreset(corePool, request.body as SigningPresetInput, accessUser, authRequest.platformAccess?.accountId)
+        const created = await createCoreFormDeskSigningPreset(corePool, body, accessUser, authRequest.platformAccess?.accountId)
         response.status(201).json(created)
         return
       }
       response.status(201).json(
-        repository.createSigningPreset(request.body as SigningPresetInput, accessUser),
+        repository.createSigningPreset(body, accessUser),
       )
     } catch (error) { next(error) }
   })
@@ -247,15 +251,19 @@ export function registerFormdeskMasterDataRoutes(app: express.Express, ctx: {
   app.put('/api/signing-presets/:id', async (request, response, next) => {
     try {
       const authRequest = request as AuthenticatedRequest
+      const body = request.body as SigningPresetInput
+      const isOwnSignature = body?.kind === 'signature'
       const currentUser = requirePermissions(
         repository,
         authRequest,
-        ['formdesk.page.signingPresets', 'formdesk.signingPresets.write'],
+        isOwnSignature
+          ? ['formdesk.page.draft']
+          : ['formdesk.page.signingPresets', 'formdesk.signingPresets.write'],
         { mutable: true },
       )
       const accessUser = repositoryUserForRequest(currentUser)
       if (corePool) {
-        const updated = await updateCoreFormDeskSigningPreset(corePool, request.params.id, request.body as SigningPresetInput, accessUser, authRequest.platformAccess?.accountId)
+        const updated = await updateCoreFormDeskSigningPreset(corePool, request.params.id, body, accessUser, authRequest.platformAccess?.accountId)
         if (updated) {
           response.json(updated)
           return
@@ -264,7 +272,7 @@ export function registerFormdeskMasterDataRoutes(app: express.Express, ctx: {
       response.json(
         repository.updateSigningPreset(
           request.params.id,
-          request.body as SigningPresetInput,
+          body,
           accessUser,
         ),
       )

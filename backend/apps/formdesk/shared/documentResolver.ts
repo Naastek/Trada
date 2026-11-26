@@ -106,11 +106,15 @@ function readNumber(value: unknown, fallback: number): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : fallback
 }
 
+const SAFE_RELATIVE_SIGNING_IMAGE_PATH =
+  /^\/(?:trada\/(?:formdesk|folio)\/)?api\/(?:signing-presets|signing-assets)\/[A-Za-z0-9._~%-]+\/image(?:\?[A-Za-z0-9._~%&=-]*)?$/
+
 function safeSignatureImageUrl(value: unknown): string {
   const url = String(value ?? '').trim()
-  // 签章/印章图片始终以内联 data:image URL 提供。拒绝 file://、http(s):// 等其它方案，
-  // 避免无头 Chrome 在渲染 PDF 时被诱导读取服务器本地文件或发起外部请求。
-  return url.startsWith('data:image/') ? url : ''
+  // 允许内联 data:image URL 以及同源 FormDesk/Folio 签章图片相对路径；PDF 导出前会由服务端回填为内联 data:image。
+  if (url.startsWith('data:image/')) return url
+  if (SAFE_RELATIVE_SIGNING_IMAGE_PATH.test(url) && !url.includes('..')) return url
+  return ''
 }
 
 function normalizeLayer(layer: Partial<SignatureLayer>): SignatureLayer {

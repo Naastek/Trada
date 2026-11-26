@@ -13,12 +13,153 @@
   min-height: var(--trada-rail-height, 32px);
 }
 
+.folio-signing-toolbar__left {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
 .folio-signing-toolbar__controls {
   display: inline-flex;
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
   min-height: var(--trada-rail-height, 32px);
+}
+
+.folio-signing-coverage {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.folio-signing-coverage__pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle, rgba(128, 128, 128, 0.22));
+  background: var(--surface-subtle, rgba(128, 128, 128, 0.06));
+  color: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.folio-signing-coverage__pill:hover {
+  background: var(--surface-subtle, rgba(128, 128, 128, 0.14));
+}
+
+.folio-signing-coverage__pill--active {
+  border-color: var(--accent, #2563eb);
+  background: var(--accent-soft, rgba(37, 99, 235, 0.14));
+  color: var(--accent, #2563eb);
+  font-weight: 600;
+}
+
+.folio-signing-coverage__pill--warn {
+  border-color: rgba(217, 119, 6, 0.4);
+  color: #b45309;
+}
+
+.folio-signing-table-thumb {
+  width: 44px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3px;
+  border-radius: 6px;
+  background:
+    repeating-conic-gradient(rgba(128, 128, 128, 0.08) 0% 25%, transparent 0% 50%)
+    50% / 10px 10px;
+  overflow: hidden;
+}
+
+.folio-signing-table-thumb--wide {
+  width: 84px;
+  height: 40px;
+}
+
+.folio-signing-table-thumb img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.folio-signing-table-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.folio-signing-scope-text {
+  font-size: 12px;
+  color: var(--text-secondary, inherit);
+}
+
+.folio-signing-badge--shipping {
+  background: rgba(22, 163, 74, 0.14);
+  color: #15803d;
+  font-weight: 600;
+}
+
+.folio-signing-badge--warn {
+  background: rgba(217, 119, 6, 0.14);
+  color: #b45309;
+  font-weight: 600;
+}
+
+.folio-signing-replace-inline {
+  position: relative;
+  display: inline-flex;
+  width: auto;
+  gap: 0;
+}
+
+.folio-signing-replace-inline > span:first-child {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.folio-signing-replace-inline .file-input-control {
+  min-height: 24px;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+}
+
+.folio-signing-replace-inline .file-input-button {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--accent, #2563eb);
+}
+
+.folio-entity-stamps {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.folio-entity-stamps__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.folio-entity-stamps__header p {
+  margin: 4px 0 0;
+  font-size: 12px;
 }
 
 .folio-signing-owner-filter {

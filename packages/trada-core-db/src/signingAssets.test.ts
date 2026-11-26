@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { newDb } from 'pg-mem'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
+  alignFolioSigningAssetsToEntities,
   bufferToDataUrl,
   createFolioSigningAsset,
   createFolioSigningAssetFolder,
@@ -196,5 +197,54 @@ describe('folio signing assets core-db', () => {
     expect(secondReport.sealAssetsInserted).toBe(0)
     expect(secondReport.formdeskPresetsInserted).toBe(0)
     expect(secondReport.formdeskUserSignaturesInserted).toBe(0)
+  })
+
+  it('auto-syncs entityId <-> folderId while preserving existing folder IDs and losslessly aligns existing stamps', async () => {
+    const pool = createPgMemPool()
+    await ensureCoreSchema(pool)
+
+    await pool.query(
+      `INSERT INTO folio.records (id, kind, code, fields) VALUES ('ent-hw', 'entities', 'FE-000010', $1::jsonb)`,
+      [JSON.stringify({ 全名: '恒伟实创（上海）食品科技有限公司', 简称: '恒伟实创', 主体用途: ['我方主体'], 资料状态: '正常' })],
+    )
+    const legacyFolder = await createFolioSigningAssetFolder(pool, { id: 'folder-feishu-hw', name: '恒伟实创' })
+
+    // Existing unaligned stamps (including two duplicate shipping stamps)
+    await pool.query(
+      `INSERT INTO folio.signing_assets (id, asset_id, kind, stamp_type, name, folder_id, entity_id, image_data, document_sides, enabled)
+       VALUES
+         ('st-official', 'a-off', 'stamp', '', '恒伟实创 公章', $1, '', $2, '["pickup","delivery"]'::jsonb, true),
+         ('st-ship-1', 'a-s1', 'stamp', '', '恒伟实创 发货专用章', $1, '', $2, '["pickup","delivery"]'::jsonb, true),
+         ('st-ship-2', 'a-s2', 'stamp', '', '恒伟实创 发货专用章', $1, '', $2, '["pickup","delivery"]'::jsonb, true)`,
+      [legacyFolder.id, bufferToDataUrl(TINY_PNG)],
+    )
+
+    const report = await alignFolioSigningAssetsToEntities(pool)
+    expect(report.foldersLinked).toBe(1)
+    expect(report.assetsUpdated).toBe(3)
+
+    const official = await getFolioSigningAssetById(pool, 'st-official')
+    const ship1 = await getFolioSigningAssetById(pool, 'st-ship-1')
+    const ship2 = await getFolioSigningAssetById(pool, 'st-ship-2')
+    expect(official?.entityId).toBe('ent-hw')
+    expect(official?.stampType).toBe('official')
+    expect(official?.documentSides).toEqual([])
+    expect(official?.folderId).toBe('folder-feishu-hw')
+    expect(ship1?.entityId).toBe('ent-hw')
+    expect(ship1?.stampType).toBe('shipping')
+    expect(ship1?.documentSides).toEqual(['pickup', 'delivery'])
+    expect(ship2?.entityId).toBe('ent-hw')
+    expect(ship2?.stampType).toBe('shipping')
+
+    // Creating a new stamp bound to ent-hw automatically reuses folder-feishu-hw
+    const created = await createFolioSigningAsset(pool, {
+      kind: 'stamp',
+      name: '恒伟实创 合同专用章',
+      entityId: 'ent-hw',
+      imageData: bufferToDataUrl(TINY_PNG),
+    })
+    expect(created.folderId).toBe('folder-feishu-hw')
+    expect(created.stampType).toBe('contract')
+    expect(created.documentSides).toEqual([])
   })
 })

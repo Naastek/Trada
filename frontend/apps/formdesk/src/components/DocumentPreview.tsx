@@ -362,7 +362,9 @@ function PickupSheet({
             </div>
             <div className="pickup-sheet__signature-cell">
               <span className="pickup-sheet__signature-label">负责人签字</span>
-              {renderStaticValue(draft.operatorName.trim(), 'pickup-sheet__signature-value')}
+              {draft.signatureLayers.pickup.some((layer) => layer.kind === 'signature' && Boolean(layer.imageUrl.trim()))
+                ? null
+                : renderStaticValue(draft.operatorName.trim(), 'pickup-sheet__signature-value')}
             </div>
             <div className="pickup-sheet__signature-cell pickup-sheet__signature-cell--phone">
               <span className="pickup-sheet__signature-label">联系电话</span>

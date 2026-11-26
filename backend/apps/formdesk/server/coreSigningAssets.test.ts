@@ -41,10 +41,25 @@ describe('FormDesk Core PG signing assets integration', () => {
 
     const stamp = await createFolioSigningAsset(corePool, {
       kind: 'stamp',
-      name: '吉维尼公章',
+      stampType: 'shipping',
+      name: '吉维尼发货专用章',
       entityId: 'ent-own-1',
       imageData: TINY_PNG,
       isDefault: true,
+    })
+    const officialStamp = await createFolioSigningAsset(corePool, {
+      kind: 'stamp',
+      stampType: 'official',
+      name: '吉维尼公章',
+      entityId: 'ent-own-1',
+      imageData: TINY_PNG,
+    })
+    const unboundStamp = await createFolioSigningAsset(corePool, {
+      kind: 'stamp',
+      stampType: 'shipping',
+      name: '未绑定发货专用章',
+      entityId: '',
+      imageData: TINY_PNG,
     })
     const mySig = await createFolioSigningAsset(corePool, {
       kind: 'signature',
@@ -83,6 +98,8 @@ describe('FormDesk Core PG signing assets integration', () => {
     const ids = boot.body.signingPresets.map((p: { id: string }) => p.id)
     expect(ids).toContain(stamp.id)
     expect(ids).toContain(mySig.id)
+    expect(ids).not.toContain(officialStamp.id)
+    expect(ids).not.toContain(unboundStamp.id)
     expect(ids).toHaveLength(2)
 
     const sigPreset = boot.body.signingPresets.find((p: { id: string }) => p.id === mySig.id)
@@ -167,7 +184,8 @@ describe('FormDesk Core PG signing assets integration', () => {
 
     const stamp = await createFolioSigningAsset(corePool, {
       kind: 'stamp',
-      name: '吉维尼公章',
+      stampType: 'shipping',
+      name: '吉维尼发货专用章',
       entityId: 'ent-own-1',
       imageData: TINY_PNG,
       isDefault: true,

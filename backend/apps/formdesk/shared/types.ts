@@ -161,6 +161,7 @@ export interface DocumentDefaults {
 
 export type SigningPresetKind = 'signature' | 'stamp'
 export type SigningDocumentSide = 'pickup' | 'delivery'
+export type SigningStampType = 'shipping' | 'official' | 'contract' | 'finance' | 'other' | ''
 
 export interface ServiceCompanyStampInput {
   name: string
@@ -184,6 +185,7 @@ export interface SigningPresetDefaultLayers {
 export interface SigningPresetRecord {
   id: string
   kind: SigningPresetKind
+  stampType?: SigningStampType
   name: string
   imageData: string
   userId?: string
@@ -195,6 +197,7 @@ export interface SigningPresetRecord {
 
 export interface SigningPresetInput {
   kind: SigningPresetKind
+  stampType?: SigningStampType
   name: string
   imageData: string
   userId?: string

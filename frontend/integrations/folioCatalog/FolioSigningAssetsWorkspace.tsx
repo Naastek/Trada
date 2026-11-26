@@ -1,23 +1,35 @@
 import './signingAssets.css'
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { FolderPlus, Pencil, RefreshCw, Signature, Stamp, Trash2 } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
+import { LayoutGrid, Pencil, Plus, RefreshCw, Signature, Stamp, Table2, Trash2 } from 'lucide-react'
 import { Checkbox } from '@trada/ui/checkbox'
-import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
-import { Button } from '@trada/ui/controls'
+import { Button, TextAction } from '@trada/ui/controls'
 import { Field, FileInput, SearchField, SelectField } from '@trada/ui/form'
+import { TableActions } from '@trada/ui/layout'
+import { ScrollArea } from '@trada/ui/scrollArea'
 import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
 import { Modal, ModalActions, Page, Panel, useConfirmDialog } from '@trada/ui/surfaces'
+import {
+  DataTableColumnGroup,
+  TableEmptyState,
+  TableFilterHeader,
+  TableFilterOptions,
+  type DataTableColumnSpec,
+} from '@trada/ui/table'
 import { createToastDispatcher } from '@trada/ui/toast'
 import { folioApi, type FolioRecord } from './api'
 import {
+  effectiveStampType,
   folioSigningAssetsApi,
+  inferStampTypeFromName,
   signingAssetImageUrl,
+  STAMP_TYPE_OPTIONS,
+  stampTypeLabel,
   type FolioSigningAsset,
-  type FolioSigningAssetFolder,
   type FolioSigningAssetOwner,
   type FolioSigningAssetsPayload,
   type SigningAssetKind,
   type SigningDocumentSide,
+  type SigningStampType,
 } from './signingAssetsApi'
 
 export interface FolioSigningAssetsWorkspaceProps {
@@ -29,15 +41,38 @@ export interface FolioSigningAssetsWorkspaceProps {
   onAssetMutated?: () => void
 }
 
-const ALL_FOLDER_ID = '__all__'
-const UNFILED_FOLDER_ID = '__unfiled__'
-const ALL_OWNERS_ID = '__all_owners__'
+type ViewMode = 'table' | 'cards'
+type StampScopeFilter = '' | 'both' | 'seal-only'
+type SignatureBindFilter = '' | 'bound' | 'unbound'
+
+const UNBOUND_ENTITY_FILTER = '__unbound__'
 const ROTATION_OPTIONS = [
   { value: '0', label: '0°（默认）' },
   { value: '90', label: '90°' },
   { value: '180', label: '180°' },
   { value: '270', label: '270°' },
 ]
+
+const STAMP_TABLE_COLUMNS: readonly DataTableColumnSpec[] = [
+  { key: 'preview', width: 'status' },
+  { key: 'name', width: 'identity' },
+  { key: 'entity', width: 'identity' },
+  { key: 'stamp-type', width: 'status' },
+  { key: 'scope', width: 'content' },
+  { key: 'actions', width: 'wide-actions' },
+]
+
+const SIGNATURE_TABLE_COLUMNS: readonly DataTableColumnSpec[] = [
+  { key: 'owner', width: 'identity' },
+  { key: 'bind-status', width: 'status' },
+  { key: 'preview', width: 'status' },
+  { key: 'name', width: 'identity' },
+  { key: 'actions', width: 'wide-actions' },
+]
+
+const SIGNING_TABLE_STYLE = {
+  '--trada-data-table-min-width': '48rem',
+} as CSSProperties
 
 function readFileAsDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -58,6 +93,23 @@ function entityDisplayName(record: FolioRecord): string {
   const shortName = typeof record.fields['简称'] === 'string' ? record.fields['简称'].trim() : ''
   const fullName = typeof record.fields['全名'] === 'string' ? record.fields['全名'].trim() : ''
   return shortName || fullName || record.code || record.id
+}
+
+function stampScopeLabel(asset: FolioSigningAsset): { text: string; isFormDeskEnabled: boolean } {
+  const type = effectiveStampType(asset)
+  if (type === 'shipping' && asset.entityId && asset.documentSides.length > 0) {
+    const sides = asset.documentSides.map((s) => (s === 'pickup' ? '提货单' : '送货单')).join(' / ')
+    return { text: `用印 + 制单（${sides}）`, isFormDeskEnabled: true }
+  }
+  return { text: '仅用印（Seal）', isFormDeskEnabled: false }
+}
+
+interface SignatureOverviewRow {
+  rowKey: string
+  ownerId: string
+  ownerName: string
+  isPlatformAdmin: boolean
+  asset: FolioSigningAsset | null
 }
 
 export function FolioSigningAssetsWorkspace({
@@ -87,22 +139,21 @@ export function FolioSigningAssetsWorkspace({
   const [saving, setSaving] = useState(false)
 
   const [activeTab, setActiveTab] = useState<SigningAssetKind>(defaultTab)
+  const [viewMode, setViewMode] = useState<ViewMode>('table')
   const [query, setQuery] = useState('')
-  const [selectedFolderId, setSelectedFolderId] = useState<string>(ALL_FOLDER_ID)
-  const [selectedOwnerId, setSelectedOwnerId] = useState<string>(ALL_OWNERS_ID)
 
-  // Folder modal
-  const [folderModalOpen, setFolderModalOpen] = useState(false)
-  const [editingFolder, setEditingFolder] = useState<FolioSigningAssetFolder | null>(null)
-  const [folderName, setFolderName] = useState('')
-  const [folderEntityId, setFolderEntityId] = useState('')
+  // Column filters
+  const [entityFilter, setEntityFilter] = useState('')
+  const [stampTypeFilter, setStampTypeFilter] = useState('')
+  const [scopeFilter, setScopeFilter] = useState<StampScopeFilter>('')
+  const [signatureBindFilter, setSignatureBindFilter] = useState<SignatureBindFilter>('')
 
   // Asset create/edit modal
   const [assetModalOpen, setAssetModalOpen] = useState(false)
   const [editingAsset, setEditingAsset] = useState<FolioSigningAsset | null>(null)
   const [draftKind, setDraftKind] = useState<SigningAssetKind>('stamp')
+  const [draftStampType, setDraftStampType] = useState<Exclude<SigningStampType, ''>>('shipping')
   const [draftName, setDraftName] = useState('')
-  const [draftFolderId, setDraftFolderId] = useState('')
   const [draftEntityId, setDraftEntityId] = useState('')
   const [draftOwnerId, setDraftOwnerId] = useState('')
   const [draftRotation, setDraftRotation] = useState('0')
@@ -141,14 +192,9 @@ export function FolioSigningAssetsWorkspace({
   }, [load])
 
   const assets = useMemo(() => payload?.assets ?? [], [payload?.assets])
-  const folders = useMemo(() => payload?.folders ?? [], [payload?.folders])
   const owners = useMemo(() => payload?.owners ?? [], [payload?.owners])
   const actor = payload?.actor
 
-  const folderNameById = useMemo(
-    () => new Map(folders.map((folder) => [folder.id, folder.name])),
-    [folders],
-  )
   const entityNameById = useMemo(
     () => new Map(ownEntities.map((entity) => [entity.id, entity.label])),
     [ownEntities],
@@ -163,55 +209,146 @@ export function FolioSigningAssetsWorkspace({
   const stamps = useMemo(() => assets.filter((a) => a.kind === 'stamp'), [assets])
   const signatures = useMemo(() => assets.filter((a) => a.kind === 'signature'), [assets])
 
-  const folderCounts = useMemo(() => {
-    const counts = new Map<string, number>()
-    let unfiled = 0
+  // Per-entity stamp summary for quick coverage overview
+  const entityCoverage = useMemo(() => {
+    const byEntity = new Map<string, { total: number; shippingCount: number }>()
+    let unboundCount = 0
     for (const stamp of stamps) {
-      if (stamp.folderId && folderNameById.has(stamp.folderId)) {
-        counts.set(stamp.folderId, (counts.get(stamp.folderId) ?? 0) + 1)
-      } else {
-        unfiled++
+      if (!stamp.entityId || !entityNameById.has(stamp.entityId)) {
+        unboundCount++
+        continue
       }
+      const stat = byEntity.get(stamp.entityId) ?? { total: 0, shippingCount: 0 }
+      stat.total++
+      if (effectiveStampType(stamp) === 'shipping') stat.shippingCount++
+      byEntity.set(stamp.entityId, stat)
     }
-    counts.set(UNFILED_FOLDER_ID, unfiled)
-    return counts
-  }, [stamps, folderNameById])
+    const items = ownEntities.map((entity) => {
+      const stat = byEntity.get(entity.id) ?? { total: 0, shippingCount: 0 }
+      return {
+        id: entity.id,
+        label: entity.label,
+        total: stat.total,
+        shippingCount: stat.shippingCount,
+      }
+    })
+    return { items, unboundCount }
+  }, [ownEntities, stamps, entityNameById])
 
   const normalizedQuery = query.trim().toLowerCase()
 
   const visibleStamps = useMemo(
     () =>
       stamps.filter((stamp) => {
-        if (selectedFolderId === UNFILED_FOLDER_ID && stamp.folderId && folderNameById.has(stamp.folderId)) {
+        const type = effectiveStampType(stamp)
+        const scope = stampScopeLabel(stamp)
+        if (entityFilter === UNBOUND_ENTITY_FILTER) {
+          if (stamp.entityId && entityNameById.has(stamp.entityId)) return false
+        } else if (entityFilter && stamp.entityId !== entityFilter) {
           return false
         }
-        if (
-          selectedFolderId !== ALL_FOLDER_ID &&
-          selectedFolderId !== UNFILED_FOLDER_ID &&
-          stamp.folderId !== selectedFolderId
-        ) {
-          return false
-        }
+        if (stampTypeFilter && type !== stampTypeFilter) return false
+        if (scopeFilter === 'both' && !scope.isFormDeskEnabled) return false
+        if (scopeFilter === 'seal-only' && scope.isFormDeskEnabled) return false
         if (!normalizedQuery) return true
-        const folderLabel = folderNameById.get(stamp.folderId) ?? ''
         const entityLabel = entityNameById.get(stamp.entityId) ?? ''
-        return `${stamp.name} ${folderLabel} ${entityLabel}`.toLowerCase().includes(normalizedQuery)
+        return `${stamp.name} ${entityLabel} ${stampTypeLabel(type)} ${scope.text}`
+          .toLowerCase()
+          .includes(normalizedQuery)
       }),
-    [stamps, selectedFolderId, folderNameById, entityNameById, normalizedQuery],
+    [stamps, entityFilter, stampTypeFilter, scopeFilter, entityNameById, normalizedQuery],
   )
 
-  const visibleSignatures = useMemo(
-    () =>
-      signatures.filter((sig) => {
-        if (selectedOwnerId !== ALL_OWNERS_ID && sig.ownerAuthUserId !== selectedOwnerId) {
-          return false
+  // Admin full-team signature overview rows (every PassAuth account + bound/unbound state)
+  const signatureOverviewRows = useMemo<SignatureOverviewRow[]>(() => {
+    if (actor?.readonlyPreview) return []
+    const sigsByOwner = new Map<string, FolioSigningAsset[]>()
+    for (const sig of signatures) {
+      const list = sigsByOwner.get(sig.ownerAuthUserId) ?? []
+      list.push(sig)
+      sigsByOwner.set(sig.ownerAuthUserId, list)
+    }
+
+    if (!actor?.isPlatformAdmin) {
+      if (signatures.length === 0) {
+        return actor
+          ? [{
+              rowKey: `unbound-${actor.authUserId}`,
+              ownerId: actor.authUserId,
+              ownerName: actor.displayName,
+              isPlatformAdmin: false,
+              asset: null,
+            }]
+          : []
+      }
+      return signatures.map((sig) => ({
+        rowKey: sig.id,
+        ownerId: sig.ownerAuthUserId || actor?.authUserId || '',
+        ownerName: ownerNameById.get(sig.ownerAuthUserId) ?? actor?.displayName ?? '本人',
+        isPlatformAdmin: false,
+        asset: sig,
+      }))
+    }
+
+    const directory: FolioSigningAssetOwner[] = (() => {
+      const unique = new Map<string, FolioSigningAssetOwner>()
+      for (const owner of owners) unique.set(owner.id, owner)
+      for (const sig of signatures) {
+        if (sig.ownerAuthUserId && !unique.has(sig.ownerAuthUserId)) {
+          unique.set(sig.ownerAuthUserId, {
+            id: sig.ownerAuthUserId,
+            displayName: ownerNameById.get(sig.ownerAuthUserId) ?? sig.ownerAuthUserId,
+          })
         }
+      }
+      return Array.from(unique.values()).sort((a, b) =>
+        a.displayName.localeCompare(b.displayName, 'zh-Hans-CN'),
+      )
+    })()
+
+    const rows: SignatureOverviewRow[] = []
+    for (const member of directory) {
+      const memberSigs = sigsByOwner.get(member.id) ?? []
+      if (memberSigs.length === 0) {
+        rows.push({
+          rowKey: `unbound-${member.id}`,
+          ownerId: member.id,
+          ownerName: member.displayName,
+          isPlatformAdmin: Boolean(member.isPlatformAdmin),
+          asset: null,
+        })
+      } else {
+        for (const sig of memberSigs) {
+          rows.push({
+            rowKey: sig.id,
+            ownerId: member.id,
+            ownerName: member.displayName,
+            isPlatformAdmin: Boolean(member.isPlatformAdmin),
+            asset: sig,
+          })
+        }
+      }
+    }
+    return rows
+  }, [actor, owners, signatures, ownerNameById])
+
+  const visibleSignatureRows = useMemo(
+    () =>
+      signatureOverviewRows.filter((row) => {
+        if (signatureBindFilter === 'bound' && !row.asset) return false
+        if (signatureBindFilter === 'unbound' && row.asset) return false
         if (!normalizedQuery) return true
-        const ownerLabel = ownerNameById.get(sig.ownerAuthUserId) ?? sig.ownerAuthUserId
-        return `${sig.name} ${ownerLabel}`.toLowerCase().includes(normalizedQuery)
+        return `${row.ownerName} ${row.asset?.name ?? ''} ${row.asset ? '已绑定' : '未绑定'}`
+          .toLowerCase()
+          .includes(normalizedQuery)
       }),
-    [signatures, selectedOwnerId, ownerNameById, normalizedQuery],
+    [signatureOverviewRows, signatureBindFilter, normalizedQuery],
   )
+
+  const boundMemberCount = useMemo(() => {
+    const ids = new Set(signatures.map((s) => s.ownerAuthUserId).filter(Boolean))
+    return ids.size
+  }, [signatures])
 
   const canManageAsset = useCallback(
     (asset: FolioSigningAsset): boolean => {
@@ -222,66 +359,23 @@ export function FolioSigningAssetsWorkspace({
     [actor],
   )
 
-  function openNewFolderModal() {
-    setEditingFolder(null)
-    setFolderName('')
-    setFolderEntityId('')
-    setModalError('')
-    setFolderModalOpen(true)
-  }
-
-  function openEditFolderModal(folder: FolioSigningAssetFolder) {
-    setEditingFolder(folder)
-    setFolderName(folder.name)
-    setFolderEntityId(folder.entityId ?? '')
-    setModalError('')
-    setFolderModalOpen(true)
-  }
-
-  async function handleSaveFolder() {
-    if (!folderName.trim()) {
-      setModalError('请输入文件夹名称。')
-      return
-    }
-    setSaving(true)
-    setModalError('')
-    try {
-      if (editingFolder) {
-        await folioSigningAssetsApi.updateFolder(editingFolder.id, {
-          name: folderName.trim(),
-          entityId: folderEntityId || null,
-        })
-        notify('文件夹已更新')
-      } else {
-        await folioSigningAssetsApi.createFolder({
-          name: folderName.trim(),
-          entityId: folderEntityId || null,
-        })
-        notify('文件夹已创建')
-      }
-      setFolderModalOpen(false)
-      await load()
-      onAssetMutated?.()
-    } catch (cause) {
-      setModalError(cause instanceof Error ? cause.message : '文件夹保存失败')
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  function openCreateAssetModal(kind: SigningAssetKind) {
+  function openCreateAssetModal(
+    kind: SigningAssetKind,
+    preset?: { entityId?: string; stampType?: Exclude<SigningStampType, ''>; ownerAuthUserId?: string; name?: string },
+  ) {
     setEditingAsset(null)
     setDraftKind(kind)
-    setDraftName('')
-    setDraftFolderId(
-      kind === 'stamp' && selectedFolderId !== ALL_FOLDER_ID && selectedFolderId !== UNFILED_FOLDER_ID
-        ? selectedFolderId
+    const initialStampType = preset?.stampType ?? 'shipping'
+    setDraftStampType(initialStampType)
+    setDraftName(preset?.name ?? '')
+    setDraftEntityId(
+      kind === 'stamp'
+        ? (preset?.entityId ?? (entityFilter && entityFilter !== UNBOUND_ENTITY_FILTER ? entityFilter : ''))
         : '',
     )
-    setDraftEntityId('')
-    setDraftOwnerId(kind === 'signature' ? (actor?.authUserId ?? '') : '')
+    setDraftOwnerId(kind === 'signature' ? (preset?.ownerAuthUserId ?? actor?.authUserId ?? '') : '')
     setDraftRotation('0')
-    setDraftSides(['pickup', 'delivery'])
+    setDraftSides(kind === 'stamp' && initialStampType !== 'shipping' ? [] : ['pickup', 'delivery'])
     setDraftIsDefault(false)
     setDraftImageData('')
     setDraftFile(null)
@@ -290,14 +384,19 @@ export function FolioSigningAssetsWorkspace({
   }
 
   function openEditAssetModal(asset: FolioSigningAsset) {
+    const resolvedType = effectiveStampType(asset)
     setEditingAsset(asset)
     setDraftKind(asset.kind)
+    setDraftStampType(resolvedType)
     setDraftName(asset.name)
-    setDraftFolderId(asset.folderId)
     setDraftEntityId(asset.entityId)
     setDraftOwnerId(asset.ownerAuthUserId)
     setDraftRotation(String(asset.defaultRotation ?? 0))
-    setDraftSides(asset.documentSides.length > 0 ? asset.documentSides : ['pickup', 'delivery'])
+    setDraftSides(
+      asset.kind === 'stamp' && resolvedType !== 'shipping'
+        ? []
+        : (asset.documentSides.length > 0 ? asset.documentSides : ['pickup', 'delivery']),
+    )
     setDraftIsDefault(asset.isDefault)
     setDraftImageData('')
     setDraftFile(null)
@@ -320,11 +419,27 @@ export function FolioSigningAssetsWorkspace({
       setDraftFile(file)
       setDraftImageData(dataUrl)
       if (!draftName.trim()) {
-        setDraftName(file.name.replace(/\.[^.]+$/, ''))
+        const inferred = file.name.replace(/\.[^.]+$/, '')
+        setDraftName(inferred)
+        if (draftKind === 'stamp') {
+          const inferredType = inferStampTypeFromName(inferred)
+          setDraftStampType(inferredType)
+          setDraftSides(inferredType === 'shipping' ? ['pickup', 'delivery'] : [])
+        }
       }
       setModalError('')
     } catch (cause) {
       setModalError(cause instanceof Error ? cause.message : '读取图片失败')
+    }
+  }
+
+  function handleDraftStampTypeChange(next: string) {
+    const nextType = (next || 'other') as Exclude<SigningStampType, ''>
+    setDraftStampType(nextType)
+    if (nextType === 'shipping') {
+      setDraftSides((current) => (current.length > 0 ? current : ['pickup', 'delivery']))
+    } else {
+      setDraftSides([])
     }
   }
 
@@ -350,27 +465,29 @@ export function FolioSigningAssetsWorkspace({
     setSaving(true)
     setModalError('')
     try {
+      const effectiveSides: SigningDocumentSide[] =
+        draftKind === 'stamp' && draftStampType !== 'shipping' ? [] : draftSides
       if (editingAsset) {
         await folioSigningAssetsApi.updateAsset(editingAsset.id, {
           name: draftName.trim(),
-          folderId: draftKind === 'stamp' ? draftFolderId : '',
+          stampType: draftKind === 'stamp' ? draftStampType : undefined,
           entityId: draftKind === 'stamp' ? draftEntityId : '',
           ownerAuthUserId: draftKind === 'signature' && actor?.isPlatformAdmin ? draftOwnerId : undefined,
           defaultRotation: Number(draftRotation) || 0,
-          documentSides: draftSides,
+          documentSides: effectiveSides,
           isDefault: draftIsDefault,
         })
         notify(draftKind === 'signature' ? '签名信息已更新' : '印章信息已更新')
       } else {
         await folioSigningAssetsApi.createAsset({
           kind: draftKind,
+          stampType: draftKind === 'stamp' ? draftStampType : undefined,
           name: draftName.trim(),
           imageData: draftImageData,
-          folderId: draftKind === 'stamp' ? draftFolderId : '',
           entityId: draftKind === 'stamp' ? draftEntityId : '',
           ownerAuthUserId: draftKind === 'signature' ? draftOwnerId : '',
           defaultRotation: Number(draftRotation) || 0,
-          documentSides: draftSides,
+          documentSides: effectiveSides,
           isDefault: draftIsDefault,
           sourceApp,
         })
@@ -423,24 +540,13 @@ export function FolioSigningAssetsWorkspace({
     }
   }
 
-  const ownerFilterOptions = useMemo(() => {
-    const unique = new Map<string, FolioSigningAssetOwner>()
-    for (const owner of owners) unique.set(owner.id, owner)
-    for (const sig of signatures) {
-      if (sig.ownerAuthUserId && !unique.has(sig.ownerAuthUserId)) {
-        unique.set(sig.ownerAuthUserId, {
-          id: sig.ownerAuthUserId,
-          displayName: ownerNameById.get(sig.ownerAuthUserId) ?? sig.ownerAuthUserId,
-        })
-      }
-    }
-    return [
-      { value: ALL_OWNERS_ID, label: `全部成员（${signatures.length}）` },
-      ...Array.from(unique.values())
-        .sort((a, b) => a.displayName.localeCompare(b.displayName, 'zh-Hans-CN'))
-        .map((owner) => ({ value: owner.id, label: owner.displayName })),
-    ]
-  }, [owners, signatures, ownerNameById])
+  const entityFilterOptions = useMemo(
+    () => [
+      ...ownEntities.map((entity) => ({ value: entity.id, label: entity.label })),
+      ...(entityCoverage.unboundCount > 0 ? [{ value: UNBOUND_ENTITY_FILTER, label: '未绑定主体' }] : []),
+    ],
+    [ownEntities, entityCoverage.unboundCount],
+  )
 
   if (loading && !payload) {
     return (
@@ -468,14 +574,9 @@ export function FolioSigningAssetsWorkspace({
             刷新
           </Button>
           {actor?.canEditStamps && !actor.readonlyPreview ? (
-            <>
-              <Button disabled={saving} icon={<FolderPlus size={14} />} onClick={openNewFolderModal}>
-                新增文件夹
-              </Button>
-              <Button disabled={saving} icon={<Stamp size={14} />} onClick={() => openCreateAssetModal('stamp')}>
-                新增印章
-              </Button>
-            </>
+            <Button disabled={saving} icon={<Stamp size={14} />} onClick={() => openCreateAssetModal('stamp')}>
+              新增印章
+            </Button>
           ) : null}
           {!actor?.readonlyPreview ? (
             <Button
@@ -492,48 +593,61 @@ export function FolioSigningAssetsWorkspace({
     >
       <div className="folio-signing-workspace">
         <div className="folio-signing-toolbar" role="toolbar" aria-label="签章筛选与切换">
-          <div className="folio-signing-tabs" role="tablist" aria-label="签章分类">
-            <button
-              aria-selected={activeTab === 'stamp'}
-              className={`folio-signing-tab ${activeTab === 'stamp' ? 'folio-signing-tab--active' : ''}`}
-              role="tab"
-              type="button"
-              onClick={() => setActiveTab('stamp')}
-            >
-              <Stamp size={14} />
-              <span>公共印章（{stamps.length}）</span>
-            </button>
-            <button
-              aria-selected={activeTab === 'signature'}
-              className={`folio-signing-tab ${activeTab === 'signature' ? 'folio-signing-tab--active' : ''}`}
-              role="tab"
-              type="button"
-              onClick={() => setActiveTab('signature')}
-            >
-              <Signature size={14} />
-              <span>{actor?.isPlatformAdmin ? `全员签名（${signatures.length}）` : `我的签名（${signatures.length}）`}</span>
-            </button>
+          <div className="folio-signing-toolbar__left">
+            <div className="folio-signing-tabs" role="tablist" aria-label="签章分类">
+              <button
+                aria-selected={activeTab === 'stamp'}
+                className={`folio-signing-tab ${activeTab === 'stamp' ? 'folio-signing-tab--active' : ''}`}
+                role="tab"
+                type="button"
+                onClick={() => setActiveTab('stamp')}
+              >
+                <Stamp size={14} />
+                <span>公共印章（{stamps.length}）</span>
+              </button>
+              <button
+                aria-selected={activeTab === 'signature'}
+                className={`folio-signing-tab ${activeTab === 'signature' ? 'folio-signing-tab--active' : ''}`}
+                role="tab"
+                type="button"
+                onClick={() => setActiveTab('signature')}
+              >
+                <Signature size={14} />
+                <span>
+                  {actor?.isPlatformAdmin
+                    ? `全员签名（${boundMemberCount}/${owners.length || boundMemberCount}）`
+                    : `我的签名（${signatures.length}）`}
+                </span>
+              </button>
+            </div>
+
+            <div className="folio-signing-tabs" role="group" aria-label="视图切换">
+              <button
+                aria-pressed={viewMode === 'table'}
+                className={`folio-signing-tab ${viewMode === 'table' ? 'folio-signing-tab--active' : ''}`}
+                type="button"
+                onClick={() => setViewMode('table')}
+              >
+                <Table2 size={14} />
+                <span>表格视图</span>
+              </button>
+              <button
+                aria-pressed={viewMode === 'cards'}
+                className={`folio-signing-tab ${viewMode === 'cards' ? 'folio-signing-tab--active' : ''}`}
+                type="button"
+                onClick={() => setViewMode('cards')}
+              >
+                <LayoutGrid size={14} />
+                <span>卡片视图</span>
+              </button>
+            </div>
           </div>
 
           <div className="folio-signing-toolbar__controls">
-            {activeTab === 'signature' && actor?.isPlatformAdmin ? (
-              <ChoiceSelectControl
-                ariaLabel="按成员筛选签名"
-                label="成员"
-                options={ownerFilterOptions}
-                rootClassName="folio-signing-owner-filter"
-                selectedValues={[selectedOwnerId]}
-                showEmptyOption={false}
-                sortOptions={false}
-                onSelectedValuesChange={(values) => {
-                  if (values[0]) setSelectedOwnerId(values[0])
-                }}
-              />
-            ) : null}
             <SearchField
               ariaLabel="搜索印章或签名"
               clearable
-              placeholder={activeTab === 'stamp' ? '搜索印章名称、文件夹或主体…' : '搜索签名名称或成员…'}
+              placeholder={activeTab === 'stamp' ? '搜索印章名称、主体或类型…' : '搜索成员或签名名称…'}
               size="compact"
               value={query}
               onValueChange={setQuery}
@@ -542,131 +656,189 @@ export function FolioSigningAssetsWorkspace({
         </div>
 
         {activeTab === 'stamp' ? (
-          <div className="folio-signing-layout">
-            <Panel title="印章文件夹">
-              <div className="folio-signing-folder-list">
+          <Panel title="公共印章总览（按我方主体归属 · 用印与制单共用）">
+            {ownEntities.length > 0 ? (
+              <div className="folio-signing-coverage" role="group" aria-label="我方主体印章覆盖">
                 <button
-                  className={`folio-signing-folder-btn ${selectedFolderId === ALL_FOLDER_ID ? 'folio-signing-folder-btn--active' : ''}`}
+                  className={`folio-signing-coverage__pill ${entityFilter === '' ? 'folio-signing-coverage__pill--active' : ''}`}
                   type="button"
-                  onClick={() => setSelectedFolderId(ALL_FOLDER_ID)}
+                  onClick={() => setEntityFilter('')}
                 >
-                  <span>全部印章</span>
+                  <span>全部主体</span>
                   <span>{stamps.length}</span>
                 </button>
-                {folders.map((folder) => (
-                  <div className="folio-signing-folder-row" key={folder.id}>
-                    <button
-                      className={`folio-signing-folder-btn ${selectedFolderId === folder.id ? 'folio-signing-folder-btn--active' : ''}`}
-                      type="button"
-                      onClick={() => setSelectedFolderId(folder.id)}
-                    >
-                      <span>{folder.name}</span>
-                      <span>{folderCounts.get(folder.id) ?? 0}</span>
-                    </button>
-                    {actor?.canEditStamps && !actor.readonlyPreview ? (
-                      <button
-                        aria-label={`编辑文件夹 ${folder.name}`}
-                        className="folio-signing-folder-edit"
-                        type="button"
-                        onClick={() => openEditFolderModal(folder)}
-                      >
-                        <Pencil size={12} />
-                      </button>
-                    ) : null}
-                  </div>
+                {entityCoverage.items.map((item) => (
+                  <button
+                    className={`folio-signing-coverage__pill ${entityFilter === item.id ? 'folio-signing-coverage__pill--active' : ''} ${item.shippingCount === 0 ? 'folio-signing-coverage__pill--warn' : ''}`}
+                    key={item.id}
+                    title={item.shippingCount === 0 ? `${item.label} 尚未绑定发货专用章` : `${item.label}：共 ${item.total} 枚印章（含 ${item.shippingCount} 枚发货专用章）`}
+                    type="button"
+                    onClick={() => setEntityFilter((current) => (current === item.id ? '' : item.id))}
+                  >
+                    <span>{item.label}</span>
+                    <span>{item.total}{item.shippingCount === 0 ? ' · 缺发货章' : ''}</span>
+                  </button>
                 ))}
-                <button
-                  className={`folio-signing-folder-btn ${selectedFolderId === UNFILED_FOLDER_ID ? 'folio-signing-folder-btn--active' : ''}`}
-                  type="button"
-                  onClick={() => setSelectedFolderId(UNFILED_FOLDER_ID)}
-                >
-                  <span>未分类</span>
-                  <span>{folderCounts.get(UNFILED_FOLDER_ID) ?? 0}</span>
-                </button>
+                {entityCoverage.unboundCount > 0 ? (
+                  <button
+                    className={`folio-signing-coverage__pill folio-signing-coverage__pill--warn ${entityFilter === UNBOUND_ENTITY_FILTER ? 'folio-signing-coverage__pill--active' : ''}`}
+                    type="button"
+                    onClick={() =>
+                      setEntityFilter((current) => (current === UNBOUND_ENTITY_FILTER ? '' : UNBOUND_ENTITY_FILTER))
+                    }
+                  >
+                    <span>未绑定主体</span>
+                    <span>{entityCoverage.unboundCount}</span>
+                  </button>
+                ) : null}
               </div>
-            </Panel>
+            ) : null}
 
-            <Panel title="公共印章（制单与用印共用）">
-              {visibleStamps.length === 0 ? (
-                <EmptyState
-                  title="暂无印章"
-                  message="公共印章在 Folio 核心库统一维护，制单与用印工作台将同步调用。"
-                />
-              ) : (
-                <div className="folio-signing-grid">
-                  {visibleStamps.map((asset) => {
-                    const editable = canManageAsset(asset)
-                    return (
-                      <article className="folio-signing-card" key={asset.id}>
-                        <div className="folio-signing-preview">
-                          <img
-                            alt={asset.name}
-                            src={signingAssetImageUrl(asset.id, asset.imageHash)}
-                            style={asset.defaultRotation ? { transform: `rotate(${asset.defaultRotation}deg)` } : undefined}
-                          />
-                        </div>
-                        <div className="folio-signing-card-title">
-                          <span>{asset.name}</span>
-                          {asset.isDefault ? <span className="folio-signing-badge folio-signing-badge--default">默认</span> : null}
-                        </div>
-                        <div className="folio-signing-meta">
-                          {asset.folderId && folderNameById.has(asset.folderId) ? (
-                            <span className="folio-signing-badge">{folderNameById.get(asset.folderId)}</span>
-                          ) : null}
-                          {asset.entityId ? (
-                            <span className="folio-signing-badge">
-                              我方主体：{entityNameById.get(asset.entityId) ?? asset.entityId}
-                            </span>
-                          ) : null}
-                          <span className="folio-signing-badge">
-                            {asset.documentSides.map((s) => (s === 'pickup' ? '提货单' : '送货单')).join(' / ')}
-                          </span>
-                        </div>
-                        {editable ? (
-                          <div className="folio-signing-card-actions">
-                            <Button disabled={saving} icon={<Pencil size={12} />} onClick={() => openEditAssetModal(asset)}>
-                              编辑
-                            </Button>
-                            <FileInput
-                              accept="image/png,image/jpeg,image/webp"
-                              buttonLabel="换图"
-                              className="folio-signing-replace-file-input"
-                              disabled={saving}
-                              label={`替换 ${asset.name} 图片`}
-                              placeholder=""
-                              onFileSelect={(file) => void handleReplaceAssetFile(asset, file)}
+            {viewMode === 'table' ? (
+              <ScrollArea className="trada-table-scroll-area" viewportClassName="table-wrap table-viewport">
+                <table className="trada-data-table folio-signing-table" aria-label="公共印章绑定总览" style={SIGNING_TABLE_STYLE}>
+                  <DataTableColumnGroup columns={STAMP_TABLE_COLUMNS} />
+                  <thead>
+                    <tr>
+                      <th scope="col">预览</th>
+                      <th scope="col">印章名称</th>
+                      <th scope="col">
+                        <TableFilterHeader
+                          active={Boolean(entityFilter)}
+                          filter={
+                            <TableFilterOptions
+                              allLabel="全部主体"
+                              label="绑定我方主体"
+                              options={entityFilterOptions}
+                              sortOptions={false}
+                              value={entityFilter}
+                              onChange={setEntityFilter}
                             />
-                            <Button
-                              disabled={saving}
-                              icon={<Trash2 size={12} />}
-                              variant="danger"
-                              onClick={() => void handleDeleteAsset(asset)}
-                            >
-                              删除
-                            </Button>
-                          </div>
-                        ) : null}
-                      </article>
-                    )
-                  })}
-                </div>
-              )}
-            </Panel>
-          </div>
-        ) : (
-          <Panel title={actor?.isPlatformAdmin ? '全员个人签名（按 PassAuth 账号归属）' : '我的个人签名（制单与用印共用）'}>
-            {actor?.readonlyPreview ? (
-              <EmptyState title="只读模拟受限" message="私人签名不可在模拟中查看。" />
-            ) : visibleSignatures.length === 0 ? (
+                          }
+                          label="绑定我方主体"
+                        />
+                      </th>
+                      <th scope="col">
+                        <TableFilterHeader
+                          active={Boolean(stampTypeFilter)}
+                          filter={
+                            <TableFilterOptions
+                              allLabel="全部类型"
+                              label="印章类型"
+                              options={STAMP_TYPE_OPTIONS}
+                              sortOptions={false}
+                              value={stampTypeFilter}
+                              onChange={setStampTypeFilter}
+                            />
+                          }
+                          label="印章类型"
+                        />
+                      </th>
+                      <th scope="col">
+                        <TableFilterHeader
+                          active={Boolean(scopeFilter)}
+                          filter={
+                            <TableFilterOptions
+                              allLabel="全部范围"
+                              label="调用范围"
+                              options={[
+                                { value: 'both', label: '用印 + 制单' },
+                                { value: 'seal-only', label: '仅用印（Seal）' },
+                              ]}
+                              sortOptions={false}
+                              value={scopeFilter}
+                              onChange={(val) => setScopeFilter(val as StampScopeFilter)}
+                            />
+                          }
+                          label="调用范围"
+                        />
+                      </th>
+                      <th scope="col">操作</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {visibleStamps.length === 0 ? (
+                      <TableEmptyState
+                        colSpan={STAMP_TABLE_COLUMNS.length}
+                        message="没有符合当前筛选条件的印章。"
+                        title="暂无匹配印章"
+                      />
+                    ) : (
+                      visibleStamps.map((asset) => {
+                        const editable = canManageAsset(asset)
+                        const type = effectiveStampType(asset)
+                        const scope = stampScopeLabel(asset)
+                        const entityLabel = asset.entityId ? entityNameById.get(asset.entityId) : ''
+                        return (
+                          <tr key={asset.id}>
+                            <td>
+                              <div className="folio-signing-table-thumb">
+                                <img
+                                  alt={asset.name}
+                                  src={signingAssetImageUrl(asset.id, asset.imageHash)}
+                                  style={asset.defaultRotation ? { transform: `rotate(${asset.defaultRotation}deg)` } : undefined}
+                                />
+                              </div>
+                            </td>
+                            <td>
+                              <div className="folio-signing-table-name">
+                                <span>{asset.name}</span>
+                                {asset.isDefault ? <span className="folio-signing-badge folio-signing-badge--default">默认</span> : null}
+                              </div>
+                            </td>
+                            <td>
+                              {entityLabel ? (
+                                <span>{entityLabel}</span>
+                              ) : (
+                                <span className="folio-signing-badge folio-signing-badge--warn">未绑定主体</span>
+                              )}
+                            </td>
+                            <td>
+                              <span className={`folio-signing-badge ${type === 'shipping' ? 'folio-signing-badge--shipping' : ''}`}>
+                                {stampTypeLabel(type)}
+                              </span>
+                            </td>
+                            <td>
+                              <span className="folio-signing-scope-text">{scope.text}</span>
+                            </td>
+                            <td>
+                              {editable ? (
+                                <TableActions>
+                                  <TextAction onClick={() => openEditAssetModal(asset)}>编辑</TextAction>
+                                  <FileInput
+                                    accept="image/png,image/jpeg,image/webp"
+                                    buttonLabel="换图"
+                                    className="folio-signing-replace-inline"
+                                    disabled={saving}
+                                    label={`替换 ${asset.name} 图片`}
+                                    placeholder=""
+                                    onFileSelect={(file) => void handleReplaceAssetFile(asset, file)}
+                                  />
+                                  <TextAction danger onClick={() => void handleDeleteAsset(asset)}>删除</TextAction>
+                                </TableActions>
+                              ) : (
+                                <span className="muted">只读</span>
+                              )}
+                            </td>
+                          </tr>
+                        )
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </ScrollArea>
+            ) : visibleStamps.length === 0 ? (
               <EmptyState
-                title="暂无个人签名"
-                message="上传你的个人签名后，制单台与用印工作台将自动同步显示。"
+                title="暂无印章"
+                message="公共印章在 Folio 核心库按我方主体统一维护，制单与用印工作台将同步调用。"
               />
             ) : (
               <div className="folio-signing-grid">
-                {visibleSignatures.map((asset) => {
+                {visibleStamps.map((asset) => {
                   const editable = canManageAsset(asset)
-                  const ownerLabel = ownerNameById.get(asset.ownerAuthUserId) ?? asset.ownerAuthUserId
+                  const type = effectiveStampType(asset)
+                  const scope = stampScopeLabel(asset)
+                  const entityLabel = asset.entityId ? entityNameById.get(asset.entityId) : ''
                   return (
                     <article className="folio-signing-card" key={asset.id}>
                       <div className="folio-signing-preview">
@@ -681,10 +853,13 @@ export function FolioSigningAssetsWorkspace({
                         {asset.isDefault ? <span className="folio-signing-badge folio-signing-badge--default">默认</span> : null}
                       </div>
                       <div className="folio-signing-meta">
-                        <span className="folio-signing-badge">归属：{ownerLabel || '本人'}</span>
-                        <span className="folio-signing-badge">
-                          {asset.documentSides.map((s) => (s === 'pickup' ? '提货单' : '送货单')).join(' / ')}
+                        <span className={`folio-signing-badge ${entityLabel ? '' : 'folio-signing-badge--warn'}`}>
+                          {entityLabel ? `我方主体：${entityLabel}` : '未绑定主体'}
                         </span>
+                        <span className={`folio-signing-badge ${type === 'shipping' ? 'folio-signing-badge--shipping' : ''}`}>
+                          {stampTypeLabel(type)}
+                        </span>
+                        <span className="folio-signing-badge">{scope.text}</span>
                       </div>
                       {editable ? (
                         <div className="folio-signing-card-actions">
@@ -716,41 +891,190 @@ export function FolioSigningAssetsWorkspace({
               </div>
             )}
           </Panel>
+        ) : (
+          <Panel title={actor?.isPlatformAdmin ? '全员个人签名绑定总览（按 PassAuth 账号归属）' : '我的个人签名（制单与用印共用）'}>
+            {actor?.readonlyPreview ? (
+              <EmptyState title="只读模拟受限" message="私人签名不可在模拟中查看。" />
+            ) : viewMode === 'table' ? (
+              <ScrollArea className="trada-table-scroll-area" viewportClassName="table-wrap table-viewport">
+                <table className="trada-data-table folio-signing-table" aria-label="个人签名绑定总览" style={SIGNING_TABLE_STYLE}>
+                  <DataTableColumnGroup columns={SIGNATURE_TABLE_COLUMNS} />
+                  <thead>
+                    <tr>
+                      <th scope="col">成员</th>
+                      <th scope="col">
+                        <TableFilterHeader
+                          active={Boolean(signatureBindFilter)}
+                          filter={
+                            <TableFilterOptions
+                              allLabel="全部状态"
+                              label="绑定状态"
+                              options={[
+                                { value: 'bound', label: '已绑定' },
+                                { value: 'unbound', label: '未绑定' },
+                              ]}
+                              sortOptions={false}
+                              value={signatureBindFilter}
+                              onChange={(val) => setSignatureBindFilter(val as SignatureBindFilter)}
+                            />
+                          }
+                          label="绑定状态"
+                        />
+                      </th>
+                      <th scope="col">签名预览</th>
+                      <th scope="col">签名名称</th>
+                      <th scope="col">操作</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {visibleSignatureRows.length === 0 ? (
+                      <TableEmptyState
+                        colSpan={SIGNATURE_TABLE_COLUMNS.length}
+                        message="没有符合当前筛选条件的签名记录。"
+                        title="暂无匹配记录"
+                      />
+                    ) : (
+                      visibleSignatureRows.map((row) => {
+                        const asset = row.asset
+                        const editable = asset ? canManageAsset(asset) : Boolean(actor?.isPlatformAdmin || row.ownerId === actor?.authUserId)
+                        return (
+                          <tr key={row.rowKey}>
+                            <td>
+                              <div className="folio-signing-table-name">
+                                <span>{row.ownerName}</span>
+                                {row.isPlatformAdmin ? <span className="folio-signing-badge">管理员</span> : null}
+                              </div>
+                            </td>
+                            <td>
+                              {asset ? (
+                                <span className="folio-signing-badge folio-signing-badge--shipping">已绑定</span>
+                              ) : (
+                                <span className="folio-signing-badge folio-signing-badge--warn">未绑定</span>
+                              )}
+                            </td>
+                            <td>
+                              {asset ? (
+                                <div className="folio-signing-table-thumb folio-signing-table-thumb--wide">
+                                  <img
+                                    alt={asset.name}
+                                    src={signingAssetImageUrl(asset.id, asset.imageHash)}
+                                    style={asset.defaultRotation ? { transform: `rotate(${asset.defaultRotation}deg)` } : undefined}
+                                  />
+                                </div>
+                              ) : (
+                                <span className="muted">未上传</span>
+                              )}
+                            </td>
+                            <td>
+                              {asset ? (
+                                <div className="folio-signing-table-name">
+                                  <span>{asset.name}</span>
+                                  {asset.isDefault ? <span className="folio-signing-badge folio-signing-badge--default">默认</span> : null}
+                                </div>
+                              ) : (
+                                <span className="muted">—</span>
+                              )}
+                            </td>
+                            <td>
+                              {asset && editable ? (
+                                <TableActions>
+                                  <TextAction onClick={() => openEditAssetModal(asset)}>编辑</TextAction>
+                                  <FileInput
+                                    accept="image/png,image/jpeg,image/webp"
+                                    buttonLabel="换图"
+                                    className="folio-signing-replace-inline"
+                                    disabled={saving}
+                                    label={`替换 ${asset.name} 图片`}
+                                    placeholder=""
+                                    onFileSelect={(file) => void handleReplaceAssetFile(asset, file)}
+                                  />
+                                  <TextAction danger onClick={() => void handleDeleteAsset(asset)}>删除</TextAction>
+                                </TableActions>
+                              ) : !asset && editable ? (
+                                <TableActions>
+                                  <Button
+                                    disabled={saving}
+                                    icon={<Plus size={12} />}
+                                    onClick={() =>
+                                      openCreateAssetModal('signature', {
+                                        ownerAuthUserId: row.ownerId,
+                                        name: `${row.ownerName}签名`,
+                                      })
+                                    }
+                                  >
+                                    上传签名
+                                  </Button>
+                                </TableActions>
+                              ) : (
+                                <span className="muted">只读</span>
+                              )}
+                            </td>
+                          </tr>
+                        )
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </ScrollArea>
+            ) : visibleSignatureRows.filter((r) => r.asset).length === 0 ? (
+              <EmptyState
+                title="暂无个人签名"
+                message="上传个人签名后，制单台与用印工作台将自动同步显示。"
+              />
+            ) : (
+              <div className="folio-signing-grid">
+                {visibleSignatureRows
+                  .filter((row): row is SignatureOverviewRow & { asset: FolioSigningAsset } => Boolean(row.asset))
+                  .map(({ asset, ownerName }) => {
+                    const editable = canManageAsset(asset)
+                    return (
+                      <article className="folio-signing-card" key={asset.id}>
+                        <div className="folio-signing-preview">
+                          <img
+                            alt={asset.name}
+                            src={signingAssetImageUrl(asset.id, asset.imageHash)}
+                            style={asset.defaultRotation ? { transform: `rotate(${asset.defaultRotation}deg)` } : undefined}
+                          />
+                        </div>
+                        <div className="folio-signing-card-title">
+                          <span>{asset.name}</span>
+                          {asset.isDefault ? <span className="folio-signing-badge folio-signing-badge--default">默认</span> : null}
+                        </div>
+                        <div className="folio-signing-meta">
+                          <span className="folio-signing-badge">归属：{ownerName || '本人'}</span>
+                        </div>
+                        {editable ? (
+                          <div className="folio-signing-card-actions">
+                            <Button disabled={saving} icon={<Pencil size={12} />} onClick={() => openEditAssetModal(asset)}>
+                              编辑
+                            </Button>
+                            <FileInput
+                              accept="image/png,image/jpeg,image/webp"
+                              buttonLabel="换图"
+                              className="folio-signing-replace-file-input"
+                              disabled={saving}
+                              label={`替换 ${asset.name} 图片`}
+                              placeholder=""
+                              onFileSelect={(file) => void handleReplaceAssetFile(asset, file)}
+                            />
+                            <Button
+                              disabled={saving}
+                              icon={<Trash2 size={12} />}
+                              variant="danger"
+                              onClick={() => void handleDeleteAsset(asset)}
+                            >
+                              删除
+                            </Button>
+                          </div>
+                        ) : null}
+                      </article>
+                    )
+                  })}
+              </div>
+            )}
+          </Panel>
         )}
       </div>
-
-      <Modal
-        open={folderModalOpen}
-        title={editingFolder ? '编辑印章文件夹' : '新增印章文件夹'}
-        onClose={() => { if (!saving) setFolderModalOpen(false) }}
-      >
-        <div className="folio-signing-form">
-          <Field
-            label="文件夹名称"
-            placeholder="例如：亚太公司"
-            required
-            value={folderName}
-            onChange={setFolderName}
-          />
-          {ownEntities.length > 0 ? (
-            <SelectField
-              ariaLabel="关联我方主体（可选）"
-              emptyLabel="不绑定主体"
-              label="关联我方主体（可选）"
-              options={ownEntities.map((e) => ({ value: e.id, label: e.label }))}
-              value={folderEntityId}
-              onChange={setFolderEntityId}
-            />
-          ) : null}
-          {modalError ? <ErrorState message={modalError} /> : null}
-          <ModalActions align="end">
-            <Button disabled={saving} onClick={() => setFolderModalOpen(false)}>取消</Button>
-            <Button disabled={saving} loading={saving} variant="primary" onClick={() => void handleSaveFolder()}>
-              保存
-            </Button>
-          </ModalActions>
-        </div>
-      </Modal>
 
       <Modal
         open={assetModalOpen}
@@ -762,7 +1086,7 @@ export function FolioSigningAssetsWorkspace({
         <div className="folio-signing-form">
           <Field
             label={draftKind === 'signature' ? '签名名称' : '印章名称'}
-            placeholder={draftKind === 'signature' ? '例如：张三签名' : '例如：亚太合同章'}
+            placeholder={draftKind === 'signature' ? '例如：张三签名' : '例如：恒伟实创 发货专用章'}
             required
             value={draftName}
             onChange={setDraftName}
@@ -790,24 +1114,25 @@ export function FolioSigningAssetsWorkspace({
 
           {draftKind === 'stamp' ? (
             <>
-              <SelectField
-                ariaLabel="所属文件夹"
-                emptyLabel="未分类"
-                label="所属文件夹（用印分类）"
-                options={folders.map((folder) => ({ value: folder.id, label: folder.name }))}
-                value={draftFolderId}
-                onChange={setDraftFolderId}
-              />
               {ownEntities.length > 0 ? (
                 <SelectField
-                  ariaLabel="关联我方主体"
-                  emptyLabel="不限主体（通用）"
-                  label="关联我方主体（制单自动匹配抬头）"
+                  ariaLabel="绑定我方主体"
+                  emptyLabel="未绑定主体"
+                  label="绑定我方主体"
                   options={ownEntities.map((entity) => ({ value: entity.id, label: entity.label }))}
                   value={draftEntityId}
                   onChange={setDraftEntityId}
                 />
               ) : null}
+              <SelectField
+                ariaLabel="印章类型"
+                label="印章类型"
+                options={STAMP_TYPE_OPTIONS}
+                showEmptyOption={false}
+                sortOptions={false}
+                value={draftStampType}
+                onChange={handleDraftStampTypeChange}
+              />
             </>
           ) : actor?.isPlatformAdmin && owners.length > 0 ? (
             <SelectField
@@ -830,33 +1155,43 @@ export function FolioSigningAssetsWorkspace({
             onChange={setDraftRotation}
           />
 
-          <div className="folio-signing-sides">
-            <span>制单适用单据：</span>
-            <Checkbox
-              ariaLabel="适用提货单"
-              checked={draftSides.includes('pickup')}
-              size="compact"
-              onCheckedChange={() => toggleDocumentSide('pickup')}
-            >
-              提货单
-            </Checkbox>
-            <Checkbox
-              ariaLabel="适用送货单"
-              checked={draftSides.includes('delivery')}
-              size="compact"
-              onCheckedChange={() => toggleDocumentSide('delivery')}
-            >
-              送货单
-            </Checkbox>
-            <Checkbox
-              ariaLabel="设为默认签章"
-              checked={draftIsDefault}
-              size="compact"
-              onCheckedChange={(checked) => setDraftIsDefault(Boolean(checked))}
-            >
-              设为默认
-            </Checkbox>
-          </div>
+          {draftKind === 'stamp' && draftStampType !== 'shipping' ? (
+            <p className="muted" style={{ margin: 0, fontSize: 12 }}>
+              非发货专用章仅在 Seal 用印中心调用，不会出现在 FormDesk 制单台。
+            </p>
+          ) : (
+            <div className="folio-signing-sides">
+              {draftKind === 'stamp' ? (
+                <>
+                  <span>制单适用单据：</span>
+                  <Checkbox
+                    ariaLabel="适用提货单"
+                    checked={draftSides.includes('pickup')}
+                    size="compact"
+                    onCheckedChange={() => toggleDocumentSide('pickup')}
+                  >
+                    提货单
+                  </Checkbox>
+                  <Checkbox
+                    ariaLabel="适用送货单"
+                    checked={draftSides.includes('delivery')}
+                    size="compact"
+                    onCheckedChange={() => toggleDocumentSide('delivery')}
+                  >
+                    送货单
+                  </Checkbox>
+                </>
+              ) : null}
+              <Checkbox
+                ariaLabel="设为默认签章"
+                checked={draftIsDefault}
+                size="compact"
+                onCheckedChange={(checked) => setDraftIsDefault(Boolean(checked))}
+              >
+                设为默认
+              </Checkbox>
+            </div>
+          )}
 
           {modalError ? <ErrorState message={modalError} /> : null}
           <ModalActions align="end">

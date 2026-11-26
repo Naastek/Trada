@@ -7,6 +7,9 @@ import { ensureCoreSchema, type Queryable } from './sequences.js'
 
 export type SigningAssetKind = 'stamp' | 'signature'
 export type SigningDocumentSide = 'pickup' | 'delivery'
+export type SigningStampType = 'shipping' | 'official' | 'contract' | 'finance' | 'other' | ''
+
+export const SIGNING_STAMP_TYPES = ['shipping', 'official', 'contract', 'finance', 'other'] as const
 
 export interface SigningDefaultLayer {
   x: number
@@ -34,6 +37,7 @@ export interface FolioSigningAsset {
   id: string
   assetId: string
   kind: SigningAssetKind
+  stampType: SigningStampType
   name: string
   folderId: string
   entityId: string
@@ -59,6 +63,7 @@ export interface CreateFolioSigningAssetInput {
   id?: string
   assetId?: string
   kind: SigningAssetKind
+  stampType?: SigningStampType
   name: string
   folderId?: string
   entityId?: string
@@ -78,6 +83,7 @@ export interface CreateFolioSigningAssetInput {
 }
 
 export interface UpdateFolioSigningAssetInput {
+  stampType?: SigningStampType
   name?: string
   folderId?: string
   entityId?: string
@@ -137,13 +143,41 @@ function toIso(value: unknown): string {
   return new Date().toISOString()
 }
 
-export function normalizeSigningDocumentSides(input: unknown): SigningDocumentSide[] {
+export function inferSigningStampType(name: string): SigningStampType {
+  const normalized = name.trim()
+  if (!normalized) return 'other'
+  if (/发货|发运|出货|业务(?:专用)?章/.test(normalized)) return 'shipping'
+  if (/合同/.test(normalized)) return 'contract'
+  if (/财务|发票/.test(normalized)) return 'finance'
+  if (/公章/.test(normalized)) return 'official'
+  return 'other'
+}
+
+export function normalizeSigningStampType(
+  value: unknown,
+  kind: SigningAssetKind,
+  fallbackName?: string,
+): SigningStampType {
+  if (kind !== 'stamp') return ''
+  if (typeof value === 'string' && (SIGNING_STAMP_TYPES as readonly string[]).includes(value)) {
+    return value as SigningStampType
+  }
+  return fallbackName ? inferSigningStampType(fallbackName) : ''
+}
+
+export function normalizeSigningDocumentSides(
+  input: unknown,
+  fallback: SigningDocumentSide[] = ['pickup', 'delivery'],
+): SigningDocumentSide[] {
   const valid = new Set<SigningDocumentSide>(['pickup', 'delivery'])
   if (Array.isArray(input)) {
-    const list = [...new Set(input.filter((item): item is SigningDocumentSide => typeof item === 'string' && valid.has(item as SigningDocumentSide)))]
-    if (list.length > 0) return list
+    return [
+      ...new Set(
+        input.filter((item): item is SigningDocumentSide => typeof item === 'string' && valid.has(item as SigningDocumentSide)),
+      ),
+    ]
   }
-  return ['pickup', 'delivery']
+  return fallback
 }
 
 export function normalizeSigningRotation(value: unknown, fallback = 0): number {
@@ -238,10 +272,17 @@ function mapFolderRow(row: QueryResultRow): FolioSigningAssetFolder {
 
 function mapAssetRow(row: QueryResultRow): FolioSigningAsset {
   const cropSourceVersionId = row.crop_source_version_id ? String(row.crop_source_version_id) : null
+  const kind: SigningAssetKind = row.kind === 'signature' ? 'signature' : 'stamp'
+  const rawStampType = typeof row.stamp_type === 'string' ? row.stamp_type.trim() : ''
+  const stampType: SigningStampType =
+    kind === 'stamp' && (SIGNING_STAMP_TYPES as readonly string[]).includes(rawStampType)
+      ? (rawStampType as SigningStampType)
+      : ''
   return {
     id: String(row.id),
     assetId: String(row.asset_id),
-    kind: row.kind === 'signature' ? 'signature' : 'stamp',
+    kind,
+    stampType,
     name: String(row.name),
     folderId: String(row.folder_id ?? ''),
     entityId: String(row.entity_id ?? ''),
@@ -346,7 +387,7 @@ export async function listFolioSigningAssets(
 
   const where = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : ''
   const selectColumns = options.includeImageData === false
-    ? `id, asset_id, kind, name, folder_id, entity_id, owner_auth_user_id,
+    ? `id, asset_id, kind, stamp_type, name, folder_id, entity_id, owner_auth_user_id,
        '' AS image_data, image_hash, image_size_bytes, width_px, height_px,
        default_rotation, document_sides, default_layers, is_default, enabled,
        crop_source_version_id, source_app, created_at, updated_at`
@@ -379,6 +420,76 @@ export async function listFolioSigningAssetsByIds(client: Queryable, ids: string
   return result.rows.map(mapAssetRow)
 }
 
+export async function ensureFolderForEntity(client: Queryable, entityId: string): Promise<string> {
+  const normalizedEntityId = entityId.trim()
+  if (!normalizedEntityId) return ''
+
+  const existingByEntity = await client.query<{ id: string }>(
+    `SELECT id FROM folio.signing_asset_folders WHERE kind = 'stamp' AND entity_id = $1 ORDER BY created_at ASC LIMIT 1`,
+    [normalizedEntityId],
+  )
+  if (existingByEntity.rows[0]?.id) {
+    return String(existingByEntity.rows[0].id)
+  }
+
+  let entityShortName = ''
+  let entityFullName = ''
+  let entityExists = false
+  try {
+    const recordRes = await client.query<{ fields: Record<string, unknown> | null; code: string | null }>(
+      `SELECT fields, code FROM folio.records WHERE id = $1 AND kind = 'entities' LIMIT 1`,
+      [normalizedEntityId],
+    )
+    if (recordRes.rows[0]) {
+      entityExists = true
+      const fields = recordRes.rows[0].fields ?? {}
+      entityShortName = typeof fields['简称'] === 'string' ? fields['简称'].trim() : ''
+      entityFullName = typeof fields['全名'] === 'string' ? fields['全名'].trim() : ''
+    }
+  } catch {
+    return ''
+  }
+
+  if (!entityExists) return ''
+
+  const preferredName = entityShortName || entityFullName || normalizedEntityId
+  const candidateNames = [...new Set([entityShortName, entityFullName].filter(Boolean))]
+  for (const candidateName of candidateNames) {
+    const byName = await client.query<{ id: string; entity_id: string | null }>(
+      `SELECT id, entity_id FROM folio.signing_asset_folders WHERE kind = 'stamp' AND name = $1 LIMIT 1`,
+      [candidateName],
+    )
+    if (byName.rows[0]) {
+      const folderId = String(byName.rows[0].id)
+      const boundEntity = byName.rows[0].entity_id ? String(byName.rows[0].entity_id) : ''
+      if (!boundEntity || boundEntity === normalizedEntityId) {
+        if (!boundEntity) {
+          await client.query(
+            `UPDATE folio.signing_asset_folders SET entity_id = $2, updated_at = now() WHERE id = $1`,
+            [folderId, normalizedEntityId],
+          )
+        }
+        return folderId
+      }
+    }
+  }
+
+  try {
+    const created = await createFolioSigningAssetFolder(client, {
+      name: preferredName,
+      entityId: normalizedEntityId,
+    })
+    return created.id
+  } catch {
+    const fallbackName = `${preferredName} (${normalizedEntityId.slice(0, 8)})`
+    const created = await createFolioSigningAssetFolder(client, {
+      name: fallbackName,
+      entityId: normalizedEntityId,
+    })
+    return created.id
+  }
+}
+
 export async function createFolioSigningAsset(
   client: Queryable,
   input: CreateFolioSigningAssetInput,
@@ -392,11 +503,27 @@ export async function createFolioSigningAsset(
   const meta = inspectImageMetadata(imageData)
   const id = input.id?.trim() || `asset-version-${randomUUID()}`
   const assetId = input.assetId?.trim() || `asset-${randomUUID()}`
-  const folderId = kind === 'stamp' ? (input.folderId?.trim() ?? '') : ''
-  const entityId = kind === 'stamp' ? (input.entityId?.trim() ?? '') : ''
+  const stampType = normalizeSigningStampType(input.stampType, kind, name)
+  let folderId = kind === 'stamp' ? (input.folderId?.trim() ?? '') : ''
+  let entityId = kind === 'stamp' ? (input.entityId?.trim() ?? '') : ''
+  if (kind === 'stamp') {
+    if (entityId && !folderId) {
+      folderId = await ensureFolderForEntity(client, entityId)
+    } else if (folderId && !entityId) {
+      const folder = await getFolioSigningAssetFolder(client, folderId)
+      if (folder?.entityId) {
+        entityId = folder.entityId
+      }
+    }
+  }
   const ownerAuthUserId = kind === 'signature' ? (input.ownerAuthUserId?.trim() ?? '') : ''
   const defaultRotation = normalizeSigningRotation(input.defaultRotation, 0)
-  const documentSides = normalizeSigningDocumentSides(input.documentSides)
+  const defaultSidesFallback: SigningDocumentSide[] =
+    kind === 'stamp' && stampType && stampType !== 'shipping' ? [] : ['pickup', 'delivery']
+  const documentSides =
+    input.documentSides !== undefined
+      ? normalizeSigningDocumentSides(input.documentSides, defaultSidesFallback)
+      : defaultSidesFallback
   const defaultLayers = input.defaultLayers ?? null
   const isDefault = Boolean(input.isDefault)
   const enabled = input.enabled !== false
@@ -411,29 +538,30 @@ export async function createFolioSigningAsset(
     } else if (kind === 'stamp' && entityId) {
       await client.query(
         `UPDATE folio.signing_assets SET is_default = false, updated_at = now()
-         WHERE kind = 'stamp' AND entity_id = $1 AND is_default = true`,
-        [entityId],
+         WHERE kind = 'stamp' AND entity_id = $1 AND stamp_type = $2 AND is_default = true`,
+        [entityId, stampType],
       )
     }
   }
 
   const result = await client.query(
     `INSERT INTO folio.signing_assets (
-       id, asset_id, kind, name, folder_id, entity_id, owner_auth_user_id,
+       id, asset_id, kind, stamp_type, name, folder_id, entity_id, owner_auth_user_id,
        image_data, image_hash, image_size_bytes, width_px, height_px,
        default_rotation, document_sides, default_layers, is_default, enabled,
        crop_source_version_id, source_app
      ) VALUES (
-       $1, $2, $3, $4, $5, $6, $7,
-       $8, $9, $10, $11, $12,
-       $13, $14::jsonb, $15::jsonb, $16, $17,
-       $18, $19
+       $1, $2, $3, $4, $5, $6, $7, $8,
+       $9, $10, $11, $12, $13,
+       $14, $15::jsonb, $16::jsonb, $17, $18,
+       $19, $20
      )
      RETURNING *`,
     [
       id,
       assetId,
       kind,
+      stampType,
       name,
       folderId,
       entityId,
@@ -465,21 +593,46 @@ export async function updateFolioSigningAsset(
 
   const nextName = input.name !== undefined ? input.name.trim() : existing.name
   if (!nextName) throw new Error(existing.kind === 'signature' ? '签名名称不能为空' : '印章名称不能为空')
-  const nextFolderId = existing.kind === 'stamp'
+  const nextStampType: SigningStampType =
+    existing.kind === 'stamp'
+      ? (input.stampType !== undefined
+          ? normalizeSigningStampType(input.stampType, 'stamp', nextName)
+          : existing.stampType)
+      : ''
+  let nextFolderId = existing.kind === 'stamp'
     ? (input.folderId !== undefined ? input.folderId.trim() : existing.folderId)
     : ''
-  const nextEntityId = existing.kind === 'stamp'
+  let nextEntityId = existing.kind === 'stamp'
     ? (input.entityId !== undefined ? input.entityId.trim() : existing.entityId)
     : ''
+  if (existing.kind === 'stamp') {
+    const entityChanged = input.entityId !== undefined && nextEntityId !== existing.entityId
+    if (nextEntityId && (entityChanged || !nextFolderId) && input.folderId === undefined) {
+      const syncedFolderId = await ensureFolderForEntity(client, nextEntityId)
+      if (syncedFolderId) nextFolderId = syncedFolderId
+    } else if (input.folderId !== undefined && nextFolderId && input.entityId === undefined && !nextEntityId) {
+      const folder = await getFolioSigningAssetFolder(client, nextFolderId)
+      if (folder?.entityId) {
+        nextEntityId = folder.entityId
+      }
+    }
+  }
   const nextOwnerAuthUserId = existing.kind === 'signature'
     ? (input.ownerAuthUserId !== undefined ? input.ownerAuthUserId.trim() : existing.ownerAuthUserId)
     : ''
   const nextRotation = input.defaultRotation !== undefined
     ? normalizeSigningRotation(input.defaultRotation, existing.defaultRotation)
     : existing.defaultRotation
-  const nextDocumentSides = input.documentSides !== undefined
-    ? normalizeSigningDocumentSides(input.documentSides)
-    : existing.documentSides
+  let nextDocumentSides: SigningDocumentSide[]
+  if (input.documentSides !== undefined) {
+    nextDocumentSides = normalizeSigningDocumentSides(input.documentSides, existing.documentSides)
+  } else if (existing.kind === 'stamp' && nextStampType && nextStampType !== 'shipping') {
+    nextDocumentSides = []
+  } else if (existing.kind === 'stamp' && nextStampType === 'shipping' && existing.documentSides.length === 0) {
+    nextDocumentSides = ['pickup', 'delivery']
+  } else {
+    nextDocumentSides = existing.documentSides
+  }
   const nextDefaultLayers = input.defaultLayers !== undefined ? input.defaultLayers : existing.defaultLayers
   const nextIsDefault = input.isDefault !== undefined ? Boolean(input.isDefault) : existing.isDefault
   const nextEnabled = input.enabled !== undefined ? Boolean(input.enabled) : existing.enabled
@@ -494,8 +647,8 @@ export async function updateFolioSigningAsset(
     } else if (existing.kind === 'stamp' && nextEntityId) {
       await client.query(
         `UPDATE folio.signing_assets SET is_default = false, updated_at = now()
-         WHERE kind = 'stamp' AND entity_id = $1 AND id <> $2 AND is_default = true`,
-        [nextEntityId, id],
+         WHERE kind = 'stamp' AND entity_id = $1 AND stamp_type = $2 AND id <> $3 AND is_default = true`,
+        [nextEntityId, nextStampType, id],
       )
     }
   }
@@ -503,20 +656,22 @@ export async function updateFolioSigningAsset(
   const result = await client.query(
     `UPDATE folio.signing_assets
      SET name = $2,
-         folder_id = $3,
-         entity_id = $4,
-         owner_auth_user_id = $5,
-         default_rotation = $6,
-         document_sides = $7::jsonb,
-         default_layers = $8::jsonb,
-         is_default = $9,
-         enabled = $10,
+         stamp_type = $3,
+         folder_id = $4,
+         entity_id = $5,
+         owner_auth_user_id = $6,
+         default_rotation = $7,
+         document_sides = $8::jsonb,
+         default_layers = $9::jsonb,
+         is_default = $10,
+         enabled = $11,
          updated_at = now()
      WHERE id = $1
      RETURNING *`,
     [
       id,
       nextName,
+      nextStampType,
       nextFolderId,
       nextEntityId,
       nextOwnerAuthUserId,
@@ -546,6 +701,7 @@ export async function replaceFolioSigningAssetImage(
   return createFolioSigningAsset(client, {
     assetId: existing.assetId,
     kind: existing.kind,
+    stampType: existing.stampType,
     name: existing.name,
     folderId: existing.folderId,
     entityId: existing.entityId,
@@ -563,6 +719,170 @@ export async function replaceFolioSigningAssetImage(
     cropSourceVersionId: input.cropSourceVersionId ?? null,
     sourceApp: input.sourceApp ?? existing.sourceApp,
   })
+}
+
+export interface SigningAssetAlignmentReport {
+  dryRun: boolean
+  foldersLinked: number
+  assetsUpdated: number
+  details: Array<{
+    assetId: string
+    name: string
+    entityId: string
+    stampType: SigningStampType
+    documentSides: SigningDocumentSide[]
+    folderId: string
+  }>
+}
+
+function normalizeCompanyMatchKey(value: string): string {
+  return value
+    .replace(/\s+/g, '')
+    .replace(/[（(][^）)]*[）)]/g, '')
+    .replace(/有限公司|有限责任公司|股份有限公司|贸易|食品科技|科技/g, '')
+    .toLowerCase()
+}
+
+/**
+ * Lossless, idempotent alignment of existing stamps in `folio.signing_assets` & `folio.signing_asset_folders`:
+ * - Infers `stamp_type` when blank
+ * - Binds `entity_id` to matching active 我方主体 without deleting any stamp (including duplicate names)
+ * - Syncs `folder.entity_id` and `asset.folder_id` while preserving existing folder IDs for Seal/Feishu
+ * - Sets `document_sides = []` for non-shipping stamps and `['pickup','delivery']` for shipping stamps with empty sides
+ */
+export async function alignFolioSigningAssetsToEntities(
+  client: Queryable,
+  options: { dryRun?: boolean } = {},
+): Promise<SigningAssetAlignmentReport> {
+  const dryRun = Boolean(options.dryRun)
+  const report: SigningAssetAlignmentReport = {
+    dryRun,
+    foldersLinked: 0,
+    assetsUpdated: 0,
+    details: [],
+  }
+
+  const entitiesRes = await client.query<{ id: string; fields: Record<string, unknown> }>(
+    `SELECT id, fields FROM folio.records WHERE kind = 'entities' AND availability <> 'archived'`,
+  )
+  const ownEntities = entitiesRes.rows
+    .filter((row) => {
+      const usage = row.fields?.['主体用途']
+      return Array.isArray(usage) && usage.includes('我方主体')
+    })
+    .map((row) => {
+      const shortName = typeof row.fields?.['简称'] === 'string' ? row.fields['简称'].trim() : ''
+      const fullName = typeof row.fields?.['全名'] === 'string' ? row.fields['全名'].trim() : ''
+      const tokens = [...new Set([shortName, fullName, normalizeCompanyMatchKey(shortName), normalizeCompanyMatchKey(fullName)].filter((t) => t.length >= 2))]
+      return { id: String(row.id), shortName, fullName, tokens }
+    })
+
+  const matchEntityByText = (text: string): string => {
+    const raw = text.trim()
+    if (!raw) return ''
+    const rawLower = raw.toLowerCase()
+    const rawKey = normalizeCompanyMatchKey(raw)
+    let best: { id: string; score: number } | null = null
+    for (const entity of ownEntities) {
+      for (const token of entity.tokens) {
+        const tokenLower = token.toLowerCase()
+        if (rawLower === tokenLower || (rawKey && rawKey === tokenLower)) {
+          const score = 1000 + token.length
+          if (!best || score > best.score) best = { id: entity.id, score }
+        } else if (rawLower.startsWith(tokenLower) || rawLower.includes(tokenLower)) {
+          const score = 100 + token.length
+          if (!best || score > best.score) best = { id: entity.id, score }
+        } else if (rawKey && rawKey.length >= 2 && tokenLower.includes(rawKey)) {
+          const score = 50 + rawKey.length
+          if (!best || score > best.score) best = { id: entity.id, score }
+        }
+      }
+    }
+    return best?.id ?? ''
+  }
+
+  const folders = await listFolioSigningAssetFolders(client)
+  const folderById = new Map(folders.map((f) => [f.id, f]))
+  for (const folder of folders) {
+    if (!folder.entityId) {
+      const matched = matchEntityByText(folder.name)
+      if (matched) {
+        if (!dryRun) {
+          await client.query(
+            `UPDATE folio.signing_asset_folders SET entity_id = $2, updated_at = now() WHERE id = $1`,
+            [folder.id, matched],
+          )
+        }
+        folder.entityId = matched
+        report.foldersLinked++
+      }
+    }
+  }
+
+  const stamps = await listFolioSigningAssets(client, { kind: 'stamp', includeImageData: false })
+  for (const stamp of stamps) {
+    const nextStampType: SigningStampType = stamp.stampType || inferSigningStampType(stamp.name)
+    let nextEntityId = stamp.entityId
+    if (!nextEntityId && stamp.folderId) {
+      const folder = folderById.get(stamp.folderId)
+      if (folder?.entityId) nextEntityId = folder.entityId
+      else if (folder?.name) nextEntityId = matchEntityByText(folder.name)
+    }
+    if (!nextEntityId) {
+      nextEntityId = matchEntityByText(stamp.name)
+    }
+
+    let nextFolderId = stamp.folderId
+    if (!nextFolderId && nextEntityId && !dryRun) {
+      nextFolderId = await ensureFolderForEntity(client, nextEntityId)
+    }
+    if (nextFolderId && nextEntityId) {
+      const folder = folderById.get(nextFolderId)
+      if (folder && !folder.entityId) {
+        if (!dryRun) {
+          await client.query(
+            `UPDATE folio.signing_asset_folders SET entity_id = $2, updated_at = now() WHERE id = $1`,
+            [folder.id, nextEntityId],
+          )
+        }
+        folder.entityId = nextEntityId
+        report.foldersLinked++
+      }
+    }
+
+    const nextDocumentSides: SigningDocumentSide[] =
+      nextStampType === 'shipping'
+        ? (stamp.documentSides.length > 0 ? stamp.documentSides : ['pickup', 'delivery'])
+        : []
+
+    const changed =
+      nextStampType !== stamp.stampType ||
+      nextEntityId !== stamp.entityId ||
+      nextFolderId !== stamp.folderId ||
+      JSON.stringify(nextDocumentSides) !== JSON.stringify(stamp.documentSides)
+
+    if (changed) {
+      if (!dryRun) {
+        await client.query(
+          `UPDATE folio.signing_assets
+           SET stamp_type = $2, entity_id = $3, folder_id = $4, document_sides = $5::jsonb, updated_at = now()
+           WHERE id = $1`,
+          [stamp.id, nextStampType, nextEntityId, nextFolderId, JSON.stringify(nextDocumentSides)],
+        )
+      }
+      report.assetsUpdated++
+      report.details.push({
+        assetId: stamp.id,
+        name: stamp.name,
+        entityId: nextEntityId,
+        stampType: nextStampType,
+        documentSides: nextDocumentSides,
+        folderId: nextFolderId,
+      })
+    }
+  }
+
+  return report
 }
 
 export async function deleteFolioSigningAsset(

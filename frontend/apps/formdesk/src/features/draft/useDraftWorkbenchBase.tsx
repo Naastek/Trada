@@ -5,6 +5,7 @@ import { useEffect,useMemo,useRef,useState,type ReactNode } from "react"
 import { resolveDocument } from "../../../shared/documentResolver"
 import { applyCustomerServiceCompanyDefaults,calculateArrivalDate,createEmptyLineItem,DEFAULT_ARRIVAL_OFFSET_DAYS,receiverFields,syncReceiverFields,draftRequiresContract,findReceiverWarehouseMatch,getDraftAttentionMissingFields,getDraftExportMissingFields,readArrivalOffsetDays,syncDraftFromLineItems,syncReceiverWarehouseFromMasterData } from "../../../shared/draftModel"
 import { getProductFormalName,getProductInternalName } from "../../../shared/productDisplay"
+import { isFormDeskShippingStamp } from "../../../shared/signingLayers"
 import type { BootstrapPayload,ContractRecord,DraftFormValues,DraftLineItem,ResolvedDocumentDraft,SignatureLayerState } from "../../../shared/types"
 import { requestErrorMessage,requestJson } from "../../api/client"
 import { type PreviewEditableField,type PreviewFieldOption,type PreviewFieldValues } from "../../components/DocumentPreview"
@@ -251,7 +252,7 @@ export function useDraftWorkbenchBase({
     () =>
       bootstrap.signingPresets.filter(
         (preset) =>
-          preset.kind === 'stamp' &&
+          isFormDeskShippingStamp(preset) &&
           preset.serviceCompanyId === signingTargetServiceCompanyId,
       ),
     [bootstrap.signingPresets, signingTargetServiceCompanyId],

@@ -120,23 +120,39 @@ function applySideServiceStamp(
   ]
 }
 
+export function isFormDeskShippingStamp(preset: SigningPresetRecord): boolean {
+  if (preset.kind !== 'stamp') return false
+  if (!preset.serviceCompanyId?.trim()) return false
+  if (preset.stampType) return preset.stampType === 'shipping'
+  return !/公章|合同|财务|发票/.test(preset.name)
+}
+
+function pickServiceCompanyStampPreset(
+  presets: SigningPresetRecord[],
+  serviceCompanyId: string | undefined,
+): SigningPresetRecord | null {
+  if (!serviceCompanyId) return null
+  const candidates = presets.filter(
+    (record) =>
+      isFormDeskShippingStamp(record) &&
+      record.serviceCompanyId === serviceCompanyId,
+  )
+  return candidates.find((record) => record.isDefault) ?? candidates[0] ?? null
+}
+
 export function applyServiceCompanyStampLayers(
   bootstrap: BootstrapPayload,
   draft: Pick<DraftFormValues, 'serviceCompanyId' | 'pickupServiceCompanyId' | 'deliveryServiceCompanyId' | 'pickupStampEnabled' | 'deliveryStampEnabled'>,
   signatureLayers: SignatureLayerState = createEmptySignatureLayers(),
 ): SignatureLayerState {
-  const pickupPreset =
-    bootstrap.signingPresets.find(
-      (record) =>
-        record.kind === 'stamp' &&
-        record.serviceCompanyId === (draft.pickupServiceCompanyId || draft.serviceCompanyId),
-    ) ?? null
-  const deliveryPreset =
-    bootstrap.signingPresets.find(
-      (record) =>
-        record.kind === 'stamp' &&
-        record.serviceCompanyId === (draft.deliveryServiceCompanyId || draft.serviceCompanyId),
-    ) ?? null
+  const pickupPreset = pickServiceCompanyStampPreset(
+    bootstrap.signingPresets,
+    draft.pickupServiceCompanyId || draft.serviceCompanyId,
+  )
+  const deliveryPreset = pickServiceCompanyStampPreset(
+    bootstrap.signingPresets,
+    draft.deliveryServiceCompanyId || draft.serviceCompanyId,
+  )
   const next: SignatureLayerState = {
     pickup: applySideServiceStamp(signatureLayers.pickup ?? [], pickupPreset, 'pickup', draft.pickupStampEnabled !== false),
     delivery: applySideServiceStamp(signatureLayers.delivery ?? [], deliveryPreset, 'delivery', draft.deliveryStampEnabled !== false),
@@ -156,12 +172,21 @@ function applySideUserSignature(
   userId: string,
 ): SignatureLayer[] {
   const expectedLayerId = side === 'pickup' && preset ? userSignatureLayerId(side, userId) : ''
-  const preservedLayers = layers.filter((layer) => {
+  const preservedLayers = layers.flatMap((layer) => {
     if (!isUserSignatureLayer(layer)) {
-      return true
+      return [layer]
     }
 
-    return layer.id === expectedLayerId
+    if (layer.id !== expectedLayerId || !preset) {
+      return []
+    }
+
+    return [{
+      ...layer,
+      presetId: preset.id,
+      name: preset.name,
+      imageUrl: preset.imageData,
+    }]
   })
 
   if (side !== 'pickup' || !preset || preservedLayers.some((layer) => layer.id === expectedLayerId)) {

@@ -36,7 +36,7 @@ import { FolioGroupComboBox } from './FolioGroupComboBox'
 import { FolioHistory } from './FolioHistory'
 import { FolioHistoryPage } from './FolioHistoryPage'
 import { FolioTasksPage } from './FolioTasksPage'
-import { FolioSigningAssetsWorkspace } from '../../../integrations/folioCatalog'
+import { EntityStampsPanel, FolioSigningAssetsWorkspace, isOwnEntityRecord } from '../../../integrations/folioCatalog'
 import { EntityContacts } from './EntityContacts'
 import { canonicalFolioStatus, catalogColumnField, folioRecordStatus, folioTableColumns, matchesSearchQuery, matchesStatusScope, nextFolioSort, sortFolioRows, sameFillValue, usesDerivedNetWeight, type FolioSort, type FolioStatusScope } from './folioTable'
 
@@ -1005,6 +1005,7 @@ export default function App() {
   }
   const showHistory = Boolean(selected) && hasCapability('history.view')
   const showContacts = selected?.kind === 'entities' && hasCapability('contacts.view')
+  const showStamps = isOwnEntityRecord(selected)
   const editor = editingRow || !catalog || (!selected && Object.keys(draft).length === 0) ? null : <Modal className={selected ? "folio-editor folio-editor--detail" : creatingEntity ? "folio-editor folio-editor--entity-create" : "folio-editor"} open title={selected ? `${canEditMasterData ? '编辑' : '查看'}${editorLabel}` : `新建${editorLabel}`} onClose={() => void abandon()}>
     {selected ? <p className="folio-editor__identity">
       <span>编号：<span>{selected.code?.trim() || '待编号'}</span></span>
@@ -1015,6 +1016,7 @@ export default function App() {
       <TabList className="folio-detail-tabs" aria-label="资料详情" hidden={!selected}>
         <Tab id="details">资料详情</Tab>
         {showContacts ? <Tab id="contacts">联系人</Tab> : null}
+        {showStamps ? <Tab id="stamps">印章</Tab> : null}
         {showHistory ? <Tab id="history">变更历史</Tab> : null}
       </TabList>
       <TabPanel id="details" className="folio-detail-panel" shouldForceMount>
@@ -1034,6 +1036,9 @@ export default function App() {
       </TabPanel>
       {selected && showContacts ? <TabPanel id="contacts" className="folio-detail-panel" shouldForceMount>
         <EntityContacts key={selected.id} entity={selected} initialContactId={legacyContactId} actor={boot.actor} onDirtyChange={setContactsDirty} onBusyChange={setContactBusy} onSaved={() => toast('联系人已保存', 'success')} />
+      </TabPanel> : null}
+      {selected && showStamps ? <TabPanel id="stamps" className="folio-detail-panel" shouldForceMount>
+        <EntityStampsPanel key={selected.id} entity={selected} onSaved={(msg) => toast(msg, 'success')} />
       </TabPanel> : null}
       {selected && showHistory ? <TabPanel id="history" className="folio-detail-panel" shouldForceMount>
         <FolioHistory key={`${selected.id}:${selected.version}`} active={detailTab === 'history'} record={selected}

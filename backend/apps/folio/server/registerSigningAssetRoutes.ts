@@ -13,6 +13,7 @@ import {
   type FolioSigningAsset,
   type SigningDefaultLayers,
   type SigningDocumentSide,
+  type SigningStampType,
 } from '@trada/core-db'
 import { requireActor, type AuthenticatedRequest } from './auth.js'
 import type { FolioAccountDirectoryEntry } from './createCoreApp.js'
@@ -27,6 +28,7 @@ function toPublicSigningAsset(asset: FolioSigningAsset) {
     id: asset.id,
     assetId: asset.assetId,
     kind: asset.kind,
+    stampType: asset.stampType,
     name: asset.name,
     folderId: asset.folderId,
     entityId: asset.entityId,
@@ -233,13 +235,14 @@ export function registerSigningAssetRoutes(
 
       const asset = await createFolioSigningAsset(repository.pool, {
         kind,
+        stampType: typeof request.body?.stampType === 'string' ? (request.body.stampType as SigningStampType) : undefined,
         name,
         folderId: typeof request.body?.folderId === 'string' ? request.body.folderId : '',
         entityId: typeof request.body?.entityId === 'string' ? request.body.entityId : '',
         ownerAuthUserId,
         imageData,
         defaultRotation: request.body?.defaultRotation,
-        documentSides: request.body?.documentSides as SigningDocumentSide[] | undefined,
+        documentSides: Array.isArray(request.body?.documentSides) ? (request.body.documentSides as SigningDocumentSide[]) : undefined,
         defaultLayers: (request.body?.defaultLayers ?? null) as SigningDefaultLayers | null,
         isDefault: Boolean(request.body?.isDefault),
         sourceApp: typeof request.body?.sourceApp === 'string' ? request.body.sourceApp : 'folio',
@@ -259,6 +262,7 @@ export function registerSigningAssetRoutes(
       await assertCanManageAsset(actor, existing)
 
       const updated = await updateFolioSigningAsset(repository.pool, id, {
+        stampType: typeof request.body?.stampType === 'string' ? (request.body.stampType as SigningStampType) : undefined,
         name: typeof request.body?.name === 'string' ? request.body.name : undefined,
         folderId: typeof request.body?.folderId === 'string' ? request.body.folderId : undefined,
         entityId: typeof request.body?.entityId === 'string' ? request.body.entityId : undefined,
