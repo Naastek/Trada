@@ -15,11 +15,14 @@ const repoRoot = path.resolve(packageRoot, '../..')
 const allowedConsumerManifests = new Set([
   'backend/apps/formdesk/package.json',
   'frontend/apps/formdesk/package.json',
+  'packages/logistics-pdf-renderer/package.json',
 ])
 const allowedConsumerSourceRoots = [
   'backend/apps/formdesk/',
   'frontend/apps/formdesk/',
+  'frontend/integrations/logisticsDocumentPreview/',
   'packages/formdesk-domain/',
+  'packages/logistics-pdf-renderer/',
 ]
 // Guard declarations contain the package name as policy data, not runtime imports.
 const governanceEvidenceFiles = new Set([

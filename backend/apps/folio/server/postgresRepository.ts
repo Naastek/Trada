@@ -7,6 +7,7 @@ import {
   createFolioContract,
   DOCUMENT_NATURE_TO_LABEL,
   ensureCoreSchema,
+  getContractFulfillmentProgress,
   getFolioContract,
   isAutoNumberKind,
   LABEL_TO_CONTRACT_KIND,
@@ -15,9 +16,12 @@ import {
   nextFolioCode,
   syncSequencesToMax,
   updateFolioContract,
+  upsertFolioContractProductQuotas,
   upsertFolioFile,
   type FolioContract,
+  type FolioContractProductQuotaInput,
   type FolioCurrency,
+  type PactaContractFulfillmentProgress,
 } from '@trada/core-db'
 import {
   catalogFor,
@@ -308,6 +312,39 @@ export class PostgresFolioRepository {
       availability: row.availability === 'archived' ? 'archived' : 'available',
       readonlyFields: [],
     }
+  }
+
+  async getContractFulfillment(contractId: string): Promise<PactaContractFulfillmentProgress> {
+    const progress = await getContractFulfillmentProgress(this.pool, contractId)
+    if (!progress) throw new HttpError(404, '合同不存在')
+    return progress
+  }
+
+  async updateContractQuotas(
+    contractId: string,
+    quotas: FolioContractProductQuotaInput[],
+    actor: { actorAuthUserId: string; actorDisplayName?: string | null },
+  ): Promise<PactaContractFulfillmentProgress> {
+    return this.withTx(async (client) => {
+      try {
+        await upsertFolioContractProductQuotas(client, contractId, quotas, { replace: false })
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : '更新合同产品额度失败'
+        if (msg.includes('不存在')) throw new HttpError(404, msg)
+        throw new HttpError(400, msg)
+      }
+      await this.writeAuditLog(client, {
+        actorAuthUserId: actor.actorAuthUserId,
+        actorDisplayName: actor.actorDisplayName ?? null,
+        action: 'contract.quotas_updated',
+        targetType: 'contracts',
+        targetId: contractId,
+        details: { productCount: quotas.length },
+      })
+      const progress = await getContractFulfillmentProgress(client, contractId)
+      if (!progress) throw new HttpError(404, '合同不存在')
+      return progress
+    })
   }
 
   async createRecord(input: CreateRecordInput): Promise<FolioRecord> {

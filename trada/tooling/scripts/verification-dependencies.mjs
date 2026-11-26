@@ -111,12 +111,12 @@ function resolveDependency(packages, fromPath, dependencyName) {
     if (Object.hasOwn(packages, candidate)) {
       const entry = packages[candidate]
       if (!isRecord(entry)) throw new Error(`invalid-package-entry:${candidate}`)
-      if (!entry.link) return candidate
+      if (!entry.link) return [candidate]
       const target = normalizePackagePath(entry.resolved)
       if (!target || !Object.hasOwn(packages, target)) {
         throw new Error(`invalid-workspace-link:${candidate}`)
       }
-      return target
+      return [candidate, target]
     }
     if (!directory) break
     directory = posix.dirname(directory)
@@ -137,7 +137,7 @@ function reachesChangedPackage(packages, startPath, changedPaths) {
     const entry = packages[current]
     for (const { name, optional } of dependencyEdges(entry, current)) {
       try {
-        queue.push(resolveDependency(packages, current, name))
+        queue.push(...resolveDependency(packages, current, name))
       } catch (error) {
         if (optional && error instanceof Error && error.message.startsWith('unresolved-dependency:')) continue
         throw error

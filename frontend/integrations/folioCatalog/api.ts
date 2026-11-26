@@ -38,6 +38,114 @@ export type HistoryChange = {
 }
 export type RecordHistory = { changes?: HistoryChange[]; revisions: RecordRevision[]; nextCursor?: string }
 
+export type QuotaDeductionBasis = 'auto_direction' | 'outbound' | 'received'
+
+export type ContractProductProgress = {
+  quotaId: string
+  productId: string
+  productCode: string | null
+  productName: string
+  productSpec: string
+  packageUnit: string | null
+  unitWeightKg: number | null
+  agreedQuantity: number | null
+  agreedUnit: string | null
+  agreedQtyTon: number | null
+  isFrameworkUnlimited: boolean
+  quotaDeductionBasis: QuotaDeductionBasis
+  orderedPendingPickupBoxQty: number
+  orderedPendingPickupTon: number
+  pickedUpInTransitBoxQty: number
+  pickedUpInTransitTon: number
+  inTransitPendingBoxQty: number
+  inTransitPendingTon: number
+  actualPickedUpBoxQty: number
+  actualPickedUpTon: number
+  receivedBoxQty: number
+  receivedTon: number
+  closedVarianceBoxQty: number
+  closedVarianceTon: number
+  remainingAvailableQty: number | null
+  remainingAvailableTon: number | null
+}
+
+export type ContractFulfillmentOrderItem = {
+  allocationId: string
+  fulfillmentLineId: string
+  dispatchBatchId: string
+  batchCode: string
+  sourceKind: 'pacta_native' | 'formdesk_sync' | 'historical_import'
+  businessType: 'normal_trade' | 'stockpile' | 'transfer' | 'sample'
+  fulfillmentStatus: 'draft' | 'ordered' | 'dispatched' | 'partially_received' | 'received' | 'cancelled'
+  attributionStatus: 'matched' | 'pending_attribution' | 'uncontracted_confirmed' | 'cancelled'
+  pickupStatus: 'pending_pickup' | 'picked_up' | 'cancelled'
+  receiptStatus: 'pending_receipt' | 'received' | 'received_with_variance'
+  contractDirection: 'purchase' | 'sale'
+  allocationMode: 'single' | 'cross_contract_split'
+  splitSequence: number
+  allocationStatus: 'confirmed' | 'pending_confirm' | 'cancelled'
+  productId: string
+  productCode: string | null
+  productName: string
+  productSpec: string
+  packageUnit: string
+  unitWeightKg: number | null
+  customerGroupName: string | null
+  counterpartyName: string | null
+  receivingCompanyName: string | null
+  shipFromWarehouseName: string | null
+  shipFromWarehouseKind: 'xsy_port_warehouse' | 'supplier_factory' | 'external_other'
+  shipToLocationName: string | null
+  destinationCity: string | null
+  vehicleGroupCode: string | null
+  vehicleNumber: string | null
+  orderDate: string | null
+  pickupDate: string | null
+  shippingDate: string | null
+  arrivalDate: string | null
+  actualReceivedDate: string | null
+  allocatedOrderedBoxQty: number
+  allocatedOrderedQtyTon: number | null
+  allocatedPickupBoxQty: number | null
+  allocatedPickupQtyTon: number | null
+  allocatedReceivedBoxQty: number | null
+  allocatedReceivedQtyTon: number | null
+  varianceBoxQty: number | null
+  varianceReason: string | null
+  varianceDisposition: 'keep_open' | 'close_as_fulfilled'
+  documentCount: number
+  notes: string | null
+}
+
+export type ContractFulfillmentProgress = {
+  contractId: string
+  code: string
+  title: string
+  originalContractNumber: string | null
+  contractKind: string
+  documentNature: string
+  status: string
+  customerGroupId: string | null
+  parentContractId: string | null
+  effectiveDate: string | null
+  expiryDate: string | null
+  productProgress: ContractProductProgress[]
+  orders: ContractFulfillmentOrderItem[]
+  summary: {
+    totalOrderLines: number
+    pendingPickupLines: number
+    pickedUpInTransitLines: number
+    receivedLines: number
+  }
+}
+
+export type ContractProductQuotaPatch = {
+  productId: string
+  agreedQuantity: number | null
+  agreedUnit?: string | null
+  quotaDeductionBasis?: QuotaDeductionBasis
+}
+
 export class ApiError extends Error { constructor(message: string, readonly status: number) { super(message) } }
 export const FOLIO_SESSION_EXPIRED_EVENT = 'folio:session-expired'
 const root = TRADA_API_BASE_PATHS.folio.replace(/\/$/, '')
@@ -103,6 +211,12 @@ export const folioApi = {
   assignCode: (kind: string, id: string, version: number) => request<{ record: FolioRecord }>(`/records/${encodeURIComponent(kind)}/${encodeURIComponent(id)}/assign-code`, { method: 'POST', body: JSON.stringify({ version }) }),
   update: (kind: string, id: string, fields: Record<string, unknown>, version: number, confirmDeactivate = false) => request<{ record: FolioRecord; projection?: { status: string; errors: number; conflicts: number } }>(`/records/${encodeURIComponent(kind)}/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify({ fields, version, ...(confirmDeactivate ? { confirmDeactivate: true } : {}) }) }),
   record: (kind: string, id: string) => request<{ record: FolioRecord }>(`/records/${encodeURIComponent(kind)}/${encodeURIComponent(id)}`),
+  contractFulfillment: (id: string) => request<{ fulfillment: ContractFulfillmentProgress }>(`/contracts/${encodeURIComponent(id)}/fulfillment`),
+  updateContractQuotas: (id: string, quotas: ContractProductQuotaPatch[]) =>
+    request<{ fulfillment: ContractFulfillmentProgress }>(`/contracts/${encodeURIComponent(id)}/quotas`, {
+      method: 'PUT',
+      body: JSON.stringify({ quotas }),
+    }),
   impact: (kind: string, id: string) => request<{ references: Array<{ id: string; kind: string; code: string | null; label: string }> }>(`/records/${encodeURIComponent(kind)}/${encodeURIComponent(id)}/impact`),
   sync: () => request<SyncState>('/sync'),
   projection: () => request<ProjectionStatus>('/projection'),

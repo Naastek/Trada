@@ -40,6 +40,10 @@
     "./formdeskConsolidation": {
       "types": "./dist/formdeskConsolidation.d.ts",
       "default": "./dist/formdeskConsolidation.js"
+    },
+    "./pacta": {
+      "types": "./dist/pacta.d.ts",
+      "default": "./dist/pacta.js"
     }
   },
   "files": [

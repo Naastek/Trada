@@ -140,6 +140,24 @@ test('follows npm workspace links before traversing their dependencies', () => {
   ])
 })
 
+test('assigns newly added workspace link entries to their consuming workspaces', () => {
+  const base = {
+    'frontend/apps/stoka': packageEntry(),
+  }
+  const head = {
+    'frontend/apps/stoka': packageEntry({ '@trada/chart': 'file:../../../packages/chart' }),
+    'node_modules/@trada/chart': { resolved: 'packages/chart', link: true },
+    'packages/chart': packageEntry(),
+  }
+  const result = analyze(base, head)
+
+  assert.equal(result.safe, true)
+  assert.deepEqual(result.files, [
+    'frontend/apps/stoka/package.json',
+    'packages/chart/package.json',
+  ])
+})
+
 test('matches the real hoisted ECharts shape including nested tslib', () => {
   const base = {
     'frontend/apps/stoka': packageEntry(),

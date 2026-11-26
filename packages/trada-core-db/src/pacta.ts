@@ -1,0 +1,2359 @@
+import { randomUUID } from 'node:crypto'
+import type { QueryResultRow } from 'pg'
+import {
+  extractProductPackageUnitFromFields,
+  extractProductUnitWeightKgFromFields,
+  isTonUnit,
+  listPriceFreeFolioContracts,
+  toDateOnly,
+  type FolioContractKind,
+  type FolioContractStatus,
+  type FolioDocumentNature,
+  type PriceFreeFolioContract,
+  type QuotaDeductionBasis,
+} from './contracts.js'
+import {
+  extractFolioProductSpecification,
+  folioEntityShortName,
+  folioGroupName,
+  folioLocationName,
+  folioProductName,
+} from './folioFields.js'
+import { ensurePactaCoreSchema, nextPactaCode, type Queryable } from './sequences.js'
+
+export type PactaSourceKind = 'pacta_native' | 'formdesk_sync' | 'historical_import'
+export type PactaBusinessType = 'normal_trade' | 'stockpile' | 'transfer' | 'sample'
+export type PactaAttributionStatus = 'matched' | 'pending_attribution' | 'uncontracted_confirmed' | 'cancelled'
+export type PactaFulfillmentStatus = 'draft' | 'ordered' | 'dispatched' | 'partially_received' | 'received' | 'cancelled'
+export type PactaShipFromWarehouseKind = 'xsy_port_warehouse' | 'supplier_factory' | 'external_other'
+export type PactaPickupStatus = 'pending_pickup' | 'picked_up' | 'cancelled'
+export type PactaReceiptStatus = 'pending_receipt' | 'received' | 'received_with_variance'
+export type PactaAllocationMode = 'single' | 'cross_contract_split'
+export type PactaVarianceDisposition = 'keep_open' | 'close_as_fulfilled'
+export type PactaAllocationStatus = 'confirmed' | 'pending_confirm' | 'cancelled'
+export type PactaContractDirection = 'purchase' | 'sale'
+
+export interface PactaContractProductProgress {
+  quotaId: string
+  productId: string
+  productCode: string | null
+  productName: string
+  productSpec: string
+  packageUnit: string | null
+  unitWeightKg: number | null
+  agreedQuantity: number | null
+  agreedUnit: string | null
+  agreedQtyTon: number | null
+  isFrameworkUnlimited: boolean
+  quotaDeductionBasis: QuotaDeductionBasis
+  /** Orders entered in Pacta not yet picked up / dispatched. */
+  orderedPendingPickupBoxQty: number
+  orderedPendingPickupTon: number
+  /** Picked up / dispatched lines still in transit awaiting customer receipt. */
+  pickedUpInTransitBoxQty: number
+  pickedUpInTransitTon: number
+  /** Total pending commitment = orderedPendingPickup + pickedUpInTransit. */
+  inTransitPendingBoxQty: number
+  inTransitPendingTon: number
+  /** Cumulative actually picked up goods (both in-transit and already received). */
+  actualPickedUpBoxQty: number
+  actualPickedUpTon: number
+  /** Cumulative settled/received quantity under the contract's deduction basis. */
+  receivedBoxQty: number
+  receivedTon: number
+  /** Variance closed as fulfilled (no re-shipment). */
+  closedVarianceBoxQty: number
+  closedVarianceTon: number
+  /** Remaining available quota in the contract's agreed unit (null for unlimited framework). Negative means over-dispatched. */
+  remainingAvailableQty: number | null
+  remainingAvailableTon: number | null
+}
+
+/**
+ * Price-free, PII-free order & pickup line detail exposed to Folio and Pacta contract trees.
+ * Explicitly excludes unitPrice, taxRate, totalAmount, profit, receiverPhone, receiverAddress, and driverIdCard.
+ */
+export interface PactaContractFulfillmentOrderItem {
+  allocationId: string
+  fulfillmentLineId: string
+  dispatchBatchId: string
+  batchCode: string
+  sourceKind: PactaSourceKind
+  businessType: PactaBusinessType
+  fulfillmentStatus: PactaFulfillmentStatus
+  attributionStatus: PactaAttributionStatus
+  pickupStatus: PactaPickupStatus
+  receiptStatus: PactaReceiptStatus
+  contractDirection: PactaContractDirection
+  allocationMode: PactaAllocationMode
+  splitSequence: number
+  allocationStatus: PactaAllocationStatus
+  productId: string
+  productCode: string | null
+  productName: string
+  productSpec: string
+  packageUnit: string
+  unitWeightKg: number | null
+  customerGroupName: string | null
+  counterpartyName: string | null
+  receivingCompanyName: string | null
+  shipFromWarehouseName: string | null
+  shipFromWarehouseKind: PactaShipFromWarehouseKind
+  shipToLocationName: string | null
+  destinationCity: string | null
+  vehicleGroupCode: string | null
+  vehicleNumber: string | null
+  orderDate: string | null
+  pickupDate: string | null
+  shippingDate: string | null
+  arrivalDate: string | null
+  actualReceivedDate: string | null
+  allocatedOrderedBoxQty: number
+  allocatedOrderedQtyTon: number | null
+  allocatedPickupBoxQty: number | null
+  allocatedPickupQtyTon: number | null
+  allocatedReceivedBoxQty: number | null
+  allocatedReceivedQtyTon: number | null
+  varianceBoxQty: number | null
+  varianceReason: string | null
+  varianceDisposition: PactaVarianceDisposition
+  documentCount: number
+  notes: string | null
+}
+
+export interface PactaContractFulfillmentProgress {
+  contractId: string
+  code: string
+  title: string
+  originalContractNumber: string | null
+  contractKind: FolioContractKind
+  documentNature: FolioDocumentNature
+  status: FolioContractStatus
+  customerGroupId: string | null
+  parentContractId: string | null
+  effectiveDate: string | null
+  expiryDate: string | null
+  productProgress: PactaContractProductProgress[]
+  orders: PactaContractFulfillmentOrderItem[]
+  summary: {
+    totalOrderLines: number
+    pendingPickupLines: number
+    pickedUpInTransitLines: number
+    receivedLines: number
+  }
+}
+
+export interface PactaOrderAllocationInput {
+  contractDirection: PactaContractDirection
+  folioContractId: string
+  allocatedOrderedBoxQty: number
+  allocationMode?: PactaAllocationMode
+  splitSequence?: number
+  allocationStatus?: PactaAllocationStatus
+}
+
+export interface PactaOrderLineInput {
+  id?: string
+  productId: string
+  packageUnit?: string
+  unitWeightKg?: number | null
+  orderedBoxQty: number
+  orderedQtyTon?: number | null
+  batchText?: string | null
+  pickupNotes?: string | null
+  deliveryNotes?: string | null
+  allocations?: PactaOrderAllocationInput[]
+}
+
+export interface CreatePactaOrderBatchInput {
+  sourceKind?: PactaSourceKind
+  businessType?: PactaBusinessType
+  attributionStatus?: PactaAttributionStatus
+  attributionReason?: string | null
+  customerGroupId?: string | null
+  customerEntityId?: string | null
+  receivingCompanyName?: string | null
+  upstreamEntityId?: string | null
+  pickupServiceEntityId?: string | null
+  deliveryServiceEntityId?: string | null
+  shipFromWarehouseId?: string | null
+  shipFromWarehouseKind?: PactaShipFromWarehouseKind
+  shipFromWarehouseRaw?: string | null
+  shipToLocationId?: string | null
+  shipToWarehouseRaw?: string | null
+  destinationCity?: string | null
+  receiverName?: string | null
+  receiverPhone?: string | null
+  receiverAddress?: string | null
+  customerReceivingTime?: string | null
+  orderDate?: string | null
+  arrivalDate?: string | null
+  rawUpstreamContractNumber?: string | null
+  rawDownstreamContractNumber?: string | null
+  notes?: string | null
+  actorAuthUserId?: string | null
+  lines: PactaOrderLineInput[]
+}
+
+export interface PactaVehicleGroupInput {
+  id?: string
+  vehicleKey?: string | null
+  vehicleNumber?: string | null
+  vehicleType?: string | null
+  driverName?: string | null
+  driverPhone?: string | null
+  driverIdCard?: string | null
+  externalSharedTonnage?: number | null
+  externalTonnageNote?: string | null
+}
+
+export interface AssignPactaDispatchInput {
+  fillDate?: string | null
+  pickupDate?: string | null
+  shippingDate?: string | null
+  arrivalDate?: string | null
+  shipFromWarehouseId?: string | null
+  shipFromWarehouseKind?: PactaShipFromWarehouseKind
+  shipFromWarehouseRaw?: string | null
+  shipToLocationId?: string | null
+  shipToWarehouseRaw?: string | null
+  destinationCity?: string | null
+  receiverName?: string | null
+  receiverPhone?: string | null
+  receiverAddress?: string | null
+  customerReceivingTime?: string | null
+  actorAuthUserId?: string | null
+  vehicles: Array<
+    PactaVehicleGroupInput & {
+      lineUpdates: Array<{
+        fulfillmentLineId: string
+        pickupBoxQty?: number | null
+        pickupQtyTon?: number | null
+        batchText?: string | null
+        pickupNotes?: string | null
+        deliveryNotes?: string | null
+      }>
+    }
+  >
+  documents?: Array<{
+    side: 'pickup' | 'delivery'
+    vehicleKey?: string | null
+    exportId?: string | null
+    fileName: string
+    sha256?: string | null
+    storageKey?: string | null
+    snapshotJson?: Record<string, unknown>
+  }>
+}
+
+export interface RecordPactaReceiptInput {
+  receivedBoxQty: number
+  receivedQtyTon?: number | null
+  actualReceivedDate?: string | null
+  varianceReason?: string | null
+  varianceDisposition?: PactaVarianceDisposition
+  /** Optional explicit per-allocation received box quantities; if omitted, FIFO by split_sequence is used. */
+  allocationReceivedOverrides?: Array<{
+    allocationId: string
+    receivedBoxQty: number
+    varianceDisposition?: PactaVarianceDisposition
+  }>
+  actorAuthUserId?: string | null
+}
+
+export interface CrossContractSplitPreview {
+  primaryContractId: string
+  requestedBoxQty: number
+  primaryAvailableBoxQty: number | null
+  needsSplit: boolean
+  allocations: Array<{
+    folioContractId: string | null
+    contractCode: string | null
+    originalContractNumber: string | null
+    allocatedBoxQty: number
+    allocatedTon: number | null
+    allocationMode: PactaAllocationMode
+    splitSequence: number
+    allocationStatus: PactaAllocationStatus
+  }>
+  overflowPendingBoxQty: number
+}
+
+export interface FormDeskExportSyncLineInput {
+  vehicleKey?: string | null
+  vehicleNumber?: string | null
+  vehicleType?: string | null
+  driverName?: string | null
+  driverPhone?: string | null
+  driverIdCard?: string | null
+  productId: string
+  packageUnit?: string | null
+  unitWeightKg?: number | null
+  orderedBoxQty: number
+  orderedQtyTon?: number | null
+  pickupBoxQty?: number | null
+  pickupQtyTon?: number | null
+  batchText?: string | null
+  pickupNotes?: string | null
+  deliveryNotes?: string | null
+}
+
+export interface FormDeskExportSyncPayload {
+  sessionId: string
+  exportId: string
+  side: 'pickup' | 'delivery'
+  fileName: string
+  sha256?: string | null
+  storageKey?: string | null
+  snapshotJson?: Record<string, unknown>
+  businessType?: PactaBusinessType
+  customerGroupId?: string | null
+  customerEntityId?: string | null
+  receivingCompanyName?: string | null
+  upstreamEntityId?: string | null
+  pickupServiceEntityId?: string | null
+  deliveryServiceEntityId?: string | null
+  shipFromWarehouseId?: string | null
+  shipFromWarehouseKind?: PactaShipFromWarehouseKind
+  shipFromWarehouseRaw?: string | null
+  shipToLocationId?: string | null
+  shipToWarehouseRaw?: string | null
+  destinationCity?: string | null
+  receiverName?: string | null
+  receiverPhone?: string | null
+  receiverAddress?: string | null
+  customerReceivingTime?: string | null
+  fillDate?: string | null
+  pickupDate?: string | null
+  shippingDate?: string | null
+  arrivalDate?: string | null
+  rawUpstreamContractNumber?: string | null
+  rawDownstreamContractNumber?: string | null
+  actorAuthUserId?: string | null
+  lines: FormDeskExportSyncLineInput[]
+}
+
+export interface FormDeskExportSyncResult {
+  dispatchBatchId: string
+  batchCode: string
+  exportRevision: number
+  attributionStatus: PactaAttributionStatus
+  attributionReason: string | null
+  preservedManualReceipt: boolean
+  matchedContracts: Array<{ direction: PactaContractDirection; folioContractId: string; status: PactaAllocationStatus }>
+}
+
+/**
+ * Price-free and PII-free projection for Stoka (计划) customer orders & inventory deduction.
+ */
+export interface StokaCustomerOrderProjection {
+  fulfillmentLineId: string
+  dispatchBatchId: string
+  batchCode: string
+  businessType: 'normal_trade'
+  fulfillmentStatus: PactaFulfillmentStatus
+  attributionStatus: PactaAttributionStatus
+  pickupStatus: PactaPickupStatus
+  receiptStatus: PactaReceiptStatus
+  customerGroupId: string | null
+  customerEntityId: string | null
+  receivingCompanyName: string | null
+  productId: string
+  packageUnit: string
+  unitWeightKg: number | null
+  shipFromWarehouseId: string | null
+  shipFromWarehouseName: string | null
+  shipToLocationId: string | null
+  shipToLocationName: string | null
+  destinationCity: string | null
+  orderDate: string | null
+  pickupDate: string | null
+  shippingDate: string | null
+  arrivalDate: string | null
+  actualReceivedDate: string | null
+  /** Physical warehouse departure date: coalesce(pickup_date, shipping_date, arrival_date). */
+  warehouseDeductionDate: string | null
+  orderedBoxQty: number
+  orderedQtyTon: number | null
+  /** Physical outbound boxes deducted from port warehouse: coalesce(pickup_box_qty, ordered_box_qty). */
+  outboundBoxQty: number
+  outboundQtyTon: number | null
+  receivedBoxQty: number | null
+  receivedQtyTon: number | null
+  saleContractAllocations: Array<{
+    allocationId: string
+    folioContractId: string
+    contractCode: string
+    originalContractNumber: string | null
+    allocatedOrderedBoxQty: number
+    allocatedReceivedBoxQty: number | null
+    allocationStatus: PactaAllocationStatus
+  }>
+}
+
+/**
+ * Fulfillment + vehicle-group feed consumed by Richer for zero-re-entry costing & freight allocation.
+ */
+export interface RicherFulfillmentFeedItem {
+  fulfillmentLineId: string
+  dispatchBatchId: string
+  batchCode: string
+  businessType: PactaBusinessType
+  fulfillmentStatus: PactaFulfillmentStatus
+  pickupStatus: PactaPickupStatus
+  receiptStatus: PactaReceiptStatus
+  productId: string
+  packageUnit: string
+  unitWeightKg: number | null
+  orderedBoxQty: number
+  orderedQtyTon: number | null
+  pickupBoxQty: number | null
+  pickupQtyTon: number | null
+  receivedBoxQty: number | null
+  receivedQtyTon: number | null
+  varianceBoxQty: number | null
+  varianceReason: string | null
+  orderDate: string | null
+  pickupDate: string | null
+  shippingDate: string | null
+  arrivalDate: string | null
+  actualReceivedDate: string | null
+  vehicleGroup: {
+    id: string
+    code: string
+    vehicleNumber: string | null
+    vehicleType: string | null
+    driverName: string | null
+    externalSharedTonnage: number | null
+    externalTonnageNote: string | null
+  } | null
+  purchaseAllocations: Array<{
+    allocationId: string
+    folioContractId: string
+    allocatedOrderedBoxQty: number
+    allocatedPickupBoxQty: number | null
+    allocatedReceivedBoxQty: number | null
+    allocationStatus: PactaAllocationStatus
+  }>
+  saleAllocations: Array<{
+    allocationId: string
+    folioContractId: string
+    allocatedOrderedBoxQty: number
+    allocatedPickupBoxQty: number | null
+    allocatedReceivedBoxQty: number | null
+    allocationStatus: PactaAllocationStatus
+  }>
+}
+
+function round3(value: number): number {
+  return Math.round((value + Number.EPSILON) * 1000) / 1000
+}
+
+function boxesToTon(boxes: number | null | undefined, unitWeightKg: number | null | undefined, explicitTon?: number | null): number | null {
+  if (explicitTon != null && Number.isFinite(explicitTon)) return round3(explicitTon)
+  if (boxes == null || !Number.isFinite(boxes)) return null
+  if (unitWeightKg != null && Number.isFinite(unitWeightKg) && unitWeightKg > 0) {
+    return round3((boxes * unitWeightKg) / 1000)
+  }
+  return null
+}
+
+function toNum(value: string | number | null | undefined): number | null {
+  if (value === null || value === undefined || value === '') return null
+  const num = typeof value === 'number' ? value : Number(value)
+  return Number.isFinite(num) ? num : null
+}
+
+export function normalizeContractNumberForMatch(raw: string | null | undefined): string {
+  if (!raw) return ''
+  return raw
+    .normalize('NFKC')
+    .trim()
+    .replace(/^合同(?:编号|号)?[:：\s-]*/i, '')
+    .replace(/[\s_—–-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .toUpperCase()
+}
+
+async function tryAdvisoryXactLock(client: Queryable, lockKey: string): Promise<void> {
+  await client
+    .query(`SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, [lockKey])
+    .catch(() => {
+      // pg-mem does not implement hashtextextended/pg_advisory_xact_lock; real PostgreSQL acquires the xact lock.
+    })
+}
+
+async function loadFolioRecordsByIds(
+  client: Queryable,
+  ids: string[],
+): Promise<Map<string, { id: string; kind: string; code: string | null; fields: Record<string, unknown> }>> {
+  const unique = [...new Set(ids.filter(Boolean))]
+  const map = new Map<string, { id: string; kind: string; code: string | null; fields: Record<string, unknown> }>()
+  if (!unique.length) return map
+  const placeholders = unique.map((_, i) => `$${i + 1}`).join(', ')
+  const rows = (
+    await client.query<QueryResultRow & { id: string; kind: string; code: string | null; fields: Record<string, unknown> | null }>(
+      `SELECT id, kind, code, fields FROM folio.records WHERE id IN (${placeholders})`,
+      unique,
+    )
+  ).rows
+  for (const row of rows) {
+    map.set(row.id, { id: row.id, kind: row.kind, code: row.code, fields: row.fields ?? {} })
+  }
+  return map
+}
+
+function effectiveSettledBoxesForAllocation(
+  contractKind: FolioContractKind,
+  basis: QuotaDeductionBasis,
+  alloc: {
+    allocated_ordered_box_qty: number
+    allocated_pickup_box_qty: number | null
+    allocated_received_box_qty: number | null
+  },
+): number {
+  const resolvedBasis: 'outbound' | 'received' =
+    basis === 'outbound'
+      ? 'outbound'
+      : basis === 'received'
+        ? 'received'
+        : contractKind === 'purchase'
+          ? 'outbound'
+          : 'received'
+  if (resolvedBasis === 'outbound') {
+    return Number(alloc.allocated_pickup_box_qty ?? alloc.allocated_ordered_box_qty)
+  }
+  return Number(alloc.allocated_received_box_qty ?? 0)
+}
+
+function effectiveSettledTonForAllocation(
+  contractKind: FolioContractKind,
+  basis: QuotaDeductionBasis,
+  unitWeightKg: number | null,
+  alloc: {
+    allocated_ordered_box_qty: number
+    allocated_ordered_qty_ton: string | number | null
+    allocated_pickup_box_qty: number | null
+    allocated_pickup_qty_ton: string | number | null
+    allocated_received_box_qty: number | null
+    allocated_received_qty_ton: string | number | null
+  },
+): number {
+  const resolvedBasis: 'outbound' | 'received' =
+    basis === 'outbound'
+      ? 'outbound'
+      : basis === 'received'
+        ? 'received'
+        : contractKind === 'purchase'
+          ? 'outbound'
+          : 'received'
+  if (resolvedBasis === 'outbound') {
+    return (
+      toNum(alloc.allocated_pickup_qty_ton) ??
+      toNum(alloc.allocated_ordered_qty_ton) ??
+      boxesToTon(alloc.allocated_pickup_box_qty ?? alloc.allocated_ordered_box_qty, unitWeightKg) ??
+      0
+    )
+  }
+  return (
+    toNum(alloc.allocated_received_qty_ton) ??
+    boxesToTon(alloc.allocated_received_box_qty ?? 0, unitWeightKg) ??
+    0
+  )
+}
+
+type ContractAllocationJoinRow = QueryResultRow & {
+  allocation_id: string
+  fulfillment_line_id: string
+  dispatch_batch_id: string
+  batch_code: string
+  source_kind: PactaSourceKind
+  business_type: PactaBusinessType
+  fulfillment_status: PactaFulfillmentStatus
+  attribution_status: PactaAttributionStatus
+  pickup_status: PactaPickupStatus
+  receipt_status: PactaReceiptStatus
+  contract_direction: PactaContractDirection
+  folio_contract_id: string
+  allocation_mode: PactaAllocationMode
+  split_sequence: number
+  allocation_status: PactaAllocationStatus
+  product_id: string
+  package_unit: string
+  unit_weight_kg: string | number | null
+  customer_group_id: string | null
+  customer_entity_id: string | null
+  upstream_entity_id: string | null
+  receiving_company_name: string | null
+  ship_from_warehouse_id: string | null
+  ship_from_warehouse_kind: PactaShipFromWarehouseKind
+  ship_from_warehouse_raw: string | null
+  ship_to_location_id: string | null
+  ship_to_warehouse_raw: string | null
+  destination_city: string | null
+  vehicle_group_code: string | null
+  vehicle_number: string | null
+  order_date: Date | string | null
+  pickup_date: Date | string | null
+  shipping_date: Date | string | null
+  arrival_date: Date | string | null
+  actual_received_date: Date | string | null
+  allocated_ordered_box_qty: number
+  allocated_ordered_qty_ton: string | number | null
+  allocated_pickup_box_qty: number | null
+  allocated_pickup_qty_ton: string | number | null
+  allocated_received_box_qty: number | null
+  allocated_received_qty_ton: string | number | null
+  variance_box_qty: number | null
+  variance_reason: string | null
+  variance_disposition: PactaVarianceDisposition
+  notes: string | null
+}
+
+async function computeContractFulfillmentProgressBatch(
+  client: Queryable,
+  contracts: PriceFreeFolioContract[],
+): Promise<PactaContractFulfillmentProgress[]> {
+  if (!contracts.length) return []
+
+  const contractIds = contracts.map((c) => c.id)
+  const inPlaceholders = contractIds.map((_, i) => `$${i + 1}`).join(', ')
+
+  const hasPactaTables = await client
+    .query(`SELECT 1 FROM pacta.contract_allocations LIMIT 0`)
+    .then(() => true)
+    .catch(() => false)
+
+  const allocRows: ContractAllocationJoinRow[] = hasPactaTables
+    ? (
+        await client.query<ContractAllocationJoinRow>(
+          `SELECT
+             ca.id AS allocation_id,
+             ca.fulfillment_line_id,
+             fl.dispatch_batch_id,
+             db.code AS batch_code,
+             db.source_kind,
+             db.business_type,
+             db.fulfillment_status,
+             db.attribution_status,
+             fl.pickup_status,
+             fl.receipt_status,
+             ca.contract_direction,
+             ca.folio_contract_id,
+             ca.allocation_mode,
+             ca.split_sequence,
+             ca.allocation_status,
+             ca.product_id,
+             fl.package_unit,
+             fl.unit_weight_kg,
+             db.customer_group_id,
+             db.customer_entity_id,
+             db.upstream_entity_id,
+             db.receiving_company_name,
+             db.ship_from_warehouse_id,
+             db.ship_from_warehouse_kind,
+             db.ship_from_warehouse_raw,
+             db.ship_to_location_id,
+             db.ship_to_warehouse_raw,
+             db.destination_city,
+             vg.code AS vehicle_group_code,
+             vg.vehicle_number,
+             db.order_date,
+             db.pickup_date,
+             db.shipping_date,
+             db.arrival_date,
+             db.actual_received_date,
+             ca.allocated_ordered_box_qty,
+             ca.allocated_ordered_qty_ton,
+             ca.allocated_pickup_box_qty,
+             ca.allocated_pickup_qty_ton,
+             ca.allocated_received_box_qty,
+             ca.allocated_received_qty_ton,
+             fl.variance_box_qty,
+             fl.variance_reason,
+             ca.variance_disposition,
+             db.notes
+           FROM pacta.contract_allocations ca
+           JOIN pacta.fulfillment_lines fl ON fl.id = ca.fulfillment_line_id
+           JOIN pacta.dispatch_batches db ON db.id = fl.dispatch_batch_id
+           LEFT JOIN pacta.vehicle_groups vg ON vg.id = fl.vehicle_group_id
+           WHERE ca.folio_contract_id IN (${inPlaceholders})
+             AND ca.allocation_status <> 'cancelled'
+             AND db.fulfillment_status <> 'cancelled'
+           ORDER BY COALESCE(db.pickup_date, db.shipping_date, db.order_date, db.arrival_date) DESC NULLS LAST,
+                    db.created_at DESC, fl.line_no ASC, ca.split_sequence ASC`,
+          contractIds,
+        )
+      ).rows
+    : []
+
+  const batchIds = [...new Set(allocRows.map((r) => r.dispatch_batch_id))]
+  const docCountByBatch = new Map<string, number>()
+  if (hasPactaTables && batchIds.length) {
+    const docPlaceholders = batchIds.map((_, i) => `$${i + 1}`).join(', ')
+    const docRows = (
+      await client.query<QueryResultRow & { dispatch_batch_id: string; cnt: string | number }>(
+        `SELECT dispatch_batch_id, count(*) AS cnt FROM pacta.dispatch_documents WHERE dispatch_batch_id IN (${docPlaceholders}) GROUP BY dispatch_batch_id`,
+        batchIds,
+      )
+    ).rows
+    for (const row of docRows) {
+      docCountByBatch.set(row.dispatch_batch_id, Number(row.cnt))
+    }
+  }
+
+  const recordIdsToLoad = new Set<string>()
+  for (const contract of contracts) {
+    for (const pid of contract.productIds) recordIdsToLoad.add(pid)
+    for (const q of contract.productQuotas) recordIdsToLoad.add(q.productId)
+  }
+  for (const row of allocRows) {
+    recordIdsToLoad.add(row.product_id)
+    if (row.customer_group_id) recordIdsToLoad.add(row.customer_group_id)
+    if (row.customer_entity_id) recordIdsToLoad.add(row.customer_entity_id)
+    if (row.upstream_entity_id) recordIdsToLoad.add(row.upstream_entity_id)
+    if (row.ship_from_warehouse_id) recordIdsToLoad.add(row.ship_from_warehouse_id)
+    if (row.ship_to_location_id) recordIdsToLoad.add(row.ship_to_location_id)
+  }
+  const recordsMap = await loadFolioRecordsByIds(client, [...recordIdsToLoad])
+
+  const allocsByContract = new Map<string, ContractAllocationJoinRow[]>()
+  for (const row of allocRows) {
+    const list = allocsByContract.get(row.folio_contract_id) ?? []
+    list.push(row)
+    allocsByContract.set(row.folio_contract_id, list)
+  }
+
+  return contracts.map((contract): PactaContractFulfillmentProgress => {
+    const contractAllocs = allocsByContract.get(contract.id) ?? []
+    const confirmedAllocs = contractAllocs.filter((r) => r.allocation_status === 'confirmed')
+
+    const quotaMap = new Map(contract.productQuotas.map((q) => [q.productId, q]))
+    const productOrder: string[] = []
+    for (const q of contract.productQuotas) {
+      if (!productOrder.includes(q.productId)) productOrder.push(q.productId)
+    }
+    for (const pid of contract.productIds) {
+      if (!productOrder.includes(pid)) productOrder.push(pid)
+    }
+    for (const row of contractAllocs) {
+      if (!productOrder.includes(row.product_id)) productOrder.push(row.product_id)
+    }
+
+    const productProgress: PactaContractProductProgress[] = productOrder.map((productId) => {
+      const quota = quotaMap.get(productId)
+      const prodRec = recordsMap.get(productId)
+      const prodFields = prodRec?.fields ?? {}
+      const unitWeightKg = quota?.unitWeightKg ?? extractProductUnitWeightKgFromFields(prodFields)
+      const packageUnit = extractProductPackageUnitFromFields(prodFields)
+      const basis = quota?.quotaDeductionBasis ?? 'auto_direction'
+      const isFrameworkUnlimited = contract.documentNature === 'framework' && quota?.agreedQuantity == null
+
+      const prodAllocs = confirmedAllocs.filter((r) => r.product_id === productId)
+      let orderedPendingPickupBoxQty = 0
+      let orderedPendingPickupTon = 0
+      let pickedUpInTransitBoxQty = 0
+      let pickedUpInTransitTon = 0
+      let actualPickedUpBoxQty = 0
+      let actualPickedUpTon = 0
+      let receivedBoxQty = 0
+      let receivedTon = 0
+      let closedVarianceBoxQty = 0
+      let closedVarianceTon = 0
+
+      for (const row of prodAllocs) {
+        const lineWeight = toNum(row.unit_weight_kg) ?? unitWeightKg
+        const orderedBoxes = Number(row.allocated_ordered_box_qty)
+        const orderedTon = toNum(row.allocated_ordered_qty_ton) ?? boxesToTon(orderedBoxes, lineWeight) ?? 0
+        const pickupBoxes = Number(row.allocated_pickup_box_qty ?? row.allocated_ordered_box_qty)
+        const pickupTon =
+          toNum(row.allocated_pickup_qty_ton) ??
+          toNum(row.allocated_ordered_qty_ton) ??
+          boxesToTon(pickupBoxes, lineWeight) ??
+          0
+
+        if (row.pickup_status === 'picked_up') {
+          actualPickedUpBoxQty += pickupBoxes
+          actualPickedUpTon += pickupTon
+        }
+
+        if (row.receipt_status === 'pending_receipt') {
+          if (row.pickup_status === 'picked_up') {
+            const transitBoxes = contract.contractKind === 'purchase' ? pickupBoxes : orderedBoxes
+            const transitTon = contract.contractKind === 'purchase' ? pickupTon : orderedTon
+            pickedUpInTransitBoxQty += transitBoxes
+            pickedUpInTransitTon += transitTon
+          } else {
+            orderedPendingPickupBoxQty += orderedBoxes
+            orderedPendingPickupTon += orderedTon
+          }
+        } else {
+          const settledBoxes = effectiveSettledBoxesForAllocation(contract.contractKind, basis, row)
+          const settledTon = effectiveSettledTonForAllocation(contract.contractKind, basis, lineWeight, row)
+          receivedBoxQty += settledBoxes
+          receivedTon += settledTon
+
+          if (row.variance_disposition === 'close_as_fulfilled') {
+            const baselineBoxes = contract.contractKind === 'purchase' ? pickupBoxes : orderedBoxes
+            const unreceivedVariance = Math.max(0, baselineBoxes - settledBoxes)
+            if (unreceivedVariance > 0) {
+              closedVarianceBoxQty += unreceivedVariance
+              closedVarianceTon += boxesToTon(unreceivedVariance, lineWeight) ?? 0
+            }
+          }
+        }
+      }
+
+      const inTransitPendingBoxQty = orderedPendingPickupBoxQty + pickedUpInTransitBoxQty
+      const inTransitPendingTon = round3(orderedPendingPickupTon + pickedUpInTransitTon)
+      const committedBoxQty = inTransitPendingBoxQty + receivedBoxQty + closedVarianceBoxQty
+      const committedTon = round3(inTransitPendingTon + receivedTon + closedVarianceTon)
+
+      let remainingAvailableQty: number | null = null
+      let remainingAvailableTon: number | null = null
+      if (!isFrameworkUnlimited && quota?.agreedQuantity != null) {
+        if (isTonUnit(quota.agreedUnit)) {
+          remainingAvailableQty = round3(quota.agreedQuantity - committedTon)
+        } else {
+          remainingAvailableQty = round3(quota.agreedQuantity - committedBoxQty)
+        }
+      }
+      if (!isFrameworkUnlimited && quota?.agreedQtyTon != null) {
+        remainingAvailableTon = round3(quota.agreedQtyTon - committedTon)
+      }
+
+      return {
+        quotaId: quota?.id ?? `${contract.id}:${productId}`,
+        productId,
+        productCode: prodRec?.code ?? null,
+        productName: folioProductName(prodFields) || prodRec?.code || productId,
+        productSpec: extractFolioProductSpecification(prodFields),
+        packageUnit,
+        unitWeightKg,
+        agreedQuantity: quota?.agreedQuantity ?? null,
+        agreedUnit: quota?.agreedUnit ?? null,
+        agreedQtyTon: quota?.agreedQtyTon ?? null,
+        isFrameworkUnlimited,
+        quotaDeductionBasis: basis,
+        orderedPendingPickupBoxQty,
+        orderedPendingPickupTon: round3(orderedPendingPickupTon),
+        pickedUpInTransitBoxQty,
+        pickedUpInTransitTon: round3(pickedUpInTransitTon),
+        inTransitPendingBoxQty,
+        inTransitPendingTon,
+        actualPickedUpBoxQty,
+        actualPickedUpTon: round3(actualPickedUpTon),
+        receivedBoxQty,
+        receivedTon: round3(receivedTon),
+        closedVarianceBoxQty,
+        closedVarianceTon: round3(closedVarianceTon),
+        remainingAvailableQty,
+        remainingAvailableTon,
+      }
+    })
+
+    const orders: PactaContractFulfillmentOrderItem[] = contractAllocs.map((row) => {
+      const prodRec = recordsMap.get(row.product_id)
+      const prodFields = prodRec?.fields ?? {}
+      const groupRec = row.customer_group_id ? recordsMap.get(row.customer_group_id) : undefined
+      const counterpartyId = row.contract_direction === 'purchase' ? row.upstream_entity_id : row.customer_entity_id
+      const counterpartyRec = counterpartyId ? recordsMap.get(counterpartyId) : undefined
+      const shipFromRec = row.ship_from_warehouse_id ? recordsMap.get(row.ship_from_warehouse_id) : undefined
+      const shipToRec = row.ship_to_location_id ? recordsMap.get(row.ship_to_location_id) : undefined
+
+      return {
+        allocationId: row.allocation_id,
+        fulfillmentLineId: row.fulfillment_line_id,
+        dispatchBatchId: row.dispatch_batch_id,
+        batchCode: row.batch_code,
+        sourceKind: row.source_kind,
+        businessType: row.business_type,
+        fulfillmentStatus: row.fulfillment_status,
+        attributionStatus: row.attribution_status,
+        pickupStatus: row.pickup_status,
+        receiptStatus: row.receipt_status,
+        contractDirection: row.contract_direction,
+        allocationMode: row.allocation_mode,
+        splitSequence: Number(row.split_sequence),
+        allocationStatus: row.allocation_status,
+        productId: row.product_id,
+        productCode: prodRec?.code ?? null,
+        productName: folioProductName(prodFields) || prodRec?.code || row.product_id,
+        productSpec: extractFolioProductSpecification(prodFields),
+        packageUnit: row.package_unit,
+        unitWeightKg: toNum(row.unit_weight_kg),
+        customerGroupName: groupRec ? folioGroupName(groupRec.fields) || groupRec.code : null,
+        counterpartyName: counterpartyRec ? folioEntityShortName(counterpartyRec.fields) || counterpartyRec.code : null,
+        receivingCompanyName: row.receiving_company_name ?? null,
+        shipFromWarehouseName:
+          (shipFromRec ? folioLocationName(shipFromRec.fields) : '') || row.ship_from_warehouse_raw || null,
+        shipFromWarehouseKind: row.ship_from_warehouse_kind,
+        shipToLocationName: (shipToRec ? folioLocationName(shipToRec.fields) : '') || row.ship_to_warehouse_raw || null,
+        destinationCity: row.destination_city ?? null,
+        vehicleGroupCode: row.vehicle_group_code ?? null,
+        vehicleNumber: row.vehicle_number ?? null,
+        orderDate: toDateOnly(row.order_date),
+        pickupDate: toDateOnly(row.pickup_date),
+        shippingDate: toDateOnly(row.shipping_date),
+        arrivalDate: toDateOnly(row.arrival_date),
+        actualReceivedDate: toDateOnly(row.actual_received_date),
+        allocatedOrderedBoxQty: Number(row.allocated_ordered_box_qty),
+        allocatedOrderedQtyTon: toNum(row.allocated_ordered_qty_ton),
+        allocatedPickupBoxQty: row.allocated_pickup_box_qty == null ? null : Number(row.allocated_pickup_box_qty),
+        allocatedPickupQtyTon: toNum(row.allocated_pickup_qty_ton),
+        allocatedReceivedBoxQty: row.allocated_received_box_qty == null ? null : Number(row.allocated_received_box_qty),
+        allocatedReceivedQtyTon: toNum(row.allocated_received_qty_ton),
+        varianceBoxQty: row.variance_box_qty == null ? null : Number(row.variance_box_qty),
+        varianceReason: row.variance_reason ?? null,
+        varianceDisposition: row.variance_disposition,
+        documentCount: docCountByBatch.get(row.dispatch_batch_id) ?? 0,
+        notes: row.notes ?? null,
+      }
+    })
+
+    const confirmedOrders = orders.filter((o) => o.allocationStatus === 'confirmed')
+    return {
+      contractId: contract.id,
+      code: contract.code,
+      title: contract.title,
+      originalContractNumber: contract.originalContractNumber,
+      contractKind: contract.contractKind,
+      documentNature: contract.documentNature,
+      status: contract.status,
+      customerGroupId: contract.customerGroupId,
+      parentContractId: contract.parentContractId,
+      effectiveDate: contract.effectiveDate,
+      expiryDate: contract.expiryDate,
+      productProgress,
+      orders,
+      summary: {
+        totalOrderLines: confirmedOrders.length,
+        pendingPickupLines: confirmedOrders.filter((o) => o.pickupStatus === 'pending_pickup').length,
+        pickedUpInTransitLines: confirmedOrders.filter(
+          (o) => o.pickupStatus === 'picked_up' && o.receiptStatus === 'pending_receipt',
+        ).length,
+        receivedLines: confirmedOrders.filter((o) => o.receiptStatus !== 'pending_receipt').length,
+      },
+    }
+  })
+}
+
+export async function getContractFulfillmentProgress(
+  client: Queryable,
+  folioContractId: string,
+): Promise<PactaContractFulfillmentProgress | null> {
+  const contracts = await listPriceFreeFolioContracts(client, { id: folioContractId })
+  if (!contracts.length) return null
+  const results = await computeContractFulfillmentProgressBatch(client, contracts)
+  return results[0] ?? null
+}
+
+export async function listContractFulfillmentSummaries(
+  client: Queryable,
+  filters: {
+    status?: FolioContractStatus
+    contractKinds?: FolioContractKind[]
+    query?: string
+  } = {},
+): Promise<PactaContractFulfillmentProgress[]> {
+  const contracts = await listPriceFreeFolioContracts(client, filters)
+  return computeContractFulfillmentProgressBatch(client, contracts)
+}
+
+/**
+ * Computes a tail-quantity split preview when a requested order/dispatch exceeds
+ * the primary contract's remaining available quota, automatically finding the next
+ * active contract for the same customer group/counterparty, direction, and product.
+ */
+export async function previewCrossContractSplit(
+  client: Queryable,
+  input: {
+    primaryContractId: string
+    productId: string
+    requestedBoxQty: number
+    unitWeightKg?: number | null
+  },
+): Promise<CrossContractSplitPreview> {
+  if (!Number.isInteger(input.requestedBoxQty) || input.requestedBoxQty <= 0) {
+    throw new Error('请求数量必须是正整数箱数')
+  }
+  const primaryContracts = await listPriceFreeFolioContracts(client, { id: input.primaryContractId })
+  const primary = primaryContracts[0]
+  if (!primary) throw new Error(`合同不存在：${input.primaryContractId}`)
+
+  const progress = (await computeContractFulfillmentProgressBatch(client, [primary]))[0]!
+  const prodProg = progress.productProgress.find((p) => p.productId === input.productId)
+  const unitWeightKg = input.unitWeightKg ?? prodProg?.unitWeightKg ?? null
+
+  if (!prodProg || prodProg.isFrameworkUnlimited || prodProg.remainingAvailableQty == null) {
+    return {
+      primaryContractId: primary.id,
+      requestedBoxQty: input.requestedBoxQty,
+      primaryAvailableBoxQty: null,
+      needsSplit: false,
+      allocations: [
+        {
+          folioContractId: primary.id,
+          contractCode: primary.code,
+          originalContractNumber: primary.originalContractNumber,
+          allocatedBoxQty: input.requestedBoxQty,
+          allocatedTon: boxesToTon(input.requestedBoxQty, unitWeightKg),
+          allocationMode: 'single',
+          splitSequence: 0,
+          allocationStatus: 'confirmed',
+        },
+      ],
+      overflowPendingBoxQty: 0,
+    }
+  }
+
+  let availableBoxes = prodProg.remainingAvailableQty
+  if (isTonUnit(prodProg.agreedUnit) && unitWeightKg && unitWeightKg > 0) {
+    availableBoxes = Math.floor((prodProg.remainingAvailableQty * 1000) / unitWeightKg)
+  } else {
+    availableBoxes = Math.floor(prodProg.remainingAvailableQty)
+  }
+
+  if (availableBoxes >= input.requestedBoxQty) {
+    return {
+      primaryContractId: primary.id,
+      requestedBoxQty: input.requestedBoxQty,
+      primaryAvailableBoxQty: availableBoxes,
+      needsSplit: false,
+      allocations: [
+        {
+          folioContractId: primary.id,
+          contractCode: primary.code,
+          originalContractNumber: primary.originalContractNumber,
+          allocatedBoxQty: input.requestedBoxQty,
+          allocatedTon: boxesToTon(input.requestedBoxQty, unitWeightKg),
+          allocationMode: 'single',
+          splitSequence: 0,
+          allocationStatus: 'confirmed',
+        },
+      ],
+      overflowPendingBoxQty: 0,
+    }
+  }
+
+  const allocations: CrossContractSplitPreview['allocations'] = []
+  let remaining = input.requestedBoxQty
+  let seq = 0
+
+  if (availableBoxes > 0) {
+    allocations.push({
+      folioContractId: primary.id,
+      contractCode: primary.code,
+      originalContractNumber: primary.originalContractNumber,
+      allocatedBoxQty: availableBoxes,
+      allocatedTon: boxesToTon(availableBoxes, unitWeightKg),
+      allocationMode: 'cross_contract_split',
+      splitSequence: seq++,
+      allocationStatus: 'confirmed',
+    })
+    remaining -= availableBoxes
+  }
+
+  // Locate next active contract with same kind, same product, and same customerGroup or counterparty.
+  const allSameKind = await listPriceFreeFolioContracts(client, {
+    status: 'active',
+    contractKinds: [primary.contractKind],
+  })
+  const successorCandidates = allSameKind
+    .filter((c) => {
+      if (c.id === primary.id) return false
+      if (!c.productIds.includes(input.productId)) return false
+      const sameGroup = Boolean(primary.customerGroupId && c.customerGroupId === primary.customerGroupId)
+      const sameCounterparty = primary.counterpartyEntityIds.some((eid) => c.counterpartyEntityIds.includes(eid))
+      return sameGroup || sameCounterparty
+    })
+    .sort((a, b) => (a.effectiveDate ?? a.createdAt).localeCompare(b.effectiveDate ?? b.createdAt))
+
+  if (successorCandidates.length > 0 && remaining > 0) {
+    const candidateProgressList = await computeContractFulfillmentProgressBatch(client, successorCandidates)
+    for (let i = 0; i < successorCandidates.length && remaining > 0; i++) {
+      const cand = successorCandidates[i]!
+      const candProg = candidateProgressList[i]!.productProgress.find((p) => p.productId === input.productId)
+      let candAvail = Infinity
+      if (candProg && !candProg.isFrameworkUnlimited && candProg.remainingAvailableQty != null) {
+        candAvail =
+          isTonUnit(candProg.agreedUnit) && unitWeightKg && unitWeightKg > 0
+            ? Math.floor((candProg.remainingAvailableQty * 1000) / unitWeightKg)
+            : Math.floor(candProg.remainingAvailableQty)
+      }
+      if (candAvail <= 0) continue
+      const take = Math.min(remaining, candAvail)
+      allocations.push({
+        folioContractId: cand.id,
+        contractCode: cand.code,
+        originalContractNumber: cand.originalContractNumber,
+        allocatedBoxQty: take,
+        allocatedTon: boxesToTon(take, unitWeightKg),
+        allocationMode: 'cross_contract_split',
+        splitSequence: seq++,
+        allocationStatus: 'confirmed',
+      })
+      remaining -= take
+    }
+  }
+
+  return {
+    primaryContractId: primary.id,
+    requestedBoxQty: input.requestedBoxQty,
+    primaryAvailableBoxQty: availableBoxes,
+    needsSplit: true,
+    allocations,
+    overflowPendingBoxQty: remaining,
+  }
+}
+
+/**
+ * Stage 1 (订单录入): Creates a Pacta order batch in `ordered` status (unassigned vehicle, pending_pickup)
+ * along with its fulfillment lines and contract allocations.
+ */
+export async function createPactaOrderBatch(
+  client: Queryable,
+  input: CreatePactaOrderBatchInput,
+): Promise<{ dispatchBatchId: string; batchCode: string; lineIds: string[]; allocationIds: string[] }> {
+  await ensurePactaCoreSchema(client)
+  if (!input.lines.length) throw new Error('订单至少需要一条产品明细')
+
+  const batchId = randomUUID()
+  const batchCode = await nextPactaCode(client, 'batches')
+  const productRecords = await loadFolioRecordsByIds(
+    client,
+    input.lines.map((l) => l.productId),
+  )
+
+  await client.query(
+    `INSERT INTO pacta.dispatch_batches (
+      id, code, source_kind, business_type, attribution_status, attribution_reason, fulfillment_status,
+      customer_group_id, customer_entity_id, receiving_company_name, upstream_entity_id,
+      pickup_service_entity_id, delivery_service_entity_id,
+      ship_from_warehouse_id, ship_from_warehouse_kind, ship_from_warehouse_raw,
+      ship_to_location_id, ship_to_warehouse_raw, destination_city,
+      receiver_name, receiver_phone, receiver_address, customer_receiving_time,
+      order_date, arrival_date, raw_upstream_contract_number, raw_downstream_contract_number,
+      notes, created_by_auth_user_id, updated_by_auth_user_id
+    ) VALUES (
+      $1,$2,$3,$4,$5,$6,'ordered',
+      $7,$8,$9,$10,
+      $11,$12,
+      $13,$14,$15,
+      $16,$17,$18,
+      $19,$20,$21,$22,
+      $23,$24,$25,$26,
+      $27,$28,$28
+    )`,
+    [
+      batchId,
+      batchCode,
+      input.sourceKind ?? 'pacta_native',
+      input.businessType ?? 'normal_trade',
+      input.attributionStatus ?? 'matched',
+      input.attributionReason ?? null,
+      input.customerGroupId ?? null,
+      input.customerEntityId ?? null,
+      input.receivingCompanyName ?? null,
+      input.upstreamEntityId ?? null,
+      input.pickupServiceEntityId ?? null,
+      input.deliveryServiceEntityId ?? null,
+      input.shipFromWarehouseId ?? null,
+      input.shipFromWarehouseKind ?? 'external_other',
+      input.shipFromWarehouseRaw ?? null,
+      input.shipToLocationId ?? null,
+      input.shipToWarehouseRaw ?? null,
+      input.destinationCity ?? null,
+      input.receiverName ?? null,
+      input.receiverPhone ?? null,
+      input.receiverAddress ?? null,
+      input.customerReceivingTime ?? null,
+      input.orderDate ?? null,
+      input.arrivalDate ?? null,
+      input.rawUpstreamContractNumber ?? null,
+      input.rawDownstreamContractNumber ?? null,
+      input.notes ?? null,
+      input.actorAuthUserId ?? null,
+    ],
+  )
+
+  const lineIds: string[] = []
+  const allocationIds: string[] = []
+
+  for (const [idx, line] of input.lines.entries()) {
+    if (!Number.isInteger(line.orderedBoxQty) || line.orderedBoxQty <= 0) {
+      throw new Error('订单箱数必须是正整数')
+    }
+    const lineId = line.id ?? randomUUID()
+    const prodFields = productRecords.get(line.productId)?.fields
+    const packageUnit = line.packageUnit?.trim() || extractProductPackageUnitFromFields(prodFields) || '箱'
+    const unitWeightKg = line.unitWeightKg ?? extractProductUnitWeightKgFromFields(prodFields)
+    const orderedQtyTon = boxesToTon(line.orderedBoxQty, unitWeightKg, line.orderedQtyTon)
+
+    await client.query(
+      `INSERT INTO pacta.fulfillment_lines (
+        id, dispatch_batch_id, vehicle_group_id, line_no, product_id, package_unit, unit_weight_kg,
+        ordered_box_qty, ordered_qty_ton, pickup_box_qty, pickup_qty_ton, pickup_status,
+        received_box_qty, received_qty_ton, receipt_status, batch_text, pickup_notes, delivery_notes
+      ) VALUES ($1,$2,NULL,$3,$4,$5,$6,$7,$8,NULL,NULL,'pending_pickup',NULL,NULL,'pending_receipt',$9,$10,$11)`,
+      [
+        lineId,
+        batchId,
+        idx + 1,
+        line.productId,
+        packageUnit,
+        unitWeightKg,
+        line.orderedBoxQty,
+        orderedQtyTon,
+        line.batchText ?? null,
+        line.pickupNotes ?? null,
+        line.deliveryNotes ?? null,
+      ],
+    )
+    lineIds.push(lineId)
+
+    for (const [allocIdx, alloc] of (line.allocations ?? []).entries()) {
+      const allocId = randomUUID()
+      const allocTon = boxesToTon(alloc.allocatedOrderedBoxQty, unitWeightKg)
+      await client.query(
+        `INSERT INTO pacta.contract_allocations (
+          id, fulfillment_line_id, contract_direction, folio_contract_id, product_id,
+          allocation_mode, split_sequence, allocated_ordered_box_qty, allocated_ordered_qty_ton,
+          allocated_pickup_box_qty, allocated_pickup_qty_ton, allocated_received_box_qty, allocated_received_qty_ton,
+          variance_disposition, allocation_status
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,NULL,NULL,NULL,NULL,'keep_open',$10)`,
+        [
+          allocId,
+          lineId,
+          alloc.contractDirection,
+          alloc.folioContractId,
+          line.productId,
+          alloc.allocationMode ?? 'single',
+          alloc.splitSequence ?? allocIdx,
+          alloc.allocatedOrderedBoxQty,
+          allocTon,
+          alloc.allocationStatus ?? 'confirmed',
+        ],
+      )
+      allocationIds.push(allocId)
+    }
+  }
+
+  return { dispatchBatchId: batchId, batchCode, lineIds, allocationIds }
+}
+
+/**
+ * Stage 2 (提货运输与制单导出): Assigns vehicle group(s), records pickup & shipping details,
+ * marks lines as `picked_up`, advances batch to `dispatched`, and attaches exported PDF document snapshots.
+ */
+export async function assignPactaDispatchAndPickup(
+  client: Queryable,
+  dispatchBatchId: string,
+  input: AssignPactaDispatchInput,
+): Promise<{ dispatchBatchId: string; vehicleGroups: Array<{ id: string; code: string }>; documentIds: string[] }> {
+  await ensurePactaCoreSchema(client)
+  const batch = (
+    await client.query<QueryResultRow & { id: string; fulfillment_status: PactaFulfillmentStatus }>(
+      `SELECT id, fulfillment_status FROM pacta.dispatch_batches WHERE id = $1`,
+      [dispatchBatchId],
+    )
+  ).rows[0]
+  if (!batch) throw new Error(`履约批次不存在：${dispatchBatchId}`)
+  if (batch.fulfillment_status === 'cancelled') throw new Error('已作废的履约批次不能排车提货')
+
+  await client.query(
+    `UPDATE pacta.dispatch_batches
+     SET fill_date = COALESCE($2, fill_date),
+         pickup_date = COALESCE($3, pickup_date),
+         shipping_date = COALESCE($4, shipping_date),
+         arrival_date = COALESCE($5, arrival_date),
+         ship_from_warehouse_id = COALESCE($6, ship_from_warehouse_id),
+         ship_from_warehouse_kind = COALESCE($7, ship_from_warehouse_kind),
+         ship_from_warehouse_raw = COALESCE($8, ship_from_warehouse_raw),
+         ship_to_location_id = COALESCE($9, ship_to_location_id),
+         ship_to_warehouse_raw = COALESCE($10, ship_to_warehouse_raw),
+         destination_city = COALESCE($11, destination_city),
+         receiver_name = COALESCE($12, receiver_name),
+         receiver_phone = COALESCE($13, receiver_phone),
+         receiver_address = COALESCE($14, receiver_address),
+         customer_receiving_time = COALESCE($15, customer_receiving_time),
+         fulfillment_status = CASE WHEN fulfillment_status IN ('draft', 'ordered') THEN 'dispatched' ELSE fulfillment_status END,
+         updated_by_auth_user_id = COALESCE($16, updated_by_auth_user_id),
+         updated_at = now()
+     WHERE id = $1`,
+    [
+      dispatchBatchId,
+      input.fillDate ?? null,
+      input.pickupDate ?? null,
+      input.shippingDate ?? null,
+      input.arrivalDate ?? null,
+      input.shipFromWarehouseId ?? null,
+      input.shipFromWarehouseKind ?? null,
+      input.shipFromWarehouseRaw ?? null,
+      input.shipToLocationId ?? null,
+      input.shipToWarehouseRaw ?? null,
+      input.destinationCity ?? null,
+      input.receiverName ?? null,
+      input.receiverPhone ?? null,
+      input.receiverAddress ?? null,
+      input.customerReceivingTime ?? null,
+      input.actorAuthUserId ?? null,
+    ],
+  )
+
+  const createdVehicles: Array<{ id: string; code: string }> = []
+  const vehicleIdByKey = new Map<string, string>()
+
+  for (const vehicle of input.vehicles) {
+    const vehicleId = vehicle.id ?? randomUUID()
+    const vehicleCode = await nextPactaCode(client, 'vehicles')
+    await client.query(
+      `INSERT INTO pacta.vehicle_groups (
+        id, code, dispatch_batch_id, vehicle_key, vehicle_number, vehicle_type,
+        driver_name, driver_phone, driver_id_card, external_shared_tonnage, external_tonnage_note
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+      [
+        vehicleId,
+        vehicleCode,
+        dispatchBatchId,
+        vehicle.vehicleKey ?? null,
+        vehicle.vehicleNumber ?? null,
+        vehicle.vehicleType ?? null,
+        vehicle.driverName ?? null,
+        vehicle.driverPhone ?? null,
+        vehicle.driverIdCard ?? null,
+        vehicle.externalSharedTonnage ?? null,
+        vehicle.externalTonnageNote ?? null,
+      ],
+    )
+    createdVehicles.push({ id: vehicleId, code: vehicleCode })
+    if (vehicle.vehicleKey) vehicleIdByKey.set(vehicle.vehicleKey, vehicleId)
+
+    for (const update of vehicle.lineUpdates) {
+      const line = (
+        await client.query<QueryResultRow & { id: string; ordered_box_qty: number; unit_weight_kg: string | number | null }>(
+          `SELECT id, ordered_box_qty, unit_weight_kg FROM pacta.fulfillment_lines WHERE id = $1 AND dispatch_batch_id = $2`,
+          [update.fulfillmentLineId, dispatchBatchId],
+        )
+      ).rows[0]
+      if (!line) throw new Error(`履约明细行不存在：${update.fulfillmentLineId}`)
+
+      const unitWeightKg = toNum(line.unit_weight_kg)
+      const pickupBoxQty = update.pickupBoxQty ?? Number(line.ordered_box_qty)
+      const pickupQtyTon = boxesToTon(pickupBoxQty, unitWeightKg, update.pickupQtyTon)
+
+      await client.query(
+        `UPDATE pacta.fulfillment_lines
+         SET vehicle_group_id = $2,
+             pickup_box_qty = $3,
+             pickup_qty_ton = $4,
+             pickup_status = 'picked_up',
+             batch_text = COALESCE($5, batch_text),
+             pickup_notes = COALESCE($6, pickup_notes),
+             delivery_notes = COALESCE($7, delivery_notes),
+             updated_at = now()
+         WHERE id = $1`,
+        [
+          line.id,
+          vehicleId,
+          pickupBoxQty,
+          pickupQtyTon,
+          update.batchText ?? null,
+          update.pickupNotes ?? null,
+          update.deliveryNotes ?? null,
+        ],
+      )
+
+      // Distribute pickup boxes across this line's contract allocations per direction (FIFO by split_sequence).
+      for (const direction of ['purchase', 'sale'] as const) {
+        const allocs = (
+          await client.query<QueryResultRow & { id: string; allocated_ordered_box_qty: number }>(
+            `SELECT id, allocated_ordered_box_qty
+             FROM pacta.contract_allocations
+             WHERE fulfillment_line_id = $1 AND contract_direction = $2 AND allocation_status <> 'cancelled'
+             ORDER BY split_sequence ASC, id ASC`,
+            [line.id, direction],
+          )
+        ).rows
+        let remainingPickup = pickupBoxQty
+        for (let i = 0; i < allocs.length; i++) {
+          const alloc = allocs[i]!
+          const isLast = i === allocs.length - 1
+          const assigned = isLast ? remainingPickup : Math.min(remainingPickup, Number(alloc.allocated_ordered_box_qty))
+          remainingPickup = Math.max(0, remainingPickup - assigned)
+          await client.query(
+            `UPDATE pacta.contract_allocations
+             SET allocated_pickup_box_qty = $2,
+                 allocated_pickup_qty_ton = $3,
+                 updated_at = now()
+             WHERE id = $1`,
+            [alloc.id, assigned, boxesToTon(assigned, unitWeightKg)],
+          )
+        }
+      }
+    }
+  }
+
+  const documentIds: string[] = []
+  for (const doc of input.documents ?? []) {
+    const docId = randomUUID()
+    const vehicleGroupId = doc.vehicleKey ? (vehicleIdByKey.get(doc.vehicleKey) ?? null) : (createdVehicles[0]?.id ?? null)
+    const revRow = (
+      await client.query<QueryResultRow & { max_rev: number | null }>(
+        `SELECT MAX(document_revision) AS max_rev FROM pacta.dispatch_documents WHERE dispatch_batch_id = $1 AND side = $2`,
+        [dispatchBatchId, doc.side],
+      )
+    ).rows[0]
+    const nextRev = Number(revRow?.max_rev ?? 0) + 1
+    await client.query(
+      `INSERT INTO pacta.dispatch_documents (
+        id, dispatch_batch_id, vehicle_group_id, side, document_revision, export_id,
+        file_name, sha256, storage_key, snapshot_json, exported_by_auth_user_id
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11)`,
+      [
+        docId,
+        dispatchBatchId,
+        vehicleGroupId,
+        doc.side,
+        nextRev,
+        doc.exportId ?? null,
+        doc.fileName,
+        doc.sha256 ?? null,
+        doc.storageKey ?? null,
+        JSON.stringify(doc.snapshotJson ?? {}),
+        input.actorAuthUserId ?? null,
+      ],
+    )
+    documentIds.push(docId)
+  }
+
+  return { dispatchBatchId, vehicleGroups: createdVehicles, documentIds }
+}
+
+/**
+ * Stage 3 (到货实收回填): Records customer received quantity on a fulfillment line,
+ * applies FIFO settlement across cross-contract splits (older contract settled first by split_sequence
+ * unless explicit overrides are supplied), and rolls up parent batch fulfillment_status.
+ */
+export async function recordPactaReceipt(
+  client: Queryable,
+  fulfillmentLineId: string,
+  input: RecordPactaReceiptInput,
+): Promise<{
+  fulfillmentLineId: string
+  dispatchBatchId: string
+  receiptStatus: PactaReceiptStatus
+  varianceBoxQty: number
+  batchFulfillmentStatus: PactaFulfillmentStatus
+}> {
+  if (!Number.isInteger(input.receivedBoxQty) || input.receivedBoxQty < 0) {
+    throw new Error('实收箱数必须是非负整数')
+  }
+
+  const line = (
+    await client.query<
+      QueryResultRow & {
+        id: string
+        dispatch_batch_id: string
+        ordered_box_qty: number
+        pickup_box_qty: number | null
+        unit_weight_kg: string | number | null
+      }
+    >(
+      `SELECT id, dispatch_batch_id, ordered_box_qty, pickup_box_qty, unit_weight_kg
+       FROM pacta.fulfillment_lines WHERE id = $1`,
+      [fulfillmentLineId],
+    )
+  ).rows[0]
+  if (!line) throw new Error(`履约明细行不存在：${fulfillmentLineId}`)
+
+  const unitWeightKg = toNum(line.unit_weight_kg)
+  const orderedBoxes = Number(line.ordered_box_qty)
+  const varianceBoxQty = orderedBoxes - input.receivedBoxQty
+  const receiptStatus: PactaReceiptStatus = varianceBoxQty === 0 ? 'received' : 'received_with_variance'
+  const receivedQtyTon = boxesToTon(input.receivedBoxQty, unitWeightKg, input.receivedQtyTon)
+
+  await client.query(
+    `UPDATE pacta.fulfillment_lines
+     SET received_box_qty = $2,
+         received_qty_ton = $3,
+         variance_box_qty = $4,
+         variance_reason = $5,
+         receipt_status = $6,
+         pickup_status = CASE WHEN pickup_status = 'pending_pickup' THEN 'picked_up' ELSE pickup_status END,
+         pickup_box_qty = COALESCE(pickup_box_qty, ordered_box_qty),
+         pickup_qty_ton = COALESCE(pickup_qty_ton, ordered_qty_ton),
+         updated_at = now()
+     WHERE id = $1`,
+    [fulfillmentLineId, input.receivedBoxQty, receivedQtyTon, varianceBoxQty, input.varianceReason ?? null, receiptStatus],
+  )
+
+  const overrideMap = new Map((input.allocationReceivedOverrides ?? []).map((o) => [o.allocationId, o]))
+
+  for (const direction of ['purchase', 'sale'] as const) {
+    const allocs = (
+      await client.query<QueryResultRow & { id: string; allocated_ordered_box_qty: number }>(
+        `SELECT id, allocated_ordered_box_qty
+         FROM pacta.contract_allocations
+         WHERE fulfillment_line_id = $1 AND contract_direction = $2 AND allocation_status <> 'cancelled'
+         ORDER BY split_sequence ASC, id ASC`,
+        [fulfillmentLineId, direction],
+      )
+    ).rows
+
+    let remainingReceived = input.receivedBoxQty
+    for (let i = 0; i < allocs.length; i++) {
+      const alloc = allocs[i]!
+      const override = overrideMap.get(alloc.id)
+      const isLast = i === allocs.length - 1
+      const assignedBoxes = override
+        ? override.receivedBoxQty
+        : isLast
+          ? remainingReceived
+          : Math.min(remainingReceived, Number(alloc.allocated_ordered_box_qty))
+      remainingReceived = Math.max(0, remainingReceived - assignedBoxes)
+      const disposition = override?.varianceDisposition ?? input.varianceDisposition ?? 'keep_open'
+
+      await client.query(
+        `UPDATE pacta.contract_allocations
+         SET allocated_received_box_qty = $2,
+             allocated_received_qty_ton = $3,
+             variance_disposition = $4,
+             updated_at = now()
+         WHERE id = $1`,
+        [alloc.id, assignedBoxes, boxesToTon(assignedBoxes, unitWeightKg), disposition],
+      )
+    }
+  }
+
+  const siblingLines = (
+    await client.query<QueryResultRow & { receipt_status: PactaReceiptStatus }>(
+      `SELECT receipt_status FROM pacta.fulfillment_lines WHERE dispatch_batch_id = $1 AND pickup_status <> 'cancelled'`,
+      [line.dispatch_batch_id],
+    )
+  ).rows
+  const allReceived = siblingLines.length > 0 && siblingLines.every((r) => r.receipt_status !== 'pending_receipt')
+  const anyReceived = siblingLines.some((r) => r.receipt_status !== 'pending_receipt')
+  const batchFulfillmentStatus: PactaFulfillmentStatus = allReceived
+    ? 'received'
+    : anyReceived
+      ? 'partially_received'
+      : 'dispatched'
+
+  await client.query(
+    `UPDATE pacta.dispatch_batches
+     SET fulfillment_status = $2,
+         actual_received_date = COALESCE($3, actual_received_date),
+         updated_by_auth_user_id = COALESCE($4, updated_by_auth_user_id),
+         updated_at = now()
+     WHERE id = $1`,
+    [line.dispatch_batch_id, batchFulfillmentStatus, input.actualReceivedDate ?? null, input.actorAuthUserId ?? null],
+  )
+
+  return {
+    fulfillmentLineId,
+    dispatchBatchId: line.dispatch_batch_id,
+    receiptStatus,
+    varianceBoxQty,
+    batchFulfillmentStatus,
+  }
+}
+
+/**
+ * Idempotent FormDesk PDF export sync into `pacta.*`.
+ * Uses `source_export_key = 'formdesk:' + sessionId` with a transaction-scoped advisory lock
+ * so repeated PDF exports (pickup + delivery, or revised edits) update in place without double deduction.
+ */
+export async function syncFormDeskExportToPacta(
+  client: Queryable,
+  payload: FormDeskExportSyncPayload,
+): Promise<FormDeskExportSyncResult> {
+  await ensurePactaCoreSchema(client)
+  const sessionKey = payload.sessionId?.trim() || payload.exportId?.trim()
+  if (!sessionKey) throw new Error('缺少 FormDesk 同步会话标识')
+  if (!payload.lines.length) throw new Error('FormDesk 导出单据缺少货物明细行')
+
+  const sourceExportKey = `formdesk:${sessionKey}`
+  await tryAdvisoryXactLock(client, sourceExportKey)
+
+  const existingBatch = (
+    await client.query<
+      QueryResultRow & {
+        id: string
+        code: string
+        export_revision: number
+        fulfillment_status: PactaFulfillmentStatus
+      }
+    >(
+      `SELECT id, code, export_revision, fulfillment_status
+       FROM pacta.dispatch_batches WHERE source_export_key = $1 LIMIT 1`,
+      [sourceExportKey],
+    )
+  ).rows[0]
+
+  // Check if Pacta has already recorded manual receipt or manual cross-contract split on this batch
+  let preservedManualReceipt = false
+  if (existingBatch) {
+    const receiptCheck = await client.query(
+      `SELECT 1 FROM pacta.fulfillment_lines WHERE dispatch_batch_id = $1 AND receipt_status <> 'pending_receipt' LIMIT 1`,
+      [existingBatch.id],
+    )
+    const splitCheck = await client.query(
+      `SELECT 1 FROM pacta.contract_allocations ca
+       JOIN pacta.fulfillment_lines fl ON fl.id = ca.fulfillment_line_id
+       WHERE fl.dispatch_batch_id = $1 AND ca.allocation_mode = 'cross_contract_split' LIMIT 1`,
+      [existingBatch.id],
+    )
+    preservedManualReceipt = Boolean(receiptCheck.rowCount || splitCheck.rowCount)
+  }
+
+  // Match upstream purchase contract & downstream sale contract by normalized contract number / Folio code
+  const allActiveContracts = await listPriceFreeFolioContracts(client, { status: 'active' })
+  const matchContract = (
+    direction: PactaContractDirection,
+    rawNumber: string | null | undefined,
+  ): { contract: PriceFreeFolioContract | null; reason: string | null } => {
+    const norm = normalizeContractNumberForMatch(rawNumber)
+    if (!norm) return { contract: null, reason: `${direction === 'purchase' ? '上游' : '下游'}未填合同号` }
+    const candidates = allActiveContracts.filter(
+      (c) =>
+        c.contractKind === direction &&
+        (normalizeContractNumberForMatch(c.originalContractNumber) === norm ||
+          normalizeContractNumberForMatch(c.code) === norm),
+    )
+    if (candidates.length === 1) return { contract: candidates[0]!, reason: null }
+    if (candidates.length > 1) return { contract: null, reason: `命中多份${direction === 'purchase' ? '采购' : '销售'}合同候选` }
+    return { contract: null, reason: `合同号 ${rawNumber?.trim()} 尚未在 Folio 建档` }
+  }
+
+  const upstreamMatch = payload.rawUpstreamContractNumber?.trim()
+    ? matchContract('purchase', payload.rawUpstreamContractNumber)
+    : { contract: null, reason: null }
+  const downstreamMatch = payload.rawDownstreamContractNumber?.trim()
+    ? matchContract('sale', payload.rawDownstreamContractNumber)
+    : { contract: null, reason: null }
+
+  const reasons: string[] = []
+  if (upstreamMatch.reason) reasons.push(upstreamMatch.reason)
+  if (downstreamMatch.reason) reasons.push(downstreamMatch.reason)
+  if (!upstreamMatch.contract && !downstreamMatch.contract && !reasons.length) {
+    reasons.push('未填合同号')
+  }
+
+  // Check tail quota overflow for matched contracts
+  const matchedContracts: FormDeskExportSyncResult['matchedContracts'] = []
+  const checkMatchedQuota = async (direction: PactaContractDirection, contract: PriceFreeFolioContract) => {
+    const progress = (await computeContractFulfillmentProgressBatch(client, [contract]))[0]!
+    let hasOverflow = false
+    for (const line of payload.lines) {
+      const prodProg = progress.productProgress.find((p) => p.productId === line.productId)
+      if (prodProg && !prodProg.isFrameworkUnlimited && prodProg.remainingAvailableQty != null) {
+        const lineQty = direction === 'purchase' ? (line.pickupBoxQty ?? line.orderedBoxQty) : line.orderedBoxQty
+        const availBoxes =
+          isTonUnit(prodProg.agreedUnit) && prodProg.unitWeightKg && prodProg.unitWeightKg > 0
+            ? Math.floor((prodProg.remainingAvailableQty * 1000) / prodProg.unitWeightKg)
+            : Math.floor(prodProg.remainingAvailableQty)
+        if (availBoxes < lineQty) {
+          hasOverflow = true
+        }
+      }
+    }
+    const status: PactaAllocationStatus = hasOverflow ? 'pending_confirm' : 'confirmed'
+    if (hasOverflow) {
+      reasons.push(`${direction === 'purchase' ? '采购' : '销售'}合同 ${contract.code} 尾量不足待拆分`)
+    }
+    matchedContracts.push({ direction, folioContractId: contract.id, status })
+  }
+
+  if (upstreamMatch.contract) await checkMatchedQuota('purchase', upstreamMatch.contract)
+  if (downstreamMatch.contract) await checkMatchedQuota('sale', downstreamMatch.contract)
+
+  const attributionStatus: PactaAttributionStatus =
+    reasons.length === 0 && matchedContracts.some((m) => m.status === 'confirmed') ? 'matched' : 'pending_attribution'
+  const attributionReason = reasons.length ? reasons.join('；') : null
+
+  const batchId = existingBatch?.id ?? randomUUID()
+  const batchCode = existingBatch?.code ?? (await nextPactaCode(client, 'batches'))
+  const nextRevision = existingBatch ? Number(existingBatch.export_revision) + 1 : 1
+
+  if (!existingBatch) {
+    await client.query(
+      `INSERT INTO pacta.dispatch_batches (
+        id, code, source_kind, source_export_key, export_revision,
+        business_type, attribution_status, attribution_reason, fulfillment_status,
+        customer_group_id, customer_entity_id, receiving_company_name, upstream_entity_id,
+        pickup_service_entity_id, delivery_service_entity_id,
+        ship_from_warehouse_id, ship_from_warehouse_kind, ship_from_warehouse_raw,
+        ship_to_location_id, ship_to_warehouse_raw, destination_city,
+        receiver_name, receiver_phone, receiver_address, customer_receiving_time,
+        order_date, fill_date, pickup_date, shipping_date, arrival_date,
+        raw_upstream_contract_number, raw_downstream_contract_number,
+        created_by_auth_user_id, updated_by_auth_user_id
+      ) VALUES (
+        $1,$2,'formdesk_sync',$3,1,
+        $4,$5,$6,'dispatched',
+        $7,$8,$9,$10,
+        $11,$12,
+        $13,$14,$15,
+        $16,$17,$18,
+        $19,$20,$21,$22,
+        $23,$24,$25,$26,$27,
+        $28,$29,
+        $30,$30
+      )`,
+      [
+        batchId,
+        batchCode,
+        sourceExportKey,
+        payload.businessType ?? 'normal_trade',
+        attributionStatus,
+        attributionReason,
+        payload.customerGroupId ?? null,
+        payload.customerEntityId ?? null,
+        payload.receivingCompanyName ?? null,
+        payload.upstreamEntityId ?? null,
+        payload.pickupServiceEntityId ?? null,
+        payload.deliveryServiceEntityId ?? null,
+        payload.shipFromWarehouseId ?? null,
+        payload.shipFromWarehouseKind ?? 'external_other',
+        payload.shipFromWarehouseRaw ?? null,
+        payload.shipToLocationId ?? null,
+        payload.shipToWarehouseRaw ?? null,
+        payload.destinationCity ?? null,
+        payload.receiverName ?? null,
+        payload.receiverPhone ?? null,
+        payload.receiverAddress ?? null,
+        payload.customerReceivingTime ?? null,
+        payload.fillDate ?? payload.pickupDate ?? null,
+        payload.fillDate ?? null,
+        payload.pickupDate ?? null,
+        payload.shippingDate ?? null,
+        payload.arrivalDate ?? null,
+        payload.rawUpstreamContractNumber ?? null,
+        payload.rawDownstreamContractNumber ?? null,
+        payload.actorAuthUserId ?? null,
+      ],
+    )
+  } else if (preservedManualReceipt) {
+    // Do not clobber already-received quantities or manual cross-contract splits; record revision alert & attach PDF snapshot.
+    await client.query(
+      `UPDATE pacta.dispatch_batches
+       SET export_revision = $2,
+           revision_alert = '上游制单台已修订原单并重导 PDF，请复核实收与合同分摊',
+           updated_by_auth_user_id = COALESCE($3, updated_by_auth_user_id),
+           updated_at = now()
+       WHERE id = $1`,
+      [batchId, nextRevision, payload.actorAuthUserId ?? null],
+    )
+  } else {
+    await client.query(
+      `UPDATE pacta.dispatch_batches
+       SET export_revision = $2,
+           business_type = $3,
+           attribution_status = $4,
+           attribution_reason = $5,
+           customer_group_id = $6,
+           customer_entity_id = $7,
+           receiving_company_name = $8,
+           upstream_entity_id = $9,
+           pickup_service_entity_id = $10,
+           delivery_service_entity_id = $11,
+           ship_from_warehouse_id = $12,
+           ship_from_warehouse_kind = $13,
+           ship_from_warehouse_raw = $14,
+           ship_to_location_id = $15,
+           ship_to_warehouse_raw = $16,
+           destination_city = $17,
+           receiver_name = $18,
+           receiver_phone = $19,
+           receiver_address = $20,
+           customer_receiving_time = $21,
+           fill_date = $22,
+           pickup_date = $23,
+           shipping_date = $24,
+           arrival_date = $25,
+           raw_upstream_contract_number = $26,
+           raw_downstream_contract_number = $27,
+           updated_by_auth_user_id = COALESCE($28, updated_by_auth_user_id),
+           updated_at = now()
+       WHERE id = $1`,
+      [
+        batchId,
+        nextRevision,
+        payload.businessType ?? 'normal_trade',
+        attributionStatus,
+        attributionReason,
+        payload.customerGroupId ?? null,
+        payload.customerEntityId ?? null,
+        payload.receivingCompanyName ?? null,
+        payload.upstreamEntityId ?? null,
+        payload.pickupServiceEntityId ?? null,
+        payload.deliveryServiceEntityId ?? null,
+        payload.shipFromWarehouseId ?? null,
+        payload.shipFromWarehouseKind ?? 'external_other',
+        payload.shipFromWarehouseRaw ?? null,
+        payload.shipToLocationId ?? null,
+        payload.shipToWarehouseRaw ?? null,
+        payload.destinationCity ?? null,
+        payload.receiverName ?? null,
+        payload.receiverPhone ?? null,
+        payload.receiverAddress ?? null,
+        payload.customerReceivingTime ?? null,
+        payload.fillDate ?? null,
+        payload.pickupDate ?? null,
+        payload.shippingDate ?? null,
+        payload.arrivalDate ?? null,
+        payload.rawUpstreamContractNumber ?? null,
+        payload.rawDownstreamContractNumber ?? null,
+        payload.actorAuthUserId ?? null,
+      ],
+    )
+    // Replace lines & vehicles in place (only safe because no manual receipt/split exists)
+    await client.query(`DELETE FROM pacta.fulfillment_lines WHERE dispatch_batch_id = $1`, [batchId])
+    await client.query(`DELETE FROM pacta.vehicle_groups WHERE dispatch_batch_id = $1`, [batchId])
+  }
+
+  if (!preservedManualReceipt) {
+    const productRecords = await loadFolioRecordsByIds(
+      client,
+      payload.lines.map((l) => l.productId),
+    )
+    const vehicleGroupByKey = new Map<string, string>()
+
+    for (const [idx, line] of payload.lines.entries()) {
+      const vKey = line.vehicleKey?.trim() || line.vehicleNumber?.trim() || 'vehicle-1'
+      let vehicleGroupId = vehicleGroupByKey.get(vKey)
+      if (!vehicleGroupId) {
+        vehicleGroupId = randomUUID()
+        const vehicleCode = await nextPactaCode(client, 'vehicles')
+        await client.query(
+          `INSERT INTO pacta.vehicle_groups (
+            id, code, dispatch_batch_id, vehicle_key, vehicle_number, vehicle_type,
+            driver_name, driver_phone, driver_id_card
+          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+          [
+            vehicleGroupId,
+            vehicleCode,
+            batchId,
+            vKey,
+            line.vehicleNumber ?? null,
+            line.vehicleType ?? null,
+            line.driverName ?? null,
+            line.driverPhone ?? null,
+            line.driverIdCard ?? null,
+          ],
+        )
+        vehicleGroupByKey.set(vKey, vehicleGroupId)
+      }
+
+      const prodFields = productRecords.get(line.productId)?.fields
+      const packageUnit = line.packageUnit?.trim() || extractProductPackageUnitFromFields(prodFields) || '箱'
+      const unitWeightKg = line.unitWeightKg ?? extractProductUnitWeightKgFromFields(prodFields)
+      const orderedBoxQty = line.orderedBoxQty
+      const orderedQtyTon = boxesToTon(orderedBoxQty, unitWeightKg, line.orderedQtyTon)
+      const pickupBoxQty = line.pickupBoxQty ?? orderedBoxQty
+      const pickupQtyTon = boxesToTon(pickupBoxQty, unitWeightKg, line.pickupQtyTon)
+      const lineId = randomUUID()
+
+      await client.query(
+        `INSERT INTO pacta.fulfillment_lines (
+          id, dispatch_batch_id, vehicle_group_id, line_no, product_id, package_unit, unit_weight_kg,
+          ordered_box_qty, ordered_qty_ton, pickup_box_qty, pickup_qty_ton, pickup_status,
+          received_box_qty, received_qty_ton, receipt_status, batch_text, pickup_notes, delivery_notes
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'picked_up',NULL,NULL,'pending_receipt',$12,$13,$14)`,
+        [
+          lineId,
+          batchId,
+          vehicleGroupId,
+          idx + 1,
+          line.productId,
+          packageUnit,
+          unitWeightKg,
+          orderedBoxQty,
+          orderedQtyTon,
+          pickupBoxQty,
+          pickupQtyTon,
+          line.batchText ?? null,
+          line.pickupNotes ?? null,
+          line.deliveryNotes ?? null,
+        ],
+      )
+
+      for (const matched of matchedContracts) {
+        await client.query(
+          `INSERT INTO pacta.contract_allocations (
+            id, fulfillment_line_id, contract_direction, folio_contract_id, product_id,
+            allocation_mode, split_sequence, allocated_ordered_box_qty, allocated_ordered_qty_ton,
+            allocated_pickup_box_qty, allocated_pickup_qty_ton, allocated_received_box_qty, allocated_received_qty_ton,
+            variance_disposition, allocation_status
+          ) VALUES ($1,$2,$3,$4,$5,'single',0,$6,$7,$8,$9,NULL,NULL,'keep_open',$10)`,
+          [
+            randomUUID(),
+            lineId,
+            matched.direction,
+            matched.folioContractId,
+            line.productId,
+            orderedBoxQty,
+            orderedQtyTon,
+            pickupBoxQty,
+            pickupQtyTon,
+            matched.status,
+          ],
+        )
+      }
+    }
+  }
+
+  // Always attach latest document snapshot idempotently
+  await client.query(
+    `INSERT INTO pacta.dispatch_documents (
+      id, dispatch_batch_id, vehicle_group_id, side, document_revision, export_id,
+      file_name, sha256, storage_key, snapshot_json, exported_by_auth_user_id
+    ) VALUES ($1,$2,NULL,$3,$4,$5,$6,$7,$8,$9::jsonb,$10)`,
+    [
+      randomUUID(),
+      batchId,
+      payload.side,
+      nextRevision,
+      payload.exportId,
+      payload.fileName,
+      payload.sha256 ?? null,
+      payload.storageKey ?? null,
+      JSON.stringify(payload.snapshotJson ?? {}),
+      payload.actorAuthUserId ?? null,
+    ],
+  )
+
+  return {
+    dispatchBatchId: batchId,
+    batchCode,
+    exportRevision: nextRevision,
+    attributionStatus,
+    attributionReason,
+    preservedManualReceipt,
+    matchedContracts,
+  }
+}
+
+/**
+ * Price-free and PII-free projection for Stoka (计划).
+ * Strictly filters `business_type = 'normal_trade'`, `ship_from_warehouse_kind = 'xsy_port_warehouse'`,
+ * and `fulfillment_status <> 'cancelled'`, computing `warehouseDeductionDate = coalesce(pickup_date, shipping_date, arrival_date)`.
+ */
+export async function listStokaCustomerOrdersProjection(
+  client: Queryable,
+  filters: {
+    startDate?: string
+    endDate?: string
+    customerGroupId?: string
+    productId?: string
+    shipFromWarehouseId?: string
+  } = {},
+): Promise<StokaCustomerOrderProjection[]> {
+  const hasPacta = await client
+    .query(`SELECT 1 FROM pacta.fulfillment_lines LIMIT 0`)
+    .then(() => true)
+    .catch(() => false)
+  if (!hasPacta) return []
+
+  const conditions = [
+    `db.business_type = 'normal_trade'`,
+    `db.ship_from_warehouse_kind = 'xsy_port_warehouse'`,
+    `db.fulfillment_status <> 'cancelled'`,
+    `fl.pickup_status <> 'cancelled'`,
+  ]
+  const params: unknown[] = []
+  let idx = 1
+
+  if (filters.customerGroupId) {
+    conditions.push(`db.customer_group_id = $${idx++}`)
+    params.push(filters.customerGroupId)
+  }
+  if (filters.productId) {
+    conditions.push(`fl.product_id = $${idx++}`)
+    params.push(filters.productId)
+  }
+  if (filters.shipFromWarehouseId) {
+    conditions.push(`db.ship_from_warehouse_id = $${idx++}`)
+    params.push(filters.shipFromWarehouseId)
+  }
+
+  const rows = (
+    await client.query<
+      QueryResultRow & {
+        fulfillment_line_id: string
+        dispatch_batch_id: string
+        batch_code: string
+        fulfillment_status: PactaFulfillmentStatus
+        attribution_status: PactaAttributionStatus
+        pickup_status: PactaPickupStatus
+        receipt_status: PactaReceiptStatus
+        customer_group_id: string | null
+        customer_entity_id: string | null
+        receiving_company_name: string | null
+        product_id: string
+        package_unit: string
+        unit_weight_kg: string | number | null
+        ship_from_warehouse_id: string | null
+        ship_from_warehouse_raw: string | null
+        ship_to_location_id: string | null
+        ship_to_warehouse_raw: string | null
+        destination_city: string | null
+        order_date: Date | string | null
+        pickup_date: Date | string | null
+        shipping_date: Date | string | null
+        arrival_date: Date | string | null
+        actual_received_date: Date | string | null
+        ordered_box_qty: number
+        ordered_qty_ton: string | number | null
+        pickup_box_qty: number | null
+        pickup_qty_ton: string | number | null
+        received_box_qty: number | null
+        received_qty_ton: string | number | null
+      }
+    >(
+      `SELECT
+         fl.id AS fulfillment_line_id,
+         fl.dispatch_batch_id,
+         db.code AS batch_code,
+         db.fulfillment_status,
+         db.attribution_status,
+         fl.pickup_status,
+         fl.receipt_status,
+         db.customer_group_id,
+         db.customer_entity_id,
+         db.receiving_company_name,
+         fl.product_id,
+         fl.package_unit,
+         fl.unit_weight_kg,
+         db.ship_from_warehouse_id,
+         db.ship_from_warehouse_raw,
+         db.ship_to_location_id,
+         db.ship_to_warehouse_raw,
+         db.destination_city,
+         db.order_date,
+         db.pickup_date,
+         db.shipping_date,
+         db.arrival_date,
+         db.actual_received_date,
+         fl.ordered_box_qty,
+         fl.ordered_qty_ton,
+         fl.pickup_box_qty,
+         fl.pickup_qty_ton,
+         fl.received_box_qty,
+         fl.received_qty_ton
+       FROM pacta.fulfillment_lines fl
+       JOIN pacta.dispatch_batches db ON db.id = fl.dispatch_batch_id
+       WHERE ${conditions.join(' AND ')}
+       ORDER BY COALESCE(db.arrival_date, db.shipping_date, db.pickup_date, db.order_date) DESC NULLS LAST,
+                db.created_at DESC, fl.line_no ASC`,
+      params,
+    )
+  ).rows
+
+  if (!rows.length) return []
+
+  const lineIds = rows.map((r) => r.fulfillment_line_id)
+  const linePlaceholders = lineIds.map((_, i) => `$${i + 1}`).join(', ')
+  const saleAllocRows = (
+    await client.query<
+      QueryResultRow & {
+        id: string
+        fulfillment_line_id: string
+        folio_contract_id: string
+        contract_code: string
+        original_contract_number: string | null
+        allocated_ordered_box_qty: number
+        allocated_received_box_qty: number | null
+        allocation_status: PactaAllocationStatus
+      }
+    >(
+      `SELECT
+         ca.id,
+         ca.fulfillment_line_id,
+         ca.folio_contract_id,
+         fc.code AS contract_code,
+         fc.original_contract_number,
+         ca.allocated_ordered_box_qty,
+         ca.allocated_received_box_qty,
+         ca.allocation_status
+       FROM pacta.contract_allocations ca
+       JOIN folio.contracts fc ON fc.id = ca.folio_contract_id
+       WHERE ca.fulfillment_line_id IN (${linePlaceholders})
+         AND ca.contract_direction = 'sale'
+         AND ca.allocation_status <> 'cancelled'
+       ORDER BY ca.split_sequence ASC, ca.id ASC`,
+      lineIds,
+    )
+  ).rows
+
+  const saleAllocsByLine = new Map<string, StokaCustomerOrderProjection['saleContractAllocations']>()
+  for (const row of saleAllocRows) {
+    const list = saleAllocsByLine.get(row.fulfillment_line_id) ?? []
+    list.push({
+      allocationId: row.id,
+      folioContractId: row.folio_contract_id,
+      contractCode: row.contract_code,
+      originalContractNumber: row.original_contract_number,
+      allocatedOrderedBoxQty: Number(row.allocated_ordered_box_qty),
+      allocatedReceivedBoxQty: row.allocated_received_box_qty == null ? null : Number(row.allocated_received_box_qty),
+      allocationStatus: row.allocation_status,
+    })
+    saleAllocsByLine.set(row.fulfillment_line_id, list)
+  }
+
+  const locationIds = rows.flatMap((r) => [r.ship_from_warehouse_id, r.ship_to_location_id]).filter((v): v is string => Boolean(v))
+  const locationsMap = await loadFolioRecordsByIds(client, locationIds)
+
+  return rows
+    .map((row): StokaCustomerOrderProjection => {
+      const orderDate = toDateOnly(row.order_date)
+      const pickupDate = toDateOnly(row.pickup_date)
+      const shippingDate = toDateOnly(row.shipping_date)
+      const arrivalDate = toDateOnly(row.arrival_date)
+      const actualReceivedDate = toDateOnly(row.actual_received_date)
+      const warehouseDeductionDate = pickupDate ?? shippingDate ?? arrivalDate ?? orderDate
+      const unitWeightKg = toNum(row.unit_weight_kg)
+      const orderedBoxQty = Number(row.ordered_box_qty)
+      const outboundBoxQty = Number(row.pickup_box_qty ?? row.ordered_box_qty)
+      const outboundQtyTon =
+        toNum(row.pickup_qty_ton) ?? toNum(row.ordered_qty_ton) ?? boxesToTon(outboundBoxQty, unitWeightKg)
+      const shipFromRec = row.ship_from_warehouse_id ? locationsMap.get(row.ship_from_warehouse_id) : undefined
+      const shipToRec = row.ship_to_location_id ? locationsMap.get(row.ship_to_location_id) : undefined
+
+      return {
+        fulfillmentLineId: row.fulfillment_line_id,
+        dispatchBatchId: row.dispatch_batch_id,
+        batchCode: row.batch_code,
+        businessType: 'normal_trade',
+        fulfillmentStatus: row.fulfillment_status,
+        attributionStatus: row.attribution_status,
+        pickupStatus: row.pickup_status,
+        receiptStatus: row.receipt_status,
+        customerGroupId: row.customer_group_id,
+        customerEntityId: row.customer_entity_id,
+        receivingCompanyName: row.receiving_company_name,
+        productId: row.product_id,
+        packageUnit: row.package_unit,
+        unitWeightKg,
+        shipFromWarehouseId: row.ship_from_warehouse_id,
+        shipFromWarehouseName:
+          (shipFromRec ? folioLocationName(shipFromRec.fields) : '') || row.ship_from_warehouse_raw || null,
+        shipToLocationId: row.ship_to_location_id,
+        shipToLocationName: (shipToRec ? folioLocationName(shipToRec.fields) : '') || row.ship_to_warehouse_raw || null,
+        destinationCity: row.destination_city,
+        orderDate,
+        pickupDate,
+        shippingDate,
+        arrivalDate,
+        actualReceivedDate,
+        warehouseDeductionDate,
+        orderedBoxQty,
+        orderedQtyTon: toNum(row.ordered_qty_ton),
+        outboundBoxQty,
+        outboundQtyTon,
+        receivedBoxQty: row.received_box_qty == null ? null : Number(row.received_box_qty),
+        receivedQtyTon: toNum(row.received_qty_ton),
+        saleContractAllocations: saleAllocsByLine.get(row.fulfillment_line_id) ?? [],
+      }
+    })
+    .filter((item) => {
+      const anchor = item.arrivalDate ?? item.warehouseDeductionDate
+      if (filters.startDate && anchor && anchor < filters.startDate) return false
+      if (filters.endDate && anchor && anchor > filters.endDate) return false
+      return true
+    })
+}
+
+/**
+ * Fulfillment + vehicle-group feed for Richer zero-re-entry costing & freight allocation.
+ */
+export async function listRicherFulfillmentFeed(
+  client: Queryable,
+  filters: {
+    folioContractId?: string
+    vehicleGroupId?: string
+    includeUnpickedOrders?: boolean
+  } = {},
+): Promise<RicherFulfillmentFeedItem[]> {
+  const hasPacta = await client
+    .query(`SELECT 1 FROM pacta.fulfillment_lines LIMIT 0`)
+    .then(() => true)
+    .catch(() => false)
+  if (!hasPacta) return []
+
+  const conditions = [`db.fulfillment_status <> 'cancelled'`, `fl.pickup_status <> 'cancelled'`]
+  const params: unknown[] = []
+  let idx = 1
+
+  if (!filters.includeUnpickedOrders) {
+    conditions.push(`fl.pickup_status = 'picked_up'`)
+  }
+  if (filters.vehicleGroupId) {
+    conditions.push(`fl.vehicle_group_id = $${idx++}`)
+    params.push(filters.vehicleGroupId)
+  }
+  if (filters.folioContractId) {
+    conditions.push(
+      `EXISTS (SELECT 1 FROM pacta.contract_allocations ca WHERE ca.fulfillment_line_id = fl.id AND ca.folio_contract_id = $${idx++} AND ca.allocation_status = 'confirmed')`,
+    )
+    params.push(filters.folioContractId)
+  }
+
+  const rows = (
+    await client.query<
+      QueryResultRow & {
+        fulfillment_line_id: string
+        dispatch_batch_id: string
+        batch_code: string
+        business_type: PactaBusinessType
+        fulfillment_status: PactaFulfillmentStatus
+        pickup_status: PactaPickupStatus
+        receipt_status: PactaReceiptStatus
+        product_id: string
+        package_unit: string
+        unit_weight_kg: string | number | null
+        ordered_box_qty: number
+        ordered_qty_ton: string | number | null
+        pickup_box_qty: number | null
+        pickup_qty_ton: string | number | null
+        received_box_qty: number | null
+        received_qty_ton: string | number | null
+        variance_box_qty: number | null
+        variance_reason: string | null
+        order_date: Date | string | null
+        pickup_date: Date | string | null
+        shipping_date: Date | string | null
+        arrival_date: Date | string | null
+        actual_received_date: Date | string | null
+        vg_id: string | null
+        vg_code: string | null
+        vg_vehicle_number: string | null
+        vg_vehicle_type: string | null
+        vg_driver_name: string | null
+        vg_external_shared_tonnage: string | number | null
+        vg_external_tonnage_note: string | null
+      }
+    >(
+      `SELECT
+         fl.id AS fulfillment_line_id,
+         fl.dispatch_batch_id,
+         db.code AS batch_code,
+         db.business_type,
+         db.fulfillment_status,
+         fl.pickup_status,
+         fl.receipt_status,
+         fl.product_id,
+         fl.package_unit,
+         fl.unit_weight_kg,
+         fl.ordered_box_qty,
+         fl.ordered_qty_ton,
+         fl.pickup_box_qty,
+         fl.pickup_qty_ton,
+         fl.received_box_qty,
+         fl.received_qty_ton,
+         fl.variance_box_qty,
+         fl.variance_reason,
+         db.order_date,
+         db.pickup_date,
+         db.shipping_date,
+         db.arrival_date,
+         db.actual_received_date,
+         vg.id AS vg_id,
+         vg.code AS vg_code,
+         vg.vehicle_number AS vg_vehicle_number,
+         vg.vehicle_type AS vg_vehicle_type,
+         vg.driver_name AS vg_driver_name,
+         vg.external_shared_tonnage AS vg_external_shared_tonnage,
+         vg.external_tonnage_note AS vg_external_tonnage_note
+       FROM pacta.fulfillment_lines fl
+       JOIN pacta.dispatch_batches db ON db.id = fl.dispatch_batch_id
+       LEFT JOIN pacta.vehicle_groups vg ON vg.id = fl.vehicle_group_id
+       WHERE ${conditions.join(' AND ')}
+       ORDER BY COALESCE(db.pickup_date, db.shipping_date, db.order_date) DESC NULLS LAST, db.created_at DESC, fl.line_no ASC`,
+      params,
+    )
+  ).rows
+
+  if (!rows.length) return []
+
+  const lineIds = rows.map((r) => r.fulfillment_line_id)
+  const placeholders = lineIds.map((_, i) => `$${i + 1}`).join(', ')
+  const allocRows = (
+    await client.query<
+      QueryResultRow & {
+        id: string
+        fulfillment_line_id: string
+        contract_direction: PactaContractDirection
+        folio_contract_id: string
+        allocated_ordered_box_qty: number
+        allocated_pickup_box_qty: number | null
+        allocated_received_box_qty: number | null
+        allocation_status: PactaAllocationStatus
+      }
+    >(
+      `SELECT id, fulfillment_line_id, contract_direction, folio_contract_id,
+              allocated_ordered_box_qty, allocated_pickup_box_qty, allocated_received_box_qty, allocation_status
+       FROM pacta.contract_allocations
+       WHERE fulfillment_line_id IN (${placeholders}) AND allocation_status = 'confirmed'
+       ORDER BY split_sequence ASC, id ASC`,
+      lineIds,
+    )
+  ).rows
+
+  const purchaseByLine = new Map<string, RicherFulfillmentFeedItem['purchaseAllocations']>()
+  const saleByLine = new Map<string, RicherFulfillmentFeedItem['saleAllocations']>()
+  for (const alloc of allocRows) {
+    const entry = {
+      allocationId: alloc.id,
+      folioContractId: alloc.folio_contract_id,
+      allocatedOrderedBoxQty: Number(alloc.allocated_ordered_box_qty),
+      allocatedPickupBoxQty: alloc.allocated_pickup_box_qty == null ? null : Number(alloc.allocated_pickup_box_qty),
+      allocatedReceivedBoxQty: alloc.allocated_received_box_qty == null ? null : Number(alloc.allocated_received_box_qty),
+      allocationStatus: alloc.allocation_status,
+    }
+    const target = alloc.contract_direction === 'purchase' ? purchaseByLine : saleByLine
+    const list = target.get(alloc.fulfillment_line_id) ?? []
+    list.push(entry)
+    target.set(alloc.fulfillment_line_id, list)
+  }
+
+  return rows.map((row) => ({
+    fulfillmentLineId: row.fulfillment_line_id,
+    dispatchBatchId: row.dispatch_batch_id,
+    batchCode: row.batch_code,
+    businessType: row.business_type,
+    fulfillmentStatus: row.fulfillment_status,
+    pickupStatus: row.pickup_status,
+    receiptStatus: row.receipt_status,
+    productId: row.product_id,
+    packageUnit: row.package_unit,
+    unitWeightKg: toNum(row.unit_weight_kg),
+    orderedBoxQty: Number(row.ordered_box_qty),
+    orderedQtyTon: toNum(row.ordered_qty_ton),
+    pickupBoxQty: row.pickup_box_qty == null ? null : Number(row.pickup_box_qty),
+    pickupQtyTon: toNum(row.pickup_qty_ton),
+    receivedBoxQty: row.received_box_qty == null ? null : Number(row.received_box_qty),
+    receivedQtyTon: toNum(row.received_qty_ton),
+    varianceBoxQty: row.variance_box_qty == null ? null : Number(row.variance_box_qty),
+    varianceReason: row.variance_reason,
+    orderDate: toDateOnly(row.order_date),
+    pickupDate: toDateOnly(row.pickup_date),
+    shippingDate: toDateOnly(row.shipping_date),
+    arrivalDate: toDateOnly(row.arrival_date),
+    actualReceivedDate: toDateOnly(row.actual_received_date),
+    vehicleGroup: row.vg_id
+      ? {
+          id: row.vg_id,
+          code: row.vg_code!,
+          vehicleNumber: row.vg_vehicle_number,
+          vehicleType: row.vg_vehicle_type,
+          driverName: row.vg_driver_name,
+          externalSharedTonnage: toNum(row.vg_external_shared_tonnage),
+          externalTonnageNote: row.vg_external_tonnage_note,
+        }
+      : null,
+    purchaseAllocations: purchaseByLine.get(row.fulfillment_line_id) ?? [],
+    saleAllocations: saleByLine.get(row.fulfillment_line_id) ?? [],
+  }))
+}

@@ -16,6 +16,7 @@ export function requiredCapabilities(request: Pick<Request, 'method' | 'path'>):
     if (/^\/contacts(?:\/[^/]+\/revisions)?$/.test(path)) return ['contacts.view']
     if (/^\/tasks(?:\/[^/]+\/assignees|\/counts)?$/.test(path)) return ['tasks.view']
     if (path === '/signing-assets' || path === '/signing-asset-folders' || /^\/signing-assets\/[^/]+\/image$/.test(path)) return ['records.view']
+    if (/^\/contracts\/[^/]+\/fulfillment$/.test(path)) return ['records.view']
     if (path === '/source' || path === '/sync' || /^\/(?:records\/[^/]+\/[^/]+(?:\/impact)?|attachments\/[^/]+|requests\/[^/]+)$/.test(path)) return ['records.view']
   }
   if (method === 'POST') {
@@ -37,6 +38,7 @@ export function requiredCapabilities(request: Pick<Request, 'method' | 'path'>):
     if (/^\/signing-assets\/[^/]+$/.test(path)) return ['records.view']
   }
   if (method === 'PUT' && /^\/contacts\/[^/]+$/.test(path)) return ['contacts.edit']
+  if (method === 'PUT' && /^\/contracts\/[^/]+\/quotas$/.test(path)) return ['records.edit']
   if (method === 'PUT' && /^\/records\/[^/]+\/[^/]+$/.test(path)) return ['records.edit']
   throw new HttpError(404, '接口不存在')
 }

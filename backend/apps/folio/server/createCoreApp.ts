@@ -235,6 +235,52 @@ export function createCoreFolioApp(repository: PostgresFolioRepository, options:
     }
   })
 
+  app.get('/api/contracts/:id/fulfillment', async (request, response, next) => {
+    try {
+      requireActor(request as AuthenticatedRequest)
+      const fulfillment = await repository.getContractFulfillment(String(request.params.id))
+      response.set('Cache-Control', 'no-store').json({ fulfillment })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.put('/api/contracts/:id/quotas', async (request, response, next) => {
+    try {
+      const actor = requireEditor(request as AuthenticatedRequest)
+      const rawQuotas: unknown = request.body?.quotas
+      if (!Array.isArray(rawQuotas)) throw new HttpError(400, 'quotas 必须是数组')
+      const quotas = rawQuotas.map((item) => {
+        if (!item || typeof item !== 'object' || Array.isArray(item)) throw new HttpError(400, '产品额度项无效')
+        const entry = item as Record<string, unknown>
+        const productId = typeof entry.productId === 'string' ? entry.productId.trim() : ''
+        if (!productId) throw new HttpError(400, '产品 ID 不能为空')
+        const agreedQuantity =
+          entry.agreedQuantity === null || entry.agreedQuantity === undefined || entry.agreedQuantity === ''
+            ? null
+            : Number(entry.agreedQuantity)
+        if (agreedQuantity !== null && (!Number.isFinite(agreedQuantity) || agreedQuantity <= 0)) {
+          throw new HttpError(400, '约定数量必须是大于 0 的数字')
+        }
+        const agreedUnit = typeof entry.agreedUnit === 'string' ? entry.agreedUnit.trim() || null : null
+        const quotaDeductionBasis: 'outbound' | 'received' | 'auto_direction' | undefined =
+          entry.quotaDeductionBasis === 'outbound' ||
+          entry.quotaDeductionBasis === 'received' ||
+          entry.quotaDeductionBasis === 'auto_direction'
+            ? entry.quotaDeductionBasis
+            : undefined
+        return { productId, agreedQuantity, agreedUnit, quotaDeductionBasis }
+      })
+      const fulfillment = await repository.updateContractQuotas(String(request.params.id), quotas, {
+        actorAuthUserId: actor.authUserId,
+        actorDisplayName: actor.displayName,
+      })
+      response.json({ fulfillment })
+    } catch (error) {
+      next(error)
+    }
+  })
+
   app.get('/api/records/:kind/:id/impact', async (request, response, next) => {
     try {
       requireActor(request as AuthenticatedRequest)

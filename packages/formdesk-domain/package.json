@@ -13,13 +13,46 @@
     "ownerApp": "formdesk",
     "allowedConsumers": [
       "backend/apps/formdesk/package.json",
-      "frontend/apps/formdesk/package.json"
+      "frontend/apps/formdesk/package.json",
+      "packages/logistics-pdf-renderer/package.json"
     ]
   },
   "exports": {
     "./intake": {
       "types": "./dist/intake.d.ts",
       "default": "./dist/intake.js"
+    },
+    "./types": {
+      "types": "./dist/documentTypes.d.ts",
+      "default": "./dist/documentTypes.js"
+    },
+    "./documentLines": {
+      "types": "./dist/documentLines.d.ts",
+      "default": "./dist/documentLines.js"
+    },
+    "./productDisplay": {
+      "types": "./dist/productDisplay.d.ts",
+      "default": "./dist/productDisplay.js"
+    },
+    "./draftModel": {
+      "types": "./dist/draftModel.d.ts",
+      "default": "./dist/draftModel.js"
+    },
+    "./signingLayers": {
+      "types": "./dist/signingLayers.d.ts",
+      "default": "./dist/signingLayers.js"
+    },
+    "./documentResolver": {
+      "types": "./dist/documentResolver.d.ts",
+      "default": "./dist/documentResolver.js"
+    },
+    "./autoFill": {
+      "types": "./dist/autoFill.d.ts",
+      "default": "./dist/autoFill.js"
+    },
+    "./documentHtml": {
+      "types": "./dist/documentHtml.d.ts",
+      "default": "./dist/documentHtml.js"
     }
   },
   "files": ["dist"]

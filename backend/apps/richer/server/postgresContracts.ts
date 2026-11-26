@@ -1,12 +1,94 @@
 import { randomUUID } from 'node:crypto'
 import { type PoolClient,type QueryResultRow } from 'pg'
-import { findFolioContractByFileSha256,resolveFolioRecordId,upsertFolioContractFromRicher,upsertFolioFile } from '@trada/core-db'
+import {
+  findFolioContractByFileSha256,
+  getFolioContract,
+  resolveFolioRecordId,
+  upsertFolioContractFromRicher,
+  upsertFolioContractProductQuotas,
+  upsertFolioFile,
+  type FolioContractProductQuotaInput,
+} from '@trada/core-db'
 import type { ContractEvidenceDocumentInput,ContractLineInput,ContractMainDocumentInput,CreateContractAmountItemInput,CreateContractLegalEventInput,CreateContractLinkInput,CreateLegalContractInput,CreateOtherCostInput,DuplicateContractLookupResult,ExecutionBasisInput,ReconcileOtherCostInput,ReviseLegalContractInput,UpdateDraftLegalContractInput } from './businessRepository.js'
 import { OTHER_COST_TYPES, TRADE_TERMS, tradeTermToPriceBasis, type LegalContract, type RicherActor, type RicherDocument, type TradeDeal } from './domain.js'
 import { HttpError } from './httpError.js'
 import type { PostgresRicherBusinessRepository } from './postgresBusinessRepository.js'
 import { syncFolioContractsToRicher } from './folioContractSync.js'
 import { assertFolioReferenceSources,audit,ContractRow,dec,ExecutionBasisRow,idempotencyReplay,loadContractLinks,loadContracts,loadDeals,loadOtherCosts,previousDate,recordIdempotency,replaceFolioReferences,requestFingerprint,required,validDate,visibleOwnerAuthUserIds,visibleSql,withTransaction } from './postgresRepositoryHelpers.js'
+
+function parsePositiveQuantity(value: string | number | null | undefined): number | null {
+  if (value === null || value === undefined || value === '') return null
+  const num = typeof value === 'number' ? value : Number(value)
+  return Number.isFinite(num) && num > 0 ? num : null
+}
+
+/**
+ * Derives non-sensitive physical product quotas (`agreedQuantity`, `agreedUnit`, `unitWeightKg`)
+ * from Richer contract lines / header quantity for `folio.contract_products` without ever
+ * leaking unit prices, tax rates, or profit figures, and without double-summing price-interval rows.
+ */
+async function buildFolioProductQuotasFromRicher(
+  client: PoolClient,
+  localProductIds: string[],
+  lines?: ReadonlyArray<{
+    productId: string | null
+    quantity?: string | null
+    quantityUnit?: string | null
+    unitWeightKg?: string | null
+  }>,
+  fallbackCommercial?: { quantity: string | null; quantityUnit: string | null } | null,
+): Promise<{ folioProductIds: string[]; productQuotas: FolioContractProductQuotaInput[] }> {
+  const folioProductIds: string[] = []
+  const quotaByFolioProduct = new Map<string, FolioContractProductQuotaInput>()
+
+  const resolveLocalProduct = async (localPid: string): Promise<string | null> => {
+    const resolved = await resolveFolioRecordId(client, 'products', localPid)
+    if (resolved && !folioProductIds.includes(resolved)) folioProductIds.push(resolved)
+    return resolved
+  }
+
+  for (const pid of localProductIds) {
+    const resolved = await resolveLocalProduct(pid)
+    if (resolved && !quotaByFolioProduct.has(resolved)) {
+      quotaByFolioProduct.set(resolved, { productId: resolved })
+    }
+  }
+
+  // First positive quantity per product wins so multi-interval price revisions never double-count volume.
+  for (const line of lines ?? []) {
+    if (!line.productId?.trim()) continue
+    const resolved = await resolveLocalProduct(line.productId.trim())
+    if (!resolved) continue
+    const current = quotaByFolioProduct.get(resolved) ?? { productId: resolved }
+    const qty = parsePositiveQuantity(line.quantity)
+    const weight = parsePositiveQuantity(line.unitWeightKg)
+    if (current.agreedQuantity == null && qty !== null) {
+      current.agreedQuantity = qty
+      current.agreedUnit = line.quantityUnit?.trim() || null
+    }
+    if (current.unitWeightKg == null && weight !== null) {
+      current.unitWeightKg = weight
+    }
+    quotaByFolioProduct.set(resolved, current)
+  }
+
+  // Single-product contracts without explicit line quantities fall back to header quantity/unit.
+  if (folioProductIds.length === 1 && fallbackCommercial) {
+    const soleId = folioProductIds[0]!
+    const current = quotaByFolioProduct.get(soleId) ?? { productId: soleId }
+    const headerQty = parsePositiveQuantity(fallbackCommercial.quantity)
+    if (current.agreedQuantity == null && headerQty !== null) {
+      current.agreedQuantity = headerQty
+      current.agreedUnit = fallbackCommercial.quantityUnit?.trim() || null
+      quotaByFolioProduct.set(soleId, current)
+    }
+  }
+
+  return {
+    folioProductIds,
+    productQuotas: folioProductIds.map((pid) => quotaByFolioProduct.get(pid) ?? { productId: pid }),
+  }
+}
 
 export async function repo_listLegalContracts(this: PostgresRicherBusinessRepository, actor: RicherActor, dealId?: string) {
     await syncFolioContractsToRicher(this.pool)
@@ -403,11 +485,12 @@ export async function repo_createLegalContract(this: PostgresRicherBusinessRepos
         const resolvedPartyId = await resolveFolioRecordId(client, 'parties', commercial.partyId)
         const canAutoCreate = Boolean(folioContractId || (resolvedOwnId && resolvedPartyId))
         if (canAutoCreate) {
-          const validFolioProducts: string[] = []
-          for (const pid of productIds) {
-            const resolvedProd = await resolveFolioRecordId(client, 'products', pid)
-            if (resolvedProd && !validFolioProducts.includes(resolvedProd)) validFolioProducts.push(resolvedProd)
-          }
+          const { folioProductIds: validFolioProducts, productQuotas } = await buildFolioProductQuotasFromRicher(
+            client,
+            productIds,
+            input.lines,
+            commercial,
+          )
           const partyGroupId = !deal?.customerGroupId && input.direction === 'sale'
             ? (await client.query<{ customer_group_id: string | null }>('select customer_group_id from parties where id=$1', [commercial.partyId])).rows[0]?.customer_group_id ?? null
             : null
@@ -428,6 +511,7 @@ export async function repo_createLegalContract(this: PostgresRicherBusinessRepos
             counterpartyEntityId: resolvedPartyId ?? commercial.partyId,
             customerGroupId: validFolioGroup,
             productIds: validFolioProducts,
+            productQuotas,
             signedDate,
             effectiveDate,
             expiryDate,
@@ -546,11 +630,15 @@ export async function repo_updateDraftLegalContract(this: PostgresRicherBusiness
           if (input.lines.length > 0) await insertNormalizedContractLines(client, id, input.lines)
         }
         if (currentContract.folioContractId && hasFolioContracts && (row.direction === 'purchase' || row.direction === 'sale')) {
-          const validFolioProducts: string[] = []
-          for (const pid of productIds) {
-            const resolved = await resolveFolioRecordId(client, 'products', pid)
-            if (resolved && !validFolioProducts.includes(resolved)) validFolioProducts.push(resolved)
-          }
+          const allowedProductSet = new Set(productIds)
+          const effectiveLines = (input.lines !== undefined ? input.lines : (currentContract.lines ?? []))
+            .filter((line) => Boolean(line.productId && allowedProductSet.has(line.productId)))
+          const { folioProductIds: validFolioProducts, productQuotas } = await buildFolioProductQuotasFromRicher(
+            client,
+            productIds,
+            effectiveLines,
+            commercial,
+          )
           const resolvedOwn = await resolveFolioRecordId(client, 'own_entities', commercial.ownEntityId)
           const resolvedParty = await resolveFolioRecordId(client, 'parties', commercial.partyId)
           const resolvedGroup = await resolveFolioRecordId(client, 'customer_groups', deal?.customerGroupId ?? null)
@@ -565,6 +653,7 @@ export async function repo_updateDraftLegalContract(this: PostgresRicherBusiness
             counterpartyEntityId: resolvedParty ?? '',
             customerGroupId: resolvedGroup,
             productIds: validFolioProducts,
+            productQuotas: input.lines !== undefined || commercial.quantity !== currentContract.quantity ? productQuotas : undefined,
             signedDate,
             effectiveDate,
             expiryDate,
@@ -671,11 +760,13 @@ export async function repo_reviseLegalContract(this: PostgresRicherBusinessRepos
         await audit(client, actor, current ? 'document.versioned' : 'document.created', 'document', documentId)
       }
       if (currentContract.folioContractId && hasFolioContracts && (row.direction === 'purchase' || row.direction === 'sale')) {
-        const validFolioProducts: string[] = []
-        for (const pid of productIds) {
-          const resolved = await resolveFolioRecordId(client, 'products', pid)
-          if (resolved && !validFolioProducts.includes(resolved)) validFolioProducts.push(resolved)
-        }
+        const allowedProductSet = new Set(productIds)
+        const { folioProductIds: validFolioProducts, productQuotas } = await buildFolioProductQuotasFromRicher(
+          client,
+          productIds,
+          (currentContract.lines ?? []).filter((line) => Boolean(line.productId && allowedProductSet.has(line.productId))),
+          commercial,
+        )
         const resolvedOwn = await resolveFolioRecordId(client, 'own_entities', commercial.ownEntityId)
         const resolvedParty = await resolveFolioRecordId(client, 'parties', commercial.partyId)
         const resolvedGroup = await resolveFolioRecordId(client, 'customer_groups', deal?.customerGroupId ?? null)
@@ -689,6 +780,7 @@ export async function repo_reviseLegalContract(this: PostgresRicherBusinessRepos
           counterpartyEntityId: resolvedParty ?? '',
           customerGroupId: resolvedGroup,
           productIds: validFolioProducts,
+          productQuotas: commercial.quantity !== currentContract.quantity ? productQuotas : undefined,
           signedDate,
           effectiveDate,
           expiryDate,
@@ -965,20 +1057,37 @@ export async function repo_upsertContractLines(
       await insertNormalizedContractLines(client, contractId, lines, nextSort, sourceFileId)
     }
 
-    // Ensure unioned productIds on legal_contract_products & folio.contract_products
+    // Ensure unioned productIds & physical agreed quantities on legal_contract_products & folio.contract_products
     const unionProducts = [...new Set([...current.productIds, ...lineProductIds])]
     if (unionProducts.length > current.productIds.length) {
       for (let i = current.productIds.length; i < unionProducts.length; i++) {
         await client.query('insert into legal_contract_products(contract_id,product_id,sort_order) values($1,$2,$3) on conflict do nothing', [contractId, unionProducts[i], i])
         await client.query('insert into legal_contract_revision_products(contract_revision_id,product_id,sort_order) values($1,$2,$3) on conflict do nothing', [revision.id, unionProducts[i], i])
       }
-      if (current.folioContractId && hasFolioContracts) {
-        for (const pid of lineProductIds) {
-          const resolved = await resolveFolioRecordId(client, 'products', pid)
-          if (resolved) {
-            const cnt = Number((await client.query<{ cnt: string }>('select count(*) cnt from folio.contract_products where contract_id=$1', [current.folioContractId])).rows[0]?.cnt ?? 0)
-            await client.query('insert into folio.contract_products(contract_id,product_id,sort_order) values($1,$2,$3) on conflict(contract_id,product_id) do nothing', [current.folioContractId, resolved, cnt])
+    }
+    if (current.folioContractId && hasFolioContracts) {
+      const { productQuotas } = await buildFolioProductQuotasFromRicher(client, lineProductIds, lines, null)
+      if (mode === 'replace') {
+        await upsertFolioContractProductQuotas(client, current.folioContractId, productQuotas, { replace: false })
+      } else {
+        // quote_update: preserve existing agreed_quantity on products that already have one so price revisions never overwrite/double-sum volume
+        const existingFolio = await getFolioContract(client, current.folioContractId)
+        const existingByProd = new Map((existingFolio?.productQuotas ?? []).map((q) => [q.productId, q]))
+        const mergedQuotas = productQuotas.map((q) => {
+          const prev = existingByProd.get(q.productId)
+          if (prev && prev.agreedQuantity != null) {
+            return {
+              productId: q.productId,
+              agreedQuantity: prev.agreedQuantity,
+              agreedUnit: prev.agreedUnit,
+              unitWeightKg: prev.unitWeightKg ?? q.unitWeightKg ?? null,
+              quotaDeductionBasis: prev.quotaDeductionBasis,
+            }
           }
+          return q
+        })
+        if (mergedQuotas.length) {
+          await upsertFolioContractProductQuotas(client, current.folioContractId, mergedQuotas, { replace: false })
         }
       }
     }

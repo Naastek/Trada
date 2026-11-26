@@ -23,6 +23,7 @@ import {
   type CatalogField,
   type FolioRecord,
 } from './api'
+import { ContractFulfillmentPanel } from './ContractFulfillmentPanel'
 import { EntityContacts } from './EntityContacts'
 import { CatalogEditorFields } from './EntityEditorFields'
 import {
@@ -1096,6 +1097,7 @@ export function FolioCatalogWorkspace({
   const showHistory = Boolean(selected) && hasCapability('history.view')
   const showContacts = selected?.kind === 'entities' && hasCapability('contacts.view')
   const showStamps = isOwnEntityRecord(selected)
+  const showContractFulfillment = selected?.kind === 'contracts'
   const creatingEntity = catalog.key === 'entities' && !selected
 
   const editor =
@@ -1118,6 +1120,7 @@ export function FolioCatalogWorkspace({
         <Tabs selectedKey={selected ? detailTab : 'details'} onSelectionChange={(key) => setDetailTab(String(key))} keyboardActivation="manual" isDisabled={saving || uploading || contactBusy}>
           <TabList className="folio-detail-tabs" aria-label="资料详情" hidden={!selected}>
             <Tab id="details">资料详情</Tab>
+            {showContractFulfillment ? <Tab id="fulfillment">履约进度</Tab> : null}
             {showContacts ? <Tab id="contacts">联系人</Tab> : null}
             {showStamps ? <Tab id="stamps">印章</Tab> : null}
             {showHistory ? <Tab id="history">变更历史</Tab> : null}
@@ -1197,6 +1200,11 @@ export function FolioCatalogWorkspace({
               ) : null}
             </Stack>
           </TabPanel>
+          {selected && showContractFulfillment ? (
+            <TabPanel id="fulfillment" className="folio-detail-panel" shouldForceMount>
+              <ContractFulfillmentPanel key={`${selected.id}:${selected.version}`} contractId={selected.id} active={detailTab === 'fulfillment'} />
+            </TabPanel>
+          ) : null}
           {selected && showContacts ? (
             <TabPanel id="contacts" className="folio-detail-panel" shouldForceMount>
               <EntityContacts

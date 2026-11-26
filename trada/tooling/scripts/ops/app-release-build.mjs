@@ -13,6 +13,7 @@ const SUPPORT_WORKSPACES = [
   'trada/foundation/contracts',
   'trada/foundation/backend-kit',
   'packages/formdesk-domain',
+  'packages/logistics-pdf-renderer',
   'packages/document-text',
   'packages/feishu-identity',
   'packages/trada-core-db',

@@ -56,6 +56,8 @@ export async function ensureCoreSchema(client: Queryable): Promise<void> {
     .catch(() => false)
   if (alreadyReady) {
     await ensureSigningAssetSchema(client)
+    await ensureContractProductQuotaColumns(client)
+    await ensurePactaCoreSchema(client)
     return
   }
 
@@ -170,12 +172,21 @@ export async function ensureCoreSchema(client: Queryable): Promise<void> {
 
   await client.query(`
     CREATE TABLE IF NOT EXISTS folio.contract_products (
+      id text,
       contract_id text NOT NULL REFERENCES folio.contracts(id) ON DELETE CASCADE,
       product_id text NOT NULL REFERENCES folio.records(id),
+      agreed_quantity numeric(18, 3) CHECK (agreed_quantity IS NULL OR agreed_quantity > 0),
+      agreed_unit text,
+      unit_weight_kg numeric(18, 4) CHECK (unit_weight_kg IS NULL OR unit_weight_kg > 0),
+      agreed_qty_ton numeric(18, 3) CHECK (agreed_qty_ton IS NULL OR agreed_qty_ton > 0),
+      quota_deduction_basis text NOT NULL DEFAULT 'auto_direction' CHECK (quota_deduction_basis IN ('auto_direction', 'outbound', 'received')),
       sort_order integer NOT NULL DEFAULT 0,
       PRIMARY KEY (contract_id, product_id)
     )
   `)
+  await client.query(
+    `CREATE UNIQUE INDEX IF NOT EXISTS uq_folio_contract_products_id ON folio.contract_products (id) WHERE id IS NOT NULL`,
+  )
 
   await client.query(`
     CREATE TABLE IF NOT EXISTS folio.contract_files (
@@ -253,6 +264,289 @@ export async function ensureCoreSchema(client: Queryable): Promise<void> {
   `)
 
   await ensureSigningAssetSchema(client)
+  await ensureContractProductQuotaColumns(client)
+  await ensurePactaCoreSchema(client)
+}
+
+export const PACTA_SEQUENCE_MAP = {
+  batches: { prefix: 'PD', sequenceName: 'pacta_seq_pd', padLength: 6 },
+  vehicles: { prefix: 'PV', sequenceName: 'pacta_seq_pv', padLength: 6 },
+} as const
+
+export type PactaSequenceKind = keyof typeof PACTA_SEQUENCE_MAP
+
+export function formatPactaCode(kind: PactaSequenceKind, seqValue: number): string {
+  const { prefix, padLength } = PACTA_SEQUENCE_MAP[kind]
+  return `${prefix}-${String(seqValue).padStart(padLength, '0')}`
+}
+
+export async function nextPactaCode(client: Queryable, kind: PactaSequenceKind): Promise<string> {
+  const { sequenceName } = PACTA_SEQUENCE_MAP[kind]
+  const row = (await client.query<QueryResultRow & { val: string | number }>(`SELECT nextval('${sequenceName}') AS val`)).rows[0]
+  const seqVal = Number(row?.val)
+  if (!Number.isSafeInteger(seqVal) || seqVal < 1) {
+    throw new Error(`Invalid pacta sequence value for ${kind}: ${String(row?.val)}`)
+  }
+  return formatPactaCode(kind, seqVal)
+}
+
+export async function syncPactaSequencesToMax(client: Queryable): Promise<Record<PactaSequenceKind, number>> {
+  const watermarks = {} as Record<PactaSequenceKind, number>
+  const tableByKind: Record<PactaSequenceKind, string> = {
+    batches: 'pacta.dispatch_batches',
+    vehicles: 'pacta.vehicle_groups',
+  }
+
+  for (const kind of Object.keys(PACTA_SEQUENCE_MAP) as PactaSequenceKind[]) {
+    const { prefix, sequenceName } = PACTA_SEQUENCE_MAP[kind]
+    let maxVal = 0
+    const rows = (
+      await client
+        .query<QueryResultRow & { code: string | null }>(`SELECT code FROM ${tableByKind[kind]} WHERE code IS NOT NULL`)
+        .catch(() => ({ rows: [] as Array<{ code: string | null }> }))
+    ).rows
+    for (const row of rows) {
+      const n = extractSequenceNumber(prefix, row.code)
+      if (n !== null && n > maxVal) maxVal = n
+    }
+    if (maxVal > 0) {
+      await client.query(`SELECT setval('${sequenceName}', $1, true)`, [maxVal])
+    }
+    watermarks[kind] = maxVal
+  }
+  return watermarks
+}
+
+/**
+ * Non-destructively adds physical agreed-quantity columns onto `folio.contract_products`
+ * and backfills `id` for existing rows. Compatible with PostgreSQL 16+ and pg-mem.
+ */
+export async function ensureContractProductQuotaColumns(client: Queryable): Promise<void> {
+  const hasColumn = async (col: string) =>
+    client
+      .query(`SELECT ${col} FROM folio.contract_products LIMIT 0`)
+      .then(() => true)
+      .catch(() => false)
+
+  if (!(await hasColumn('id'))) {
+    await client.query(`ALTER TABLE folio.contract_products ADD COLUMN id text`)
+  }
+  if (!(await hasColumn('agreed_quantity'))) {
+    await client.query(`ALTER TABLE folio.contract_products ADD COLUMN agreed_quantity numeric(18, 3)`)
+  }
+  if (!(await hasColumn('agreed_unit'))) {
+    await client.query(`ALTER TABLE folio.contract_products ADD COLUMN agreed_unit text`)
+  }
+  if (!(await hasColumn('unit_weight_kg'))) {
+    await client.query(`ALTER TABLE folio.contract_products ADD COLUMN unit_weight_kg numeric(18, 4)`)
+  }
+  if (!(await hasColumn('agreed_qty_ton'))) {
+    await client.query(`ALTER TABLE folio.contract_products ADD COLUMN agreed_qty_ton numeric(18, 3)`)
+  }
+  if (!(await hasColumn('quota_deduction_basis'))) {
+    await client.query(
+      `ALTER TABLE folio.contract_products ADD COLUMN quota_deduction_basis text NOT NULL DEFAULT 'auto_direction'`,
+    )
+  }
+
+  const missingIds = (
+    await client
+      .query<QueryResultRow & { contract_id: string; product_id: string }>(
+        `SELECT contract_id, product_id FROM folio.contract_products WHERE id IS NULL`,
+      )
+      .catch(() => ({ rows: [] as Array<{ contract_id: string; product_id: string }> }))
+  ).rows
+  for (const row of missingIds) {
+    await client.query(
+      `UPDATE folio.contract_products SET id = $3 WHERE contract_id = $1 AND product_id = $2 AND id IS NULL`,
+      [row.contract_id, row.product_id, `${row.contract_id}:${row.product_id}`],
+    )
+  }
+  await client
+    .query(`CREATE UNIQUE INDEX IF NOT EXISTS uq_folio_contract_products_id ON folio.contract_products (id) WHERE id IS NOT NULL`)
+    .catch(() => {})
+}
+
+/**
+ * Ensures the `pacta` schema, native sequences (`PD-*`, `PV-*`), and core fulfillment tables exist.
+ * Strictly additive and idempotent on both PostgreSQL 16+ and pg-mem.
+ */
+export async function ensurePactaCoreSchema(client: Queryable): Promise<void> {
+  await client.query(`CREATE SCHEMA IF NOT EXISTS pacta`)
+
+  for (const { sequenceName } of Object.values(PACTA_SEQUENCE_MAP)) {
+    const exists = await client
+      .query(
+        `SELECT 1 FROM information_schema.sequences WHERE sequence_schema = 'public' AND sequence_name = $1 LIMIT 1`,
+        [sequenceName],
+      )
+      .catch(() => ({ rowCount: 0 }))
+    if (!exists.rowCount) {
+      await client.query(`CREATE SEQUENCE IF NOT EXISTS public.${sequenceName}`).catch((error: unknown) => {
+        const msg = error instanceof Error ? error.message : String(error)
+        if (!msg.includes('already exists') && !msg.includes('checkAstCoverage') && !msg.includes('.options')) throw error
+      })
+    }
+  }
+
+  const ready = await client
+    .query(`SELECT 1 FROM pacta.dispatch_documents LIMIT 0`)
+    .then(() => true)
+    .catch(() => false)
+  if (ready) return
+
+  await client.query(`
+    CREATE TABLE IF NOT EXISTS pacta.dispatch_batches (
+      id text PRIMARY KEY,
+      code text NOT NULL UNIQUE,
+      source_kind text NOT NULL DEFAULT 'pacta_native' CHECK (source_kind IN ('pacta_native', 'formdesk_sync', 'historical_import')),
+      source_export_key text,
+      export_revision integer NOT NULL DEFAULT 1,
+      business_type text NOT NULL DEFAULT 'normal_trade' CHECK (business_type IN ('normal_trade', 'stockpile', 'transfer', 'sample')),
+      attribution_status text NOT NULL DEFAULT 'matched' CHECK (attribution_status IN ('matched', 'pending_attribution', 'uncontracted_confirmed', 'cancelled')),
+      attribution_reason text,
+      fulfillment_status text NOT NULL DEFAULT 'ordered' CHECK (fulfillment_status IN ('draft', 'ordered', 'dispatched', 'partially_received', 'received', 'cancelled')),
+      customer_group_id text REFERENCES folio.records(id),
+      customer_entity_id text REFERENCES folio.records(id),
+      receiving_company_name text,
+      upstream_entity_id text REFERENCES folio.records(id),
+      pickup_service_entity_id text REFERENCES folio.records(id),
+      delivery_service_entity_id text REFERENCES folio.records(id),
+      ship_from_warehouse_id text REFERENCES folio.records(id),
+      ship_from_warehouse_kind text NOT NULL DEFAULT 'external_other' CHECK (ship_from_warehouse_kind IN ('xsy_port_warehouse', 'supplier_factory', 'external_other')),
+      ship_from_warehouse_raw text,
+      ship_to_location_id text REFERENCES folio.records(id),
+      ship_to_warehouse_raw text,
+      destination_city text,
+      receiver_name text,
+      receiver_phone text,
+      receiver_address text,
+      customer_receiving_time text,
+      order_date date,
+      fill_date date,
+      pickup_date date,
+      shipping_date date,
+      arrival_date date,
+      actual_received_date date,
+      raw_upstream_contract_number text,
+      raw_downstream_contract_number text,
+      revision_alert text,
+      notes text,
+      created_by_auth_user_id text,
+      updated_by_auth_user_id text,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      updated_at timestamptz NOT NULL DEFAULT now()
+    )
+  `)
+  await client.query(
+    `CREATE UNIQUE INDEX IF NOT EXISTS uq_pacta_dispatch_batches_source_export_key ON pacta.dispatch_batches (source_export_key) WHERE source_export_key IS NOT NULL`,
+  )
+  await client.query(
+    `CREATE INDEX IF NOT EXISTS idx_pacta_dispatch_batches_status ON pacta.dispatch_batches (fulfillment_status, attribution_status)`,
+  )
+  await client.query(
+    `CREATE INDEX IF NOT EXISTS idx_pacta_dispatch_batches_customer ON pacta.dispatch_batches (customer_group_id, customer_entity_id)`,
+  )
+  await client.query(
+    `CREATE INDEX IF NOT EXISTS idx_pacta_dispatch_batches_dates ON pacta.dispatch_batches (pickup_date, shipping_date, arrival_date)`,
+  )
+
+  await client.query(`
+    CREATE TABLE IF NOT EXISTS pacta.vehicle_groups (
+      id text PRIMARY KEY,
+      code text NOT NULL UNIQUE,
+      dispatch_batch_id text NOT NULL REFERENCES pacta.dispatch_batches(id) ON DELETE CASCADE,
+      vehicle_key text,
+      vehicle_number text,
+      vehicle_type text,
+      driver_name text,
+      driver_phone text,
+      driver_id_card text,
+      external_shared_tonnage numeric(12, 3) CHECK (external_shared_tonnage IS NULL OR external_shared_tonnage >= 0),
+      external_tonnage_note text,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      updated_at timestamptz NOT NULL DEFAULT now()
+    )
+  `)
+  await client.query(`CREATE INDEX IF NOT EXISTS idx_pacta_vehicle_groups_batch ON pacta.vehicle_groups (dispatch_batch_id)`)
+
+  await client.query(`
+    CREATE TABLE IF NOT EXISTS pacta.fulfillment_lines (
+      id text PRIMARY KEY,
+      dispatch_batch_id text NOT NULL REFERENCES pacta.dispatch_batches(id) ON DELETE CASCADE,
+      vehicle_group_id text REFERENCES pacta.vehicle_groups(id) ON DELETE SET NULL,
+      line_no integer NOT NULL DEFAULT 1,
+      product_id text NOT NULL REFERENCES folio.records(id),
+      package_unit text NOT NULL DEFAULT '箱',
+      unit_weight_kg numeric(18, 4),
+      ordered_box_qty integer NOT NULL CHECK (ordered_box_qty > 0),
+      ordered_qty_ton numeric(18, 3),
+      pickup_box_qty integer CHECK (pickup_box_qty IS NULL OR pickup_box_qty >= 0),
+      pickup_qty_ton numeric(18, 3),
+      pickup_status text NOT NULL DEFAULT 'pending_pickup' CHECK (pickup_status IN ('pending_pickup', 'picked_up', 'cancelled')),
+      received_box_qty integer CHECK (received_box_qty IS NULL OR received_box_qty >= 0),
+      received_qty_ton numeric(18, 3),
+      variance_box_qty integer,
+      variance_reason text,
+      receipt_status text NOT NULL DEFAULT 'pending_receipt' CHECK (receipt_status IN ('pending_receipt', 'received', 'received_with_variance')),
+      batch_text text,
+      pickup_notes text,
+      delivery_notes text,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      updated_at timestamptz NOT NULL DEFAULT now()
+    )
+  `)
+  await client.query(`CREATE INDEX IF NOT EXISTS idx_pacta_fulfillment_lines_batch ON pacta.fulfillment_lines (dispatch_batch_id, line_no)`)
+  await client.query(`CREATE INDEX IF NOT EXISTS idx_pacta_fulfillment_lines_vehicle ON pacta.fulfillment_lines (vehicle_group_id)`)
+  await client.query(`CREATE INDEX IF NOT EXISTS idx_pacta_fulfillment_lines_product ON pacta.fulfillment_lines (product_id)`)
+
+  await client.query(`
+    CREATE TABLE IF NOT EXISTS pacta.contract_allocations (
+      id text PRIMARY KEY,
+      fulfillment_line_id text NOT NULL REFERENCES pacta.fulfillment_lines(id) ON DELETE CASCADE,
+      contract_direction text NOT NULL CHECK (contract_direction IN ('purchase', 'sale')),
+      folio_contract_id text NOT NULL REFERENCES folio.contracts(id),
+      product_id text NOT NULL REFERENCES folio.records(id),
+      allocation_mode text NOT NULL DEFAULT 'single' CHECK (allocation_mode IN ('single', 'cross_contract_split')),
+      split_sequence integer NOT NULL DEFAULT 0,
+      allocated_ordered_box_qty integer NOT NULL CHECK (allocated_ordered_box_qty > 0),
+      allocated_ordered_qty_ton numeric(18, 3),
+      allocated_pickup_box_qty integer CHECK (allocated_pickup_box_qty IS NULL OR allocated_pickup_box_qty >= 0),
+      allocated_pickup_qty_ton numeric(18, 3),
+      allocated_received_box_qty integer CHECK (allocated_received_box_qty IS NULL OR allocated_received_box_qty >= 0),
+      allocated_received_qty_ton numeric(18, 3),
+      variance_disposition text NOT NULL DEFAULT 'keep_open' CHECK (variance_disposition IN ('keep_open', 'close_as_fulfilled')),
+      allocation_status text NOT NULL DEFAULT 'confirmed' CHECK (allocation_status IN ('confirmed', 'pending_confirm', 'cancelled')),
+      created_at timestamptz NOT NULL DEFAULT now(),
+      updated_at timestamptz NOT NULL DEFAULT now()
+    )
+  `)
+  await client.query(
+    `CREATE INDEX IF NOT EXISTS idx_pacta_contract_allocations_line ON pacta.contract_allocations (fulfillment_line_id, contract_direction, split_sequence)`,
+  )
+  await client.query(
+    `CREATE INDEX IF NOT EXISTS idx_pacta_contract_allocations_contract ON pacta.contract_allocations (folio_contract_id, product_id, allocation_status)`,
+  )
+
+  await client.query(`
+    CREATE TABLE IF NOT EXISTS pacta.dispatch_documents (
+      id text PRIMARY KEY,
+      dispatch_batch_id text NOT NULL REFERENCES pacta.dispatch_batches(id) ON DELETE CASCADE,
+      vehicle_group_id text REFERENCES pacta.vehicle_groups(id) ON DELETE SET NULL,
+      side text NOT NULL CHECK (side IN ('pickup', 'delivery')),
+      document_revision integer NOT NULL DEFAULT 1,
+      export_id text,
+      file_name text NOT NULL,
+      sha256 text,
+      storage_key text,
+      snapshot_json jsonb NOT NULL DEFAULT '{}'::jsonb,
+      exported_by_auth_user_id text,
+      exported_at timestamptz NOT NULL DEFAULT now()
+    )
+  `)
+  await client.query(
+    `CREATE INDEX IF NOT EXISTS idx_pacta_dispatch_documents_batch ON pacta.dispatch_documents (dispatch_batch_id, side, document_revision)`,
+  )
 }
 
 export async function ensureSigningAssetSchema(client: Queryable): Promise<void> {

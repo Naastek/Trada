@@ -13,7 +13,21 @@ export const APP_OWNED_PACKAGES = Object.freeze([
     role: 'app-domain',
     frontendApps: Object.freeze(['formdesk']),
     backendApps: Object.freeze(['formdesk']),
-    consumers: Object.freeze(['frontend/apps/formdesk', 'backend/apps/formdesk']),
+    consumers: Object.freeze([
+      'frontend/apps/formdesk',
+      'backend/apps/formdesk',
+      'packages/logistics-pdf-renderer',
+      'frontend/integrations/logisticsDocumentPreview',
+    ]),
+    hasSchemaMigrations: false,
+  }),
+  Object.freeze({
+    packageName: '@trada/logistics-pdf-renderer',
+    root: 'packages/logistics-pdf-renderer',
+    role: 'backend-shared',
+    frontendApps: Object.freeze([]),
+    backendApps: Object.freeze(['formdesk']),
+    consumers: Object.freeze(['backend/apps/formdesk']),
     hasSchemaMigrations: false,
   }),
   Object.freeze({
@@ -97,6 +111,12 @@ export const FRONTEND_PRODUCT_INTEGRATIONS = Object.freeze([
     kind: 'dir',
     scope: 'apps',
     frontendApps: Object.freeze(['folio', 'formdesk', 'richer', 'stoka', 'label', 'seal']),
+  }),
+  Object.freeze({
+    path: 'frontend/integrations/logisticsDocumentPreview',
+    kind: 'dir',
+    scope: 'apps',
+    frontendApps: Object.freeze(['formdesk']),
   }),
   Object.freeze({
     path: 'frontend/integrations/passAuthSession.ts',

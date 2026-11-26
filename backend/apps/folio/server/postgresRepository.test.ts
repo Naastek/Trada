@@ -4,6 +4,11 @@ import path from 'node:path'
 import { newDb } from 'pg-mem'
 import request from 'supertest'
 import { describe, expect, it } from 'vitest'
+import {
+  assignPactaDispatchAndPickup,
+  createPactaOrderBatch,
+  recordPactaReceipt,
+} from '@trada/core-db'
 import { createCoreFolioApp } from './createCoreApp.js'
 import { PostgresFolioRepository } from './postgresRepository.js'
 
@@ -115,6 +120,137 @@ describe('Core PG Folio backend', () => {
       expect(auditRows.some((row) => row.action === 'record.created' && row.target_type === 'groups')).toBe(true)
       expect(auditRows.some((row) => row.action === 'record.created' && row.target_type === 'contracts')).toBe(true)
       expect(auditRows.some((row) => row.action === 'update_capabilities' && row.target_id === 'user-1')).toBe(true)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('serves price-free contract fulfillment progress (agreed totals, unpicked orders, actual pickups, and receipts)', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'folio-fulfillment-test-'))
+    try {
+      const db = newDb()
+      const { Pool } = db.adapters.createPg()
+      const pool = new Pool()
+      const repo = new PostgresFolioRepository(pool, { storageDir: dir })
+      await repo.init()
+      const app = createCoreFolioApp(repo, { ...authOptions, labelToken: 'label-secret' })
+
+      const gRes = await request(app)
+        .post('/api/records/groups')
+        .set('Cookie', 'passauth_session=ok')
+        .send({ fields: { 集团名称: '正新集团', 往来角色: ['客户'] } })
+      const ownRes = await request(app)
+        .post('/api/records/entities')
+        .set('Cookie', 'passauth_session=ok')
+        .send({ fields: { 全名: '恒伟实创（上海）', 简称: '恒伟实创', 主体用途: ['我方主体'] } })
+      const custRes = await request(app)
+        .post('/api/records/entities')
+        .set('Cookie', 'passauth_session=ok')
+        .send({ fields: { 全名: '上海正新食品', 简称: '上海正新', 主体用途: ['往来主体'], 往来角色: ['客户'], 所属集团: [gRes.body.record.id] } })
+      const prodRes = await request(app)
+        .post('/api/records/products')
+        .set('Cookie', 'passauth_session=ok')
+        .send({ fields: { 产品名称: '紫维艺起酥油', 包装单位: '箱', 每包装净含量: 16, 计量单位: 'kg' } })
+      const whRes = await request(app)
+        .post('/api/records/locations')
+        .set('Cookie', 'passauth_session=ok')
+        .send({ fields: { 仓库名称: '星双耀上海大仓', 所在地区: '上海' } })
+
+      const contractRes = await request(app)
+        .post('/api/records/contracts')
+        .set('Cookie', 'passauth_session=ok')
+        .send({
+          fields: {
+            合同名称: '正新起酥油销售合同',
+            合同原编号: 'HT-ZX-2026-01',
+            合同类型: '销售合同',
+            合同种类: '正式合同',
+            我方主体: [ownRes.body.record.id],
+            签约相对方: [custRes.body.record.id],
+            客户集团: [gRes.body.record.id],
+            涉及产品: [prodRes.body.record.id],
+            币种: 'CNY',
+            合同约定金额: 320000,
+          },
+        })
+      expect(contractRes.status).toBe(201)
+      const contractId = contractRes.body.record.id as string
+
+      // Set agreed physical product quota via Folio endpoint
+      const quotaRes = await request(app)
+        .put(`/api/contracts/${contractId}/quotas`)
+        .set('Cookie', 'passauth_session=ok')
+        .send({
+          quotas: [{ productId: prodRes.body.record.id, agreedQuantity: 1000, agreedUnit: '箱' }],
+        })
+      expect(quotaRes.status).toBe(200)
+      expect(quotaRes.body.fulfillment.productProgress[0]).toMatchObject({
+        agreedQuantity: 1000,
+        agreedUnit: '箱',
+        agreedQtyTon: 16,
+        remainingAvailableQty: 1000,
+      })
+
+      // Order 1: ordered & not yet picked up (200 boxes)
+      await createPactaOrderBatch(pool, {
+        customerGroupId: gRes.body.record.id,
+        customerEntityId: custRes.body.record.id,
+        shipFromWarehouseId: whRes.body.record.id,
+        shipFromWarehouseKind: 'xsy_port_warehouse',
+        receiverPhone: '13800009999',
+        orderDate: '2026-06-01',
+        lines: [
+          {
+            productId: prodRes.body.record.id,
+            orderedBoxQty: 200,
+            allocations: [{ contractDirection: 'sale', folioContractId: contractId, allocatedOrderedBoxQty: 200 }],
+          },
+        ],
+      })
+
+      // Order 2: picked up & received (300 boxes ordered/picked up, 298 received)
+      const order2 = await createPactaOrderBatch(pool, {
+        customerGroupId: gRes.body.record.id,
+        customerEntityId: custRes.body.record.id,
+        shipFromWarehouseId: whRes.body.record.id,
+        shipFromWarehouseKind: 'xsy_port_warehouse',
+        orderDate: '2026-06-02',
+        lines: [
+          {
+            productId: prodRes.body.record.id,
+            orderedBoxQty: 300,
+            allocations: [{ contractDirection: 'sale', folioContractId: contractId, allocatedOrderedBoxQty: 300 }],
+          },
+        ],
+      })
+      await assignPactaDispatchAndPickup(pool, order2.dispatchBatchId, {
+        pickupDate: '2026-06-03',
+        vehicles: [{ vehicleNumber: '沪A12345', driverIdCard: '310101199001019999', lineUpdates: [{ fulfillmentLineId: order2.lineIds[0]! }] }],
+      })
+      await recordPactaReceipt(pool, order2.lineIds[0]!, { receivedBoxQty: 298, actualReceivedDate: '2026-06-05' })
+
+      const res = await request(app)
+        .get(`/api/contracts/${contractId}/fulfillment`)
+        .set('Cookie', 'passauth_session=ok')
+      expect(res.status).toBe(200)
+      const fulfillment = res.body.fulfillment
+      expect(fulfillment.productProgress[0]).toMatchObject({
+        agreedQuantity: 1000,
+        orderedPendingPickupBoxQty: 200,
+        pickedUpInTransitBoxQty: 0,
+        actualPickedUpBoxQty: 300,
+        receivedBoxQty: 298,
+        remainingAvailableQty: 502,
+      })
+      expect(fulfillment.orders).toHaveLength(2)
+      // Strict isolation of prices, amounts, tax rates, profit, receiver phone, and driver ID card
+      const serialized = JSON.stringify(fulfillment)
+      expect(serialized).not.toContain('320000')
+      expect(serialized).not.toContain('totalAmount')
+      expect(serialized).not.toContain('unitPrice')
+      expect(serialized).not.toContain('taxRate')
+      expect(serialized).not.toContain('13800009999')
+      expect(serialized).not.toContain('310101199001019999')
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

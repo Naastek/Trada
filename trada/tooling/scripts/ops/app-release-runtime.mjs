@@ -42,7 +42,7 @@ export function backendArtifacts(root, app) {
       if (!name.startsWith('@trada/')) continue
       if (!version.startsWith('file:')) throw new Error('Unknown backend workspace dependency')
       const target = path.relative(root, path.resolve(root, relative, version.slice(5)))
-      if (!/^(?:packages\/(?:formdesk-domain|document-text|feishu-identity|trada-core-db)|trada\/foundation\/(?:shared|contracts|backend-kit))$/.test(target)) throw new Error('Backend dependency outside approved packages')
+      if (!/^(?:packages\/(?:formdesk-domain|logistics-pdf-renderer|document-text|feishu-identity|trada-core-db)|trada\/foundation\/(?:shared|contracts|backend-kit))$/.test(target)) throw new Error('Backend dependency outside approved packages')
       workspace(target, 'dist')
     }
   }

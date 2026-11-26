@@ -19,7 +19,7 @@ export const workspaceSources = [
 export const workspaceSource = workspaceSources.map(([, source]) => source).join('\n')
 export const appEntrySource = readFileSync(resolve(__dirname, '../../src/main.tsx'), 'utf8')
 export const toastEventsSource = readFileSync(resolve(__dirname, '../../src/components/toastEvents.ts'), 'utf8')
-export const documentPreviewSource = readFileSync(resolve(__dirname, '../../src/components/DocumentPreview.tsx'), 'utf8')
+export const documentPreviewSource = readFileSync(resolve(__dirname, '../../../../integrations/logisticsDocumentPreview/DocumentPreview.tsx'), 'utf8')
 export const sharedShellStyles = readFileSync(resolve(__dirname, '../../../../../trada/design-system/src/styles/shell.css'), 'utf8')
 export const sharedComponentStyles = readFormDeskSharedComponentStyles()
 export const sharedInputStyles = readFormDeskSharedInputStyles()

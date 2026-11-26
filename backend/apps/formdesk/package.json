@@ -7,11 +7,11 @@
     "acceptance:multi-vehicle": "tsx scripts/generateMultiVehicleAcceptance.ts",
     "dev": "NODE_ENV=development tsx watch server/index.ts",
     "start": "node dist-server/server/index.js",
-    "build": "npm --prefix ../../../trada/foundation/contracts run build && npm --prefix ../../../packages/formdesk-domain run build && npm --prefix ../../../trada/foundation/shared run build && npm --prefix ../../../trada/foundation/backend-kit run build && npm --prefix ../../../packages/trada-core-db run build && npm run build:workspace",
+    "build": "npm --prefix ../../../trada/foundation/contracts run build && npm --prefix ../../../packages/formdesk-domain run build && npm --prefix ../../../packages/logistics-pdf-renderer run build && npm --prefix ../../../trada/foundation/shared run build && npm --prefix ../../../trada/foundation/backend-kit run build && npm --prefix ../../../packages/trada-core-db run build && npm run build:workspace",
     "build:workspace": "tsc -p tsconfig.json",
-    "test": "npm --prefix ../../../packages/formdesk-domain run build && vitest",
-    "test:run": "npm --prefix ../../../packages/formdesk-domain run build && npm run test:prepared",
-    "lint": "npm --prefix ../../../packages/formdesk-domain run build && npm run lint:prepared",
+    "test": "npm --prefix ../../../packages/formdesk-domain run build && npm --prefix ../../../packages/logistics-pdf-renderer run build && vitest",
+    "test:run": "npm --prefix ../../../packages/formdesk-domain run build && npm --prefix ../../../packages/logistics-pdf-renderer run build && npm run test:prepared",
+    "lint": "npm --prefix ../../../packages/formdesk-domain run build && npm --prefix ../../../packages/logistics-pdf-renderer run build && npm run lint:prepared",
     "test:prepared": "vitest run --fileParallelism=false",
     "lint:prepared": "eslint ."
   },
@@ -19,6 +19,7 @@
     "@trada/backend-kit": "file:../../../trada/foundation/backend-kit",
     "@trada/core-db": "file:../../../packages/trada-core-db",
     "@trada/formdesk-domain": "file:../../../packages/formdesk-domain",
+    "@trada/logistics-pdf-renderer": "file:../../../packages/logistics-pdf-renderer",
     "@trada/shared": "file:../../../trada/foundation/shared",
     "express": "^5.2.1",
     "pg": "^8.16.3"

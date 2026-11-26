@@ -295,9 +295,14 @@ export async function syncFolioContractsToRicher(pool: Pool | PoolClient): Promi
       const resolvedOwnEntityId = firstOwnFolioId ? await ensureLocalEntity(client, 'own_entities', firstOwnFolioId) : null
       const resolvedPartyId = firstCounterpartyFolioId ? await ensureLocalEntity(client, 'parties', firstCounterpartyFolioId) : null
 
+      const hasQuotaCols = await client
+        .query('select agreed_quantity, agreed_unit from folio.contract_products limit 0')
+        .then(() => true, () => false)
       const folioProducts = (
-        await client.query<{ product_id: string }>(
-          'select product_id from folio.contract_products where contract_id = $1 order by sort_order asc',
+        await client.query<{ product_id: string; agreed_quantity?: string | number | null; agreed_unit?: string | null }>(
+          hasQuotaCols
+            ? 'select product_id, agreed_quantity, agreed_unit from folio.contract_products where contract_id = $1 order by sort_order asc'
+            : 'select product_id from folio.contract_products where contract_id = $1 order by sort_order asc',
           [row.fc_id],
         )
       ).rows
@@ -306,6 +311,13 @@ export async function syncFolioContractsToRicher(pool: Pool | PoolClient): Promi
         const localProdId = await ensureLocalProduct(client, fp.product_id)
         if (localProdId && !resolvedProductIds.includes(localProdId)) resolvedProductIds.push(localProdId)
       }
+      const singleFolioQuota =
+        folioProducts.length === 1 && folioProducts[0]?.agreed_quantity != null
+          ? {
+              quantity: Number(folioProducts[0].agreed_quantity).toFixed(3),
+              quantityUnit: folioProducts[0].agreed_unit?.trim() || null,
+            }
+          : null
 
       const direction = directionFromFolioKind(row.fc_contract_kind)
       const contractStructure: LegalContract['contractStructure'] = row.fc_document_nature === 'framework' ? 'framework' : 'complete'
@@ -342,13 +354,13 @@ export async function syncFolioContractsToRicher(pool: Pool | PoolClient): Promi
             await client.query(
               `insert into legal_contracts(
                 id, deal_id, direction, folio_contract_kind, contract_structure, document_nature, title, contract_number,
-                own_entity_id, party_id, currency, pricing_mode, total_amount,
+                own_entity_id, party_id, currency, quantity, quantity_unit, pricing_mode, total_amount,
                 execution_start_date, execution_end_date, signed_date, effective_date, expiry_date,
                 status, current_revision, owner_auth_user_id, folio_contract_id, folio_code, created_at, updated_at
-              ) values($1, null, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, 1, $19, $20, $21, $22, $23)`,
+              ) values($1, null, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, 1, $21, $22, $23, $24, $25)`,
               [
                 id, direction, row.fc_contract_kind, contractStructure, row.fc_document_nature, row.fc_title, contractNumber,
-                resolvedOwnEntityId, resolvedPartyId, row.fc_currency, pricingMode, totalAmount,
+                resolvedOwnEntityId, resolvedPartyId, row.fc_currency, singleFolioQuota?.quantity ?? null, singleFolioQuota?.quantityUnit ?? null, pricingMode, totalAmount,
                 effectiveDate, expiryDate, signedDate, effectiveDate, expiryDate,
                 status, ownerAuthUserId, row.fc_id, row.fc_code, row.fc_created_at, row.fc_updated_at,
               ],
@@ -357,13 +369,13 @@ export async function syncFolioContractsToRicher(pool: Pool | PoolClient): Promi
             await client.query(
               `insert into legal_contracts(
                 id, deal_id, direction, contract_structure, document_nature, title, contract_number,
-                own_entity_id, party_id, currency, pricing_mode, total_amount,
+                own_entity_id, party_id, currency, quantity, quantity_unit, pricing_mode, total_amount,
                 execution_start_date, execution_end_date, signed_date, effective_date, expiry_date,
                 status, current_revision, owner_auth_user_id, folio_contract_id, folio_code, created_at, updated_at
-              ) values($1, null, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, 1, $18, $19, $20, $21, $22)`,
+              ) values($1, null, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, 1, $20, $21, $22, $23, $24)`,
               [
                 id, direction, contractStructure, row.fc_document_nature, row.fc_title, contractNumber,
-                resolvedOwnEntityId, resolvedPartyId, row.fc_currency, pricingMode, totalAmount,
+                resolvedOwnEntityId, resolvedPartyId, row.fc_currency, singleFolioQuota?.quantity ?? null, singleFolioQuota?.quantityUnit ?? null, pricingMode, totalAmount,
                 effectiveDate, expiryDate, signedDate, effectiveDate, expiryDate,
                 status, ownerAuthUserId, row.fc_id, row.fc_code, row.fc_created_at, row.fc_updated_at,
               ],

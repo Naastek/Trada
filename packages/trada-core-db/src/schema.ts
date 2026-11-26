@@ -180,18 +180,32 @@ export const folioContractParties = folioSchema.table(
 export const folioContractProducts = folioSchema.table(
   'contract_products',
   {
+    id: text('id'),
     contractId: text('contract_id')
       .notNull()
       .references(() => folioContracts.id, { onDelete: 'cascade' }),
     productId: text('product_id')
       .notNull()
       .references(() => folioRecords.id),
+    agreedQuantity: numeric('agreed_quantity', { precision: 18, scale: 3 }),
+    agreedUnit: text('agreed_unit'),
+    unitWeightKg: numeric('unit_weight_kg', { precision: 18, scale: 4 }),
+    agreedQtyTon: numeric('agreed_qty_ton', { precision: 18, scale: 3 }),
+    quotaDeductionBasis: text('quota_deduction_basis').notNull().default('auto_direction'),
     sortOrder: integer('sort_order').notNull().default(0),
   },
   (table) => [
     uniqueIndex('uq_folio_contract_products_pair').on(table.contractId, table.productId),
+    uniqueIndex('uq_folio_contract_products_id').on(table.id).where(sql`${table.id} is not null`),
     index('idx_folio_contract_products_contract').on(table.contractId),
     index('idx_folio_contract_products_product').on(table.productId),
+    check('chk_folio_contract_products_agreed_qty', sql`${table.agreedQuantity} is null or ${table.agreedQuantity} > 0`),
+    check('chk_folio_contract_products_unit_weight', sql`${table.unitWeightKg} is null or ${table.unitWeightKg} > 0`),
+    check('chk_folio_contract_products_agreed_ton', sql`${table.agreedQtyTon} is null or ${table.agreedQtyTon} > 0`),
+    check(
+      'chk_folio_contract_products_deduction_basis',
+      sql`${table.quotaDeductionBasis} in ('auto_direction', 'outbound', 'received')`,
+    ),
   ],
 )
 
@@ -335,3 +349,223 @@ export const richerProductConfigs = pgTable('richer_product_configs', {
   categoryId: text('category_id').notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 })
+
+export const pactaSchema = pgSchema('pacta')
+
+export const pactaDispatchBatches = pactaSchema.table(
+  'dispatch_batches',
+  {
+    id: text('id').primaryKey(),
+    code: text('code').notNull().unique(),
+    sourceKind: text('source_kind').notNull().default('pacta_native'),
+    sourceExportKey: text('source_export_key'),
+    exportRevision: integer('export_revision').notNull().default(1),
+    businessType: text('business_type').notNull().default('normal_trade'),
+    attributionStatus: text('attribution_status').notNull().default('matched'),
+    attributionReason: text('attribution_reason'),
+    fulfillmentStatus: text('fulfillment_status').notNull().default('ordered'),
+    customerGroupId: text('customer_group_id').references(() => folioRecords.id),
+    customerEntityId: text('customer_entity_id').references(() => folioRecords.id),
+    receivingCompanyName: text('receiving_company_name'),
+    upstreamEntityId: text('upstream_entity_id').references(() => folioRecords.id),
+    pickupServiceEntityId: text('pickup_service_entity_id').references(() => folioRecords.id),
+    deliveryServiceEntityId: text('delivery_service_entity_id').references(() => folioRecords.id),
+    shipFromWarehouseId: text('ship_from_warehouse_id').references(() => folioRecords.id),
+    shipFromWarehouseKind: text('ship_from_warehouse_kind').notNull().default('external_other'),
+    shipFromWarehouseRaw: text('ship_from_warehouse_raw'),
+    shipToLocationId: text('ship_to_location_id').references(() => folioRecords.id),
+    shipToWarehouseRaw: text('ship_to_warehouse_raw'),
+    destinationCity: text('destination_city'),
+    receiverName: text('receiver_name'),
+    receiverPhone: text('receiver_phone'),
+    receiverAddress: text('receiver_address'),
+    customerReceivingTime: text('customer_receiving_time'),
+    orderDate: date('order_date'),
+    fillDate: date('fill_date'),
+    pickupDate: date('pickup_date'),
+    shippingDate: date('shipping_date'),
+    arrivalDate: date('arrival_date'),
+    actualReceivedDate: date('actual_received_date'),
+    rawUpstreamContractNumber: text('raw_upstream_contract_number'),
+    rawDownstreamContractNumber: text('raw_downstream_contract_number'),
+    revisionAlert: text('revision_alert'),
+    notes: text('notes'),
+    createdByAuthUserId: text('created_by_auth_user_id'),
+    updatedByAuthUserId: text('updated_by_auth_user_id'),
+    ...timestamps,
+  },
+  (table) => [
+    uniqueIndex('uq_pacta_dispatch_batches_source_export_key')
+      .on(table.sourceExportKey)
+      .where(sql`${table.sourceExportKey} is not null`),
+    index('idx_pacta_dispatch_batches_status').on(table.fulfillmentStatus, table.attributionStatus),
+    index('idx_pacta_dispatch_batches_customer').on(table.customerGroupId, table.customerEntityId),
+    index('idx_pacta_dispatch_batches_dates').on(table.pickupDate, table.shippingDate, table.arrivalDate),
+    check(
+      'chk_pacta_dispatch_batches_source_kind',
+      sql`${table.sourceKind} in ('pacta_native', 'formdesk_sync', 'historical_import')`,
+    ),
+    check(
+      'chk_pacta_dispatch_batches_business_type',
+      sql`${table.businessType} in ('normal_trade', 'stockpile', 'transfer', 'sample')`,
+    ),
+    check(
+      'chk_pacta_dispatch_batches_attribution',
+      sql`${table.attributionStatus} in ('matched', 'pending_attribution', 'uncontracted_confirmed', 'cancelled')`,
+    ),
+    check(
+      'chk_pacta_dispatch_batches_fulfillment',
+      sql`${table.fulfillmentStatus} in ('draft', 'ordered', 'dispatched', 'partially_received', 'received', 'cancelled')`,
+    ),
+    check(
+      'chk_pacta_dispatch_batches_ship_from_kind',
+      sql`${table.shipFromWarehouseKind} in ('xsy_port_warehouse', 'supplier_factory', 'external_other')`,
+    ),
+  ],
+)
+
+export const pactaVehicleGroups = pactaSchema.table(
+  'vehicle_groups',
+  {
+    id: text('id').primaryKey(),
+    code: text('code').notNull().unique(),
+    dispatchBatchId: text('dispatch_batch_id')
+      .notNull()
+      .references(() => pactaDispatchBatches.id, { onDelete: 'cascade' }),
+    vehicleKey: text('vehicle_key'),
+    vehicleNumber: text('vehicle_number'),
+    vehicleType: text('vehicle_type'),
+    driverName: text('driver_name'),
+    driverPhone: text('driver_phone'),
+    driverIdCard: text('driver_id_card'),
+    externalSharedTonnage: numeric('external_shared_tonnage', { precision: 12, scale: 3 }),
+    externalTonnageNote: text('external_tonnage_note'),
+    ...timestamps,
+  },
+  (table) => [
+    index('idx_pacta_vehicle_groups_batch').on(table.dispatchBatchId),
+    check(
+      'chk_pacta_vehicle_groups_ext_ton',
+      sql`${table.externalSharedTonnage} is null or ${table.externalSharedTonnage} >= 0`,
+    ),
+  ],
+)
+
+export const pactaFulfillmentLines = pactaSchema.table(
+  'fulfillment_lines',
+  {
+    id: text('id').primaryKey(),
+    dispatchBatchId: text('dispatch_batch_id')
+      .notNull()
+      .references(() => pactaDispatchBatches.id, { onDelete: 'cascade' }),
+    vehicleGroupId: text('vehicle_group_id').references(() => pactaVehicleGroups.id, { onDelete: 'set null' }),
+    lineNo: integer('line_no').notNull().default(1),
+    productId: text('product_id')
+      .notNull()
+      .references(() => folioRecords.id),
+    packageUnit: text('package_unit').notNull().default('箱'),
+    unitWeightKg: numeric('unit_weight_kg', { precision: 18, scale: 4 }),
+    orderedBoxQty: integer('ordered_box_qty').notNull(),
+    orderedQtyTon: numeric('ordered_qty_ton', { precision: 18, scale: 3 }),
+    pickupBoxQty: integer('pickup_box_qty'),
+    pickupQtyTon: numeric('pickup_qty_ton', { precision: 18, scale: 3 }),
+    pickupStatus: text('pickup_status').notNull().default('pending_pickup'),
+    receivedBoxQty: integer('received_box_qty'),
+    receivedQtyTon: numeric('received_qty_ton', { precision: 18, scale: 3 }),
+    varianceBoxQty: integer('variance_box_qty'),
+    varianceReason: text('variance_reason'),
+    receiptStatus: text('receipt_status').notNull().default('pending_receipt'),
+    batchText: text('batch_text'),
+    pickupNotes: text('pickup_notes'),
+    deliveryNotes: text('delivery_notes'),
+    ...timestamps,
+  },
+  (table) => [
+    index('idx_pacta_fulfillment_lines_batch').on(table.dispatchBatchId, table.lineNo),
+    index('idx_pacta_fulfillment_lines_vehicle').on(table.vehicleGroupId),
+    index('idx_pacta_fulfillment_lines_product').on(table.productId),
+    check('chk_pacta_fulfillment_lines_ordered_box', sql`${table.orderedBoxQty} > 0`),
+    check('chk_pacta_fulfillment_lines_pickup_box', sql`${table.pickupBoxQty} is null or ${table.pickupBoxQty} >= 0`),
+    check('chk_pacta_fulfillment_lines_received_box', sql`${table.receivedBoxQty} is null or ${table.receivedBoxQty} >= 0`),
+    check('chk_pacta_fulfillment_lines_pickup_status', sql`${table.pickupStatus} in ('pending_pickup', 'picked_up', 'cancelled')`),
+    check(
+      'chk_pacta_fulfillment_lines_receipt_status',
+      sql`${table.receiptStatus} in ('pending_receipt', 'received', 'received_with_variance')`,
+    ),
+  ],
+)
+
+export const pactaContractAllocations = pactaSchema.table(
+  'contract_allocations',
+  {
+    id: text('id').primaryKey(),
+    fulfillmentLineId: text('fulfillment_line_id')
+      .notNull()
+      .references(() => pactaFulfillmentLines.id, { onDelete: 'cascade' }),
+    contractDirection: text('contract_direction').notNull(),
+    folioContractId: text('folio_contract_id')
+      .notNull()
+      .references(() => folioContracts.id),
+    productId: text('product_id')
+      .notNull()
+      .references(() => folioRecords.id),
+    allocationMode: text('allocation_mode').notNull().default('single'),
+    splitSequence: integer('split_sequence').notNull().default(0),
+    allocatedOrderedBoxQty: integer('allocated_ordered_box_qty').notNull(),
+    allocatedOrderedQtyTon: numeric('allocated_ordered_qty_ton', { precision: 18, scale: 3 }),
+    allocatedPickupBoxQty: integer('allocated_pickup_box_qty'),
+    allocatedPickupQtyTon: numeric('allocated_pickup_qty_ton', { precision: 18, scale: 3 }),
+    allocatedReceivedBoxQty: integer('allocated_received_box_qty'),
+    allocatedReceivedQtyTon: numeric('allocated_received_qty_ton', { precision: 18, scale: 3 }),
+    varianceDisposition: text('variance_disposition').notNull().default('keep_open'),
+    allocationStatus: text('allocation_status').notNull().default('confirmed'),
+    ...timestamps,
+  },
+  (table) => [
+    index('idx_pacta_contract_allocations_line').on(table.fulfillmentLineId, table.contractDirection, table.splitSequence),
+    index('idx_pacta_contract_allocations_contract').on(table.folioContractId, table.productId, table.allocationStatus),
+    check('chk_pacta_contract_allocations_direction', sql`${table.contractDirection} in ('purchase', 'sale')`),
+    check('chk_pacta_contract_allocations_mode', sql`${table.allocationMode} in ('single', 'cross_contract_split')`),
+    check('chk_pacta_contract_allocations_ordered_box', sql`${table.allocatedOrderedBoxQty} > 0`),
+    check(
+      'chk_pacta_contract_allocations_pickup_box',
+      sql`${table.allocatedPickupBoxQty} is null or ${table.allocatedPickupBoxQty} >= 0`,
+    ),
+    check(
+      'chk_pacta_contract_allocations_received_box',
+      sql`${table.allocatedReceivedBoxQty} is null or ${table.allocatedReceivedBoxQty} >= 0`,
+    ),
+    check(
+      'chk_pacta_contract_allocations_variance',
+      sql`${table.varianceDisposition} in ('keep_open', 'close_as_fulfilled')`,
+    ),
+    check(
+      'chk_pacta_contract_allocations_status',
+      sql`${table.allocationStatus} in ('confirmed', 'pending_confirm', 'cancelled')`,
+    ),
+  ],
+)
+
+export const pactaDispatchDocuments = pactaSchema.table(
+  'dispatch_documents',
+  {
+    id: text('id').primaryKey(),
+    dispatchBatchId: text('dispatch_batch_id')
+      .notNull()
+      .references(() => pactaDispatchBatches.id, { onDelete: 'cascade' }),
+    vehicleGroupId: text('vehicle_group_id').references(() => pactaVehicleGroups.id, { onDelete: 'set null' }),
+    side: text('side').notNull(),
+    documentRevision: integer('document_revision').notNull().default(1),
+    exportId: text('export_id'),
+    fileName: text('file_name').notNull(),
+    sha256: text('sha256'),
+    storageKey: text('storage_key'),
+    snapshotJson: jsonb('snapshot_json').$type<Record<string, unknown>>().notNull().default({}),
+    exportedByAuthUserId: text('exported_by_auth_user_id'),
+    exportedAt: timestamp('exported_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('idx_pacta_dispatch_documents_batch').on(table.dispatchBatchId, table.side, table.documentRevision),
+    check('chk_pacta_dispatch_documents_side', sql`${table.side} in ('pickup', 'delivery')`),
+  ],
+)

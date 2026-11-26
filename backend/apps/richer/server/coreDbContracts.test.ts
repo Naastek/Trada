@@ -237,6 +237,13 @@ describe('Richer + Folio Core PG single-transaction contracts', () => {
       expect(folioC1?.effectiveDate).toBe('2026-09-01')
       expect(folioC1?.expiryDate).toBe('2027-03-31')
       expect(folioC1?.files).toHaveLength(1)
+      // Verify physical agreed quantities synced to folio.contract_products without prices/tax
+      expect(folioC1?.productQuotas).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ productId: folioP1Id, agreedQuantity: 100, agreedUnit: '吨', agreedQtyTon: 100 }),
+          expect.objectContaining({ productId: folioP2Id, agreedQuantity: 50, agreedUnit: '吨', agreedQtyTon: 50 }),
+        ]),
+      )
 
       // 3. Strict 1:1 enforcement: trying to bind the same folioContractId again fails with 409
       await expect(
@@ -410,6 +417,24 @@ describe('Richer + Folio Core PG single-transaction contracts', () => {
       expect(p1Lines).toHaveLength(2)
       expect(p1Lines.find((line) => Number(line.unitPrice) === 8500)?.validTo).toBe('2026-09-30')
       expect(p1Lines.find((line) => Number(line.unitPrice) === 8800)?.validFrom).toBe('2026-10-01')
+      // quote_update re-attaches folioP1Id with its agreed quantity without double-summing prior intervals
+      const folioAfterQuote = await getFolioContract(pool, lc1.folioContractId!)
+      const p1QuotaAfterQuote = folioAfterQuote?.productQuotas.find((q) => q.productId === folioP1Id)
+      expect(p1QuotaAfterQuote?.agreedQuantity).toBe(120)
+      expect(p1QuotaAfterQuote?.agreedUnit).toBe('吨')
+      // Subsequent quote_update for the same product must NOT overwrite or double-sum the established agreed quantity
+      await request(app)
+        .put(`/api/legal-contracts/${lc1.id}/lines`)
+        .set('Cookie', 'passauth_session=ok')
+        .send({
+          mode: 'quote_update',
+          lines: [
+            { productId: p1LocalId, quantity: '120', quantityUnit: '吨', unitPrice: '9000', validFrom: '2026-11-01', changeReason: '11月调价' },
+          ],
+        })
+        .expect(200)
+      const folioAfterSecondQuote = await getFolioContract(pool, lc1.folioContractId!)
+      expect(folioAfterSecondQuote?.productQuotas.find((q) => q.productId === folioP1Id)?.agreedQuantity).toBe(120)
 
       // Project-direct other cost without requiring contract_links
       const costRes = await request(app)

@@ -10,6 +10,27 @@ export type FolioContractKind = 'purchase' | 'sale' | 'transport' | 'tripartite'
 export type FolioDocumentNature = 'formal' | 'framework' | 'addendum' | 'quotation' | 'other'
 export type FolioContractStatus = 'active' | 'archived'
 export type FolioCurrency = 'CNY' | 'USD' | 'HKD' | 'EUR'
+export type QuotaDeductionBasis = 'auto_direction' | 'outbound' | 'received'
+
+export interface FolioContractProductQuota {
+  id: string
+  productId: string
+  agreedQuantity: number | null
+  agreedUnit: string | null
+  unitWeightKg: number | null
+  agreedQtyTon: number | null
+  quotaDeductionBasis: QuotaDeductionBasis
+  sortOrder: number
+}
+
+export interface FolioContractProductQuotaInput {
+  productId: string
+  agreedQuantity?: number | null
+  agreedUnit?: string | null
+  unitWeightKg?: number | null
+  agreedQtyTon?: number | null
+  quotaDeductionBasis?: QuotaDeductionBasis
+}
 
 export const CONTRACT_KIND_TO_LABEL: Record<FolioContractKind, string> = {
   purchase: '采购合同',
@@ -73,6 +94,7 @@ export interface FolioContract {
   parties: FolioContractParty[]
   customerGroupId: string | null
   productIds: string[]
+  productQuotas: FolioContractProductQuota[]
   parentContractId: string | null
   signedDate: string | null
   effectiveDate: string | null
@@ -88,6 +110,8 @@ export interface FolioContract {
   updatedAt: string
 }
 
+export type PriceFreeFolioContract = Omit<FolioContract, 'currency' | 'totalAmount'>
+
 export interface CreateFolioContractInput {
   id?: string
   code?: string | null
@@ -100,6 +124,7 @@ export interface CreateFolioContractInput {
   partyRolesSummary?: string | null
   customerGroupId?: string | null
   productIds?: string[]
+  productQuotas?: FolioContractProductQuotaInput[]
   parentContractId?: string | null
   signedDate?: string | null
   effectiveDate?: string | null
@@ -135,6 +160,7 @@ export interface UpsertRicherContractInput {
   counterpartyEntityId: string
   customerGroupId?: string | null
   productIds?: string[]
+  productQuotas?: FolioContractProductQuotaInput[]
   signedDate?: string | null
   effectiveDate?: string | null
   expiryDate?: string | null
@@ -426,6 +452,200 @@ export async function upsertFolioFile(client: Queryable, input: UpsertFolioFileI
   }
 }
 
+function roundDecimals(value: number, digits: number): number {
+  const factor = 10 ** digits
+  return Math.round((value + Number.EPSILON) * factor) / factor
+}
+
+function normalizePositiveNumber(value: number | string | null | undefined): number | null {
+  if (value === null || value === undefined || value === '') return null
+  const num = typeof value === 'number' ? value : Number(value)
+  if (!Number.isFinite(num) || num <= 0) return null
+  return num
+}
+
+export function normalizeQuotaDeductionBasis(value: string | null | undefined): QuotaDeductionBasis {
+  if (value === 'outbound' || value === 'received' || value === 'auto_direction') return value
+  return 'auto_direction'
+}
+
+export function isTonUnit(unit: string | null | undefined): boolean {
+  const normalized = (unit ?? '').trim().toLowerCase()
+  return normalized === '吨' || normalized === 't' || normalized === 'ton' || normalized === 'tons' || normalized === 'mt'
+}
+
+export function extractProductUnitWeightKgFromFields(fields: Record<string, unknown> | null | undefined): number | null {
+  if (!fields) return null
+  const convert = (amountRaw: unknown, unitRaw: unknown): number | null => {
+    const amount = normalizePositiveNumber(amountRaw as number | string | null | undefined)
+    if (amount === null) return null
+    const unit = typeof unitRaw === 'string' ? unitRaw.trim().toLowerCase() : ''
+    if (unit === 'kg' || unit === '千克' || unit === '公斤') return roundDecimals(amount, 4)
+    if (unit === 'g' || unit === '克') return roundDecimals(amount / 1000, 4)
+    if (unit === 't' || unit === '吨' || unit === 'ton' || unit === 'mt') return roundDecimals(amount * 1000, 4)
+    return null
+  }
+  return (
+    convert(fields['每包装净重'], fields['净重单位']) ??
+    convert(fields['每包装净含量'], fields['计量单位']) ??
+    null
+  )
+}
+
+export function extractProductPackageUnitFromFields(fields: Record<string, unknown> | null | undefined): string | null {
+  if (!fields) return null
+  const unit = typeof fields['包装单位'] === 'string' ? fields['包装单位'].trim() : ''
+  return unit || null
+}
+
+export function computeAgreedQtyTon(
+  agreedQuantity: number | null | undefined,
+  agreedUnit: string | null | undefined,
+  unitWeightKg: number | null | undefined,
+  explicitTon?: number | null | undefined,
+): number | null {
+  const explicit = normalizePositiveNumber(explicitTon)
+  if (explicit !== null) return roundDecimals(explicit, 3)
+  const qty = normalizePositiveNumber(agreedQuantity)
+  if (qty === null) return null
+  if (isTonUnit(agreedUnit)) return roundDecimals(qty, 3)
+  const weight = normalizePositiveNumber(unitWeightKg)
+  if (weight !== null) return roundDecimals((qty * weight) / 1000, 3)
+  return null
+}
+
+async function loadProductPackagingMap(
+  client: Queryable,
+  productIds: string[],
+): Promise<Map<string, { unitWeightKg: number | null; packageUnit: string | null }>> {
+  const uniqueIds = [...new Set(productIds.filter(Boolean))]
+  const map = new Map<string, { unitWeightKg: number | null; packageUnit: string | null }>()
+  if (!uniqueIds.length) return map
+  const placeholders = uniqueIds.map((_, i) => `$${i + 1}`).join(', ')
+  const rows = (
+    await client.query<QueryResultRow & { id: string; fields: Record<string, unknown> | null }>(
+      `SELECT id, fields FROM folio.records WHERE id IN (${placeholders})`,
+      uniqueIds,
+    )
+  ).rows
+  for (const row of rows) {
+    map.set(row.id, {
+      unitWeightKg: extractProductUnitWeightKgFromFields(row.fields),
+      packageUnit: extractProductPackageUnitFromFields(row.fields),
+    })
+  }
+  return map
+}
+
+async function syncContractProductQuotas(
+  client: Queryable,
+  contractId: string,
+  options: {
+    productIds?: string[]
+    productQuotas?: FolioContractProductQuotaInput[]
+    replace: boolean
+    existingQuotas?: FolioContractProductQuota[]
+  },
+): Promise<void> {
+  const existingByProduct = new Map((options.existingQuotas ?? []).map((q) => [q.productId, q]))
+  const quotaInputByProduct = new Map<string, FolioContractProductQuotaInput>()
+  for (const item of options.productQuotas ?? []) {
+    const pid = item.productId?.trim()
+    if (!pid) continue
+    quotaInputByProduct.set(pid, { ...item, productId: pid })
+  }
+
+  const orderedProductIds: string[] = []
+  const appendUnique = (id: string | null | undefined) => {
+    const trimmed = id?.trim()
+    if (trimmed && !orderedProductIds.includes(trimmed)) orderedProductIds.push(trimmed)
+  }
+
+  if (options.replace) {
+    for (const pid of options.productIds ?? []) appendUnique(pid)
+    for (const pid of quotaInputByProduct.keys()) appendUnique(pid)
+  } else {
+    for (const q of options.existingQuotas ?? []) appendUnique(q.productId)
+    for (const pid of options.productIds ?? []) appendUnique(pid)
+    for (const pid of quotaInputByProduct.keys()) appendUnique(pid)
+  }
+
+  const packagingMap = await loadProductPackagingMap(client, orderedProductIds)
+
+  if (options.replace) {
+    if (orderedProductIds.length === 0) {
+      await client.query(`DELETE FROM folio.contract_products WHERE contract_id = $1`, [contractId])
+      return
+    }
+    const placeholders = orderedProductIds.map((_, i) => `$${i + 2}`).join(', ')
+    await client.query(
+      `DELETE FROM folio.contract_products WHERE contract_id = $1 AND product_id NOT IN (${placeholders})`,
+      [contractId, ...orderedProductIds],
+    )
+  }
+
+  for (const [sortOrder, productId] of orderedProductIds.entries()) {
+    const prev = existingByProduct.get(productId)
+    const input = quotaInputByProduct.get(productId)
+    const pkg = packagingMap.get(productId)
+
+    const id = prev?.id || randomUUID()
+    const agreedQuantity =
+      input !== undefined
+        ? normalizePositiveNumber(input.agreedQuantity)
+        : (prev?.agreedQuantity ?? null)
+    const agreedUnit =
+      input !== undefined
+        ? (agreedQuantity !== null ? (input.agreedUnit?.trim() || prev?.agreedUnit || pkg?.packageUnit || null) : null)
+        : (prev?.agreedUnit ?? null)
+    const unitWeightKg =
+      input !== undefined && input.unitWeightKg !== undefined
+        ? normalizePositiveNumber(input.unitWeightKg)
+        : (prev?.unitWeightKg ?? pkg?.unitWeightKg ?? null)
+    const agreedQtyTon =
+      input !== undefined
+        ? computeAgreedQtyTon(agreedQuantity, agreedUnit, unitWeightKg, input.agreedQtyTon)
+        : (prev?.agreedQtyTon ?? computeAgreedQtyTon(agreedQuantity, agreedUnit, unitWeightKg))
+    const quotaDeductionBasis =
+      input?.quotaDeductionBasis !== undefined
+        ? normalizeQuotaDeductionBasis(input.quotaDeductionBasis)
+        : (prev?.quotaDeductionBasis ?? 'auto_direction')
+
+    await client.query(
+      `INSERT INTO folio.contract_products (
+        id, contract_id, product_id, agreed_quantity, agreed_unit, unit_weight_kg, agreed_qty_ton, quota_deduction_basis, sort_order
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+      ON CONFLICT (contract_id, product_id) DO UPDATE SET
+        id = COALESCE(folio.contract_products.id, EXCLUDED.id),
+        agreed_quantity = EXCLUDED.agreed_quantity,
+        agreed_unit = EXCLUDED.agreed_unit,
+        unit_weight_kg = EXCLUDED.unit_weight_kg,
+        agreed_qty_ton = EXCLUDED.agreed_qty_ton,
+        quota_deduction_basis = EXCLUDED.quota_deduction_basis,
+        sort_order = EXCLUDED.sort_order`,
+      [id, contractId, productId, agreedQuantity, agreedUnit, unitWeightKg, agreedQtyTon, quotaDeductionBasis, sortOrder],
+    )
+  }
+}
+
+export async function upsertFolioContractProductQuotas(
+  client: Queryable,
+  contractId: string,
+  quotas: FolioContractProductQuotaInput[],
+  options: { replace?: boolean } = {},
+): Promise<FolioContract> {
+  const existing = await getFolioContract(client, contractId)
+  if (!existing) throw new Error(`Folio 合同不存在：${contractId}`)
+  await syncContractProductQuotas(client, contractId, {
+    productIds: options.replace ? quotas.map((q) => q.productId) : existing.productIds,
+    productQuotas: quotas,
+    replace: Boolean(options.replace),
+    existingQuotas: existing.productQuotas,
+  })
+  await client.query(`UPDATE folio.contracts SET updated_at = now() WHERE id = $1`, [contractId])
+  return (await getFolioContract(client, contractId))!
+}
+
 export async function createFolioContract(client: Queryable, input: CreateFolioContractInput): Promise<FolioContract> {
   const id = input.id ?? randomUUID()
   const code = input.code?.trim() || (await nextFolioCode(client, 'contracts'))
@@ -484,13 +704,11 @@ export async function createFolioContract(client: Queryable, input: CreateFolioC
       [randomUUID(), id, entityId, idx],
     )
   }
-  for (const [idx, productId] of productIds.entries()) {
-    await client.query(
-      `INSERT INTO folio.contract_products (contract_id, product_id, sort_order)
-       VALUES ($1, $2, $3)`,
-      [id, productId, idx],
-    )
-  }
+  await syncContractProductQuotas(client, id, {
+    productIds,
+    productQuotas: input.productQuotas,
+    replace: true,
+  })
   for (const [idx, fileId] of fileIds.entries()) {
     await client.query(
       `INSERT INTO folio.contract_files (contract_id, file_id, sort_order)
@@ -530,6 +748,7 @@ export interface UpdateFolioContractInput {
   partyRolesSummary?: string | null
   customerGroupId?: string | null
   productIds?: string[]
+  productQuotas?: FolioContractProductQuotaInput[]
   parentContractId?: string | null
   signedDate?: string | null
   effectiveDate?: string | null
@@ -623,13 +842,12 @@ export async function updateFolioContract(
     )
   }
 
-  await client.query(`DELETE FROM folio.contract_products WHERE contract_id = $1`, [id])
-  for (const [idx, productId] of productIds.entries()) {
-    await client.query(
-      `INSERT INTO folio.contract_products (contract_id, product_id, sort_order) VALUES ($1, $2, $3)`,
-      [id, productId, idx],
-    )
-  }
+  await syncContractProductQuotas(client, id, {
+    productIds,
+    productQuotas: input.productQuotas,
+    replace: true,
+    existingQuotas: existing.productQuotas,
+  })
 
   await client.query(`DELETE FROM folio.contract_files WHERE contract_id = $1`, [id])
   for (const [idx, fileId] of fileIds.entries()) {
@@ -730,8 +948,18 @@ export async function listFolioContracts(
        ORDER BY sort_order ASC, entity_id ASC`,
       ids,
     ),
-    client.query<QueryResultRow & { contract_id: string; product_id: string; sort_order: number }>(
-      `SELECT contract_id, product_id, sort_order
+    client.query<QueryResultRow & {
+      id: string | null
+      contract_id: string
+      product_id: string
+      agreed_quantity: string | number | null
+      agreed_unit: string | null
+      unit_weight_kg: string | number | null
+      agreed_qty_ton: string | number | null
+      quota_deduction_basis: string | null
+      sort_order: number
+    }>(
+      `SELECT id, contract_id, product_id, agreed_quantity, agreed_unit, unit_weight_kg, agreed_qty_ton, quota_deduction_basis, sort_order
        FROM folio.contract_products
        WHERE contract_id IN (${inPlaceholders})
        ORDER BY sort_order ASC, product_id ASC`,
@@ -770,10 +998,24 @@ export async function listFolioContracts(
   }
 
   const productsByContract = new Map<string, string[]>()
+  const productQuotasByContract = new Map<string, FolioContractProductQuota[]>()
   for (const row of productRows.rows) {
     const list = productsByContract.get(row.contract_id) ?? []
     list.push(row.product_id)
     productsByContract.set(row.contract_id, list)
+
+    const quotas = productQuotasByContract.get(row.contract_id) ?? []
+    quotas.push({
+      id: row.id ?? `${row.contract_id}:${row.product_id}`,
+      productId: row.product_id,
+      agreedQuantity: row.agreed_quantity == null ? null : Number(row.agreed_quantity),
+      agreedUnit: row.agreed_unit ?? null,
+      unitWeightKg: row.unit_weight_kg == null ? null : Number(row.unit_weight_kg),
+      agreedQtyTon: row.agreed_qty_ton == null ? null : Number(row.agreed_qty_ton),
+      quotaDeductionBasis: normalizeQuotaDeductionBasis(row.quota_deduction_basis),
+      sortOrder: Number(row.sort_order),
+    })
+    productQuotasByContract.set(row.contract_id, quotas)
   }
 
   const filesByContract = new Map<string, FolioFileRecord[]>()
@@ -808,6 +1050,7 @@ export async function listFolioContracts(
         parties,
         customerGroupId: row.customer_group_id,
         productIds: productsByContract.get(row.id) ?? [],
+        productQuotas: productQuotasByContract.get(row.id) ?? [],
         parentContractId: row.parent_contract_id,
         signedDate: toDateOnly(row.signed_date),
         effectiveDate: toDateOnly(row.effective_date),
@@ -835,6 +1078,23 @@ export async function listFolioContracts(
         (contract.notes?.toLowerCase().includes(q) ?? false)
       )
     })
+}
+
+/**
+ * Strict price-free projection of `folio.contracts` for Pacta, Stoka, and non-financial views.
+ * Physically strips `currency` and `totalAmount` at the contract layer.
+ */
+export async function listPriceFreeFolioContracts(
+  client: Queryable,
+  filters: {
+    id?: string
+    status?: FolioContractStatus
+    contractKinds?: FolioContractKind[]
+    query?: string
+  } = {},
+): Promise<PriceFreeFolioContract[]> {
+  const contracts = await listFolioContracts(client, filters)
+  return contracts.map(({ currency: _currency, totalAmount: _totalAmount, ...rest }) => rest)
 }
 
 /**
@@ -934,30 +1194,20 @@ export async function upsertFolioContractFromRicher(
       ],
     )
 
-    if (replaceRelations && input.productIds !== undefined) {
-      await client.query(`DELETE FROM folio.contract_products WHERE contract_id = $1`, [existing.id])
-      const uniqueProducts = [...new Set(input.productIds.filter(Boolean))]
-      for (const [sortOrder, productId] of uniqueProducts.entries()) {
-        await client.query(
-          `INSERT INTO folio.contract_products (contract_id, product_id, sort_order)
-           VALUES ($1, $2, $3)
-           ON CONFLICT (contract_id, product_id) DO NOTHING`,
-          [existing.id, productId, sortOrder],
-        )
-      }
-    } else {
-      const existingProducts = new Set(existing.productIds)
-      let nextSort = existing.productIds.length
-      for (const productId of input.productIds ?? []) {
-        if (!productId || existingProducts.has(productId)) continue
-        await client.query(
-          `INSERT INTO folio.contract_products (contract_id, product_id, sort_order)
-           VALUES ($1, $2, $3)
-           ON CONFLICT (contract_id, product_id) DO NOTHING`,
-          [existing.id, productId, nextSort++],
-        )
-        existingProducts.add(productId)
-      }
+    if (replaceRelations && (input.productIds !== undefined || input.productQuotas !== undefined)) {
+      await syncContractProductQuotas(client, existing.id, {
+        productIds: input.productIds,
+        productQuotas: input.productQuotas,
+        replace: true,
+        existingQuotas: existing.productQuotas,
+      })
+    } else if (input.productIds?.length || input.productQuotas?.length) {
+      await syncContractProductQuotas(client, existing.id, {
+        productIds: input.productIds,
+        productQuotas: input.productQuotas,
+        replace: false,
+        existingQuotas: existing.productQuotas,
+      })
     }
 
     if (fileRecord && !existing.files.some((f) => f.id === fileRecord!.id)) {
@@ -981,6 +1231,7 @@ export async function upsertFolioContractFromRicher(
     counterpartyEntityIds: [input.counterpartyEntityId],
     customerGroupId: input.customerGroupId ?? null,
     productIds: input.productIds ?? [],
+    productQuotas: input.productQuotas,
     signedDate: input.signedDate ?? null,
     effectiveDate: input.effectiveDate ?? null,
     expiryDate: input.expiryDate ?? null,
