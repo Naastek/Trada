@@ -155,9 +155,9 @@
 .cargo-row {
   display: grid;
   min-width: 0;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
+  grid-template-columns: auto minmax(108px, 1.45fr) repeat(4, minmax(66px, 0.8fr)) minmax(84px, 1.15fr) var(--control-height);
   gap: 8px;
-  align-items: end;
+  align-items: center;
   padding: 9px;
   border: 1px solid var(--color-border-subtle);
   border-radius: 6px;
@@ -174,6 +174,8 @@
   align-self: center;
   color: var(--color-brand-strong);
   font-size: 12px;
+  line-height: 1;
+  white-space: nowrap;
 }
 
 .cargo-row .line-item__batch-scroll-area { grid-column: auto; }
@@ -184,9 +186,39 @@
   overflow-y: auto;
 }
 
-.cargo-row__remove,
+.cargo-row__remove {
+  width: var(--control-height);
+  height: var(--control-height);
+  min-width: var(--control-height);
+  min-height: var(--control-height);
+  padding: 0;
+  justify-self: end;
+}
+
 .line-item__remove-vehicle {
   white-space: nowrap;
+}
+
+@container draft-lines-panel (max-width: 640px) {
+  .cargo-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .cargo-row > strong {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .cargo-row__remove {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: end;
+  }
+
+  .cargo-row .line-item__choice-select,
+  .cargo-row .line-item__batch-scroll-area {
+    grid-column: 1 / -1;
+  }
 }
 
 .line-item__product {
