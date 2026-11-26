@@ -23,6 +23,13 @@ import {
 } from './api'
 import { EntityContacts } from './EntityContacts'
 import { CatalogEditorFields } from './EntityEditorFields'
+import {
+  applyEntityRoleLinkage,
+  entityFieldDescription,
+  isEntityRoleRequired,
+  shouldClearEntityRoleError,
+  validateEntityUsageAndRoles,
+} from './entityRoleRules'
 import { EntityStampsPanel, isOwnEntityRecord } from './EntityStampsPanel'
 import { FolioCatalogTable, FolioLocationTable, FolioTruncatedText, type FolioCatalogTableProps } from './FolioCatalogTable'
 import { FolioGroupComboBox } from './FolioGroupComboBox'
@@ -156,12 +163,13 @@ function draftChanged(record: FolioRecord, draft: Draft) {
 }
 
 function changeDraftField(catalog: Catalog | undefined, current: Draft, name: string, value: unknown): Draft {
+  const next = applyEntityRoleLinkage(catalog?.key, current, name, value)
   const contentChanged = name === '计量单位' || name === '每包装净含量'
   const deriveWeight =
     catalog &&
     contentChanged &&
     (usesDerivedNetWeight(catalog, current['计量单位']) || (name === '计量单位' && usesDerivedNetWeight(catalog, value)))
-  return deriveWeight ? { ...current, [name]: value, 每包装净重: null, 净重单位: null } : { ...current, [name]: value }
+  return deriveWeight ? { ...next, 每包装净重: null, 净重单位: null } : next
 }
 
 function normalizedFields(catalog: Catalog, draft: Draft) {
@@ -193,6 +201,7 @@ function normalizedFields(catalog: Catalog, draft: Draft) {
         return [field.name, value ?? null]
       }),
   )
+  Object.assign(errors, validateEntityUsageAndRoles(catalog.key, fields))
   return { fields, errors }
 }
 
@@ -624,9 +633,11 @@ export function FolioCatalogWorkspace({
     if (!canEditMasterData) return
     setDraft((current) => changeDraftField(catalog, current, name, value))
     setFieldErrors((current) => {
-      if (!current[name]) return current
+      const clearRole = shouldClearEntityRoleError(catalog?.key, name, value)
+      if (!current[name] && (!clearRole || !current['往来角色'])) return current
       const remaining = { ...current }
       delete remaining[name]
+      if (clearRole) delete remaining['往来角色']
       return remaining
     })
     setDirty(true)
@@ -1027,12 +1038,14 @@ export function FolioCatalogWorkspace({
     return (
       <DynamicField
         catalogs={boot.catalogs}
+        description={entityFieldDescription(catalog.key, field.name)}
         disabled={!canEditMasterData || saving || uploading || Boolean(selected?.readonlyFields.includes(field.name))}
         error={fieldErrors[field.name]}
         field={field}
         label={fieldLabel(catalog, field.name)}
         key={field.name}
         records={fieldRecords}
+        requiredOverride={isEntityRoleRequired(catalog.key, field.name, draft)}
         groupCombo={catalog.key === 'locations'}
         value={draft[field.name]}
         onChange={(value) => {
@@ -1395,10 +1408,12 @@ function DynamicField({
   records,
   catalogs,
   disabled,
+  description,
   error,
   inline,
   groupCombo,
   openGroup,
+  requiredOverride,
   onChange,
   onFiles,
   onDownloadError,
@@ -1409,10 +1424,12 @@ function DynamicField({
   records: FolioRecord[]
   catalogs: Catalog[]
   disabled: boolean
+  description?: string
   error?: string
   inline?: boolean
   groupCombo?: boolean
   openGroup?: boolean
+  requiredOverride?: boolean
   onChange: (value: unknown) => void
   onFiles: (files: File[]) => void
   onDownloadError: () => void
@@ -1462,13 +1479,14 @@ function DynamicField({
     }
     return (
       <ChoiceSelectField
+        description={!inline ? description : undefined}
         error={error}
         allLabel={field.type === 'link' && !field.required ? '不关联' : '未选择'}
         allowMultiSelect={field.type === 'multiSelect' || !field.single}
         disabled={disabled}
         label={field.name === '往来角色' ? '标签' : field.name}
         options={choices}
-        required={field.required}
+        required={field.required || Boolean(requiredOverride)}
         selectedValues={selectedValues}
         sortOptions={false}
         onSelectedValuesChange={onChange}

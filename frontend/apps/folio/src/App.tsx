@@ -37,6 +37,13 @@ import { FolioHistory } from './FolioHistory'
 import { FolioHistoryPage } from './FolioHistoryPage'
 import { FolioTasksPage } from './FolioTasksPage'
 import { EntityStampsPanel, FolioSigningAssetsWorkspace, isOwnEntityRecord } from '../../../integrations/folioCatalog'
+import {
+  applyEntityRoleLinkage,
+  entityFieldDescription,
+  isEntityRoleRequired,
+  shouldClearEntityRoleError,
+  validateEntityUsageAndRoles,
+} from '../../../integrations/folioCatalog/entityRoleRules'
 import { EntityContacts } from './EntityContacts'
 import { canonicalFolioStatus, catalogColumnField, folioRecordStatus, folioTableColumns, matchesSearchQuery, matchesStatusScope, nextFolioSort, sortFolioRows, sameFillValue, usesDerivedNetWeight, type FolioSort, type FolioStatusScope } from './folioTable'
 
@@ -93,6 +100,7 @@ function normalizedFields(catalog: Catalog, draft: Draft) {
     if (typeof value === 'string') return [field.name, value.trim() || null]
     return [field.name, value ?? null]
   }))
+  Object.assign(errors, validateEntityUsageAndRoles(catalog.key, fields))
   return { fields, errors }
 }
 
@@ -172,10 +180,11 @@ function draftChanged(record: FolioRecord, draft: Draft) {
     .some(key => JSON.stringify(original[key]) !== JSON.stringify(draft[key]))
 }
 function changeDraftField(catalog: Catalog | undefined, current: Draft, name: string, value: unknown): Draft {
+  const next = applyEntityRoleLinkage(catalog?.key, current, name, value)
   const contentChanged = name === '计量单位' || name === '每包装净含量'
   const deriveWeight = catalog && contentChanged
     && (usesDerivedNetWeight(catalog, current['计量单位']) || (name === '计量单位' && usesDerivedNetWeight(catalog, value)))
-  return deriveWeight ? { ...current, [name]: value, 每包装净重: null, 净重单位: null } : { ...current, [name]: value }
+  return deriveWeight ? { ...next, 每包装净重: null, 净重单位: null } : next
 }
 function syncStatusLabel(status: FolioRecord['syncStatus']) { return ({ pending: '待同步', synced: '已同步', conflict: '冲突', error: '异常', missing: '来源缺失', uncertain: '待确认' })[status] }
 function sourceAppLabel(app: string) { return ({ formdesk: '制单台', stoka: '进销存', richer: '管理会计' })[app] ?? '业务应用' }
@@ -645,9 +654,11 @@ export default function App() {
     if (selected?.kind === 'locations') invalidateSourceLookup()
     setDraft(current => changeDraftField(catalog, current, name, value))
     setFieldErrors(current => {
-      if (!current[name]) return current
+      const clearRole = shouldClearEntityRoleError(catalog?.key, name, value)
+      if (!current[name] && (!clearRole || !current['往来角色'])) return current
       const remaining = { ...current }
       delete remaining[name]
+      if (clearRole) delete remaining['往来角色']
       return remaining
     })
     setDirty(true)
@@ -991,7 +1002,7 @@ export default function App() {
         : catalog?.key === 'contracts' && field.name === '前序合同' && selected
           ? availableRecords.filter((r) => r.id !== selected.id)
           : availableRecords
-    return <DynamicField catalogs={boot.catalogs} disabled={!canEditMasterData || saving || uploading || Boolean(selected?.readonlyFields.includes(field.name))} error={fieldErrors[field.name]} field={field} label={fieldLabel(catalog, field.name)} key={field.name} records={fieldRecords} groupCombo={catalog?.key === 'locations'} value={draft[field.name]} onChange={(value) => {
+    return <DynamicField catalogs={boot.catalogs} description={entityFieldDescription(catalog?.key, field.name)} disabled={!canEditMasterData || saving || uploading || Boolean(selected?.readonlyFields.includes(field.name))} error={fieldErrors[field.name]} field={field} label={fieldLabel(catalog, field.name)} key={field.name} records={fieldRecords} requiredOverride={isEntityRoleRequired(catalog?.key, field.name, draft)} groupCombo={catalog?.key === 'locations'} value={draft[field.name]} onChange={(value) => {
       updateDraft(field.name, value)
       if (catalog?.key === 'contracts' && field.name === '签约相对方' && Array.isArray(value) && value.length > 0) {
         const currentGroup = draft['客户集团']
@@ -1194,7 +1205,7 @@ function SkuEditorFields({ catalog, draft, records, catalogs, disabled, readonly
   </div>
 }
 
-function DynamicField({ field, label = field.name, value, records, catalogs, disabled, error, inline, groupCombo, openGroup, onChange, onFiles }: { field: CatalogField; label?: string; value: unknown; records: FolioRecord[]; catalogs: Catalog[]; disabled: boolean; error?: string; inline?: boolean; groupCombo?: boolean; openGroup?: boolean; onChange: (value: unknown) => void; onFiles: (files: File[]) => void }) {
+function DynamicField({ field, label = field.name, value, records, catalogs, disabled, description, error, inline, groupCombo, openGroup, requiredOverride, onChange, onFiles }: { field: CatalogField; label?: string; value: unknown; records: FolioRecord[]; catalogs: Catalog[]; disabled: boolean; description?: string; error?: string; inline?: boolean; groupCombo?: boolean; openGroup?: boolean; requiredOverride?: boolean; onChange: (value: unknown) => void; onFiles: (files: File[]) => void }) {
   const string = typeof value === 'string' ? value : ''
   if (field.type === 'select') {
     const isStatus = field.name === '资料状态'
@@ -1220,7 +1231,7 @@ function DynamicField({ field, label = field.name, value, records, catalogs, dis
       return <FolioGroupComboBox options={choices.map(choice => ({ id: choice.value, label: choice.label, disabled: 'disabled' in choice && choice.disabled === true }))}
         value={value} disabled={disabled} error={error} openOnMount={openGroup} onChange={onChange} />
     }
-    const control = <ChoiceSelectField error={error} allLabel={field.type === 'link' && !field.required ? '不关联' : '未选择'} allowMultiSelect={field.type === 'multiSelect' || !field.single} disabled={disabled} label={field.name === '往来角色' ? '标签' : field.name} options={choices} required={field.required} selectedValues={selectedValues} sortOptions={false} onSelectedValuesChange={onChange} />
+    const control = <ChoiceSelectField description={!inline ? description : undefined} error={error} allLabel={field.type === 'link' && !field.required ? '不关联' : '未选择'} allowMultiSelect={field.type === 'multiSelect' || !field.single} disabled={disabled} label={field.name === '往来角色' ? '标签' : field.name} options={choices} required={field.required || Boolean(requiredOverride)} selectedValues={selectedValues} sortOptions={false} onSelectedValuesChange={onChange} />
     return control
   }
   if (field.type === 'attachment' && isReadOnlyPreviewActive()) return <DisplayField label={field.name} value="附件不可在模拟中查看" />

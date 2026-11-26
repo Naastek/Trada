@@ -382,13 +382,15 @@ export default function App() {
     dispatchFormDeskToast(text, tone)
   }
 
-  const refreshBootstrapCatalog = useCallback(async () => {
+  const refreshBootstrapCatalog = useCallback(async (): Promise<BootstrapPayload | null> => {
     clearCachedBootstrap()
     try {
       const payload = await fetchBootstrapWithCache()
       setBootstrap(payload)
+      return payload
     } catch {
       // Non-blocking background refresh; live bootstrap polling will also pick up updates.
+      return null
     }
   }, [])
 
@@ -795,6 +797,7 @@ export default function App() {
               onDraftChange={setDraft}
               onDraftAutoSync={handleDraftAutoSync}
               onBootstrapChange={setBootstrap}
+              onRefreshBootstrap={refreshBootstrapCatalog}
               onDraftReset={resetDraftWorkbench}
               onRawInputDirtyChange={setRawInputDirty}
               onSignatureLayersChange={setSignatureLayers}

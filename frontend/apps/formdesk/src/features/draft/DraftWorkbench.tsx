@@ -10,9 +10,11 @@ import { EmptyState,ErrorState } from "@trada/ui/states"
 import { HelpTip,Modal,ModalActions,Page } from "@trada/ui/surfaces"
 import type { ToastTone } from "@trada/ui/toast"
 import { ChevronDown,Copy,Download,FileText,Minus,Plus,Signature,Trash2 } from "lucide-react"
-import { type ReactNode } from "react"
+import { useState,type ReactNode } from "react"
+import { FolioRecordEditorModal,type FolioRecord } from "../../../../../integrations/folioCatalog"
 import { createEmptyLineItem } from "../../../shared/draftModel"
 import type { BootstrapPayload,DraftFormValues,ResolvedDocumentDraft,SignatureLayerState } from "../../../shared/types"
+import { clearCachedBootstrap,fetchBootstrapWithCache } from "../../api/client"
 import { DocumentPreview } from "../../components/DocumentPreview"
 import { PreviewReturnScope } from "../../components/PreviewReturnScope"
 import { formatCustomerName,sideLabel,signingKindLabel,type DocumentSide } from "../../workspaceModel"
@@ -75,6 +77,15 @@ function RecognitionRawInputBox({
   )
 }
 
+type QuickCreateEntityTarget = 'pickupServiceCompany' | 'deliveryServiceCompany' | 'upstreamCompany' | 'customer'
+
+const QUICK_CREATE_ENTITY_INITIAL_FIELDS: Record<QuickCreateEntityTarget, Record<string, unknown>> = {
+  pickupServiceCompany: { 主体用途: ['我方主体'] },
+  deliveryServiceCompany: { 主体用途: ['我方主体'] },
+  upstreamCompany: { 主体用途: ['往来主体'], 往来角色: ['供应商'] },
+  customer: { 主体用途: ['往来主体'], 往来角色: ['客户'] },
+}
+
 import { useDraftWorkbench } from './useDraftWorkbench'
 export function DraftWorkbench({
   notices,
@@ -85,6 +96,7 @@ export function DraftWorkbench({
   onDraftChange,
   onDraftAutoSync,
   onBootstrapChange,
+  onRefreshBootstrap,
   onDraftReset,
   onRawInputDirtyChange,
   onSignatureLayersChange,
@@ -98,12 +110,14 @@ export function DraftWorkbench({
   onDraftChange: (draft: DraftFormValues) => void
   onDraftAutoSync?: (draft: DraftFormValues) => void
   onBootstrapChange: (bootstrap: BootstrapPayload) => void
+  onRefreshBootstrap?: () => Promise<BootstrapPayload | null>
   onDraftReset: () => void
   onRawInputDirtyChange: (dirty: boolean) => void
   onSignatureLayersChange: (layers: SignatureLayerState) => void
   onToast: (text: string, tone?: ToastTone) => void
 }) {
   const preferenceState = useMasterDataPreferences()
+  const [quickCreateTarget, setQuickCreateTarget] = useState<QuickCreateEntityTarget | null>(null)
   const {
     confirmDialog, hasLineMissing, isReadOnly, isMultiLineMode, handleMultiLineModeToggle,
     recognitionMode, selectableProductOptions, selectableWarehouseOptions,
@@ -132,6 +146,41 @@ export function DraftWorkbench({
     activePreviewField, previewFieldOptions, previewFieldValues, setActivePreviewField,
     updatePreviewField, updateSignatureLayerValues,
   } = useDraftWorkbench({ notices, bootstrap: liveBootstrap, draft, resolved: liveResolved, signatureLayers, onDraftChange, onDraftAutoSync, onBootstrapChange, onDraftReset, onRawInputDirtyChange, onSignatureLayersChange, onToast })
+
+  async function handleQuickCreateSaved(record: FolioRecord) {
+    const target = quickCreateTarget
+    if (!target) return
+    let latest: BootstrapPayload | null = null
+    if (onRefreshBootstrap) {
+      latest = await onRefreshBootstrap()
+    } else {
+      clearCachedBootstrap()
+      try {
+        latest = await fetchBootstrapWithCache()
+        onBootstrapChange(latest)
+      } catch {
+        latest = null
+      }
+    }
+    const sourceBootstrap = latest ?? bootstrap
+    if (target === 'pickupServiceCompany' || target === 'deliveryServiceCompany') {
+      const field = target === 'pickupServiceCompany' ? 'pickupServiceCompanyId' : 'deliveryServiceCompanyId'
+      if (sourceBootstrap.masterData.serviceCompanies.some((company) => company.id === record.id)) {
+        await selectFolioServiceCompany(record.id, field, sourceBootstrap)
+      }
+    } else if (target === 'upstreamCompany') {
+      const matched = sourceBootstrap.masterData.upstreamCompanies.find((company) => company.id === record.id)
+      const fallbackName = typeof record.fields['全名'] === 'string' ? record.fields['全名'].trim() : ''
+      const companyName = matched?.name || fallbackName
+      if (companyName) {
+        await updateDraft('upstreamCompanyName', companyName, sourceBootstrap)
+      }
+    } else if (target === 'customer') {
+      if (sourceBootstrap.masterData.customers.some((customer) => customer.id === record.id)) {
+        await selectFolioCustomer(record.id, sourceBootstrap)
+      }
+    }
+  }
   function renderLineItemsPanel() {
     return (
       <section
@@ -463,8 +512,8 @@ export function DraftWorkbench({
               </div>
               <div className="draft-document-grid">
               <FilterGrid variant="compact">
-                <SelectField showEmptyOption={false} ariaLabel="提货抬头" disabled={isReadOnly} label="提货抬头" options={visibleLocal('serviceCompanies').map((company) => ({ value: company.id, label: company.shortName || company.name }))} sortOptions={false} value={draft.pickupServiceCompanyId || draft.serviceCompanyId} onChange={(value) => selectFolioServiceCompany(value, 'pickupServiceCompanyId')} highlight={hasMissingField('提货抬头')} />
-                <SelectField showEmptyOption={false} ariaLabel="上游公司" disabled={isReadOnly} label="上游公司" options={upstreamCompanyOptions()} sortOptions={false} value={upstreamCompanySelectValue} onChange={selectFolioUpstreamCompany} highlight={hasMissingField('上游公司')} />
+                <SelectField showEmptyOption={false} ariaLabel="提货抬头" disabled={isReadOnly} label="提货抬头" options={visibleLocal('serviceCompanies').map((company) => ({ value: company.id, label: company.shortName || company.name }))} sortOptions={false} value={draft.pickupServiceCompanyId || draft.serviceCompanyId} onChange={(value) => selectFolioServiceCompany(value, 'pickupServiceCompanyId')} highlight={hasMissingField('提货抬头')} createAction={!isReadOnly ? { label: '新增我方主体', onSelect: () => setQuickCreateTarget('pickupServiceCompany') } : undefined} />
+                <SelectField showEmptyOption={false} ariaLabel="上游公司" disabled={isReadOnly} label="上游公司" options={upstreamCompanyOptions()} sortOptions={false} value={upstreamCompanySelectValue} onChange={selectFolioUpstreamCompany} highlight={hasMissingField('上游公司')} createAction={!isReadOnly ? { label: '新增上游公司', onSelect: () => setQuickCreateTarget('upstreamCompany') } : undefined} />
                 <SelectField showEmptyOption={false} ariaLabel={contractRequired ? '合同编号' : '合同编号（选填）'} disabled={isReadOnly} label={contractRequired ? '合同编号' : '合同编号（选填）'} options={contractOptions(upstreamContracts, draft.upstreamContractNumber)} sortOptions={false} value={draft.upstreamContractNumber} onChange={(value) => updateDraft('upstreamContractNumber', value)} highlight={hasMissingField('合同编号')} />
                 <TextField label="提货仓" value={draft.pickupWarehouseName} onChange={(value) => updateDraft('pickupWarehouseName', value)} highlight={hasMissingField('提货仓')} readOnly={isReadOnly} />
                 <TextField label="提货日期" type="date" value={draft.pickupDate} onChange={(value) => updateDraft('pickupDate', value)} highlight={hasMissingField('提货日期')} readOnly={isReadOnly} />
@@ -481,8 +530,8 @@ export function DraftWorkbench({
               </div>
               <div className="draft-document-grid">
               <FilterGrid variant="compact">
-                <SelectField showEmptyOption={false} ariaLabel="送货抬头" disabled={isReadOnly} label="送货抬头" options={visibleLocal('serviceCompanies').map((company) => ({ value: company.id, label: company.shortName || company.name }))} sortOptions={false} value={draft.deliveryServiceCompanyId || draft.serviceCompanyId} onChange={(value) => selectFolioServiceCompany(value, 'deliveryServiceCompanyId')} highlight={hasMissingField('送货抬头')} />
-                <SelectField showEmptyOption={false} ariaLabel="客户" disabled={isReadOnly} label="客户" options={visibleLocal('customers').filter(row => !draft.recognizedGroupName || row.id === draft.customerId || bootstrap.receivingRelations?.some(relation => relation.customerId === row.id && relation.groupNames.includes(draft.recognizedGroupName!))).map(customer => ({ value: customer.id, label: formatCustomerName(customer) }))} sortOptions={false} value={draft.customerId} onChange={selectFolioCustomer} highlight={hasMissingField('客户')} />
+                <SelectField showEmptyOption={false} ariaLabel="送货抬头" disabled={isReadOnly} label="送货抬头" options={visibleLocal('serviceCompanies').map((company) => ({ value: company.id, label: company.shortName || company.name }))} sortOptions={false} value={draft.deliveryServiceCompanyId || draft.serviceCompanyId} onChange={(value) => selectFolioServiceCompany(value, 'deliveryServiceCompanyId')} highlight={hasMissingField('送货抬头')} createAction={!isReadOnly ? { label: '新增我方主体', onSelect: () => setQuickCreateTarget('deliveryServiceCompany') } : undefined} />
+                <SelectField showEmptyOption={false} ariaLabel="客户" disabled={isReadOnly} label="客户" options={visibleLocal('customers').filter(row => !draft.recognizedGroupName || row.id === draft.customerId || bootstrap.receivingRelations?.some(relation => relation.customerId === row.id && relation.groupNames.includes(draft.recognizedGroupName!))).map(customer => ({ value: customer.id, label: formatCustomerName(customer) }))} sortOptions={false} value={draft.customerId} onChange={selectFolioCustomer} highlight={hasMissingField('客户')} createAction={!isReadOnly ? { label: '新增客户', onSelect: () => setQuickCreateTarget('customer') } : undefined} />
                 {draft.recognizedGroupName ? <div><span>已识别集团：{draft.recognizedGroupName}，请确认具体客户公司。</span><Button onClick={() => updateDraft('recognizedGroupName', '')} disabled={isReadOnly}>显示全部客户</Button></div> : null}
 
                 <SelectField showEmptyOption={false} ariaLabel="下游销售合同编号" disabled={isReadOnly} label="下游销售合同编号" options={contractOptions(downstreamContracts, draft.downstreamContractNumber)} sortOptions={false} value={draft.downstreamContractNumber} onChange={(value) => updateDraft('downstreamContractNumber', value)} />
@@ -730,6 +779,17 @@ export function DraftWorkbench({
           </div>
         </section>
       </PreviewReturnScope>
+      <FolioRecordEditorModal
+        open={quickCreateTarget !== null}
+        catalogKey="entities"
+        recordId={null}
+        initialFields={quickCreateTarget ? QUICK_CREATE_ENTITY_INITIAL_FIELDS[quickCreateTarget] : undefined}
+        toastEventName="formdesk:toast"
+        onClose={() => setQuickCreateTarget(null)}
+        onSaved={(record) => {
+          void handleQuickCreateSaved(record)
+        }}
+      />
     </Page>
   )
 }

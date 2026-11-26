@@ -136,6 +136,17 @@ export function normalizeFields(kind: RecordKind, input: unknown, unifiedProduct
     if (!Array.isArray(source) || source.some((value) => !plainObject(value) || !nonBlank(value.fileToken) || !nonBlank(value.name) || (value.size !== undefined && (typeof value.size !== 'number' || !Number.isFinite(value.size) || value.size < 0)) || (value.type !== undefined && typeof value.type !== 'string'))) throw new HttpError(400, `${field.name}附件无效`)
     normalized[field.name] = source.map((value) => ({ fileToken: String(value.fileToken), name: String(value.name), ...(typeof value.size === 'number' ? { size: value.size } : {}), ...(typeof value.type === 'string' ? { type: value.type } : {}) })).sort((left, right) => left.fileToken.localeCompare(right.fileToken))
   }
+  if (kind === 'entities') {
+    const usages = Array.isArray(normalized['主体用途']) ? (normalized['主体用途'] as string[]) : []
+    const roles = Array.isArray(normalized['往来角色']) ? (normalized['往来角色'] as string[]) : []
+    if (roles.length > 0 && !usages.includes('往来主体')) {
+      normalized['主体用途'] = [...usages, '往来主体'].sort((left, right) => left.localeCompare(right))
+    }
+    const effectiveUsages = Array.isArray(normalized['主体用途']) ? (normalized['主体用途'] as string[]) : []
+    if (effectiveUsages.includes('往来主体') && roles.length === 0) {
+      throw new HttpError(400, '已勾选往来主体，请至少选择一个往来角色（客户、供应商或物流商）')
+    }
+  }
   if (hasPackaging) {
     const packaging = normalizeSkuPackaging({
       contentAmount: normalized['每包装净含量'], contentUnit: normalized['计量单位'], packageUnit: normalized['包装单位'],
