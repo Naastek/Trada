@@ -1,4 +1,4 @@
-import { feishuShipmentSnapshotsSql } from '../feishuSheets/feishuSourceSql.js'
+import { activeShipmentSnapshotsSql } from '../inventory/inventorySourceSql.js'
 import ExcelJS from 'exceljs'
 import type { QueryResultRow } from 'pg'
 import { endOfIsoWeekNumber, getIsoWeek, parseDateOnly } from '../../shared/dates.js'
@@ -357,7 +357,7 @@ export async function listWeeklyShipmentSchedule(pool: Queryable) {
             line.schedule_year, line.schedule_week, line.delay_days, (line.available_date + line.delay_days)::text as available_date,
             product.product_name, warehouse.warehouse_name, snapshot.snapshot_date::text as snapshot_date, snapshot.sheet_sources
        from shipment_schedule_lines line
-       join ${feishuShipmentSnapshotsSql()} snapshot on snapshot.id = line.snapshot_id and snapshot.is_current = true
+       join ${activeShipmentSnapshotsSql()} snapshot on snapshot.id = line.snapshot_id and snapshot.is_current = true
        join products product on product.id = line.product_id
        join warehouses warehouse on warehouse.id = line.target_warehouse_id
       order by line.available_date, warehouse.warehouse_code, product.product_code, line.id`,
@@ -365,7 +365,7 @@ export async function listWeeklyShipmentSchedule(pool: Queryable) {
             line.schedule_year, line.schedule_week, line.delay_days, (line.available_date + line.delay_days) as available_date,
             product.product_name, warehouse.warehouse_name, snapshot.snapshot_date, snapshot.sheet_sources
        from shipment_schedule_lines line
-       join ${feishuShipmentSnapshotsSql()} snapshot on snapshot.id = line.snapshot_id and snapshot.is_current = true
+       join ${activeShipmentSnapshotsSql()} snapshot on snapshot.id = line.snapshot_id and snapshot.is_current = true
        join products product on product.id = line.product_id
        join warehouses warehouse on warehouse.id = line.target_warehouse_id
       order by line.available_date, warehouse.warehouse_code, product.product_code, line.id`,
@@ -388,13 +388,13 @@ export async function listWeeklyShipmentSnapshots(pool: Queryable) {
     `select snapshot.id, snapshot.snapshot_date::text as snapshot_date, snapshot.schedule_year, snapshot.template_id, snapshot.template_name,
             snapshot.file_sha256, snapshot.is_current, snapshot.confirmed_by, snapshot.confirmed_at, snapshot.sheet_sources,
             line.id as line_id, line.quantity_ton
-       from ${feishuShipmentSnapshotsSql()} snapshot
+       from ${activeShipmentSnapshotsSql()} snapshot
        left join shipment_schedule_lines line on line.snapshot_id = snapshot.id
       order by snapshot.snapshot_date desc, snapshot.confirmed_at desc, snapshot.id desc`,
     `select snapshot.id, snapshot.snapshot_date, snapshot.schedule_year, snapshot.template_id, snapshot.template_name,
             snapshot.file_sha256, snapshot.is_current, snapshot.confirmed_by, snapshot.confirmed_at, snapshot.sheet_sources,
             line.id as line_id, line.quantity_ton
-       from ${feishuShipmentSnapshotsSql()} snapshot
+       from ${activeShipmentSnapshotsSql()} snapshot
        left join shipment_schedule_lines line on line.snapshot_id = snapshot.id
       order by snapshot.snapshot_date desc, snapshot.confirmed_at desc, snapshot.id desc`,
   )

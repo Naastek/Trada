@@ -44,10 +44,6 @@
   }
 }
 
-.stoka-feishu-floating__icon--spinning {
-  animation: trada-spin 1s linear infinite;
-}
-
 /* Compact tools use Stoka's small surface elevation, not the large panel shadow. */
 .stoka-plan-toolbar {
   --shadow-panel: var(--shadow-soft);
@@ -93,14 +89,6 @@
   font-weight: 400;
 }
 
-.stoka-feishu-pull-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-height: 24px;
-  flex-wrap: wrap;
-}
-
 .stoka-data-source-label,
 .stoka-plan-model-trigger__mobile {
   display: none;
@@ -130,22 +118,9 @@
   }
 
   .stoka-data-freshness .trada-sync-status-readout { min-height: 44px; gap: 4px; }
-  .stoka-data-freshness .data-sync-status__icon,
-  .stoka-data-freshness .stoka-feishu-pull-status img { display: none; }
+  .stoka-data-freshness .data-sync-status__icon { display: none; }
   .stoka-data-freshness .stoka-data-source-label { display: inline; }
   .stoka-data-freshness .data-sync-status__retry { min-width: 44px; min-height: 44px; }
-
-  .stoka-plan-toolbar .stoka-feishu-sync-trigger {
-    grid-column: 3;
-    grid-row: 1;
-    justify-self: end;
-    align-self: start;
-    width: 44px;
-    min-height: 44px;
-    padding: 0;
-  }
-  .stoka-feishu-sync-trigger > span { display: none; }
-  .stoka-feishu-sync-trigger > svg { width: 20px; height: 20px; }
 
   .stoka-plan-toolbar .stoka-plan-scenario__trigger,
   .stoka-plan-toolbar .stoka-plan-model-trigger {
@@ -176,14 +151,7 @@
 
 @media (min-width: 1024px) {
   .stoka-plan-toolbar--with-status,
-  .stoka-plan-toolbar--with-status .stoka-plan-toolbar__actions,
-  .stoka-feishu-pull-status {
+  .stoka-plan-toolbar--with-status .stoka-plan-toolbar__actions {
     flex-wrap: nowrap;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .stoka-feishu-floating__icon--spinning {
-    animation: none;
   }
 }

@@ -82,6 +82,7 @@ export function createBusinessBackupTables() {
     'feishu_inventory_settings',
     'business_calendar_days',
     'inventories',
+    'inventory_matrix_warehouse_orders',
     'inventory_snapshots',
     'shipments',
     'shipment_schedule_snapshots',

@@ -119,7 +119,7 @@ describe('coverage redesigned read model', () => {
       target: knownRun.body.calculationRunId,
     }).expect(409)
     expect(diff.body).toMatchObject({
-      message: '数据来源或计算口径已更新，请同步飞书后重新计算。',
+      message: '数据来源或计算口径已更新，请更新库存与船期后重新计算。',
       code: 'STOKA_CALCULATION_STALE',
     })
 

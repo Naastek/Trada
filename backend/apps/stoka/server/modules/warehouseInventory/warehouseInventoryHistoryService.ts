@@ -1,7 +1,7 @@
 import { dateOnly } from '../../shared/dates.js'
 import { toFixedTon, toNumber } from '../../shared/numbers.js'
 import type { Queryable } from '../../shared/types.js'
-import { feishuInventorySnapshotsSql } from '../feishuSheets/feishuSourceSql.js'
+import { activeInventorySnapshotsSql } from '../inventory/inventorySourceSql.js'
 import { weeklyShipmentSupplySql } from '../shipment/shipmentScheduleSupply.js'
 import { dateTimeIso, sourceLabel } from './warehouseInventoryHistoryPresentation.js'
 
@@ -103,7 +103,7 @@ export async function getWarehouseInventoryHistory(
             ship.id as shipment_id,
             ship.shipment_code,
             ship.quantity_ton as shipment_quantity_ton
-     from ${feishuInventorySnapshotsSql()} snap
+     from ${activeInventorySnapshotsSql()} snap
      join products p on p.id = snap.product_id
      left join users operator_user on operator_user.id = snap.operator_id
      left join shipments ship on snap.source in ('shipment:' || ship.id, 'shipment:' || ship.id || ':undo')

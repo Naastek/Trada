@@ -342,6 +342,18 @@ CREATE TABLE IF NOT EXISTS shipment_schedule_lines (
 CREATE INDEX IF NOT EXISTS idx_shipment_schedule_lines_available
   ON shipment_schedule_lines (snapshot_id, available_date, product_id, target_warehouse_id);
 
+CREATE TABLE IF NOT EXISTS inventory_matrix_warehouse_orders (
+  product_id text NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+  warehouse_id text NOT NULL REFERENCES warehouses(id) ON DELETE CASCADE,
+  sort_order integer NOT NULL CHECK(sort_order >= 0),
+  updated_by text REFERENCES users(id),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (product_id, warehouse_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_inventory_matrix_warehouse_orders_product
+  ON inventory_matrix_warehouse_orders (product_id, sort_order, warehouse_id);
+
 CREATE TABLE IF NOT EXISTS feishu_inventory_settings (
   id text PRIMARY KEY,
   app_id text,

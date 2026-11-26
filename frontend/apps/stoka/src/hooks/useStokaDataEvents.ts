@@ -14,11 +14,11 @@ export function useStokaDataEvents(ownerId: string, enabled: boolean) {
     const receive = (event: MessageEvent, ready = false) => {
       let value: { revision?: unknown; reason?: unknown }
       try { value = JSON.parse(String(event.data)) } catch { return }
-      if (typeof value.revision !== 'string' || !['plan-amplification', 'feishu-sync', 'shipment-delay'].includes(String(value.reason))) return
+      if (typeof value.revision !== 'string' || !['plan-amplification', 'feishu-sync', 'shipment-delay', 'inventory-matrix'].includes(String(value.reason))) return
       // Initial business reads wait for ready. Reconnection catches changes
       // missed while transport was unavailable, including an initial failure.
       if ((!ready || revision !== undefined || readWithoutConnection) && revision !== value.revision) {
-        notifyDataChanged(value.revision, ready ? 'feishu-sync' : value.reason as 'plan-amplification' | 'feishu-sync' | 'shipment-delay')
+        notifyDataChanged(value.revision, ready ? 'feishu-sync' : value.reason as 'plan-amplification' | 'feishu-sync' | 'shipment-delay' | 'inventory-matrix')
       }
       revision = value.revision
       readWithoutConnection = false

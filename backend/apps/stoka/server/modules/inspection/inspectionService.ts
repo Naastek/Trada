@@ -10,7 +10,7 @@ import {
   planModelLabel
 } from '../customerPlan/customerPlanService.js'
 import { personalPlanViewIdentity } from '../customerPlan/personalPlanView.js'
-import { feishuInventoriesSql } from '../feishuSheets/feishuSourceSql.js'
+import { activeInventoriesSql } from '../inventory/inventorySourceSql.js'
 import { getConsumptionRate } from '../inventory/inventoryService.js'
 import { getParameterNumber } from '../parameters/parameterService.js'
 import { weeklyShipmentSupplySql } from '../shipment/shipmentScheduleSupply.js'
@@ -168,7 +168,7 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
   const baselineFilterClause = baselineFilters.length ? `and ${baselineFilters.join(' and ')}` : ''
   const inventoryBaselines = await pool.query<{ warehouse_id: string; product_id: string; balance_date: string | null }>(
     `select i.warehouse_id, i.product_id, to_char(i.balance_date, 'YYYY-MM-DD') as balance_date
-     from ${feishuInventoriesSql()} i
+     from ${activeInventoriesSql()} i
      where i.status = 'normal'
        ${baselineFilterClause}`,
     baselineValues,
@@ -244,7 +244,7 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
             w.warehouse_name as "warehouseName",
             coalesce(sum(i.on_hand_qty_ton), 0) as current_inventory_qty_ton,
             to_char(i.balance_date, 'YYYY-MM-DD') as balance_date
-     from ${feishuInventoriesSql()} i
+     from ${activeInventoriesSql()} i
      join products p on p.id = i.product_id
      join warehouses w on w.id = i.warehouse_id
      where i.status = 'normal'

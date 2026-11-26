@@ -40,6 +40,7 @@ import { createMasterDataRoutes } from './modules/masterData/masterDataRoutes.js
 import { createParameterRoutes } from './modules/parameters/parameterRoutes.js'
 import { createCustomerPlanRoutes } from './modules/customerPlan/customerPlanRoutes.js'
 import { createInventoryRoutes } from './modules/inventory/inventoryRoutes.js'
+import { createInventoryMatrixRoutes } from './modules/inventory/inventoryMatrixRoutes.js'
 import { createShipmentRoutes } from './modules/shipment/shipmentRoutes.js'
 import { createBusinessCalendarRoutes } from './modules/businessCalendar/businessCalendarRoutes.js'
 import { createCalculationRoutes } from './modules/calculation/calculationRoutes.js'
@@ -66,16 +67,9 @@ import {
   type BackupCreationOptions,
   type BackupFileIo,
 } from './modules/backup/backupService.js'
-import {
-  nodeCronFeishuDailySyncScheduler,
-  runFeishuDailySyncCycle,
-  startFeishuDailySyncScheduler,
-  type FeishuDailySyncScheduler,
-} from './modules/feishuSync/feishuDailySyncScheduler.js'
 import { createOperationLogRoutes } from './modules/operationLog/operationLogRoutes.js'
 import { createPlatformAdminRoutes } from './modules/platformAdminRoutes.js'
-import { createFeishuInventoryRoutes } from './modules/feishuSheets/feishuInventoryRoutes.js'
-import { createFeishuManualSyncRoutes } from './modules/feishuSync/feishuManualSyncRoutes.js'
+import type { FeishuDailySyncScheduler } from './modules/feishuSync/feishuDailySyncScheduler.js'
 import type {
   FeishuInventoryRuntime,
 } from './modules/feishuSheets/feishuInventorySettings.js'
@@ -174,17 +168,6 @@ export function createApp(options: CreateAppOptions = {}) {
   const platformSessionCookieName = options.platformSessionCookieName ?? env.PLATFORM_SESSION_COOKIE_NAME
   const internalPlatformToken = options.internalPlatformToken ?? env.TRADA_INTERNAL_TOKEN
   const runtimeEnvironment = options.runtimeEnvironment ?? env.NODE_ENV
-  const feishuInventoryRuntime: FeishuInventoryRuntime = {
-    nodeEnv: runtimeEnvironment,
-    credentialsRuntime: {
-      appId: options.feishuInventoryRuntime?.credentialsRuntime?.appId ?? env.STOKA_FEISHU_APP_ID,
-      appSecret: options.feishuInventoryRuntime?.credentialsRuntime?.appSecret ?? env.STOKA_FEISHU_APP_SECRET,
-      openApiBaseUrl: options.feishuInventoryRuntime?.credentialsRuntime?.openApiBaseUrl ?? env.STOKA_FEISHU_OPEN_API_BASE_URL,
-    },
-    ...(options.feishuInventoryRuntime?.readWorkbook
-      ? { readWorkbook: options.feishuInventoryRuntime.readWorkbook }
-      : {}),
-  }
   const verifyPlatformAccess = options.verifyPlatformAccess ?? (
     platformAuthVerifyUrl
       ? createPlatformModuleAccessVerifier({
@@ -212,15 +195,6 @@ export function createApp(options: CreateAppOptions = {}) {
           ...(options.backupAutomaticLock ? { lock: options.backupAutomaticLock } : {}),
         })
       },
-    }))
-  }
-  const feishuDailySyncScheduler = options.feishuDailySyncScheduler
-    ?? (env.NODE_ENV === 'test' ? undefined : nodeCronFeishuDailySyncScheduler)
-  if (feishuDailySyncScheduler) {
-    scheduledTasks.push(startFeishuDailySyncScheduler({
-      scheduler: feishuDailySyncScheduler,
-      restoreMaintenanceBarrier,
-      run: () => runFeishuDailySyncCycle({ pool, feishuInventoryRuntime }),
     }))
   }
   app.locals.stopBackgroundTasks = async () => {
@@ -378,6 +352,7 @@ export function createApp(options: CreateAppOptions = {}) {
   app.use('/api', createParameterRoutes())
   app.use('/api', createCustomerPlanRoutes())
   app.use('/api', createInventoryRoutes())
+  app.use('/api', createInventoryMatrixRoutes())
   app.use('/api', createShipmentRoutes())
   app.use('/api', createBusinessCalendarRoutes())
   app.use('/api', createCalculationRoutes())
@@ -390,8 +365,12 @@ export function createApp(options: CreateAppOptions = {}) {
   app.use('/api', createDynamicInventoryRoutes())
   app.use('/api', createBackupRoutes(backupOptions, restoreMaintenanceBarrier))
   app.use('/api', createOperationLogRoutes())
-  app.use('/api', createFeishuInventoryRoutes(feishuInventoryRuntime))
-  app.use('/api', createFeishuManualSyncRoutes(feishuInventoryRuntime))
+  for (const retiredPath of ['/feishu-inventory', '/feishu-inventory/{*path}', '/feishu-sync/manual', '/warehouses/:id/feishu-mappings/{*path}']) {
+    app.all(`/api${retiredPath}`, async (request, response) => {
+      response.status(410).json({ code: 'WEB_MATRIX_ONLY', message: '库存与船期已迁入网页矩阵录入，飞书库存同步与映射接口已停用' })
+      await completeMutationRequest(request)
+    })
+  }
   app.use('/api', async (request, response) => {
     response.status(404).json({ message: '接口不存在' })
     await completeMutationRequest(request)

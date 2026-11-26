@@ -8,7 +8,7 @@ import {
   parsePlanModel,
   planModelLabel
 } from '../customerPlan/customerPlanService.js'
-import { feishuInventoriesSql } from '../feishuSheets/feishuSourceSql.js'
+import { activeInventoriesSql } from '../inventory/inventorySourceSql.js'
 import { weeklyShipmentSupplySql } from '../shipment/shipmentScheduleSupply.js'
 import {
   clipPlanRowsToInventoryBaselines,
@@ -117,7 +117,7 @@ export async function getFullMatrixDetail(pool: Queryable, query: Record<string,
 
   const inventories = await pool.query<FullMatrixDetailInventoryRow>(
     `select id, on_hand_qty_ton, to_char(balance_date, 'YYYY-MM-DD') as balance_date, update_source, update_time, status
-     from ${feishuInventoriesSql()} inventories
+     from ${activeInventoriesSql()} inventories
      where product_id = $1
        and warehouse_id = $2
        and status = 'normal'

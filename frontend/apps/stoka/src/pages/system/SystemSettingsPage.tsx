@@ -9,9 +9,7 @@ import { n, parameterLabel, valueText } from '../../utils/format'
 import { Button, DataTable, FileInput, Message, Panel, Stack, TableActions, TextAction } from '../../components/Primitives'
 import { Badge } from '../../components/Badge'
 import { StokaOperationGuideEntry } from './StokaOperationGuide'
-import { FeishuInventorySettings } from './FeishuInventorySettings'
 import { readSettingsSection, replaceSettingsSection, type StokaSettingsSection } from '../../settingsQuery'
-import { hasStokaPermission } from '../../navigation'
 import { WorkspaceTabsPage } from '@trada/ui/workspaceTabs'
 import { CustomerWorkspacePreferences, type CustomerWorkspacePreferenceResponse } from './CustomerWorkspacePreferences'
 import './systemSettings.css'
@@ -107,9 +105,6 @@ export function SystemSettingsPage({
   ] as const
   const available = sections.filter((section) => section.allowed)
   const active = available.find((section) => section.id === navigation.requested) ?? available[0]
-  const canManageFeishuInventory = canManageParameters
-    && hasStokaPermission(user, 'entry.inventory.write')
-    && hasStokaPermission(user, 'entry.shipments.write')
 
   const selectSection = useCallback((section: StokaSettingsSection) => {
     const next = (section === 'backups' && !canManageBackups) || (section === 'parameters' && !canManageParameters)
@@ -141,7 +136,9 @@ export function SystemSettingsPage({
     if (!integrationEmbed && navigation.requested === 'feishu') window.location.replace(feishuIntegrationHref('stoka'))
   }, [integrationEmbed, navigation.requested])
   if (integrationEmbed) return <Stack>
-    <FeishuInventorySettings key={user.id} ownerId={user.id} data={data} canManage={canManageFeishuInventory} />
+    <Panel title="供应链飞书集成">
+      <EmptyState title="库存与船期已迁入网页录入" message="Stoka 库存与船期已改为网页矩阵直接维护，不再需要配置飞书电子表格连接与仓库映射。" />
+    </Panel>
   </Stack>
 
   return (

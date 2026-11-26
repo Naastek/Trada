@@ -427,6 +427,7 @@ describe('warehouse inventory overview', () => {
       splits: [{ warehouseId: 'WH-001', splitQtyTon: 20 }],
     })
     await pool.query('update feishu_inventory_settings set last_snapshot_id = null')
+    await pool.query('update shipment_schedule_snapshots set is_current = false')
 
     const missing = await agent.get('/api/warehouse-inventory/overview?today=2026-06-09&horizonDays=10').expect(200)
     const missingRow = missing.body.rows.find((item: { warehouseId: string; productId: string }) =>

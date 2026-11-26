@@ -1,4 +1,4 @@
-import { feishuShipmentSnapshotsSql } from '../feishuSheets/feishuSourceSql.js'
+import { activeShipmentSnapshotsSql } from '../inventory/inventorySourceSql.js'
 import { dateOnly, isDateOnly, stokaBusinessDate as today } from '../../shared/dates.js'
 import { badRequest, HttpError, notFound } from '../../shared/errors.js'
 import { createId } from '../../shared/ids.js'
@@ -118,7 +118,7 @@ export async function getCoverageOverview(
   if (!latestRunId && !isPersonalView) {
     const shipmentSnapshot = await pool.query<{ id: string }>(
       `select id
-       from ${feishuShipmentSnapshotsSql()} shipment_schedule_snapshots
+       from ${activeShipmentSnapshotsSql()} shipment_schedule_snapshots
        where is_current = true
        limit 1`,
     )

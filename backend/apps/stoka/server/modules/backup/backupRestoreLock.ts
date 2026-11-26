@@ -54,6 +54,7 @@ export const optionalBackupTableSet = new Set<string>([
   'feishu_inventory_settings',
   'business_calendar_days',
   'coverage_period_cells',
+  'inventory_matrix_warehouse_orders',
   'shipment_import_mapping_revisions',
   'shipment_import_mappings',
 ])

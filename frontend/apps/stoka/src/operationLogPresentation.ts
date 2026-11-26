@@ -54,6 +54,8 @@ const actionLabels: Record<string, string> = {
   inventory_manual_alignment: '人工校准库存',
   inventory_transit_import: '导入在途库存',
   inventory_xlsx_import: '导入库存表',
+  inventory_matrix_save: '保存库存与船期矩阵',
+  inventory_matrix_order: '调整库存矩阵仓库顺序',
   create_inventory_import_template: '新增库存导入模板',
   set_default_inventory_import_template: '设为默认导入模板',
   delete_inventory_import_template: '删除库存导入模板',
@@ -174,8 +176,9 @@ function safeValue(value: unknown, field: string): string | null {
   if (/(?:quantityTon|qtyTon|QtyTon|_qty_ton)$/.test(field)) return `${text} 吨`
   if (/(?:Pct|_pct)$/.test(field)) return `${text}%`
   if (field === 'source' || field === 'updateSource') {
+    if (text.startsWith('web_matrix')) return '网页矩阵录入';
     if (text.startsWith('feishu_bitable')) return '飞书计划与订单';
-    if (text.startsWith('feishu_sheets')) return '飞书库存与在途';
+    if (text.startsWith('feishu_sheets')) return '历史飞书库存快照';
   }
   if (field === 'status') {
     return ({ success: '成功', partial: '部分完成', failed: '失败', posted: '已登记', confirmed: '已确认', cancelled: '已取消', active: '启用', inactive: '停用', normal: '正常', locked: '锁定', deleted: '已删除', pending: '待配置', ready: '已就绪' } as Record<string, string>)[text] ?? text

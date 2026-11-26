@@ -3,7 +3,7 @@ import { createMutationAwareRouter } from '../../shared/mutationHandlerCompletio
 import { requireAuth, requirePermission } from '../auth/permissions.js'
 import { getConsumptionRate } from './inventoryService.js'
 import { getParameterNumber } from '../parameters/parameterService.js'
-import { feishuInventoriesSql } from '../feishuSheets/feishuSourceSql.js'
+import { activeInventoriesSql } from './inventorySourceSql.js'
 
 export function createInventoryRoutes() {
   const router = createMutationAwareRouter()
@@ -25,7 +25,7 @@ export function createInventoryRoutes() {
                 w.warehouse_name,
                 p.product_name,
                 fs.fields as folio_snapshot
-         from ${feishuInventoriesSql(false)} i
+         from ${activeInventoriesSql(false)} i
          left join warehouses w on w.id = i.warehouse_id
          left join products p on p.id = i.product_id
          left join inventory_snapshots isnap on isnap.warehouse_id=i.warehouse_id and isnap.product_id=i.product_id
@@ -58,7 +58,7 @@ export function createInventoryRoutes() {
   // Guard the whole retired namespace, before any upload parsing or mutation.
   for (const route of ['/inventories', '/inventories/{*path}', '/inventory-transit/import/{*path}', '/inventory-import-templates', '/inventory-import-templates/{*path}']) {
     router.all(route, requireAuth, requirePermission('entry.inventory.write'), (_request, response) => {
-      response.status(410).json({ code: 'FEISHU_SOURCE_ONLY', message: '库存与在途仅从飞书表格同步，请在飞书修改后重新同步' })
+      response.status(410).json({ code: 'WEB_MATRIX_ONLY', message: '请通过库存与船期网页矩阵维护，旧导入与单条写接口已停用' })
     })
   }
   return router

@@ -4,20 +4,21 @@ import { describe, expect, it } from 'vitest'
 import { PLAN_CALCULATION_SEMANTICS, calculationRunFreshness, currentSourceFingerprint, getCalculationFreshness } from './calculationFreshness'
 
 describe('calculation freshness', () => {
-  it('invalidates old computed data when either configured source or its accepted batch changes', async () => {
+  it('invalidates old computed data when the current inventory/transit snapshot changes', async () => {
     const pool = await createTestPool(false)
     await pool.query(`insert into calculation_runs (id, summary_json) values ('CURRENT', $1)`, [JSON.stringify({
       planCalculationSemantics: PLAN_CALCULATION_SEMANTICS, sourceFingerprint: await currentSourceFingerprint(pool), runDate: '2026-09-08',
     })])
     expect((await getCalculationFreshness(pool)).status).toBe('current')
-    await pool.query(`insert into feishu_inventory_settings (id, source_url, revision)
-      values ('default', 'https://tenant.feishu.cn/sheets/sht_test', 'rev-1')`)
+    await pool.query(`insert into shipment_schedule_snapshots
+      (id, snapshot_date, schedule_year, template_id, template_name, template_rules, file_sha256, is_current, source_document)
+      values ('SNAP-1', '2026-09-08', 2026, 'web_matrix', '网页矩阵录入', '{}'::jsonb, 'sha-1', true, '{"kind":"web_matrix"}'::jsonb)`)
     expect((await getCalculationFreshness(pool)).status).toBe('stale')
     await pool.query('update calculation_runs set summary_json = $1', [JSON.stringify({
       planCalculationSemantics: PLAN_CALCULATION_SEMANTICS, sourceFingerprint: await currentSourceFingerprint(pool), runDate: '2026-09-08',
     })])
     expect((await getCalculationFreshness(pool)).status).toBe('current')
-    await pool.query("update feishu_inventory_settings set revision = 'rev-2'")
+    await pool.query("update shipment_schedule_snapshots set file_sha256 = 'sha-2' where id = 'SNAP-1'")
     expect((await getCalculationFreshness(pool)).status).toBe('stale')
   })
 

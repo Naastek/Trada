@@ -169,16 +169,11 @@ describe('SystemSettingsPage', () => {
     expect(window.location.search).toContain('section=parameters')
   })
 
-  it('provides a shell-free Feishu settings entry without duplicating settings tabs', async () => {
-    const actor = userEvent.setup()
-    const view = renderSettings({ section: 'feishu' })
-    expect(screen.queryByRole('tab', { name: '飞书接入' })).not.toBeInTheDocument()
-    await actor.click(await screen.findByRole('button', { name: '配置来源链接' }))
-    expect(await screen.findByRole('dialog', { name: '配置库存与在途来源链接' })).toBeVisible()
-    view.unmount()
+  it('shows a clean retirement notice inside the PassAuth Feishu integration embed', async () => {
     renderSettings({ section: 'feishu' })
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    expect(await screen.findByRole('button', { name: '配置来源链接' })).toBeVisible()
+    expect(screen.queryByRole('tab', { name: '飞书接入' })).not.toBeInTheDocument()
+    expect(screen.getByText('库存与船期已迁入网页录入')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '配置来源链接' })).not.toBeInTheDocument()
   })
 
   it('cancels an unsubmitted restore confirmation when browser navigation leaves backups', async () => {
@@ -229,31 +224,19 @@ describe('SystemSettingsPage', () => {
     renderSettings({ section: 'feishu', canManageBackups: false, canManageParameters: false })
 
     expect(screen.queryByRole('heading', { name: '业务参数' })).not.toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: '库存与在途飞书连接' })).toBeInTheDocument()
+    expect(screen.getByText('库存与船期已迁入网页录入')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '配置来源链接' })).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '备份管理' })).not.toBeInTheDocument()
   })
 
-  it('requires both inventory write permissions before enabling Feishu inventory source configuration', async () => {
-    const currentUser: User = {
-      ...user,
-      modulePermissions: { effectivePermissionKeys: ['system.parameters.manage', 'entry.inventory.write'] },
-    }
-    renderSettings({ section: 'feishu', currentUser })
-
-    expect(await screen.findByText('来源链接')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '配置来源链接' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '配置读取规则' })).not.toBeInTheDocument()
-  })
-
-  it('opens Feishu directly from section=feishu and keeps its editor location', async () => {
+  it('opens integration embed without showing retired Feishu settings buttons', async () => {
     window.history.replaceState(null, '', '?view=settings&section=feishu&integrationEmbed=1')
 
     renderSettings()
 
     expect(screen.queryByRole('tablist', { name: '设置分类' })).not.toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: '库存与在途飞书连接' })).toBeInTheDocument()
-    expect(await screen.findByRole('button', { name: '配置来源链接' })).toBeInTheDocument()
+    expect(screen.getByText('库存与船期已迁入网页录入')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '配置来源链接' })).not.toBeInTheDocument()
   })
 
   it('keeps shipment timing defaults out of system settings because they live on the shipment page', async () => {

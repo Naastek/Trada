@@ -8,7 +8,7 @@ import {
   parsePlanModel,
   planModelLabel
 } from '../customerPlan/customerPlanService.js'
-import { feishuInventoriesSql } from '../feishuSheets/feishuSourceSql.js'
+import { activeInventoriesSql } from '../inventory/inventorySourceSql.js'
 import { weeklyShipmentSupplySql } from '../shipment/shipmentScheduleSupply.js'
 import {
   clipPlanRowsToInventoryBaselines,
@@ -119,7 +119,7 @@ export async function getSkuTrend(pool: Queryable, query: Record<string, unknown
     `select i.warehouse_id, i.product_id,
             i.on_hand_qty_ton as qty,
             to_char(i.balance_date, 'YYYY-MM-DD') as balance_date
-     from ${feishuInventoriesSql()} i
+     from ${activeInventoriesSql()} i
      where ($1::text is null or i.product_id = $1)
        ${openingScopeClause}
        and i.status = 'normal'

@@ -3,14 +3,14 @@ import { Router } from 'express'
 import type { Queryable } from '../../shared/types.js'
 import { requireAuth } from '../auth/permissions.js'
 
-export type DataChangeReason = 'plan-amplification' | 'feishu-sync' | 'shipment-delay'
+export type DataChangeReason = 'plan-amplification' | 'inventory-matrix' | 'feishu-sync' | 'shipment-delay'
 type Change = { revision: string; reason: DataChangeReason }
 type State = { current: Change; listeners: Set<(change: Change) => void> }
 const states = new WeakMap<Queryable, State>()
 function state(pool: Queryable): State {
   let value = states.get(pool)
   if (!value) {
-    value = { current: { revision: randomUUID(), reason: 'feishu-sync' }, listeners: new Set() }
+    value = { current: { revision: randomUUID(), reason: 'inventory-matrix' }, listeners: new Set() }
     states.set(pool, value)
   }
   return value
@@ -27,10 +27,13 @@ export function publishStokaDataChange(pool: Queryable, reason: DataChangeReason
 export function createDataEventRoutes() {
   const router = Router()
   // These routes return their calculation response only after COMMIT. Restrict
-  // invalidation to the two approved causes; previews/settings are excluded.
+  // invalidation to approved causes; previews/settings are excluded.
   router.use((request, response, next) => {
-    const reason = request.method === 'POST' && request.path === '/plan-amplifications/publish' ? 'plan-amplification'
-      : request.method === 'POST' && request.path === '/feishu-inventory/confirm' ? 'feishu-sync' : null
+    const reason: DataChangeReason | null = request.method === 'POST' && request.path === '/plan-amplifications/publish'
+      ? 'plan-amplification'
+      : request.method === 'PUT' && /^\/inventory-matrix\/products\/[^/]+$/.test(request.path)
+        ? 'inventory-matrix'
+        : null
     if (reason) {
       const json = response.json.bind(response)
       response.json = (body: { updatedCount?: number; calculation?: { calculationRunId?: string } }) => {

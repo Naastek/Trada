@@ -1,4 +1,4 @@
-import { feishuInventoriesSql, feishuShipmentSnapshotsSql } from '../feishuSheets/feishuSourceSql.js'
+import { activeInventoriesSql, activeShipmentSnapshotsSql } from '../inventory/inventorySourceSql.js'
 import { addDays, dateOnly, daysBetween } from '../../shared/dates.js'
 import { toNumber } from '../../shared/numbers.js'
 import type { Queryable } from '../../shared/types.js'
@@ -264,7 +264,7 @@ export async function loadSupplyDemandDataset(
       `select i.id, i.warehouse_id, i.product_id, i.on_hand_qty_ton,
               to_char(i.balance_date, 'YYYY-MM-DD') as balance_date,
               i.update_source, i.update_time
-       from ${feishuInventoriesSql()} i
+       from ${activeInventoriesSql()} i
        where ${inventoryClauses.join(' and ')}
        order by i.warehouse_id, i.product_id, i.update_time, i.id`,
       inventoryParams,
@@ -272,7 +272,7 @@ export async function loadSupplyDemandDataset(
     : { rows: [] as InventoryRow[] }
   const shipmentSnapshotResult = await pool.query<{ id: string }>(
     `select id
-     from ${feishuShipmentSnapshotsSql()} shipment_schedule_snapshots
+     from ${activeShipmentSnapshotsSql()} shipment_schedule_snapshots
      where is_current = true
      limit 1`,
   )

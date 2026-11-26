@@ -546,7 +546,7 @@ describe('loadSupplyDemandDataset', () => {
     })
 
     await pool.query(
-      "update feishu_inventory_settings set source_url = 'https://replacement-inventory.example' where id = 'default'",
+      "update shipment_schedule_snapshots set file_sha256 = 'replacement-web-matrix-sha' where is_current = true",
     )
     const stale = await loadSupplyDemandDataset(pool, query(), periods, '2026-06-15')
 

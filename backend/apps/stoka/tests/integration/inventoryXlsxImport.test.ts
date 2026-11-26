@@ -74,7 +74,7 @@ describe('legacy inventory, arrival and template routes are retired', () => {
         call.set('Content-Type', 'multipart/form-data; boundary=Unfinished').send('--Unfinished\r\ninvalid workbook')
       }
       const response = await call.expect(410)
-      expect(response.body.message).toMatch(/飞书|退役/)
+      expect(response.body.message).toMatch(/网页矩阵|停用|退役/)
     }
     expect(await state(pool)).toEqual(before)
   })

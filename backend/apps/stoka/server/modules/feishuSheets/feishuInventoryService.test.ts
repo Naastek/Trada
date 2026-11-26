@@ -347,6 +347,7 @@ describe('Feishu inventory service', () => {
     await pool.query("update feishu_inventory_settings set last_snapshot_id = null, source_url = 'https://new.feishu.cn/sheets/new'")
     expect((await pool.query(`select * from ${feishuInventoriesSql()} stock`)).rows).toEqual([])
     expect((await pool.query(`select * from ${feishuShipmentSnapshotsSql()} snapshot`)).rows).toEqual([])
+    await pool.query('update shipment_schedule_snapshots set is_current = false')
     expect(await listWeeklyShipmentSchedule(pool)).toEqual([])
   })
 

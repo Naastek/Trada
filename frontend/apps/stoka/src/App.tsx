@@ -33,12 +33,10 @@ import { PassAuthRedirectPage, AccessDeniedPage } from './pages/auth/AuthPages'
 import { dispatchToast } from './components/toastEvents'
 import { PlanModelSelector } from './components/PlanModelSelector'
 import { useStokaDataEvents } from './hooks/useStokaDataEvents'
-import { StokaFeishuFloatingSync } from './components/StokaFeishuFloatingSync'
 import { PlanScenarioControl } from './components/PlanScenarioControl'
 import { InventoryCalculationHelp } from './components/InventoryCalculationHelp'
 import { ContentRefreshTransition } from './components/ContentRefreshTransition'
 import { Button } from './components/Primitives'
-import { StokaFeishuPullStatus } from './components/StokaFeishuPullStatus'
 import { WorkspaceTabsPage } from '@trada/ui/workspaceTabs'
 import { HelpTip } from '@trada/ui/surfaces'
 import { FloatingToolbar } from '@trada/ui/floating'
@@ -851,11 +849,9 @@ function StokaWorkspace({
         {(
           <SyncStatusBar className="stoka-data-freshness" label="数据时效">
             {activeView === 'full_matrix' && workbenchSyncStatus ? workbenchSyncStatus : <StokaBackendReadStatus />}
-            {isReadOnlyPreviewActive() ? <span className="muted">飞书连接状态不可模拟</span> : <StokaFeishuPullStatus key={user.id} user={user} />}
           </SyncStatusBar>
         )}
         <div className="stoka-plan-toolbar__actions">
-        {!isReadOnlyPreviewActive() ? <StokaFeishuFloatingSync user={user} /> : null}
         {activeView !== 'plan_analysis' && (hasStokaPermission(user, 'entry.demands.read', [...CUSTOMER_OPERATION_ROLES]) || canAccessWorkbenchSubview('matrix', user)) ? (
           <PlanScenarioControl customers={data.customers} products={data.products} warehouses={data.warehouses}
             editorRequest={planEditorRequest}

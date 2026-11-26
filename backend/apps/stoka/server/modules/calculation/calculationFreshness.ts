@@ -1,4 +1,4 @@
-import { feishuShipmentSnapshotsSql } from '../feishuSheets/feishuSourceSql.js'
+import { activeShipmentSnapshotsSql } from '../inventory/inventorySourceSql.js'
 import { createHash } from 'node:crypto'
 import type { RequestHandler } from 'express'
 import { isDateOnly } from '../../shared/dates.js'
@@ -7,13 +7,13 @@ import type { Queryable } from '../../shared/types.js'
 
 // Read-model version only: historical rows and snapshots are never rewritten on read.
 export const PLAN_CALCULATION_SEMANTICS = 'published-plan-view-v8'
-export const STALE_CALCULATION_MESSAGE = '数据来源或计算口径已更新，请同步飞书后重新计算。'
+export const STALE_CALCULATION_MESSAGE = '数据来源或计算口径已更新，请更新库存与船期后重新计算。'
 
 export async function currentSourceFingerprint(pool: Queryable): Promise<string> {
-  const stock = await pool.query('select last_snapshot_id, source_url, revision from feishu_inventory_settings order by id')
+  const stock = await pool.query(`select id, file_sha256 from ${activeShipmentSnapshotsSql()} snapshot order by id`)
   const publication = await pool.query('select version, revision, source_key from plan_amplification_publications where id = 1')
   const delays = await pool.query(`select line.id, line.delay_days from shipment_schedule_lines line
-    join ${feishuShipmentSnapshotsSql()} snapshot on snapshot.id = line.snapshot_id
+    join ${activeShipmentSnapshotsSql()} snapshot on snapshot.id = line.snapshot_id
     where line.delay_days <> 0 order by line.id`)
   return createHash('sha256').update(JSON.stringify({ stock: stock.rows, publication: publication.rows, ...(delays.rows.length ? { delays: delays.rows } : {}) })).digest('hex')
 }

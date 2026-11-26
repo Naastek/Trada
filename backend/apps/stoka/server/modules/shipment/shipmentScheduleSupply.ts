@@ -1,4 +1,4 @@
-import { feishuInventoriesSql, feishuShipmentSnapshotsSql } from '../feishuSheets/feishuSourceSql.js'
+import { activeInventoriesSql, activeShipmentSnapshotsSql } from '../inventory/inventorySourceSql.js'
 /**
  * Adapts the current weekly snapshot to Stoka's existing inbound-supply DTO.
  * These are forecast arrivals, never vessel milestones or stock movements.
@@ -13,7 +13,7 @@ export function weeklyShipmentSupplySql(): string {
                   null::date as eta, 'planned'::text as status, null::text as remark,
                   snapshot.confirmed_at as updated_at
            from shipment_schedule_lines line
-           join ${feishuShipmentSnapshotsSql()} snapshot
+           join ${activeShipmentSnapshotsSql()} snapshot
              on snapshot.id = line.snapshot_id and snapshot.is_current = true
            join products supply_product
              on supply_product.id = line.product_id and supply_product.status = 'active'
@@ -21,7 +21,7 @@ export function weeklyShipmentSupplySql(): string {
              on supply_warehouse.id = line.target_warehouse_id and supply_warehouse.status = 'active'
            left join (
              select warehouse_id, product_id, max(balance_date) as balance_date
-             from ${feishuInventoriesSql()} inventories where status = 'normal'
+             from ${activeInventoriesSql()} inventories where status = 'normal'
              group by warehouse_id, product_id
            ) stock_balance
              on stock_balance.warehouse_id = line.target_warehouse_id

@@ -24,7 +24,7 @@ export function createShipmentRoutes() {
   })
   for (const route of ['/shipments', '/shipments/{*path}']) {
     router.all(route, requireAuth, requirePermission('entry.shipments.write'), (_request, response) => {
-      response.status(410).json({ code: 'FEISHU_SOURCE_ONLY', message: '库存与在途仅从飞书表格同步，请在飞书修改后重新同步' })
+      response.status(410).json({ code: 'WEB_MATRIX_ONLY', message: '请通过库存与船期网页矩阵维护，旧导入与单条写接口已停用' })
     })
   }
   return router

@@ -12,7 +12,7 @@ const sharedEntry = path.join(root, 'trada/design-system/src/syncStatus.tsx')
 // must continue to compile without borrowing code or assets from any App.
 for (const [app, entry] of [
   ['folio', 'frontend/apps/folio/src/App.tsx'],
-  ['stoka', 'frontend/apps/stoka/src/components/StokaFeishuPullStatus.tsx'],
+  ['stoka', 'frontend/apps/stoka/src/components/DataSyncStatus.tsx'],
 ]) {
   test(`${app} sync adapter compiles when the other Apps are unavailable`, async () => {
     const result = await build({

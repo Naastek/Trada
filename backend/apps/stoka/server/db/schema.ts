@@ -561,6 +561,26 @@ export const shipmentScheduleLines = pgTable(
   ],
 )
 
+export const inventoryMatrixWarehouseOrders = pgTable(
+  'inventory_matrix_warehouse_orders',
+  {
+    productId: text('product_id')
+      .notNull()
+      .references(() => products.id, { onDelete: 'cascade' }),
+    warehouseId: text('warehouse_id')
+      .notNull()
+      .references(() => warehouses.id, { onDelete: 'cascade' }),
+    sortOrder: integer('sort_order').notNull(),
+    updatedBy: text('updated_by').references(() => users.id),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ name: 'inventory_matrix_warehouse_orders_pk', columns: [table.productId, table.warehouseId] }),
+    index('idx_inventory_matrix_warehouse_orders_product').on(table.productId, table.sortOrder, table.warehouseId),
+    check('chk_inventory_matrix_warehouse_orders_sort', sql`${table.sortOrder} >= 0`),
+  ],
+)
+
 /** The Sheets source reuses Stoka's application credentials, and stores them
  * directly when configured in the database. */
 export const feishuInventorySettings = pgTable('feishu_inventory_settings', {

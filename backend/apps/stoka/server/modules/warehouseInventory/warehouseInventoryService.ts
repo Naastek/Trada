@@ -13,7 +13,7 @@ import {
   type DatedInventoryInput,
 } from '../calculation/effectiveInventoryBaseline.js'
 import { expandPlanSupplyDemands, listPlanSupplyInputs, parsePlanModel, planModelLabel } from '../customerPlan/customerPlanService.js'
-import { feishuInventoriesSql, feishuShipmentSnapshotsSql } from '../feishuSheets/feishuSourceSql.js'
+import { activeInventoriesSql, activeShipmentSnapshotsSql } from '../inventory/inventorySourceSql.js'
 import { weeklyShipmentSupplySql } from '../shipment/shipmentScheduleSupply.js'
 import { shipmentSnapshotProductDate } from '../shipment/shipmentSnapshotDates.js'
 import { DemandCustomerMetric, WarehouseInventorySkuRow, buildPoolRows, buildSummary, riskSortValue } from './warehouseInventoryAggregation.js'
@@ -159,7 +159,7 @@ export async function getWarehouseInventoryOverview(
     pool.query<InventoryRow>(
       `select i.id, i.warehouse_id, i.product_id, i.on_hand_qty_ton,
               to_char(i.balance_date, 'YYYY-MM-DD') as balance_date
-       from ${feishuInventoriesSql()} i
+       from ${activeInventoriesSql()} i
        join products p on p.id = i.product_id and p.status = 'active'
        join warehouses w on w.id = i.warehouse_id and w.status = 'active'
        where i.status = 'normal'
@@ -182,7 +182,7 @@ export async function getWarehouseInventoryOverview(
     listPlanSupplyInputs(pool, { today, validOnly: true }),
     pool.query<{ id: string; snapshot_date: unknown; sheet_sources: unknown }>(
       `select id, snapshot_date, sheet_sources
-       from ${feishuShipmentSnapshotsSql()} shipment_schedule_snapshots
+       from ${activeShipmentSnapshotsSql()} shipment_schedule_snapshots
        where is_current = true
        limit 1`,
     ),

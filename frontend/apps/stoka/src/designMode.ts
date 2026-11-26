@@ -574,7 +574,7 @@ function retiredSourceEndpointResponse(pathname: string, method: string) {
   if (matches('/api/inventory-import-templates') || matches('/api/inventory-transit/import')
     || (matches('/api/inventories') && !(isRead && pathname === '/api/inventories'))
     || (matches('/api/shipments') && !(isRead && ['/api/shipments', '/api/shipments/snapshots'].includes(pathname)))) {
-    return jsonResponse({ code: 'FEISHU_SOURCE_ONLY', message: '库存与在途仅从飞书表格同步，请在飞书修改后重新同步' }, 410)
+    return jsonResponse({ code: 'WEB_MATRIX_ONLY', message: '请通过库存与船期网页矩阵维护，旧导入与单条写接口已停用' }, 410)
   }
   if (matches('/api/customer-plan-split-templates')) {
     return jsonResponse({ message: '客户计划分摊模板及 Excel 导入已退役；请在飞书多维表格中维护每条计划的港口大仓' }, 410)
@@ -646,6 +646,73 @@ export function createStokaDesignModeFetch(): typeof fetch {
 
     if (pathname.startsWith('/api/plan-amplifications') && method !== 'GET') {
       return jsonResponse({ message: '设计模式只展示静态计划。请使用本地共享计划演示服务验收保存与跨账号读取。' }, 409)
+    }
+
+    if (pathname === '/api/inventory-matrix' && method === 'GET') {
+      return jsonResponse({
+        today: '2026-06-18',
+        snapshot: {
+          id: 'DESIGN-STOKA-SHIPMENT-SNAPSHOT',
+          snapshotDate: '2026-06-18',
+          confirmedAt: now,
+          updatedByName: '设计预览账号',
+        },
+        permissions: {
+          canReadInventory: true,
+          canWriteInventory: true,
+          canReadShipments: true,
+          canWriteShipments: true,
+        },
+        products: [
+          {
+            productId: 'DESIGN-STOKA-SKU',
+            productCode: 'SKU-DESIGN',
+            productName: '设计模式黄油鸡排',
+            productFamily: '黄油系列',
+            specification: '10kg/箱',
+            hasSavedOrder: true,
+            inventoryDate: '2026-06-18',
+            transitDate: '2026-06-18',
+            weeks: [
+              { year: 2026, week: 25, key: '2026-W25', availableDate: '2026-06-21' },
+              { year: 2026, week: 26, key: '2026-W26', availableDate: '2026-06-28' },
+              { year: 2026, week: 27, key: '2026-W27', availableDate: '2026-07-05' },
+            ],
+            rows: [
+              {
+                warehouseId: 'DESIGN-STOKA-WAREHOUSE',
+                warehouseCode: 'WH-DESIGN-01',
+                warehouseName: '上海港一仓',
+                portName: '上海港',
+                sortOrder: 0,
+                onHandQtyTon: '160.000',
+                transitByWeek: { '2026-W25': '180.000', '2026-W26': '120.000' },
+                delayByWeek: {},
+              },
+            ],
+          },
+        ],
+        availableWarehouses: [
+          {
+            warehouseId: 'DESIGN-STOKA-WAREHOUSE',
+            folioRecordId: 'FL-DESIGN-01',
+            code: 'WH-DESIGN-01',
+            name: '上海港一仓',
+            portName: '上海港',
+            region: '华东',
+            adopted: true,
+          },
+          {
+            warehouseId: null,
+            folioRecordId: 'FL-DESIGN-02',
+            code: 'FL-000068',
+            name: '辽宁大连仓',
+            portName: '辽宁大连',
+            region: '东北',
+            adopted: false,
+          },
+        ],
+      })
     }
 
     if (pathname === '/api/coverage/overview') {

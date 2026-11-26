@@ -95,7 +95,20 @@ export function jsonResponse(body: unknown, status = 200) {
 }
 
 export function appFetchFallback(url: string) {
-  void url
+  if (url === '/api/inventory-matrix' || url.startsWith('/api/inventory-matrix?')) {
+    return jsonResponse({
+      today: '2026-11-26',
+      snapshot: null,
+      permissions: {
+        canReadInventory: true,
+        canWriteInventory: true,
+        canReadShipments: true,
+        canWriteShipments: true,
+      },
+      products: [],
+      availableWarehouses: [],
+    })
+  }
   return rowsResponse()
 }
 
@@ -123,7 +136,7 @@ export async function expectWorkbenchToolbarSyncStatus() {
   const toolbar = screen.getByRole('toolbar', { name: '工作台视角切换' })
   expect(within(toolbar).getByRole('tablist', { name: '工作台视角' })).toBeInTheDocument()
   expect(within(toolbar).queryByRole('status')).not.toBeInTheDocument()
-  expect(within(screen.getByRole('group', { name: '数据时效' })).getByRole('status', { name: '飞书拉取状态' })).toBeInTheDocument()
+  expect(within(screen.getByRole('group', { name: '数据时效' })).queryByRole('status', { name: '飞书拉取状态' })).not.toBeInTheDocument()
   await waitFor(() => {
     expect(within(screen.getByRole('group', { name: '数据时效' })).getByRole('status', { name: '数据读取状态' })).toHaveTextContent('数据读取')
   })

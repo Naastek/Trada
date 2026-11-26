@@ -1,7 +1,7 @@
 import { daysBetween, dateOnly } from '../../shared/dates.js'
 import { badRequest, HttpError } from '../../shared/errors.js'
 import type { Queryable } from '../../shared/types.js'
-import { feishuShipmentSnapshotsSql } from '../feishuSheets/feishuSourceSql.js'
+import { activeShipmentSnapshotsSql } from '../inventory/inventorySourceSql.js'
 import { logOperation } from '../operationLog/operationLogService.js'
 import { lockWeeklySnapshot } from './shipmentWeeklyScheduleService.js'
 
@@ -13,10 +13,9 @@ export async function saveShipmentDelay(client: Queryable, actorId: string, id: 
     badRequest('延迟天数必须是非负整数，请刷新后重试')
   }
   await lockWeeklySnapshot(client)
-  await client.query('select id from feishu_inventory_settings for update')
   const result = await client.query<{ id: string; delay_days: number; available_date: unknown }>(
     `select line.id, line.delay_days, line.available_date from shipment_schedule_lines line
-     join ${feishuShipmentSnapshotsSql()} snapshot on snapshot.id = line.snapshot_id
+     join ${activeShipmentSnapshotsSql()} snapshot on snapshot.id = line.snapshot_id
      where line.id = $1 for update`, [id],
   )
   const row = result.rows[0]

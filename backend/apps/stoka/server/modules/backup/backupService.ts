@@ -48,6 +48,7 @@ export const backupTables = [
   'shipments',
   'shipment_schedule_snapshots',
   'shipment_schedule_lines',
+  'inventory_matrix_warehouse_orders',
   'shipment_import_mapping_revisions',
   'shipment_import_mappings',
   'calculation_runs',

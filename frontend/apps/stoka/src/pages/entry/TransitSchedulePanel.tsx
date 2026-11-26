@@ -254,7 +254,7 @@ export function TransitSchedulePanel({ data, canRead, canEdit = false }: { data:
   return (
     <Panel
       title="周度到港"
-      titleHint="默认于到港周周日可入仓发货，保存延迟后按调整日期计算。每次同步新快照后延迟归零。"
+      titleHint="默认于到港周周日可入仓发货，保存延迟后按调整日期计算。"
       actions={(
         <PageActions>
           <SearchField ariaLabel="搜索产品、仓库、周数或快照日期" placeholder="搜索产品 / 仓库 / 周数" size="compact" value={filters.query} onValueChange={(query) => setFilters((current) => ({ ...current, query }))} />
@@ -292,7 +292,7 @@ export function TransitSchedulePanel({ data, canRead, canEdit = false }: { data:
         ariaLabel="周度到港表"
         columns={columns}
         controlMode
-        empty="暂无周度到港数据。完成飞书库存与在途同步后，这里会按到港周显示可发货量。"
+        empty="暂无周度到港数据。在上方库存与船期矩阵保存船期后，这里会按到港周显示可发货量与延迟调整。"
         rows={rows as unknown as Record<string, unknown>[]}
         sort={sort}
         onSort={(field) => setSort((current) => nextTableSort(current, field as TransitSortField))}

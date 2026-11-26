@@ -17,8 +17,8 @@ async function fixture() {
   })
   app.use('/api', createDataEventRoutes())
   app.post('/api/plan-amplifications/publish', (req, res) => res.status(req.body.httpStatus ?? 200).json(req.body))
-  app.post('/api/feishu-inventory/confirm', (req, res) => res.json(req.body))
-  app.post('/api/feishu-inventory/preview', (req, res) => res.json(req.body))
+  app.put('/api/inventory-matrix/products/:productId', (req, res) => res.json(req.body))
+  app.post('/api/inventory-matrix/warehouses/adopt', (req, res) => res.json(req.body))
   const server = await createListeningTestServer(app)
   return { pool, url: `http://127.0.0.1:${(server.address() as { port: number }).port}` }
 }
@@ -50,9 +50,9 @@ describe('Stoka data change stream', () => {
     const mutate = (path: string, method: string, body: unknown) => fetch(`${url}/api/${path}`, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
     await mutate('plan-amplifications/publish', 'POST', { updatedCount: 0, calculation: { calculationRunId: 'ignored-noop' } })
     await mutate('plan-amplifications/publish', 'POST', { updatedCount: 1, httpStatus: 409, calculation: { calculationRunId: 'ignored-error' } })
-    await mutate('feishu-inventory/preview', 'POST', { calculation: { calculationRunId: 'ignored-preview' } })
-    await mutate('feishu-inventory/confirm', 'POST', { calculation: { calculationRunId: 'sheets-commit' } })
-    expect(new TextDecoder().decode((await reader.read()).value)).toContain('"revision":"sheets-commit"')
+    await mutate('inventory-matrix/warehouses/adopt', 'POST', { calculation: { calculationRunId: 'ignored-adopt' } })
+    await mutate('inventory-matrix/products/SKU-001', 'PUT', { calculation: { calculationRunId: 'matrix-commit' } })
+    expect(new TextDecoder().decode((await reader.read()).value)).toContain('"revision":"matrix-commit"')
     await mutate('plan-amplifications/publish', 'POST', { updatedCount: 1, calculation: { calculationRunId: 'plan-commit' } })
     expect(new TextDecoder().decode((await reader.read()).value)).toContain('"reason":"plan-amplification"')
     controller.abort()

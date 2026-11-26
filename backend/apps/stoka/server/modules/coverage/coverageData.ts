@@ -1,4 +1,4 @@
-import { feishuShipmentSnapshotsSql } from '../feishuSheets/feishuSourceSql.js'
+import { activeShipmentSnapshotsSql } from '../inventory/inventorySourceSql.js'
 import {
   addDays,
   dateOnly,
@@ -162,7 +162,7 @@ export async function loadCoverageData(pool: Queryable, options: LoadCoverageDat
     ),
     pool.query<{ id: string; snapshot_date: unknown; sheet_sources: unknown }>(
       `select id, snapshot_date, sheet_sources
-       from ${feishuShipmentSnapshotsSql()} shipment_schedule_snapshots
+       from ${activeShipmentSnapshotsSql()} shipment_schedule_snapshots
        where is_current = true
        limit 1`,
     ),

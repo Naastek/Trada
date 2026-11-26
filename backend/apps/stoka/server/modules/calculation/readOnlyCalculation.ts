@@ -1,4 +1,4 @@
-import { feishuInventoriesSql, feishuShipmentSnapshotsSql } from '../feishuSheets/feishuSourceSql.js'
+import { activeInventoriesSql, activeShipmentSnapshotsSql } from '../inventory/inventorySourceSql.js'
 import { weeklyShipmentSupplySql } from '../shipment/shipmentScheduleSupply.js'
 import { shipmentSnapshotProductDate } from '../shipment/shipmentSnapshotDates.js'
 import { addDays, isDateOnly } from '../../shared/dates.js'
@@ -182,14 +182,14 @@ export async function loadCalculationProjectionInputs(
     `select i.id, i.warehouse_id as "warehouseId", i.product_id as "productId",
             to_char(i.balance_date, 'YYYY-MM-DD') as "balanceDate",
             i.on_hand_qty_ton as "onHandQtyTon"
-     from ${feishuInventoriesSql()} i
+     from ${activeInventoriesSql()} i
      join products p on p.id = i.product_id and p.status = 'active'
      join warehouses w on w.id = i.warehouse_id and w.status = 'active'
      where i.status = 'normal'`,
   )
   const currentShipmentSnapshot = await pool.query<{ id: string; snapshot_date: unknown; sheet_sources: unknown }>(
     `select id, snapshot_date, sheet_sources
-     from ${feishuShipmentSnapshotsSql()} shipment_schedule_snapshots
+     from ${activeShipmentSnapshotsSql()} shipment_schedule_snapshots
      where is_current = true
      limit 1`,
   )

@@ -31,7 +31,7 @@ describe('Feishu-only stock and transit routes', () => {
     for (const path of paths) {
       const response = await request(server).post(`/api${path}`).send({ updateSource: 'feishu_sheets', onHandQtyTon: 999 })
       expect(response.status, path).toBe(410)
-      expect(response.body.code, path).toBe('FEISHU_SOURCE_ONLY')
+      expect(response.body.code, path).toBe('WEB_MATRIX_ONLY')
     }
     for (const path of ['/inventories/old', '/shipments/old', '/inventory-import-templates/old']) {
       expect((await request(server).patch(`/api${path}`).send({})).status, path).toBe(410)

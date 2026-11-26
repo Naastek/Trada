@@ -6,7 +6,7 @@ import {
   type PlanModel,
   type PlanSupplyInputRow
 } from '../customerPlan/customerPlanService.js'
-import { feishuShipmentSnapshotsSql } from '../feishuSheets/feishuSourceSql.js'
+import { activeShipmentSnapshotsSql } from '../inventory/inventorySourceSql.js'
 import { planAmplificationPercent } from '../shared/inputValidation.js'
 
 export type PlanScenario = Record<string, string>
@@ -20,7 +20,7 @@ export function addDailyQty(bucket: Map<string, number>, date: string, qty: numb
 export async function hasCurrentShipmentScheduleSnapshot(pool: Queryable) {
   const result = await pool.query<{ id: string }>(
     `select id
-     from ${feishuShipmentSnapshotsSql()} shipment_schedule_snapshots
+     from ${activeShipmentSnapshotsSql()} shipment_schedule_snapshots
      where is_current = true
      limit 1`,
   )
