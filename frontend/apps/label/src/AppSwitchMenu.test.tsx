@@ -16,12 +16,12 @@ const allOptions = [
   option('calculator', 'Calculator', '盈利测算'),
   option('buttercheck', 'Buttercheck', '为了黄油！'),
   option('label', 'Label', '样品标签', true),
-  option('expenses', 'Expenses', '报销'),
-  option('seal', 'Seal', '用印'),
-  option('stoka', 'Stoka', '计划'),
+  option('expenses', 'Expenses', '费用报销'),
+  option('seal', 'Seal', '用印归档'),
+  option('stoka', 'Stoka', '供应链调度'),
   option('richer', 'Richer', '管理会计'),
   option('folio', 'Folio', '资料中心'),
-  option('passauth', 'PassAuth', '账号'),
+  option('passauth', 'PassAuth', '账号中心'),
 ]
 
 function openMenu() {
@@ -42,7 +42,7 @@ it('renders fixed category order, omits empty categories, and preserves the perm
 
   rerender(<AppSwitchMenu options={[
     option('label', 'Label', '样品标签', true),
-    option('seal', 'Seal', '用印'),
+    option('seal', 'Seal', '用印归档'),
   ]} />)
 
   expect(screen.getAllByRole('group').map((group) => group.getAttribute('aria-label'))).toEqual([
@@ -51,7 +51,7 @@ it('renders fixed category order, omits empty categories, and preserves the perm
   ])
   expect(screen.getAllByRole('menuitem').map((item) => item.getAttribute('aria-label'))).toEqual([
     'Label 样品标签',
-    'Seal 用印',
+    'Seal 用印归档',
   ])
   expect(screen.queryByRole('group', { name: '业务管理' })).not.toBeInTheDocument()
   expect(screen.queryByRole('group', { name: '基础服务' })).not.toBeInTheDocument()
@@ -68,7 +68,7 @@ it('keeps keyboard navigation continuous across category boundaries', async () =
   fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' })
   fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' })
   fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' })
-  expect(screen.getByRole('menuitem', { name: 'Expenses 报销' })).toHaveFocus()
+  expect(screen.getByRole('menuitem', { name: 'Expenses 费用报销' })).toHaveFocus()
 })
 
 it('closes without navigation when the current app is chosen', async () => {

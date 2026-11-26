@@ -1,5 +1,6 @@
 import {
   RUNTIME_ENABLED_APPS,
+  getTradaApp,
   type AppKey,
   type RuntimeEnabledAppKey,
 } from '@trada/shared/appManifest'
@@ -23,22 +24,21 @@ export type TradaAppSwitchOption = {
 }
 
 type AppSwitchPresentation = {
-  description: string
   category: AppCategoryKey
   order: number
 }
 
 const APP_SWITCH_PRESENTATION = {
-  formdesk: { description: '制单', category: 'tools', order: 10 },
-  calculator: { description: '盈利测算', category: 'tools', order: 20 },
-  buttercheck: { description: '为了黄油！', category: 'tools', order: 30 },
-  label: { description: '样品标签', category: 'tools', order: 40 },
-  expenses: { description: '报销', category: 'workflows', order: 50 },
-  seal: { description: '用印', category: 'workflows', order: 60 },
-  stoka: { description: '计划', category: 'management', order: 70 },
-  richer: { description: '管理会计', category: 'management', order: 80 },
-  folio: { description: '资料中心', category: 'foundation', order: 90 },
-  passauth: { description: '账号', category: 'foundation', order: 100 },
+  formdesk: { category: 'tools', order: 10 },
+  calculator: { category: 'tools', order: 20 },
+  buttercheck: { category: 'tools', order: 30 },
+  label: { category: 'tools', order: 40 },
+  expenses: { category: 'workflows', order: 50 },
+  seal: { category: 'workflows', order: 60 },
+  stoka: { category: 'management', order: 70 },
+  richer: { category: 'management', order: 80 },
+  folio: { category: 'foundation', order: 90 },
+  passauth: { category: 'foundation', order: 100 },
 } satisfies Record<RuntimeEnabledAppKey, AppSwitchPresentation>
 
 /** Presentation only: preserve the caller's authorized subset and omit empty groups. */
@@ -54,6 +54,7 @@ export function groupAppSwitchOptions<T extends { key: TradaAppKey }>(options: r
 type AppSwitchManifestEntry = {
   key: string
   label: string
+  chineseName: string
   publicBasePath: string
   runtimeEnabled: boolean
 }
@@ -73,7 +74,7 @@ export function buildTradaAppSwitchOptions(
         key,
         href: app.publicBasePath,
         label: app.label,
-        description: presentation.description,
+        description: app.chineseName,
         order: presentation.order,
       }
     })
@@ -88,4 +89,9 @@ export function appSwitchOptionsFor(currentApp: AppKey) {
     ...option,
     current: option.key === currentApp,
   }))
+}
+
+export function appBrandFor(appKey: AppKey): { title: string; subtitle: string } {
+  const app = getTradaApp(appKey)
+  return { title: app.label, subtitle: app.chineseName }
 }

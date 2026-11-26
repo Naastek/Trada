@@ -10,7 +10,7 @@ import { ArrowLeft, Bell, CheckCircle2, Download, FileCheck2, FileJson, FileSear
 import { getAppReleaseVersion } from '@trada/shared/releaseVersions'
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
 import { readAllowedSearchParam, replaceSearchParams } from '@trada/shared/navigationState'
-import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
+import { appBrandFor, appSwitchOptionsFor } from '@trada/ui/appSwitch'
 import { PassAuthRedirectScreen, SessionExpiredDialog } from '@trada/ui/authScreens'
 import { Button } from '@trada/ui/controls'
 import { Field, FileInput, FormGrid, SelectField } from '@trada/ui/form'
@@ -33,6 +33,7 @@ import { FeishuInboxPage } from './components/FeishuInboxPage'
 
 type View = 'workbench' | 'feishu-inbox' | 'rules' | 'test' | 'audit' | 'pdf-export-settings' | 'feishu' | 'feishu-identities'
 type Editor = { category: RuleCategory | null; name: string; form: string; note: string }
+const APP_BRAND = appBrandFor('expenses')
 const APP_SWITCH_OPTIONS = appSwitchOptionsFor('expenses')
 const NAV_GROUPS = ['报销处理', '规则与设置'] as const
 const NAV = [
@@ -344,7 +345,7 @@ export default function App() {
   useEffect(() => { if (integrationEmbed && (view === 'feishu' || view === 'feishu-identities')) notifyFeishuIntegrationNavigation('expenses', preferredFeishuConnectionId, view === 'feishu-identities' ? 'identities' : 'settings') }, [integrationEmbed, preferredFeishuConnectionId, view])
 
   if (needsLogin && integrationEmbed) return <SessionExpiredDialog open loginHref={`${TRADA_LOGIN_PATH}?next=${encodeURIComponent(feishuIntegrationHref('expenses'))}`} />
-  if (needsLogin) return <PassAuthRedirectScreen eyebrow="费用报销" module="expenses" />
+  if (needsLogin) return <PassAuthRedirectScreen eyebrow={APP_BRAND.subtitle} module="expenses" />
   if (loading) return <FullscreenState loading><LoadingState message="Expenses 正在加载" /></FullscreenState>
   if (!state) return <FullscreenState><ErrorState message={error || 'Expenses 加载失败'} action={<Button onClick={() => void loadBootstrap()}>重试</Button>} /></FullscreenState>
   if ((view === 'feishu' || view === 'feishu-identities') && !integrationEmbed) return <FullscreenState loading><LoadingState message="正在打开飞书集成" /></FullscreenState>
@@ -354,7 +355,7 @@ export default function App() {
       </Page>{confirmDialog}<SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${encodeURIComponent(feishuIntegrationHref('expenses'))}`} /></main>
   ) : null
   return <AccountThemeProvider toastEventName="expenses:toast" authUserId={authUserId}><SummaryPreferencesProvider appId="expenses" userId={authUserId}><FeishuSettingsProvider key={authUserId} disabled={sessionExpired}>{integrationContent ?? <AppShell
-    collapsed={sidebarCollapsed} onToggleCollapsed={() => setSidebarCollapsed((value) => !value)} brand={{ title: 'Expenses', subtitle: '费用报销' }} appSwitchOptions={APP_SWITCH_OPTIONS} version={getAppReleaseVersion('expenses')}
+    collapsed={sidebarCollapsed} onToggleCollapsed={() => setSidebarCollapsed((value) => !value)} brand={APP_BRAND} appSwitchOptions={APP_SWITCH_OPTIONS} version={getAppReleaseVersion('expenses')}
     nav={<nav aria-label="Expenses 主导航" className="nav-list">{NAV_GROUPS.map((group) => { const items = visibleNav.filter((item) => item.group === group); return items.length ? <SidebarNavGroup key={group} label={group}>{items.map(({ view: target, label, icon: Icon }) => <button aria-current={view === target ? 'page' : undefined} className={view === target ? 'nav-item nav-item--active' : 'nav-item'} key={target} type="button" onClick={() => void navigateTo(target)}><Icon aria-hidden="true" size={16} /><span className="nav-item__label">{label}</span></button>)}</SidebarNavGroup> : null })}</nav>}
     footer={<SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={{ displayName: currentUserName, role: isPlatformAdmin ? '管理员' : '普通用户' }}>
 <SidebarUserMenuAction disabled={loggingOut} icon={<LogOut size={15} />} label="退出到登录页" onClick={() => void logout()} />

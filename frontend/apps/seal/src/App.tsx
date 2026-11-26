@@ -11,7 +11,7 @@ import { requestErrorStatus } from '@trada/shared/browserTransport'
 import { readAllowedSearchParam,replaceSearchParams } from '@trada/shared/navigationState'
 import { getAppReleaseVersion } from '@trada/shared/releaseVersions'
 import { TRADA_DEPLOY_BASE_PATHS,TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
-import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
+import { appBrandFor, appSwitchOptionsFor } from '@trada/ui/appSwitch'
 import { SessionExpiredDialog,AccessDeniedScreen as SharedAccessDeniedScreen,PassAuthRedirectScreen as SharedPassAuthRedirectScreen,} from '@trada/ui/authScreens'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import { Button,TextAction } from '@trada/ui/controls'
@@ -55,6 +55,7 @@ const CLOSE_TASK_REASON_OPTIONS = [
   { value: '文件上传错误，重新走流程', label: '文件上传错误，重新走流程' },
 ]
 
+const APP_BRAND = appBrandFor('seal')
 const APP_SWITCH_OPTIONS = appSwitchOptionsFor('seal')
 const SEAL_NAV_ITEMS: Array<{ view: ViewKey; label: string; icon: typeof FileSignature; permissionKey: SealPermissionKey }> = [
   { view: 'workbench', label: '工作台', icon: FileSignature, permissionKey: 'page.workbench' },
@@ -78,11 +79,11 @@ const EMPTY_LOCAL_DRAFT_FILES: LocalDraftFiles = {
 }
 
 function PassAuthRedirectPage() {
-  return <SharedPassAuthRedirectScreen eyebrow="用印归档" module="seal" />
+  return <SharedPassAuthRedirectScreen eyebrow={APP_BRAND.subtitle} module="seal" />
 }
 
 function AccessDeniedPage({ message }: { message: string }) {
-  return <SharedAccessDeniedScreen eyebrow="用印归档" heading="Seal 无法打开" message={message} />
+  return <SharedAccessDeniedScreen eyebrow={APP_BRAND.subtitle} heading="Seal 无法打开" message={message} />
 }
 
 function viewLabel(view: ViewKey) {
@@ -542,7 +543,7 @@ export default function App() {
     <AccountThemeProvider toastEventName="seal:toast" authUserId={bootstrap.currentUser.authUserId}><FeishuSettingsProvider key={bootstrap.currentUser.username} disabled={sessionExpired}><FeishuSettingsBridge actionRef={feishuSettingsRef} />{integrationContent ?? <AppShell
       collapsed={sidebarCollapsed}
       onToggleCollapsed={() => setSidebarCollapsed((value) => !value)}
-      brand={{ title: 'Seal', subtitle: '用印归档' }}
+      brand={APP_BRAND}
       appSwitchOptions={APP_SWITCH_OPTIONS}
       version={getAppReleaseVersion('seal')}
       nav={

@@ -57,6 +57,7 @@ describe('Trada app manifest', () => {
           key: 'passauth',
           technicalKey: 'passauth',
           label: 'PassAuth',
+          chineseName: '账号中心',
           kind: 'platform-host',
           lifecycle: 'active',
           runtimeEnabled: true,
@@ -71,6 +72,7 @@ describe('Trada app manifest', () => {
           key: 'legacy-tool',
           technicalKey: 'legacy-tool',
           label: 'Legacy Tool',
+          chineseName: '旧工具',
           kind: 'shared-tool',
           lifecycle: 'retiring',
           runtimeEnabled: false,
@@ -86,6 +88,7 @@ describe('Trada app manifest', () => {
   })
 
   it.each([
+    ['chineseName', (manifest: Record<string, any>) => { manifest.apps[1].chineseName = manifest.apps[0].chineseName }],
     ['packageName', (manifest: Record<string, any>) => { manifest.apps[1].frontend.packageName = manifest.apps[0].frontend.packageName }],
     ['publicBasePath', (manifest: Record<string, any>) => { manifest.apps[1].publicBasePath = manifest.apps[0].publicBasePath }],
     ['apiBasePath', (manifest: Record<string, any>) => { manifest.apps[1].apiBasePath = manifest.apps[0].apiBasePath }],

@@ -25,14 +25,14 @@ afterEach(() => vi.restoreAllMocks())
 describe('central Feishu integration', () => {
   it('lists the existing module-owned settings and loads a shell-free same-origin page', () => {
     render(<FeishuIntegration account={adminAccount} onRegisterLeaveGuard={() => undefined} />)
-    expect(screen.getByRole('button', { name: '供应链' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '供应链调度' })).toBeInTheDocument()
     expect(screen.getByTitle('用印归档飞书集成')).toHaveAttribute('src', '/trada/seal/?view=feishu&integrationEmbed=1')
     expect(screen.getByTitle('用印归档飞书集成')).toHaveAttribute('sandbox', expect.stringContaining('allow-modals'))
   })
   it('restricts module settings to granted applications for ordinary accounts', () => {
     render(<FeishuIntegration account={{ ...operatorAccount, grants: [{ accountId: operatorAccount.id, moduleKey: 'expenses', enabled: true }] }} onRegisterLeaveGuard={() => undefined} />)
     expect(screen.queryByRole('button', { name: '用印归档' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '供应链' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '供应链调度' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '我的飞书账号' })).toHaveAttribute('aria-current', 'page')
   })
   it('keeps the contextual identity page and selected connection in old link redirects', () => {

@@ -15,7 +15,7 @@ import { MODULE_KEYS, type ModuleKey } from '@trada/shared/moduleAccess'
 import { readAllowedSearchParam } from '@trada/shared/navigationState'
 import { getAppReleaseVersion } from '@trada/shared/releaseVersions'
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
-import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
+import { appBrandFor, appSwitchOptionsFor } from '@trada/ui/appSwitch'
 import { Button } from '@trada/ui/controls'
 import { Checkbox } from '@trada/ui/checkbox'
 import { ContentRefreshTransition } from '@trada/ui/motion'
@@ -57,6 +57,7 @@ const MODULES: Array<{ key: ModuleKey; label: string; href: string }> = MODULE_K
   return { key, label: app.label, href: app.publicBasePath }
 })
 
+const PLATFORM_BRAND = appBrandFor('passauth')
 const PLATFORM_SWITCH_OPTIONS = appSwitchOptionsFor('passauth')
 
 function accountStatusLabel(status: CurrentAccount['status']) {
@@ -269,7 +270,7 @@ function PassAuthWorkspace({
     <AccountThemeProvider authUserId={account.id} toastEventName={PASSAUTH_TOAST_EVENT}><FeishuSettingsProvider key={account.id} disabled={sessionExpired} onOpenPage={() => { void openPersonalFeishu() }}><SummaryPreferencesProvider appId="passauth" userId={account.id}>
     <AppShell
       appSwitchOptions={PLATFORM_SWITCH_OPTIONS}
-      brand={{ title: 'PassAuth', subtitle: '账号权限中心' }}
+      brand={PLATFORM_BRAND}
       brandHiddenWhenCollapsed
       collapseLabel="折叠菜单"
       collapsed={sidebarCollapsed}

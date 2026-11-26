@@ -67,6 +67,7 @@ function parseApp(value, index) {
         key: requiredString(value.key, `apps[${index}].key`),
         technicalKey: requiredString(value.technicalKey, `apps[${index}].technicalKey`),
         label: requiredString(value.label, `apps[${index}].label`),
+        chineseName: requiredString(value.chineseName, `apps[${index}].chineseName`),
         kind,
         lifecycle,
         successorKey,
@@ -86,6 +87,7 @@ export function parseTradaAppManifest(value) {
     const apps = value.apps.map(parseApp);
     const byKey = new Map();
     const technicalKeys = new Set();
+    const chineseNames = new Set();
     const ports = new Set();
     const packageNames = new Set();
     const publicBasePaths = new Set();
@@ -95,6 +97,7 @@ export function parseTradaAppManifest(value) {
     for (const app of apps) {
         if (byKey.has(app.key) ||
             technicalKeys.has(app.technicalKey) ||
+            chineseNames.has(app.chineseName) ||
             ports.has(app.localPort) ||
             app.frontend.packageName === app.backend.packageName ||
             packageNames.has(app.frontend.packageName) ||
@@ -108,6 +111,7 @@ export function parseTradaAppManifest(value) {
         }
         byKey.set(app.key, app);
         technicalKeys.add(app.technicalKey);
+        chineseNames.add(app.chineseName);
         ports.add(app.localPort);
         packageNames.add(app.frontend.packageName);
         packageNames.add(app.backend.packageName);

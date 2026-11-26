@@ -70,7 +70,7 @@ try {
             `${app}: collapsed sidebar icon must align with the sidebar center`)
         }
         await trigger.click()
-        const option = page.getByRole('menuitem', { name: 'Stoka 计划' })
+        const option = page.getByRole('menuitem', { name: 'Stoka 供应链调度' })
         await option.click()
         assert.equal(new URL(page.url()).hash, '#stoka')
         await trigger.press('ArrowDown')

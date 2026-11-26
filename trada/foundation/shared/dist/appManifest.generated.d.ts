@@ -4,6 +4,7 @@ export declare const RAW_TRADA_APP_MANIFEST: {
         readonly key: "passauth";
         readonly technicalKey: "passauth";
         readonly label: "PassAuth";
+        readonly chineseName: "账号中心";
         readonly kind: "platform-host";
         readonly lifecycle: "active";
         readonly runtimeEnabled: true;
@@ -25,6 +26,7 @@ export declare const RAW_TRADA_APP_MANIFEST: {
         readonly key: "formdesk";
         readonly technicalKey: "formdesk";
         readonly label: "FormDesk";
+        readonly chineseName: "制单";
         readonly kind: "business-app";
         readonly lifecycle: "active";
         readonly runtimeEnabled: true;
@@ -46,6 +48,7 @@ export declare const RAW_TRADA_APP_MANIFEST: {
         readonly key: "stoka";
         readonly technicalKey: "stoka";
         readonly label: "Stoka";
+        readonly chineseName: "供应链调度";
         readonly kind: "business-app";
         readonly lifecycle: "active";
         readonly runtimeEnabled: true;
@@ -67,6 +70,7 @@ export declare const RAW_TRADA_APP_MANIFEST: {
         readonly key: "seal";
         readonly technicalKey: "seal";
         readonly label: "Seal";
+        readonly chineseName: "用印归档";
         readonly kind: "business-app";
         readonly lifecycle: "active";
         readonly runtimeEnabled: true;
@@ -88,6 +92,7 @@ export declare const RAW_TRADA_APP_MANIFEST: {
         readonly key: "expenses";
         readonly technicalKey: "expenses";
         readonly label: "Expenses";
+        readonly chineseName: "费用报销";
         readonly kind: "business-app";
         readonly lifecycle: "active";
         readonly runtimeEnabled: true;
@@ -109,6 +114,7 @@ export declare const RAW_TRADA_APP_MANIFEST: {
         readonly key: "richer";
         readonly technicalKey: "richer";
         readonly label: "Richer";
+        readonly chineseName: "管理会计";
         readonly kind: "business-app";
         readonly lifecycle: "active";
         readonly runtimeEnabled: true;
@@ -130,6 +136,7 @@ export declare const RAW_TRADA_APP_MANIFEST: {
         readonly key: "calculator";
         readonly technicalKey: "calculator";
         readonly label: "Calculator";
+        readonly chineseName: "盈利测算";
         readonly kind: "business-app";
         readonly lifecycle: "active";
         readonly runtimeEnabled: true;
@@ -151,6 +158,7 @@ export declare const RAW_TRADA_APP_MANIFEST: {
         readonly key: "folio";
         readonly technicalKey: "folio";
         readonly label: "Folio";
+        readonly chineseName: "资料中心";
         readonly kind: "business-app";
         readonly lifecycle: "active";
         readonly runtimeEnabled: true;
@@ -172,6 +180,7 @@ export declare const RAW_TRADA_APP_MANIFEST: {
         readonly key: "buttercheck";
         readonly technicalKey: "buttercheck";
         readonly label: "Buttercheck";
+        readonly chineseName: "为了黄油！";
         readonly kind: "business-app";
         readonly lifecycle: "active";
         readonly runtimeEnabled: true;
@@ -193,6 +202,7 @@ export declare const RAW_TRADA_APP_MANIFEST: {
         readonly key: "label";
         readonly technicalKey: "label";
         readonly label: "Label";
+        readonly chineseName: "样品标签";
         readonly kind: "business-app";
         readonly lifecycle: "active";
         readonly runtimeEnabled: true;

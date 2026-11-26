@@ -132,8 +132,8 @@ describe('PassAuth UI', () => {
     await user.click(appSwitch)
     const switchMenu = await screen.findByRole('menu', { name: '切换软件' })
     expect(within(switchMenu).getByRole('menuitem', { name: /FormDesk 制单/i })).toHaveAttribute('href', '/trada/formdesk/')
-    expect(within(switchMenu).getByRole('menuitem', { name: /Stoka 计划/i })).toHaveAttribute('href', '/trada/stoka/')
-    expect(within(switchMenu).getByRole('menuitem', { name: /PassAuth 账号/i })).toHaveAttribute('aria-current', 'page')
+    expect(within(switchMenu).getByRole('menuitem', { name: /Stoka 供应链调度/i })).toHaveAttribute('href', '/trada/stoka/')
+    expect(within(switchMenu).getByRole('menuitem', { name: /PassAuth 账号中心/i })).toHaveAttribute('aria-current', 'page')
     expect(screen.getByRole('heading', { name: /修改密码/i })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /用户与权限/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /权限检查/i })).not.toBeInTheDocument()
@@ -277,7 +277,7 @@ describe('PassAuth UI', () => {
     await user.click(loginButton)
 
     const destinationGroup = await screen.findByRole('radiogroup', { name: /软件选择/i })
-    expect(within(destinationGroup).getByRole('radio', { name: /账号.*PassAuth/i })).toBeChecked()
+    expect(within(destinationGroup).getByRole('radio', { name: /账号中心.*PassAuth/i })).toBeChecked()
     await user.click(screen.getByRole('button', { name: /打开软件/i }))
 
     expect(await screen.findByRole('heading', { name: /我的账号/i })).toBeInTheDocument()
@@ -353,7 +353,7 @@ describe('PassAuth UI', () => {
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/trada/passauth/api/auth/me', expect.anything()))
     const destinationGroup = await screen.findByRole('radiogroup', { name: /软件选择/i })
-    expect(within(destinationGroup).getByRole('radio', { name: /计划.*Stoka/i })).toBeChecked()
+    expect(within(destinationGroup).getByRole('radio', { name: /供应链调度.*Stoka/i })).toBeChecked()
     expect(fetchMock).not.toHaveBeenCalledWith('/api/passauth/accounts', expect.anything())
   })
 

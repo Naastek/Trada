@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Calculator, FilePlus2, LogOut, Plus, Save, Trash2 } from 'lucide-react'
 import { getAppReleaseVersion } from '@trada/shared/releaseVersions'
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
-import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
+import { appBrandFor, appSwitchOptionsFor } from '@trada/ui/appSwitch'
 import { AccessDeniedScreen, PassAuthRedirectScreen, SessionExpiredDialog } from '@trada/ui/authScreens'
 import { Button } from '@trada/ui/controls'
 import { Field, FormGrid, NumericField, SearchField, SelectField } from '@trada/ui/form'
@@ -26,6 +26,7 @@ const PREPAYMENT_OPTIONS = [{ value: '0', label: '交货时付款（不提前）
 const RECEIVABLE_OPTIONS = [{ value: '0', label: '现款（0 天）' }, { value: '15', label: '账期 15 天' }, { value: '30', label: '账期 30 天' }, { value: '45', label: '账期 45 天' }, { value: '60', label: '账期 60 天' }, { value: '90', label: '账期 90 天' }, { value: 'custom', label: '自定义账期' }]
 const COST_TYPES = [{ value: 'freight', label: '运费' }, { value: 'warehouse', label: '仓储费' }, { value: 'insurance', label: '保险费' }, { value: 'handling', label: '装卸费' }, { value: 'tax', label: '税费' }, { value: 'other', label: '其他成本' }]
 const METHOD_OPTIONS = [{ value: 'per_unit', label: '按计价单位' }, { value: 'fixed', label: '整份合同固定金额' }, { value: 'per_vehicle', label: '按车计费' }]
+const APP_BRAND = appBrandFor('calculator')
 const APP_SWITCH_OPTIONS = appSwitchOptionsFor('calculator')
 const unitLabel: Record<Unit, string> = { kg: 'KG', ton: '吨', piece: '件', carton: '箱' }
 const id = () => globalThis.crypto?.randomUUID?.() ?? `cost-${Date.now()}-${Math.random()}`
@@ -125,10 +126,10 @@ export default function App() {
     return <><button className={itemClass} type="button" title="新建计算" onClick={() => void newCalculation()}><FilePlus2 size={15} /><span>新建计算</span></button>{!mobile && !collapsed && records.length > 0 ? <div className="calculator-nav-search"><SearchField ariaLabel="搜索历史测算" clearable placeholder="搜索记录" size="compact" value={recordQuery} onValueChange={setRecordQuery} /></div> : null}{filteredRecords.length ? filteredRecords.map((record) => <button aria-current={record.id === selectedId ? 'page' : undefined} className={record.id === selectedId ? `${itemClass} ${itemClass}--active` : itemClass} key={record.id} title={record.name} type="button" onClick={() => void chooseRecord(record)}><Calculator size={15} /><span className="nav-item__label">{record.name}</span></button>) : <span className="calculator-nav-empty">{records.length ? '无匹配记录' : '尚无保存记录'}</span>}</>
   }
   if (loading) return <FullscreenState loading><LoadingState message="Calculator 正在加载" /></FullscreenState>
-  if (authStatus === 401) return <PassAuthRedirectScreen eyebrow="盈利测算" module="calculator" />
-  if (authStatus === 403) return <AccessDeniedScreen eyebrow="盈利测算" heading="尚未开通 Calculator" message="请联系平台管理员在账号中心开通 Calculator 访问权限。" />
+  if (authStatus === 401) return <PassAuthRedirectScreen eyebrow={APP_BRAND.subtitle} module="calculator" />
+  if (authStatus === 403) return <AccessDeniedScreen eyebrow={APP_BRAND.subtitle} heading="尚未开通 Calculator" message="请联系平台管理员在账号中心开通 Calculator 访问权限。" />
   if (!actorName) return <FullscreenState><ErrorState message={error || 'Calculator 加载失败'} action={<Button onClick={() => window.location.reload()}>重试</Button>} /></FullscreenState>
-  return <AccountThemeProvider toastEventName="calculator:toast" authUserId={authUserId}><FeishuSettingsProvider key={actorName} disabled={sessionExpired}><AppShell collapsed={collapsed} onToggleCollapsed={() => setCollapsed((value) => !value)} brand={{ title: 'Calculator', subtitle: '盈利测算' }} appSwitchOptions={APP_SWITCH_OPTIONS} version={getAppReleaseVersion('calculator')}
+  return <AccountThemeProvider toastEventName="calculator:toast" authUserId={authUserId}><FeishuSettingsProvider key={actorName} disabled={sessionExpired}><AppShell collapsed={collapsed} onToggleCollapsed={() => setCollapsed((value) => !value)} brand={APP_BRAND} appSwitchOptions={APP_SWITCH_OPTIONS} version={getAppReleaseVersion('calculator')}
     nav={<nav aria-label="Calculator 保存记录" className="nav-list calculator-records">{recordNav()}</nav>}
     footer={<SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={{ displayName: actorName, role: admin ? '管理员' : '普通用户' }}>
 <SidebarUserMenuAction disabled={loggingOut} icon={<LogOut size={15} />} label="退出到登录页" onClick={() => void logout()} />

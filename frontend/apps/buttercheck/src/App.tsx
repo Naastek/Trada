@@ -9,7 +9,7 @@ import { LogOut, ScanSearch, Upload } from 'lucide-react'
 import { getAppReleaseVersion } from '@trada/shared/releaseVersions'
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
 import { AccessDeniedScreen, PassAuthRedirectScreen, SessionExpiredDialog } from '@trada/ui/authScreens'
-import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
+import { appBrandFor, appSwitchOptionsFor } from '@trada/ui/appSwitch'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import { Button, SegmentedControl } from '@trada/ui/controls'
 import { FileInput, SelectField, TextAreaField } from '@trada/ui/form'
@@ -26,6 +26,7 @@ import AttachmentOverview from './AttachmentOverview'
 import RecognitionProgress from './RecognitionProgress'
 
 const toast = createToastDispatcher(BUTTERCHECK_TOAST_EVENT)
+const APP_BRAND = appBrandFor('buttercheck')
 const APP_SWITCH_OPTIONS = appSwitchOptionsFor('buttercheck')
 const MAX_PASTED_TEXT_LENGTH = 80_000
 type Dialog = null | { kind: 'upload' | 'restart' | 'associate' | 'preview'; material?: Material; source?: { fileId: string; rowId: string; kind: DocumentKind; batchId?: string }; imageUrl?: string; imageLabel?: string; textPreview?: string; documentPreview?: boolean; region?: Evidence; page?: number; tone?: EvidenceTone }
@@ -226,12 +227,12 @@ export default function App() {
   }
   if (sessionExpired || sessionEnded) return <FullscreenState><SessionExpiredDialog open loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.buttercheck}`} /></FullscreenState>
   if (loading) return <FullscreenState loading><LoadingState message="为了黄油！正在加载" /></FullscreenState>
-  if (authStatus === 401) return <PassAuthRedirectScreen eyebrow="为了黄油！" module="buttercheck" />
-  if (authStatus === 403) return <AccessDeniedScreen eyebrow="为了黄油！" heading="尚未开通为了黄油！" message="请联系平台管理员开通访问权限。" />
-  if (!actor) return <FullscreenState><ErrorState message={error || '为了黄油！加载失败'} action={<Button onClick={() => window.location.reload()}>重试</Button>} /></FullscreenState>
+  if (authStatus === 401) return <PassAuthRedirectScreen eyebrow={APP_BRAND.subtitle} module="buttercheck" />
+  if (authStatus === 403) return <AccessDeniedScreen eyebrow={APP_BRAND.subtitle} heading={`尚未开通${APP_BRAND.subtitle}`} message="请联系平台管理员开通访问权限。" />
+  if (!actor) return <FullscreenState><ErrorState message={error || `${APP_BRAND.subtitle}加载失败`} action={<Button onClick={() => window.location.reload()}>重试</Button>} /></FullscreenState>
   const hasMaterials = Boolean(task?.materials.length)
   const navItem = (mobile = false) => <button aria-current="page" className={mobile ? 'mobile-menu__item mobile-menu__item--active' : 'nav-item nav-item--active'} type="button" title="即时核对"><ScanSearch size={16} /><span>即时核对</span></button>
-  return <AccountThemeProvider toastEventName="buttercheck:toast" authUserId={authUserId}><FeishuSettingsProvider key={actor} disabled={sessionExpired}><AppShell appSwitchOptions={APP_SWITCH_OPTIONS} brand={{ title: 'Buttercheck', subtitle: '为了黄油！' }} collapsed={collapsed} onToggleCollapsed={() => setCollapsed((value) => !value)} version={getAppReleaseVersion('buttercheck')} nav={<nav aria-label="为了黄油！主导航" className="nav-list butter-nav">{navItem()}</nav>} footer={<SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={{ displayName: actor, role: isPlatformAdmin ? '管理员' : '普通用户' }}>
+  return <AccountThemeProvider toastEventName="buttercheck:toast" authUserId={authUserId}><FeishuSettingsProvider key={actor} disabled={sessionExpired}><AppShell appSwitchOptions={APP_SWITCH_OPTIONS} brand={APP_BRAND} collapsed={collapsed} onToggleCollapsed={() => setCollapsed((value) => !value)} version={getAppReleaseVersion('buttercheck')} nav={<nav aria-label={`${APP_BRAND.subtitle}主导航`} className="nav-list butter-nav">{navItem()}</nav>} footer={<SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={{ displayName: actor, role: isPlatformAdmin ? '管理员' : '普通用户' }}>
 <SidebarUserMenuAction disabled={loggingOut} icon={<LogOut size={15} />} label="退出并清除当前核对" onClick={() => void logout()} />
 </SidebarUserMenu>} mobile={{ productActions: <FeishuSettingsMobileAction />, menuOpen, onToggleMenu: () => setMenuOpen((value) => !value), subtitle: hasMaterials ? '当前资料' : '上传资料', menu: <>{navItem(true)}<p className="butter-exit-note">退出后清除当前核对</p><MobileMenuLogoutAction disabled={loggingOut} onLogout={() => void logout()} /></> }} overlay={<>{logoutError && !sessionExpired ? <ErrorState className="logout-error-banner" message={logoutError} action={<Button onClick={() => void logout()}>重试退出</Button>} /> : null}<SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.buttercheck}`} />{renderDialog()}</>}>
     <ContentRefreshTransition preserveScroll={false} transitionKey={`${hasMaterials ? 'check' : 'upload'}:${batch?.id ?? ''}`}>

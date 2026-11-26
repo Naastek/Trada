@@ -14,7 +14,7 @@ import { Button as PopoverButton, Dialog, DialogTrigger, Popover, Tab, TabList, 
 import { Boxes, Building2, ExternalLink, FileCheck2, Files, History, ListTodo, LogOut, Package, Paperclip, Plus, RefreshCw, Save, Server, Stamp, UsersRound, Warehouse } from 'lucide-react'
 import { getAppReleaseVersion } from '@trada/shared/releaseVersions'
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
-import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
+import { appBrandFor, appSwitchOptionsFor } from '@trada/ui/appSwitch'
 import { AccessDeniedScreen, PassAuthRedirectScreen, SessionExpiredDialog } from '@trada/ui/authScreens'
 import { ChoiceSelectField } from '@trada/ui/choiceSelect'
 import { Button, TextAction } from '@trada/ui/controls'
@@ -824,8 +824,8 @@ export default function App() {
   }
   async function logout() { setLoggingOut(true); setLogoutError(''); try { await folioApi.logout(); notifySessionRevoked(); window.location.assign(`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.folio}`) } catch { setLogoutError('退出失败，请重试。') } finally { setLoggingOut(false) } }
   if (!boot && !error && !authStatus) return <FullscreenState loading><LoadingState message="资料中心正在加载" /></FullscreenState>
-  if (authStatus === 401) return <PassAuthRedirectScreen eyebrow="资料中心" module="folio" />
-  if (authStatus === 403) return <AccessDeniedScreen eyebrow="资料中心" heading="尚未开通资料中心" message="请联系平台管理员开通资料中心访问权限。" />
+  if (authStatus === 401) return <PassAuthRedirectScreen eyebrow={appBrandFor('folio').subtitle} module="folio" />
+  if (authStatus === 403) return <AccessDeniedScreen eyebrow={appBrandFor('folio').subtitle} heading={`尚未开通${appBrandFor('folio').subtitle}`} message={`请联系平台管理员开通${appBrandFor('folio').subtitle}访问权限。`} />
   if (!boot) return <FullscreenState><ErrorState message={error} action={<Button onClick={() => void load()}>重试</Button>} /></FullscreenState>
   const navigation = (mobile: boolean) => <nav aria-label="资料类别" className="folio-nav">{displayCatalogs.map((item) => {
     const Icon = CATALOG_ICONS[item.key as keyof typeof CATALOG_ICONS] ?? Files
@@ -1145,7 +1145,7 @@ export default function App() {
     </main>
   }
   const animatedContent = <ContentRefreshTransition preserveScroll={false} transitionKey={`${view}:${view === 'locations' ? activeWarehouseGroup : ''}`}>{content}</ContentRefreshTransition>
-  return embedded ? <ScrollArea as="main" className="folio-embedded" viewportClassName="folio-embedded__viewport"><MobileConnectionStatus />{animatedContent}{editor}<SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.folio}`} />{uncertainModal}{confirmDialog}</ScrollArea> : <AccountThemeProvider toastEventName="folio:toast" authUserId={boot.actor.authUserId}><FeishuSettingsProvider key={boot.actor.authUserId} disabled={sessionExpired}><AppShell appSwitchOptions={APP_SWITCH_OPTIONS} brand={{ title: 'Folio', subtitle: '资料中心' }} collapsed={collapsed} footer={<SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={{ displayName: boot.actor.displayName, role: boot.actor.isPlatformAdmin ? '管理员' : '普通用户' }}>
+  return embedded ? <ScrollArea as="main" className="folio-embedded" viewportClassName="folio-embedded__viewport"><MobileConnectionStatus />{animatedContent}{editor}<SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.folio}`} />{uncertainModal}{confirmDialog}</ScrollArea> : <AccountThemeProvider toastEventName="folio:toast" authUserId={boot.actor.authUserId}><FeishuSettingsProvider key={boot.actor.authUserId} disabled={sessionExpired}><AppShell appSwitchOptions={APP_SWITCH_OPTIONS} brand={appBrandFor('folio')} collapsed={collapsed} footer={<SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={{ displayName: boot.actor.displayName, role: boot.actor.isPlatformAdmin ? '管理员' : '普通用户' }}>
 <SidebarUserMenuAction disabled={loggingOut} icon={<LogOut size={15} />} label="退出到登录页" onClick={() => void logout()} />
 </SidebarUserMenu>} mobile={{ productActions: <FeishuSettingsMobileAction />, menuOpen, onToggleMenu: () => setMenuOpen((value) => !value), menu: <>{navigation(true)}<MobileMenuLogoutAction disabled={loggingOut} onLogout={() => void logout()} /></> }} nav={navigation(false)} onToggleCollapsed={() => setCollapsed((value) => !value)} version={getAppReleaseVersion('folio')} overlay={<><SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.folio}`} />{uncertainModal}{confirmDialog}</>}>{animatedContent}{editor}</AppShell></FeishuSettingsProvider></AccountThemeProvider>
 }

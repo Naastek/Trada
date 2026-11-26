@@ -20,9 +20,9 @@ const now = '2026-06-18T09:00:00.000+08:00'
 const moduleKeys = MODULE_KEYS
 
 function moduleRoleLabel(moduleKey: ModuleKey) {
-  if (moduleKey === 'formdesk') return '制单管理员'
-  if (moduleKey === 'stoka') return '库存调度管理员'
-  if (moduleKey === 'seal') return 'Seal 用印管理员'
+  if (moduleKey === 'formdesk') return `${getTradaApp('formdesk').chineseName}管理员`
+  if (moduleKey === 'stoka') return `${getTradaApp('stoka').chineseName}管理员`
+  if (moduleKey === 'seal') return `${getTradaApp('seal').label} ${getTradaApp('seal').chineseName}管理员`
   return `${getTradaApp(moduleKey).label} 用户`
 }
 

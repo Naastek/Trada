@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import type { AppKey } from '@trada/shared/appManifest'
+import { getTradaApp, type AppKey } from '@trada/shared/appManifest'
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
 import { ButtonLink } from './controls'
 import { Modal, ModalActions } from './surfaces'
@@ -42,15 +42,16 @@ function passAuthLoginUrl(module: AppKey): string {
 
 export const SESSION_EXPIRED_MESSAGE = '登录已失效，请重新登录后继续使用。'
 
-/** PassAuth 统一登录跳转屏，两个 app 共用（仅 eyebrow 文案和当前模块不同）。 */
+/** PassAuth 统一登录跳转屏，各应用共用（未传 eyebrow 时自动取应用清单中文名）。 */
 export function PassAuthRedirectScreen({
   eyebrow,
   module,
 }: {
-  eyebrow: string
+  eyebrow?: string
   module: AppKey
 }) {
   const loginUrl = passAuthLoginUrl(module)
+  const resolvedEyebrow = eyebrow ?? getTradaApp(module).chineseName
 
   useEffect(() => {
     window.location.replace(loginUrl)
@@ -60,7 +61,7 @@ export function PassAuthRedirectScreen({
     <main className="login-shell trada-fullscreen-state trada-fullscreen-state--loading">
       <section className="login-panel" aria-labelledby="passauth-login-title">
         <div>
-          <p className="eyebrow">{eyebrow}</p>
+          <p className="eyebrow">{resolvedEyebrow}</p>
           <h1 id="passauth-login-title">PassAuth 登录</h1>
         </div>
         <p className="summary-copy">正在打开统一账号入口。</p>

@@ -265,7 +265,7 @@ export function EntityStampsPanel({
       <div className="folio-entity-stamps__header">
         <div>
           <strong>{entityShortName} 名下印章（{stamps.length}）</strong>
-          <p className="muted">此处维护的所有印章统一供 Seal 用印与 FormDesk 制单调用；制单台仅自动匹配「发货专用章」。</p>
+          <p className="muted">此处维护的所有印章统一供 Seal 用印归档与 FormDesk 制单调用；制单台仅自动匹配「发货专用章」。</p>
         </div>
         {canEdit ? (
           <Button disabled={saving} icon={<Plus size={14} />} variant="primary" onClick={openCreate}>
@@ -419,7 +419,7 @@ export function EntityStampsPanel({
           ) : (
             <p className="muted" style={{ margin: 0, fontSize: 12 }}>
               <Stamp size={12} style={{ verticalAlign: '-2px', marginRight: 4 }} />
-              非发货专用章仅在 Seal 用印中心调用，不会出现在 FormDesk 制单台。
+              非发货专用章仅在 Seal 用印归档调用，不会出现在 FormDesk 制单台。
             </p>
           )}
           {modalError ? <ErrorState message={modalError} /> : null}

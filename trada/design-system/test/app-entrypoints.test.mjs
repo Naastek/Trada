@@ -64,6 +64,23 @@ test('runtime-enabled app icons use the inspectable shared browser-identity asse
   assert.equal(iconSources.size, runtimeEnabledApps.length, 'every runtime-enabled App needs a distinct glyph')
 })
 
+test('every runtime-enabled App derives its AppShell brand from the shared manifest helper', () => {
+  for (const app of runtimeEnabledApps) {
+    const implementation = readFileSync(new URL(`${app.frontend.workspace}/src/App.tsx`, repoRoot), 'utf8')
+    const brandCalls = nodes(implementation, n => ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === 'appBrandFor' && ts.isStringLiteral(n.arguments[0]) && n.arguments[0].text === app.key)
+    assert.ok(brandCalls.length > 0, `${app.key} must derive its brand via appBrandFor('${app.key}')`)
+    const shellNodes = jsx(implementation, 'AppShell')
+    assert.ok(shellNodes.length > 0, `${app.key} must render AppShell`)
+    assert.ok(
+      shellNodes.some(n => {
+        const brandAttr = attr(n, 'brand')
+        return brandAttr && !contains(brandAttr, x => ts.isObjectLiteralExpression(x))
+      }),
+      `${app.key} must pass the manifest-derived brand to AppShell instead of an inline object literal`,
+    )
+  }
+})
+
 test('every runtime-enabled App shows the shared app sub-version in the desktop sidebar', () => {
   for (const app of runtimeEnabledApps) {
     const files = sources(app)

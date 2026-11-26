@@ -8,6 +8,7 @@ import { getPlanViewToken, PERSONAL_PLAN_RESET_EVENT, setPlanViewToken } from '.
 import { PlanPublicationNotice } from './components/PlanPublicationNotice'
 import { usePlanPublication, type PlanPublicationStatus } from './hooks/usePlanPublication'
 import { dataReadActivity } from './api/dataReadActivity'
+import { appBrandFor } from '@trada/ui/appSwitch'
 import { displayRemark } from '@trada/ui/displayRemark'
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { LogOut } from 'lucide-react'
@@ -715,7 +716,7 @@ function StokaWorkspace({
     <FeishuSettingsProvider key={user.id} disabled={sessionExpired}><AppShell
       collapsed={sidebarCollapsed}
       onToggleCollapsed={() => setSidebarCollapsed((value) => !value)}
-      brand={{ title: 'Stoka', subtitle: '供应链调度' }}
+      brand={appBrandFor('stoka')}
       appSwitchOptions={APP_SWITCH_OPTIONS}
       version={getAppReleaseVersion('stoka')}
       mainClassName="main-area"
@@ -857,7 +858,7 @@ export function App() {
         const status = requestErrorStatus(error)
         setNeedsIntegrationLogin(status === 401)
         setUser(null)
-        setAccessDeniedMessage(status === 401 ? '' : requestErrorMessage(error, '无权访问库存调度'))
+        setAccessDeniedMessage(status === 401 ? '' : requestErrorMessage(error, `无权访问${appBrandFor('stoka').subtitle}`))
       })
       .finally(() => setReady(true))
   }, [])

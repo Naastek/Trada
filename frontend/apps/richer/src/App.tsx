@@ -7,7 +7,7 @@ import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { useBootstrapRefresh } from "./useBootstrapRefresh"
 import { getAppReleaseVersion } from "@trada/shared/releaseVersions"
 import { TRADA_DEPLOY_BASE_PATHS,TRADA_LOGIN_PATH } from "@trada/shared/runtimeTopology"
-import { appSwitchOptionsFor } from "@trada/ui/appSwitch"
+import { appBrandFor, appSwitchOptionsFor } from "@trada/ui/appSwitch"
 import { AccessDeniedScreen,PassAuthRedirectScreen,SessionExpiredDialog } from "@trada/ui/authScreens"
 import { Button } from "@trada/ui/controls"
 import { SummaryPreferencesProvider } from "@trada/ui/dynamicSummary"
@@ -74,6 +74,7 @@ function completedDraftDestination(draft: InputDraft, boot: Bootstrap): Complete
 }
 
 const NAV_GROUPS = ["经营与财务", "合同与业务", "Folio", "系统管理"] as const;
+const RICHER_BRAND = appBrandFor("richer");
 const RICHER_APP_SWITCH_OPTIONS = appSwitchOptionsFor("richer");
 
 type NavGroup = (typeof NAV_GROUPS)[number];
@@ -437,12 +438,12 @@ export default function App() {
     const status = apiStatus(failure);
     if (status === 401)
       return (
-        <PassAuthRedirectScreen eyebrow="管理会计" module="richer" />
+        <PassAuthRedirectScreen eyebrow={RICHER_BRAND.subtitle} module="richer" />
       );
     if (status === 403)
       return (
         <AccessDeniedScreen
-          eyebrow="管理会计"
+          eyebrow={RICHER_BRAND.subtitle}
           heading="暂无 Richer 访问权限"
           message={errorMessage(failure)}
         />
@@ -601,7 +602,7 @@ export default function App() {
     <DeleteResolutionProvider boot={boot} onBeforeOpen={closeWorkflow} onInspect={inspectDeletionReference} onRefresh={() => refresh({ quiet: true, customerTitles: true })}>
     <FeishuSettingsProvider key={boot.actor.authUserId} disabled={sessionExpired}><AppShell
       appSwitchOptions={RICHER_APP_SWITCH_OPTIONS}
-      brand={{ title: "Richer", subtitle: "管理会计" }}
+      brand={RICHER_BRAND}
       collapsed={collapsed}
       version={getAppReleaseVersion("richer")}
       footer={

@@ -159,8 +159,8 @@ describe('PassAuth UI', () => {
     await user.click(appSwitch)
     const switchMenu = await screen.findByRole('menu', { name: '切换软件' })
     expect(within(switchMenu).getByRole('menuitem', { name: /FormDesk 制单/i })).toHaveAttribute('href', '/trada/formdesk/')
-    expect(within(switchMenu).getByRole('menuitem', { name: /Stoka 计划/i })).toHaveAttribute('href', '/trada/stoka/')
-    expect(within(switchMenu).getByRole('menuitem', { name: /PassAuth 账号/i })).toHaveAttribute('aria-current', 'page')
+    expect(within(switchMenu).getByRole('menuitem', { name: /Stoka 供应链调度/i })).toHaveAttribute('href', '/trada/stoka/')
+    expect(within(switchMenu).getByRole('menuitem', { name: /PassAuth 账号中心/i })).toHaveAttribute('aria-current', 'page')
     expect(screen.getByLabelText('Expenses 已开通')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /用户与权限/i })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /权限检查/i })).toBeInTheDocument()
@@ -422,13 +422,13 @@ describe('PassAuth UI', () => {
     expect(within(destinationGroup).getAllByRole('radio')).toHaveLength(TRADA_APP_SWITCH_OPTIONS.length)
     expect(within(destinationGroup).getByRole('radio', { name: /制单.*FormDesk/i })).toBeChecked()
     expect(within(destinationGroup).getByRole('radio', { name: /Seal.*未开通/i })).toBeDisabled()
-    expect(within(destinationGroup).getByRole('radio', { name: /报销.*Expenses/i })).toBeEnabled()
+    expect(within(destinationGroup).getByRole('radio', { name: /费用报销.*Expenses/i })).toBeEnabled()
     expect(within(destinationGroup).getByRole('radio', { name: /Richer.*未开通/i })).toBeDisabled()
     expect(within(destinationGroup).getByRole('radio', { name: /Calculator.*未开通/i })).toBeDisabled()
     expect(within(destinationGroup).getByRole('radio', { name: /Folio.*未开通/i })).toBeDisabled()
     expect(within(destinationGroup).getByRole('radio', { name: /Buttercheck.*未开通/i })).toBeDisabled()
     expect(within(destinationGroup).getByRole('radio', { name: /Label.*未开通/i })).toBeDisabled()
-    expect(within(destinationGroup).getByRole('radio', { name: /账号.*PassAuth/i })).toBeEnabled()
+    expect(within(destinationGroup).getByRole('radio', { name: /账号中心.*PassAuth/i })).toBeEnabled()
 
     const categorySections = within(destinationGroup).getAllByRole('group')
     expect(categorySections.map((section) => section.getAttribute('aria-labelledby'))).toHaveLength(4)
@@ -446,7 +446,7 @@ describe('PassAuth UI', () => {
     ])
 
     const formDeskRadio = within(destinationGroup).getByRole('radio', { name: /制单.*FormDesk/i })
-    const expensesRadio = within(destinationGroup).getByRole('radio', { name: /报销.*Expenses/i })
+    const expensesRadio = within(destinationGroup).getByRole('radio', { name: /费用报销.*Expenses/i })
     formDeskRadio.focus()
     await user.keyboard('{ArrowDown}')
 
@@ -528,13 +528,13 @@ describe('PassAuth UI', () => {
     expect(window.location.hash).toBe('#security')
     expect(new URLSearchParams(window.location.search).get('view')).toBe('account')
     expect(safeNextPath(new URLSearchParams(window.location.search).get('next'))).toBe('/trada/passauth/?view=account#security')
-    expect(within(destinationGroup).getByRole('radio', { name: /账号.*PassAuth/i })).toBeChecked()
+    expect(within(destinationGroup).getByRole('radio', { name: /账号中心.*PassAuth/i })).toBeChecked()
 
     mounted.unmount()
     render(<App />)
 
     const restoredDestinationGroup = await screen.findByRole('radiogroup', { name: /软件选择/i })
-    expect(within(restoredDestinationGroup).getByRole('radio', { name: /账号.*PassAuth/i })).toBeChecked()
+    expect(within(restoredDestinationGroup).getByRole('radio', { name: /账号中心.*PassAuth/i })).toBeChecked()
   })
 
   it('keeps PassAuth available to a zero-grant account and lets it switch accounts safely', async () => {
@@ -570,7 +570,7 @@ describe('PassAuth UI', () => {
 
     const destinationGroup = await screen.findByRole('radiogroup', { name: /软件选择/i })
     expect(within(destinationGroup).getAllByRole('radio').filter((radio) => radio.hasAttribute('disabled'))).toHaveLength(TRADA_APP_SWITCH_OPTIONS.length - 1)
-    expect(within(destinationGroup).getByRole('radio', { name: /账号.*PassAuth/i })).toBeEnabled()
+    expect(within(destinationGroup).getByRole('radio', { name: /账号中心.*PassAuth/i })).toBeEnabled()
 
     await user.click(screen.getByRole('button', { name: /切换账号/i }))
 

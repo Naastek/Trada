@@ -1,9 +1,12 @@
+import { appBrandFor } from '@trada/ui/appSwitch'
 import { AccessDeniedScreen, PassAuthRedirectScreen } from '@trada/ui/authScreens'
 
+const STOKA_BRAND = appBrandFor('stoka')
+
 export function PassAuthRedirectPage() {
-  return <PassAuthRedirectScreen eyebrow="库存调度" module="stoka" />
+  return <PassAuthRedirectScreen eyebrow={STOKA_BRAND.subtitle} module="stoka" />
 }
 
 export function AccessDeniedPage({ message }: { message: string }) {
-  return <AccessDeniedScreen eyebrow="库存调度" heading="无权访问库存调度" message={message} />
+  return <AccessDeniedScreen eyebrow={STOKA_BRAND.subtitle} heading={`无权访问${STOKA_BRAND.subtitle}`} message={message} />
 }

@@ -6,7 +6,7 @@ import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { displayRemark } from "@trada/ui/displayRemark"
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { BookUser, Building2, Eye, FileText, LogOut, Package, ScrollText, Settings, SlidersHorizontal, Signature, Warehouse } from "lucide-react"
-import { appSwitchOptionsFor } from "@trada/ui/appSwitch"
+import { appBrandFor, appSwitchOptionsFor } from "@trada/ui/appSwitch"
 import { getAppReleaseVersion } from "@trada/shared/releaseVersions"
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from "@trada/shared/runtimeTopology"
 import { ContentRefreshTransition } from "@trada/ui/motion"
@@ -89,8 +89,7 @@ const viewKeys: readonly ViewKey[] = [
   'preferences',
 ]
 
-const APP_NAME = 'FormDesk'
-
+const APP_BRAND = appBrandFor('formdesk')
 const APP_SWITCH_OPTIONS = appSwitchOptionsFor('formdesk')
 
 function userRoleLabel(user: UserRecord): string {
@@ -215,11 +214,11 @@ function viewLabel(view: ViewKey): string {
 }
 
 function PassAuthRedirectScreen() {
-  return <SharedPassAuthRedirectScreen eyebrow={`${APP_NAME} 1.0`} module="formdesk" />
+  return <SharedPassAuthRedirectScreen eyebrow={APP_BRAND.subtitle} module="formdesk" />
 }
 
 function AccessDeniedScreen({ message }: { message: string }) {
-  return <SharedAccessDeniedScreen eyebrow={`${APP_NAME} 1.0`} heading="暂无 FormDesk 访问权限" message={message} />
+  return <SharedAccessDeniedScreen eyebrow={APP_BRAND.subtitle} heading="暂无 FormDesk 访问权限" message={message} />
 }
 
 function FormDeskSidebarNav({
@@ -734,7 +733,7 @@ export default function App() {
     <FeishuSettingsProvider key={(bootstrap.authenticatedUser ?? bootstrap.currentUser).id} disabled={sessionExpired}><AppShell
       collapsed={sidebarCollapsed}
       onToggleCollapsed={() => setSidebarCollapsed((current) => !current)}
-      brand={{ title: APP_NAME, subtitle: '制单' }}
+      brand={APP_BRAND}
       brandHiddenWhenCollapsed
       collapseLabel="折叠菜单"
       expandLabel="展开菜单"

@@ -7,7 +7,7 @@ import { createPortal, flushSync } from 'react-dom'
 import { Copy, LogOut, Plus, Printer, Save, Tag, Trash2 } from 'lucide-react'
 import { getAppReleaseVersion } from '@trada/shared/releaseVersions'
 import { TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
-import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
+import { appBrandFor, appSwitchOptionsFor } from '@trada/ui/appSwitch'
 import { AccessDeniedScreen, PassAuthRedirectScreen, SessionExpiredDialog } from '@trada/ui/authScreens'
 import { Button, SegmentedControl, TextAction } from '@trada/ui/controls'
 import { CheckboxField, Field, FormGrid, NumericField, SelectField, TextAreaField } from '@trada/ui/form'
@@ -25,6 +25,7 @@ import { LabelPreview } from './LabelPreview'
 import { FieldActions } from './FieldActions'
 import { SourceField } from './SourceField'
 const loginHref = `${TRADA_LOGIN_PATH}?next=${encodeURIComponent('/trada/label/')}`
+const APP_BRAND = appBrandFor('label')
 const switches = appSwitchOptionsFor('label')
 const borderOptions = [['solid','实线框'],['dashed','虚线框'],['dotted','点线框'],['double','双线框'],['none','无边框']] as const
 const emptyCatalog: Catalog = { entities: [], contacts: [] }
@@ -190,11 +191,11 @@ export default function App() {
   function move(index: number, direction: number) { const fields = [...current.fields]; [fields[index], fields[index + direction]] = [fields[index + direction], fields[index]]; changeCurrent({ ...current, fields }) }
   function selectSource(field: LabelField, sourceId: string) { const record = (field.kind === 'contact' ? catalog.contacts : catalog.entities).find(r => r.id === sourceId); updateField(field.id, { sourceId: record?.id, sourceVersion: record?.version, value: record ? 'phone' in record ? `${record.name} ${record.phone}`.trim() : record.name : '' }) }
   if (loading) return <FullscreenState loading><LoadingState message="Label 正在加载" /></FullscreenState>
-  if (authStatus === 403) return <AccessDeniedScreen eyebrow="样品标签" heading="尚未开通 Label" message="请联系平台管理员开通 Label 访问权限。" />
-  if (authStatus === 401) return <PassAuthRedirectScreen eyebrow="样品标签" module="label" />
+  if (authStatus === 403) return <AccessDeniedScreen eyebrow={APP_BRAND.subtitle} heading="尚未开通 Label" message="请联系平台管理员开通 Label 访问权限。" />
+  if (authStatus === 401) return <PassAuthRedirectScreen eyebrow={APP_BRAND.subtitle} module="label" />
   if (!actor) return <FullscreenState><ErrorState message={error || 'Label 加载失败'} action={<Button onClick={() => window.location.reload()}>重新加载</Button>} /></FullscreenState>
   const navItem = (mobile = false) => <button type="button" className={mobile ? 'mobile-menu__item mobile-menu__item--active' : 'nav-item nav-item--active'} aria-label="样品标签" title="样品标签" aria-current="page" onClick={() => setMenuOpen(false)}><Tag size={16} /><span>样品标签</span></button>
-  return <AccountThemeProvider toastEventName="label:toast" authUserId={authUserId}><FeishuSettingsProvider key={actor} disabled={sessionExpired}><AppShell brand={{ title: 'Label', subtitle: '样品标签' }} collapsed={collapsed} onToggleCollapsed={() => setCollapsed(!collapsed)} appSwitchOptions={switches} version={getAppReleaseVersion('label')} nav={<nav aria-label="Label 主导航" className="nav-list">{navItem()}</nav>} footer={<SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={{ displayName: actor, role: isPlatformAdmin ? '管理员' : '普通用户' }}>
+  return <AccountThemeProvider toastEventName="label:toast" authUserId={authUserId}><FeishuSettingsProvider key={actor} disabled={sessionExpired}><AppShell brand={APP_BRAND} collapsed={collapsed} onToggleCollapsed={() => setCollapsed(!collapsed)} appSwitchOptions={switches} version={getAppReleaseVersion('label')} nav={<nav aria-label="Label 主导航" className="nav-list">{navItem()}</nav>} footer={<SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={{ displayName: actor, role: isPlatformAdmin ? '管理员' : '普通用户' }}>
 <SidebarUserMenuAction label="退出登录" icon={<LogOut size={15} />} onClick={() => void logout()} disabled={loggingOut} />
 </SidebarUserMenu>} mobile={{ productActions: <FeishuSettingsMobileAction />, menuOpen, onToggleMenu: () => setMenuOpen(!menuOpen), menu: <>{navItem(true)}
   <MobileMenuLogoutAction onLogout={() => void logout()} disabled={loggingOut} /></> }} overlay={<>{logoutError && !sessionExpired ? <ErrorState className="logout-error-banner" message={logoutError} action={<Button disabled={loggingOut} onClick={() => void logout()}>重试退出</Button>} /> : null}<SessionExpiredDialog open={sessionExpired} loginHref={loginHref} /></>}>

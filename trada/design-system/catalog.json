@@ -357,6 +357,7 @@
             "TRADA_APP_SWITCH_OPTIONS",
             "TradaAppKey",
             "TradaAppSwitchOption",
+            "appBrandFor",
             "appSwitchOptionsFor",
             "buildTradaAppSwitchOptions",
             "groupAppSwitchOptions"
