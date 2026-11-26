@@ -20,6 +20,21 @@ export type ReleaseMetadata = {
   integrity: string
 }
 export type ReleaseVersionState = { trada: string; apps: Record<RuntimeEnabledAppKey, string> }
+export type AppReleaseIdentity = {
+  schemaVersion: 1
+  source: ReleaseSourceMetadata
+  trada: { version: string }
+  app: AppReleaseMetadata & { key: RuntimeEnabledAppKey }
+}
+export type ReleaseUpdateKind = 'feature' | 'patch'
+export interface AppReleaseUpdate {
+  appKey: RuntimeEnabledAppKey
+  currentVersion: string
+  nextVersion: string
+  updateKind: ReleaseUpdateKind
+  nextCommit: string
+  sourceCommit: string
+}
 
 declare const __TRADA_RELEASE_METADATA__: unknown
 
@@ -109,4 +124,156 @@ export function getAppReleaseMetadata(key: string): AppReleaseMetadata {
 }
 export function getReleaseVersionState(): ReleaseVersionState {
   return { trada: TRADA_RELEASE_VERSION, apps: { ...APP_RELEASE_VERSIONS } }
+}
+
+function isValidReleaseSource(value: unknown): value is ReleaseSourceMetadata {
+  return isRecord(value) &&
+    typeof value.commit === 'string' && /^[0-9a-f]{40}$/.test(value.commit) &&
+    typeof value.shortCommit === 'string' &&
+    typeof value.committedAt === 'string' &&
+    typeof value.dirty === 'boolean' &&
+    ['git', 'development', 'fallback'].includes(String(value.kind))
+}
+
+/** Parse a single app's public `release-metadata.json` payload safely without throwing. */
+export function parseAppReleaseIdentity(
+  value: unknown,
+  expectedAppKey?: RuntimeEnabledAppKey,
+): AppReleaseIdentity | null {
+  if (!isRecord(value) || value.schemaVersion !== 1 || !isValidReleaseSource(value.source)) {
+    return null
+  }
+  if (!isRecord(value.trada) || typeof value.trada.version !== 'string' || !isReleaseVersion(value.trada.version)) {
+    return null
+  }
+  if (!isRecord(value.app) || typeof value.app.key !== 'string') {
+    return null
+  }
+  const app = value.app
+  const appEntry = RUNTIME_ENABLED_APPS.find((candidate) => candidate.key === app.key)
+  if (!appEntry || (expectedAppKey && appEntry.key !== expectedAppKey)) {
+    return null
+  }
+  if (
+    typeof app.version !== 'string' ||
+    !isReleaseVersion(app.version) ||
+    typeof app.lastChangedCommit !== 'string' ||
+    typeof app.lastChangedAt !== 'string'
+  ) {
+    return null
+  }
+  return {
+    schemaVersion: 1,
+    source: value.source,
+    trada: { version: value.trada.version },
+    app: {
+      key: appEntry.key,
+      version: app.version,
+      lastChangedCommit: app.lastChangedCommit,
+      lastChangedAt: app.lastChangedAt,
+    },
+  }
+}
+
+/** Compare the running app identity against a fetched `release-metadata.json` for the same sub-app. */
+export function classifyAppReleaseUpdate(
+  local: {
+    appKey: RuntimeEnabledAppKey
+    version: string
+    lastChangedCommit?: string
+    sourceDirty?: boolean
+    sourceKind?: ReleaseSourceMetadata['kind']
+  },
+  remote: AppReleaseIdentity,
+): AppReleaseUpdate | null {
+  if (remote.app.key !== local.appKey) return null
+  const localTuple = parseReleaseVersion(local.version)
+  const remoteTuple = parseReleaseVersion(remote.app.version)
+  if (!localTuple || !remoteTuple) return null
+
+  const comparison = compareReleaseVersions(remote.app.version, local.version)
+  if (comparison > 0) {
+    const updateKind: ReleaseUpdateKind =
+      remoteTuple[0] > localTuple[0] || remoteTuple[1] > localTuple[1] ? 'feature' : 'patch'
+    return {
+      appKey: local.appKey,
+      currentVersion: local.version,
+      nextVersion: remote.app.version,
+      updateKind,
+      nextCommit: remote.app.lastChangedCommit,
+      sourceCommit: remote.source.commit,
+    }
+  }
+
+  if (
+    comparison === 0 &&
+    local.sourceKind === 'git' &&
+    !local.sourceDirty &&
+    !remote.source.dirty &&
+    local.lastChangedCommit &&
+    remote.app.lastChangedCommit !== local.lastChangedCommit
+  ) {
+    return {
+      appKey: local.appKey,
+      currentVersion: local.version,
+      nextVersion: remote.app.version,
+      updateKind: 'patch',
+      nextCommit: remote.app.lastChangedCommit,
+      sourceCommit: remote.source.commit,
+    }
+  }
+
+  return null
+}
+
+/** Resolve the uncached `release-metadata.json` URL for the active sub-app across Nginx and standalone deployments. */
+export function resolveAppReleaseMetadataUrl(appKey: RuntimeEnabledAppKey, pathname?: string): string {
+  const currentPath = pathname ?? (typeof window !== 'undefined' ? window.location.pathname : '')
+  const app = RUNTIME_ENABLED_APPS.find((candidate) => candidate.key === appKey)
+  if (app && (currentPath.startsWith('/trada/') || currentPath === '/trada')) {
+    return `${app.publicBasePath}release-metadata.json`
+  }
+  return '/release-metadata.json'
+}
+
+export async function probeAppReleaseUpdate({
+  appKey,
+  currentVersion,
+  lastChangedCommit = getAppReleaseMetadata(appKey).lastChangedCommit,
+  sourceDirty = RELEASE_METADATA.source.dirty,
+  sourceKind = RELEASE_METADATA.source.kind,
+  signal,
+  fetchImpl,
+  pathname,
+}: {
+  appKey: RuntimeEnabledAppKey
+  currentVersion: string
+  lastChangedCommit?: string
+  sourceDirty?: boolean
+  sourceKind?: ReleaseSourceMetadata['kind']
+  signal?: AbortSignal
+  fetchImpl?: typeof fetch
+  pathname?: string
+}): Promise<AppReleaseUpdate | null> {
+  const fetcher = fetchImpl ?? (typeof globalThis.fetch === 'function' ? globalThis.fetch.bind(globalThis) : null)
+  if (!fetcher) return null
+  const url = resolveAppReleaseMetadataUrl(appKey, pathname)
+  try {
+    const response = await fetcher(url, {
+      cache: 'no-store',
+      credentials: 'same-origin',
+      headers: { Accept: 'application/json' },
+      signal,
+    })
+    if (!response.ok) return null
+    const payload = await response.json()
+    const identity = parseAppReleaseIdentity(payload, appKey)
+    if (!identity) return null
+    return classifyAppReleaseUpdate(
+      { appKey, version: currentVersion, lastChangedCommit, sourceDirty, sourceKind },
+      identity,
+    )
+  } catch {
+    return null
+  }
 }

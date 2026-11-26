@@ -377,12 +377,20 @@ export function createApp(options: CreateAppOptions = {}) {
   })
 
   const distPath = resolveClientDistPath(import.meta.url, options.frontendDistPath ?? env.FRONTEND_DIST_PATH)
-  app.use(express.static(distPath))
+  app.use(express.static(distPath, {
+    setHeaders: (response, filePath) => {
+      const filename = path.basename(filePath)
+      if (filename === 'release-metadata.json' || filename === 'index.html') {
+        response.setHeader('Cache-Control', 'no-cache')
+      }
+    },
+  }))
   app.get(/.*/, (_request, response, next) => {
     if (!isProductionLikeEnvironment(runtimeEnvironment)) {
       next()
       return
     }
+    response.setHeader('Cache-Control', 'no-cache')
     response.sendFile(path.join(distPath, 'index.html'))
   })
 

@@ -41,4 +41,28 @@ describe('Stoka production-like SPA fallback', () => {
       expect(response.text).toContain('staging deep link')
     },
   )
+
+  it('serves release-metadata.json with Cache-Control no-cache', async () => {
+    await writeFile(
+      join(distPath, 'release-metadata.json'),
+      JSON.stringify({ schemaVersion: 1, app: { key: 'stoka', version: '1.0.0' } }),
+      'utf8',
+    )
+
+    const server = await createListeningTestServer(createApp({
+      frontendDistPath: distPath,
+      platformAuthMode: 'off',
+      pool: {
+        query: vi.fn(async () => ({ rows: [], rowCount: 0 })),
+      } as never,
+      runtimeEnvironment: 'production',
+      useMemorySession: true,
+    }))
+
+    const response = await request(server)
+      .get('/release-metadata.json')
+      .expect(200)
+
+    expect(response.headers['cache-control']).toBe('no-cache')
+  })
 })

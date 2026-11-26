@@ -9,6 +9,7 @@ import { DisplayField, Field, FileInput, FormGrid, SelectField } from '@trada/ui
 import { Chip, ChipList, Stack } from '@trada/ui/layout'
 import { ContentRefreshTransition } from '@trada/ui/motion'
 import { ErrorState, LoadingState } from '@trada/ui/states'
+import { useUnsavedChangesGuard } from '@trada/ui/sessionGuard'
 import { Modal, ModalActions, Page, useConfirmDialog } from '@trada/ui/surfaces'
 import { createToastDispatcher } from '@trada/ui/toast'
 import { WorkspaceTabsPage } from '@trada/ui/workspaceTabs'
@@ -376,22 +377,7 @@ export function FolioCatalogWorkspace({
     }
   }, [hasUnsavedChanges, onDirtyChange])
 
-  useEffect(() => {
-    if (!hasUnsavedChanges) return undefined
-    const blockUnload = (event: BeforeUnloadEvent) => {
-      event.preventDefault()
-      event.returnValue = ''
-    }
-    const blockRefresh = (event: Event) => {
-      event.preventDefault()
-    }
-    window.addEventListener('beforeunload', blockUnload)
-    window.addEventListener('trada:before-page-refresh', blockRefresh)
-    return () => {
-      window.removeEventListener('beforeunload', blockUnload)
-      window.removeEventListener('trada:before-page-refresh', blockRefresh)
-    }
-  }, [hasUnsavedChanges])
+  useUnsavedChangesGuard(hasUnsavedChanges)
 
   const readModelMode = boot?.masterDataMode === 'read-model' || boot?.masterDataMode === 'read-model-preview'
   const hasCapability = (key: string) => boot?.actor?.permissionKeys?.includes(key) ?? true

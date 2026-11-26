@@ -13,6 +13,7 @@ globalThis.window = initialDom.window
 globalThis.document = initialDom.window.document
 const { createRoot } = await import('react-dom/client')
 const { AppShell, MobileMenuLogoutAction, SidebarFolioGroup, SidebarNavGroup, SidebarReleaseVersion } = await tsImport('../src/shell.tsx', import.meta.url)
+const { useUnsavedChangesGuard } = await tsImport('../src/sessionGuard.ts', import.meta.url)
 const h = React.createElement
 
 async function withDom(run) {
@@ -439,4 +440,151 @@ test('shared motion styles deliver perceptible page and cross-app transitions wi
   // DOM transform animations must use backwards fill-mode (never forwards/both) so transform returns to none on finish.
   assert.match(motionCss, /\.trada-content-transition--animating > \*,\s*\n\s*\.trada-route-loading\s*\{[^}]*backwards;/s)
   assert.match(motionCss, /\.app-shell > :is\(\.main-area,\s*\.main-content\) > \.app-shell__main-viewport\s*\{[^}]*backwards;/s)
+})
+
+test('AppShell shows bottom-right release update card, snoozes to expanded/collapsed sidebar and mobile markers, and distinguishes feature vs patch copy', async () => {
+  await withDom(async (render) => {
+    let reloads = 0
+    let currentUpdate = {
+      appKey: 'folio',
+      currentVersion: '1.2.3',
+      nextVersion: '1.3.0',
+      updateKind: 'feature',
+      nextCommit: 'b'.repeat(40),
+      sourceCommit: 'b'.repeat(40),
+    }
+    const options = [
+      { key: 'folio', href: '/trada/folio/', label: 'Folio', description: '资料中心', current: true },
+    ]
+    const makeProps = (collapsed = false) => ({
+      ...shellProps(collapsed),
+      appSwitchOptions: options,
+      releaseUpdateCheck: {
+        enabled: true,
+        initialDelayMs: 0,
+        cooldownMs: 0,
+        probe: async () => currentUpdate,
+        reload: () => { reloads += 1 },
+      },
+    })
+
+    await render(h(AppShell, makeProps(false), '内容'))
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 20)))
+
+    const card = document.querySelector('.trada-release-update')
+    assert.ok(card, 'floating update card should render in bottom-right')
+    assert.match(card.textContent, /发现新版本 · 新功能已发布/)
+    assert.match(card.textContent, /v1\.3\.0/)
+
+    // Clicking "稍后" hides the floating card and surfaces sidebar + mobile gentle update markers.
+    const snoozeButton = [...card.querySelectorAll('button')].find((button) => button.textContent === '稍后')
+    await act(async () => snoozeButton.click())
+    assert.equal(document.querySelector('.trada-release-update'), null)
+    const expandedBadge = document.querySelector('.sidebar-version__update')
+    assert.ok(expandedBadge, 'expanded sidebar must show gentle update marker beside version')
+    assert.ok(document.querySelector('.mobile-update-toggle'), 'mobile header must keep update trigger')
+
+    // Collapsing sidebar to 72px replaces expanded version text with compact update badge.
+    await render(h(AppShell, makeProps(true), '内容'))
+    assert.equal(document.querySelector('.sidebar-version'), null)
+    const collapsedBadge = document.querySelector('.sidebar-version-update-badge')
+    assert.ok(collapsedBadge, 'collapsed sidebar must show update badge above app switch')
+
+    // Clicking collapsed update badge re-opens the floating card.
+    await act(async () => collapsedBadge.click())
+    assert.ok(document.querySelector('.trada-release-update'))
+    assert.equal(document.querySelector('.sidebar-version-update-badge'), null)
+
+    // Clean page refresh proceeds immediately without confirmation.
+    const refreshButton = [...document.querySelectorAll('.trada-release-update button')].find((button) => button.textContent === '立即刷新')
+    await act(async () => refreshButton.click())
+    assert.equal(reloads, 1)
+
+    // Patch release update uses patch/fix copy when triggered via vite:preloadError.
+    currentUpdate = {
+      appKey: 'folio',
+      currentVersion: '1.2.3',
+      nextVersion: '1.2.4',
+      updateKind: 'patch',
+      nextCommit: 'c'.repeat(40),
+      sourceCommit: 'c'.repeat(40),
+    }
+    const preloadError = new window.Event('vite:preloadError', { cancelable: true })
+    await act(async () => {
+      window.dispatchEvent(preloadError)
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    })
+    assert.equal(preloadError.defaultPrevented, true)
+    assert.match(document.querySelector('.trada-release-update')?.textContent ?? '', /问题修复与优化/)
+    assert.match(document.querySelector('.trada-release-update')?.textContent ?? '', /v1\.2\.4/)
+  })
+})
+
+test('AppShell defers update popup while editing unsaved content and confirms in Chinese before bypassing beforeunload once', async () => {
+  await withDom(async (render, domWindow) => {
+    const reloads = []
+    const options = [
+      { key: 'stoka', href: '/trada/stoka/', label: 'Stoka', description: '计划', current: true },
+    ]
+    const nextUpdate = {
+      appKey: 'stoka',
+      currentVersion: '1.2.3',
+      nextVersion: '1.3.0',
+      updateKind: 'feature',
+      nextCommit: 'd'.repeat(40),
+      sourceCommit: 'd'.repeat(40),
+    }
+
+    function Harness({ dirty }) {
+      useUnsavedChangesGuard(dirty)
+      return h(AppShell, {
+        ...shellProps(false),
+        appSwitchOptions: options,
+        releaseUpdateCheck: {
+          enabled: true,
+          initialDelayMs: 0,
+          cooldownMs: 0,
+          probe: async () => nextUpdate,
+          reload: () => {
+            const unload = new domWindow.Event('beforeunload', { cancelable: true })
+            domWindow.dispatchEvent(unload)
+            reloads.push(unload.defaultPrevented)
+          },
+        },
+      }, '编辑内容')
+    }
+
+    // While dirty, the floating card stays silently deferred until edits are saved/cancelled.
+    await render(h(Harness, { dirty: true }))
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 20)))
+    assert.equal(document.querySelector('.trada-release-update'), null)
+    const sidebarUpdateMarker = document.querySelector('.sidebar-version__update')
+    assert.ok(sidebarUpdateMarker, 'sidebar retains gentle update marker while deferred')
+
+    // User can still open it manually from the sidebar marker -> clicking refresh confirms in-place in Chinese.
+    await act(async () => sidebarUpdateMarker.click())
+    const card = document.querySelector('.trada-release-update')
+    assert.ok(card)
+    const refreshButton = [...card.querySelectorAll('button')].find((button) => button.textContent === '立即刷新')
+    await act(async () => refreshButton.click())
+    assert.match(card.textContent, /当前有未保存的修改/)
+    const goSaveButton = [...card.querySelectorAll('button')].find((button) => button.textContent === '先去保存')
+    const discardButton = [...card.querySelectorAll('button')].find((button) => button.textContent === '放弃修改并刷新')
+    assert.ok(goSaveButton)
+    assert.ok(discardButton)
+    assert.equal(discardButton.classList.contains('danger-button'), true)
+
+    // Clicking "先去保存" closes the popup while dirty; saving/clearing dirty then automatically surfaces the update popup.
+    await act(async () => goSaveButton.click())
+    assert.equal(document.querySelector('.trada-release-update'), null)
+    await render(h(Harness, { dirty: false }))
+    assert.ok(document.querySelector('.trada-release-update'), 'update popup surfaces once unsaved edits are cleared')
+
+    // Re-dirty and click "放弃修改并刷新": must bypass beforeunload once so browser does not show a second native prompt.
+    await render(h(Harness, { dirty: true }))
+    await act(async () => document.querySelector('.sidebar-version__update').click())
+    await act(async () => [...document.querySelectorAll('.trada-release-update button')].find((button) => button.textContent === '立即刷新').click())
+    await act(async () => [...document.querySelectorAll('.trada-release-update button')].find((button) => button.textContent === '放弃修改并刷新').click())
+    assert.deepEqual(reloads, [false])
+  })
 })

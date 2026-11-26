@@ -1040,7 +1040,10 @@
             "SESSION_REVOKED_EVENT",
             "SESSION_REVOKED_STORAGE_KEY",
             "UnsavedChangesGuardOptions",
+            "allowBeforeUnloadOnce",
+            "hasActiveUnsavedChanges",
             "notifySessionRevoked",
+            "useHasUnsavedChanges",
             "useIdleSessionGuard",
             "useUnsavedChangesGuard"
           ]

@@ -8,8 +8,12 @@ import { tsImport } from 'tsx/esm/api'
 const {
   SESSION_REVOKED_EVENT,
   SESSION_REVOKED_STORAGE_KEY,
+  allowBeforeUnloadOnce,
+  hasActiveUnsavedChanges,
   notifySessionRevoked,
+  useHasUnsavedChanges,
   useIdleSessionGuard,
+  useUnsavedChangesGuard,
 } = await tsImport('../src/sessionGuard.ts', import.meta.url)
 
 function setupDom() {
@@ -246,5 +250,54 @@ test('an app-level 401 broadcasts the shared revocation protocol', async (t) => 
 
   window.removeEventListener(SESSION_REVOKED_EVENT, sharedListener)
   await guard.unmount()
+  dom.window.close()
+})
+
+test('useUnsavedChangesGuard syncs dirty state to useHasUnsavedChanges and supports one-shot beforeunload bypass', async () => {
+  const dom = setupDom()
+  const root = createRoot(document.getElementById('root'))
+
+  function Probe({ dirty, callbackDirty }) {
+    useUnsavedChangesGuard(dirty)
+    useUnsavedChangesGuard(() => callbackDirty)
+    const activeDirty = useHasUnsavedChanges()
+    return React.createElement('output', { 'data-dirty': activeDirty ? 'true' : 'false' })
+  }
+
+  await act(async () => {
+    root.render(React.createElement(Probe, { dirty: false, callbackDirty: false }))
+  })
+  assert.equal(document.querySelector('output')?.dataset.dirty, 'false')
+  assert.equal(hasActiveUnsavedChanges(), false)
+
+  await act(async () => {
+    root.render(React.createElement(Probe, { dirty: true, callbackDirty: true }))
+  })
+  assert.equal(document.querySelector('output')?.dataset.dirty, 'true')
+  assert.equal(hasActiveUnsavedChanges(), true)
+
+  const blockedUnload = new window.Event('beforeunload', { cancelable: true })
+  window.dispatchEvent(blockedUnload)
+  assert.equal(blockedUnload.defaultPrevented, true)
+
+  allowBeforeUnloadOnce(50)
+  const allowedUnload = new window.Event('beforeunload', { cancelable: true })
+  window.dispatchEvent(allowedUnload)
+  assert.equal(allowedUnload.defaultPrevented, false)
+
+  await new Promise((resolve) => setTimeout(resolve, 70))
+  const rearmedUnload = new window.Event('beforeunload', { cancelable: true })
+  window.dispatchEvent(rearmedUnload)
+  assert.equal(rearmedUnload.defaultPrevented, true)
+
+  await act(async () => {
+    root.render(React.createElement(Probe, { dirty: false, callbackDirty: false }))
+  })
+  assert.equal(document.querySelector('output')?.dataset.dirty, 'false')
+  assert.equal(hasActiveUnsavedChanges(), false)
+
+  await act(async () => {
+    root.unmount()
+  })
   dom.window.close()
 })

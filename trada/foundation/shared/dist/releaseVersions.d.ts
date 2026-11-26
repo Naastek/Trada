@@ -28,6 +28,25 @@ export type ReleaseVersionState = {
     trada: string;
     apps: Record<RuntimeEnabledAppKey, string>;
 };
+export type AppReleaseIdentity = {
+    schemaVersion: 1;
+    source: ReleaseSourceMetadata;
+    trada: {
+        version: string;
+    };
+    app: AppReleaseMetadata & {
+        key: RuntimeEnabledAppKey;
+    };
+};
+export type ReleaseUpdateKind = 'feature' | 'patch';
+export interface AppReleaseUpdate {
+    appKey: RuntimeEnabledAppKey;
+    currentVersion: string;
+    nextVersion: string;
+    updateKind: ReleaseUpdateKind;
+    nextCommit: string;
+    sourceCommit: string;
+}
 export declare function parseReleaseVersion(value: string): ReleaseVersionTuple | null;
 export declare function isReleaseVersion(value: string): boolean;
 export declare function parseReleaseMetadata(value: unknown): ReleaseMetadata;
@@ -41,3 +60,25 @@ export declare function formatTradaReleaseVersionLabel(version?: string): string
 export declare function getAppReleaseVersion(key: string): string;
 export declare function getAppReleaseMetadata(key: string): AppReleaseMetadata;
 export declare function getReleaseVersionState(): ReleaseVersionState;
+/** Parse a single app's public `release-metadata.json` payload safely without throwing. */
+export declare function parseAppReleaseIdentity(value: unknown, expectedAppKey?: RuntimeEnabledAppKey): AppReleaseIdentity | null;
+/** Compare the running app identity against a fetched `release-metadata.json` for the same sub-app. */
+export declare function classifyAppReleaseUpdate(local: {
+    appKey: RuntimeEnabledAppKey;
+    version: string;
+    lastChangedCommit?: string;
+    sourceDirty?: boolean;
+    sourceKind?: ReleaseSourceMetadata['kind'];
+}, remote: AppReleaseIdentity): AppReleaseUpdate | null;
+/** Resolve the uncached `release-metadata.json` URL for the active sub-app across Nginx and standalone deployments. */
+export declare function resolveAppReleaseMetadataUrl(appKey: RuntimeEnabledAppKey, pathname?: string): string;
+export declare function probeAppReleaseUpdate({ appKey, currentVersion, lastChangedCommit, sourceDirty, sourceKind, signal, fetchImpl, pathname, }: {
+    appKey: RuntimeEnabledAppKey;
+    currentVersion: string;
+    lastChangedCommit?: string;
+    sourceDirty?: boolean;
+    sourceKind?: ReleaseSourceMetadata['kind'];
+    signal?: AbortSignal;
+    fetchImpl?: typeof fetch;
+    pathname?: string;
+}): Promise<AppReleaseUpdate | null>;

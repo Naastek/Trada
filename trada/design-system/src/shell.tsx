@@ -1,10 +1,17 @@
 import { useContext, useEffect, useId, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
-import { ArrowLeftRight, ChevronDown, ChevronLeft, ChevronRight, LoaderCircle, LogOut, Menu, X } from 'lucide-react'
-import { formatAppReleaseVersionLabel, RELEASE_METADATA } from '@trada/shared/releaseVersions'
+import { AlertTriangle, ArrowLeftRight, ChevronDown, ChevronLeft, ChevronRight, LoaderCircle, LogOut, Menu, RefreshCw, Sparkles, X } from 'lucide-react'
+import {
+  formatAppReleaseVersionLabel,
+  probeAppReleaseUpdate,
+  RELEASE_METADATA,
+  RELEASE_METADATA_SOURCE_IS_FALLBACK,
+  type AppReleaseUpdate,
+} from '@trada/shared/releaseVersions'
 import { groupAppSwitchOptions, type TradaAppSwitchOption } from './appSwitch'
 import { Button, IconButton } from './controls'
 import { FloatingPopover } from './floating'
 import { PreviewChromeContext } from './previewContext'
+import { allowBeforeUnloadOnce, hasActiveUnsavedChanges, useHasUnsavedChanges } from './sessionGuard'
 import { ThemeSelector, useTheme } from './theme'
 import { ScrollArea } from './scrollArea'
 
@@ -461,19 +468,106 @@ export interface AppShellMobileConfig {
   closeLabel?: string
 }
 
+const RELEASE_UPDATE_INITIAL_DELAY_MS = 5_000
+const RELEASE_UPDATE_POLL_INTERVAL_MS = 5 * 60 * 1000
+const RELEASE_UPDATE_PROBE_COOLDOWN_MS = 60_000
+
 /** App version sits above the switch divider without taking space in the switch area. */
-export function SidebarReleaseVersion({ collapsed = false, version }: {
+export function SidebarReleaseVersion({
+  collapsed = false,
+  version,
+  updateAvailable = null,
+  onOpenUpdate,
+}: {
   collapsed?: boolean
   version: string
   appKey?: TradaAppSwitchOption['key']
+  updateAvailable?: AppReleaseUpdate | null
+  onOpenUpdate?: () => void
 }) {
   if (collapsed || !version.trim()) return null
   const label = formatAppReleaseVersionLabel(version)
   const { source } = RELEASE_METADATA
+  const nextLabel = updateAvailable ? formatAppReleaseVersionLabel(updateAvailable.nextVersion) : ''
   return <span className="sidebar-version" aria-label={`版本 ${label}`}
     title={`${source.commit}，${source.committedAt}${source.dirty ? '，本地开发，尚未发布' : ''}`}>
     {label}{source.dirty ? <span className="sidebar-version__status">开发</span> : null}
+    {updateAvailable && onOpenUpdate ? (
+      <button
+        aria-label={`发现新版本 ${nextLabel}，点击查看更新`}
+        className="sidebar-version__update"
+        title={`发现新版本 ${nextLabel}，点击查看更新`}
+        type="button"
+        onClick={onOpenUpdate}
+      >
+        <span aria-hidden="true" className="sidebar-version__update-dot" />
+        <span>有更新</span>
+      </button>
+    ) : null}
   </span>
+}
+
+function ReleaseUpdateFloatingNotice({
+  update,
+  confirmingDiscard,
+  onRefreshClick,
+  onSnooze,
+  onGoSave,
+  onDiscardAndRefresh,
+}: {
+  update: AppReleaseUpdate
+  confirmingDiscard: boolean
+  onRefreshClick: () => void
+  onSnooze: () => void
+  onGoSave: () => void
+  onDiscardAndRefresh: () => void
+}) {
+  const nextLabel = formatAppReleaseVersionLabel(update.nextVersion)
+  const isFeature = update.updateKind === 'feature'
+
+  return (
+    <aside
+      aria-label={confirmingDiscard ? '确认放弃未保存修改并刷新' : '应用版本更新提示'}
+      aria-live="polite"
+      className={`trada-release-update${confirmingDiscard ? ' trada-release-update--confirming' : ''}`}
+      role="region"
+    >
+      <div className="trada-release-update__header">
+        <span aria-hidden="true" className="trada-release-update__icon">
+          {confirmingDiscard ? <AlertTriangle size={15} /> : isFeature ? <Sparkles size={15} /> : <RefreshCw size={15} />}
+        </span>
+        <div className="trada-release-update__copy">
+          <strong>
+            {confirmingDiscard
+              ? '当前有未保存的修改'
+              : isFeature
+                ? '发现新版本 · 新功能已发布'
+                : '发现新版本 · 问题修复与优化'}
+          </strong>
+          <span>
+            {confirmingDiscard
+              ? '刷新页面将丢失尚未保存的编辑内容，建议先保存后再刷新。'
+              : isFeature
+                ? `当前应用已升级至 ${nextLabel}，刷新页面即可使用新功能。`
+                : `当前应用已更新至 ${nextLabel}，刷新页面即可应用最新修复。`}
+          </span>
+        </div>
+      </div>
+      <div className="trada-release-update__actions">
+        {confirmingDiscard ? (
+          <>
+            <Button onClick={onGoSave}>先去保存</Button>
+            <Button variant="danger" onClick={onDiscardAndRefresh}>放弃修改并刷新</Button>
+          </>
+        ) : (
+          <>
+            <Button onClick={onSnooze}>稍后</Button>
+            <Button variant="primary" onClick={onRefreshClick}>立即刷新</Button>
+          </>
+        )}
+      </div>
+    </aside>
+  )
 }
 
 /**
@@ -514,6 +608,7 @@ export function AppShell({
   collapseLabel,
   expandLabel,
   sidebarLabel,
+  releaseUpdateCheck,
   children,
 }: {
   collapsed: boolean
@@ -541,6 +636,15 @@ export function AppShell({
   /** Hide the desktop brand from assistive tech when collapsed (matches FormDesk's历史行为). */
   brandHiddenWhenCollapsed?: boolean
   sidebarLabel?: string
+  /** Optional release-update probe overrides for tests and controlled environments. */
+  releaseUpdateCheck?: {
+    enabled?: boolean
+    initialDelayMs?: number
+    intervalMs?: number
+    cooldownMs?: number
+    probe?: (signal: AbortSignal) => Promise<AppReleaseUpdate | null>
+    reload?: () => void
+  }
   children: ReactNode
 }) {
   const mobileTitle = mobile.title ?? brand.title
@@ -552,6 +656,170 @@ export function AppShell({
   const lastMobileTriggerRef = useRef('.mobile-menu-toggle')
   const hasAppSwitch = appSwitchOptions.length > 0
   const anyMobileOpen = mobile.menuOpen || (hasAppSwitch && appSwitchOpen)
+  const currentAppKey = appSwitchOptions.find((option) => option.current)?.key
+  const hasUnsavedChanges = useHasUnsavedChanges()
+  const [availableUpdate, setAvailableUpdate] = useState<AppReleaseUpdate | null>(null)
+  const [snoozedUpdateKey, setSnoozedUpdateKey] = useState<string | null>(null)
+  const [forceOpenedUpdateKey, setForceOpenedUpdateKey] = useState<string | null>(null)
+  const [confirmingDiscard, setConfirmingDiscard] = useState(false)
+  const releaseProbeRef = useRef(releaseUpdateCheck?.probe)
+  releaseProbeRef.current = releaseUpdateCheck?.probe
+  const releaseReloadRef = useRef(releaseUpdateCheck?.reload)
+  releaseReloadRef.current = releaseUpdateCheck?.reload
+
+  const autoProbeEnabled = releaseUpdateCheck?.enabled ?? Boolean(currentAppKey && version.trim() && !RELEASE_METADATA_SOURCE_IS_FALLBACK)
+  const initialDelayMs = releaseUpdateCheck?.initialDelayMs ?? RELEASE_UPDATE_INITIAL_DELAY_MS
+  const intervalMs = releaseUpdateCheck?.intervalMs ?? RELEASE_UPDATE_POLL_INTERVAL_MS
+  const cooldownMs = releaseUpdateCheck?.cooldownMs ?? RELEASE_UPDATE_PROBE_COOLDOWN_MS
+
+  useEffect(() => {
+    if (!autoProbeEnabled || !currentAppKey || !version.trim()) return undefined
+
+    let disposed = false
+    let inFlight = false
+    let lastProbeAt = 0
+    let activeController: AbortController | null = null
+
+    const isPageVisible = () => typeof document === 'undefined' || document.visibilityState === 'visible'
+    const isSessionGateOpen = () => typeof document !== 'undefined' && Boolean(document.querySelector('.session-expired-backdrop:not([aria-hidden="true"])'))
+
+    const runProbe = async (force = false) => {
+      if (disposed || inFlight || isSessionGateOpen()) return
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return
+      const now = Date.now()
+      if (!force && lastProbeAt > 0 && now - lastProbeAt < cooldownMs) return
+
+      inFlight = true
+      lastProbeAt = now
+      const controller = new AbortController()
+      activeController = controller
+      try {
+        const nextUpdate = releaseProbeRef.current
+          ? await releaseProbeRef.current(controller.signal)
+          : await probeAppReleaseUpdate({
+              appKey: currentAppKey,
+              currentVersion: version,
+              signal: controller.signal,
+            })
+        if (disposed || controller.signal.aborted || !nextUpdate) return
+        let changed = false
+        setAvailableUpdate((previous) => {
+          const nextKey = `${nextUpdate.nextVersion}:${nextUpdate.nextCommit}`
+          const prevKey = previous ? `${previous.nextVersion}:${previous.nextCommit}` : null
+          if (prevKey === nextKey) return previous
+          changed = true
+          return nextUpdate
+        })
+        if (changed) setConfirmingDiscard(false)
+      } finally {
+        inFlight = false
+        if (activeController === controller) activeController = null
+      }
+    }
+
+    const handleVisibility = () => {
+      if (isPageVisible()) void runProbe(false)
+    }
+
+    const handleNavigationInteraction = () => {
+      void runProbe(false)
+    }
+
+    const handleNavClick = (event: MouseEvent) => {
+      if (event.target instanceof Element && event.target.closest('.sidebar-navigation .nav-item, .mobile-menu .nav-item')) {
+        void runProbe(false)
+      }
+    }
+
+    const handlePreloadError = (event: Event) => {
+      event.preventDefault()
+      void runProbe(true)
+    }
+
+    const handleOnline = () => {
+      void runProbe(false)
+    }
+
+    const initialTimer = window.setTimeout(() => {
+      if (isPageVisible()) void runProbe(true)
+    }, initialDelayMs)
+
+    const pollTimer = window.setInterval(() => {
+      if (isPageVisible()) void runProbe(false)
+    }, intervalMs)
+
+    document.addEventListener('visibilitychange', handleVisibility)
+    document.addEventListener('click', handleNavClick, true)
+    window.addEventListener('focus', handleVisibility)
+    window.addEventListener('popstate', handleNavigationInteraction)
+    window.addEventListener('hashchange', handleNavigationInteraction)
+    window.addEventListener('vite:preloadError', handlePreloadError)
+    window.addEventListener('online', handleOnline)
+
+    return () => {
+      disposed = true
+      activeController?.abort()
+      window.clearTimeout(initialTimer)
+      window.clearInterval(pollTimer)
+      document.removeEventListener('visibilitychange', handleVisibility)
+      document.removeEventListener('click', handleNavClick, true)
+      window.removeEventListener('focus', handleVisibility)
+      window.removeEventListener('popstate', handleNavigationInteraction)
+      window.removeEventListener('hashchange', handleNavigationInteraction)
+      window.removeEventListener('vite:preloadError', handlePreloadError)
+      window.removeEventListener('online', handleOnline)
+    }
+  }, [autoProbeEnabled, currentAppKey, version, initialDelayMs, intervalMs, cooldownMs])
+
+  const updateKey = availableUpdate ? `${availableUpdate.nextVersion}:${availableUpdate.nextCommit}` : null
+  const isSnoozed = Boolean(updateKey && snoozedUpdateKey === updateKey)
+  const isForceOpened = Boolean(updateKey && forceOpenedUpdateKey === updateKey)
+  const sessionGateOpen = typeof document !== 'undefined' && Boolean(document.querySelector('.session-expired-backdrop:not([aria-hidden="true"])'))
+  const floatingUpdateOpen = Boolean(availableUpdate && !sessionGateOpen && (isForceOpened || (!isSnoozed && !hasUnsavedChanges)))
+  const showUpdateIndicator = Boolean(availableUpdate && !floatingUpdateOpen)
+
+  function openUpdateNotice() {
+    if (!updateKey) return
+    setConfirmingDiscard(false)
+    setForceOpenedUpdateKey(updateKey)
+  }
+
+  function performPageReload() {
+    if (releaseReloadRef.current) {
+      releaseReloadRef.current()
+      return
+    }
+    if (typeof window !== 'undefined' && window.navigator?.onLine !== false) {
+      window.location.reload()
+    }
+  }
+
+  function handleRefreshClick() {
+    if (hasActiveUnsavedChanges()) {
+      if (updateKey) setForceOpenedUpdateKey(updateKey)
+      setConfirmingDiscard(true)
+      return
+    }
+    performPageReload()
+  }
+
+  function handleSnoozeUpdate() {
+    if (!updateKey) return
+    setConfirmingDiscard(false)
+    setForceOpenedUpdateKey(null)
+    setSnoozedUpdateKey(updateKey)
+  }
+
+  function handleGoSave() {
+    setConfirmingDiscard(false)
+    setForceOpenedUpdateKey(null)
+  }
+
+  function handleDiscardAndRefresh() {
+    allowBeforeUnloadOnce()
+    setConfirmingDiscard(false)
+    performPageReload()
+  }
 
   useEffect(() => {
     if (!collapsed) {
@@ -617,6 +885,18 @@ export function AppShell({
           {mobileSubtitle != null ? <span>{mobileSubtitle}</span> : null}
         </div>
         <div className="mobile-header__actions">
+          {showUpdateIndicator && availableUpdate ? (
+            <button
+              aria-label={`发现新版本 ${formatAppReleaseVersionLabel(availableUpdate.nextVersion)}，点击查看更新`}
+              className="icon-button icon-button--light mobile-update-toggle"
+              title={`发现新版本 ${formatAppReleaseVersionLabel(availableUpdate.nextVersion)}，点击查看更新`}
+              type="button"
+              onClick={openUpdateNotice}
+            >
+              <RefreshCw aria-hidden="true" size={16} />
+              <span aria-hidden="true" className="mobile-update-toggle__dot" />
+            </button>
+          ) : null}
           {hasAppSwitch ? (
             <IconButton
               aria-expanded={appSwitchOpen}
@@ -722,7 +1002,19 @@ export function AppShell({
           </FloatingPopover>
         ) : null}
         <div className="sidebar-switch-cluster">
-          {collapsed ? null : <SidebarReleaseVersion version={version} appKey={appSwitchOptions.find((option) => option.current)?.key} />}
+          {collapsed ? null : <SidebarReleaseVersion version={version} appKey={currentAppKey} updateAvailable={showUpdateIndicator ? availableUpdate : null} onOpenUpdate={openUpdateNotice} />}
+          {collapsed && showUpdateIndicator && availableUpdate ? (
+            <button
+              aria-label={`发现新版本 ${formatAppReleaseVersionLabel(availableUpdate.nextVersion)}，点击查看更新`}
+              className="sidebar-version-update-badge"
+              title={`发现新版本 ${formatAppReleaseVersionLabel(availableUpdate.nextVersion)}，点击查看更新`}
+              type="button"
+              onClick={openUpdateNotice}
+            >
+              <span aria-hidden="true" className="sidebar-version__update-dot" />
+              <RefreshCw aria-hidden="true" size={12} />
+            </button>
+          ) : null}
           <AppSwitchMenu options={appSwitchOptions} collapsed={collapsed} />
         </div>
         <div className="sidebar-end">
@@ -731,6 +1023,16 @@ export function AppShell({
       </ScrollArea>
       <ScrollArea as="main" className={mainClassName} viewportClassName="app-shell__main-viewport"><MobileConnectionStatus />{previewChrome?.banner}{statusBanner}{children}</ScrollArea>
       {overlay}
+      {floatingUpdateOpen && availableUpdate ? (
+        <ReleaseUpdateFloatingNotice
+          update={availableUpdate}
+          confirmingDiscard={confirmingDiscard}
+          onRefreshClick={handleRefreshClick}
+          onSnooze={handleSnoozeUpdate}
+          onGoSave={handleGoSave}
+          onDiscardAndRefresh={handleDiscardAndRefresh}
+        />
+      ) : null}
     </div>
   )
 }

@@ -13,7 +13,14 @@ import {
   resolveReleaseMetadata,
   serializeReleaseMetadata,
 } from '../../../tooling/scripts/release/resolve-release-metadata.mjs'
-import { compareReleaseVersions, parseReleaseMetadata } from '../src/releaseVersions.ts'
+import {
+  classifyAppReleaseUpdate,
+  compareReleaseVersions,
+  parseAppReleaseIdentity,
+  parseReleaseMetadata,
+  probeAppReleaseUpdate,
+  resolveAppReleaseMetadataUrl,
+} from '../src/releaseVersions.ts'
 import { RUNTIME_ENABLED_APPS } from '../src/appManifest.ts'
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..')
@@ -169,4 +176,102 @@ it('classifies commit bump levels, bumps versions, and matches repo shared polic
 it('compares semantic version identities numerically', () => {
   expect(compareReleaseVersions('1.2.9', '1.2.10')).toBe(-1)
   expect(compareReleaseVersions('2.0.0', '1.9.9')).toBe(1)
+})
+
+it('parses public app release identity, ignores mismatched apps or invalid payloads, and classifies feature vs patch updates', () => {
+  const commitA = 'a'.repeat(40)
+  const commitB = 'b'.repeat(40)
+  const remoteIdentity = parseAppReleaseIdentity({
+    schemaVersion: 1,
+    source: {
+      kind: 'git',
+      commit: commitB,
+      shortCommit: commitB.slice(0, 8),
+      committedAt: '2026-11-26T10:00:00Z',
+      dirty: false,
+      workingTreeHash: null,
+    },
+    trada: { version: '1.50.0' },
+    app: {
+      key: 'stoka',
+      version: '1.3.0',
+      lastChangedCommit: commitB,
+      lastChangedAt: '2026-11-26T10:00:00Z',
+    },
+  }, 'stoka')
+
+  expect(remoteIdentity).not.toBeNull()
+  expect(parseAppReleaseIdentity({ ...remoteIdentity, app: { ...remoteIdentity!.app, key: 'expenses' } }, 'stoka')).toBeNull()
+  expect(parseAppReleaseIdentity('<html>fallback</html>', 'stoka')).toBeNull()
+
+  expect(classifyAppReleaseUpdate(
+    { appKey: 'stoka', version: '1.2.4', lastChangedCommit: commitA, sourceDirty: false, sourceKind: 'git' },
+    remoteIdentity!,
+  )).toEqual({
+    appKey: 'stoka',
+    currentVersion: '1.2.4',
+    nextVersion: '1.3.0',
+    updateKind: 'feature',
+    nextCommit: commitB,
+    sourceCommit: commitB,
+  })
+
+  const patchRemote = parseAppReleaseIdentity({
+    ...remoteIdentity!,
+    app: { ...remoteIdentity!.app, version: '1.2.5' },
+  }, 'stoka')!
+  expect(classifyAppReleaseUpdate(
+    { appKey: 'stoka', version: '1.2.4', lastChangedCommit: commitA, sourceDirty: false, sourceKind: 'git' },
+    patchRemote,
+  )?.updateKind).toBe('patch')
+
+  // Unchanged app version & unchanged lastChangedCommit must not trigger when only another app changed source.commit.
+  const unchangedApp = parseAppReleaseIdentity({
+    ...remoteIdentity!,
+    app: { ...remoteIdentity!.app, version: '1.2.4', lastChangedCommit: commitA },
+  }, 'stoka')!
+  expect(classifyAppReleaseUpdate(
+    { appKey: 'stoka', version: '1.2.4', lastChangedCommit: commitA, sourceDirty: false, sourceKind: 'git' },
+    unchangedApp,
+  )).toBeNull()
+})
+
+it('resolves release-metadata.json URL across /trada/<app>/ and standalone origins and probes safely', async () => {
+  expect(resolveAppReleaseMetadataUrl('stoka', '/trada/stoka/')).toBe('/trada/stoka/release-metadata.json')
+  expect(resolveAppReleaseMetadataUrl('passauth', '/trada/account-center')).toBe('/trada/passauth/release-metadata.json')
+  expect(resolveAppReleaseMetadataUrl('stoka', '/workbench/deep-link')).toBe('/release-metadata.json')
+
+  const commitA = 'a'.repeat(40)
+  const commitB = 'b'.repeat(40)
+  const calls: Array<{ input: RequestInfo | URL; init?: RequestInit }> = []
+  const update = await probeAppReleaseUpdate({
+    appKey: 'folio',
+    currentVersion: '1.1.0',
+    lastChangedCommit: commitA,
+    sourceDirty: false,
+    sourceKind: 'git',
+    pathname: '/trada/folio/',
+    fetchImpl: async (input, init) => {
+      calls.push({ input, init })
+      return new Response(JSON.stringify({
+        schemaVersion: 1,
+        source: { kind: 'git', commit: commitB, shortCommit: commitB.slice(0, 8), committedAt: '2026-11-26T10:00:00Z', dirty: false, workingTreeHash: null },
+        trada: { version: '1.50.0' },
+        app: { key: 'folio', version: '1.1.1', lastChangedCommit: commitB, lastChangedAt: '2026-11-26T10:00:00Z' },
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    },
+  })
+
+  expect(calls[0]?.input).toBe('/trada/folio/release-metadata.json')
+  expect(calls[0]?.init?.cache).toBe('no-store')
+  expect(update?.updateKind).toBe('patch')
+  expect(update?.nextVersion).toBe('1.1.1')
+
+  const nonJson = await probeAppReleaseUpdate({
+    appKey: 'folio',
+    currentVersion: '1.1.0',
+    pathname: '/trada/folio/',
+    fetchImpl: async () => new Response('<!doctype html>', { status: 200 }),
+  })
+  expect(nonJson).toBeNull()
 })

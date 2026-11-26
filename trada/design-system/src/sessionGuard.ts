@@ -269,6 +269,124 @@ export interface UnsavedChangesGuardOptions {
   onBeforePageRefresh?: (event: Event) => void
 }
 
+type UnsavedGuardEntry = {
+  isDirty: () => boolean
+}
+
+type UnsavedRegistry = {
+  entries: Set<UnsavedGuardEntry>
+  listeners: Set<() => void>
+  lastDirty: boolean
+  bypassActive: boolean
+  bypassTimer: number | null
+}
+
+const UNSAVED_REGISTRY_SYMBOL = Symbol.for('trada.sessionGuard.unsavedRegistry')
+let fallbackUnsavedRegistry: UnsavedRegistry | null = null
+
+function createUnsavedRegistry(): UnsavedRegistry {
+  return {
+    entries: new Set(),
+    listeners: new Set(),
+    lastDirty: false,
+    bypassActive: false,
+    bypassTimer: null,
+  }
+}
+
+function getUnsavedRegistry(): UnsavedRegistry {
+  if (typeof window === 'undefined') {
+    if (!fallbackUnsavedRegistry) fallbackUnsavedRegistry = createUnsavedRegistry()
+    return fallbackUnsavedRegistry
+  }
+  const host = window as Window & { [UNSAVED_REGISTRY_SYMBOL]?: UnsavedRegistry }
+  if (!host[UNSAVED_REGISTRY_SYMBOL]) {
+    host[UNSAVED_REGISTRY_SYMBOL] = createUnsavedRegistry()
+  }
+  return host[UNSAVED_REGISTRY_SYMBOL]
+}
+
+function evaluateUnsavedRegistry(registry: UnsavedRegistry): boolean {
+  for (const entry of registry.entries) {
+    if (entry.isDirty()) return true
+  }
+  return false
+}
+
+function syncUnsavedRegistry(registry: UnsavedRegistry): boolean {
+  const dirty = evaluateUnsavedRegistry(registry)
+  if (dirty !== registry.lastDirty) {
+    registry.lastDirty = dirty
+    for (const listener of [...registry.listeners]) {
+      listener()
+    }
+  }
+  return dirty
+}
+
+/** Returns whether any active `useUnsavedChangesGuard` on the current window currently reports unsaved edits. */
+export function hasActiveUnsavedChanges(): boolean {
+  return syncUnsavedRegistry(getUnsavedRegistry())
+}
+
+/**
+ * Temporarily allows the next reload to proceed without triggering `useUnsavedChangesGuard`'s
+ * `beforeunload` prompt (used after explicit in-app confirmation).
+ */
+export function allowBeforeUnloadOnce(durationMs = 2000): void {
+  const registry = getUnsavedRegistry()
+  registry.bypassActive = true
+  if (typeof window === 'undefined') return
+  if (registry.bypassTimer !== null) {
+    window.clearTimeout(registry.bypassTimer)
+  }
+  const clearBypass = () => {
+    registry.bypassActive = false
+    if (registry.bypassTimer !== null) {
+      window.clearTimeout(registry.bypassTimer)
+      registry.bypassTimer = null
+    }
+    window.removeEventListener('pageshow', clearBypass)
+  }
+  window.addEventListener('pageshow', clearBypass, { once: true })
+  registry.bypassTimer = window.setTimeout(clearBypass, durationMs)
+}
+
+/** Subscribes to live unsaved-change state across all `useUnsavedChangesGuard` registrations on the current window. */
+export function useHasUnsavedChanges(): boolean {
+  const [dirty, setDirty] = useState(() => hasActiveUnsavedChanges())
+
+  useEffect(() => {
+    const registry = getUnsavedRegistry()
+    const sync = () => setDirty(syncUnsavedRegistry(registry))
+    registry.listeners.add(sync)
+    sync()
+
+    let scheduledSync: number | null = null
+    const scheduleSync = () => {
+      if (scheduledSync !== null) return
+      scheduledSync = window.setTimeout(() => {
+        scheduledSync = null
+        sync()
+      }, 0)
+    }
+
+    window.addEventListener('input', scheduleSync, true)
+    window.addEventListener('change', scheduleSync, true)
+    window.addEventListener('pointerup', scheduleSync, true)
+
+    return () => {
+      registry.listeners.delete(sync)
+      if (scheduledSync !== null) window.clearTimeout(scheduledSync)
+      window.removeEventListener('input', scheduleSync, true)
+      window.removeEventListener('change', scheduleSync, true)
+      window.removeEventListener('pointerup', scheduleSync, true)
+    }
+  }, [])
+
+  return dirty
+}
+
 /**
  * Protects unsaved drafts against both browser unload (`beforeunload`)
  * and mobile pull-to-refresh (`trada:before-page-refresh`).
@@ -283,29 +401,47 @@ export function useUnsavedChangesGuard(
   optionsRef.current = options
   const active = typeof dirty === 'function' ? true : dirty
 
+  const entryRef = useRef<UnsavedGuardEntry | null>(null)
+  if (!entryRef.current) {
+    entryRef.current = {
+      isDirty: () => Boolean(typeof dirtyRef.current === 'function' ? dirtyRef.current() : dirtyRef.current),
+    }
+  }
+
   useEffect(() => {
     if (!active) return undefined
 
-    const isDirty = () => (typeof dirtyRef.current === 'function' ? dirtyRef.current() : dirtyRef.current)
+    const registry = getUnsavedRegistry()
+    const entry = entryRef.current!
+    const isDirty = () => entry.isDirty()
 
     const handleBeforeUnload = (event: BeforeUnloadEvent) => {
-      if (!isDirty()) return
+      if (registry.bypassActive || !isDirty()) return
       event.preventDefault()
       event.returnValue = optionsRef.current.returnValue ?? ''
       optionsRef.current.onBeforeUnload?.(event)
     }
 
     const handleBeforePageRefresh = (event: Event) => {
-      if (!isDirty()) return
+      if (registry.bypassActive || !isDirty()) return
       event.preventDefault()
       optionsRef.current.onBeforePageRefresh?.(event)
     }
 
+    registry.entries.add(entry)
+    syncUnsavedRegistry(registry)
     window.addEventListener('beforeunload', handleBeforeUnload)
     window.addEventListener('trada:before-page-refresh', handleBeforePageRefresh)
     return () => {
+      registry.entries.delete(entry)
+      syncUnsavedRegistry(registry)
       window.removeEventListener('beforeunload', handleBeforeUnload)
       window.removeEventListener('trada:before-page-refresh', handleBeforePageRefresh)
     }
   }, [active])
+
+  useEffect(() => {
+    if (!active) return
+    syncUnsavedRegistry(getUnsavedRegistry())
+  })
 }
