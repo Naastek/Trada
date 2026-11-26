@@ -1,6 +1,6 @@
 import { feishuIntegrationHref } from '../../../../../integrations/feishuIdentity/navigation'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { DatabaseBackup, RotateCcw, Save, SlidersHorizontal, Upload, UserRound } from 'lucide-react'
+import { DatabaseBackup, ListChecks, RotateCcw, Save, SlidersHorizontal, Upload } from 'lucide-react'
 import { AppData, BackupRow, User } from '../../types'
 import { EmptyState, ErrorState, LoadingState, PermissionGate } from '@trada/ui/states'
 import { fetchBackups, patchJson, requestErrorMessage, requestJson } from '../../api/client'
@@ -10,7 +10,8 @@ import { Button, DataTable, FileInput, Message, Panel, Stack, TableActions, Text
 import { Badge } from '../../components/Badge'
 import { readSettingsSection, replaceSettingsSection, type StokaSettingsSection } from '../../settingsQuery'
 import { WorkspaceTabsPage } from '@trada/ui/workspaceTabs'
-import { CustomerWorkspacePreferences, type CustomerWorkspacePreferenceResponse } from './CustomerWorkspacePreferences'
+import { type CustomerWorkspacePreferenceResponse } from './CustomerWorkspacePreferences'
+import { PlanningScopeSettings } from './PlanningScopeSettings'
 import './systemSettings.css'
 
 const PARAMETER_CATEGORY_META: Record<string, { title: string; hint: string }> = {
@@ -76,28 +77,32 @@ function parseParameterInputValue(key: string, rawValue: string): ParsedParamete
 export function SystemSettingsPage({
   data,
   reload,
-  user,
-  onUserPreferencesChange,
+  canManagePlanningProducts = false,
+  canManagePlanningCustomers = false,
   canManageBackups,
   canManageParameters,
+  onOpenCustomerSupplyProducts,
   onRestoreCompleted,
   integrationEmbed = false,
 }: {
   integrationEmbed?: boolean
   data: AppData
   reload: () => Promise<void>
-  user: User
-  onUserPreferencesChange: (preferences: UserPreferenceResponse) => void
+  user?: User
+  onUserPreferencesChange?: (preferences: UserPreferenceResponse) => void
+  canManagePlanningProducts?: boolean
+  canManagePlanningCustomers?: boolean
   canManageBackups: boolean
   canManageParameters: boolean
+  onOpenCustomerSupplyProducts?: (customerId: string) => void
   onRestoreCompleted: () => Promise<void>
 }) {
   const [navigation, setNavigation] = useState(() => {
-    const initial = readSettingsSection() ?? 'preferences'
+    const initial = readSettingsSection() ?? 'planning'
     return { requested: initial, visited: [initial] as StokaSettingsSection[] }
   })
   const sections = [
-    { id: 'preferences', label: '个人偏好', icon: UserRound, allowed: true },
+    { id: 'planning', label: '计划配置', icon: ListChecks, allowed: true },
     { id: 'parameters', label: '业务规则', icon: SlidersHorizontal, allowed: canManageParameters },
     { id: 'backups', label: '备份与恢复', icon: DatabaseBackup, allowed: canManageBackups },
   ] as const
@@ -106,7 +111,7 @@ export function SystemSettingsPage({
 
   const selectSection = useCallback((section: StokaSettingsSection) => {
     const next = (section === 'backups' && !canManageBackups) || (section === 'parameters' && !canManageParameters)
-      ? 'preferences' : section
+      ? 'planning' : section
     replaceSettingsSection(next)
     setNavigation((current) => ({
       requested: next,
@@ -115,7 +120,7 @@ export function SystemSettingsPage({
   }, [canManageBackups, canManageParameters])
 
   useEffect(() => {
-    const onPopState = () => selectSection(readSettingsSection() ?? 'preferences')
+    const onPopState = () => selectSection(readSettingsSection() ?? 'planning')
     window.addEventListener('popstate', onPopState)
     return () => window.removeEventListener('popstate', onPopState)
   }, [selectSection])
@@ -141,20 +146,22 @@ export function SystemSettingsPage({
 
   return (
     <WorkspaceTabsPage
-      title="系统设置"
+      title="Stoka 设置"
       label="设置分类"
       value={active.id}
       onChange={selectSection}
       options={available.map(({ id, label, icon: Icon }) => ({ value: id, label, icon: <Icon size={16} aria-hidden="true" /> }))}
     >
           {active.id === 'backups' ? <p className="stoka-settings-scope">恢复会覆盖当前数据，请先备份。</p> : null}
-          {shouldRender('preferences') ? (
-            <div id="stoka-settings-content-preferences" hidden={active.id !== 'preferences'} data-settings-section="preferences">
-              <div className="stoka-settings-preferences">
-                <div className="settings-section settings-section--customer">
-                  <CustomerWorkspacePreferences data={data} user={user} onUserPreferencesChange={onUserPreferencesChange} />
-                </div>
-              </div>
+          {shouldRender('planning') ? (
+            <div id="stoka-settings-content-planning" hidden={active.id !== 'planning'} data-settings-section="planning">
+              <PlanningScopeSettings
+                data={data}
+                reload={reload}
+                canManagePlanningProducts={canManagePlanningProducts}
+                canManagePlanningCustomers={canManagePlanningCustomers}
+                onOpenCustomerSupplyProducts={onOpenCustomerSupplyProducts}
+              />
             </div>
           ) : null}
           <PermissionGate allowed={canManageParameters}>

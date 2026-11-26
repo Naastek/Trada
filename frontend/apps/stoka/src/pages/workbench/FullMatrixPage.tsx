@@ -25,6 +25,7 @@ import {
   displayDateRange,
   formatWarehouseName,
   n,
+  planningCustomers,
   planningProducts,
   todayLocalDate,
   ton,
@@ -52,10 +53,11 @@ export function FullMatrixPage({
   onOpenShortage?: (context: FullMatrixContext) => void
   onOpenTrend?: (context: FullMatrixContext) => void
 }) {
+  const visibleCustomers = useMemo(() => planningCustomers(data), [data])
   const [initialInspectionContext] = useState(() => matrixCompatibleInspectionContext(readInspectionContext(window.location.search, {
     productIds: data.products.map((product) => product.id),
     warehouseIds: data.warehouses.map((warehouse) => warehouse.id),
-    customerIds: data.customers.map((customer) => customer.id),
+    customerIds: visibleCustomers.map((customer) => customer.id),
   })))
   const [initialAlertWindow] = useState(readMatrixAlertWindow)
   const [from, setFrom] = useState(() => initialAlertWindow?.from ?? initialInspectionContext.context.from ?? todayLocalDate())
@@ -87,10 +89,10 @@ export function FullMatrixPage({
   const calculationVersionRef = useRef<string | null>(null)
   const didWriteSharedInspectionContextRef = useRef(false)
   const [customerIds, setCustomerIds] = useState(() => {
-    const explicitCustomerIds = validUrlCustomerIds(data.customers)
+    const explicitCustomerIds = validUrlCustomerIds(visibleCustomers)
     if (explicitCustomerIds.length) return explicitCustomerIds
     if (initialInspectionContext.context.customerIds !== undefined) return initialInspectionContext.context.customerIds
-    return defaultMatrixCustomerIds(data.customers, user)
+    return defaultMatrixCustomerIds(visibleCustomers, user)
   })
   useEffect(() => {
     const readAlertFromUrl = () => {

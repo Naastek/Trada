@@ -190,8 +190,8 @@ describe('App account management', () => {
     })
     expect(screen.getByRole('button', { name: '计划口径：日线性' })).toHaveAttribute('aria-expanded', 'false')
 
-    await userEvent.click(screen.getByRole('button', { name: '系统设置' }))
-    expect(await screen.findByRole('heading', { name: '系统设置' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '偏好设置' }))
+    expect(await screen.findByRole('heading', { name: '偏好设置' })).toBeInTheDocument()
     await userEvent.click(screen.getByRole('combobox', { name: '默认计划口径' }))
     await userEvent.click(screen.getByRole('option', { name: '周线性' }))
     await userEvent.click(screen.getByRole('button', { name: '保存默认口径' }))

@@ -97,28 +97,27 @@ describe('SystemSettingsPage', () => {
     vi.unstubAllGlobals()
   })
 
-  it('shows one category at a time and preserves the URL and unsaved preference inputs', async () => {
+  it('shows one category at a time and preserves the URL and unsaved planning inputs', async () => {
     const actor = userEvent.setup()
     renderSettings()
     const nav = screen.getByRole('tablist', { name: '设置分类' })
     expect(within(nav).getAllByRole('tab').map((button) => button.textContent)).toEqual([
-      '个人偏好', '业务规则', '备份与恢复',
+      '计划配置', '业务规则', '备份与恢复',
     ])
-    expect(screen.getByRole('heading', { name: '我的客户工作区' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '参与计划产品' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '参与计划客户' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '界面偏好' })).not.toBeInTheDocument()
     expect(screen.queryByRole('switch', { name: '收起左侧导航' })).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '备份管理' })).not.toBeInTheDocument()
-    expect(fetch).toHaveBeenCalledWith('/api/user-preferences/customer-directory', expect.anything())
-    await actor.click(screen.getByRole('checkbox', { name: '我负责的客户：塔斯汀' }))
-    window.history.replaceState(null, '', '?view=settings&section=preferences&keep=yes#anchor')
+    window.history.replaceState(null, '', '?view=settings&section=planning&keep=yes#anchor')
     await actor.click(within(nav).getByRole('tab', { name: '业务规则' }))
     expect(screen.getByRole('heading', { name: '业务参数' })).toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: '我的客户工作区' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '参与计划产品' })).not.toBeInTheDocument()
     expect(window.location.search).toContain('section=parameters')
     expect(window.location.search).toContain('keep=yes')
     expect(window.location.hash).toBe('#anchor')
-    await actor.click(within(nav).getByRole('tab', { name: '个人偏好' }))
-    expect(screen.getByRole('checkbox', { name: '我负责的客户：塔斯汀' })).toBeChecked()
+    await actor.click(within(nav).getByRole('tab', { name: '计划配置' }))
+    expect(screen.getByRole('heading', { name: '参与计划产品' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '业务参数' })).not.toBeInTheDocument()
   })
 
@@ -128,7 +127,7 @@ describe('SystemSettingsPage', () => {
     view.unmount()
     renderSettings()
     expect(screen.getByRole('tab', { name: labels[section] })).toHaveAttribute('aria-selected', 'true')
-    expect(screen.queryByRole('heading', { name: '我的客户工作区' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '参与计划产品' })).not.toBeInTheDocument()
   })
 
   it('restores categories on browser navigation', async () => {
@@ -143,11 +142,10 @@ describe('SystemSettingsPage', () => {
 
   it.each(['unknown', 'backups', 'parameters', 'admin'])('falls back from inaccessible or invalid section %s', (section) => {
     renderSettings({ section, canManageBackups: false, canManageParameters: false })
-    expect(screen.getByRole('heading', { name: '我的客户工作区' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '参与计划产品' })).toBeInTheDocument()
     expect(screen.queryByRole('tab', { name: '业务规则' })).not.toBeInTheDocument()
     expect(screen.queryByRole('tab', { name: '备份与恢复' })).not.toBeInTheDocument()
-    expect(window.location.search).toContain('section=preferences')
-    expect(fetch).toHaveBeenCalledWith('/api/user-preferences/customer-directory', expect.anything())
+    expect(window.location.search).toContain('section=planning')
   })
 
   it('normalizes invalid history entries even while the fallback tab is already selected', async () => {
@@ -157,8 +155,8 @@ describe('SystemSettingsPage', () => {
         window.history.replaceState(null, '', `?view=settings&section=${section}&keep=yes#anchor`)
         window.dispatchEvent(new PopStateEvent('popstate'))
       })
-      expect(screen.getByRole('tab', { name: '个人偏好' })).toHaveAttribute('aria-selected', 'true')
-      expect(window.location.search).toBe('?view=settings&section=preferences&keep=yes')
+      expect(screen.getByRole('tab', { name: '计划配置' })).toHaveAttribute('aria-selected', 'true')
+      expect(window.location.search).toBe('?view=settings&section=planning&keep=yes')
       expect(window.location.hash).toBe('#anchor')
     }
   })
@@ -182,7 +180,7 @@ describe('SystemSettingsPage', () => {
     await actor.click(await screen.findByRole('button', { name: '恢复' }))
     expect(await screen.findByRole('dialog', { name: '确认恢复备份' })).toBeVisible()
     await act(async () => {
-      window.history.replaceState(null, '', '?view=settings&section=preferences')
+      window.history.replaceState(null, '', '?view=settings&section=planning')
       window.dispatchEvent(new PopStateEvent('popstate'))
     })
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
@@ -202,7 +200,7 @@ describe('SystemSettingsPage', () => {
     const dialog = await screen.findByRole('dialog', { name: '确认恢复备份' })
     await actor.type(within(dialog).getByRole('textbox'), '确认恢复')
     await actor.click(within(dialog).getByRole('button', { name: '恢复备份' }))
-    await actor.click(screen.getByRole('tab', { name: '个人偏好' }))
+    await actor.click(screen.getByRole('tab', { name: '计划配置' }))
     await act(async () => { complete(new Response(JSON.stringify({ ok: true }), { status: 200 })) })
     await waitFor(() => expect(onRestoreCompleted).toHaveBeenCalledTimes(1))
   })

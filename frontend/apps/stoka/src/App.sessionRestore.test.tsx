@@ -379,7 +379,7 @@ describe('App account management', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '系统设置' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Stoka 设置' })).toBeInTheDocument()
     await userEvent.click(await screen.findByRole('tab', { name: '备份与恢复' }))
     await user.click(await screen.findByRole('button', { name: '恢复' }))
 
@@ -457,7 +457,7 @@ describe('App account management', () => {
     })
 
     render(<App />)
-    expect(await screen.findByRole('heading', { name: '系统设置' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Stoka 设置' })).toBeInTheDocument()
     await userEvent.click(await screen.findByRole('tab', { name: '备份与恢复' }))
     const detachedWriteButton = screen.getByRole('button', { name: '立即备份' })
     await user.click(await screen.findByRole('button', { name: '恢复' }))
@@ -514,7 +514,7 @@ describe('App account management', () => {
     })
 
     render(<App />)
-    expect(await screen.findByRole('heading', { name: '系统设置' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Stoka 设置' })).toBeInTheDocument()
     await userEvent.click(await screen.findByRole('tab', { name: '备份与恢复' }))
     expect(window.localStorage.getItem('stoka:restore-relogin-required:USER-ADMIN')).toBeNull()
 
@@ -605,7 +605,7 @@ describe('App account management', () => {
     })
 
     const view = render(<App />)
-    expect(await screen.findByRole('heading', { name: '系统设置' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Stoka 设置' })).toBeInTheDocument()
     await userEvent.click(await screen.findByRole('tab', { name: '备份与恢复' }))
     await user.click(await screen.findByRole('button', { name: '恢复' }))
     const dialog = await screen.findByRole('dialog', { name: '确认恢复备份' })
@@ -664,7 +664,7 @@ describe('App account management', () => {
     })
 
     render(<App />)
-    expect(await screen.findByRole('heading', { name: '系统设置' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Stoka 设置' })).toBeInTheDocument()
     await userEvent.click(await screen.findByRole('tab', { name: '备份与恢复' }))
     await user.click(await screen.findByRole('button', { name: '恢复' }))
     const dialog = await screen.findByRole('dialog', { name: '确认恢复备份' })

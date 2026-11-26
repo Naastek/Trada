@@ -2,7 +2,7 @@ import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { emptyData, type AppData, type User } from '../../types'
-import { SystemSettingsPage } from './SystemSettingsPage'
+import { PreferencesPage } from './PreferencesPage'
 
 const data: AppData = {
   ...emptyData,
@@ -31,14 +31,10 @@ const directoryRows = [
 
 function renderSettings(user: User = self, onUserPreferencesChange = vi.fn()) {
   return render(
-    <SystemSettingsPage
+    <PreferencesPage
       data={data}
-      reload={vi.fn(async () => undefined)}
       user={user}
       onUserPreferencesChange={onUserPreferencesChange}
-      canManageBackups={false}
-      canManageParameters={false}
-      onRestoreCompleted={vi.fn(async () => undefined)}
     />,
   )
 }
@@ -49,7 +45,7 @@ function response(body: unknown, status = 200) {
 
 describe('Customer workspace preferences', () => {
   beforeEach(() => {
-    window.history.replaceState(null, '', '?view=settings&section=preferences')
+    window.history.replaceState(null, '', '?view=preferences')
   })
 
   afterEach(() => {
@@ -196,14 +192,10 @@ describe('Customer workspace preferences', () => {
     expect(screen.getByText(/1 个客户当前不在可选范围内/)).toBeInTheDocument()
 
     view.rerender(
-      <SystemSettingsPage
+      <PreferencesPage
         data={data}
-        reload={vi.fn(async () => undefined)}
         user={{ ...self, responsibleCustomerIds: ['CUST-001'], defaultAllCustomers: true, defaultCustomerIds: [] }}
         onUserPreferencesChange={vi.fn()}
-        canManageBackups={false}
-        canManageParameters={false}
-        onRestoreCompleted={vi.fn(async () => undefined)}
       />,
     )
     expect(screen.getByRole('checkbox', { name: '我负责的客户：塔斯汀' })).toBeChecked()
@@ -217,18 +209,33 @@ describe('Customer workspace preferences', () => {
     const view = renderSettings()
     await actor.click(screen.getByRole('checkbox', { name: '我负责的客户：喜茶' }))
     view.rerender(
-      <SystemSettingsPage
+      <PreferencesPage
         data={data}
-        reload={vi.fn(async () => undefined)}
         user={{ ...self, roleLabel: '计划协调' }}
         onUserPreferencesChange={vi.fn()}
-        canManageBackups={false}
-        canManageParameters={false}
-        onRestoreCompleted={vi.fn(async () => undefined)}
       />,
     )
     expect(screen.getByRole('checkbox', { name: '我负责的客户：喜茶' })).toBeChecked()
     expect(screen.getByText('有未保存的修改')).toBeInTheDocument()
+  })
+
+  it('hides customers disabled from planning in personal preference pickers', () => {
+    vi.stubGlobal('fetch', vi.fn(async () => response({ rows: directoryRows })))
+    render(
+      <PreferencesPage
+        data={{
+          ...data,
+          customers: [
+            { id: 'CUST-001', customer_code: 'CUST-001', customer_name: '塔斯汀', planning_enabled: true, planning_sort_order: 0 },
+            { id: 'CUST-002', customer_code: 'CUST-002', customer_name: '喜茶', planning_enabled: false, planning_sort_order: null },
+          ],
+        }}
+        user={self}
+        onUserPreferencesChange={vi.fn()}
+      />,
+    )
+    expect(screen.getByRole('checkbox', { name: '我负责的客户：塔斯汀' })).toBeInTheDocument()
+    expect(screen.queryByRole('checkbox', { name: '我负责的客户：喜茶' })).not.toBeInTheDocument()
   })
 
   it('shows a retryable error instead of treating a malformed directory response as an empty roster', async () => {

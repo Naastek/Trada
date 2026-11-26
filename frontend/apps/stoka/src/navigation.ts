@@ -1,5 +1,5 @@
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
-import { Boxes, ClipboardList, Cog, FileClock, Home, Package, Table2, Users, Warehouse } from 'lucide-react'
+import { Boxes, ClipboardList, Cog, FileClock, Home, Package, SlidersHorizontal, Table2, Users, Warehouse } from 'lucide-react'
 import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
 import { readAllowedSearchParam } from '@trada/shared/navigationState'
 import { User } from './types'
@@ -55,7 +55,8 @@ export const navGroups: NavGroup[] = [
   {
     label: '配置系统',
     items: [
-      { id: 'settings', label: '系统设置', icon: Cog, roles: ['admin', 'planner', 'sales_assistant', 'key_account', 'dashboard_viewer', 'upstream_china', 'upstream_singapore'], permissionKey: 'system.settings.read' },
+      { id: 'preferences', label: '偏好设置', icon: SlidersHorizontal, roles: ['admin', 'planner', 'sales_assistant', 'key_account', 'dashboard_viewer', 'upstream_china', 'upstream_singapore'], permissionKey: 'system.settings.read' },
+      { id: 'settings', label: 'Stoka 设置', icon: Cog, roles: ['admin', 'planner', 'sales_assistant', 'key_account', 'dashboard_viewer', 'upstream_china', 'upstream_singapore'], permissionKey: 'system.settings.read' },
       { id: 'logs', label: '操作日志', icon: FileClock, roles: ['admin', 'planner'], permissionKey: 'system.operation_logs.read' },
     ],
   },
@@ -158,7 +159,9 @@ export function readStoredActiveView(user: User, options?: NavigationOptions) {
       return 'component_demo'
     }
     const urlView = readAllowedSearchParam('view', urlViewIds)
-    const requestedView = urlView || (isReadOnlyPreviewActive() ? null : localStorage.getItem(activeViewStorageKey(user)))
+    const urlSection = new URLSearchParams(window.location.search).get('section')
+    const normalizedUrlView = urlView === 'settings' && urlSection === 'preferences' ? 'preferences' : urlView
+    const requestedView = normalizedUrlView || (isReadOnlyPreviewActive() ? null : localStorage.getItem(activeViewStorageKey(user)))
     const replacedView = requestedView ? legacyViewReplacements.get(requestedView) ?? requestedView : requestedView
     const storedView = replacedView && legacyWorkbenchViews.has(replacedView) ? defaultActiveView : replacedView
     if (storedView === 'sku_trend' && hasStokaPermission(user, 'workbench.sku_timeline.read', ['admin', 'planner', 'sales_assistant', 'key_account', 'dashboard_viewer'])) return storedView

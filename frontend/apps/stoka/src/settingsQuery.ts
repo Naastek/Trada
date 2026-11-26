@@ -1,6 +1,6 @@
 import { readAllowedSearchParam, replaceSearchParams, type SearchParamUpdates } from '@trada/shared/navigationState'
 
-export const STOKA_SETTINGS_SECTIONS = ['preferences', 'parameters', 'feishu', 'backups'] as const
+export const STOKA_SETTINGS_SECTIONS = ['planning', 'parameters', 'feishu', 'backups'] as const
 export type StokaSettingsSection = (typeof STOKA_SETTINGS_SECTIONS)[number]
 
 export const FEISHU_SETTINGS_SECTION = 'feishu' as const

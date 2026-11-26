@@ -4,6 +4,7 @@ import { toFixedTon, toNumber } from '../../shared/numbers.js'
 import type { CurrentUser, Queryable } from '../../shared/types.js'
 import { getCustomerScope } from '../auth/permissions.js'
 import { getPlanningProductScope } from '../masterData/planningProductsService.js'
+import { getPlanningCustomerScope } from '../masterData/planningCustomersService.js'
 import {
   buildPlanAnalysisRowsForMonths,
   planAnalysisBusinessDate,
@@ -206,13 +207,23 @@ export async function getPlanAnalysis(
   const months = enumerateMonths(fromMonth, toMonth)
   const requestedCustomerIds = optionalIds(query.customerId, '客户')
   const requestedProductIds = optionalIds(query.productId, '产品')
-  const planningScope = await getPlanningProductScope(pool)
+  const [planningScope, planningCustomerScope] = await Promise.all([
+    getPlanningProductScope(pool),
+    getPlanningCustomerScope(pool),
+  ])
   const productIds = requestedProductIds ?? (planningScope.configured ? planningScope.enabledIds : null)
   const warehouseIds = optionalIds(query.warehouseId, '仓库')
   const scope = await getCustomerScope(pool, user)
   if (requestedCustomerIds && scope.restricted
     && requestedCustomerIds.some((customerId) => !scope.customerIds.includes(customerId))) forbidden()
-  const customerIds = requestedCustomerIds ?? (scope.restricted ? scope.customerIds : null)
+  const customerIds = requestedCustomerIds
+    ?? (scope.restricted && planningCustomerScope.configured
+      ? scope.customerIds.filter((customerId) => planningCustomerScope.enabledSet.has(customerId))
+      : scope.restricted
+        ? scope.customerIds
+        : planningCustomerScope.configured
+          ? planningCustomerScope.enabledIds
+          : null)
   const planSourceKey = 'manual'
 
   const baselineResult = await pool.query<BaselineRow>(

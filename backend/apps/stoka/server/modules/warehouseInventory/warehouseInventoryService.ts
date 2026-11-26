@@ -14,6 +14,8 @@ import {
 } from '../calculation/effectiveInventoryBaseline.js'
 import { expandPlanSupplyDemands, listPlanSupplyInputs, parsePlanModel, planModelLabel } from '../customerPlan/customerPlanService.js'
 import { activeInventoriesSql, activeShipmentSnapshotsSql } from '../inventory/inventorySourceSql.js'
+import { getPlanningProductScope, sortAndFilterPlanningProducts } from '../masterData/planningProductsService.js'
+import { getPlanningCustomerScope } from '../masterData/planningCustomersService.js'
 import { weeklyShipmentSupplySql } from '../shipment/shipmentScheduleSupply.js'
 import { shipmentSnapshotProductDate } from '../shipment/shipmentSnapshotDates.js'
 import { DemandCustomerMetric, WarehouseInventorySkuRow, buildPoolRows, buildSummary, riskSortValue } from './warehouseInventoryAggregation.js'
@@ -126,11 +128,21 @@ export async function getWarehouseInventoryOverview(
   const today = optionDate(options.today)
   const planModel = parsePlanModel(options.planModel)
   const horizonEnd = addDays(today, optionHorizonDays(options.horizonDays) - 1)
-  const scopedCustomerIds = Array.isArray(options.customerIds)
+  const [planningProductScope, planningCustomerScope] = await Promise.all([
+    getPlanningProductScope(pool),
+    getPlanningCustomerScope(pool),
+  ])
+  const requestedCustomerIds = Array.isArray(options.customerIds)
     ? options.customerIds.map((value) => String(value)).filter(Boolean)
     : null
-  const scopedCustomerSet = scopedCustomerIds ? new Set(scopedCustomerIds) : null
-  const [products, warehouses, customers, bindings, inventories, shipments, planSupply, shipmentSnapshot] = await Promise.all([
+  const scopedCustomerSet = requestedCustomerIds
+    ? new Set(
+      planningCustomerScope.configured
+        ? requestedCustomerIds.filter((id) => planningCustomerScope.enabledSet.has(id))
+        : requestedCustomerIds,
+    )
+    : (planningCustomerScope.configured ? planningCustomerScope.enabledSet : null)
+  const [rawProducts, warehouses, customers, bindings, inventories, shipments, planSupply, shipmentSnapshot] = await Promise.all([
     pool.query<ProductRow>(
       `select id, product_code, product_name, product_family
        from products
@@ -193,6 +205,11 @@ export async function getWarehouseInventoryOverview(
     currentShipmentSnapshot && shipmentSnapshotProductDate(currentShipmentSnapshot, productId),
   )
 
+  const products = {
+    rows: planningProductScope.configured
+      ? sortAndFilterPlanningProducts(rawProducts.rows, planningProductScope)
+      : rawProducts.rows,
+  }
   const productById = new Map(products.rows.map((product) => [product.id, product]))
   const warehouseById = new Map(warehouses.rows.map((warehouse) => [warehouse.id, warehouse]))
   const customerById = new Map(customers.rows.map((customer) => [customer.id, customer]))

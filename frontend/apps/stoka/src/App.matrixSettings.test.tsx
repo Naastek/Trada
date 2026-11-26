@@ -376,10 +376,11 @@ describe('App account management', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '系统设置' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Stoka 设置' })).toBeInTheDocument()
     await userEvent.click(await screen.findByRole('tab', { name: '业务规则' }))
     expect(screen.queryByRole('button', { name: '参数管理' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '系统设置' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Stoka 设置' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '偏好设置' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '操作日志' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '业务参数' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '界面偏好' })).not.toBeInTheDocument()
@@ -426,7 +427,7 @@ describe('App account management', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '系统设置' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Stoka 设置' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '界面偏好' })).not.toBeInTheDocument()
     expect(screen.queryByRole('switch', { name: '收起左侧导航' })).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '业务参数' })).not.toBeInTheDocument()
@@ -447,9 +448,9 @@ describe('App account management', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '系统设置' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Stoka 设置' })).toBeInTheDocument()
     expect(screen.queryByRole('tab', { name: '使用帮助' })).not.toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: '个人偏好' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('tab', { name: '计划配置' })).toHaveAttribute('aria-selected', 'true')
   })
 
   it('renders the operation-guide filtered empty result through shared EmptyState', () => {
@@ -481,13 +482,14 @@ describe('App account management', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '系统设置' })).toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: '个人偏好' })).toHaveAttribute('aria-selected', 'true')
+    expect(await screen.findByRole('heading', { name: 'Stoka 设置' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: '计划配置' })).toHaveAttribute('aria-selected', 'true')
     expect(screen.queryByRole('tab', { name: '使用帮助' })).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '业务参数' })).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '备份管理' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '库存与在途' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '系统设置' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '偏好设置' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Stoka 设置' })).toBeInTheDocument()
   })
 
   it('uses Stoka effective page permissions instead of role-only navigation', async () => {
@@ -519,7 +521,8 @@ describe('App account management', () => {
     expect(await screen.findByRole('heading', { name: '库存与在途' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '库存与在途' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '全盘透视' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '系统设置' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Stoka 设置' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '偏好设置' })).not.toBeInTheDocument()
   })
 
   it('saves ordered personal customer preferences and opens the default group without relogin', async () => {
@@ -556,7 +559,7 @@ describe('App account management', () => {
     })
 
     render(<App />)
-    expect(await screen.findByRole('heading', { name: '系统设置' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '偏好设置' })).toBeInTheDocument()
     expect(await screen.findByRole('table', { name: '团队客户配置' })).toHaveTextContent('同事')
     await userEvent.click(screen.getByRole('checkbox', { name: '我负责的客户：正新鸡排' }))
     await userEvent.click(screen.getByRole('checkbox', { name: '我负责的客户：塔斯汀' }))
@@ -616,13 +619,13 @@ describe('App account management', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '系统设置' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Stoka 设置' })).toBeInTheDocument()
     await userEvent.click(await screen.findByRole('tab', { name: '备份与恢复' }))
     expect(screen.queryByRole('button', { name: '备份管理' })).not.toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '备份管理' })).toBeInTheDocument()
     expect(await screen.findByText('stoka-backup.json')).toBeInTheDocument()
 
-    expect(screen.getByRole('button', { name: '系统设置' }).querySelector('svg')).toHaveClass('lucide-cog')
+    expect(screen.getByRole('button', { name: 'Stoka 设置' }).querySelector('svg')).toHaveClass('lucide-cog')
     expect(screen.getByRole('button', { name: '操作日志' }).querySelector('svg')).toHaveClass('lucide-file-clock')
 
     await userEvent.click(screen.getByRole('button', { name: '立即备份' }))
@@ -655,7 +658,7 @@ describe('App account management', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '系统设置' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Stoka 设置' })).toBeInTheDocument()
     expect(appStyles).toContain('--sidebar-width: 184px;')
     expect(appStyles).toContain('--sidebar-collapsed-width: 72px;')
     expect(appStyles).toContain('grid-template-columns: var(--sidebar-width) minmax(0, 1fr);')

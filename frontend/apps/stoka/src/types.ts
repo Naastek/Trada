@@ -66,6 +66,8 @@ export type Customer = {
   folio_record_id?: string | null
   customer_code: string
   customer_name: string
+  planning_enabled?: boolean
+  planning_sort_order?: number | null
 }
 
 export type WarehouseRow = {

@@ -136,7 +136,7 @@ export function useAppData({ user, ready = true }: { user: User; ready?: boolean
   // Source sync refreshes all permitted source data; amplification only changes plans.
   // reload preserves identities for unchanged arrays so open forms keep their drafts.
   useAutoDataSync(async (change) => {
-    if ((change?.reason === 'inventory-matrix' || change?.reason === 'feishu-sync' || change?.reason === 'shipment-delay' || change?.reason === 'planning-products')) await reload()
+    if ((change?.reason === 'inventory-matrix' || change?.reason === 'feishu-sync' || change?.reason === 'shipment-delay' || change?.reason === 'planning-products' || change?.reason === 'planning-customers')) await reload()
     else await refreshSharedPlans()
   }, { enabled: !loading })
 

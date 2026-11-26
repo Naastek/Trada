@@ -3,7 +3,7 @@ import { ArrowLeft } from 'lucide-react'
 import { requestErrorMessage, requestErrorStatus, requestJson } from '../../api/client'
 import { AppData } from '../../types'
 import { DEFAULT_PLAN_MODEL, type PlanModel } from '../../planModel'
-import { activeCustomers, activeWarehouses, displayDate, n, planningProducts, productName, todayLocalDate, ton, warehouseName } from '../../utils/format'
+import { activeWarehouses, displayDate, n, planningCustomers, planningProducts, productName, todayLocalDate, ton, warehouseName } from '../../utils/format'
 import { Button, DataTable, Field, FilterGrid, FormSummary, Message, Page, PageActions, Panel, SegmentedControl, SelectField, Stack } from '../../components/Primitives'
 import { DynamicSummary } from '@trada/ui/dynamicSummary'
 import { useAutoDataSync } from '../../hooks/useAutoDataSync'
@@ -323,7 +323,7 @@ export function InventoryTimelinePage({
   const [message, setMessage] = useState('')
   const [syncError, setSyncError] = useState('')
   const [loading, setLoading] = useState(true)
-  const customerOptions = activeCustomers(data)
+  const customerOptions = planningCustomers(data)
   const warehouseOptions = activeWarehouses(data)
   const chartScale = useMemo(() => {
     const values = trend?.points.flatMap((point) => knownBalance(point.inventoryBalanceQtyTon) ?? []) ?? [0]

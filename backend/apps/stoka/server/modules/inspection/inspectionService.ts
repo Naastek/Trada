@@ -13,6 +13,7 @@ import { personalPlanViewIdentity } from '../customerPlan/personalPlanView.js'
 import { activeInventoriesSql } from '../inventory/inventorySourceSql.js'
 import { getConsumptionRate } from '../inventory/inventoryService.js'
 import { getPlanningProductScope } from '../masterData/planningProductsService.js'
+import { getPlanningCustomerScope } from '../masterData/planningCustomersService.js'
 import { getParameterNumber } from '../parameters/parameterService.js'
 import { weeklyShipmentSupplySql } from '../shipment/shipmentScheduleSupply.js'
 import { buildFullMatrixPeriods, FullMatrixGrain, periodKeyForDate, publicCell, RowAccumulator, RowMeta, sortMatrixRowsByUrgency } from './fullMatrixPresentation.js'
@@ -117,9 +118,15 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
   const isPersonalPlanView = Boolean(personalPlanViewIdentity())
   const calculationFreshness = await getCalculationFreshness(pool)
   const hasCurrentShipmentSnapshot = await hasCurrentShipmentScheduleSnapshot(pool)
-  const customerIds = parseFilterList(query.customerIds)
+  const requestedCustomerIds = parseFilterList(query.customerIds)
   const requestedProductIds = parseFilterList(query.productIds)
-  const planningScope = await getPlanningProductScope(pool)
+  const [planningScope, planningCustomerScope] = await Promise.all([
+    getPlanningProductScope(pool),
+    getPlanningCustomerScope(pool),
+  ])
+  const customerIds = requestedCustomerIds.length > 0
+    ? requestedCustomerIds
+    : (planningCustomerScope.configured ? planningCustomerScope.enabledIds : [])
   const productIds = requestedProductIds.length > 0
     ? requestedProductIds
     : (planningScope.configured ? planningScope.enabledIds : [])

@@ -14,7 +14,7 @@ import { AppData, User } from '../../types'
 import { getPlanViewToken } from '../../planViewContext'
 import { DEFAULT_PLAN_MODEL, type PlanModel } from '../../planModel'
 import { normalizeShortageStatus, shortageStatusBadgeClass, shortageStatusLabel, shortageStatusOptions, type ShortageStatus } from '../../shortageWorklist'
-import { activeCustomers, activeProducts, activeWarehouses, alertTypeLabel, customerProducts, displayDate, displayDateRange, n, ton, warehouseName } from '../../utils/format'
+import { activeProducts, activeWarehouses, alertTypeLabel, customerProducts, displayDate, displayDateRange, n, planningCustomers, ton, warehouseName } from '../../utils/format'
 import type { CoverageContext } from '../workbench/CoverageBoardPage'
 
 type ShortageWorklistRow = CoverageContext & {
@@ -244,10 +244,11 @@ export function ResultPage({
   onOpenTrend: (context: CoverageContext) => void
   onOpenShipments: (context?: CoverageContext) => void
 }) {
-  const explicitCustomerIds = useMemo(() => validUrlCustomerIds(data.customers), [data.customers])
-  const defaultCustomerIds = useMemo(() => defaultWorklistCustomerIds(data.customers, user), [data.customers, user])
+  const visibleCustomers = useMemo(() => planningCustomers(data), [data])
+  const explicitCustomerIds = useMemo(() => validUrlCustomerIds(visibleCustomers), [visibleCustomers])
+  const defaultCustomerIds = useMemo(() => defaultWorklistCustomerIds(visibleCustomers, user), [visibleCustomers, user])
   const defaultManagedCustomerId = user?.defaultManagedCustomerIds?.find((customerId) =>
-    data.customers.some((row) => row.id === customerId),
+    visibleCustomers.some((row) => row.id === customerId),
   )
   const initialFilterContextKey = useMemo(() => shortageFilterContextKey(initialContext), [initialContext])
   const appliedInitialContextKeyRef = useRef(initialFilterContextKey)
@@ -299,7 +300,7 @@ export function ResultPage({
   const canOpenPlans = Boolean(user && canAccessView('demands', user))
   const productionLeadDayCount = useMemo(() => effectiveProductionLeadDays(productionLeadDays), [productionLeadDays])
   const customerOptions = useMemo(() => mergeFilterOptions(
-    activeCustomers(data).map((row) => ({ id: row.id, label: row.customer_name })),
+    planningCustomers(data).map((row) => ({ id: row.id, label: row.customer_name })),
     worklistOptions(worklist.rows, 'customerId', 'customerName'),
   ), [data, worklist.rows])
   const filteredWarehouses = useMemo(() => mergeFilterOptions(

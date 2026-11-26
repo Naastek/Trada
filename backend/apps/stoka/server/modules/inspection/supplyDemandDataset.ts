@@ -1,4 +1,5 @@
 import { getPlanningProductScope, sortAndFilterPlanningProducts } from '../masterData/planningProductsService.js'
+import { getPlanningCustomerScope } from '../masterData/planningCustomersService.js'
 import { activeInventoriesSql, activeShipmentSnapshotsSql } from '../inventory/inventorySourceSql.js'
 import { addDays, dateOnly, daysBetween } from '../../shared/dates.js'
 import { toNumber } from '../../shared/numbers.js'
@@ -217,15 +218,21 @@ export async function loadSupplyDemandDataset(
 ): Promise<SupplyDemandDataset> {
   const readAt = new Date().toISOString()
   const isPersonalPlanView = Boolean(personalPlanViewIdentity())
-  const planningScope = await getPlanningProductScope(pool)
+  const [planningScope, planningCustomerScope] = await Promise.all([
+    getPlanningProductScope(pool),
+    getPlanningCustomerScope(pool),
+  ])
   const effectiveProductIds = query.productIds.length > 0
     ? query.productIds
     : (planningScope.configured ? planningScope.enabledIds : [])
+  const effectiveCustomerIds = query.customerIds.length > 0
+    ? query.customerIds
+    : (planningCustomerScope.configured ? planningCustomerScope.enabledIds : [])
   const productParams: unknown[] = []
   const productClauses = ["p.status = 'active'"]
   addInFilter(productParams, productClauses, 'p.id', effectiveProductIds)
-  if (query.customerIds.length) {
-    const placeholders = query.customerIds.map((customerId) => {
+  if (effectiveCustomerIds.length) {
+    const placeholders = effectiveCustomerIds.map((customerId) => {
       productParams.push(customerId)
       return `$${productParams.length}`
     }).join(', ')
@@ -384,11 +391,11 @@ export async function loadSupplyDemandDataset(
     })
   }
 
-  const customerScope = new Set(query.customerIds)
+  const customerScope = new Set(effectiveCustomerIds)
   const orderInput = await listOrderCoverageInputs(pool, {
     today: simulationStart,
     to: query.to,
-    customerIds: query.customerIds.length ? query.customerIds : undefined,
+    customerIds: effectiveCustomerIds.length ? effectiveCustomerIds : undefined,
     productIds: products.rows.map((product) => product.id),
     warehouseIds: warehouses.rows.map((warehouse) => warehouse.id),
   })
@@ -437,7 +444,7 @@ export async function loadSupplyDemandDataset(
   const planRows = (await listPlanSupplyInputs(pool, {
     today: businessDate,
     to: query.to,
-    customerIds: query.customerIds.length ? query.customerIds : undefined,
+    customerIds: effectiveCustomerIds.length ? effectiveCustomerIds : undefined,
     productIds: products.rows.map((product) => product.id),
     warehouseIds: warehouses.rows.map((warehouse) => warehouse.id),
     validOnly: true,

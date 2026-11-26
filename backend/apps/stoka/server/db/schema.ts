@@ -969,3 +969,19 @@ export const planningProductSettings = pgTable(
     check('chk_planning_product_settings_sort', sql`${table.sortOrder} >= 0`),
   ],
 )
+
+export const planningCustomerSettings = pgTable(
+  'planning_customer_settings',
+  {
+    customerId: text('customer_id')
+      .primaryKey()
+      .references(() => customers.id, { onDelete: 'cascade' }),
+    sortOrder: integer('sort_order').notNull(),
+    updatedBy: text('updated_by').references(() => users.id),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('idx_planning_customer_settings_sort').on(table.sortOrder, table.customerId),
+    check('chk_planning_customer_settings_sort', sql`${table.sortOrder} >= 0`),
+  ],
+)

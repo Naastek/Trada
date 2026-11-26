@@ -31,8 +31,8 @@ import { useViewState } from './hooks/useViewState'
 import { PassAuthRedirectPage, AccessDeniedPage } from './pages/auth/AuthPages'
 import { dispatchToast } from './components/toastEvents'
 import { PlanModelSelector } from './components/PlanModelSelector'
-import { PlanningProductsControl } from './components/PlanningProductsControl'
 import { useStokaDataEvents } from './hooks/useStokaDataEvents'
+import { planningCustomers } from './utils/format'
 import { PlanScenarioControl } from './components/PlanScenarioControl'
 import { ContentRefreshTransition } from './components/ContentRefreshTransition'
 import { Button } from './components/Primitives'
@@ -85,6 +85,9 @@ const WarehousePage = lazy(() =>
 )
 const CustomerWorkbenchPage = lazy(() =>
   import('./pages/config/CustomerWorkbenchPage').then((module) => ({ default: module.CustomerWorkbenchPage })),
+)
+const PreferencesPage = lazy(() =>
+  import('./pages/system/PreferencesPage').then((module) => ({ default: module.PreferencesPage })),
 )
 const SystemSettingsPage = lazy(() =>
   import('./pages/system/SystemSettingsPage').then((module) => ({ default: module.SystemSettingsPage })),
@@ -593,6 +596,14 @@ function StokaWorkspace({
         return <ComponentDemoPage />
       case 'full_matrix':
         return renderSupplyWorkbenchView()
+      case 'preferences':
+        return (
+          <PreferencesPage
+            data={data}
+            user={user}
+            onUserPreferencesChange={onUserPreferencesChange}
+          />
+        )
       case 'settings':
         return (
           <SystemSettingsPage
@@ -600,8 +611,25 @@ function StokaWorkspace({
             reload={reload}
             user={user}
             onUserPreferencesChange={onUserPreferencesChange}
+            canManagePlanningProducts={!isReadOnlyPreviewActive() && (
+              hasStokaPermission(user, 'config.master_data.write', ['admin', 'planner'])
+              || hasStokaPermission(user, 'system.parameters.manage')
+              || canWriteInventory(user)
+              || canWriteTransit(user)
+              || hasStokaPermission(user, 'entry.demands.write', [...CUSTOMER_OPERATION_ROLES])
+            )}
+            canManagePlanningCustomers={!isReadOnlyPreviewActive() && (
+              hasStokaPermission(user, 'config.customer_workbench.write', ['admin', 'planner'])
+              || hasStokaPermission(user, 'config.master_data.write', ['admin', 'planner'])
+              || hasStokaPermission(user, 'system.parameters.manage')
+              || hasStokaPermission(user, 'entry.demands.write', [...CUSTOMER_OPERATION_ROLES])
+            )}
             canManageBackups={hasStokaPermission(user, 'system.backups.manage')}
             canManageParameters={hasStokaPermission(user, 'system.parameters.manage')}
+            onOpenCustomerSupplyProducts={canAccessView('customer_workbench', user) ? (customerId) => {
+              replaceSearchParams({ section: null, panel: null, customerId, customerSection: 'supply-products' })
+              setActiveView('customer_workbench')
+            } : undefined}
             onRestoreCompleted={requireReloginAfterRestore}
           />
         )
@@ -783,24 +811,12 @@ function StokaWorkspace({
       <FloatingToolbar bare className="stoka-plan-toolbar" label="全局计划工具">
         <div className="stoka-plan-toolbar__actions">
         {activeView !== 'plan_analysis' && (hasStokaPermission(user, 'entry.demands.read', [...CUSTOMER_OPERATION_ROLES]) || canAccessWorkbenchSubview('matrix', user)) ? (
-          <PlanScenarioControl customers={data.customers} products={data.products} warehouses={data.warehouses}
+          <PlanScenarioControl customers={planningCustomers(data)} products={data.products} warehouses={data.warehouses}
             editorRequest={planEditorRequest}
             plans={data.customerPlans} canEdit={!isReadOnlyPreviewActive()} canPush={!isReadOnlyPreviewActive() && hasStokaPermission(user, 'entry.demands.write', [...CUSTOMER_OPERATION_ROLES]) && Boolean(planPublication.status)} publicationVersion={planPublication.status?.version ?? 0} personal={personalPlanActive} onApply={applyPlanAmplifications} onPreview={previewPlanAmplification}
             loading={loading} loadError={loadError || planLoadError} onReload={() => { void (loadError ? reload() : refreshSharedPlans()) }} />
         ) : null}
         <PlanPublicationNotice notice={planPublication.notice} onAcknowledged={() => planPublication.setNotice(null)} onChanged={() => planPublication.reload(true)} />
-        {PLAN_MODEL_VIEWS.has(activeView) || activeView === 'plan_analysis' ? (
-          <PlanningProductsControl
-            products={data.products}
-            canEdit={!isReadOnlyPreviewActive() && (
-              hasStokaPermission(user, 'config.master_data.write', ['admin', 'planner'])
-              || canWriteInventory(user)
-              || canWriteTransit(user)
-              || hasStokaPermission(user, 'entry.demands.write', [...CUSTOMER_OPERATION_ROLES])
-            )}
-            onSaved={reload}
-          />
-        ) : null}
         {PLAN_MODEL_VIEWS.has(activeView) ? (
           <PlanModelSelector
             value={planModel}

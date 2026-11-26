@@ -3,7 +3,7 @@ import { AlertTriangle, CalendarCheck, Check, ClipboardList, ReceiptText, Save }
 import type { AppData, User } from '../../types'
 import { requestErrorMessage, putJson } from '../../api/client'
 import { DEFAULT_PLAN_MODEL, type PlanModel } from '../../planModel'
-import { activeCustomers, activeProducts, activeWarehouses, displayDate, todayLocalDate, ton } from '../../utils/format'
+import { activeProducts, activeWarehouses, displayDate, planningCustomers, todayLocalDate, ton } from '../../utils/format'
 import {
   Button,
   CollapsiblePanel,
@@ -81,7 +81,7 @@ export function DemandOrderPage({
     window.addEventListener('resize', measure)
     return () => { observer.disconnect(); window.removeEventListener('resize', measure) }
   }, [])
-  const customerOptions = useMemo(() => orderedWorkspaceCustomers(activeCustomers(data), user), [data, user])
+  const customerOptions = useMemo(() => orderedWorkspaceCustomers(planningCustomers(data), user), [data, user])
   const warehouseOptions = useMemo(() => activeWarehouses(data), [data])
   const [customerId, setCustomerId] = useState(() => (
     resolveWorkspaceCustomerId(customerOptions, user, readDemandOrderCustomerId())

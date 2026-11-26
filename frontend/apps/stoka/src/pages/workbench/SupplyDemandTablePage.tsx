@@ -30,7 +30,7 @@ import {
   type TableFilterChip,
 } from '../../components/Primitives'
 import { DEFAULT_PLAN_MODEL, type PlanModel } from '../../planModel'
-import { activeWarehouses, alertTypeLabel, displayDate, planningProducts, statusLabels, ton } from '../../utils/format'
+import { activeWarehouses, alertTypeLabel, displayDate, planningCustomers, planningProducts, statusLabels, ton } from '../../utils/format'
 import type { AppData, User } from '../../types'
 import { createTableSortChips, moveTableSort, nextTableSort, removeTableSort } from '../../tableControls'
 import { readInspectionContext, writeInspectionContext } from '../../inspectionContext'
@@ -445,7 +445,7 @@ export function SupplyDemandTablePage({ data, user, embedded = false, planModel 
   const fieldOptions = fields.map((field) => ({ value: field.key, label: field.label }))
   const warehouseOptions = activeWarehouses(data).map((warehouse) => ({ value: warehouse.id, label: warehouse.warehouse_name }))
   const productOptions = planningProducts(data).map((product) => ({ value: product.id, label: `${product.product_code}，${product.product_name}` }))
-  const customerOptions = data.customers.map((customer) => ({ value: customer.id, label: customer.customer_name }))
+  const customerOptions = planningCustomers(data).map((customer) => ({ value: customer.id, label: customer.customer_name }))
   const records = useMemo<TableRecord[]>(() => (response?.items ?? []).map((item) => ({ ...item.values, __item: item })), [response])
   const activeFields = useMemo(() => {
     const priority = ['warehouseName', 'productName', 'earliestStockoutDate', 'nearestRiskLevel', 'dataStatus', 'periodLabel', 'periodStart', 'periodEnd']

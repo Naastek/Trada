@@ -226,9 +226,13 @@ describe('Stoka navigation', () => {
       '仓库',
     ])
     expect(configGroup?.items.map((item) => item.label)).toEqual([
-      '系统设置',
+      '偏好设置',
+      'Stoka 设置',
       '操作日志',
     ])
+    expect(canAccessView('preferences', 'dashboard_viewer')).toBe(true)
+    expect(canAccessView('preferences', 'upstream_china')).toBe(true)
+    expect(canAccessView('preferences', 'upstream_singapore')).toBe(true)
     expect(canAccessView('products', 'planner')).toBe(true)
     expect(canAccessView('warehouses', 'planner')).toBe(true)
     expect(canAccessView('master', 'admin')).toBe(false)

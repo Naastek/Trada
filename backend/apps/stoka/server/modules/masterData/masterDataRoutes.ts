@@ -16,6 +16,11 @@ import {
   savePlanningProducts,
 } from './planningProductsService.js'
 import {
+  enrichCustomersWithPlanningMeta,
+  listPlanningCustomers,
+  savePlanningCustomers,
+} from './planningCustomersService.js'
+import {
   bindProductToCustomer,
   createProductUnit,
   listProductUnits,
@@ -88,8 +93,18 @@ export function createMasterDataRoutes() {
     requireAuth,
     requireAnyPermission(
       'config.master_data.write',
+      'system.parameters.manage',
       'entry.inventory.write',
       'entry.shipments.write',
+      'entry.demands.write',
+    ),
+  ]
+  const writePlanningCustomers = [
+    requireAuth,
+    requireAnyPermission(
+      'config.customer_workbench.write',
+      'config.master_data.write',
+      'system.parameters.manage',
       'entry.demands.write',
     ),
   ]
@@ -142,8 +157,27 @@ export function createMasterDataRoutes() {
          order by customer_code`,
         scope.params,
       )
-      const rows = await enrichCustomersWithCoreFolio(request.pool, result.rows as Record<string, unknown>[])
+      const enriched = await enrichCustomersWithCoreFolio(request.pool, result.rows as Record<string, unknown>[])
+      const rows = await enrichCustomersWithPlanningMeta(request.pool, enriched)
       response.json({ rows })
+    } catch (error) {
+      next(error)
+    }
+  })
+  router.get('/planning-customers', requireAuth, async (request, response, next) => {
+    try {
+      response.json(await listPlanningCustomers(request.pool))
+    } catch (error) {
+      next(error)
+    }
+  })
+  router.put('/planning-customers', ...writePlanningCustomers, async (request, response, next) => {
+    try {
+      const result = await withAutomaticCalculation(request, (client) =>
+        savePlanningCustomers(client, request.currentUser?.id, request.body),
+      )
+      publishStokaDataChange(request.pool, 'planning-customers', result.calculation?.calculationRunId)
+      response.json(result)
     } catch (error) {
       next(error)
     }

@@ -315,8 +315,8 @@ describe('App account management', () => {
     await waitFor(() => expect(requests).toContain('/api/operation-logs?page=1&pageSize=50'))
     expect(requests).not.toContain('/api/backups')
 
-    await userEvent.click(screen.getByRole('button', { name: '系统设置' }))
-    expect(await screen.findByRole('heading', { name: '系统设置' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Stoka 设置' }))
+    expect(await screen.findByRole('heading', { name: 'Stoka 设置' })).toBeInTheDocument()
     expect(requests).not.toContain('/api/backups')
     await userEvent.click(await screen.findByRole('tab', { name: '备份与恢复' }))
     await waitFor(() => expect(requests).toContain('/api/backups'))

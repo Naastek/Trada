@@ -27,7 +27,7 @@ export const STOKA_DATA_CHANGED_EVENT = 'stoka:data-changed'
 export type StokaDataChangedEventDetail = {
   calculationRunId?: string
   changedAt: string
-  reason?: 'plan-amplification' | 'feishu-sync' | 'shipment-delay' | 'inventory-matrix' | 'personal-plan' | 'planning-products'
+  reason?: 'plan-amplification' | 'feishu-sync' | 'shipment-delay' | 'inventory-matrix' | 'personal-plan' | 'planning-products' | 'planning-customers'
 }
 
 function notifySessionExpired(url: string) {
@@ -75,7 +75,7 @@ function calculationRunIdFromPayload(payload: unknown) {
 const deliveredChanges = new Set<string>()
 export function notifyDataChanged(
   calculationRunId: string,
-  reason: 'plan-amplification' | 'feishu-sync' | 'shipment-delay' | 'inventory-matrix' | 'planning-products',
+  reason: 'plan-amplification' | 'feishu-sync' | 'shipment-delay' | 'inventory-matrix' | 'planning-products' | 'planning-customers',
 ) {
   if (deliveredChanges.has(calculationRunId)) return
   if (reason === 'plan-amplification') setPlanViewToken(null)

@@ -226,6 +226,17 @@ export function activeCustomers(data: AppData) {
   return data.customers
 }
 
+export function planningCustomers(data: Pick<AppData, 'customers'>) {
+  return data.customers
+    .filter((customer) => customer.planning_enabled !== false)
+    .sort((left, right) => {
+      const orderLeft = left.planning_sort_order ?? Number.MAX_SAFE_INTEGER
+      const orderRight = right.planning_sort_order ?? Number.MAX_SAFE_INTEGER
+      if (orderLeft !== orderRight) return orderLeft - orderRight
+      return left.customer_code.localeCompare(right.customer_code, 'en')
+    })
+}
+
 export function activeWarehouses(data: AppData) {
   return data.warehouses.filter((warehouse) => warehouse.status === 'active')
 }

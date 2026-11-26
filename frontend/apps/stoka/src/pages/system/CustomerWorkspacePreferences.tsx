@@ -5,6 +5,7 @@ import { putJson, requestErrorMessage, requestJson } from '../../api/client'
 import { Button, Checkbox, CheckboxField, SelectField, DataTable, IconButton, Panel } from '../../components/Primitives'
 import { DEFAULT_PLAN_MODEL, normalizePlanModel, PLAN_MODEL_LABELS, PLAN_MODELS } from '../../planModel'
 import type { AppData, Customer, User } from '../../types'
+import { planningCustomers } from '../../utils/format'
 import './CustomerWorkspacePreferences.css'
 
 type CustomerReference = {
@@ -280,7 +281,7 @@ export function CustomerWorkspacePreferences({
   user: User
   onUserPreferencesChange: (preferences: CustomerWorkspacePreferenceResponse) => void
 }) {
-  const customers = data.customers
+  const customers = useMemo(() => planningCustomers(data), [data])
   const preferenceSourceKey = useMemo(() => JSON.stringify({
     userId: user.id,
     customerIds: customers.map((customer) => customer.id),
