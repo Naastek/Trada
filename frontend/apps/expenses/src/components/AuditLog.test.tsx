@@ -43,4 +43,13 @@ describe('AuditLog', () => {
 
     expect(within(screen.getByRole('table')).getByText('更新规则分类：交通费')).toBeInTheDocument()
   })
+
+  it('enables sticky first-column horizontal scrolling and truncated summary inspection', () => {
+    const { container } = render(<AuditLog entries={[entries[0]]} onOpenCategory={vi.fn()} />)
+    const table = screen.getByRole('table')
+    expect(table).toHaveClass('trada-data-table')
+    expect(table).toHaveAttribute('data-sticky-first-col', 'true')
+    expect(table.style.getPropertyValue('--trada-data-table-auto-min-width')).toBe('52rem')
+    expect(container.querySelector('.trada-truncated-cell')).toBeInTheDocument()
+  })
 })

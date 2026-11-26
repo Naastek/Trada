@@ -4,8 +4,7 @@ import { ScrollArea } from '@trada/ui/scrollArea'
 import { ErrorState,LoadingState } from '@trada/ui/states'
 import { HelpTip } from '@trada/ui/surfaces'
 import { Archive,CheckCircle2,CircleX,FileText,PanelLeft,PenLine,Save,Stamp,Trash2 } from 'lucide-react'
-import type { Dispatch,SetStateAction } from 'react'
-import { type DragEvent } from 'react'
+import { useState, type Dispatch, type DragEvent, type SetStateAction } from 'react'
 import type { FeishuBatchWorkbench,SealAssetKind,SealAssetVersion,SealCaseRecord,SealLayer } from '../../shared/types'
 import { type LocalDraftFiles } from '../appHelpers'
 import { selectPreferredAsset } from '../appPresentation'
@@ -139,10 +138,12 @@ export function WorkbenchView({
   completeCurrentFeishuAttachment,
   finalizeCurrentFeishuBatch
 }: WorkbenchViewProps) {
+  const [mobilePane, setMobilePane] = useState<'canvas' | 'tools'>('canvas')
   return (
           <section
             aria-label="Seal 工作台"
             className={`seal-workbench${activeCase?.source === 'feishu' && activeFeishuBatch ? ' seal-workbench--feishu-batch' : ''}`}
+            data-mobile-pane={mobilePane}
           >
             {activeCase?.source === 'feishu' && activeFeishuBatch ? (
               <FeishuBatchAttachmentSelector
@@ -153,6 +154,26 @@ export function WorkbenchView({
                 onSelect={(caseId) => void switchFeishuBatchAttachment(caseId)}
               />
             ) : null}
+            <div aria-label="用印工作台视图切换" className="seal-workbench-mobile-tabs" role="tablist">
+              <button
+                aria-selected={mobilePane === 'canvas'}
+                className={mobilePane === 'canvas' ? 'seal-workbench-mobile-tab seal-workbench-mobile-tab--active' : 'seal-workbench-mobile-tab'}
+                role="tab"
+                type="button"
+                onClick={() => setMobilePane('canvas')}
+              >
+                PDF 盖章页{layers.length ? ` (${layers.length})` : ''}
+              </button>
+              <button
+                aria-selected={mobilePane === 'tools'}
+                className={mobilePane === 'tools' ? 'seal-workbench-mobile-tab seal-workbench-mobile-tab--active' : 'seal-workbench-mobile-tab'}
+                role="tab"
+                type="button"
+                onClick={() => setMobilePane('tools')}
+              >
+                用印工具与信息
+              </button>
+            </div>
             <section aria-label="PDF 预览用印" className="pdf-panel panel" id="seal-pdf-workspace" role="region">
               <div className="panel-heading">
                 <div>
@@ -325,7 +346,7 @@ export function WorkbenchView({
                             aria-label={`添加普通章 ${asset.name}`}
                             disabled={!paperGeometryReady}
                             icon={<Stamp size={14} />}
-                            onClick={() => addNormalLayer(asset)}
+                            onClick={() => { addNormalLayer(asset); setMobilePane('canvas') }}
                           >
                             普通盖章
                           </Button>
@@ -333,7 +354,7 @@ export function WorkbenchView({
                             aria-label={`添加骑缝章 ${asset.name}`}
                             disabled={!paperGeometryReady}
                             icon={<PanelLeft size={14} />}
-                            onClick={() => addConsecutiveLayerGroup(asset)}
+                            onClick={() => { addConsecutiveLayerGroup(asset); setMobilePane('canvas') }}
                           >
                             骑缝章
                           </Button>
@@ -351,12 +372,12 @@ export function WorkbenchView({
                       disabled={!canPlaceTools || !selectPreferredAsset(enabledAssets, 'stamp')}
                       icon={<Stamp size={14} />}
                       title="拖到 PDF 或点击放置"
-                      onClick={() => addNormalLayer()}
+                      onClick={() => { addNormalLayer(); setMobilePane('canvas') }}
                       onDragStart={(event) => dragTool('normal-stamp', event)}
                     >
                       普通盖章
                     </Button>
-                    <Button disabled={!canPlaceTools || !selectPreferredAsset(enabledAssets, 'stamp')} icon={<PanelLeft size={14} />} onClick={() => addConsecutiveLayerGroup()}>
+                    <Button disabled={!canPlaceTools || !selectPreferredAsset(enabledAssets, 'stamp')} icon={<PanelLeft size={14} />} onClick={() => { addConsecutiveLayerGroup(); setMobilePane('canvas') }}>
                       骑缝章
                     </Button>
                     <Button
@@ -364,12 +385,12 @@ export function WorkbenchView({
                       disabled={!canPlaceTools || !selectPreferredAsset(enabledAssets, 'signature')}
                       icon={<PenLine size={14} />}
                       title="拖到 PDF 或点击放置"
-                      onClick={addSignatureLayer}
+                      onClick={() => { addSignatureLayer(); setMobilePane('canvas') }}
                       onDragStart={(event) => dragTool('signature', event)}
                     >
                       放置签名
                     </Button>
-                    <Button disabled={!canPlaceTools} draggable icon={<FileText size={14} />} title="拖到 PDF 或点击放置" onClick={addDate} onDragStart={(event) => dragTool('date', event)}>
+                    <Button disabled={!canPlaceTools} draggable icon={<FileText size={14} />} title="拖到 PDF 或点击放置" onClick={() => { addDate(); setMobilePane('canvas') }} onDragStart={(event) => dragTool('date', event)}>
                       日期
                     </Button>
                   </div>

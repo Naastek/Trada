@@ -81,6 +81,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
   const [deletingItemId, setDeletingItemId] = useState('')
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null)
   const [selectedItemIds, setSelectedItemIds] = useState<Set<string>>(new Set())
+  const [mobilePane, setMobilePane] = useState<'queue' | 'review' | 'detail'>('review')
   const [focusedCategoryName, setFocusedCategoryName] = useState('')
   const [previewOpen, setPreviewOpen] = useState(false)
   const [previewFailedIds, setPreviewFailedIds] = useState<Set<string>>(new Set())
@@ -233,6 +234,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
       const nextDraft = item ? detailDraftFor(item) : EMPTY_DETAIL_DRAFT
       setDetailDraft(nextDraft)
       setDetailBaseline(nextDraft)
+      if (itemId) setMobilePane('detail')
       if (!itemId) setPreviewOpen(false)
       afterSelect?.()
     }
@@ -315,6 +317,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
       setError('')
       setBatchAuthoritative(false)
       setAuthoritativeFetchFailed(false)
+      setMobilePane('queue')
       onActiveBatchChange(null)
     }))
   }
@@ -939,6 +942,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
     missingAmountItems.length ? `补充 ${missingAmountItems.length} 张发票金额` : '',
   ].filter(Boolean)
   function focusReview() {
+    setMobilePane('review')
     if (duplicateGroups.length) {
       const firstDuplicateChoice = reviewRef.current?.querySelector<HTMLButtonElement>('.workbench-duplicate-choice')
       firstDuplicateChoice?.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
@@ -1044,7 +1048,12 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
     </section>
     {error ? <ErrorState message={error} action={authoritativeFetchFailed && data ? <Button onClick={() => void refreshBatch(data.batch.id)}>重试加载</Button> : <Button onClick={() => setError('')}>关闭</Button>} /> : null}
     {loading ? <LoadingState message="正在加载批次分类结果..." /> : null}
-    <div className="workbench-flow">
+    <div className="workbench-flow" data-mobile-pane={mobilePane}>
+      <div className="workbench-mobile-tabs" role="tablist" aria-label="工作台视图切换">
+        <button aria-selected={mobilePane === 'queue'} className={mobilePane === 'queue' ? 'workbench-mobile-tab workbench-mobile-tab--active' : 'workbench-mobile-tab'} role="tab" type="button" onClick={() => setMobilePane('queue')}>文件队列{exportItems.length ? ` (${exportItems.length})` : ''}</button>
+        <button aria-selected={mobilePane === 'review'} className={mobilePane === 'review' ? 'workbench-mobile-tab workbench-mobile-tab--active' : 'workbench-mobile-tab'} role="tab" type="button" onClick={() => setMobilePane('review')}>分类审核{reviewRequiredCount ? ` (${reviewRequiredCount})` : ''}</button>
+        <button aria-selected={mobilePane === 'detail'} className={mobilePane === 'detail' ? 'workbench-mobile-tab workbench-mobile-tab--active' : 'workbench-mobile-tab'} role="tab" type="button" onClick={() => setMobilePane('detail')}>发票详情{selectedItem ? ' · 已选' : ''}</button>
+      </div>
       <ScrollArea as="aside" className="workbench-queue-scroll-area" viewportClassName="workbench-queue" aria-label="上传队列" ref={queueRef}>
         <header><h3>本批次文件</h3></header>
         {readOnlyApproval ? <><p className="workbench-queue__status">这是已提交审批的文件快照，只能查看。</p>{attachments.length ? <ul aria-label="随审批提交的其他附件" className="workbench-itinerary-list">{attachments.map((attachment) => <li key={attachment.id}><a href={batchAttachmentFileUrl(data?.batch.id ?? '', attachment.id)} rel="noreferrer" target="_blank">{attachment.original_filename}</a><small>{Math.max(1, Math.round(attachment.stored_size_bytes / 1024))} KB</small></li>)}</ul> : null}</> : <div className="workbench-upload-zones">
@@ -1095,8 +1104,8 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
       </ScrollArea>
     </div>
     <CategoryContextMenu categories={selectableCategories} deleting={Boolean(deletingItemId)} initialFocus={Boolean(categoryMenu?.initialFocus)} items={categoryMenuItems} moving={categoryMenuItems.some((item) => movingIds.has(item.id))} open={Boolean(categoryMenu && categoryMenuItems.length)} point={categoryMenu?.point ?? { x: 0, y: 0 }} triggerRef={categoryMenuTriggerRef} onClose={closeCategoryMenu} onDelete={() => void removeSelectedItems(categoryMenuItems)} onSelect={reclassifySelection} />
-    <Modal className="workbench-preview-modal" open={previewOpen && Boolean(selectedItem && data)} title={selectedItem ? `查看发票：${selectedItem.original_filename}` : '查看发票'} onClose={() => setPreviewOpen(false)}>{selectedItem && data ? <div className="workbench-preview-modal__content">{usesReadablePdfPreview(selectedItem) ? <a href={batchItemFileUrl(data.batch.id, selectedItem.id)} rel="noreferrer" target="_blank">查看原 PDF（全部页）</a> : null}{selectedPreviewFailed ? <ErrorState className="workbench-preview-error" title="PDF 高清预览暂时失败" message="可以重试，或直接查看上方原 PDF。" action={<Button onClick={() => { setPreviewRetryTokens((current) => ({ ...current, [selectedItem.id]: (current[selectedItem.id] ?? 0) + 1 })); setPreviewFailedIds((current) => { const next = new Set(current); next.delete(selectedItem.id); return next }) }}>重试高清预览</Button>} /> : <img alt={`放大发票预览：${selectedItem.original_filename}`} className="workbench-preview-modal__frame workbench-preview-modal__image" src={selectedPreviewUrl} onError={() => { if (usesReadablePdfPreview(selectedItem)) setPreviewFailedIds((current) => new Set(current).add(selectedItem.id)) }} />}</div> : null}</Modal>
-    <Modal className="receipt-account-modal" open={receiptAccountOpen} title="收款账户设置" onClose={() => { if (!receiptAccountSaving) setReceiptAccountOpen(false) }}>
+    <Modal className="workbench-preview-modal" mobilePresentation="sheet" open={previewOpen && Boolean(selectedItem && data)} title={selectedItem ? `查看发票：${selectedItem.original_filename}` : '查看发票'} onClose={() => setPreviewOpen(false)}>{selectedItem && data ? <div className="workbench-preview-modal__content">{usesReadablePdfPreview(selectedItem) ? <a href={batchItemFileUrl(data.batch.id, selectedItem.id)} rel="noreferrer" target="_blank">查看原 PDF（全部页）</a> : null}{selectedPreviewFailed ? <ErrorState className="workbench-preview-error" title="PDF 高清预览暂时失败" message="可以重试，或直接查看上方原 PDF。" action={<Button onClick={() => { setPreviewRetryTokens((current) => ({ ...current, [selectedItem.id]: (current[selectedItem.id] ?? 0) + 1 })); setPreviewFailedIds((current) => { const next = new Set(current); next.delete(selectedItem.id); return next }) }}>重试高清预览</Button>} /> : <img alt={`放大发票预览：${selectedItem.original_filename}`} className="workbench-preview-modal__frame workbench-preview-modal__image" src={selectedPreviewUrl} onError={() => { if (usesReadablePdfPreview(selectedItem)) setPreviewFailedIds((current) => new Set(current).add(selectedItem.id)) }} />}</div> : null}</Modal>
+    <Modal className="receipt-account-modal" mobilePresentation="sheet" open={receiptAccountOpen} title="收款账户设置" onClose={() => { if (!receiptAccountSaving) setReceiptAccountOpen(false) }}>
       <p className="receipt-account-modal__hint">该设置仅属于当前 Expenses 用户。请完整保留三行格式，提交飞书审批时会自动填入“报销款收款账户”。</p>
       {receiptAccountError ? <ErrorState message={receiptAccountError} action={receiptAccountLoading ? undefined : <Button onClick={() => void openReceiptAccountSettings()}>重新加载</Button>} /> : null}
       {receiptAccountLoading ? <LoadingState message="正在加载收款账户设置..." /> : <TextAreaField id="receipt-account-value" label="报销款收款账户" maxLength={1000} rows={6} value={receiptAccountValue} onChange={setReceiptAccountValue} />}

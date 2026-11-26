@@ -7,7 +7,7 @@ import { CheckboxField, DisplayField, Field, SelectField } from '@trada/ui/form'
 import { PageActions, TableActions } from '@trada/ui/layout'
 import { EmptyState, LoadingState } from '@trada/ui/states'
 import { CollapsiblePanel, Panel, Section, useConfirmDialog } from '@trada/ui/surfaces'
-import { TableEmptyState } from '@trada/ui/table'
+import { DataTableColumnGroup, TableEmptyState, type DataTableColumnSpec } from '@trada/ui/table'
 import { ArrowLeft, Link2, Pencil, Plus, Save } from 'lucide-react'
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react'
 
@@ -636,7 +636,15 @@ export function FeishuAdminWorkspace({ ref, active, assetFolders, stampLibraryAs
                     ? `已读取“${feishuCompanyControl.name || feishuCompanyControl.id}”的 ${feishuCompanyOptions.length} 个公司主体选项`
                     : '当前公司主体控件没有可用飞书选项，请先选择审批字段中的公司主体控件。'}</p>
                   <ScrollArea className="trada-table-scroll-area" viewportClassName="archive-table-wrap table-viewport" >
-                    <table className="archive-table feishu-mapping-table">
+                    <table className="trada-data-table archive-table feishu-mapping-table">
+                      <DataTableColumnGroup
+                        columns={[
+                          { key: 'company', width: 'wide-content' },
+                          { key: 'folder', width: 'wide-content' },
+                          ...(editing ? [{ key: 'actions', width: 'compact-control' } satisfies DataTableColumnSpec] : []),
+                        ]}
+                        stickyFirstColumn
+                      />
                       <thead><tr><th>飞书公司主体</th><th>Seal 公司文件夹</th>{editing ? <th>操作</th> : null}</tr></thead>
                       <tbody>
                         {feishuCompanyRows.map((row) => {
@@ -677,7 +685,16 @@ export function FeishuAdminWorkspace({ ref, active, assetFolders, stampLibraryAs
                         : '当前印章类型控件没有可用飞书选项，请先选择审批字段中的印章类型控件。'}</span>
                   </div>
                   <ScrollArea className="trada-table-scroll-area" viewportClassName="archive-table-wrap table-viewport" >
-                    <table className="archive-table feishu-mapping-table">
+                    <table className="trada-data-table archive-table feishu-mapping-table">
+                      <DataTableColumnGroup
+                        columns={[
+                          { key: 'company', width: 'identity' },
+                          { key: 'option', width: 'content' },
+                          { key: 'stamp', width: 'content' },
+                          ...(editing ? [{ key: 'actions', width: 'compact-control' } satisfies DataTableColumnSpec] : []),
+                        ]}
+                        stickyFirstColumn
+                      />
                       <thead><tr><th>公司主体</th><th>飞书印章选项</th><th>Seal 印章</th>{editing ? <th>操作</th> : null}</tr></thead>
                       <tbody>
                         {feishuStampRows.map((row) => {
@@ -731,7 +748,17 @@ export function FeishuAdminWorkspace({ ref, active, assetFolders, stampLibraryAs
 
                 <CollapsiblePanel defaultOpen={editing} key={`section-6-${editing}`} title="账号绑定纠错（管理员）" titleHint="用户默认通过飞书授权页面自助绑定；这里只用于管理员纠错或特殊情况兜底。">
                   <ScrollArea className="trada-table-scroll-area" viewportClassName="archive-table-wrap table-viewport" >
-                    <table className="archive-table feishu-mapping-table">
+                    <table className="trada-data-table archive-table feishu-mapping-table">
+                      <DataTableColumnGroup
+                        columns={[
+                          { key: 'connection', width: 'identity' },
+                          { key: 'feishuUser', width: 'identity' },
+                          { key: 'feishuUserId', width: 'content' },
+                          { key: 'tradaUser', width: 'identity' },
+                          ...(editing ? [{ key: 'actions', width: 'actions' } satisfies DataTableColumnSpec] : []),
+                        ]}
+                        stickyFirstColumn
+                      />
                       <thead><tr><th>飞书连接</th><th>飞书用户</th><th>飞书用户 ID</th><th>Trada 用户</th>{editing ? <th>操作</th> : null}</tr></thead>
                       <tbody>
                         {feishuAdmin.identityLinks.filter((link) => link.connectionId === selectedFeishuConnectionId).map((link) => {

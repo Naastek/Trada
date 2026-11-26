@@ -22,6 +22,7 @@ import { checkPassAuthSession } from '../../../integrations/passAuthSession'
 import { HelpTip, Modal, ModalActions, Page, Panel, useConfirmDialog } from '@trada/ui/surfaces'
 import { SummaryPreferencesProvider } from '@trada/ui/dynamicSummary'
 import { EmptyState, ErrorState, FullscreenState, LoadingState } from '@trada/ui/states'
+import { DataTableColumnGroup, type DataTableColumnSpec } from '@trada/ui/table'
 import { clearWorkbench, createFeishuApprovalRevision, deleteCategory, downloadCurrentRules, downloadRuleBackup, fetchAudit, fetchBatches, fetchPassAuthAccount, fetchRuleBackups, fetchState, importRules, isRuleWritePartialFailure, refreshPassAuthSession, revokePassAuthSession, saveCategory, SESSION_EXPIRED_EVENT, testRules, type AuditEntry, type FeishuApprovalRecord, type RuleBackupSummary, type RuleCategory, type RuleTestResponse, type StatePayload } from './api/client'
 import { AuditLog } from './components/AuditLog'
 import { PdfExportSettingsPage } from './components/PdfExportSettingsPage'
@@ -381,7 +382,7 @@ export default function App() {
       </div>
     </Page>}
     </ContentRefreshTransition>
-    <Modal className="rule-transfer-modal" open={ruleTransferOpen} title="规则备份与导入" onClose={() => { setRuleTransferOpen(false); setImportFile(null) }}>
+    <Modal className="rule-transfer-modal" mobilePresentation="sheet" open={ruleTransferOpen} title="规则备份与导入" onClose={() => { setRuleTransferOpen(false); setImportFile(null) }}>
       <div className="rule-transfer-sections">
         <section>
           <div><strong>自动备份</strong><span>每次规则保存、移动或删除后都会生成服务器备份；导入前会先备份当前规则，可随时下载恢复。</span></div>
@@ -395,13 +396,25 @@ export default function App() {
       </div>
       <ModalActions align="end"><Button disabled={!importFile || saving} variant="primary" onClick={() => void startImport()} loading={saving}>确认导入</Button><Button onClick={() => { setRuleTransferOpen(false); setImportFile(null) }}>取消</Button></ModalActions>
     </Modal>
-    <Modal className="rule-editor-modal" open={Boolean(editor)} title={editor?.category ? `编辑规则：${editor.category.name}` : '新建分类文件夹'} onClose={() => setEditor(null)}>
+    <Modal className="rule-editor-modal" mobilePresentation="sheet" open={Boolean(editor)} title={editor?.category ? `编辑规则：${editor.category.name}` : '新建分类文件夹'} onClose={() => setEditor(null)}>
       {editor ? <>{editorError ? <ErrorState message={editorError} /> : null}<FormGrid variant="default"><Field id="rule-name" label="分类名称" readOnly={Boolean(editor.category && !editor.category.is_custom)} value={editor.name} onChange={(value) => setEditor({ ...editor, name: value })} /><SelectField ariaLabel="报销单据类型" label="报销单据类型" options={FORM_OPTIONS} sortOptions={false} value={editor.form} onChange={(value) => setEditor({ ...editor, form: value })} /><Field label="备注" value={editor.note} onChange={(value) => setEditor({ ...editor, note: value })} /></FormGrid><ModalActions align="end"><Button disabled={saving} icon={<Save size={15} />} variant="primary" onClick={() => void saveEditor()} loading={saving}>保存规则</Button><Button onClick={() => setEditor(null)}>取消</Button></ModalActions></> : null}
     </Modal>
   </AppShell>}</FeishuSettingsProvider></SummaryPreferencesProvider></AccountThemeProvider>
 }
 
-function ReferenceTables({ state }: { state: StatePayload }) { return <details className="advanced-rule-details"><summary>查看系统识别规则</summary><ScrollArea className="trada-table-scroll-area" viewportClassName="reference-tables table-viewport" ><table><caption>开票项目识别规则</caption><thead><tr><th>项目类型</th><th>默认分类</th><th>识别关键词</th><th>业务用途调整</th></tr></thead><tbody>{state.item_types.map((itemType) => <tr key={itemType.key}><td>{itemType.key}</td><td>{itemType.default_category}</td><td>{itemType.keywords.join('、') || '-'}</td><td>{itemType.context_sensitive ? '会根据出差、接待等用途调整' : '不调整'}</td></tr>)}</tbody></table><table><caption>业务用途关键词</caption><thead><tr><th>用途关键词</th><th>调整到分类</th></tr></thead><tbody>{state.context_resolvers.map((rule) => <tr key={rule.category}><td>{rule.keywords.join('、')}</td><td>{rule.category}</td></tr>)}</tbody></table></ScrollArea></details> }
+const ITEM_TYPE_RULE_COLUMNS = [
+  { key: 'key', width: 'identity' },
+  { key: 'category', width: 'content' },
+  { key: 'keywords', width: 'wide-content' },
+  { key: 'context', width: 'content' },
+] satisfies readonly DataTableColumnSpec[]
+
+const CONTEXT_RESOLVER_COLUMNS = [
+  { key: 'keywords', width: 'wide-content' },
+  { key: 'category', width: 'content' },
+] satisfies readonly DataTableColumnSpec[]
+
+function ReferenceTables({ state }: { state: StatePayload }) { return <details className="advanced-rule-details"><summary>查看系统识别规则</summary><ScrollArea className="trada-table-scroll-area" viewportClassName="reference-tables table-viewport" ><table className="trada-data-table"><DataTableColumnGroup columns={ITEM_TYPE_RULE_COLUMNS} stickyFirstColumn /><caption>开票项目识别规则</caption><thead><tr><th>项目类型</th><th>默认分类</th><th>识别关键词</th><th>业务用途调整</th></tr></thead><tbody>{state.item_types.map((itemType) => <tr key={itemType.key}><td>{itemType.key}</td><td>{itemType.default_category}</td><td>{itemType.keywords.join('、') || '-'}</td><td>{itemType.context_sensitive ? '会根据出差、接待等用途调整' : '不调整'}</td></tr>)}</tbody></table><table className="trada-data-table"><DataTableColumnGroup columns={CONTEXT_RESOLVER_COLUMNS} stickyFirstColumn /><caption>业务用途关键词</caption><thead><tr><th>用途关键词</th><th>调整到分类</th></tr></thead><tbody>{state.context_resolvers.map((rule) => <tr key={rule.category}><td>{rule.keywords.join('、')}</td><td>{rule.category}</td></tr>)}</tbody></table></ScrollArea></details> }
 
 function RuleTestWorkspace({ state, file, response, error, testing, onFileSelect, onRun, onEditRule }: { state: StatePayload; file: File | null; response: RuleTestResponse | null; error: string; testing: boolean; onFileSelect: (file: File | null) => void; onRun: () => void; onEditRule: (categoryName: string) => void }) {
   const method = response?.extraction.method === 'pdf_text' ? 'PDF 原文' : response?.extraction.method === 'ocr' ? 'OCR 识别' : '未识别到文字'

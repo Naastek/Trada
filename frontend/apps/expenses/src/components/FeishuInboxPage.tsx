@@ -37,8 +37,8 @@ const STATUS: Record<FeishuApprovalRecord['status'], { label: string; tone: Stat
 function formatAmount(cents: number) { return new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'CNY' }).format(cents / 100) }
 
 function ApprovalTable({ approvals, openingId, showSubmitter, hasFilters, onResetFilters, onOpenApproval, onReviseApproval }: { approvals: FeishuApprovalRecord[]; openingId: string | null; showSubmitter: boolean; hasFilters?: boolean; onResetFilters?: () => void; onOpenApproval?: (approval: FeishuApprovalRecord) => void | Promise<void>; onReviseApproval?: (approval: FeishuApprovalRecord) => void | Promise<void> }) {
-  return <ScrollArea className="trada-table-scroll-area" viewportClassName="table-wrap table-viewport" ><table className="feishu-approval-table">
-    <DataTableColumnGroup columns={showSubmitter ? ADMIN_APPROVAL_COLUMNS : APPROVAL_COLUMNS} />
+  return <ScrollArea className="trada-table-scroll-area" viewportClassName="table-wrap table-viewport" ><table className="trada-data-table feishu-approval-table">
+    <DataTableColumnGroup columns={showSubmitter ? ADMIN_APPROVAL_COLUMNS : APPROVAL_COLUMNS} stickyFirstColumn />
     <thead><tr>{showSubmitter ? <th>提交人</th> : null}<th>报销金额</th><th>审批状态</th><th>发票</th><th>提交时间</th><th><span className="sr-only">操作</span></th></tr></thead>
     <tbody>{approvals.length ? approvals.map((approval) => {
       const status = STATUS[approval.status]

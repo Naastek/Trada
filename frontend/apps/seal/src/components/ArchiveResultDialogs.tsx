@@ -42,6 +42,7 @@ export function ArchiveResultDialogs({ finalizedCase, finalizedBatchFiles, canDo
           </ModalActions>
         </Modal>
         <Modal
+          mobilePresentation="sheet"
           open={Boolean(finalizedBatchFiles)}
           title="批量归档完成"
           titleIcon={<CheckCircle2 aria-hidden="true" size={18} />}

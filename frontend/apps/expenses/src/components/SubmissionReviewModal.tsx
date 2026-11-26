@@ -344,7 +344,7 @@ export function SubmissionReviewModal({
   const previewMatchesConnection = Boolean(preview && connectionId && preview.connectionId === connectionId)
   if (open && (!preview || !previewMatchesConnection)) {
     const selectedConnectionName = targetLabel || '所选报销流程'
-    return <Modal className="submission-review-modal" open title={reviewTitle} onClose={onClose}>
+    return <Modal className="submission-review-modal" mobilePresentation="sheet" open title={reviewTitle} onClose={onClose}>
       <ScrollArea className="submission-review-scroll-area" viewportClassName="submission-review" ref={reviewRef}>
         <section className="submission-review__connection" aria-label="本次审批连接">
           {connectionId ? <small role="status">{isRevision ? '沿原审批重新提交，审批连接和审批流程保持不变。' : `提交至：${selectedConnectionName}`}</small> : null}
@@ -355,7 +355,7 @@ export function SubmissionReviewModal({
     </Modal>
   }
 
-  return <Modal className="submission-review-modal" open={open && Boolean(preview)} title={reviewTitle} onClose={onClose}>
+  return <Modal className="submission-review-modal" mobilePresentation="sheet" open={open && Boolean(preview)} title={reviewTitle} onClose={onClose}>
     {preview && currentItem ? <ScrollArea className="submission-review-scroll-area" viewportClassName="submission-review" ref={reviewRef}>
       <section className="submission-review__connection" aria-label="本次审批连接">
 

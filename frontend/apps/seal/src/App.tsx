@@ -809,6 +809,7 @@ export default function App() {
           /> : null}
         <Modal
           className="feishu-binding-modal"
+          mobilePresentation="sheet"
           closeOnEscape={pendingFeishuBindings.length === 0 && !isSaving}
           hideCloseButton={pendingFeishuBindings.length > 0 || isSaving}
           open={feishuBindingModalOpen}
@@ -850,6 +851,7 @@ export default function App() {
           ) : null}
         </Modal>
         <Modal
+          mobilePresentation="sheet"
           open={Boolean(closingTask)}
           title="关闭任务"
           onClose={() => { if (!isSaving) setClosingTask(null) }}

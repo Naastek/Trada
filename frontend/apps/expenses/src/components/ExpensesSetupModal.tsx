@@ -86,6 +86,7 @@ export function ExpensesSetupModal({
 
   return <Modal
     className="expenses-setup-modal"
+    mobilePresentation="sheet"
     closeOnEscape={false}
     hideCloseButton
     open={open}

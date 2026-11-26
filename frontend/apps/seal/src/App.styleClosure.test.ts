@@ -62,4 +62,10 @@ describe('Seal CSS entry closure', () => {
     expect(() => readSealAppStyles('/fixture/a.css', readSource)).toThrow(/import cycle/)
     expect(() => readSealAppStyles('/fixture/empty.css', readSource)).toThrow(/closure is empty/)
   })
+
+  it('includes narrow-screen workbench pane switching rules', () => {
+    expect(appStyles).toContain('.seal-workbench-mobile-tabs {')
+    expect(appStyles).toContain('.seal-workbench[data-mobile-pane="canvas"] > .workspace-side-panel-scroll-area')
+    expect(appStyles).toContain('.seal-workbench[data-mobile-pane="tools"] > .pdf-panel')
+  })
 })

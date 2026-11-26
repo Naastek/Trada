@@ -571,3 +571,53 @@
 .feishu-import-failure-card--offline .feishu-import-failure-card__heading {
   color: var(--color-text);
 }
+
+.seal-workbench-mobile-tabs {
+  display: none;
+}
+
+@media (max-width: 767px) {
+  .seal-workbench-mobile-tabs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    padding: 8px 10px;
+    border: 1px solid var(--color-border-panel);
+    border-radius: 8px;
+    background: var(--color-surface-subtle);
+  }
+
+  .seal-workbench-mobile-tab {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 36px;
+    padding: 6px 8px;
+    border: 1px solid var(--color-border-medium);
+    border-radius: 6px;
+    background: var(--color-surface);
+    color: var(--color-text-secondary);
+    font-size: 12px;
+    font-weight: 650;
+    white-space: nowrap;
+  }
+
+  .seal-workbench-mobile-tab--active {
+    border-color: var(--color-brand);
+    background: var(--color-brand-soft);
+    color: var(--color-brand);
+  }
+
+  .seal-workbench[data-mobile-pane="canvas"] > .workspace-side-panel-scroll-area {
+    display: none;
+  }
+
+  .seal-workbench[data-mobile-pane="tools"] > .pdf-panel {
+    display: none;
+  }
+
+  .feishu-binding-modal {
+    width: 100%;
+    max-width: 100%;
+  }
+}

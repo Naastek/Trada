@@ -187,7 +187,9 @@ export function PdfWorkspace({
   const [error, setError] = useState('')
   const [previewZoomPercent, setPreviewZoomPercent] = useState(DEFAULT_PREVIEW_ZOOM_PERCENT)
   const [consecutivePreviewCollapsed, setConsecutivePreviewCollapsed] = useState(false)
-  const [thumbnailStripCollapsed, setThumbnailStripCollapsed] = useState(false)
+  const [thumbnailStripCollapsed, setThumbnailStripCollapsed] = useState(
+    () => typeof window !== 'undefined' && Boolean(window.matchMedia?.('(max-width: 767px)').matches),
+  )
   const [thumbnailStripWidth, setThumbnailStripWidth] = useState(DEFAULT_THUMBNAIL_STRIP_WIDTH)
   const [panning, setPanning] = useState(false)
   const pageSizesSignatureRef = useRef('')

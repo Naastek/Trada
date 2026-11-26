@@ -790,3 +790,63 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
 .workbench-group-actions { border-bottom: 1px solid var(--color-border-medium); }
 .workbench-group-actions > span { flex: 1 1 10rem; overflow-wrap: anywhere; }
 .workbench-group-drop { border: 1px dashed var(--color-border-medium); border-radius: 8px; }
+.workbench-mobile-tabs { display: none; }
+
+@media (max-width: 767px) {
+  .workbench-mobile-tabs {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--color-divider);
+    background: var(--color-surface-subtle);
+  }
+  .workbench-mobile-tab {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 36px;
+    padding: 6px 8px;
+    border: 1px solid var(--color-border-medium);
+    border-radius: 6px;
+    background: var(--color-surface);
+    color: var(--color-text-secondary);
+    font-size: 12px;
+    font-weight: 650;
+    white-space: nowrap;
+  }
+  .workbench-mobile-tab--active {
+    border-color: var(--color-brand);
+    background: var(--color-brand-soft);
+    color: var(--color-brand);
+  }
+  .workbench-flow[data-mobile-pane="queue"] > :not(.workbench-mobile-tabs):not(.workbench-queue-scroll-area),
+  .workbench-flow[data-mobile-pane="review"] > :not(.workbench-mobile-tabs):not(.workbench-review-scroll-area),
+  .workbench-flow[data-mobile-pane="detail"] > :not(.workbench-mobile-tabs):not(.workbench-detail-scroll-area) {
+    display: none;
+  }
+  .submission-review__preview-controls { position: static; }
+  .submission-review__toolbar small { display: none; }
+  .submission-review__highlight-layer {
+    position: static;
+    max-width: none;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 8px 10px 0;
+  }
+  .submission-review__document,
+  .submission-review__image-review,
+  .invoice-pdf-review {
+    min-height: 300px;
+    height: min(50dvh, 460px);
+  }
+  .rule-editor-modal,
+  .rule-transfer-modal,
+  .feishu-mapping-modal,
+  .receipt-account-modal,
+  .expenses-setup-modal,
+  .workbench-preview-modal,
+  .submission-review-modal {
+    width: 100%;
+    max-width: 100%;
+  }
+}

@@ -3,7 +3,7 @@ import { SearchField } from '@trada/ui/form'
 import { ScrollArea } from '@trada/ui/scrollArea'
 import { StatusBadge, type StatusBadgeTone } from '@trada/ui/states'
 import { Panel } from '@trada/ui/surfaces'
-import { DataTableColumnGroup, TableEmptyState, TableFilterHeader, TableFilterOptions, TableSortHeader, TableToolbar, tableAriaSort, type DataTableColumnSpec, type TableActiveFilter, type TableSortDirection } from '@trada/ui/table'
+import { DataTableColumnGroup, TableEmptyState, TableFilterHeader, TableFilterOptions, TableSortHeader, TableToolbar, TruncatedCell, tableAriaSort, type DataTableColumnSpec, type TableActiveFilter, type TableSortDirection } from '@trada/ui/table'
 import { useMemo, useState, type Dispatch, type SetStateAction } from 'react'
 import type { SealCaseRecord } from '../../shared/types'
 import { caseApprovalProofUrl, casePdfUrl, sealedPdfUrl, type BootstrapPayload } from '../api/client'
@@ -126,8 +126,8 @@ export function ArchiveView({
                 />
               </TableToolbar>
               <ScrollArea className="trada-table-scroll-area" viewportClassName="archive-table-wrap table-viewport" >
-                <table className="archive-table">
-                  <DataTableColumnGroup columns={columns} />
+                <table className="trada-data-table archive-table">
+                  <DataTableColumnGroup columns={columns} stickyFirstColumn />
                   <thead>
                     <tr>
                       <th aria-sort={tableAriaSort(sortDirectionFor('reason'))}>
@@ -207,7 +207,7 @@ export function ArchiveView({
                               '-'
                             )}
                           </td>
-                          <td className="task-file-name">{record.sourceFileName || '-'}</td>
+                          <td className="task-file-name">{record.sourceFileName ? <TruncatedCell text={record.sourceFileName}>{record.sourceFileName}</TruncatedCell> : '-'}</td>
                           <td>
                             {record.approvalProofFileName ? (
                               <a

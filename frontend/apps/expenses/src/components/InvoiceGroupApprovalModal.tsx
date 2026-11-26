@@ -30,7 +30,7 @@ export function InvoiceGroupApprovalModal({ batch, group, title, disabled, savin
     return () => controller.abort()
   }, [attempt, batch.id, connectionId, group.id])
 
-  return <Modal open title={title} onClose={() => { if (!saving) onClose() }}>
+  return <Modal mobilePresentation="sheet" open title={title} onClose={() => { if (!saving) onClose() }}>
     {saveError ? <ErrorState message={saveError} /> : null}
     {!connectionId ? <EmptyState message="请先选择本次报销的飞书组织和流程。" />
       : loadError ? <ErrorState message={loadError} action={<Button onClick={() => { setLoadError(''); setAttempt((value) => value + 1) }}>重试</Button>} />

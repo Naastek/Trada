@@ -60,4 +60,12 @@ describe('Expenses workbench desktop layout', () => {
     expect(css).toMatch(/\.expenses-view--feishu-inbox,[^}]*\.expenses-view--pdf-export-settings \{ max-width: 1040px; margin-inline: auto; \}/)
     expect(css).toMatch(/\.expenses-view--feishu \{ max-width: 1120px; margin-inline: auto; \}/)
   })
+
+  it('switches workbench panes and unsticks submission review controls on narrow mobile screens', () => {
+    const mobileSheetLayout = css.match(/@media \(max-width: 767px\) \{([\s\S]*)\n\}/)?.[1] ?? ''
+    expect(css).toContain('.workbench-mobile-tabs { display: none; }')
+    expect(mobileSheetLayout).toContain('.workbench-mobile-tabs {')
+    expect(mobileSheetLayout).toContain('.workbench-flow[data-mobile-pane="queue"]')
+    expect(mobileSheetLayout).toContain('.submission-review__preview-controls { position: static; }')
+  })
 })

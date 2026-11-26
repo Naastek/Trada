@@ -318,8 +318,8 @@ export function DraftsView({
                 </div>
               ) : (
               <ScrollArea className="trada-table-scroll-area" viewportClassName="archive-table-wrap table-viewport" >
-                <table className="archive-table">
-                  <DataTableColumnGroup columns={draftColumns} />
+                <table className="trada-data-table archive-table">
+                  <DataTableColumnGroup columns={draftColumns} stickyFirstColumn />
                   <thead>
                     <tr>
                       <th aria-sort={tableAriaSort(sortDirectionFor('title'))}>

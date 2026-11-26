@@ -103,8 +103,8 @@ export function FeishuIdentityMappingsPage({ preferredConnectionId = '', onConne
       >
         <SearchField ariaLabel="搜索账号绑定" clearable placeholder="搜索用户或飞书名称" value={query} onValueChange={setQuery} />
       </TableToolbar>
-      {links.length ? <ScrollArea className="trada-table-scroll-area" viewportClassName="table-wrap table-viewport" ><table>
-        <DataTableColumnGroup columns={[{ key: 'user', width: 'identity' }, { key: 'feishu', width: 'identity' }, { key: 'account', width: 'content' }, { key: 'updated', width: 'date' }, { key: 'actions', width: 'actions' }] satisfies readonly DataTableColumnSpec[]} />
+      {links.length ? <ScrollArea className="trada-table-scroll-area" viewportClassName="table-wrap table-viewport" ><table className="trada-data-table">
+        <DataTableColumnGroup columns={[{ key: 'user', width: 'identity' }, { key: 'feishu', width: 'identity' }, { key: 'account', width: 'content' }, { key: 'updated', width: 'date' }, { key: 'actions', width: 'actions' }] satisfies readonly DataTableColumnSpec[]} stickyFirstColumn />
         <thead><tr><th>Expenses 用户</th><th>飞书用户</th><th>收款账户</th><th>更新时间</th><th>操作</th></tr></thead>
         <tbody>{filteredLinks.length ? filteredLinks.map((link) => {
           const account = accountById.get(link.authUserId)
@@ -113,7 +113,7 @@ export function FeishuIdentityMappingsPage({ preferredConnectionId = '', onConne
         }) : <TableEmptyState colSpan={5} title="无匹配的账号绑定" action={<TextAction onClick={() => setQuery('')}>清空筛选</TextAction>} />}</tbody>
       </table></ScrollArea> : <EmptyState message="暂无账号绑定。" />}
     </Panel>
-    <Modal className="feishu-mapping-modal" open={editorOpen} title={draft.authUserId && links.some((link) => link.authUserId === draft.authUserId) ? '编辑账号绑定' : '新增账号绑定'} onClose={() => { if (!saving) { setDraft(emptyDraft); setEditorOpen(false) } }}>
+    <Modal className="feishu-mapping-modal" mobilePresentation="sheet" open={editorOpen} title={draft.authUserId && links.some((link) => link.authUserId === draft.authUserId) ? '编辑账号绑定' : '新增账号绑定'} onClose={() => { if (!saving) { setDraft(emptyDraft); setEditorOpen(false) } }}>
       <FormGrid variant="default">
         <SelectField description={<HelpTip content="该绑定仅作用于当前飞书主体；切换主体后请重新核对对应账号。" label="账号绑定背景说明" />} ariaLabel="Trada 登录用户" emptyLabel="请选择已开通 Expenses 的用户" label="Trada 登录用户" options={eligibleAccounts.map((account) => ({ value: account.id, label: accountLabel(account) }))} sortOptions={false} value={draft.authUserId} onChange={(authUserId) => setDraft((current) => ({ ...current, authUserId }))} />
         <label className="field"><span>飞书 user_id</span><input aria-describedby="feishu-mapping-user-id-description" aria-label="飞书 user_id" value={draft.feishuUserId} onChange={(event) => setDraft((current) => ({ ...current, feishuUserId: event.target.value }))} /><small className="field__description" id="feishu-mapping-user-id-description">当前企业账号；一个飞书账号只能绑定一个 Trada 用户。</small></label>
