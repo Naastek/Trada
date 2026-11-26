@@ -466,7 +466,11 @@ describe('App', () => {
     await waitFor(() => expect(checkButton).toHaveFocus())
 
     await userEvent.click(signingButton)
-    expect(screen.getByRole('dialog', { name: '签章设置' })).toHaveTextContent('签章调整只用于当前草稿，并会随本次导出临时生成。')
+    const signingDialog = screen.getByRole('dialog', { name: '签章设置' })
+    expect(within(signingDialog).getByRole('heading', { name: '个人默认信息' })).toBeInTheDocument()
+    expect(within(signingDialog).getByRole('heading', { name: '本单用章' })).toBeInTheDocument()
+    expect(within(signingDialog).getByRole('heading', { name: '图层微调' })).toBeInTheDocument()
+    expect(within(signingDialog).getByLabelText('负责人联系电话')).toHaveValue('13800000000')
     await userEvent.keyboard('{Escape}')
     await waitFor(() => expect(signingButton).toHaveFocus())
   })

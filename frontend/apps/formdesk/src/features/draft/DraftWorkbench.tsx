@@ -5,9 +5,10 @@ import { ChoiceSelectControl } from "@trada/ui/choiceSelect"
 import { Button } from "@trada/ui/controls"
 import { FloatingAction,FloatingPopover,FloatingToolbar } from "@trada/ui/floating"
 import { FieldFrame,FileInput,FilterGrid,SelectField,TextAreaControl,Field as TextField } from "@trada/ui/form"
+import { Stack } from "@trada/ui/layout"
 import { ScrollArea } from '@trada/ui/scrollArea'
 import { EmptyState,ErrorState } from "@trada/ui/states"
-import { HelpTip,Modal,ModalActions,Page } from "@trada/ui/surfaces"
+import { HelpTip,Modal,ModalActions,Page,Panel } from "@trada/ui/surfaces"
 import type { ToastTone } from "@trada/ui/toast"
 import { ChevronDown,Copy,Download,FileText,Minus,Plus,Signature,Trash2 } from "lucide-react"
 import { type ReactNode } from "react"
@@ -129,6 +130,7 @@ export function DraftWorkbench({
     setSelectedStampPresetId, selectedSignatureLayer, setSelectedSignatureLayer, removeSignatureLayer,
     selectedLayer, updateSignatureLayer, saveSelectedSignatureLayerAsPresetDefault, resolved,
     uploadingOwnSignature, uploadOwnSignature,
+    operatorPhoneDraft, setOperatorPhoneDraft, savingOperatorPhone, saveOperatorPhone,
     activePreviewField, previewFieldOptions, previewFieldValues, setActivePreviewField,
     updatePreviewField, updateSignatureLayerValues,
   } = useDraftWorkbench({ notices, bootstrap: liveBootstrap, draft, resolved: liveResolved, signatureLayers, onDraftChange, onDraftAutoSync, onBootstrapChange, onDraftReset, onRawInputDirtyChange, onSignatureLayersChange, onToast })
@@ -469,7 +471,6 @@ export function DraftWorkbench({
                 <TextField label="提货仓" value={draft.pickupWarehouseName} onChange={(value) => updateDraft('pickupWarehouseName', value)} highlight={hasMissingField('提货仓')} readOnly={isReadOnly} />
                 <TextField label="提货日期" type="date" value={draft.pickupDate} onChange={(value) => updateDraft('pickupDate', value)} highlight={hasMissingField('提货日期')} readOnly={isReadOnly} />
                 <TextField label="填表日期" type="date" value={draft.fillDate} onChange={(value) => updateDraft('fillDate', value)} highlight={hasMissingField('填表日期')} readOnly={isReadOnly} />
-                <TextField label="联系电话" value={bootstrap.documentDefaults.operatorPhone} onChange={() => undefined} readOnly />
               </FilterGrid>
               </div>
             </section>
@@ -517,190 +518,230 @@ export function DraftWorkbench({
         </div>
 
         <Modal className="draft-signing-modal" open={isSigningOpen} title="签章设置" onClose={() => setIsSigningOpen(false)}>
-          <div className="draft-signing-modal__content">
-          <p className="muted">签章调整只用于当前草稿，并会随本次导出临时生成。制单台仅自动匹配各我方主体绑定的发货专用章。</p>
-          <fieldset className="draft-stamp-options">
-            <legend>本次用章</legend>
-            <CheckboxField
-              checked={draft.pickupStampEnabled !== false}
-              disabled={isReadOnly}
-              label="提货单使用主体用章"
-              onCheckedChange={(pickupStampEnabled) => onDraftChange({ ...draft, pickupStampEnabled })}
-            />
-            <CheckboxField
-              checked={draft.deliveryStampEnabled !== false}
-              disabled={isReadOnly}
-              label="送货单使用主体用章"
-              onCheckedChange={(deliveryStampEnabled) => onDraftChange({ ...draft, deliveryStampEnabled })}
-            />
-            <small className="muted">默认均使用；取消仅影响本次制单。</small>
-          </fieldset>
+          <Stack>
+            {(() => {
+              const ownSignature = signaturePresets.find((preset) => preset.isDefault) ?? signaturePresets[0] ?? null
+              const savedPhone = (bootstrap.documentDefaults.operatorPhone ?? '').trim()
+              const phoneChanged = operatorPhoneDraft.trim() !== savedPhone
+              return (
+                <Panel title="个人默认信息" hint={bootstrap.currentUser.name || bootstrap.currentUser.username}>
+                  <div className="signing-personal-grid">
+                    <div className="signing-phone-row">
+                      <TextField
+                        label="负责人联系电话"
+                        maxLength={40}
+                        placeholder="用于提货单底栏"
+                        readOnly={isReadOnly}
+                        value={operatorPhoneDraft}
+                        onChange={setOperatorPhoneDraft}
+                      />
+                      {!isReadOnly ? (
+                        <Button
+                          disabled={!phoneChanged || savingOperatorPhone}
+                          loading={savingOperatorPhone}
+                          variant="primary"
+                          onClick={() => void saveOperatorPhone()}
+                        >
+                          保存
+                        </Button>
+                      ) : null}
+                    </div>
+                    <div className="signing-own-signature" aria-label="个人签名">
+                      <div className="signing-own-signature__header">
+                        <span className="signing-own-signature__label">个人签名</span>
+                        <span className={`trada-status-badge ${ownSignature ? 'trada-status-badge--ok' : 'trada-status-badge--neutral'}`}>
+                          {ownSignature ? '已绑定' : '未绑定'}
+                        </span>
+                      </div>
+                      <div className="signing-own-signature__body">
+                        <div className="signing-own-signature__thumb">
+                          {ownSignature ? (
+                            <img alt="" aria-hidden="true" src={ownSignature.imageData} />
+                          ) : (
+                            <Signature aria-hidden="true" size={18} />
+                          )}
+                        </div>
+                        {!isReadOnly ? (
+                          <FileInput
+                            accept="image/png,image/jpeg,image/webp"
+                            buttonLabel={uploadingOwnSignature ? '上传中…' : ownSignature ? '更换签名' : '上传签名'}
+                            className="signing-own-signature__upload"
+                            disabled={uploadingOwnSignature}
+                            label="上传或更换个人签名"
+                            placeholder=""
+                            onFileSelect={(file) => void uploadOwnSignature(file)}
+                          />
+                        ) : null}
+                      </div>
+                    </div>
+                  </div>
+                </Panel>
+              )
+            })()}
 
-          {(() => {
-            const ownSignature = signaturePresets.find((preset) => preset.isDefault) ?? signaturePresets[0] ?? null
-            return (
-              <section className="draft-own-signature-card" aria-label="我的个人签名">
-                <div className="draft-own-signature-card__info">
-                  <div className="draft-own-signature-card__thumb">
-                    {ownSignature ? (
-                      <img alt="" aria-hidden="true" src={ownSignature.imageData} />
+            <Panel title="本单用章">
+              <div className="signing-stamp-toggles">
+                <CheckboxField
+                  checked={draft.pickupStampEnabled !== false}
+                  disabled={isReadOnly}
+                  label="提货单使用主体用章"
+                  onCheckedChange={(pickupStampEnabled) => onDraftChange({ ...draft, pickupStampEnabled })}
+                />
+                <CheckboxField
+                  checked={draft.deliveryStampEnabled !== false}
+                  disabled={isReadOnly}
+                  label="送货单使用主体用章"
+                  onCheckedChange={(deliveryStampEnabled) => onDraftChange({ ...draft, deliveryStampEnabled })}
+                />
+              </div>
+            </Panel>
+
+            {!isReadOnly ? (() => {
+              const totalLayerCount = signatureLayers.pickup.length + signatureLayers.delivery.length
+              return (
+                <Panel
+                  title="图层微调"
+                  actions={<span className="trada-status-badge trada-status-badge--neutral">{totalLayerCount} 个图层</span>}
+                >
+                  <div className="signing-layer-module">
+                    <div className="signing-composer">
+                      <SelectField
+                        showEmptyOption={false}
+                        ariaLabel="目标单据"
+                        label="目标单据"
+                        options={[{ value: 'pickup', label: '提货单' }, { value: 'delivery', label: '送货单' }]}
+                        sortOptions={false}
+                        value={signingTargetSide}
+                        onChange={(value) => setSigningTargetSide(value as DocumentSide)}
+                      />
+                      <div className="signing-add-group">
+                        <SelectField
+                          showEmptyOption={false}
+                          ariaLabel="签名素材"
+                          emptyLabel={signaturePresets.length ? '请选择' : '暂无签名'}
+                          label="签名素材"
+                          options={signaturePresets.map((preset) => ({ value: preset.id, label: preset.isDefault ? `${preset.name}（默认）` : preset.name }))}
+                          sortOptions={false}
+                          value={selectedSignaturePresetId}
+                          onChange={setSelectedSignaturePresetId}
+                        />
+                        <Button onClick={() => addSignatureLayer('signature')}>
+                          加入签名
+                        </Button>
+                      </div>
+                      <div className="signing-add-group">
+                        <SelectField
+                          showEmptyOption={false}
+                          ariaLabel="图章素材"
+                          emptyLabel={stampPresets.length ? '请选择' : '未绑定发货章'}
+                          label="发货章素材"
+                          options={stampPresets.map((preset) => ({ value: preset.id, label: preset.isDefault ? `${preset.name}（默认）` : preset.name }))}
+                          sortOptions={false}
+                          value={selectedStampPresetId}
+                          onChange={setSelectedStampPresetId}
+                        />
+                        <Button onClick={() => addSignatureLayer('stamp')}>
+                          加入图章
+                        </Button>
+                      </div>
+                    </div>
+
+                    {totalLayerCount > 0 ? (
+                      <div className="signing-workspace">
+                        <div className="signing-layer-panel">
+                          <div className="signing-subpanel-heading">
+                            <h3>已添加</h3>
+                            <span>{totalLayerCount} 项</span>
+                          </div>
+                          <div className="signing-layer-list" aria-label="已添加签章">
+                            {(['pickup', 'delivery'] as DocumentSide[]).flatMap((side) =>
+                              signatureLayers[side].map((layer) => (
+                                <div
+                                  className={
+                                    selectedSignatureLayer?.id === layer.id
+                                      ? 'signing-layer-row signing-layer-row--active'
+                                      : 'signing-layer-row'
+                                  }
+                                  key={layer.id}
+                                >
+                                  <button
+                                    className="signing-layer-select"
+                                    type="button"
+                                    onClick={() => setSelectedSignatureLayer({ side, id: layer.id })}
+                                  >
+                                    <span>{layer.name}，{sideLabel(side)}</span>
+                                    <small>{signingKindLabel(layer.kind)}</small>
+                                  </button>
+                                  <button
+                                    aria-label={`删除签章图层 ${layer.name}`}
+                                    className="table-action table-action--danger"
+                                    onClick={() => removeSignatureLayer(side, layer.id)}
+                                    type="button"
+                                  >
+                                    <Trash2 aria-hidden="true" size={14} />
+                                  </button>
+                                </div>
+                              )),
+                            )}
+                          </div>
+                        </div>
+                        <div className="signing-adjustment-panel">
+                          <div className="signing-subpanel-heading">
+                            <h3>位置与样式</h3>
+                            <span>{selectedLayer ? selectedLayer.name : '未选择'}</span>
+                          </div>
+                          {selectedLayer && selectedSignatureLayer ? (
+                            <div className="signature-adjustments">
+                              <TextField
+                                label="横向位置"
+                                type="number"
+                                value={String(selectedLayer.x)}
+                                onChange={(value) => updateSignatureLayer('x', value)}
+                              />
+                              <TextField
+                                label="纵向位置"
+                                type="number"
+                                value={String(selectedLayer.y)}
+                                onChange={(value) => updateSignatureLayer('y', value)}
+                              />
+                              <TextField
+                                label="宽度"
+                                type="number"
+                                value={String(selectedLayer.width)}
+                                onChange={(value) => updateSignatureLayer('width', value)}
+                              />
+                              <TextField
+                                label="高度"
+                                type="number"
+                                value={String(selectedLayer.height)}
+                                onChange={(value) => updateSignatureLayer('height', value)}
+                              />
+                              <TextField
+                                label="角度"
+                                type="number"
+                                value={String(selectedLayer.rotation)}
+                                onChange={(value) => updateSignatureLayer('rotation', value)}
+                              />
+                              <Button
+                                className="signature-default-save"
+                                onClick={() => void saveSelectedSignatureLayerAsPresetDefault()}
+                              >
+                                保存为默认参数
+                              </Button>
+                            </div>
+                          ) : (
+                            <EmptyState className="muted signing-empty-state" title={null} message="请选择左侧图层" />
+                          )}
+                        </div>
+                      </div>
                     ) : (
-                      <Signature aria-hidden="true" size={20} />
+                      <EmptyState className="muted signing-empty-state" title={null} message="暂无图层" />
                     )}
                   </div>
-                  <div className="draft-own-signature-card__text">
-                    <strong>我的个人签名（{bootstrap.currentUser.name || bootstrap.currentUser.username}）</strong>
-                    <span className="muted">
-                      {ownSignature
-                        ? `已绑定「${ownSignature.name}」，提货单底栏将自动盖签手写签名图。`
-                        : '尚未绑定个人签名，当前提货单底栏将回退显示账号姓名文字。'}
-                    </span>
-                  </div>
-                </div>
-                {!isReadOnly ? (
-                  <FileInput
-                    accept="image/png,image/jpeg,image/webp"
-                    buttonLabel={uploadingOwnSignature ? '上传中…' : ownSignature ? '更换签名' : '上传个人签名'}
-                    className="draft-own-signature-card__upload"
-                    disabled={uploadingOwnSignature}
-                    label="上传或更换个人签名"
-                    placeholder=""
-                    onFileSelect={(file) => void uploadOwnSignature(file)}
-                  />
-                ) : null}
-              </section>
-            )
-          })()}
-
-          {!isReadOnly ? (
-            <div className="signing-composer">
-              <SelectField showEmptyOption={false}
-                ariaLabel="目标单据"
-                label="目标单据"
-                options={[{ value: 'pickup', label: '提货单' }, { value: 'delivery', label: '送货单' }]}
-                sortOptions={false}
-                value={signingTargetSide}
-                onChange={(value) => setSigningTargetSide(value as DocumentSide)}
-              />
-              <div className="signing-add-group">
-                <SelectField showEmptyOption={false}
-                  ariaLabel="签名素材"
-                  emptyLabel={signaturePresets.length ? '请选择' : '暂无签名'}
-                  label="签名素材"
-                  options={signaturePresets.map((preset) => ({ value: preset.id, label: preset.isDefault ? `${preset.name}（默认）` : preset.name }))}
-                  sortOptions={false}
-                  value={selectedSignaturePresetId}
-                  onChange={setSelectedSignaturePresetId}
-                />
-                <Button onClick={() => addSignatureLayer('signature')}>
-                  加入签名
-                </Button>
-              </div>
-              <div className="signing-add-group">
-                <SelectField showEmptyOption={false} ariaLabel="图章素材" emptyLabel={stampPresets.length ? '请选择' : '当前主体未绑定发货专用章'} label="发货章素材" options={stampPresets.map((preset) => ({ value: preset.id, label: preset.isDefault ? `${preset.name}（默认）` : preset.name }))} sortOptions={false} value={selectedStampPresetId} onChange={setSelectedStampPresetId} />
-                <Button onClick={() => addSignatureLayer('stamp')}>
-                  加入图章
-                </Button>
-              </div>
-            </div>
-          ) : null}
-          {!isReadOnly ? (
-            <div className="signing-workspace">
-              <fieldset className="signing-layer-panel">
-                <legend>
-                  <strong>已添加</strong>
-                  <span>{signatureLayers.pickup.length + signatureLayers.delivery.length} 个图层</span>
-                </legend>
-                <div className="signing-layer-list" aria-label="已添加签章">
-                  {(['pickup', 'delivery'] as DocumentSide[]).flatMap((side) =>
-                    signatureLayers[side].map((layer) => (
-                      <div
-                        className={
-                          selectedSignatureLayer?.id === layer.id
-                            ? 'signing-layer-row signing-layer-row--active'
-                            : 'signing-layer-row'
-                        }
-                        key={layer.id}
-                      >
-                        <button
-                          className="signing-layer-select"
-                          type="button"
-                          onClick={() => setSelectedSignatureLayer({ side, id: layer.id })}
-                        >
-                          <span>{layer.name}，{sideLabel(side)}</span>
-                          <small>{signingKindLabel(layer.kind)}</small>
-                        </button>
-                        <button
-                          aria-label={`删除签章图层 ${layer.name}`}
-                          className="table-action table-action--danger"
-                          onClick={() => removeSignatureLayer(side, layer.id)}
-                          type="button"
-                        >
-                          <Trash2 aria-hidden="true" size={14} />
-                        </button>
-                      </div>
-                    )),
-                  )}
-                  {signatureLayers.pickup.length + signatureLayers.delivery.length === 0 ? (
-                    <EmptyState className="muted signing-empty-state" title={null} message="暂无签章图层。" />
-                  ) : null}
-                </div>
-              </fieldset>
-              <fieldset className="signing-adjustment-panel">
-                <legend>
-                  <strong>位置与样式</strong>
-                  <span>{selectedLayer ? selectedLayer.name : '选择图层后调整'}</span>
-                </legend>
-                {selectedLayer && selectedSignatureLayer ? (
-                  <div className="signature-adjustments">
-                    <TextField
-                      label="横向位置"
-                      type="number"
-                      value={String(selectedLayer.x)}
-                      onChange={(value) => updateSignatureLayer('x', value)}
-                    />
-                    <TextField
-                      label="纵向位置"
-                      type="number"
-                      value={String(selectedLayer.y)}
-                      onChange={(value) => updateSignatureLayer('y', value)}
-                    />
-                    <TextField
-                      label="宽度"
-                      type="number"
-                      value={String(selectedLayer.width)}
-                      onChange={(value) => updateSignatureLayer('width', value)}
-                    />
-                    <TextField
-                      label="高度"
-                      type="number"
-                      value={String(selectedLayer.height)}
-                      onChange={(value) => updateSignatureLayer('height', value)}
-                    />
-                    <TextField
-                      label="角度"
-                      type="number"
-                      value={String(selectedLayer.rotation)}
-                      onChange={(value) => updateSignatureLayer('rotation', value)}
-                    />
-                    <Button
-                      className="signature-default-save"
-                      onClick={() => void saveSelectedSignatureLayerAsPresetDefault()}
-                    >
-                      保存为默认参数
-                    </Button>
-                  </div>
-                ) : (
-                  <EmptyState
-                    className="muted signing-empty-state"
-                    title={null}
-                    message="从左侧或预览图选择一个签名或图章后，可调整位置、大小和角度。"
-                  />
-                )}
-              </fieldset>
-            </div>
-          ) : null}
-          </div>
+                </Panel>
+              )
+            })() : null}
+          </Stack>
         </Modal>
 
         <section className="draft-preview" aria-label="单据预览">

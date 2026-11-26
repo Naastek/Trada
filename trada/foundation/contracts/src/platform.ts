@@ -90,6 +90,7 @@ export type FormDeskPermissionProfileDto = {
   id: string
   username: string
   displayName: string
+  phone?: string
   role?: FormDeskRoleDto
   customerIds: string[]
   updatedAt: unknown

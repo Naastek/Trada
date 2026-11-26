@@ -1,4 +1,4 @@
-import { requestErrorMessage } from '../api'
+import { getBusinessPermissions, requestErrorMessage, setFormDeskPhone } from '../api'
 import { ScrollArea } from '@trada/ui/scrollArea'
 import { useCallback, useEffect, useRef, useState } from "react"
 import { evaluatePassword } from "@trada/shared/passwordPolicy"
@@ -71,6 +71,10 @@ export function AccountDetailPanel({
   onStatusChange,
 }: AccountDetailPanelProps) {
   const [draftDisplayName, setDraftDisplayName] = useState('')
+  const [savedOperatorPhone, setSavedOperatorPhone] = useState('')
+  const [draftOperatorPhone, setDraftOperatorPhone] = useState('')
+  const [operatorPhoneLoading, setOperatorPhoneLoading] = useState(false)
+  const [operatorPhoneUnavailable, setOperatorPhoneUnavailable] = useState(false)
   const [draftAccountType, setDraftAccountType] = useState<AccountType>('standard')
   const [draftStatus, setDraftStatus] = useState<AccountStatus>('active')
   const [sharedConfirmation, setSharedConfirmation] = useState('')
@@ -136,10 +140,64 @@ export function AccountDetailPanel({
     }
   }, [account])
 
+  const hasFormDeskAccess = Boolean(
+    account && (account.isPlatformAdmin || account.grants.some((grant) => grant.moduleKey === 'formdesk' && grant.enabled)),
+  )
+
+  useEffect(() => {
+    if (!account || !hasFormDeskAccess) {
+      setSavedOperatorPhone('')
+      setDraftOperatorPhone('')
+      setOperatorPhoneLoading(false)
+      setOperatorPhoneUnavailable(false)
+      return
+    }
+
+    let active = true
+    setOperatorPhoneLoading(true)
+    setOperatorPhoneUnavailable(false)
+
+    void getBusinessPermissions(account.id, 'formdesk')
+      .then((response) => {
+        if (!active) return
+        const formdesk = response.formdesk
+        if (formdesk?.ok && formdesk.data.profile) {
+          const phone = (formdesk.data.profile.phone ?? '').trim()
+          setSavedOperatorPhone(phone)
+          setDraftOperatorPhone(phone)
+          setOperatorPhoneUnavailable(false)
+        } else {
+          setSavedOperatorPhone('')
+          setDraftOperatorPhone('')
+          setOperatorPhoneUnavailable(true)
+        }
+      })
+      .catch(() => {
+        if (!active) return
+        setSavedOperatorPhone('')
+        setDraftOperatorPhone('')
+        setOperatorPhoneUnavailable(true)
+      })
+      .finally(() => {
+        if (active) setOperatorPhoneLoading(false)
+      })
+
+    return () => {
+      active = false
+    }
+  }, [account?.id, hasFormDeskAccess])
+
   const hasDisplayNameChange = Boolean(account && draftDisplayName.trim() !== accountDisplayName(account))
+  const hasOperatorPhoneChange = Boolean(
+    account &&
+      hasFormDeskAccess &&
+      !operatorPhoneLoading &&
+      !operatorPhoneUnavailable &&
+      draftOperatorPhone.trim() !== savedOperatorPhone,
+  )
   const hasAccountTypeChange = Boolean(account && draftAccountType !== accountTypeFromAccount(account))
   const hasStatusChange = Boolean(account && !isCurrentAccount && draftStatus !== account.status)
-  const hasSharedChanges = hasStatusChange || hasDisplayNameChange || hasAccountTypeChange
+  const hasSharedChanges = hasStatusChange || hasDisplayNameChange || hasAccountTypeChange || hasOperatorPhoneChange
   const requiresSharedConfirmation = Boolean(account && (hasStatusChange || hasAccountTypeChange))
 
   useEffect(() => {
@@ -151,11 +209,16 @@ export function AccountDetailPanel({
 
     const statusChanged = !isCurrentAccount && draftStatus !== account.status
     const displayNameChanged = draftDisplayName.trim() !== accountDisplayName(account)
+    const operatorPhoneChanged =
+      hasFormDeskAccess &&
+      !operatorPhoneLoading &&
+      !operatorPhoneUnavailable &&
+      draftOperatorPhone.trim() !== savedOperatorPhone
     const accountTypeChanged = draftAccountType !== accountTypeFromAccount(account)
     const profileChanged = displayNameChanged || accountTypeChanged
     const needsConfirmation = statusChanged || accountTypeChanged
 
-    if (!statusChanged && !profileChanged) {
+    if (!statusChanged && !profileChanged && !operatorPhoneChanged) {
       setSharedMessage('没有未保存的账号设置')
       return true
     }
@@ -178,6 +241,13 @@ export function AccountDetailPanel({
         )
       }
 
+      if (operatorPhoneChanged) {
+        const result = await setFormDeskPhone(account.id, draftOperatorPhone.trim())
+        const nextPhone = (result.profile.phone ?? '').trim()
+        setSavedOperatorPhone(nextPhone)
+        setDraftOperatorPhone(nextPhone)
+      }
+
       if (statusChanged) {
         await onStatusChange(account, draftStatus, sharedConfirmation)
       }
@@ -195,10 +265,15 @@ export function AccountDetailPanel({
     account,
     draftAccountType,
     draftDisplayName,
+    draftOperatorPhone,
     draftStatus,
+    hasFormDeskAccess,
     isCurrentAccount,
     onProfileChange,
     onStatusChange,
+    operatorPhoneLoading,
+    operatorPhoneUnavailable,
+    savedOperatorPhone,
     sharedConfirmation,
   ])
 
@@ -338,6 +413,12 @@ export function AccountDetailPanel({
                 <dt>密码状态</dt>
                 <dd>{activeAccount.mustChangePassword ? '需用户修改密码' : '可直接登录'}</dd>
               </div>
+              {hasFormDeskAccess && !operatorPhoneUnavailable ? (
+                <div>
+                  <dt>负责人联系电话</dt>
+                  <dd>{operatorPhoneLoading ? '读取中…' : savedOperatorPhone || '未设置'}</dd>
+                </div>
+              ) : null}
             </dl>
 
             <div className="shared-profile-grid">
@@ -350,6 +431,19 @@ export function AccountDetailPanel({
                 />
               </label>
               <SelectField ariaLabel="账号类型" label="账号类型" options={[{ value: 'standard', label: '普通账号' }, { value: 'platform_admin', label: '平台管理员' }]} sortOptions={false} value={draftAccountType} onChange={(value) => setDraftAccountType(value as AccountType)} />
+              {hasFormDeskAccess && !operatorPhoneUnavailable ? (
+                <label className="passauth-field">
+                  负责人联系电话
+                  <input
+                    className="passauth-text-input"
+                    disabled={operatorPhoneLoading}
+                    maxLength={40}
+                    placeholder="用于制单台提货单底栏"
+                    value={draftOperatorPhone}
+                    onChange={(event) => setDraftOperatorPhone(event.target.value)}
+                  />
+                </label>
+              ) : null}
             </div>
 
             {isCurrentAccount ? (
@@ -359,6 +453,7 @@ export function AccountDetailPanel({
             )}
             {hasSharedChanges ? <Button onClick={() => {
               setDraftDisplayName(accountDisplayName(activeAccount))
+              setDraftOperatorPhone(savedOperatorPhone)
               setDraftAccountType(accountTypeFromAccount(activeAccount))
               setDraftStatus(activeAccount.status)
               setSharedConfirmation('')

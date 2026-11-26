@@ -153,6 +153,7 @@ function toProfile(
     id: user.id,
     username: user.username,
     displayName: user.name || user.username,
+    phone: user.phone ?? '',
     role: effectiveRole,
     customerIds: locked
       ? (allCustomerIds ?? repository.listRecords('customers').map((customer) => customer.id))
@@ -267,6 +268,38 @@ export function createModuleAdminRoutes(
     response.json({
       ...permissionsResponse(repository, authUserId, user),
     })
+  })
+
+  router.put('/platform/users/:authUserId/phone', (request, response) => {
+    const authUserId = request.params.authUserId
+    const payload = isPlainObject(request.body) ? request.body : {}
+    actorValue(payload)
+
+    if (typeof payload.phone !== 'string') {
+      throw new HttpError(400, '负责人联系电话必须是字符串')
+    }
+
+    const phone = payload.phone.trim()
+    if (phone.length > 40) {
+      throw new HttpError(400, '负责人联系电话不能超过 40 个字符')
+    }
+
+    const user = findUser(repository, authUserId)
+    const updatedUser = repository.updateUser(user.id, {
+      username: user.username,
+      role: user.role,
+      name: user.name,
+      phone,
+      signatureImage: user.signatureImage,
+      customerIds: user.customerIds ?? [],
+    })
+
+    response.json(permissionsResponse(
+      repository,
+      authUserId,
+      updatedUser,
+      targetIsPlatformAdminFromPayload(payload),
+    ))
   })
 
   router.get('/platform/users/:authUserId/permissions', async (request, response, next) => {

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Button } from '@trada/ui/controls'
 import { EmptyState } from '@trada/ui/states'
-import { FileInput } from '@trada/ui/form'
+import { Field, FileInput } from '@trada/ui/form'
 import { Page } from '@trada/ui/surfaces'
 import type { ToastTone } from '@trada/ui/toast'
 
@@ -34,14 +34,17 @@ export function AccountsWorkspace({
 }) {
   const { readOnly } = useMasterDataPreferences()
   const account = readOnly ? bootstrap.currentUser : bootstrap.authenticatedUser ?? bootstrap.currentUser
+  const [operatorPhone, setOperatorPhone] = useState(account.phone ?? '')
+  const [isSavingPhone, setIsSavingPhone] = useState(false)
   const [signatureImage, setSignatureImage] = useState(account.signatureImage ?? '')
   const [signatureFile, setSignatureFile] = useState<File | null>(null)
   const [isSaving, setIsSaving] = useState(false)
 
   useEffect(() => {
+    setOperatorPhone(account.phone ?? '')
     setSignatureImage(account.signatureImage ?? '')
     setSignatureFile(null)
-  }, [account.id, account.signatureImage])
+  }, [account.id, account.phone, account.signatureImage])
 
   async function readAccountSignatureFile(file: File | null) {
     if (!file || readOnly) return
@@ -64,6 +67,39 @@ export function AccountsWorkspace({
       .map((customer) => formatCustomerName(customer))
 
     return customerNames.length > 0 ? customerNames.join('、') : '无客户权限'
+  }
+
+  async function saveOperatorPhone() {
+    if (readOnly) return
+    const normalizedPhone = operatorPhone.trim()
+    if (normalizedPhone.length > 40) {
+      onToast('负责人联系电话不能超过 40 个字符。', 'error')
+      return
+    }
+    setIsSavingPhone(true)
+    try {
+      const saved = await requestJson<{ phone: string }>('/api/account/phone', {
+        method: 'PUT',
+        body: JSON.stringify({ phone: normalizedPhone }),
+      })
+      onBootstrapChange({
+        ...bootstrap,
+        currentUser: { ...bootstrap.currentUser, phone: saved.phone },
+        ...(bootstrap.authenticatedUser
+          ? { authenticatedUser: { ...bootstrap.authenticatedUser, phone: saved.phone } }
+          : {}),
+        documentDefaults: {
+          ...bootstrap.documentDefaults,
+          operatorPhone: saved.phone,
+        },
+      })
+      setOperatorPhone(saved.phone)
+      onToast('负责人联系电话已保存。', 'success')
+    } catch (error) {
+      onToast(requestErrorMessage(error, '负责人联系电话保存失败。'), 'error')
+    } finally {
+      setIsSavingPhone(false)
+    }
   }
 
   async function saveSignature() {
@@ -93,6 +129,24 @@ export function AccountsWorkspace({
           <div><dt>角色</dt><dd>{userRoleLabel(account)}</dd></div>
           <div><dt>客户权限</dt><dd>{renderCustomerPermissions()}</dd></div>
         </dl>
+        <div className="account-phone-editor">
+          <Field
+            label="负责人联系电话"
+            maxLength={40}
+            placeholder="用于提货单底栏"
+            readOnly={readOnly}
+            value={operatorPhone}
+            onChange={setOperatorPhone}
+          />
+          <Button
+            disabled={readOnly || isSavingPhone || operatorPhone.trim() === (account.phone ?? '').trim()}
+            loading={isSavingPhone}
+            variant="primary"
+            onClick={() => void saveOperatorPhone()}
+          >
+            保存电话
+          </Button>
+        </div>
       </section>
       <section className="panel account-signature-panel" aria-labelledby="account-signature-title">
         <div className="panel-heading"><h2 id="account-signature-title">我的签名</h2></div>

@@ -158,6 +158,7 @@ describe('buildDocumentHtml', () => {
     expect(html).not.toContain('血印鉴')
     expect(html).toContain('请填写您的联系方式')
     expect(html).toContain('委托方盖章')
+    expect(html).toContain('负责人联系电话')
   })
 
   it('labels the pickup contract as optional for no-contract products', () => {

@@ -1,5 +1,5 @@
 import type { ToastTone } from "@trada/ui/toast"
-import { useState, type ReactNode } from "react"
+import { useEffect, useState, type ReactNode } from "react"
 import { recognizeDraftFromRawInput } from "../../../shared/autoFill"
 import { DOCUMENT_DETAIL_LINE_COUNT } from "../../../shared/documentLines"
 import { createBlankDraftValues,createEmptyLineItem,syncDraftFromLineItems } from "../../../shared/draftModel"
@@ -659,6 +659,45 @@ export function useDraftWorkbench({
   }
 
   const [uploadingOwnSignature, setUploadingOwnSignature] = useState(false)
+  const [operatorPhoneDraft, setOperatorPhoneDraft] = useState(liveBootstrap.documentDefaults.operatorPhone ?? '')
+  const [savingOperatorPhone, setSavingOperatorPhone] = useState(false)
+
+  useEffect(() => {
+    setOperatorPhoneDraft(liveBootstrap.documentDefaults.operatorPhone ?? '')
+  }, [liveBootstrap.currentUser.id, liveBootstrap.documentDefaults.operatorPhone])
+
+  async function saveOperatorPhone() {
+    if (isReadOnly) return
+    const normalizedPhone = operatorPhoneDraft.trim()
+    if (normalizedPhone.length > 40) {
+      onToast('负责人联系电话不能超过 40 个字符。', 'error')
+      return
+    }
+    setSavingOperatorPhone(true)
+    try {
+      const saved = await requestJson<{ phone: string }>('/api/account/phone', {
+        method: 'PUT',
+        body: JSON.stringify({ phone: normalizedPhone }),
+      })
+      onBootstrapChange({
+        ...liveBootstrap,
+        currentUser: { ...liveBootstrap.currentUser, phone: saved.phone },
+        ...(liveBootstrap.authenticatedUser
+          ? { authenticatedUser: { ...liveBootstrap.authenticatedUser, phone: saved.phone } }
+          : {}),
+        documentDefaults: {
+          ...liveBootstrap.documentDefaults,
+          operatorPhone: saved.phone,
+        },
+      })
+      setOperatorPhoneDraft(saved.phone)
+      onToast('负责人联系电话已保存。', 'success')
+    } catch (error) {
+      onToast(requestErrorMessage(error, '负责人联系电话保存失败，请重试。'), 'error')
+    } finally {
+      setSavingOperatorPhone(false)
+    }
+  }
 
   async function uploadOwnSignature(file: File | null | undefined) {
     if (isReadOnly || !file) return
@@ -941,6 +980,7 @@ export function useDraftWorkbench({
     setSelectedStampPresetId, selectedSignatureLayer, setSelectedSignatureLayer, removeSignatureLayer,
     selectedLayer, updateSignatureLayer, saveSelectedSignatureLayerAsPresetDefault, resolved,
     uploadingOwnSignature, uploadOwnSignature,
+    operatorPhoneDraft, setOperatorPhoneDraft, savingOperatorPhone, saveOperatorPhone,
     activePreviewField, previewFieldOptions, previewFieldValues, setActivePreviewField,
     updatePreviewField, updateSignatureLayerValues,
   }
