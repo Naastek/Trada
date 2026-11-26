@@ -48,7 +48,7 @@ export declare const RAW_TRADA_APP_MANIFEST: {
         readonly key: "stoka";
         readonly technicalKey: "stoka";
         readonly label: "Stoka";
-        readonly chineseName: "供应链调度";
+        readonly chineseName: "计划";
         readonly kind: "business-app";
         readonly lifecycle: "active";
         readonly runtimeEnabled: true;

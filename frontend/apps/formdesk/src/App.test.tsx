@@ -216,7 +216,7 @@ describe('App', () => {
     expect(menuScope.getByText('FormDesk')).toBeInTheDocument()
     expect(menuScope.getByText('制单')).toBeInTheDocument()
     expect(menuScope.getByText('Stoka')).toBeInTheDocument()
-    expect(menuScope.getByText('供应链调度')).toBeInTheDocument()
+    expect(menuScope.getByText('计划')).toBeInTheDocument()
     expect(menuScope.getByText('PassAuth')).toBeInTheDocument()
     expect(menuScope.getByText('账号中心')).toBeInTheDocument()
     expect(menuScope.queryByText('当前')).not.toBeInTheDocument()
@@ -367,7 +367,7 @@ describe('App', () => {
 
     const switcher = screen.getByRole('navigation', { name: '切换软件' })
     expect(within(switcher).getByRole('link', { name: 'FormDesk 制单' })).toHaveAttribute('href', '/trada/formdesk/')
-    expect(within(switcher).getByRole('link', { name: 'Stoka 供应链调度' })).toHaveAttribute('href', '/trada/stoka/')
+    expect(within(switcher).getByRole('link', { name: 'Stoka 计划' })).toHaveAttribute('href', '/trada/stoka/')
     expect(within(switcher).getByRole('link', { name: 'PassAuth 账号中心' })).toHaveAttribute('href', '/trada/passauth/')
   })
 

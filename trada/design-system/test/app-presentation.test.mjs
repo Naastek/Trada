@@ -9,7 +9,7 @@ const root = new URL('../../../', import.meta.url)
 const manifest = JSON.parse(await readFile(new URL('trada/foundation/shared/src/app-manifest.json', root), 'utf8'))
 const { TRADA_APP_CATEGORIES, buildTradaAppSwitchOptions, groupAppSwitchOptions } = await tsImport('../src/appSwitch.ts', import.meta.url)
 const expected = { passauth: 'PassAuth', formdesk: 'FormDesk', stoka: 'Stoka', seal: 'Seal', expenses: 'Expenses', richer: 'Richer', calculator: 'Calculator', folio: 'Folio', buttercheck: 'Buttercheck', label: 'Label' }
-const expectedChineseNames = { passauth: '账号中心', formdesk: '制单', stoka: '供应链调度', seal: '用印归档', expenses: '费用报销', richer: '管理会计', calculator: '盈利测算', folio: '资料中心', buttercheck: '为了黄油！', label: '样品标签' }
+const expectedChineseNames = { passauth: '账号中心', formdesk: '制单', stoka: '计划', seal: '用印归档', expenses: '费用报销', richer: '管理会计', calculator: '盈利测算', folio: '资料中心', buttercheck: '为了黄油！', label: '样品标签' }
 
 test('runtime App names and Chinese names come from the unique manifest source of truth', () => {
   const apps = manifest.apps.filter(app => app.runtimeEnabled)

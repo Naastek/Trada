@@ -106,7 +106,7 @@ describe('App account management', () => {
   it('shows access denied instead of redirecting when PassAuth denies Stoka access', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       if (String(input) === '/api/me') {
-        return jsonResponse({ message: '没有供应链调度访问权限' }, 403)
+        return jsonResponse({ message: '没有计划访问权限' }, 403)
       }
 
       return rowsResponse()
@@ -114,8 +114,8 @@ describe('App account management', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '无权访问供应链调度' })).toBeInTheDocument()
-    expect(screen.getByText('没有供应链调度访问权限')).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '无权访问计划' })).toBeInTheDocument()
+    expect(screen.getByText('没有计划访问权限')).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: '使用 PassAuth 登录' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '登录' })).not.toBeInTheDocument()
   })
@@ -480,7 +480,7 @@ describe('App account management', () => {
     await userEvent.click(switcherScope.getByRole('button', { name: /切换软件/ }))
     const menu = screen.getByRole('menu', { name: '切换软件' })
     expect(within(menu).getByText('Stoka')).toBeInTheDocument()
-    expect(within(menu).getByText('供应链调度')).toBeInTheDocument()
+    expect(within(menu).getByText('计划')).toBeInTheDocument()
     expect(within(menu).getByText('FormDesk')).toBeInTheDocument()
     expect(within(menu).getByText('制单')).toBeInTheDocument()
     expect(within(menu).getByText('PassAuth')).toBeInTheDocument()
@@ -675,7 +675,7 @@ describe('App account management', () => {
     await userEvent.click(screen.getByRole('button', { name: '打开软件切换' }))
 
     const switcher = screen.getByRole('navigation', { name: '切换软件' })
-    expect(within(switcher).getByRole('link', { name: 'Stoka 供应链调度' })).toHaveAttribute('href', '/trada/stoka/')
+    expect(within(switcher).getByRole('link', { name: 'Stoka 计划' })).toHaveAttribute('href', '/trada/stoka/')
     expect(within(switcher).getByRole('link', { name: 'FormDesk 制单' })).toHaveAttribute('href', '/trada/formdesk/')
     expect(within(switcher).getByRole('link', { name: 'PassAuth 账号中心' })).toHaveAttribute('href', '/trada/passauth/')
   })

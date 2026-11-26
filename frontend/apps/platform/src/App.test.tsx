@@ -159,7 +159,7 @@ describe('PassAuth UI', () => {
     await user.click(appSwitch)
     const switchMenu = await screen.findByRole('menu', { name: '切换软件' })
     expect(within(switchMenu).getByRole('menuitem', { name: /FormDesk 制单/i })).toHaveAttribute('href', '/trada/formdesk/')
-    expect(within(switchMenu).getByRole('menuitem', { name: /Stoka 供应链调度/i })).toHaveAttribute('href', '/trada/stoka/')
+    expect(within(switchMenu).getByRole('menuitem', { name: /Stoka 计划/i })).toHaveAttribute('href', '/trada/stoka/')
     expect(within(switchMenu).getByRole('menuitem', { name: /PassAuth 账号中心/i })).toHaveAttribute('aria-current', 'page')
     expect(screen.getByLabelText('Expenses 已开通')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /用户与权限/i })).toBeInTheDocument()

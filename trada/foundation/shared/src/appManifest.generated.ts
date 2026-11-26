@@ -63,7 +63,7 @@ export const RAW_TRADA_APP_MANIFEST = {
       "key": "stoka",
       "technicalKey": "stoka",
       "label": "Stoka",
-      "chineseName": "供应链调度",
+      "chineseName": "计划",
       "kind": "business-app",
       "lifecycle": "active",
       "runtimeEnabled": true,

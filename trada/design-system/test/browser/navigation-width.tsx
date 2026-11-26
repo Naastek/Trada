@@ -34,7 +34,7 @@ function Fixture() {
     return <><nav className={className}>{children}</nav>{app === 'formdesk' ? <nav className="nav-list sidebar-account-nav"><button className="nav-item" type="button"><Package size={17} /><span>账号</span></button></nav> : null}</>
   }
   const mobile = app === 'richer' ? <div className="richer-mobile-menu-content"><ScrollArea className="richer-mobile-menu__nav-scroll-area" viewportClassName="richer-mobile-menu__nav"><section className="richer-nav-group">{items()}</section></ScrollArea><div className="richer-mobile-menu__footer">示例账号</div></div> : app === 'expenses' ? <div className="mobile-menu__group"><span className="mobile-menu__group-label">工作台</span>{items(true)}</div> : items(true)
-  const switchOptions = [{ key: 'stoka', label: 'Stoka', description: '供应链调度', href: '#stoka' }] as const
+  const switchOptions = [{ key: 'stoka', label: 'Stoka', description: '计划', href: '#stoka' }] as const
   const accountMenu = <SidebarUserMenu userIdentity={{ displayName: '示例账号', role: '管理员' }} />
   return <AppShell collapsed={collapsed} onToggleCollapsed={() => setCollapsed(!collapsed)}
     brand={{ title: app, subtitle: '导航宽度示例' }} nav={nav()} appSwitchOptions={switchOptions} version="1.0.0"

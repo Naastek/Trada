@@ -18,7 +18,7 @@ const allOptions = [
   option('label', 'Label', '样品标签', true),
   option('expenses', 'Expenses', '费用报销'),
   option('seal', 'Seal', '用印归档'),
-  option('stoka', 'Stoka', '供应链调度'),
+  option('stoka', 'Stoka', '计划'),
   option('richer', 'Richer', '管理会计'),
   option('folio', 'Folio', '资料中心'),
   option('passauth', 'PassAuth', '账号中心'),
