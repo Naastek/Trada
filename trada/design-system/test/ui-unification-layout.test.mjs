@@ -137,11 +137,16 @@ test('shared expired-session dialog uses compact responsive sizing', async () =>
 test('modal form stacks and grids use a 16px body gap, including nested compact stacks', async () => {
   const components = await readCssBundle(componentsCssUrl)
   assert.equal(declaration(components, '.modal-panel', '--modal-body-gap'), '16px')
+  assert.equal(declaration(components, '.modal-panel', 'display'), 'flex')
+  assert.equal(declaration(components, '.modal-panel', 'flex-direction'), 'column')
+  assert.equal(declaration(components, '.modal-panel', 'width'), 'fit-content')
   assert.equal(declaration(components, '.modal-panel .stack', 'gap'), 'var(--modal-body-gap)')
   assert.equal(declaration(components, '.modal-panel .stack.stack--compact', 'gap'), 'var(--modal-body-gap)')
   assert.equal(declaration(components, '.modal-panel .form-grid', 'align-items'), 'start')
   assert.equal(declaration(components, '.modal-panel .form-grid', 'gap'), 'var(--modal-body-gap)')
   assert.equal(declaration(components, '.modal-panel__viewport > .modal-actions', 'margin-top'), 'var(--modal-body-gap)')
+  assert.equal(declaration(components, '.modal-footer', 'flex'), '0 0 auto')
+  assert.equal(declaration(components, '.form-grid', 'align-items'), 'start')
   assert.equal(declaration(components, '.text-action', 'white-space'), 'nowrap')
 })
 

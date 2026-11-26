@@ -30,6 +30,15 @@
   background: var(--color-brand-soft);
 }
 
+.text-action:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.text-action:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
 .text-action:disabled {
   cursor: not-allowed;
   opacity: 0.5;

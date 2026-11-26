@@ -779,6 +779,7 @@ export function FileInput({
   formats,
   multiple = false,
   disabled = false,
+  variant = 'default',
   className,
 }: {
   label: ReactNode
@@ -796,6 +797,7 @@ export function FileInput({
   formats?: readonly string[]
   multiple?: boolean
   disabled?: boolean
+  variant?: 'default' | 'compact'
   className?: string
 }) {
   const inputRef = useRef<HTMLInputElement | null>(null)
@@ -894,16 +896,18 @@ export function FileInput({
     inputRef.current?.click()
   }
 
+  const isCompact = variant === 'compact'
   return (
-    <div className={fieldStateClassName(false, ['file-input-field', className].filter(Boolean).join(' '), Boolean(visibleError))}>
-      <span>{label}</span>
+    <div className={fieldStateClassName(false, ['file-input-field', isCompact ? 'file-input-field--compact' : '', className].filter(Boolean).join(' '), Boolean(visibleError))}>
+      {isCompact ? null : <span>{label}</span>}
       <div
         aria-disabled={disabled || undefined}
         aria-invalid={Boolean(visibleError) || undefined}
-        aria-describedby={[visibleError ? `${statusId}-error` : '', description ? descriptionId : '', visibleFormats.length ? formatsId : '', statusId].filter(Boolean).join(' ')}
+        aria-describedby={[visibleError ? `${statusId}-error` : '', !isCompact && description ? descriptionId : '', !isCompact && visibleFormats.length ? formatsId : '', statusId].filter(Boolean).join(' ')}
         aria-label={`${typeof label === 'string' ? label : '文件'}上传区`}
         className={[
           'file-input-control',
+          isCompact ? 'file-input-control--compact' : '',
           disabled ? 'file-input-control--disabled' : '',
           dragging ? 'file-input-control--dragging' : '',
         ].filter(Boolean).join(' ')}
@@ -927,11 +931,11 @@ export function FileInput({
       >
         <span className="file-input-button">
           <Upload size={14} aria-hidden="true" />
-          <span>{actionText}</span>
+          <span>{isCompact ? (buttonLabel ?? (typeof label === 'string' ? label : instruction)) : actionText}</span>
         </span>
         {selectedText ? <span aria-live="polite" className="file-input-name" id={statusId}>{selectedText}</span> : null}
-        {description ? <small className="file-input-description" id={descriptionId}>{description}</small> : null}
-        {visibleFormats.length ? <span className="file-input-formats" id={formatsId}><small>支持格式</small><span>{visibleFormats.map((format) => <b className="file-input-format" key={format}>{format}</b>)}</span></span> : null}
+        {!isCompact && description ? <small className="file-input-description" id={descriptionId}>{description}</small> : null}
+        {!isCompact && visibleFormats.length ? <span className="file-input-formats" id={formatsId}><small>支持格式</small><span>{visibleFormats.map((format) => <b className="file-input-format" key={format}>{format}</b>)}</span></span> : null}
       </div>
       <input
         aria-label={typeof label === 'string' ? label : undefined}
@@ -949,7 +953,8 @@ export function FileInput({
           event.target.value = ''
         }}
       />
-      {!selectedText ? <span className="file-input-hint" id={statusId}>{placeholder}</span> : null}
+      {!selectedText && !isCompact ? <span className="file-input-hint" id={statusId}>{placeholder}</span> : null}
+      {!selectedText && isCompact ? <span className="sr-only" id={statusId}>{placeholder}</span> : null}
       {visibleError ? <span className="field__error" id={`${statusId}-error`} role="alert">{visibleError}</span> : null}
     </div>
   )
@@ -996,4 +1001,203 @@ export function FormSummary({
   const className =
     tone === 'plain' ? 'form-summary' : tone === 'stats' ? 'form-summary form-summary--stats' : 'form-summary form-summary--errors'
   return <div className={className}>{children}</div>
+}
+
+function formatNumericExternalValue(value: string | number | null | undefined): string {
+  if (value === null || value === undefined) return ''
+  if (typeof value === 'number') return Number.isFinite(value) ? String(value) : ''
+  return value === 'NaN' ? '' : value
+}
+
+function sanitizeNumericText(raw: string, { integer, allowNegative }: { integer: boolean; allowNegative: boolean }): string {
+  const cleaned = raw.replace(/[¥￥$€£,\s，]/g, '')
+  let result = ''
+  let hasDecimal = false
+  for (let i = 0; i < cleaned.length; i += 1) {
+    const ch = cleaned[i]
+    if (ch >= '0' && ch <= '9') {
+      result += ch
+    } else if (ch === '-' && allowNegative && result.length === 0) {
+      result += '-'
+    } else if (ch === '.' && !integer && !hasDecimal) {
+      hasDecimal = true
+      result += '.'
+    }
+  }
+  return result
+}
+
+function parseNumericDraft(draft: string): number | null {
+  if (draft === '' || draft === '-' || draft === '.' || draft === '-.') return null
+  const parsed = Number(draft)
+  return Number.isFinite(parsed) ? parsed : null
+}
+
+export interface NumericControlProps {
+  value: string | number | null | undefined
+  onChange: (value: string) => void
+  onValueChange?: (numericValue: number | null, raw: string) => void
+  onBlur?: () => void
+  integer?: boolean
+  allowNegative?: boolean
+  prefix?: ReactNode
+  suffix?: ReactNode
+  align?: 'left' | 'right'
+  placeholder?: string
+  disabled?: boolean
+  readOnly?: boolean
+  required?: boolean
+  id?: string
+  name?: string
+  ariaLabel?: string
+  ariaLabelledBy?: string
+  ariaInvalid?: boolean
+  ariaDescribedBy?: string
+  className?: string
+}
+
+export function NumericControl({
+  value,
+  onChange,
+  onValueChange,
+  onBlur,
+  integer = false,
+  allowNegative = true,
+  prefix,
+  suffix,
+  align = 'left',
+  placeholder,
+  disabled = false,
+  readOnly = false,
+  required = false,
+  id,
+  name,
+  ariaLabel,
+  ariaLabelledBy,
+  ariaInvalid,
+  ariaDescribedBy,
+  className,
+}: NumericControlProps) {
+  const externalText = formatNumericExternalValue(value)
+  const [draft, setDraft] = useState(externalText)
+
+  useEffect(() => {
+    setDraft((current) => {
+      if (current === externalText) return current
+      const currentParsed = parseNumericDraft(current)
+      const externalParsed = parseNumericDraft(externalText)
+      if (typeof value === 'number' && currentParsed !== null && externalParsed !== null && currentParsed === externalParsed) {
+        return current
+      }
+      return externalText
+    })
+  }, [externalText, value])
+
+  const commit = useCallback((raw: string) => {
+    const next = sanitizeNumericText(raw, { integer, allowNegative })
+    setDraft(next)
+    onChange(next)
+    onValueChange?.(parseNumericDraft(next), next)
+  }, [allowNegative, integer, onChange, onValueChange])
+
+  return (
+    <span
+      className={[
+        'numeric-control',
+        align === 'right' ? 'numeric-control--align-right' : '',
+        disabled ? 'numeric-control--disabled' : '',
+        className,
+      ].filter(Boolean).join(' ')}
+      data-invalid={ariaInvalid ? 'true' : undefined}
+    >
+      {prefix ? <span aria-hidden="true" className="numeric-control__affix">{prefix}</span> : null}
+      <input
+        aria-describedby={ariaDescribedBy}
+        aria-invalid={ariaInvalid || undefined}
+        aria-label={ariaLabel}
+        aria-labelledby={ariaLabelledBy}
+        className="numeric-control__input"
+        disabled={disabled}
+        id={id}
+        inputMode={integer ? 'numeric' : 'decimal'}
+        name={name}
+        placeholder={placeholder}
+        readOnly={readOnly}
+        required={required}
+        type="text"
+        value={draft}
+        onBlur={onBlur}
+        onChange={(event) => commit(event.target.value)}
+        onPaste={(event) => {
+          const text = event.clipboardData?.getData('text')
+          if (!text) return
+          event.preventDefault()
+          const input = event.currentTarget
+          const start = input.selectionStart ?? draft.length
+          const end = input.selectionEnd ?? draft.length
+          commit(`${draft.slice(0, start)}${text}${draft.slice(end)}`)
+        }}
+        onWheel={(event) => {
+          if (document.activeElement === event.currentTarget) {
+            event.preventDefault()
+          }
+        }}
+      />
+      {suffix ? <span aria-hidden="true" className="numeric-control__affix">{suffix}</span> : null}
+    </span>
+  )
+}
+
+export interface NumericFieldProps extends Omit<NumericControlProps, 'ariaLabel' | 'ariaLabelledBy' | 'ariaInvalid' | 'ariaDescribedBy'> {
+  label: string
+  description?: ReactNode
+  error?: ReactNode
+  highlight?: boolean | FieldHighlight
+}
+
+export function NumericField({
+  label,
+  description,
+  error,
+  highlight = false,
+  ...controlProps
+}: NumericFieldProps) {
+  const messageId = useId()
+  const describedBy = [description ? `${messageId}-description` : '', error ? `${messageId}-error` : ''].filter(Boolean).join(' ') || undefined
+  const isRequiredHighlight = Boolean(error) || highlight === true || highlight === 'required'
+  return (
+    <FieldFrame label={label} highlight={highlight} description={description} error={error} messageId={messageId}>
+      <NumericControl
+        {...controlProps}
+        ariaDescribedBy={describedBy}
+        ariaInvalid={isRequiredHighlight}
+        ariaLabelledBy={`${messageId}-label`}
+      />
+    </FieldFrame>
+  )
+}
+
+const INVALID_FOCUSABLE_SELECTOR = [
+  'input:not([disabled]):not([type="hidden"])',
+  'select:not([disabled])',
+  'textarea:not([disabled])',
+  'button:not([disabled])',
+  '[tabindex]:not([tabindex="-1"])',
+].join(',')
+
+export function focusFirstInvalidField(container?: ParentNode | null): HTMLElement | null {
+  const root: ParentNode | null = container ?? (typeof document !== 'undefined' ? document : null)
+  if (!root) return null
+  const candidates = Array.from(root.querySelectorAll<HTMLElement>('[aria-invalid="true"], .field--invalid'))
+  for (const node of candidates) {
+    const target = node.matches(INVALID_FOCUSABLE_SELECTOR)
+      ? node
+      : node.querySelector<HTMLElement>(INVALID_FOCUSABLE_SELECTOR)
+    if (!target || target.hidden || target.closest('[hidden], [inert]')) continue
+    const reduced = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    target.scrollIntoView?.({ block: 'center', behavior: reduced ? 'auto' : 'smooth' })
+    target.focus({ preventScroll: true })
+    return target
+  }
+  return null
 }

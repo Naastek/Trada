@@ -212,3 +212,57 @@
   border-color: color-mix(in srgb, var(--color-danger) 26%, transparent);
 }
 
+.trada-status-badge__dot {
+  width: 6px;
+  height: 6px;
+  flex: 0 0 6px;
+  border-radius: 999px;
+  background: currentColor;
+}
+
+.trada-status-badge__icon {
+  flex: 0 0 auto;
+}
+
+.trada-inline-status {
+  min-height: var(--trada-rail-height, 32px);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+
+.trada-inline-status--compact {
+  min-height: 20px;
+}
+
+.trada-inline-status--idle {
+  color: var(--color-text-muted);
+}
+
+.trada-inline-status--saving {
+  color: var(--color-text-secondary);
+}
+
+.trada-inline-status--saved {
+  color: var(--color-ok);
+}
+
+.trada-inline-status--error {
+  color: var(--color-danger);
+}
+
+.trada-inline-status__icon {
+  flex: 0 0 auto;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .trada-inline-status--saving .trada-inline-status__spinner {
+    animation: trada-spin 900ms linear infinite;
+  }
+}
+

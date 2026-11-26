@@ -107,6 +107,10 @@
   --color-surface-raised: var(--trada-ref-sand-raised);
   --color-surface-active: var(--trada-ref-sand-125);
   --color-panel: var(--trada-ref-sand-25);
+  --surface-layer-1: var(--color-surface);
+  --surface-layer-2: var(--color-surface-subtle);
+  --control-bg-on-layer: var(--color-surface-control);
+  --color-cell-wash: color-mix(in srgb, var(--color-brand) 16%, var(--color-surface));
   --color-sidebar-bg: var(--color-brand-strong);
   --color-sidebar-text: var(--color-brand-contrast);
   --color-sidebar-muted: color-mix(in srgb, var(--color-brand-contrast) 74%, transparent);
@@ -222,6 +226,10 @@
   --color-surface-raised: var(--trada-ref-dark-surface-raised);
   --color-surface-active: var(--trada-ref-dark-surface-active);
   --color-panel: var(--trada-ref-dark-surface);
+  --surface-layer-1: var(--color-surface);
+  --surface-layer-2: var(--color-surface-subtle);
+  --control-bg-on-layer: var(--color-surface-control);
+  --color-cell-wash: color-mix(in srgb, var(--color-brand) 22%, var(--color-surface));
   --color-text: var(--trada-ref-dark-text);
   --color-heading: var(--color-text);
   --color-text-primary: var(--color-text);

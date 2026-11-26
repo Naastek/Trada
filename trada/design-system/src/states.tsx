@@ -1,18 +1,32 @@
 import type { HTMLAttributes, ReactNode } from 'react'
+import { AlertCircle, AlertTriangle, Check, CheckCircle2, CircleDot, Info, LoaderCircle } from 'lucide-react'
 
 function classNames(values: Array<string | false | null | undefined>) {
   return values.filter(Boolean).join(' ')
 }
 
 export type StatusBadgeTone = 'neutral' | 'info' | 'ok' | 'warning' | 'danger'
+export type StatusBadgeIndicator = 'dot' | 'icon' | 'none'
 
 export interface StatusBadgeProps extends HTMLAttributes<HTMLSpanElement> {
   tone?: StatusBadgeTone
+  indicator?: StatusBadgeIndicator
   children: ReactNode
+}
+
+function StatusBadgeGlyph({ tone, indicator }: { tone: StatusBadgeTone; indicator: StatusBadgeIndicator }) {
+  if (indicator === 'none') return null
+  if (indicator === 'dot') return <span aria-hidden="true" className="trada-status-badge__dot" />
+  if (tone === 'ok') return <CheckCircle2 aria-hidden="true" className="trada-status-badge__icon" size={12} />
+  if (tone === 'warning') return <AlertTriangle aria-hidden="true" className="trada-status-badge__icon" size={12} />
+  if (tone === 'danger') return <AlertCircle aria-hidden="true" className="trada-status-badge__icon" size={12} />
+  if (tone === 'info') return <Info aria-hidden="true" className="trada-status-badge__icon" size={12} />
+  return <CircleDot aria-hidden="true" className="trada-status-badge__icon" size={12} />
 }
 
 export function StatusBadge({
   tone = 'neutral',
+  indicator = 'dot',
   className,
   children,
   ...rest
@@ -21,9 +35,48 @@ export function StatusBadge({
     <span
       {...rest}
       className={classNames(['trada-status-badge', `trada-status-badge--${tone}`, className])}
+      data-indicator={indicator}
       data-tone={tone}
     >
+      <StatusBadgeGlyph indicator={indicator} tone={tone} />
       {children}
+    </span>
+  )
+}
+
+export type InlineStatusState = 'idle' | 'saving' | 'saved' | 'error'
+
+export interface InlineStatusProps extends HTMLAttributes<HTMLSpanElement> {
+  status: InlineStatusState
+  message?: ReactNode
+  compact?: boolean
+}
+
+export function InlineStatus({
+  status,
+  message,
+  compact = false,
+  className,
+  ...rest
+}: InlineStatusProps) {
+  const isError = status === 'error'
+  return (
+    <span
+      {...rest}
+      aria-live={isError ? 'assertive' : 'polite'}
+      className={classNames([
+        'trada-inline-status',
+        `trada-inline-status--${status}`,
+        compact && 'trada-inline-status--compact',
+        className,
+      ])}
+      data-status={status}
+      role={isError ? 'alert' : 'status'}
+    >
+      {status === 'saving' ? <LoaderCircle aria-hidden="true" className="trada-inline-status__icon trada-inline-status__spinner" size={13} /> : null}
+      {status === 'saved' ? <Check aria-hidden="true" className="trada-inline-status__icon" size={13} /> : null}
+      {status === 'error' ? <AlertCircle aria-hidden="true" className="trada-inline-status__icon" size={13} /> : null}
+      {message ? <span>{message}</span> : null}
     </span>
   )
 }

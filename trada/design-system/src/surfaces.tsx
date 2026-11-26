@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
-import type { HTMLAttributes, KeyboardEvent as ReactKeyboardEvent, ReactNode, RefObject } from 'react'
+import { Children, isValidElement, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import type { CSSProperties, HTMLAttributes, KeyboardEvent as ReactKeyboardEvent, ReactNode, RefObject } from 'react'
+import { createPortal } from 'react-dom'
 import { ChevronDown, ChevronRight, Info, X } from 'lucide-react'
 import { Button, type ButtonVariant } from './controls'
 import { MotionSurface } from './motion'
@@ -217,9 +218,23 @@ const MODAL_FOCUSABLE_SELECTOR = [
   '[tabindex]:not([tabindex="-1"])',
 ].join(',')
 
+function isElementVisibleInDialog(element: HTMLElement, dialog: HTMLElement) {
+  if (element.hidden || element.getAttribute('aria-hidden') === 'true') return false
+  if (element.closest('[hidden], [inert], [aria-hidden="true"]')) return false
+  for (let current: HTMLElement | null = element; current && current !== dialog; current = current.parentElement) {
+    if (current.style.display === 'none' || current.style.visibility === 'hidden') return false
+    if (typeof window !== 'undefined' && typeof window.getComputedStyle === 'function') {
+      const style = window.getComputedStyle(current)
+      if (style.display === 'none' || style.visibility === 'hidden') return false
+    }
+  }
+  if (dialog.getClientRects().length > 0 && element.getClientRects().length === 0) return false
+  return true
+}
+
 function modalFocusableElements(dialog: HTMLElement) {
   return Array.from(dialog.querySelectorAll<HTMLElement>(MODAL_FOCUSABLE_SELECTOR)).filter(
-    (element) => element.tabIndex >= 0 && !element.hidden && element.getAttribute('aria-hidden') !== 'true',
+    (element) => element.tabIndex >= 0 && isElementVisibleInDialog(element, dialog),
   )
 }
 
@@ -311,6 +326,7 @@ export interface ModalProps {
   open: boolean
   onClose: () => void
   children: ReactNode
+  footer?: ReactNode
   className?: string
   hideCloseButton?: boolean
   closeOnEscape?: boolean
@@ -323,11 +339,31 @@ export interface ModalProps {
   }
 }
 
+function splitModalChildren(children: ReactNode, explicitFooter?: ReactNode) {
+  if (explicitFooter !== undefined) {
+    return { bodyChildren: children, footerContent: explicitFooter }
+  }
+  const body: ReactNode[] = []
+  const footer: ReactNode[] = []
+  Children.forEach(children, (child) => {
+    if (isValidElement(child) && child.type === ModalActions) {
+      footer.push(child)
+    } else {
+      body.push(child)
+    }
+  })
+  return {
+    bodyChildren: footer.length > 0 ? body : children,
+    footerContent: footer.length > 0 ? footer : null,
+  }
+}
+
 export function Modal({
   title,
   open,
   onClose,
   children,
+  footer,
   className,
   hideCloseButton = false,
   closeOnEscape = !hideCloseButton,
@@ -345,11 +381,37 @@ export function Modal({
   })
 
   const { present, state } = useFloatingPresence(open)
-  const [lastVisual, setLastVisual] = useState({ title, titleIcon, children, className, backdropClassName })
+  const [lastVisual, setLastVisual] = useState({ title, titleIcon, children, footer, className, backdropClassName })
+  const viewportRef = useRef<HTMLDivElement | null>(null)
+  const [scrollEdge, setScrollEdge] = useState({ top: false, bottom: false })
   useLayoutEffect(() => {
-    if (open) setLastVisual({ title, titleIcon, children, className, backdropClassName })
-  }, [open, title, titleIcon, children, className, backdropClassName])
-  const visual = open ? { title, titleIcon, children, className, backdropClassName } : lastVisual
+    if (open) setLastVisual({ title, titleIcon, children, footer, className, backdropClassName })
+  }, [open, title, titleIcon, children, footer, className, backdropClassName])
+
+  const updateScrollEdge = useCallback(() => {
+    const viewport = viewportRef.current
+    if (!viewport) return
+    const top = viewport.scrollTop > 1
+    const bottom = viewport.scrollTop + viewport.clientHeight < viewport.scrollHeight - 1
+    setScrollEdge((prev) => (prev.top === top && prev.bottom === bottom ? prev : { top, bottom }))
+  }, [])
+
+  useEffect(() => {
+    if (!open) return
+    const viewport = viewportRef.current
+    if (!viewport) return
+    updateScrollEdge()
+    viewport.addEventListener('scroll', updateScrollEdge, { passive: true })
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(updateScrollEdge)
+    observer?.observe(viewport)
+    return () => {
+      viewport.removeEventListener('scroll', updateScrollEdge)
+      observer?.disconnect()
+    }
+  }, [open, updateScrollEdge, children])
+
+  const visual = open ? { title, titleIcon, children, footer, className, backdropClassName } : lastVisual
+  const { bodyChildren, footerContent } = splitModalChildren(visual.children, visual.footer)
   if (!present) return null
   return (
     <FloatingInteractionScope active={open}>
@@ -378,7 +440,6 @@ export function Modal({
         tabIndex={-1}
         variant="dialog"
       >
-        <ScrollArea className="modal-panel__scroll" viewportClassName="modal-panel__viewport">
         <div className="modal-heading">
           <div className="modal-heading__title">
             {visual.titleIcon}
@@ -390,11 +451,118 @@ export function Modal({
             </button>
           )}
         </div>
-        {visual.children}
+        <ScrollArea
+          ref={viewportRef}
+          className="modal-panel__scroll"
+          viewportClassName="modal-panel__viewport"
+          data-scroll-top={scrollEdge.top ? 'true' : undefined}
+          data-scroll-bottom={scrollEdge.bottom ? 'true' : undefined}
+        >
+          {bodyChildren}
         </ScrollArea>
+        {footerContent ? <div className="modal-footer">{footerContent}</div> : null}
       </MotionSurface>
     </div>
     </FloatingInteractionScope>
+  )
+}
+
+export interface DrawerProps {
+  title: string
+  open: boolean
+  onClose: () => void
+  children: ReactNode
+  footer?: ReactNode
+  side?: 'right' | 'left'
+  width?: number | string
+  className?: string
+  hideCloseButton?: boolean
+  closeOnEscape?: boolean
+  closeOnBackdrop?: boolean
+  titleIcon?: ReactNode
+  initialFocusRef?: RefObject<HTMLElement | null>
+  backdropClassName?: string
+}
+
+export function Drawer({
+  title,
+  open,
+  onClose,
+  children,
+  footer,
+  side = 'right',
+  width,
+  className,
+  hideCloseButton = false,
+  closeOnEscape = !hideCloseButton,
+  closeOnBackdrop = !hideCloseButton,
+  titleIcon,
+  initialFocusRef,
+  backdropClassName,
+}: DrawerProps) {
+  const headingRef = useRef<HTMLHeadingElement | null>(null)
+  const { containerRef: backdropRef, handleDialogKeyDown } = useDialogFocusLifecycle<HTMLDivElement>({
+    open,
+    onClose,
+    closeOnEscape,
+    initialFocusRef: initialFocusRef ?? headingRef,
+  })
+  const { present, state } = useFloatingPresence(open)
+  const [lastVisual, setLastVisual] = useState({ title, titleIcon, children, footer, className, backdropClassName, side, width })
+  useLayoutEffect(() => {
+    if (open) setLastVisual({ title, titleIcon, children, footer, className, backdropClassName, side, width })
+  }, [open, title, titleIcon, children, footer, className, backdropClassName, side, width])
+  const visual = open ? { title, titleIcon, children, footer, className, backdropClassName, side, width } : lastVisual
+
+  if (!present || typeof document === 'undefined') return null
+  const panelStyle: CSSProperties | undefined = visual.width !== undefined
+    ? { '--drawer-width': typeof visual.width === 'number' ? `${visual.width}px` : visual.width } as CSSProperties
+    : undefined
+
+  return createPortal(
+    <FloatingInteractionScope active={open}>
+      <div
+        aria-hidden={!open || undefined}
+        className={classNames(['drawer-backdrop', visual.side === 'left' && 'drawer-backdrop--left', visual.backdropClassName])}
+        data-side={visual.side}
+        data-state={state}
+        inert={!open || undefined}
+        ref={backdropRef}
+        role="presentation"
+        onClick={(event) => {
+          if (closeOnBackdrop && event.target === event.currentTarget) {
+            onClose()
+          }
+        }}
+      >
+        <section
+          aria-label={visual.title}
+          aria-modal="true"
+          className={classNames(['drawer-panel', `drawer-panel--${visual.side}`, visual.className])}
+          role="dialog"
+          style={panelStyle}
+          tabIndex={-1}
+          onKeyDown={handleDialogKeyDown}
+        >
+          <div className="drawer-heading">
+            <div className="drawer-heading__title">
+              {visual.titleIcon}
+              <h2 ref={headingRef} tabIndex={-1}>{visual.title}</h2>
+            </div>
+            {hideCloseButton ? null : (
+              <button className="icon-button icon-button--light" type="button" onClick={onClose} title="关闭" aria-label="关闭抽屉">
+                <X aria-hidden="true" size={16} />
+              </button>
+            )}
+          </div>
+          <ScrollArea className="drawer-body__scroll" viewportClassName="drawer-body__viewport">
+            {visual.children}
+          </ScrollArea>
+          {visual.footer ? <div className="drawer-footer">{visual.footer}</div> : null}
+        </section>
+      </div>
+    </FloatingInteractionScope>,
+    document.body,
   )
 }
 

@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { JSDOM } from 'jsdom'
 import { tsImport } from 'tsx/esm/api'
 
-const { LoadingState, EmptyState, ErrorState, SuccessState, PermissionGate, StatusBadge } = await tsImport('../src/states.tsx', import.meta.url)
+const { LoadingState, EmptyState, ErrorState, SuccessState, PermissionGate, StatusBadge, InlineStatus } = await tsImport('../src/states.tsx', import.meta.url)
 const h = React.createElement
 const render = (element) => new JSDOM(renderToStaticMarkup(element)).window.document
 
@@ -29,13 +29,40 @@ test('PermissionGate renders only the permitted branch', () => {
   assert.equal(render(h(PermissionGate, { allowed: false }, 'Allowed')).body.textContent, '')
 })
 
-test('StatusBadge renders semantic tones and preserves custom classes', () => {
+test('StatusBadge renders semantic tones, indicators and preserves custom classes', () => {
   for (const tone of ['neutral', 'info', 'ok', 'warning', 'danger']) {
     const doc = render(h(StatusBadge, { tone, className: 'extra' }, `Label-${tone}`))
     const badge = doc.querySelector(`.trada-status-badge.trada-status-badge--${tone}.extra`)
     assert.ok(badge, `expected badge for tone ${tone}`)
     assert.equal(badge.getAttribute('data-tone'), tone)
+    assert.equal(badge.getAttribute('data-indicator'), 'dot')
+    assert.ok(badge.querySelector('.trada-status-badge__dot'))
     assert.equal(badge.textContent, `Label-${tone}`)
+
+    const iconDoc = render(h(StatusBadge, { tone, indicator: 'icon' }, `Label-${tone}`))
+    assert.ok(iconDoc.querySelector('.trada-status-badge__icon'))
+    assert.equal(iconDoc.querySelector('.trada-status-badge').textContent, `Label-${tone}`)
+
+    const noneDoc = render(h(StatusBadge, { tone, indicator: 'none' }, `Label-${tone}`))
+    assert.equal(noneDoc.querySelector('.trada-status-badge__dot'), null)
+    assert.equal(noneDoc.querySelector('.trada-status-badge__icon'), null)
+  }
+})
+
+test('InlineStatus renders explicit states with accessible live regions', () => {
+  for (const [status, role, live] of [
+    ['idle', 'status', 'polite'],
+    ['saving', 'status', 'polite'],
+    ['saved', 'status', 'polite'],
+    ['error', 'alert', 'assertive'],
+  ]) {
+    const doc = render(h(InlineStatus, { status, message: `msg-${status}`, compact: status === 'saved' }))
+    const el = doc.querySelector(`.trada-inline-status.trada-inline-status--${status}`)
+    assert.ok(el)
+    assert.equal(el.getAttribute('role'), role)
+    assert.equal(el.getAttribute('aria-live'), live)
+    assert.equal(el.getAttribute('data-status'), status)
+    assert.equal(el.textContent, `msg-${status}`)
   }
 })
 

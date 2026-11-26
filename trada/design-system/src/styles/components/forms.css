@@ -5,7 +5,7 @@
   --form-field-wide-width: 320px;
   --form-field-wide-max-width: 460px;
   display: flex;
-  align-items: flex-end;
+  align-items: start;
   flex-wrap: wrap;
   gap: 10px 12px;
 }

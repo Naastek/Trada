@@ -32,6 +32,7 @@ for (const scheme of ['light', 'dark']) for (const preset of ['turquoise', 'indi
       ['--color-brand-contrast', '--color-brand'], ['--color-brand-contrast', '--color-brand-strong'],
       ['--color-brand-strong', '--color-brand-soft'], ['--color-brand-strong', '--color-surface'],
       ['--color-sidebar-text', '--color-sidebar-bg'],
+      ['--color-text', '--surface-layer-1'], ['--color-text', '--surface-layer-2'], ['--color-text', '--control-bg-on-layer'],
     ]) assert.ok(ratio(color(foreground, tokens), color(background, tokens)) >= 4.5, `${foreground} on ${background}`)
   })
 }

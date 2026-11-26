@@ -1,6 +1,6 @@
 import {
   createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState,
-  type ButtonHTMLAttributes, type CSSProperties, type HTMLAttributes, type ReactNode, type Ref, type RefObject,
+  type ButtonHTMLAttributes, type CSSProperties, type HTMLAttributes, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type Ref, type RefObject,
 } from 'react'
 import { createPortal } from 'react-dom'
 import { ScrollArea } from './scrollArea'
@@ -198,6 +198,29 @@ function topLayerId() {
 const menuItems = (node: HTMLElement) => Array.from(node.querySelectorAll<HTMLElement>('[role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"]'))
   .filter((item) => !item.matches(':disabled,[aria-disabled="true"],[hidden]') && !item.closest('[hidden],[inert]'))
 
+export function useMenuKeyboardNavigation({ onClose }: { onClose?: () => void } = {}) {
+  const closeRef = useRef(onClose)
+  closeRef.current = onClose
+  return useCallback((event: ReactKeyboardEvent<HTMLElement>) => {
+    if (event.defaultPrevented) return
+    if (event.key === 'Tab') {
+      closeRef.current?.()
+      return
+    }
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
+    const items = menuItems(event.currentTarget)
+    if (items.length === 0) return
+    event.preventDefault()
+    const current = items.indexOf(document.activeElement as HTMLElement)
+    const next = event.key === 'Home' ? 0
+      : event.key === 'End' ? items.length - 1
+      : event.key === 'ArrowDown' ? (current + 1) % items.length
+      : (current <= 0 ? items.length : current) - 1
+    items[next]?.focus({ preventScroll: true })
+    items[next]?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+  }, [])
+}
+
 export interface FloatingPopoverProps extends Omit<HTMLAttributes<HTMLElement>, 'role'> {
   open: boolean
   onClose: () => void
@@ -295,6 +318,7 @@ export function FloatingPopover({ open: requestedOpen, onClose, anchorRef, ancho
     }
   }, [open, anchorRef, returnFocusRef, id, role])
 
+  const handleMenuKeyDown = useMenuKeyboardNavigation({ onClose: () => closeRef.current() })
   if (!present || typeof document === 'undefined') return null
   return createPortal(
     <ParentLayer.Provider value={id}>
@@ -313,16 +337,7 @@ export function FloatingPopover({ open: requestedOpen, onClose, anchorRef, ancho
           role={role} aria-label={label} tabIndex={role === 'tooltip' ? undefined : -1} style={style}
           onKeyDown={(event) => {
             onKeyDown?.(event)
-            if (event.defaultPrevented) return
-            if (event.key === 'Tab' && role === 'menu') { closeRef.current(); return }
-            if (role !== 'menu' || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
-            event.preventDefault()
-            const items = menuItems(event.currentTarget)
-            const current = items.indexOf(document.activeElement as HTMLElement)
-            const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1
-              : event.key === 'ArrowDown' ? (current + 1) % items.length : (current <= 0 ? items.length : current) - 1
-            items[next]?.focus({ preventScroll: true })
-            items[next]?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+            if (role === 'menu') handleMenuKeyDown(event)
           }}>
           {open ? children : previousChildren.current}
         </ScrollArea>

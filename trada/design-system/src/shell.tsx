@@ -526,9 +526,26 @@ export function AppShell({
   const previewChrome = useContext(PreviewChromeContext)
   const mobileSubtitle = mobile.subtitle ?? brand.subtitle
   const [appSwitchOpen, setAppSwitchOpen] = useState(false)
+  const [navTooltip, setNavTooltip] = useState<{ label: string } | null>(null)
+  const navTooltipAnchorRef = useRef<HTMLElement | null>(null)
   const lastMobileTriggerRef = useRef('.mobile-menu-toggle')
   const hasAppSwitch = appSwitchOptions.length > 0
   const anyMobileOpen = mobile.menuOpen || (hasAppSwitch && appSwitchOpen)
+
+  useEffect(() => {
+    if (!collapsed) {
+      navTooltipAnchorRef.current = null
+      setNavTooltip(null)
+    }
+  }, [collapsed])
+
+  function resolveCollapsedNavLabel(target: EventTarget | null) {
+    if (!collapsed || !(target instanceof Element)) return null
+    const item = target.closest<HTMLElement>('.nav-item')
+    if (!item) return null
+    const label = (item.getAttribute('aria-label') || item.getAttribute('title') || item.textContent || '').trim()
+    return label ? { item, label } : null
+  }
 
   useEffect(() => {
     const clearTransitionClass = () => {
@@ -632,7 +649,57 @@ export function AppShell({
             onToggle={onToggleCollapsed}
           />
         </div>
-        <ScrollArea className="sidebar-navigation" viewportClassName="sidebar-navigation__viewport">{nav}</ScrollArea>
+        <ScrollArea
+          className="sidebar-navigation"
+          viewportClassName="sidebar-navigation__viewport"
+          onPointerOver={(event) => {
+            const match = resolveCollapsedNavLabel(event.target)
+            if (match) {
+              navTooltipAnchorRef.current = match.item
+              setNavTooltip({ label: match.label })
+            }
+          }}
+          onPointerOut={(event) => {
+            if (!collapsed) return
+            const nextMatch = resolveCollapsedNavLabel(event.relatedTarget)
+            if (!nextMatch) {
+              navTooltipAnchorRef.current = null
+              setNavTooltip(null)
+            }
+          }}
+          onFocus={(event) => {
+            const match = resolveCollapsedNavLabel(event.target)
+            if (match) {
+              navTooltipAnchorRef.current = match.item
+              setNavTooltip({ label: match.label })
+            }
+          }}
+          onBlur={(event) => {
+            if (!collapsed) return
+            const nextMatch = resolveCollapsedNavLabel(event.relatedTarget)
+            if (!nextMatch) {
+              navTooltipAnchorRef.current = null
+              setNavTooltip(null)
+            }
+          }}
+        >{nav}</ScrollArea>
+        {collapsed ? (
+          <FloatingPopover
+            anchorRef={navTooltipAnchorRef}
+            className="sidebar-nav-tooltip"
+            label={navTooltip?.label ?? '导航项'}
+            open={Boolean(navTooltip && navTooltipAnchorRef.current)}
+            placement="right"
+            role="tooltip"
+            width="auto"
+            onClose={() => {
+              navTooltipAnchorRef.current = null
+              setNavTooltip(null)
+            }}
+          >
+            {navTooltip?.label}
+          </FloatingPopover>
+        ) : null}
         <div className="sidebar-switch-cluster">
           {collapsed ? null : <SidebarReleaseVersion version={version} appKey={appSwitchOptions.find((option) => option.current)?.key} />}
           <AppSwitchMenu options={appSwitchOptions} collapsed={collapsed} />

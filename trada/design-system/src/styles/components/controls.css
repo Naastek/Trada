@@ -3,7 +3,15 @@
   padding: var(--panel-padding);
   border: 1px solid var(--color-border-panel);
   border-radius: 8px;
-  background: var(--color-panel);
+  background: var(--surface-layer-1, var(--color-panel));
+}
+
+.panel .panel,
+.modal-panel .panel,
+[data-surface-layer="2"] {
+  --surface-layer-1: var(--surface-layer-2);
+  --control-bg-on-layer: var(--color-surface);
+  background: var(--surface-layer-2);
 }
 
 
@@ -207,5 +215,105 @@
 
 .trada-switch--compact.trada-switch--checked .trada-switch__thumb {
   transform: translateX(14px);
+}
+
+.trada-segmented-control {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  min-height: var(--trada-rail-height, 32px);
+  padding: 2px;
+  gap: 2px;
+  border: 1px solid var(--color-border-panel);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-muted);
+}
+
+.trada-segmented-control__item {
+  box-sizing: border-box;
+  min-height: calc(var(--trada-rail-height, 32px) - 6px);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--color-text-secondary);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--trada-motion-duration-micro, 120ms) var(--trada-motion-ease-standard, ease-out),
+    color var(--trada-motion-duration-micro, 120ms) var(--trada-motion-ease-standard, ease-out),
+    border-color var(--trada-motion-duration-micro, 120ms) var(--trada-motion-ease-standard, ease-out);
+}
+
+.trada-segmented-control__item:hover:not(:disabled):not(.trada-segmented-control__item--active) {
+  color: var(--color-heading);
+}
+
+.trada-segmented-control__item--active {
+  border-color: var(--color-border-subtle);
+  background: var(--color-surface);
+  color: var(--color-brand-strong);
+  box-shadow: var(--shadow-hairline);
+}
+
+.trada-segmented-control__item:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.trada-segmented-control__item:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+.trada-segmented-control__item:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.trada-copy-button {
+  display: inline-grid;
+  align-items: center;
+  justify-items: center;
+}
+
+.trada-copy-button__layer {
+  grid-area: 1 / 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.trada-copy-button__layer--copied {
+  visibility: hidden;
+  color: var(--color-ok);
+}
+
+.trada-copy-button--copied .trada-copy-button__layer--idle {
+  visibility: hidden;
+}
+
+.trada-copy-button--copied .trada-copy-button__layer--copied {
+  visibility: visible;
+}
+
+.trada-copy-button--icon {
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .trada-segmented-control__item {
+    transition: none;
+  }
 }
 

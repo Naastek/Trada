@@ -8,9 +8,11 @@ const initial = new JSDOM('<!doctype html>')
 globalThis.window = initial.window
 globalThis.document = initial.window.document
 const { createRoot } = await import('react-dom/client')
-const { Button } = await tsImport('../src/controls.tsx', import.meta.url)
+const { Button, SegmentedControl, CopyButton } = await tsImport('../src/controls.tsx', import.meta.url)
 const { EvidenceMarker } = await tsImport('../src/evidence.tsx', import.meta.url)
-const { Field, TextAreaField, SelectField, FileInput } = await tsImport('../src/form.tsx', import.meta.url)
+const { Field, TextAreaField, SelectField, FileInput, NumericField, focusFirstInvalidField } = await tsImport('../src/form.tsx', import.meta.url)
+const { Modal, ModalActions, Drawer } = await tsImport('../src/surfaces.tsx', import.meta.url)
+const { useMenuKeyboardNavigation } = await tsImport('../src/floating.tsx', import.meta.url)
 const h = React.createElement
 globalThis.React = React
 let dom, root
@@ -104,4 +106,163 @@ test('selection and upload errors are associated with the real keyboard targets'
     assert.equal(control.getAttribute('aria-invalid'), 'true')
     control.focus(); assert.equal(document.activeElement, control)
   }
+})
+
+test('Button with both disabled={true} and loading={true} preserves focus and blocks keyboard activation', async () => {
+  let clicks = 0
+  await render(h(Button, { disabled: true, loading: true, onClick: () => clicks++ }, '保存'))
+  const button = document.querySelector('button')
+  button.focus()
+  assert.equal(document.activeElement, button)
+  assert.equal(button.disabled, false)
+  assert.equal(button.getAttribute('aria-disabled'), 'true')
+  assert.equal(button.getAttribute('aria-busy'), 'true')
+  await act(async () => {
+    button.click()
+    button.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+    button.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true }))
+  })
+  assert.equal(clicks, 0)
+})
+
+test('SegmentedControl supports roving tabindex and Arrow/Home/End keyboard navigation', async () => {
+  let active = 'a'
+  const options = [
+    { value: 'a', label: '全部' },
+    { value: 'b', label: '待处理' },
+    { value: 'c', label: '已禁用', disabled: true },
+    { value: 'd', label: '已完成' },
+  ]
+  const renderControl = () => render(h(SegmentedControl, {
+    ariaLabel: '状态切换',
+    options,
+    value: active,
+    onChange: (next) => { active = next },
+  }))
+  await renderControl()
+  const tabs = [...document.querySelectorAll('[role="tab"]')]
+  assert.equal(tabs[0].tabIndex, 0)
+  assert.equal(tabs[1].tabIndex, -1)
+  tabs[0].focus()
+  await act(async () => tabs[0].dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })))
+  assert.equal(active, 'b')
+  assert.equal(document.activeElement, tabs[1])
+  await renderControl()
+  await act(async () => tabs[1].dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })))
+  assert.equal(active, 'd')
+  assert.equal(document.activeElement, tabs[3])
+  await renderControl()
+  await act(async () => tabs[3].dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Home', bubbles: true })))
+  assert.equal(active, 'a')
+  assert.equal(document.activeElement, tabs[0])
+})
+
+test('CopyButton copies text and announces copied status without layout shift', async () => {
+  let written = ''
+  const originalClipboard = Object.getOwnPropertyDescriptor(globalThis.navigator, 'clipboard')
+  Object.defineProperty(globalThis.navigator, 'clipboard', {
+    configurable: true,
+    value: { writeText: async (text) => { written = text } },
+  })
+  try {
+    await render(h(CopyButton, { value: 'FG-001', label: '复制编号', copiedLabel: '已复制' }))
+    const button = document.querySelector('button')
+    assert.equal(button.getAttribute('data-copied'), null)
+    await act(async () => { button.click(); await Promise.resolve() })
+    assert.equal(written, 'FG-001')
+    assert.equal(button.getAttribute('data-copied'), 'true')
+    assert.equal(document.querySelector('[role="status"]').textContent, '已复制')
+  } finally {
+    if (originalClipboard) Object.defineProperty(globalThis.navigator, 'clipboard', originalClipboard)
+    else delete globalThis.navigator.clipboard
+  }
+})
+
+test('NumericField preserves string draft, strips pasted currency/commas, never renders NaN, and supports focusFirstInvalidField', async () => {
+  let latest = ''
+  let latestNumber = null
+  const renderField = (val, error) => render(h('div', { id: 'form-wrap' },
+    h(NumericField, {
+      label: '单价',
+      value: val,
+      prefix: '¥',
+      suffix: 'CNY/吨',
+      error,
+      onChange: (next) => { latest = next },
+      onValueChange: (num) => { latestNumber = num },
+    }),
+  ))
+  await renderField(Number.NaN, undefined)
+  const input = document.querySelector('input')
+  assert.equal(input.value, '')
+  assert.equal(input.getAttribute('inputmode'), 'decimal')
+  const pasteEvent = new dom.window.Event('paste', { bubbles: true, cancelable: true })
+  Object.defineProperty(pasteEvent, 'clipboardData', { value: { getData: () => '¥1,234.50 ' } })
+  await act(async () => { input.dispatchEvent(pasteEvent) })
+  assert.equal(latest, '1234.50')
+  assert.equal(latestNumber, 1234.5)
+  await renderField('', '请输入有效单价')
+  const focused = focusFirstInvalidField(document.getElementById('form-wrap'))
+  assert.equal(focused, input)
+  assert.equal(document.activeElement, input)
+})
+
+test('FileInput variant="compact" renders 32px inline trigger with error association', async () => {
+  await render(h(FileInput, { label: '合同原件', variant: 'compact', placeholder: '未选择', onFileSelect() {}, error: '请上传 PDF' }))
+  const trigger = document.querySelector('.file-input-control--compact')
+  assert.ok(trigger)
+  assert.equal(trigger.getAttribute('aria-invalid'), 'true')
+  assert.equal(computeAccessibleName(trigger), '合同原件上传区')
+})
+
+test('Modal renders 3-part layout with fixed heading/footer and filters hidden/inert nodes from focus trap', async () => {
+  let closed = false
+  dom.window.matchMedia = () => ({ matches: true, addEventListener() {}, removeEventListener() {} })
+  await render(h(Modal, { open: true, title: '编辑资料', onClose: () => { closed = true } },
+    h('div', { hidden: true }, h('button', { id: 'hidden-btn' }, '隐藏按钮')),
+    h('input', { id: 'visible-input' }),
+    h(ModalActions, { align: 'end' }, h('button', { id: 'save-btn' }, '保存')),
+  ))
+  const panel = document.querySelector('.modal-panel')
+  assert.equal(panel.querySelector('.modal-panel__scroll .modal-heading'), null, 'heading must sit outside ScrollArea')
+  assert.ok(panel.querySelector(':scope > .modal-heading'))
+  assert.ok(panel.querySelector(':scope > .modal-footer .modal-actions'))
+  const saveBtn = document.getElementById('save-btn')
+  saveBtn.focus()
+  await act(async () => saveBtn.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })))
+  assert.notEqual(document.activeElement?.id, 'hidden-btn')
+  await act(async () => panel.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })))
+  assert.equal(closed, true)
+})
+
+test('Drawer portals to body, focuses heading by default, and closes on Escape', async () => {
+  let closed = false
+  dom.window.matchMedia = () => ({ matches: true, addEventListener() {}, removeEventListener() {} })
+  await render(h(Drawer, { open: true, title: '详情抽屉', onClose: () => { closed = true } }, h('p', null, '正文内容')))
+  const dialog = document.body.querySelector('.drawer-panel[role="dialog"]')
+  assert.ok(dialog)
+  assert.equal(document.activeElement?.tagName, 'H2')
+  assert.equal(document.activeElement?.textContent, '详情抽屉')
+  await act(async () => dialog.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })))
+  assert.equal(closed, true)
+})
+
+test('useMenuKeyboardNavigation moves focus across menu items with ArrowDown/ArrowUp/Home/End', async () => {
+  function MenuFixture() {
+    const onKeyDown = useMenuKeyboardNavigation()
+    return h('div', { role: 'menu', onKeyDown },
+      h('button', { role: 'menuitem', id: 'm1' }, '一'),
+      h('button', { role: 'menuitem', id: 'm2', disabled: true }, '二'),
+      h('button', { role: 'menuitem', id: 'm3' }, '三'),
+    )
+  }
+  await render(h(MenuFixture))
+  const menu = document.querySelector('[role="menu"]')
+  const m1 = document.getElementById('m1')
+  const m3 = document.getElementById('m3')
+  m1.focus()
+  await act(async () => menu.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })))
+  assert.equal(document.activeElement, m3)
+  await act(async () => menu.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Home', bubbles: true })))
+  assert.equal(document.activeElement, m1)
 })

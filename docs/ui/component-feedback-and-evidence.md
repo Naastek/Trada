@@ -11,7 +11,15 @@ import { Button } from '@trada/ui/controls'
   loading={saving} loadingLabel="正在保存…">保存资料</Button>
 ```
 
-`loading` 保留原按钮和焦点，设置 `aria-busy`、`aria-disabled`，阻止重复点击及原生提交。常态与进度文案同时预留宽度，减少状态切换的跳动。明确传入 `disabled` 时仍使用原生禁用语义；不要为了 loading 再给同一按钮传 `disabled={saving}`，否则会失去保留焦点的效果。未传 `loading` 的旧调用保持原内容结构。
+`loading` 保留原按钮和焦点，即使调用方同时传入 `disabled={saving}` 也会在 `loading` 期间自动忽略原生 `disabled` 并设置 `aria-busy`、`aria-disabled`，阻止重复点击及键盘 `Enter`/`Space` 触发原生提交。常态与进度文案同时预留宽度，减少状态切换的跳动。仅在 `loading` 为假且明确传入 `disabled` 时才使用原生禁用语义。未传 `loading` 的旧调用保持原内容结构。
+
+## 原位反馈、复制与分段切换
+
+- **原位保存状态**：高频自动保存或局部字段保存使用 `@trada/ui/states` 的 `InlineStatus`（显式传入 `status: 'idle' | 'saving' | 'saved' | 'error'` 与文案，固定高度零版面跳动，禁止用正则猜文案语义）。
+- **状态徽章**：统一使用 `@trada/ui/states` 的 `StatusBadge`，默认带语义圆点（或传 `indicator="icon"` 使用语义微图标），保证非色彩可辨识。
+- **一键复制**：使用 `@trada/ui/controls` 的 `CopyButton`（支持 `iconOnly` 与带文案按钮态），常态与「已复制」态同格等宽叠放，原位 1.5s 对勾反馈并静默 `aria-live="polite"` 播报，不弹全局 Toast。
+- **分段切换**：使用 `@trada/ui/controls` 的 `SegmentedControl`（32px 单轨高度，支持 `tablist` / `group` 两种语义与 `ArrowLeft`/`ArrowRight`/`Home`/`End` 键盘漫游）。
+- **数值与紧凑上传**：数值、金额、比例或物理尺寸输入使用 `@trada/ui/form` 的 `NumericField` / `NumericControl`（受控草稿态避免 `"NaN"` 与退格归零、阻止聚焦滚轮误改、粘贴清洗货币符号与逗号、支持 `prefix`/`suffix` 单位槽）；行内紧凑文件触发使用 `FileInput variant="compact"`；表单提交失败后可调用 `focusFirstInvalidField(container)` 聚焦首个可见 `[aria-invalid="true"]` 控件。
 
 请求仍由调用方持有，并在提交函数入口检查 `saving`。按钮不能代替业务层的并发控制，也不能保证跨标签幂等。成功、失败或写入结果未知须按实际响应显示；错误时保留草稿和重试入口。
 
