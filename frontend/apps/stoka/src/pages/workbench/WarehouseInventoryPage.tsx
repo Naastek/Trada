@@ -354,7 +354,7 @@ export function WarehouseInventoryPage({
           {!overviewOnly ? <FormSummary>当前显示 {pools.length} 个产品池 / {rows.length} 条 SKU 明细</FormSummary> : syncError ? <TextAction onClick={() => void loadOverview()}>重试读取库存与需求</TextAction> : null}
         </div>
         {!overviewOnly ? <div id="warehouse-pool-risk-panel">
-        <Panel title="仓库产品池风险" titleHint="点行查看处理建议和客户需求；备选覆盖 SKU 来自客户正在供应的主要产品和已指定的同类备选产品">
+        <Panel title="仓库产品池风险">
           <DataTable
             rows={pools as unknown as Record<string, unknown>[]}
             empty={loading ? '读取中' : '当前筛选下暂无缺口产品池'}
@@ -426,7 +426,7 @@ export function WarehouseInventoryPage({
           </Panel>
           </div>
         ) : null}
-        <Panel title={overviewOnly ? '仓库缺口与待确认' : 'SKU 明细追溯'} hint={!ranges && overview && validWindow ? `预测窗口：${displayDate(overview.today)} 至 ${displayDate(overview.horizonEnd)}` : undefined} titleHint="库存按仓库和 SKU 记录；只列出任一周期有缺口或待确认的组合。各周期独立预测，周与月不能相加。已结束周期不使用当前库存重建。">
+        <Panel title={overviewOnly ? '仓库缺口与待确认' : 'SKU 明细追溯'} hint={!ranges && overview && validWindow ? `预测窗口：${displayDate(overview.today)} 至 ${displayDate(overview.horizonEnd)}` : undefined}>
           {overviewOnly && overview && !syncError && satisfiedCount > 0 ? (
             <FormSummary>{`${warehouseFilter ? warehouseOptions.find((option) => option.value === warehouseFilter)?.label ?? '所选仓库' : '所选范围'}：${satisfiedCount === scopedRows.length ? '全部满足' : '其余已满足'}，${satisfiedCount} 个仓库 / SKU 组合在${ranges ? '所有展示周期' : '所示预测窗口'}内无缺口。`}</FormSummary>
           ) : null}
@@ -518,7 +518,7 @@ export function WarehouseInventoryPage({
             ]}
           /> : null}
         </Panel>
-        {!overviewOnly ? <Panel title="查询条件" titleHint="按仓库和 SKU 查看当前库存、远期缺口和客户供应范围" hint={overview ? `预测窗口：${displayDate(overview.today)} 至 ${displayDate(overview.horizonEnd)}` : undefined}>
+        {!overviewOnly ? <Panel title="查询条件" hint={overview ? `预测窗口：${displayDate(overview.today)} 至 ${displayDate(overview.horizonEnd)}` : undefined}>
           <FilterGrid variant="compact">
             <Field label="起始日期" type="date" value={today} onChange={setToday} />
             <SelectField

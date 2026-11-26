@@ -1,5 +1,4 @@
 import { Checkbox } from '@trada/ui/checkbox'
-import { HelpTip } from '@trada/ui/surfaces'
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Gauge, Minus, Plus, RefreshCw, RotateCcw } from 'lucide-react'
@@ -303,7 +302,7 @@ export function PlanScenarioControl({
       <Button disabled={loading || Boolean(loadError)} className="stoka-plan-scenario__summary-action" icon={<Gauge aria-hidden="true" size={14} />} onClick={() => beginEditing()}>{canEdit ? '打开计划放大设置' : '查看计划放大设置'}</Button>
     </FloatingPopover>
     {createPortal(<Modal className="stoka-plan-scenario-modal" open={editorOpen} onClose={closeEditor} title="计划放大设置" titleIcon={<Gauge aria-hidden="true" size={18} />}>
-      <p className="stoka-plan-scenario-modal__intro">{pushToAll ? '推送后所有用户将采用这些设置。' : '仅当前页面生效，刷新后恢复全员设置。'}<HelpTip label="计划放大作用说明" content="原始计划保持不变，调整后的比例用于库存透视。" /></p>
+      <p className="stoka-plan-scenario-modal__intro">{pushToAll ? '推送后所有用户将采用这些设置。' : '仅当前页面生效，刷新后恢复全员设置。'}</p>
       {loadError ? <ErrorState message="无法读取计划放大设置，请重新读取后再调整。" action={onReload ? <Button icon={<RefreshCw aria-hidden="true" size={14} />} onClick={onReload}>重新读取</Button> : undefined} /> : loading ? <LoadingState message="正在读取已保存计划" /> : editingPlans.length ? <>
         <div className="stoka-plan-scenario-editor-tabs" role="tablist" aria-label="按客户切换计划">
           {customerTabs.map((tab) => <Button aria-controls={`${id}-customer-panel`} aria-selected={tab.customerId === activeCustomerId} className="stoka-plan-scenario-editor-tabs__tab" id={`${id}-customer-tab-${tab.customerId}`} key={tab.customerId} onClick={() => setActiveCustomerId(tab.customerId)} onKeyDown={(event) => {

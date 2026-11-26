@@ -134,9 +134,8 @@ describe('InventoryTimelinePage', () => {
     })
   })
 
-  it('shows sync failure retry instead of a refresh button', async () => {
-    const user = userEvent.setup()
-    const fetchMock = vi.spyOn(globalThis, 'fetch')
+  it('shows timeline load errors without a backend sync status widget', async () => {
+    vi.spyOn(globalThis, 'fetch')
       .mockImplementationOnce(async () => new Response(JSON.stringify({ message: '趋势加载失败' }), {
         status: 500,
         headers: { 'Content-Type': 'application/json' },
@@ -160,16 +159,11 @@ describe('InventoryTimelinePage', () => {
     )
 
     await waitFor(() => {
-      expect(screen.getByRole('status', { name: '数据读取状态' })).toHaveTextContent('数据读取失败')
+      const summary = screen.getByRole('group', { name: 'SKU 时间线摘要' })
+      expect(within(summary).getAllByText('读取失败').length).toBeGreaterThan(0)
     })
     expect(screen.queryByRole('button', { name: '刷新' })).not.toBeInTheDocument()
-
-    await user.click(screen.getByRole('button', { name: '重新读取当前数据' }))
-
-    await waitFor(() => {
-      expect(fetchMock).toHaveBeenCalledTimes(2)
-      expect(screen.getByRole('status', { name: '数据读取状态' })).toHaveTextContent('数据读取')
-    })
+    expect(screen.queryByRole('status', { name: '数据读取状态' })).not.toBeInTheDocument()
   })
 
   it('clears old timeline evidence and marks every summary item failed after a refresh error', async () => {
@@ -188,8 +182,8 @@ describe('InventoryTimelinePage', () => {
 
     view.rerender(<InventoryTimelinePage data={data} initialContext={{ productId: 'SKU-001', from: '2026-05-11', to: '2026-05-12' }} />)
 
-    await waitFor(() => expect(screen.getByRole('status', { name: '数据读取状态' })).toHaveTextContent('数据读取失败'))
     const summary = screen.getByRole('group', { name: 'SKU 时间线摘要' })
+    await waitFor(() => expect(within(summary).getAllByText('读取失败').length).toBeGreaterThan(0))
     await userEvent.setup().click(within(summary).getByRole('button', { name: /全部展开/ }))
     expect(within(summary).getAllByText('读取失败')).toHaveLength(7)
     expect(summary).not.toHaveTextContent('32 吨')

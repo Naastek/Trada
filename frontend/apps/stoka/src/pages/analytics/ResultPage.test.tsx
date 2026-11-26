@@ -237,8 +237,7 @@ describe('ResultPage', () => {
 
     expect(await screen.findByRole('heading', { name: '补货队列' })).toBeInTheDocument()
     expect(screen.queryByText(/全盘透视用于发现供货风险/)).not.toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: '补货优先级说明' }))
-    expect(screen.getByRole('tooltip')).toHaveTextContent('按到仓截止跟进补货任务')
+    expect(screen.queryByRole('button', { name: '补货优先级说明' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '刷新' })).not.toBeInTheDocument()
     expect(screen.getByRole('status', { name: '数据读取状态' })).toHaveTextContent('数据读取')
   })
@@ -335,7 +334,7 @@ describe('ResultPage', () => {
 
     const leadDaysInput = screen.getByLabelText('排产提前期试算（天）')
     expect(leadDaysInput).toHaveValue(7)
-    expect(screen.getByText('仅用于本页倒推排产日期，不创建生产或船期安排')).toBeInTheDocument()
+    expect(screen.queryByText('仅用于本页倒推排产日期，不创建生产或船期安排')).not.toBeInTheDocument()
 
     await user.clear(leadDaysInput)
     await user.type(leadDaysInput, '35')

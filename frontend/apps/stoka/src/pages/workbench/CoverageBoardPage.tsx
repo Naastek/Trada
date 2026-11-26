@@ -397,7 +397,6 @@ export function CoverageBoardPage({
           preferenceKey="coverage-board"
           title="供货概况"
           defaultVisibleCount={5}
-          scopeLabel="本周、下周、本月和下月分别计算；重叠周期不相加"
           items={periodSummaries.map(({ period, label, required, shortage, alerts, unknownCount, known, status, coverage }) => ({
             id: `period-${period.key}`,
             label: `${label}供货`,
@@ -414,7 +413,7 @@ export function CoverageBoardPage({
           }))}
         /> : null}
 
-        {canReadShortage ? <Panel title="客户缺口" titleHint="同一条缺口仅列一次，所属周期可以重叠。周线性显示缺口所在周，日线性显示需求日期；无日期缺口不计入周期汇总。点行查看原因和处理记录。">
+        {canReadShortage ? <Panel title="客户缺口">
           {shortageError ? <ErrorState message={shortageError} /> : shortageLoading && shortageRows.length === 0 ? <LoadingState message="缺口明细加载中" /> : <>
             {undatedShortageCount > 0 ? <p className="coverage-unknown-note">{undatedShortageCount} 条缺口日期待确认</p> : null}
             {priorityShortageRows.length > 0 ? <DataTable ariaLabel="客户缺口" rows={priorityShortageRows as unknown as Record<string, unknown>[]} onRowClick={(raw) => {

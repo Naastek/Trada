@@ -4,9 +4,8 @@ import { EmptyState, LoadingState } from '@trada/ui/states'
 import { WorkspaceTabsPage } from '@trada/ui/workspaceTabs'
 import { replaceSearchParams } from '@trada/shared/navigationState'
 import type { AppData } from '../../types'
-import { Page, Stack } from '../../components/Primitives'
+import { Page } from '../../components/Primitives'
 import { InventoryMatrixWorkspace } from './InventoryMatrixWorkspace'
-import { TransitSchedulePanel } from './TransitSchedulePanel'
 import { DEFAULT_PLAN_MODEL, type PlanModel } from '../../planModel'
 
 const DynamicInventoryPanel = lazy(() => import('../inventory/DynamicInventoryPanel').then((module) => ({ default: module.DynamicInventoryPanel })))
@@ -57,16 +56,13 @@ export function InventoryPage({
           <DynamicInventoryPanel data={data} planModel={planModel} />
         </Suspense>
       ) : (
-        <Stack>
-          <InventoryMatrixWorkspace
-            canReadInventory={canReadInventory}
-            canWriteInventory={canEdit}
-            canReadTransit={canReadTransit}
-            canWriteTransit={canEditTransit}
-            onSaved={reload}
-          />
-          {canReadTransit ? <TransitSchedulePanel data={data} canRead canEdit={canEditTransit} /> : null}
-        </Stack>
+        <InventoryMatrixWorkspace
+          canReadInventory={canReadInventory}
+          canWriteInventory={canEdit}
+          canReadTransit={canReadTransit}
+          canWriteTransit={canEditTransit}
+          onSaved={reload}
+        />
       )}
     </WorkspaceTabsPage>
   )

@@ -2,14 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react'
 import { replaceSearchParams } from '@trada/shared/navigationState'
 import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
-import { HelpTip } from '@trada/ui/surfaces'
 import { Button, Field, FieldFrame, FilterGrid, Panel, PageActions, SelectField, Stack, TextAction, DataTable, SegmentedControl, type DataTableColumn } from '../../components/Primitives'
 import { requestErrorMessage, requestErrorStatus, requestJson } from '../../api/client'
 import { useAutoDataSync } from '../../hooks/useAutoDataSync'
 import { planningProducts, ton } from '../../utils/format'
-import { DEFAULT_PLAN_MODEL, PLAN_MODEL_LABELS, type PlanModel } from '../../planModel'
+import { DEFAULT_PLAN_MODEL, type PlanModel } from '../../planModel'
 import type { AppData } from '../../types'
-import { addInventoryDays, inventoryBusinessDate, inventoryTimestamp, inventoryPeriods, periodBalance, readDynamicState, validInventoryDate, type DynamicInventoryResponse, type DynamicViewState, type DynamicWarehouse, type InventoryEvent } from './dynamicInventory'
+import { addInventoryDays, inventoryBusinessDate, inventoryPeriods, periodBalance, readDynamicState, validInventoryDate, type DynamicInventoryResponse, type DynamicViewState, type DynamicWarehouse, type InventoryEvent } from './dynamicInventory'
 import { InventoryChart } from './InventoryChart'
 import './dynamicInventory.css'
 
@@ -83,7 +82,7 @@ export function DynamicInventoryPanel({ data, planModel = DEFAULT_PLAN_MODEL }: 
   const nextInbound = warehouse?.points.find((row) => row.date >= date && (row.inboundQtyTon ?? 0) > 0)
   const chooseWarehouse = (row: DynamicWarehouse) => change({ warehouseId: row.warehouseId })
   const snapshotColumns: DataTableColumn<typeof rows[number]>[] = [
-    { key: 'warehouse', title: '港口大仓', width: 'identity', render: (row) => <><TextAction onClick={() => chooseWarehouse(row)} aria-pressed={row.warehouseId === warehouse?.warehouseId}>{row.name}{row.warehouseId === warehouse?.warehouseId ? '，已选' : ''}</TextAction>{row.warning ? <span className="dynamic-inventory__row-status"><span>{row.point?.balanceQtyTon == null ? '资料待确认' : '含历史估算'}</span><HelpTip label={`${row.name}库存状态说明`} content={row.warning} /></span> : null}</> },
+    { key: 'warehouse', title: '港口大仓', width: 'identity', render: (row) => <><TextAction onClick={() => chooseWarehouse(row)} aria-pressed={row.warehouseId === warehouse?.warehouseId}>{row.name}{row.warehouseId === warehouse?.warehouseId ? '，已选' : ''}</TextAction>{row.warning ? <span className="dynamic-inventory__row-status" title={row.warning}><span>{row.point?.balanceQtyTon == null ? '资料待确认' : '含历史估算'}</span></span> : null}</> },
     { key: 'opening', title: '当日期初', width: 'quantity', render: (row) => row.point?.isInventoryBaseline ? '—' : <Quantity value={row.point?.openingQtyTon} /> },
     { key: 'inbound', title: '预计入仓＋', width: 'quantity', render: (row) => row.point?.isInventoryBaseline ? '已含在盘点中' : qty(row.point?.inboundQtyTon) },
     { key: 'orders', title: '订单需求−', width: 'quantity', render: (row) => row.point?.isInventoryBaseline ? '不重复扣减' : qty(row.point?.orderQtyTon) },
@@ -99,25 +98,25 @@ export function DynamicInventoryPanel({ data, planModel = DEFAULT_PLAN_MODEL }: 
     },
   }))]
   return <Stack>
-    <Panel title="库存预测" hint="单位：吨；负数表示预测缺口。" titleHint="以各仓库存有效日期的日终库存为起点，从次日起推演。">
+    <Panel title="库存预测">
       <FilterGrid>
         <SelectField label="产品 / SKU" required wrapOptionLabels sortOptions={false} value={productId} onChange={(value) => change({ productId: value })} options={products.map((product) => ({ value: product.id, label: product.product_name }))} />
         <SelectField label="推演范围" required value={String(state.days)} onChange={(value) => change({ days: value === '90' ? 90 : value === '60' ? 60 : 30 })} options={[30, 60, 90].map((days) => ({ value: String(days), label: `未来 ${days} 天` }))} sortOptions={false} />
         <SelectField label="查看仓库走势" required wrapOptionLabels value={warehouse?.warehouseId ?? ''} onChange={(value) => change({ warehouseId: value })} options={warehouses.map((row) => ({ value: row.warehouseId, label: row.name }))} />
       </FilterGrid>
-      <div className="dynamic-inventory__metadata">计划口径：{PLAN_MODEL_LABELS[planModel]}</div>
     </Panel>
     {!productId ? <EmptyState title="暂无可推演的产品" /> : null}
     {result.key === requestKey && result.error ? <ErrorState message={response ? `刷新失败，当前显示上次结果，数据待确认。${result.error}` : result.error} action={<Button onClick={() => void load()}>重新读取</Button>} /> : null}
     {productId && !response && loading ? <LoadingState message="正在读取各仓库动态库存…" /> : null}
     {response ? <>
-      <div className="dynamic-inventory__metadata">
-        数据读取（北京时间）：{inventoryTimestamp(response.generatedAt)}，在途快照：{response.transitSnapshot?.snapshotDate ?? '未提供，预计供给待确认'}
-        {response.scoped ? <strong>当前按获准客户范围推演，不能代表整仓全部需求。</strong> : null}
-        {response.transitWarning ? <strong>{response.transitWarning}</strong> : null}
-      </div>
+      {(response.scoped || response.transitWarning) ? (
+        <div className="dynamic-inventory__metadata">
+          {response.scoped ? <strong>当前按获准客户范围推演，不能代表整仓全部需求。</strong> : null}
+          {response.transitWarning ? <strong>{response.transitWarning}</strong> : null}
+        </div>
+      ) : null}
       {!warehouses.length ? <EmptyState title="暂无可推演的仓库" message="请核对仓库启用状态和当前账号可查看的产品范围。" /> : <>
-        <Panel title={`${warehouse?.name}，库存走势与变动`} hint={`日终盘点基线：${warehouse?.inventoryDate ?? '待确认'}，预测起算日：${warehouse?.projectionStartDate ?? '待确认'}，库存更新：${warehouse?.inventoryUpdatedAt ? inventoryTimestamp(warehouse.inventoryUpdatedAt) : '待确认'}`} titleHint="余量按右上角所选口径推演；周线性集中扣减当周剩余计划，日线性逐日扣减。点击图表或拖动日期联动明细，图底滑轨缩放查看区间。">
+        <Panel title={`${warehouse?.name}，库存走势与变动`} hint={`日终盘点基线：${warehouse?.inventoryDate ?? '待确认'}，预测起算日：${warehouse?.projectionStartDate ?? '待确认'}`}>
           <div className="dynamic-inventory__date-controls">
             <Field label="所选日期" type="date" value={date} onChange={selectDate} />
             <PageActions>
@@ -136,12 +135,11 @@ export function DynamicInventoryPanel({ data, planModel = DEFAULT_PLAN_MODEL }: 
             {firstShortage ? <Button onClick={() => selectDate(firstShortage.date)}>{warehouse?.name}首次缺口，{firstShortage.date}</Button> : null}
           </PageActions>
         </Panel>
-        <Panel title={state.mode === 'snapshot' ? `${date}，各仓动态库存` : '各仓周期余量'} titleHint="计划需求按右上角所选周线性或日线性扣减，只计同周期订单扣减后的剩余计划。点击仓库或余量查看走势与来源；周表保留周内缺口，日期切换不会重新起算库存。">
+        <Panel title={state.mode === 'snapshot' ? `${date}，各仓动态库存` : '各仓周期余量'}>
           <SegmentedControl label="库存展示方式" value={state.mode} onChange={(value) => change({ mode: value as DynamicViewState['mode'] })} options={[{ value: 'snapshot', label: '所选日期' }, { value: 'day', label: '按日表格' }, { value: 'week', label: '按周表格' }]} />
           <DataTable ariaLabel="各仓动态库存表" rows={rows} columns={(state.mode === 'snapshot' ? snapshotColumns : matrixColumns) as DataTableColumn[]} />
-          {state.mode === 'week' ? <p className="dynamic-inventory__metadata">每格为所示周期最后一天余量；“曾有缺口”保留周内断供提示，首尾周可能不足七天。</p> : null}
         </Panel>
-        {warehouse && point ? <Panel title={`${date}，库存变动明细`} titleHint="从飞书日终盘点库存的次日起推演，盘点日及之前的变动不再计入。周度船期在对应周日预计入仓，计划只扣减同周期订单扣减后的剩余计划。图表可缩放区间、点击日期，悬停查看数量。">
+        {warehouse && point ? <Panel title={`${date}，库存变动明细`}>
           {warehouse.warning ? <p className="dynamic-inventory__warning">{warehouse.warning}</p> : null}
           {warehouse.carriedInEstimate ? <div className="dynamic-inventory__equation" aria-label="今日起点推演依据">
             <strong>{warehouse.projectionStartDate === response.today ? '今天期初承接昨日盘点库存' : '今天的期初是估算值'}</strong>

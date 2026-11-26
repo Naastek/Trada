@@ -8,9 +8,8 @@ import { getPlanViewToken, PERSONAL_PLAN_RESET_EVENT, setPlanViewToken } from '.
 import { PlanPublicationNotice } from './components/PlanPublicationNotice'
 import { usePlanPublication, type PlanPublicationStatus } from './hooks/usePlanPublication'
 import { dataReadActivity } from './api/dataReadActivity'
-import { StokaBackendReadStatus } from './components/StokaBackendReadStatus'
 import { displayRemark } from '@trada/ui/displayRemark'
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { LogOut } from 'lucide-react'
 import { getAppReleaseVersion } from '@trada/shared/releaseVersions'
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
@@ -35,13 +34,10 @@ import { PlanModelSelector } from './components/PlanModelSelector'
 import { PlanningProductsControl } from './components/PlanningProductsControl'
 import { useStokaDataEvents } from './hooks/useStokaDataEvents'
 import { PlanScenarioControl } from './components/PlanScenarioControl'
-import { InventoryCalculationHelp } from './components/InventoryCalculationHelp'
 import { ContentRefreshTransition } from './components/ContentRefreshTransition'
 import { Button } from './components/Primitives'
 import { WorkspaceTabsPage } from '@trada/ui/workspaceTabs'
-import { HelpTip } from '@trada/ui/surfaces'
 import { FloatingToolbar } from '@trada/ui/floating'
-import { SyncStatusBar } from '@trada/ui/syncStatus'
 import { SessionExpiredDialog } from '@trada/ui/authScreens'
 import { notifySessionRevoked } from '@trada/ui/sessionGuard'
 import { SummaryPreferencesProvider } from '@trada/ui/dynamicSummary'
@@ -49,7 +45,6 @@ import { SidebarFolioGroup, SidebarUserMenu, SidebarUserMenuAction, AppShell, Mo
 import { ErrorState, FullscreenState, LoadingState } from '@trada/ui/states'
 import { DEFAULT_PLAN_MODEL, normalizePlanModel, type PlanModel } from './planModel'
 import { CUSTOMER_OPERATION_ROLES } from './demandOrderWorkspace'
-import { useRiskBadges, type MatrixAlertKind } from './hooks/useRiskBadges'
 import { usePlanToolbarStack } from './hooks/usePlanToolbarStack'
 import { stokaRoleLabel, permissionDebugAccountLabel } from './appIdentityLabels'
 const CoverageBoardPage = lazy(() =>
@@ -196,13 +191,10 @@ function StokaWorkspace({
   useLayoutEffect(() => {
     dataReadActivity.enterScope(`${activeView}:${activeView === 'full_matrix' ? workbenchSubview : ''}`, user.id)
   }, [activeView, user.id, workbenchSubview])
-  const [workbenchSyncStatus, setWorkbenchSyncStatus] = useState<ReactNode>(null)
   const [analysisContext, setAnalysisContext] = useState<AnalysisContext>(readSupplyDemandNavigationContext)
   const defaultPlanModel = normalizePlanModel(user.defaultPlanModel ?? DEFAULT_PLAN_MODEL)
   const [sessionPlanModelOverride, setSessionPlanModelOverride] = useState<PlanModel | null>(null)
   const planModel = sessionPlanModelOverride ?? defaultPlanModel
-  const canReadMatrix = canAccessWorkbenchSubview('matrix', user)
-  const riskBadges = useRiskBadges(canReadMatrix, planModel)
   const [planEditorRequest, setPlanEditorRequest] = useState<{ planId?: string; customerId?: string; requestId: number }>()
 
   const openPlanAmplification = useCallback((target: { planId?: string; customerId?: string }) => {
@@ -219,29 +211,6 @@ function StokaWorkspace({
   }
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
-
-  const openMatrixAlert = useCallback((kind: MatrixAlertKind) => {
-    const target = riskBadges.data.firstTargets[kind]
-    const alertWindow = /^\d{4}-\d{2}-\d{2}$/.test(riskBadges.data.from)
-      && /^\d{4}-\d{2}-\d{2}$/.test(riskBadges.data.to)
-      && riskBadges.data.from <= riskBadges.data.to
-      ? { from: riskBadges.data.from, to: riskBadges.data.to } : null
-    replaceSearchParams({
-      view: 'full_matrix', subview: 'matrix', section: null, panel: null, sdtContext: null,
-      customerIds: null, productIds: null, warehouseIds: null, inspectionContext: null,
-      matrixAlert: kind,
-      matrixTarget: target ? JSON.stringify(target) : null,
-      matrixAlertFrom: alertWindow?.from ?? null,
-      matrixAlertTo: alertWindow?.to ?? null,
-      matrixAlertGrain: alertWindow ? 'week' : null,
-    })
-    window.dispatchEvent(new Event('stoka:matrix-alert-change'))
-    setAnalysisContext({})
-    setWorkbenchSyncStatus(null)
-    setWorkbenchSubview('matrix')
-    setMobileMenuOpen(false)
-    setActiveView('full_matrix')
-  }, [riskBadges.data.firstTargets, riskBadges.data.from, riskBadges.data.to, setActiveView])
 
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => localStorage.getItem('stoka:sidebar') === 'collapsed')
   const [permissionDebugExiting, setPermissionDebugExiting] = useState(false)
@@ -349,7 +318,6 @@ function StokaWorkspace({
     if (!canAccessWorkbenchSubview('shortage_processing', user)) return
     writeSupplyDemandNavigationContext(context)
     setAnalysisContext(context)
-    setWorkbenchSyncStatus(null)
     setWorkbenchSubview('shortage_processing')
     setActiveView('full_matrix')
   }, [setActiveView, user])
@@ -382,7 +350,6 @@ function StokaWorkspace({
       replaceSearchParams({ view: nextView, ...(nextView === 'full_matrix' ? { subview: nextSubview } : {}) })
       if (nextSubview !== workbenchSubview) {
         setWorkbenchSubview(nextSubview)
-        setWorkbenchSyncStatus(null)
       }
     }
     window.addEventListener('popstate', onPopState)
@@ -504,7 +471,6 @@ function StokaWorkspace({
         return (
           <Suspense fallback={<PageLoadingFallback />}>
             <SupplyDemandTablePage
-              onSyncStatusChange={setWorkbenchSyncStatus}
               key={user.id}
               data={data}
               user={user}
@@ -532,7 +498,6 @@ function StokaWorkspace({
                 setWorkbenchSubview('overview')
                 setAnalysisContext({})
                 replaceSearchParams({ sdtContext: null })
-                setWorkbenchSyncStatus(null)
               }}>返回总览</Button>
             ) : null}
             <ResultPage
@@ -542,7 +507,6 @@ function StokaWorkspace({
               initialContext={analysisContext}
               user={user}
               canOpenTrend={canOpenInventoryTimeline}
-              onSyncStatusChange={setWorkbenchSyncStatus}
               onOpenTrend={openInventoryTimeline}
               onOpenShipments={(context) => {
                 if (context) setAnalysisContext(context)
@@ -557,7 +521,6 @@ function StokaWorkspace({
             <CoverageBoardPage
               embedded
               planModel={planModel}
-              onSyncStatusChange={setWorkbenchSyncStatus}
               canReadShortage={canAccessWorkbenchSubview('shortage_processing', user)}
               onOpenShortage={openShortageProcessing}
               onOpenTrend={canOpenInventoryTimeline ? openInventoryTimeline : undefined}
@@ -574,7 +537,6 @@ function StokaWorkspace({
               embedded
               planModel={planModel}
               canRecalculate={hasStokaPermission(user, 'system.calculation.run')}
-              onSyncStatusChange={setWorkbenchSyncStatus}
               onOpenShortage={canAccessWorkbenchSubview('shortage_processing', user) ? openShortageProcessing : undefined}
               onOpenTrend={canOpenInventoryTimeline ? openInventoryTimeline : undefined}
             />
@@ -594,15 +556,10 @@ function StokaWorkspace({
           if (workbenchSubview !== nextSubview) {
             setAnalysisContext({})
             replaceSearchParams({ sdtContext: null })
-            setWorkbenchSyncStatus(null)
             setWorkbenchSubview(nextSubview)
           }
         }}
       >
-        <InventoryCalculationHelp data={data} onOpenRules={hasStokaPermission(user, 'system.parameters.manage') ? () => {
-          replaceSearchParams({ view: 'settings', section: 'parameters', panel: null })
-          setActiveView('settings')
-        } : undefined} />
         {renderWorkbenchSubview()}
       </WorkspaceTabsPage>
     )
@@ -726,22 +683,6 @@ function StokaWorkspace({
     {canAccessView('settings', user) ? <SystemSettingsPage integrationEmbed data={data} reload={reload} user={user} onUserPreferencesChange={onUserPreferencesChange} canManageBackups={false} canManageParameters={hasStokaPermission(user, 'system.parameters.manage')} onRestoreCompleted={requireReloginAfterRestore} /> : <ErrorState message="当前账号无系统设置权限。" />}
   </Suspense><SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.passauth}`} /></main>
 
-  const showMatrixBadges = canReadMatrix && !riskBadges.loading && !riskBadges.error
-  const badgeKinds: MatrixAlertKind[] = ['missing', 'plan_risk', 'critical', 'risk']
-  const visibleBadgeKinds = badgeKinds.filter((kind) => riskBadges.data.counts[kind] > 0).slice(0, 3)
-  const matrixRiskControls = <>
-                      {showMatrixBadges ? <span className="matrix-risk-badges" aria-label={riskBadges.data.incomplete ? '全权限范围未来30天连续风险事件计数，仍有待确认范围' : '全权限范围未来30天连续风险事件计数'}>
-                        {visibleBadgeKinds.map((kind) => (
-                          <button aria-label={`${({ missing: '断供', plan_risk: '计划风险', critical: '高风险', risk: '风险' } as const)[kind]} ${riskBadges.data.counts[kind]} 项，查看矩阵`} className={`matrix-risk-badge matrix-risk-badge--${kind}`} key={kind} type="button" onClick={() => openMatrixAlert(kind)}>
-                            <span>{({ missing: '断供', plan_risk: '计划', critical: '高', risk: '风险' } as const)[kind]}</span><strong>{riskBadges.data.counts[kind]}</strong>
-                          </button>
-                        ))}
-                        {visibleBadgeKinds.length > 0 || riskBadges.data.incomplete ? <HelpTip label="风险角标说明" content="统计全部获准仓库与产品未来30天内的风险事件，不受页面筛选影响。同仓同SKU连续缺货跨周只计一次，库存恢复后再次缺货另计；同一事件在每类角标内只计一次，各类数字不能相加，点击可查看涉及的全部卡片。" /> : null}
-                        {riskBadges.data.incomplete ? <span className="matrix-risk-read-state">预警未完整</span> : null}
-                      </span> : null}
-                      {canReadMatrix && riskBadges.error ? <button className="matrix-risk-read-state" onClick={() => void riskBadges.reload()} type="button">预警读取失败，重试</button> : null}
-  </>
-
   return (
     <FeishuSettingsProvider key={user.id} disabled={sessionExpired}><AppShell
       collapsed={sidebarCollapsed}
@@ -772,13 +713,10 @@ function StokaWorkspace({
                   {group.items.map((item) => {
                     const Icon = item.icon
                     return (
-                      <div className={item.id === 'full_matrix' && showMatrixBadges ? 'nav-item-with-badges' : undefined} key={item.id}>
-                        <button className={activeNavView === item.id ? 'nav-item nav-item--active' : 'nav-item'} onClick={() => openViewFromNav(item.id)} type="button">
-                          <Icon size={17} />
-                          <span>{item.label}</span>
-                        </button>
-                        {item.id === 'full_matrix' ? matrixRiskControls : null}
-                      </div>
+                      <button className={activeNavView === item.id ? 'nav-item nav-item--active' : 'nav-item'} key={item.id} onClick={() => openViewFromNav(item.id)} type="button">
+                        <Icon size={17} />
+                        <span>{item.label}</span>
+                      </button>
                     )
                   })}
                 </div>
@@ -804,7 +742,6 @@ function StokaWorkspace({
         subtitle: activeViewLabel,
         menu: (
           <>
-            {canReadMatrix ? <div className="mobile-menu__risk-badges" aria-label="全盘透视预警">{matrixRiskControls}</div> : null}
             {visibleNavGroups.flatMap((group) =>
               group.items.map((item) => {
                 const Icon = item.icon
@@ -846,12 +783,7 @@ function StokaWorkspace({
         onExit={() => void exitPermissionDebug()}
         user={user}
       />
-      <FloatingToolbar bare className="stoka-plan-toolbar stoka-plan-toolbar--with-status" label="全局计划工具">
-        {(
-          <SyncStatusBar className="stoka-data-freshness" label="数据时效">
-            {activeView === 'full_matrix' && workbenchSyncStatus ? workbenchSyncStatus : <StokaBackendReadStatus />}
-          </SyncStatusBar>
-        )}
+      <FloatingToolbar bare className="stoka-plan-toolbar" label="全局计划工具">
         <div className="stoka-plan-toolbar__actions">
         {activeView !== 'plan_analysis' && (hasStokaPermission(user, 'entry.demands.read', [...CUSTOMER_OPERATION_ROLES]) || canAccessWorkbenchSubview('matrix', user)) ? (
           <PlanScenarioControl customers={data.customers} products={data.products} warehouses={data.warehouses}

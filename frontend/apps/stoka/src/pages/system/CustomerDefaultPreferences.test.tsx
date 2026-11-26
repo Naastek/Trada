@@ -57,17 +57,14 @@ describe('Customer workspace preferences', () => {
     vi.unstubAllGlobals()
   })
 
-  it('keeps background instructions behind help while leaving dirty and error feedback visible', async () => {
+  it('removes background instructions and help tooltips while leaving dirty and error feedback visible', async () => {
     const actor = userEvent.setup()
     vi.stubGlobal('fetch', vi.fn(async () => response({ rows: directoryRows })))
     renderSettings()
     expect(screen.queryByText('已选择 0 个客户。')).not.toBeInTheDocument()
     expect(screen.queryByText('当前修改已保存。')).not.toBeInTheDocument()
     expect(screen.queryByText(/可多选，通过拖动/)).not.toBeInTheDocument()
-    await actor.hover(screen.getByRole('button', { name: '我负责的客户说明' }))
-    expect(screen.getByRole('tooltip')).toHaveTextContent('可多选，通过拖动或上下箭头调整优先顺序')
-    await actor.keyboard('{Escape}')
-    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '我负责的客户说明' })).not.toBeInTheDocument()
     await actor.click(screen.getByRole('checkbox', { name: '我负责的客户：喜茶' }))
     expect(screen.getByText('有未保存的修改')).toBeInTheDocument()
   })

@@ -292,8 +292,7 @@ describe('DataTable column controls', () => {
     expect(screen.getByRole('table', { name: '只读条件表' }).querySelectorAll('col')).toHaveLength(2)
   })
 
-  it('adds formula hover affordances to numeric and dated table cells', async () => {
-    const user = userEvent.setup()
+  it('renders numeric and dated table cells without formula hover tooltips', () => {
     render(
       <DataTable
         ariaLabel="库存公式表"
@@ -308,21 +307,8 @@ describe('DataTable column controls', () => {
 
     const table = screen.getByRole('table', { name: '库存公式表' })
     expect(within(table).getByText('上海仓').closest('.formula-value')).not.toBeInTheDocument()
-
-    const quantity = within(table).getByText('20.5').closest('.formula-value')
-    const updatedAt = within(table).getByText('2026-06-18').closest('.formula-value')
-    expect(quantity).toBeInTheDocument()
-    expect(updatedAt).toBeInTheDocument()
-    expect(quantity).not.toHaveStyle('border-bottom: 1px dotted')
-
-    await user.hover(within(table).getByText('20.5'))
-    const quantityTooltip = screen.getByRole('tooltip', { name: /数量吨/ })
-    expect(quantityTooltip).toHaveTextContent('汇总值')
-    expect(quantityTooltip.parentElement?.parentElement).toBe(document.body)
-
-    await user.unhover(within(table).getByText('20.5'))
-    await user.hover(within(table).getByText('2026-06-18'))
-    expect(screen.getByRole('tooltip', { name: /更新日期/ })).toHaveTextContent('日期字段')
+    expect(within(table).getByText('20.5').closest('.formula-value')).not.toBeInTheDocument()
+    expect(within(table).getByText('2026-06-18').closest('.formula-value')).not.toBeInTheDocument()
   })
 
   it('renders bulk selection actions inside the table control bar', async () => {

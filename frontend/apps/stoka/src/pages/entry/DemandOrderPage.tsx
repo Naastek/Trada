@@ -251,7 +251,6 @@ export function DemandOrderPage({
         {customerId && !isAllCustomersScope(customerId) && !isDefaultGroup ? (
           <CollapsiblePanel
             title="计划 vs 订单"
-            titleHint="计划和订单仍是两条独立计算线；这里只对比叫货率，不把数量互相抵扣。"
             defaultOpen={false}
           >
             <PlanOrderComparisonPanel

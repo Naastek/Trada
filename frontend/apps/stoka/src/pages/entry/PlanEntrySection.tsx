@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Download } from 'lucide-react'
 import type { AppData, CustomerPlanRow, User } from '../../types'
-import { Button, DataTable, HelpTip, PageActions, Panel, SearchField, TableFilterSelect, TableFilterNumber, TableControlSummary, type TableFilterChip, type DataTableColumn } from '../../components/Primitives'
+import { Button, DataTable, PageActions, Panel, SearchField, TableFilterSelect, TableFilterNumber, TableControlSummary, type TableFilterChip, type DataTableColumn } from '../../components/Primitives'
 import { formatPlanPeriod, PLAN_TABLE_PANEL_ID, planRowsForCustomerScope } from '../../demandOrderWorkspace'
 import { productName, todayLocalDate, ton, warehouseName } from '../../utils/format'
 import { createPlanAchievementReader, type PlanAchievement } from './planAchievement'
@@ -134,7 +134,7 @@ export function PlanEntrySection({
   useEffect(() => { replaceSearchParams(planTableStateUpdates(controls.filters, controls.sort)) }, [controls])
 
   const columns: Array<DataTableColumn<PlanTableRow>> = [
-    { key: 'customer', title: '客户', width: 'identity', sortField: 'customer', footer: <span>合计 <HelpTip label="计划合计说明" content="仅合计当前筛选下未过期计划；达成率按有效订单与原始计划总量相除，同一订单不重复累计。" /></span>, render: (row) => row.customerName },
+    { key: 'customer', title: '客户', width: 'identity', sortField: 'customer', footer: '合计', render: (row) => row.customerName },
     { key: 'lifecycle', title: '状态', width: 'status', sortField: 'lifecycle', render: (row) => <span className={`badge badge--${row.lifecycleStatus}`}>{lifecycleLabel(row.lifecycleStatus)}</span> },
     { key: 'month', title: '月份', width: 'date', sortField: 'month', filterActive: controls.filters.months.length > 0, filterControl: <TableFilterSelect label="筛选月份" value={controls.filters.months} onChange={(months) => setControls((state) => ({ ...state, filters: { ...state.filters, months } }))} options={options('month')} allLabel="全部月份" allowMultiSelect />, render: (row) => displayPeriod(row.plan) },
     { key: 'product', title: 'SKU', width: 'identity', filterActive: controls.filters.productIds.length > 0, filterControl: <TableFilterSelect label="筛选 SKU" value={controls.filters.productIds} onChange={(productIds) => setControls((state) => ({ ...state, filters: { ...state.filters, productIds } }))} options={options('product')} allLabel="全部 SKU" allowMultiSelect />, render: (row) => row.productName },
@@ -193,7 +193,7 @@ export function PlanEntrySection({
   }
 
   return <div id={PLAN_TABLE_PANEL_ID} className="plan-saved-records">
-    <Panel title="已保存计划" titleHint="计划落实按同客户、SKU、港口大仓比较已登记订单与原始计划：超出、正好或不足会列出差额。未结束周期显示截至目前，已结束周期显示全周期；订单按预计到货登记，不代表实际发货，与计划放大无关。" actions={<PageActions><SearchField ariaLabel="搜索客户计划" placeholder="搜索客户 / SKU / 港口大仓" size="compact" value={query} onValueChange={setQuery} /><Button onClick={() => { setQuery(''); setControls(readPlanTableState('')) }}>清除筛选和排序</Button><Button icon={<Download size={15} />} disabled={!visibleRows.length} onClick={downloadPlans}>导出 CSV</Button></PageActions>}>
+    <Panel title="已保存计划" actions={<PageActions><SearchField ariaLabel="搜索客户计划" placeholder="搜索客户 / SKU / 港口大仓" size="compact" value={query} onValueChange={setQuery} /><Button onClick={() => { setQuery(''); setControls(readPlanTableState('')) }}>清除筛选和排序</Button><Button icon={<Download size={15} />} disabled={!visibleRows.length} onClick={downloadPlans}>导出 CSV</Button></PageActions>}>
       <DataTable ariaLabel="已保存计划" rows={visibleRows} columns={columns as unknown as DataTableColumn<Record<string, unknown>>[]} sort={effectiveSort} controlsPosition="bottom" controlSummary={<TableControlSummary sortLabel={tableSortLabelFromColumns(effectiveSort, columns)} sortChips={createTableSortChips(effectiveSort, columns, (field) => setControls((state) => ({ ...state, sort: removeTableSort(effectiveSort, field) })))} onSortReorder={(from, to) => setControls((state) => ({ ...state, sort: moveTableSort(effectiveSort, from, to) }))} filters={filterChips} />} onSort={(field) => setControls((state) => ({ ...state, sort: nextTableSort(effectiveSort, field as PlanTableSortField) }))} rowClassName={(row) => expired((row as PlanTableRow).plan, today) ? 'plan-record--expired' : undefined} empty="当前筛选下没有飞书计划。" />
     </Panel>
   </div>

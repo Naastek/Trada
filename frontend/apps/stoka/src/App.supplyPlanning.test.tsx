@@ -642,8 +642,7 @@ describe('App account management', () => {
 
     await user.click(within(suggestionPanel).getByRole('button', { name: '库存与在途' }))
     expect(await screen.findByRole('heading', { name: '库存与在途' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: '周度到港' })).toBeInTheDocument()
-    expect(screen.getByText(/暂无周度到港数据/)).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '周度到港' })).not.toBeInTheDocument()
     expect(fetchMock).not.toHaveBeenCalledWith(
       '/api/shortage-worklist/SHORT-1',
       expect.objectContaining({ method: 'PATCH' }),
@@ -771,7 +770,7 @@ describe('App account management', () => {
     expect(await screen.findByRole('heading', { name: '库存与在途' })).toBeInTheDocument()
     expect(within(screen.getByRole('banner')).getByText('库存与在途')).toBeInTheDocument()
     expect(within(screen.getByRole('navigation', { name: '主导航' })).getByRole('button', { name: '库存与在途' })).toHaveClass('nav-item--active')
-    expect(screen.getByRole('row', { name: /土维艺起酥油.*2026 年第 23 周/ })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '周度到港' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '上传库存与在途' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '新增船期安排' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '直接录入库存' })).not.toBeInTheDocument()

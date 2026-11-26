@@ -2,15 +2,14 @@ import { LegendStatusItem, MatrixSourceSection } from './FullMatrixDetails'
 import type { SummaryDrawerState } from './fullMatrixHelpers'
 import { buildQuery, readMatrixAlertKind, readMatrixAlertWindow, readMatrixTarget, validUrlCustomerIds, defaultMatrixCustomerIds, calculationVersionKey, cellContext, compareLowestBalance, stockoutDate, hasCompleteWindowCoverage, riskDateInWindow, compactDateSummary } from './fullMatrixHelpers'
 import type { MatrixAlertKind, FullMatrixCell, FullMatrixRow, FullMatrixResponse, FullMatrixDetailResponse } from './fullMatrixTypes'
-import { emptyMatrix, addDays, cardStatus, statusLabel, LEGEND_DEFINITIONS, PLAN_RISK_DEFINITION, alertMatchesCell, shortDate, compactDateRange, inboundLabelText, stockoutLabelText, periodWeekLabel, periodDateLabel, periodHeaderAccessibleLabel, fullMatrixFormula, statusText, remarkText, signedConsumption, signedInbound, signedBalanceDelta, forecastBalanceLabel, isRecordedInventoryBalanceCell, runwayText, hasForecastRiskInWindow, hasUnattributedForecastRiskInWindow, hasUndatedRiskInWindow, isDailyCellForDate, hasTodayForecastRisk, startOfIsoWeek, startOfMonth, addMonths, periodStatusSummary } from './fullMatrixPresentation'
+import { emptyMatrix, addDays, cardStatus, statusLabel, LEGEND_DEFINITIONS, alertMatchesCell, shortDate, compactDateRange, inboundLabelText, stockoutLabelText, periodWeekLabel, periodDateLabel, periodHeaderAccessibleLabel, statusText, remarkText, signedConsumption, signedInbound, signedBalanceDelta, forecastBalanceLabel, isRecordedInventoryBalanceCell, runwayText, hasForecastRiskInWindow, hasUnattributedForecastRiskInWindow, hasUndatedRiskInWindow, isDailyCellForDate, hasTodayForecastRisk, startOfIsoWeek, startOfMonth, addMonths, periodStatusSummary } from './fullMatrixPresentation'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { AlertTriangle, ArrowDownWideNarrow, ArrowRight, BarChart3, CalendarClock, ClipboardList, TrendingDown, Warehouse } from 'lucide-react'
 import { replaceSearchParams } from '@trada/shared/navigationState'
 import { requestErrorMessage, requestJson, STOKA_DATA_CHANGED_EVENT } from '../../api/client'
 import type { AppData, User } from '../../types'
 import { DrillDrawer } from '../../components/DrillDrawer'
-import { Button, DataSyncStatus, DataTable, Field, FormulaValue, MatrixTable, Page, PageActions, Section, SegmentedControl, Stack, SwitchField } from '../../components/Primitives'
-import { HelpTip } from '@trada/ui/surfaces'
+import { Button, DataTable, Field, MatrixTable, Page, PageActions, Section, SegmentedControl, Stack, SwitchField } from '../../components/Primitives'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import './FullMatrixPage.css'
 import { PeriodPlanProgress } from './PeriodPlanProgress'
@@ -128,7 +127,7 @@ export function FullMatrixPage({
     sort: urgencySort ? 'urgency' : '',
     alertKind: alertKind ?? '',
   }), [alertKind, customerIds, from, grain, planModel, productIds, riskOnly, to, urgencySort, warehouseIds])
-  const { data: matrix, loading, refreshing, error, reload, lastSyncedAt } = useInspectionData<FullMatrixResponse>(`/api/inspection/full-matrix?${query}`, emptyMatrix)
+  const { data: matrix, loading, error, reload, lastSyncedAt } = useInspectionData<FullMatrixResponse>(`/api/inspection/full-matrix?${query}`, emptyMatrix)
   const periods = useMemo(() => matrix.periods ?? [], [matrix.periods])
   const rows = useMemo(() => matrix.rows ?? [], [matrix.rows])
   const boardRef = useRef<HTMLDivElement>(null)
@@ -393,20 +392,10 @@ export function FullMatrixPage({
     return null
   }, [summaryDrawer])
 
-  const syncStatus = useMemo(() => (
-    <DataSyncStatus
-      error={error}
-      lastSyncedAt={lastSyncedAt}
-      loading={loading || refreshing}
-      onRetry={() => void refreshSharedPlanData()}
-    />
-  ), [error, lastSyncedAt, loading, refreshing, refreshSharedPlanData])
-
   useEffect(() => {
     if (!embedded || !onSyncStatusChange) return
-    onSyncStatusChange(syncStatus)
-    return () => onSyncStatusChange(null)
-  }, [embedded, onSyncStatusChange, syncStatus])
+    onSyncStatusChange(null)
+  }, [embedded, onSyncStatusChange])
 
   const content = (
     <>
@@ -570,23 +559,20 @@ export function FullMatrixPage({
                       />
                     </div>) : null}
             {matrix.progressMonth && matrix.monthElapsedPct !== undefined ? <div className="full-matrix-time-progress">
-              <HelpTip triggerText={`${Number(matrix.progressMonth.slice(5))}月已过 ${matrix.monthElapsedPct}%`} label={`${Number(matrix.progressMonth.slice(5))}月已过 ${matrix.monthElapsedPct}%：时间与计划进度说明`} content="时间进度按北京时间计算，含今天；订单进度比较该列完整日期内的有效计划份额与已登记订单，含未来到货订单，不代表实际提货。未下单不是计划偏高的判断；卡片内计划余量另按剩余量重分配。" />
+              <span>{`${Number(matrix.progressMonth.slice(5))}月已过 ${matrix.monthElapsedPct}%`}</span>
               <div role="progressbar" aria-label={`${Number(matrix.progressMonth.slice(5))}月时间进度`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={matrix.monthElapsedPct} className="full-matrix-progress-track">
                 <span style={{ width: `${matrix.monthElapsedPct}%` }} />
               </div>
             </div> : null}
             <div className="full-matrix-mobile-caption">
               <strong>期末余量（吨）</strong>
-              <span className="full-matrix-mobile-help">状态说明<HelpTip label="状态说明" content={<>{LEGEND_DEFINITIONS.map(({ status, standard }) => <p key={status}>{statusLabel(status)}：{standard}</p>)}<p>计划风险：{PLAN_RISK_DEFINITION}</p></>} /></span>
             </div>
             <div className="full-matrix-legend">
-              <span className="full-matrix-legend__items" role="group" aria-label="颜色说明">
+              <span className="full-matrix-legend__items" role="group" aria-label="状态图例">
                 <span className="full-matrix-legend__label">状态</span>
-                {LEGEND_DEFINITIONS.map(({ status, standard }) => (
-                  <LegendStatusItem key={status} status={status} standard={standard} />
+                {LEGEND_DEFINITIONS.map(({ status }) => (
+                  <LegendStatusItem key={status} status={status} />
                 ))}
-                <HelpTip triggerText="计划风险" label="计划风险说明" content={PLAN_RISK_DEFINITION} />
-                <HelpTip label="周计划落实口径" content="按本列日期，将已登记订单与完整计划的周份额比较，随计划放大设置更新。未下单不代表计划偏高；计划和订单变动后各周重新计算，不是历史快照。库存卡片中的计划余量另按剩余量重分配，可能与上方未下单量不同。" />
               </span>
             </div>
             <MatrixTable wrapClassName="full-matrix-scroll" tableClassName="full-matrix-table" ariaLabel="全盘透视矩阵">
@@ -627,12 +613,8 @@ export function FullMatrixPage({
                       scope="col"
                     >
                       <span className="full-matrix-period-heading__line">
-                        <FormulaValue label="周期" formula={fullMatrixFormula.period}>
-                          <span className="full-matrix-week-badge">{periodWeekLabel(period)}</span>
-                        </FormulaValue>
-                        <FormulaValue label={matrix.grain === 'day' ? '星期' : '日期范围'} formula={fullMatrixFormula.period}>
-                          <span className="full-matrix-period-date-label">{periodDateLabel(period, matrix.grain)}</span>
-                        </FormulaValue>
+                        <span className="full-matrix-week-badge">{periodWeekLabel(period)}</span>
+                        <span className="full-matrix-period-date-label">{periodDateLabel(period, matrix.grain)}</span>
                       </span>
                     </th>
                   ))}
@@ -660,9 +642,9 @@ export function FullMatrixPage({
                       </strong>
                       <span className="full-matrix-dimension__product">
                         <span title={row.productName}>{row.productName}</span>
-                        <FormulaValue label="当前库存" formula={fullMatrixFormula.currentInventory} className="full-matrix-dimension__stock">
+                        <span className="full-matrix-dimension__stock">
                           {ton(row.currentInventoryQtyTon)}吨
-                        </FormulaValue>
+                        </span>
                       </span>
                     </th>
                     {periods.map((period) => {
@@ -714,31 +696,29 @@ export function FullMatrixPage({
                             </span> : null}
                             <span className="full-matrix-cell__headline">
                               <strong className="full-matrix-cell__value">
-                                <FormulaValue label="期初库存" formula={fullMatrixFormula.opening}>
-                                  {forecastBalanceLabel(cell.openingBalanceQtyTon)}{' '}
-                                  <span className="full-matrix-cell__unit">吨</span>
-                                </FormulaValue>
+                                {forecastBalanceLabel(cell.openingBalanceQtyTon)}{' '}
+                                <span className="full-matrix-cell__unit">吨</span>
                               </strong>
                               <span className="full-matrix-cell__label">期初</span>
                             </span>
                             <span className="full-matrix-cell__rows">
                               <span className="full-matrix-cell__row full-matrix-cell__row--out">
                                 <span>订单</span>
-                                {n(cell.customerOrderQtyTon) !== 0 && <FormulaValue label="订单消耗" formula={fullMatrixFormula.order} className="full-matrix-cell__flow full-matrix-cell__flow--out">
+                                {n(cell.customerOrderQtyTon) !== 0 && <span className="full-matrix-cell__flow full-matrix-cell__flow--out">
                                   <span>{signedConsumption(cell.customerOrderQtyTon)}</span>
-                                </FormulaValue>}
+                                </span>}
                               </span>
                               <span className="full-matrix-cell__row full-matrix-cell__row--out">
                                 <span>计划余量</span>
-                                {n(cell.uncoveredPlannedQtyTon) !== 0 && <FormulaValue label="计划消耗" formula={fullMatrixFormula.plan} className="full-matrix-cell__flow full-matrix-cell__flow--out">
+                                {n(cell.uncoveredPlannedQtyTon) !== 0 && <span className="full-matrix-cell__flow full-matrix-cell__flow--out">
                                   <span>{signedConsumption(cell.uncoveredPlannedQtyTon)}</span>
-                                </FormulaValue>}
+                                </span>}
                               </span>
                               <span className="full-matrix-cell__row full-matrix-cell__row--in">
                                 <span>入仓</span>
-                                {n(cell.inboundQtyTon) !== 0 && <FormulaValue label="入仓补充" formula={fullMatrixFormula.inbound} className="full-matrix-cell__flow full-matrix-cell__flow--in">
+                                {n(cell.inboundQtyTon) !== 0 && <span className="full-matrix-cell__flow full-matrix-cell__flow--in">
                                   <span>{signedInbound(cell.inboundQtyTon)}</span>
-                                </FormulaValue>}
+                                </span>}
                               </span>
                             </span>
                             <span className="full-matrix-cell__footer">
@@ -746,9 +726,9 @@ export function FullMatrixPage({
                               {stockoutLabel ? (
                                 <span className="full-matrix-cell__stockout">{stockoutLabel}</span>
                               ) : (
-                                <FormulaValue label="可撑天数" formula={fullMatrixFormula.runway} className="full-matrix-cell__runway">
+                                <span className="full-matrix-cell__runway">
                                   可撑 {runwayText(cell.runwayDays, cell.runwayCensored)}
-                                </FormulaValue>
+                                </span>
                               )}
                             </span>
                             <span className="full-matrix-cell__row full-matrix-cell__ending">
@@ -756,9 +736,9 @@ export function FullMatrixPage({
                                 {isRecordedInventoryBalance ? '日终实绩' : '期末'}
                                 <i aria-label={balanceDelta.label}>{balanceDelta.icon}</i>
                               </span>
-                              <FormulaValue label={endingBalanceLabel} formula={fullMatrixFormula.ending} className={balanceQty < 0 ? 'full-matrix-cell__num--neg' : undefined}>
+                              <span className={balanceQty < 0 ? 'full-matrix-cell__ending-value full-matrix-cell__num--neg' : 'full-matrix-cell__ending-value'}>
                                 <span>{projectedBalanceLabel}</span>
-                              </FormulaValue>
+                              </span>
                             </span>
                           </button>
                           </div>
@@ -992,7 +972,6 @@ export function FullMatrixPage({
     <Page
       title="全盘透视"
       className="full-matrix-page"
-      action={syncStatus}
     >
       {content}
     </Page>

@@ -102,7 +102,7 @@ describe('SystemSettingsPage', () => {
     renderSettings()
     const nav = screen.getByRole('tablist', { name: '设置分类' })
     expect(within(nav).getAllByRole('tab').map((button) => button.textContent)).toEqual([
-      '个人偏好', '业务规则', '备份与恢复', '使用帮助',
+      '个人偏好', '业务规则', '备份与恢复',
     ])
     expect(screen.getByRole('heading', { name: '我的客户工作区' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '界面偏好' })).not.toBeInTheDocument()
@@ -122,9 +122,9 @@ describe('SystemSettingsPage', () => {
     expect(screen.queryByRole('heading', { name: '业务参数' })).not.toBeInTheDocument()
   })
 
-  it.each(['parameters', 'backups', 'guide'])('restores the %s category after remount', (section) => {
+  it.each(['parameters', 'backups'])('restores the %s category after remount', (section) => {
     const view = renderSettings({ section })
-    const labels: Record<string, string> = { parameters: '业务规则', backups: '备份与恢复', feishu: '飞书接入', guide: '使用帮助' }
+    const labels: Record<string, string> = { parameters: '业务规则', backups: '备份与恢复', feishu: '飞书接入' }
     view.unmount()
     renderSettings()
     expect(screen.getByRole('tab', { name: labels[section] })).toHaveAttribute('aria-selected', 'true')
@@ -134,11 +134,11 @@ describe('SystemSettingsPage', () => {
   it('restores categories on browser navigation', async () => {
     renderSettings()
     await act(async () => {
-      window.history.replaceState(null, '', '?view=settings&section=guide')
+      window.history.replaceState(null, '', '?view=settings&section=parameters')
       window.dispatchEvent(new PopStateEvent('popstate'))
     })
-    expect(screen.getByRole('heading', { name: 'Stoka 操作指南' })).toBeVisible()
-    expect(screen.getByRole('tab', { name: '使用帮助' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('heading', { name: '业务参数' })).toBeVisible()
+    expect(screen.getByRole('tab', { name: '业务规则' })).toHaveAttribute('aria-selected', 'true')
   })
 
   it.each(['unknown', 'backups', 'parameters', 'admin'])('falls back from inaccessible or invalid section %s', (section) => {
@@ -247,8 +247,7 @@ describe('SystemSettingsPage', () => {
     expect(screen.getByText('消耗速率回看天数')).toBeInTheDocument()
     expect(screen.queryByText(/优先使用实际出库量/)).not.toBeInTheDocument()
     expect(screen.getByText('天（1–365）')).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: '消耗速率回看天数说明' }))
-    expect(screen.getByRole('tooltip')).toHaveTextContent('优先使用实际出库量')
+    expect(screen.queryByRole('button', { name: '消耗速率回看天数说明' })).not.toBeInTheDocument()
   })
 
   it('uses the shared app file control for backup imports', async () => {
