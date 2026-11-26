@@ -10,6 +10,7 @@ import {
   planModelLabel
 } from '../customerPlan/customerPlanService.js'
 import { personalPlanViewIdentity } from '../customerPlan/personalPlanView.js'
+import { loadPactaOrdersForStoka } from '../actualPickup/pactaOrderReader.js'
 import { activeInventoriesSql } from '../inventory/inventorySourceSql.js'
 import { getConsumptionRate } from '../inventory/inventoryService.js'
 import { getPlanningProductScope } from '../masterData/planningProductsService.js'
@@ -204,35 +205,70 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
     (!warehouseIds.length || warehouseIds.includes(row.warehouseId))
   ))
 
-  const orderValues: unknown[] = [sourceFrom, to]
-  const orderFilters: string[] = []
-  addListFilter(orderValues, orderFilters, 'ap.customer_id', customerIds)
-  addListFilter(orderValues, orderFilters, 'ap.product_id', productIds)
-  addListFilter(orderValues, orderFilters, 'ap.warehouse_id', warehouseIds)
-  const orderFilterClause = orderFilters.length ? `and ${orderFilters.join(' and ')}` : ''
-  const orders = await pool.query<FullMatrixSourceRow>(
-    `select ap.product_id as "productId",
-            p.product_code as "productCode",
-            p.product_name as "productName",
-            ap.warehouse_id as "warehouseId",
-            w.warehouse_code as "warehouseCode",
-            w.warehouse_name as "warehouseName",
-            to_char(ap.arrival_date, 'YYYY-MM-DD') as event_date,
-            coalesce(sum(ap.qty_ton), 0) as qty
-     from actual_pickups ap
-     join products p on p.id = ap.product_id
-     join warehouses w on w.id = ap.warehouse_id
-     join product_customer_bindings pcb on pcb.customer_id = ap.customer_id and pcb.product_id = ap.product_id
-     where ap.status = 'posted'
-       and p.status = 'active'
-       and w.status = 'active'
-       and ap.arrival_date >= $1
-       and ap.arrival_date <= $2
-       ${orderFilterClause}
-     group by ap.product_id, p.product_code, p.product_name,
-              ap.warehouse_id, w.warehouse_code, w.warehouse_name, ap.arrival_date`,
-    orderValues,
-  )
+  const pactaOrdersResult = await loadPactaOrdersForStoka(pool, {
+    customerIds: customerIds.length ? customerIds : undefined,
+    productIds: productIds.length ? productIds : undefined,
+    warehouseIds: warehouseIds.length ? warehouseIds : undefined,
+    activeMasterDataOnly: true,
+    requireSupplyBinding: true,
+  })
+  let orders: { rows: FullMatrixSourceRow[] }
+  if (pactaOrdersResult.active) {
+    const agg = new Map<string, FullMatrixSourceRow>()
+    for (const order of pactaOrdersResult.orders) {
+      const eventDate = order.warehouseDeductionDate ?? order.arrivalDate
+      if (!eventDate || eventDate < sourceFrom || eventDate > to) continue
+      const product = pactaOrdersResult.maps?.productsById.get(order.productId)
+      const warehouse = pactaOrdersResult.maps?.warehousesById.get(order.warehouseId)
+      const key = `${order.productId}::${order.warehouseId}::${eventDate}`
+      const cur = agg.get(key)
+      if (cur) {
+        cur.qty = String(Number(cur.qty) + order.outboundQtyTon)
+      } else {
+        agg.set(key, {
+          productId: order.productId,
+          productCode: product?.productCode ?? order.productId,
+          productName: order.productName,
+          warehouseId: order.warehouseId,
+          warehouseCode: warehouse?.warehouseCode ?? order.warehouseId,
+          warehouseName: order.warehouseName,
+          event_date: eventDate,
+          qty: String(order.outboundQtyTon),
+        })
+      }
+    }
+    orders = { rows: [...agg.values()] }
+  } else {
+    const orderValues: unknown[] = [sourceFrom, to]
+    const orderFilters: string[] = []
+    addListFilter(orderValues, orderFilters, 'ap.customer_id', customerIds)
+    addListFilter(orderValues, orderFilters, 'ap.product_id', productIds)
+    addListFilter(orderValues, orderFilters, 'ap.warehouse_id', warehouseIds)
+    const orderFilterClause = orderFilters.length ? `and ${orderFilters.join(' and ')}` : ''
+    orders = await pool.query<FullMatrixSourceRow>(
+      `select ap.product_id as "productId",
+              p.product_code as "productCode",
+              p.product_name as "productName",
+              ap.warehouse_id as "warehouseId",
+              w.warehouse_code as "warehouseCode",
+              w.warehouse_name as "warehouseName",
+              to_char(ap.arrival_date, 'YYYY-MM-DD') as event_date,
+              coalesce(sum(ap.qty_ton), 0) as qty
+       from actual_pickups ap
+       join products p on p.id = ap.product_id
+       join warehouses w on w.id = ap.warehouse_id
+       join product_customer_bindings pcb on pcb.customer_id = ap.customer_id and pcb.product_id = ap.product_id
+       where ap.status = 'posted'
+         and p.status = 'active'
+         and w.status = 'active'
+         and ap.arrival_date >= $1
+         and ap.arrival_date <= $2
+         ${orderFilterClause}
+       group by ap.product_id, p.product_code, p.product_name,
+                ap.warehouse_id, w.warehouse_code, w.warehouse_name, ap.arrival_date`,
+      orderValues,
+    )
+  }
 
   const inventoryValues: unknown[] = []
   const inventoryFilters: string[] = []

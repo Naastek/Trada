@@ -41,6 +41,7 @@ export function useAppData({ user, ready = true }: { user: User; ready?: boolean
       const readsBroadWorkbench = readsFullWorkbench
       const readsCustomerOperations =
         canAccessView('demands', user) ||
+        canAccessView('customer_orders', user) ||
         canAccessView('outbound_registration', user) ||
         canAccessView('customer_workbench', user)
       // Inventory and transit are protected business data. Workbench access may
@@ -162,7 +163,7 @@ export function useAppData({ user, ready = true }: { user: User; ready?: boolean
   const refreshCommon = useEffectEvent(async (signal: AbortSignal) => {
     if (loading || !ready || reloadInFlight.current) return
     try {
-      const readsCustomers = readsFullWorkbench || canAccessView('demands', user) || canAccessView('outbound_registration', user) || canAccessView('customer_workbench', user)
+      const readsCustomers = readsFullWorkbench || canAccessView('demands', user) || canAccessView('customer_orders', user) || canAccessView('outbound_registration', user) || canAccessView('customer_workbench', user)
       const [products, warehouses, customers] = await Promise.all([
         rows<Product>('/api/products', { signal }), rows<WarehouseRow>('/api/warehouses', { signal }),
         readsCustomers ? rows<Customer>('/api/customers', { signal }) : Promise.resolve(undefined),

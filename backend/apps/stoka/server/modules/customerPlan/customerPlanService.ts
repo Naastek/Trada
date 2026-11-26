@@ -25,6 +25,7 @@ import { allocateRoundedProductQuantities, resolveProductQuantity } from '../sha
 import { assertExpectedProductPackaging } from '../shared/productPackaging.js'
 import { amplifiedPlanBoxes, remainingPlanPackageShareInRange } from './planPackageSchedule.js'
 import { effectivePlanAmplification, loadEffectivePlanAmplifications } from './personalPlanView.js'
+import { loadPactaOrdersForStoka } from '../actualPickup/pactaOrderReader.js'
 import { planDto, type CustomerPlanRow, type CustomerPlanSplitRow } from './customerPlanDto.js'
 import {
   derivePlanRemainingWindow,
@@ -81,6 +82,35 @@ function cycleKey(row: Pick<CycleSplit, 'customerId' | 'warehouseId' | 'productI
 export async function loadCycleOrderedBoxes(pool: Queryable, splits: CycleSplit[]) {
   const result = new Map<string, number>()
   if (splits.length === 0) return result
+
+  const pactaResult = await loadPactaOrdersForStoka(pool)
+  if (pactaResult.active) {
+    // Deduplicate cycle keys first, then sum all valid Pacta orders (both pending_pickup and picked_up)
+    // whose planAttributionDate (arrivalDate ?? warehouseDeductionDate) falls within the cycle.
+    const uniqueCycles = new Map<string, CycleSplit>()
+    for (const split of splits) {
+      const key = cycleKey(split)
+      if (!uniqueCycles.has(key)) uniqueCycles.set(key, split)
+    }
+    for (const [key, cycle] of uniqueCycles.entries()) {
+      let boxes = 0
+      for (const order of pactaResult.orders) {
+        if (
+          order.customerId === cycle.customerId &&
+          order.warehouseId === cycle.warehouseId &&
+          order.productId === cycle.productId &&
+          order.planAttributionDate &&
+          order.planAttributionDate >= cycle.planStartDate &&
+          order.planAttributionDate <= cycle.planEndDate
+        ) {
+          boxes += order.outboundBoxQty
+        }
+      }
+      result.set(key, boxes)
+    }
+    return result
+  }
+
   const ids = [...new Set(splits.map((row) => row.splitId))]
   const placeholders = ids.map((_, index) => `$${index + 1}`).join(', ')
   const orders = await pool.query<{
@@ -691,22 +721,49 @@ export async function listCustomerPlans(
     }))
   }
   const orderedBySplit = allocateCycleOrders(cycleSplits, await loadCycleOrderedBoxes(pool, cycleSplits))
-  const orderedTotals = await pool.query<{ plan_id: string; ordered_qty: string }>(
-    `select p.id as plan_id, coalesce(sum(ap.qty_ton), 0) as ordered_qty
-     from customer_plans p
-     join customer_plan_splits s on s.plan_id = p.id
-     left join actual_pickups ap
-       on ap.customer_id = s.customer_id
-      and ap.product_id = s.product_id
-      and ap.warehouse_id = s.warehouse_id
-      and ap.status = 'posted'
-      and ap.arrival_date >= p.plan_start_date
-      and ap.arrival_date <= p.plan_end_date
-     where p.id in (${planPlaceholders})
-     group by p.id`,
-    planIds,
-  )
-  const orderedByPlan = new Map(orderedTotals.rows.map((row) => [row.plan_id, toNumber(row.ordered_qty)]))
+  const pactaOrdersForPlans = await loadPactaOrdersForStoka(pool)
+  let orderedByPlan: Map<string, number>
+  if (pactaOrdersForPlans.active) {
+    orderedByPlan = new Map<string, number>()
+    for (const plan of plans) {
+      const planStart = dateOnly(plan.plan_start_date)
+      const planEnd = dateOnly(plan.plan_end_date)
+      const planSplits = splitsByPlan.get(plan.id) ?? []
+      let total = 0
+      for (const split of planSplits) {
+        for (const order of pactaOrdersForPlans.orders) {
+          if (
+            order.customerId === split.customer_id &&
+            order.productId === split.product_id &&
+            order.warehouseId === split.warehouse_id &&
+            order.planAttributionDate &&
+            order.planAttributionDate >= planStart &&
+            order.planAttributionDate <= planEnd
+          ) {
+            total += order.outboundQtyTon
+          }
+        }
+      }
+      orderedByPlan.set(plan.id, total)
+    }
+  } else {
+    const orderedTotals = await pool.query<{ plan_id: string; ordered_qty: string }>(
+      `select p.id as plan_id, coalesce(sum(ap.qty_ton), 0) as ordered_qty
+       from customer_plans p
+       join customer_plan_splits s on s.plan_id = p.id
+       left join actual_pickups ap
+         on ap.customer_id = s.customer_id
+        and ap.product_id = s.product_id
+        and ap.warehouse_id = s.warehouse_id
+        and ap.status = 'posted'
+        and ap.arrival_date >= p.plan_start_date
+        and ap.arrival_date <= p.plan_end_date
+       where p.id in (${planPlaceholders})
+       group by p.id`,
+      planIds,
+    )
+    orderedByPlan = new Map(orderedTotals.rows.map((row) => [row.plan_id, toNumber(row.ordered_qty)]))
+  }
   const folioSnapshots = await folioBusinessSnapshotFields(pool, 'customer_plans', planIds)
   const splitSnapshots = await folioBusinessSnapshotFields(pool, 'customer_plan_splits', splitResult.rows.map((row) => row.id))
   return plans.map((row) => {

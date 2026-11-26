@@ -31,7 +31,7 @@ describe('retired manual customer-order entry and XLSX import', () => {
     await denied.get('/api/customer-orders/template?customerId=CUST-001').expect(403)
 
     const admin = await login(app, 'admin', TEST_ONLY_PASSWORDS.admin)
-    const retired = { message: '客户订单仅以当前飞书多维表格为准；手工新增、编辑、批量编辑和旧导入接口均已退役' }
+    const retired = { message: '客户订单已统一由合同履约（Pacta）同步，计划（Stoka）内仅提供只读查看；本地录入、编辑与导入接口已停用' }
     await admin.post('/api/customer-orders').send(payload).expect(410, retired)
     await admin.get('/api/customer-orders/template?customerId=CUST-001').expect(410, retired)
     await admin.post('/api/customer-orders/import/preview?customerId=CUST-001').attach('file', Buffer.from('not processed'), 'orders.xlsx').expect(410, retired)

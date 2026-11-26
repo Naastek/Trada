@@ -8,6 +8,7 @@ import { captureFolioBusinessSnapshot } from '../masterData/folioBusinessSnapsho
 import { assertProductActive, assertWarehouseActive } from '../masterData/masterDataService.js'
 import { isExplicitUnsupportedAdvisoryLockError } from '../shared/advisoryLocks.js'
 import { nonNegativeNumeric12Scale3 } from '../shared/inputValidation.js'
+import { loadPactaOrdersForStoka } from '../actualPickup/pactaOrderReader.js'
 
 export async function lockInventoryBucket(pool: Queryable, warehouseId: string, productId: string) {
   if (!isTransactionClient(pool)) return
@@ -238,24 +239,38 @@ export async function getConsumptionRateDetails(
   const startDateParam = pairParams.length + 2
   const asOfDateParam = pairParams.length + 3
   const startDate = consumptionRateStartDate(asOfDate, lookbackDays)
-  const queryParams = [...pairParams, lookbackDays, startDate, asOfDate]
+  const pactaOrders = await loadPactaOrdersForStoka(pool)
+  let actualRates: Map<string, number>
+  if (pactaOrders.active) {
+    const totals = new Map<string, number>()
+    for (const order of pactaOrders.orders) {
+      const eventDate = order.warehouseDeductionDate ?? order.arrivalDate
+      if (!eventDate || eventDate < startDate || eventDate > asOfDate) continue
+      const k = consumptionRateMapKey(order.warehouseId, order.productId)
+      if (!uniqueKeys.has(k)) continue
+      totals.set(k, (totals.get(k) ?? 0) + order.outboundQtyTon)
+    }
+    actualRates = new Map([...totals.entries()].map(([k, sum]) => [k, sum / lookbackDays]))
+  } else {
+    const queryParams = [...pairParams, lookbackDays, startDate, asOfDate]
 
-  const actual = await pool.query<{ warehouse_id: string; product_id: string; daily_rate: string }>(
-    `with requested as (select * from (values ${pairValuesSql}) as v(warehouse_id, product_id))
-     select r.warehouse_id, r.product_id, coalesce(sum(p.qty_ton), 0) / $${lookbackParam}::numeric as daily_rate
-     from requested r
-     left join actual_pickups p
-       on p.status = 'posted'
-      and p.warehouse_id = r.warehouse_id
-      and p.product_id = r.product_id
-      and p.arrival_date >= $${startDateParam}
-      and p.arrival_date <= $${asOfDateParam}
-     group by r.warehouse_id, r.product_id`,
-    queryParams,
-  )
-  const actualRates = new Map(
-    actual.rows.map((row) => [consumptionRateMapKey(row.warehouse_id, row.product_id), Number(row.daily_rate ?? 0)]),
-  )
+    const actual = await pool.query<{ warehouse_id: string; product_id: string; daily_rate: string }>(
+      `with requested as (select * from (values ${pairValuesSql}) as v(warehouse_id, product_id))
+       select r.warehouse_id, r.product_id, coalesce(sum(p.qty_ton), 0) / $${lookbackParam}::numeric as daily_rate
+       from requested r
+       left join actual_pickups p
+         on p.status = 'posted'
+        and p.warehouse_id = r.warehouse_id
+        and p.product_id = r.product_id
+        and p.arrival_date >= $${startDateParam}
+        and p.arrival_date <= $${asOfDateParam}
+       group by r.warehouse_id, r.product_id`,
+      queryParams,
+    )
+    actualRates = new Map(
+      actual.rows.map((row) => [consumptionRateMapKey(row.warehouse_id, row.product_id), Number(row.daily_rate ?? 0)]),
+    )
+  }
   const rates = new Map<string, ConsumptionRateDetail>()
   for (const key of uniqueKeys.keys()) {
     const actualRate = actualRates.get(key) ?? 0

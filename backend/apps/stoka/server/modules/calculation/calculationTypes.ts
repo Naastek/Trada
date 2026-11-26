@@ -41,6 +41,10 @@ export type CustomerOrderInput = {
   productFamily?: string
   acceptedProductIds?: string[]
   arrivalDate: string
+  /** Physical port-warehouse departure date: coalesce(pickup_date, shipping_date, arrival_date). */
+  warehouseDeductionDate?: string
+  /** pending_pickup orders have not yet left the warehouse and always deduct after balanceDate D. */
+  pickupStatus?: 'pending_pickup' | 'picked_up'
   quantityTon: number
 }
 

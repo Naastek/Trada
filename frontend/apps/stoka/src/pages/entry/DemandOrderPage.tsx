@@ -31,7 +31,6 @@ import {
   scrollToSection,
 } from '../../demandOrderWorkspace'
 import { PlanEntrySection } from './PlanEntrySection'
-import { OrderEntrySection } from './OrderEntrySection'
 import { ALL_CUSTOMERS_VALUE, DEFAULT_CUSTOMERS_VALUE } from '../../demandOrderQuery'
 import { isAllCustomersScope } from '../../demandOrderWorkspace'
 import { DynamicSummary } from '@trada/ui/dynamicSummary'
@@ -51,7 +50,6 @@ export function DemandOrderPage({
   canReadPlans = true,
   canEditPlans = true,
   canReadOrders = true,
-  canEditOrders = true,
   initialFocus = 'plans',
   onOpenPlanAmplification,
   onUserPreferencesChange,
@@ -215,11 +213,7 @@ export function DemandOrderPage({
       onClick: () => jumpTo('orders'),
     }] : []),
   ]
-  const summaryLabel = canReadPlans && canReadOrders
-    ? '计划与订单概览'
-    : canReadOrders
-      ? '订单录入概览'
-      : '计划录入概览'
+  const summaryLabel = canReadPlans ? '客户计划概览' : '订单概览'
 
   return (
     <div className="plan-order-workspace" ref={workspaceRef}>
@@ -242,7 +236,7 @@ export function DemandOrderPage({
         />
         </div>
         </div>
-      <Page title="计划与订单" action={planActions}>
+      <Page title="客户计划" action={planActions}>
       <Stack>
         <Message value={message} />
         {summaryItems.length > 0 ? (
@@ -272,15 +266,6 @@ export function DemandOrderPage({
             canReadOrders={canReadOrders}
             onHeaderActions={setPlanActions}
             onOpenPlanAmplification={onOpenPlanAmplification}
-          />
-        ) : null}
-        {canReadOrders ? (
-          <OrderEntrySection
-            data={scopedData}
-            reload={reload}
-            user={user}
-            customerId={scopedCustomerId}
-            canEdit={canEditOrders}
           />
         ) : null}
       </Stack>

@@ -8,6 +8,7 @@ import {
   parsePlanModel,
   planModelLabel
 } from '../customerPlan/customerPlanService.js'
+import { loadPactaOrdersForStoka } from '../actualPickup/pactaOrderReader.js'
 import { activeInventoriesSql } from '../inventory/inventorySourceSql.js'
 import { weeklyShipmentSupplySql } from '../shipment/shipmentScheduleSupply.js'
 import {
@@ -95,25 +96,55 @@ export async function getFullMatrixDetail(pool: Queryable, query: Record<string,
   }
 
   const scopedCustomerIds = customerId ? [customerId] : customerIds
-  const orderParams: unknown[] = [productId, warehouseId, from, to]
-  const orderFilters: string[] = []
-  addListFilter(orderParams, orderFilters, 'ap.customer_id', scopedCustomerIds)
-  const customerFilterClause = orderFilters.length ? `and ${orderFilters.join(' and ')}` : ''
-  const orders = await pool.query<FullMatrixDetailOrderRow>(
-    `select ap.id, ap.customer_id, c.customer_name, to_char(ap.arrival_date, 'YYYY-MM-DD') as arrival_date, ap.qty_ton, ap.box_qty,
-            ap.status, ap.source, ap.remark, ap.created_at
-     from actual_pickups ap
-     join customers c on c.id = ap.customer_id
-     join product_customer_bindings pcb on pcb.customer_id = ap.customer_id and pcb.product_id = ap.product_id
-     where ap.product_id = $1
-       and ap.warehouse_id = $2
-       and ap.status = 'posted'
-       and ap.arrival_date >= $3
-       and ap.arrival_date <= $4
-       ${customerFilterClause}
-     order by ap.arrival_date, c.customer_name, ap.created_at, ap.id`,
-    orderParams,
-  )
+  const pactaDetailOrders = await loadPactaOrdersForStoka(pool, {
+    customerIds: scopedCustomerIds.length ? scopedCustomerIds : undefined,
+    productIds: [productId],
+    warehouseIds: [warehouseId],
+    requireSupplyBinding: true,
+  })
+  let orders: { rows: FullMatrixDetailOrderRow[] }
+  if (pactaDetailOrders.active) {
+    orders = {
+      rows: pactaDetailOrders.orders
+        .filter((order) => {
+          const eventDate = order.warehouseDeductionDate ?? order.arrivalDate
+          return Boolean(eventDate && eventDate >= from && eventDate <= to)
+        })
+        .sort((a, b) => (a.warehouseDeductionDate ?? a.arrivalDate ?? '').localeCompare(b.warehouseDeductionDate ?? b.arrivalDate ?? '') || a.id.localeCompare(b.id))
+        .map((order): FullMatrixDetailOrderRow => ({
+          id: order.id,
+          customer_id: order.customerId,
+          customer_name: order.customerName,
+          arrival_date: order.warehouseDeductionDate ?? order.arrivalDate,
+          qty_ton: toFixedTon(order.outboundQtyTon),
+          box_qty: order.outboundBoxQty,
+          status: 'posted',
+          source: 'pacta',
+          remark: order.remark,
+          created_at: order.createdAt,
+        })),
+    }
+  } else {
+    const orderParams: unknown[] = [productId, warehouseId, from, to]
+    const orderFilters: string[] = []
+    addListFilter(orderParams, orderFilters, 'ap.customer_id', scopedCustomerIds)
+    const customerFilterClause = orderFilters.length ? `and ${orderFilters.join(' and ')}` : ''
+    orders = await pool.query<FullMatrixDetailOrderRow>(
+      `select ap.id, ap.customer_id, c.customer_name, to_char(ap.arrival_date, 'YYYY-MM-DD') as arrival_date, ap.qty_ton, ap.box_qty,
+              ap.status, ap.source, ap.remark, ap.created_at
+       from actual_pickups ap
+       join customers c on c.id = ap.customer_id
+       join product_customer_bindings pcb on pcb.customer_id = ap.customer_id and pcb.product_id = ap.product_id
+       where ap.product_id = $1
+         and ap.warehouse_id = $2
+         and ap.status = 'posted'
+         and ap.arrival_date >= $3
+         and ap.arrival_date <= $4
+         ${customerFilterClause}
+       order by ap.arrival_date, c.customer_name, ap.created_at, ap.id`,
+      orderParams,
+    )
+  }
 
   const inventories = await pool.query<FullMatrixDetailInventoryRow>(
     `select id, on_hand_qty_ton, to_char(balance_date, 'YYYY-MM-DD') as balance_date, update_source, update_time, status

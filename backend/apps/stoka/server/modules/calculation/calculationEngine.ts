@@ -280,10 +280,11 @@ export function simulateSharedSupplyTimeline(
     })
   }
 
-  const futureOrders = (input.customerOrders ?? []).filter((order) => order.arrivalDate >= input.today)
+  const orderDate = (order: CustomerOrderInput) => order.warehouseDeductionDate ?? order.arrivalDate
+  const futureOrders = (input.customerOrders ?? []).filter((order) => orderDate(order) >= input.today)
   const eventDates = [...new Set([
     ...input.shipments.map((shipment) => shipment.expectedAvailableDate),
-    ...futureOrders.map((order) => order.arrivalDate),
+    ...futureOrders.map((order) => orderDate(order)),
     ...input.demands.map((demand) => demand.demandDate),
   ])].sort()
   const allocations: ExactSkuAllocationLine[] = []
@@ -327,7 +328,7 @@ export function simulateSharedSupplyTimeline(
       })
     }
 
-    const ordersForDate = futureOrders.filter((order) => order.arrivalDate === eventDate)
+    const ordersForDate = futureOrders.filter((order) => orderDate(order) === eventDate)
     if (ordersForDate.length) {
       const orderReplay = planExactSkuAllocation({
         supplies: currentSupplies(),
@@ -336,7 +337,7 @@ export function simulateSharedSupplyTimeline(
           customerId: order.customerId,
           warehouseId: order.warehouseId,
           productId: order.productId,
-          demandDate: order.arrivalDate,
+          demandDate: orderDate(order),
           qtyTon: Math.max(order.quantityTon, 0),
         })),
       })

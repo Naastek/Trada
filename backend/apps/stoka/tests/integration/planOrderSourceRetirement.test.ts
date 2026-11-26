@@ -39,7 +39,7 @@ describe('retired local plan and order mutations', () => {
     const agent = request.agent(app)
     await agent.post('/api/auth/login').send({ username: 'admin', password: TEST_ONLY_PASSWORDS.admin }).expect(200)
     const planMessage = /客户计划仅以当前飞书多维表格为准/
-    const orderMessage = /客户订单仅以当前飞书多维表格为准/
+    const orderMessage = /客户订单已统一由合同履约（Pacta）同步/
 
     await agent.post('/api/customer-plans').send({ customerId: 'CUST-001' }).expect(410).expect(({ body }) => {
       expect(body.message).toMatch(planMessage)

@@ -237,7 +237,7 @@ describe('App account management', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { level: 1, name: '计划与订单' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 1, name: '客户计划' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '操作客户' })).not.toBeInTheDocument()
     expect(within(screen.getByRole('group', { name: '客户' })).getByRole('button', { name: '塔斯汀' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByRole('heading', { level: 2, name: '已保存计划' })).toBeInTheDocument()
@@ -254,7 +254,7 @@ describe('App account management', () => {
       return rowsResponse()
     })
     render(<App />)
-    await screen.findByRole('heading', { level: 1, name: '计划与订单' })
+    await screen.findByRole('heading', { level: 1, name: '客户计划' })
     expect(screen.getByLabelText('全局计划工具')).toBeInTheDocument()
     expect(within(screen.getByLabelText('全局计划工具')).getByRole('button', { name: '计划放大' })).toBeInTheDocument()
     await userEvent.setup().click(screen.getByRole('button', { name: '计划放大' }))
@@ -269,21 +269,43 @@ describe('App account management', () => {
     expect(window.location.hash).toBe('#anchor')
   })
 
-  it('opens the unified plan and order workspace from the legacy order bookmark', async () => {
+  it('opens the read-only customer orders workspace from the legacy order bookmark', async () => {
     window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'outbound_registration')
 
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input)
       if (url === '/api/me') return jsonResponse({ user: adminUser })
+      if (url.startsWith('/api/customer-orders/overview')) {
+        return jsonResponse({
+          period: { startDate: '2026-11-01', endDate: '2026-11-30' },
+          source: 'pacta',
+          summary: {
+            contractCount: 0,
+            frameworkContractCount: 0,
+            totalContractAgreedTon: null,
+            periodOrderedBoxQty: 0,
+            periodOrderedTon: '0.000',
+            periodPendingPickupBoxQty: 0,
+            periodPendingPickupTon: '0.000',
+            periodPickedUpInTransitBoxQty: 0,
+            periodPickedUpInTransitTon: '0.000',
+            periodReceivedBoxQty: 0,
+            periodReceivedTon: '0.000',
+            periodPlanTon: '0.000',
+            orderCount: 0,
+          },
+          contractProgressRows: [],
+          orders: [],
+        })
+      }
       return rowsResponse()
     })
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { level: 1, name: '计划与订单' })).toBeInTheDocument()
-    expect(within(screen.getByRole('navigation', { name: '主导航' })).getByRole('button', { name: '计划与订单' })).toHaveClass('nav-item--active')
-    expect(screen.getByRole('heading', { name: '已保存计划' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: '客户订单记录' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 1, name: '客户订单' })).toBeInTheDocument()
+    expect(within(screen.getByRole('navigation', { name: '主导航' })).getByRole('button', { name: '客户订单' })).toHaveClass('nav-item--active')
+    expect(await screen.findByRole('heading', { name: '客户订单履约明细' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '订单录入' })).not.toBeInTheDocument()
   })
 
@@ -404,7 +426,7 @@ describe('App account management', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { level: 1, name: '计划与订单' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 1, name: '客户计划' })).toBeInTheDocument()
     const planTable = screen.getByRole('table', { name: '已保存计划' })
     expect(within(planTable).getByRole('columnheader', { name: '原始计划（吨）' })).toBeInTheDocument()
     expect(within(planTable.closest('.panel') as HTMLElement).getByRole('button', { name: '导出 CSV' })).toBeEnabled()

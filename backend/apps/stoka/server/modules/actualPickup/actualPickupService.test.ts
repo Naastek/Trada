@@ -45,6 +45,9 @@ function poolFor(options: {
 }): Queryable {
   return {
     query: async <T extends QueryResultRow = QueryResultRow>(text: string) => {
+      if (text.includes('from pacta.dispatch_batches')) {
+        return result([]) as QueryResult<T>
+      }
       if (text.includes('from calculation_runs')) {
         return result(options.run ? [{
           ...options.run,
@@ -255,6 +258,9 @@ describe('listOrderCoverageInputs bounded reads', () => {
     const calls: Array<{ text: string; params: unknown[] | undefined }> = []
     const pool: Queryable = {
       query: async <T extends QueryResultRow = QueryResultRow>(text: string, params?: unknown[]) => {
+        if (text.includes('from pacta.dispatch_batches')) {
+          return result([]) as QueryResult<T>
+        }
         calls.push({ text, params })
         if (text.includes('from feishu_bitable_settings')) {
           return result([{ bitable_app_token: 'app-token', order_table_id: 'order-table' }]) as QueryResult<T>

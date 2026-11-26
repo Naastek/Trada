@@ -180,7 +180,8 @@ export async function getSkuTrend(pool: Queryable, query: Record<string, unknown
     warehouseIds: warehouseId ? [warehouseId] : undefined,
     productIds: productId ? [productId] : scopedProductIds ?? undefined,
   })
-  const orderRows = eligibleOrders.length
+  const hasPactaEligibleOrders = eligibleOrders.some((order) => order.source === 'pacta')
+  const orderRows = eligibleOrders.length && !hasPactaEligibleOrders
     ? await pool.query<SkuTrendOrderContributorRow>(
         `select ap.id, ap.customer_id, ap.warehouse_id, ap.product_id, c.customer_name,
                 to_char(ap.arrival_date, 'YYYY-MM-DD') as date, ap.qty_ton,
@@ -191,7 +192,24 @@ export async function getSkuTrend(pool: Queryable, query: Record<string, unknown
          order by ap.arrival_date, c.customer_name, ap.created_at, ap.id`,
         eligibleOrders.map((order) => order.id),
       )
-    : { rows: [] as SkuTrendOrderContributorRow[] }
+    : {
+        rows: hasPactaEligibleOrders
+          ? eligibleOrders.map((order): SkuTrendOrderContributorRow => ({
+              id: order.id,
+              customer_id: order.customerId,
+              warehouse_id: order.warehouseId,
+              product_id: order.productId,
+              customer_name: order.customerName ?? order.customerId,
+              date: order.warehouseDeductionDate ?? order.arrivalDate,
+              qty_ton: toFixedTon(order.quantityTon),
+              box_qty: order.boxQty ?? 0,
+              status: 'posted',
+              source: 'pacta',
+              remark: order.remark ?? null,
+              created_at: null,
+            }))
+          : ([] as SkuTrendOrderContributorRow[]),
+      }
   const customerOrdersByDate = new Map<string, Array<{
     id: string
     customerId: string

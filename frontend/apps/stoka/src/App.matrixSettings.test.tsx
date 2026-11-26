@@ -574,7 +574,7 @@ describe('App account management', () => {
         body: JSON.stringify({ responsibleCustomerIds: ['CUST-002', 'CUST-001'], defaultCustomerIds: ['CUST-002', 'CUST-001'], defaultAllCustomers: false }),
       }),
     }))
-    await userEvent.click(screen.getByRole('button', { name: '计划与订单' }))
+    await userEvent.click(screen.getByRole('button', { name: '客户计划' }))
     expect(await screen.findByRole('button', { name: '我的默认客户（默认）' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByRole('button', { name: '已是默认客户' })).toBeDisabled()
     expect(within(screen.getByRole('group', { name: '客户' })).getAllByRole('button').map((button) => button.textContent)).toEqual([

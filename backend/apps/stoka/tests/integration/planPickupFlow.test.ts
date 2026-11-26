@@ -405,7 +405,7 @@ describe('customer plan and customer order flow', () => {
       .send({ ids: ['ORDER-BULK-1', 'ORDER-BULK-2'] })
       .expect(410)
 
-    expect(deleted.body.message).toContain('飞书')
+    expect(deleted.body.message).toContain('Pacta')
     const listed = await agent.get('/api/customer-orders').expect(200)
     const ids = listed.body.rows.map((row: { id: string }) => row.id)
     expect(ids).toContain('ORDER-BULK-1')

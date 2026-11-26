@@ -284,4 +284,39 @@ describe('effective inventory baseline', () => {
     })
     expect(points).toEqual([expect.objectContaining({ demandDate: '2026-09-11', bufferedQtyTon: 30 })])
   })
+
+  it('uses physical warehouseDepartureDate on D boundary and keeps pending_pickup orders after D', () => {
+    const inv = inventory({ balanceDate: '2026-09-07', onHandQtyTon: 100 })
+    const filtered = filterOrdersAfterInventoryBalance([
+      // Already physically departed on D=09-07 even though arrivalDate=09-09 > D -> MUST NOT double-deduct!
+      order({
+        id: 'DEPARTED-ON-D',
+        arrivalDate: '2026-09-09',
+        warehouseDeductionDate: '2026-09-07',
+        pickupStatus: 'picked_up',
+        quantityTon: 16,
+      }),
+      // Physically departed on D+1=09-08 -> deducts once
+      order({
+        id: 'DEPARTED-AFTER-D',
+        arrivalDate: '2026-09-10',
+        warehouseDeductionDate: '2026-09-08',
+        pickupStatus: 'picked_up',
+        quantityTon: 12,
+      }),
+      // Not yet picked up (pending_pickup) even with orderDate <= D -> still sitting in warehouse on D, must deduct at D+1!
+      order({
+        id: 'PENDING-PICKUP',
+        arrivalDate: '2026-09-07',
+        warehouseDeductionDate: '2026-09-07',
+        pickupStatus: 'pending_pickup',
+        quantityTon: 8,
+      }),
+    ], [inv], '2026-09-10')
+
+    expect(filtered.map((o) => ({ id: o.id, date: o.warehouseDeductionDate }))).toEqual([
+      { id: 'DEPARTED-AFTER-D', date: '2026-09-08' },
+      { id: 'PENDING-PICKUP', date: '2026-09-08' },
+    ])
+  })
 })

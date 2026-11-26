@@ -112,22 +112,25 @@ describe('Stoka navigation', () => {
 
     expect(dataEntryGroup?.items.map((item) => item.label)).toEqual([
       '库存与在途',
-      '计划与订单',
+      '客户计划',
+      '客户订单',
     ])
   })
 
-  it('keeps customer-plan and customer-order operators in the unified demand workspace', () => {
+  it('keeps customer-plan and customer-order operators in split workspaces', () => {
     expect(canAccessView('demands', 'admin')).toBe(true)
     expect(canAccessView('demands', 'planner')).toBe(true)
     expect(canAccessView('demands', 'sales_assistant')).toBe(true)
     expect(canAccessView('demands', 'key_account')).toBe(true)
+    expect(canAccessView('customer_orders', 'planner')).toBe(true)
     expect(canAccessView('outbound_registration', 'planner')).toBe(true)
     expect(canAccessView('demands', 'dashboard_viewer')).toBe(false)
+    expect(canAccessView('customer_orders', 'dashboard_viewer')).toBe(false)
     expect(canAccessView('demands', 'upstream_china')).toBe(false)
     expect(canAccessView('demands', 'upstream_singapore')).toBe(false)
   })
 
-  it('lets an order-only grant open the unified workspace through the legacy order URL', () => {
+  it('lets an order-only grant open customer_orders and legacy outbound_registration without demands', () => {
     const orderOnlyUser = {
       id: 'USER-ORDER-ONLY',
       username: 'order-only',
@@ -138,11 +141,12 @@ describe('Stoka navigation', () => {
       },
     } as User
 
-    expect(canAccessView('demands', orderOnlyUser)).toBe(true)
+    expect(canAccessView('demands', orderOnlyUser)).toBe(false)
+    expect(canAccessView('customer_orders', orderOnlyUser)).toBe(true)
     expect(canAccessView('outbound_registration', orderOnlyUser)).toBe(true)
   })
 
-  it('lets a plan-only grant open the unified workspace', () => {
+  it('lets a plan-only grant open demands without customer_orders', () => {
     const planOnlyUser = {
       id: 'USER-PLAN-ONLY',
       username: 'plan-only',
@@ -154,7 +158,8 @@ describe('Stoka navigation', () => {
     } as User
 
     expect(canAccessView('demands', planOnlyUser)).toBe(true)
-    expect(canAccessView('outbound_registration', planOnlyUser)).toBe(true)
+    expect(canAccessView('customer_orders', planOnlyUser)).toBe(false)
+    expect(canAccessView('outbound_registration', planOnlyUser)).toBe(false)
   })
 
   it('keeps outbound_registration bookmarks as a demand-workspace alias', () => {

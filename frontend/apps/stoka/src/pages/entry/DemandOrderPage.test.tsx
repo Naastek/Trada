@@ -127,17 +127,16 @@ describe('DemandOrderPage workspace', () => {
     window.history.replaceState(null, '', '/trada/stoka/')
   })
 
-  it('shows one shared customer bar, summary, and comparison for both sections', async () => {
+  it('shows customer bar, summary, comparison, and saved plans in customer plans workspace', async () => {
     const user = userEvent.setup()
     render(<DemandOrderPage data={data} reload={async () => undefined} />)
 
-    expect(screen.getByRole('heading', { level: 1, name: '计划与订单' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: '客户计划' })).toBeInTheDocument()
     expect(screen.getAllByRole('group', { name: '客户' })).toHaveLength(1)
-    expect(screen.getByRole('group', { name: '计划与订单概览' })).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: '客户计划概览' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '已保存计划' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: '客户订单记录' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '客户订单记录' })).not.toBeInTheDocument()
     expect(screen.getByText('5月份')).toBeInTheDocument()
-    expect(screen.getByText('2026/05/05')).toBeInTheDocument()
     expect(screen.queryAllByRole('button', { name: /^(新增计划|编辑计划|管理分摊模板|新增订单|编辑订单|批量操作)$/ })).toHaveLength(0)
     expect(screen.queryByText('分摊模板')).not.toBeInTheDocument()
 
@@ -146,7 +145,7 @@ describe('DemandOrderPage workspace', () => {
     expect(screen.getAllByRole('heading', { name: '计划 vs 订单' })).toHaveLength(1)
   })
 
-  it('keeps the selected customer in the URL and applies it to both tables', async () => {
+  it('keeps the selected customer in the URL and filters plans', async () => {
     const user = userEvent.setup()
     render(<DemandOrderPage data={data} reload={async () => undefined} />)
 
@@ -159,13 +158,11 @@ describe('DemandOrderPage workspace', () => {
     expect(readDemandOrderCustomerId()).toBe('CUST-002')
     expect(screen.getByText('6月份')).toBeInTheDocument()
     expect(screen.queryByText('5月份')).not.toBeInTheDocument()
-    expect(screen.getByText('2026/06/08')).toBeInTheDocument()
-    expect(screen.queryByText('2026/05/05')).not.toBeInTheDocument()
   })
 
   it('shows one legible main metric per card and keeps historical orders out of pending shipments', () => {
     render(<DemandOrderPage data={data} reload={async () => undefined} />)
-    const summary = screen.getByRole('group', { name: '计划与订单概览' })
+    const summary = screen.getByRole('group', { name: '客户计划概览' })
     const cards = [...summary.querySelectorAll<HTMLButtonElement>('.trada-dynamic-summary__metric')]
     expect(cards).toHaveLength(5)
     expect(within(summary).getByRole('button', { name: /未过期计划.*1.*条/ })).toBeInTheDocument()
@@ -222,37 +219,14 @@ describe('DemandOrderPage workspace', () => {
       />,
     )
 
-    expect(screen.getByRole('heading', { name: '客户订单记录' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '新增订单' })).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '已保存计划' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '新增计划' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '管理分摊模板' })).not.toBeInTheDocument()
   })
 
-  it('keeps plan and order entry in one workspace', () => {
-    render(<DemandOrderPage data={data} reload={async () => undefined} initialFocus="orders" />)
-    expect(screen.getByRole('heading', { level: 1, name: '计划与订单' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: '客户订单记录' })).toBeInTheDocument()
-  })
-
-  it('scrolls to the order section from the focus query', () => {
-    const originalScrollIntoView = HTMLElement.prototype.scrollIntoView
-    const scrollIntoView = vi.fn()
-    HTMLElement.prototype.scrollIntoView = scrollIntoView
-    window.history.replaceState(null, '', '/trada/stoka/?view=demands&focus=orders')
-
-    try {
-      render(<DemandOrderPage data={data} reload={async () => undefined} initialFocus="plans" />)
-      expect(document.getElementById('customer-order-table-panel')).not.toBeNull()
-      expect(scrollIntoView).toHaveBeenCalled()
-    } finally {
-      HTMLElement.prototype.scrollIntoView = originalScrollIntoView
-    }
-  })
-
   it('renders cleanly without errors when there are no plans or orders', () => {
     render(<DemandOrderPage data={{ ...data, customerPlans: [], actualPickups: [] }} reload={async () => undefined} />)
-    expect(screen.getByRole('heading', { name: '计划与订单' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '客户计划' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '连接飞书多维表格' })).not.toBeInTheDocument()
   })
 
@@ -262,8 +236,8 @@ describe('DemandOrderPage workspace', () => {
     await user.click(within(screen.getByRole('group', { name: '客户' })).getByRole('button', { name: '全部客户' }))
 
     expect(readDemandOrderCustomerId()).toBe('__all_customers__')
-    expect(screen.getAllByText('塔斯汀').length).toBeGreaterThanOrEqual(2)
-    expect(screen.getAllByText('正新鸡排').length).toBeGreaterThanOrEqual(2)
+    expect(screen.getAllByText('塔斯汀').length).toBeGreaterThanOrEqual(1)
+    expect(screen.getAllByText('正新鸡排').length).toBeGreaterThanOrEqual(1)
     expect(screen.getByRole('button', { name: '设为默认客户' })).toBeEnabled()
   })
 

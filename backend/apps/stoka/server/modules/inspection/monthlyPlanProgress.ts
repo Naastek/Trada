@@ -3,6 +3,7 @@ import type { Queryable } from '../../shared/types.js'
 import { planPackageShareInRange } from '../customerPlan/planPackageSchedule.js'
 import { effectivePlanAmplification, loadEffectivePlanAmplifications } from '../customerPlan/personalPlanView.js'
 import { withPlanAnalysisReadSnapshot } from '../planAnalysis/planAnalysisReadSnapshot.js'
+import { loadPactaOrdersForStoka } from '../actualPickup/pactaOrderReader.js'
 
 export type PlanProgressPeriod = {
   key: string
@@ -81,19 +82,31 @@ export async function planProgressForPeriods(
         total.hasPlan = true
       }
     }
-    const orders = (await client.query<{
-      product_id: string; warehouse_id: string; customer_id: string; arrival_date: unknown; qty: string
-    }>(`select product_id, warehouse_id, customer_id,
-          to_char(arrival_date, 'YYYY-MM-DD') as arrival_date, sum(qty_ton) as qty
-       from actual_pickups
-       where status = 'posted'
-         and arrival_date >= $1 and arrival_date <= $2
-       group by product_id, warehouse_id, customer_id, arrival_date`, [earliest, latest])).rows
-    for (const order of orders) {
-      if (input.customerIds.length && !input.customerIds.includes(order.customer_id)) continue
-      const orderDate = dateOnly(order.arrival_date)
-      const period = periods.find(candidate => orderDate >= candidate.start && orderDate <= candidate.end)
-      if (period) entry(`${order.product_id}::${order.warehouse_id}`, period.key).orderQtyTon += Number(order.qty)
+    const pactaOrders = await loadPactaOrdersForStoka(client, {
+      customerIds: input.customerIds.length ? input.customerIds : undefined,
+    })
+    if (pactaOrders.active) {
+      for (const order of pactaOrders.orders) {
+        const orderDate = order.planAttributionDate
+        if (!orderDate || orderDate < earliest || orderDate > latest) continue
+        const period = periods.find(candidate => orderDate >= candidate.start && orderDate <= candidate.end)
+        if (period) entry(`${order.productId}::${order.warehouseId}`, period.key).orderQtyTon += order.outboundQtyTon
+      }
+    } else {
+      const orders = (await client.query<{
+        product_id: string; warehouse_id: string; customer_id: string; arrival_date: unknown; qty: string
+      }>(`select product_id, warehouse_id, customer_id,
+            to_char(arrival_date, 'YYYY-MM-DD') as arrival_date, sum(qty_ton) as qty
+         from actual_pickups
+         where status = 'posted'
+           and arrival_date >= $1 and arrival_date <= $2
+         group by product_id, warehouse_id, customer_id, arrival_date`, [earliest, latest])).rows
+      for (const order of orders) {
+        if (input.customerIds.length && !input.customerIds.includes(order.customer_id)) continue
+        const orderDate = dateOnly(order.arrival_date)
+        const period = periods.find(candidate => orderDate >= candidate.start && orderDate <= candidate.end)
+        if (period) entry(`${order.product_id}::${order.warehouse_id}`, period.key).orderQtyTon += Number(order.qty)
+      }
     }
   })
 

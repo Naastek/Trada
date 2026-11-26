@@ -72,6 +72,9 @@ const PlanAnalysisPage = lazy(() =>
 const DemandOrderPage = lazy(() =>
   import('./pages/entry/DemandOrderPage').then((module) => ({ default: module.DemandOrderPage })),
 )
+const CustomerOrdersPage = lazy(() =>
+  import('./pages/entry/CustomerOrdersPage').then((module) => ({ default: module.CustomerOrdersPage })),
+)
 const InventoryPage = lazy(() =>
   import('./pages/entry/InventoryPage').then((module) => ({ default: module.InventoryPage })),
 )
@@ -96,7 +99,7 @@ const SystemSettingsPage = lazy(() =>
 const LogsPage = lazy(() =>
   import('./pages/system/LogsPage').then((module) => ({ default: module.LogsPage })),
 )
-const PLAN_MODEL_VIEWS = new Set(['coverage_board', 'full_matrix', 'warehouse_inventory', 'shortage_worklist', 'sku_trend', 'demands', 'outbound_registration', 'inventory'])
+const PLAN_MODEL_VIEWS = new Set(['coverage_board', 'full_matrix', 'warehouse_inventory', 'shortage_worklist', 'sku_trend', 'demands', 'customer_orders', 'outbound_registration', 'inventory'])
 const INTERNAL_DRILLDOWN_VIEWS = new Set(['sku_trend'])
 const INVENTORY_WRITE_ROLES = new Set(['admin', 'sales_assistant', 'upstream_china'])
 const SHIPMENT_WRITE_ROLES = new Set(['admin', 'sales_assistant', 'upstream_singapore'])
@@ -300,7 +303,7 @@ function StokaWorkspace({
   const activeWorkspaceView = activeView === 'shipments'
     ? 'inventory'
     : activeView === 'outbound_registration'
-      ? 'demands'
+      ? 'customer_orders'
       : activeView
   const activeViewLabel = useMemo(
     () => {
@@ -637,7 +640,6 @@ function StokaWorkspace({
       case 'plan_analysis':
         return <PlanAnalysisPage user={user} data={data} />
       case 'demands':
-      case 'outbound_registration':
         return (
           <DemandOrderPage
             data={data}
@@ -650,7 +652,16 @@ function StokaWorkspace({
             canEditPlans={hasStokaPermission(user, 'entry.demands.write', [...CUSTOMER_OPERATION_ROLES])}
             canReadOrders={hasStokaPermission(user, 'entry.outbound_registration.read', [...CUSTOMER_OPERATION_ROLES])}
             canEditOrders={hasStokaPermission(user, 'entry.outbound_registration.write', [...CUSTOMER_OPERATION_ROLES])}
-            initialFocus={activeView === 'outbound_registration' ? 'orders' : 'plans'}
+            initialFocus="plans"
+          />
+        )
+      case 'customer_orders':
+      case 'outbound_registration':
+        return (
+          <CustomerOrdersPage
+            data={data}
+            user={user}
+            onUserPreferencesChange={onUserPreferencesChange}
           />
         )
       case 'inventory':

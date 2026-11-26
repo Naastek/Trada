@@ -126,8 +126,6 @@ describe('plan and order presentation', () => {
     fireEvent.click(within(customerBar).getByRole('button', { name: '乙客户' }))
     expect(bodyRows()).toHaveLength(1)
     expect(bodyRows()[0]).toHaveTextContent('乙客户')
-    expect(screen.getByRole('table', { name: '客户订单记录表' })).toHaveTextContent('乙客户')
-    expect(within(screen.getByRole('table', { name: '客户订单记录表' })).queryByText('甲客户')).not.toBeInTheDocument()
     unmount()
     render(<DemandOrderPage data={scopedData} reload={async () => undefined} />)
     expect(screen.getByRole('button', { name: '乙客户' })).toHaveAttribute('aria-pressed', 'true')

@@ -1,5 +1,5 @@
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
-import { Boxes, ClipboardList, Cog, FileClock, Home, Package, SlidersHorizontal, Table2, Users, Warehouse } from 'lucide-react'
+import { Boxes, ClipboardList, Cog, FileClock, Home, Package, ReceiptText, SlidersHorizontal, Table2, Users, Warehouse } from 'lucide-react'
 import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
 import { readAllowedSearchParam } from '@trada/shared/navigationState'
 import { User } from './types'
@@ -40,7 +40,8 @@ export const navGroups: NavGroup[] = [
     label: '数据录入',
     items: [
       { id: 'inventory', label: '库存与在途', icon: Warehouse, roles: ['admin', 'sales_assistant', 'upstream_china', 'upstream_singapore', 'key_account'], permissionKeysAny: ['entry.inventory.read', 'entry.shipments.read'] },
-      { id: 'demands', label: '计划与订单', icon: ClipboardList, roles: ['admin', 'planner', 'sales_assistant', 'key_account'], permissionKeysAny: ['entry.demands.read', 'entry.outbound_registration.read'] },
+      { id: 'demands', label: '客户计划', icon: ClipboardList, roles: ['admin', 'planner', 'sales_assistant', 'key_account'], permissionKey: 'entry.demands.read' },
+      { id: 'customer_orders', label: '客户订单', icon: ReceiptText, roles: ['admin', 'planner', 'sales_assistant', 'key_account'], permissionKey: 'entry.outbound_registration.read' },
     ],
   },
   {
@@ -141,7 +142,7 @@ export function canAccessView(viewId: string, input: NavigationUserInput, option
   const user = navigationUser(input)
   if (viewId === 'component_demo') return allowsInternalDemo(options)
   if (viewId === 'shipments') return canAccessView('inventory', user, options)
-  if (viewId === 'outbound_registration') return canAccessView('demands', user, options)
+  if (viewId === 'outbound_registration') return canAccessView('customer_orders', user, options)
   if (viewId === 'shortage_worklist') {
     return hasStokaPermission(user, 'workbench.shortage_worklist.read', ['admin', 'planner', 'sales_assistant', 'key_account', 'dashboard_viewer', 'upstream_singapore'])
   }

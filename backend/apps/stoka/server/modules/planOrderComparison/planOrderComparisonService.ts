@@ -9,6 +9,7 @@ import {
 } from '../customerPlan/customerPlanService.js'
 import { planPackageShareInRange } from '../customerPlan/planPackageSchedule.js'
 import { effectivePlanAmplification, loadEffectivePlanAmplifications } from '../customerPlan/personalPlanView.js'
+import { loadPactaOrdersForStoka } from '../actualPickup/pactaOrderReader.js'
 
 type ComparisonGrain = 'week' | 'day'
 type ComparisonStatus = 'matched' | 'under_ordered' | 'over_ordered' | 'no_order' | 'unplanned_order' | 'empty'
@@ -305,39 +306,64 @@ export async function getPlanOrderComparison(pool: Queryable, query: Record<stri
     }
   }
 
-  const orderParams: unknown[] = [from, to]
-  const orderFilters = [
-    "ap.status = 'posted'",
-    'ap.arrival_date >= $1',
-    'ap.arrival_date <= $2',
-  ]
-  appendCustomerFilter(orderFilters, orderParams, 'ap.customer_id', customerScope.customerIds)
-  if (productId) {
-    orderParams.push(productId)
-    orderFilters.push(`ap.product_id = $${orderParams.length}`)
+  const pactaComparisonOrders = await loadPactaOrdersForStoka(pool, {
+    customerIds: customerScope.customerIds?.length ? customerScope.customerIds : undefined,
+    productIds: productId ? [productId] : undefined,
+    warehouseIds: warehouseId ? [warehouseId] : undefined,
+  })
+  let orderResult: { rows: OrderComparisonRow[] }
+  if (pactaComparisonOrders.active) {
+    orderResult = {
+      rows: pactaComparisonOrders.orders
+        .filter((o) => Boolean(o.planAttributionDate && o.planAttributionDate >= from && o.planAttributionDate <= to))
+        .sort((a, b) => (a.planAttributionDate ?? '').localeCompare(b.planAttributionDate ?? '') || a.id.localeCompare(b.id))
+        .map((o): OrderComparisonRow => ({
+          id: o.id,
+          customer_id: o.customerId,
+          customer_name: o.customerName,
+          warehouse_id: o.warehouseId,
+          product_id: o.productId,
+          arrival_date: o.planAttributionDate!,
+          qty_ton: toFixedTon(o.outboundQtyTon),
+          product_name: o.productName,
+          warehouse_name: o.warehouseName,
+        })),
+    }
+  } else {
+    const orderParams: unknown[] = [from, to]
+    const orderFilters = [
+      "ap.status = 'posted'",
+      'ap.arrival_date >= $1',
+      'ap.arrival_date <= $2',
+    ]
+    appendCustomerFilter(orderFilters, orderParams, 'ap.customer_id', customerScope.customerIds)
+    if (productId) {
+      orderParams.push(productId)
+      orderFilters.push(`ap.product_id = $${orderParams.length}`)
+    }
+    if (warehouseId) {
+      orderParams.push(warehouseId)
+      orderFilters.push(`ap.warehouse_id = $${orderParams.length}`)
+    }
+    orderResult = await pool.query<OrderComparisonRow>(
+      `select ap.id,
+              ap.customer_id,
+              customer.customer_name,
+              ap.warehouse_id,
+              ap.product_id,
+              to_char(ap.arrival_date, 'YYYY-MM-DD') as arrival_date,
+              ap.qty_ton,
+              product.product_name,
+              warehouse.warehouse_name
+       from actual_pickups ap
+       join customers customer on customer.id = ap.customer_id
+       join products product on product.id = ap.product_id
+       join warehouses warehouse on warehouse.id = ap.warehouse_id
+       where ${orderFilters.join(' and ')}
+       order by ap.arrival_date, customer.customer_name, product.product_name, warehouse.warehouse_name, ap.id`,
+      orderParams,
+    )
   }
-  if (warehouseId) {
-    orderParams.push(warehouseId)
-    orderFilters.push(`ap.warehouse_id = $${orderParams.length}`)
-  }
-  const orderResult = await pool.query<OrderComparisonRow>(
-    `select ap.id,
-            ap.customer_id,
-            customer.customer_name,
-            ap.warehouse_id,
-            ap.product_id,
-            to_char(ap.arrival_date, 'YYYY-MM-DD') as arrival_date,
-            ap.qty_ton,
-            product.product_name,
-            warehouse.warehouse_name
-     from actual_pickups ap
-     join customers customer on customer.id = ap.customer_id
-     join products product on product.id = ap.product_id
-     join warehouses warehouse on warehouse.id = ap.warehouse_id
-     where ${orderFilters.join(' and ')}
-     order by ap.arrival_date, customer.customer_name, product.product_name, warehouse.warehouse_name, ap.id`,
-    orderParams,
-  )
   for (const order of orderResult.rows) {
     const arrivalDate = dateOnly(order.arrival_date)
     const periodKey = periodKeyForDate(arrivalDate, periods)

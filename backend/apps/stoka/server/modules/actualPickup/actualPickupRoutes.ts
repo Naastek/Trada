@@ -4,7 +4,8 @@ import { assertCanAccessCustomer, getCustomerScope, requireAuth, requirePermissi
 import {
   listActualPickups,
 } from './actualPickupService.js'
-const retiredManualCustomerOrderMessage = '客户订单仅以当前飞书多维表格为准；手工新增、编辑、批量编辑和旧导入接口均已退役'
+import { getCustomerOrdersOverview } from './pactaOrderReader.js'
+const retiredManualCustomerOrderMessage = '客户订单已统一由合同履约（Pacta）同步，计划（Stoka）内仅提供只读查看；本地录入、编辑与导入接口已停用'
 
 async function scopedFilters(request: Request) {
   const filters: Record<string, unknown> = { ...request.query }
@@ -26,6 +27,25 @@ export function createActualPickupRoutes() {
   router.get('/customer-orders', requireAuth, readOrders, async (request, response, next) => {
     try {
       response.json({ rows: await listActualPickups(request.pool, await scopedFilters(request)) })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  router.get('/customer-orders/overview', requireAuth, readOrders, async (request, response, next) => {
+    try {
+      const filters = await scopedFilters(request)
+      const overview = await getCustomerOrdersOverview(request.pool, {
+        startDate: typeof filters.startDate === 'string' ? filters.startDate : undefined,
+        endDate: typeof filters.endDate === 'string' ? filters.endDate : undefined,
+        customerId: typeof filters.customerId === 'string' ? filters.customerId : undefined,
+        customerIds: Array.isArray(filters.customerIds)
+          ? filters.customerIds.map((v) => String(v)).filter(Boolean)
+          : undefined,
+        productId: typeof filters.productId === 'string' ? filters.productId : undefined,
+        warehouseId: typeof filters.warehouseId === 'string' ? filters.warehouseId : undefined,
+      })
+      response.json(overview)
     } catch (error) {
       next(error)
     }
@@ -56,7 +76,7 @@ export function createActualPickupRoutes() {
   })
 
   router.post('/customer-orders/bulk-delete', ...writeOrders, (_request, response) => {
-    response.status(410).json({ message: '请在飞书中删除订单，再同步计划与订单；此处不再提供删除。' })
+    response.status(410).json({ message: retiredManualCustomerOrderMessage })
   })
 
   router.post('/customer-orders/bulk-update', ...writeOrders, (_request, response) => {

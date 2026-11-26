@@ -172,14 +172,42 @@ export type CustomerPlanBulkSaveResponse = {
   forecastWarnings?: ForecastWarning[]
 }
 
+export type SaleContractRef = {
+  allocationId: string
+  folioContractId: string
+  contractCode: string
+  originalContractNumber: string | null
+  allocatedOrderedBoxQty: number
+  allocatedReceivedBoxQty: number | null
+  allocationStatus: string
+}
+
 export type ActualPickupRow = {
   id: string
+  batchCode?: string | null
   customerId: string
   warehouseId: string
   productId: string
+  orderDate?: string | null
+  pickupDate?: string | null
+  shippingDate?: string | null
   arrivalDate: string | null
+  warehouseDeductionDate?: string | null
+  actualReceivedDate?: string | null
+  pickupStatus?: 'pending_pickup' | 'picked_up'
+  receiptStatus?: 'pending_receipt' | 'received' | 'received_with_variance'
+  attributionStatus?: string | null
   qtyTon: string
   boxQty: number
+  orderedBoxQty?: number
+  orderedQtyTon?: string | null
+  outboundBoxQty?: number
+  outboundQtyTon?: string | null
+  receivedBoxQty?: number | null
+  receivedQtyTon?: string | null
+  shipToLocationName?: string | null
+  destinationCity?: string | null
+  saleContracts?: SaleContractRef[]
   status: string
   isExpired?: boolean
   coverageKnown?: boolean
@@ -193,6 +221,121 @@ export type ActualPickupRow = {
   cancelledAt: string | null
   remark: string | null
   folioSnapshot?: FolioBusinessSnapshot | null
+}
+
+export type ContractProgressDetail = {
+  contractId: string
+  contractCode: string
+  originalContractNumber: string | null
+  title: string
+  documentNature: string
+  status: string
+  effectiveDate: string | null
+  expiryDate: string | null
+  agreedQuantity: number | null
+  agreedUnit: string | null
+  agreedQtyTon: number | null
+  isFrameworkUnlimited: boolean
+  cumulativeOrderedPendingPickupBoxQty: number
+  cumulativeOrderedPendingPickupTon: string
+  cumulativePickedUpInTransitBoxQty: number
+  cumulativePickedUpInTransitTon: string
+  cumulativeActualPickedUpBoxQty: number
+  cumulativeActualPickedUpTon: string
+  cumulativeReceivedBoxQty: number
+  cumulativeReceivedTon: string
+  remainingAvailableQty: number | null
+  remainingAvailableTon: string | null
+  periodOrderedBoxQty: number
+  periodOrderedTon: string
+  periodPickedUpBoxQty: number
+  periodPickedUpTon: string
+  periodReceivedBoxQty: number
+  periodReceivedTon: string
+}
+
+export type CustomerOrderContractSummaryRow = {
+  key: string
+  customerId: string
+  customerName: string
+  productId: string
+  productName: string
+  productSpec: string
+  packageUnit: string
+  unitWeightKg: number | null
+  agreedQtyTon: string | null
+  hasFrameworkContract: boolean
+  contractCount: number
+  contractRemainingTon: string | null
+  periodOrderedBoxQty: number
+  periodOrderedTon: string
+  periodPendingPickupBoxQty: number
+  periodPendingPickupTon: string
+  periodPickedUpInTransitBoxQty: number
+  periodPickedUpInTransitTon: string
+  periodReceivedBoxQty: number
+  periodReceivedTon: string
+  periodVarianceBoxQty: number
+  periodPlanTon: string
+  planFulfillmentPct: number | null
+  contracts: ContractProgressDetail[]
+}
+
+export type CustomerOrderOverviewRow = {
+  id: string
+  batchCode: string | null
+  customerId: string
+  customerName: string
+  warehouseId: string
+  warehouseName: string
+  productId: string
+  productName: string
+  productSpec: string
+  packageUnit: string
+  orderDate: string | null
+  pickupDate: string | null
+  shippingDate: string | null
+  arrivalDate: string | null
+  warehouseDeductionDate: string | null
+  actualReceivedDate: string | null
+  pickupStatus: 'pending_pickup' | 'picked_up'
+  receiptStatus: 'pending_receipt' | 'received' | 'received_with_variance'
+  attributionStatus: string
+  orderedBoxQty: number
+  orderedQtyTon: string
+  outboundBoxQty: number
+  outboundQtyTon: string
+  receivedBoxQty: number | null
+  receivedQtyTon: string | null
+  shipToLocationName: string | null
+  destinationCity: string | null
+  saleContracts: SaleContractRef[]
+  coverageKnown: boolean
+  coverageShortageQtyTon: string | null
+  hasCoverageRisk: boolean
+  source: 'pacta' | 'legacy_actual_pickups'
+}
+
+export type CustomerOrdersOverviewResponse = {
+  period: { startDate: string; endDate: string }
+  source: 'pacta' | 'legacy_actual_pickups'
+  summary: {
+    contractCount: number
+    frameworkContractCount: number
+    totalContractAgreedTon: string | null
+    periodOrderedBoxQty: number
+    periodOrderedTon: string
+    periodPendingPickupBoxQty: number
+    periodPendingPickupTon: string
+    periodPickedUpInTransitBoxQty: number
+    periodPickedUpInTransitTon: string
+    periodReceivedBoxQty: number
+    periodReceivedTon: string
+    periodPlanTon: string
+    orderCount: number
+  }
+  contractProgressRows: CustomerOrderContractSummaryRow[]
+  orders: CustomerOrderOverviewRow[]
 }
 
 export type InventoryRow = {

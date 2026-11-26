@@ -230,6 +230,8 @@ export async function loadCalculationProjectionInputs(
       warehouseId: row.warehouseId,
       productId: row.productId,
       arrivalDate: row.arrivalDate,
+      ...(row.warehouseDeductionDate ? { warehouseDeductionDate: row.warehouseDeductionDate } : {}),
+      ...(row.pickupStatus ? { pickupStatus: row.pickupStatus } : {}),
       quantityTon: row.quantityTon,
     }))
   const rawShipmentInputs = shipments.rows.filter((row) => transitKnownForProduct(row.productId)).map((row) => ({

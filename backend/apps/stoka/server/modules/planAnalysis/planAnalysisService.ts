@@ -5,6 +5,7 @@ import type { CurrentUser, Queryable } from '../../shared/types.js'
 import { getCustomerScope } from '../auth/permissions.js'
 import { getPlanningProductScope } from '../masterData/planningProductsService.js'
 import { getPlanningCustomerScope } from '../masterData/planningCustomersService.js'
+import { loadPactaOrdersForStoka } from '../actualPickup/pactaOrderReader.js'
 import {
   buildPlanAnalysisRowsForMonths,
   planAnalysisBusinessDate,
@@ -285,38 +286,75 @@ export async function getPlanAnalysis(
     badRequest('当前月份范围的计划与订单明细过多，请缩短月份范围或增加筛选条件')
   }
 
-  const orderParams: unknown[] = [`${fromMonth}-01`, monthEnd(toMonth)]
-  const orderFilters = [
-    "ap.status = 'posted'",
-    'ap.arrival_date >= $1',
-    'ap.arrival_date <= $2',
-  ]
-  appendIdFilter(orderFilters, orderParams, 'ap.customer_id', customerIds)
-  appendIdFilter(orderFilters, orderParams, 'ap.product_id', productIds)
-  appendIdFilter(orderFilters, orderParams, 'ap.warehouse_id', warehouseIds)
-  const orders = await pool.query<OrderRow>(
-    `select ap.id,
-            ap.customer_id,
-            customer.customer_code,
-            customer.customer_name,
-            ap.product_id,
-            product.product_code,
-            product.product_name,
-            ap.warehouse_id,
-            warehouse.warehouse_code,
-            warehouse.warehouse_name,
-            to_char(ap.arrival_date, 'YYYY-MM-DD') as arrival_date,
-            ap.qty_ton,
-            ap.source
-     from actual_pickups ap
-     join customers customer on customer.id = ap.customer_id
-     join products product on product.id = ap.product_id
-     join warehouses warehouse on warehouse.id = ap.warehouse_id
-     where ${orderFilters.join(' and ')}
-     order by ap.arrival_date, ap.id
-     limit ${sourceDetailLimit + 1}`,
-    orderParams,
-  )
+  const rangeStart = `${fromMonth}-01`
+  const rangeEnd = monthEnd(toMonth)
+  const pactaAnalysisOrders = await loadPactaOrdersForStoka(pool, {
+    customerIds: customerIds?.length ? customerIds : undefined,
+    productIds: productIds?.length ? productIds : undefined,
+    warehouseIds: warehouseIds?.length ? warehouseIds : undefined,
+  })
+  let orders: { rows: OrderRow[] }
+  if (pactaAnalysisOrders.active) {
+    orders = {
+      rows: pactaAnalysisOrders.orders
+        .filter((o) => Boolean(o.planAttributionDate && o.planAttributionDate >= rangeStart && o.planAttributionDate <= rangeEnd))
+        .sort((a, b) => (a.planAttributionDate ?? '').localeCompare(b.planAttributionDate ?? '') || a.id.localeCompare(b.id))
+        .slice(0, sourceDetailLimit + 1)
+        .map((o): OrderRow => {
+          const customer = pactaAnalysisOrders.maps?.customersById.get(o.customerId)
+          const product = pactaAnalysisOrders.maps?.productsById.get(o.productId)
+          const warehouse = pactaAnalysisOrders.maps?.warehousesById.get(o.warehouseId)
+          return {
+            id: o.id,
+            customer_id: o.customerId,
+            customer_code: customer?.customerCode ?? o.customerId,
+            customer_name: o.customerName,
+            product_id: o.productId,
+            product_code: product?.productCode ?? o.productId,
+            product_name: o.productName,
+            warehouse_id: o.warehouseId,
+            warehouse_code: warehouse?.warehouseCode ?? o.warehouseId,
+            warehouse_name: o.warehouseName,
+            arrival_date: o.planAttributionDate!,
+            qty_ton: toFixedTon(o.outboundQtyTon),
+            source: 'pacta',
+          }
+        }),
+    }
+  } else {
+    const orderParams: unknown[] = [rangeStart, rangeEnd]
+    const orderFilters = [
+      "ap.status = 'posted'",
+      'ap.arrival_date >= $1',
+      'ap.arrival_date <= $2',
+    ]
+    appendIdFilter(orderFilters, orderParams, 'ap.customer_id', customerIds)
+    appendIdFilter(orderFilters, orderParams, 'ap.product_id', productIds)
+    appendIdFilter(orderFilters, orderParams, 'ap.warehouse_id', warehouseIds)
+    orders = await pool.query<OrderRow>(
+      `select ap.id,
+              ap.customer_id,
+              customer.customer_code,
+              customer.customer_name,
+              ap.product_id,
+              product.product_code,
+              product.product_name,
+              ap.warehouse_id,
+              warehouse.warehouse_code,
+              warehouse.warehouse_name,
+              to_char(ap.arrival_date, 'YYYY-MM-DD') as arrival_date,
+              ap.qty_ton,
+              ap.source
+       from actual_pickups ap
+       join customers customer on customer.id = ap.customer_id
+       join products product on product.id = ap.product_id
+       join warehouses warehouse on warehouse.id = ap.warehouse_id
+       where ${orderFilters.join(' and ')}
+       order by ap.arrival_date, ap.id
+       limit ${sourceDetailLimit + 1}`,
+      orderParams,
+    )
+  }
   if (orders.rows.length > sourceDetailLimit) {
     badRequest('当前月份范围的订单明细过多，请缩短月份范围或增加筛选条件')
   }

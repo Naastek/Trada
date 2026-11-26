@@ -231,14 +231,11 @@ describe('DemandOrderPage order workflow UI', () => {
     )
   })
 
-  it('renders the current Feishu order records as a read-only table', async () => {
+  it('keeps the customer plans workspace read-only without order write actions', async () => {
     render(<OrderWorkspace data={data} reload={async () => undefined} />)
     await settlePlanOrderComparison()
 
-    expect(screen.getByText('2026/05/05')).toBeInTheDocument()
-    expect(screen.getByRole('table', { name: '客户订单记录表' })).toHaveTextContent('上海仓')
-    expect(screen.getByRole('table', { name: '客户订单记录表' })).toHaveTextContent('土维艺起酥油')
-    expect(screen.getByRole('table', { name: '客户订单记录表' })).toHaveTextContent('12')
+    expect(screen.getByRole('heading', { level: 1, name: '客户计划' })).toBeInTheDocument()
     expect(screen.queryByText('已过期')).not.toBeInTheDocument()
   })
 
@@ -250,7 +247,7 @@ describe('DemandOrderPage order workflow UI', () => {
     expect(screen.queryByRole('dialog', { name: '客户订单操作历史' })).not.toBeInTheDocument()
   })
 
-  it('switches the customer scope while retaining the read-only orders workspace', async () => {
+  it('switches the customer scope while retaining the read-only workspace', async () => {
     const user = userEvent.setup()
     const twoCustomerData: AppData = {
       ...data,
@@ -272,13 +269,11 @@ describe('DemandOrderPage order workflow UI', () => {
     expect(within(customerGroup).getByRole('button', { name: '塔斯汀' })).toHaveAttribute('aria-pressed', 'true')
     await user.click(within(customerGroup).getByRole('button', { name: '正新鸡排' }))
     expect(within(customerGroup).getByRole('button', { name: '正新鸡排' })).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.getByRole('table', { name: '客户订单记录表' })).toHaveTextContent('当前筛选下没有飞书订单。')
   })
 
-  it('keeps order records read-only for both writers and readers', () => {
+  it('keeps records read-only for both writers and readers', () => {
     const { rerender } = render(<OrderWorkspace data={data} reload={async () => undefined} />)
 
-    expect(screen.getByRole('heading', { name: '客户订单记录' })).toBeInTheDocument()
     expect(screen.queryByRole('checkbox', { name: '选择订单 PICKUP-001' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '批量操作' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '修改所选订单' })).not.toBeInTheDocument()

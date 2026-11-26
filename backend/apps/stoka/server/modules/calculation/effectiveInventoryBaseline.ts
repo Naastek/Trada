@@ -36,16 +36,46 @@ export function inventoryBalanceDateByBucket(inventories: DatedInventoryInput[],
   )))
 }
 
+/**
+ * Returns the physical warehouse deduction date for an order relative to a stock
+ * count balance date D:
+ * - `picked_up` (or legacy) orders deduct on `warehouseDeductionDate ?? arrivalDate`
+ *   only when that date is strictly after D (goods leaving on or before D are
+ *   already reflected in the physical count).
+ * - `pending_pickup` orders have NOT left the warehouse yet, so they are always
+ *   post-D demand, clamped to at least `D + 1`.
+ */
+export function effectiveOrderInventoryDeductionDate(
+  order: Pick<CustomerOrderInput, 'arrivalDate' | 'warehouseDeductionDate' | 'pickupStatus'>,
+  balanceDate: string,
+): string | null {
+  const baseDate = order.warehouseDeductionDate ?? order.arrivalDate
+  if (order.pickupStatus === 'pending_pickup') {
+    const earliestPostBalance = addDays(balanceDate, 1)
+    return baseDate > balanceDate ? baseDate : earliestPostBalance
+  }
+  return baseDate > balanceDate ? baseDate : null
+}
+
 export function filterOrdersAfterInventoryBalance(
   orders: CustomerOrderInput[],
   inventories: DatedInventoryInput[],
   runDate: string,
 ) {
   const dates = inventoryBalanceDateByBucket(inventories, runDate)
-  return orders.filter((order) => {
+  const filtered: CustomerOrderInput[] = []
+  for (const order of orders) {
     const balanceDate = dates.get(bucketKey(order.warehouseId, order.productId))
-    return balanceDate !== undefined && order.arrivalDate > balanceDate
-  })
+    if (balanceDate === undefined) continue
+    const deductionDate = effectiveOrderInventoryDeductionDate(order, balanceDate)
+    if (!deductionDate) continue
+    if (order.warehouseDeductionDate !== undefined || order.pickupStatus === 'pending_pickup') {
+      filtered.push({ ...order, warehouseDeductionDate: deductionDate })
+    } else {
+      filtered.push(order)
+    }
+  }
+  return filtered
 }
 
 export function clipPlanSupplyInputsAfterInventoryBalance<Row extends {
@@ -103,9 +133,12 @@ export function replayEffectiveInventoryBaseline(input: EffectiveInventoryBaseli
       return Boolean(inventory && shipment.expectedAvailableDate > inventory.balanceDate!)
     })
     .map((shipment) => ({ ...shipment }))
-  const historicalOrders = input.historicalOrders.filter((order) => {
+  const historicalOrders = input.historicalOrders.flatMap((order) => {
     const inventory = validByBucket.get(bucketKey(order.warehouseId, order.productId))
-    return Boolean(inventory && order.arrivalDate > inventory.balanceDate! && order.arrivalDate < input.runDate)
+    if (!inventory) return []
+    const deductionDate = effectiveOrderInventoryDeductionDate(order, inventory.balanceDate!)
+    if (!deductionDate || deductionDate >= input.runDate) return []
+    return [{ ...order, effectiveDeductionDate: deductionDate }]
   })
   const historicalPlanDemands = input.historicalPlanDemands.filter((demand) => {
     const inventory = validByBucket.get(bucketKey(demand.warehouseId, demand.productId))
@@ -113,7 +146,7 @@ export function replayEffectiveInventoryBaseline(input: EffectiveInventoryBaseli
   })
   const eventDates = [...new Set([
     ...historicalShipments.map((shipment) => shipment.expectedAvailableDate),
-    ...historicalOrders.map((order) => order.arrivalDate),
+    ...historicalOrders.map((order) => order.effectiveDeductionDate),
     ...historicalPlanDemands.map((demand) => demand.demandDate),
   ])].sort()
   const balanceByBucket = new Map(validInventories.map((inventory) => [
@@ -126,7 +159,7 @@ export function replayEffectiveInventoryBaseline(input: EffectiveInventoryBaseli
       const key = bucketKey(shipment.warehouseId, shipment.productId)
       balanceByBucket.set(key, (balanceByBucket.get(key) ?? 0) + shipment.quantityTon)
     }
-    for (const order of historicalOrders.filter((row) => row.arrivalDate === eventDate)) {
+    for (const order of historicalOrders.filter((row) => row.effectiveDeductionDate === eventDate)) {
       const key = bucketKey(order.warehouseId, order.productId)
       balanceByBucket.set(key, (balanceByBucket.get(key) ?? 0) - order.quantityTon)
     }

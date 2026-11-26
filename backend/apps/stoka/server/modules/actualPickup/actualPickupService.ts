@@ -19,6 +19,7 @@ import { enrichProductsWithCoreFolio } from '../masterData/coreFolioCatalog.js'
 import { isExplicitUnsupportedAdvisoryLockError } from '../shared/advisoryLocks.js'
 import { getCalculationFreshness } from '../calculation/calculationFreshness.js'
 import { getParameterNumber } from '../parameters/parameterService.js'
+import { loadPactaOrdersForStoka } from './pactaOrderReader.js'
 
 type ProductRow = {
   id: string
@@ -229,6 +230,104 @@ export async function listActualPickups(pool: Queryable, filters: Record<string,
   const coverageLeadDays = calculationDate
     ? await getParameterNumber(pool, 'risk_lead_p1_days', 14)
     : null
+
+  const scopedCustomerIds = filters.customerId
+    ? [String(filters.customerId)]
+    : Array.isArray(filters.customerIds) && filters.customerIds.length > 0
+      ? filters.customerIds.map((v) => String(v)).filter(Boolean)
+      : undefined
+  const pactaResult = await loadPactaOrdersForStoka(pool, {
+    customerIds: scopedCustomerIds,
+    warehouseIds: filters.warehouseId ? [String(filters.warehouseId)] : undefined,
+    productIds: filters.productId ? [String(filters.productId)] : undefined,
+  })
+  if (pactaResult.active) {
+    const alertMap = new Map<string, number>()
+    if (calculationDate) {
+      const alertRows = (
+        await pool.query<{
+          customer_id: string
+          warehouse_id: string
+          product_id: string
+          affected_date: unknown
+          coverage_shortage_qty_ton: string
+        }>(
+          `select customer_id, warehouse_id, product_id,
+                  to_char(affected_date, 'YYYY-MM-DD') as affected_date,
+                  sum(affected_qty_ton) as coverage_shortage_qty_ton
+           from alerts
+           where alert_type = 'order_coverage_shortage' and status = 'open' and plan_model = $1
+           group by customer_id, warehouse_id, product_id, affected_date`,
+          [planModel],
+        )
+      ).rows
+      for (const a of alertRows) {
+        if (a.affected_date != null) {
+          alertMap.set(
+            `${a.customer_id}::${a.warehouse_id}::${a.product_id}::${dateOnly(a.affected_date)}`,
+            toNumber(a.coverage_shortage_qty_ton),
+          )
+        }
+      }
+    }
+    const today = stokaBusinessDate()
+    return pactaResult.orders.map((order) => {
+      const arrivalDate = order.arrivalDate
+      const deductionDate = order.warehouseDeductionDate ?? arrivalDate
+      const daysFromCalculation = calculationDate && deductionDate != null
+        ? daysBetween(calculationDate, deductionDate)
+        : null
+      const coverageKnown = daysFromCalculation !== null
+        && coverageLeadDays !== null
+        && daysFromCalculation >= 0
+        && daysFromCalculation <= coverageLeadDays
+      const alertKey = deductionDate
+        ? `${order.customerId}::${order.warehouseId}::${order.productId}::${deductionDate}`
+        : null
+      const shortageNum = alertKey ? alertMap.get(alertKey) ?? 0 : 0
+      const coverageShortageQtyTon = coverageKnown ? toFixedTon(shortageNum) : null
+      return {
+        id: order.id,
+        batchCode: order.batchCode,
+        customerId: order.customerId,
+        warehouseId: order.warehouseId,
+        productId: order.productId,
+        orderDate: order.orderDate,
+        pickupDate: order.pickupDate,
+        shippingDate: order.shippingDate,
+        arrivalDate,
+        warehouseDeductionDate: order.warehouseDeductionDate,
+        actualReceivedDate: order.actualReceivedDate,
+        pickupStatus: order.pickupStatus,
+        receiptStatus: order.receiptStatus,
+        attributionStatus: order.attributionStatus,
+        qtyTon: toFixedTon(order.outboundQtyTon),
+        boxQty: order.outboundBoxQty,
+        orderedBoxQty: order.orderedBoxQty,
+        orderedQtyTon: toFixedTon(order.orderedQtyTon),
+        outboundBoxQty: order.outboundBoxQty,
+        outboundQtyTon: toFixedTon(order.outboundQtyTon),
+        receivedBoxQty: order.receivedBoxQty,
+        receivedQtyTon: order.receivedQtyTon == null ? null : toFixedTon(order.receivedQtyTon),
+        shipToLocationName: order.shipToLocationName,
+        destinationCity: order.destinationCity,
+        saleContracts: order.saleContracts,
+        status: 'posted',
+        isExpired: arrivalDate !== null && arrivalDate < today,
+        coverageKnown,
+        coverageShortageQtyTon,
+        hasCoverageRisk: coverageKnown && shortageNum > 0,
+        source: 'pacta',
+        createdBy: null,
+        createdAt: order.createdAt,
+        cancelledBy: null,
+        cancelledAt: null,
+        remark: order.remark,
+        folioSnapshot: null,
+      }
+    })
+  }
+
   const clauses = ["ap.status <> 'deleted'"]
   const params: unknown[] = [planModel]
   for (const [field, column] of [
@@ -287,7 +386,13 @@ export type OrderCoverageOrderInput = {
   warehouseId: string
   productId: string
   arrivalDate: string
+  warehouseDeductionDate?: string
+  pickupStatus?: 'pending_pickup' | 'picked_up'
   quantityTon: number
+  boxQty?: number
+  customerName?: string
+  source?: string
+  remark?: string | null
 }
 
 export type OrderCoverageScopeOptions = {
@@ -324,6 +429,51 @@ export async function listOrderCoverageOrders(
   pool: Queryable,
   options: OrderCoverageInputOptions,
 ): Promise<OrderCoverageOrderInput[]> {
+  const pactaResult = await loadPactaOrdersForStoka(pool, {
+    customerIds: options.customerIds,
+    warehouseIds: options.warehouseIds,
+    productIds: options.productIds,
+    activeMasterDataOnly: true,
+    requireSupplyBinding: true,
+  })
+  if (pactaResult.active) {
+    const matched: OrderCoverageOrderInput[] = []
+    for (const order of pactaResult.orders) {
+      const baseDeductionDate = order.warehouseDeductionDate ?? order.arrivalDate
+      if (!baseDeductionDate) continue
+      let effectiveDeductionDate = baseDeductionDate
+      if (order.pickupStatus === 'pending_pickup') {
+        if (baseDeductionDate < options.today) {
+          // Overdue unpicked orders are future demand (never replayed in a closed historical window).
+          if (options.to) continue
+          effectiveDeductionDate = options.today
+        }
+      } else {
+        if (baseDeductionDate < options.today) continue
+      }
+      if (options.to && effectiveDeductionDate > options.to) continue
+      matched.push({
+        id: order.id,
+        customerId: order.customerId,
+        warehouseId: order.warehouseId,
+        productId: order.productId,
+        arrivalDate: order.arrivalDate ?? effectiveDeductionDate,
+        warehouseDeductionDate: effectiveDeductionDate,
+        pickupStatus: order.pickupStatus,
+        quantityTon: order.outboundQtyTon,
+        boxQty: order.outboundBoxQty,
+        customerName: order.customerName,
+        source: 'pacta',
+        remark: order.remark,
+      })
+    }
+    return matched.sort(
+      (a, b) =>
+        (a.warehouseDeductionDate ?? a.arrivalDate).localeCompare(b.warehouseDeductionDate ?? b.arrivalDate) ||
+        a.id.localeCompare(b.id),
+    )
+  }
+
   const params: unknown[] = [options.today]
   const clauses = ["ap.status = 'posted'", 'ap.arrival_date >= $1']
   if (options.to) {

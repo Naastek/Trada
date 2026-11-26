@@ -331,9 +331,9 @@ describe('listPlanSupplyInputs bounded reads', () => {
       '2026-06-10',
       '2026-06-21', 'CUST-001', 'WH-001', 'SKU-001',
     ])
-    expect(calls).toHaveLength(3)
+    expect(calls.filter((call) => !call.text.includes('from pacta.dispatch_batches'))).toHaveLength(3)
     expect(calls.some((call) => call.text.includes("to_char(max(arrival_date), 'YYYY-MM-DD') as horizon"))).toBe(false)
-    expect(calls[2]?.text).toContain('ap.arrival_date >= cycles.plan_start_date')
-    expect(calls[2]?.text).toContain('ap.arrival_date <= cycles.plan_end_date')
+    expect(calls.some((call) => call.text.includes('ap.arrival_date >= cycles.plan_start_date'))).toBe(true)
+    expect(calls.some((call) => call.text.includes('ap.arrival_date <= cycles.plan_end_date'))).toBe(true)
   })
 })
