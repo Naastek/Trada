@@ -9,16 +9,20 @@ import { FileDocumentStorage } from './documentStorage.js'
 import { createContractVisionPreparer } from './contractVision.js'
 import { EncryptedFileApiSettingsStore, SettingsBackedContractRecognizer } from './apiSettings.js'
 import { runPendingDocumentCleanup } from './documentCleanup.js'
+import { syncFolioMasterDataToRicher } from './folioMasterDataSync.js'
 import { PostgresInputDraftRepository } from './inputDraftRepository.js'
 
 const config = loadRuntimeConfig()
 ensureRuntimeDirectories(config)
 const pool = new pg.Pool({ connectionString: config.databaseUrl })
 await ensureCoreSchema(pool)
+await syncFolioMasterDataToRicher(pool).catch((error) => {
+  console.warn('[richer-folio-master-sync]', error instanceof Error ? error.message : String(error))
+})
 const profileRepository = new PostgresProfileRepository(pool)
 const businessRepository = new PostgresRicherBusinessRepository(pool)
 const inputDraftRepository = new PostgresInputDraftRepository(pool)
-const documentStorage = new FileDocumentStorage(config.storageDir)
+const documentStorage = new FileDocumentStorage(config.storageDir, config.folioStorageDir)
 const apiSettingsStore = new EncryptedFileApiSettingsStore(
   config.apiSettingsFile,
   config.apiSettingsEncryptionKey,

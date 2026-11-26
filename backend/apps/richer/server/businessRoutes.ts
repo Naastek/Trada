@@ -846,6 +846,7 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
         mode,
         sourceDocument: document && stored ? { ...document, ...stored } : undefined,
       })
+      if (stored) await storage.mirrorToFolio?.(stored.storageKey)
       response.json({ legalContract })
     } catch (error) {
       if (stored) await storage.remove(stored.storageKey).catch(() => undefined)
@@ -927,7 +928,9 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
     const fileName = stringValue(body.fileName, 'fileName', { max: 255 })!; const mimeType = enumValue(body.mimeType, 'mimeType', ['application/pdf', 'image/png', 'image/jpeg'] as const)
     const stored = await storage.save({ base64, mimeType })
     try {
-      response.status(201).json({ legalContract: await repository.reviseLegalContract(contractId, input, actor, { fileName, mimeType, documentKind, ...stored }) })
+      const legalContract = await repository.reviseLegalContract(contractId, input, actor, { fileName, mimeType, documentKind, ...stored })
+      await storage.mirrorToFolio?.(stored.storageKey)
+      response.status(201).json({ legalContract })
     } catch (error) {
       await storage.remove(stored.storageKey).catch(() => undefined)
       throw error
@@ -1053,6 +1056,7 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
     const stored = await storage.save({ base64, mimeType })
     try {
       const document = await repository.insertDocument({ fileName, mimeType, linkedType, linkedId, ownerAuthUserId: actor.authUserId, documentKind, replacesDocumentId, changeReason, ...stored }, actor)
+      if (linkedType === 'legal_contract') await storage.mirrorToFolio?.(stored.storageKey)
       response.status(201).json({ document })
     } catch (error) {
       await storage.remove(stored.storageKey).catch(() => undefined)

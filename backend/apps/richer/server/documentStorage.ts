@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { chown, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 
 import { HttpError } from './httpError.js'
@@ -7,10 +7,26 @@ import { HttpError } from './httpError.js'
 const ALLOWED_MIME = new Set(['application/pdf', 'image/png', 'image/jpeg'])
 export const MAX_RICHER_DOCUMENT_BYTES = 10 * 1024 * 1024
 
+const RICHER_STORAGE_KEY_RE = /^[0-9]{4}-[0-9]{2}-[0-9]{2}\/[0-9a-f-]+\.bin$/
+const FOLIO_STORAGE_KEY_RE = /^[0-9a-f]{64}(?:\.[A-Za-z0-9]{1,15})?$/
+
+export function isRicherStorageKey(storageKey: string): boolean {
+  return RICHER_STORAGE_KEY_RE.test(storageKey)
+}
+
+export function isFolioStorageKey(storageKey: string): boolean {
+  return FOLIO_STORAGE_KEY_RE.test(storageKey)
+}
+
+export function isValidDocumentStorageKey(storageKey: string): boolean {
+  return isRicherStorageKey(storageKey) || isFolioStorageKey(storageKey)
+}
+
 export interface DocumentStorage {
   save(input: { base64: string; mimeType: string }): Promise<{ storageKey: string; byteSize: number; sha256: string }>
   read(storageKey: string): Promise<Buffer>
   remove(storageKey: string): Promise<void>
+  mirrorToFolio?(storageKey: string): Promise<void>
 }
 
 function decodeDocument(base64: string) {
@@ -36,7 +52,11 @@ export function validatedDocument(input: { base64: string; mimeType: string }) {
 }
 
 export class FileDocumentStorage implements DocumentStorage {
-  constructor(private readonly root: string) {}
+  constructor(
+    private readonly root: string,
+    private readonly folioStorageDir?: string,
+  ) {}
+
   async save(input: { base64: string; mimeType: string }) {
     const buffer = validatedDocument(input)
     const storageKey = `${new Date().toISOString().slice(0, 10)}/${randomUUID()}.bin`
@@ -45,22 +65,78 @@ export class FileDocumentStorage implements DocumentStorage {
     await writeFile(target, buffer, { flag: 'wx', mode: 0o600 })
     return { storageKey, byteSize: buffer.length, sha256: createHash('sha256').update(buffer).digest('hex') }
   }
+
   async read(storageKey: string) {
-    if (!/^[0-9]{4}-[0-9]{2}-[0-9]{2}\/[0-9a-f-]+\.bin$/.test(storageKey)) throw new HttpError(400, '文件存储键无效')
-    return readFile(path.join(this.root, storageKey))
+    if (!isValidDocumentStorageKey(storageKey)) throw new HttpError(400, '文件存储键无效')
+    const baseName = path.basename(storageKey)
+    const candidates = isRicherStorageKey(storageKey)
+      ? [
+          path.join(this.root, storageKey),
+          ...(this.folioStorageDir ? [path.join(this.folioStorageDir, baseName)] : []),
+        ]
+      : [
+          ...(this.folioStorageDir ? [path.join(this.folioStorageDir, baseName)] : []),
+          path.join(this.root, baseName),
+        ]
+
+    for (const candidate of candidates) {
+      try {
+        return await readFile(candidate)
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue
+        throw error
+      }
+    }
+    throw new HttpError(404, '文件不存在')
   }
+
   async remove(storageKey: string) {
-    if (!/^[0-9]{4}-[0-9]{2}-[0-9]{2}\/[0-9a-f-]+\.bin$/.test(storageKey)) throw new HttpError(400, '文件存储键无效')
+    if (!isValidDocumentStorageKey(storageKey)) throw new HttpError(400, '文件存储键无效')
+    // Never delete files from Folio's shared directory; only clean up Richer-owned files.
+    if (!isRicherStorageKey(storageKey)) return
     await rm(path.join(this.root, storageKey), { force: true })
+  }
+
+  async mirrorToFolio(storageKey: string) {
+    if (!this.folioStorageDir || !isRicherStorageKey(storageKey)) return
+    let dirStat
+    try {
+      dirStat = await stat(this.folioStorageDir)
+      if (!dirStat.isDirectory()) return
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return
+      throw error
+    }
+
+    const baseName = path.basename(storageKey)
+    const target = path.join(this.folioStorageDir, baseName)
+    const alreadyExists = await stat(target).then(() => true, () => false)
+    if (alreadyExists) return
+
+    const content = await readFile(path.join(this.root, storageKey))
+    const tmpTarget = path.join(this.folioStorageDir, `.${baseName}.${randomUUID()}.tmp`)
+    try {
+      await writeFile(tmpTarget, content, { flag: 'wx', mode: 0o600 })
+      // Preserve Folio directory ownership (e.g. ubuntu:ubuntu on host) when container runs as root.
+      if (typeof process.getuid === 'function' && process.getuid() === 0 && (dirStat.uid !== 0 || dirStat.gid !== 0)) {
+        await chown(tmpTarget, dirStat.uid, dirStat.gid)
+      }
+      await rename(tmpTarget, target)
+    } catch (error) {
+      await rm(tmpTarget, { force: true }).catch(() => undefined)
+      throw error
+    }
   }
 }
 
 export class MemoryDocumentStorage implements DocumentStorage {
   readonly files = new Map<string, Buffer>()
+  readonly mirroredToFolio = new Set<string>()
   async save(input: { base64: string; mimeType: string }) {
     const buffer = validatedDocument(input); const storageKey = randomUUID(); this.files.set(storageKey, buffer)
     return { storageKey, byteSize: buffer.length, sha256: createHash('sha256').update(buffer).digest('hex') }
   }
   async read(storageKey: string) { const file = this.files.get(storageKey); if (!file) throw new HttpError(404, '文件不存在'); return file }
   async remove(storageKey: string) { this.files.delete(storageKey) }
+  async mirrorToFolio(storageKey: string) { if (this.files.has(storageKey)) this.mirroredToFolio.add(storageKey) }
 }

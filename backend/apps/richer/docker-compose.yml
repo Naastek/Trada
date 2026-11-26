@@ -46,6 +46,7 @@ services:
       PLATFORM_AUTH_VERIFY_URL: http://host.docker.internal/internal/passauth/module-access
       PLATFORM_SESSION_COOKIE_NAME: passauth_session
       RICHER_STORAGE_DIR: /app/storage
+      FOLIO_STORAGE_DIR: /app/folio-files
       RICHER_BACKUP_DIR: /app/backups
       RICHER_API_SETTINGS_ENCRYPTION_KEY: ${RICHER_API_SETTINGS_ENCRYPTION_KEY:?RICHER_API_SETTINGS_ENCRYPTION_KEY is required}
       QWEN_API_KEY: ${QWEN_API_KEY:-}
@@ -56,6 +57,11 @@ services:
       - "127.0.0.1:${RICHER_PORT:-8795}:8795"
     volumes:
       - ${RICHER_STORAGE_DIR:?RICHER_STORAGE_DIR is required}:/app/storage
+      - type: bind
+        source: ${FOLIO_STORAGE_DIR:-/var/lib/folio/files}
+        target: /app/folio-files
+        bind:
+          create_host_path: false
       - ${RICHER_BACKUP_DIR:?RICHER_BACKUP_DIR is required}:/app/backups
       - type: bind
         source: ${FOLIO_MANAGED_SOURCES_PATH:-/dev/null}

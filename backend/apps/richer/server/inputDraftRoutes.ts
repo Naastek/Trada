@@ -845,12 +845,22 @@ export function createInputDraftRouter(options: {
     if (!actionsByKind[draft.formKind].includes(action)) throw new HttpError(400, 'action 与草稿类型不匹配')
     const bindings = attachmentBindings(body.attachmentBindings)
     const input = { action, expectedVersion: requestInt(body.expectedVersion, 'expectedVersion'), idempotencyKey: stringValue(body.idempotencyKey, 'idempotencyKey', { max: 200 })!, attachmentBindings: bindings }
+    const mirroredStorageKeys: string[] = []
     const result = await options.repository.submit(id, { ...input, consumedAttachmentIds: bindings.map(binding => binding.attachmentId), requestFingerprint: inputDraftFingerprint(input) }, actor.authUserId, async context => {
       const scoped = context.transactionClient && options.createBusinessRepositoryForTransaction
         ? options.createBusinessRepositoryForTransaction(context.transactionClient)
         : options.businessRepository
+      if (['create_legal_contract', 'update_legal_contract', 'revise_legal_contract'].includes(action)) {
+        const consumedSet = new Set(bindings.map(binding => binding.attachmentId))
+        for (const attachment of context.attachments) {
+          if (consumedSet.has(attachment.id)) mirroredStorageKeys.push(attachment.storageKey)
+        }
+      }
       return executeSubmit(action, context.draft, context.attachments, bindings, scoped, actor, input.idempotencyKey, Boolean(context.transactionClient && options.createBusinessRepositoryForTransaction), options.profiles)
     })
+    for (const storageKey of mirroredStorageKeys) {
+      await options.documentStorage.mirrorToFolio?.(storageKey)
+    }
     response.json({ draft: publicInputDraft(result.draft), replayed: result.replayed, result: { resourceType: result.completedResourceType, resourceId: result.completedResourceId } })
   })
 

@@ -20,6 +20,7 @@ export type RicherRuntimeConfig = {
   platformAuthVerifyUrl: string
   platformSessionCookieName: string
   storageDir: string
+  folioStorageDir?: string
   backupDir: string
   apiSettingsFile: string
   apiSettingsEncryptionKey: string
@@ -70,9 +71,12 @@ export function loadRuntimeConfig(env: NodeJS.ProcessEnv = process.env): RicherR
   if (platformAuthMode !== 'required') throw new Error('Richer 仅支持 PassAuth required 模式')
   const platformAuthVerifyUrl = parsePlatformAuthVerifyUrl(env.PLATFORM_AUTH_VERIFY_URL, platformAuthMode)!
   const storageDir = path.resolve(env.RICHER_STORAGE_DIR?.trim() || './data/richer/uploads')
+  const rawFolioStorageDir = env.FOLIO_STORAGE_DIR?.trim()
+  const folioStorageDir = rawFolioStorageDir ? path.resolve(rawFolioStorageDir) : undefined
   const backupDir = path.resolve(env.RICHER_BACKUP_DIR?.trim() || './data/richer/backups')
   const apiSettingsFile = path.resolve(env.RICHER_API_SETTINGS_FILE?.trim() || path.join(storageDir, '.api-settings.enc.json'))
   if (storageDir === backupDir || storageDir.startsWith(`${backupDir}${path.sep}`) || backupDir.startsWith(`${storageDir}${path.sep}`)) throw new Error('Richer 上传目录和备份目录必须隔离')
+  if (folioStorageDir && (folioStorageDir === storageDir || folioStorageDir === backupDir)) throw new Error('FOLIO_STORAGE_DIR 不能与 Richer 上传目录或备份目录相同')
   const isProductionLike = isProductionLikeEnvironment(env.NODE_ENV)
   const qwenApiKey = env.QWEN_API_KEY?.trim()
   let qwen: RicherRuntimeConfig['qwen'] = null
@@ -92,6 +96,7 @@ export function loadRuntimeConfig(env: NodeJS.ProcessEnv = process.env): RicherR
     if (folioManagedSourcesPath && !path.isAbsolute(folioManagedSourcesPath)) throw new Error('FOLIO_MANAGED_SOURCES_PATH 在生产环境必须是绝对路径')
     assertStrongProductionSecret('RICHER_DATABASE_URL password', decodeURIComponent(parsedDatabaseUrl.password))
     if (!env.RICHER_STORAGE_DIR?.trim() || !path.isAbsolute(env.RICHER_STORAGE_DIR.trim())) throw new Error('RICHER_STORAGE_DIR 在生产环境必须是显式绝对路径')
+    if (rawFolioStorageDir && !path.isAbsolute(rawFolioStorageDir)) throw new Error('FOLIO_STORAGE_DIR 在生产环境必须是绝对路径')
     if (!env.RICHER_BACKUP_DIR?.trim() || !path.isAbsolute(env.RICHER_BACKUP_DIR.trim())) throw new Error('RICHER_BACKUP_DIR 在生产环境必须是显式绝对路径')
   }
   const explicitApiSettingsEncryptionKey = env.RICHER_API_SETTINGS_ENCRYPTION_KEY?.trim()
@@ -111,6 +116,7 @@ export function loadRuntimeConfig(env: NodeJS.ProcessEnv = process.env): RicherR
     platformAuthVerifyUrl,
     platformSessionCookieName: env.PLATFORM_SESSION_COOKIE_NAME?.trim() || 'passauth_session',
     storageDir,
+    ...(folioStorageDir ? { folioStorageDir } : {}),
     backupDir,
     apiSettingsFile,
     apiSettingsEncryptionKey,

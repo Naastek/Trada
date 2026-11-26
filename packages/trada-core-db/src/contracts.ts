@@ -263,19 +263,28 @@ export async function resolveLocalSourceId(
   const candidate = folioRecordId?.trim()
   if (!candidate) return null
 
+  const hasTargetTable = await hasPublicTable(client, sourceTable)
+
   if (await hasPublicTable(client, 'folio_source_bindings')) {
     const bound = await client.query<QueryResultRow & { source_id: string }>(
-      `SELECT source_id
-       FROM folio_source_bindings
-       WHERE source_table = $1 AND folio_record_id = $2
-       ORDER BY CASE WHEN status = 'active' THEN 0 ELSE 1 END, updated_at DESC
-       LIMIT 1`,
+      hasTargetTable
+        ? `SELECT fsb.source_id
+           FROM folio_source_bindings fsb
+           JOIN ${sourceTable} local_row ON local_row.id = fsb.source_id
+           WHERE fsb.source_table = $1 AND fsb.folio_record_id = $2
+           ORDER BY CASE WHEN fsb.status = 'active' THEN 0 ELSE 1 END, fsb.updated_at DESC
+           LIMIT 1`
+        : `SELECT source_id
+           FROM folio_source_bindings
+           WHERE source_table = $1 AND folio_record_id = $2
+           ORDER BY CASE WHEN status = 'active' THEN 0 ELSE 1 END, updated_at DESC
+           LIMIT 1`,
       [sourceTable, candidate],
     )
     if (bound.rows[0]?.source_id) return bound.rows[0].source_id
   }
 
-  if (await hasPublicTable(client, sourceTable)) {
+  if (hasTargetTable) {
     const direct = await client.query<QueryResultRow & { id: string }>(
       `SELECT id FROM ${sourceTable} WHERE id = $1 LIMIT 1`,
       [candidate],

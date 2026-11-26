@@ -4,8 +4,11 @@ import test from 'node:test'
 
 const compose = await readFile(new URL('../../backend/apps/richer/docker-compose.yml', import.meta.url), 'utf8')
 
-test('richer passes the Folio consumer address into its isolated container', () => {
+test('richer passes the Folio consumer address and shared attachment directory into its isolated container', () => {
   assert.match(compose, /FOLIO_API_BASE_URL:\s+\$\{FOLIO_API_BASE_URL:-\}/)
+  assert.match(compose, /FOLIO_STORAGE_DIR:\s+\/app\/folio-files/)
+  assert.match(compose, /source:\s+\$\{FOLIO_STORAGE_DIR:-\/var\/lib\/folio\/files\}/)
+  assert.match(compose, /target:\s+\/app\/folio-files/)
 })
 const dockerfile = await readFile(new URL('../../backend/apps/richer/Dockerfile', import.meta.url), 'utf8')
 const stokaDockerfile = await readFile(new URL('../../backend/apps/stoka/Dockerfile', import.meta.url), 'utf8')

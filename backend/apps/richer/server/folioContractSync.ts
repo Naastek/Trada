@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { Pool, PoolClient, QueryResultRow } from 'pg'
 import { resolveLocalSourceId, toDateOnly, type FolioContractKind, type FolioDocumentNature } from '@trada/core-db'
 import type { Currency, LegalContract } from './domain.js'
+import { ensureLocalProduct } from './folioMasterDataSync.js'
 import { withTransaction } from './postgresRepositoryHelpers.js'
 
 type FolioSyncCandidateRow = QueryResultRow & {
@@ -302,7 +303,7 @@ export async function syncFolioContractsToRicher(pool: Pool | PoolClient): Promi
       ).rows
       const resolvedProductIds: string[] = []
       for (const fp of folioProducts) {
-        const localProdId = await resolveLocalSourceId(client, 'products', fp.product_id)
+        const localProdId = await ensureLocalProduct(client, fp.product_id)
         if (localProdId && !resolvedProductIds.includes(localProdId)) resolvedProductIds.push(localProdId)
       }
 
