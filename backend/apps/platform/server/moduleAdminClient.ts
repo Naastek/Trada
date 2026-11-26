@@ -42,6 +42,7 @@ export type {
   SanitizedModuleBaseUrl,
   ModuleConnectionDiagnostic,
   FormDeskCustomerPermissionUpdateInput,
+  FormDeskPhoneUpdateInput,
   FormDeskRoleUpdateInput,
   PagePermissionOverrideUpdateInput,
   StokaCustomerScopeUpdateInput,
@@ -498,6 +499,20 @@ export function createHttpModuleAdminClient({
         requireFormDeskBaseUrl(),
         normalizedInternalToken,
         `/users/${encodeURIComponent(authUserId)}/customer-permissions`,
+        {
+          method: 'PUT',
+          body: JSON.stringify(input),
+        },
+      )
+
+      return response.profile
+    },
+
+    async setFormDeskPhone(authUserId, input) {
+      const response = await requestJson<{ profile: FormDeskPermissionProfile }>(
+        requireFormDeskBaseUrl(),
+        normalizedInternalToken,
+        `/users/${encodeURIComponent(authUserId)}/phone`,
         {
           method: 'PUT',
           body: JSON.stringify(input),

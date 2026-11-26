@@ -260,109 +260,93 @@
   line-height: 1;
 }
 
-.draft-signing-modal__content {
-  display: grid;
-  gap: 12px;
+.draft-signing-modal {
+  width: min(760px, calc(100vw - 40px));
 }
 
-.signing-composer {
-  display: grid;
-  grid-template-columns: minmax(132px, 0.72fr) minmax(240px, 1fr) minmax(240px, 1fr);
-  gap: 10px;
-  align-items: end;
-  padding: 0 0 12px;
-  border-bottom: 1px solid var(--color-divider);
-  background: transparent;
-}
-
-.draft-stamp-options {
-  min-width: 0;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px 18px;
-  margin: 0;
-  padding: 10px 12px;
-  border: 1px solid var(--color-border-subtle);
-  border-radius: 8px;
+.draft-signing-modal .panel {
   background: var(--color-surface-subtle);
 }
 
-.draft-stamp-options legend {
-  padding: 0 5px;
-  color: var(--color-heading);
-  font-size: 13px;
-  font-weight: 750;
+.signing-personal-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: end;
 }
 
-.draft-stamp-options small {
-  margin-left: auto;
+.signing-phone-row,
+.account-phone-editor {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: end;
 }
 
-.draft-own-signature-card {
+.account-phone-editor {
+  max-width: 380px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--color-divider);
+}
+
+.signing-own-signature {
+  min-width: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.signing-own-signature__header {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 10px 12px;
-  border: 1px solid var(--color-border-subtle);
-  border-radius: 8px;
-  background: var(--color-surface-subtle);
+  gap: 8px;
 }
 
-.draft-own-signature-card__info {
+.signing-own-signature__label {
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.signing-own-signature__body {
   display: flex;
   align-items: center;
-  gap: 12px;
-  min-width: 0;
-  flex: 1 1 280px;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: var(--trada-control-height, 32px);
 }
 
-.draft-own-signature-card__thumb {
-  width: 72px;
-  height: 40px;
+.signing-own-signature__thumb {
+  width: 84px;
+  height: var(--trada-control-height, 32px);
   flex: 0 0 auto;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 4px;
-  border-radius: 6px;
-  border: 1px dashed var(--color-border-subtle);
-  background: var(--color-surface-elevated, #ffffff);
+  padding: 2px 6px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-sm, 6px);
+  background: var(--color-surface);
   color: var(--color-text-muted);
   overflow: hidden;
 }
 
-.draft-own-signature-card__thumb img {
+.signing-own-signature__thumb img {
   max-width: 100%;
   max-height: 100%;
   object-fit: contain;
 }
 
-.draft-own-signature-card__text {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.draft-own-signature-card__text strong {
-  font-size: 13px;
-  color: var(--color-heading);
-}
-
-.draft-own-signature-card__text span {
-  font-size: 12px;
-}
-
-.draft-own-signature-card__upload {
+.signing-own-signature__upload {
   position: relative;
   width: auto;
   gap: 0;
 }
 
-.draft-own-signature-card__upload > span:first-child {
+.signing-own-signature__upload > span:first-child {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -370,12 +354,31 @@
   clip-path: inset(50%);
 }
 
-.draft-own-signature-card__upload .file-input-control {
+.signing-own-signature__upload .file-input-control {
   min-height: var(--trada-control-height, 32px);
   justify-content: center;
   padding: 0 12px;
   border-style: solid;
   border-radius: var(--radius-sm, 6px);
+}
+
+.signing-stamp-toggles {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 24px;
+}
+
+.signing-layer-module {
+  display: grid;
+  gap: 12px;
+}
+
+.signing-composer {
+  display: grid;
+  grid-template-columns: minmax(118px, 0.65fr) minmax(210px, 1fr) minmax(210px, 1fr);
+  gap: 10px;
+  align-items: end;
 }
 
 .signing-add-group {
@@ -388,21 +391,18 @@
 
 .signing-workspace {
   display: grid;
-  grid-template-columns: minmax(260px, 0.62fr) minmax(0, 1fr);
+  grid-template-columns: minmax(220px, 0.62fr) minmax(0, 1fr);
   gap: 12px;
   align-items: start;
+  padding-top: 12px;
+  border-top: 1px solid var(--color-divider);
 }
 
 .signing-layer-panel,
 .signing-adjustment-panel {
   min-width: 0;
-  min-inline-size: 0;
   display: grid;
   gap: 8px;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
 }
 
 .signing-adjustment-panel {
@@ -410,24 +410,21 @@
   border-left: 1px solid var(--color-divider);
 }
 
-.signing-layer-panel legend,
-.signing-adjustment-panel legend {
-  width: 100%;
+.signing-subpanel-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 0;
   color: var(--color-heading);
 }
 
-.signing-layer-panel legend strong,
-.signing-adjustment-panel legend strong {
+.signing-subpanel-heading h3 {
+  margin: 0;
   font-size: 13px;
+  font-weight: 700;
 }
 
-.signing-layer-panel legend span,
-.signing-adjustment-panel legend span {
+.signing-subpanel-heading span {
   overflow: hidden;
   color: var(--color-text-muted);
   font-size: 12px;

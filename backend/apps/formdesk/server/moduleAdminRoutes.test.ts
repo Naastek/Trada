@@ -100,8 +100,34 @@ describe('FormDesk internal platform admin routes', () => {
       username: 'junyu',
       displayName: '管理员',
     })
-    expect(response.body.profile).not.toHaveProperty('phone')
+    expect(typeof response.body.profile.phone).toBe('string')
     expect(response.body.profile).not.toHaveProperty('signatureImage')
+  })
+
+  it('allows PassAuth to update FormDesk operator phone via internal admin route', async () => {
+    linkAuthUser('junyu', 'auth-user-junyu')
+    const app = await createTestApp(repository, { internalPlatformToken: 'internal-secret' })
+
+    const updated = await request(app)
+      .put('/internal/platform/users/auth-user-junyu/phone')
+      .set('X-Trada-Internal-Token', 'internal-secret')
+      .send({
+        phone: '13912345678',
+        actorAuthUserId: 'auth-admin',
+        actorUsername: 'admin',
+        actorDisplayName: '平台管理员',
+        targetIsPlatformAdmin: true,
+      })
+      .expect(200)
+
+    expect(updated.body.profile.phone).toBe('13912345678')
+
+    const profile = await request(app)
+      .get('/internal/platform/users/auth-user-junyu/profile')
+      .set('X-Trada-Internal-Token', 'internal-secret')
+      .expect(200)
+
+    expect(profile.body.profile.phone).toBe('13912345678')
   })
 
   it('exposes token-protected health for PassAuth connection diagnostics', async () => {
@@ -152,7 +178,7 @@ describe('FormDesk internal platform admin routes', () => {
       displayName: 'Johnson',
       customerIds: [],
     })
-    expect(response.body.profile).not.toHaveProperty('phone')
+    expect(response.body.profile).toHaveProperty('phone', '')
     expect(response.body.profile).not.toHaveProperty('signatureImage')
   })
 

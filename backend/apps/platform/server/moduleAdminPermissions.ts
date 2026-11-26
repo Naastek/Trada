@@ -178,6 +178,7 @@ function formDeskProfileValue(value: unknown): FormDeskPermissionProfile | null 
     id: stringValue(value.id),
     username: stringValue(value.username),
     displayName: stringValue(value.displayName),
+    ...(typeof value.phone === 'string' ? { phone: value.phone } : {}),
     ...(role ? { role: role as FormDeskRole } : {}),
     customerIds: stringArrayValue(value.customerIds),
     updatedAt: value.updatedAt,

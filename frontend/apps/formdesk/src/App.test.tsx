@@ -247,7 +247,7 @@ describe('App', () => {
       expect(workspaceSource).toMatch(new RegExp(`import\\s*\\{[^}]*\\b${component}\\b[^}]*\\}\\s*from\\s*['"]@trada/ui/states['"]`))
     }
     expect(appSource).toContain('<LoadingState message="正在准备制单台。" />')
-    expect(workspaceSource).toContain('<EmptyState className="muted signing-empty-state" title={null} message="暂无签章图层。" />')
+    expect(workspaceSource).toContain('<EmptyState className="muted signing-empty-state" title={null} message="暂无图层" />')
     expect(workspaceSource).toContain('<EmptyState className="muted account-signature-empty" title={null} message="未配置签名图片。" />')
   })
 

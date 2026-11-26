@@ -97,6 +97,14 @@ export interface FormDeskRoleUpdateInput {
   targetIsPlatformAdmin: boolean
 }
 
+export interface FormDeskPhoneUpdateInput {
+  phone: string
+  actorAuthUserId: string
+  actorUsername?: string
+  actorDisplayName?: string
+  targetIsPlatformAdmin: boolean
+}
+
 export interface PagePermissionOverrideUpdateInput {
   allowKeys: string[]
   denyKeys: string[]
@@ -159,6 +167,10 @@ export interface ModuleAdminClient {
     authUserId: string,
     input: PagePermissionOverrideUpdateInput,
   ): Promise<{ pagePermissions: ModulePagePermissionState<FormDeskRole> }>
+  setFormDeskPhone?(
+    authUserId: string,
+    input: FormDeskPhoneUpdateInput,
+  ): Promise<FormDeskPermissionProfile>
   getStokaProfile?(authUserId: string): Promise<StokaPermissionProfile | null>
   provisionStokaProfile?(
     authUserId: string,

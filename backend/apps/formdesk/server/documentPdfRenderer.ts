@@ -182,7 +182,7 @@ function buildPickupHtml(resolved: ResolvedDocumentDraft): string {
               }
             </div>
             <div class="pickup-sheet__signature-cell pickup-sheet__signature-cell--phone">
-              <span class="pickup-sheet__signature-label">联系电话</span>
+              <span class="pickup-sheet__signature-label">负责人联系电话</span>
               ${renderValue(draft.operatorPhone)}
             </div>
           </div>

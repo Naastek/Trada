@@ -12,7 +12,7 @@ import {
 import { listCoreFormDeskSigningPresets } from './coreSigningAssets.js'
 import { createAuthBridgeToken } from './authBridge.js'
 import { createBootstrapEtag } from './bootstrapCache.js'
-import { buildBootstrap,effectiveUser,isPlainObject,requirePermissions,requireUser,type AuthenticatedRequest } from './formdeskFields.js'
+import { buildBootstrap, effectiveUser, isPlainObject, permissionOptions, requireMutableEffectiveUser, requirePermissions, requireUser, withModulePermissions, type AuthenticatedRequest } from './formdeskFields.js'
 import { HttpError } from './httpError.js'
 import type { Repository } from './repository.js'
 
@@ -190,6 +190,46 @@ export function registerFormdeskAccountRoutes(app: express.Express, ctx: {
 
     authRequest.currentUser = updatedUser
     response.json(buildBootstrap(repository, authRequest))
+  })
+
+  app.put('/api/account/phone', (request, response) => {
+    const authRequest = request as AuthenticatedRequest
+    const user = requireMutableEffectiveUser(authRequest)
+
+    const payload = isPlainObject(request.body) ? request.body : {}
+    if (typeof payload.phone !== 'string') {
+      throw new HttpError(400, '负责人联系电话无效')
+    }
+
+    const phone = payload.phone.trim()
+    if (phone.length > 40) {
+      throw new HttpError(400, '负责人联系电话不能超过 40 个字符')
+    }
+
+    const localUser = repository.getUserByUsername(user.username)
+    if (!localUser) {
+      throw new HttpError(404, 'FormDesk 本地账号不存在')
+    }
+
+    const updatedUser = repository.updateUser(localUser.id, {
+      username: localUser.username,
+      role: localUser.role,
+      name: localUser.name,
+      phone,
+      signatureImage: localUser.signatureImage,
+      customerIds: localUser.customerIds ?? [],
+    })
+
+    authRequest.currentUser = updatedUser
+    const currentUserWithPermissions = withModulePermissions(repository, updatedUser, permissionOptions(authRequest))
+    response.json({
+      phone: updatedUser.phone,
+      currentUser: currentUserWithPermissions,
+      documentDefaults: {
+        operatorName: updatedUser.name,
+        operatorPhone: updatedUser.phone,
+      },
+    })
   })
 
 }

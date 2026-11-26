@@ -96,6 +96,7 @@ export interface FormDeskPermissionProfile {
   id: string
   username: string
   displayName: string
+  phone?: string
   role?: FormDeskRole
   customerIds: string[]
   updatedAt: string
@@ -516,6 +517,16 @@ export async function createPermissionDebugLaunch(accountId: string, moduleKey: 
   return requestJson<{ debug: PermissionDebugLaunch }>(
     `/api/passauth/accounts/${accountId}/permission-debug/${moduleKey}`,
     { method: 'POST' },
+  )
+}
+
+export async function setFormDeskPhone(accountId: string, phone: string) {
+  return requestJson<{ profile: FormDeskPermissionProfile }>(
+    `/api/passauth/accounts/${accountId}/business-permissions/formdesk/phone`,
+    {
+      method: 'PUT',
+      body: JSON.stringify({ phone }),
+    },
   )
 }
 

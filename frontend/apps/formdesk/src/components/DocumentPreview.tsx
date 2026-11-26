@@ -367,7 +367,7 @@ function PickupSheet({
                 : renderStaticValue(draft.operatorName.trim(), 'pickup-sheet__signature-value')}
             </div>
             <div className="pickup-sheet__signature-cell pickup-sheet__signature-cell--phone">
-              <span className="pickup-sheet__signature-label">联系电话</span>
+              <span className="pickup-sheet__signature-label">负责人联系电话</span>
               {renderStaticValue(draft.operatorPhone.trim(), 'pickup-sheet__signature-value')}
             </div>
           </div>

@@ -158,6 +158,35 @@ export function registerAccountPermissionRoutes(app: express.Express, ctx: AppCo
     access: resolveModuleAccessStatus,
   })
 
+  app.put('/api/passauth/accounts/:id/business-permissions/formdesk/phone', async (request, response) => {
+    const requestActor = requirePlatformAdmin(request as AuthenticatedRequest)
+    const payload = isPlainObject(request.body) ? request.body : {}
+    if (typeof payload.phone !== 'string') {
+      throw new HttpError(400, '负责人联系电话必须是字符串')
+    }
+    const phone = payload.phone.trim()
+    if (phone.length > 40) {
+      throw new HttpError(400, '负责人联系电话不能超过 40 个字符')
+    }
+    const profile = await serializeExistingAdminAccountMutation(requestActor.id, request.params.id, async (account, actor) => {
+      if (!moduleAdminClient?.setFormDeskPhone) {
+        throw new HttpError(503, 'FormDesk 负责人联系电话接口未配置')
+      }
+      if (!account.isPlatformAdmin && !repository.getModuleGrant(account.id, 'formdesk').enabled) {
+        throw new HttpError(409, '该账号尚未开通 FormDesk')
+      }
+      if (moduleAdminClient.provisionFormDeskProfile) {
+        await provisionModuleProfileForRead(repository, moduleAdminClient, 'formdesk', account.id, actor)
+      }
+      return moduleAdminClient.setFormDeskPhone(account.id, {
+        phone,
+        ...moduleMutationActorInput(actor, account),
+      })
+    })
+
+    response.json({ profile })
+  })
+
   app.put('/api/passauth/accounts/:id/business-permissions/formdesk/customer-permissions', async (request, response) => {
     const requestActor = requirePlatformAdmin(request as AuthenticatedRequest)
     const payload = isPlainObject(request.body) ? request.body : {}
