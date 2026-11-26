@@ -191,3 +191,108 @@ test('runtime App multiline editors use the shared native textarea viewport', as
   }
   assert.deepEqual(violations, [], `Use TextAreaField or TextAreaControl for editable native textareas:${formatList(violations)}`)
 })
+
+test('shared horizontal rails enforce constant single-row rail height and center alignment', async () => {
+  const tokens = await readFile(new URL('../src/styles/tokens.css', import.meta.url), 'utf8')
+  const components = await readCssBundle(componentsCssUrl)
+  const inputs = await readFile(new URL('../src/styles/inputs.css', import.meta.url), 'utf8')
+  const workspaceTabs = await readFile(new URL('../src/styles/workspaceTabs.css', import.meta.url), 'utf8')
+
+  assert.equal(declaration(tokens, ':root', '--trada-rail-height'), 'var(--trada-control-height)')
+
+  assert.equal(declaration(components, '.workspace-header', 'align-items'), 'center')
+  assert.ok(declaration(components, '.workspace-header', 'min-height')?.includes('--trada-rail-height'))
+  assert.equal(declaration(components, '.workspace-header__actions', 'padding-top'), null)
+
+  for (const selector of ['.page-actions', '.trada-section__header', '.trada-section__actions', '.panel-heading', '.panel-tools']) {
+    assert.equal(declaration(components, selector, 'align-items'), 'center', `${selector} must align items on the horizontal center rail`)
+    assert.ok(declaration(components, selector, 'min-height')?.includes('--trada-rail-height'), `${selector} must anchor min-height to --trada-rail-height`)
+  }
+
+  for (const selector of ['.trada-table-toolbar', '.trada-table-toolbar__controls', '.trada-table-toolbar__result']) {
+    assert.equal(declaration(inputs, selector, 'align-items'), 'center', `${selector} must align items on the horizontal center rail`)
+    assert.ok(declaration(inputs, selector, 'min-height')?.includes('--trada-rail-height'), `${selector} must anchor min-height to --trada-rail-height`)
+  }
+
+  assert.equal(declaration(workspaceTabs, '.trada-workspace-tabs__bar', 'align-items'), 'center')
+  assert.ok(declaration(workspaceTabs, '.trada-workspace-tabs__bar', 'min-height')?.includes('--trada-rail-height'))
+  assert.equal(declaration(workspaceTabs, '.trada-workspace-tabs__actions', 'align-items'), 'center')
+  assert.ok(declaration(workspaceTabs, '.trada-workspace-tabs__actions', 'min-height')?.includes('--trada-rail-height'))
+})
+
+test('single-row toolbars and action rails forbid double-layer labeled form fields', async () => {
+  const files = await collectAppSrcFiles((name) => /\.(tsx|jsx)$/.test(name) && !/\.(test|spec)\./.test(name))
+  const doubleLayerFields = new Set(['Field', 'SelectField', 'ChoiceSelectField', 'DisplayField', 'TextAreaField', 'CheckboxField', 'SwitchField'])
+  const railComponents = new Set(['TableToolbar', 'PageActions'])
+  const railSlotOwners = new Set(['Page', 'Panel', 'CollapsiblePanel', 'Section', 'WorkspaceTabsPage', 'TableToolbar'])
+  const railSlotProps = new Set(['action', 'actions'])
+  const railClassPattern = /\b(panel-tools|trada-table-toolbar|trada-workspace-tabs__actions|workspace-header__actions|page-actions|folio-signing-toolbar|pdf-export-settings__toolbar)\b/
+  const violations = []
+
+  for (const fileUrl of files) {
+    const source = await readFile(fileUrl, 'utf8')
+    const path = repoPath(fileUrl)
+    const file = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
+
+    const visit = (node, railContext) => {
+      let nextContext = railContext
+      if (ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node)) {
+        const tag = ts.isJsxElement(node) ? node.openingElement : node
+        const tagName = tag.tagName.getText(file)
+
+        if (railContext && doubleLayerFields.has(tagName)) {
+          const line = file.getLineAndCharacterOfPosition(tag.getStart(file)).line + 1
+          violations.push(`${path}:${line} <${tagName}> inside ${railContext}`)
+        }
+
+        if (railComponents.has(tagName)) nextContext = `<${tagName}>`
+
+        for (const prop of tag.attributes.properties) {
+          if (!ts.isJsxAttribute(prop)) continue
+          const propName = prop.name.getText(file)
+          if (propName === 'role' && strings(prop.initializer).includes('toolbar')) {
+            nextContext = 'role="toolbar"'
+          }
+          if (propName === 'className' && strings(prop.initializer).some((value) => railClassPattern.test(value))) {
+            nextContext = `className(${strings(prop.initializer).find((value) => railClassPattern.test(value))})`
+          }
+          if (railSlotOwners.has(tagName) && railSlotProps.has(propName) && prop.initializer) {
+            visit(prop.initializer, `<${tagName} ${propName}=...>`)
+          }
+        }
+      }
+
+      ts.forEachChild(node, (child) => {
+        if (ts.isJsxAttribute(child) && railSlotProps.has(child.name.getText(file))) return
+        visit(child, nextContext)
+      })
+    }
+
+    visit(file, null)
+  }
+
+  assert.deepEqual(
+    violations,
+    [],
+    `Single-row horizontal rails (TableToolbar, PageActions, Page/Panel/Section/WorkspaceTabsPage actions, role="toolbar") must only use single-layer controls (Button, SearchField, ChoiceSelectControl, SegmentedControl) instead of double-layer labeled form fields:${formatList(violations)}`,
+  )
+})
+
+test('search inputs across apps and integrations use shared SearchField', async () => {
+  const files = await collectAppSrcFiles((name) => /\.(tsx|jsx)$/.test(name) && !/\.(test|spec)\./.test(name))
+  const violations = []
+  for (const fileUrl of files) {
+    const source = await readFile(fileUrl, 'utf8')
+    const path = repoPath(fileUrl)
+    walk(source, path, (node, file) => {
+      if (opening(node, 'input') && strings(attr(node, 'type')?.initializer).includes('search')) {
+        violations.push(`${path}:${file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1}`)
+      }
+    })
+  }
+  assert.deepEqual(
+    violations,
+    [],
+    `Use @trada/ui/form SearchField instead of hand-written <input type="search">:${formatList(violations)}`,
+  )
+})

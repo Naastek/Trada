@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { getTradaApp } from '@trada/shared/appManifest'
 import { MODULE_KEYS, type ModuleKey } from '@trada/shared/moduleAccess'
 import { Checkbox } from '@trada/ui/checkbox'
-import { SelectField } from '@trada/ui/form'
+import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import { Page } from '@trada/ui/surfaces'
 import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
 import { TableToolbar } from '@trada/ui/table'
@@ -277,14 +277,17 @@ export function PermissionDebug({ currentAccount }: PermissionDebugProps) {
     >
 
       <TableToolbar className="permission-debug-picker" label="权限检查筛选">
-        <SelectField
+        <ChoiceSelectControl
           ariaLabel="选择检查账号"
           disabled={isLoadingAccounts || accounts.length === 0}
           label="选择检查账号"
           options={accounts.map((account) => ({ value: account.id, label: `${accountDisplayName(account)}（${account.username}）` }))}
+          selectedValues={selectedAccountId ? [selectedAccountId] : []}
+          showEmptyOption={false}
           sortOptions={false}
-          value={selectedAccountId}
-          onChange={setSelectedAccountId}
+          onSelectedValuesChange={(values) => {
+            if (values[0]) setSelectedAccountId(values[0])
+          }}
         />
       </TableToolbar>
 

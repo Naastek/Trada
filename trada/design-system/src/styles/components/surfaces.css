@@ -16,8 +16,9 @@
 
 .trada-section__header {
   min-width: 0;
+  min-height: var(--trada-rail-height, 32px);
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: var(--panel-gap);
 }
@@ -46,6 +47,7 @@
 }
 
 .trada-section__actions {
+  min-height: var(--trada-rail-height, 32px);
   display: inline-flex;
   align-items: center;
   justify-content: flex-end;
@@ -59,6 +61,7 @@
 
 .panel-heading {
   min-width: 0;
+  min-height: var(--trada-rail-height, 32px);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -70,6 +73,7 @@
 .panel-tools {
   min-width: 0;
   max-width: 100%;
+  min-height: var(--trada-rail-height, 32px);
   display: inline-flex;
   align-items: center;
   justify-content: flex-end;

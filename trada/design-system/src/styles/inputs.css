@@ -728,9 +728,9 @@
   }
 }
 
-.trada-table-toolbar { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 10px 16px; margin-bottom: 12px; }
-.trada-table-toolbar__controls { display: flex; flex: 1 1 280px; flex-wrap: wrap; align-items: end; gap: 8px; min-width: 0; }
-.trada-table-toolbar__result { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; color: var(--color-text-secondary); font-size: 12px; }
+.trada-table-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; min-height: var(--trada-rail-height, 32px); margin-bottom: 12px; }
+.trada-table-toolbar__controls { display: flex; flex: 1 1 280px; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; min-height: var(--trada-rail-height, 32px); }
+.trada-table-toolbar__result { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-height: var(--trada-rail-height, 32px); color: var(--color-text-secondary); font-size: 12px; }
 .trada-table-toolbar__controls > .trada-search-field { flex: 1 1 180px; }
 
 .trada-evidence-marker { padding: 0; border: 0; border-radius: 2px; background: transparent; color: inherit; font: inherit; text-align: inherit; cursor: pointer; }

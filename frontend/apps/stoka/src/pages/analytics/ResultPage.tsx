@@ -698,13 +698,6 @@ export function ResultPage({
             hint={urgent ? `${urgent.customerName} / ${urgent.productName} ${displayDate(urgent.demandDate)} 前入仓` : undefined}
             actions={(
               <PageActions>
-                <Field
-                  label="排产提前期试算（天）"
-                  type="number"
-                  value={productionLeadDays}
-                  onChange={updateProductionLeadDays}
-                />
-                <span className="muted">仅用于本页倒推排产日期，不创建生产或船期安排</span>
                 <Button
                   disabled={!hasShortageControls}
                   onClick={() => {
@@ -720,6 +713,15 @@ export function ResultPage({
               </PageActions>
             )}
           >
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', gap: 10, marginBottom: 10 }}>
+              <Field
+                label="排产提前期试算（天）"
+                type="number"
+                value={productionLeadDays}
+                onChange={updateProductionLeadDays}
+              />
+              <span className="muted" style={{ paddingBottom: 7 }}>仅用于本页倒推排产日期，不创建生产或船期安排</span>
+            </div>
             <DataTable
               ariaLabel="补货优先级"
               rows={sortedRows as unknown as Record<string, unknown>[]}

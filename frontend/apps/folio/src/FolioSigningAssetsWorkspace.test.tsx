@@ -122,5 +122,11 @@ describe('FolioSigningAssetsWorkspace', () => {
     await userEvent.click(screen.getByRole('tab', { name: /全员签名/ }))
     expect(await screen.findByText('张三签名')).toBeInTheDocument()
     expect(screen.getByText('归属：张三')).toBeInTheDocument()
+
+    // Toolbar uses single-layer ChoiceSelectControl + shared SearchField on one rail (no double-layer .field)
+    const toolbar = screen.getByRole('toolbar', { name: '签章筛选与切换' })
+    expect(toolbar.querySelector('.field')).toBeNull()
+    expect(toolbar.querySelector('.trada-search-field')).not.toBeNull()
+    expect(screen.getByRole('combobox', { name: '按成员筛选签名' })).toBeInTheDocument()
   })
 })

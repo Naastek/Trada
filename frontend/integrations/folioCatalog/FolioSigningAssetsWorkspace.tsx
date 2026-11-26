@@ -1,8 +1,10 @@
 import './signingAssets.css'
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { FolderPlus, Pencil, RefreshCw, Signature, Stamp, Trash2, Upload } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { FolderPlus, Pencil, RefreshCw, Signature, Stamp, Trash2 } from 'lucide-react'
+import { Checkbox } from '@trada/ui/checkbox'
+import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import { Button } from '@trada/ui/controls'
-import { Field, SelectField } from '@trada/ui/form'
+import { Field, FileInput, SearchField, SelectField } from '@trada/ui/form'
 import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
 import { Modal, ModalActions, Page, Panel, useConfirmDialog } from '@trada/ui/surfaces'
 import { createToastDispatcher } from '@trada/ui/toast'
@@ -107,10 +109,8 @@ export function FolioSigningAssetsWorkspace({
   const [draftSides, setDraftSides] = useState<SigningDocumentSide[]>(['pickup', 'delivery'])
   const [draftIsDefault, setDraftIsDefault] = useState(false)
   const [draftImageData, setDraftImageData] = useState('')
+  const [draftFile, setDraftFile] = useState<File | null>(null)
   const [modalError, setModalError] = useState('')
-
-  const replaceInputRef = useRef<HTMLInputElement | null>(null)
-  const replacingAssetRef = useRef<FolioSigningAsset | null>(null)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -284,6 +284,7 @@ export function FolioSigningAssetsWorkspace({
     setDraftSides(['pickup', 'delivery'])
     setDraftIsDefault(false)
     setDraftImageData('')
+    setDraftFile(null)
     setModalError('')
     setAssetModalOpen(true)
   }
@@ -299,18 +300,24 @@ export function FolioSigningAssetsWorkspace({
     setDraftSides(asset.documentSides.length > 0 ? asset.documentSides : ['pickup', 'delivery'])
     setDraftIsDefault(asset.isDefault)
     setDraftImageData('')
+    setDraftFile(null)
     setModalError('')
     setAssetModalOpen(true)
   }
 
-  async function handleFileSelect(file: File | undefined) {
-    if (!file) return
+  async function handleFileSelect(file: File | null | undefined) {
+    if (!file) {
+      setDraftFile(null)
+      setDraftImageData('')
+      return
+    }
     if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
       setModalError('仅支持 PNG、JPG、WEBP 图片。')
       return
     }
     try {
       const dataUrl = await readFileAsDataUrl(file)
+      setDraftFile(file)
       setDraftImageData(dataUrl)
       if (!draftName.trim()) {
         setDraftName(file.name.replace(/\.[^.]+$/, ''))
@@ -379,15 +386,8 @@ export function FolioSigningAssetsWorkspace({
     }
   }
 
-  function triggerReplaceImage(asset: FolioSigningAsset) {
-    replacingAssetRef.current = asset
-    replaceInputRef.current?.click()
-  }
-
-  async function handleReplaceFileChange(file: File | undefined) {
-    const target = replacingAssetRef.current
-    replacingAssetRef.current = null
-    if (!file || !target) return
+  async function handleReplaceAssetFile(target: FolioSigningAsset, file: File | null | undefined) {
+    if (!file) return
     setSaving(true)
     try {
       const imageData = await readFileAsDataUrl(file)
@@ -399,7 +399,6 @@ export function FolioSigningAssetsWorkspace({
       notify(cause instanceof Error ? cause.message : '图片替换失败', 'error')
     } finally {
       setSaving(false)
-      if (replaceInputRef.current) replaceInputRef.current.value = ''
     }
   }
 
@@ -492,15 +491,7 @@ export function FolioSigningAssetsWorkspace({
       }
     >
       <div className="folio-signing-workspace">
-        <input
-          ref={replaceInputRef}
-          accept="image/png,image/jpeg,image/webp"
-          hidden
-          type="file"
-          onChange={(event) => void handleReplaceFileChange(event.target.files?.[0])}
-        />
-
-        <div className="folio-signing-toolbar">
+        <div className="folio-signing-toolbar" role="toolbar" aria-label="签章筛选与切换">
           <div className="folio-signing-tabs" role="tablist" aria-label="签章分类">
             <button
               aria-selected={activeTab === 'stamp'}
@@ -524,25 +515,28 @@ export function FolioSigningAssetsWorkspace({
             </button>
           </div>
 
-          <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+          <div className="folio-signing-toolbar__controls">
             {activeTab === 'signature' && actor?.isPlatformAdmin ? (
-              <SelectField
+              <ChoiceSelectControl
                 ariaLabel="按成员筛选签名"
                 label="成员"
                 options={ownerFilterOptions}
+                rootClassName="folio-signing-owner-filter"
+                selectedValues={[selectedOwnerId]}
                 showEmptyOption={false}
                 sortOptions={false}
-                value={selectedOwnerId}
-                onChange={setSelectedOwnerId}
+                onSelectedValuesChange={(values) => {
+                  if (values[0]) setSelectedOwnerId(values[0])
+                }}
               />
             ) : null}
-            <input
-              aria-label="搜索印章或签名"
-              className="folio-signing-search"
+            <SearchField
+              ariaLabel="搜索印章或签名"
+              clearable
               placeholder={activeTab === 'stamp' ? '搜索印章名称、文件夹或主体…' : '搜索签名名称或成员…'}
-              type="search"
+              size="compact"
               value={query}
-              onChange={(event) => setQuery(event.target.value)}
+              onValueChange={setQuery}
             />
           </div>
         </div>
@@ -633,9 +627,15 @@ export function FolioSigningAssetsWorkspace({
                             <Button disabled={saving} icon={<Pencil size={12} />} onClick={() => openEditAssetModal(asset)}>
                               编辑
                             </Button>
-                            <Button disabled={saving} icon={<Upload size={12} />} onClick={() => triggerReplaceImage(asset)}>
-                              换图
-                            </Button>
+                            <FileInput
+                              accept="image/png,image/jpeg,image/webp"
+                              buttonLabel="换图"
+                              className="folio-signing-replace-file-input"
+                              disabled={saving}
+                              label={`替换 ${asset.name} 图片`}
+                              placeholder=""
+                              onFileSelect={(file) => void handleReplaceAssetFile(asset, file)}
+                            />
                             <Button
                               disabled={saving}
                               icon={<Trash2 size={12} />}
@@ -691,9 +691,15 @@ export function FolioSigningAssetsWorkspace({
                           <Button disabled={saving} icon={<Pencil size={12} />} onClick={() => openEditAssetModal(asset)}>
                             编辑
                           </Button>
-                          <Button disabled={saving} icon={<Upload size={12} />} onClick={() => triggerReplaceImage(asset)}>
-                            换图
-                          </Button>
+                          <FileInput
+                            accept="image/png,image/jpeg,image/webp"
+                            buttonLabel="换图"
+                            className="folio-signing-replace-file-input"
+                            disabled={saving}
+                            label={`替换 ${asset.name} 图片`}
+                            placeholder=""
+                            onFileSelect={(file) => void handleReplaceAssetFile(asset, file)}
+                          />
                           <Button
                             disabled={saving}
                             icon={<Trash2 size={12} />}
@@ -764,11 +770,15 @@ export function FolioSigningAssetsWorkspace({
 
           {!editingAsset ? (
             <div>
-              <label style={{ display: 'block', fontSize: 13, marginBottom: 6 }}>签章图片（PNG / JPG / WEBP）</label>
-              <input
+              <FileInput
                 accept="image/png,image/jpeg,image/webp"
-                type="file"
-                onChange={(event) => void handleFileSelect(event.target.files?.[0])}
+                disabled={saving}
+                file={draftFile}
+                formats={['PNG', 'JPG', 'WEBP']}
+                instruction="选择、拖拽或粘贴签章图片"
+                label="签章图片"
+                placeholder="尚未选择图片"
+                onFileSelect={(file) => void handleFileSelect(file)}
               />
               {draftImageData ? (
                 <div className="folio-signing-upload-preview" style={{ marginTop: 10 }}>
@@ -822,30 +832,30 @@ export function FolioSigningAssetsWorkspace({
 
           <div className="folio-signing-sides">
             <span>制单适用单据：</span>
-            <label>
-              <input
-                checked={draftSides.includes('pickup')}
-                type="checkbox"
-                onChange={() => toggleDocumentSide('pickup')}
-              />
-              <span>提货单</span>
-            </label>
-            <label>
-              <input
-                checked={draftSides.includes('delivery')}
-                type="checkbox"
-                onChange={() => toggleDocumentSide('delivery')}
-              />
-              <span>送货单</span>
-            </label>
-            <label>
-              <input
-                checked={draftIsDefault}
-                type="checkbox"
-                onChange={(event) => setDraftIsDefault(event.target.checked)}
-              />
-              <span>设为默认</span>
-            </label>
+            <Checkbox
+              ariaLabel="适用提货单"
+              checked={draftSides.includes('pickup')}
+              size="compact"
+              onCheckedChange={() => toggleDocumentSide('pickup')}
+            >
+              提货单
+            </Checkbox>
+            <Checkbox
+              ariaLabel="适用送货单"
+              checked={draftSides.includes('delivery')}
+              size="compact"
+              onCheckedChange={() => toggleDocumentSide('delivery')}
+            >
+              送货单
+            </Checkbox>
+            <Checkbox
+              ariaLabel="设为默认签章"
+              checked={draftIsDefault}
+              size="compact"
+              onCheckedChange={(checked) => setDraftIsDefault(Boolean(checked))}
+            >
+              设为默认
+            </Checkbox>
           </div>
 
           {modalError ? <ErrorState message={modalError} /> : null}

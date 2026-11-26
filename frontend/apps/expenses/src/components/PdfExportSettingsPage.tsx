@@ -2,7 +2,7 @@ import { requestErrorMessage } from '../errorMessage'
 import { useCallback, useEffect, useState } from 'react'
 import { Button } from '@trada/ui/controls'
 import { Checkbox } from '@trada/ui/checkbox'
-import { SelectField } from '@trada/ui/form'
+import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import { Panel } from '@trada/ui/surfaces'
 import { ErrorState, LoadingState } from '@trada/ui/states'
 import { fetchPdfExportSettings, savePdfExportSettings, type PdfCornerSeparator, type PdfExportField, type PdfExportSettings } from '../api/client'
@@ -54,7 +54,7 @@ export function PdfExportSettingsPage({ onDirtyChange }: { onDirtyChange?: (dirt
   }
   return <div className="pdf-export-settings-page"><Panel title="PDF 信息栏设置" titleHint="统一设置发票下方信息栏中显示的内容；所选信息会按界面顺序写在每张发票下方。">
     {loading ? <LoadingState message="正在加载导出设置..." /> : loadError ? <ErrorState message={loadError} action={<Button onClick={() => void load()}>重试</Button>} /> : <>
-      <div className="pdf-export-settings__toolbar"><SelectField ariaLabel="统一分隔符" disabled={saving} fieldClassName="workbench-export-settings__separator" label="统一分隔符" options={[{ value: '/', label: '斜杠 /' }, { value: '-', label: '横杠 -' }]} sortOptions={false} value={draft.separator} onChange={(separator) => setDraft((current) => ({ ...current, separator: separator as PdfCornerSeparator }))} /></div>
+      <div className="pdf-export-settings__toolbar"><span className="pdf-export-settings__toolbar-label">统一分隔符</span><ChoiceSelectControl ariaLabel="统一分隔符" disabled={saving} label="统一分隔符" options={[{ value: '/', label: '斜杠 /' }, { value: '-', label: '横杠 -' }]} rootClassName="pdf-export-settings__separator" selectedValues={[draft.separator]} showEmptyOption={false} sortOptions={false} onSelectedValuesChange={(values) => { const separator = values[0]; if (separator) setDraft((current) => ({ ...current, separator: separator as PdfCornerSeparator })) }} /></div>
       <fieldset className="pdf-export-settings__fields"><legend>信息栏内容<span>{draft.fields.length} / {OPTIONS.length}</span></legend><div className="workbench-export-settings__checks">{OPTIONS.map((option) => { const checked = draft.fields.includes(option.value); return <Checkbox ariaLabel={`信息栏 ${option.label}`} checked={checked} disabled={saving} key={option.value} size="compact" onCheckedChange={() => toggle(option.value)}>{option.label}</Checkbox> })}</div></fieldset>
       <div className="pdf-export-settings__footer"><div>{dirty ? <span>有未保存修改</span> : null}</div><Button disabled={saving || !dirty} variant="primary" onClick={() => void save()} loading={saving}>{'保存信息栏设置'}</Button></div>
     </>}

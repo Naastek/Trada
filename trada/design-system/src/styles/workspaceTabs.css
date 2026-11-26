@@ -11,6 +11,7 @@
   align-items: center;
   gap: 12px;
   min-width: 0;
+  min-height: calc(var(--trada-rail-height, 32px) + 20px);
   padding: 8px 0;
   background: var(--color-app-bg);
   border-bottom: 1px solid var(--color-border-panel);
@@ -37,6 +38,11 @@
 .trada-workspace-tabs__actions {
   flex: 0 0 auto;
   margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  min-height: var(--trada-rail-height, 32px);
 }
 
 .trada-workspace-tabs__panel {

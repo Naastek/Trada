@@ -89,7 +89,7 @@ test('app CSS does not set content spacing on shared layout selectors', async ()
 
       for (const declaration of collectRuleSpacingDeclarations(stripCssComments(source), rule)) {
         // Folio clears the notice's own margin here so the shared panel gap applies once.
-        if (path === 'frontend/apps/folio/src/styles.css' &&
+        if ((path === 'frontend/apps/folio/src/styles.css' || path === 'frontend/integrations/folioCatalog/styles.css') &&
             rule.selector === '.trada-workspace-tabs__panel > .folio-readonly' &&
             declaration.property === 'margin-bottom') continue
         violations.push(`${path}:${declaration.line} ${rule.selector} { ${declaration.property} }`)

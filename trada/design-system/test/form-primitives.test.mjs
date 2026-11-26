@@ -499,16 +499,17 @@ test('shared single-row anchors (Button, ChoiceSelectControl, SearchField) share
   assert.match(searchCompactRule, /min-height:\s*var\(--trada-control-height, 32px\)/, 'the compact SearchField variant used in toolbars must not drift from the shared height')
 })
 
-test('.page-actions defaults to bottom alignment and no app CSS silently restores center', () => {
+test('.page-actions anchors to the single-row rail center alignment and no app CSS overrides it', () => {
   const pageActionsRule = cssRule(componentCss, '.page-actions')
-  assert.match(pageActionsRule, /align-items:\s*flex-end/, 'mixed single-row and labeled controls must bottom-align, not center-align, to stay level')
+  assert.match(pageActionsRule, /align-items:\s*center/, 'single-row rail controls in .page-actions must center-align on --trada-rail-height')
+  assert.match(pageActionsRule, /min-height:\s*var\(--trada-rail-height,\s*32px\)/)
 
   for (const { app, path, css } of appCssFiles()) {
     for (const rule of collectCssRules(css).filter(item => selectorTargetsClass(item.selector, '.page-actions'))) {
       assert.doesNotMatch(
         rule.body,
-        /align-items:\s*center/,
-        `${app} (${path}) must not override the shared .page-actions bottom alignment back to center`,
+        /align-items:\s*(?:flex-end|end|flex-start|start)/,
+        `${app} (${path}) must not override the shared .page-actions single-row center alignment`,
       )
     }
   }

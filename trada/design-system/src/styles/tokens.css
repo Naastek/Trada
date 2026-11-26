@@ -151,6 +151,9 @@
   /* Single row anchor height shared by Button, ChoiceSelectControl and SearchField so
      toolbar/filter rows line up without any app-level per-control overrides. */
   --trada-control-height: 32px;
+  /* Constant single-row rail height shared by page headers, panel headings, tab bars
+     and toolbars so inserting/removing buttons or compact filters never shifts layout height. */
+  --trada-rail-height: var(--trada-control-height);
   --trada-table-empty-state-min-height: 144px;
   --trada-table-cell-padding: 7px 10px;
   --page-padding-x: clamp(16px, 1.4vw, 20px);

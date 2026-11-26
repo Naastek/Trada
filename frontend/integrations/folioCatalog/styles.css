@@ -466,8 +466,6 @@
 }
 
 .folio-catalog-controls { margin-block-start: 8px; }
-.folio-catalog-toolbar,
-.folio-catalog-toolbar .trada-table-toolbar__controls { align-items: center; }
 .folio-catalog-toolbar { gap: 8px 12px; margin-bottom: 8px; }
 .folio-catalog-toolbar .trada-table-toolbar__result { gap: 8px; }
 .folio-catalog-search { display: contents; }
