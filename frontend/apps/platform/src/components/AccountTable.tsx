@@ -1,5 +1,4 @@
 import { ScrollArea } from '@trada/ui/scrollArea'
-import type { CSSProperties } from 'react'
 import { CopyButton, TextAction } from '@trada/ui/controls'
 import { TableActions } from '@trada/ui/layout'
 import { StatusBadge } from '@trada/ui/states'
@@ -57,10 +56,6 @@ const ACCOUNT_TABLE_COLUMNS: readonly DataTableColumnSpec[] = [
   { key: 'actions', width: 'wide-actions' },
 ]
 
-const ACCOUNT_TABLE_STYLE = {
-  '--trada-data-table-min-width': '44rem',
-} as CSSProperties
-
 export function AccountTable({
   accounts,
   currentAccountId,
@@ -77,8 +72,8 @@ export function AccountTable({
 }: AccountTableProps) {
   return (
     <ScrollArea className="trada-table-scroll-area" viewportClassName="table-wrap table-viewport" >
-      <table className="trada-data-table account-table" aria-label="账号" style={ACCOUNT_TABLE_STYLE}>
-        <DataTableColumnGroup columns={ACCOUNT_TABLE_COLUMNS} />
+      <table className="trada-data-table account-table" aria-label="账号">
+        <DataTableColumnGroup columns={ACCOUNT_TABLE_COLUMNS} stickyFirstColumn />
         <thead>
           <tr>
             <th scope="col">显示名</th>

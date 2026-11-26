@@ -13,7 +13,7 @@ import { Field, SearchField, SelectField } from "@trada/ui/form"
 import { HelpTip, Modal, ModalActions, Page, Section, useConfirmDialog } from "@trada/ui/surfaces"
 import { DynamicSummary, type DynamicSummaryItem } from "@trada/ui/dynamicSummary"
 import { EmptyState, ErrorState, LoadingState, StatusBadge, SuccessState } from "@trada/ui/states"
-import { TableEmptyState, TableSortHeader, TableToolbar, type TableSortDirection } from "@trada/ui/table"
+import { DataTableColumnGroup, TableEmptyState, TableSortHeader, TableToolbar, type DataTableColumnSpec, type TableSortDirection } from "@trada/ui/table"
 import { createAccount, generateAccountTemporaryPassword, getBusinessPermissions, getSystemConnections, listAccounts, listLoginRecords, resetAccountPassword, setAccountProfile, setAccountStatus, setModuleRoleLabel, setPlatformRoleLabel, type AccountStatus, type AccountType, type AccountWithGrants, type BusinessPermissions, type LoginRecord, type ModuleConnectionDiagnostic, type PublicAccount } from "../api"
 import { AccountTable } from "../components/AccountTable"
 import type { TemporaryPasswordRowState } from "../components/AccountTable"
@@ -684,6 +684,7 @@ export function IdManager({ currentAccount, onCurrentAccountChange, onRegisterLe
 
       <Modal
         className="create-account-dialog"
+        mobilePresentation="sheet"
         open={createAccountOpen}
         title="新增账号"
         onClose={() => setCreateAccountOpen(false)}
@@ -736,6 +737,21 @@ export function IdManager({ currentAccount, onCurrentAccountChange, onRegisterLe
     </Page>
   )
 }
+
+const LOGIN_RECORD_COLUMNS: readonly DataTableColumnSpec[] = [
+  { key: 'loggedInAt', width: 'date', minWidth: '11rem' },
+  { key: 'account', width: 'identity', minWidth: '11rem' },
+  { key: 'userAgent', width: 'wide-content', minWidth: '20rem' },
+]
+
+const MODULE_ROLE_LABEL_COLUMNS: readonly DataTableColumnSpec[] = [
+  { key: 'account', width: 'identity', minWidth: '10.5rem' },
+  ...ROLE_LABEL_PROJECTS.map((project) => ({
+    key: project.key,
+    width: 'content' as const,
+    minWidth: '10.5rem',
+  })),
+]
 
 function LoginRecordsPanel() {
   const [records, setRecords] = useState<LoginRecord[]>([])
@@ -829,7 +845,8 @@ function LoginRecordsPanel() {
       ) : null}
       {records.length > 0 ? (
         <ScrollArea className="trada-table-scroll-area" viewportClassName="table-wrap table-viewport" >
-          <table className="account-table login-records-table" aria-label="登录记录">
+          <table className="trada-data-table account-table login-records-table" aria-label="登录记录">
+            <DataTableColumnGroup columns={LOGIN_RECORD_COLUMNS} stickyFirstColumn />
             <thead>
               <tr>
                 <th>
@@ -965,7 +982,7 @@ function RoleLabelManagerDialog({
   onSave,
 }: RoleLabelManagerDialogProps) {
   return (
-    <Modal className="role-label-dialog" open title="批量编辑显示备注" onClose={onClose}>
+    <Modal className="role-label-dialog" mobilePresentation="sheet" open title="批量编辑显示备注" onClose={onClose}>
       <p className="summary-copy">显示备注不改变 App 开通状态或业务权限。实际角色仍单独显示。</p>
       <div className="role-label-dialog-header-actions">
         {changeCount > 0 ? <span className="summary-copy">{changeCount} 项未保存</span> : null}
@@ -1004,7 +1021,8 @@ function ModuleRoleLabelMatrix({
   return (
     <section className="module-role-label-panel" aria-label="显示备注">
       <ScrollArea className="trada-table-scroll-area" viewportClassName="table-wrap table-viewport" >
-        <table className="account-table module-role-label-table" aria-label="所有用户显示备注">
+        <table className="trada-data-table account-table module-role-label-table" aria-label="所有用户显示备注">
+          <DataTableColumnGroup columns={MODULE_ROLE_LABEL_COLUMNS} stickyFirstColumn />
           <thead>
             <tr>
               <th scope="col">账号</th>

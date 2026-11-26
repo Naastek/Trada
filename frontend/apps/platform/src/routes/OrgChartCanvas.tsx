@@ -102,6 +102,13 @@ export function OrgChartCanvas({
     originX: number
     originY: number
   } | null>(null)
+  const touchPointersRef = useRef<Map<number, { x: number; y: number }>>(new Map())
+  const pinchStateRef = useRef<{
+    startDistance: number
+    startScale: number
+    worldX: number
+    worldY: number
+  } | null>(null)
 
   const [viewport, setViewport] = useState<ViewportState>({ x: 24, y: 24, scale: 1 })
   const [isPanning, setIsPanning] = useState(false)
@@ -216,6 +223,27 @@ export function OrgChartCanvas({
   }
 
   function handlePointerDown(event: ReactPointerEvent<HTMLDivElement>) {
+    if (event.pointerType === 'touch') {
+      touchPointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY })
+      if (touchPointersRef.current.size === 2) {
+        panStateRef.current = null
+        setIsPanning(false)
+        const [p1, p2] = Array.from(touchPointersRef.current.values())
+        const rect = event.currentTarget.getBoundingClientRect()
+        const midX = (p1.x + p2.x) / 2 - rect.left
+        const midY = (p1.y + p2.y) / 2 - rect.top
+        const dist = Math.hypot(p2.x - p1.x, p2.y - p1.y)
+        if (dist > 0) {
+          pinchStateRef.current = {
+            startDistance: dist,
+            startScale: viewport.scale,
+            worldX: (midX - viewport.x) / viewport.scale,
+            worldY: (midY - viewport.y) / viewport.scale,
+          }
+        }
+        return
+      }
+    }
     if (event.button !== 0) return
     const target = event.target as HTMLElement | null
     if (target?.closest('[data-canvas-interactive="true"]')) return
@@ -231,6 +259,26 @@ export function OrgChartCanvas({
   }
 
   function handlePointerMove(event: ReactPointerEvent<HTMLDivElement>) {
+    if (event.pointerType === 'touch' && touchPointersRef.current.has(event.pointerId)) {
+      touchPointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY })
+      const pinch = pinchStateRef.current
+      if (pinch && touchPointersRef.current.size === 2) {
+        const [p1, p2] = Array.from(touchPointersRef.current.values())
+        const rect = event.currentTarget.getBoundingClientRect()
+        const midX = (p1.x + p2.x) / 2 - rect.left
+        const midY = (p1.y + p2.y) / 2 - rect.top
+        const dist = Math.hypot(p2.x - p1.x, p2.y - p1.y)
+        if (dist > 0) {
+          const nextScale = clampScale(pinch.startScale * (dist / pinch.startDistance))
+          setViewport({
+            scale: nextScale,
+            x: Math.round(midX - pinch.worldX * nextScale),
+            y: Math.round(midY - pinch.worldY * nextScale),
+          })
+        }
+        return
+      }
+    }
     const pan = panStateRef.current
     if (!pan || pan.pointerId !== event.pointerId) return
     setViewport((current) => ({
@@ -241,6 +289,12 @@ export function OrgChartCanvas({
   }
 
   function handlePointerUp(event: ReactPointerEvent<HTMLDivElement>) {
+    if (event.pointerType === 'touch') {
+      touchPointersRef.current.delete(event.pointerId)
+      if (touchPointersRef.current.size < 2) {
+        pinchStateRef.current = null
+      }
+    }
     const pan = panStateRef.current
     if (!pan || pan.pointerId !== event.pointerId) return
     panStateRef.current = null
@@ -297,7 +351,7 @@ export function OrgChartCanvas({
             </Button>
           ) : null}
         </div>
-        <span className="org-board-hint">拖拽空白处平移画布 · 按住 Ctrl/⌘ + 滚轮缩放</span>
+        <span className="org-board-hint">拖拽空白处平移 · Ctrl/⌘+滚轮或双指缩放</span>
       </div>
 
       <div

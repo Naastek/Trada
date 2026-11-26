@@ -54,6 +54,7 @@ export default function App() {
   const [addKind, setAddKind] = useState<Kind>('custom'), [overflow, setOverflow] = useState(false)
   const [activeIndex, setActiveIndex] = useState(sampleIndexFromLocation), [outputOpen, setOutputOpen] = useState(false)
   const [removeOpen, setRemoveOpen] = useState(false)
+  const [mobilePane, setMobilePane] = useState<'split' | 'edit' | 'preview'>('split')
   const [folioEditor, setFolioEditor] = useState<{
     recordId: string | null
     initialFields?: Record<string, unknown>
@@ -219,7 +220,10 @@ export default function App() {
           <Button onClick={() => change({...template,layout:{...template.layout,margin:10,gap:3,scale:100}})}>恢复默认留白与文字</Button>
           {template.layout.columns === undefined && <p>{`旧版固定尺寸：${(template.layout.width * template.layout.scale / 100).toFixed(1)} × ${(template.layout.height * template.layout.scale / 100).toFixed(1)} mm；修改行列后按 A4 等分。`}</p>}
       </section>
-      <div className="label-workspace">
+      <div className="label-mobile-pane-bar">
+        <SegmentedControl ariaLabel="窄屏视图切换" mode="group" options={[{ value: 'split', label: '上下同览' }, { value: 'edit', label: '仅编辑' }, { value: 'preview', label: '仅预览' }]} value={mobilePane} onChange={setMobilePane} />
+      </div>
+      <div className="label-workspace" data-mobile-pane={mobilePane}>
         <section className="label-preview" aria-label="打印预览">
           {printError && <ErrorState message={printError} />}
           <LabelPreview template={template} onOverflow={setOverflow} activeIndex={activeIndex} onSelect={setActiveIndex} />
@@ -268,7 +272,7 @@ export default function App() {
         </ScrollArea>
       </div>
     </Page>
-    <Modal title="打印 / PDF" open={outputOpen} onClose={closeOutput}>
+    <Modal mobilePresentation="sheet" title="打印 / PDF" open={outputOpen} onClose={closeOutput}>
       <Panel title="输出确认">
         <p>{`A4 ${template.layout.landscape ? '横向' : '纵向'}，${plan.columns} 列 × ${plan.rows} 行，${plan.total} 张，${plan.pages} 页`}</p>
         <p>{`四边留白 ${template.layout.margin} mm，间距 ${template.layout.gap} mm，${borderOptions.find(([value]) => value === (template.layout.border ?? 'solid'))?.[1]}${template.layout.border !== 'none' && template.layout.rounded ? '，圆角' : ''}，不打印裁切参考线`}</p>

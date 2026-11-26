@@ -1,4 +1,5 @@
 import { ScrollArea } from '@trada/ui/scrollArea'
+import { DataTableColumnGroup, type DataTableColumnSpec } from '@trada/ui/table'
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@trada/ui/controls'
 import { CheckboxField } from '@trada/ui/form'
@@ -64,6 +65,10 @@ export function AdminPreferencePanel({ resource, onSaved }: { resource: Preferen
     finally { busy.current = false; setSaving(false) }
   }
 
+  const adminPreferenceColumns: DataTableColumnSpec[] = [
+    { key: 'resource', width: 'wide-content' },
+    ...rows.map((row) => ({ key: row.user.id, width: 'content' as const })),
+  ]
   if (loading) return <LoadingState message="正在加载用户选择…" />
   return <div className="master-data-admin-preferences">
     {error ? <ErrorState message={error} action={<Button onClick={() => setRevision(value => value + 1)}>重新加载</Button>} /> : null}
@@ -75,7 +80,8 @@ export function AdminPreferencePanel({ resource, onSaved }: { resource: Preferen
         <Button disabled={saving || batchOptions.length === 0 || Boolean(error)} onClick={() => void save(selectedUsers, batchOptions.flatMap(option => option.keys), false)}>批量隐藏</Button>
       </div>
       <ScrollArea className="trada-table-scroll-area" viewportClassName="table-viewport" >
-        <table className="data-table">
+        <table className="trada-data-table data-table">
+          <DataTableColumnGroup columns={adminPreferenceColumns} stickyFirstColumn />
           <thead><tr><th>资料</th>{rows.map(row => <th key={row.user.id}><CheckboxField
             label={row.user.name || row.user.username} checked={selectedUsers.includes(row.user.id)} disabled={saving}
             onCheckedChange={checked => toggleUser(row.user.id, checked)} /></th>)}</tr></thead>

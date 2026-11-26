@@ -581,7 +581,7 @@ export function DraftWorkbench({
           </div>
         </div>
 
-        <Modal className="draft-signing-modal" open={isSigningOpen} title="签章设置" onClose={() => setIsSigningOpen(false)}>
+        <Modal className="draft-signing-modal" mobilePresentation="sheet" open={isSigningOpen} title="签章设置" onClose={() => setIsSigningOpen(false)}>
           <Stack>
             {(() => {
               const ownSignature = signaturePresets.find((preset) => preset.isDefault) ?? signaturePresets[0] ?? null

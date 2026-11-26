@@ -674,3 +674,12 @@
 .permission-result--hit {
   color: var(--color-ok);
 }
+
+@media (max-width: 767px) {
+  .modal-panel[data-mobile-presentation="sheet"].account-detail-dialog,
+  .modal-panel[data-mobile-presentation="sheet"].role-label-dialog {
+    width: 100%;
+    max-width: 100vw;
+    min-width: 0;
+  }
+}

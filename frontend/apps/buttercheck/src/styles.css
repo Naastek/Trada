@@ -44,3 +44,5 @@
 @keyframes butter-progress-fade { 0%, 35% { opacity: 1; } 100% { opacity: 0; } }
 @media (max-width: 600px) { .butter-recognition-progress { right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); } }
 @media (prefers-reduced-motion: reduce) { .butter-recognition-progress__track > span { transition: none; } .butter-recognition-progress--complete { animation: none; } }
+
+@media (max-width: 767px) { .modal-panel[data-mobile-presentation="sheet"].butter-preview-modal { width: 100%; max-width: 100vw; } .butter-original-frame { width: 100%; height: min(70dvh, 520px); } }

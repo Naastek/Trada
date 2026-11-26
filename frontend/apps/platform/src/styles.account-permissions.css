@@ -29,10 +29,6 @@
   padding: 16px;
 }
 
-.login-records-table {
-  min-width: 720px;
-}
-
 .login-records-table td:last-child {
   max-width: 460px;
   overflow-wrap: anywhere;
@@ -216,16 +212,6 @@
   justify-content: flex-end;
   gap: 10px;
   min-width: 210px;
-}
-
-.account-table.module-role-label-table {
-  min-width: 980px;
-  table-layout: fixed;
-}
-
-.account-table.module-role-label-table th:first-child,
-.account-table.module-role-label-table td:first-child {
-  width: 120px;
 }
 
 .module-role-label-table tbody th {

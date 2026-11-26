@@ -341,3 +341,11 @@
 @media (max-width: 600px) {
   .folio-record-modal__fields { grid-template-columns: minmax(0, 1fr); }
 }
+
+@media (max-width: 767px) {
+  .modal-panel[data-mobile-presentation="sheet"].draft-signing-modal {
+    width: 100%;
+    max-width: 100vw;
+    min-width: 0;
+  }
+}

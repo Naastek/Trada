@@ -585,3 +585,9 @@
     height: 440px;
   }
 }
+
+@media (max-width: 767px) {
+  .org-board-controls { flex-direction: column; align-items: stretch; }
+  .org-board-viewport { height: clamp(360px, 56dvh, 520px); }
+  .modal-panel[data-mobile-presentation="sheet"].role-template-editor-dialog { width: 100%; max-width: 100vw; min-width: 0; }
+}

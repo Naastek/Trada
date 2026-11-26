@@ -187,6 +187,7 @@ function RoleTemplateEditorModal({ open, editingTemplate, onClose, onSaved }: Ro
 
   return (
     <Modal
+      mobilePresentation="sheet"
       open={open}
       title={editingTemplate ? `编辑岗位模板 · ${editingTemplate.name}` : '新建跨软件岗位模板'}
       onClose={onClose}

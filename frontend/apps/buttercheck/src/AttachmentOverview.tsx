@@ -11,11 +11,11 @@ import { attachmentFields } from './attachmentFields'
 
 const kindLabels = { delivery: '送货单', quarantine: '检验检疫证明', coa: 'COA', customs: '报关单', seals: '铅封照片', driver: '司机信息', other: '待匹配资料' }
 const OVERVIEW_COLUMNS: readonly DataTableColumnSpec[] = [
-  { key: 'material', width: 'identity' },
-  { key: 'field', width: 'status' },
-  { key: 'value', width: 'content' },
-  { key: 'relations', width: 'content' },
-  { key: 'status', width: 'status' },
+  { key: 'material', width: 'identity', minWidth: '11rem' },
+  { key: 'field', width: 'content', minWidth: '6.5rem' },
+  { key: 'value', width: 'wide-content', minWidth: '12rem' },
+  { key: 'relations', width: 'content', minWidth: '9.5rem' },
+  { key: 'status', width: 'status', minWidth: '7rem' },
 ]
 
 function overviewStatusTone(status: string): StatusBadgeTone {
@@ -118,15 +118,15 @@ export default function AttachmentOverview({ task, busy, onOpen, onRetry, onOpen
         />
       </TableToolbar>
       <ScrollArea
-        className="butter-attachment-scroll-scroll-area"
+        className="trada-table-scroll-area butter-attachment-scroll-scroll-area"
         viewportClassName="butter-attachment-scroll table-viewport"
         viewportProps={{ role: 'region', 'aria-label': '附件字段与关联关系', tabIndex: 0 }}
       >
-        <table className="data-table butter-attachment-table" aria-label="附件与关联">
+        <table className="trada-data-table butter-attachment-table" aria-label="附件与关联">
           <DataTableColumnGroup columns={OVERVIEW_COLUMNS} />
           <thead>
             <tr>
-              <th scope="col">资料</th>
+              <th scope="col" className="trada-data-table__cell--frozen trada-data-table__cell--frozen-edge">资料</th>
               <th scope="col">提供字段</th>
               <th scope="col">原文</th>
               <th scope="col">关联资料</th>
@@ -149,7 +149,11 @@ export default function AttachmentOverview({ task, busy, onOpen, onRetry, onOpen
                 return (
                   <tr key={`${material.id}:${rowIndex}`}>
                     {rowIndex === 0 ? (
-                      <th scope="rowgroup" rowSpan={rows.length}>
+                      <th
+                        scope="rowgroup"
+                        rowSpan={rows.length}
+                        className="trada-data-table__cell--frozen trada-data-table__cell--frozen-edge"
+                      >
                         <strong>{code}</strong>
                         <TextAction disabled={busy} onClick={() => onOpen(material)}>{material.name}</TextAction>
                         {material.error ? (

@@ -261,7 +261,7 @@ export default function App() {
       : dialog?.imageUrl
     const regionToneClass = dialog?.tone && dialog.tone !== 'neutral' ? ` butter-page-preview__region--${dialog.tone}` : ''
     return <>
-      <Modal className="butter-preview-modal" title={dialog?.kind === 'preview' ? (dialog.imageLabel || '原件截图') : '原件截图'} open={dialog?.kind === 'preview'} onClose={() => setDialog(null)}>
+      <Modal className="butter-preview-modal" mobilePresentation="sheet" title={dialog?.kind === 'preview' ? (dialog.imageLabel || '原件截图') : '原件截图'} open={dialog?.kind === 'preview'} onClose={() => setDialog(null)}>
         {dialog?.kind === 'preview' ? (
           dialog.textPreview !== undefined ? (
             <ScrollArea viewportClassName="trada-pre-viewport"><pre className="butter-original-value">{dialog.textPreview}</pre></ScrollArea>
@@ -306,7 +306,7 @@ export default function App() {
           <Button disabled={busy} variant="danger" loading={busy} onClick={() => void restartCheck()}>清除并重新开始</Button>
         </ModalActions>
       </Modal>
-      <Modal title="补充核对资料" open={dialog?.kind === 'upload'} onClose={closeSupplement}>
+      <Modal mobilePresentation="sheet" title="补充核对资料" open={dialog?.kind === 'upload'} onClose={closeSupplement}>
         {renderUploadFields()}
         <ModalActions>
           <Button disabled={busy} onClick={closeSupplement}>取消</Button>
@@ -449,4 +449,4 @@ function UnlinkedCandidates({ task, batch, check, generation, evidenceReady, rea
     return <article className="butter-candidate" key={`${candidate.fileId}-${candidate.rowId}`}><strong>{kindLabel(candidate.kind)}：{material?.name || '当前资料'}</strong><div className="butter-candidate-values"><span>送货单批次：{deliveryBatch?.raw || '未识别'}</span><span>送货单生产日期：{deliveryDate?.raw || '未识别'}</span><span>候选批次：原值 {candidateBatch?.raw || '未识别'}{candidateBatch && candidateBatch.raw !== candidateBatch.value ? `；当前识别值 ${candidateBatch.value || '未识别'}` : ''}</span><span>候选生产日期：原值 {candidateDate?.raw || '未识别'}{candidateDate && candidateDate.raw !== candidateDate.value ? `；当前识别值 ${candidateDate.value || '未识别'}` : ''}</span></div>{evidence ? <EvidenceImage key={`${task.revision}:${evidenceKey}`} evidence={evidence.evidence} generation={generation} label={label} tone="warning" onReady={ready} onPreview={preview} /> : <p className="butter-check-warning">候选资料没有可用的对应截图，暂不能关联。</p>}{evidence && !screenshotReady ? <p className="butter-check-warning">候选截图加载完成后才能关联。</p> : null}<Button disabled={busy || !screenshotReady} onClick={() => associate({ ...candidate, batchId: batch.id })}>关联此资料</Button></article>
   })}</div>
 }
-function Association({ open, task, source, busy, close, submit }: { open: boolean; task: Task; source?: { fileId: string; rowId: string; kind: DocumentKind; batchId?: string }; busy: boolean; close: () => void; submit: (batchId: string, candidate: { fileId: string; rowId: string; kind: DocumentKind }) => void }) { const [batchId, setBatchId] = useState(source?.batchId ?? task.batches[0]?.id ?? ''); useEffect(() => { setBatchId(source?.batchId ?? task.batches[0]?.id ?? '') }, [source?.batchId, task.batches]); return <Modal title="确认资料关联" open={open} onClose={close}><p>人工关联不会消除原件中的号码冲突，保存后会重新计算核对结果。</p><SelectField label="关联批次" value={batchId} onChange={setBatchId} options={task.batches.map((batch) => ({ value: batch.id, label: `${batch.number} / ${batch.date}` }))} sortOptions={false} /><ModalActions><Button onClick={close}>取消</Button><Button disabled={busy || !batchId || !source} variant="primary" onClick={() => { if (source) submit(batchId, source) }} loading={busy}>确认关联</Button></ModalActions></Modal> }
+function Association({ open, task, source, busy, close, submit }: { open: boolean; task: Task; source?: { fileId: string; rowId: string; kind: DocumentKind; batchId?: string }; busy: boolean; close: () => void; submit: (batchId: string, candidate: { fileId: string; rowId: string; kind: DocumentKind }) => void }) { const [batchId, setBatchId] = useState(source?.batchId ?? task.batches[0]?.id ?? ''); useEffect(() => { setBatchId(source?.batchId ?? task.batches[0]?.id ?? '') }, [source?.batchId, task.batches]); return <Modal mobilePresentation="sheet" title="确认资料关联" open={open} onClose={close}><p>人工关联不会消除原件中的号码冲突，保存后会重新计算核对结果。</p><SelectField label="关联批次" value={batchId} onChange={setBatchId} options={task.batches.map((batch) => ({ value: batch.id, label: `${batch.number} / ${batch.date}` }))} sortOptions={false} /><ModalActions><Button onClick={close}>取消</Button><Button disabled={busy || !batchId || !source} variant="primary" onClick={() => { if (source) submit(batchId, source) }} loading={busy}>确认关联</Button></ModalActions></Modal> }

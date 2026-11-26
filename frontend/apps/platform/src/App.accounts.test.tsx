@@ -657,7 +657,7 @@ describe('PassAuth UI', () => {
         text.includes('username: operator') && text.includes('password: TempPass-123456'),
       ),
     ).toBeInTheDocument()
-    expect(screen.getByRole('table', { name: /^账号$/i })).toHaveStyle({ '--trada-data-table-min-width': '44rem' })
+    expect(screen.getByRole('table', { name: /^账号$/i })).toHaveStyle({ '--trada-data-table-auto-min-width': '60rem' })
     expect(cssDeclaration(cssBlock(appStyles, '.temporary-password-result pre'), 'white-space')).toBe('pre')
     expect(cssDeclaration(cssBlock(appStyles, '.temporary-password-result pre'), 'word-break')).toBe('normal')
     expect(cssDeclaration(cssBlock(appStyles, '.temporary-password-result pre'), 'overflow-wrap')).toBe('normal')

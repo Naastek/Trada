@@ -353,6 +353,7 @@ export function AccountDetailPanel({
   return (
     <Modal
       className="account-detail-dialog"
+      mobilePresentation="sheet"
       closeOnBackdrop={!isSavingShared && !businessPermissionSaving}
       closeOnEscape={!isSavingShared && !businessPermissionSaving && !moduleSaving}
       hideCloseButton={isSavingShared || businessPermissionSaving || moduleSaving}

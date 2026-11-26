@@ -4,7 +4,7 @@ import { SearchField } from '@trada/ui/form'
 import { Stack } from '@trada/ui/layout'
 import { ScrollArea } from '@trada/ui/scrollArea'
 import { Panel } from '@trada/ui/surfaces'
-import { TableEmptyState, TableToolbar } from '@trada/ui/table'
+import { DataTableColumnGroup, TableEmptyState, TableToolbar, type DataTableColumnSpec } from '@trada/ui/table'
 import { WorkspaceTabsPage } from '@trada/ui/workspaceTabs'
 import type { ToastTone } from '@trada/ui/toast'
 import type { BootstrapPayload, ProductRecord } from '../../../shared/types'
@@ -32,6 +32,13 @@ function writeUrlPreferenceTab(tab: PreferencesHubTab) {
   const search = params.toString()
   window.history.replaceState(null, '', `${window.location.pathname}${search ? `?${search}` : ''}${window.location.hash}`)
 }
+
+const FAVORITE_PRODUCT_COLUMNS: readonly DataTableColumnSpec[] = [
+  { key: 'product', width: 'wide-content' },
+  { key: 'alias', width: 'content' },
+  { key: 'unit', width: 'status' },
+  { key: 'favorite', width: 'compact-control' },
+]
 
 function FavoriteProductsPanel({
   bootstrap,
@@ -93,7 +100,8 @@ function FavoriteProductsPanel({
           />
         </TableToolbar>
         <ScrollArea className="trada-table-scroll-area" viewportClassName="table-viewport settings-table-viewport">
-          <table className="data-table">
+          <table className="trada-data-table data-table">
+            <DataTableColumnGroup columns={FAVORITE_PRODUCT_COLUMNS} stickyFirstColumn />
             <thead>
               <tr>
                 <th>Folio 产品</th>

@@ -7,7 +7,7 @@ import { Stack } from '@trada/ui/layout'
 import { ScrollArea } from '@trada/ui/scrollArea'
 import { ErrorState, LoadingState } from '@trada/ui/states'
 import { Panel } from '@trada/ui/surfaces'
-import { TableEmptyState, TableToolbar } from '@trada/ui/table'
+import { DataTableColumnGroup, TableEmptyState, TableToolbar, type DataTableColumnSpec } from '@trada/ui/table'
 import { WorkspaceTabsPage } from '@trada/ui/workspaceTabs'
 import type { ToastTone } from '@trada/ui/toast'
 import type { BootstrapPayload, CustomerAssignmentsPayload, ProductRecord, UserRecord } from '../../../shared/types'
@@ -56,6 +56,19 @@ function writeUrlSettingsTab(tab: FormDeskSettingsTab, defaultTab: FormDeskSetti
   const search = params.toString()
   window.history.replaceState(null, '', `${window.location.pathname}${search ? `?${search}` : ''}${window.location.hash}`)
 }
+
+const CUSTOMER_ACCESS_COLUMNS: readonly DataTableColumnSpec[] = [
+  { key: 'customer', width: 'wide-content' },
+  { key: 'users', width: 'wide-actions' },
+]
+
+const PRODUCT_SETTINGS_COLUMNS: readonly DataTableColumnSpec[] = [
+  { key: 'product', width: 'wide-content' },
+  { key: 'alias', width: 'content' },
+  { key: 'unit', width: 'status' },
+  { key: 'contract', width: 'status' },
+  { key: 'actions', width: 'actions' },
+]
 
 function CustomerPermissionsPanel({
   bootstrap,
@@ -139,7 +152,8 @@ function CustomerPermissionsPanel({
               />
             </TableToolbar>
             <ScrollArea className="trada-table-scroll-area" viewportClassName="table-viewport settings-table-viewport">
-              <table className="data-table">
+              <table className="trada-data-table data-table">
+                <DataTableColumnGroup columns={CUSTOMER_ACCESS_COLUMNS} stickyFirstColumn />
                 <thead>
                   <tr>
                     <th>往来主体（客户）</th>
@@ -276,7 +290,8 @@ function ProductSettingsAdminPanel({
           />
         </TableToolbar>
         <ScrollArea className="trada-table-scroll-area" viewportClassName="table-viewport settings-table-viewport">
-          <table className="data-table">
+          <table className="trada-data-table data-table">
+            <DataTableColumnGroup columns={PRODUCT_SETTINGS_COLUMNS} stickyFirstColumn />
             <thead>
               <tr>
                 <th>Folio 产品</th>
