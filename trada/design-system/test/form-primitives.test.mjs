@@ -526,7 +526,7 @@ test('Stoka weekly-arrival toolbar uses label-less ChoiceSelectControl and stays
   }
   assert.ok(jsx(transit, 'ChoiceSelectControl').length)
   assert.ok(jsx(transit, 'Panel').some(node => attrText(node, 'titleHint') === '默认于到港周周日可入仓发货，保存延迟后按调整日期计算。'))
-  assert.ok(jsx(inventoryMatrix, 'SearchField').some(node => attrText(node, 'ariaLabel') === '搜索星双耀港口大仓'))
+  assert.ok(jsx(inventoryMatrix, 'SearchField').some(node => attrText(node, 'ariaLabel') === '筛选可选仓库'))
 })
 
 test('Platform account filters use TableToolbar + header column filters and Richer order/statement filters use label-less ChoiceSelectControl', () => {

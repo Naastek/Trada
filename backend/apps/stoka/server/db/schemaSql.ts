@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS products (
   box_conversion_rate numeric(12,3) NOT NULL,
   shelf_life_days integer,
   min_production_qty numeric(12,3),
+  warehouse_group_id text,
   status text NOT NULL DEFAULT 'active',
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()

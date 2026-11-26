@@ -35,6 +35,8 @@ export type MatrixProductDto = {
   productFamily: string
   specification: string
   hasSavedOrder: boolean
+  warehouseGroupId?: string
+  warehouseGroupName?: string
   inventoryDate?: string | null
   transitDate?: string | null
   weeks?: MatrixWeekColumn[]
@@ -50,6 +52,11 @@ export type MatrixProductDto = {
   }>
 }
 
+export type MatrixWarehouseGroup = {
+  id: string
+  name: string
+}
+
 export type XsyWarehouseCandidate = {
   warehouseId: string | null
   folioRecordId: string | null
@@ -58,6 +65,9 @@ export type XsyWarehouseCandidate = {
   portName: string
   region: string
   adopted: boolean
+  groupId?: string | null
+  groupName?: string
+  isXsy?: boolean
 }
 
 export type InventoryMatrixPayload = {
@@ -71,10 +81,13 @@ export type InventoryMatrixPayload = {
   } | null
   products: MatrixProductDto[]
   availableWarehouses: XsyWarehouseCandidate[]
+  warehouseGroups?: MatrixWarehouseGroup[]
+  xsyGroupId?: string | null
 }
 
 export type ProductMatrixDraft = {
   productId: string
+  warehouseGroupId: string
   inventoryDate: string
   transitDate: string
   weeks: MatrixWeekColumn[]
@@ -236,11 +249,14 @@ export function createDraftFromProduct(product: MatrixProductDto, today: string)
   }
 
   const visibleWeekKeys = new Set(weeks.map((w) => w.key))
+  const inventoryDate = product.inventoryDate ?? today
+  const transitDate = product.transitDate ?? inventoryDate
 
   return {
     productId: product.productId,
-    inventoryDate: product.inventoryDate ?? today,
-    transitDate: product.transitDate ?? today,
+    warehouseGroupId: product.warehouseGroupId ?? '__xsy__',
+    inventoryDate,
+    transitDate,
     weeks,
     rows: product.rows.map((row) => ({
       warehouseId: row.warehouseId,
@@ -263,6 +279,7 @@ export function createDraftFromProduct(product: MatrixProductDto, today: string)
 export function serializeDraftForCompare(draft: ProductMatrixDraft): string {
   return JSON.stringify({
     productId: draft.productId,
+    warehouseGroupId: draft.warehouseGroupId,
     inventoryDate: draft.inventoryDate,
     transitDate: draft.transitDate,
     weeks: draft.weeks.map((w) => w.key),

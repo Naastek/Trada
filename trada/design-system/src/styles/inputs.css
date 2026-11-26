@@ -48,7 +48,34 @@
 }
 
 .date-input__field {
+  box-sizing: border-box;
   min-width: 0;
+  min-height: var(--trada-control-height, 32px);
+  border: 1px solid var(--color-border-medium);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-control);
+  color: var(--color-text);
+  padding: 0 10px;
+  font-family: var(--font-numeric, var(--font-body));
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  outline: none;
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+
+.date-input__field:hover:not(:disabled):not(:focus) {
+  border-color: var(--color-border-strong, var(--color-border-medium));
+}
+
+.date-input__field:focus {
+  border-color: var(--color-brand);
+  box-shadow: 0 0 0 3px var(--color-brand-soft);
+}
+
+.date-input__field:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+  background: var(--color-surface-subtle);
 }
 
 .month-input-popover > .trada-floating-surface__viewport,

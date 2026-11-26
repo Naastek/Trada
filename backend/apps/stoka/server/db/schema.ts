@@ -47,6 +47,7 @@ export const products = pgTable('products', {
   boxConversionRate: numeric('box_conversion_rate', { precision: 12, scale: 3 }).notNull(),
   shelfLifeDays: integer('shelf_life_days'),
   minProductionQty: numeric('min_production_qty', { precision: 12, scale: 3 }),
+  warehouseGroupId: text('warehouse_group_id'),
   status: text('status').notNull().default('active'),
   ...timestamps,
 })
