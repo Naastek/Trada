@@ -1,3 +1,4 @@
+import { getPlanningProductScope, sortAndFilterPlanningProducts } from '../masterData/planningProductsService.js'
 import { activeInventoriesSql, activeShipmentSnapshotsSql } from '../inventory/inventorySourceSql.js'
 import { addDays, dateOnly, daysBetween } from '../../shared/dates.js'
 import { toNumber } from '../../shared/numbers.js'
@@ -216,9 +217,13 @@ export async function loadSupplyDemandDataset(
 ): Promise<SupplyDemandDataset> {
   const readAt = new Date().toISOString()
   const isPersonalPlanView = Boolean(personalPlanViewIdentity())
+  const planningScope = await getPlanningProductScope(pool)
+  const effectiveProductIds = query.productIds.length > 0
+    ? query.productIds
+    : (planningScope.configured ? planningScope.enabledIds : [])
   const productParams: unknown[] = []
   const productClauses = ["p.status = 'active'"]
-  addInFilter(productParams, productClauses, 'p.id', query.productIds)
+  addInFilter(productParams, productClauses, 'p.id', effectiveProductIds)
   if (query.customerIds.length) {
     const placeholders = query.customerIds.map((customerId) => {
       productParams.push(customerId)
@@ -234,13 +239,18 @@ export async function loadSupplyDemandDataset(
       where substitution.customer_id in (${placeholders})
     )`)
   }
-  const products = await pool.query<ProductRow>(
+  const rawProductsResult = await pool.query<ProductRow>(
     `select p.id, p.product_code, p.product_name, p.product_family, p.specification, p.base_unit
      from products p
      where ${productClauses.join(' and ')}
      order by p.id`,
     productParams,
   )
+  const products = {
+    rows: planningScope.configured && query.productIds.length === 0
+      ? sortAndFilterPlanningProducts(rawProductsResult.rows, planningScope)
+      : rawProductsResult.rows,
+  }
 
   const warehouseParams: unknown[] = []
   const warehouseClauses = ["w.status = 'active'"]

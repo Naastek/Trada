@@ -15,6 +15,7 @@ import {
   type XsyFolioWarehouseCandidate,
 } from '../masterData/coreFolioCatalog.js'
 import { assertProductActive, assertWarehouseActive } from '../masterData/masterDataService.js'
+import { getPlanningProductScope, sortAndFilterPlanningProducts } from '../masterData/planningProductsService.js'
 import { nonNegativeNumeric12Scale3 } from '../shared/inputValidation.js'
 import { assertProductWeightConfigured } from '../shared/productPackaging.js'
 import { lockInventoryBucket, upsertInventory } from './inventoryService.js'
@@ -83,7 +84,7 @@ export type SaveMatrixInput = {
   transitCells?: unknown
 }
 
-const DEFAULT_WEEK_COUNT = 7
+const DEFAULT_WEEK_COUNT = 12
 const MAX_WEEK_COLUMNS = 53
 const MAX_WAREHOUSE_ROWS = 100
 
@@ -130,19 +131,21 @@ function compareIsoWeek(a: { year: number; week: number }, b: { year: number; we
 
 function spanWeeksForLines(
   lines: Array<{ schedule_year: number; schedule_week: number }>,
-  fallbackDate: string,
+  today: string,
 ): MatrixWeekColumn[] {
-  if (lines.length === 0) {
-    const current = getIsoWeek(fallbackDate)
-    return buildConsecutiveWeeks(current.isoYear, current.isoWeek, DEFAULT_WEEK_COUNT)
-  }
-  const sorted = [...lines]
+  const currentIso = getIsoWeek(today)
+  const currentWeek = { year: currentIso.isoYear, week: currentIso.isoWeek }
+  const futureWeeks = lines
     .map((line) => ({ year: Number(line.schedule_year), week: Number(line.schedule_week) }))
+    .filter((w) => compareIsoWeek(w, currentWeek) >= 0)
     .sort(compareIsoWeek)
-  const first = sorted[0]
-  const last = sorted[sorted.length - 1]
+
+  if (futureWeeks.length === 0) {
+    return buildConsecutiveWeeks(currentWeek.year, currentWeek.week, DEFAULT_WEEK_COUNT)
+  }
+  const last = futureWeeks[futureWeeks.length - 1]
   const result: MatrixWeekColumn[] = []
-  let cursor = { ...first }
+  let cursor = { ...currentWeek }
   while (compareIsoWeek(cursor, last) <= 0 && result.length < MAX_WEEK_COLUMNS) {
     const availableDate = isoSundayForWeek(cursor.year, cursor.week)
     if (availableDate) {
@@ -150,7 +153,7 @@ function spanWeeksForLines(
     }
     cursor = nextIsoWeek(cursor.year, cursor.week)
   }
-  while (result.length < DEFAULT_WEEK_COUNT) {
+  while (result.length < DEFAULT_WEEK_COUNT && result.length < MAX_WEEK_COLUMNS) {
     const availableDate = isoSundayForWeek(cursor.year, cursor.week)
     if (!availableDate) break
     result.push({ year: cursor.year, week: cursor.week, key: weekColumnKey(cursor.year, cursor.week), availableDate })
@@ -184,6 +187,7 @@ export async function getInventoryMatrix(
   const today = stokaBusinessDate()
   const [
     rawProducts,
+    planningScope,
     rawWarehouses,
     availableWarehouses,
     snapshotResult,
@@ -203,6 +207,7 @@ export async function getInventoryMatrix(
        where status = 'active' and box_weight_kg is not null
        order by product_code, id`,
     ),
+    getPlanningProductScope(pool),
     pool.query<{
       id: string
       warehouse_code: string
@@ -287,8 +292,11 @@ export async function getInventoryMatrix(
         }),
   ])
 
-  const products = await enrichProductsWithCoreFolio(pool, rawProducts.rows as unknown as Record<string, unknown>[]) as unknown as typeof rawProducts.rows
+  const enrichedProducts = await enrichProductsWithCoreFolio(pool, rawProducts.rows as unknown as Record<string, unknown>[]) as unknown as typeof rawProducts.rows
+  const products = sortAndFilterPlanningProducts(enrichedProducts, planningScope)
   const warehouses = await enrichWarehousesWithCoreFolio(pool, rawWarehouses.rows as unknown as Record<string, unknown>[]) as unknown as typeof rawWarehouses.rows
+  const currentIso = getIsoWeek(today)
+  const currentWeek = { year: currentIso.isoYear, week: currentIso.isoWeek }
   const xsyWarehouses = warehouses.filter((w) => w.warehouse_type === XSY_PORT_WAREHOUSE_TYPE)
   const warehouseById = new Map(warehouses.map((w) => [w.id, w]))
 
@@ -369,7 +377,7 @@ export async function getInventoryMatrix(
     const transitDate = source?.transitDate ?? null
     const inventoryDate = source?.inventoryDate ?? invDateByProduct.get(product.id) ?? null
     const weeks = permissions.canReadShipments
-      ? spanWeeksForLines(productLines, transitDate ?? today)
+      ? spanWeeksForLines(productLines, today)
       : undefined
 
     const rows: MatrixRowDto[] = orderedWarehouseIds.map((warehouseId, index) => {
@@ -390,7 +398,9 @@ export async function getInventoryMatrix(
         const delayByWeek: Record<string, { lineId: string; delayDays: number; availableDate: string }> = {}
         for (const line of productLines) {
           if (line.target_warehouse_id !== warehouseId) continue
-          const key = weekColumnKey(Number(line.schedule_year), Number(line.schedule_week))
+          const lineWeek = { year: Number(line.schedule_year), week: Number(line.schedule_week) }
+          if (compareIsoWeek(lineWeek, currentWeek) < 0) continue
+          const key = weekColumnKey(lineWeek.year, lineWeek.week)
           transitByWeek[key] = toFixedTon(Number(line.quantity_ton))
           delayByWeek[key] = {
             lineId: line.id,
@@ -546,6 +556,11 @@ export async function saveProductInventoryMatrix(
         badRequest('同一仓库和周数不能重复填写到港量')
       }
       seenCell.add(key)
+      const currentIso = getIsoWeek(today)
+      const currentWeek = { year: currentIso.isoYear, week: currentIso.isoWeek }
+      if (compareIsoWeek({ year, week }, currentWeek) < 0) {
+        badRequest(`第 ${year} 年第 ${week} 周已过去，请仅录入本周及未来周的在途船期`)
+      }
       if (transitDate && availableDate < transitDate) {
         badRequest(`第 ${year} 年第 ${week} 周的可入仓日期（${availableDate}）早于船期更新日期（${transitDate}），请清空过往周或调整船期更新日期`)
       }

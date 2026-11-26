@@ -3,7 +3,7 @@ import { ArrowLeft } from 'lucide-react'
 import { requestErrorMessage, requestErrorStatus, requestJson } from '../../api/client'
 import { AppData } from '../../types'
 import { DEFAULT_PLAN_MODEL, type PlanModel } from '../../planModel'
-import { activeCustomers, activeProducts, activeWarehouses, displayDate, n, productName, todayLocalDate, ton, warehouseName } from '../../utils/format'
+import { activeCustomers, activeWarehouses, displayDate, n, planningProducts, productName, todayLocalDate, ton, warehouseName } from '../../utils/format'
 import { Button, DataSyncStatus, DataTable, Field, FilterGrid, FormSummary, Message, Page, PageActions, Panel, SegmentedControl, SelectField, Stack } from '../../components/Primitives'
 import { DynamicSummary } from '@trada/ui/dynamicSummary'
 import { useAutoDataSync } from '../../hooks/useAutoDataSync'
@@ -307,7 +307,8 @@ export function InventoryTimelinePage({
 }) {
   const trendRequest = useRef(0)
   const trendController = useRef<AbortController | null>(null)
-  const defaultProductId = initialContext.productId ?? data.products.find((row) => row.status === 'active')?.id ?? ''
+  const productOptions = planningProducts(data)
+  const defaultProductId = initialContext.productId ?? productOptions[0]?.id ?? ''
   const today = todayLocalDate()
   const defaultFrom = addDays(today, -30)
   const defaultTo = addDays(today, 30)
@@ -324,7 +325,6 @@ export function InventoryTimelinePage({
   const [loading, setLoading] = useState(true)
   const [lastSyncedAt, setLastSyncedAt] = useState<Date | null>(null)
   const customerOptions = activeCustomers(data)
-  const productOptions = activeProducts(data)
   const warehouseOptions = activeWarehouses(data)
   const chartScale = useMemo(() => {
     const values = trend?.points.flatMap((point) => knownBalance(point.inventoryBalanceQtyTon) ?? []) ?? [0]

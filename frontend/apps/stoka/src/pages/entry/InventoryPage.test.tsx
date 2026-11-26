@@ -13,8 +13,8 @@ const shipment: ShipmentRow = {
   target_warehouse_id: 'WH-007',
   quantity_ton: '102.000',
   schedule_year: 2026,
-  schedule_week: 47,
-  available_date: '2026-11-22',
+  schedule_week: 48,
+  available_date: '2026-11-29',
   product_name: '黄维艺起酥油',
   warehouse_name: '重庆仓',
   snapshot_date: '2026-11-17',
@@ -33,6 +33,7 @@ const appData: AppData = {
   shipments: [shipment],
 }
 
+// 2026-11-26 is ISO week 2026-W48
 const matrixPayload: InventoryMatrixPayload = {
   permissions: { canReadInventory: true, canWriteInventory: true, canReadShipments: true, canWriteShipments: true },
   today: '2026-11-26',
@@ -48,8 +49,10 @@ const matrixPayload: InventoryMatrixPayload = {
       inventoryDate: '2026-11-17',
       transitDate: '2026-11-17',
       weeks: [
+        // Include a past week W47 to verify it is filtered out on render
         { year: 2026, week: 47, key: '2026-W47', availableDate: '2026-11-22' },
         { year: 2026, week: 48, key: '2026-W48', availableDate: '2026-11-29' },
+        { year: 2026, week: 49, key: '2026-W49', availableDate: '2026-12-06' },
       ],
       rows: [
         {
@@ -59,7 +62,7 @@ const matrixPayload: InventoryMatrixPayload = {
           portName: '重庆',
           sortOrder: 0,
           onHandQtyTon: '310.000',
-          transitByWeek: { '2026-W47': '102.000' },
+          transitByWeek: { '2026-W47': '999.000', '2026-W48': '102.000' },
           delayByWeek: {},
         },
         {
@@ -69,7 +72,7 @@ const matrixPayload: InventoryMatrixPayload = {
           portName: '上海',
           sortOrder: 1,
           onHandQtyTon: '1800.000',
-          transitByWeek: { '2026-W48': '484.000' },
+          transitByWeek: { '2026-W49': '484.000' },
           delayByWeek: {},
         },
       ],
@@ -89,7 +92,7 @@ describe('InventoryPage web matrix workspace', () => {
     window.history.replaceState(null, '', '/')
   })
 
-  it('supports Excel rectangular paste, row reorder, Folio 星双耀大仓 add, and saving without CSV export or Feishu sync', async () => {
+  it('hides past weeks, defaults to 12 future weeks from current week, supports inline Folio add-row, handle-only drag, row edit popover, auto-today dates, and selection overwrite paste', async () => {
     const user = userEvent.setup()
     const savedBodies: Array<{ url: string; method: string; body: unknown }> = []
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -114,40 +117,67 @@ describe('InventoryPage web matrix workspace', () => {
     render(<InventoryPage data={appData} reload={async () => undefined} canEdit canEditTransit />)
 
     const table = await screen.findByRole('table', { name: '黄维艺起酥油库存与船期录入表' })
+    // Past week 2026-W47 (999) is hidden; only current week W48 (102) + W49 (484) = 586 are shown
+    expect(within(table).queryByText(/W47/)).not.toBeInTheDocument()
+    expect(within(table).getByText('2026 W48')).toBeInTheDocument()
+    expect(screen.getByText(/本周起共 12 周/)).toBeInTheDocument()
     expect(screen.getByTestId('matrix-inventory-total')).toHaveTextContent('2,110')
     expect(screen.getByTestId('matrix-transit-total')).toHaveTextContent('586')
-    expect(screen.queryByRole('button', { name: /导出 CSV|同步飞书|上传|导入/ })).not.toBeInTheDocument()
 
-    // 1. Reorder: move 上海仓 up above 重庆仓
-    await user.click(within(table).getByRole('button', { name: '上移 上海仓' }))
+    // No ArrowUp/ArrowDown, no standalone 移除 button, no modal 添加星双耀大仓 top button
+    expect(within(table).queryByRole('button', { name: /上移|下移|移除/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '添加星双耀大仓' })).not.toBeInTheDocument()
+
+    // 1. Handle-only drag reorder: tr is NOT draggable, only left handle is draggable
+    const dragHandle = within(table).getByLabelText('拖动调整 上海仓 顺序')
+    const rowEl = dragHandle.closest('tr')!
+    expect(rowEl).not.toHaveAttribute('draggable', 'true')
+    expect(dragHandle).toHaveAttribute('draggable', 'true')
+
+    const firstRowEl = within(table).getByLabelText('拖动调整 重庆仓 顺序').closest('tr')!
+    const dataTransfer = { effectAllowed: '', dropEffect: '', setData: vi.fn(), getData: vi.fn() }
+    fireEvent.dragStart(dragHandle, { dataTransfer })
+    fireEvent.dragOver(firstRowEl, { dataTransfer })
+    fireEvent.drop(firstRowEl, { dataTransfer })
+    fireEvent.dragEnd(dragHandle)
+
     const rowHeaders = within(table).getAllByRole('rowheader')
     expect(rowHeaders[0]).toHaveTextContent('上海仓')
     expect(rowHeaders[1]).toHaveTextContent('重庆仓')
 
-    // 2. Paste 2 rows x 4 cols (inventory + 3 weeks -> auto-expands W49!)
+    // 2. Paste 2 rows x 4 cols (inventory + W48, W49, W50) -> auto-updates inventoryDate & transitDate to today (2026-11-26)
     const firstInput = within(table).getByLabelText('上海仓 当前库存')
     fireEvent.paste(firstInput, {
       clipboardData: { getData: () => '2000\t100\t200\t300\n400\t50\t\t150\n' },
     })
-    expect(within(table).getByText('W49')).toBeInTheDocument()
     expect(screen.getByTestId('matrix-inventory-total')).toHaveTextContent('2,400')
     expect(screen.getByTestId('matrix-transit-total')).toHaveTextContent('800')
 
-    // 3. Add unadopted Folio 星双耀港口大仓 (浙江宁波仓)
-    await user.click(screen.getByRole('button', { name: '添加星双耀大仓' }))
-    const dialog = await screen.findByRole('dialog', { name: '添加星双耀港口大仓' })
-    expect(within(dialog).getByText('浙江宁波仓')).toBeInTheDocument()
-    await user.click(within(dialog).getByRole('button', { name: '添加' }))
+    // 3. Inline bottom empty row dropdown adds unadopted Folio 星双耀港口大仓 (浙江宁波仓) without modal
+    const addTrigger = within(table).getByRole('button', { name: '选择星双耀大仓添加新行' })
+    await user.click(addTrigger)
+    const option = await screen.findByRole('option', { name: /浙江宁波仓/ })
+    await user.click(option)
     await waitFor(() => expect(within(table).getByText('浙江宁波仓')).toBeInTheDocument())
 
-    // 4. Save matrix
+    // 4. Row edit button opens inline edit popover (can remove or replace)
+    const editBtn = within(table).getByRole('button', { name: '编辑 浙江宁波仓' })
+    await user.click(editBtn)
+    expect(await screen.findByRole('button', { name: '移出当前矩阵' })).toBeInTheDocument()
+    // Close popover by clicking editBtn again
+    await user.click(editBtn)
+
+    // 5. Save matrix -> verify dates auto-updated to today (2026-11-26) and 12 future weeks from W48
     await user.click(screen.getByRole('button', { name: '保存矩阵' }))
     await waitFor(() => {
       expect(savedBodies.some((call) => call.url === '/api/inventory-matrix/products/SKU-001' && call.method === 'PUT')).toBe(true)
     })
     const putPayload = savedBodies.find((call) => call.method === 'PUT')?.body as Record<string, unknown>
+    expect(putPayload.inventoryDate).toBe('2026-11-26')
+    expect(putPayload.transitDate).toBe('2026-11-26')
     expect(putPayload.warehouseIds).toEqual(['WH-001', 'WH-007', 'loc-nb'])
     expect(putPayload.inventoryByWarehouse).toEqual({ 'WH-001': '2000', 'WH-007': '400', 'loc-nb': '0' })
-    expect((putPayload.weeks as Array<{ week: number }>).map((w) => w.week)).toEqual([47, 48, 49])
+    expect((putPayload.weeks as Array<{ week: number }>)[0].week).toBe(48)
+    expect((putPayload.weeks as Array<{ week: number }>).length).toBe(12)
   })
 })

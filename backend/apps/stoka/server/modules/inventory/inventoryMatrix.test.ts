@@ -57,8 +57,9 @@ describe('inventory & transit web matrix backend', () => {
       `insert into shipment_schedule_lines
         (id, snapshot_id, product_id, target_warehouse_id, quantity_ton, schedule_year, schedule_week, available_date, delay_days, sheet_name, row_number, column_name)
        values
-        ('LINE-1', $1, 'SKU-001', 'WH-007', 102, 2026, 47, '2026-11-22', 2, '黄维艺', 3, 'D'),
-        ('LINE-2', $1, 'SKU-002', 'WH-001', 121, 2026, 47, '2026-11-22', 3, '紫维艺', 6, 'D')`,
+        ('LINE-PAST', $1, 'SKU-001', 'WH-007', 999, 2026, 46, '2026-11-15', 0, '黄维艺', 3, 'C'),
+        ('LINE-1', $1, 'SKU-001', 'WH-007', 102, 2026, 48, '2026-11-29', 2, '黄维艺', 3, 'D'),
+        ('LINE-2', $1, 'SKU-002', 'WH-001', 121, 2026, 48, '2026-11-29', 3, '紫维艺', 6, 'D')`,
       [snapshotId],
     )
 
@@ -69,15 +70,18 @@ describe('inventory & transit web matrix backend', () => {
     }))
     const admin = await login(app, 'admin', TEST_ONLY_PASSWORDS.admin)
 
-    // 1. Lossless read of existing Feishu snapshot
+    // 1. Lossless read of existing Feishu snapshot: hides past week (W46), starts from current week (W48) with 12 default weeks
     const initial = await admin.get('/api/inventory-matrix').expect(200)
     expect(initial.body.snapshot.id).toBe(snapshotId)
     const sku1Before = initial.body.products.find((p: { productId: string }) => p.productId === 'SKU-001')
     const sku2Before = initial.body.products.find((p: { productId: string }) => p.productId === 'SKU-002')
+    expect(sku1Before.weeks.length).toBeGreaterThanOrEqual(12)
+    expect(sku1Before.weeks.some((w: { key: string }) => w.key === '2026-W46')).toBe(false)
     expect(sku1Before.rows.map((r: { warehouseId: string }) => r.warehouseId)).toEqual(['WH-007', 'WH-001'])
     expect(sku1Before.rows[0].onHandQtyTon).toBe('310.000')
-    expect(sku1Before.rows[0].transitByWeek['2026-W47']).toBe('102.000')
-    expect(sku1Before.rows[0].delayByWeek['2026-W47'].delayDays).toBe(2)
+    expect(sku1Before.rows[0].transitByWeek['2026-W46']).toBeUndefined()
+    expect(sku1Before.rows[0].transitByWeek['2026-W48']).toBe('102.000')
+    expect(sku1Before.rows[0].delayByWeek['2026-W48'].delayDays).toBe(2)
     expect(sku2Before.rows[0].onHandQtyTon).toBe('730.000')
 
     // 2. Save SKU-001 with reordered rows (WH-001 before WH-007, plus WH-002) and cross-year weeks (2026-W52, W53, 2027-W01)
@@ -116,9 +120,25 @@ describe('inventory & transit web matrix backend', () => {
 
     expect(sku2After.rows.map((r: { warehouseId: string }) => r.warehouseId)).toEqual(['WH-001'])
     expect(sku2After.rows[0].onHandQtyTon).toBe('730.000')
-    expect(sku2After.rows[0].transitByWeek['2026-W47']).toBe('121.000')
-    expect(sku2After.rows[0].delayByWeek['2026-W47'].delayDays).toBe(3)
+    expect(sku2After.rows[0].transitByWeek['2026-W48']).toBe('121.000')
+    expect(sku2After.rows[0].delayByWeek['2026-W48'].delayDays).toBe(3)
     expect(sku2After.inventoryDate).toBe('2026-11-17')
+
+    // 3b. Planning products setting filters and orders matrix & /api/products site-wide
+    await admin
+      .put('/api/planning-products')
+      .send({ productIds: ['SKU-002', 'SKU-001'] })
+      .expect(200)
+    const reorderedMatrix = await admin.get('/api/inventory-matrix').expect(200)
+    expect(reorderedMatrix.body.products.map((p: { productId: string }) => p.productId)).toEqual(['SKU-002', 'SKU-001'])
+
+    const productsRes = await admin.get('/api/products').expect(200)
+    const sku2Meta = productsRes.body.rows.find((p: { id: string }) => p.id === 'SKU-002')
+    const sku1Meta = productsRes.body.rows.find((p: { id: string }) => p.id === 'SKU-001')
+    expect(sku2Meta.planning_enabled).toBe(true)
+    expect(sku2Meta.planning_sort_order).toBe(0)
+    expect(sku1Meta.planning_enabled).toBe(true)
+    expect(sku1Meta.planning_sort_order).toBe(1)
 
     // 4. Optimistic concurrency rejects stale expectedSnapshotId with 409
     await admin

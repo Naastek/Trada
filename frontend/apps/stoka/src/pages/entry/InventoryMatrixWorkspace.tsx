@@ -1,19 +1,27 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from 'react'
-import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, GripVertical, Minus, Plus, RotateCcw, Save, Trash2, Undo2 } from 'lucide-react'
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type ClipboardEvent,
+  type DragEvent,
+  type KeyboardEvent,
+  type MouseEvent,
+} from 'react'
+import { ChevronDown, GripVertical, Minus, Pencil, Plus, RotateCcw, Save, Trash2, Undo2 } from 'lucide-react'
 import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
+import { FloatingPopover } from '@trada/ui/floating'
 import { useConfirmDialog } from '@trada/ui/surfaces'
 import { replaceSearchParams } from '@trada/shared/navigationState'
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import {
   Button,
   DateInput,
-  Modal,
-  ModalActions,
   PageActions,
   Panel,
-  SearchField,
   Stack,
-  TextAction,
 } from '../../components/Primitives'
 import { Badge } from '../../components/Badge'
 import { TableSystem } from '../../components/TableSystem'
@@ -21,19 +29,22 @@ import { dispatchToast } from '../../components/toastEvents'
 import { notifyDataChanged, postJson, requestErrorMessage, requestJson } from '../../api/client'
 import { useAutoDataSync } from '../../hooks/useAutoDataSync'
 import {
+  appendFutureWeeks,
   applyClipboardPaste,
-  buildConsecutiveWeeks,
+  clearSelectionCells,
   computeMatrixTotals,
   createDraftFromProduct,
   formatTotalMillis,
-  isoSundayForWeek,
+  getIsoWeekFromDate,
+  isMultiCellRange,
   isValidNonNegativeTon,
-  nextIsoWeek,
+  MAX_WEEK_COLUMNS,
   normalizeCellInput,
-  prevIsoWeek,
+  normalizeCellRange,
   reorderRows,
   serializeDraftForCompare,
-  weekColumnKey,
+  serializeSelectionToTsv,
+  type CellCoord,
   type InventoryMatrixPayload,
   type MatrixRowDraft,
   type PasteTargetColumn,
@@ -88,11 +99,34 @@ export function InventoryMatrixWorkspace({
   const [pastedCells, setPastedCells] = useState<Set<string>>(() => new Set())
   const [statusNotice, setStatusNotice] = useState<{ tone: 'info' | 'warning' | 'error'; message: string } | null>(null)
   const [saving, setSaving] = useState(false)
-  const [warehousePickerOpen, setWarehousePickerOpen] = useState(false)
+
+  // Track whether user explicitly picked dates in the date picker during this session
+  const inventoryDateManualRef = useRef(false)
+  const transitDateManualRef = useRef(false)
+
+  // Inline bottom-row Folio warehouse dropdown
+  const [addDropdownOpen, setAddDropdownOpen] = useState(false)
   const [warehouseQuery, setWarehouseQuery] = useState('')
   const [adoptingId, setAdoptingId] = useState<string | null>(null)
+  const addTriggerRef = useRef<HTMLButtonElement | null>(null)
+  const addPopoverId = useId()
+
+  // Inline row edit popover (replace warehouse or remove row)
+  const [editingRowId, setEditingRowId] = useState<string | null>(null)
+  const editButtonRefs = useRef<Map<string, HTMLButtonElement>>(new Map())
+  const editAnchorRef = useRef<HTMLButtonElement | null>(null)
+  const editPopoverId = useId()
+
+  // Handle-only row drag state
   const [dragIndex, setDragIndex] = useState<number | null>(null)
   const [dropIndex, setDropIndex] = useState<number | null>(null)
+  const rowRefs = useRef<Map<number, HTMLTableRowElement>>(new Map())
+
+  // Rectangular cell selection box state
+  const [selectionAnchor, setSelectionAnchor] = useState<CellCoord | null>(null)
+  const [selectionFocus, setSelectionFocus] = useState<CellCoord | null>(null)
+  const [isSelecting, setIsSelecting] = useState(false)
+
   const { confirm, confirmDialog } = useConfirmDialog()
   const inputRefs = useRef<Map<string, HTMLInputElement>>(new Map())
   const requestSeq = useRef(0)
@@ -103,6 +137,32 @@ export function InventoryMatrixWorkspace({
   const effectiveCanWriteInventory = !readonlyPreview && (permissions ? permissions.canWriteInventory && canWriteInventory : canWriteInventory)
   const effectiveCanWriteTransit = !readonlyPreview && (permissions ? permissions.canWriteShipments && canWriteTransit : canWriteTransit)
   const canEditAny = effectiveCanWriteInventory || effectiveCanWriteTransit
+
+  const selectionRange = useMemo(
+    () => (selectionAnchor && selectionFocus ? normalizeCellRange(selectionAnchor, selectionFocus) : null),
+    [selectionAnchor, selectionFocus],
+  )
+  const hasMultiSelection = isMultiCellRange(selectionRange)
+
+  useEffect(() => {
+    if (!isSelecting) return
+    const stopSelecting = () => setIsSelecting(false)
+    window.addEventListener('mouseup', stopSelecting)
+    return () => window.removeEventListener('mouseup', stopSelecting)
+  }, [isSelecting])
+
+  const resetTransientState = useCallback(() => {
+    inventoryDateManualRef.current = false
+    transitDateManualRef.current = false
+    setUndoSnapshot(null)
+    setPastedCells(new Set())
+    setSelectionAnchor(null)
+    setSelectionFocus(null)
+    setIsSelecting(false)
+    setAddDropdownOpen(false)
+    setEditingRowId(null)
+    setWarehouseQuery('')
+  }, [])
 
   const applyLoadedPayload = useCallback((next: InventoryMatrixPayload, preferredProductId?: string) => {
     const products = Array.isArray(next?.products) ? next.products : []
@@ -126,15 +186,15 @@ export function InventoryMatrixWorkspace({
       setSelectedProductId(product.productId)
       setDraft(nextDraft)
       setBaselineHash(serializeDraftForCompare(nextDraft))
-      setUndoSnapshot(null)
-      setPastedCells(new Set())
+      resetTransientState()
       replaceSearchParams({ productId: product.productId })
     } else {
       setSelectedProductId('')
       setDraft(null)
       setBaselineHash('')
+      resetTransientState()
     }
-  }, [])
+  }, [resetTransientState])
 
   const loadMatrix = useCallback(async (preferredProductId?: string) => {
     const seq = ++requestSeq.current
@@ -165,7 +225,12 @@ export function InventoryMatrixWorkspace({
 
   useAutoDataSync(async (change) => {
     if (isDirty || saving) return
-    if (change?.reason === 'inventory-matrix' || change?.reason === 'shipment-delay' || change?.reason === 'feishu-sync') {
+    if (
+      change?.reason === 'inventory-matrix'
+      || change?.reason === 'shipment-delay'
+      || change?.reason === 'feishu-sync'
+      || change?.reason === 'planning-products'
+    ) {
       await loadMatrix(selectedProductId)
     }
   }, { enabled: !loading })
@@ -176,6 +241,8 @@ export function InventoryMatrixWorkspace({
   )
 
   const totals = useMemo(() => (draft ? computeMatrixTotals(draft) : null), [draft])
+  const todayStr = payload?.today ?? new Date().toISOString().slice(0, 10)
+  const currentIsoWeek = useMemo(() => getIsoWeekFromDate(todayStr), [todayStr])
 
   const cellErrors = useMemo(() => {
     const errors = new Map<string, string>()
@@ -221,8 +288,7 @@ export function InventoryMatrixWorkspace({
     setSelectedProductId(productId)
     setDraft(nextDraft)
     setBaselineHash(serializeDraftForCompare(nextDraft))
-    setUndoSnapshot(null)
-    setPastedCells(new Set())
+    resetTransientState()
     setStatusNotice(null)
     replaceSearchParams({ productId })
   }
@@ -231,8 +297,7 @@ export function InventoryMatrixWorkspace({
     if (!payload || !activeProduct) return
     const nextDraft = createDraftFromProduct(activeProduct, payload.today)
     setDraft(nextDraft)
-    setUndoSnapshot(null)
-    setPastedCells(new Set())
+    resetTransientState()
     setStatusNotice(null)
   }
 
@@ -241,14 +306,16 @@ export function InventoryMatrixWorkspace({
     setDraft(undoSnapshot)
     setUndoSnapshot(null)
     setPastedCells(new Set())
-    setStatusNotice({ tone: 'info', message: '已撤销上次粘贴内容。' })
+    setStatusNotice({ tone: 'info', message: '已撤销上次批量粘贴/清空操作。' })
   }
 
   function updateRowInventory(warehouseId: string, value: string) {
     setDraft((current) => {
       if (!current) return current
+      const nextInventoryDate = !inventoryDateManualRef.current ? todayStr : current.inventoryDate
       return {
         ...current,
+        inventoryDate: nextInventoryDate,
         rows: current.rows.map((row) => (row.warehouseId === warehouseId ? { ...row, onHandQty: value } : row)),
       }
     })
@@ -263,8 +330,10 @@ export function InventoryMatrixWorkspace({
   function updateRowTransit(warehouseId: string, weekKey: string, value: string) {
     setDraft((current) => {
       if (!current) return current
+      const nextTransitDate = !transitDateManualRef.current ? todayStr : current.transitDate
       return {
         ...current,
+        transitDate: nextTransitDate,
         rows: current.rows.map((row) => (
           row.warehouseId === warehouseId
             ? { ...row, transitByWeek: { ...row.transitByWeek, [weekKey]: value } }
@@ -288,9 +357,8 @@ export function InventoryMatrixWorkspace({
     if (!draft || !canEditAny) return
     const text = event.clipboardData.getData('text/plain')
     if (!text) return
-    // Let single simple value without tab/newline/comma use native input unless multi-cell
     const isMultiCell = text.includes('\t') || text.includes('\n') || text.includes('\r')
-    if (!isMultiCell) return
+    if (!isMultiCell && !hasMultiSelection) return
 
     event.preventDefault()
     setUndoSnapshot(draft)
@@ -301,11 +369,22 @@ export function InventoryMatrixWorkspace({
       startColumn: column,
       canWriteInventory: effectiveCanWriteInventory,
       canWriteShipments: effectiveCanWriteTransit,
+      selectionRange: hasMultiSelection ? selectionRange : null,
     })
-    setDraft(result.nextDraft)
+
+    const nextDraft: ProductMatrixDraft = {
+      ...result.nextDraft,
+      inventoryDate: result.touchedInventory && !inventoryDateManualRef.current
+        ? todayStr
+        : result.nextDraft.inventoryDate,
+      transitDate: result.touchedTransit && !transitDateManualRef.current
+        ? todayStr
+        : result.nextDraft.transitDate,
+    }
+    setDraft(nextDraft)
     setPastedCells(new Set(result.pastedCellKeys))
 
-    const parts = [`已粘贴 ${result.appliedRows} 行 × ${result.appliedCols} 列`]
+    const parts = [`已粘贴覆盖 ${result.appliedRows} 行 × ${result.appliedCols} 列`]
     if (result.expandedWeeks > 0) parts.push(`自动向后顺延 ${result.expandedWeeks} 周`)
     if (result.overflowRows > 0) parts.push(`超出当前仓库行数 ${result.overflowRows} 行未写入，请核对仓库行数与顺序`)
     if (result.invalidCells.length > 0) {
@@ -315,7 +394,24 @@ export function InventoryMatrixWorkspace({
     setStatusNotice({ tone, message: `${parts.join('；')}。` })
   }
 
-  function focusCell(rowIndex: number, colKey: string) {
+  function totalEditableCols(): number {
+    if (!draft) return 0
+    return (effectiveCanWriteInventory ? 1 : 0) + (effectiveCanWriteTransit ? draft.weeks.length : 0)
+  }
+
+  function colKeyFromColIndex(colIndex: number): string | null {
+    if (!draft) return null
+    if (effectiveCanWriteInventory && colIndex === 0) return 'inventory'
+    if (effectiveCanWriteTransit) {
+      const weekIndex = effectiveCanWriteInventory ? colIndex - 1 : colIndex
+      return draft.weeks[weekIndex]?.key ?? null
+    }
+    return null
+  }
+
+  function focusCellByCoord(rowIndex: number, colIndex: number) {
+    const colKey = colKeyFromColIndex(colIndex)
+    if (!colKey) return
     const target = inputRefs.current.get(`${rowIndex}::${colKey}`)
     if (target) {
       target.focus()
@@ -323,17 +419,93 @@ export function InventoryMatrixWorkspace({
     }
   }
 
-  function handleCellKeyDown(event: KeyboardEvent<HTMLInputElement>, rowIndex: number, colKey: string) {
+  function handleCellMouseDown(event: MouseEvent, rowIndex: number, colIndex: number) {
+    if (!canEditAny || saving) return
+    const coord: CellCoord = { row: rowIndex, col: colIndex }
+    if (event.shiftKey && selectionAnchor) {
+      event.preventDefault()
+      setSelectionFocus(coord)
+      return
+    }
+    setSelectionAnchor(coord)
+    setSelectionFocus(coord)
+    setIsSelecting(true)
+  }
+
+  function handleCellMouseEnter(rowIndex: number, colIndex: number) {
+    if (!isSelecting) return
+    setSelectionFocus({ row: rowIndex, col: colIndex })
+  }
+
+  function handleCellCopy(event: ClipboardEvent<HTMLInputElement>) {
+    if (!draft || !selectionRange || !hasMultiSelection) return
+    event.preventDefault()
+    const tsv = serializeSelectionToTsv(draft, selectionRange, effectiveCanWriteInventory)
+    event.clipboardData.setData('text/plain', tsv)
+  }
+
+  function handleCellKeyDown(event: KeyboardEvent<HTMLInputElement>, rowIndex: number, colIndex: number) {
     if (!draft) return
+    const maxRow = draft.rows.length - 1
+    const maxCol = totalEditableCols() - 1
+
+    if ((event.key === 'Delete' || event.key === 'Backspace') && hasMultiSelection && selectionRange) {
+      event.preventDefault()
+      setUndoSnapshot(draft)
+      const cleared = clearSelectionCells({
+        draft,
+        range: selectionRange,
+        canWriteInventory: effectiveCanWriteInventory,
+        canWriteShipments: effectiveCanWriteTransit,
+      })
+      setDraft({
+        ...cleared.nextDraft,
+        inventoryDate: cleared.touchedInventory && !inventoryDateManualRef.current
+          ? todayStr
+          : cleared.nextDraft.inventoryDate,
+        transitDate: cleared.touchedTransit && !transitDateManualRef.current
+          ? todayStr
+          : cleared.nextDraft.transitDate,
+      })
+      setStatusNotice({ tone: 'info', message: '已清空所选区域数值，可直接粘贴新数据或点「撤销粘贴」恢复。' })
+      return
+    }
+
+    if (event.key === 'Escape' && hasMultiSelection) {
+      event.preventDefault()
+      setSelectionAnchor({ row: rowIndex, col: colIndex })
+      setSelectionFocus({ row: rowIndex, col: colIndex })
+      return
+    }
+
+    let nextRow = rowIndex
+    let nextCol = colIndex
+    let moved = false
     if (event.key === 'Enter' || event.key === 'ArrowDown') {
-      if (rowIndex + 1 < draft.rows.length) {
-        event.preventDefault()
-        focusCell(rowIndex + 1, colKey)
-      }
+      if (rowIndex < maxRow) { nextRow = rowIndex + 1; moved = true }
     } else if (event.key === 'ArrowUp') {
-      if (rowIndex > 0) {
-        event.preventDefault()
-        focusCell(rowIndex - 1, colKey)
+      if (rowIndex > 0) { nextRow = rowIndex - 1; moved = true }
+    } else if (event.key === 'ArrowRight' && event.shiftKey) {
+      if (colIndex < maxCol) { nextCol = colIndex + 1; moved = true }
+    } else if (event.key === 'ArrowLeft' && event.shiftKey) {
+      if (colIndex > 0) { nextCol = colIndex - 1; moved = true }
+    }
+
+    if (moved) {
+      event.preventDefault()
+      if (event.shiftKey) {
+        const anchor = selectionAnchor ?? { row: rowIndex, col: colIndex }
+        const curFocus = selectionFocus ?? { row: rowIndex, col: colIndex }
+        const targetFocus: CellCoord = {
+          row: Math.max(0, Math.min(maxRow, curFocus.row + (nextRow - rowIndex))),
+          col: Math.max(0, Math.min(maxCol, curFocus.col + (nextCol - colIndex))),
+        }
+        setSelectionAnchor(anchor)
+        setSelectionFocus(targetFocus)
+      } else {
+        setSelectionAnchor({ row: nextRow, col: nextCol })
+        setSelectionFocus({ row: nextRow, col: nextCol })
+        focusCellByCoord(nextRow, nextCol)
       }
     }
   }
@@ -353,28 +525,15 @@ export function InventoryMatrixWorkspace({
         rows: current.rows.filter((row) => row.warehouseId !== warehouseId),
       }
     })
+    setEditingRowId(null)
   }
 
-  function shiftStartWeek(direction: -1 | 1) {
+  function appendWeeks(count: number) {
     setDraft((current) => {
-      if (!current || current.weeks.length === 0) return current
-      const first = current.weeks[0]
-      const target = direction === -1 ? prevIsoWeek(first.year, first.week) : nextIsoWeek(first.year, first.week)
-      const nextWeeks = buildConsecutiveWeeks(target.year, target.week, current.weeks.length)
-      return { ...current, weeks: nextWeeks }
-    })
-  }
-
-  function appendWeekColumn() {
-    setDraft((current) => {
-      if (!current || current.weeks.length >= 53) return current
-      const last = current.weeks[current.weeks.length - 1]
-      const next = nextIsoWeek(last.year, last.week)
-      const availableDate = isoSundayForWeek(next.year, next.week)
-      if (!availableDate) return current
+      if (!current || current.weeks.length >= MAX_WEEK_COLUMNS) return current
       return {
         ...current,
-        weeks: [...current.weeks, { year: next.year, week: next.week, key: weekColumnKey(next.year, next.week), availableDate }],
+        weeks: appendFutureWeeks(current.weeks, count, todayStr),
       }
     })
   }
@@ -395,58 +554,96 @@ export function InventoryMatrixWorkspace({
     })
   }
 
-  async function addWarehouseCandidate(candidate: XsyWarehouseCandidate) {
-    if (!draft) return
-    let warehouseId = candidate.warehouseId
-    let warehouseCode = candidate.code
-    let warehouseName = candidate.name
-    let portName = candidate.portName
-
-    if (!warehouseId) {
-      if (!candidate.folioRecordId) return
-      setAdoptingId(candidate.folioRecordId)
-      try {
-        const adopted = await postJson<{ warehouse: XsyWarehouseCandidate }>('/api/inventory-matrix/warehouses/adopt', {
-          folioRecordId: candidate.folioRecordId,
-        })
-        warehouseId = adopted.warehouse.warehouseId
-        warehouseCode = adopted.warehouse.code
-        warehouseName = adopted.warehouse.name
-        portName = adopted.warehouse.portName
-        setPayload((current) => {
-          if (!current) return current
-          return {
-            ...current,
-            availableWarehouses: current.availableWarehouses.map((item) =>
-              item.folioRecordId === candidate.folioRecordId ? adopted.warehouse : item,
-            ),
-          }
-        })
-      } catch (error) {
-        dispatchToast(requestErrorMessage(error, '接入 Folio 星双耀港口大仓失败'), 'error')
-        return
-      } finally {
-        setAdoptingId(null)
+  async function resolveCandidateWarehouse(candidate: XsyWarehouseCandidate): Promise<{
+    warehouseId: string
+    warehouseCode: string
+    warehouseName: string
+    portName: string
+  } | null> {
+    if (candidate.warehouseId) {
+      return {
+        warehouseId: candidate.warehouseId,
+        warehouseCode: candidate.code,
+        warehouseName: candidate.name,
+        portName: candidate.portName,
       }
     }
+    if (!candidate.folioRecordId) return null
+    setAdoptingId(candidate.folioRecordId)
+    try {
+      const adopted = await postJson<{ warehouse: XsyWarehouseCandidate }>('/api/inventory-matrix/warehouses/adopt', {
+        folioRecordId: candidate.folioRecordId,
+      })
+      setPayload((current) => {
+        if (!current) return current
+        return {
+          ...current,
+          availableWarehouses: current.availableWarehouses.map((item) =>
+            item.folioRecordId === candidate.folioRecordId ? adopted.warehouse : item,
+          ),
+        }
+      })
+      if (!adopted.warehouse.warehouseId) return null
+      return {
+        warehouseId: adopted.warehouse.warehouseId,
+        warehouseCode: adopted.warehouse.code,
+        warehouseName: adopted.warehouse.name,
+        portName: adopted.warehouse.portName,
+      }
+    } catch (error) {
+      dispatchToast(requestErrorMessage(error, '接入 Folio 星双耀港口大仓失败'), 'error')
+      return null
+    } finally {
+      setAdoptingId(null)
+    }
+  }
 
-    if (!warehouseId) return
+  async function addWarehouseCandidate(candidate: XsyWarehouseCandidate) {
+    if (!draft) return
+    const resolved = await resolveCandidateWarehouse(candidate)
+    if (!resolved) return
     const nextRow: MatrixRowDraft = {
-      warehouseId,
-      warehouseCode,
-      warehouseName,
-      portName,
+      warehouseId: resolved.warehouseId,
+      warehouseCode: resolved.warehouseCode,
+      warehouseName: resolved.warehouseName,
+      portName: resolved.portName,
       onHandQty: '0',
       transitByWeek: {},
       delayByWeek: {},
     }
     setDraft((current) => {
-      if (!current || current.rows.some((row) => row.warehouseId === warehouseId)) return current
+      if (!current || current.rows.some((row) => row.warehouseId === resolved.warehouseId)) return current
       return { ...current, rows: [...current.rows, nextRow] }
     })
-    setWarehousePickerOpen(false)
+    setAddDropdownOpen(false)
     setWarehouseQuery('')
-    dispatchToast(`已添加「${warehouseName}」，可拖动左侧手柄调整顺序后保存。`, 'info')
+    dispatchToast(`已添加「${resolved.warehouseName}」，可拖动左侧手柄调整顺序后保存。`, 'info')
+  }
+
+  async function replaceWarehouseRow(oldWarehouseId: string, candidate: XsyWarehouseCandidate) {
+    if (!draft) return
+    const resolved = await resolveCandidateWarehouse(candidate)
+    if (!resolved) return
+    setDraft((current) => {
+      if (!current || current.rows.some((row) => row.warehouseId === resolved.warehouseId)) return current
+      return {
+        ...current,
+        rows: current.rows.map((row) => (
+          row.warehouseId === oldWarehouseId
+            ? {
+                ...row,
+                warehouseId: resolved.warehouseId,
+                warehouseCode: resolved.warehouseCode,
+                warehouseName: resolved.warehouseName,
+                portName: resolved.portName,
+                delayByWeek: {},
+              }
+            : row
+        )),
+      }
+    })
+    setEditingRowId(null)
+    dispatchToast(`已将该行更换为「${resolved.warehouseName}」。`, 'info')
   }
 
   async function handleSave() {
@@ -515,11 +712,15 @@ export function InventoryMatrixWorkspace({
     }
   }
 
-  function handleRowDragStart(event: DragEvent<HTMLTableRowElement>, index: number) {
-    if (!canEditAny) return
+  function handleHandleDragStart(event: DragEvent<HTMLSpanElement>, index: number) {
+    if (!canEditAny || saving) return
     setDragIndex(index)
     event.dataTransfer.effectAllowed = 'move'
     event.dataTransfer.setData('text/plain', String(index))
+    const rowEl = rowRefs.current.get(index)
+    if (rowEl && typeof event.dataTransfer.setDragImage === 'function') {
+      event.dataTransfer.setDragImage(rowEl, 24, 16)
+    }
   }
 
   function handleRowDragOver(event: DragEvent<HTMLTableRowElement>, index: number) {
@@ -543,16 +744,24 @@ export function InventoryMatrixWorkspace({
     setDropIndex(null)
   }
 
-  const addableWarehouses = useMemo(() => {
+  const allAddableWarehouses = useMemo(() => {
     if (!payload || !draft) return []
     const existingIds = new Set(draft.rows.map((row) => row.warehouseId))
+    return payload.availableWarehouses.filter((item) => !(item.warehouseId && existingIds.has(item.warehouseId)))
+  }, [draft, payload])
+
+  const filteredAddableWarehouses = useMemo(() => {
     const keyword = warehouseQuery.trim().toLocaleLowerCase('zh-CN')
-    return payload.availableWarehouses.filter((item) => {
-      if (item.warehouseId && existingIds.has(item.warehouseId)) return false
-      if (!keyword) return true
-      return [item.name, item.code, item.portName, item.region].join(' ').toLocaleLowerCase('zh-CN').includes(keyword)
-    })
-  }, [draft, payload, warehouseQuery])
+    if (!keyword) return allAddableWarehouses
+    return allAddableWarehouses.filter((item) =>
+      [item.name, item.code, item.portName, item.region].join(' ').toLocaleLowerCase('zh-CN').includes(keyword),
+    )
+  }, [allAddableWarehouses, warehouseQuery])
+
+  const editingRow = useMemo(
+    () => (editingRowId && draft ? draft.rows.find((r) => r.warehouseId === editingRowId) ?? null : null),
+    [draft, editingRowId],
+  )
 
   if (loading && !payload) {
     return <LoadingState message="正在加载库存与船期矩阵…" />
@@ -567,12 +776,34 @@ export function InventoryMatrixWorkspace({
     )
   }
   if (!payload || payload.products.length === 0 || !draft || !activeProduct) {
-    return <EmptyState title="暂无可维护的产品" message="请先在产品管理中维护已配置包装重量的启用产品。" />
+    return (
+      <EmptyState
+        title="暂无参与计划的产品"
+        message="请点击右上角「计划产品」设置勾选需要参与计划的产品，或在产品管理中配置包装重量。"
+      />
+    )
   }
 
   const lastWeekHasData = draft.weeks.length > 0 && draft.rows.some(
     (row) => normalizeCellInput(row.transitByWeek[draft.weeks[draft.weeks.length - 1].key] ?? '') !== '',
   )
+  const firstWeek = draft.weeks[0]
+  const lastWeek = draft.weeks[draft.weeks.length - 1]
+  const weekRangeLabel = firstWeek && lastWeek
+    ? `本周起共 ${draft.weeks.length} 周（${firstWeek.year} W${firstWeek.week}–${lastWeek.year === firstWeek.year ? `W${lastWeek.week}` : `${lastWeek.year} W${lastWeek.week}`}）`
+    : ''
+
+  function cellSelectionClasses(rowIndex: number, colIndex: number): string[] {
+    if (!selectionRange) return []
+    const { minRow, maxRow, minCol, maxCol } = selectionRange
+    if (rowIndex < minRow || rowIndex > maxRow || colIndex < minCol || colIndex > maxCol) return []
+    const classes = ['inventory-matrix-td--selected']
+    if (rowIndex === minRow) classes.push('inventory-matrix-td--sel-top')
+    if (rowIndex === maxRow) classes.push('inventory-matrix-td--sel-bottom')
+    if (colIndex === minCol) classes.push('inventory-matrix-td--sel-left')
+    if (colIndex === maxCol) classes.push('inventory-matrix-td--sel-right')
+    return classes
+  }
 
   return (
     <Stack>
@@ -596,12 +827,9 @@ export function InventoryMatrixWorkspace({
 
       <Panel
         title={`${activeProduct.productName} 库存与船期`}
-        titleHint="可直接从 Excel 框选库存与各周在途吨数粘贴到任意单元格，超出当前表头的周数会自动顺延；拖动左侧手柄调整该产品的仓库顺序。"
+        titleHint="可在表格内框选单元格区域后直接粘贴覆盖（从 Excel 粘贴超宽时会自动顺延未来周）；仅拖动左侧手柄调整仓库行顺序；底部空行可直接从 Folio 下拉添加星双耀大仓。"
         actions={canEditAny ? (
           <PageActions>
-            <Button icon={<Plus size={15} />} disabled={saving} onClick={() => setWarehousePickerOpen(true)}>
-              添加星双耀大仓
-            </Button>
             {undoSnapshot ? (
               <Button icon={<Undo2 size={15} />} disabled={saving} onClick={undoLastPaste}>
                 撤销粘贴
@@ -625,7 +853,10 @@ export function InventoryMatrixWorkspace({
                   ariaLabel="库存日期"
                   value={draft.inventoryDate}
                   disabled={!effectiveCanWriteInventory || saving}
-                  onChange={(inventoryDate) => setDraft((current) => (current ? { ...current, inventoryDate } : current))}
+                  onChange={(inventoryDate) => {
+                    inventoryDateManualRef.current = true
+                    setDraft((current) => (current ? { ...current, inventoryDate } : current))
+                  }}
                 />
               </div>
             ) : null}
@@ -636,7 +867,10 @@ export function InventoryMatrixWorkspace({
                   ariaLabel="船期更新日期"
                   value={draft.transitDate}
                   disabled={!effectiveCanWriteTransit || saving}
-                  onChange={(transitDate) => setDraft((current) => (current ? { ...current, transitDate } : current))}
+                  onChange={(transitDate) => {
+                    transitDateManualRef.current = true
+                    setDraft((current) => (current ? { ...current, transitDate } : current))
+                  }}
                 />
               </div>
             ) : null}
@@ -646,36 +880,29 @@ export function InventoryMatrixWorkspace({
           </div>
 
           {effectiveCanReadTransit && effectiveCanWriteTransit && draft.weeks.length > 0 ? (
-            <div className="inventory-matrix-week-controls" aria-label="在途周数范围">
-              <Button
-                aria-label="起始周前移一周"
-                icon={<ChevronLeft size={14} />}
-                disabled={saving}
-                onClick={() => shiftStartWeek(-1)}
-              >
-                <span className="sr-only">起始周前移一周</span>
-              </Button>
-              <span className="inventory-matrix-week-controls__label">
-                {draft.weeks[0].year} 第 {draft.weeks[0].week}–{draft.weeks[draft.weeks.length - 1].week} 周
-              </span>
-              <Button
-                aria-label="起始周后移一周"
-                icon={<ChevronRight size={14} />}
-                disabled={saving}
-                onClick={() => shiftStartWeek(1)}
-              >
-                <span className="sr-only">起始周后移一周</span>
-              </Button>
-              <Button icon={<Plus size={14} />} disabled={saving || draft.weeks.length >= 53} onClick={appendWeekColumn}>
-                加一周
-              </Button>
+            <div className="inventory-matrix-week-controls" aria-label="未来在途周数">
+              <span className="inventory-matrix-week-controls__label">{weekRangeLabel}</span>
               <Button
                 icon={<Minus size={14} />}
                 disabled={saving || draft.weeks.length <= 1 || lastWeekHasData}
                 title={lastWeekHasData ? '清空最后一列数值后可减少周数' : '减少最后一列空周'}
                 onClick={shrinkLastWeekColumn}
               >
-                减少一周
+                减 1 周
+              </Button>
+              <Button
+                icon={<Plus size={14} />}
+                disabled={saving || draft.weeks.length >= MAX_WEEK_COLUMNS}
+                onClick={() => appendWeeks(1)}
+              >
+                加 1 周
+              </Button>
+              <Button
+                icon={<Plus size={14} />}
+                disabled={saving || draft.weeks.length >= MAX_WEEK_COLUMNS}
+                onClick={() => appendWeeks(4)}
+              >
+                加 4 周
               </Button>
             </div>
           ) : null}
@@ -692,225 +919,273 @@ export function InventoryMatrixWorkspace({
 
         <TableSystem.MatrixTable
           ariaLabel={`${activeProduct.productName}库存与船期录入表`}
-          tableClassName="inventory-matrix-table"
+          tableClassName={[
+            'inventory-matrix-table',
+            isSelecting && hasMultiSelection ? 'inventory-matrix-table--selecting' : '',
+          ].filter(Boolean).join(' ')}
           wrapClassName="inventory-matrix-scroll"
         >
-            <thead>
-              <tr>
-                <th className="inventory-matrix-th inventory-matrix-th--warehouse" rowSpan={effectiveCanReadTransit ? 2 : 1}>
-                  星双耀港口大仓
+          <thead>
+            <tr>
+              <th className="inventory-matrix-th inventory-matrix-th--warehouse" rowSpan={effectiveCanReadTransit ? 2 : 1}>
+                星双耀港口大仓
+              </th>
+              {effectiveCanReadInventory ? (
+                <th className="inventory-matrix-th inventory-matrix-th--num" rowSpan={effectiveCanReadTransit ? 2 : 1}>
+                  当前库存
                 </th>
-                {effectiveCanReadInventory ? (
-                  <th className="inventory-matrix-th inventory-matrix-th--num" rowSpan={effectiveCanReadTransit ? 2 : 1}>
-                    当前库存（吨）
-                  </th>
-                ) : null}
-                {effectiveCanReadTransit ? (
-                  <>
-                    <th className="inventory-matrix-th inventory-matrix-th--transit-group" colSpan={draft.weeks.length}>
-                      在途（吨 · 按年内 ISO 周）
-                    </th>
-                    <th className="inventory-matrix-th inventory-matrix-th--num inventory-matrix-th--summary" rowSpan={2}>
-                      在途小计
-                    </th>
-                  </>
-                ) : null}
-              </tr>
-              {effectiveCanReadTransit ? (
-                <tr>
-                  {draft.weeks.map((week, idx) => {
-                    const showYear = idx === 0 || week.year !== draft.weeks[idx - 1].year
-                    const pastWeek = Boolean(draft.transitDate && week.availableDate < draft.transitDate)
-                    return (
-                      <th
-                        key={week.key}
-                        className={pastWeek ? 'inventory-matrix-th inventory-matrix-th--week inventory-matrix-th--past' : 'inventory-matrix-th inventory-matrix-th--week'}
-                        title={`${week.year} 年第 ${week.week} 周（默认周日 ${week.availableDate} 可入仓）`}
-                      >
-                        <span className="inventory-matrix-week-num">
-                          {showYear ? `${week.year} W${week.week}` : `W${week.week}`}
-                        </span>
-                        <small className="inventory-matrix-week-date">{shortDate(week.availableDate)}</small>
-                      </th>
-                    )
-                  })}
-                </tr>
               ) : null}
-            </thead>
-
-            <tbody>
-              {draft.rows.map((row, rowIndex) => {
-                const invError = cellErrors.get(`${row.warehouseId}::inventory`)
-                const isDragging = dragIndex === rowIndex
-                const isDropTarget = dropIndex === rowIndex && dragIndex !== null && dragIndex !== rowIndex
-                const rowTransitMillis = totals?.rowTransitTotalsMillis[row.warehouseId] ?? 0
-
-                return (
-                  <tr
-                    key={row.warehouseId}
-                    draggable={canEditAny && !saving}
-                    onDragStart={(event) => handleRowDragStart(event, rowIndex)}
-                    onDragOver={(event) => handleRowDragOver(event, rowIndex)}
-                    onDrop={(event) => handleRowDrop(event, rowIndex)}
-                    onDragEnd={handleRowDragEnd}
-                    className={[
-                      'inventory-matrix-row',
-                      isDragging ? 'inventory-matrix-row--dragging' : '',
-                      isDropTarget ? 'inventory-matrix-row--drop-target' : '',
-                    ].filter(Boolean).join(' ')}
-                  >
-                    <th scope="row" className="inventory-matrix-td inventory-matrix-td--warehouse">
-                      <div className="inventory-matrix-warehouse-cell">
-                        {canEditAny ? (
-                          <span className="inventory-matrix-drag-handle" aria-hidden="true" title="拖动调整仓库行顺序">
-                            <GripVertical size={14} />
-                          </span>
-                        ) : null}
-                        <span className="inventory-matrix-warehouse-name">{row.warehouseName}</span>
-                        {canEditAny ? (
-                          <span className="inventory-matrix-row-controls">
-                            <button
-                              type="button"
-                              className="inventory-matrix-order-btn"
-                              aria-label={`上移 ${row.warehouseName}`}
-                              disabled={rowIndex === 0 || saving}
-                              onClick={() => moveRow(rowIndex, rowIndex - 1)}
-                            >
-                              <ArrowUp size={12} aria-hidden="true" />
-                            </button>
-                            <button
-                              type="button"
-                              className="inventory-matrix-order-btn"
-                              aria-label={`下移 ${row.warehouseName}`}
-                              disabled={rowIndex === draft.rows.length - 1 || saving}
-                              onClick={() => moveRow(rowIndex, rowIndex + 1)}
-                            >
-                              <ArrowDown size={12} aria-hidden="true" />
-                            </button>
-                            <TextAction
-                              danger
-                              disabled={draft.rows.length <= 1 || saving}
-                              icon={<Trash2 size={12} />}
-                              onClick={() => removeWarehouseRow(row.warehouseId)}
-                            >
-                              移除
-                            </TextAction>
-                          </span>
-                        ) : null}
-                      </div>
+              {effectiveCanReadTransit ? (
+                <>
+                  <th className="inventory-matrix-th inventory-matrix-th--transit-group" colSpan={draft.weeks.length}>
+                    未来在途（吨 · 从本周起顺延）
+                  </th>
+                  <th className="inventory-matrix-th inventory-matrix-th--num inventory-matrix-th--summary" rowSpan={2}>
+                    在途小计
+                  </th>
+                </>
+              ) : null}
+            </tr>
+            {effectiveCanReadTransit ? (
+              <tr>
+                {draft.weeks.map((week, idx) => {
+                  const showYear = idx === 0 || week.year !== draft.weeks[idx - 1].year
+                  const isCurrentWeek = week.year === currentIsoWeek.year && week.week === currentIsoWeek.week
+                  return (
+                    <th
+                      key={week.key}
+                      className={isCurrentWeek ? 'inventory-matrix-th inventory-matrix-th--week inventory-matrix-th--current-week' : 'inventory-matrix-th inventory-matrix-th--week'}
+                      title={`${week.year} 年第 ${week.week} 周（默认周日 ${week.availableDate} 可入仓）`}
+                    >
+                      <span className="inventory-matrix-week-num">
+                        {showYear ? `${week.year} W${week.week}` : `W${week.week}`}
+                      </span>
+                      <small className="inventory-matrix-week-date">
+                        {isCurrentWeek ? `本周·${shortDate(week.availableDate)}` : shortDate(week.availableDate)}
+                      </small>
                     </th>
+                  )
+                })}
+              </tr>
+            ) : null}
+          </thead>
 
-                    {effectiveCanReadInventory ? (
-                      <td
-                        className={[
-                          'inventory-matrix-td inventory-matrix-td--cell',
-                          invError ? 'inventory-matrix-td--error' : '',
-                          pastedCells.has(`${row.warehouseId}::inventory`) ? 'inventory-matrix-td--pasted' : '',
-                        ].filter(Boolean).join(' ')}
-                        title={invError ?? undefined}
-                      >
-                        {effectiveCanWriteInventory ? (
-                          <input
-                            ref={(el) => {
-                              const key = `${rowIndex}::inventory`
-                              if (el) inputRefs.current.set(key, el)
-                              else inputRefs.current.delete(key)
-                            }}
-                            aria-label={`${row.warehouseName} 当前库存`}
-                            className="inventory-matrix-input"
-                            type="text"
-                            inputMode="decimal"
-                            value={row.onHandQty}
-                            disabled={saving}
-                            onChange={(event) => updateRowInventory(row.warehouseId, event.target.value)}
-                            onPaste={(event) => handleCellPaste(event, rowIndex, { kind: 'inventory' })}
-                            onKeyDown={(event) => handleCellKeyDown(event, rowIndex, 'inventory')}
-                          />
-                        ) : (
-                          <span className="inventory-matrix-readonly">{row.onHandQty || '0'}</span>
-                        )}
+          <tbody>
+            {draft.rows.map((row, rowIndex) => {
+              const invError = cellErrors.get(`${row.warehouseId}::inventory`)
+              const isDragging = dragIndex === rowIndex
+              const isDropTarget = dropIndex === rowIndex && dragIndex !== null && dragIndex !== rowIndex
+              const rowTransitMillis = totals?.rowTransitTotalsMillis[row.warehouseId] ?? 0
+              const isRowEditing = editingRowId === row.warehouseId
+
+              return (
+                <tr
+                  key={row.warehouseId}
+                  ref={(el) => {
+                    if (el) rowRefs.current.set(rowIndex, el)
+                    else rowRefs.current.delete(rowIndex)
+                  }}
+                  onDragOver={(event) => handleRowDragOver(event, rowIndex)}
+                  onDrop={(event) => handleRowDrop(event, rowIndex)}
+                  onDragEnd={handleRowDragEnd}
+                  className={[
+                    'inventory-matrix-row',
+                    isDragging ? 'inventory-matrix-row--dragging' : '',
+                    isDropTarget ? 'inventory-matrix-row--drop-target' : '',
+                  ].filter(Boolean).join(' ')}
+                >
+                  <th scope="row" className="inventory-matrix-td inventory-matrix-td--warehouse">
+                    <div className="inventory-matrix-warehouse-cell">
+                      {canEditAny ? (
+                        <span
+                          className="inventory-matrix-drag-handle"
+                          draggable={!saving}
+                          onDragStart={(event) => handleHandleDragStart(event, rowIndex)}
+                          onDragEnd={handleRowDragEnd}
+                          aria-label={`拖动调整 ${row.warehouseName} 顺序`}
+                          title="拖动左侧手柄调整仓库行顺序"
+                        >
+                          <GripVertical size={14} aria-hidden="true" />
+                        </span>
+                      ) : null}
+                      <span className="inventory-matrix-warehouse-name">{row.warehouseName}</span>
+                      {canEditAny ? (
+                        <button
+                          ref={(el) => {
+                            if (el) editButtonRefs.current.set(row.warehouseId, el)
+                            else editButtonRefs.current.delete(row.warehouseId)
+                          }}
+                          type="button"
+                          className={isRowEditing ? 'inventory-matrix-edit-btn inventory-matrix-edit-btn--active' : 'inventory-matrix-edit-btn'}
+                          aria-label={`编辑 ${row.warehouseName}`}
+                          aria-expanded={isRowEditing}
+                          aria-haspopup="dialog"
+                          disabled={saving}
+                          title="更换仓库或移出当前矩阵"
+                          onClick={(event) => {
+                            editAnchorRef.current = event.currentTarget
+                            setEditingRowId((current) => (current === row.warehouseId ? null : row.warehouseId))
+                          }}
+                        >
+                          <Pencil size={12} aria-hidden="true" />
+                        </button>
+                      ) : null}
+                    </div>
+                  </th>
+
+                  {effectiveCanReadInventory ? (
+                    <td
+                      className={[
+                        'inventory-matrix-td inventory-matrix-td--cell',
+                        invError ? 'inventory-matrix-td--error' : '',
+                        pastedCells.has(`${row.warehouseId}::inventory`) ? 'inventory-matrix-td--pasted' : '',
+                        ...(effectiveCanWriteInventory ? cellSelectionClasses(rowIndex, 0) : []),
+                      ].filter(Boolean).join(' ')}
+                      title={invError ?? undefined}
+                      onMouseDown={effectiveCanWriteInventory ? (event) => handleCellMouseDown(event, rowIndex, 0) : undefined}
+                      onMouseEnter={effectiveCanWriteInventory ? () => handleCellMouseEnter(rowIndex, 0) : undefined}
+                    >
+                      {effectiveCanWriteInventory ? (
+                        <input
+                          ref={(el) => {
+                            const key = `${rowIndex}::inventory`
+                            if (el) inputRefs.current.set(key, el)
+                            else inputRefs.current.delete(key)
+                          }}
+                          aria-label={`${row.warehouseName} 当前库存`}
+                          className="inventory-matrix-input"
+                          type="text"
+                          inputMode="decimal"
+                          value={row.onHandQty}
+                          disabled={saving}
+                          onChange={(event) => updateRowInventory(row.warehouseId, event.target.value)}
+                          onCopy={handleCellCopy}
+                          onPaste={(event) => handleCellPaste(event, rowIndex, { kind: 'inventory' })}
+                          onKeyDown={(event) => handleCellKeyDown(event, rowIndex, 0)}
+                        />
+                      ) : (
+                        <span className="inventory-matrix-readonly">{row.onHandQty || '0'}</span>
+                      )}
+                    </td>
+                  ) : null}
+
+                  {effectiveCanReadTransit ? (
+                    <>
+                      {draft.weeks.map((week, weekIndex) => {
+                        const cellKey = `${row.warehouseId}::${week.key}`
+                        const cellError = cellErrors.get(cellKey)
+                        const delay = row.delayByWeek[week.key]
+                        const value = row.transitByWeek[week.key] ?? ''
+                        const colIndex = (effectiveCanWriteInventory ? 1 : 0) + weekIndex
+                        return (
+                          <td
+                            key={week.key}
+                            className={[
+                              'inventory-matrix-td inventory-matrix-td--cell',
+                              cellError ? 'inventory-matrix-td--error' : '',
+                              pastedCells.has(cellKey) ? 'inventory-matrix-td--pasted' : '',
+                              ...(effectiveCanWriteTransit ? cellSelectionClasses(rowIndex, colIndex) : []),
+                            ].filter(Boolean).join(' ')}
+                            title={cellError ?? (delay?.delayDays ? `已设延迟 +${delay.delayDays} 天，可入仓日 ${delay.availableDate}` : undefined)}
+                            onMouseDown={effectiveCanWriteTransit ? (event) => handleCellMouseDown(event, rowIndex, colIndex) : undefined}
+                            onMouseEnter={effectiveCanWriteTransit ? () => handleCellMouseEnter(rowIndex, colIndex) : undefined}
+                          >
+                            {effectiveCanWriteTransit ? (
+                              <div className="inventory-matrix-cell-wrap">
+                                <input
+                                  ref={(el) => {
+                                    const key = `${rowIndex}::${week.key}`
+                                    if (el) inputRefs.current.set(key, el)
+                                    else inputRefs.current.delete(key)
+                                  }}
+                                  aria-label={`${row.warehouseName} 第 ${week.year}-W${week.week} 周在途`}
+                                  className="inventory-matrix-input"
+                                  type="text"
+                                  inputMode="decimal"
+                                  value={value}
+                                  disabled={saving}
+                                  onChange={(event) => updateRowTransit(row.warehouseId, week.key, event.target.value)}
+                                  onCopy={handleCellCopy}
+                                  onPaste={(event) => handleCellPaste(event, rowIndex, { kind: 'transit', weekIndex })}
+                                  onKeyDown={(event) => handleCellKeyDown(event, rowIndex, colIndex)}
+                                />
+                                {delay?.delayDays ? (
+                                  <span className="inventory-matrix-delay-tag">+{delay.delayDays}天</span>
+                                ) : null}
+                              </div>
+                            ) : (
+                              <span className="inventory-matrix-readonly">{value || '—'}</span>
+                            )}
+                          </td>
+                        )
+                      })}
+                      <td className="inventory-matrix-td inventory-matrix-td--summary">
+                        {rowTransitMillis > 0 ? formatTotalMillis(rowTransitMillis) : '0'}
                       </td>
-                    ) : null}
+                    </>
+                  ) : null}
+                </tr>
+              )
+            })}
 
-                    {effectiveCanReadTransit ? (
-                      <>
-                        {draft.weeks.map((week, weekIndex) => {
-                          const cellKey = `${row.warehouseId}::${week.key}`
-                          const cellError = cellErrors.get(cellKey)
-                          const delay = row.delayByWeek[week.key]
-                          const value = row.transitByWeek[week.key] ?? ''
-                          return (
-                            <td
-                              key={week.key}
-                              className={[
-                                'inventory-matrix-td inventory-matrix-td--cell',
-                                cellError ? 'inventory-matrix-td--error' : '',
-                                pastedCells.has(cellKey) ? 'inventory-matrix-td--pasted' : '',
-                              ].filter(Boolean).join(' ')}
-                              title={cellError ?? (delay?.delayDays ? `已设延迟 +${delay.delayDays} 天，可入仓日 ${delay.availableDate}` : undefined)}
-                            >
-                              {effectiveCanWriteTransit ? (
-                                <div className="inventory-matrix-cell-wrap">
-                                  <input
-                                    ref={(el) => {
-                                      const key = `${rowIndex}::${week.key}`
-                                      if (el) inputRefs.current.set(key, el)
-                                      else inputRefs.current.delete(key)
-                                    }}
-                                    aria-label={`${row.warehouseName} 第 ${week.year}-W${week.week} 周在途`}
-                                    className="inventory-matrix-input"
-                                    type="text"
-                                    inputMode="decimal"
-                                    value={value}
-                                    disabled={saving}
-                                    onChange={(event) => updateRowTransit(row.warehouseId, week.key, event.target.value)}
-                                    onPaste={(event) => handleCellPaste(event, rowIndex, { kind: 'transit', weekIndex })}
-                                    onKeyDown={(event) => handleCellKeyDown(event, rowIndex, week.key)}
-                                  />
-                                  {delay?.delayDays ? (
-                                    <span className="inventory-matrix-delay-tag">+{delay.delayDays}天</span>
-                                  ) : null}
-                                </div>
-                              ) : (
-                                <span className="inventory-matrix-readonly">{value || '—'}</span>
-                              )}
-                            </td>
-                          )
-                        })}
-                        <td className="inventory-matrix-td inventory-matrix-td--summary">
-                          {rowTransitMillis > 0 ? formatTotalMillis(rowTransitMillis) : '0'}
-                        </td>
-                      </>
-                    ) : null}
-                  </tr>
-                )
-              })}
-            </tbody>
-
-            <tfoot>
-              <tr className="inventory-matrix-total-row">
-                <th scope="row" className="inventory-matrix-td inventory-matrix-td--warehouse">
-                  合计（{draft.rows.length} 仓）
+            {canEditAny ? (
+              <tr className="inventory-matrix-add-row">
+                <th scope="row" className="inventory-matrix-td inventory-matrix-td--warehouse inventory-matrix-td--add-row">
+                  <button
+                    ref={addTriggerRef}
+                    type="button"
+                    className="inventory-matrix-add-trigger"
+                    aria-label="选择星双耀大仓添加新行"
+                    aria-controls={addPopoverId}
+                    aria-expanded={addDropdownOpen}
+                    aria-haspopup="listbox"
+                    disabled={saving || adoptingId !== null}
+                    onClick={() => setAddDropdownOpen((open) => !open)}
+                  >
+                    <Plus size={14} aria-hidden="true" />
+                    <span>{allAddableWarehouses.length > 0 ? '选择星双耀大仓…' : '全部星双耀大仓已添加'}</span>
+                    {allAddableWarehouses.length > 0 ? <ChevronDown size={13} aria-hidden="true" /> : null}
+                  </button>
                 </th>
                 {effectiveCanReadInventory ? (
-                  <td className="inventory-matrix-td inventory-matrix-td--total-num" data-testid="matrix-inventory-total">
-                    {formatTotalMillis(totals?.inventoryMillis ?? 0)}
-                  </td>
+                  <td className="inventory-matrix-td inventory-matrix-td--placeholder">—</td>
                 ) : null}
                 {effectiveCanReadTransit ? (
                   <>
                     {draft.weeks.map((week) => (
-                      <td key={week.key} className="inventory-matrix-td inventory-matrix-td--total-num">
-                        {formatTotalMillis(totals?.weekTotalsMillis[week.key] ?? 0)}
-                      </td>
+                      <td key={week.key} className="inventory-matrix-td inventory-matrix-td--placeholder">—</td>
                     ))}
-                    <td className="inventory-matrix-td inventory-matrix-td--grand-transit" data-testid="matrix-transit-total">
-                      {formatTotalMillis(totals?.grandTransitMillis ?? 0)}
-                    </td>
+                    <td className="inventory-matrix-td inventory-matrix-td--placeholder">—</td>
                   </>
                 ) : null}
               </tr>
-            </tfoot>
+            ) : null}
+          </tbody>
+
+          <tfoot>
+            <tr className="inventory-matrix-total-row">
+              <th scope="row" className="inventory-matrix-td inventory-matrix-td--warehouse">
+                合计（{draft.rows.length} 仓）
+              </th>
+              {effectiveCanReadInventory ? (
+                <td className="inventory-matrix-td inventory-matrix-td--total-num" data-testid="matrix-inventory-total">
+                  {formatTotalMillis(totals?.inventoryMillis ?? 0)}
+                </td>
+              ) : null}
+              {effectiveCanReadTransit ? (
+                <>
+                  {draft.weeks.map((week) => (
+                    <td key={week.key} className="inventory-matrix-td inventory-matrix-td--total-num">
+                      {formatTotalMillis(totals?.weekTotalsMillis[week.key] ?? 0)}
+                    </td>
+                  ))}
+                  <td className="inventory-matrix-td inventory-matrix-td--grand-transit" data-testid="matrix-transit-total">
+                    {formatTotalMillis(totals?.grandTransitMillis ?? 0)}
+                  </td>
+                </>
+              ) : null}
+            </tr>
+          </tfoot>
         </TableSystem.MatrixTable>
 
         {effectiveCanReadTransit ? (
@@ -927,61 +1202,128 @@ export function InventoryMatrixWorkspace({
         ) : null}
       </Panel>
 
-      <Modal
-        open={warehousePickerOpen}
-        title="添加星双耀港口大仓"
-        onClose={() => { if (!adoptingId) { setWarehousePickerOpen(false); setWarehouseQuery('') } }}
+      <FloatingPopover
+        anchorRef={addTriggerRef}
+        className="inventory-matrix-dropdown"
+        exclusiveGroup="inventory-matrix-inline"
+        id={addPopoverId}
+        label="选择星双耀港口大仓"
+        open={addDropdownOpen}
+        placement="bottom-start"
+        role="dialog"
+        width="auto"
+        onClose={() => { if (!adoptingId) { setAddDropdownOpen(false); setWarehouseQuery('') } }}
       >
-        <Stack compact>
-          <p className="muted">仅展示 Folio 中归属星双耀的港口大仓；客户收货地点仅供制单使用，不会出现在此列表中。</p>
-          <SearchField
-            ariaLabel="搜索星双耀港口大仓"
-            placeholder="搜索仓库名称或编号"
-            value={warehouseQuery}
-            onValueChange={setWarehouseQuery}
-          />
-          {addableWarehouses.length === 0 ? (
-            <EmptyState
-              title="没有可添加的星双耀港口大仓"
-              message="Folio 中现有的星双耀港口大仓均已加入当前产品矩阵；如需新增港口大仓，请先在 Folio 仓库资料中新增并归属星双耀集团。"
+        <div className="inventory-matrix-dropdown__content">
+          <div className="inventory-matrix-dropdown__hint">
+            从 Folio 实时拉取星双耀港口大仓
+          </div>
+          {allAddableWarehouses.length > 6 ? (
+            <input
+              type="search"
+              className="inventory-matrix-dropdown__search"
+              aria-label="筛选星双耀港口大仓"
+              placeholder="输入仓库名或编号筛选"
+              value={warehouseQuery}
+              onChange={(event) => setWarehouseQuery(event.target.value)}
             />
+          ) : null}
+          {filteredAddableWarehouses.length === 0 ? (
+            <div className="inventory-matrix-dropdown__empty">
+              {allAddableWarehouses.length === 0
+                ? 'Folio 中全部星双耀港口大仓均已加入当前产品矩阵。'
+                : '没有匹配的星双耀港口大仓。'}
+            </div>
           ) : (
-            <ul className="inventory-matrix-picker-list" aria-label="可选星双耀港口大仓">
-              {addableWarehouses.map((candidate) => {
+            <ul className="inventory-matrix-dropdown__list" role="listbox" aria-label="可选星双耀港口大仓">
+              {filteredAddableWarehouses.map((candidate) => {
                 const key = candidate.warehouseId ?? candidate.folioRecordId ?? candidate.name
                 const busy = adoptingId !== null && adoptingId === candidate.folioRecordId
                 return (
-                  <li key={key} className="inventory-matrix-picker-item">
-                    <div className="inventory-matrix-picker-item__info">
-                      <strong>{candidate.name}</strong>
-                      <small>
-                        {candidate.code}
-                        {candidate.region && candidate.region !== '未分区' ? ` / ${candidate.region}` : ''}
-                      </small>
-                    </div>
-                    <div className="inventory-matrix-picker-item__actions">
-                      <Badge value={candidate.adopted ? '已接入' : 'Folio 新增'} />
-                      <Button
-                        variant="primary"
-                        disabled={adoptingId !== null}
-                        loading={busy}
-                        onClick={() => void addWarehouseCandidate(candidate)}
-                      >
-                        添加
-                      </Button>
-                    </div>
+                  <li key={key}>
+                    <button
+                      type="button"
+                      role="option"
+                      aria-selected={false}
+                      className="inventory-matrix-dropdown__option"
+                      disabled={adoptingId !== null}
+                      onClick={() => void addWarehouseCandidate(candidate)}
+                    >
+                      <span className="inventory-matrix-dropdown__option-main">
+                        <strong>{candidate.name}</strong>
+                        <small>
+                          {candidate.code}
+                          {candidate.region && candidate.region !== '未分区' ? ` · ${candidate.region}` : ''}
+                        </small>
+                      </span>
+                      {!candidate.adopted ? (
+                        <Badge value={busy ? '接入中…' : 'Folio 新增'} />
+                      ) : null}
+                    </button>
                   </li>
                 )
               })}
             </ul>
           )}
-          <ModalActions align="end">
-            <Button disabled={adoptingId !== null} onClick={() => { setWarehousePickerOpen(false); setWarehouseQuery('') }}>
-              关闭
-            </Button>
-          </ModalActions>
-        </Stack>
-      </Modal>
+        </div>
+      </FloatingPopover>
+
+      <FloatingPopover
+        anchorRef={editAnchorRef}
+        className="inventory-matrix-dropdown"
+        exclusiveGroup="inventory-matrix-inline"
+        id={editPopoverId}
+        label={editingRow ? `编辑 ${editingRow.warehouseName}` : '编辑仓库行'}
+        open={Boolean(editingRow)}
+        placement="bottom-start"
+        role="dialog"
+        width="auto"
+        onClose={() => { if (!adoptingId) setEditingRowId(null) }}
+      >
+        {editingRow ? (
+          <div className="inventory-matrix-dropdown__content">
+            <div className="inventory-matrix-dropdown__hint">
+              编辑行：{editingRow.warehouseName}
+            </div>
+            {allAddableWarehouses.length > 0 ? (
+              <>
+                <div className="inventory-matrix-dropdown__section-title">更换为其他星双耀港口大仓</div>
+                <ul className="inventory-matrix-dropdown__list" aria-label="可更换的星双耀港口大仓">
+                  {allAddableWarehouses.map((candidate) => {
+                    const key = candidate.warehouseId ?? candidate.folioRecordId ?? candidate.name
+                    return (
+                      <li key={key}>
+                        <button
+                          type="button"
+                          className="inventory-matrix-dropdown__option"
+                          disabled={adoptingId !== null}
+                          onClick={() => void replaceWarehouseRow(editingRow.warehouseId, candidate)}
+                        >
+                          <span className="inventory-matrix-dropdown__option-main">
+                            <strong>{candidate.name}</strong>
+                            <small>{candidate.code}</small>
+                          </span>
+                          {!candidate.adopted ? <Badge value="Folio 新增" /> : null}
+                        </button>
+                      </li>
+                    )
+                  })}
+                </ul>
+              </>
+            ) : null}
+            <div className="inventory-matrix-dropdown__divider" />
+            <button
+              type="button"
+              className="inventory-matrix-dropdown__danger-action"
+              disabled={draft.rows.length <= 1 || saving || adoptingId !== null}
+              onClick={() => removeWarehouseRow(editingRow.warehouseId)}
+            >
+              <Trash2 size={13} aria-hidden="true" />
+              <span>{draft.rows.length <= 1 ? '至少保留一个仓库' : '移出当前矩阵'}</span>
+            </button>
+          </div>
+        ) : null}
+      </FloatingPopover>
 
       {confirmDialog}
     </Stack>

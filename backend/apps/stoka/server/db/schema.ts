@@ -952,3 +952,19 @@ export const folioIntakeSources = pgTable('folio_intake_sources', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 })
+
+export const planningProductSettings = pgTable(
+  'planning_product_settings',
+  {
+    productId: text('product_id')
+      .primaryKey()
+      .references(() => products.id, { onDelete: 'cascade' }),
+    sortOrder: integer('sort_order').notNull(),
+    updatedBy: text('updated_by').references(() => users.id),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('idx_planning_product_settings_sort').on(table.sortOrder, table.productId),
+    check('chk_planning_product_settings_sort', sql`${table.sortOrder} >= 0`),
+  ],
+)

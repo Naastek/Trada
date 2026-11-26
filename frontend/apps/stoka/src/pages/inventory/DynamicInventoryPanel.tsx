@@ -6,7 +6,7 @@ import { HelpTip } from '@trada/ui/surfaces'
 import { Button, Field, FieldFrame, FilterGrid, Panel, PageActions, SelectField, Stack, TextAction, DataTable, SegmentedControl, type DataTableColumn } from '../../components/Primitives'
 import { requestErrorMessage, requestErrorStatus, requestJson } from '../../api/client'
 import { useAutoDataSync } from '../../hooks/useAutoDataSync'
-import { activeProducts, ton } from '../../utils/format'
+import { planningProducts, ton } from '../../utils/format'
 import { DEFAULT_PLAN_MODEL, PLAN_MODEL_LABELS, type PlanModel } from '../../planModel'
 import type { AppData } from '../../types'
 import { addInventoryDays, inventoryBusinessDate, inventoryTimestamp, inventoryPeriods, periodBalance, readDynamicState, validInventoryDate, type DynamicInventoryResponse, type DynamicViewState, type DynamicWarehouse, type InventoryEvent } from './dynamicInventory'
@@ -23,7 +23,7 @@ function Quantity({ value }: { value: number | null | undefined }) {
 export function DynamicInventoryPanel({ data, planModel = DEFAULT_PLAN_MODEL }: { data: AppData; planModel?: PlanModel }) {
   const today = inventoryBusinessDate()
   const [state, setState] = useState(() => readDynamicState(window.location.search, today))
-  const products = activeProducts(data)
+  const products = planningProducts(data)
   const productId = products.some((product) => product.id === state.productId) ? state.productId : products[0]?.id ?? ''
   const [result, setResult] = useState<{ key: string; data: DynamicInventoryResponse | null; error: string }>({ key: '', data: null, error: '' })
   const [loading, setLoading] = useState(false)
@@ -101,7 +101,7 @@ export function DynamicInventoryPanel({ data, planModel = DEFAULT_PLAN_MODEL }: 
   return <Stack>
     <Panel title="库存预测" hint="单位：吨；负数表示预测缺口。" titleHint="以各仓库存有效日期的日终库存为起点，从次日起推演。">
       <FilterGrid>
-        <SelectField label="产品 / SKU" required wrapOptionLabels value={productId} onChange={(value) => change({ productId: value })} options={products.map((product) => ({ value: product.id, label: product.product_name }))} />
+        <SelectField label="产品 / SKU" required wrapOptionLabels sortOptions={false} value={productId} onChange={(value) => change({ productId: value })} options={products.map((product) => ({ value: product.id, label: product.product_name }))} />
         <SelectField label="推演范围" required value={String(state.days)} onChange={(value) => change({ days: value === '90' ? 90 : value === '60' ? 60 : 30 })} options={[30, 60, 90].map((days) => ({ value: String(days), label: `未来 ${days} 天` }))} sortOptions={false} />
         <SelectField label="查看仓库走势" required wrapOptionLabels value={warehouse?.warehouseId ?? ''} onChange={(value) => change({ warehouseId: value })} options={warehouses.map((row) => ({ value: row.warehouseId, label: row.name }))} />
       </FilterGrid>

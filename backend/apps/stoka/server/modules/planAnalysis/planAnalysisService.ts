@@ -3,6 +3,7 @@ import { badRequest, forbidden, unauthorized } from '../../shared/errors.js'
 import { toFixedTon, toNumber } from '../../shared/numbers.js'
 import type { CurrentUser, Queryable } from '../../shared/types.js'
 import { getCustomerScope } from '../auth/permissions.js'
+import { getPlanningProductScope } from '../masterData/planningProductsService.js'
 import {
   buildPlanAnalysisRowsForMonths,
   planAnalysisBusinessDate,
@@ -204,7 +205,9 @@ export async function getPlanAnalysis(
   const toMonth = parseMonth(query.toMonth, currentMonth, '结束月份')
   const months = enumerateMonths(fromMonth, toMonth)
   const requestedCustomerIds = optionalIds(query.customerId, '客户')
-  const productIds = optionalIds(query.productId, '产品')
+  const requestedProductIds = optionalIds(query.productId, '产品')
+  const planningScope = await getPlanningProductScope(pool)
+  const productIds = requestedProductIds ?? (planningScope.configured ? planningScope.enabledIds : null)
   const warehouseIds = optionalIds(query.warehouseId, '仓库')
   const scope = await getCustomerScope(pool, user)
   if (requestedCustomerIds && scope.restricted

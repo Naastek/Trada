@@ -207,8 +207,19 @@ export function valueText(value: unknown) {
   return String(value ?? '')
 }
 
-export function activeProducts(data: AppData) {
+export function activeProducts(data: Pick<AppData, 'products'>) {
   return data.products.filter((product) => product.status === 'active' && product.storage_state !== 'pending')
+}
+
+export function planningProducts(data: Pick<AppData, 'products'>) {
+  return activeProducts(data)
+    .filter((product) => product.planning_enabled !== false)
+    .sort((left, right) => {
+      const orderLeft = left.planning_sort_order ?? Number.MAX_SAFE_INTEGER
+      const orderRight = right.planning_sort_order ?? Number.MAX_SAFE_INTEGER
+      if (orderLeft !== orderRight) return orderLeft - orderRight
+      return left.product_code.localeCompare(right.product_code, 'en')
+    })
 }
 
 export function activeCustomers(data: AppData) {

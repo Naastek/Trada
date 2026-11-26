@@ -12,6 +12,7 @@ import {
 import { personalPlanViewIdentity } from '../customerPlan/personalPlanView.js'
 import { activeInventoriesSql } from '../inventory/inventorySourceSql.js'
 import { getConsumptionRate } from '../inventory/inventoryService.js'
+import { getPlanningProductScope } from '../masterData/planningProductsService.js'
 import { getParameterNumber } from '../parameters/parameterService.js'
 import { weeklyShipmentSupplySql } from '../shipment/shipmentScheduleSupply.js'
 import { buildFullMatrixPeriods, FullMatrixGrain, periodKeyForDate, publicCell, RowAccumulator, RowMeta, sortMatrixRowsByUrgency } from './fullMatrixPresentation.js'
@@ -117,7 +118,11 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
   const calculationFreshness = await getCalculationFreshness(pool)
   const hasCurrentShipmentSnapshot = await hasCurrentShipmentScheduleSnapshot(pool)
   const customerIds = parseFilterList(query.customerIds)
-  const productIds = parseFilterList(query.productIds)
+  const requestedProductIds = parseFilterList(query.productIds)
+  const planningScope = await getPlanningProductScope(pool)
+  const productIds = requestedProductIds.length > 0
+    ? requestedProductIds
+    : (planningScope.configured ? planningScope.enabledIds : [])
   const warehouseIds = parseFilterList(query.warehouseIds)
   const riskOnly = parseBoolean(query.riskOnly)
   const today = observationDate(query.today)
@@ -661,6 +666,11 @@ export async function getFullMatrix(pool: Queryable, query: Record<string, unkno
     const rightRank = right.nearestRiskLevel ? riskRank[right.nearestRiskLevel] : 4
     if (leftRank !== rightRank) return leftRank - rightRank
     if (left.lowestProjectedBalanceQty !== right.lowestProjectedBalanceQty) return left.lowestProjectedBalanceQty - right.lowestProjectedBalanceQty
+    if (planningScope.configured) {
+      const leftOrder = planningScope.orderByProductId.get(left.productId) ?? Number.MAX_SAFE_INTEGER
+      const rightOrder = planningScope.orderByProductId.get(right.productId) ?? Number.MAX_SAFE_INTEGER
+      if (leftOrder !== rightOrder) return leftOrder - rightOrder
+    }
     return `${left.productName}${left.warehouseName}`.localeCompare(
       `${right.productName}${right.warehouseName}`,
       'zh-Hans-CN',

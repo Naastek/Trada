@@ -7,7 +7,7 @@ import { requestErrorStatus, requestJson, SESSION_EXPIRED_EVENT, STOKA_DATA_CHAN
 import { Button, ChoiceSelectControl, ChoiceSelectField, DataTable, DataSyncStatus, defaultTableColumnWidth, Field, HelpTip, Modal, ModalActions, Page, PageActions, SearchField, SegmentedControl, Stack, TableColumnSettings, TableControlSummary, TableFilterNumber, TableFilterSelect, type DataTableColumn, type TableFilterChip } from '../../components/Primitives'
 import { hasStokaPermission } from '../../navigation'
 import { isNumberFilterActive } from '../../tableColumnFilters'
-import { todayLocalDate } from '../../utils/format'
+import { planningProducts, todayLocalDate } from '../../utils/format'
 import type { AppData, User } from '../../types'
 import { atomKey, buildPivot, csvCell, defaultView, dimensionKey, dimensionLabels, dimensions, dimensionText, filterCount, filterRows, groupKey, groupSummaries, loadViews, metricLabels, metrics, normalizeResponse, numberText, presets, rangeError, readAnalysisUrl, sortRows, statusLabels, summarize, viewStorageKey, writeAnalysisUrl, type AnalysisTotals, type AnalysisView, type Dimension, type Metric, type PlanAnalysisPayload, type PlanAnalysisResponse, type PlanAnalysisRow, type ViewState } from './planAnalysisModel'
 import './PlanAnalysisPage.css'
@@ -98,7 +98,7 @@ function PlanAnalysisWorkspace({ user, referenceData }: { user: User; referenceD
     return () => controller.abort()
   }, [queryKey, state.fromMonth, state.toMonth, nonce, validation])
   useEffect(() => {
-    const changed = (event: Event) => { const reason = (event as CustomEvent<StokaDataChangedEventDetail>).detail?.reason; if (!reason || reason === 'feishu-sync') reload() }
+    const changed = (event: Event) => { const reason = (event as CustomEvent<StokaDataChangedEventDetail>).detail?.reason; if (!reason || reason === 'feishu-sync' || reason === 'planning-products') reload() }
     const revoked = () => { setResponse(null); setDetail(null) }
     window.addEventListener(STOKA_DATA_CHANGED_EVENT, changed); window.addEventListener(SESSION_EXPIRED_EVENT, revoked)
     return () => { window.removeEventListener(STOKA_DATA_CHANGED_EVENT, changed); window.removeEventListener(SESSION_EXPIRED_EVENT, revoked) }
@@ -140,7 +140,7 @@ function PlanAnalysisWorkspace({ user, referenceData }: { user: User; referenceD
   const options = useMemo(() => {
     const reference: Record<Dimension, Array<[string, string]>> = {
       customer: (referenceData?.customers ?? []).map((row) => [row.id, row.customer_name]),
-      product: (referenceData?.products ?? []).map((row) => [row.id, `${row.product_name}${row.product_code ? ` / ${row.product_code}` : ''}`]),
+      product: (referenceData ? planningProducts(referenceData) : []).map((row) => [row.id, `${row.product_name}${row.product_code ? ` / ${row.product_code}` : ''}`]),
       warehouse: (referenceData?.warehouses ?? []).map((row) => [row.id, row.warehouse_name]), month: [],
     }
     return Object.fromEntries(dimensions.map((field) => [field, [...new Map([...reference[field], ...allRows.map((row): [string, string] => [dimensionKey(row, field), dimensionText(row, field)])]).entries()].map(([value, label]) => ({ value, label }))])) as Record<Dimension, Array<{ value: string; label: string }>>

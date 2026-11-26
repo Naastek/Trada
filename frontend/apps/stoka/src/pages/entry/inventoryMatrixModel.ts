@@ -81,12 +81,29 @@ export type ProductMatrixDraft = {
   rows: MatrixRowDraft[]
 }
 
+export type CellCoord = {
+  row: number
+  col: number
+}
+
+export type CellRange = {
+  minRow: number
+  maxRow: number
+  minCol: number
+  maxCol: number
+}
+
 const DAY_MS = 86_400_000
-const MAX_WEEK_COLUMNS = 53
+export const DEFAULT_WEEK_COUNT = 12
+export const MAX_WEEK_COLUMNS = 53
 const NUMERIC_12_3_PATTERN = /^\d{1,9}(?:\.\d{1,3})?$/
 
 export function weekColumnKey(year: number, week: number): string {
   return `${year}-W${String(week).padStart(2, '0')}`
+}
+
+export function compareIsoWeek(a: { year: number; week: number }, b: { year: number; week: number }): number {
+  return a.year - b.year || a.week - b.week
 }
 
 export function getIsoWeekFromDate(dateOnly: string): { year: number; week: number } {
@@ -141,6 +158,19 @@ export function buildConsecutiveWeeks(startYear: number, startWeek: number, coun
   return result
 }
 
+export function appendFutureWeeks(weeks: MatrixWeekColumn[], count: number, today: string): MatrixWeekColumn[] {
+  if (count <= 0) return weeks
+  const nextWeeks = weeks.map((w) => ({ ...w }))
+  for (let i = 0; i < count && nextWeeks.length < MAX_WEEK_COLUMNS; i += 1) {
+    const last = nextWeeks[nextWeeks.length - 1]
+    const next = last ? nextIsoWeek(last.year, last.week) : getIsoWeekFromDate(today)
+    const availableDate = isoSundayForWeek(next.year, next.week)
+    if (!availableDate) break
+    nextWeeks.push({ year: next.year, week: next.week, key: weekColumnKey(next.year, next.week), availableDate })
+  }
+  return nextWeeks
+}
+
 export function formatEditableNumber(raw: string | number | null | undefined): string {
   if (raw === null || raw === undefined || raw === '') return ''
   const text = String(raw).trim()
@@ -180,18 +210,38 @@ export function formatTotalMillis(millis: number): string {
 }
 
 export function createDraftFromProduct(product: MatrixProductDto, today: string): ProductMatrixDraft {
-  const fallbackWeeks = product.weeks && product.weeks.length > 0
-    ? product.weeks
-    : (() => {
-        const current = getIsoWeekFromDate(product.transitDate || today)
-        return buildConsecutiveWeeks(current.year, current.week, 7)
-      })()
+  const currentWeek = getIsoWeekFromDate(today)
+  const providedFutureWeeks = (product.weeks ?? [])
+    .filter((week) => compareIsoWeek(week, currentWeek) >= 0)
+    .map((week) => ({ ...week }))
+
+  let weeks: MatrixWeekColumn[]
+  if (providedFutureWeeks.length > 0) {
+    const last = providedFutureWeeks[providedFutureWeeks.length - 1]
+    // Always start from currentWeek and span at least DEFAULT_WEEK_COUNT weeks
+    const spanned: MatrixWeekColumn[] = []
+    let cursor = { ...currentWeek }
+    while (compareIsoWeek(cursor, last) <= 0 && spanned.length < MAX_WEEK_COLUMNS) {
+      const availableDate = isoSundayForWeek(cursor.year, cursor.week)
+      if (availableDate) {
+        spanned.push({ year: cursor.year, week: cursor.week, key: weekColumnKey(cursor.year, cursor.week), availableDate })
+      }
+      cursor = nextIsoWeek(cursor.year, cursor.week)
+    }
+    weeks = spanned.length < DEFAULT_WEEK_COUNT
+      ? appendFutureWeeks(spanned, DEFAULT_WEEK_COUNT - spanned.length, today)
+      : spanned
+  } else {
+    weeks = buildConsecutiveWeeks(currentWeek.year, currentWeek.week, DEFAULT_WEEK_COUNT)
+  }
+
+  const visibleWeekKeys = new Set(weeks.map((w) => w.key))
 
   return {
     productId: product.productId,
     inventoryDate: product.inventoryDate ?? today,
     transitDate: product.transitDate ?? today,
-    weeks: fallbackWeeks.map((week) => ({ ...week })),
+    weeks,
     rows: product.rows.map((row) => ({
       warehouseId: row.warehouseId,
       warehouseCode: row.warehouseCode,
@@ -199,9 +249,13 @@ export function createDraftFromProduct(product: MatrixProductDto, today: string)
       portName: row.portName,
       onHandQty: formatEditableNumber(row.onHandQtyTon),
       transitByWeek: Object.fromEntries(
-        Object.entries(row.transitByWeek ?? {}).map(([key, value]) => [key, formatEditableNumber(value)]),
+        Object.entries(row.transitByWeek ?? {})
+          .filter(([key]) => visibleWeekKeys.has(key))
+          .map(([key, value]) => [key, formatEditableNumber(value)]),
       ),
-      delayByWeek: { ...(row.delayByWeek ?? {}) },
+      delayByWeek: Object.fromEntries(
+        Object.entries(row.delayByWeek ?? {}).filter(([key]) => visibleWeekKeys.has(key)),
+      ),
     })),
   }
 }
@@ -233,10 +287,23 @@ export function reorderRows<T>(rows: T[], fromIndex: number, toIndex: number): T
   return next
 }
 
+export function normalizeCellRange(anchor: CellCoord, focus: CellCoord): CellRange {
+  return {
+    minRow: Math.min(anchor.row, focus.row),
+    maxRow: Math.max(anchor.row, focus.row),
+    minCol: Math.min(anchor.col, focus.col),
+    maxCol: Math.max(anchor.col, focus.col),
+  }
+}
+
+export function isMultiCellRange(range: CellRange | null): boolean {
+  if (!range) return false
+  return range.maxRow > range.minRow || range.maxCol > range.minCol
+}
+
 export function parseClipboardMatrix(text: string): string[][] {
   const normalized = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n')
   const lines = normalized.split('\n')
-  // Excel appends a trailing newline to copied ranges; drop trailing empty line(s)
   while (lines.length > 1 && lines[lines.length - 1] === '') {
     lines.pop()
   }
@@ -255,17 +322,10 @@ export type PasteMatrixResult = {
   overflowRows: number
   invalidCells: Array<{ rowLabel: string; colLabel: string; rawValue: string }>
   pastedCellKeys: string[]
+  touchedInventory: boolean
+  touchedTransit: boolean
 }
 
-/**
- * Applies a rectangular TSV/Excel paste starting at `(startRowIndex, startCol)`.
- * When `includeInventoryCol` is true:
- *   col 0 = inventory, col 1..N = weeks[0..N-1]
- * When `includeInventoryCol` is false (transit-only user):
- *   col 0..N-1 = weeks[0..N-1]
- * Automatically appends consecutive ISO weeks (with cross-year rollover) when
- * pasted columns exceed current week headers and transit editing is allowed.
- */
 export function applyClipboardPaste(input: {
   draft: ProductMatrixDraft
   clipboardText: string
@@ -273,10 +333,10 @@ export function applyClipboardPaste(input: {
   startColumn: PasteTargetColumn
   canWriteInventory: boolean
   canWriteShipments: boolean
+  selectionRange?: CellRange | null
 }): PasteMatrixResult {
-  const { draft, clipboardText, startRowIndex, startColumn, canWriteInventory, canWriteShipments } = input
-  const grid = parseClipboardMatrix(clipboardText)
-  const maxPasteCols = Math.max(...grid.map((row) => row.length), 0)
+  const { draft, clipboardText, startRowIndex, startColumn, canWriteInventory, canWriteShipments, selectionRange } = input
+  const rawGrid = parseClipboardMatrix(clipboardText)
   const nextWeeks = draft.weeks.map((week) => ({ ...week }))
   const nextRows = draft.rows.map((row) => ({
     ...row,
@@ -284,10 +344,47 @@ export function applyClipboardPaste(input: {
     delayByWeek: { ...row.delayByWeek },
   }))
 
-  const startOffset = startColumn.kind === 'inventory'
-    ? 0
-    : (canWriteInventory ? 1 : 0) + startColumn.weekIndex
+  const hasMultiSelection = isMultiCellRange(selectionRange ?? null)
+  const effectiveStartRow = hasMultiSelection && selectionRange ? selectionRange.minRow : startRowIndex
+  const startOffset = hasMultiSelection && selectionRange
+    ? selectionRange.minCol
+    : startColumn.kind === 'inventory'
+      ? 0
+      : (canWriteInventory ? 1 : 0) + startColumn.weekIndex
 
+  // If user selected a multi-cell box and pasted a single value, fill every cell in the selection box.
+  const isSingleCellClipboard = rawGrid.length === 1 && rawGrid[0].length === 1
+  const grid: string[][] = hasMultiSelection && selectionRange && isSingleCellClipboard
+    ? Array.from(
+        { length: selectionRange.maxRow - selectionRange.minRow + 1 },
+        () => Array.from({ length: selectionRange.maxCol - selectionRange.minCol + 1 }, () => rawGrid[0][0]),
+      )
+    : rawGrid
+
+  let touchedInventory = false
+  let touchedTransit = false
+
+  // When pasting into a multi-cell selection box, clear the selected range first so stale values are cleanly replaced.
+  if (hasMultiSelection && selectionRange) {
+    for (let r = selectionRange.minRow; r <= selectionRange.maxRow && r < nextRows.length; r += 1) {
+      const targetRow = nextRows[r]
+      for (let c = selectionRange.minCol; c <= selectionRange.maxCol; c += 1) {
+        if (canWriteInventory && c === 0) {
+          targetRow.onHandQty = ''
+          touchedInventory = true
+        } else if (canWriteShipments) {
+          const weekIndex = canWriteInventory ? c - 1 : c
+          const weekCol = nextWeeks[weekIndex]
+          if (weekCol) {
+            targetRow.transitByWeek[weekCol.key] = ''
+            touchedTransit = true
+          }
+        }
+      }
+    }
+  }
+
+  const maxPasteCols = Math.max(...grid.map((row) => row.length), 0)
   let expandedWeeks = 0
   if (canWriteShipments && maxPasteCols > 0) {
     const neededTransitCols = canWriteInventory
@@ -311,7 +408,7 @@ export function applyClipboardPaste(input: {
   let appliedCols = 0
 
   for (let r = 0; r < grid.length; r += 1) {
-    const targetRowIndex = startRowIndex + r
+    const targetRowIndex = effectiveStartRow + r
     if (targetRowIndex >= nextRows.length) break
     appliedRows += 1
     const targetRow = nextRows[targetRowIndex]
@@ -327,6 +424,7 @@ export function applyClipboardPaste(input: {
         }
         targetRow.onHandQty = cleaned
         pastedCellKeys.push(`${targetRow.warehouseId}::inventory`)
+        touchedInventory = true
         continue
       }
       if (!canWriteShipments) continue
@@ -339,10 +437,11 @@ export function applyClipboardPaste(input: {
       }
       targetRow.transitByWeek[weekCol.key] = cleaned === '0' ? '' : cleaned
       pastedCellKeys.push(`${targetRow.warehouseId}::${weekCol.key}`)
+      touchedTransit = true
     }
   }
 
-  const overflowRows = Math.max(0, startRowIndex + grid.length - nextRows.length)
+  const overflowRows = Math.max(0, effectiveStartRow + grid.length - nextRows.length)
   return {
     nextDraft: { ...draft, weeks: nextWeeks, rows: nextRows },
     appliedRows,
@@ -351,7 +450,71 @@ export function applyClipboardPaste(input: {
     overflowRows,
     invalidCells,
     pastedCellKeys,
+    touchedInventory,
+    touchedTransit,
   }
+}
+
+export function clearSelectionCells(input: {
+  draft: ProductMatrixDraft
+  range: CellRange
+  canWriteInventory: boolean
+  canWriteShipments: boolean
+}): { nextDraft: ProductMatrixDraft; touchedInventory: boolean; touchedTransit: boolean } {
+  const { draft, range, canWriteInventory, canWriteShipments } = input
+  const nextRows = draft.rows.map((row) => ({
+    ...row,
+    transitByWeek: { ...row.transitByWeek },
+    delayByWeek: { ...row.delayByWeek },
+  }))
+  let touchedInventory = false
+  let touchedTransit = false
+
+  for (let r = range.minRow; r <= range.maxRow && r < nextRows.length; r += 1) {
+    const row = nextRows[r]
+    for (let c = range.minCol; c <= range.maxCol; c += 1) {
+      if (canWriteInventory && c === 0) {
+        row.onHandQty = ''
+        touchedInventory = true
+      } else if (canWriteShipments) {
+        const weekIndex = canWriteInventory ? c - 1 : c
+        const week = draft.weeks[weekIndex]
+        if (week) {
+          row.transitByWeek[week.key] = ''
+          touchedTransit = true
+        }
+      }
+    }
+  }
+
+  return {
+    nextDraft: { ...draft, rows: nextRows },
+    touchedInventory,
+    touchedTransit,
+  }
+}
+
+export function serializeSelectionToTsv(
+  draft: ProductMatrixDraft,
+  range: CellRange,
+  hasInventoryCol: boolean,
+): string {
+  const lines: string[] = []
+  for (let r = range.minRow; r <= range.maxRow && r < draft.rows.length; r += 1) {
+    const row = draft.rows[r]
+    const cols: string[] = []
+    for (let c = range.minCol; c <= range.maxCol; c += 1) {
+      if (hasInventoryCol && c === 0) {
+        cols.push(row.onHandQty ?? '')
+      } else {
+        const weekIndex = hasInventoryCol ? c - 1 : c
+        const week = draft.weeks[weekIndex]
+        cols.push(week ? (row.transitByWeek[week.key] ?? '') : '')
+      }
+    }
+    lines.push(cols.join('\t'))
+  }
+  return lines.join('\n')
 }
 
 export function computeMatrixTotals(draft: ProductMatrixDraft) {

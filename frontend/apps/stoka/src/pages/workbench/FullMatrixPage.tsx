@@ -21,12 +21,12 @@ import { useInspectionData } from './useInspectionData'
 import { DEFAULT_PLAN_MODEL, PLAN_MODEL_LABELS, type PlanModel } from '../../planModel'
 import { matrixCompatibleInspectionContext, readInspectionContext, writeInspectionContext } from '../../inspectionContext'
 import {
-  activeProducts,
   activeWarehouses,
   displayDate,
   displayDateRange,
   formatWarehouseName,
   n,
+  planningProducts,
   todayLocalDate,
   ton,
 } from '../../utils/format'
@@ -239,7 +239,7 @@ export function FullMatrixPage({
     [periods, rows],
   )
 
-  const productOptions = activeProducts(data).map((product) => ({
+  const productOptions = planningProducts(data).map((product) => ({
     value: product.id,
     label: product.product_name,
   }))

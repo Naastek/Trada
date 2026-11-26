@@ -32,6 +32,7 @@ import { useViewState } from './hooks/useViewState'
 import { PassAuthRedirectPage, AccessDeniedPage } from './pages/auth/AuthPages'
 import { dispatchToast } from './components/toastEvents'
 import { PlanModelSelector } from './components/PlanModelSelector'
+import { PlanningProductsControl } from './components/PlanningProductsControl'
 import { useStokaDataEvents } from './hooks/useStokaDataEvents'
 import { PlanScenarioControl } from './components/PlanScenarioControl'
 import { InventoryCalculationHelp } from './components/InventoryCalculationHelp'
@@ -859,6 +860,18 @@ function StokaWorkspace({
             loading={loading} loadError={loadError || planLoadError} onReload={() => { void (loadError ? reload() : refreshSharedPlans()) }} />
         ) : null}
         <PlanPublicationNotice notice={planPublication.notice} onAcknowledged={() => planPublication.setNotice(null)} onChanged={() => planPublication.reload(true)} />
+        {PLAN_MODEL_VIEWS.has(activeView) || activeView === 'plan_analysis' ? (
+          <PlanningProductsControl
+            products={data.products}
+            canEdit={!isReadOnlyPreviewActive() && (
+              hasStokaPermission(user, 'config.master_data.write', ['admin', 'planner'])
+              || canWriteInventory(user)
+              || canWriteTransit(user)
+              || hasStokaPermission(user, 'entry.demands.write', [...CUSTOMER_OPERATION_ROLES])
+            )}
+            onSaved={reload}
+          />
+        ) : null}
         {PLAN_MODEL_VIEWS.has(activeView) ? (
           <PlanModelSelector
             value={planModel}

@@ -2,6 +2,7 @@ import { createMutationAwareRouter } from '../../shared/mutationHandlerCompletio
 import { HttpError } from '../../shared/errors.js'
 import { assertCanAccessCustomer, customerScopeQuery, getEffectivePermissionKeys, requireAnyPermission, requireAuth, requirePermission } from '../auth/permissions.js'
 import { withAutomaticCalculation } from '../calculation/autoCalculation.js'
+import { publishStokaDataChange } from '../dataEvents/dataEvents.js'
 import {
   adoptCoreFolioRecord,
   enrichCustomersWithCoreFolio,
@@ -9,6 +10,11 @@ import {
   enrichWarehousesWithCoreFolio,
   listCoreFolioCatalog,
 } from './coreFolioCatalog.js'
+import {
+  enrichProductsWithPlanningMeta,
+  listPlanningProducts,
+  savePlanningProducts,
+} from './planningProductsService.js'
 import {
   bindProductToCustomer,
   createProductUnit,
@@ -71,8 +77,36 @@ export function createMasterDataRoutes() {
          from pending_product_specifications where lifecycle = 'pending'
          order by product_code`,
       )
-      const rows = await enrichProductsWithCoreFolio(request.pool, result.rows as Record<string, unknown>[])
+      const enriched = await enrichProductsWithCoreFolio(request.pool, result.rows as Record<string, unknown>[])
+      const rows = await enrichProductsWithPlanningMeta(request.pool, enriched)
       response.json({ rows })
+    } catch (error) {
+      next(error)
+    }
+  })
+  const writePlanningProducts = [
+    requireAuth,
+    requireAnyPermission(
+      'config.master_data.write',
+      'entry.inventory.write',
+      'entry.shipments.write',
+      'entry.demands.write',
+    ),
+  ]
+  router.get('/planning-products', requireAuth, async (request, response, next) => {
+    try {
+      response.json(await listPlanningProducts(request.pool))
+    } catch (error) {
+      next(error)
+    }
+  })
+  router.put('/planning-products', ...writePlanningProducts, async (request, response, next) => {
+    try {
+      const result = await withAutomaticCalculation(request, (client) =>
+        savePlanningProducts(client, request.currentUser?.id, request.body),
+      )
+      publishStokaDataChange(request.pool, 'planning-products', result.calculation?.calculationRunId)
+      response.json(result)
     } catch (error) {
       next(error)
     }

@@ -2,10 +2,14 @@ import { describe, expect, it } from 'vitest'
 import {
   applyClipboardPaste,
   buildConsecutiveWeeks,
+  clearSelectionCells,
   computeMatrixTotals,
+  createDraftFromProduct,
+  DEFAULT_WEEK_COUNT,
   formatTotalMillis,
   nextIsoWeek,
   reorderRows,
+  serializeSelectionToTsv,
   type ProductMatrixDraft,
 } from './inventoryMatrixModel'
 
@@ -32,6 +36,43 @@ describe('inventoryMatrixModel', () => {
     expect(weeks[2].availableDate).toBe('2027-01-10')
   })
 
+  it('starts from current week, hides past weeks, and defaults to 12 future weeks', () => {
+    const draft = createDraftFromProduct(
+      {
+        productId: 'SKU-001',
+        productCode: 'SKU-001',
+        productName: '黄维艺',
+        productFamily: '起酥油',
+        specification: '16kg/箱',
+        hasSavedOrder: true,
+        inventoryDate: '2026-11-17',
+        transitDate: '2026-11-17',
+        weeks: [
+          { year: 2026, week: 47, key: '2026-W47', availableDate: '2026-11-22' },
+          { year: 2026, week: 48, key: '2026-W48', availableDate: '2026-11-29' },
+        ],
+        rows: [
+          {
+            warehouseId: 'WH-1',
+            warehouseCode: '01',
+            warehouseName: '上海仓',
+            portName: '上海',
+            sortOrder: 0,
+            onHandQtyTon: '100',
+            transitByWeek: { '2026-W47': '999', '2026-W48': '50' },
+            delayByWeek: {},
+          },
+        ],
+      },
+      '2026-11-26', // ISO week 2026-W48
+    )
+
+    expect(draft.weeks).toHaveLength(DEFAULT_WEEK_COUNT)
+    expect(draft.weeks[0].key).toBe('2026-W48')
+    expect(draft.rows[0].transitByWeek['2026-W47']).toBeUndefined()
+    expect(draft.rows[0].transitByWeek['2026-W48']).toBe('50')
+  })
+
   it('pastes an Excel rectangular range with commas, auto-expands cross-year week columns, and computes totals', () => {
     const draft = sampleDraft()
     // 3 rows x 5 cols: Inventory + W51, W52, W53, and auto-expanded 2027-W01!
@@ -56,6 +97,8 @@ describe('inventoryMatrixModel', () => {
     expect(result.expandedWeeks).toBe(1)
     expect(result.overflowRows).toBe(0)
     expect(result.invalidCells).toEqual([])
+    expect(result.touchedInventory).toBe(true)
+    expect(result.touchedTransit).toBe(true)
     expect(result.nextDraft.weeks.map((w) => w.key)).toEqual(['2026-W51', '2026-W52', '2026-W53', '2027-W01'])
     expect(result.nextDraft.rows[0].onHandQty).toBe('1448')
     expect(result.nextDraft.rows[0].transitByWeek['2027-W01']).toBe('121')
@@ -65,6 +108,42 @@ describe('inventoryMatrixModel', () => {
     expect(formatTotalMillis(totals.inventoryMillis)).toBe('2,179')
     expect(formatTotalMillis(totals.weekTotalsMillis['2027-W01'])).toBe('367')
     expect(formatTotalMillis(totals.grandTransitMillis)).toBe('1,218')
+  })
+
+  it('overwrites a selected rectangular range cleanly on paste, fill, clear, and TSV copy', () => {
+    const draft = sampleDraft()
+    draft.rows[0].transitByWeek = { '2026-W51': '88', '2026-W52': '99' }
+    draft.rows[1].transitByWeek = { '2026-W51': '77', '2026-W52': '66' }
+
+    // Paste a 2x1 column into a 2x2 selection -> clears uncovered cells in selection box!
+    const overwritten = applyClipboardPaste({
+      draft,
+      clipboardText: '10\n20',
+      startRowIndex: 0,
+      startColumn: { kind: 'transit', weekIndex: 0 },
+      canWriteInventory: true,
+      canWriteShipments: true,
+      selectionRange: { minRow: 0, maxRow: 1, minCol: 1, maxCol: 2 },
+    })
+    expect(overwritten.touchedInventory).toBe(false)
+    expect(overwritten.touchedTransit).toBe(true)
+    expect(overwritten.nextDraft.rows[0].transitByWeek['2026-W51']).toBe('10')
+    expect(overwritten.nextDraft.rows[0].transitByWeek['2026-W52']).toBe('')
+    expect(overwritten.nextDraft.rows[1].transitByWeek['2026-W51']).toBe('20')
+    expect(overwritten.nextDraft.rows[1].transitByWeek['2026-W52']).toBe('')
+
+    // Serialize selection to TSV
+    expect(serializeSelectionToTsv(overwritten.nextDraft, { minRow: 0, maxRow: 1, minCol: 1, maxCol: 2 }, true)).toBe('10\t\n20\t')
+
+    // Clear selection
+    const cleared = clearSelectionCells({
+      draft: overwritten.nextDraft,
+      range: { minRow: 0, maxRow: 1, minCol: 1, maxCol: 2 },
+      canWriteInventory: true,
+      canWriteShipments: true,
+    })
+    expect(cleared.nextDraft.rows[0].transitByWeek['2026-W51']).toBe('')
+    expect(cleared.nextDraft.rows[1].transitByWeek['2026-W51']).toBe('')
   })
 
   it('reports overflow rows and invalid pasted text without corrupting structure', () => {

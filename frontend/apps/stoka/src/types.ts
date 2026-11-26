@@ -57,6 +57,8 @@ export type Product = {
   shelf_life_days: number | null
   min_production_qty: string | null
   status: string
+  planning_enabled?: boolean
+  planning_sort_order?: number | null
 }
 
 export type Customer = {
