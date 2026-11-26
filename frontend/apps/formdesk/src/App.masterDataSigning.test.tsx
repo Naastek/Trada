@@ -199,8 +199,8 @@ function SigningPreviewHarness() {
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
 
-    await userEvent.click(screen.getByRole('button', { name: '权限与偏好' }))
-    expect(await screen.findByRole('heading', { name: '权限与偏好' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'FormDesk 设置' }))
+    expect(await screen.findByRole('heading', { name: 'FormDesk 设置' })).toBeInTheDocument()
     await userEvent.click(screen.getByRole('tab', { name: '数据导出' }))
 
     expect(screen.getByRole('heading', { name: '数据导出' })).toBeInTheDocument()

@@ -195,7 +195,7 @@ describe('Richer Folio fusion review regressions', () => {
     render(<ToastProvider eventName={RICHER_TOAST_EVENT}><App /></ToastProvider>)
 
     await screen.findByText('经营透视摘要')
-    fireEvent.click(screen.getByRole('button', { name: '系统设置' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Richer 设置' }))
     fireEvent.click(within(await screen.findByRole('row', { name: /铜精矿/ })).getByRole('button', { name: '编辑' }))
     const dialog = await screen.findByRole('dialog', { name: '编辑品类' })
     fireEvent.click(within(dialog).getByRole('button', { name: '保存' }))

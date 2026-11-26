@@ -213,7 +213,7 @@ describe('Richer management accounting workspace', () => {
     const nav = screen.getByRole('navigation', { name: 'Richer 主导航' })
     const folioGroup = within(nav).getByRole('group', { name: 'Folio' })
     expect(within(folioGroup).getAllByRole('button').map((button) => button.textContent)).toEqual(['往来集团', '往来主体', '我方主体', '产品', '合同'])
-    fireEvent.click(screen.getByRole('button', { name: '系统设置' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Richer 设置' }))
     expect(await screen.findByText('铜精矿')).toBeInTheDocument()
     expect(screen.queryByText('历史资料维护')).not.toBeInTheDocument()
   })
@@ -403,7 +403,7 @@ describe('Richer management accounting workspace', () => {
   })
   it('keeps local category creation available in 系统设置 while product creation uses embedded Folio modal', async () => {
     const newCategory = { id: 'cat-new', name: '精炼铜', status: 'active' as const }; const fetch = mockApi({ [`POST ${API}/categories`]: { category: newCategory } }); render(<App />); await screen.findByText('经营透视摘要')
-    fireEvent.click(screen.getByRole('button', { name: '系统设置' })); fireEvent.click(await screen.findByRole('button', { name: '新增品类' })); const dialog = await screen.findByRole('dialog', { name: '新增品类' }); fireEvent.change(within(dialog).getByLabelText('品类名称'), { target: { value: newCategory.name } }); fireEvent.click(within(dialog).getByRole('button', { name: '保存' })); await waitFor(() => expect(fetch).toHaveBeenCalledWith(`${API}/categories`, expect.objectContaining({ method: 'POST' })))
+    fireEvent.click(screen.getByRole('button', { name: 'Richer 设置' })); fireEvent.click(await screen.findByRole('button', { name: '新增品类' })); const dialog = await screen.findByRole('dialog', { name: '新增品类' }); fireEvent.change(within(dialog).getByLabelText('品类名称'), { target: { value: newCategory.name } }); fireEvent.click(within(dialog).getByRole('button', { name: '保存' })); await waitFor(() => expect(fetch).toHaveBeenCalledWith(`${API}/categories`, expect.objectContaining({ method: 'POST' })))
   })
   // Reconciliation UI tab is postponed to the order-integration phase.
   it.skip('confirms only the selected contract executions and excludes legacy executions without a terms version', async () => {

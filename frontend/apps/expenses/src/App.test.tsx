@@ -75,7 +75,7 @@ describe('Expenses app', () => {
     expect(screen.getByRole('tab', { name: '交通费' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '规则测试' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '变更记录' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'PDF 信息栏设置' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Expenses 设置' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '飞书用户匹配' })).not.toBeInTheDocument()
   })
 
@@ -249,14 +249,14 @@ describe('Expenses app', () => {
     render(<App />)
     expect(await screen.findByRole('heading', { name: '上传发票与其他附件' })).toBeInTheDocument()
     expect(screen.getAllByText('普通用户').length).toBeGreaterThan(0)
-    expect(screen.queryByRole('button', { name: 'PDF 信息栏设置' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Expenses 设置' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '飞书用户匹配' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '规则维护' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '规则测试' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '变更记录' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '我的飞书' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '打开导航菜单' }))
-    expect(within(screen.getByRole('navigation', { name: '手机导航' })).queryByRole('button', { name: 'PDF 信息栏设置' })).not.toBeInTheDocument()
+    expect(within(screen.getByRole('navigation', { name: '手机导航' })).queryByRole('button', { name: 'Expenses 设置' })).not.toBeInTheDocument()
   })
 
   it('falls back from an inaccessible refreshed page without losing other URL state', async () => {
@@ -282,7 +282,7 @@ describe('Expenses app', () => {
 
   it('opens the admin settings page and protects an unsaved system setting', async () => {
     render(<App />)
-    fireEvent.click(await screen.findByRole('button', { name: 'PDF 信息栏设置' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Expenses 设置' }))
     const reimbursementDate = await screen.findByRole('checkbox', { name: '信息栏 报销日期' })
     fireEvent.click(reimbursementDate)
 
@@ -290,10 +290,10 @@ describe('Expenses app', () => {
     const dialog = await screen.findByRole('dialog', { name: '放弃未保存的导出设置？' })
     fireEvent.click(within(dialog).getByRole('button', { name: '取消' }))
     expect(screen.getByRole('checkbox', { name: '信息栏 报销日期' })).toBeChecked()
-    expect(screen.getByRole('button', { name: 'PDF 信息栏设置' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByRole('button', { name: 'Expenses 设置' })).toHaveAttribute('aria-current', 'page')
 
     fireEvent.click(screen.getByRole('button', { name: '打开导航菜单' }))
-    expect(within(screen.getByRole('navigation', { name: '手机导航' })).getByRole('button', { name: 'PDF 信息栏设置' })).toHaveAttribute('aria-current', 'page')
+    expect(within(screen.getByRole('navigation', { name: '手机导航' })).getByRole('button', { name: 'Expenses 设置' })).toHaveAttribute('aria-current', 'page')
   })
 
   it('keeps a reopened batch selected across view switches and reloads', async () => {

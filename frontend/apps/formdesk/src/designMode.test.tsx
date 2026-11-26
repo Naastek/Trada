@@ -38,9 +38,9 @@ describe('FormDesk Design Mode', () => {
     expect(screen.getByRole('heading', { name: '送货单信息' })).toBeInTheDocument()
     expect(screen.getAllByText(/提货委托书/).length).toBeGreaterThan(0)
 
-    await userEvent.click(screen.getByRole('button', { name: '权限与偏好' }))
+    await userEvent.click(screen.getByRole('button', { name: '偏好设置' }))
 
-    expect(await screen.findByRole('heading', { name: '权限与偏好' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '偏好设置' })).toBeInTheDocument()
     await userEvent.click(screen.getByRole('tab', { name: '账号与签名' }))
     expect(screen.getAllByText('设计模式制单员').length).toBeGreaterThan(0)
   })

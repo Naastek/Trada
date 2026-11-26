@@ -452,7 +452,8 @@ function createPreviewFixture(signatureLayers?: SignatureLayerState) {
     const mobileNavigation = screen.getByRole('navigation', { name: '手机导航' })
     expect(within(mobileNavigation).getByRole('button', { name: '往来主体' })).toBeInTheDocument()
     expect(within(mobileNavigation).getByRole('button', { name: '签章' })).toBeInTheDocument()
-    expect(within(mobileNavigation).getByRole('button', { name: '权限与偏好' })).toBeInTheDocument()
+    expect(within(mobileNavigation).getByRole('button', { name: '偏好设置' })).toBeInTheDocument()
+    expect(within(mobileNavigation).getByRole('button', { name: 'FormDesk 设置' })).toBeInTheDocument()
 
     await userEvent.click(within(mobileNavigation).getByRole('button', { name: '往来主体' }))
 

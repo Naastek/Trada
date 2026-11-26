@@ -41,7 +41,7 @@ const NAV = [
   { view: 'rules' as const, label: '规则维护', icon: FileJson, group: '规则与设置' as const, adminOnly: true },
   { view: 'test' as const, label: '规则测试', icon: FileSearch, group: '规则与设置' as const, adminOnly: true },
   { view: 'audit' as const, label: '变更记录', icon: History, group: '规则与设置' as const, adminOnly: true },
-  { view: 'pdf-export-settings' as const, label: 'PDF 信息栏设置', icon: Settings2, group: '规则与设置' as const, adminOnly: true },
+  { view: 'pdf-export-settings' as const, label: 'Expenses 设置', icon: Settings2, group: '规则与设置' as const, adminOnly: true },
 ]
 const FORM_OPTIONS = ['费用报销', '费用报销单', '付款申请', '自定义'].map((value) => ({ value, label: value }))
 const ACTIVE_BATCH_STORAGE_KEY = 'expenses:active-batch-id'

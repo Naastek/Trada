@@ -22,21 +22,53 @@ describe('App', () => {
     installAppTestMocks(bootstrap)
   })
 
-  it('opens preferences hub from sidebar and mobile navigation without duplicate workspace entries', async () => {
+  it('opens personal preferences and FormDesk settings from sidebar and mobile navigation without duplicate workspace entries', async () => {
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
     const nav = screen.getByRole('navigation', { name: '主导航' })
-    await userEvent.click(within(nav).getByRole('button', { name: '权限与偏好' }))
-    expect(await screen.findByRole('heading', { name: '权限与偏好' })).toBeInTheDocument()
-    expect(within(nav).getByRole('button', { name: '权限与偏好' })).toHaveAttribute('aria-current', 'page')
+    await userEvent.click(within(nav).getByRole('button', { name: '偏好设置' }))
+    expect(await screen.findByRole('heading', { name: '偏好设置' })).toBeInTheDocument()
+    expect(within(nav).getByRole('button', { name: '偏好设置' })).toHaveAttribute('aria-current', 'page')
     expect(window.location.hash).toBe('#preferences')
     expect(screen.getByRole('button', { name: '保存我的默认' })).toBeInTheDocument()
-    expect(screen.getAllByRole('button', { name: '权限与偏好' })).toHaveLength(1)
+    expect(screen.getAllByRole('button', { name: '偏好设置' })).toHaveLength(1)
+    expect(screen.queryByRole('tab', { name: '客户权限' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('tab', { name: '数据导出' })).not.toBeInTheDocument()
+
+    await userEvent.click(within(nav).getByRole('button', { name: 'FormDesk 设置' }))
+    expect(await screen.findByRole('heading', { name: 'FormDesk 设置' })).toBeInTheDocument()
+    expect(within(nav).getByRole('button', { name: 'FormDesk 设置' })).toHaveAttribute('aria-current', 'page')
+    expect(window.location.hash).toBe('#settings')
+    expect(screen.getByRole('tab', { name: '客户权限' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: '资料可见性' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: '产品配置' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: '数据导出' })).toBeInTheDocument()
+
     await userEvent.click(screen.getByRole('button', { name: '打开导航菜单' }))
     const mobile = screen.getByRole('navigation', { name: '手机导航' })
-    await userEvent.click(within(mobile).getByRole('button', { name: '权限与偏好' }))
-    expect(await screen.findByRole('heading', { name: '权限与偏好' })).toBeInTheDocument()
+    await userEvent.click(within(mobile).getByRole('button', { name: '偏好设置' }))
+    expect(await screen.findByRole('heading', { name: '偏好设置' })).toBeInTheDocument()
     expect(screen.queryByRole('navigation', { name: '手机导航' })).not.toBeInTheDocument()
+  })
+
+  it('hides FormDesk settings from ordinary users and keeps personal preferences free of admin controls', async () => {
+    bootstrap.currentUser.role = 'user'
+    window.history.replaceState(null, '', '/#settings')
+    render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+    const nav = screen.getByRole('navigation', { name: '主导航' })
+    expect(within(nav).getByRole('button', { name: '偏好设置' })).toBeInTheDocument()
+    expect(within(nav).queryByRole('button', { name: 'FormDesk 设置' })).not.toBeInTheDocument()
+    expect(window.location.hash).toBe('#draft')
+
+    await userEvent.click(within(nav).getByRole('button', { name: '偏好设置' }))
+    expect(await screen.findByRole('heading', { name: '偏好设置' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: '默认抬头与显示' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: '常用产品' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: '账号与签名' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '显示偏好' }))
+    expect(await screen.findByRole('dialog', { name: '显示偏好' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '管理用户选择' })).not.toBeInTheDocument()
   })
 
   it('does not duplicate the shared read-only simulation entry in the workspace', async () => {
@@ -108,7 +140,8 @@ describe('App', () => {
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
     expect(screen.getByRole('button', { name: '往来主体' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '权限与偏好' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '偏好设置' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'FormDesk 设置' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '显示偏好' })).not.toBeInTheDocument()
     expect(screen.queryByRole('checkbox', { name: '显示全部资料' })).not.toBeInTheDocument()
     expect(screen.queryByRole('group', { name: '资料变更通知' })).not.toBeInTheDocument()
@@ -317,7 +350,8 @@ describe('App', () => {
     expect(screen.queryByRole('button', { name: /编辑签章素材/ })).not.toBeInTheDocument()
     expect(screen.queryByLabelText('素材类型')).not.toBeInTheDocument()
 
-    await userEvent.click(screen.getByRole('button', { name: '权限与偏好' }))
+    expect(screen.queryByRole('button', { name: 'FormDesk 设置' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '偏好设置' }))
     expect(screen.queryByRole('tab', { name: '数据导出' })).not.toBeInTheDocument()
   })
 
@@ -388,8 +422,8 @@ describe('App', () => {
     vi.mocked(fetch).mockImplementation(async () => (
       new Response(JSON.stringify({ message: '请先登录' }), { status: 401 })
     ))
-    await userEvent.click(screen.getByRole('button', { name: '权限与偏好' }))
-    await userEvent.click(screen.getByRole('tab', { name: '客户与产品配置' }))
+    await userEvent.click(screen.getByRole('button', { name: 'FormDesk 设置' }))
+    expect(await screen.findByRole('tab', { name: '客户权限' })).toBeInTheDocument()
 
     const dialog = await screen.findByRole('dialog', { name: '登录已过期' })
     expect(within(dialog).getByText('登录已过期')).toBeInTheDocument()

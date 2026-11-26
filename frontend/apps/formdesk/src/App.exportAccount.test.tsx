@@ -657,8 +657,8 @@ describe('App', () => {
     const { container } = render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
 
-    await userEvent.click(screen.getByRole('button', { name: '权限与偏好' }))
-    expect(await screen.findByRole('heading', { name: '权限与偏好' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '偏好设置' }))
+    expect(await screen.findByRole('heading', { name: '偏好设置' })).toBeInTheDocument()
     await userEvent.click(screen.getByRole('tab', { name: '账号与签名' }))
 
     expect(container.querySelector('.accounts-layout')).toHaveClass('accounts-layout--single')
@@ -716,8 +716,8 @@ describe('App', () => {
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
 
-    await userEvent.click(screen.getByRole('button', { name: '权限与偏好' }))
-    expect(await screen.findByRole('heading', { name: '权限与偏好' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '偏好设置' }))
+    expect(await screen.findByRole('heading', { name: '偏好设置' })).toBeInTheDocument()
     await userEvent.click(screen.getByRole('tab', { name: '账号与签名' }))
     expect(screen.getAllByText('Jessie').length).toBeGreaterThan(0)
     expect(screen.getByText('普通用户', { selector: 'dd' })).toBeInTheDocument()

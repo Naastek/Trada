@@ -96,7 +96,7 @@ const NAV: Array<{
   { view: "folioProducts", label: "产品", icon: Package, group: "Folio" },
   { view: "folioContracts", label: "合同", icon: ScrollText, group: "Folio" },
   { view: "access", label: "权限与审计", icon: ShieldCheck, group: "系统管理", gated: "audit" },
-  { view: "settings", label: "系统设置", icon: Settings, group: "系统管理", gated: "systemSettings" },
+  { view: "settings", label: "Richer 设置", icon: Settings, group: "系统管理", gated: "systemSettings" },
 ];
 
 const DEFAULT_NAVIGATION_SUBVIEWS: NavigationSubviews = {

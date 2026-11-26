@@ -5,7 +5,7 @@ import { MobileMenuSection, SidebarFolioGroup, SidebarNavGroup, SidebarUserMenu,
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { displayRemark } from "@trada/ui/displayRemark"
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { BookUser, Building2, Eye, FileText, LogOut, Package, ScrollText, SlidersHorizontal, Signature, Warehouse } from "lucide-react"
+import { BookUser, Building2, Eye, FileText, LogOut, Package, ScrollText, Settings, SlidersHorizontal, Signature, Warehouse } from "lucide-react"
 import { appSwitchOptionsFor } from "@trada/ui/appSwitch"
 import { getAppReleaseVersion } from "@trada/shared/releaseVersions"
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from "@trada/shared/runtimeTopology"
@@ -40,6 +40,7 @@ import {
   type DraftInputSessionState,
 } from "./features/draft/draftSessionStorage"
 import type { PreferencesHubTab } from "./features/preferences/PreferencesHubWorkspace"
+import { canAccessFormDeskSettings } from "./features/settings/FormDeskSettingsWorkspace"
 import { useLiveBootstrap } from './useLiveBootstrap'
 
 const FolioCatalogWorkspace = lazy(() =>
@@ -50,6 +51,9 @@ const FolioSigningAssetsWorkspace = lazy(() =>
 )
 const PreferencesHubWorkspace = lazy(() =>
   import('./features/preferences/PreferencesHubWorkspace').then((mod) => ({ default: mod.PreferencesHubWorkspace })),
+)
+const FormDeskSettingsWorkspace = lazy(() =>
+  import('./features/settings/FormDeskSettingsWorkspace').then((mod) => ({ default: mod.FormDeskSettingsWorkspace })),
 )
 
 type NavGroup = 'draft' | 'folio' | 'settings'
@@ -107,14 +111,13 @@ function parseViewHash(hash: string): ViewKey | null {
 function normalizeViewAndTab(raw: ViewKey | null): { view: ViewKey; preferencesTab?: PreferencesHubTab; redirected: boolean } {
   if (!raw) return { view: 'draft', redirected: false }
   if (raw === 'upstreamCompanies') return { view: 'customers', redirected: true }
-  if (raw === 'settings') return { view: 'preferences', preferencesTab: 'export', redirected: true }
   if (raw === 'accounts') return { view: 'preferences', preferencesTab: 'account', redirected: true }
   return { view: raw, redirected: false }
 }
 
-function getInitialRoute(): { view: ViewKey; preferencesTab: PreferencesHubTab } {
+function getInitialRoute(): { view: ViewKey; preferencesTab?: PreferencesHubTab } {
   if (typeof window === 'undefined') {
-    return { view: 'draft', preferencesTab: 'personal' }
+    return { view: 'draft' }
   }
 
   const parsed = parseViewHash(window.location.hash)
@@ -122,7 +125,7 @@ function getInitialRoute(): { view: ViewKey; preferencesTab: PreferencesHubTab }
   if (normalized.redirected) {
     writeActiveViewHash(normalized.view, 'replace')
   }
-  return { view: normalized.view, preferencesTab: normalized.preferencesTab ?? 'personal' }
+  return { view: normalized.view, preferencesTab: normalized.preferencesTab }
 }
 
 function writeActiveViewHash(view: ViewKey, mode: LocationHashMode = 'push') {
@@ -131,13 +134,19 @@ function writeActiveViewHash(view: ViewKey, mode: LocationHashMode = 'push') {
   }
 
   const nextHash = `#${encodeURIComponent(view)}`
+  const params = new URLSearchParams(window.location.search)
+  const shouldClearTab = view !== 'preferences' && view !== 'settings' && params.has('tab')
+  if (shouldClearTab) {
+    params.delete('tab')
+  }
+  const nextSearch = params.toString() ? `?${params.toString()}` : ''
 
-  if (window.location.hash === nextHash) {
+  if (window.location.hash === nextHash && !shouldClearTab) {
     return
   }
 
-  if (mode === 'replace') {
-    window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}${nextHash}`)
+  if (mode === 'replace' || shouldClearTab) {
+    window.history.replaceState(null, '', `${window.location.pathname}${nextSearch}${nextHash}`)
     return
   }
 
@@ -168,6 +177,13 @@ function isFolioCatalogView(view: ViewKey): boolean {
   return Boolean(FOLIO_CATALOG_VIEWS[view])
 }
 
+function canOpenFormDeskView(user: UserRecord, view: ViewKey): boolean {
+  if (view === 'settings') {
+    return canAccessFormDeskView(user, 'settings') && canAccessFormDeskSettings(user)
+  }
+  return canAccessFormDeskView(user, view)
+}
+
 function createNavigationItems(user: UserRecord): NavItem[] {
   const items: NavItem[] = [
     { id: 'draft', label: '制单台', icon: FileText, permissionKey: 'formdesk.page.draft', group: 'draft' },
@@ -177,7 +193,10 @@ function createNavigationItems(user: UserRecord): NavItem[] {
     { id: 'warehouses', label: '仓库', icon: Warehouse, permissionKey: 'formdesk.page.warehouses', group: 'folio' },
     { id: 'contracts', label: '合同', icon: ScrollText, permissionKey: 'formdesk.page.contracts', group: 'folio' },
     { id: 'signingPresets', label: '签章', icon: Signature, permissionKey: 'formdesk.page.signingPresets', group: 'folio' },
-    { id: 'preferences', label: '权限与偏好', icon: SlidersHorizontal, permissionKey: 'formdesk.page.accounts', group: 'settings' },
+    { id: 'preferences', label: '偏好设置', icon: SlidersHorizontal, permissionKey: 'formdesk.page.accounts', group: 'settings' },
+    ...(canAccessFormDeskSettings(user)
+      ? [{ id: 'settings' as const, label: 'FormDesk 设置', icon: Settings, permissionKey: 'formdesk.page.settings' as const, group: 'settings' as const }]
+      : []),
   ]
 
   return items.filter((item) => canAccessFormDeskPermission(user, item.permissionKey))
@@ -190,7 +209,8 @@ function firstAccessibleFormDeskView(user: UserRecord): ViewKey {
 function viewLabel(view: ViewKey): string {
   if (view === 'draft') return '制单台'
   if (view === 'customers' || view === 'upstreamCompanies') return '往来主体'
-  if (view === 'preferences' || view === 'settings' || view === 'accounts') return '权限与偏好'
+  if (view === 'preferences' || view === 'accounts') return '偏好设置'
+  if (view === 'settings') return 'FormDesk 设置'
   return settingsPanelLabels[view]
 }
 
@@ -346,7 +366,7 @@ export default function App() {
   const [folioWorkspaceDirty, setFolioWorkspaceDirty] = useState(false)
   const [signatureLayers, setSignatureLayers] = useState<SignatureLayerState>(() => createEmptySignatureLayers())
   const [activeView, setActiveView] = useState<ViewKey>(initialRoute.view)
-  const [preferencesTab, setPreferencesTab] = useState<PreferencesHubTab>(initialRoute.preferencesTab)
+  const [preferencesTab, setPreferencesTab] = useState<PreferencesHubTab | undefined>(initialRoute.preferencesTab)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [loading, setLoading] = useState(initialAppState.loading)
@@ -442,7 +462,7 @@ export default function App() {
       if (normalized.preferencesTab) {
         setPreferencesTab(normalized.preferencesTab)
       }
-      if (bootstrap && !canAccessFormDeskView(bootstrap.currentUser, normalized.view)) {
+      if (bootstrap && !canOpenFormDeskView(bootstrap.currentUser, normalized.view)) {
         const fallbackView = firstAccessibleFormDeskView(bootstrap.currentUser)
         setActiveView(fallbackView)
         writeActiveViewHash(fallbackView, 'replace')
@@ -459,7 +479,7 @@ export default function App() {
   }, [bootstrap])
 
   useEffect(() => {
-    if (!bootstrap || canAccessFormDeskView(bootstrap.currentUser, activeView)) {
+    if (!bootstrap || canOpenFormDeskView(bootstrap.currentUser, activeView)) {
       return
     }
 
@@ -526,7 +546,7 @@ export default function App() {
       return true
     }
 
-    if (!bootstrap || !canAccessFormDeskView(bootstrap.currentUser, targetView)) {
+    if (!bootstrap || !canOpenFormDeskView(bootstrap.currentUser, targetView)) {
       return false
     }
 
@@ -534,6 +554,17 @@ export default function App() {
       return false
     }
 
+    if (targetView !== 'preferences' && !normalized.preferencesTab) {
+      setPreferencesTab(undefined)
+    }
+    if (typeof window !== 'undefined' && (targetView === 'preferences' || targetView === 'settings')) {
+      const params = new URLSearchParams(window.location.search)
+      if (params.has('tab')) {
+        params.delete('tab')
+        const search = params.toString()
+        window.history.replaceState(null, '', `${window.location.pathname}${search ? `?${search}` : ''}${window.location.hash}`)
+      }
+    }
     setActiveView(targetView)
     writeActiveViewHash(targetView)
     return true
@@ -814,10 +845,19 @@ export default function App() {
             </Suspense>
           ) : null}
           {activeView === 'preferences' ? (
-            <Suspense fallback={<LoadingState variant="page" message="正在加载权限与偏好…" />}>
+            <Suspense fallback={<LoadingState variant="page" message="正在加载偏好设置…" />}>
               <PreferencesHubWorkspace
                 bootstrap={bootstrap}
                 initialTab={preferencesTab}
+                onBootstrapChange={replaceBootstrapForActiveUser}
+                onToast={pushToast}
+              />
+            </Suspense>
+          ) : null}
+          {activeView === 'settings' && canAccessFormDeskSettings(bootstrap.currentUser) ? (
+            <Suspense fallback={<LoadingState variant="page" message="正在加载 FormDesk 设置…" />}>
+              <FormDeskSettingsWorkspace
+                bootstrap={bootstrap}
                 onBootstrapChange={replaceBootstrapForActiveUser}
                 onToast={pushToast}
               />

@@ -115,9 +115,9 @@ export function SettingsView({
   ) : null
 
   const apiSettingsSection = !canManageApiSettings ? null : loading ? (
-    <LoadingState message="正在读取系统设置…" />
+    <LoadingState message="正在读取 Richer 设置…" />
   ) : !status ? (
-    <ErrorState title="系统设置未能加载" message={error || "API 设置暂不可用"} action={<Button onClick={() => void loadSettings()}>重新加载</Button>} />
+    <ErrorState title="Richer 设置未能加载" message={error || "API 设置暂不可用"} action={<Button onClick={() => void loadSettings()}>重新加载</Button>} />
   ) : (
     <>
       <DynamicSummary preferenceKey="settings" title="合同识别状态" scopeLabel="Qwen 视觉识别" items={settingsSummaryItems(boot, status)} defaultVisibleCount={3} />

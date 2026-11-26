@@ -178,7 +178,7 @@ describe('Richer management accounting workspace', () => {
     render(<ToastProvider eventName={RICHER_TOAST_EVENT}><App /></ToastProvider>)
 
     expect(await screen.findByRole('heading', { name: '产品品类' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '系统设置' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByRole('button', { name: 'Richer 设置' })).toHaveAttribute('aria-current', 'page')
     expect(screen.queryByText('Qwen（千问）合同识别')).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '经营分析数据维护' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '重新生成经营分析数据' })).not.toBeInTheDocument()
@@ -252,7 +252,7 @@ describe('Richer management accounting workspace', () => {
       '经营透视', '收付款提醒',
       '合同录入', '合同归组', '合同管理',
       '往来集团', '往来主体', '我方主体', '产品', '合同',
-      '权限与审计', '系统设置',
+      '权限与审计', 'Richer 设置',
     ])
     const insightGroup = within(navigation).getByRole('region', { name: '经营与财务' })
     expect(insightGroup).toHaveClass('sidebar-nav-group')
@@ -261,7 +261,7 @@ describe('Richer management accounting workspace', () => {
     expect(contractGroup).toHaveClass('sidebar-nav-group')
     expect(within(contractGroup).getAllByRole('button').map((button) => button.textContent)).toEqual(['合同录入', '合同归组', '合同管理'])
     expect(within(within(navigation).getByRole('group', { name: 'Folio' })).getAllByRole('button').map((button) => button.textContent)).toEqual(['往来集团', '往来主体', '我方主体', '产品', '合同'])
-    expect(within(within(navigation).getByRole('region', { name: '系统管理' })).getAllByRole('button').map((button) => button.textContent)).toEqual(['权限与审计', '系统设置'])
+    expect(within(within(navigation).getByRole('region', { name: '系统管理' })).getAllByRole('button').map((button) => button.textContent)).toEqual(['权限与审计', 'Richer 设置'])
     const footer = container.querySelector('.sidebar-footer')
     expect(footer?.querySelectorAll('.sidebar-user-menu__trigger')).toHaveLength(1)
     expect(footer?.querySelector('strong')).toHaveTextContent('林可')
@@ -331,7 +331,7 @@ describe('Richer management accounting workspace', () => {
     })
     render(<ToastProvider eventName={RICHER_TOAST_EVENT}><App /></ToastProvider>)
     await screen.findByText('经营透视摘要')
-    fireEvent.click(screen.getByRole('button', { name: '系统设置' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Richer 设置' }))
     expect(await screen.findByText('Qwen（千问）合同识别')).toBeInTheDocument()
     const settingsSummary = screen.getByRole('group', { name: '合同识别状态' })
     expect(settingsSummary).toHaveTextContent('合同识别不可用')
@@ -392,7 +392,7 @@ describe('Richer management accounting workspace', () => {
   it('keeps backend write failures visible instead of reporting success', async () => {
     const fetch = mockApi({ [`PATCH ${API}/categories/cat-1`]: new Response(JSON.stringify({ message: '品类版本已更新，请刷新后重试' }), { status: 409, headers: { 'content-type': 'application/json' } }) })
     render(<App />); await screen.findByText('经营透视摘要')
-    fireEvent.click(screen.getByRole('button', { name: '系统设置' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Richer 设置' }))
     fireEvent.click(within(await screen.findByRole('row', { name: /铜精矿/ })).getByRole('button', { name: '编辑' }))
     fireEvent.click((await screen.findByRole('dialog', { name: '编辑品类' })).querySelector('button.primary-button')!)
     await waitFor(() => expect(fetch).toHaveBeenCalledWith(`${API}/categories/cat-1`, expect.objectContaining({ method: 'PATCH' })))
