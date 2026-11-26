@@ -2,11 +2,14 @@ import { describe, expect, it } from 'vitest'
 import {
   applyClipboardPaste,
   buildConsecutiveWeeks,
+  buildVisibleWeeks,
   clearSelectionCells,
+  computeAutoWeekCount,
   computeMatrixTotals,
   createDraftFromProduct,
   DEFAULT_WEEK_COUNT,
   formatTotalMillis,
+  groupWeeksByYear,
   nextIsoWeek,
   reorderRows,
   serializeSelectionToTsv,
@@ -167,5 +170,37 @@ describe('inventoryMatrixModel', () => {
     const draft = sampleDraft()
     const moved = reorderRows(draft.rows, 2, 0)
     expect(moved.map((r) => r.warehouseId)).toEqual(['WH-SH', 'WH-CQ', 'WH-DL'])
+  })
+
+  it('computes auto week count from container width and preserves populated far-future weeks', () => {
+    expect(computeAutoWeekCount(0, { hasInventoryCol: true, hasTransitCol: true })).toBe(DEFAULT_WEEK_COUNT)
+    expect(computeAutoWeekCount(1100, { hasInventoryCol: true, hasTransitCol: true })).toBe(9)
+    expect(computeAutoWeekCount(1600, { hasInventoryCol: true, hasTransitCol: true })).toBe(16)
+
+    const weeks = buildConsecutiveWeeks(2026, 48, 12)
+    const rows = [
+      { warehouseId: 'WH-1', warehouseCode: '01', warehouseName: '上海仓', portName: '上海', onHandQty: '10', transitByWeek: { [weeks[10].key]: '120' }, delayByWeek: {} },
+    ]
+    // Viewport only fits 8 weeks, but week index 10 (11th week) has data -> must not truncate it
+    const preserved = buildVisibleWeeks(weeks, rows, 8, '2026-11-26')
+    expect(preserved).toHaveLength(11)
+    expect(preserved[10].key).toBe(weeks[10].key)
+
+    // Wide viewport fits 16 weeks -> auto-extends beyond initial 12 weeks
+    const expanded = buildVisibleWeeks(weeks, rows, 16, '2026-11-26')
+    expect(expanded).toHaveLength(16)
+  })
+
+  it('groups consecutive weeks by year for cross-year merged headers and collapses single-year headers', () => {
+    const crossYear = buildConsecutiveWeeks(2026, 48, 12) // 2026 W48..W53 (6) + 2027 W1..W6 (6)
+    expect(groupWeeksByYear(crossYear)).toEqual([
+      { year: 2026, count: 6, startIndex: 0 },
+      { year: 2027, count: 6, startIndex: 6 },
+    ])
+
+    const singleYear = buildConsecutiveWeeks(2026, 10, 12) // 2026 W10..W21
+    expect(groupWeeksByYear(singleYear)).toEqual([
+      { year: 2026, count: 12, startIndex: 0 },
+    ])
   })
 })
