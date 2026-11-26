@@ -457,7 +457,7 @@ test('narrow-screen logout recovery leaves the mobile header reachable', () => {
     && rule.atRules.includes('@media (max-width: 1023px)'))
   assert.ok(rule, 'logout recovery must adapt to the shared mobile shell breakpoint')
   assert.match(rule.body, /top:\s*auto;/)
-  assert.match(rule.body, /bottom:\s*calc\(12px \+ env\(safe-area-inset-bottom, 0px\)\);/)
+  assert.match(rule.body, /bottom:\s*calc\(12px \+ max\(env\(safe-area-inset-bottom, 0px\), var\(--trada-viewport-bottom, 0px\)\)\);/)
   assert.match(rule.body, /right:\s*12px;/)
   assert.match(rule.body, /width:\s*calc\(100vw - 24px\);/)
 })

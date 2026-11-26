@@ -1,6 +1,7 @@
 import { forwardRef, useCallback, useEffect, useId, useMemo, useRef, useState, type ClipboardEvent as ReactClipboardEvent, type DragEvent as ReactDragEvent, type FormHTMLAttributes, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type TextareaHTMLAttributes } from 'react'
 import { ChevronLeft, ChevronRight, Minus, Plus, Upload } from 'lucide-react'
 import { ChoiceSelectField, type ChoiceSelectCreateAction, type ChoiceSelectOption } from './choiceSelect'
+import { triggerHaptic } from './haptics'
 import { ScrollArea } from './scrollArea'
 import { FloatingPopover } from './floating'
 import { addMonthsClamped, calendarCells, dateInputValue, isoDate, normalizeDateInputValue, padDatePart, parseDateValue, startOfMonth } from './formDateUtils'
@@ -11,6 +12,16 @@ export { SearchField } from './searchField'
 export type FieldHighlight = false | 'required' | 'optional'
 
 type InputModeValue = 'none' | 'text' | 'tel' | 'url' | 'email' | 'numeric' | 'decimal' | 'search'
+type EnterKeyHintValue = 'enter' | 'done' | 'go' | 'next' | 'previous' | 'search' | 'send'
+
+function resolveDefaultInputMode(type: string): InputModeValue | undefined {
+  if (type === 'email') return 'email'
+  if (type === 'tel') return 'tel'
+  if (type === 'url') return 'url'
+  if (type === 'search') return 'search'
+  if (type === 'number') return 'decimal'
+  return undefined
+}
 
 import { FieldFrame, fieldStateClassName } from './fieldFeedback'
 export { FieldFrame } from './fieldFeedback'
@@ -387,6 +398,7 @@ export function DateInput({
         autoFocus={autoFocus}
         className={['date-input__field', className].filter(Boolean).join(' ')}
         disabled={disabled}
+        enterKeyHint="done"
         inputMode="numeric"
         placeholder={placeholder}
         readOnly={readOnly}
@@ -525,7 +537,7 @@ export function MonthInput({ value, onChange, required = false, placeholder = 'Y
 
   return <>
     <input aria-controls={open ? id : undefined} aria-expanded={open} aria-haspopup="dialog" aria-label={ariaLabel} aria-invalid={ariaInvalid || undefined} aria-describedby={ariaDescribedBy} id={inputId} name={name}
-      className="date-input__field" disabled={disabled} inputMode="numeric" pattern="[0-9]{4}-(0[1-9]|1[0-2])" placeholder={placeholder} readOnly={readOnly}
+      className="date-input__field" disabled={disabled} enterKeyHint="done" inputMode="numeric" pattern="[0-9]{4}-(0[1-9]|1[0-2])" placeholder={placeholder} readOnly={readOnly}
       ref={inputRef} required={required} type="text" value={draft} onBlur={() => setDraft(value)} onChange={(event) => {
         const next = event.target.value.replace('/', '-')
         setDraft(next)
@@ -577,6 +589,7 @@ export function Field({
   autoComplete,
   maxLength,
   inputMode,
+  enterKeyHint,
 }: {
   label: string
   description?: ReactNode
@@ -595,10 +608,12 @@ export function Field({
   autoComplete?: string
   maxLength?: number
   inputMode?: InputModeValue
+  enterKeyHint?: EnterKeyHintValue
 }) {
   const messageId = useId()
   const describedBy = [description ? `${messageId}-description` : '', error ? `${messageId}-error` : ''].filter(Boolean).join(' ') || undefined
   const isRequiredHighlight = Boolean(error) || highlight === true || highlight === 'required'
+  const resolvedInputMode = inputMode ?? resolveDefaultInputMode(type)
   return (
     <FieldFrame label={label} highlight={highlight} description={description} error={error} messageId={messageId}>
       {type === 'date' ? (
@@ -619,8 +634,9 @@ export function Field({
           aria-labelledby={`${messageId}-label`} aria-invalid={isRequiredHighlight || undefined} aria-describedby={describedBy}
           autoComplete={autoComplete}
           disabled={disabled}
+          enterKeyHint={enterKeyHint}
           id={id}
-          inputMode={inputMode}
+          inputMode={resolvedInputMode}
           maxLength={maxLength}
           name={name}
           placeholder={placeholder}
@@ -1059,6 +1075,7 @@ export interface NumericControlProps {
   ariaLabelledBy?: string
   ariaInvalid?: boolean
   ariaDescribedBy?: string
+  enterKeyHint?: EnterKeyHintValue
   className?: string
 }
 
@@ -1096,6 +1113,7 @@ export function NumericControl({
   ariaLabelledBy,
   ariaInvalid,
   ariaDescribedBy,
+  enterKeyHint = 'done',
   className,
 }: NumericControlProps) {
   const externalText = formatNumericExternalValue(value)
@@ -1135,6 +1153,7 @@ export function NumericControl({
   const atMax = max !== undefined && currentNumeric !== null && currentNumeric >= max
 
   const triggerBoundaryNudge = useCallback((bound: 'min' | 'max') => {
+    triggerHaptic('boundary')
     setNudgeDir(null)
     window.requestAnimationFrame(() => setNudgeDir(bound))
     if (nudgeTimerRef.current !== null) window.clearTimeout(nudgeTimerRef.current)
@@ -1218,6 +1237,7 @@ export function NumericControl({
           aria-valuenow={currentNumeric ?? undefined}
           className="numeric-control__input"
           disabled={disabled}
+          enterKeyHint={enterKeyHint}
           id={id}
           inputMode={integer ? 'numeric' : 'decimal'}
           name={name}

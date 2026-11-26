@@ -33,24 +33,50 @@ async function withPage(run, refresh) {
   }
 }
 
-test('only a completed downward pull at the top refreshes once', () => withPage(async ({ document, touch, refreshes }) => {
-  const surface = document.querySelector('p')
-  touch(surface, 'touchstart', [100, 60])
-  assert.equal(touch(surface, 'touchmove', [100, 90]), true)
-  assert.equal(document.body.style.getPropertyValue('--trada-pull-offset'), '18px')
-  touch(surface, 'touchend')
-  assert.equal(refreshes(), 0)
-  assert.equal(document.body.dataset.tradaPull, 'settling')
+test('only a completed downward pull at the top refreshes once with rubber-band physics and haptic arming', () => withPage(async ({ document, touch, refreshes }) => {
+  const vibrated = []
+  const prevNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: { vibrate: (pattern) => { vibrated.push(pattern); return true } },
+  })
+  try {
+    const surface = document.querySelector('p')
+    touch(surface, 'touchstart', [100, 60])
+    assert.equal(touch(surface, 'touchmove', [100, 90]), true)
+    const offset30 = parseFloat(document.body.style.getPropertyValue('--trada-pull-offset'))
+    assert.ok(offset30 > 0 && offset30 < 84, `expected positive damped offset, got ${offset30}`)
+    assert.equal(document.body.dataset.tradaPullReady, 'false')
+    assert.ok(parseFloat(document.body.style.getPropertyValue('--trada-pull-progress')) > 0)
+    assert.equal(vibrated.length, 0)
+    touch(surface, 'touchend')
+    assert.equal(refreshes(), 0)
+    assert.equal(document.body.dataset.tradaPull, 'settling')
 
-  touch(surface, 'touchstart', [100, 60])
-  touch(surface, 'touchmove', [100, 160])
-  assert.equal(document.querySelector('.trada-pull-refresh').textContent, '松开刷新')
-  touch(surface, 'touchend')
-  touch(surface, 'touchend')
-  assert.equal(refreshes(), 1)
-  assert.equal(document.querySelector('.trada-pull-refresh').textContent, '正在刷新…')
-  await Promise.resolve()
-  assert.equal(document.body.dataset.tradaPull, 'settling')
+    touch(surface, 'touchstart', [100, 60])
+    touch(surface, 'touchmove', [100, 140])
+    const offset80 = parseFloat(document.body.style.getPropertyValue('--trada-pull-offset'))
+    assert.equal(document.body.dataset.tradaPullReady, 'true')
+    assert.equal(document.body.style.getPropertyValue('--trada-pull-progress'), '1.000')
+    assert.equal(vibrated.length, 1)
+    assert.equal(vibrated[0], 14)
+
+    touch(surface, 'touchmove', [100, 220])
+    const offset160 = parseFloat(document.body.style.getPropertyValue('--trada-pull-offset'))
+    assert.ok(offset160 > offset80 && offset160 < 84)
+    assert.ok(offset160 - offset80 < offset80, 'rubber-band slope must diminish as pull grows')
+    assert.equal(vibrated.length, 1, 'haptic fires once per arming crossing')
+    assert.equal(document.querySelector('.trada-pull-refresh').textContent, '松开刷新')
+    touch(surface, 'touchend')
+    touch(surface, 'touchend')
+    assert.equal(refreshes(), 1)
+    assert.equal(document.querySelector('.trada-pull-refresh').textContent, '正在刷新…')
+    await Promise.resolve()
+    assert.equal(document.body.dataset.tradaPull, 'settling')
+  } finally {
+    if (prevNavigator) Object.defineProperty(globalThis, 'navigator', prevNavigator)
+    else delete globalThis.navigator
+  }
 }))
 
 test('nested scrolling, editing controls, horizontal swipes and pinch remain available', () => withPage(({ document, touch, refreshes }) => {

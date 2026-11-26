@@ -5,7 +5,7 @@
  */
 .trada-toast-viewport {
   position: fixed;
-  top: max(18px, env(safe-area-inset-top));
+  top: calc(max(18px, env(safe-area-inset-top)) + var(--trada-viewport-top, 0px));
   left: 50%;
   transform: translateX(-50%);
   z-index: var(--trada-z-popover);
@@ -29,6 +29,33 @@
   background: var(--trada-toast-background, var(--color-surface, #fbf9f4));
   color: var(--trada-toast-color, var(--color-text, #1c2a25));
   box-shadow: var(--trada-toast-shadow, var(--shadow-panel, 0 12px 32px rgba(24, 36, 30, 0.14)));
+  pointer-events: auto;
+}
+
+.trada-toast--swipeable {
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+}
+
+.trada-toast--swipeable:active {
+  cursor: grabbing;
+}
+
+.trada-toast[data-swipe-dragging="true"] {
+  animation: none !important;
+  opacity: var(--trada-toast-drag-opacity, 1);
+  transform: translate3d(0, var(--trada-toast-drag-y, 0px), 0);
+  will-change: transform, opacity;
+}
+
+.trada-toast[data-swipe-settling="true"] {
+  animation: none !important;
+  opacity: var(--trada-toast-drag-opacity, 1);
+  transform: translate3d(0, var(--trada-toast-drag-y, 0px), 0);
+  transition:
+    transform var(--trada-motion-duration-spring, 340ms) var(--trada-motion-ease-spring, ease-out),
+    opacity var(--trada-motion-duration-fast, 160ms) var(--trada-motion-ease-standard, ease-out);
 }
 
 .trada-toast--loading {

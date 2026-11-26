@@ -1,4 +1,5 @@
 import { useId, useState, type ReactNode } from 'react'
+import { triggerHaptic } from './haptics'
 
 export type CheckedState = boolean | 'mixed'
 
@@ -218,7 +219,10 @@ export function Switch({
       type="button"
       onBlur={() => setHeld(false)}
       onClick={() => {
-        if (!readOnly) onCheckedChange?.(!checked)
+        if (!readOnly) {
+          triggerHaptic('selection')
+          onCheckedChange?.(!checked)
+        }
       }}
       onKeyDown={(event) => {
         if (interactive && event.key === ' ') setHeld(true)

@@ -684,6 +684,19 @@ Trada 的动效只用于说明层级、状态变化和用户操作反馈，不�
 - 不用动画掩盖慢接口、失败状态或权限不可用状态；加载、空、错误和无权限仍需明确文案。
 - 自定义紧凑工具条、图标按钮和可展开摘要必须复用上述 motion token：点击提供短暂按压反馈，刷新只对刷新指示器显示有限状态反馈，展开使用 panel/popover 级过渡。不要为普通图标或常驻卡片增加无限循环动画；`hover`/`focus` 的位移在减少动态模式下必须关闭，且 hover 不能是唯一的内容或操作入口。
 
+### 手机触控手势与 PWA 独立壳层
+
+移动端网页与 PWA 独立窗口体验统一收敛在 `@trada/ui` 共享底座与 `frontend/apps/platform/static/` 静态壳层，不在各子应用业务代码中重复实现：
+
+- **底部弹层跟手下拉收起**：`Drawer`（`side="bottom"` 或 `mobilePlacement="bottom"`）、`Modal`（`mobilePresentation="sheet"`）与 `FloatingPopover`（`mobileSheet`）共用 `useBottomSheetDrag`。在顶部拖拽条与标题区下拉时 1:1 跟手位移并按距离渐淡遮罩；上拉提供橡皮筋阻力；达到距离或速度阈值后收起，未达阈值时按 `--trada-motion-ease-spring` 临界阻尼回弹；受 `closeOnBackdrop` 与 `prefers-reduced-motion: reduce` 约束。
+- **下拉刷新与轻扫通知**：`installMobileRefresh` 采用橡皮筋阻尼位移曲线与蓄力旋转进度环，保留 `trada:before-page-refresh` 未保存草稿保护；顶部非加载态 Toast 支持向上轻扫关闭与临界阻尼回弹。
+- **横向溢出渐隐提示**：`WorkspaceTabsPage` 与 `SegmentedControl` 在内容横向溢出时依据滚动边界自动呈现左右 `mask-image` 渐隐遮罩并随选中项自动滚入可视区。
+- **克制触感反馈**：`Switch` 拨动、`CopyButton` 复制成功、`NumericControl` 步进器触碰上下限、下拉刷新蓄满以及底部弹层/Toast 手势收起，在支持 `navigator.vibrate` 且未启用减少动态偏好的设备上触发极轻微震动，在不支持设备（如 iOS Safari 与桌面端）静默降级。
+- **移动端输入法、软键盘避让与原件触控缩放**：`Field`、`SearchField`、`NumericControl`、`DateInput`、`MonthInput` 与 `InlineEdit` 提供准确的 `inputMode`/`enterKeyHint`；窄屏及粗指针设备（含浮层内输入框与原位编辑）统一保持 ≥ `16px` 防止 iOS 自动放大；底栏、底部弹层、浮动提示条与顶部 Toast 联动 `--trada-viewport-top`/`--trada-viewport-bottom` 避让软键盘；`@trada/ui/evidence` 提供 `useDocumentTouchZoom` 支持原件预览双指缩放、放大态单指平移与双击切换缩放。
+- **全站 PWA 入口与状态栏联动**：全部 10 个运行中应用入口页统一声明 `/trada/manifest.webmanifest`、自适应全出血 `maskable` 图标、常用子应用桌面长按 `shortcuts` 与 `/trada/install.js`（子应用仅注册 `/trada/service-worker.js`）；`ThemeProvider` 切换四套品牌色与深浅模式时实时同步 `<meta name="theme-color">`；`service-worker.js` 严格禁止缓存任何鉴权页面、API 响应或业务数据。
+
+完整排查与取舍对照清单见 [手机网页端与 PWA 升级对照清单](mobile-pwa-audit-and-adoption.md)。
+
 ### 运营状态组件
 
 Stoka 的覆盖率状态组件作为平台运营工具的参考组件：

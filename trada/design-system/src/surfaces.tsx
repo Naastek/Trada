@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom'
 import { ChevronDown, Info, X } from 'lucide-react'
 import { Button, type ButtonVariant } from './controls'
 import { MotionSurface } from './motion'
-import { FloatingInteractionScope, FloatingPopover, useFloatingPresence } from './floating'
+import { FloatingInteractionScope, FloatingPopover, useBottomSheetDrag, useFloatingPresence } from './floating'
 import { ScrollArea } from './scrollArea'
 
 function classNames(values: Array<string | false | null | undefined>) {
@@ -413,8 +413,16 @@ export function Modal({
 
   const { present, state } = useFloatingPresence(open)
   const [lastVisual, setLastVisual] = useState({ title, titleIcon, children, footer, className, backdropClassName, mobilePresentation })
+  const panelRef = useRef<HTMLElement | null>(null)
   const viewportRef = useRef<HTMLDivElement | null>(null)
   const [scrollEdge, setScrollEdge] = useState({ top: false, bottom: false })
+  const { dragging: sheetDragging, settling: sheetSettling, handlePointerDown: handleSheetPointerDown } = useBottomSheetDrag({
+    open,
+    enabled: mobilePresentation === 'sheet' && closeOnBackdrop,
+    onClose,
+    sheetRef: panelRef,
+    backdropRef,
+  })
   useLayoutEffect(() => {
     if (open) setLastVisual({ title, titleIcon, children, footer, className, backdropClassName, mobilePresentation })
   }, [open, title, titleIcon, children, footer, className, backdropClassName, mobilePresentation])
@@ -449,6 +457,8 @@ export function Modal({
     <div
       {...backdropProps}
       data-mobile-presentation={visual.mobilePresentation}
+      data-sheet-dragging={sheetDragging ? 'true' : undefined}
+      data-sheet-settling={sheetSettling ? 'true' : undefined}
       data-state={state}
       aria-hidden={!open || undefined}
       inert={!open || undefined}
@@ -466,6 +476,9 @@ export function Modal({
         as="section"
         className={classNames(['modal-panel', visual.mobilePresentation === 'sheet' && 'modal-panel--mobile-sheet', visual.className])}
         data-mobile-presentation={visual.mobilePresentation}
+        data-sheet-dragging={sheetDragging ? 'true' : undefined}
+        data-sheet-settling={sheetSettling ? 'true' : undefined}
+        ref={panelRef}
         role="dialog"
         aria-modal="true"
         aria-label={visual.title}
@@ -473,8 +486,12 @@ export function Modal({
         tabIndex={-1}
         variant="dialog"
       >
-        {visual.mobilePresentation === 'sheet' ? <span aria-hidden="true" className="trada-sheet-handle modal-sheet-handle" /> : null}
-        <div className="modal-heading">
+        {visual.mobilePresentation === 'sheet' ? (
+          <div aria-hidden="true" className="trada-sheet-handle-zone" onPointerDown={handleSheetPointerDown}>
+            <span aria-hidden="true" className="trada-sheet-handle modal-sheet-handle" />
+          </div>
+        ) : null}
+        <div className="modal-heading" onPointerDown={visual.mobilePresentation === 'sheet' ? handleSheetPointerDown : undefined}>
           <div className="modal-heading__title">
             {visual.titleIcon}
             <h2>{visual.title}</h2>
@@ -540,6 +557,7 @@ export function Drawer({
   backdropClassName,
 }: DrawerProps) {
   const headingRef = useRef<HTMLHeadingElement | null>(null)
+  const drawerPanelRef = useRef<HTMLElement | null>(null)
   const { containerRef: backdropRef, handleDialogKeyDown } = useDialogFocusLifecycle<HTMLDivElement>({
     open,
     onClose,
@@ -552,6 +570,15 @@ export function Drawer({
     if (open) setLastVisual({ title, titleIcon, children, footer, className, backdropClassName, side, mobilePlacement, width, maxHeight })
   }, [open, title, titleIcon, children, footer, className, backdropClassName, side, mobilePlacement, width, maxHeight])
   const visual = open ? { title, titleIcon, children, footer, className, backdropClassName, side, mobilePlacement, width, maxHeight } : lastVisual
+  const canDragBottom = closeOnBackdrop && (visual.side === 'bottom' || visual.mobilePlacement === 'bottom')
+  const { dragging: sheetDragging, settling: sheetSettling, handlePointerDown: handleSheetPointerDown } = useBottomSheetDrag({
+    open,
+    enabled: canDragBottom,
+    alwaysBottom: visual.side === 'bottom',
+    onClose,
+    sheetRef: drawerPanelRef,
+    backdropRef,
+  })
 
   if (!present || typeof document === 'undefined') return null
   const panelStyle: CSSProperties | undefined = (visual.width !== undefined || visual.maxHeight !== undefined)
@@ -572,6 +599,8 @@ export function Drawer({
           visual.backdropClassName,
         ])}
         data-mobile-placement={visual.side === 'bottom' ? 'bottom' : visual.mobilePlacement}
+        data-sheet-dragging={sheetDragging ? 'true' : undefined}
+        data-sheet-settling={sheetSettling ? 'true' : undefined}
         data-side={visual.side}
         data-state={state}
         inert={!open || undefined}
@@ -587,13 +616,18 @@ export function Drawer({
           aria-label={visual.title}
           aria-modal="true"
           className={classNames(['drawer-panel', `drawer-panel--${visual.side}`, visual.className])}
+          data-sheet-dragging={sheetDragging ? 'true' : undefined}
+          data-sheet-settling={sheetSettling ? 'true' : undefined}
+          ref={drawerPanelRef}
           role="dialog"
           style={panelStyle}
           tabIndex={-1}
           onKeyDown={handleDialogKeyDown}
         >
-          <span aria-hidden="true" className="trada-sheet-handle drawer-sheet-handle" />
-          <div className="drawer-heading">
+          <div aria-hidden="true" className="trada-sheet-handle-zone" onPointerDown={handleSheetPointerDown}>
+            <span aria-hidden="true" className="trada-sheet-handle drawer-sheet-handle" />
+          </div>
+          <div className="drawer-heading" onPointerDown={handleSheetPointerDown}>
             <div className="drawer-heading__title">
               {visual.titleIcon}
               <h2 ref={headingRef} tabIndex={-1}>{visual.title}</h2>

@@ -171,6 +171,8 @@
         {
           "layer": "component",
           "names": [
+            "BottomSheetDragOptions",
+            "BottomSheetDragResult",
             "FloatingAction",
             "FloatingInteractionScope",
             "FloatingLayerOptions",
@@ -179,6 +181,7 @@
             "FloatingPopover",
             "FloatingPopoverProps",
             "FloatingToolbar",
+            "useBottomSheetDrag",
             "useFloatingLayerPosition",
             "useFloatingPresence",
             "useMenuKeyboardNavigation"
@@ -1624,15 +1627,17 @@
         {
           "layer": "pattern",
           "names": [
-            "THEME_PRESETS",
-            "ThemeId",
             "DEFAULT_THEME",
-            "isThemeId",
-            "ThemeProviderProps",
+            "THEME_PRESETS",
+            "THEME_STATUS_BAR_COLORS",
+            "ThemeId",
             "ThemeProvider",
-            "useTheme",
+            "ThemeProviderProps",
+            "ThemeScheme",
             "ThemeSelector",
-            "ThemeScheme"
+            "getThemeStatusBarColor",
+            "isThemeId",
+            "useTheme"
           ]
         }
       ],
@@ -1730,8 +1735,11 @@
             "FieldProvenance",
             "FieldProvenanceProps",
             "FieldProvenanceSource",
+            "UseDocumentTouchZoomOptions",
+            "UseDocumentTouchZoomResult",
             "UseEvidenceSyncOptions",
             "UseEvidenceSyncResult",
+            "useDocumentTouchZoom",
             "useEvidenceSync"
           ]
         }
@@ -2028,6 +2036,10 @@
     },
     "trada/design-system/src/evidence.tsx": {
       "layer": "component",
+      "owner": "@trada/ui"
+    },
+    "trada/design-system/src/haptics.ts": {
+      "layer": "foundation",
       "owner": "@trada/ui"
     }
   },

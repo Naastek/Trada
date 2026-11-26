@@ -1,5 +1,6 @@
 import { Children, Fragment, isValidElement, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type AnchorHTMLAttributes, type ButtonHTMLAttributes, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import { Copy, LoaderCircle, Pencil } from 'lucide-react'
+import { triggerHaptic } from './haptics'
 
 type NativeButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'>
 
@@ -180,6 +181,16 @@ export function SegmentedControl<T extends string = string>({
   const selectedIndex = options.findIndex((option) => option.value === value)
   const tabStopIndex = activeIndex >= 0 ? activeIndex : (enabledIndexes[0] ?? -1)
 
+  const updateScrollEdges = useCallback(() => {
+    const container = containerRef.current
+    if (!container) return
+    const maxScroll = Math.max(0, container.scrollWidth - container.clientWidth)
+    const canScrollX = maxScroll > 1
+    container.dataset.canScrollX = canScrollX ? 'true' : 'false'
+    container.dataset.scrolledX = canScrollX && container.scrollLeft > 1 ? 'true' : 'false'
+    container.dataset.scrolledXEnd = canScrollX && container.scrollLeft < maxScroll - 1 ? 'true' : 'false'
+  }, [])
+
   useLayoutEffect(() => {
     const container = containerRef.current
     const pill = pillRef.current
@@ -187,26 +198,40 @@ export function SegmentedControl<T extends string = string>({
 
     const syncPill = () => {
       const target = selectedIndex >= 0 ? buttonRefs.current[selectedIndex] : null
-      if (!target || target.offsetWidth <= 0) return
-      if (!hasMeasuredRef.current) {
-        pill.dataset.instant = 'true'
+      if (target && target.offsetWidth > 0) {
+        if (!hasMeasuredRef.current) {
+          pill.dataset.instant = 'true'
+        }
+        pill.style.width = `${target.offsetWidth}px`
+        pill.style.transform = `translate3d(${target.offsetLeft}px, 0, 0)`
+        if (!hasMeasuredRef.current) {
+          hasMeasuredRef.current = true
+          setGliderReady(true)
+          window.requestAnimationFrame(() => {
+            if (pillRef.current) delete pillRef.current.dataset.instant
+          })
+        }
+        if (container.scrollWidth > container.clientWidth + 1) {
+          const left = target.offsetLeft
+          const right = left + target.offsetWidth
+          if (left < container.scrollLeft) container.scrollLeft = Math.max(0, left - 8)
+          else if (right > container.scrollLeft + container.clientWidth) {
+            container.scrollLeft = right - container.clientWidth + 8
+          }
+        }
       }
-      pill.style.width = `${target.offsetWidth}px`
-      pill.style.transform = `translate3d(${target.offsetLeft}px, 0, 0)`
-      if (!hasMeasuredRef.current) {
-        hasMeasuredRef.current = true
-        setGliderReady(true)
-        window.requestAnimationFrame(() => {
-          if (pillRef.current) delete pillRef.current.dataset.instant
-        })
-      }
+      updateScrollEdges()
     }
 
     syncPill()
+    container.addEventListener('scroll', updateScrollEdges, { passive: true })
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(syncPill)
     observer?.observe(container)
-    return () => observer?.disconnect()
-  }, [selectedIndex, options.length])
+    return () => {
+      container.removeEventListener('scroll', updateScrollEdges)
+      observer?.disconnect()
+    }
+  }, [selectedIndex, options.length, updateScrollEdges])
 
   function handleKeyDown(event: ReactKeyboardEvent<HTMLButtonElement>, currentIndex: number) {
     if (enabledIndexes.length === 0) return
@@ -324,6 +349,7 @@ export function CopyButton({
     if (disabled) return
     const ok = await copyTextToClipboard(value)
     if (!ok) return
+    triggerHaptic('confirm')
     setCopied(true)
     onCopied?.()
     if (timerRef.current !== null) window.clearTimeout(timerRef.current)
@@ -600,6 +626,7 @@ export function InlineEdit({
           <input
             aria-label={ariaLabel ?? '原位编辑'}
             className="trada-inline-edit__input"
+            enterKeyHint="done"
             maxLength={maxLength}
             placeholder={placeholder}
             ref={inputRef}

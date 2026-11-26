@@ -88,6 +88,48 @@ test('toast marks exiting state before removal when motion is enabled', async ()
   await act(async () => new Promise(resolve => setTimeout(resolve, 140)))
   assert.equal(viewport.textContent, '')
 })
+test('non-loading toast supports upward swipe dismissal while loading toast resists swipe dismissal', async () => {
+  dom.window.matchMedia = () => ({ matches: true })
+  await act(async () => root.render(h(ToastProvider, { eventName: 'swipe-toast' }, 'App')))
+  const dispatch = createToastDispatcher('swipe-toast')
+  await act(async () => {
+    dispatch('保存成功', 'success', { durationMs: null })
+    dispatch('正在提交…', 'loading', { durationMs: null })
+  })
+  const firePointer = (node, type, clientY, pointerId = 1) => {
+    const event = new dom.window.MouseEvent(type, { bubbles: true, cancelable: true, clientX: 120, clientY })
+    Object.defineProperty(event, 'pointerId', { value: pointerId })
+    node.dispatchEvent(event)
+  }
+  const [successToast, loadingToast] = [...document.querySelectorAll('.trada-toast')]
+  assert.ok(successToast.classList.contains('trada-toast--swipeable'))
+  assert.equal(loadingToast.classList.contains('trada-toast--swipeable'), false)
+
+  // Loading toast ignores swipe
+  await act(async () => {
+    firePointer(loadingToast, 'pointerdown', 60)
+    firePointer(loadingToast, 'pointermove', 10)
+    firePointer(loadingToast, 'pointerup', 10)
+  })
+  assert.equal(document.querySelectorAll('.trada-toast').length, 2)
+
+  // Small swipe snaps back without dismissing
+  await act(async () => {
+    firePointer(successToast, 'pointerdown', 60)
+    firePointer(successToast, 'pointermove', 48)
+    firePointer(successToast, 'pointerup', 48)
+  })
+  assert.equal(document.querySelectorAll('.trada-toast').length, 2)
+
+  // Full upward swipe dismisses non-loading toast
+  await act(async () => {
+    firePointer(successToast, 'pointerdown', 60)
+    firePointer(successToast, 'pointermove', 20)
+    firePointer(successToast, 'pointerup', 20)
+  })
+  assert.equal(document.querySelectorAll('.trada-toast').length, 1)
+  assert.equal(document.querySelector('.trada-toast').textContent, '正在提交…')
+})
 const parse = (path, source) => ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
 function nodes(root, predicate) { const found = []; function visit(n) { if (predicate(n)) found.push(n); ts.forEachChild(n, visit) } visit(root); return found }
 test('runtime apps each mount one shared provider with isolated event names', async () => {

@@ -176,7 +176,7 @@
 
   .trada-motion-surface--toast,
   .trada-motion-surface--notice {
-    animation: trada-motion-toast-enter var(--trada-motion-duration-panel) var(--trada-motion-ease-enter);
+    animation: trada-motion-toast-enter var(--trada-motion-duration-spring) var(--trada-motion-ease-spring);
   }
 
   .trada-motion-surface--toast[data-state='closed'],
@@ -468,24 +468,24 @@
 @keyframes trada-motion-toast-enter {
   from {
     opacity: 0;
-    transform: translateY(-8px);
+    transform: translateY(-14px) scale(0.97);
   }
 
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translateY(0) scale(1);
   }
 }
 
 @keyframes trada-motion-toast-exit {
   from {
-    opacity: 1;
-    transform: translateY(0);
+    opacity: var(--trada-toast-drag-opacity, 1);
+    transform: translateY(var(--trada-toast-drag-y, 0px)) scale(1);
   }
 
   to {
     opacity: 0;
-    transform: translateY(-6px);
+    transform: translateY(calc(var(--trada-toast-drag-y, 0px) - 10px)) scale(0.97);
   }
 }
 

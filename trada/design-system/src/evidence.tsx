@@ -8,6 +8,7 @@ import {
   type ReactNode,
   type Ref,
   type RefObject,
+  type TouchEvent as ReactTouchEvent,
 } from 'react'
 import {
   AlertCircle,
@@ -29,6 +30,7 @@ import {
 } from 'lucide-react'
 import { ButtonGroup, TextAction } from './controls'
 import { FloatingPopover } from './floating'
+import { triggerHaptic } from './haptics'
 
 export type EvidenceTone = 'neutral' | 'match' | 'warning' | 'conflict'
 
@@ -532,5 +534,216 @@ export function useEvidenceSync({
     registerAnchor,
     focusEvidence,
     clearActive,
+  }
+}
+
+export interface UseDocumentTouchZoomOptions {
+  zoom: number
+  onZoomChange: (zoom: number) => void
+  minZoom?: number
+  maxZoom?: number
+  doubleTapZoom?: number
+  enabled?: boolean
+}
+
+export interface UseDocumentTouchZoomResult {
+  viewportRef: RefObject<HTMLElement | null>
+  isPinching: boolean
+  isPanning: boolean
+  touchHandlers: {
+    onTouchStart: (event: ReactTouchEvent<HTMLElement>) => void
+    onTouchMove: (event: ReactTouchEvent<HTMLElement>) => void
+    onTouchEnd: (event: ReactTouchEvent<HTMLElement>) => void
+    onTouchCancel: () => void
+  }
+}
+
+function touchPairMetrics(first: { clientX: number; clientY: number }, second: { clientX: number; clientY: number }) {
+  const dx = second.clientX - first.clientX
+  const dy = second.clientY - first.clientY
+  return {
+    distance: Math.hypot(dx, dy),
+    midX: (first.clientX + second.clientX) / 2,
+    midY: (first.clientY + second.clientY) / 2,
+  }
+}
+
+/**
+ * Container-scoped touch pinch-to-zoom, zoomed single-finger pan and double-tap
+ * zoom toggle for document/evidence previews. Leaves normal 1x scroll untouched.
+ */
+export function useDocumentTouchZoom({
+  zoom,
+  onZoomChange,
+  minZoom = 0.5,
+  maxZoom = 2.5,
+  doubleTapZoom = 1.75,
+  enabled = true,
+}: UseDocumentTouchZoomOptions): UseDocumentTouchZoomResult {
+  const viewportRef = useRef<HTMLElement | null>(null)
+  const [isPinching, setIsPinching] = useState(false)
+  const [isPanning, setIsPanning] = useState(false)
+  const zoomRef = useRef(zoom)
+  zoomRef.current = zoom
+  const onZoomChangeRef = useRef(onZoomChange)
+  onZoomChangeRef.current = onZoomChange
+
+  const pinchRef = useRef<{
+    startDistance: number
+    startZoom: number
+    anchorContentX: number
+    anchorContentY: number
+  } | null>(null)
+
+  const panRef = useRef<{
+    startX: number
+    startY: number
+    startScrollLeft: number
+    startScrollTop: number
+    moved: boolean
+  } | null>(null)
+
+  const lastTapRef = useRef<{ time: number; x: number; y: number } | null>(null)
+
+  const clampZoom = useCallback(
+    (next: number) => Math.round(Math.min(maxZoom, Math.max(minZoom, next)) * 100) / 100,
+    [maxZoom, minZoom],
+  )
+
+  const onTouchStart = useCallback((event: ReactTouchEvent<HTMLElement>) => {
+    if (!enabled) return
+    const viewport = viewportRef.current ?? event.currentTarget
+    if (!viewport) return
+
+    if (event.touches.length === 2) {
+      const { distance, midX, midY } = touchPairMetrics(event.touches[0], event.touches[1])
+      if (distance < 10) return
+      const rect = viewport.getBoundingClientRect()
+      const currentZoom = zoomRef.current || 1
+      pinchRef.current = {
+        startDistance: distance,
+        startZoom: currentZoom,
+        anchorContentX: (viewport.scrollLeft + (midX - rect.left)) / currentZoom,
+        anchorContentY: (viewport.scrollTop + (midY - rect.top)) / currentZoom,
+      }
+      panRef.current = null
+      lastTapRef.current = null
+      setIsPinching(true)
+      setIsPanning(false)
+      return
+    }
+
+    if (event.touches.length === 1) {
+      const touch = event.touches[0]
+      pinchRef.current = null
+      setIsPinching(false)
+      panRef.current = {
+        startX: touch.clientX,
+        startY: touch.clientY,
+        startScrollLeft: viewport.scrollLeft,
+        startScrollTop: viewport.scrollTop,
+        moved: false,
+      }
+    }
+  }, [enabled])
+
+  const onTouchMove = useCallback((event: ReactTouchEvent<HTMLElement>) => {
+    if (!enabled) return
+    const viewport = viewportRef.current ?? event.currentTarget
+    if (!viewport) return
+
+    if (event.touches.length === 2 && pinchRef.current) {
+      const { distance, midX, midY } = touchPairMetrics(event.touches[0], event.touches[1])
+      if (distance < 10) return
+      if (event.cancelable) event.preventDefault()
+      const { startDistance, startZoom, anchorContentX, anchorContentY } = pinchRef.current
+      const nextZoom = clampZoom(startZoom * (distance / startDistance))
+      if (nextZoom !== zoomRef.current) {
+        onZoomChangeRef.current(nextZoom)
+        const rect = viewport.getBoundingClientRect()
+        viewport.scrollLeft = Math.max(0, Math.round(anchorContentX * nextZoom - (midX - rect.left)))
+        viewport.scrollTop = Math.max(0, Math.round(anchorContentY * nextZoom - (midY - rect.top)))
+      }
+      return
+    }
+
+    if (event.touches.length === 1 && panRef.current) {
+      const touch = event.touches[0]
+      const dx = touch.clientX - panRef.current.startX
+      const dy = touch.clientY - panRef.current.startY
+      if (Math.hypot(dx, dy) > 6) {
+        panRef.current.moved = true
+      }
+      if (zoomRef.current > 1.01 && panRef.current.moved) {
+        if (event.cancelable) event.preventDefault()
+        setIsPanning(true)
+        viewport.scrollLeft = Math.max(0, panRef.current.startScrollLeft - dx)
+        viewport.scrollTop = Math.max(0, panRef.current.startScrollTop - dy)
+      }
+    }
+  }, [clampZoom, enabled])
+
+  const onTouchEnd = useCallback((event: ReactTouchEvent<HTMLElement>) => {
+    if (!enabled) return
+    const viewport = viewportRef.current ?? event.currentTarget
+    if (event.touches.length < 2 && pinchRef.current) {
+      pinchRef.current = null
+      setIsPinching(false)
+    }
+    if (event.touches.length === 0) {
+      const pan = panRef.current
+      panRef.current = null
+      setIsPanning(false)
+      const changed = event.changedTouches?.[0]
+      const target = event.target as HTMLElement | null
+      if (
+        pan
+        && !pan.moved
+        && changed
+        && !target?.closest('button, a, input, [role="button"]')
+      ) {
+        const now = Date.now()
+        const previous = lastTapRef.current
+        if (
+          previous
+          && now - previous.time <= 300
+          && Math.hypot(changed.clientX - previous.x, changed.clientY - previous.y) <= 28
+        ) {
+          lastTapRef.current = null
+          const currentZoom = zoomRef.current || 1
+          const nextZoom = currentZoom > 1.05 ? clampZoom(1) : clampZoom(doubleTapZoom)
+          triggerHaptic('selection')
+          onZoomChangeRef.current(nextZoom)
+          if (viewport && nextZoom > 1) {
+            const rect = viewport.getBoundingClientRect()
+            const contentX = (viewport.scrollLeft + (changed.clientX - rect.left)) / currentZoom
+            const contentY = (viewport.scrollTop + (changed.clientY - rect.top)) / currentZoom
+            viewport.scrollLeft = Math.max(0, Math.round(contentX * nextZoom - (changed.clientX - rect.left)))
+            viewport.scrollTop = Math.max(0, Math.round(contentY * nextZoom - (changed.clientY - rect.top)))
+          }
+        } else {
+          lastTapRef.current = { time: now, x: changed.clientX, y: changed.clientY }
+        }
+      }
+    }
+  }, [clampZoom, doubleTapZoom, enabled])
+
+  const onTouchCancel = useCallback(() => {
+    pinchRef.current = null
+    panRef.current = null
+    setIsPinching(false)
+    setIsPanning(false)
+  }, [])
+
+  return {
+    viewportRef,
+    isPinching,
+    isPanning,
+    touchHandlers: {
+      onTouchStart,
+      onTouchMove,
+      onTouchEnd,
+      onTouchCancel,
+    },
   }
 }

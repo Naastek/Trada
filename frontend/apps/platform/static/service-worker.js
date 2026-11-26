@@ -6,16 +6,22 @@ const offlinePage = `<!doctype html>
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#15241f">
   <title>Trada｜请重新联网</title>
   <style>
-    :root { touch-action: manipulation; color-scheme: light; font-family: system-ui, sans-serif; color: #15241f; background: #f1f5ec; }
-    body { min-height: 100dvh; display: grid; place-items: center; margin: 0; }
+    :root { touch-action: manipulation; color-scheme: light dark; font-family: system-ui, sans-serif; color: #15241f; background: #f1f5ec; }
+    body { min-height: 100dvh; display: grid; place-items: center; margin: 0; padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px); }
     main { max-width: 28rem; padding: 1.5rem; }
     h1 { font-size: 1.5rem; margin-block: 0.5rem; }
     p { line-height: 1.6; margin: 0 0 1.25rem; }
-    a { display: inline-flex; align-items: center; min-height: 44px; padding-inline: 1rem; border-radius: 0.5rem; color: #f1f5ec; background: #15241f; }
+    a { display: inline-flex; align-items: center; min-height: 44px; padding-inline: 1rem; border-radius: 0.5rem; color: #f1f5ec; background: #15241f; text-decoration: none; }
     a:focus-visible { outline: 2px solid #15241f; outline-offset: 4px; }
+    @media (prefers-color-scheme: dark) {
+      :root { color: #e8eee5; background: #181e1a; }
+      a { color: #14241c; background: #9ec9b4; }
+      a:focus-visible { outline-color: #9ec9b4; }
+    }
   </style>
 </head>
 <body>

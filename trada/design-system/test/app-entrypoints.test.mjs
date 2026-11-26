@@ -64,6 +64,18 @@ test('runtime-enabled app icons use the inspectable shared browser-identity asse
   assert.equal(iconSources.size, runtimeEnabledApps.length, 'every runtime-enabled App needs a distinct glyph')
 })
 
+test('every runtime-enabled App entry shell exposes the shared PWA manifest, theme-color, icon and service worker loader', () => {
+  for (const app of runtimeEnabledApps) {
+    const doc = index(app)
+    assert.equal(doc.querySelector('link[rel="manifest"]')?.getAttribute('href'), '/trada/manifest.webmanifest', `${app.key} manifest link`)
+    assert.equal(doc.querySelector('link[rel="apple-touch-icon"]')?.getAttribute('href'), '/trada/install-192.png', `${app.key} apple-touch-icon`)
+    assert.equal(doc.querySelector('meta[name="theme-color"]')?.getAttribute('content'), '#15241f', `${app.key} default theme-color`)
+    const loader = doc.querySelector('script[src="/trada/install.js"]')
+    assert.ok(loader, `${app.key} install.js loader`)
+    assert.equal(loader.getAttribute('type'), 'module', `${app.key} install.js must load as module`)
+  }
+})
+
 test('every runtime-enabled App derives its AppShell brand from the shared manifest helper', () => {
   for (const app of runtimeEnabledApps) {
     const implementation = readFileSync(new URL(`${app.frontend.workspace}/src/App.tsx`, repoRoot), 'utf8')

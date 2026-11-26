@@ -1,10 +1,232 @@
 import {
   createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState,
-  type ButtonHTMLAttributes, type CSSProperties, type HTMLAttributes, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type Ref, type RefObject,
+  type ButtonHTMLAttributes, type CSSProperties, type HTMLAttributes, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type Ref, type RefObject,
 } from 'react'
 import { createPortal } from 'react-dom'
-import { X } from 'lucide-react'
 import { ScrollArea } from './scrollArea'
+
+function triggerSheetHaptic() {
+  if (typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') return
+  if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
+  try { navigator.vibrate(8) } catch { /* silent fallback */ }
+}
+
+function rubberBandDistance(delta: number, maxStretch: number) {
+  return Math.round((delta * maxStretch) / (delta + maxStretch))
+}
+
+export interface BottomSheetDragOptions {
+  open: boolean
+  enabled: boolean
+  alwaysBottom?: boolean
+  onClose: () => void
+  sheetRef: RefObject<HTMLElement | null>
+  backdropRef?: RefObject<HTMLElement | null>
+}
+
+export interface BottomSheetDragResult {
+  dragging: boolean
+  settling: boolean
+  handlePointerDown: (event: ReactPointerEvent<HTMLElement>) => void
+}
+
+/**
+ * Shared touch/pointer drag-to-dismiss physics for bottom sheets (Drawer, Modal sheet,
+ * FloatingPopover mobileSheet). Tracks finger 1:1 downward while fading the backdrop,
+ * rubber-bands upward over-pull, and snaps back with spring timing when below threshold.
+ */
+export function useBottomSheetDrag({
+  open,
+  enabled,
+  alwaysBottom = false,
+  onClose,
+  sheetRef,
+  backdropRef,
+}: BottomSheetDragOptions): BottomSheetDragResult {
+  const [dragging, setDragging] = useState(false)
+  const [settling, setSettling] = useState(false)
+  const onCloseRef = useRef(onClose)
+  onCloseRef.current = onClose
+  const settleTimerRef = useRef<number | null>(null)
+  const dragRef = useRef<{
+    pointerId: number
+    startY: number
+    startX: number
+    lastY: number
+    lastTime: number
+    velocityY: number
+    offsetY: number
+    locked: boolean
+    captureTarget: HTMLElement | null
+  } | null>(null)
+
+  const clearDragStyles = useCallback(() => {
+    const sheet = sheetRef.current
+    const backdrop = backdropRef?.current
+    if (sheet) {
+      sheet.style.removeProperty('--trada-sheet-drag-y')
+    }
+    if (backdrop) {
+      backdrop.style.removeProperty('--trada-sheet-backdrop-opacity')
+    }
+  }, [backdropRef, sheetRef])
+
+  useEffect(() => {
+    if (!open) {
+      dragRef.current = null
+      if (settleTimerRef.current !== null) {
+        window.clearTimeout(settleTimerRef.current)
+        settleTimerRef.current = null
+      }
+      setDragging(false)
+      setSettling(false)
+      clearDragStyles()
+    }
+  }, [open, clearDragStyles])
+
+  useEffect(() => () => {
+    if (settleTimerRef.current !== null) window.clearTimeout(settleTimerRef.current)
+  }, [])
+
+  const applyDragOffset = useCallback((offsetY: number) => {
+    const sheet = sheetRef.current
+    const backdrop = backdropRef?.current
+    if (sheet) {
+      sheet.style.setProperty('--trada-sheet-drag-y', `${offsetY}px`)
+    }
+    if (backdrop) {
+      const sheetHeight = sheet?.offsetHeight || 360
+      const progress = offsetY > 0 ? Math.min(1, offsetY / Math.max(180, sheetHeight * 0.65)) : 0
+      const opacity = Math.max(0.15, 1 - progress * 0.85)
+      backdrop.style.setProperty('--trada-sheet-backdrop-opacity', opacity.toFixed(3))
+    }
+  }, [backdropRef, sheetRef])
+
+  const finishDrag = useCallback((cancelled: boolean) => {
+    const state = dragRef.current
+    if (!state) return
+    dragRef.current = null
+    if (state.captureTarget && typeof state.captureTarget.hasPointerCapture === 'function') {
+      try {
+        if (state.captureTarget.hasPointerCapture(state.pointerId)) {
+          state.captureTarget.releasePointerCapture(state.pointerId)
+        }
+      } catch { /* ignore */ }
+    }
+    setDragging(false)
+
+    const sheetHeight = sheetRef.current?.offsetHeight || 360
+    const distanceThreshold = Math.min(120, Math.max(72, Math.round(sheetHeight * 0.28)))
+    const shouldDismiss = !cancelled && state.locked && (
+      state.offsetY >= distanceThreshold
+      || (state.offsetY >= 36 && state.velocityY >= 0.45)
+    )
+
+    if (shouldDismiss) {
+      triggerSheetHaptic()
+      clearDragStyles()
+      onCloseRef.current()
+      return
+    }
+
+    const reduced = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    if (reduced || !state.locked || state.offsetY === 0) {
+      clearDragStyles()
+      return
+    }
+
+    setSettling(true)
+    applyDragOffset(0)
+    if (settleTimerRef.current !== null) window.clearTimeout(settleTimerRef.current)
+    settleTimerRef.current = window.setTimeout(() => {
+      settleTimerRef.current = null
+      setSettling(false)
+      clearDragStyles()
+    }, 340)
+  }, [applyDragOffset, clearDragStyles, sheetRef])
+
+  useEffect(() => {
+    if (!dragging) return undefined
+
+    const handleMove = (event: PointerEvent) => {
+      const state = dragRef.current
+      if (!state || event.pointerId !== state.pointerId) return
+      const rawDy = event.clientY - state.startY
+      const rawDx = Math.abs(event.clientX - state.startX)
+      if (!state.locked) {
+        if (rawDx > 12 && rawDx > Math.abs(rawDy)) {
+          finishDrag(true)
+          return
+        }
+        if (Math.abs(rawDy) < 4) return
+        state.locked = true
+      }
+      const now = event.timeStamp || Date.now()
+      const dt = now - state.lastTime
+      if (dt >= 8) {
+        const instantVelocity = (event.clientY - state.lastY) / dt
+        state.velocityY = state.velocityY * 0.4 + instantVelocity * 0.6
+        state.lastY = event.clientY
+        state.lastTime = now
+      }
+      const offsetY = rawDy >= 0 ? Math.round(rawDy) : -rubberBandDistance(-rawDy, 20)
+      state.offsetY = offsetY
+      applyDragOffset(offsetY)
+    }
+
+    const handleUp = (event: PointerEvent) => {
+      if (!dragRef.current || event.pointerId !== dragRef.current.pointerId) return
+      finishDrag(false)
+    }
+
+    const handleCancel = (event: PointerEvent) => {
+      if (!dragRef.current || event.pointerId !== dragRef.current.pointerId) return
+      finishDrag(true)
+    }
+
+    window.addEventListener('pointermove', handleMove, { passive: true })
+    window.addEventListener('pointerup', handleUp, { passive: true })
+    window.addEventListener('pointercancel', handleCancel, { passive: true })
+    return () => {
+      window.removeEventListener('pointermove', handleMove)
+      window.removeEventListener('pointerup', handleUp)
+      window.removeEventListener('pointercancel', handleCancel)
+    }
+  }, [applyDragOffset, dragging, finishDrag])
+
+  const handlePointerDown = useCallback((event: ReactPointerEvent<HTMLElement>) => {
+    if (!open || !enabled) return
+    if (event.button !== undefined && event.button !== 0) return
+    const isNarrow = alwaysBottom || (typeof window !== 'undefined' && window.matchMedia?.('(max-width: 767px)').matches)
+    if (!isNarrow) return
+    const target = event.target as HTMLElement | null
+    if (target?.closest('button, a, input, textarea, select, [role="button"]')) return
+
+    if (settleTimerRef.current !== null) {
+      window.clearTimeout(settleTimerRef.current)
+      settleTimerRef.current = null
+      setSettling(false)
+    }
+    const captureTarget = event.currentTarget
+    if (typeof captureTarget.setPointerCapture === 'function') {
+      try { captureTarget.setPointerCapture(event.pointerId) } catch { /* ignore */ }
+    }
+    dragRef.current = {
+      pointerId: event.pointerId,
+      startY: event.clientY,
+      startX: event.clientX,
+      lastY: event.clientY,
+      lastTime: event.timeStamp || Date.now(),
+      velocityY: 0,
+      offsetY: 0,
+      locked: false,
+      captureTarget,
+    }
+    setDragging(true)
+  }, [alwaysBottom, enabled, open])
+
+  return { dragging, settling, handlePointerDown }
+}
 
 type Side = 'top' | 'bottom' | 'left' | 'right'
 export type FloatingPlacement = Side | `${Side}-${'start' | 'center' | 'end'}`
@@ -257,11 +479,19 @@ export function FloatingPopover({ open: requestedOpen, onClose, anchorRef, ancho
   const emptyAnchor = useRef<HTMLElement | null>(null)
   const rootRef = useRef<HTMLDivElement | null>(null)
   const innerRef = useRef<HTMLDivElement | null>(null)
+  const sheetBackdropRef = useRef<HTMLDivElement | null>(null)
   const openerRef = useRef<HTMLElement | null>(null)
   const initialFocusDone = useRef<string | null>(null)
   const closeRef = useRef(onClose)
   const previousChildren = useRef(children)
   const { present, state } = useFloatingPresence(open)
+  const { dragging: sheetDragging, settling: sheetSettling, handlePointerDown: handleSheetPointerDown } = useBottomSheetDrag({
+    open,
+    enabled: mobileSheet,
+    onClose: () => closeRef.current(),
+    sheetRef: innerRef,
+    backdropRef: sheetBackdropRef,
+  })
   const position = useFloatingLayerPosition(open, anchorRef ?? emptyAnchor, rootRef, {
     placement, fallbackWidth: width === 'auto' ? 220 : width, anchorPoint, matchAnchorWidth,
     onAnchorOutOfView: () => {
@@ -338,12 +568,17 @@ export function FloatingPopover({ open: requestedOpen, onClose, anchorRef, ancho
         <div
           aria-hidden="true"
           className="trada-floating-sheet-backdrop"
+          data-sheet-dragging={sheetDragging ? 'true' : undefined}
+          data-sheet-settling={sheetSettling ? 'true' : undefined}
           data-state={state}
+          ref={sheetBackdropRef}
           onClick={() => closeRef.current()}
         />
       ) : null}
       <div ref={rootRef} className="trada-floating-layer" data-trada-floating-root={id} data-placement={position.placement}
         data-mobile-sheet={mobileSheet ? 'true' : undefined}
+        data-sheet-dragging={sheetDragging ? 'true' : undefined}
+        data-sheet-settling={sheetSettling ? 'true' : undefined}
         data-state={state} aria-hidden={!open || undefined} inert={!open || undefined}
         style={{ ...position.style, width: position.style.width ?? (width === 'auto' ? 'fit-content' : `min(${width}px, calc(100vw - 24px))`) }}>
         <ScrollArea {...props} ref={(viewport) => {
@@ -354,14 +589,18 @@ export function FloatingPopover({ open: requestedOpen, onClose, anchorRef, ancho
           viewportClassName="trada-floating-surface__viewport"
           viewportProps={{ tabIndex: role === 'tooltip' ? undefined : -1 }}
           className={`trada-floating-surface trada-floating-surface--${role} ${className}`.trim()}
+          data-sheet-dragging={sheetDragging ? 'true' : undefined}
+          data-sheet-settling={sheetSettling ? 'true' : undefined}
           role={role} aria-label={label} tabIndex={role === 'tooltip' ? undefined : -1} style={style}
           onKeyDown={(event) => {
             onKeyDown?.(event)
             if (role === 'menu') handleMenuKeyDown(event)
           }}>
           {mobileSheet ? (
-            <div className="trada-floating-sheet-header">
-              <span aria-hidden="true" className="trada-sheet-handle" />
+            <div className="trada-floating-sheet-header" onPointerDown={handleSheetPointerDown}>
+              <div aria-hidden="true" className="trada-sheet-handle-zone">
+                <span aria-hidden="true" className="trada-sheet-handle" />
+              </div>
               <div className="trada-floating-sheet-header__row">
                 <strong className="trada-floating-sheet-header__title">{label}</strong>
                 <button
@@ -370,7 +609,10 @@ export function FloatingPopover({ open: requestedOpen, onClose, anchorRef, ancho
                   type="button"
                   onClick={() => closeRef.current()}
                 >
-                  <X aria-hidden="true" size={16} />
+                  <svg aria-hidden="true" fill="none" height="16" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" width="16">
+                    <path d="M18 6 6 18" />
+                    <path d="m6 6 12 12" />
+                  </svg>
                 </button>
               </div>
             </div>

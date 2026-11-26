@@ -893,7 +893,7 @@
 
   .permission-debug-floating {
     right: 12px;
-    bottom: 12px;
+    bottom: calc(12px + max(env(safe-area-inset-bottom, 0px), var(--trada-viewport-bottom, 0px)));
     width: calc(100vw - 24px);
     align-items: stretch;
     flex-direction: column;
@@ -901,12 +901,12 @@
 
   .trada-release-update {
     right: max(12px, env(safe-area-inset-right));
-    bottom: max(12px, env(safe-area-inset-bottom));
+    bottom: calc(12px + max(env(safe-area-inset-bottom, 0px), var(--trada-viewport-bottom, 0px)));
     width: calc(100vw - 24px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
   }
 
   .app-shell:has(.permission-debug-floating) .trada-release-update {
-    bottom: calc(128px + env(safe-area-inset-bottom, 0px));
+    bottom: calc(128px + max(env(safe-area-inset-bottom, 0px), var(--trada-viewport-bottom, 0px)));
   }
 
   .mobile-update-toggle {

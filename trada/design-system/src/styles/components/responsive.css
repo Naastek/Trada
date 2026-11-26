@@ -24,6 +24,11 @@
     min-height: 38px;
     padding: 4px 8px;
   }
+
+  :is(.workspace, .modal-panel, .drawer-panel, .trada-floating-surface) :is(input:not([type]), input:is([type="text"], [type="search"], [type="email"], [type="tel"], [type="url"], [type="number"], [type="password"]), textarea),
+  .trada-inline-edit__input {
+    font-size: max(16px, 1em);
+  }
 }
 
 @media (max-width: 767px) {

@@ -12,6 +12,8 @@ if ('serviceWorker' in navigator) {
   const launcher = document.getElementById('app-launcher')
   const retry = document.getElementById('session-retry')
   const loginActions = document.getElementById('login-actions')
+  // Sub-app entry shells load install.js only to register the shared service worker.
+  if (!status || !launcher || !retry || !loginActions) return
   const SESSION_IDLE_TIMEOUT_MS = 60 * 60 * 1000
   const SESSION_REVOKED_STORAGE_KEY = 'trada:session-revoked-at'
   let lastActivityAt = Date.now()

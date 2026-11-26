@@ -6,6 +6,7 @@ import {
   type ElementType,
   type HTMLAttributes,
   type ReactNode,
+  type Ref,
 } from 'react'
 
 export const TRADA_MOTION_DURATION_MS = {
@@ -104,17 +105,20 @@ export function MotionSurface({
   as: Component = 'div',
   children,
   className,
+  ref,
   variant = 'panel',
   ...props
 }: HTMLAttributes<HTMLElement> & {
   as?: ElementType
   children: ReactNode
+  ref?: Ref<HTMLElement>
   variant?: MotionSurfaceVariant
 }) {
   return (
     <Component
       {...props}
       className={classNames(['trada-motion-surface', `trada-motion-surface--${variant}`, className])}
+      ref={ref}
     >
       {children}
     </Component>

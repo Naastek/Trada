@@ -18,6 +18,7 @@ export function SearchField({
   placeholder,
   className,
   size = 'default',
+  enterKeyHint = 'search',
 }: {
   ariaLabel: string
   value: string
@@ -27,6 +28,7 @@ export function SearchField({
   placeholder?: string
   className?: string
   size?: 'default' | 'compact'
+  enterKeyHint?: 'enter' | 'done' | 'go' | 'next' | 'previous' | 'search' | 'send'
 }) {
   const inputRef = useRef<HTMLInputElement | null>(null)
   // A clear button is a separate labelable control; keep it outside a label.
@@ -44,10 +46,15 @@ export function SearchField({
       <span className="sr-only">{ariaLabel}</span>
       <input
         aria-label={ariaLabel}
+        autoCapitalize="none"
+        autoCorrect="off"
         className="trada-search-field__input"
         disabled={disabled}
+        enterKeyHint={enterKeyHint}
+        inputMode="search"
         placeholder={placeholder}
         ref={inputRef}
+        spellCheck={false}
         type="search"
         value={value}
         onChange={(event) => onValueChange(event.target.value)}

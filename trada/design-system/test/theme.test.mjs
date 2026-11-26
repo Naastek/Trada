@@ -5,7 +5,7 @@ import { createRoot } from 'react-dom/client'
 import { JSDOM } from 'jsdom'
 import { tsImport } from 'tsx/esm/api'
 
-const { ThemeProvider, ThemeSelector, THEME_PRESETS, SidebarUserMenu, SidebarUserMenuAction } = await tsImport('./fixtures/theme-harness.tsx', import.meta.url)
+const { ThemeProvider, ThemeSelector, THEME_PRESETS, THEME_STATUS_BAR_COLORS, getThemeStatusBarColor, SidebarUserMenu, SidebarUserMenuAction } = await tsImport('./fixtures/theme-harness.tsx', import.meta.url)
 const h = React.createElement
 let dom, root
 beforeEach(() => {
@@ -86,4 +86,18 @@ test('desktop theme choices precede product and logout actions, close and restor
   assert.deepEqual(choices, ['indigo'])
   assert.equal(trigger.getAttribute('aria-expanded'), 'false')
   assert.equal(document.activeElement.getAttribute('aria-label'), '用户菜单')
+})
+
+test('ThemeProvider synchronizes meta[name="theme-color"] across all 4 brand presets and light/dark schemes', async () => {
+  for (const scheme of ['light', 'dark']) {
+    for (const { id } of THEME_PRESETS) {
+      await act(async () => root.render(h(ThemeProvider, { theme: id, scheme, onThemeChange() {} }, h('div'))))
+      const meta = document.head.querySelector('meta[name="theme-color"]')
+      assert.ok(meta, 'ThemeProvider must create or update meta[name="theme-color"]')
+      assert.equal(meta.content, THEME_STATUS_BAR_COLORS[scheme][id])
+      assert.equal(meta.content, getThemeStatusBarColor(id, scheme))
+    }
+  }
+  await act(async () => root.render(h('div')))
+  assert.equal(document.head.querySelector('meta[name="theme-color"]').content, '#15241f')
 })

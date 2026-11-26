@@ -166,6 +166,37 @@ test('PassAuth service errors keep the launcher on the retry screen', async () =
   assert.equal(elements.get('app-launcher').hidden, true)
 })
 
+test('install.js safely registers the service worker and skips launcher DOM wiring on sub-app entry shells', () => {
+  const registered = []
+  let pullCalled = false
+  let fetchCalled = false
+  vm.runInNewContext(installScript, {
+    window: { location: { assign() {} }, addEventListener() {}, setTimeout() { return 1 }, clearTimeout() {} },
+    document: { getElementById() { return null }, addEventListener() {} },
+    navigator: { serviceWorker: { register: async (path) => { registered.push(path) } } },
+    Date,
+    AbortSignal: globalThis.AbortSignal,
+    fetch: async () => { fetchCalled = true },
+    installMobileRefresh: () => { pullCalled = true },
+  })
+  assert.deepEqual(registered, ['/trada/service-worker.js'])
+  assert.equal(pullCalled, false)
+  assert.equal(fetchCalled, false)
+})
+
+test('PWA manifest declares adaptive maskable icons and shortcuts aligned with runtime-enabled apps', async () => {
+  const pwaManifest = JSON.parse(await readFile(new URL('./manifest.webmanifest', import.meta.url), 'utf8'))
+  const purposes = new Set((pwaManifest.icons ?? []).map((icon) => icon.purpose))
+  assert.ok(purposes.has('any'), 'manifest must declare any icons')
+  assert.ok(purposes.has('maskable'), 'manifest must declare maskable icons')
+  assert.ok(Array.isArray(pwaManifest.shortcuts) && pwaManifest.shortcuts.length >= 4, 'manifest must declare shortcuts')
+  const validPaths = new Set(runtimeEnabledManifestApps.map((app) => app.publicBasePath))
+  for (const shortcut of pwaManifest.shortcuts) {
+    assert.ok(validPaths.has(shortcut.url), `shortcut ${shortcut.url} must match a runtime-enabled app`)
+    assert.ok(shortcut.name && shortcut.short_name)
+  }
+})
+
 function escapeRegExp(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }

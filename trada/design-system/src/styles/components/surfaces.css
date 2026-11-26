@@ -638,3 +638,11 @@ td > .loading-state {
   gap: 6px;
 }
 
+@media (max-width: 1023px), (pointer: coarse) {
+  .trada-document-toolbar__button,
+  .trada-document-toolbar__readout-button {
+    min-width: 36px;
+    height: 36px;
+  }
+}
+

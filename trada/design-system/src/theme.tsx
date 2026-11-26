@@ -10,6 +10,40 @@ export const THEME_PRESETS = [
 export type ThemeId = (typeof THEME_PRESETS)[number]['id']
 export type ThemeScheme = 'light' | 'dark'
 export const DEFAULT_THEME: ThemeId = 'turquoise'
+
+/** Resolved brand status-bar colors matching `--color-sidebar-bg` in tokens.css. */
+export const THEME_STATUS_BAR_COLORS: Record<ThemeScheme, Record<ThemeId, string>> = {
+  light: {
+    turquoise: '#15241f',
+    indigo: '#1a2f47',
+    terracotta: '#5b2e1c',
+    graphite: '#262b27',
+  },
+  dark: {
+    turquoise: '#14241c',
+    indigo: '#172435',
+    terracotta: '#2a1d17',
+    graphite: '#1b241d',
+  },
+}
+
+export function getThemeStatusBarColor(theme: ThemeId, scheme: ThemeScheme = 'light'): string {
+  const palette = THEME_STATUS_BAR_COLORS[scheme] ?? THEME_STATUS_BAR_COLORS.light
+  return palette[theme] ?? THEME_STATUS_BAR_COLORS.light[DEFAULT_THEME]
+}
+
+function syncThemeColorMeta(color: string) {
+  if (typeof document === 'undefined' || !document.head) return
+  let meta = document.head.querySelector<HTMLMetaElement>('meta[name="theme-color"]:not([media])')
+    ?? document.head.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
+  if (!meta) {
+    meta = document.createElement('meta')
+    meta.name = 'theme-color'
+    document.head.appendChild(meta)
+  }
+  meta.content = color
+}
+
 export function isThemeId(value: unknown): value is ThemeId {
   return THEME_PRESETS.some((preset) => preset.id === value)
 }
@@ -34,9 +68,15 @@ const ThemeContext = createContext<ThemeContextValue>({
 /** Controlled rendering only. Account, persistence and request ordering belong to the product root. */
 export function ThemeProvider({ children, ...value }: ThemeProviderProps) {
   useLayoutEffect(() => {
+    const scheme = value.scheme ?? 'light'
     document.documentElement.dataset.theme = value.theme
-    document.documentElement.dataset.themeScheme = value.scheme ?? 'light'
-    return () => { document.documentElement.dataset.theme = DEFAULT_THEME; delete document.documentElement.dataset.themeScheme }
+    document.documentElement.dataset.themeScheme = scheme
+    syncThemeColorMeta(getThemeStatusBarColor(value.theme, scheme))
+    return () => {
+      document.documentElement.dataset.theme = DEFAULT_THEME
+      delete document.documentElement.dataset.themeScheme
+      syncThemeColorMeta(getThemeStatusBarColor(DEFAULT_THEME, 'light'))
+    }
   }, [value.theme, value.scheme])
   return <ThemeContext.Provider value={{ ...value, available: true }}>{children}</ThemeContext.Provider>
 }

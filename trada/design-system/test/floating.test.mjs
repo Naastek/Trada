@@ -426,3 +426,31 @@ test('FloatingPopover mobileSheet renders bottom-sheet header, backdrop and avai
   await act(async () => { backdrop.click() })
   assert.equal(closeCount, 2)
 })
+
+test('FloatingPopover mobileSheet tracks downward drag, fades backdrop, snaps back below threshold, and dismisses past threshold', async () => {
+  window.matchMedia = (query) => ({ matches: query.includes('max-width: 767px') })
+  await render({ mobileSheet: true, label: '筛选条件' })
+  const header = document.querySelector('.trada-floating-sheet-header')
+  const surface = document.querySelector('.trada-floating-surface')
+  const backdrop = document.querySelector('.trada-floating-sheet-backdrop')
+  const fire = (target, type, clientY, pointerId = 7) => {
+    const event = new window.MouseEvent(type, { bubbles: true, cancelable: true, clientX: 160, clientY })
+    Object.defineProperty(event, 'pointerId', { value: pointerId })
+    target.dispatchEvent(event)
+  }
+
+  // Drag below threshold: tracks finger and fades backdrop, then snaps back
+  await act(async () => { fire(header, 'pointerdown', 200) })
+  await act(async () => { fire(window, 'pointermove', 240) })
+  assert.equal(surface.style.getPropertyValue('--trada-sheet-drag-y'), '40px')
+  assert.ok(parseFloat(backdrop.style.getPropertyValue('--trada-sheet-backdrop-opacity')) < 1)
+  await act(async () => { fire(window, 'pointerup', 240) })
+  assert.equal(closeCount, 0)
+  assert.equal(surface.dataset.sheetSettling, 'true')
+
+  // Drag past threshold: dismisses sheet
+  await act(async () => { fire(header, 'pointerdown', 200) })
+  await act(async () => { fire(window, 'pointermove', 350) })
+  await act(async () => { fire(window, 'pointerup', 350) })
+  assert.equal(closeCount, 1)
+})

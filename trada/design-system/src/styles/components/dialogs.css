@@ -196,7 +196,7 @@
   .logout-error-banner {
     top: auto;
     right: 12px;
-    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    bottom: calc(12px + max(env(safe-area-inset-bottom, 0px), var(--trada-viewport-bottom, 0px)));
     width: calc(100vw - 24px);
   }
 }
@@ -221,6 +221,21 @@
   }
 }
 
+.trada-sheet-handle-zone {
+  display: none;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  min-height: 24px;
+  padding: 8px 0 4px;
+  touch-action: none;
+  cursor: grab;
+}
+
+.trada-sheet-handle-zone:active {
+  cursor: grabbing;
+}
+
 .trada-sheet-handle {
   display: none;
   width: 36px;
@@ -228,6 +243,35 @@
   margin: 0 auto;
   border-radius: 999px;
   background: var(--color-border-medium);
+  transition: background-color var(--trada-motion-duration-micro, 120ms) var(--trada-motion-ease-standard, ease-out);
+}
+
+.trada-sheet-handle-zone:active > .trada-sheet-handle {
+  background: var(--color-border-strong);
+}
+
+.drawer-backdrop[data-sheet-dragging='true'],
+.modal-backdrop[data-sheet-dragging='true'] {
+  background: color-mix(in srgb, var(--color-brand-strong) calc(36% * var(--trada-sheet-backdrop-opacity, 1)), transparent);
+}
+
+.drawer-backdrop[data-sheet-settling='true'],
+.modal-backdrop[data-sheet-settling='true'] {
+  transition: background-color var(--trada-motion-duration-spring, 340ms) var(--trada-motion-ease-spring, ease-out);
+}
+
+.drawer-panel[data-sheet-dragging='true'],
+.modal-panel[data-sheet-dragging='true'] {
+  animation: none !important;
+  transform: translate3d(0, var(--trada-sheet-drag-y, 0px), 0);
+  will-change: transform;
+}
+
+.drawer-panel[data-sheet-settling='true'],
+.modal-panel[data-sheet-settling='true'] {
+  animation: none !important;
+  transform: translate3d(0, var(--trada-sheet-drag-y, 0px), 0);
+  transition: transform var(--trada-motion-duration-spring, 340ms) var(--trada-motion-ease-spring, ease-out);
 }
 
 .drawer-backdrop {
@@ -278,12 +322,19 @@
   border-left: 0;
   border-right: 0;
   border-top: 1px solid var(--color-border-panel);
-  border-radius: 14px 14px 0 0;
+  border-radius: 16px 16px 0 0;
+}
+
+.drawer-backdrop--bottom .trada-sheet-handle-zone {
+  display: flex;
 }
 
 .drawer-backdrop--bottom .drawer-sheet-handle {
   display: block;
-  margin-top: 8px;
+}
+
+.drawer-backdrop--bottom .drawer-heading {
+  touch-action: none;
 }
 
 .drawer-backdrop--bottom .drawer-footer {
@@ -410,28 +461,33 @@
     border-left: 0;
     border-right: 0;
     border-top: 1px solid var(--color-border-panel);
-    border-radius: 14px 14px 0 0;
+    border-radius: 16px 16px 0 0;
+  }
+
+  .drawer-backdrop[data-mobile-placement='bottom'] .trada-sheet-handle-zone {
+    display: flex;
   }
 
   .drawer-backdrop[data-mobile-placement='bottom'] .drawer-sheet-handle {
     display: block;
-    margin-top: 8px;
   }
 
   .drawer-backdrop[data-mobile-placement='bottom'] .drawer-heading {
-    padding: 10px 14px 12px;
+    padding: 6px 14px 12px;
+    touch-action: none;
   }
 
   .drawer-backdrop[data-mobile-placement='bottom'] .drawer-body__viewport {
     padding: 14px;
+    scroll-padding-block: 16px;
   }
 
   .drawer-backdrop[data-mobile-placement='bottom'] .drawer-footer {
-    padding: 10px 14px calc(12px + env(safe-area-inset-bottom, 0px));
+    padding: 10px 14px calc(12px + max(0px, env(safe-area-inset-bottom, 0px) - var(--trada-viewport-bottom, 0px)));
   }
 
   .drawer-backdrop[data-mobile-placement='bottom'] .drawer-body__scroll:last-child .drawer-body__viewport {
-    padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+    padding-bottom: calc(16px + max(0px, env(safe-area-inset-bottom, 0px) - var(--trada-viewport-bottom, 0px)));
   }
 
   .modal-backdrop[data-mobile-presentation='sheet'] {
@@ -449,28 +505,33 @@
     border-left: 0;
     border-right: 0;
     border-bottom: 0;
-    border-radius: 14px 14px 0 0;
+    border-radius: 16px 16px 0 0;
+  }
+
+  .modal-backdrop[data-mobile-presentation='sheet'] .trada-sheet-handle-zone {
+    display: flex;
   }
 
   .modal-backdrop[data-mobile-presentation='sheet'] .modal-sheet-handle {
     display: block;
-    margin-top: 8px;
   }
 
   .modal-backdrop[data-mobile-presentation='sheet'] .modal-heading {
-    padding: 10px 14px 12px;
+    padding: 6px 14px 12px;
+    touch-action: none;
   }
 
   .modal-backdrop[data-mobile-presentation='sheet'] .modal-panel__viewport {
     padding: 14px;
+    scroll-padding-block: 16px;
   }
 
   .modal-backdrop[data-mobile-presentation='sheet'] .modal-footer {
-    padding: 10px 14px calc(12px + env(safe-area-inset-bottom, 0px));
+    padding: 10px 14px calc(12px + max(0px, env(safe-area-inset-bottom, 0px) - var(--trada-viewport-bottom, 0px)));
   }
 
   .modal-backdrop[data-mobile-presentation='sheet'] .modal-panel__scroll:last-child .modal-panel__viewport {
-    padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+    padding-bottom: calc(16px + max(0px, env(safe-area-inset-bottom, 0px) - var(--trada-viewport-bottom, 0px)));
   }
 
   @media (prefers-reduced-motion: no-preference) {

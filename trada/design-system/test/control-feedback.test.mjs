@@ -10,8 +10,8 @@ globalThis.document = initial.window.document
 const { createRoot } = await import('react-dom/client')
 const { Button, ButtonGroup, CopyButton, InlineEdit, RollingNumber, SegmentedControl } = await tsImport('../src/controls.tsx', import.meta.url)
 const { Checkbox, Switch } = await tsImport('../src/checkbox.tsx', import.meta.url)
-const { DocumentViewportToolbar, EvidenceMarker, FieldProvenance, useEvidenceSync } = await tsImport('../src/evidence.tsx', import.meta.url)
-const { Field, TextAreaField, SelectField, FileInput, NumericField, focusFirstInvalidField } = await tsImport('../src/form.tsx', import.meta.url)
+const { DocumentViewportToolbar, EvidenceMarker, FieldProvenance, useDocumentTouchZoom, useEvidenceSync } = await tsImport('../src/evidence.tsx', import.meta.url)
+const { Field, SearchField, TextAreaField, SelectField, FileInput, NumericField, focusFirstInvalidField } = await tsImport('../src/form.tsx', import.meta.url)
 const { CollapsiblePanel, Modal, ModalActions, Drawer } = await tsImport('../src/surfaces.tsx', import.meta.url)
 const { useMenuKeyboardNavigation } = await tsImport('../src/floating.tsx', import.meta.url)
 const h = React.createElement
@@ -500,4 +500,132 @@ test('Checkbox renders morphing SVG path and Switch tracks tactile held state', 
   assert.equal(sw.getAttribute('data-held'), 'true')
   await act(async () => { sw.dispatchEvent(new dom.window.Event('pointerup', { bubbles: true })) })
   assert.equal(sw.getAttribute('data-held'), null)
+})
+
+test('Drawer bottom sheet and Modal sheet support drag-to-dismiss while respecting closeOnBackdrop={false}', async () => {
+  let drawerClosed = 0
+  let modalClosed = 0
+  dom.window.matchMedia = (query) => ({ matches: query.includes('max-width: 767px'), addEventListener() {}, removeEventListener() {} })
+  const fire = (target, type, clientY, pointerId = 3) => {
+    const event = new dom.window.MouseEvent(type, { bubbles: true, cancelable: true, clientX: 180, clientY })
+    Object.defineProperty(event, 'pointerId', { value: pointerId })
+    target.dispatchEvent(event)
+  }
+
+  await render(h(Drawer, { open: true, side: 'bottom', title: '筛选抽屉', onClose: () => { drawerClosed++ } }, h('p', null, '正文')))
+  const handle = document.body.querySelector('.drawer-panel .trada-sheet-handle-zone')
+  assert.ok(handle)
+  await act(async () => { fire(handle, 'pointerdown', 100) })
+  await act(async () => { fire(dom.window, 'pointermove', 250) })
+  await act(async () => { fire(dom.window, 'pointerup', 250) })
+  assert.equal(drawerClosed, 1)
+
+  await render(h(Modal, { open: true, mobilePresentation: 'sheet', closeOnBackdrop: false, title: '锁定弹窗', onClose: () => { modalClosed++ } }, h('p', null, '内容')))
+  const lockedHandle = document.querySelector('.modal-panel .trada-sheet-handle-zone')
+  await act(async () => { fire(lockedHandle, 'pointerdown', 100) })
+  await act(async () => { fire(dom.window, 'pointermove', 260) })
+  await act(async () => { fire(dom.window, 'pointerup', 260) })
+  assert.equal(modalClosed, 0)
+})
+
+test('Switch, CopyButton, and NumericField boundary trigger subtle haptics and degrade silently under reduced motion', async () => {
+  const vibrated = []
+  const origVibrate = Object.getOwnPropertyDescriptor(globalThis.navigator, 'vibrate')
+  const origClipboard = Object.getOwnPropertyDescriptor(globalThis.navigator, 'clipboard')
+  Object.defineProperty(globalThis.navigator, 'vibrate', { configurable: true, value: (pattern) => { vibrated.push(pattern); return true } })
+  Object.defineProperty(globalThis.navigator, 'clipboard', { configurable: true, value: { writeText: async () => undefined } })
+  dom.window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} })
+  try {
+    await render(h('div', null,
+      h(Switch, { ariaLabel: '开关', checked: false, onCheckedChange: () => {} }),
+      h(CopyButton, { value: 'INV-001' }),
+      h(NumericField, { label: '数量', value: '0', min: 0, showStepper: true, onChange: () => {} }),
+    ))
+    await act(async () => { document.querySelector('[role="switch"]').click() })
+    await act(async () => { document.querySelector('.trada-copy-button').click(); await Promise.resolve() })
+    await act(async () => { document.querySelector('button[aria-label="减少"]').click() })
+    assert.deepEqual(vibrated, [8, 12, [10, 28, 10]])
+
+    dom.window.matchMedia = () => ({ matches: true, addEventListener() {}, removeEventListener() {} })
+    await act(async () => { document.querySelector('[role="switch"]').click() })
+    assert.equal(vibrated.length, 3, 'haptics must be suppressed when prefers-reduced-motion is active')
+  } finally {
+    if (origVibrate) Object.defineProperty(globalThis.navigator, 'vibrate', origVibrate)
+    else delete globalThis.navigator.vibrate
+    if (origClipboard) Object.defineProperty(globalThis.navigator, 'clipboard', origClipboard)
+    else delete globalThis.navigator.clipboard
+  }
+})
+
+test('mobile inputs emit semantic inputMode/enterKeyHint and SegmentedControl tracks horizontal overflow state', async () => {
+  await render(h('div', null,
+    h(Field, { label: '邮箱', type: 'email', value: '', onChange: () => {} }),
+    h(Field, { label: '电话', type: 'tel', value: '', onChange: () => {} }),
+    h(SearchField, { ariaLabel: '搜索单号', value: '', onValueChange: () => {} }),
+    h(NumericField, { label: '金额', value: '10', onChange: () => {} }),
+    h(SegmentedControl, {
+      ariaLabel: '视图',
+      options: [{ value: 'a', label: '第一项' }, { value: 'b', label: '第二项' }, { value: 'c', label: '第三项' }],
+      value: 'a',
+      onChange: () => {},
+    }),
+  ))
+  const inputs = [...document.querySelectorAll('input')]
+  assert.equal(inputs[0].getAttribute('inputmode'), 'email')
+  assert.equal(inputs[1].getAttribute('inputmode'), 'tel')
+  assert.equal(inputs[2].getAttribute('inputmode'), 'search')
+  assert.equal(inputs[2].getAttribute('enterkeyhint'), 'search')
+  assert.equal(inputs[3].getAttribute('enterkeyhint'), 'done')
+
+  const seg = document.querySelector('.trada-segmented-control')
+  Object.defineProperties(seg, { clientWidth: { configurable: true, value: 120 }, scrollWidth: { configurable: true, value: 260 } })
+  seg.scrollLeft = 0
+  await act(async () => { seg.dispatchEvent(new dom.window.Event('scroll')) })
+  assert.equal(seg.dataset.canScrollX, 'true')
+  assert.equal(seg.dataset.scrolledX, 'false')
+  assert.equal(seg.dataset.scrolledXEnd, 'true')
+  seg.scrollLeft = 40
+  await act(async () => { seg.dispatchEvent(new dom.window.Event('scroll')) })
+  assert.equal(seg.dataset.scrolledX, 'true')
+  assert.equal(seg.dataset.scrolledXEnd, 'true')
+})
+
+test('useDocumentTouchZoom handles two-finger pinch zoom and double-tap zoom toggle', async () => {
+  let zoom = 1
+  let hook
+  function ZoomFixture() {
+    hook = useDocumentTouchZoom({ zoom, onZoomChange: (next) => { zoom = next }, minZoom: 0.5, maxZoom: 2.5 })
+    return h('div', {
+      id: 'zoom-viewport',
+      ...hook.touchHandlers,
+      ref: (node) => {
+        hook.viewportRef.current = node
+        if (node) node.getBoundingClientRect = () => ({ left: 0, top: 0, width: 320, height: 480, right: 320, bottom: 480 })
+      },
+    })
+  }
+  await render(h(ZoomFixture))
+  const vp = document.getElementById('zoom-viewport')
+  const dispatchTouch = (type, touches, changedTouches = touches) => {
+    const event = new dom.window.Event(type, { bubbles: true, cancelable: true })
+    Object.defineProperty(event, 'touches', { value: touches.map(([clientX, clientY]) => ({ clientX, clientY })) })
+    Object.defineProperty(event, 'changedTouches', { value: changedTouches.map(([clientX, clientY]) => ({ clientX, clientY })) })
+    vp.dispatchEvent(event)
+  }
+  // Pinch out 100px -> 160px => 1.6x
+  await act(async () => {
+    dispatchTouch('touchstart', [[100, 200], [200, 200]])
+    dispatchTouch('touchmove', [[70, 200], [230, 200]])
+    dispatchTouch('touchend', [])
+  })
+  assert.equal(zoom, 1.6)
+  await render(h(ZoomFixture))
+  // Double-tap resets from > 1x back to 1x
+  await act(async () => {
+    dispatchTouch('touchstart', [[150, 200]])
+    dispatchTouch('touchend', [], [[150, 200]])
+    dispatchTouch('touchstart', [[150, 200]])
+    dispatchTouch('touchend', [], [[150, 200]])
+  })
+  assert.equal(zoom, 1)
 })
