@@ -10,7 +10,7 @@ import { ScrollArea } from '@trada/ui/scrollArea'
 import { EmptyState,ErrorState } from "@trada/ui/states"
 import { HelpTip,Modal,ModalActions,Page,Panel } from "@trada/ui/surfaces"
 import type { ToastTone } from "@trada/ui/toast"
-import { ChevronDown,Copy,Download,FileText,Minus,Plus,Signature,Trash2 } from "lucide-react"
+import { ChevronDown,Copy,Download,FileText,Minus,Plus,Signature,Trash2,X } from "lucide-react"
 import { useState,type ReactNode } from "react"
 import { FolioRecordEditorModal,type FolioRecord } from "../../../../../integrations/folioCatalog"
 import { createEmptyLineItem } from "../../../shared/draftModel"
@@ -272,7 +272,17 @@ export function DraftWorkbench({
                           <input aria-label={`第${vehicleIndex}车货物${cargoIndex + 1}提货吨数`} placeholder="提货吨数" readOnly={isReadOnly} title="提货吨数" value={item.pickupTonnage} onChange={(event) => updateLineItem(lineIndex, 'pickupTonnage', event.target.value)} />
                           <input aria-label={`第${vehicleIndex}车货物${cargoIndex + 1}送货吨数`} placeholder="送货吨数" readOnly={isReadOnly} title="送货吨数" value={item.deliveryTonnage} onBlur={() => commitLineItem(lineIndex, 'deliveryTonnage')} onChange={(event) => updateLineItem(lineIndex, 'deliveryTonnage', event.target.value)} />
                           <TextAreaControl aria-label={`第${vehicleIndex}车货物${cargoIndex + 1}批次`} rootClassName="line-item__batch-scroll-area" className="line-item__batch-input" placeholder="批次" readOnly={isReadOnly} rows={1} value={item.batch} onChange={(event) => updateLineItem(lineIndex, 'batch', event.target.value)} />
-                          <Button variant="danger" className="cargo-row__remove" disabled={group.lineIndexes.length <= 1} icon={<Trash2 aria-hidden="true" size={14} />} onClick={() => removeCargoFromVehicle(group.key, lineIndex)}>删除货物</Button>
+                          <Button
+                            aria-label="删除货物"
+                            className="cargo-row__remove"
+                            disabled={group.lineIndexes.length <= 1}
+                            icon={<X aria-hidden="true" size={14} />}
+                            title="删除货物"
+                            variant="danger"
+                            onClick={() => removeCargoFromVehicle(group.key, lineIndex)}
+                          >
+                            {null}
+                          </Button>
                         </div>
                       })}
                       {!isReadOnly ? (

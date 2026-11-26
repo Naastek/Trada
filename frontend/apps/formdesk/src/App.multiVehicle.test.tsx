@@ -313,7 +313,11 @@ describe('App', () => {
 
     const removeCargoButtons = within(cargoPanel).getAllByRole('button', { name: '删除货物' })
     expect(removeCargoButtons).toHaveLength(2)
-    removeCargoButtons.forEach((button) => expect(button).toHaveClass('danger-button'))
+    removeCargoButtons.forEach((button) => {
+      expect(button).toHaveClass('danger-button', 'cargo-row__remove')
+      expect(button).toHaveTextContent('')
+      expect(button).toHaveAttribute('title', '删除货物')
+    })
     await userEvent.click(removeCargoButtons[0])
 
     expect(screen.getByLabelText('第1车车辆信息原文识别')).toHaveValue('车号：沪A10001\n司机姓名：张三')
