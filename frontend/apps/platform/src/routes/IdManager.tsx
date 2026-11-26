@@ -772,7 +772,7 @@ function LoginRecordsPanel() {
 
   const [query, setQuery] = useState('')
   const [sortKey, setSortKey] = useState<'loggedInAt' | 'username' | null>(null)
-  const [sortDirection, setSortDirection] = useState<TableSortDirection>(null)
+  const [sortDirection, setSortDirection] = useState<TableSortDirection>('none')
 
   const filteredRecords = useMemo(() => {
     const normalized = query.trim().toLowerCase()
@@ -783,7 +783,7 @@ function LoginRecordsPanel() {
           (record.userAgent ?? '').toLowerCase().includes(normalized),
         )
       : records
-    if (!sortKey || !sortDirection) return matched
+    if (!sortKey || sortDirection === 'none') return matched
     const factor = sortDirection === 'asc' ? 1 : -1
     return [...matched].sort((left, right) => {
       if (sortKey === 'loggedInAt') return (Date.parse(left.loggedInAt) - Date.parse(right.loggedInAt)) * factor
@@ -791,14 +791,8 @@ function LoginRecordsPanel() {
     })
   }, [query, records, sortDirection, sortKey])
 
-  function toggleSort(key: 'loggedInAt' | 'username') {
-    if (sortKey !== key) {
-      setSortKey(key)
-      setSortDirection('desc')
-      return
-    }
-    const next: TableSortDirection = sortDirection === 'desc' ? 'asc' : sortDirection === 'asc' ? null : 'desc'
-    setSortKey(next ? key : null)
+  function applySort(key: 'loggedInAt' | 'username', next: TableSortDirection) {
+    setSortKey(next === 'none' ? null : key)
     setSortDirection(next)
   }
 
@@ -814,13 +808,19 @@ function LoginRecordsPanel() {
       </div>
       {!isLoading && !message && records.length > 0 ? (
         <TableToolbar
-          search={{
-            label: '搜索登录记录',
-            placeholder: '搜索账号、姓名或设备',
-            value: query,
-            onChange: setQuery,
-          }}
-        />
+          label="筛选登录记录"
+          summary={`共 ${filteredRecords.length} 条`}
+          onReset={query.trim() ? () => setQuery('') : undefined}
+        >
+          <SearchField
+            ariaLabel="搜索登录记录"
+            clearable
+            placeholder="搜索账号、姓名或设备"
+            size="compact"
+            value={query}
+            onValueChange={setQuery}
+          />
+        </TableToolbar>
       ) : null}
       {isLoading ? <LoadingState message="正在加载登录记录..." /> : null}
       {message ? <ErrorState message={message} /> : null}
@@ -834,16 +834,16 @@ function LoginRecordsPanel() {
               <tr>
                 <th>
                   <TableSortHeader
-                    direction={sortKey === 'loggedInAt' ? sortDirection : null}
+                    direction={sortKey === 'loggedInAt' ? sortDirection : 'none'}
                     label="登录时间"
-                    onToggle={() => toggleSort('loggedInAt')}
+                    onSort={(next) => applySort('loggedInAt', next)}
                   />
                 </th>
                 <th>
                   <TableSortHeader
-                    direction={sortKey === 'username' ? sortDirection : null}
+                    direction={sortKey === 'username' ? sortDirection : 'none'}
                     label="账号"
-                    onToggle={() => toggleSort('username')}
+                    onSort={(next) => applySort('username', next)}
                   />
                 </th>
                 <th>用户代理</th>
