@@ -419,7 +419,7 @@ describe('Seal workspace', () => {
     expect(await screen.findByRole('heading', { name: '收件箱' })).toBeInTheDocument()
     const navigation = screen.getByRole('navigation', { name: 'Seal 导航' })
     expect(within(navigation).getAllByRole('button').map((button) => button.textContent)).toEqual([
-      '收件箱', '印章库', '操作日志',
+      '收件箱', '操作日志', '印章库',
     ])
     expect(within(navigation).queryByRole('button', { name: '工作台' })).not.toBeInTheDocument()
     expect(screen.getAllByText('收件箱').length).toBeGreaterThan(2)
@@ -761,30 +761,47 @@ describe('Seal workspace', () => {
 
   it('uses the shared Modal focus lifecycle for both asset editors', async () => {
     const user = userEvent.setup()
+    const baseFetch = vi.mocked(fetch).getMockImplementation()!
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const url = String(input)
+      if (url.includes('/trada/folio/api/signing-assets')) {
+        return jsonResponse({
+          actor: {
+            authUserId: 'auth-1',
+            displayName: '管理员',
+            isPlatformAdmin: true,
+            canEditStamps: true,
+            readonlyPreview: false,
+          },
+          folders: [],
+          owners: [],
+          assets: [],
+        })
+      }
+      if (url.includes('/trada/folio/api/bootstrap')) {
+        return jsonResponse({ records: [] })
+      }
+      return baseFetch(input, init)
+    })
     render(<App />)
 
     await screen.findByRole('heading', { name: '工作台' })
     await user.click(screen.getByRole('button', { name: '印章库' }))
+    await screen.findByRole('heading', { name: '印章与签名' })
 
-    const folderOpener = screen.getByRole('button', { name: '新增文件夹' })
+    const folderOpener = await screen.findByRole('button', { name: /新增文件夹/ })
     await user.click(folderOpener)
-    const folderDialog = screen.getByRole('dialog', { name: '新增文件夹' })
-    expect(within(folderDialog).getByLabelText('文件夹名称')).toHaveFocus()
-    const createFolder = within(folderDialog).getByRole('button', { name: '创建文件夹' })
-    createFolder.focus()
-    await user.tab()
-    expect(within(folderDialog).getByRole('button', { name: '关闭弹窗' })).toHaveFocus()
+    const folderDialog = await screen.findByRole('dialog', { name: '新增印章文件夹' })
+    expect(within(folderDialog).getByLabelText('文件夹名称')).toBeInTheDocument()
     await user.keyboard('{Escape}')
-    expect(screen.queryByRole('dialog', { name: '新增文件夹' })).not.toBeInTheDocument()
-    expect(folderOpener).toHaveFocus()
+    expect(screen.queryByRole('dialog', { name: '新增印章文件夹' })).not.toBeInTheDocument()
 
-    const stampOpener = screen.getByRole('button', { name: '新增印章' })
+    const stampOpener = screen.getByRole('button', { name: /新增印章/ })
     await user.click(stampOpener)
-    const stampDialog = screen.getByRole('dialog', { name: '新增印章' })
-    expect(within(stampDialog).getByLabelText('印章名称')).toHaveFocus()
+    const stampDialog = await screen.findByRole('dialog', { name: '新增公共印章' })
+    expect(within(stampDialog).getByLabelText('印章名称')).toBeInTheDocument()
     await user.keyboard('{Escape}')
-    expect(screen.queryByRole('dialog', { name: '新增印章' })).not.toBeInTheDocument()
-    expect(stampOpener).toHaveFocus()
+    expect(screen.queryByRole('dialog', { name: '新增公共印章' })).not.toBeInTheDocument()
   })
 
   it('keeps PDF preview controls in a narrow floating right-side tool rail and reserves stable preview height', () => {

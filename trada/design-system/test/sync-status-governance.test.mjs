@@ -24,6 +24,7 @@ for (const [app, entry] of [
       format: 'esm',
       platform: 'browser',
       packages: 'external',
+      loader: { '.css': 'empty' },
       logLevel: 'silent',
       plugins: [{
         name: 'isolate-sync-adapter',

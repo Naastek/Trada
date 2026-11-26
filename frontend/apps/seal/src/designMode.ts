@@ -456,6 +456,70 @@ export function createSealDesignModeFetch(): typeof fetch {
       return jsonResponse({ ...selectedBootstrap, feishuBindings })
     }
 
+    if (pathname === '/trada/folio/api/signing-assets') {
+      return jsonResponse({
+        actor: {
+          authUserId: 'DESIGN-SEAL-USER',
+          displayName: '设计模式用印员',
+          isPlatformAdmin: true,
+          canEditStamps: true,
+          readonlyPreview: false,
+        },
+        folders: [{ id: designAssetFolder.id, kind: 'stamp', name: designAssetFolder.name, entityId: '', createdAt: now, updatedAt: now }],
+        owners: [{ id: 'DESIGN-SEAL-USER', displayName: '设计模式用印员', isPlatformAdmin: true }],
+        assets: [
+          {
+            id: designStamp.id,
+            assetId: designStamp.assetId,
+            kind: 'stamp',
+            name: designStamp.name,
+            folderId: designStamp.folderId,
+            entityId: '',
+            ownerAuthUserId: '',
+            imageHash: designStamp.imageHash,
+            imageSizeBytes: 512,
+            widthPx: designStamp.widthPx,
+            heightPx: designStamp.heightPx,
+            defaultRotation: designStamp.defaultRotation,
+            documentSides: ['pickup', 'delivery'],
+            defaultLayers: null,
+            isDefault: false,
+            enabled: true,
+            canRestoreCrop: false,
+            sourceApp: 'seal',
+            createdAt: now,
+            updatedAt: now,
+          },
+          {
+            id: designSignature.id,
+            assetId: designSignature.assetId,
+            kind: 'signature',
+            name: designSignature.name,
+            folderId: '',
+            entityId: '',
+            ownerAuthUserId: designSignature.ownerAuthUserId,
+            imageHash: designSignature.imageHash,
+            imageSizeBytes: 512,
+            widthPx: designSignature.widthPx,
+            heightPx: designSignature.heightPx,
+            defaultRotation: 0,
+            documentSides: ['pickup', 'delivery'],
+            defaultLayers: null,
+            isDefault: false,
+            enabled: true,
+            canRestoreCrop: false,
+            sourceApp: 'seal',
+            createdAt: now,
+            updatedAt: now,
+          },
+        ],
+      })
+    }
+
+    if (pathname === '/trada/folio/api/bootstrap') {
+      return jsonResponse({ records: [] })
+    }
+
     if (pathname === `/api/feishu/batches/${designFeishuBatchId}` && method === 'GET') {
       return jsonResponse({ batch: batchWorkbench() })
     }

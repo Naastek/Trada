@@ -93,8 +93,8 @@ describe('Seal Design Mode', () => {
     expect(screen.queryByText('设计模式已归档合同')).not.toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('button', { name: '印章库' }))
-    expect(await screen.findByRole('heading', { name: '印章库' })).toBeInTheDocument()
-    expect(screen.getByText('设计模式合同章')).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '印章与签名' })).toBeInTheDocument()
+    expect(await screen.findByText('设计模式合同章')).toBeInTheDocument()
   })
 
   it('runs the Feishu attachment selector through completion and separate batch outputs', async () => {

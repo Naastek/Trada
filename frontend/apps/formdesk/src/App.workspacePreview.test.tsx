@@ -258,7 +258,7 @@ function createPreviewFixture(signatureLayers?: SignatureLayerState) {
 
     await userEvent.click(screen.getByRole('button', { name: '签章' }))
     expect(screen.queryByRole('dialog', { name: '放弃未保存的制单内容？' })).not.toBeInTheDocument()
-    expect(await screen.findByRole('heading', { name: '签章' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '印章与签名' })).toBeInTheDocument()
   })
 
   it('triggers beforeunload and exit confirmation on date-only draft edits', async () => {

@@ -624,8 +624,8 @@ export async function migrateSigningAssetsToCorePg(
 
   const client = await pool.connect()
   try {
-    await client.query('BEGIN')
     await ensureCoreSchema(client)
+    await client.query('BEGIN')
 
     // 1. Migrate Seal SQLite folders & asset versions (preserving exact folderId, assetId, and version id)
     if (sealSqlitePath && existsSync(sealSqlitePath)) {

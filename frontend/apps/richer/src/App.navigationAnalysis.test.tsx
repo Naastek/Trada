@@ -70,7 +70,7 @@ describe('Richer management accounting workspace', () => {
     expect(within(table).getByText('华南现货')).toBeInTheDocument()
     expect(within(table).getByText('华东起酥油')).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('combobox', { name: '选择客户集团' }))
+    fireEvent.click(screen.getByRole('button', { name: '客户集团筛选' }))
     fireEvent.click(screen.getByRole('option', { name: '上海往来集团' }))
     expect(within(table).getByText('华东起酥油')).toBeInTheDocument()
     expect(within(table).queryByText('华南现货')).not.toBeInTheDocument()

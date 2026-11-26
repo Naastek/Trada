@@ -130,12 +130,53 @@ function SigningPreviewHarness() {
     expect(screen.getByRole('button', { name: '仅看常用产品' })).toBeInTheDocument()
   })
 
-  it('uses the shared confirmation Modal and preserves signing assets when deletion fails', async () => {
+  it('mounts the unified Folio signing assets workspace from the sidebar signing entry', async () => {
     const fetchMock = vi.mocked(fetch)
     const baseImplementation = fetchMock.getMockImplementation()!
     fetchMock.mockImplementation(async (input, init) => {
-      if (String(input).endsWith('/api/signing-presets/preset-stamp') && init?.method === 'DELETE') {
-        return new Response(JSON.stringify({ message: '签章删除失败：素材正在使用' }), { status: 409 })
+      const url = String(input)
+      if (url.includes('/trada/folio/api/signing-assets')) {
+        return new Response(
+          JSON.stringify({
+            canManageStamps: true,
+            canManageOwnSignature: true,
+            canViewAllSignatures: true,
+            currentAuthUserId: 'user-1',
+            folders: [],
+            owners: [{ authUserId: 'user-1', name: '陈经理' }],
+            assets: [
+              {
+                id: 'asset-stamp-1',
+                assetId: 'asset-stamp-1',
+                kind: 'stamp',
+                name: '默认图章',
+                folderId: '',
+                entityId: '',
+                ownerAuthUserId: '',
+                imageHash: 'hash-1',
+                imageSizeBytes: 120,
+                widthPx: 200,
+                heightPx: 200,
+                defaultRotation: 0,
+                documentSides: ['pickup', 'delivery'],
+                defaultLayers: null,
+                isDefault: true,
+                enabled: true,
+                canRestoreCrop: false,
+                sourceApp: 'folio',
+                createdAt: '2026-01-01T00:00:00Z',
+                updatedAt: '2026-01-01T00:00:00Z',
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        )
+      }
+      if (url.includes('/trada/folio/api/bootstrap')) {
+        return new Response(JSON.stringify({ records: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
       }
       return baseImplementation(input, init)
     })
@@ -143,38 +184,9 @@ function SigningPreviewHarness() {
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
     await userEvent.click(screen.getByRole('button', { name: '签章' }))
-    await userEvent.click(screen.getByRole('button', { name: '删除签章素材 默认图章' }))
 
-    const dialog = await screen.findByRole('dialog', { name: '确认删除签章素材' })
-    expect(window.confirm).not.toHaveBeenCalled()
-    await userEvent.click(within(dialog).getByRole('button', { name: '删除' }))
-
-    expect(await screen.findByRole('alert')).toHaveTextContent('签章删除失败：素材正在使用')
-    expect(screen.getByRole('button', { name: '删除签章素材 默认图章' })).toBeInTheDocument()
-    expect(screen.queryByText('签章素材已删除。')).not.toBeInTheDocument()
-  })
-
-  it('keeps the signing form intact and reports rejected signing saves', async () => {
-    const fetchMock = vi.mocked(fetch)
-    const baseImplementation = fetchMock.getMockImplementation()!
-    fetchMock.mockImplementation(async (input, init) => {
-      if (String(input).endsWith('/api/signing-presets/preset-stamp') && init?.method === 'PUT') {
-        return new Response(JSON.stringify({ message: '签章保存失败：后端拒绝' }), { status: 422 })
-      }
-      return baseImplementation(input, init)
-    })
-
-    render(<App />)
-    await screen.findByRole('heading', { name: '制单台' })
-    await userEvent.click(screen.getByRole('button', { name: '签章' }))
-    await userEvent.click(screen.getByRole('button', { name: '编辑签章素材 默认图章' }))
-    await userEvent.clear(screen.getByLabelText('素材名称'))
-    await userEvent.type(screen.getByLabelText('素材名称'), '未保存的新名称')
-    await userEvent.click(screen.getByRole('button', { name: '保存签章' }))
-
-    expect(await screen.findByRole('alert')).toHaveTextContent('签章保存失败：后端拒绝')
-    expect(screen.getByLabelText('素材名称')).toHaveValue('未保存的新名称')
-    expect(screen.queryByText('签章素材已保存。')).not.toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '印章与签名' })).toBeInTheDocument()
+    expect(await screen.findByText('默认图章')).toBeInTheDocument()
   })
 
   it('exports only FormDesk contracts, business settings and signing data from app settings', async () => {
@@ -233,117 +245,64 @@ function SigningPreviewHarness() {
     expect(screen.getAllByRole('img', { name: '默认签名' }).length).toBeGreaterThan(0)
   })
 
-  it('edits signing preset defaults on a blank shared document preview', async () => {
-    render(<App />)
-    await screen.findByRole('heading', { name: '制单台' })
-
-    await userEvent.click(screen.getByRole('button', { name: '签章' }))
-    await userEvent.click(screen.getByRole('button', { name: '编辑签章素材 默认图章' }))
-
-    expect(screen.getByRole('heading', { name: '签章' })).toBeInTheDocument()
-    expect(screen.getByLabelText('素材名称')).toHaveValue('默认图章')
-    expect(screen.getByText('提货委托书（汽车自提）')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '调整提货单签章图层 默认图章' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '调整送货单签章图层 默认图章' })).not.toBeInTheDocument()
-    await userEvent.click(screen.getByRole('combobox', { name: '选择预览单据' }))
-    await userEvent.click(screen.getByRole('option', { name: /^送货单$/ }))
-    expect(screen.getByRole('button', { name: '调整送货单签章图层 默认图章' })).toBeInTheDocument()
-    expect(screen.getByLabelText('提货单宽度')).toHaveValue(252)
-    expect(screen.getByLabelText('提货单角度')).toHaveValue(-6)
-
-    await userEvent.clear(screen.getByLabelText('素材名称'))
-    await userEvent.type(screen.getByLabelText('素材名称'), '默认图章新版')
-    await userEvent.clear(screen.getByLabelText('提货单宽度'))
-    await userEvent.type(screen.getByLabelText('提货单宽度'), '280')
-    await userEvent.click(screen.getByRole('button', { name: '保存签章' }))
-
-    expect(fetch).toHaveBeenCalledWith(
-      '/trada/formdesk/api/signing-presets/preset-stamp',
-      expect.objectContaining({
-        method: 'PUT',
-        body: expect.stringContaining('"name":"默认图章新版"'),
-      }),
-    )
-    expect(fetch).toHaveBeenCalledWith(
-      '/trada/formdesk/api/signing-presets/preset-stamp',
-      expect.objectContaining({
-        body: expect.stringContaining('"width":280'),
-      }),
-    )
-  })
-
-  it('uses a vertical signing preset list and keeps preview actions visible', async () => {
-    const { container } = render(<App />)
-    await screen.findByRole('heading', { name: '制单台' })
-
-    await userEvent.click(screen.getByRole('button', { name: '签章' }))
-
-    expect(screen.getByRole('list', { name: '签章素材列表' })).toBeInTheDocument()
-    expect(screen.queryByLabelText('素材名称')).not.toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: '新增签章' }))
-    expect(screen.getByLabelText('素材名称')).toHaveValue('')
-    expect(screen.getByRole('heading', { name: '新增签章' })).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: '取消新增' }))
-    expect(screen.queryByLabelText('素材名称')).not.toBeInTheDocument()
-    expect(container.querySelector('.settings-data-table')).not.toBeInTheDocument()
-    expect(await screen.findByText(/归属：陈经理/)).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: '编辑签章素材 默认签名' }))
-    expect(screen.getByLabelText('关联用户')).toHaveValue('user-1')
-    expect(screen.getByLabelText('关联用户')).toBeDisabled()
-    expect(screen.getByRole('button', { name: '保存签章' }).closest('.form-actions')).toHaveClass(
-      'form-actions--sticky',
-    )
-    expect(container.querySelector('.settings-form-panel--signing')).toBeInTheDocument()
-  })
-
-  it('hides other users signature presets from non-admin signing settings', async () => {
-    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+  it('shows only own signatures for non-admin users in the unified signing workspace', async () => {
+    const fetchMock = vi.mocked(fetch)
+    const baseImplementation = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation(async (input, init) => {
       const url = String(input)
-
-      if (url.endsWith('/api/bootstrap')) {
+      if (url.includes('/trada/folio/api/signing-assets')) {
         return new Response(
           JSON.stringify({
-            ...bootstrap,
-            currentUser: {
-              id: 'user-jessie',
-              username: 'jessie',
-              role: 'user',
-              name: 'Jessie',
-              phone: '',
-              signatureImage: 'data:image/png;base64,jessie-signature',
-              customerIds: ['customer-tastient'],
-              createdAt: '',
-              updatedAt: '',
-            },
-            signingPresets: [
+            canManageStamps: false,
+            canManageOwnSignature: true,
+            canViewAllSignatures: false,
+            currentAuthUserId: 'user-jessie',
+            folders: [],
+            owners: [{ authUserId: 'user-jessie', name: 'Jessie' }],
+            assets: [
               {
-                ...bootstrap.signingPresets[0],
                 id: 'preset-jessie-signature',
+                assetId: 'preset-jessie-signature',
+                kind: 'signature',
                 name: 'Jessie签名',
-                userId: 'user-jessie',
+                folderId: '',
+                entityId: '',
+                ownerAuthUserId: 'user-jessie',
+                imageHash: 'hash-jessie',
+                imageSizeBytes: 120,
+                widthPx: 200,
+                heightPx: 80,
+                defaultRotation: 0,
+                documentSides: ['pickup', 'delivery'],
+                defaultLayers: null,
+                isDefault: true,
+                enabled: true,
+                canRestoreCrop: false,
+                sourceApp: 'folio',
+                createdAt: '2026-01-01T00:00:00Z',
+                updatedAt: '2026-01-01T00:00:00Z',
               },
-              {
-                ...bootstrap.signingPresets[0],
-                id: 'preset-lizizhao-signature',
-                name: '李子钊签名',
-                userId: 'user-lizizhao',
-              },
-              bootstrap.signingPresets[1],
             ],
           }),
-          { status: 200 },
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
         )
       }
-
-      return new Response('{}', { status: init?.method === 'GET' ? 403 : 200 })
+      if (url.includes('/trada/folio/api/bootstrap')) {
+        return new Response(JSON.stringify({ records: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      return baseImplementation(input, init)
     })
 
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
-
     await userEvent.click(screen.getByRole('button', { name: '签章' }))
+    await screen.findByRole('heading', { name: '印章与签名' })
+    await userEvent.click(await screen.findByRole('tab', { name: /我的签名/ }))
 
-    expect(screen.getByText('Jessie签名')).toBeInTheDocument()
+    expect(await screen.findByText('Jessie签名')).toBeInTheDocument()
     expect(screen.queryByText('李子钊签名')).not.toBeInTheDocument()
   })
 

@@ -313,7 +313,7 @@ describe('App', () => {
     expect(screen.queryByRole('checkbox', { name: '李子钊' })).not.toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('button', { name: '签章' }))
-    expect(screen.getByRole('list', { name: '签章素材列表' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '印章与签名' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /编辑签章素材/ })).not.toBeInTheDocument()
     expect(screen.queryByLabelText('素材类型')).not.toBeInTheDocument()
 
