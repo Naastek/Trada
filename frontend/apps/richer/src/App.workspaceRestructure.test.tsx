@@ -144,6 +144,50 @@ describe('Richer 4-menu restructure, single-layer 业务项目, and attachment-e
     expect(screen.getByRole('table', { name: '未排期合同缺口清单' })).toHaveTextContent('FW-2026-01')
   })
 
+  it('displays ungrouped contracts (dealId === null) in 经营透视 and opens contract details directly', async () => {
+    const ungroupedContract = {
+      ...effectiveSaleContract,
+      id: 'c-ungrouped-1',
+      dealId: null,
+      contractNumber: 'SO-UNGROUPED-01',
+    }
+    const ungroupedRow = {
+      ...reportingSummary.contractAnalysis.contracts[1],
+      contractId: ungroupedContract.id,
+      dealId: null,
+      dealCode: '未归组合同',
+      dealName: null,
+      tradeType: null,
+      contractNumber: ungroupedContract.contractNumber,
+      otherCostAmount: '300.00',
+    }
+    mockApi({
+      [`${API}/executions`]: { executions: [] },
+      [`${API}/legal-contracts`]: { legalContracts: [ungroupedContract] },
+      [`${API}/reporting/summary`]: {
+        summary: {
+          ...reportingSummary,
+          executionCount: 0,
+          portfolio: [],
+          contractAnalysis: {
+            ...reportingSummary.contractAnalysis,
+            totalContractCount: 1,
+            byDeal: [],
+            contracts: [ungroupedRow],
+            unscheduledContracts: [],
+          },
+        },
+      },
+    })
+    render(<App />)
+
+    await screen.findByText('经营透视摘要')
+    expect(screen.getByRole('table', { name: '逐份合同资金与条款明细表' })).toHaveTextContent('未归组合同')
+    fireEvent.click(screen.getByRole('button', { name: 'SO-UNGROUPED-01' }))
+    const dialog = await screen.findByRole('dialog', { name: '销售合同 SO-UNGROUPED-01' })
+    expect(dialog).toBeInTheDocument()
+  })
+
   it('lands sales on 合同录入 without duplicate 已录入合同 tab, allows single-layer 业务项目 creation, and triggers embedded AI recognition without selecting a project first', async () => {
     const baseBootstrap = responses[`${API}/bootstrap`] as Record<string, unknown>
     const createdDeal = {

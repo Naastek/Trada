@@ -1,5 +1,6 @@
 import { DecimalValue, sumDecimals } from './decimal.js'
 export { buildContractAnalysis } from './contractAnalysis.js'
+import { otherCostForReportingMonth } from './otherCosts.js'
 import type {
   BusinessHealth,
   ContractAmountItem,
@@ -10,6 +11,7 @@ import type {
   LegalContract,
   MarginTrendPoint,
   OtherCostItem,
+  Party,
   PortfolioHealthRow,
   ReportingContractAmountSummary,
   SettlementPeriod,
@@ -38,8 +40,67 @@ export type ReportingContractAmountContext = {
 
 export type ReportingOtherCostContext = {
   item: OtherCostItem
-  deal: TradeDeal
+  deal: TradeDeal | null
   quantityUnit: string
+}
+
+export function filterContractsForReporting(
+  contracts: LegalContract[],
+  dealsById: Map<string, TradeDeal>,
+  filters: {
+    customerGroupId?: string | null
+    businessPortfolioId?: string | null
+    dealId?: string | null
+    customerPartyId?: string | null
+    productId?: string | null
+    tradeType?: string | null
+  },
+  partyById: Map<string, Party>,
+): LegalContract[] {
+  return contracts.filter(contract => {
+    if (contract.dealId) return dealsById.has(contract.dealId)
+    if (filters.dealId || filters.businessPortfolioId) return false
+    if (filters.tradeType && filters.tradeType !== '__unclassified__') return false
+    if (filters.customerPartyId && contract.partyId !== filters.customerPartyId) return false
+    if (filters.customerGroupId && partyById.get(contract.partyId)?.customerGroupId !== filters.customerGroupId) return false
+    if (filters.productId && !(contract.productIds ?? []).includes(filters.productId) && !(contract.lines ?? []).some(line => line.productId === filters.productId)) return false
+    return true
+  })
+}
+
+export function buildReportingOtherCostContexts(
+  otherCosts: OtherCostItem[],
+  dealsById: Map<string, TradeDeal>,
+  contractsById: Map<string, LegalContract>,
+  visibleContractIds: Set<string>,
+  month?: string,
+): {
+  dealContexts: Array<ReportingOtherCostContext & { deal: TradeDeal }>
+  analysisContexts: ReportingOtherCostContext[]
+} {
+  const dealContexts: Array<ReportingOtherCostContext & { deal: TradeDeal }> = []
+  const analysisContexts: ReportingOtherCostContext[] = []
+  for (const item of otherCosts) {
+    const reportingItem = otherCostForReportingMonth(item, month)
+    if (!reportingItem) continue
+    const linkedContract = item.contractId ? contractsById.get(item.contractId) : undefined
+    const quantityUnit = linkedContract?.quantityUnit
+      ?? (item.saleContractId ? contractsById.get(item.saleContractId)?.quantityUnit : undefined)
+      ?? (item.purchaseContractId ? contractsById.get(item.purchaseContractId)?.quantityUnit : undefined)
+      ?? '件'
+    if (item.dealId && dealsById.has(item.dealId)) {
+      const deal = dealsById.get(item.dealId)!
+      const context = { item: reportingItem, deal, quantityUnit }
+      dealContexts.push(context)
+      analysisContexts.push(context)
+      continue
+    }
+    const attachedContractId = item.contractId ?? item.saleContractId ?? item.purchaseContractId ?? null
+    if (!item.dealId && attachedContractId && visibleContractIds.has(attachedContractId)) {
+      analysisContexts.push({ item: reportingItem, deal: null, quantityUnit })
+    }
+  }
+  return { dealContexts, analysisContexts }
 }
 
 export function buildContractAmountSummary(contexts: ReportingContractAmountContext[], fallbackCurrency: Currency | 'MIXED' = 'CNY'): ReportingContractAmountSummary {
@@ -178,7 +239,7 @@ export function calculateEstimatedPeakCashOccupation(contexts: ReportingExecutio
   let includesOtherCost = false
   const nonCnyOtherCosts = otherCosts.filter(({ item }) => item.currency !== 'CNY').length
   for (const { item, deal } of otherCosts) {
-    if (item.currency !== 'CNY') continue
+    if (!deal || item.currency !== 'CNY') continue
     const amount = DecimalValue.parse(item.effectiveAmount)
     if (amount.isZero()) continue
     if (!item.expectedPaymentDate) {
@@ -269,12 +330,12 @@ export function buildReportingAnalytics(contexts: ReportingExecutionContext[], c
     const revenue = sum(rows.map(({ execution }) => execution.profitSnapshot.revenueAmount))
     const purchase = sum(rows.map(({ execution }) => execution.profitSnapshot.purchaseCostAmount))
     const freight = sum(rows.map(({ execution }) => execution.profitSnapshot.freightCostAmount))
-    const relationshipCosts = sum(otherCosts.filter(context => context.deal.id === first.deal.id && context.item.currency === first.currency && context.quantityUnit === first.quantityUnit).map(context => context.item.effectiveAmount))
+    const relationshipCosts = sum(otherCosts.filter(context => context.deal?.id === first.deal.id && context.item.currency === first.currency && context.quantityUnit === first.quantityUnit).map(context => context.item.effectiveAmount))
     const direct = sum(rows.map(({ execution }) => execution.profitSnapshot.allocatedDirectCostAmount)).add(relationshipCosts)
     const margin = sum(rows.map(({ execution }) => execution.profitSnapshot.contributionMarginAmount)).subtract(relationshipCosts)
     const marginRate = marginRateAmount(margin, revenue)
     const cashContexts = cashBuckets.get(`${first.deal.id}\u0000${first.currency}`) ?? rows
-    const cash = first.currency === 'CNY' ? calculateEstimatedPeakCashOccupation(cashContexts, contractAmounts.filter(context => context.deal.id === first.deal.id), otherCosts.filter(context => context.deal.id === first.deal.id && context.item.currency === first.currency)) : null
+    const cash = first.currency === 'CNY' ? calculateEstimatedPeakCashOccupation(cashContexts, contractAmounts.filter(context => context.deal.id === first.deal.id), otherCosts.filter(context => context.deal?.id === first.deal.id && context.item.currency === first.currency)) : null
     const missingCoreCashTiming = cash?.excludedComponents.some(component => component.component === 'purchase_cost' || component.component === 'sales_receipt') ?? false
     return {
       dealId: first.deal.id,
@@ -361,7 +422,7 @@ export function buildFullCyclePortfolio(deals: TradeDeal[], contracts: LegalCont
     const saleAmounts = sales.map(contractAmount)
     const purchaseCost = purchases.length > 0 && purchaseAmounts.every((amount): amount is DecimalValue => amount !== null) ? sumDecimals(purchaseAmounts) : null
     const revenue = sales.length > 0 && saleAmounts.every((amount): amount is DecimalValue => amount !== null) ? sumDecimals(saleAmounts) : null
-    const relationshipCosts = otherCosts.filter(context => context.deal.id === deal.id && context.item.currency === first.currency && context.quantityUnit === first.quantityUnit).map(context => DecimalValue.parse(context.item.effectiveAmount))
+    const relationshipCosts = otherCosts.filter(context => context.deal?.id === deal.id && context.item.currency === first.currency && context.quantityUnit === first.quantityUnit).map(context => DecimalValue.parse(context.item.effectiveAmount))
     const direct = sumDecimals([...rows.flatMap(row => row.directCosts.map(cost => DecimalValue.parse(cost.amount))), ...relationshipCosts])
     const margin = revenue && purchaseCost ? revenue.subtract(purchaseCost).subtract(direct) : null
     const marginRate = margin && revenue ? marginRateAmount(margin, revenue) : null

@@ -12,6 +12,8 @@ import {
   type ContractTradeTypeRow,
   type Currency,
   type LegalContract,
+  type Party,
+  type Product,
   type TradeDeal,
 } from './domain.js'
 import type { PriceBasis, TaxBasis } from './profit.js'
@@ -52,7 +54,7 @@ function expandMonthsBetween(startDate: string, endDate: string, limit = 36): st
 
 type EvaluatedContract = {
   contract: LegalContract
-  deal: TradeDeal
+  deal: TradeDeal | null
   row: ContractAnalysisContractRow
   rawAmount: DecimalValue | null
   cashAmount: DecimalValue | null
@@ -93,7 +95,13 @@ function selectEffectivePricedLines(lines: NonNullable<LegalContract['lines']>, 
   return [...byProduct.values()].map(pickBest)
 }
 
-function evaluateContract(contract: LegalContract, deal: TradeDeal, contractOtherCosts: ReportingOtherCostContext[] = []): EvaluatedContract {
+function evaluateContract(
+  contract: LegalContract,
+  deal: TradeDeal | null,
+  contractOtherCosts: ReportingOtherCostContext[] = [],
+  partyById?: Map<string, Party>,
+  productById?: Map<string, Product>,
+): EvaluatedContract {
   const gaps: string[] = []
   const isFramework = contract.contractStructure === 'framework'
   if (contract.status === 'draft') gaps.push('合同待核对生效')
@@ -274,24 +282,28 @@ function evaluateContract(contract: LegalContract, deal: TradeDeal, contractOthe
       .map(context => DecimalValue.parse(context.item.effectiveAmount)),
   )
 
+  const party = partyById?.get(contract.partyId)
+  const primaryProductId = contract.productIds?.[0] ?? contract.lines?.[0]?.productId ?? null
+  const resolvedProduct = primaryProductId ? productById?.get(primaryProductId) : undefined
+
   const row: ContractAnalysisContractRow = {
     contractId: contract.id,
-    dealId: deal.id,
-    dealCode: deal.code,
-    dealName: deal.name ?? null,
-    tradeType: deal.tradeType ?? null,
+    dealId: deal?.id ?? null,
+    dealCode: deal?.code ?? '未归组合同',
+    dealName: deal?.name ?? null,
+    tradeType: deal?.tradeType ?? null,
     contractNumber: contract.contractNumber,
     direction: contract.direction,
     contractStructure: contract.contractStructure,
     status: contract.status,
     entryStatus: contract.entryStatus ?? (contract.status === 'draft' ? 'draft' : 'completed'),
-    customerGroupId: deal.customerGroupId,
-    customerGroupName: deal.customerGroupName ?? deal.customerName ?? null,
+    customerGroupId: deal?.customerGroupId ?? party?.customerGroupId ?? null,
+    customerGroupName: deal ? (deal.customerGroupName ?? deal.customerName ?? null) : (party ? (party.customerGroupName ?? party.name ?? null) : null),
     partyId: contract.partyId,
     productIds: contract.productIds ?? [],
-    productName: deal.productName,
-    category: deal.category,
-    ownerAuthUserId: deal.ownerAuthUserId,
+    productName: deal?.productName ?? resolvedProduct?.name ?? null,
+    category: deal?.category ?? '',
+    ownerAuthUserId: deal?.ownerAuthUserId ?? contract.ownerAuthUserId ?? '',
     currency: contract.currency,
     quantity: resolvedQuantity,
     quantityUnit: resolvedQuantityUnit,
@@ -401,6 +413,7 @@ function computeCurrencyCash(currency: Currency, items: EvaluatedContract[], sco
       unscheduledOtherCostCount += 1
       continue
     }
+    const linkedRow = item.contractId ? items.find(entry => entry.row.contractId === item.contractId)?.row : undefined
     totalOutflow = totalOutflow.add(amount)
     dailyFlows.set(item.expectedPaymentDate, (dailyFlows.get(item.expectedPaymentDate) ?? DecimalValue.fromUnits(0n)).subtract(amount))
     events.push({
@@ -408,10 +421,10 @@ function computeCurrencyCash(currency: Currency, items: EvaluatedContract[], sco
       contractId: item.contractId ?? null,
       otherCostItemId: item.id,
       contractNumber: item.label,
-      dealId: deal.id,
-      dealCode: deal.code,
-      customerGroupId: deal.customerGroupId,
-      customerGroupName: deal.customerGroupName ?? deal.customerName ?? null,
+      dealId: deal?.id ?? linkedRow?.dealId ?? null,
+      dealCode: deal?.code ?? linkedRow?.dealCode ?? '未归组合同',
+      customerGroupId: deal?.customerGroupId ?? linkedRow?.customerGroupId ?? null,
+      customerGroupName: deal ? (deal.customerGroupName ?? deal.customerName ?? null) : (linkedRow?.customerGroupName ?? null),
       direction: 'outflow',
       date: item.expectedPaymentDate,
       amount: amount.toString(2),
@@ -482,22 +495,24 @@ export function buildContractAnalysis(
   deals: TradeDeal[],
   contracts: LegalContract[],
   otherCosts: ReportingOtherCostContext[] = [],
-  options: { month?: string; tradeType?: string } = {},
+  options: { month?: string; tradeType?: string; parties?: Party[]; products?: Product[] } = {},
 ): ContractAnalysisSummary {
   const dealsById = new Map(deals.map(deal => [deal.id, deal]))
+  const partyById = new Map((options.parties ?? []).map(party => [party.id, party]))
+  const productById = new Map((options.products ?? []).map(product => [product.id, product]))
   const otherCostsByContract = new Map<string, ReportingOtherCostContext[]>()
   for (const context of otherCosts) {
     if (!context.item.contractId) continue
     otherCostsByContract.set(context.item.contractId, [...(otherCostsByContract.get(context.item.contractId) ?? []), context])
   }
   const allEvaluated = contracts
-    .filter(contract => (contract.status === 'effective' || contract.status === 'draft') && Boolean(contract.dealId) && dealsById.has(contract.dealId!))
-    .map(contract => evaluateContract(contract, dealsById.get(contract.dealId!)!, otherCostsByContract.get(contract.id) ?? []))
+    .filter(contract => (contract.status === 'effective' || contract.status === 'draft') && (!contract.dealId || dealsById.has(contract.dealId)))
+    .map(contract => evaluateContract(contract, contract.dealId ? dealsById.get(contract.dealId)! : null, otherCostsByContract.get(contract.id) ?? [], partyById, productById))
 
   const availableMonths = collectAvailableMonths(allEvaluated)
   const availableTradeTypes = [...new Set(deals.map(deal => deal.tradeType?.trim()).filter((value): value is string => Boolean(value)))].sort((left, right) => left.localeCompare(right, 'zh-CN'))
   const tradeTypeFiltered = options.tradeType
-    ? allEvaluated.filter(item => (item.deal.tradeType?.trim() || '未分类') === options.tradeType)
+    ? allEvaluated.filter(item => (item.deal?.tradeType?.trim() || '未分类') === options.tradeType)
     : allEvaluated
   const filtered = options.month
     ? tradeTypeFiltered.filter(item => contractMatchesMonth(item, options.month!))
@@ -515,14 +530,14 @@ export function buildContractAnalysis(
 
   const byDealBuckets = new Map<string, EvaluatedContract[]>()
   for (const item of filtered) {
-    if (!item.row.currency) continue
+    if (!item.row.currency || !item.deal) continue
     const key = `${item.deal.id}\u0000${item.row.currency}`
     byDealBuckets.set(key, [...(byDealBuckets.get(key) ?? []), item])
   }
 
   const byDeal: ContractDealRow[] = [...byDealBuckets.values()].map(items => {
     const first = items[0]!
-    const deal = first.deal
+    const deal = first.deal!
     const currency = first.row.currency!
     const purchases = items.filter(item => item.row.direction === 'purchase')
     const sales = items.filter(item => item.row.direction === 'sale')
@@ -564,7 +579,7 @@ export function buildContractAnalysis(
       ? sumDecimals(saleAmounts)
       : null
 
-    const dealOtherCosts = otherCosts.filter(context => context.deal.id === deal.id && context.item.currency === currency)
+    const dealOtherCosts = otherCosts.filter(context => context.deal?.id === deal.id && context.item.currency === currency)
     const relationshipCosts = dealOtherCosts.map(context => DecimalValue.parse(context.item.effectiveAmount))
     const otherCostTotal = sumDecimals(relationshipCosts)
     const directCost = sumDecimals([
@@ -626,11 +641,18 @@ export function buildContractAnalysis(
 
   const currencies = [...new Set(filtered.map(item => item.row.currency).filter((value): value is Currency => Boolean(value)))].sort()
 
+  const scopeOtherCostsFor = (currency: Currency, scopeDealIds: Set<string>, scopeContractIds: Set<string>) =>
+    otherCosts.filter(context =>
+      context.item.currency === currency
+      && ((context.deal && scopeDealIds.has(context.deal.id)) || (context.item.contractId && scopeContractIds.has(context.item.contractId))),
+    )
+
   const byCurrency: ContractCurrencyOverview[] = currencies.map(currency => {
     const currencyItems = filtered.filter(item => item.row.currency === currency)
     const currencyDeals = byDeal.filter(row => row.currency === currency)
     const currencyDealIds = new Set(currencyDeals.map(row => row.dealId))
-    const currencyOtherCosts = otherCosts.filter(context => context.item.currency === currency && currencyDealIds.has(context.deal.id))
+    const currencyContractIds = new Set(currencyItems.map(item => item.row.contractId))
+    const currencyOtherCosts = scopeOtherCostsFor(currency, currencyDealIds, currencyContractIds)
     const cash = computeCurrencyCash(currency, currencyItems, currencyOtherCosts)
     const warnings = new Set<string>(cash.warnings)
 
@@ -641,8 +663,11 @@ export function buildContractAnalysis(
 
     const estimatedRevenue = saleRawAmounts.length > 0 ? sumDecimals(saleRawAmounts) : null
     const estimatedPurchaseCost = purchaseRawAmounts.length > 0 ? sumDecimals(purchaseRawAmounts) : null
-    const estimatedOtherCost = sumDecimals(currencyDeals.map(row => DecimalValue.parse(row.otherCostAmount ?? '0')))
-    const estimatedDirectCost = sumDecimals(currencyDeals.map(row => DecimalValue.parse(row.directCostAmount)))
+    const estimatedOtherCost = sumDecimals(currencyOtherCosts.map(context => DecimalValue.parse(context.item.effectiveAmount)))
+    const estimatedDirectCost = sumDecimals([
+      ...currencyItems.flatMap(item => item.contract.directCosts.map(cost => DecimalValue.parse(cost.amount))),
+      ...currencyOtherCosts.map(context => DecimalValue.parse(context.item.effectiveAmount)),
+    ])
 
     const pricedDeals = currencyDeals.filter(row => row.contributionMarginAmount !== null)
     const unpricedDealCount = currencyDeals.length - pricedDeals.length
@@ -692,9 +717,10 @@ export function buildContractAnalysis(
     const currency = first.row.currency!
     const customerGroupId = first.row.customerGroupId
     const customerGroupName = first.row.customerGroupName ?? '未归类往来集团'
-    const customerDealIds = new Set(items.map(item => item.deal.id))
+    const customerDealIds = new Set(items.filter(item => item.deal !== null).map(item => item.deal!.id))
+    const customerContractIds = new Set(items.map(item => item.row.contractId))
     const customerDeals = byDeal.filter(row => row.currency === currency && customerDealIds.has(row.dealId))
-    const customerOtherCosts = otherCosts.filter(context => context.item.currency === currency && customerDealIds.has(context.deal.id))
+    const customerOtherCosts = scopeOtherCostsFor(currency, customerDealIds, customerContractIds)
     const cash = computeCurrencyCash(currency, items, customerOtherCosts)
     const warnings = new Set<string>(cash.warnings)
 
@@ -702,8 +728,11 @@ export function buildContractAnalysis(
     const purchaseAmounts = items.filter(item => item.row.direction === 'purchase' && item.rawAmount !== null).map(item => item.rawAmount!)
     const estimatedRevenue = saleAmounts.length > 0 ? sumDecimals(saleAmounts) : null
     const estimatedPurchaseCost = purchaseAmounts.length > 0 ? sumDecimals(purchaseAmounts) : null
-    const estimatedOtherCost = sumDecimals(customerDeals.map(row => DecimalValue.parse(row.otherCostAmount ?? '0')))
-    const estimatedDirectCost = sumDecimals(customerDeals.map(row => DecimalValue.parse(row.directCostAmount)))
+    const estimatedOtherCost = sumDecimals(customerOtherCosts.map(context => DecimalValue.parse(context.item.effectiveAmount)))
+    const estimatedDirectCost = sumDecimals([
+      ...items.flatMap(item => item.contract.directCosts.map(cost => DecimalValue.parse(cost.amount))),
+      ...customerOtherCosts.map(context => DecimalValue.parse(context.item.effectiveAmount)),
+    ])
 
     const pricedDeals = customerDeals.filter(row => row.contributionMarginAmount !== null)
     const estimatedMargin = pricedDeals.length > 0
@@ -749,7 +778,7 @@ export function buildContractAnalysis(
   const tradeTypeBuckets = new Map<string, EvaluatedContract[]>()
   for (const item of filtered) {
     if (!item.row.currency) continue
-    const rawType = item.deal.tradeType?.trim() || '__unclassified__'
+    const rawType = item.deal?.tradeType?.trim() || '__unclassified__'
     const key = `${rawType}\u0000${item.row.currency}`
     tradeTypeBuckets.set(key, [...(tradeTypeBuckets.get(key) ?? []), item])
   }
@@ -759,9 +788,10 @@ export function buildContractAnalysis(
     const isUnclassified = rawType === '__unclassified__'
     const tradeType = isUnclassified ? '未分类' : rawType
     const currency = items[0]!.row.currency!
-    const typeDealIds = new Set(items.map(item => item.deal.id))
+    const typeDealIds = new Set(items.filter(item => item.deal !== null).map(item => item.deal!.id))
+    const typeContractIds = new Set(items.map(item => item.row.contractId))
     const typeDeals = byDeal.filter(row => row.currency === currency && typeDealIds.has(row.dealId))
-    const typeOtherCosts = otherCosts.filter(context => context.item.currency === currency && typeDealIds.has(context.deal.id))
+    const typeOtherCosts = scopeOtherCostsFor(currency, typeDealIds, typeContractIds)
     const cash = computeCurrencyCash(currency, items, typeOtherCosts)
     const warnings = new Set<string>(cash.warnings)
 
@@ -769,8 +799,11 @@ export function buildContractAnalysis(
     const purchaseAmounts = items.filter(item => item.row.direction === 'purchase' && item.rawAmount !== null).map(item => item.rawAmount!)
     const estimatedRevenue = saleAmounts.length > 0 ? sumDecimals(saleAmounts) : null
     const estimatedPurchaseCost = purchaseAmounts.length > 0 ? sumDecimals(purchaseAmounts) : null
-    const estimatedOtherCost = sumDecimals(typeDeals.map(row => DecimalValue.parse(row.otherCostAmount ?? '0')))
-    const estimatedDirectCost = sumDecimals(typeDeals.map(row => DecimalValue.parse(row.directCostAmount)))
+    const estimatedOtherCost = sumDecimals(typeOtherCosts.map(context => DecimalValue.parse(context.item.effectiveAmount)))
+    const estimatedDirectCost = sumDecimals([
+      ...items.flatMap(item => item.contract.directCosts.map(cost => DecimalValue.parse(cost.amount))),
+      ...typeOtherCosts.map(context => DecimalValue.parse(context.item.effectiveAmount)),
+    ])
 
     const pricedDeals = typeDeals.filter(row => row.contributionMarginAmount !== null)
     const estimatedMargin = pricedDeals.length > 0

@@ -5,7 +5,6 @@ import { assertContractExecutableOn,priceIntervalAppliesOn } from './contractLif
 import { allocateMoneyByWeights,DecimalValue,sumDecimals } from './decimal.js'
 import type { Category,ContributionFilters,ContributionReport,CreateVerifiedProfitDeclarationInput,Currency,CustomerGroup,CustomerTitle,Execution,ExecutionBasis,LegalContract,OwnEntity,ReportingFilters,ReportingSummary,RicherActor,RicherDocument,SettlementDirection,TradeDeal,VerifiedProfitReview } from './domain.js'
 import { HttpError } from './httpError.js'
-import { otherCostForReportingMonth } from './otherCosts.js'
 import { repo_activateLegalContract,repo_assignLegalContractDeal,repo_createContractAmountItem,repo_createContractLegalEvent,repo_createContractLink,repo_createContractOtherCost,repo_createDealOtherCost,repo_createExecutionBasis,repo_createLegalContract,repo_createOtherCost,repo_deactivateLegalContract,repo_deleteContractLink,repo_deleteLegalContract,repo_findContractByFileSha256,repo_listContractLinks,repo_listLegalContracts,repo_listOtherCosts,repo_lockOtherCostLink,repo_reconcileOtherCost,repo_reviseLegalContract,repo_updateDraftLegalContract,repo_updateExecutionBasis,repo_upsertContractLines } from './postgresContracts.js'
 import { repo_archiveDeal,repo_contractCommercial,repo_contractProductIds,repo_createDeal,repo_deleteDeal,repo_getDeal,repo_listDeals,repo_listExecutions,repo_requireActiveParty,repo_requirePartyRole,repo_updateDeal } from './postgresDealsExecution.js'
 import { repo_createFreight,repo_listFreight,repo_loadFreight,repo_refreshSnapshot } from './postgresFreight.js'
@@ -13,7 +12,7 @@ import { repo_createBusinessPortfolio,repo_createCustomerGroup,repo_createCustom
 import { repo_contributionReport,repo_contributionSourceData,repo_createCategory,repo_createVerifiedProfitDeclaration,repo_deleteCategory,repo_listAudit,repo_listCategories,repo_listVerifiedProfitDeclarations,repo_loadVerifiedProfitDeclarations,repo_rebuildReporting,repo_recordAudit,repo_updateCategory,repo_verifiedProfitReview } from './postgresReports.js'
 import { audit,businessProfitSnapshot,dec,directCostAllocations,effectiveContractUnitPrice,ExecutionBasisRow,idempotencyReplay,insertSnapshot,loadContracts,loadDeals,loadExecutions,loadOtherCosts,normalizedReportingFilters,normalizeExecutionBasisInput,previousDate,PriceIntervalRow,Queryable,recordIdempotency,requestFingerprint,required,totalPriceAllocations,validDate,visibleOwnerAuthUserIds,visibleSql,withTransaction } from './postgresRepositoryHelpers.js'
 import { repo_addAdjustment,repo_assertDocumentTarget,repo_assertDocumentTargetWith,repo_completeDocumentCleanup,repo_confirmSettlement,repo_failDocumentCleanup,repo_getDocument,repo_insertDocument,repo_listDocuments,repo_listPendingDocumentCleanup,repo_listSettlementPeriods,repo_loadDocuments,repo_loadSettlementPeriods,repo_markSettlementUnderReview,repo_reopenSettlement } from './postgresSettlementsDocuments.js'
-import { buildContractAmountSummary,buildContractAnalysis,buildFullCyclePortfolio,buildReportingAnalytics,calculateContributionMarginRate,deriveCashBaseDates } from './reporting.js'
+import { buildContractAmountSummary,buildContractAnalysis,buildFullCyclePortfolio,buildReportingAnalytics,buildReportingOtherCostContexts,calculateContributionMarginRate,deriveCashBaseDates,filterContractsForReporting } from './reporting.js'
 import { type ContributionSourceData } from './verifiedProfit.js'
 
 
@@ -532,16 +531,22 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       && (!tradeType || (tradeType === '__unclassified__' ? !deal.tradeType?.trim() : deal.tradeType?.trim() === tradeType)),
     )
     const dealIds = new Set(deals.map(deal => deal.id))
+    const dealsById = new Map(deals.map(deal => [deal.id, deal]))
+    const [parties, products] = await Promise.all([this.listParties(), this.listProducts()])
+    const partyById = new Map(parties.map(party => [party.id, party]))
     const executions = (await loadExecutions(this.pool, actor)).filter(execution => dealIds.has(execution.dealId) && (!month || execution.executionDate.startsWith(`${month}-`)))
     const contracts = allContracts
-    const visibleContracts = contracts.filter(contract => Boolean(contract.dealId) && dealIds.has(contract.dealId!))
-    const amountContexts = visibleContracts.flatMap(contract => (contract.amountItems ?? []).filter(item => !month || item.occurredOn.startsWith(`${month}-`)).map(item => ({ item, deal: deals.find(deal => deal.id === contract.dealId)! })))
-    const otherCostContexts = (await loadOtherCosts(this.pool, actor)).flatMap(item => {
-      if (!item.dealId || !dealIds.has(item.dealId)) return []
-      const reportingItem = otherCostForReportingMonth(item, month)
-      const linkedContract = item.contractId ? contracts.find(contract => contract.id === item.contractId) : undefined
-      return reportingItem ? [{ item: reportingItem, deal: deals.find(deal => deal.id === item.dealId)!, quantityUnit: linkedContract?.quantityUnit ?? contracts.find(contract => contract.id === item.saleContractId)?.quantityUnit ?? contracts.find(contract => contract.id === item.purchaseContractId)?.quantityUnit ?? '件' }] : []
-    })
+    const contractsById = new Map(contracts.map(contract => [contract.id, contract]))
+    const visibleContracts = filterContractsForReporting(contracts, dealsById, { customerGroupId, businessPortfolioId, dealId, customerPartyId, productId, tradeType }, partyById)
+    const visibleContractIds = new Set(visibleContracts.map(contract => contract.id))
+    const amountContexts = visibleContracts.filter(contract => Boolean(contract.dealId)).flatMap(contract => (contract.amountItems ?? []).filter(item => !month || item.occurredOn.startsWith(`${month}-`)).map(item => ({ item, deal: dealsById.get(contract.dealId!)! })))
+    const { dealContexts: otherCostContexts, analysisContexts: contractAnalysisOtherCostContexts } = buildReportingOtherCostContexts(
+      await loadOtherCosts(this.pool, actor),
+      dealsById,
+      contractsById,
+      visibleContractIds,
+      month,
+    )
     const settlements = (await this.loadSettlementPeriods(this.pool, actor)).filter(period => dealIds.has(period.dealId))
     const contexts = executions.map(execution => {
       const deal = deals.find(row => row.id === execution.dealId)!
@@ -583,7 +588,7 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       contractAmountSummary,
       executionCount: executions.length,
       fullCyclePortfolio: buildFullCyclePortfolio(deals, visibleContracts, otherCostContexts),
-      contractAnalysis: buildContractAnalysis(deals, visibleContracts, otherCostContexts, { month }),
+      contractAnalysis: buildContractAnalysis(deals, visibleContracts, contractAnalysisOtherCostContexts, { month, parties, products }),
       ...buildReportingAnalytics(contexts, amountContexts, otherCostContexts),
       generatedAt: new Date().toISOString()
     }

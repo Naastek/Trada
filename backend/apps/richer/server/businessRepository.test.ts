@@ -769,4 +769,50 @@ describe('Richer business invariants', () => {
     expect(activated.executionBases).toHaveLength(1)
     expect(activated.executionBases[0]).toMatchObject({ validFrom: '2026-09-01', validTo: '2026-12-31' })
   })
+
+  it('includes ungrouped contracts and contract-attached other costs in reportingSummary', async () => {
+    const { repository, ownEntity, customer, customerGroup, product } = await fixture()
+    const ungrouped = await repository.createLegalContract({
+      dealId: null,
+      direction: 'sale',
+      contractStructure: 'complete',
+      contractNumber: 'SO-SOLO-001',
+      ownEntityId: ownEntity.id,
+      partyId: customer.id,
+      productIds: [product.id],
+      currency: 'CNY',
+      quantity: '10',
+      quantityUnit: '吨',
+      pricingMode: 'unit_price',
+      unitPrice: '200',
+      taxBasis: 'tax_inclusive',
+      taxRate: '13',
+      priceBasis: 'delivered',
+      paymentDays: 10,
+      executionStartDate: '2026-08-01',
+      executionEndDate: '2026-08-31',
+    }, salesA)
+    await repository.createContractOtherCost(ungrouped.id, {
+      costType: 'freight',
+      label: '未归组合同运费',
+      currency: 'CNY',
+      entryType: 'estimate',
+      amount: '300.00',
+      expectedPaymentDate: '2026-08-03',
+      occurredOn: '2026-08-03',
+      idempotencyKey: 'ungrouped-cost-1',
+    }, salesA)
+
+    const summary = await repository.reportingSummary(salesA)
+    expect(summary.contractAnalysis).toMatchObject({
+      totalContractCount: 1,
+      contracts: [expect.objectContaining({ contractId: ungrouped.id, dealId: null, dealCode: '未归组合同', otherCostAmount: '300.00' })],
+      byCurrency: [expect.objectContaining({ currency: 'CNY', contractCount: 1, estimatedOtherCostAmount: '300.00' })],
+      byCustomer: [expect.objectContaining({ customerGroupId: customerGroup.id, contractCount: 1, estimatedOtherCostAmount: '300.00' })],
+    })
+    const filteredByCustomer = await repository.reportingSummary(salesA, { customerGroupId: customerGroup.id })
+    expect(filteredByCustomer.contractAnalysis.totalContractCount).toBe(1)
+    const filteredByTradeType = await repository.reportingSummary(salesA, { tradeType: '进口' })
+    expect(filteredByTradeType.contractAnalysis.totalContractCount).toBe(0)
+  })
 })

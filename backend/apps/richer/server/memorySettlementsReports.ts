@@ -24,8 +24,7 @@ VerifiedProfitReview
 import { isGlobalReader } from './domain.js'
 import { HttpError } from './httpError.js'
 import { cleanText,dateValue,decimal,normalizedReportingFilters } from './memoryRepositoryHelpers.js'
-import { otherCostForReportingMonth } from './otherCosts.js'
-import { buildContractAmountSummary,buildContractAnalysis,buildFullCyclePortfolio,buildReportingAnalytics,calculateContributionMarginRate,deriveCashBaseDates } from './reporting.js'
+import { buildContractAmountSummary,buildContractAnalysis,buildFullCyclePortfolio,buildReportingAnalytics,buildReportingOtherCostContexts,calculateContributionMarginRate,deriveCashBaseDates,filterContractsForReporting } from './reporting.js'
 import { decimalString } from './validation.js'
 import { buildContributionReport,buildVerifiedProfitReview,prepareVerifiedProfitComponents,type ContributionSourceData } from './verifiedProfit.js'
 
@@ -282,15 +281,20 @@ export async function repo_reportingSummary(this: MemoryRicherBusinessRepository
       && (!tradeType || (tradeType === '__unclassified__' ? !deal.tradeType?.trim() : deal.tradeType?.trim() === tradeType)),
     )
     const dealIds = new Set(deals.map(deal => deal.id))
+    const dealsById = new Map(deals.map(deal => [deal.id, deal]))
+    const [parties, products] = await Promise.all([this.listParties(), this.listProducts()])
+    const partyById = new Map(parties.map(party => [party.id, party]))
     const executions = (await this.listExecutions(actor)).filter(execution => dealIds.has(execution.dealId) && (!month || execution.executionDate.startsWith(`${month}-`)))
-    const contracts = allContracts.filter(contract => Boolean(contract.dealId) && dealIds.has(contract.dealId!))
-    const amountContexts = contracts.flatMap(contract => (contract.amountItems ?? []).filter(item => !month || item.occurredOn.startsWith(`${month}-`)).map(item => ({ item, deal: this.deals.get(contract.dealId!)! })))
-    const otherCostContexts = (await this.listOtherCosts(actor)).flatMap(item => {
-      if (!item.dealId || !dealIds.has(item.dealId)) return []
-      const reportingItem = otherCostForReportingMonth(item, month)
-      const linkedContract = item.contractId ? this.legalContracts.get(item.contractId) : undefined
-      return reportingItem ? [{ item: reportingItem, deal: this.deals.get(item.dealId)!, quantityUnit: linkedContract?.quantityUnit ?? (item.saleContractId ? this.legalContracts.get(item.saleContractId)?.quantityUnit : undefined) ?? (item.purchaseContractId ? this.legalContracts.get(item.purchaseContractId)?.quantityUnit : undefined) ?? '件' }] : []
-    })
+    const contracts = filterContractsForReporting(allContracts, dealsById, { customerGroupId, businessPortfolioId, dealId, customerPartyId, productId, tradeType }, partyById)
+    const visibleContractIds = new Set(contracts.map(contract => contract.id))
+    const amountContexts = contracts.filter(contract => Boolean(contract.dealId)).flatMap(contract => (contract.amountItems ?? []).filter(item => !month || item.occurredOn.startsWith(`${month}-`)).map(item => ({ item, deal: dealsById.get(contract.dealId!)! })))
+    const { dealContexts: otherCostContexts, analysisContexts: contractAnalysisOtherCostContexts } = buildReportingOtherCostContexts(
+      await this.listOtherCosts(actor),
+      dealsById,
+      this.legalContracts,
+      visibleContractIds,
+      month,
+    )
     const settlements = (await this.listSettlementPeriods(actor)).filter(period => dealIds.has(period.dealId))
     const contexts = executions.map((execution) => {
       const deal = this.deals.get(execution.dealId)!
@@ -327,7 +331,7 @@ export async function repo_reportingSummary(this: MemoryRicherBusinessRepository
       estimatedFreightCostAmount: mixed ? null : sum((row) => row.profitSnapshot.freightCostAmount), estimatedDirectCostAmount: mixed ? null : DecimalValue.parse(sum((row) => row.profitSnapshot.allocatedDirectCostAmount)).add(DecimalValue.parse(otherCostAmount!)).toString(2), estimatedContributionMarginAmount, estimatedContributionMarginRate,
       estimatedNetReceivablePosition: mixed ? null : sumDecimals(confirmedReceivable.map((value) => DecimalValue.parse(value)).concat(confirmedPayable.map((value) => DecimalValue.parse(value).multiply(DecimalValue.parse('-1')))).concat(DecimalValue.parse(contractAmountSummary.contributionMarginImpactAmount ?? '0')).concat(DecimalValue.parse(otherCostAmount!).multiply(DecimalValue.parse('-1')))).toString(2),
       contractAmountSummary,
-      executionCount: executions.length, fullCyclePortfolio: buildFullCyclePortfolio(deals, contracts, otherCostContexts), contractAnalysis: buildContractAnalysis(deals, contracts, otherCostContexts, { month }), ...buildReportingAnalytics(contexts, amountContexts, otherCostContexts), generatedAt: new Date().toISOString(),
+      executionCount: executions.length, fullCyclePortfolio: buildFullCyclePortfolio(deals, contracts, otherCostContexts), contractAnalysis: buildContractAnalysis(deals, contracts, contractAnalysisOtherCostContexts, { month, parties, products }), ...buildReportingAnalytics(contexts, amountContexts, otherCostContexts), generatedAt: new Date().toISOString(),
     } satisfies ReportingSummary
   }
 

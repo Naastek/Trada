@@ -216,11 +216,20 @@ export function Reports({
     ? filters.currency
     : ""
 
-  const customerOptions = useMemo(() => [...new Map(
-    boot.deals
-      .filter(deal => deal.customerGroupId && deal.customerGroupName)
-      .map(deal => [deal.customerGroupId!, deal.customerGroupName!]),
-  ).entries()].map(([value, label]) => ({ value, label })), [boot.deals])
+  const customerOptions = useMemo(() => {
+    const map = new Map<string, string>()
+    for (const deal of boot.deals) {
+      if (deal.customerGroupId && deal.customerGroupName) map.set(deal.customerGroupId, deal.customerGroupName)
+    }
+    const partyById = new Map(boot.parties.map(party => [party.id, party]))
+    for (const contract of boot.legalContracts) {
+      const party = partyById.get(contract.partyId)
+      if (party?.customerGroupId && party.customerGroupName && !map.has(party.customerGroupId)) {
+        map.set(party.customerGroupId, party.customerGroupName)
+      }
+    }
+    return [...map.entries()].map(([value, label]) => ({ value, label }))
+  }, [boot.deals, boot.legalContracts, boot.parties])
 
   const productOptions = useMemo(() => {
     const map = new Map<string, string>()
@@ -262,11 +271,11 @@ export function Reports({
       ...boot.deals.map(deal => deal.tradeType?.trim()).filter((value): value is string => Boolean(value)),
     ])
     const options = [...types].sort((left, right) => left.localeCompare(right, "zh-CN")).map(value => ({ value, label: value }))
-    if (boot.deals.some(deal => !deal.tradeType?.trim())) {
+    if (boot.deals.some(deal => !deal.tradeType?.trim()) || boot.legalContracts.some(contract => !contract.dealId)) {
       options.push({ value: "__unclassified__", label: "未分类" })
     }
     return options
-  }, [boot.deals, boot.reporting.contractAnalysis?.availableTradeTypes])
+  }, [boot.deals, boot.legalContracts, boot.reporting.contractAnalysis?.availableTradeTypes])
 
   const activeFilterLabels = [
     filters.tradeType ? (filters.tradeType === "__unclassified__" ? "未分类贸易类型" : filters.tradeType) : "",
@@ -432,8 +441,8 @@ export function Reports({
           </Stack>
         ) : resultsReady ? (
           <EmptyState
-            title="当前范围暂无已归组合同"
-            message="请先前往「合同录入」录入合同，并在「合同归组」中将相关合同归组。"
+            title="当前范围暂无可测算合同"
+            message="请先前往「合同录入」录入含币种与条款的合同。"
           />
         ) : null}
       </Panel>
@@ -603,7 +612,7 @@ export function Reports({
                           </div>
                         </td>
                         <td>
-                          <div>{row.productName ?? row.category}</div>
+                          <div>{row.productName ?? (row.category || "未指定产品")}</div>
                           <div className="richer-cell-muted">
                             {row.quantity && row.quantityUnit ? `${formatQuantity(row.quantity)} ${row.quantityUnit}` : "数量待补"}
                           </div>

@@ -490,4 +490,121 @@ describe('buildContractAnalysis', () => {
     expect(filtered.byTradeType).toHaveLength(1)
     expect(filtered.byTradeType[0]?.tradeType).toBe('进口')
   })
+
+  it('includes ungrouped contracts (dealId === null) and their attached other_cost_items across all contractAnalysis dimensions', () => {
+    const ungroupedSale = makeContract({
+      id: 's-ungrouped',
+      dealId: null,
+      direction: 'sale',
+      contractNumber: 'SO-UNGROUPED',
+      partyId: 'cust-party-1',
+      productIds: ['prod-1'],
+      quantity: '10.000',
+      unitPrice: '200.00',
+      paymentDays: 10,
+      executionStartDate: '2026-08-01',
+    })
+    const ungroupedCost = {
+      id: 'oc-ungrouped',
+      dealId: null,
+      contractId: ungroupedSale.id,
+      contractLinkId: null,
+      purchaseContractId: null,
+      saleContractId: null,
+      costType: 'warehouse' as const,
+      label: '未归组合同仓储费',
+      currency: 'CNY' as const,
+      periodStart: null,
+      periodEnd: null,
+      expectedPaymentDate: '2026-08-03',
+      notes: '',
+      createdByAuthUserId: 'u-1',
+      createdAt: '2026-08-01T00:00:00Z',
+      updatedAt: '2026-08-01T00:00:00Z',
+      estimatedAmount: '300.00',
+      actualAmount: '0.00',
+      offsetAmount: '0.00',
+      effectiveAmount: '300.00',
+      varianceAmount: null,
+      status: 'estimated' as const,
+      entries: [],
+    }
+    const result = buildContractAnalysis(
+      [],
+      [ungroupedSale],
+      [{ item: ungroupedCost, deal: null, quantityUnit: '吨' }],
+      {
+        parties: [{
+          id: 'cust-party-1',
+          name: '独立客户有限公司',
+          taxId: null,
+          customerGroupId: 'cg-solo',
+          customerGroupName: '独立客户集团',
+          roles: ['customer'],
+          contactName: null,
+          contactPhone: null,
+          status: 'active',
+          createdAt: '2026-08-01T00:00:00Z',
+          updatedAt: '2026-08-01T00:00:00Z',
+        }],
+        products: [{
+          id: 'prod-1',
+          code: 'P-01',
+          name: '薯条',
+          categoryId: 'cat-1',
+          specification: null,
+          status: 'active',
+          createdAt: '2026-08-01T00:00:00Z',
+          updatedAt: '2026-08-01T00:00:00Z',
+        }],
+      },
+    )
+
+    expect(result.totalContractCount).toBe(1)
+    expect(result.byDeal).toEqual([])
+    expect(result.contracts[0]).toMatchObject({
+      contractId: 's-ungrouped',
+      dealId: null,
+      dealCode: '未归组合同',
+      customerGroupId: 'cg-solo',
+      customerGroupName: '独立客户集团',
+      productName: '薯条',
+      otherCostAmount: '300.00',
+      contractAmount: '2000.00',
+    })
+    expect(result.byCurrency[0]).toMatchObject({
+      currency: 'CNY',
+      contractCount: 1,
+      estimatedRevenueAmount: '2000.00',
+      estimatedOtherCostAmount: '300.00',
+      estimatedDirectCostAmount: '300.00',
+      cash: expect.objectContaining({
+        peakCashOccupationAmount: '300.00',
+        peakDate: '2026-08-03',
+        totalPurchaseOutflowAmount: '300.00',
+        totalSaleInflowAmount: '2000.00',
+      }),
+    })
+    expect(result.byCustomer[0]).toMatchObject({
+      customerGroupId: 'cg-solo',
+      customerGroupName: '独立客户集团',
+      dealCount: 0,
+      contractCount: 1,
+      estimatedOtherCostAmount: '300.00',
+      peakCashOccupationAmount: '300.00',
+    })
+    expect(result.byTradeType[0]).toMatchObject({
+      tradeType: '未分类',
+      isUnclassified: true,
+      dealCount: 0,
+      contractCount: 1,
+      estimatedOtherCostAmount: '300.00',
+    })
+    expect(result.byMonth[0]).toMatchObject({
+      month: '2026-08',
+      contractCount: 1,
+      purchaseOutflowAmount: '300.00',
+      saleInflowAmount: '2000.00',
+    })
+  })
 })
