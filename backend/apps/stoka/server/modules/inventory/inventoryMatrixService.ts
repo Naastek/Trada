@@ -7,12 +7,16 @@ import type { Queryable } from '../../shared/types.js'
 import { logOperation } from '../operationLog/operationLogService.js'
 import { captureFolioBusinessSnapshot } from '../masterData/folioBusinessSnapshotService.js'
 import {
+  ALL_WAREHOUSE_GROUPS_SCOPE,
   enrichProductsWithCoreFolio,
   enrichWarehousesWithCoreFolio,
   isFolioRecordArchived,
-  listXsyFolioWarehouses,
+  isWarehouseCustomerLocation,
+  listMatrixFolioWarehouses,
   XSY_PORT_WAREHOUSE_TYPE,
-  type XsyFolioWarehouseCandidate,
+  XSY_WAREHOUSE_GROUP_FALLBACK,
+  type MatrixFolioWarehouseCandidate,
+  type MatrixWarehouseGroup,
 } from '../masterData/coreFolioCatalog.js'
 import { assertProductActive, assertWarehouseActive } from '../masterData/masterDataService.js'
 import { getPlanningProductScope, sortAndFilterPlanningProducts } from '../masterData/planningProductsService.js'
@@ -55,6 +59,8 @@ export type MatrixProductDto = {
   productFamily: string
   specification: string
   hasSavedOrder: boolean
+  warehouseGroupId: string
+  warehouseGroupName: string
   inventoryDate?: string | null
   transitDate?: string | null
   weeks?: MatrixWeekColumn[]
@@ -71,11 +77,14 @@ export type InventoryMatrixResponse = {
     updatedByName: string | null
   } | null
   products: MatrixProductDto[]
-  availableWarehouses: XsyFolioWarehouseCandidate[]
+  availableWarehouses: MatrixFolioWarehouseCandidate[]
+  warehouseGroups: MatrixWarehouseGroup[]
+  xsyGroupId: string | null
 }
 
 export type SaveMatrixInput = {
   expectedSnapshotId?: string | null
+  warehouseGroupId?: unknown
   warehouseIds?: unknown
   inventoryDate?: unknown
   inventoryByWarehouse?: unknown
@@ -189,7 +198,7 @@ export async function getInventoryMatrix(
     rawProducts,
     planningScope,
     rawWarehouses,
-    availableWarehouses,
+    folioCatalog,
     snapshotResult,
     orderResult,
     inventoryResult,
@@ -201,8 +210,9 @@ export async function getInventoryMatrix(
       product_name: string
       product_family: string
       specification: string
+      warehouse_group_id: string | null
     }>(
-      `select id, product_code, product_name, product_family, specification
+      `select id, product_code, product_name, product_family, specification, warehouse_group_id
        from products
        where status = 'active' and box_weight_kg is not null
        order by product_code, id`,
@@ -222,7 +232,7 @@ export async function getInventoryMatrix(
        where status = 'active'
        order by warehouse_code, id`,
     ),
-    listXsyFolioWarehouses(pool),
+    listMatrixFolioWarehouses(pool),
     pool.query<{
       id: string
       snapshot_date: unknown
@@ -292,12 +302,17 @@ export async function getInventoryMatrix(
         }),
   ])
 
+  const { warehouses: availableWarehouses, groups: warehouseGroups, xsyGroupId } = folioCatalog
+  const groupNameById = new Map(warehouseGroups.map((g) => [g.id, g.name]))
+  const allowedWarehouseIds = new Set(
+    availableWarehouses.map((w) => w.warehouseId).filter((id): id is string => Boolean(id)),
+  )
   const enrichedProducts = await enrichProductsWithCoreFolio(pool, rawProducts.rows as unknown as Record<string, unknown>[]) as unknown as typeof rawProducts.rows
   const products = sortAndFilterPlanningProducts(enrichedProducts, planningScope)
   const warehouses = await enrichWarehousesWithCoreFolio(pool, rawWarehouses.rows as unknown as Record<string, unknown>[]) as unknown as typeof rawWarehouses.rows
   const currentIso = getIsoWeek(today)
   const currentWeek = { year: currentIso.isoYear, week: currentIso.isoWeek }
-  const xsyWarehouses = warehouses.filter((w) => w.warehouse_type === XSY_PORT_WAREHOUSE_TYPE)
+  const xsyWarehouses = warehouses.filter((w) => w.warehouse_type === XSY_PORT_WAREHOUSE_TYPE && allowedWarehouseIds.has(w.id))
   const warehouseById = new Map(warehouses.map((w) => [w.id, w]))
 
   const snapshotRow = snapshotResult.rows[0] ?? null
@@ -307,7 +322,7 @@ export async function getInventoryMatrix(
   const ordersByProduct = new Map<string, string[]>()
   for (const row of orderResult.rows) {
     const wh = warehouseById.get(row.warehouse_id)
-    if (!wh || wh.warehouse_type !== XSY_PORT_WAREHOUSE_TYPE) continue
+    if (!wh || !allowedWarehouseIds.has(wh.id)) continue
     const list = ordersByProduct.get(row.product_id) ?? []
     list.push(row.warehouse_id)
     ordersByProduct.set(row.product_id, list)
@@ -353,15 +368,11 @@ export async function getInventoryMatrix(
 
     let orderedWarehouseIds: string[]
     if (savedOrder && savedOrder.length > 0) {
-      // Include saved order plus any active warehouse with data for this product not yet in saved order
-      const seen = new Set(savedOrder)
-      const extras = [...new Set([...invWhSet, ...transitWhSet])]
-        .filter((id) => !seen.has(id) && warehouseById.get(id)?.warehouse_type === XSY_PORT_WAREHOUSE_TYPE)
-        .sort((a, b) => (warehouseById.get(a)?.warehouse_code ?? a).localeCompare(warehouseById.get(b)?.warehouse_code ?? b))
-      orderedWarehouseIds = [...savedOrder, ...extras]
+      // Saved per-product order is authoritative so removed warehouses stay removed for this product.
+      orderedWarehouseIds = [...savedOrder]
     } else if (invWhSet.size > 0 || transitWhSet.size > 0) {
       orderedWarehouseIds = [...new Set([...invWhSet, ...transitWhSet])]
-        .filter((id) => warehouseById.get(id)?.warehouse_type === XSY_PORT_WAREHOUSE_TYPE)
+        .filter((id) => allowedWarehouseIds.has(id))
         .sort((a, b) => {
           const rowA = firstRowNumberByProductWarehouse.get(`${product.id}::${a}`)
           const rowB = firstRowNumberByProductWarehouse.get(`${product.id}::${b}`)
@@ -370,9 +381,22 @@ export async function getInventoryMatrix(
           if (rowA === undefined && rowB !== undefined) return 1
           return (warehouseById.get(a)?.warehouse_code ?? a).localeCompare(warehouseById.get(b)?.warehouse_code ?? b)
         })
+    } else if (product.warehouse_group_id && product.warehouse_group_id !== ALL_WAREHOUSE_GROUPS_SCOPE) {
+      orderedWarehouseIds = availableWarehouses
+        .filter((w) => w.warehouseId && (w.groupId === product.warehouse_group_id || (product.warehouse_group_id === xsyGroupId && w.isXsy)))
+        .map((w) => w.warehouseId!)
     } else {
       orderedWarehouseIds = xsyWarehouses.map((w) => w.id)
     }
+
+    const allRowsAreXsy = orderedWarehouseIds.length > 0
+      && orderedWarehouseIds.every((id) => warehouseById.get(id)?.warehouse_type === XSY_PORT_WAREHOUSE_TYPE)
+    const explicitGroupId = product.warehouse_group_id?.trim() || null
+    const resolvedWarehouseGroupId = explicitGroupId
+      ?? (allRowsAreXsy ? (xsyGroupId ?? XSY_WAREHOUSE_GROUP_FALLBACK) : ALL_WAREHOUSE_GROUPS_SCOPE)
+    const resolvedWarehouseGroupName = resolvedWarehouseGroupId === ALL_WAREHOUSE_GROUPS_SCOPE
+      ? '全部非客户仓库'
+      : (groupNameById.get(resolvedWarehouseGroupId) ?? (resolvedWarehouseGroupId === XSY_WAREHOUSE_GROUP_FALLBACK ? '星双耀集团' : '全部非客户仓库'))
 
     const transitDate = source?.transitDate ?? null
     const inventoryDate = source?.inventoryDate ?? invDateByProduct.get(product.id) ?? null
@@ -421,6 +445,8 @@ export async function getInventoryMatrix(
       productFamily: product.product_family,
       specification: product.specification,
       hasSavedOrder: Boolean(savedOrder && savedOrder.length > 0),
+      warehouseGroupId: resolvedWarehouseGroupId,
+      warehouseGroupName: resolvedWarehouseGroupName,
       ...(permissions.canReadInventory ? { inventoryDate } : {}),
       ...(permissions.canReadShipments ? { transitDate, weeks } : {}),
       rows,
@@ -440,6 +466,8 @@ export async function getInventoryMatrix(
       : null,
     products: productDtos,
     availableWarehouses,
+    warehouseGroups,
+    xsyGroupId,
   }
 }
 
@@ -472,7 +500,7 @@ export async function saveProductInventoryMatrix(
     badRequest('仓库列表中存在空项或重复仓库')
   }
   if (warehouseIds.length === 0) {
-    badRequest('请至少保留一个星双耀港口大仓')
+    badRequest('请至少保留一个仓库')
   }
   if (warehouseIds.length > MAX_WAREHOUSE_ROWS) {
     badRequest(`单个产品的仓库数量不能超过 ${MAX_WAREHOUSE_ROWS} 个`)
@@ -599,7 +627,7 @@ export async function saveProductInventoryMatrix(
   assertProductWeightConfigured(productRow)
   await assertProductActive(client, productId)
 
-  // Lock & validate every submitted warehouse is an active 星双耀港口大仓
+  // Lock & validate every submitted warehouse is an active non-customer inventory warehouse
   const warehouseNameById = new Map<string, string>()
   for (const warehouseId of [...warehouseIds].sort()) {
     const whRes = await client.query<{ id: string; warehouse_name: string; warehouse_type: string; status: string }>(
@@ -607,15 +635,26 @@ export async function saveProductInventoryMatrix(
       [warehouseId],
     )
     const wh = whRes.rows[0]
-    if (!wh) badRequest('所选港口大仓不存在或已停用')
-    if (wh.warehouse_type !== XSY_PORT_WAREHOUSE_TYPE) {
-      badRequest(`「${wh.warehouse_name}」不是星双耀港口大仓，不能加入库存与船期矩阵`)
+    if (!wh) badRequest('所选仓库不存在或已停用')
+    if (await isWarehouseCustomerLocation(client, warehouseId)) {
+      badRequest(`「${wh.warehouse_name}」是客户收货地点，不能加入库存与船期矩阵`)
     }
     if (await isFolioRecordArchived(client, warehouseId, 'warehouses')) {
       badRequest(`「${wh.warehouse_name}」已在 Folio 归档，不能保存`)
     }
     await assertWarehouseActive(client, warehouseId)
     warehouseNameById.set(wh.id, wh.warehouse_name)
+  }
+
+  // Persist optional product warehouse group association
+  if (input.warehouseGroupId !== undefined) {
+    const normalizedGroupId = typeof input.warehouseGroupId === 'string' && input.warehouseGroupId.trim()
+      ? input.warehouseGroupId.trim()
+      : null
+    await client.query(
+      'update products set warehouse_group_id = $2, updated_at = now() where id = $1',
+      [productId, normalizedGroupId],
+    )
   }
 
   // Optimistic concurrency check on current snapshot

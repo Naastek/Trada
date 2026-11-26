@@ -7,7 +7,7 @@ import {
 } from '../auth/permissions.js'
 import { withAutomaticCalculation } from '../calculation/autoCalculation.js'
 import { publishStokaDataChange } from '../dataEvents/dataEvents.js'
-import { adoptXsyFolioWarehouse } from '../masterData/coreFolioCatalog.js'
+import { adoptMatrixFolioWarehouse } from '../masterData/coreFolioCatalog.js'
 import {
   getInventoryMatrix,
   saveProductInventoryMatrix,
@@ -51,7 +51,7 @@ export function createInventoryMatrixRoutes() {
       const folioRecordId = typeof request.body?.folioRecordId === 'string' ? request.body.folioRecordId.trim() : ''
       if (!folioRecordId) badRequest('缺少 Folio 仓库 ID')
       const result = await withAutomaticCalculation(request, async (client) => ({
-        warehouse: await adoptXsyFolioWarehouse(client, request.currentUser?.id, folioRecordId),
+        warehouse: await adoptMatrixFolioWarehouse(client, request.currentUser?.id, folioRecordId),
       }))
       response.status(201).json(result)
     } catch (error) {

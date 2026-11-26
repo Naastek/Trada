@@ -284,6 +284,13 @@ export async function listCoreFolioCatalog(pool: Queryable): Promise<{
 }
 
 export const XSY_PORT_WAREHOUSE_TYPE = '星双耀港口大仓'
+export const ALL_WAREHOUSE_GROUPS_SCOPE = '__all__'
+export const XSY_WAREHOUSE_GROUP_FALLBACK = '__xsy__'
+
+export interface MatrixWarehouseGroup {
+  id: string
+  name: string
+}
 
 export interface XsyFolioWarehouseCandidate {
   warehouseId: string | null
@@ -293,6 +300,12 @@ export interface XsyFolioWarehouseCandidate {
   portName: string
   region: string
   adopted: boolean
+}
+
+export interface MatrixFolioWarehouseCandidate extends XsyFolioWarehouseCandidate {
+  groupId: string | null
+  groupName: string
+  isXsy: boolean
 }
 
 export function isFolioXsyGroup(record: { kind: string; fields: Record<string, unknown> }): boolean {
@@ -305,6 +318,317 @@ function defaultPortNameFromWarehouseName(name: string): string {
   const trimmed = name.trim()
   if (!trimmed) return ''
   return trimmed.endsWith('仓') && trimmed.length > 1 ? trimmed.slice(0, -1) : trimmed
+}
+
+export async function isWarehouseCustomerLocation(
+  pool: Queryable,
+  warehouseId: string,
+): Promise<boolean> {
+  if (!(await hasCoreFolioRecordsTable(pool))) return false
+  const bindings = await resolveBoundFolioIds(pool, 'warehouses', [warehouseId])
+  const folioId = bindings.get(warehouseId) ?? warehouseId
+  const locRes = await pool.query<{ fields: Record<string, unknown> }>(
+    `select fields from folio.records where id = $1 and kind = 'locations' limit 1`,
+    [folioId],
+  )
+  const record = locRes.rows[0]
+  if (!record) return false
+  const linkedGroups = folioLinkedGroupIds(record.fields ?? {})
+  if (linkedGroups.length === 0) return false
+  const customerGroupIds = await findCustomerGroupIds(pool, linkedGroups)
+  return linkedGroups.some((gid) => customerGroupIds.has(gid))
+}
+
+export async function listMatrixFolioWarehouses(pool: Queryable): Promise<{
+  warehouses: MatrixFolioWarehouseCandidate[]
+  groups: MatrixWarehouseGroup[]
+  xsyGroupId: string | null
+}> {
+  const stokaResult = await pool.query<{
+    id: string
+    warehouse_code: string
+    warehouse_name: string
+    port_name: string
+    region: string
+    warehouse_type: string
+    status: string
+  }>(
+    `select id, warehouse_code, warehouse_name, port_name, region, warehouse_type, status
+     from warehouses
+     where status = 'active'
+     order by warehouse_code, id`,
+  )
+
+  if (!(await hasCoreFolioRecordsTable(pool))) {
+    const hasXsy = stokaResult.rows.some((row) => row.warehouse_type === XSY_PORT_WAREHOUSE_TYPE)
+    const warehouses: MatrixFolioWarehouseCandidate[] = stokaResult.rows.map((row) => {
+      const isXsy = row.warehouse_type === XSY_PORT_WAREHOUSE_TYPE
+      return {
+        warehouseId: row.id,
+        folioRecordId: null,
+        code: row.warehouse_code,
+        name: row.warehouse_name,
+        portName: row.port_name,
+        region: row.region,
+        adopted: true,
+        groupId: isXsy ? XSY_WAREHOUSE_GROUP_FALLBACK : null,
+        groupName: isXsy ? '星双耀集团' : (row.warehouse_type || '未分组仓库'),
+        isXsy,
+      }
+    })
+    return {
+      warehouses,
+      groups: hasXsy ? [{ id: XSY_WAREHOUSE_GROUP_FALLBACK, name: '星双耀集团' }] : [],
+      xsyGroupId: hasXsy ? XSY_WAREHOUSE_GROUP_FALLBACK : null,
+    }
+  }
+
+  const bindings = await resolveBoundFolioIds(pool, 'warehouses', stokaResult.rows.map((row) => row.id))
+  const stokaByFolioId = new Map<string, (typeof stokaResult.rows)[number]>()
+  const stokaById = new Map<string, (typeof stokaResult.rows)[number]>()
+  const stokaByName = new Map<string, (typeof stokaResult.rows)[number]>()
+  for (const row of stokaResult.rows) {
+    stokaById.set(row.id, row)
+    const boundFolioId = bindings.get(row.id)
+    if (boundFolioId) stokaByFolioId.set(boundFolioId, row)
+    if (!stokaByName.has(row.warehouse_name.trim())) {
+      stokaByName.set(row.warehouse_name.trim(), row)
+    }
+  }
+
+  const folioResult = await pool.query<{
+    id: string
+    kind: 'groups' | 'locations'
+    code: string | null
+    availability: string
+    fields: Record<string, unknown>
+  }>(
+    `select id, kind, code, availability, fields
+     from folio.records
+     where kind in ('groups', 'locations')
+       and availability = 'available'
+     order by code asc nulls last, id asc`,
+  )
+
+  const customerGroupIds = new Set<string>()
+  const nonCustomerGroupNames = new Map<string, string>()
+  let xsyGroupId: string | null = null
+  for (const row of folioResult.rows) {
+    if (row.kind !== 'groups') continue
+    const fields = row.fields ?? {}
+    if (!isFolioRecordActive({ availability: row.availability, fields })) continue
+    if (isFolioCustomerGroup({ kind: 'groups', fields })) {
+      customerGroupIds.add(row.id)
+    } else {
+      const name = folioGroupName(fields) || row.code || row.id
+      nonCustomerGroupNames.set(row.id, name)
+      if (!xsyGroupId && isFolioXsyGroup({ kind: 'groups', fields })) {
+        xsyGroupId = row.id
+      }
+    }
+  }
+
+  const candidates: MatrixFolioWarehouseCandidate[] = []
+  const matchedStokaIds = new Set<string>()
+  const customerFolioLocationIds = new Set<string>()
+
+  for (const row of folioResult.rows) {
+    if (row.kind !== 'locations') continue
+    const fields = row.fields ?? {}
+    if (!isFolioRecordActive({ availability: row.availability, fields })) continue
+    const linkedGroups = folioLinkedGroupIds(fields)
+    if (linkedGroups.some((gid) => customerGroupIds.has(gid))) {
+      customerFolioLocationIds.add(row.id)
+      continue
+    }
+
+    const primaryGroupId = linkedGroups.find((gid) => nonCustomerGroupNames.has(gid)) ?? null
+    const isXsy = primaryGroupId !== null && primaryGroupId === xsyGroupId
+    const groupName = primaryGroupId ? (nonCustomerGroupNames.get(primaryGroupId) ?? '') : '未分组仓库'
+    const name = folioLocationName(fields) || row.code || row.id
+    const region = folioLocationRegion(fields) || '未分区'
+    const matched = stokaByFolioId.get(row.id) ?? stokaById.get(row.id) ?? stokaByName.get(name.trim())
+    if (matched) matchedStokaIds.add(matched.id)
+    candidates.push({
+      warehouseId: matched?.id ?? null,
+      folioRecordId: row.id,
+      code: matched?.warehouse_code ?? row.code ?? row.id,
+      name,
+      portName: matched?.port_name || defaultPortNameFromWarehouseName(name),
+      region: region || matched?.region || '未分区',
+      adopted: Boolean(matched),
+      groupId: primaryGroupId,
+      groupName,
+      isXsy,
+    })
+  }
+
+  // Include active local Stoka warehouses not archived in Folio and not bound to a customer receiving location
+  for (const row of stokaResult.rows) {
+    if (matchedStokaIds.has(row.id)) continue
+    const boundFolioId = bindings.get(row.id) ?? row.id
+    if (customerFolioLocationIds.has(boundFolioId)) continue
+    if (await isFolioRecordArchived(pool, row.id, 'warehouses')) continue
+    const isXsy = row.warehouse_type === XSY_PORT_WAREHOUSE_TYPE
+    candidates.push({
+      warehouseId: row.id,
+      folioRecordId: bindings.get(row.id) ?? null,
+      code: row.warehouse_code,
+      name: row.warehouse_name,
+      portName: row.port_name,
+      region: row.region,
+      adopted: true,
+      groupId: isXsy ? (xsyGroupId ?? XSY_WAREHOUSE_GROUP_FALLBACK) : null,
+      groupName: isXsy ? (xsyGroupId ? (nonCustomerGroupNames.get(xsyGroupId) ?? '星双耀集团') : '星双耀集团') : (row.warehouse_type || '未分组仓库'),
+      isXsy,
+    })
+  }
+
+  const groups: MatrixWarehouseGroup[] = [...nonCustomerGroupNames.entries()].map(([id, name]) => ({ id, name }))
+  if (!xsyGroupId && candidates.some((c) => c.isXsy)) {
+    xsyGroupId = XSY_WAREHOUSE_GROUP_FALLBACK
+    groups.unshift({ id: XSY_WAREHOUSE_GROUP_FALLBACK, name: '星双耀集团' })
+  }
+
+  return { warehouses: candidates, groups, xsyGroupId }
+}
+
+export async function adoptMatrixFolioWarehouse(
+  pool: Queryable,
+  userId: string | undefined,
+  folioRecordId: string,
+): Promise<MatrixFolioWarehouseCandidate> {
+  if (!(await hasCoreFolioRecordsTable(pool))) {
+    throw new HttpError(503, '核心数据库 Folio 主档表不可用')
+  }
+  const trimmedId = folioRecordId.trim()
+  if (!trimmedId) badRequest('缺少 Folio 仓库 ID')
+
+  const res = await pool.query<{
+    id: string
+    kind: string
+    code: string | null
+    availability: string
+    fields: Record<string, unknown>
+  }>(
+    `select id, kind, code, availability, fields
+     from folio.records
+     where id = $1 and kind = 'locations'`,
+    [trimmedId],
+  )
+  const record = res.rows[0]
+  if (!record || record.availability !== 'available') {
+    badRequest('该 Folio 仓库不存在或已归档')
+  }
+  const fields = record.fields ?? {}
+  if (!isFolioRecordActive({ availability: record.availability, fields })) {
+    badRequest('该 Folio 仓库未处于正常状态，不能接入 Stoka')
+  }
+
+  const linkedGroups = folioLinkedGroupIds(fields)
+  let primaryGroupId: string | null = null
+  let groupName = '未分组仓库'
+  let isXsy = false
+  if (linkedGroups.length > 0) {
+    const placeholders = linkedGroups.map((_, index) => `$${index + 1}`).join(', ')
+    const groupRes = await pool.query<{ id: string; fields: Record<string, unknown> }>(
+      `select id, fields from folio.records where kind = 'groups' and id in (${placeholders})`,
+      linkedGroups,
+    )
+    const isCustomer = groupRes.rows.some((row) => isFolioCustomerGroup({ kind: 'groups', fields: row.fields ?? {} }))
+    if (isCustomer) {
+      badRequest('客户收货地点不能添加到库存与船期')
+    }
+    const xsyGroup = groupRes.rows.find((row) => isFolioXsyGroup({ kind: 'groups', fields: row.fields ?? {} }))
+    const firstNonCustomer = xsyGroup ?? groupRes.rows[0]
+    if (firstNonCustomer) {
+      primaryGroupId = firstNonCustomer.id
+      groupName = folioGroupName(firstNonCustomer.fields ?? {}) || firstNonCustomer.id
+      isXsy = Boolean(xsyGroup)
+    }
+  }
+
+  const warehouseName = folioLocationName(fields)
+  if (!warehouseName) badRequest('Folio 仓库名称缺失')
+  const region = folioLocationRegion(fields) || '未分区'
+
+  const boundRes = await pool.query<{ source_id: string }>(
+    `select source_id from folio_source_bindings where source_table = 'warehouses' and folio_record_id = $1 limit 1`,
+    [record.id],
+  ).catch(() => ({ rows: [] as Array<{ source_id: string }> }))
+  type ExistingWarehouseRow = {
+    id: string
+    warehouse_code: string
+    warehouse_name: string
+    port_name: string
+    region: string
+    status: string
+  }
+  const boundSourceId = boundRes.rows[0]?.source_id
+  let existing: ExistingWarehouseRow | undefined
+  if (boundSourceId) {
+    existing = (await pool.query<ExistingWarehouseRow>(
+      `select id, warehouse_code, warehouse_name, port_name, region, status from warehouses where id = $1 limit 1`,
+      [boundSourceId],
+    )).rows[0]
+  }
+  if (!existing) {
+    existing = (await pool.query<ExistingWarehouseRow>(
+      `select id, warehouse_code, warehouse_name, port_name, region, status from warehouses where id = $1 limit 1`,
+      [record.id],
+    )).rows[0]
+  }
+  if (!existing) {
+    existing = (await pool.query<ExistingWarehouseRow>(
+      `select id, warehouse_code, warehouse_name, port_name, region, status
+       from warehouses
+       where warehouse_name = $1
+       limit 1`,
+      [warehouseName],
+    )).rows[0]
+  }
+  if (existing) {
+    if (existing.status !== 'active') {
+      await pool.query("update warehouses set status = 'active', updated_at = now() where id = $1", [existing.id])
+    }
+    await recordFolioSourceBinding(pool, 'warehouses', existing.id, record.id, userId)
+    return {
+      warehouseId: existing.id,
+      folioRecordId: record.id,
+      code: existing.warehouse_code,
+      name: warehouseName,
+      portName: existing.port_name || defaultPortNameFromWarehouseName(warehouseName),
+      region: region || existing.region || '未分区',
+      adopted: true,
+      groupId: primaryGroupId,
+      groupName,
+      isXsy,
+    }
+  }
+
+  const portName = defaultPortNameFromWarehouseName(warehouseName) || warehouseName
+  const created = await createWarehouse(pool, userId, {
+    id: record.id,
+    warehouseCode: record.code ?? record.id,
+    warehouseName,
+    region,
+    portName,
+    warehouseType: isXsy ? XSY_PORT_WAREHOUSE_TYPE : (primaryGroupId ? groupName : '普通仓库'),
+    status: 'active',
+  })
+  await recordFolioSourceBinding(pool, 'warehouses', created.id, record.id, userId)
+  return {
+    warehouseId: created.id,
+    folioRecordId: record.id,
+    code: created.warehouseCode,
+    name: warehouseName,
+    portName: created.portName,
+    region: created.region,
+    adopted: true,
+    groupId: primaryGroupId,
+    groupName,
+    isXsy,
+  }
 }
 
 export async function listXsyFolioWarehouses(pool: Queryable): Promise<XsyFolioWarehouseCandidate[]> {

@@ -40,6 +40,11 @@ const matrixPayload: InventoryMatrixPayload = {
   permissions: { canReadInventory: true, canWriteInventory: true, canReadShipments: true, canWriteShipments: true },
   today: '2026-11-26',
   snapshot: { id: 'SNAP-001', snapshotDate: '2026-11-17', confirmedAt: '2026-11-24T01:05:11.502Z', updatedByName: '管理员' },
+  xsyGroupId: 'grp-xsy',
+  warehouseGroups: [
+    { id: 'grp-xsy', name: '星双耀集团' },
+    { id: 'grp-other', name: '其他供应商集团' },
+  ],
   products: [
     {
       productId: 'SKU-001',
@@ -48,6 +53,8 @@ const matrixPayload: InventoryMatrixPayload = {
       productFamily: '起酥油',
       specification: '16kg/箱',
       hasSavedOrder: true,
+      warehouseGroupId: 'grp-xsy',
+      warehouseGroupName: '星双耀集团',
       inventoryDate: '2026-11-17',
       transitDate: '2026-11-17',
       weeks: [
@@ -81,9 +88,10 @@ const matrixPayload: InventoryMatrixPayload = {
     },
   ],
   availableWarehouses: [
-    { warehouseId: 'WH-007', folioRecordId: 'loc-cq', code: '03-CQ', name: '重庆仓', portName: '重庆', region: '西南', adopted: true },
-    { warehouseId: 'WH-001', folioRecordId: 'loc-sh', code: '02-SH', name: '上海仓', portName: '上海', region: '华东', adopted: true },
-    { warehouseId: null, folioRecordId: 'loc-nb', code: 'FL-000071', name: '浙江宁波仓', portName: '浙江宁波', region: '浙江', adopted: false },
+    { warehouseId: 'WH-007', folioRecordId: 'loc-cq', code: '03-CQ', name: '重庆仓', portName: '重庆', region: '西南', adopted: true, groupId: 'grp-xsy', groupName: '星双耀集团', isXsy: true },
+    { warehouseId: 'WH-001', folioRecordId: 'loc-sh', code: '02-SH', name: '上海仓', portName: '上海', region: '华东', adopted: true, groupId: 'grp-xsy', groupName: '星双耀集团', isXsy: true },
+    { warehouseId: null, folioRecordId: 'loc-nb', code: 'FL-000071', name: '浙江宁波仓', portName: '浙江宁波', region: '浙江', adopted: false, groupId: 'grp-xsy', groupName: '星双耀集团', isXsy: true },
+    { warehouseId: null, folioRecordId: 'loc-other', code: 'FL-000088', name: '江苏昆山仓', portName: '江苏昆山', region: '江苏', adopted: false, groupId: 'grp-other', groupName: '其他供应商集团', isXsy: false },
   ],
 }
 
@@ -94,7 +102,7 @@ describe('InventoryPage web matrix workspace', () => {
     window.history.replaceState(null, '', '/')
   })
 
-  it('hides past weeks, defaults to 12 future weeks from current week, supports inline Folio add-row, handle-only drag, row edit popover, auto-today dates, and selection overwrite paste', async () => {
+  it('renders flattened UI with top-left KPI totals, synced dates, header warehouse editor, no in-flow notice, and disabled exhausted add-row', async () => {
     const user = userEvent.setup()
     const savedBodies: Array<{ url: string; method: string; body: unknown }> = []
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -106,7 +114,7 @@ describe('InventoryPage web matrix workspace', () => {
       if (url === '/api/inventory-matrix/warehouses/adopt' && method === 'POST') {
         savedBodies.push({ url, method, body: JSON.parse(String(init?.body ?? '{}')) })
         return new Response(JSON.stringify({
-          warehouse: { warehouseId: 'loc-nb', folioRecordId: 'loc-nb', code: 'FL-000071', name: '浙江宁波仓', portName: '浙江宁波', region: '浙江', adopted: true },
+          warehouse: { warehouseId: 'loc-nb', folioRecordId: 'loc-nb', code: 'FL-000071', name: '浙江宁波仓', portName: '浙江宁波', region: '浙江', adopted: true, groupId: 'grp-xsy', groupName: '星双耀集团', isXsy: true },
         }), { status: 201, headers: { 'Content-Type': 'application/json' } })
       }
       if (url === '/api/inventory-matrix/products/SKU-001' && method === 'PUT') {
@@ -118,19 +126,32 @@ describe('InventoryPage web matrix workspace', () => {
 
     render(<InventoryPage data={appData} reload={async () => undefined} canEdit canEditTransit />)
 
-    const table = await screen.findByRole('table', { name: '黄维艺起酥油库存与船期录入表' })
+    const workspace = await screen.findByRole('region', { name: '库存与船期工作区' })
+    const table = within(workspace).getByRole('table', { name: '黄维艺起酥油库存与船期录入表' })
     // Past week 2026-W47 (999) is hidden; only current week W48 (102) + W49 (484) = 586 are shown
     expect(within(table).queryByText(/W47/)).not.toBeInTheDocument()
     expect(within(table).getByText('2026 W48')).toBeInTheDocument()
-    expect(screen.getByText(/本周起共 12 周/)).toBeInTheDocument()
+
+    // Redundant title, week-count text, and old "保存矩阵" label are gone
+    expect(within(workspace).queryByText(/黄维艺起酥油 库存与船期/)).not.toBeInTheDocument()
+    expect(within(workspace).queryByText(/本周起共/)).not.toBeInTheDocument()
+    expect(within(workspace).queryByRole('button', { name: '保存矩阵' })).not.toBeInTheDocument()
+    expect(within(workspace).getByRole('button', { name: '保存' })).toBeInTheDocument()
+
+    // Top-left highlighted KPIs & table footer totals match
+    expect(screen.getByTestId('matrix-kpi-inventory')).toHaveTextContent('2,110')
+    expect(screen.getByTestId('matrix-kpi-transit')).toHaveTextContent('586')
     expect(screen.getByTestId('matrix-inventory-total')).toHaveTextContent('2,110')
     expect(screen.getByTestId('matrix-transit-total')).toHaveTextContent('586')
 
-    // No ArrowUp/ArrowDown, no standalone 移除 button, no modal 添加星双耀大仓 top button
-    expect(within(table).queryByRole('button', { name: /上移|下移|移除/ })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '添加星双耀大仓' })).not.toBeInTheDocument()
+    // Warehouse column header shows "仓库", product subtitle, and single header edit button (no per-row pencil buttons)
+    const warehouseHeader = within(table).getByRole('columnheader', { name: /仓库/ })
+    expect(warehouseHeader).toHaveTextContent('仓库')
+    expect(warehouseHeader).toHaveTextContent('黄维艺起酥油 · 星双耀集团')
+    expect(within(warehouseHeader).getByRole('button', { name: '编辑仓库' })).toBeInTheDocument()
+    expect(within(table).queryByRole('button', { name: '编辑 重庆仓' })).not.toBeInTheDocument()
 
-    // 1. Handle-only drag reorder: tr is NOT draggable, only left handle is draggable
+    // 1. Handle-only drag reorder
     const dragHandle = within(table).getByLabelText('拖动调整 上海仓 顺序')
     const rowEl = dragHandle.closest('tr')!
     expect(rowEl).not.toHaveAttribute('draggable', 'true')
@@ -147,40 +168,51 @@ describe('InventoryPage web matrix workspace', () => {
     expect(rowHeaders[0]).toHaveTextContent('上海仓')
     expect(rowHeaders[1]).toHaveTextContent('重庆仓')
 
-    // 2. Paste 2 rows x 4 cols (inventory + W48, W49, W50) -> auto-updates inventoryDate & transitDate to today (2026-11-26)
+    // 2. Paste 2 rows x 4 cols -> updates KPIs & dates with NO in-flow notice box
     const firstInput = within(table).getByLabelText('上海仓 当前库存')
     fireEvent.paste(firstInput, {
       clipboardData: { getData: () => '2000\t100\t200\t300\n400\t50\t\t150\n' },
     })
-    expect(screen.getByTestId('matrix-inventory-total')).toHaveTextContent('2,400')
-    expect(screen.getByTestId('matrix-transit-total')).toHaveTextContent('800')
+    expect(screen.getByTestId('matrix-kpi-inventory')).toHaveTextContent('2,400')
+    expect(screen.getByTestId('matrix-kpi-transit')).toHaveTextContent('800')
+    expect(document.querySelector('.inventory-matrix-notice')).toBeNull()
 
-    // 3. Inline bottom empty row dropdown adds unadopted Folio 星双耀港口大仓 (浙江宁波仓) without modal
-    const addTrigger = within(table).getByRole('button', { name: '选择星双耀大仓添加新行' })
+    // 3. Changing 库存日期 automatically syncs 船期更新日期
+    const invDateInput = screen.getByLabelText('库存日期') as HTMLInputElement
+    const transitDateInput = screen.getByLabelText('船期更新日期') as HTMLInputElement
+    fireEvent.change(invDateInput, { target: { value: '2026-11-25' } })
+    expect(invDateInput.value).toBe('2026-11-25')
+    expect(transitDateInput.value).toBe('2026-11-25')
+
+    // 4. Bottom add-row shows "新增仓库", adds 浙江宁波仓, then becomes disabled greyed-out "全部仓库已添加"
+    const addTrigger = within(table).getByRole('button', { name: '新增仓库' })
     await user.click(addTrigger)
     const option = await screen.findByRole('option', { name: /浙江宁波仓/ })
     await user.click(option)
     await waitFor(() => expect(within(table).getByText('浙江宁波仓')).toBeInTheDocument())
 
-    // 4. Row edit button opens inline edit popover (can remove or replace)
-    const editBtn = within(table).getByRole('button', { name: '编辑 浙江宁波仓' })
-    await user.click(editBtn)
-    expect(await screen.findByRole('button', { name: '移出当前矩阵' })).toBeInTheDocument()
-    // Close popover by clicking editBtn again
-    await user.click(editBtn)
+    const exhaustedTrigger = within(table).getByRole('button', { name: '全部仓库已添加' })
+    expect(exhaustedTrigger).toBeDisabled()
 
-    // 5. Save matrix -> verify dates auto-updated to today (2026-11-26) and 12 future weeks from W48
-    await user.click(screen.getByRole('button', { name: '保存矩阵' }))
+    // 5. Header edit button opens popover to manage product warehouse group & remove warehouses
+    await user.click(within(warehouseHeader).getByRole('button', { name: '编辑仓库' }))
+    const groupSelect = await screen.findByLabelText('关联仓库来源')
+    expect(groupSelect).toHaveTextContent('星双耀集团')
+    expect(screen.getByRole('button', { name: '移出 浙江宁波仓' })).toBeInTheDocument()
+    // Close popover
+    await user.click(within(warehouseHeader).getByRole('button', { name: '编辑仓库' }))
+
+    // 6. Save -> verify synced dates, warehouseGroupId, and warehouseIds
+    await user.click(within(workspace).getByRole('button', { name: '保存' }))
     await waitFor(() => {
       expect(savedBodies.some((call) => call.url === '/api/inventory-matrix/products/SKU-001' && call.method === 'PUT')).toBe(true)
     })
     const putPayload = savedBodies.find((call) => call.method === 'PUT')?.body as Record<string, unknown>
-    expect(putPayload.inventoryDate).toBe('2026-11-26')
-    expect(putPayload.transitDate).toBe('2026-11-26')
+    expect(putPayload.inventoryDate).toBe('2026-11-25')
+    expect(putPayload.transitDate).toBe('2026-11-25')
+    expect(putPayload.warehouseGroupId).toBe('grp-xsy')
     expect(putPayload.warehouseIds).toEqual(['WH-001', 'WH-007', 'loc-nb'])
     expect(putPayload.inventoryByWarehouse).toEqual({ 'WH-001': '2000', 'WH-007': '400', 'loc-nb': '0' })
-    expect((putPayload.weeks as Array<{ week: number }>)[0].week).toBe(48)
-    expect((putPayload.weeks as Array<{ week: number }>).length).toBe(12)
   })
 
   it('lifts container-type: inline-size on .inventory-matrix-scroll.table-viewport so fit-content does not collapse to 0px', () => {

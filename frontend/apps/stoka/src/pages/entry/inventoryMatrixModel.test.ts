@@ -16,6 +16,7 @@ import {
 function sampleDraft(): ProductMatrixDraft {
   return {
     productId: 'SKU-002',
+    warehouseGroupId: 'grp-xsy',
     inventoryDate: '2026-11-17',
     transitDate: '2026-11-17',
     weeks: buildConsecutiveWeeks(2026, 51, 3), // 2026 W51, W52, W53

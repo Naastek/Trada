@@ -8,7 +8,9 @@ import { TEST_ONLY_PASSWORDS } from '../../../tests/fixtures/testCredentials.js'
 import { installCurrentFeishuInventorySource } from '../../../tests/fixtures/feishuInventorySource.js'
 import { upsertInventory } from './inventoryService.js'
 import {
+  adoptMatrixFolioWarehouse,
   adoptXsyFolioWarehouse,
+  listMatrixFolioWarehouses,
   listXsyFolioWarehouses,
   resetCoreFolioTableCache,
 } from '../masterData/coreFolioCatalog.js'
@@ -124,6 +126,30 @@ describe('inventory & transit web matrix backend', () => {
     expect(sku2After.rows[0].delayByWeek['2026-W48'].delayDays).toBe(3)
     expect(sku2After.inventoryDate).toBe('2026-11-17')
 
+    // 3a. Removing a warehouse from SKU-001 and saving persists independently without pulling it back or affecting SKU-002
+    const removeRes = await admin
+      .put('/api/inventory-matrix/products/SKU-001')
+      .send({
+        expectedSnapshotId: after.body.snapshot.id,
+        warehouseGroupId: '__all__',
+        warehouseIds: ['WH-001'],
+        inventoryDate: '2026-11-24',
+        inventoryByWarehouse: { 'WH-001': '2000' },
+        transitDate: '2026-11-24',
+        weeks: [{ year: 2026, week: 52 }],
+        transitCells: [{ warehouseId: 'WH-001', year: 2026, week: 52, quantityTon: '500' }],
+      })
+      .expect(200)
+    expect(removeRes.body.warehouseCount).toBe(1)
+
+    const afterRemove = await admin.get('/api/inventory-matrix').expect(200)
+    const sku1Removed = afterRemove.body.products.find((p: { productId: string }) => p.productId === 'SKU-001')
+    const sku2Still = afterRemove.body.products.find((p: { productId: string }) => p.productId === 'SKU-002')
+    expect(sku1Removed.rows.map((r: { warehouseId: string }) => r.warehouseId)).toEqual(['WH-001'])
+    expect(sku1Removed.warehouseGroupId).toBe('__all__')
+    expect(sku2Still.rows.map((r: { warehouseId: string }) => r.warehouseId)).toEqual(['WH-001'])
+    expect(sku2Still.warehouseGroupId).not.toBe('__all__')
+
     // 3b. Planning products setting filters and orders matrix & /api/products site-wide
     await admin
       .put('/api/planning-products')
@@ -157,7 +183,7 @@ describe('inventory & transit web matrix backend', () => {
       r.product_id === 'SKU-001' && r.warehouse_id === 'WH-001' && Number(r.on_hand_qty_ton) === 2000)).toBe(true)
     const shipApi = await admin.get('/api/shipments').expect(200)
     expect(shipApi.body.rows.some((r: { product_id: string; schedule_year: number; schedule_week: number; quantity_ton: string }) =>
-      r.product_id === 'SKU-001' && r.schedule_year === 2027 && r.schedule_week === 1 && r.quantity_ton === '240.500')).toBe(true)
+      r.product_id === 'SKU-001' && r.schedule_year === 2026 && r.schedule_week === 52 && r.quantity_ton === '500.000')).toBe(true)
   })
 
   it('enforces RBAC split between inventory-only, transit-only, and read-only roles', async () => {
@@ -284,5 +310,20 @@ describe('inventory & transit web matrix backend', () => {
       adopted: true,
     })
     expect(insertedWarehouses).toHaveLength(1)
+
+    // Generalized matrix warehouse catalog includes non-customer warehouses (including other suppliers/ungrouped) while strictly blocking customer receiving locations
+    const matrixCatalog = await listMatrixFolioWarehouses(pool)
+    expect(matrixCatalog.warehouses.map((c) => c.name)).toEqual(['上海仓', '浙江宁波仓', '河南工厂'])
+    expect(matrixCatalog.warehouses.some((c) => c.name === '正新上海收货仓')).toBe(false)
+    expect(matrixCatalog.xsyGroupId).toBe('grp-xsy')
+
+    await expect(adoptMatrixFolioWarehouse(pool, 'u-1', 'loc-cust-dc')).rejects.toThrow('客户收货地点不能添加到库存与船期')
+    const adoptedOther = await adoptMatrixFolioWarehouse(pool, 'u-1', 'loc-ungrouped')
+    expect(adoptedOther).toMatchObject({
+      warehouseId: 'loc-ungrouped',
+      name: '河南工厂',
+      isXsy: false,
+      adopted: true,
+    })
   })
 })
