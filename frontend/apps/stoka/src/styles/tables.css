@@ -113,8 +113,9 @@
 
 .data-table {
   width: 100%;
-  min-width: max-content;
-  border-collapse: collapse;
+  min-width: max(var(--trada-data-table-auto-min-width, 100%), max-content);
+  border-collapse: separate;
+  border-spacing: 0;
   table-layout: auto;
 }
 

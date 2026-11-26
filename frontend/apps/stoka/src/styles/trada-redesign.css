@@ -118,6 +118,52 @@
   text-transform: uppercase;
 }
 
+.data-table tbody tr {
+  --stoka-table-row-bg: var(--color-surface);
+}
+
+.data-table tbody tr:hover,
+.data-table tr.data-table-row--clickable:hover,
+.data-table tr.data-table-row--clickable:focus-visible {
+  --stoka-table-row-bg: var(--stoka-row-hover);
+}
+
+.data-table tr.data-table-row--selected {
+  --stoka-table-row-bg: var(--color-brand-soft);
+}
+
+.data-table tr.table-row--danger {
+  --stoka-table-row-bg: var(--color-danger-soft);
+}
+
+.data-table tr.table-row--risk-critical {
+  --stoka-table-row-bg: var(--coverage-critical-soft-bg);
+}
+
+.data-table tr.table-row--risk-warning {
+  --stoka-table-row-bg: var(--coverage-warning-soft-bg);
+}
+
+.data-table tr.table-row--risk-covered {
+  --stoka-table-row-bg: var(--coverage-covered-soft-bg);
+}
+
+.data-table tr.table-row--inbound-ready {
+  --stoka-table-row-bg: var(--color-warning-soft);
+}
+
+.data-table tr.table-row--arrival-alert {
+  --stoka-table-row-bg: var(--coverage-warning-bg);
+}
+
+.data-table tr.data-row--muted {
+  --stoka-table-row-bg: var(--color-surface-muted);
+}
+
+.data-table tr.data-row--editing {
+  --stoka-table-row-bg: var(--color-surface-alt);
+}
+
 .data-table tbody tr:hover td,
 .data-table tr.data-table-row--clickable:hover td,
 .data-table tr.data-table-row--clickable:focus-visible td {
@@ -396,6 +442,14 @@
 .data-table tbody tr .row-actions:focus-within {
   opacity: 1;
   pointer-events: auto;
+}
+
+@media (hover: none), (pointer: coarse), (max-width: 1023px) {
+  .data-table tbody tr .row-hover-actions,
+  .data-table tbody tr .row-actions {
+    opacity: 1;
+    pointer-events: auto;
+  }
 }
 
 .row-hover-actions .icon-button {

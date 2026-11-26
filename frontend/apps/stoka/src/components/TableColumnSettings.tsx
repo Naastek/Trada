@@ -82,7 +82,7 @@ export function TableColumnSettings({
   }
 
   return (
-    <Modal className="table-column-settings" open={open} title={title} onClose={onClose}>
+    <Modal className="table-column-settings" mobilePresentation="sheet" open={open} title={title} onClose={onClose}>
       <div className="table-column-settings-grid">
         {[...groupedColumns.entries()].map(([group, groupColumns]) => {
           const optionalColumns = groupColumns.filter((column) => !column.required)

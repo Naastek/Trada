@@ -254,8 +254,16 @@
 .inventory-matrix-scroll > .inventory-matrix-table {
   width: 100%;
   min-width: max-content;
-  border-collapse: collapse;
+  border-collapse: separate;
+  border-spacing: 0;
   font-size: 13px;
+}
+
+.inventory-matrix-scroll[data-scrolled-x="true"] .inventory-matrix-th--warehouse,
+.inventory-matrix-scroll[data-scrolled-x="true"] .inventory-matrix-td--warehouse {
+  box-shadow:
+    inset -1px 0 0 var(--color-border-medium),
+    6px 0 12px -6px color-mix(in srgb, var(--color-text) 20%, transparent);
 }
 
 @media (max-width: 900px) {
@@ -264,20 +272,165 @@
   }
 
   .inventory-matrix-sidebar {
+    flex-direction: row;
+    align-items: center;
+    gap: 10px;
     border-right: none;
     border-bottom: 1px solid var(--color-divider);
     border-radius: var(--radius, 8px) var(--radius, 8px) 0 0;
-    padding: 10px 14px;
+    padding: 8px 12px;
+  }
+
+  .inventory-matrix-sidebar__title {
+    flex: 0 0 auto;
+    padding: 0;
+    white-space: nowrap;
   }
 
   .inventory-matrix-product-list {
+    flex: 1 1 auto;
+    min-width: 0;
     flex-direction: row;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     gap: 6px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x proximity;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    padding: 2px 0;
+  }
+
+  .inventory-matrix-product-list::-webkit-scrollbar {
+    display: none;
   }
 
   .inventory-matrix-product-tab {
+    flex: 0 0 auto;
     width: auto;
+    min-height: 36px;
+    padding: 6px 12px;
+    scroll-snap-align: start;
+    border-color: var(--color-border-panel);
+    background: var(--color-surface);
+  }
+
+  .inventory-matrix-product-tab--active {
+    border-color: color-mix(in srgb, var(--color-brand) 38%, var(--color-border-panel));
+    background: var(--color-brand-soft);
+    box-shadow: none;
+  }
+}
+
+@media (max-width: 767px) {
+  .inventory-matrix-sidebar {
+    padding: 8px 10px;
+  }
+
+  .inventory-matrix-sidebar__title {
+    display: none;
+  }
+
+  .inventory-matrix-product-tab {
+    min-height: 38px;
+    padding: 6px 12px;
+  }
+
+  .inventory-matrix-main {
+    padding: 12px;
+    gap: 10px;
+  }
+
+  .inventory-matrix-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .inventory-matrix-toolbar__left {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .inventory-matrix-dates {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .inventory-matrix-date-input {
+    height: auto;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .inventory-matrix-date-input .date-input__field {
+    width: 100%;
+    height: 38px;
+    min-height: 38px;
+  }
+
+  .inventory-matrix-header__status {
+    height: auto;
+  }
+
+  .inventory-matrix-save-status {
+    height: 30px;
+  }
+
+  .inventory-matrix-toolbar > .page-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+
+  .inventory-matrix-kpis {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .inventory-matrix-kpi {
+    justify-content: space-between;
+    padding: 6px 10px;
+    min-width: 0;
+  }
+
+  .inventory-matrix-kpi__value {
+    font-size: 15px;
+  }
+
+  .inventory-matrix-th--warehouse,
+  .inventory-matrix-td--warehouse {
+    width: 120px;
+    min-width: 112px;
+    max-width: 136px;
+  }
+
+  .inventory-matrix-warehouse-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .inventory-matrix-th-warehouse__sub {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .inventory-matrix-input {
+    height: 34px;
+    font-size: 14px;
+  }
+
+  .inventory-matrix-th-edit-btn {
+    width: 28px;
+    height: 28px;
+  }
+
+  .inventory-matrix-add-trigger {
+    min-height: 34px;
   }
 }
 
@@ -440,11 +593,27 @@
 .inventory-matrix-td--warehouse {
   position: sticky;
   left: 0;
-  z-index: 1;
-  background: inherit;
+  z-index: 2;
+  background: var(--color-surface);
   font-weight: 500;
   text-align: left;
-  box-shadow: 1px 0 0 var(--color-border-medium);
+  box-shadow: inset -1px 0 0 var(--color-border-medium);
+}
+
+.inventory-matrix-row:hover .inventory-matrix-td--warehouse {
+  background: var(--color-surface-alt);
+}
+
+.inventory-matrix-add-row .inventory-matrix-td--warehouse {
+  background: var(--color-surface);
+}
+
+.inventory-matrix-add-row:hover .inventory-matrix-td--warehouse {
+  background: var(--color-surface-subtle);
+}
+
+.inventory-matrix-total-row .inventory-matrix-td--warehouse {
+  background: var(--color-surface-subtle);
 }
 
 .inventory-matrix-warehouse-cell {

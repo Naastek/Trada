@@ -130,3 +130,34 @@ it('lays out resize handles for plain pivot headers and separates pinned cells w
     }
   } finally { style.remove() }
 })
+
+it('enables readable auto min-width and sticky first column by default when no columns are pinned', () => {
+  const style = document.createElement('style')
+  style.textContent = [
+    resolve(__dirname, 'tableEnhancements.css'),
+    resolve(__dirname, '../styles/tables.css'),
+    resolve(__dirname, '../styles/trada-redesign.css'),
+  ].map((file) => file.endsWith('/trada-redesign.css') ? readStokaRedesignCss() : readFileSync(file, 'utf8')).join('\n')
+  document.head.append(style)
+  try {
+    render(
+      <DataTable
+        ariaLabel="默认首列冻结回归"
+        rows={[{ id: '1', name: '客户甲', qty: '120', date: '2026-11-27' }]}
+        columns={[
+          { key: 'name', title: '客户', width: 'identity', render: (row) => String(row.name) },
+          { key: 'qty', title: '数量', width: 'quantity', render: (row) => String(row.qty) },
+          { key: 'date', title: '日期', width: 'date', render: (row) => String(row.date) },
+        ]}
+      />,
+    )
+    const table = screen.getByRole('table', { name: '默认首列冻结回归' })
+    expect(table).toHaveAttribute('data-sticky-first-col', 'true')
+    expect(table).toHaveClass('trada-data-table--sticky-first-col')
+    expect(table.style.getPropertyValue('--trada-data-table-auto-min-width')).toBe('27.5rem')
+    const firstHeader = within(table).getByRole('columnheader', { name: '客户' })
+    const firstCell = within(table).getByRole('cell', { name: '客户甲' })
+    expect(getComputedStyle(firstHeader).position).toBe('sticky')
+    expect(getComputedStyle(firstCell).position).toBe('sticky')
+  } finally { style.remove() }
+})

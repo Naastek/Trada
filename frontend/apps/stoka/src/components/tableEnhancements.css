@@ -25,6 +25,59 @@
   background: var(--color-surface-alt);
 }
 
+/* Frozen leading column for narrow-screen horizontal scrolling when no explicit pinned columns are set. */
+:is(.data-table.trada-data-table--sticky-first-col, .data-table[data-sticky-first-col="true"])
+  > :is(thead, tbody, tfoot) > tr > :is(th, td):first-child:not([colspan]):not(.trada-table-empty-state__cell) {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 3;
+  background: var(--stoka-table-row-bg, var(--color-surface));
+}
+
+:is(.data-table.trada-data-table--sticky-first-col, .data-table[data-sticky-first-col="true"])
+  > thead > tr > :is(th, td):first-child:not([colspan]) {
+  z-index: 6;
+  background: var(--color-surface-alt);
+}
+
+:is(.data-table.trada-data-table--sticky-first-col, .data-table[data-sticky-first-col="true"])
+  > tfoot > tr > :is(th, td):first-child:not([colspan]) {
+  z-index: 6;
+  background: var(--color-surface-subtle);
+}
+
+.table-viewport[data-scrolled-x="true"] :is(.data-table.trada-data-table--sticky-first-col, .data-table[data-sticky-first-col="true"])
+  > :is(thead, tbody, tfoot) > tr > :is(th, td):first-child:not([colspan]):not(.trada-table-empty-state__cell),
+.table-viewport[data-scrolled-x="true"] .data-table .data-table-column--pinned {
+  box-shadow:
+    inset -1px 0 0 var(--color-border-medium),
+    6px 0 12px -6px color-mix(in srgb, var(--color-text) 20%, transparent);
+}
+
+@container (max-width: 560px) {
+  :is(.data-table.trada-data-table--sticky-first-col, .data-table[data-sticky-first-col="true"])
+    > :is(thead, tbody, tfoot) > tr > :is(th, td):first-child:not([colspan]):not(.trada-table-empty-state__cell) {
+    max-width: min(11.5rem, 48cqi);
+  }
+
+  :is(.data-table.trada-data-table--sticky-first-col, .data-table[data-sticky-first-col="true"])
+    > tbody > tr > td:first-child:not([colspan]):not(.trada-table-empty-state__cell) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+@media (max-width: 1023px), (pointer: coarse) {
+  .data-table .table-filter-button {
+    width: 32px;
+    height: 32px;
+  }
+
+  .data-table .table-header-title--button {
+    min-height: 32px;
+  }
+}
+
 /* Fixed geometry must agree with the pixel offsets used by pinning and
    windowing. Long content stays in its own cell and remains in row details. */
 .data-table--fixed-geometry > tbody > tr > td,

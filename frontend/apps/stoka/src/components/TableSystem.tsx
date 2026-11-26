@@ -150,6 +150,7 @@ export function DataTable({
   onToggleGroup,
   virtualRows,
   horizontalWindow,
+  stickyFirstColumn = true,
   ariaLabel,
 }: DataTableProps) {
   const tableId = useId()
@@ -182,8 +183,15 @@ export function DataTable({
   const requestedPinnedColumns = visibleColumns.filter((column) => columnSettings?.columns?.[column.key]?.pinned ?? column.pinned)
   // Preserve the saved preference while leaving at least one readable column
   // of scrollable space on narrow screens or after widening fixed columns.
+  // When multiple pinned columns exceed narrow viewport space, fall back to
+  // keeping the leading identity column pinned instead of dropping all pins.
   const requestedPinnedWidth = requestedPinnedColumns.reduce((total, column) => total + columnWidth(column), 0)
-  const pinnedColumns = viewportState.width > 0 && requestedPinnedWidth > viewportState.width - 120 ? [] : requestedPinnedColumns
+  const pinnedColumns = viewportState.width > 0 && requestedPinnedWidth > viewportState.width - 120
+    ? (requestedPinnedColumns.length > 0 && columnWidth(requestedPinnedColumns[0]) <= viewportState.width - 100
+      ? [requestedPinnedColumns[0]]
+      : [])
+    : requestedPinnedColumns
+  const useStickyFirstColumn = Boolean(stickyFirstColumn && visibleColumns.length > 1 && pinnedColumns.length === 0 && !horizontalWindow)
   const scrollableColumns = visibleColumns.filter((column) => !pinnedColumns.includes(column))
   const pinnedWidth = pinnedColumns.reduce((total, column) => total + columnWidth(column), 0)
   const horizontalConfig = horizontalWindow === true ? {} : horizontalWindow || undefined
@@ -358,7 +366,9 @@ export function DataTable({
             compact ? 'data-table--compact' : undefined,
             'data-table--semantic',
             fixedGeometry ? 'data-table--fixed-geometry' : undefined,
+            useStickyFirstColumn ? 'trada-data-table--sticky-first-col' : undefined,
           ].filter(Boolean).join(' ')}
+          data-sticky-first-col={useStickyFirstColumn ? 'true' : undefined}
           style={fixedGeometry ? { width: tablePixelWidth, minWidth: tablePixelWidth, tableLayout: 'fixed' } : undefined}
         >
           {fixedGeometry ? (
@@ -369,7 +379,7 @@ export function DataTable({
                 <col className={`trada-data-table__column trada-data-table__column--${entry.column.width}`} key={entry.column.key} style={{ width: entry.pixelWidth }} />
               ))}
             </colgroup>
-          ) : <DataTableColumnGroup columns={columnGeometry} />}
+          ) : <DataTableColumnGroup columns={columnGeometry} stickyFirstColumn={useStickyFirstColumn} />}
           <thead>
             {hasGroups ? <tr className="data-table-column-groups">
               {columnGroups.map((group, index) => <th key={index} scope="colgroup" colSpan={group.count}>{group.title}</th>)}
@@ -563,6 +573,7 @@ export function DataTable({
           exclusiveGroup="trada-table-column-filter"
           id={`${tableId}-${openFilterColumn?.key ?? 'filter'}-filter-menu`}
           label={`${openFilterColumn?.title ?? '表格'}筛选选单`}
+          mobileSheet
           open={Boolean(openFilterColumn)}
           placement="bottom-start"
           role="dialog"

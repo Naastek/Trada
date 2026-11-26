@@ -500,7 +500,7 @@ function StokaOperationGuideModal({ open, onClose }: { open: boolean; onClose: (
   }, [activeChapterId, filteredChapters, query])
 
   return (
-    <Modal className="stoka-guide-modal" open={open} onClose={onClose} title="Stoka 操作指南" titleIcon={<FileText aria-hidden="true" size={18} />}>
+    <Modal className="stoka-guide-modal" mobilePresentation="sheet" open={open} onClose={onClose} title="Stoka 操作指南" titleIcon={<FileText aria-hidden="true" size={18} />}>
       <div className="stoka-guide-toolbar">
         <SearchField
           ariaLabel="搜索操作指南"

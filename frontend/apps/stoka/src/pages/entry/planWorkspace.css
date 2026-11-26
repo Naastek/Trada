@@ -160,6 +160,34 @@
 }
 
 @media (max-width: 760px) {
+  .plan-workspace-customer-filter {
+    margin-inline: 0;
+  }
+
+  .plan-order-workspace .plan-customer-preference .customer-context-bar {
+    gap: 8px;
+    padding: 8px 10px;
+  }
+
+  .plan-order-workspace .plan-customer-preference .segmented-control {
+    flex-wrap: nowrap;
+    width: 100%;
+    max-width: 100%;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x proximity;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .plan-order-workspace .plan-customer-preference .segmented-control__option {
+    flex: 0 0 auto;
+    scroll-snap-align: start;
+  }
+
+  .plan-order-workspace .customer-context-bar__actions {
+    margin-left: 0;
+  }
+
   .plan-order-workspace .plan-table-filters {
     align-items: stretch;
     display: grid;

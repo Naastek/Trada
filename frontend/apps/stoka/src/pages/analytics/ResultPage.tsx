@@ -803,7 +803,7 @@ export function ResultPage({
           </>
         ) : null}
       </Stack>
-      <Modal title="处理补货任务" open={Boolean(editingShortage)} onClose={closeEditShortage}>
+      <Modal mobilePresentation="sheet" title="处理补货任务" open={Boolean(editingShortage)} onClose={closeEditShortage}>
         {editingShortage ? (
           <FormGrid
             variant="compact"

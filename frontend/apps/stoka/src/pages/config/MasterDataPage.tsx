@@ -185,6 +185,7 @@ function MasterDataPage({ data, reload, section, canManage = true }: { data: App
       />
     ) : null}
     <Modal
+      mobilePresentation="sheet"
       title="补全 Stoka 仓库业务资料"
       open={Boolean(pendingAdoption?.needsConfig)}
       onClose={() => { if (!pendingAdoption?.submitting) setPendingAdoption(null) }}
@@ -302,7 +303,7 @@ function BusinessSettingsDialog({ target, open, onClose, onSaved }: { target: Bu
   }
 
   const product = target.kind === 'product'
-  return <Modal title={product ? '编辑 Stoka 产品业务资料' : '编辑 Stoka 仓库业务资料'} open={open} onClose={onClose}>
+  return <Modal mobilePresentation="sheet" title={product ? '编辑 Stoka 产品业务资料' : '编辑 Stoka 仓库业务资料'} open={open} onClose={onClose}>
     <Stack><FormGrid onSubmit={(event) => void submit(event)}>
       {error ? <ErrorState message={error} /> : null}
       {product ? <><Field label="产品系列" required value={productFamily} onChange={setProductFamily} /><Field label="规格备注" value={specificationNotes} onChange={setSpecificationNotes} /><Field label="保质期（天）" type="number" inputMode="numeric" value={shelfLifeDays} onChange={setShelfLifeDays} /><Field label="最小生产量（吨）" type="number" inputMode="decimal" value={minProductionQty} onChange={setMinProductionQty} /></> : <><Field label="港口" required value={portName} onChange={setPortName} /><Field label="仓库类型" required value={warehouseType} onChange={setWarehouseType} /></>}

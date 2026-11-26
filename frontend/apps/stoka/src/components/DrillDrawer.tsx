@@ -55,6 +55,7 @@ export function DrillDrawer({
           onClick={onClose}
         />
         <MotionSurface as="aside" className="drill-drawer__panel" data-state={state} variant="drawer">
+          <span aria-hidden="true" className="trada-sheet-handle drill-drawer__sheet-handle" />
           <header className="drill-drawer__header">
             {visual.header ?? <h2>{visual.title}</h2>}
             <IconButton data-modal-initial-focus="true" icon={<X aria-hidden="true" size={16} />} label="关闭" onClick={onClose} />

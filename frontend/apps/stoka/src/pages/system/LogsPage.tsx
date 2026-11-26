@@ -158,7 +158,7 @@ export function LogsPage() {
           <Button disabled={loading || page >= totalPages} onClick={() => navigate(totalPages, actorKey)}>末页</Button>
         </div> : null}
       </Panel>
-      {selectedLog ? <Modal open title="操作记录详情" onClose={() => setSelectedLog(null)}>
+      {selectedLog ? <Modal mobilePresentation="sheet" open title="操作记录详情" onClose={() => setSelectedLog(null)}>
         <p>{operationLogTime(selectedLog.created_at)}（北京时间），{operationLogActorDisplay(selectedLog)}，{operationLogActionLabel(selectedLog.action_type)}</p>
         <p>对象编号：{selectedLog.object_id}</p>
         <p>{operationLogChangeSummary(selectedLog)}</p>

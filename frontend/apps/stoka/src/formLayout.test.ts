@@ -102,7 +102,9 @@ describe('Stoka form layout', () => {
   })
 
   it('keeps modal backdrop markup inside the Modal component', () => {
-    expect(readFileSync(modalComponentPath, 'utf8')).toContain("classNames(['modal-backdrop', visual.backdropClassName])")
+    const modalSource = readFileSync(modalComponentPath, 'utf8')
+    expect(modalSource).toContain("'modal-backdrop'")
+    expect(modalSource).toContain('visual.backdropClassName')
     expect(modalBackdropMarkupOwners).toEqual([])
   })
 

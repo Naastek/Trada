@@ -132,9 +132,16 @@ export function InventoryMatrixWorkspace({
 
   const { confirm, confirmDialog } = useConfirmDialog()
   const inputRefs = useRef<Map<string, HTMLInputElement>>(new Map())
+  const productTabRefs = useRef<Map<string, HTMLButtonElement>>(new Map())
   const requestSeq = useRef(0)
   const tableHostRef = useRef<HTMLDivElement | null>(null)
   const [tableContainerWidth, setTableContainerWidth] = useState(0)
+
+  useEffect(() => {
+    if (!selectedProductId) return
+    const tab = productTabRefs.current.get(selectedProductId)
+    tab?.scrollIntoView?.({ inline: 'nearest', block: 'nearest' })
+  }, [selectedProductId])
 
   const hasDraft = Boolean(draft)
   useEffect(() => {
@@ -827,6 +834,10 @@ export function InventoryMatrixWorkspace({
             return (
               <button
                 key={product.productId}
+                ref={(el) => {
+                  if (el) productTabRefs.current.set(product.productId, el)
+                  else productTabRefs.current.delete(product.productId)
+                }}
                 type="button"
                 role="tab"
                 aria-selected={active}
@@ -1060,7 +1071,7 @@ export function InventoryMatrixWorkspace({
                             <GripVertical size={14} aria-hidden="true" />
                           </span>
                         ) : null}
-                        <span className="inventory-matrix-warehouse-name">{row.warehouseName}</span>
+                        <span className="inventory-matrix-warehouse-name" title={row.warehouseName}>{row.warehouseName}</span>
                       </div>
                     </th>
 
@@ -1245,6 +1256,7 @@ export function InventoryMatrixWorkspace({
         exclusiveGroup="inventory-matrix-inline"
         id={addPopoverId}
         label="新增仓库"
+        mobileSheet
         open={addDropdownOpen && hasAddableWarehouses}
         placement="bottom-start"
         role="dialog"
@@ -1308,6 +1320,7 @@ export function InventoryMatrixWorkspace({
         exclusiveGroup="inventory-matrix-inline"
         id={warehouseManagePopoverId}
         label={`编辑 ${activeProduct.productName} 仓库`}
+        mobileSheet
         open={warehouseManageOpen}
         placement="bottom-start"
         role="dialog"

@@ -108,6 +108,8 @@ export type DataTableProps<Row extends Record<string, unknown> = Record<string, 
   virtualRows?: DataTableVirtualRows
   /** Opt-in horizontal windowing for very wide period tables. Pinned columns remain rendered. */
   horizontalWindow?: DataTableHorizontalWindow
+  /** Pin the first column during horizontal scroll when no explicit pinned columns are active. Defaults to true. */
+  stickyFirstColumn?: boolean
   ariaLabel?: string
 }
 

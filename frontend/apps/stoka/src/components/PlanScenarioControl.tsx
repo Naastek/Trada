@@ -301,7 +301,7 @@ export function PlanScenarioControl({
       })}</ul></ScrollArea> : <small>当前没有可查看的已保存计划</small>}
       <Button disabled={loading || Boolean(loadError)} className="stoka-plan-scenario__summary-action" icon={<Gauge aria-hidden="true" size={14} />} onClick={() => beginEditing()}>{canEdit ? '打开计划放大设置' : '查看计划放大设置'}</Button>
     </FloatingPopover>
-    {createPortal(<Modal className="stoka-plan-scenario-modal" open={editorOpen} onClose={closeEditor} title="计划放大设置" titleIcon={<Gauge aria-hidden="true" size={18} />}>
+    {createPortal(<Modal className="stoka-plan-scenario-modal" mobilePresentation="sheet" open={editorOpen} onClose={closeEditor} title="计划放大设置" titleIcon={<Gauge aria-hidden="true" size={18} />}>
       <p className="stoka-plan-scenario-modal__intro">{pushToAll ? '推送后所有用户将采用这些设置。' : '仅当前页面生效，刷新后恢复全员设置。'}</p>
       {loadError ? <ErrorState message="无法读取计划放大设置，请重新读取后再调整。" action={onReload ? <Button icon={<RefreshCw aria-hidden="true" size={14} />} onClick={onReload}>重新读取</Button> : undefined} /> : loading ? <LoadingState message="正在读取已保存计划" /> : editingPlans.length ? <>
         <div className="stoka-plan-scenario-editor-tabs" role="tablist" aria-label="按客户切换计划">

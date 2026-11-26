@@ -62,6 +62,69 @@
   padding: 0 24px 24px;
 }
 
+@media (max-width: 767px) {
+  .drill-drawer__panel,
+  .full-matrix-page .drill-drawer__panel,
+  .workbench-lens--overview .drill-drawer__panel,
+  .coverage-board-page .drill-drawer__panel {
+    top: auto;
+    right: 0;
+    bottom: var(--trada-viewport-bottom, 0px);
+    left: 0;
+    width: 100%;
+    max-width: 100vw;
+    height: auto;
+    max-height: min(88dvh, calc(100dvh - max(env(safe-area-inset-top, 0px), var(--trada-viewport-top, 0px)) - var(--trada-viewport-bottom, 0px) - 12px));
+    grid-template-rows: auto auto minmax(0, 1fr);
+    border-left: 0;
+    border-top: 1px solid var(--color-border-panel);
+    border-radius: 14px 14px 0 0;
+    box-shadow: var(--shadow-floating);
+  }
+
+  .drill-drawer__sheet-handle {
+    display: block;
+    margin-top: 8px;
+  }
+
+  .drill-drawer__header,
+  .full-matrix-page .drill-drawer__header,
+  .workbench-lens--overview .drill-drawer__header,
+  .coverage-board-page .drill-drawer__header {
+    min-height: 0;
+    align-items: center;
+    padding: 10px 14px 12px;
+    border-bottom: 1px solid var(--color-border-subtle);
+  }
+
+  .drill-drawer__header h2,
+  .full-matrix-drawer-heading h2 {
+    font-size: 18px;
+  }
+
+  .drill-drawer__header .icon-button {
+    width: 36px;
+    height: 36px;
+  }
+
+  .drill-drawer__body,
+  .full-matrix-page .drill-drawer__body,
+  .workbench-lens--overview .drill-drawer__body,
+  .coverage-board-page .drill-drawer__body {
+    padding: 12px 14px calc(16px + env(safe-area-inset-bottom, 0px));
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .drill-drawer[data-state='open'] .drill-drawer__panel {
+      animation: trada-drawer-enter-bottom var(--trada-motion-duration-panel) var(--trada-motion-ease-enter) both;
+    }
+
+    .drill-drawer[data-state='closed'] .drill-drawer__panel {
+      animation: trada-drawer-exit-bottom var(--trada-motion-duration-micro) var(--trada-motion-ease-exit) both;
+    }
+  }
+}
+
 .full-matrix-drawer-heading {
   min-width: 0;
   overflow-wrap: anywhere;
