@@ -125,6 +125,10 @@ for app in passauth formdesk stoka seal expenses richer calculator folio butterc
     mkdir -p "$output"
     printf '<html>%s candidate</html>\n' "$app" > "$output/index.html"
     printf '%s candidate\n' "$app" > "$output/main.js"
+    if [[ -n "${'$'}{TRADA_TEST_ASSET_HASH:-}" ]]; then
+      mkdir -p "$output/assets"
+      printf 'chunk %s %s\n' "$app" "$TRADA_TEST_ASSET_HASH" > "$output/assets/app-$TRADA_TEST_ASSET_HASH.js"
+    fi
     printf '{"source":{"commit":"%s","dirty":false},"app":{"key":"%s"}}\n' "$TRADA_TEST_CANDIDATE_COMMIT" "$app" > "$output/release-metadata.json"
   fi
 done
@@ -178,7 +182,11 @@ async function createFixture({ changedApps = ['richer'], candidateCommit = 'c'.r
   const candidateFiles = sharedUi ? sharedUiSource('2') : sourceFiles(changedApps, '2')
   await writeRelease(previous, sourceInventory(runtimeCommit, baselineFiles, nginxHash))
   await writeRelease(releaseRoot, sourceInventory(candidateCommit, candidateFiles, nginxHash))
-  for (const key of frontendApps) await writeStatic(webRoots[key], key, runtimeCommit, `${key} baseline`)
+  for (const key of frontendApps) {
+    const workspace = key === 'passauth' ? 'platform' : key
+    await writeStatic(webRoots[key], key, runtimeCommit, `${key} baseline`)
+    await writeStatic(path.join(previous, 'frontend', 'apps', workspace, 'dist'), key, runtimeCommit, `${key} baseline`)
+  }
   await writeStatic(path.join(root, 'www', 'selector'), 'selector', runtimeCommit, 'selector baseline')
 
   const events = path.join(root, 'events.log')
@@ -856,4 +864,116 @@ for (const failBuild of [false,true]) test(`mixed tools install independently of
   assert.match(await staticLabel(f.webRoots.seal),/seal baseline/)
   assert.match(await staticLabel(f.webRoots.richer),failBuild?/richer baseline/:/richer candidate/)
  }finally{await rm(f.root,{recursive:true,force:true})}
+})
+
+test('consecutive frontend releases retain only N-1 hashed assets, pass drift checks, and purge N-2 assets on N+1', async () => {
+  const fixture = await createFixture({ changedApps: ['richer'], candidateCommit: 'c'.repeat(40) })
+  try {
+    // Seed V1 in both immutable previous release dist and live with a hashed chunk and an unhashed favicon.
+    for (const dir of [fixture.webRoots.richer, path.join(fixture.previous, 'frontend', 'apps', 'richer', 'dist')]) {
+      await mkdir(path.join(dir, 'assets'), { recursive: true })
+      await writeFile(path.join(dir, 'assets', 'app-1111aaaa.js'), 'v1 chunk\n')
+      await writeFile(path.join(dir, 'assets', 'favicon.svg'), '<svg>v1</svg>\n')
+    }
+
+    // Release V2: carries V1 hashed chunk, drops unhashed favicon (not in V2 dist), records retainedAssets.
+    const r2 = runFixture(fixture, { release_id: 'release-v2', TRADA_TEST_ASSET_HASH: '2222bbbb' })
+    assert.equal(r2.status, 0, r2.stderr)
+    assert.equal(await readFile(path.join(fixture.webRoots.richer, 'assets', 'app-2222bbbb.js'), 'utf8'), 'chunk richer 2222bbbb\n')
+    assert.equal(await readFile(path.join(fixture.webRoots.richer, 'assets', 'app-1111aaaa.js'), 'utf8'), 'v1 chunk\n')
+    await assert.rejects(readFile(path.join(fixture.webRoots.richer, 'assets', 'favicon.svg')), /ENOENT/)
+    const stateV2 = JSON.parse(await readFile(path.join(fixture.deployRoot, 'frontend-source.json'), 'utf8'))
+    assert.deepEqual(stateV2.frontends.richer.retainedAssets, ['assets/app-1111aaaa.js'])
+    assert.ok(stateV2.frontends.richer.artifacts['assets/app-1111aaaa.js'])
+    assert.ok(stateV2.frontends.richer.artifacts['assets/app-2222bbbb.js'])
+
+    // Release V3: accepts V2 overlay state without frontend-state-invalid, carries V2 chunk, purges V1 chunk.
+    const third = path.join(fixture.root, 'candidate-v3')
+    await writeRelease(third, sourceInventory('d'.repeat(40), sourceFile('richer', '3'), fixture.nginxHash))
+    const rollbackV3 = path.join(fixture.deployRoot, 'rollbacks', 'release-v3')
+    await mkdir(rollbackV3, { recursive: true })
+    const r3 = runFixture({
+      ...fixture,
+      releaseRoot: third,
+      environment: {
+        ...fixture.environment,
+        release_root: third,
+        rollback_root: rollbackV3,
+        release_id: 'release-v3',
+        confirmed_release_head: 'd'.repeat(40),
+        TRADA_TEST_CANDIDATE_COMMIT: 'd'.repeat(40),
+        TRADA_TEST_ASSET_HASH: '3333cccc',
+      },
+    })
+    assert.equal(r3.status, 0, r3.stderr)
+    assert.equal(await readFile(path.join(fixture.webRoots.richer, 'assets', 'app-3333cccc.js'), 'utf8'), 'chunk richer 3333cccc\n')
+    assert.equal(await readFile(path.join(fixture.webRoots.richer, 'assets', 'app-2222bbbb.js'), 'utf8'), 'chunk richer 2222bbbb\n')
+    await assert.rejects(readFile(path.join(fixture.webRoots.richer, 'assets', 'app-1111aaaa.js')), /ENOENT/)
+    const stateV3 = JSON.parse(await readFile(path.join(fixture.deployRoot, 'frontend-source.json'), 'utf8'))
+    assert.deepEqual(stateV3.frontends.richer.retainedAssets, ['assets/app-2222bbbb.js'])
+  } finally {
+    await rm(fixture.root, { recursive: true, force: true })
+  }
+})
+
+test('first scoped frontend release after a full release refuses live chunk tampering or unexpected hashed assets', async () => {
+  for (const kind of ['modified', 'unexpected']) {
+    const fixture = await createFixture({ changedApps: ['richer'], candidateCommit: 'c'.repeat(40) })
+    try {
+      for (const dir of [fixture.webRoots.richer, path.join(fixture.previous, 'frontend', 'apps', 'richer', 'dist')]) {
+        await mkdir(path.join(dir, 'assets'), { recursive: true })
+        await writeFile(path.join(dir, 'assets', 'app-1111aaaa.js'), 'v1 chunk\n')
+      }
+      if (kind === 'modified') {
+        await writeFile(path.join(fixture.webRoots.richer, 'assets', 'app-1111aaaa.js'), 'tampered chunk\n')
+      } else {
+        await writeFile(path.join(fixture.webRoots.richer, 'assets', 'injected-deadbeef.js'), 'rogue chunk\n')
+      }
+      const result = runFixture(fixture, { TRADA_TEST_ASSET_HASH: '2222bbbb' })
+      assert.notEqual(result.status, 0, kind)
+      assert.match(result.stderr, /drifted from baseline release/, kind)
+      assert.match(await staticLabel(fixture.webRoots.richer), /richer baseline/, kind)
+      await assert.rejects(readFile(path.join(fixture.deployRoot, 'frontend-source.json')), /ENOENT/, kind)
+    } finally {
+      await rm(fixture.root, { recursive: true, force: true })
+    }
+  }
+})
+
+test('rollback and SIGKILL pending inspection stay consistent when previous hashed assets are carried over', async () => {
+  const rolledBack = await createFixture({ changedApps: ['richer'], candidateCommit: 'c'.repeat(40) })
+  try {
+    for (const dir of [rolledBack.webRoots.richer, path.join(rolledBack.previous, 'frontend', 'apps', 'richer', 'dist')]) {
+      await mkdir(path.join(dir, 'assets'), { recursive: true })
+      await writeFile(path.join(dir, 'assets', 'app-1111aaaa.js'), 'v1 chunk\n')
+    }
+    const failed = runFixture(rolledBack, { TRADA_TEST_ASSET_HASH: '2222bbbb', TRADA_TEST_CHECKPOINT_FAIL: 'frontend-after-swap' })
+    assert.equal(failed.status, 44, failed.stderr)
+    assert.equal(await readFile(path.join(rolledBack.webRoots.richer, 'assets', 'app-1111aaaa.js'), 'utf8'), 'v1 chunk\n')
+    await assert.rejects(readFile(path.join(rolledBack.webRoots.richer, 'assets', 'app-2222bbbb.js')), /ENOENT/)
+    await assert.rejects(readFile(path.join(rolledBack.deployRoot, 'frontend-source.json')), /ENOENT/)
+  } finally {
+    await rm(rolledBack.root, { recursive: true, force: true })
+  }
+
+  const killed = await createFixture({ changedApps: ['richer'], candidateCommit: 'c'.repeat(40) })
+  try {
+    for (const dir of [killed.webRoots.richer, path.join(killed.previous, 'frontend', 'apps', 'richer', 'dist')]) {
+      await mkdir(path.join(dir, 'assets'), { recursive: true })
+      await writeFile(path.join(dir, 'assets', 'app-1111aaaa.js'), 'v1 chunk\n')
+    }
+    const result = runFixture(killed, { TRADA_TEST_ASSET_HASH: '2222bbbb', TRADA_TEST_CHECKPOINT_SIGKILL: 'frontend-after-swap-richer' })
+    assert.equal(result.signal, 'SIGKILL')
+    const inspection = spawnSync(process.execPath, [
+      path.join(killed.releaseRoot, 'trada', 'tooling', 'scripts', 'ops', 'frontend-release-artifacts.mjs'),
+      'inspect-pending',
+      killed.deployRoot,
+    ], { encoding: 'utf8' })
+    assert.equal(inspection.status, 0, inspection.stderr)
+    const pending = JSON.parse(inspection.stdout)
+    assert.equal(pending.surfaces[0].liveMatchesCandidate, true)
+    assert.equal(pending.surfaces[0].backupMatchesPrevious, true)
+  } finally {
+    await rm(killed.root, { recursive: true, force: true })
+  }
 })

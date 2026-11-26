@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import test from 'node:test'
-import { artifactInventory, assertAppScope, atomicJson, parseReleaseResult, relocatedMigrationPaths, selectPlan, readEffectiveSourceState, validateWebRoot, validateCandidateWebRoot, validateStaticParent } from './frontend-release-artifacts.mjs'
+import { artifactInventory, assertAppScope, atomicJson, carryPreviousHashedAssets, isCarryableHashedAsset, parseReleaseResult, recordFullRetained, relocatedMigrationPaths, selectPlan, readEffectiveSourceState, validateWebRoot, validateCandidateWebRoot, validateStaticParent, verifyFullStaticWithRetained } from './frontend-release-artifacts.mjs'
 import { commitToolingState, proveToolingState } from './tooling-release-state.mjs'
 
 const script = new URL('./frontend-release-artifacts.mjs', import.meta.url).pathname
@@ -262,4 +262,130 @@ test('successive frontend dependency upgrades survive candidate cleanup and reje
     const saved=JSON.parse(readFileSync(f.state));saved.dependencySources['package-lock.json']='{}';atomicJson(f.state,saved)
     assert.equal(readEffectiveSourceState(f.runtime,f.state,'richer',f.live).mode,'blocked')
   }finally{rmSync(f.root,{recursive:true,force:true})}
+})
+
+test('isCarryableHashedAsset admits Vite and Stoka hashed assets and rejects unhashed or unsafe files', () => {
+  for (const ok of [
+    'assets/index-B7k2x9Qa.js',
+    'assets/pdf.worker.min-Ck9x12ab.mjs',
+    'assets/style-1a2b3c4d.css',
+    'assets/inter-latin-400-normal-abcdef12.woff2',
+    'assets/OrdersPage-C4x8Lp2N-date-picker.js',
+  ]) assert.equal(isCarryableHashedAsset(ok), true, ok)
+
+  for (const bad of [
+    'index.html',
+    'release-metadata.json',
+    'main.js',
+    'assets/favicon.svg',
+    'assets/trada-favicon.svg',
+    'assets/plain.js',
+    'assets/.env-12345678.js',
+    'assets/app-12345678.test.js',
+    'assets/secret-12345678.key',
+    'assets/../index-12345678.js',
+  ]) assert.equal(isCarryableHashedAsset(bad), false, bad)
+})
+
+test('hashed asset carry-over enforces 1-generation retention, baseline digest verification, and nested-dir recovery equality', () => {
+  const f = fixture()
+  try {
+    const v1Dist = path.join(f.runtime, 'frontend', 'apps', 'richer', 'dist')
+    const v1Live = path.join(f.root, 'live-v1')
+    const v2Stage = path.join(f.root, 'stage-v2')
+    const v3Stage = path.join(f.root, 'stage-v3')
+    for (const dir of [v1Dist, v1Live, v2Stage, v3Stage]) mkdirSync(path.join(dir, 'assets'), { recursive: true })
+
+    // Seed V1 in both the immutable full-release dist and live (including nested assets/a/* alongside assets/a-long-*).
+    for (const dir of [v1Dist, v1Live]) {
+      mkdirSync(path.join(dir, 'assets', 'a'), { recursive: true })
+      writeFileSync(path.join(dir, 'index.html'), '<html>v1</html>')
+      atomicJson(path.join(dir, 'release-metadata.json'), identity(commit(1), 'richer'))
+      writeFileSync(path.join(dir, 'assets/a/thing-1111aaaa.js'), 'nested v1 chunk')
+      writeFileSync(path.join(dir, 'assets/a-long-aaaa1111.js'), 'sibling v1 chunk')
+      writeFileSync(path.join(dir, 'assets/vendor-99999999.js'), 'shared vendor')
+      writeFileSync(path.join(dir, 'assets/favicon.svg'), '<svg/>')
+    }
+
+    writeFileSync(path.join(v2Stage, 'index.html'), '<html>v2</html>')
+    atomicJson(path.join(v2Stage, 'release-metadata.json'), identity(commit(2), 'richer'))
+    writeFileSync(path.join(v2Stage, 'assets/app-bbbb2222.js'), 'v2 app')
+    writeFileSync(path.join(v2Stage, 'assets/vendor-99999999.js'), 'shared vendor')
+
+    // Drift on the first scoped release after a full release (no frontend-source.json):
+    // 1) modified live chunk must be rejected before copying;
+    writeFileSync(path.join(v1Live, 'assets/a-long-aaaa1111.js'), 'tampered v1 chunk')
+    assert.throws(
+      () => carryPreviousHashedAssets(v1Live, v2Stage, 'richer', { stateFile: f.state, runtimeRoot: f.runtime }),
+      /drifted from baseline release/,
+    )
+    writeFileSync(path.join(v1Live, 'assets/a-long-aaaa1111.js'), 'sibling v1 chunk')
+    // 2) unexpected hash-shaped file planted in live must also be rejected;
+    writeFileSync(path.join(v1Live, 'assets/injected-deadbeef.js'), 'untrusted')
+    assert.throws(
+      () => carryPreviousHashedAssets(v1Live, v2Stage, 'richer', { stateFile: f.state, runtimeRoot: f.runtime }),
+      /drifted from baseline release/,
+    )
+    rmSync(path.join(v1Live, 'assets/injected-deadbeef.js'))
+
+    // Clean first carry verifies against immutable v1Dist and copies only V1-owned hashed assets.
+    const r2 = carryPreviousHashedAssets(v1Live, v2Stage, 'richer', { stateFile: f.state, runtimeRoot: f.runtime })
+    assert.deepEqual(r2.retainedAssets, ['assets/a-long-aaaa1111.js', 'assets/a/thing-1111aaaa.js'])
+    assert.equal(readFileSync(path.join(v2Stage, 'assets/a-long-aaaa1111.js'), 'utf8'), 'sibling v1 chunk')
+    assert.equal(readFileSync(path.join(v2Stage, 'assets/a/thing-1111aaaa.js'), 'utf8'), 'nested v1 chunk')
+    assert.equal(readFileSync(path.join(v2Stage, 'assets/vendor-99999999.js'), 'utf8'), 'shared vendor')
+    assert.throws(() => readFileSync(path.join(v2Stage, 'assets/favicon.svg')), /ENOENT/)
+
+    // Persist V2 state with retainedAssets and confirm readEffectiveSourceState accepts it without frontend-state-invalid.
+    const overlayV2 = inventory(commit(2), { 'frontend/apps/richer/src/App.tsx': `100644:${commit(2)}` })
+    atomicJson(f.state, {
+      schemaVersion: 1,
+      runtimeCommit: commit(1),
+      runtimeRelease: 'runtime-1',
+      inventory: overlayV2,
+      frontends: {
+        richer: {
+          commit: commit(2),
+          live: v2Stage,
+          artifacts: artifactInventory(v2Stage),
+          retainedAssets: r2.retainedAssets,
+        },
+      },
+    })
+    assert.equal(readEffectiveSourceState(f.runtime, f.state, 'richer', v2Stage).baseline.commit, commit(2))
+
+    // V3 drops V1 (N-2) and carries V2's own assets (including vendor-99999999.js which V2 built itself!).
+    writeFileSync(path.join(v3Stage, 'index.html'), '<html>v3</html>')
+    atomicJson(path.join(v3Stage, 'release-metadata.json'), identity(commit(3), 'richer'))
+    writeFileSync(path.join(v3Stage, 'assets/app-cccc3333.js'), 'v3 app')
+    const r3 = carryPreviousHashedAssets(v2Stage, v3Stage, 'richer', { stateFile: f.state, runtimeRoot: f.runtime })
+    assert.deepEqual(r3.retainedAssets, ['assets/app-bbbb2222.js', 'assets/vendor-99999999.js'])
+    assert.throws(() => readFileSync(path.join(v3Stage, 'assets/a-long-aaaa1111.js')), /ENOENT/)
+    assert.throws(() => readFileSync(path.join(v3Stage, 'assets/a/thing-1111aaaa.js')), /ENOENT/)
+
+    // Tampered retainedAssets fails closed as frontend-state-invalid.
+    const broken = JSON.parse(readFileSync(f.state, 'utf8'))
+    broken.frontends.richer.retainedAssets = ['assets/missing-deadbeef.js']
+    atomicJson(f.state, broken)
+    assert.deepEqual(readEffectiveSourceState(f.runtime, f.state, 'richer', v2Stage).reasons, ['frontend-state-invalid'])
+
+    // Full release manifest (.trada-static-retained.json) bridges full -> frontend retention and
+    // order-independent recovery verification even when nested `assets/a/thing-*` coexists with `assets/a-long-*`.
+    const fullRollback = path.join(f.root, 'full-rollback')
+    mkdirSync(fullRollback)
+    atomicJson(path.join(fullRollback, 'full-retained-richer.json'), r2)
+    const fullManifest = path.join(f.runtime, '.trada-static-retained.json')
+    recordFullRetained(fullManifest, fullRollback)
+    const v2Dist = path.join(f.root, 'dist-v2')
+    mkdirSync(path.join(v2Dist, 'assets'), { recursive: true })
+    writeFileSync(path.join(v2Dist, 'index.html'), '<html>v2</html>')
+    atomicJson(path.join(v2Dist, 'release-metadata.json'), identity(commit(2), 'richer'))
+    writeFileSync(path.join(v2Dist, 'assets/app-bbbb2222.js'), 'v2 app')
+    writeFileSync(path.join(v2Dist, 'assets/vendor-99999999.js'), 'shared vendor')
+    verifyFullStaticWithRetained(v2Dist, v2Stage, 'richer', fullManifest)
+    writeFileSync(path.join(v2Stage, 'assets/a/thing-1111aaaa.js'), 'tampered nested')
+    assert.throws(() => verifyFullStaticWithRetained(v2Dist, v2Stage, 'richer', fullManifest), /Full static bytes differ/)
+  } finally {
+    rmSync(f.root, { recursive: true, force: true })
+  }
 })

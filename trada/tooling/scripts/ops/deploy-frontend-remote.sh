@@ -129,13 +129,15 @@ try_frontend_release() {
     app="${frontend_apps[$i]}"
     workspace="$app"
     [[ "$app" != passauth ]] || workspace=platform
-    node "$helper" inventory "$release_root/frontend/apps/$workspace/dist" "$rollback_root/frontend-candidate-$app.json"
+    node "$helper" inventory "$release_root/frontend/apps/$workspace/dist" "$rollback_root/frontend-dist-$app.json"
     sudo mkdir -- "${frontend_stages[$i]}"
     frontend_stage_owned[$i]=1
     sudo rsync -a --delete "$release_root/frontend/apps/$workspace/dist/" "${frontend_stages[$i]}/"
+    sudo node "$helper" compare "${frontend_stages[$i]}" "$rollback_root/frontend-dist-$app.json"
+    sudo node "$helper" carry-assets "${frontend_lives[$i]}" "${frontend_stages[$i]}" "$app" "$state" "$previous_active_release" > "$rollback_root/frontend-retained-$app.json"
     sudo node "$release_root/trada/tooling/scripts/ops/public-static-files.mjs" prepare "${frontend_stages[$i]}"
     sudo -u www-data node --input-type=module - "${frontend_stages[$i]}" < <(cat "$release_root/trada/tooling/scripts/ops/public-static-files.mjs"; printf '\nverifyPublicStatic(process.argv[2]);\n')
-    node "$helper" compare "${frontend_stages[$i]}" "$rollback_root/frontend-candidate-$app.json"
+    node "$helper" inventory "${frontend_stages[$i]}" "$rollback_root/frontend-candidate-$app.json"
     node "$helper" inventory "${frontend_lives[$i]}" "$rollback_root/frontend-previous-$app.json"
   done
   node "$helper" pending "$pending" "$rollback_root" "$state" "${frontend_surface_args[@]}"
@@ -166,7 +168,7 @@ try_frontend_release() {
   done
   checkpoint frontend-before-commit
   frontend_state_write_started=1
-  node "$helper" state "$state" "$release_root/.trada-source.json" "$frontend_runtime_commit" "$(basename "$previous_active_release")" "${frontend_surface_args[@]}"
+  node "$helper" state --retained-dir "$rollback_root" "$state" "$release_root/.trada-source.json" "$frontend_runtime_commit" "$(basename "$previous_active_release")" "${frontend_surface_args[@]}"
   checkpoint frontend-after-state
   rm -- "$pending"
   frontend_committed=1

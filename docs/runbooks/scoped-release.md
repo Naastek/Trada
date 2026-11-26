@@ -34,13 +34,13 @@ npm run deploy:production -- --confirm-production-head "$(git rev-parse HEAD)" -
 | 条件 | 模式 |
 | --- | --- |
 | manifest 中一个或多个 `runtimeEnabled` App 的前端 sourceRoots 变化，可附带文档或测试 | `frontend` |
-| 共享 UI 的 `trada/design-system/src/**` 源码变化，可同时包含业务前端或普通业务后端变化；排版 selector 与字体资源除外 | `frontend`，或含后端的 `app`（manifest 中全部运行前端 + 实际业务后端） |
-| 当前按应用发布链路支持的业务 App 的普通后端源码变化，可附带实际前端变化；启动/结构 guard 与运行基线均通过 | `app` |
+| 共享 UI 的 `trada/design-system/src/**`、纯前端共享模块（`trada/foundation/shared/src/{browserTransport,browserPreview,releaseVersions,navigationState}.ts` 及其同批伴随更新的 `dist/*.{js,d.ts}`）、纯类型契约文件（`trada/foundation/contracts/src/{platform,passauth,formdesk,stoka}.ts`） | `frontend`、`noop`（仅类型契约且无运行时消费端时），或随同批业务改动进入 `app`（排版 selector 与字体资源、无源码伴随的孤立 `dist` 变更除外） |
+| 当前按应用发布链路支持的业务 App 普通后端源码，以及无表结构/无 PassAuth 后端影响的共享后端库（`packages/formdesk-domain/src/**`、`packages/document-text/src/**`、`packages/trada-core-db/src/{folioFields,contracts,index}.ts` 等非迁移源码、`packages/feishu-identity/src/client.ts`、`trada/foundation/backend-kit/src/{capabilityPermissions,httpError,passauthRequest}.ts`）；启动/结构 guard 与运行基线均通过 | `app` |
 | 应用本地 Vite / TypeScript 配置 | 对应应用的 `frontend` / `app` |
 | 仅发布工具或其受控 wrapper/测试变化 | `tooling`；必须显式 `--tools-only` |
 | 工具与可局部发布的业务源码混合 | 先安装独立工具 overlay，再按实际业务范围执行 `frontend` / `app` |
-| 共享运行时、根依赖、根构建配置、PassAuth 后端、selector 字体、未知路径 | `full`，无需额外审批 |
-| 迁移 / seed | `full`，一次人工确认 |
+| PassAuth 后端及被 PassAuth 运行时消费的共享模块（如 `app-manifest.json`、`moduleAccess.ts`、`runtimeTopology.ts`、`internalToken.ts`、`sqlite.ts`、`feishu-identity/src/{store,types,migration}.ts`、`feishu-ingress`）、无对应源码变更的 `dist` 文件、根依赖、根构建配置、selector 字体、未知路径 | `full`，无需额外审批 |
+| 迁移 / seed（含 `packages/trada-core-db` 的 schema、迁移实现模块 `src/{schema,migration,sequences,richerContractSimplification,formdeskConsolidation,signingAssets}.ts` 与 `scripts/*.mjs`） | `full`，一次人工确认 |
 | Nginx、符号链接、基线或叠加状态漂移 | `blocked`，先处理真实资源或恢复问题 |
 | 显式 `--full` | 完整 |
 | 上次切换留下 `frontend-pending`、`app-pending` 或 `stoka-retirement-pending.json` | 拒绝所有发布模式，先恢复 |
@@ -99,8 +99,8 @@ npm run deploy:production -- --confirm-production-head <完整SHA> --folio-read-
 1. 确认已存在的完整提交 SHA（不要求等于本地 HEAD），仅校验本地实际执行的启动脚本与归档一致；控制器和辅助工具一律执行归档版本，生成不含源码正文的 Git tree 清单 `.trada-source.json`；使用原有 SSH 传输和部署锁。
 2. 核对运行中完整发布的身份、部分发布叠加状态、各个静态目录边界、Nginx 配置，以及所有目标 App 旧版本的公网文件哈希。Stoka 静态根尚未建立时输出 `blocked`，由维护者建立可信基线后显式选择后续发布。
 3. 在隔离候选目录执行一次按 workspace 限定的 `npm ci`，只安装目标前端、共享 UI、contracts/shared 及需要的 FormDesk domain 依赖，显式保留构建用 devDependencies，排除根工作区及无关后端。`--prefer-offline` 优先复用 npm 下载缓存，缓存缺失仍正常下载并由 lockfile 校验；不复用旧 `node_modules`，不缓存测试结果或构建产物。构建必要共享依赖，共享 UI 只构建一次，再按资源容量构建独立前端。
-4. 全部候选产物构建、暂存和校验通过后，写入包含整批目录的恢复 journal。逐个将旧目录保留为同目录下带 release ID 的回滚副本，再替换目标目录。
-5. 通过正常 TLS 核对整批 HTML、发布身份、全部产出文件哈希和匿名 API 的 401，文件检查允许短暂重试但绝不接受旧字节；全部成功后一次原子记录源码叠加状态。本地 launcher 再逐个独立检查目标页面、API 与完整提交号。
+4. 全部候选产物构建、暂存和校验通过后，先依据已锚定的 `frontend-source.json` 或上一次完整发布不可变 `frontend/apps/<workspace>/dist`（及 `.trada-static-retained.json`）核验线上静态目录无漂移，再将**上一版自产**的带哈希静态分片（`assets/*`，含 Stoka 的 `-date-picker.js` 分片，不含未哈希文件与更早一代已过渡保留的 N-2 文件，绝不覆盖新版同名文件）按摘要校验后复制到暂存目录，完成 `www-data` 权限与候选清单校验，再写入包含整批目录的恢复 journal。逐个将旧目录保留为同目录下带 release ID 的回滚副本，再替换目标目录。
+5. 通过正常 TLS 核对整批 HTML、发布身份、全部产出文件哈希（含保留的上一版过渡分片）和匿名 API 的 401，文件检查允许短暂重试但绝不接受旧字节；全部成功后一次原子记录源码叠加状态（`frontend-source.json` 的 `frontends.<app>.artifacts` 绑定包含过渡分片在内的完整线上哈希，并在 `retainedAssets` 记录过渡文件清单，供下一轮发布有界淘汰 N-2 旧分片）。完整发布同样在切换静态目录时保留上一版自产哈希分片，并把清单写入候选 release 的 `.trada-static-retained.json` 供后续局部发布与恢复校验衔接。本地 launcher 再逐个独立检查目标页面、API 与完整提交号。
 6. 每个 App 保留最近一次静态回滚副本，仅在新发布成功后清理同 App 带发布器标记的更旧副本。
 
 构建调度最多同时运行两个 App。只有有效 CPU 容量至少为 2、可用内存至少为 5 GiB 时才启用两个任务；否则保持串行。容量判断取本机与进程内存约束中的较小值，并检查 Linux cgroup CPU 配额；这是保守的调度估计，不是内存硬隔离。每个 App 和准备阶段独立显示耗时。任何构建失败后不再启动排队任务，等待已启动任务结束后才退出；收到终止信号或输出管道断开时会终止整个 npm 进程组，并在 5 秒后强制结束仍存活的子进程，controller 等待其退出后处理清理。所有 App 成功后才开始静态暂存与切换。
@@ -233,4 +233,4 @@ FormDesk domain 归属 FormDesk 双端；document-text 归属 Expenses/Butterche
 
 工具与应用混合变更先独立安装并验证不可变工具 overlay，再执行目标前端或后端发布。后续构建失败时应用保持原版本，已验证的工具保留，重试仍从有效组合计划；工具变更本身不再触发全部应用维护。应用自己的 Vite 与 TypeScript 配置由同一个 workspace 构建器消费，按该应用发布。
 
-根构建/lifecycle、根共享配置仍由完整安装器处理：它们决定安装钩子、systemd/容器和所有应用构建输入，现有局部安装器不能证明只影响一个 workspace。`backend-kit`、contracts/shared 的源码同时供 PassAuth 和业务应用使用；PassAuth 还包含飞书 ingress 生命周期，尚不属于业务后端 overlay 执行器，因此保留完整安装。已明确消费者的 formdesk-domain、document-text 继续局部安装；共享 UI 源码继续只发布前端。未知输入和 Nginx 配置变化不静默缩小范围。
+根构建/lifecycle、根共享配置、PassAuth 后端及其运行时依赖的共享模块仍由完整安装器处理：它们决定安装钩子、统一登录进程、systemd/容器和所有应用构建输入，现有局部安装器不能替代全站协调切换。无 PassAuth 后端运行时消费的共享模块（`shared` 纯前端模块、`contracts` 契约文件、`backend-kit` 业务侧模块、`feishu-identity/src/client.ts`、`trada-core-db` 非迁移源码）以及已明确消费者的 `formdesk-domain`、`document-text`、`trada/design-system/src` 均由按范围执行器按消费映射局部构建与发布，并受 `app-release-schema.mjs` 启动/DDL 守卫与静态导入消费一致性测试约束。未知输入和 Nginx 配置变化不静默缩小范围。

@@ -207,13 +207,15 @@ APP_PREBUILT_REQUEST
     app="${app_frontend_keys[$i]}"
     workspace="frontend/apps/$app"
     [[ "$app" != passauth ]] || workspace=frontend/apps/platform
-    node "$app_helper" inventory "$release_root/$workspace/dist" "$rollback_root/frontend-candidate-$app.json"
+    node "$app_helper" inventory "$release_root/$workspace/dist" "$rollback_root/frontend-dist-$app.json"
     node "$app_helper" inventory "${app_lives[$i]}" "$rollback_root/frontend-previous-$app.json"
     sudo mkdir -- "${app_stages[$i]}"
     sudo rsync -a --delete "$release_root/$workspace/dist/" "${app_stages[$i]}/"
+    sudo node "$app_helper" compare "${app_stages[$i]}" "$rollback_root/frontend-dist-$app.json"
+    sudo node "$app_helper" carry-assets "${app_lives[$i]}" "${app_stages[$i]}" "$app" "$app_state" "$previous_active_release" > "$rollback_root/frontend-retained-$app.json"
     sudo node "$release_root/trada/tooling/scripts/ops/public-static-files.mjs" prepare "${app_stages[$i]}"
     sudo -u www-data node --input-type=module - "${app_stages[$i]}" < <(cat "$release_root/trada/tooling/scripts/ops/public-static-files.mjs"; printf '\nverifyPublicStatic(process.argv[2]);\n')
-    node "$app_helper" compare "${app_stages[$i]}" "$rollback_root/frontend-candidate-$app.json"
+    node "$app_helper" inventory "${app_stages[$i]}" "$rollback_root/frontend-candidate-$app.json"
   done
   node "$release_root/trada/tooling/scripts/ops/create-app-maintenance-nginx.mjs" "$rollback_root/app-nginx.conf" "$rollback_root/app-maintenance.conf" "${app_backend_keys[@]}"
   checkpoint app-candidates
@@ -326,7 +328,7 @@ APP_PREBUILT_REQUEST
   node "$app_helper" backend-verify "$rollback_root/app-backends.json" "$deploy_root"
   checkpoint app-before-commit
   app_state_changed=1
-  node "$app_helper" app-state "$app_state" "$release_root/.trada-source.json" "$app_runtime_commit" "$(basename "$previous_active_release")" "$rollback_root/app-backends.json" "$app_plan" ${app_surface_args[@]+"${app_surface_args[@]}"}
+  node "$app_helper" app-state --retained-dir "$rollback_root" "$app_state" "$release_root/.trada-source.json" "$app_runtime_commit" "$(basename "$previous_active_release")" "$rollback_root/app-backends.json" "$app_plan" ${app_surface_args[@]+"${app_surface_args[@]}"}
   checkpoint app-after-state
   # This durable boundary precedes reopening routes. After this point users may
   # write with the candidate semantics; failures must never roll code back.

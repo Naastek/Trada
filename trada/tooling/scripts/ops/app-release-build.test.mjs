@@ -65,3 +65,18 @@ test('rejects empty, duplicate, and unknown app selections', () => {
     [[], ['unknown']],
   ]) assert.throws(() => createAppBuildPlan(manifest, frontend, backend), /App release build/)
 })
+
+test('core-db and backend-kit scoped releases install and build shared backend packages before target backends', () => {
+  const coreDbPlan = createAppBuildPlan(manifest, [], ['formdesk', 'stoka', 'seal', 'richer', 'folio'])
+  assert.equal(coreDbPlan.installWorkspaces.includes('trada/design-system'), false)
+  assert.ok(coreDbPlan.packageBuilds.includes('trada/foundation/shared'))
+  assert.ok(coreDbPlan.packageBuilds.includes('trada/foundation/backend-kit'))
+  assert.ok(coreDbPlan.packageBuilds.includes('packages/trada-core-db'))
+  assert.ok(coreDbPlan.installWorkspaces.indexOf('packages/trada-core-db') < coreDbPlan.installWorkspaces.indexOf('backend/apps/folio'))
+  assert.ok(coreDbPlan.installWorkspaces.indexOf('trada/foundation/backend-kit') < coreDbPlan.installWorkspaces.indexOf('backend/apps/formdesk'))
+
+  const contractsFrontendPlan = createAppBuildPlan(manifest, ['passauth'], [])
+  assert.ok(contractsFrontendPlan.installWorkspaces.includes('trada/foundation/contracts'))
+  assert.ok(contractsFrontendPlan.packageBuilds.includes('trada/foundation/shared'))
+  assert.ok(contractsFrontendPlan.packageBuilds.includes('trada/design-system'))
+})

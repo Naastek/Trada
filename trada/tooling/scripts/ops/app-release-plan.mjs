@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url'
 import { validateInventory } from './frontend-release-plan.mjs'
 import { analyzeDependencyChanges } from '../verification-dependencies.mjs'
 import { isToolingPath } from './tooling-release-state.mjs'
-import { APP_OWNED_PACKAGES, isSharedMigrationOrSchemaPath, matchFrontendIntegration } from '../path-ownership.mjs'
+import { isSharedMigrationOrSchemaPath, matchAppOwnedPackage, matchFrontendIntegration, matchScopedSharedCompanionDist, matchScopedSharedModule } from '../path-ownership.mjs'
 
 const BUSINESS_KIND = 'business-app'
 const MARKDOWN = /\.(?:md|mdx)$/i
@@ -190,6 +190,7 @@ export function planAppRelease(baselineValue, candidateValue, manifestValue, { d
     if (lifecycleChanged || buildScriptsChanged) addBlocker('configuration-or-root-dependency-changed')
   }
   const effectivePaths = [...new Set([...paths, ...(dependencyImpact?.safe ? dependencyImpact.files : [])])].sort()
+  const effectivePathSet = new Set(effectivePaths)
   if (paths.length === 0 && blockers.size === 0) return plan('noop', [], ['no-source-changes'])
 
   const frontendApps = new Set()
@@ -291,13 +292,40 @@ export function planAppRelease(baselineValue, candidateValue, manifestValue, { d
       addBlocker('migration-review-required', sharedMigrationPkg.backendApps.filter((key) => apps.some((app) => app.key === key)))
       continue
     }
-    const localPackage = APP_OWNED_PACKAGES
-      .filter((entry) => entry.root === 'packages/formdesk-domain' || entry.root === 'packages/document-text')
-      .find((entry) => sourcePath.startsWith(`${entry.root}/`) && (sourcePath.startsWith(`${entry.root}/src/`) || packagePath))
-    if (localPackage) {
+    const companionDist = matchScopedSharedCompanionDist(sourcePath)
+    const scopedSharedModule = matchScopedSharedModule(sourcePath)
+      ?? (companionDist && effectivePathSet.has(companionDist.path) ? companionDist : null)
+    if (scopedSharedModule) {
+      const nonBusinessBackends = scopedSharedModule.backendApps.filter((key) => {
+        const entry = apps.find((app) => app.key === key)
+        return entry && entry.kind !== BUSINESS_KIND
+      })
+      if (nonBusinessBackends.length) {
+        addBlocker('passauth-backend-changed', nonBusinessBackends)
+        continue
+      }
+      if (scopedSharedModule.scope === 'all-frontends') {
+        sharedUiSource = true
+      } else {
+        for (const key of scopedSharedModule.frontendApps) if (apps.some((app) => app.key === key)) frontendApps.add(key)
+      }
+      for (const key of scopedSharedModule.backendApps) if (apps.some((app) => app.key === key)) backendApps.add(key)
+      reasons.add(scopedSharedModule.reason)
+      continue
+    }
+    const ownedPackage = matchAppOwnedPackage(sourcePath)
+    if (ownedPackage && (sourcePath.startsWith(`${ownedPackage.root}/src/`) || packagePath)) {
+      const nonBusinessBackends = ownedPackage.backendApps.filter((key) => {
+        const entry = apps.find((app) => app.key === key)
+        return entry && entry.kind !== BUSINESS_KIND
+      })
+      if (nonBusinessBackends.length) {
+        addBlocker('passauth-backend-changed', nonBusinessBackends)
+        continue
+      }
       if (!packagePath && !SOURCE_FILE.test(sourcePath)) { addBlocker('owned-runtime-input-review-required'); continue }
-      for (const key of localPackage.frontendApps) if (apps.some(app=>app.key===key)) frontendApps.add(key)
-      for (const key of localPackage.backendApps) if (apps.some(app=>app.key===key)) backendApps.add(key)
+      for (const key of ownedPackage.frontendApps) if (apps.some(app=>app.key===key)) frontendApps.add(key)
+      for (const key of ownedPackage.backendApps) if (apps.some(app=>app.key===key)) backendApps.add(key)
       reasons.add('owned-runtime-package-source')
       continue
     }
@@ -335,7 +363,7 @@ export function planAppRelease(baselineValue, candidateValue, manifestValue, { d
   })
   if (toolingChanged && ordered.length === 0) return plan('tooling', [], ['deployment-tools-changed'])
   if (toolingChanged) reasons.add('deployment-tools-changed')
-  if (ordered.length === 0) return plan('noop', [], ['documentation-or-test-only-changes'])
+  if (ordered.length === 0) return plan('noop', [], reasons.size ? [...reasons] : ['documentation-or-test-only-changes'])
   if (backendApps.size === 0) return plan('frontend', ordered, reasons)
   return plan('app', ordered, reasons, {
     frontendApps: orderedApps(apps, frontendApps),

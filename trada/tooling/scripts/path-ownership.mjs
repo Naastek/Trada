@@ -51,6 +51,18 @@ export const APP_OWNED_PACKAGES = Object.freeze([
     backendApps: Object.freeze(['folio', 'richer', 'stoka', 'formdesk', 'seal']),
     consumers: Object.freeze(['backend/apps/folio', 'backend/apps/richer', 'backend/apps/stoka', 'backend/apps/formdesk', 'backend/apps/seal']),
     hasSchemaMigrations: true,
+    migrationPaths: Object.freeze([
+      'src/schema.ts',
+      'src/migration.ts',
+      'src/sequences.ts',
+      'src/richerContractSimplification.ts',
+      'src/formdeskConsolidation.ts',
+      'src/signingAssets.ts',
+      'scripts/migrate-core-db.mjs',
+      'scripts/migrate-richer-1to1.mjs',
+      'scripts/migrate-signing-assets.mjs',
+      'scripts/consolidate-formdesk-to-folio.mjs',
+    ]),
   }),
 ])
 
@@ -94,6 +106,133 @@ export const FRONTEND_PRODUCT_INTEGRATIONS = Object.freeze([
   }),
 ])
 
+export const SCOPED_SHARED_MODULES = Object.freeze([
+  // @trada/shared modules with strictly frontend-only runtime consumers.
+  Object.freeze({
+    path: 'trada/foundation/shared/src/browserTransport.ts',
+    packageName: '@trada/shared',
+    exportSubpath: '@trada/shared/browserTransport',
+    scope: 'all-frontends',
+    frontendApps: Object.freeze([]),
+    backendApps: Object.freeze([]),
+    reason: 'shared-frontend-module-source',
+  }),
+  Object.freeze({
+    path: 'trada/foundation/shared/src/browserPreview.ts',
+    packageName: '@trada/shared',
+    exportSubpath: '@trada/shared/browserTransport',
+    scope: 'all-frontends',
+    frontendApps: Object.freeze([]),
+    backendApps: Object.freeze([]),
+    reason: 'shared-frontend-module-source',
+  }),
+  Object.freeze({
+    path: 'trada/foundation/shared/src/releaseVersions.ts',
+    packageName: '@trada/shared',
+    exportSubpath: '@trada/shared/releaseVersions',
+    scope: 'all-frontends',
+    frontendApps: Object.freeze([]),
+    backendApps: Object.freeze([]),
+    reason: 'shared-frontend-module-source',
+  }),
+  Object.freeze({
+    path: 'trada/foundation/shared/src/navigationState.ts',
+    packageName: '@trada/shared',
+    exportSubpath: '@trada/shared/navigationState',
+    scope: 'apps',
+    frontendApps: Object.freeze(['passauth', 'stoka', 'seal', 'expenses']),
+    backendApps: Object.freeze([]),
+    reason: 'shared-frontend-module-source',
+  }),
+  // @trada/contracts type-only contract modules (no runtime consumers today;
+  // consumer test enforces exact sync if runtime imports are ever added).
+  Object.freeze({
+    path: 'trada/foundation/contracts/src/platform.ts',
+    packageName: '@trada/contracts',
+    exportSubpath: '@trada/contracts/platform',
+    scope: 'apps',
+    frontendApps: Object.freeze([]),
+    backendApps: Object.freeze([]),
+    reason: 'shared-contract-source',
+  }),
+  Object.freeze({
+    path: 'trada/foundation/contracts/src/passauth.ts',
+    packageName: '@trada/contracts',
+    exportSubpath: '@trada/contracts/passauth',
+    scope: 'apps',
+    frontendApps: Object.freeze([]),
+    backendApps: Object.freeze([]),
+    reason: 'shared-contract-source',
+  }),
+  Object.freeze({
+    path: 'trada/foundation/contracts/src/formdesk.ts',
+    packageName: '@trada/contracts',
+    exportSubpath: '@trada/contracts/formdesk',
+    scope: 'apps',
+    frontendApps: Object.freeze([]),
+    backendApps: Object.freeze([]),
+    reason: 'shared-contract-source',
+  }),
+  Object.freeze({
+    path: 'trada/foundation/contracts/src/stoka.ts',
+    packageName: '@trada/contracts',
+    exportSubpath: '@trada/contracts/stoka',
+    scope: 'apps',
+    frontendApps: Object.freeze([]),
+    backendApps: Object.freeze([]),
+    reason: 'shared-contract-source',
+  }),
+  // @trada/backend-kit modules consumed exclusively by business-app backends.
+  Object.freeze({
+    path: 'trada/foundation/backend-kit/src/capabilityPermissions.ts',
+    packageName: '@trada/backend-kit',
+    exportSubpath: '@trada/backend-kit/capabilityPermissions',
+    scope: 'apps',
+    frontendApps: Object.freeze([]),
+    backendApps: Object.freeze(['buttercheck', 'calculator', 'expenses', 'folio', 'label']),
+    reason: 'shared-backend-kit-source',
+  }),
+  Object.freeze({
+    path: 'trada/foundation/backend-kit/src/httpError.ts',
+    packageName: '@trada/backend-kit',
+    exportSubpath: '@trada/backend-kit/httpError',
+    scope: 'apps',
+    frontendApps: Object.freeze([]),
+    backendApps: Object.freeze(['buttercheck', 'calculator', 'expenses', 'folio', 'formdesk', 'label', 'richer', 'seal']),
+    reason: 'shared-backend-kit-source',
+  }),
+  Object.freeze({
+    path: 'trada/foundation/backend-kit/src/passauthRequest.ts',
+    packageName: '@trada/backend-kit',
+    exportSubpath: '@trada/backend-kit/passauthRequest',
+    scope: 'apps',
+    frontendApps: Object.freeze([]),
+    backendApps: Object.freeze(['formdesk', 'stoka', 'seal', 'expenses', 'richer', 'calculator', 'folio', 'buttercheck', 'label']),
+    reason: 'shared-backend-kit-source',
+  }),
+  // @trada/feishu-identity client bridge is consumed only by business-app backends.
+  Object.freeze({
+    path: 'packages/feishu-identity/src/client.ts',
+    packageName: '@trada/feishu-identity',
+    exportSubpath: '@trada/feishu-identity/client',
+    scope: 'apps',
+    frontendApps: Object.freeze([]),
+    backendApps: Object.freeze(['seal', 'expenses']),
+    reason: 'owned-runtime-package-source',
+  }),
+])
+
+export function matchScopedSharedModule(sourcePath) {
+  return SCOPED_SHARED_MODULES.find((entry) => entry.path === sourcePath) ?? null
+}
+
+export function matchScopedSharedCompanionDist(sourcePath) {
+  const match = /^(.+)\/dist\/(.+?)(?:\.d\.ts|\.js)$/.exec(sourcePath)
+  if (!match) return null
+  const expectedSource = `${match[1]}/src/${match[2]}.ts`
+  return SCOPED_SHARED_MODULES.find((entry) => entry.path === expectedSource) ?? null
+}
+
 export function matchFrontendIntegration(sourcePath) {
   return FRONTEND_PRODUCT_INTEGRATIONS.find((entry) => (
     entry.kind === 'file'
@@ -112,11 +251,22 @@ export function isSharedMigrationOrSchemaPath(sourcePath) {
   const pkg = matchAppOwnedPackage(sourcePath)
   if (!pkg?.hasSchemaMigrations) return null
   const relative = sourcePath.slice(pkg.root.length + 1)
+  if (pkg.migrationPaths?.includes(relative)) return pkg
   if (/(?:^|\/)(?:migrations?|seeds?)(?:\/|$)/.test(relative)) return pkg
   if (/\.sql$/i.test(relative)) return pkg
   if (/^drizzle\/meta\/[^/]+\.json$/i.test(relative)) return pkg
-  if (/^(?:migrate|migration|schema|schemaSql|[A-Za-z]*[Ss]eed)(?:\.[a-z]+)+$/i.test(relative.split('/').pop() ?? '')) return pkg
+  if (/^scripts\/.*\.(?:[cm]?js|ts)$/i.test(relative)) return pkg
+  if (/^(?:migrate|migration)(?:[-_.].*)?(?:\.[a-z]+)+$/i.test(relative.split('/').pop() ?? '')) return pkg
+  if (/^(?:schema|schemaSql|[A-Za-z]*[Ss]eed)(?:\.[a-z]+)+$/i.test(relative.split('/').pop() ?? '')) return pkg
   return null
+}
+
+export function sharedBackendSchemaRootsForApp(appKey) {
+  const roots = new Set(['trada/foundation/backend-kit/src'])
+  for (const pkg of APP_OWNED_PACKAGES) {
+    if (pkg.backendApps.includes(appKey)) roots.add(`${pkg.root}/src`)
+  }
+  return [...roots].sort()
 }
 
 export function frontendWorkspaceForAppKey(appKey, manifest) {

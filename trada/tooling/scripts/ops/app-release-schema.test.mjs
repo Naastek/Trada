@@ -430,3 +430,42 @@ test('handles declarations without initializers and still rejects startup change
     assert.throws(() => verifyAppSchemaUnchanged(fixture.previous, fixture.candidate, 'expenses'), /fingerprint changed/)
   } finally { await rm(fixture.root, { recursive: true, force: true }) }
 })
+
+test('shared backend packages admit non-DDL helper changes while catching DDL changes', async () => {
+  const fixture = await roots('export function appHandler() { return 1 }', 'export function appHandler() { return 1 }', 'folio')
+  try {
+    const writeShared = async (root, rel, content) => {
+      const target = path.join(root, rel)
+      await mkdir(path.dirname(target), { recursive: true })
+      await writeFile(target, content)
+    }
+    const barrel = "export * from './folioFields.js'\nexport * from './sequences.js'\n"
+    const fieldsBefore = 'export function normalizeField(value: string) { return value.trim() }\n'
+    const fieldsAfter = 'export function normalizeField(value: string) { return value.trim().toLowerCase() }\n'
+    const seqBefore = "export function ensureSeq(db: any) { return db.query('CREATE TABLE IF NOT EXISTS seq(id text)') }\n"
+    const seqAfter = "export function ensureSeq(db: any) { return db.query('CREATE TABLE IF NOT EXISTS seq(id text, v int)') }\n"
+    const capBefore = "export function computeKey(x: string) { return x }\nexport function createCap(db: any) { db.exec('CREATE TABLE IF NOT EXISTS cap(k text)') }\n"
+    const capHelperAfter = capBefore.replace('return x', 'return x.trim()')
+    const capDdlAfter = capBefore.replace('cap(k text)', 'cap(k text, v int)')
+
+    for (const root of [fixture.previous, fixture.candidate]) {
+      await writeShared(root, 'packages/trada-core-db/src/index.ts', barrel)
+      await writeShared(root, 'packages/trada-core-db/src/folioFields.ts', fieldsBefore)
+      await writeShared(root, 'packages/trada-core-db/src/sequences.ts', seqBefore)
+      await writeShared(root, 'trada/foundation/backend-kit/src/capabilityPermissions.ts', capBefore)
+    }
+
+    await writeShared(fixture.candidate, 'packages/trada-core-db/src/folioFields.ts', fieldsAfter)
+    await writeShared(fixture.candidate, 'trada/foundation/backend-kit/src/capabilityPermissions.ts', capHelperAfter)
+    assert.equal(verifyAppSchemaUnchanged(fixture.previous, fixture.candidate, 'folio').app, 'folio')
+
+    await writeShared(fixture.candidate, 'packages/trada-core-db/src/sequences.ts', seqAfter)
+    assert.throws(() => verifyAppSchemaUnchanged(fixture.previous, fixture.candidate, 'folio'), /fingerprint changed/)
+
+    await writeShared(fixture.candidate, 'packages/trada-core-db/src/sequences.ts', seqBefore)
+    await writeShared(fixture.candidate, 'trada/foundation/backend-kit/src/capabilityPermissions.ts', capDdlAfter)
+    assert.throws(() => verifyAppSchemaUnchanged(fixture.previous, fixture.candidate, 'folio'), /fingerprint changed/)
+  } finally {
+    await rm(fixture.root, { recursive: true, force: true })
+  }
+})

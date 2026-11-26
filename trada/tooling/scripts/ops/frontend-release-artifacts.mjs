@@ -1,6 +1,6 @@
 import { verifyCandidateFiles } from './verify-candidate-source.mjs'
 import { createHash } from 'node:crypto'
-import { readFileSync, writeFileSync, renameSync, readdirSync, lstatSync, realpathSync, existsSync, openSync, fsyncSync, closeSync, unlinkSync, mkdirSync } from 'node:fs'
+import { constants, copyFileSync, readFileSync, writeFileSync, renameSync, readdirSync, lstatSync, realpathSync, existsSync, openSync, fsyncSync, closeSync, unlinkSync, mkdirSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { execFileSync } from 'node:child_process'
@@ -65,6 +65,221 @@ export function relocatedMigrationPaths(candidateRoot, baselineRoots, baseline, 
 export const frontendApps = ['passauth', 'formdesk', 'stoka', 'seal', 'expenses', 'richer', 'calculator', 'folio', 'buttercheck', 'label']
 const backendApps = ['formdesk', 'stoka', 'seal', 'expenses', 'richer', 'calculator', 'folio', 'buttercheck', 'label']
 const isFrontendApp = (app) => frontendApps.includes(app)
+const HASHED_ASSET_BASENAME = /^.+-[A-Za-z0-9_-]{8,}(?:-date-picker)?\.(?:[cm]?js|css|woff2?|ttf|otf|svg|png|jpe?g|webp|gif|ico|wasm|map)$/i
+const NON_PUBLIC_STATIC_NAME = /^\.env(?:\.|$)|\.(?:sqlite|pem|key)$|\.test\.[cm]?[jt]sx?$/i
+
+export function isCarryableHashedAsset(relativePath) {
+  if (typeof relativePath !== 'string' || !relativePath.startsWith('assets/')) return false
+  if (!/^[A-Za-z0-9_./@+-]+$/.test(relativePath)) return false
+  const segments = relativePath.split('/')
+  if (segments.some((segment) => !segment || segment === '.' || segment === '..' || segment.startsWith('.'))) return false
+  const basename = segments.at(-1)
+  if (NON_PUBLIC_STATIC_NAME.test(basename)) return false
+  return HASHED_ASSET_BASENAME.test(basename)
+}
+
+function validateRetainedAssetsList(list, artifacts = null) {
+  if (!Array.isArray(list)) throw new Error('Invalid retained frontend assets')
+  const seen = new Set()
+  for (const item of list) {
+    if (!isCarryableHashedAsset(item) || seen.has(item)) throw new Error(`Invalid retained frontend asset: ${String(item)}`)
+    if (artifacts && !Object.hasOwn(artifacts, item)) throw new Error(`Retained frontend asset missing from live inventory: ${item}`)
+    seen.add(item)
+  }
+  const sorted = [...seen].sort()
+  if (JSON.stringify(sorted) !== JSON.stringify(list)) throw new Error('Retained frontend assets must be sorted')
+  return sorted
+}
+
+export function inventoriesEqual(left, right) {
+  if (!left || !right || typeof left !== 'object' || typeof right !== 'object' || Array.isArray(left) || Array.isArray(right)) return false
+  const leftKeys = Object.keys(left)
+  const rightKeys = Object.keys(right)
+  if (leftKeys.length !== rightKeys.length) return false
+  for (const key of leftKeys) {
+    if (!Object.hasOwn(right, key) || left[key] !== right[key]) return false
+  }
+  return true
+}
+
+function validateDigestMap(map, label) {
+  if (!map || typeof map !== 'object' || Array.isArray(map)) throw new Error(`Invalid ${label}`)
+  const validated = Object.create(null)
+  for (const [relative, digest] of Object.entries(map)) {
+    if (typeof relative !== 'string' || !/^[A-Za-z0-9_./@+-]+$/.test(relative) || typeof digest !== 'string' || !/^[0-9a-f]{64}$/.test(digest)) {
+      throw new Error(`Invalid ${label} entry: ${String(relative)}`)
+    }
+    validated[relative] = digest
+  }
+  return validated
+}
+
+function frontendDistRoot(runtimeRoot, app) {
+  const workspace = app === 'passauth' ? 'platform' : app
+  return path.join(runtimeRoot, 'frontend', 'apps', workspace, 'dist')
+}
+
+function resolvePreviousStaticBaseline(app, stateFile, runtimeRoot) {
+  if (!isFrontendApp(app)) throw new Error('Unknown frontend app')
+  let runtimeCommit = null
+  let runtimeRelease = null
+  if (runtimeRoot) {
+    if (!path.isAbsolute(runtimeRoot) || path.normalize(runtimeRoot) !== runtimeRoot || runtimeRoot === '/'
+      || lstatSync(runtimeRoot).isSymbolicLink() || !lstatSync(runtimeRoot).isDirectory() || realpathSync(runtimeRoot) !== runtimeRoot) {
+      throw new Error('Runtime release root must be a real non-symlink directory')
+    }
+    const releaseFile = path.join(runtimeRoot, '.trada-release.json')
+    if (existsSync(releaseFile)) {
+      const identity = readJson(releaseFile)
+      runtimeCommit = identity.source?.commit ?? null
+      runtimeRelease = path.basename(runtimeRoot)
+    }
+  }
+  if (stateFile && existsSync(stateFile)) {
+    const state = readJson(stateFile)
+    if (![1, 2].includes(state.schemaVersion)) throw new Error('Unsupported frontend source state')
+    const anchored = !runtimeCommit || (state.runtimeCommit === runtimeCommit && state.runtimeRelease === runtimeRelease)
+    if (anchored && state.frontends && Object.hasOwn(state.frontends, app)) {
+      const entry = state.frontends[app]
+      const expectedLive = validateDigestMap(entry.artifacts, 'frontend state artifacts')
+      const previousRetained = new Set(validateRetainedAssetsList(entry.retainedAssets ?? [], expectedLive))
+      const ownedAssets = Object.create(null)
+      for (const [relative, digest] of Object.entries(expectedLive)) {
+        if (isCarryableHashedAsset(relative) && !previousRetained.has(relative)) ownedAssets[relative] = digest
+      }
+      return { expectedLive, ownedAssets }
+    }
+  }
+  if (!runtimeRoot) throw new Error(`Previous static baseline is unavailable for ${app}`)
+  const distRoot = frontendDistRoot(runtimeRoot, app)
+  if (!existsSync(distRoot)) throw new Error(`Previous immutable static dist baseline is unavailable for ${app}`)
+  const distInventory = artifactInventory(distRoot)
+  const expectedLive = Object.assign(Object.create(null), distInventory)
+  const fullRetainedFile = path.join(runtimeRoot, '.trada-static-retained.json')
+  if (existsSync(fullRetainedFile)) {
+    const retained = readJson(fullRetainedFile)
+    if (retained.schemaVersion !== 1 || !retained.apps || typeof retained.apps !== 'object' || Array.isArray(retained.apps)) {
+      throw new Error('Invalid full release retained static manifest')
+    }
+    const entry = retained.apps[app]
+    if (entry) {
+      const retainedHashes = validateDigestMap(entry, 'full release retained app entry')
+      for (const relative of validateRetainedAssetsList(Object.keys(retainedHashes).sort())) {
+        if (Object.hasOwn(expectedLive, relative)) throw new Error(`Retained asset overlaps baseline build: ${relative}`)
+        expectedLive[relative] = retainedHashes[relative]
+      }
+    }
+  }
+  const ownedAssets = Object.create(null)
+  for (const [relative, digest] of Object.entries(distInventory)) {
+    if (isCarryableHashedAsset(relative)) ownedAssets[relative] = digest
+  }
+  return { expectedLive, ownedAssets }
+}
+
+export function carryPreviousHashedAssets(previousLive, stageDir, app, { stateFile = null, runtimeRoot = null } = {}) {
+  if (!isFrontendApp(app)) throw new Error('Unknown frontend app')
+  for (const [label, directory] of [['Previous static root', previousLive], ['Stage static root', stageDir]]) {
+    if (!path.isAbsolute(directory) || path.normalize(directory) !== directory || directory === '/'
+      || lstatSync(directory).isSymbolicLink() || !lstatSync(directory).isDirectory() || realpathSync(directory) !== directory) {
+      throw new Error(`${label} must be a real non-symlink directory`)
+    }
+  }
+  const { expectedLive, ownedAssets } = resolvePreviousStaticBaseline(app, stateFile, runtimeRoot)
+  const actualLive = artifactInventory(previousLive)
+  if (!inventoriesEqual(actualLive, expectedLive)) {
+    throw new Error(`Previous static root drifted from baseline release: ${app}`)
+  }
+  const retainedAssets = []
+  const retainedHashes = Object.create(null)
+  for (const relative of Object.keys(ownedAssets).sort()) {
+    const expectedDigest = ownedAssets[relative]
+    const target = path.join(stageDir, relative)
+    if (existsSync(target)) continue
+    const source = path.join(previousLive, relative)
+    const stat = lstatSync(source)
+    if (!stat.isFile() || stat.isSymbolicLink()) throw new Error(`Unsupported artifact: ${relative}`)
+    if (sha256(readFileSync(source)) !== expectedDigest) throw new Error(`Previous static asset digest drift: ${relative}`)
+    mkdirSync(path.dirname(target), { recursive: true, mode: 0o755 })
+    copyFileSync(source, target, constants.COPYFILE_EXCL)
+    if (sha256(readFileSync(target)) !== expectedDigest) throw new Error(`Copied static asset digest mismatch: ${relative}`)
+    retainedAssets.push(relative)
+    retainedHashes[relative] = expectedDigest
+  }
+  return {
+    schemaVersion: 1,
+    app,
+    retainedAssets,
+    retainedHashes: Object.fromEntries(retainedAssets.map((file) => [file, retainedHashes[file]])),
+  }
+}
+
+export function recordFullRetained(outputFile, rollbackRoot) {
+  const apps = Object.create(null)
+  if (existsSync(rollbackRoot)) {
+    for (const name of readdirSync(rollbackRoot).sort()) {
+      const match = /^full-retained-([a-z]+)\.json$/.exec(name)
+      if (!match || !isFrontendApp(match[1])) continue
+      const raw = readFileSync(path.join(rollbackRoot, name), 'utf8').trim()
+      if (!raw) continue
+      const parsed = JSON.parse(raw)
+      if (parsed.schemaVersion !== 1 || parsed.app !== match[1]) throw new Error(`Invalid full retained manifest: ${name}`)
+      const files = validateRetainedAssetsList(parsed.retainedAssets ?? [])
+      if (!files.length) continue
+      const hashes = Object.create(null)
+      for (const file of files) {
+        const digest = parsed.retainedHashes?.[file]
+        if (typeof digest !== 'string' || !/^[0-9a-f]{64}$/.test(digest)) throw new Error(`Invalid full retained hash: ${file}`)
+        hashes[file] = digest
+      }
+      apps[match[1]] = hashes
+    }
+  }
+  atomicJson(outputFile, { schemaVersion: 1, apps })
+}
+
+export function verifyFullStaticWithRetained(sourceDist, liveDir, app, retainedManifestFile) {
+  if (!isFrontendApp(app)) throw new Error('Unknown frontend app')
+  const sourceFiles = artifactInventory(sourceDist)
+  const liveFiles = artifactInventory(liveDir)
+  const retainedManifest = readJson(retainedManifestFile)
+  if (retainedManifest.schemaVersion !== 1 || !retainedManifest.apps || typeof retainedManifest.apps !== 'object' || Array.isArray(retainedManifest.apps)) {
+    throw new Error('Invalid full release retained static manifest')
+  }
+  const retainedHashes = retainedManifest.apps[app] ?? {}
+  if (typeof retainedHashes !== 'object' || Array.isArray(retainedHashes)) throw new Error('Invalid full release retained app entry')
+  const retainedKeys = validateRetainedAssetsList(Object.keys(retainedHashes).sort())
+  const expected = Object.create(null)
+  for (const [file, digest] of Object.entries(sourceFiles)) expected[file] = digest
+  for (const file of retainedKeys) {
+    const digest = retainedHashes[file]
+    if (typeof digest !== 'string' || !/^[0-9a-f]{64}$/.test(digest)) throw new Error(`Invalid retained asset hash: ${file}`)
+    if (Object.hasOwn(expected, file)) throw new Error(`Retained asset overlaps candidate build: ${file}`)
+    expected[file] = digest
+  }
+  if (!inventoriesEqual(liveFiles, expected)) {
+    throw new Error(`Full static bytes differ from candidate + retained assets: ${app}`)
+  }
+}
+
+function extractRetainedDir(values) {
+  if (values[0] === '--retained-dir') {
+    if (!values[1]) throw new Error('Missing --retained-dir value')
+    return { retainedDir: values[1], rest: values.slice(2) }
+  }
+  return { retainedDir: null, rest: values }
+}
+
+function readSurfaceRetainedAssets(retainedDir, app, artifacts) {
+  if (!retainedDir) return []
+  const file = path.join(retainedDir, `frontend-retained-${app}.json`)
+  if (!existsSync(file)) return []
+  const raw = readFileSync(file, 'utf8').trim()
+  if (!raw) return []
+  const parsed = JSON.parse(raw)
+  if (parsed.schemaVersion !== 1 || parsed.app !== app) throw new Error(`Invalid retained frontend record for ${app}`)
+  return validateRetainedAssetsList(parsed.retainedAssets ?? [], artifacts)
+}
 
 export function atomicJson(file, value) {
   const temporary = `${file}.tmp-${process.pid}`
@@ -101,7 +316,8 @@ export function readEffectiveSourceState(runtimeRoot, stateFile, ...rootPairs) {
           if (!roots[app] || entry.live !== roots[app]) throw new Error('Frontend static root drift')
           const identity = readJson(path.join(roots[app], 'release-metadata.json'))
           if (identity.source?.commit !== entry.commit || identity.source?.dirty !== false || identity.app?.key !== app) throw new Error('Frontend identity drift')
-          if (JSON.stringify(artifactInventory(roots[app])) !== JSON.stringify(entry.artifacts)) throw new Error('Frontend artifact drift')
+          if (!inventoriesEqual(artifactInventory(roots[app]), entry.artifacts)) throw new Error('Frontend artifact drift')
+          if (entry.retainedAssets !== undefined) validateRetainedAssetsList(entry.retainedAssets, entry.artifacts)
         }
         frontends = state.frontends
         overlay = state
@@ -276,7 +492,7 @@ export function inspectPending(deployRoot) {
   if (!/^[A-Za-z0-9._-]+$/.test(releaseId) || pending.rollbackRoot !== path.join(deployRoot, 'rollbacks', releaseId)
     || pending.state !== path.join(deployRoot, 'frontend-source.json')) throw new Error('Pending release paths do not match the deployment layout')
   function matches(directory, expected, backup = false) {
-    try { return JSON.stringify(artifactInventory(directory, { ignoreBackupMarker: backup })) === JSON.stringify(expected) } catch { return false }
+    try { return inventoriesEqual(artifactInventory(directory, { ignoreBackupMarker: backup }), expected) } catch { return false }
   }
   return {
     ...pending, releaseId,
@@ -321,8 +537,16 @@ function main(args) {
     if (`sha256:${sha256(readFileSync(values[1]))}` !== inventory.nginxHash) throw new Error('Live Nginx differs from the confirmed source baseline; reconcile configuration or use a full release')
   }
   else if (command === 'inventory') atomicJson(values[1], artifactInventory(values[0]))
+  else if (command === 'carry-assets') {
+    const [previousLive, stageDir, app, stateFile = '', runtimeRoot = ''] = values
+    console.log(JSON.stringify(carryPreviousHashedAssets(previousLive, stageDir, app, {
+      stateFile: stateFile || null,
+      runtimeRoot: runtimeRoot || null,
+    })))
+  } else if (command === 'record-full-retained') recordFullRetained(values[0], values[1])
+  else if (command === 'verify-full-static') verifyFullStaticWithRetained(values[0], values[1], values[2], values[3])
   else if (command === 'compare') {
-    if (JSON.stringify(artifactInventory(values[0])) !== JSON.stringify(readJson(values[1]))) throw new Error('Static backup/candidate checksum mismatch')
+    if (!inventoriesEqual(artifactInventory(values[0]), readJson(values[1]))) throw new Error('Static backup/candidate checksum mismatch')
   } else if (command === 'public') verifyPublic(...values)
   else if (command === 'public-identity') verifyPublicIdentity(...values)
   else if (command === 'pending') {
@@ -338,7 +562,8 @@ function main(args) {
     }
   }
   else if (command === 'state') {
-    const [file, candidateFile, runtimeCommit, runtimeRelease, ...entries] = values
+    const { retainedDir, rest } = extractRetainedDir(values)
+    const [file, candidateFile, runtimeCommit, runtimeRelease, ...entries] = rest
     const surfaces = parseSurfaces(entries)
     const inventory = validateInventory(readJson(candidateFile))
     let frontends = {}
@@ -348,7 +573,11 @@ function main(args) {
       const previous = readJson(file)
       if (previous.runtimeCommit === runtimeCommit && previous.runtimeRelease === runtimeRelease) { frontends = previous.frontends ?? {}; backends = previous.backends ?? {}; backendRollbacks = previous.backendRollbacks ?? {} }
     }
-    for (const { app, backup, live } of surfaces) frontends[app] = { commit: inventory.commit, backup, live, artifacts: artifactInventory(live) }
+    for (const { app, backup, live } of surfaces) {
+      const artifacts = artifactInventory(live)
+      const retainedAssets = readSurfaceRetainedAssets(retainedDir, app, artifacts)
+      frontends[app] = { commit: inventory.commit, backup, live, artifacts, ...(retainedAssets.length ? { retainedAssets } : {}) }
+    }
     const dependencySources=captureReleaseDependencySources(path.dirname(candidateFile),inventory,readJson(path.join(path.dirname(candidateFile),'trada/foundation/shared/src/app-manifest.json')))
     atomicJson(file, { dependencySources, schemaVersion: Object.keys(backends).length ? 2 : 1, runtimeCommit, runtimeRelease, inventory, frontends, ...(Object.keys(backends).length ? { backends, backendRollbacks } : {}), lastFrontendRelease: { apps: surfaces.map(({ app }) => app), commit: inventory.commit, surfaces } })
   } else if (command === 'backend-config') {
@@ -380,14 +609,19 @@ function main(args) {
     verifyBackendEntries(Object.fromEntries(apps.map((app) => [app, state.backends[app]])), deployRoot)
     console.log('Backend source and running artifacts verified')
   } else if (command === 'app-state') {
-    const [file, candidateFile, runtimeCommit, runtimeRelease, backendFile, planFile, ...entries] = values
+    const { retainedDir, rest } = extractRetainedDir(values)
+    const [file, candidateFile, runtimeCommit, runtimeRelease, backendFile, planFile, ...entries] = rest
     const inventory = validateInventory(readJson(candidateFile))
     const previous = existsSync(file) ? readJson(file) : {}
     const sameAnchor = previous.runtimeCommit === runtimeCommit && previous.runtimeRelease === runtimeRelease
     const frontends = sameAnchor ? previous.frontends ?? {} : {}
     const backends = { ...(sameAnchor ? previous.backends ?? {} : {}), ...readJson(backendFile).backends }
     const surfaces = entries.length ? parseSurfaces(entries) : []
-    for (const { app, backup, live } of surfaces) frontends[app] = { commit: inventory.commit, backup, live, artifacts: artifactInventory(live) }
+    for (const { app, backup, live } of surfaces) {
+      const artifacts = artifactInventory(live)
+      const retainedAssets = readSurfaceRetainedAssets(retainedDir, app, artifacts)
+      frontends[app] = { commit: inventory.commit, backup, live, artifacts, ...(retainedAssets.length ? { retainedAssets } : {}) }
+    }
     const plan = readJson(planFile)
     const backendRollbacks = sameAnchor ? previous.backendRollbacks ?? {} : {}
     for (const app of plan.backendApps) backendRollbacks[app] = { root: plan.expectedBackends[app].root, rollbackRoot: path.dirname(planFile) }
@@ -496,7 +730,7 @@ export function inspectAppPending(deployRoot) {
     const { app, live, backup } = surface
     if (!isFrontendApp(app) || !path.isAbsolute(live) || live === '/' || path.normalize(live) !== live
       || backup !== path.join(path.dirname(live), `.${app}.frontend-previous-${releaseId}`)) throw new Error('Unsafe App static recovery path')
-    const matches = (root, file) => { try { return JSON.stringify(artifactInventory(root, { ignoreBackupMarker: true })) === JSON.stringify(readJson(file)) } catch { return false } }
+    const matches = (root, file) => { try { return inventoriesEqual(artifactInventory(root, { ignoreBackupMarker: true }), readJson(file)) } catch { return false } }
     return { ...surface, liveMatchesPrevious: matches(live, path.join(pending.rollbackRoot, `frontend-previous-${app}.json`)), backupMatchesPrevious: matches(backup, path.join(pending.rollbackRoot, `frontend-previous-${app}.json`)), liveMatchesCandidate: matches(live, path.join(pending.rollbackRoot, `frontend-candidate-${app}.json`)) }
   })
   return { ...pending, committed: existsSync(path.join(pending.rollbackRoot, 'app-committed')), nginxSnapshot: path.join(pending.rollbackRoot, 'app-nginx.conf'), maintenanceSnapshot: path.join(pending.rollbackRoot, 'app-maintenance.conf'), backends, surfaces, previousSourceStatePresent: existsSync(path.join(pending.rollbackRoot, 'app-source.previous.json')) }

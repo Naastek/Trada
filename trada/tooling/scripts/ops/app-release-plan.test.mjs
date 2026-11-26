@@ -66,3 +66,138 @@ test('workspace compiler and bundler configuration use the scoped build executor
  assert.equal(plan('backend/apps/seal/tsconfig.json').mode,'app')
  assert.equal(plan('trada/tooling/config-presets/vite.mjs').mode,'full')
 })
+
+test('expanded shared frontend and contract modules route to scoped frontend or noop releases, including paired generated dist files', () => {
+  for (const file of [
+    'trada/foundation/shared/src/browserTransport.ts',
+    'trada/foundation/shared/src/browserPreview.ts',
+    'trada/foundation/shared/src/releaseVersions.ts',
+  ]) {
+    const result = plan(file)
+    assert.equal(result.mode, 'frontend', file)
+    assert.equal(result.apps.length, manifest.apps.filter((app) => app.runtimeEnabled).length, file)
+    assert.ok(result.reasons.includes('shared-frontend-module-source'), file)
+  }
+
+  // Paired tracked dist/*.js and dist/*.d.ts companions change alongside their scoped src/*.ts.
+  const pairedBrowserTransport = plan(
+    'trada/foundation/shared/src/browserTransport.ts',
+    'trada/foundation/shared/dist/browserTransport.js',
+    'trada/foundation/shared/dist/browserTransport.d.ts',
+  )
+  assert.equal(pairedBrowserTransport.mode, 'frontend')
+  assert.equal(pairedBrowserTransport.apps.length, manifest.apps.filter((app) => app.runtimeEnabled).length)
+
+  const pairedNavState = plan(
+    'trada/foundation/shared/src/navigationState.ts',
+    'trada/foundation/shared/dist/navigationState.js',
+    'trada/foundation/shared/dist/navigationState.d.ts',
+  )
+  assert.equal(pairedNavState.mode, 'frontend')
+  assert.deepEqual(pairedNavState.apps, ['passauth', 'stoka', 'seal', 'expenses'])
+
+  // Unexplained dist-only edits (without the corresponding scoped src/*.ts) stay gated as full.
+  for (const distOnly of [
+    'trada/foundation/shared/dist/browserTransport.js',
+    'trada/foundation/shared/dist/navigationState.d.ts',
+    'trada/foundation/shared/dist/moduleAccess.js',
+  ]) {
+    const result = plan(distOnly)
+    assert.equal(result.mode, 'full', distOnly)
+    assert.ok(result.reasons.includes('shared-runtime-changed'), distOnly)
+  }
+
+  // Type-only contract files have no runtime consumers: solo edits are noop, and pairing with
+  // a frontend edit never triggers an unnecessary backend stop/backup/restart.
+  for (const file of [
+    'trada/foundation/contracts/src/platform.ts',
+    'trada/foundation/contracts/src/passauth.ts',
+    'trada/foundation/contracts/src/formdesk.ts',
+    'trada/foundation/contracts/src/stoka.ts',
+  ]) {
+    const result = plan(file)
+    assert.equal(result.mode, 'noop', file)
+    assert.deepEqual(result.apps, [], file)
+    assert.ok(result.reasons.includes('shared-contract-source'), file)
+  }
+
+  const stokaFrontendWithContract = plan('trada/foundation/contracts/src/stoka.ts', 'frontend/apps/stoka/src/App.tsx')
+  assert.equal(stokaFrontendWithContract.mode, 'frontend')
+  assert.deepEqual(stokaFrontendWithContract.apps, ['stoka'])
+
+  const formdeskBackendWithContract = plan('trada/foundation/contracts/src/formdesk.ts', 'backend/apps/formdesk/server/routes.ts')
+  assert.equal(formdeskBackendWithContract.mode, 'app')
+  assert.deepEqual(formdeskBackendWithContract.frontendApps, [])
+  assert.deepEqual(formdeskBackendWithContract.backendApps, ['formdesk'])
+})
+
+test('expanded business backend shared libraries route to scoped app releases without PassAuth', () => {
+  for (const file of ['packages/trada-core-db/src/folioFields.ts', 'packages/trada-core-db/src/contracts.ts']) {
+    const coreDb = plan(file)
+    assert.equal(coreDb.mode, 'app', file)
+    assert.deepEqual(coreDb.frontendApps, [], file)
+    assert.deepEqual(coreDb.backendApps, ['formdesk', 'stoka', 'seal', 'richer', 'folio'], file)
+  }
+
+  const capPerms = plan('trada/foundation/backend-kit/src/capabilityPermissions.ts')
+  assert.equal(capPerms.mode, 'app')
+  assert.deepEqual(capPerms.frontendApps, [])
+  assert.deepEqual(capPerms.backendApps, ['expenses', 'calculator', 'folio', 'buttercheck', 'label'])
+
+  const httpError = plan('trada/foundation/backend-kit/src/httpError.ts')
+  assert.equal(httpError.mode, 'app')
+  assert.deepEqual(httpError.frontendApps, [])
+  assert.deepEqual(httpError.backendApps, ['formdesk', 'seal', 'expenses', 'richer', 'calculator', 'folio', 'buttercheck', 'label'])
+
+  const passauthReq = plan('trada/foundation/backend-kit/src/passauthRequest.ts')
+  assert.equal(passauthReq.mode, 'app')
+  assert.deepEqual(passauthReq.frontendApps, [])
+  assert.deepEqual(passauthReq.backendApps, ['formdesk', 'stoka', 'seal', 'expenses', 'richer', 'calculator', 'folio', 'buttercheck', 'label'])
+
+  const feishuClient = plan('packages/feishu-identity/src/client.ts')
+  assert.equal(feishuClient.mode, 'app')
+  assert.deepEqual(feishuClient.frontendApps, [])
+  assert.deepEqual(feishuClient.backendApps, ['seal', 'expenses'])
+})
+
+test('PassAuth-consumed shared modules, feishu-ingress, and all Core DB migration implementations/scripts remain full releases', () => {
+  for (const file of [
+    'trada/foundation/shared/src/app-manifest.json',
+    'trada/foundation/shared/src/appManifest.ts',
+    'trada/foundation/shared/src/moduleAccess.ts',
+    'trada/foundation/shared/src/httpNavigation.ts',
+    'trada/foundation/shared/src/passwordPolicy.ts',
+    'trada/foundation/shared/src/readOnlyPreview.ts',
+    'trada/foundation/shared/src/runtimeTopology.ts',
+    'trada/foundation/contracts/src/appManifest.generated.ts',
+    'trada/foundation/contracts/src/index.ts',
+    'trada/foundation/backend-kit/src/internalToken.ts',
+    'trada/foundation/backend-kit/src/sqlite.ts',
+    'packages/feishu-identity/src/store.ts',
+    'packages/feishu-identity/src/types.ts',
+    'packages/feishu-identity/src/migration.ts',
+    'backend/integrations/feishu-ingress/src/router.ts',
+  ]) {
+    const result = plan(file)
+    assert.equal(result.mode, 'full', file)
+    assert.equal(result.requiresConfirmation, undefined, file)
+  }
+
+  for (const migrationFile of [
+    'packages/trada-core-db/src/schema.ts',
+    'packages/trada-core-db/src/migration.ts',
+    'packages/trada-core-db/src/sequences.ts',
+    'packages/trada-core-db/src/richerContractSimplification.ts',
+    'packages/trada-core-db/src/formdeskConsolidation.ts',
+    'packages/trada-core-db/src/signingAssets.ts',
+    'packages/trada-core-db/scripts/migrate-core-db.mjs',
+    'packages/trada-core-db/scripts/migrate-richer-1to1.mjs',
+    'packages/trada-core-db/scripts/migrate-signing-assets.mjs',
+    'packages/trada-core-db/scripts/consolidate-formdesk-to-folio.mjs',
+  ]) {
+    const result = plan(migrationFile)
+    assert.equal(result.mode, 'full', migrationFile)
+    assert.equal(result.requiresConfirmation, true, migrationFile)
+    assert.ok(result.reasons.includes('migration-review-required'), migrationFile)
+  }
+})

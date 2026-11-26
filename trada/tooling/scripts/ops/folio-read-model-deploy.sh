@@ -143,15 +143,26 @@ folio_read_model_verify_failed_topology() {
     "$seal_web_root" "$expenses_web_root" "$richer_web_root" "$calculator_web_root"
     "$folio_web_root" "$buttercheck_web_root" "$label_web_root"
   )
+  local -a apps=(
+    passauth selector formdesk stoka seal expenses richer calculator folio buttercheck label
+  )
   for index in "${!sources[@]}"; do
     local source="$folio_read_model_failed_release/${sources[$index]}"
     local live="${lives[$index]}"
+    local app="${apps[$index]}"
     [[ -d "$source" && ! -L "$source" && -d "$live" && ! -L "$live" ]] || return 1
     [[ -z "$(sudo find "$source" "$live" -type l -print -quit)" ]] || return 1
-    sudo diff -qr -- "$source" "$live" >/dev/null || {
-      echo "Recovery static bytes differ from the failed candidate: ${sources[$index]}" >&2
-      return 1
-    }
+    if [[ "$app" != selector && -f "$folio_read_model_failed_release/.trada-static-retained.json" ]]; then
+      sudo node "$release_root/trada/tooling/scripts/ops/frontend-release-artifacts.mjs" verify-full-static "$source" "$live" "$app" "$folio_read_model_failed_release/.trada-static-retained.json" >/dev/null || {
+        echo "Recovery static bytes differ from the failed candidate: ${sources[$index]}" >&2
+        return 1
+      }
+    else
+      sudo diff -qr -- "$source" "$live" >/dev/null || {
+        echo "Recovery static bytes differ from the failed candidate: ${sources[$index]}" >&2
+        return 1
+      }
+    fi
   done
   local failed_rollback="$deploy_root/rollbacks/$(basename "$folio_read_model_failed_release")"
   for app in stoka richer; do

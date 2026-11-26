@@ -690,6 +690,9 @@ stage_web_root() {
   sudo rm -rf -- "$stage" "$old"
   sudo install -d -- "$stage"
   sudo rsync -a --delete "$source/" "$stage/"
+  if [[ "$variable_prefix" != selector ]] && sudo test -d "$live" && { [[ -f "$deploy_root/frontend-source.json" ]] || [[ -d "$previous_active_release/${source#"$release_root"/}" ]]; }; then
+    sudo node "$release_root/trada/tooling/scripts/ops/frontend-release-artifacts.mjs" carry-assets "$live" "$stage" "$variable_prefix" "$deploy_root/frontend-source.json" "$previous_active_release" > "$rollback_root/full-retained-$variable_prefix.json"
+  fi
   sudo node "$release_root/trada/tooling/scripts/ops/public-static-files.mjs" prepare "$stage"
   sudo -u www-data node --input-type=module - "$stage" < <(cat "$release_root/trada/tooling/scripts/ops/public-static-files.mjs"; printf '\nverifyPublicStatic(process.argv[2]);\n')
   if sudo test -e "$live"; then live_present=1; fi
@@ -1784,6 +1787,7 @@ stage_web_root "$release_root/frontend/apps/calculator/dist" "$calculator_web_ro
 stage_web_root "$release_root/frontend/apps/folio/dist" "$folio_web_root" folio
 stage_web_root "$release_root/frontend/apps/buttercheck/dist" "$buttercheck_web_root" buttercheck
 stage_web_root "$release_root/frontend/apps/label/dist" "$label_web_root" label
+node "$release_root/trada/tooling/scripts/ops/frontend-release-artifacts.mjs" record-full-retained "$release_root/.trada-static-retained.json" "$rollback_root"
 
 sudo node "$release_root/trada/tooling/scripts/ops/prepare-capability-env.mjs" "$passauth_env_file" "$capability_env_file"
 capability_env_file_unit="$(systemd_escape "$capability_env_file")"

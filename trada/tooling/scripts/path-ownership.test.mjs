@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
@@ -9,9 +11,13 @@ import { fileURLToPath } from 'node:url'
 import {
   APP_OWNED_PACKAGES,
   FRONTEND_PRODUCT_INTEGRATIONS,
+  SCOPED_SHARED_MODULES,
   isSharedMigrationOrSchemaPath,
 } from './path-ownership.mjs'
 import { planAppRelease } from './ops/app-release-plan.mjs'
+
+const require = createRequire(import.meta.url)
+const ts = require('typescript')
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
 
@@ -108,11 +114,86 @@ test('app-release-plan.mjs maps folioCatalog, passAuthSession.ts and trada-core-
   assert.equal(passAuthSessionResult.apps.length, manifest.apps.length)
   assert.ok(!passAuthSessionResult.reasons.includes('unknown-path-changed'))
 
-  assert.ok(isSharedMigrationOrSchemaPath('packages/trada-core-db/src/schema.ts'))
-  assert.ok(isSharedMigrationOrSchemaPath('packages/trada-core-db/src/migration.ts'))
+  for (const migrationPath of [
+    'packages/trada-core-db/src/schema.ts',
+    'packages/trada-core-db/src/migration.ts',
+    'packages/trada-core-db/src/sequences.ts',
+    'packages/trada-core-db/src/richerContractSimplification.ts',
+    'packages/trada-core-db/src/formdeskConsolidation.ts',
+    'packages/trada-core-db/src/signingAssets.ts',
+    'packages/trada-core-db/scripts/migrate-core-db.mjs',
+    'packages/trada-core-db/scripts/migrate-richer-1to1.mjs',
+    'packages/trada-core-db/scripts/migrate-signing-assets.mjs',
+    'packages/trada-core-db/scripts/consolidate-formdesk-to-folio.mjs',
+  ]) {
+    assert.ok(isSharedMigrationOrSchemaPath(migrationPath), `expected migration path: ${migrationPath}`)
+  }
   const coreDbMigrationResult = planAppRelease(base, makeCandidate('packages/trada-core-db/src/schema.ts'), manifest)
   assert.equal(coreDbMigrationResult.mode, 'full')
   assert.equal(coreDbMigrationResult.requiresConfirmation, true)
   assert.ok(coreDbMigrationResult.reasons.includes('migration-review-required'))
   assert.deepEqual([...coreDbMigrationResult.apps].sort(), ['folio', 'formdesk', 'richer', 'seal', 'stoka'])
+})
+
+test('SCOPED_SHARED_MODULES stays aligned with real runtime imports and never includes PassAuth backend runtime consumers', async () => {
+  const manifest = JSON.parse(await readFile(path.join(repoRoot, 'trada/foundation/shared/src/app-manifest.json'), 'utf8'))
+  const frontendKeyByWorkspace = new Map(manifest.apps.filter((app) => app.runtimeEnabled).map((app) => [app.frontend.workspace, app.key]))
+  const backendKeyByWorkspace = new Map(manifest.apps.filter((app) => app.runtimeEnabled).map((app) => [app.backend.workspace, app.key]))
+  const allFrontendKeys = new Set(frontendKeyByWorkspace.values())
+
+  const walkSource = (dir, out = []) => {
+    const absolute = path.join(repoRoot, dir)
+    if (!existsSync(absolute)) return out
+    for (const entry of readdirSync(absolute, { withFileTypes: true })) {
+      if (['node_modules', 'dist', 'dist-server', 'test', 'tests', '__tests__'].includes(entry.name)) continue
+      const rel = `${dir}/${entry.name}`
+      if (entry.isDirectory()) walkSource(rel, out)
+      else if (/\.[cm]?[jt]sx?$/.test(entry.name) && !/\.(?:test|spec)\.[cm]?[jt]sx?$/.test(entry.name)) out.push(rel)
+    }
+    return out
+  }
+
+  const runtimeImportsBySpecifier = new Map()
+  for (const rel of [...walkSource('frontend/apps'), ...walkSource('backend/apps')]) {
+    const sf = ts.createSourceFile(rel, readFileSync(path.join(repoRoot, rel), 'utf8'), ts.ScriptTarget.Latest, true)
+    const workspace = rel.split('/').slice(0, 3).join('/')
+    const layer = rel.startsWith('frontend/apps/') ? 'frontend' : 'backend'
+    const appKey = layer === 'frontend' ? frontendKeyByWorkspace.get(workspace) : backendKeyByWorkspace.get(workspace)
+    if (!appKey) continue
+    for (const statement of sf.statements) {
+      if (!((ts.isImportDeclaration(statement) || ts.isExportDeclaration(statement)) && statement.moduleSpecifier && ts.isStringLiteral(statement.moduleSpecifier))) continue
+      const specifier = statement.moduleSpecifier.text
+      if (!specifier.startsWith('@trada/')) continue
+      let isTypeOnly = false
+      if (ts.isImportDeclaration(statement)) {
+        const clause = statement.importClause
+        if (clause?.isTypeOnly) isTypeOnly = true
+        else if (clause && !clause.name && clause.namedBindings && ts.isNamedImports(clause.namedBindings) && clause.namedBindings.elements.length > 0 && clause.namedBindings.elements.every((el) => el.isTypeOnly)) isTypeOnly = true
+      } else if (ts.isExportDeclaration(statement) && statement.isTypeOnly) {
+        isTypeOnly = true
+      }
+      if (isTypeOnly) continue
+      if (!runtimeImportsBySpecifier.has(specifier)) runtimeImportsBySpecifier.set(specifier, { frontend: new Set(), backend: new Set() })
+      runtimeImportsBySpecifier.get(specifier)[layer].add(appKey)
+    }
+  }
+
+  for (const entry of SCOPED_SHARED_MODULES) {
+    assert.ok(existsSync(path.join(repoRoot, entry.path)), `missing scoped shared module: ${entry.path}`)
+    assert.ok(!entry.backendApps.includes('passauth'), `PassAuth backend must not be in SCOPED_SHARED_MODULES: ${entry.path}`)
+    const actual = runtimeImportsBySpecifier.get(entry.exportSubpath) ?? { frontend: new Set(), backend: new Set() }
+    assert.ok(!actual.backend.has('passauth'), `PassAuth backend runtime-imports ${entry.exportSubpath}; remove ${entry.path} from SCOPED_SHARED_MODULES`)
+    const declaredFrontends = entry.scope === 'all-frontends' ? allFrontendKeys : new Set(entry.frontendApps)
+    const declaredBackends = new Set(entry.backendApps)
+    assert.deepEqual(
+      [...declaredFrontends].sort(),
+      [...actual.frontend].sort(),
+      `${entry.path} frontendApps must match actual runtime consumers without missing or surplus assignments`,
+    )
+    assert.deepEqual(
+      [...declaredBackends].sort(),
+      [...actual.backend].sort(),
+      `${entry.path} backendApps must match actual runtime consumers without missing or surplus assignments`,
+    )
+  }
 })

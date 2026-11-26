@@ -5,6 +5,7 @@ import { createRequire } from 'node:module'
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { sharedBackendSchemaRootsForApp } from '../path-ownership.mjs'
 
 const APP_WORKSPACES = Object.freeze({
   formdesk: 'backend/apps/formdesk',
@@ -542,12 +543,20 @@ function sourceModel(ts, serverRoot, changedModules = new Set(), extraRoots = []
   }
 
   const dependencies = new Map()
+  const isExtraRootFile = (filename) => extraRoots.some((root) => filename === root || filename.startsWith(`${root}${path.sep}`))
   for (const definition of definitions.values()) {
     const refs = new Set()
     if (definition.kind === 'import') { dependencies.set(definition.key, refs); continue }
     if (definition.kind === 'export') {
-      const target = resolveRelativeModule(definition.sourceFile.fileName, definition.node.moduleSpecifier.text, knownFiles)
-      for (const other of definitions.values()) if (other.sourceFile.fileName === target) refs.add(other.key)
+      // Package barrel `export * from './module.js'` inside shared extraRoots
+      // re-exports bindings without executing pure helper functions; any
+      // module-level initialization, class, constructor, or DDL in the target
+      // module is already independently protected.
+      const isSharedBarrel = isExtraRootFile(definition.sourceFile.fileName) && !definition.node.exportClause
+      if (!isSharedBarrel) {
+        const target = resolveRelativeModule(definition.sourceFile.fileName, definition.node.moduleSpecifier.text, knownFiles)
+        for (const other of definitions.values()) if (other.sourceFile.fileName === target) refs.add(other.key)
+      }
     }
     if (definition.kind === 'constructor') {
       const sameClass = classMembers.get(definition.sourceFile.fileName)?.get(definition.className)
@@ -661,7 +670,7 @@ export function verifyAppSchemaUnchanged(previousRoot, candidateRoot, app) {
   const previousServer = path.join(previous, workspace, 'server')
   const candidateServer = path.join(candidate, workspace, 'server')
   if (!existsSync(previousServer) || !existsSync(candidateServer)) fail(`backend source is missing for ${app}`)
-  const packages={formdesk:['packages/formdesk-domain/src'],expenses:['packages/document-text/src'],buttercheck:['packages/document-text/src']}[app]??[]
+  const packages = sharedBackendSchemaRootsForApp(app)
   const previousExtras=packages.map(relative=>path.join(previous,relative))
   const candidateExtras=packages.map(relative=>path.join(candidate,relative))
   const names=(server,extras)=>[server,...extras].flatMap(root=>existsSync(root)?runtimeTypeScriptFiles(root):[]).map(file=>path.relative(server,file))

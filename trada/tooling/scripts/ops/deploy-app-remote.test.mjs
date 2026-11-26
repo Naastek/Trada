@@ -201,6 +201,7 @@ async function createFixture({ backendApps = ['expenses'], frontendApps = [] } =
   await symlink(previous, path.join(deployRoot, 'current'))
   for (const app of apps) {
     await writeStatic(www[app], app, commit, `${app} baseline`)
+    await writeStatic(path.join(previous, 'frontend', 'apps', app, 'dist'), app, commit, `${app} baseline`)
     await mkdir(path.join(previous, 'backend', 'apps', app, 'dist-server', 'server'), { recursive: true })
     await writeFile(path.join(previous, 'backend', 'apps', app, 'dist-server', 'server', 'index.js'), `baseline ${app}\n`)
     const config = systemdConfig(unitDir, envFile, root, app)
@@ -522,4 +523,22 @@ test('explicit full release bypasses app mutation even when its source plan is a
     assert.equal(await contentsOrEmpty(f.serviceEvents), '')
     assert.equal(await unitRoot(f, 'expenses'), f.previous)
   } finally { await rm(f.root, { recursive: true, force: true }) }
+})
+
+test('App release with frontend carries previous hashed assets into live and records retainedAssets in overlay state', async () => {
+  const fixture = await createFixture({ frontendApps: ['expenses'] })
+  try {
+    for (const dir of [fixture.www.expenses, path.join(fixture.previous, 'frontend', 'apps', 'expenses', 'dist')]) {
+      await mkdir(path.join(dir, 'assets'), { recursive: true })
+      await writeFile(path.join(dir, 'assets', 'chunk-aaaa1111.js'), 'old expenses chunk\n')
+      await writeFile(path.join(dir, 'assets', 'favicon.svg'), '<svg>old</svg>\n')
+    }
+    const result = run(fixture)
+    assert.equal(result.status, 0, result.stderr)
+    assert.equal(await readFile(path.join(fixture.www.expenses, 'assets', 'chunk-aaaa1111.js'), 'utf8'), 'old expenses chunk\n')
+    await assert.rejects(readFile(path.join(fixture.www.expenses, 'assets', 'favicon.svg')), /ENOENT/)
+    const state = JSON.parse(await readFile(path.join(fixture.deployRoot, 'frontend-source.json'), 'utf8'))
+    assert.deepEqual(state.frontends.expenses.retainedAssets, ['assets/chunk-aaaa1111.js'])
+    assert.ok(state.frontends.expenses.artifacts['assets/chunk-aaaa1111.js'])
+  } finally { await rm(fixture.root, { recursive: true, force: true }) }
 })

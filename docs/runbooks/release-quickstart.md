@@ -49,10 +49,10 @@ npm run deploy:plan      # 本次改动的发布范围、缺什么、下一条�
 
 | 改动范围 | 模式 |
 |---|---|
-| 只改单个 App 的前端或后端工作区 | 自动计划；单 App 可用 `--app <app>` |
+| 只改单个 App 的前端或后端工作区、或无 PassAuth 后端消费的共享前端/契约/业务后端库（无表结构变动） | 自动计划 `frontend` / `app`；单 App 可用 `--app <app>`；静态切换自动保留上一版哈希 `assets/*` 分片供未刷新页面过渡并在下轮有界清理 |
 | 只改多个 App 工作区 | 自动 `app` 批次 |
 | 只改根 `package.json` 的开发者命令、`trada/tooling/` 本地工具、根 `scripts/` 或 `.github/workflows/` | 非运行路径，通常 `noop` |
-| 共享运行时、依赖、根构建配置、PassAuth 后端、未知路径、工具与业务混合 | `full`；无需签名或审查回执，验证仍只覆盖实际影响 |
+| PassAuth 后端及被其消费的共享运行时、根依赖、根构建配置、未知路径 | `full`；无需签名或审查回执，验证仍只覆盖实际影响 |
 | 迁移 / seed 或内联启动结构变化 | 说明影响并取得一次人工确认；使用 `--confirm-risky-change`，见[迁移确认](scoped-release.md#迁移与一次人工确认) |
 | 只改发布工具 | `--tools-only`（是否需要安装到服务器由发布人确认） |
 | Folio primary 升级与恢复 | 按[运行与恢复](folio-primary-cutover.md)保留现有 journal 模式；首次切换入口已退役 |
