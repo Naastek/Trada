@@ -55,40 +55,6 @@
     "exitCondition": "Owner-approved shared variant or verified equivalent replacement across normal, focus, disabled and narrow-screen states."
   },
   {
-    "file": "frontend/apps/formdesk/src/App.css",
-    "selector": ".choice-select-check-option input",
-    "atRules": [],
-    "declarations": [
-      "height: 14px"
-    ],
-    "owner": "formdesk",
-    "reason": "Preserves existing focus-within/hover behavior and legacy child-control dimensions; these are not equal to all shared states.",
-    "exitCondition": "Owner-approved shared variant or verified equivalent replacement across normal, focus, disabled and narrow-screen states."
-  },
-  {
-    "file": "frontend/apps/formdesk/src/App.css",
-    "selector": ".choice-select-check-option span",
-    "atRules": [],
-    "declarations": [
-      "white-space: nowrap"
-    ],
-    "owner": "formdesk",
-    "reason": "Preserves existing focus-within/hover behavior and legacy child-control dimensions; these are not equal to all shared states.",
-    "exitCondition": "Owner-approved shared variant or verified equivalent replacement across normal, focus, disabled and narrow-screen states."
-  },
-  {
-    "file": "frontend/apps/formdesk/src/App.css",
-    "selector": ".choice-select-check-option:hover, .choice-select-check-option:focus-within",
-    "atRules": [],
-    "declarations": [
-      "background: var(--color-surface-active)",
-      "color: var(--color-brand-strong)"
-    ],
-    "owner": "formdesk",
-    "reason": "Preserves existing focus-within/hover behavior and legacy child-control dimensions; these are not equal to all shared states.",
-    "exitCondition": "Owner-approved shared variant or verified equivalent replacement across normal, focus, disabled and narrow-screen states."
-  },
-  {
     "file": "frontend/apps/seal/src/App.assets.css",
     "selector": ".asset-edit-form input, .asset-edit-form .choice-select-trigger",
     "atRules": [],

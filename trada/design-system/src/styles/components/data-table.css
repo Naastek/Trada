@@ -126,13 +126,18 @@
 
 .trada-column-filter-popover {
   min-width: 11rem;
-  max-width: min(22rem, calc(100vw - 24px));
+  max-width: calc(100vw - 24px);
   width: max-content;
   padding: 8px;
 }
 
-.trada-column-filter-popover .choice-select-menu__options {
-  max-height: min(18rem, calc(100dvh - 140px));
+.trada-column-filter-popover > .trada-floating-surface__viewport {
+  overflow-x: hidden;
+}
+
+.trada-column-filter-popover > .trada-scroll-area__track,
+.trada-column-filter-popover > .trada-scroll-area__corner {
+  display: none;
 }
 
 .trada-table-filter-date-range {

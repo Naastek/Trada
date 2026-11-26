@@ -108,5 +108,5 @@ test('shared TableFilterHeader opens a content-sized viewport-bounded column fun
   const rules = collectCssRules(await readFile(new URL('../src/styles/components/data-table.css', import.meta.url), 'utf8'))
   const popoverRule = rules.find(rule => splitSelectorList(rule.selector).includes('.trada-column-filter-popover'))
   assert.ok(popoverRule)
-  assert.match(popoverRule.body, /max-width:\s*min\(22rem,\s*calc\(100vw - 24px\)\)/)
+  assert.match(popoverRule.body, /max-width:\s*calc\(100vw - 24px\)/)
 })

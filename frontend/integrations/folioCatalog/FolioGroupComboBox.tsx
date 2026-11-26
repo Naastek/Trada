@@ -60,7 +60,7 @@ export function FolioGroupComboBox({ options, value, disabled, error, openOnMoun
     <Label className="folio-cell-label">所属集团</Label>
     <GroupInput disabled={disabled} openOnMount={openOnMount && !disabled} />
     {error ? <Text slot="errorMessage" className="inline-error">{error}</Text> : null}
-    <Popover className="folio-group-options">
+    <Popover className="folio-group-options trada-scrollbar-hidden">
       <ListBox<GroupOption> renderEmptyState={() => '没有匹配的集团'}>
         {item => <ListBoxItem id={item.id} textValue={item.label}>{item.label}</ListBoxItem>}
       </ListBox>

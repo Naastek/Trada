@@ -57,12 +57,14 @@ html,
 
 /* ScrollArea keeps native scrolling mechanics but replaces all visible native
    scrollbar chrome with project-owned tracks and thumbs. */
-.trada-scroll-area__viewport {
+.trada-scroll-area__viewport,
+.trada-scrollbar-hidden {
   scrollbar-width: none;
   scrollbar-color: transparent transparent;
 }
 
-.trada-scroll-area__viewport::-webkit-scrollbar {
+.trada-scroll-area__viewport::-webkit-scrollbar,
+.trada-scrollbar-hidden::-webkit-scrollbar {
   display: none;
   width: 0;
   height: 0;

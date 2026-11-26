@@ -75,7 +75,8 @@ describe('ChoiceSelectField', () => {
     expect(checks.map(item => item.textContent)).toEqual(options.map(item => item.label))
     expect(screen.getByRole('checkbox', { name: '选择客户 客户 1' })).toHaveAttribute('aria-checked', 'true')
     expect(screen.getByRole('checkbox', { name: '选择客户 客户 12' })).toHaveAttribute('aria-checked', 'true')
-    expect(document.querySelector('.choice-select-menu__options')).toHaveClass('trada-scroll-area__viewport')
+    expect(document.querySelector('.choice-select-menu__options')).not.toHaveClass('trada-scroll-area__viewport')
+    expect(document.querySelector('.choice-select-popover > .trada-floating-surface__viewport')).toHaveClass('trada-scroll-area__viewport')
   })
 
   it('keeps search editing keys and provides a truthful empty result', async () => {
@@ -217,9 +218,10 @@ describe('ChoiceSelectField', () => {
     expect(layer?.parentElement).toBe(document.body)
     expect(layer).toHaveStyle({
       left: '24px',
+      minWidth: '180px',
       position: 'fixed',
       top: '144px',
-      width: '220px',
+      width: 'fit-content',
     })
     expect(menu).toHaveAttribute('aria-label', 'SKU选项')
   })

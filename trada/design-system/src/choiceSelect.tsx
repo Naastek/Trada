@@ -2,7 +2,6 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNod
 import { ChevronDown, Plus } from 'lucide-react'
 import { Checkbox } from './checkbox'
 import { FloatingPopover } from './floating'
-import { ScrollArea } from './scrollArea'
 import { SearchField } from './searchField'
 
 export type ChoiceSelectOption = {
@@ -196,10 +195,10 @@ export function ChoiceSelectMenu({
       </div>
 
       {searchAvailable ? <SearchField ariaLabel={`搜索${label}`} placeholder={`搜索${label}`} value={query} onValueChange={setQuery} clearable size="compact" /> : null}
-      <ScrollArea
-        className="choice-select-menu__scroll"
-        viewportClassName={multiSelect ? 'choice-select-menu__options choice-select-menu__options--multi' : 'choice-select-menu__options table-filter-options'}
-        viewportProps={{ role: multiSelect ? undefined : 'listbox', 'aria-label': label }}
+      <div
+        aria-label={label}
+        className={multiSelect ? 'choice-select-menu__options choice-select-menu__options--multi' : 'choice-select-menu__options table-filter-options'}
+        role={multiSelect ? undefined : 'listbox'}
       >
       {multiSelect ? (
         <>
@@ -237,7 +236,7 @@ export function ChoiceSelectMenu({
         </>
       )}
       {matchingOptions.length === 0 ? <span className="choice-select-menu__empty" role="status">没有匹配选项</span> : null}
-      </ScrollArea>
+      </div>
 
       {createAction ? (
         <button
@@ -437,7 +436,7 @@ export function ChoiceSelectControl({
         placement="bottom-start"
         matchAnchorWidth
         role="dialog"
-        width={220}
+        width="auto"
         onClose={() => closePopover(false)}
         onKeyDown={handlePopoverKeyDown}
       >

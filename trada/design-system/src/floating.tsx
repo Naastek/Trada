@@ -49,7 +49,9 @@ export function useFloatingLayerPosition(
     const rect = point ? { left: x, right: x, top: y, bottom: y, width: 0, height: 0 } : anchor!.getBoundingClientRect()
     const element = layerRef.current
     // offset dimensions are unaffected by the inner element's enter/exit transform.
-    const width = Math.min(matchAnchorWidth ? Math.max(rect.width, fallbackWidth) : (element?.offsetWidth || fallbackWidth), Math.max(0, viewportWidth - margin * 2))
+    const maxViewportWidth = Math.max(0, viewportWidth - margin * 2)
+    const minAnchorWidth = matchAnchorWidth && rect.width > 0 ? Math.min(Math.round(rect.width), maxViewportWidth) : 0
+    const width = Math.min(Math.max(element?.offsetWidth || fallbackWidth, minAnchorWidth), maxViewportWidth)
     const height = Math.min(element?.offsetHeight || fallbackHeight, Math.max(0, viewportHeight - margin * 2))
     const [preferredSide, align = 'center'] = placement.split('-') as [Side, 'start' | 'center' | 'end' | undefined]
     const distance = point ? 0 : gap
@@ -95,7 +97,7 @@ export function useFloatingLayerPosition(
     const next = { placement: (align === 'center' ? side : `${side}-${align}`) as FloatingPlacement,
       style: { position: 'fixed' as const, left: clamp(Math.round(left), minLeft, maxLeft),
         top: clamp(Math.round(top), margin, viewportHeight - height - margin),
-        width: matchAnchorWidth ? width : undefined, visibility: visible ? undefined : 'hidden' as const,
+        minWidth: minAnchorWidth > 0 ? minAnchorWidth : undefined, visibility: visible ? undefined : 'hidden' as const,
         zIndex: 'var(--trada-z-popover)' } }
     setPosition((previous) => JSON.stringify(previous) === JSON.stringify(next) ? previous : next)
   }, [anchorRef, layerRef, placement, gap, margin, fallbackWidth, fallbackHeight, matchAnchorWidth, hideWhenAnchorOutOfView, x, y])

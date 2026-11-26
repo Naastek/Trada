@@ -222,7 +222,6 @@
 }
 
 .plan-order-detail-popover {
-  max-height: min(420px, calc(100vh - 24px));
   overflow: hidden;
 }
 
@@ -263,8 +262,7 @@
 }
 
 .plan-order-detail-popover__table-wrap {
-  max-height: min(336px, calc(100vh - 116px));
-  overflow: auto;
+  min-width: 0;
 }
 
 .plan-order-detail-popover__table-wrap .table-shell {

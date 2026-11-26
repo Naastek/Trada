@@ -344,6 +344,15 @@
   padding: 8px;
 }
 
+.choice-select-popover > .trada-floating-surface__viewport {
+  overflow-x: hidden;
+}
+
+.choice-select-popover > .trada-scroll-area__track,
+.choice-select-popover > .trada-scroll-area__corner {
+  display: none;
+}
+
 .choice-select-menu {
   min-width: 150px;
   display: grid;
@@ -385,13 +394,9 @@
 .choice-select-menu__options {
   display: grid;
   gap: 2px;
-  max-height: 190px;
-  overflow: auto;
-  height: auto;
-  overscroll-behavior: contain;
+  min-width: 0;
 }
 
-.choice-select-menu__scroll { min-width: 0; }
 .choice-select-menu__empty { padding: 12px 8px; color: var(--color-text-muted); }
 
 .choice-select-option {
@@ -404,9 +409,11 @@
   background: transparent;
   color: var(--color-text);
   cursor: pointer;
-  padding: 0 8px;
+  padding: 5px 8px;
   text-align: left;
-  white-space: nowrap;
+  line-height: 1.4;
+  white-space: normal;
+  overflow-wrap: anywhere;
   font-size: 12px;
   font-weight: 700;
 }
@@ -478,7 +485,7 @@
   gap: 7px;
   border-radius: 6px;
   color: var(--color-text);
-  padding: 0 8px;
+  padding: 5px 8px;
   font-size: 12px;
   font-weight: 650;
 }
@@ -495,9 +502,9 @@
 
 .choice-select-check-option > .trada-checkbox__content > span {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.4;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .choice-grid {
