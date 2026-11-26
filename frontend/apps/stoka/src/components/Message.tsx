@@ -8,11 +8,11 @@ function messageTone(value: string): ToastTone {
   return 'info'
 }
 
-export function Message({ value }: { value: string }) {
+export function Message({ value, tone, revision }: { value: string; tone?: ToastTone; revision?: number }) {
   useEffect(() => {
     if (!value) return
-    dispatchToast(value, messageTone(value))
-  }, [value])
+    dispatchToast(value, tone ?? messageTone(value))
+  }, [value, tone, revision])
 
   if (!value) return null
   return null

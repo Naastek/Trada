@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom'
 import { ScrollArea } from '@trada/ui/scrollArea'
 import { X } from 'lucide-react'
 import { FloatingInteractionScope, useFloatingPresence } from '@trada/ui/floating'
@@ -31,7 +32,7 @@ export function DrillDrawer({
   const visual = open ? { title, header, children } : lastVisual
 
   if (!present) return null
-  return (
+  const content = (
     <FloatingInteractionScope active={open}>
       <div
         aria-hidden={!open || undefined}
@@ -63,4 +64,5 @@ export function DrillDrawer({
       </div>
     </FloatingInteractionScope>
   )
+  return typeof document !== 'undefined' ? createPortal(content, document.body) : content
 }

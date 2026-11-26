@@ -12,7 +12,7 @@ import { Button, IconButton } from '@trada/ui/controls'
 import { Modal, ModalActions } from '@trada/ui/surfaces'
 import { SearchField } from '@trada/ui/form'
 import { LoadingState } from '@trada/ui/states'
-import { DataTableColumnGroup, TableColumnFilter, TableEmptyState, TableFilterOptions, TableToolbar } from '@trada/ui/table'
+import { DataTableColumnGroup, TableColumnFilter, TableEmptyState, TableFilterOptions, TableToolbar, type TableActiveFilter } from '@trada/ui/table'
 import { folioApi, type Catalog, type CatalogField, type FolioRecord } from './api'
 import { createToastDispatcher } from '@trada/ui/toast'
 import {
@@ -575,6 +575,27 @@ export function FolioCatalogTable({
   const mobileField = rowEditor?.mobile && columns.find(column =>
     catalogColumnField(catalog, column.key)?.name === rowEditor.activeField)
   const filterCount = activeFilters.length + Number(statusScope !== 'active')
+  const toolbarActiveFilters: TableActiveFilter[] = [
+    ...(statusScope !== 'active' ? [{
+      key: 'statusScope',
+      label: '资料状态',
+      value: FOLIO_STATUS_FILTER_OPTIONS.find(option => option.value === statusScope)?.label ?? '全部状态',
+      onRemove: () => onStatusScopeChange('active'),
+    }] : []),
+    ...activeFilters.map((field) => {
+      const values = filters[field.name] ?? []
+      return {
+        key: `dim:${field.name}`,
+        label: headerLabel(field.name),
+        value: values.map(value => valueLabel(field.name, value)).join('、'),
+        onRemove: () => setFilters(current => {
+          const next = { ...current }
+          delete next[field.name]
+          return next
+        }),
+      }
+    }),
+  ]
 
   return (
     <>
@@ -586,7 +607,8 @@ export function FolioCatalogTable({
         </section>, document.body,
       ) : null}
       <div ref={controlsRef} className="folio-catalog-controls">
-      <TableToolbar className="folio-catalog-toolbar" actions={<>
+      <TableToolbar className="folio-catalog-toolbar" activeFilters={toolbarActiveFilters}
+        actions={<>
         {onStageSelect && singleSelectColumns.length > 0 ? <>
           <Button className="folio-batch-toggle" aria-pressed={batchMode}
             disabled={!batchMode && (!bulkEnabled || rangePending)} onClick={toggleBatchMode}>
@@ -678,7 +700,7 @@ export function FolioCatalogTable({
         </Button>
         <Button disabled={disabled} onClick={onCancelRange}>取消填充</Button>
       </div> : null}
-      {batchOpen ? <Modal open title="批量修改" onClose={() => setBatchOpen(false)}>
+      <Modal open={batchOpen} title="批量修改" onClose={() => setBatchOpen(false)}>
         <div className="folio-batch-form">
           <p>已选 {checkedVisibleRows.length} 行。只能修改当前筛选中可编辑的单选字段。</p>
           <ChoiceSelectControl label="字段" ariaLabel="批量修改字段" selectedValues={assignment.key ? [assignment.key] : []}
@@ -700,7 +722,7 @@ export function FolioCatalogTable({
             setBatchOpen(false)
           }}>应用到草稿</Button>
         </ModalActions>
-      </Modal> : null}
+      </Modal>
       </div>
       <ScrollArea className="trada-table-scroll-area" viewportClassName="table-viewport folio-table-wrap" viewportProps={{ tabIndex: -1, style: { '--folio-frozen-width': `${sticky.width}px`, scrollPaddingInlineEnd: actionWidth } as CSSProperties }}>
         <table className="folio-table folio-catalog-table" ref={tableRef} onKeyDown={handleFillShortcut}

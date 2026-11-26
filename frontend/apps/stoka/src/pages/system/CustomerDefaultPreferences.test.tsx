@@ -161,7 +161,7 @@ describe('Customer workspace preferences', () => {
     await actor.click(screen.getByRole('checkbox', { name: '我负责的客户：喜茶' }))
     const saveButton = screen.getByRole('button', { name: '保存个人偏好' })
     await actor.click(saveButton)
-    expect(saveButton).toBeDisabled()
+    expect(saveButton).toHaveAttribute('aria-disabled', 'true')
     expect(saveButton).toHaveAttribute('aria-busy', 'true')
 
     await act(async () => { resolveSave(response({ message: '暂时无法保存' }, 500)) })

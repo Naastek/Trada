@@ -5,7 +5,7 @@ import { folioReferenceLabel } from '../folioReferenceLabel'
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react"
 import { ArrowRight, Archive, CalendarRange, ChevronDown, ChevronRight, Plus, RefreshCw, List, Paperclip, Trash2 } from "lucide-react"
 import { ChoiceSelectControl } from "@trada/ui/choiceSelect"
-import { Button, TextAction } from "@trada/ui/controls"
+import { Button, CopyButton, SegmentedControl, TextAction } from "@trada/ui/controls"
 import { FloatingPopover } from "@trada/ui/floating"
 import { SearchField, SelectField } from "@trada/ui/form"
 import { PageActions, Stack } from "@trada/ui/layout"
@@ -366,7 +366,18 @@ export function ContractsView({
       </> : null}
     </FloatingPopover>;
   const canCreateContract = Boolean(deal && deal.status === "active" && boot.capabilities.manageContracts);
-  const viewSwitch = deal ? <div className="richer-segmented-control" role="group" aria-label={deal ? "当前业务合同视图" : "合同台账视图"}><button aria-pressed={viewMode === "calendar"} className={viewMode === "calendar" ? "is-active" : ""} type="button" onClick={() => onViewModeChange("calendar")}><CalendarRange aria-hidden="true" size={15} />价格时间轴</button><button aria-pressed={viewMode === "ledger"} className={viewMode === "ledger" ? "is-active" : ""} type="button" onClick={() => onViewModeChange("ledger")}><List aria-hidden="true" size={15} />{deal ? "合同清单" : "明细台账"}</button></div> : null;
+  const viewSwitch = deal ? (
+    <SegmentedControl
+      ariaLabel={deal ? "当前业务合同视图" : "合同台账视图"}
+      mode="group"
+      options={[
+        { value: "calendar", label: <><CalendarRange aria-hidden="true" size={15} /><span>价格时间轴</span></> },
+        { value: "ledger", label: <><List aria-hidden="true" size={15} /><span>{deal ? "合同清单" : "明细台账"}</span></> },
+      ]}
+      value={viewMode}
+      onChange={(next) => onViewModeChange(next as ContractViewMode)}
+    />
+  ) : null;
   if (deal) {
     const closure = deal.contractClosureStatus;
     const executablePurchase = scopedContracts.find((contract) => contract.direction === "purchase" && contract.executionStatus === "executable");
@@ -550,6 +561,7 @@ export function ContractsView({
               key={entry.key}
               onClick={canOpenActions ? (event) => {
                 if ((event.target as HTMLElement).closest("button, a, input, summary, details")) return;
+                if (window.getSelection()?.toString().trim()) return;
                 openActionMenu(row, event.currentTarget, event);
               } : undefined}
               onKeyDown={canOpenActions ? (event) => {
@@ -560,9 +572,12 @@ export function ContractsView({
               tabIndex={canOpenActions ? 0 : undefined}
             >
               <td>
-                <TextAction onClick={() => onOpen({ kind: "contractDetails", contract: row })}>
-                  <strong>{row.contractNumber}</strong>
-                </TextAction>
+                <span className="richer-contract-number-cell">
+                  <TextAction onClick={() => onOpen({ kind: "contractDetails", contract: row })}>
+                    <strong>{row.contractNumber}</strong>
+                  </TextAction>
+                  {row.contractNumber ? <CopyButton label={`复制合同号 ${row.contractNumber}`} value={row.contractNumber} /> : null}
+                </span>
                 {row.folioCode ? (
                   <div>
                     {onOpenFolioContract ? (

@@ -280,7 +280,7 @@ export function FolioTasksPage({
     {header}
     <TableToolbar
       label="筛选待处理事项"
-      summary={hasCounts ? <><strong>待处理 {counts.pending}</strong> · <span>{counts.unread ? `${counts.unread} 项未读` : '全部已读'}</span></> : <span>{loading ? '正在读取事项数量' : '事项数量未取得'}</span>}
+      summary={hasCounts ? <><strong>待处理 {counts.pending}</strong>，<span>{counts.unread ? `${counts.unread} 项未读` : '全部已读'}</span></> : <span>{loading ? '正在读取事项数量' : '事项数量未取得'}</span>}
       onReset={hasActiveFilters ? () => { setQuery(''); setStatus(''); setAssigneeScope('') } : undefined}
       actions={<Button disabled={loading} icon={<RefreshCw size={15} />} onClick={() => void load()}>刷新</Button>}
     >

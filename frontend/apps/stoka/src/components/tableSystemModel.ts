@@ -7,6 +7,7 @@ export const semanticColumnWidths: Record<DataTableColumnWidth, number> = {
   'compact-control': 72,
   date: 152,
   quantity: 120,
+  amount: 136,
   actions: 160,
   'wide-actions': 224,
   content: 128,

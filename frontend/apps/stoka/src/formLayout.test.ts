@@ -71,7 +71,7 @@ describe('Stoka form layout', () => {
     expect(modalBackdropRule).not.toContain('place-items: start center;')
     expect(sharedModalPanelRule).toContain('max-height: calc(100dvh - 40px);')
     expect(sharedModalPanelRule).toContain('overflow: hidden;')
-    expect(sharedComponentStyles).toMatch(/\.modal-panel__viewport \{[^}]*max-height: calc\(100dvh - 42px\);/)
+    expect(sharedComponentStyles).toMatch(/\.modal-panel__viewport \{[^}]*max-height: 100%;/)
     expect(sharedComponentStyles).toMatch(/\.trada-scroll-area__viewport \{[^}]*overflow: auto;/)
     expect(sessionExpiredActionsRule).toContain('justify-content: center;')
   })
