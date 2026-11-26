@@ -46,7 +46,7 @@ function EvidenceImage({ evidence, generation, label, tone = 'neutral', onReady,
     void protectedBlob(evidence.imageUrl, generation).then((blob) => { if (!active) return; objectUrl = URL.createObjectURL(blob); setUrl(objectUrl) }).catch((cause: unknown) => { if (active) { setError(cause instanceof ApiError ? cause.message : '截图加载失败'); onReadyRef.current(readyKey, false) } }).finally(() => { if (active) setLoading(false) })
     return () => { active = false; if (objectUrl) URL.revokeObjectURL(objectUrl) }
   }, [attempt, evidence.fileId, evidence.id, evidence.imageUrl, generation])
-  if (loading) return <div className="butter-evidence butter-evidence--loading" role="status">正在加载原件截图…</div>
+  if (loading) return <div className="butter-evidence butter-evidence--loading"><LoadingState message="正在加载原件截图…" /></div>
   if (error) return <div className="butter-evidence butter-evidence--error"><strong>截图不可用</strong><span>{error}</span><Button onClick={() => setAttempt((current) => current + 1)}>重试加载</Button></div>
   return <figure className="butter-evidence"><EvidenceMarker label={`放大：${label}，第 ${evidence.page} 页`} tone={tone} onActivate={() => onPreview(evidence, label, tone)}><img alt={`${label}，第 ${evidence.page} 页原件截图`} src={url} onError={() => { setError('截图无法显示'); onReady(`${evidence.fileId}:${evidence.id}`, false) }} onLoad={() => onReady(`${evidence.fileId}:${evidence.id}`, true)} /></EvidenceMarker><figcaption>{label}，第 {evidence.page} 页</figcaption></figure>
 }

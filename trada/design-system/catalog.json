@@ -766,6 +766,7 @@
             "InlineStatusState",
             "LoadingState",
             "LoadingStateProps",
+            "LoadingStateVariant",
             "PermissionGate",
             "PermissionGateProps",
             "StatusBadge",

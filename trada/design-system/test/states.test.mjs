@@ -16,9 +16,32 @@ test('shared states render their content and accessibility semantics', () => {
     h(EmptyState, { title: 'Empty', message: 'No items', action: h('button', null, 'Add') }),
     h(ErrorState, { message: 'Failed' }), h(SuccessState, { message: 'Saved' })))
   assert.equal(doc.querySelector('.loading-state[aria-live="polite"]').textContent, 'Loading')
+  assert.equal(doc.querySelector('.loading-state[role="status"]').getAttribute('data-variant'), 'block')
+  assert.equal(doc.querySelector('.loading-state[role="status"]').getAttribute('data-delay'), '200')
+  assert.ok(doc.querySelector('.loading-state .loading-state__spinner'))
   assert.equal(doc.querySelector('.empty-state').textContent, 'EmptyNo itemsAdd')
   assert.equal(doc.querySelector('.error-message[role="alert"]').textContent, 'Failed')
   assert.equal(doc.querySelector('.success-message[aria-live="polite"]').textContent, 'Saved')
+})
+
+test('LoadingState supports page/inline variants and anti-flash delay overrides', () => {
+  const pageDoc = render(h(LoadingState, { variant: 'page', message: 'Loading page' }))
+  const pageEl = pageDoc.querySelector('.loading-state.loading-state--page')
+  assert.ok(pageEl)
+  assert.equal(pageEl.getAttribute('data-variant'), 'page')
+  assert.equal(pageEl.getAttribute('data-delay'), '200')
+  assert.equal(pageEl.textContent, 'Loading page')
+
+  const inlineDoc = render(h(LoadingState, { variant: 'inline', delayMs: 0, message: 'Syncing' }))
+  const inlineEl = inlineDoc.querySelector('.loading-state.loading-state--inline.loading-state--immediate')
+  assert.ok(inlineEl)
+  assert.equal(inlineEl.getAttribute('data-delay'), '0')
+  assert.equal(inlineEl.textContent, 'Syncing')
+
+  const customDelayDoc = render(h(LoadingState, { delayMs: 350, message: 'Slow' }))
+  const customEl = customDelayDoc.querySelector('.loading-state')
+  assert.equal(customEl.getAttribute('data-delay'), '350')
+  assert.match(customEl.getAttribute('style') ?? '', /--trada-loading-delay:\s*350ms/)
 })
 
 test('PermissionGate renders only the permitted branch', () => {

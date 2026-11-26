@@ -1,4 +1,4 @@
-import type { HTMLAttributes, ReactNode } from 'react'
+import type { CSSProperties, HTMLAttributes, ReactNode } from 'react'
 import { AlertCircle, AlertTriangle, Check, CheckCircle2, CircleDot, Info, LoaderCircle } from 'lucide-react'
 
 function classNames(values: Array<string | false | null | undefined>) {
@@ -106,19 +106,50 @@ export function FullscreenState({
   )
 }
 
+export type LoadingStateVariant = 'block' | 'page' | 'inline'
+
 export interface LoadingStateProps {
   message?: ReactNode
   className?: string
+  variant?: LoadingStateVariant
+  delayMs?: number
 }
+
+const DEFAULT_LOADING_DELAY_MS = 200
 
 export function LoadingState({
   message = '加载中...',
   className,
+  variant = 'block',
+  delayMs = DEFAULT_LOADING_DELAY_MS,
 }: LoadingStateProps) {
+  const effectiveDelayMs = Number.isFinite(delayMs) ? Math.max(0, Math.round(delayMs)) : DEFAULT_LOADING_DELAY_MS
+  const style =
+    effectiveDelayMs > 0 && effectiveDelayMs !== DEFAULT_LOADING_DELAY_MS
+      ? ({ '--trada-loading-delay': `${effectiveDelayMs}ms` } as CSSProperties)
+      : undefined
+
   return (
-    <p className={classNames(['loading-state', className])} aria-live="polite">
-      {message}
-    </p>
+    <div
+      aria-live="polite"
+      className={classNames([
+        'loading-state',
+        variant !== 'block' && `loading-state--${variant}`,
+        effectiveDelayMs === 0 && 'loading-state--immediate',
+        className,
+      ])}
+      data-delay={String(effectiveDelayMs)}
+      data-variant={variant}
+      role="status"
+      style={style}
+    >
+      <LoaderCircle
+        aria-hidden="true"
+        className="loading-state__spinner"
+        size={variant === 'inline' ? 13 : 15}
+      />
+      <span className="loading-state__message">{message}</span>
+    </div>
   )
 }
 

@@ -136,7 +136,7 @@ function removePassAuthDebugQuery() {
 }
 
 function PageLoadingFallback({ children = '读取页面中' }: { children?: string }) {
-  return <div className="page-loading-fallback stoka-page-loading-fallback trada-route-loading"><LoadingState message={children} /></div>
+  return <LoadingState variant="page" className="stoka-page-loading-fallback" message={children} />
 }
 
 function PermissionDebugFloatingNotice({
