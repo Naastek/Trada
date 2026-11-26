@@ -127,27 +127,41 @@ describe('InventoryPage web matrix workspace', () => {
     render(<InventoryPage data={appData} reload={async () => undefined} canEdit canEditTransit />)
 
     const workspace = await screen.findByRole('region', { name: '库存与船期工作区' })
-    const table = within(workspace).getByRole('table', { name: '黄维艺起酥油库存与船期录入表' })
-    // Past week 2026-W47 (999) is hidden; only current week W48 (102) + W49 (484) = 586 are shown
-    expect(within(table).queryByText(/W47/)).not.toBeInTheDocument()
-    expect(within(table).getByText('2026 W48')).toBeInTheDocument()
+    const productTabs = within(workspace).getByRole('tablist', { name: '选择产品' })
+    expect(productTabs).toHaveAttribute('aria-orientation', 'vertical')
 
-    // Redundant title, week-count text, and old "保存矩阵" label are gone
+    const table = within(workspace).getByRole('table', { name: '黄维艺起酥油库存与船期录入表' })
+    // Past week 2026-W47 (999) is hidden; cross-year header uses merged 2026年/2027年 cells and pure W48/W1 week labels
+    expect(within(table).queryByText(/W47/)).not.toBeInTheDocument()
+    expect(within(table).getByText('2026年')).toBeInTheDocument()
+    expect(within(table).getByText('2027年')).toBeInTheDocument()
+    expect(within(table).getByText('W48')).toBeInTheDocument()
+    expect(within(table).queryByText('2026 W48')).not.toBeInTheDocument()
+    expect(within(table).queryByText('2027 W1')).not.toBeInTheDocument()
+
+    // Manual week +/- controls, redundant title, week-count text, and old "保存矩阵" label are gone
+    expect(within(workspace).queryByRole('button', { name: /减 1 周/ })).not.toBeInTheDocument()
+    expect(within(workspace).queryByRole('button', { name: /加 1 周/ })).not.toBeInTheDocument()
+    expect(within(workspace).queryByRole('button', { name: /加 4 周/ })).not.toBeInTheDocument()
     expect(within(workspace).queryByText(/黄维艺起酥油 库存与船期/)).not.toBeInTheDocument()
     expect(within(workspace).queryByText(/本周起共/)).not.toBeInTheDocument()
     expect(within(workspace).queryByRole('button', { name: '保存矩阵' })).not.toBeInTheDocument()
     expect(within(workspace).getByRole('button', { name: '保存' })).toBeInTheDocument()
 
-    // Top-left highlighted KPIs & table footer totals match
+    // KPI summary row appears below the date toolbar and matches table footer totals
+    const dateToolbar = workspace.querySelector('.inventory-matrix-toolbar')!
+    const kpiStrip = within(workspace).getByLabelText('库存与在途合计')
+    expect(Boolean(dateToolbar.compareDocumentPosition(kpiStrip) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true)
     expect(screen.getByTestId('matrix-kpi-inventory')).toHaveTextContent('2,110')
     expect(screen.getByTestId('matrix-kpi-transit')).toHaveTextContent('586')
     expect(screen.getByTestId('matrix-inventory-total')).toHaveTextContent('2,110')
     expect(screen.getByTestId('matrix-transit-total')).toHaveTextContent('586')
 
-    // Warehouse column header shows "仓库", product subtitle, and single header edit button (no per-row pencil buttons)
+    // Warehouse column header shows "仓库" + warehouse group subtitle ONLY (no product name), plus header edit button
     const warehouseHeader = within(table).getByRole('columnheader', { name: /仓库/ })
     expect(warehouseHeader).toHaveTextContent('仓库')
-    expect(warehouseHeader).toHaveTextContent('黄维艺起酥油 · 星双耀集团')
+    expect(warehouseHeader).toHaveTextContent('星双耀集团')
+    expect(warehouseHeader).not.toHaveTextContent('黄维艺起酥油')
     expect(within(warehouseHeader).getByRole('button', { name: '编辑仓库' })).toBeInTheDocument()
     expect(within(table).queryByRole('button', { name: '编辑 重庆仓' })).not.toBeInTheDocument()
 
@@ -215,10 +229,46 @@ describe('InventoryPage web matrix workspace', () => {
     expect(putPayload.inventoryByWarehouse).toEqual({ 'WH-001': '2000', 'WH-007': '400', 'loc-nb': '0' })
   })
 
-  it('lifts container-type: inline-size on .inventory-matrix-scroll.table-viewport so fit-content does not collapse to 0px', () => {
+  it('hides the merged year header row when all visible weeks fall within a single calendar year', async () => {
+    const singleYearPayload: InventoryMatrixPayload = {
+      ...matrixPayload,
+      today: '2026-03-05', // ISO week 2026-W10 -> 12 weeks are W10..W21, all in 2026
+      products: [
+        {
+          ...matrixPayload.products[0],
+          weeks: [
+            { year: 2026, week: 10, key: '2026-W10', availableDate: '2026-03-08' },
+            { year: 2026, week: 11, key: '2026-W11', availableDate: '2026-03-15' },
+          ],
+          rows: [
+            {
+              ...matrixPayload.products[0].rows[0],
+              transitByWeek: { '2026-W10': '102.000' },
+            },
+          ],
+        },
+      ],
+    }
+
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url === '/api/inventory-matrix') {
+        return new Response(JSON.stringify(singleYearPayload), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      }
+      return new Response(JSON.stringify({ rows: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }))
+
+    render(<InventoryPage data={appData} reload={async () => undefined} canEdit canEditTransit />)
+    const table = await screen.findByRole('table', { name: '黄维艺起酥油库存与船期录入表' })
+    expect(within(table).getByText('W10')).toBeInTheDocument()
+    expect(within(table).queryByText('2026年')).not.toBeInTheDocument()
+    expect(table.querySelector('.inventory-matrix-year-row')).toBeNull()
+  })
+
+  it('keeps container-type: normal on .inventory-matrix-scroll.table-viewport and stretches full width', () => {
     const inventoryMatrixCss = readFileSync(resolve(__dirname, './inventoryMatrix.css'), 'utf8')
     expect(inventoryMatrixCss).toMatch(/\.inventory-matrix-scroll\.table-viewport\s*\{[^}]*container-type:\s*normal/s)
-    expect(inventoryMatrixCss).toMatch(/\.trada-table-scroll-area:has\(>\s*\.inventory-matrix-scroll\)\s*\{[^}]*width:\s*fit-content/s)
-    expect(inventoryMatrixCss).toMatch(/\.inventory-matrix-scroll\s*>\s*\.inventory-matrix-table\s*\{[^}]*min-width:\s*0/s)
+    expect(inventoryMatrixCss).toMatch(/\.trada-table-scroll-area:has\(>\s*\.inventory-matrix-scroll\)\s*\{[^}]*width:\s*100%/s)
+    expect(inventoryMatrixCss).toMatch(/\.inventory-matrix-scroll\s*>\s*\.inventory-matrix-table\s*\{[^}]*width:\s*100%/s)
   })
 })

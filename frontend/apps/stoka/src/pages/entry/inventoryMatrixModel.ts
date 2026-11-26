@@ -108,8 +108,67 @@ export type CellRange = {
 
 const DAY_MS = 86_400_000
 export const DEFAULT_WEEK_COUNT = 12
+export const MIN_AUTO_WEEK_COLUMNS = 4
 export const MAX_WEEK_COLUMNS = 53
+export const WAREHOUSE_COL_WIDTH = 184
+export const NUMERIC_COL_WIDTH = 88
+export const WEEK_COL_MIN_WIDTH = 74
 const NUMERIC_12_3_PATTERN = /^\d{1,9}(?:\.\d{1,3})?$/
+
+export type MatrixYearGroup = {
+  year: number
+  count: number
+  startIndex: number
+}
+
+export function computeAutoWeekCount(
+  containerWidth: number,
+  options: { hasInventoryCol: boolean; hasTransitCol: boolean },
+): number {
+  if (!options.hasTransitCol) return 0
+  if (!Number.isFinite(containerWidth) || containerWidth <= 0) return DEFAULT_WEEK_COUNT
+  const fixedWidth = WAREHOUSE_COL_WIDTH + (options.hasInventoryCol ? NUMERIC_COL_WIDTH : 0) + NUMERIC_COL_WIDTH + 2
+  const availableForWeeks = containerWidth - fixedWidth
+  const fitCount = Math.floor(availableForWeeks / WEEK_COL_MIN_WIDTH)
+  return Math.min(MAX_WEEK_COLUMNS, Math.max(MIN_AUTO_WEEK_COLUMNS, fitCount))
+}
+
+export function buildVisibleWeeks(
+  weeks: MatrixWeekColumn[],
+  rows: MatrixRowDraft[],
+  autoWeekCount: number,
+  today: string,
+): MatrixWeekColumn[] {
+  if (autoWeekCount <= 0) return []
+  let furthestPopulatedIndex = -1
+  for (let i = 0; i < weeks.length; i += 1) {
+    const key = weeks[i].key
+    const hasData = rows.some((row) => {
+      const val = normalizeCellInput(row.transitByWeek[key] ?? '')
+      return (val !== '' && val !== '0') || Boolean(row.delayByWeek[key])
+    })
+    if (hasData) furthestPopulatedIndex = i
+  }
+  const targetCount = Math.min(MAX_WEEK_COLUMNS, Math.max(1, autoWeekCount, furthestPopulatedIndex + 1))
+  if (weeks.length >= targetCount) {
+    return weeks.slice(0, targetCount)
+  }
+  return appendFutureWeeks(weeks, targetCount - weeks.length, today)
+}
+
+export function groupWeeksByYear(weeks: MatrixWeekColumn[]): MatrixYearGroup[] {
+  const groups: MatrixYearGroup[] = []
+  for (let i = 0; i < weeks.length; i += 1) {
+    const year = weeks[i].year
+    const last = groups[groups.length - 1]
+    if (last && last.year === year) {
+      last.count += 1
+    } else {
+      groups.push({ year, count: 1, startIndex: i })
+    }
+  }
+  return groups
+}
 
 export function weekColumnKey(year: number, week: number): string {
   return `${year}-W${String(week).padStart(2, '0')}`
@@ -282,14 +341,13 @@ export function serializeDraftForCompare(draft: ProductMatrixDraft): string {
     warehouseGroupId: draft.warehouseGroupId,
     inventoryDate: draft.inventoryDate,
     transitDate: draft.transitDate,
-    weeks: draft.weeks.map((w) => w.key),
     rows: draft.rows.map((row) => ({
       warehouseId: row.warehouseId,
       onHandQty: normalizeCellInput(row.onHandQty),
-      transit: draft.weeks.map((w) => {
-        const val = normalizeCellInput(row.transitByWeek[w.key] ?? '')
-        return val === '0' ? '' : val
-      }),
+      transit: Object.entries(row.transitByWeek)
+        .map(([key, raw]) => [key, normalizeCellInput(raw)] as const)
+        .filter(([, val]) => val !== '' && val !== '0')
+        .sort(([a], [b]) => a.localeCompare(b)),
     })),
   })
 }
@@ -534,20 +592,21 @@ export function serializeSelectionToTsv(
   return lines.join('\n')
 }
 
-export function computeMatrixTotals(draft: ProductMatrixDraft) {
+export function computeMatrixTotals(draft: ProductMatrixDraft, weeksOverride?: MatrixWeekColumn[]) {
+  const weeks = weeksOverride ?? draft.weeks
   let inventoryMillis = 0
   let grandTransitMillis = 0
   const weekTotalsMillis: Record<string, number> = {}
   const rowTransitTotalsMillis: Record<string, number> = {}
 
-  for (const week of draft.weeks) {
+  for (const week of weeks) {
     weekTotalsMillis[week.key] = 0
   }
 
   for (const row of draft.rows) {
     inventoryMillis += toMillis(row.onHandQty)
     let rowTransit = 0
-    for (const week of draft.weeks) {
+    for (const week of weeks) {
       const valueMillis = toMillis(row.transitByWeek[week.key] ?? '')
       rowTransit += valueMillis
       weekTotalsMillis[week.key] = (weekTotalsMillis[week.key] ?? 0) + valueMillis
