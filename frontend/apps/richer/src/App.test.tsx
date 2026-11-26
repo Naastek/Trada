@@ -62,7 +62,7 @@ describe('Richer management accounting workspace', () => {
       [`${API}/products`]: { products: [{ id: 'prod-1', code: 'P-001', name: '现在的产品 B', categoryId: 'cat-1', status: 'active', specification: '', createdAt: '', updatedAt: '' }] },
     })
     render(<App />)
-    const selector = await screen.findByRole('combobox', { name: '选择供应产品 1' })
+    const selector = await screen.findByRole('combobox', { name: '选择产品 1' })
     await waitFor(() => expect(selector).toHaveTextContent('保存时的产品 A'))
     expect(selector).not.toHaveTextContent('现在的产品 B')
     fireEvent.click(selector)

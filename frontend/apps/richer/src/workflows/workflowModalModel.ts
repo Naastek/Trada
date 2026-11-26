@@ -60,6 +60,7 @@ export const CONTRACT_STRUCTURE_OPTIONS = [
 ];
 
 export const CONTRACT_RECOGNITION_FIELD_LABELS: Record<keyof ContractRecognition["fields"], string> = {
+  contractTitle: "合同名称",
   contractNumber: "合同编号",
   orderReference: "订单参考号",
   ownEntityName: "我方签约主体",
@@ -89,6 +90,7 @@ export const ORDER_RECOGNITION_FORM_FIELDS = {
 } satisfies Partial<Record<keyof ContractRecognition["fields"], string>>;
 
 export const CONTRACT_RECOGNITION_FORM_FIELDS: Partial<Record<keyof ContractRecognition["fields"], string>> = {
+  contractTitle: "contractTitle",
   contractNumber: "contractNumber",
   signedDate: "signedDate",
   effectiveDate: "effectiveDate",
@@ -200,7 +202,49 @@ export function recognizedContractEntries(recognition: ContractRecognition) {
   return (Object.entries(recognition.fields) as Array<[
     keyof ContractRecognition["fields"],
     ContractRecognition["fields"][keyof ContractRecognition["fields"]],
-  ]>).filter(([, field]) => field.value);
+  ]>).filter(([, field]) => field?.value);
+}
+
+export function computeContractLineSubtotal(line: {
+  quantity: string;
+  pricingMode: "unit_price" | "total_amount";
+  unitPrice: string;
+  totalAmount: string;
+}): number | null {
+  if (line.pricingMode === "total_amount") {
+    const raw = line.totalAmount.trim();
+    if (!raw || !/^\d+(?:\.\d+)?$/.test(raw)) return null;
+    const value = Number(raw);
+    return Number.isFinite(value) ? Math.round(value * 100) / 100 : null;
+  }
+  const qtyRaw = line.quantity.trim();
+  const priceRaw = line.unitPrice.trim();
+  if (!qtyRaw || !priceRaw || !/^\d+(?:\.\d+)?$/.test(qtyRaw) || !/^\d+(?:\.\d+)?$/.test(priceRaw)) return null;
+  const qty = Number(qtyRaw);
+  const price = Number(priceRaw);
+  if (!Number.isFinite(qty) || !Number.isFinite(price) || qty <= 0) return null;
+  return Math.round(qty * price * 100) / 100;
+}
+
+export function computeContractLinesTotal(lines: Array<{
+  quantity: string;
+  pricingMode: "unit_price" | "total_amount";
+  unitPrice: string;
+  totalAmount: string;
+}>): { total: number | null; pricedLineCount: number } {
+  let sum = 0;
+  let pricedLineCount = 0;
+  for (const line of lines) {
+    const subtotal = computeContractLineSubtotal(line);
+    if (subtotal !== null) {
+      sum += subtotal;
+      pricedLineCount += 1;
+    }
+  }
+  return {
+    total: pricedLineCount > 0 ? Math.round(sum * 100) / 100 : null,
+    pricedLineCount,
+  };
 }
 
 export function emptyWorkflowForm(): Record<string, string> {

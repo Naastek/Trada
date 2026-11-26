@@ -4,6 +4,8 @@ import {
   CONTRACT_RECOGNITION_COMMERCIAL_FIELDS,
   CONTRACT_RECOGNITION_FORM_FIELDS,
   ORDER_RECOGNITION_FORM_FIELDS,
+  computeContractLineSubtotal,
+  computeContractLinesTotal,
   contractRecognitionFieldLabel,
   emptyWorkflowForm,
   folioOptionSelection,
@@ -64,7 +66,21 @@ describe("workflow modal pure model", () => {
 
   it("returns recognized non-empty fields in source order", () => {
     const field = (value: string | null) => ({ value, sourceText: null, confidence: "high" as const });
-    const recognition = { fields: { contractNumber: field("PO-1"), orderReference: field(null), quantity: field("10"), unitPrice: field("") } } as unknown as ContractRecognition;
-    expect(recognizedContractEntries(recognition).map(([name]) => name)).toEqual(["contractNumber", "quantity"]);
+    const recognition = { fields: { contractTitle: field("年度采购合同"), contractNumber: field("PO-1"), orderReference: field(null), quantity: field("10"), unitPrice: field("") } } as unknown as ContractRecognition;
+    expect(recognizedContractEntries(recognition).map(([name]) => name)).toEqual(["contractTitle", "contractNumber", "quantity"]);
+    expect(CONTRACT_RECOGNITION_FORM_FIELDS.contractTitle).toBe("contractTitle");
+    expect(contractRecognitionFieldLabel("contractTitle", "purchase")).toBe("合同名称");
+  });
+
+  it("computes per-line subtotals and contract totals across unit-price and total-amount modes", () => {
+    const lines = [
+      { quantity: "12.5", pricingMode: "unit_price" as const, unitPrice: "80", totalAmount: "" },
+      { quantity: "3", pricingMode: "total_amount" as const, unitPrice: "", totalAmount: "450.55" },
+      { quantity: "", pricingMode: "unit_price" as const, unitPrice: "100", totalAmount: "" },
+    ];
+    expect(computeContractLineSubtotal(lines[0]!)).toBe(1000);
+    expect(computeContractLineSubtotal(lines[1]!)).toBe(450.55);
+    expect(computeContractLineSubtotal(lines[2]!)).toBeNull();
+    expect(computeContractLinesTotal(lines)).toEqual({ total: 1450.55, pricedLineCount: 2 });
   });
 });

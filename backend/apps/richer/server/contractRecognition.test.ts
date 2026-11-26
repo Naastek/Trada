@@ -9,6 +9,7 @@ function field(value: string | null, sourceText: string | null = value) {
 function responseContent(overrides: Record<string, unknown> = {}) {
   return JSON.stringify({
     fields: {
+      contractTitle: field('产品采购合同', '产品采购合同'),
       contractNumber: field('PO-2026-001', '合同编号：PO-2026-001'),
       orderReference: field(null, null),
       ownEntityName: field('我方贸易有限公司', '买方：我方贸易有限公司'),
@@ -36,7 +37,7 @@ function responseContent(overrides: Record<string, unknown> = {}) {
   })
 }
 
-const contractText = '合同编号：PO-2026-001\n买方：我方贸易有限公司\n卖方：上游供应商有限公司\n签署日期：2026年8月12日\n人民币 含税价 税率13% 出厂价\n数量：100.000吨 单价：80.00元/吨\n收到发票后30日内付款'
+const contractText = '产品采购合同\n合同编号：PO-2026-001\n买方：我方贸易有限公司\n卖方：上游供应商有限公司\n签署日期：2026年8月12日\n人民币 含税价 税率13% 出厂价\n数量：100.000吨 单价：80.00元/吨\n收到发票后30日内付款'
 
 describe('Qwen contract recognition', () => {
   it('requests and parses an order reference without treating it as a contract number', async () => {
@@ -111,6 +112,7 @@ describe('Qwen contract recognition', () => {
     const result = await recognizer.recognize({ direction: 'purchase', contractText })
 
     expect(fetchImpl).toHaveBeenCalledOnce()
+    expect(result.fields.contractTitle).toMatchObject({ value: '产品采购合同', confidence: 'high' })
     expect(result.fields.contractNumber).toMatchObject({ value: 'PO-2026-001', confidence: 'high' })
     expect(result.fields.expiryDate).toEqual({ value: null, sourceText: null, confidence: 'low' })
     expect(result.warnings).toContain('expiryDate 缺少可核对的原文证据，已留空')

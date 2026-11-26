@@ -1,6 +1,6 @@
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport';
 import { Button } from "@trada/ui/controls";
-import { Field,FormGrid,SelectField } from "@trada/ui/form";
+import { Field,SelectField } from "@trada/ui/form";
 import { useConfirmDialog } from "@trada/ui/surfaces";
 import { Plus,Trash2 } from "lucide-react";
 import { useEffect,useRef,useState } from "react";
@@ -13,8 +13,8 @@ import { notify } from "../toast";
 import { useInputDraft } from "../useInputDraft";
 import { restoreWorkflowForm,workflowDraftContext,workflowDraftFields,workflowDraftSubmitAction } from "../workflowDraftState";
 import { type Selection } from "../workflowTypes";
-import { dealBusinessPath,dealDisplayName,dealProjectName,errorMessage,labelOfDeal,labelOfExecution,productDisplayName } from "../workspaceModel";
-import { CONTRACT_RECOGNITION_FIELD_LABELS,CONTRACT_RECOGNITION_FORM_FIELDS,MAX_CONTRACT_RECOGNITION_FILE_BYTES,ORDER_RECOGNITION_FORM_FIELDS,RECOGNITION_DOCUMENT_TYPE_LABELS,STANDARD_TAX_RATE_OPTIONS,emptyWorkflowForm,folioOptionSelection,recognitionDocumentKind,type FolioSelection } from "./workflowModalModel";
+import { dealBusinessPath,dealDisplayName,dealProjectName,errorMessage,formatAmount,labelOfDeal,labelOfExecution,productDisplayName } from "../workspaceModel";
+import { CONTRACT_RECOGNITION_FIELD_LABELS,CONTRACT_RECOGNITION_FORM_FIELDS,MAX_CONTRACT_RECOGNITION_FILE_BYTES,ORDER_RECOGNITION_FORM_FIELDS,RECOGNITION_DOCUMENT_TYPE_LABELS,STANDARD_TAX_RATE_OPTIONS,computeContractLineSubtotal,computeContractLinesTotal,emptyWorkflowForm,folioOptionSelection,recognitionDocumentKind,type FolioSelection } from "./workflowModalModel";
 
 export type EditableContractLine = {
   id?: string;
@@ -88,8 +88,9 @@ export function useWorkflowModalState({
   const [sharedContractDealId, setSharedContractDealId] = useState("");
   const [contractSaveStatus, setContractSaveStatus] = useState<Record<"purchase" | "sale", "idle" | "saved" | "saved_missing_attachment" | "saving">>({ purchase: "idle", sale: "idle" });
   const recognitionRequestIdRef = useRef(0);
+  const recognitionAbortRef = useRef<AbortController | null>(null);
   const autoRecognizeSkipRef = useRef(0);
-  const recognizeContractRef = useRef<(sourceFile?: File | null, targetAttachmentId?: string) => Promise<void>>(async () => undefined);
+  const recognizeContractRef = useRef<(sourceFile?: File | null, targetAttachmentId?: string, options?: { background?: boolean }) => Promise<void>>(async () => undefined);
   const recognizeExecutionOrderRef = useRef<(sourceFile?: File | null) => Promise<void>>(async () => undefined);
   const [recognizing, setRecognizing] = useState(false);
   const [aiPopoverOpen, setAiPopoverOpen] = useState(false);
@@ -167,6 +168,8 @@ export function useWorkflowModalState({
 
   useEffect(() => {
     autoRecognizeSkipRef.current = 2;
+    recognitionAbortRef.current?.abort();
+    recognitionAbortRef.current = null;
     recognitionRequestIdRef.current += 1;
     setError("");
     setFile(null);
@@ -200,7 +203,7 @@ export function useWorkflowModalState({
     if (selection.ownEntity) Object.assign(next, { name: selection.ownEntity.name, shortName: selection.ownEntity.shortName ?? "", taxId: selection.ownEntity.taxId ?? "", masterStatus: selection.ownEntity.status });
     if (selection.category) Object.assign(next, { category: selection.category.name, masterStatus: selection.category.status });
     if (selection.product) Object.assign(next, { productCode: selection.product.code, productName: selection.product.name, productCategoryId: selection.product.categoryId, specification: selection.product.specification ?? "", masterStatus: selection.product.status });
-    if (selection.contract) Object.assign(next, { contractTitle: selection.contract.title ?? "", documentNature: selection.contract.documentNature ?? (selection.contract.contractStructure === "framework" ? "framework" : "formal"), tradeTerm: selection.contract.tradeTerm ?? "", contractNumber: selection.contract.contractNumber, ownEntityId: selection.contract.ownEntityId ?? "", contractPartyId: selection.contract.partyId, currency: selection.contract.currency ?? "CNY", quantity: selection.contract.quantity ?? "", quantityUnit: selection.contract.quantityUnit ?? "", pricingMode: selection.contract.pricingMode, unitPrice: selection.contract.unitPrice ?? "", totalAmount: selection.contract.totalAmount ?? "", taxBasis: selection.contract.taxBasis ?? "tax_inclusive", taxRate: selection.contract.taxRate ?? "13", priceBasis: selection.contract.priceBasis ?? "delivered", paymentDays: String(selection.contract.paymentDays ?? 0), start: selection.contract.executionStartDate ?? "", end: selection.contract.executionEndDate ?? "", directCosts: (selection.contract.directCosts ?? []).map((cost) => `${cost.label}=${cost.amount}`).join("\n"), contractDirection: selection.contract.direction, signedDate: selection.contract.signedDate ?? "", effectiveDate: selection.contract.effectiveDate ?? "", expiryDate: selection.contract.expiryDate ?? "", dealId: selection.contract.dealId ?? "", commercialTermsMode: selection.contract.contractStructure === "framework" ? "framework" : "priced", revisionDocumentKind: selection.contract.contractStructure === "framework" ? "addendum" : "main_contract" });
+    if (selection.contract) Object.assign(next, { contractTitle: selection.contract.title ?? "", documentNature: selection.contract.documentNature ?? (selection.contract.contractStructure === "framework" ? "framework" : "formal"), tradeTerm: selection.contract.tradeTerm ?? "", contractNumber: selection.contract.contractNumber, ownEntityId: selection.contract.ownEntityId ?? "", contractPartyId: selection.contract.partyId, currency: selection.contract.currency ?? "CNY", quantity: selection.contract.quantity ?? "", quantityUnit: selection.contract.quantityUnit ?? "", pricingMode: selection.contract.pricingMode, unitPrice: selection.contract.unitPrice ?? "", totalAmount: selection.contract.totalAmount ?? "", taxBasis: selection.contract.taxBasis ?? "tax_inclusive", taxRate: selection.contract.taxRate ?? "13", priceBasis: selection.contract.priceBasis ?? "delivered", paymentDays: String(selection.contract.paymentDays ?? 0), start: selection.contract.executionStartDate ?? "", end: selection.contract.executionEndDate ?? "", directCosts: (selection.contract.directCosts ?? []).map((cost) => `${cost.label}=${cost.amount}`).join("\n"), contractDirection: selection.contract.direction, signedDate: selection.contract.signedDate ?? "", effectiveDate: selection.contract.effectiveDate ?? selection.contract.executionStartDate ?? "", expiryDate: selection.contract.expiryDate ?? selection.contract.executionEndDate ?? "", dealId: selection.contract.dealId ?? "", commercialTermsMode: selection.contract.contractStructure === "framework" ? "framework" : "priced", revisionDocumentKind: selection.contract.contractStructure === "framework" ? "addendum" : "main_contract" });
     if (selection.kind === "contractLines" && selection.contract) {
       const today = new Date().toISOString().slice(0, 10);
       const existingLines = selection.contract.lines ?? [];
@@ -429,9 +432,15 @@ export function useWorkflowModalState({
       });
     return () => { cancelled = true; };
   }, [selection.kind, selectedDraftAttachment?.sha256]);
+  useEffect(() => () => {
+    recognitionAbortRef.current?.abort();
+  }, []);
   useEffect(() => {
     if (!draftEnabled || !selectedDraftAttachment || lastRecognizedDraftAttachment.current === selectedDraftAttachment.id || !boot.capabilities.recognizeContracts || !boot.capabilities.recognizeContractFiles) return;
-    if (selection.kind === "contractRevision") {
+    if (selection.kind === "legalContract") {
+      lastRecognizedDraftAttachment.current = selectedDraftAttachment.id;
+      void recognizeContractRef.current(undefined, selectedDraftAttachment.id, { background: true });
+    } else if (selection.kind === "contractRevision") {
       lastRecognizedDraftAttachment.current = selectedDraftAttachment.id;
       void recognizeContractRef.current(undefined, selectedDraftAttachment.id);
     } else if (selection.kind === "execution" && draftContext.dealId) {
@@ -739,7 +748,7 @@ export function useWorkflowModalState({
   };
   const validatedContractProductIds = () => {
     const productIds = (usesLineEditor ? selectedContractLines.map((row) => row.productId.trim()) : selectedContractProductIds.map((productId) => productId.trim()));
-    if (!productIds.length || productIds.some((productId) => !productId)) throw new ApiError("请为合同至少选择一个供应产品。", 400);
+    if (!productIds.length || productIds.some((productId) => !productId)) throw new ApiError("请为合同至少选择一个产品。", 400);
     if (new Set(productIds).size !== productIds.length) throw new ApiError("同一个产品不能在一份合同中重复关联。", 400);
     return productIds;
   };
@@ -760,9 +769,12 @@ export function useWorkflowModalState({
       changeReason: row.changeReason.trim(),
     }));
   };
+  const contractLinesTotal = computeContractLinesTotal(selectedContractLines);
+  const contractCurrency = (form.currency || "CNY") as Currency;
+  const contractTaxTag = form.taxBasis === "tax_exclusive" ? "未税" : "含税";
   const contractProductEditor = usesLineEditor ? (
     <fieldset className="richer-form-section richer-contract-products">
-      <legend>供应产品</legend>
+      <legend>产品明细</legend>
       <div className="richer-contract-products__list">
         {selectedContractLines.map((row, index) => {
           const selectedElsewhere = new Set(selectedContractLines.filter((_, currentIndex) => currentIndex !== index).map((item) => item.productId));
@@ -772,54 +784,65 @@ export function useWorkflowModalState({
               .map((product) => ({ value: product.id, label: productDisplayName(product) })),
             ...productOptions.filter((option) => folioOptionSelection(option.value) && !selectedElsewhere.has(option.value)),
           ], 'products', row.productId);
+          const lineSubtotal = computeContractLineSubtotal(row);
           return (
-            <div className="richer-contract-line-card" key={`${index}:${row.id ?? row.productId}`}>
-              <FormGrid>
-                <SelectField
-                  label={`供应产品 ${index + 1}`}
-                  required
-                  highlight={showContractValidation && !row.productId.trim()}
-                  options={options}
-                  value={row.productId}
-                  onChange={(value) => { const selected = folioOptionSelection(value); if (!selected) { updateContractProductLine(index, { productId: value }); return; } selectFromFolio("products", async (sourceId) => { setProducts(await richerApi.products()); updateContractProductLine(index, { productId: sourceId }); }, undefined, selected); }}
-                  createAction={boot.capabilities.createProducts ? {
-                    label: "新增产品",
-                    onSelect: () => openFolioCreateModal({
-                      table: "products",
-                      onCreated: async (sourceId) => {
-                        setProducts(await richerApi.products());
-                        updateContractProductLine(index, { productId: sourceId });
-                        notify("产品已写入 Folio 并自动选中", "success");
-                      },
-                    }),
-                  } : undefined}
-                  wrapOptionLabels
-                />
-                <Field label="数量" inputMode="decimal" placeholder="留空即框架" value={row.quantity} onChange={(value) => updateContractProductLine(index, { quantity: value })} />
-                <SelectField label="数量单位" options={quantityUnitOptions} value={row.quantityUnit} onChange={(value) => updateContractProductLine(index, { quantityUnit: value })} sortOptions={false} />
-                <SelectField label="计价方式" options={[{ value: "unit_price", label: "按单价" }, { value: "total_amount", label: "按总价" }]} value={row.pricingMode} onChange={(value) => updateContractProductLine(index, { pricingMode: value as "unit_price" | "total_amount" })} sortOptions={false} />
-                {row.pricingMode === "total_amount" ? (
-                  <Field label="行总价" inputMode="decimal" placeholder="留空待报价" value={row.totalAmount} onChange={(value) => updateContractProductLine(index, { totalAmount: value })} />
-                ) : (
-                  <Field label="单价" inputMode="decimal" placeholder="留空待报价" value={row.unitPrice} onChange={(value) => updateContractProductLine(index, { unitPrice: value })} />
-                )}
-                <SelectField label="增值税率" options={taxRateOptions(row.taxRate)} value={row.taxRate} onChange={(value) => updateContractProductLine(index, { taxRate: value })} sortOptions={false} />
-              </FormGrid>
+            <div className={`richer-contract-line-row${selectedContractLines.length > 1 ? " has-remove" : ""}`} key={`${index}:${row.id ?? row.productId}`}>
+              <SelectField
+                label={`产品 ${index + 1}`}
+                required
+                highlight={showContractValidation && !row.productId.trim()}
+                options={options}
+                value={row.productId}
+                onChange={(value) => { const selected = folioOptionSelection(value); if (!selected) { updateContractProductLine(index, { productId: value }); return; } selectFromFolio("products", async (sourceId) => { setProducts(await richerApi.products()); updateContractProductLine(index, { productId: sourceId }); }, undefined, selected); }}
+                createAction={boot.capabilities.createProducts ? {
+                  label: "新增产品",
+                  onSelect: () => openFolioCreateModal({
+                    table: "products",
+                    onCreated: async (sourceId) => {
+                      setProducts(await richerApi.products());
+                      updateContractProductLine(index, { productId: sourceId });
+                      notify("产品已写入 Folio 并自动选中", "success");
+                    },
+                  }),
+                } : undefined}
+                wrapOptionLabels
+              />
+              <Field label="数量" inputMode="decimal" placeholder="留空即框架" value={row.quantity} onChange={(value) => updateContractProductLine(index, { quantity: value })} />
+              <SelectField label="数量单位" options={quantityUnitOptions} value={row.quantityUnit} onChange={(value) => updateContractProductLine(index, { quantityUnit: value })} sortOptions={false} />
+              <SelectField label="计价方式" options={[{ value: "unit_price", label: "按单价" }, { value: "total_amount", label: "按总价" }]} value={row.pricingMode} onChange={(value) => updateContractProductLine(index, { pricingMode: value as "unit_price" | "total_amount" })} sortOptions={false} />
+              {row.pricingMode === "total_amount" ? (
+                <Field label="行总价" inputMode="decimal" placeholder="留空待报价" value={row.totalAmount} onChange={(value) => updateContractProductLine(index, { totalAmount: value })} />
+              ) : (
+                <Field label="单价" inputMode="decimal" placeholder="留空待报价" value={row.unitPrice} onChange={(value) => updateContractProductLine(index, { unitPrice: value })} />
+              )}
+              <SelectField label="增值税率" options={taxRateOptions(row.taxRate)} value={row.taxRate} onChange={(value) => updateContractProductLine(index, { taxRate: value })} sortOptions={false} />
+              <div className="richer-contract-line-row__subtotal" aria-label={`产品 ${index + 1} 行小计`}>
+                <span>行小计</span>
+                <strong>{lineSubtotal !== null ? formatAmount(lineSubtotal.toFixed(2), contractCurrency) : "—"}</strong>
+              </div>
               {selectedContractLines.length > 1 ? (
-                <div className="richer-contract-line-card__actions">
-                  <Button aria-label={`移除供应产品 ${index + 1}`} icon={<Trash2 size={15} />} variant="danger" onClick={() => removeContractProduct(index)}>移除</Button>
+                <div className="richer-contract-line-row__remove">
+                  <Button aria-label={`移除产品 ${index + 1}`} icon={<Trash2 size={15} />} variant="danger" onClick={() => removeContractProduct(index)}><span className="sr-only">移除</span></Button>
                 </div>
               ) : null}
             </div>
           );
         })}
       </div>
-      <div className="richer-contract-products__actions">
-        <Button disabled={selectedContractLines.length >= 50 || selectedContractLines.some((row) => !row.productId)} icon={<Plus size={15} />} variant="secondary" onClick={addContractProduct}>增加产品</Button>
+      <div className="richer-contract-products__footer">
+        <div className="richer-contract-products__actions">
+          <Button disabled={selectedContractLines.length >= 50 || selectedContractLines.some((row) => !row.productId)} icon={<Plus size={15} />} variant="secondary" onClick={addContractProduct}>增加产品</Button>
+        </div>
+        {contractLinesTotal.total !== null ? (
+          <div className="richer-contract-products__total" role="status" aria-live="polite">
+            <span>预计合同总额（{contractTaxTag}）</span>
+            <strong>{formatAmount(contractLinesTotal.total.toFixed(2), contractCurrency)}</strong>
+          </div>
+        ) : null}
       </div>
     </fieldset>
   ) : (
-    <fieldset className="richer-form-section richer-contract-products"><legend>供应产品</legend>
+    <fieldset className="richer-form-section richer-contract-products"><legend>产品明细</legend>
       <div className="richer-contract-products__list">
         {selectedContractProductIds.map((productId, index) => {
           const selectedElsewhere = new Set(selectedContractProductIds.filter((_, currentIndex) => currentIndex !== index));
@@ -831,7 +854,7 @@ export function useWorkflowModalState({
           ], 'products', productId);
           return <div className="richer-contract-products__row" key={`${index}:${productId}`}>
             <SelectField
-              label={`供应产品 ${index + 1}`}
+              label={`产品 ${index + 1}`}
               required
               options={options}
               value={productId}
@@ -849,7 +872,7 @@ export function useWorkflowModalState({
               } : undefined}
               wrapOptionLabels
             />
-            <Button aria-label={`移除供应产品 ${index + 1}`} disabled={selectedContractProductIds.length === 1} icon={<Trash2 size={15} />} variant="danger" onClick={() => removeContractProduct(index)}>移除</Button>
+            <Button aria-label={`移除产品 ${index + 1}`} disabled={selectedContractProductIds.length === 1} icon={<Trash2 size={15} />} variant="danger" onClick={() => removeContractProduct(index)}>移除</Button>
           </div>;
         })}
       </div>
@@ -885,6 +908,8 @@ export function useWorkflowModalState({
   const switchContractDirection = async (direction: "purchase" | "sale") => {
     if (direction === form.contractDirection) return;
     if (!selection.deal && selection.kind === "legalContract") {
+      recognitionAbortRef.current?.abort();
+      recognitionAbortRef.current = null;
       recognitionRequestIdRef.current += 1;
       setRecognizing(false);
       setAiPopoverOpen(false);
@@ -896,7 +921,7 @@ export function useWorkflowModalState({
       const prevDir = form.contractDirection === "sale" ? "sale" : "purchase";
       setContractProductIds(current => ({ ...current, [direction]: current[prevDir] }));
       setContractProductLines(current => ({ ...current, [direction]: current[prevDir].map((row) => ({ ...row })) }));
-      setForm(current => ({ ...current, contractDirection: direction, contractPartyId: "" }));
+      setForm(current => ({ ...current, contractDirection: direction }));
       return;
     }
     if (pendingAttachmentCount) { setError("请先重试或移除未上传的附件，再切换合同方向。"); return; }
@@ -907,7 +932,8 @@ export function useWorkflowModalState({
     } catch (cause) { setError(errorMessage(cause)); }
     finally { setSaving(false); }
   };
-  const recognizeContract = async (sourceFile?: File | null, targetAttachmentId?: string) => {
+  const recognizeContract = async (sourceFile?: File | null, targetAttachmentId?: string, options?: { background?: boolean }) => {
+    const background = Boolean(options?.background);
     const direction = form.contractDirection as "purchase" | "sale";
     const dealId = selectedContractDeal?.id || form.dealId || undefined;
     const contractFile = sourceFile ?? (selection.kind === "contractRevision" ? file : contractFiles[direction]);
@@ -918,31 +944,38 @@ export function useWorkflowModalState({
     setRecognitionError("");
     setRecognitionApplied(false);
     if (!boot.capabilities.recognizeContracts) {
-      setRecognitionError("千问识别服务尚未配置，请联系系统管理员。");
+      if (!background) setRecognitionError("千问识别服务尚未配置，请联系系统管理员。");
       return;
     }
     if (!contractFile && !targetAttachment) {
-      setRecognitionError(`请先上传${RECOGNITION_DOCUMENT_TYPE_LABELS[documentType]}。`);
+      if (!background) setRecognitionError(`请先上传${RECOGNITION_DOCUMENT_TYPE_LABELS[documentType]}。`);
       return;
     }
     if (contractFile && contractFile.size > MAX_CONTRACT_RECOGNITION_FILE_BYTES) {
-      setRecognitionError("合同识别文件不能超过 10 MB。");
+      if (!background) setRecognitionError("合同识别文件不能超过 10 MB。");
       return;
     }
     if (!boot.capabilities.recognizeContractFiles) {
-      setRecognitionError("合同视觉识别功能尚未启用，请联系管理员或稍后重试。");
+      if (!background) setRecognitionError("合同视觉识别功能尚未启用，请联系管理员或稍后重试。");
       return;
     }
+    recognitionAbortRef.current?.abort();
+    const controller = new AbortController();
+    recognitionAbortRef.current = controller;
     const requestId = ++recognitionRequestIdRef.current;
     try {
       setRecognizing(true);
-      if (draftEnabled) await inputDraft.save();
-      const recognition = await richerApi.recognizeContract({ dealId, direction, documentType, ...(draftEnabled && inputDraft.draft && targetAttachment ? { draftId: inputDraft.draft.id, attachmentId: targetAttachment.id } : { file: contractFile ?? undefined }) });
+      if (draftEnabled && (!inputDraft.draft || inputDraft.dirty)) await inputDraft.save();
+      const recognition = await richerApi.recognizeContract({ dealId, direction, documentType, ...(draftEnabled && inputDraft.draft && targetAttachment ? { draftId: inputDraft.draft.id, attachmentId: targetAttachment.id } : { file: contractFile ?? undefined }) }, controller.signal);
       if (recognitionRequestIdRef.current !== requestId) return;
       setContractRecognition(recognition);
-      setAiPopoverOpen(true);
+      if (background) {
+        notify("AI 识别完成，可点击「查看识别结果」核对填入", "info");
+      } else {
+        setAiPopoverOpen(true);
+      }
       setRecognitionAppliedFields(new Set());
-      setRecognitionFieldValues(Object.fromEntries(Object.entries(recognition.fields).map(([name, field]) => [name, field.value ?? ""])) as Partial<Record<keyof ContractRecognition["fields"], string>>);
+      setRecognitionFieldValues(Object.fromEntries(Object.entries(recognition.fields).map(([name, field]) => [name, field?.value ?? ""])) as Partial<Record<keyof ContractRecognition["fields"], string>>);
       setRecognitionDirectCosts(recognition.directCosts.map((cost) => ({ label: cost.label.value ?? "", amount: cost.amount.value ?? "" })));
       setRecognitionIdentityTargets({ first: "ownEntity", second: "party" });
       setRecognitionIdentitySelections({ first: recognition.matches.ownEntityId ?? "", second: recognition.matches.partyId ?? "" });
@@ -951,11 +984,11 @@ export function useWorkflowModalState({
         ...(recognition.matches.ownEntityId && !current.ownEntityId ? { ownEntityId: recognition.matches.ownEntityId } : {}),
         ...(recognition.matches.partyId && !current.contractPartyId ? { contractPartyId: recognition.matches.partyId } : {}),
       }));
-        } catch (cause) {
-      if (recognitionRequestIdRef.current !== requestId) return;
+    } catch (cause) {
+      if (controller.signal.aborted || recognitionRequestIdRef.current !== requestId) return;
       setContractRecognition(null);
       setRecognitionError(errorMessage(cause));
-      setAiPopoverOpen(true);
+      if (!background) setAiPopoverOpen(true);
     } finally {
       if (recognitionRequestIdRef.current === requestId) setRecognizing(false);
     }
@@ -1064,6 +1097,14 @@ export function useWorkflowModalState({
         const value = recognitionFieldValues[fieldName] ?? contractRecognition.fields[fieldName]?.value;
         if (value) next[formName] = value;
       }
+      if (usesLineEditor) {
+        const recognizedEffective = recognitionFieldValues.effectiveDate ?? contractRecognition.fields.effectiveDate?.value;
+        const recognizedExpiry = recognitionFieldValues.expiryDate ?? contractRecognition.fields.expiryDate?.value;
+        const recognizedStart = recognitionFieldValues.executionStartDate ?? contractRecognition.fields.executionStartDate?.value;
+        const recognizedEnd = recognitionFieldValues.executionEndDate ?? contractRecognition.fields.executionEndDate?.value;
+        if (!recognizedEffective && recognizedStart && !next.effectiveDate) next.effectiveDate = recognizedStart;
+        if (!recognizedExpiry && recognizedEnd && !next.expiryDate) next.expiryDate = recognizedEnd;
+      }
       if (!usesLineEditor) {
         if (recognizedUnitPrice) next.pricingMode = "unit_price";
         else if (recognizedTotalAmount) next.pricingMode = "total_amount";
@@ -1111,6 +1152,8 @@ export function useWorkflowModalState({
         ...current,
         ...(fieldName === "unitPrice" ? { pricingMode: "unit_price" } : fieldName === "totalAmount" ? { pricingMode: "total_amount" } : {}),
         [formName]: value,
+        ...(usesLineEditor && fieldName === "executionStartDate" && !current.effectiveDate ? { effectiveDate: value } : {}),
+        ...(usesLineEditor && fieldName === "executionEndDate" && !current.expiryDate ? { expiryDate: value } : {}),
       }));
     }
     setRecognitionApplied(false);
@@ -1208,8 +1251,8 @@ export function useWorkflowModalState({
         ...(form.priceBasis ? { priceBasis: form.priceBasis as "delivered" | "ex_works" } : {}),
         ...(form.tradeTerm ? { tradeTerm: form.tradeTerm as import("../api").TradeTerm } : {}),
         ...(form.paymentDays !== "" ? { paymentDays: Number(form.paymentDays) } : {}),
-        ...(form.start ? { executionStartDate: form.start } : {}),
-        ...(form.end ? { executionEndDate: form.end } : {}),
+        ...(form.effectiveDate || form.start ? { executionStartDate: form.effectiveDate || form.start } : {}),
+        ...(form.expiryDate || form.end ? { executionEndDate: form.expiryDate || form.end } : {}),
         signedDate: form.signedDate || undefined,
         effectiveDate: form.effectiveDate || undefined,
         expiryDate: form.expiryDate || undefined,

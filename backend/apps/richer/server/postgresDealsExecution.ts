@@ -131,8 +131,8 @@ export async function repo_contractCommercial(this: PostgresRicherBusinessReposi
     if (priceBasis && !['delivered', 'ex_works'].includes(priceBasis)) throw new HttpError(400, '合同价格基准无效')
     const paymentDays = input.paymentDays ?? current?.paymentDays ?? null
     if (paymentDays !== null && (!Number.isInteger(paymentDays) || paymentDays < 0 || paymentDays > 3650)) throw new HttpError(400, '合同账期天数无效')
-    const executionStartSource = input.executionStartDate ?? current?.executionStartDate
-    const executionEndSource = input.executionEndDate ?? current?.executionEndDate
+    const executionStartSource = input.executionStartDate ?? input.effectiveDate ?? current?.executionStartDate ?? current?.effectiveDate
+    const executionEndSource = input.executionEndDate ?? input.expiryDate ?? current?.executionEndDate ?? current?.expiryDate
     const executionStartDate = executionStartSource ? validDate(executionStartSource, '合同履行开始日期') : null
     const executionEndDate = executionEndSource ? validDate(executionEndSource, '合同履行结束日期') : null
     if (executionStartDate && executionEndDate && executionEndDate < executionStartDate) throw new HttpError(400, '合同履行结束日期不能早于开始日期')

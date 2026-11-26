@@ -10,15 +10,46 @@
 .richer-ai-recognition__popover-head strong { font-size: 14px; }
 .richer-contract-upload-top { display: grid; gap: 10px; }
 .richer-draft-attachments--compact { gap: 10px; }
-.richer-draft-attachments__compact-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
-.richer-compact-upload { display: inline-flex; align-items: center; gap: 8px; min-height: var(--trada-control-height, 36px); padding: 0 14px; border: 1px dashed var(--color-border-strong, var(--color-border)); border-radius: 8px; background: var(--color-surface); color: var(--color-text-primary); font-size: 13px; font-weight: 600; cursor: pointer; transition: border-color 140ms ease, background-color 140ms ease; width: fit-content; }
-.richer-compact-upload:hover, .richer-compact-upload.is-dragover { border-color: var(--color-brand); background: var(--color-brand-soft); color: var(--color-brand-strong); }
-.richer-compact-upload.is-disabled { opacity: 0.55; cursor: not-allowed; pointer-events: none; }
-.richer-compact-upload:focus-within { outline: 2px solid var(--color-brand); outline-offset: 2px; }
+.richer-draft-attachments__dropzone-card { display: grid; gap: 10px; }
+.richer-draft-attachments__ai-bar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
 .richer-input-workspace__status-bar { display: flex; justify-content: flex-end; min-height: 0; }
 .richer-input-workspace__status-bar:empty { display: none; }
-.richer-contract-line-card { border: 1px solid var(--color-border); border-radius: 8px; padding: 12px; display: grid; gap: 10px; background: var(--color-surface); }
-.richer-contract-line-card__actions { display: flex; justify-content: flex-end; }
+.richer-contract-top-grid { display: grid; grid-template-columns: minmax(290px, 0.92fr) minmax(0, 1.48fr); gap: 14px; align-items: stretch; }
+.richer-contract-upload-section, .richer-contract-signing-section, .richer-contract-commercial-section, .richer-contract-attribution-section { align-content: start; }
+.richer-contract-signing-modules { display: grid; gap: 12px; }
+.richer-contract-signing-module { display: grid; gap: 6px; min-width: 0; }
+.richer-contract-signing-module + .richer-contract-signing-module { padding-top: 10px; border-top: 1px solid var(--color-divider); }
+.richer-contract-signing-module__title { font-size: 12px; font-weight: 650; color: var(--color-text-secondary); letter-spacing: 0.02em; }
+.richer-contract-signing-row { display: grid; gap: 10px; align-items: end; min-width: 0; }
+.richer-contract-signing-row--basic { grid-template-columns: minmax(0, 1.45fr) minmax(110px, 0.85fr) minmax(110px, 0.85fr); }
+.richer-contract-signing-row--parties { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.richer-contract-signing-row--dates { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.richer-contract-line-row { display: grid; grid-template-columns: minmax(180px, 1.75fr) minmax(90px, 0.85fr) minmax(82px, 0.72fr) minmax(96px, 0.85fr) minmax(105px, 0.95fr) minmax(82px, 0.72fr) minmax(96px, auto); gap: 10px; align-items: end; padding-bottom: 10px; }
+.richer-contract-line-row.has-remove { grid-template-columns: minmax(180px, 1.75fr) minmax(90px, 0.85fr) minmax(82px, 0.72fr) minmax(96px, 0.85fr) minmax(105px, 0.95fr) minmax(82px, 0.72fr) minmax(96px, auto) auto; }
+.richer-contract-line-row + .richer-contract-line-row { padding-top: 10px; border-top: 1px solid var(--color-divider); }
+.richer-contract-line-row:last-child { padding-bottom: 0; }
+.richer-contract-line-row__subtotal { display: grid; gap: 4px; min-width: 0; text-align: right; padding-bottom: 7px; }
+.richer-contract-line-row__subtotal > span { font-size: 12px; color: var(--color-text-secondary); white-space: nowrap; }
+.richer-contract-line-row__subtotal > strong { font-family: var(--font-numeric); font-variant-numeric: tabular-nums; font-size: 13px; color: var(--color-heading); white-space: nowrap; }
+.richer-contract-line-row__remove { display: flex; align-items: flex-end; }
+.richer-contract-products__footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding-top: 4px; }
+.richer-contract-products__total { display: inline-flex; align-items: baseline; gap: 8px; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--color-border-panel); background: var(--color-surface); }
+.richer-contract-products__total > span { font-size: 12px; color: var(--color-text-secondary); }
+.richer-contract-products__total > strong { font-family: var(--font-numeric); font-variant-numeric: tabular-nums; font-size: 15px; color: var(--color-brand-strong); }
+.richer-contract-bottom-grid { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(260px, 0.85fr); gap: 14px; align-items: stretch; }
+.richer-contract-commercial-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; align-items: end; }
+.richer-contract-attribution-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-items: start; }
+.richer-input-workspace__footer--inline { justify-content: flex-end; }
+.richer-footer-reset-btn { margin-right: auto; opacity: 0.76; }
+.richer-footer-reset-btn:hover, .richer-footer-reset-btn:focus-visible { opacity: 1; }
+@media (max-width: 960px) {
+  .richer-contract-top-grid, .richer-contract-bottom-grid { grid-template-columns: minmax(0, 1fr); }
+  .richer-contract-line-row, .richer-contract-line-row.has-remove { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
+  .richer-contract-line-row__subtotal { text-align: left; }
+}
+@media (max-width: 640px) {
+  .richer-contract-signing-row--basic, .richer-contract-signing-row--parties, .richer-contract-signing-row--dates { grid-template-columns: minmax(0, 1fr); }
+}
 .richer-draft-attachments__list { display: grid; gap: 8px; }
 .richer-draft-attachment { align-items: center; border: 1px solid var(--color-border); border-radius: 8px; display: flex; gap: 12px; justify-content: space-between; min-height: 58px; padding: 10px 12px; }
 .richer-draft-attachment--failed { border-color: var(--color-danger); align-items: start; }

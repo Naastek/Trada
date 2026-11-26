@@ -381,10 +381,23 @@ function parseContractCommercial(body: Record<string, unknown>, requiredFields: 
   const missing = (value: unknown) => value === undefined || value === null || value === ''
   const pricingMode = missing(body.pricingMode) ? 'unit_price' : enumValue(body.pricingMode, 'pricingMode', ['unit_price', 'total_amount'] as const)
   const commercialFieldNames = ['currency', 'quantity', 'quantityUnit', 'taxBasis', 'taxRate', 'priceBasis', 'paymentDays', 'executionStartDate', 'executionEndDate'] as const
-  const hasCommercialTerms = commercialFieldNames.some((field) => !missing(body[field]))
+  const executionStartInput = !missing(body.executionStartDate) ? body.executionStartDate : body.effectiveDate
+  const executionEndInput = !missing(body.executionEndDate) ? body.executionEndDate : body.expiryDate
+  const commercialFieldValues: Record<typeof commercialFieldNames[number], unknown> = {
+    currency: body.currency,
+    quantity: body.quantity,
+    quantityUnit: body.quantityUnit,
+    taxBasis: body.taxBasis,
+    taxRate: body.taxRate,
+    priceBasis: body.priceBasis,
+    paymentDays: body.paymentDays,
+    executionStartDate: executionStartInput,
+    executionEndDate: executionEndInput,
+  }
+  const hasCommercialTerms = commercialFieldNames.some((field) => !missing(commercialFieldValues[field]))
   const hasLines = Array.isArray(body.lines) && body.lines.length > 0
   if (requiredFields && hasCommercialTerms && !hasLines && body.contractStructure === 'complete') {
-    const missingField = commercialFieldNames.find((field) => missing(body[field]))
+    const missingField = commercialFieldNames.find((field) => missing(commercialFieldValues[field]))
     if (missingField) throw new HttpError(400, `${missingField} 不能为空`)
     if (pricingMode === 'unit_price' && missing(body.unitPrice)) throw new HttpError(400, 'unitPrice 不能为空')
     if (pricingMode === 'total_amount' && missing(body.totalAmount)) throw new HttpError(400, 'totalAmount 不能为空')
@@ -409,8 +422,8 @@ function parseContractCommercial(body: Record<string, unknown>, requiredFields: 
   }
   if (!missing(body.priceBasis)) result.priceBasis = enumValue(body.priceBasis, 'priceBasis', ['delivered', 'ex_works'] as const)
   if (!missing(body.paymentDays)) result.paymentDays = integerValue(body.paymentDays, 'paymentDays', 0, 3650)
-  if (!missing(body.executionStartDate)) result.executionStartDate = dateString(body.executionStartDate, 'executionStartDate')
-  if (!missing(body.executionEndDate)) result.executionEndDate = dateString(body.executionEndDate, 'executionEndDate')
+  if (!missing(executionStartInput)) result.executionStartDate = dateString(executionStartInput, 'executionStartDate')
+  if (!missing(executionEndInput)) result.executionEndDate = dateString(executionEndInput, 'executionEndDate')
   return result
 }
 

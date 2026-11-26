@@ -85,8 +85,8 @@ export function hasCompleteCommercialTerms(contract: LegalContract) {
     contract.taxRate !== null &&
     contract.priceBasis &&
     contract.paymentDays !== null &&
-    contract.executionStartDate &&
-    contract.executionEndDate,
+    (contract.executionStartDate || contract.effectiveDate) &&
+    (contract.executionEndDate || contract.expiryDate),
   );
 }
 

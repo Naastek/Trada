@@ -18,6 +18,7 @@ export type RecognizedDirectCost = {
 
 export type ContractRecognitionResult = {
   fields: {
+    contractTitle: RecognizedField
     contractNumber: RecognizedField
     orderReference: RecognizedField
     ownEntityName: RecognizedField
@@ -64,7 +65,7 @@ export type QwenContractRecognizerOptions = {
 }
 
 const fieldNames = [
-  'contractNumber', 'orderReference', 'ownEntityName', 'ownEntityTaxId', 'counterpartyName', 'counterpartyTaxId',
+  'contractTitle', 'contractNumber', 'orderReference', 'ownEntityName', 'ownEntityTaxId', 'counterpartyName', 'counterpartyTaxId',
   'signedDate', 'effectiveDate', 'expiryDate', 'currency', 'quantity', 'quantityUnit', 'unitPrice', 'totalAmount', 'taxBasis',
   'taxRate', 'priceBasis', 'paymentDays', 'executionStartDate', 'executionEndDate',
 ] as const
@@ -92,10 +93,11 @@ quantityUnit 只提取数量旁明确写出的计量单位。unitPrice 只提取
 “采购/销售方向”始终是上传方自己的业务视角，不得根据文件标题中的“采购合同”、甲方/乙方称谓或对方模板命名反转方向。若提供了我方主体候选，合同一方与候选名称或税号明确匹配时，该方必须填入 ownEntity，另一方填入 counterparty。
 补充协议提到原合同时，signedDate 和 effectiveDate 只取当前上传文件自身的签署、盖章或生效日期；不得把正文引用的原合同签署日期当作当前文件日期。
 资料类型为“报价单”或“订单”时，也要提取其中能直接支持合同草稿的数量、单价、税口径、账期和履行日期。订单号、采购订单号、客户订单号或 PO 号填写 orderReference；订单明确约定的单一交货或履行日期填写 executionStartDate。报价单号或订单号不得冒充合同编号，只有原文明确标为合同编号时才填写 contractNumber。非订单资料的 orderReference 返回 null。
+contractTitle 提取合同封面或文首明确写出的合同名称或标题（例如“年度框架采购协议”“产品购销合同”等，不超过 200 字符）；原文没有明确标题时返回 null。
 warnings 最多 ${maxRecognitionWarnings} 条，每条不得超过 ${maxWarningLength} 个字符；不要在 warnings 中复述合同原文或 JSON 字段。
-fields 必须额外包含 orderReference，结构与 contractNumber 相同；订单资料按上述规则填写，其他资料返回 null。
+fields 必须额外包含 contractTitle 和 orderReference，结构与 contractNumber 相同；订单资料按上述规则填写，其他资料的 orderReference 返回 null。
 JSON 格式示例：
-{"fields":{"contractNumber":{"value":null,"sourceText":null,"confidence":"low"},"orderReference":{"value":null,"sourceText":null,"confidence":"low"},"ownEntityName":{"value":null,"sourceText":null,"confidence":"low"},"ownEntityTaxId":{"value":null,"sourceText":null,"confidence":"low"},"counterpartyName":{"value":null,"sourceText":null,"confidence":"low"},"counterpartyTaxId":{"value":null,"sourceText":null,"confidence":"low"},"signedDate":{"value":null,"sourceText":null,"confidence":"low"},"effectiveDate":{"value":null,"sourceText":null,"confidence":"low"},"expiryDate":{"value":null,"sourceText":null,"confidence":"low"},"currency":{"value":null,"sourceText":null,"confidence":"low"},"quantity":{"value":null,"sourceText":null,"confidence":"low"},"quantityUnit":{"value":null,"sourceText":null,"confidence":"low"},"unitPrice":{"value":null,"sourceText":null,"confidence":"low"},"totalAmount":{"value":null,"sourceText":null,"confidence":"low"},"taxBasis":{"value":null,"sourceText":null,"confidence":"low"},"taxRate":{"value":null,"sourceText":null,"confidence":"low"},"priceBasis":{"value":null,"sourceText":null,"confidence":"low"},"paymentDays":{"value":null,"sourceText":null,"confidence":"low"},"executionStartDate":{"value":null,"sourceText":null,"confidence":"low"},"executionEndDate":{"value":null,"sourceText":null,"confidence":"low"}},"directCosts":[],"warnings":[]}`
+{"fields":{"contractTitle":{"value":null,"sourceText":null,"confidence":"low"},"contractNumber":{"value":null,"sourceText":null,"confidence":"low"},"orderReference":{"value":null,"sourceText":null,"confidence":"low"},"ownEntityName":{"value":null,"sourceText":null,"confidence":"low"},"ownEntityTaxId":{"value":null,"sourceText":null,"confidence":"low"},"counterpartyName":{"value":null,"sourceText":null,"confidence":"low"},"counterpartyTaxId":{"value":null,"sourceText":null,"confidence":"low"},"signedDate":{"value":null,"sourceText":null,"confidence":"low"},"effectiveDate":{"value":null,"sourceText":null,"confidence":"low"},"expiryDate":{"value":null,"sourceText":null,"confidence":"low"},"currency":{"value":null,"sourceText":null,"confidence":"low"},"quantity":{"value":null,"sourceText":null,"confidence":"low"},"quantityUnit":{"value":null,"sourceText":null,"confidence":"low"},"unitPrice":{"value":null,"sourceText":null,"confidence":"low"},"totalAmount":{"value":null,"sourceText":null,"confidence":"low"},"taxBasis":{"value":null,"sourceText":null,"confidence":"low"},"taxRate":{"value":null,"sourceText":null,"confidence":"low"},"priceBasis":{"value":null,"sourceText":null,"confidence":"low"},"paymentDays":{"value":null,"sourceText":null,"confidence":"low"},"executionStartDate":{"value":null,"sourceText":null,"confidence":"low"},"executionEndDate":{"value":null,"sourceText":null,"confidence":"low"}},"directCosts":[],"warnings":[]}`
 
 function objectValue(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null

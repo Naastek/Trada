@@ -255,7 +255,7 @@ describe('Richer management accounting workspace', () => {
       records: [],
     }
     const field = (value: string | null) => ({ value, sourceText: value, confidence: value ? 'high' as const : 'low' as const })
-    const recognition = { dealId: deal.id, direction: 'sale' as const, fields: { contractNumber: field('SO-AI'), orderReference: field(null), ownEntityName: field('上海自有贸易有限公司'), ownEntityTaxId: field('91310000TEST'), counterpartyName: field('识别客户公司'), counterpartyTaxId: field('91320000CUSTOMER'), signedDate: field(null), effectiveDate: field(null), expiryDate: field(null), currency: field('CNY'), quantity: field('10.000'), unitPrice: field('100.00'), totalAmount: field(null), taxBasis: field('tax_inclusive'), taxRate: field('13'), priceBasis: field('delivered'), paymentDays: field('30'), executionStartDate: field('2026-08-01'), executionEndDate: field('2026-08-31') }, directCosts: [], warnings: [], provider: 'qwen' as const, model: 'qwen3.7-plus', matches: { ownEntityId: 'oe-1', partyId: null, partyMatchStatus: 'unresolved' as const } }
+    const recognition = { dealId: deal.id, direction: 'sale' as const, fields: { contractTitle: field('华南销售主合同'), contractNumber: field('SO-AI'), orderReference: field(null), ownEntityName: field('上海自有贸易有限公司'), ownEntityTaxId: field('91310000TEST'), counterpartyName: field('识别客户公司'), counterpartyTaxId: field('91320000CUSTOMER'), signedDate: field(null), effectiveDate: field(null), expiryDate: field(null), currency: field('CNY'), quantity: field('10.000'), unitPrice: field('100.00'), totalAmount: field(null), taxBasis: field('tax_inclusive'), taxRate: field('13'), priceBasis: field('delivered'), paymentDays: field('30'), executionStartDate: field('2026-08-01'), executionEndDate: field('2026-08-31') }, directCosts: [], warnings: [], provider: 'qwen' as const, model: 'qwen3.7-plus', matches: { ownEntityId: 'oe-1', partyId: null, partyMatchStatus: 'unresolved' as const } }
     const fetch = mockApi({ [`POST ${API}/contract-recognitions`]: { recognition }, '/trada/folio/api/bootstrap': folioBootstrap })
     render(<App />); await screen.findByText('合同资金与利润摘要'); openContractEntry(); fireEvent.click(screen.getByRole('combobox', { name: '选择合同类型' })); fireEvent.click(screen.getByRole('option', { name: '销售合同' })); uploadContractForRecognition()
     await waitFor(() => expect(screen.getByRole('button', { name: 'AI 识别上传文件' })).toBeEnabled())
@@ -317,7 +317,7 @@ describe('Richer management accounting workspace', () => {
     await screen.findByText('合同资金与利润摘要'); openContractEntry()
     const choose = (label: string, option: RegExp) => { fireEvent.click(screen.getByRole('combobox', { name: label })); fireEvent.click(screen.getByRole('option', { name: option })) }
     choose('选择我方签约主体', /上海自营/); choose('选择供应商往来主体', /上海供应商/); choose('选择数量单位', /^吨$/)
-    fireEvent.change(screen.getByLabelText('合同名称'), { target: { value: '华南采购主合同' } }); fireEvent.change(screen.getByLabelText('数量'), { target: { value: '20' } }); fireEvent.change(screen.getByLabelText('单价'), { target: { value: '80' } }); fireEvent.change(screen.getByLabelText('付款账期（天）'), { target: { value: '30' } }); fireEvent.change(screen.getByLabelText('履行开始日期'), { target: { value: '2026-08-01' } }); fireEvent.change(screen.getByLabelText('履行结束日期'), { target: { value: '2026-08-31' } })
+    fireEvent.change(screen.getByLabelText('合同名称'), { target: { value: '华南采购主合同' } }); fireEvent.change(screen.getByLabelText('数量'), { target: { value: '20' } }); fireEvent.change(screen.getByLabelText('单价'), { target: { value: '80' } }); fireEvent.change(screen.getByLabelText('付款账期（天）'), { target: { value: '30' } }); fireEvent.change(screen.getByLabelText('生效日期'), { target: { value: '2026-08-01' } }); fireEvent.change(screen.getByLabelText('到期日期'), { target: { value: '2026-08-31' } })
     fireEvent.change(screen.getByLabelText('上传合同附件'), { target: { files: [new File(['shared contract'], uploaded.fileName, { type: uploaded.mimeType })] } })
     expect((await screen.findAllByText(uploaded.fileName)).length).toBeGreaterThan(0)
     await waitFor(() => expect(fetch).toHaveBeenCalledWith(`${API}/input-drafts/draft-1/attachments`, expect.objectContaining({ method: 'POST' })))
@@ -348,7 +348,7 @@ describe('Richer management accounting workspace', () => {
     await screen.findByText('合同资金与利润摘要'); openContractEntry()
     const choose = (label: string, option: RegExp) => { fireEvent.click(screen.getByRole('combobox', { name: label })); fireEvent.click(screen.getByRole('option', { name: option })) }
     choose('选择我方签约主体', /上海自营/); choose('选择供应商往来主体', /上海供应商/); choose('选择数量单位', /^吨$/); choose('选择计价方式', /按总价/)
-    fireEvent.change(screen.getByLabelText('数量'), { target: { value: '300' } }); fireEvent.change(screen.getByLabelText('行总价'), { target: { value: '14040000' } }); fireEvent.change(screen.getByLabelText('付款账期（天）'), { target: { value: '30' } }); fireEvent.change(screen.getByLabelText('履行开始日期'), { target: { value: '2026-08-01' } }); fireEvent.change(screen.getByLabelText('履行结束日期'), { target: { value: '2026-08-31' } })
+    fireEvent.change(screen.getByLabelText('数量'), { target: { value: '300' } }); fireEvent.change(screen.getByLabelText('行总价'), { target: { value: '14040000' } }); fireEvent.change(screen.getByLabelText('付款账期（天）'), { target: { value: '30' } }); fireEvent.change(screen.getByLabelText('生效日期'), { target: { value: '2026-08-01' } }); fireEvent.change(screen.getByLabelText('到期日期'), { target: { value: '2026-08-31' } })
     fireEvent.change(screen.getByLabelText('上传合同附件'), { target: { files: [new File(['contract'], 'PO-TOTAL.pdf', { type: 'application/pdf' })] } })
     await waitFor(() => expect(fetch).toHaveBeenCalledWith(`${API}/input-drafts/draft-1/attachments`, expect.objectContaining({ method: 'POST' })))
     fireEvent.click(screen.getByRole('button', { name: '完成录入' }))
@@ -390,9 +390,9 @@ describe('Richer management accounting workspace', () => {
     const created = { ...legalContract, id: 'lc-multi-product', contractStructure: 'complete' as const, contractNumber: 'PO-MULTI', productIds: ['prod-1', 'prod-2'] }
     const fetch = mockApi({ [`POST ${API}/legal-contracts`]: { legalContract: created } }); render(<App />)
     await screen.findByText('合同资金与利润摘要'); openContractEntry()
-    expect(screen.getByRole('combobox', { name: '选择供应产品 1' })).toHaveValue('prod-1')
+    expect(screen.getByRole('combobox', { name: '选择产品 1' })).toHaveValue('prod-1')
     fireEvent.click(screen.getByRole('button', { name: '增加产品' }))
-    fireEvent.click(screen.getByRole('combobox', { name: '选择供应产品 2' })); fireEvent.click(screen.getByRole('option', { name: /高品位铜精矿/ }))
+    fireEvent.click(screen.getByRole('combobox', { name: '选择产品 2' })); fireEvent.click(screen.getByRole('option', { name: /高品位铜精矿/ }))
     const quantities = screen.getAllByLabelText('数量')
     const prices = screen.getAllByLabelText('单价')
     fireEvent.change(quantities[0]!, { target: { value: '10' } })
@@ -551,6 +551,79 @@ describe('Richer management accounting workspace', () => {
     expect(screen.getByText('正在更新资金与利润测算…')).toBeInTheDocument(); expect(screen.queryByRole('heading', { name: '多维度查看' })).not.toBeInTheDocument()
     resolveFiltered(new Response(JSON.stringify({ summary: reportingSummary }), { status: 200, headers: { 'content-type': 'application/json' } }))
     expect(await screen.findByRole('heading', { name: '多维度查看' })).toBeInTheDocument()
+  })
+
+  it('renders dashed upload dropzone with guidance, preserves counterparty on direction switch, computes live subtotals/totals, and auto-recognizes contractTitle', async () => {
+    const field = (value: string | null) => ({ value, sourceText: value, confidence: value ? 'high' as const : 'low' as const })
+    const recognition = {
+      dealId: null,
+      direction: 'purchase' as const,
+      fields: {
+        contractTitle: field('2026年度冷链原料采购合同'),
+        contractNumber: field('PO-AUTO-01'),
+        orderReference: field(null),
+        ownEntityName: field(null),
+        ownEntityTaxId: field(null),
+        counterpartyName: field(null),
+        counterpartyTaxId: field(null),
+        signedDate: field('2026-08-01'),
+        effectiveDate: field('2026-08-01'),
+        expiryDate: field('2026-12-31'),
+        currency: field('CNY'),
+        quantity: field('10'),
+        quantityUnit: field('吨'),
+        unitPrice: field('500'),
+        totalAmount: field(null),
+        taxBasis: field('tax_inclusive'),
+        taxRate: field('13'),
+        priceBasis: field('delivered'),
+        paymentDays: field('30'),
+        executionStartDate: field(null),
+        executionEndDate: field(null),
+      },
+      directCosts: [],
+      warnings: [],
+      provider: 'qwen' as const,
+      model: 'qwen3.7-plus',
+      matches: { ownEntityId: null, partyId: null, partyMatchStatus: 'unresolved' as const },
+    }
+    const salesActor = { ...actor, authUserId: 'u-sales', displayName: '销售甲', role: 'sales' as const }
+    const base = responses[`${API}/bootstrap`] as { capabilities: Record<string, boolean>; [key: string]: unknown }
+    const fetch = mockApi({
+      [`${API}/bootstrap`]: { ...base, actor: salesActor },
+      [`POST ${API}/contract-recognitions`]: { recognition },
+    })
+    render(<App />)
+    await screen.findByRole('heading', { name: '登记合同' })
+
+    expect(screen.getByText(/支持正式合同、框架合同、补充协议或报价单/)).toBeInTheDocument()
+    expect(screen.getByText('PDF')).toBeInTheDocument()
+    expect(screen.queryByLabelText('履行开始日期')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('履行结束日期')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '确认登记合同' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '清空重填' })).toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText('数量'), { target: { value: '12' } })
+    fireEvent.change(screen.getByLabelText('单价'), { target: { value: '250' } })
+    expect(screen.getByLabelText('产品 1 行小计')).toHaveTextContent('¥3,000.00')
+    expect(screen.getByText(/预计合同总额/)).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('combobox', { name: '选择供应商往来主体' }))
+    fireEvent.click(screen.getByRole('option', { name: '上海供应商' }))
+    fireEvent.click(screen.getByRole('combobox', { name: '选择合同类型' }))
+    fireEvent.click(screen.getByRole('option', { name: '销售合同' }))
+    expect(screen.getByRole('combobox', { name: '选择客户往来主体' })).toHaveTextContent('上海供应商')
+    expect(screen.queryByLabelText('合同往来集团')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('combobox', { name: '选择合同类型' }))
+    fireEvent.click(screen.getByRole('option', { name: '采购合同' }))
+
+    fireEvent.change(screen.getByLabelText('上传合同附件'), { target: { files: [new File(['contract'], 'coldchain.pdf', { type: 'application/pdf' })] } })
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith(`${API}/contract-recognitions`, expect.objectContaining({ method: 'POST' })))
+    const viewResultBtn = await screen.findByRole('button', { name: '查看识别结果' })
+    fireEvent.click(viewResultBtn)
+    expect(await screen.findByLabelText('识别结果：合同名称')).toHaveValue('2026年度冷链原料采购合同')
+    fireEvent.click(screen.getByRole('button', { name: '全部填入' }))
+    expect(screen.getByLabelText('合同名称')).toHaveValue('2026年度冷链原料采购合同')
   })
 
 })

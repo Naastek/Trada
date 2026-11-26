@@ -54,8 +54,8 @@ export function workflowDraftFields(input: {
     productIds: input.productIds,
     ...(input.contractLines ? { contractLines: input.contractLines } : {}),
     contractStructure: derivedStructure,
-    executionStartDate: input.form.start,
-    executionEndDate: input.form.end,
+    executionStartDate: kind === 'legal_contract' ? (input.form.effectiveDate || input.form.start) : input.form.start,
+    executionEndDate: kind === 'legal_contract' ? (input.form.expiryDate || input.form.end) : input.form.end,
     validFrom: input.form.start,
     validTo: input.form.end,
     label: input.form.name,
@@ -97,6 +97,10 @@ export function restoreWorkflowForm(draft: InputDraft, current: Record<string, s
   if (draft.formKind === 'legal_contract' || draft.formKind === 'execution_basis') {
     form.start = text('executionStartDate') || text('validFrom')
     form.end = text('executionEndDate') || text('validTo')
+    if (draft.formKind === 'legal_contract') {
+      if (!form.effectiveDate && form.start) form.effectiveDate = form.start
+      if (!form.expiryDate && form.end) form.expiryDate = form.end
+    }
     form.directCosts = text('directCostsText')
     form.contractPartyId = text('contractPartyId') || text('partyId')
   }

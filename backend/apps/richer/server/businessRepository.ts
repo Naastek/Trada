@@ -162,7 +162,7 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
     return party
   }
 
-   contractCommercial(input: Partial<ContractCommercialInput>, direction: 'purchase' | 'sale', current?: LegalContract) {
+   contractCommercial(input: Partial<ContractCommercialInput> & { effectiveDate?: string; expiryDate?: string }, direction: 'purchase' | 'sale', current?: LegalContract) {
     void direction
     if (input.directCosts !== undefined) throw new HttpError(400, '其他成本不属于合同内容，请在背靠背关系中追加')
     const ownEntityId = input.ownEntityId ?? current?.ownEntityId ?? null
@@ -194,8 +194,8 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
     if (priceBasis && !['delivered', 'ex_works'].includes(priceBasis)) throw new HttpError(400, '合同价格基准无效')
     const paymentDays = input.paymentDays ?? current?.paymentDays ?? null
     if (paymentDays !== null && (!Number.isInteger(paymentDays) || paymentDays < 0 || paymentDays > 3650)) throw new HttpError(400, '合同账期天数无效')
-    const executionStartSource = input.executionStartDate ?? current?.executionStartDate
-    const executionEndSource = input.executionEndDate ?? current?.executionEndDate
+    const executionStartSource = input.executionStartDate ?? input.effectiveDate ?? current?.executionStartDate ?? current?.effectiveDate
+    const executionEndSource = input.executionEndDate ?? input.expiryDate ?? current?.executionEndDate ?? current?.expiryDate
     const executionStartDate = executionStartSource ? dateValue(executionStartSource, '合同履行开始日期') : null
     const executionEndDate = executionEndSource ? dateValue(executionEndSource, '合同履行结束日期') : null
     if (executionStartDate && executionEndDate && executionEndDate < executionStartDate) throw new HttpError(400, '合同履行结束日期不能早于开始日期')
@@ -319,19 +319,21 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
     const evidence = [...this.documents.values()]
       .filter((document) => document.linkedType === 'legal_contract' && document.linkedId === contract.id && (document.contractRevisionId === revision.id || document.documentKind === 'main_contract'))
       .sort((left, right) => right.createdAt.localeCompare(left.createdAt))[0]
-    if (!evidence || !contract.quantity || !contract.quantityUnit || !contract.currency || !contract.taxBasis || contract.taxRate === null || !contract.priceBasis || contract.paymentDays === null || !contract.executionStartDate || !contract.executionEndDate) return
+    const effectiveStartDate = contract.executionStartDate ?? contract.effectiveDate
+    const effectiveEndDate = contract.executionEndDate ?? contract.expiryDate
+    if (!evidence || !contract.quantity || !contract.quantityUnit || !contract.currency || !contract.taxBasis || contract.taxRate === null || !contract.priceBasis || contract.paymentDays === null || !effectiveStartDate || !effectiveEndDate) return
     const now = new Date().toISOString()
     const id = randomUUID()
     const sourceType = evidence.documentKind === 'quotation' ? 'quotation' : evidence.documentKind === 'addendum' ? 'addendum' : evidence.documentKind === 'order' ? 'confirmed_order' : 'contract'
     const interval = {
       id: randomUUID(), basisId: id, originDraftBasisId: null, contractRevisionId: revision.id, sourceDocumentId: evidence.id,
-      startDate: contract.executionStartDate, endDate: contract.executionEndDate, currency: contract.currency, pricingMode: contract.pricingMode, unitPrice: contract.unitPrice, totalAmount: contract.totalAmount,
+      startDate: effectiveStartDate, endDate: effectiveEndDate, currency: contract.currency, pricingMode: contract.pricingMode, unitPrice: contract.unitPrice, totalAmount: contract.totalAmount,
       taxBasis: contract.taxBasis, taxRate: contract.taxRate, priceBasis: contract.priceBasis, paymentDays: contract.paymentDays, directCosts: revision.directCosts,
       entryStatus: 'completed' as const, changeReason: '完成合同录入时生成初始执行价格', createdByAuthUserId: actor.authUserId, createdAt: now,
     }
     this.executionBases.set(id, {
       id, contractId: contract.id, basisNumber: contract.contractNumber, sourceType, sourceDocumentId: evidence.id, contractRevisionId: revision.id,
-      purpose: 'independent', targetBasisId: null, entryStatus: 'completed', quantity: contract.quantity, quantityUnit: contract.quantityUnit, validFrom: contract.executionStartDate, validTo: contract.executionEndDate,
+      purpose: 'independent', targetBasisId: null, entryStatus: 'completed', quantity: contract.quantity, quantityUnit: contract.quantityUnit, validFrom: effectiveStartDate, validTo: effectiveEndDate,
       consumedQuantity: '0.000', remainingQuantity: contract.quantity, priceIntervals: [interval], createdByAuthUserId: actor.authUserId, completedAt: now, createdAt: now, updatedAt: now,
     })
     this.auditEvent('execution_basis.completed', 'execution_basis', id, actor)

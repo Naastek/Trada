@@ -80,7 +80,7 @@ export type ContractRecognition = {
   dealId: string | null
   direction: 'purchase' | 'sale'
   documentType?: RecognitionDocumentType
-  fields: Record<'contractNumber' | 'orderReference' | 'ownEntityName' | 'ownEntityTaxId' | 'counterpartyName' | 'counterpartyTaxId' | 'signedDate' | 'effectiveDate' | 'expiryDate' | 'currency' | 'quantity' | 'quantityUnit' | 'unitPrice' | 'totalAmount' | 'taxBasis' | 'taxRate' | 'priceBasis' | 'paymentDays' | 'executionStartDate' | 'executionEndDate', RecognizedContractField>
+  fields: Record<'contractTitle' | 'contractNumber' | 'orderReference' | 'ownEntityName' | 'ownEntityTaxId' | 'counterpartyName' | 'counterpartyTaxId' | 'signedDate' | 'effectiveDate' | 'expiryDate' | 'currency' | 'quantity' | 'quantityUnit' | 'unitPrice' | 'totalAmount' | 'taxBasis' | 'taxRate' | 'priceBasis' | 'paymentDays' | 'executionStartDate' | 'executionEndDate', RecognizedContractField>
   directCosts: Array<{ label: RecognizedContractField; amount: RecognizedContractField }>
   warnings: string[]
   provider: 'qwen'
@@ -299,7 +299,7 @@ export const richerApi = {
   reconcileOtherCost: async (id: string, payload: { actualAmount: string; occurredOn: string; expectedPaymentDate?: string; notes?: string } & EvidenceFilePayload, idempotencyKey?: string) => unwrap<OtherCostItem>(await request<unknown>(`/other-costs/${encodeURIComponent(id)}/reconcile`, { method: 'POST', ...idempotent(payload, idempotencyKey) }), 'otherCost'),
   findContractByFileSha256: async (sha256: string) => unwrap<DuplicateContractLookupResult>(await request<unknown>(`/legal-contracts/by-sha256/${encodeURIComponent(sha256)}`), 'duplicate'),
   upsertContractLines: async (contractId: string, payload: { mode?: 'replace' | 'quote_update'; lines: ContractLineInput[]; documentKind?: 'quotation' | 'addendum' | 'main_contract' | 'supporting' } & Partial<EvidenceFilePayload>) => unwrap<LegalContract>(await request<unknown>(`/legal-contracts/${encodeURIComponent(contractId)}/lines`, { method: 'PUT', body: JSON.stringify(payload) }), 'legalContract'),
-  recognizeContract: async (payload: { dealId?: string; direction: 'purchase' | 'sale'; documentType: RecognitionDocumentType; contractText?: string; file?: File; draftId?: string; attachmentId?: string }) => {
+  recognizeContract: async (payload: { dealId?: string; direction: 'purchase' | 'sale'; documentType: RecognitionDocumentType; contractText?: string; file?: File; draftId?: string; attachmentId?: string }, signal?: AbortSignal) => {
     const inferredMimeType = payload.file?.type || (payload.file?.name.toLowerCase().endsWith('.pdf') ? 'application/pdf' : payload.file?.name.toLowerCase().endsWith('.png') ? 'image/png' : 'image/jpeg')
     const dealPart = payload.dealId ? { dealId: payload.dealId } : {}
     const body = payload.draftId && payload.attachmentId
@@ -307,7 +307,7 @@ export const richerApi = {
       : payload.file
       ? { ...dealPart, direction: payload.direction, documentType: payload.documentType, fileName: payload.file.name, mimeType: inferredMimeType, base64: await fileToBase64(payload.file, 10 * 1024 * 1024) }
       : { ...dealPart, direction: payload.direction, documentType: payload.documentType, contractText: payload.contractText }
-    return unwrap<ContractRecognition>(await request<unknown>('/contract-recognitions', { method: 'POST', body: JSON.stringify(body) }), 'recognition')
+    return unwrap<ContractRecognition>(await request<unknown>('/contract-recognitions', { method: 'POST', body: JSON.stringify(body), signal }), 'recognition')
   },
   folioContracts: async (direction?: 'purchase' | 'sale') =>
     listEnvelope<FolioContractOption>(

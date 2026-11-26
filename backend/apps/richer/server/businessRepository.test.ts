@@ -737,4 +737,36 @@ describe('Richer business invariants', () => {
     expect(second).toMatchObject({ rootDocumentId: first.id, version: 2, isCurrent: true })
     await expect(repository.insertDocument({ fileName: 'contract-v3.pdf', mimeType: 'application/pdf', byteSize: 13, sha256: 'c', storageKey: 'three', linkedType: 'legal_contract', linkedId: contract.id, ownerAuthUserId: salesA.authUserId, documentKind: 'main_contract', replacesDocumentId: second.id, changeReason: '绕过修订' }, salesA)).rejects.toMatchObject({ status: 409 })
   })
+
+  it('inherits executionStartDate and executionEndDate from effectiveDate and expiryDate when omitted', async () => {
+    const { repository, ownEntity, supplier, product, createDeal } = await fixture()
+    const deal = await createDeal('INHERIT-DATE', salesA.authUserId)
+    const contract = await repository.createLegalContract({
+      dealId: deal.id,
+      direction: 'purchase',
+      contractStructure: 'complete',
+      contractNumber: 'PO-INHERIT-DATE',
+      ownEntityId: ownEntity.id,
+      partyId: supplier.id,
+      productIds: [product.id],
+      currency: 'CNY',
+      quantity: '10',
+      quantityUnit: '吨',
+      pricingMode: 'unit_price',
+      unitPrice: '100',
+      taxBasis: 'tax_inclusive',
+      taxRate: '13',
+      priceBasis: 'delivered',
+      paymentDays: 30,
+      effectiveDate: '2026-09-01',
+      expiryDate: '2026-12-31',
+    }, salesA)
+    expect(contract.executionStartDate).toBe('2026-09-01')
+    expect(contract.executionEndDate).toBe('2026-12-31')
+    await repository.insertDocument({ fileName: 'po-inherit.pdf', mimeType: 'application/pdf', byteSize: 10, sha256: 'inherit-sha', storageKey: 'inherit-key', linkedType: 'legal_contract', linkedId: contract.id, ownerAuthUserId: salesA.authUserId, documentKind: 'main_contract' }, salesA)
+    const activated = await repository.activateLegalContract(contract.id, admin)
+    expect(activated.status).toBe('effective')
+    expect(activated.executionBases).toHaveLength(1)
+    expect(activated.executionBases[0]).toMatchObject({ validFrom: '2026-09-01', validTo: '2026-12-31' })
+  })
 })
