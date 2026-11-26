@@ -250,6 +250,7 @@ describe('buildContractAnalysis', () => {
           pricingMode: 'unit_price',
           unitPrice: '8800',
           totalAmount: null,
+          taxRate: null,
           validFrom: '2026-10-01',
           validTo: null,
           sourceFileId: null,
@@ -267,5 +268,66 @@ describe('buildContractAnalysis', () => {
     expect(row.quantityUnit).toBe('吨')
     expect(result.byDeal[0]?.purchaseQuantity).toBe('120.000')
     expect(result.byDeal[0]?.quantityUnit).toBe('吨')
+  })
+
+  it('computes per-line tax-exclusive and cash amounts when products carry different tax rates', () => {
+    const multiTaxContract = makeContract({
+      id: 'multi-tax',
+      dealId: dealA.id,
+      direction: 'sale',
+      contractNumber: 'SO-MULTI-TAX',
+      quantity: null,
+      quantityUnit: null,
+      unitPrice: null,
+      totalAmount: null,
+      taxBasis: 'tax_inclusive',
+      taxRate: null,
+      lines: [
+        {
+          id: 'l-1',
+          contractId: 'multi-tax',
+          productId: 'prod-1',
+          quantity: '10',
+          quantityUnit: '吨',
+          unitWeightKg: null,
+          pricingMode: 'unit_price',
+          unitPrice: '113',
+          totalAmount: null,
+          taxRate: '13.00',
+          validFrom: null,
+          validTo: null,
+          sourceFileId: null,
+          changeReason: '',
+          sortOrder: 0,
+          createdAt: '2026-08-01T00:00:00Z',
+          updatedAt: '2026-08-01T00:00:00Z',
+        },
+        {
+          id: 'l-2',
+          contractId: 'multi-tax',
+          productId: 'prod-2',
+          quantity: '10',
+          quantityUnit: '吨',
+          unitWeightKg: null,
+          pricingMode: 'unit_price',
+          unitPrice: '109',
+          totalAmount: null,
+          taxRate: '9.00',
+          validFrom: null,
+          validTo: null,
+          sourceFileId: null,
+          changeReason: '',
+          sortOrder: 1,
+          createdAt: '2026-08-01T00:00:00Z',
+          updatedAt: '2026-08-01T00:00:00Z',
+        },
+      ],
+    })
+    const result = buildContractAnalysis([dealA], [multiTaxContract])
+    const row = result.contracts[0]!
+    expect(row.contractAmount).toBe('2220.00')
+    expect(row.cashAmount).toBe('2220.00')
+    expect(row.taxExclusiveAmount).toBe('2000.00')
+    expect(row.gaps).not.toContain('缺少税率')
   })
 })

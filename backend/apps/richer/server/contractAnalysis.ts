@@ -130,13 +130,52 @@ function evaluateContract(contract: LegalContract, deal: TradeDeal): EvaluatedCo
     }
   }
 
-  const taxFactor = contract.taxRate !== null
-    ? DecimalValue.parse('100').add(DecimalValue.parse(contract.taxRate)).divide(DecimalValue.parse('100'))
-    : null
-
   let cashAmount: DecimalValue | null = null
   let taxExclusiveAmount: DecimalValue | null = null
-  if (rawAmount !== null) {
+  if (pricedLines.length > 0 && rawAmount !== null) {
+    if (contract.taxBasis === 'tax_inclusive') {
+      cashAmount = rawAmount
+      const lineTaxExcl: DecimalValue[] = []
+      let missingTaxRate = false
+      for (const line of pricedLines) {
+        const lineRaw = line.pricingMode === 'total_amount'
+          ? DecimalValue.parse(line.totalAmount!)
+          : DecimalValue.parse(line.quantity!).multiply(DecimalValue.parse(line.unitPrice!))
+        const effectiveRate = line.taxRate ?? contract.taxRate
+        if (effectiveRate === null) {
+          missingTaxRate = true
+          break
+        }
+        const factor = DecimalValue.parse('100').add(DecimalValue.parse(effectiveRate)).divide(DecimalValue.parse('100'))
+        lineTaxExcl.push(lineRaw.divide(factor))
+      }
+      if (missingTaxRate) gaps.push('缺少税率')
+      else taxExclusiveAmount = sumDecimals(lineTaxExcl)
+    } else if (contract.taxBasis === 'tax_exclusive') {
+      taxExclusiveAmount = rawAmount
+      const lineCash: DecimalValue[] = []
+      let missingTaxRate = false
+      for (const line of pricedLines) {
+        const lineRaw = line.pricingMode === 'total_amount'
+          ? DecimalValue.parse(line.totalAmount!)
+          : DecimalValue.parse(line.quantity!).multiply(DecimalValue.parse(line.unitPrice!))
+        const effectiveRate = line.taxRate ?? contract.taxRate
+        if (effectiveRate === null) {
+          missingTaxRate = true
+          break
+        }
+        const factor = DecimalValue.parse('100').add(DecimalValue.parse(effectiveRate)).divide(DecimalValue.parse('100'))
+        lineCash.push(lineRaw.multiply(factor))
+      }
+      if (missingTaxRate) gaps.push('不含税合同缺少税率，暂无法计算含税资金额')
+      else cashAmount = sumDecimals(lineCash)
+    } else {
+      gaps.push('缺少含税/不含税口径')
+    }
+  } else if (rawAmount !== null) {
+    const taxFactor = contract.taxRate !== null
+      ? DecimalValue.parse('100').add(DecimalValue.parse(contract.taxRate)).divide(DecimalValue.parse('100'))
+      : null
     if (contract.taxBasis === 'tax_inclusive') {
       cashAmount = rawAmount
       taxExclusiveAmount = taxFactor ? rawAmount.divide(taxFactor) : null

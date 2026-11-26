@@ -28,6 +28,7 @@ export function workflowDraftFields(input: {
   selection: Selection
   form: Record<string, string>
   productIds: string[]
+  contractLines?: Array<Record<string, string>>
   confirmedAmounts?: Record<string, string>
   selectedExecutionIds: string[]
   executionOrderDirection: 'purchase' | 'sale'
@@ -38,12 +39,19 @@ export function workflowDraftFields(input: {
 }) {
   const kind = workflowDraftKind(input.selection)
   if (!kind) return {}
+  const hasPricedLine = Boolean(input.contractLines?.some((line) =>
+    line.pricingMode === 'total_amount' ? Boolean(line.totalAmount?.trim()) : Boolean(line.unitPrice?.trim()),
+  ))
+  const derivedStructure = input.contractLines
+    ? (hasPricedLine ? 'complete' : 'framework')
+    : (input.form.commercialTermsMode === 'framework' ? 'framework' : 'complete')
   const values: Record<string, unknown> = {
     ...input.form,
     workflowKind: input.selection.kind === 'contractFile' && input.selection.document ? 'contractRevision' : input.selection.kind,
     direction: kind === 'legal_contract' ? input.form.contractDirection : input.form.direction,
     productIds: input.productIds,
-    contractStructure: input.form.commercialTermsMode === 'framework' ? 'framework' : 'complete',
+    ...(input.contractLines ? { contractLines: input.contractLines } : {}),
+    contractStructure: derivedStructure,
     executionStartDate: input.form.start,
     executionEndDate: input.form.end,
     validFrom: input.form.start,

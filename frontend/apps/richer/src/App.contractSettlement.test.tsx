@@ -87,12 +87,12 @@ describe('Richer management accounting workspace', () => {
     fireEvent.click(within(screen.getByRole('menu', { name: '合同 PO-001 操作' })).getByRole('menuitem', { name: '编辑合同草稿' }))
     expect(await screen.findByRole('heading', { name: '编辑合同草稿' })).toBeInTheDocument()
     expect(screen.getByLabelText('合同编号')).toHaveValue('PO-001')
-    expect(screen.getByLabelText('合同数量')).toHaveValue('100.000')
+    expect(screen.getByLabelText('数量')).toHaveValue('100.000')
     fireEvent.change(screen.getByLabelText('合同编号'), { target: { value: 'PO-001-EDITED' } })
     fireEvent.click(screen.getByRole('button', { name: '完成录入' }))
     await waitFor(() => expect(draftFetch).toHaveBeenCalledWith(`${API}/input-drafts/draft-1/submit`, expect.objectContaining({ method: 'POST' })))
     const draftRequest = draftFetch.mock.calls.find(([input, init]) => String(input) === `${API}/input-drafts` && init?.method === 'POST')![1]!
-    expect(JSON.parse(String(draftRequest.body))).toMatchObject({ formKind: 'legal_contract', targetId: legalContract.id, fields: { contractNumber: 'PO-001-EDITED', quantity: '100.000', quantityUnit: '吨' } })
+    expect(JSON.parse(String(draftRequest.body))).toMatchObject({ formKind: 'legal_contract', targetId: legalContract.id, fields: { contractNumber: 'PO-001-EDITED', contractLines: [expect.objectContaining({ quantity: '100.000', quantityUnit: '吨' })] } })
     const submitRequest = draftFetch.mock.calls.find(([input, init]) => String(input) === `${API}/input-drafts/draft-1/submit` && init?.method === 'POST')![1]!
     expect(JSON.parse(String(submitRequest.body))).toMatchObject({ action: 'update_legal_contract' })
 
@@ -371,7 +371,8 @@ describe('Richer management accounting workspace', () => {
     const pendingRecognition = new Promise<Response>((resolve) => { resolveRecognition = resolve })
     mockApi({ [`POST ${API}/contract-recognitions`]: () => pendingRecognition }); render(<App />)
     await screen.findByText('合同资金与利润摘要'); openContractEntry(); uploadContractForRecognition()
-    await screen.findByText(/附件与 AI 识别，1 份已保存/)
+    await waitFor(() => expect(screen.getByRole('button', { name: 'AI 识别上传文件' })).toBeEnabled())
+    fireEvent.click(screen.getByRole('button', { name: 'AI 识别上传文件' }))
     fireEvent.click(screen.getByRole('tab', { name: /销售合同/ }))
     resolveRecognition(new Response(JSON.stringify({ recognition }), { status: 200, headers: { 'content-type': 'application/json' } }))
     await waitFor(() => expect(screen.getByRole('tab', { name: /销售合同/ })).toHaveAttribute('aria-selected', 'true'))

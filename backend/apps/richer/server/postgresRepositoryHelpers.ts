@@ -510,7 +510,7 @@ export async function loadContracts(queryable: Queryable, actor: RicherActor, id
     ? (await queryable.query<QueryResultRow & {
         id: string; contract_id: string; product_id: string; quantity: string | null; quantity_unit: string | null
         unit_weight_kg: string | null; pricing_mode: 'unit_price' | 'total_amount'; unit_price: string | null
-        total_amount: string | null; valid_from: string | null; valid_to: string | null; source_file_id: string | null
+        total_amount: string | null; tax_rate?: string | null; valid_from: string | null; valid_to: string | null; source_file_id: string | null
         change_reason: string; sort_order: number; created_at: Date; updated_at: Date
       }>('select * from contract_lines where contract_id=any($1::text[]) order by sort_order asc,created_at asc,id asc', [contractIds])).rows
     : []
@@ -592,6 +592,7 @@ export async function loadContracts(queryable: Queryable, actor: RicherActor, id
       pricingMode: line.pricing_mode,
       unitPrice: line.unit_price != null ? String(line.unit_price) : null,
       totalAmount: line.total_amount != null ? String(line.total_amount) : null,
+      taxRate: line.tax_rate != null ? String(line.tax_rate) : null,
       validFrom: toDateOnly(line.valid_from),
       validTo: toDateOnly(line.valid_to),
       sourceFileId: line.source_file_id,

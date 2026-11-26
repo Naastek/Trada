@@ -41,6 +41,7 @@ export const workflowDraftFieldKeys = {
     "businessPortfolioId",
     "ownerAuthUserId",
     "productIds",
+    "contractLines",
     "direction",
     "contractDirection",
     "contractStructure",

@@ -266,6 +266,7 @@ function parseContractLines(value: unknown): ContractLineInput[] {
       pricingMode: row.pricingMode === undefined || row.pricingMode === '' ? 'unit_price' : enumValue(row.pricingMode, `lines[${idx}].pricingMode`, ['unit_price', 'total_amount'] as const),
       unitPrice: optionalDecimal(row.unitPrice, `lines[${idx}].unitPrice`, 6) ?? null,
       totalAmount: optionalDecimal(row.totalAmount, `lines[${idx}].totalAmount`, 2) ?? null,
+      taxRate: optionalDecimal(row.taxRate, `lines[${idx}].taxRate`, 2) ?? null,
       validFrom: optionalDate(row.validFrom, `lines[${idx}].validFrom`) ?? null,
       validTo: optionalDate(row.validTo, `lines[${idx}].validTo`) ?? null,
       sourceFileId: stringValue(row.sourceFileId, `lines[${idx}].sourceFileId`, { required: false, max: 120 }) ?? null,
@@ -350,11 +351,13 @@ function parseSettlementPeriod(value: unknown): CreateSettlementPeriodInput {
 
 function parseLegalContract(value: unknown): CreateLegalContractInput {
   const body = objectValue(value)
-  const contractStructure = enumValue(body.contractStructure, 'contractStructure', ['complete', 'framework'] as const)
+  const contractStructure = body.contractStructure === undefined || body.contractStructure === null || body.contractStructure === ''
+    ? undefined
+    : enumValue(body.contractStructure, 'contractStructure', ['complete', 'framework'] as const)
   const contractNumber = stringValue(body.contractNumber, 'contractNumber', { required: false, max: 120 }) ?? ''
   const folioContractId = stringValue(body.folioContractId, 'folioContractId', { required: false, max: 120 })
   const lines = body.lines === undefined ? undefined : parseContractLines(body.lines)
-  return { dealId: stringValue(body.dealId, 'dealId')!, productIds: body.productIds === undefined ? undefined : stringArray(body.productIds, 'productIds'), ...(lines ? { lines } : {}), direction: enumValue(body.direction, 'direction', ['purchase', 'sale'] as const), contractStructure, contractNumber, ...(folioContractId ? { folioContractId } : {}), ...parseContractCommercial(body, true), signedDate: body.signedDate === undefined || body.signedDate === null || body.signedDate === '' ? undefined : dateString(body.signedDate, 'signedDate'), effectiveDate: body.effectiveDate === undefined || body.effectiveDate === null || body.effectiveDate === '' ? undefined : dateString(body.effectiveDate, 'effectiveDate'), expiryDate: body.expiryDate === undefined || body.expiryDate === null || body.expiryDate === '' ? undefined : dateString(body.expiryDate, 'expiryDate') }
+  return { dealId: stringValue(body.dealId, 'dealId')!, productIds: body.productIds === undefined ? undefined : stringArray(body.productIds, 'productIds'), ...(lines ? { lines } : {}), direction: enumValue(body.direction, 'direction', ['purchase', 'sale'] as const), ...(contractStructure ? { contractStructure } : {}), contractNumber, ...(folioContractId ? { folioContractId } : {}), ...parseContractCommercial(body, true), signedDate: body.signedDate === undefined || body.signedDate === null || body.signedDate === '' ? undefined : dateString(body.signedDate, 'signedDate'), effectiveDate: body.effectiveDate === undefined || body.effectiveDate === null || body.effectiveDate === '' ? undefined : dateString(body.effectiveDate, 'effectiveDate'), expiryDate: body.expiryDate === undefined || body.expiryDate === null || body.expiryDate === '' ? undefined : dateString(body.expiryDate, 'expiryDate') }
 }
 
 function parseDraftLegalContract(value: unknown): UpdateDraftLegalContractInput {
@@ -375,7 +378,8 @@ function parseContractCommercial(body: Record<string, unknown>, requiredFields: 
   const pricingMode = missing(body.pricingMode) ? 'unit_price' : enumValue(body.pricingMode, 'pricingMode', ['unit_price', 'total_amount'] as const)
   const commercialFieldNames = ['currency', 'quantity', 'quantityUnit', 'taxBasis', 'taxRate', 'priceBasis', 'paymentDays', 'executionStartDate', 'executionEndDate'] as const
   const hasCommercialTerms = commercialFieldNames.some((field) => !missing(body[field]))
-  if (requiredFields && hasCommercialTerms) {
+  const hasLines = Array.isArray(body.lines) && body.lines.length > 0
+  if (requiredFields && hasCommercialTerms && !hasLines && body.contractStructure === 'complete') {
     const missingField = commercialFieldNames.find((field) => missing(body[field]))
     if (missingField) throw new HttpError(400, `${missingField} 不能为空`)
     if (pricingMode === 'unit_price' && missing(body.unitPrice)) throw new HttpError(400, 'unitPrice 不能为空')

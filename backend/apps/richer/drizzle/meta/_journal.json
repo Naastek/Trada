@@ -253,6 +253,13 @@
       "when": 1795600000000,
       "tag": "0035_richer_contract_1to1_projects",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1795700000000,
+      "tag": "0036_contract_lines_tax_rate",
+      "breakpoints": true
     }
   ]
 }

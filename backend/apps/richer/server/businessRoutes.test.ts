@@ -451,7 +451,7 @@ describe('Richer first vertical business slice', () => {
     await request(app).post('/api/freight-orders').send({}).expect(400)
     await request(app).post('/api/trade-deals').send({ productId }).expect(400)
     await request(app).post('/api/legal-contracts').send({ ...common, direction: 'purchase', partyId: supplier.id, contractNumber: 'BAD-DATE', unitPrice: '1', taxRate: '13', priceBasis: 'ex_works', executionStartDate: '2026-02-31' }).expect(400)
-    await request(app).post('/api/legal-contracts').send({ ...common, contractStructure: undefined, direction: 'purchase', partyId: supplier.id, contractNumber: 'MISSING-STRUCTURE', unitPrice: '1', taxRate: '13', priceBasis: 'ex_works' }).expect(400, { message: 'contractStructure 无效' })
+    await request(app).post('/api/legal-contracts').send({ ...common, contractStructure: 'invalid', direction: 'purchase', partyId: supplier.id, contractNumber: 'INVALID-STRUCTURE', unitPrice: '1', taxRate: '13', priceBasis: 'ex_works' }).expect(400, { message: 'contractStructure 无效' })
     await request(app).post('/api/legal-contracts').send({ ...common, direction: 'purchase', partyId: supplier.id, contractNumber: 'MISSING-TAX-RATE', unitPrice: '1', taxRate: undefined, priceBasis: 'ex_works' }).expect(400)
     await request(app).post('/api/legal-contracts').send({ ...common, direction: 'purchase', partyId: supplier.id, contractNumber: 'BAD-TAX-RATE', unitPrice: '1', taxRate: '100.01', priceBasis: 'ex_works' }).expect(400)
     await request(app).post('/api/legal-contracts').send({ ...common, direction: 'purchase', partyId: supplier.id, contractNumber: 'BLANK-PRODUCT', productIds: [productId, ''], unitPrice: '1', taxRate: '13', priceBasis: 'ex_works' }).expect(400, { message: 'productIds 必须是字符串数组' })

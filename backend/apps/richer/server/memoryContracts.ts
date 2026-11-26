@@ -193,10 +193,12 @@ export async function repo_createLegalContract(this: MemoryRicherBusinessReposit
     })()
     if (input.direction === 'sale' && !deal.customerGroupId) throw new HttpError(409, '历史业务必须先补绑客户集团，才能新增销售合同')
     if (input.direction === 'sale' && !input.ownEntityId) this.requiredPartyRole(commercial.partyId, 'customer')
-    const completeCommercialTerms = Boolean(commercial.currency && commercial.quantity && commercial.quantityUnit && (commercial.pricingMode === 'unit_price' ? commercial.unitPrice !== null : commercial.totalAmount !== null) && commercial.taxBasis && commercial.taxRate !== null && commercial.priceBasis && commercial.paymentDays !== null && commercial.executionStartDate && commercial.executionEndDate)
-    const contractStructure = input.contractStructure
+    const hasLines = Boolean(input.lines?.length)
+    const hasPricedLines = Boolean(input.lines?.some((line) => line.pricingMode === 'total_amount' ? Boolean(line.totalAmount) : Boolean(line.unitPrice)))
+    const completeCommercialTerms = Boolean(commercial.currency && (hasLines || (commercial.quantity && commercial.quantityUnit && (commercial.pricingMode === 'unit_price' ? commercial.unitPrice !== null : commercial.totalAmount !== null))) && commercial.taxBasis && commercial.taxRate !== null && commercial.priceBasis && commercial.paymentDays !== null && commercial.executionStartDate && commercial.executionEndDate)
+    const contractStructure = input.contractStructure ?? (hasPricedLines || Boolean(commercial.quantity && (commercial.pricingMode === 'unit_price' ? commercial.unitPrice !== null : commercial.totalAmount !== null)) ? 'complete' : 'framework')
     if (contractStructure !== 'complete' && contractStructure !== 'framework') throw new HttpError(400, '合同结构无效')
-    if (contractStructure === 'complete' && !completeCommercialTerms) throw new HttpError(400, '完整合同必须填写完整商业条款；如需后补报价或协议，请选择框架合同')
+    if (!hasLines && contractStructure === 'complete' && !completeCommercialTerms) throw new HttpError(400, '完整合同必须填写完整商业条款；如需后补报价或协议，请选择框架合同')
     const lineProductIds = input.lines?.length ? [...new Set(input.lines.map(l => l.productId.trim()).filter(Boolean))] : []
     const extraLineProductIds = lineProductIds.filter(pid => !(input.productIds ?? []).includes(pid))
     const mergedProductIds = input.productIds !== undefined
@@ -206,8 +208,35 @@ export async function repo_createLegalContract(this: MemoryRicherBusinessReposit
         : undefined
     const productIds = this.contractProductIds(mergedProductIds, deal)
     const now = new Date().toISOString(); const id = randomUUID(); const signedDate = input.signedDate ? dateValue(input.signedDate, '签署日期') : null
+    const lines: ContractLine[] | undefined = input.lines?.length ? input.lines.map((line, idx) => {
+      const pricingMode = line.pricingMode === 'total_amount' ? 'total_amount' : 'unit_price'
+      const validFrom = line.validFrom ? dateValue(line.validFrom, '价格生效日') : null
+      const validTo = line.validTo ? dateValue(line.validTo, '价格截止日') : null
+      if (validFrom && validTo && validTo < validFrom) throw new HttpError(400, '明细价格截止日不能早于生效日')
+      const taxRate = line.taxRate !== undefined && line.taxRate !== null && line.taxRate !== '' ? decimal(line.taxRate, '明细税率', false, 2).toString(2) : null
+      if (taxRate !== null && Number(taxRate) > 100) throw new HttpError(400, '明细税率不能超过 100')
+      return {
+        id: line.id?.trim() || randomUUID(),
+        contractId: id,
+        productId: cleanText(line.productId, '明细产品', 120),
+        quantity: line.quantity ? decimal(line.quantity, '明细数量', true, 3).toString(3) : null,
+        quantityUnit: line.quantityUnit?.trim() || null,
+        unitWeightKg: line.unitWeightKg ? decimal(line.unitWeightKg, '包装净重', true, 4).toString(4) : null,
+        pricingMode,
+        unitPrice: pricingMode === 'unit_price' && line.unitPrice ? decimal(line.unitPrice, '明细单价', false, 6).toString(6) : null,
+        totalAmount: pricingMode === 'total_amount' && line.totalAmount ? decimal(line.totalAmount, '明细总价', false, 2).toString(2) : null,
+        taxRate,
+        validFrom,
+        validTo,
+        sourceFileId: line.sourceFileId ?? null,
+        changeReason: line.changeReason?.trim().slice(0, 500) ?? '',
+        sortOrder: idx,
+        createdAt: now,
+        updatedAt: now,
+      }
+    }) : undefined
     const revision = { id: randomUUID(), contractId: id, productIds, revisionNumber: 1, amendmentType: 'initial' as const, changeReason: '初始版本', contractNumber, ...commercial, signedDate, effectiveDate, expiryDate, status: 'draft' as const, createdByAuthUserId: actor.authUserId, createdAt: now, ...(input.folioReferences?.length ? { folioReferences: structuredClone(input.folioReferences) } : {}) }
-    const contract: LegalContract = { id, dealId: deal.id, productIds, direction: input.direction, contractStructure, ...commercial, contractNumber, signedDate, effectiveDate, expiryDate, status: 'draft', currentRevision: 1, revisions: [revision], createdAt: now, updatedAt: now }
+    const contract: LegalContract = { id, dealId: deal.id, productIds, ...(lines ? { lines } : {}), direction: input.direction, contractStructure, ...commercial, contractNumber, signedDate, effectiveDate, expiryDate, status: 'draft', currentRevision: 1, revisions: [revision], createdAt: now, updatedAt: now }
     this.legalContracts.set(contract.id, contract); this.auditEvent('legal_contract.created', 'legal_contract', contract.id, actor); return this.legalContractView(contract)
   }
 
@@ -234,10 +263,41 @@ export async function repo_updateDraftLegalContract(this: MemoryRicherBusinessRe
         : undefined
     const productIds = this.contractProductIds(requestedProductIds, deal, contract)
     if (contract.direction === 'sale' && !deal.customerGroupId) throw new HttpError(409, '历史业务必须先补绑客户集团，才能编辑销售合同草稿')
+    const hasLines = input.lines !== undefined && input.lines.length > 0
     const completeCommercialTerms = Boolean(commercial.currency && commercial.quantity && commercial.quantityUnit && (commercial.pricingMode === 'unit_price' ? commercial.unitPrice !== null : commercial.totalAmount !== null) && commercial.taxBasis && commercial.taxRate !== null && commercial.priceBasis && commercial.paymentDays !== null && commercial.executionStartDate && commercial.executionEndDate)
-    if (contract.contractStructure === 'complete' && !completeCommercialTerms) throw new HttpError(400, '完整合同必须填写完整商业条款；如需后补报价或协议，请选择框架合同')
+    if (!hasLines && contract.contractStructure === 'complete' && !completeCommercialTerms) throw new HttpError(400, '完整合同必须填写完整商业条款；如需后补报价或协议，请选择框架合同')
     const now = new Date().toISOString()
-    Object.assign(contract, commercial, { productIds, contractNumber, signedDate, effectiveDate, expiryDate, updatedAt: now })
+    const nextStructure = hasLines
+      ? (input.lines!.some((line) => line.pricingMode === 'total_amount' ? Boolean(line.totalAmount) : Boolean(line.unitPrice)) ? 'complete' : 'framework')
+      : contract.contractStructure
+    const updatedLines: ContractLine[] | undefined = input.lines !== undefined ? input.lines.map((line, idx) => {
+      const pricingMode = line.pricingMode === 'total_amount' ? 'total_amount' : 'unit_price'
+      const validFrom = line.validFrom ? dateValue(line.validFrom, '价格生效日') : null
+      const validTo = line.validTo ? dateValue(line.validTo, '价格截止日') : null
+      if (validFrom && validTo && validTo < validFrom) throw new HttpError(400, '明细价格截止日不能早于生效日')
+      const taxRate = line.taxRate !== undefined && line.taxRate !== null && line.taxRate !== '' ? decimal(line.taxRate, '明细税率', false, 2).toString(2) : null
+      if (taxRate !== null && Number(taxRate) > 100) throw new HttpError(400, '明细税率不能超过 100')
+      return {
+        id: line.id?.trim() || randomUUID(),
+        contractId: id,
+        productId: cleanText(line.productId, '明细产品', 120),
+        quantity: line.quantity ? decimal(line.quantity, '明细数量', true, 3).toString(3) : null,
+        quantityUnit: line.quantityUnit?.trim() || null,
+        unitWeightKg: line.unitWeightKg ? decimal(line.unitWeightKg, '包装净重', true, 4).toString(4) : null,
+        pricingMode,
+        unitPrice: pricingMode === 'unit_price' && line.unitPrice ? decimal(line.unitPrice, '明细单价', false, 6).toString(6) : null,
+        totalAmount: pricingMode === 'total_amount' && line.totalAmount ? decimal(line.totalAmount, '明细总价', false, 2).toString(2) : null,
+        taxRate,
+        validFrom,
+        validTo,
+        sourceFileId: line.sourceFileId ?? null,
+        changeReason: line.changeReason?.trim().slice(0, 500) ?? '',
+        sortOrder: idx,
+        createdAt: now,
+        updatedAt: now,
+      }
+    }) : undefined
+    Object.assign(contract, commercial, { contractStructure: nextStructure, productIds, ...(updatedLines !== undefined ? { lines: updatedLines } : {}), contractNumber, signedDate, effectiveDate, expiryDate, updatedAt: now })
     const revision = contract.revisions.find((row) => row.revisionNumber === contract.currentRevision) ?? contract.revisions.at(-1)!
     Object.assign(revision, commercial, { productIds, contractNumber, signedDate, effectiveDate, expiryDate, status: 'draft' as const, ...(input.folioReferences !== undefined ? { folioReferences: structuredClone(input.folioReferences) } : {}) })
     this.auditEvent('legal_contract.draft_updated', 'legal_contract', id, actor)
@@ -517,6 +577,8 @@ export async function repo_upsertContractLines(
     const validFrom = line.validFrom ? dateValue(line.validFrom, '价格生效日') : null
     const validTo = line.validTo ? dateValue(line.validTo, '价格截止日') : null
     if (validFrom && validTo && validTo < validFrom) throw new HttpError(400, '明细价格截止日不能早于生效日')
+    const taxRate = line.taxRate !== undefined && line.taxRate !== null && line.taxRate !== '' ? decimal(line.taxRate, '明细税率', false, 2).toString(2) : null
+    if (taxRate !== null && Number(taxRate) > 100) throw new HttpError(400, '明细税率不能超过 100')
     return {
       id: line.id?.trim() || randomUUID(),
       contractId,
@@ -527,6 +589,7 @@ export async function repo_upsertContractLines(
       pricingMode,
       unitPrice: pricingMode === 'unit_price' && line.unitPrice ? decimal(line.unitPrice, '明细单价', false, 6).toString(6) : null,
       totalAmount: pricingMode === 'total_amount' && line.totalAmount ? decimal(line.totalAmount, '明细总价', false, 2).toString(2) : null,
+      taxRate,
       validFrom,
       validTo,
       sourceFileId: line.sourceFileId ?? sourceDoc?.id ?? null,

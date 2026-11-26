@@ -125,6 +125,7 @@ export type ContractLine = {
   pricingMode: 'unit_price' | 'total_amount'
   unitPrice: string | null
   totalAmount: string | null
+  taxRate: string | null
   validFrom: string | null
   validTo: string | null
   sourceFileId: string | null

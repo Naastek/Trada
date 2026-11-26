@@ -76,6 +76,14 @@ const directCosts: FieldRule = {
   type: 'objectArray', maxItems: 100,
   fields: { label: text(80), amount: text(80) },
 }
+const contractLines: FieldRule = {
+  type: 'objectArray', maxItems: 100,
+  fields: {
+    id: id(), productId: id(), quantity: text(80), quantityUnit: text(40), unitWeightKg: text(80),
+    pricingMode: text(40), unitPrice: text(80), totalAmount: text(80), taxRate: text(80),
+    validFrom: text(20), validTo: text(20), changeReason: text(500),
+  },
+}
 const recognizedFields: FieldRule = {
   type: 'objectArray', maxItems: 100,
   fields: { field: text(120), value: text(2_000), evidence: text(500), confidence: text(40), applied: { type: 'boolean' } },
@@ -105,7 +113,7 @@ export const inputDraftFieldRules: Record<InputDraftFormKind, Record<string, Fie
     embeddedMasterData,
   },
   legal_contract: {
-    ...common, ...commercial, dealId: id(), name: text(200), customerGroupId: id(), folioContractId: id(), contractDealMode: text(20), businessPortfolioId: id(), ownerAuthUserId: id(), productIds: ids(50), direction: text(20), contractDirection: text(20),
+    ...common, ...commercial, dealId: id(), name: text(200), customerGroupId: id(), folioContractId: id(), contractDealMode: text(20), businessPortfolioId: id(), ownerAuthUserId: id(), productIds: ids(50), contractLines, direction: text(20), contractDirection: text(20),
     contractStructure: text(40), contractNumber: text(120), signedDate: text(20), effectiveDate: text(20), expiryDate: text(20),
     commercialTermsMode: text(40), amendmentType: text(40), revisionDocumentKind: text(40), replacesDocumentId: id(), changeReason: text(500),
     recognitionDocumentType: text(40), recognizedFields, recognitionAppliedFields: ids(100), embeddedMasterData,

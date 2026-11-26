@@ -168,6 +168,7 @@ export function ContractDetails({ boot, contract, revisionId, priceIntervalId, o
                   <th>产品</th>
                   <th>数量</th>
                   <th>单价 / 总价</th>
+                  <th>税率</th>
                   <th>有效期</th>
                   <th>说明</th>
                 </tr>
@@ -182,6 +183,7 @@ export function ContractDetails({ boot, contract, revisionId, priceIntervalId, o
                         ? formatAmount(line.totalAmount, contract.currency)
                         : line.unitPrice ? formatAmount(line.unitPrice, contract.currency) : <Status tone="warning">待报价</Status>}
                     </td>
+                    <td>{line.taxRate != null ? `${line.taxRate}%` : contract.taxRate != null ? `${contract.taxRate}%` : "—"}</td>
                     <td>{line.validFrom || "不限"} ~ {line.validTo || "长期有效"}</td>
                     <td>{line.changeReason || "—"}</td>
                   </tr>

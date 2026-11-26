@@ -1,9 +1,18 @@
-.richer-draft-attachments { display: grid; gap: 14px; }
-.richer-draft-attachments__heading { display: flex; align-items: start; justify-content: space-between; gap: 16px; }
-.richer-draft-attachments__heading h3 { margin: 0; font-size: 15px; }
-.richer-draft-attachments__heading p { margin: 4px 0 0; color: var(--color-text-muted); font-size: 13px; }
-.richer-draft-attachments__heading > span { margin: 4px 0 0; color: var(--color-text-muted); font-size: 13px; white-space: nowrap; }
-.richer-draft-attachments__choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.richer-draft-attachments { display: grid; gap: 12px; }
+.richer-draft-attachments__bar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 16px; }
+.richer-draft-attachments__title { display: flex; align-items: baseline; gap: 8px; }
+.richer-draft-attachments__title h3 { margin: 0; font-size: 14px; font-weight: 600; }
+.richer-draft-attachments__title span { color: var(--color-text-muted); font-size: 12px; white-space: nowrap; }
+.richer-draft-attachments__toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.richer-ai-recognition__trigger { display: inline-flex; align-items: center; gap: 8px; }
+.richer-ai-recognition__popover { width: min(680px, calc(100vw - 32px)); max-width: calc(100vw - 32px); height: auto; padding: 14px 16px; display: grid; gap: 12px; }
+.richer-ai-recognition__popover-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 8px; border-bottom: 1px solid var(--color-border); }
+.richer-ai-recognition__popover-head strong { font-size: 14px; }
+.richer-contract-upload-top { border: 1px solid var(--color-border); border-radius: 10px; padding: 14px 16px; background: var(--color-surface); display: grid; gap: 12px; }
+.richer-input-workspace__status-bar { display: flex; justify-content: flex-end; min-height: 0; }
+.richer-input-workspace__status-bar:empty { display: none; }
+.richer-contract-line-card { border: 1px solid var(--color-border); border-radius: 8px; padding: 12px; display: grid; gap: 10px; background: var(--color-surface); }
+.richer-contract-line-card__actions { display: flex; justify-content: flex-end; }
 .richer-draft-attachments__list { display: grid; gap: 8px; }
 .richer-draft-attachment { align-items: center; border: 1px solid var(--color-border); border-radius: 8px; display: flex; gap: 12px; justify-content: space-between; min-height: 58px; padding: 10px 12px; }
 .richer-draft-attachment--failed { border-color: var(--color-danger); align-items: start; }

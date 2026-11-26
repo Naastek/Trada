@@ -1,10 +1,10 @@
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport';
 import { Button } from "@trada/ui/controls";
-import { Field,SelectField } from "@trada/ui/form";
+import { Field,FormGrid,SelectField } from "@trada/ui/form";
 import { useConfirmDialog } from "@trada/ui/surfaces";
 import { Plus,Trash2 } from "lucide-react";
 import { useEffect,useRef,useState } from "react";
-import { ApiError,fileToBase64,richerApi,type Bootstrap,type BusinessPortfolio,type Category,type ContractRecognition,type Currency,type CustomerGroup,type DuplicateContractLookupResult,type FolioContractOption,type FolioReferenceSnapshot,type LegalContract,type LinkedType,type OwnEntity,type Party,type Product,type RecognitionDocumentType,type TradeDeal } from "../api";
+import { ApiError,fileToBase64,richerApi,type Bootstrap,type BusinessPortfolio,type Category,type ContractLineInput,type ContractRecognition,type Currency,type CustomerGroup,type DuplicateContractLookupResult,type FolioReferenceSnapshot,type LegalContract,type LinkedType,type OwnEntity,type Party,type Product,type RecognitionDocumentType,type TradeDeal } from "../api";
 import { useDeleteResolution } from "../deleteContext";
 import type { FolioCreateRole } from "../FolioCreateModal";
 import { type RicherBindingTable } from "../folioNavigation";
@@ -14,7 +14,7 @@ import { useInputDraft } from "../useInputDraft";
 import { restoreWorkflowForm,workflowDraftContext,workflowDraftFields,workflowDraftSubmitAction } from "../workflowDraftState";
 import { type Selection } from "../workflowTypes";
 import { dealBusinessPath,dealDisplayName,dealProjectName,errorMessage,labelOfDeal,labelOfExecution,productDisplayName } from "../workspaceModel";
-import { CONTRACT_RECOGNITION_COMMERCIAL_FIELDS,CONTRACT_RECOGNITION_FIELD_LABELS,CONTRACT_RECOGNITION_FORM_FIELDS,MAX_CONTRACT_RECOGNITION_FILE_BYTES,ORDER_RECOGNITION_FORM_FIELDS,RECOGNITION_DOCUMENT_TYPE_LABELS,STANDARD_TAX_RATE_OPTIONS,emptyWorkflowForm,folioOptionSelection,recognitionDocumentKind,type FolioSelection } from "./workflowModalModel";
+import { CONTRACT_RECOGNITION_FIELD_LABELS,CONTRACT_RECOGNITION_FORM_FIELDS,MAX_CONTRACT_RECOGNITION_FILE_BYTES,ORDER_RECOGNITION_FORM_FIELDS,RECOGNITION_DOCUMENT_TYPE_LABELS,STANDARD_TAX_RATE_OPTIONS,emptyWorkflowForm,folioOptionSelection,recognitionDocumentKind,type FolioSelection } from "./workflowModalModel";
 
 export type EditableContractLine = {
   id?: string;
@@ -25,10 +25,28 @@ export type EditableContractLine = {
   pricingMode: "unit_price" | "total_amount";
   unitPrice: string;
   totalAmount: string;
+  taxRate: string;
   validFrom: string;
   validTo: string;
   changeReason: string;
 };
+
+function createEmptyContractLine(productId = "", overrides?: Partial<EditableContractLine>): EditableContractLine {
+  return {
+    productId,
+    quantity: "",
+    quantityUnit: "吨",
+    unitWeightKg: "",
+    pricingMode: "unit_price",
+    unitPrice: "",
+    totalAmount: "",
+    taxRate: "13",
+    validFrom: "",
+    validTo: "",
+    changeReason: "",
+    ...overrides,
+  };
+}
 
 export function useWorkflowModalState({
   boot,
@@ -66,6 +84,7 @@ export function useWorkflowModalState({
   const [contractDocumentTypes, setContractDocumentTypes] = useState<Record<"purchase" | "sale", RecognitionDocumentType>>({ purchase: "contract", sale: "contract" });
   const [, setContractDrafts] = useState<Record<"purchase" | "sale", Record<string, string>>>({ purchase: emptyWorkflowForm(), sale: emptyWorkflowForm() });
   const [contractProductIds, setContractProductIds] = useState<Record<"purchase" | "sale", string[]>>({ purchase: [], sale: [] });
+  const [contractProductLines, setContractProductLines] = useState<Record<"purchase" | "sale", EditableContractLine[]>>({ purchase: [createEmptyContractLine()], sale: [createEmptyContractLine()] });
   const [sharedContractDealId, setSharedContractDealId] = useState("");
   const [contractSaveStatus, setContractSaveStatus] = useState<Record<"purchase" | "sale", "idle" | "saved" | "saved_missing_attachment" | "saving">>({ purchase: "idle", sale: "idle" });
   const recognitionRequestIdRef = useRef(0);
@@ -73,6 +92,7 @@ export function useWorkflowModalState({
   const recognizeContractRef = useRef<(sourceFile?: File | null, targetAttachmentId?: string) => Promise<void>>(async () => undefined);
   const recognizeExecutionOrderRef = useRef<(sourceFile?: File | null) => Promise<void>>(async () => undefined);
   const [recognizing, setRecognizing] = useState(false);
+  const [aiPopoverOpen, setAiPopoverOpen] = useState(false);
   const [recognitionError, setRecognitionError] = useState("");
   const [contractRecognition, setContractRecognition] = useState<ContractRecognition | null>(null);
   const [duplicateContract, setDuplicateContract] = useState<DuplicateContractLookupResult | null>(null);
@@ -99,7 +119,6 @@ export function useWorkflowModalState({
   const [customerGroups, setCustomerGroups] = useState<CustomerGroup[]>(boot.customerGroups);
   const [businessPortfolios, setBusinessPortfolios] = useState<BusinessPortfolio[]>(boot.businessPortfolios);
   const [deals, setDeals] = useState<TradeDeal[]>(boot.deals);
-  const [folioContracts, setFolioContracts] = useState<FolioContractOption[]>([]);
   const [creatingBusinessPortfolio, setCreatingBusinessPortfolio] = useState(false);
   const [creatingDeal, setCreatingDeal] = useState(false);
 
@@ -139,80 +158,6 @@ export function useWorkflowModalState({
     setDeals(boot.deals);
   }, [boot.deals]);
   useEffect(() => {
-    if (selection.kind !== "legalContract") { setFolioContracts([]); return; }
-    let cancelled = false;
-    const dir = form.contractDirection === "sale" ? "sale" : "purchase";
-    void richerApi.folioContracts(dir).then((rows) => { if (!cancelled) setFolioContracts(rows); }).catch(() => { if (!cancelled) setFolioContracts([]); });
-    return () => { cancelled = true; };
-  }, [selection.kind, form.contractDirection]);
-  const selectedFolioContract = folioContracts.find((c) => c.id === form.folioContractId) ?? null;
-  const selectExistingFolioContract = (contractId: string) => {
-    const chosen = folioContracts.find((c) => c.id === contractId);
-    if (!chosen) {
-      setForm((current) => ({ ...current, folioContractId: "" }));
-      return;
-    }
-    const direction = form.contractDirection === "sale" ? "sale" : "purchase";
-    const resolvedOwnId = chosen.localOwnEntityIds?.[0]
-      ?? (chosen.ownEntityIds[0] && ownEntities.some((item) => item.id === chosen.ownEntityIds[0]) ? chosen.ownEntityIds[0] : "");
-    const resolvedPartyId = chosen.localCounterpartyEntityIds?.[0]
-      ?? (chosen.counterpartyEntityIds[0] && parties.some((item) => item.id === chosen.counterpartyEntityIds[0]) ? chosen.counterpartyEntityIds[0] : "");
-    const resolvedProductIds = (chosen.localProductIds?.length
-      ? chosen.localProductIds
-      : (chosen.productIds ?? []).filter((pid) => products.some((item) => item.id === pid))
-    ).filter(Boolean);
-
-    setForm((current) => ({
-      ...current,
-      folioContractId: chosen.id,
-      contractNumber: chosen.originalContractNumber ?? chosen.code,
-      commercialTermsMode: chosen.documentNature === "framework" ? "framework" : "priced",
-      ...(resolvedOwnId ? { ownEntityId: resolvedOwnId } : {}),
-      ...(resolvedPartyId ? { contractPartyId: resolvedPartyId } : {}),
-      ...(chosen.signedDate ? { signedDate: chosen.signedDate } : {}),
-      ...(chosen.effectiveDate ? { effectiveDate: chosen.effectiveDate } : {}),
-      ...(chosen.expiryDate ? { expiryDate: chosen.expiryDate } : {}),
-      ...(chosen.currency ? { currency: chosen.currency } : {}),
-      ...(chosen.totalAmount != null ? { pricingMode: "total_amount", totalAmount: String(chosen.totalAmount) } : {}),
-    }));
-    if (resolvedProductIds.length > 0) {
-      setContractProductIds((current) => ({ ...current, [direction]: resolvedProductIds }));
-    }
-
-    // Auto-ensure unbound Folio master records when the actor has permission so IDs always resolve to local Richer records
-    const unboundOwnFolioId = !resolvedOwnId ? chosen.ownEntityIds[0] : undefined;
-    const unboundPartyFolioId = !resolvedPartyId ? chosen.counterpartyEntityIds[0] : undefined;
-    const unboundProductFolioIds = (chosen.productIds ?? []).filter((pid, idx) => !chosen.localProductIds?.[idx] && !products.some((item) => item.id === pid));
-
-    if (unboundOwnFolioId && boot.capabilities.manageMasterData) {
-      void richerApi.ensureFolioRecord({ resource: "own_entities", folioRecordId: unboundOwnFolioId, recordVersion: 1 })
-        .then(async (ensured) => {
-          setOwnEntities(await richerApi.ownEntities());
-          setForm((current) => current.folioContractId === chosen.id ? { ...current, ownEntityId: ensured.sourceRecordId } : current);
-        })
-        .catch(() => {});
-    }
-    if (unboundPartyFolioId && boot.capabilities.createParties) {
-      void richerApi.ensureFolioRecord({ resource: "parties", folioRecordId: unboundPartyFolioId, recordVersion: 1 })
-        .then(async (ensured) => {
-          setParties(await richerApi.parties());
-          setForm((current) => current.folioContractId === chosen.id ? { ...current, contractPartyId: ensured.sourceRecordId } : current);
-        })
-        .catch(() => {});
-    }
-    if (unboundProductFolioIds.length > 0 && boot.capabilities.createProducts) {
-      void Promise.all(unboundProductFolioIds.map((folioRecordId) => richerApi.ensureFolioRecord({ resource: "products", folioRecordId, recordVersion: 1 })))
-        .then(async (ensuredList) => {
-          setProducts(await richerApi.products());
-          const combined = [...new Set([...resolvedProductIds, ...ensuredList.map((e) => e.sourceRecordId)])];
-          if (combined.length > 0) {
-            setContractProductIds((current) => ({ ...current, [direction]: combined }));
-          }
-        })
-        .catch(() => {});
-    }
-  };
-  useEffect(() => {
     // A modal instance may remain mounted while the parent switches to a
     // different workflow. Do not let an old Folio request populate it.
     folioBindingGeneration.current += 1;
@@ -231,6 +176,7 @@ export function useWorkflowModalState({
     setContractSaveStatus({ purchase: "idle", sale: "idle" });
     setShowContractValidation(false);
     setRecognizing(false);
+    setAiPopoverOpen(false);
     setRecognitionError("");
     setContractRecognition(null);
     setDuplicateContract(null);
@@ -268,6 +214,7 @@ export function useWorkflowModalState({
           pricingMode: line.pricingMode,
           unitPrice: line.unitPrice ?? "",
           totalAmount: line.totalAmount ?? "",
+          taxRate: line.taxRate ?? selection.contract?.taxRate ?? "13",
           validFrom: line.validFrom ?? "",
           validTo: line.validTo ?? "",
           changeReason: line.changeReason ?? "",
@@ -284,6 +231,7 @@ export function useWorkflowModalState({
             pricingMode: latest?.pricingMode ?? "unit_price",
             unitPrice: latest?.unitPrice ?? "",
             totalAmount: latest?.totalAmount ?? "",
+            taxRate: latest?.taxRate ?? selection.contract?.taxRate ?? "13",
             validFrom: today,
             validTo: "",
             changeReason: "",
@@ -330,6 +278,29 @@ export function useWorkflowModalState({
           ? [contractDealProductId]
           : [""];
     setContractProductIds({ purchase: [...defaultProductIds], sale: [...defaultProductIds] });
+    const initialLines: EditableContractLine[] = selection.contract?.lines?.length
+      ? selection.contract.lines.map((line) => createEmptyContractLine(line.productId, {
+        id: line.id,
+        quantity: line.quantity ?? "",
+        quantityUnit: line.quantityUnit ?? selection.contract?.quantityUnit ?? "吨",
+        unitWeightKg: line.unitWeightKg ?? "",
+        pricingMode: line.pricingMode,
+        unitPrice: line.unitPrice ?? "",
+        totalAmount: line.totalAmount ?? "",
+        taxRate: line.taxRate ?? selection.contract?.taxRate ?? "13",
+        validFrom: line.validFrom ?? "",
+        validTo: line.validTo ?? "",
+        changeReason: line.changeReason ?? "",
+      }))
+      : defaultProductIds.map((pid, idx) => createEmptyContractLine(pid, idx === 0 && selection.contract ? {
+        quantity: selection.contract.quantity ?? "",
+        quantityUnit: selection.contract.quantityUnit ?? "吨",
+        pricingMode: selection.contract.pricingMode,
+        unitPrice: selection.contract.unitPrice ?? "",
+        totalAmount: selection.contract.totalAmount ?? "",
+        taxRate: selection.contract.taxRate ?? "13",
+      } : undefined));
+    setContractProductLines({ purchase: initialLines.map((row) => ({ ...row })), sale: initialLines.map((row) => ({ ...row })) });
     setSelectedExecutionIds([]);
     setProducts(boot.products);
     setCategories(boot.categories);
@@ -352,8 +323,25 @@ export function useWorkflowModalState({
   const draftContext = workflowDraftContext(selection, form, selectedExecutionIds.map(id => boot.executions.find(row => row.id === id)?.dealId ?? ""));
   const draftEnabled = Boolean(draftContext.formKind) && formReady;
   const draftDirection = form.contractDirection === "sale" ? "sale" : "purchase";
+  const usesLineEditor = selection.kind === "legalContract" || (selection.kind === "contractRevision" && selection.contract?.status === "draft" && !selection.document);
   const draftFields = workflowDraftFields({
     selection, form, productIds: contractProductIds[draftDirection],
+    ...(usesLineEditor ? {
+      contractLines: contractProductLines[draftDirection].map((line) => ({
+        ...(line.id ? { id: line.id } : {}),
+        productId: line.productId,
+        quantity: line.quantity,
+        quantityUnit: line.quantityUnit,
+        unitWeightKg: line.unitWeightKg,
+        pricingMode: line.pricingMode,
+        unitPrice: line.unitPrice,
+        totalAmount: line.totalAmount,
+        taxRate: line.taxRate,
+        validFrom: line.validFrom,
+        validTo: line.validTo,
+        changeReason: line.changeReason,
+      })),
+    } : {}),
     selectedExecutionIds, executionOrderDirection, documentType: contractDocumentTypes[draftDirection],
     recognizedFields: recognitionFieldValues as Record<string, string>, recognitionAppliedFields: [...recognitionAppliedFields],
     embeddedMasterData: [
@@ -382,7 +370,33 @@ export function useWorkflowModalState({
             : hydratedDeal?.businessPortfolioId ?? current.businessPortfolioId,
         }));
       }
-      if (Array.isArray(draft.fields.productIds)) setContractProductIds(current => ({ ...current, [direction]: draft.fields.productIds as string[] }));
+      if (Array.isArray(draft.fields.contractLines) && draft.fields.contractLines.length > 0) {
+        const hydratedLines = (draft.fields.contractLines as Array<Record<string, unknown>>).map((row) => createEmptyContractLine(
+          typeof row.productId === "string" ? row.productId : "",
+          {
+            id: typeof row.id === "string" ? row.id : undefined,
+            quantity: typeof row.quantity === "string" ? row.quantity : "",
+            quantityUnit: typeof row.quantityUnit === "string" ? row.quantityUnit : "吨",
+            unitWeightKg: typeof row.unitWeightKg === "string" ? row.unitWeightKg : "",
+            pricingMode: row.pricingMode === "total_amount" ? "total_amount" : "unit_price",
+            unitPrice: typeof row.unitPrice === "string" ? row.unitPrice : "",
+            totalAmount: typeof row.totalAmount === "string" ? row.totalAmount : "",
+            taxRate: typeof row.taxRate === "string" ? row.taxRate : "13",
+            validFrom: typeof row.validFrom === "string" ? row.validFrom : "",
+            validTo: typeof row.validTo === "string" ? row.validTo : "",
+            changeReason: typeof row.changeReason === "string" ? row.changeReason : "",
+          },
+        ));
+        setContractProductLines(current => ({ ...current, [direction]: hydratedLines }));
+        setContractProductIds(current => ({ ...current, [direction]: hydratedLines.map((row) => row.productId) }));
+      } else if (Array.isArray(draft.fields.productIds)) {
+        const hydratedIds = draft.fields.productIds as string[];
+        setContractProductIds(current => ({ ...current, [direction]: hydratedIds }));
+        setContractProductLines(current => ({
+          ...current,
+          [direction]: hydratedIds.length ? hydratedIds.map((pid) => createEmptyContractLine(pid)) : [createEmptyContractLine()],
+        }));
+      }
       if (Array.isArray(draft.fields.executionIds)) setSelectedExecutionIds(draft.fields.executionIds as string[]);
       if (draft.fields.executionOrderDirection === "purchase" || draft.fields.executionOrderDirection === "sale") setExecutionOrderDirection(draft.fields.executionOrderDirection);
       if (typeof draft.fields.recognitionDocumentType === "string") setContractDocumentTypes(current => ({ ...current, [direction]: draft.fields.recognitionDocumentType as RecognitionDocumentType }));
@@ -417,7 +431,7 @@ export function useWorkflowModalState({
   }, [selection.kind, selectedDraftAttachment?.sha256]);
   useEffect(() => {
     if (!draftEnabled || !selectedDraftAttachment || lastRecognizedDraftAttachment.current === selectedDraftAttachment.id || !boot.capabilities.recognizeContracts || !boot.capabilities.recognizeContractFiles) return;
-    if (selection.kind === "legalContract" || selection.kind === "contractRevision") {
+    if (selection.kind === "contractRevision") {
       lastRecognizedDraftAttachment.current = selectedDraftAttachment.id;
       void recognizeContractRef.current(undefined, selectedDraftAttachment.id);
     } else if (selection.kind === "execution" && draftContext.dealId) {
@@ -634,6 +648,10 @@ export function useWorkflowModalState({
         purchase: current.purchase.some(Boolean) ? current.purchase : [dealProductId],
         sale: current.sale.some(Boolean) ? current.sale : [dealProductId],
       }));
+      setContractProductLines((current) => ({
+        purchase: current.purchase.some((row) => row.productId) ? current.purchase : [createEmptyContractLine(dealProductId)],
+        sale: current.sale.some((row) => row.productId) ? current.sale : [createEmptyContractLine(dealProductId)],
+      }));
     }
     if (contractRecognition?.dealId && contractRecognition.dealId !== value) {
       recognitionRequestIdRef.current += 1;
@@ -656,7 +674,7 @@ export function useWorkflowModalState({
     const today = new Date().toISOString().slice(0, 10);
     setContractLineRows((current) => [
       ...current,
-      { productId: "", quantity: "", quantityUnit: selection.contract?.quantityUnit ?? "箱", unitWeightKg: "", pricingMode: "unit_price", unitPrice: "", totalAmount: "", validFrom: today, validTo: "", changeReason: "" },
+      { productId: "", quantity: "", quantityUnit: selection.contract?.quantityUnit ?? "箱", unitWeightKg: "", pricingMode: "unit_price", unitPrice: "", totalAmount: "", taxRate: selection.contract?.taxRate ?? "13", validFrom: today, validTo: "", changeReason: "" },
     ]);
   };
   const updateContractLineRow = (index: number, patch: Partial<EditableContractLine>) => {
@@ -679,64 +697,165 @@ export function useWorkflowModalState({
   };
   const contractDirection = form.contractDirection === "sale" ? "sale" : "purchase";
   const selectedContractProductIds = contractProductIds[contractDirection];
+  const selectedContractLines = contractProductLines[contractDirection];
+  const hasPricedContractLine = selectedContractLines.some((row) =>
+    row.pricingMode === "total_amount" ? Boolean(row.totalAmount.trim()) : Boolean(row.unitPrice.trim()),
+  );
   const updateContractProduct = (index: number, productId: string) => {
     setContractProductIds((current) => ({
       ...current,
       [contractDirection]: current[contractDirection].map((value, currentIndex) => currentIndex === index ? productId : value),
     }));
+    setContractProductLines((current) => ({
+      ...current,
+      [contractDirection]: current[contractDirection].map((row, currentIndex) => currentIndex === index ? { ...row, productId } : row),
+    }));
+  };
+  const updateContractProductLine = (index: number, patch: Partial<EditableContractLine>) => {
+    setContractProductLines((current) => ({
+      ...current,
+      [contractDirection]: current[contractDirection].map((row, currentIndex) => currentIndex === index ? { ...row, ...patch } : row),
+    }));
+    if (patch.productId !== undefined) {
+      setContractProductIds((current) => ({
+        ...current,
+        [contractDirection]: current[contractDirection].map((value, currentIndex) => currentIndex === index ? patch.productId! : value),
+      }));
+    }
   };
   const addContractProduct = () => {
     setContractProductIds((current) => ({ ...current, [contractDirection]: [...current[contractDirection], ""] }));
+    setContractProductLines((current) => ({ ...current, [contractDirection]: [...current[contractDirection], createEmptyContractLine()] }));
   };
   const removeContractProduct = (index: number) => {
     setContractProductIds((current) => ({
       ...current,
       [contractDirection]: current[contractDirection].filter((_, currentIndex) => currentIndex !== index),
     }));
+    setContractProductLines((current) => ({
+      ...current,
+      [contractDirection]: current[contractDirection].filter((_, currentIndex) => currentIndex !== index),
+    }));
   };
   const validatedContractProductIds = () => {
-    const productIds = selectedContractProductIds.map((productId) => productId.trim());
+    const productIds = (usesLineEditor ? selectedContractLines.map((row) => row.productId.trim()) : selectedContractProductIds.map((productId) => productId.trim()));
     if (!productIds.length || productIds.some((productId) => !productId)) throw new ApiError("请为合同至少选择一个供应产品。", 400);
     if (new Set(productIds).size !== productIds.length) throw new ApiError("同一个产品不能在一份合同中重复关联。", 400);
     return productIds;
   };
-  const contractProductEditor = <fieldset className="richer-form-section richer-contract-products"><legend>供应产品</legend>
-    <p className="richer-guidance">一份合同可关联多个产品。合同数量、价格和税率仍按整份合同维护，不在产品之间自动分摊。</p>
-    <div className="richer-contract-products__list">
-      {selectedContractProductIds.map((productId, index) => {
-        const selectedElsewhere = new Set(selectedContractProductIds.filter((_, currentIndex) => currentIndex !== index));
-        const options = prependFrozen([
-          ...products
-          .filter((product) => (product.status === "active" || product.id === productId) && !selectedElsewhere.has(product.id))
-          .map((product) => ({ value: product.id, label: productDisplayName(product) })),
-          ...productOptions.filter((option) => folioOptionSelection(option.value) && !selectedElsewhere.has(option.value)),
-        ], 'products', productId);
-        return <div className="richer-contract-products__row" key={`${index}:${productId}`}>
-          <SelectField
-            label={`供应产品 ${index + 1}`}
-            required
-            options={options}
-            value={productId}
-            onChange={(value) => { const selected = folioOptionSelection(value); if (!selected) { updateContractProduct(index, value); return; } selectFromFolio("products", async (sourceId) => { setProducts(await richerApi.products()); updateContractProduct(index, sourceId); }, undefined, selected); }}
-            createAction={boot.capabilities.createProducts ? {
-              label: "新增产品",
-              onSelect: () => openFolioCreateModal({
-                table: "products",
-                onCreated: async (sourceId) => {
-                  setProducts(await richerApi.products());
-                  updateContractProduct(index, sourceId);
-                  notify("产品已写入 Folio 并自动选中", "success");
-                },
-              }),
-            } : undefined}
-            wrapOptionLabels
-          />
-          <Button aria-label={`移除供应产品 ${index + 1}`} disabled={selectedContractProductIds.length === 1} icon={<Trash2 size={15} />} variant="danger" onClick={() => removeContractProduct(index)}>移除</Button>
-        </div>;
-      })}
-    </div>
-    <div className="richer-contract-products__actions"><Button disabled={selectedContractProductIds.length >= 50 || selectedContractProductIds.some((productId) => !productId)} icon={<Plus size={15} />} variant="secondary" onClick={addContractProduct}>增加产品</Button></div>
-  </fieldset>;
+  const validatedContractLines = (): ContractLineInput[] => {
+    validatedContractProductIds();
+    return selectedContractLines.map((row) => ({
+      ...(row.id ? { id: row.id } : {}),
+      productId: row.productId.trim(),
+      quantity: row.quantity.trim() || null,
+      quantityUnit: row.quantityUnit.trim() || null,
+      unitWeightKg: row.unitWeightKg.trim() || null,
+      pricingMode: row.pricingMode,
+      unitPrice: row.pricingMode === "unit_price" ? (row.unitPrice.trim() || null) : null,
+      totalAmount: row.pricingMode === "total_amount" ? (row.totalAmount.trim() || null) : null,
+      taxRate: row.taxRate.trim() || null,
+      validFrom: row.validFrom.trim() || null,
+      validTo: row.validTo.trim() || null,
+      changeReason: row.changeReason.trim(),
+    }));
+  };
+  const contractProductEditor = usesLineEditor ? (
+    <fieldset className="richer-form-section richer-contract-products">
+      <legend>供应产品</legend>
+      <div className="richer-contract-products__list">
+        {selectedContractLines.map((row, index) => {
+          const selectedElsewhere = new Set(selectedContractLines.filter((_, currentIndex) => currentIndex !== index).map((item) => item.productId));
+          const options = prependFrozen([
+            ...products
+              .filter((product) => (product.status === "active" || product.id === row.productId) && !selectedElsewhere.has(product.id))
+              .map((product) => ({ value: product.id, label: productDisplayName(product) })),
+            ...productOptions.filter((option) => folioOptionSelection(option.value) && !selectedElsewhere.has(option.value)),
+          ], 'products', row.productId);
+          return (
+            <div className="richer-contract-line-card" key={`${index}:${row.id ?? row.productId}`}>
+              <FormGrid>
+                <SelectField
+                  label={`供应产品 ${index + 1}`}
+                  required
+                  highlight={showContractValidation && !row.productId.trim()}
+                  options={options}
+                  value={row.productId}
+                  onChange={(value) => { const selected = folioOptionSelection(value); if (!selected) { updateContractProductLine(index, { productId: value }); return; } selectFromFolio("products", async (sourceId) => { setProducts(await richerApi.products()); updateContractProductLine(index, { productId: sourceId }); }, undefined, selected); }}
+                  createAction={boot.capabilities.createProducts ? {
+                    label: "新增产品",
+                    onSelect: () => openFolioCreateModal({
+                      table: "products",
+                      onCreated: async (sourceId) => {
+                        setProducts(await richerApi.products());
+                        updateContractProductLine(index, { productId: sourceId });
+                        notify("产品已写入 Folio 并自动选中", "success");
+                      },
+                    }),
+                  } : undefined}
+                  wrapOptionLabels
+                />
+                <Field label="数量" inputMode="decimal" placeholder="留空即框架" value={row.quantity} onChange={(value) => updateContractProductLine(index, { quantity: value })} />
+                <SelectField label="数量单位" options={quantityUnitOptions} value={row.quantityUnit} onChange={(value) => updateContractProductLine(index, { quantityUnit: value })} sortOptions={false} />
+                <SelectField label="计价方式" options={[{ value: "unit_price", label: "按单价" }, { value: "total_amount", label: "按总价" }]} value={row.pricingMode} onChange={(value) => updateContractProductLine(index, { pricingMode: value as "unit_price" | "total_amount" })} sortOptions={false} />
+                {row.pricingMode === "total_amount" ? (
+                  <Field label="行总价" inputMode="decimal" placeholder="留空待报价" value={row.totalAmount} onChange={(value) => updateContractProductLine(index, { totalAmount: value })} />
+                ) : (
+                  <Field label="单价" inputMode="decimal" placeholder="留空待报价" value={row.unitPrice} onChange={(value) => updateContractProductLine(index, { unitPrice: value })} />
+                )}
+                <SelectField label="增值税率" options={taxRateOptions(row.taxRate)} value={row.taxRate} onChange={(value) => updateContractProductLine(index, { taxRate: value })} sortOptions={false} />
+              </FormGrid>
+              {selectedContractLines.length > 1 ? (
+                <div className="richer-contract-line-card__actions">
+                  <Button aria-label={`移除供应产品 ${index + 1}`} icon={<Trash2 size={15} />} variant="danger" onClick={() => removeContractProduct(index)}>移除</Button>
+                </div>
+              ) : null}
+            </div>
+          );
+        })}
+      </div>
+      <div className="richer-contract-products__actions">
+        <Button disabled={selectedContractLines.length >= 50 || selectedContractLines.some((row) => !row.productId)} icon={<Plus size={15} />} variant="secondary" onClick={addContractProduct}>增加产品</Button>
+      </div>
+    </fieldset>
+  ) : (
+    <fieldset className="richer-form-section richer-contract-products"><legend>供应产品</legend>
+      <div className="richer-contract-products__list">
+        {selectedContractProductIds.map((productId, index) => {
+          const selectedElsewhere = new Set(selectedContractProductIds.filter((_, currentIndex) => currentIndex !== index));
+          const options = prependFrozen([
+            ...products
+            .filter((product) => (product.status === "active" || product.id === productId) && !selectedElsewhere.has(product.id))
+            .map((product) => ({ value: product.id, label: productDisplayName(product) })),
+            ...productOptions.filter((option) => folioOptionSelection(option.value) && !selectedElsewhere.has(option.value)),
+          ], 'products', productId);
+          return <div className="richer-contract-products__row" key={`${index}:${productId}`}>
+            <SelectField
+              label={`供应产品 ${index + 1}`}
+              required
+              options={options}
+              value={productId}
+              onChange={(value) => { const selected = folioOptionSelection(value); if (!selected) { updateContractProduct(index, value); return; } selectFromFolio("products", async (sourceId) => { setProducts(await richerApi.products()); updateContractProduct(index, sourceId); }, undefined, selected); }}
+              createAction={boot.capabilities.createProducts ? {
+                label: "新增产品",
+                onSelect: () => openFolioCreateModal({
+                  table: "products",
+                  onCreated: async (sourceId) => {
+                    setProducts(await richerApi.products());
+                    updateContractProduct(index, sourceId);
+                    notify("产品已写入 Folio 并自动选中", "success");
+                  },
+                }),
+              } : undefined}
+              wrapOptionLabels
+            />
+            <Button aria-label={`移除供应产品 ${index + 1}`} disabled={selectedContractProductIds.length === 1} icon={<Trash2 size={15} />} variant="danger" onClick={() => removeContractProduct(index)}>移除</Button>
+          </div>;
+        })}
+      </div>
+      <div className="richer-contract-products__actions"><Button disabled={selectedContractProductIds.length >= 50 || selectedContractProductIds.some((productId) => !productId)} icon={<Plus size={15} />} variant="secondary" onClick={addContractProduct}>增加产品</Button></div>
+    </fieldset>
+  );
   const customerPartyOptions = prependFrozen([
     ...parties
     .filter((row) => row.roles.includes("customer") && (row.status === "active" || row.id === selection.contract?.partyId))
@@ -772,12 +891,15 @@ export function useWorkflowModalState({
     if (!selection.deal && selection.kind === "legalContract") {
       recognitionRequestIdRef.current += 1;
       setRecognizing(false);
+      setAiPopoverOpen(false);
       setContractRecognition(null);
       setRecognitionError("");
       setRecognitionApplied(false);
       setRecognitionAppliedFields(new Set());
       setRecognitionFieldValues({});
-      setContractProductIds(current => ({ ...current, [direction]: current[form.contractDirection === "sale" ? "sale" : "purchase"] }));
+      const prevDir = form.contractDirection === "sale" ? "sale" : "purchase";
+      setContractProductIds(current => ({ ...current, [direction]: current[prevDir] }));
+      setContractProductLines(current => ({ ...current, [direction]: current[prevDir].map((row) => ({ ...row })) }));
       setForm(current => ({ ...current, contractDirection: direction, contractPartyId: "" }));
       return;
     }
@@ -822,6 +944,7 @@ export function useWorkflowModalState({
       const recognition = await richerApi.recognizeContract({ dealId, direction, documentType, ...(draftEnabled && inputDraft.draft && targetAttachment ? { draftId: inputDraft.draft.id, attachmentId: targetAttachment.id } : { file: contractFile ?? undefined }) });
       if (recognitionRequestIdRef.current !== requestId) return;
       setContractRecognition(recognition);
+      setAiPopoverOpen(true);
       setRecognitionAppliedFields(new Set());
       setRecognitionFieldValues(Object.fromEntries(Object.entries(recognition.fields).map(([name, field]) => [name, field.value ?? ""])) as Partial<Record<keyof ContractRecognition["fields"], string>>);
       setRecognitionDirectCosts(recognition.directCosts.map((cost) => ({ label: cost.label.value ?? "", amount: cost.amount.value ?? "" })));
@@ -836,6 +959,7 @@ export function useWorkflowModalState({
       if (recognitionRequestIdRef.current !== requestId) return;
       setContractRecognition(null);
       setRecognitionError(errorMessage(cause));
+      setAiPopoverOpen(true);
     } finally {
       if (recognitionRequestIdRef.current === requestId) setRecognizing(false);
     }
@@ -919,16 +1043,35 @@ export function useWorkflowModalState({
     const recognizedCosts = recognitionDirectCosts.flatMap((cost) =>
       cost.label.trim() && cost.amount.trim() ? [{ label: cost.label.trim(), amount: cost.amount.trim() }] : [],
     );
+    const recognizedQuantity = recognitionFieldValues.quantity ?? contractRecognition.fields.quantity?.value ?? "";
+    const recognizedQuantityUnit = recognitionFieldValues.quantityUnit ?? contractRecognition.fields.quantityUnit?.value ?? "";
+    const recognizedUnitPrice = recognitionFieldValues.unitPrice ?? contractRecognition.fields.unitPrice?.value ?? "";
+    const recognizedTotalAmount = recognitionFieldValues.totalAmount ?? contractRecognition.fields.totalAmount?.value ?? "";
+    const recognizedTaxRate = recognitionFieldValues.taxRate ?? contractRecognition.fields.taxRate?.value ?? "";
+    if (usesLineEditor && (recognizedQuantity || recognizedQuantityUnit || recognizedUnitPrice || recognizedTotalAmount || recognizedTaxRate)) {
+      setContractProductLines((current) => {
+        const rows = current[direction].length ? [...current[direction]] : [createEmptyContractLine()];
+        const first = { ...rows[0]! };
+        if (recognizedQuantity) first.quantity = recognizedQuantity;
+        if (recognizedQuantityUnit) first.quantityUnit = recognizedQuantityUnit;
+        if (recognizedUnitPrice) { first.pricingMode = "unit_price"; first.unitPrice = recognizedUnitPrice; }
+        else if (recognizedTotalAmount) { first.pricingMode = "total_amount"; first.totalAmount = recognizedTotalAmount; }
+        if (recognizedTaxRate) first.taxRate = recognizedTaxRate;
+        rows[0] = first;
+        return { ...current, [direction]: rows };
+      });
+    }
     setForm((current) => {
-      const next: Record<string, string> = { ...current, commercialTermsMode: "priced" };
+      const next: Record<string, string> = { ...current };
       for (const [fieldName, formName] of Object.entries(CONTRACT_RECOGNITION_FORM_FIELDS) as Array<[keyof ContractRecognition["fields"], string]>) {
+        if (usesLineEditor && (fieldName === "quantity" || fieldName === "quantityUnit" || fieldName === "unitPrice" || fieldName === "totalAmount" || fieldName === "taxRate")) continue;
         const value = recognitionFieldValues[fieldName] ?? contractRecognition.fields[fieldName]?.value;
         if (value) next[formName] = value;
       }
-      const recognizedUnitPrice = recognitionFieldValues.unitPrice ?? contractRecognition.fields.unitPrice?.value;
-      const recognizedTotalAmount = recognitionFieldValues.totalAmount ?? contractRecognition.fields.totalAmount?.value;
-      if (recognizedUnitPrice) next.pricingMode = "unit_price";
-      else if (recognizedTotalAmount) next.pricingMode = "total_amount";
+      if (!usesLineEditor) {
+        if (recognizedUnitPrice) next.pricingMode = "unit_price";
+        else if (recognizedTotalAmount) next.pricingMode = "total_amount";
+      }
       if (selection.kind === "contractRevision") {
         next.amendmentType = "content_update";
       }
@@ -955,12 +1098,25 @@ export function useWorkflowModalState({
     const formName = CONTRACT_RECOGNITION_FORM_FIELDS[fieldName];
     const value = recognitionFieldValues[fieldName] ?? contractRecognition.fields[fieldName]?.value;
     if (!formName || !value) return;
-    setForm((current) => ({
-      ...current,
-      ...(CONTRACT_RECOGNITION_COMMERCIAL_FIELDS.has(fieldName) ? { commercialTermsMode: "priced" } : {}),
-      ...(fieldName === "unitPrice" ? { pricingMode: "unit_price" } : fieldName === "totalAmount" ? { pricingMode: "total_amount" } : {}),
-      [formName]: value,
-    }));
+    if (usesLineEditor && (fieldName === "quantity" || fieldName === "quantityUnit" || fieldName === "unitPrice" || fieldName === "totalAmount" || fieldName === "taxRate")) {
+      setContractProductLines((current) => {
+        const rows = current[direction].length ? [...current[direction]] : [createEmptyContractLine()];
+        const first = { ...rows[0]! };
+        if (fieldName === "quantity") first.quantity = value;
+        else if (fieldName === "quantityUnit") first.quantityUnit = value;
+        else if (fieldName === "unitPrice") { first.pricingMode = "unit_price"; first.unitPrice = value; }
+        else if (fieldName === "totalAmount") { first.pricingMode = "total_amount"; first.totalAmount = value; }
+        else if (fieldName === "taxRate") first.taxRate = value;
+        rows[0] = first;
+        return { ...current, [direction]: rows };
+      });
+    } else {
+      setForm((current) => ({
+        ...current,
+        ...(fieldName === "unitPrice" ? { pricingMode: "unit_price" } : fieldName === "totalAmount" ? { pricingMode: "total_amount" } : {}),
+        [formName]: value,
+      }));
+    }
     setRecognitionApplied(false);
     setRecognitionAppliedFields((current) => new Set(current).add(fieldName));
     notify(`已填入${CONTRACT_RECOGNITION_FIELD_LABELS[fieldName]}`, "success");
@@ -1009,13 +1165,10 @@ export function useWorkflowModalState({
     if (pendingAttachmentCount) throw new ApiError("还有附件未上传成功，请重试或移除后再完成录入。已填写内容可以保存草稿。", 409);
     if (selection.kind === "legalContract" || (selection.kind === "contractRevision" && selection.contract?.status === "draft" && !selection.document)) {
       setShowContractValidation(true);
-      validatedContractProductIds();
-      const isFramework = form.commercialTermsMode === "framework";
-      const selectedFolioHasPdf = Boolean(selectedFolioContract && selectedFolioContract.files.length > 0);
+      validatedContractLines();
       if (!draftContext.dealId) throw new ApiError("请选择合同所属业务项目；没有合适项目时可在下拉框内新建。", 400);
-      if (!required("ownEntityId", "contractPartyId") || (!isFramework && !required("contractNumber"))) throw new ApiError(`请补齐${isFramework ? "" : "合同编号、"}我方签约主体和往来主体；未完成时可保存草稿。`, 400);
-      if (!isFramework && (!required("currency", "quantity", "quantityUnit", "taxBasis", "taxRate", "priceBasis", "paymentDays", "start", "end") || !required(form.pricingMode === "total_amount" ? "totalAmount" : "unitPrice"))) throw new ApiError("请补齐报价和履行条款，或选择框架合同；未完成时可保存草稿。", 400);
-      if (selection.kind === "legalContract" && !selectedFolioHasPdf && !currentDraftAttachments.some(attachment => attachment.role === "main_contract")) throw new ApiError("请上传正式合同文件（主件）；文件还没准备好时可以先保存草稿。", 400);
+      if (!required("ownEntityId", "contractPartyId") || (hasPricedContractLine && !required("contractNumber"))) throw new ApiError(`请补齐${hasPricedContractLine ? "合同编号、" : ""}我方签约主体和往来主体；未完成时可保存草稿。`, 400);
+      if (selection.kind === "legalContract" && !currentDraftAttachments.some(attachment => attachment.role === "main_contract")) throw new ApiError("请上传正式合同文件（主件）；文件还没准备好时可以先保存草稿。", 400);
     }
     const action = workflowDraftSubmitAction(selection);
     const acceptsPrimary = ["revise_legal_contract", "create_execution_basis", "create_other_cost", "reconcile_other_cost"].includes(action);
@@ -1037,36 +1190,27 @@ export function useWorkflowModalState({
     setError("");
     setShowContractValidation(true);
     try {
-      const isFrameworkContract = form.commercialTermsMode === "framework";
-      const productIds = validatedContractProductIds();
-      const selectedFolioHasPdf = Boolean(selectedFolioContract && selectedFolioContract.files.length > 0);
-      if (!contractFile && !selectedFolioHasPdf) throw new ApiError("请先上传合同文件。", 400);
-      if (!dealId || !required("ownEntityId", "contractPartyId") || (!isFrameworkContract && !required("contractNumber"))) throw new ApiError(`请完整填写${isFrameworkContract ? "" : "合同编号、"}我方签约主体和${form.contractDirection === "purchase" ? "供应商" : "客户往来主体"}。`, 400);
-      if (!isFrameworkContract && (!required("currency", "quantity", "quantityUnit", "taxBasis", "taxRate", "priceBasis", "paymentDays", "start", "end") || !required(form.pricingMode === "total_amount" ? "totalAmount" : "unitPrice"))) throw new ApiError("请填写高亮的报价和履行条款，或改为框架合同。", 400);
+      const lines = validatedContractLines();
+      const productIds = lines.map((line) => line.productId);
+      if (!contractFile) throw new ApiError("请先上传合同文件。", 400);
+      if (!dealId || !required("ownEntityId", "contractPartyId") || (hasPricedContractLine && !required("contractNumber"))) throw new ApiError(`请完整填写${hasPricedContractLine ? "合同编号、" : ""}我方签约主体和${form.contractDirection === "purchase" ? "供应商" : "客户往来主体"}。`, 400);
       setSaving(true);
       setContractSaveStatus((current) => ({ ...current, [direction]: "saving" }));
       const contract = await richerApi.createLegalContract({
         dealId,
         direction,
-        contractStructure: isFrameworkContract ? "framework" : "complete",
+        contractStructure: hasPricedContractLine ? "complete" : "framework",
         contractNumber: form.contractNumber,
-        ...(form.folioContractId ? { folioContractId: form.folioContractId } : {}),
         productIds,
+        lines,
         ownEntityId: form.ownEntityId,
         partyId: form.contractPartyId,
-        ...(isFrameworkContract ? {} : {
-          currency: form.currency as Currency,
-          quantity: form.quantity,
-          quantityUnit: form.quantityUnit,
-          pricingMode: form.pricingMode as "unit_price" | "total_amount",
-          ...(form.pricingMode === "total_amount" ? { totalAmount: form.totalAmount } : { unitPrice: form.unitPrice }),
-          taxBasis: form.taxBasis as "tax_inclusive" | "tax_exclusive",
-          taxRate: form.taxRate,
-          priceBasis: form.priceBasis as "delivered" | "ex_works",
-          paymentDays: Number(form.paymentDays || 0),
-          executionStartDate: form.start,
-          executionEndDate: form.end,
-        }),
+        ...(form.currency ? { currency: form.currency as Currency } : {}),
+        ...(form.taxBasis ? { taxBasis: form.taxBasis as "tax_inclusive" | "tax_exclusive" } : {}),
+        ...(form.priceBasis ? { priceBasis: form.priceBasis as "delivered" | "ex_works" } : {}),
+        ...(form.paymentDays !== "" ? { paymentDays: Number(form.paymentDays) } : {}),
+        ...(form.start ? { executionStartDate: form.start } : {}),
+        ...(form.end ? { executionEndDate: form.end } : {}),
         signedDate: form.signedDate || undefined,
         effectiveDate: form.effectiveDate || undefined,
         expiryDate: form.expiryDate || undefined,
@@ -1134,5 +1278,5 @@ export function useWorkflowModalState({
       <Button disabled={!newQuantityUnit.trim()} onClick={() => { set("quantityUnit")(newQuantityUnit.trim()); setAddingQuantityUnit(false); setNewQuantityUnit(""); }}>使用此单位</Button>
     </div>
   ) : null;
-    return { addContractLineRow, addingCategory, addingTaxRate, applyContractRecognition, applyExecutionOrderField, applyExecutionOrderRecognition, applyRecognizedField, beginRecognizedIdentityCreate, bindFolioDirect, boot, businessPortfolios, businessPortfolioOptions, carrierOptionsWithFolio, changeRecognitionIdentityTarget, chooseContractBusinessPortfolio, chooseContractDeal, chooseOwnEntity, chooseParty, clearFolioBinding, confirm, confirmDialog, confirmRecognizedIdentity, contractBusinessPortfolioOptions, contractCommercialPayload, contractDealOptions, contractDocumentTypes, contractFiles, contractLineRows, contractProductEditor, contractRecognition, contractSaveStatus, createInlineCategory, creatingBusinessPortfolio, creatingDeal, currentDraftAttachments, customerGroupOptions, customerGroups, contractCustomerGroup, contractCustomerGroupHint, customerPartyOptions, dealOptions, deals, draftEnabled, draftFolioReferences, duplicateContract, error, executionBasisOptions, executionOptions, executionOrderAppliedFields, executionOrderDirection, executionOrderFile, executionOrderRecognition, feedbackAction, file, folioBinding, folioBindingGeneration, folioContracts, folioCreate, form, handleInlineDealCreated, handleInlinePortfolioCreated, inlineQuantityUnitEditor, inlineSaving, inlineTaxRateEditor, inputDraft, linkedOptions, missingContractField, newCategory, onClose, onOpenContract, onSaved, openFolioCreateModal, ownEntityOptions, ownEntityOptionsWithFrozen, ownerOptions, pendingAttachmentCount, productOptions, products, quantityUnitOptions, recognitionApplied, recognitionAppliedFields, recognitionDirectCosts, recognitionError, recognitionFieldValues, recognitionIdentitySelections, recognitionIdentityTargets, recognitionPartyLabel, recognitionRequestIdRef, recognizeContract, recognizeExecutionOrder, recognizedIdentitySuggestions, recognizing, removeContractLineRow, removeDeal, required, saveContractSide, saving, selectExistingFolioContract, selectFromFolio, selectedContractDeal, selectedContractProductIds, selectedDraftAttachment, selectedExecutionIds, selectedFolioContract, selectedProductCategory, selectedPurchaseBasis, selection, set, setAddingQuantityUnit, setAddingTaxRate, setContractDocumentTypes, setContractDrafts, setContractFiles, setContractProductIds, setContractRecognition, setCreatingBusinessPortfolio, setCreatingDeal, setCustomerGroups, setError, setExecutionOrderAppliedFields, setExecutionOrderDirection, setExecutionOrderFile, setExecutionOrderRecognition, setFeedbackAction, setFile, setFolioCreate, setForm, setNewCategory, setOwnEntities, setParties, setPendingAttachmentCount, setProducts, setRecognitionApplied, setRecognitionAppliedFields, setRecognitionDirectCosts, setRecognitionError, setRecognitionFieldValues, setRecognitionIdentitySelections, setRecognizing, setSaving, setSelectedExecutionIds, setSharedContractDealId, setShowContractValidation, sharedContractDealId, submitWorkflowDraft, supplierOptions, supplierOptionsWithFolio, switchContractDirection, taxRateOptions, updateContractLineRow, validatedContractProductIds };
+    return { addContractLineRow, addingCategory, addingTaxRate, aiPopoverOpen, applyContractRecognition, applyExecutionOrderField, applyExecutionOrderRecognition, applyRecognizedField, beginRecognizedIdentityCreate, bindFolioDirect, boot, businessPortfolios, businessPortfolioOptions, carrierOptionsWithFolio, changeRecognitionIdentityTarget, chooseContractBusinessPortfolio, chooseContractDeal, chooseOwnEntity, chooseParty, clearFolioBinding, confirm, confirmDialog, confirmRecognizedIdentity, contractBusinessPortfolioOptions, contractCommercialPayload, contractDealOptions, contractDocumentTypes, contractFiles, contractLineRows, contractProductEditor, contractRecognition, contractSaveStatus, createInlineCategory, creatingBusinessPortfolio, creatingDeal, currentDraftAttachments, customerGroupOptions, customerGroups, contractCustomerGroup, contractCustomerGroupHint, customerPartyOptions, dealOptions, deals, draftEnabled, draftFolioReferences, duplicateContract, error, executionBasisOptions, executionOptions, executionOrderAppliedFields, executionOrderDirection, executionOrderFile, executionOrderRecognition, feedbackAction, file, folioBinding, folioBindingGeneration, folioCreate, form, handleInlineDealCreated, handleInlinePortfolioCreated, hasPricedContractLine, inlineQuantityUnitEditor, inlineSaving, inlineTaxRateEditor, inputDraft, linkedOptions, missingContractField, newCategory, onClose, onOpenContract, onSaved, openFolioCreateModal, ownEntityOptions, ownEntityOptionsWithFrozen, ownerOptions, pendingAttachmentCount, productOptions, products, quantityUnitOptions, recognitionApplied, recognitionAppliedFields, recognitionDirectCosts, recognitionError, recognitionFieldValues, recognitionIdentitySelections, recognitionIdentityTargets, recognitionPartyLabel, recognitionRequestIdRef, recognizeContract, recognizeExecutionOrder, recognizedIdentitySuggestions, recognizing, removeContractLineRow, removeDeal, required, saveContractSide, saving, selectFromFolio, selectedContractDeal, selectedContractLines, selectedContractProductIds, selectedDraftAttachment, selectedExecutionIds, selectedProductCategory, selectedPurchaseBasis, selection, set, setAddingQuantityUnit, setAddingTaxRate, setAiPopoverOpen, setContractDocumentTypes, setContractDrafts, setContractFiles, setContractProductIds, setContractRecognition, setCreatingBusinessPortfolio, setCreatingDeal, setCustomerGroups, setError, setExecutionOrderAppliedFields, setExecutionOrderDirection, setExecutionOrderFile, setExecutionOrderRecognition, setFeedbackAction, setFile, setFolioCreate, setForm, setNewCategory, setOwnEntities, setParties, setPendingAttachmentCount, setProducts, setRecognitionApplied, setRecognitionAppliedFields, setRecognitionDirectCosts, setRecognitionError, setRecognitionFieldValues, setRecognitionIdentitySelections, setRecognizing, setSaving, setSelectedExecutionIds, setSharedContractDealId, setShowContractValidation, sharedContractDealId, submitWorkflowDraft, supplierOptions, supplierOptionsWithFolio, switchContractDirection, taxRateOptions, updateContractLineRow, validatedContractLines, validatedContractProductIds };
 }

@@ -84,6 +84,7 @@ export const contractLines = pgTable('contract_lines', {
   pricingMode: text('pricing_mode').notNull().default('unit_price'),
   unitPrice: numeric('unit_price', { precision: 18, scale: 6 }),
   totalAmount: numeric('total_amount', { precision: 18, scale: 2 }),
+  taxRate: numeric('tax_rate', { precision: 5, scale: 2 }),
   validFrom: date('valid_from'),
   validTo: date('valid_to'),
   sourceFileId: text('source_file_id'),
@@ -98,6 +99,7 @@ export const contractLines = pgTable('contract_lines', {
   check('chk_contract_lines_unit_weight', sql`${table.unitWeightKg} is null or ${table.unitWeightKg} > 0`),
   check('chk_contract_lines_unit_price', sql`${table.unitPrice} is null or ${table.unitPrice} >= 0`),
   check('chk_contract_lines_total_amount', sql`${table.totalAmount} is null or ${table.totalAmount} >= 0`),
+  check('chk_contract_lines_tax_rate', sql`${table.taxRate} is null or ${table.taxRate} between 0 and 100`),
   check('chk_contract_lines_dates', sql`${table.validFrom} is null or ${table.validTo} is null or ${table.validTo} >= ${table.validFrom}`),
 ])
 

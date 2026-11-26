@@ -85,6 +85,7 @@ async function createCoreRicherFixture() {
       id text PRIMARY KEY, contract_id text NOT NULL, product_id text NOT NULL,
       quantity numeric(18,3), quantity_unit text, unit_weight_kg numeric(18,4),
       pricing_mode text NOT NULL DEFAULT 'unit_price', unit_price numeric(18,6), total_amount numeric(18,2),
+      tax_rate numeric(5,2),
       valid_from date, valid_to date, source_file_id text, change_reason text NOT NULL DEFAULT '',
       sort_order integer NOT NULL DEFAULT 0, created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now()
     );

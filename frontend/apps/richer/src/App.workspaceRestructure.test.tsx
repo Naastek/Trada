@@ -217,12 +217,15 @@ describe('Richer 4-menu restructure, single-layer 业务项目, and attachment-e
     expect(screen.queryByRole('combobox', { name: '选择业务组' })).not.toBeInTheDocument()
     expect(screen.getByRole('combobox', { name: '选择所属业务项目' })).toBeInTheDocument()
 
-    // Upload PDF BEFORE selecting any business project -> AI recognition triggers automatically inside attachment card!
+    // Upload PDF BEFORE selecting any business project -> on-demand AI recognition opens in popover
     const pdf = new File([new Uint8Array([0x25, 0x50, 0x44, 0x46])], 'no-deal-first.pdf', { type: 'application/pdf' })
     fireEvent.change(screen.getByLabelText('上传附件'), { target: { files: [pdf] } })
+    await waitFor(() => expect(screen.getByRole('button', { name: 'AI 识别上传文件' })).toBeEnabled())
+    fireEvent.click(screen.getByRole('button', { name: 'AI 识别上传文件' }))
     await waitFor(() => expect(fetch).toHaveBeenCalledWith(`${API}/contract-recognitions`, expect.objectContaining({ method: 'POST' })))
     expect(await screen.findByText(/正式合同识别结果/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /选用：广州往来集团/ })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '关闭识别结果' }))
 
     // Inline create single-layer 业务项目 (往来集团 + 业务项目名称)
     fireEvent.click(screen.getByRole('combobox', { name: '选择所属业务项目' }))
@@ -257,44 +260,29 @@ describe('Richer 4-menu restructure, single-layer 业务项目, and attachment-e
     expect(await screen.findByRole('dialog', { name: '记一笔项目费用' })).toBeInTheDocument()
   })
 
-  it('sets commercialTermsMode to priced and maps Folio IDs to local IDs when selecting an existing formal Folio contract', async () => {
-    mockApi({
-      [`${API}/executions`]: { executions: [] },
-      [`${API}/folio-contracts?direction=purchase`]: {
-        contracts: [
-          {
-            id: 'fc-formal-1',
-            code: 'FC-000010',
-            title: '正式采购合同',
-            originalContractNumber: 'PO-FORMAL-10',
-            contractKind: 'purchase',
-            documentNature: 'formal',
-            ownEntityIds: ['folio-own-uuid'],
-            counterpartyEntityIds: ['folio-sup-uuid'],
-            productIds: ['folio-prod-uuid'],
-            localOwnEntityIds: ['own-1'],
-            localCounterpartyEntityIds: ['p-s'],
-            localProductIds: ['prod-1'],
-            currency: 'CNY',
-            totalAmount: '50000',
-            signedDate: '2026-08-01',
-            effectiveDate: '2026-08-02',
-            expiryDate: '2026-12-31',
-            files: [{ id: 'ff-1', fileName: 'formal.pdf', mimeType: 'application/pdf', byteSize: 1024, sha256: 'sha-formal' }],
-          },
-        ],
-      },
-    })
+  it('omits existing Folio contract picker and contract structure toggle on new contract registration, with single-column top upload and per-product line fields', async () => {
+    mockApi({ [`${API}/executions`]: { executions: [] } })
     render(<App />)
     await screen.findByText('合同资金与利润摘要')
     fireEvent.click(within(screen.getByRole('navigation', { name: 'Richer 主导航' })).getByRole('button', { name: '登记合同' }))
     await screen.findByRole('heading', { level: 1, name: '登记合同' })
-    const picker = await screen.findByRole('combobox', { name: '选择选用 Folio 已有合同（可选）' })
-    fireEvent.click(picker)
-    fireEvent.click(await screen.findByRole('option', { name: /FC-000010/ }))
-    expect(await screen.findByDisplayValue('PO-FORMAL-10')).toBeInTheDocument()
-    // Formal contract switches commercialTermsMode to "priced" (not invalid "complete"), so priced fields & totalAmount render
-    expect(screen.getByDisplayValue('50000')).toBeInTheDocument()
-    expect(screen.getByLabelText(/履行开始日期/)).toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: /选用 Folio 已有合同/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: '选择合同结构' })).not.toBeInTheDocument()
+    expect(screen.queryByText(/可以先上传合同附件触发 AI 识别/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/尚未添加附件/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/视觉输入/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/对照原件填写/)).not.toBeInTheDocument()
+    // Per-product line fields are rendered directly
+    expect(screen.getByLabelText('数量')).toBeInTheDocument()
+    expect(screen.getByLabelText('单价')).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: '选择增值税率' })).toBeInTheDocument()
+    // Attachment roles exclude 订单 and 对账单
+    fireEvent.click(screen.getByRole('combobox', { name: '附件类型' }))
+    expect(screen.getByRole('option', { name: '主合同' })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: '报价单' })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: '补充协议' })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: '补充材料' })).toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: '订单' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: '对账单' })).not.toBeInTheDocument()
   })
 })

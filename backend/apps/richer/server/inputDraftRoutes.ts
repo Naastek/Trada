@@ -292,13 +292,36 @@ type ContractCommercialFields = Partial<Pick<CreateLegalContractInput,
   'unitPrice' | 'totalAmount' | 'taxBasis' | 'taxRate' | 'priceBasis' | 'paymentDays' | 'executionStartDate' | 'executionEndDate'
 >>
 
+function parseDraftContractLines(body: Record<string, unknown>) {
+  if (!Array.isArray(body.contractLines)) return undefined
+  const rows = body.contractLines
+    .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object' && !Array.isArray(item))
+    .filter((row) => typeof row.productId === 'string' && row.productId.trim().length > 0)
+  if (rows.length === 0) return undefined
+  return rows.map((row, idx) => ({
+    id: optionalText(row, 'id', 120),
+    productId: stringValue(row.productId, `contractLines[${idx}].productId`, { max: 120 })!,
+    quantity: optionalDecimal(row, 'quantity', 3, { positive: true }) ?? null,
+    quantityUnit: optionalText(row, 'quantityUnit', 40) ?? null,
+    unitWeightKg: optionalDecimal(row, 'unitWeightKg', 4, { positive: true }) ?? null,
+    pricingMode: row.pricingMode === undefined || row.pricingMode === '' ? 'unit_price' as const : enumValue(row.pricingMode, `contractLines[${idx}].pricingMode`, ['unit_price', 'total_amount'] as const),
+    unitPrice: optionalDecimal(row, 'unitPrice', 6, { nonNegative: true }) ?? null,
+    totalAmount: optionalDecimal(row, 'totalAmount', 2, { nonNegative: true }) ?? null,
+    taxRate: optionalDecimal(row, 'taxRate', 2, { nonNegative: true }) ?? null,
+    validFrom: optionalDate(row, 'validFrom') ?? null,
+    validTo: optionalDate(row, 'validTo') ?? null,
+    changeReason: optionalText(row, 'changeReason', 500) ?? '',
+  }))
+}
+
 function contractCommercial(body: Record<string, unknown>, requiredFields = true): ContractCommercialFields {
   const missing = (value: unknown) => value === undefined || value === null || value === ''
   const partyId = body.partyId ?? body.contractPartyId
   const pricingMode = missing(body.pricingMode) ? 'unit_price' : enumValue(body.pricingMode, 'pricingMode', ['unit_price', 'total_amount'] as const)
   const commercialFieldNames = ['currency', 'quantity', 'quantityUnit', 'taxBasis', 'taxRate', 'priceBasis', 'paymentDays', 'executionStartDate', 'executionEndDate'] as const
   const hasCommercialTerms = commercialFieldNames.some(field => !missing(body[field]))
-  if (requiredFields && hasCommercialTerms) {
+  const hasLines = Array.isArray(body.contractLines) && body.contractLines.some(item => item && typeof item === 'object' && !Array.isArray(item) && typeof (item as Record<string, unknown>).productId === 'string' && ((item as Record<string, unknown>).productId as string).trim().length > 0)
+  if (requiredFields && hasCommercialTerms && !hasLines && body.contractStructure === 'complete') {
     const missingField = commercialFieldNames.find(field => missing(body[field]))
     if (missingField) throw new HttpError(400, `${missingField} 不能为空`)
     if (pricingMode === 'unit_price' && missing(body.unitPrice)) throw new HttpError(400, 'unitPrice 不能为空')
@@ -324,7 +347,8 @@ function contractCommercial(body: Record<string, unknown>, requiredFields = true
 }
 
 function requiredContractCommercial(body: Record<string, unknown>) {
-  if (body.contractStructure === 'framework') {
+  const hasLines = Array.isArray(body.contractLines) && body.contractLines.some(item => item && typeof item === 'object' && !Array.isArray(item) && typeof (item as Record<string, unknown>).productId === 'string' && ((item as Record<string, unknown>).productId as string).trim().length > 0)
+  if (body.contractStructure === 'framework' && !hasLines) {
     return {
       ownEntityId: stringValue(body.ownEntityId, 'ownEntityId', { max: 120 })!,
       partyId: stringValue(body.partyId ?? body.contractPartyId, 'partyId', { max: 120 })!,
@@ -438,15 +462,18 @@ async function executeSubmit(
     resourceType = 'trade_deal'; resourceId = result.id; documentTarget = { linkedType: 'trade_deal', linkedId: result.id }
   } else if (action === 'create_legal_contract') {
     const productIds = optionalStringArray(body, 'productIds')
+    const lines = parseDraftContractLines(body)
     const newDeal = body.contractDealMode === 'new'
     const mainAttachment = selected.find(item => item.attachment.role === 'main_contract')
-    const contractStructure = enumValue(body.contractStructure, 'contractStructure', ['complete', 'framework'] as const)
+    const contractStructure = body.contractStructure === undefined || body.contractStructure === null || body.contractStructure === ''
+      ? undefined
+      : enumValue(body.contractStructure, 'contractStructure', ['complete', 'framework'] as const)
     const rawNumber = optionalText(body, 'contractNumber', 120) ?? ''
     const folioContractId = optionalText(body, 'folioContractId', 120)
     const input: CreateLegalContractInput = {
       ...requiredContractCommercial(body), dealId: newDeal ? '' : draft.dealId ?? stringValue(body.dealId, 'dealId', { max: 120 })!,
-      productIds, direction: enumValue(body.direction ?? body.contractDirection, 'direction', ['purchase', 'sale'] as const),
-      contractStructure,
+      productIds, ...(lines ? { lines } : {}), direction: enumValue(body.direction ?? body.contractDirection, 'direction', ['purchase', 'sale'] as const),
+      ...(contractStructure ? { contractStructure } : {}),
       contractNumber: rawNumber,
       ...(folioContractId ? { folioContractId } : {}),
       ...(mainAttachment ? { mainDocument: { fileName: mainAttachment.attachment.fileName, mimeType: mainAttachment.attachment.mimeType, byteSize: mainAttachment.attachment.byteSize, sha256: mainAttachment.attachment.sha256, storageKey: mainAttachment.attachment.storageKey, documentKind: 'main_contract' as const } } : {}),
@@ -500,8 +527,9 @@ async function executeSubmit(
       }
       if (primary[0]?.attachment.role !== 'main_contract') throw new HttpError(400, '合同主件替换必须选择一份新版合同主件')
     }
+    const draftLines = parseDraftContractLines(body)
     const result = action === 'update_legal_contract'
-      ? await repository.updateDraftLegalContract(draft.targetId, { ...requiredContractCommercial(body), productIds: optionalStringArray(body, 'productIds'), contractNumber, signedDate: optionalDate(body, 'signedDate'), effectiveDate: optionalDate(body, 'effectiveDate'), expiryDate: optionalDate(body, 'expiryDate'), folioReferences }, actor)
+      ? await repository.updateDraftLegalContract(draft.targetId, { ...requiredContractCommercial(body), productIds: optionalStringArray(body, 'productIds'), ...(draftLines ? { lines: draftLines } : {}), contractNumber, signedDate: optionalDate(body, 'signedDate'), effectiveDate: optionalDate(body, 'effectiveDate'), expiryDate: optionalDate(body, 'expiryDate'), folioReferences }, actor)
       : await repository.reviseLegalContract(draft.targetId, { ...revisionContractCommercial(body), productIds: optionalStringArray(body, 'productIds'), amendmentType: enumValue(body.amendmentType, 'amendmentType', ['administrative', 'content_update', 'renewal', 'termination'] as const), changeReason: stringValue(body.changeReason, 'changeReason', { max: 500 })!, contractNumber, signedDate: optionalDate(body, 'signedDate'), effectiveDate: optionalDate(body, 'effectiveDate'), expiryDate: optionalDate(body, 'expiryDate'), folioReferences }, actor, primary[0] ? revisionDocument(primary[0].attachment) : undefined)
     resourceType = 'legal_contract'; resourceId = result.id; documentTarget = { linkedType: 'legal_contract', linkedId: result.id }
   } else if (action === 'create_execution_basis' || action === 'update_execution_basis') {

@@ -233,10 +233,12 @@ export async function repo_createLegalContract(this: PostgresRicherBusinessRepos
           })()
       if (input.direction === 'sale' && !deal.customerGroupId) throw new HttpError(409, '历史业务必须先补绑客户集团，才能新增销售合同')
       if (input.direction === 'sale' && !input.ownEntityId) await this.requirePartyRole(client, commercial.partyId, 'customer')
-      const completeCommercialTerms = Boolean(commercial.currency && (Boolean(input.lines?.length) || (commercial.quantity && commercial.quantityUnit && (commercial.pricingMode === 'unit_price' ? commercial.unitPrice !== null : commercial.totalAmount !== null))) && commercial.taxBasis && commercial.taxRate !== null && commercial.priceBasis && commercial.paymentDays !== null && commercial.executionStartDate && commercial.executionEndDate)
-      const contractStructure = input.contractStructure
+      const hasLines = Boolean(input.lines?.length)
+      const hasPricedLines = Boolean(input.lines?.some((line) => line.pricingMode === 'total_amount' ? Boolean(line.totalAmount) : Boolean(line.unitPrice)))
+      const completeCommercialTerms = Boolean(commercial.currency && (hasLines || (commercial.quantity && commercial.quantityUnit && (commercial.pricingMode === 'unit_price' ? commercial.unitPrice !== null : commercial.totalAmount !== null))) && commercial.taxBasis && commercial.taxRate !== null && commercial.priceBasis && commercial.paymentDays !== null && commercial.executionStartDate && commercial.executionEndDate)
+      const contractStructure = input.contractStructure ?? (hasPricedLines || Boolean(commercial.quantity && (commercial.pricingMode === 'unit_price' ? commercial.unitPrice !== null : commercial.totalAmount !== null)) ? 'complete' : 'framework')
       if (contractStructure !== 'complete' && contractStructure !== 'framework') throw new HttpError(400, '合同结构无效')
-      if (contractStructure === 'complete' && !completeCommercialTerms) throw new HttpError(400, '完整合同必须填写完整商业条款；如需后补报价或协议，请选择框架合同')
+      if (!hasLines && contractStructure === 'complete' && !completeCommercialTerms) throw new HttpError(400, '完整合同必须填写完整商业条款；如需后补报价或协议，请选择框架合同')
       const id = randomUUID()
       const revisionId = randomUUID()
       const rawContractNumber = input.contractNumber?.trim() ?? ''
@@ -378,11 +380,15 @@ export async function repo_updateDraftLegalContract(this: PostgresRicherBusiness
           : undefined
       const productIds = await this.contractProductIds(client, requestedProductIds, deal, currentContract)
       if (row.direction === 'sale' && !deal.customerGroupId) throw new HttpError(409, '历史业务必须先补绑客户集团，才能编辑销售合同草稿')
+      const hasLines = input.lines !== undefined && input.lines.length > 0
+      const nextStructure = hasLines
+        ? (input.lines!.some((line) => line.pricingMode === 'total_amount' ? Boolean(line.totalAmount) : Boolean(line.unitPrice)) ? 'complete' : 'framework')
+        : row.contract_structure
       const completeCommercialTerms = Boolean(commercial.currency && commercial.quantity && commercial.quantityUnit && (commercial.pricingMode === 'unit_price' ? commercial.unitPrice !== null : commercial.totalAmount !== null) && commercial.taxBasis && commercial.taxRate !== null && commercial.priceBasis && commercial.paymentDays !== null && commercial.executionStartDate && commercial.executionEndDate)
-      if (row.contract_structure === 'complete' && !completeCommercialTerms) throw new HttpError(400, '完整合同必须填写完整商业条款；如需后补报价或协议，请选择框架合同')
+      if (!hasLines && row.contract_structure === 'complete' && !completeCommercialTerms) throw new HttpError(400, '完整合同必须填写完整商业条款；如需后补报价或协议，请选择框架合同')
       const values = [commercial.ownEntityId, commercial.partyId, commercial.customerTitleId, commercial.currency, commercial.quantity, commercial.quantityUnit, commercial.pricingMode, commercial.unitPrice, commercial.totalAmount, commercial.taxBasis, commercial.taxRate, commercial.priceBasis, commercial.paymentDays, commercial.executionStartDate, commercial.executionEndDate]
       try {
-        await client.query('update legal_contracts set contract_number=$2,own_entity_id=$3,party_id=$4,customer_title_id=$5,currency=$6,quantity=$7,quantity_unit=$8,pricing_mode=$9,unit_price=$10,total_amount=$11,tax_basis=$12,tax_rate=$13,price_basis=$14,payment_days=$15,execution_start_date=$16,execution_end_date=$17,signed_date=$18,effective_date=$19,expiry_date=$20,updated_at=now() where id=$1', [id, contractNumber, ...values, signedDate, effectiveDate, expiryDate])
+        await client.query('update legal_contracts set contract_structure=$2,contract_number=$3,own_entity_id=$4,party_id=$5,customer_title_id=$6,currency=$7,quantity=$8,quantity_unit=$9,pricing_mode=$10,unit_price=$11,total_amount=$12,tax_basis=$13,tax_rate=$14,price_basis=$15,payment_days=$16,execution_start_date=$17,execution_end_date=$18,signed_date=$19,effective_date=$20,expiry_date=$21,updated_at=now() where id=$1', [id, nextStructure, contractNumber, ...values, signedDate, effectiveDate, expiryDate])
         await client.query("update legal_contract_revisions set contract_number=$3,own_entity_id=$4,party_id=$5,customer_title_id=$6,currency=$7,quantity=$8,quantity_unit=$9,pricing_mode=$10,unit_price=$11,total_amount=$12,tax_basis=$13,tax_rate=$14,price_basis=$15,payment_days=$16,execution_start_date=$17,execution_end_date=$18,signed_date=$19,effective_date=$20,expiry_date=$21,status='draft' where contract_id=$1 and revision_number=$2", [id, row.current_revision, contractNumber, ...values, signedDate, effectiveDate, expiryDate])
         const revisionId = currentContract.revisions.find(revision => revision.revisionNumber === row.current_revision)?.id
         if (!revisionId) throw new HttpError(409, '合同当前修订不存在')
@@ -732,13 +738,15 @@ async function insertNormalizedContractLines(client: PoolClient, contractId: str
     const unitWeightKg = line.unitWeightKg ? dec(line.unitWeightKg, '包装净重', true, 4).toString(4) : null
     const unitPrice = pricingMode === 'unit_price' && line.unitPrice ? dec(line.unitPrice, '明细单价', false, 6).toString(6) : null
     const totalAmount = pricingMode === 'total_amount' && line.totalAmount ? dec(line.totalAmount, '明细总价', false, 2).toString(2) : null
+    const taxRate = line.taxRate !== undefined && line.taxRate !== null && line.taxRate !== '' ? dec(line.taxRate, '明细税率', false, 2).toString(2) : null
+    if (taxRate !== null && Number(taxRate) > 100) throw new HttpError(400, '明细税率不能超过 100')
     const validFrom = line.validFrom ? validDate(line.validFrom, '价格生效日') : null
     const validTo = line.validTo ? validDate(line.validTo, '价格截止日') : null
     if (validFrom && validTo && validTo < validFrom) throw new HttpError(400, '明细价格截止日不能早于生效日')
     const changeReason = line.changeReason?.trim().slice(0, 500) ?? ''
     await client.query(
-      'insert into contract_lines(id,contract_id,product_id,quantity,quantity_unit,unit_weight_kg,pricing_mode,unit_price,total_amount,valid_from,valid_to,source_file_id,change_reason,sort_order) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)',
-      [line.id?.trim() || randomUUID(), contractId, productId, quantity, quantityUnit, unitWeightKg, pricingMode, unitPrice, totalAmount, validFrom, validTo, line.sourceFileId ?? sourceFileId ?? null, changeReason, startSortOrder + idx],
+      'insert into contract_lines(id,contract_id,product_id,quantity,quantity_unit,unit_weight_kg,pricing_mode,unit_price,total_amount,tax_rate,valid_from,valid_to,source_file_id,change_reason,sort_order) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)',
+      [line.id?.trim() || randomUUID(), contractId, productId, quantity, quantityUnit, unitWeightKg, pricingMode, unitPrice, totalAmount, taxRate, validFrom, validTo, line.sourceFileId ?? sourceFileId ?? null, changeReason, startSortOrder + idx],
     )
   }
 }
