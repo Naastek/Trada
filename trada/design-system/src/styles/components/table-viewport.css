@@ -5,6 +5,8 @@
   max-height: var(--trada-table-viewport-max-height, min(70vh, 720px));
   overflow: auto;
   overscroll-behavior: auto;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
   scrollbar-gutter: stable;
   container-type: inline-size;
   background:
@@ -12,6 +14,10 @@
     linear-gradient(to left, var(--color-surface) 30%, transparent) right center / 24px 100% no-repeat local,
     linear-gradient(to right, color-mix(in srgb, var(--color-text) 10%, transparent), transparent) left center / 12px 100% no-repeat scroll,
     linear-gradient(to left, color-mix(in srgb, var(--color-text) 10%, transparent), transparent) right center / 12px 100% no-repeat scroll;
+}
+
+.table-viewport[data-scrolled-x-end="true"] {
+  box-shadow: inset -10px 0 12px -10px color-mix(in srgb, var(--color-text) 22%, transparent);
 }
 
 .table-viewport > table {

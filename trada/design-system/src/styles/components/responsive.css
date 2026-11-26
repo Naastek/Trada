@@ -3,6 +3,29 @@
 .trada-pre-viewport { height: auto; max-height: 320px; }
 .trada-pre-viewport > pre { max-height: none; overflow: visible; }
 
+@media (max-width: 1023px), (pointer: coarse) {
+  .trada-table-filter-chip {
+    height: 30px;
+    padding: 0 4px 0 10px;
+  }
+
+  .trada-table-filter-chip__remove {
+    flex: 0 0 26px;
+    width: 26px;
+    height: 26px;
+  }
+
+  .trada-table-toolbar__overflow-trigger {
+    height: 30px;
+    padding: 0 10px;
+  }
+
+  .trada-table-toolbar__overflow-item {
+    min-height: 38px;
+    padding: 4px 8px;
+  }
+}
+
 @media (max-width: 767px) {
   .workspace-header__actions {
     margin-inline-start: 0;
@@ -13,11 +36,60 @@
     justify-content: flex-start;
   }
 
-  :is(.workspace, .modal-panel) :is(input:not([type]), input:is([type="text"], [type="search"], [type="email"], [type="tel"], [type="url"], [type="number"], [type="password"]), textarea) {
+  :is(.workspace, .modal-panel, .drawer-panel) :is(input:not([type]), input:is([type="text"], [type="search"], [type="email"], [type="tel"], [type="url"], [type="number"], [type="password"]), textarea) {
     font-size: max(16px, 1em);
   }
 
   .trada-table-scroll-area > .table-viewport {
     overscroll-behavior-inline: contain;
+  }
+
+  .trada-table-toolbar {
+    gap: 8px 10px;
+  }
+
+  .trada-table-toolbar__controls {
+    flex: 1 1 100%;
+  }
+
+  .trada-table-toolbar__controls > .trada-search-field {
+    flex: 1 1 100%;
+    min-width: 0;
+    width: 100%;
+  }
+
+  .trada-table-toolbar__filters {
+    flex: 1 0 100%;
+  }
+
+  .trada-table-toolbar__result {
+    flex: 1 1 100%;
+    justify-content: space-between;
+  }
+
+  .trada-table-toolbar--batch {
+    padding: 6px 10px;
+  }
+}
+
+@media (max-width: 640px) {
+  .panel-tools,
+  .trada-section__actions {
+    justify-content: flex-start;
+  }
+
+  .form-grid > .field,
+  .form-grid > .field--wide,
+  .modal-panel .form-grid > .field,
+  .modal-panel .form-grid > .field--wide,
+  .drawer-panel .form-grid > .field,
+  .drawer-panel .form-grid > .field--wide {
+    flex: 1 1 100%;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .modal-footer > .modal-actions {
+    justify-content: flex-end;
   }
 }

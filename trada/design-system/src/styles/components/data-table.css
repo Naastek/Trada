@@ -3,8 +3,9 @@
    visual skeleton and the geometry contracts that make dense tables scan well. */
 .table-viewport > .trada-data-table {
   width: 100%;
-  min-width: var(--trada-data-table-min-width, 100%);
-  border-collapse: collapse;
+  min-width: var(--trada-data-table-min-width, var(--trada-data-table-auto-min-width, 100%));
+  border-collapse: separate;
+  border-spacing: 0;
   table-layout: fixed;
   font-size: 13px;
 }
@@ -23,18 +24,24 @@
   color: var(--color-text-secondary);
   font-size: 12px;
   font-weight: 750;
+  white-space: nowrap;
+}
+
+.trada-data-table tbody tr {
+  --trada-table-row-bg: var(--color-surface);
 }
 
 .trada-data-table tbody tr:hover {
-  background: color-mix(in srgb, var(--color-brand-soft) 42%, transparent);
+  --trada-table-row-bg: color-mix(in srgb, var(--color-brand-soft) 42%, var(--color-surface));
+  background: var(--trada-table-row-bg);
 }
 
 .trada-data-table__column--identity {
-  width: 9.5rem;
+  width: 10.5rem;
 }
 
 .trada-data-table__column--status {
-  width: 5.5rem;
+  width: 6.5rem;
 }
 
 .trada-data-table__column--compact-control {
@@ -62,11 +69,45 @@
 }
 
 .trada-data-table__column--content {
-  width: 8rem;
+  width: 9rem;
 }
 
 .trada-data-table__column--wide-content {
   width: 14rem;
+}
+
+/* Frozen first column & explicit frozen cells: keep solid surface and sticky header layering. */
+:is(.trada-data-table--sticky-first-col, .trada-data-table[data-sticky-first-col="true"])
+  > :is(thead, tbody, tfoot) > tr > :is(th, td):first-child:not([colspan]):not(.trada-table-empty-state__cell),
+.trada-data-table__cell--frozen,
+.trada-data-table [data-frozen="true"] {
+  position: sticky;
+  inset-inline-start: var(--trada-frozen-offset, 0px);
+  z-index: 2;
+  background: var(--trada-table-row-bg, var(--color-surface));
+}
+
+:is(.trada-data-table--sticky-first-col, .trada-data-table[data-sticky-first-col="true"])
+  > :is(thead, tfoot) > tr > :is(th, td):first-child:not([colspan]),
+.trada-data-table > :is(thead, tfoot) > tr > :is(.trada-data-table__cell--frozen, [data-frozen="true"]) {
+  z-index: calc(var(--trada-z-table-header) + 1);
+  background: var(--color-surface-subtle);
+}
+
+.table-viewport[data-scrolled-x="true"] :is(.trada-data-table--sticky-first-col, .trada-data-table[data-sticky-first-col="true"])
+  > :is(thead, tbody, tfoot) > tr > :is(th, td):first-child:not([colspan]):not(.trada-table-empty-state__cell),
+.table-viewport[data-scrolled-x="true"] .trada-data-table__cell--frozen-edge,
+.table-viewport[data-scrolled-x="true"] .trada-data-table [data-frozen-edge="true"] {
+  box-shadow:
+    inset -1px 0 0 var(--color-divider),
+    6px 0 12px -6px color-mix(in srgb, var(--color-text) 20%, transparent);
+}
+
+@container (max-width: 560px) {
+  :is(.trada-data-table--sticky-first-col, .trada-data-table[data-sticky-first-col="true"])
+    > colgroup > col:first-child.trada-data-table__column--wide-content {
+    width: min(11rem, 48cqi);
+  }
 }
 
 .trada-table-filter-header {
@@ -220,9 +261,22 @@
 
 .trada-table-sort-header__label {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.trada-table-filter-header__label {
+  white-space: nowrap;
+}
+
+@media (max-width: 1023px), (pointer: coarse) {
+  .trada-column-filter__trigger {
+    width: 32px;
+    height: 32px;
+  }
+
+  .trada-table-sort-header__button {
+    min-height: 32px;
+  }
 }
 
 .trada-table-sort-header__icon {

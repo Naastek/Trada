@@ -115,4 +115,49 @@ describe('Folio catalog search and row activation', () => {
     fireEvent.click(screen.getByRole('button', { name: '收起搜索' }))
     expect(searchWrap).toHaveAttribute('data-expanded', 'false')
   })
+
+  it('marks frozen first column edge and keeps readable widths when viewport is narrow', () => {
+    const originalRect = HTMLElement.prototype.getBoundingClientRect
+    const originalClientWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth')
+    HTMLElement.prototype.getBoundingClientRect = function () {
+      if (this.tagName === 'TH') return { width: 96, height: 36, top: 0, left: 0, right: 96, bottom: 36, x: 0, y: 0, toJSON() {} } as DOMRect
+      return originalRect.call(this)
+    }
+    Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+      configurable: true,
+      get() {
+        return this.classList.contains('folio-table-wrap') ? 347 : 0
+      },
+    })
+    try {
+      const { container } = render(
+        <FolioCatalogTable
+          catalog={catalog}
+          query=""
+          onQueryChange={vi.fn()}
+          statusScope="active"
+          onStatusScopeChange={vi.fn()}
+          onResetFilters={vi.fn()}
+          sort={null}
+          onSort={vi.fn()}
+          rows={[record]}
+          emptyKind={null}
+          disabled={false}
+          frozenColumns={['code']}
+          onOpen={vi.fn()}
+          renderCell={(_rec, column) => column === '集团名称' ? '上海超长名称贸易集团有限公司' : 'QA-G01'}
+        />,
+      )
+      const frozenHeader = container.querySelector('thead th.folio-frozen-cell')
+      expect(frozenHeader).toHaveAttribute('data-frozen', 'true')
+      expect(frozenHeader).toHaveAttribute('data-frozen-edge', 'true')
+      const tableEl = container.querySelector('table.folio-catalog-table') as HTMLTableElement
+      // Readable minimums: code (112px) + 集团名称 wide-content (224px) + sync status (104px) = 440px > 347px viewport
+      expect(tableEl.style.width).toContain('440px')
+    } finally {
+      HTMLElement.prototype.getBoundingClientRect = originalRect
+      if (originalClientWidth) Object.defineProperty(HTMLElement.prototype, 'clientWidth', originalClientWidth)
+      else delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth
+    }
+  })
 })

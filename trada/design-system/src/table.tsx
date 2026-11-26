@@ -253,6 +253,7 @@ export function TableToolbar({
                   exclusiveGroup="trada-table-toolbar-overflow"
                   id={overflowPopoverId}
                   label="更多已选筛选"
+                  mobileSheet
                   open={overflowOpen}
                   placement="bottom-start"
                   role="dialog"
@@ -400,6 +401,8 @@ export interface TableColumnFilterProps {
   buttonRef?: Ref<HTMLButtonElement>
   ariaLabel?: string
   title?: string
+  /** Present as a bottom sheet on narrow mobile screens (<= 767px). Defaults to true. */
+  mobileSheet?: boolean
 }
 
 /** Shared column-header funnel trigger + viewport-bounded auto-sizing filter popover. */
@@ -414,6 +417,7 @@ export function TableColumnFilter({
   buttonRef,
   ariaLabel,
   title,
+  mobileSheet = true,
 }: TableColumnFilterProps) {
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false)
   const isControlled = controlledOpen !== undefined
@@ -466,6 +470,7 @@ export function TableColumnFilter({
         exclusiveGroup="trada-table-column-filter"
         id={popoverId}
         label={`${label}筛选选单`}
+        mobileSheet={mobileSheet}
         open={open}
         placement="bottom-start"
         role="dialog"
@@ -799,6 +804,11 @@ export function TruncatedCell({
     }
   }
 
+  const handleClick = () => {
+    if (measureOverflow()) setOpen((current) => !current)
+    else setOpen(false)
+  }
+
   return (
     <>
       <span
@@ -812,6 +822,7 @@ export function TruncatedCell({
         ref={cellRef}
         tabIndex={0}
         onBlur={() => setOpen(false)}
+        onClick={handleClick}
         onFocus={handleEnterOrFocus}
         onKeyDown={handleKeyDown}
         onMouseEnter={handleEnterOrFocus}
@@ -939,22 +950,97 @@ export type DataTableColumnWidth =
   | 'content'
   | 'wide-content'
 
+/** Readable minimum column widths (in rem) aligned with data-table.css column tokens. */
+export const DATA_TABLE_COLUMN_WIDTHS_REM: Record<DataTableColumnWidth, number> = {
+  identity: 10.5,
+  status: 6.5,
+  'compact-control': 4.5,
+  date: 9.5,
+  quantity: 7.5,
+  amount: 8.5,
+  actions: 10,
+  'wide-actions': 14,
+  content: 9,
+  'wide-content': 14,
+}
+
 export interface DataTableColumnSpec {
   key: string
   width: DataTableColumnWidth
+  /** Optional readable minimum width override for this column (px number or CSS length). */
+  minWidth?: number | string
+}
+
+/** Sum each column's readable width so narrow screens scroll horizontally instead of crushing columns. */
+export function computeDataTableMinWidth(columns: readonly DataTableColumnSpec[]): string {
+  if (columns.length === 0) return '100%'
+  let remTotal = 0
+  let pxTotal = 0
+  const customParts: string[] = []
+  for (const column of columns) {
+    if (typeof column.minWidth === 'number' && Number.isFinite(column.minWidth) && column.minWidth > 0) {
+      pxTotal += column.minWidth
+    } else if (typeof column.minWidth === 'string' && column.minWidth.trim()) {
+      const trimmed = column.minWidth.trim()
+      const remMatch = trimmed.match(/^(\d+(?:\.\d+)?)rem$/)
+      const pxMatch = trimmed.match(/^(\d+(?:\.\d+)?)px$/)
+      if (remMatch) remTotal += Number(remMatch[1])
+      else if (pxMatch) pxTotal += Number(pxMatch[1])
+      else customParts.push(trimmed)
+    } else {
+      remTotal += DATA_TABLE_COLUMN_WIDTHS_REM[column.width]
+    }
+  }
+  const parts: string[] = []
+  if (remTotal > 0) parts.push(`${Number(remTotal.toFixed(3))}rem`)
+  if (pxTotal > 0) parts.push(`${Math.round(pxTotal)}px`)
+  parts.push(...customParts)
+  if (parts.length === 0) return '100%'
+  return parts.length === 1 ? parts[0] : `calc(${parts.join(' + ')})`
 }
 
 export interface DataTableColumnGroupProps {
   columns: readonly DataTableColumnSpec[]
+  /** Pin the first column during horizontal scroll on narrow screens and containers. */
+  stickyFirstColumn?: boolean
+  /** Override the computed readable minimum width on the parent table. */
+  minWidth?: number | string
 }
 
-export function DataTableColumnGroup({ columns }: DataTableColumnGroupProps) {
+export function DataTableColumnGroup({
+  columns,
+  stickyFirstColumn = false,
+  minWidth,
+}: DataTableColumnGroupProps) {
+  const colgroupRef = useRef<HTMLTableColElement | null>(null)
+  const resolvedMinWidth = minWidth !== undefined
+    ? (typeof minWidth === 'number' ? `${minWidth}px` : minWidth)
+    : computeDataTableMinWidth(columns)
+
+  useLayoutEffect(() => {
+    const table = colgroupRef.current?.parentElement
+    if (!table || table.tagName !== 'TABLE') return
+    table.style.setProperty('--trada-data-table-auto-min-width', resolvedMinWidth)
+    if (stickyFirstColumn) {
+      table.dataset.stickyFirstCol = 'true'
+    } else {
+      delete table.dataset.stickyFirstCol
+    }
+    return () => {
+      table.style.removeProperty('--trada-data-table-auto-min-width')
+      if (stickyFirstColumn) delete table.dataset.stickyFirstCol
+    }
+  }, [resolvedMinWidth, stickyFirstColumn])
+
   return (
-    <colgroup>
+    <colgroup ref={colgroupRef}>
       {columns.map((column) => (
         <col
           key={column.key}
           className={`trada-data-table__column trada-data-table__column--${column.width}`}
+          style={column.minWidth !== undefined
+            ? { width: typeof column.minWidth === 'number' ? `${column.minWidth}px` : column.minWidth }
+            : undefined}
         />
       ))}
     </colgroup>

@@ -12,7 +12,16 @@ import { Button, IconButton } from '@trada/ui/controls'
 import { Modal, ModalActions } from '@trada/ui/surfaces'
 import { SearchField } from '@trada/ui/form'
 import { LoadingState } from '@trada/ui/states'
-import { DataTableColumnGroup, TableColumnFilter, TableEmptyState, TableFilterOptions, TableToolbar, type TableActiveFilter } from '@trada/ui/table'
+import {
+  DATA_TABLE_COLUMN_WIDTHS_REM,
+  DataTableColumnGroup,
+  TableColumnFilter,
+  TableEmptyState,
+  TableFilterOptions,
+  TableToolbar,
+  type DataTableColumnSpec,
+  type TableActiveFilter,
+} from '@trada/ui/table'
 import { folioApi, type Catalog, type CatalogField, type FolioRecord } from './api'
 import { createToastDispatcher } from '@trada/ui/toast'
 import {
@@ -195,19 +204,34 @@ export function FolioCatalogTable({
   const [naturalWidths, setNaturalWidths] = useState<Record<string, number>>({})
   const [manualWidths, setManualWidths] = useState<Record<string, number>>({})
   const resize = useRef<{ key: string; pointerId: number; x: number; width: number } | null>(null)
+  const readableMinWidth = (column: DataTableColumnSpec) => {
+    if (column.key === 'code') return 112
+    const rem = DATA_TABLE_COLUMN_WIDTHS_REM[column.width] ?? 9
+    return Math.round(rem * 16)
+  }
 
-  // Capture intrinsic widths before distributing any spare viewport width.
-  // Keeping those bases stable makes entering and leaving edit mode layout-neutral.
+  // Capture intrinsic widths before distributing any spare viewport width,
+  // enforcing readable semantic minimums so narrow mobile viewports scroll horizontally instead of crushing columns.
   useLayoutEffect(() => {
     const header = tableRef.current?.tHead?.rows[0]
     if (!header || !columns.length) return
-    const measured = Object.fromEntries(columns.map(({ key }, index) => [key, header.cells[index].getBoundingClientRect().width]))
-    if (Object.values(measured).some(width => width <= 0)) return
+    const rawMeasured = columns.map((column, index) => [column.key, header.cells[index].getBoundingClientRect().width] as const)
+    if (rawMeasured.some(([, width]) => width <= 0)) return
+    const measured = Object.fromEntries(columns.map((column, index) => [
+      column.key,
+      Math.max(rawMeasured[index][1], readableMinWidth(column)),
+    ]))
     setNaturalWidths(current => columns.every(({ key }) => key in current) ? current : { ...measured, ...current })
   }, [columns])
 
   const hasWidths = columns.every(({ key }) => naturalWidths[key] > 0)
-  const baseWidth = (key: string) => manualWidths[key] ?? naturalWidths[key]
+  const columnSpecByKey = useMemo(() => new Map(columns.map(column => [column.key, column])), [columns])
+  const baseWidth = (key: string) => {
+    if (manualWidths[key] !== undefined) return manualWidths[key]
+    const spec = columnSpecByKey.get(key)
+    const minReadable = spec ? readableMinWidth(spec) : 120
+    return Math.max(naturalWidths[key] ?? 0, minReadable)
+  }
   const tableWidth = columns.reduce((sum, { key }) => sum + baseWidth(key), 0)
   const automatic = columns.filter(({ key }) => manualWidths[key] === undefined)
   const flexible = automatic.length ? automatic : columns.slice(-1)
@@ -217,7 +241,7 @@ export function FolioCatalogTable({
   const showActions = Boolean(rowEditor)
   const actionWidth = rowEditor ? (rowEditor.mobile ? 120 : 176) : 0
   const columnCount = columns.length + Number(showActions)
-  const [sticky, setSticky] = useState<{ offsets: Record<string, number>; width: number }>({ offsets: {}, width: 0 })
+  const [sticky, setSticky] = useState<{ offsets: Record<string, number>; width: number; lastKey: string | null }>({ offsets: {}, width: 0, lastKey: null })
 
   useLayoutEffect(() => {
     const header = tableRef.current?.tHead?.rows[0]
@@ -226,6 +250,7 @@ export function FolioCatalogTable({
     const measure = () => {
       const offsets: Record<string, number> = {}
       let width = 0
+      let lastKey: string | null = null
       // Keep a strip of the scrollable columns visible even with multiple frozen columns.
       const available = viewport.clientWidth - actionWidth - 96
       columns.forEach(({ key }, index) => {
@@ -234,9 +259,10 @@ export function FolioCatalogTable({
         if (width + cellWidth > available) return
         offsets[key] = width
         width += cellWidth
+        lastKey = key
       })
-      setSticky(current => current.width === width && Object.keys(current.offsets).length === Object.keys(offsets).length
-        && Object.entries(offsets).every(([key, offset]) => current.offsets[key] === offset) ? current : { offsets, width })
+      setSticky(current => current.width === width && current.lastKey === lastKey && Object.keys(current.offsets).length === Object.keys(offsets).length
+        && Object.entries(offsets).every(([key, offset]) => current.offsets[key] === offset) ? current : { offsets, width, lastKey })
     }
     measure()
     if (typeof ResizeObserver === 'undefined') return
@@ -248,7 +274,14 @@ export function FolioCatalogTable({
 
   function frozenCell(key: string) {
     const offset = sticky.offsets[key]
-    return offset === undefined ? {} : { className: 'folio-frozen-cell', style: { insetInlineStart: offset } }
+    return offset === undefined
+      ? {}
+      : {
+          className: 'folio-frozen-cell',
+          'data-frozen': 'true' as const,
+          'data-frozen-edge': sticky.lastKey === key ? ('true' as const) : undefined,
+          style: { insetInlineStart: offset },
+        }
   }
 
   const [searchOpen, setSearchOpen] = useState(false)
@@ -700,7 +733,7 @@ export function FolioCatalogTable({
         </Button>
         <Button disabled={disabled} onClick={onCancelRange}>取消填充</Button>
       </div> : null}
-      <Modal open={batchOpen} title="批量修改" onClose={() => setBatchOpen(false)}>
+      <Modal mobilePresentation="sheet" open={batchOpen} title="批量修改" onClose={() => setBatchOpen(false)}>
         <div className="folio-batch-form">
           <p>已选 {checkedVisibleRows.length} 行。只能修改当前筛选中可编辑的单选字段。</p>
           <ChoiceSelectControl label="字段" ariaLabel="批量修改字段" selectedValues={assignment.key ? [assignment.key] : []}

@@ -362,6 +362,8 @@ export interface ModalProps {
   titleIcon?: ReactNode
   initialFocusRef?: RefObject<HTMLElement | null>
   backdropClassName?: string
+  /** On narrow mobile screens (<= 767px), keep centered 'dialog' or adapt into a bottom 'sheet'. */
+  mobilePresentation?: 'dialog' | 'sheet'
   backdropProps?: Omit<HTMLAttributes<HTMLDivElement>, 'children' | 'className' | 'role'> & {
     [attribute: `data-${string}`]: string | number | boolean | undefined
   }
@@ -399,6 +401,7 @@ export function Modal({
   titleIcon,
   initialFocusRef,
   backdropClassName,
+  mobilePresentation = 'dialog',
   backdropProps,
 }: ModalProps) {
   const { containerRef: backdropRef, handleDialogKeyDown } = useDialogFocusLifecycle<HTMLDivElement>({
@@ -409,12 +412,12 @@ export function Modal({
   })
 
   const { present, state } = useFloatingPresence(open)
-  const [lastVisual, setLastVisual] = useState({ title, titleIcon, children, footer, className, backdropClassName })
+  const [lastVisual, setLastVisual] = useState({ title, titleIcon, children, footer, className, backdropClassName, mobilePresentation })
   const viewportRef = useRef<HTMLDivElement | null>(null)
   const [scrollEdge, setScrollEdge] = useState({ top: false, bottom: false })
   useLayoutEffect(() => {
-    if (open) setLastVisual({ title, titleIcon, children, footer, className, backdropClassName })
-  }, [open, title, titleIcon, children, footer, className, backdropClassName])
+    if (open) setLastVisual({ title, titleIcon, children, footer, className, backdropClassName, mobilePresentation })
+  }, [open, title, titleIcon, children, footer, className, backdropClassName, mobilePresentation])
 
   const updateScrollEdge = useCallback(() => {
     const viewport = viewportRef.current
@@ -438,17 +441,18 @@ export function Modal({
     }
   }, [open, updateScrollEdge, children])
 
-  const visual = open ? { title, titleIcon, children, footer, className, backdropClassName } : lastVisual
+  const visual = open ? { title, titleIcon, children, footer, className, backdropClassName, mobilePresentation } : lastVisual
   const { bodyChildren, footerContent } = splitModalChildren(visual.children, visual.footer)
   if (!present) return null
   return (
     <FloatingInteractionScope active={open}>
     <div
       {...backdropProps}
+      data-mobile-presentation={visual.mobilePresentation}
       data-state={state}
       aria-hidden={!open || undefined}
       inert={!open || undefined}
-      className={classNames(['modal-backdrop', visual.backdropClassName])}
+      className={classNames(['modal-backdrop', visual.mobilePresentation === 'sheet' && 'modal-backdrop--mobile-sheet', visual.backdropClassName])}
       ref={backdropRef}
       role="presentation"
       onClick={(event) => {
@@ -460,7 +464,8 @@ export function Modal({
     >
       <MotionSurface
         as="section"
-        className={classNames(['modal-panel', visual.className])}
+        className={classNames(['modal-panel', visual.mobilePresentation === 'sheet' && 'modal-panel--mobile-sheet', visual.className])}
+        data-mobile-presentation={visual.mobilePresentation}
         role="dialog"
         aria-modal="true"
         aria-label={visual.title}
@@ -468,6 +473,7 @@ export function Modal({
         tabIndex={-1}
         variant="dialog"
       >
+        {visual.mobilePresentation === 'sheet' ? <span aria-hidden="true" className="trada-sheet-handle modal-sheet-handle" /> : null}
         <div className="modal-heading">
           <div className="modal-heading__title">
             {visual.titleIcon}
@@ -501,8 +507,11 @@ export interface DrawerProps {
   onClose: () => void
   children: ReactNode
   footer?: ReactNode
-  side?: 'right' | 'left'
+  side?: 'right' | 'left' | 'bottom'
+  /** On narrow mobile screens (<= 767px), adapt side drawers into a bottom sheet by default. */
+  mobilePlacement?: 'bottom' | 'side'
   width?: number | string
+  maxHeight?: number | string
   className?: string
   hideCloseButton?: boolean
   closeOnEscape?: boolean
@@ -519,7 +528,9 @@ export function Drawer({
   children,
   footer,
   side = 'right',
+  mobilePlacement = 'bottom',
   width,
+  maxHeight,
   className,
   hideCloseButton = false,
   closeOnEscape = !hideCloseButton,
@@ -536,22 +547,31 @@ export function Drawer({
     initialFocusRef: initialFocusRef ?? headingRef,
   })
   const { present, state } = useFloatingPresence(open)
-  const [lastVisual, setLastVisual] = useState({ title, titleIcon, children, footer, className, backdropClassName, side, width })
+  const [lastVisual, setLastVisual] = useState({ title, titleIcon, children, footer, className, backdropClassName, side, mobilePlacement, width, maxHeight })
   useLayoutEffect(() => {
-    if (open) setLastVisual({ title, titleIcon, children, footer, className, backdropClassName, side, width })
-  }, [open, title, titleIcon, children, footer, className, backdropClassName, side, width])
-  const visual = open ? { title, titleIcon, children, footer, className, backdropClassName, side, width } : lastVisual
+    if (open) setLastVisual({ title, titleIcon, children, footer, className, backdropClassName, side, mobilePlacement, width, maxHeight })
+  }, [open, title, titleIcon, children, footer, className, backdropClassName, side, mobilePlacement, width, maxHeight])
+  const visual = open ? { title, titleIcon, children, footer, className, backdropClassName, side, mobilePlacement, width, maxHeight } : lastVisual
 
   if (!present || typeof document === 'undefined') return null
-  const panelStyle: CSSProperties | undefined = visual.width !== undefined
-    ? { '--drawer-width': typeof visual.width === 'number' ? `${visual.width}px` : visual.width } as CSSProperties
+  const panelStyle: CSSProperties | undefined = (visual.width !== undefined || visual.maxHeight !== undefined)
+    ? {
+        ...(visual.width !== undefined ? { '--drawer-width': typeof visual.width === 'number' ? `${visual.width}px` : visual.width } : {}),
+        ...(visual.maxHeight !== undefined ? { '--drawer-max-height': typeof visual.maxHeight === 'number' ? `${visual.maxHeight}px` : visual.maxHeight } : {}),
+      } as CSSProperties
     : undefined
 
   return createPortal(
     <FloatingInteractionScope active={open}>
       <div
         aria-hidden={!open || undefined}
-        className={classNames(['drawer-backdrop', visual.side === 'left' && 'drawer-backdrop--left', visual.backdropClassName])}
+        className={classNames([
+          'drawer-backdrop',
+          visual.side === 'left' && 'drawer-backdrop--left',
+          visual.side === 'bottom' && 'drawer-backdrop--bottom',
+          visual.backdropClassName,
+        ])}
+        data-mobile-placement={visual.side === 'bottom' ? 'bottom' : visual.mobilePlacement}
         data-side={visual.side}
         data-state={state}
         inert={!open || undefined}
@@ -572,6 +592,7 @@ export function Drawer({
           tabIndex={-1}
           onKeyDown={handleDialogKeyDown}
         >
+          <span aria-hidden="true" className="trada-sheet-handle drawer-sheet-handle" />
           <div className="drawer-heading">
             <div className="drawer-heading__title">
               {visual.titleIcon}

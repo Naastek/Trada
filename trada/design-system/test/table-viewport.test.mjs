@@ -85,6 +85,12 @@ test('shared table viewport preserves intrinsic table geometry and scrolls both 
       assert.equal(control.getAttribute('aria-valuenow'), value)
       assert.equal(control.getAttribute('aria-hidden'), 'false')
     }
+    assert.equal(viewport.dataset.canScrollX, 'true')
+    assert.equal(viewport.dataset.scrolledX, 'true')
+    assert.equal(viewport.dataset.scrolledXEnd, 'true')
+    await act(async () => { viewport.scrollLeft = 200; viewport.dispatchEvent(new window.Event('scroll', { bubbles: true })); await new Promise(resolve => window.requestAnimationFrame(resolve)) })
+    assert.equal(viewport.dataset.scrolledX, 'true')
+    assert.equal(viewport.dataset.scrolledXEnd, 'false')
   })
 })
 

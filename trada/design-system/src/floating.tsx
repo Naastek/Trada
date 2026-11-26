@@ -3,6 +3,7 @@ import {
   type ButtonHTMLAttributes, type CSSProperties, type HTMLAttributes, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type Ref, type RefObject,
 } from 'react'
 import { createPortal } from 'react-dom'
+import { X } from 'lucide-react'
 import { ScrollArea } from './scrollArea'
 
 type Side = 'top' | 'bottom' | 'left' | 'right'
@@ -110,6 +111,9 @@ export function useFloatingLayerPosition(
     const resolvedTop = point || side === 'left' || side === 'right'
       ? clamp(Math.round(top), margin, viewportHeight - height - margin)
       : Math.round(top)
+    const availableHeight = side === 'top' || side === 'bottom'
+      ? Math.max(160, Math.floor(available[side]))
+      : Math.max(160, Math.floor(viewportHeight - margin * 2))
     const nextStyle: CSSProperties = {
       position: 'fixed' as const,
       left: resolvedLeft,
@@ -117,13 +121,15 @@ export function useFloatingLayerPosition(
       minWidth: minAnchorWidth > 0 ? minAnchorWidth : undefined,
       visibility: visible ? undefined : 'hidden' as const,
       zIndex: 'var(--trada-z-popover)',
-    }
+      '--trada-floating-available-height': `${availableHeight}px`,
+    } as CSSProperties
     if (syncDom && element) {
       element.dataset.placement = resolvedPlacement
       element.style.left = `${resolvedLeft}px`
       element.style.top = `${resolvedTop}px`
       element.style.minWidth = minAnchorWidth > 0 ? `${minAnchorWidth}px` : ''
       element.style.visibility = visible ? '' : 'hidden'
+      element.style.setProperty('--trada-floating-available-height', `${availableHeight}px`)
     }
     if (!visible) {
       if (!outOfViewNotifiedRef.current) {
@@ -235,11 +241,13 @@ export interface FloatingPopoverProps extends Omit<HTMLAttributes<HTMLElement>, 
   returnFocusRef?: RefObject<HTMLElement | null>
   exclusiveGroup?: string
   contentRef?: RefObject<HTMLDivElement | null>
+  /** Present as an accessible bottom sheet on narrow mobile screens (<= 767px). */
+  mobileSheet?: boolean
   children: ReactNode
 }
 
 export function FloatingPopover({ open: requestedOpen, onClose, anchorRef, anchorPoint, placement = 'bottom-end', width = 320, matchAnchorWidth = false,
-  role = 'dialog', label, initialFocus = false, returnFocusRef, exclusiveGroup, contentRef,
+  role = 'dialog', label, initialFocus = false, returnFocusRef, exclusiveGroup, contentRef, mobileSheet = false,
   children, className = '', style, onKeyDown, ...props }: FloatingPopoverProps) {
   const id = useId()
   const parent = useContext(ParentLayer)
@@ -256,7 +264,10 @@ export function FloatingPopover({ open: requestedOpen, onClose, anchorRef, ancho
   const { present, state } = useFloatingPresence(open)
   const position = useFloatingLayerPosition(open, anchorRef ?? emptyAnchor, rootRef, {
     placement, fallbackWidth: width === 'auto' ? 220 : width, anchorPoint, matchAnchorWidth,
-    onAnchorOutOfView: () => closeRef.current(),
+    onAnchorOutOfView: () => {
+      if (rootRef.current?.contains(document.activeElement)) return
+      closeRef.current()
+    },
   })
   useLayoutEffect(() => { closeRef.current = onClose; if (open) previousChildren.current = children })
   useLayoutEffect(() => {
@@ -323,7 +334,16 @@ export function FloatingPopover({ open: requestedOpen, onClose, anchorRef, ancho
   return createPortal(
     <ParentLayer.Provider value={id}>
       <FloatingInteractionScope active={open}>
+      {mobileSheet ? (
+        <div
+          aria-hidden="true"
+          className="trada-floating-sheet-backdrop"
+          data-state={state}
+          onClick={() => closeRef.current()}
+        />
+      ) : null}
       <div ref={rootRef} className="trada-floating-layer" data-trada-floating-root={id} data-placement={position.placement}
+        data-mobile-sheet={mobileSheet ? 'true' : undefined}
         data-state={state} aria-hidden={!open || undefined} inert={!open || undefined}
         style={{ ...position.style, width: position.style.width ?? (width === 'auto' ? 'fit-content' : `min(${width}px, calc(100vw - 24px))`) }}>
         <ScrollArea {...props} ref={(viewport) => {
@@ -339,6 +359,22 @@ export function FloatingPopover({ open: requestedOpen, onClose, anchorRef, ancho
             onKeyDown?.(event)
             if (role === 'menu') handleMenuKeyDown(event)
           }}>
+          {mobileSheet ? (
+            <div className="trada-floating-sheet-header">
+              <span aria-hidden="true" className="trada-sheet-handle" />
+              <div className="trada-floating-sheet-header__row">
+                <strong className="trada-floating-sheet-header__title">{label}</strong>
+                <button
+                  aria-label={`关闭${label}`}
+                  className="icon-button icon-button--light trada-floating-sheet-header__close"
+                  type="button"
+                  onClick={() => closeRef.current()}
+                >
+                  <X aria-hidden="true" size={16} />
+                </button>
+              </div>
+            </div>
+          ) : null}
           {open ? children : previousChildren.current}
         </ScrollArea>
       </div>

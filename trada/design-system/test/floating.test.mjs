@@ -411,3 +411,18 @@ test('scrolling trigger out of viewport or scroll container invokes onClose', as
   await act(async () => { scroller.dispatchEvent(new window.Event('scroll', { bubbles: false })) })
   assert.equal(closeCount, 1)
 })
+
+test('FloatingPopover mobileSheet renders bottom-sheet header, backdrop and available height token', async () => {
+  await render({ mobileSheet: true, label: '筛选条件' })
+  const layer = document.querySelector('.trada-floating-layer')
+  const backdrop = document.querySelector('.trada-floating-sheet-backdrop')
+  const closeButton = document.querySelector('button[aria-label="关闭筛选条件"]')
+  assert.equal(layer.dataset.mobileSheet, 'true')
+  assert.ok(layer.style.getPropertyValue('--trada-floating-available-height'))
+  assert.ok(backdrop)
+  assert.ok(closeButton)
+  await act(async () => { closeButton.click() })
+  assert.equal(closeCount, 1)
+  await act(async () => { backdrop.click() })
+  assert.equal(closeCount, 2)
+})

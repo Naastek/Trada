@@ -1102,6 +1102,7 @@ export function FolioCatalogWorkspace({
     editingRow || (!selected && Object.keys(draft).length === 0) ? null : (
       <Modal
         className={selected ? 'folio-editor folio-editor--detail' : creatingEntity ? 'folio-editor folio-editor--entity-create' : 'folio-editor'}
+        mobilePresentation="sheet"
         open
         title={selected ? `${canEditMasterData ? '编辑' : '查看'}${editorLabel}` : `新建${editorLabel}`}
         onClose={() => void abandon()}

@@ -150,6 +150,14 @@ const ScrollAreaControl = forwardRef<HTMLElement, ScrollAreaProps | TextareaScro
       metricsRef.current[axis] = metrics
       const scrollable = metrics.maxScroll > 1
       track.dataset.scrollable = scrollable ? 'true' : 'false'
+      if (axis === 'horizontal') {
+        const viewport = viewportRef.current
+        if (viewport) {
+          viewport.dataset.canScrollX = scrollable ? 'true' : 'false'
+          viewport.dataset.scrolledX = metrics.scrollOffset > 1 ? 'true' : 'false'
+          viewport.dataset.scrolledXEnd = scrollable && metrics.scrollOffset < metrics.maxScroll - 1 ? 'true' : 'false'
+        }
+      }
       thumb.tabIndex = scrollable && viewportAs !== 'textarea' ? 0 : -1
       thumb.setAttribute('aria-hidden', scrollable ? 'false' : 'true')
       thumb.style.setProperty('--trada-scroll-thumb-size', `${metrics.thumbSize}px`)

@@ -382,6 +382,7 @@ export function FolioRecordEditorModal({
     <>
       <Modal
         className={selected ? 'folio-editor folio-editor--detail' : catalogKey === 'entities' ? 'folio-editor folio-editor--entity-create' : 'folio-editor'}
+        mobilePresentation="sheet"
         open={open}
         title={modalTitle}
         onClose={() => void handleClose()}

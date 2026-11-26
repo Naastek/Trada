@@ -236,16 +236,32 @@ test('Modal renders 3-part layout with fixed heading/footer and filters hidden/i
   assert.equal(closed, true)
 })
 
-test('Drawer portals to body, focuses heading by default, and closes on Escape', async () => {
+test('Drawer portals to body, focuses heading by default, supports bottom sheet props, and closes on Escape', async () => {
   let closed = false
   dom.window.matchMedia = () => ({ matches: true, addEventListener() {}, removeEventListener() {} })
-  await render(h(Drawer, { open: true, title: '详情抽屉', onClose: () => { closed = true } }, h('p', null, '正文内容')))
+  await render(h(Drawer, { open: true, side: 'bottom', maxHeight: '75dvh', title: '详情抽屉', onClose: () => { closed = true } }, h('p', null, '正文内容')))
+  const backdrop = document.body.querySelector('.drawer-backdrop')
   const dialog = document.body.querySelector('.drawer-panel[role="dialog"]')
+  assert.ok(backdrop)
   assert.ok(dialog)
+  assert.equal(backdrop.dataset.side, 'bottom')
+  assert.equal(backdrop.dataset.mobilePlacement, 'bottom')
+  assert.equal(dialog.style.getPropertyValue('--drawer-max-height'), '75dvh')
+  assert.ok(dialog.querySelector('.drawer-sheet-handle'))
   assert.equal(document.activeElement?.tagName, 'H2')
   assert.equal(document.activeElement?.textContent, '详情抽屉')
   await act(async () => dialog.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })))
   assert.equal(closed, true)
+})
+
+test('Modal mobilePresentation="sheet" sets mobile sheet contract attributes and handle', async () => {
+  dom.window.matchMedia = () => ({ matches: true, addEventListener() {}, removeEventListener() {} })
+  await render(h(Modal, { open: true, mobilePresentation: 'sheet', title: '编辑资料', onClose: () => {} }, h('p', null, '表单')))
+  const backdrop = document.querySelector('.modal-backdrop')
+  const panel = document.querySelector('.modal-panel')
+  assert.equal(backdrop.dataset.mobilePresentation, 'sheet')
+  assert.equal(panel.dataset.mobilePresentation, 'sheet')
+  assert.ok(panel.querySelector('.modal-sheet-handle'))
 })
 
 test('useMenuKeyboardNavigation moves focus across menu items with ArrowDown/ArrowUp/Home/End', async () => {

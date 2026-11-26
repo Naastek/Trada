@@ -821,6 +821,7 @@
         {
           "layer": "component",
           "names": [
+            "DATA_TABLE_COLUMN_WIDTHS_REM",
             "DataTableColumnGroup",
             "DataTableColumnGroupProps",
             "DataTableColumnSpec",
@@ -852,6 +853,7 @@
             "TableToolbarProps",
             "TruncatedCell",
             "TruncatedCellProps",
+            "computeDataTableMinWidth",
             "nextTableSortDirection",
             "resolveGridKeyAction",
             "tableAriaSort"

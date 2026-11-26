@@ -729,7 +729,7 @@ export function FolioSigningAssetsWorkspace({
             {viewMode === 'table' ? (
               <ScrollArea className="trada-table-scroll-area" viewportClassName="table-wrap table-viewport">
                 <table className="trada-data-table folio-signing-table" aria-label="公共印章绑定总览" style={SIGNING_TABLE_STYLE}>
-                  <DataTableColumnGroup columns={STAMP_TABLE_COLUMNS} />
+                  <DataTableColumnGroup columns={STAMP_TABLE_COLUMNS} stickyFirstColumn />
                   <thead>
                     <tr>
                       <th scope="col">预览</th>
@@ -930,7 +930,7 @@ export function FolioSigningAssetsWorkspace({
             ) : viewMode === 'table' ? (
               <ScrollArea className="trada-table-scroll-area" viewportClassName="table-wrap table-viewport">
                 <table className="trada-data-table folio-signing-table" aria-label="个人签名绑定总览" style={SIGNING_TABLE_STYLE}>
-                  <DataTableColumnGroup columns={SIGNATURE_TABLE_COLUMNS} />
+                  <DataTableColumnGroup columns={SIGNATURE_TABLE_COLUMNS} stickyFirstColumn />
                   <thead>
                     <tr>
                       <th scope="col">成员</th>
@@ -1109,6 +1109,7 @@ export function FolioSigningAssetsWorkspace({
       </div>
 
       <Modal
+        mobilePresentation="sheet"
         open={assetModalOpen}
         title={editingAsset
           ? (draftKind === 'signature' ? '编辑个人签名' : '编辑公共印章')

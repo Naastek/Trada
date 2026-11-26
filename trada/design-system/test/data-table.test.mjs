@@ -12,6 +12,7 @@ globalThis.window = initialDom.window
 globalThis.document = initialDom.window.document
 const { createRoot } = await import('react-dom/client')
 const {
+  DATA_TABLE_COLUMN_WIDTHS_REM,
   DataTableColumnGroup,
   TableFilterHeader,
   TableFilterNumber,
@@ -19,6 +20,7 @@ const {
   TableSortHeader,
   TableToolbar,
   TruncatedCell,
+  computeDataTableMinWidth,
   nextTableSortDirection,
   resolveGridKeyAction,
   tableAriaSort,
@@ -331,4 +333,90 @@ test('data-table styles enforce numeric right-alignment, tabular-nums, sticky tf
   const washRule = find('.trada-cell-wash')
   assert.ok(washRule)
   assert.equal(props(washRule)['background-color'], 'var(--color-cell-wash)')
+  const tableRule = find('.table-viewport > .trada-data-table')
+  assert.ok(props(tableRule)['min-width'].includes('--trada-data-table-auto-min-width'))
+  assert.equal(props(tableRule)['border-collapse'], 'separate')
+  const sortLabelRule = find('.trada-table-sort-header__label')
+  assert.equal(props(sortLabelRule)['text-overflow'], undefined)
+})
+
+test('DataTableColumnGroup auto-computes readable table min-width and opt-in sticky first column without clobbering explicit overrides', async () => {
+  assert.equal(computeDataTableMinWidth([]), '100%')
+  assert.equal(
+    computeDataTableMinWidth([
+      { key: 'name', width: 'identity' },
+      { key: 'status', width: 'status' },
+      { key: 'actions', width: 'actions' },
+    ]),
+    `${DATA_TABLE_COLUMN_WIDTHS_REM.identity + DATA_TABLE_COLUMN_WIDTHS_REM.status + DATA_TABLE_COLUMN_WIDTHS_REM.actions}rem`,
+  )
+  assert.equal(
+    computeDataTableMinWidth([
+      { key: 'code', width: 'content', minWidth: 120 },
+      { key: 'name', width: 'wide-content' },
+    ]),
+    'calc(14rem + 120px)',
+  )
+
+  const dom = new JSDOM('<!doctype html><div id="root"></div>', { pretendToBeVisual: true })
+  globalThis.window = dom.window
+  globalThis.document = dom.window.document
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  const root = createRoot(document.getElementById('root'))
+  try {
+    await act(async () => root.render(
+      React.createElement('table', { className: 'trada-data-table', style: { '--trada-data-table-min-width': '44rem' } },
+        React.createElement(DataTableColumnGroup, {
+          stickyFirstColumn: true,
+          columns: [
+            { key: 'name', width: 'identity' },
+            { key: 'status', width: 'status' },
+          ],
+        }),
+      ),
+    ))
+    const table = document.querySelector('table')
+    assert.equal(table.style.getPropertyValue('--trada-data-table-min-width'), '44rem')
+    assert.equal(table.style.getPropertyValue('--trada-data-table-auto-min-width'), '17rem')
+    assert.equal(table.dataset.stickyFirstCol, 'true')
+
+    await act(async () => root.render(
+      React.createElement('table', { className: 'trada-data-table' },
+        React.createElement(DataTableColumnGroup, {
+          stickyFirstColumn: false,
+          minWidth: '52rem',
+          columns: [{ key: 'name', width: 'identity', minWidth: 200 }],
+        }),
+      ),
+    ))
+    assert.equal(table.style.getPropertyValue('--trada-data-table-auto-min-width'), '52rem')
+    assert.equal(table.dataset.stickyFirstCol, undefined)
+    assert.equal(table.querySelector('col').style.width, '200px')
+  } finally {
+    try { await act(async () => root.unmount()) } finally { dom.window.close() }
+  }
+})
+
+test('TruncatedCell toggles tooltip on tap/click when overflowing for touch devices', async () => {
+  const dom = new JSDOM('<!doctype html><div id="root"></div>', { url: 'http://localhost', pretendToBeVisual: true })
+  globalThis.window = dom.window
+  globalThis.document = dom.window.document
+  globalThis.HTMLElement = dom.window.HTMLElement
+  globalThis.Element = dom.window.Element
+  globalThis.Node = dom.window.Node
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  dom.window.matchMedia = () => ({ matches: true })
+  const root = createRoot(document.getElementById('root'))
+  try {
+    await act(async () => root.render(React.createElement(TruncatedCell, null, '超长单元格内容用于触屏点击测试')))
+    const cell = document.querySelector('.trada-truncated-cell')
+    Object.defineProperty(cell, 'clientWidth', { configurable: true, value: 100 })
+    Object.defineProperty(cell, 'scrollWidth', { configurable: true, value: 260 })
+    await act(async () => { cell.click() })
+    assert.ok(document.querySelector('[role="tooltip"]'))
+    await act(async () => { cell.click() })
+    assert.equal(document.querySelector('[role="tooltip"]'), null)
+  } finally {
+    try { await act(async () => root.unmount()) } finally { dom.window.close() }
+  }
 })
