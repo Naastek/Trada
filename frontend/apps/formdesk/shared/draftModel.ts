@@ -171,46 +171,6 @@ function pickExistingId<T extends { id: string }>(records: T[], current: string)
   return records.some((record) => record.id === current) ? current : ''
 }
 
-function matchesKeyword(record: { name: string; shortName?: string }, keyword: string): boolean {
-  return record.name.includes(keyword) || Boolean(record.shortName?.includes(keyword))
-}
-
-function findDefaultServiceCompanyId(bootstrap: BootstrapPayload): string {
-  const username = bootstrap.currentUser.username
-  const keyword = username === 'lizizhao' ? '恒伟实创' : username === 'jessie' ? '吉维尼' : ''
-
-  if (keyword) {
-    const matched = bootstrap.masterData.serviceCompanies.find((company) =>
-      matchesKeyword(company, keyword),
-    )
-
-    if (matched) {
-      return matched.id
-    }
-  }
-
-  return bootstrap.masterData.serviceCompanies[0]?.id ?? ''
-}
-
-function findPermittedCustomerId(bootstrap: BootstrapPayload): string {
-  return bootstrap.currentUser.customerIds?.find((customerId) =>
-    bootstrap.masterData.customers.some((customer) => customer.id === customerId) && (!bootstrap.receivingRelations || bootstrap.receivingRelations.some(row => row.customerId === customerId)),
-  ) ?? ''
-}
-
-function findDefaultCustomerId(bootstrap: BootstrapPayload): string {
-  if (bootstrap.receivingRelations) return ''
-  const username = bootstrap.currentUser.username
-  const keyword = username === 'lizizhao' ? '正新' : username === 'jessie' ? '塔斯汀' : ''
-
-  if (!keyword) {
-    return findPermittedCustomerId(bootstrap)
-  }
-
-  return bootstrap.masterData.customers.find((customer) => (!bootstrap.receivingRelations || bootstrap.receivingRelations.some(row => row.customerId === customer.id)) && matchesKeyword(customer, keyword))?.id ??
-    findPermittedCustomerId(bootstrap)
-}
-
 function pickServiceCompanyId(bootstrap: BootstrapPayload, serviceCompanyId: string | undefined): string {
   return !bootstrap.hiddenServiceCompanyIds?.includes(serviceCompanyId ?? '') && bootstrap.masterData.serviceCompanies.some((company) => company.id === serviceCompanyId)
     ? serviceCompanyId ?? ''
@@ -502,12 +462,14 @@ export function createBlankDraftValues(
 ): DraftFormValues {
   const today = todayInputValue(now)
   const values: DraftFormValues = {
-    serviceCompanyId: findDefaultServiceCompanyId(bootstrap),
+    serviceCompanyId: '',
+    pickupServiceCompanyId: '',
+    deliveryServiceCompanyId: '',
     pickupStampEnabled: true,
     deliveryStampEnabled: true,
-    customerId: findDefaultCustomerId(bootstrap),
+    customerId: '',
     productId: '',
-    upstreamCompanyName: bootstrap.masterData.upstreamCompanies[0]?.name ?? '',
+    upstreamCompanyName: '',
     pickupWarehouseName: '',
     originName: '',
     destinationName: '',
@@ -520,9 +482,9 @@ export function createBlankDraftValues(
     driverName: '',
     driverPhone: '',
     driverIdCard: '',
-    pickupDate: today,
-    shippingDate: today,
-    arrivalDate: calculateArrivalDate(today),
+    pickupDate: '',
+    shippingDate: '',
+    arrivalDate: '',
     fillDate: today,
     pickupTonnage: '',
     deliveryTonnage: '',
@@ -538,7 +500,7 @@ export function createBlankDraftValues(
     lineItems: normalizeLineItems(bootstrap),
   }
 
-  return syncDraftFromLineItems(applyCustomerServiceCompanyDefaults(values, bootstrap), bootstrap)
+  return syncDraftFromLineItems(values, bootstrap)
 }
 
 const DRAFT_BUSINESS_CONTENT_FIELDS = [

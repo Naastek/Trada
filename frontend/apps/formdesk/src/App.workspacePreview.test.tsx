@@ -185,6 +185,7 @@ function createPreviewFixture(signatureLayers?: SignatureLayerState) {
     for (const index of [1, 2]) {
       selectChoice(await screen.findByLabelText(`第${index}车货物1产品`), 'product-butter')
     }
+    selectChoice(screen.getByLabelText('上游公司'), '星双耀食品供应链有限公司')
     selectChoice(screen.getByLabelText('客户'), 'customer-tastient')
     fireEvent.change(screen.getByLabelText('收货人'), { target: { value: '测试收货员' } })
     await userEvent.click(screen.getByRole('button', { name: '制单检查' }))
@@ -202,9 +203,11 @@ function createPreviewFixture(signatureLayers?: SignatureLayerState) {
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
     await waitFor(() => expect(screen.getByRole('combobox', { name: '客户' })).toBeEnabled())
+    selectChoice(screen.getByLabelText('上游公司'), '星双耀食品供应链有限公司')
     selectChoice(screen.getByLabelText('客户'), 'customer-tastient')
     selectChoice(screen.getByLabelText('产品'), 'product-butter')
     selectChoice(screen.getByLabelText('合同编号'), 'UP-2026-001')
+    fireEvent.change(screen.getByLabelText('提货日期'), { target: { value: '2026-05-01' } })
     for (const [label, value] of [['提货仓', '验收提货仓'], ['收货仓', '验收收货仓'], ['收货人', '验收收货人']]) {
       fireEvent.change(screen.getByLabelText(label), { target: { value } })
     }
@@ -261,48 +264,45 @@ function createPreviewFixture(signatureLayers?: SignatureLayerState) {
     expect(await screen.findByRole('heading', { name: '印章与签名' })).toBeInTheDocument()
   })
 
-  it('triggers beforeunload and exit confirmation on date-only draft edits', async () => {
-    render(<App />)
+  it('does not trigger beforeunload or exit confirmation when switching views or leaving with draft edits, and preserves draft in sessionStorage', async () => {
+    const firstRender = render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
 
-    const arrivalInput = screen.getByLabelText('到货日期')
-    await userEvent.clear(arrivalInput)
-    await userEvent.type(arrivalInput, '2026-12-31')
-
-    const beforeUnloadEvent = new Event('beforeunload', { cancelable: true })
-    window.dispatchEvent(beforeUnloadEvent)
-    expect(beforeUnloadEvent.defaultPrevented).toBe(true)
-
-    await userEvent.click(screen.getByRole('button', { name: '签章' }))
-    const dialog = await screen.findByRole('dialog', { name: '放弃未保存的制单内容？' })
-    await userEvent.click(within(dialog).getByRole('button', { name: '取消' }))
-    expect(screen.getByRole('heading', { name: '制单台' })).toBeInTheDocument()
-  })
-
-  it('uses shared async confirmation for internal navigation and reserves native confirmation for beforeunload', async () => {
-    render(<App />)
-    await screen.findByRole('heading', { name: '制单台' })
+    expect(screen.getByLabelText('上游公司')).not.toHaveTextContent('星双耀')
+    expect(screen.getByLabelText('提货日期')).toHaveValue('')
+    expect(screen.getByLabelText('发货日期')).toHaveValue('')
+    expect(screen.getByLabelText('到货日期')).toHaveValue('')
+    expect(screen.getByLabelText('填表日期')).not.toHaveValue('')
 
     await userEvent.type(screen.getByLabelText('提货仓'), '青岛')
+    await userEvent.type(screen.getByLabelText('原文识别'), '起止地：青岛-徐州')
+    fireEvent.change(screen.getByLabelText('提货日期'), { target: { value: '2026-05-01' } })
+    expect(screen.getByLabelText('到货日期')).toHaveValue('2026-05-02')
 
     const beforeUnloadEvent = new Event('beforeunload', { cancelable: true })
     window.dispatchEvent(beforeUnloadEvent)
-    expect(beforeUnloadEvent.defaultPrevented).toBe(true)
+    expect(beforeUnloadEvent.defaultPrevented).toBe(false)
     expect(window.confirm).not.toHaveBeenCalled()
 
     await userEvent.click(screen.getByRole('button', { name: '往来主体' }))
-
-    const firstDialog = await screen.findByRole('dialog', { name: '放弃未保存的制单内容？' })
-    expect(window.confirm).not.toHaveBeenCalled()
-    await userEvent.click(within(firstDialog).getByRole('button', { name: '取消' }))
-    expect(screen.getByRole('heading', { name: '制单台' })).toBeInTheDocument()
-
-    await userEvent.click(screen.getByRole('button', { name: '往来主体' }))
-    const secondDialog = await screen.findByRole('dialog', { name: '放弃未保存的制单内容？' })
-    await userEvent.click(within(secondDialog).getByRole('button', { name: '放弃并继续' }))
-
+    expect(screen.queryByRole('dialog', { name: '放弃未保存的制单内容？' })).not.toBeInTheDocument()
     expect(await screen.findByRole('heading', { name: '往来主体' })).toBeInTheDocument()
-    expect(window.confirm).not.toHaveBeenCalled()
+
+    await userEvent.click(screen.getByRole('button', { name: '制单台' }))
+    expect(await screen.findByRole('heading', { name: '制单台' })).toBeInTheDocument()
+    expect(screen.getByLabelText('提货仓')).toHaveValue('青岛')
+    expect(screen.getByLabelText('原文识别')).toHaveValue('起止地：青岛-徐州')
+    expect(screen.getByLabelText('提货日期')).toHaveValue('2026-05-01')
+    expect(screen.getByLabelText('到货日期')).toHaveValue('2026-05-02')
+
+    // Simulate switching to another Trada app and returning in the same browser tab.
+    firstRender.unmount()
+    render(<App />)
+    expect(await screen.findByRole('heading', { name: '制单台' })).toBeInTheDocument()
+    expect(screen.getByLabelText('提货仓')).toHaveValue('青岛')
+    expect(screen.getByLabelText('原文识别')).toHaveValue('起止地：青岛-徐州')
+    expect(screen.getByLabelText('提货日期')).toHaveValue('2026-05-01')
+    expect(screen.getByLabelText('到货日期')).toHaveValue('2026-05-02')
   })
 
   it('uses the compact layout with collapsible sidebar and bottom preview', async () => {
@@ -343,7 +343,7 @@ function createPreviewFixture(signatureLayers?: SignatureLayerState) {
     )
     expect(screen.queryByRole('button', { name: '新增抬头' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '新增产品' })).not.toBeInTheDocument()
-    expect(screen.getByLabelText('上游公司')).toHaveTextContent('星双耀')
+    expect(screen.getByLabelText('上游公司')).not.toHaveTextContent('星双耀')
     expect(screen.getByLabelText('合同编号')).toBeInTheDocument()
     expect(screen.getByLabelText('合同编号').closest('.field')).toHaveClass('field--missing')
     expect(screen.queryByLabelText('上游采购合同编号')).not.toBeInTheDocument()
@@ -478,7 +478,7 @@ function createPreviewFixture(signatureLayers?: SignatureLayerState) {
     expect(appStyles).not.toMatch(/\.field input,[\s\S]*\.choice-select-trigger\s*\{[\s\S]*font-size: 16px;/)
   })
 
-  it('prefills account-specific service company and customer while allowing manual edits', async () => {
+  it('starts blank and applies customer header defaults only after selecting a customer while allowing manual edits', async () => {
     vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL) => {
       const url = String(input)
 
@@ -536,9 +536,13 @@ function createPreviewFixture(signatureLayers?: SignatureLayerState) {
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
 
+    expect(screen.getByRole('combobox', { name: '提货抬头' })).not.toHaveTextContent('南京恒伟')
+    expect(screen.getByRole('combobox', { name: '送货抬头' })).not.toHaveTextContent('恒伟实创')
+    expect(screen.getByRole('combobox', { name: '客户' })).not.toHaveTextContent('正新')
+
+    selectChoice(screen.getByRole('combobox', { name: '客户' }), 'customer-zhengxin')
     expect(screen.getByRole('combobox', { name: '提货抬头' })).toHaveTextContent('南京恒伟')
     expect(screen.getByRole('combobox', { name: '送货抬头' })).toHaveTextContent('恒伟实创')
-    await waitFor(() => expect(screen.getByRole('combobox', { name: '客户' })).toHaveTextContent('正新（正新集团）'))
 
     selectChoice(screen.getByRole('combobox', { name: '提货抬头' }), 'service-giverny')
     selectChoice(screen.getByRole('combobox', { name: '送货抬头' }), 'service-giverny')

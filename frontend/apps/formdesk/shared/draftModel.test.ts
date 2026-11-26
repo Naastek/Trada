@@ -91,43 +91,31 @@ function createQuantityDraft(overrides: Partial<DraftFormValues> = {}): DraftFor
 }
 
 describe('createBlankDraftValues', () => {
-  it('prefills Jessie drafts with Giverny and Tastient while keeping fields editable', () => {
-    const draft = createBlankDraftValues(createBootstrapForUser('jessie', 'Jessie'))
+  it('leaves company selections and business dates blank while defaulting fillDate to today', () => {
+    const fixedNow = new Date('2026-11-26T09:00:00+08:00')
+    for (const bootstrap of [
+      createBootstrapForUser('jessie', 'Jessie'),
+      createBootstrapForUser('lizizhao', '李子钊'),
+      (() => {
+        const b = createBootstrapForUser('operator', '业务员')
+        b.currentUser.customerIds = ['customer-zhengxin']
+        return b
+      })(),
+    ]) {
+      const draft = createBlankDraftValues(bootstrap, fixedNow)
 
-    expect(draft.serviceCompanyId).toBe('service-giverny')
-    expect(draft.pickupStampEnabled).toBe(true)
-    expect(draft.deliveryStampEnabled).toBe(true)
-    expect(draft.customerId).toBe('customer-tastient')
-
-    const manuallyChanged = {
-      ...draft,
-      serviceCompanyId: 'service-hengwei-shichuang',
-      customerId: 'customer-zhengxin',
+      expect(draft.serviceCompanyId).toBe('')
+      expect(draft.pickupServiceCompanyId).toBe('')
+      expect(draft.deliveryServiceCompanyId).toBe('')
+      expect(draft.customerId).toBe('')
+      expect(draft.upstreamCompanyName).toBe('')
+      expect(draft.pickupDate).toBe('')
+      expect(draft.shippingDate).toBe('')
+      expect(draft.arrivalDate).toBe('')
+      expect(draft.fillDate).toBe('2026-11-26')
+      expect(draft.pickupStampEnabled).toBe(true)
+      expect(draft.deliveryStampEnabled).toBe(true)
     }
-
-    expect(manuallyChanged.serviceCompanyId).toBe('service-hengwei-shichuang')
-    expect(manuallyChanged.customerId).toBe('customer-zhengxin')
-  })
-
-  it('prefills Li Zizhao drafts with Hengwei Shichuang and Zhengxin', () => {
-    const draft = createBlankDraftValues(createBootstrapForUser('lizizhao', '李子钊'))
-
-    expect(draft.serviceCompanyId).toBe('service-hengwei-shichuang')
-    expect(draft.pickupServiceCompanyId).toBe('service-nanjing-hengwei')
-    expect(draft.deliveryServiceCompanyId).toBe('service-hengwei-shichuang')
-    expect(draft.customerId).toBe('customer-zhengxin')
-  })
-
-  it('prefills drafts from account customer permissions for configured business owners', () => {
-    const bootstrap = createBootstrapForUser('operator', '业务员')
-    bootstrap.currentUser.customerIds = ['customer-zhengxin']
-
-    const draft = createBlankDraftValues(bootstrap)
-
-    expect(draft.customerId).toBe('customer-zhengxin')
-    expect(draft.pickupServiceCompanyId).toBe('service-nanjing-hengwei')
-    expect(draft.deliveryServiceCompanyId).toBe('service-hengwei-shichuang')
-    expect(draft.serviceCompanyId).toBe('service-hengwei-shichuang')
   })
 })
 

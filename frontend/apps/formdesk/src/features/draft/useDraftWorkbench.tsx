@@ -80,15 +80,18 @@ async function copyTextToClipboard(text: string): Promise<void> {
   throw new Error('Clipboard unavailable')
 }
 
+import { type DraftInputSessionState } from './draftSessionStorage'
 import { useDraftWorkbenchBase } from './useDraftWorkbenchBase'
 export function useDraftWorkbench({
   notices,
   bootstrap: liveBootstrap,
   draft,
+  draftInputSession,
   resolved: liveResolved,
   signatureLayers,
   onDraftChange,
   onDraftAutoSync,
+  onDraftInputSessionChange,
   onBootstrapChange,
   onDraftReset,
   onRawInputDirtyChange,
@@ -98,13 +101,15 @@ export function useDraftWorkbench({
   notices?: ReactNode
   bootstrap: BootstrapPayload
   draft: DraftFormValues
+  draftInputSession?: DraftInputSessionState
   resolved: ResolvedDocumentDraft
   signatureLayers: SignatureLayerState
   onDraftChange: (draft: DraftFormValues) => void
   onDraftAutoSync?: (draft: DraftFormValues) => void
+  onDraftInputSessionChange?: (session: DraftInputSessionState) => void
   onBootstrapChange: (bootstrap: BootstrapPayload) => void
   onDraftReset: () => void
-  onRawInputDirtyChange: (dirty: boolean) => void
+  onRawInputDirtyChange?: (dirty: boolean) => void
   onSignatureLayersChange: (layers: SignatureLayerState) => void
   onToast: (text: string, tone?: ToastTone) => void
 }) {
@@ -132,7 +137,7 @@ export function useDraftWorkbench({
     updateArrivalOffsetInput, applyArrivalOffsetDays, arrivalOffsetDays, setSigningTargetSide,
     setSelectedSignaturePresetId, setSelectedStampPresetId, activePreviewField, previewFieldOptions,
     previewFieldValues, setActivePreviewField,
-  } = useDraftWorkbenchBase({ notices, bootstrap: liveBootstrap, draft, resolved: liveResolved, signatureLayers, onDraftChange, onDraftAutoSync, onBootstrapChange, onDraftReset, onRawInputDirtyChange, onSignatureLayersChange, onToast })
+  } = useDraftWorkbenchBase({ notices, bootstrap: liveBootstrap, draft, draftInputSession, resolved: liveResolved, signatureLayers, onDraftChange, onDraftAutoSync, onDraftInputSessionChange, onBootstrapChange, onDraftReset, onRawInputDirtyChange, onSignatureLayersChange, onToast })
   function addCargoToVehicle(vehicleKey: string, primaryIndexOverride?: number) {
     if (isReadOnly) return
     const group = vehicleGroups.find((candidate) => candidate.key === vehicleKey)
@@ -908,7 +913,7 @@ export function useDraftWorkbench({
       setFolioSnapshots([])
       setFolioSnapshotErrors(new Set())
       onDraftReset()
-      onRawInputDirtyChange(false)
+      onRawInputDirtyChange?.(false)
       onToast(`${deliveryCount + 1} 份 PDF 已导出，已开始下一单并沿用公司选择。`, 'success')
     } catch (error) {
       onToast(requestErrorMessage(error, 'PDF 导出失败。'), 'error')

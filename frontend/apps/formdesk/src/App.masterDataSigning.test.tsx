@@ -28,7 +28,13 @@ describe('App', () => {
 type PreviewLayerSelection = { side: keyof SignatureLayerState; id: string }
 
 function createPreviewFixture(signatureLayers?: SignatureLayerState) {
-  const draftValues = createBlankDraftValues(bootstrap, new Date('2026-04-29T00:00:00+08:00'))
+  const draftValues = {
+    ...createBlankDraftValues(bootstrap, new Date('2026-04-29T00:00:00+08:00')),
+    customerId: 'customer-tastient',
+    serviceCompanyId: 'service-giverny',
+    pickupServiceCompanyId: 'service-giverny',
+    deliveryServiceCompanyId: 'service-giverny',
+  }
   const resolvedSignatureLayers =
     signatureLayers ?? applyAutomaticSigningLayers(bootstrap, draftValues)
 
@@ -228,6 +234,7 @@ function SigningPreviewHarness() {
   it('adds signature and stamp layers from presets to the document preview', async () => {
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
+    selectChoice(screen.getByLabelText('客户'), 'customer-tastient')
     await userEvent.click(screen.getByRole('button', { name: '签章设置' }))
 
     expect(screen.getByRole('dialog', { name: '签章设置' })).toBeInTheDocument()
@@ -309,6 +316,7 @@ function SigningPreviewHarness() {
   it('automatically applies stamp presets linked to the selected service company', async () => {
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
+    selectChoice(screen.getByLabelText('客户'), 'customer-tastient')
     await userEvent.click(screen.getByRole('button', { name: '签章设置' }))
 
     expect(screen.getByText('吉维尼业务章，提货单')).toBeInTheDocument()
@@ -368,6 +376,7 @@ function SigningPreviewHarness() {
     try {
       render(<App />)
       await screen.findByRole('heading', { name: '制单台' })
+      selectChoice(screen.getByLabelText('客户'), 'customer-tastient')
       await userEvent.click(screen.getByRole('button', { name: '签章设置' }))
 
       await userEvent.click(screen.getByText('吉维尼业务章，提货单'))
@@ -508,6 +517,7 @@ function SigningPreviewHarness() {
   it('renders stamp layers above signature layers regardless of insertion order', async () => {
     const { container } = render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
+    selectChoice(screen.getByLabelText('客户'), 'customer-tastient')
     await userEvent.click(screen.getByRole('button', { name: '签章设置' }))
 
     await userEvent.click(screen.getByRole('button', { name: '加入图章' }))

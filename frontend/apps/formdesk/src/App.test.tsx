@@ -593,25 +593,20 @@ describe('App', () => {
     expect(logoutEvents).toEqual(['passauth:start', 'passauth:complete', 'formdesk'])
   })
 
-  it('awaits the shared unsaved-draft confirmation before logout', async () => {
+  it('logs out without an unsaved-draft confirmation dialog and clears persisted draft session', async () => {
     render(<App />)
 
     expect(await screen.findByRole('heading', { name: '制单台' })).toBeInTheDocument()
     await userEvent.type(screen.getByLabelText('提货仓'), '青岛')
+    expect(window.sessionStorage.getItem('formdesk:draft-session:user-1')).toContain('青岛')
+
     await userEvent.click(screen.getByRole('button', { name: '用户菜单' }))
     await userEvent.click(screen.getByRole('menuitem', { name: '退出登录' }))
 
-    const dialog = await screen.findByRole('dialog', { name: '放弃未保存的制单内容？' })
+    expect(screen.queryByRole('dialog', { name: '放弃未保存的制单内容？' })).not.toBeInTheDocument()
     expect(window.confirm).not.toHaveBeenCalled()
-    expect(
-      vi.mocked(fetch).mock.calls.some(([input, init]) => (
-        String(input).endsWith('/api/auth/logout') && init?.method === 'POST'
-      )),
-    ).toBe(false)
-
-    await userEvent.click(within(dialog).getByRole('button', { name: '放弃并继续' }))
-
     expect(await screen.findByRole('heading', { name: 'PassAuth 登录' })).toBeInTheDocument()
+    expect(window.sessionStorage.getItem('formdesk:draft-session:user-1')).toBeNull()
   })
 
   it('keeps FormDesk visible when PassAuth logout fails and retries only unfinished phases', async () => {
@@ -661,7 +656,7 @@ describe('App', () => {
     expect(logoutRequestOrder).toEqual(['passauth', 'passauth', 'formdesk'])
   })
 
-  it('reconfirms unsaved draft changes made after a failed logout attempt', async () => {
+  it('keeps draft edits available when PassAuth logout fails and completes on retry without blocking prompts', async () => {
     const fetchMock = vi.mocked(fetch)
     const baseImplementation = fetchMock.getMockImplementation()!
     let passAuthLogoutAttempts = 0
@@ -686,19 +681,14 @@ describe('App', () => {
     await userEvent.type(warehouseInput, '青岛')
     await userEvent.click(screen.getByRole('button', { name: '用户菜单' }))
     await userEvent.click(screen.getByRole('menuitem', { name: '退出登录' }))
-    await userEvent.click(within(
-      await screen.findByRole('dialog', { name: '放弃未保存的制单内容？' }),
-    ).getByRole('button', { name: '放弃并继续' }))
 
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent('PassAuth 退出失败')
     await userEvent.type(warehouseInput, '港')
+    expect(warehouseInput).toHaveValue('青岛港')
     await userEvent.click(within(alert).getByRole('button', { name: '重试退出' }))
 
-    const retryDialog = await screen.findByRole('dialog', { name: '放弃未保存的制单内容？' })
-    expect(passAuthLogoutAttempts).toBe(1)
-    await userEvent.click(within(retryDialog).getByRole('button', { name: '放弃并继续' }))
-
+    expect(screen.queryByRole('dialog', { name: '放弃未保存的制单内容？' })).not.toBeInTheDocument()
     expect(await screen.findByRole('heading', { name: 'PassAuth 登录' })).toBeInTheDocument()
     expect(passAuthLogoutAttempts).toBe(2)
   })
@@ -878,18 +868,12 @@ describe('App', () => {
 
     await userEvent.click(screen.getByRole('button', { name: /退出模拟并回到默认账号/i }))
 
-    const dialog = await screen.findByRole('dialog', { name: '放弃未保存的制单内容？' })
+    expect(screen.queryByRole('dialog', { name: '放弃未保存的制单内容？' })).not.toBeInTheDocument()
     expect(window.confirm).not.toHaveBeenCalled()
-    expect(fetch).not.toHaveBeenCalledWith(
-      expect.stringContaining('/api/auth/permission-debug'),
-      expect.objectContaining({ method: 'DELETE' }),
-    )
 
-    await userEvent.click(within(dialog).getByRole('button', { name: '放弃并继续' }))
-
-    expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/api/auth/permission-debug'), expect.objectContaining({
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/api/auth/permission-debug'), expect.objectContaining({
       method: 'DELETE',
-    }))
+    })))
     await waitFor(() => expect(screen.queryByText(/正在模拟：运营账号/i)).not.toBeInTheDocument())
     expect((await screen.findAllByText(/陈经理/i)).length).toBeGreaterThan(0)
   })

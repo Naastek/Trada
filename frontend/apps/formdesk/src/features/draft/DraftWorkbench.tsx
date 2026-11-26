@@ -87,15 +87,18 @@ const QUICK_CREATE_ENTITY_INITIAL_FIELDS: Record<QuickCreateEntityTarget, Record
   customer: { 主体用途: ['往来主体'], 往来角色: ['客户'] },
 }
 
+import { type DraftInputSessionState } from "./draftSessionStorage"
 import { useDraftWorkbench } from './useDraftWorkbench'
 export function DraftWorkbench({
   notices,
   bootstrap: liveBootstrap,
   draft,
+  draftInputSession,
   resolved: liveResolved,
   signatureLayers,
   onDraftChange,
   onDraftAutoSync,
+  onDraftInputSessionChange,
   onBootstrapChange,
   onRefreshBootstrap,
   onDraftReset,
@@ -106,14 +109,16 @@ export function DraftWorkbench({
   notices?: ReactNode
   bootstrap: BootstrapPayload
   draft: DraftFormValues
+  draftInputSession?: DraftInputSessionState
   resolved: ResolvedDocumentDraft
   signatureLayers: SignatureLayerState
   onDraftChange: (draft: DraftFormValues) => void
   onDraftAutoSync?: (draft: DraftFormValues) => void
+  onDraftInputSessionChange?: (session: DraftInputSessionState) => void
   onBootstrapChange: (bootstrap: BootstrapPayload) => void
   onRefreshBootstrap?: () => Promise<BootstrapPayload | null>
   onDraftReset: () => void
-  onRawInputDirtyChange: (dirty: boolean) => void
+  onRawInputDirtyChange?: (dirty: boolean) => void
   onSignatureLayersChange: (layers: SignatureLayerState) => void
   onToast: (text: string, tone?: ToastTone) => void
 }) {
@@ -147,7 +152,7 @@ export function DraftWorkbench({
     operatorPhoneDraft, setOperatorPhoneDraft, savingOperatorPhone, saveOperatorPhone,
     activePreviewField, previewFieldOptions, previewFieldValues, setActivePreviewField,
     updatePreviewField, updateSignatureLayerValues,
-  } = useDraftWorkbench({ notices, bootstrap: liveBootstrap, draft, resolved: liveResolved, signatureLayers, onDraftChange, onDraftAutoSync, onBootstrapChange, onDraftReset, onRawInputDirtyChange, onSignatureLayersChange, onToast })
+  } = useDraftWorkbench({ notices, bootstrap: liveBootstrap, draft, draftInputSession, resolved: liveResolved, signatureLayers, onDraftChange, onDraftAutoSync, onDraftInputSessionChange, onBootstrapChange, onDraftReset, onRawInputDirtyChange, onSignatureLayersChange, onToast })
 
   async function handleQuickCreateSaved(record: FolioRecord) {
     const target = quickCreateTarget

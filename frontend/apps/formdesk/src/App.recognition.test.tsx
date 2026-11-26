@@ -74,8 +74,7 @@ describe('App', () => {
     expect(fetchMock.mock.calls.some((call) => call[0] === '/trada/formdesk/api/master-data/contracts')).toBe(false)
 
     await userEvent.click(screen.getByRole('button', { name: '合同' }))
-    const leaveDialog = await screen.findByRole('dialog', { name: '放弃未保存的制单内容？' })
-    await userEvent.click(within(leaveDialog).getByRole('button', { name: '放弃并继续' }))
+    expect(screen.queryByRole('dialog', { name: '放弃未保存的制单内容？' })).not.toBeInTheDocument()
 
     expect(await screen.findByRole('heading', { name: '合同' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '保存资料' })).not.toBeInTheDocument()
@@ -232,6 +231,7 @@ describe('App', () => {
 
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
+    selectChoice(screen.getByLabelText('上游公司'), '星双耀食品供应链有限公司')
     selectChoice(screen.getByLabelText('产品'), 'product-butter')
     await userEvent.type(
       screen.getByLabelText('原文识别'),
@@ -373,6 +373,7 @@ describe('App', () => {
     await userEvent.click(screen.getByRole('button', { name: '多车模式' }))
     await userEvent.click(screen.getByRole('button', { name: '添加车辆' }))
     await waitFor(() => expect(screen.getByRole('combobox', { name: '客户' })).toBeEnabled())
+    selectChoice(screen.getByLabelText('上游公司'), '星双耀食品供应链有限公司')
     selectChoice(screen.getByLabelText('客户'), 'customer-tastient')
     selectChoice(screen.getByLabelText('合同编号'), 'UP-2026-001')
     fireEvent.change(screen.getByLabelText('第1车原文识别'), { target: { value: '提货日期：4月2日\n起止地：天津-徐州\n车号：验A12345\n司机姓名：验收司机\n装运数量：100件' } })
@@ -401,6 +402,7 @@ describe('App', () => {
   it('clears draft fields and raw input after a successful document export', async () => {
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
+    selectChoice(screen.getByLabelText('上游公司'), '星双耀食品供应链有限公司')
     selectChoice(screen.getByLabelText('产品'), 'product-butter')
 
     await userEvent.type(

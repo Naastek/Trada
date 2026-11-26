@@ -16,7 +16,7 @@ import { useConfirmDialog } from "@trada/ui/surfaces"
 import { ErrorState, FullscreenState, LoadingState } from "@trada/ui/states"
 import { AppShell, MobileMenuLogoutAction, PermissionDebugFloatingNotice as PermissionDebugNotice } from "@trada/ui/shell"
 import { AccessDeniedScreen as SharedAccessDeniedScreen, PassAuthRedirectScreen as SharedPassAuthRedirectScreen, SessionExpiredDialog } from "@trada/ui/authScreens"
-import { notifySessionRevoked, useIdleSessionGuard, useUnsavedChangesGuard } from "@trada/ui/sessionGuard"
+import { notifySessionRevoked, useIdleSessionGuard } from "@trada/ui/sessionGuard"
 import { checkPassAuthSession } from '../../../integrations/passAuthSession'
 import type { ToastTone } from "@trada/ui/toast"
 import { createBlankDraftValues, createNextDraftValues } from "../shared/draftModel"
@@ -31,6 +31,14 @@ import { LegacyUserPreviewNotice } from "./components/LegacyUserPreviewNotice"
 import { LocalUserPreviewDialog } from "./components/LocalUserPreviewDialog"
 import { previewUserId, setPreviewUserId } from "./api/userPreview"
 import { DraftWorkbench } from "./features/draft/DraftWorkbench"
+import {
+  clearDraftSession,
+  createEmptyDraftInputSession,
+  draftSessionStorageKey,
+  loadDraftSession,
+  saveDraftSession,
+  type DraftInputSessionState,
+} from "./features/draft/draftSessionStorage"
 import type { PreferencesHubTab } from "./features/preferences/PreferencesHubWorkspace"
 import { useLiveBootstrap } from './useLiveBootstrap'
 
@@ -140,13 +148,8 @@ function createDraftWithBootstrap(bootstrap: BootstrapPayload): DraftFormValues 
   return createBlankDraftValues(bootstrap)
 }
 
-function serializeDraftState(draft: DraftFormValues | null): string {
-  return draft ? JSON.stringify(draft) : ''
-}
-
 type InitialAppState = {
   bootstrap: BootstrapPayload | null
-  cleanDraftSnapshot: string
   draft: DraftFormValues | null
   loading: boolean
 }
@@ -156,14 +159,9 @@ function createInitialAppState(): InitialAppState {
 
   return {
     bootstrap: null,
-    cleanDraftSnapshot: '',
     draft: null,
     loading: true,
   }
-}
-
-function hasManualSignatureLayers(layers: SignatureLayerState): boolean {
-  return layers.pickup.length > 0 || layers.delivery.length > 0
 }
 
 function isFolioCatalogView(view: ViewKey): boolean {
@@ -346,15 +344,8 @@ export default function App() {
   const [initialRoute] = useState(getInitialRoute)
   const [bootstrap, setBootstrap] = useState<BootstrapPayload | null>(initialAppState.bootstrap)
   const [draft, setDraft] = useState<DraftFormValues | null>(initialAppState.draft)
-  const [cleanDraftSnapshot, setCleanDraftSnapshot] = useState(initialAppState.cleanDraftSnapshot)
-  const [rawInputDirty, setRawInputDirty] = useState(false)
+  const [draftInputSession, setDraftInputSession] = useState<DraftInputSessionState>(() => createEmptyDraftInputSession())
   const [folioWorkspaceDirty, setFolioWorkspaceDirty] = useState(false)
-  const draftRef = useRef<DraftFormValues | null>(draft)
-  const cleanDraftSnapshotRef = useRef(cleanDraftSnapshot)
-  useEffect(() => {
-    draftRef.current = draft
-    cleanDraftSnapshotRef.current = cleanDraftSnapshot
-  }, [draft, cleanDraftSnapshot])
   const [signatureLayers, setSignatureLayers] = useState<SignatureLayerState>(() => createEmptySignatureLayers())
   const [activeView, setActiveView] = useState<ViewKey>(initialRoute.view)
   const [preferencesTab, setPreferencesTab] = useState<PreferencesHubTab>(initialRoute.preferencesTab)
@@ -394,14 +385,29 @@ export default function App() {
     }
   }, [])
 
-  function replaceBootstrapForActiveUser(payload: BootstrapPayload) {
-    const nextDraft = createDraftWithBootstrap(payload)
+  function restoreOrCreateDraftForUser(payload: BootstrapPayload) {
+    const storageKey = draftSessionStorageKey(payload.currentUser.id, previewUserId())
+    const restored = loadDraftSession(storageKey, payload)
+    if (restored) {
+      setDraft(restored.draft)
+      setDraftInputSession({
+        rawInputs: restored.rawInputs,
+        vehicleRawInputs: restored.vehicleRawInputs,
+        recognitionMode: restored.recognitionMode,
+        isMultiLineMode: restored.isMultiLineMode,
+      })
+      setSignatureLayers(restored.signatureLayers)
+      return
+    }
 
-    setBootstrap(payload)
-    setDraft(nextDraft)
-    setCleanDraftSnapshot(serializeDraftState(nextDraft))
-    setRawInputDirty(false)
+    setDraft(createDraftWithBootstrap(payload))
+    setDraftInputSession(createEmptyDraftInputSession())
     setSignatureLayers(createEmptySignatureLayers())
+  }
+
+  function replaceBootstrapForActiveUser(payload: BootstrapPayload) {
+    setBootstrap(payload)
+    restoreOrCreateDraftForUser(payload)
   }
 
   useEffect(() => {
@@ -413,10 +419,8 @@ export default function App() {
       setLoading(true)
       try {
         const payload = await fetchBootstrapWithCache()
-        const nextDraft = createDraftWithBootstrap(payload)
         setBootstrap(payload)
-        setDraft((current) => current ?? nextDraft)
-        setCleanDraftSnapshot((current) => current || serializeDraftState(nextDraft))
+        restoreOrCreateDraftForUser(payload)
         setNeedsLogin(false)
         setAccessDeniedMessage('')
       } catch (error) {
@@ -466,29 +470,22 @@ export default function App() {
     writeActiveViewHash(fallbackView, 'replace')
   }, [activeView, bootstrap])
 
-  const handleDraftAutoSync = useCallback((nextDraft: DraftFormValues) => {
-    const wasClean = Boolean(
-      draftRef.current &&
-      cleanDraftSnapshotRef.current &&
-      serializeDraftState(draftRef.current) === cleanDraftSnapshotRef.current,
-    )
-    draftRef.current = nextDraft
-    setDraft(nextDraft)
-    if (wasClean) {
-      const nextSerialized = serializeDraftState(nextDraft)
-      cleanDraftSnapshotRef.current = nextSerialized
-      setCleanDraftSnapshot(nextSerialized)
-    }
-  }, [])
+  const draftStorageKey = bootstrap
+    ? draftSessionStorageKey(bootstrap.currentUser.id, previewUserId())
+    : null
 
-  const hasUnsavedDraftWork =
-    Boolean(
-      draft &&
-        cleanDraftSnapshot &&
-        serializeDraftState(draft) !== cleanDraftSnapshot,
-    ) ||
-    rawInputDirty ||
-    hasManualSignatureLayers(signatureLayers)
+  useEffect(() => {
+    if (!draftStorageKey || !draft || isReadOnlyPreviewActive() || Boolean(previewUserId())) {
+      return
+    }
+
+    saveDraftSession(draftStorageKey, {
+      draft,
+      signatureLayers,
+      ...draftInputSession,
+    })
+  }, [draft, draftInputSession, draftStorageKey, signatureLayers])
+
   const effectiveSignatureLayers = useMemo(() => {
     if (!bootstrap || !draft) {
       return signatureLayers
@@ -505,20 +502,6 @@ export default function App() {
     return resolveDocument(bootstrap, draft, effectiveSignatureLayers)
   }, [bootstrap, draft, effectiveSignatureLayers])
 
-  useUnsavedChangesGuard(hasUnsavedDraftWork, { returnValue: '你确认要离开吗？' })
-
-  async function confirmDraftExit(): Promise<boolean> {
-    if (!hasUnsavedDraftWork) {
-      return true
-    }
-
-    return confirm({
-      title: '放弃未保存的制单内容？',
-      message: '当前制单内容尚未保存。继续操作会丢失这些修改。',
-      confirmLabel: '放弃并继续',
-    })
-  }
-
   async function confirmFolioCatalogExit(): Promise<boolean> {
     if (!folioWorkspaceDirty) {
       return true
@@ -532,9 +515,6 @@ export default function App() {
   }
 
   async function confirmWorkspaceExit(): Promise<boolean> {
-    if (!(await confirmDraftExit())) {
-      return false
-    }
     return confirmFolioCatalogExit()
   }
 
@@ -549,10 +529,6 @@ export default function App() {
     }
 
     if (!bootstrap || !canAccessFormDeskView(bootstrap.currentUser, targetView)) {
-      return false
-    }
-
-    if (activeView === 'draft' && !(await confirmDraftExit())) {
       return false
     }
 
@@ -577,11 +553,19 @@ export default function App() {
     }
 
     const nextDraft = createNextDraftValues(bootstrap, draft)
+    const emptyInputs = createEmptyDraftInputSession()
+    const emptyLayers = createEmptySignatureLayers()
 
     setDraft(nextDraft)
-    setCleanDraftSnapshot(serializeDraftState(nextDraft))
-    setRawInputDirty(false)
-    setSignatureLayers(createEmptySignatureLayers())
+    setDraftInputSession(emptyInputs)
+    setSignatureLayers(emptyLayers)
+    if (draftStorageKey && !isReadOnlyPreviewActive() && !previewUserId()) {
+      saveDraftSession(draftStorageKey, {
+        draft: nextDraft,
+        signatureLayers: emptyLayers,
+        ...emptyInputs,
+      })
+    }
   }
 
   async function handleLogout() {
@@ -634,13 +618,15 @@ export default function App() {
         }
       }
 
+      if (draftStorageKey) {
+        clearDraftSession(draftStorageKey)
+      }
       clearCachedBootstrap()
       setPreviewUserId('')
       notifySessionRevoked()
       setBootstrap(null)
       setDraft(null)
-      setCleanDraftSnapshot('')
-      setRawInputDirty(false)
+      setDraftInputSession(createEmptyDraftInputSession())
       setSignatureLayers(createEmptySignatureLayers())
       setAccessDeniedMessage('')
       setNeedsLogin(true)
@@ -789,17 +775,18 @@ export default function App() {
         <ContentRefreshTransition preserveScroll={false} transitionKey={activeView}>
           {activeView === 'draft' ? (
             <DraftWorkbench
+              key={draftStorageKey ?? 'draft'}
               notices={workspaceTools}
               bootstrap={bootstrap}
               draft={draft}
+              draftInputSession={draftInputSession}
               resolved={resolved}
               signatureLayers={effectiveSignatureLayers}
               onDraftChange={setDraft}
-              onDraftAutoSync={handleDraftAutoSync}
+              onDraftInputSessionChange={setDraftInputSession}
               onBootstrapChange={setBootstrap}
               onRefreshBootstrap={refreshBootstrapCatalog}
               onDraftReset={resetDraftWorkbench}
-              onRawInputDirtyChange={setRawInputDirty}
               onSignatureLayersChange={setSignatureLayers}
               onToast={pushToast}
             />

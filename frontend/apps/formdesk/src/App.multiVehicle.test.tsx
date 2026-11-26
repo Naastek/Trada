@@ -599,6 +599,7 @@ describe('App', () => {
   it('synchronizes shared same-vehicle delivery fields edited from the formal preview before export', async () => {
     const { container } = render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
+    selectChoice(screen.getByLabelText('上游公司'), '星双耀食品供应链有限公司')
     await userEvent.click(screen.getByRole('button', { name: '多车模式' }))
 
     fireEvent.change(screen.getByLabelText('第1车原文识别'), {
@@ -699,6 +700,7 @@ describe('App', () => {
   it('backfills single-draft delivery details into the first multi-vehicle group without replacing its overrides', async () => {
     const { container } = render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
+    selectChoice(screen.getByLabelText('上游公司'), '星双耀食品供应链有限公司')
     selectChoice(screen.getByLabelText('产品'), 'product-butter')
     await userEvent.type(screen.getByLabelText('原文识别'), `客户：塔斯汀
 合同编号：UP-2026-001

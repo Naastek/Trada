@@ -41,6 +41,7 @@ describe('App', () => {
     for (let vehicleIndex = 2; vehicleIndex <= 5; vehicleIndex += 1) {
       await userEvent.click(screen.getByRole('button', { name: '添加车辆' }))
     }
+    selectChoice(screen.getByLabelText('上游公司'), '星双耀食品供应链有限公司')
     selectChoice(screen.getByLabelText('客户'), 'customer-tastient')
     selectChoice(screen.getByLabelText('合同编号'), 'UP-2026-001')
     await userEvent.clear(screen.getByLabelText('提货仓'))
@@ -211,6 +212,7 @@ describe('App', () => {
     await userEvent.click(screen.getByRole('button', { name: '多车模式' }))
     await userEvent.click(screen.getByRole('button', { name: '添加车辆' }))
     await userEvent.click(screen.getByRole('button', { name: '添加车辆' }))
+    selectChoice(screen.getByLabelText('上游公司'), '星双耀食品供应链有限公司')
     selectChoice(screen.getByLabelText('客户'), 'customer-tastient')
     selectChoice(screen.getByLabelText('合同编号'), 'UP-2026-001')
     await userEvent.clear(screen.getByLabelText('提货仓'))
@@ -298,6 +300,7 @@ describe('App', () => {
 
     await userEvent.click(screen.getByRole('button', { name: '多车模式' }))
     await userEvent.click(screen.getByRole('button', { name: '添加车辆' }))
+    selectChoice(screen.getByLabelText('上游公司'), '星双耀食品供应链有限公司')
     selectChoice(screen.getByLabelText('客户'), 'customer-tastient')
     selectChoice(screen.getByLabelText('合同编号'), 'UP-2026-001')
     await userEvent.clear(screen.getByLabelText('提货仓'))
@@ -728,6 +731,7 @@ describe('App', () => {
     await screen.findByRole('heading', { name: '制单台' })
 
     selectChoice(screen.getByLabelText('产品'), 'product-butter')
+    selectChoice(screen.getByLabelText('上游公司'), '星双耀食品供应链有限公司')
     selectChoice(screen.getByLabelText('客户'), 'customer-tastient')
     selectChoice(screen.getByLabelText('合同编号'), 'UP-2026-001')
     await userEvent.type(screen.getByLabelText('原文识别'), `客户：塔斯汀
@@ -765,7 +769,14 @@ describe('App', () => {
 
     firstRender.unmount()
 
-    // Simulating page refresh / re-login starts with an unselected contract number.
+    // Returning in the same tab restores the next-order draft from sessionStorage.
+    const sameTabRender = render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+    expect(screen.getByLabelText('合同编号')).toHaveTextContent('UP-2026-001')
+    sameTabRender.unmount()
+
+    // Simulating a fresh tab / re-login starts with an unselected contract number.
+    window.sessionStorage.clear()
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
     expect(screen.getByLabelText('合同编号')).not.toHaveTextContent('UP-2026-001')

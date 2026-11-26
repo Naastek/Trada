@@ -12,6 +12,7 @@ import { type PreviewEditableField,type PreviewFieldOption,type PreviewFieldValu
 import { isPreferenceVisible,localPreferenceKeys,useMasterDataPreferences } from "../../components/masterDataPreferences"
 import { canAccessFormDeskPermission,formatCustomerName,isSigningPresetVisibleForUser,sortContractsByAddedDateDesc,type DocumentSide } from "../../workspaceModel"
 import { retainFolioSnapshots,selectedFolioSourceKeys,type CapturedFolioSnapshot } from "./draftFolioSnapshots"
+import { type DraftInputSessionState } from "./draftSessionStorage"
 import {
 createEmptyRawInputs,
 syncProductLineInRawInput,
@@ -45,10 +46,12 @@ function filterContracts(
 export function useDraftWorkbenchBase({
   bootstrap: liveBootstrap,
   draft,
+  draftInputSession,
   resolved: liveResolved,
   signatureLayers,
   onDraftChange,
   onDraftAutoSync,
+  onDraftInputSessionChange,
   onBootstrapChange,
   onRawInputDirtyChange,
   onToast,
@@ -56,13 +59,15 @@ export function useDraftWorkbenchBase({
   notices?: ReactNode
   bootstrap: BootstrapPayload
   draft: DraftFormValues
+  draftInputSession?: DraftInputSessionState
   resolved: ResolvedDocumentDraft
   signatureLayers: SignatureLayerState
   onDraftChange: (draft: DraftFormValues) => void
   onDraftAutoSync?: (draft: DraftFormValues) => void
+  onDraftInputSessionChange?: (session: DraftInputSessionState) => void
   onBootstrapChange: (bootstrap: BootstrapPayload) => void
   onDraftReset: () => void
-  onRawInputDirtyChange: (dirty: boolean) => void
+  onRawInputDirtyChange?: (dirty: boolean) => void
   onSignatureLayersChange: (layers: SignatureLayerState) => void
   onToast: (text: string, tone?: ToastTone) => void
 }) {
@@ -87,11 +92,11 @@ export function useDraftWorkbenchBase({
   }, [liveBootstrap, folioSnapshots])
   const resolved = useMemo(() => folioSnapshots.length ? resolveDocument(bootstrap, draft, signatureLayers) : liveResolved,
     [bootstrap, draft, signatureLayers, folioSnapshots.length, liveResolved])
-  const [rawInputs, setRawInputs] = useState<string[]>(createEmptyRawInputs)
-  const [vehicleRawInputs, setVehicleRawInputs] = useState<string[]>(createEmptyRawInputs)
-  const [recognitionMode, setRecognitionMode] = useState<RecognitionMode>('single')
+  const [rawInputs, setRawInputs] = useState<string[]>(() => draftInputSession?.rawInputs ?? createEmptyRawInputs())
+  const [vehicleRawInputs, setVehicleRawInputs] = useState<string[]>(() => draftInputSession?.vehicleRawInputs ?? createEmptyRawInputs())
+  const [recognitionMode, setRecognitionMode] = useState<RecognitionMode>(() => draftInputSession?.recognitionMode ?? 'single')
   const [productSelectionScope, setProductSelectionScope] = useState<ProductSelectionScope>('favorites')
-  const [isMultiLineMode, setIsMultiLineMode] = useState(false)
+  const [isMultiLineMode, setIsMultiLineMode] = useState(() => draftInputSession?.isMultiLineMode ?? false)
   const [expandedLineItems, setExpandedLineItems] = useState<Set<number>>(() => new Set([0]))
   const [unrecognizedItems, setUnrecognizedItems] = useState<string[]>([])
   const [activePreviewField, setActivePreviewField] = useState<string | null>(null)
@@ -287,8 +292,17 @@ export function useDraftWorkbenchBase({
     const hasRawInputWork = rawInputs.some((value) => value.trim().length > 0) ||
       vehicleRawInputs.some((value) => value.trim().length > 0)
 
-    onRawInputDirtyChange(hasRawInputWork)
+    onRawInputDirtyChange?.(hasRawInputWork)
   }, [onRawInputDirtyChange, rawInputs, vehicleRawInputs])
+
+  useEffect(() => {
+    onDraftInputSessionChange?.({
+      rawInputs,
+      vehicleRawInputs,
+      recognitionMode,
+      isMultiLineMode,
+    })
+  }, [isMultiLineMode, onDraftInputSessionChange, rawInputs, recognitionMode, vehicleRawInputs])
 
   useEffect(() => {
     setArrivalOffsetInput(String(arrivalOffsetDays))
