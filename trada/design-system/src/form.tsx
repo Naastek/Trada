@@ -1292,15 +1292,17 @@ export function NumericField({
   ...controlProps
 }: NumericFieldProps) {
   const messageId = useId()
+  const inputId = controlProps.id ?? `${messageId}-input`
   const describedBy = [description ? `${messageId}-description` : '', error ? `${messageId}-error` : ''].filter(Boolean).join(' ') || undefined
   const isRequiredHighlight = Boolean(error) || highlight === true || highlight === 'required'
   return (
-    <FieldFrame label={label} highlight={highlight} description={description} error={error} messageId={messageId}>
+    <FieldFrame label={label} highlight={highlight} description={description} error={error} messageId={messageId} htmlFor={inputId}>
       <NumericControl
         {...controlProps}
         ariaDescribedBy={describedBy}
         ariaInvalid={isRequiredHighlight}
         ariaLabelledBy={`${messageId}-label`}
+        id={inputId}
       />
     </FieldFrame>
   )

@@ -8,7 +8,7 @@ export function fieldStateClassName(highlight: boolean | FieldHighlight, extra?:
     .filter(Boolean).join(' ')
 }
 
-export function FieldFrame({ label, highlight = false, hint, error, description, className, children, messageId }: {
+export function FieldFrame({ label, highlight = false, hint, error, description, className, children, messageId, htmlFor }: {
   label?: ReactNode
   highlight?: boolean | FieldHighlight
   hint?: ReactNode
@@ -17,10 +17,11 @@ export function FieldFrame({ label, highlight = false, hint, error, description,
   className?: string
   children: ReactNode
   messageId?: string
+  htmlFor?: string
 }) {
   const generatedId = useId()
   const id = messageId ?? generatedId
-  return <label className={fieldStateClassName(highlight, className, Boolean(error))}>
+  return <label className={fieldStateClassName(highlight, className, Boolean(error))} htmlFor={htmlFor}>
     {label !== undefined ? <span id={`${id}-label`}>{label}</span> : null}
     {children}
     {description ? <small className="field__description" id={`${id}-description`}>{description}</small> : null}
