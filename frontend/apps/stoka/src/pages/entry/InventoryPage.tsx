@@ -53,7 +53,7 @@ export function InventoryPage({
   return (
     <WorkspaceTabsPage title="库存与在途" label="库存视图" options={tabs} value={activeView} onChange={setRequestedView}>
       {activeView === 'dynamic' ? (
-        <Suspense fallback={<LoadingState message="正在加载库存预测…" />}>
+        <Suspense fallback={<LoadingState variant="page" message="正在加载库存预测…" />}>
           <DynamicInventoryPanel data={data} planModel={planModel} />
         </Suspense>
       ) : (

@@ -14,6 +14,7 @@ import { createToastDispatcher } from '@trada/ui/toast'
 import { WorkspaceTabsPage } from '@trada/ui/workspaceTabs'
 import {
   ApiError,
+  FOLIO_SESSION_EXPIRED_EVENT,
   folioApi,
   type Attachment,
   type Bootstrap,
@@ -220,6 +221,28 @@ function matchesEntityPresetFilter(record: FolioRecord, presetFilter?: FolioEnti
   return usages.includes('往来主体') || roles.includes('客户') || roles.includes('供应商')
 }
 
+let cachedFolioBootstrap: { data: Bootstrap; readonlyPreview: boolean } | null = null
+let catalogCacheListenerBound = false
+
+export function clearFolioCatalogWorkspaceCache() {
+  cachedFolioBootstrap = null
+}
+
+function readCachedFolioBootstrap(readonlyPreview: boolean): Bootstrap | null {
+  if (!cachedFolioBootstrap || cachedFolioBootstrap.readonlyPreview !== readonlyPreview) return null
+  return cachedFolioBootstrap.data
+}
+
+function writeCachedFolioBootstrap(data: Bootstrap | null, readonlyPreview: boolean) {
+  cachedFolioBootstrap = data ? { data, readonlyPreview } : null
+}
+
+function bindFolioCatalogCacheInvalidation() {
+  if (catalogCacheListenerBound || typeof window === 'undefined') return
+  catalogCacheListenerBound = true
+  window.addEventListener(FOLIO_SESSION_EXPIRED_EVENT, clearFolioCatalogWorkspaceCache)
+}
+
 export function FolioCatalogWorkspace({
   catalogKey,
   presetFilter,
@@ -235,10 +258,21 @@ export function FolioCatalogWorkspace({
   const readonlyPreview = isReadOnlyPreviewActive()
   const { confirm, confirmDialog } = useConfirmDialog()
 
-  const [boot, setBoot] = useState<Bootstrap | null>(null)
-  const [loading, setLoading] = useState(true)
+  const [boot, setBootState] = useState<Bootstrap | null>(() => readCachedFolioBootstrap(readonlyPreview))
+  const [loading, setLoading] = useState(() => !readCachedFolioBootstrap(readonlyPreview))
   const [error, setError] = useState('')
   const [accessError, setAccessError] = useState('')
+
+  const setBoot = useCallback(
+    (updater: Bootstrap | null | ((current: Bootstrap | null) => Bootstrap | null)) => {
+      setBootState((current) => {
+        const next = typeof updater === 'function' ? updater(current) : updater
+        writeCachedFolioBootstrap(next, readonlyPreview)
+        return next
+      })
+    },
+    [readonlyPreview],
+  )
 
   const [selected, setSelected] = useState<FolioRecord | null>(null)
   const [draft, setDraft] = useState<Draft>({})
@@ -275,32 +309,42 @@ export function FolioCatalogWorkspace({
     return () => media.removeEventListener('change', update)
   }, [])
 
-  const loadBootstrap = useCallback(async () => {
-    setLoading(true)
-    setError('')
-    setAccessError('')
+  const loadBootstrap = useCallback(async (options?: { background?: boolean }) => {
+    const background = Boolean(options?.background && readCachedFolioBootstrap(readonlyPreview))
+    if (!background) {
+      setLoading(true)
+      setError('')
+      setAccessError('')
+    }
     try {
       const data = await folioApi.bootstrap()
       if (!data?.actor || !Array.isArray(data.catalogs) || !Array.isArray(data.records)) {
-        setBoot(null)
-        setError('Folio 共同资料加载失败，请重试。')
+        if (!background) {
+          setBoot(null)
+          setError('Folio 共同资料加载失败，请重试。')
+        }
         return
       }
+      setAccessError('')
+      setError('')
       setBoot(readonlyPreview ? { ...data, actor: { ...data.actor, canEdit: false } } : data)
     } catch (cause) {
       if (cause instanceof ApiError && (cause.status === 401 || cause.status === 403)) {
+        clearFolioCatalogWorkspaceCache()
+        setBoot(null)
         setAccessError(cause.status === 403 ? '当前账号暂无 Folio 资料中心访问权限，请联系管理员开通。' : '登录状态已失效，请重新登录。')
-      } else {
+      } else if (!background) {
         setError('Folio 共同资料加载失败，请重试。')
       }
     } finally {
-      setLoading(false)
+      if (!background) setLoading(false)
     }
-  }, [readonlyPreview])
+  }, [readonlyPreview, setBoot])
 
   useEffect(() => {
-    void loadBootstrap()
-  }, [loadBootstrap])
+    bindFolioCatalogCacheInvalidation()
+    void loadBootstrap({ background: Boolean(readCachedFolioBootstrap(readonlyPreview)) })
+  }, [loadBootstrap, readonlyPreview])
 
   // Reset transient table filters and selection when switching catalog tab or preset filter
   useEffect(() => {
@@ -805,9 +849,7 @@ export function FolioCatalogWorkspace({
   if (loading && !boot) {
     return (
       <Page title={pageTitle}>
-        <ContentRefreshTransition preserveScroll={false} transitionKey="loading">
-          <LoadingState message="正在加载 Folio 共同资料。" />
-        </ContentRefreshTransition>
+        <LoadingState variant="page" message="正在加载 Folio 共同资料…" />
       </Page>
     )
   }

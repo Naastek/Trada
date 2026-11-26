@@ -359,7 +359,7 @@ export function SubmissionReviewModal({
     {preview && currentItem ? <ScrollArea className="submission-review-scroll-area" viewportClassName="submission-review" ref={reviewRef}>
       <section className="submission-review__connection" aria-label="本次审批连接">
 
-        {loadingConnection ? <small role="status">正在加载所选报销流程…</small> : <div className="submission-review__connection-summary"><span>提交至：{targetLabel || preview.connectionName}</span>{companyLabel ? <span>{companyLabel}：{selectedCompany || '待选择'}</span> : null}<span>申请人：{preview.feishuUserName || '飞书账号名称未配置'}</span>{isRevision ? <span>重新提交原审批{revision?.serialNumber ? `，编号 ${revision.serialNumber}` : ''}</span> : null}</div>}
+        {loadingConnection ? <LoadingState variant="inline" message="正在加载所选报销流程…" /> : <div className="submission-review__connection-summary"><span>提交至：{targetLabel || preview.connectionName}</span>{companyLabel ? <span>{companyLabel}：{selectedCompany || '待选择'}</span> : null}<span>申请人：{preview.feishuUserName || '飞书账号名称未配置'}</span>{isRevision ? <span>重新提交原审批{revision?.serialNumber ? `，编号 ${revision.serialNumber}` : ''}</span> : null}</div>}
         {isRevision ? <div className="submission-review__revision-note" role="status"><small>沿原审批重新提交，审批连接和审批流程保持不变。</small>{revision?.returnReason ? <small>退回意见：{revision.returnReason}</small> : null}</div> : null}
       </section>
       <section aria-label="预览与提交操作" className="submission-review__preview-controls">

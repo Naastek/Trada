@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
 import { clearCachedBootstrap } from './api/client'
+import { clearFolioCatalogWorkspaceCache } from '../../../integrations/folioCatalog'
 import type { BootstrapPayload } from '../shared/types'
 
 const MOCK_FORMDESK_BOOTSTRAP: BootstrapPayload = {
@@ -131,12 +132,14 @@ function createFolioBootstrap(canEdit = true) {
 describe('FormDesk single-sidebar Folio fusion', () => {
   beforeEach(() => {
     clearCachedBootstrap()
+    clearFolioCatalogWorkspaceCache()
     window.history.replaceState(null, '', '/')
   })
 
   afterEach(() => {
     vi.restoreAllMocks()
     clearCachedBootstrap()
+    clearFolioCatalogWorkspaceCache()
   })
 
   function installFetchMock(folioCanEdit = true) {

@@ -23,7 +23,7 @@ export function MasterDataPreferenceControls({ resource: fixedResource, options:
       {resource ? <Button onClick={() => setOpen(true)}>显示偏好</Button> : null}
       <CheckboxField label="显示全部资料" checked={preferences.showAll} onCheckedChange={preferences.setShowAll} />
       <HelpTip label="显示偏好说明" content="显示偏好仅影响自己的资料列表和制单选项。当前单据已选资料会保留显示；勾选资料即可调整显示范围。" />
-      {preferences.loading ? <span role="status">正在加载显示偏好…</span> : null}
+      {preferences.loading ? <LoadingState variant="inline" message="正在加载显示偏好…" /> : null}
       {preferences.error && !open ? <ErrorState message={preferences.error} action={<Button onClick={preferences.reload}>重试</Button>} /> : null}
     </div>
     <Modal className={manageUsers ? 'formdesk-user-preferences-modal' : undefined} open={open} title="显示偏好" onClose={() => { if (!preferences.saving) setOpen(false) }}>

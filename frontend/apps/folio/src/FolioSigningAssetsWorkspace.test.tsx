@@ -3,10 +3,11 @@ import '@testing-library/jest-dom/vitest'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { FolioSigningAssetsWorkspace } from '../../../integrations/folioCatalog'
+import { FolioSigningAssetsWorkspace, clearFolioSigningAssetsCache } from '../../../integrations/folioCatalog'
 
 describe('FolioSigningAssetsWorkspace', () => {
   afterEach(() => {
+    clearFolioSigningAssetsCache()
     vi.restoreAllMocks()
   })
 
@@ -140,5 +141,122 @@ describe('FolioSigningAssetsWorkspace', () => {
     const toolbar = screen.getByRole('toolbar', { name: '签章筛选与切换' })
     expect(toolbar.querySelector('.field')).toBeNull()
     expect(toolbar.querySelector('.trada-search-field')).not.toBeNull()
+  })
+
+  it('reuses cached signing assets immediately on remount while revalidating in the background', async () => {
+    const deferred: { resolve: ((response: Response) => void) | null } = { resolve: null }
+    let listCalls = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+      if (url.includes('/signing-assets')) {
+        listCalls += 1
+        if (listCalls === 1) {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                assets: [
+                  {
+                    id: 'ver-stamp-1',
+                    assetId: 'asset-stamp-1',
+                    kind: 'stamp',
+                    name: '缓存印章A',
+                    folderId: '',
+                    entityId: '',
+                    ownerAuthUserId: '',
+                    imageHash: 'hash1',
+                    imageSizeBytes: 120,
+                    widthPx: 100,
+                    heightPx: 100,
+                    defaultRotation: 0,
+                    documentSides: ['pickup'],
+                    defaultLayers: null,
+                    isDefault: false,
+                    enabled: true,
+                    canRestoreCrop: false,
+                    sourceApp: 'folio',
+                    createdAt: '2026-01-01T00:00:00.000Z',
+                    updatedAt: '2026-01-01T00:00:00.000Z',
+                  },
+                ],
+                folders: [],
+                owners: [],
+                actor: {
+                  authUserId: 'auth-admin',
+                  displayName: '管理员',
+                  isPlatformAdmin: true,
+                  canEditStamps: true,
+                },
+              }),
+              { status: 200, headers: { 'content-type': 'application/json' } },
+            ),
+          )
+        }
+        return new Promise<Response>((resolve) => {
+          deferred.resolve = resolve
+        })
+      }
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            actor: { authUserId: 'auth-admin', displayName: '管理员', isPlatformAdmin: true, canEdit: true },
+            catalogs: [],
+            records: [],
+            sync: { configured: false, running: false, lastRun: null, counts: {}, conflicts: [] },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        ),
+      )
+    })
+
+    const first = render(<FolioSigningAssetsWorkspace title="印章与签名" sourceApp="folio" />)
+    expect(await screen.findByText('缓存印章A')).toBeInTheDocument()
+    first.unmount()
+
+    render(<FolioSigningAssetsWorkspace title="印章与签名" sourceApp="folio" />)
+    // Immediately shows cached content without loading flash even while background refresh is pending
+    expect(screen.getByText('缓存印章A')).toBeInTheDocument()
+    expect(screen.queryByText('正在加载 Folio 签章库…')).not.toBeInTheDocument()
+    expect(listCalls).toBe(2)
+
+    deferred.resolve?.(
+      new Response(
+        JSON.stringify({
+          assets: [
+            {
+              id: 'ver-stamp-2',
+              assetId: 'asset-stamp-2',
+              kind: 'stamp',
+              name: '后台刷新印章B',
+              folderId: '',
+              entityId: '',
+              ownerAuthUserId: '',
+              imageHash: 'hash2',
+              imageSizeBytes: 120,
+              widthPx: 100,
+              heightPx: 100,
+              defaultRotation: 0,
+              documentSides: ['pickup'],
+              defaultLayers: null,
+              isDefault: false,
+              enabled: true,
+              canRestoreCrop: false,
+              sourceApp: 'folio',
+              createdAt: '2026-01-01T00:00:00.000Z',
+              updatedAt: '2026-01-01T00:00:00.000Z',
+            },
+          ],
+          folders: [],
+          owners: [],
+          actor: {
+            authUserId: 'auth-admin',
+            displayName: '管理员',
+            isPlatformAdmin: true,
+            canEditStamps: true,
+          },
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      ),
+    )
+    expect(await screen.findByText('后台刷新印章B')).toBeInTheDocument()
   })
 })

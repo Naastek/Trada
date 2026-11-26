@@ -48,6 +48,18 @@
   margin-block: 0;
 }
 
+.trada-fullscreen-state .loading-state {
+  width: auto;
+  min-height: 0;
+  padding: 0;
+  opacity: 1;
+  animation: none;
+}
+
+.trada-fullscreen-state .loading-state__spinner {
+  display: none;
+}
+
 .page-loading-fallback {
   min-height: min(420px, calc(100vh - 80px));
   align-content: center;

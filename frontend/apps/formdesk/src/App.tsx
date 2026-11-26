@@ -805,7 +805,7 @@ export default function App() {
             />
           ) : null}
           {activeFolioCatalog ? (
-            <Suspense fallback={<LoadingState message="正在加载共同资料…" />}>
+            <Suspense fallback={<LoadingState variant="page" message="正在加载共同资料…" />}>
               <FolioCatalogWorkspace
                 catalogKey={activeFolioCatalog.catalogKey}
                 presetFilter={activeFolioCatalog.presetFilter}
@@ -818,7 +818,7 @@ export default function App() {
             </Suspense>
           ) : null}
           {activeView === 'signingPresets' ? (
-            <Suspense fallback={<LoadingState message="正在加载签章管理…" />}>
+            <Suspense fallback={<LoadingState variant="page" message="正在加载签章管理…" />}>
               <FolioSigningAssetsWorkspace
                 title="印章与签名"
                 sourceApp="formdesk"
@@ -829,7 +829,7 @@ export default function App() {
             </Suspense>
           ) : null}
           {activeView === 'preferences' ? (
-            <Suspense fallback={<LoadingState message="正在加载权限与偏好…" />}>
+            <Suspense fallback={<LoadingState variant="page" message="正在加载权限与偏好…" />}>
               <PreferencesHubWorkspace
                 bootstrap={bootstrap}
                 initialTab={preferencesTab}

@@ -266,6 +266,79 @@
   }
 }
 
+.loading-state {
+  width: 100%;
+  min-height: 96px;
+  margin: 0;
+  padding: 20px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: var(--color-text-muted);
+  font-size: 13px;
+  line-height: 1.45;
+  text-align: center;
+  opacity: 0;
+  animation: trada-loading-reveal 180ms var(--trada-motion-ease-standard, ease-out) var(--trada-loading-delay, 200ms) both;
+}
+
+.loading-state--immediate {
+  opacity: 1;
+  animation: none;
+}
+
+.loading-state--page {
+  min-height: min(320px, calc(100vh - 160px));
+  padding: 32px 16px;
+}
+
+.loading-state--inline {
+  display: inline-flex;
+  width: auto;
+  min-height: 24px;
+  padding: 2px 0;
+  gap: 6px;
+  font-size: 12px;
+  text-align: left;
+}
+
+td > .loading-state {
+  min-height: 48px;
+  padding: 12px 16px;
+}
+
+.loading-state__spinner {
+  flex: 0 0 auto;
+  color: var(--color-text-muted);
+}
+
+.loading-state__message {
+  min-width: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .loading-state__spinner {
+    animation: trada-spin 900ms linear infinite;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .loading-state__spinner {
+    animation: none !important;
+  }
+}
+
+@keyframes trada-loading-reveal {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
 .trada-field-provenance {
   display: inline-flex;
   align-items: center;

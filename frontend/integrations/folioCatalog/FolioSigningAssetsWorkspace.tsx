@@ -16,7 +16,7 @@ import {
   type DataTableColumnSpec,
 } from '@trada/ui/table'
 import { createToastDispatcher } from '@trada/ui/toast'
-import { folioApi, type FolioRecord } from './api'
+import { ApiError, FOLIO_SESSION_EXPIRED_EVENT, folioApi, type FolioRecord } from './api'
 import {
   effectiveStampType,
   folioSigningAssetsApi,
@@ -112,6 +112,22 @@ interface SignatureOverviewRow {
   asset: FolioSigningAsset | null
 }
 
+let cachedSigningAssets: {
+  payload: FolioSigningAssetsPayload
+  ownEntities: Array<{ id: string; label: string }>
+} | null = null
+let signingCacheListenerBound = false
+
+export function clearFolioSigningAssetsCache() {
+  cachedSigningAssets = null
+}
+
+function bindSigningCacheInvalidation() {
+  if (signingCacheListenerBound || typeof window === 'undefined') return
+  signingCacheListenerBound = true
+  window.addEventListener(FOLIO_SESSION_EXPIRED_EVENT, clearFolioSigningAssetsCache)
+}
+
 export function FolioSigningAssetsWorkspace({
   title = '印章与签名',
   defaultTab = 'stamp',
@@ -132,9 +148,11 @@ export function FolioSigningAssetsWorkspace({
   )
 
   const { confirm, confirmDialog } = useConfirmDialog()
-  const [payload, setPayload] = useState<FolioSigningAssetsPayload | null>(null)
-  const [ownEntities, setOwnEntities] = useState<Array<{ id: string; label: string }>>([])
-  const [loading, setLoading] = useState(true)
+  const [payload, setPayload] = useState<FolioSigningAssetsPayload | null>(() => cachedSigningAssets?.payload ?? null)
+  const [ownEntities, setOwnEntities] = useState<Array<{ id: string; label: string }>>(
+    () => cachedSigningAssets?.ownEntities ?? [],
+  )
+  const [loading, setLoading] = useState(() => !cachedSigningAssets)
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
 
@@ -163,32 +181,45 @@ export function FolioSigningAssetsWorkspace({
   const [draftFile, setDraftFile] = useState<File | null>(null)
   const [modalError, setModalError] = useState('')
 
-  const load = useCallback(async () => {
-    setLoading(true)
-    setError('')
+  const load = useCallback(async (options?: { background?: boolean }) => {
+    const background = Boolean(options?.background && cachedSigningAssets)
+    if (!background) {
+      setLoading(true)
+      setError('')
+    }
     try {
       const [signingData, folioBoot] = await Promise.all([
         folioSigningAssetsApi.list(),
         folioApi.bootstrap().catch(() => null),
       ])
-      setPayload(signingData)
-      if (folioBoot) {
-        setOwnEntities(
-          folioBoot.records
+      const nextOwnEntities = folioBoot
+        ? folioBoot.records
             .filter(isOwnEntity)
             .map((record) => ({ id: record.id, label: entityDisplayName(record) }))
-            .sort((a, b) => a.label.localeCompare(b.label, 'zh-Hans-CN')),
-        )
+            .sort((a, b) => a.label.localeCompare(b.label, 'zh-Hans-CN'))
+        : cachedSigningAssets?.ownEntities ?? []
+      cachedSigningAssets = { payload: signingData, ownEntities: nextOwnEntities }
+      setError('')
+      setPayload(signingData)
+      if (folioBoot || nextOwnEntities.length > 0) {
+        setOwnEntities(nextOwnEntities)
       }
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '签章库加载失败，请稍后重试。')
+      if (cause instanceof ApiError && (cause.status === 401 || cause.status === 403)) {
+        clearFolioSigningAssetsCache()
+        setPayload(null)
+        setError(cause.message)
+      } else if (!background) {
+        setError(cause instanceof Error ? cause.message : '签章库加载失败，请稍后重试。')
+      }
     } finally {
-      setLoading(false)
+      if (!background) setLoading(false)
     }
   }, [])
 
   useEffect(() => {
-    void load()
+    bindSigningCacheInvalidation()
+    void load({ background: Boolean(cachedSigningAssets) })
   }, [load])
 
   const assets = useMemo(() => payload?.assets ?? [], [payload?.assets])
@@ -551,7 +582,7 @@ export function FolioSigningAssetsWorkspace({
   if (loading && !payload) {
     return (
       <Page title={title} action={headerActions}>
-        <LoadingState message="正在加载 Folio 签章库…" />
+        <LoadingState variant="page" message="正在加载 Folio 签章库…" />
       </Page>
     )
   }
