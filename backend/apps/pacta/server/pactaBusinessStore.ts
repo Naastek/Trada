@@ -277,26 +277,64 @@ async function tableExists(pool: Pool, tableName: string): Promise<boolean> {
     .catch(() => false)
 }
 
+async function upsertFolioSourceBinding(
+  client: Queryable,
+  sourceTable: 'customer_groups' | 'parties',
+  sourceId: string,
+  folioRecordId: string,
+): Promise<void> {
+  const existing = (
+    await client.query<{ id: string }>(
+      `SELECT id FROM folio_source_bindings
+       WHERE source_table = $1 AND (folio_record_id = $2 OR source_id = $3)
+       LIMIT 1`,
+      [sourceTable, folioRecordId, sourceId],
+    )
+  ).rows[0]
+  if (existing) return
+  await client.query(
+    `INSERT INTO folio_source_bindings
+       (id, source_table, source_id, folio_record_id, field_bindings, record_versions, status)
+     VALUES ($1, $2, $3, $4, '{}'::jsonb, '{}'::jsonb, 'active')
+     ON CONFLICT DO NOTHING`,
+    [randomUUID(), sourceTable, sourceId, folioRecordId],
+  )
+}
+
+function toFolioCustomerGroupId(
+  groupId: string | null | undefined,
+  richerToFolioMap: Map<string, string>,
+): string | null {
+  const raw = groupId?.trim()
+  if (!raw) return null
+  return richerToFolioMap.get(raw) ?? raw
+}
+
 async function resolveRicherCustomerGroupId(
   client: Queryable,
   groupId: string | null | undefined,
+  hasBindingsTable: boolean,
 ): Promise<string | null> {
   const raw = groupId?.trim()
   if (!raw) return null
   const existing = (await client.query<{ id: string }>('SELECT id FROM customer_groups WHERE id = $1', [raw])).rows[0]
   if (existing) return existing.id
 
-  const mapped = (
-    await client
-      .query<{ local_id: string }>(
-        `SELECT local_id FROM folio.id_map WHERE app = 'richer' AND kind = 'groups' AND folio_id = $1`,
+  if (hasBindingsTable) {
+    const mapped = (
+      await client.query<{ source_id: string }>(
+        `SELECT source_id FROM folio_source_bindings
+         WHERE source_table = 'customer_groups' AND folio_record_id = $1
+         LIMIT 1`,
         [raw],
       )
-      .catch(() => ({ rows: [] }))
-  ).rows[0]
-  if (mapped) {
-    const check = (await client.query<{ id: string }>('SELECT id FROM customer_groups WHERE id = $1', [mapped.local_id])).rows[0]
-    if (check) return check.id
+    ).rows[0]
+    if (mapped) {
+      const check = (
+        await client.query<{ id: string }>('SELECT id FROM customer_groups WHERE id = $1', [mapped.source_id])
+      ).rows[0]
+      if (check) return check.id
+    }
   }
 
   const folioRec = (
@@ -309,24 +347,23 @@ async function resolveRicherCustomerGroupId(
 
   const name = folioGroupName(folioRec.fields ?? {}) || folioRec.code || folioRec.id
   const byName = (await client.query<{ id: string }>('SELECT id FROM customer_groups WHERE name = $1', [name])).rows[0]
-  if (byName) return byName.id
-
-  await client.query(
-    `INSERT INTO customer_groups (id, name, status) VALUES ($1, $2, 'active') ON CONFLICT (id) DO NOTHING`,
-    [folioRec.id, name],
-  )
-  await client
-    .query(
-      `INSERT INTO folio.id_map (app, kind, folio_id, local_id) VALUES ('richer', 'groups', $1, $2) ON CONFLICT DO NOTHING`,
-      [folioRec.id, folioRec.id],
+  const localId = byName?.id ?? folioRec.id
+  if (!byName) {
+    await client.query(
+      `INSERT INTO customer_groups (id, name, status) VALUES ($1, $2, 'active') ON CONFLICT (id) DO NOTHING`,
+      [localId, name],
     )
-    .catch(() => undefined)
-  return folioRec.id
+  }
+  if (hasBindingsTable) {
+    await upsertFolioSourceBinding(client, 'customer_groups', localId, folioRec.id)
+  }
+  return localId
 }
 
 async function resolveRicherCarrierPartyId(
   client: Queryable,
   partyOrEntityId: string,
+  hasBindingsTable: boolean,
 ): Promise<{ partyId: string; name: string }> {
   const raw = partyOrEntityId.trim()
   if (!raw) throw new HttpError(400, '请选择承运商')
@@ -340,22 +377,26 @@ async function resolveRicherCarrierPartyId(
     return { partyId: existing.id, name: existing.name }
   }
 
-  const mapped = (
-    await client
-      .query<{ local_id: string }>(
-        `SELECT local_id FROM folio.id_map WHERE app = 'richer' AND kind = 'entities' AND folio_id = $1`,
+  if (hasBindingsTable) {
+    const mapped = (
+      await client.query<{ source_id: string }>(
+        `SELECT source_id FROM folio_source_bindings
+         WHERE source_table = 'parties' AND folio_record_id = $1
+         LIMIT 1`,
         [raw],
       )
-      .catch(() => ({ rows: [] }))
-  ).rows[0]
-  if (mapped) {
-    const check = (await client.query<{ id: string; name: string }>('SELECT id, name FROM parties WHERE id = $1', [mapped.local_id])).rows[0]
-    if (check) {
-      await client.query(
-        `INSERT INTO party_roles (id, party_id, role) VALUES ($1, $2, 'carrier') ON CONFLICT (party_id, role) DO NOTHING`,
-        [randomUUID(), check.id],
-      )
-      return { partyId: check.id, name: check.name }
+    ).rows[0]
+    if (mapped) {
+      const check = (
+        await client.query<{ id: string; name: string }>('SELECT id, name FROM parties WHERE id = $1', [mapped.source_id])
+      ).rows[0]
+      if (check) {
+        await client.query(
+          `INSERT INTO party_roles (id, party_id, role) VALUES ($1, $2, 'carrier') ON CONFLICT (party_id, role) DO NOTHING`,
+          [randomUUID(), check.id],
+        )
+        return { partyId: check.id, name: check.name }
+      }
     }
   }
 
@@ -380,12 +421,9 @@ async function resolveRicherCarrierPartyId(
     `INSERT INTO party_roles (id, party_id, role) VALUES ($1, $2, 'carrier') ON CONFLICT (party_id, role) DO NOTHING`,
     [randomUUID(), partyId],
   )
-  await client
-    .query(
-      `INSERT INTO folio.id_map (app, kind, folio_id, local_id) VALUES ('richer', 'entities', $1, $2) ON CONFLICT DO NOTHING`,
-      [folioRec.id, partyId],
-    )
-    .catch(() => undefined)
+  if (hasBindingsTable) {
+    await upsertFolioSourceBinding(client, 'parties', partyId, folioRec.id)
+  }
   return { partyId, name }
 }
 
@@ -497,6 +535,30 @@ export class PactaBusinessStore {
     return tableExists(this.pool, 'trade_deals')
   }
 
+  private async loadCustomerGroupFolioIdMap(): Promise<Map<string, string>> {
+    const map = new Map<string, string>()
+    if (!(await tableExists(this.pool, 'folio_source_bindings'))) return map
+    const res = await this.pool.query<{ source_id: string; folio_record_id: string }>(
+      `SELECT source_id, folio_record_id FROM folio_source_bindings WHERE source_table = 'customer_groups'`,
+    )
+    for (const row of res.rows) {
+      map.set(row.source_id, row.folio_record_id)
+    }
+    return map
+  }
+
+  private async loadPartySourceIdByFolioIdMap(): Promise<Map<string, string>> {
+    const map = new Map<string, string>()
+    if (!(await tableExists(this.pool, 'folio_source_bindings'))) return map
+    const res = await this.pool.query<{ source_id: string; folio_record_id: string }>(
+      `SELECT source_id, folio_record_id FROM folio_source_bindings WHERE source_table = 'parties'`,
+    )
+    for (const row of res.rows) {
+      map.set(row.folio_record_id, row.source_id)
+    }
+    return map
+  }
+
   // ---------------------------------------------------------------------------
   // 1. Contract Grouping (合同归组) — STRICTLY ZERO margin / cash fields!
   // ---------------------------------------------------------------------------
@@ -513,6 +575,7 @@ export class PactaBusinessStore {
       ownersRes,
       fulfillmentSummaries,
       catalog,
+      richerToFolioGroupMap,
     ] = await Promise.all([
       this.pool.query<
         QueryResultRow & {
@@ -593,6 +656,7 @@ export class PactaBusinessStore {
         .catch(() => ({ rows: [] })),
       listContractFulfillmentSummaries(this.pool, { status: 'active' }).catch(() => []),
       this.store.loadCatalog(actor),
+      this.loadCustomerGroupFolioIdMap(),
     ])
 
     const ownerMap = new Map<string, string>()
@@ -696,7 +760,8 @@ export class PactaBusinessStore {
     const deals: PactaDealSummary[] = []
 
     for (const row of dealsRes.rows) {
-      if (!this.store.canActorAccessCustomerGroup(actor, row.customer_group_id)) continue
+      const folioGroupId = toFolioCustomerGroupId(row.customer_group_id, richerToFolioGroupMap)
+      if (!this.store.canActorAccessCustomerGroup(actor, folioGroupId)) continue
       if (row.trade_type?.trim()) tradeTypeSet.add(row.trade_type.trim())
       const dealContracts = contractsByDeal.get(row.id) ?? []
       const otherCostCount = otherCostCountByDeal.get(row.id) ?? 0
@@ -708,9 +773,9 @@ export class PactaBusinessStore {
         code: row.code,
         name: row.name?.trim() || row.code,
         tradeType: row.trade_type?.trim() || null,
-        customerGroupId: row.customer_group_id,
+        customerGroupId: folioGroupId,
         customerGroupName:
-          row.customer_group_name ?? (row.customer_group_id ? (groupNameById.get(row.customer_group_id) ?? null) : null),
+          row.customer_group_name ?? (folioGroupId ? (groupNameById.get(folioGroupId) ?? null) : null),
         ownerAuthUserId: row.owner_auth_user_id,
         ownerDisplayName: ownerMap.get(row.owner_auth_user_id) ?? row.owner_auth_user_id,
         status: row.status,
@@ -749,7 +814,12 @@ export class PactaBusinessStore {
     const name = typeof input.name === 'string' ? input.name.trim() : ''
     if (!name || name.length > 160) throw new HttpError(400, '请填写有效的归组名称（1~160字）')
     const tradeType = typeof input.tradeType === 'string' && input.tradeType.trim() ? input.tradeType.trim().slice(0, 40) : null
-    if (input.customerGroupId && !this.store.canActorAccessCustomerGroup(actor, input.customerGroupId)) {
+    const [hasBindingsTable, richerToFolioGroupMap] = await Promise.all([
+      tableExists(this.pool, 'folio_source_bindings'),
+      this.loadCustomerGroupFolioIdMap(),
+    ])
+    const normalizedInputGroupId = toFolioCustomerGroupId(input.customerGroupId, richerToFolioGroupMap)
+    if (normalizedInputGroupId && !this.store.canActorAccessCustomerGroup(actor, normalizedInputGroupId)) {
       throw new HttpError(403, '无权为该客户集团创建合同归组')
     }
     const ownerAuthUserId =
@@ -759,7 +829,7 @@ export class PactaBusinessStore {
 
     const dealId = randomUUID()
     await this.store.withTransaction(async (client) => {
-      const resolvedGroupId = await resolveRicherCustomerGroupId(client, input.customerGroupId)
+      const resolvedGroupId = await resolveRicherCustomerGroupId(client, input.customerGroupId, hasBindingsTable)
       const groupName = resolvedGroupId
         ? ((await client.query<{ name: string }>('SELECT name FROM customer_groups WHERE id = $1', [resolvedGroupId])).rows[0]?.name ?? name)
         : name
@@ -800,6 +870,10 @@ export class PactaBusinessStore {
     if (!(await this.ensureSharedTablesPresent())) {
       throw new HttpError(503, '合同归组核心数据表尚未初始化')
     }
+    const [hasBindingsTable, richerToFolioGroupMap] = await Promise.all([
+      tableExists(this.pool, 'folio_source_bindings'),
+      this.loadCustomerGroupFolioIdMap(),
+    ])
     await this.store.withTransaction(async (client) => {
       const existing = (
         await client.query<{ id: string; status: string; customer_group_id: string | null }>(
@@ -808,7 +882,7 @@ export class PactaBusinessStore {
         )
       ).rows[0]
       if (!existing) throw new HttpError(404, '合同归组不存在')
-      if (!this.store.canActorAccessCustomerGroup(actor, existing.customer_group_id)) {
+      if (!this.store.canActorAccessCustomerGroup(actor, toFolioCustomerGroupId(existing.customer_group_id, richerToFolioGroupMap))) {
         throw new HttpError(403, '无权编辑该客户集团的合同归组')
       }
       if (existing.status !== 'active') throw new HttpError(409, '已归档的合同归组不可编辑')
@@ -826,10 +900,11 @@ export class PactaBusinessStore {
         sets.push(`trade_type = $${params.length}`)
       }
       if (input.customerGroupId !== undefined) {
-        if (input.customerGroupId && !this.store.canActorAccessCustomerGroup(actor, input.customerGroupId)) {
+        const normalizedTargetGroupId = toFolioCustomerGroupId(input.customerGroupId, richerToFolioGroupMap)
+        if (normalizedTargetGroupId && !this.store.canActorAccessCustomerGroup(actor, normalizedTargetGroupId)) {
           throw new HttpError(403, '无权切换至该客户集团')
         }
-        const resolved = await resolveRicherCustomerGroupId(client, input.customerGroupId)
+        const resolved = await resolveRicherCustomerGroupId(client, input.customerGroupId, hasBindingsTable)
         params.push(resolved)
         sets.push(`customer_group_id = $${params.length}`)
       }
@@ -850,6 +925,7 @@ export class PactaBusinessStore {
     if (!(await this.ensureSharedTablesPresent())) {
       throw new HttpError(503, '合同归组核心数据表尚未初始化')
     }
+    const richerToFolioGroupMap = await this.loadCustomerGroupFolioIdMap()
     await this.store.withTransaction(async (client) => {
       const existing = (
         await client.query<{ id: string; status: string; customer_group_id: string | null }>(
@@ -858,7 +934,7 @@ export class PactaBusinessStore {
         )
       ).rows[0]
       if (!existing) throw new HttpError(404, '合同归组不存在')
-      if (!this.store.canActorAccessCustomerGroup(actor, existing.customer_group_id)) {
+      if (!this.store.canActorAccessCustomerGroup(actor, toFolioCustomerGroupId(existing.customer_group_id, richerToFolioGroupMap))) {
         throw new HttpError(403, '无权归档该合同归组')
       }
       if (existing.status === 'closed') return
@@ -875,6 +951,12 @@ export class PactaBusinessStore {
     if (!(await this.ensureSharedTablesPresent())) {
       throw new HttpError(503, '合同归组核心数据表尚未初始化')
     }
+    const [richerToFolioGroupMap, hasOtherCosts, hasExecutions, hasSettlementPeriods] = await Promise.all([
+      this.loadCustomerGroupFolioIdMap(),
+      tableExists(this.pool, 'other_cost_items'),
+      tableExists(this.pool, 'executions'),
+      tableExists(this.pool, 'settlement_periods'),
+    ])
     await this.store.withTransaction(async (client) => {
       const existing = (
         await client.query<{ id: string; status: string; customer_group_id: string | null }>(
@@ -883,17 +965,18 @@ export class PactaBusinessStore {
         )
       ).rows[0]
       if (!existing) throw new HttpError(404, '合同归组不存在')
-      if (!this.store.canActorAccessCustomerGroup(actor, existing.customer_group_id)) {
+      if (!this.store.canActorAccessCustomerGroup(actor, toFolioCustomerGroupId(existing.customer_group_id, richerToFolioGroupMap))) {
         throw new HttpError(403, '无权删除该合同归组')
       }
       if (existing.status !== 'active') throw new HttpError(409, '已归档的合同归组不可删除')
 
-      const refs = await Promise.all([
+      const refChecks: Array<Promise<{ rowCount: number | null }>> = [
         client.query('SELECT 1 FROM legal_contracts WHERE deal_id = $1 LIMIT 1', [dealId]),
-        client.query('SELECT 1 FROM other_cost_items WHERE deal_id = $1 LIMIT 1', [dealId]).catch(() => ({ rowCount: 0 })),
-        client.query('SELECT 1 FROM executions WHERE deal_id = $1 LIMIT 1', [dealId]).catch(() => ({ rowCount: 0 })),
-        client.query('SELECT 1 FROM settlement_periods WHERE deal_id = $1 LIMIT 1', [dealId]).catch(() => ({ rowCount: 0 })),
-      ])
+      ]
+      if (hasOtherCosts) refChecks.push(client.query('SELECT 1 FROM other_cost_items WHERE deal_id = $1 LIMIT 1', [dealId]))
+      if (hasExecutions) refChecks.push(client.query('SELECT 1 FROM executions WHERE deal_id = $1 LIMIT 1', [dealId]))
+      if (hasSettlementPeriods) refChecks.push(client.query('SELECT 1 FROM settlement_periods WHERE deal_id = $1 LIMIT 1', [dealId]))
+      const refs = await Promise.all(refChecks)
       if (refs.some((r) => (r.rowCount ?? 0) > 0)) {
         throw new HttpError(409, '该归组下仍有关联合同、费用或履约记录，请先移出合同或改用「归档」')
       }
@@ -912,6 +995,8 @@ export class PactaBusinessStore {
     if (!contractId) throw new HttpError(400, '缺少合同 ID')
     const targetDealId = input.dealId?.trim() || null
 
+    const richerToFolioGroupMap = targetDealId ? await this.loadCustomerGroupFolioIdMap() : new Map<string, string>()
+
     return this.store.withTransaction(async (client) => {
       if (targetDealId) {
         const deal = (
@@ -921,7 +1006,7 @@ export class PactaBusinessStore {
           )
         ).rows[0]
         if (!deal) throw new HttpError(404, '目标合同归组不存在')
-        if (!this.store.canActorAccessCustomerGroup(actor, deal.customer_group_id)) {
+        if (!this.store.canActorAccessCustomerGroup(actor, toFolioCustomerGroupId(deal.customer_group_id, richerToFolioGroupMap))) {
           throw new HttpError(403, '无权操作该客户集团的合同归组')
         }
         if (deal.status !== 'active') throw new HttpError(409, '已归档的合同归组不能移入合同')
@@ -1075,6 +1160,7 @@ export class PactaBusinessStore {
 
     // Build carrier list from Richer parties with carrier role + Folio entities with 物流/承运商 role
     const carrierMap = new Map<string, string>()
+    const partySourceIdByFolioId = await this.loadPartySourceIdByFolioIdMap()
     if (await tableExists(this.pool, 'parties')) {
       const partyCarriers = await this.pool
         .query<{ id: string; name: string }>(
@@ -1090,7 +1176,8 @@ export class PactaBusinessStore {
       const isCarrier =
         entity.roles.some((r) => /物流|承运|运输|carrier/i.test(r)) ||
         entity.usage.some((u) => /物流|承运/i.test(u))
-      if (isCarrier && !carrierMap.has(entity.id)) {
+      const boundPartyId = partySourceIdByFolioId.get(entity.id)
+      if (isCarrier && !carrierMap.has(entity.id) && !(boundPartyId && carrierMap.has(boundPartyId))) {
         carrierMap.set(entity.id, entity.name)
       }
     }
@@ -1188,9 +1275,10 @@ export class PactaBusinessStore {
       ? (input.externalTonnageNote?.trim() || vg.external_tonnage_note || null)
       : null
 
+    const hasBindingsTable = await tableExists(this.pool, 'folio_source_bindings')
     let savedId = ''
     await this.store.withTransaction(async (client) => {
-      const { partyId } = await resolveRicherCarrierPartyId(client, input.carrierPartyId)
+      const { partyId } = await resolveRicherCarrierPartyId(client, input.carrierPartyId, hasBindingsTable)
 
       if (input.includeExternalSharedTonnage !== undefined) {
         await client.query(
@@ -1320,7 +1408,7 @@ export class PactaBusinessStore {
       return { items: [], deals: [], contracts: [] }
     }
 
-    const [itemsRes, entriesRes, dealsWorkspace] = await Promise.all([
+    const [itemsRes, entriesRes, dealsWorkspace, richerToFolioGroupMap] = await Promise.all([
       this.pool.query<
         QueryResultRow & {
           id: string
@@ -1360,6 +1448,7 @@ export class PactaBusinessStore {
         }
       >('SELECT cost_item_id, entry_type, amount FROM other_cost_entries ORDER BY created_at ASC'),
       this.listDealsWorkspace(actor),
+      this.loadCustomerGroupFolioIdMap(),
     ])
 
     const entriesByItem = new Map<string, Array<{ entry_type: 'estimate' | 'actual' | 'offset'; amount: string }>>()
@@ -1371,7 +1460,7 @@ export class PactaBusinessStore {
 
     const items: PactaOtherCostItemView[] = []
     for (const row of itemsRes.rows) {
-      if (!this.store.canActorAccessCustomerGroup(actor, row.deal_customer_group_id)) continue
+      if (!this.store.canActorAccessCustomerGroup(actor, toFolioCustomerGroupId(row.deal_customer_group_id, richerToFolioGroupMap))) continue
       const entries = entriesByItem.get(row.id) ?? []
       const est = entries.filter((e) => e.entry_type === 'estimate').reduce((s, e) => s + toNum(e.amount), 0)
       const act = entries.filter((e) => e.entry_type === 'actual').reduce((s, e) => s + toNum(e.amount), 0)
@@ -1593,7 +1682,7 @@ export class PactaBusinessStore {
     amountItems: PactaContractAmountItemView[]
     contracts: Array<{ id: string; contractNumber: string; title: string; direction: string }>
   }> {
-    const [varianceLinesRes, dealsWorkspace, catalog] = await Promise.all([
+    const [varianceLinesRes, dealsWorkspace, catalog, richerToFolioGroupMap] = await Promise.all([
       this.pool.query<
         QueryResultRow & {
           line_id: string
@@ -1626,6 +1715,7 @@ export class PactaBusinessStore {
       ),
       this.listDealsWorkspace(actor),
       this.store.loadCatalog(actor),
+      this.loadCustomerGroupFolioIdMap(),
     ])
 
     const productNameById = new Map(catalog.products.map((p) => [p.id, p.officialName]))
@@ -1739,7 +1829,7 @@ export class PactaBusinessStore {
          ORDER BY cai.occurred_on DESC, cai.created_at DESC`,
       )
       for (const row of amtRes.rows) {
-        if (!this.store.canActorAccessCustomerGroup(actor, row.deal_customer_group_id)) continue
+        if (!this.store.canActorAccessCustomerGroup(actor, toFolioCustomerGroupId(row.deal_customer_group_id, richerToFolioGroupMap))) continue
         amountItems.push({
           id: row.id,
           contractId: row.contract_id,

@@ -791,4 +791,191 @@ describe('Pacta API end-to-end contract fulfillment lifecycle', () => {
       .expect(200)
     expect(statusRes.body.item.status).toBe('confirmed')
   })
+
+  it('maps Folio customer groups and carrier entities via public.folio_source_bindings without aborting transactions and echoes Folio group IDs for permissions and dropdowns', async () => {
+    const { pool, store, saleOld } = await createTestFixture()
+
+    // Create shared Core PG tables including public.folio_source_bindings with mismatched Folio vs Richer IDs
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS customer_groups (id text PRIMARY KEY, name text NOT NULL, status text NOT NULL DEFAULT 'active', created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now());
+      CREATE TABLE IF NOT EXISTS parties (id text PRIMARY KEY, name text NOT NULL, status text NOT NULL DEFAULT 'active', customer_group_id text, created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now());
+      CREATE TABLE IF NOT EXISTS party_roles (id text PRIMARY KEY, party_id text NOT NULL, role text NOT NULL, UNIQUE (party_id, role));
+      CREATE TABLE IF NOT EXISTS own_entities (id text PRIMARY KEY, name text NOT NULL, status text NOT NULL DEFAULT 'active');
+      CREATE TABLE IF NOT EXISTS folio_source_bindings (
+        id text PRIMARY KEY,
+        source_table text NOT NULL,
+        source_id text NOT NULL,
+        folio_record_id text NOT NULL,
+        field_bindings jsonb NOT NULL DEFAULT '{}'::jsonb,
+        record_versions jsonb NOT NULL DEFAULT '{}'::jsonb,
+        status text NOT NULL DEFAULT 'active',
+        created_at timestamptz DEFAULT now(),
+        updated_at timestamptz DEFAULT now(),
+        UNIQUE (source_table, source_id),
+        UNIQUE (source_table, folio_record_id)
+      );
+      CREATE TABLE IF NOT EXISTS trade_deals (id text PRIMARY KEY, code text NOT NULL UNIQUE, name text, trade_type text, customer_group_id text, owner_auth_user_id text NOT NULL, status text NOT NULL DEFAULT 'active', created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now());
+      CREATE TABLE IF NOT EXISTS legal_contracts (id text PRIMARY KEY, deal_id text, direction text NOT NULL, folio_contract_kind text, document_nature text, contract_structure text NOT NULL DEFAULT 'complete', own_entity_id text, party_id text, contract_number text NOT NULL, title text, currency text, signed_date date, effective_date date, expiry_date date, status text NOT NULL DEFAULT 'effective', current_revision int NOT NULL DEFAULT 1, owner_auth_user_id text NOT NULL DEFAULT 'system', folio_contract_id text, folio_code text, created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now());
+      CREATE TABLE IF NOT EXISTS other_cost_items (id text PRIMARY KEY, deal_id text, contract_id text, cost_type text NOT NULL, label text NOT NULL, currency text NOT NULL, period_start date, period_end date, expected_payment_date date, notes text NOT NULL DEFAULT '', created_by_auth_user_id text NOT NULL, created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now());
+      CREATE TABLE IF NOT EXISTS other_cost_entries (id text PRIMARY KEY, cost_item_id text NOT NULL, entry_type text NOT NULL, amount numeric(18,2) NOT NULL, occurred_on date NOT NULL, notes text NOT NULL DEFAULT '', created_by_auth_user_id text NOT NULL, idempotency_key text NOT NULL, created_at timestamptz DEFAULT now());
+      CREATE TABLE IF NOT EXISTS freight_orders (id text PRIMARY KEY, carrier_party_id text NOT NULL, reference text NOT NULL, amount numeric(18,2) NOT NULL, currency text NOT NULL DEFAULT 'CNY', borne_by text NOT NULL DEFAULT 'company', expected_payment_date date, allocation_basis text NOT NULL DEFAULT 'quantity', pacta_vehicle_group_id text, pacta_vehicle_group_code text, gross_vehicle_amount numeric(18,2), external_shared_tonnage numeric(12,3), external_shared_amount numeric(18,2), external_tonnage_note text, status text NOT NULL DEFAULT 'allocated', idempotency_key text NOT NULL UNIQUE, created_at timestamptz DEFAULT now());
+      CREATE TABLE IF NOT EXISTS freight_allocations (id text PRIMARY KEY, freight_order_id text NOT NULL, execution_id text NOT NULL, amount numeric(18,2) NOT NULL, basis text NOT NULL DEFAULT 'quantity', weight_value numeric(18,4), created_at timestamptz DEFAULT now());
+      CREATE TABLE IF NOT EXISTS contract_amount_items (id text PRIMARY KEY, contract_id text NOT NULL, execution_id text, amount_type text NOT NULL, financial_effect text NOT NULL, amount numeric(18,2) NOT NULL, currency text NOT NULL, occurred_on date NOT NULL, expected_payment_date date, status text NOT NULL DEFAULT 'expected', reason text NOT NULL, notes text NOT NULL DEFAULT '', created_by_auth_user_id text NOT NULL, created_at timestamptz DEFAULT now());
+      CREATE TABLE IF NOT EXISTS executions (id text PRIMARY KEY, deal_id text, pacta_vehicle_group_id text, pacta_fulfillment_line_id text, quantity numeric(18,3), unit_weight_kg numeric(18,4), received_quantity numeric(18,3), variance_resolved_amount_item_id text);
+      CREATE TABLE IF NOT EXISTS settlement_periods (id text PRIMARY KEY, deal_id text);
+      CREATE TABLE IF NOT EXISTS richer_profiles (auth_user_id text PRIMARY KEY, display_name text NOT NULL);
+
+      INSERT INTO customer_groups (id, name, status) VALUES ('richer-cg-zx', '正新集团', 'active');
+      INSERT INTO folio_source_bindings (id, source_table, source_id, folio_record_id, status)
+      VALUES ('bind-cg-zx', 'customer_groups', 'richer-cg-zx', 'grp-zx', 'active');
+
+      INSERT INTO parties (id, name, status, customer_group_id) VALUES ('richer-party-cust1', '正新食品有限公司', 'active', 'richer-cg-zx');
+      INSERT INTO folio_source_bindings (id, source_table, source_id, folio_record_id, status)
+      VALUES ('bind-party-cust1', 'parties', 'richer-party-cust1', 'cust-1', 'active');
+    `)
+
+    // Enforce PostgreSQL 25P02 behavior: any failing query inside withTransaction permanently aborts the tx
+    const origWithTx = store.withTransaction.bind(store)
+    store.withTransaction = async <T>(fn: Parameters<typeof store.withTransaction<T>>[0]): Promise<T> => {
+      return origWithTx(async (client) => {
+        let aborted = false
+        const origQuery = client.query.bind(client)
+        const strictClient = {
+          query: async (...args: Parameters<typeof client.query>) => {
+            if (aborted) {
+              throw new Error('25P02: current transaction is aborted, commands ignored until end of transaction block')
+            }
+            try {
+              return await origQuery(...args)
+            } catch (err) {
+              aborted = true
+              throw err
+            }
+          },
+        }
+        return fn(strictClient as typeof client)
+      })
+    }
+
+    const adminApp = createPactaApp(store, {
+      platformAuthMode: 'off',
+      authOverride: {
+        authUserId: 'admin-1',
+        username: 'admin',
+        displayName: '系统管理员',
+        isPlatformAdmin: true,
+        role: 'admin',
+      },
+    })
+
+    // 1. Create deal with Folio group ID 'grp-zx' -> maps to 'richer-cg-zx' in DB, echoes 'grp-zx' in API
+    const createRes = await request(adminApp)
+      .post('/api/deals')
+      .send({
+        name: '正新集团 · 跨库编号映射回归测试',
+        tradeType: '内贸',
+        customerGroupId: 'grp-zx',
+        initialContractIds: [saleOld.id],
+      })
+      .expect(201)
+
+    const dealId = createRes.body.deal.id
+    expect(createRes.body.deal.customerGroupId).toBe('grp-zx')
+    expect(createRes.body.deal.customerGroupName).toBe('正新集团')
+
+    const dbDeal = (await pool.query<{ customer_group_id: string }>('SELECT customer_group_id FROM trade_deals WHERE id = $1', [dealId])).rows[0]
+    expect(dbDeal?.customer_group_id).toBe('richer-cg-zx')
+
+    // 2. Group-scoped non-admin user (allowed 'grp-zx') can read & update the deal; other group user gets 403
+    await pool.query(
+      `INSERT INTO pacta.user_profiles (auth_user_id, username, display_name, role, customer_group_ids)
+       VALUES ('u-zx', 'u_zx', '正新业务员', 'dispatcher', '["grp-zx"]'::jsonb),
+              ('u-other', 'u_other', '其他业务员', 'dispatcher', '["grp-other"]'::jsonb)
+       ON CONFLICT (auth_user_id) DO UPDATE SET customer_group_ids = EXCLUDED.customer_group_ids`,
+    )
+    const zxUserApp = createPactaApp(store, {
+      platformAuthMode: 'off',
+      authOverride: {
+        authUserId: 'u-zx',
+        username: 'u_zx',
+        displayName: '正新业务员',
+        isPlatformAdmin: false,
+        role: 'dispatcher',
+      },
+    })
+    const otherUserApp = createPactaApp(store, {
+      platformAuthMode: 'off',
+      authOverride: {
+        authUserId: 'u-other',
+        username: 'u_other',
+        displayName: '其他业务员',
+        isPlatformAdmin: false,
+        role: 'dispatcher',
+      },
+    })
+
+    const zxDealsRes = await request(zxUserApp).get('/api/deals').expect(200)
+    expect(zxDealsRes.body.deals.map((d: { id: string }) => d.id)).toContain(dealId)
+    expect(zxDealsRes.body.deals.find((d: { id: string }) => d.id === dealId).customerGroupId).toBe('grp-zx')
+
+    const zxEditRes = await request(zxUserApp)
+      .patch(`/api/deals/${dealId}`)
+      .send({ name: '正新集团 · 业务员编辑成功', customerGroupId: 'grp-zx' })
+      .expect(200)
+    expect(zxEditRes.body.deal.customerGroupId).toBe('grp-zx')
+
+    const otherDealsRes = await request(otherUserApp).get('/api/deals').expect(200)
+    expect(otherDealsRes.body.deals.map((d: { id: string }) => d.id)).not.toContain(dealId)
+    await request(otherUserApp).patch(`/api/deals/${dealId}`).send({ name: '越权编辑' }).expect(403)
+
+    // 3. Vehicle freight with Folio entity ID 'cust-1' when party_roles(carrier) = 0 -> resolves to 'richer-party-cust1'
+    const vehicleGroupId = 'vg-freight-regression-1'
+    await pool.query(
+      `INSERT INTO pacta.dispatch_batches (id, code, customer_group_id, customer_entity_id, fulfillment_status)
+       VALUES ('db-freight-1', 'PD-900001', 'grp-zx', 'cust-1', 'dispatched');
+       INSERT INTO pacta.vehicle_groups (id, dispatch_batch_id, code, vehicle_number)
+       VALUES ($1, 'db-freight-1', 'PV-900001', '沪A88888');
+       INSERT INTO pacta.fulfillment_lines (id, dispatch_batch_id, vehicle_group_id, product_id, ordered_box_qty, ordered_qty_ton, pickup_qty_ton, receipt_status)
+       VALUES ('fl-freight-1', 'db-freight-1', $1, 'prod-16', 100, 1.6, 1.6, 'pending_receipt');`,
+      [vehicleGroupId],
+    )
+
+    const freightBeforeRes = await request(adminApp).get('/api/costs/freight').expect(200)
+    expect(freightBeforeRes.body.carriers.some((c: { id: string }) => c.id === 'cust-1')).toBe(true)
+
+    const saveFreightRes = await request(adminApp)
+      .post(`/api/costs/freight/vehicle-groups/${vehicleGroupId}`)
+      .send({
+        carrierPartyId: 'cust-1',
+        grossVehicleAmount: '2800.00',
+        currency: 'CNY',
+        borneBy: 'company',
+        allocationBasis: 'dispatched_tonnage',
+      })
+      .expect(200)
+    const savedFreightOrderId = saveFreightRes.body.vehicleGroup?.existingFreightOrder?.id
+    expect(savedFreightOrderId).toBeTruthy()
+
+    const foRow = (
+      await pool.query<{ carrier_party_id: string }>('SELECT carrier_party_id FROM freight_orders WHERE id = $1', [
+        savedFreightOrderId,
+      ])
+    ).rows[0]
+    expect(foRow?.carrier_party_id).toBe('richer-party-cust1')
+
+    const carrierRole = (
+      await pool.query<{ role: string }>(
+        `SELECT role FROM party_roles WHERE party_id = 'richer-party-cust1' AND role = 'carrier'`,
+      )
+    ).rows[0]
+    expect(carrierRole?.role).toBe('carrier')
+
+    // Subsequent listing deduplicates the bound Folio entity so the carrier appears once under Richer party_id
+    const freightAfterRes = await request(adminApp).get('/api/costs/freight').expect(200)
+    const matchingCarriers = freightAfterRes.body.carriers.filter(
+      (c: { id: string; name: string }) => c.id === 'richer-party-cust1' || c.id === 'cust-1',
+    )
+    expect(matchingCarriers).toHaveLength(1)
+    expect(matchingCarriers[0].id).toBe('richer-party-cust1')
+  })
 })
