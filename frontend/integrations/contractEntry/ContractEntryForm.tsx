@@ -189,7 +189,10 @@ export function ContractEntryForm({
     setForm((current) => ({
       ...current,
       counterpartyEntityId: entityId,
-      customerGroupId: !current.customerGroupId && entity?.groupIds[0] ? entity.groupIds[0] : current.customerGroupId,
+      customerGroupId:
+        current.contractKind !== 'purchase' && !current.customerGroupId && entity?.groupIds[0]
+          ? entity.groupIds[0]
+          : current.customerGroupId,
     }))
   }
 

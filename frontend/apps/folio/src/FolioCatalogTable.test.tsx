@@ -160,4 +160,49 @@ describe('Folio catalog search and row activation', () => {
       else delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth
     }
   })
+
+  it('opens contracts from both the contract name button and row-end edit action', () => {
+    const onOpen = vi.fn()
+    const contractsCatalog: Catalog = {
+      key: 'contracts',
+      label: '合同',
+      nameField: '合同名称',
+      fields: [
+        { name: '合同名称', type: 'text' },
+        { name: '合同类型', type: 'select', options: ['采购合同', '销售合同'] },
+      ],
+    }
+    const contractRecord: FolioRecord = {
+      ...record,
+      id: 'fc-14',
+      kind: 'contracts',
+      code: 'FC-000014',
+      fields: { 合同名称: '采购合同2026112003', 合同类型: '采购合同' },
+    }
+    render(
+      <FolioCatalogTable
+        catalog={contractsCatalog}
+        query=""
+        onQueryChange={vi.fn()}
+        statusScope="active"
+        onStatusScopeChange={vi.fn()}
+        onResetFilters={vi.fn()}
+        sort={null}
+        onSort={vi.fn()}
+        rows={[contractRecord]}
+        emptyKind={null}
+        disabled={false}
+        onOpen={onOpen}
+        openActionLabel="编辑"
+        renderCell={(_rec, column) => column === '合同名称' ? '采购合同2026112003 (2026110203)' : '采购合同'}
+      />,
+    )
+
+    expect(screen.getByRole('columnheader', { name: '操作' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '采购合同2026112003 (2026110203)' }))
+    fireEvent.click(screen.getByRole('button', { name: '编辑' }))
+    expect(onOpen).toHaveBeenCalledTimes(2)
+    expect(onOpen).toHaveBeenNthCalledWith(1, contractRecord)
+    expect(onOpen).toHaveBeenNthCalledWith(2, contractRecord)
+  })
 })

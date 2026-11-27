@@ -593,6 +593,7 @@ export function applyCoreMasterDataOverlay(
     })
     .filter((contract) => {
       if (allowedCustomerIds) {
+        if (contract.contractType === 'upstream') return true
         const directOk = Boolean(contract.customerId) && allowedCustomerIds.has(contract.customerId)
         const groupOk = Boolean(contract.customerGroupId) && allowedGroupIds.has(contract.customerGroupId!)
         return directOk || groupOk
