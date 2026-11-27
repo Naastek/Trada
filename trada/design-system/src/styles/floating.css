@@ -115,7 +115,7 @@
   width: 100%;
   overflow: hidden;
   overscroll-behavior: contain;
-  padding: 12px;
+  padding: 0;
   border: 1px solid var(--color-border-medium);
   border-radius: 8px;
   background: var(--color-surface);
@@ -128,14 +128,19 @@
 .trada-floating-surface__viewport {
   height: auto;
   max-height: min(calc(100dvh - 52px), var(--trada-floating-available-height, calc(100dvh - 52px)));
+  padding: 12px;
   overscroll-behavior: contain;
 }
 .trada-floating-sheet-backdrop,
 .trada-floating-sheet-header {
   display: none;
 }
-.trada-floating-surface--tooltip { padding: 8px 10px; color: var(--color-text-secondary); }
-.trada-floating-surface--menu { padding: 4px; }
+.trada-floating-surface--tooltip { color: var(--color-text-secondary); }
+.trada-floating-surface--tooltip > .trada-floating-surface__viewport { padding: 8px 10px; }
+.trada-floating-surface--menu > .trada-floating-surface__viewport { padding: 4px; }
+.trada-floating-surface > .trada-floating-surface__viewport[data-can-scroll-y="true"] {
+  padding-right: max(12px, calc(var(--trada-scrollbar-size, 10px) + 2px));
+}
 .trada-floating-surface--menu :is([role='menuitem'], [role='menuitemradio'], [role='menuitemcheckbox']) {
   min-height: 32px;
   border-radius: 6px;
@@ -205,7 +210,7 @@
     border-left: 0;
     border-right: 0;
     border-bottom: 0;
-    padding: 8px 14px calc(12px + max(0px, env(safe-area-inset-bottom, 0px) - var(--trada-viewport-bottom, 0px)));
+    padding: 0;
     box-shadow: var(--shadow-floating);
   }
   .trada-floating-layer[data-mobile-sheet='true'] > .trada-floating-surface[data-sheet-dragging='true'] {
@@ -220,6 +225,7 @@
   }
   .trada-floating-layer[data-mobile-sheet='true'] > .trada-floating-surface > .trada-floating-surface__viewport {
     max-height: min(72dvh, calc(100dvh - max(env(safe-area-inset-top, 0px), var(--trada-viewport-top, 0px)) - var(--trada-viewport-bottom, 0px) - 48px));
+    padding: 8px 14px calc(12px + max(0px, env(safe-area-inset-bottom, 0px) - var(--trada-viewport-bottom, 0px)));
     scroll-padding-block: 16px;
   }
   .trada-floating-layer[data-mobile-sheet='true'] .trada-floating-sheet-header {

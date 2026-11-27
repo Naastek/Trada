@@ -311,7 +311,7 @@ export function RoleTemplatesView({ onOpenMemberDrawer }: RoleTemplatesViewProps
         <ErrorState message={error} action={<Button onClick={() => void loadData()}>重试</Button>} />
       ) : mode === 'matrix' ? (
         <div className="pa-table-surface">
-          <ScrollArea className="pa-table-scroll">
+          <ScrollArea className="pa-table-scroll" viewportClassName="table-viewport">
             <table aria-label="人员角色权限矩阵" className="data-table trada-data-table--sticky-first-col pa-matrix-table">
               <thead>
                 <tr>
@@ -420,7 +420,7 @@ export function RoleTemplatesView({ onOpenMemberDrawer }: RoleTemplatesViewProps
           </TableToolbar>
 
           <div className="pa-table-surface">
-            <ScrollArea className="pa-table-scroll">
+            <ScrollArea className="pa-table-scroll" viewportClassName="table-viewport">
               <table aria-label="绑定成员对账" className="data-table trada-data-table--sticky-first-col pa-directory-table">
                 <thead>
                   <tr>

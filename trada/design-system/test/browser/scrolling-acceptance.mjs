@@ -34,6 +34,36 @@ const geometry = () => ({
         || (element.scrollWidth > element.clientWidth + 3 && /auto|scroll/.test(style.overflowX)))
       && !element.classList.contains('trada-scroll-area__viewport')
   }).map(element => ({ tag: element.tagName, className: String(element.className) })),
+  hiddenTracks: [...document.querySelectorAll('.trada-scroll-area')].filter(area => {
+    const viewport = area.querySelector(':scope > .trada-scroll-area__viewport')
+    const vTrack = area.querySelector(':scope > .trada-scroll-area__track--vertical')
+    const hTrack = area.querySelector(':scope > .trada-scroll-area__track--horizontal')
+    if (!viewport || viewport.getBoundingClientRect().width <= 0 || viewport.getBoundingClientRect().height <= 0) return false
+    const needsV = viewport.scrollHeight > viewport.clientHeight + 2
+    const needsH = viewport.scrollWidth > viewport.clientWidth + 2
+    return (needsV && (!vTrack || getComputedStyle(vTrack).display === 'none' || vTrack.dataset.scrollable !== 'true'))
+      || (needsH && (!hTrack || getComputedStyle(hTrack).display === 'none' || hTrack.dataset.scrollable !== 'true'))
+  }).map(area => String(area.className)),
+  silentClips: [...document.querySelectorAll('.modal-panel, .mobile-menu')].filter(container => {
+    const rect = container.getBoundingClientRect()
+    if (rect.width <= 0 || rect.height <= 0) return false
+    const viewport = container.querySelector('.trada-scroll-area__viewport')
+    if (!viewport) return container.scrollHeight > container.clientHeight + 2 && getComputedStyle(container).overflowY === 'hidden'
+    return viewport.clientHeight > container.clientHeight + 2
+  }).map(container => String(container.className)),
+  sidebarTrackIssues: (() => {
+    const sidebar = document.querySelector('.sidebar')
+    const track = sidebar?.querySelector('.sidebar-navigation > .trada-scroll-area__track--vertical[data-scrollable="true"]')
+    if (!sidebar || !track || sidebar.getBoundingClientRect().width <= 0) return []
+    const sRect = sidebar.getBoundingClientRect(), tRect = track.getBoundingClientRect()
+    const issues = []
+    if (sRect.right - tRect.right > 4) issues.push(`inset:${Math.round(sRect.right - tRect.right)}`)
+    for (const card of sidebar.querySelectorAll('.sidebar-nav-group, .sidebar-folio-group')) {
+      const cRect = card.getBoundingClientRect()
+      if (cRect.width > 0 && cRect.right > tRect.left + 1) issues.push(`overlap:${Math.round(cRect.right - tRect.left)}`)
+    }
+    return issues
+  })(),
 })
 
 try {
@@ -83,6 +113,9 @@ try {
         if (!focus) assert.equal(record.overflow, false, `${scene.id}: document overflows`)
         if (!focus) assert.equal(record.documentScroll, false, `${scene.id}: unowned document scrolling`)
         if (!focus) assert.deepEqual(record.native, [], `${scene.id}: unowned native scrolling`)
+        if (!focus) assert.deepEqual(record.hiddenTracks, [], `${scene.id}: scrollable area hides its scrollbar track`)
+        if (!focus) assert.deepEqual(record.silentClips, [], `${scene.id}: container silently clips scrollable content`)
+        if (!focus) assert.deepEqual(record.sidebarTrackIssues, [], `${scene.id}: sidebar scrollbar inset or overlaps nav groups`)
         const dialogs = page.locator('[aria-modal="true"]:visible')
         const scope = await dialogs.count() ? dialogs.last() : page
         const triggers = scope.getByRole('combobox').filter({ visible: true })

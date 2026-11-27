@@ -581,7 +581,7 @@ export function SoftwareAccessView({
         <ErrorState message={error} action={<Button onClick={() => void loadMembers(activeApp)}>重试</Button>} />
       ) : (
         <div className="pa-table-surface">
-          <ScrollArea className="pa-table-scroll">
+          <ScrollArea className="pa-table-scroll" viewportClassName="table-viewport">
             <table aria-label={`${activeDescriptor.label} 授权成员`} className="data-table trada-data-table--sticky-first-col pa-directory-table">
               <thead>
                 <tr>

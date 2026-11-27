@@ -878,12 +878,14 @@
 .pa-perm-popover {
   min-width: 280px;
   max-width: 380px;
+}
+
+.pa-perm-popover > .trada-floating-surface__viewport {
   padding: 12px;
 }
 
 .pa-perm-popover__scroll {
-  max-height: 320px;
-  overflow-y: auto;
+  min-width: 0;
 }
 
 /* Software Access single-row 10-app tab rail */
@@ -893,6 +895,10 @@
 
 .pa-app-tabs-scroll {
   width: 100%;
+}
+
+.pa-app-tabs-scroll[data-can-scroll-x="true"] > .trada-scroll-area__viewport {
+  padding-bottom: 10px;
 }
 
 .pa-app-tabs-list {
@@ -970,6 +976,9 @@
 .pa-scope-popover {
   min-width: 220px;
   max-width: 300px;
+}
+
+.pa-scope-popover > .trada-floating-surface__viewport {
   padding: 10px;
 }
 
@@ -989,8 +998,6 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  max-height: 260px;
-  overflow-y: auto;
 }
 
 .pa-cap-inline-row {

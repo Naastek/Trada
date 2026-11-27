@@ -184,6 +184,11 @@ a.trada-overview-card:focus-visible {
 }
 
 /* Workflow tabs */
+.trada-overview-scope-scroll {
+  min-width: 0;
+  max-width: 100%;
+}
+
 .trada-overview-scope-bar {
   display: flex;
   align-items: center;
@@ -191,6 +196,10 @@ a.trada-overview-card:focus-visible {
   overflow-x: auto;
   max-width: 100%;
   padding-bottom: 2px;
+}
+
+.trada-overview-scope-bar[data-can-scroll-x="true"] {
+  padding-bottom: 12px;
 }
 
 .trada-overview-scope-tab {
@@ -220,11 +229,20 @@ a.trada-overview-card:focus-visible {
 }
 
 /* Desktop flowchart canvas */
+.trada-flow-desktop-scroll {
+  min-width: 0;
+  max-width: 100%;
+}
+
 .trada-flow-desktop {
   overflow-x: auto;
   border-radius: 8px;
   background: var(--color-surface-subtle, var(--color-surface-alt));
   padding: 12px;
+}
+
+.trada-flow-desktop[data-can-scroll-x="true"] {
+  padding-bottom: 16px;
 }
 
 .trada-flow-stage {

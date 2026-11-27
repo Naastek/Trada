@@ -1,6 +1,7 @@
 import { useContext, useEffect, useRef } from 'react'
 import { ComboBox, ComboBoxStateContext, Input, Label, ListBox, ListBoxItem, Popover, Text } from 'react-aria-components'
 import { ChevronDown } from 'lucide-react'
+import { ScrollArea } from '@trada/ui/scrollArea'
 import { matchesSearchQuery } from './folioTable'
 
 type GroupOption = { id: string; label: string; disabled?: boolean }
@@ -60,10 +61,12 @@ export function FolioGroupComboBox({ options, value, disabled, error, openOnMoun
     <Label className="folio-cell-label">所属集团</Label>
     <GroupInput disabled={disabled} openOnMount={openOnMount && !disabled} />
     {error ? <Text slot="errorMessage" className="inline-error">{error}</Text> : null}
-    <Popover className="folio-group-options trada-scrollbar-hidden">
-      <ListBox<GroupOption> renderEmptyState={() => '没有匹配的集团'}>
-        {item => <ListBoxItem id={item.id} textValue={item.label}>{item.label}</ListBoxItem>}
-      </ListBox>
+    <Popover className="folio-group-options">
+      <ScrollArea className="folio-group-options__scroll" viewportClassName="folio-group-options__viewport">
+        <ListBox<GroupOption> renderEmptyState={() => '没有匹配的集团'}>
+          {item => <ListBoxItem id={item.id} textValue={item.label}>{item.label}</ListBoxItem>}
+        </ListBox>
+      </ScrollArea>
     </Popover>
   </ComboBox>
 }

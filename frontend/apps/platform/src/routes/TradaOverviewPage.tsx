@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef } from 'react'
 import { ArrowDown, LayoutGrid, LogOut, UserCircle2 } from 'lucide-react'
 import type { RuntimeEnabledAppKey } from '@trada/shared/appManifest'
 import { Button } from '@trada/ui/controls'
+import { ScrollArea } from '@trada/ui/scrollArea'
 import type { CurrentAccount } from '../api'
 import {
   DEFAULT_WORKFLOW_CHAIN_ID,
@@ -328,7 +329,11 @@ function WorkflowCanvas({
   return (
     <div className="trada-flow-view">
       {/* Desktop arrow flowchart canvas */}
-      <div className="trada-flow-desktop" role="region" aria-label={`${chain.title} 跨软件流程`}>
+      <ScrollArea
+        className="trada-flow-desktop-scroll"
+        viewportClassName="trada-flow-desktop"
+        viewportProps={{ role: 'region', 'aria-label': `${chain.title} 跨软件流程` }}
+      >
         <div
           className="trada-flow-stage"
           style={{ width: `${layout.width}px`, height: `${layout.height}px` }}
@@ -403,7 +408,7 @@ function WorkflowCanvas({
             )
           })}
         </div>
-      </div>
+      </ScrollArea>
 
       {/* Mobile vertical arrow flow */}
       <div className="trada-flow-mobile" role="region" aria-label={`${chain.title} 移动端步骤流`}>
@@ -602,7 +607,11 @@ export function TradaOverviewPage({
         <section aria-label="跨软件业务流程" className="trada-overview-section trada-overview-guide-section">
           <div className="trada-overview-section__head trada-overview-guide-head">
             <h2>业务流程</h2>
-            <div className="trada-overview-scope-bar" role="tablist" aria-label="切换业务链路">
+            <ScrollArea
+              className="trada-overview-scope-scroll"
+              viewportClassName="trada-overview-scope-bar"
+              viewportProps={{ role: 'tablist', 'aria-label': '切换业务链路' }}
+            >
               {TRADA_WORKFLOW_CHAINS.map((chain) => {
                 const isActive = chain.id === activeChain.id
                 return (
@@ -618,7 +627,7 @@ export function TradaOverviewPage({
                   </button>
                 )
               })}
-            </div>
+            </ScrollArea>
           </div>
 
           <WorkflowCanvas

@@ -19,6 +19,7 @@ import { Checkbox } from '@trada/ui/checkbox'
 import { Button } from '@trada/ui/controls'
 import { DynamicSummary, type DynamicSummaryItem } from '@trada/ui/dynamicSummary'
 import { Field, SearchField, SelectField } from '@trada/ui/form'
+import { ScrollArea } from '@trada/ui/scrollArea'
 import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
 import { HelpTip, Modal, ModalActions, Page, Panel, useConfirmDialog } from '@trada/ui/surfaces'
 import {
@@ -732,6 +733,7 @@ export function OrgRoleManager({ onOpenAccountPermissions }: OrgRoleManagerProps
                     所有可见账号均已在画板中。拖拽画板上无下属的成员卡片到此处，可移出架构树放入独立池。
                   </p>
                 ) : (
+                  <ScrollArea className="org-pool-scroll" viewportClassName="org-pool-scroll__viewport">
                   <ul className="org-pool-list" aria-label="独立与未入树账号池">
                     {standaloneAccounts.map((account) => {
                       const template = account.roleTemplateId ? templateById.get(account.roleTemplateId) : null
@@ -809,6 +811,7 @@ export function OrgRoleManager({ onOpenAccountPermissions }: OrgRoleManagerProps
                       )
                     })}
                   </ul>
+                  </ScrollArea>
                 )}
               </div>
             </Panel>

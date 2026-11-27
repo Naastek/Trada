@@ -297,12 +297,19 @@
 
 }
 
+.master-data-preferences-list-scroll-area {
+  margin-top: 12px;
+}
+
 .master-data-preferences-list {
   display: grid;
   gap: 8px;
   max-height: 55vh;
   overflow: auto;
-  margin-top: 12px;
+}
+
+.master-data-preferences-list[data-can-scroll-y="true"] {
+  padding-right: 12px;
 }
 
 .folio-record-modal {

@@ -23,18 +23,18 @@ html,
 }
 
 *::-webkit-scrollbar {
-  width: var(--trada-scrollbar-size);
-  height: var(--trada-scrollbar-size);
+  width: var(--trada-scrollbar-native-size, 6px);
+  height: var(--trada-scrollbar-native-size, 6px);
 }
 
 *::-webkit-scrollbar-track {
-  background: var(--trada-scrollbar-track);
+  background: transparent;
 }
 
 *::-webkit-scrollbar-thumb {
   min-width: 28px;
   min-height: 28px;
-  border: 2px solid transparent;
+  border: 1px solid transparent;
   border-radius: 999px;
   background: var(--trada-scrollbar-thumb);
   background-clip: padding-box;
@@ -52,7 +52,7 @@ html,
 }
 
 *::-webkit-scrollbar-corner {
-  background: var(--trada-scrollbar-track);
+  background: transparent;
 }
 
 /* ScrollArea keeps native scrolling mechanics but replaces all visible native

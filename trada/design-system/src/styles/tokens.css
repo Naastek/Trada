@@ -193,7 +193,11 @@
   --sidebar-width: 184px;
   --sidebar-collapsed-width: 72px;
   --trada-scrollbar-size: 10px;
-  --trada-scrollbar-track: color-mix(in srgb, var(--color-text-muted) 18%, transparent);
+  --trada-scrollbar-native-size: 6px;
+  --trada-scrollbar-thumb-idle: 4px;
+  --trada-scrollbar-thumb-active: 8px;
+  --trada-scrollbar-edge-inset: 1px;
+  --trada-scrollbar-track: color-mix(in srgb, var(--color-text-muted) 14%, transparent);
   --trada-scrollbar-thumb: color-mix(in srgb, var(--color-brand) 42%, var(--color-surface-muted));
   --trada-scrollbar-thumb-hover: color-mix(in srgb, var(--color-brand) 68%, var(--color-surface-muted));
   /* Stacking layers. Normal modal content stays below body-ported popovers;

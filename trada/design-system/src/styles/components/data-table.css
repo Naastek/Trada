@@ -173,16 +173,11 @@
   min-width: 11rem;
   max-width: calc(100vw - 24px);
   width: max-content;
-  padding: 8px;
 }
 
 .trada-column-filter-popover > .trada-floating-surface__viewport {
+  padding: 8px;
   overflow-x: hidden;
-}
-
-.trada-column-filter-popover > .trada-scroll-area__track,
-.trada-column-filter-popover > .trada-scroll-area__corner {
-  display: none;
 }
 
 .trada-table-filter-date-range {
@@ -327,6 +322,9 @@
 
 .trada-truncated-cell__popover {
   max-width: min(28rem, calc(100vw - 24px));
+}
+
+.trada-truncated-cell__popover > .trada-floating-surface__viewport {
   padding: 6px 10px;
 }
 
