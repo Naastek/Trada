@@ -13,6 +13,7 @@ import {
   Receipt,
   RefreshCw,
   Trash2,
+  Truck,
   Unlink,
 } from 'lucide-react'
 import { Button, SegmentedControl, TextAction } from '@trada/ui/controls'
@@ -30,6 +31,7 @@ import type {
   PactaDealsPayload,
   PactaGroupedContract,
 } from '../types'
+import type { OrderEntryLaunch } from './DualContractOrderModal'
 
 const DEAL_TABLE_COLUMNS: readonly DataTableColumnSpec[] = [
   { key: 'deal', width: 'identity', minWidth: 196 },
@@ -70,17 +72,21 @@ function summarizeDealProgress(deal: PactaDealSummary): string {
 export function ContractGroupsPage({
   actor,
   catalog,
+  refreshKey = 0,
   initialDealId,
   onClearInitialDealId,
   onOpenContract,
+  onLaunchOrderEntry,
   onOpenOtherCostsForDeal,
   onDataChanged,
 }: {
   actor: PactaActor
   catalog: PactaCatalog
+  refreshKey?: number
   initialDealId?: string | null
   onClearInitialDealId?: () => void
   onOpenContract: (folioContractId: string) => void
+  onLaunchOrderEntry: (launch: OrderEntryLaunch) => void
   onOpenOtherCostsForDeal: (dealId: string) => void
   onDataChanged: () => void
 }) {
@@ -130,7 +136,53 @@ export function ContractGroupsPage({
 
   useEffect(() => {
     void loadDeals()
-  }, [loadDeals])
+  }, [loadDeals, refreshKey])
+
+  const launchFromGroupedContract = (contract: PactaGroupedContract, primaryAction: 'order' | 'dispatch' = 'dispatch') => {
+    if (!contract.folioContractId) return
+    if (contract.direction === 'purchase') {
+      onLaunchOrderEntry({
+        mode: 'from_purchase',
+        purchaseContractId: contract.folioContractId,
+        primaryAction,
+      })
+    } else if (contract.direction === 'sale') {
+      onLaunchOrderEntry({
+        mode: 'from_sale',
+        saleContractId: contract.folioContractId,
+        primaryAction,
+      })
+    }
+  }
+
+  const launchFromDeal = (deal: PactaDealSummary) => {
+    const activePurchase = deal.contracts.find(
+      (c) => c.direction === 'purchase' && c.folioContractId && c.status !== 'archived' && c.status !== 'terminated',
+    )
+    const activeSale = deal.contracts.find(
+      (c) => c.direction === 'sale' && c.folioContractId && c.status !== 'archived' && c.status !== 'terminated',
+    )
+    if (activePurchase && activeSale) {
+      onLaunchOrderEntry({
+        mode: 'direct',
+        purchaseContractId: activePurchase.folioContractId!,
+        saleContractId: activeSale.folioContractId!,
+        primaryAction: 'dispatch',
+      })
+    } else if (activePurchase) {
+      onLaunchOrderEntry({
+        mode: 'from_purchase',
+        purchaseContractId: activePurchase.folioContractId!,
+        primaryAction: 'dispatch',
+      })
+    } else if (activeSale) {
+      onLaunchOrderEntry({
+        mode: 'from_sale',
+        saleContractId: activeSale.folioContractId!,
+        primaryAction: 'dispatch',
+      })
+    }
+  }
 
   useEffect(() => {
     if (!initialDealId || !payload) return
@@ -472,6 +524,21 @@ export function ContractGroupsPage({
                           </td>
                           <td style={{ textAlign: 'right' }}>
                             <div className="pacta-inline-actions" style={{ justifyContent: 'flex-end' }}>
+                              {deal.status === 'active' &&
+                              deal.contracts.some(
+                                (c) =>
+                                  (c.direction === 'purchase' || c.direction === 'sale') &&
+                                  c.folioContractId &&
+                                  c.status !== 'archived' &&
+                                  c.status !== 'terminated',
+                              ) ? (
+                                <TextAction
+                                  icon={<Truck size={13} aria-hidden="true" />}
+                                  onClick={() => launchFromDeal(deal)}
+                                >
+                                  排车制单
+                                </TextAction>
+                              ) : null}
                               <TextAction
                                 icon={<Receipt size={13} aria-hidden="true" />}
                                 onClick={() => onOpenOtherCostsForDeal(deal.id)}
@@ -584,14 +651,27 @@ export function ContractGroupsPage({
                                   </span>
                                 </div>
                               </div>
-                              <TextAction
-                                onClick={() => {
-                                  setAssignTarget(contract)
-                                  setAssignDealId(activeDeals[0]?.id ?? '')
-                                }}
-                              >
-                                归组
-                              </TextAction>
+                              <div className="pacta-inline-actions">
+                                {(contract.direction === 'purchase' || contract.direction === 'sale') &&
+                                contract.folioContractId &&
+                                contract.status !== 'archived' &&
+                                contract.status !== 'terminated' ? (
+                                  <TextAction
+                                    icon={<Truck size={13} aria-hidden="true" />}
+                                    onClick={() => launchFromGroupedContract(contract, 'dispatch')}
+                                  >
+                                    排车制单
+                                  </TextAction>
+                                ) : null}
+                                <TextAction
+                                  onClick={() => {
+                                    setAssignTarget(contract)
+                                    setAssignDealId(activeDeals[0]?.id ?? '')
+                                  }}
+                                >
+                                  归组
+                                </TextAction>
+                              </div>
                             </li>
                           )
                         })}
@@ -682,14 +762,27 @@ export function ContractGroupsPage({
                                               {contract.partyName ? ` · ${contract.partyName}` : ''}
                                             </span>
                                           </div>
-                                          {draggable ? (
-                                            <TextAction
-                                              icon={<Unlink size={13} aria-hidden="true" />}
-                                              onClick={() => void moveContract(contract, null)}
-                                            >
-                                              移出
-                                            </TextAction>
-                                          ) : null}
+                                          <div className="pacta-inline-actions">
+                                            {(contract.direction === 'purchase' || contract.direction === 'sale') &&
+                                            contract.folioContractId &&
+                                            contract.status !== 'archived' &&
+                                            contract.status !== 'terminated' ? (
+                                              <TextAction
+                                                icon={<Truck size={13} aria-hidden="true" />}
+                                                onClick={() => launchFromGroupedContract(contract, 'dispatch')}
+                                              >
+                                                排车制单
+                                              </TextAction>
+                                            ) : null}
+                                            {draggable ? (
+                                              <TextAction
+                                                icon={<Unlink size={13} aria-hidden="true" />}
+                                                onClick={() => void moveContract(contract, null)}
+                                              >
+                                                移出
+                                              </TextAction>
+                                            ) : null}
+                                          </div>
                                         </div>
                                       )
                                     })

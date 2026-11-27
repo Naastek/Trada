@@ -59,7 +59,8 @@ import { ContractGroupsPage } from './components/ContractGroupsPage'
 import { ContractsOrdersPage } from './components/ContractsOrdersPage'
 import { CostsVariancesPage } from './components/CostsVariancesPage'
 import { DispatchTransportPage } from './components/DispatchTransportPage'
-import { OrdersPage, type PendingOrderTarget } from './components/OrdersPage'
+import { DualContractOrderModal, type OrderEntryLaunch } from './components/DualContractOrderModal'
+import { OrdersPage } from './components/OrdersPage'
 import { PactaSettingsPage } from './components/PactaSettingsPage'
 import { PendingAttributionPage } from './components/PendingAttributionPage'
 import { PreferencesPage } from './components/PreferencesPage'
@@ -136,7 +137,8 @@ export default function App() {
   const [error, setError] = useState('')
   const [view, setView] = useState<PactaView>(readViewFromLocation)
   const [kindFilter, setKindFilter] = useState<ContractKindFilter>(readKindFromLocation)
-  const [pendingOrderTarget, setPendingOrderTarget] = useState<PendingOrderTarget | null>(null)
+  const [orderEntryLaunch, setOrderEntryLaunch] = useState<OrderEntryLaunch | null>(null)
+  const [dataRefreshKey, setDataRefreshKey] = useState(0)
   const [pendingDispatchBatchId, setPendingDispatchBatchId] = useState<string | null>(null)
   const [editingContractId, setEditingContractId] = useState<string | null>(() => {
     return new URLSearchParams(window.location.search).get('editContractId') || null
@@ -241,9 +243,8 @@ export default function App() {
     setMenuOpen(false)
   }
 
-  const openOrderForContract = (target: PendingOrderTarget) => {
-    setPendingOrderTarget(target)
-    setView('orders')
+  const launchOrderEntry = (target: OrderEntryLaunch) => {
+    setOrderEntryLaunch(target)
   }
 
   const openDispatchBatch = (batchId: string) => {
@@ -471,12 +472,14 @@ export default function App() {
               <ContractGroupsPage
                 actor={bootstrap.actor}
                 catalog={bootstrap.catalog}
+                refreshKey={dataRefreshKey}
                 initialDealId={deepLinkDealId}
                 onClearInitialDealId={() => setDeepLinkDealId(null)}
                 onOpenContract={(folioContractId) => {
                   setEditingContractId(folioContractId)
                   setView('contracts')
                 }}
+                onLaunchOrderEntry={launchOrderEntry}
                 onOpenOtherCostsForDeal={(dealId) => {
                   setDeepLinkDealId(dealId)
                   setView('other-costs')
@@ -487,12 +490,11 @@ export default function App() {
 
             {view === 'contracts' ? (
               <ContractsOrdersPage
-                catalog={bootstrap.catalog}
-                preferences={bootstrap.preferences}
                 kindFilter={kindFilter}
+                refreshKey={dataRefreshKey}
                 onKindFilterChange={setKindFilter}
                 onOpenDispatchBatch={openDispatchBatch}
-                onOpenOrderForContract={openOrderForContract}
+                onLaunchOrderEntry={launchOrderEntry}
                 onOpenContractEntry={() => navigate('contract-entry')}
                 externalEditContractId={editingContractId}
                 onClearExternalEditContractId={() => setEditingContractId(null)}
@@ -502,10 +504,8 @@ export default function App() {
 
             {view === 'orders' ? (
               <OrdersPage
-                catalog={bootstrap.catalog}
-                preferences={bootstrap.preferences}
-                initialOrderTarget={pendingOrderTarget}
-                onClearInitialOrderTarget={() => setPendingOrderTarget(null)}
+                refreshKey={dataRefreshKey}
+                onLaunchOrderEntry={launchOrderEntry}
                 onOpenDispatchBatch={openDispatchBatch}
                 onDataChanged={() => void loadBootstrap()}
               />
@@ -515,8 +515,10 @@ export default function App() {
               <DispatchTransportPage
                 catalog={bootstrap.catalog}
                 preferences={bootstrap.preferences}
+                refreshKey={dataRefreshKey}
                 initialBatchId={pendingDispatchBatchId}
                 onClearInitialBatchId={() => setPendingDispatchBatchId(null)}
+                onLaunchOrderEntry={launchOrderEntry}
                 onOpenVehicleFreight={(vehicleGroupId) => {
                   setDeepLinkVehicleGroupId(vehicleGroupId)
                   setView('freight')
@@ -584,6 +586,20 @@ export default function App() {
               />
             ) : null}
           </ContentRefreshTransition>
+          <DualContractOrderModal
+            launch={orderEntryLaunch}
+            catalog={bootstrap.catalog}
+            preferences={bootstrap.preferences}
+            onClose={() => setOrderEntryLaunch(null)}
+            onCreated={({ dispatchBatchId, jumpToDispatch }) => {
+              setOrderEntryLaunch(null)
+              setDataRefreshKey((k) => k + 1)
+              void loadBootstrap()
+              if (jumpToDispatch) {
+                openDispatchBatch(dispatchBatchId)
+              }
+            }}
+          />
         </AppShell>
       </FeishuSettingsProvider>
     </AccountThemeProvider>

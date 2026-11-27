@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { CheckCircle2, Download, FileText, Layers, Plus, RefreshCw, Sparkles, Trash2, Truck, Zap } from 'lucide-react'
+import { CheckCircle2, Download, FileText, Layers, Plus, RefreshCw, Sparkles, Trash2, Truck } from 'lucide-react'
 import type {
   ExportDocumentSide,
   ResolvedDocumentDraft,
@@ -26,12 +26,12 @@ import {
 } from '../draftBuilder'
 import type {
   PactaCatalog,
-  PactaContractSummary,
   PactaDispatchBatch,
   PactaDispatchLine,
   PactaShipFromWarehouseKind,
   PactaUserProfile,
 } from '../types'
+import type { OrderEntryLaunch } from './DualContractOrderModal'
 
 type StageFilter = 'pending_pickup' | 'in_transit' | 'received' | 'all'
 
@@ -103,16 +103,20 @@ function triggerBlobDownload(blob: Blob, filename: string) {
 export function DispatchTransportPage({
   catalog,
   preferences,
+  refreshKey = 0,
   initialBatchId,
   onClearInitialBatchId,
+  onLaunchOrderEntry,
   onOpenVehicleFreight,
   onOpenVariances,
   onDataChanged,
 }: {
   catalog: PactaCatalog
   preferences: PactaUserProfile | null
+  refreshKey?: number
   initialBatchId: string | null
   onClearInitialBatchId: () => void
+  onLaunchOrderEntry: (launch: OrderEntryLaunch) => void
   onOpenVehicleFreight?: (vehicleGroupId: string) => void
   onOpenVariances?: () => void
   onDataChanged: () => void
@@ -164,15 +168,6 @@ export function DispatchTransportPage({
   const [savingReceipt, setSavingReceipt] = useState(false)
   const [receiptError, setReceiptError] = useState('')
 
-  // Urgent Quick-Order + Dispatch Modal state
-  const [urgentModalOpen, setUrgentModalOpen] = useState(false)
-  const [urgentContracts, setUrgentContracts] = useState<PactaContractSummary[]>([])
-  const [urgentContractId, setUrgentContractId] = useState('')
-  const [urgentProductId, setUrgentProductId] = useState('')
-  const [urgentQty, setUrgentQty] = useState('')
-  const [urgentSubmitting, setUrgentSubmitting] = useState(false)
-  const [urgentError, setUrgentError] = useState('')
-
   const loadBatches = async () => {
     setLoading(true)
     setError('')
@@ -189,7 +184,7 @@ export function DispatchTransportPage({
   useEffect(() => {
     void loadBatches()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stage])
+  }, [stage, refreshKey])
 
   const openStudioForBatch = (batch: PactaDispatchBatch, extraMergeBatches: PactaDispatchBatch[] = []) => {
     setStudioBatch(batch)
@@ -619,75 +614,6 @@ export function DispatchTransportPage({
     }
   }
 
-  const openUrgentModal = async () => {
-    setUrgentModalOpen(true)
-    setUrgentError('')
-    setUrgentContractId('')
-    setUrgentProductId('')
-    setUrgentQty('')
-    try {
-      const data = await api.listContracts({ kind: 'sale', status: 'active' })
-      setUrgentContracts(data.contracts)
-      if (data.contracts[0]) {
-        setUrgentContractId(data.contracts[0].contractId)
-        setUrgentProductId(data.contracts[0].productProgress[0]?.productId ?? '')
-      }
-    } catch (cause) {
-      setUrgentError(cause instanceof ApiError ? cause.message : '加载合同列表失败')
-    }
-  }
-
-  const handleUrgentCreateAndOpenStudio = async () => {
-    const qty = Number.parseInt(urgentQty, 10)
-    if (!urgentContractId || !urgentProductId || !Number.isInteger(qty) || qty <= 0) {
-      setUrgentError('请选择销售合同、产品并填写正整数箱数')
-      return
-    }
-    const contract = urgentContracts.find((c) => c.contractId === urgentContractId)
-    if (!contract) return
-    const prod = contract.productProgress.find((p) => p.productId === urgentProductId)
-
-    setUrgentSubmitting(true)
-    setUrgentError('')
-    try {
-      const created = await api.createOrder({
-        businessType: 'normal_trade',
-        customerGroupId: contract.customerGroupId,
-        customerEntityId: contract.counterpartyEntityIds[0] ?? null,
-        receivingCompanyName: contract.counterpartyEntityNames[0] ?? null,
-        pickupServiceEntityId: contract.ownEntityIds[0] ?? catalog.serviceCompanies[0]?.id ?? null,
-        deliveryServiceEntityId: contract.ownEntityIds[0] ?? catalog.serviceCompanies[0]?.id ?? null,
-        shipFromWarehouseId: preferences?.favoriteWarehouseIds?.[0] ?? catalog.shipFromWarehouses[0]?.id ?? null,
-        orderDate: todayDateString(),
-        rawDownstreamContractNumber: contract.originalContractNumber || contract.code,
-        lines: [
-          {
-            productId: urgentProductId,
-            packageUnit: prod?.packageUnit || '箱',
-            unitWeightKg: prod?.unitWeightKg ?? null,
-            orderedBoxQty: qty,
-            allocations: [
-              {
-                contractDirection: 'sale',
-                folioContractId: contract.contractId,
-                allocatedOrderedBoxQty: qty,
-              },
-            ],
-          },
-        ],
-      })
-      setUrgentModalOpen(false)
-      await loadBatches()
-      onDataChanged()
-      openStudioForBatch(created.batch)
-      toast(`急单 ${created.batchCode} 已建单，请继续录入车辆并导出 PDF`)
-    } catch (cause) {
-      setUrgentError(cause instanceof ApiError ? cause.message : '急单创建失败')
-    } finally {
-      setUrgentSubmitting(false)
-    }
-  }
-
   const handleChangeSignatureLayer = (
     side: 'pickup' | 'delivery',
     id: string,
@@ -719,10 +645,10 @@ export function DispatchTransportPage({
           ) : null}
           <Button
             variant="primary"
-            icon={<Zap size={14} aria-hidden="true" />}
-            onClick={() => void openUrgentModal()}
+            icon={<Plus size={14} aria-hidden="true" />}
+            onClick={() => onLaunchOrderEntry({ mode: 'direct', primaryAction: 'dispatch' })}
           >
-            急单连填直出
+            开始制单
           </Button>
           <Button icon={<RefreshCw size={14} aria-hidden="true" />} onClick={() => void loadBatches()}>
             刷新
@@ -1345,57 +1271,6 @@ export function DispatchTransportPage({
             </ModalActions>
           </div>
         ) : null}
-      </Modal>
-
-      {/* Urgent Quick-Order + Dispatch Modal */}
-      <Modal
-        open={urgentModalOpen}
-        onClose={() => setUrgentModalOpen(false)}
-        title="急单连填直出"
-        mobilePresentation="sheet"
-      >
-        <div className="pacta-form-stack">
-          {urgentError ? <InlineStatus status="error" message={urgentError} /> : null}
-          <FormGrid>
-            <SelectField
-              label="销售合同"
-              value={urgentContractId}
-              onChange={(id) => {
-                setUrgentContractId(id)
-                const c = urgentContracts.find((x) => x.contractId === id)
-                setUrgentProductId(c?.productProgress[0]?.productId ?? '')
-              }}
-              options={urgentContracts.map((c) => ({
-                value: c.contractId,
-                label: `${c.originalContractNumber || c.code} · ${c.counterpartyEntityNames[0] || c.title}`,
-              }))}
-              required
-            />
-            <SelectField
-              label="产品"
-              value={urgentProductId}
-              onChange={setUrgentProductId}
-              options={(urgentContracts.find((c) => c.contractId === urgentContractId)?.productProgress ?? []).map(
-                (p) => ({
-                  value: p.productId,
-                  label: `${p.productName}${p.productSpec ? ` (${p.productSpec})` : ''}`,
-                }),
-              )}
-              required
-            />
-            <NumericField label="订单箱数" value={urgentQty} onChange={setUrgentQty} required placeholder="输入箱数" />
-          </FormGrid>
-          <ModalActions>
-            <Button onClick={() => setUrgentModalOpen(false)}>取消</Button>
-            <Button
-              variant="primary"
-              loading={urgentSubmitting}
-              onClick={() => void handleUrgentCreateAndOpenStudio()}
-            >
-              建单并进入排车制单
-            </Button>
-          </ModalActions>
-        </div>
       </Modal>
     </Page>
   )
