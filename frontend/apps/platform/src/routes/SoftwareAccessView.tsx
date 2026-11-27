@@ -2,10 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronDown, Plus, Settings2 } from 'lucide-react'
 import type { ModuleKey } from '@trada/shared/moduleAccess'
 import { Checkbox } from '@trada/ui/checkbox'
-import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import { Button, TextAction } from '@trada/ui/controls'
 import { FloatingPopover } from '@trada/ui/floating'
-import { FieldFrame } from '@trada/ui/form'
 import { ScrollArea } from '@trada/ui/scrollArea'
 import { ErrorState, LoadingState } from '@trada/ui/states'
 import { HelpTip, Modal, ModalActions, Page } from '@trada/ui/surfaces'
@@ -15,32 +13,25 @@ import {
   getSoftwareMembers,
   listAccounts,
   requestErrorMessage,
+  setAccountModulePermissions,
   setCapabilities,
   setFormDeskCustomerPermissions,
-  setFormDeskRole,
   setPactaCustomerGroups,
-  setPactaRole,
-  setRicherRole,
-  setSealRole,
-  setStokaBusinessRole,
   setStokaCustomerScope,
   type AccountWithGrants,
+  type AppPagePermissionState,
   type CapabilityApp,
   type FormDeskBusinessPermissions,
-  type FormDeskRole,
   type PactaBusinessPermissions,
-  type PactaRole,
   type RicherBusinessPermissions,
-  type RicherRole,
   type SealBusinessPermissions,
   type SoftwareAccessMember,
   type SoftwareMembersResponse,
   type StokaBusinessPermissions,
-  type StokaRole,
 } from '../api'
+import { GranularPermissionChecklist } from '../components/GranularPermissionChecklist'
 import { ActivityCell } from '../components/PassAuthPrimitives'
 import { emitPassAuthToast } from '../components/toastEvents'
-import { MODULE_ROLE_OPTIONS } from './orgRoleModel'
 import {
   BUSINESS_APP_BY_KEY,
   BUSINESS_APPS,
@@ -145,6 +136,72 @@ function ScopePickerPopover({
   )
 }
 
+interface PermissionPickerPopoverProps {
+  label: string
+  state: AppPagePermissionState
+  disabled?: boolean
+  onSave: (nextKeys: string[]) => Promise<void>
+}
+
+function PermissionPickerPopover({
+  label,
+  state,
+  disabled = false,
+  onSave,
+}: PermissionPickerPopoverProps) {
+  const triggerRef = useRef<HTMLButtonElement | null>(null)
+  const [open, setOpen] = useState(false)
+  const [saving, setSaving] = useState(false)
+
+  const total = state.catalog.length
+  const effectiveCount = state.catalog.filter((item) => state.effectivePermissionKeys.includes(item.key)).length
+  const summary = total > 0 && effectiveCount >= total ? `全功能（${effectiveCount} 项）` : `已选 ${effectiveCount}/${total} 项`
+
+  return (
+    <>
+      <button
+        ref={triggerRef}
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        className="pa-inline-scope-trigger"
+        disabled={disabled || state.locked}
+        type="button"
+        onClick={() => setOpen((cur) => !cur)}
+      >
+        <span className="pa-inline-scope-trigger__text">{summary}</span>
+        <ChevronDown aria-hidden="true" size={13} />
+      </button>
+      <FloatingPopover
+        anchorRef={triggerRef}
+        className="pa-perm-popover"
+        label={label}
+        mobileSheet
+        open={open}
+        placement="bottom-start"
+        onClose={() => setOpen(false)}
+      >
+        <div className="pa-perm-popover__scroll">
+          <GranularPermissionChecklist
+            catalog={state.catalog}
+            compact
+            disabled={saving || disabled || state.locked}
+            headerLabel={label}
+            selectedKeys={state.effectivePermissionKeys}
+            onChange={async (nextKeys) => {
+              setSaving(true)
+              try {
+                await onSave(nextKeys)
+              } finally {
+                setSaving(false)
+              }
+            }}
+          />
+        </div>
+      </FloatingPopover>
+    </>
+  )
+}
+
 interface SoftwareAccessViewProps {
   initialApp?: ModuleKey
   onOpenMemberDrawer: (accountId: string, moduleKey: ModuleKey) => void
@@ -166,7 +223,6 @@ export function SoftwareAccessView({
   // Batch grant modal
   const [batchOpen, setBatchOpen] = useState(false)
   const [batchSelectedIds, setBatchSelectedIds] = useState<string[]>([])
-  const [batchRole, setBatchRole] = useState<string>('')
   const [batchSaving, setBatchSaving] = useState(false)
 
   const loadAccounts = useCallback(async () => {
@@ -250,11 +306,10 @@ export function SoftwareAccessView({
     if (batchSelectedIds.length === 0) return
     setBatchSaving(true)
     try {
-      const res = await batchGrantSoftwareAccess(activeApp, batchSelectedIds, batchRole || undefined)
+      const res = await batchGrantSoftwareAccess(activeApp, batchSelectedIds)
       emitPassAuthToast(`已批量开通 ${res.grantedAccountIds.length} 人${res.warnings.length ? `（${res.warnings.length} 条提醒）` : ''}`)
       setBatchOpen(false)
       setBatchSelectedIds([])
-      setBatchRole('')
       await Promise.all([loadMembers(activeApp), loadAccounts()])
     } catch (err) {
       emitPassAuthToast(requestErrorMessage(err, '批量开通失败'), 'error')
@@ -263,53 +318,39 @@ export function SoftwareAccessView({
     }
   }
 
-  function renderRoleCell(member: SoftwareAccessMember) {
+  function renderGranularPermCell(member: SoftwareAccessMember) {
     if (member.account.isPlatformAdmin) {
       return (
-        <span className="pa-role-text">
-          <strong>管理员</strong>
-          <span className="pa-muted-text">平台继承</span>
-        </span>
+        <span className="pa-role-text pa-role-text--admin">系统管理员 · 全部权限</span>
       )
     }
     const perm = member.businessPermission
     if (!perm) return <span className="pa-muted-text">—</span>
     if (!perm.ok) return <span className="pa-error-inline">{perm.error.message}</span>
 
-    const options = MODULE_ROLE_OPTIONS[activeApp] ?? []
-    let currentRole = ''
-    if (activeApp === 'formdesk') currentRole = (perm.data as FormDeskBusinessPermissions).profile?.role ?? 'user'
-    if (activeApp === 'stoka') currentRole = (perm.data as StokaBusinessPermissions).profile?.role ?? 'planner'
-    if (activeApp === 'pacta') currentRole = (perm.data as PactaBusinessPermissions).effectiveRole ?? (perm.data as PactaBusinessPermissions).profile?.role ?? 'dispatcher'
-    if (activeApp === 'richer') currentRole = (perm.data as RicherBusinessPermissions).effectiveRole ?? (perm.data as RicherBusinessPermissions).profile?.role ?? 'sales'
-    if (activeApp === 'seal') currentRole = (perm.data as SealBusinessPermissions).profile?.role ?? 'operator'
+    const pp = (
+      perm.data as
+        | FormDeskBusinessPermissions
+        | StokaBusinessPermissions
+        | SealBusinessPermissions
+        | RicherBusinessPermissions
+        | PactaBusinessPermissions
+    ).pagePermissions
+    if (!pp || !pp.catalog.length) return <span className="pa-muted-text">默认权限</span>
 
     return (
-      <ChoiceSelectControl
-        disabled={savingCell === `role:${member.account.id}`}
-        label={`${activeDescriptor.label} 角色`}
-        options={options}
-        selectedValues={currentRole ? [currentRole] : []}
-        showEmptyOption={false}
-        sortOptions={false}
-        onSelectedValuesChange={async (values) => {
-          const nextRole = values[0]
-          if (!nextRole || nextRole === currentRole) return
-          setSavingCell(`role:${member.account.id}`)
+      <PermissionPickerPopover
+        disabled={savingCell === `perm:${member.account.id}`}
+        label={`${activeDescriptor.label} 细分权限`}
+        state={pp}
+        onSave={async (nextKeys) => {
+          setSavingCell(`perm:${member.account.id}`)
           try {
-            if (activeApp === 'formdesk') await setFormDeskRole(member.account.id, nextRole as FormDeskRole)
-            else if (activeApp === 'stoka') {
-              const st = (perm.data as StokaBusinessPermissions).profile?.status ?? 'active'
-              await setStokaBusinessRole(member.account.id, nextRole as StokaRole, st)
-            } else if (activeApp === 'pacta') await setPactaRole(member.account.id, nextRole as PactaRole)
-            else if (activeApp === 'richer') {
-              const st = (perm.data as RicherBusinessPermissions).profile?.status ?? 'active'
-              await setRicherRole(member.account.id, nextRole as RicherRole, st)
-            } else if (activeApp === 'seal') await setSealRole(member.account.id, nextRole)
-            emitPassAuthToast('角色已保存')
+            await setAccountModulePermissions(member.account.id, activeApp, nextKeys)
+            emitPassAuthToast('细分权限已保存')
             await loadMembers(activeApp)
           } catch (err) {
-            emitPassAuthToast(requestErrorMessage(err, '保存角色失败'), 'error')
+            emitPassAuthToast(requestErrorMessage(err, '保存细分权限失败'), 'error')
           } finally {
             setSavingCell(null)
           }
@@ -327,6 +368,10 @@ export function SoftwareAccessView({
 
     if (activeApp === 'pacta') {
       const pData = perm.data as PactaBusinessPermissions
+      const hasAllGroups = pData.pagePermissions?.effectivePermissionKeys.includes('pacta.customer_scope.all') ?? false
+      if (hasAllGroups) {
+        return <span className="pa-muted-text">全部客户集团</span>
+      }
       const selectedIds = pData.customerScope?.customerGroupIds ?? pData.profile?.customerGroupIds ?? []
       const groups = pData.customerGroups ?? data?.customerGroups ?? []
       const selectedNames = groups.filter((g) => selectedIds.includes(g.id)).map((g) => g.name)
@@ -353,6 +398,10 @@ export function SoftwareAccessView({
 
     if (activeApp === 'formdesk') {
       const fData = perm.data as FormDeskBusinessPermissions
+      const hasAllCustomers = fData.pagePermissions?.effectivePermissionKeys.includes('formdesk.customers.scopeAll') ?? false
+      if (hasAllCustomers) {
+        return <span className="pa-muted-text">全部客户</span>
+      }
       const selectedIds = fData.profile?.customerIds ?? []
       const customers = fData.customers ?? []
       const selectedNames = customers.filter((c) => selectedIds.includes(c.id)).map((c) => c.shortName || c.name)
@@ -379,6 +428,10 @@ export function SoftwareAccessView({
 
     if (activeApp === 'stoka') {
       const sData = perm.data as StokaBusinessPermissions
+      const hasAllCustomers = sData.pagePermissions?.effectivePermissionKeys.includes('scope.customers.all') ?? false
+      if (hasAllCustomers) {
+        return <span className="pa-muted-text">全部客户</span>
+      }
       const selectedIds = sData.customerScope?.customerIds ?? []
       const customers = sData.customers ?? []
       const selectedNames = customers.filter((c) => selectedIds.includes(c.id)).map((c) => c.name)
@@ -405,28 +458,19 @@ export function SoftwareAccessView({
 
     if (activeApp === 'richer') {
       const rData = perm.data as RicherBusinessPermissions
-      const role = rData.effectiveRole ?? rData.profile?.role ?? 'sales'
-      if (role !== 'sales') return <span className="pa-muted-text">全局经营数据</span>
+      const hasGlobal = rData.pagePermissions?.effectivePermissionKeys.includes('data.scope.global') ?? false
+      if (hasGlobal) return <span className="pa-muted-text">全局经营数据</span>
       const subCount = member.subordinateAccountIds?.length ?? 0
       return <span>{subCount > 0 ? `本人及 ${subCount} 名下属` : '仅本人'}</span>
     }
 
     if (activeApp === 'seal') {
       const sData = perm.data as SealBusinessPermissions
-      return <span className="pa-muted-text">{sData.profile?.role === 'admin' ? '全局记录' : '经办及授权记录'}</span>
+      const hasGlobal = sData.pagePermissions?.effectivePermissionKeys.includes('case.read_all') ?? false
+      return <span className="pa-muted-text">{hasGlobal ? '全局用印记录' : '经办及授权记录'}</span>
     }
 
     return <span className="pa-muted-text">—</span>
-  }
-
-  function renderPagePermCell(member: SoftwareAccessMember) {
-    if (member.account.isPlatformAdmin) return <span className="pa-muted-text">全局</span>
-    const perm = member.businessPermission
-    if (!perm || !perm.ok) return <span className="pa-muted-text">—</span>
-    const pp = (perm.data as FormDeskBusinessPermissions | StokaBusinessPermissions | SealBusinessPermissions | RicherBusinessPermissions).pagePermissions
-    if (!pp) return <span className="pa-muted-text">默认</span>
-    const count = pp.overrides.allow.length + pp.overrides.deny.length
-    return count > 0 ? <span className="pa-override-tag">微调 {count} 项</span> : <span className="pa-muted-text">默认</span>
   }
 
   function renderCapabilityCell(member: SoftwareAccessMember) {
@@ -471,7 +515,6 @@ export function SoftwareAccessView({
   }
 
   const isCapApp = isCapabilityModule(activeApp)
-  const roleOptionsForBatch = MODULE_ROLE_OPTIONS[activeApp]
 
   return (
     <Page className="pa-page" title="软件授权">
@@ -510,7 +553,6 @@ export function SoftwareAccessView({
               variant="primary"
               onClick={() => {
                 setBatchSelectedIds([])
-                setBatchRole(roleOptionsForBatch?.[0]?.value ?? '')
                 setBatchOpen(true)
               }}
             >
@@ -545,12 +587,11 @@ export function SoftwareAccessView({
                 <tr>
                   <th scope="col">成员</th>
                   {isCapApp ? (
-                    <th scope="col">功能权限开关</th>
+                    <th scope="col">细分权限</th>
                   ) : (
                     <>
-                      <th scope="col">软件角色</th>
+                      <th scope="col">细分权限</th>
                       <th scope="col">数据范围</th>
-                      <th scope="col">页面权限</th>
                     </>
                   )}
                   <th scope="col">最后活跃</th>
@@ -559,7 +600,7 @@ export function SoftwareAccessView({
               </thead>
               <tbody>
                 {filteredMembers.length === 0 && filteredUnauthorized.length === 0 ? (
-                  <TableEmptyState colSpan={isCapApp ? 4 : 6} message="暂无符合条件的成员。" />
+                  <TableEmptyState colSpan={isCapApp ? 4 : 5} message="暂无符合条件的成员。" />
                 ) : (
                   <>
                     {filteredMembers.map((member) => (
@@ -574,9 +615,8 @@ export function SoftwareAccessView({
                           <td>{renderCapabilityCell(member)}</td>
                         ) : (
                           <>
-                            <td>{renderRoleCell(member)}</td>
+                            <td>{renderGranularPermCell(member)}</td>
                             <td>{renderScopeCell(member)}</td>
-                            <td>{renderPagePermCell(member)}</td>
                           </>
                         )}
                         <td>
@@ -600,7 +640,7 @@ export function SoftwareAccessView({
                             <span className="pa-member-inline__user">@{acc.username}</span>
                           </div>
                         </td>
-                        <td colSpan={isCapApp ? 1 : 3}>
+                        <td colSpan={isCapApp ? 1 : 2}>
                           <span className="pa-muted-text">未开通 {activeDescriptor.label}</span>
                         </td>
                         <td>
@@ -626,19 +666,6 @@ export function SoftwareAccessView({
 
       <Modal open={batchOpen} title={`批量开通 ${activeDescriptor.label} ${activeDescriptor.cn}`} onClose={() => setBatchOpen(false)}>
         <div className="stack">
-          {roleOptionsForBatch ? (
-            <FieldFrame label="开通后默认角色">
-              <ChoiceSelectControl
-                label="默认角色"
-                options={roleOptionsForBatch}
-                selectedValues={batchRole ? [batchRole] : []}
-                showEmptyOption={false}
-                sortOptions={false}
-                onSelectedValuesChange={(values) => setBatchRole(values[0] ?? '')}
-              />
-            </FieldFrame>
-          ) : null}
-
           <div className="pa-drawer-subpanel__label">
             选择未开通的在用成员（已选 {batchSelectedIds.length}/{unauthorizedActiveAccounts.length}）
           </div>

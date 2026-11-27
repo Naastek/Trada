@@ -130,7 +130,7 @@ function accountStatusLabel(status: CurrentAccount['status']) {
 }
 
 function accountRoleLabel(account: CurrentAccount) {
-  return account.isPlatformAdmin ? '平台管理员' : '普通账号'
+  return account.isPlatformAdmin ? '系统管理员' : '普通用户'
 }
 
 function accountDisplayName(account: CurrentAccount) {
@@ -257,7 +257,7 @@ const VIEW_LABELS: Record<PassAuthView, string> = {
   feishu: '飞书集成',
   overview: '所有应用',
   users: '成员目录',
-  roles: '岗位角色',
+  roles: '人员角色',
   apps: '软件授权',
   org: '组织汇报',
   audit: '登录与诊断',
@@ -439,8 +439,8 @@ function PassAuthWorkspace({
             <SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={{
               displayName: accountDisplayName(account),
               username: account.username,
-              role: account.isPlatformAdmin ? '管理员' : '普通用户',
-              note: displayRemark(account.platformRoleLabel, [accountRoleLabel(account), ...(account.isPlatformAdmin ? ['admin', 'platform_admin', '管理员'] : ['standard', '普通用户'])]),
+              role: account.isPlatformAdmin ? '系统管理员' : '普通用户',
+              note: displayRemark(account.platformRoleLabel, [accountRoleLabel(account), ...(account.isPlatformAdmin ? ['admin', 'platform_admin', '管理员', '平台管理员', '系统管理员'] : ['standard', '普通账号', '普通用户'])]),
             }}>
               <SidebarUserMenuAction disabled={loggingOut} icon={<LogOut aria-hidden="true" size={16} />} label="退出登录" onClick={() => void requestLogout()} />
             </SidebarUserMenu>
@@ -484,7 +484,7 @@ function PassAuthWorkspace({
                       type="button"
                     >
                       <Briefcase aria-hidden="true" size={16} />
-                      <span>岗位角色</span>
+                      <span>人员角色</span>
                     </button>
                     <button
                       className={view === 'apps' ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'}
@@ -555,7 +555,7 @@ function PassAuthWorkspace({
                     onClick={() => void changeView('roles')}
                   >
                     <Briefcase aria-hidden="true" size={16} />
-                    <span className="passauth-nav-label">岗位角色</span>
+                    <span className="passauth-nav-label">人员角色</span>
                   </button>
                   <button
                     className={`nav-item passauth-nav-item ${view === 'apps' ? 'nav-item--active' : ''}`}

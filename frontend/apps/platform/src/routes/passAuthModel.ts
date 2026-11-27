@@ -21,7 +21,7 @@ export const BUSINESS_APPS: readonly BusinessAppDescriptor[] = [
     cn: '制单',
     paradigm: 'role_scope',
     category: '效率工具',
-    dataBoundaryHint: '按授权客户范围访问单据与主体资料；个人签名仅本人维护，公共签章仅管理员维护。',
+    dataBoundaryHint: '按细分权限与授权客户范围访问单据与主体资料；勾选「查看全部客户」可跨客户查阅。',
   },
   {
     key: 'stoka',
@@ -29,7 +29,7 @@ export const BUSINESS_APPS: readonly BusinessAppDescriptor[] = [
     cn: '计划',
     paradigm: 'role_scope',
     category: '业务管理',
-    dataBoundaryHint: '按 7 档业务角色与可见客户范围隔离计划、订单与船期视图；默认客户仅影响初始筛选。',
+    dataBoundaryHint: '按细分权限与可见客户范围隔离计划、订单与船期视图；默认客户仅影响初始筛选。',
   },
   {
     key: 'pacta',
@@ -37,7 +37,7 @@ export const BUSINESS_APPS: readonly BusinessAppDescriptor[] = [
     cn: '合同履约',
     paradigm: 'role_scope',
     category: '业务管理',
-    dataBoundaryHint: '按履约制单员/管理员角色及授权客户集团范围隔离合同与履约订单；不选客户集团表示全部集团。',
+    dataBoundaryHint: '按细分权限与授权客户集团范围隔离合同与履约订单；勾选「查看全部客户集团」或留空表示全部集团。',
   },
   {
     key: 'richer',
@@ -45,7 +45,7 @@ export const BUSINESS_APPS: readonly BusinessAppDescriptor[] = [
     cn: '管理会计',
     paradigm: 'role_scope',
     category: '业务管理',
-    dataBoundaryHint: '业务员可见本人及组织汇报树下所有递归下属的采销业务；财务与管理员可见全局经营数据。',
+    dataBoundaryHint: '默认按组织汇报树查看本人及所有递归下属的采销业务；勾选「查看全局业务与毛利」可查阅全局经营数据。',
   },
   {
     key: 'seal',
@@ -53,7 +53,7 @@ export const BUSINESS_APPS: readonly BusinessAppDescriptor[] = [
     cn: '用印归档',
     paradigm: 'role_scope',
     category: '流程办理',
-    dataBoundaryHint: '独立权限边界，不受组织汇报树影响；管理员可查看全局记录，印章资产另行授权。',
+    dataBoundaryHint: '独立权限边界，不受组织汇报树影响；勾选「查看全局用印记录」可查看全员记录。',
   },
   {
     key: 'folio',
@@ -61,7 +61,7 @@ export const BUSINESS_APPS: readonly BusinessAppDescriptor[] = [
     cn: '资料中心',
     paradigm: 'capability',
     category: '基础服务',
-    dataBoundaryHint: '共享全站主体与联系人主档；普通成员可按功能开关编辑资料，运维类操作仅平台管理员可用。',
+    dataBoundaryHint: '共享全站主体与联系人主档；普通用户可按细分权限编辑资料，运维类操作仅系统管理员可用。',
   },
   {
     key: 'expenses',
@@ -69,7 +69,7 @@ export const BUSINESS_APPS: readonly BusinessAppDescriptor[] = [
     cn: '费用报销',
     paradigm: 'capability',
     category: '流程办理',
-    dataBoundaryHint: '报销批次严格按本人隔离，平台管理员亦不可查看他人私人报销草稿；规则配置仅管理员可改。',
+    dataBoundaryHint: '报销批次严格按本人隔离，系统管理员亦不可查看他人私人报销草稿；规则配置仅系统管理员可改。',
   },
   {
     key: 'calculator',
@@ -77,7 +77,7 @@ export const BUSINESS_APPS: readonly BusinessAppDescriptor[] = [
     cn: '盈利测算',
     paradigm: 'capability',
     category: '效率工具',
-    dataBoundaryHint: '测算记录严格按本人隔离，平台管理员亦不读取他人私人测算记录。',
+    dataBoundaryHint: '测算记录严格按本人隔离，系统管理员亦不读取他人私人测算记录。',
   },
   {
     key: 'buttercheck',
@@ -143,7 +143,7 @@ export function enabledModulesCount(account: Pick<AccountWithGrants, 'status' | 
 
 export function enabledModulesSummary(account: Pick<AccountWithGrants, 'status' | 'isPlatformAdmin' | 'grants'>): string {
   if (account.status === 'disabled') return '账号已停用，授权已冻结'
-  if (account.isPlatformAdmin) return `全部 ${BUSINESS_APPS.length} 款业务软件（平台管理员继承）`
+  if (account.isPlatformAdmin) return `全部 ${BUSINESS_APPS.length} 款业务软件（系统管理员继承）`
   const names = BUSINESS_APPS
     .filter((app) => account.grants.some((grant) => grant.moduleKey === app.key && grant.enabled))
     .map((app) => `${app.label} ${app.cn}`)

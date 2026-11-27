@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
-import { Check, Plus, RotateCcw } from 'lucide-react'
+import { Check, ChevronDown, ChevronUp, Plus, RotateCcw } from 'lucide-react'
 import type { ModuleKey } from '@trada/shared/moduleAccess'
 import { Checkbox } from '@trada/ui/checkbox'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
@@ -13,16 +13,18 @@ import {
   assignAccountRoleTemplate,
   createRoleTemplate,
   deleteRoleTemplate,
+  getPermissionCatalogs,
   listAccounts,
   listRoleTemplates,
   requestErrorMessage,
   updateRoleTemplate,
   type AccountWithGrants,
+  type AppPermissionCatalogEntry,
   type RoleTemplate,
-  type RoleTemplateModuleRoles,
+  type RoleTemplateModulePermissions,
 } from '../api'
+import { GranularPermissionChecklist } from '../components/GranularPermissionChecklist'
 import { emitPassAuthToast } from '../components/toastEvents'
-import { MODULE_ROLE_OPTIONS, defaultModuleRole, moduleRoleLabel, roleTemplateRoleForModule } from './orgRoleModel'
 import {
   BUSINESS_APPS,
   SOFTWARE_CATEGORIES,
@@ -36,11 +38,48 @@ interface RoleTemplatesViewProps {
   onOpenMemberDrawer: (accountId: string) => void
 }
 
+function summarizeTemplateAppPermissions(
+  tpl: RoleTemplate,
+  moduleKey: ModuleKey,
+  catalogEntry: AppPermissionCatalogEntry | undefined,
+): { label: string; strong: boolean; tooltip: string } {
+  const configured = tpl.modulePermissions?.[moduleKey]
+  const catalog = catalogEntry?.catalog ?? []
+  const nonAdminItems = catalog.filter((item) => !item.adminOnly)
+  const labelByKey = new Map(catalog.map((item) => [item.key, item.label]))
+
+  if (!configured) {
+    return {
+      label: '默认权限',
+      strong: false,
+      tooltip: '未单独勾选细分权限，应用时按该软件默认权限生效',
+    }
+  }
+
+  const validKeys = catalog.length > 0 ? configured.filter((key) => labelByKey.has(key)) : configured
+  const total = nonAdminItems.length || catalog.length
+  const labels = validKeys.map((key) => labelByKey.get(key) ?? key)
+  const tooltip = labels.length > 0 ? labels.join('、') : '未勾选任何细分权限'
+
+  if (total > 0 && validKeys.length >= total) {
+    return { label: `全功能（${validKeys.length} 项）`, strong: true, tooltip }
+  }
+  if (validKeys.length === 0) {
+    return { label: '仅访问（0 项）', strong: false, tooltip }
+  }
+  return {
+    label: total > 0 ? `已选 ${validKeys.length}/${total} 项` : `已选 ${validKeys.length} 项`,
+    strong: false,
+    tooltip,
+  }
+}
+
 export function RoleTemplatesView({ onOpenMemberDrawer }: RoleTemplatesViewProps) {
   const { confirm, confirmDialog } = useConfirmDialog()
   const [mode, setMode] = useState<RoleViewMode>('matrix')
   const [templates, setTemplates] = useState<RoleTemplate[]>([])
   const [accounts, setAccounts] = useState<AccountWithGrants[]>([])
+  const [catalogs, setCatalogs] = useState<AppPermissionCatalogEntry[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
@@ -55,17 +94,23 @@ export function RoleTemplatesView({ onOpenMemberDrawer }: RoleTemplatesViewProps
   const [draftName, setDraftName] = useState('')
   const [draftDescription, setDraftDescription] = useState('')
   const [draftModuleKeys, setDraftModuleKeys] = useState<ModuleKey[]>([])
-  const [draftModuleRoles, setDraftModuleRoles] = useState<RoleTemplateModuleRoles>({})
+  const [draftModulePermissions, setDraftModulePermissions] = useState<RoleTemplateModulePermissions>({})
+  const [expandedDraftApp, setExpandedDraftApp] = useState<ModuleKey | null>(null)
   const [saving, setSaving] = useState(false)
 
   const loadData = useCallback(async () => {
     setError('')
     try {
-      const [tplRes, accRes] = await Promise.all([listRoleTemplates(), listAccounts()])
+      const [tplRes, accRes, catRes] = await Promise.all([
+        listRoleTemplates(),
+        listAccounts(),
+        getPermissionCatalogs().catch(() => ({ catalogs: [] as AppPermissionCatalogEntry[] })),
+      ])
       setTemplates(tplRes.templates)
       setAccounts(accRes.accounts)
+      setCatalogs(catRes.catalogs)
     } catch (err) {
-      setError(requestErrorMessage(err, '无法加载岗位角色数据'))
+      setError(requestErrorMessage(err, '无法加载人员角色数据'))
     } finally {
       setLoading(false)
     }
@@ -76,6 +121,10 @@ export function RoleTemplatesView({ onOpenMemberDrawer }: RoleTemplatesViewProps
   }, [loadData])
 
   const templateById = useMemo(() => new Map(templates.map((t) => [t.id, t])), [templates])
+  const catalogByModule = useMemo(
+    () => new Map(catalogs.map((entry) => [entry.moduleKey, entry])),
+    [catalogs],
+  )
 
   const boundAccounts = useMemo(
     () => accounts.filter((acc) => !acc.isPlatformAdmin && Boolean(acc.roleTemplateId)),
@@ -116,7 +165,8 @@ export function RoleTemplatesView({ onOpenMemberDrawer }: RoleTemplatesViewProps
     setDraftName('')
     setDraftDescription('')
     setDraftModuleKeys([])
-    setDraftModuleRoles({})
+    setDraftModulePermissions({})
+    setExpandedDraftApp(null)
     setModalOpen(true)
   }
 
@@ -125,24 +175,42 @@ export function RoleTemplatesView({ onOpenMemberDrawer }: RoleTemplatesViewProps
     setDraftName(tpl.name)
     setDraftDescription(tpl.description)
     setDraftModuleKeys([...tpl.moduleKeys])
-    setDraftModuleRoles({ ...tpl.moduleRoles })
+    const initialPermissions: RoleTemplateModulePermissions = {}
+    for (const key of tpl.moduleKeys) {
+      if (tpl.modulePermissions?.[key]) {
+        initialPermissions[key] = [...tpl.modulePermissions[key]!]
+      } else {
+        const cat = catalogByModule.get(key)
+        if (cat?.available && Array.isArray(cat.defaultPermissionKeys)) {
+          initialPermissions[key] = [...cat.defaultPermissionKeys]
+        }
+      }
+    }
+    setDraftModulePermissions(initialPermissions)
+    setExpandedDraftApp(tpl.moduleKeys[0] ?? null)
     setModalOpen(true)
   }
 
   function toggleDraftModule(key: ModuleKey, checked: boolean) {
     if (checked) {
       setDraftModuleKeys((prev) => (prev.includes(key) ? prev : [...prev, key]))
-      const defRole = defaultModuleRole(key)
-      if (defRole && !roleTemplateRoleForModule(draftModuleRoles, key)) {
-        setDraftModuleRoles((prev) => ({ ...prev, [key]: defRole }))
-      }
+      setDraftModulePermissions((prev) => {
+        if (prev[key] !== undefined) return prev
+        const cat = catalogByModule.get(key)
+        return {
+          ...prev,
+          [key]: cat?.available && Array.isArray(cat.defaultPermissionKeys) ? [...cat.defaultPermissionKeys] : [],
+        }
+      })
+      setExpandedDraftApp(key)
     } else {
       setDraftModuleKeys((prev) => prev.filter((k) => k !== key))
-      setDraftModuleRoles((prev) => {
+      setDraftModulePermissions((prev) => {
         const next = { ...prev }
-        delete next[key as keyof RoleTemplateModuleRoles]
+        delete next[key]
         return next
       })
+      setExpandedDraftApp((cur) => (cur === key ? null : cur))
     }
   }
 
@@ -150,23 +218,29 @@ export function RoleTemplatesView({ onOpenMemberDrawer }: RoleTemplatesViewProps
     if (!draftName.trim()) return
     setSaving(true)
     try {
+      const modulePermissions: RoleTemplateModulePermissions = {}
+      for (const key of draftModuleKeys) {
+        if (draftModulePermissions[key] !== undefined) {
+          modulePermissions[key] = draftModulePermissions[key]
+        }
+      }
       const payload = {
         name: draftName.trim(),
         description: draftDescription.trim(),
         moduleKeys: draftModuleKeys,
-        moduleRoles: draftModuleRoles,
+        modulePermissions,
       }
       if (editingTemplate) {
         await updateRoleTemplate(editingTemplate.id, payload)
-        emitPassAuthToast(`已更新岗位模板「${payload.name}」`)
+        emitPassAuthToast(`已更新人员角色「${payload.name}」`)
       } else {
         await createRoleTemplate(payload)
-        emitPassAuthToast(`已创建岗位模板「${payload.name}」`)
+        emitPassAuthToast(`已创建人员角色「${payload.name}」`)
       }
       setModalOpen(false)
       await loadData()
     } catch (err) {
-      emitPassAuthToast(requestErrorMessage(err, '保存岗位模板失败'), 'error')
+      emitPassAuthToast(requestErrorMessage(err, '保存人员角色失败'), 'error')
     } finally {
       setSaving(false)
     }
@@ -174,8 +248,8 @@ export function RoleTemplatesView({ onOpenMemberDrawer }: RoleTemplatesViewProps
 
   async function handleDeleteTemplate(tpl: RoleTemplate) {
     const ok = await confirm({
-      title: `删除岗位模板「${tpl.name}」`,
-      message: '删除后，已绑定该岗位的成员将转为「按人单配」，其已开通的软件权限不会被撤销。',
+      title: `删除人员角色「${tpl.name}」`,
+      message: '删除后，已绑定该角色的成员将转为「按人单配」，其已开通的软件与细分权限不会被撤销。',
       confirmLabel: '确认删除',
       confirmVariant: 'danger',
     })
@@ -184,10 +258,10 @@ export function RoleTemplatesView({ onOpenMemberDrawer }: RoleTemplatesViewProps
     try {
       await deleteRoleTemplate(tpl.id)
       setModalOpen(false)
-      emitPassAuthToast(`已删除岗位模板「${tpl.name}」`)
+      emitPassAuthToast(`已删除人员角色「${tpl.name}」`)
       await loadData()
     } catch (err) {
-      emitPassAuthToast(requestErrorMessage(err, '删除岗位模板失败'), 'error')
+      emitPassAuthToast(requestErrorMessage(err, '删除人员角色失败'), 'error')
     } finally {
       setSaving(false)
     }
@@ -199,21 +273,21 @@ export function RoleTemplatesView({ onOpenMemberDrawer }: RoleTemplatesViewProps
     try {
       await assignAccountRoleTemplate(acc.id, acc.roleTemplateId, true)
       await loadData()
-      emitPassAuthToast(`已将 ${accountDisplayName(acc)} 对齐至岗位模板`)
+      emitPassAuthToast(`已将 ${accountDisplayName(acc)} 对齐至人员角色`)
     } catch (err) {
-      emitPassAuthToast(requestErrorMessage(err, '对齐岗位模板失败'), 'error')
+      emitPassAuthToast(requestErrorMessage(err, '对齐人员角色失败'), 'error')
     } finally {
       setSyncingAccountId(null)
     }
   }
 
   return (
-    <Page className="pa-page" title="岗位角色">
+    <Page className="pa-page" title="人员角色">
       <div className="pa-view-topbar">
         <SegmentedControl
-          ariaLabel="岗位角色视图"
+          ariaLabel="人员角色视图"
           options={[
-            { value: 'matrix', label: '岗位权限矩阵' },
+            { value: 'matrix', label: '角色权限矩阵' },
             { value: 'reconcile', label: `绑定成员对账（${boundAccounts.length}）` },
           ]}
           value={mode}
@@ -221,24 +295,24 @@ export function RoleTemplatesView({ onOpenMemberDrawer }: RoleTemplatesViewProps
         />
         <div className="pa-view-topbar__right">
           <HelpTip
-            content="将岗位模板分配给成员时，PassAuth 自动开通对应业务软件并同步软件内角色；后续可在成员抽屉按人微调。平台管理员始终继承全部软件管理员权限。"
+            content="人员角色直接定义各软件的细分权限勾选项，不再区分软件内角色。绑定成员时自动开通对应软件并同步细分权限；系统管理员始终拥有全部权限。"
             label="同步规则"
             triggerText="同步规则"
           />
           <Button icon={<Plus aria-hidden="true" size={15} />} variant="primary" onClick={openCreateModal}>
-            新建岗位模板
+            新建人员角色
           </Button>
         </div>
       </div>
 
       {loading ? (
-        <LoadingState message="正在加载岗位角色..." />
+        <LoadingState message="正在加载人员角色..." />
       ) : error ? (
         <ErrorState message={error} action={<Button onClick={() => void loadData()}>重试</Button>} />
       ) : mode === 'matrix' ? (
         <div className="pa-table-surface">
           <ScrollArea className="pa-table-scroll">
-            <table aria-label="岗位权限矩阵" className="data-table trada-data-table--sticky-first-col pa-matrix-table">
+            <table aria-label="人员角色权限矩阵" className="data-table trada-data-table--sticky-first-col pa-matrix-table">
               <thead>
                 <tr>
                   <th scope="col" className="pa-matrix-app-col">业务软件</th>
@@ -273,7 +347,7 @@ export function RoleTemplatesView({ onOpenMemberDrawer }: RoleTemplatesViewProps
               </thead>
               <tbody>
                 {templates.length === 0 ? (
-                  <TableEmptyState colSpan={1} message="尚未创建任何岗位模板，点击右上角「新建岗位模板」开始配置。" />
+                  <TableEmptyState colSpan={1} message="尚未创建任何人员角色，点击右上角「新建人员角色」开始配置。" />
                 ) : (
                   SOFTWARE_CATEGORIES.map((category) => {
                     const apps = BUSINESS_APPS.filter((a) => a.category === category)
@@ -297,18 +371,19 @@ export function RoleTemplatesView({ onOpenMemberDrawer }: RoleTemplatesViewProps
                                   </td>
                                 )
                               }
-                              const roleVal = roleTemplateRoleForModule(tpl.moduleRoles, app.key)
-                              const roleText = moduleRoleLabel(app.key, roleVal)
+                              const summary = summarizeTemplateAppPermissions(
+                                tpl,
+                                app.key,
+                                catalogByModule.get(app.key),
+                              )
                               return (
-                                <td key={tpl.id} className="pa-matrix-cell">
-                                  {roleText ? (
-                                    <span className={`pa-matrix-badge${roleVal === 'admin' || roleVal === 'finance' ? ' pa-matrix-badge--strong' : ''}`}>
-                                      {roleText}
+                                <td key={tpl.id} className="pa-matrix-cell" title={summary.tooltip}>
+                                  {summary.strong ? (
+                                    <span className="pa-matrix-badge pa-matrix-badge--strong">
+                                      <Check aria-hidden="true" size={12} /> {summary.label}
                                     </span>
                                   ) : (
-                                    <span className="pa-matrix-check">
-                                      <Check aria-hidden="true" size={13} /> 开通
-                                    </span>
+                                    <span className="pa-matrix-badge">{summary.label}</span>
                                   )}
                                 </td>
                               )
@@ -333,8 +408,8 @@ export function RoleTemplatesView({ onOpenMemberDrawer }: RoleTemplatesViewProps
             } : undefined}
           >
             <ChoiceSelectControl
-              allLabel="全部岗位模板"
-              label="岗位模板"
+              allLabel="全部人员角色"
+              label="人员角色"
               options={templates.map((t) => ({ value: t.id, label: t.name }))}
               selectedValues={selectedTemplateFilter ? [selectedTemplateFilter] : []}
               onSelectedValuesChange={(values) => setSelectedTemplateFilter(values[0] ?? '')}
@@ -350,7 +425,7 @@ export function RoleTemplatesView({ onOpenMemberDrawer }: RoleTemplatesViewProps
                 <thead>
                   <tr>
                     <th scope="col">成员</th>
-                    <th scope="col">绑定岗位</th>
+                    <th scope="col">绑定角色</th>
                     <th scope="col">微调差异明细</th>
                     <th scope="col">状态</th>
                     <th scope="col">操作</th>
@@ -374,7 +449,7 @@ export function RoleTemplatesView({ onOpenMemberDrawer }: RoleTemplatesViewProps
                           <td>{tpl?.name ?? '—'}</td>
                           <td>
                             {diff.count === 0 ? (
-                              <span className="pa-muted-text">与模板完全一致</span>
+                              <span className="pa-muted-text">与角色完全一致</span>
                             ) : (
                               <span className="pa-override-tag">{diff.items.join('，')}</span>
                             )}
@@ -392,7 +467,7 @@ export function RoleTemplatesView({ onOpenMemberDrawer }: RoleTemplatesViewProps
                                   icon={<RotateCcw aria-hidden="true" size={13} />}
                                   onClick={() => void handleRealignAccount(acc)}
                                 >
-                                  对齐模板
+                                  对齐角色
                                 </TextAction>
                               ) : null}
                               <TextAction onClick={() => onOpenMemberDrawer(acc.id)}>权限</TextAction>
@@ -410,59 +485,99 @@ export function RoleTemplatesView({ onOpenMemberDrawer }: RoleTemplatesViewProps
       )}
 
       <Modal
+        className="pa-role-modal"
+        mobilePresentation="sheet"
         open={modalOpen}
-        title={editingTemplate ? `编辑岗位模板：${editingTemplate.name}` : '新建岗位模板'}
+        title={editingTemplate ? `编辑人员角色：${editingTemplate.name}` : '新建人员角色'}
         onClose={() => setModalOpen(false)}
       >
         <div className="stack">
           <div className="pa-form-grid">
             <Field
-              label="岗位名称"
-              placeholder="如：销售主管、履约制单专员"
+              label="角色名称"
+              placeholder="如：老板、财务、业务销售、销售助理"
               value={draftName}
               onChange={setDraftName}
             />
             <Field
-              label="岗位说明（可选）"
+              label="角色说明（可选）"
               placeholder="简要说明适用职责"
               value={draftDescription}
               onChange={setDraftDescription}
             />
           </div>
 
-          <div className="pa-drawer-subpanel__label">包含的业务软件与默认角色（已选 {draftModuleKeys.length}/{BUSINESS_APPS.length}）</div>
+          <div className="pa-drawer-subpanel__label">
+            包含的业务软件与细分权限（已选 {draftModuleKeys.length}/{BUSINESS_APPS.length}）
+          </div>
           <div className="pa-hairline-list">
             {BUSINESS_APPS.map((app) => {
               const checked = draftModuleKeys.includes(app.key)
-              const roleOptions = MODULE_ROLE_OPTIONS[app.key]
-              const currentRole = roleTemplateRoleForModule(draftModuleRoles, app.key) ?? defaultModuleRole(app.key) ?? ''
+              const expanded = checked && expandedDraftApp === app.key
+              const catalogEntry = catalogByModule.get(app.key)
+              const catalogItems = Array.isArray(catalogEntry?.catalog) ? catalogEntry.catalog : []
+              const defaultKeys = Array.isArray(catalogEntry?.defaultPermissionKeys) ? catalogEntry.defaultPermissionKeys : []
+              const hasCatalog = Boolean(catalogEntry?.available && catalogItems.length > 0)
+              const selectedKeys = draftModulePermissions[app.key] ?? defaultKeys
+              const nonAdminCount = catalogItems.filter((item) => !item.adminOnly).length
+              const selectedCount = catalogItems.length > 0
+                ? selectedKeys.filter((key) => catalogItems.some((item) => item.key === key)).length
+                : selectedKeys.length
+
               return (
                 <div key={app.key} className="pa-tpl-app-row">
-                  <Checkbox
-                    checked={checked}
-                    size="compact"
-                    onCheckedChange={(next) => toggleDraftModule(app.key, next)}
-                  >
-                    <span className="pa-hairline-row__app">
-                      <strong>{app.label}</strong>
-                      <span className="pa-hairline-row__cn">{app.cn}</span>
+                  <div className="pa-tpl-app-row__head">
+                    <Checkbox
+                      checked={checked}
+                      size="compact"
+                      onCheckedChange={(next) => toggleDraftModule(app.key, next)}
+                    >
+                      <span className="pa-hairline-row__app">
+                        <strong>{app.label}</strong>
+                        <span className="pa-hairline-row__cn">{app.cn}</span>
+                      </span>
+                    </Checkbox>
+                    <span className="pa-tpl-app-row__summary">
+                      {!checked
+                        ? '未启用'
+                        : hasCatalog
+                          ? `已选 ${selectedCount}/${nonAdminCount || catalogItems.length} 项细分权限`
+                          : '已启用'}
                     </span>
-                  </Checkbox>
-                  {checked && roleOptions ? (
-                    <ChoiceSelectControl
-                      label={`${app.label} 默认角色`}
-                      options={roleOptions}
-                      selectedValues={currentRole ? [currentRole] : []}
-                      showEmptyOption={false}
-                      sortOptions={false}
-                      onSelectedValuesChange={(values) => {
-                        if (values[0]) {
-                          setDraftModuleRoles((prev) => ({ ...prev, [app.key]: values[0] }))
-                        }
-                      }}
-                    />
-                  ) : checked ? (
-                    <span className="pa-muted-text">默认开通全功能</span>
+                    {checked ? (
+                      <button
+                        aria-expanded={expanded}
+                        aria-label={`展开 ${app.label} 细分权限`}
+                        className="pa-hairline-row__chevron"
+                        type="button"
+                        onClick={() => setExpandedDraftApp((cur) => (cur === app.key ? null : app.key))}
+                      >
+                        {expanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+                      </button>
+                    ) : <span />}
+                  </div>
+                  {expanded ? (
+                    <div className="pa-tpl-app-row__body">
+                      {hasCatalog ? (
+                        <GranularPermissionChecklist
+                          catalog={catalogItems}
+                          selectedKeys={selectedKeys}
+                          onChange={(nextKeys) =>
+                            setDraftModulePermissions((prev) => ({ ...prev, [app.key]: nextKeys }))
+                          }
+                          onResetDefault={() =>
+                            setDraftModulePermissions((prev) => ({
+                              ...prev,
+                              [app.key]: [...defaultKeys],
+                            }))
+                          }
+                        />
+                      ) : (
+                        <span className="pa-muted-note">
+                          {catalogEntry?.error || '暂未获取到该软件的细分权限目录'}
+                        </span>
+                      )}
+                    </div>
                   ) : null}
                 </div>
               )
@@ -472,7 +587,7 @@ export function RoleTemplatesView({ onOpenMemberDrawer }: RoleTemplatesViewProps
           <ModalActions>
             {editingTemplate ? (
               <Button variant="danger" onClick={() => void handleDeleteTemplate(editingTemplate)}>
-                删除模板
+                删除角色
               </Button>
             ) : null}
             <Button onClick={() => setModalOpen(false)}>取消</Button>
@@ -482,7 +597,7 @@ export function RoleTemplatesView({ onOpenMemberDrawer }: RoleTemplatesViewProps
               variant="primary"
               onClick={() => void handleSaveTemplate()}
             >
-              保存模板
+              保存角色
             </Button>
           </ModalActions>
         </div>

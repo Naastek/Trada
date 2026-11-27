@@ -49,7 +49,7 @@ export function registerSoftwareAccessRoutes(app: express.Express, ctx: AppConte
         account.isPlatformAdmin || repository.getModuleGrant(account.id, moduleKey).enabled,
       )
 
-      const pactaBulk = moduleKey === 'pacta' && moduleAdminClient?.listPactaUsers
+      const pactaBulk = moduleKey === 'pacta' && moduleAdminClient?.listPactaUsers && !moduleAdminClient?.getPactaPermissions
         ? await modulePermissionResult(() => moduleAdminClient.listPactaUsers!())
         : null
       const pactaUserMap = pactaBulk?.ok

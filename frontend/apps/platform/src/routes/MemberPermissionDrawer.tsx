@@ -28,61 +28,41 @@ import {
   requestErrorMessage,
   resetAccountPassword,
   setAccountManager,
+  setAccountModulePermissions,
   setAccountProfile,
   setAccountStatus,
   setCapabilities,
   setFormDeskCustomerPermissions,
-  setFormDeskPagePermissions,
   setFormDeskPhone,
-  setFormDeskRole,
   setModuleGrant,
   setPactaCustomerGroups,
-  setPactaRole,
   setPlatformRoleLabel,
-  setRicherPagePermissions,
   setRicherRole,
-  setSealPagePermissions,
-  setSealRole,
   setSealStatus,
   setStokaBusinessRole,
   setStokaCustomerScope,
   setStokaDefaultManagedCustomers,
-  setStokaPagePermissions,
   type AccountType,
   type AccountWithGrants,
   type AppPagePermissionState,
   type BusinessPermissions,
   type CapabilityApp,
   type CapabilityState,
-  type FormDeskRole,
   type ModuleAccessStatusResponse,
   type OrgTreeAccount,
-  type PactaRole,
   type RicherLocalStatus,
-  type RicherRole,
   type RoleTemplate,
   type SealLocalStatus,
   type StokaLocalStatus,
-  type StokaRole,
   type TemporaryPasswordCredential,
   type TrustedDevice,
 } from '../api'
+import { GranularPermissionChecklist } from '../components/GranularPermissionChecklist'
 import { emitPassAuthToast } from '../components/toastEvents'
 import { ActivityCell, InlineSwitch } from '../components/PassAuthPrimitives'
-import {
-  FORMDESK_ROLE_OPTIONS,
-  RICHER_ROLE_OPTIONS,
-  SEAL_ROLE_OPTIONS,
-  STOKA_ROLE_OPTIONS,
-  formDeskRoleLabel,
-  richerRoleLabel,
-  sealRoleLabel,
-  stokaRoleLabel,
-} from './businessPermissionPresentation'
 import { canAssignManager, collectDescendantIds } from './orgRoleModel'
 import {
   BUSINESS_APPS,
-  PACTA_ROLE_OPTIONS,
   accountDisplayName,
   enabledModulesCount,
   formatFullDateTime,
@@ -333,12 +313,12 @@ export function MemberPermissionDrawer({
       setBusinessPerms({})
       setCapabilityStates({})
       if (result.syncResult.warnings.length > 0) {
-        emitPassAuthToast(`岗位已更新，部分模块同步提醒：${result.syncResult.warnings.map((w) => w.message).join('；')}`, 'info')
+        emitPassAuthToast(`人员角色已更新，部分模块同步提醒：${result.syncResult.warnings.map((w) => w.message).join('；')}`, 'info')
       } else {
-        emitPassAuthToast(nextTemplateId ? '已应用岗位模板并同步对应软件权限' : '已切换为按人单配')
+        emitPassAuthToast(nextTemplateId ? '已应用人员角色并同步对应软件细分权限' : '已切换为按人单配')
       }
     } catch (error) {
-      emitPassAuthToast(requestErrorMessage(error, '更新岗位模板失败'), 'error')
+      emitPassAuthToast(requestErrorMessage(error, '更新人员角色失败'), 'error')
     } finally {
       setSavingKey(null)
     }
@@ -384,10 +364,10 @@ export function MemberPermissionDrawer({
     let confirmation: string | undefined
     if (adminChanged) {
       const ok = await confirm({
-        title: nextAdmin ? '升级为平台管理员' : '取消平台管理员权限',
+        title: nextAdmin ? '升级为系统管理员' : '取消系统管理员身份',
         message: nextAdmin
           ? `升级后，${accountDisplayName(account)} 将拥有全部 10 款业务软件的管理员权限及 PassAuth 管理权。`
-          : `取消后，${accountDisplayName(account)} 将转为普通账号，仅保留已开通模块的业务权限。`,
+          : `取消后，${accountDisplayName(account)} 将转为普通用户，仅保留已开通模块的细分权限。`,
         requiredText: account.username,
         confirmLabel: '确认变更',
         confirmVariant: 'danger',
@@ -500,6 +480,12 @@ export function MemberPermissionDrawer({
     }
   }
 
+  function formatPermCount(pp: AppPagePermissionState | undefined): string {
+    if (!pp || !pp.catalog.length) return '已开通'
+    const count = pp.catalog.filter((item) => pp.effectivePermissionKeys.includes(item.key)).length
+    return count >= pp.catalog.length ? '全功能' : `已选 ${count}/${pp.catalog.length} 项`
+  }
+
   function renderAppRowSummary(moduleKey: ModuleKey): { text: string; isOverride: boolean } {
     const enabled = isModuleEnabledForAccount(account!, moduleKey)
     if (account!.status === 'disabled') return { text: '已停用', isOverride: false }
@@ -508,7 +494,7 @@ export function MemberPermissionDrawer({
       return { text: '未开通', isOverride: !account!.isPlatformAdmin && inTemplate }
     }
     if (account!.isPlatformAdmin) {
-      return { text: '管理员 · 平台继承', isOverride: false }
+      return { text: '系统管理员 · 全部权限', isOverride: false }
     }
 
     const inTemplate = Boolean(currentTemplate?.moduleKeys.includes(moduleKey))
@@ -516,32 +502,34 @@ export function MemberPermissionDrawer({
 
     if (moduleKey === 'formdesk') {
       const perm = businessPerms.formdesk
-      if (perm?.ok && perm.data.profile) {
-        const role = formDeskRoleLabel(perm.data.profile.role)
-        const count = perm.data.profile.customerIds.length
-        const scope = count === 0 ? '全部客户' : `${count} 家客户`
-        return { text: `${role} · ${scope}`, isOverride: grantOverride }
+      if (perm?.ok) {
+        const permLabel = formatPermCount(perm.data.pagePermissions)
+        const hasAll = perm.data.pagePermissions?.effectivePermissionKeys.includes('formdesk.customers.scopeAll') ?? false
+        const count = perm.data.profile?.customerIds.length ?? 0
+        const scope = hasAll || count === 0 ? '全部客户' : `${count} 家客户`
+        return { text: `${permLabel} · ${scope}`, isOverride: grantOverride }
       }
       return { text: '已开通', isOverride: grantOverride }
     }
     if (moduleKey === 'stoka') {
       const perm = businessPerms.stoka
-      if (perm?.ok && perm.data.profile) {
-        const role = stokaRoleLabel(perm.data.profile.role)
+      if (perm?.ok) {
+        const permLabel = formatPermCount(perm.data.pagePermissions)
+        const hasAll = perm.data.pagePermissions?.effectivePermissionKeys.includes('scope.customers.all') ?? false
         const scopeIds = perm.data.customerScope?.customerIds ?? []
-        const scope = scopeIds.length === 0 ? '全部客户' : `${scopeIds.length} 家客户`
-        return { text: `${role} · ${scope}`, isOverride: grantOverride }
+        const scope = hasAll || scopeIds.length === 0 ? '全部客户' : `${scopeIds.length} 家客户`
+        return { text: `${permLabel} · ${scope}`, isOverride: grantOverride }
       }
       return { text: '已开通', isOverride: grantOverride }
     }
     if (moduleKey === 'pacta') {
       const perm = businessPerms.pacta
       if (perm?.ok) {
-        const roleVal = perm.data.effectiveRole ?? perm.data.profile?.role ?? 'dispatcher'
-        const role = PACTA_ROLE_OPTIONS.find((r) => r.value === roleVal)?.label ?? roleVal
+        const permLabel = formatPermCount(perm.data.pagePermissions)
+        const hasAll = perm.data.pagePermissions?.effectivePermissionKeys.includes('pacta.customer_scope.all') ?? false
         const groupIds = perm.data.customerScope?.customerGroupIds ?? perm.data.profile?.customerGroupIds ?? []
-        const scope = groupIds.length === 0 ? '全部客户集团' : `${groupIds.length} 个客户集团`
-        return { text: `${role} · ${scope}`, isOverride: grantOverride }
+        const scope = hasAll || groupIds.length === 0 ? '全部客户集团' : `${groupIds.length} 个客户集团`
+        return { text: `${permLabel} · ${scope}`, isOverride: grantOverride }
       }
       return { text: '已开通', isOverride: grantOverride }
     }
@@ -549,18 +537,18 @@ export function MemberPermissionDrawer({
       const perm = businessPerms.richer
       const subText = subordinates.length > 0 ? `本人及 ${subordinates.length} 名下属` : '仅本人'
       if (perm?.ok) {
-        const roleVal = perm.data.effectiveRole ?? perm.data.profile?.role ?? 'sales'
-        const role = richerRoleLabel(roleVal)
-        return { text: `${role} · ${roleVal === 'sales' ? subText : '全局范围'}`, isOverride: grantOverride }
+        const permLabel = formatPermCount(perm.data.pagePermissions)
+        const hasGlobal = perm.data.pagePermissions?.effectivePermissionKeys.includes('data.scope.global') ?? false
+        return { text: `${permLabel} · ${hasGlobal ? '全局范围' : subText}`, isOverride: grantOverride }
       }
       return { text: `已开通 · ${subText}`, isOverride: grantOverride }
     }
     if (moduleKey === 'seal') {
       const perm = businessPerms.seal
-      if (perm?.ok && perm.data.profile) {
-        const role = sealRoleLabel(perm.data.profile.role)
-        const local = perm.data.profile.status === 'inactive' ? '（本地停用）' : ''
-        return { text: `${role}${local}`, isOverride: grantOverride }
+      if (perm?.ok) {
+        const permLabel = formatPermCount(perm.data.pagePermissions)
+        const local = perm.data.profile?.status === 'inactive' ? '（本地停用）' : ''
+        return { text: `${permLabel}${local}`, isOverride: grantOverride }
       }
       return { text: '已开通', isOverride: grantOverride }
     }
@@ -568,7 +556,7 @@ export function MemberPermissionDrawer({
     if (cap) {
       const denied = cap.deniedKeys.length
       return {
-        text: denied === 0 ? '全功能' : `限制 ${denied} 项功能`,
+        text: denied === 0 ? '全功能' : `已选 ${cap.effectivePermissionKeys.length}/${cap.catalog.length} 项`,
         isOverride: grantOverride || denied > 0,
       }
     }
@@ -591,42 +579,32 @@ export function MemberPermissionDrawer({
 
     if (isCapabilityModule(moduleKey)) {
       const state = capabilityStates[moduleKey]
-      if (!state) return <LoadingState message="正在读取功能开关..." />
+      if (!state) return <LoadingState message="正在读取细分权限..." />
       const locked = state.locked || account.isPlatformAdmin
       return (
         <div className="pa-drawer-subpanel">
-          <div className="pa-drawer-subpanel__label">功能权限开关</div>
-          <div className="pa-check-grid">
-            {state.catalog.map((item) => {
-              const checked = state.effectivePermissionKeys.includes(item.key)
-              const disabled = locked || Boolean(item.adminOnly && !account.isPlatformAdmin) || savingKey === `cap:${moduleKey}`
-              return (
-                <Checkbox
-                  key={item.key}
-                  checked={checked}
-                  disabled={disabled}
-                  size="compact"
-                  onCheckedChange={async (nextChecked) => {
-                    const nextDenied = nextChecked
-                      ? state.deniedKeys.filter((k) => k !== item.key)
-                      : [...new Set([...state.deniedKeys, item.key])]
-                    setSavingKey(`cap:${moduleKey}`)
-                    try {
-                      const res = await setCapabilities(account.id, moduleKey, nextDenied, state.version)
-                      setCapabilityStates((prev) => ({ ...prev, [moduleKey]: res.permissions }))
-                      emitPassAuthToast('功能开关已保存')
-                    } catch (error) {
-                      emitPassAuthToast(requestErrorMessage(error, '保存功能开关失败'), 'error')
-                    } finally {
-                      setSavingKey(null)
-                    }
-                  }}
-                >
-                  <span>{item.label}</span>
-                </Checkbox>
-              )
-            })}
-          </div>
+          <GranularPermissionChecklist
+            catalog={state.catalog}
+            disabled={locked || savingKey === `cap:${moduleKey}`}
+            isPlatformAdmin={account.isPlatformAdmin}
+            selectedKeys={state.effectivePermissionKeys}
+            onChange={async (nextKeys) => {
+              const desiredSet = new Set(nextKeys)
+              const nextDenied = state.catalog
+                .filter((item) => !item.adminOnly && !desiredSet.has(item.key))
+                .map((item) => item.key)
+              setSavingKey(`cap:${moduleKey}`)
+              try {
+                const res = await setCapabilities(account.id, moduleKey, nextDenied, state.version)
+                setCapabilityStates((prev) => ({ ...prev, [moduleKey]: res.permissions }))
+                emitPassAuthToast('细分权限已保存')
+              } catch (error) {
+                emitPassAuthToast(requestErrorMessage(error, '保存细分权限失败'), 'error')
+              } finally {
+                setSavingKey(null)
+              }
+            }}
+          />
         </div>
       )
     }
@@ -636,57 +614,25 @@ export function MemberPermissionDrawer({
       if (!res) return <LoadingState message="正在读取 FormDesk 权限..." />
       if (!res.ok) return <ErrorState message={res.error.message} />
       const { profile, customers, pagePermissions } = res.data
-      const currentRole: FormDeskRole = profile?.role ?? 'user'
       const selectedCustomers = profile?.customerIds ?? []
+      const hasAllCustomers = pagePermissions?.effectivePermissionKeys.includes('formdesk.customers.scopeAll') ?? false
       const locked = account.isPlatformAdmin
 
       return (
         <div className="pa-drawer-subpanel">
-          <div className="pa-drawer-subpanel__group">
-            <div className="pa-drawer-subpanel__label">软件角色</div>
-            <div className="pa-pill-row">
-              {FORMDESK_ROLE_OPTIONS.map((opt) => (
-                <button
-                  key={opt.value}
-                  className={`pa-role-pill${currentRole === opt.value ? ' is-active' : ''}`}
-                  disabled={locked || savingKey === 'fd:role'}
-                  type="button"
-                  onClick={async () => {
-                    setSavingKey('fd:role')
-                    try {
-                      const updated = await setFormDeskRole(account.id, opt.value)
-                      setBusinessPerms((prev) => ({
-                        ...prev,
-                        formdesk: {
-                          ok: true,
-                          data: {
-                            ...res.data,
-                            profile: updated.profile,
-                            pagePermissions: updated.pagePermissions ?? res.data.pagePermissions,
-                          },
-                        },
-                      }))
-                      emitPassAuthToast('FormDesk 角色已保存')
-                    } catch (error) {
-                      emitPassAuthToast(requestErrorMessage(error, '保存角色失败'), 'error')
-                    } finally {
-                      setSavingKey(null)
-                    }
-                  }}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-          </div>
+          {pagePermissions ? renderPagePermissionsBlock(account.id, 'formdesk', pagePermissions, locked, (nextPp) => {
+            setBusinessPerms((prev) => ({ ...prev, formdesk: { ok: true, data: { ...res.data, pagePermissions: nextPp } } }))
+          }) : null}
 
           {customers.length > 0 ? (
             <div className="pa-drawer-subpanel__group">
               <div className="pa-drawer-subpanel__head">
                 <span className="pa-drawer-subpanel__label">
-                  授权客户范围（不选表示全部客户）（已选 {selectedCustomers.length}/{customers.length}）
+                  {hasAllCustomers
+                    ? '授权客户范围（已勾选「查看全部客户」，当前可看全部客户）'
+                    : `授权客户范围（不选表示全部客户）（已选 ${selectedCustomers.length}/${customers.length}）`}
                 </span>
-                {!locked ? (
+                {!locked && !hasAllCustomers ? (
                   <span className="pa-drawer-subpanel__quick">
                     <TextAction
                       onClick={async () => {
@@ -723,42 +669,40 @@ export function MemberPermissionDrawer({
                   </span>
                 ) : null}
               </div>
-              <div className="pa-check-grid">
-                {customers.map((customer) => {
-                  const checked = selectedCustomers.includes(customer.id)
-                  return (
-                    <Checkbox
-                      key={customer.id}
-                      checked={checked}
-                      disabled={locked || savingKey === 'fd:customers'}
-                      size="compact"
-                      onCheckedChange={async (next) => {
-                        const nextIds = next
-                          ? [...new Set([...selectedCustomers, customer.id])]
-                          : selectedCustomers.filter((id) => id !== customer.id)
-                        setSavingKey('fd:customers')
-                        try {
-                          const updated = await setFormDeskCustomerPermissions(account.id, nextIds)
-                          setBusinessPerms((prev) => ({ ...prev, formdesk: { ok: true, data: { ...res.data, profile: updated.profile } } }))
-                          emitPassAuthToast('客户范围已保存')
-                        } catch (error) {
-                          emitPassAuthToast(requestErrorMessage(error, '保存客户范围失败'), 'error')
-                        } finally {
-                          setSavingKey(null)
-                        }
-                      }}
-                    >
-                      <span>{customer.shortName || customer.name}</span>
-                    </Checkbox>
-                  )
-                })}
-              </div>
+              {!hasAllCustomers ? (
+                <div className="pa-check-grid">
+                  {customers.map((customer) => {
+                    const checked = selectedCustomers.includes(customer.id)
+                    return (
+                      <Checkbox
+                        key={customer.id}
+                        checked={checked}
+                        disabled={locked || savingKey === 'fd:customers'}
+                        size="compact"
+                        onCheckedChange={async (next) => {
+                          const nextIds = next
+                            ? [...new Set([...selectedCustomers, customer.id])]
+                            : selectedCustomers.filter((id) => id !== customer.id)
+                          setSavingKey('fd:customers')
+                          try {
+                            const updated = await setFormDeskCustomerPermissions(account.id, nextIds)
+                            setBusinessPerms((prev) => ({ ...prev, formdesk: { ok: true, data: { ...res.data, profile: updated.profile } } }))
+                            emitPassAuthToast('客户范围已保存')
+                          } catch (error) {
+                            emitPassAuthToast(requestErrorMessage(error, '保存客户范围失败'), 'error')
+                          } finally {
+                            setSavingKey(null)
+                          }
+                        }}
+                      >
+                        <span>{customer.shortName || customer.name}</span>
+                      </Checkbox>
+                    )
+                  })}
+                </div>
+              ) : null}
             </div>
           ) : null}
-
-          {pagePermissions ? renderPagePermissionsBlock(account.id, 'formdesk', pagePermissions, locked, (nextPp) => {
-            setBusinessPerms((prev) => ({ ...prev, formdesk: { ok: true, data: { ...res.data, pagePermissions: nextPp } } }))
-          }) : null}
         </div>
       )
     }
@@ -768,72 +712,47 @@ export function MemberPermissionDrawer({
       if (!res) return <LoadingState message="正在读取 Stoka 权限..." />
       if (!res.ok) return <ErrorState message={res.error.message} />
       const { profile, customers, customerScope, pagePermissions } = res.data
-      const currentRole: StokaRole = profile?.role ?? 'planner'
+      const currentRole = profile?.role ?? 'planner'
       const currentStatus: StokaLocalStatus = profile?.status ?? 'active'
       const scopeIds = customerScope?.customerIds ?? []
       const defaultManagedIds = profile?.defaultManagedCustomerIds ?? []
+      const hasAllCustomers = pagePermissions?.effectivePermissionKeys.includes('scope.customers.all') ?? false
       const locked = account.isPlatformAdmin || Boolean(customerScope?.locked)
 
       return (
         <div className="pa-drawer-subpanel">
-          <div className="pa-drawer-subpanel__row">
-            <div className="pa-drawer-subpanel__group">
-              <div className="pa-drawer-subpanel__label">软件角色</div>
-              <ChoiceSelectControl
-                disabled={locked || savingKey === 'stoka:role'}
-                label="Stoka 角色"
-                options={STOKA_ROLE_OPTIONS}
-                selectedValues={[currentRole]}
-                showEmptyOption={false}
-                sortOptions={false}
-                onSelectedValuesChange={async (values) => {
-                  const nextRole = values[0] as StokaRole | undefined
-                  if (!nextRole || nextRole === currentRole) return
-                  setSavingKey('stoka:role')
-                  try {
-                    const updated = await setStokaBusinessRole(account.id, nextRole, currentStatus)
-                    setBusinessPerms((prev) => ({
-                      ...prev,
-                      stoka: { ok: true, data: { ...res.data, profile: updated.profile } },
-                    }))
-                    emitPassAuthToast('Stoka 角色已保存')
-                  } catch (error) {
-                    emitPassAuthToast(requestErrorMessage(error, '保存 Stoka 角色失败'), 'error')
-                  } finally {
-                    setSavingKey(null)
-                  }
-                }}
-              />
-            </div>
-            <div className="pa-drawer-subpanel__group">
-              <div className="pa-drawer-subpanel__label">本地状态</div>
-              <div className="pa-pill-row">
-                {(['active', 'inactive'] as const).map((st) => (
-                  <button
-                    key={st}
-                    className={`pa-role-pill${currentStatus === st ? ' is-active' : ''}`}
-                    disabled={locked || savingKey === 'stoka:role'}
-                    type="button"
-                    onClick={async () => {
-                      setSavingKey('stoka:role')
-                      try {
-                        const updated = await setStokaBusinessRole(account.id, currentRole, st)
-                        setBusinessPerms((prev) => ({
-                          ...prev,
-                          stoka: { ok: true, data: { ...res.data, profile: updated.profile } },
-                        }))
-                        emitPassAuthToast('Stoka 本地状态已保存')
-                      } catch (error) {
-                        emitPassAuthToast(requestErrorMessage(error, '保存状态失败'), 'error')
-                      } finally {
-                        setSavingKey(null)
-                      }
-                    }}
-                  >
-                    {st === 'active' ? '启用' : '停用'}
-                  </button>
-                ))}
-              </div>
+          {pagePermissions ? renderPagePermissionsBlock(account.id, 'stoka', pagePermissions, locked, (nextPp) => {
+            setBusinessPerms((prev) => ({ ...prev, stoka: { ok: true, data: { ...res.data, pagePermissions: nextPp } } }))
+          }) : null}
+
+          <div className="pa-drawer-subpanel__group">
+            <div className="pa-drawer-subpanel__label">本地状态</div>
+            <div className="pa-pill-row">
+              {(['active', 'inactive'] as const).map((st) => (
+                <button
+                  key={st}
+                  className={`pa-role-pill${currentStatus === st ? ' is-active' : ''}`}
+                  disabled={locked || savingKey === 'stoka:status'}
+                  type="button"
+                  onClick={async () => {
+                    setSavingKey('stoka:status')
+                    try {
+                      const updated = await setStokaBusinessRole(account.id, currentRole, st)
+                      setBusinessPerms((prev) => ({
+                        ...prev,
+                        stoka: { ok: true, data: { ...res.data, profile: updated.profile } },
+                      }))
+                      emitPassAuthToast('Stoka 本地状态已保存')
+                    } catch (error) {
+                      emitPassAuthToast(requestErrorMessage(error, '保存状态失败'), 'error')
+                    } finally {
+                      setSavingKey(null)
+                    }
+                  }}
+                >
+                  {st === 'active' ? '启用' : '停用'}
+                </button>
+              ))}
             </div>
           </div>
 
@@ -841,9 +760,11 @@ export function MemberPermissionDrawer({
             <div className="pa-drawer-subpanel__group">
               <div className="pa-drawer-subpanel__head">
                 <span className="pa-drawer-subpanel__label">
-                  可见客户范围（不选表示全部客户）（已选 {scopeIds.length}/{customers.length}）
+                  {hasAllCustomers
+                    ? '可见客户范围（已勾选「查看全部客户」，当前可看全部客户）'
+                    : `可见客户范围（不选表示全部客户）（已选 ${scopeIds.length}/${customers.length}）`}
                 </span>
-                {!locked ? (
+                {!locked && !hasAllCustomers ? (
                   <span className="pa-drawer-subpanel__quick">
                     <TextAction
                       onClick={async () => {
@@ -880,33 +801,35 @@ export function MemberPermissionDrawer({
                   </span>
                 ) : null}
               </div>
-              <div className="pa-check-grid">
-                {customers.map((customer) => (
-                  <Checkbox
-                    key={customer.id}
-                    checked={scopeIds.includes(customer.id)}
-                    disabled={locked || savingKey === 'stoka:scope'}
-                    size="compact"
-                    onCheckedChange={async (next) => {
-                      const nextIds = next
-                        ? [...new Set([...scopeIds, customer.id])]
-                        : scopeIds.filter((id) => id !== customer.id)
-                      setSavingKey('stoka:scope')
-                      try {
-                        const updated = await setStokaCustomerScope(account.id, nextIds)
-                        setBusinessPerms((prev) => ({ ...prev, stoka: { ok: true, data: { ...res.data, customerScope: updated.customerScope } } }))
-                        emitPassAuthToast('Stoka 客户范围已保存')
-                      } catch (error) {
-                        emitPassAuthToast(requestErrorMessage(error, '保存客户范围失败'), 'error')
-                      } finally {
-                        setSavingKey(null)
-                      }
-                    }}
-                  >
-                    <span>{customer.name}</span>
-                  </Checkbox>
-                ))}
-              </div>
+              {!hasAllCustomers ? (
+                <div className="pa-check-grid">
+                  {customers.map((customer) => (
+                    <Checkbox
+                      key={customer.id}
+                      checked={scopeIds.includes(customer.id)}
+                      disabled={locked || savingKey === 'stoka:scope'}
+                      size="compact"
+                      onCheckedChange={async (next) => {
+                        const nextIds = next
+                          ? [...new Set([...scopeIds, customer.id])]
+                          : scopeIds.filter((id) => id !== customer.id)
+                        setSavingKey('stoka:scope')
+                        try {
+                          const updated = await setStokaCustomerScope(account.id, nextIds)
+                          setBusinessPerms((prev) => ({ ...prev, stoka: { ok: true, data: { ...res.data, customerScope: updated.customerScope } } }))
+                          emitPassAuthToast('Stoka 客户范围已保存')
+                        } catch (error) {
+                          emitPassAuthToast(requestErrorMessage(error, '保存客户范围失败'), 'error')
+                        } finally {
+                          setSavingKey(null)
+                        }
+                      }}
+                    >
+                      <span>{customer.name}</span>
+                    </Checkbox>
+                  ))}
+                </div>
+              ) : null}
             </div>
           ) : null}
 
@@ -944,10 +867,6 @@ export function MemberPermissionDrawer({
               </div>
             </div>
           ) : null}
-
-          {pagePermissions ? renderPagePermissionsBlock(account.id, 'stoka', pagePermissions, locked, (nextPp) => {
-            setBusinessPerms((prev) => ({ ...prev, stoka: { ok: true, data: { ...res.data, pagePermissions: nextPp } } }))
-          }) : null}
         </div>
       )
     }
@@ -956,50 +875,25 @@ export function MemberPermissionDrawer({
       const res = businessPerms.pacta
       if (!res) return <LoadingState message="正在读取 Pacta 权限..." />
       if (!res.ok) return <ErrorState message={res.error.message} />
-      const { profile, customerGroups, customerScope, effectiveRole } = res.data
-      const currentRole: PactaRole = effectiveRole ?? profile?.role ?? 'dispatcher'
+      const { profile, customerGroups, customerScope, pagePermissions } = res.data
       const selectedGroups = customerScope?.customerGroupIds ?? profile?.customerGroupIds ?? []
+      const hasAllGroups = pagePermissions?.effectivePermissionKeys.includes('pacta.customer_scope.all') ?? false
       const locked = account.isPlatformAdmin || Boolean(customerScope?.locked)
 
       return (
         <div className="pa-drawer-subpanel">
-          <div className="pa-drawer-subpanel__group">
-            <div className="pa-drawer-subpanel__label">软件角色</div>
-            <div className="pa-pill-row">
-              {PACTA_ROLE_OPTIONS.map((opt) => (
-                <button
-                  key={opt.value}
-                  className={`pa-role-pill${currentRole === opt.value ? ' is-active' : ''}`}
-                  disabled={locked || savingKey === 'pacta:role'}
-                  type="button"
-                  onClick={async () => {
-                    setSavingKey('pacta:role')
-                    try {
-                      const updated = await setPactaRole(account.id, opt.value)
-                      setBusinessPerms((prev) => ({
-                        ...prev,
-                        pacta: { ok: true, data: { ...res.data, profile: updated.profile, effectiveRole: updated.profile.role } },
-                      }))
-                      emitPassAuthToast('Pacta 角色已保存')
-                    } catch (error) {
-                      emitPassAuthToast(requestErrorMessage(error, '保存 Pacta 角色失败'), 'error')
-                    } finally {
-                      setSavingKey(null)
-                    }
-                  }}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-          </div>
+          {pagePermissions ? renderPagePermissionsBlock(account.id, 'pacta', pagePermissions, locked, (nextPp) => {
+            setBusinessPerms((prev) => ({ ...prev, pacta: { ok: true, data: { ...res.data, pagePermissions: nextPp } } }))
+          }) : null}
 
           <div className="pa-drawer-subpanel__group">
             <div className="pa-drawer-subpanel__head">
               <span className="pa-drawer-subpanel__label">
-                授权客户集团（不选表示全部集团）（已选 {selectedGroups.length}/{customerGroups.length}）
+                {hasAllGroups
+                  ? '授权客户集团（已勾选「查看全部客户集团」，当前可看全部集团）'
+                  : `授权客户集团（不选表示全部集团）（已选 ${selectedGroups.length}/${customerGroups.length}）`}
               </span>
-              {!locked && customerGroups.length > 0 ? (
+              {!locked && !hasAllGroups && customerGroups.length > 0 ? (
                 <span className="pa-drawer-subpanel__quick">
                   <TextAction
                     onClick={async () => {
@@ -1056,7 +950,7 @@ export function MemberPermissionDrawer({
                 </span>
               ) : null}
             </div>
-            {customerGroups.length === 0 ? (
+            {hasAllGroups ? null : customerGroups.length === 0 ? (
               <p className="pa-muted-note">暂无可配置客户集团</p>
             ) : (
               <div className="pa-check-grid">
@@ -1107,39 +1001,27 @@ export function MemberPermissionDrawer({
       if (!res) return <LoadingState message="正在读取 Richer 权限..." />
       if (!res.ok) return <ErrorState message={res.error.message} />
       const { profile, effectiveRole, pagePermissions } = res.data
-      const currentRole: RicherRole = effectiveRole ?? profile?.role ?? 'sales'
+      const currentRole = effectiveRole ?? profile?.role ?? 'sales'
       const currentStatus: RicherLocalStatus = profile?.status ?? 'active'
+      const hasGlobal = pagePermissions?.effectivePermissionKeys.includes('data.scope.global') ?? false
       const locked = account.isPlatformAdmin
 
       return (
         <div className="pa-drawer-subpanel">
+          {pagePermissions ? renderPagePermissionsBlock(account.id, 'richer', pagePermissions, locked, (nextPp) => {
+            setBusinessPerms((prev) => ({ ...prev, richer: { ok: true, data: { ...res.data, pagePermissions: nextPp } } }))
+          }) : null}
+
           <div className="pa-drawer-subpanel__row">
             <div className="pa-drawer-subpanel__group">
-              <div className="pa-drawer-subpanel__label">软件角色</div>
-              <div className="pa-pill-row">
-                {RICHER_ROLE_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.value}
-                    className={`pa-role-pill${currentRole === opt.value ? ' is-active' : ''}`}
-                    disabled={locked || savingKey === 'richer:role'}
-                    type="button"
-                    onClick={async () => {
-                      setSavingKey('richer:role')
-                      try {
-                        const updated = await setRicherRole(account.id, opt.value, currentStatus)
-                        setBusinessPerms((prev) => ({ ...prev, richer: { ok: true, data: updated } }))
-                        emitPassAuthToast('Richer 角色已保存')
-                      } catch (error) {
-                        emitPassAuthToast(requestErrorMessage(error, '保存 Richer 角色失败'), 'error')
-                      } finally {
-                        setSavingKey(null)
-                      }
-                    }}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
+              <div className="pa-drawer-subpanel__label">数据可见范围</div>
+              <p className="pa-muted-note">
+                {hasGlobal || locked
+                  ? '已开通全局业务与毛利查阅（可查看全公司经营数据）'
+                  : subordinates.length > 0
+                    ? `本人及 ${subordinates.length} 名下属（${subordinates.map((s) => accountDisplayName(s)).join('、')}）`
+                    : '仅本人负责的业务（当前无直属下属）'}
+              </p>
             </div>
             <div className="pa-drawer-subpanel__group">
               <div className="pa-drawer-subpanel__label">本地状态</div>
@@ -1148,10 +1030,10 @@ export function MemberPermissionDrawer({
                   <button
                     key={st}
                     className={`pa-role-pill${currentStatus === st ? ' is-active' : ''}`}
-                    disabled={locked || savingKey === 'richer:role'}
+                    disabled={locked || savingKey === 'richer:status'}
                     type="button"
                     onClick={async () => {
-                      setSavingKey('richer:role')
+                      setSavingKey('richer:status')
                       try {
                         const updated = await setRicherRole(account.id, currentRole, st)
                         setBusinessPerms((prev) => ({ ...prev, richer: { ok: true, data: updated } }))
@@ -1169,21 +1051,6 @@ export function MemberPermissionDrawer({
               </div>
             </div>
           </div>
-
-          <div className="pa-drawer-subpanel__group">
-            <div className="pa-drawer-subpanel__label">汇报树自动联动范围</div>
-            <p className="pa-muted-note">
-              {currentRole === 'sales'
-                ? subordinates.length > 0
-                  ? `本人及 ${subordinates.length} 名下属（${subordinates.map((s) => accountDisplayName(s)).join('、')}）`
-                  : '仅本人负责的业务（当前无直属下属）'
-                : '当前角色可查看全局经营数据'}
-            </p>
-          </div>
-
-          {pagePermissions ? renderPagePermissionsBlock(account.id, 'richer', pagePermissions, locked, (nextPp) => {
-            setBusinessPerms((prev) => ({ ...prev, richer: { ok: true, data: { ...res.data, pagePermissions: nextPp } } }))
-          }) : null}
         </div>
       )
     }
@@ -1193,78 +1060,45 @@ export function MemberPermissionDrawer({
       if (!res) return <LoadingState message="正在读取 Seal 权限..." />
       if (!res.ok) return <ErrorState message={res.error.message} />
       const { profile, pagePermissions } = res.data
-      const currentRole = profile?.role ?? 'operator'
       const currentStatus: SealLocalStatus = profile?.status ?? 'active'
       const locked = account.isPlatformAdmin
 
       return (
         <div className="pa-drawer-subpanel">
-          <div className="pa-drawer-subpanel__row">
-            <div className="pa-drawer-subpanel__group">
-              <div className="pa-drawer-subpanel__label">软件角色</div>
-              <div className="pa-pill-row">
-                {SEAL_ROLE_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.value}
-                    className={`pa-role-pill${currentRole === opt.value ? ' is-active' : ''}`}
-                    disabled={locked || savingKey === 'seal:role'}
-                    type="button"
-                    onClick={async () => {
-                      setSavingKey('seal:role')
-                      try {
-                        const updated = await setSealRole(account.id, opt.value)
-                        setBusinessPerms((prev) => ({
-                          ...prev,
-                          seal: { ok: true, data: { ...res.data, profile: updated.profile, pagePermissions: updated.pagePermissions ?? res.data.pagePermissions } },
-                        }))
-                        emitPassAuthToast('Seal 角色已保存')
-                      } catch (error) {
-                        emitPassAuthToast(requestErrorMessage(error, '保存 Seal 角色失败'), 'error')
-                      } finally {
-                        setSavingKey(null)
-                      }
-                    }}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div className="pa-drawer-subpanel__group">
-              <div className="pa-drawer-subpanel__label">本地状态</div>
-              <div className="pa-pill-row">
-                {(['active', 'inactive'] as const).map((st) => (
-                  <button
-                    key={st}
-                    className={`pa-role-pill${currentStatus === st ? ' is-active' : ''}`}
-                    disabled={locked || savingKey === 'seal:status'}
-                    type="button"
-                    onClick={async () => {
-                      setSavingKey('seal:status')
-                      try {
-                        const updated = await setSealStatus(account.id, st)
-                        setBusinessPerms((prev) => ({
-                          ...prev,
-                          seal: { ok: true, data: { ...res.data, profile: updated.profile, pagePermissions: updated.pagePermissions ?? res.data.pagePermissions } },
-                        }))
-                        emitPassAuthToast('Seal 本地状态已保存')
-                      } catch (error) {
-                        emitPassAuthToast(requestErrorMessage(error, '保存状态失败'), 'error')
-                      } finally {
-                        setSavingKey(null)
-                      }
-                    }}
-                  >
-                    {st === 'active' ? '启用' : '停用'}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-
           {pagePermissions ? renderPagePermissionsBlock(account.id, 'seal', pagePermissions, locked, (nextPp) => {
             setBusinessPerms((prev) => ({ ...prev, seal: { ok: true, data: { ...res.data, pagePermissions: nextPp } } }))
           }) : null}
+
+          <div className="pa-drawer-subpanel__group">
+            <div className="pa-drawer-subpanel__label">本地状态</div>
+            <div className="pa-pill-row">
+              {(['active', 'inactive'] as const).map((st) => (
+                <button
+                  key={st}
+                  className={`pa-role-pill${currentStatus === st ? ' is-active' : ''}`}
+                  disabled={locked || savingKey === 'seal:status'}
+                  type="button"
+                  onClick={async () => {
+                    setSavingKey('seal:status')
+                    try {
+                      const updated = await setSealStatus(account.id, st)
+                      setBusinessPerms((prev) => ({
+                        ...prev,
+                        seal: { ok: true, data: { ...res.data, profile: updated.profile, pagePermissions: updated.pagePermissions ?? res.data.pagePermissions } },
+                      }))
+                      emitPassAuthToast('Seal 本地状态已保存')
+                    } catch (error) {
+                      emitPassAuthToast(requestErrorMessage(error, '保存状态失败'), 'error')
+                    } finally {
+                      setSavingKey(null)
+                    }
+                  }}
+                >
+                  {st === 'active' ? '启用' : '停用'}
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
       )
     }
@@ -1274,7 +1108,7 @@ export function MemberPermissionDrawer({
 
   function renderPagePermissionsBlock<R extends string>(
     targetId: string,
-    moduleKey: 'formdesk' | 'stoka' | 'seal' | 'richer',
+    moduleKey: 'formdesk' | 'stoka' | 'seal' | 'richer' | 'pacta',
     state: AppPagePermissionState<R>,
     locked: boolean,
     onUpdated: (next: AppPagePermissionState<R>) => void,
@@ -1283,48 +1117,28 @@ export function MemberPermissionDrawer({
     const isLocked = locked || state.locked
     return (
       <div className="pa-drawer-subpanel__group">
-        <div className="pa-drawer-subpanel__label">页面与功能权限</div>
-        <div className="pa-check-grid">
-          {state.catalog.map((item) => {
-            const checked = state.effectivePermissionKeys.includes(item.key)
-            const disabled = isLocked || item.overrideable === false || savingKey === `pp:${moduleKey}`
-            return (
-              <Checkbox
-                key={item.key}
-                checked={checked}
-                disabled={disabled}
-                size="compact"
-                onCheckedChange={async (nextChecked) => {
-                  const nextEffective = new Set(state.effectivePermissionKeys)
-                  if (nextChecked) nextEffective.add(item.key)
-                  else nextEffective.delete(item.key)
-                  const defaults = new Set(state.roleDefaultPermissionKeys)
-                  const allowKeys = [...nextEffective].filter((k) => !defaults.has(k))
-                  const denyKeys = [...defaults].filter((k) => !nextEffective.has(k))
-                  setSavingKey(`pp:${moduleKey}`)
-                  try {
-                    const updated =
-                      moduleKey === 'formdesk'
-                        ? await setFormDeskPagePermissions(targetId, allowKeys, denyKeys)
-                        : moduleKey === 'stoka'
-                          ? await setStokaPagePermissions(targetId, allowKeys, denyKeys)
-                          : moduleKey === 'seal'
-                            ? await setSealPagePermissions(targetId, allowKeys, denyKeys)
-                            : await setRicherPagePermissions(targetId, allowKeys, denyKeys)
-                    onUpdated(updated.pagePermissions as AppPagePermissionState<R>)
-                    emitPassAuthToast('页面权限已保存')
-                  } catch (error) {
-                    emitPassAuthToast(requestErrorMessage(error, '保存页面权限失败'), 'error')
-                  } finally {
-                    setSavingKey(null)
-                  }
-                }}
-              >
-                <span>{item.label}</span>
-              </Checkbox>
-            )
-          })}
-        </div>
+        <GranularPermissionChecklist
+          catalog={state.catalog}
+          disabled={isLocked || savingKey === `pp:${moduleKey}`}
+          isPlatformAdmin={account?.isPlatformAdmin ?? false}
+          selectedKeys={state.effectivePermissionKeys}
+          onChange={async (nextKeys) => {
+            setSavingKey(`pp:${moduleKey}`)
+            try {
+              const updated = await setAccountModulePermissions(targetId, moduleKey, nextKeys)
+              if (updated.pagePermissions) {
+                onUpdated(updated.pagePermissions as AppPagePermissionState<R>)
+              } else {
+                onUpdated({ ...state, effectivePermissionKeys: nextKeys })
+              }
+              emitPassAuthToast('细分权限已保存')
+            } catch (error) {
+              emitPassAuthToast(requestErrorMessage(error, '保存细分权限失败'), 'error')
+            } finally {
+              setSavingKey(null)
+            }
+          }}
+        />
       </div>
     )
   }
@@ -1403,11 +1217,11 @@ export function MemberPermissionDrawer({
             {!account.isPlatformAdmin && account.status === 'active' ? (
               <div className="pa-drawer-template-bar">
                 <div className="pa-drawer-template-bar__left">
-                  <span className="pa-drawer-template-bar__label">岗位模板</span>
+                  <span className="pa-drawer-template-bar__label">人员角色</span>
                   <ChoiceSelectControl
                     allLabel="按人单配"
                     disabled={savingKey === 'template'}
-                    label="岗位模板"
+                    label="人员角色"
                     options={templateOptions}
                     selectedValues={account.roleTemplateId ? [account.roleTemplateId] : []}
                     sortOptions={false}
@@ -1424,7 +1238,7 @@ export function MemberPermissionDrawer({
                       icon={<RotateCcw aria-hidden="true" size={13} />}
                       onClick={() => void handleAssignTemplate(account.roleTemplateId ?? null, true)}
                     >
-                      恢复模板一致
+                      恢复角色一致
                     </TextAction>
                   </div>
                 ) : null}
@@ -1486,13 +1300,13 @@ export function MemberPermissionDrawer({
           <div className="pa-drawer-body pa-drawer-profile">
             <div className="pa-form-grid">
               <Field label="显示名" value={displayNameDraft} onChange={setDisplayNameDraft} />
-              <FieldFrame label="账号身份">
+              <FieldFrame label="系统身份">
                 <ChoiceSelectControl
                   disabled={isSelf}
-                  label="账号身份"
+                  label="系统身份"
                   options={[
-                    { value: 'standard', label: '普通账号' },
-                    { value: 'platform_admin', label: '平台管理员' },
+                    { value: 'standard', label: '普通用户' },
+                    { value: 'platform_admin', label: '系统管理员' },
                   ]}
                   selectedValues={[accountTypeDraft]}
                   showEmptyOption={false}
