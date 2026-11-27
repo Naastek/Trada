@@ -59,6 +59,7 @@ test('AppShell-adopting apps use the shared shell skeleton via slots', async () 
     'expenses',
     'stoka',
     'richer',
+    'pacta',
   ]
   const violations = []
 
@@ -77,6 +78,15 @@ test('AppShell-adopting apps use the shared shell skeleton via slots', async () 
     }
     if (tags.some(tag => tag.tagName.getText(tree) === 'header' && literal(attr(tag, 'className')) === 'mobile-header')) {
       violations.push(`${path} must not hand-write <header className="mobile-header"`)
+    }
+    if (!tags.some(tag => tag.tagName.getText(tree) === 'nav' && literal(attr(tag, 'className')).split(/\s+/).includes('nav-list'))) {
+      violations.push(`${path} must wrap desktop navigation in <nav className="nav-list">`)
+    }
+    if (/\bnav-link\b/.test(source)) {
+      violations.push(`${path} must use shared .nav-item / .mobile-menu__item classes instead of non-existent .nav-link`)
+    }
+    if (/\bsidebar-utility-nav\b/.test(source)) {
+      violations.push(`${path} must not place .sidebar-utility-nav in AppShell footer; place settings/preferences inside SidebarNavGroup`)
     }
   }
 
@@ -167,6 +177,7 @@ test('mobile navigation keeps native nav, link, and button semantics instead of 
     new URL('seal/src/App.tsx', appSourceRoot),
     new URL('expenses/src/App.tsx', appSourceRoot),
     new URL('richer/src/App.tsx', appSourceRoot),
+    new URL('pacta/src/App.tsx', appSourceRoot),
   ]
   const violations = []
 

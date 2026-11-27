@@ -4,7 +4,6 @@ import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import { Button, TextAction } from '@trada/ui/controls'
 import { Field, FileInput, FormActions, FormGrid, SelectField } from '@trada/ui/form'
 import { InlineStatus } from '@trada/ui/states'
-import { Panel } from '@trada/ui/surfaces'
 import { WorkspaceTabsPage, type WorkspaceTab } from '@trada/ui/workspaceTabs'
 import { api, ApiError, toast } from '../api'
 import type { PactaCatalog, PactaUserProfile, PersonalSignatureSummary } from '../types'
@@ -97,7 +96,7 @@ export function PreferencesPage({
   return (
     <WorkspaceTabsPage title="偏好设置" label="偏好设置分类" options={TABS} value={tab} onChange={setTab}>
       {tab === 'defaults' ? (
-        <Panel title="个人默认项">
+        <section className="panel">
           <div className="pacta-form-stack">
             <FormGrid>
               <Field
@@ -137,9 +136,9 @@ export function PreferencesPage({
               </Button>
             </FormActions>
           </div>
-        </Panel>
+        </section>
       ) : (
-        <Panel title="本人电子签名">
+        <section className="panel">
           <div className="pacta-form-stack">
             {sigError ? <InlineStatus status="error" message={sigError} /> : null}
             {signatures.length > 0 ? (
@@ -180,7 +179,7 @@ export function PreferencesPage({
               </Button>
             </FormActions>
           </div>
-        </Panel>
+        </section>
       )}
     </WorkspaceTabsPage>
   )

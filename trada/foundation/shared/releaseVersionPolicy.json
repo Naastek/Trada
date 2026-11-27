@@ -28,7 +28,8 @@
     ],
     "frontend/integrations/contractEntry/": [
       "folio",
-      "pacta"
+      "pacta",
+      "richer"
     ],
     "frontend/integrations/logisticsDocumentPreview/": [
       "formdesk",

@@ -7,6 +7,7 @@ import { Field, FileInput, FormActions, FormGrid, SelectField } from '@trada/ui/
 import { ScrollArea } from '@trada/ui/scrollArea'
 import { ErrorState, InlineStatus, LoadingState } from '@trada/ui/states'
 import { Panel } from '@trada/ui/surfaces'
+import { DataTableColumnGroup, TableEmptyState, type DataTableColumnSpec } from '@trada/ui/table'
 import { WorkspaceTabsPage, type WorkspaceTab } from '@trada/ui/workspaceTabs'
 import { api, ApiError, toast } from '../api'
 import type {
@@ -27,6 +28,33 @@ const ADMIN_TABS: readonly WorkspaceTab<AdminTab>[] = [
   { value: 'stamps', label: '发运章管理', icon: <Stamp size={14} aria-hidden="true" /> },
   { value: 'rules', label: '大仓与规则', icon: <Warehouse size={14} aria-hidden="true" /> },
   { value: 'sync', label: '同步与审计', icon: <Activity size={14} aria-hidden="true" /> },
+]
+
+const ROLES_COLUMNS: readonly DataTableColumnSpec[] = [
+  { key: 'account', width: 'identity', minWidth: 168 },
+  { key: 'role', width: 'content', minWidth: 180 },
+  { key: 'groups', width: 'wide-content', minWidth: 220 },
+]
+
+const STAMPS_COLUMNS: readonly DataTableColumnSpec[] = [
+  { key: 'preview', width: 'status', minWidth: 84 },
+  { key: 'name', width: 'identity', minWidth: 160 },
+  { key: 'entity', width: 'wide-content', minWidth: 180 },
+  { key: 'enabled', width: 'compact-control', minWidth: 72 },
+  { key: 'actions', width: 'actions', minWidth: 96 },
+]
+
+const ALIAS_COLUMNS: readonly DataTableColumnSpec[] = [
+  { key: 'alias', width: 'identity', minWidth: 160 },
+  { key: 'kind', width: 'content', minWidth: 140 },
+  { key: 'actions', width: 'actions', minWidth: 96 },
+]
+
+const AUDIT_COLUMNS: readonly DataTableColumnSpec[] = [
+  { key: 'time', width: 'date', minWidth: 156 },
+  { key: 'actor', width: 'identity', minWidth: 140 },
+  { key: 'action', width: 'content', minWidth: 160 },
+  { key: 'target', width: 'content', minWidth: 160 },
 ]
 
 function readFileAsDataUrl(file: File): Promise<string> {
@@ -217,9 +245,10 @@ export function PactaSettingsPage({
       {loading ? <LoadingState message="正在加载设置..." /> : null}
 
       {!loading && tab === 'roles' ? (
-        <Panel title="账号角色与客户集团权限">
+        <section className="panel">
           <ScrollArea className="pacta-table-scroll" viewportClassName="table-viewport">
-            <table className="pacta-table trada-data-table">
+            <table className="trada-data-table trada-data-table--sticky-first-col">
+              <DataTableColumnGroup columns={ROLES_COLUMNS} stickyFirstColumn />
               <thead>
                 <tr>
                   <th>账号</th>
@@ -228,7 +257,9 @@ export function PactaSettingsPage({
                 </tr>
               </thead>
               <tbody>
-                {users.map((user) => (
+                {users.length === 0 ? (
+                  <TableEmptyState colSpan={ROLES_COLUMNS.length} title="暂无账号权限记录" />
+                ) : users.map((user) => (
                   <tr key={user.authUserId} className="pacta-row">
                     <td>
                       <div className="pacta-cell-stack">
@@ -264,11 +295,11 @@ export function PactaSettingsPage({
               </tbody>
             </table>
           </ScrollArea>
-        </Panel>
+        </section>
       ) : null}
 
       {!loading && tab === 'stamps' ? (
-        <Panel title="我方主体发运章">
+        <section className="panel">
           <div className="pacta-form-stack">
             <FormGrid>
               <Field label="印章名称" value={stampName} onChange={setStampName} placeholder="如：恒伟实创发运专用章" />
@@ -298,18 +329,21 @@ export function PactaSettingsPage({
             </FormActions>
 
             <ScrollArea className="pacta-table-scroll" viewportClassName="table-viewport">
-              <table className="pacta-table trada-data-table">
+              <table className="trada-data-table trada-data-table--sticky-first-col">
+                <DataTableColumnGroup columns={STAMPS_COLUMNS} stickyFirstColumn />
                 <thead>
                   <tr>
                     <th>印章预览</th>
                     <th>名称</th>
                     <th>所属主体</th>
                     <th>启用</th>
-                    <th style={{ textAlign: 'right' }}>操作</th>
+                    <th className="pacta-actions-col">操作</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {stamps.map((stamp) => {
+                  {stamps.length === 0 ? (
+                    <TableEmptyState colSpan={STAMPS_COLUMNS.length} title="尚未上传发运章" />
+                  ) : stamps.map((stamp) => {
                     const entity = catalog.entities.find((e) => e.id === stamp.entityId)
                     return (
                       <tr key={stamp.id} className="pacta-row">
@@ -348,11 +382,11 @@ export function PactaSettingsPage({
               </table>
             </ScrollArea>
           </div>
-        </Panel>
+        </section>
       ) : null}
 
       {!loading && tab === 'rules' ? (
-        <Panel title="发货大仓别名与合同必填规则">
+        <section className="panel">
           <div className="pacta-form-stack">
             <FormGrid>
               <Field label="大仓别名关键字" value={newAliasText} onChange={setNewAliasText} placeholder="如：上海仓 / 太仓" />
@@ -382,16 +416,19 @@ export function PactaSettingsPage({
             </div>
 
             <ScrollArea className="pacta-table-scroll" viewportClassName="table-viewport">
-              <table className="pacta-table trada-data-table">
+              <table className="trada-data-table trada-data-table--sticky-first-col">
+                <DataTableColumnGroup columns={ALIAS_COLUMNS} stickyFirstColumn />
                 <thead>
                   <tr>
                     <th>匹配关键字</th>
                     <th>归类性质</th>
-                    <th style={{ textAlign: 'right' }}>操作</th>
+                    <th className="pacta-actions-col">操作</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {rules.warehouseAliases.map((rule) => (
+                  {rules.warehouseAliases.length === 0 ? (
+                    <TableEmptyState colSpan={ALIAS_COLUMNS.length} title="暂无大仓别名规则" />
+                  ) : rules.warehouseAliases.map((rule) => (
                     <tr key={rule.id} className="pacta-row">
                       <td className="pacta-cell-primary">{rule.alias}</td>
                       <td>
@@ -449,7 +486,7 @@ export function PactaSettingsPage({
               </Button>
             </FormActions>
           </div>
-        </Panel>
+        </section>
       ) : null}
 
       {!loading && tab === 'sync' && syncStatus ? (
@@ -489,7 +526,8 @@ export function PactaSettingsPage({
             ) : null}
 
             <ScrollArea className="pacta-table-scroll" viewportClassName="table-viewport">
-              <table className="pacta-table trada-data-table">
+              <table className="trada-data-table trada-data-table--sticky-first-col">
+                <DataTableColumnGroup columns={AUDIT_COLUMNS} stickyFirstColumn />
                 <thead>
                   <tr>
                     <th>时间</th>
@@ -499,7 +537,9 @@ export function PactaSettingsPage({
                   </tr>
                 </thead>
                 <tbody>
-                  {auditLogs.map((log) => (
+                  {auditLogs.length === 0 ? (
+                    <TableEmptyState colSpan={AUDIT_COLUMNS.length} title="暂无审计日志" />
+                  ) : auditLogs.map((log) => (
                     <tr key={log.id} className="pacta-row">
                       <td className="pacta-cell-secondary">{log.createdAt.slice(0, 19).replace('T', ' ')}</td>
                       <td>{log.actorAuthUserId}</td>

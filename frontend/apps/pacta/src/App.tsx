@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import {
+  ClipboardList,
   FileCheck2,
   FilePenLine,
   Inbox,
@@ -18,6 +19,7 @@ import { PendingCountBadge } from '@trada/ui/pendingCount'
 import {
   AppShell,
   MobileMenuLogoutAction,
+  MobileMenuSection,
   SidebarNavGroup,
   SidebarUserMenu,
   SidebarUserMenuAction,
@@ -35,18 +37,19 @@ import { checkPassAuthSession } from '../../../integrations/passAuthSession'
 import { api, ApiError, SESSION_EXPIRED_EVENT, toast } from './api'
 import { ContractsOrdersPage } from './components/ContractsOrdersPage'
 import { DispatchTransportPage } from './components/DispatchTransportPage'
+import { OrdersPage, type PendingOrderTarget } from './components/OrdersPage'
 import { PactaSettingsPage } from './components/PactaSettingsPage'
 import { PendingAttributionPage } from './components/PendingAttributionPage'
 import { PreferencesPage } from './components/PreferencesPage'
 import type { PactaBootstrapResponse } from './types'
 
-type PactaView = 'contract-entry' | 'contracts' | 'dispatch' | 'pending' | 'preferences' | 'settings'
+type PactaView = 'contract-entry' | 'contracts' | 'orders' | 'dispatch' | 'pending' | 'preferences' | 'settings'
 type ContractKindFilter = 'all' | 'sale' | 'purchase'
 
 const APP_BRAND = appBrandFor('pacta')
 const APP_SWITCH_OPTIONS = appSwitchOptionsFor('pacta')
 const LOGIN_HREF = `${TRADA_LOGIN_PATH}?next=${encodeURIComponent('/trada/pacta/')}`
-const VALID_VIEWS: readonly PactaView[] = ['contract-entry', 'contracts', 'dispatch', 'pending', 'preferences', 'settings']
+const VALID_VIEWS: readonly PactaView[] = ['contract-entry', 'contracts', 'orders', 'dispatch', 'pending', 'preferences', 'settings']
 
 function readViewFromLocation(): PactaView {
   const value = new URLSearchParams(window.location.search).get('view')
@@ -65,6 +68,7 @@ export default function App() {
   const [error, setError] = useState('')
   const [view, setView] = useState<PactaView>(readViewFromLocation)
   const [kindFilter, setKindFilter] = useState<ContractKindFilter>(readKindFromLocation)
+  const [pendingOrderTarget, setPendingOrderTarget] = useState<PendingOrderTarget | null>(null)
   const [pendingDispatchBatchId, setPendingDispatchBatchId] = useState<string | null>(null)
   const [editingContractId, setEditingContractId] = useState<string | null>(null)
   const [collapsed, setCollapsed] = useState(false)
@@ -148,6 +152,11 @@ export default function App() {
     setMenuOpen(false)
   }
 
+  const openOrderForContract = (target: PendingOrderTarget) => {
+    setPendingOrderTarget(target)
+    setView('orders')
+  }
+
   const openDispatchBatch = (batchId: string) => {
     setPendingDispatchBatchId(batchId)
     setView('dispatch')
@@ -162,13 +171,13 @@ export default function App() {
   }
 
   if (authStatus === 401) {
-    return <PassAuthRedirectScreen module="pacta" />
+    return <PassAuthRedirectScreen eyebrow={APP_BRAND.subtitle} module="pacta" />
   }
 
   if (authStatus === 403) {
     return (
       <AccessDeniedScreen
-        eyebrow="Pacta｜合同履约"
+        eyebrow={APP_BRAND.subtitle}
         heading="无权访问 Pacta"
         message="当前账号尚未开通合同履约模块权限，请联系平台管理员授权。"
       />
@@ -187,138 +196,123 @@ export default function App() {
   }
 
   const pendingCount = bootstrap.pendingAttributionCount
+  const roleLabel = isAdmin ? '管理员' : '履约制单员'
 
-  const navItems: Array<{
+  const contractNavItems: Array<{
     key: PactaView
     label: string
     icon: typeof FileCheck2
     badge?: number
   }> = [
     { key: 'contract-entry', label: '合同录入', icon: FilePenLine },
-    { key: 'contracts', label: '合同与订单', icon: FileCheck2 },
+    { key: 'contracts', label: '合同台账', icon: FileCheck2 },
+  ]
+
+  const fulfillmentNavItems: Array<{
+    key: PactaView
+    label: string
+    icon: typeof Truck
+    badge?: number
+  }> = [
+    { key: 'orders', label: '订单管理', icon: ClipboardList },
     { key: 'dispatch', label: '提货与运输', icon: Truck },
     { key: 'pending', label: '待归属单据', icon: Inbox, badge: pendingCount },
   ]
 
+  const systemNavItems: Array<{
+    key: PactaView
+    label: string
+    icon: typeof Settings
+    badge?: number
+  }> = [
+    { key: 'preferences', label: '偏好设置', icon: SlidersHorizontal },
+    ...(isAdmin ? [{ key: 'settings' as const, label: 'Pacta 设置', icon: Settings }] : []),
+  ]
+
+  const renderDesktopNavItems = (items: typeof contractNavItems) =>
+    items.map((item) => {
+      const Icon = item.icon
+      const active = view === item.key
+      return (
+        <button
+          key={item.key}
+          type="button"
+          className={active ? 'nav-item nav-item--active' : 'nav-item'}
+          aria-current={active ? 'page' : undefined}
+          title={item.label}
+          onClick={() => navigate(item.key)}
+        >
+          <Icon size={17} aria-hidden="true" />
+          <span>{item.label}</span>
+          {item.badge && item.badge > 0 ? <PendingCountBadge count={item.badge} label="待归属单据" /> : null}
+        </button>
+      )
+    })
+
+  const renderMobileNavItems = (items: typeof contractNavItems) =>
+    items.map((item) => {
+      const Icon = item.icon
+      const active = view === item.key
+      return (
+        <button
+          key={item.key}
+          type="button"
+          className={`mobile-menu__item${active ? ' mobile-menu__item--active' : ''}`}
+          aria-current={active ? 'page' : undefined}
+          onClick={() => navigate(item.key)}
+        >
+          <Icon size={17} aria-hidden="true" />
+          <span>{item.label}</span>
+          {item.badge && item.badge > 0 ? <PendingCountBadge count={item.badge} label="待归属单据" /> : null}
+        </button>
+      )
+    })
+
   const desktopNav = (
-    <SidebarNavGroup label="履约工作台">
-      {navItems.map((item) => {
-        const Icon = item.icon
-        const active = view === item.key
-        return (
-          <button
-            key={item.key}
-            type="button"
-            className={`nav-link${active ? ' nav-link--active' : ''}`}
-            aria-current={active ? 'page' : undefined}
-            title={item.label}
-            onClick={() => navigate(item.key)}
-          >
-            <Icon size={16} aria-hidden="true" />
-            <span>{item.label}</span>
-            {item.badge && item.badge > 0 ? <PendingCountBadge count={item.badge} label="待归属单据" /> : null}
-          </button>
-        )
-      })}
-    </SidebarNavGroup>
+    <nav aria-label="Pacta 主导航" className="nav-list">
+      <SidebarNavGroup label="合同管理">
+        {renderDesktopNavItems(contractNavItems)}
+      </SidebarNavGroup>
+      <SidebarNavGroup label="订单与运输">
+        {renderDesktopNavItems(fulfillmentNavItems)}
+      </SidebarNavGroup>
+      <SidebarNavGroup label="系统设置">
+        {renderDesktopNavItems(systemNavItems)}
+      </SidebarNavGroup>
+    </nav>
   )
 
   const sidebarFooter = (
-    <>
-      <div className="sidebar-utility-nav">
-        <button
-          type="button"
-          className={`nav-link${view === 'preferences' ? ' nav-link--active' : ''}`}
-          aria-current={view === 'preferences' ? 'page' : undefined}
-          title="偏好设置"
-          onClick={() => navigate('preferences')}
-        >
-          <SlidersHorizontal size={16} aria-hidden="true" />
-          <span>偏好设置</span>
-        </button>
-        {isAdmin ? (
-          <button
-            type="button"
-            className={`nav-link${view === 'settings' ? ' nav-link--active' : ''}`}
-            aria-current={view === 'settings' ? 'page' : undefined}
-            title="Pacta 设置"
-            onClick={() => navigate('settings')}
-          >
-            <Settings size={16} aria-hidden="true" />
-            <span>Pacta 设置</span>
-          </button>
-        ) : null}
-      </div>
-      <SidebarUserMenu
-        productActions={<FeishuSettingsSidebarAction />}
-        userIdentity={{
-          displayName: bootstrap.actor.displayName,
-          role: isAdmin ? '管理员' : '履约制单员',
-          username: bootstrap.actor.username,
-        }}
-      >
-        <SidebarUserMenuAction
-          icon={<LogOut size={15} aria-hidden="true" />}
-          label="退出登录"
-          onClick={() => void handleLogout()}
-        />
-      </SidebarUserMenu>
-    </>
+    <SidebarUserMenu
+      productActions={<FeishuSettingsSidebarAction />}
+      userIdentity={{
+        displayName: bootstrap.actor.displayName,
+        role: roleLabel,
+        username: bootstrap.actor.username,
+      }}
+    >
+      <SidebarUserMenuAction
+        icon={<LogOut size={15} aria-hidden="true" />}
+        label="退出登录"
+        onClick={() => void handleLogout()}
+      />
+    </SidebarUserMenu>
   )
 
   const mobileMenu = (
     <>
-      {navItems.map((item) => {
-        const Icon = item.icon
-        const active = view === item.key
-        return (
-          <button
-            key={item.key}
-            type="button"
-            className={`nav-link${active ? ' nav-link--active' : ''}`}
-            aria-current={active ? 'page' : undefined}
-            onClick={() => navigate(item.key)}
-          >
-            <Icon size={16} aria-hidden="true" />
-            <span>{item.label}</span>
-            {item.badge && item.badge > 0 ? <PendingCountBadge count={item.badge} label="待归属单据" /> : null}
-          </button>
-        )
-      })}
-      <button
-        type="button"
-        className={`nav-link${view === 'preferences' ? ' nav-link--active' : ''}`}
-        onClick={() => navigate('preferences')}
-      >
-        <SlidersHorizontal size={16} aria-hidden="true" />
-        <span>偏好设置</span>
-      </button>
-      {isAdmin ? (
-        <button
-          type="button"
-          className={`nav-link${view === 'settings' ? ' nav-link--active' : ''}`}
-          onClick={() => navigate('settings')}
-        >
-          <Settings size={16} aria-hidden="true" />
-          <span>Pacta 设置</span>
-        </button>
-      ) : null}
+      <MobileMenuSection label="合同管理">
+        {renderMobileNavItems(contractNavItems)}
+      </MobileMenuSection>
+      <MobileMenuSection label="订单与运输">
+        {renderMobileNavItems(fulfillmentNavItems)}
+      </MobileMenuSection>
+      <MobileMenuSection label="系统设置">
+        {renderMobileNavItems(systemNavItems)}
+      </MobileMenuSection>
       <MobileMenuLogoutAction disabled={loggingOut} onLogout={() => void handleLogout()} />
     </>
   )
-
-  const activeTitle =
-    view === 'contract-entry'
-      ? '合同录入'
-      : view === 'contracts'
-        ? '合同与订单'
-        : view === 'dispatch'
-          ? '提货与运输'
-          : view === 'pending'
-            ? '待归属单据'
-            : view === 'preferences'
-              ? '偏好设置'
-              : 'Pacta 设置'
 
   return (
     <AccountThemeProvider authUserId={bootstrap.actor.authUserId}>
@@ -336,7 +330,7 @@ export default function App() {
             menuOpen,
             onToggleMenu: () => setMenuOpen((v) => !v),
             menu: mobileMenu,
-            subtitle: activeTitle,
+            subtitle: `${bootstrap.actor.displayName}（${roleLabel}）`,
           }}
           overlay={
             <SessionExpiredDialog
@@ -366,9 +360,21 @@ export default function App() {
                 kindFilter={kindFilter}
                 onKindFilterChange={setKindFilter}
                 onOpenDispatchBatch={openDispatchBatch}
+                onOpenOrderForContract={openOrderForContract}
                 onOpenContractEntry={() => navigate('contract-entry')}
                 externalEditContractId={editingContractId}
                 onClearExternalEditContractId={() => setEditingContractId(null)}
+                onDataChanged={() => void loadBootstrap()}
+              />
+            ) : null}
+
+            {view === 'orders' ? (
+              <OrdersPage
+                catalog={bootstrap.catalog}
+                preferences={bootstrap.preferences}
+                initialOrderTarget={pendingOrderTarget}
+                onClearInitialOrderTarget={() => setPendingOrderTarget(null)}
+                onOpenDispatchBatch={openDispatchBatch}
                 onDataChanged={() => void loadBootstrap()}
               />
             ) : null}

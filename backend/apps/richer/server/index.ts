@@ -39,6 +39,8 @@ const server = createApp({
   profileRepository,
   businessRepository,
   documentStorage,
+  storageDir: config.storageDir,
+  folioStorageDir: config.folioStorageDir,
   contractRecognizer,
   contractVisionPreparer,
   apiSettingsStore,

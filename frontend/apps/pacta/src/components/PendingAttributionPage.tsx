@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import { Check, GitBranch, RefreshCw, Sparkles } from 'lucide-react'
 import { Button, TextAction } from '@trada/ui/controls'
+import { PageActions } from '@trada/ui/layout'
 import { EmptyState, ErrorState, InlineStatus, LoadingState } from '@trada/ui/states'
-import { Page, Panel } from '@trada/ui/surfaces'
+import { Page } from '@trada/ui/surfaces'
 import { api, ApiError, toast } from '../api'
 import type { PactaPendingAttributionItem, PactaRecommendedContract } from '../types'
 
@@ -133,15 +134,17 @@ export function PendingAttributionPage({ onDataChanged }: { onDataChanged: () =>
   }
 
   return (
-    <Page title="待归属单据">
-      <Panel
-        title="待归属单据队列"
-        actions={
+    <Page
+      title="待归属单据"
+      action={
+        <PageActions>
           <Button icon={<RefreshCw size={14} aria-hidden="true" />} onClick={() => void loadQueue()}>
             刷新
           </Button>
-        }
-      >
+        </PageActions>
+      }
+    >
+      <section className="panel">
         {error ? (
           <ErrorState message={error} action={<Button onClick={() => void loadQueue()}>重试</Button>} />
         ) : null}
@@ -278,7 +281,7 @@ export function PendingAttributionPage({ onDataChanged }: { onDataChanged: () =>
             })}
           </div>
         )}
-      </Panel>
+      </section>
     </Page>
   )
 }

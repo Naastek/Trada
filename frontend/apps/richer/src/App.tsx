@@ -18,7 +18,7 @@ import { AppShell,MobileMenuLogoutAction } from "@trada/ui/shell"
 import { ErrorState,FullscreenState,LoadingState,SuccessState } from "@trada/ui/states"
 import { Page, useConfirmDialog } from "@trada/ui/surfaces"
 import { DeletionNoticeCenter, type DeletionNoticeAdapter } from "@trada/ui/deletionNotices"
-import { BarChart3,BookUser,Building2,CalendarClock,ExternalLink,FileText,FolderKanban,Gauge,LogOut,Package,Plus,RefreshCw,ScrollText,Settings,ShieldCheck,Users } from "lucide-react"
+import { BarChart3,BookUser,Building2,CalendarClock,FilePenLine,FileText,FolderKanban,Gauge,LogOut,Package,Plus,RefreshCw,ScrollText,Settings,ShieldCheck,Users } from "lucide-react"
 import { useCallback,useEffect,useMemo,useRef,useState } from "react"
 import { ApiError,folioNoticeRequest,RICHER_SESSION_EXPIRED_EVENT,richerApi,type Bootstrap,type TradeDeal } from "./api"
 import { DeleteResolutionProvider } from "./DeleteResolution"
@@ -87,6 +87,7 @@ const NAV: Array<{
 }> = [
   { view: "analysis", label: "经营透视", icon: Gauge, group: "经营与财务" },
   { view: "finance", label: "收付款提醒", icon: CalendarClock, group: "经营与财务" },
+  { view: "entry", label: "合同录入", icon: FilePenLine, group: "合同与业务" },
   { view: "business", label: "合同归组", icon: FolderKanban, group: "合同与业务" },
   { view: "globalLedger", label: "合同管理", icon: FileText, group: "合同与业务" },
   { view: "folioGroups", label: "往来集团", icon: Users, group: "Folio" },
@@ -118,7 +119,9 @@ function readNavigationState(): { requestedView: View | null; subviews: Navigati
     ? "business"
     : requestedViewValue === "masterData"
       ? "folioCounterparties"
-    : requestedViewValue === "entry" || requestedViewValue === "contracts" || requestedViewValue === "operations" || requestedViewValue === "settlements"
+    : requestedViewValue === "contract-entry"
+      ? "entry"
+    : requestedViewValue === "contracts" || requestedViewValue === "operations" || requestedViewValue === "settlements"
       ? "globalLedger"
       : NAV.some((item) => item.view === requestedViewValue) ? requestedViewValue as View : null;
   const requestedSubview = params.get("subview");
@@ -180,7 +183,7 @@ function roleSummary(actor: Bootstrap['actor']) {
 }
 
 function defaultViewForRole(role: Bootstrap["actor"]["role"]): View {
-  if (role === "sales") return "business";
+  if (role === "sales") return "entry";
   if (role === "finance") return "finance";
   return "analysis";
 }
@@ -609,11 +612,6 @@ export default function App() {
     onNavigateToGlobalLedger={navigateToGlobalLedger}
     onBusinessMapDealSelectedChange={setBusinessMapDealSelected}
     onOpen={openWorkflow}
-    onResumeDraft={resumeDraft}
-    onViewCompletedDraft={(draft) => { void recoverCompletedDraft(draft); }}
-    onContractRegistered={(draft) => { void recoverCompletedDraft(draft); }}
-    onBusinessPortfolioCreated={handleBusinessPortfolioCreated}
-    onDealCreated={handleDealCreated}
     onReload={load}
     onFolioDirtyChange={setFolioWorkspaceDirty}
     onFolioRecordMutated={() => { void refreshAfterFolioMutation(); }}
@@ -730,16 +728,6 @@ function WorkflowActions({ view, boot, onOpen }: { view: View; boot: Bootstrap; 
   if (view === "business" && boot.capabilities.createDeals) {
     return (
       <Button icon={<Plus size={15} />} variant="primary" onClick={() => onOpen({ kind: "deal" })}>新建合同归组</Button>
-    );
-  }
-  if (view === "globalLedger" && boot.capabilities.manageContracts) {
-    return (
-      <a
-        className="button button--primary"
-        href={`${TRADA_DEPLOY_BASE_PATHS.pacta.replace(/\/$/, "")}/?view=contract-entry`}
-      >
-        <ExternalLink aria-hidden="true" size={14} /> 去 Pacta 录入合同
-      </a>
     );
   }
   return null;

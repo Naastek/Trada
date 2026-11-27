@@ -1,12 +1,12 @@
 import { type ReactNode } from "react"
+import { TRADA_API_BASE_PATHS } from "@trada/shared/runtimeTopology"
+import { ContractEntryPage } from "../../../../integrations/contractEntry"
 import { FolioCatalogWorkspace, type FolioCatalogKey, type FolioEntityPresetFilter } from "../../../../integrations/folioCatalog"
-import { type Bootstrap, type BusinessPortfolio, type TradeDeal } from "../api"
-import { type InputDraft } from "../inputDraftApi"
-import { RICHER_TOAST_EVENT } from "../toast"
+import { RICHER_SESSION_EXPIRED_EVENT, type Bootstrap, type TradeDeal } from "../api"
+import { notify, RICHER_TOAST_EVENT } from "../toast"
 import { type Selection } from "../workflowTypes"
 import { type View, type BusinessLedgerView, type GlobalLedgerTab, type ContractViewMode, type BusinessMapTab } from "../workspaceModel"
 import { AccessView } from "./AccessView"
-import { BusinessEntryView } from "./BusinessEntryView"
 import { DealsView } from "./DealsView"
 import { FinanceRemindersView } from "./FinanceRemindersView"
 import { GlobalLedgerView } from "./GlobalLedgerView"
@@ -35,11 +35,6 @@ export function ViewContent({
   onNavigateToGlobalLedger,
   onBusinessMapDealSelectedChange,
   onOpen,
-  onResumeDraft,
-  onViewCompletedDraft,
-  onContractRegistered,
-  onBusinessPortfolioCreated,
-  onDealCreated,
   onReload,
   onFolioDirtyChange,
   onFolioRecordMutated,
@@ -60,11 +55,6 @@ export function ViewContent({
   onNavigateToGlobalLedger: (tab: GlobalLedgerTab) => void
   onBusinessMapDealSelectedChange: (selected: boolean) => void
   onOpen: (selection: Selection) => void
-  onResumeDraft: (draft: InputDraft) => void
-  onViewCompletedDraft: (draft: InputDraft) => void
-  onContractRegistered: (draft: InputDraft) => void
-  onBusinessPortfolioCreated: (portfolio: BusinessPortfolio) => void
-  onDealCreated: (deal: TradeDeal) => void
   onReload: () => void
   onFolioDirtyChange: (dirty: boolean) => void
   onFolioRecordMutated: () => void
@@ -91,20 +81,16 @@ export function ViewContent({
   }
   if (view === "entry") {
     return (
-      <BusinessEntryView
-        boot={boot}
-        onOpen={onOpen}
-        onResumeDraft={onResumeDraft}
-        onViewCompletedDraft={onViewCompletedDraft}
-        onContractRegistered={onContractRegistered}
-        onBusinessPortfolioCreated={onBusinessPortfolioCreated}
-        onDealCreated={onDealCreated}
-        onNavigateToBusinessDeal={onNavigateToBusinessDeal}
-        onOpenFolioContract={onOpenFolioContract}
-        onReload={onReload}
-        actions={pageActions}
-        notices={pageNotices}
-      />
+      <>
+        {pageNotices}
+        <ContractEntryPage
+          apiBasePath={TRADA_API_BASE_PATHS.richer}
+          sessionExpiredEventName={RICHER_SESSION_EXPIRED_EVENT}
+          onNotify={(message, tone) => notify(message, tone === "error" ? "error" : tone === "info" ? "info" : "success")}
+          onContractSaved={() => { onReload() }}
+          onOpenExistingContract={(contractId) => onOpenFolioContract({ recordId: contractId })}
+        />
+      </>
     )
   }
   if (view === "business") return <DealsView boot={boot} ledgerView={businessLedgerView} contractViewMode={contractViewMode} onLedgerViewChange={onBusinessLedgerViewChange} onContractViewModeChange={onContractViewModeChange} onNavigate={onNavigate} onNavigateToGlobalLedger={onNavigateToGlobalLedger} onBusinessMapDealSelectedChange={onBusinessMapDealSelectedChange} onOpenFolioContract={onOpenFolioContract} onOpen={onOpen} onReload={onReload} />

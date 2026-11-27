@@ -240,7 +240,7 @@ export function ContractEntryPage({
         {draftsLoading && drafts.length === 0 ? (
           <LoadingState message="正在加载草稿…" />
         ) : editableDrafts.length === 0 && completedDrafts.length === 0 ? (
-          <EmptyState title="暂无草稿" message="未提交的合同内容会自动保存在这里，Pacta 与 Folio 之间同步共享。" />
+          <EmptyState title="暂无草稿" message="未提交的合同内容会自动保存在这里，Richer、Pacta 与 Folio 之间同步共享。" />
         ) : (
           <div className="trada-contract-entry__drafts-list">
             {editableDrafts.map((draft) => {

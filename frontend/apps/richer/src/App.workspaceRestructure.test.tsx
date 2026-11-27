@@ -188,7 +188,7 @@ describe('Richer 4-menu restructure, single-layer 业务项目, and attachment-e
     expect(dialog).toBeInTheDocument()
   })
 
-  it('lands sales on 合同归组 after retiring standalone 合同录入 and redirects legacy ?view=entry to 合同管理 with Pacta entry link', async () => {
+  it('lands sales on 合同录入 in left sidebar tray and mounts shared contract entry at ?view=entry', async () => {
     const baseBootstrap = responses[`${API}/bootstrap`] as Record<string, unknown>
     mockApi({
       [`${API}/bootstrap`]: {
@@ -196,19 +196,27 @@ describe('Richer 4-menu restructure, single-layer 业务项目, and attachment-e
         actor: { authUserId: 'u-sales', username: 'sales', displayName: '销售甲', role: 'sales', isPlatformAdmin: false },
       },
       [`${API}/executions`]: { executions: [] },
+      [`${API}/contract-editor/bootstrap`]: {
+        nextCode: 'FC-000101',
+        groups: [],
+        entities: [],
+        products: [],
+        recognition: { available: false, visionReady: false, provider: 'qwen', model: null },
+        permissions: { canCreate: true, canEdit: true, canUpload: true },
+      },
+      [`${API}/contract-editor/drafts`]: { drafts: [] },
     })
     render(<App />)
 
-    expect(await screen.findByRole('heading', { level: 1, name: '合同归组' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 1, name: '合同录入' })).toBeInTheDocument()
     const nav = screen.getByRole('navigation', { name: 'Richer 主导航' })
-    expect(within(nav).queryByRole('button', { name: '合同录入' })).not.toBeInTheDocument()
+    expect(within(nav).getByRole('button', { name: '合同录入' })).toBeInTheDocument()
 
     cleanup()
-    window.history.replaceState({}, '', '/trada/richer/?view=entry')
+    window.history.replaceState({}, '', '/trada/richer/?view=globalLedger')
     render(<App />)
     expect(await screen.findByRole('heading', { level: 1, name: '合同管理' })).toBeInTheDocument()
-    const pactaLink = screen.getByRole('link', { name: /去 Pacta 录入合同/ })
-    expect(pactaLink).toHaveAttribute('href', '/trada/pacta/?view=contract-entry')
+    expect(screen.queryByRole('link', { name: /去 Pacta 录入合同/ })).not.toBeInTheDocument()
   })
 
   it('provides dedicated 业务项目 window with project-direct other-cost entry and 合同管理 quick filter pills', async () => {
