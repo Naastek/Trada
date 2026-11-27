@@ -436,30 +436,23 @@ describe('Pacta App workspace', () => {
     expect(screen.getAllByText('订单与运输').length).toBeGreaterThan(0)
     expect(screen.getAllByRole('button', { name: '合同录入' }).length).toBeGreaterThan(0)
     expect(screen.getAllByRole('button', { name: '合同台账' }).length).toBeGreaterThan(0)
+    expect(screen.getAllByRole('button', { name: '制单台' }).length).toBeGreaterThan(0)
     expect(screen.getAllByRole('button', { name: '订单管理' }).length).toBeGreaterThan(0)
 
-    // Entry 2: From downstream sale contract -> opens unified dual-contract modal with live split preview
+    // Entry 1: From downstream sale contract -> jumps to left-sidebar 制单台 page (no modal)
+    // Because deal-1 has exactly 1 active purchase contract (CG-2026-01), both sides auto-fill!
     await user.click(screen.getAllByRole('button', { name: /录入订单/ })[0]!)
-    expect(await screen.findByRole('dialog', { name: /下游销售合同制单 · XS-2026-01/ })).toBeInTheDocument()
-    // Same-deal upstream purchase contract recommendation is displayed
-    expect(await screen.findByText(/同归组「正新薯条业务」推荐上游采购合同/)).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 1, name: '制单台' })).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.getByText('自动识别')).toBeInTheDocument()
+    expect(screen.getByText('提货单信息')).toBeInTheDocument()
+    expect(screen.getByText('送货单信息')).toBeInTheDocument()
 
-    const qtyInput = await screen.findByLabelText(/订单数量/)
-    await user.type(qtyInput, '700')
-    await waitFor(() => {
-      expect(screen.getByText(/下游销售合同尾量不足/)).toBeInTheDocument()
-    })
-    expect(screen.getByText('XS-2026-02')).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: '取消' }))
-
-    // Entry 1: From upstream purchase contract -> pre-fills locked purchase contract + one-click same-deal sale pairing -> dual-side submit
-    await user.click(screen.getAllByRole('button', { name: /排车制单/ })[1]!)
-    expect(await screen.findByRole('dialog', { name: /上游采购合同制单 · CG-2026-01/ })).toBeInTheDocument()
-    const pickSaleBtn = await screen.findByRole('button', { name: /选用 XS-2026-01/ })
-    await user.click(pickSaleBtn)
-    expect(screen.getByText('双边扣减（采 + 销）')).toBeInTheDocument()
-    await user.type(screen.getByLabelText(/订单数量/), '120')
-    await user.click(screen.getByRole('button', { name: '仅保存待排车订单' }))
+    // Enter quantity without vehicle info and click「保存待排车订单」-> deducts both contracts
+    const pickupQtyInput = await screen.findByLabelText('第1车货物1提货件数')
+    await user.type(pickupQtyInput, '120')
+    const savePendingBtn = await screen.findByRole('button', { name: '保存待排车订单' })
+    await user.click(savePendingBtn)
 
     await waitFor(() => {
       expect(createdPayloads).toHaveLength(1)
@@ -472,13 +465,11 @@ describe('Pacta App workspace', () => {
       ]),
     )
 
-    // Entry 3: Navigate to 提货与运输 and click direct「开始制单」with empty initial slots
+    // Entry 2: Navigate to 提货与运输 and click「去制单台」-> jumps to blank 制单台
     await user.click(screen.getAllByRole('button', { name: /提货与运输/ })[0]!)
-    const startBtn = await screen.findByRole('button', { name: '开始制单' })
+    const startBtn = await screen.findByRole('button', { name: '去制单台' })
     await user.click(startBtn)
-    expect(await screen.findByRole('dialog', { name: '开始制单' })).toBeInTheDocument()
-    expect(screen.getByText('待选择扣减合同')).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: '取消' }))
+    expect(await screen.findByRole('heading', { level: 1, name: '制单台' })).toBeInTheDocument()
   })
 
   it('keeps the current page selected when the app reloads via URL query', async () => {

@@ -978,4 +978,87 @@ describe('Pacta API end-to-end contract fulfillment lifecycle', () => {
     expect(matchingCarriers).toHaveLength(1)
     expect(matchingCarriers[0].id).toBe('richer-party-cust1')
   })
+
+  it('updates a pending-dispatch order via PUT /api/orders/:id when switching contracts and completes quickDispatch', async () => {
+    const { pool, store, saleOld: saleA, saleNew: saleB } = await createTestFixture()
+    const adminApp = createPactaApp(store, {
+      platformAuthMode: 'off',
+      authOverride: {
+        authUserId: 'admin-1',
+        username: 'admin',
+        displayName: '管理员',
+        isPlatformAdmin: true,
+        role: 'admin',
+      },
+    })
+
+    // 1. Save pending-dispatch order without vehicles on saleA (100 boxes; saleA agreed=500, saleB agreed=1000)
+    const createdRes = await request(adminApp)
+      .post('/api/orders')
+      .send({
+        businessType: 'normal_trade',
+        customerGroupId: 'grp-zx',
+        customerEntityId: 'cust-1',
+        rawDownstreamContractNumber: 'XS-2026-01',
+        lines: [
+          {
+            productId: 'prod-16',
+            orderedBoxQty: 100,
+            allocations: [
+              { contractDirection: 'sale', folioContractId: saleA.id, allocatedOrderedBoxQty: 100 },
+            ],
+          },
+        ],
+      })
+      .expect(201)
+    const batchId: string = createdRes.body.dispatchBatchId
+    expect(createdRes.body.batch.fulfillmentStatus).toBe('ordered')
+
+    expect((await getContractFulfillmentProgress(pool, saleA.id))!.productProgress[0]!.remainingAvailableQty).toBe(400)
+    expect((await getContractFulfillmentProgress(pool, saleB.id))!.productProgress[0]!.remainingAvailableQty).toBe(1000)
+
+    // 2. Reopen in DraftWorkbench, switch contract to saleB and add vehicle via quickDispatch
+    const updatedRes = await request(adminApp)
+      .put(`/api/orders/${batchId}`)
+      .send({
+        businessType: 'normal_trade',
+        customerGroupId: 'grp-zx',
+        customerEntityId: 'cust-1',
+        rawDownstreamContractNumber: 'XS-2026-02',
+        lines: [
+          {
+            productId: 'prod-16',
+            orderedBoxQty: 150,
+            allocations: [
+              { contractDirection: 'sale', folioContractId: saleB.id, allocatedOrderedBoxQty: 150 },
+            ],
+          },
+        ],
+        quickDispatch: {
+          fillDate: '2026-06-12',
+          pickupDate: '2026-06-12',
+          shippingDate: '2026-06-12',
+          arrivalDate: '2026-06-14',
+          vehicles: [
+            {
+              vehicleKey: 'vehicle-1',
+              vehicleNumber: '苏E12345',
+              driverName: '赵师傅',
+              driverPhone: '13900003333',
+              lineUpdates: [],
+              lineIndexes: [0],
+            },
+          ],
+        },
+      })
+      .expect(200)
+
+    expect(updatedRes.body.batch.fulfillmentStatus).toBe('dispatched')
+    expect(updatedRes.body.batch.vehicles).toHaveLength(1)
+    expect(updatedRes.body.batch.vehicles[0].vehicleNumber).toBe('苏E12345')
+
+    // Old contract saleA quota is fully released (500), new contract saleB deducted by 150 (850)!
+    expect((await getContractFulfillmentProgress(pool, saleA.id))!.productProgress[0]!.remainingAvailableQty).toBe(500)
+    expect((await getContractFulfillmentProgress(pool, saleB.id))!.productProgress[0]!.remainingAvailableQty).toBe(850)
+  })
 })

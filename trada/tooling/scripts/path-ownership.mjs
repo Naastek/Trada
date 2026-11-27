@@ -20,6 +20,7 @@ export const APP_OWNED_PACKAGES = Object.freeze([
       'backend/apps/pacta',
       'packages/logistics-pdf-renderer',
       'frontend/integrations/logisticsDocumentPreview',
+      'frontend/integrations/logisticsDraftWorkbench',
     ]),
     hasSchemaMigrations: false,
   }),
@@ -122,6 +123,12 @@ export const FRONTEND_PRODUCT_INTEGRATIONS = Object.freeze([
   }),
   Object.freeze({
     path: 'frontend/integrations/logisticsDocumentPreview',
+    kind: 'dir',
+    scope: 'apps',
+    frontendApps: Object.freeze(['formdesk', 'pacta']),
+  }),
+  Object.freeze({
+    path: 'frontend/integrations/logisticsDraftWorkbench',
     kind: 'dir',
     scope: 'apps',
     frontendApps: Object.freeze(['formdesk', 'pacta']),

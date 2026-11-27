@@ -37,6 +37,10 @@
       "formdesk",
       "pacta"
     ],
+    "frontend/integrations/logisticsDraftWorkbench/": [
+      "formdesk",
+      "pacta"
+    ],
     "packages/trada-core-db/": [
       "folio",
       "formdesk",

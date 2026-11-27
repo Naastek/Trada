@@ -1,11 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { CheckCircle2, Download, FileText, Layers, Plus, RefreshCw, Sparkles, Trash2, Truck } from 'lucide-react'
-import type {
-  ExportDocumentSide,
-  ResolvedDocumentDraft,
-  SignatureLayer,
-  SignatureLayerState,
-} from '@trada/formdesk-domain/types'
+import { CheckCircle2, FileText, Layers, Plus, RefreshCw, Truck } from 'lucide-react'
 import { Checkbox } from '@trada/ui/checkbox'
 import { Button, SegmentedControl, TextAction } from '@trada/ui/controls'
 import { Field, FormGrid, NumericField, SearchField, SelectField, TextAreaField } from '@trada/ui/form'
@@ -14,32 +8,12 @@ import { ScrollArea } from '@trada/ui/scrollArea'
 import { ErrorState, InlineStatus, LoadingState } from '@trada/ui/states'
 import { Modal, ModalActions, Page } from '@trada/ui/surfaces'
 import { DataTableColumnGroup, TableEmptyState, TableToolbar, type DataTableColumnSpec } from '@trada/ui/table'
-import { DocumentPreview, type PreviewFieldValues, type SignatureLayerSelection } from '../../../../integrations/logisticsDocumentPreview'
 import { api, ApiError, toast } from '../api'
-import {
-  buildDraftFormValuesFromDispatch,
-  formatContractNumbersForBatch,
-  parseFleetTextToVehicles,
-  todayDateString,
-  type LineDispatchDraftRow,
-  type VehicleDraftRow,
-} from '../draftBuilder'
-import type {
-  PactaCatalog,
-  PactaDispatchBatch,
-  PactaDispatchLine,
-  PactaShipFromWarehouseKind,
-  PactaUserProfile,
-} from '../types'
-import type { OrderEntryLaunch } from './DualContractOrderModal'
+import { formatContractNumbersForBatch, todayDateString } from '../draftBuilder'
+import type { OrderEntryLaunch } from '../draftLaunch'
+import type { PactaDispatchBatch, PactaDispatchLine } from '../types'
 
 type StageFilter = 'pending_pickup' | 'in_transit' | 'received' | 'all'
-
-const WAREHOUSE_KIND_OPTIONS: Array<{ value: PactaShipFromWarehouseKind; label: string }> = [
-  { value: 'xsy_port_warehouse', label: '星双耀港口大仓' },
-  { value: 'supplier_factory', label: '上游工厂直发' },
-  { value: 'external_other', label: '其他外部仓库' },
-]
 
 const DISPATCH_TABLE_COLUMNS: readonly DataTableColumnSpec[] = [
   { key: 'batch', width: 'identity', minWidth: 168 },
@@ -53,69 +27,14 @@ const DISPATCH_TABLE_COLUMNS: readonly DataTableColumnSpec[] = [
   { key: 'actions', width: 'wide-actions', minWidth: 196 },
 ]
 
-function emptyPreviewFieldValues(): PreviewFieldValues {
-  return {
-    serviceCompanyId: '',
-    customerId: '',
-    productId: '',
-    upstreamCompanyName: '',
-    pickupWarehouseName: '',
-    originName: '',
-    destinationName: '',
-    receiverWarehouseName: '',
-    receiverName: '',
-    receiverPhone: '',
-    receiverAddress: '',
-    pickupDate: '',
-    shippingDate: '',
-    arrivalDate: '',
-    fillDate: '',
-    pickupTonnage: '',
-    deliveryTonnage: '',
-    pickupQuantity: '',
-    deliveryQuantity: '',
-    shipmentQuantity: '',
-    batch: '',
-    upstreamContractNumber: '',
-    downstreamContractNumber: '',
-    customerReceivingTime: '',
-    vehicleNumber: '',
-    vehicleType: '',
-    driverName: '',
-    driverPhone: '',
-    driverIdCard: '',
-    pickupNotes: '',
-    deliveryNotes: '',
-  }
-}
-
-function triggerBlobDownload(blob: Blob, filename: string) {
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = filename
-  document.body.appendChild(link)
-  link.click()
-  link.remove()
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
-}
-
 export function DispatchTransportPage({
-  catalog,
-  preferences,
   refreshKey = 0,
-  initialBatchId,
-  onClearInitialBatchId,
   onLaunchOrderEntry,
   onOpenVehicleFreight,
   onOpenVariances,
   onDataChanged,
 }: {
-  catalog: PactaCatalog
-  preferences: PactaUserProfile | null
   refreshKey?: number
-  initialBatchId: string | null
-  onClearInitialBatchId: () => void
   onLaunchOrderEntry: (launch: OrderEntryLaunch) => void
   onOpenVehicleFreight?: (vehicleGroupId: string) => void
   onOpenVariances?: () => void
@@ -127,37 +46,6 @@ export function DispatchTransportPage({
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [selectedBatchIds, setSelectedBatchIds] = useState<string[]>([])
-
-  // Active Dispatch & Document Studio state
-  const [studioBatch, setStudioBatch] = useState<PactaDispatchBatch | null>(null)
-  const [mergeBatchIds, setMergeBatchIds] = useState<string[]>([])
-  const [rawFleetText, setRawFleetText] = useState('')
-  const [pickupServiceEntityId, setPickupServiceEntityId] = useState('')
-  const [deliveryServiceEntityId, setDeliveryServiceEntityId] = useState('')
-  const [pickupStampEnabled, setPickupStampEnabled] = useState(true)
-  const [deliveryStampEnabled, setDeliveryStampEnabled] = useState(true)
-  const [shipFromWarehouseId, setShipFromWarehouseId] = useState('')
-  const [shipFromWarehouseKind, setShipFromWarehouseKind] = useState<PactaShipFromWarehouseKind>('xsy_port_warehouse')
-  const [shipFromWarehouseRaw, setShipFromWarehouseRaw] = useState('')
-  const [shipToLocationId, setShipToLocationId] = useState('')
-  const [destinationCity, setDestinationCity] = useState('')
-  const [receiverName, setReceiverName] = useState('')
-  const [receiverPhone, setReceiverPhone] = useState('')
-  const [receiverAddress, setReceiverAddress] = useState('')
-  const [customerReceivingTime, setCustomerReceivingTime] = useState('')
-  const [fillDate, setFillDate] = useState(todayDateString())
-  const [pickupDate, setPickupDate] = useState(todayDateString())
-  const [shippingDate, setShippingDate] = useState(todayDateString())
-  const [arrivalDate, setArrivalDate] = useState('')
-  const [vehicles, setVehicles] = useState<VehicleDraftRow[]>([])
-  const [linesDraft, setLinesDraft] = useState<LineDispatchDraftRow[]>([])
-  const [signatureLayers, setSignatureLayers] = useState<SignatureLayerState>({ pickup: [], delivery: [] })
-  const [selectedLayer, setSelectedLayer] = useState<SignatureLayerSelection | null>(null)
-  const [previewSide, setPreviewSide] = useState<ExportDocumentSide>('pickup')
-  const [resolvedPreview, setResolvedPreview] = useState<ResolvedDocumentDraft | null>(null)
-  const [savingDispatch, setSavingDispatch] = useState(false)
-  const [exportingSide, setExportingSide] = useState<ExportDocumentSide | null>(null)
-  const [studioError, setStudioError] = useState('')
 
   // Receipt Confirmation Modal state
   const [receiptTarget, setReceiptTarget] = useState<{ batch: PactaDispatchBatch; line: PactaDispatchLine } | null>(null)
@@ -186,195 +74,22 @@ export function DispatchTransportPage({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stage, refreshKey])
 
-  const openStudioForBatch = (batch: PactaDispatchBatch, extraMergeBatches: PactaDispatchBatch[] = []) => {
-    setStudioBatch(batch)
-    setMergeBatchIds(extraMergeBatches.map((b) => b.id))
-    setRawFleetText('')
-    setStudioError('')
-    setPreviewSide('pickup')
-    setSignatureLayers({ pickup: [], delivery: [] })
-    setSelectedLayer(null)
-
-    const defaultSvc = catalog.serviceCompanies[0]?.id ?? ''
-    setPickupServiceEntityId(batch.pickupServiceEntityId || defaultSvc)
-    setDeliveryServiceEntityId(batch.deliveryServiceEntityId || defaultSvc)
-    setPickupStampEnabled(true)
-    setDeliveryStampEnabled(true)
-    setShipFromWarehouseId(batch.shipFromWarehouseId || preferences?.favoriteWarehouseIds?.[0] || '')
-    setShipFromWarehouseKind(batch.shipFromWarehouseKind || 'xsy_port_warehouse')
-    setShipFromWarehouseRaw(batch.shipFromWarehouseRaw || '')
-    setShipToLocationId(batch.shipToLocationId || '')
-    setDestinationCity(batch.destinationCity || '')
-    setReceiverName(batch.receiverName || '')
-    setReceiverPhone(batch.receiverPhone || '')
-    setReceiverAddress(batch.receiverAddress || '')
-    setCustomerReceivingTime(batch.customerReceivingTime || '')
-    setFillDate(batch.fillDate || todayDateString())
-    setPickupDate(batch.pickupDate || todayDateString())
-    setShippingDate(batch.shippingDate || todayDateString())
-    setArrivalDate(batch.arrivalDate || '')
-
-    const initialVehicles: VehicleDraftRow[] =
-      batch.vehicles.length > 0
-        ? batch.vehicles.map((v, idx) => ({
-            vehicleKey: v.vehicleKey || `vehicle-${idx + 1}`,
-            vehicleNumber: v.vehicleNumber || '',
-            vehicleType: v.vehicleType || '',
-            driverName: v.driverName || '',
-            driverPhone: v.driverPhone || '',
-            driverIdCard: v.driverIdCard || '',
-            externalSharedTonnage: v.externalSharedTonnage != null ? String(v.externalSharedTonnage) : '',
-            externalTonnageNote: v.externalTonnageNote || '',
-          }))
-        : [
-            {
-              vehicleKey: 'vehicle-1',
-              vehicleNumber: '',
-              vehicleType: '',
-              driverName: '',
-              driverPhone: '',
-              driverIdCard: '',
-              externalSharedTonnage: '',
-              externalTonnageNote: '',
-            },
-          ]
-    setVehicles(initialVehicles)
-
-    const combinedLines = [...batch.lines, ...extraMergeBatches.flatMap((b) => b.lines)]
-    setLinesDraft(
-      combinedLines.map((line) => {
-        const vIdx = Math.max(
-          0,
-          batch.vehicles.findIndex((v) => v.id === line.vehicleGroupId),
-        )
-        return {
-          fulfillmentLineId: line.id,
-          productId: line.productId,
-          productName: line.productName,
-          productSpec: line.productSpec,
-          packageUnit: line.packageUnit,
-          unitWeightKg: line.unitWeightKg,
-          orderedBoxQty: line.orderedBoxQty,
-          vehicleIndex: vIdx,
-          pickupBoxQty: String(line.pickupBoxQty ?? line.orderedBoxQty),
-          batchText: line.batchText || '',
-          pickupNotes: line.pickupNotes || '',
-          deliveryNotes: line.deliveryNotes || '',
-        }
-      }),
-    )
-  }
-
-  // Deep-link from ContractsOrdersPage -> open specific batch directly in studio
-  useEffect(() => {
-    if (!initialBatchId) return
-    void api
-      .getDispatch(initialBatchId)
-      .then((res) => {
-        openStudioForBatch(res.batch)
-        onClearInitialBatchId()
-      })
-      .catch(() => {
-        onClearInitialBatchId()
-      })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initialBatchId])
-
-  const currentDraftValues = useMemo(() => {
-    if (!studioBatch) return null
-    return buildDraftFormValuesFromDispatch({
-      batch: studioBatch,
-      catalog,
-      pickupServiceEntityId,
-      deliveryServiceEntityId,
-      pickupStampEnabled,
-      deliveryStampEnabled,
-      shipFromWarehouseId,
-      shipFromWarehouseRaw,
-      shipToLocationId,
-      destinationCity,
-      receiverName,
-      receiverPhone,
-      receiverAddress,
-      customerReceivingTime,
-      fillDate,
-      pickupDate,
-      shippingDate,
-      arrivalDate,
-      vehicles,
-      lines: linesDraft,
-    })
-  }, [
-    studioBatch,
-    catalog,
-    pickupServiceEntityId,
-    deliveryServiceEntityId,
-    pickupStampEnabled,
-    deliveryStampEnabled,
-    shipFromWarehouseId,
-    shipFromWarehouseRaw,
-    shipToLocationId,
-    destinationCity,
-    receiverName,
-    receiverPhone,
-    receiverAddress,
-    customerReceivingTime,
-    fillDate,
-    pickupDate,
-    shippingDate,
-    arrivalDate,
-    vehicles,
-    linesDraft,
-  ])
-
-  // Live resolve A4 paper preview via backend @trada/formdesk-domain + folio.signing_assets
-  useEffect(() => {
-    if (!currentDraftValues) {
-      setResolvedPreview(null)
-      return
-    }
-    let cancelled = false
-    const timer = window.setTimeout(() => {
-      void api
-        .resolveDocument(currentDraftValues, signatureLayers)
-        .then((resolved) => {
-          if (!cancelled) {
-            setResolvedPreview(resolved)
-            setSignatureLayers((prev) =>
-              prev.pickup.length === 0 && prev.delivery.length === 0
-                ? resolved.pickupDocument.signatureLayers
-                : prev,
-            )
-          }
-        })
-        .catch(() => {
-          // Keep last preview on transient validation
-        })
-    }, 150)
-
-    return () => {
-      cancelled = true
-      window.clearTimeout(timer)
-    }
-  }, [currentDraftValues, signatureLayers])
-
   const filteredBatches = useMemo(() => {
     const q = search.trim().toLowerCase()
     if (!q) return batches
-    return batches.filter((b) => {
+    return batches.filter((batch) => {
       const hay = [
-        b.code,
-        b.customerGroupName,
-        b.customerEntityName,
-        b.receivingCompanyName,
-        b.shipFromWarehouseName,
-        b.shipToLocationName,
-        b.destinationCity,
-        ...b.vehicles.map((v) => `${v.code} ${v.vehicleNumber ?? ''} ${v.driverName ?? ''}`),
-        ...b.lines.flatMap((l) => [
-          l.productName,
-          ...l.allocations.map((a) => `${a.contractCode} ${a.originalContractNumber ?? ''}`),
-        ]),
+        batch.code,
+        batch.customerGroupName,
+        batch.customerEntityName,
+        batch.receivingCompanyName,
+        batch.shipFromWarehouseName,
+        batch.shipToLocationName,
+        batch.destinationCity,
+        formatContractNumbersForBatch(batch, 'sale'),
+        formatContractNumbersForBatch(batch, 'purchase'),
+        ...batch.vehicles.map((v) => `${v.vehicleNumber ?? ''} ${v.driverName ?? ''}`),
+        ...batch.lines.map((l) => l.productName),
       ]
         .filter(Boolean)
         .join(' ')
@@ -382,186 +97,6 @@ export function DispatchTransportPage({
       return hay.includes(q)
     })
   }, [batches, search])
-
-  const handleParseFleetText = () => {
-    if (!rawFleetText.trim()) return
-    const parsed = parseFleetTextToVehicles(rawFleetText)
-    if (parsed.vehicles.length > 0) {
-      setVehicles((prev) => {
-        const first = prev[0] ?? parsed.vehicles[0]!
-        const nextFirst: VehicleDraftRow = {
-          ...first,
-          vehicleNumber: parsed.vehicles[0]!.vehicleNumber || first.vehicleNumber,
-          vehicleType: parsed.vehicles[0]!.vehicleType || first.vehicleType,
-          driverName: parsed.vehicles[0]!.driverName || first.driverName,
-          driverPhone: parsed.vehicles[0]!.driverPhone || first.driverPhone,
-          driverIdCard: parsed.vehicles[0]!.driverIdCard || first.driverIdCard,
-        }
-        return [nextFirst, ...prev.slice(1)]
-      })
-    }
-    if (parsed.pickupDate) {
-      setPickupDate(parsed.pickupDate)
-      setShippingDate(parsed.pickupDate)
-    }
-    if (parsed.arrivalDate) setArrivalDate(parsed.arrivalDate)
-    if (parsed.batchText) {
-      setLinesDraft((prev) => prev.map((l) => ({ ...l, batchText: l.batchText || parsed.batchText! })))
-    }
-    toast('已解析车队文本并填入车辆与日期')
-  }
-
-  const handleSplitLineToNewVehicle = (lineIndex: number) => {
-    const target = linesDraft[lineIndex]
-    if (!target) return
-    const nextVehicleIndex = vehicles.length
-    const halfA = Math.max(1, Math.floor(Number.parseInt(target.pickupBoxQty || String(target.orderedBoxQty), 10) / 2))
-    const halfB = Math.max(1, Number.parseInt(target.pickupBoxQty || String(target.orderedBoxQty), 10) - halfA)
-    setVehicles((prev) => [
-      ...prev,
-      {
-        vehicleKey: `vehicle-${prev.length + 1}`,
-        vehicleNumber: '',
-        vehicleType: prev[0]?.vehicleType || '',
-        driverName: '',
-        driverPhone: '',
-        driverIdCard: '',
-        externalSharedTonnage: '',
-        externalTonnageNote: '',
-      },
-    ])
-    setLinesDraft((prev) => {
-      const next = [...prev]
-      next[lineIndex] = { ...target, pickupBoxQty: String(halfA) }
-      next.splice(lineIndex + 1, 0, {
-        ...target,
-        vehicleIndex: nextVehicleIndex,
-        pickupBoxQty: String(halfB),
-      })
-      return next
-    })
-  }
-
-  const handleSaveDispatch = async (): Promise<PactaDispatchBatch | null> => {
-    if (!studioBatch) return null
-    setSavingDispatch(true)
-    setStudioError('')
-    try {
-      // Detect lines that were split across multiple vehicles (same fulfillmentLineId appearing > 1 times)
-      const byLineId = new Map<string, LineDispatchDraftRow[]>()
-      for (const row of linesDraft) {
-        const list = byLineId.get(row.fulfillmentLineId) ?? []
-        list.push(row)
-        byLineId.set(row.fulfillmentLineId, list)
-      }
-
-      const lineSplits: Array<{
-        sourceLineId: string
-        splits: Array<{ vehicleIndex: number; boxQty: number; batchText?: string | null; pickupNotes?: string | null; deliveryNotes?: string | null }>
-      }> = []
-      const splitLineIds = new Set<string>()
-
-      for (const [lid, parts] of byLineId.entries()) {
-        if (parts.length > 1) {
-          splitLineIds.add(lid)
-          lineSplits.push({
-            sourceLineId: lid,
-            splits: parts.map((p) => ({
-              vehicleIndex: p.vehicleIndex,
-              boxQty: Math.max(1, Number.parseInt(p.pickupBoxQty || '1', 10) || 1),
-              batchText: p.batchText.trim() || null,
-              pickupNotes: p.pickupNotes.trim() || null,
-              deliveryNotes: p.deliveryNotes.trim() || null,
-            })),
-          })
-        }
-      }
-
-      const vehiclePayloads = vehicles.map((v, vIdx) => ({
-        vehicleKey: v.vehicleKey,
-        vehicleNumber: v.vehicleNumber.trim() || null,
-        vehicleType: v.vehicleType.trim() || null,
-        driverName: v.driverName.trim() || null,
-        driverPhone: v.driverPhone.trim() || null,
-        driverIdCard: v.driverIdCard.trim() || null,
-        externalSharedTonnage: v.externalSharedTonnage.trim() ? Number(v.externalSharedTonnage) : null,
-        externalTonnageNote: v.externalTonnageNote.trim() || null,
-        lineUpdates: linesDraft
-          .filter((l) => l.vehicleIndex === vIdx && !splitLineIds.has(l.fulfillmentLineId))
-          .map((l) => ({
-            fulfillmentLineId: l.fulfillmentLineId,
-            pickupBoxQty: Math.max(1, Number.parseInt(l.pickupBoxQty || String(l.orderedBoxQty), 10) || l.orderedBoxQty),
-            batchText: l.batchText.trim() || null,
-            pickupNotes: l.pickupNotes.trim() || null,
-            deliveryNotes: l.deliveryNotes.trim() || null,
-          })),
-      }))
-
-      const res = await api.assignDispatch(studioBatch.id, {
-        fillDate: fillDate || null,
-        pickupDate: pickupDate || null,
-        shippingDate: shippingDate || null,
-        arrivalDate: arrivalDate || null,
-        pickupServiceEntityId: pickupServiceEntityId || null,
-        deliveryServiceEntityId: deliveryServiceEntityId || null,
-        shipFromWarehouseId: shipFromWarehouseId || null,
-        shipFromWarehouseKind,
-        shipFromWarehouseRaw: shipFromWarehouseRaw.trim() || null,
-        shipToLocationId: shipToLocationId || null,
-        destinationCity: destinationCity.trim() || null,
-        receiverName: receiverName.trim() || null,
-        receiverPhone: receiverPhone.trim() || null,
-        receiverAddress: receiverAddress.trim() || null,
-        customerReceivingTime: customerReceivingTime.trim() || null,
-        vehicles: vehiclePayloads,
-        mergeBatchIds,
-        lineSplits,
-      })
-
-      setStudioBatch(res.batch)
-      setMergeBatchIds([])
-      setSelectedBatchIds([])
-      toast(`已保存排车提货信息（${res.batch.code}），实时同步 Folio`)
-      await loadBatches()
-      onDataChanged()
-      return res.batch
-    } catch (cause) {
-      setStudioError(cause instanceof ApiError ? cause.message : '保存排车失败')
-      return null
-    } finally {
-      setSavingDispatch(false)
-    }
-  }
-
-  const handleExportPdf = async (side: ExportDocumentSide) => {
-    if (!studioBatch || !currentDraftValues) return
-    setExportingSide(side)
-    setStudioError('')
-    try {
-      // Persist dispatch state before exporting if still pending_pickup
-      let activeBatch = studioBatch
-      if (studioBatch.fulfillmentStatus === 'ordered' || studioBatch.fulfillmentStatus === 'draft') {
-        const saved = await handleSaveDispatch()
-        if (!saved) return
-        activeBatch = saved
-      }
-      const { blob, filename } = await api.exportDocumentPdf(side, {
-        dispatchBatchId: activeBatch.id,
-        draft: currentDraftValues,
-        signatureLayers,
-      })
-      triggerBlobDownload(blob, filename)
-      toast(`已导出${side === 'pickup' ? '提货委托书' : '送货单'} PDF`)
-      const refreshed = await api.getDispatch(activeBatch.id)
-      setStudioBatch(refreshed.batch)
-      await loadBatches()
-      onDataChanged()
-    } catch (cause) {
-      setStudioError(cause instanceof ApiError ? cause.message : 'PDF 导出失败')
-    } finally {
-      setExportingSide(null)
-    }
-  }
 
   const handleQuickFullReceipt = async (batch: PactaDispatchBatch, line: PactaDispatchLine) => {
     try {
@@ -614,17 +149,6 @@ export function DispatchTransportPage({
     }
   }
 
-  const handleChangeSignatureLayer = (
-    side: 'pickup' | 'delivery',
-    id: string,
-    patch: Partial<Pick<SignatureLayer, 'x' | 'y' | 'width' | 'height' | 'rotation'>>,
-  ) => {
-    setSignatureLayers((prev) => ({
-      ...prev,
-      [side]: prev[side].map((layer) => (layer.id === id ? { ...layer, ...patch } : layer)),
-    }))
-  }
-
   const pendingSelectedBatches = batches.filter(
     (b) => selectedBatchIds.includes(b.id) && (b.fulfillmentStatus === 'ordered' || b.fulfillmentStatus === 'draft'),
   )
@@ -638,7 +162,13 @@ export function DispatchTransportPage({
             <Button
               variant="primary"
               icon={<Layers size={14} aria-hidden="true" />}
-              onClick={() => openStudioForBatch(pendingSelectedBatches[0]!, pendingSelectedBatches.slice(1))}
+              onClick={() =>
+                onLaunchOrderEntry({
+                  mode: 'from_batch',
+                  batchId: pendingSelectedBatches[0]!.id,
+                  mergeBatchIds: pendingSelectedBatches.slice(1).map((b) => b.id),
+                })
+              }
             >
               拼车派单制单 ({pendingSelectedBatches.length})
             </Button>
@@ -648,7 +178,7 @@ export function DispatchTransportPage({
             icon={<Plus size={14} aria-hidden="true" />}
             onClick={() => onLaunchOrderEntry({ mode: 'direct', primaryAction: 'dispatch' })}
           >
-            开始制单
+            去制单台
           </Button>
           <Button icon={<RefreshCw size={14} aria-hidden="true" />} onClick={() => void loadBatches()}>
             刷新
@@ -657,10 +187,7 @@ export function DispatchTransportPage({
       }
     >
       <section className="panel">
-        <TableToolbar
-          label="筛选提货单据"
-          summary={`共 ${filteredBatches.length} 笔履约批次`}
-        >
+        <TableToolbar label="筛选提货单据" summary={`共 ${filteredBatches.length} 笔履约批次`}>
           <SegmentedControl
             ariaLabel="履约阶段"
             value={stage}
@@ -709,496 +236,176 @@ export function DispatchTransportPage({
               <tbody>
                 {filteredBatches.length === 0 ? (
                   <TableEmptyState colSpan={DISPATCH_TABLE_COLUMNS.length} title="当前阶段暂无履约订单" />
-                ) : filteredBatches.map((batch) => {
-                  const isPendingPickup = batch.fulfillmentStatus === 'ordered' || batch.fulfillmentStatus === 'draft'
-                  const checked = selectedBatchIds.includes(batch.id)
-                  const saleContracts = formatContractNumbersForBatch(batch, 'sale')
-                  const purchaseContracts = formatContractNumbersForBatch(batch, 'purchase')
-                  const primaryLine = batch.lines[0]
+                ) : (
+                  filteredBatches.map((batch) => {
+                    const isPendingPickup = batch.fulfillmentStatus === 'ordered' || batch.fulfillmentStatus === 'draft'
+                    const checked = selectedBatchIds.includes(batch.id)
+                    const saleContracts = formatContractNumbersForBatch(batch, 'sale')
+                    const purchaseContracts = formatContractNumbersForBatch(batch, 'purchase')
+                    const primaryLine = batch.lines[0]
 
-                  return (
-                    <tr key={batch.id} className="pacta-row">
-                      <td>
-                        <div className="pacta-contract-cell">
-                          {isPendingPickup ? (
-                            <Checkbox
-                              ariaLabel={`选择批次 ${batch.code} 参与拼车`}
-                              checked={checked}
-                              onCheckedChange={(next) =>
-                                setSelectedBatchIds((prev) =>
-                                  next ? [...prev, batch.id] : prev.filter((id) => id !== batch.id),
-                                )
-                              }
-                            />
-                          ) : null}
+                    return (
+                      <tr key={batch.id} className="pacta-row">
+                        <td>
+                          <div className="pacta-contract-cell">
+                            {isPendingPickup ? (
+                              <Checkbox
+                                ariaLabel={`选择批次 ${batch.code} 参与拼车`}
+                                checked={checked}
+                                onCheckedChange={(next) =>
+                                  setSelectedBatchIds((prev) =>
+                                    next ? [...prev, batch.id] : prev.filter((id) => id !== batch.id),
+                                  )
+                                }
+                              />
+                            ) : null}
+                            <div className="pacta-cell-stack">
+                              <span className="pacta-row-code">{batch.code}</span>
+                              <span
+                                className={`pacta-badge ${
+                                  batch.fulfillmentStatus === 'received'
+                                    ? 'pacta-badge--success'
+                                    : batch.fulfillmentStatus === 'dispatched' ||
+                                        batch.fulfillmentStatus === 'partially_received'
+                                      ? 'pacta-badge--purchase'
+                                      : ''
+                                }`}
+                              >
+                                {batch.fulfillmentStatus === 'received'
+                                  ? '已实收'
+                                  : batch.fulfillmentStatus === 'partially_received'
+                                    ? '部分实收'
+                                    : batch.fulfillmentStatus === 'dispatched'
+                                      ? '已派车在途'
+                                      : '待排车'}
+                              </span>
+                            </div>
+                          </div>
+                        </td>
+                        <td>
                           <div className="pacta-cell-stack">
-                            <span className="pacta-row-code">{batch.code}</span>
-                            <span
-                              className={`pacta-badge ${
-                                batch.fulfillmentStatus === 'received'
-                                  ? 'pacta-badge--success'
-                                  : batch.fulfillmentStatus === 'dispatched' || batch.fulfillmentStatus === 'partially_received'
-                                    ? 'pacta-badge--purchase'
-                                    : ''
-                              }`}
-                            >
-                              {batch.fulfillmentStatus === 'received'
-                                ? '已实收'
-                                : batch.fulfillmentStatus === 'partially_received'
-                                  ? '部分实收'
-                                  : batch.fulfillmentStatus === 'dispatched'
-                                    ? '已派车在途'
-                                    : '待排车'}
+                            {saleContracts ? <span>销：{saleContracts}</span> : null}
+                            {purchaseContracts ? (
+                              <span className="pacta-cell-secondary">采：{purchaseContracts}</span>
+                            ) : null}
+                            {!saleContracts && !purchaseContracts ? (
+                              <span className="pacta-badge pacta-badge--warn">待归属</span>
+                            ) : null}
+                          </div>
+                        </td>
+                        <td>
+                          <div className="pacta-cell-stack">
+                            <span className="pacta-cell-primary">
+                              {batch.receivingCompanyName || batch.customerEntityName || batch.customerGroupName || '—'}
+                            </span>
+                            <span className="pacta-cell-secondary">
+                              {batch.lines.map((l) => `${l.productName} ×${l.orderedBoxQty}`).join('；')}
                             </span>
                           </div>
-                        </div>
-                      </td>
-                      <td>
-                        <div className="pacta-cell-stack">
-                          {saleContracts ? <span>销：{saleContracts}</span> : null}
-                          {purchaseContracts ? (
-                            <span className="pacta-cell-secondary">采：{purchaseContracts}</span>
-                          ) : null}
-                          {!saleContracts && !purchaseContracts ? (
-                            <span className="pacta-badge pacta-badge--warn">待归属</span>
-                          ) : null}
-                        </div>
-                      </td>
-                      <td>
-                        <div className="pacta-cell-stack">
-                          <span className="pacta-cell-primary">
-                            {batch.receivingCompanyName || batch.customerEntityName || batch.customerGroupName || '—'}
-                          </span>
-                          <span className="pacta-cell-secondary">
-                            {batch.lines.map((l) => `${l.productName} ×${l.orderedBoxQty}`).join('；')}
-                          </span>
-                        </div>
-                      </td>
-                      <td className="pacta-num">
-                        {batch.lines.map((l) => (
-                          <div key={l.id}>
-                            {l.orderedBoxQty} / {l.pickupBoxQty ?? '—'} /{' '}
-                            {l.receivedBoxQty != null ? (
-                              <strong className={l.varianceBoxQty ? 'pacta-remaining-warn' : undefined}>
-                                {l.receivedBoxQty}
-                              </strong>
+                        </td>
+                        <td className="pacta-num">
+                          {batch.lines.map((l) => (
+                            <div key={l.id}>
+                              {l.orderedBoxQty} / {l.pickupBoxQty ?? '—'} /{' '}
+                              {l.receivedBoxQty != null ? (
+                                <strong className={l.varianceBoxQty ? 'pacta-remaining-warn' : undefined}>
+                                  {l.receivedBoxQty}
+                                </strong>
+                              ) : (
+                                '—'
+                              )}
+                            </div>
+                          ))}
+                        </td>
+                        <td>
+                          <div className="pacta-cell-stack">
+                            <span>{batch.shipFromWarehouseName || '待定大仓'}</span>
+                            <span className="pacta-cell-secondary">
+                              → {batch.shipToLocationName || batch.destinationCity || '—'}
+                            </span>
+                          </div>
+                        </td>
+                        <td>
+                          {batch.vehicles.length > 0 ? (
+                            <div className="pacta-cell-stack">
+                              {batch.vehicles.map((v) => (
+                                <span key={v.id}>
+                                  {v.vehicleNumber || v.code} {v.driverName ? `· ${v.driverName}` : ''}
+                                </span>
+                              ))}
+                            </div>
+                          ) : (
+                            <span className="pacta-cell-secondary">未排车</span>
+                          )}
+                        </td>
+                        <td className="pacta-cell-secondary">
+                          <div>提：{batch.pickupDate || '—'}</div>
+                          <div>到：{batch.arrivalDate || '—'}</div>
+                        </td>
+                        <td>
+                          <span className="pacta-cell-secondary">{batch.documents.length} 份</span>
+                        </td>
+                        <td style={{ textAlign: 'right' }}>
+                          <div className="pacta-row-actions">
+                            {isPendingPickup ? (
+                              <Button
+                                variant="primary"
+                                icon={<Truck size={14} aria-hidden="true" />}
+                                onClick={() => onLaunchOrderEntry({ mode: 'from_batch', batchId: batch.id })}
+                              >
+                                去制单台排车
+                              </Button>
                             ) : (
-                              '—'
+                              <>
+                                {primaryLine && primaryLine.receiptStatus === 'pending_receipt' ? (
+                                  <>
+                                    <Button
+                                      variant="primary"
+                                      icon={<CheckCircle2 size={14} aria-hidden="true" />}
+                                      onClick={() => void handleQuickFullReceipt(batch, primaryLine)}
+                                    >
+                                      足额实收
+                                    </Button>
+                                    <Button onClick={() => openVarianceReceiptModal(batch, primaryLine)}>
+                                      差异回填
+                                    </Button>
+                                  </>
+                                ) : null}
+                                <TextAction
+                                  icon={<FileText size={13} aria-hidden="true" />}
+                                  onClick={() => onLaunchOrderEntry({ mode: 'from_batch', batchId: batch.id })}
+                                >
+                                  进制单台
+                                </TextAction>
+                                {onOpenVehicleFreight && batch.vehicles[0]?.id ? (
+                                  <TextAction
+                                    className="pacta-row-secondary-action"
+                                    onClick={() => onOpenVehicleFreight(batch.vehicles[0]!.id)}
+                                  >
+                                    记运费
+                                  </TextAction>
+                                ) : null}
+                                {onOpenVariances && batch.lines.some((l) => (l.varianceBoxQty ?? 0) > 0) ? (
+                                  <TextAction
+                                    className="pacta-row-secondary-action"
+                                    onClick={() => onOpenVariances()}
+                                  >
+                                    处理货损
+                                  </TextAction>
+                                ) : null}
+                              </>
                             )}
                           </div>
-                        ))}
-                      </td>
-                      <td>
-                        <div className="pacta-cell-stack">
-                          <span>{batch.shipFromWarehouseName || '待定大仓'}</span>
-                          <span className="pacta-cell-secondary">
-                            → {batch.shipToLocationName || batch.destinationCity || '—'}
-                          </span>
-                        </div>
-                      </td>
-                      <td>
-                        {batch.vehicles.length > 0 ? (
-                          <div className="pacta-cell-stack">
-                            {batch.vehicles.map((v) => (
-                              <span key={v.id}>
-                                {v.vehicleNumber || v.code} {v.driverName ? `· ${v.driverName}` : ''}
-                              </span>
-                            ))}
-                          </div>
-                        ) : (
-                          <span className="pacta-cell-secondary">未排车</span>
-                        )}
-                      </td>
-                      <td className="pacta-cell-secondary">
-                        <div>提：{batch.pickupDate || '—'}</div>
-                        <div>到：{batch.arrivalDate || '—'}</div>
-                      </td>
-                      <td>
-                        <span className="pacta-cell-secondary">{batch.documents.length} 份</span>
-                      </td>
-                      <td style={{ textAlign: 'right' }}>
-                        <div className="pacta-row-actions">
-                          {isPendingPickup ? (
-                            <Button
-                              variant="primary"
-                              icon={<Truck size={14} aria-hidden="true" />}
-                              onClick={() => openStudioForBatch(batch)}
-                            >
-                              排车制单
-                            </Button>
-                          ) : (
-                            <>
-                              {primaryLine && primaryLine.receiptStatus === 'pending_receipt' ? (
-                                <>
-                                  <Button
-                                    variant="primary"
-                                    icon={<CheckCircle2 size={14} aria-hidden="true" />}
-                                    onClick={() => void handleQuickFullReceipt(batch, primaryLine)}
-                                  >
-                                    足额实收
-                                  </Button>
-                                  <Button onClick={() => openVarianceReceiptModal(batch, primaryLine)}>
-                                    差异回填
-                                  </Button>
-                                </>
-                              ) : null}
-                              <TextAction
-                                icon={<FileText size={13} aria-hidden="true" />}
-                                onClick={() => openStudioForBatch(batch)}
-                              >
-                                制单预览
-                              </TextAction>
-                              {onOpenVehicleFreight && batch.vehicles[0]?.id ? (
-                                <TextAction
-                                  className="pacta-row-secondary-action"
-                                  onClick={() => onOpenVehicleFreight(batch.vehicles[0]!.id)}
-                                >
-                                  记运费
-                                </TextAction>
-                              ) : null}
-                              {onOpenVariances && batch.lines.some((l) => (l.varianceBoxQty ?? 0) > 0) ? (
-                                <TextAction
-                                  className="pacta-row-secondary-action"
-                                  onClick={() => onOpenVariances()}
-                                >
-                                  处理货损
-                                </TextAction>
-                              ) : null}
-                            </>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  )
-                })}
+                        </td>
+                      </tr>
+                    )
+                  })
+                )}
               </tbody>
             </table>
           </ScrollArea>
         )}
       </section>
-
-      {/* Dispatch, Transport & Document Preview Studio Modal */}
-      <Modal
-        open={Boolean(studioBatch)}
-        onClose={() => setStudioBatch(null)}
-        title={
-          studioBatch
-            ? `提货运输与制单导出 · ${studioBatch.code}${mergeBatchIds.length ? `（拼车 +${mergeBatchIds.length} 单）` : ''}`
-            : '提货运输与制单导出'
-        }
-        mobilePresentation="sheet"
-        className="modal-panel--wide"
-      >
-        {studioBatch ? (
-          <div className="pacta-form-stack">
-            {studioError ? <InlineStatus status="error" message={studioError} /> : null}
-
-            <div className="pacta-studio">
-              <div className="pacta-studio__form">
-                <div className="pacta-studio__section">
-                  <div className="pacta-studio__section-head">
-                    <h3>车队文本快速解析</h3>
-                    <Button
-                      icon={<Sparkles size={13} aria-hidden="true" />}
-                      onClick={handleParseFleetText}
-                    >
-                      解析填入
-                    </Button>
-                  </div>
-                  <TextAreaField
-                    label="粘贴车队微信文本"
-                    value={rawFleetText}
-                    onChange={setRawFleetText}
-                    rows={2}
-                    placeholder="粘贴车牌、车型、司机姓名/电话/身份证及提货日期..."
-                  />
-                </div>
-
-                <div className="pacta-studio__section">
-                  <div className="pacta-studio__section-head">
-                    <h3>提货大仓、收货点与日期</h3>
-                  </div>
-                  <FormGrid>
-                    <SelectField
-                      label="提货发货大仓"
-                      value={shipFromWarehouseId}
-                      onChange={(id) => {
-                        setShipFromWarehouseId(id)
-                        const loc = catalog.locations.find((l) => l.id === id)
-                        if (loc) setShipFromWarehouseKind(loc.locationKind)
-                      }}
-                      options={catalog.shipFromWarehouses.map((w) => ({ value: w.id, label: w.name }))}
-                      emptyLabel="选择或手填发货大仓"
-                    />
-                    <SelectField
-                      label="发货大仓性质"
-                      value={shipFromWarehouseKind}
-                      onChange={(v) => setShipFromWarehouseKind((v as PactaShipFromWarehouseKind) || 'external_other')}
-                      options={WAREHOUSE_KIND_OPTIONS}
-                      showEmptyOption={false}
-                    />
-                    <Field
-                      label="发货大仓手填补充"
-                      value={shipFromWarehouseRaw}
-                      onChange={setShipFromWarehouseRaw}
-                      placeholder="若主档暂无可补充名称"
-                    />
-                    <SelectField
-                      label="客户收货仓 / DC"
-                      value={shipToLocationId}
-                      onChange={(id) => {
-                        setShipToLocationId(id)
-                        const loc = catalog.locations.find((l) => l.id === id)
-                        if (loc) {
-                          if (loc.region) setDestinationCity(loc.region)
-                          if (loc.receiverName) setReceiverName(loc.receiverName)
-                          if (loc.receiverPhone) setReceiverPhone(loc.receiverPhone)
-                          if (loc.receiverAddress) setReceiverAddress(loc.receiverAddress)
-                        }
-                      }}
-                      options={catalog.receivingWarehouses.map((w) => ({ value: w.id, label: w.name }))}
-                      emptyLabel="请选择客户收货仓"
-                    />
-                    <Field label="送达城市" value={destinationCity} onChange={setDestinationCity} />
-                    <Field label="收货人" value={receiverName} onChange={setReceiverName} />
-                    <Field label="收货电话" value={receiverPhone} onChange={setReceiverPhone} />
-                    <Field label="客户收货时间" value={customerReceivingTime} onChange={setCustomerReceivingTime} />
-                    <Field label="提货日期" type="date" value={pickupDate} onChange={setPickupDate} />
-                    <Field label="发货日期" type="date" value={shippingDate} onChange={setShippingDate} />
-                    <Field label="预计到货日" type="date" value={arrivalDate} onChange={setArrivalDate} />
-                    <Field label="填表日期" type="date" value={fillDate} onChange={setFillDate} />
-                    <SelectField
-                      label="提货单我方抬头"
-                      value={pickupServiceEntityId}
-                      onChange={setPickupServiceEntityId}
-                      options={catalog.serviceCompanies.map((s) => ({ value: s.id, label: s.name }))}
-                    />
-                    <SelectField
-                      label="送货单我方抬头"
-                      value={deliveryServiceEntityId}
-                      onChange={setDeliveryServiceEntityId}
-                      options={catalog.serviceCompanies.map((s) => ({ value: s.id, label: s.name }))}
-                    />
-                  </FormGrid>
-                  <Field label="详细收货地址" value={receiverAddress} onChange={setReceiverAddress} />
-                  <div className="pacta-inline-actions">
-                    <Checkbox checked={pickupStampEnabled} onCheckedChange={setPickupStampEnabled}>
-                      提货单自动盖发运章
-                    </Checkbox>
-                    <Checkbox checked={deliveryStampEnabled} onCheckedChange={setDeliveryStampEnabled}>
-                      送货单自动盖发运章
-                    </Checkbox>
-                  </div>
-                </div>
-
-                <div className="pacta-studio__section">
-                  <div className="pacta-studio__section-head">
-                    <h3>车辆与装车明细（支持一单拆多车）</h3>
-                    <Button
-                      icon={<Plus size={13} aria-hidden="true" />}
-                      onClick={() =>
-                        setVehicles((prev) => [
-                          ...prev,
-                          {
-                            vehicleKey: `vehicle-${prev.length + 1}`,
-                            vehicleNumber: '',
-                            vehicleType: '',
-                            driverName: '',
-                            driverPhone: '',
-                            driverIdCard: '',
-                            externalSharedTonnage: '',
-                            externalTonnageNote: '',
-                          },
-                        ])
-                      }
-                    >
-                      增加车辆
-                    </Button>
-                  </div>
-
-                  {vehicles.map((v, vIdx) => (
-                    <div key={v.vehicleKey} className="pacta-vehicle-block">
-                      <div className="pacta-studio__section-head">
-                        <strong>第 {vIdx + 1} 车</strong>
-                        {vehicles.length > 1 ? (
-                          <TextAction
-                            danger
-                            icon={<Trash2 size={13} aria-hidden="true" />}
-                            onClick={() => {
-                              setVehicles((prev) => prev.filter((_, i) => i !== vIdx))
-                              setLinesDraft((prev) =>
-                                prev.map((l) => ({
-                                  ...l,
-                                  vehicleIndex: l.vehicleIndex === vIdx ? 0 : l.vehicleIndex > vIdx ? l.vehicleIndex - 1 : l.vehicleIndex,
-                                })),
-                              )
-                            }}
-                          >
-                            移除车辆
-                          </TextAction>
-                        ) : null}
-                      </div>
-                      <FormGrid>
-                        <Field
-                          label="车牌号"
-                          value={v.vehicleNumber}
-                          onChange={(val) =>
-                            setVehicles((prev) => prev.map((x, i) => (i === vIdx ? { ...x, vehicleNumber: val } : x)))
-                          }
-                          placeholder="如：沪A88888"
-                        />
-                        <Field
-                          label="车型"
-                          value={v.vehicleType}
-                          onChange={(val) =>
-                            setVehicles((prev) => prev.map((x, i) => (i === vIdx ? { ...x, vehicleType: val } : x)))
-                          }
-                          placeholder="如：9.6米冷藏"
-                        />
-                        <Field
-                          label="司机姓名"
-                          value={v.driverName}
-                          onChange={(val) =>
-                            setVehicles((prev) => prev.map((x, i) => (i === vIdx ? { ...x, driverName: val } : x)))
-                          }
-                        />
-                        <Field
-                          label="司机电话"
-                          value={v.driverPhone}
-                          onChange={(val) =>
-                            setVehicles((prev) => prev.map((x, i) => (i === vIdx ? { ...x, driverPhone: val } : x)))
-                          }
-                        />
-                        <Field
-                          label="司机身份证（送货单自动脱敏）"
-                          value={v.driverIdCard}
-                          onChange={(val) =>
-                            setVehicles((prev) => prev.map((x, i) => (i === vIdx ? { ...x, driverIdCard: val } : x)))
-                          }
-                        />
-                        <NumericField
-                          label="拼车表外吨数（可选）"
-                          value={v.externalSharedTonnage}
-                          onChange={(val) =>
-                            setVehicles((prev) =>
-                              prev.map((x, i) => (i === vIdx ? { ...x, externalSharedTonnage: val } : x)),
-                            )
-                          }
-                          placeholder="如：8"
-                        />
-                      </FormGrid>
-                    </div>
-                  ))}
-
-                  {linesDraft.map((line, lIdx) => (
-                    <div key={`${line.fulfillmentLineId}-${lIdx}`} className="pacta-vehicle-block">
-                      <div className="pacta-studio__section-head">
-                        <strong>
-                          {line.productName} {line.productSpec ? `(${line.productSpec})` : ''}
-                        </strong>
-                        <TextAction onClick={() => handleSplitLineToNewVehicle(lIdx)}>拆到新车</TextAction>
-                      </div>
-                      <FormGrid>
-                        <SelectField
-                          label="分配车辆"
-                          value={String(line.vehicleIndex)}
-                          onChange={(val) =>
-                            setLinesDraft((prev) =>
-                              prev.map((x, i) => (i === lIdx ? { ...x, vehicleIndex: Number(val) || 0 } : x)),
-                            )
-                          }
-                          options={vehicles.map((v, i) => ({
-                            value: String(i),
-                            label: `第 ${i + 1} 车${v.vehicleNumber ? ` (${v.vehicleNumber})` : ''}`,
-                          }))}
-                          showEmptyOption={false}
-                        />
-                        <NumericField
-                          label={`实装件数（${line.packageUnit}）`}
-                          value={line.pickupBoxQty}
-                          onChange={(val) =>
-                            setLinesDraft((prev) => prev.map((x, i) => (i === lIdx ? { ...x, pickupBoxQty: val } : x)))
-                          }
-                        />
-                        <Field
-                          label="生产批次"
-                          value={line.batchText}
-                          onChange={(val) =>
-                            setLinesDraft((prev) => prev.map((x, i) => (i === lIdx ? { ...x, batchText: val } : x)))
-                          }
-                        />
-                        <Field
-                          label="单据备注"
-                          value={line.deliveryNotes}
-                          onChange={(val) =>
-                            setLinesDraft((prev) =>
-                              prev.map((x, i) => (i === lIdx ? { ...x, deliveryNotes: val, pickupNotes: val } : x)),
-                            )
-                          }
-                        />
-                      </FormGrid>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <div className="pacta-studio__preview">
-                <div className="pacta-studio__preview-bar">
-                  <SegmentedControl
-                    ariaLabel="预览单据类型"
-                    value={previewSide}
-                    onChange={(v) => setPreviewSide(v as ExportDocumentSide)}
-                    options={[
-                      { value: 'pickup', label: '提货委托书预览' },
-                      { value: 'delivery', label: '送货单预览' },
-                    ]}
-                  />
-                  <div className="pacta-inline-actions">
-                    <Button
-                      icon={<Download size={14} aria-hidden="true" />}
-                      loading={exportingSide === 'pickup'}
-                      onClick={() => void handleExportPdf('pickup')}
-                    >
-                      导出提货单 PDF
-                    </Button>
-                    <Button
-                      variant="primary"
-                      icon={<Download size={14} aria-hidden="true" />}
-                      loading={exportingSide === 'delivery'}
-                      onClick={() => void handleExportPdf('delivery')}
-                    >
-                      导出送货单 PDF
-                    </Button>
-                  </div>
-                </div>
-
-                <div className="pacta-studio__preview-canvas">
-                  <DocumentPreview
-                    draft={resolvedPreview}
-                    editableField={null}
-                    fieldOptions={{}}
-                    fieldValues={emptyPreviewFieldValues()}
-                    visibleSide={previewSide}
-                    zoom="fit"
-                    selectedSignatureLayer={selectedLayer}
-                    onSelectSignatureLayer={setSelectedLayer}
-                    onChangeSignatureLayer={handleChangeSignatureLayer}
-                    onActivateField={() => undefined}
-                    onChangeField={() => undefined}
-                  />
-                </div>
-              </div>
-            </div>
-
-            <ModalActions>
-              <Button onClick={() => setStudioBatch(null)}>关闭</Button>
-              <Button variant="primary" loading={savingDispatch} onClick={() => void handleSaveDispatch()}>
-                保存排车与提货信息
-              </Button>
-            </ModalActions>
-          </div>
-        ) : null}
-      </Modal>
 
       {/* Receipt Confirmation Modal */}
       <Modal

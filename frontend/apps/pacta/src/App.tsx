@@ -7,6 +7,7 @@ import {
   Coins,
   FileCheck2,
   FilePenLine,
+  FileText,
   FolderKanban,
   Inbox,
   LogOut,
@@ -59,17 +60,19 @@ import { ContractGroupsPage } from './components/ContractGroupsPage'
 import { ContractsOrdersPage } from './components/ContractsOrdersPage'
 import { CostsVariancesPage } from './components/CostsVariancesPage'
 import { DispatchTransportPage } from './components/DispatchTransportPage'
-import { DualContractOrderModal, type OrderEntryLaunch } from './components/DualContractOrderModal'
 import { OrdersPage } from './components/OrdersPage'
+import { PactaDraftWorkbenchPage } from './components/PactaDraftWorkbenchPage'
 import { PactaSettingsPage } from './components/PactaSettingsPage'
 import { PendingAttributionPage } from './components/PendingAttributionPage'
 import { PreferencesPage } from './components/PreferencesPage'
+import type { OrderEntryLaunch } from './draftLaunch'
 import type { PactaBootstrapResponse } from './types'
 
 type PactaView =
   | 'contract-entry'
   | 'groups'
   | 'contracts'
+  | 'draft'
   | 'orders'
   | 'dispatch'
   | 'pending'
@@ -94,6 +97,7 @@ const VALID_VIEWS: readonly PactaView[] = [
   'contract-entry',
   'groups',
   'contracts',
+  'draft',
   'orders',
   'dispatch',
   'pending',
@@ -137,9 +141,8 @@ export default function App() {
   const [error, setError] = useState('')
   const [view, setView] = useState<PactaView>(readViewFromLocation)
   const [kindFilter, setKindFilter] = useState<ContractKindFilter>(readKindFromLocation)
-  const [orderEntryLaunch, setOrderEntryLaunch] = useState<OrderEntryLaunch | null>(null)
+  const [draftLaunch, setDraftLaunch] = useState<OrderEntryLaunch | null>(null)
   const [dataRefreshKey, setDataRefreshKey] = useState(0)
-  const [pendingDispatchBatchId, setPendingDispatchBatchId] = useState<string | null>(null)
   const [editingContractId, setEditingContractId] = useState<string | null>(() => {
     return new URLSearchParams(window.location.search).get('editContractId') || null
   })
@@ -244,12 +247,13 @@ export default function App() {
   }
 
   const launchOrderEntry = (target: OrderEntryLaunch) => {
-    setOrderEntryLaunch(target)
+    setDraftLaunch({ ...target, nonce: Date.now() + Math.random() })
+    setView('draft')
+    setMenuOpen(false)
   }
 
   const openDispatchBatch = (batchId: string) => {
-    setPendingDispatchBatchId(batchId)
-    setView('dispatch')
+    launchOrderEntry({ mode: 'from_batch', batchId })
   }
 
   if (loading) {
@@ -302,6 +306,7 @@ export default function App() {
   ]
 
   const fulfillmentNavItems: NavItem[] = [
+    { key: 'draft', label: '制单台', icon: FileText },
     { key: 'orders', label: '订单管理', icon: ClipboardList },
     { key: 'dispatch', label: '提货与运输', icon: Truck },
     { key: 'pending', label: '待归属单据', icon: Inbox, badge: pendingCount },
@@ -502,6 +507,18 @@ export default function App() {
               />
             ) : null}
 
+            {view === 'draft' ? (
+              <PactaDraftWorkbenchPage
+                bootstrap={bootstrap}
+                launch={draftLaunch}
+                onClearLaunch={() => setDraftLaunch(null)}
+                onDataChanged={() => {
+                  setDataRefreshKey((k) => k + 1)
+                  void loadBootstrap()
+                }}
+              />
+            ) : null}
+
             {view === 'orders' ? (
               <OrdersPage
                 refreshKey={dataRefreshKey}
@@ -513,11 +530,7 @@ export default function App() {
 
             {view === 'dispatch' ? (
               <DispatchTransportPage
-                catalog={bootstrap.catalog}
-                preferences={bootstrap.preferences}
                 refreshKey={dataRefreshKey}
-                initialBatchId={pendingDispatchBatchId}
-                onClearInitialBatchId={() => setPendingDispatchBatchId(null)}
                 onLaunchOrderEntry={launchOrderEntry}
                 onOpenVehicleFreight={(vehicleGroupId) => {
                   setDeepLinkVehicleGroupId(vehicleGroupId)
@@ -586,20 +599,6 @@ export default function App() {
               />
             ) : null}
           </ContentRefreshTransition>
-          <DualContractOrderModal
-            launch={orderEntryLaunch}
-            catalog={bootstrap.catalog}
-            preferences={bootstrap.preferences}
-            onClose={() => setOrderEntryLaunch(null)}
-            onCreated={({ dispatchBatchId, jumpToDispatch }) => {
-              setOrderEntryLaunch(null)
-              setDataRefreshKey((k) => k + 1)
-              void loadBootstrap()
-              if (jumpToDispatch) {
-                openDispatchBatch(dispatchBatchId)
-              }
-            }}
-          />
         </AppShell>
       </FeishuSettingsProvider>
     </AccountThemeProvider>

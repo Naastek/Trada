@@ -235,6 +235,20 @@ export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions
     }
   })
 
+  app.put('/api/orders/:id', async (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      const body = request.body as Parameters<PactaStore['updatePendingOrder']>[2]
+      if (!body || !Array.isArray(body.lines) || body.lines.length === 0) {
+        throw new HttpError(400, '订单至少需要一条产品明细')
+      }
+      const result = await store.updatePendingOrder(actor, String(request.params.id), body)
+      response.json(result)
+    } catch (error) {
+      next(error)
+    }
+  })
+
   app.post('/api/batches/:id/cancel', async (request, response, next) => {
     try {
       const actor = requireActor(request as AuthenticatedRequest)

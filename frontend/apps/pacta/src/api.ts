@@ -104,6 +104,15 @@ export const api = {
       body: JSON.stringify(input),
     }),
 
+  updateOrder: (batchId: string, input: Record<string, unknown>) =>
+    requestJson<{ dispatchBatchId: string; batchCode: string; lineIds: string[]; allocationIds: string[]; batch: PactaDispatchBatch }>(
+      `/orders/${encodeURIComponent(batchId)}`,
+      {
+        method: 'PUT',
+        body: JSON.stringify(input),
+      },
+    ),
+
   cancelBatch: (batchId: string, reason?: string) =>
     requestJson<{ batch: PactaDispatchBatch }>(`/batches/${encodeURIComponent(batchId)}/cancel`, {
       method: 'POST',

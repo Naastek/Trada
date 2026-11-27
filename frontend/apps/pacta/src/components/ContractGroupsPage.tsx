@@ -31,7 +31,7 @@ import type {
   PactaDealsPayload,
   PactaGroupedContract,
 } from '../types'
-import type { OrderEntryLaunch } from './DualContractOrderModal'
+import type { OrderEntryLaunch } from '../draftLaunch'
 
 const DEAL_TABLE_COLUMNS: readonly DataTableColumnSpec[] = [
   { key: 'deal', width: 'identity', minWidth: 196 },
