@@ -124,6 +124,18 @@ function createFolioBootstrap(canEdit = true) {
         readonlyFields: [],
         fields: { 产品全名: '黄油 25kg', 资料状态: '正常' },
       },
+      {
+        id: 'fc-1',
+        kind: 'contracts',
+        code: 'FC-000001',
+        version: 1,
+        createdAt: '2026-01-01T00:00:00Z',
+        updatedAt: '2026-01-01T00:00:00Z',
+        syncStatus: 'synced',
+        availability: 'available',
+        readonlyFields: [],
+        fields: { 合同名称: '上海客户年度销售合同', 合同类型: '销售合同', 资料状态: '正常' },
+      },
     ],
     sync: { configured: false, running: false, lastRun: null, counts: {}, conflicts: [] },
   }
@@ -151,6 +163,62 @@ describe('FormDesk single-sidebar Folio fusion', () => {
       }
       if (url.includes('/api/master-data-preferences')) {
         return new Response(JSON.stringify({ hiddenKeys: { customers: [], serviceCompanies: [], upstreamCompanies: [], products: [], contracts: [], warehouses: [] }, options: undefined }), { status: 200, headers: { 'content-type': 'application/json' } })
+      }
+      if (url.includes('/folio/api/contract-editor/bootstrap')) {
+        return new Response(
+          JSON.stringify({
+            nextCode: 'FC-000002',
+            nextSequence: 2,
+            currencies: ['CNY', 'USD', 'HKD', 'EUR'],
+            groups: [],
+            entities: [
+              { id: 'fe-own-1', code: 'FOL-E-002', name: '恒伟实创供应链', shortName: '恒伟实创', taxId: null, usage: ['我方主体'], roles: [], groupIds: [] },
+              { id: 'fe-cust-1', code: 'FOL-E-001', name: '上海客户有限公司', shortName: '上海客户', taxId: null, usage: ['往来主体'], roles: ['客户'], groupIds: [] },
+            ],
+            products: [{ id: 'fp-1', code: 'FOL-P-001', name: '黄油 25kg', specification: '25kg/箱', packageUnit: '箱', unitWeightKg: 25 }],
+            recognition: { available: false, visionReady: false, provider: 'qwen', model: null },
+            permissions: { canCreate: folioCanEdit, canEdit: folioCanEdit, canUpload: folioCanEdit },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        )
+      }
+      if (url.includes('/folio/api/contract-editor/contracts/fc-1')) {
+        return new Response(
+          JSON.stringify({
+            contract: {
+              id: 'fc-1',
+              code: 'FC-000001',
+              title: '上海客户年度销售合同',
+              originalContractNumber: 'SH-2026-01',
+              contractKind: 'sale',
+              documentNature: 'formal',
+              ownEntityIds: ['fe-own-1'],
+              counterpartyEntityIds: ['fe-cust-1'],
+              customerGroupId: null,
+              productIds: ['fp-1'],
+              productQuotas: [],
+              parentContractId: null,
+              signedDate: '2026-01-10',
+              effectiveDate: '2026-01-10',
+              expiryDate: '2026-12-31',
+              currency: 'CNY',
+              totalAmount: 50000,
+              commercialTermsScope: 'unified',
+              taxBasis: 'tax_inclusive',
+              tradeTerm: null,
+              priceBasis: 'delivered',
+              paymentDays: 30,
+              status: 'active',
+              partyRolesSummary: null,
+              notes: null,
+              files: [],
+              version: 1,
+              createdAt: '2026-01-01T00:00:00Z',
+              updatedAt: '2026-01-01T00:00:00Z',
+            },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        )
       }
       if (url.includes('/folio/api/bootstrap')) {
         return new Response(JSON.stringify(folioBootstrap), { status: 200, headers: { 'content-type': 'application/json' } })
@@ -245,5 +313,43 @@ describe('FormDesk single-sidebar Folio fusion', () => {
     const confirmButtons = Array.from(dialog2.querySelectorAll<HTMLButtonElement>('button'))
     await userEvent.click(confirmButtons.find((btn) => btn.textContent?.includes('放弃修改'))!)
     expect(await screen.findByRole('heading', { name: '产品' })).toBeInTheDocument()
+  })
+
+  it('opens the shared full ContractEditorModal for embedded Folio contracts', async () => {
+    installFetchMock(true)
+    render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+
+    await userEvent.click(screen.getByRole('button', { name: '合同' }))
+    expect(await screen.findByText('上海客户年度销售合同')).toBeInTheDocument()
+
+    // Clicking an existing contract opens the shared ContractEditorModal with extra tabs
+    await userEvent.click(screen.getByRole('button', { name: /FC-000001/ }))
+    const editDialog = await screen.findByRole('dialog', { name: '编辑合同 · FC-000001' })
+    expect(editDialog).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: '合同详情' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: '履约进度' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: '变更历史' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '保存合同修改' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '取消' }))
+
+    // Clicking 新增合同 opens the shared ContractEditorModal in create mode
+    await userEvent.click(screen.getByRole('button', { name: '新增合同' }))
+    expect(await screen.findByRole('dialog', { name: '录入新合同' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '保存合同' })).toBeInTheDocument()
+  })
+
+  it('opens the shared ContractEditorModal in read-only mode when user lacks Folio edit permission', async () => {
+    installFetchMock(false)
+    render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+
+    await userEvent.click(screen.getByRole('button', { name: '合同' }))
+    expect(await screen.findByText('上海客户年度销售合同')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '新增合同' })).not.toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: /FC-000001/ }))
+    expect(await screen.findByRole('dialog', { name: '查看合同 · FC-000001' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '保存合同修改' })).not.toBeInTheDocument()
   })
 })

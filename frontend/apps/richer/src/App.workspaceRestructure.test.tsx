@@ -55,10 +55,11 @@ describe('Richer 4-menu restructure, single-layer 业务项目, and attachment-e
       '收付款提醒',
     ])
     expect(within(within(nav).getByRole('region', { name: '合同与业务' })).getAllByRole('button').map((btn) => btn.textContent)).toEqual([
+      '合同录入',
       '合同归组',
       '合同管理',
     ])
-    expect(within(nav).queryByRole('button', { name: '合同录入' })).not.toBeInTheDocument()
+    expect(within(nav).getByRole('button', { name: '合同录入' })).toBeInTheDocument()
     expect(within(nav).queryByText('老板视角')).not.toBeInTheDocument()
     expect(within(nav).queryByRole('button', { name: '基础档案' })).not.toBeInTheDocument()
     expect(screen.queryByText('日常办理')).not.toBeInTheDocument()

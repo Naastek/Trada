@@ -1,12 +1,13 @@
 import { AccountThemeProvider } from '../../../integrations/themePreference'
 import { FeishuSettingsProvider, FeishuSettingsSidebarAction, FeishuSettingsMobileAction } from '../../../integrations/feishuIdentity'
-import { folioApi, FOLIO_SESSION_EXPIRED_EVENT, FolioRecordEditorModal } from '../../../integrations/folioCatalog'
+import { ContractEditorModal } from '../../../integrations/contractEntry'
+import { clearFolioCatalogWorkspaceCache, folioApi, FOLIO_SESSION_EXPIRED_EVENT } from '../../../integrations/folioCatalog'
 import { SidebarFolioGroup, SidebarNavGroup, SidebarUserMenu, SidebarUserMenuAction } from '@trada/ui/shell'
 import { ContentRefreshTransition } from '@trada/ui/motion'
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { useBootstrapRefresh } from "./useBootstrapRefresh"
 import { getAppReleaseVersion } from "@trada/shared/releaseVersions"
-import { TRADA_DEPLOY_BASE_PATHS,TRADA_LOGIN_PATH } from "@trada/shared/runtimeTopology"
+import { TRADA_API_BASE_PATHS,TRADA_DEPLOY_BASE_PATHS,TRADA_LOGIN_PATH } from "@trada/shared/runtimeTopology"
 import { appBrandFor, appSwitchOptionsFor } from "@trada/ui/appSwitch"
 import { AccessDeniedScreen,PassAuthRedirectScreen,SessionExpiredDialog } from "@trada/ui/authScreens"
 import { Button } from "@trada/ui/controls"
@@ -26,7 +27,7 @@ import type { DeleteReference } from "./deletionPlan"
 import { inputDraftApi,type InputDraft } from "./inputDraftApi"
 import { ContractDetails } from "./ContractDetails"
 import { InputDraftList } from "./InputDraftList"
-import { notify, RICHER_TOAST_EVENT } from "./toast"
+import { notify } from "./toast"
 import { ViewContent } from "./views/ViewContent"
 import { selectionFromInputDraft } from "./workflowDraftState"
 import { WorkflowModal } from "./workflows/WorkflowModal"
@@ -709,13 +710,18 @@ export default function App() {
           void load();
         }}
       /> : null}
-      <FolioRecordEditorModal
+      <ContractEditorModal
         open={Boolean(folioContractRecordId)}
-        catalogKey="contracts"
-        recordId={folioContractRecordId}
-        toastEventName={RICHER_TOAST_EVENT}
+        apiBasePath={TRADA_API_BASE_PATHS.richer}
+        sessionExpiredEventName={RICHER_SESSION_EXPIRED_EVENT}
+        contractId={folioContractRecordId}
         onClose={() => setFolioContractRecordId(null)}
-        onSaved={() => { void refreshAfterFolioMutation(); }}
+        onOpenDuplicateContract={(dup) => setFolioContractRecordId(dup.id)}
+        onSaved={() => {
+          clearFolioCatalogWorkspaceCache();
+          notify("合同已更新", "success");
+          void refreshAfterFolioMutation();
+        }}
       />
       {exitConfirmDialog}
     </AppShell></FeishuSettingsProvider>

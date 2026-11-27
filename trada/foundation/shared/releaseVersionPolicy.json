@@ -28,6 +28,7 @@
     ],
     "frontend/integrations/contractEntry/": [
       "folio",
+      "formdesk",
       "pacta",
       "richer"
     ],

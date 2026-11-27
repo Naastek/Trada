@@ -1,6 +1,6 @@
 import { AccountThemeProvider } from '../../../integrations/themePreference'
 import { FeishuSettingsProvider, FeishuSettingsSidebarAction, FeishuSettingsMobileAction } from '../../../integrations/feishuIdentity'
-import type { FolioCatalogKey, FolioEntityPresetFilter } from '../../../integrations/folioCatalog'
+import { FOLIO_SESSION_EXPIRED_EVENT, type FolioCatalogKey, type FolioEntityPresetFilter } from '../../../integrations/folioCatalog'
 import { MobileMenuSection, SidebarFolioGroup, SidebarNavGroup, SidebarUserMenu, SidebarUserMenuAction, MobileMenuAction, usePreviewChrome } from '@trada/ui/shell'
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { displayRemark } from "@trada/ui/displayRemark"
@@ -8,7 +8,7 @@ import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } fro
 import { BookUser, Building2, Eye, FileText, LogOut, Package, ScrollText, Settings, SlidersHorizontal, Signature, Warehouse } from "lucide-react"
 import { appBrandFor, appSwitchOptionsFor } from "@trada/ui/appSwitch"
 import { getAppReleaseVersion } from "@trada/shared/releaseVersions"
-import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from "@trada/shared/runtimeTopology"
+import { TRADA_API_BASE_PATHS, TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from "@trada/shared/runtimeTopology"
 import { ContentRefreshTransition } from "@trada/ui/motion"
 import { FloatingToolbar } from "@trada/ui/floating"
 import { Button } from "@trada/ui/controls"
@@ -46,6 +46,9 @@ import { useLiveBootstrap } from './useLiveBootstrap'
 
 const FolioCatalogWorkspace = lazy(() =>
   import('../../../integrations/folioCatalog').then((mod) => ({ default: mod.FolioCatalogWorkspace })),
+)
+const ContractEditorModal = lazy(() =>
+  import('../../../integrations/contractEntry').then((mod) => ({ default: mod.ContractEditorModal })),
 )
 const FolioSigningAssetsWorkspace = lazy(() =>
   import('../../../integrations/folioCatalog').then((mod) => ({ default: mod.FolioSigningAssetsWorkspace })),
@@ -830,6 +833,19 @@ export default function App() {
                 toastEventName="formdesk:toast"
                 onDirtyChange={setFolioWorkspaceDirty}
                 onRecordMutated={() => void refreshBootstrapCatalog()}
+                renderContractModal={
+                  activeFolioCatalog.catalogKey === 'contracts'
+                    ? (modalProps) => (
+                        <Suspense fallback={null}>
+                          <ContractEditorModal
+                            apiBasePath={TRADA_API_BASE_PATHS.folio}
+                            sessionExpiredEventName={FOLIO_SESSION_EXPIRED_EVENT}
+                            {...modalProps}
+                          />
+                        </Suspense>
+                      )
+                    : undefined
+                }
               />
             </Suspense>
           ) : null}
