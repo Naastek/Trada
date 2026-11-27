@@ -10,7 +10,6 @@ import {
   clearLabelSessionCache,
   readCachedLabelBootstrapEntry,
   readCachedLabelCatalogEntry,
-  writeCachedLabelBootstrap,
   writeCachedLabelCatalog,
 } from './sessionDataCache'
 import { readShellSessionSnapshot } from './shellSessionSnapshot'
