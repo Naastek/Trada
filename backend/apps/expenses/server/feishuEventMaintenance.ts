@@ -66,13 +66,15 @@ export async function processQueuedEvent(event: EventRow, host: EventMaintenance
   }
 export async function resumeQueuedEvents(host: EventMaintenanceHost) {
     const retryBefore = new Date(host.now().getTime() - 60_000).toISOString()
-    const events = host.db.prepare(`select * from expenses_feishu_events_v2 where status='pending' or
-      (status='failed' and attempts<5 and updated_at<=? and ${legacyRetryEligible})
+    const events = host.db.prepare(`select * from expenses_feishu_events_v2
+      where exists (select 1 from expenses_feishu_connections c where c.id=expenses_feishu_events_v2.connection_id)
+        and (status='pending' or (status='failed' and attempts<5 and updated_at<=? and ${legacyRetryEligible}))
       order by updated_at asc limit 20`).all(retryBefore) as unknown as EventRow[]
     for (const event of events) await processQueuedEvent(event, host).catch(() => undefined)
   }
 export async function refreshSubmittedStatuses(host: EventMaintenanceHost) {
     const submissions = host.db.prepare(`select s.* from expenses_feishu_submissions s
+      join expenses_feishu_connections c on c.id=s.connection_id
       left join expenses_feishu_events_v2 e on e.connection_id=s.connection_id and e.instance_code=s.instance_code
       where s.status='submitted' and s.instance_code<>''
         and coalesce(e.status,'') not in ('failed','dead_letter','processing')

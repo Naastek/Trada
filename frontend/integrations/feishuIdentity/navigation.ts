@@ -1,4 +1,4 @@
-export type FeishuIntegrationSection = 'personal' | 'seal' | 'expenses' | 'stoka'
+export type FeishuIntegrationSection = 'personal' | 'seal' | 'expenses'
 
 export function feishuIntegrationHref(section: FeishuIntegrationSection = 'personal', connectionId = '', identities = false) {
   const query = new URLSearchParams({ view: 'feishu', integration: section })

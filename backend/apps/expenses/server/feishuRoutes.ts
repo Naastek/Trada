@@ -53,5 +53,4 @@ export function registerFeishuIngressRoutes(app: express.Express, options: Feish
     } catch (error) { next(error) }
   }
   app.post('/api/integrations/feishu/events/:connectionId', handleFeishuEvent(''))
-  app.post('/api/integrations/feishu/events', handleFeishuEvent('primary'))
 }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Link2, Receipt, Stamp, Truck } from 'lucide-react'
+import { Link2, Receipt, Stamp } from 'lucide-react'
 import { getTradaApp } from '@trada/shared/appManifest'
 import { Page } from '@trada/ui/surfaces'
 import { EmptyState, ErrorState } from '@trada/ui/states'
@@ -14,7 +14,6 @@ const sections = [
   { key: 'personal', label: '我的飞书账号', icon: Link2 },
   { key: 'seal', label: getTradaApp('seal').chineseName, icon: Stamp },
   { key: 'expenses', label: getTradaApp('expenses').chineseName, icon: Receipt },
-  { key: 'stoka', label: getTradaApp('stoka').chineseName, icon: Truck },
 ] as const
 function allowedSections(account: CurrentAccount) {
   return sections.filter(item => item.key === 'personal' || account.isPlatformAdmin || account.grants.some(grant => grant.moduleKey === item.key && grant.enabled))
@@ -45,7 +44,7 @@ function frameSource(section: FeishuIntegrationSection) {
   const query = new URLSearchParams(window.location.search)
   const page = section === 'expenses' && query.get('integrationPage') === 'identities' ? 'feishu-identities' : 'feishu'
   const connection = query.get('connection')
-  return section === 'personal' ? '' : `/trada/${section}/?view=${section === 'stoka' ? 'settings&section=feishu' : page}&integrationEmbed=1${connection ? `&connection=${encodeURIComponent(connection)}` : ''}`
+  return section === 'personal' ? '' : `/trada/${section}/?view=${page}&integrationEmbed=1${connection ? `&connection=${encodeURIComponent(connection)}` : ''}`
 }
 export function FeishuIntegration({ account, onRegisterLeaveGuard }: {
   account: CurrentAccount

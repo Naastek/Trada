@@ -25,9 +25,17 @@ afterEach(() => vi.restoreAllMocks())
 describe('central Feishu integration', () => {
   it('lists the existing module-owned settings and loads a shell-free same-origin page', () => {
     render(<FeishuIntegration account={adminAccount} onRegisterLeaveGuard={() => undefined} />)
-    expect(screen.getByRole('button', { name: '计划' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '计划' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '用印归档' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '费用报销' })).toBeInTheDocument()
     expect(screen.getByTitle('用印归档飞书集成')).toHaveAttribute('src', '/trada/seal/?view=feishu&integrationEmbed=1')
     expect(screen.getByTitle('用印归档飞书集成')).toHaveAttribute('sandbox', expect.stringContaining('allow-modals'))
+  })
+  it('normalizes retired stoka integration links back to personal settings', () => {
+    window.history.replaceState(null, '', '/trada/passauth/?view=feishu&integration=stoka')
+    render(<FeishuIntegration account={adminAccount} onRegisterLeaveGuard={() => undefined} />)
+    expect(screen.getByRole('button', { name: '我的飞书账号' })).toHaveAttribute('aria-current', 'page')
+    expect(new URLSearchParams(window.location.search).get('integration')).toBe('personal')
   })
   it('restricts module settings to granted applications for ordinary accounts', () => {
     render(<FeishuIntegration account={{ ...operatorAccount, grants: [{ accountId: operatorAccount.id, moduleKey: 'expenses', enabled: true }] }} onRegisterLeaveGuard={() => undefined} />)

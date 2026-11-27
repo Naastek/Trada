@@ -512,7 +512,7 @@ export function FeishuAdminWorkspace({ ref, active, assetFolders, stampLibraryAs
               <LoadingState message="正在加载飞书集成配置..." />
             ) : (
               <>
-                {!feishuDetailOpen ? <Panel title="飞书连接" titleHint="一个 Seal 可以连接多个飞书租户；每个连接分别维护审批字段、公司印章和用户匹配。">
+                {!feishuDetailOpen ? <Panel title="飞书连接" titleHint="当前统一使用广荟食品飞书连接；在此维护审批字段、公司印章和用户匹配。">
                   <div className="feishu-connection-summary">
                     <div className="feishu-connection-count" aria-label={`已配置 ${feishuAdmin.connections.length} 个飞书连接`}>
                       <strong>{feishuAdmin.connections.length}</strong>

@@ -1,4 +1,3 @@
-import { feishuIntegrationHref } from '../../../../../integrations/feishuIdentity/navigation'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { DatabaseBackup, ListChecks, RotateCcw, Save, SlidersHorizontal, Upload } from 'lucide-react'
 import { AppData, BackupRow, User } from '../../types'
@@ -136,9 +135,6 @@ export function SystemSettingsPage({
     return active.id === section || navigation.visited.includes(section)
   }
 
-  useEffect(() => {
-    if (!integrationEmbed && navigation.requested === 'feishu') window.location.replace(feishuIntegrationHref('stoka'))
-  }, [integrationEmbed, navigation.requested])
   if (integrationEmbed) return <Stack>
     <Panel title="供应链飞书集成">
       <EmptyState title="库存与船期已迁入网页录入" message="Stoka 库存与船期已改为网页矩阵直接维护，不再需要配置飞书电子表格连接与仓库映射。" />

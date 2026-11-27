@@ -25,12 +25,14 @@ describe('Expenses API', { timeout: 30_000 }, () => {
     }
     const eventApp = createApp(repository, { storageDir: join(directory, 'uploads'), feishuIntegration: integration as never, authOverride: { authUserId: 'unused', username: 'unused', displayName: 'Unused', isPlatformAdmin: false } })
 
-    await request(await testServers.listen(eventApp)).post('/api/integrations/feishu/events').send({ token: 'valid', challenge: 'challenge-value' }).expect(200, { challenge: 'challenge-value' })
+    const server = await testServers.listen(eventApp)
+    await request(server).post('/api/integrations/feishu/events').send({ token: 'valid', challenge: 'challenge-value' }).expect(404)
+    await request(server).post('/api/integrations/feishu/events/guanghui').send({ token: 'valid', challenge: 'challenge-value' }).expect(200, { challenge: 'challenge-value' })
     expect(integration.queueEvent).not.toHaveBeenCalled()
 
     const queued = { id: 'event-1' }
     integration.queueEvent.mockReturnValueOnce(queued)
-    await request(await testServers.listen(eventApp)).post('/api/integrations/feishu/events').send({ token: 'valid', event: { instance_code: 'instance-1' } }).expect(200, { code: 0 })
+    await request(server).post('/api/integrations/feishu/events/guanghui').send({ token: 'valid', event: { instance_code: 'instance-1' } }).expect(200, { code: 0 })
     expect(integration.queueEvent).toHaveBeenCalledTimes(1)
     await vi.waitFor(() => expect(integration.processQueuedEvent).toHaveBeenCalledWith(queued))
 
