@@ -1,5 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState, type CSSProperties } from 'react'
-import { ChevronDown } from 'lucide-react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import {
   sendOnlinePresenceHeartbeat,
   sendOnlinePresenceLeave,
@@ -21,6 +20,12 @@ export interface OnlinePresenceOptions {
   leave?: (clientId: string) => void
 }
 
+export interface OnlinePresenceState {
+  snapshot: OnlinePresenceSnapshot | null
+  unauthorized: boolean
+  refresh: () => void
+}
+
 const DEFAULT_HEARTBEAT_INTERVAL_MS = 30_000
 const DEFAULT_IDLE_THRESHOLD_MS = 180_000
 const DEFAULT_REFRESH_MIN_GAP_MS = 5_000
@@ -34,23 +39,17 @@ function createClientId(): string {
   return `tab-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
 }
 
-export function OnlinePresenceHandle({
+export function useOnlinePresence({
   enabled = false,
   endpointBase,
   heartbeatIntervalMs = DEFAULT_HEARTBEAT_INTERVAL_MS,
   idleThresholdMs = DEFAULT_IDLE_THRESHOLD_MS,
   refreshMinGapMs = DEFAULT_REFRESH_MIN_GAP_MS,
-  hoverCloseDelayMs = DEFAULT_HOVER_CLOSE_DELAY_MS,
   heartbeat,
   leave,
-}: OnlinePresenceOptions) {
+}: OnlinePresenceOptions): OnlinePresenceState {
   const [snapshot, setSnapshot] = useState<OnlinePresenceSnapshot | null>(null)
   const [unauthorized, setUnauthorized] = useState(false)
-  const [open, setOpen] = useState(false)
-  const [mobileTopPx, setMobileTopPx] = useState<number | null>(null)
-  const panelId = useId()
-  const containerRef = useRef<HTMLElement | null>(null)
-  const triggerRef = useRef<HTMLButtonElement | null>(null)
   const clientIdRef = useRef<string>(createClientId())
   const lastActivityAtRef = useRef<number>(Date.now())
   const lastPointerMoveAtRef = useRef<number>(0)
@@ -60,29 +59,10 @@ export function OnlinePresenceHandle({
   const inFlightSeqRef = useRef<number | null>(null)
   const disposedRef = useRef<boolean>(false)
   const unauthorizedRef = useRef<boolean>(false)
-  const closeTimerRef = useRef<number | null>(null)
-  const openedByHoverRef = useRef<boolean>(false)
   const heartbeatRef = useRef(heartbeat)
   heartbeatRef.current = heartbeat
   const leaveRef = useRef(leave)
   leaveRef.current = leave
-
-  const cancelScheduledClose = useCallback(() => {
-    if (closeTimerRef.current !== null && typeof window !== 'undefined') {
-      window.clearTimeout(closeTimerRef.current)
-      closeTimerRef.current = null
-    }
-  }, [])
-
-  const scheduleHoverClose = useCallback(() => {
-    cancelScheduledClose()
-    if (typeof window === 'undefined') return
-    closeTimerRef.current = window.setTimeout(() => {
-      closeTimerRef.current = null
-      openedByHoverRef.current = false
-      setOpen(false)
-    }, hoverCloseDelayMs)
-  }, [cancelScheduledClose, hoverCloseDelayMs])
 
   const triggerHeartbeat = useCallback(async (force = false) => {
     if (!enabled || disposedRef.current || unauthorizedRef.current) return
@@ -107,7 +87,6 @@ export function OnlinePresenceHandle({
       if (result.status === 'unauthorized') {
         unauthorizedRef.current = true
         setUnauthorized(true)
-        setOpen(false)
         return
       }
       if (result.status === 'ok') {
@@ -135,7 +114,6 @@ export function OnlinePresenceHandle({
     if (!enabled) {
       setSnapshot(null)
       setUnauthorized(false)
-      setOpen(false)
       unauthorizedRef.current = false
       return undefined
     }
@@ -200,7 +178,6 @@ export function OnlinePresenceHandle({
     return () => {
       disposedRef.current = true
       inFlightSeqRef.current = null
-      cancelScheduledClose()
       window.clearInterval(intervalId)
       window.removeEventListener('pointerdown', handleActivity)
       window.removeEventListener('pointermove', handlePointerMove)
@@ -212,7 +189,76 @@ export function OnlinePresenceHandle({
       window.removeEventListener('pagehide', handlePageHide)
       document.removeEventListener('visibilitychange', handleVisibility)
     }
-  }, [cancelScheduledClose, enabled, heartbeatIntervalMs, triggerHeartbeat, triggerLeave])
+  }, [enabled, heartbeatIntervalMs, triggerHeartbeat, triggerLeave])
+
+  const refresh = useCallback(() => {
+    lastActivityAtRef.current = Date.now()
+    void triggerHeartbeat(false)
+  }, [triggerHeartbeat])
+
+  return { snapshot, unauthorized, refresh }
+}
+
+export function OnlinePresenceHandle({
+  enabled = false,
+  endpointBase,
+  heartbeatIntervalMs = DEFAULT_HEARTBEAT_INTERVAL_MS,
+  idleThresholdMs = DEFAULT_IDLE_THRESHOLD_MS,
+  refreshMinGapMs = DEFAULT_REFRESH_MIN_GAP_MS,
+  hoverCloseDelayMs = DEFAULT_HOVER_CLOSE_DELAY_MS,
+  heartbeat,
+  leave,
+  state,
+}: OnlinePresenceOptions & { state?: OnlinePresenceState }) {
+  const internalState = useOnlinePresence({
+    enabled: state ? false : enabled,
+    endpointBase,
+    heartbeatIntervalMs,
+    idleThresholdMs,
+    refreshMinGapMs,
+    heartbeat,
+    leave,
+  })
+  const { snapshot, unauthorized, refresh } = state ?? internalState
+  const [open, setOpen] = useState(false)
+  const panelId = useId()
+  const containerRef = useRef<HTMLElement | null>(null)
+  const triggerRef = useRef<HTMLButtonElement | null>(null)
+  const closeTimerRef = useRef<number | null>(null)
+  const restoreFocusRef = useRef<boolean>(false)
+
+  const cancelScheduledClose = useCallback(() => {
+    if (closeTimerRef.current !== null && typeof window !== 'undefined') {
+      window.clearTimeout(closeTimerRef.current)
+      closeTimerRef.current = null
+    }
+  }, [])
+
+  const scheduleHoverClose = useCallback(() => {
+    cancelScheduledClose()
+    if (typeof window === 'undefined') return
+    closeTimerRef.current = window.setTimeout(() => {
+      closeTimerRef.current = null
+      setOpen(false)
+    }, hoverCloseDelayMs)
+  }, [cancelScheduledClose, hoverCloseDelayMs])
+
+  useEffect(() => {
+    if (!enabled || unauthorized) {
+      cancelScheduledClose()
+      setOpen(false)
+    }
+    return () => {
+      cancelScheduledClose()
+    }
+  }, [cancelScheduledClose, enabled, unauthorized])
+
+  useEffect(() => {
+    if (!open && restoreFocusRef.current) {
+      restoreFocusRef.current = false
+      triggerRef.current?.focus({ preventScroll: true })
+    }
+  }, [open])
 
   useEffect(() => {
     if (!open) return undefined
@@ -220,7 +266,7 @@ export function OnlinePresenceHandle({
     const handlePointerDown = (event: PointerEvent) => {
       const target = event.target
       if (target instanceof Node && !containerRef.current?.contains(target)) {
-        openedByHoverRef.current = false
+        cancelScheduledClose()
         setOpen(false)
       }
     }
@@ -228,9 +274,9 @@ export function OnlinePresenceHandle({
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return
       event.preventDefault()
-      openedByHoverRef.current = false
+      cancelScheduledClose()
+      restoreFocusRef.current = true
       setOpen(false)
-      triggerRef.current?.focus({ preventScroll: true })
     }
 
     document.addEventListener('pointerdown', handlePointerDown)
@@ -239,43 +285,14 @@ export function OnlinePresenceHandle({
       document.removeEventListener('pointerdown', handlePointerDown)
       document.removeEventListener('keydown', handleKeyDown)
     }
-  }, [open])
-
-  useEffect(() => {
-    if (!enabled || typeof window === 'undefined' || typeof document === 'undefined') return undefined
-
-    const syncMobileHeaderOffset = () => {
-      const mobileHeader = document.querySelector<HTMLElement>('.mobile-header')
-      if (!mobileHeader) {
-        setMobileTopPx(null)
-        return
-      }
-      const rect = mobileHeader.getBoundingClientRect()
-      setMobileTopPx(rect.height > 0 ? Math.round(rect.bottom) : null)
-    }
-
-    syncMobileHeaderOffset()
-    window.addEventListener('resize', syncMobileHeaderOffset)
-    const mobileHeader = document.querySelector<HTMLElement>('.mobile-header')
-    const observer = typeof ResizeObserver === 'function' && mobileHeader
-      ? new ResizeObserver(syncMobileHeaderOffset)
-      : null
-    if (observer && mobileHeader) observer.observe(mobileHeader)
-
-    return () => {
-      window.removeEventListener('resize', syncMobileHeaderOffset)
-      observer?.disconnect()
-    }
-  }, [enabled])
+  }, [cancelScheduledClose, open])
 
   if (!enabled || unauthorized || !snapshot) return null
 
-  const openPanel = (byHover: boolean) => {
+  const openPanel = () => {
     cancelScheduledClose()
-    openedByHoverRef.current = byHover
     setOpen(true)
-    lastActivityAtRef.current = Date.now()
-    void triggerHeartbeat(false)
+    refresh()
   }
 
   return (
@@ -283,10 +300,9 @@ export function OnlinePresenceHandle({
       ref={containerRef}
       aria-label="当前在线同事"
       className={`trada-online-presence${open ? ' trada-online-presence--open' : ''}`}
-      style={mobileTopPx !== null ? ({ '--trada-online-presence-mobile-top': `${mobileTopPx}px` } as CSSProperties) : undefined}
       onPointerEnter={(event) => {
         if (event.pointerType === 'mouse') {
-          openPanel(true)
+          openPanel()
         }
       }}
       onPointerLeave={(event) => {
@@ -295,56 +311,66 @@ export function OnlinePresenceHandle({
         }
       }}
     >
-      <button
-        ref={triggerRef}
-        aria-controls={open ? panelId : undefined}
-        aria-expanded={open}
-        aria-label={`当前在线 ${snapshot.onlineCount} 人`}
-        className="trada-online-presence__handle"
-        type="button"
-        onClick={() => {
-          cancelScheduledClose()
-          if (open && openedByHoverRef.current) {
-            openedByHoverRef.current = false
-            return
-          }
-          if (open) {
-            openedByHoverRef.current = false
-            setOpen(false)
-          } else {
-            openPanel(false)
-          }
-        }}
-      >
-        <span aria-hidden="true" className="trada-online-presence__dot" />
-        <span className="trada-online-presence__count">{snapshot.onlineCount} 人在线</span>
-        <ChevronDown aria-hidden="true" className="trada-online-presence__chevron" size={12} />
-      </button>
       {open ? (
         <div
-          aria-label="当前在线用户列表"
+          aria-label={`当前在线 ${snapshot.onlineCount} 人`}
           className="trada-online-presence__panel"
           id={panelId}
           role="region"
         >
-          <div className="trada-online-presence__header">
-            <span>当前在线</span>
-            <strong>{snapshot.onlineCount} 人</strong>
-          </div>
           {snapshot.users.length > 0 ? (
             <ul className="trada-online-presence__list">
               {snapshot.users.map((user) => (
                 <li className="trada-online-presence__item" key={user.id}>
-                  <span aria-hidden="true" className="trada-online-presence__item-dot" />
                   <span className="trada-online-presence__item-name">{user.name}</span>
                 </li>
               ))}
             </ul>
           ) : (
-            <p className="trada-online-presence__empty">暂无在线用户</p>
+            <p className="trada-online-presence__empty">暂无在线</p>
           )}
         </div>
-      ) : null}
+      ) : (
+        <button
+          ref={triggerRef}
+          aria-expanded={false}
+          aria-label={`当前在线 ${snapshot.onlineCount} 人`}
+          className="trada-online-presence__handle"
+          type="button"
+          onClick={openPanel}
+        >
+          <span aria-hidden="true" className="trada-online-presence__bar" />
+        </button>
+      )}
     </aside>
+  )
+}
+
+export function MobileMenuOnlinePresence({
+  enabled,
+  unauthorized,
+  snapshot,
+}: {
+  enabled: boolean
+  unauthorized: boolean
+  snapshot: OnlinePresenceSnapshot | null
+}) {
+  if (!enabled || unauthorized || !snapshot) return null
+
+  return (
+    <section aria-label="当前在线同事" className="mobile-menu__online">
+      <h2>在线同事</h2>
+      {snapshot.users.length > 0 ? (
+        <ul className="mobile-menu__online-list">
+          {snapshot.users.map((user) => (
+            <li className="mobile-menu__online-item" key={user.id}>
+              {user.name}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="mobile-menu__online-empty">暂无在线</p>
+      )}
+    </section>
   )
 }
