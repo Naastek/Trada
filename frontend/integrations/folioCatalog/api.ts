@@ -4,6 +4,8 @@ import {
   refreshPassAuthSession as sharedRefreshPassAuthSession,
   revokePassAuthSession as sharedRevokePassAuthSession,
 } from '../passAuthSession'
+import { requestConditionalJson } from './conditionalFetch'
+import { createSessionSwrCache, type SessionSwrCache } from './sessionDataCache'
 
 export type FieldType = 'text' | 'number' | 'date' | 'select' | 'multiSelect' | 'link' | 'attachment'
 export type CatalogField = { name: string; type: FieldType; required?: boolean; options?: string[]; target?: string; single?: boolean; derived?: boolean }
@@ -164,6 +166,43 @@ function request<T>(path: string, init: RequestInit = {}) {
   return transport.requestJson<T>(path, init)
 }
 
+export const folioBootstrapCache = createSessionSwrCache<Bootstrap>({
+  key: 'folio.bootstrap.v2',
+  maxBytes: 3_000_000,
+})
+
+export const folioHistoryDefaultCache = createSessionSwrCache<{
+  changes: HistoryChange[]
+  nextCursor?: string
+}>({
+  key: 'folio.history.default.v2',
+})
+
+export const folioContactsCache = createSessionSwrCache<{ contacts: FolioContact[] }>({
+  key: 'folio.contacts.all.v2',
+})
+
+export function folioConditionalGet<T>(
+  path: string,
+  cache: SessionSwrCache<T>,
+  options: {
+    authUserId?: string | null
+    signal?: AbortSignal
+    resolveAuthUserId?: (data: T) => string | null | undefined
+  } = {},
+): Promise<T> {
+  return requestConditionalJson<T>({
+    url: transport.apiUrl(path),
+    cache,
+    authUserId: options.authUserId,
+    signal: options.signal,
+    defaultErrorMessage: '请求未完成，请稍后重试。',
+    onSessionExpired: expireSession,
+    onErrorResponse: ({ response, message }) => new ApiError(message, response.status),
+    resolveAuthUserId: options.resolveAuthUserId,
+  })
+}
+
 export { request as folioRequest }
 
 const createRequests = new Map<string, { payload: string; key: string }>()
@@ -199,17 +238,45 @@ async function createOnce<T>(path: string, input: unknown): Promise<T & { recove
   }
 }
 export const folioApi = {
-  bootstrap: () => request<Bootstrap>('/bootstrap'),
+  bootstrap: () =>
+    folioConditionalGet<Bootstrap>('/bootstrap', folioBootstrapCache, {
+      resolveAuthUserId: (data) => data?.actor?.authUserId,
+    }),
   catalogGrouping: (kind: string) => request<{ field: string }>(`/catalog-grouping/${encodeURIComponent(kind)}`),
   saveCatalogGrouping: (kind: string, field: string) => request<{ field: string }>(`/catalog-grouping/${encodeURIComponent(kind)}`, { method: 'PUT', body: JSON.stringify({ field }) }),
-  contacts: (entityId?: string) => request<{ contacts: FolioContact[] }>(entityId ? `/contacts?entityId=${encodeURIComponent(entityId)}` : '/contacts'),
+  contacts: (entityId?: string) =>
+    entityId
+      ? request<{ contacts: FolioContact[] }>(`/contacts?entityId=${encodeURIComponent(entityId)}`)
+      : folioConditionalGet<{ contacts: FolioContact[] }>('/contacts', folioContactsCache),
   contactRevisions: (id: string) => request<{ revisions: ContactRevision[] }>(`/contacts/${encodeURIComponent(id)}/revisions`),
-  createContact: (input: Pick<FolioContact, 'entityId' | 'name' | 'phone' | 'rolePhones' | 'status'>) => createOnce<{ contact: FolioContact }>('/contacts', input),
-  updateContact: (id: string, version: number, input: Pick<FolioContact, 'entityId' | 'name' | 'phone' | 'rolePhones' | 'status'>, confirmDeactivate = false) => request<{ contact: FolioContact }>(`/contacts/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify({ ...input, version, ...(confirmDeactivate ? { confirmDeactivate: true } : {}) }) }),
+  createContact: async (input: Pick<FolioContact, 'entityId' | 'name' | 'phone' | 'rolePhones' | 'status'>) => {
+    const res = await createOnce<{ contact: FolioContact }>('/contacts', input)
+    folioContactsCache.clear()
+    folioHistoryDefaultCache.clear()
+    return res
+  },
+  updateContact: async (id: string, version: number, input: Pick<FolioContact, 'entityId' | 'name' | 'phone' | 'rolePhones' | 'status'>, confirmDeactivate = false) => {
+    const res = await request<{ contact: FolioContact }>(`/contacts/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify({ ...input, version, ...(confirmDeactivate ? { confirmDeactivate: true } : {}) }) })
+    folioContactsCache.clear()
+    folioHistoryDefaultCache.clear()
+    return res
+  },
   source: (app: string, table: string, id: string, kind?: string | null) => request<{ record: FolioRecord; managedFields: string[] }>(`/source?${new URLSearchParams({ app, table, id, ...(kind ? { kind } : {}) })}`),
-  create: (kind: string, fields: Record<string, unknown>) => createOnce<{ record: FolioRecord; projection?: { status: string; errors: number; conflicts: number } }>(`/records/${encodeURIComponent(kind)}`, { fields }),
-  assignCode: (kind: string, id: string, version: number) => request<{ record: FolioRecord }>(`/records/${encodeURIComponent(kind)}/${encodeURIComponent(id)}/assign-code`, { method: 'POST', body: JSON.stringify({ version }) }),
-  update: (kind: string, id: string, fields: Record<string, unknown>, version: number, confirmDeactivate = false) => request<{ record: FolioRecord; projection?: { status: string; errors: number; conflicts: number } }>(`/records/${encodeURIComponent(kind)}/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify({ fields, version, ...(confirmDeactivate ? { confirmDeactivate: true } : {}) }) }),
+  create: async (kind: string, fields: Record<string, unknown>) => {
+    const res = await createOnce<{ record: FolioRecord; projection?: { status: string; errors: number; conflicts: number } }>(`/records/${encodeURIComponent(kind)}`, { fields })
+    folioHistoryDefaultCache.clear()
+    return res
+  },
+  assignCode: async (kind: string, id: string, version: number) => {
+    const res = await request<{ record: FolioRecord }>(`/records/${encodeURIComponent(kind)}/${encodeURIComponent(id)}/assign-code`, { method: 'POST', body: JSON.stringify({ version }) })
+    folioHistoryDefaultCache.clear()
+    return res
+  },
+  update: async (kind: string, id: string, fields: Record<string, unknown>, version: number, confirmDeactivate = false) => {
+    const res = await request<{ record: FolioRecord; projection?: { status: string; errors: number; conflicts: number } }>(`/records/${encodeURIComponent(kind)}/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify({ fields, version, ...(confirmDeactivate ? { confirmDeactivate: true } : {}) }) })
+    folioHistoryDefaultCache.clear()
+    return res
+  },
   record: (kind: string, id: string) => request<{ record: FolioRecord }>(`/records/${encodeURIComponent(kind)}/${encodeURIComponent(id)}`),
   contractFulfillment: (id: string) => request<{ fulfillment: ContractFulfillmentProgress }>(`/contracts/${encodeURIComponent(id)}/fulfillment`),
   updateContractQuotas: (id: string, quotas: ContractProductQuotaPatch[]) =>
@@ -227,7 +294,13 @@ export const folioApi = {
   runSync: () => request<SyncState>('/sync/run', { method: 'POST' }),
   archiveMissing: (id: string, version: number) => request<{ record: FolioRecord; projection?: { status: string; errors: number; conflicts: number } }>(`/sync/missing/${encodeURIComponent(id)}/archive`, { method: 'POST', body: JSON.stringify({ version }) }),
   taskCounts: () => request<{ counts: { pending: number; unread: number } }>('/tasks/counts'),
-  allHistory: (filters: Record<string, string>) => request<{ changes: HistoryChange[]; nextCursor?: string }>(`/history?${new URLSearchParams(Object.entries(filters).filter(([, value]) => value))}`),
+  allHistory: (filters: Record<string, string>) => {
+    const activeEntries = Object.entries(filters).filter(([, value]) => value)
+    if (activeEntries.length === 0) {
+      return folioConditionalGet<{ changes: HistoryChange[]; nextCursor?: string }>('/history', folioHistoryDefaultCache)
+    }
+    return request<{ changes: HistoryChange[]; nextCursor?: string }>(`/history?${new URLSearchParams(activeEntries)}`)
+  },
   history: (kind: string, id: string, cursor?: string) => request<RecordHistory>(`/records/${encodeURIComponent(kind)}/${encodeURIComponent(id)}/history${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`),
   deletionNotices: (signal?: AbortSignal) => request<{ notices: DeletionNotice[]; canRestore: boolean }>('/deletion-notices?app=folio', { signal }),
   acknowledgeDeletionNotice: (id: string) => request<void>(`/deletion-notices/${encodeURIComponent(id)}/read?app=folio`, { method: 'POST', body: JSON.stringify({}) }),

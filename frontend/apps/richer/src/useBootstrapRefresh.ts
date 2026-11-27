@@ -1,15 +1,10 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
-import { clearAllSwrCaches, createSessionSwrCache } from '../../../integrations/folioCatalog/sessionDataCache'
+import { clearAllSwrCaches } from '../../../integrations/folioCatalog/sessionDataCache'
 import { ApiError, richerApi, RICHER_SESSION_EXPIRED_EVENT, type Bootstrap } from './api'
-
-const richerBootstrapCache = createSessionSwrCache<Bootstrap>({
-  key: 'richer.bootstrap.v1',
-  ttlMs: 15 * 60 * 1000,
-  maxBytes: 2_500_000,
-})
+import { clearAllRicherCaches, richerBootstrapCache } from './dataCache'
 
 export function clearRicherBootstrapCache() {
-  richerBootstrapCache.clear()
+  clearAllRicherCaches()
 }
 
 /** Owns only workspace reads. Mutations keep their independent lifecycle. */

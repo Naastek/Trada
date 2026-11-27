@@ -47,7 +47,7 @@ import {
 } from '../../../integrations/feishuIdentity'
 import type { FolioCatalogKey, FolioEntityPresetFilter } from '../../../integrations/folioCatalog'
 import { FOLIO_SESSION_EXPIRED_EVENT } from '../../../integrations/folioCatalog/api'
-import { clearAllSwrCaches } from '../../../integrations/folioCatalog/sessionDataCache'
+import { clearAllSwrCaches, readActiveShellAuthUserId } from '../../../integrations/folioCatalog/sessionDataCache'
 import { checkPassAuthSession } from '../../../integrations/passAuthSession'
 import { api, ApiError, SESSION_EXPIRED_EVENT, TOAST_EVENT, toast } from './api'
 import {
@@ -177,9 +177,10 @@ function readKindFromLocation(): ContractKindFilter {
 
 export default function App() {
   const [shellSnapshot] = useState(() => readShellSessionSnapshot())
-  const [initialBootSnapshot] = useState(() =>
-    shellSnapshot?.authUserId ? pactaBootstrapCache.read(shellSnapshot.authUserId) : null,
-  )
+  const [initialBootSnapshot] = useState(() => {
+    const authUserId = shellSnapshot?.authUserId ?? readActiveShellAuthUserId()
+    return authUserId ? pactaBootstrapCache.read(authUserId) : null
+  })
   const [bootstrap, setBootstrap] = useState<PactaBootstrapResponse | null>(initialBootSnapshot)
   const [loading, setLoading] = useState(() => !initialBootSnapshot)
   const [authStatus, setAuthStatus] = useState(0)

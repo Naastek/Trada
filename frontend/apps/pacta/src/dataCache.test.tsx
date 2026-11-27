@@ -151,4 +151,43 @@ describe('Pacta SWR cache and concurrent cold-start', () => {
       expect(screen.getByText('XS-2026-001')).toBeInTheDocument()
     })
   })
+
+  it('persists ETag and reuses cached contracts on 304 Not Modified without re-downloading payload', async () => {
+    window.localStorage.setItem(
+      SHELL_SESSION_STORAGE_KEY,
+      JSON.stringify({
+        version: 1,
+        authUserId: 'user-1',
+        displayName: '履约测试员',
+        isPlatformAdmin: false,
+        savedAt: Date.now(),
+      }),
+    )
+
+    const seenIfNoneMatch: Array<string | null> = []
+    let call = 0
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+        call += 1
+        seenIfNoneMatch.push(new Headers(init?.headers).get('If-None-Match'))
+        if (call === 1) {
+          return new Response(JSON.stringify({ contracts: [mockContract] }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json', ETag: 'W/"pacta-c1"' },
+          })
+        }
+        return new Response(null, { status: 304, headers: { ETag: 'W/"pacta-c1"' } })
+      }),
+    )
+
+    const first = await api.listContracts({ kind: 'all', status: 'active' })
+    expect(first.contracts).toHaveLength(1)
+    expect(seenIfNoneMatch[0]).toBeNull()
+
+    const second = await api.listContracts({ kind: 'all', status: 'active' })
+    expect(second.contracts).toHaveLength(1)
+    expect(second.contracts[0]!.originalContractNumber).toBe('XS-2026-001')
+    expect(seenIfNoneMatch[1]).toBe('W/"pacta-c1"')
+  })
 })

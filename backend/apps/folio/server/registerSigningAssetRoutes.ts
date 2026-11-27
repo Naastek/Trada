@@ -16,6 +16,7 @@ import {
   type SigningStampType,
 } from '@trada/core-db'
 import { requireActor, type AuthenticatedRequest } from './auth.js'
+import { sendConditionalJson } from './conditionalJson.js'
 import type { FolioAccountDirectoryEntry } from './createCoreApp.js'
 import { HttpError } from './httpError.js'
 import type { PostgresFolioRepository } from './postgresRepository.js'
@@ -94,9 +95,11 @@ export function registerSigningAssetRoutes(
 
   app.get('/api/signing-asset-folders', async (request, response, next) => {
     try {
-      requireActor(request as AuthenticatedRequest)
+      const authReq = request as AuthenticatedRequest
+      requireActor(authReq)
+      const readonlyPreview = Boolean(authReq.readonlyPreview || request.headers.cookie?.includes('passauth_readonly_preview='))
       const folders = await listFolioSigningAssetFolders(repository.pool)
-      response.json({ folders })
+      sendConditionalJson(request, response, { folders }, { readonlyPreview })
     } catch (error) {
       next(error)
     }
@@ -174,18 +177,26 @@ export function registerSigningAssetRoutes(
         canEditStamps(actor),
       ])
 
-      response.set('Cache-Control', 'no-store').json({
-        assets: assets.map(toPublicSigningAsset),
-        folders,
-        owners: actor.isPlatformAdmin ? owners : owners.filter((o) => o.id === actor.authUserId),
-        actor: {
-          authUserId: actor.authUserId,
-          displayName: actor.displayName,
-          isPlatformAdmin: actor.isPlatformAdmin,
-          canEditStamps: stampEditable,
-          readonlyPreview,
+      if (readonlyPreview) {
+        response.set('Cache-Control', 'no-store')
+      }
+      sendConditionalJson(
+        request,
+        response,
+        {
+          assets: assets.map(toPublicSigningAsset),
+          folders,
+          owners: actor.isPlatformAdmin ? owners : owners.filter((o) => o.id === actor.authUserId),
+          actor: {
+            authUserId: actor.authUserId,
+            displayName: actor.displayName,
+            isPlatformAdmin: actor.isPlatformAdmin,
+            canEditStamps: stampEditable,
+            readonlyPreview,
+          },
         },
-      })
+        { readonlyPreview },
+      )
     } catch (error) {
       next(error)
     }

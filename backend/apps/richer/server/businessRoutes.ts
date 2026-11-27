@@ -645,7 +645,7 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
     const actor = requireRicherActor(request)
     if (!hasRicherPermission(actor, 'deals.assign_owner')) throw new HttpError(403, '业务负责人分配仅限 Richer 管理员或财务')
     if (!profiles) throw new HttpError(503, 'Richer 负责人目录暂不可用')
-    response.json({ profiles: (await profiles.listActive()).filter(({ role }) => role === 'sales').map(({ authUserId, displayName, role }) => ({ authUserId, displayName, role })) })
+    sendConditionalJson(request, response, { profiles: (await profiles.listActive()).filter(({ role }) => role === 'sales').map(({ authUserId, displayName, role }) => ({ authUserId, displayName, role })) }, { readonlyPreview: request.readonlyPreview })
   })
   router.get('/parties', async (request: RicherAuthenticatedRequest, response) => sendConditionalJson(request, response, { parties: await repository.listParties(requireRicherActor(request)) }, { readonlyPreview: request.readonlyPreview }))
   router.post('/parties', async () => { throw new HttpError(409, '共同资料已由 Folio 维护，请先在资料中心新增，再配置 Richer 业务资料') })
@@ -1236,6 +1236,6 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
     await repository.unsettleReminder(reminderKey, actor)
     response.status(204).end()
   })
-  router.get('/audit', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); if (!hasRicherPermission(actor, 'system.audit.read')) throw new HttpError(403, '只有 Richer 管理员可以查看审计'); response.json({ auditEvents: await repository.listAudit(actor) }) })
+  router.get('/audit', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); if (!hasRicherPermission(actor, 'system.audit.read')) throw new HttpError(403, '只有 Richer 管理员可以查看审计'); sendConditionalJson(request, response, { auditEvents: await repository.listAudit(actor) }, { readonlyPreview: request.readonlyPreview }) })
   return router
 }

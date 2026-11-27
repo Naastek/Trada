@@ -1,4 +1,5 @@
-import { folioRequest } from './api'
+import { folioConditionalGet, folioRequest } from './api'
+import { folioTasksDefaultCache } from './pageCaches'
 
 export type FolioTaskType = 'feishu_conflict' | 'projection_exception'
 export type FolioTaskStatus = 'unassigned' | 'pending' | 'resolved'
@@ -47,7 +48,10 @@ export function list(input: { status?: FolioTaskStatus; assigneeAuthUserId?: str
   if (input.assigneeAuthUserId) search.set('assigneeAuthUserId', input.assigneeAuthUserId)
   if (input.cursor) search.set('cursor', input.cursor)
   if (input.limit) search.set('limit', String(input.limit))
-  return folioRequest<TaskPage>(`/tasks${search.size ? `?${search}` : ''}`)
+  if (search.size === 0) {
+    return folioConditionalGet<TaskPage>('/tasks', folioTasksDefaultCache)
+  }
+  return folioRequest<TaskPage>(`/tasks?${search}`)
 }
 
 export function assignees(taskId: string) {

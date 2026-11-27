@@ -133,15 +133,23 @@ export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions
     }
   })
 
+  const isReadonlyPreview = (request: express.Request): boolean =>
+    Boolean(request.headers.cookie?.includes('passauth_readonly_preview='))
+
   // --- Bootstrap & Master Catalog ---
   app.get('/api/bootstrap', async (request, response, next) => {
     try {
       const actor = requireActor(request as AuthenticatedRequest)
       const bootstrap = await store.loadBootstrapData(actor)
-      sendConditionalJson(request, response, {
-        actor,
-        ...bootstrap,
-      })
+      sendConditionalJson(
+        request,
+        response,
+        {
+          actor,
+          ...bootstrap,
+        },
+        { readonlyPreview: isReadonlyPreview(request) },
+      )
     } catch (error) {
       next(error)
     }
@@ -184,7 +192,7 @@ export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions
       const status = statusRaw === 'archived' ? 'archived' : 'active'
       const query = typeof request.query.query === 'string' ? request.query.query : undefined
       const contracts = await store.listContracts(actor, { contractKind, status, query })
-      sendConditionalJson(request, response, { contracts })
+      sendConditionalJson(request, response, { contracts }, { readonlyPreview: isReadonlyPreview(request) })
     } catch (error) {
       next(error)
     }
@@ -194,7 +202,7 @@ export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions
     try {
       const actor = requireActor(request as AuthenticatedRequest)
       const contract = await store.getContractDetail(actor, String(request.params.id))
-      sendConditionalJson(request, response, { contract })
+      sendConditionalJson(request, response, { contract }, { readonlyPreview: isReadonlyPreview(request) })
     } catch (error) {
       next(error)
     }
@@ -274,7 +282,7 @@ export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions
           : 'all'
       const query = typeof request.query.query === 'string' ? request.query.query : undefined
       const batches = await store.listDispatchBatches(actor, { stage, query })
-      sendConditionalJson(request, response, { batches })
+      sendConditionalJson(request, response, { batches }, { readonlyPreview: isReadonlyPreview(request) })
     } catch (error) {
       next(error)
     }
@@ -284,7 +292,7 @@ export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions
     try {
       const actor = requireActor(request as AuthenticatedRequest)
       const batch = await store.getDispatchBatch(actor, String(request.params.id))
-      sendConditionalJson(request, response, { batch })
+      sendConditionalJson(request, response, { batch }, { readonlyPreview: isReadonlyPreview(request) })
     } catch (error) {
       next(error)
     }
@@ -444,7 +452,7 @@ export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions
     try {
       const actor = requireActor(request as AuthenticatedRequest)
       const items = await store.listPendingAttributions(actor)
-      response.json({ items })
+      sendConditionalJson(request, response, { items }, { readonlyPreview: isReadonlyPreview(request) })
     } catch (error) {
       next(error)
     }
@@ -465,7 +473,7 @@ export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions
     try {
       const actor = requireActor(request as AuthenticatedRequest)
       const payload = await businessStore.listDealsWorkspace(actor)
-      response.set('Cache-Control', 'no-store').json(payload)
+      sendConditionalJson(request, response, payload, { readonlyPreview: isReadonlyPreview(request) })
     } catch (error) {
       next(error)
     }
@@ -529,7 +537,7 @@ export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions
     try {
       const actor = requireActor(request as AuthenticatedRequest)
       const payload = await businessStore.listVehicleFreightWorkspace(actor)
-      response.set('Cache-Control', 'no-store').json(payload)
+      sendConditionalJson(request, response, payload, { readonlyPreview: isReadonlyPreview(request) })
     } catch (error) {
       next(error)
     }
@@ -553,7 +561,7 @@ export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions
     try {
       const actor = requireActor(request as AuthenticatedRequest)
       const payload = await businessStore.listOtherCostsWorkspace(actor)
-      response.set('Cache-Control', 'no-store').json(payload)
+      sendConditionalJson(request, response, payload, { readonlyPreview: isReadonlyPreview(request) })
     } catch (error) {
       next(error)
     }
@@ -583,7 +591,7 @@ export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions
     try {
       const actor = requireActor(request as AuthenticatedRequest)
       const payload = await businessStore.listVariancesWorkspace(actor)
-      response.set('Cache-Control', 'no-store').json(payload)
+      sendConditionalJson(request, response, payload, { readonlyPreview: isReadonlyPreview(request) })
     } catch (error) {
       next(error)
     }
@@ -616,7 +624,7 @@ export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions
   app.get('/api/preferences', async (request, response, next) => {
     try {
       const actor = requireActor(request as AuthenticatedRequest)
-      response.json(await store.getPreferences(actor))
+      sendConditionalJson(request, response, await store.getPreferences(actor), { readonlyPreview: isReadonlyPreview(request) })
     } catch (error) {
       next(error)
     }

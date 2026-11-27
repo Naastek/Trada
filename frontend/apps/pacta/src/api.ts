@@ -10,7 +10,20 @@ import {
   refreshPassAuthSession as sharedRefreshPassAuthSession,
   revokePassAuthSession as sharedRevokePassAuthSession,
 } from '../../../integrations/passAuthSession'
-import { clearPactaListCaches } from './dataCache'
+import { requestConditionalJson } from '../../../integrations/folioCatalog/conditionalFetch'
+import type { SessionSwrCache } from '../../../integrations/folioCatalog/sessionDataCache'
+import {
+  clearPactaListCaches,
+  getContractsCache,
+  getDispatchesCache,
+  pactaBootstrapCache,
+  pactaDealsCache,
+  pactaFreightCache,
+  pactaOtherCostsCache,
+  pactaPendingCache,
+  pactaPreferencesCache,
+  pactaVariancesCache,
+} from './dataCache'
 import type {
   CrossContractSplitPreview,
   PactaAuditLog,
@@ -69,6 +82,22 @@ function requestJson<T>(path: string, init: RequestInit = {}): Promise<T> {
   return transport.requestJson<T>(path, init)
 }
 
+function conditionalGet<T>(
+  path: string,
+  cache: SessionSwrCache<T>,
+  options: { resolveAuthUserId?: (data: T) => string | null | undefined } = {},
+): Promise<T> {
+  return requestConditionalJson<T>({
+    url: transport.apiUrl(path),
+    cache,
+    defaultErrorMessage: '请求失败，请稍后重试',
+    ignoreErrorBodyOn5xx: true,
+    onSessionExpired: expire,
+    onErrorResponse: ({ response, message }) => new ApiError(message || '请求失败', response.status),
+    resolveAuthUserId: options.resolveAuthUserId,
+  })
+}
+
 const inFlightReads = new Map<string, Promise<unknown>>()
 
 function dedupedRead<T>(key: string, fn: () => Promise<T>): Promise<T> {
@@ -94,7 +123,12 @@ export const api = {
       fallbackMessage: '退出登录失败，请稍后重试',
     }),
 
-  bootstrap: () => requestJson<PactaBootstrapResponse>('/bootstrap'),
+  bootstrap: () =>
+    dedupedRead('bootstrap', () =>
+      conditionalGet<PactaBootstrapResponse>('/bootstrap', pactaBootstrapCache, {
+        resolveAuthUserId: (data) => data.actor?.authUserId,
+      }),
+    ),
 
   listContracts: (params: { kind?: 'all' | 'sale' | 'purchase'; status?: 'active' | 'archived'; query?: string } = {}) => {
     const search = new URLSearchParams()
@@ -103,8 +137,9 @@ export const api = {
     if (params.query?.trim()) search.set('query', params.query.trim())
     const suffix = search.toString() ? `?${search.toString()}` : ''
     if (!params.query?.trim()) {
+      const cache = getContractsCache(params.kind ?? 'all', params.status ?? 'active')
       return dedupedRead(`contracts:${suffix}`, () =>
-        requestJson<{ contracts: PactaContractSummary[] }>(`/contracts${suffix}`),
+        conditionalGet<{ contracts: PactaContractSummary[] }>(`/contracts${suffix}`, cache),
       )
     }
     return requestJson<{ contracts: PactaContractSummary[] }>(`/contracts${suffix}`)
@@ -152,8 +187,9 @@ export const api = {
     if (params.query?.trim()) search.set('query', params.query.trim())
     const suffix = search.toString() ? `?${search.toString()}` : ''
     if (!params.query?.trim()) {
+      const cache = getDispatchesCache(params.stage ?? 'all')
       return dedupedRead(`dispatches:${suffix}`, () =>
-        requestJson<{ batches: PactaDispatchBatch[] }>(`/dispatches${suffix}`),
+        conditionalGet<{ batches: PactaDispatchBatch[] }>(`/dispatches${suffix}`, cache),
       )
     }
     return requestJson<{ batches: PactaDispatchBatch[] }>(`/dispatches${suffix}`)
@@ -236,7 +272,9 @@ export const api = {
     ),
 
   listPendingAttributions: () =>
-    dedupedRead('pending', () => requestJson<{ items: PactaPendingAttributionItem[] }>('/pending-attributions')),
+    dedupedRead('pending', () =>
+      conditionalGet<{ items: PactaPendingAttributionItem[] }>('/pending-attributions', pactaPendingCache),
+    ),
 
   confirmAttribution: (
     batchId: string,
@@ -271,7 +309,7 @@ export const api = {
     ),
 
   getPreferences: () =>
-    requestJson<{ profile: PactaUserProfile; signatures: PersonalSignatureSummary[] }>('/preferences'),
+    conditionalGet<{ profile: PactaUserProfile; signatures: PersonalSignatureSummary[] }>('/preferences', pactaPreferencesCache),
 
   updatePreferences: (input: {
     phone?: string
@@ -346,7 +384,7 @@ export const api = {
     requestJson<{ attempted: number; matched: number }>('/admin/sync-rematch', { method: 'POST' }),
 
   // Contract Grouping (合同归组)
-  listDeals: () => dedupedRead('deals', () => requestJson<PactaDealsPayload>('/deals')),
+  listDeals: () => dedupedRead('deals', () => conditionalGet<PactaDealsPayload>('/deals', pactaDealsCache)),
 
   createDeal: (input: {
     name: string
@@ -391,8 +429,11 @@ export const api = {
 
   // Costs & Variances (费用与差额)
   listVehicleFreight: () =>
-    requestJson<{ vehicleGroups: PactaVehicleFreightItem[]; carriers: Array<{ id: string; name: string }> }>(
-      '/costs/freight',
+    dedupedRead('costs:freight', () =>
+      conditionalGet<{ vehicleGroups: PactaVehicleFreightItem[]; carriers: Array<{ id: string; name: string }> }>(
+        '/costs/freight',
+        pactaFreightCache,
+      ),
     ),
 
   saveVehicleFreight: (
@@ -416,11 +457,13 @@ export const api = {
     ),
 
   listOtherCosts: () =>
-    requestJson<{
-      items: PactaOtherCostItemView[]
-      deals: Array<{ id: string; code: string; name: string }>
-      contracts: Array<{ id: string; contractNumber: string; title: string; dealId: string | null }>
-    }>('/costs/other'),
+    dedupedRead('costs:other', () =>
+      conditionalGet<{
+        items: PactaOtherCostItemView[]
+        deals: Array<{ id: string; code: string; name: string }>
+        contracts: Array<{ id: string; contractNumber: string; title: string; dealId: string | null }>
+      }>('/costs/other', pactaOtherCostsCache),
+    ),
 
   createOtherCost: (input: {
     dealId?: string | null
@@ -451,11 +494,13 @@ export const api = {
     }),
 
   listVariances: () =>
-    requestJson<{
-      candidates: PactaVarianceCandidateView[]
-      amountItems: PactaContractAmountItemView[]
-      contracts: Array<{ id: string; contractNumber: string; title: string; direction: string }>
-    }>('/costs/variances'),
+    dedupedRead('costs:variances', () =>
+      conditionalGet<{
+        candidates: PactaVarianceCandidateView[]
+        amountItems: PactaContractAmountItemView[]
+        contracts: Array<{ id: string; contractNumber: string; title: string; direction: string }>
+      }>('/costs/variances', pactaVariancesCache),
+    ),
 
   createVariance: (input: {
     contractId: string

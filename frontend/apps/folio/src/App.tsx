@@ -30,7 +30,7 @@ import { ErrorState, FullscreenState, LoadingState } from '@trada/ui/states'
 import { notifySessionRevoked, useIdleSessionGuard, useUnsavedChangesGuard } from '@trada/ui/sessionGuard'
 import { checkPassAuthSession } from '../../../integrations/passAuthSession'
 import { createToastDispatcher } from '@trada/ui/toast'
-import { ApiError, FOLIO_SESSION_EXPIRED_EVENT, folioApi, type Attachment, type Bootstrap, type Catalog, type CatalogField, type FolioRecord, type ProjectionStatus, type SyncConflict, type UncertainRecord } from './api'
+import { ApiError, FOLIO_SESSION_EXPIRED_EVENT, folioApi, folioBootstrapCache, type Attachment, type Bootstrap, type Catalog, type CatalogField, type FolioRecord, type ProjectionStatus, type SyncConflict, type UncertainRecord } from './api'
 import { FolioTruncatedText, type FolioCatalogTableProps } from './FolioCatalogTable'
 import { FolioGroupComboBox } from './FolioGroupComboBox'
 import {
@@ -41,7 +41,7 @@ import {
   validateEntityUsageAndRoles,
 } from '../../../integrations/folioCatalog/entityRoleRules'
 import { canonicalFolioStatus, catalogColumnField, folioRecordStatus, folioTableColumns, matchesSearchQuery, matchesStatusScope, nextFolioSort, sortFolioRows, sameFillValue, usesDerivedNetWeight, type FolioSort, type FolioStatusScope } from './folioTable'
-import { clearAllSwrCaches, createSessionSwrCache } from '../../../integrations/folioCatalog/sessionDataCache'
+import { clearAllSwrCaches, readActiveShellAuthUserId } from '../../../integrations/folioCatalog/sessionDataCache'
 import { folioHistoryDefaultCache, folioTasksDefaultCache } from './pageCaches'
 import { clearShellSessionSnapshot, readShellSessionSnapshot, writeShellSessionSnapshot } from './shellSessionSnapshot'
 import * as taskApi from './taskApi'
@@ -266,11 +266,6 @@ function FeishuSyncReadout({ sync, projection, detailsSuspended = false }: { syn
   </SyncStatusBar>
 }
 
-const folioAppBootstrapCache = createSessionSwrCache<Bootstrap>({
-  key: 'folio.app.bootstrap.v1',
-  ttlMs: 15 * 60 * 1000,
-})
-
 export default function App() {
   const focusInvalidOnSave = useRef(false)
   const editorFormId = useId()
@@ -278,17 +273,18 @@ export default function App() {
   const [shellSnapshot] = useState(() => readShellSessionSnapshot())
   const [initialCachedBoot] = useState<Bootstrap | null>(() => {
     if (readonlyPreview) {
-      folioAppBootstrapCache.clear()
+      folioBootstrapCache.clear()
       return null
     }
-    return shellSnapshot?.authUserId ? folioAppBootstrapCache.read(shellSnapshot.authUserId) : null
+    const authUserId = shellSnapshot?.authUserId ?? readActiveShellAuthUserId()
+    return authUserId ? folioBootstrapCache.read(authUserId) : null
   })
   const [boot, setBootState] = useState<Bootstrap | null>(initialCachedBoot); const [error, setError] = useState(''); const [authStatus, setAuthStatus] = useState<number | null>(null)
   const setBoot = useCallback((updater: Bootstrap | null | ((current: Bootstrap | null) => Bootstrap | null)) => {
     setBootState((current) => {
       const next = typeof updater === 'function' ? updater(current) : updater
       if (next && !readonlyPreview) {
-        folioAppBootstrapCache.write(next, next.actor.authUserId)
+        folioBootstrapCache.write(next, next.actor.authUserId)
       }
       return next
     })

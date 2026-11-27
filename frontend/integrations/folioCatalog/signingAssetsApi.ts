@@ -1,5 +1,6 @@
 import { TRADA_API_BASE_PATHS } from '@trada/shared/runtimeTopology'
-import { folioRequest } from './api'
+import { folioConditionalGet, folioRequest } from './api'
+import { createSessionSwrCache } from './sessionDataCache'
 
 export type SigningAssetKind = 'stamp' | 'signature'
 export type SigningDocumentSide = 'pickup' | 'delivery'
@@ -93,19 +94,32 @@ export function signingAssetImageUrl(id: string, versionTag?: string): string {
   return versionTag ? `${base}?v=${encodeURIComponent(versionTag)}` : base
 }
 
+export const folioSigningAssetsPayloadCache = createSessionSwrCache<FolioSigningAssetsPayload>({
+  key: 'folio.signingAssets.payload.v2',
+})
+
 export const folioSigningAssetsApi = {
-  list: () => folioRequest<FolioSigningAssetsPayload>('/signing-assets'),
-  createFolder: (input: { name: string; entityId?: string | null }) =>
-    folioRequest<{ folder: FolioSigningAssetFolder }>('/signing-asset-folders', {
+  list: () =>
+    folioConditionalGet<FolioSigningAssetsPayload>('/signing-assets', folioSigningAssetsPayloadCache, {
+      resolveAuthUserId: (data) => data?.actor?.authUserId,
+    }),
+  createFolder: async (input: { name: string; entityId?: string | null }) => {
+    const res = await folioRequest<{ folder: FolioSigningAssetFolder }>('/signing-asset-folders', {
       method: 'POST',
       body: JSON.stringify(input),
-    }),
-  updateFolder: (id: string, input: { name?: string; entityId?: string | null }) =>
-    folioRequest<{ folder: FolioSigningAssetFolder }>(`/signing-asset-folders/${encodeURIComponent(id)}`, {
+    })
+    folioSigningAssetsPayloadCache.clear()
+    return res
+  },
+  updateFolder: async (id: string, input: { name?: string; entityId?: string | null }) => {
+    const res = await folioRequest<{ folder: FolioSigningAssetFolder }>(`/signing-asset-folders/${encodeURIComponent(id)}`, {
       method: 'PATCH',
       body: JSON.stringify(input),
-    }),
-  createAsset: (input: {
+    })
+    folioSigningAssetsPayloadCache.clear()
+    return res
+  },
+  createAsset: async (input: {
     kind: SigningAssetKind
     stampType?: SigningStampType
     name: string
@@ -117,12 +131,15 @@ export const folioSigningAssetsApi = {
     documentSides?: SigningDocumentSide[]
     isDefault?: boolean
     sourceApp?: string
-  }) =>
-    folioRequest<{ asset: FolioSigningAsset }>('/signing-assets', {
+  }) => {
+    const res = await folioRequest<{ asset: FolioSigningAsset }>('/signing-assets', {
       method: 'POST',
       body: JSON.stringify(input),
-    }),
-  updateAsset: (
+    })
+    folioSigningAssetsPayloadCache.clear()
+    return res
+  },
+  updateAsset: async (
     id: string,
     input: {
       stampType?: SigningStampType
@@ -135,18 +152,27 @@ export const folioSigningAssetsApi = {
       isDefault?: boolean
       enabled?: boolean
     },
-  ) =>
-    folioRequest<{ asset: FolioSigningAsset }>(`/signing-assets/${encodeURIComponent(id)}`, {
+  ) => {
+    const res = await folioRequest<{ asset: FolioSigningAsset }>(`/signing-assets/${encodeURIComponent(id)}`, {
       method: 'PATCH',
       body: JSON.stringify(input),
-    }),
-  replaceAssetImage: (id: string, input: { imageData: string; defaultRotation?: number }) =>
-    folioRequest<{ asset: FolioSigningAsset }>(`/signing-assets/${encodeURIComponent(id)}/replacement`, {
+    })
+    folioSigningAssetsPayloadCache.clear()
+    return res
+  },
+  replaceAssetImage: async (id: string, input: { imageData: string; defaultRotation?: number }) => {
+    const res = await folioRequest<{ asset: FolioSigningAsset }>(`/signing-assets/${encodeURIComponent(id)}/replacement`, {
       method: 'POST',
       body: JSON.stringify(input),
-    }),
-  deleteAsset: (id: string) =>
-    folioRequest<{ deletedAssetId: string; deletedVersionIds: string[] }>(`/signing-assets/${encodeURIComponent(id)}`, {
+    })
+    folioSigningAssetsPayloadCache.clear()
+    return res
+  },
+  deleteAsset: async (id: string) => {
+    const res = await folioRequest<{ deletedAssetId: string; deletedVersionIds: string[] }>(`/signing-assets/${encodeURIComponent(id)}`, {
       method: 'DELETE',
-    }),
+    })
+    folioSigningAssetsPayloadCache.clear()
+    return res
+  },
 }

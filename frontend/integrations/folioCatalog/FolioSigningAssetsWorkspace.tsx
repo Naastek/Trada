@@ -21,6 +21,7 @@ import { ApiError, FOLIO_SESSION_EXPIRED_EVENT, folioApi, type FolioRecord } fro
 import {
   effectiveStampType,
   folioSigningAssetsApi,
+  folioSigningAssetsPayloadCache,
   inferStampTypeFromName,
   signingAssetImageUrl,
   STAMP_TYPE_OPTIONS,
@@ -117,13 +118,13 @@ const signingAssetsCache = createSessionSwrCache<{
   payload: FolioSigningAssetsPayload
   ownEntities: Array<{ id: string; label: string }>
 }>({
-  key: 'folioCatalog.signingAssets.v1',
-  ttlMs: 15 * 60 * 1000,
+  key: 'folioCatalog.signingAssets.v2',
 })
 let signingCacheListenerBound = false
 
 export function clearFolioSigningAssetsCache() {
   signingAssetsCache.clear()
+  folioSigningAssetsPayloadCache.clear()
 }
 
 function readCachedSigningAssets() {

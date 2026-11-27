@@ -4,6 +4,30 @@ import {
   refreshPassAuthSession as sharedRefreshPassAuthSession,
   revokePassAuthSession as sharedRevokePassAuthSession,
 } from '../../../integrations/passAuthSession'
+import { requestConditionalJson } from '../../../integrations/folioCatalog/conditionalFetch'
+import type { SessionSwrCache } from '../../../integrations/folioCatalog/sessionDataCache'
+import {
+  richerAuditCache,
+  richerBusinessPortfoliosCache,
+  richerCategoriesCache,
+  richerContractLinksCache,
+  richerCustomerGroupsCache,
+  richerCustomerTitlesCache,
+  richerDealsCache,
+  richerDocumentsCache,
+  richerExecutionsCache,
+  richerFreightOrdersCache,
+  richerFulfillmentOverviewCache,
+  richerLegalContractsCache,
+  richerOtherCostsCache,
+  richerOwnEntitiesCache,
+  richerPartiesCache,
+  richerProductsCache,
+  richerProfilesCache,
+  richerRawBootstrapCache,
+  richerReportingSummaryDefaultCache,
+  richerSettlementPeriodsCache,
+} from './dataCache'
 import { requestMessage } from './errorMessage'
 
 export type RicherRole = 'admin' | 'finance' | 'sales'
@@ -485,6 +509,28 @@ export function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return richerTransport.requestJson<T>(path, init)
 }
 
+function conditionalGet<T>(
+  path: string,
+  cache: SessionSwrCache<T>,
+  options: {
+    signal?: AbortSignal
+    transform?: (raw: unknown) => T
+    resolveAuthUserId?: (data: T) => string | null | undefined
+  } = {},
+): Promise<T> {
+  return requestConditionalJson<T>({
+    url: richerTransport.apiUrl(path),
+    cache,
+    signal: options.signal,
+    defaultErrorMessage: '请求失败，请稍后重试。',
+    sanitizeErrorMessages: true,
+    onSessionExpired: notifySessionExpired,
+    onErrorResponse: ({ response, message }) => new ApiError(message, response.status),
+    transform: options.transform,
+    resolveAuthUserId: options.resolveAuthUserId,
+  })
+}
+
 /** Richer owns session handling while Folio owns the shared deletion-notice feed. */
 export function folioNoticeRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
   return folioNoticeTransport.requestJson<T>(path, init)
@@ -517,7 +563,14 @@ export const richerApi = {
     const abort = () => controller.abort()
     callerSignal?.addEventListener('abort', abort, { once: true })
     try {
-      const raw = requiredRecord(await request<unknown>('/bootstrap', { signal }))
+      const raw = await conditionalGet<Record<string, unknown>>('/bootstrap', richerRawBootstrapCache, {
+        signal,
+        transform: (payload) => requiredRecord(payload),
+        resolveAuthUserId: (payload) => {
+          const actorValue = payload.actor
+          return isRecord(actorValue) && typeof actorValue.authUserId === 'string' ? actorValue.authUserId : undefined
+        },
+      })
       signal.throwIfAborted()
       const actor = requiredValue<Actor>(raw.actor)
       const capabilities = requiredValue<Capabilities>(raw.capabilities)
@@ -539,40 +592,40 @@ export const richerApi = {
       callerSignal?.removeEventListener('abort', abort)
     }
   },
-  profiles: async (signal?: AbortSignal) => listEnvelope<OwnerProfile>(await request<unknown>('/profiles', { signal }), 'profiles'),
+  profiles: async (signal?: AbortSignal) => conditionalGet<OwnerProfile[]>('/profiles', richerProfilesCache, { signal, transform: (raw) => listEnvelope<OwnerProfile>(raw, 'profiles') }),
   folioCatalog: async (sourceTable: 'customer_groups' | 'own_entities' | 'parties' | 'products') => request<FolioCatalog>(`/folio-catalog?${new URLSearchParams({ sourceTable })}`),
   createFolioBinding: async (payload: { sourceTable: 'customer_groups' | 'own_entities' | 'parties' | 'products'; folioRecordId: string; folioSkuRecordId?: string; configuration: Record<string, unknown> }) => request<{ sourceTable: string; sourceId: string; status: 'active' }>('/folio-bindings', { method: 'POST', body: JSON.stringify(payload) }),
   ensureFolioRecord: async (payload: { resource: 'customer_groups' | 'own_entities' | 'parties' | 'products'; folioRecordId: string; recordVersion: number }) =>
     request<{ app: string; resource: string; sourceTable: string; sourceRecordId: string; folioRecordId: string; recordVersion: number; state: 'active'; businessReady?: boolean; missingFields?: string[] }>('/folio-intake/ensure', { method: 'POST', body: JSON.stringify(payload) }),
-  parties: async (signal?: AbortSignal) => listEnvelope<Party>(await request<unknown>('/parties', { signal }), 'parties'),
-  customerGroups: async (signal?: AbortSignal) => listEnvelope<CustomerGroup>(await request<unknown>('/customer-groups', { signal }), 'customerGroups'),
-  businessPortfolios: async (signal?: AbortSignal) => listEnvelope<BusinessPortfolio>(await request<unknown>('/business-portfolios', { signal }), 'businessPortfolios'),
-  customerTitleReferences: async (signal?: AbortSignal) => listEnvelope<CustomerTitleReference>(await request<unknown>('/customer-titles', { signal }), 'customerTitles'),
+  parties: async (signal?: AbortSignal) => conditionalGet<Party[]>('/parties', richerPartiesCache, { signal, transform: (raw) => listEnvelope<Party>(raw, 'parties') }),
+  customerGroups: async (signal?: AbortSignal) => conditionalGet<CustomerGroup[]>('/customer-groups', richerCustomerGroupsCache, { signal, transform: (raw) => listEnvelope<CustomerGroup>(raw, 'customerGroups') }),
+  businessPortfolios: async (signal?: AbortSignal) => conditionalGet<BusinessPortfolio[]>('/business-portfolios', richerBusinessPortfoliosCache, { signal, transform: (raw) => listEnvelope<BusinessPortfolio>(raw, 'businessPortfolios') }),
+  customerTitleReferences: async (signal?: AbortSignal) => conditionalGet<CustomerTitleReference[]>('/customer-titles', richerCustomerTitlesCache, { signal, transform: (raw) => listEnvelope<CustomerTitleReference>(raw, 'customerTitles') }),
   deleteCustomerTitle: async (id: string) => request<void>(`/customer-titles/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   deleteBusinessPortfolio: async (id: string) => request<void>(`/business-portfolios/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   createBusinessPortfolio: async (payload: { customerGroupId: string; name: string }) => unwrap<BusinessPortfolio>(await request<unknown>('/business-portfolios', { method: 'POST', body: JSON.stringify(payload) }), 'businessPortfolio'),
   updateBusinessPortfolio: async (id: string, payload: { name: string; status: BusinessPortfolio['status'] }) => unwrap<BusinessPortfolio>(await request<unknown>(`/business-portfolios/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(payload) }), 'businessPortfolio'),
   updateCustomerGroupBusinessSettings: async (id: string, payload: { status: CustomerGroup['status'] }) => unwrap<CustomerGroup>(await request<unknown>(`/customer-groups/${encodeURIComponent(id)}/business-settings`, { method: 'PATCH', body: JSON.stringify(payload) }), 'customerGroup'),
-  categories: async (signal?: AbortSignal) => listEnvelope<Category>(await request<unknown>('/categories', { signal }), 'categories'),
+  categories: async (signal?: AbortSignal) => conditionalGet<Category[]>('/categories', richerCategoriesCache, { signal, transform: (raw) => listEnvelope<Category>(raw, 'categories') }),
   createCategory: async (name: string) => unwrap<Category>(await request<unknown>('/categories', { method: 'POST', body: JSON.stringify({ name }) }), 'category'),
   updateCategory: async (id: string, payload: { name: string; status: Category['status'] }) => unwrap<Category>(await request<unknown>(`/categories/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(payload) }), 'category'),
   deleteCategory: async (id: string) => request<void>(`/categories/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-  ownEntities: async (signal?: AbortSignal) => listEnvelope<OwnEntity>(await request<unknown>('/own-entities', { signal }), 'ownEntities'),
+  ownEntities: async (signal?: AbortSignal) => conditionalGet<OwnEntity[]>('/own-entities', richerOwnEntitiesCache, { signal, transform: (raw) => listEnvelope<OwnEntity>(raw, 'ownEntities') }),
   updateOwnEntityBusinessSettings: async (id: string, payload: { status: OwnEntity['status'] }) => unwrap<OwnEntity>(await request<unknown>(`/own-entities/${encodeURIComponent(id)}/business-settings`, { method: 'PATCH', body: JSON.stringify(payload) }), 'ownEntity'),
-  products: async (signal?: AbortSignal) => listEnvelope<Product>(await request<unknown>('/products', { signal }), 'products'),
+  products: async (signal?: AbortSignal) => conditionalGet<Product[]>('/products', richerProductsCache, { signal, transform: (raw) => listEnvelope<Product>(raw, 'products') }),
   updateProductBusinessSettings: async (id: string, payload: { categoryId: string; status: Product['status'] }) => unwrap<Product>(await request<unknown>(`/products/${encodeURIComponent(id)}/business-settings`, { method: 'PATCH', body: JSON.stringify(payload) }), 'product'),
   updatePartyBusinessSettings: async (id: string, payload: { roles: PartyRole[]; customerGroupId?: string | null; contactName?: string | null; contactPhone?: string | null; status: Party['status'] }) => unwrap<Party>(await request<unknown>(`/parties/${encodeURIComponent(id)}/business-settings`, { method: 'PATCH', body: JSON.stringify(payload) }), 'party'),
-  deals: async (signal?: AbortSignal) => listEnvelope<TradeDeal>(await request<unknown>('/trade-deals', { signal }), 'tradeDeals'),
+  deals: async (signal?: AbortSignal) => conditionalGet<TradeDeal[]>('/trade-deals', richerDealsCache, { signal, transform: (raw) => listEnvelope<TradeDeal>(raw, 'tradeDeals') }),
   createDeal: async (payload: { customerGroupId: string; name?: string; tradeType?: string | null; contractIds?: string[]; businessPortfolioId?: string; productId?: string; ownerAuthUserId?: string }) => unwrap<TradeDeal>(await request<unknown>('/trade-deals', { method: 'POST', body: JSON.stringify(payload) }), 'tradeDeal'),
   updateDeal: async (id: string, payload: { customerGroupId?: string; name?: string; tradeType?: string | null; contractIds?: string[]; businessPortfolioId?: string; productId?: string; ownerAuthUserId?: string }) => unwrap<TradeDeal>(await request<unknown>(`/trade-deals/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(payload) }), 'tradeDeal'),
   archiveDeal: async (id: string) => unwrap<TradeDeal>(await request<unknown>(`/trade-deals/${encodeURIComponent(id)}/archive`, { method: 'POST' }), 'tradeDeal'),
   deleteDeal: async (id: string) => request<void>(`/trade-deals/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-  legalContracts: async (signal?: AbortSignal) => listEnvelope<LegalContract>(await request<unknown>('/legal-contracts', { signal }), 'legalContracts'),
+  legalContracts: async (signal?: AbortSignal) => conditionalGet<LegalContract[]>('/legal-contracts', richerLegalContractsCache, { signal, transform: (raw) => listEnvelope<LegalContract>(raw, 'legalContracts') }),
   assignLegalContractDeal: async (id: string, dealId: string | null) => unwrap<LegalContract>(await request<unknown>(`/legal-contracts/${encodeURIComponent(id)}/deal`, { method: 'PATCH', body: JSON.stringify({ dealId }) }), 'legalContract'),
-  contractLinks: async (signal?: AbortSignal) => listEnvelope<ContractLink>(await request<unknown>('/contract-links', { signal }), 'contractLinks'),
+  contractLinks: async (signal?: AbortSignal) => conditionalGet<ContractLink[]>('/contract-links', richerContractLinksCache, { signal, transform: (raw) => listEnvelope<ContractLink>(raw, 'contractLinks') }),
   createContractLink: async (payload: { purchaseContractId: string; saleContractId: string }) => unwrap<ContractLink>(await request<unknown>('/contract-links', { method: 'POST', body: JSON.stringify(payload) }), 'contractLink'),
   deleteContractLink: async (id: string) => request<void>(`/contract-links/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-  otherCosts: async (signal?: AbortSignal) => listEnvelope<OtherCostItem>(await request<unknown>('/other-costs', { signal }), 'otherCosts'),
+  otherCosts: async (signal?: AbortSignal) => conditionalGet<OtherCostItem[]>('/other-costs', richerOtherCostsCache, { signal, transform: (raw) => listEnvelope<OtherCostItem>(raw, 'otherCosts') }),
   createOtherCost: async (contractLinkId: string, payload: { costType: OtherCostType; label: string; currency: Currency; entryType: 'estimate' | 'actual'; amount: string; occurredOn: string; periodStart?: string; periodEnd?: string; expectedPaymentDate?: string; notes?: string } & Partial<EvidenceFilePayload>, idempotencyKey?: string) => unwrap<OtherCostItem>(await request<unknown>(`/contract-links/${encodeURIComponent(contractLinkId)}/other-costs`, { method: 'POST', ...idempotent(payload, idempotencyKey) }), 'otherCost'),
   createDealOtherCost: async (dealId: string, payload: { costType: OtherCostType; label: string; currency: Currency; entryType: 'estimate' | 'actual'; amount: string; occurredOn: string; periodStart?: string; periodEnd?: string; expectedPaymentDate?: string; notes?: string } & Partial<EvidenceFilePayload>, idempotencyKey?: string) => unwrap<OtherCostItem>(await request<unknown>(`/trade-deals/${encodeURIComponent(dealId)}/other-costs`, { method: 'POST', ...idempotent(payload, idempotencyKey) }), 'otherCost'),
   createContractOtherCost: async (contractId: string, payload: { costType: OtherCostType; label: string; currency: Currency; entryType: 'estimate' | 'actual'; amount: string; occurredOn: string; periodStart?: string; periodEnd?: string; expectedPaymentDate?: string; notes?: string } & Partial<EvidenceFilePayload>, idempotencyKey?: string) => unwrap<OtherCostItem>(await request<unknown>(`/legal-contracts/${encodeURIComponent(contractId)}/other-costs`, { method: 'POST', ...idempotent(payload, idempotencyKey) }), 'otherCost'),
@@ -606,14 +659,14 @@ export const richerApi = {
   createContractLegalEvent: async (contractId: string, payload: { eventType: ContractLegalEvent['eventType']; lastExecutableDate: string; reason: string } & EvidenceFilePayload) => unwrap<ContractLegalEvent>(await request<unknown>(`/legal-contracts/${encodeURIComponent(contractId)}/legal-events`, { method: 'POST', body: JSON.stringify(payload) }), 'legalEvent'),
   createContractAmountItem: async (contractId: string, payload: { legalEventId?: string; executionId?: string; settlementPeriodId?: string; amountType: ContractAmountItem['amountType']; financialEffect: ContractAmountItem['financialEffect']; amount: string; currency: Currency; occurredOn: string; expectedPaymentDate?: string; status: ContractAmountItem['status']; reason: string; notes?: string } & Partial<EvidenceFilePayload>) => unwrap<ContractAmountItem>(await request<unknown>(`/legal-contracts/${encodeURIComponent(contractId)}/amount-items`, { method: 'POST', body: JSON.stringify(payload) }), 'amountItem'),
   deleteLegalContract: async (id: string) => request<void>(`/legal-contracts/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-  executions: async (signal?: AbortSignal) => listEnvelope<Execution>(await request<unknown>('/executions', { signal }), 'executions'),
+  executions: async (signal?: AbortSignal) => conditionalGet<Execution[]>('/executions', richerExecutionsCache, { signal, transform: (raw) => listEnvelope<Execution>(raw, 'executions') }),
   createExecution: async (payload: { dealId: string; purchaseContractId?: string; saleContractId?: string; purchaseExecutionBasisId?: string; saleExecutionBasisId?: string; executionDate: string; quantity: string; reference?: string }, idempotencyKey?: string) => unwrap<Execution>(await request<unknown>('/executions', { method: 'POST', ...idempotent(payload, idempotencyKey) }), 'execution'),
-  freightOrders: async (signal?: AbortSignal) => listEnvelope<FreightOrder>(await request<unknown>('/freight-orders', { signal }), 'freightOrders'),
+  freightOrders: async (signal?: AbortSignal) => conditionalGet<FreightOrder[]>('/freight-orders', richerFreightOrdersCache, { signal, transform: (raw) => listEnvelope<FreightOrder>(raw, 'freightOrders') }),
   createFreightOrder: async (payload: { carrierPartyId: string; reference: string; amount: string; currency?: Currency; expectedPaymentDate?: string | null; borneBy?: 'company' | 'supplier' | 'customer'; executionIds: string[] }, idempotencyKey?: string) => unwrap<FreightOrder>(await request<unknown>('/freight-orders', { method: 'POST', ...idempotent(payload, idempotencyKey) }), 'freightOrder'),
   updateContractQuotaDeductionBasis: async (contractId: string, quotaDeductionBasis: QuotaDeductionBasis) =>
     unwrap<LegalContract>(await request<unknown>(`/legal-contracts/${encodeURIComponent(contractId)}/quota-deduction-basis`, { method: 'PATCH', body: JSON.stringify({ quotaDeductionBasis }) }), 'legalContract'),
   fulfillmentOverview: async (signal?: AbortSignal) =>
-    unwrap<RicherFulfillmentOverview>(await request<unknown>('/fulfillment/overview', { signal }), 'overview'),
+    conditionalGet<RicherFulfillmentOverview>('/fulfillment/overview', richerFulfillmentOverviewCache, { signal, transform: (raw) => unwrap<RicherFulfillmentOverview>(raw, 'overview') }),
   syncFulfillments: async (payload: { folioContractId?: string; vehicleGroupId?: string } = {}) =>
     unwrap<SyncPactaFulfillmentsResult>(await request<unknown>('/fulfillment/sync', { method: 'POST', body: JSON.stringify(payload) }), 'result'),
   allocateVehicleGroupFreight: async (
@@ -650,13 +703,13 @@ export const richerApi = {
     } & Partial<EvidenceFilePayload>,
   ) =>
     request<{ amountItem: ContractAmountItem; execution: Execution }>(`/fulfillment/executions/${encodeURIComponent(executionId)}/resolve-variance`, { method: 'POST', body: JSON.stringify(payload) }),
-  settlementPeriods: async (signal?: AbortSignal) => listEnvelope<SettlementPeriod>(await request<unknown>('/settlement-periods', { signal }), 'settlementPeriods'),
+  settlementPeriods: async (signal?: AbortSignal) => conditionalGet<SettlementPeriod[]>('/settlement-periods', richerSettlementPeriodsCache, { signal, transform: (raw) => listEnvelope<SettlementPeriod>(raw, 'settlementPeriods') }),
   createSettlementPeriod: async (payload: { dealId: string; contractId: string; direction: 'receivable' | 'payable'; periodStart: string; periodEnd: string }) => unwrap<SettlementPeriod>(await request<unknown>('/settlement-periods', { method: 'POST', body: JSON.stringify(payload) }), 'settlementPeriod'),
   markSettlementUnderReview: async (periodId: string) => unwrap<SettlementPeriod>(await request<unknown>(`/settlement-periods/${encodeURIComponent(periodId)}/review`, { method: 'POST' }), 'settlementPeriod'),
   confirmSettlement: async (periodId: string, lines: Array<{ executionId: string; confirmedAmount: string }>, idempotencyKey?: string) => unwrap<SettlementPeriod>(await request<unknown>(`/settlement-periods/${encodeURIComponent(periodId)}/confirm`, { method: 'POST', ...idempotent({ lines }, idempotencyKey) }), 'settlementPeriod'),
   reopenSettlement: async (periodId: string, reason: string) => unwrap<SettlementPeriod>(await request<unknown>(`/settlement-periods/${encodeURIComponent(periodId)}/reopen`, { method: 'POST', body: JSON.stringify({ reason }) }), 'settlementPeriod'),
   addAdjustment: async (periodId: string, payload: { executionId: string; amount: string; reason: string }) => unwrap<SettlementPeriod>(await request<unknown>(`/settlement-periods/${encodeURIComponent(periodId)}/adjustments`, { method: 'POST', body: JSON.stringify(payload) }), 'settlementPeriod'),
-  documents: async (signal?: AbortSignal) => listEnvelope<BusinessDocument>(await request<unknown>('/documents', { signal }), 'documents'),
+  documents: async (signal?: AbortSignal) => conditionalGet<BusinessDocument[]>('/documents', richerDocumentsCache, { signal, transform: (raw) => listEnvelope<BusinessDocument>(raw, 'documents') }),
   uploadDocument: async (payload: { fileName: string; mimeType: string; base64: string; linkedType: LinkedType; linkedId: string; documentKind?: DocumentKind; replacesDocumentId?: string; changeReason?: string }) => unwrap<BusinessDocument>(await request<unknown>('/documents', { method: 'POST', body: JSON.stringify(payload) }), 'document'),
   downloadDocument: (id: string) => richerTransport.requestBlob(
     `/documents/${encodeURIComponent(id)}/download`,
@@ -671,6 +724,12 @@ export const richerApi = {
     if (filters.tradeType) params.set('tradeType', filters.tradeType)
     if (filters.month) params.set('month', filters.month)
     const query = params.size ? `?${params}` : ''
+    if (!query) {
+      return conditionalGet<ReportingSummary>('/reporting/summary', richerReportingSummaryDefaultCache, {
+        signal,
+        transform: (raw) => unwrap<ReportingSummary>(raw, 'summary'),
+      })
+    }
     return unwrap<ReportingSummary>(await request<unknown>(`/reporting/summary${query}`, { signal }), 'summary')
   },
   rebuildReporting: async () => unwrap<ReportingSummary>(await request<unknown>('/reporting/rebuild', { method: 'POST' }), 'summary'),
@@ -681,7 +740,7 @@ export const richerApi = {
   apiSettings: async () => unwrap<ApiSettingsStatus>(await request<unknown>('/settings/api'), 'apiSettings'),
   updateQwenSettings: async (payload: ApiSettingsUpdate) => unwrap<ApiSettingsStatus>(await request<unknown>('/settings/api/qwen', { method: 'PATCH', body: JSON.stringify(payload) }), 'apiSettings'),
   testQwenSettings: async (payload: ApiSettingsUpdate) => unwrap<ApiSettingsConnection>(await request<unknown>('/settings/api/qwen/test', { method: 'POST', body: JSON.stringify(payload) }), 'connection'),
-  audit: async (signal?: AbortSignal) => listEnvelope<AuditEvent>(await request<unknown>('/audit', { signal }), 'auditEvents'),
+  audit: async (signal?: AbortSignal) => conditionalGet<AuditEvent[]>('/audit', richerAuditCache, { signal, transform: (raw) => listEnvelope<AuditEvent>(raw, 'auditEvents') }),
   refreshPassAuthSession: (signal: AbortSignal) => sharedRefreshPassAuthSession({
     signal,
     onExpired: notifySessionExpired,

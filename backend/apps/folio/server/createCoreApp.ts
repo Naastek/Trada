@@ -6,6 +6,7 @@ import { AUTO_NUMBER_KINDS, folioEntityName, folioStringArray, isFolioRecordActi
 import { attachActor, requireActor, requireEditor, type AuthOptions, type AuthenticatedRequest } from './auth.js'
 import { requiredCapabilities } from './capabilityPolicy.js'
 import { catalogGroupingFields, isActiveRecordKind, isRecordKind, normalizeFields, unifiedCatalogs } from './catalog.js'
+import { etagMatchesHeader, sendConditionalJson } from './conditionalJson.js'
 import { HttpError } from './httpError.js'
 import type { PostgresFolioRepository } from './postgresRepository.js'
 import { registerContractEditorRoutes } from './registerContractEditorRoutes.js'
@@ -212,7 +213,8 @@ export function createCoreFolioApp(repository: PostgresFolioRepository, options:
         const etag = buildBootstrapEtag(capState.effectivePermissionKeys, canView ? watermark : 'no-records')
         response.setHeader('ETag', etag)
         response.setHeader('Cache-Control', 'private, no-cache')
-        if (ifNoneMatch === etag) {
+        response.vary('Cookie')
+        if (etagMatchesHeader(ifNoneMatch, etag)) {
           response.status(304).end()
           return
         }
@@ -264,6 +266,7 @@ export function createCoreFolioApp(repository: PostgresFolioRepository, options:
       if (!isPreview) {
         response.setHeader('ETag', buildBootstrapEtag(capState.effectivePermissionKeys, canView ? resolvedWatermark : 'no-records'))
         response.setHeader('Cache-Control', 'private, no-cache')
+        response.vary('Cookie')
       }
 
       response.json({
@@ -312,9 +315,10 @@ export function createCoreFolioApp(repository: PostgresFolioRepository, options:
 
   app.get('/api/records/:kind/:id', async (request, response, next) => {
     try {
-      requireActor(request as AuthenticatedRequest)
+      const authReq = request as AuthenticatedRequest
+      requireActor(authReq)
       const record = await repository.getRecord(parseKind(String(request.params.kind)), String(request.params.id))
-      response.json({ record })
+      sendConditionalJson(request, response, { record }, { readonlyPreview: Boolean(authReq.readonlyPreview) })
     } catch (error) {
       next(error)
     }
@@ -322,9 +326,10 @@ export function createCoreFolioApp(repository: PostgresFolioRepository, options:
 
   app.get('/api/contracts/:id/fulfillment', async (request, response, next) => {
     try {
-      requireActor(request as AuthenticatedRequest)
+      const authReq = request as AuthenticatedRequest
+      requireActor(authReq)
       const fulfillment = await repository.getContractFulfillment(String(request.params.id))
-      response.set('Cache-Control', 'no-store').json({ fulfillment })
+      sendConditionalJson(request, response, { fulfillment }, { readonlyPreview: Boolean(authReq.readonlyPreview) })
     } catch (error) {
       next(error)
     }
@@ -389,14 +394,15 @@ export function createCoreFolioApp(repository: PostgresFolioRepository, options:
 
   app.get('/api/records/:kind/:id/history', async (request, response, next) => {
     try {
-      requireActor(request as AuthenticatedRequest)
+      const authReq = request as AuthenticatedRequest
+      requireActor(authReq)
       const recordKind = parseKind(String(request.params.kind))
       const id = String(request.params.id)
       const [revisions, changes] = await Promise.all([
         repository.listRecordRevisions(recordKind, id),
         repository.listRecordChanges(recordKind, id),
       ])
-      response.json({ revisions, changes })
+      sendConditionalJson(request, response, { revisions, changes }, { readonlyPreview: Boolean(authReq.readonlyPreview) })
     } catch (error) {
       next(error)
     }
@@ -404,14 +410,15 @@ export function createCoreFolioApp(repository: PostgresFolioRepository, options:
 
   app.get('/api/history', async (request, response, next) => {
     try {
-      requireActor(request as AuthenticatedRequest)
+      const authReq = request as AuthenticatedRequest
+      requireActor(authReq)
       const q = request.query
       const page = await repository.listHistory({
         kind: typeof q.kind === 'string' ? parseKind(q.kind) : undefined,
         recordId: typeof q.recordId === 'string' ? q.recordId : undefined,
         limit: typeof q.limit === 'string' ? Number(q.limit) : undefined,
       })
-      response.json(page)
+      sendConditionalJson(request, response, page, { readonlyPreview: Boolean(authReq.readonlyPreview) })
     } catch (error) {
       next(error)
     }
@@ -460,9 +467,10 @@ export function createCoreFolioApp(repository: PostgresFolioRepository, options:
 
   app.get('/api/contacts', async (request, response, next) => {
     try {
-      requireActor(request as AuthenticatedRequest)
+      const authReq = request as AuthenticatedRequest
+      requireActor(authReq)
       const entityId = typeof request.query.entityId === 'string' ? request.query.entityId : undefined
-      response.json({ contacts: await repository.listContacts(entityId) })
+      sendConditionalJson(request, response, { contacts: await repository.listContacts(entityId) }, { readonlyPreview: Boolean(authReq.readonlyPreview) })
     } catch (error) {
       next(error)
     }
@@ -515,11 +523,11 @@ export function createCoreFolioApp(repository: PostgresFolioRepository, options:
     }
   })
 
-  app.get('/api/tasks', (_request, response) => {
-    response.json({ tasks: [], counts: { pending: 0, unread: 0 } })
+  app.get('/api/tasks', (request, response) => {
+    sendConditionalJson(request, response, { tasks: [], counts: { pending: 0, unread: 0 } }, { readonlyPreview: Boolean((request as AuthenticatedRequest).readonlyPreview) })
   })
-  app.get('/api/tasks/counts', (_request, response) => {
-    response.json({ counts: { pending: 0, unread: 0 } })
+  app.get('/api/tasks/counts', (request, response) => {
+    sendConditionalJson(request, response, { counts: { pending: 0, unread: 0 } }, { readonlyPreview: Boolean((request as AuthenticatedRequest).readonlyPreview) })
   })
   app.get('/api/sync', (_request, response) => {
     response.json({ configured: false, running: false, conflicts: [], counts: {} })
