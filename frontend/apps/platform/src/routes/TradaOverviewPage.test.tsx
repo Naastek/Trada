@@ -93,12 +93,12 @@ describe('TradaOverviewPage integration in PassAuth', () => {
     expect(screen.getByRole('region', { name: '发运费用与利润核销 跨软件流程' })).toBeInTheDocument()
 
     // Navigate to account center and verify title & browser back history.
-    await user.click(screen.getByRole('button', { name: '账号中心' }))
+    await user.click(screen.getByRole('button', { name: '账号' }))
     expect(await screen.findByRole('heading', { name: '我的账号' })).toBeInTheDocument()
     expect(window.location.pathname).toBe('/trada/passauth/')
     expect(window.location.search).toContain('view=account')
     expect(window.location.search).not.toContain('flow=')
-    expect(document.title).toBe('PassAuth｜账号中心')
+    expect(document.title).toBe('PassAuth｜账号')
 
     // Browser back returns to /trada/ overview with Trada title.
     window.history.back()

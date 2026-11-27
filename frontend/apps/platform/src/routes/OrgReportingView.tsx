@@ -142,7 +142,7 @@ export function OrgReportingView({ onOpenMemberDrawer }: OrgReportingViewProps) 
               <div className="pa-org-header__left">
                 <strong>汇报关系画板</strong>
                 <HelpTip
-                  content="组织汇报树自动驱动 Richer 管理会计业务员的下属数据可见范围（递归包含全部下属）；Seal 用印归档保持独立权限边界，不受汇报树影响。"
+                  content="组织汇报树自动驱动 Richer 管理会计业务员的下属数据可见范围（递归包含全部下属）；Seal 用印保持独立权限边界，不受汇报树影响。"
                   label="跨软件可见范围规则"
                   triggerText="跨软件可见范围规则"
                 />

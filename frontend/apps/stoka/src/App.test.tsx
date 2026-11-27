@@ -484,7 +484,7 @@ describe('App account management', () => {
     expect(within(menu).getByText('FormDesk')).toBeInTheDocument()
     expect(within(menu).getByText('制单')).toBeInTheDocument()
     expect(within(menu).getByText('PassAuth')).toBeInTheDocument()
-    expect(within(menu).getByText('账号中心')).toBeInTheDocument()
+    expect(within(menu).getByText('账号')).toBeInTheDocument()
     expect(switcherScope.queryByText('当前')).not.toBeInTheDocument()
     expect(switcherScope.queryByText('进入')).not.toBeInTheDocument()
     expect(switcherScope.queryByText('管理')).not.toBeInTheDocument()
@@ -674,7 +674,7 @@ describe('App account management', () => {
     const switcher = screen.getByRole('navigation', { name: '所有应用' })
     expect(within(switcher).getByRole('link', { name: 'Stoka 计划' })).toHaveAttribute('href', '/trada/stoka/')
     expect(within(switcher).getByRole('link', { name: 'FormDesk 制单' })).toHaveAttribute('href', '/trada/formdesk/')
-    expect(within(switcher).getByRole('link', { name: 'PassAuth 账号中心' })).toHaveAttribute('href', '/trada/passauth/')
+    expect(within(switcher).getByRole('link', { name: 'PassAuth 账号' })).toHaveAttribute('href', '/trada/passauth/')
   })
 
   it('ignores a retired dashboard view and opens the full matrix', async () => {

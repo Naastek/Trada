@@ -612,7 +612,7 @@ export default function App() {
   }
 
   if (!bootstrap) {
-    return <AccessDeniedPage message={error || '请联系系统管理员在账号中心开通 Seal（用印归档）访问权限。'} />
+    return <AccessDeniedPage message={error || '请联系系统管理员在 PassAuth（账号）开通 Seal（用印）访问权限。'} />
   }
 
   if (activeView === 'feishu' && !integrationEmbed) return <FullscreenState loading><LoadingState message="正在打开飞书集成…" /></FullscreenState>

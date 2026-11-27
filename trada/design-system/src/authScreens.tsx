@@ -64,7 +64,7 @@ export function PassAuthRedirectScreen({
           <p className="eyebrow">{resolvedEyebrow}</p>
           <h1 id="passauth-login-title">PassAuth 登录</h1>
         </div>
-        <p className="summary-copy">正在打开 PassAuth 账号中心。</p>
+        <p className="summary-copy">正在打开 PassAuth 账号。</p>
         <ButtonLink href={loginUrl} variant="primary">
           使用 PassAuth 登录
         </ButtonLink>

@@ -79,7 +79,7 @@ export function ExpensesSetupModal({
     if (!bindableConnections.length) {
       return isPlatformAdmin
         ? <Button icon={<ExternalLink size={15} />} onClick={onOpenFeishuSettings}>配置飞书集成</Button>
-        : <p className="expenses-setup-step__blocked">飞书连接尚未配置，请联系系统管理员在「账号中心 → 飞书集成」检查飞书连接配置。</p>
+        : <p className="expenses-setup-step__blocked">飞书连接尚未配置，请联系系统管理员在「账号 → 飞书集成」检查飞书连接配置。</p>
     }
     return <><p>请点击左下角个人头像菜单 →「飞书账号」完成绑定，或直接点击下方按钮立即绑定。</p><Button icon={<Link2 size={15} />} variant="primary" onClick={onOpenFeishuSettings}>绑定飞书账号</Button></>
   }

@@ -463,8 +463,7 @@ export function AppSwitchMenu({
             onPointerDown={() => { if (!overviewCurrent) void prefetchAppEntry(overviewHref, onPrefetchApp) }}
             onClick={(event) => handleLinkNavigation(event, overviewHref, overviewCurrent)}
           >
-            <span className="sidebar-app-switch__option-name">进入所有应用</span>
-            <span className="sidebar-app-switch__action">业务流程</span>
+            <span className="sidebar-app-switch__option-name">应用选择</span>
           </a>
         </div>
         {groups.map((group) => (
@@ -601,8 +600,8 @@ export function MobileAppSwitch({
       onPointerDown={() => { if (!overviewCurrent) void prefetchAppEntry(overviewHref, onPrefetchApp) }}
       onClick={(event) => handleNavigationClick(event, '__overview__', overviewHref, overviewCurrent)}
     >
-      <strong>进入所有应用</strong>
-      <span>{overviewPending ? <><LoaderCircle aria-hidden="true" className="trada-button__spinner" size={12} /> 正在打开…</> : '业务流程'}</span>
+      <strong>应用选择</strong>
+      {overviewPending ? <span><LoaderCircle aria-hidden="true" className="trada-button__spinner" size={12} /> 正在打开…</span> : null}
     </a>
     {groupAppSwitchOptions(options).map((group) => (
       <section aria-label={group.label} className="mobile-app-switch__group" key={group.key}>

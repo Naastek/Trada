@@ -217,7 +217,7 @@ export default function App() {
   if (sessionExpired || sessionEnded) return <FullscreenState><SessionExpiredDialog open loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.buttercheck}`} /></FullscreenState>
   if (loading && !shellSnapshot) return <FullscreenState loading><LoadingState message="正在加载 Buttercheck…" /></FullscreenState>
   if (authStatus === 401) return <PassAuthRedirectScreen eyebrow={APP_BRAND.subtitle} module="buttercheck" />
-  if (authStatus === 403) return <AccessDeniedScreen eyebrow={APP_BRAND.subtitle} heading="尚未开通 Buttercheck 访问权限" message="请联系系统管理员在账号中心开通 Buttercheck（为了黄油！）访问权限。" />
+  if (authStatus === 403) return <AccessDeniedScreen eyebrow={APP_BRAND.subtitle} heading="尚未开通 Buttercheck 访问权限" message="请联系系统管理员在 PassAuth（账号）开通 Buttercheck（为了黄油！）访问权限。" />
   if (!loading && !actor) return <FullscreenState><ErrorState message={error || `${APP_BRAND.subtitle}加载失败`} action={<Button onClick={() => window.location.reload()}>重试</Button>} /></FullscreenState>
   const hasMaterials = Boolean(task?.materials.length)
   const shellDisplayName = actor || shellSnapshot?.displayName || ''

@@ -1009,7 +1009,7 @@ export default function App() {
     return fieldText(labels)
   }
   async function logout() { setLoggingOut(true); setLogoutError(''); try { await folioApi.logout(); clearShellSessionSnapshot(); clearAllSwrCaches(); notifySessionRevoked(); window.location.assign(`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.folio}`) } catch { setLogoutError('退出失败，请重试。') } finally { setLoggingOut(false) } }
-  if (!boot && !error && !authStatus && (!shellSnapshot || embedded || embedCreateMode)) return <FullscreenState loading><LoadingState message="资料中心正在加载" /></FullscreenState>
+  if (!boot && !error && !authStatus && (!shellSnapshot || embedded || embedCreateMode)) return <FullscreenState loading><LoadingState message="资料正在加载" /></FullscreenState>
   if (!boot && !error && !authStatus && shellSnapshot) {
     return (
       <AccountThemeProvider toastEventName="folio:toast" authUserId={shellSnapshot.authUserId}>
@@ -1031,14 +1031,14 @@ export default function App() {
             onToggleCollapsed={() => setCollapsed((value) => !value)}
             version={getAppReleaseVersion('folio')}
           >
-            <LoadingState variant="page" message="资料中心正在加载" />
+            <LoadingState variant="page" message="资料正在加载" />
           </AppShell>
         </FeishuSettingsProvider>
       </AccountThemeProvider>
     )
   }
   if (authStatus === 401) return <PassAuthRedirectScreen eyebrow={appBrandFor('folio').subtitle} module="folio" />
-  if (authStatus === 403) return <AccessDeniedScreen eyebrow={appBrandFor('folio').subtitle} heading="尚未开通 Folio 访问权限" message="请联系系统管理员在账号中心开通 Folio（资料中心）访问权限。" />
+  if (authStatus === 403) return <AccessDeniedScreen eyebrow={appBrandFor('folio').subtitle} heading="尚未开通 Folio 访问权限" message="请联系系统管理员在 PassAuth（账号）开通 Folio（资料）访问权限。" />
   if (!boot) return <FullscreenState><ErrorState message={error} action={<Button onClick={() => void load()}>重试</Button>} /></FullscreenState>
   const navigation = (mobile: boolean) => <nav aria-label="资料类别" className="folio-nav">{displayCatalogs.map((item) => {
     const Icon = CATALOG_ICONS[item.key as keyof typeof CATALOG_ICONS] ?? Files
@@ -1305,8 +1305,8 @@ export default function App() {
       {!readonlyPreview && readModelMode && boot.actor.isPlatformAdmin && projection?.lastRun?.status === 'failed' ? <Button disabled={retryingProjection || refreshingMasterData || boot.sync.running || saving || uploading} onClick={() => void retryProjection()} loading={retryingProjection}>重试应用同步</Button> : null}
   </div> : null
   const workspace = view === 'locations'
-    ? <WorkspaceTabsPage title="资料中心" label="地点集团" beforeTabs={syncReadout} options={warehouseTabs} value={activeWarehouseGroup} onChange={group => void chooseWarehouseGroup(group)}>{secondaryActions}{workspaceContent}</WorkspaceTabsPage>
-    : <Page className={embedded ? 'folio-embedded__page' : undefined} title="资料中心">{syncReadout}{secondaryActions}{workspaceContent}</Page>
+    ? <WorkspaceTabsPage title="资料" label="地点集团" beforeTabs={syncReadout} options={warehouseTabs} value={activeWarehouseGroup} onChange={group => void chooseWarehouseGroup(group)}>{secondaryActions}{workspaceContent}</WorkspaceTabsPage>
+    : <Page className={embedded ? 'folio-embedded__page' : undefined} title="资料">{syncReadout}{secondaryActions}{workspaceContent}</Page>
   const openActivityRecord = (id: string) => {
     const record = boot.records.find(item => item.id === id)
     const resolved = record ?? (view === 'history' ? boot.records.find(item => item.legacySkuRecordIds?.includes(id)) : undefined)
@@ -1342,7 +1342,7 @@ export default function App() {
           <Stack>
             <ErrorState
               title="暂无资料新增权限"
-              message={readModelMode ? '当前资料中心为只读模式，无法新增资料。' : '当前账号在 Folio 资料中心没有新增权限，请联系管理员开通。'}
+              message={readModelMode ? '当前 Folio 为只读模式，无法新增资料。' : '当前账号在 Folio 资料没有新增权限，请联系管理员开通。'}
               action={<Button onClick={() => embedCreateHandoff.current?.notifyClosed()}>关闭</Button>}
             />
           </Stack>

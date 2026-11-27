@@ -113,7 +113,7 @@ export function FolioRecordEditorModal({
       setDirty(false)
       setDetailTab(recordId ? initialTab : 'details')
     } catch (cause) {
-      setError(cause instanceof ApiError && cause.status === 403 ? '当前账号暂无 Folio 资料中心访问权限。' : 'Folio 资料加载失败，请重试。')
+      setError(cause instanceof ApiError && cause.status === 403 ? '当前账号暂无 Folio 资料访问权限。' : 'Folio 资料加载失败，请重试。')
     } finally {
       setLoading(false)
     }

@@ -32,7 +32,7 @@ export declare const TRADA_APP_MANIFEST: readonly [{
     readonly key: "passauth";
     readonly technicalKey: "passauth";
     readonly label: "PassAuth";
-    readonly chineseName: "账号中心";
+    readonly chineseName: "账号";
     readonly kind: "platform-host";
     readonly lifecycle: "active";
     readonly runtimeEnabled: true;
@@ -98,7 +98,7 @@ export declare const TRADA_APP_MANIFEST: readonly [{
     readonly key: "seal";
     readonly technicalKey: "seal";
     readonly label: "Seal";
-    readonly chineseName: "用印归档";
+    readonly chineseName: "用印";
     readonly kind: "business-app";
     readonly lifecycle: "active";
     readonly runtimeEnabled: true;
@@ -120,7 +120,7 @@ export declare const TRADA_APP_MANIFEST: readonly [{
     readonly key: "expenses";
     readonly technicalKey: "expenses";
     readonly label: "Expenses";
-    readonly chineseName: "费用报销";
+    readonly chineseName: "报销";
     readonly kind: "business-app";
     readonly lifecycle: "active";
     readonly runtimeEnabled: true;
@@ -186,7 +186,7 @@ export declare const TRADA_APP_MANIFEST: readonly [{
     readonly key: "folio";
     readonly technicalKey: "folio";
     readonly label: "Folio";
-    readonly chineseName: "资料中心";
+    readonly chineseName: "资料";
     readonly kind: "business-app";
     readonly lifecycle: "active";
     readonly runtimeEnabled: true;
@@ -230,7 +230,7 @@ export declare const TRADA_APP_MANIFEST: readonly [{
     readonly key: "label";
     readonly technicalKey: "label";
     readonly label: "Label";
-    readonly chineseName: "样品标签";
+    readonly chineseName: "标签";
     readonly kind: "business-app";
     readonly lifecycle: "active";
     readonly runtimeEnabled: true;

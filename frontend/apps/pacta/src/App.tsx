@@ -496,7 +496,7 @@ export default function App() {
       <AccessDeniedScreen
         eyebrow={APP_BRAND.subtitle}
         heading="尚未开通 Pacta 访问权限"
-        message="请联系系统管理员在账号中心开通 Pacta（合同履约）访问权限。"
+        message="请联系系统管理员在 PassAuth（账号）开通 Pacta（合同履约）访问权限。"
       />
     )
   }

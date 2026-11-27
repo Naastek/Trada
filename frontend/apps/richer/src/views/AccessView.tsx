@@ -153,7 +153,7 @@ export function AccessView({ boot }: { boot: Bootstrap }) {
           </strong>
         </div>
         <Button onClick={() => window.location.assign("/trada/passauth/")}>
-          前往账号中心
+          前往账号
         </Button>
       </Panel>
       <Panel title="审计记录">

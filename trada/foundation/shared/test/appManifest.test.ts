@@ -57,7 +57,7 @@ describe('Trada app manifest', () => {
           key: 'passauth',
           technicalKey: 'passauth',
           label: 'PassAuth',
-          chineseName: '账号中心',
+          chineseName: '账号',
           kind: 'platform-host',
           lifecycle: 'active',
           runtimeEnabled: true,

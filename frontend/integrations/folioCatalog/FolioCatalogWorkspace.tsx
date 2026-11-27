@@ -370,7 +370,7 @@ export function FolioCatalogWorkspace({
       if (cause instanceof ApiError && (cause.status === 401 || cause.status === 403)) {
         clearFolioCatalogWorkspaceCache()
         setBoot(null)
-        setAccessError(cause.status === 403 ? '当前账号暂无 Folio 资料中心访问权限，请联系管理员开通。' : '登录状态已失效，请重新登录。')
+        setAccessError(cause.status === 403 ? '当前账号暂无 Folio 资料访问权限，请联系管理员开通。' : '登录状态已失效，请重新登录。')
       } else if (!background) {
         setError('Folio 共同资料加载失败，请重试。')
       }

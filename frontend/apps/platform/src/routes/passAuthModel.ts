@@ -50,7 +50,7 @@ export const BUSINESS_APPS: readonly BusinessAppDescriptor[] = [
   {
     key: 'seal',
     label: getTradaApp('seal').label,
-    cn: '用印归档',
+    cn: '用印',
     paradigm: 'role_scope',
     category: '流程办理',
     dataBoundaryHint: '独立权限边界，不受组织汇报树影响；勾选「查看全局用印记录」可查看全员记录。',
@@ -58,7 +58,7 @@ export const BUSINESS_APPS: readonly BusinessAppDescriptor[] = [
   {
     key: 'folio',
     label: getTradaApp('folio').label,
-    cn: '资料中心',
+    cn: '资料',
     paradigm: 'capability',
     category: '基础服务',
     dataBoundaryHint: '共享全站主体与联系人主档；普通用户可按细分权限编辑资料，运维类操作仅系统管理员可用。',
@@ -66,7 +66,7 @@ export const BUSINESS_APPS: readonly BusinessAppDescriptor[] = [
   {
     key: 'expenses',
     label: getTradaApp('expenses').label,
-    cn: '费用报销',
+    cn: '报销',
     paradigm: 'capability',
     category: '流程办理',
     dataBoundaryHint: '报销批次严格按本人隔离，系统管理员亦不可查看他人私人报销草稿；规则配置仅系统管理员可改。',
@@ -90,7 +90,7 @@ export const BUSINESS_APPS: readonly BusinessAppDescriptor[] = [
   {
     key: 'label',
     label: getTradaApp('label').label,
-    cn: '样品标签',
+    cn: '标签',
     paradigm: 'capability',
     category: '效率工具',
     dataBoundaryHint: '只读引用 Folio 在用主体资料，标签模板严格按本人隔离。',

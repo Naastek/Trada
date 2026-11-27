@@ -24,7 +24,7 @@ export function syncBrowserIdentity(mode: BrowserIdentityMode) {
     ? 'Trada｜所有应用'
     : mode === 'login'
       ? 'Trada｜登录'
-      : 'PassAuth｜账号中心'
+      : 'PassAuth｜账号'
 
   const icon = document.querySelector('link[rel~="icon"]')
   if (icon) {

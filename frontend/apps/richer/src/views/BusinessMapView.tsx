@@ -551,7 +551,7 @@ export function BusinessMapView({ boot, contractViewMode, onContractViewModeChan
           })}{unassigned.length ? <section className="richer-map-node"><strong>未归业务组</strong><div className="richer-map-node__children">{unassigned.map(renderDeal)}</div></section> : null}</div> : null}
         </section>;
       })}
-      {!groupRows.length ? <EmptyState title="暂无业务地图" message="在资料中心新增往来集团后，在集团下建立业务组。" /> : null}
+      {!groupRows.length ? <EmptyState title="暂无业务地图" message="在 Folio 资料新增往来集团后，在集团下建立业务组。" /> : null}
     </div>
   </ScrollArea>;
   if (isNarrow) {

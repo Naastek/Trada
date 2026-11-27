@@ -181,7 +181,7 @@ test('mobile header exposes an independent app switcher with explicit navigation
     const navigated = []
     let menuOpen = false
     const options = [
-      { key: 'folio', href: '/trada/folio/', label: 'Folio', description: '资料中心', current: true },
+      { key: 'folio', href: '/trada/folio/', label: 'Folio', description: '资料', current: true },
       { key: 'formdesk', href: '/trada/formdesk/', label: 'FormDesk', description: '制单', current: false },
     ]
     const renderShell = () => render(h(AppShell, {
@@ -461,7 +461,7 @@ test('AppShell shows bottom-right release update card, snoozes to expanded/colla
       sourceCommit: 'b'.repeat(40),
     }
     const options = [
-      { key: 'folio', href: '/trada/folio/', label: 'Folio', description: '资料中心', current: true },
+      { key: 'folio', href: '/trada/folio/', label: 'Folio', description: '资料', current: true },
     ]
     const makeProps = (collapsed = false) => ({
       ...shellProps(collapsed),
@@ -603,7 +603,7 @@ test('AppSwitchMenu and MobileAppSwitch preheat target app entry documents on ho
   const root = createRoot(document.getElementById('root'))
   try {
     const options = [
-      { key: 'folio', href: '/trada/folio/', label: 'Folio', description: '资料中心', current: true },
+      { key: 'folio', href: '/trada/folio/', label: 'Folio', description: '资料', current: true },
       { key: 'formdesk', href: '/trada/formdesk/', label: 'FormDesk', description: '制单', current: false },
       { key: 'richer', href: '/trada/richer/', label: 'Richer', description: '管理会计', current: false },
     ]
@@ -671,7 +671,7 @@ test('AppSwitchMenu notifies onPrefetchApp and dispatches trada:prefetch-app-ent
       events.push(event.detail)
     })
     const options = [
-      { key: 'folio', href: '/trada/folio/', label: 'Folio', description: '资料中心', current: true },
+      { key: 'folio', href: '/trada/folio/', label: 'Folio', description: '资料', current: true },
       { key: 'pacta', href: '/trada/pacta/', label: 'Pacta', description: '合同', current: false },
       { key: 'seal', href: '/trada/seal/', label: 'Seal', description: '用印', current: false },
     ]

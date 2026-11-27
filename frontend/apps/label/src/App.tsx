@@ -215,13 +215,13 @@ export default function App() {
   function move(index: number, direction: number) { const fields = [...current.fields]; [fields[index], fields[index + direction]] = [fields[index + direction], fields[index]]; changeCurrent({ ...current, fields }) }
   function selectSource(field: LabelField, sourceId: string) { const record = (field.kind === 'contact' ? catalog.contacts : catalog.entities).find(r => r.id === sourceId); updateField(field.id, { sourceId: record?.id, sourceVersion: record?.version, value: record ? 'phone' in record ? `${record.name} ${record.phone}`.trim() : record.name : '' }) }
   if (loading && !shellSnapshot) return <FullscreenState loading><LoadingState message="正在加载 Label…" /></FullscreenState>
-  if (authStatus === 403) return <AccessDeniedScreen eyebrow={APP_BRAND.subtitle} heading="尚未开通 Label 访问权限" message="请联系系统管理员在账号中心开通 Label（样品标签）访问权限。" />
+  if (authStatus === 403) return <AccessDeniedScreen eyebrow={APP_BRAND.subtitle} heading="尚未开通 Label 访问权限" message="请联系系统管理员在 PassAuth（账号）开通 Label（标签）访问权限。" />
   if (authStatus === 401) return <PassAuthRedirectScreen eyebrow={APP_BRAND.subtitle} module="label" />
   if (!loading && !actor) return <FullscreenState><ErrorState message={error || 'Label 加载失败'} action={<Button onClick={() => window.location.reload()}>刷新页面</Button>} /></FullscreenState>
   const shellDisplayName = actor || shellSnapshot?.displayName || ''
   const shellAdmin = actor ? isPlatformAdmin : shellSnapshot?.isPlatformAdmin === true
   const shellAuthUserId = authUserId ?? shellSnapshot?.authUserId ?? null
-  const navItem = (mobile = false) => <button type="button" className={mobile ? 'mobile-menu__item mobile-menu__item--active' : 'nav-item nav-item--active'} aria-label="样品标签" title="样品标签" aria-current="page" onClick={() => setMenuOpen(false)}><Tag size={16} /><span>样品标签</span></button>
+  const navItem = (mobile = false) => <button type="button" className={mobile ? 'mobile-menu__item mobile-menu__item--active' : 'nav-item nav-item--active'} aria-label="标签" title="标签" aria-current="page" onClick={() => setMenuOpen(false)}><Tag size={16} /><span>标签</span></button>
   return <AccountThemeProvider toastEventName="label:toast" authUserId={shellAuthUserId}><FeishuSettingsProvider key={shellDisplayName} disabled={loading || sessionExpired}><AppShell brand={APP_BRAND} collapsed={collapsed} onToggleCollapsed={() => setCollapsed(!collapsed)} appSwitchOptions={switches} version={getAppReleaseVersion('label')} nav={<nav aria-label="Label 主导航" className="nav-list">{navItem()}</nav>} footer={<SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={{ displayName: shellDisplayName, role: shellAdmin ? '系统管理员' : '普通用户' }}>
 <SidebarUserMenuAction label="退出登录" icon={<LogOut size={15} />} onClick={() => void logout()} disabled={loggingOut} />
 </SidebarUserMenu>} mobile={{ productActions: <FeishuSettingsMobileAction />, menuOpen, onToggleMenu: () => setMenuOpen(!menuOpen), menu: <>{navItem(true)}

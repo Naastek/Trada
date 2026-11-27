@@ -153,7 +153,7 @@ export default function App() {
   }
   if (loading && !shellSnapshot) return <FullscreenState loading><LoadingState message="正在加载 Calculator…" /></FullscreenState>
   if (authStatus === 401) return <PassAuthRedirectScreen eyebrow={APP_BRAND.subtitle} module="calculator" />
-  if (authStatus === 403) return <AccessDeniedScreen eyebrow={APP_BRAND.subtitle} heading="尚未开通 Calculator 访问权限" message="请联系系统管理员在账号中心开通 Calculator（盈利测算）访问权限。" />
+  if (authStatus === 403) return <AccessDeniedScreen eyebrow={APP_BRAND.subtitle} heading="尚未开通 Calculator 访问权限" message="请联系系统管理员在 PassAuth（账号）开通 Calculator（盈利测算）访问权限。" />
   if (!loading && !actorName) return <FullscreenState><ErrorState message={error || 'Calculator 加载失败'} action={<Button onClick={() => window.location.reload()}>重试</Button>} /></FullscreenState>
   const shellDisplayName = actorName || shellSnapshot?.displayName || ''
   const shellAdmin = actorName ? admin : shellSnapshot?.isPlatformAdmin === true

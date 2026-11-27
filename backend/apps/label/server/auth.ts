@@ -24,7 +24,7 @@ export async function attachActor(request: AuthenticatedRequest, options: AuthOp
   const access = await authenticatePassAuthModuleRequest({
     cookieHeader: request.headers.cookie, requestMethod: request.method, requestPreviewId: request.get('x-trada-preview-id') ?? (typeof request.query.readonlyPreview === 'string' ? request.query.readonlyPreview : undefined), authorizePreviewRead: () => readonlyPreviewRead(request.path),
     moduleKey: 'label',
-    appLabel: '样品标签',
+    appLabel: '标签',
     platformAuthMode: options.platformAuthMode,
     platformAuthVerifyUrl: options.platformAuthVerifyUrl,
     platformSessionCookieName: options.platformSessionCookieName,

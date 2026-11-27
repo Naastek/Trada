@@ -552,7 +552,7 @@ export function TradaOverviewPage({
               variant="secondary"
               onClick={onOpenAccountCenter}
             >
-              账号中心
+              账号
             </Button>
             <Button
               disabled={loggingOut}

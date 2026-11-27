@@ -1203,7 +1203,7 @@ export function FolioSigningAssetsWorkspace({
 
           {draftKind === 'stamp' && draftStampType !== 'shipping' ? (
             <p className="muted" style={{ margin: 0, fontSize: 12 }}>
-              非发货专用章仅在 Seal 用印归档调用，不会出现在 FormDesk 制单台。
+              非发货专用章仅在 Seal 用印调用，不会出现在 FormDesk 制单台。
             </p>
           ) : (
             <div className="folio-signing-sides">
