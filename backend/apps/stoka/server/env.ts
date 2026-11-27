@@ -89,7 +89,7 @@ const envSchema = z.object({
   TRUST_PROXY: envBoolean(false),
   INITIAL_ADMIN_PASSWORD: z.string().optional(),
   BACKUP_DIR: z.string().default('./backups'),
-  BACKUP_RETENTION_DAYS: z.coerce.number().int().positive().default(30),
+  BACKUP_RETENTION_DAYS: z.coerce.number().int().positive().default(7),
   BACKUP_CRON: z.string().default('0 2 * * *'),
   FRONTEND_DIST_PATH: z.string().optional(),
   STOKA_FEISHU_APP_ID: z.string().optional(),

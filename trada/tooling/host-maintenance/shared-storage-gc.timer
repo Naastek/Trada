@@ -1,0 +1,12 @@
+[Unit]
+Description=Daily bounded storage garbage collection
+
+[Timer]
+OnCalendar=*-*-* 04:30:00 Asia/Shanghai
+RandomizedDelaySec=10m
+Persistent=true
+AccuracySec=1m
+Unit=shared-storage-gc.service
+
+[Install]
+WantedBy=timers.target

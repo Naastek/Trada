@@ -14,6 +14,9 @@ from zoneinfo import ZoneInfo
 GIB = 1024 ** 3
 ROOTS = {name: Path('/var/backups') / name / 'daily' for name in ('cogentia', 'trada', 'hwsc')}
 FLOOR = 6 * GIB
+DISK_WARN_FREE_RATIO = 0.20
+DISK_WARN_FREE_BYTES = 20 * GIB
+INODE_WARN_FREE_RATIO = 0.15
 STATE = Path('/var/lib/shared-maintenance')
 BACKUP_TIMEZONE = ZoneInfo('Asia/Shanghai')
 
@@ -179,14 +182,37 @@ def inspect(now):
                 issues.append(name + ':legacy-review-required')
         except (OSError, ValueError) as exc:
             issues.append(name + ':inspection-failed:' + type(exc).__name__)
-    disk = capacity(shutil.disk_usage('/var/backups').free, latest_bytes)
+    usage = shutil.disk_usage('/var/backups')
+    disk = capacity(usage.free, latest_bytes)
     if not disk['safe_to_start']:
         issues.append('disk:insufficient-backup-headroom')
-    usage = shutil.disk_usage('/var/backups')
-    if usage.free / usage.total < .20:
+    free_ratio = (usage.free / usage.total) if usage.total else 0.0
+    if free_ratio < DISK_WARN_FREE_RATIO:
         issues.append('disk:less-than-20-percent-free')
+    if usage.free < DISK_WARN_FREE_BYTES:
+        issues.append('disk:less-than-20gib-free')
+    vfs = os.statvfs('/var/backups')
+    inode_total = int(vfs.f_files)
+    inode_free = int(vfs.f_favail)
+    inode_free_ratio = (inode_free / inode_total) if inode_total > 0 else 1.0
+    if inode_total > 0 and inode_free_ratio < INODE_WARN_FREE_RATIO:
+        issues.append('disk:low-inodes')
+    disk_telemetry = {
+        'total_bytes': usage.total,
+        'used_bytes': getattr(usage, 'used', max(0, usage.total - usage.free)),
+        'available_bytes': usage.free,
+        'free_percent': round(free_ratio * 100, 2),
+        'used_percent': round((1.0 - free_ratio) * 100, 2),
+        'warn_free_percent': round(DISK_WARN_FREE_RATIO * 100, 2),
+        'warn_free_bytes': DISK_WARN_FREE_BYTES,
+        'inode_total': inode_total,
+        'inode_free': inode_free,
+        'inode_free_percent': round(inode_free_ratio * 100, 2),
+        'warn_inode_free_percent': round(INODE_WARN_FREE_RATIO * 100, 2),
+    }
     units = {}
     for unit in (*(f'shared-project-daily-backup@{name}.service' for name in ROOTS),
+                 'shared-builder-cache-gc.service',
                  'shared-storage-gc.service'):
         result = subprocess.run(['systemctl', 'show', unit, '-p', 'Result', '-p', 'ActiveState',
                                  '-p', 'LoadState', '-p', 'ExecMainExitTimestamp'],
@@ -216,7 +242,7 @@ def inspect(now):
             if now.timestamp() - stage.stat().st_mtime > 2 * 3600:
                 issues.append(name + ':abandoned-stage-review-required')
     return {'checked_at': now.isoformat(), 'status': 'attention' if issues else 'ok',
-            'issues': issues, 'capacity': disk, 'daily': daily, 'units': units, 'logging': logging,
+            'issues': issues, 'capacity': disk, 'disk': disk_telemetry, 'daily': daily, 'units': units, 'logging': logging,
             'notification_delivery': 'local-only; no external destination configured',
             'integrity_scope': 'repository snapshot bindings and legacy metadata; full restore verification in daily writer, full repository reads before expiration'}
 

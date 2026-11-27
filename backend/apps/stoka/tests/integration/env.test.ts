@@ -162,6 +162,14 @@ describe('env', () => {
     await expect(import('../../server/env')).rejects.toThrow()
   })
 
+  it('defaults BACKUP_RETENTION_DAYS to 7 days', async () => {
+    delete process.env.BACKUP_RETENTION_DAYS
+    vi.resetModules()
+
+    const { env } = await import('../../server/env')
+    expect(env.BACKUP_RETENTION_DAYS).toBe(7)
+  })
+
   it('treats an unset NODE_ENV as production-like', async () => {
     vi.resetModules()
     delete process.env.NODE_ENV

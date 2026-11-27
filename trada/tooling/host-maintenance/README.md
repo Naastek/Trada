@@ -2,8 +2,9 @@
 
 这里保存 2026-11-07 已安装的可审查脚本，不含服务器凭据；不由 Trada 应用发布自动安装。三个项目仍各自发布。修改这些主机工具须取得相应服务器维护授权。
 
-- `shared-builder-cache-gc`：每日 05:30（上海时区，随机延迟最多十分钟）独立检查默认 BuildKit 缓存，超过现有策略的 4 GB 目标才清理，沿用 2 GB reserved 和旧 fallback。只调用缓存 prune，不操作镜像、卷、应用服务或 hwsc 图片缓存。
-- `shared-storage-gc`：从现场原脚本移除 BuildKit 部分后的每周任务，其余行为保留。它仍可能为清图片缓存暂停 hwsc，不能用它代替独立构建缓存命令。
+- `shared-builder-cache-gc`：每 3 小时（`02/3:30` 上海时区，随机延迟最多十分钟，避开 `03:30–03:55` 每日备份窗口）独立检查默认 BuildKit 缓存，超过现有策略的 4 GB 目标才清理，沿用 2 GB reserved 和旧 fallback。只调用缓存 prune，不操作镜像、卷、应用服务或 hwsc 图片缓存。
+- `shared-storage-gc`：每日 04:30（上海时区）执行非构建缓存与残留清理：空闲时清理超期 Chrome/Node 编译缓存、`/home/ubuntu/.npm`（避让活跃 npm 进程，绝不触碰 `~/.tds`）、超期轮转 `/var/log/apport.log.*` 与 `/var/crash/*`，并调用 `prune-trada-rollbacks.py` 裁剪 `/opt/trada/.trada-deploy/rollbacks/`（默认保留最近 10 个普通发版回滚目录，无条件保留现存发布/活跃回滚基线、手工非标准快照与含中断/恢复证据的记录）。仍保留 `hwsc` 图片缓存超限保护，不能用它代替独立构建缓存命令。
+- `backup-health.py`：每小时巡检每日备份新鲜度、容量安全余量、磁盘余量预警（可用率 `< 20%`、绝对可用空间 `< 20 GiB`、Inode 可用率 `< 15%`）以及 `shared-builder-cache-gc.service` / `shared-storage-gc.service` 等维护单元状态。
 - 现有共享维护锁、备份锁、Trada flock 与 Cogentia 目录锁用于互斥。忙碌时退出 75，systemd 将其视为正常跳过，次日重试；其他错误保留失败状态并触发现有健康检查。
 - 未纳入共同锁的手动构建或 hwsc 发布使用进程检查补充；检查之后仍可能启动手动构建，因此不是全服务器调度器。Docker 只删除未使用缓存。每日 4 GB 是执行后的目标，非实时硬配额。
 

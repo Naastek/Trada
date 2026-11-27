@@ -25,7 +25,7 @@ services:
       TRUST_PROXY: "true"
       INITIAL_ADMIN_PASSWORD: ${STOKA_INITIAL_ADMIN_PASSWORD:-}
       BACKUP_DIR: /app/backups
-      BACKUP_RETENTION_DAYS: 30
+      BACKUP_RETENTION_DAYS: ${STOKA_BACKUP_RETENTION_DAYS:-7}
       BACKUP_CRON: "0 2 * * *"
       FRONTEND_DIST_PATH: /app/frontend-static/live
     ports:

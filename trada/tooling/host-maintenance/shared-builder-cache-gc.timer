@@ -1,8 +1,8 @@
 [Unit]
-Description=Daily idle BuildKit capacity check
+Description=Every-3-hours idle BuildKit capacity check
 
 [Timer]
-OnCalendar=*-*-* 05:30:00 Asia/Shanghai
+OnCalendar=*-*-* 02/3:30:00 Asia/Shanghai
 RandomizedDelaySec=10m
 Persistent=true
 AccuracySec=1m

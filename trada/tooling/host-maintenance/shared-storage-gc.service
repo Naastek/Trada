@@ -1,0 +1,13 @@
+[Unit]
+Description=Bound shared-host disposable build caches, crash logs, and Trada rollbacks
+Requires=docker.service
+After=docker.service
+OnFailure=shared-backup-health.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/shared-storage-gc
+SuccessExitStatus=75
+Nice=15
+IOSchedulingClass=idle
+TimeoutStartSec=2h

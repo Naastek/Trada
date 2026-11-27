@@ -6,6 +6,9 @@ hwsc_image_cache_max_bytes=268435456
 hwsc_image_cache_trim_bytes=134217728
 hwsc_image_cache_max_keys=4096
 hwsc_image_cache_trim_keys=2048
+trada_rollback_keep=10
+npm_cache_max_age_days=7
+crash_log_max_age_days=7
 if [[ -r /etc/shared-project-backup-policy.conf ]]; then
   # shellcheck disable=SC1091
   source /etc/shared-project-backup-policy.conf
@@ -14,6 +17,9 @@ fi
 [[ "$hwsc_image_cache_trim_bytes" =~ ^[1-9][0-9]*$ ]] || { echo 'storage-gc|failed|invalid hwsc_image_cache_trim_bytes' >&2; exit 2; }
 [[ "$hwsc_image_cache_max_keys" =~ ^[1-9][0-9]*$ ]] || { echo 'storage-gc|failed|invalid hwsc_image_cache_max_keys' >&2; exit 2; }
 [[ "$hwsc_image_cache_trim_keys" =~ ^[1-9][0-9]*$ ]] || { echo 'storage-gc|failed|invalid hwsc_image_cache_trim_keys' >&2; exit 2; }
+[[ "$trada_rollback_keep" =~ ^[1-9][0-9]*$ ]] || { echo 'storage-gc|failed|invalid trada_rollback_keep' >&2; exit 2; }
+[[ "$npm_cache_max_age_days" =~ ^[1-9][0-9]*$ ]] || { echo 'storage-gc|failed|invalid npm_cache_max_age_days' >&2; exit 2; }
+[[ "$crash_log_max_age_days" =~ ^[1-9][0-9]*$ ]] || { echo 'storage-gc|failed|invalid crash_log_max_age_days' >&2; exit 2; }
 (( hwsc_image_cache_trim_bytes < hwsc_image_cache_max_bytes )) || { echo 'storage-gc|failed|HWSC trim target must be below maximum' >&2; exit 2; }
 (( hwsc_image_cache_trim_keys < hwsc_image_cache_max_keys )) || { echo 'storage-gc|failed|HWSC key trim target must be below maximum' >&2; exit 2; }
 
@@ -126,5 +132,57 @@ prune_hwsc_image_cache() {
 
 prune_hwsc_image_cache
 
-sudo -u ubuntu npm cache clean --force >/dev/null 2>&1 || true
+prune_expired_package_caches() {
+  local npm_cache=/home/ubuntu/.npm
+  if [[ -d "$npm_cache" && ! -L "$npm_cache" ]]; then
+    if ! ps -eo args= | grep -E '(^|[[:space:]/])(npm|npx|node-gyp)([[:space:]]|$)' | grep -v grep >/dev/null \
+      && ! lsof +D "$npm_cache" >/dev/null 2>&1; then
+      for subdir in "$npm_cache/_cacache" "$npm_cache/_logs"; do
+        if [[ -d "$subdir" && ! -L "$subdir" ]]; then
+          find "$subdir" -xdev -type f -mtime +"$npm_cache_max_age_days" -delete
+          find "$subdir" -xdev -mindepth 1 -depth -type d -empty -delete
+        fi
+      done
+      sudo -u ubuntu npm cache clean --force >/dev/null 2>&1 || true
+      echo "storage-gc|npm-cache|complete|max_age_days=$npm_cache_max_age_days"
+    else
+      echo "storage-gc|npm-cache|skipped|active npm process or open files"
+    fi
+  fi
+}
+
+prune_system_crash_logs() {
+  local deleted_apport=0 deleted_crash=0 candidate size_bytes
+  shopt -s nullglob
+  for candidate in /var/log/apport.log.[1-9]*; do
+    [[ -f "$candidate" && ! -L "$candidate" ]] || continue
+    lsof -- "$candidate" >/dev/null 2>&1 && continue
+    size_bytes="$(stat -c %s -- "$candidate" 2>/dev/null || echo 0)"
+    if (( size_bytes >= 52428800 )) || [[ -n "$(find "$candidate" -maxdepth 0 -mtime +"$crash_log_max_age_days" -print 2>/dev/null)" ]]; then
+      rm -f -- "$candidate"
+      ((deleted_apport += 1))
+    fi
+  done
+  shopt -u nullglob
+
+  local crash_dir=/var/crash
+  if [[ -d "$crash_dir" && ! -L "$crash_dir" ]] && ! lsof +D "$crash_dir" >/dev/null 2>&1; then
+    while IFS= read -r -d '' candidate; do
+      rm -f -- "$candidate"
+      ((deleted_crash += 1))
+    done < <(find "$crash_dir" -xdev -mindepth 1 -maxdepth 1 -type f -mtime +"$crash_log_max_age_days" -print0)
+  fi
+  echo "storage-gc|crash-logs|complete|deleted_apport=$deleted_apport|deleted_crash=$deleted_crash|max_age_days=$crash_log_max_age_days"
+}
+
+prune_trada_rollbacks() {
+  local helper=/usr/local/libexec/shared-maintenance/prune-trada-rollbacks.py
+  if [[ -f "$helper" && ! -L "$helper" ]]; then
+    python3 -B "$helper" --keep "$trada_rollback_keep"
+  fi
+}
+
+prune_expired_package_caches
+prune_system_crash_logs
+prune_trada_rollbacks
 echo "storage-gc|complete|non-builder caches checked"
