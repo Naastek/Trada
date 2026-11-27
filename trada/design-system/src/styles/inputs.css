@@ -401,17 +401,9 @@
   opacity: 0.68;
 }
 
-.choice-select-popover {
-  padding: 8px;
-}
-
 .choice-select-popover > .trada-floating-surface__viewport {
+  padding: 8px;
   overflow-x: hidden;
-}
-
-.choice-select-popover > .trada-scroll-area__track,
-.choice-select-popover > .trada-scroll-area__corner {
-  display: none;
 }
 
 .choice-select-menu {
@@ -956,6 +948,7 @@
 
 .trada-textarea { min-width: 0; }
 :where(.trada-textarea) > textarea { display: block; resize: vertical; }
+:where(.trada-textarea) > textarea[data-can-scroll-y="true"] { padding-right: 13px; }
 .field--invalid > .trada-textarea > textarea { border-color: var(--color-danger); }
 
 .file-input-field--compact {

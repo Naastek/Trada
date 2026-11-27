@@ -70,7 +70,7 @@ test('AppShell bounds arbitrary navigation slots separately from the fixed foote
   assert.equal(rule(shellCss, '.sidebar-navigation__viewport > *').flex, '0 0 auto')
   assert.equal(rule(shellCss, '.sidebar-navigation__viewport > .nav-list').flex, '0 0 auto')
   assert.equal(rule(shellCss, '.sidebar-navigation__viewport > .nav-list')['overflow-y'], 'visible')
-  assert.equal(rule(shellCss, '.sidebar__viewport > :not(.sidebar-navigation)')['flex-shrink'], '0')
+  assert.equal(rule(shellCss, '.sidebar > :not(.sidebar-navigation)')['flex-shrink'], '0')
 })
 
 test('shared shell owns the consistent mobile logout action while apps own the logout callback', async () => {
@@ -217,7 +217,8 @@ test('mobile header exposes an independent app switcher with explicit navigation
       assert.equal(switchToggle.getAttribute('aria-expanded'), 'true')
       const panel = document.querySelector('.mobile-app-switch-panel')
       assert.ok(panel, 'app switch panel must open independently')
-      assert.equal(panel.classList.contains('trada-scroll-area'), false, 'app switch panel must not use ScrollArea overlay tracks')
+      assert.equal(panel.classList.contains('trada-scroll-area'), true, 'app switch panel must use shared ScrollArea')
+      assert.ok(panel.querySelector('.mobile-app-switch-panel__viewport'), 'app switch panel must expose its ScrollArea viewport')
       const overviewLink = panel.querySelector('a[href="/trada/"]')
       assert.ok(overviewLink, 'mobile app switch must provide overview entry as the first link')
       assert.equal(panel.querySelector('a'), overviewLink)

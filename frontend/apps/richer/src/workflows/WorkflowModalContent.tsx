@@ -2,6 +2,7 @@ import { Checkbox } from "@trada/ui/checkbox";
 import { Button,SegmentedControl } from "@trada/ui/controls";
 import { CheckboxField,DisplayField,Field,FileInput,FormGrid,SearchField,SelectField,TextAreaField } from "@trada/ui/form";
 import { Stack } from "@trada/ui/layout";
+import { ScrollArea } from "@trada/ui/scrollArea";
 import { EmptyState,ErrorState } from "@trada/ui/states";
 import { Modal,ModalActions,Panel } from "@trada/ui/surfaces";
 import { Plus,Sparkles,Trash2 } from "lucide-react";
@@ -325,7 +326,11 @@ export function WorkflowModalContent(props: Parameters<typeof useWorkflowModalCo
                   {selectedGroupContractIds.length === 0 ? " — 请至少勾选一份合同" : ""}
                 </p>
                 {selectableContracts.length ? (
-                  <div className="richer-group-contract-list" role="group" aria-label="选择归入合同">
+                  <ScrollArea
+                    className="richer-group-contract-list-scroll"
+                    viewportClassName="richer-group-contract-list"
+                    viewportProps={{ role: "group", "aria-label": "选择归入合同" }}
+                  >
                     {selectableContracts.map((contract) => {
                       const checked = selectedGroupContractIds.includes(contract.id);
                       const otherDeal = contract.dealId && contract.dealId !== selection.deal?.id
@@ -356,7 +361,7 @@ export function WorkflowModalContent(props: Parameters<typeof useWorkflowModalCo
                         </div>
                       );
                     })}
-                  </div>
+                  </ScrollArea>
                 ) : (
                   <EmptyState title="暂无可勾选合同" message="请先前往 Pacta 或 Folio 录入合同，同步后再创建合同归组。" />
                 )}

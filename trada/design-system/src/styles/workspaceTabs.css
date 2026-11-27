@@ -36,6 +36,14 @@
   padding: 2px 2px 6px;
 }
 
+.trada-workspace-tabs__list[data-can-scroll-x="true"] {
+  padding-bottom: 12px;
+}
+
+.trada-workspace-tabs__list[data-can-scroll-x="true"] > .trada-workspace-tabs__indicator {
+  bottom: 10px;
+}
+
 .trada-workspace-tabs__pill {
   position: absolute;
   z-index: -1;

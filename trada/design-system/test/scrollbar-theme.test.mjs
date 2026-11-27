@@ -31,7 +31,7 @@ test('shared styles theme every horizontal, vertical, and root scrollbar', async
     return declarations(rule)
   }
   const tokens = Object.assign({}, ...collectCssRules(await readFile(new URL('../src/styles/tokens.css', import.meta.url), 'utf8')).map(declarations))
-  for (const token of ['size', 'track', 'thumb', 'thumb-hover']) assert.ok(tokens[`--trada-scrollbar-${token}`])
+  for (const token of ['size', 'native-size', 'thumb-idle', 'thumb-active', 'edge-inset', 'track', 'thumb', 'thumb-hover']) assert.ok(tokens[`--trada-scrollbar-${token}`])
   for (const selector of ['html', '*', '*::before', '*::after']) {
     const properties = declarations(rules.find(item => splitSelectorList(item.selector).includes(selector) && declarations(item)['scrollbar-width']))
     assert.equal(properties['scrollbar-width'], 'thin')
@@ -39,7 +39,7 @@ test('shared styles theme every horizontal, vertical, and root scrollbar', async
     assert.ok(properties['scrollbar-color'].includes('var(--trada-scrollbar-track)'))
   }
   const scrollbar = ruleFor('*::-webkit-scrollbar')
-  assert.equal(scrollbar.width, 'var(--trada-scrollbar-size)')
+  assert.ok(scrollbar.width.includes('var(--trada-scrollbar-native-size'))
   assert.equal(scrollbar.height, scrollbar.width)
   assert.ok(ruleFor('*::-webkit-scrollbar-thumb').background.includes('var(--trada-scrollbar-thumb)'))
   assert.ok(ruleFor('*::-webkit-scrollbar-thumb:hover').background.includes('var(--trada-scrollbar-thumb-hover)'))

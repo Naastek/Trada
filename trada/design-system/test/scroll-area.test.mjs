@@ -187,6 +187,6 @@ test('choice menu grid shrinks the search field to the actual dropdown viewport'
   assert.equal(Number(value('.choice-select-menu > .trada-search-field', 'min-width')), 0)
   assert.equal(value('.choice-select-menu__options', 'max-height'), undefined)
   assert.equal(value('.choice-select-menu__options', 'overflow'), undefined)
-  assert.equal(value('.choice-select-popover > .trada-scroll-area__track', 'display'), 'none')
+  assert.equal(rules.some(item => splitSelectorList(item.selector).includes('.choice-select-popover > .trada-scroll-area__track')), false)
   assert.equal(value('.choice-select-popover > .trada-floating-surface__viewport', 'overflow-x'), 'hidden')
 })

@@ -110,7 +110,7 @@ export function AuditDiagnosticsView() {
             <ErrorState message={recordsError} action={<Button onClick={() => void loadRecords(search)}>重试</Button>} />
           ) : (
             <div className="pa-table-surface">
-              <ScrollArea className="pa-table-scroll">
+              <ScrollArea className="pa-table-scroll" viewportClassName="table-viewport">
                 <table aria-label="登录流水" className="data-table trada-data-table--sticky-first-col pa-directory-table">
                   <thead>
                     <tr>
@@ -152,7 +152,7 @@ export function AuditDiagnosticsView() {
         <ErrorState message={connError} action={<Button onClick={() => void loadConnections()}>重试</Button>} />
       ) : (
         <div className="pa-table-surface">
-          <ScrollArea className="pa-table-scroll">
+          <ScrollArea className="pa-table-scroll" viewportClassName="table-viewport">
             <table aria-label="模块连接状态" className="data-table trada-data-table--sticky-first-col pa-directory-table">
               <thead>
                 <tr>

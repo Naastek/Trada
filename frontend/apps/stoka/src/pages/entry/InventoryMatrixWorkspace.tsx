@@ -13,6 +13,7 @@ import {
 import { ChevronDown, Clock, GripVertical, Pencil, Plus, RotateCcw, Save, Trash2, Undo2 } from 'lucide-react'
 import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
 import { FloatingPopover } from '@trada/ui/floating'
+import { ScrollArea } from '@trada/ui/scrollArea'
 import { useUnsavedChangesGuard } from '@trada/ui/sessionGuard'
 import { useConfirmDialog } from '@trada/ui/surfaces'
 import { replaceSearchParams } from '@trada/shared/navigationState'
@@ -828,7 +829,11 @@ export function InventoryMatrixWorkspace({
     <section className="inventory-matrix-workspace" aria-label="库存与船期工作区">
       <aside className="inventory-matrix-sidebar" aria-label="计划产品">
         <div className="inventory-matrix-sidebar__title">计划产品</div>
-        <div className="inventory-matrix-product-list" role="tablist" aria-orientation="vertical" aria-label="选择产品">
+        <ScrollArea
+          className="inventory-matrix-product-scroll"
+          viewportClassName="inventory-matrix-product-list"
+          viewportProps={{ role: 'tablist', 'aria-orientation': 'vertical', 'aria-label': '选择产品' }}
+        >
           {payload.products.map((product) => {
             const active = product.productId === selectedProductId
             return (
@@ -848,7 +853,7 @@ export function InventoryMatrixWorkspace({
               </button>
             )
           })}
-        </div>
+        </ScrollArea>
       </aside>
 
       <div className="inventory-matrix-main">

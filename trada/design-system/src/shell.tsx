@@ -1296,9 +1296,15 @@ export function AppShell({
         {hasAppSwitch && appSwitchOpen ? (
           <>
             <div className="mobile-menu__scrim" aria-hidden="true" onClick={() => setAppSwitchOpen(false)} />
-            <div className="mobile-menu mobile-app-switch-panel" ref={node => { mobileMenuRef.current = node }}>
+            <ScrollArea
+              as="nav"
+              aria-label="所有应用"
+              className="mobile-menu mobile-app-switch-panel"
+              viewportClassName="mobile-app-switch-panel__viewport"
+              ref={node => { mobileMenuRef.current = node }}
+            >
               <MobileAppSwitch options={appSwitchOptions} standalone onPrefetchApp={onPrefetchApp} onSelect={() => setAppSwitchOpen(false)} />
-            </div>
+            </ScrollArea>
           </>
         ) : null}
         {mobile.menuOpen ? (
@@ -1319,7 +1325,7 @@ export function AppShell({
           </>
         ) : null}
       </header>
-      <ScrollArea as="aside" aria-label={sidebarLabel} className="sidebar" viewportClassName="sidebar__viewport">
+      <aside aria-label={sidebarLabel} className="sidebar">
         <div className={brandRowClassName}>
           <div aria-hidden={collapsed && brandHiddenWhenCollapsed ? 'true' : undefined} className="brand-block">
             <strong>{brand.title}</strong>
@@ -1390,7 +1396,7 @@ export function AppShell({
         <div className="sidebar-end">
           <div className="sidebar-footer">{footer}</div>
         </div>
-      </ScrollArea>
+      </aside>
       <ScrollArea as="main" className={mainClassName} viewportClassName="app-shell__main-viewport"><MobileConnectionStatus />{previewChrome?.banner}{statusBanner}{children}</ScrollArea>
       {overlay}
       {floatingUpdateOpen && availableUpdate ? (

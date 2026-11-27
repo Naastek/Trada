@@ -287,9 +287,13 @@
     white-space: nowrap;
   }
 
-  .inventory-matrix-product-list {
+  .inventory-matrix-product-scroll {
     flex: 1 1 auto;
     min-width: 0;
+  }
+
+  .inventory-matrix-product-list {
+    display: flex;
     flex-direction: row;
     flex-wrap: nowrap;
     gap: 6px;
@@ -298,6 +302,10 @@
     scroll-snap-type: x proximity;
     -webkit-overflow-scrolling: touch;
     padding: 2px 0;
+  }
+
+  .inventory-matrix-product-list[data-can-scroll-x="true"] {
+    padding-bottom: 12px;
   }
 
   .inventory-matrix-product-tab {

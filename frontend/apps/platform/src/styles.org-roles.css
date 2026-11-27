@@ -397,6 +397,19 @@
   line-height: 1.5;
 }
 
+.org-pool-scroll {
+  min-width: 0;
+}
+
+.org-pool-scroll__viewport {
+  height: auto;
+  max-height: 290px;
+}
+
+.org-pool-scroll__viewport[data-can-scroll-y="true"] {
+  padding-right: 12px;
+}
+
 .org-pool-list {
   list-style: none;
   margin: 0;
@@ -404,8 +417,6 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  max-height: 290px;
-  overflow-y: auto;
 }
 
 .org-pool-card {

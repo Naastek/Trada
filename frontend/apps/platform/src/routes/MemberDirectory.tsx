@@ -506,7 +506,7 @@ export function MemberDirectory({
         />
       ) : (
         <div className="pa-table-surface">
-          <ScrollArea className="pa-table-scroll">
+          <ScrollArea className="pa-table-scroll" viewportClassName="table-viewport">
             <table aria-label="成员目录" className="data-table trada-data-table--sticky-first-col pa-directory-table">
               <DataTableColumnGroup columns={DIRECTORY_COLUMNS} />
               <thead>

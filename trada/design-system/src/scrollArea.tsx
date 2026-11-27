@@ -150,8 +150,12 @@ const ScrollAreaControl = forwardRef<HTMLElement, ScrollAreaProps | TextareaScro
       metricsRef.current[axis] = metrics
       const scrollable = metrics.maxScroll > 1
       track.dataset.scrollable = scrollable ? 'true' : 'false'
-      if (axis === 'horizontal') {
-        const viewport = viewportRef.current
+      const viewport = viewportRef.current
+      if (axis === 'vertical') {
+        root.dataset.canScrollY = scrollable ? 'true' : 'false'
+        if (viewport) viewport.dataset.canScrollY = scrollable ? 'true' : 'false'
+      } else {
+        root.dataset.canScrollX = scrollable ? 'true' : 'false'
         if (viewport) {
           viewport.dataset.canScrollX = scrollable ? 'true' : 'false'
           viewport.dataset.scrolledX = metrics.scrollOffset > 1 ? 'true' : 'false'
@@ -238,6 +242,8 @@ const ScrollAreaControl = forwardRef<HTMLElement, ScrollAreaProps | TextareaScro
     const viewport = viewportRef.current
     if (!viewport) return
     draggingAxisRef.current = axis
+    const activeTrack = axis === 'vertical' ? verticalTrackRef.current : horizontalTrackRef.current
+    if (activeTrack) setBooleanData(activeTrack, 'dragging', true)
     dragStartRef.current = {
       pointer: axis === 'vertical' ? event.clientY : event.clientX,
       scroll: axis === 'vertical' ? viewport.scrollTop : viewport.scrollLeft,
@@ -260,6 +266,8 @@ const ScrollAreaControl = forwardRef<HTMLElement, ScrollAreaProps | TextareaScro
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId)
     }
+    if (verticalTrackRef.current) setBooleanData(verticalTrackRef.current, 'dragging', false)
+    if (horizontalTrackRef.current) setBooleanData(horizontalTrackRef.current, 'dragging', false)
     draggingAxisRef.current = null
     scheduleHide()
   }

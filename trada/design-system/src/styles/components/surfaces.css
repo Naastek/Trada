@@ -456,6 +456,9 @@ td > .loading-state {
 .trada-field-provenance__popover {
   min-width: 15rem;
   max-width: min(24rem, calc(100vw - 24px));
+}
+
+.trada-field-provenance__popover > .trada-floating-surface__viewport {
   padding: 10px 12px;
 }
 

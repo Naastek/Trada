@@ -30,14 +30,17 @@
 }
 
 .modal-panel__scroll {
+  display: flex;
+  flex-direction: column;
   flex: 1 1 auto;
   min-height: 0;
-  height: auto;
+  overflow: hidden;
 }
 
 .modal-panel__viewport {
+  flex: 1 1 auto;
+  min-height: 0;
   height: auto;
-  max-height: 100%;
   padding: 16px;
   overscroll-behavior: contain;
 }
@@ -216,7 +219,6 @@
   }
 
   .modal-backdrop .modal-panel .modal-panel__viewport {
-    max-height: 100%;
     scroll-padding-block: 12px;
   }
 }
@@ -373,11 +375,17 @@
 }
 
 .drawer-body__scroll {
+  display: flex;
+  flex-direction: column;
   flex: 1 1 auto;
   min-height: 0;
+  overflow: hidden;
 }
 
 .drawer-body__viewport {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: auto;
   padding: 16px;
   overscroll-behavior: contain;
 }

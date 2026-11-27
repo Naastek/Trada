@@ -35,40 +35,60 @@
 }
 
 .trada-scroll-area__track:hover,
-.trada-scroll-area__track:focus-within {
+.trada-scroll-area__track:focus-within,
+.trada-scroll-area__track[data-dragging="true"] {
   background: var(--trada-scrollbar-track);
 }
 
 .trada-scroll-area__track--vertical {
-  top: 4px;
-  right: 2px;
-  bottom: 4px;
+  top: 2px;
+  right: 0;
+  bottom: 2px;
   width: var(--trada-scrollbar-size);
 }
 
 .trada-scroll-area__track--horizontal {
-  right: 4px;
-  bottom: 2px;
-  left: 4px;
+  right: 2px;
+  bottom: 0;
+  left: 2px;
   height: var(--trada-scrollbar-size);
 }
 
 .trada-scroll-area__thumb {
   position: absolute;
-  border: 2px solid transparent;
+  border: 0;
   border-radius: 999px;
   background: var(--trada-scrollbar-thumb);
-  background-clip: padding-box;
   cursor: grab;
   outline: none;
   user-select: none;
+  transition:
+    width var(--trada-motion-duration-fast) var(--trada-motion-ease-standard),
+    height var(--trada-motion-duration-fast) var(--trada-motion-ease-standard),
+    background-color var(--trada-motion-duration-fast) var(--trada-motion-ease-standard);
 }
 
-.trada-scroll-area__thumb:hover,
-.trada-scroll-area__thumb:focus-visible {
+.trada-scroll-area__thumb::before {
+  content: "";
+  position: absolute;
+}
+
+.trada-scroll-area__track--vertical .trada-scroll-area__thumb::before {
+  inset: 0 -2px;
+}
+
+.trada-scroll-area__track--horizontal .trada-scroll-area__thumb::before {
+  inset: -2px 0;
+}
+
+.trada-scroll-area__track:hover .trada-scroll-area__thumb,
+.trada-scroll-area__track:focus-within .trada-scroll-area__thumb,
+.trada-scroll-area__track[data-dragging="true"] .trada-scroll-area__thumb {
   background: var(--trada-scrollbar-thumb-hover);
-  background-clip: padding-box;
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-brand) 24%, transparent);
+}
+
+.trada-scroll-area__thumb:focus-visible {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-brand) 28%, transparent);
 }
 
 .trada-scroll-area__thumb:active {
@@ -77,28 +97,42 @@
 
 .trada-scroll-area__track--vertical .trada-scroll-area__thumb {
   top: 0;
-  right: 0;
-  left: 0;
+  right: var(--trada-scrollbar-edge-inset, 1px);
+  left: auto;
+  width: var(--trada-scrollbar-thumb-idle, 4px);
   height: var(--trada-scroll-thumb-size, 28px);
   transform: translateY(var(--trada-scroll-thumb-offset, 0));
 }
 
+.trada-scroll-area__track--vertical:hover .trada-scroll-area__thumb,
+.trada-scroll-area__track--vertical:focus-within .trada-scroll-area__thumb,
+.trada-scroll-area__track--vertical[data-dragging="true"] .trada-scroll-area__thumb {
+  width: var(--trada-scrollbar-thumb-active, 8px);
+}
+
 .trada-scroll-area__track--horizontal .trada-scroll-area__thumb {
-  top: 0;
-  bottom: 0;
+  top: auto;
+  bottom: var(--trada-scrollbar-edge-inset, 1px);
   left: 0;
   width: var(--trada-scroll-thumb-size, 28px);
+  height: var(--trada-scrollbar-thumb-idle, 4px);
   transform: translateX(var(--trada-scroll-thumb-offset, 0));
+}
+
+.trada-scroll-area__track--horizontal:hover .trada-scroll-area__thumb,
+.trada-scroll-area__track--horizontal:focus-within .trada-scroll-area__thumb,
+.trada-scroll-area__track--horizontal[data-dragging="true"] .trada-scroll-area__thumb {
+  height: var(--trada-scrollbar-thumb-active, 8px);
 }
 
 .trada-scroll-area__corner {
   position: absolute;
-  right: 2px;
-  bottom: 2px;
+  right: 0;
+  bottom: 0;
   width: var(--trada-scrollbar-size);
   height: var(--trada-scrollbar-size);
   border-radius: 999px;
-  background: var(--trada-scrollbar-track);
+  background: transparent;
   opacity: 0;
   pointer-events: none;
   transition: opacity var(--trada-motion-duration-fast) var(--trada-motion-ease-standard);
@@ -114,8 +148,8 @@
 
 @media (prefers-reduced-motion: reduce) {
   .trada-scroll-area__track,
+  .trada-scroll-area__thumb,
   .trada-scroll-area__corner {
     transition-duration: 1ms;
   }
 }
-

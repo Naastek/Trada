@@ -1,4 +1,12 @@
 /* Interactive tables preserve readable column geometry as space contracts. */
+.trada-scroll-area[data-can-scroll-y="true"]:has(> .table-viewport) {
+  padding-right: var(--trada-scrollbar-size);
+}
+
+.trada-scroll-area[data-can-scroll-x="true"]:has(> .table-viewport) {
+  padding-bottom: var(--trada-scrollbar-size);
+}
+
 .table-viewport {
   width: 100%;
   max-width: 100%;
@@ -7,7 +15,6 @@
   overscroll-behavior: auto;
   overscroll-behavior-x: contain;
   -webkit-overflow-scrolling: touch;
-  scrollbar-gutter: stable;
   container-type: inline-size;
   background:
     linear-gradient(to right, var(--color-surface) 30%, transparent) left center / 24px 100% no-repeat local,

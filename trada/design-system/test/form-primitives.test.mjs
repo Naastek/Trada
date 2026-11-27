@@ -372,7 +372,7 @@ test('DateInput and ChoiceSelect use the shared stable floating popover layer', 
     dialog = document.querySelector('[role="dialog"]'); assert.ok(dialog); assert.ok(document.body.contains(dialog) && !document.getElementById('root').contains(dialog))
     await render(h(ChoiceSelectControl, { ...props, disabled: true })); assert.equal(document.querySelector('[role="dialog"]'), null)
   })
-  for (const selector of ['.date-input-popover__calendar', '.month-input-popover > .trada-floating-surface__viewport', '.choice-select-popover']) {
+  for (const selector of ['.date-input-popover__calendar', '.month-input-popover > .trada-floating-surface__viewport', '.choice-select-popover > .trada-floating-surface__viewport']) {
     const rule = parsedRule(foundationCss, selector)
     for (const property of ['z-index', 'position', 'box-shadow', 'animation', 'transform-origin']) assert.equal(rule[property], undefined)
   }
