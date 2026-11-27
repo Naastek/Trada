@@ -6,7 +6,7 @@ export function workflowTargetLabel(target: FeishuTarget) { return `${target.con
 
 export function useWorkbenchFeishuTargets(batch?: Batch, readOnly = false) {
   const batchId = batch?.id
-  const [targetResult, setTargetResult] = useState<{ key: string; targets?: FeishuTarget[]; error?: string }>()
+  const [targetResult, setTargetResult] = useState<{ key: string; targets?: FeishuTarget[]; defaultConnectionId?: string; error?: string }>()
   const [expenseTypes, setExpenseTypes] = useState<{ key: string; labels: string[]; error?: string }>()
   const [revision, setRevision] = useState(0)
   const reload = useCallback(() => setRevision((value) => value + 1), [])
@@ -19,7 +19,7 @@ export function useWorkbenchFeishuTargets(batch?: Batch, readOnly = false) {
     const controller = new AbortController()
     void fetchFeishuTargets(controller.signal).then((result) => {
       if (!result || !Array.isArray(result.targets)) throw new Error('报销流程返回无效，请重试。')
-      if (!controller.signal.aborted) setTargetResult({ key: targetKey, targets: result.targets })
+      if (!controller.signal.aborted) setTargetResult({ key: targetKey, targets: result.targets, defaultConnectionId: result.defaultConnectionId })
     }).catch((cause: unknown) => {
       if (!controller.signal.aborted) setTargetResult({ key: targetKey, error: requestErrorMessage(cause, '报销流程加载失败，请重试。') })
     })
@@ -29,11 +29,17 @@ export function useWorkbenchFeishuTargets(batch?: Batch, readOnly = false) {
     window.addEventListener('trada:feishu-identity-changed', reload)
     return () => window.removeEventListener('trada:feishu-identity-changed', reload)
   }, [reload])
-  const connectionId = batch?.feishuRevision?.connectionId || batch?.feishu_target_connection_id || ''
-  const target = targets.find((entry) => entry.connectionId === connectionId)
-  const invalid = Boolean(!loading && !error && connectionId && (!target || !target.enabled || (batch?.feishu_target_approval_code && target.approvalCode !== batch.feishu_target_approval_code)))
-  const expenseTypesKey = batchId && connectionId && target && !invalid && !readOnly
-    ? JSON.stringify([targetKey, connectionId, batch?.feishu_target_approval_code, target.connectionRevision])
+  const enabledTargets = targets.filter((entry) => entry.enabled)
+  const fallbackTarget = enabledTargets.find((entry) => entry.connectionId === currentTargets?.defaultConnectionId) ?? enabledTargets[0]
+  const explicitConnectionId = batch?.feishuRevision?.connectionId || batch?.feishu_target_connection_id || ''
+  const connectionId = explicitConnectionId || (!batch ? fallbackTarget?.connectionId ?? '' : '')
+  const target = explicitConnectionId
+    ? targets.find((entry) => entry.connectionId === explicitConnectionId)
+    : fallbackTarget
+  const needsSync = Boolean(batch && !batch.feishuRevision && !explicitConnectionId && !loading && !error && fallbackTarget)
+  const invalid = Boolean(!loading && !error && explicitConnectionId && (!target || !target.enabled || (batch?.feishu_target_approval_code && target.approvalCode !== batch.feishu_target_approval_code)))
+  const expenseTypesKey = batchId && explicitConnectionId && target && !invalid && !readOnly
+    ? JSON.stringify([targetKey, explicitConnectionId, batch?.feishu_target_approval_code, target.connectionRevision])
     : ''
   useEffect(() => {
     if (!batchId || !expenseTypesKey) return
@@ -50,7 +56,8 @@ export function useWorkbenchFeishuTargets(batch?: Batch, readOnly = false) {
   }, [batchId, expenseTypesKey])
   const currentExpenseTypes = expenseTypes?.key === expenseTypesKey ? expenseTypes : undefined
   const label = target ? workflowTargetLabel(target)
-    : !connectionId ? '尚未选择报销流程'
-      : loading ? '正在加载报销流程…' : error ? '报销流程加载失败' : '原报销流程已不可用'
-  return { targets, target, connectionId, expenseTypes: currentExpenseTypes, label, invalid, loading, error, reload, ready: !loading && !error && !invalid && Boolean(target?.bound) }
+    : loading ? '正在加载报销流程…'
+      : error ? '报销流程加载失败'
+        : explicitConnectionId ? '原报销流程已不可用' : '尚未配置报销流程'
+  return { targets, target, fallbackTarget, connectionId, expenseTypes: currentExpenseTypes, label, invalid, needsSync, loading, error, reload, ready: !loading && !error && !invalid && !needsSync && Boolean(explicitConnectionId) && Boolean(target?.bound) }
 }

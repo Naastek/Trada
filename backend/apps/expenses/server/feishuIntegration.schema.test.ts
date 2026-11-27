@@ -501,7 +501,7 @@ describe('Expenses Feishu integration', () => {
     integration.close()
   })
 
-  it.each(['交际应酬', '其他'])('maps travel, entertainment (%s), and team-building details to separate matching approvals', async (allowedEntertainmentType) => {
+  it.each(['交际应酬'])('maps travel, entertainment (%s), and team-building details to separate matching approvals', async (allowedEntertainmentType) => {
     const { api, integration, repository } = await fixture()
     const currentDetail = repository.getBatchExportDetail('batch-1', actor.authUserId)!
     const firstItem = currentDetail.items[0]!

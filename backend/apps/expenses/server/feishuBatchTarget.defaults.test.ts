@@ -64,4 +64,12 @@ describe('system default Feishu connection', () => {
     db.prepare('insert into expenses_feishu_user_defaults values(?,?,?)').run('user-1', 'retired', 'before')
     expect(resolve()).toEqual({ connectionId: '', resolution: 'selection_required' })
   })
+  it('assigns the sole enabled connection to new batches even before the user binds Feishu', () => {
+    const guanghui = { id: 'guanghui', enabled: true, approvalCode: 'guanghui-approval' } as FeishuConnection
+    const unbound = () => null
+    expect(defaultBatchTarget(null, 'user-1', unbound, [guanghui])).toEqual({
+      connectionId: 'guanghui',
+      approvalCode: 'guanghui-approval',
+    })
+  })
 })

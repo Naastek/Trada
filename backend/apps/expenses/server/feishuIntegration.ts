@@ -183,8 +183,9 @@ export class ExpensesFeishuIntegration {
     return { verifyOwnIdentityAllowed, identityReason: projection ? 'shared_identity_unavailable' : verifyOwnIdentityAllowed ? 'legacy_verification_required' : capability.selfBindAllowed ? 'organization_verification_required' : 'admin_managed' }
   }
   defaultBatchTarget(actor: ExpensesActor) {
+    const connections = this.connections()
     const defaultConnectionId = this.resolveDefaultConnection(actor.authUserId).connectionId
-    return defaultBatchTarget(defaultConnectionId ? this.connection(defaultConnectionId, false) : null, actor.authUserId, (userId, id) => this.creationIdentity(userId, id))
+    return defaultBatchTarget(defaultConnectionId ? this.connection(defaultConnectionId, false) : null, actor.authUserId, (userId, id) => this.creationIdentity(userId, id), connections)
   }
   selectBatchTarget(batchId: string, connectionIdInput: unknown, expectedUpdatedAt: unknown, actor: ExpensesActor, sharedEnabled = false) {
     if (connectionIdInput === '') {

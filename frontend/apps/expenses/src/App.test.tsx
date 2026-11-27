@@ -1,7 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
-import { selectChoice } from './testChoice'
 
 const state = {
   policy: { name: '费用报销管理办法' },
@@ -97,24 +96,19 @@ describe('Expenses app', () => {
 
     expect(await screen.findByRole('heading', { name: '上传发票与其他附件' })).toBeInTheDocument()
     expect(screen.queryByText(/已自动切换到/)).not.toBeInTheDocument()
-    expect(screen.getByRole('combobox', { name: '选择报销审批流程' })).toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: '选择报销审批流程' })).not.toBeInTheDocument()
+    expect(screen.getByRole('region', { name: '本次报销流程' })).toHaveTextContent('报销审批流程')
   })
 
   it('keeps account binding out of navigation while allowing the contextual administrator route', async () => {
     window.history.replaceState(null, '', '/trada/expenses/?view=feishu-identities&connection=secondary&integrationEmbed=1')
-    const { unmount } = render(<App />)
+    render(<App />)
 
     expect(await screen.findByRole('heading', { name: '账号绑定管理' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '返回飞书集成' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '飞书用户匹配' })).not.toBeInTheDocument()
-    expect(await screen.findByLabelText('飞书连接')).toHaveValue('secondary')
+    expect(screen.queryByRole('combobox', { name: '飞书连接' })).not.toBeInTheDocument()
     expect(window.location.search).toBe('?view=feishu-identities&connection=secondary&integrationEmbed=1')
-    selectChoice(screen.getByLabelText('飞书连接'), 'primary')
-    await waitFor(() => expect(window.location.search).toBe('?view=feishu-identities&connection=primary&integrationEmbed=1'))
-
-    unmount()
-    render(<App />)
-    expect(await screen.findByLabelText('飞书连接')).toHaveValue('primary')
   })
 
   it('rejects the hidden account-binding route for ordinary users without losing unrelated URL state', async () => {

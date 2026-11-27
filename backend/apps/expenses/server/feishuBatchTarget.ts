@@ -21,10 +21,15 @@ export function listFeishuTargets(connections: FeishuConnection[], actorAuthUser
   return { targets, defaultConnectionId: defaultConnection.connectionId, defaultConnectionResolution: defaultConnection.resolution }
 }
 
-export function defaultBatchTarget(connection: FeishuConnection | null, authUserId: string, identity: (authUserId: string, connectionId: string) => FeishuIdentityLink | null) {
-  return connection?.enabled && identity(authUserId, connection.id)
-    ? { connectionId: connection.id, approvalCode: connection.approvalCode }
-    : undefined
+export function defaultBatchTarget(connection: FeishuConnection | null, authUserId: string, identity: (authUserId: string, connectionId: string) => FeishuIdentityLink | null, connections?: FeishuConnection[]) {
+  if (connection?.enabled && identity(authUserId, connection.id)) {
+    return { connectionId: connection.id, approvalCode: connection.approvalCode }
+  }
+  const enabled = (connections ?? []).filter((candidate) => candidate.enabled)
+  if (enabled.length === 1) {
+    return { connectionId: enabled[0]!.id, approvalCode: enabled[0]!.approvalCode }
+  }
+  return undefined
 }
 
 export function systemDefaultFeishuConnection(db: DatabaseSync) {

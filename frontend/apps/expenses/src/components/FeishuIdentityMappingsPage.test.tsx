@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import * as api from '../api/client'
@@ -86,40 +86,19 @@ describe('FeishuIdentityMappingsPage', () => {
     expect(screen.getByRole('button', { name: '保存账号绑定' })).toBeEnabled()
   })
 
-  it('ignores stale mapping responses after the administrator switches Feishu subjects', async () => {
-    let resolveSlowLinks!: (value: { identityLinks: import('../api/client').FeishuIdentity[] }) => void
-    const slowLinks = new Promise<{ identityLinks: import('../api/client').FeishuIdentity[] }>((resolve) => { resolveSlowLinks = resolve })
+  it('renders the fixed Feishu connection name without a multi-connection selector', async () => {
     vi.mocked(api.fetchFeishuStatus).mockResolvedValue({
-      connections: [
-        { id: 'primary', name: '主主体', enabled: true, submitMode: 'review' },
-        { id: 'slow', name: '慢主体', enabled: true, submitMode: 'review' },
-        { id: 'fast', name: '目标主体', enabled: true, submitMode: 'review' },
-      ],
+      connections: [{ id: 'guanghui', name: '广荟食品', enabled: true, submitMode: 'review' }],
       identities: [],
-      defaultConnectionId: 'primary',
+      defaultConnectionId: 'guanghui',
     })
-    vi.mocked(api.fetchFeishuIdentityLinks).mockImplementation(async (connectionId) => {
-      if (connectionId === 'slow') return slowLinks
-      return { identityLinks: [{ connectionId, authUserId: 'trada-1', feishuUserId: `feishu-${connectionId}`, feishuUserName: connectionId === 'fast' ? '目标主体用户' : '主主体用户', accountOptionId: 'bank-1', updatedAt: '2026-07-25T08:00:00.000Z' }] }
+    vi.mocked(api.fetchFeishuIdentityLinks).mockResolvedValue({
+      identityLinks: [{ connectionId: 'guanghui', authUserId: 'trada-1', feishuUserId: 'feishu-gh', feishuUserName: '广荟用户', accountOptionId: 'bank-1', updatedAt: '2026-07-25T08:00:00.000Z' }],
     })
     render(<FeishuIdentityMappingsPage />)
-    await screen.findByText('主主体用户')
 
-    const chooseFeishuConnection = (name: string) => {
-      fireEvent.click(screen.getByRole('combobox', { name: '飞书连接' }))
-      fireEvent.click(within(screen.getByRole('dialog', { name: '飞书连接选择器' })).getByRole('option', { name }))
-    }
-    chooseFeishuConnection('慢主体')
-    await waitFor(() => expect(api.fetchFeishuIdentityLinks).toHaveBeenCalledWith('slow'))
-    chooseFeishuConnection('目标主体')
-    expect(await screen.findByText('目标主体用户')).toBeInTheDocument()
-
-    await act(async () => {
-      resolveSlowLinks({ identityLinks: [{ connectionId: 'slow', authUserId: 'trada-1', feishuUserId: 'feishu-slow', feishuUserName: '过期慢响应用户', accountOptionId: 'bank-1', updatedAt: '2026-07-25T08:00:00.000Z' }] })
-      await slowLinks
-    })
-    expect(screen.getByText('目标主体用户')).toBeInTheDocument()
-    expect(screen.queryByText('过期慢响应用户')).not.toBeInTheDocument()
-    expect(screen.getByRole('combobox', { name: '飞书连接' })).toHaveValue('fast')
+    expect(await screen.findByText('广荟用户')).toBeInTheDocument()
+    expect(screen.getByText('广荟食品')).toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: '飞书连接' })).not.toBeInTheDocument()
   })
 })

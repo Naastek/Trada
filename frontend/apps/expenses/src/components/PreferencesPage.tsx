@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Save } from 'lucide-react'
 import { Button } from '@trada/ui/controls'
-import { SelectField, TextAreaField } from '@trada/ui/form'
-import { EmptyState, ErrorState, LoadingState, SuccessState } from '@trada/ui/states'
+import { TextAreaField } from '@trada/ui/form'
+import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
 import { Panel } from '@trada/ui/surfaces'
 import {
   fetchFeishuStatus,
   fetchReceiptAccountSetting,
-  saveDefaultFeishuConnection,
   saveReceiptAccountSetting,
   type FeishuStatus,
 } from '../api/client'
@@ -27,9 +26,7 @@ export function PreferencesPage({ onDirtyChange }: { onDirtyChange?: (dirty: boo
 
   const [feishuStatus, setFeishuStatus] = useState<FeishuStatus | null>(null)
   const [feishuLoading, setFeishuLoading] = useState(true)
-  const [feishuSaving, setFeishuSaving] = useState(false)
   const [feishuError, setFeishuError] = useState('')
-  const [feishuNotice, setFeishuNotice] = useState('')
 
   const dirty = receiptValue !== receiptBaseline
   useEffect(() => { onDirtyChange?.(dirty) }, [dirty, onDirtyChange])
@@ -82,28 +79,9 @@ export function PreferencesPage({ onDirtyChange }: { onDirtyChange?: (dirty: boo
     }
   }
 
-  async function selectDefaultConnection(connectionId: string) {
-    if (!connectionId || feishuSaving) return
-    setFeishuSaving(true)
-    setFeishuError('')
-    setFeishuNotice('')
-    try {
-      await saveDefaultFeishuConnection(connectionId)
-      setFeishuStatus((current) => current ? { ...current, defaultConnectionId: connectionId, defaultConnectionResolution: 'saved' } : current)
-      const name = feishuStatus?.connections.find((entry) => entry.id === connectionId)?.name || '当前飞书连接'
-      setFeishuNotice(`已将“${name}”设为默认报销流程。`)
-    } catch (cause) {
-      setFeishuError(message(cause, '默认报销流程保存失败'))
-    } finally {
-      setFeishuSaving(false)
-    }
-  }
-
   const enabledConnections = (feishuStatus?.connections ?? []).filter((entry) => entry.enabled)
-  const boundConnections = enabledConnections.filter((entry) =>
-    (feishuStatus?.identities ?? []).some((identity) => identity.connectionId === entry.id),
-  )
-  const currentDefault = enabledConnections.find((entry) => entry.id === feishuStatus?.defaultConnectionId) ?? boundConnections[0]
+  const currentDefault = enabledConnections.find((entry) => entry.id === feishuStatus?.defaultConnectionId) ?? enabledConnections[0]
+  const currentBound = Boolean(currentDefault && (feishuStatus?.identities ?? []).some((identity) => identity.connectionId === currentDefault.id))
 
   return (
     <div className="stack">
@@ -147,7 +125,7 @@ export function PreferencesPage({ onDirtyChange }: { onDirtyChange?: (dirty: boo
 
       <Panel
         title="默认报销流程"
-        titleHint="存在多个已绑定的飞书连接时，可在此指定新建报销批次默认选中的报销审批流程。"
+        titleHint="当前统一使用以下飞书报销审批流程。"
       >
         {feishuError ? (
           <ErrorState
@@ -155,30 +133,20 @@ export function PreferencesPage({ onDirtyChange }: { onDirtyChange?: (dirty: boo
             action={feishuLoading ? undefined : <Button onClick={() => void loadFeishuStatus()}>重试</Button>}
           />
         ) : null}
-        {feishuNotice ? <SuccessState message={feishuNotice} /> : null}
         {feishuLoading ? (
           <LoadingState message="正在加载报销流程…" />
-        ) : boundConnections.length > 1 ? (
-          <SelectField
-            ariaLabel="默认报销流程"
-            disabled={feishuSaving}
-            emptyLabel="请选择报销流程"
-            label="默认报销流程"
-            options={boundConnections.map((entry) => ({
-              value: entry.id,
-              label: `${entry.name} / ${entry.approvalName || '尚未读取'}`,
-            }))}
-            sortOptions={false}
-            value={feishuStatus?.defaultConnectionId ?? ''}
-            onChange={(value) => void selectDefaultConnection(value)}
-          />
         ) : currentDefault ? (
-          <p className="muted">
-            当前默认报销流程：<strong>{currentDefault.name}</strong>
-            {currentDefault.approvalName ? `（${currentDefault.approvalName}）` : ''}
-          </p>
+          <div className="stack stack--compact">
+            <p className="muted">
+              当前默认报销流程：<strong>{currentDefault.name}</strong>
+              {currentDefault.approvalName ? `（${currentDefault.approvalName}）` : ''}
+            </p>
+            {!currentBound ? (
+              <p className="muted">尚未绑定本人飞书账号，请点击左下角个人头像菜单 →「飞书账号」完成绑定后再提交审批。</p>
+            ) : null}
+          </div>
         ) : (
-          <EmptyState message="尚未绑定可用的飞书连接。请点击左下角个人头像菜单 →「飞书账号」完成绑定后重试。" />
+          <EmptyState message="尚未配置可用的飞书连接，请联系系统管理员。" />
         )}
       </Panel>
     </div>

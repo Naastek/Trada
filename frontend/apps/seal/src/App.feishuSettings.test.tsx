@@ -191,10 +191,8 @@ describe('Seal workspace', () => {
     render(<App />)
 
     expect(await screen.findByRole('heading', { name: 'Seal 飞书集成' })).toBeInTheDocument()
-    expect(await screen.findByLabelText('已配置 2 个飞书连接')).toBeInTheDocument()
-    fireEvent.focus(screen.getByRole('button', { name: '飞书连接说明' }))
-    expect(await screen.findByRole('tooltip')).toHaveTextContent('当前统一使用广荟食品飞书连接；在此维护审批字段映射、公司印章和账号绑定管理。')
-    fireEvent.click(screen.getByRole('button', { name: '主体 A 飞书' }))
+    expect(screen.queryByRole('button', { name: '新建飞书连接' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '返回连接' })).not.toBeInTheDocument()
     expect(await screen.findByRole('heading', { name: '主体 A 飞书' })).toBeInTheDocument()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(screen.queryByRole('textbox', { name: 'App ID' })).not.toBeInTheDocument()
@@ -283,7 +281,6 @@ describe('Seal workspace', () => {
     })
     vi.stubGlobal('fetch', fetchMock)
     render(<App />)
-    fireEvent.click(await screen.findByRole('button', { name: '改名主体' }))
     fireEvent.click(await screen.findByRole('button', { name: '编辑配置' }))
     await waitFor(() => expect(screen.getByLabelText('飞书印章选项')).toHaveTextContent('新印章名'))
     if (hasConnectionDraft) fireEvent.change(screen.getByLabelText('App ID'), { target: { value: 'cli-unsaved' } })
@@ -329,7 +326,6 @@ describe('Seal workspace', () => {
     })
     vi.stubGlobal('fetch', fetchMock)
     render(<App />)
-    fireEvent.click(await screen.findByRole('button', { name: '编辑中的主体' }))
     fireEvent.click(await screen.findByRole('button', { name: '编辑配置' }))
     const appIdInput = screen.getByLabelText('App ID')
     fireEvent.change(appIdInput, { target: { value: 'cli-unsaved' } })
@@ -371,7 +367,6 @@ describe('Seal workspace', () => {
     })
     vi.stubGlobal('fetch', fetchMock)
     render(<App />)
-    fireEvent.click(await screen.findByRole('button', { name: '已撤权主体' }))
     fireEvent.click(await screen.findByRole('button', { name: '编辑配置' }))
     const appIdInput = screen.getByLabelText('App ID')
     fireEvent.change(appIdInput, { target: { value: 'cli-unsaved-sensitive' } })
@@ -419,22 +414,18 @@ describe('Seal workspace', () => {
     expect(screen.getByLabelText('App ID')).toHaveValue('cli-b')
     expect(screen.getByText('当前连接暂无绑定').closest('td')).toHaveAttribute('colspan', '5')
     fireEvent.change(screen.getByLabelText('飞书用户 ID'), { target: { value: 'unsaved-user' } })
-    fireEvent.click(screen.getByRole('button', { name: '返回连接' }))
+    fireEvent.click(screen.getByRole('button', { name: '退出编辑' }))
     const discard = await screen.findByRole('dialog', { name: '放弃未保存的飞书配置' })
     fireEvent.click(within(discard).getByRole('button', { name: '取消' }))
     expect(screen.getByLabelText('飞书用户 ID')).toHaveValue('unsaved-user')
     expect(new URLSearchParams(window.location.search).get('connection')).toBe('tenant-b')
-    fireEvent.click(screen.getByRole('button', { name: '返回连接' }))
+    fireEvent.click(screen.getByRole('button', { name: '退出编辑' }))
     fireEvent.click(within(await screen.findByRole('dialog', { name: '放弃未保存的飞书配置' })).getByRole('button', { name: '放弃修改并离开' }))
-    expect(await screen.findByLabelText('已配置 2 个飞书连接')).toBeInTheDocument()
-    expect(new URLSearchParams(window.location.search).has('connection')).toBe(false)
+    expect(await screen.findByRole('button', { name: '编辑配置' })).toBeInTheDocument()
     expect(fetchMock.mock.calls.some(([, init]) => (init as RequestInit | undefined)?.method === 'PUT')).toBe(false)
-    fireEvent.click(screen.getByRole('button', { name: '企业 a' }))
-    expect(await screen.findByRole('heading', { name: '企业 a' })).toBeInTheDocument()
-    expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
     view.unmount()
     render(<App />)
-    expect(await screen.findByRole('heading', { name: '企业 a' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '企业 b' })).toBeInTheDocument()
   })
 
   it('lets Seal admins explicitly add and validate a Feishu connection', async () => {
@@ -482,10 +473,8 @@ describe('Seal workspace', () => {
     render(<App />)
 
     await screen.findByRole('heading', { name: 'Seal 飞书集成' })
-    expect(await screen.findByLabelText('已配置 0 个飞书连接')).toBeInTheDocument()
-    expect(screen.getByText('尚未配置飞书连接')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '新建飞书连接' }))
-    expect(await screen.findByRole('heading', { name: '新建飞书连接' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '新建飞书连接' })).not.toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '初始化飞书连接' })).toBeInTheDocument()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     fireEvent.change(await screen.findByLabelText('连接 ID'), { target: { value: 'tenant-b' } })
     fireEvent.change(screen.getByLabelText('连接名称'), { target: { value: '主体 B 飞书' } })
@@ -529,37 +518,17 @@ describe('Seal workspace', () => {
     ))
   })
 
-  it.each(['restore', 'leave', 'failure'])('waits for an in-flight configuration read before starting a draft (%s)', async (outcome) => {
+  it('restores a pending connection draft automatically on an empty database without exposing secrets', async () => {
     const restoredDraft = {
       id: 'tenant-deferred', name: '等待配置的草稿', appId: 'cli-deferred', appSecretConfigured: true,
       verificationTokenConfigured: true, tenantKey: '', approvalCode: '', oauthRedirectUrl: '', enabled: true,
       updatedAt: '2026-07-18T06:00:00.000Z',
     }
-    let resolveConfiguration!: (response: Response) => void
-    const fetchMock = vi.fn(async () => new Promise<Response>((resolve) => { resolveConfiguration = resolve }))
+    const fetchMock = vi.fn(async () => jsonResponse({ connections: [], connectionDraft: restoredDraft, identityLinks: [], profiles: [] }))
     vi.stubGlobal('fetch', fetchMock)
     const ref = createRef<FeishuAdminWorkspaceHandle>()
     render(<FeishuAdminWorkspace ref={ref} active assetFolders={[]} stampLibraryAssets={[]} isSaving={false}
       setIsSaving={vi.fn()} setError={vi.fn()} loadBootstrap={vi.fn(async () => undefined)} confirm={vi.fn(async () => true)} />)
-    expect(fetchMock).toHaveBeenCalledTimes(1)
-    let startNew!: Promise<void>
-    act(() => { startNew = ref.current!.startNewConnection() })
-    await act(async () => { await ref.current!.startNewConnection() })
-    if (outcome === 'leave') act(() => { ref.current!.closeForNavigation() })
-    expect(fetchMock).toHaveBeenCalledTimes(1)
-    expect(screen.queryByLabelText('连接 ID')).not.toBeInTheDocument()
-    await act(async () => {
-      resolveConfiguration(outcome === 'failure' ? jsonResponse({ message: '配置暂不可用' }, 503) : jsonResponse({ connections: [], connectionDraft: restoredDraft, identityLinks: [], profiles: [] }))
-      await startNew
-    })
-    if (outcome !== 'restore') {
-      expect(screen.queryByLabelText('连接 ID')).not.toBeInTheDocument()
-      vi.useFakeTimers()
-      await act(async () => { await vi.advanceTimersByTimeAsync(10_000) })
-      vi.useRealTimers()
-      expect(fetchMock).toHaveBeenCalledTimes(1)
-      return
-    }
     expect(await screen.findByText(/已恢复上次草稿/)).toBeInTheDocument()
     expect(screen.getByLabelText('连接 ID')).toHaveValue('tenant-deferred')
     expect(screen.getByLabelText('App Secret')).toHaveValue('')
@@ -591,13 +560,11 @@ describe('Seal workspace', () => {
       })
     })
     vi.stubGlobal('fetch', fetchMock)
+    vi.useFakeTimers({ shouldAdvanceTime: true })
     const firstRender = render(<App />)
 
     await screen.findByRole('heading', { name: 'Seal 飞书集成' })
-    await screen.findByLabelText('已配置 0 个飞书连接')
-    await waitFor(() => expect(screen.getByRole('button', { name: '新建飞书连接' })).toBeEnabled())
-    vi.useFakeTimers()
-    fireEvent.click(screen.getByRole('button', { name: '新建飞书连接' }))
+    await screen.findByRole('heading', { name: '初始化飞书连接' })
     fireEvent.change(screen.getByLabelText('连接 ID'), { target: { value: 'tenant-draft' } })
     fireEvent.change(screen.getByLabelText('连接名称'), { target: { value: '草稿租户' } })
     fireEvent.change(screen.getByLabelText('App ID'), { target: { value: 'cli-draft' } })
@@ -618,9 +585,6 @@ describe('Seal workspace', () => {
     firstRender.unmount()
     render(<App />)
     await screen.findByRole('heading', { name: 'Seal 飞书集成' })
-    await screen.findByLabelText('已配置 0 个飞书连接')
-    await waitFor(() => expect(screen.getByRole('button', { name: '新建飞书连接' })).toBeEnabled())
-    fireEvent.click(screen.getByRole('button', { name: '新建飞书连接' }))
     expect(await screen.findByText(/已恢复上次草稿/)).toBeInTheDocument()
     expect(screen.getByLabelText('连接 ID')).toHaveValue('tenant-draft')
     expect(screen.getByLabelText('App Secret')).toHaveValue('')
@@ -666,13 +630,11 @@ describe('Seal workspace', () => {
       })
     })
     vi.stubGlobal('fetch', fetchMock)
+    vi.useFakeTimers({ shouldAdvanceTime: true })
     render(<App />)
 
     await screen.findByRole('heading', { name: 'Seal 飞书集成' })
-    await screen.findByLabelText('已配置 0 个飞书连接')
-    await waitFor(() => expect(screen.getByRole('button', { name: '新建飞书连接' })).toBeEnabled())
-    vi.useFakeTimers()
-    fireEvent.click(screen.getByRole('button', { name: '新建飞书连接' }))
+    await screen.findByRole('heading', { name: '初始化飞书连接' })
     fireEvent.change(screen.getByLabelText('连接 ID'), { target: { value: 'tenant-first-save' } })
     await act(async () => {
       await vi.advanceTimersByTimeAsync(10_000)

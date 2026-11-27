@@ -5,10 +5,10 @@ import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import { Button, TextAction } from '@trada/ui/controls'
 import { CheckboxField, DisplayField, Field, SelectField } from '@trada/ui/form'
 import { PageActions, TableActions } from '@trada/ui/layout'
-import { EmptyState, LoadingState } from '@trada/ui/states'
-import { CollapsiblePanel, Panel, Section, useConfirmDialog } from '@trada/ui/surfaces'
+import { LoadingState } from '@trada/ui/states'
+import { CollapsiblePanel, Section, useConfirmDialog } from '@trada/ui/surfaces'
 import { DataTableColumnGroup, TableEmptyState, type DataTableColumnSpec } from '@trada/ui/table'
-import { ArrowLeft, Link2, Pencil, Plus, Save } from 'lucide-react'
+import { Link2, Pencil, Plus, Save } from 'lucide-react'
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react'
 
 import type { FeishuApprovalFieldMapping, FeishuApprovalOptionControl, SealAssetFolder, SealAssetVersion } from '../../shared/types'
@@ -69,7 +69,6 @@ function formatDraftSavedTime(value: string) {
 }
 
 export interface FeishuAdminWorkspaceHandle {
-  startNewConnection: () => Promise<void>
   prepareLeave: () => Promise<boolean>
   closeForNavigation: () => void
 }
@@ -98,10 +97,8 @@ export function FeishuAdminWorkspace({ ref, active, assetFolders, stampLibraryAs
   const [feishuIdentityForm, setFeishuIdentityForm] = useState({ connectionId: '', feishuUserId: '', feishuUserName: '', authUserId: '' })
   const [feishuConnectionForm, setFeishuConnectionForm] = useState<FeishuConnectionForm>(EMPTY_FEISHU_CONNECTION_FORM)
   const [creatingFeishuConnection, setCreatingFeishuConnection] = useState(false)
-  const [feishuDetailOpen, setFeishuDetailOpen] = useState(() => Boolean(new URLSearchParams(window.location.search).get('connection')))
   const [editing, setEditing] = useState(false)
   const initializedConnectionId = useRef('')
-  const startingNewConnectionRef = useRef(false)
   const navigationEpochRef = useRef(0)
   const feishuAdminLoadRef = useRef<Promise<FeishuAdminConfiguration> | null>(null)
   const identityDirty = Boolean(feishuIdentityForm.feishuUserId.trim() || feishuIdentityForm.feishuUserName.trim())
@@ -119,11 +116,15 @@ export function FeishuAdminWorkspace({ ref, active, assetFolders, stampLibraryAs
   }, [])
   const onFeishuDraftError = useCallback((message: string) => setError(message), [setError])
   const feishuDraftAutosave = useFeishuConnectionDraftAutosave({
-    enabled: creatingFeishuConnection && feishuDetailOpen,
+    enabled: creatingFeishuConnection,
     form: feishuConnectionForm,
     onDraftSaved: onFeishuDraftSaved,
     onError: onFeishuDraftError,
   })
+  const restoreFeishuDraftRef = useRef(feishuDraftAutosave.restore)
+  useEffect(() => {
+    restoreFeishuDraftRef.current = feishuDraftAutosave.restore
+  }, [feishuDraftAutosave.restore])
 
   const selectedFeishuConnection = feishuAdmin?.connections.find((item) => item.id === selectedFeishuConnectionId)
   const feishuCompanyControl = feishuApprovalControls.find((control) => control.id === feishuFields.company)
@@ -170,15 +171,42 @@ export function FeishuAdminWorkspace({ ref, active, assetFolders, stampLibraryAs
     try {
       const configuration = await request
       setFeishuAdmin(configuration)
-      setSelectedFeishuConnectionId((current) => configuration.connections.some((connection) => connection.id === current) ? current : configuration.connections[0]?.id || '')
       const requestedConnection = new URLSearchParams(window.location.search).get('connection')
-      if (requestedConnection && !configuration.connections.some((connection) => connection.id === requestedConnection)) {
-        setFeishuDetailOpen(false)
-        updateConnectionLocation('')
+      const resolvedConnection = configuration.connections.find((connection) => connection.id === requestedConnection) ?? configuration.connections[0]
+      const resolvedId = resolvedConnection?.id ?? ''
+      setSelectedFeishuConnectionId(resolvedId)
+      if (resolvedConnection) {
+        setCreatingFeishuConnection(false)
+        setEditing(false)
+        if (requestedConnection !== resolvedId) updateConnectionLocation(resolvedId)
+      } else {
+        const draft = configuration.connectionDraft
+        const draftForm: FeishuConnectionForm = draft ? {
+          id: draft.id,
+          expectedUpdatedAt: '',
+          name: draft.name,
+          appId: draft.appId,
+          appSecret: '',
+          verificationToken: '',
+          tenantKey: draft.tenantKey,
+          approvalCode: draft.approvalCode,
+          oauthRedirectUrl: draft.oauthRedirectUrl,
+          enabled: draft.enabled,
+        } : { ...EMPTY_FEISHU_CONNECTION_FORM }
+        setCreatingFeishuConnection(true)
+        setEditing(true)
+        setFeishuConnectionForm(draftForm)
+        restoreFeishuDraftRef.current(draft ?? null, draftForm)
+        setFeishuFields({ ...EMPTY_FEISHU_FIELDS })
+        setFeishuCompanyRows([])
+        setFeishuStampRows([])
+        setIgnoredStampOptionIds([])
+        setFeishuApprovalControls([])
+        if (requestedConnection) updateConnectionLocation('')
       }
       setFeishuIdentityForm((current) => ({
         ...current,
-        connectionId: current.connectionId || configuration.connections[0]?.id || '',
+        connectionId: resolvedId,
         authUserId: current.authUserId || configuration.profiles.find((profile) => profile.feishuCaseEligible)?.authUserId || '',
       }))
       return configuration
@@ -215,9 +243,9 @@ export function FeishuAdminWorkspace({ ref, active, assetFolders, stampLibraryAs
   }, [setError])
 
   useEffect(() => {
-    if (!feishuDetailOpen || !selectedFeishuConnectionId) return
+    if (!selectedFeishuConnectionId) return
     void loadFeishuApprovalOptions(selectedFeishuConnectionId)
-  }, [feishuDetailOpen, loadFeishuApprovalOptions, selectedFeishuConnectionId])
+  }, [loadFeishuApprovalOptions, selectedFeishuConnectionId])
 
   const resetFeishuMapping = useCallback((connection: FeishuAdminConfiguration['connections'][number]) => {
     setFeishuFields({ ...EMPTY_FEISHU_FIELDS, ...connection.fields })
@@ -304,52 +332,6 @@ export function FeishuAdminWorkspace({ ref, active, assetFolders, stampLibraryAs
     }
   }
 
-  async function startNewFeishuConnection() {
-    if (isSaving || startingNewConnectionRef.current || (creatingFeishuConnection && feishuDetailOpen)) return
-    startingNewConnectionRef.current = true
-    const navigationEpoch = navigationEpochRef.current
-    try {
-      const configuration = feishuAdmin ?? await loadFeishuAdmin()
-      if (!configuration || navigationEpoch !== navigationEpochRef.current) return
-      if (creatingFeishuConnection && !await saveCurrentFeishuConnectionDraftIfNeeded()) return
-      if (feishuConnectionDirty || feishuMappingDirty || identityDirty) {
-        const confirmed = await confirm({
-          title: '新建飞书连接',
-          message: '当前配置尚未保存。继续后，这些修改不会保留。',
-          confirmLabel: '放弃修改并新建',
-        })
-        if (!confirmed || navigationEpoch !== navigationEpochRef.current) return
-      }
-      setError('')
-      const draft = configuration.connectionDraft
-      const draftForm: FeishuConnectionForm = draft ? {
-        id: draft.id,
-        expectedUpdatedAt: '',
-        name: draft.name,
-        appId: draft.appId,
-        appSecret: '',
-        verificationToken: '',
-        tenantKey: draft.tenantKey,
-        approvalCode: draft.approvalCode,
-        oauthRedirectUrl: draft.oauthRedirectUrl,
-        enabled: draft.enabled,
-      } : { ...EMPTY_FEISHU_CONNECTION_FORM }
-      setCreatingFeishuConnection(true)
-      setEditing(true)
-      updateConnectionLocation('')
-      setSelectedFeishuConnectionId('')
-      setFeishuConnectionForm(draftForm)
-      feishuDraftAutosave.restore(draft ?? null, draftForm)
-      setFeishuFields({ ...EMPTY_FEISHU_FIELDS })
-      setFeishuCompanyRows([])
-      setFeishuStampRows([])
-      setIgnoredStampOptionIds([])
-      setFeishuApprovalControls([])
-      setFeishuIdentityForm((current) => ({ ...current, connectionId: '', feishuUserId: '', feishuUserName: '' }))
-      setFeishuDetailOpen(true)
-    } finally { startingNewConnectionRef.current = false }
-  }
-
   async function saveCurrentFeishuConnection() {
     const connectionId = feishuConnectionForm.id.trim()
     if (!connectionId) {
@@ -395,38 +377,6 @@ export function FeishuAdminWorkspace({ ref, active, assetFolders, stampLibraryAs
       feishuDraftAutosave.setValidating(false)
       setIsSaving(false)
     }
-  }
-
-  async function selectFeishuConnection(connectionId: string) {
-    if (connectionId === selectedFeishuConnectionId) return true
-    if (feishuConnectionDirty || feishuMappingDirty || identityDirty) {
-      const confirmed = await confirm({
-        title: '切换飞书连接',
-        message: '当前连接的流程映射尚未保存。切换后，这些修改不会保留。',
-        confirmLabel: '放弃修改并切换',
-      })
-      if (!confirmed) return false
-    }
-    setSelectedFeishuConnectionId(connectionId)
-    setFeishuIdentityForm((current) => ({ ...current, connectionId }))
-    return true
-  }
-
-  async function openFeishuConnectionConfig(connectionId: string) {
-    if (!await selectFeishuConnection(connectionId)) return
-    setError('')
-    setCreatingFeishuConnection(false)
-    setEditing(false)
-    updateConnectionLocation(connectionId)
-    setFeishuDetailOpen(true)
-  }
-
-  async function closeFeishuConnectionConfig() {
-    if (!await prepareLeave()) return
-    setFeishuDetailOpen(false)
-    setEditing(false)
-    setCreatingFeishuConnection(false)
-    updateConnectionLocation('')
   }
 
   async function cancelEditing() {
@@ -497,9 +447,8 @@ export function FeishuAdminWorkspace({ ref, active, assetFolders, stampLibraryAs
     return true
   }
   useImperativeHandle(ref, () => ({
-    startNewConnection: startNewFeishuConnection,
     prepareLeave,
-    closeForNavigation: () => { navigationEpochRef.current += 1; setFeishuDetailOpen(false); setEditing(false) },
+    closeForNavigation: () => { navigationEpochRef.current += 1; setEditing(false) },
   }))
   useEffect(() => {
     if (!active) navigationEpochRef.current += 1
@@ -511,46 +460,11 @@ export function FeishuAdminWorkspace({ ref, active, assetFolders, stampLibraryAs
             {!feishuAdmin ? (
               <LoadingState message="正在加载飞书集成配置…" />
             ) : (
-              <>
-                {!feishuDetailOpen ? <Panel title="飞书连接" titleHint="当前统一使用广荟食品飞书连接；在此维护审批字段映射、公司印章和账号绑定管理。">
-                  <div className="feishu-connection-summary">
-                    <div className="feishu-connection-count" aria-label={`已配置 ${feishuAdmin.connections.length} 个飞书连接`}>
-                      <strong>{feishuAdmin.connections.length}</strong>
-                      <span>个连接</span>
-                    </div>
-                  </div>
-                  {feishuAdmin.connections.length === 0 ? (
-                    <div className="feishu-empty-state">
-                      <EmptyState title="尚未配置飞书连接" message="新建后可继续设置附件等审批字段映射、公司印章，以及飞书用户 ID 与 Trada 用户绑定。" />
-                    </div>
-                  ) : (
-                    <div className="feishu-connection-list">
-                      {feishuAdmin.connections.map((connection) => {
-                        const identityCount = feishuAdmin.identityLinks.filter((link) => link.connectionId === connection.id).length
-                        const fieldCount = [connection.fields.company, connection.fields.stampTypes, connection.fields.reason, connection.fields.attachments].filter(Boolean).length
-                        return (
-                          <article className="feishu-connection-card" key={connection.id}>
-                            <div>
-                              <TextAction disabled={isSaving} onClick={() => void openFeishuConnectionConfig(connection.id)}>{connection.name}</TextAction>
-                              <span>{connection.id}</span>
-                            </div>
-                            <dl>
-                              <div><dt>状态</dt><dd>{connection.enabled ? '已启用' : '已停用'}</dd></div>
-                              <div><dt>必填字段</dt><dd>{fieldCount}/4</dd></div>
-                              <div><dt>账号绑定</dt><dd>{identityCount}</dd></div>
-                            </dl>
-                          </article>
-                        )
-                      })}
-                    </div>
-                  )}
-                </Panel> : <>
-                  <Section title={creatingFeishuConnection ? '新建飞书连接' : selectedFeishuConnection?.name ?? '飞书连接'} action={<PageActions>
-                    <Button disabled={isSaving} icon={<ArrowLeft size={14} />} onClick={() => void closeFeishuConnectionConfig()}>返回连接</Button>
-                    {!creatingFeishuConnection ? editing
+                  <Section title={creatingFeishuConnection ? '初始化飞书连接' : selectedFeishuConnection?.name ?? '飞书连接'} action={!creatingFeishuConnection ? <PageActions>
+                    {editing
                       ? <Button disabled={isSaving} onClick={() => void cancelEditing()}>退出编辑</Button>
-                      : <Button disabled={isSaving} icon={<Pencil size={14} />} onClick={() => setEditing(true)}>编辑配置</Button> : null}
-                  </PageActions>}>
+                      : <Button disabled={isSaving} icon={<Pencil size={14} />} onClick={() => setEditing(true)}>编辑配置</Button>}
+                  </PageActions> : undefined}>
                   <div className="feishu-connection-detail">
                   <CollapsiblePanel defaultOpen key={`base-${editing}`} title="基础连接" titleHint="填写企业自建应用信息并验证。密钥只会加密保存，不会回显。">
                   {editing ? <form className="feishu-connection-form" onSubmit={(event) => { event.preventDefault(); void saveCurrentFeishuConnection() }}>
@@ -796,8 +710,6 @@ export function FeishuAdminWorkspace({ ref, active, assetFolders, stampLibraryAs
                     </Button>
                   </div> : null}
                   </Section>
-                </>}
-              </>
             )}
           </section>
   )

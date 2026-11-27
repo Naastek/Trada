@@ -88,12 +88,14 @@ export function FeishuIdentityMappingsPage({ preferredConnectionId = '', onConne
     })
   }, [accountById, links, query])
 
+  const currentConnection = connections.find((connection) => connection.id === connectionId) ?? connections[0]
+
   if (loading && !connections.length) return <LoadingState message="正在读取账号绑定…" />
   return <div className="feishu-mappings">
     {error ? <ErrorState message={error} action={<Button onClick={() => setError('')}>关闭</Button>} /> : null}
     {notice ? <SuccessState message={notice} /> : null}
-    <Panel title="账号绑定管理" titleHint="账号绑定按飞书连接隔离；同一 Trada 用户可在不同飞书连接中分别绑定对应组织的飞书账号。">
-      <SelectField ariaLabel="飞书连接" label="飞书连接" options={connections.map((connection) => ({ value: connection.id, label: connection.name }))} sortOptions={false} value={connectionId} onChange={(nextConnectionId) => { setConnectionId(nextConnectionId); onConnectionChange?.(nextConnectionId) }} />
+    <Panel title="账号绑定管理" titleHint="账号绑定按飞书连接隔离；用于查看或人工维护当前飞书连接的账号映射。">
+      {currentConnection ? <p className="muted">当前飞书连接：<strong>{currentConnection.name}</strong></p> : null}
       <TableToolbar
         actions={<Button icon={<Plus size={15} />} variant="primary" onClick={add}>新增账号绑定</Button>}
         activeFilters={query.trim() ? [{ key: 'query', label: '关键词', value: query.trim(), onRemove: () => setQuery('') }] : undefined}
