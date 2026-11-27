@@ -846,4 +846,79 @@ describe('FormDesk Core PG reader & authorization', () => {
     const failedBoot = await adminAgent.get('/api/bootstrap').expect(503)
     expect(failedBoot.body.message ?? failedBoot.body.error).toMatch(/Folio|核心资料库/)
   })
+
+  it('keeps upstream purchase contracts visible to restricted users even without customer_group_id while filtering unauthorized sale contracts', async () => {
+    const allowedCust = repository.createRecord('customers', {
+      name: '上海佳规供应链管理有限公司',
+      shortName: '佳规',
+      pickupServiceCompanyId: '',
+      deliveryServiceCompanyId: '',
+    })
+    repository.archiveLegacyFolioAlias('customers', allowedCust.id, 'fe-jiagui')
+
+    const restrictedUser = repository.createUser({
+      username: 'user-purchase-check',
+      name: '制单专员',
+      role: 'user',
+      customerIds: [allowedCust.id],
+    })
+
+    const coreRecords = [
+      { id: 'fg-xsy', kind: 'groups', code: 'FG-000004', version: 1, availability: 'available', fields: { 集团名称: '星双耀集团', 往来角色: ['供应商'] } },
+      { id: 'fe-jiagui', kind: 'entities', code: 'FE-000005', version: 1, availability: 'available', fields: { 全名: '上海佳规供应链管理有限公司', 简称: '佳规', 主体用途: ['往来主体'], 往来角色: ['客户'], 资料状态: '正常' } },
+      { id: 'fe-other-cust', kind: 'entities', code: 'FE-000006', version: 1, availability: 'available', fields: { 全名: '其他未授权客户', 简称: '其他客户', 主体用途: ['往来主体'], 往来角色: ['客户'], 资料状态: '正常' } },
+      { id: 'fe-xsy', kind: 'entities', code: 'FE-000008', version: 1, availability: 'available', fields: { 全名: '星双耀食品供应链有限公司', 简称: '星双耀', 主体用途: ['往来主体'], 往来角色: ['供应商'], 所属集团: ['fg-xsy'], 资料状态: '正常' } },
+    ]
+    const coreContracts = [
+      {
+        id: 'fc-purchase-no-group',
+        code: 'FC-000015',
+        title: '采购合同2026112003',
+        original_contract_number: '2026112003',
+        contract_kind: 'purchase',
+        customer_group_id: null,
+        signed_date: '2026-11-20',
+        created_at: '2026-11-27T07:21:41Z',
+        counterparty_entity_id: 'fe-xsy',
+      },
+      {
+        id: 'fc-purchase-supplier-group',
+        code: 'FC-000016',
+        title: '采购合同2026112004',
+        original_contract_number: '2026112004',
+        contract_kind: 'purchase',
+        customer_group_id: 'fg-xsy',
+        signed_date: '2026-11-20',
+        created_at: '2026-11-27T07:22:00Z',
+        counterparty_entity_id: 'fe-xsy',
+      },
+      {
+        id: 'fc-sale-unauthorized',
+        code: 'FC-000017',
+        title: '未授权销售合同',
+        original_contract_number: 'SALE-OTHER-01',
+        contract_kind: 'sale',
+        customer_group_id: null,
+        signed_date: '2026-11-20',
+        created_at: '2026-11-27T07:23:00Z',
+        counterparty_entity_id: 'fe-other-cust',
+      },
+    ]
+
+    const corePool: CoreQueryable = {
+      query: (async (sql: string) => {
+        if (sql.includes('from folio.contracts')) return { rows: coreContracts }
+        return { rows: coreRecords }
+      }) as CoreQueryable['query'],
+    }
+
+    const app = await createTestApp(repository, { corePool })
+    const userAgent = request.agent(app)
+    await userAgent.post('/api/auth/login').send({ username: restrictedUser.username, password: initialPasswordFor(restrictedUser.username) }).expect(200)
+    const boot = await userAgent.get('/api/bootstrap').expect(200)
+
+    const numbers = boot.body.masterData.contracts.map((c: { contractNumber: string }) => c.contractNumber)
+    expect(numbers).toEqual(expect.arrayContaining(['2026112003', '2026112004']))
+    expect(numbers).not.toContain('SALE-OTHER-01')
+  })
 })

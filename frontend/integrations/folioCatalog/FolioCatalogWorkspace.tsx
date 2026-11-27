@@ -956,6 +956,7 @@ export function FolioCatalogWorkspace({
     readGroupingDefault: hasCapability('records.view') && !readonlyPreview,
     canSaveGroupingDefault: masterDataWritable && hasCapability('records.edit'),
     onEditCell: catalog.key !== 'contracts' && masterDataWritable && hasCapability('records.edit') ? editCatalogCell : undefined,
+    openActionLabel: catalog.key === 'contracts' ? (masterDataWritable && hasCapability('records.edit') ? '编辑' : '查看') : undefined,
     disabled: saving || uploading,
     ...(catalog.key !== 'contracts' && masterDataWritable && hasCapability('records.edit')
       ? {
@@ -1128,7 +1129,7 @@ export function FolioCatalogWorkspace({
         value={draft[field.name]}
         onChange={(value) => {
           updateDraft(field.name, value)
-          if (catalog.key === 'contracts' && field.name === '签约相对方' && Array.isArray(value) && value.length > 0) {
+          if (catalog.key === 'contracts' && field.name === '签约相对方' && draft['合同类型'] !== '采购合同' && Array.isArray(value) && value.length > 0) {
             const currentGroup = draft['客户集团']
             if (!Array.isArray(currentGroup) || currentGroup.length === 0) {
               const matched = boot.records.find((r) => r.kind === 'entities' && r.id === value[0])

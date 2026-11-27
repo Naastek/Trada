@@ -8,7 +8,7 @@ import { Ellipsis, Pencil, Pin, Search } from 'lucide-react'
 import { Button as MenuButton, Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components'
 import { Checkbox } from '@trada/ui/checkbox'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
-import { Button, IconButton } from '@trada/ui/controls'
+import { Button, IconButton, TextAction } from '@trada/ui/controls'
 import { Modal, ModalActions } from '@trada/ui/surfaces'
 import { SearchField } from '@trada/ui/form'
 import { LoadingState } from '@trada/ui/states'
@@ -92,6 +92,7 @@ export type FolioCatalogTableProps = {
   emptyKind: 'none' | 'filtered' | null
   disabled: boolean
   onOpen: (record: FolioRecord) => void
+  openActionLabel?: string
   toolbarActions?: ReactNode
   readGroupingDefault?: boolean
   canSaveGroupingDefault?: boolean
@@ -168,6 +169,7 @@ export function FolioCatalogTable({
   emptyKind,
   disabled,
   onOpen,
+  openActionLabel,
   toolbarActions,
   rowEditor,
   onEditCell,
@@ -238,8 +240,8 @@ export function FolioCatalogTable({
   const resizeColumn = (key: string, width: number) => {
     setManualWidths(current => ({ ...current, [key]: Math.max(80, Math.round(width)) }))
   }
-  const showActions = Boolean(rowEditor)
-  const actionWidth = rowEditor ? (rowEditor.mobile ? 120 : 176) : 0
+  const showActions = Boolean(rowEditor) || Boolean(openActionLabel)
+  const actionWidth = rowEditor ? (rowEditor.mobile ? 120 : 176) : openActionLabel ? 84 : 0
   const columnCount = columns.length + Number(showActions)
   const [sticky, setSticky] = useState<{ offsets: Record<string, number>; width: number; lastKey: string | null }>({ offsets: {}, width: 0, lastKey: null })
 
@@ -535,6 +537,8 @@ export function FolioCatalogTable({
     const pending = pendingDraftIds?.includes(record.id)
     const selectable = batchMode && Boolean(onStageSelect) && singleSelectColumns.some(({ key }) => editableField(record, key))
     const code = record.code?.trim() || '待编号'
+    const openDisabled = disabled || Boolean(rowEditor) || Boolean(rangeDraftIds?.includes(record.id))
+    const openTitle = openActionLabel ? `${openActionLabel}${catalog.label}` : '打开完整资料详情'
     return <tr className={editing ? 'folio-table__row folio-row-edit' : 'folio-table__row'}
       aria-label={editing ? `${catalog.label}行编辑` : undefined} data-folio-fill-row={record.id} key={record.id}>
       {columns.map(column => {
@@ -553,6 +557,7 @@ export function FolioCatalogTable({
         const editLabel = `编辑${headerLabel(column.key)} · ${record.code ?? String(record.fields[catalog.nameField])}`
         const editDisabled = disabled || Boolean(rowEditor && !edited) || staged && !target
         const editorVisibility = active && !rowEditor?.mobile ? { visibility: 'hidden' as const } : undefined
+        const openFromName = !onEditCell && catalog.key === 'contracts' && column.key === catalog.nameField
         return <td key={column.key} {...frozenProps} className={`folio-data-cell ${frozenProps.className ?? ''}`}
           data-fill-highlighted={highlighted || undefined}>
           {column.key === 'code'
@@ -560,8 +565,8 @@ export function FolioCatalogTable({
                 {selectable && visibleRows.some(row => row.id === record.id) ? <Checkbox size="compact"
                   ariaLabel={`选择资料 · ${code}`} disabled={!bulkEnabled} checked={checkedRows.includes(record.id)}
                   onCheckedChange={checked => setCheckedRows(current => checked ? [...current, record.id] : current.filter(id => id !== record.id))} /> : null}
-                <button className="folio-cell-action folio-code-action" type="button" disabled={disabled || Boolean(rowEditor) || rangeDraftIds?.includes(record.id)}
-                  aria-label={`查看资料 · ${code}`} title="打开完整资料详情" onClick={() => onOpen(record)}>{code}</button>
+                <button className="folio-cell-action folio-code-action" type="button" disabled={openDisabled}
+                  aria-label={`查看资料 · ${code}`} title={openTitle} onClick={() => onOpen(record)}>{code}</button>
                 {pending ? <span className="folio-pending-draft" title="点击任一可编辑格继续">{failedDraftIds?.includes(record.id) ? '草稿待重试' : '草稿'}</span> : null}
               </div>
             : links
@@ -581,6 +586,11 @@ export function FolioCatalogTable({
                   onClick={() => target ? stageRange(record.id) : onEditCell(record, field.name)}>
                   {renderCell(displayRecord, column.key)}
                 </button>
+            : openFromName
+              ? <button className="folio-cell-action folio-code-action" type="button" disabled={openDisabled}
+                  title={openTitle} onClick={() => onOpen(record)}>
+                  {renderCell(record, column.key)}
+                </button>
               : renderCell(record, column.key)}
           {active && !rowEditor?.mobile ? <div className="folio-cell-editor-overlay">{rowEditor?.renderCell(column.key)}</div> : null}
           {active && canDrag && sourceColumn?.key === column.key ? <button type="button" ref={fillHandleRef} className="folio-fill-handle"
@@ -590,7 +600,7 @@ export function FolioCatalogTable({
             onClick={event => { if (event.detail === 0) setRangePickSource(rangeSource) }} /> : null}
         </td>
       })}
-      {showActions ? <td className={editing ? "folio-edit-actions folio-edit-actions--frozen" : "folio-edit-actions"}>{editing ? rowEditor?.actions : null}</td> : null}
+      {showActions ? <td className={editing ? "folio-edit-actions folio-edit-actions--frozen" : "folio-edit-actions"}>{editing ? rowEditor?.actions : openActionLabel ? <TextAction disabled={openDisabled} icon={openActionLabel === '编辑' ? <Pencil size={14} aria-hidden="true" /> : undefined} title={`${openActionLabel}${catalog.label} · ${code}`} onClick={() => onOpen(record)}>{openActionLabel}</TextAction> : null}</td> : null}
     </tr>
   }
 
@@ -865,7 +875,7 @@ export function FolioCatalogTable({
                 </th>
                 )
               })}
-              {showActions ? <th scope="col" className="folio-edit-actions--frozen">编辑操作</th> : null}
+              {showActions ? <th scope="col" className={rowEditor ? 'folio-edit-actions--frozen' : 'folio-edit-actions'}>{rowEditor ? '编辑操作' : '操作'}</th> : null}
             </tr>
           </thead>
           <tbody>

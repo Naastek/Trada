@@ -927,6 +927,7 @@ export default function App() {
     readGroupingDefault: hasCapability('records.view') && !readonlyPreview,
     canSaveGroupingDefault: masterDataWritable && hasCapability('records.edit'),
     onEditCell: catalog.key !== 'contracts' && masterDataWritable && hasCapability('records.edit') ? editCatalogCell : undefined,
+    openActionLabel: catalog.key === 'contracts' ? (masterDataWritable && hasCapability('records.edit') ? '编辑' : '查看') : undefined,
     disabled: saving || uploading,
     ...(catalog.key !== 'skus' && catalog.key !== 'contracts' && masterDataWritable && hasCapability('records.edit') ? {
       onStageSelect: stageSelectDrafts,

@@ -333,6 +333,15 @@ describe('FormDesk single-sidebar Folio fusion', () => {
     expect(screen.getByRole('button', { name: '保存合同修改' })).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: '取消' }))
 
+    // Clicking the contract name or row-end 编辑 button also opens the shared ContractEditorModal
+    await userEvent.click(screen.getByRole('button', { name: '上海客户年度销售合同' }))
+    expect(await screen.findByRole('dialog', { name: '编辑合同 · FC-000001' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '取消' }))
+
+    await userEvent.click(screen.getByRole('button', { name: '编辑' }))
+    expect(await screen.findByRole('dialog', { name: '编辑合同 · FC-000001' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '取消' }))
+
     // Clicking 新增合同 opens the shared ContractEditorModal in create mode
     await userEvent.click(screen.getByRole('button', { name: '新增合同' }))
     expect(await screen.findByRole('dialog', { name: '录入新合同' })).toBeInTheDocument()
@@ -347,8 +356,9 @@ describe('FormDesk single-sidebar Folio fusion', () => {
     await userEvent.click(screen.getByRole('button', { name: '合同' }))
     expect(await screen.findByText('上海客户年度销售合同')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '新增合同' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '编辑' })).not.toBeInTheDocument()
 
-    await userEvent.click(screen.getByRole('button', { name: /FC-000001/ }))
+    await userEvent.click(screen.getByRole('button', { name: '查看' }))
     expect(await screen.findByRole('dialog', { name: '查看合同 · FC-000001' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '保存合同修改' })).not.toBeInTheDocument()
   })
