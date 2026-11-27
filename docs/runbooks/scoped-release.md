@@ -192,7 +192,7 @@ fixture 在系统临时目录构造合成静态文件、版本清单和命令替
 
 ## Folio primary 升级与恢复的发布门禁
 
-本节用于已启用 primary 的完整升级与失败恢复，沿用 `--folio-read-model` 参数。首次切出旧 writer 的入口和步骤已退役，未完成的历史提升仅按[正式运行与恢复](folio-primary-cutover.md)继续。持久 fence 的校验见[启动屏障](folio-read-model-guard.md)。工具提交与生产 `current` 的身份分别记录，纯工具发布无需启动应用维护。
+本节用于已启用 primary 的完整升级与失败恢复（注：当前生产已统一为 Core PostgreSQL，常规发布直接使用 `npm run deploy:production`）。首次切出旧 writer 的入口和步骤已退役；工具提交与生产 `current` 的身份分别记录，纯工具发布无需启动应用维护。
 
 1. **维护前预检。** 既有 PassAuth 与 Folio 私有 env 必须各有唯一、足够强且相同的 `TRADA_INTERNAL_TOKEN`；探针只在服务器进程内读取，不生成、复制、打印或回传 token。缺失或不一致在维护前失败。公开构建输出先规范为文件 `0644`、目录 `0755`；rsync 暂存后再次验证，并以 `www-data` 实际读/遍历。只处理专用公开 dist/stage；链接、私有文件和测试源码拒绝进入公开树，后端、env、数据库权限不放宽。
 2. **同会话许可转换。** 一致性备份、持久 fence 和消费者启动在受控维护内执行。Folio 投影前，原 PostgreSQL 会话先取得 `821074002` 的共享许可，再释放同键独占许可；重叠阶段逐项验证持锁状态，持续保留 `821074001` 备份/恢复独占锁、legacy 独占锁、部署 flock 和 watchdog。不得先解锁再重建会话。开始转换后任何失败保留维护与候选证据，不自动启动旧 writer 或恢复旧数据库。

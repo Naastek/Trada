@@ -1,6 +1,6 @@
 # 备份维护与保留
 
-状态：现行维护契约。共享主机维护工具于 2026-09-29 安装并完成当时范围的真实日备份验证；现行 v5 生产者的安装状态以主机 `--installed` 检查及实际执行回执为准，不能仅凭覆盖声明推断。本文记录可公开的规则；服务器位置、脚本哈希、权限、锁、回滚副本和执行回执保存在[共享服务器信息目录](../../docs/runbooks/online-dual-app-runbook.md)的 `docs/shared-backup-maintenance.md`。
+状态：现行维护契约。共享主机维护工具于 2026-09-29 安装并完成当时范围的真实日备份验证；现行 v5 生产者的安装状态以主机 `--installed` 检查及实际执行回执为准，不能仅凭覆盖声明推断。本文记录可公开的规则；服务器位置、脚本哈希、权限、锁、回滚副本和执行回执保存在仓库外共享服务器信息目录（`/Users/junyu/DevProjects/SC Server Info/`）的 `docs/shared-backup-maintenance.md`。
 
 ## Expenses 的备份范围
 

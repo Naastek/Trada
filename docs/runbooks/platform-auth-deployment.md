@@ -208,7 +208,7 @@ non-retryable and reports `committed: true`.
    directory, run `nginx -t`, and reload Nginx only after the test succeeds.
 8. Require `TRADA_PUBLIC_ORIGIN=<https-origin>` in the private deployment env;
    the deploy script performs normal-TLS shell checks through that origin.
-9. Verify the broader public routes with `docs/runbooks/online-dual-app-runbook.md`.
+9. Verify the broader public routes under `/trada/` and all runtime-enabled apps in `trada/foundation/shared/src/app-manifest.json`.
 
 ### Account deletion App adapters
 

@@ -1,12 +1,12 @@
 # Folio 资料中心后端
 
-当前方向：Folio 正式维护共同资料，飞书只接收单向备份。primary 正常同步自动接入 FormDesk、Stoka、Richer 各自支持的有效资料，并扫描补齐以往漏接记录；不以已有 baseline 或旧任务成功作为跳过新资料的依据。接入和原字段投影都完成后才报告应用同步成功，飞书备份独立执行。自动接入适配器按消费端登记；已支持 FormDesk、Stoka、Richer，按已配置连接投递，缺失连接和接入失败如实报未完成；缺本地业务配置的资料先进入可见待配置目录。primary 模式包含持久发送任务、填写/编辑入口和受许可的生产装配；生产升级与恢复走[正式运行与恢复入口](../../../docs/runbooks/folio-primary-cutover.md)，沿用已有许可和台账。见 [当前契约](../../../docs/product/master-data-center/FOLIO_PRIMARY_CONTRACT.md)。以下 legacy/read-model 内容只描述兼容行为。
+当前方向：Folio 正式维护共同资料，生产已统一运行 Core PostgreSQL。发布与恢复走[范围发布与中断恢复](../../../docs/runbooks/scoped-release.md)，当前契约见 [FOLIO_PRIMARY_CONTRACT.md](../../../docs/product/master-data-center/FOLIO_PRIMARY_CONTRACT.md)。以下 legacy/read-model 内容只描述历史兼容行为。
 
 Folio 在自己的 SQLite 中保存五类日常共同资料、历史集团主体关系、来源映射、飞书同步基线、冲突、任务、附件登记与最小审计元数据。它不访问或写入 FormDesk、Stoka、Richer 的业务数据库。
 
 正式模式与兼容接口分别见[资料中心索引](../../../docs/product/master-data-center/README.md)。`GET /api/health` 无需认证；其余 `/api/*` 使用 PassAuth required。primary 和 legacy 模式下具备 Folio grant 的账号可新增、编辑资料；来源投影冲突仍只允许平台管理员处理。
 
-兼容环境仍支持 legacy/read-model 装配；生产已采用 primary。许可、台账和失败恢复继续按 [正式资料运行与恢复](../../../docs/runbooks/folio-primary-cutover.md) 执行，不能直接切换环境变量启用旧 writer。
+兼容环境仍支持 legacy/read-model 装配；生产已采用 Core PostgreSQL 与 primary 模式。许可、台账和失败恢复按 [范围发布与中断恢复](../../../docs/runbooks/scoped-release.md) 执行，不能直接切换环境变量启用旧 writer。
 
 日常资料类别是 `groups`（往来集团）、`entities`（主体）、`products`、`skus` 和 `locations`（仓库资料）。`memberships` 只保留历史记录、来源映射和修订供读取，不再新增、编辑或同步。维护字段由 `server/catalog.ts` 定义；自动编号、飞书记录 ID、旧仓库客户/收货主体关联和来源证据仍独立保存，不用名称合并，也不把客户关联推断为仓库所属。空标量值是 `null`，可选单条关联是 `[]`，资料状态可为 `null`（待确认），新建记录默认明确写入“正常”。
 
@@ -59,11 +59,11 @@ The verified Feishu change inbox keeps each record's events in its existing `(re
 
 Startup adds only retry metadata, indexes and a recovery audit table to this app's SQLite database. It does not rewrite event payloads or business records. Deploying this change requires a separately approved migration/release review; local tests are not production migration approval.
 
-Administrator-only recovery uses `GET /api/sync/change-events` (at most 100 failed pending events) and `POST /api/sync/change-events/:eventId/retry` with `{ "actionIndex": 0 }`. The latter releases the retry delay; the normal worker processes the event on its next cycle. A repeated recovery request before processing is a no-op. Recovery records the actor, event identity and time and cannot bypass an earlier event for the same record. These are operational administrator endpoints; no ordinary business UI is added. See [recovery and validation](../../../docs/runbooks/folio-change-event-recovery.md).
+Administrator-only recovery uses `GET /api/sync/change-events` (at most 100 failed pending events) and `POST /api/sync/change-events/:eventId/retry` with `{ "actionIndex": 0 }`. The latter releases the retry delay; the normal worker processes the event on its next cycle. A repeated recovery request before processing is a no-op. Recovery records the actor, event identity and time and cannot bypass an earlier event for the same record. These are operational administrator endpoints; no ordinary business UI is added.
 
 ## 单向采集基础（尚未切换运行时）
 
-兼容环境仍支持 legacy/read-model 装配；生产已采用 primary。许可、台账和失败恢复继续按 [正式资料运行与恢复](../../../docs/runbooks/folio-primary-cutover.md) 执行，不能直接切换环境变量启用旧 writer。
+兼容环境仍支持 legacy/read-model 装配；生产已采用 Core PostgreSQL 与 primary 模式。许可、台账和失败恢复按 [范围发布与中断恢复](../../../docs/runbooks/scoped-release.md) 执行，不能直接切换环境变量启用旧 writer。
 
 当前 `sync.run` 仍走原有双向同步，不能当作只读刷新入口；联系人仍由 Folio 本地维护。本轮没有修改真实凭据或权限，也没有接入定时任务。可从仓库根目录执行离线验收，全部响应来自注入的合成夹具，不读取环境配置、不访问真实飞书或数据库：
 
@@ -75,7 +75,7 @@ node --import tsx backend/apps/folio/scripts/verifyFeishuRead.ts
 
 第二阶段已实现持久暂存、全批事务发布、失败保留有效字段、版本化停用/删除保护，以及复用现有 consumer/CAS 投影。隔离验收需显式 `createRepository(path, { readModel: 'isolated' })` 与服务 `mode: 'isolated'`，生产/预发仍拒绝隔离模式。正式 `index.ts` 的独立许可装配见下文“正式只读运行装配”；默认 legacy 与旧 `sync.run` 不自动切换。已启用读模型的库不能关开关后按普通库打开。
 
-兼容环境仍支持 legacy/read-model 装配；生产已采用 primary。许可、台账和失败恢复继续按 [正式资料运行与恢复](../../../docs/runbooks/folio-primary-cutover.md) 执行，不能直接切换环境变量启用旧 writer。
+兼容环境仍支持 legacy/read-model 装配；生产已采用 Core PostgreSQL 与 primary 模式。许可、台账和失败恢复按 [范围发布与中断恢复](../../../docs/runbooks/scoped-release.md) 执行，不能直接切换环境变量启用旧 writer。
 
 
 ## 隔离完整 HTTP / 页面验收
@@ -88,7 +88,7 @@ node --import tsx backend/apps/folio/scripts/verifyFeishuRead.ts
 
 `FOLIO_BACKGROUND_MODE=paused` 是显式运维暂停，缺省 `active` 保持原有行为；未知值启动失败。暂停不运行旧 sync、订阅检查、删除/变更事件处理或定时投影，关闭时也不补跑投影；HTTP 的非读取方法在浏览器、consumer 和飞书回调路由之前返回503。健康响应含 `maintenancePaused: true`，身份校验与已有GET仍可验证。暂停不会跳过数据库初始化/增量DDL，也不是生产只读模式；不应把它理解为整库不可写。
 
-兼容环境仍支持 legacy/read-model 装配；生产已采用 primary。许可、台账和失败恢复继续按 [正式资料运行与恢复](../../../docs/runbooks/folio-primary-cutover.md) 执行，不能直接切换环境变量启用旧 writer。
+兼容环境仍支持 legacy/read-model 装配；生产已采用 Core PostgreSQL 与 primary 模式。许可、台账和失败恢复按 [范围发布与中断恢复](../../../docs/runbooks/scoped-release.md) 执行，不能直接切换环境变量启用旧 writer。
 
 ### 正式只读运行装配
 

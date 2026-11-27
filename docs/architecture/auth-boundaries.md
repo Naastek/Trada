@@ -8,26 +8,29 @@ manifest 中全部运行应用（包括 Folio、Buttercheck、Label）与 platfo
 
 共享认证解决“这个人是谁、账号是否可用、是否已经登录”，并以平台管理员标记声明跨 App 的全局管理员身份。各业务模块仍决定普通用户在本模块能做什么，并在自己的边界内保存、校验和审计业务权限；平台管理员进入任一 App 时必须按该 App 管理员生效，不能被模块本地普通角色或权限覆盖降级。PassAuth 可以作为管理员统一入口，通过模块内部管理 API 查询和设置普通用户的模块业务权限。
 
-## 当前角色与管理入口
+## 当前权限模型与管理入口
 
-账号管理统一从 **PassAuth → 用户与权限** 进入；原 `view=permissions` 地址保持有效。先创建/管理共享账号并开通 App，再在该账号的「配置权限」中逐 App 设置角色、功能权限和数据范围。
+账号管理统一从 **PassAuth（`/trada/passauth/`）** 进入（旧 `?view=permissions` 地址保持兼容）。全站已收口为**两档系统身份 + 跨软件岗位模板 + 各应用细分功能权限**：
 
-| 应用 | 普通账号可配置的业务角色 | 数据与管理边界 |
-| --- | --- | --- |
-| PassAuth | 普通账号 / 平台管理员（账号类型）；跨软件岗位模板与汇报关系 | 共享账号、会话、App 开通、跨软件岗位模板定义与直属上级汇报树；不持久化单人业务权限副本 |
-| FormDesk | 管理员 / 普通用户 | 客户授权与可访问资料范围；产品常用和个人显示偏好不授予权限；本人签名留在 FormDesk |
-| Stoka | 管理员 / 计划员 / 销售助理 / KA / 库存更新员 / 船期计划员 / 总览看板 | 功能权限与客户范围；默认客户只是筛选偏好 |
-| Seal | 管理员 / 用印员 | 本地启停、功能权限、用印记录归属和资产授权 |
-| Richer | 管理员 / 财务 / 业务员 | 业务员看本人及组织树下属业务与合同；财务/管理员看全局；治理权限仍仅管理员 |
-| Expenses | 无独立业务角色 | 普通账号使用本人报销；平台管理员另可维护共享规则 |
-| Calculator | 无独立业务角色 | 所有账号（含平台管理员）只管理本人测算记录 |
-| Folio | 无独立业务角色 | 显式 Folio grant 控制进入与资料维护；来源投影冲突限平台管理员；只读模式仍限制主档写入 |
-| Buttercheck | 无独立业务角色 | 显式模块授权；临时原件和结果仅在已认证会话内存处理 |
-| Label | 无独立业务角色 | 所有账号（含平台管理员）只读写本人标签模板；主体与联系人通过 Folio 服务端接口读取 |
+- **两档系统身份**：`系统管理员` / `普通用户`。各应用侧栏左下角与权限界面统一展示这两档身份，不再展示已取消的子软件内固定角色或备注跳变。
+- **去软件内固定角色**：PassAuth 权限抽屉与软件授权页直接配置各应用的细分功能权限与数据范围，可通过**岗位模板（人员角色）**一键套用并支持按人微调；组织架构树维护直属上级汇报关系，通过 `subordinateAccountIds` 供支持按负责人隔离的应用放行上级查看下属记录。
+- **权限归属不变**：各业务应用的细分功能权限与数据范围仍由各自数据库持久化、服务端逐接口强制校验并记录审计；PassAuth 只做统一编排与转发，不持久化单人业务权限副本。
 
-上述角色键保持兼容；整理展示与管理入口不迁移或重写历史角色、授权、归属。平台管理员的有效 App 角色固定为管理员，账号停用、改密与会话门禁仍适用；普通账号被授予某一个 App 的管理员角色不会成为平台管理员。
+| 应用 | 数据范围与权限归属边界 |
+| --- | --- |
+| PassAuth（账号） | 共享账号、会话、两档系统身份、App 开通、跨软件岗位模板定义与组织汇报树；托管个人「飞书账号」与管理员「飞书集成」（仅 Seal / Expenses） |
+| FormDesk（制单） | 细分功能权限与客户范围；产品常用和个人显示偏好不授予权限；个人签名统一托管于 Folio |
+| Stoka（计划） | 细分功能权限（计划、订单、库存与在途矩阵、共享计划放大、业务规则、备份与恢复等）与客户范围；默认管理客户只是筛选偏好 |
+| Pacta（合同履约） | 业务员 100% 履约主工作台：细分功能权限与负责人/汇报树数据范围；只读 Folio 无价格主档与合同，不读取 Richer 财务表 |
+| Richer（管理会计） | 管理层与财务只读看数、经营分析与收付款核销：细分功能权限与汇报树数据范围；敏感治理与财务核销权限由后端独立校验 |
+| Seal（用印） | 细分功能权限、用印归档与资产授权；企业飞书连接收口为广荟食品 |
+| Expenses（报销） | 普通用户使用本人报销工作台与个人「偏好设置」；系统管理员维护共享规则与广荟食品飞书连接 |
+| Calculator（盈利测算） | 所有账号（含系统管理员）只管理本人测算记录 |
+| Folio（资料） | 显式 Folio grant 与细分维护权限控制共同资料及印章与签名；冲突治理限系统管理员 |
+| Buttercheck（为了黄油！） | 显式模块授权；临时原件和结果仅在已认证会话内存处理 |
+| Label（标签） | 所有账号（含系统管理员）只读写本人标签模板；主体与联系人通过 Folio 服务端接口读取 |
 
-角色与显示备注必须分开：业务 App 侧栏显示本 App 的中文有效角色，平台身份在 PassAuth 账号中心显示；侧栏过滤与当前角色重复的备注但不改写原值。历史 `platformRoleLabel` / `module_grants.display_label` 仅作为明确标注的「备注」呈现，不参与授权，也不覆盖真实身份。PassAuth 的备注面板实时读取 FormDesk/Stoka/Seal/Richer 的角色；读取失败标明不可用，不能猜测普通角色。Expenses、Calculator、Richer 当前不使用侧栏备注，面板不提供这些 App 的备注编辑。
+系统管理员的有效应用权限固定为该应用最高权限，账号停用、改密与会话门禁仍适用；普通用户被授予某一个应用的管理细分权限不会成为系统管理员。历史数据库中的旧角色列与 `module_grants.display_label` 仅作底层兼容保留，不作为前端角色单选入口。
 
 模块显示备注使用独立 `PUT /api/passauth/accounts/:id/module-grants/:moduleKey/role-label`，请求仅包含 `roleLabel`。该接口在管理员全局锁内读取最新 grant、保留开通状态、原子记录审计；不初始化模块 profile，不允许附带 `enabled`。因此编辑旧页面中的备注也不能重新打开已收回的 App。
 
@@ -118,23 +121,10 @@ Expenses 不创建模块本地 profile 或角色表；有效角色直接由 Pass
 
 当前代码和部署文档采用 `/trada/` 下的模块前缀路由，避免和同服务器其它项目冲突：
 
-- `/trada/`：应用切换器。它检查 PassAuth 会话，已登录时按分组展示已开通的应用和 PassAuth 入口，未登录时进入统一登录页。
+- `/trada/`：「所有应用」独立主页。检查 PassAuth 会话，已登录时按 4 个分类展示已开通的应用和业务流程，未登录时进入统一登录页。
 - `/trada/login`：共享登录页。
-- `/trada/formdesk`：FormDesk 模块。
-- `/trada/stoka`：Stoka 模块。
-- `/trada/seal`：Seal 用印归档模块。
-- `/trada/expenses`：Expenses 独立报销工具。
-- `/trada/richer`：Richer 管理会计工具。
-- `/trada/calculator`：Calculator 盈利测算工具入口。
-- `/trada/account-center`：共享账号中心。
-- `/trada/passauth/api/auth/*`：共享登录、退出、当前账号、密码和账号状态 API。
-- `/trada/passauth/api/passauth/*`：PassAuth 账号中心和模块授权 API。
-- `/trada/formdesk/api/*`：FormDesk API。
-- `/trada/stoka/api/*`：Stoka API。
-- `/trada/seal/api/*`：Seal API。
-- `/trada/expenses/api/*`：Expenses API。
-- `/trada/richer/api/*`：Richer API。
-- `/trada/calculator/api/*`：Calculator API。
+- `/trada/passauth/`：PassAuth（账号）入口（含个人「飞书账号」`?view=feishu-account` 与管理员「飞书集成」；旧 `/trada/account-center` 路径不作为新入口）。
+- `/trada/formdesk/`、`stoka/`、`pacta/`、`richer/`、`seal/`、`expenses/`、`calculator/`、`folio/`、`buttercheck/`、`label/`：各业务应用入口，对应 API 前缀 `/trada/<app>/api/*`，以 `trada/foundation/shared/src/app-manifest.json` 为唯一来源。
 
 未注册的工作区路径统一返回 404，不作为其他 App 的别名。
 

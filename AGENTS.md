@@ -14,11 +14,12 @@ App 身份、端口、路径和生命周期以 `trada/foundation/shared/src/app-
 
 | 任务 | 文档 |
 |---|---|
+| 业务词典、应用定名与禁用旧词 | [CONTEXT.md](CONTEXT.md) |
 | 日常开发、验证、完成标准 | [docs/development.md](docs/development.md) |
 | 目录与运行时地图 | [docs/architecture/current-repo-map.md](docs/architecture/current-repo-map.md) |
 | 认证、账号、跨 App 身份 | [docs/architecture/auth-boundaries.md](docs/architecture/auth-boundaries.md) |
 | UI 与壳层规范 | [DESIGN.md](DESIGN.md)（硬约束速查）、[docs/ui/trada-ui-design-system.md](docs/ui/trada-ui-design-system.md)（完整规范） |
-| Stoka / Richer 业务规则 | [stoka-rules](docs/domain/stoka-rules.md)、[richer-rules](docs/domain/richer-rules.md) |
+| 核心业务规则（Stoka / Pacta / Richer） | [stoka-rules](docs/domain/stoka-rules.md)、[Pacta 说明](backend/apps/pacta/README.md)、[richer-rules](docs/domain/richer-rules.md) |
 | 发布、回滚、备份 | [docs/runbooks/release-quickstart.md](docs/runbooks/release-quickstart.md) |
 | 全部文档索引 | [docs/README.md](docs/README.md) |
 
@@ -26,7 +27,7 @@ App 身份、端口、路径和生命周期以 `trada/foundation/shared/src/app-
 
 **数据与权限隔离**
 - 各 App 的数据（独立 SQLite 或 Core PG 独立 schema）、上传、备份、日志和业务权限严格隔离；跨 App 交互除 Core PG 经由 `@trada/core-db` 的显式只读/同库事务契约外，均走明确 HTTP 契约。
-- PassAuth 只存共享账号、密码哈希、状态、管理员标记、模块 grant 和会话；业务权限与 profile 归各 App。`authUserId` 是跨 App 身份桥。
+- PassAuth 只存共享账号、密码哈希、状态、两档系统身份（系统管理员/普通用户）、模块 grant、岗位模板/汇报树和会话；细分业务权限持久化与服务端校验归各 App（已去子软件内固定角色）。`authUserId` 是跨 App 身份桥。
 - 共享层（`trada/foundation/*`、`trada/design-system/`、`packages/*`）不放业务数据、业务权限、凭据或生产配置。
 
 **迁移、seed、备份**
@@ -79,7 +80,7 @@ App 身份、端口、路径和生命周期以 `trada/foundation/shared/src/app-
 ## 常用命令
 
 ```bash
-npm run dev:<app>          # platform / formdesk / stoka / seal / expenses / richer / calculator / folio / buttercheck / label
+npm run dev:<app>          # platform / formdesk / stoka / seal / expenses / richer / calculator / folio / buttercheck / label / pacta
 npm run test / lint / build
 npm run verify:affected -- --base <sha>  # 按改动范围验证
 npm run verify:release                   # 发布前：受影响验证，传 -- --base <sha>

@@ -80,7 +80,7 @@ Stock and transit only read the confirmed batch of the current Feishu Sheets con
 
 After migration `0048_icy_scalphunter`, existing balances have no proven `source_snapshot_id` and are not silently adopted. Read and confirm the complete Sheets source, sync Bitable, then verify the resulting calculation. Empty or invalid source values block the complete batch; a warehouse absent from a successfully parsed SKU sheet contributes a dated zero baseline, without appearing as an original source row.
 
-See [Feishu inventory usage](../../../docs/user/stoka-feishu-inventory-sheets.md) for the current source configuration and synchronization flow.
+See [Stoka Domain Language](CONTEXT.md) for the current web adaptive matrix workflow (Feishu Bitable/Sheets synchronization and legacy Excel import templates have been retired).
 
 ## Global manual Feishu synchronization
 

@@ -7,8 +7,10 @@
 - **工具优先、高密度运营工作台**：首屏直接进入业务工作区，不做营销页、大 Hero、装饰插画或低密度展示；交互数据表保持紧凑可读，不把表格行改造成卡片列表。
 - **主题与色彩**：消费 `@trada/ui/styles/tokens.css` 语义令牌与四套受控品牌预设——`turquoise`（松石绿，默认）、`indigo`（靛蓝）、`terracotta`（赭石）、`graphite`（石墨）；`ThemeProvider scheme` 提供受控明暗角色（账号偏好仅保存四品牌预设）。保留既有语义状态色与覆盖率色板，禁止各 App 私建主题或手写硬编码色值。
 - **字体与图标**：统一使用 `@trada/ui/styles/typography.css` 自托管字体栈（正文 Hanken Grotesk + Noto Sans SC、衬线标题 Newsreader + Noto Serif SC、等宽 Spline Sans Mono + Noto Sans SC、数字 Space Grotesk）；图标统一使用 `lucide-react`。
-- **壳层与几何**：桌面侧栏展开 `184px`、折叠 `72px`，小屏断点 `1023px`（手机底部抽屉/弹层断点 `767px`）；正文 `13px` / `1.5`，辅助文字 ≥ `12px`；控件高度 `--trada-control-height`（桌面 `32px`，窄屏/粗指针 `42px`，移动 Tab/菜单 ≥ `44px`）；面板圆角 `8px`、控件圆角 `6px`；单行横栏控件按等高轨道底部对齐，禁止挤压按钮或拆字换行。
+- **壳层与几何**：桌面侧栏展开 `184px`、折叠 `72px`，小屏断点 `1023px`（手机底部抽屉/弹层断点 `767px`）；正文 `13px` / `1.5`，辅助文字 ≥ `12px`；控件高度 `--trada-control-height`（桌面 `32px`，窄屏/粗指针 `42px`，移动 Tab/菜单 ≥ `44px`）；面板圆角 `8px`、控件圆角 `6px`；单行横栏控件按等高轨道对齐，禁止混排带上方标签的双层表单字段、挤压按钮或拆字换行。
+- **滚动条、弹窗与下拉交互**：全站及内部浮层统一使用 `@trada/ui` `ScrollArea`「贴边零压盖 + 常态纤细（`4px`）悬停/拖拽变宽（`8px`）」定制滚动条，禁止各 App 裸露原生溢出滚动条；弹窗高度与内容自适应视口不裁切；下拉与筛选候选支持拼音首字母/全拼快查，少量选项直接展开无冗余滚动条。
 - **窄屏表格与手机弹层**：全站手机/窄屏业务表格统一采用**可读列宽 + 冻结首列横滑**——由 `DataTableColumnGroup` 自动累加语义列最小宽度（`--trada-data-table-auto-min-width`），表头不截断，通过 `stickyFirstColumn` / `.trada-data-table--sticky-first-col` 固定首列并依托 `ScrollArea` 横滑态阴影平滑滚动；`Drawer` 窄屏默认转为底部抽屉（支持 `side="bottom"` / `mobilePlacement`），复杂表单 `Modal` 通过 `mobilePresentation="sheet"` 与列筛选 `FloatingPopover mobileSheet` 转为带安全区留白的底部弹层。
+- **局部热更新与版本提示**：前端发布走静态分片热更新，不强行中断未刷新页面的操作；检测到新版本时通过右下角统一新版提示引导用户按需刷新。
 
 ## 全站默认防冗余硬约束
 
