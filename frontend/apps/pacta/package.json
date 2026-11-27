@@ -15,6 +15,7 @@
     "lint": "eslint ."
   },
   "dependencies": {
+    "@tanstack/react-table": "9.3.1",
     "@trada/formdesk-domain": "file:../../../packages/formdesk-domain",
     "@trada/shared": "file:../../../trada/foundation/shared",
     "@trada/ui": "file:../../../trada/design-system",
