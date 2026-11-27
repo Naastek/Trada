@@ -16,7 +16,12 @@ import {
 import { getTradaApp } from '@trada/shared/appManifest'
 import { MODULE_KEYS, parseModuleKey, type ModuleKey } from '@trada/shared/moduleAccess'
 import { getAppReleaseVersion } from '@trada/shared/releaseVersions'
-import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
+import {
+  TRADA_DEPLOY_BASE_PATHS,
+  TRADA_LOGIN_PATH,
+  TRADA_PUBLIC_ROOT_WITH_SLASH,
+  tradaLoginRedirectPath,
+} from '@trada/shared/runtimeTopology'
 import { appBrandFor, appSwitchOptionsFor } from '@trada/ui/appSwitch'
 import { Button } from '@trada/ui/controls'
 import { Checkbox } from '@trada/ui/checkbox'
@@ -36,6 +41,7 @@ import { SessionExpiredDialog } from '@trada/ui/authScreens'
 import { notifySessionRevoked, useIdleSessionGuard } from '@trada/ui/sessionGuard'
 import { checkPassAuthSession } from '../../../integrations/passAuthSession'
 
+import { syncBrowserIdentity } from './browserIdentity'
 import { requestErrorMessage, getCurrentAccount, logout, SESSION_EXPIRED_EVENT, type CurrentAccount } from './api'
 import { TrustedDevicesPanel } from './components/TrustedDevicesPanel'
 import { ChangeOwnPasswordPanel } from './components/ChangeOwnPasswordPanel'
@@ -45,7 +51,13 @@ import { pushPassAuthViewHistory } from './routes/passAuthHistory'
 import { Login } from './routes/Login'
 import { type DrawerTab } from './routes/MemberPermissionDrawer'
 import { DEFAULT_WORKFLOW_CHAIN_ID, isWorkflowChainId, type WorkflowChainId } from './routes/tradaGuideCatalog'
-import { isPassAuthNextPath, isTradaRootNextPath, loginDestinationIsAvailable, loginDestinationLaunchUrl, safeNextPath } from './routes/loginNextPath'
+import {
+  canonicalOverviewPath,
+  isLegacyOverviewNextPath,
+  isTradaRootNextPath,
+  resolvePostLoginDestination,
+  safeNextPath,
+} from './routes/loginNextPath'
 
 const loadMemberDirectory = () => import('./routes/MemberDirectory').then((m) => ({ default: m.MemberDirectory }))
 const loadRoleTemplatesView = () => import('./routes/RoleTemplatesView').then((m) => ({ default: m.RoleTemplatesView }))
@@ -78,8 +90,8 @@ function parsePassAuthView(raw: string | null): PassAuthView {
 }
 
 function parsePassAuthViewForLocation(location: Pick<Location, 'pathname' | 'search'>): PassAuthView {
+  if (isTradaRootNextPath(location.pathname)) return 'overview'
   const raw = new URLSearchParams(location.search).get('view')
-  if (!raw && isTradaRootNextPath(location.pathname)) return 'overview'
   return parsePassAuthView(raw)
 }
 
@@ -110,10 +122,22 @@ function initialDrawerTabFromUrl(): DrawerTab {
 
 function writePassAuthViewToUrl(view: PassAuthView) {
   const url = new URL(window.location.href)
-  if (isTradaRootNextPath(url.pathname)) {
+  if (view === 'overview') {
+    url.pathname = TRADA_PUBLIC_ROOT_WITH_SLASH
+    url.searchParams.delete('view')
+    url.searchParams.delete('account')
+    url.searchParams.delete('section')
+    url.searchParams.delete('app')
+    url.searchParams.delete('next')
+    window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`)
+    return
+  }
+  if (isTradaRootNextPath(url.pathname) || url.pathname === TRADA_LOGIN_PATH) {
     url.pathname = TRADA_DEPLOY_BASE_PATHS.passauth
   }
   url.searchParams.set('view', view)
+  url.searchParams.delete('next')
+  url.searchParams.delete('flow')
   window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`)
 }
 
@@ -310,6 +334,7 @@ function PassAuthWorkspace({
       return
     }
     writePassAuthViewToUrl(view)
+    syncBrowserIdentity(view === 'overview' ? 'overview' : 'passauth')
   }, [account.isPlatformAdmin, view])
 
   useEffect(() => {
@@ -347,17 +372,30 @@ function PassAuthWorkspace({
     if (nextView === view) return
     if (view === 'feishu' && feishuLeaveGuardRef.current && !(await feishuLeaveGuardRef.current())) return
     const url = new URL(window.location.href)
-    url.searchParams.set('view', nextView)
-    if (nextView !== 'users') {
+    if (nextView === 'overview') {
+      url.pathname = TRADA_PUBLIC_ROOT_WITH_SLASH
+      url.searchParams.delete('view')
       url.searchParams.delete('account')
       url.searchParams.delete('section')
+      url.searchParams.delete('app')
+      url.searchParams.delete('next')
       setDrawerAccountId(null)
       setDrawerExpandedApp(null)
-    }
-    if (nextView !== 'apps') {
-      url.searchParams.delete('app')
-    }
-    if (nextView !== 'overview') {
+    } else {
+      if (isTradaRootNextPath(url.pathname) || url.pathname === TRADA_LOGIN_PATH) {
+        url.pathname = TRADA_DEPLOY_BASE_PATHS.passauth
+      }
+      url.searchParams.set('view', nextView)
+      url.searchParams.delete('next')
+      if (nextView !== 'users') {
+        url.searchParams.delete('account')
+        url.searchParams.delete('section')
+        setDrawerAccountId(null)
+        setDrawerExpandedApp(null)
+      }
+      if (nextView !== 'apps') {
+        url.searchParams.delete('app')
+      }
       url.searchParams.delete('flow')
     }
     pushPassAuthViewHistory(url)
@@ -366,9 +404,14 @@ function PassAuthWorkspace({
 
   function openMemberDrawerFromAnyView(accountId: string, expandedApp: ModuleKey | null = null) {
     const url = new URL(window.location.href)
+    if (isTradaRootNextPath(url.pathname) || url.pathname === TRADA_LOGIN_PATH) {
+      url.pathname = TRADA_DEPLOY_BASE_PATHS.passauth
+    }
     url.searchParams.set('view', 'users')
     url.searchParams.set('account', accountId)
     url.searchParams.delete('section')
+    url.searchParams.delete('flow')
+    url.searchParams.delete('next')
     pushPassAuthViewHistory(url)
     setDrawerAccountId(accountId)
     setDrawerTab('apps')
@@ -378,9 +421,11 @@ function PassAuthWorkspace({
 
   function selectOverviewFlow(nextFlow: WorkflowChainId) {
     const url = new URL(window.location.href)
-    url.searchParams.set('view', 'overview')
+    url.pathname = TRADA_PUBLIC_ROOT_WITH_SLASH
+    url.searchParams.delete('view')
     url.searchParams.set('flow', nextFlow)
     url.searchParams.delete('app')
+    url.searchParams.delete('next')
     window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`)
     setOverviewFlow(nextFlow)
   }
@@ -424,7 +469,7 @@ function PassAuthWorkspace({
           ) : null}
           <SessionExpiredDialog
             open={sessionExpired}
-            loginHref={`${TRADA_LOGIN_PATH}?next=${encodeURIComponent('/trada/passauth/?view=overview')}`}
+            loginHref={tradaLoginRedirectPath(TRADA_PUBLIC_ROOT_WITH_SLASH)}
           />
         </>
       ) : (
@@ -664,8 +709,6 @@ export function App() {
   const [loggingOut, setLoggingOut] = useState(false)
   const [logoutError, setLogoutError] = useState('')
   const logoutInFlightRef = useRef(false)
-  const nextPath = safeNextPath(new URLSearchParams(window.location.search).get('next'))
-  const [isLoginFlow, setIsLoginFlow] = useState(() => window.location.pathname === TRADA_LOGIN_PATH)
   const sessionExpired = useIdleSessionGuard({
     checkSession: checkPassAuthSession,
     enabled: Boolean(account) && !loggingOut,
@@ -679,8 +722,35 @@ export function App() {
     sessionExpiredEventName: SESSION_EXPIRED_EVENT,
   })
 
+  function completeAuthenticatedNavigation(nextAccount: CurrentAccount, refreshPreview: boolean) {
+    if (nextAccount.mustChangePassword) {
+      setAccount(nextAccount)
+      return
+    }
+
+    if (refreshPreview) {
+      void previewChrome?.refreshIdentity?.()
+    }
+
+    const currentNextPath = safeNextPath(new URLSearchParams(window.location.search).get('next'))
+    const resolution = resolvePostLoginDestination(nextAccount, currentNextPath, window.location)
+
+    if (resolution.kind === 'external') {
+      setIsRedirecting(true)
+      window.location.assign(resolution.url)
+      return
+    }
+
+    window.history.replaceState(window.history.state, '', resolution.url)
+    setAccount(nextAccount)
+  }
+
   useEffect(() => {
-    if (!isLoginFlow && initialPassAuthView() === 'overview') {
+    const currentLocationPath = `${window.location.pathname}${window.location.search}${window.location.hash}`
+    const isLoginEntry = window.location.pathname === TRADA_LOGIN_PATH
+    const isOverviewEntry = isTradaRootNextPath(window.location.pathname) || isLegacyOverviewNextPath(currentLocationPath)
+
+    if (!isLoginEntry && isOverviewEntry) {
       void loadTradaOverviewPage()
     }
 
@@ -691,18 +761,32 @@ export function App() {
       try {
         const response = await getCurrentAccount()
 
-        if (
-          response.account &&
-          !response.account.mustChangePassword &&
-          !isLoginFlow &&
-          nextPath &&
-          !isTradaRootNextPath(nextPath) &&
-          !isPassAuthNextPath(nextPath) &&
-          loginDestinationIsAvailable(response.account, nextPath)
-        ) {
-          setIsRedirecting(true)
-          window.location.assign(loginDestinationLaunchUrl(nextPath))
+        if (!response.account) {
+          if (isOverviewEntry) {
+            window.history.replaceState(
+              null,
+              '',
+              tradaLoginRedirectPath(canonicalOverviewPath(currentLocationPath)),
+            )
+          }
+          setAccount(null)
           return
+        }
+
+        if (response.account.mustChangePassword) {
+          setAccount(response.account)
+          return
+        }
+
+        const currentNextPath = safeNextPath(new URLSearchParams(window.location.search).get('next'))
+        if (isLoginEntry || currentNextPath) {
+          const resolution = resolvePostLoginDestination(response.account, currentNextPath, window.location)
+          if (resolution.kind === 'external') {
+            setIsRedirecting(true)
+            window.location.assign(resolution.url)
+            return
+          }
+          window.history.replaceState(window.history.state, '', resolution.url)
         }
 
         setAccount(response.account)
@@ -714,7 +798,14 @@ export function App() {
     }
 
     void loadSession()
-  }, [isLoginFlow, nextPath])
+  }, [])
+
+  useEffect(() => {
+    if (isLoading || error) return
+    if (!account || account.mustChangePassword) {
+      syncBrowserIdentity('login')
+    }
+  }, [account, error, isLoading])
 
   async function handleLogout() {
     if (logoutInFlightRef.current) return
@@ -724,6 +815,10 @@ export function App() {
     try {
       await logout()
       notifySessionRevoked()
+      const currentPath = `${window.location.pathname}${window.location.search}${window.location.hash}`
+      if (isTradaRootNextPath(window.location.pathname) || isLegacyOverviewNextPath(currentPath)) {
+        window.history.replaceState(null, '', tradaLoginRedirectPath(TRADA_PUBLIC_ROOT_WITH_SLASH))
+      }
       setAccount(null)
     } catch (requestError) {
       const detail = requestErrorMessage(requestError, '')
@@ -762,17 +857,7 @@ export function App() {
     return (
       <>
         <Login
-          onAuthenticated={(nextAccount) => {
-            setAccount(nextAccount)
-            setIsLoginFlow(false)
-            if (!nextAccount.mustChangePassword) void previewChrome?.refreshIdentity?.()
-          }}
-          onCredentialsVerified={(nextAccount) => {
-            setAccount(nextAccount)
-            setIsLoginFlow(true)
-          }}
-          onSessionCleared={() => setAccount(null)}
-          onSessionUpdated={setAccount}
+          onAuthenticated={(nextAccount) => completeAuthenticatedNavigation(nextAccount, true)}
         />
         <SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.passauth}`} />
       </>
@@ -781,28 +866,6 @@ export function App() {
 
   if (account.mustChangePassword) {
     return <RequiredPasswordChange account={account} onPasswordChanged={() => { notifySessionRevoked(); setAccount(null) }} />
-  }
-
-  if (isLoginFlow) {
-    return (
-      <>
-        <Login
-          initialAccount={account}
-          onAuthenticated={(nextAccount) => {
-            setAccount(nextAccount)
-            setIsLoginFlow(false)
-            if (!nextAccount.mustChangePassword) void previewChrome?.refreshIdentity?.()
-          }}
-          onCredentialsVerified={(nextAccount) => {
-            setAccount(nextAccount)
-            setIsLoginFlow(true)
-          }}
-          onSessionCleared={() => setAccount(null)}
-          onSessionUpdated={setAccount}
-        />
-        <SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.passauth}`} />
-      </>
-    )
   }
 
   return (

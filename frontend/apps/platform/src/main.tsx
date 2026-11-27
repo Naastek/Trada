@@ -5,6 +5,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 
 import { App } from './App'
+import { initialBrowserIdentityMode, syncBrowserIdentity } from './browserIdentity'
 import { PASSAUTH_TOAST_EVENT } from './components/toastEvents'
 import { ToastProvider } from '@trada/ui/toast'
 import '@trada/ui/motion.css'
@@ -12,21 +13,7 @@ import '@trada/ui/toast.css'
 import './styles.entry.css'
 
 installMobileRefresh()
-
-function syncRootPortalBrowserIdentity() {
-  const path = window.location.pathname
-  if (path !== '/trada' && path !== '/trada/' && path !== '/trada/login') return
-  const icon = document.querySelector('link[rel~="icon"]')
-  if (icon) icon.setAttribute('href', '/trada/assets/trada-favicon.svg')
-  const manifest = document.querySelector('link[rel="manifest"]')
-  if (manifest) manifest.setAttribute('href', '/trada/manifest.webmanifest')
-  const appleIcon = document.querySelector('link[rel="apple-touch-icon"]')
-  if (appleIcon) appleIcon.setAttribute('href', '/trada/install-192.png')
-  const appleTitle = document.querySelector('meta[name="apple-mobile-web-app-title"]')
-  if (appleTitle) appleTitle.setAttribute('content', 'Trada')
-}
-
-syncRootPortalBrowserIdentity()
+syncBrowserIdentity(initialBrowserIdentityMode(window.location))
 
 async function renderPlatformApp() {
   if (import.meta.env.DEV && import.meta.env.VITE_DESIGN_MODE === 'true') {

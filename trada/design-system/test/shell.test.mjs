@@ -218,7 +218,7 @@ test('mobile header exposes an independent app switcher with explicit navigation
       const panel = document.querySelector('.mobile-app-switch-panel')
       assert.ok(panel, 'app switch panel must open independently')
       assert.equal(panel.classList.contains('trada-scroll-area'), false, 'app switch panel must not use ScrollArea overlay tracks')
-      const overviewLink = panel.querySelector('a[href="/trada/passauth/?view=overview"]')
+      const overviewLink = panel.querySelector('a[href="/trada/"]')
       assert.ok(overviewLink, 'mobile app switch must provide overview entry as the first link')
       assert.equal(panel.querySelector('a'), overviewLink)
 

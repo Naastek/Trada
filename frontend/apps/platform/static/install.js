@@ -8,7 +8,7 @@ if ('serviceWorker' in navigator) {
 
 ;(() => {
   const loginPath = '/trada/login?next=/trada/'
-  const overviewPath = '/trada/passauth/?view=overview'
+  const overviewPath = '/trada/'
   const status = document.getElementById('session-status')
   const launcher = document.getElementById('app-launcher')
   const retry = document.getElementById('session-retry')
@@ -63,7 +63,9 @@ if ('serviceWorker' in navigator) {
     launcher.hidden = false
     retry.hidden = true
     loginActions.hidden = true
-    window.location.assign(overviewPath)
+    if (window.location.pathname !== '/trada/' && window.location.pathname !== '/trada') {
+      window.location.assign(overviewPath)
+    }
   }
 
   async function loadSession({ redirectOnMissing = true } = {}) {

@@ -125,10 +125,6 @@ export async function openAccountDetail(user: ReturnType<typeof userEvent.setup>
   return dialog
 }
 
-export function softwarePicker() {
-  return screen.getByRole('radiogroup', { name: '软件选择' })
-}
-
 export function rolePicker(scope: HTMLElement, moduleLabel: string) {
   return within(scope).getByRole('radiogroup', { name: `${moduleLabel} 角色` })
 }

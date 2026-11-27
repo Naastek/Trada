@@ -16,7 +16,7 @@ const { adminAccount, mockFetchForAdmin } = createPassAuthFixture()
 
 describe('TradaOverviewPage integration in PassAuth', () => {
   beforeEach(() => {
-    window.history.replaceState(null, '', '/trada/passauth/?view=overview')
+    window.history.replaceState(null, '', '/trada/')
     resetTradaAppAssetPrefetchForTest()
     document.head.querySelectorAll('link[data-trada-app-prefetch]').forEach((node) => node.remove())
   })
@@ -86,18 +86,28 @@ describe('TradaOverviewPage integration in PassAuth', () => {
 
     // Switch to another workflow chain.
     await user.click(screen.getByRole('tab', { name: '发运费用与利润核销' }))
-    expect(window.location.search).toContain('view=overview')
+    expect(window.location.pathname).toBe('/trada/')
+    expect(window.location.search).not.toContain('view=overview')
     expect(window.location.search).toContain('flow=ship-profit-settle')
+    expect(document.title).toBe('Trada｜所有应用')
     expect(screen.getByRole('region', { name: '发运费用与利润核销 跨软件流程' })).toBeInTheDocument()
 
-    // Navigate to account center.
+    // Navigate to account center and verify title & browser back history.
     await user.click(screen.getByRole('button', { name: '账号中心' }))
     expect(await screen.findByRole('heading', { name: '我的账号' })).toBeInTheDocument()
+    expect(window.location.pathname).toBe('/trada/passauth/')
     expect(window.location.search).toContain('view=account')
     expect(window.location.search).not.toContain('flow=')
+    expect(document.title).toBe('PassAuth｜账号中心')
+
+    // Browser back returns to /trada/ overview with Trada title.
+    window.history.back()
+    window.dispatchEvent(new PopStateEvent('popstate'))
+    expect(await screen.findByRole('heading', { name: '所有应用' })).toBeInTheDocument()
+    expect(document.title).toBe('Trada｜所有应用')
   })
 
-  it('restores the selected workflow chain when reloading ?view=overview&flow=plan-order-seal', async () => {
+  it('canonicalizes legacy /trada/passauth/?view=overview&flow=plan-order-seal to /trada/?flow=plan-order-seal', async () => {
     window.history.replaceState(null, '', '/trada/passauth/?view=overview&flow=plan-order-seal')
     mockFetchForAdmin()
 
@@ -105,6 +115,8 @@ describe('TradaOverviewPage integration in PassAuth', () => {
 
     expect(await screen.findByRole('region', { name: '计划测算与订单制单盖章 跨软件流程' })).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: '计划测算与订单制单盖章' })).toHaveAttribute('aria-selected', 'true')
+    expect(window.location.pathname).toBe('/trada/')
+    expect(window.location.search).toBe('?flow=plan-order-seal')
   })
 
   it('extracts only same-origin /trada/<app>/assets/ scripts and stylesheets and prefetches authorized apps on hover/focus with deduplication', async () => {
