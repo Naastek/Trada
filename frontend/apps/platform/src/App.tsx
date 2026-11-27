@@ -10,7 +10,7 @@ import {
   Search,
   Users,
 } from 'lucide-react'
-import { getTradaApp } from '@trada/shared/appManifest'
+import { getTradaApp, type RuntimeEnabledAppKey } from '@trada/shared/appManifest'
 import { MODULE_KEYS, type ModuleKey } from '@trada/shared/moduleAccess'
 import { readAllowedSearchParam } from '@trada/shared/navigationState'
 import { getAppReleaseVersion } from '@trada/shared/releaseVersions'
@@ -37,13 +37,20 @@ import { Login } from './routes/Login'
 import { OrgRoleManager } from './routes/OrgRoleManager'
 import { PermissionDebug } from './routes/PermissionDebug'
 import { FeishuIntegration } from './routes/FeishuIntegration'
+import { TradaOverviewPage } from './routes/TradaOverviewPage'
+import { isGuideAppKey } from './routes/tradaGuideCatalog'
 import { isPassAuthNextPath, isTradaRootNextPath, loginDestinationIsAvailable, loginDestinationLaunchUrl, safeNextPath } from './routes/loginNextPath'
 
-type PassAuthView = 'account' | 'permissions' | 'org' | 'permission-debug' | 'feishu'
-const PASSAUTH_VIEWS: PassAuthView[] = ['account', 'permissions', 'org', 'permission-debug', 'feishu']
+type PassAuthView = 'account' | 'permissions' | 'org' | 'permission-debug' | 'feishu' | 'overview'
+const PASSAUTH_VIEWS: PassAuthView[] = ['account', 'permissions', 'org', 'permission-debug', 'feishu', 'overview']
 
 function initialPassAuthView(): PassAuthView {
   return readAllowedSearchParam('view', PASSAUTH_VIEWS) ?? 'account'
+}
+
+function initialOverviewApp(): RuntimeEnabledAppKey | null {
+  const value = new URLSearchParams(window.location.search).get('app')
+  return isGuideAppKey(value) ? value : null
 }
 
 function writePassAuthViewToUrl(view: PassAuthView) {
@@ -197,14 +204,15 @@ function PassAuthWorkspace({
   sessionExpired,
 }: PassAuthWorkspaceProps) {
   const [view, setView] = useState<PassAuthView>(initialPassAuthView)
+  const [overviewApp, setOverviewApp] = useState<RuntimeEnabledAppKey | null>(initialOverviewApp)
   const detailLeaveGuardRef = useRef<(() => Promise<boolean>) | null>(null)
   const feishuLeaveGuardRef = useRef<(() => Promise<boolean>) | null>(null)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
-  const activeViewLabel = view === 'permissions' ? '用户与权限' : view === 'org' ? '角色与组织' : view === 'permission-debug' ? '权限检查' : view === 'feishu' ? '飞书集成' : '我的账号'
+  const activeViewLabel = view === 'permissions' ? '用户与权限' : view === 'org' ? '角色与组织' : view === 'permission-debug' ? '权限检查' : view === 'feishu' ? '飞书集成' : view === 'overview' ? '应用总览' : '我的账号'
 
   useEffect(() => {
-    if (!account.isPlatformAdmin && view !== 'account' && view !== 'feishu') {
+    if (!account.isPlatformAdmin && view !== 'account' && view !== 'feishu' && view !== 'overview') {
       setView('account')
       return
     }
@@ -218,7 +226,8 @@ function PassAuthWorkspace({
   useEffect(() => {
     const syncView = () => {
       const requested = readAllowedSearchParam('view', PASSAUTH_VIEWS) ?? 'account'
-      setView(account.isPlatformAdmin || requested === 'feishu' ? requested : 'account')
+      setView(account.isPlatformAdmin || requested === 'feishu' || requested === 'overview' ? requested : 'account')
+      setOverviewApp(initialOverviewApp())
     }
     const onHistory = () => {
       if (view === 'feishu' && new URLSearchParams(window.location.search).get('view') === 'feishu') return
@@ -244,8 +253,20 @@ function PassAuthWorkspace({
       url.searchParams.delete('account')
       url.searchParams.delete('section')
     }
+    if (nextView !== 'overview') {
+      url.searchParams.delete('app')
+    }
     pushPassAuthViewHistory(url)
     setView(nextView)
+  }
+
+  function selectOverviewApp(nextApp: RuntimeEnabledAppKey | null) {
+    const url = new URL(window.location.href)
+    url.searchParams.set('view', 'overview')
+    if (nextApp) url.searchParams.set('app', nextApp)
+    else url.searchParams.delete('app')
+    window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`)
+    setOverviewApp(nextApp)
   }
 
   async function requestLogout() {
@@ -268,7 +289,30 @@ function PassAuthWorkspace({
 
   return (
     <AccountThemeProvider authUserId={account.id} toastEventName={PASSAUTH_TOAST_EVENT}><FeishuSettingsProvider key={account.id} disabled={sessionExpired} onOpenPage={() => { void openPersonalFeishu() }}><SummaryPreferencesProvider appId="passauth" userId={account.id}>
-    <AppShell
+      {view === 'overview' ? (
+        <>
+          <TradaOverviewPage
+            account={account}
+            selectedApp={overviewApp}
+            loggingOut={loggingOut}
+            onSelectApp={selectOverviewApp}
+            onOpenAccountCenter={() => void changeView('account')}
+            onLogout={() => void requestLogout()}
+          />
+          {logoutError && !sessionExpired ? (
+            <ErrorState
+              className="logout-error-banner"
+              message={logoutError}
+              action={<Button disabled={loggingOut} onClick={onLogout}>重试退出</Button>}
+            />
+          ) : null}
+          <SessionExpiredDialog
+            open={sessionExpired}
+            loginHref={`${TRADA_LOGIN_PATH}?next=${encodeURIComponent('/trada/passauth/?view=overview')}`}
+          />
+        </>
+      ) : (
+        <AppShell
       appSwitchOptions={PLATFORM_SWITCH_OPTIONS}
       brand={PLATFORM_BRAND}
       brandHiddenWhenCollapsed
@@ -422,6 +466,7 @@ function PassAuthWorkspace({
         )}
       </ContentRefreshTransition>
     </AppShell>
+      )}
     </SummaryPreferencesProvider></FeishuSettingsProvider></AccountThemeProvider>
   )
 }

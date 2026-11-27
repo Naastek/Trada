@@ -154,6 +154,7 @@ test('login check timeout exposes retry and shares one request with pull to refr
   assert.equal(requests.length, 3)
   assert.equal(elements.get('app-launcher').hidden, false)
   assert.match(elements.get('session-status').textContent, /示例用户/)
+  assert.deepEqual(navigations, ['/trada/passauth/?view=overview'])
 })
 
 test('PassAuth service errors keep the launcher on the retry screen', async () => {
@@ -383,15 +384,15 @@ test('app login screens do not sync raw passwords to the peer app', () => {
 test('app sidebars expose a C-mode app switch menu above the account footer', () => {
   // The app-switch menu markup lives once in the shared @trada/ui shell; apps wire it.
   const sharedSwitchTrigger =
-    uiShell.match(/<button className="sidebar-app-switch__summary"[\s\S]*?<\/button>/)?.[0] ?? ''
+    uiShell.match(/<a[\s\S]*?className="sidebar-app-switch__summary"[\s\S]*?<\/a>/)?.[0] ?? ''
 
-  assert.match(uiShell, /label = '切换软件'/)
+  assert.match(uiShell, /label = '应用总览'/)
   assert.match(uiShell, /import \{ FloatingPopover \} from '\.\/floating'/)
   assert.match(
     uiShell,
-    /<div className="sidebar-app-switch">[\s\S]*?<button className="sidebar-app-switch__summary"[\s\S]*?aria-haspopup="menu" aria-expanded=\{open\} aria-controls=\{open \? menuId : undefined\}[\s\S]*?className="sidebar-app-switch__label"[\s\S]*?ChevronDown[\s\S]*?<FloatingPopover open=\{open\} onClose=\{\(\) => setOpen\(false\)\} anchorRef=\{triggerRef\} placement=\{collapsed \? "right-end" : "top-start"\}[\s\S]*?role="menu" label=\{label\} id=\{menuId\}[\s\S]*?className="sidebar-app-switch__menu">[\s\S]*?options\.map[\s\S]*?aria-current=\{option\.current \? 'page' : undefined\}[\s\S]*?role="menuitem" href=\{option\.href\}[\s\S]*?\{option\.label\}[\s\S]*?\{option\.description\}/,
+    /<div className="sidebar-app-switch">[\s\S]*?<a[\s\S]*?className="sidebar-app-switch__summary"[\s\S]*?aria-haspopup="menu"[\s\S]*?aria-expanded=\{open\}[\s\S]*?aria-controls=\{open \? menuId : undefined\}[\s\S]*?className="sidebar-app-switch__label"[\s\S]*?<FloatingPopover[\s\S]*?open=\{open\}[\s\S]*?anchorRef=\{triggerRef\}[\s\S]*?placement=\{collapsed \? 'right-end' : 'top-start'\}[\s\S]*?role="menu"[\s\S]*?label=\{label\}[\s\S]*?id=\{menuId\}[\s\S]*?className="sidebar-app-switch__menu"[\s\S]*?options\.map[\s\S]*?aria-current=\{option\.current \? 'page' : undefined\}[\s\S]*?role="menuitem"[\s\S]*?href=\{option\.href\}[\s\S]*?\{option\.description\}[\s\S]*?\{option\.label\}/,
   )
-  assert.doesNotMatch(sharedSwitchTrigger, /FormDesk|Stoka|Document Desk|Supply Plan/)
+  assert.doesNotMatch(sharedSwitchTrigger, /ChevronDown|FormDesk|Stoka|Document Desk|Supply Plan/)
 
   // FormDesk adopts the shared AppShell; the app-switch-above-footer chrome is centralized (verified vs uiShell above).
   assert.match(formDeskApp, /<AppShell/)

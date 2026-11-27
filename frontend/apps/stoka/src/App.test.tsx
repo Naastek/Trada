@@ -477,8 +477,8 @@ describe('App account management', () => {
     expect(switcher).not.toBeNull()
     const switcherScope = within(switcher as HTMLElement)
 
-    await userEvent.click(switcherScope.getByRole('button', { name: /切换软件/ }))
-    const menu = screen.getByRole('menu', { name: '切换软件' })
+    await userEvent.hover(switcherScope.getByRole('link', { name: /应用总览/ }))
+    const menu = await screen.findByRole('menu', { name: '应用总览' })
     expect(within(menu).getByText('Stoka')).toBeInTheDocument()
     expect(within(menu).getByText('计划')).toBeInTheDocument()
     expect(within(menu).getByText('FormDesk')).toBeInTheDocument()
@@ -672,9 +672,9 @@ describe('App account management', () => {
 
     expect(await screen.findByRole('heading', { name: '全盘透视' })).toBeInTheDocument()
 
-    await userEvent.click(screen.getByRole('button', { name: '打开软件切换' }))
+    await userEvent.click(screen.getByRole('button', { name: '打开应用总览' }))
 
-    const switcher = screen.getByRole('navigation', { name: '切换软件' })
+    const switcher = screen.getByRole('navigation', { name: '应用总览' })
     expect(within(switcher).getByRole('link', { name: 'Stoka 计划' })).toHaveAttribute('href', '/trada/stoka/')
     expect(within(switcher).getByRole('link', { name: 'FormDesk 制单' })).toHaveAttribute('href', '/trada/formdesk/')
     expect(within(switcher).getByRole('link', { name: 'PassAuth 账号中心' })).toHaveAttribute('href', '/trada/passauth/')

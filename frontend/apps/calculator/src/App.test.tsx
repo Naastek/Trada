@@ -77,7 +77,7 @@ describe('Calculator', () => {
   it('marks the current App in the mobile switcher without reloading the calculation', async () => {
     render(<App />)
     await screen.findByText('测试用户')
-    fireEvent.click(screen.getByRole('button', { name: '打开软件切换' }))
+    fireEvent.click(screen.getByRole('button', { name: '打开应用总览' }))
     const current = document.querySelector<HTMLAnchorElement>('.mobile-app-switch-panel a[href="/trada/calculator/"]')!
     expect(current).toHaveAttribute('aria-current', 'page')
     expect(current).toHaveClass('mobile-menu__item--active')

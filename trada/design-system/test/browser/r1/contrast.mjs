@@ -117,7 +117,10 @@ export async function checkContrast(page, width, theme, openPicker) {
     focus: '.theme-selector__choice[aria-checked="true"]:focus-visible' })
   if (width === 390) await page.locator('.mobile-menu-toggle').click()
   else await page.keyboard.press('Escape')
-  if (width === 1366) await page.locator('.sidebar-app-switch__summary').click()
+  if (width === 1366) {
+    await page.locator('.sidebar-app-switch__summary').hover()
+    await page.locator('.sidebar-app-switch__menu').waitFor({ state: 'visible' })
+  }
   else await page.locator('.mobile-menu-toggle').click()
   const navigation = await sample(page, { sidebarActive: width === 1366
     ? '.sidebar-app-switch__option[aria-current="page"]' : '.mobile-menu__item[aria-current="page"]',

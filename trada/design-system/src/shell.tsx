@@ -1,5 +1,5 @@
 import { useContext, useEffect, useId, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
-import { AlertTriangle, ArrowLeftRight, ChevronDown, ChevronLeft, ChevronRight, LoaderCircle, LogOut, Menu, RefreshCw, Sparkles, X } from 'lucide-react'
+import { AlertTriangle, ChevronLeft, ChevronRight, LayoutGrid, LoaderCircle, LogOut, Menu, RefreshCw, Sparkles, X } from 'lucide-react'
 import {
   formatAppReleaseVersionLabel,
   probeAppReleaseUpdate,
@@ -7,7 +7,7 @@ import {
   RELEASE_METADATA_SOURCE_IS_FALLBACK,
   type AppReleaseUpdate,
 } from '@trada/shared/releaseVersions'
-import { groupAppSwitchOptions, type TradaAppSwitchOption } from './appSwitch'
+import { groupAppSwitchOptions, TRADA_OVERVIEW_PATH, type TradaAppSwitchOption } from './appSwitch'
 import { Button, IconButton } from './controls'
 import { FloatingPopover } from './floating'
 import {
@@ -240,64 +240,199 @@ function navigateWithAppTransition(href: string, onCancel?: () => void) {
   }, APP_EXIT_TRANSITION_MS)
 }
 
-/** Shared desktop software switch for expanded and collapsed sidebars. */
+const APP_SWITCH_HOVER_OPEN_DELAY_MS = 120
+const APP_SWITCH_HOVER_CLOSE_DELAY_MS = 160
+
+function isNoHoverTouchDevice(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false
+  return window.matchMedia('(hover: none), (pointer: coarse)').matches
+}
+
+function isCurrentOverviewLocation(overviewHref: string): boolean {
+  if (typeof window === 'undefined') return false
+  try {
+    const target = new URL(overviewHref, window.location.origin)
+    const current = new URL(window.location.href)
+    return current.pathname === target.pathname && current.searchParams.get('view') === target.searchParams.get('view')
+  } catch {
+    return false
+  }
+}
+
+/** Shared desktop overview link & hover quick-switch menu for expanded and collapsed sidebars. */
 export function AppSwitchMenu({
   options,
   collapsed = false,
-  label = '切换软件',
+  label = '应用总览',
+  overviewHref = TRADA_OVERVIEW_PATH,
 }: {
   options: readonly AppSwitchMenuOption[]
   collapsed?: boolean
   label?: string
+  overviewHref?: string
 }) {
   const [open, setOpen] = useState(false)
   const [keyboardOpen, setKeyboardOpen] = useState(false)
-  const triggerRef = useRef<HTMLButtonElement | null>(null)
+  const triggerRef = useRef<HTMLAnchorElement | null>(null)
+  const openTimerRef = useRef<number | null>(null)
+  const closeTimerRef = useRef<number | null>(null)
+  const lastPointerTypeRef = useRef<string>('')
   const menuId = useId()
-  useEffect(() => { if (collapsed) setOpen(false) }, [collapsed])
+
+  const clearHoverTimers = () => {
+    if (openTimerRef.current !== null) {
+      window.clearTimeout(openTimerRef.current)
+      openTimerRef.current = null
+    }
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current)
+      closeTimerRef.current = null
+    }
+  }
+
+  useEffect(() => {
+    clearHoverTimers()
+    if (collapsed) setOpen(false)
+    return clearHoverTimers
+  }, [collapsed])
+
+  const scheduleHoverOpen = () => {
+    if (isNoHoverTouchDevice() || lastPointerTypeRef.current === 'touch') return
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current)
+      closeTimerRef.current = null
+    }
+    if (open || openTimerRef.current !== null) return
+    openTimerRef.current = window.setTimeout(() => {
+      openTimerRef.current = null
+      setKeyboardOpen(false)
+      setOpen(true)
+    }, APP_SWITCH_HOVER_OPEN_DELAY_MS)
+  }
+
+  const scheduleHoverClose = () => {
+    if (isNoHoverTouchDevice() || lastPointerTypeRef.current === 'touch') return
+    if (openTimerRef.current !== null) {
+      window.clearTimeout(openTimerRef.current)
+      openTimerRef.current = null
+    }
+    if (closeTimerRef.current !== null) window.clearTimeout(closeTimerRef.current)
+    closeTimerRef.current = window.setTimeout(() => {
+      closeTimerRef.current = null
+      setOpen(false)
+    }, APP_SWITCH_HOVER_CLOSE_DELAY_MS)
+  }
+
+  const cancelHoverClose = () => {
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current)
+      closeTimerRef.current = null
+    }
+  }
+
   const groups = groupAppSwitchOptions(options)
+  const overviewCurrent = isCurrentOverviewLocation(overviewHref)
+
+  const handleLinkNavigation = (event: ReactMouseEvent<HTMLAnchorElement>, href: string, isCurrent: boolean) => {
+    if (isCurrent) {
+      event.preventDefault()
+      clearHoverTimers()
+      setOpen(false)
+      return
+    }
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+      return
+    }
+    if (shouldUseFallbackAppExitTransition()) {
+      event.preventDefault()
+      clearHoverTimers()
+      setOpen(false)
+      navigateWithAppTransition(href)
+    }
+  }
+
   return (
     <div className="sidebar-app-switch">
-      <button className="sidebar-app-switch__summary" type="button" ref={triggerRef}
-        data-collapsed={collapsed || undefined} aria-label={label} title={collapsed ? label : undefined}
-        aria-haspopup="menu" aria-expanded={open} aria-controls={open ? menuId : undefined}
-        onClick={(event) => { setKeyboardOpen(event.detail === 0); setOpen((value) => !value) }}
+      <a
+        className="sidebar-app-switch__summary"
+        href={overviewHref}
+        ref={triggerRef}
+        data-collapsed={collapsed || undefined}
+        aria-label={label}
+        title={collapsed ? label : undefined}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={open ? menuId : undefined}
+        aria-current={overviewCurrent ? 'page' : undefined}
+        onPointerDown={(event) => { lastPointerTypeRef.current = event.pointerType }}
+        onMouseEnter={scheduleHoverOpen}
+        onMouseLeave={scheduleHoverClose}
+        onClick={(event) => {
+          if (isNoHoverTouchDevice() || lastPointerTypeRef.current === 'touch') {
+            event.preventDefault()
+            clearHoverTimers()
+            setKeyboardOpen(false)
+            setOpen((value) => !value)
+            return
+          }
+          handleLinkNavigation(event, overviewHref, overviewCurrent)
+        }}
         onKeyDown={(event) => {
           if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
-          event.preventDefault(); setKeyboardOpen(true); setOpen(true)
-        }}>
-        <span aria-hidden="true" className="sidebar-app-switch__icon"><ArrowLeftRight size={15} /></span>
-        {collapsed ? null : <>
-          <span className="sidebar-app-switch__label">{label}</span>
-          <ChevronDown aria-hidden="true" className="sidebar-app-switch__chevron" size={15} />
-        </>}
-      </button>
-      <FloatingPopover open={open} onClose={() => setOpen(false)} anchorRef={triggerRef} placement={collapsed ? "right-end" : "top-start"}
-        width={208} role="menu" label={label} id={menuId} initialFocus={keyboardOpen} exclusiveGroup="app-switch"
-        className="sidebar-app-switch__menu">
+          event.preventDefault()
+          clearHoverTimers()
+          setKeyboardOpen(true)
+          setOpen(true)
+        }}
+      >
+        <span aria-hidden="true" className="sidebar-app-switch__icon"><LayoutGrid size={15} /></span>
+        {collapsed ? null : <span className="sidebar-app-switch__label">{label}</span>}
+      </a>
+      <FloatingPopover
+        open={open}
+        onClose={() => {
+          clearHoverTimers()
+          setOpen(false)
+        }}
+        anchorRef={triggerRef}
+        placement={collapsed ? 'right-end' : 'top-start'}
+        width={208}
+        role="menu"
+        label={label}
+        id={menuId}
+        initialFocus={keyboardOpen}
+        exclusiveGroup="app-switch"
+        className="sidebar-app-switch__menu"
+        onMouseEnter={cancelHoverClose}
+        onMouseLeave={scheduleHoverClose}
+      >
+        <div className="sidebar-app-switch__group sidebar-app-switch__overview-group" role="group" aria-label={label}>
+          <a
+            aria-current={overviewCurrent ? 'page' : undefined}
+            className="sidebar-app-switch__option sidebar-app-switch__overview-option"
+            role="menuitem"
+            href={overviewHref}
+            onClick={(event) => handleLinkNavigation(event, overviewHref, overviewCurrent)}
+          >
+            <span className="sidebar-app-switch__option-name">进入应用总览</span>
+            <span className="sidebar-app-switch__action">全景导览</span>
+          </a>
+        </div>
         {groups.map((group) => (
           <div aria-label={group.label} className="sidebar-app-switch__group" key={group.key} role="group">
             <div aria-hidden="true" className="sidebar-app-switch__group-title">
               <span>{group.label}</span>
             </div>
             {group.options.map((option) => (
-              <a aria-current={option.current ? 'page' : undefined} aria-label={`${option.label} ${option.description}`}
-                className="sidebar-app-switch__option" role="menuitem" href={option.href} key={option.key}
-                onClick={(event) => {
-                  if (option.current) {
-                    event.preventDefault()
-                    setOpen(false)
-                    return
-                  }
-                  if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
-                    return
-                  }
-                  if (shouldUseFallbackAppExitTransition()) {
-                    event.preventDefault()
-                    setOpen(false)
-                    navigateWithAppTransition(option.href)
-                  }
-                }}>
+              <a
+                aria-current={option.current ? 'page' : undefined}
+                aria-label={`${option.label} ${option.description}`}
+                className="sidebar-app-switch__option"
+                role="menuitem"
+                href={option.href}
+                key={option.key}
+                onClick={(event) => handleLinkNavigation(event, option.href, option.current)}
+              >
                 <span className="sidebar-app-switch__option-name">{option.description}</span>
                 <span className="sidebar-app-switch__action">{option.label}</span>
               </a>
@@ -357,13 +492,16 @@ export function MobileAppSwitch({
   options,
   onSelect,
   standalone = false,
+  overviewHref = TRADA_OVERVIEW_PATH,
 }: {
   options: readonly AppSwitchMenuOption[]
   onSelect?: () => void
   standalone?: boolean
+  overviewHref?: string
 }) {
   const headingId = useId()
   const [pendingKey, setPendingKey] = useState<string | null>(null)
+  const overviewCurrent = isCurrentOverviewLocation(overviewHref)
 
   useEffect(() => {
     const clearPending = () => {
@@ -374,8 +512,13 @@ export function MobileAppSwitch({
     return () => window.removeEventListener('pageshow', clearPending)
   }, [])
 
-  function handleOptionClick(event: ReactMouseEvent<HTMLAnchorElement>, option: AppSwitchMenuOption) {
-    if (option.current) {
+  function handleNavigationClick(
+    event: ReactMouseEvent<HTMLAnchorElement>,
+    key: string,
+    href: string,
+    isCurrent: boolean,
+  ) {
+    if (isCurrent) {
       event.preventDefault()
       onSelect?.()
       return
@@ -385,12 +528,25 @@ export function MobileAppSwitch({
     }
     event.preventDefault()
     if (pendingKey) return
-    setPendingKey(option.key)
-    navigateWithAppTransition(option.href, () => setPendingKey(null))
+    setPendingKey(key)
+    navigateWithAppTransition(href, () => setPendingKey(null))
   }
 
+  const overviewPending = pendingKey === '__overview__'
+
   return <nav aria-labelledby={headingId} className={standalone ? 'mobile-app-switch mobile-app-switch--standalone' : 'mobile-menu__section mobile-app-switch'}>
-    <h2 id={headingId} className={standalone ? 'mobile-menu__heading' : undefined}>切换软件</h2>
+    <h2 id={headingId} className={standalone ? 'mobile-menu__heading' : undefined}>应用总览</h2>
+    <a
+      aria-busy={overviewPending || undefined}
+      aria-current={overviewCurrent ? 'page' : undefined}
+      className={`mobile-menu__item mobile-app-switch__option mobile-app-switch__overview${overviewCurrent ? ' mobile-menu__item--active' : ''}${overviewPending ? ' mobile-app-switch__option--pending' : ''}`}
+      data-navigating={overviewPending || undefined}
+      href={overviewHref}
+      onClick={(event) => handleNavigationClick(event, '__overview__', overviewHref, overviewCurrent)}
+    >
+      <strong>进入应用总览</strong>
+      <span>{overviewPending ? <><LoaderCircle aria-hidden="true" className="trada-button__spinner" size={12} /> 正在打开…</> : '全景导览'}</span>
+    </a>
     {groupAppSwitchOptions(options).map((group) => (
       <section aria-label={group.label} className="mobile-app-switch__group" key={group.key}>
         <h3>{group.label}</h3>
@@ -400,7 +556,7 @@ export function MobileAppSwitch({
             <a aria-busy={isPending || undefined} aria-current={option.current ? 'page' : undefined} aria-label={`${option.label} ${option.description}`}
               className={`mobile-menu__item mobile-app-switch__option${option.current ? ' mobile-menu__item--active' : ''}${isPending ? ' mobile-app-switch__option--pending' : ''}`}
               data-navigating={isPending || undefined} href={option.href} key={option.key}
-              onClick={(event) => handleOptionClick(event, option)}>
+              onClick={(event) => handleNavigationClick(event, option.key, option.href, option.current)}>
               <strong>{option.description}</strong>
               <span>{isPending ? <><LoaderCircle aria-hidden="true" className="trada-button__spinner" size={12} /> 正在打开…</> : option.label}</span>
             </a>
@@ -1038,8 +1194,8 @@ export function AppShell({
             <IconButton
               aria-expanded={appSwitchOpen}
               className="mobile-app-switch-toggle"
-              icon={appSwitchOpen ? <X aria-hidden="true" size={18} /> : <ArrowLeftRight aria-hidden="true" size={18} />}
-              label={appSwitchOpen ? '关闭软件切换' : '打开软件切换'}
+              icon={appSwitchOpen ? <X aria-hidden="true" size={18} /> : <LayoutGrid aria-hidden="true" size={18} />}
+              label={appSwitchOpen ? '关闭应用总览' : '打开应用总览'}
               light={true}
               onClick={handleToggleAppSwitch}
             />

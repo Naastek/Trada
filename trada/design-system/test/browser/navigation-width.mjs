@@ -58,7 +58,7 @@ try {
       }
       if (collapsed) {
         const sidebar = page.locator('.sidebar')
-        const trigger = sidebar.getByRole('button', { name: '切换软件' })
+        const trigger = sidebar.getByRole('link', { name: '应用总览' })
         for (const icon of [
           sidebar.getByRole('button', { name: '展开导航' }).locator('svg'),
           buttons.first().locator('svg'),
@@ -69,8 +69,9 @@ try {
           assert.ok(graphic && Math.abs(rail.x + rail.width / 2 - graphic.x - graphic.width / 2) <= 1,
             `${app}: collapsed sidebar icon must align with the sidebar center`)
         }
-        await trigger.click()
+        await trigger.hover()
         const option = page.getByRole('menuitem', { name: 'Stoka 计划' })
+        await option.waitFor({ state: 'visible' })
         await option.click()
         assert.equal(new URL(page.url()).hash, '#stoka')
         await trigger.press('ArrowDown')

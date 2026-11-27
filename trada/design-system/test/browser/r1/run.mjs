@@ -174,8 +174,9 @@ async function checkSharedChrome(page, entry, allApps, account, width, result) {
       roleBounds.textRect.bottom <= roleBounds.identityRect.bottom + tolerance,
     `Desktop role text must fit the visible identity bounds: ${JSON.stringify(roleBounds)}`)
     result.identity.visibleRoleBounds = roleBounds
-    await page.locator('.sidebar-app-switch__summary').click()
-    const names = await page.locator('.sidebar-app-switch__option-name').allTextContents()
+    await page.locator('.sidebar-app-switch__summary').hover()
+    await page.locator('.sidebar-app-switch__menu').waitFor({ state: 'visible' })
+    const names = await page.locator('.sidebar-app-switch__option:not(.sidebar-app-switch__overview-option) .sidebar-app-switch__option-name').allTextContents()
     assert.deepEqual([...names].sort(), allApps.map(app => app.label).sort(), `${entry.key}: switcher brand coverage`)
     const categoryNames = await page.locator('.sidebar-app-switch__group').evaluateAll(elements => elements.map(element => element.getAttribute('aria-label')))
     assert.ok(categoryNames.length >= 1 && categoryNames.every(Boolean), 'Switcher category names')

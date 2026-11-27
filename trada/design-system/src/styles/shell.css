@@ -376,10 +376,11 @@
   border: 0;
   font: inherit;
   text-align: left;
+  text-decoration: none;
   min-width: 0;
   min-height: 44px;
   display: grid;
-  grid-template-columns: 28px minmax(0, 1fr) auto;
+  grid-template-columns: 28px minmax(0, 1fr);
   align-items: center;
   gap: 8px;
   padding: 8px;
@@ -436,6 +437,15 @@
 .sidebar-app-switch__menu {
   display: grid;
   gap: 0;
+}
+
+.sidebar-app-switch__overview-group {
+  padding: 4px 0 8px;
+}
+
+.sidebar-app-switch__overview-option {
+  background: color-mix(in srgb, var(--color-brand) 8%, var(--color-surface));
+  color: var(--color-brand-strong);
 }
 
 .sidebar-app-switch__group {

@@ -379,6 +379,7 @@
           "names": [
             "TRADA_APP_CATEGORIES",
             "TRADA_APP_SWITCH_OPTIONS",
+            "TRADA_OVERVIEW_PATH",
             "TradaAppKey",
             "TradaAppSwitchOption",
             "appBrandFor",

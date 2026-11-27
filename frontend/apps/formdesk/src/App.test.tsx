@@ -209,8 +209,8 @@ describe('App', () => {
     const switcher = container.querySelector('.sidebar-app-switch')
     expect(switcher).not.toBeNull()
     const switcherScope = within(switcher as HTMLElement)
-    await userEvent.click(switcherScope.getByRole('button', { name: '切换软件' }))
-    const menu = screen.getByRole('menu', { name: '切换软件' })
+    await userEvent.hover(switcherScope.getByRole('link', { name: '应用总览' }))
+    const menu = await screen.findByRole('menu', { name: '应用总览' })
     const menuScope = within(menu)
 
     expect(menuScope.getByText('FormDesk')).toBeInTheDocument()
@@ -362,10 +362,10 @@ describe('App', () => {
 
     const mobileToggle = screen.getByRole('button', { name: '打开导航菜单' })
     expect(mobileToggle).not.toHaveClass('icon-button--light')
-    const switchToggle = screen.getByRole('button', { name: '打开软件切换' })
+    const switchToggle = screen.getByRole('button', { name: '打开应用总览' })
     await userEvent.click(switchToggle)
 
-    const switcher = screen.getByRole('navigation', { name: '切换软件' })
+    const switcher = screen.getByRole('navigation', { name: '应用总览' })
     expect(within(switcher).getByRole('link', { name: 'FormDesk 制单' })).toHaveAttribute('href', '/trada/formdesk/')
     expect(within(switcher).getByRole('link', { name: 'Stoka 计划' })).toHaveAttribute('href', '/trada/stoka/')
     expect(within(switcher).getByRole('link', { name: 'PassAuth 账号中心' })).toHaveAttribute('href', '/trada/passauth/')

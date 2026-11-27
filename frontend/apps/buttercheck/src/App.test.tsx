@@ -28,7 +28,7 @@ describe('为了黄油！单工作台', () => {
   it('marks the current App in the mobile switcher without replacing the current session', async () => {
     render(<App />)
     await screen.findByText('梅')
-    fireEvent.click(screen.getByRole('button', { name: '打开软件切换' }))
+    fireEvent.click(screen.getByRole('button', { name: '打开应用总览' }))
     const current = document.querySelector<HTMLAnchorElement>('.mobile-app-switch-panel a[href="/trada/buttercheck/"]')!
     expect(current).toHaveAttribute('aria-current', 'page')
     expect(current).toHaveClass('mobile-menu__item--active')

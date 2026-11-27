@@ -7,6 +7,8 @@ import {
 
 export type TradaAppKey = RuntimeEnabledAppKey
 
+export const TRADA_OVERVIEW_PATH = '/trada/passauth/?view=overview'
+
 export const TRADA_APP_CATEGORIES = [
   { key: 'tools', label: '效率工具', englishLabel: 'Tools' },
   { key: 'workflows', label: '流程办理', englishLabel: 'Workflows' },
