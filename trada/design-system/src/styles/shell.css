@@ -170,17 +170,17 @@
   min-height: 0;
   display: grid;
   align-content: start;
-  gap: 7px;
+  gap: 12px;
   overflow-y: auto;
   padding-right: 2px;
 }
 
 .sidebar-nav-group {
   display: grid;
-  gap: 4px;
+  gap: 5px;
   min-width: 0;
   width: 100%;
-  padding: 7px 5px 5px;
+  padding: 8px 6px 6px;
   border-radius: var(--radius);
   background: color-mix(in srgb, var(--color-sidebar-text) 7%, transparent);
   border: 1px solid color-mix(in srgb, var(--color-sidebar-text) 8%, transparent);
@@ -198,7 +198,7 @@
 
 .sidebar-nav-group__items {
   display: grid;
-  gap: 2px;
+  gap: 3px;
   min-width: 0;
 }
 
@@ -219,8 +219,8 @@
 .sidebar-folio-group {
   min-width: 0;
   width: 100%;
-  margin: 0;
-  padding: 7px 5px 5px;
+  margin: -6px 0 1px;
+  padding: 4px 6px 9px;
   border: 1px solid color-mix(in srgb, var(--color-sidebar-text) 24%, transparent);
   border-radius: var(--radius);
   background: transparent;
@@ -239,7 +239,7 @@
 
 .sidebar-folio-group__items {
   display: grid;
-  gap: 2px;
+  gap: 3px;
   min-width: 0;
 }
 
