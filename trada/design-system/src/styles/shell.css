@@ -806,7 +806,8 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .mobile-menu,
-  .permission-debug-floating {
+  .permission-debug-floating,
+  .trada-online-presence__panel {
     animation: trada-motion-popover-enter var(--trada-motion-duration-fast) var(--trada-motion-ease-enter);
   }
 
@@ -823,6 +824,10 @@
   .sidebar-version__update,
   .sidebar-version-update-badge,
   .trada-release-update,
+  .trada-online-presence,
+  .trada-online-presence__handle,
+  .trada-online-presence__chevron,
+  .trada-online-presence__panel,
   .mobile-menu,
   .permission-debug-floating {
     animation: none !important;
@@ -1267,5 +1272,186 @@
     inset: 100% 0 auto;
     height: 100dvh;
     background: color-mix(in srgb, var(--color-brand-strong) 20%, transparent);
+  }
+}
+
+/* Shared top floating online presence handle: overlays top edge without shifting page flow. */
+.trada-online-presence {
+  position: fixed;
+  top: 0;
+  left: calc(var(--sidebar-width) + (100vw - var(--sidebar-width)) / 2);
+  transform: translateX(-50%);
+  z-index: calc(var(--trada-z-mobile-header, 120) + 10);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  pointer-events: none;
+  transition: left var(--trada-motion-duration-fast) var(--trada-motion-ease-standard);
+}
+
+.app-shell--sidebar-collapsed .trada-online-presence {
+  left: calc(var(--sidebar-collapsed-width) + (100vw - var(--sidebar-collapsed-width)) / 2);
+}
+
+.trada-online-presence__handle {
+  position: relative;
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 24px;
+  padding: 0 12px;
+  border: 1px solid var(--color-border-panel);
+  border-top: 0;
+  border-radius: 0 0 var(--radius) var(--radius);
+  background: var(--color-surface-raised);
+  color: var(--color-text-secondary);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: var(--shadow-raised);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  transition:
+    background-color var(--trada-motion-duration-fast) var(--trada-motion-ease-standard),
+    border-color var(--trada-motion-duration-fast) var(--trada-motion-ease-standard),
+    color var(--trada-motion-duration-fast) var(--trada-motion-ease-standard);
+}
+
+.trada-online-presence__handle::after {
+  content: "";
+  position: absolute;
+  inset: 0 -6px -8px;
+}
+
+.trada-online-presence__handle:hover,
+.trada-online-presence--open .trada-online-presence__handle {
+  background: var(--color-surface);
+  border-color: var(--color-border-medium);
+  color: var(--color-heading);
+}
+
+.trada-online-presence__handle:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+.trada-online-presence__dot {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: var(--color-ok);
+  box-shadow: 0 0 0 2px var(--color-ok-soft);
+}
+
+.trada-online-presence__count {
+  font-variant-numeric: tabular-nums;
+}
+
+.trada-online-presence__chevron {
+  flex: 0 0 auto;
+  color: var(--color-text-muted);
+  transition: transform var(--trada-motion-duration-fast) var(--trada-motion-ease-standard);
+}
+
+.trada-online-presence--open .trada-online-presence__chevron {
+  transform: rotate(180deg);
+}
+
+.trada-online-presence__panel {
+  pointer-events: auto;
+  margin-top: 6px;
+  width: min(240px, calc(100vw - 24px));
+  padding: 10px;
+  border: 1px solid var(--color-border-panel);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+  box-shadow: var(--shadow-floating);
+  transform-origin: top center;
+}
+
+.trada-online-presence__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 2px 8px;
+  border-bottom: 1px solid var(--color-divider);
+  font-size: 12px;
+  color: var(--color-text-secondary);
+}
+
+.trada-online-presence__header strong {
+  color: var(--color-heading);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.trada-online-presence__list {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+  max-height: min(260px, 45dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.trada-online-presence__item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  padding: 4px 6px;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  color: var(--color-text);
+}
+
+.trada-online-presence__item-dot {
+  width: 6px;
+  height: 6px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: var(--color-ok);
+}
+
+.trada-online-presence__item-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.trada-online-presence__empty {
+  margin: 8px 2px 2px;
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+
+@media (max-width: 1023px) {
+  .trada-online-presence {
+    top: var(--trada-online-presence-mobile-top, calc(69px + env(safe-area-inset-top, 0px)));
+    left: 50%;
+    z-index: calc(var(--trada-z-mobile-header, 120) - 1);
+  }
+
+  .trada-online-presence__handle {
+    min-height: 28px;
+    padding: 0 14px;
+    touch-action: manipulation;
+  }
+}
+
+@media print {
+  .trada-online-presence {
+    display: none;
   }
 }

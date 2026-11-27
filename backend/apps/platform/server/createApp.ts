@@ -29,6 +29,7 @@ import { registerFeishuIdentityRoutes } from './feishuIdentityRoutes.js'
 import { registerInternalRoutes } from './internalRoutes.js'
 import { registerOrgRoleRoutes } from './orgRoleRoutes.js'
 import { ModuleAdminHttpError } from './moduleAdminClient.js'
+import { ONLINE_PRESENCE_PATHS } from './onlinePresence.js'
 import { registerPreviewRoutes } from './previewRoutes.js'
 import { moduleErrorMessage, shouldRecoverBrowserAuthNavigation, statusFromError } from './profileSupport.js'
 import {
@@ -70,6 +71,7 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
     authRequest.trustedSession = session?.trusted
     authRequest.currentAccount = currentAccount
     if (session && !session.trusted && !['/api/auth/session', '/api/auth/login'].includes(request.path) &&
+        !ONLINE_PRESENCE_PATHS.has(request.path) &&
         repository.refreshSessionToken(token)) {
       setSessionCookie(response, token)
     }
@@ -110,8 +112,8 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
       next(); return
     }
     response.set('Cache-Control', 'no-store')
-    // Session keepalive and real-session logout are control operations, not target business writes.
-    if (request.path.startsWith('/internal/') || request.path === '/api/auth/session') { next(); return }
+    // Session keepalive, online presence, and real-session logout are control operations, not target business writes.
+    if (request.path.startsWith('/internal/') || request.path === '/api/auth/session' || ONLINE_PRESENCE_PATHS.has(request.path)) { next(); return }
     if ((request.method === 'GET' && request.path === '/api/auth/me') || (request.method === 'POST' && request.path === '/api/auth/logout')) {
       try {
         const context = previewContext(request)

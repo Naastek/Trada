@@ -10,6 +10,7 @@ import {
 import { groupAppSwitchOptions, type TradaAppSwitchOption } from './appSwitch'
 import { Button, IconButton } from './controls'
 import { FloatingPopover } from './floating'
+import { OnlinePresenceHandle, type OnlinePresenceOptions } from './onlinePresence'
 import { PreviewChromeContext } from './previewContext'
 import { allowBeforeUnloadOnce, hasActiveUnsavedChanges, useHasUnsavedChanges } from './sessionGuard'
 import { ThemeSelector, useTheme } from './theme'
@@ -21,6 +22,8 @@ export type { SidebarUserIdentity } from './userMenu'
 export { SidebarPreviewAction, ReadOnlyPreviewBanner, ReadOnlyPreviewDialog } from './readOnlyPreview'
 export { ReadOnlyPreviewBoundary } from './previewBoundary'
 export { usePreviewChrome } from './previewContext'
+export { OnlinePresenceHandle } from './onlinePresence'
+export type { OnlinePresenceOptions, OnlinePresenceSnapshot, OnlinePresenceUser } from './onlinePresence'
 
 export type AppSwitchMenuOption = TradaAppSwitchOption & { current: boolean }
 
@@ -609,6 +612,7 @@ export function AppShell({
   expandLabel,
   sidebarLabel,
   releaseUpdateCheck,
+  onlinePresence,
   children,
 }: {
   collapsed: boolean
@@ -645,6 +649,8 @@ export function AppShell({
     probe?: (signal: AbortSignal) => Promise<AppReleaseUpdate | null>
     reload?: () => void
   }
+  /** Optional online-presence handle overrides for tests and controlled environments. */
+  onlinePresence?: OnlinePresenceOptions
   children: ReactNode
 }) {
   const mobileTitle = mobile.title ?? brand.title
@@ -668,6 +674,7 @@ export function AppShell({
   releaseReloadRef.current = releaseUpdateCheck?.reload
 
   const autoProbeEnabled = releaseUpdateCheck?.enabled ?? Boolean(currentAppKey && version.trim() && !RELEASE_METADATA_SOURCE_IS_FALLBACK)
+  const onlinePresenceEnabled = onlinePresence?.enabled ?? Boolean(currentAppKey && !RELEASE_METADATA_SOURCE_IS_FALLBACK)
   const initialDelayMs = releaseUpdateCheck?.initialDelayMs ?? RELEASE_UPDATE_INITIAL_DELAY_MS
   const intervalMs = releaseUpdateCheck?.intervalMs ?? RELEASE_UPDATE_POLL_INTERVAL_MS
   const cooldownMs = releaseUpdateCheck?.cooldownMs ?? RELEASE_UPDATE_PROBE_COOLDOWN_MS
@@ -1022,6 +1029,7 @@ export function AppShell({
         </div>
       </ScrollArea>
       <ScrollArea as="main" className={mainClassName} viewportClassName="app-shell__main-viewport"><MobileConnectionStatus />{previewChrome?.banner}{statusBanner}{children}</ScrollArea>
+      <OnlinePresenceHandle {...onlinePresence} enabled={onlinePresenceEnabled} />
       {overlay}
       {floatingUpdateOpen && availableUpdate ? (
         <ReleaseUpdateFloatingNotice

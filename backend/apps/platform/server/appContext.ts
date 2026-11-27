@@ -6,6 +6,7 @@ import type { AuthenticatedRequest, CreateAppOptions } from './createAppTypes.js
 import { PLATFORM_SESSION_IDLE_TIMEOUT_MS, type PlatformRepository } from './db/repository.js'
 import { TRUSTED_DEVICE_IDLE_TIMEOUT_MS } from './db/repositorySessionConstants.js'
 import { createModuleAccessStatusResolver } from './moduleAccessStatus.js'
+import { createOnlinePresenceTracker } from './onlinePresence.js'
 import { permissionDebugAccount, provisionModuleProfileForRead } from './profileSupport.js'
 import { HttpError, normalizeOrigin, parseCookies } from './routeSupport.js'
 
@@ -27,6 +28,10 @@ export function createAppContext(repository: PlatformRepository, options: Create
   const loginRateLimiter = options.loginRateLimiter ?? createRepositoryLoginRateLimiter(repository, 'ip-account')
   const loginIpRateLimiter = options.loginIpRateLimiter ?? createRepositoryLoginRateLimiter(repository, 'ip')
   const loginAccountRateLimiter = options.loginAccountRateLimiter ?? createRepositoryLoginRateLimiter(repository, 'account')
+  const onlinePresence = createOnlinePresenceTracker({
+    ttlMs: options.onlinePresenceTtlMs,
+    now: options.onlinePresenceNow,
+  })
   const allowedMutationOrigins = (options.allowedMutationOrigins ?? []).map((origin) => {
     const normalizedOrigin = normalizeOrigin(origin)
 
@@ -156,6 +161,6 @@ export function createAppContext(repository: PlatformRepository, options: Create
       target: permissionDebugAccount(target), readOnly: true, expiresAt: session.expiresAt }
   }
 
-  return { repository, options, sessionCookieName, sessionCookiePath, secureSessionCookie, internalToken, moduleAdminClient, resolveModuleAccessStatus, loginRateLimiter, loginIpRateLimiter, loginAccountRateLimiter, allowedMutationOrigins, moduleConnectionDiagnostics, serializeAccountMutation, serializeAccountMutations, serializePlatformAdminOperation, serializeExistingAdminAccountMutation, freshPlatformAdmin, setSessionCookie, previewContext }
+  return { repository, options, sessionCookieName, sessionCookiePath, secureSessionCookie, internalToken, moduleAdminClient, resolveModuleAccessStatus, loginRateLimiter, loginIpRateLimiter, loginAccountRateLimiter, onlinePresence, allowedMutationOrigins, moduleConnectionDiagnostics, serializeAccountMutation, serializeAccountMutations, serializePlatformAdminOperation, serializeExistingAdminAccountMutation, freshPlatformAdmin, setSessionCookie, previewContext }
 }
 export type AppContext = ReturnType<typeof createAppContext>
