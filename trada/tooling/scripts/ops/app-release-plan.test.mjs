@@ -201,3 +201,31 @@ test('PassAuth-consumed shared modules, feishu-ingress, and all Core DB migratio
     assert.ok(result.reasons.includes('migration-review-required'), migrationFile)
   }
 })
+
+test('design-system metadata files and ./src/* exports stay within frontend hot-swap', () => {
+  assert.equal(plan('trada/design-system/llms.txt').mode, 'noop')
+  assert.equal(plan('trada/design-system/catalog.json', 'trada/design-system/llms.txt', 'trada/design-system/src/ime.ts').mode, 'frontend')
+
+  const basePkg = { name: '@trada/ui', private: true, version: '0.2.0', type: 'module', exports: { './form': { types: './src/form.tsx', default: './src/form.tsx' } } }
+  const safePkg = { ...basePkg, exports: { ...basePkg.exports, './patternCheck': { types: './src/patternCheck.ts', default: './src/patternCheck.ts' } } }
+  const unsafePkg = { ...basePkg, exports: { ...basePkg.exports, './escape': '../shared/index.ts' } }
+  const emptyContext = (before, after) => ({
+    basePackage: { scripts: {} },
+    headPackage: { scripts: {} },
+    baseLock: { lockfileVersion: 3, packages: { '': {} } },
+    headLock: { lockfileVersion: 3, packages: { '': {} } },
+    workspacePackages: { 'trada/design-system': { before, after } },
+  })
+
+  const safeResult = planAppRelease(...changed('trada/design-system/package.json', 'trada/design-system/src/patternCheck.ts'), manifest, {
+    dependencyContext: emptyContext(basePkg, safePkg),
+  })
+  assert.equal(safeResult.mode, 'frontend')
+  assert.equal(safeResult.apps.length, manifest.apps.filter((app) => app.runtimeEnabled).length)
+
+  const unsafeResult = planAppRelease(...changed('trada/design-system/package.json'), manifest, {
+    dependencyContext: emptyContext(basePkg, unsafePkg),
+  })
+  assert.equal(unsafeResult.mode, 'full')
+  assert.ok(unsafeResult.reasons.includes('configuration-or-root-dependency-changed'))
+})

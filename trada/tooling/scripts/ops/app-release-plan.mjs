@@ -14,7 +14,20 @@ const SOURCE_FILE = /\.[cm]?[jt]sx?$/i
 const TEST_FILE = /(?:\.(?:test|spec)|(?:^|\/)tests?\/).*[cm]?[jt]sx?$/i
 const SHIPPED_DOCS_FILE = 'docs/ops/postgres-logging.override.yml'
 // Repository files that never reach an App runtime or the production build.
-const INERT_REPOSITORY_FILE = /^(?:\.github\/|trada\/design-system\/catalog\.json$|trada\/tooling\/scripts\/ops\/host-patches\/[A-Za-z0-9][A-Za-z0-9._-]*\.patch$)/
+const INERT_REPOSITORY_FILE = /^(?:\.github\/|trada\/design-system\/(?:catalog\.json|llms\.txt)$|trada\/tooling\/scripts\/ops\/host-patches\/[A-Za-z0-9][A-Za-z0-9._-]*\.patch$)/
+
+function isSafeDesignSystemExportTarget(target) {
+  if (typeof target === 'string') return /^\.\/src\/(?:(?!\.\.)[^\0\\])+$/.test(target)
+  if (!target || typeof target !== 'object' || Array.isArray(target)) return false
+  const entries = Object.entries(target)
+  return entries.length > 0 && entries.every(([, value]) => isSafeDesignSystemExportTarget(value))
+}
+
+function isSafeDesignSystemExports(exportsMap) {
+  if (exportsMap === undefined) return true
+  if (!exportsMap || typeof exportsMap !== 'object' || Array.isArray(exportsMap)) return false
+  return Object.entries(exportsMap).every(([subpath, target]) => subpath.startsWith('./') && isSafeDesignSystemExportTarget(target))
+}
 // Only the commands the deployment actually executes stay gated: the remote
 // release runs `npm run build` and npm installs run lifecycle hooks. Named
 // aliases such as `build:web` are convenience entry points; adding or removing
@@ -218,9 +231,11 @@ export function planAppRelease(baselineValue, candidateValue, manifestValue, { d
         if (!value) return null
         const result = {...value}
         for (const key of ['dependencies','devDependencies','optionalDependencies','peerDependencies','peerDependenciesMeta','version','description']) delete result[key]
+        if (workspace === 'trada/design-system') delete result.exports
         return JSON.stringify(Object.fromEntries(Object.entries(result).sort(([a],[b])=>a.localeCompare(b))))
       }
-      if (!dependencyImpact?.safe || !pair?.before || !pair?.after || withoutDependencies(pair.before) !== withoutDependencies(pair.after)) { addBlocker('configuration-or-root-dependency-changed'); continue }
+      const designSystemExportsSafe = workspace !== 'trada/design-system' || isSafeDesignSystemExports(pair?.after?.exports)
+      if (!dependencyImpact?.safe || !pair?.before || !pair?.after || !designSystemExportsSafe || withoutDependencies(pair.before) !== withoutDependencies(pair.after)) { addBlocker('configuration-or-root-dependency-changed'); continue }
       if (workspace === 'trada/design-system') { sharedUiSource = true; reasons.add('shared-ui-dependency-changed'); continue }
       const frontendOwner = apps.find(app=>app.frontendWorkspace===workspace)
       const backendOwner = apps.find(app=>app.backendWorkspace===workspace)
