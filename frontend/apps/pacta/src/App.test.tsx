@@ -76,6 +76,9 @@ const mockContracts: PactaContractSummary[] = [
     ownEntityNames: ['恒伟实创'],
     counterpartyEntityIds: ['cust-1'],
     counterpartyEntityNames: ['上海正新'],
+    dealId: 'deal-1',
+    dealCode: '20260601-ZXJT-001',
+    dealName: '正新薯条业务',
     productProgress: [
       {
         quotaId: 'q-1',
@@ -104,6 +107,59 @@ const mockContracts: PactaContractSummary[] = [
         closedVarianceTon: 0,
         remainingAvailableQty: 500,
         remainingAvailableTon: 8,
+      },
+    ],
+    orders: [],
+    summary: { totalOrderLines: 0, pendingPickupLines: 0, pickedUpInTransitLines: 0, receivedLines: 0 },
+  },
+  {
+    contractId: 'c-buy-1',
+    code: 'FC-000003',
+    title: '南侨上游采购合同',
+    originalContractNumber: 'CG-2026-01',
+    contractKind: 'purchase',
+    documentNature: 'formal',
+    status: 'active',
+    customerGroupId: 'grp-zx',
+    customerGroupName: '正新集团',
+    parentContractId: null,
+    effectiveDate: '2026-05-01',
+    expiryDate: '2026-09-30',
+    ownEntityIds: ['own-hw'],
+    ownEntityNames: ['恒伟实创'],
+    counterpartyEntityIds: ['sup-1'],
+    counterpartyEntityNames: ['南侨食品'],
+    dealId: 'deal-1',
+    dealCode: '20260601-ZXJT-001',
+    dealName: '正新薯条业务',
+    productProgress: [
+      {
+        quotaId: 'q-buy-1',
+        productId: 'prod-16',
+        productCode: 'FP-000001',
+        productName: '紫维艺起酥油',
+        productSpec: '16 kg/箱',
+        packageUnit: '箱',
+        unitWeightKg: 16,
+        agreedQuantity: 2000,
+        agreedUnit: '箱',
+        agreedQtyTon: 32,
+        isFrameworkUnlimited: false,
+        quotaDeductionBasis: 'auto_direction',
+        orderedPendingPickupBoxQty: 0,
+        orderedPendingPickupTon: 0,
+        pickedUpInTransitBoxQty: 0,
+        pickedUpInTransitTon: 0,
+        inTransitPendingBoxQty: 0,
+        inTransitPendingTon: 0,
+        actualPickedUpBoxQty: 0,
+        actualPickedUpTon: 0,
+        receivedBoxQty: 0,
+        receivedTon: 0,
+        closedVarianceBoxQty: 0,
+        closedVarianceTon: 0,
+        remainingAvailableQty: 2000,
+        remainingAvailableTon: 32,
       },
     ],
     orders: [],
@@ -207,9 +263,35 @@ const mockBatches: PactaDispatchBatch[] = [
   },
 ]
 
-function installFetchMock() {
-  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+function installFetchMock(createdOrderPayloads: Array<Record<string, unknown>> = []) {
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+    if (url.includes('/orders') && init?.method === 'POST') {
+      const payload = JSON.parse(String(init.body ?? '{}')) as Record<string, unknown>
+      createdOrderPayloads.push(payload)
+      return new Response(
+        JSON.stringify({
+          dispatchBatchId: 'b-1',
+          batchCode: 'PD-000001',
+          lineIds: ['l-1'],
+          allocationIds: ['a-1'],
+          batch: mockBatches[0],
+        }),
+        { status: 201, headers: { 'Content-Type': 'application/json' } },
+      )
+    }
+    if (url.includes('/dispatches/b-1')) {
+      return new Response(JSON.stringify({ batch: mockBatches[0] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    }
+    if (url.includes('/dispatches/document/resolve')) {
+      return new Response(JSON.stringify({ pickupDocument: { signatureLayers: { pickup: [], delivery: [] } } }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    }
     if (url.includes('/contract-editor/bootstrap')) {
       return new Response(
         JSON.stringify({
@@ -336,30 +418,67 @@ describe('Pacta App workspace', () => {
     vi.restoreAllMocks()
   })
 
-  it('renders 合同台账 by default with two-module left tray and jumps to 订单管理 with cross-contract split preview', async () => {
+  it('supports all 3 unified dual-contract entry points: from sale contract, from purchase contract with same-deal recommendation, and direct 开始制单', async () => {
+    const createdPayloads: Array<Record<string, unknown>> = []
+    vi.restoreAllMocks()
+    installFetchMock(createdPayloads)
+
     const user = userEvent.setup()
     render(<App />)
 
     expect(await screen.findByText('XS-2026-01')).toBeInTheDocument()
-    expect(screen.getByText('紫维艺起酥油')).toBeInTheDocument()
+    expect(screen.getByText('CG-2026-01')).toBeInTheDocument()
+    expect(screen.getAllByText('紫维艺起酥油').length).toBeGreaterThan(0)
     expect(screen.getByText('500 箱')).toBeInTheDocument()
 
-    // Two independent business tray modules + settings group
+    // Sidebar tray groups
     expect(screen.getAllByText('合同管理').length).toBeGreaterThan(0)
     expect(screen.getAllByText('订单与运输').length).toBeGreaterThan(0)
     expect(screen.getAllByRole('button', { name: '合同录入' }).length).toBeGreaterThan(0)
     expect(screen.getAllByRole('button', { name: '合同台账' }).length).toBeGreaterThan(0)
     expect(screen.getAllByRole('button', { name: '订单管理' }).length).toBeGreaterThan(0)
 
-    await user.click(screen.getByRole('button', { name: /录入订单/ }))
-    expect(await screen.findByRole('heading', { level: 1, name: '订单管理' })).toBeInTheDocument()
+    // Entry 2: From downstream sale contract -> opens unified dual-contract modal with live split preview
+    await user.click(screen.getAllByRole('button', { name: /录入订单/ })[0]!)
+    expect(await screen.findByRole('dialog', { name: /下游销售合同制单 · XS-2026-01/ })).toBeInTheDocument()
+    // Same-deal upstream purchase contract recommendation is displayed
+    expect(await screen.findByText(/同归组「正新薯条业务」推荐上游采购合同/)).toBeInTheDocument()
+
     const qtyInput = await screen.findByLabelText(/订单数量/)
     await user.type(qtyInput, '700')
-
     await waitFor(() => {
-      expect(screen.getByText(/跨合同顺延拆分方案/)).toBeInTheDocument()
+      expect(screen.getByText(/下游销售合同尾量不足/)).toBeInTheDocument()
     })
     expect(screen.getByText('XS-2026-02')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '取消' }))
+
+    // Entry 1: From upstream purchase contract -> pre-fills locked purchase contract + one-click same-deal sale pairing -> dual-side submit
+    await user.click(screen.getAllByRole('button', { name: /排车制单/ })[1]!)
+    expect(await screen.findByRole('dialog', { name: /上游采购合同制单 · CG-2026-01/ })).toBeInTheDocument()
+    const pickSaleBtn = await screen.findByRole('button', { name: /选用 XS-2026-01/ })
+    await user.click(pickSaleBtn)
+    expect(screen.getByText('双边扣减（采 + 销）')).toBeInTheDocument()
+    await user.type(screen.getByLabelText(/订单数量/), '120')
+    await user.click(screen.getByRole('button', { name: '仅保存待排车订单' }))
+
+    await waitFor(() => {
+      expect(createdPayloads).toHaveLength(1)
+    })
+    const firstLine = (createdPayloads[0]!.lines as Array<{ allocations: Array<{ contractDirection: string; folioContractId: string; allocatedOrderedBoxQty: number }> }>)[0]!
+    expect(firstLine.allocations).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ contractDirection: 'purchase', folioContractId: 'c-buy-1', allocatedOrderedBoxQty: 120 }),
+        expect.objectContaining({ contractDirection: 'sale', folioContractId: 'c-old', allocatedOrderedBoxQty: 120 }),
+      ]),
+    )
+
+    // Entry 3: Navigate to 提货与运输 and click direct「开始制单」with empty initial slots
+    await user.click(screen.getAllByRole('button', { name: /提货与运输/ })[0]!)
+    const startBtn = await screen.findByRole('button', { name: '开始制单' })
+    await user.click(startBtn)
+    expect(await screen.findByRole('dialog', { name: '开始制单' })).toBeInTheDocument()
+    expect(screen.getByText('待选择扣减合同')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '取消' }))
   })
 
   it('keeps the current page selected when the app reloads via URL query', async () => {
@@ -399,7 +518,7 @@ describe('Pacta App workspace', () => {
     expect(await screen.findByText('XS-2026-01')).toBeInTheDocument()
 
     // Open shared ContractEditorModal from contract row
-    await user.click(screen.getByRole('button', { name: '编辑合同' }))
+    await user.click(screen.getAllByRole('button', { name: '编辑合同' })[0]!)
     expect(await screen.findByRole('dialog', { name: '编辑合同 · FC-000001' })).toBeInTheDocument()
     expect(screen.getByDisplayValue('正新销售合同')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '取消' }))

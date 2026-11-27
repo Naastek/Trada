@@ -191,6 +191,9 @@ export interface PactaContractSummary {
   ownEntityNames: string[]
   counterpartyEntityIds: string[]
   counterpartyEntityNames: string[]
+  dealId?: string | null
+  dealCode?: string | null
+  dealName?: string | null
   productProgress: PactaContractProductProgress[]
   orders: PactaContractOrderItem[]
   summary: {

@@ -727,6 +727,23 @@ describe('Pacta API end-to-end contract fulfillment lifecycle', () => {
     expect(dealsSerialized).not.toContain('marginRate')
     expect(dealsSerialized).not.toContain('unitPrice')
 
+    // Contracts list exposes dealId/dealCode/dealName for same-deal recommendation without leaking pricing
+    const groupedContractsRes = await request(app).get('/api/contracts?kind=all').expect(200)
+    const groupedSale = groupedContractsRes.body.contracts.find(
+      (c: { contractId: string }) => c.contractId === saleOld.id,
+    )
+    const groupedPurchase = groupedContractsRes.body.contracts.find(
+      (c: { contractId: string }) => c.contractId === purchaseContract.id,
+    )
+    expect(groupedSale.dealId).toBe(dealId)
+    expect(groupedSale.dealName).toBe('正新集团 · 紫维艺起酥油')
+    expect(groupedPurchase.dealId).toBe(dealId)
+    expect(groupedPurchase.dealName).toBe('正新集团 · 紫维艺起酥油')
+    const groupedSerialized = JSON.stringify(groupedContractsRes.body)
+    expect(groupedSerialized).not.toContain('unitPrice')
+    expect(groupedSerialized).not.toContain('totalAmount')
+    expect(groupedSerialized).not.toContain('contributionMargin')
+
     // 2. Record other cost + reconcile actual bill
     const costRes = await request(app)
       .post('/api/costs/other')

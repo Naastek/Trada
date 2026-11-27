@@ -152,6 +152,9 @@ export interface PactaContractSummaryView extends PactaContractFulfillmentProgre
   ownEntityNames: string[]
   counterpartyEntityIds: string[]
   counterpartyEntityNames: string[]
+  dealId: string | null
+  dealCode: string | null
+  dealName: string | null
 }
 
 export interface PactaDispatchLineAllocationView {
@@ -751,6 +754,41 @@ export class PactaStore {
     return 'external_other'
   }
 
+  private async loadContractDealMap(
+    folioContractIds: string[],
+  ): Promise<Map<string, { dealId: string; dealCode: string; dealName: string }>> {
+    const result = new Map<string, { dealId: string; dealCode: string; dealName: string }>()
+    if (!folioContractIds.length) return result
+    try {
+      const res = await this.pool.query<
+        QueryResultRow & {
+          folio_contract_id: string
+          deal_id: string
+          deal_code: string
+          deal_name: string | null
+        }
+      >(
+        `SELECT lc.folio_contract_id, td.id AS deal_id, td.code AS deal_code, td.name AS deal_name
+         FROM legal_contracts lc
+         INNER JOIN trade_deals td ON td.id = lc.deal_id
+         WHERE lc.folio_contract_id = ANY($1::text[])
+           AND lc.deal_id IS NOT NULL`,
+        [folioContractIds],
+      )
+      for (const row of res.rows) {
+        if (!row.folio_contract_id || !row.deal_id) continue
+        result.set(row.folio_contract_id, {
+          dealId: row.deal_id,
+          dealCode: row.deal_code,
+          dealName: row.deal_name || row.deal_code,
+        })
+      }
+    } catch {
+      // Shared trade_deals / legal_contracts tables may not exist in isolated unit-test fixtures
+    }
+    return result
+  }
+
   async listContracts(
     actor: PactaActor,
     filters: {
@@ -780,25 +818,30 @@ export class PactaStore {
       this.loadCatalog(actor),
     ])
 
+    const visibleSummaries = summaries.filter((item) => this.canAccessCustomerGroup(actor, item.customerGroupId))
+    const dealByContractId = await this.loadContractDealMap(visibleSummaries.map((item) => item.contractId))
+
     const contractById = new Map(priceFreeContracts.map((c) => [c.id, c]))
     const groupById = new Map(catalog.groups.map((g) => [g.id, g.name]))
     const entityById = new Map(catalog.entities.map((e) => [e.id, e.shortName || e.name]))
 
-    return summaries
-      .filter((item) => this.canAccessCustomerGroup(actor, item.customerGroupId))
-      .map((item) => {
-        const meta = contractById.get(item.contractId)
-        const ownEntityIds = meta?.ownEntityIds ?? []
-        const counterpartyEntityIds = meta?.counterpartyEntityIds ?? []
-        return {
-          ...item,
-          customerGroupName: item.customerGroupId ? (groupById.get(item.customerGroupId) ?? null) : null,
-          ownEntityIds,
-          ownEntityNames: ownEntityIds.map((id) => entityById.get(id) ?? id),
-          counterpartyEntityIds,
-          counterpartyEntityNames: counterpartyEntityIds.map((id) => entityById.get(id) ?? id),
-        }
-      })
+    return visibleSummaries.map((item) => {
+      const meta = contractById.get(item.contractId)
+      const ownEntityIds = meta?.ownEntityIds ?? []
+      const counterpartyEntityIds = meta?.counterpartyEntityIds ?? []
+      const deal = dealByContractId.get(item.contractId) ?? null
+      return {
+        ...item,
+        customerGroupName: item.customerGroupId ? (groupById.get(item.customerGroupId) ?? null) : null,
+        ownEntityIds,
+        ownEntityNames: ownEntityIds.map((id) => entityById.get(id) ?? id),
+        counterpartyEntityIds,
+        counterpartyEntityNames: counterpartyEntityIds.map((id) => entityById.get(id) ?? id),
+        dealId: deal?.dealId ?? null,
+        dealCode: deal?.dealCode ?? null,
+        dealName: deal?.dealName ?? null,
+      }
+    })
   }
 
   async getContractDetail(actor: PactaActor, contractId: string): Promise<PactaContractSummaryView> {
@@ -807,11 +850,13 @@ export class PactaStore {
     if (!this.canAccessCustomerGroup(actor, progress.customerGroupId)) {
       throw new HttpError(403, '无权访问该客户集团的合同')
     }
-    const [contracts, catalog] = await Promise.all([
+    const [contracts, catalog, dealByContractId] = await Promise.all([
       listPriceFreeFolioContracts(this.pool, { id: contractId }),
       this.loadCatalog(actor),
+      this.loadContractDealMap([contractId]),
     ])
     const meta = contracts[0]
+    const deal = dealByContractId.get(contractId) ?? null
     const groupById = new Map(catalog.groups.map((g) => [g.id, g.name]))
     const entityById = new Map(catalog.entities.map((e) => [e.id, e.shortName || e.name]))
     return {
@@ -821,6 +866,9 @@ export class PactaStore {
       ownEntityNames: (meta?.ownEntityIds ?? []).map((id) => entityById.get(id) ?? id),
       counterpartyEntityIds: meta?.counterpartyEntityIds ?? [],
       counterpartyEntityNames: (meta?.counterpartyEntityIds ?? []).map((id) => entityById.get(id) ?? id),
+      dealId: deal?.dealId ?? null,
+      dealCode: deal?.dealCode ?? null,
+      dealName: deal?.dealName ?? null,
     }
   }
 
