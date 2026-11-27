@@ -61,12 +61,62 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+const CONTRACT_EDITOR_BOOTSTRAP = {
+  nextCode: 'FC-000100',
+  nextSequence: 100,
+  currencies: ['CNY', 'USD', 'HKD', 'EUR'],
+  groups: [],
+  entities: [
+    { id: 'own-1', code: 'FE-001', name: '恒伟实创', shortName: '恒伟实创', taxId: null, usage: ['我方主体'], roles: [], groupIds: [] },
+    { id: 'party-1', code: 'FE-002', name: '华南供应商', shortName: '华南供应商', taxId: null, usage: ['往来主体'], roles: ['供应商'], groupIds: [] },
+  ],
+  products: [{ id: 'prod-1', code: 'FP-001', name: '标准铜精矿', specification: '吨', packageUnit: '吨', unitWeightKg: 1000 }],
+  recognition: { available: false, visionReady: false, provider: 'qwen', model: null },
+  permissions: { canCreate: true, canEdit: true, canUpload: true },
+}
+
+const CONTRACT_EDITOR_RECORD_99 = {
+  contract: {
+    id: 'folio-contract-99',
+    code: 'FC-000099',
+    title: '2026 华南原档合同',
+    originalContractNumber: 'PO-001',
+    contractKind: 'purchase',
+    documentNature: 'formal',
+    ownEntityIds: ['own-1'],
+    counterpartyEntityIds: ['party-1'],
+    customerGroupId: null,
+    productIds: ['prod-1'],
+    productQuotas: [],
+    parentContractId: null,
+    signedDate: '2026-08-01',
+    effectiveDate: '2026-08-01',
+    expiryDate: '2026-12-31',
+    currency: 'CNY',
+    totalAmount: 100000,
+    commercialTermsScope: 'unified',
+    taxBasis: 'tax_inclusive',
+    tradeTerm: null,
+    priceBasis: 'delivered',
+    paymentDays: 30,
+    status: 'active',
+    partyRolesSummary: null,
+    notes: null,
+    files: [],
+    version: 1,
+    createdAt: '2026-08-01T00:00:00Z',
+    updatedAt: '2026-08-01T00:00:00Z',
+  },
+}
+
 describe('Richer Folio fusion review regressions', () => {
-  it('opens the exact Folio contract record from ContractDetails by folioCode', async () => {
+  it('opens the shared ContractEditorModal from ContractDetails by folioCode', async () => {
     const contractWithFolio = { ...effectivePurchaseContract, folioCode: 'FC-000099', folioContractId: null }
     mockApi({
       [`${API}/legal-contracts`]: { legalContracts: [contractWithFolio] },
       '/trada/folio/api/bootstrap': FOLIO_CONTRACTS_BOOTSTRAP,
+      [`${API}/contract-editor/bootstrap`]: CONTRACT_EDITOR_BOOTSTRAP,
+      [`${API}/contract-editor/contracts/folio-contract-99`]: CONTRACT_EDITOR_RECORD_99,
     })
     render(<ToastProvider eventName={RICHER_TOAST_EVENT}><App /></ToastProvider>)
 
@@ -77,11 +127,11 @@ describe('Richer Folio fusion review regressions', () => {
     const detailsDialog = await screen.findByRole('dialog', { name: /采购合同 PO-001/ })
     fireEvent.click(within(detailsDialog).getByRole('button', { name: '查看 Folio 合同' }))
 
-    const folioDialog = await screen.findByRole('dialog', { name: /编辑合同/ })
+    const folioDialog = await screen.findByRole('dialog', { name: /编辑合同 · FC-000099/ })
     expect(await within(folioDialog).findByDisplayValue('2026 华南原档合同')).toBeInTheDocument()
   })
 
-  it('opens the exact Folio contract record from duplicate contract banner when only a Folio record exists', async () => {
+  it('opens the shared ContractEditorModal from duplicate contract banner when only a Folio record exists', async () => {
     const attachmentWithSha = {
       id: 'attachment-dup-1',
       rootAttachmentId: 'attachment-dup-1',
@@ -121,14 +171,34 @@ describe('Richer Folio fusion review regressions', () => {
         },
       },
       '/trada/folio/api/bootstrap': FOLIO_CONTRACTS_BOOTSTRAP,
+      [`${API}/contract-editor/bootstrap`]: CONTRACT_EDITOR_BOOTSTRAP,
+      [`${API}/contract-editor/contracts/folio-contract-99`]: CONTRACT_EDITOR_RECORD_99,
     })
     render(<ToastProvider eventName={RICHER_TOAST_EVENT}><App /></ToastProvider>)
 
     const openOriginalButton = await screen.findByRole('button', { name: '查看 Folio 合同' })
     fireEvent.click(openOriginalButton)
 
-    const folioDialog = await screen.findByRole('dialog', { name: /编辑合同/ })
+    const folioDialog = await screen.findByRole('dialog', { name: /编辑合同 · FC-000099/ })
     expect(await within(folioDialog).findByDisplayValue('2026 华南原档合同')).toBeInTheDocument()
+  })
+
+  it('opens the shared ContractEditorModal from Richer embedded Folio -> 合同 list', async () => {
+    mockApi({
+      '/trada/folio/api/bootstrap': FOLIO_CONTRACTS_BOOTSTRAP,
+      '/trada/folio/api/contract-editor/bootstrap': CONTRACT_EDITOR_BOOTSTRAP,
+      '/trada/folio/api/contract-editor/contracts/folio-contract-99': CONTRACT_EDITOR_RECORD_99,
+    })
+    render(<ToastProvider eventName={RICHER_TOAST_EVENT}><App /></ToastProvider>)
+
+    await screen.findByText('经营透视摘要')
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Richer 主导航' })).getByRole('button', { name: '合同' }))
+    expect(await screen.findByText('2026 华南原档合同')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /FC-000099/ }))
+    const editDialog = await screen.findByRole('dialog', { name: /编辑合同 · FC-000099/ })
+    expect(await within(editDialog).findByDisplayValue('2026 华南原档合同')).toBeInTheDocument()
+    expect(within(editDialog).getByRole('tab', { name: '履约进度' })).toBeInTheDocument()
   })
 
   it('shows Richer session expired dialog immediately when a Folio API request returns 401', async () => {

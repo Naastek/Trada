@@ -1,7 +1,7 @@
 import { type ReactNode } from "react"
 import { TRADA_API_BASE_PATHS } from "@trada/shared/runtimeTopology"
-import { ContractEntryPage } from "../../../../integrations/contractEntry"
-import { FolioCatalogWorkspace, type FolioCatalogKey, type FolioEntityPresetFilter } from "../../../../integrations/folioCatalog"
+import { ContractEditorModal, ContractEntryPage } from "../../../../integrations/contractEntry"
+import { clearFolioCatalogWorkspaceCache, FOLIO_SESSION_EXPIRED_EVENT, FolioCatalogWorkspace, type FolioCatalogKey, type FolioEntityPresetFilter } from "../../../../integrations/folioCatalog"
 import { RICHER_SESSION_EXPIRED_EVENT, type Bootstrap, type TradeDeal } from "../api"
 import { notify, RICHER_TOAST_EVENT } from "../toast"
 import { type Selection } from "../workflowTypes"
@@ -75,6 +75,17 @@ export function ViewContent({
           toastEventName={RICHER_TOAST_EVENT}
           onDirtyChange={onFolioDirtyChange}
           onRecordMutated={onFolioRecordMutated}
+          renderContractModal={
+            folioConfig.catalogKey === "contracts"
+              ? (modalProps) => (
+                  <ContractEditorModal
+                    apiBasePath={TRADA_API_BASE_PATHS.folio}
+                    sessionExpiredEventName={FOLIO_SESSION_EXPIRED_EVENT}
+                    {...modalProps}
+                  />
+                )
+              : undefined
+          }
         />
       </>
     )
@@ -87,7 +98,10 @@ export function ViewContent({
           apiBasePath={TRADA_API_BASE_PATHS.richer}
           sessionExpiredEventName={RICHER_SESSION_EXPIRED_EVENT}
           onNotify={(message, tone) => notify(message, tone === "error" ? "error" : tone === "info" ? "info" : "success")}
-          onContractSaved={() => { onReload() }}
+          onContractSaved={() => {
+            clearFolioCatalogWorkspaceCache()
+            onReload()
+          }}
           onOpenExistingContract={(contractId) => onOpenFolioContract({ recordId: contractId })}
         />
       </>

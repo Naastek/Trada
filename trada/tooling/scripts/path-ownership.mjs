@@ -118,7 +118,7 @@ export const FRONTEND_PRODUCT_INTEGRATIONS = Object.freeze([
     path: 'frontend/integrations/contractEntry',
     kind: 'dir',
     scope: 'apps',
-    frontendApps: Object.freeze(['folio', 'pacta', 'richer']),
+    frontendApps: Object.freeze(['folio', 'formdesk', 'pacta', 'richer']),
   }),
   Object.freeze({
     path: 'frontend/integrations/logisticsDocumentPreview',

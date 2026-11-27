@@ -132,7 +132,7 @@ test('app-release-plan.mjs maps folioCatalog, passAuthSession.ts and trada-core-
   assert.equal(coreDbMigrationResult.mode, 'full')
   assert.equal(coreDbMigrationResult.requiresConfirmation, true)
   assert.ok(coreDbMigrationResult.reasons.includes('migration-review-required'))
-  assert.deepEqual([...coreDbMigrationResult.apps].sort(), ['folio', 'formdesk', 'richer', 'seal', 'stoka'])
+  assert.deepEqual([...coreDbMigrationResult.apps].sort(), ['folio', 'formdesk', 'pacta', 'richer', 'seal', 'stoka'])
 })
 
 test('SCOPED_SHARED_MODULES stays aligned with real runtime imports and never includes PassAuth backend runtime consumers', async () => {

@@ -24,6 +24,7 @@ export interface ContractEditorModalProps {
   sessionExpiredEventName?: string
   /** Pass contractId to edit an existing Folio contract; omit to create a new contract. */
   contractId?: string | null
+  readOnly?: boolean
   extraTabs?: ContractEditorExtraTab[]
   extraActions?: (contract: ContractEditorContract) => ReactNode
   onClose: () => void
@@ -36,6 +37,7 @@ export function ContractEditorModal({
   apiBasePath,
   sessionExpiredEventName,
   contractId = null,
+  readOnly = false,
   extraTabs = [],
   extraActions,
   onClose,
@@ -48,6 +50,7 @@ export function ContractEditorModal({
   )
   const formId = useId()
   const readOnlyPreview = isReadOnlyPreviewActive()
+  const effectiveReadOnly = readOnlyPreview || Boolean(readOnly)
 
   const [bootstrap, setBootstrap] = useState<ContractEditorBootstrap | null>(null)
   const [contract, setContract] = useState<ContractEditorContract | null>(null)
@@ -87,7 +90,7 @@ export function ContractEditorModal({
 
   const isEdit = Boolean(contractId)
   const canEdit =
-    !readOnlyPreview &&
+    !effectiveReadOnly &&
     Boolean(bootstrap && (isEdit ? bootstrap.permissions.canEdit : bootstrap.permissions.canCreate))
   const modalTitle = isEdit
     ? `${canEdit ? '编辑' : '查看'}合同${contract ? ` · ${contract.code}` : ''}`
@@ -126,7 +129,7 @@ export function ContractEditorModal({
               api={api}
               bootstrap={bootstrap}
               existingContract={contract}
-              readOnly={readOnlyPreview}
+              readOnly={effectiveReadOnly}
               formId={formId}
               hideFooter
               onSavingChange={setSaving}
@@ -149,7 +152,7 @@ export function ContractEditorModal({
           api={api}
           bootstrap={bootstrap}
           existingContract={contract}
-          readOnly={readOnlyPreview}
+          readOnly={effectiveReadOnly}
           formId={formId}
           hideFooter
           onSavingChange={setSaving}

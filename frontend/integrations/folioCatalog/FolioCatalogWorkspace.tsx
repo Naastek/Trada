@@ -60,6 +60,21 @@ export type FolioEntityPresetFilter =
   | 'supplier'
   | { usage?: string; role?: string }
 
+export interface FolioContractModalContext {
+  open: boolean
+  contractId: string | null
+  readOnly: boolean
+  extraTabs: Array<{
+    id: string
+    label: string
+    render: (contract: { id: string }) => ReactNode
+  }>
+  extraActions: (contract: { code: string; contractKind: string }) => ReactNode
+  onClose: () => void
+  onOpenDuplicateContract: (duplicate: { id: string; code: string; title: string }) => void
+  onSaved: (saved: { id: string }) => void
+}
+
 export interface FolioCatalogWorkspaceProps {
   catalogKey: FolioCatalogKey
   presetFilter?: FolioEntityPresetFilter
@@ -68,6 +83,8 @@ export interface FolioCatalogWorkspaceProps {
   toastEventName?: string
   onDirtyChange?: (dirty: boolean) => void
   onRecordMutated?: (record: FolioRecord) => void
+  /** Host-supplied full contract editor modal (e.g. shared ContractEditorModal). */
+  renderContractModal?: (context: FolioContractModalContext) => ReactNode
 }
 
 type Draft = Record<string, unknown>
@@ -253,6 +270,7 @@ export function FolioCatalogWorkspace({
   toastEventName = 'folio:toast',
   onDirtyChange,
   onRecordMutated,
+  renderContractModal,
 }: FolioCatalogWorkspaceProps) {
   const toast = useMemo(() => createToastDispatcher(toastEventName), [toastEventName])
   const focusInvalidOnSave = useRef(false)
@@ -277,6 +295,7 @@ export function FolioCatalogWorkspace({
   )
 
   const [selected, setSelected] = useState<FolioRecord | null>(null)
+  const [contractEditorModal, setContractEditorModal] = useState<{ open: boolean; contractId: string | null }>({ open: false, contractId: null })
   const [draft, setDraft] = useState<Draft>({})
   const [saving, setSaving] = useState(false)
   const [uploading, setUploading] = useState(false)
@@ -327,9 +346,11 @@ export function FolioCatalogWorkspace({
         }
         return
       }
+      const effective = readonlyPreview ? { ...data, actor: { ...data.actor, canEdit: false } } : data
       setAccessError('')
       setError('')
-      setBoot(readonlyPreview ? { ...data, actor: { ...data.actor, canEdit: false } } : data)
+      setBoot(effective)
+      return effective
     } catch (cause) {
       if (cause instanceof ApiError && (cause.status === 401 || cause.status === 403)) {
         clearFolioCatalogWorkspaceCache()
@@ -338,6 +359,7 @@ export function FolioCatalogWorkspace({
       } else if (!background) {
         setError('Folio 共同资料加载失败，请重试。')
       }
+      return null
     } finally {
       if (!background) setLoading(false)
     }
@@ -351,6 +373,7 @@ export function FolioCatalogWorkspace({
   // Reset transient table filters and selection when switching catalog tab or preset filter
   useEffect(() => {
     setSelected(null)
+    setContractEditorModal({ open: false, contractId: null })
     setDraft({})
     setEditingRow(false)
     setFieldErrors({})
@@ -511,6 +534,17 @@ export function FolioCatalogWorkspace({
 
   function openRecord(record: FolioRecord) {
     if (editingRow || saving || uploading || contactsDirty || contactBusy) return
+    if (record.kind === 'contracts' && renderContractModal) {
+      setError('')
+      setConflictRecord(null)
+      setSelected(null)
+      setDraft({})
+      setFieldErrors({})
+      setDirty(false)
+      setContractEditorModal({ open: true, contractId: record.id })
+      return
+    }
+    setContractEditorModal({ open: false, contractId: null })
     setDetailTab('details')
     setError('')
     setConflictRecord(null)
@@ -522,6 +556,18 @@ export function FolioCatalogWorkspace({
 
   function beginCreate(target: Catalog, { inline = false } = {}) {
     if (!canCreateMasterData) return
+    if (target.key === 'contracts' && renderContractModal) {
+      setError('')
+      setConflictRecord(null)
+      setEditingRow(false)
+      setSelected(null)
+      setDraft({})
+      setFieldErrors({})
+      setDirty(false)
+      setContractEditorModal({ open: true, contractId: null })
+      return
+    }
+    setContractEditorModal({ open: false, contractId: null })
     setDetailTab('details')
     setEditingRow(inline)
     setFocusedField(isUnifiedProduct(target) ? '产品名称' : target.nameField)
@@ -906,9 +952,9 @@ export function FolioCatalogWorkspace({
     statusScope,
     readGroupingDefault: hasCapability('records.view') && !readonlyPreview,
     canSaveGroupingDefault: masterDataWritable && hasCapability('records.edit'),
-    onEditCell: masterDataWritable && hasCapability('records.edit') ? editCatalogCell : undefined,
+    onEditCell: catalog.key !== 'contracts' && masterDataWritable && hasCapability('records.edit') ? editCatalogCell : undefined,
     disabled: saving || uploading,
-    ...(masterDataWritable && hasCapability('records.edit')
+    ...(catalog.key !== 'contracts' && masterDataWritable && hasCapability('records.edit')
       ? {
           onStageSelect: stageSelectDrafts,
           onStageRange: stageRangeFill,
@@ -1274,6 +1320,76 @@ export function FolioCatalogWorkspace({
       </Modal>
     )
 
+  const contractModalRecord = contractEditorModal.contractId
+    ? boot.records.find((record) => record.kind === 'contracts' && record.id === contractEditorModal.contractId) ?? null
+    : null
+  const contractCatalog = displayCatalogs.find((item) => item.key === 'contracts')
+  const contractModal =
+    contractEditorModal.open && renderContractModal
+      ? renderContractModal({
+          open: contractEditorModal.open,
+          contractId: contractEditorModal.contractId,
+          readOnly: readModelMode || readonlyPreview,
+          onClose: () => setContractEditorModal({ open: false, contractId: null }),
+          onOpenDuplicateContract: (dup) => setContractEditorModal({ open: true, contractId: dup.id }),
+          onSaved: (saved) => {
+            toast(contractEditorModal.contractId ? '合同已更新' : '合同已保存', 'success')
+            void (async () => {
+              try {
+                const { record } = await folioApi.record('contracts', saved.id)
+                setBoot((current) =>
+                  current ? { ...current, records: [record, ...current.records.filter((item) => item.id !== record.id)] } : current,
+                )
+                onRecordMutated?.(record)
+              } catch {
+                const refreshed = await loadBootstrap({ background: true })
+                const matched = refreshed?.records.find((item) => item.kind === 'contracts' && item.id === saved.id)
+                if (matched) onRecordMutated?.(matched)
+              }
+            })()
+          },
+          extraTabs: contractEditorModal.contractId
+            ? [
+                {
+                  id: 'fulfillment',
+                  label: '履约进度',
+                  render: (item) => <ContractFulfillmentPanel contractId={item.id} active />,
+                },
+                ...(contractModalRecord && contractCatalog && hasCapability('history.view')
+                  ? [
+                      {
+                        id: 'history',
+                        label: '变更历史',
+                        render: () => (
+                          <FolioHistory
+                            key={`${contractModalRecord.id}:${contractModalRecord.version}`}
+                            active
+                            record={contractModalRecord}
+                            catalog={contractCatalog}
+                            catalogs={boot.catalogs}
+                            records={boot.records}
+                            actor={boot.actor}
+                          />
+                        ),
+                      },
+                    ]
+                  : []),
+              ]
+            : [],
+          extraActions: (item) =>
+            item.code && ['purchase', 'sale', 'tripartite'].includes(item.contractKind) ? (
+              <a
+                className="button button--secondary"
+                href={`${TRADA_DEPLOY_BASE_PATHS.richer.replace(/\/$/, '')}/?view=globalLedger&q=${encodeURIComponent(item.code)}`}
+                target="_blank"
+                rel="noreferrer"
+              >
+                <ExternalLink aria-hidden="true" size={14} /> 在 Richer 查看商业条款与利润
+              </a>
+            ) : null,
+        })
+      : null
+
   const workspaceBody = (
     <>
       <ContentRefreshTransition preserveScroll={false} transitionKey={`${activeWarehouseGroup}:ready`}>
@@ -1310,6 +1426,7 @@ export function FolioCatalogWorkspace({
         </div>
       </ContentRefreshTransition>
       {editor}
+      {contractModal}
       {confirmDialog}
     </>
   )
