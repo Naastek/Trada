@@ -910,6 +910,10 @@
             "MobileMenuLogoutAction",
             "MobileMenuSection",
             "MobileMenuTheme",
+            "OnlinePresenceHandle",
+            "OnlinePresenceOptions",
+            "OnlinePresenceSnapshot",
+            "OnlinePresenceUser",
             "PermissionDebugFloatingNotice",
             "ReadOnlyPreviewBanner",
             "ReadOnlyPreviewBoundary",
@@ -1858,6 +1862,13 @@
     "trada/design-system/src/radio.tsx": {
       "layer": "component",
       "owner": "@trada/ui"
+    },
+    "trada/design-system/src/onlinePresence.tsx": {
+      "layer": "integration",
+      "owner": "@trada/ui",
+      "systemImports": [
+        "@trada/shared/onlinePresence"
+      ]
     },
     "trada/design-system/src/readOnlyPreview.tsx": {
       "layer": "integration",

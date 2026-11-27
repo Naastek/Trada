@@ -6,6 +6,7 @@ import { toCurrentAccount } from './accountPresentation.js'
 import type { AppContext } from './appContext.js'
 import type { AuthenticatedRequest } from './createAppTypes.js'
 import { AccountMutationConflictError } from './db/repository.js'
+import { registerOnlinePresenceRoutes } from './onlinePresence.js'
 import { permissionDebugAccount, requireStrongPassword } from './profileSupport.js'
 import { HttpError, parseCookies, requireAccount } from './routeSupport.js'
 import { registerThemePreferenceRoutes } from './themePreferenceRoutes.js'
@@ -23,7 +24,7 @@ function deviceName(userAgent: string) {
 }
 
 export function registerAuthRoutes(app: express.Express, ctx: AppContext) {
-  const { repository, sessionCookieName, sessionCookiePath, secureSessionCookie, moduleAdminClient, loginRateLimiter, loginIpRateLimiter, loginAccountRateLimiter, serializeAccountMutation, setSessionCookie, previewContext } = ctx
+  const { repository, sessionCookieName, sessionCookiePath, secureSessionCookie, moduleAdminClient, loginRateLimiter, loginIpRateLimiter, loginAccountRateLimiter, onlinePresence, serializeAccountMutation, setSessionCookie, previewContext } = ctx
   app.post('/api/auth/login', async (request, response) => {
     const payload = isPlainObject(request.body) ? request.body : {}
     const username = stringField(payload, 'username')
@@ -110,6 +111,7 @@ export function registerAuthRoutes(app: express.Express, ctx: AppContext) {
   app.post('/api/auth/logout', (request, response) => {
     const authRequest = request as AuthenticatedRequest
     repository.readonlyPreview().end(parseCookies(request.headers.cookie)[READ_ONLY_PREVIEW_COOKIE] ?? '', authRequest.sessionToken ?? '')
+    onlinePresence.clearSession(authRequest.sessionToken ?? '')
     repository.revokeSessionToken(authRequest.sessionToken ?? '')
     response.clearCookie(READ_ONLY_PREVIEW_COOKIE, { httpOnly: true, sameSite: 'lax', secure: secureSessionCookie, path: sessionCookiePath })
     response.clearCookie(sessionCookieName, {
@@ -147,6 +149,7 @@ export function registerAuthRoutes(app: express.Express, ctx: AppContext) {
     const removed = repository.revokeTrustedDevice(account.id, request.params.deviceId, auth.sessionToken ?? '')
     if (!removed) throw new HttpError(404, '信任设备已失效或不存在')
     if (removed.current) {
+      onlinePresence.clearSession(auth.sessionToken ?? '')
       response.clearCookie(sessionCookieName, {
         httpOnly: true, sameSite: 'lax', secure: secureSessionCookie, path: sessionCookiePath,
       })
@@ -171,9 +174,11 @@ export function registerAuthRoutes(app: express.Express, ctx: AppContext) {
   })
 
   registerThemePreferenceRoutes(app, repository, requireAccount)
+  registerOnlinePresenceRoutes(app, repository, onlinePresence)
 
   app.post('/api/auth/password', async (request, response) => {
-    const account = requireAccount(request as AuthenticatedRequest)
+    const authRequest = request as AuthenticatedRequest
+    const account = requireAccount(authRequest)
     const payload = request.body
 
     if (!isPlainObject(payload)) {
@@ -209,6 +214,7 @@ export function registerAuthRoutes(app: express.Express, ctx: AppContext) {
         },
       })
     })
+    onlinePresence.clearSession(authRequest.sessionToken ?? '')
     response.clearCookie(sessionCookieName, {
       httpOnly: true,
       sameSite: 'lax',
