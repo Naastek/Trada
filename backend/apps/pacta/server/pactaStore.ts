@@ -888,7 +888,13 @@ export class PactaStore {
   async createOrder(
     actor: PactaActor,
     input: CreatePactaOrderBatchInput & {
-      quickDispatch?: Omit<AssignPactaDispatchInput, 'actorAuthUserId'>
+      quickDispatch?: Omit<AssignPactaDispatchInput, 'actorAuthUserId' | 'vehicles'> & {
+        vehicles: Array<
+          AssignPactaDispatchInput['vehicles'][number] & {
+            lineIndexes?: number[]
+          }
+        >
+      }
     },
   ): Promise<{
     dispatchBatchId: string
@@ -914,13 +920,21 @@ export class PactaStore {
       })
 
       if (input.quickDispatch && input.quickDispatch.vehicles.length > 0) {
-        const mappedVehicles = input.quickDispatch.vehicles.map((vehicle) => ({
-          ...vehicle,
-          lineUpdates:
-            vehicle.lineUpdates.length > 0
-              ? vehicle.lineUpdates
-              : orderRes.lineIds.map((lineId) => ({ fulfillmentLineId: lineId })),
-        }))
+        const mappedVehicles = input.quickDispatch.vehicles.map((vehicle, vIdx) => {
+          const { lineIndexes, ...rest } = vehicle
+          const lineUpdates =
+            rest.lineUpdates.length > 0
+              ? rest.lineUpdates
+              : Array.isArray(lineIndexes) && lineIndexes.length > 0
+                ? lineIndexes
+                    .map((idx) => orderRes.lineIds[idx])
+                    .filter((id): id is string => Boolean(id))
+                    .map((lineId) => ({ fulfillmentLineId: lineId }))
+                : vIdx === 0
+                  ? orderRes.lineIds.map((lineId) => ({ fulfillmentLineId: lineId }))
+                  : []
+          return { ...rest, lineUpdates }
+        })
         await assignPactaDispatchAndPickup(client, orderRes.dispatchBatchId, {
           ...input.quickDispatch,
           shipFromWarehouseId: input.quickDispatch.shipFromWarehouseId ?? input.shipFromWarehouseId,
@@ -942,6 +956,256 @@ export class PactaStore {
 
     const batch = await this.getDispatchBatch(actor, created.dispatchBatchId)
     return { ...created, batch }
+  }
+
+  async updatePendingOrder(
+    actor: PactaActor,
+    batchId: string,
+    input: CreatePactaOrderBatchInput & {
+      fillDate?: string | null
+      pickupDate?: string | null
+      shippingDate?: string | null
+      mergeBatchIds?: string[]
+      quickDispatch?: Omit<AssignPactaDispatchInput, 'actorAuthUserId' | 'vehicles'> & {
+        vehicles: Array<
+          AssignPactaDispatchInput['vehicles'][number] & {
+            lineIndexes?: number[]
+          }
+        >
+      }
+    },
+  ): Promise<{
+    dispatchBatchId: string
+    batchCode: string
+    lineIds: string[]
+    allocationIds: string[]
+    batch: PactaDispatchBatchView
+  }> {
+    const existing = await this.getDispatchBatch(actor, batchId)
+    if (existing.fulfillmentStatus === 'cancelled') {
+      throw new HttpError(409, '已作废的批次不能修改')
+    }
+    if (existing.lines.some((line) => line.receiptStatus !== 'pending_receipt')) {
+      throw new HttpError(409, '已有实收记录的批次不能覆盖修改，请新建单据')
+    }
+    if (!this.canAccessCustomerGroup(actor, input.customerGroupId)) {
+      throw new HttpError(403, '无权修改该客户集团的订单')
+    }
+    if (!Array.isArray(input.lines) || input.lines.length === 0) {
+      throw new HttpError(400, '订单至少需要一条产品明细')
+    }
+
+    const shipFromKind = await this.resolveWarehouseKind(
+      input.shipFromWarehouseId,
+      input.shipFromWarehouseRaw,
+      input.shipFromWarehouseKind,
+    )
+
+    const updated = await this.withTransaction(async (client) => {
+      await client.query(
+        `UPDATE pacta.dispatch_batches
+         SET business_type = $2,
+             attribution_status = $3,
+             attribution_reason = $4,
+             customer_group_id = $5,
+             customer_entity_id = $6,
+             receiving_company_name = $7,
+             upstream_entity_id = $8,
+             pickup_service_entity_id = $9,
+             delivery_service_entity_id = $10,
+             ship_from_warehouse_id = $11,
+             ship_from_warehouse_kind = $12,
+             ship_from_warehouse_raw = $13,
+             ship_to_location_id = $14,
+             ship_to_warehouse_raw = $15,
+             destination_city = $16,
+             receiver_name = $17,
+             receiver_phone = $18,
+             receiver_address = $19,
+             customer_receiving_time = $20,
+             order_date = COALESCE($21, order_date),
+             fill_date = COALESCE($22, fill_date),
+             pickup_date = COALESCE($23, pickup_date),
+             shipping_date = COALESCE($24, shipping_date),
+             arrival_date = $25,
+             raw_upstream_contract_number = $26,
+             raw_downstream_contract_number = $27,
+             notes = $28,
+             updated_by_auth_user_id = $29,
+             updated_at = now()
+         WHERE id = $1`,
+        [
+          batchId,
+          input.businessType ?? existing.businessType ?? 'normal_trade',
+          input.attributionStatus ?? 'matched',
+          input.attributionReason ?? null,
+          input.customerGroupId ?? null,
+          input.customerEntityId ?? null,
+          input.receivingCompanyName ?? null,
+          input.upstreamEntityId ?? null,
+          input.pickupServiceEntityId ?? null,
+          input.deliveryServiceEntityId ?? null,
+          input.shipFromWarehouseId ?? null,
+          shipFromKind,
+          input.shipFromWarehouseRaw ?? null,
+          input.shipToLocationId ?? null,
+          input.shipToWarehouseRaw ?? null,
+          input.destinationCity ?? null,
+          input.receiverName ?? null,
+          input.receiverPhone ?? null,
+          input.receiverAddress ?? null,
+          input.customerReceivingTime ?? null,
+          input.orderDate ?? null,
+          input.fillDate ?? null,
+          input.pickupDate ?? null,
+          input.shippingDate ?? null,
+          input.arrivalDate ?? null,
+          input.rawUpstreamContractNumber ?? null,
+          input.rawDownstreamContractNumber ?? null,
+          input.notes ?? null,
+          actor.authUserId,
+        ],
+      )
+
+      // Detach existing document refs to vehicle groups before replacing un-received lines/vehicles
+      await client.query(
+        `UPDATE pacta.dispatch_documents SET vehicle_group_id = NULL WHERE dispatch_batch_id = $1`,
+        [batchId],
+      )
+      await client.query(
+        `DELETE FROM pacta.contract_allocations
+         WHERE fulfillment_line_id IN (SELECT id FROM pacta.fulfillment_lines WHERE dispatch_batch_id = $1)`,
+        [batchId],
+      )
+      await client.query(`DELETE FROM pacta.fulfillment_lines WHERE dispatch_batch_id = $1`, [batchId])
+      await client.query(`DELETE FROM pacta.vehicle_groups WHERE dispatch_batch_id = $1`, [batchId])
+
+      const lineIds: string[] = []
+      const allocationIds: string[] = []
+      for (const [idx, line] of input.lines.entries()) {
+        if (!Number.isInteger(line.orderedBoxQty) || line.orderedBoxQty <= 0) {
+          throw new HttpError(400, '订单箱数必须是正整数')
+        }
+        const lineId = randomUUID()
+        const unitWeightKg = line.unitWeightKg ?? null
+        const orderedQtyTon = boxesToTon(line.orderedBoxQty, unitWeightKg)
+        await client.query(
+          `INSERT INTO pacta.fulfillment_lines (
+            id, dispatch_batch_id, vehicle_group_id, line_no, product_id, package_unit, unit_weight_kg,
+            ordered_box_qty, ordered_qty_ton, pickup_box_qty, pickup_qty_ton, pickup_status,
+            received_box_qty, received_qty_ton, receipt_status, batch_text, pickup_notes, delivery_notes
+          ) VALUES ($1,$2,NULL,$3,$4,$5,$6,$7,$8,NULL,NULL,'pending_pickup',NULL,NULL,'pending_receipt',$9,$10,$11)`,
+          [
+            lineId,
+            batchId,
+            idx + 1,
+            line.productId,
+            line.packageUnit?.trim() || '箱',
+            unitWeightKg,
+            line.orderedBoxQty,
+            orderedQtyTon,
+            line.batchText ?? null,
+            line.pickupNotes ?? null,
+            line.deliveryNotes ?? null,
+          ],
+        )
+        lineIds.push(lineId)
+
+        for (const [allocIdx, alloc] of (line.allocations ?? []).entries()) {
+          const allocId = randomUUID()
+          const allocTon = boxesToTon(alloc.allocatedOrderedBoxQty, unitWeightKg)
+          await client.query(
+            `INSERT INTO pacta.contract_allocations (
+              id, fulfillment_line_id, contract_direction, folio_contract_id, product_id,
+              allocation_mode, split_sequence, allocated_ordered_box_qty, allocated_ordered_qty_ton,
+              allocated_pickup_box_qty, allocated_pickup_qty_ton, allocated_received_box_qty, allocated_received_qty_ton,
+              variance_disposition, allocation_status
+            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,NULL,NULL,NULL,NULL,'keep_open',$10)`,
+            [
+              allocId,
+              lineId,
+              alloc.contractDirection,
+              alloc.folioContractId,
+              line.productId,
+              alloc.allocationMode ?? 'single',
+              alloc.splitSequence ?? allocIdx,
+              alloc.allocatedOrderedBoxQty,
+              allocTon,
+              alloc.allocationStatus ?? 'confirmed',
+            ],
+          )
+          allocationIds.push(allocId)
+        }
+      }
+
+      // Cancel any merged carpool source batches whose lines were incorporated into this batch
+      const extraBatchIds = [...new Set((input.mergeBatchIds ?? []).filter((id) => id && id !== batchId))]
+      for (const extraId of extraBatchIds) {
+        await client.query(
+          `UPDATE pacta.dispatch_batches
+           SET fulfillment_status = 'cancelled',
+               attribution_status = 'cancelled',
+               notes = COALESCE(notes || E'\n', '') || '已拼车并入批次 ' || $2,
+               updated_by_auth_user_id = $3,
+               updated_at = now()
+           WHERE id = $1 AND fulfillment_status IN ('draft', 'ordered')`,
+          [extraId, existing.code, actor.authUserId],
+        )
+        await client.query(
+          `UPDATE pacta.fulfillment_lines SET pickup_status = 'cancelled', updated_at = now() WHERE dispatch_batch_id = $1`,
+          [extraId],
+        )
+        await client.query(
+          `UPDATE pacta.contract_allocations
+           SET allocation_status = 'cancelled', updated_at = now()
+           WHERE fulfillment_line_id IN (SELECT id FROM pacta.fulfillment_lines WHERE dispatch_batch_id = $1)`,
+          [extraId],
+        )
+      }
+
+      if (input.quickDispatch && input.quickDispatch.vehicles.length > 0) {
+        const mappedVehicles = input.quickDispatch.vehicles.map((vehicle, vIdx) => {
+          const { lineIndexes, ...rest } = vehicle
+          const lineUpdates =
+            rest.lineUpdates.length > 0
+              ? rest.lineUpdates
+              : Array.isArray(lineIndexes) && lineIndexes.length > 0
+                ? lineIndexes
+                    .map((idx) => lineIds[idx])
+                    .filter((id): id is string => Boolean(id))
+                    .map((lineId) => ({ fulfillmentLineId: lineId }))
+                : vIdx === 0
+                  ? lineIds.map((lineId) => ({ fulfillmentLineId: lineId }))
+                  : []
+          return { ...rest, lineUpdates }
+        })
+        await assignPactaDispatchAndPickup(client, batchId, {
+          ...input.quickDispatch,
+          shipFromWarehouseId: input.quickDispatch.shipFromWarehouseId ?? input.shipFromWarehouseId,
+          shipFromWarehouseKind: input.quickDispatch.shipFromWarehouseKind ?? shipFromKind,
+          shipFromWarehouseRaw: input.quickDispatch.shipFromWarehouseRaw ?? input.shipFromWarehouseRaw,
+          actorAuthUserId: actor.authUserId,
+          vehicles: mappedVehicles,
+        })
+      } else {
+        await client.query(
+          `UPDATE pacta.dispatch_batches SET fulfillment_status = 'ordered', updated_at = now() WHERE id = $1`,
+          [batchId],
+        )
+      }
+
+      await this.writeAudit(client, actor.authUserId, 'update_order', 'dispatch_batch', batchId, {
+        batchCode: existing.code,
+        lineCount: lineIds.length,
+        quickDispatched: Boolean(input.quickDispatch?.vehicles.length),
+        mergedBatchCount: extraBatchIds.length,
+      })
+
+      return { dispatchBatchId: batchId, batchCode: existing.code, lineIds, allocationIds }
+    })
+
+    const batch = await this.getDispatchBatch(actor, batchId)
+    return { ...updated, batch }
   }
 
   async cancelBatch(actor: PactaActor, batchId: string, reason?: string): Promise<PactaDispatchBatchView> {

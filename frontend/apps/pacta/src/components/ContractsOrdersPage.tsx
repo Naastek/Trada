@@ -23,7 +23,7 @@ import type {
   PactaContractProductProgress,
   PactaContractSummary,
 } from '../types'
-import type { OrderEntryLaunch } from './DualContractOrderModal'
+import type { OrderEntryLaunch } from '../draftLaunch'
 
 type ContractKindFilter = 'all' | 'sale' | 'purchase'
 type QuotaStatusKey = 'normal' | 'low' | 'over' | 'framework'

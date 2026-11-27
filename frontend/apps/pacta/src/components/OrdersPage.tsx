@@ -20,7 +20,7 @@ import type {
   PactaContractOrderItem,
   PactaContractSummary,
 } from '../types'
-import type { OrderEntryLaunch } from './DualContractOrderModal'
+import type { OrderEntryLaunch } from '../draftLaunch'
 
 type ContractKindFilter = 'all' | 'sale' | 'purchase'
 type OrderStatusKey = 'pending_pickup' | 'in_transit' | 'received' | 'variance'
