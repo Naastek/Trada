@@ -77,6 +77,12 @@ export function createAppBundle(root,keys,output,commit,buildProof) {
     const target=path.join(output,'frontends',app)
     mkdirSync(path.dirname(target),{recursive:true})
     cpSync(directory,target,{recursive:true,dereference:false})
+    if(app==='passauth') {
+      const selectorDirectory=path.join(root,workspace,'dist-selector')
+      if(!existsSync(path.join(selectorDirectory,'index.html'))) throw new Error('Frontend selector build output is missing')
+      tree(selectorDirectory)
+      cpSync(selectorDirectory,path.join(output,'selector'),{recursive:true,dereference:false})
+    }
     return {app,surface:'frontend',workspace}
   })
   const manifest={schemaVersion:1,buildConfiguration:configuration,sourceCommit:commit,sourceDigest:sourceDigest(inventory),lockSha256:hash(readFileSync(path.join(root,'package-lock.json'))),buildEnvironment:{node:process.version,npm:execFileSync('npm',['--version'],{encoding:'utf8'}).trim(),os:process.platform,arch:process.arch},surfaces,files:tree(output)}
@@ -103,9 +109,12 @@ export function validateAppBundle(bundle,root,commit,manifestSha,plan=null) {
   })
   if(JSON.stringify(manifest.buildConfiguration)!==JSON.stringify(frontendBuildConfiguration(root,apps))) throw new Error('Prebuilt frontend build configuration mismatch')
   if(new Set(apps).size!==apps.length) throw new Error('Duplicate prebuilt App surface')
+  const hasPassauth=apps.includes('passauth')
   const expected=Object.fromEntries(Object.entries(manifest.files??{}).sort(([a],[b])=>a.localeCompare(b)))
   delete actual['manifest.json']
-  if(JSON.stringify(Object.fromEntries(Object.entries(actual).sort(([a],[b])=>a.localeCompare(b))))!==JSON.stringify(expected)||Object.keys(expected).some(file=>!apps.some(app=>file.startsWith(`frontends/${app}/`)))) throw new Error('Prebuilt App bytes or payload mismatch')
+  if(JSON.stringify(Object.fromEntries(Object.entries(actual).sort(([a],[b])=>a.localeCompare(b))))!==JSON.stringify(expected)
+    || Object.keys(expected).some(file=>!apps.some(app=>file.startsWith(`frontends/${app}/`)) && !(hasPassauth && file.startsWith('selector/')))
+    || (hasPassauth && !Object.hasOwn(expected,'selector/index.html'))) throw new Error('Prebuilt App bytes or payload mismatch')
   if(plan) {
     const selected=plan.mode==='frontend'?plan.apps:plan.mode==='app'?plan.frontendApps:[]
     if(JSON.stringify([...selected].sort())!==JSON.stringify([...apps].sort())) throw new Error('Prebuilt App scope must exactly match the frontend release plan')
@@ -119,6 +128,11 @@ export function importAppBundle(bundle,root,commit,manifestSha,plan) {
     const destination=path.join(root,workspace,'dist')
     if(existsSync(destination)) throw new Error(`Prebuilt frontend destination already exists: ${app}`)
     cpSync(path.join(bundle,'frontends',app),destination,{recursive:true,dereference:false})
+    if(app==='passauth') {
+      const selectorDestination=path.join(root,workspace,'dist-selector')
+      if(existsSync(selectorDestination)) throw new Error('Prebuilt selector destination already exists')
+      cpSync(path.join(bundle,'selector'),selectorDestination,{recursive:true,dereference:false})
+    }
   }
   return manifest.surfaces.map(surface=>surface.app)
 }

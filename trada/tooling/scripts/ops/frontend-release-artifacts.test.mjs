@@ -389,3 +389,47 @@ test('hashed asset carry-over enforces 1-generation retention, baseline digest v
     rmSync(f.root, { recursive: true, force: true })
   }
 })
+
+test('public-selector verifies /trada/ and exposed selector assets while skipping unserved font docs', () => {
+  const f = fixture()
+  try {
+    const selectorDir = path.join(f.root, 'selector')
+    mkdirSync(path.join(selectorDir, 'fonts', 'hanken-grotesk'), { recursive: true })
+    writeFileSync(path.join(selectorDir, 'index.html'), '<html>selector</html>\n')
+    writeFileSync(path.join(selectorDir, 'install.js'), 'console.log("install")\n')
+    writeFileSync(path.join(selectorDir, 'fonts', 'hanken-grotesk', 'face.css'), '@font-face {}\n')
+    writeFileSync(path.join(selectorDir, 'fonts', 'README.md'), 'unserved doc\n')
+    writeFileSync(path.join(selectorDir, 'fonts', 'hanken-grotesk', 'LICENSE'), 'unserved license\n')
+    const bin = path.join(f.root, 'bin')
+    const requested = path.join(f.root, 'requested.log')
+    mkdirSync(bin)
+    const curl = path.join(bin, 'curl')
+    writeFileSync(curl, `#!${process.execPath}
+const fs = require('node:fs')
+const path = require('node:path')
+const url = process.argv.at(-1)
+fs.appendFileSync(process.env.TRADA_TEST_LOG, url + '\\n')
+const suffix = url.replace(/^https:\\/\\/fixture\\.invalid\\/trada\\//, '')
+const file = suffix === '' ? 'index.html' : suffix
+if (process.env.TRADA_TEST_STALE === '1') process.stdout.write('stale')
+else process.stdout.write(fs.readFileSync(path.join(process.env.TRADA_TEST_SELECTOR, file)))
+`)
+    chmodSync(curl, 0o755)
+    const run = (extra = {}) => spawnSync(process.execPath, [script, 'public-selector', selectorDir, 'https://fixture.invalid'], {
+      encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, TRADA_TEST_LOG: requested, TRADA_TEST_SELECTOR: selectorDir, ...extra },
+    })
+    const ok = run()
+    assert.equal(ok.status, 0, ok.stderr)
+    const urls = readFileSync(requested, 'utf8').trim().split('\n').sort()
+    assert.deepEqual(urls, [
+      'https://fixture.invalid/trada/',
+      'https://fixture.invalid/trada/fonts/hanken-grotesk/face.css',
+      'https://fixture.invalid/trada/install.js',
+    ])
+    const bad = run({ TRADA_TEST_STALE: '1' })
+    assert.notEqual(bad.status, 0)
+    assert.match(bad.stderr, /Public selector artifact mismatch/)
+  } finally {
+    rmSync(f.root, { recursive: true, force: true })
+  }
+})

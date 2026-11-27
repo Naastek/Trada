@@ -105,6 +105,12 @@ try_app_release() {
   app_backups=()
   app_old_moved=()
   app_surface_args=()
+  app_has_selector=0
+  app_selector_live=''
+  app_selector_stage=''
+  app_selector_backup=''
+  app_selector_old_moved=0
+  app_selector_args=()
   local app i workspace root_variable previous_root mode api_path
   while IFS= read -r app; do app_backend_keys+=("$app"); done < <(node -e 'for(const app of JSON.parse(require("fs").readFileSync(process.argv[1])).backendApps) console.log(app)' "$app_plan")
   while IFS= read -r app; do app_frontend_keys+=("$app"); done < <(node -e 'for(const app of JSON.parse(require("fs").readFileSync(process.argv[1])).frontendApps) console.log(app)' "$app_plan")
@@ -146,6 +152,15 @@ try_app_release() {
     app_old_moved[$i]=0
     app_surface_args+=("$app" "${app_lives[$i]}" "${app_backups[$i]}")
     [[ ! -e "${app_stages[$i]}" && ! -L "${app_stages[$i]}" && ! -e "${app_backups[$i]}" && ! -L "${app_backups[$i]}" ]] || { echo 'App static stage already exists' >&2; exit 1; }
+    if [[ "$app" == passauth ]]; then
+      [[ -n "${trada_selector_root:-}" ]] || { echo 'Missing static root for selector; a full release must establish its topology first' >&2; exit 1; }
+      app_has_selector=1
+      app_selector_live="$trada_selector_root"
+      app_selector_stage="$(dirname "$trada_selector_root")/.selector.app-stage-$release_id"
+      app_selector_backup="$(dirname "$trada_selector_root")/.selector.frontend-previous-$release_id"
+      app_selector_args=(--selector "$app_selector_live" "$app_selector_backup")
+      [[ ! -e "$app_selector_stage" && ! -L "$app_selector_stage" && ! -e "$app_selector_backup" && ! -L "$app_selector_backup" ]] || { echo 'App static stage already exists' >&2; exit 1; }
+    fi
   done
   trap 'app_exit "$?"' EXIT
   trap 'exit 129' HUP
@@ -161,10 +176,18 @@ try_app_release() {
       [[ "$app" == "$other" ]] && continue
       other_variable="${other}_web_root"; reserved+=("${!other_variable:-}")
     done
-    node "$app_helper" paths "${app_lives[$i]}" "${reserved[@]}" "$remote_root" "$passauth_data_dir" "$formdesk_data_dir" "$seal_storage_dir" "$expenses_data_dir" "$expenses_storage_dir" "$richer_storage_dir" "$richer_backup_dir" "$calculator_data_dir" "$folio_data_dir" "$label_data_dir" "$buttercheck_data_dir" "$pacta_data_dir" "$nginx_site"
+    node "$app_helper" paths "${app_lives[$i]}" "${reserved[@]}" "$remote_root" "$passauth_data_dir" "$formdesk_data_dir" "$seal_storage_dir" "$expenses_data_dir" "$expenses_storage_dir" "$richer_storage_dir" "$richer_backup_dir" "$calculator_data_dir" "$folio_data_dir" "$label_data_dir" "$buttercheck_data_dir" "${pacta_data_dir:-}" "$nginx_site"
     old_commit="$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1])).expectedFrontendCommits[process.argv[2]]' "$app_plan" "$app")"
     node "$app_helper" public "${app_lives[$i]}" "$public_origin" "$app" "$old_commit"
   done
+  if [[ "$app_has_selector" == 1 ]]; then
+    reserved=()
+    for other in passauth formdesk stoka seal expenses richer calculator folio buttercheck label pacta; do
+      other_variable="${other}_web_root"; reserved+=("${!other_variable:-}")
+    done
+    node "$app_helper" paths-selector "$app_selector_live" "${reserved[@]}" "$remote_root" "$passauth_data_dir" "$formdesk_data_dir" "$seal_storage_dir" "$expenses_data_dir" "$expenses_storage_dir" "$richer_storage_dir" "$richer_backup_dir" "$calculator_data_dir" "$folio_data_dir" "$label_data_dir" "$buttercheck_data_dir" "${pacta_data_dir:-}" "$nginx_site"
+    node "$app_helper" public-selector "$app_selector_live" "$public_origin"
+  fi
   sudo systemctl is-active --quiet passauth
   checkpoint app-baseline
   export TRADA_RELEASE_COMMIT="$confirmed_release_head"
@@ -219,10 +242,20 @@ APP_PREBUILT_REQUEST
     sudo -u www-data node --input-type=module - "${app_stages[$i]}" < <(cat "$release_root/trada/tooling/scripts/ops/public-static-files.mjs"; printf '\nverifyPublicStatic(process.argv[2]);\n')
     node "$app_helper" inventory "${app_stages[$i]}" "$rollback_root/frontend-candidate-$app.json"
   done
+  if [[ "$app_has_selector" == 1 ]]; then
+    node "$app_helper" inventory-selector "$release_root/frontend/apps/platform/dist-selector" "$rollback_root/frontend-dist-selector.json"
+    node "$app_helper" inventory-selector "$app_selector_live" "$rollback_root/frontend-previous-selector.json"
+    sudo mkdir -- "$app_selector_stage"
+    sudo rsync -a --delete "$release_root/frontend/apps/platform/dist-selector/" "$app_selector_stage/"
+    sudo node "$app_helper" compare-selector "$app_selector_stage" "$rollback_root/frontend-dist-selector.json"
+    sudo node "$release_root/trada/tooling/scripts/ops/public-static-files.mjs" prepare "$app_selector_stage"
+    sudo -u www-data node --input-type=module - "$app_selector_stage" < <(cat "$release_root/trada/tooling/scripts/ops/public-static-files.mjs"; printf '\nverifyPublicStatic(process.argv[2]);\n')
+    node "$app_helper" inventory-selector "$app_selector_stage" "$rollback_root/frontend-candidate-selector.json"
+  fi
   node "$release_root/trada/tooling/scripts/ops/create-app-maintenance-nginx.mjs" "$rollback_root/app-nginx.conf" "$rollback_root/app-maintenance.conf" "${app_backend_keys[@]}"
   checkpoint app-candidates
   # Durable journal precedes even stopping the old service for a backup.
-  node "$app_helper" app-pending "$app_pending" "$rollback_root" "$release_root" "$app_state" "$app_plan" ${app_surface_args[@]+"${app_surface_args[@]}"}
+  node "$app_helper" app-pending ${app_selector_args[@]+"${app_selector_args[@]}"} "$app_pending" "$rollback_root" "$release_root" "$app_state" "$app_plan" ${app_surface_args[@]+"${app_surface_args[@]}"}
   app_maintenance=1
   bash "$release_root/trada/tooling/scripts/ops/install-nginx-config.sh" "$rollback_root/app-maintenance.conf" "$nginx_site" "$rollback_root/app-nginx.pre-gate"
   for app in "${app_backend_keys[@]}"; do app_run wait_for_http_status "app-maintenance-$app" "$public_origin/trada/$app/api/bootstrap" 503; done
@@ -327,13 +360,23 @@ APP_PREBUILT_REQUEST
     sudo mv -- "${app_stages[$i]}" "${app_lives[$i]}"
     checkpoint "app-frontend-$app"
   done
+  if [[ "$app_has_selector" == 1 ]]; then
+    app_selector_old_moved=1
+    sudo mv -- "$app_selector_live" "$app_selector_backup"
+    checkpoint app-old-moved-selector
+    sudo mv -- "$app_selector_stage" "$app_selector_live"
+    checkpoint app-frontend-selector
+  fi
   for ((i=0; i<${#app_frontend_keys[@]}; i++)); do
     node "$app_helper" compare "${app_lives[$i]}" "$rollback_root/frontend-candidate-${app_frontend_keys[$i]}.json"
   done
+  if [[ "$app_has_selector" == 1 ]]; then
+    node "$app_helper" compare-selector "$app_selector_live" "$rollback_root/frontend-candidate-selector.json"
+  fi
   node "$app_helper" backend-verify "$rollback_root/app-backends.json" "$deploy_root"
   checkpoint app-before-commit
   app_state_changed=1
-  node "$app_helper" app-state --retained-dir "$rollback_root" "$app_state" "$release_root/.trada-source.json" "$app_runtime_commit" "$(basename "$previous_active_release")" "$rollback_root/app-backends.json" "$app_plan" ${app_surface_args[@]+"${app_surface_args[@]}"}
+  node "$app_helper" app-state --retained-dir "$rollback_root" ${app_selector_args[@]+"${app_selector_args[@]}"} "$app_state" "$release_root/.trada-source.json" "$app_runtime_commit" "$(basename "$previous_active_release")" "$rollback_root/app-backends.json" "$app_plan" ${app_surface_args[@]+"${app_surface_args[@]}"}
   checkpoint app-after-state
   # This durable boundary precedes reopening routes. After this point users may
   # write with the candidate semantics; failures must never roll code back.
@@ -345,6 +388,9 @@ APP_PREBUILT_REQUEST
   for ((i=0; i<${#app_frontend_keys[@]}; i++)); do
     node "$app_helper" public "${app_lives[$i]}" "$public_origin" "${app_frontend_keys[$i]}" "$confirmed_release_head"
   done
+  if [[ "$app_has_selector" == 1 ]]; then
+    node "$app_helper" public-selector "$app_selector_live" "$public_origin"
+  fi
   for app in "${app_backend_keys[@]}" ${app_frontend_keys[@]+"${app_frontend_keys[@]}"}; do
     api_path="/trada/$app/api/bootstrap"
     case "$app" in stoka) api_path="/trada/stoka/api/me" ;; expenses) api_path="/trada/expenses/api/rules/state" ;; passauth) api_path="/trada/passauth/api/passauth/accounts" ;; esac
@@ -353,6 +399,9 @@ APP_PREBUILT_REQUEST
   for ((i=0; i<${#app_frontend_keys[@]}; i++)); do
     printf 'trada-frontend-backup-v1:%s\n' "${app_frontend_keys[$i]}" | sudo tee "${app_backups[$i]}/.trada-frontend-backup" >/dev/null
   done
+  if [[ "$app_has_selector" == 1 ]]; then
+    printf 'trada-frontend-backup-v1:selector\n' | sudo tee "$app_selector_backup/.trada-frontend-backup" >/dev/null
+  fi
   node "$app_helper" app-ownership "$release_root" "$rollback_root" "$backend_scope"
   node "$app_helper" restore-state "$app_pending"
   printf 'TRADA_DEPLOY_RESULT app %s %s %s\n' "$frontend_scope" "$backend_scope" "$confirmed_release_head"
@@ -371,6 +420,18 @@ APP_PREBUILT_REQUEST
       sudo rm -rf -- "$candidate" || echo "Committed static stage cleanup needs attention: $candidate" >&2
     done
   done
+  if [[ "$app_has_selector" == 1 ]]; then
+    for candidate in "$(dirname "$app_selector_live")/.selector.frontend-previous-"*; do
+      [[ "$candidate" != "$app_selector_backup" && -d "$candidate" && ! -L "$candidate" ]] || continue
+      if [[ -f "$candidate/.trada-frontend-backup" && "$(cat "$candidate/.trada-frontend-backup")" == "trada-frontend-backup-v1:selector" ]]; then
+        sudo rm -rf -- "$candidate" || echo "Committed static backup cleanup needs attention: $candidate" >&2
+      fi
+    done
+    for candidate in "$(dirname "$app_selector_live")/.selector.app-stage-"*; do
+      [[ -d "$candidate" && ! -L "$candidate" ]] || continue
+      sudo rm -rf -- "$candidate" || echo "Committed static stage cleanup needs attention: $candidate" >&2
+    done
+  fi
   node "$app_helper" app-cleanup-plan "$deploy_root" "$app_state" > "$rollback_root/app-cleanup.json"
   while IFS= read -r candidate; do
     [[ -n "$candidate" ]] || continue
@@ -417,6 +478,11 @@ app_exit() {
     exit "$status"
   fi
   if [[ "$app_committed" != 1 && "$app_mutation" == 1 ]]; then
+    if [[ "${app_selector_old_moved:-0}" == 1 ]] && sudo test -d "${app_selector_backup:-}"; then
+      sudo rm -rf -- "$app_selector_live" || rollback_status=1
+      sudo mv -- "$app_selector_backup" "$app_selector_live" || rollback_status=1
+      node "$app_helper" compare-selector "$app_selector_live" "$rollback_root/frontend-previous-selector.json" || rollback_status=1
+    fi
     for ((i=${#app_frontend_keys[@]}-1; i>=0; i--)); do
       if [[ "${app_old_moved[$i]}" == 1 ]] && sudo test -d "${app_backups[$i]}"; then
         sudo rm -rf -- "${app_lives[$i]}" || rollback_status=1
@@ -464,6 +530,7 @@ app_exit() {
     fi
     if [[ "$rollback_status" == 0 ]]; then
       for ((i=0; i<${#app_stages[@]}; i++)); do sudo rm -rf -- "${app_stages[$i]}" || rollback_status=1; done
+      if [[ "${app_has_selector:-0}" == 1 && -n "${app_selector_stage:-}" ]]; then sudo rm -rf -- "$app_selector_stage" || rollback_status=1; fi
       if [[ "$rollback_status" == 0 ]]; then node "$app_helper" restore-state "$app_pending" || rollback_status=1; fi
     fi
   fi

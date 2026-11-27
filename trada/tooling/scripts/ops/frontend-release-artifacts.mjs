@@ -270,6 +270,16 @@ function extractRetainedDir(values) {
   return { retainedDir: null, rest: values }
 }
 
+function extractSelectorSurface(values) {
+  if (values[0] === '--selector') {
+    const live = values[1]
+    const backup = values[2]
+    if (!live || !backup || !path.isAbsolute(live) || !path.isAbsolute(backup)) throw new Error('Invalid selector surface')
+    return { selector: { live, backup }, rest: values.slice(3) }
+  }
+  return { selector: null, rest: values }
+}
+
 function readSurfaceRetainedAssets(retainedDir, app, artifacts) {
   if (!retainedDir) return []
   const file = path.join(retainedDir, `frontend-retained-${app}.json`)
@@ -318,6 +328,12 @@ export function readEffectiveSourceState(runtimeRoot, stateFile, ...rootPairs) {
           if (identity.source?.commit !== entry.commit || identity.source?.dirty !== false || identity.app?.key !== app) throw new Error('Frontend identity drift')
           if (!inventoriesEqual(artifactInventory(roots[app]), entry.artifacts)) throw new Error('Frontend artifact drift')
           if (entry.retainedAssets !== undefined) validateRetainedAssetsList(entry.retainedAssets, entry.artifacts)
+        }
+        if (state.selector !== undefined) {
+          if (!state.selector || typeof state.selector !== 'object' || Array.isArray(state.selector)) throw new Error('Invalid selector state')
+          if (!/^[0-9a-f]{40}$/.test(state.selector.commit)) throw new Error('Invalid selector state commit')
+          if (!roots.selector || state.selector.live !== roots.selector) throw new Error('Selector static root drift')
+          if (!inventoriesEqual(artifactInventory(roots.selector, { requireReleaseMetadata: false }), state.selector.artifacts)) throw new Error('Selector artifact drift')
         }
         frontends = state.frontends
         overlay = state
@@ -376,7 +392,7 @@ export function selectPlan(runtimeRoot, candidateRoot, stateFile, expectedCommit
   return sourcePlan(null, runtimeRoot, candidateRoot, stateFile, expectedCommit, ...rootPairs)
 }
 
-export function artifactInventory(root, { ignoreBackupMarker = false } = {}) {
+export function artifactInventory(root, { ignoreBackupMarker = false, requireReleaseMetadata = true } = {}) {
   const files = Object.create(null)
   function visit(directory, prefix = '') {
     for (const entry of readdirSync(directory, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
@@ -391,11 +407,11 @@ export function artifactInventory(root, { ignoreBackupMarker = false } = {}) {
   }
   if (!lstatSync(root).isDirectory()) throw new Error('Static root must be a real directory')
   visit(root)
-  if (!files['index.html'] || !files['release-metadata.json']) throw new Error('Missing static release identity or HTML')
+  if (!files['index.html'] || (requireReleaseMetadata && !files['release-metadata.json'])) throw new Error('Missing static release identity or HTML')
   return files
 }
 
-export function validateWebRoot(live, reserved) {
+export function validateWebRoot(live, reserved, { requireReleaseMetadata = true } = {}) {
   if (!path.isAbsolute(live) || path.normalize(live) !== live || live === '/' || lstatSync(live).isSymbolicLink()) throw new Error('Unsafe static root')
   const actual = realpathSync(live)
   if (actual !== live) throw new Error('Static root or parent is a symlink')
@@ -403,7 +419,7 @@ export function validateWebRoot(live, reserved) {
     const other = existsSync(item) ? realpathSync(item) : path.resolve(item)
     if (actual === other || actual.startsWith(`${other}/`) || other.startsWith(`${actual}/`)) throw new Error('Static root overlaps another reserved resource')
   }
-  artifactInventory(live)
+  artifactInventory(live, { requireReleaseMetadata })
 }
 
 // A first full release has no Label static root yet. Resolve its existing
@@ -477,6 +493,38 @@ export function verifyPublic(root, origin, app, commit) {
   }
 }
 
+const SELECTOR_PUBLIC_ROOT_FILES = new Set([
+  'manifest.webmanifest',
+  'install.js',
+  'service-worker.js',
+  'install-192.png',
+  'install-512.png',
+  'styles.css',
+  'foundation.css',
+  'typography.css',
+])
+const SELECTOR_PUBLIC_FONT_CSS = /^fonts\/[a-z0-9-]+\/face\.css$/
+
+export function verifyPublicSelector(root, origin) {
+  const inventory = artifactInventory(root, { requireReleaseMetadata: false })
+  const targets = Object.entries(inventory).filter(([file]) =>
+    file === 'index.html' || SELECTOR_PUBLIC_ROOT_FILES.has(file) || SELECTOR_PUBLIC_FONT_CSS.test(file))
+  for (const [file, hash] of targets) {
+    const url = file === 'index.html' ? `${origin}/trada/` : `${origin}/trada/${file}`
+    let failure
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        const bytes = execFileSync('curl', ['--fail', '--silent', '--show-error', '--connect-timeout', '3', '--max-time', '20', url], { maxBuffer: 64 * 1024 * 1024 })
+        if (sha256(bytes) !== hash) throw new Error(`Public selector artifact mismatch: ${file}`)
+        failure = null
+        break
+      } catch (error) { failure = error }
+      if (attempt < 2) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000)
+    }
+    if (failure) throw failure
+  }
+}
+
 export function verifyPublicIdentity(origin, app, commit) {
   if (!isFrontendApp(app)) throw new Error('Unknown frontend app')
   const bytes = execFileSync('curl', ['--fail', '--silent', '--show-error', '--connect-timeout', '3', '--max-time', '20', `${origin}/trada/${app}/release-metadata.json`], { maxBuffer: 1024 * 1024 })
@@ -491,11 +539,26 @@ export function inspectPending(deployRoot) {
   const releaseId = path.basename(pending.rollbackRoot)
   if (!/^[A-Za-z0-9._-]+$/.test(releaseId) || pending.rollbackRoot !== path.join(deployRoot, 'rollbacks', releaseId)
     || pending.state !== path.join(deployRoot, 'frontend-source.json')) throw new Error('Pending release paths do not match the deployment layout')
-  function matches(directory, expected, backup = false) {
-    try { return inventoriesEqual(artifactInventory(directory, { ignoreBackupMarker: backup }), expected) } catch { return false }
+  function matches(directory, expected, backup = false, requireReleaseMetadata = true) {
+    try { return inventoriesEqual(artifactInventory(directory, { ignoreBackupMarker: backup, requireReleaseMetadata }), expected) } catch { return false }
+  }
+  let selector
+  if (pending.selector !== undefined) {
+    const { live, backup } = pending.selector ?? {}
+    if (!path.isAbsolute(live) || path.normalize(live) !== live || live === '/'
+      || backup !== path.join(path.dirname(live), `.selector.frontend-previous-${releaseId}`)) throw new Error('Pending selector paths are invalid')
+    const previous = readJson(path.join(pending.rollbackRoot, 'frontend-previous-selector.json'))
+    const candidate = readJson(path.join(pending.rollbackRoot, 'frontend-candidate-selector.json'))
+    selector = {
+      ...pending.selector,
+      liveMatchesPrevious: matches(live, previous, false, false),
+      liveMatchesCandidate: matches(live, candidate, false, false),
+      backupMatchesPrevious: matches(backup, previous, true, false),
+    }
   }
   return {
     ...pending, releaseId,
+    ...(selector ? { selector } : {}),
     surfaces: surfaces.map((surface) => {
       const { app, live, backup } = surface
       if (!isFrontendApp(app) || !path.isAbsolute(live) || path.normalize(live) !== live || live === '/'
@@ -522,6 +585,7 @@ function main(args) {
   else if (command === 'scope') assertAppScope(readJson(values[0]), readFileSync(values[1], 'utf8').trim())
   else if (command === 'inspect-pending') console.log(JSON.stringify(inspectPending(values[0]), null, 2))
   else if (command === 'paths') validateWebRoot(values[0], values.slice(1))
+  else if (command === 'paths-selector') validateWebRoot(values[0], values.slice(1), { requireReleaseMetadata: false })
   else if (command === 'candidate-paths') validateCandidateWebRoot(values[0], values.slice(1))
   else if (command === 'static-parent' || command === 'init-static-parent') {
     validateStaticParent(values[0], values[1], values.slice(2))
@@ -537,6 +601,7 @@ function main(args) {
     if (`sha256:${sha256(readFileSync(values[1]))}` !== inventory.nginxHash) throw new Error('Live Nginx differs from the confirmed source baseline; reconcile configuration or use a full release')
   }
   else if (command === 'inventory') atomicJson(values[1], artifactInventory(values[0]))
+  else if (command === 'inventory-selector') atomicJson(values[1], artifactInventory(values[0], { requireReleaseMetadata: false }))
   else if (command === 'carry-assets') {
     const [previousLive, stageDir, app, stateFile = '', runtimeRoot = ''] = values
     console.log(JSON.stringify(carryPreviousHashedAssets(previousLive, stageDir, app, {
@@ -547,12 +612,16 @@ function main(args) {
   else if (command === 'verify-full-static') verifyFullStaticWithRetained(values[0], values[1], values[2], values[3])
   else if (command === 'compare') {
     if (!inventoriesEqual(artifactInventory(values[0]), readJson(values[1]))) throw new Error('Static backup/candidate checksum mismatch')
+  } else if (command === 'compare-selector') {
+    if (!inventoriesEqual(artifactInventory(values[0], { requireReleaseMetadata: false }), readJson(values[1]))) throw new Error('Static backup/candidate checksum mismatch')
   } else if (command === 'public') verifyPublic(...values)
+  else if (command === 'public-selector') verifyPublicSelector(...values)
   else if (command === 'public-identity') verifyPublicIdentity(...values)
   else if (command === 'pending') {
-    const [file, rollbackRoot, state, ...entries] = values
+    const { selector, rest } = extractSelectorSurface(values)
+    const [file, rollbackRoot, state, ...entries] = rest
     const surfaces = parseSurfaces(entries)
-    atomicJson(file, { schemaVersion: 2, surfaces, rollbackRoot, state })
+    atomicJson(file, { schemaVersion: 2, surfaces, ...(selector ? { selector } : {}), rollbackRoot, state })
   } else if (command === 'restore-state') {
     if (values[1]) atomicJson(values[0], readJson(values[1]))
     else if (existsSync(values[0])) {
@@ -562,24 +631,30 @@ function main(args) {
     }
   }
   else if (command === 'state') {
-    const { retainedDir, rest } = extractRetainedDir(values)
+    const { retainedDir, rest: afterRetained } = extractRetainedDir(values)
+    const { selector: selectorSurface, rest } = extractSelectorSurface(afterRetained)
     const [file, candidateFile, runtimeCommit, runtimeRelease, ...entries] = rest
     const surfaces = parseSurfaces(entries)
     const inventory = validateInventory(readJson(candidateFile))
     let frontends = {}
     let backends = {}
     let backendRollbacks = {}
+    let selector
     if (existsSync(file)) {
       const previous = readJson(file)
-      if (previous.runtimeCommit === runtimeCommit && previous.runtimeRelease === runtimeRelease) { frontends = previous.frontends ?? {}; backends = previous.backends ?? {}; backendRollbacks = previous.backendRollbacks ?? {} }
+      if (previous.runtimeCommit === runtimeCommit && previous.runtimeRelease === runtimeRelease) { frontends = previous.frontends ?? {}; backends = previous.backends ?? {}; backendRollbacks = previous.backendRollbacks ?? {}; selector = previous.selector }
     }
     for (const { app, backup, live } of surfaces) {
       const artifacts = artifactInventory(live)
       const retainedAssets = readSurfaceRetainedAssets(retainedDir, app, artifacts)
       frontends[app] = { commit: inventory.commit, backup, live, artifacts, ...(retainedAssets.length ? { retainedAssets } : {}) }
     }
+    if (selectorSurface) {
+      const artifacts = artifactInventory(selectorSurface.live, { requireReleaseMetadata: false })
+      selector = { commit: inventory.commit, backup: selectorSurface.backup, live: selectorSurface.live, artifacts }
+    }
     const dependencySources=captureReleaseDependencySources(path.dirname(candidateFile),inventory,readJson(path.join(path.dirname(candidateFile),'trada/foundation/shared/src/app-manifest.json')))
-    atomicJson(file, { dependencySources, schemaVersion: Object.keys(backends).length ? 2 : 1, runtimeCommit, runtimeRelease, inventory, frontends, ...(Object.keys(backends).length ? { backends, backendRollbacks } : {}), lastFrontendRelease: { apps: surfaces.map(({ app }) => app), commit: inventory.commit, surfaces } })
+    atomicJson(file, { dependencySources, schemaVersion: Object.keys(backends).length ? 2 : 1, runtimeCommit, runtimeRelease, inventory, frontends, ...(selector ? { selector } : {}), ...(Object.keys(backends).length ? { backends, backendRollbacks } : {}), lastFrontendRelease: { apps: surfaces.map(({ app }) => app), commit: inventory.commit, surfaces, ...(selectorSurface ? { selector: selectorSurface } : {}) } })
   } else if (command === 'backend-config') {
     const [planFile, app, configFile] = values
     const plan = readJson(planFile)
@@ -609,12 +684,14 @@ function main(args) {
     verifyBackendEntries(Object.fromEntries(apps.map((app) => [app, state.backends[app]])), deployRoot)
     console.log('Backend source and running artifacts verified')
   } else if (command === 'app-state') {
-    const { retainedDir, rest } = extractRetainedDir(values)
+    const { retainedDir, rest: afterRetained } = extractRetainedDir(values)
+    const { selector: selectorSurface, rest } = extractSelectorSurface(afterRetained)
     const [file, candidateFile, runtimeCommit, runtimeRelease, backendFile, planFile, ...entries] = rest
     const inventory = validateInventory(readJson(candidateFile))
     const previous = existsSync(file) ? readJson(file) : {}
     const sameAnchor = previous.runtimeCommit === runtimeCommit && previous.runtimeRelease === runtimeRelease
     const frontends = sameAnchor ? previous.frontends ?? {} : {}
+    let selector = sameAnchor ? previous.selector : undefined
     const backends = { ...(sameAnchor ? previous.backends ?? {} : {}), ...readJson(backendFile).backends }
     const surfaces = entries.length ? parseSurfaces(entries) : []
     for (const { app, backup, live } of surfaces) {
@@ -622,15 +699,20 @@ function main(args) {
       const retainedAssets = readSurfaceRetainedAssets(retainedDir, app, artifacts)
       frontends[app] = { commit: inventory.commit, backup, live, artifacts, ...(retainedAssets.length ? { retainedAssets } : {}) }
     }
+    if (selectorSurface) {
+      const artifacts = artifactInventory(selectorSurface.live, { requireReleaseMetadata: false })
+      selector = { commit: inventory.commit, backup: selectorSurface.backup, live: selectorSurface.live, artifacts }
+    }
     const plan = readJson(planFile)
     const backendRollbacks = sameAnchor ? previous.backendRollbacks ?? {} : {}
     for (const app of plan.backendApps) backendRollbacks[app] = { root: plan.expectedBackends[app].root, rollbackRoot: path.dirname(planFile) }
     const dependencySources=captureReleaseDependencySources(path.dirname(candidateFile),inventory,readJson(path.join(path.dirname(candidateFile),'trada/foundation/shared/src/app-manifest.json')))
-    atomicJson(file, { dependencySources, schemaVersion: 2, runtimeCommit, runtimeRelease, inventory, frontends, backends, backendRollbacks })
+    atomicJson(file, { dependencySources, schemaVersion: 2, runtimeCommit, runtimeRelease, inventory, frontends, ...(selector ? { selector } : {}), backends, backendRollbacks })
   } else if (command === 'app-pending') {
-    const [file, rollbackRoot, candidateRoot, state, planFile, ...entries] = values
+    const { selector, rest } = extractSelectorSurface(values)
+    const [file, rollbackRoot, candidateRoot, state, planFile, ...entries] = rest
     if (existsSync(file)) throw new Error('App release already pending')
-    atomicJson(file, { schemaVersion: 1, rollbackRoot, candidateRoot, state, plan: readJson(planFile), surfaces: entries.length ? parseSurfaces(entries) : [] })
+    atomicJson(file, { schemaVersion: 1, rollbackRoot, candidateRoot, state, plan: readJson(planFile), surfaces: entries.length ? parseSurfaces(entries) : [], ...(selector ? { selector } : {}) })
   } else if (command === 'inspect-app-pending') {
     console.log(JSON.stringify(inspectAppPending(values[0]), null, 2))
   } else if (command === 'retained-backends') {
@@ -733,7 +815,20 @@ export function inspectAppPending(deployRoot) {
     const matches = (root, file) => { try { return inventoriesEqual(artifactInventory(root, { ignoreBackupMarker: true }), readJson(file)) } catch { return false } }
     return { ...surface, liveMatchesPrevious: matches(live, path.join(pending.rollbackRoot, `frontend-previous-${app}.json`)), backupMatchesPrevious: matches(backup, path.join(pending.rollbackRoot, `frontend-previous-${app}.json`)), liveMatchesCandidate: matches(live, path.join(pending.rollbackRoot, `frontend-candidate-${app}.json`)) }
   })
-  return { ...pending, committed: existsSync(path.join(pending.rollbackRoot, 'app-committed')), nginxSnapshot: path.join(pending.rollbackRoot, 'app-nginx.conf'), maintenanceSnapshot: path.join(pending.rollbackRoot, 'app-maintenance.conf'), backends, surfaces, previousSourceStatePresent: existsSync(path.join(pending.rollbackRoot, 'app-source.previous.json')) }
+  let selector
+  if (pending.selector !== undefined) {
+    const { live, backup } = pending.selector ?? {}
+    if (!path.isAbsolute(live) || live === '/' || path.normalize(live) !== live
+      || backup !== path.join(path.dirname(live), `.selector.frontend-previous-${releaseId}`)) throw new Error('Unsafe App selector recovery path')
+    const matches = (root, file) => { try { return inventoriesEqual(artifactInventory(root, { ignoreBackupMarker: true, requireReleaseMetadata: false }), readJson(file)) } catch { return false } }
+    selector = {
+      ...pending.selector,
+      liveMatchesPrevious: matches(live, path.join(pending.rollbackRoot, 'frontend-previous-selector.json')),
+      backupMatchesPrevious: matches(backup, path.join(pending.rollbackRoot, 'frontend-previous-selector.json')),
+      liveMatchesCandidate: matches(live, path.join(pending.rollbackRoot, 'frontend-candidate-selector.json')),
+    }
+  }
+  return { ...pending, committed: existsSync(path.join(pending.rollbackRoot, 'app-committed')), nginxSnapshot: path.join(pending.rollbackRoot, 'app-nginx.conf'), maintenanceSnapshot: path.join(pending.rollbackRoot, 'app-maintenance.conf'), backends, surfaces, ...(selector ? { selector } : {}), previousSourceStatePresent: existsSync(path.join(pending.rollbackRoot, 'app-source.previous.json')) }
 }
 
 function parseSurfaces(entries) {

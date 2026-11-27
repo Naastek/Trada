@@ -227,8 +227,11 @@ const fs = require('node:fs')
 const url = process.argv.at(-1)
 fs.appendFileSync(process.env.TRADA_TEST_PUBLIC_LOG, url + '\\n')
 const app = url.split('/trada/')[1].split('/')[0]
-if (!process.env.TRADA_TEST_SCOPE.split(',').includes(app)) process.exit(91)
-if (url.endsWith('release-metadata.json')) process.stdout.write(JSON.stringify({source:{commit:process.env.TRADA_TEST_COMMIT,dirty:false},app:{key:app}}))
+if (url.endsWith('/trada/')) {
+  if (!process.env.TRADA_TEST_SCOPE.split(',').includes('passauth')) process.exit(91)
+  process.stdout.write('200')
+} else if (!process.env.TRADA_TEST_SCOPE.split(',').includes(app)) process.exit(91)
+else if (url.endsWith('release-metadata.json')) process.stdout.write(JSON.stringify({source:{commit:process.env.TRADA_TEST_COMMIT,dirty:false},app:{key:app}}))
 else if (url.includes('/api/')) {
   const expected = app === 'passauth' ? '/api/passauth/accounts' : app === 'stoka' ? '/api/me' : app === 'expenses' ? '/api/rules/state' : '/api/bootstrap'
   if (!url.endsWith(expected)) process.exit(92)
@@ -245,7 +248,9 @@ else if (url.includes('/api/')) {
       } else {
         assert.equal(result.status, 0, result.stderr)
         const probes = (await readFile(log, 'utf8')).trim().split('\n')
-        assert.equal(probes.length, scope.length * 3)
+        const includesPassauth = scope.includes('passauth')
+        assert.equal(probes.length, scope.length * 3 + (includesPassauth ? 1 : 0))
+        if (includesPassauth) assert.ok(probes.some((url) => url.endsWith('/trada/')))
         for (const app of scope) assert.ok(probes.some((url) => url.endsWith(`/trada/${app}/release-metadata.json`)))
       }
     } finally { await rm(root, { recursive: true, force: true }) }

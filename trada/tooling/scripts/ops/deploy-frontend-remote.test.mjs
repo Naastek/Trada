@@ -39,7 +39,7 @@ function manifest() {
   return {
     schemaVersion: 1,
     apps: [
-      { key: 'passauth', kind: 'platform-host', runtimeEnabled: true, frontend: { workspace: 'frontend/apps/platform', sourceRoots: ['src'] }, backend: { workspace: 'backend/apps/platform', sourceRoots: ['server'] } },
+      { key: 'passauth', kind: 'platform-host', runtimeEnabled: true, frontend: { workspace: 'frontend/apps/platform', sourceRoots: ['src', 'static'] }, backend: { workspace: 'backend/apps/platform', sourceRoots: ['server'] } },
       ...frontendApps.filter((key) => key !== 'passauth').map((key) => ({ key, kind: 'business-app', runtimeEnabled: true, frontend: { workspace: `frontend/apps/${key}`, sourceRoots: ['src'] }, backend: { workspace: `backend/apps/${key}`, sourceRoots: ['server'] } })),
     ],
   }
@@ -130,6 +130,12 @@ for app in passauth formdesk stoka seal expenses richer calculator folio butterc
       printf 'chunk %s %s\n' "$app" "$TRADA_TEST_ASSET_HASH" > "$output/assets/app-$TRADA_TEST_ASSET_HASH.js"
     fi
     printf '{"source":{"commit":"%s","dirty":false},"app":{"key":"%s"}}\n' "$TRADA_TEST_CANDIDATE_COMMIT" "$app" > "$output/release-metadata.json"
+    if [[ "$app" == passauth ]]; then
+      selector_output="$PWD/frontend/apps/platform/dist-selector"
+      mkdir -p "$selector_output"
+      printf '<html>selector candidate</html>\n' > "$selector_output/index.html"
+      printf 'selector install candidate\n' > "$selector_output/install.js"
+    fi
   fi
 done
 `)
@@ -139,21 +145,29 @@ url="${'$'}{!#}"
 if [[ "$url" == */api/bootstrap ]]; then exit 0; fi
 if [[ "$url" == */api/auth/me ]]; then exit 0; fi
 path_part="${'$'}{url#*/trada/}"
-app="${'$'}{path_part%%/*}"
-file="${'$'}{path_part#*/}"
-case "$app" in
-  passauth) root="$TRADA_TEST_PASSAUTH_ROOT" ;;
-  formdesk) root="$TRADA_TEST_FORMDESK_ROOT" ;;
-  stoka) root="$TRADA_TEST_STOKA_ROOT" ;;
-  seal) root="$TRADA_TEST_SEAL_ROOT" ;;
-  expenses) root="$TRADA_TEST_EXPENSES_ROOT" ;;
-  richer) root="$TRADA_TEST_RICHER_ROOT" ;;
-  calculator) root="$TRADA_TEST_CALCULATOR_ROOT" ;;
-  folio) root="$TRADA_TEST_FOLIO_ROOT" ;;
-  buttercheck) root="$TRADA_TEST_BUTTERCHECK_ROOT" ;;
-  label) root="$TRADA_TEST_LABEL_ROOT" ;;
-  *) exit 93 ;;
-esac
+if [[ "$url" == */trada/ ]]; then
+  root="$TRADA_TEST_SELECTOR_ROOT"
+  file="index.html"
+elif [[ "$path_part" != */* || "$path_part" == fonts/* ]]; then
+  root="$TRADA_TEST_SELECTOR_ROOT"
+  file="$path_part"
+else
+  app="${'$'}{path_part%%/*}"
+  file="${'$'}{path_part#*/}"
+  case "$app" in
+    passauth) root="$TRADA_TEST_PASSAUTH_ROOT" ;;
+    formdesk) root="$TRADA_TEST_FORMDESK_ROOT" ;;
+    stoka) root="$TRADA_TEST_STOKA_ROOT" ;;
+    seal) root="$TRADA_TEST_SEAL_ROOT" ;;
+    expenses) root="$TRADA_TEST_EXPENSES_ROOT" ;;
+    richer) root="$TRADA_TEST_RICHER_ROOT" ;;
+    calculator) root="$TRADA_TEST_CALCULATOR_ROOT" ;;
+    folio) root="$TRADA_TEST_FOLIO_ROOT" ;;
+    buttercheck) root="$TRADA_TEST_BUTTERCHECK_ROOT" ;;
+    label) root="$TRADA_TEST_LABEL_ROOT" ;;
+    *) exit 93 ;;
+  esac
+fi
 if [[ -n "${'$'}{TRADA_TEST_BAD_PUBLIC_AFTER:-}" && -e "${'$'}{TRADA_TEST_BAD_PUBLIC_AFTER}" ]]; then
   printf 'wrong public bytes\n'
 else
@@ -162,7 +176,13 @@ fi
 `)
 }
 
-async function createFixture({ changedApps = ['richer'], candidateCommit = 'c'.repeat(40), sharedUi = false } = {}) {
+async function writeSelectorStatic(root, label) {
+  await mkdir(root, { recursive: true })
+  await writeFile(path.join(root, 'index.html'), `<html>${label}</html>\n`)
+  await writeFile(path.join(root, 'install.js'), `${label} install\n`)
+}
+
+async function createFixture({ changedApps = ['richer'], candidateCommit = 'c'.repeat(40), sharedUi = false, baselineFilesOverride = null, candidateFilesOverride = null } = {}) {
   const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'trada-frontend-remote-')))
   const bin = path.join(root, 'bin')
   const deployRoot = path.join(root, 'deploy')
@@ -178,8 +198,8 @@ async function createFixture({ changedApps = ['richer'], candidateCommit = 'c'.r
 
   await writeFile(nginxSite, 'server { return 204; }\n')
   const nginxHash = `sha256:${createHash('sha256').update(await readFile(nginxSite)).digest('hex')}`
-  const baselineFiles = sharedUi ? sharedUiSource('1') : sourceFiles(changedApps, '1')
-  const candidateFiles = sharedUi ? sharedUiSource('2') : sourceFiles(changedApps, '2')
+  const baselineFiles = baselineFilesOverride ?? (sharedUi ? sharedUiSource('1') : sourceFiles(changedApps, '1'))
+  const candidateFiles = candidateFilesOverride ?? (sharedUi ? sharedUiSource('2') : sourceFiles(changedApps, '2'))
   await writeRelease(previous, sourceInventory(runtimeCommit, baselineFiles, nginxHash))
   await writeRelease(releaseRoot, sourceInventory(candidateCommit, candidateFiles, nginxHash))
   for (const key of frontendApps) {
@@ -187,7 +207,8 @@ async function createFixture({ changedApps = ['richer'], candidateCommit = 'c'.r
     await writeStatic(webRoots[key], key, runtimeCommit, `${key} baseline`)
     await writeStatic(path.join(previous, 'frontend', 'apps', workspace, 'dist'), key, runtimeCommit, `${key} baseline`)
   }
-  await writeStatic(path.join(root, 'www', 'selector'), 'selector', runtimeCommit, 'selector baseline')
+  await writeSelectorStatic(path.join(root, 'www', 'selector'), 'selector baseline')
+  await writeSelectorStatic(path.join(previous, 'frontend', 'apps', 'platform', 'dist-selector'), 'selector baseline')
 
   const events = path.join(root, 'events.log')
   const npmLog = path.join(root, 'npm.log')
@@ -260,6 +281,7 @@ try_frontend_release
     buttercheck_web_root: webRoots.buttercheck,
     label_web_root: webRoots.label,
     TRADA_TEST_PASSAUTH_ROOT: webRoots.passauth,
+    TRADA_TEST_SELECTOR_ROOT: path.join(root, 'www', 'selector'),
     TRADA_TEST_FORMDESK_ROOT: webRoots.formdesk,
     TRADA_TEST_STOKA_ROOT: webRoots.stoka,
     TRADA_TEST_SEAL_ROOT: webRoots.seal,
@@ -567,15 +589,17 @@ test('a multi-App release builds once per selected App, swaps the batch, and wri
   }
 })
 
-test('a shared UI source release rebuilds all ten App surfaces while leaving the independent selector alone', async () => {
+test('a shared UI source release rebuilds all ten App surfaces and updates the selector root', async () => {
   const fixture = await createFixture({ sharedUi: true })
   try {
     const result = runFixture(fixture)
     assert.equal(result.status, 0, result.stderr)
     for (const app of frontendApps) assert.match(await staticLabel(fixture.webRoots[app]), new RegExp(`${app} candidate`))
-    assert.match(await staticLabel(path.join(fixture.root, 'www', 'selector')), /selector baseline/)
+    assert.match(await staticLabel(path.join(fixture.root, 'www', 'selector')), /selector candidate/)
     const state = JSON.parse(await readFile(path.join(fixture.deployRoot, 'frontend-source.json'), 'utf8'))
     assert.deepEqual(state.lastFrontendRelease.apps, frontendApps)
+    assert.equal(state.selector.live, path.join(fixture.root, 'www', 'selector'))
+    assert.equal(state.selector.commit, 'c'.repeat(40))
     const npmCalls = (await readFile(fixture.npmLog, 'utf8')).trim().split('\n')
     assert.equal(npmCalls.filter((line) => line.startsWith('ci --include=dev --include-workspace-root=false --prefer-offline')).length, 1)
     assert.equal(npmCalls.filter((line) => line.includes('./trada/design-system') && line.includes('build')).length, 1)
@@ -975,5 +999,93 @@ test('rollback and SIGKILL pending inspection stay consistent when previous hash
     assert.equal(pending.surfaces[0].backupMatchesPrevious, true)
   } finally {
     await rm(killed.root, { recursive: true, force: true })
+  }
+})
+
+test('platform static launcher change hot-swaps both passauth and /trada/ selector without touching other apps', async () => {
+  const fixture = await createFixture({
+    baselineFilesOverride: { 'frontend/apps/platform/static/install.js': `100644:${'1'.repeat(40)}` },
+    candidateFilesOverride: { 'frontend/apps/platform/static/install.js': `100644:${'2'.repeat(40)}` },
+  })
+  try {
+    const result = runFixture(fixture)
+    assert.equal(result.status, 0, result.stderr)
+    assert.match(await staticLabel(fixture.webRoots.passauth), /passauth candidate/)
+    assert.match(await staticLabel(path.join(fixture.root, 'www', 'selector')), /selector candidate/)
+    assert.equal(await readFile(path.join(fixture.root, 'www', 'selector', 'install.js'), 'utf8'), 'selector install candidate\n')
+    assert.match(await staticLabel(fixture.webRoots.richer), /richer baseline/)
+    const state = JSON.parse(await readFile(path.join(fixture.deployRoot, 'frontend-source.json'), 'utf8'))
+    assert.deepEqual(state.lastFrontendRelease.apps, ['passauth'])
+    assert.equal(state.selector.live, path.join(fixture.root, 'www', 'selector'))
+    assert.equal(state.selector.commit, 'c'.repeat(40))
+    assert.ok(state.selector.artifacts['index.html'])
+    assert.ok(state.selector.artifacts['install.js'])
+  } finally {
+    await rm(fixture.root, { recursive: true, force: true })
+  }
+})
+
+test('selector public mismatch after swap rolls back both selector and passauth, and SIGKILL exposes selector recovery state', async () => {
+  const rolledBack = await createFixture({
+    baselineFilesOverride: { 'frontend/apps/platform/static/index.html': `100644:${'1'.repeat(40)}` },
+    candidateFilesOverride: { 'frontend/apps/platform/static/index.html': `100644:${'2'.repeat(40)}` },
+  })
+  try {
+    const result = runFixture(rolledBack, { TRADA_TEST_MARK_BAD_AFTER: 'frontend-after-swap-selector' })
+    assert.notEqual(result.status, 0)
+    assert.match(result.stderr, /Public (?:selector )?artifact mismatch/)
+    assert.match(await staticLabel(rolledBack.webRoots.passauth), /passauth baseline/)
+    assert.match(await staticLabel(path.join(rolledBack.root, 'www', 'selector')), /selector baseline/)
+    await assert.rejects(readFile(path.join(rolledBack.deployRoot, 'frontend-source.json')), /ENOENT/)
+  } finally {
+    await rm(rolledBack.root, { recursive: true, force: true })
+  }
+
+  const killed = await createFixture({
+    baselineFilesOverride: { 'frontend/apps/platform/static/index.html': `100644:${'1'.repeat(40)}` },
+    candidateFilesOverride: { 'frontend/apps/platform/static/index.html': `100644:${'2'.repeat(40)}` },
+  })
+  try {
+    const result = runFixture(killed, { TRADA_TEST_CHECKPOINT_SIGKILL: 'frontend-after-swap-selector' })
+    assert.equal(result.signal, 'SIGKILL')
+    const inspection = spawnSync(process.execPath, [
+      path.join(killed.releaseRoot, 'trada', 'tooling', 'scripts', 'ops', 'frontend-release-artifacts.mjs'),
+      'inspect-pending',
+      killed.deployRoot,
+    ], { encoding: 'utf8' })
+    assert.equal(inspection.status, 0, inspection.stderr)
+    const pending = JSON.parse(inspection.stdout)
+    assert.equal(pending.selector.liveMatchesCandidate, true)
+    assert.equal(pending.selector.backupMatchesPrevious, true)
+  } finally {
+    await rm(killed.root, { recursive: true, force: true })
+  }
+})
+
+test('selector artifact drift blocks a subsequent frontend release', async () => {
+  const fixture = await createFixture({
+    baselineFilesOverride: { 'frontend/apps/platform/static/install.js': `100644:${'1'.repeat(40)}` },
+    candidateFilesOverride: { 'frontend/apps/platform/static/install.js': `100644:${'2'.repeat(40)}` },
+  })
+  try {
+    const first = runFixture(fixture)
+    assert.equal(first.status, 0, first.stderr)
+    await writeFile(path.join(fixture.root, 'www', 'selector', 'install.js'), 'manual drift\n')
+    const secondRoot = path.join(fixture.root, 'candidate-release-2')
+    const secondCommit = 'd'.repeat(40)
+    await writeRelease(secondRoot, sourceInventory(secondCommit, { 'frontend/apps/platform/static/install.js': `100644:${'3'.repeat(40)}` }, fixture.nginxHash))
+    const secondRollback = path.join(fixture.deployRoot, 'rollbacks', 'test-release-2')
+    await mkdir(secondRollback, { recursive: true })
+    const second = runFixture(fixture, {
+      release_root: secondRoot,
+      rollback_root: secondRollback,
+      release_id: 'test-release-2',
+      confirmed_release_head: secondCommit,
+      TRADA_TEST_CANDIDATE_COMMIT: secondCommit,
+    })
+    assert.equal(second.status, 1)
+    assert.match(second.stdout, /"mode":"blocked".*"frontend-state-invalid"/)
+  } finally {
+    await rm(fixture.root, { recursive: true, force: true })
   }
 })

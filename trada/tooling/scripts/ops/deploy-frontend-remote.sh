@@ -11,7 +11,7 @@ try_frontend_release() {
     [[ ! -e "$release_root/.trada-app-scope" ]] || { echo 'Explicit App scope cannot be widened to a full release.' >&2; exit 1; }
     if [[ -z "${folio_read_model_recovery_expected:-}" ]]; then
       node "$helper" plan-full "$nginx_site" "$previous_active_release" "$release_root" "$state" "$confirmed_release_head" \
-        passauth "$passauth_web_root" formdesk "$formdesk_web_root" stoka "${stoka_web_root:-}" seal "$seal_web_root" expenses "$expenses_web_root" richer "$richer_web_root" calculator "$calculator_web_root" folio "$folio_web_root" buttercheck "$buttercheck_web_root" label "$label_web_root" pacta "$pacta_web_root" > "$rollback_root/frontend-plan.json"
+        passauth "$passauth_web_root" selector "${trada_selector_root:-}" formdesk "$formdesk_web_root" stoka "${stoka_web_root:-}" seal "$seal_web_root" expenses "$expenses_web_root" richer "$richer_web_root" calculator "$calculator_web_root" folio "$folio_web_root" buttercheck "$buttercheck_web_root" label "$label_web_root" pacta "${pacta_web_root:-}" > "$rollback_root/frontend-plan.json"
       node -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1])); if (["blocked","tooling"].includes(p.mode)) { console.error("Full release stopped by source scope gate: " + p.reasons.join(", ")); process.exit(1) }' "$rollback_root/frontend-plan.json"
       if [[ "$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1])).requiresConfirmation === true' "$rollback_root/frontend-plan.json")" == true ]]; then
         [[ "$(cat "$release_root/.trada-confirm-risky-change" 2>/dev/null)" == "$confirmed_release_head" ]] || { echo 'Migration/seed change requires one human confirmation: --confirm-risky-change.' >&2; exit 1; }
@@ -24,7 +24,7 @@ try_frontend_release() {
   fi
   [[ -f "$release_root/.trada-source.json" ]] || return 0
   node "$helper" plan "$previous_active_release" "$release_root" "$state" "$confirmed_release_head" \
-    passauth "$passauth_web_root" formdesk "$formdesk_web_root" stoka "${stoka_web_root:-}" seal "$seal_web_root" expenses "$expenses_web_root" richer "$richer_web_root" calculator "$calculator_web_root" folio "$folio_web_root" buttercheck "$buttercheck_web_root" label "$label_web_root" pacta "$pacta_web_root" > "$rollback_root/frontend-plan.json"
+    passauth "$passauth_web_root" selector "${trada_selector_root:-}" formdesk "$formdesk_web_root" stoka "${stoka_web_root:-}" seal "$seal_web_root" expenses "$expenses_web_root" richer "$richer_web_root" calculator "$calculator_web_root" folio "$folio_web_root" buttercheck "$buttercheck_web_root" label "$label_web_root" pacta "${pacta_web_root:-}" > "$rollback_root/frontend-plan.json"
   cat "$rollback_root/frontend-plan.json"
   if [[ -f "$release_root/.trada-app-scope" ]]; then
     node "$helper" scope "$rollback_root/frontend-plan.json" "$release_root/.trada-app-scope"
@@ -68,6 +68,14 @@ try_frontend_release() {
   frontend_old_moved=()
   frontend_swapped=()
   frontend_surface_args=()
+  frontend_has_selector=0
+  frontend_selector_live=''
+  frontend_selector_stage=''
+  frontend_selector_backup=''
+  frontend_selector_stage_owned=0
+  frontend_selector_old_moved=0
+  frontend_selector_swapped=0
+  frontend_selector_args=()
   while IFS= read -r app; do
     case "$app" in passauth|formdesk|stoka|seal|expenses|richer|calculator|folio|buttercheck|label|pacta) ;; *) echo 'Unsupported frontend app' >&2; exit 1 ;; esac
     frontend_apps+=("$app")
@@ -86,6 +94,14 @@ try_frontend_release() {
     frontend_stage_owned[$i]=0
     frontend_swapped[$i]=0
     frontend_surface_args+=("$app" "${frontend_lives[$i]}" "${frontend_backups[$i]}")
+    if [[ "$app" == passauth ]]; then
+      [[ -n "${trada_selector_root:-}" ]] || { echo "Missing static root for selector; a full release must establish its topology first" >&2; exit 1; }
+      frontend_has_selector=1
+      frontend_selector_live="$trada_selector_root"
+      frontend_selector_stage="$(dirname "$trada_selector_root")/.selector.frontend-stage-$release_id"
+      frontend_selector_backup="$(dirname "$trada_selector_root")/.selector.frontend-previous-$release_id"
+      frontend_selector_args=(--selector "$frontend_selector_live" "$frontend_selector_backup")
+    fi
   done
   trap 'frontend_exit "$?"' EXIT
   trap 'exit 129' HUP
@@ -108,11 +124,21 @@ try_frontend_release() {
       other_root_variable="${other_app}_web_root"
       reserved+=("${!other_root_variable:-}")
     done
-    node "$helper" paths "${frontend_lives[$i]}" "${reserved[@]}" "$remote_root" "$passauth_data_dir" "$formdesk_data_dir" "$seal_storage_dir" "$expenses_data_dir" "$richer_storage_dir" "$richer_backup_dir" "$calculator_data_dir" "$folio_data_dir" "$label_data_dir" "$pacta_data_dir" "$formdesk_sqlite_path" "$seal_sqlite_path" "$expenses_sqlite_path" "$calculator_sqlite_path" "$folio_sqlite_path" "$label_sqlite_path" "$nginx_site"
+    node "$helper" paths "${frontend_lives[$i]}" "${reserved[@]}" "$remote_root" "$passauth_data_dir" "$formdesk_data_dir" "$seal_storage_dir" "$expenses_data_dir" "$richer_storage_dir" "$richer_backup_dir" "$calculator_data_dir" "$folio_data_dir" "$label_data_dir" "${pacta_data_dir:-}" "$formdesk_sqlite_path" "$seal_sqlite_path" "$expenses_sqlite_path" "$calculator_sqlite_path" "$folio_sqlite_path" "$label_sqlite_path" "$nginx_site"
     old_commit="$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1])).expectedFrontendCommits[process.argv[2]]' "$rollback_root/frontend-plan.json" "$app")"
     node "$helper" public "${frontend_lives[$i]}" "$public_origin" "$app" "$old_commit"
     [[ ! -e "${frontend_stages[$i]}" && ! -L "${frontend_stages[$i]}" && ! -e "${frontend_backups[$i]}" && ! -L "${frontend_backups[$i]}" ]] || { echo 'Frontend stage or backup already exists' >&2; exit 1; }
   done
+  if [[ "$frontend_has_selector" == 1 ]]; then
+    reserved=()
+    for other_app in passauth formdesk stoka seal expenses richer calculator folio buttercheck label pacta; do
+      other_root_variable="${other_app}_web_root"
+      reserved+=("${!other_root_variable:-}")
+    done
+    node "$helper" paths-selector "$frontend_selector_live" "${reserved[@]}" "$remote_root" "$passauth_data_dir" "$formdesk_data_dir" "$seal_storage_dir" "$expenses_data_dir" "$richer_storage_dir" "$richer_backup_dir" "$calculator_data_dir" "$folio_data_dir" "$label_data_dir" "${pacta_data_dir:-}" "$formdesk_sqlite_path" "$seal_sqlite_path" "$expenses_sqlite_path" "$calculator_sqlite_path" "$folio_sqlite_path" "$label_sqlite_path" "$nginx_site"
+    node "$helper" public-selector "$frontend_selector_live" "$public_origin"
+    [[ ! -e "$frontend_selector_stage" && ! -L "$frontend_selector_stage" && ! -e "$frontend_selector_backup" && ! -L "$frontend_selector_backup" ]] || { echo 'Frontend stage or backup already exists' >&2; exit 1; }
+  fi
   checkpoint frontend-baseline
   cd "$release_root"
   export TRADA_RELEASE_COMMIT="$confirmed_release_head"
@@ -140,7 +166,18 @@ try_frontend_release() {
     node "$helper" inventory "${frontend_stages[$i]}" "$rollback_root/frontend-candidate-$app.json"
     node "$helper" inventory "${frontend_lives[$i]}" "$rollback_root/frontend-previous-$app.json"
   done
-  node "$helper" pending "$pending" "$rollback_root" "$state" "${frontend_surface_args[@]}"
+  if [[ "$frontend_has_selector" == 1 ]]; then
+    node "$helper" inventory-selector "$release_root/frontend/apps/platform/dist-selector" "$rollback_root/frontend-dist-selector.json"
+    sudo mkdir -- "$frontend_selector_stage"
+    frontend_selector_stage_owned=1
+    sudo rsync -a --delete "$release_root/frontend/apps/platform/dist-selector/" "$frontend_selector_stage/"
+    sudo node "$helper" compare-selector "$frontend_selector_stage" "$rollback_root/frontend-dist-selector.json"
+    sudo node "$release_root/trada/tooling/scripts/ops/public-static-files.mjs" prepare "$frontend_selector_stage"
+    sudo -u www-data node --input-type=module - "$frontend_selector_stage" < <(cat "$release_root/trada/tooling/scripts/ops/public-static-files.mjs"; printf '\nverifyPublicStatic(process.argv[2]);\n')
+    node "$helper" inventory-selector "$frontend_selector_stage" "$rollback_root/frontend-candidate-selector.json"
+    node "$helper" inventory-selector "$frontend_selector_live" "$rollback_root/frontend-previous-selector.json"
+  fi
+  node "$helper" pending ${frontend_selector_args[@]+"${frontend_selector_args[@]}"} "$pending" "$rollback_root" "$state" "${frontend_surface_args[@]}"
   checkpoint frontend-before-swap
   for ((i=0; i<frontend_count; i++)); do
     app="${frontend_apps[$i]}"
@@ -155,6 +192,16 @@ try_frontend_release() {
     checkpoint frontend-after-swap
     checkpoint "frontend-after-swap-$app"
   done
+  if [[ "$frontend_has_selector" == 1 ]]; then
+    frontend_selector_old_moved=1
+    sudo mv -- "$frontend_selector_live" "$frontend_selector_backup"
+    checkpoint frontend-after-old-move-selector
+    node "$helper" compare-selector "$frontend_selector_backup" "$rollback_root/frontend-previous-selector.json"
+    printf 'trada-frontend-backup-v1:selector\n' | sudo tee "$frontend_selector_backup/.trada-frontend-backup" >/dev/null
+    frontend_selector_swapped=1
+    sudo mv -- "$frontend_selector_stage" "$frontend_selector_live"
+    checkpoint frontend-after-swap-selector
+  fi
   for ((i=0; i<frontend_count; i++)); do
     app="${frontend_apps[$i]}"
     node "$helper" public "${frontend_lives[$i]}" "$public_origin" "$app" "$confirmed_release_head"
@@ -166,9 +213,12 @@ try_frontend_release() {
     esac
     wait_for_http_status "frontend-protected-api-$app" "$public_origin$api_path" '401'
   done
+  if [[ "$frontend_has_selector" == 1 ]]; then
+    node "$helper" public-selector "$frontend_selector_live" "$public_origin"
+  fi
   checkpoint frontend-before-commit
   frontend_state_write_started=1
-  node "$helper" state --retained-dir "$rollback_root" "$state" "$release_root/.trada-source.json" "$frontend_runtime_commit" "$(basename "$previous_active_release")" "${frontend_surface_args[@]}"
+  node "$helper" state --retained-dir "$rollback_root" ${frontend_selector_args[@]+"${frontend_selector_args[@]}"} "$state" "$release_root/.trada-source.json" "$frontend_runtime_commit" "$(basename "$previous_active_release")" "${frontend_surface_args[@]}"
   checkpoint frontend-after-state
   rm -- "$pending"
   frontend_committed=1
@@ -191,6 +241,18 @@ try_frontend_release() {
       sudo rm -rf -- "$candidate" || cleanup_status=1
     done
   done
+  if [[ "$frontend_has_selector" == 1 ]]; then
+    for candidate in "$(dirname "$frontend_selector_live")/.selector.frontend-previous-"*; do
+      [[ "$candidate" != "$frontend_selector_backup" && -d "$candidate" && ! -L "$candidate" ]] || continue
+      if [[ -f "$candidate/.trada-frontend-backup" && "$(cat "$candidate/.trada-frontend-backup")" == "trada-frontend-backup-v1:selector" ]]; then
+        sudo rm -rf -- "$candidate" || cleanup_status=1
+      fi
+    done
+    for candidate in "$(dirname "$frontend_selector_live")/.selector.frontend-stage-"*; do
+      [[ -d "$candidate" && ! -L "$candidate" ]] || continue
+      sudo rm -rf -- "$candidate" || cleanup_status=1
+    done
+  fi
   if [[ "${mixed_tooling_committed:-0}" != 1 ]]; then rm -rf -- "$release_root" || cleanup_status=1; fi
   rm -rf -- "$rollback_root" || cleanup_status=1
   if [[ "$cleanup_status" != 0 ]]; then echo "Frontend release is committed; temporary artifact cleanup needs attention under $rollback_root / $release_root" >&2; fi
@@ -211,6 +273,12 @@ frontend_exit() {
   fi
   if [[ "$frontend_committed" != 1 ]]; then
     # Reverse the complete batch, including Apps swapped before the failing App.
+    if [[ "${frontend_selector_old_moved:-0}" == 1 ]] && sudo test -d "${frontend_selector_backup:-}"; then
+      if [[ "${frontend_selector_swapped:-0}" == 1 ]]; then sudo rm -rf -- "$frontend_selector_live" || { echo 'Frontend rollback blocked; evidence retained' >&2; exit 1; }; fi
+      sudo rm -f -- "$frontend_selector_backup/.trada-frontend-backup"
+      sudo mv -- "$frontend_selector_backup" "$frontend_selector_live" || { echo 'Frontend rollback failed; evidence retained' >&2; exit 1; }
+      node "$frontend_helper" compare-selector "$frontend_selector_live" "$rollback_root/frontend-previous-selector.json" || exit 1
+    fi
     for ((i=frontend_count-1; i>=0; i--)); do
       app="${frontend_apps[$i]}"
       if [[ "${frontend_old_moved[$i]}" == 1 ]] && sudo test -d "${frontend_backups[$i]}"; then
@@ -230,6 +298,7 @@ frontend_exit() {
     for ((i=0; i<frontend_count; i++)); do
       if [[ "${frontend_stage_owned[$i]}" == 1 ]]; then sudo rm -rf -- "${frontend_stages[$i]}" || exit 1; fi
     done
+    if [[ "${frontend_selector_stage_owned:-0}" == 1 ]]; then sudo rm -rf -- "$frontend_selector_stage" || exit 1; fi
     rm -f -- "$frontend_pending"
     echo "Frontend release failed; previous source state retained. Evidence: $rollback_root" >&2
   fi

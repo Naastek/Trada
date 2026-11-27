@@ -555,6 +555,9 @@ if [[ "$release_mode" == app ]]; then
   done < <(node -e 'for(const app of JSON.parse(process.argv[1]).apps) console.log(app)' "$release_result_json")
   while IFS= read -r app; do
     [[ -n "$app" ]] || continue
+    if [[ "$app" == passauth ]]; then
+      wait_for_public_status public-trada-selector "$public_origin/trada/"
+    fi
     node "$tmpdir/trada/tooling/scripts/ops/frontend-release-artifacts.mjs" public-identity "$public_origin" "$app" "$confirmed_head"
   done < <(node -e 'for(const app of JSON.parse(process.argv[1]).frontendApps) console.log(app)' "$release_result_json")
   exit 0
@@ -564,6 +567,9 @@ deployed_frontend_apps="$(node "$tmpdir/trada/tooling/scripts/ops/frontend-relea
 if [[ "$deployed_frontend_apps" != - ]]; then
   IFS=, read -r -a published_apps <<< "$deployed_frontend_apps"
   for app in "${published_apps[@]}"; do
+    if [[ "$app" == passauth ]]; then
+      wait_for_public_status public-trada-selector "$public_origin/trada/"
+    fi
     wait_for_public_status "public-$app" "$public_origin/trada/$app/"
     api_path="/trada/$app/api/bootstrap"
     case "$app" in
