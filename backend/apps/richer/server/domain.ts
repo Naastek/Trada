@@ -1,5 +1,5 @@
 import type { PriceBasis, ProfitSnapshot, TaxBasis } from './profit.js'
-import { hasRicherPermission, type RicherPermissionKey } from './permissions.js'
+import { hasRicherGlobalScope, hasRicherPermission, type RicherPermissionKey } from './permissions.js'
 import type { RicherRole } from './profile.js'
 
 export type RicherActor = {
@@ -1238,7 +1238,7 @@ export type EstimatedPeakCashOccupation = {
 
 export function canManageMasterData(actor: RicherActor) { return hasRicherPermission(actor, 'master_data.manage') }
 export function canSettle(actor: RicherActor) { return hasRicherPermission(actor, 'settlements.manage') }
-export function isGlobalReader(actor: RicherActor) { return actor.role === 'admin' || actor.role === 'finance' }
+export function isGlobalReader(actor: RicherActor) { return hasRicherGlobalScope(actor) }
 export function visibleOwnerAuthUserIds(actor: RicherActor): string[] {
   const seen = new Set<string>([actor.authUserId])
   for (const id of actor.subordinateAuthUserIds ?? []) {

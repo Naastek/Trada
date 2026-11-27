@@ -65,7 +65,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   const previewRefreshes = new Map<string, Promise<Buffer>>()
 
   function isSealAdmin(actor: SealActor) {
-    return actor.isPlatformAdmin === true || repository.getProfileByAuthUserId(actor.authUserId)?.role === 'admin'
+    return actor.isPlatformAdmin === true || repository.hasPermission(actor, 'case.read_all')
   }
 
   async function eligibleTransferUsers() {
@@ -78,11 +78,14 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     for (const user of users) {
       const profile = localProfiles.get(user.authUserId)
       if (!profile || profile.status !== 'active') continue
+      const effectivePermissions = repository.getPermissionState(user.authUserId, {
+        isPlatformAdmin: user.isPlatformAdmin,
+      }).effectivePermissions
       eligible.set(user.authUserId, {
         authUserId: user.authUserId,
         displayName: user.displayName.trim() || profile.displayName,
         isPlatformAdmin: user.isPlatformAdmin,
-        isAdmin: user.isPlatformAdmin || profile.role === 'admin',
+        isAdmin: user.isPlatformAdmin || effectivePermissions.includes('case.read_all'),
       })
     }
     return Array.from(eligible.values())

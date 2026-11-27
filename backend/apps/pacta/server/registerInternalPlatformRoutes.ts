@@ -6,6 +6,17 @@ import { getTradaApp } from '@trada/shared/appManifest'
 import type { PactaRole } from './auth.js'
 import { HttpError } from './httpError.js'
 import type { PactaStore } from './pactaStore.js'
+import {
+  computePactaOverridesForEffectiveKeys,
+  defaultPactaPermissionKeysForRole,
+  isPactaPermissionKey,
+  normalizePactaPermissionOverrides,
+  PACTA_PERMISSION_CATALOG,
+  PACTA_ROLE_PERMISSION_DEFAULTS,
+  pactaPagePermissionState,
+  type PactaPermissionKey,
+  type PactaPermissionOverrides,
+} from './permissions.js'
 
 const INTERNAL_PLATFORM_TOKEN_HEADER = 'x-trada-internal-token'
 const appDefinition = getTradaApp('pacta')
@@ -30,6 +41,7 @@ export interface PactaInternalProfile {
   displayName: string
   role: PactaRole
   customerGroupIds: string[]
+  permissionOverrides?: PactaPermissionOverrides
   phone: string
   updatedAt: string
 }
@@ -85,6 +97,7 @@ function mapProfileRow(row: Record<string, unknown>): PactaInternalProfile {
     customerGroupIds: Array.isArray(row.customer_group_ids)
       ? (row.customer_group_ids as unknown[]).filter((item): item is string => typeof item === 'string')
       : [],
+    permissionOverrides: normalizePactaPermissionOverrides(row.permission_overrides_json),
     phone: String(row.phone ?? ''),
     updatedAt: toIso(row.updated_at),
   }
@@ -117,13 +130,20 @@ async function listActiveCustomerGroups(store: PactaStore): Promise<PactaCustome
 
 async function getProfileByAuthUserId(store: PactaStore, authUserId: string): Promise<PactaInternalProfile | null> {
   const res = await store.pool.query<QueryResultRow & Record<string, unknown>>(
-    `SELECT auth_user_id, username, display_name, role, phone, customer_group_ids, updated_at
+    `SELECT auth_user_id, username, display_name, role, phone, customer_group_ids, permission_overrides_json, updated_at
      FROM pacta.user_profiles
      WHERE auth_user_id = $1`,
     [authUserId],
   )
   const row = res.rows[0]
   return row ? mapProfileRow(row) : null
+}
+
+function parsePermissionKeyList(value: unknown, fieldName: string): PactaPermissionKey[] {
+  if (!Array.isArray(value) || value.some((item) => !isPactaPermissionKey(item))) {
+    throw new HttpError(400, `${fieldName} 包含无效的 Pacta 权限`)
+  }
+  return [...new Set(value)]
 }
 
 function buildBusinessPermissionsPayload(
@@ -133,6 +153,7 @@ function buildBusinessPermissionsPayload(
 ) {
   const effectiveRole: PactaRole = targetIsPlatformAdmin ? 'admin' : (profile?.role ?? 'dispatcher')
   const customerGroupIds = targetIsPlatformAdmin ? [] : (profile?.customerGroupIds ?? [])
+  const overrides = profile?.permissionOverrides ?? { allow: [], deny: [] }
   return {
     profile,
     effectiveRole,
@@ -142,6 +163,12 @@ function buildBusinessPermissionsPayload(
       locked: targetIsPlatformAdmin,
     },
     roles: PACTA_ROLE_OPTIONS,
+    pagePermissions: pactaPagePermissionState({
+      role: profile?.role ?? 'dispatcher',
+      overrides,
+      targetIsPlatformAdmin,
+    }),
+    rolePermissionDefaults: PACTA_ROLE_PERMISSION_DEFAULTS,
     note: PACTA_PERMISSION_NOTE,
   }
 }
@@ -166,6 +193,14 @@ export function registerPactaInternalPlatformRoutes(
 
   app.get('/internal/platform/health', (_request, response) => {
     response.json({ status: 'ok', app: appDefinition.key })
+  })
+
+  app.get('/internal/platform/permission-catalog', (_request, response) => {
+    response.json({
+      moduleKey: appDefinition.key,
+      catalog: PACTA_PERMISSION_CATALOG,
+      defaultPermissionKeys: defaultPactaPermissionKeysForRole('dispatcher'),
+    })
   })
 
   app.get('/internal/platform/customer-groups', async (_request, response, next) => {
@@ -342,6 +377,105 @@ export function registerPactaInternalPlatformRoutes(
             'user_profile',
             authUserId,
             JSON.stringify({ customerGroupIds }),
+          ],
+        )
+      })
+
+      const [profile, customerGroups] = await Promise.all([
+        getProfileByAuthUserId(store, authUserId),
+        listActiveCustomerGroups(store),
+      ])
+      response.json(buildBusinessPermissionsPayload(profile, customerGroups, false))
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.put('/internal/platform/users/:authUserId/permission-overrides', async (request, response, next) => {
+    try {
+      const authUserId = String(request.params.authUserId ?? '').trim()
+      if (!authUserId) throw new HttpError(400, 'authUserId 不能为空')
+      const body = (request.body ?? {}) as Record<string, unknown>
+      if (booleanQueryOrBody(body.targetIsPlatformAdmin)) {
+        throw new HttpError(409, '平台管理员在 Pacta 中始终拥有全部权限')
+      }
+      const allow = parsePermissionKeyList(body.allow ?? [], 'allow')
+      const deny = parsePermissionKeyList(body.deny ?? [], 'deny')
+      const overrides = normalizePactaPermissionOverrides({ allow, deny })
+      const actorAuthUserId = typeof body.actorAuthUserId === 'string' && body.actorAuthUserId.trim()
+        ? body.actorAuthUserId.trim()
+        : 'passauth-system'
+
+      await store.withTransaction(async (client) => {
+        await client.query(
+          `INSERT INTO pacta.user_profiles (auth_user_id, username, display_name, role, customer_group_ids, permission_overrides_json, updated_at)
+           VALUES ($1, '', '', 'dispatcher', '[]'::jsonb, $2::jsonb, now())
+           ON CONFLICT (auth_user_id) DO UPDATE
+             SET permission_overrides_json = EXCLUDED.permission_overrides_json,
+                 updated_at = now()`,
+          [authUserId, JSON.stringify(overrides)],
+        )
+        await client.query(
+          `INSERT INTO pacta.audit_logs (id, actor_auth_user_id, action, target_type, target_id, detail_json)
+           VALUES ($1, $2, $3, $4, $5, $6::jsonb)`,
+          [
+            randomUUID(),
+            actorAuthUserId,
+            'platform_update_user_permissions',
+            'user_profile',
+            authUserId,
+            JSON.stringify({ overrides }),
+          ],
+        )
+      })
+
+      const [profile, customerGroups] = await Promise.all([
+        getProfileByAuthUserId(store, authUserId),
+        listActiveCustomerGroups(store),
+      ])
+      response.json(buildBusinessPermissionsPayload(profile, customerGroups, false))
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.put('/internal/platform/users/:authUserId/permissions', async (request, response, next) => {
+    try {
+      const authUserId = String(request.params.authUserId ?? '').trim()
+      if (!authUserId) throw new HttpError(400, 'authUserId 不能为空')
+      const body = (request.body ?? {}) as Record<string, unknown>
+      if (booleanQueryOrBody(body.targetIsPlatformAdmin)) {
+        throw new HttpError(409, '平台管理员在 Pacta 中始终拥有全部权限')
+      }
+      const desiredKeys = parsePermissionKeyList(body.permissionKeys, 'permissionKeys')
+      const actorAuthUserId = typeof body.actorAuthUserId === 'string' && body.actorAuthUserId.trim()
+        ? body.actorAuthUserId.trim()
+        : 'passauth-system'
+
+      await store.withTransaction(async (client) => {
+        const existingRow = (
+          await client.query<{ role: string }>('SELECT role FROM pacta.user_profiles WHERE auth_user_id = $1', [authUserId])
+        ).rows[0]
+        const baseRole: PactaRole = existingRow?.role === 'admin' ? 'admin' : 'dispatcher'
+        const overrides = computePactaOverridesForEffectiveKeys(baseRole, desiredKeys)
+        await client.query(
+          `INSERT INTO pacta.user_profiles (auth_user_id, username, display_name, role, customer_group_ids, permission_overrides_json, updated_at)
+           VALUES ($1, '', '', $2, '[]'::jsonb, $3::jsonb, now())
+           ON CONFLICT (auth_user_id) DO UPDATE
+             SET permission_overrides_json = EXCLUDED.permission_overrides_json,
+                 updated_at = now()`,
+          [authUserId, baseRole, JSON.stringify(overrides)],
+        )
+        await client.query(
+          `INSERT INTO pacta.audit_logs (id, actor_auth_user_id, action, target_type, target_id, detail_json)
+           VALUES ($1, $2, $3, $4, $5, $6::jsonb)`,
+          [
+            randomUUID(),
+            actorAuthUserId,
+            'platform_set_user_effective_permissions',
+            'user_profile',
+            authUserId,
+            JSON.stringify({ permissionKeys: desiredKeys, overrides }),
           ],
         )
       })

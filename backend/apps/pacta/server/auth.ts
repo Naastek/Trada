@@ -10,6 +10,7 @@ import {
   type VerifyPlatformSessionIdentity,
 } from '@trada/shared/moduleAccess'
 import { HttpError } from './httpError.js'
+import { hasPactaPermission, type PactaPermissionKey } from './permissions.js'
 
 export type PactaRole = 'admin' | 'dispatcher'
 
@@ -21,6 +22,7 @@ export interface PactaActor {
   role: PactaRole
   customerGroupIds: string[]
   phone: string
+  permissionKeys?: PactaPermissionKey[]
 }
 
 export interface AuthenticatedRequest extends express.Request {
@@ -29,7 +31,7 @@ export interface AuthenticatedRequest extends express.Request {
 
 export interface PactaAuthOptions {
   authOverride?: Omit<PactaActor, 'role' | 'customerGroupIds' | 'phone'> &
-    Partial<Pick<PactaActor, 'role' | 'customerGroupIds' | 'phone'>>
+    Partial<Pick<PactaActor, 'role' | 'customerGroupIds' | 'phone' | 'permissionKeys'>>
   platformAuthMode?: PlatformAuthMode
   platformAuthVerifyUrl?: string
   platformSessionCookieName?: string
@@ -107,6 +109,7 @@ export async function resolvePassAuthIdentity(
   overrideRole?: PactaRole
   overrideCustomerGroupIds?: string[]
   overridePhone?: string
+  overridePermissionKeys?: PactaPermissionKey[]
 }> {
   if (options.authOverride) {
     return {
@@ -117,6 +120,7 @@ export async function resolvePassAuthIdentity(
       overrideRole: options.authOverride.role,
       overrideCustomerGroupIds: options.authOverride.customerGroupIds,
       overridePhone: options.authOverride.phone,
+      overridePermissionKeys: options.authOverride.permissionKeys,
     }
   }
 
@@ -192,9 +196,21 @@ export function requireActor(request: AuthenticatedRequest): PactaActor {
   return request.actor
 }
 
+export function requirePermission(
+  request: AuthenticatedRequest,
+  key: PactaPermissionKey,
+  message = '没有此项 Pacta 操作权限',
+): PactaActor {
+  const actor = requireActor(request)
+  if (!hasPactaPermission(actor, key)) {
+    throw new HttpError(403, message)
+  }
+  return actor
+}
+
 export function requireAdmin(request: AuthenticatedRequest): PactaActor {
   const actor = requireActor(request)
-  if (!actor.isPlatformAdmin && actor.role !== 'admin') {
+  if (!actor.isPlatformAdmin && !hasPactaPermission(actor, 'pacta.admin.users')) {
     throw new HttpError(403, '仅 Pacta 管理员可执行此操作')
   }
   return actor

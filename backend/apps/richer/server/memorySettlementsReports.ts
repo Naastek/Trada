@@ -1,3 +1,4 @@
+import { hasRicherPermission } from './permissions.js'
 import { randomUUID } from 'node:crypto'
 import type { MemoryRicherBusinessRepository } from './businessRepository.js'
 import type {
@@ -215,7 +216,7 @@ export async function repo_listVerifiedProfitDeclarations(this: MemoryRicherBusi
   }
 
 export async function repo_createVerifiedProfitDeclaration(this: MemoryRicherBusinessRepository, dealId: string, input: CreateVerifiedProfitDeclarationInput, actor: RicherActor) {
-    if (actor.role !== 'admin' && actor.role !== 'finance') throw new HttpError(403, '只有 Richer 管理员或财务可以核实业务利润')
+    if (!hasRicherPermission(actor, 'settlements.manage')) throw new HttpError(403, '只有 Richer 管理员或财务可以核实业务利润')
     const deal = this.requiredDeal(dealId, actor)
     if (deal.status !== 'active') throw new HttpError(409, '只有进行中的业务可以新增已核实利润声明')
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(input.month)) throw new HttpError(400, 'month 必须是 YYYY-MM')

@@ -370,7 +370,9 @@ getFolioSourceRecord<K extends FolioManagedMasterDataResource>(this: FormDeskRun
 
 provisionExistingFolioRecord<K extends FolioManagedMasterDataResource>(this: FormDeskRuntimeRepository, resource: K, sourceId: string, folioRecordId: string, fields: Record<string, string>, expectedSource: Record<string, unknown>, fieldRecords: Record<string, string>, user: UserRecord, legacyGroupId?: string) {
     this.assertExistingRecordAccess(resource, sourceId, user)
-    if (user.role !== 'admin') throw new HttpError(403, '旧资料需由管理员核对关联')
+    if (!this.getUserModulePermissions(user.id).effectivePermissionKeys.includes('formdesk.masterData.reconcileLegacy')) {
+      throw new HttpError(403, '旧资料需由管理员核对关联')
+    }
     const changed = stageExistingFolioBinding(this.db, { resource, sourceId, folioRecordId, fields, expectedSource, fieldRecords: this.normalizeFolioFieldRecords(fieldRecords), actorId: user.id, timestamp: nowIso(), legacyGroupId })
     if (changed) this.bumpDataVersion()
     const record = this.rawMasterDataRecord(resource, sourceId)

@@ -11,7 +11,7 @@ import { HttpError } from './httpError.js'
 import type { PassAuthSealUser } from './passauthUsers.js'
 import { publicAsset } from './publicResponse.js'
 import { type Repository,type SealActor } from './repository.js'
-import { actorWithAdminRole,actorWithAnyPermission,isPlainObject,stringParam,trimmedString } from './sealFields.js'
+import { actorWithAnyPermission,actorWithPermission,isPlainObject,stringParam,trimmedString } from './sealFields.js'
 
 export function registerSealIntegrationRoutes(app: express.Express, ctx: {
   repository: Repository
@@ -95,8 +95,7 @@ export function registerSealIntegrationRoutes(app: express.Express, ctx: {
   })
 
   app.put('/api/feishu/identity-links', (request, response) => {
-    const actor = actorWithAdminRole(request, repository)
-    repository.requirePermission(actor, 'page.feishu.manage')
+    const actor = actorWithPermission(request, repository, 'page.feishu.manage')
     if (!options.feishuImporter) throw new HttpError(404, '飞书集成未配置')
     const body = isPlainObject(request.body) ? request.body : {}
     response.json({
@@ -110,15 +109,13 @@ export function registerSealIntegrationRoutes(app: express.Express, ctx: {
   })
 
   app.delete('/api/feishu/identity-links/:id', (request, response) => {
-    const actor = actorWithAdminRole(request, repository)
-    repository.requirePermission(actor, 'page.feishu.manage')
+    const actor = actorWithPermission(request, repository, 'page.feishu.manage')
     if (!options.feishuImporter) throw new HttpError(404, '飞书集成未配置')
     response.json(options.feishuImporter.deleteIdentityLink(stringParam(request, 'id'), actor))
   })
 
   app.get('/api/feishu/admin/configuration', (request, response) => {
-    const actor = actorWithAdminRole(request, repository)
-    repository.requirePermission(actor, 'page.feishu.manage')
+    const actor = actorWithPermission(request, repository, 'page.feishu.manage')
     if (!options.feishuImporter) throw new HttpError(404, '飞书集成未配置')
     response.json({
       connections: options.feishuImporter.adminConnections(),
@@ -132,8 +129,7 @@ export function registerSealIntegrationRoutes(app: express.Express, ctx: {
   })
 
   app.put('/api/feishu/admin/connection-draft', (request, response) => {
-    const actor = actorWithAdminRole(request, repository)
-    repository.requirePermission(actor, 'page.feishu.manage')
+    const actor = actorWithPermission(request, repository, 'page.feishu.manage')
     if (!options.feishuImporter) throw new HttpError(503, '飞书集成服务未启用')
     const body = isPlainObject(request.body) ? request.body : {}
     response.json({
@@ -153,8 +149,7 @@ export function registerSealIntegrationRoutes(app: express.Express, ctx: {
 
   app.put('/api/feishu/admin/connections/:connectionId', async (request, response, next) => {
     try {
-      const actor = actorWithAdminRole(request, repository)
-      repository.requirePermission(actor, 'page.feishu.manage')
+      const actor = actorWithPermission(request, repository, 'page.feishu.manage')
       if (!options.feishuImporter) throw new HttpError(503, '飞书集成服务未启用')
       const body = isPlainObject(request.body) ? request.body : {}
       response.json({
@@ -178,8 +173,7 @@ export function registerSealIntegrationRoutes(app: express.Express, ctx: {
 
   app.get('/api/feishu/admin/connections/:connectionId/approval-options', async (request, response, next) => {
     try {
-      const actor = actorWithAdminRole(request, repository)
-      repository.requirePermission(actor, 'page.feishu.manage')
+      actorWithPermission(request, repository, 'page.feishu.manage')
       if (!options.feishuImporter) throw new HttpError(503, '飞书集成服务未启用')
       response.json({ controls: await options.feishuImporter.approvalDefinitionOptions(stringParam(request, 'connectionId')) })
     } catch (error) {
@@ -189,8 +183,7 @@ export function registerSealIntegrationRoutes(app: express.Express, ctx: {
 
   app.put('/api/feishu/admin/connections/:connectionId/mapping', async (request, response, next) => {
     try {
-      const actor = actorWithAdminRole(request, repository)
-      repository.requirePermission(actor, 'page.feishu.manage')
+      const actor = actorWithPermission(request, repository, 'page.feishu.manage')
       if (!options.feishuImporter) throw new HttpError(404, '飞书集成未配置')
       const body = isPlainObject(request.body) ? request.body : {}
       response.json({

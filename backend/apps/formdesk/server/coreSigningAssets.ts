@@ -122,7 +122,10 @@ export async function getCoreFormDeskSigningAssetImage(
     if (options.sharedOnly) {
       throw new HttpError(403, '私人签名不可在模拟中查看')
     }
-    if (user.role !== 'admin' && asset.ownerAuthUserId !== ownerKeyForUser(user, options.authUserId)) {
+    const canManageAll = user.modulePermissions
+      ? user.modulePermissions.effectivePermissionKeys.includes('formdesk.signingAssets.manageAll')
+      : user.role === 'admin'
+    if (!canManageAll && asset.ownerAuthUserId !== ownerKeyForUser(user, options.authUserId)) {
       throw new HttpError(403, '无权查看他人个人签名')
     }
   }
@@ -168,7 +171,10 @@ export async function updateCoreFormDeskSigningPreset(
     return null
   }
   if (!existing) return null
-  if (existing.kind === 'signature' && user.role !== 'admin' && existing.ownerAuthUserId !== ownerKeyForUser(user, authUserId)) {
+  const canManageAll = user.modulePermissions
+    ? user.modulePermissions.effectivePermissionKeys.includes('formdesk.signingAssets.manageAll')
+    : user.role === 'admin'
+  if (existing.kind === 'signature' && !canManageAll && existing.ownerAuthUserId !== ownerKeyForUser(user, authUserId)) {
     throw new HttpError(403, '只能修改自己的签名')
   }
 
@@ -205,7 +211,10 @@ export async function deleteCoreFormDeskSigningPreset(
     return false
   }
   if (!existing) return false
-  if (existing.kind === 'signature' && user.role !== 'admin' && existing.ownerAuthUserId !== ownerKeyForUser(user, authUserId)) {
+  const canManageAll = user.modulePermissions
+    ? user.modulePermissions.effectivePermissionKeys.includes('formdesk.signingAssets.manageAll')
+    : user.role === 'admin'
+  if (existing.kind === 'signature' && !canManageAll && existing.ownerAuthUserId !== ownerKeyForUser(user, authUserId)) {
     throw new HttpError(403, '只能删除自己的签名')
   }
   await deleteFolioSigningAsset(corePool, id)

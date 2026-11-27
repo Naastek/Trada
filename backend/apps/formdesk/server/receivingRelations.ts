@@ -46,7 +46,10 @@ export function receivingRelations(bootstrap: BootstrapPayload, catalog: FolioCo
     }
   }
 
-  const permitted = new Set(bootstrap.currentUser.role === 'admin' ? bootstrap.masterData.customers.map(row => row.id) : bootstrap.currentUser.customerIds ?? [])
+  const hasScopeAll = bootstrap.currentUser.modulePermissions
+    ? bootstrap.currentUser.modulePermissions.effectivePermissionKeys.includes('formdesk.customers.scopeAll')
+    : bootstrap.currentUser.role === 'admin'
+  const permitted = new Set(hasScopeAll ? bootstrap.masterData.customers.map(row => row.id) : bootstrap.currentUser.customerIds ?? [])
   return bootstrap.masterData.customers.flatMap(customer => {
     const entityId = identity('customers', customer.id, 'entities')
     const entity = entityId ? availableById.get(entityId) : undefined

@@ -46,7 +46,8 @@ assertServiceCompanyStampAvailable(this: FormDeskRuntimeRepository, serviceCompa
   }
 
 isAdminUserRecord(this: FormDeskRuntimeRepository, user?: UserRecord): boolean {
-    return !user || user.role === 'admin'
+    if (!user) return true
+    return this.getUserModulePermissions(user.id).effectivePermissionKeys.includes('formdesk.customers.scopeAll')
   }
 
 normalizeSigningPresetUserId(this: FormDeskRuntimeRepository,
@@ -85,7 +86,7 @@ assertSigningPresetMutationAccess(this: FormDeskRuntimeRepository,
     }
 
     if (kind !== 'signature') {
-      if (user.role !== 'admin') {
+      if (!this.getUserModulePermissions(user.id).effectivePermissionKeys.includes('formdesk.signingAssets.manageAll')) {
         throw new HttpError(403, '仅管理员可管理公共签章')
       }
       return

@@ -46,12 +46,15 @@ export type RoleTemplateModuleRoleMap = {
   pacta?: 'admin' | 'dispatcher'
 }
 
+export type RoleTemplateModulePermissionsMap = Partial<Record<ModuleKey, string[]>>
+
 export interface PlatformRoleTemplate {
   id: string
   name: string
   description: string
   moduleKeys: ModuleKey[]
   moduleRoles: RoleTemplateModuleRoleMap
+  modulePermissions: RoleTemplateModulePermissionsMap
   createdAt: string
   updatedAt: string
 }
@@ -61,6 +64,7 @@ export interface SaveRoleTemplateInput {
   description?: string
   moduleKeys: ModuleKey[]
   moduleRoles: RoleTemplateModuleRoleMap
+  modulePermissions?: RoleTemplateModulePermissionsMap
 }
 
 export interface ProfileSyncSnapshot {

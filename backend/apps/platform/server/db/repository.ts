@@ -47,6 +47,7 @@ export type {
   PlatformRepository,
   CreateRepositoryOptions,
   PlatformRoleTemplate,
+  RoleTemplateModulePermissionsMap,
   RoleTemplateModuleRoleMap,
   SaveRoleTemplateInput,
 } from './repositoryModels.js'

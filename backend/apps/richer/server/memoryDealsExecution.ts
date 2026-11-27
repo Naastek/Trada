@@ -1,3 +1,4 @@
+import { hasRicherPermission } from './permissions.js'
 import { randomUUID } from 'node:crypto'
 import type { MemoryRicherBusinessRepository } from './businessRepository.js'
 import type {
@@ -81,7 +82,7 @@ export async function repo_createDeal(this: MemoryRicherBusinessRepository, inpu
         }
       }
     }
-    const ownerAuthUserId = actor.role === 'sales' ? actor.authUserId : cleanText(input.ownerAuthUserId ?? actor.authUserId, '负责人')
+    const ownerAuthUserId = !hasRicherPermission(actor, 'deals.assign_owner') ? actor.authUserId : cleanText(input.ownerAuthUserId ?? actor.authUserId, '负责人')
     const now = new Date().toISOString()
     const deal: TradeDeal = {
       id: randomUUID(), code, name, tradeType, productId, productName, category: categoryName, customerGroupId: customerGroup.id, customerGroupName: customerGroup.name, customerPartyId: input.customerPartyId ?? null, customerName: input.customerPartyId ? this.parties.get(input.customerPartyId)?.name ?? null : null, ownerAuthUserId,
@@ -127,7 +128,7 @@ export async function repo_updateDeal(this: MemoryRicherBusinessRepository, id: 
       if (moving && portfolio.status !== 'active') throw new HttpError(409, '归档业务组不能接收业务')
       if (deal.customerGroupId && portfolio.customerGroupId !== deal.customerGroupId) throw new HttpError(409, '业务只能移动到同一客户集团的业务组')
       if (!deal.customerGroupId) {
-        if (actor.role !== 'admin' && actor.role !== 'finance') throw new HttpError(403, '只有管理员或财务可以为历史业务补绑客户集团')
+        if (!hasRicherPermission(actor, 'deals.assign_owner')) throw new HttpError(403, '只有管理员或财务可以为历史业务补绑客户集团')
         const group = this.customerGroups.get(portfolio.customerGroupId)
         if (!group || group.status !== 'active') throw new HttpError(400, '请选择启用的客户集团')
         const saleContracts = [...this.legalContracts.values()].filter(contract => contract.dealId === deal.id && contract.direction === 'sale')
@@ -149,7 +150,7 @@ export async function repo_updateDeal(this: MemoryRicherBusinessRepository, id: 
       if (legacyCustomer.customerGroupId !== customerGroupId) throw new HttpError(400, '客户往来单位必须属于业务组的客户集团')
     }
     if (input.ownerAuthUserId !== undefined) {
-      if (actor.role === 'sales') throw new HttpError(403, '业务员不能更换业务负责人')
+      if (!hasRicherPermission(actor, 'deals.assign_owner')) throw new HttpError(403, '业务员不能更换业务负责人')
       ownerAuthUserId = cleanText(input.ownerAuthUserId, '负责人')
     }
     if (input.productId !== undefined && input.productId !== deal.productId) {
@@ -242,7 +243,7 @@ export async function repo_listExecutions(this: MemoryRicherBusinessRepository, 
         const deal = this.deals.get(execution.dealId)
         return Boolean(deal && this.visibleDeal(deal, actor))
       }
-      return actor.role !== 'sales' || execution.createdByAuthUserId === actor.authUserId
+      return isGlobalReader(actor) || execution.createdByAuthUserId === actor.authUserId
     })
   }
 
@@ -433,7 +434,7 @@ export async function repo_listFreight(this: MemoryRicherBusinessRepository, act
           const deal = this.deals.get(execution.dealId)
           return Boolean(deal && this.visibleDeal(deal, actor))
         }
-        return actor.role !== 'sales' || execution.createdByAuthUserId === actor.authUserId
+        return isGlobalReader(actor) || execution.createdByAuthUserId === actor.authUserId
       })
       const amount = isGlobalReader(actor) ? order.amount : sumDecimals(allocations.map((allocation) => DecimalValue.parse(allocation.amount))).toString(2)
       return allocations.length ? [{ ...order, amount, allocations }] : []

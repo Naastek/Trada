@@ -1,8 +1,9 @@
 import express from 'express'
 import { registerCapabilityAdminRoutes } from './capabilityAdminRoutes.js'
+import { isCapabilityApp } from './capabilityAdminClient.js'
 import { registerModuleAccessStatusRoute, settleAllBeforeThrowing } from './moduleAccessRoutes.js'
 
-import { parseModuleKey, READ_ONLY_PREVIEW_COOKIE } from '@trada/shared/moduleAccess'
+import { MODULE_KEYS, parseModuleKey, READ_ONLY_PREVIEW_COOKIE } from '@trada/shared/moduleAccess'
 import {
   appRoleField,
   booleanField,
@@ -24,7 +25,7 @@ import type { AppContext } from './appContext.js'
 import type { AuthenticatedRequest } from './createAppTypes.js'
 import { READ_ONLY_PREVIEW_TTL_MS } from './db/readOnlyPreview.js'
 import { AccountMutationConflictError, PlatformCommitOutcomeUnknownError, type PlatformRepository } from './db/repository.js'
-import { ModuleAdminHttpError, type RicherLocalStatus, type RicherRole } from './moduleAdminClient.js'
+import { ModuleAdminHttpError, type ProfilePermissionModuleKey, type RicherLocalStatus, type RicherRole } from './moduleAdminClient.js'
 import {
   assertModulePermissionsEditable,
   ensureModuleProfile,
@@ -433,6 +434,134 @@ export function registerAccountPermissionRoutes(app: express.Express, ctx: AppCo
         ...moduleMutationActorInput(actor, account),
         customerGroupIds: stringArrayField(payload, 'customerGroupIds'),
       })
+    }))
+  })
+
+  app.put('/api/passauth/accounts/:id/business-permissions/pacta/page-permissions', async (request, response) => {
+    const requestActor = requirePlatformAdmin(request as AuthenticatedRequest)
+    const payload = isPlainObject(request.body) ? request.body : {}
+    response.json(await serializeExistingAdminAccountMutation(requestActor.id, request.params.id, async (account, actor) => {
+      if (!moduleAdminClient?.setPactaPagePermissions) throw new HttpError(503, 'Pacta 细分权限接口未配置')
+      assertModulePermissionsEditable(account, 'Pacta')
+      assertOptionalConfirmation(payload, account.username)
+      return moduleAdminClient.setPactaPagePermissions(account.id, {
+        ...moduleMutationActorInput(actor, account),
+        allowKeys: permissionKeyArrayField(payload, 'allowKeys'),
+        denyKeys: permissionKeyArrayField(payload, 'denyKeys'),
+      })
+    }))
+  })
+
+  app.get('/api/passauth/permission-catalogs', async (request, response) => {
+    const requestActor = requirePlatformAdmin(request as AuthenticatedRequest)
+    const catalogs = await Promise.all(
+      MODULE_KEYS.map(async (moduleKey) => {
+        if (isCapabilityApp(moduleKey)) {
+          if (!options.capabilityAdminClient) {
+            return {
+              moduleKey,
+              paradigm: 'capability' as const,
+              catalog: [],
+              defaultPermissionKeys: [],
+              available: false,
+              error: '模块权限管理未配置',
+            }
+          }
+          try {
+            const state = await options.capabilityAdminClient.get(moduleKey, requestActor.id, true)
+            return {
+              moduleKey,
+              paradigm: 'capability' as const,
+              catalog: state.catalog,
+              defaultPermissionKeys: state.defaultPermissionKeys,
+              available: true,
+            }
+          } catch (error) {
+            return {
+              moduleKey,
+              paradigm: 'capability' as const,
+              catalog: [],
+              defaultPermissionKeys: [],
+              available: false,
+              error: error instanceof Error ? error.message : '读取模块权限目录失败',
+            }
+          }
+        }
+
+        const profileKey = moduleKey as ProfilePermissionModuleKey
+        if (!moduleAdminClient?.getModulePermissionCatalog) {
+          return {
+            moduleKey,
+            paradigm: 'profile_permissions' as const,
+            catalog: [],
+            defaultPermissionKeys: [],
+            available: false,
+            error: '模块权限目录接口未配置',
+          }
+        }
+        try {
+          const result = await moduleAdminClient.getModulePermissionCatalog(profileKey)
+          return {
+            moduleKey,
+            paradigm: 'profile_permissions' as const,
+            catalog: result.catalog,
+            defaultPermissionKeys: result.defaultPermissionKeys,
+            available: true,
+          }
+        } catch (error) {
+          return {
+            moduleKey,
+            paradigm: 'profile_permissions' as const,
+            catalog: [],
+            defaultPermissionKeys: [],
+            available: false,
+            error: error instanceof Error ? error.message : '读取模块权限目录失败',
+          }
+        }
+      }),
+    )
+    response.json({ catalogs })
+  })
+
+  app.put('/api/passauth/accounts/:id/permissions/:moduleKey', async (request, response) => {
+    const requestActor = requirePlatformAdmin(request as AuthenticatedRequest)
+    const moduleKey = moduleKeyFromParam(request.params.moduleKey)
+    const payload = isPlainObject(request.body) ? request.body : {}
+    const permissionKeys = permissionKeyArrayField(payload, 'permissionKeys')
+    response.json(await serializeExistingAdminAccountMutation(requestActor.id, request.params.id, async (account, actor) => {
+      assertModulePermissionsEditable(account, moduleKey)
+      assertOptionalConfirmation(payload, account.username)
+
+      if (isCapabilityApp(moduleKey)) {
+        if (!options.capabilityAdminClient) {
+          throw new HttpError(503, '模块权限管理未配置')
+        }
+        const current = await options.capabilityAdminClient.get(moduleKey, account.id, false)
+        const desiredSet = new Set(permissionKeys)
+        const deniedKeys = current.catalog
+          .filter((item) => !item.adminOnly && !desiredSet.has(item.key))
+          .map((item) => item.key)
+        const permissions = await options.capabilityAdminClient.set(moduleKey, account.id, {
+          deniedKeys,
+          version: current.version,
+          actorAuthUserId: actor.id,
+          targetIsPlatformAdmin: false,
+        })
+        return { moduleKey, permissions }
+      }
+
+      if (!moduleAdminClient?.setModuleEffectivePermissions) {
+        throw new HttpError(503, `${moduleKey} 细分权限接口未配置`)
+      }
+      const profileKey = moduleKey as ProfilePermissionModuleKey
+      if (repository.getModuleGrant(account.id, moduleKey).enabled) {
+        await provisionModuleProfileForRead(repository, moduleAdminClient, moduleKey, account.id, actor)
+      }
+      const updated = await moduleAdminClient.setModuleEffectivePermissions(profileKey, account.id, {
+        ...moduleMutationActorInput(actor, account),
+        permissionKeys,
+      })
+      return { moduleKey, ...updated }
     }))
   })
 

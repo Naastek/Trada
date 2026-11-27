@@ -5,6 +5,7 @@ import type {
   AuditLogInput,
   PlatformAccount,
   PlatformRoleTemplate,
+  RoleTemplateModulePermissionsMap,
   RoleTemplateModuleRoleMap,
   SaveRoleTemplateInput,
 } from './repositoryModels.js'
@@ -36,6 +37,7 @@ interface RoleTemplateRow {
   description: string
   module_grants_json: string
   module_roles_json: string
+  module_permissions_json?: string
   created_at: string
   updated_at: string
 }
@@ -87,6 +89,30 @@ function normalizeModuleRoles(
   return normalized
 }
 
+function normalizeModulePermissions(
+  permissions: RoleTemplateModulePermissionsMap | undefined,
+  enabledModules: ReadonlySet<ModuleKey>,
+): RoleTemplateModulePermissionsMap {
+  if (!permissions) return {}
+  const normalized: RoleTemplateModulePermissionsMap = {}
+  for (const moduleKey of MODULE_KEYS) {
+    if (!enabledModules.has(moduleKey)) continue
+    const rawList = permissions[moduleKey]
+    if (!Array.isArray(rawList)) continue
+    const seen = new Set<string>()
+    const keys: string[] = []
+    for (const item of rawList) {
+      if (typeof item !== 'string') continue
+      const trimmed = item.trim()
+      if (!trimmed || seen.has(trimmed)) continue
+      seen.add(trimmed)
+      keys.push(trimmed)
+    }
+    normalized[moduleKey] = keys
+  }
+  return normalized
+}
+
 function toRoleTemplate(row: RoleTemplateRow): PlatformRoleTemplate {
   let moduleKeys: ModuleKey[] = []
   try {
@@ -111,12 +137,28 @@ function toRoleTemplate(row: RoleTemplateRow): PlatformRoleTemplate {
     moduleRoles = {}
   }
 
+  let modulePermissions: RoleTemplateModulePermissionsMap = {}
+  if (typeof row.module_permissions_json === 'string' && row.module_permissions_json.trim()) {
+    try {
+      const parsed = JSON.parse(row.module_permissions_json) as unknown
+      if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
+        modulePermissions = normalizeModulePermissions(
+          parsed as RoleTemplateModulePermissionsMap,
+          new Set(moduleKeys),
+        )
+      }
+    } catch {
+      modulePermissions = {}
+    }
+  }
+
   return {
     id: row.id,
     name: row.name,
     description: row.description ?? '',
     moduleKeys,
     moduleRoles,
+    modulePermissions,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   }
@@ -153,13 +195,16 @@ export function createRepositoryOrgRoles(deps: {
       const name = input.name.trim()
       const description = (input.description ?? '').trim()
       const moduleKeys = normalizeModuleKeys(input.moduleKeys)
-      const moduleRoles = normalizeModuleRoles(input.moduleRoles, new Set(moduleKeys))
+      const enabledSet = new Set(moduleKeys)
+      const moduleRoles = normalizeModuleRoles(input.moduleRoles, enabledSet)
+      const modulePermissions = normalizeModulePermissions(input.modulePermissions, enabledSet)
       const template: PlatformRoleTemplate = {
         id: createId('role-tpl'),
         name,
         description,
         moduleKeys,
         moduleRoles,
+        modulePermissions,
         createdAt: timestamp,
         updatedAt: timestamp,
       }
@@ -172,15 +217,17 @@ export function createRepositoryOrgRoles(deps: {
             description,
             module_grants_json,
             module_roles_json,
+            module_permissions_json,
             created_at,
             updated_at
-          ) values (?, ?, ?, ?, ?, ?, ?)`,
+          ) values (?, ?, ?, ?, ?, ?, ?, ?)`,
         ).run(
           template.id,
           template.name,
           template.description,
           JSON.stringify(template.moduleKeys),
           JSON.stringify(template.moduleRoles),
+          JSON.stringify(template.modulePermissions),
           template.createdAt,
           template.updatedAt,
         )
@@ -200,6 +247,7 @@ export function createRepositoryOrgRoles(deps: {
           name: template.name,
           moduleKeys: template.moduleKeys,
           moduleRoles: template.moduleRoles,
+          modulePermissions: template.modulePermissions,
         },
       })
       return template
@@ -221,7 +269,9 @@ export function createRepositoryOrgRoles(deps: {
       const name = input.name.trim()
       const description = (input.description ?? '').trim()
       const moduleKeys = normalizeModuleKeys(input.moduleKeys)
-      const moduleRoles = normalizeModuleRoles(input.moduleRoles, new Set(moduleKeys))
+      const enabledSet = new Set(moduleKeys)
+      const moduleRoles = normalizeModuleRoles(input.moduleRoles, enabledSet)
+      const modulePermissions = normalizeModulePermissions(input.modulePermissions, enabledSet)
 
       try {
         db.prepare(
@@ -230,6 +280,7 @@ export function createRepositoryOrgRoles(deps: {
                description = ?,
                module_grants_json = ?,
                module_roles_json = ?,
+               module_permissions_json = ?,
                updated_at = ?
            where id = ?`,
         ).run(
@@ -237,6 +288,7 @@ export function createRepositoryOrgRoles(deps: {
           description,
           JSON.stringify(moduleKeys),
           JSON.stringify(moduleRoles),
+          JSON.stringify(modulePermissions),
           updatedAt,
           id,
         )
@@ -253,6 +305,7 @@ export function createRepositoryOrgRoles(deps: {
         description,
         moduleKeys,
         moduleRoles,
+        modulePermissions,
         updatedAt,
       }
       insertAuditLog({
@@ -264,6 +317,7 @@ export function createRepositoryOrgRoles(deps: {
           name: updated.name,
           moduleKeys: updated.moduleKeys,
           moduleRoles: updated.moduleRoles,
+          modulePermissions: updated.modulePermissions,
         },
       })
       return updated

@@ -17,7 +17,7 @@ import { renderDocumentPdf } from '@trada/logistics-pdf-renderer'
 import type { ContractRecognitionClient } from '@trada/core-db'
 import {
   requireActor,
-  requireAdmin,
+  requirePermission,
   resolvePassAuthIdentity,
   type AuthenticatedRequest,
   type PactaAuthOptions,
@@ -648,7 +648,7 @@ export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions
   // --- Admin Settings (Pacta 设置) ---
   app.get('/api/admin/users', async (request, response, next) => {
     try {
-      requireAdmin(request as AuthenticatedRequest)
+      requirePermission(request as AuthenticatedRequest, 'pacta.admin.users', '没有 Pacta 成员权限管理权限')
       const users = await store.listUsers()
       response.json({ users })
     } catch (error) {
@@ -658,7 +658,7 @@ export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions
 
   app.put('/api/admin/users/:authUserId', async (request, response, next) => {
     try {
-      const actor = requireAdmin(request as AuthenticatedRequest)
+      const actor = requirePermission(request as AuthenticatedRequest, 'pacta.admin.users', '没有 Pacta 成员权限管理权限')
       const user = await store.upsertUserPermission(actor, String(request.params.authUserId), {
         username: typeof request.body?.username === 'string' ? request.body.username : undefined,
         displayName: typeof request.body?.displayName === 'string' ? request.body.displayName : undefined,
@@ -673,7 +673,7 @@ export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions
 
   app.get('/api/admin/stamps', async (request, response, next) => {
     try {
-      requireAdmin(request as AuthenticatedRequest)
+      requirePermission(request as AuthenticatedRequest, 'pacta.admin.stamps', '没有公司公共签章管理权限')
       const stamps = await store.listCompanyStamps()
       response.json({ stamps })
     } catch (error) {
@@ -683,7 +683,7 @@ export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions
 
   app.post('/api/admin/stamps', async (request, response, next) => {
     try {
-      const actor = requireAdmin(request as AuthenticatedRequest)
+      const actor = requirePermission(request as AuthenticatedRequest, 'pacta.admin.stamps', '没有公司公共签章管理权限')
       const stamp = await store.createCompanyStamp(actor, request.body ?? {})
       response.status(201).json({ stamp })
     } catch (error) {
@@ -693,7 +693,7 @@ export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions
 
   app.patch('/api/admin/stamps/:id', async (request, response, next) => {
     try {
-      const actor = requireAdmin(request as AuthenticatedRequest)
+      const actor = requirePermission(request as AuthenticatedRequest, 'pacta.admin.stamps', '没有公司公共签章管理权限')
       const stamp = await store.updateCompanyStamp(actor, String(request.params.id), request.body ?? {})
       response.json({ stamp })
     } catch (error) {
@@ -703,7 +703,7 @@ export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions
 
   app.delete('/api/admin/stamps/:id', async (request, response, next) => {
     try {
-      const actor = requireAdmin(request as AuthenticatedRequest)
+      const actor = requirePermission(request as AuthenticatedRequest, 'pacta.admin.stamps', '没有公司公共签章管理权限')
       await store.deleteCompanyStamp(actor, String(request.params.id))
       response.status(204).end()
     } catch (error) {
@@ -713,7 +713,7 @@ export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions
 
   app.get('/api/admin/rules', async (request, response, next) => {
     try {
-      requireAdmin(request as AuthenticatedRequest)
+      requirePermission(request as AuthenticatedRequest, 'pacta.admin.rules', '没有履约规则配置管理权限')
       const rules = await store.getRulesConfig()
       response.json({ rules })
     } catch (error) {
@@ -723,7 +723,7 @@ export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions
 
   app.put('/api/admin/rules', async (request, response, next) => {
     try {
-      const actor = requireAdmin(request as AuthenticatedRequest)
+      const actor = requirePermission(request as AuthenticatedRequest, 'pacta.admin.rules', '没有履约规则配置管理权限')
       const rules = await store.updateRulesConfig(actor, request.body ?? {})
       response.json({ rules })
     } catch (error) {
@@ -733,7 +733,7 @@ export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions
 
   app.get('/api/admin/sync-status', async (request, response, next) => {
     try {
-      requireAdmin(request as AuthenticatedRequest)
+      requirePermission(request as AuthenticatedRequest, 'pacta.admin.sync', '没有同步状态查看权限')
       const [status, auditLogs] = await Promise.all([store.getSyncStatus(), store.listAuditLogs(50)])
       response.json({ status, auditLogs })
     } catch (error) {
@@ -743,7 +743,7 @@ export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions
 
   app.post('/api/admin/sync-rematch', async (request, response, next) => {
     try {
-      const actor = requireAdmin(request as AuthenticatedRequest)
+      const actor = requirePermission(request as AuthenticatedRequest, 'pacta.admin.sync', '没有同步重匹配管理权限')
       const result = await store.rematchAllPending(actor)
       response.json(result)
     } catch (error) {

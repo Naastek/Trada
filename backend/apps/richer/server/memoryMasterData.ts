@@ -1,3 +1,4 @@
+import { isGlobalReader } from './domain.js'
 import { randomUUID } from 'node:crypto'
 import type { MemoryRicherBusinessRepository } from './businessRepository.js'
 import type {
@@ -80,7 +81,7 @@ export async function repo_deleteCustomerGroup(this: MemoryRicherBusinessReposit
 
 export async function repo_listBusinessPortfolios(this: MemoryRicherBusinessRepository, actor: RicherActor) {
     return [...this.businessPortfolios.values()].filter((portfolio) => {
-      if (actor.role !== 'sales') return true
+      if (isGlobalReader(actor)) return true
       const portfolioDeals = [...this.deals.values()].filter((deal) => deal.businessPortfolioId === portfolio.id)
       return portfolioDeals.some((deal) => this.visibleDeal(deal, actor)) || (portfolio.createdByAuthUserId === actor.authUserId && portfolioDeals.length === 0)
     }).map((portfolio) => {

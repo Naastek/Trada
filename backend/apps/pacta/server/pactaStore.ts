@@ -64,6 +64,12 @@ import type {
 } from '@trada/formdesk-domain/types'
 import type { PactaActor, PactaRole } from './auth.js'
 import { HttpError } from './httpError.js'
+import {
+  hasPactaPermission,
+  normalizePactaPermissionOverrides,
+  resolvePactaPermissionKeys,
+  type PactaPermissionKey,
+} from './permissions.js'
 
 export interface PactaUserProfileRecord {
   authUserId: string
@@ -393,7 +399,7 @@ export class PactaStore {
   }
 
   canActorAccessCustomerGroup(actor: PactaActor, customerGroupId: string | null | undefined): boolean {
-    if (actor.isPlatformAdmin || actor.role === 'admin') return true
+    if (actor.isPlatformAdmin || hasPactaPermission(actor, 'pacta.customer_scope.all')) return true
     if (!customerGroupId) return true
     return actor.customerGroupIds.includes(customerGroupId)
   }
@@ -412,11 +418,14 @@ export class PactaStore {
         role text NOT NULL DEFAULT 'dispatcher',
         phone text NOT NULL DEFAULT '',
         customer_group_ids jsonb NOT NULL DEFAULT '[]'::jsonb,
+        permission_overrides_json jsonb NOT NULL DEFAULT '{"allow":[],"deny":[]}'::jsonb,
         default_customer_group_id text,
         customer_header_defaults jsonb NOT NULL DEFAULT '{}'::jsonb,
         favorite_warehouse_ids jsonb NOT NULL DEFAULT '[]'::jsonb,
         updated_at timestamptz NOT NULL DEFAULT now()
       );
+      ALTER TABLE pacta.user_profiles
+        ADD COLUMN IF NOT EXISTS permission_overrides_json jsonb NOT NULL DEFAULT '{"allow":[],"deny":[]}'::jsonb;
 
       CREATE TABLE IF NOT EXISTS pacta.app_settings (
         key text PRIMARY KEY,
@@ -479,6 +488,7 @@ export class PactaStore {
     overrideRole?: PactaRole
     overrideCustomerGroupIds?: string[]
     overridePhone?: string
+    overridePermissionKeys?: PactaPermissionKey[]
   }): Promise<PactaActor> {
     const existing = (
       await this.pool.query<
@@ -486,9 +496,10 @@ export class PactaStore {
           role: string
           phone: string
           customer_group_ids: unknown
+          permission_overrides_json?: unknown
         }
       >(
-        `SELECT role, phone, customer_group_ids FROM pacta.user_profiles WHERE auth_user_id = $1`,
+        `SELECT role, phone, customer_group_ids, permission_overrides_json FROM pacta.user_profiles WHERE auth_user_id = $1`,
         [identity.authUserId],
       )
     ).rows[0]
@@ -519,6 +530,9 @@ export class PactaStore {
         role: initialRole,
         customerGroupIds: initialGroups,
         phone: identity.overridePhone ?? '',
+        permissionKeys: identity.isPlatformAdmin
+          ? resolvePactaPermissionKeys('admin', { allow: [], deny: [] }, { locked: true })
+          : identity.overridePermissionKeys ?? resolvePactaPermissionKeys(initialRole),
       }
     }
 
@@ -528,6 +542,10 @@ export class PactaStore {
     const groups = Array.isArray(existing.customer_group_ids)
       ? existing.customer_group_ids.filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
       : []
+    const overrides = normalizePactaPermissionOverrides(existing.permission_overrides_json)
+    const permissionKeys = identity.isPlatformAdmin
+      ? resolvePactaPermissionKeys('admin', { allow: [], deny: [] }, { locked: true })
+      : identity.overridePermissionKeys ?? resolvePactaPermissionKeys(effectiveRole, overrides)
 
     return {
       authUserId: identity.authUserId,
@@ -537,11 +555,12 @@ export class PactaStore {
       role: effectiveRole,
       customerGroupIds: identity.overrideCustomerGroupIds ?? groups,
       phone: identity.overridePhone ?? existing.phone ?? '',
+      permissionKeys,
     }
   }
 
   private canAccessCustomerGroup(actor: PactaActor, customerGroupId: string | null | undefined): boolean {
-    if (actor.isPlatformAdmin || actor.role === 'admin') return true
+    if (actor.isPlatformAdmin || hasPactaPermission(actor, 'pacta.customer_scope.all')) return true
     if (actor.customerGroupIds.length === 0) return true
     if (!customerGroupId) return true
     return actor.customerGroupIds.includes(customerGroupId)
@@ -2293,7 +2312,7 @@ export class PactaStore {
       asset.kind === 'signature' &&
       asset.ownerAuthUserId &&
       asset.ownerAuthUserId !== actor.authUserId &&
-      actor.role !== 'admin' &&
+      !hasPactaPermission(actor, 'pacta.admin.stamps') &&
       !actor.isPlatformAdmin
     ) {
       throw new HttpError(403, '无权访问他人电子签名')
@@ -2493,7 +2512,7 @@ export class PactaStore {
   async deletePersonalSignature(actor: PactaActor, assetId: string): Promise<void> {
     const asset = await getFolioSigningAssetById(this.pool, assetId)
     if (!asset || asset.kind !== 'signature') throw new HttpError(404, '个人签名不存在')
-    if (asset.ownerAuthUserId !== actor.authUserId && actor.role !== 'admin' && !actor.isPlatformAdmin) {
+    if (asset.ownerAuthUserId !== actor.authUserId && !hasPactaPermission(actor, 'pacta.admin.stamps') && !actor.isPlatformAdmin) {
       throw new HttpError(403, '无权删除他人电子签名')
     }
     await deleteFolioSigningAsset(this.pool, assetId)

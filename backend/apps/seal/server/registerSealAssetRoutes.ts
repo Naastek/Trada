@@ -5,7 +5,7 @@ import type { SealCoreSigningAssetStore } from './coreSigningAssets.js'
 import { HttpError } from './httpError.js'
 import { publicAsset } from './publicResponse.js'
 import { type Repository } from './repository.js'
-import { actorWithAdminRole, actorWithPermission, assetImageEtag, fileFromRequest, isPlainObject, requestHasMatchingEtag, stringParam, upload } from './sealFields.js'
+import { actorWithPermission, assetImageEtag, fileFromRequest, isPlainObject, requestHasMatchingEtag, stringParam, upload } from './sealFields.js'
 
 export function registerSealAssetRoutes(app: express.Express, ctx: {
   repository: Repository
@@ -47,7 +47,7 @@ export function registerSealAssetRoutes(app: express.Express, ctx: {
 
   app.post('/api/asset-folders', async (request, response, next) => {
     try {
-      const actor = actorWithAdminRole(request, repository)
+      const actor = actorWithPermission(request, repository, 'asset.folder.manage')
       const body = request.body as { name?: unknown }
       const name = typeof body.name === 'string' ? body.name : ''
       const folder = coreSigningAssets
@@ -61,7 +61,7 @@ export function registerSealAssetRoutes(app: express.Express, ctx: {
 
   app.patch('/api/asset-folders/:id', async (request, response, next) => {
     try {
-      const actor = actorWithAdminRole(request, repository)
+      const actor = actorWithPermission(request, repository, 'asset.folder.manage')
       const body = request.body as { name?: unknown }
       const name = typeof body.name === 'string' ? body.name : ''
       const folder = coreSigningAssets
@@ -76,7 +76,7 @@ export function registerSealAssetRoutes(app: express.Express, ctx: {
   app.post('/api/assets', upload.single('file'), async (request, response, next) => {
     try {
       const kind = request.body.kind === 'signature' ? 'signature' : 'stamp'
-      const actor = kind === 'stamp' ? actorWithAdminRole(request, repository) : requireActor(request as AuthenticatedRequest)
+      const actor = kind === 'stamp' ? actorWithPermission(request, repository, 'asset.stamp.manage') : requireActor(request as AuthenticatedRequest)
       const name = typeof request.body.name === 'string' ? request.body.name : ''
       const folderId = typeof request.body.folderId === 'string' ? request.body.folderId : ''
       const defaultRotation = request.body.defaultRotation === undefined || request.body.defaultRotation === ''
@@ -95,7 +95,7 @@ export function registerSealAssetRoutes(app: express.Express, ctx: {
     try {
       const id = stringParam(request, 'id')
       const existing = await findAssetById(id)
-      const actor = existing?.kind === 'stamp' ? actorWithAdminRole(request, repository) : requireActor(request as AuthenticatedRequest)
+      const actor = existing?.kind === 'stamp' ? actorWithPermission(request, repository, 'asset.stamp.manage') : requireActor(request as AuthenticatedRequest)
       const asset = coreSigningAssets
         ? await coreSigningAssets.replaceAssetImage(id, fileFromRequest(request), actor)
         : await repository.replaceAssetImage(id, fileFromRequest(request), actor)
@@ -143,7 +143,7 @@ export function registerSealAssetRoutes(app: express.Express, ctx: {
     try {
       const id = stringParam(request, 'id')
       const existing = await findAssetById(id)
-      const actor = existing?.kind === 'stamp' ? actorWithAdminRole(request, repository) : requireActor(request as AuthenticatedRequest)
+      const actor = existing?.kind === 'stamp' ? actorWithPermission(request, repository, 'asset.stamp.manage') : requireActor(request as AuthenticatedRequest)
       const body = isPlainObject(request.body) ? request.body : {}
       if (body.crop !== undefined && !isPlainObject(body.crop)) {
         throw new HttpError(400, '裁剪范围无效')
@@ -169,7 +169,7 @@ export function registerSealAssetRoutes(app: express.Express, ctx: {
     try {
       const id = stringParam(request, 'id')
       const existing = await findAssetById(id)
-      const actor = existing?.kind === 'stamp' ? actorWithAdminRole(request, repository) : requireActor(request as AuthenticatedRequest)
+      const actor = existing?.kind === 'stamp' ? actorWithPermission(request, repository, 'asset.stamp.manage') : requireActor(request as AuthenticatedRequest)
       const asset = coreSigningAssets
         ? await coreSigningAssets.restoreAssetCrop(id, actor)
         : await repository.restoreAssetCrop(id, actor)
@@ -188,7 +188,7 @@ export function registerSealAssetRoutes(app: express.Express, ctx: {
     try {
       const id = stringParam(request, 'id')
       const existing = await findAssetById(id)
-      const actor = existing?.kind === 'stamp' ? actorWithAdminRole(request, repository) : requireActor(request as AuthenticatedRequest)
+      const actor = existing?.kind === 'stamp' ? actorWithPermission(request, repository, 'asset.stamp.manage') : requireActor(request as AuthenticatedRequest)
       const body = request.body as { enabled?: unknown; folderId?: unknown; name?: unknown }
       const input = {
         enabled: typeof body.enabled === 'boolean' ? body.enabled : undefined,
@@ -208,7 +208,7 @@ export function registerSealAssetRoutes(app: express.Express, ctx: {
     try {
       const id = stringParam(request, 'id')
       const existing = await findAssetById(id)
-      const actor = existing?.kind === 'stamp' ? actorWithAdminRole(request, repository) : requireActor(request as AuthenticatedRequest)
+      const actor = existing?.kind === 'stamp' ? actorWithPermission(request, repository, 'asset.stamp.manage') : requireActor(request as AuthenticatedRequest)
       const deleted = coreSigningAssets
         ? await coreSigningAssets.deleteAsset(id, actor)
         : repository.deleteAsset(id, actor)

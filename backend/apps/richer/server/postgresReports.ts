@@ -1,3 +1,5 @@
+import { hasRicherPermission } from './permissions.js'
+import { isGlobalReader } from './domain.js'
 import { randomUUID } from 'node:crypto'
 import { type QueryResultRow } from 'pg'
 import type { AuditEvent,Category,ContributionFilters,ContributionReport,CreateVerifiedProfitDeclarationInput,Currency,RicherActor,RicherDocument,TradeDeal,VerifiedProfitDeclaration,VerifiedProfitReview } from './domain.js'
@@ -13,7 +15,7 @@ export async function repo_loadVerifiedProfitDeclarations(this: PostgresRicherBu
     if (filters.dealId) { params.push(filters.dealId); where += ` and vpd.deal_id=$${params.length}` }
     if (filters.month) { params.push(`${filters.month}-01`); where += ` and vpd.month=$${params.length}::date` }
     if (filters.currency) { params.push(filters.currency); where += ` and vpd.currency=$${params.length}` }
-    if (actor.role === 'sales') { params.push(visibleOwnerAuthUserIds(actor)); where += ` and td.owner_auth_user_id=any($${params.length}::text[])` }
+    if (!isGlobalReader(actor)) { params.push(visibleOwnerAuthUserIds(actor)); where += ` and td.owner_auth_user_id=any($${params.length}::text[])` }
     const rows = (await queryable.query<QueryResultRow & {
       id: string; deal_id: string; month: string; currency: Currency; revision: number; components: VerifiedProfitDeclaration['components']; reason: string; evidence_document_ids: unknown; created_by_auth_user_id: string; idempotency_key: string; input_hash: string; created_at: Date
     }>(`select vpd.* from verified_profit_declarations vpd join trade_deals td on td.id=vpd.deal_id ${where} order by vpd.month desc,vpd.revision desc`, params)).rows
@@ -65,7 +67,7 @@ export async function repo_contributionSourceData(this: PostgresRicherBusinessRe
   }
 
 export async function repo_createVerifiedProfitDeclaration(this: PostgresRicherBusinessRepository, dealId: string, input: CreateVerifiedProfitDeclarationInput, actor: RicherActor) {
-    if (actor.role !== 'admin' && actor.role !== 'finance') throw new HttpError(403, '只有 Richer 管理员或财务可以核实业务利润')
+    if (!hasRicherPermission(actor, 'settlements.manage')) throw new HttpError(403, '只有 Richer 管理员或财务可以核实业务利润')
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(input.month)) throw new HttpError(400, 'month 必须是 YYYY-MM')
     if (!['CNY', 'USD', 'HKD', 'EUR'].includes(input.currency)) throw new HttpError(400, '币种无效')
     const reason = required(input.reason, '核实说明', 500)
@@ -76,7 +78,7 @@ export async function repo_createVerifiedProfitDeclaration(this: PostgresRicherB
     const fingerprint = requestFingerprint({ dealId, ...input, evidenceDocumentIds })
     return withTransaction(this.pool, async client => {
       const scoped = new PostgresRicherBusinessRepository(client)
-      const visibleParams = actor.role === 'sales' ? [dealId, visibleOwnerAuthUserIds(actor)] : [dealId]
+      const visibleParams = !isGlobalReader(actor) ? [dealId, visibleOwnerAuthUserIds(actor)] : [dealId]
       const lockedDeal = (await client.query<{ id: string; status: TradeDeal['status'] }>(`select td.id,td.status from trade_deals td where td.id=$1${visibleSql(actor)} for update`, visibleParams)).rows[0]
       if (!lockedDeal) throw new HttpError(404, '业务不存在')
       if (lockedDeal.status !== 'active') throw new HttpError(409, '只有进行中的业务可以新增已核实利润声明')
@@ -127,7 +129,7 @@ export async function repo_verifiedProfitReview(this: PostgresRicherBusinessRepo
 
 export async function repo_contributionReport(this: PostgresRicherBusinessRepository, actor: RicherActor, filters: ContributionFilters): Promise<ContributionReport> {
     try {
-      return buildContributionReport(await this.contributionSourceData(actor), filters, actor.role === 'sales' ? 'owner' : 'global')
+      return buildContributionReport(await this.contributionSourceData(actor), filters, !isGlobalReader(actor) ? 'owner' : 'global')
     } catch (error) {
       if (error instanceof HttpError) throw error
       throw new HttpError(400, error instanceof Error ? error.message : '经营贡献查询条件无效')
@@ -139,7 +141,7 @@ export async function repo_contributionReport(this: PostgresRicherBusinessReposi
 export async function repo_rebuildReporting(this: PostgresRicherBusinessRepository, actor: RicherActor) {
     const summary = await this.reportingSummary(actor)
     await withTransaction(this.pool, async client => {
-      const owner = actor.role === 'sales' ? actor.authUserId : '__global__'
+      const owner = !isGlobalReader(actor) ? actor.authUserId : '__global__'
       await client.query("insert into reporting_projections(id,owner_auth_user_id,projection_type,payload) values($1,$2,'summary',$3::jsonb) on conflict(owner_auth_user_id,projection_type) do update set payload=excluded.payload,rebuilt_at=now()", [randomUUID(), owner, JSON.stringify(summary)])
       await audit(client, actor, 'reporting.rebuilt', 'reporting_projection', owner)
     })

@@ -3,12 +3,15 @@ import { MODULE_KEYS, parseModuleKey, type ModuleKey } from '@trada/shared/modul
 import { isPlainObject, stringField } from './accountFieldParsers.js'
 import { accountDisplayName } from './accountPresentation.js'
 import type { AppContext } from './appContext.js'
+import { isCapabilityApp } from './capabilityAdminClient.js'
 import type { AuthenticatedRequest } from './createAppTypes.js'
 import {
   toPublicAccount,
   type PlatformRoleTemplate,
+  type RoleTemplateModulePermissionsMap,
   type RoleTemplateModuleRoleMap,
 } from './db/repository.js'
+import type { ProfilePermissionModuleKey } from './moduleAdminClient.js'
 import {
   ensureModuleProfile,
   finalizeCommittedModuleProfiles,
@@ -35,7 +38,9 @@ export interface RoleTemplateSyncResult {
   applied: boolean
   skippedForPlatformAdmin: boolean
   enabledModules: ModuleKey[]
+  revokedModules: ModuleKey[]
   syncedRoles: Array<{ moduleKey: ModuleKey; role: string }>
+  syncedPermissions: Array<{ moduleKey: ModuleKey; permissionKeys: string[] }>
   warnings: Array<{ moduleKey: ModuleKey; message: string }>
 }
 
@@ -44,6 +49,7 @@ function parseRoleTemplatePayload(body: unknown): {
   description: string
   moduleKeys: ModuleKey[]
   moduleRoles: RoleTemplateModuleRoleMap
+  modulePermissions: RoleTemplateModulePermissionsMap
 } {
   const payload = isPlainObject(body) ? body : {}
   const name = stringField(payload, 'name').trim()
@@ -125,11 +131,38 @@ function parseRoleTemplatePayload(body: unknown): {
     moduleRoles.pacta = rolesObj.pacta as RoleTemplateModuleRoleMap['pacta']
   }
 
+  const rawPermissions = payload.modulePermissions
+  if (rawPermissions !== undefined && !isPlainObject(rawPermissions)) {
+    throw new HttpError(400, 'modulePermissions 必须是对象')
+  }
+  const permissionsObj = isPlainObject(rawPermissions) ? rawPermissions : {}
+  const modulePermissions: RoleTemplateModulePermissionsMap = {}
+  for (const [rawKey, rawValue] of Object.entries(permissionsObj)) {
+    const parsedKey = parseModuleKey(rawKey)
+    if (!parsedKey) {
+      throw new HttpError(400, `modulePermissions 包含不支持的软件键：${rawKey}`)
+    }
+    if (!seen.has(parsedKey)) continue
+    if (!Array.isArray(rawValue) || rawValue.some((item) => typeof item !== 'string')) {
+      throw new HttpError(400, `${parsedKey} 的细分权限必须是字符串数组`)
+    }
+    const deduped: string[] = []
+    const seenPerm = new Set<string>()
+    for (const item of rawValue) {
+      const trimmed = item.trim()
+      if (!trimmed || seenPerm.has(trimmed)) continue
+      seenPerm.add(trimmed)
+      deduped.push(trimmed)
+    }
+    modulePermissions[parsedKey] = deduped
+  }
+
   return {
     name,
     description,
     moduleKeys: orderedModuleKeys,
     moduleRoles,
+    modulePermissions,
   }
 }
 
@@ -311,6 +344,10 @@ export function registerOrgRoleRoutes(app: express.Express, ctx: AppContext) {
       throw new HttpError(400, 'applyPermissions 必须是布尔值')
     }
     const applyPermissions = payload.applyPermissions !== false
+    if (payload.revokeUnlistedModules !== undefined && typeof payload.revokeUnlistedModules !== 'boolean') {
+      throw new HttpError(400, 'revokeUnlistedModules 必须是布尔值')
+    }
+    const revokeUnlistedModules = payload.revokeUnlistedModules === true
 
     const result = await serializeExistingAdminAccountMutation(
       requestActor.id,
@@ -341,12 +378,51 @@ export function registerOrgRoleRoutes(app: express.Express, ctx: AppContext) {
           applied: Boolean(template && applyPermissions),
           skippedForPlatformAdmin: Boolean(template && applyPermissions && updatedAccount.isPlatformAdmin),
           enabledModules: [],
+          revokedModules: [],
           syncedRoles: [],
+          syncedPermissions: [],
           warnings: [],
         }
 
         if (template && applyPermissions && !updatedAccount.isPlatformAdmin) {
           const actorInput = moduleMutationActorInput(actor, updatedAccount)
+          const templateModuleSet = new Set<ModuleKey>(template.moduleKeys)
+
+          if (revokeUnlistedModules) {
+            for (const moduleKey of MODULE_KEYS) {
+              if (templateModuleSet.has(moduleKey)) continue
+              try {
+                const profileSyncTarget = repository.getProfileSyncTarget(updatedAccount.id)
+                if (!profileSyncTarget) throw new HttpError(404, '共享账号不存在')
+                const currentGrant = repository.getModuleGrant(updatedAccount.id, moduleKey)
+                if (currentGrant.enabled) {
+                  repository.setModuleGrantWithAudit(
+                    updatedAccount.id,
+                    moduleKey,
+                    false,
+                    undefined,
+                    { profile: profileSyncTarget.snapshot, previousGrant: currentGrant },
+                    {
+                      actorAccountId: actor.id,
+                      targetAccountId: updatedAccount.id,
+                      action: 'revoke_role_template_module_grant',
+                      moduleKey,
+                      detail: {
+                        username: updatedAccount.username,
+                        roleTemplateId: template.id,
+                        roleTemplateName: template.name,
+                        enabled: false,
+                      },
+                    },
+                  )
+                  syncResult.revokedModules.push(moduleKey)
+                }
+              } catch (error) {
+                const message = error instanceof HttpError ? error.message : moduleErrorMessage(error)
+                syncResult.warnings.push({ moduleKey, message })
+              }
+            }
+          }
 
           for (const moduleKey of template.moduleKeys) {
             try {
@@ -386,7 +462,46 @@ export function registerOrgRoleRoutes(app: express.Express, ctx: AppContext) {
                 syncResult.enabledModules.push(moduleKey)
               }
 
-              if (moduleKey === 'formdesk' && template.moduleRoles.formdesk) {
+              const templatePermissions = template.modulePermissions?.[moduleKey]
+              if (templatePermissions !== undefined) {
+                if (isCapabilityApp(moduleKey)) {
+                  if (!options.capabilityAdminClient) {
+                    throw new HttpError(503, `${moduleKey} 权限接口未配置`)
+                  }
+                  const current = await options.capabilityAdminClient.get(moduleKey, updatedAccount.id, false)
+                  const desiredSet = new Set(templatePermissions)
+                  const deniedKeys = current.catalog
+                    .filter((item) => !item.adminOnly && !desiredSet.has(item.key))
+                    .map((item) => item.key)
+                  const updated = await options.capabilityAdminClient.set(moduleKey, updatedAccount.id, {
+                    deniedKeys,
+                    version: current.version,
+                    actorAuthUserId: actor.id,
+                    targetIsPlatformAdmin: false,
+                  })
+                  syncResult.syncedPermissions.push({
+                    moduleKey,
+                    permissionKeys: updated.effectivePermissionKeys,
+                  })
+                } else {
+                  if (!moduleAdminClient?.setModuleEffectivePermissions) {
+                    throw new HttpError(503, `${moduleKey} 细分权限接口未配置`)
+                  }
+                  await ensureModuleProfile(moduleKey, moduleAdminClient, profileSyncTarget.account, actor)
+                  const updated = await moduleAdminClient.setModuleEffectivePermissions(
+                    moduleKey as ProfilePermissionModuleKey,
+                    updatedAccount.id,
+                    {
+                      ...actorInput,
+                      permissionKeys: templatePermissions,
+                    },
+                  )
+                  syncResult.syncedPermissions.push({
+                    moduleKey,
+                    permissionKeys: updated.pagePermissions?.effectivePermissionKeys ?? templatePermissions,
+                  })
+                }
+              } else if (moduleKey === 'formdesk' && template.moduleRoles.formdesk) {
                 if (!moduleAdminClient?.setFormDeskRole) {
                   throw new HttpError(503, 'FormDesk 角色权限接口未配置')
                 }

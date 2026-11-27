@@ -420,16 +420,18 @@ describe('Seal API', () => {
       expect(createdConnection.body.connection).not.toHaveProperty('appSecret')
 
       repository.provisionPlatformUserProfile('auth-user-2', { username: 'other', displayName: 'Other' })
-      repository.setPermissionOverrides('auth-user-2', {
-        actor: { authUserId: 'auth-user-1', username: 'operator', displayName: 'Operator' },
-        overrides: [{ key: 'page.feishu.manage', effect: 'allow' }],
-      })
       const operatorApp = await createTestApp(repository, {
         authOverride: { authUserId: 'auth-user-2', username: 'other', displayName: 'Other' },
         feishuImporter: importer,
       })
       await request(operatorApp).get('/api/feishu/admin/configuration').expect(403)
       await request(operatorApp).put('/api/feishu/admin/connection-draft').send({ id: 'forbidden' }).expect(403)
+
+      repository.setPermissionOverrides('auth-user-2', {
+        actor: { authUserId: 'auth-user-1', username: 'operator', displayName: 'Operator' },
+        overrides: [{ key: 'page.feishu.manage', effect: 'allow' }],
+      })
+      await request(operatorApp).get('/api/feishu/admin/configuration').expect(200)
     } finally {
       store.close()
     }

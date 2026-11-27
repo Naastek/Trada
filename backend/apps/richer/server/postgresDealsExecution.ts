@@ -1,3 +1,5 @@
+import { hasRicherPermission } from './permissions.js'
+import { isGlobalReader } from './domain.js'
 import { randomUUID } from 'node:crypto'
 import { resolveLocalSourceId } from '@trada/core-db'
 import type { CreateLegalContractInput,CreateTradeDealInput,UpdateTradeDealInput } from './businessRepository.js'
@@ -176,7 +178,7 @@ export async function repo_contractProductIds(this: PostgresRicherBusinessReposi
 
 export async function repo_createDeal(this: PostgresRicherBusinessRepository, input: CreateTradeDealInput, actor: RicherActor) {
     return withTransaction(this.pool, async client => {
-      const owner = actor.role === 'sales' ? actor.authUserId : required(input.ownerAuthUserId ?? actor.authUserId, '负责人')
+      const owner = !hasRicherPermission(actor, 'deals.assign_owner') ? actor.authUserId : required(input.ownerAuthUserId ?? actor.authUserId, '负责人')
       let portfolioId: string | null = null
       let customerGroup: { id: string; name: string }
       let portfolioName: string | null = null
@@ -231,8 +233,8 @@ export async function repo_createDeal(this: PostgresRicherBusinessRepository, in
         throw error
       }
       if (contractIds?.length) {
-        const ownerWhere = actor.role === 'sales' ? ' and coalesce(td.owner_auth_user_id, lc.owner_auth_user_id)=any($2::text[])' : ''
-        const contractParams = actor.role === 'sales' ? [contractIds, visibleOwnerAuthUserIds(actor)] : [contractIds]
+        const ownerWhere = !isGlobalReader(actor) ? ' and coalesce(td.owner_auth_user_id, lc.owner_auth_user_id)=any($2::text[])' : ''
+        const contractParams = !isGlobalReader(actor) ? [contractIds, visibleOwnerAuthUserIds(actor)] : [contractIds]
         const foundContracts = (await client.query<{ id: string; deal_id: string | null; status: LegalContract['status'] }>(
           `select lc.id,lc.deal_id,lc.status from legal_contracts lc left join trade_deals td on td.id=lc.deal_id where lc.id=any($1::text[])${ownerWhere} for update of lc`,
           contractParams,
@@ -261,7 +263,7 @@ export async function repo_createDeal(this: PostgresRicherBusinessRepository, in
 
 export async function repo_updateDeal(this: PostgresRicherBusinessRepository, id: string, input: UpdateTradeDealInput, actor: RicherActor) {
     return withTransaction(this.pool, async client => {
-      const params = actor.role === 'sales' ? [id, visibleOwnerAuthUserIds(actor)] : [id]
+      const params = !isGlobalReader(actor) ? [id, visibleOwnerAuthUserIds(actor)] : [id]
       const deal = (await client.query<DealRow>(`select td.*,c.name category,p.name product_name,cg.name customer_group_name,bp.name business_portfolio_name,customer.name customer_name from trade_deals td left join categories c on c.id=td.category_id left join products p on p.id=td.product_id left join customer_groups cg on cg.id=td.customer_group_id left join business_portfolios bp on bp.id=td.business_portfolio_id left join parties customer on customer.id=td.customer_party_id where td.id=$1${visibleSql(actor)} for update of td`, params)).rows[0]
       if (!deal) throw new HttpError(404, '业务不存在')
       if (deal.status !== 'active') throw new HttpError(409, '只有进行中的业务可以编辑')
@@ -277,7 +279,7 @@ export async function repo_updateDeal(this: PostgresRicherBusinessRepository, id
         if (moving && portfolio.status !== 'active') throw new HttpError(409, '归档业务组不能接收业务')
         if (customerGroupId && portfolio.customer_group_id !== customerGroupId) throw new HttpError(409, '业务只能移动到同一客户集团的业务组')
         if (!customerGroupId) {
-          if (actor.role !== 'admin' && actor.role !== 'finance') throw new HttpError(403, '只有管理员或财务可以为历史业务补绑客户集团')
+          if (!hasRicherPermission(actor, 'deals.assign_owner')) throw new HttpError(403, '只有管理员或财务可以为历史业务补绑客户集团')
           if (!(await client.query("select 1 from customer_groups where id=$1 and status='active' for update", [portfolio.customer_group_id])).rowCount) throw new HttpError(400, '请选择启用的客户集团')
           const conflict = await client.query(
             `select td.customer_party_id from trade_deals td left join parties p on p.id=td.customer_party_id where td.id=$1 and td.customer_party_id is not null and p.customer_group_id is distinct from $2
@@ -297,7 +299,7 @@ export async function repo_updateDeal(this: PostgresRicherBusinessRepository, id
       }
       if (input.customerGroupId !== undefined && input.customerGroupId !== customerGroupId) {
         if (!customerGroupId) {
-          if (actor.role !== 'admin' && actor.role !== 'finance') throw new HttpError(403, '只有管理员或财务可以为历史业务补绑客户集团')
+          if (!hasRicherPermission(actor, 'deals.assign_owner')) throw new HttpError(403, '只有管理员或财务可以为历史业务补绑客户集团')
           if (!(await client.query("select 1 from customer_groups where id=$1 and status='active' for update", [input.customerGroupId])).rowCount) throw new HttpError(400, '请选择启用的客户集团')
           customerGroupId = input.customerGroupId
         } else {
@@ -310,7 +312,7 @@ export async function repo_updateDeal(this: PostgresRicherBusinessRepository, id
         if (!legacyCustomer || legacyCustomer.customer_group_id !== customerGroupId) throw new HttpError(400, '客户往来单位必须属于业务项目的客户集团')
         await this.assertFolioSourceAvailable(client, 'parties', input.customerPartyId)
       }
-      if (input.ownerAuthUserId !== undefined && actor.role === 'sales') throw new HttpError(403, '业务员不能更换业务负责人')
+      if (input.ownerAuthUserId !== undefined && !hasRicherPermission(actor, 'deals.assign_owner')) throw new HttpError(403, '业务员不能更换业务负责人')
       let productId = deal.product_id
       let categoryId = deal.category_id
       if (input.productId !== undefined && input.productId !== deal.product_id) {
@@ -343,8 +345,8 @@ export async function repo_updateDeal(this: PostgresRicherBusinessRepository, id
           await client.query('update other_cost_items set deal_id=null,updated_at=now() where contract_id=any($1::text[])', [removedIds])
         }
         if (addedIds.length) {
-          const ownerWhere = actor.role === 'sales' ? ' and coalesce(td.owner_auth_user_id, lc.owner_auth_user_id)=any($2::text[])' : ''
-          const contractParams = actor.role === 'sales' ? [addedIds, visibleOwnerAuthUserIds(actor)] : [addedIds]
+          const ownerWhere = !isGlobalReader(actor) ? ' and coalesce(td.owner_auth_user_id, lc.owner_auth_user_id)=any($2::text[])' : ''
+          const contractParams = !isGlobalReader(actor) ? [addedIds, visibleOwnerAuthUserIds(actor)] : [addedIds]
           const foundAdded = (await client.query<{ id: string; deal_id: string | null }>(
             `select lc.id,lc.deal_id from legal_contracts lc left join trade_deals td on td.id=lc.deal_id where lc.id=any($1::text[])${ownerWhere} for update of lc`,
             contractParams,
@@ -375,7 +377,7 @@ export async function repo_updateDeal(this: PostgresRicherBusinessRepository, id
 
 export async function repo_deleteDeal(this: PostgresRicherBusinessRepository, id: string, actor: RicherActor) {
     await withTransaction(this.pool, async client => {
-      const params = actor.role === 'sales' ? [id, visibleOwnerAuthUserIds(actor)] : [id]
+      const params = !isGlobalReader(actor) ? [id, visibleOwnerAuthUserIds(actor)] : [id]
       const deal = (await client.query<{ status: TradeDeal['status'] }>(`select status from trade_deals td where id=$1${visibleSql(actor)} for update`, params)).rows[0]
       if (!deal) throw new HttpError(404, '业务不存在')
       if (deal.status !== 'active') throw new HttpError(409, '只有进行中的空业务可以删除')
@@ -398,7 +400,7 @@ export async function repo_deleteDeal(this: PostgresRicherBusinessRepository, id
 
 export async function repo_archiveDeal(this: PostgresRicherBusinessRepository, id: string, actor: RicherActor) {
     return withTransaction(this.pool, async client => {
-      const params = actor.role === 'sales' ? [id, visibleOwnerAuthUserIds(actor)] : [id]
+      const params = !isGlobalReader(actor) ? [id, visibleOwnerAuthUserIds(actor)] : [id]
       const deal = (await client.query<{ status: TradeDeal['status'] }>(`select status from trade_deals td where id=$1${visibleSql(actor)} for update`, params)).rows[0]
       if (!deal) throw new HttpError(404, '业务不存在')
       if (deal.status !== 'active') throw new HttpError(409, '只有进行中的业务可以归档')

@@ -14,6 +14,8 @@ import type {
   ModuleConnectionStatus,
   SanitizedModuleBaseUrl,
   ModuleConnectionDiagnostic,
+  ModulePermissionCatalogResponse,
+  ProfilePermissionModuleKey,
   ModuleAdminClient,
 } from './moduleAdminTypes.js'
 
@@ -50,6 +52,9 @@ export type {
   FormDeskPhoneUpdateInput,
   FormDeskRoleUpdateInput,
   PagePermissionOverrideUpdateInput,
+  EffectivePermissionsUpdateInput,
+  ProfilePermissionModuleKey,
+  ModulePermissionCatalogResponse,
   StokaCustomerScopeUpdateInput,
   StokaDefaultManagedCustomersUpdateInput,
   ModuleProfileProvisionInput,
@@ -881,6 +886,60 @@ export function createHttpModuleAdminClient({
           body: JSON.stringify(input),
         },
       ))
+    },
+
+    async setPactaPagePermissions(authUserId, input) {
+      const response = await requestJson<unknown>(
+        requirePactaBaseUrl(),
+        normalizedInternalToken,
+        `/users/${encodeURIComponent(authUserId)}/permission-overrides`,
+        {
+          method: 'PUT',
+          body: JSON.stringify(permissionOverridePayload(input)),
+        },
+      )
+      return {
+        pagePermissions: normalizePactaPermissions(response).pagePermissions as ModulePagePermissionState<PactaRole>,
+      }
+    },
+
+    async setModuleEffectivePermissions(moduleKey, authUserId, input) {
+      const baseUrlForModule = (key: ProfilePermissionModuleKey) => {
+        if (key === 'formdesk') return requireFormDeskBaseUrl()
+        if (key === 'stoka') return requireStokaBaseUrl()
+        if (key === 'seal') return requireSealBaseUrl()
+        if (key === 'richer') return requireRicherBaseUrl()
+        return requirePactaBaseUrl()
+      }
+      const response = await requestJson<unknown>(
+        baseUrlForModule(moduleKey),
+        normalizedInternalToken,
+        `/users/${encodeURIComponent(authUserId)}/permissions`,
+        {
+          method: 'PUT',
+          body: JSON.stringify(input),
+        },
+      )
+      if (moduleKey === 'formdesk') return { pagePermissions: normalizeFormDeskPermissions(response).pagePermissions }
+      if (moduleKey === 'stoka') return { pagePermissions: normalizeStokaPermissions(response).pagePermissions }
+      if (moduleKey === 'seal') return { pagePermissions: normalizeSealPermissions(response).pagePermissions }
+      if (moduleKey === 'richer') return { pagePermissions: normalizeRicherPermissions(response).pagePermissions }
+      return { pagePermissions: normalizePactaPermissions(response).pagePermissions }
+    },
+
+    async getModulePermissionCatalog(moduleKey) {
+      const baseUrlForModule = (key: ProfilePermissionModuleKey) => {
+        if (key === 'formdesk') return requireFormDeskBaseUrl()
+        if (key === 'stoka') return requireStokaBaseUrl()
+        if (key === 'seal') return requireSealBaseUrl()
+        if (key === 'richer') return requireRicherBaseUrl()
+        return requirePactaBaseUrl()
+      }
+      return requestJson<ModulePermissionCatalogResponse>(
+        baseUrlForModule(moduleKey),
+        normalizedInternalToken,
+        '/permission-catalog',
+      )
     },
 
     async listPactaUsers() {

@@ -4,7 +4,14 @@ import { attachActor,requireActor,type AuthenticatedRequest } from './auth.js'
 import type { CreateAppOptions } from './createApp.js'
 import { sendFeishuPopupResult,serveFeishuPopupScript } from './feishuPopupResponse.js'
 import { FEISHU_SHARED_USER_ID_REQUIRED,HttpError } from './httpError.js'
-import { normalizePermissionOverrides,roleFromPayload } from './permissions.js'
+import {
+  computeSealOverridesForEffectiveKeys,
+  defaultPermissionsForRole,
+  normalizePermissionOverrides,
+  permissionKeyFromPayload,
+  roleFromPayload,
+  SEAL_PERMISSION_CATALOG,
+} from './permissions.js'
 import { type Repository } from './repository.js'
 import { isPlainObject,permissionAuditActor,profileStatusFromPayload,requireInternalToken,SEAL_BUSINESS_PERMISSIONS_NOTE,stringParam,targetIsPlatformAdmin } from './sealFields.js'
 
@@ -32,6 +39,15 @@ export function registerSealInternalRoutes(app: express.Express, ctx: {
     requireInternalToken(request, internalToken)
     repository.checkHealth()
     response.json({ ok: true })
+  })
+
+  app.get(`${TRADA_INTERNAL_PLATFORM_PATH}/permission-catalog`, (request, response) => {
+    requireInternalToken(request, internalToken)
+    response.json({
+      moduleKey: 'seal',
+      catalog: SEAL_PERMISSION_CATALOG,
+      defaultPermissionKeys: defaultPermissionsForRole('operator'),
+    })
   })
 
   app.get(`${TRADA_INTERNAL_PLATFORM_PATH}/users/:authUserId/profile`, (request, response) => {
@@ -93,6 +109,26 @@ export function registerSealInternalRoutes(app: express.Express, ctx: {
     response.json(repository.setPermissionOverrides(stringParam(request, 'authUserId'), {
       actor: permissionAuditActor(payload),
       overrides: normalizePermissionOverrides(payload.overrides),
+      isPlatformAdmin: payload.targetIsPlatformAdmin === true,
+    }))
+  })
+
+  app.put(`${TRADA_INTERNAL_PLATFORM_PATH}/users/:authUserId/permissions`, (request, response) => {
+    requireInternalToken(request, internalToken)
+    const authUserId = stringParam(request, 'authUserId')
+    const payload = isPlainObject(request.body) ? request.body : {}
+    if (!Array.isArray(payload.permissionKeys)) {
+      throw new HttpError(400, 'permissionKeys 必须是权限键数组')
+    }
+    const desiredKeys = [...new Set(payload.permissionKeys.map((item) => permissionKeyFromPayload(item)))]
+    const profile = repository.getProfileByAuthUserId(authUserId)
+    if (!profile) {
+      throw new HttpError(404, 'Seal profile 不存在')
+    }
+    const overrides = computeSealOverridesForEffectiveKeys(profile.role, desiredKeys)
+    response.json(repository.setPermissionOverrides(authUserId, {
+      actor: permissionAuditActor(payload),
+      overrides,
       isPlatformAdmin: payload.targetIsPlatformAdmin === true,
     }))
   })

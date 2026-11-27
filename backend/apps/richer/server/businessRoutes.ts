@@ -1,3 +1,4 @@
+import { isGlobalReader } from './domain.js'
 import express from 'express'
 
 import type { RicherAuthenticatedRequest } from './auth.js'
@@ -613,17 +614,21 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
     ])
     const manageContracts = hasRicherPermission(actor, 'contracts.manage')
     const createBusinessPortfolios = hasRicherPermission(actor, 'deals.manage')
-    response.json({ actor, capabilities: { manageMasterData, createCustomers: hasRicherPermission(actor, 'master_data.customer_groups.create'), createParties: hasRicherPermission(actor, 'master_data.parties.create'), createProducts: hasRicherPermission(actor, 'master_data.products.create'), createDeals: hasRicherPermission(actor, 'deals.manage'), createBusinessPortfolios, manageBusinessPortfolios: createBusinessPortfolios && actor.role !== 'sales', assignDealOwners: actor.role !== 'sales', recordExecutions: hasRicherPermission(actor, 'executions.record'), recordFreight: hasRicherPermission(actor, 'freight.record'), manageContracts, manageApiSettings: actor.role === 'admin', contractVisionInput: Boolean(contractVisionPreparer), recognizeContracts: Boolean(manageContracts && recognizeContracts), recognizeContractFiles: Boolean(manageContracts && recognizeContracts && contractVisionPreparer), uploadDocuments: hasRicherPermission(actor, 'documents.upload'), settle, rebuildReporting: hasRicherPermission(actor, 'reporting.rebuild'), viewAudit: actor.role === 'admin', globalReporting: actor.role !== 'sales' }, businessPortfolios, reminderSettlements, contractRecognition: recognitionSettings ? { provider: recognitionSettings.provider, model: recognitionSettings.model } : null, currencies: ['CNY', 'USD', 'HKD', 'EUR'], taxBasisRequired: true })
+    const assignDealOwners = hasRicherPermission(actor, 'deals.assign_owner')
+    const manageApiSettings = hasRicherPermission(actor, 'system.api_settings.manage')
+    const viewAudit = hasRicherPermission(actor, 'system.audit.read')
+    const globalReporting = isGlobalReader(actor)
+    response.json({ actor, capabilities: { manageMasterData, createCustomers: hasRicherPermission(actor, 'master_data.customer_groups.create'), createParties: hasRicherPermission(actor, 'master_data.parties.create'), createProducts: hasRicherPermission(actor, 'master_data.products.create'), createDeals: hasRicherPermission(actor, 'deals.manage'), createBusinessPortfolios, manageBusinessPortfolios: createBusinessPortfolios && assignDealOwners, assignDealOwners, recordExecutions: hasRicherPermission(actor, 'executions.record'), recordFreight: hasRicherPermission(actor, 'freight.record'), manageContracts, manageApiSettings, contractVisionInput: Boolean(contractVisionPreparer), recognizeContracts: Boolean(manageContracts && recognizeContracts), recognizeContractFiles: Boolean(manageContracts && recognizeContracts && contractVisionPreparer), uploadDocuments: hasRicherPermission(actor, 'documents.upload'), settle, rebuildReporting: hasRicherPermission(actor, 'reporting.rebuild'), viewAudit, globalReporting }, businessPortfolios, reminderSettlements, contractRecognition: recognitionSettings ? { provider: recognitionSettings.provider, model: recognitionSettings.model } : null, currencies: ['CNY', 'USD', 'HKD', 'EUR'], taxBasisRequired: true })
   })
   router.get('/settings/api', async (request: RicherAuthenticatedRequest, response) => {
     const actor = requireRicherActor(request)
-    if (actor.role !== 'admin') throw new HttpError(403, '只有 Richer 管理员可以查看 API 设置')
+    if (!hasRicherPermission(actor, 'system.api_settings.manage')) throw new HttpError(403, '只有 Richer 管理员可以查看 API 设置')
     if (!apiSettingsStore) throw new HttpError(503, 'Richer API 设置暂不可用')
     response.json({ apiSettings: await apiSettingsStore.getStatus() })
   })
   router.patch('/settings/api/qwen', async (request: RicherAuthenticatedRequest, response) => {
     const actor = requireRicherActor(request)
-    if (actor.role !== 'admin') throw new HttpError(403, '只有 Richer 管理员可以修改 API 设置')
+    if (!hasRicherPermission(actor, 'system.api_settings.manage')) throw new HttpError(403, '只有 Richer 管理员可以修改 API 设置')
     if (!apiSettingsStore) throw new HttpError(503, 'Richer API 设置暂不可用')
     const apiSettings = await apiSettingsStore.updateQwen(parseApiSettingsUpdate(request.body), actor.authUserId)
     await repository.recordAudit('api_settings.updated', 'system_setting', 'qwen', actor)
@@ -631,13 +636,13 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
   })
   router.post('/settings/api/qwen/test', async (request: RicherAuthenticatedRequest, response) => {
     const actor = requireRicherActor(request)
-    if (actor.role !== 'admin') throw new HttpError(403, '只有 Richer 管理员可以测试 API 设置')
+    if (!hasRicherPermission(actor, 'system.api_settings.manage')) throw new HttpError(403, '只有 Richer 管理员可以测试 API 设置')
     if (!apiSettingsStore) throw new HttpError(503, 'Richer API 设置暂不可用')
     response.json({ connection: await apiSettingsStore.testQwen(parseApiSettingsUpdate(request.body)) })
   })
   router.get('/profiles', async (request: RicherAuthenticatedRequest, response) => {
     const actor = requireRicherActor(request)
-    if (actor.role === 'sales') throw new HttpError(403, '业务负责人分配仅限 Richer 管理员或财务')
+    if (!hasRicherPermission(actor, 'deals.assign_owner')) throw new HttpError(403, '业务负责人分配仅限 Richer 管理员或财务')
     if (!profiles) throw new HttpError(503, 'Richer 负责人目录暂不可用')
     response.json({ profiles: (await profiles.listActive()).filter(({ role }) => role === 'sales').map(({ authUserId, displayName, role }) => ({ authUserId, displayName, role })) })
   })
@@ -655,8 +660,8 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
   router.delete('/customer-groups/:id', async () => { throw new HttpError(409, '共同资料已由 Folio 维护，不能在 Richer 删除') })
   router.get('/business-portfolios', async (request: RicherAuthenticatedRequest, response) => response.json({ businessPortfolios: await repository.listBusinessPortfolios(requireRicherActor(request)) }))
   router.post('/business-portfolios', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requirePermission(actor, 'deals.manage', '没有 Richer 业务维护权限'); response.status(201).json({ businessPortfolio: await repository.createBusinessPortfolio(parseBusinessPortfolio(request.body), actor) }) })
-  router.patch('/business-portfolios/:id', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requirePermission(actor, 'deals.manage', '没有 Richer 业务维护权限'); if (actor.role === 'sales') throw new HttpError(403, '只有 Richer 管理员或财务可以管理业务组'); response.json({ businessPortfolio: await repository.updateBusinessPortfolio(requiredString(request.params.id, 'id'), parseBusinessPortfolioUpdate(request.body), actor) }) })
-  router.delete('/business-portfolios/:id', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requirePermission(actor, 'deals.manage', '没有 Richer 业务维护权限'); if (actor.role === 'sales') throw new HttpError(403, '只有 Richer 管理员或财务可以管理业务组'); await repository.deleteBusinessPortfolio(requiredString(request.params.id, 'id'), actor); response.status(204).end() })
+  router.patch('/business-portfolios/:id', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requirePermission(actor, 'deals.manage', '没有 Richer 业务维护权限'); if (!hasRicherPermission(actor, 'deals.assign_owner')) throw new HttpError(403, '只有 Richer 管理员或财务可以管理业务组'); response.json({ businessPortfolio: await repository.updateBusinessPortfolio(requiredString(request.params.id, 'id'), parseBusinessPortfolioUpdate(request.body), actor) }) })
+  router.delete('/business-portfolios/:id', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requirePermission(actor, 'deals.manage', '没有 Richer 业务维护权限'); if (!hasRicherPermission(actor, 'deals.assign_owner')) throw new HttpError(403, '只有 Richer 管理员或财务可以管理业务组'); await repository.deleteBusinessPortfolio(requiredString(request.params.id, 'id'), actor); response.status(204).end() })
   router.get('/categories', async (request: RicherAuthenticatedRequest, response) => response.json({ categories: await repository.listCategories(requireRicherActor(request)) }))
   router.post('/categories', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireMasterData(actor); const body = objectValue(request.body); response.status(201).json({ category: await repository.createCategory(stringValue(body.name, 'name', { max: 120 })!, actor) }) })
   router.patch('/categories/:id', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireMasterData(actor); const body = objectValue(request.body); response.json({ category: await repository.updateCategory(requiredString(request.params.id, 'id'), stringValue(body.name, 'name', { max: 120 })!, enumValue(body.status, 'status', ['active', 'inactive'] as const), actor) }) })
@@ -701,7 +706,7 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
     const actor = requireRicherActor(request)
     requirePermission(actor, 'deals.manage', '没有 Richer 业务维护权限')
     const input = parseDeal(request.body)
-    if (actor.role !== 'sales') {
+    if (hasRicherPermission(actor, 'deals.assign_owner')) {
       if (!input.ownerAuthUserId) throw new HttpError(400, '管理员或财务创建业务时必须指定业务负责人')
       if (!profiles) throw new HttpError(503, 'Richer 负责人目录暂不可用')
       const owner = await profiles.getByAuthUserId(input.ownerAuthUserId)
@@ -715,7 +720,7 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
     requirePermission(actor, 'deals.manage', '没有 Richer 业务维护权限')
     const input = parseDealUpdate(request.body)
     if (input.ownerAuthUserId !== undefined) {
-      if (actor.role === 'sales') throw new HttpError(403, '业务负责人变更仅限 Richer 管理员或财务')
+      if (!hasRicherPermission(actor, 'deals.assign_owner')) throw new HttpError(403, '业务负责人变更仅限 Richer 管理员或财务')
       if (!profiles) throw new HttpError(503, 'Richer 负责人目录暂不可用')
       const owner = await profiles.getByAuthUserId(input.ownerAuthUserId)
       if (!owner || owner.status !== 'active' || owner.role !== 'sales') throw new HttpError(400, '业务负责人必须是启用的 Richer 业务员')
@@ -1230,6 +1235,6 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
     await repository.unsettleReminder(reminderKey, actor)
     response.status(204).end()
   })
-  router.get('/audit', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); if (actor.role !== 'admin') throw new HttpError(403, '只有 Richer 管理员可以查看审计'); response.json({ auditEvents: await repository.listAudit(actor) }) })
+  router.get('/audit', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); if (!hasRicherPermission(actor, 'system.audit.read')) throw new HttpError(403, '只有 Richer 管理员可以查看审计'); response.json({ auditEvents: await repository.listAudit(actor) }) })
   return router
 }

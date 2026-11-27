@@ -4,8 +4,10 @@ import { createInternalPlatformTokenGuard } from '@trada/backend-kit/internalTok
 import type { FormDeskModulePermissions, FormDeskPermissionOverrides, UserRecord, UserRole } from '../shared/types.js'
 import { listCoreFolioCustomerOptions, type CoreQueryable } from './coreFolioReader.js'
 import {
+  computeFormDeskOverridesForEffectiveKeys,
   FORMDESK_PERMISSION_CATALOG,
   FORMDESK_ROLE_DEFAULT_PERMISSION_KEYS,
+  isFormDeskPermissionKey,
 } from './formdeskPermissions.js'
 import { HttpError } from './httpError.js'
 import type { Repository } from './repository.js'
@@ -243,6 +245,14 @@ export function createModuleAdminRoutes(
     response.json({ ok: true, moduleKey: 'formdesk' })
   })
 
+  router.get('/platform/permission-catalog', (_request, response) => {
+    response.json({
+      moduleKey: 'formdesk',
+      catalog: FORMDESK_PERMISSION_CATALOG,
+      defaultPermissionKeys: [...FORMDESK_ROLE_DEFAULT_PERMISSION_KEYS.user],
+    })
+  })
+
   router.get('/platform/users/:authUserId/profile', async (request, response, next) => {
     try {
       const authUserId = request.params.authUserId
@@ -363,6 +373,29 @@ export function createModuleAdminRoutes(
     const user = repository.setUserPermissionOverridesByAuthUserId(
       authUserId,
       permissionOverridesValue(payload),
+      actorValue(payload),
+    )
+
+    response.json(permissionsResponse(repository, authUserId, user))
+  })
+
+  router.put('/platform/users/:authUserId/permissions', (request, response) => {
+    const authUserId = request.params.authUserId
+    const payload = request.body as Record<string, unknown>
+    if (targetIsPlatformAdminFromPayload(payload)) {
+      throw new HttpError(409, '平台管理员始终拥有 FormDesk 全部权限')
+    }
+
+    const existing = findUser(repository, authUserId)
+    const desiredKeys = permissionArrayValue(payload.permissionKeys, 'permissionKeys')
+    const invalidKey = desiredKeys.find((key) => !isFormDeskPermissionKey(key))
+    if (invalidKey) {
+      throw new HttpError(400, `不支持的 FormDesk 权限：${invalidKey}`)
+    }
+    const overrides = computeFormDeskOverridesForEffectiveKeys(existing.role, desiredKeys)
+    const user = repository.setUserPermissionOverridesByAuthUserId(
+      authUserId,
+      overrides,
       actorValue(payload),
     )
 

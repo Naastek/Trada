@@ -1,3 +1,4 @@
+import { isGlobalReader } from './domain.js'
 import { randomUUID } from 'node:crypto'
 import { type PoolClient, type QueryResultRow } from 'pg'
 import { toDateOnly } from '@trada/core-db'
@@ -72,7 +73,7 @@ function mapFreightOrder(
     carrierPartyId: row.carrier_party_id,
     reference: row.reference,
     amount:
-      actor.role === 'sales'
+      !isGlobalReader(actor)
         ? sumDecimals(visibleAllocations.map((allocation) => DecimalValue.parse(String(allocation.amount)))).toString(2)
         : fmtDec(row.amount, 2)!,
     currency: (row.currency as Currency | null | undefined) ?? 'CNY',
@@ -130,7 +131,7 @@ export async function repo_createFreight(this: PostgresRicherBusinessRepository,
     const total = dec(input.amount, '运费金额', true, 2)
     const params: unknown[] = [ids]
     let scope = ''
-    if (actor.role === 'sales') {
+    if (!isGlobalReader(actor)) {
       params.push(visibleOwnerAuthUserIds(actor))
       scope = ` and ${SALES_EXECUTION_OWNER_EXPR}=any($2::text[])`
     }
@@ -343,7 +344,7 @@ export async function repo_allocateVehicleGroupFreight(
       throw new HttpError(409, '该车辆分组下暂无已入账计价的执行记录（请先补齐合同报价并同步履约）')
     }
 
-    if (actor.role === 'sales') {
+    if (!isGlobalReader(actor)) {
       const visibleSet = new Set(visibleOwnerAuthUserIds(actor))
       if (allVehicleExecutions.some((row) => !visibleSet.has(row.owner_auth_user_id))) {
         throw new HttpError(403, '该车辆包含其他业务负责人的拼车货品，请由财务或管理员统一分摊整车运费')
@@ -540,7 +541,7 @@ export async function repo_loadFreight(this: PostgresRicherBusinessRepository, q
     params.push(id)
     where += ` and fo.id=$${params.length}`
   }
-  if (actor.role === 'sales') {
+  if (!isGlobalReader(actor)) {
     params.push(visibleOwnerAuthUserIds(actor))
     where += ` and ${SALES_EXECUTION_OWNER_EXPR}=any($${params.length}::text[])`
   }
@@ -560,7 +561,7 @@ export async function repo_loadFreight(this: PostgresRicherBusinessRepository, q
   const folioReferences = await folioReferencesByOwner(queryable, 'freight_order', rows.map((row) => row.id))
   const allocationParams: unknown[] = [rows.map((row) => row.id)]
   const scope =
-    actor.role === 'sales'
+    !isGlobalReader(actor)
       ? (allocationParams.push(visibleOwnerAuthUserIds(actor)), ` and ${SALES_EXECUTION_OWNER_EXPR}=any($2::text[])`)
       : ''
   const allocations = (

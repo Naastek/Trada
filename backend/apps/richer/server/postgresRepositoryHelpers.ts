@@ -1,3 +1,4 @@
+import { isGlobalReader } from './domain.js'
 import { createHash,randomUUID } from 'node:crypto'
 
 import pg,{ type Pool,type PoolClient,type QueryResultRow } from 'pg'
@@ -138,7 +139,7 @@ export const dec = (value: string, field: string, positive = false, scale = 6) =
   }
 }
 
-export const visibleSql = (actor: RicherActor, alias = 'td') => (actor.role === 'sales' ? ` and ${alias}.owner_auth_user_id = any($2::text[])` : '')
+export const visibleSql = (actor: RicherActor, alias = 'td') => (!isGlobalReader(actor) ? ` and ${alias}.owner_auth_user_id = any($2::text[])` : '')
 
 export const auditReason = 'Richer business operation'
 
@@ -490,7 +491,7 @@ export async function loadContracts(queryable: Queryable, actor: RicherActor, id
     params.push(dealId)
     where += ` and lc.deal_id=$${params.length}`
   }
-  if (actor.role === 'sales') {
+  if (!isGlobalReader(actor)) {
     params.push(visibleOwnerAuthUserIds(actor))
     where += ` and coalesce(td.owner_auth_user_id, lc.owner_auth_user_id)=any($${params.length}::text[])`
   }
@@ -672,7 +673,7 @@ export async function loadContractLinks(queryable: Queryable, actor: RicherActor
     params.push(dealId)
     where += ` and cl.deal_id=$${params.length}`
   }
-  if (actor.role === 'sales') {
+  if (!isGlobalReader(actor)) {
     params.push(visibleOwnerAuthUserIds(actor))
     where += ` and td.owner_auth_user_id=any($${params.length}::text[])`
   }
@@ -726,7 +727,7 @@ export async function loadOtherCosts(queryable: Queryable, actor: RicherActor, f
     params.push(filters.id)
     clauses.push(`oci.id=$${params.length}`)
   }
-  if (actor.role === 'sales') {
+  if (!isGlobalReader(actor)) {
     params.push(visibleOwnerAuthUserIds(actor))
     clauses.push(`coalesce(td_contract.owner_auth_user_id, lc_direct.owner_auth_user_id, td_direct.owner_auth_user_id, td_link.owner_auth_user_id)=any($${params.length}::text[])`)
   }
@@ -762,7 +763,7 @@ export async function loadOtherCosts(queryable: Queryable, actor: RicherActor, f
 export async function loadDeals(queryable: Queryable, actor: RicherActor, id?: string) {
   const params: unknown[] = id ? [id] : []
   let where = id ? ' where td.id=$1' : ' where true'
-  if (actor.role === 'sales') {
+  if (!isGlobalReader(actor)) {
     params.push(visibleOwnerAuthUserIds(actor))
     where += ` and td.owner_auth_user_id=any($${params.length}::text[])`
   }
@@ -845,7 +846,7 @@ export async function loadExecutions(queryable: Queryable, actor: RicherActor, d
     params.push(dealId)
     where += ` and e.deal_id=$${params.length}`
   }
-  if (actor.role === 'sales') {
+  if (!isGlobalReader(actor)) {
     params.push(visibleOwnerAuthUserIds(actor))
     where += ` and coalesce(td.owner_auth_user_id, plc.owner_auth_user_id, slc.owner_auth_user_id, e.created_by_auth_user_id)=any($${params.length}::text[])`
   }

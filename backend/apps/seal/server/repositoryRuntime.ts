@@ -222,7 +222,7 @@ canAccessCase(record: SealCaseRecord, actor: SealActor, action: SealCaseAction) 
   }
 
 hasGlobalCaseReadAccess(actor: SealActor) {
-    return actor.isPlatformAdmin === true || this.getProfileByAuthUserId(actor.authUserId)?.role === 'admin'
+    return actor.isPlatformAdmin === true || this.hasPermission(actor, 'case.read_all')
   }
 
 requireCaseForActor(caseId: string, actor: SealActor, action: SealCaseAction) {
