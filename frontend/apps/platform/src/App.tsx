@@ -1,7 +1,7 @@
 import { FeishuSettingsProvider, FeishuSettingsSidebarAction, FeishuSettingsMobileAction } from '../../../integrations/feishuIdentity'
 import { AccountThemeProvider } from '../../../integrations/themePreference'
 import { displayRemark } from '@trada/ui/displayRemark'
-import { useEffect, useRef, useState } from 'react'
+import { Suspense, lazy, useEffect, useRef, useState } from 'react'
 import {
   Activity,
   Briefcase,
@@ -12,7 +12,7 @@ import {
   Network,
   Users,
 } from 'lucide-react'
-import { getTradaApp, type RuntimeEnabledAppKey } from '@trada/shared/appManifest'
+import { getTradaApp } from '@trada/shared/appManifest'
 import { MODULE_KEYS, parseModuleKey, type ModuleKey } from '@trada/shared/moduleAccess'
 import { getAppReleaseVersion } from '@trada/shared/releaseVersions'
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
@@ -42,16 +42,17 @@ import { PASSAUTH_TOAST_EVENT } from './components/toastEvents'
 import { PASSAUTH_DETAIL_NAVIGATION_EVENT } from './routes/IdManager'
 import { pushPassAuthViewHistory } from './routes/passAuthHistory'
 import { Login } from './routes/Login'
-import { MemberDirectory } from './routes/MemberDirectory'
 import { type DrawerTab } from './routes/MemberPermissionDrawer'
-import { RoleTemplatesView } from './routes/RoleTemplatesView'
-import { SoftwareAccessView } from './routes/SoftwareAccessView'
-import { OrgReportingView } from './routes/OrgReportingView'
-import { AuditDiagnosticsView } from './routes/AuditDiagnosticsView'
-import { FeishuIntegration } from './routes/FeishuIntegration'
-import { TradaOverviewPage } from './routes/TradaOverviewPage'
-import { isGuideAppKey } from './routes/tradaGuideCatalog'
+import { DEFAULT_WORKFLOW_CHAIN_ID, isWorkflowChainId, type WorkflowChainId } from './routes/tradaGuideCatalog'
 import { isPassAuthNextPath, isTradaRootNextPath, loginDestinationIsAvailable, loginDestinationLaunchUrl, safeNextPath } from './routes/loginNextPath'
+
+const MemberDirectory = lazy(() => import('./routes/MemberDirectory').then((m) => ({ default: m.MemberDirectory })))
+const RoleTemplatesView = lazy(() => import('./routes/RoleTemplatesView').then((m) => ({ default: m.RoleTemplatesView })))
+const SoftwareAccessView = lazy(() => import('./routes/SoftwareAccessView').then((m) => ({ default: m.SoftwareAccessView })))
+const OrgReportingView = lazy(() => import('./routes/OrgReportingView').then((m) => ({ default: m.OrgReportingView })))
+const AuditDiagnosticsView = lazy(() => import('./routes/AuditDiagnosticsView').then((m) => ({ default: m.AuditDiagnosticsView })))
+const FeishuIntegration = lazy(() => import('./routes/FeishuIntegration').then((m) => ({ default: m.FeishuIntegration })))
+const TradaOverviewPage = lazy(() => import('./routes/TradaOverviewPage').then((m) => ({ default: m.TradaOverviewPage })))
 
 type PassAuthView = 'account' | 'feishu' | 'overview' | 'users' | 'roles' | 'apps' | 'org' | 'audit'
 
@@ -72,9 +73,9 @@ function initialPassAuthView(): PassAuthView {
   return parsePassAuthView(new URLSearchParams(window.location.search).get('view'))
 }
 
-function initialOverviewApp(): RuntimeEnabledAppKey | null {
-  const value = new URLSearchParams(window.location.search).get('app')
-  return isGuideAppKey(value) ? value : null
+function initialOverviewFlow(): WorkflowChainId {
+  const value = new URLSearchParams(window.location.search).get('flow')
+  return isWorkflowChainId(value) ? value : DEFAULT_WORKFLOW_CHAIN_ID
 }
 
 function initialSoftwareApp(): ModuleKey {
@@ -237,7 +238,7 @@ interface PassAuthWorkspaceProps {
 const VIEW_LABELS: Record<PassAuthView, string> = {
   account: '我的账号',
   feishu: '飞书集成',
-  overview: '应用总览',
+  overview: '所有应用',
   users: '成员目录',
   roles: '岗位角色',
   apps: '软件授权',
@@ -255,7 +256,7 @@ function PassAuthWorkspace({
   sessionExpired,
 }: PassAuthWorkspaceProps) {
   const [view, setView] = useState<PassAuthView>(initialPassAuthView)
-  const [overviewApp, setOverviewApp] = useState<RuntimeEnabledAppKey | null>(initialOverviewApp)
+  const [overviewFlow, setOverviewFlow] = useState<WorkflowChainId>(initialOverviewFlow)
   const [softwareApp, setSoftwareApp] = useState<ModuleKey>(initialSoftwareApp)
   const [drawerAccountId, setDrawerAccountId] = useState<string | null>(initialDrawerAccount)
   const [drawerTab, setDrawerTab] = useState<DrawerTab>(initialDrawerTabFromUrl)
@@ -281,7 +282,7 @@ function PassAuthWorkspace({
     const syncView = () => {
       const requested = parsePassAuthView(new URLSearchParams(window.location.search).get('view'))
       setView(account.isPlatformAdmin || !ADMIN_VIEWS.has(requested) ? requested : 'account')
-      setOverviewApp(initialOverviewApp())
+      setOverviewFlow(initialOverviewFlow())
       setSoftwareApp(initialSoftwareApp())
       setDrawerAccountId(initialDrawerAccount())
       setDrawerTab(initialDrawerTabFromUrl())
@@ -315,8 +316,11 @@ function PassAuthWorkspace({
       setDrawerAccountId(null)
       setDrawerExpandedApp(null)
     }
-    if (nextView !== 'overview' && nextView !== 'apps') {
+    if (nextView !== 'apps') {
       url.searchParams.delete('app')
+    }
+    if (nextView !== 'overview') {
+      url.searchParams.delete('flow')
     }
     pushPassAuthViewHistory(url)
     setView(nextView)
@@ -334,13 +338,13 @@ function PassAuthWorkspace({
     setView('users')
   }
 
-  function selectOverviewApp(nextApp: RuntimeEnabledAppKey | null) {
+  function selectOverviewFlow(nextFlow: WorkflowChainId) {
     const url = new URL(window.location.href)
     url.searchParams.set('view', 'overview')
-    if (nextApp) url.searchParams.set('app', nextApp)
-    else url.searchParams.delete('app')
+    url.searchParams.set('flow', nextFlow)
+    url.searchParams.delete('app')
     window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`)
-    setOverviewApp(nextApp)
+    setOverviewFlow(nextFlow)
   }
 
   async function requestLogout() {
@@ -363,14 +367,16 @@ function PassAuthWorkspace({
     <AccountThemeProvider authUserId={account.id} toastEventName={PASSAUTH_TOAST_EVENT}><FeishuSettingsProvider key={account.id} disabled={sessionExpired} onOpenPage={() => { void openPersonalFeishu() }}><SummaryPreferencesProvider appId="passauth" userId={account.id}>
       {view === 'overview' ? (
         <>
-          <TradaOverviewPage
-            account={account}
-            selectedApp={overviewApp}
-            loggingOut={loggingOut}
-            onSelectApp={selectOverviewApp}
-            onOpenAccountCenter={() => void changeView('account')}
-            onLogout={() => void requestLogout()}
-          />
+          <Suspense fallback={<FullscreenState loading><LoadingState message="正在加载所有应用…" /></FullscreenState>}>
+            <TradaOverviewPage
+              account={account}
+              selectedFlow={overviewFlow}
+              loggingOut={loggingOut}
+              onSelectFlow={selectOverviewFlow}
+              onOpenAccountCenter={() => void changeView('account')}
+              onLogout={() => void requestLogout()}
+            />
+          </Suspense>
           {logoutError && !sessionExpired ? (
             <ErrorState
               className="logout-error-banner"
@@ -558,44 +564,46 @@ function PassAuthWorkspace({
           version={getAppReleaseVersion('passauth')}
         >
           <ContentRefreshTransition preserveScroll={false} transitionKey={view}>
-            {view === 'users' && account.isPlatformAdmin ? (
-              <MemberDirectory
-                currentAccount={account}
-                initialAccountId={drawerAccountId}
-                initialDrawerTab={drawerTab}
-                initialExpandedApp={drawerExpandedApp}
-                onCurrentAccountChange={onAccountChange}
-                onDrawerAccountChange={(nextId) => {
-                  setDrawerAccountId(nextId)
-                  const url = new URL(window.location.href)
-                  if (nextId) url.searchParams.set('account', nextId)
-                  else {
-                    url.searchParams.delete('account')
-                    url.searchParams.delete('section')
-                  }
-                  window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`)
-                }}
-              />
-            ) : view === 'roles' && account.isPlatformAdmin ? (
-              <RoleTemplatesView onOpenMemberDrawer={(id) => openMemberDrawerFromAnyView(id)} />
-            ) : view === 'apps' && account.isPlatformAdmin ? (
-              <SoftwareAccessView
-                initialApp={softwareApp}
-                onOpenMemberDrawer={(id, mod) => openMemberDrawerFromAnyView(id, mod)}
-              />
-            ) : view === 'org' && account.isPlatformAdmin ? (
-              <OrgReportingView onOpenMemberDrawer={(id) => openMemberDrawerFromAnyView(id)} />
-            ) : view === 'audit' && account.isPlatformAdmin ? (
-              <AuditDiagnosticsView />
-            ) : view === 'feishu' ? (
-              <FeishuIntegration account={account} onRegisterLeaveGuard={(guard) => { feishuLeaveGuardRef.current = guard }} />
-            ) : (
-              <MyAccountDashboard
-                account={account}
-                onOpenUsers={() => void changeView('users')}
-                onPasswordChanged={onPasswordChanged}
-              />
-            )}
+            <Suspense fallback={<LoadingState message="正在加载页面…" />}>
+              {view === 'users' && account.isPlatformAdmin ? (
+                <MemberDirectory
+                  currentAccount={account}
+                  initialAccountId={drawerAccountId}
+                  initialDrawerTab={drawerTab}
+                  initialExpandedApp={drawerExpandedApp}
+                  onCurrentAccountChange={onAccountChange}
+                  onDrawerAccountChange={(nextId) => {
+                    setDrawerAccountId(nextId)
+                    const url = new URL(window.location.href)
+                    if (nextId) url.searchParams.set('account', nextId)
+                    else {
+                      url.searchParams.delete('account')
+                      url.searchParams.delete('section')
+                    }
+                    window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`)
+                  }}
+                />
+              ) : view === 'roles' && account.isPlatformAdmin ? (
+                <RoleTemplatesView onOpenMemberDrawer={(id) => openMemberDrawerFromAnyView(id)} />
+              ) : view === 'apps' && account.isPlatformAdmin ? (
+                <SoftwareAccessView
+                  initialApp={softwareApp}
+                  onOpenMemberDrawer={(id, mod) => openMemberDrawerFromAnyView(id, mod)}
+                />
+              ) : view === 'org' && account.isPlatformAdmin ? (
+                <OrgReportingView onOpenMemberDrawer={(id) => openMemberDrawerFromAnyView(id)} />
+              ) : view === 'audit' && account.isPlatformAdmin ? (
+                <AuditDiagnosticsView />
+              ) : view === 'feishu' ? (
+                <FeishuIntegration account={account} onRegisterLeaveGuard={(guard) => { feishuLeaveGuardRef.current = guard }} />
+              ) : (
+                <MyAccountDashboard
+                  account={account}
+                  onOpenUsers={() => void changeView('users')}
+                  onPasswordChanged={onPasswordChanged}
+                />
+              )}
+            </Suspense>
           </ContentRefreshTransition>
         </AppShell>
       )}

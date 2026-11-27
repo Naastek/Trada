@@ -1,4 +1,4 @@
-/* Trada 应用总览总页与全景导览（树状图与流程图） */
+/* Trada 所有应用页与跨软件业务流程 */
 
 .trada-overview-shell {
   min-height: 100dvh;
@@ -17,7 +17,7 @@
 }
 
 .trada-overview-header__inner {
-  max-width: 1280px;
+  max-width: 1240px;
   margin: 0 auto;
   padding: 10px 24px;
   display: flex;
@@ -60,6 +60,7 @@
   font-size: 13px;
   color: var(--color-text-muted);
   font-weight: 600;
+  white-space: nowrap;
 }
 
 .trada-overview-header__actions {
@@ -76,11 +77,11 @@
 
 .trada-overview-main {
   width: 100%;
-  max-width: 1280px;
+  max-width: 1240px;
   margin: 0 auto;
   padding: 20px 24px 40px;
   display: grid;
-  gap: 24px;
+  gap: 20px;
 }
 
 .trada-overview-section {
@@ -116,7 +117,7 @@
 
 .trada-overview-group {
   display: grid;
-  grid-template-columns: 88px minmax(0, 1fr);
+  grid-template-columns: 84px minmax(0, 1fr);
   gap: 10px 14px;
   align-items: start;
 }
@@ -128,7 +129,7 @@
 
 .trada-overview-group h2 {
   margin: 0;
-  padding-top: 8px;
+  padding-top: 10px;
   font-size: 12px;
   font-weight: 650;
   color: var(--color-text-muted);
@@ -136,43 +137,33 @@
 
 .trada-overview-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(196px, 1fr));
   gap: 8px;
 }
 
 .trada-overview-card {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: var(--color-surface-subtle, var(--color-surface-alt));
-  transition: background-color 120ms ease;
-}
-
-.trada-overview-card:hover {
-  background: color-mix(in srgb, var(--color-brand) 8%, var(--color-surface));
-}
-
-.trada-overview-card.is-selected {
-  background: color-mix(in srgb, var(--color-brand) 14%, var(--color-surface));
-}
-
-.trada-overview-card.is-locked {
-  opacity: 0.72;
-}
-
-.trada-overview-card__launch {
-  flex: 1;
-  min-width: 0;
   display: grid;
   gap: 2px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--color-surface-subtle, var(--color-surface-alt));
   color: var(--color-text);
   text-decoration: none;
+  transition: background-color 120ms ease, transform 120ms ease;
 }
 
-.trada-overview-card__launch strong {
+a.trada-overview-card:hover,
+a.trada-overview-card:focus-visible {
+  background: color-mix(in srgb, var(--color-brand) 10%, var(--color-surface));
+  outline: none;
+  transform: translateY(-1px);
+}
+
+a.trada-overview-card:focus-visible {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-brand) 45%, transparent);
+}
+
+.trada-overview-card strong {
   font-size: 13px;
   font-weight: 700;
   line-height: 1.3;
@@ -181,41 +172,18 @@
   white-space: nowrap;
 }
 
-.trada-overview-card__launch span {
+.trada-overview-card span {
   font-size: 12px;
   color: var(--color-text-muted);
   line-height: 1.25;
 }
 
-.trada-overview-card__launch--disabled {
+.trada-overview-card.is-locked {
+  opacity: 0.65;
   cursor: default;
 }
 
-.trada-overview-card__guide-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 28px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: 6px;
-  background: var(--color-surface);
-  color: var(--color-text-muted);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-  flex-shrink: 0;
-  transition: background-color 120ms ease, color 120ms ease;
-}
-
-.trada-overview-card__guide-btn:hover,
-.trada-overview-card__guide-btn[aria-pressed='true'] {
-  background: var(--color-brand);
-  color: var(--color-on-brand, #fff);
-}
-
-/* Scope switcher */
+/* Workflow tabs */
 .trada-overview-scope-bar {
   display: flex;
   align-items: center;
@@ -227,7 +195,7 @@
 
 .trada-overview-scope-tab {
   height: var(--trada-control-height, 32px);
-  padding: 0 11px;
+  padding: 0 12px;
   border: 0;
   border-radius: 6px;
   background: var(--color-surface-subtle, var(--color-surface-alt));
@@ -251,511 +219,117 @@
   color: var(--color-on-brand, #fff);
 }
 
-/* Panorama canvas (Desktop) */
-.trada-guide-panorama {
-  display: grid;
-  gap: 12px;
-}
-
-.trada-guide-canvas-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.trada-guide-legend {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  flex-wrap: wrap;
-}
-
-.trada-guide-legend__item {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  color: var(--color-text-muted);
-}
-
-.trada-guide-legend__item::before {
-  content: '';
-  width: 14px;
-  height: 2px;
-  border-radius: 2px;
-  background: var(--color-text-muted);
-}
-
-.trada-guide-legend__item--identity::before {
-  background: var(--color-brand);
-}
-
-.trada-guide-legend__item--master::before {
-  background: var(--color-info, var(--color-brand-strong));
-}
-
-.trada-guide-legend__item--workflow::before {
-  background: var(--color-warning, #b45309);
-}
-
-.trada-guide-legend__item--finance::before {
-  background: var(--color-success, #15803d);
-}
-
-.trada-guide-zoom-controls {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.trada-guide-zoom-value {
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  color: var(--color-text-muted);
-  min-width: 40px;
-  text-align: center;
-}
-
-.trada-guide-panorama-desktop {
-  overflow: auto;
+/* Desktop flowchart canvas */
+.trada-flow-desktop {
+  overflow-x: auto;
   border-radius: 8px;
   background: var(--color-surface-subtle, var(--color-surface-alt));
   padding: 12px;
 }
 
-.trada-guide-panorama-stage {
+.trada-flow-stage {
   position: relative;
   margin: 0 auto;
 }
 
-.trada-guide-panorama-world {
-  position: relative;
-  transform-origin: top left;
-}
-
-.trada-guide-column-header {
-  position: absolute;
-  top: 12px;
-  height: 28px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--color-text-muted);
-  background: var(--color-surface);
-  border-radius: 6px;
-}
-
-.trada-guide-edges-svg {
+.trada-flow-edges-svg {
   position: absolute;
   inset: 0;
   pointer-events: none;
 }
 
-.trada-guide-edge path {
-  stroke: color-mix(in srgb, var(--color-text-muted) 42%, transparent);
-  stroke-width: 1.5;
-  transition: stroke 140ms ease, opacity 140ms ease, stroke-width 140ms ease;
+.trada-flow-edge path {
+  stroke: color-mix(in srgb, var(--color-brand) 52%, var(--color-text-muted));
+  stroke-width: 1.75;
 }
 
-.trada-guide-edge--identity path {
-  stroke: color-mix(in srgb, var(--color-brand) 58%, transparent);
+.trada-flow-arrow-head {
+  fill: color-mix(in srgb, var(--color-brand) 68%, var(--color-text-muted));
 }
 
-.trada-guide-edge--master-data path {
-  stroke: color-mix(in srgb, var(--color-info, var(--color-brand-strong)) 55%, transparent);
-}
-
-.trada-guide-edge--workflow path {
-  stroke: color-mix(in srgb, var(--color-warning, #b45309) 55%, transparent);
-}
-
-.trada-guide-edge--finance path {
-  stroke: color-mix(in srgb, var(--color-success, #15803d) 55%, transparent);
-}
-
-.trada-guide-edge.is-active path {
-  stroke: var(--color-brand);
-  stroke-width: 2.2;
-  opacity: 1;
-}
-
-.trada-guide-edge.is-dimmed path {
-  opacity: 0.18;
-}
-
-.trada-guide-arrow-head {
-  fill: color-mix(in srgb, var(--color-text-muted) 65%, transparent);
-}
-
-.trada-guide-arrow-head--active {
-  fill: var(--color-brand);
-}
-
-.trada-guide-edge-label {
+.trada-flow-edge-label {
   font-size: 11px;
   font-weight: 600;
-  fill: var(--color-brand-strong);
+  fill: var(--color-text-muted);
   paint-order: stroke;
   stroke: var(--color-surface-subtle, var(--color-surface-alt));
   stroke-width: 4px;
 }
 
-.trada-guide-node {
+.trada-flow-node {
   position: absolute;
-  border: 0;
   border-radius: 8px;
   background: var(--color-surface);
   color: var(--color-text);
   padding: 10px 12px;
-  display: grid;
-  align-content: center;
-  gap: 5px;
-  text-align: left;
-  cursor: pointer;
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--color-text) 7%, transparent);
-  transition: transform 120ms ease, background-color 120ms ease, opacity 140ms ease, box-shadow 120ms ease;
-}
-
-.trada-guide-node:hover,
-.trada-guide-node:focus-visible,
-.trada-guide-node.is-hovered {
-  background: color-mix(in srgb, var(--color-brand) 10%, var(--color-surface));
-  box-shadow: 0 0 0 1.5px var(--color-brand);
-  outline: none;
-  transform: translateY(-1px);
-}
-
-.trada-guide-node.is-dimmed {
-  opacity: 0.42;
-}
-
-.trada-guide-node__top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-}
-
-.trada-guide-node__top strong {
-  font-size: 13px;
-  font-weight: 700;
-}
-
-.trada-guide-node__kind {
-  font-size: 11px;
-  font-weight: 600;
-  padding: 2px 6px;
-  border-radius: 4px;
-  background: var(--color-surface-subtle, var(--color-surface-alt));
-  color: var(--color-text-muted);
-}
-
-.trada-guide-node__sub {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  font-size: 12px;
-  color: var(--color-text-muted);
-}
-
-.trada-guide-node__locked {
-  font-size: 11px;
-  color: var(--color-text-muted);
-  background: var(--color-surface-subtle, var(--color-surface-alt));
-  padding: 1px 6px;
-  border-radius: 4px;
-}
-
-/* Mobile vertical panorama (hidden on desktop) */
-.trada-guide-panorama-mobile {
-  display: none;
-}
-
-/* App detail view */
-.trada-guide-detail {
-  display: grid;
-  gap: 18px;
-  min-width: 0;
-}
-
-.trada-guide-detail__head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
-  padding-bottom: 14px;
-  border-bottom: 1px solid var(--color-divider);
-}
-
-.trada-guide-detail__identity {
-  display: grid;
-  gap: 6px;
-  max-width: 760px;
-}
-
-.trada-guide-detail__title-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.trada-guide-detail__title-row h3 {
-  margin: 0;
-  font-size: 17px;
-  font-weight: 750;
-}
-
-.trada-guide-detail__en,
-.trada-guide-detail__category {
-  font-size: 12px;
-  color: var(--color-text-muted);
-  font-weight: 600;
-}
-
-.trada-guide-detail__tagline {
-  margin: 0;
-  font-size: 13px;
-  line-height: 1.5;
-  color: var(--color-text);
-}
-
-.trada-guide-detail__boundary {
-  margin: 0;
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--color-text-muted);
-}
-
-.trada-guide-detail__actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.trada-guide-open-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: var(--trada-control-height, 32px);
-  padding: 0 12px;
-  border-radius: 6px;
-  background: var(--color-brand);
-  color: var(--color-on-brand, #fff);
-  font-size: 13px;
-  font-weight: 650;
-  text-decoration: none;
-}
-
-.trada-guide-open-link:hover {
-  filter: brightness(1.06);
-}
-
-/* Flow diagram */
-.trada-guide-flow {
-  display: flex;
-  align-items: stretch;
-  gap: 8px;
-}
-
-.trada-guide-flow__item {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.trada-guide-flow__card {
-  flex: 1;
-  height: 100%;
-  padding: 14px;
-  border-radius: 8px;
-  background: var(--color-surface-subtle, var(--color-surface-alt));
   display: flex;
   flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  border-left: 3px solid var(--color-brand);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--color-text) 7%, transparent);
+}
+
+.trada-flow-node--foundation {
+  border-left-color: var(--color-brand);
+}
+
+.trada-flow-node--tools {
+  border-left-color: var(--color-info, #2563eb);
+}
+
+.trada-flow-node--workflows {
+  border-left-color: var(--color-warning, #b45309);
+}
+
+.trada-flow-node--management {
+  border-left-color: var(--color-success, #15803d);
+}
+
+.trada-flow-node__app {
+  display: flex;
+  align-items: baseline;
   gap: 6px;
+  min-width: 0;
 }
 
-.trada-guide-flow__step-index {
-  font-size: 12px;
-  font-weight: 750;
-  color: var(--color-brand-strong);
-  font-variant-numeric: tabular-nums;
-}
-
-.trada-guide-flow__title {
-  margin: 0;
-  font-size: 14px;
+.trada-flow-node__app-cn {
+  font-size: 11px;
   font-weight: 700;
-  color: var(--color-text);
-}
-
-.trada-guide-flow__summary {
-  margin: 0;
-  font-size: 13px;
-  line-height: 1.5;
-  color: var(--color-text-muted);
-  flex: 1;
-}
-
-.trada-guide-flow__output {
-  margin-top: 4px;
-  font-size: 12px;
-  font-weight: 600;
   color: var(--color-brand-strong);
+  white-space: nowrap;
 }
 
-.trada-guide-flow__connector {
+.trada-flow-node__app-en {
+  font-size: 11px;
   color: var(--color-text-muted);
-  flex-shrink: 0;
-  display: grid;
-  place-items: center;
+  white-space: nowrap;
 }
 
-.trada-guide-flow__arrow-mobile {
+.trada-flow-node__module {
+  font-size: 13px;
+  font-weight: 750;
+  line-height: 1.3;
+  color: var(--color-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.trada-flow-node__action {
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Mobile vertical arrow flow (hidden on desktop) */
+.trada-flow-mobile {
   display: none;
 }
 
-/* Tree diagram */
-.trada-guide-tree {
-  display: grid;
-  gap: 16px;
-}
-
-.trada-guide-tree__root-row {
-  display: flex;
-  justify-content: center;
-}
-
-.trada-guide-tree__root-node {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  padding: 12px 18px;
-  border: 0;
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--color-brand) 12%, var(--color-surface));
-  color: var(--color-text);
-  text-align: left;
-  cursor: pointer;
-  max-width: 560px;
-}
-
-.trada-guide-tree__toggle-icon {
-  color: var(--color-brand-strong);
-  display: grid;
-  place-items: center;
-}
-
-.trada-guide-tree__root-copy {
-  display: grid;
-  gap: 3px;
-}
-
-.trada-guide-tree__root-copy strong {
-  font-size: 14px;
-  font-weight: 750;
-}
-
-.trada-guide-tree__root-copy span {
-  font-size: 12px;
-  color: var(--color-text-muted);
-  line-height: 1.45;
-}
-
-.trada-guide-tree__branches {
-  position: relative;
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
-  gap: 12px;
-  padding-top: 14px;
-  border-top: 1.5px solid color-mix(in srgb, var(--color-brand) 32%, transparent);
-}
-
-.trada-guide-tree__branch {
-  padding: 14px;
-  border-radius: 8px;
-  background: var(--color-surface-subtle, var(--color-surface-alt));
-  display: grid;
-  gap: 6px;
-  align-content: start;
-}
-
-.trada-guide-tree__branch-title {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 700;
-  color: var(--color-text);
-}
-
-.trada-guide-tree__branch-summary {
-  margin: 0;
-  font-size: 13px;
-  line-height: 1.5;
-  color: var(--color-text-muted);
-}
-
-/* Upstream / downstream relations */
-.trada-guide-relations {
-  display: grid;
-  gap: 10px;
-  padding-top: 14px;
-  border-top: 1px solid var(--color-divider);
-}
-
-.trada-guide-relations__group {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.trada-guide-relations__label {
-  font-size: 12px;
-  font-weight: 650;
-  color: var(--color-text-muted);
-  min-width: 60px;
-}
-
-.trada-guide-relations__chips {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.trada-guide-relation-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 30px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: 6px;
-  background: var(--color-surface-subtle, var(--color-surface-alt));
-  color: var(--color-text);
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.trada-guide-relation-btn:hover {
-  background: color-mix(in srgb, var(--color-brand) 12%, var(--color-surface));
-  color: var(--color-brand-strong);
-}
-
-.trada-guide-relation-btn span {
-  color: var(--color-text-muted);
-}
-
-/* Mobile narrow screen: vertical reading mode */
 @media (max-width: 1023px) {
   .trada-overview-header__inner {
     padding: 10px 16px;
@@ -784,133 +358,92 @@
   }
 
   .trada-overview-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .trada-guide-canvas-toolbar,
-  .trada-guide-panorama-desktop {
+  .trada-flow-desktop {
     display: none;
   }
 
-  .trada-guide-panorama-mobile {
+  .trada-flow-mobile {
     display: grid;
     gap: 16px;
   }
 
-  .trada-guide-mobile-group {
+  .trada-flow-mobile-lane {
     display: grid;
     gap: 8px;
   }
 
-  .trada-guide-mobile-group h3 {
+  .trada-flow-mobile-lane__title {
     margin: 0;
     font-size: 12px;
     font-weight: 700;
     color: var(--color-text-muted);
   }
 
-  .trada-guide-mobile-list {
+  .trada-flow-mobile-steps {
+    list-style: none;
+    margin: 0;
+    padding: 0;
     display: grid;
-    gap: 8px;
+    gap: 0;
   }
 
-  .trada-guide-mobile-card {
-    border: 0;
-    border-radius: 8px;
+  .trada-flow-mobile-step {
+    display: grid;
+    justify-items: stretch;
+  }
+
+  .trada-flow-node--mobile {
+    position: static;
+    width: auto;
+    height: auto;
     background: var(--color-surface-subtle, var(--color-surface-alt));
-    color: var(--color-text);
-    padding: 12px;
-    text-align: left;
-    display: grid;
-    gap: 6px;
-    cursor: pointer;
+    box-shadow: none;
   }
 
-  .trada-guide-mobile-card__head {
+  .trada-flow-node--mobile .trada-flow-node__module,
+  .trada-flow-node--mobile .trada-flow-node__action {
+    white-space: normal;
+  }
+
+  .trada-flow-mobile-connector {
     display: flex;
     align-items: center;
-    justify-content: space-between;
+    justify-content: center;
+    gap: 6px;
+    padding: 6px 0;
+    color: var(--color-brand-strong);
+    font-size: 11px;
+    font-weight: 600;
+  }
+}
+
+@media (max-width: 480px) {
+  .trada-overview-header__inner {
+    padding: 10px 12px;
     gap: 8px;
   }
 
-  .trada-guide-mobile-card__head strong {
+  .trada-overview-brand__text {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0;
+    line-height: 1.15;
+  }
+
+  .trada-overview-brand__text strong {
     font-size: 14px;
-    font-weight: 700;
-    margin-right: 6px;
   }
 
-  .trada-guide-mobile-card__en {
-    font-size: 12px;
-    color: var(--color-text-muted);
-  }
-
-  .trada-guide-kind-tag {
+  .trada-overview-brand__text span {
     font-size: 11px;
-    font-weight: 650;
-    padding: 2px 7px;
-    border-radius: 4px;
-    background: var(--color-surface);
-    color: var(--color-brand-strong);
   }
+}
 
-  .trada-guide-mobile-card__desc {
-    margin: 0;
-    font-size: 13px;
-    line-height: 1.45;
-    color: var(--color-text-muted);
-  }
-
-  .trada-guide-mobile-card__meta {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    flex-wrap: wrap;
-  }
-
-  .trada-guide-relation-chip {
-    font-size: 11px;
-    padding: 2px 7px;
-    border-radius: 4px;
-    background: var(--color-surface);
-    color: var(--color-text-muted);
-  }
-
-  /* Flow diagram becomes vertical step cards */
-  .trada-guide-flow {
-    flex-direction: column;
-    gap: 6px;
-  }
-
-  .trada-guide-flow__item {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 6px;
-  }
-
-  .trada-guide-flow__arrow-desktop {
-    display: none;
-  }
-
-  .trada-guide-flow__arrow-mobile {
-    display: block;
-  }
-
-  /* Tree diagram becomes indented vertical collapsible list */
-  .trada-guide-tree__root-row {
-    justify-content: stretch;
-  }
-
-  .trada-guide-tree__root-node {
-    width: 100%;
-    max-width: none;
-  }
-
-  .trada-guide-tree__branches {
+@media (max-width: 420px) {
+  .trada-overview-grid {
     grid-template-columns: 1fr;
-    border-top: 0;
-    border-left: 2px solid color-mix(in srgb, var(--color-brand) 38%, transparent);
-    padding-top: 0;
-    padding-left: 12px;
-    margin-left: 12px;
   }
 }

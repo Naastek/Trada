@@ -99,7 +99,7 @@ export function SharedMobileNavigationHarness() {
 export async function openPermissionManagement(user: ReturnType<typeof userEvent.setup>) {
   await screen.findByRole('heading', { name: /我的账号/i })
   await user.click(screen.getByRole('button', { name: /成员目录/i }))
-  await screen.findByRole('heading', { name: /成员目录/i })
+  await screen.findByRole('table', { name: /^成员目录$/i })
 }
 
 export function getAccountRow(username: string) {

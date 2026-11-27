@@ -72,9 +72,14 @@ if ('serviceWorker' in navigator) {
     retry.disabled = true
     sessionCheckInFlight = (async () => {
       try {
-        const previewResponse = await fetchSession('/trada/passauth/api/passauth/readonly-preview', {
-          headers: { accept: 'application/json' },
-        })
+        const [previewResponse, response] = await Promise.all([
+          fetchSession('/trada/passauth/api/passauth/readonly-preview', {
+            headers: { accept: 'application/json' },
+          }),
+          fetchSession('/trada/passauth/api/auth/me', {
+            headers: { accept: 'application/json', 'x-trada-preview-id': 'none' },
+          }),
+        ])
         if (!previewResponse.ok) throw new Error('身份状态暂不可用')
         const preview = await previewResponse.json()
         if (!preview || typeof preview.invalid !== 'boolean' || !Object.prototype.hasOwnProperty.call(preview, 'context')) throw new Error('身份状态无效')
@@ -83,9 +88,6 @@ if ('serviceWorker' in navigator) {
           window.location.assign('/trada/passauth/')
           return false
         }
-        const response = await fetchSession('/trada/passauth/api/auth/me', {
-          headers: { accept: 'application/json', 'x-trada-preview-id': 'none' },
-        })
 
         if (response.status === 401 || response.status === 403) {
           if (redirectOnMissing) showLoginEntry()

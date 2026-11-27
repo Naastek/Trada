@@ -113,8 +113,8 @@ describe('PassAuth UI', () => {
     await user.click(screen.getByRole('button', { name: '折叠菜单' }))
 
     expect(container.querySelector('.app-shell--sidebar-collapsed')).toBeInTheDocument()
-    const overviewTrigger = screen.getByRole('link', { name: '应用总览' })
-    expect(overviewTrigger).toHaveAttribute('title', '应用总览')
+    const overviewTrigger = screen.getByRole('button', { name: '所有应用' })
+    expect(overviewTrigger).toHaveAttribute('title', '所有应用')
     expect(screen.getByRole('button', { name: '展开菜单' })).toBeInTheDocument()
     await user.hover(overviewTrigger)
     expect(await screen.findByRole('menuitem', { name: /Stoka/ })).toBeInTheDocument()
@@ -247,7 +247,7 @@ describe('PassAuth UI', () => {
 
     const sidebar = await screen.findByRole('complementary', { name: /^PassAuth 侧边栏$/i })
     const version = within(sidebar).getByLabelText(`版本 ${formatAppReleaseVersionLabel(getAppReleaseVersion('passauth'))}`)
-    const switchLabel = within(sidebar).getByText('应用总览')
+    const switchLabel = within(sidebar).getByText('所有应用')
 
     expect(version).toHaveTextContent(formatAppReleaseVersionLabel(getAppReleaseVersion('passauth')))
     expect(version.compareDocumentPosition(switchLabel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeGreaterThan(0)

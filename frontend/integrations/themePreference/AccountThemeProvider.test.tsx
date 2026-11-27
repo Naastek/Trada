@@ -33,18 +33,18 @@ function ReadOnlyWorkspace() {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); localStorage.clear(); document.documentElement.dataset.theme = 'turquoise' })
 
 describe('AccountThemeProvider', () => {
-  it('holds the workspace until the actor GET and switches identities without old color', async () => {
+  it('renders immediately without fullscreen loading while the actor GET runs and switches identities without old color', async () => {
     const actorA = deferred<Response>()
     const actorB = deferred<Response>()
     vi.stubGlobal('fetch', vi.fn().mockImplementationOnce(() => actorA.promise).mockImplementationOnce(() => actorB.promise))
     const view = render(<AccountThemeProvider authUserId="actor-a"><Workspace /></AccountThemeProvider>)
-    expect(screen.queryByRole('button', { name: /工作区/ })).toBeNull()
-    expect(screen.getByText('正在读取主题设置…')).toBeTruthy()
+    expect(screen.queryByText('正在读取主题设置…')).toBeNull()
+    expect(screen.getByRole('button', { name: '工作区：turquoise' })).toBeTruthy()
     await act(async () => { actorA.resolve(Response.json({ theme: 'indigo', revision: 0 })); await actorA.promise })
     await waitFor(() => expect(screen.getByRole('button', { name: '工作区：indigo' })).toBeTruthy())
     expect(document.documentElement.dataset.theme).toBe('indigo')
     view.rerender(<AccountThemeProvider authUserId="actor-b"><Workspace /></AccountThemeProvider>)
-    expect(screen.queryByRole('button', { name: /工作区/ })).toBeNull()
+    expect(screen.getByRole('button', { name: '工作区：turquoise' })).toBeTruthy()
     expect(document.documentElement.dataset.theme).toBe('turquoise')
     await act(async () => { actorB.resolve(Response.json({ theme: 'terracotta', revision: 0 })); await actorB.promise })
     await waitFor(() => expect(screen.getByRole('button', { name: '工作区：terracotta' })).toBeTruthy())

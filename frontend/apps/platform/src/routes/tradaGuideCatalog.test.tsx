@@ -1,59 +1,82 @@
 import { describe, expect, it } from 'vitest'
-import { RUNTIME_ENABLED_APPS } from '@trada/shared/appManifest'
+import { RUNTIME_ENABLED_APPS, type RuntimeEnabledAppKey } from '@trada/shared/appManifest'
 import {
-  TRADA_APP_GUIDES,
-  TRADA_APP_GUIDE_BY_KEY,
-  TRADA_GUIDE_GROUPS,
-  TRADA_PANORAMA_EDGES,
-  getAppRelations,
+  DEFAULT_WORKFLOW_CHAIN_ID,
+  TRADA_APP_ENTRIES,
+  TRADA_APP_ENTRY_BY_KEY,
+  TRADA_APP_GROUPS,
+  TRADA_WORKFLOW_CHAINS,
+  TRADA_WORKFLOW_CHAIN_BY_ID,
 } from './tradaGuideCatalog'
+
+const FORBIDDEN_TERMS = [
+  'SQLite',
+  'PostgreSQL',
+  'schema',
+  '数据边界',
+  '流程图',
+  '树状图',
+  '返回全景',
+  '打开应用',
+  '上游依赖',
+  '下游协作',
+]
 
 describe('tradaGuideCatalog', () => {
   it('stays 1:1 aligned with every runtime-enabled app in app-manifest.json', () => {
-    expect(TRADA_APP_GUIDES.map((entry) => entry.key).sort()).toEqual(
+    expect(TRADA_APP_ENTRIES.map((entry) => entry.key).sort()).toEqual(
       RUNTIME_ENABLED_APPS.map((app) => app.key).sort(),
     )
 
     for (const app of RUNTIME_ENABLED_APPS) {
-      const entry = TRADA_APP_GUIDE_BY_KEY.get(app.key)
-      expect(entry, `missing guide entry for ${app.key}`).toBeDefined()
+      const entry = TRADA_APP_ENTRY_BY_KEY.get(app.key)
+      expect(entry, `missing entry for ${app.key}`).toBeDefined()
       expect(entry?.label).toBe(app.label)
       expect(entry?.chineseName).toBe(app.chineseName)
       expect(entry?.href).toBe(app.publicBasePath)
-      expect(entry?.tagline.trim().length).toBeGreaterThan(0)
-      expect(entry?.dataBoundary.trim().length).toBeGreaterThan(0)
     }
+
+    expect(TRADA_APP_GROUPS.reduce((sum, group) => sum + group.apps.length, 0)).toBe(RUNTIME_ENABLED_APPS.length)
   })
 
-  it('defines valid tree or flow diagram nodes for every app', () => {
-    const flowKeys = TRADA_APP_GUIDES.filter((entry) => entry.diagramKind === 'flow').map((entry) => entry.key).sort()
-    const treeKeys = TRADA_APP_GUIDES.filter((entry) => entry.diagramKind === 'tree').map((entry) => entry.key).sort()
+  it('covers all 11 runtime-enabled apps across the cross-app workflow chains with valid edges', () => {
+    expect(TRADA_WORKFLOW_CHAIN_BY_ID.has(DEFAULT_WORKFLOW_CHAIN_ID)).toBe(true)
+    expect(TRADA_WORKFLOW_CHAINS.length).toBeGreaterThanOrEqual(4)
 
-    expect(flowKeys).toEqual(['buttercheck', 'expenses', 'formdesk', 'pacta', 'richer', 'seal'])
-    expect(treeKeys).toEqual(['calculator', 'folio', 'label', 'passauth', 'stoka'])
+    const coveredApps = new Set<RuntimeEnabledAppKey>()
+    for (const chain of TRADA_WORKFLOW_CHAINS) {
+      const nodeIds = new Set(chain.nodes.map((node) => node.id))
+      expect(nodeIds.size).toBe(chain.nodes.length)
+      expect(chain.edges.length).toBeGreaterThanOrEqual(2)
 
-    for (const entry of TRADA_APP_GUIDES) {
-      if (entry.diagramKind === 'tree') {
-        expect(entry.treeRoot, `${entry.key} treeRoot`).toBeDefined()
-        expect(entry.treeRoot?.children?.length ?? 0).toBeGreaterThanOrEqual(2)
-      } else {
-        expect(entry.flowSteps?.length ?? 0).toBeGreaterThanOrEqual(3)
+      for (const node of chain.nodes) {
+        expect(TRADA_APP_ENTRY_BY_KEY.has(node.appKey)).toBe(true)
+        expect(node.module.trim().length).toBeGreaterThan(0)
+        expect(node.action.trim().length).toBeGreaterThan(0)
+        expect(node.action.length).toBeLessThanOrEqual(16)
+        coveredApps.add(node.appKey)
+      }
+
+      for (const edge of chain.edges) {
+        expect(nodeIds.has(edge.from), `${chain.id}: missing from node ${edge.from}`).toBe(true)
+        expect(nodeIds.has(edge.to), `${chain.id}: missing to node ${edge.to}`).toBe(true)
+        expect(edge.from).not.toBe(edge.to)
       }
     }
+
+    expect([...coveredApps].sort()).toEqual(RUNTIME_ENABLED_APPS.map((app) => app.key).sort())
   })
 
-  it('keeps all panorama relation edges pointing to valid runtime-enabled apps', () => {
-    expect(TRADA_PANORAMA_EDGES.length).toBeGreaterThan(0)
-    for (const edge of TRADA_PANORAMA_EDGES) {
-      expect(TRADA_APP_GUIDE_BY_KEY.has(edge.from)).toBe(true)
-      expect(TRADA_APP_GUIDE_BY_KEY.has(edge.to)).toBe(true)
-      expect(edge.from).not.toBe(edge.to)
-      expect(edge.label.trim().length).toBeGreaterThan(0)
-    }
+  it('keeps workflow copy free of developer jargon and redundant UI labels', () => {
+    const allCopy = TRADA_WORKFLOW_CHAINS.flatMap((chain) => [
+      chain.title,
+      ...chain.lanes.map((lane) => lane.title ?? ''),
+      ...chain.nodes.flatMap((node) => [node.module, node.action]),
+      ...chain.edges.map((edge) => edge.label ?? ''),
+    ]).join(' ')
 
-    const folioRelations = getAppRelations('folio')
-    expect(folioRelations.upstream.length).toBeGreaterThan(0)
-    expect(folioRelations.downstream.length).toBeGreaterThanOrEqual(4)
-    expect(TRADA_GUIDE_GROUPS.reduce((sum, group) => sum + group.apps.length, 0)).toBe(RUNTIME_ENABLED_APPS.length)
+    for (const term of FORBIDDEN_TERMS) {
+      expect(allCopy).not.toContain(term)
+    }
   })
 })

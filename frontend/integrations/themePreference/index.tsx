@@ -2,7 +2,6 @@ import { useEffect, useMemo, useSyncExternalStore, type ReactNode } from 'react'
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { usePreviewChrome } from '@trada/ui/shell'
 import { SESSION_REVOKED_EVENT, SESSION_REVOKED_STORAGE_KEY, notifySessionRevoked } from '@trada/ui/sessionGuard'
-import { FullscreenState, LoadingState } from '@trada/ui/states'
 import { ThemeProvider } from '@trada/ui/theme'
 import { createToastDispatcher } from '@trada/ui/toast'
 import { createThemePreferenceController, DEFAULT_THEME, THEME_CACHE_PREFIX } from './themePreferenceController'
@@ -69,11 +68,6 @@ export function AccountThemeProvider({ authUserId, preview = false, toastEventNa
   if (!authUserId && !isPreview) {
     return <ThemeProvider theme={DEFAULT_THEME} onThemeChange={() => undefined} readOnly readOnlyReason="当前模式无法保存主题设置">
       {children}
-    </ThemeProvider>
-  }
-  if (!state.ready) {
-    return <ThemeProvider theme={DEFAULT_THEME} onThemeChange={() => undefined} readOnly>
-      <FullscreenState loading><LoadingState message="正在读取主题设置…" /></FullscreenState>
     </ThemeProvider>
   }
   return <ThemeProvider

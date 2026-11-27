@@ -25,8 +25,8 @@ const allOptions = [
 ]
 
 function openMenu() {
-  fireEvent.keyDown(screen.getByRole('link', { name: '应用总览' }), { key: 'ArrowDown' })
-  return screen.findByRole('menu', { name: '应用总览' })
+  fireEvent.keyDown(screen.getByRole('button', { name: '所有应用' }), { key: 'ArrowDown' })
+  return screen.findByRole('menu', { name: '所有应用' })
 }
 
 it('renders fixed category order, omits empty categories, and preserves the permitted options', async () => {
@@ -34,7 +34,7 @@ it('renders fixed category order, omits empty categories, and preserves the perm
   await openMenu()
 
   expect(screen.getAllByRole('group').map((group) => group.getAttribute('aria-label'))).toEqual([
-    '应用总览',
+    '所有应用',
     '效率工具',
     '流程办理',
     '业务管理',
@@ -47,12 +47,12 @@ it('renders fixed category order, omits empty categories, and preserves the perm
   ]} />)
 
   expect(screen.getAllByRole('group').map((group) => group.getAttribute('aria-label'))).toEqual([
-    '应用总览',
+    '所有应用',
     '效率工具',
     '流程办理',
   ])
   expect(screen.getAllByRole('menuitem').map((item) => item.getAttribute('aria-label') ?? item.textContent)).toEqual([
-    '进入应用总览全景导览',
+    '进入所有应用业务流程',
     'Label 样品标签',
     'Seal 用印归档',
   ])
@@ -62,10 +62,10 @@ it('renders fixed category order, omits empty categories, and preserves the perm
 
 it('keeps keyboard navigation continuous across category boundaries', async () => {
   render(<AppSwitchMenu options={allOptions} />)
-  const trigger = screen.getByRole('link', { name: '应用总览' })
+  const trigger = screen.getByRole('button', { name: '所有应用' })
   fireEvent.keyDown(trigger, { key: 'ArrowDown' })
 
-  const overviewItem = await screen.findByRole('menuitem', { name: /进入应用总览/ })
+  const overviewItem = await screen.findByRole('menuitem', { name: /进入所有应用/ })
   await waitFor(() => expect(overviewItem).toHaveFocus())
   fireEvent.keyDown(overviewItem, { key: 'ArrowDown' })
   const formDesk = screen.getByRole('menuitem', { name: 'FormDesk 制单' })
@@ -83,5 +83,5 @@ it('closes without navigation when the current app is chosen', async () => {
 
   const current = screen.getByRole('menuitem', { name: 'Label 样品标签' })
   expect(fireEvent.click(current)).toBe(false)
-  await waitFor(() => expect(screen.getByRole('link', { name: '应用总览' })).toHaveAttribute('aria-expanded', 'false'))
+  await waitFor(() => expect(screen.getByRole('button', { name: '所有应用' })).toHaveAttribute('aria-expanded', 'false'))
 })

@@ -15,11 +15,11 @@ const emptyCatalog: Catalog = { entities: [], contacts: [] }
 
 it('keeps every manifest App available in the mobile switcher and marks Label as current', async () => {
   await renderEditor()
-  fireEvent.click(screen.getByRole('button', { name: '打开应用总览' }))
+  fireEvent.click(screen.getByRole('button', { name: '打开所有应用' }))
   const menu = document.querySelector('.mobile-app-switch-panel')!
   const options = appSwitchOptionsFor('label')
   expect(within(menu as HTMLElement).getAllByRole('link')).toHaveLength(options.length + 1)
-  expect(within(menu as HTMLElement).getByRole('link', { name: /进入应用总览/ })).toHaveAttribute('href', '/trada/passauth/?view=overview')
+  expect(within(menu as HTMLElement).getByRole('link', { name: /进入所有应用/ })).toHaveAttribute('href', '/trada/passauth/?view=overview')
   for (const option of options) {
     const link = within(menu as HTMLElement).getByRole('link', { name: `${option.label} ${option.description}` })
     expect(link).toHaveAttribute('href', option.href)

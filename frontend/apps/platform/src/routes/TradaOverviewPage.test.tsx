@@ -17,7 +17,7 @@ describe('TradaOverviewPage integration in PassAuth', () => {
     vi.unstubAllGlobals()
   })
 
-  it('renders standalone overview page for regular users without PassAuth admin sidebar and supports drilling into flow/tree diagrams', async () => {
+  it('renders standalone 所有应用 page with clean app cards and cross-app business flowcharts without redundant controls', async () => {
     const normalAccount = {
       ...adminAccount,
       id: 'user-normal',
@@ -58,36 +58,42 @@ describe('TradaOverviewPage integration in PassAuth', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '应用入口' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '所有应用' })).toBeInTheDocument()
     expect(screen.queryByRole('complementary', { name: 'PassAuth 侧边栏' })).not.toBeInTheDocument()
 
-    const launcher = screen.getByRole('region', { name: '快捷进入应用' })
+    // Ensure zero redundant/jargon elements exist on the page.
+    for (const forbidden of ['流程图', '树状图', '返回全景', '打开应用', '数据边界', '上游依赖', '下游协作']) {
+      expect(screen.queryByText(forbidden)).not.toBeInTheDocument()
+    }
+
+    const launcher = screen.getByRole('region', { name: '所有应用入口' })
     expect(within(launcher).getByRole('link', { name: /制单\s*FormDesk/i })).toHaveAttribute('href', '/trada/formdesk/')
     expect(within(launcher).getByText('Richer · 未开通')).toBeInTheDocument()
 
-    await user.click(within(launcher).getByRole('button', { name: '查看 制单 图解' }))
+    // Default workflow chain is displayed.
+    expect(screen.getByRole('tab', { name: '资料建档与合同录入' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('region', { name: '资料建档与合同录入 跨软件流程' })).toBeInTheDocument()
+
+    // Switch to another workflow chain.
+    await user.click(screen.getByRole('tab', { name: '发运费用与利润核销' }))
     expect(window.location.search).toContain('view=overview')
-    expect(window.location.search).toContain('app=formdesk')
-    expect(screen.getByRole('list', { name: '制单 流程图' })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: '打开应用' })).toHaveAttribute('href', '/trada/formdesk/')
+    expect(window.location.search).toContain('flow=ship-profit-settle')
+    expect(screen.getByRole('region', { name: '发运费用与利润核销 跨软件流程' })).toBeInTheDocument()
 
-    await user.click(screen.getByRole('tab', { name: '资料中心' }))
-    expect(window.location.search).toContain('app=folio')
-    expect(screen.getByLabelText('资料中心 树状图')).toBeInTheDocument()
-
+    // Navigate to account center.
     await user.click(screen.getByRole('button', { name: '账号中心' }))
     expect(await screen.findByRole('heading', { name: '我的账号' })).toBeInTheDocument()
     expect(window.location.search).toContain('view=account')
-    expect(window.location.search).not.toContain('app=')
+    expect(window.location.search).not.toContain('flow=')
   })
 
-  it('restores the selected app diagram when reloading ?view=overview&app=richer', async () => {
-    window.history.replaceState(null, '', '/trada/passauth/?view=overview&app=richer')
+  it('restores the selected workflow chain when reloading ?view=overview&flow=plan-order-seal', async () => {
+    window.history.replaceState(null, '', '/trada/passauth/?view=overview&flow=plan-order-seal')
     mockFetchForAdmin()
 
     render(<App />)
 
-    expect(await screen.findByRole('list', { name: '管理会计 流程图' })).toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: '管理会计' })).toHaveAttribute('aria-selected', 'true')
+    expect(await screen.findByRole('region', { name: '计划测算与订单制单盖章 跨软件流程' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: '计划测算与订单制单盖章' })).toHaveAttribute('aria-selected', 'true')
   })
 })

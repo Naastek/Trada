@@ -35,7 +35,12 @@ const offlinePage = `<!doctype html>
 </html>`
 
 self.addEventListener('activate', (event) => {
-  event.waitUntil(self.clients.claim())
+  event.waitUntil((async () => {
+    if (self.registration?.navigationPreload) {
+      await self.registration.navigationPreload.enable()
+    }
+    await self.clients.claim()
+  })())
 })
 
 self.addEventListener('fetch', (event) => {
@@ -52,11 +57,19 @@ self.addEventListener('fetch', (event) => {
   )
   if (!isPage) return
 
-  event.respondWith(fetch(request, { cache: 'no-store' }).catch(() => new Response(offlinePage, {
-    headers: {
-      'Content-Type': 'text/html; charset=utf-8',
-      'Cache-Control': 'no-store',
-      'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'self'",
-    },
-  })))
+  event.respondWith((async () => {
+    try {
+      const preloadResponse = await event.preloadResponse
+      if (preloadResponse) return preloadResponse
+      return await fetch(request)
+    } catch {
+      return new Response(offlinePage, {
+        headers: {
+          'Content-Type': 'text/html; charset=utf-8',
+          'Cache-Control': 'no-store',
+          'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'self'",
+        },
+      })
+    }
+  })())
 })

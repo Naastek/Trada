@@ -119,10 +119,13 @@ test('root launcher routes active or invalid previews to the shared recovery UI 
     const requests = []
     const { navigations, elements } = runLauncher(async path => {
       requests.push(path)
-      return { ok: true, json: async () => preview }
+      return {
+        ok: true,
+        json: async () => path.endsWith('readonly-preview') ? preview : { account: { displayName: '示例用户', grants: [] } },
+      }
     })
     await flushLauncher()
-    assert.deepEqual(requests, ['/trada/passauth/api/passauth/readonly-preview'])
+    assert.ok(requests.includes('/trada/passauth/api/passauth/readonly-preview'))
     assert.deepEqual(navigations, ['/trada/passauth/'])
     assert.equal(elements.get('app-launcher').hidden, true)
   }
@@ -141,7 +144,7 @@ test('login check timeout exposes retry and shares one request with pull to refr
       : { account: { displayName: '示例用户', grants: [] } } }
   })
   refresh()
-  assert.equal(requests.length, 1)
+  assert.equal(requests.length, 2)
   rejectRequest(new globalThis.DOMException('Timed out', 'TimeoutError'))
   await flushLauncher()
   assert.equal(elements.get('session-retry').hidden, false)
@@ -151,7 +154,7 @@ test('login check timeout exposes retry and shares one request with pull to refr
   elements.get('session-retry').click()
   refresh()
   await flushLauncher()
-  assert.equal(requests.length, 3)
+  assert.equal(requests.length, 4)
   assert.equal(elements.get('app-launcher').hidden, false)
   assert.match(elements.get('session-status').textContent, /示例用户/)
   assert.deepEqual(navigations, ['/trada/passauth/?view=overview'])
@@ -384,13 +387,13 @@ test('app login screens do not sync raw passwords to the peer app', () => {
 test('app sidebars expose a C-mode app switch menu above the account footer', () => {
   // The app-switch menu markup lives once in the shared @trada/ui shell; apps wire it.
   const sharedSwitchTrigger =
-    uiShell.match(/<a[\s\S]*?className="sidebar-app-switch__summary"[\s\S]*?<\/a>/)?.[0] ?? ''
+    uiShell.match(/<button[\s\S]*?className="sidebar-app-switch__summary"[\s\S]*?<\/button>/)?.[0] ?? ''
 
-  assert.match(uiShell, /label = '应用总览'/)
+  assert.match(uiShell, /label = '所有应用'/)
   assert.match(uiShell, /import \{ FloatingPopover \} from '\.\/floating'/)
   assert.match(
     uiShell,
-    /<div className="sidebar-app-switch">[\s\S]*?<a[\s\S]*?className="sidebar-app-switch__summary"[\s\S]*?aria-haspopup="menu"[\s\S]*?aria-expanded=\{open\}[\s\S]*?aria-controls=\{open \? menuId : undefined\}[\s\S]*?className="sidebar-app-switch__label"[\s\S]*?<FloatingPopover[\s\S]*?open=\{open\}[\s\S]*?anchorRef=\{triggerRef\}[\s\S]*?placement=\{collapsed \? 'right-end' : 'top-start'\}[\s\S]*?role="menu"[\s\S]*?label=\{label\}[\s\S]*?id=\{menuId\}[\s\S]*?className="sidebar-app-switch__menu"[\s\S]*?options\.map[\s\S]*?aria-current=\{option\.current \? 'page' : undefined\}[\s\S]*?role="menuitem"[\s\S]*?href=\{option\.href\}[\s\S]*?\{option\.description\}[\s\S]*?\{option\.label\}/,
+    /<div className="sidebar-app-switch">[\s\S]*?<button[\s\S]*?className="sidebar-app-switch__summary"[\s\S]*?aria-haspopup="menu"[\s\S]*?aria-expanded=\{open\}[\s\S]*?aria-controls=\{open \? menuId : undefined\}[\s\S]*?className="sidebar-app-switch__label"[\s\S]*?<FloatingPopover[\s\S]*?open=\{open\}[\s\S]*?anchorRef=\{triggerRef\}[\s\S]*?placement=\{collapsed \? 'right-end' : 'top-start'\}[\s\S]*?role="menu"[\s\S]*?label=\{label\}[\s\S]*?id=\{menuId\}[\s\S]*?className="sidebar-app-switch__menu"[\s\S]*?options\.map[\s\S]*?aria-current=\{option\.current \? 'page' : undefined\}[\s\S]*?role="menuitem"[\s\S]*?href=\{option\.href\}[\s\S]*?\{option\.description\}[\s\S]*?\{option\.label\}/,
   )
   assert.doesNotMatch(sharedSwitchTrigger, /ChevronDown|FormDesk|Stoka|Document Desk|Supply Plan/)
 

@@ -169,7 +169,6 @@ export function SidebarFolioGroup({
   )
 }
 
-const APP_EXIT_TRANSITION_MS = 120
 const APP_NAV_CANCEL_RECOVERY_MS = 3500
 
 function supportsCrossDocumentViewTransition(): boolean {
@@ -188,11 +187,9 @@ function navigateWithAppTransition(href: string, onCancel?: () => void) {
   if (typeof window === 'undefined') return
   const useFallbackExit = shouldUseFallbackAppExitTransition()
   let settled = false
-  let exitTimer: number | undefined
   let recoveryTimer: number | undefined
 
   const cleanup = () => {
-    if (exitTimer !== undefined) window.clearTimeout(exitTimer)
     if (recoveryTimer !== undefined) window.clearTimeout(recoveryTimer)
     window.removeEventListener('beforeunload', handleBeforeUnload)
     window.removeEventListener('pagehide', handlePageHide)
@@ -219,25 +216,13 @@ function navigateWithAppTransition(href: string, onCancel?: () => void) {
     }
   }
 
-  const performAssign = () => {
-    window.addEventListener('beforeunload', handleBeforeUnload)
-    window.addEventListener('pagehide', handlePageHide)
-    if (useFallbackExit) {
-      recoveryTimer = window.setTimeout(recoverCancelledNavigation, APP_NAV_CANCEL_RECOVERY_MS)
-    }
-    window.location.assign(href)
+  window.addEventListener('beforeunload', handleBeforeUnload)
+  window.addEventListener('pagehide', handlePageHide)
+  if (useFallbackExit) {
+    document.documentElement.classList.add('trada-app-navigating-out')
+    recoveryTimer = window.setTimeout(recoverCancelledNavigation, APP_NAV_CANCEL_RECOVERY_MS)
   }
-
-  if (!useFallbackExit) {
-    performAssign()
-    return
-  }
-
-  document.documentElement.classList.add('trada-app-navigating-out')
-  exitTimer = window.setTimeout(() => {
-    exitTimer = undefined
-    performAssign()
-  }, APP_EXIT_TRANSITION_MS)
+  window.location.assign(href)
 }
 
 const APP_SWITCH_HOVER_OPEN_DELAY_MS = 120
@@ -259,11 +244,11 @@ function isCurrentOverviewLocation(overviewHref: string): boolean {
   }
 }
 
-/** Shared desktop overview link & hover quick-switch menu for expanded and collapsed sidebars. */
+/** Shared desktop hover & click app-switch menu for expanded and collapsed sidebars. */
 export function AppSwitchMenu({
   options,
   collapsed = false,
-  label = '应用总览',
+  label = '所有应用',
   overviewHref = TRADA_OVERVIEW_PATH,
 }: {
   options: readonly AppSwitchMenuOption[]
@@ -273,7 +258,7 @@ export function AppSwitchMenu({
 }) {
   const [open, setOpen] = useState(false)
   const [keyboardOpen, setKeyboardOpen] = useState(false)
-  const triggerRef = useRef<HTMLAnchorElement | null>(null)
+  const triggerRef = useRef<HTMLButtonElement | null>(null)
   const openTimerRef = useRef<number | null>(null)
   const closeTimerRef = useRef<number | null>(null)
   const lastPointerTypeRef = useRef<string>('')
@@ -353,9 +338,9 @@ export function AppSwitchMenu({
 
   return (
     <div className="sidebar-app-switch">
-      <a
+      <button
         className="sidebar-app-switch__summary"
-        href={overviewHref}
+        type="button"
         ref={triggerRef}
         data-collapsed={collapsed || undefined}
         aria-label={label}
@@ -363,19 +348,13 @@ export function AppSwitchMenu({
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
-        aria-current={overviewCurrent ? 'page' : undefined}
         onPointerDown={(event) => { lastPointerTypeRef.current = event.pointerType }}
         onMouseEnter={scheduleHoverOpen}
         onMouseLeave={scheduleHoverClose}
-        onClick={(event) => {
-          if (isNoHoverTouchDevice() || lastPointerTypeRef.current === 'touch') {
-            event.preventDefault()
-            clearHoverTimers()
-            setKeyboardOpen(false)
-            setOpen((value) => !value)
-            return
-          }
-          handleLinkNavigation(event, overviewHref, overviewCurrent)
+        onClick={() => {
+          clearHoverTimers()
+          setKeyboardOpen(false)
+          setOpen((value) => !value)
         }}
         onKeyDown={(event) => {
           if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
@@ -387,7 +366,7 @@ export function AppSwitchMenu({
       >
         <span aria-hidden="true" className="sidebar-app-switch__icon"><LayoutGrid size={15} /></span>
         {collapsed ? null : <span className="sidebar-app-switch__label">{label}</span>}
-      </a>
+      </button>
       <FloatingPopover
         open={open}
         onClose={() => {
@@ -414,8 +393,8 @@ export function AppSwitchMenu({
             href={overviewHref}
             onClick={(event) => handleLinkNavigation(event, overviewHref, overviewCurrent)}
           >
-            <span className="sidebar-app-switch__option-name">进入应用总览</span>
-            <span className="sidebar-app-switch__action">全景导览</span>
+            <span className="sidebar-app-switch__option-name">进入所有应用</span>
+            <span className="sidebar-app-switch__action">业务流程</span>
           </a>
         </div>
         {groups.map((group) => (
@@ -535,7 +514,7 @@ export function MobileAppSwitch({
   const overviewPending = pendingKey === '__overview__'
 
   return <nav aria-labelledby={headingId} className={standalone ? 'mobile-app-switch mobile-app-switch--standalone' : 'mobile-menu__section mobile-app-switch'}>
-    <h2 id={headingId} className={standalone ? 'mobile-menu__heading' : undefined}>应用总览</h2>
+    <h2 id={headingId} className={standalone ? 'mobile-menu__heading' : undefined}>所有应用</h2>
     <a
       aria-busy={overviewPending || undefined}
       aria-current={overviewCurrent ? 'page' : undefined}
@@ -544,8 +523,8 @@ export function MobileAppSwitch({
       href={overviewHref}
       onClick={(event) => handleNavigationClick(event, '__overview__', overviewHref, overviewCurrent)}
     >
-      <strong>进入应用总览</strong>
-      <span>{overviewPending ? <><LoaderCircle aria-hidden="true" className="trada-button__spinner" size={12} /> 正在打开…</> : '全景导览'}</span>
+      <strong>进入所有应用</strong>
+      <span>{overviewPending ? <><LoaderCircle aria-hidden="true" className="trada-button__spinner" size={12} /> 正在打开…</> : '业务流程'}</span>
     </a>
     {groupAppSwitchOptions(options).map((group) => (
       <section aria-label={group.label} className="mobile-app-switch__group" key={group.key}>
@@ -1217,7 +1196,7 @@ export function AppShell({
               aria-expanded={appSwitchOpen}
               className="mobile-app-switch-toggle"
               icon={appSwitchOpen ? <X aria-hidden="true" size={18} /> : <LayoutGrid aria-hidden="true" size={18} />}
-              label={appSwitchOpen ? '关闭应用总览' : '打开应用总览'}
+              label={appSwitchOpen ? '关闭所有应用' : '打开所有应用'}
               light={true}
               onClick={handleToggleAppSwitch}
             />

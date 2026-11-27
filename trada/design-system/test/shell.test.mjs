@@ -129,16 +129,20 @@ test('shared shell owns the app sub-version above the desktop software switch', 
     assert.equal(document.querySelector('.sidebar-end .sidebar-version'), null)
     await render(h(AppShell, shellProps(true), '内容'))
     assert.equal(document.querySelector('.sidebar-version'), null)
-    const switchLink = document.querySelector('a[aria-label="应用总览"]')
-    assert.equal(switchLink.title, '应用总览')
-    assert.equal(switchLink.getAttribute('href'), '/trada/passauth/?view=overview')
-    assert.equal(switchLink.querySelector('.sidebar-app-switch__label'), null)
-    await act(async () => switchLink.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })))
-    assert.equal(switchLink.getAttribute('aria-expanded'), 'true')
-    assert.equal(document.querySelector('[role="menu"]').getAttribute('aria-label'), '应用总览')
+    const switchButton = document.querySelector('button[aria-label="所有应用"]')
+    assert.equal(switchButton.title, '所有应用')
+    assert.equal(switchButton.getAttribute('href'), null)
+    assert.equal(switchButton.querySelector('.sidebar-app-switch__label'), null)
+    await act(async () => switchButton.click())
+    assert.equal(switchButton.getAttribute('aria-expanded'), 'true')
+    assert.equal(document.querySelector('[role="menu"]').getAttribute('aria-label'), '所有应用')
+    await act(async () => switchButton.click())
+    assert.equal(switchButton.getAttribute('aria-expanded'), 'false')
+    await act(async () => switchButton.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })))
+    assert.equal(switchButton.getAttribute('aria-expanded'), 'true')
     await act(async () => document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
-    assert.equal(switchLink.getAttribute('aria-expanded'), 'false')
-    assert.equal(document.activeElement, switchLink)
+    assert.equal(switchButton.getAttribute('aria-expanded'), 'false')
+    assert.equal(document.activeElement, switchButton)
   })
   const cluster = rule(shellCss, '.sidebar-switch-cluster'), versionRow = rule(shellCss, '.sidebar-version-row'), version = rule(shellCss, '.sidebar-version')
   assert.equal(cluster.display, 'grid'); assert.equal(cluster.position, 'relative'); assert.equal(versionRow.position, 'absolute')
@@ -350,24 +354,21 @@ test('cross-app fallback fade activates when ::view-transition-new(root) is supp
       ]
       await render(h(AppShell, { ...shellProps(), appSwitchOptions: options }, '内容'))
 
-      // Open mobile app switcher and click Richer: browser supports ::view-transition-new(root)
-      // but lacks onpageswap/onpagereveal/CSSViewTransitionRule -> must use fallback fade.
+      // Open mobile app switcher and click Richer: navigates immediately without artificial delay,
+      // and recovers cleanly if beforeunload cancels leaving.
       await act(async () => document.querySelector('.mobile-app-switch-toggle').click())
       const targetLink = document.querySelector('.mobile-app-switch-panel a[href="/trada/richer/"]')
       await act(async () => targetLink.click())
-      assert.equal(document.documentElement.classList.contains('trada-app-navigating-out'), true)
-      assert.equal(targetLink.getAttribute('data-navigating'), 'true')
-
-      // Wait for fallback timer (120ms) + cancelled beforeunload recovery.
-      await act(async () => new Promise(resolve => setTimeout(resolve, 180)))
       assert.deepEqual(navigated, ['/trada/richer/'])
+
+      // Wait a tick for cancelled beforeunload recovery.
+      await act(async () => new Promise(resolve => setTimeout(resolve, 20)))
       assert.equal(document.documentElement.classList.contains('trada-app-navigating-out'), false)
       assert.equal(targetLink.getAttribute('data-navigating'), null)
 
-      // Allow leaving and click again -> must be able to navigate a second time.
+      // Allow leaving and click again -> must be able to navigate a second time immediately.
       cancelLeave = false
       await act(async () => targetLink.click())
-      await act(async () => new Promise(resolve => setTimeout(resolve, 180)))
       assert.deepEqual(navigated, ['/trada/richer/', '/trada/richer/'])
       // Simulate pagehide on successful leave.
       await act(async () => domWindow.dispatchEvent(new domWindow.Event('pagehide')))

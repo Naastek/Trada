@@ -1,37 +1,25 @@
-import { useMemo, useState } from 'react'
-import {
-  ArrowDown,
-  ArrowRight,
-  ChevronDown,
-  ChevronRight,
-  ExternalLink,
-  GitBranch,
-  LayoutGrid,
-  LogOut,
-  Minus,
-  Plus,
-  RotateCcw,
-  UserCircle2,
-  Workflow,
-} from 'lucide-react'
+import { useMemo } from 'react'
+import { ArrowDown, LayoutGrid, LogOut, UserCircle2 } from 'lucide-react'
 import type { RuntimeEnabledAppKey } from '@trada/shared/appManifest'
-import { Button, IconButton } from '@trada/ui/controls'
-import { StatusBadge } from '@trada/ui/states'
+import { Button } from '@trada/ui/controls'
 import type { CurrentAccount } from '../api'
 import {
-  TRADA_APP_GUIDES,
-  TRADA_APP_GUIDE_BY_KEY,
-  TRADA_GUIDE_GROUPS,
-  TRADA_PANORAMA_EDGES,
-  getAppRelations,
-  type TradaAppGuideEntry,
+  DEFAULT_WORKFLOW_CHAIN_ID,
+  TRADA_APP_ENTRY_BY_KEY,
+  TRADA_APP_GROUPS,
+  TRADA_WORKFLOW_CHAINS,
+  TRADA_WORKFLOW_CHAIN_BY_ID,
+  type WorkflowChain,
+  type WorkflowChainId,
+  type WorkflowFlowEdge,
+  type WorkflowFlowNode,
 } from './tradaGuideCatalog'
 
 interface TradaOverviewPageProps {
   account: CurrentAccount
-  selectedApp: RuntimeEnabledAppKey | null
+  selectedFlow: WorkflowChainId
   loggingOut: boolean
-  onSelectApp: (appKey: RuntimeEnabledAppKey | null) => void
+  onSelectFlow: (flowId: WorkflowChainId) => void
   onOpenAccountCenter: () => void
   onLogout: () => void
 }
@@ -46,373 +34,229 @@ function canAccessApp(account: CurrentAccount, appKey: RuntimeEnabledAppKey): bo
   return account.grants.some((grant) => grant.moduleKey === appKey && grant.enabled)
 }
 
-interface PanoramaNodePosition {
+interface NodeRect {
   x: number
   y: number
   width: number
   height: number
 }
 
-const PANORAMA_WIDTH = 1080
-const PANORAMA_HEIGHT = 480
-const NODE_WIDTH = 204
-const NODE_HEIGHT = 72
+const NODE_HEIGHT = 92
+const COL_GAP = 64
+const ROW_GAP = 64
+const STAGE_PAD_X = 20
+const STAGE_PAD_Y = 20
 
-const PANORAMA_COLUMNS: readonly {
-  categoryKey: string
-  label: string
-  x: number
-  keys: readonly RuntimeEnabledAppKey[]
-}[] = [
-  { categoryKey: 'foundation', label: '基础服务', x: 24, keys: ['passauth', 'folio'] },
-  { categoryKey: 'tools', label: '效率工具', x: 298, keys: ['formdesk', 'buttercheck', 'calculator', 'label'] },
-  { categoryKey: 'workflows', label: '流程办理', x: 572, keys: ['seal', 'expenses'] },
-  { categoryKey: 'management', label: '业务管理', x: 846, keys: ['stoka', 'pacta', 'richer'] },
-]
-
-function buildPanoramaPositions(): Map<RuntimeEnabledAppKey, PanoramaNodePosition> {
-  const positions = new Map<RuntimeEnabledAppKey, PanoramaNodePosition>()
-  const topOffset = 58
-  const usableHeight = PANORAMA_HEIGHT - topOffset - 24
-
-  for (const column of PANORAMA_COLUMNS) {
-    const count = column.keys.length
-    const gap = 22
-    const totalHeight = count * NODE_HEIGHT + Math.max(0, count - 1) * gap
-    const startY = topOffset + Math.max(0, Math.round((usableHeight - totalHeight) / 2))
-    column.keys.forEach((key, index) => {
-      positions.set(key, {
-        x: column.x,
-        y: startY + index * (NODE_HEIGHT + gap),
-        width: NODE_WIDTH,
-        height: NODE_HEIGHT,
-      })
-    })
-  }
-  return positions
+function nodeWidthForCols(cols: number): number {
+  return cols >= 4 ? 228 : 264
 }
 
-const PANORAMA_POSITIONS = buildPanoramaPositions()
+function buildNodeLayout(chain: WorkflowChain): {
+  width: number
+  height: number
+  rects: Map<string, NodeRect>
+} {
+  const nodeWidth = nodeWidthForCols(chain.cols)
+  const rects = new Map<string, NodeRect>()
+  for (const node of chain.nodes) {
+    rects.set(node.id, {
+      x: STAGE_PAD_X + node.col * (nodeWidth + COL_GAP),
+      y: STAGE_PAD_Y + node.row * (NODE_HEIGHT + ROW_GAP),
+      width: nodeWidth,
+      height: NODE_HEIGHT,
+    })
+  }
+  const width = STAGE_PAD_X * 2 + chain.cols * nodeWidth + Math.max(0, chain.cols - 1) * COL_GAP
+  const height = STAGE_PAD_Y * 2 + chain.rows * NODE_HEIGHT + Math.max(0, chain.rows - 1) * ROW_GAP
+  return { width, height, rects }
+}
 
-function edgePath(from: PanoramaNodePosition, to: PanoramaNodePosition): { d: string; labelX: number; labelY: number } {
-  const sameColumn = Math.abs(from.x - to.x) < 10
-  if (sameColumn) {
-    const startX = from.x + from.width / 2
-    const startY = from.y < to.y ? from.y + from.height : from.y
-    const endX = to.x + to.width / 2
-    const endY = from.y < to.y ? to.y : to.y + to.height
+function computeEdgeGeometry(from: NodeRect, to: NodeRect): { d: string; labelX: number; labelY: number } {
+  const sameRow = Math.abs(from.y - to.y) < 10
+  if (sameRow) {
+    const goingRight = from.x < to.x
+    const startX = goingRight ? from.x + from.width : from.x
+    const endX = goingRight ? to.x : to.x + to.width
+    const y = from.y + from.height / 2
     return {
-      d: `M ${startX} ${startY} L ${endX} ${endY}`,
-      labelX: startX + 8,
-      labelY: (startY + endY) / 2,
+      d: `M ${startX} ${y} L ${endX} ${y}`,
+      labelX: (startX + endX) / 2,
+      labelY: y - 9,
     }
   }
 
-  const goingRight = from.x < to.x
-  const startX = goingRight ? from.x + from.width : from.x
-  const startY = from.y + from.height / 2
-  const endX = goingRight ? to.x : to.x + to.width
-  const endY = to.y + to.height / 2
-  const dx = Math.abs(endX - startX)
-  const curve = Math.max(48, dx * 0.42)
-  const c1x = goingRight ? startX + curve : startX - curve
-  const c2x = goingRight ? endX - curve : endX + curve
+  const sameCol = Math.abs(from.x - to.x) < 10
+  if (sameCol) {
+    const x = from.x + from.width / 2
+    const startY = from.y < to.y ? from.y + from.height : from.y
+    const endY = from.y < to.y ? to.y : to.y + to.height
+    return {
+      d: `M ${x} ${startY} L ${x} ${endY}`,
+      labelX: x + 30,
+      labelY: (startY + endY) / 2 + 4,
+    }
+  }
 
+  // Diagonal step down to another column: smooth cubic curve from bottom edge to top edge.
+  const startX = from.x + from.width * 0.42
+  const startY = from.y + from.height
+  const endX = to.x + to.width * 0.58
+  const endY = to.y
+  const midY = (startY + endY) / 2
   return {
-    d: `M ${startX} ${startY} C ${c1x} ${startY}, ${c2x} ${endY}, ${endX} ${endY}`,
+    d: `M ${startX} ${startY} C ${startX} ${midY}, ${endX} ${midY}, ${endX} ${endY}`,
     labelX: (startX + endX) / 2,
-    labelY: (startY + endY) / 2 - 6,
+    labelY: midY - 6,
   }
 }
 
-function PanoramaDiagram({
-  account,
-  onSelectApp,
-}: {
-  account: CurrentAccount
-  onSelectApp: (appKey: RuntimeEnabledAppKey) => void
-}) {
-  const [scale, setScale] = useState(1)
-  const [hoveredApp, setHoveredApp] = useState<RuntimeEnabledAppKey | null>(null)
+function WorkflowCanvas({ chain }: { chain: WorkflowChain }) {
+  const layout = useMemo(() => buildNodeLayout(chain), [chain])
+  const edgeByFrom = useMemo(() => {
+    const map = new Map<string, WorkflowFlowEdge[]>()
+    for (const edge of chain.edges) {
+      const list = map.get(edge.from) ?? []
+      list.push(edge)
+      map.set(edge.from, list)
+    }
+    return map
+  }, [chain.edges])
 
-  const highlightedEdges = useMemo(() => {
-    if (!hoveredApp) return null
-    return new Set(
-      TRADA_PANORAMA_EDGES.filter((edge) => edge.from === hoveredApp || edge.to === hoveredApp).map((edge) => edge.id),
-    )
-  }, [hoveredApp])
+  const laneGroups = useMemo(() => {
+    return chain.lanes.map((lane) => ({
+      ...lane,
+      nodes: chain.nodes
+        .filter((node) => node.lane === lane.index)
+        .sort((a, b) => (a.row !== b.row ? a.row - b.row : a.col - b.col)),
+    }))
+  }, [chain])
 
   return (
-    <div className="trada-guide-panorama">
-      <div className="trada-guide-canvas-toolbar">
-        <div className="trada-guide-legend" aria-label="关系图图例">
-          <span className="trada-guide-legend__item trada-guide-legend__item--identity">身份授权</span>
-          <span className="trada-guide-legend__item trada-guide-legend__item--master">主档供给</span>
-          <span className="trada-guide-legend__item trada-guide-legend__item--workflow">业务流转</span>
-          <span className="trada-guide-legend__item trada-guide-legend__item--finance">财务核算</span>
-        </div>
-        <div className="trada-guide-zoom-controls">
-          <IconButton
-            icon={<Minus aria-hidden="true" size={14} />}
-            label="缩小全景图"
-            light
-            onClick={() => setScale((value) => Math.max(0.7, Number((value - 0.1).toFixed(2))))}
-          />
-          <span className="trada-guide-zoom-value">{Math.round(scale * 100)}%</span>
-          <IconButton
-            icon={<Plus aria-hidden="true" size={14} />}
-            label="放大全景图"
-            light
-            onClick={() => setScale((value) => Math.min(1.25, Number((value + 0.1).toFixed(2))))}
-          />
-          <Button
-            icon={<RotateCcw aria-hidden="true" size={14} />}
-            variant="secondary"
-            onClick={() => setScale(1)}
-          >
-            重置
-          </Button>
-        </div>
-      </div>
-
-      {/* Desktop interactive panorama canvas */}
-      <div className="trada-guide-panorama-desktop">
+    <div className="trada-flow-view">
+      {/* Desktop arrow flowchart canvas */}
+      <div className="trada-flow-desktop" role="region" aria-label={`${chain.title} 跨软件流程`}>
         <div
-          className="trada-guide-panorama-stage"
-          style={{
-            width: `${Math.round(PANORAMA_WIDTH * scale)}px`,
-            height: `${Math.round(PANORAMA_HEIGHT * scale)}px`,
-          }}
+          className="trada-flow-stage"
+          style={{ width: `${layout.width}px`, height: `${layout.height}px` }}
         >
-          <div
-            className="trada-guide-panorama-world"
-            style={{
-              width: `${PANORAMA_WIDTH}px`,
-              height: `${PANORAMA_HEIGHT}px`,
-              transform: `scale(${scale})`,
-            }}
+          <svg
+            aria-hidden="true"
+            className="trada-flow-edges-svg"
+            height={layout.height}
+            viewBox={`0 0 ${layout.width} ${layout.height}`}
+            width={layout.width}
           >
-            {PANORAMA_COLUMNS.map((column) => (
-              <div
-                className="trada-guide-column-header"
-                key={column.categoryKey}
-                style={{ left: `${column.x}px`, width: `${NODE_WIDTH}px` }}
+            <defs>
+              <marker
+                id={`trada-flow-arrow-${chain.id}`}
+                markerHeight="7"
+                markerWidth="7"
+                orient="auto"
+                refX="6"
+                refY="3.5"
               >
-                {column.label}
-              </div>
-            ))}
-
-            <svg
-              aria-hidden="true"
-              className="trada-guide-edges-svg"
-              height={PANORAMA_HEIGHT}
-              viewBox={`0 0 ${PANORAMA_WIDTH} ${PANORAMA_HEIGHT}`}
-              width={PANORAMA_WIDTH}
-            >
-              <defs>
-                <marker id="trada-arrow-default" markerHeight="7" markerWidth="7" orient="auto" refX="6" refY="3.5">
-                  <path className="trada-guide-arrow-head" d="M 0 0 L 7 3.5 L 0 7 z" />
-                </marker>
-                <marker id="trada-arrow-active" markerHeight="7" markerWidth="7" orient="auto" refX="6" refY="3.5">
-                  <path className="trada-guide-arrow-head trada-guide-arrow-head--active" d="M 0 0 L 7 3.5 L 0 7 z" />
-                </marker>
-              </defs>
-              {TRADA_PANORAMA_EDGES.map((edge) => {
-                const fromPos = PANORAMA_POSITIONS.get(edge.from)
-                const toPos = PANORAMA_POSITIONS.get(edge.to)
-                if (!fromPos || !toPos) return null
-                const { d, labelX, labelY } = edgePath(fromPos, toPos)
-                const isActive = highlightedEdges ? highlightedEdges.has(edge.id) : false
-                const isDimmed = Boolean(highlightedEdges && !isActive)
-                return (
-                  <g
-                    className={`trada-guide-edge trada-guide-edge--${edge.kind}${isActive ? ' is-active' : ''}${isDimmed ? ' is-dimmed' : ''}`}
-                    key={edge.id}
-                  >
-                    <path
-                      d={d}
-                      fill="none"
-                      markerEnd={isActive ? 'url(#trada-arrow-active)' : 'url(#trada-arrow-default)'}
-                    />
-                    {isActive ? (
-                      <text className="trada-guide-edge-label" textAnchor="middle" x={labelX} y={labelY}>
-                        {edge.label}
-                      </text>
-                    ) : null}
-                  </g>
-                )
-              })}
-            </svg>
-
-            {TRADA_APP_GUIDES.map((entry) => {
-              const pos = PANORAMA_POSITIONS.get(entry.key)
-              if (!pos) return null
-              const accessible = canAccessApp(account, entry.key)
-              const isRelated =
-                !hoveredApp ||
-                hoveredApp === entry.key ||
-                TRADA_PANORAMA_EDGES.some(
-                  (edge) =>
-                    (edge.from === hoveredApp && edge.to === entry.key) ||
-                    (edge.to === hoveredApp && edge.from === entry.key),
-                )
+                <path className="trada-flow-arrow-head" d="M 0 0 L 7 3.5 L 0 7 z" />
+              </marker>
+            </defs>
+            {chain.edges.map((edge) => {
+              const fromRect = layout.rects.get(edge.from)
+              const toRect = layout.rects.get(edge.to)
+              if (!fromRect || !toRect) return null
+              const { d, labelX, labelY } = computeEdgeGeometry(fromRect, toRect)
               return (
-                <button
-                  className={`trada-guide-node${hoveredApp === entry.key ? ' is-hovered' : ''}${!isRelated ? ' is-dimmed' : ''}`}
-                  key={entry.key}
-                  style={{ left: `${pos.x}px`, top: `${pos.y}px`, width: `${pos.width}px`, height: `${pos.height}px` }}
-                  type="button"
-                  onClick={() => onSelectApp(entry.key)}
-                  onFocus={() => setHoveredApp(entry.key)}
-                  onBlur={() => setHoveredApp(null)}
-                  onMouseEnter={() => setHoveredApp(entry.key)}
-                  onMouseLeave={() => setHoveredApp(null)}
-                >
-                  <div className="trada-guide-node__top">
-                    <strong>{entry.chineseName}</strong>
-                    <span className="trada-guide-node__kind">
-                      {entry.diagramKind === 'flow' ? '流程图' : '树状图'}
-                    </span>
-                  </div>
-                  <div className="trada-guide-node__sub">
-                    <span>{entry.label}</span>
-                    {!accessible ? <span className="trada-guide-node__locked">未开通</span> : null}
-                  </div>
-                </button>
+                <g className="trada-flow-edge" key={edge.id}>
+                  <path
+                    d={d}
+                    fill="none"
+                    markerEnd={`url(#trada-flow-arrow-${chain.id})`}
+                  />
+                  {edge.label ? (
+                    <text className="trada-flow-edge-label" textAnchor="middle" x={labelX} y={labelY}>
+                      {edge.label}
+                    </text>
+                  ) : null}
+                </g>
               )
             })}
-          </div>
+          </svg>
+
+          {chain.nodes.map((node: WorkflowFlowNode) => {
+            const rect = layout.rects.get(node.id)
+            const app = TRADA_APP_ENTRY_BY_KEY.get(node.appKey)
+            if (!rect || !app) return null
+            return (
+              <div
+                className={`trada-flow-node trada-flow-node--${app.category}`}
+                key={node.id}
+                style={{
+                  left: `${rect.x}px`,
+                  top: `${rect.y}px`,
+                  width: `${rect.width}px`,
+                  height: `${rect.height}px`,
+                }}
+              >
+                <div className="trada-flow-node__app">
+                  <span className="trada-flow-node__app-cn">{app.chineseName}</span>
+                  <span className="trada-flow-node__app-en">{app.label}</span>
+                </div>
+                <strong className="trada-flow-node__module">{node.module}</strong>
+                <span className="trada-flow-node__action">{node.action}</span>
+              </div>
+            )
+          })}
         </div>
       </div>
 
-      {/* Mobile vertical panorama reading mode */}
-      <div className="trada-guide-panorama-mobile">
-        {TRADA_GUIDE_GROUPS.map((group) => (
-          <section className="trada-guide-mobile-group" key={group.key}>
-            <h3>{group.label}</h3>
-            <div className="trada-guide-mobile-list">
-              {group.apps.map((entry) => {
-                const relations = getAppRelations(entry.key)
-                const accessible = canAccessApp(account, entry.key)
+      {/* Mobile vertical arrow flow */}
+      <div className="trada-flow-mobile" role="region" aria-label={`${chain.title} 移动端步骤流`}>
+        {laneGroups.map((lane) => (
+          <div className="trada-flow-mobile-lane" key={lane.index}>
+            {lane.title ? <h3 className="trada-flow-mobile-lane__title">{lane.title}</h3> : null}
+            <ol className="trada-flow-mobile-steps">
+              {lane.nodes.map((node, index) => {
+                const app = TRADA_APP_ENTRY_BY_KEY.get(node.appKey)
+                if (!app) return null
+                const nextNode = lane.nodes[index + 1]
+                const edgeLabel = nextNode
+                  ? edgeByFrom.get(node.id)?.find((edge) => edge.to === nextNode.id)?.label
+                  : undefined
                 return (
-                  <button
-                    className="trada-guide-mobile-card"
-                    key={entry.key}
-                    type="button"
-                    onClick={() => onSelectApp(entry.key)}
-                  >
-                    <div className="trada-guide-mobile-card__head">
-                      <div>
-                        <strong>{entry.chineseName}</strong>
-                        <span className="trada-guide-mobile-card__en">{entry.label}</span>
+                  <li className="trada-flow-mobile-step" key={node.id}>
+                    <div className={`trada-flow-node trada-flow-node--mobile trada-flow-node--${app.category}`}>
+                      <div className="trada-flow-node__app">
+                        <span className="trada-flow-node__app-cn">{app.chineseName}</span>
+                        <span className="trada-flow-node__app-en">{app.label}</span>
                       </div>
-                      <span className="trada-guide-kind-tag">
-                        {entry.diagramKind === 'flow' ? '流程图' : '树状图'}
-                      </span>
+                      <strong className="trada-flow-node__module">{node.module}</strong>
+                      <span className="trada-flow-node__action">{node.action}</span>
                     </div>
-                    <p className="trada-guide-mobile-card__desc">{entry.tagline}</p>
-                    <div className="trada-guide-mobile-card__meta">
-                      {!accessible ? <span className="trada-guide-node__locked">未开通</span> : null}
-                      {relations.downstream.slice(0, 2).map((edge) => {
-                        const target = TRADA_APP_GUIDE_BY_KEY.get(edge.to)
-                        return target ? (
-                          <span className="trada-guide-relation-chip" key={edge.id}>
-                            → {target.chineseName}
-                          </span>
-                        ) : null
-                      })}
-                      {relations.upstream.slice(0, 1).map((edge) => {
-                        const source = TRADA_APP_GUIDE_BY_KEY.get(edge.from)
-                        return source ? (
-                          <span className="trada-guide-relation-chip" key={edge.id}>
-                            ← {source.chineseName}
-                          </span>
-                        ) : null
-                      })}
-                    </div>
-                  </button>
+                    {nextNode ? (
+                      <div aria-hidden="true" className="trada-flow-mobile-connector">
+                        <ArrowDown size={16} />
+                        {edgeLabel ? <span>{edgeLabel}</span> : null}
+                      </div>
+                    ) : null}
+                  </li>
                 )
               })}
-            </div>
-          </section>
+            </ol>
+          </div>
         ))}
       </div>
     </div>
   )
 }
 
-function FlowDiagram({ entry }: { entry: TradaAppGuideEntry }) {
-  const steps = entry.flowSteps ?? []
-  return (
-    <div className="trada-guide-flow" role="list" aria-label={`${entry.chineseName} 流程图`}>
-      {steps.map((step, index) => (
-        <div className="trada-guide-flow__item" key={step.id} role="listitem">
-          <div className="trada-guide-flow__card">
-            <div className="trada-guide-flow__step-index">0{index + 1}</div>
-            <h3 className="trada-guide-flow__title">{step.title}</h3>
-            <p className="trada-guide-flow__summary">{step.summary}</p>
-            {step.output ? <div className="trada-guide-flow__output">产出：{step.output}</div> : null}
-          </div>
-          {index < steps.length - 1 ? (
-            <div aria-hidden="true" className="trada-guide-flow__connector">
-              <ArrowRight className="trada-guide-flow__arrow-desktop" size={18} />
-              <ArrowDown className="trada-guide-flow__arrow-mobile" size={18} />
-            </div>
-          ) : null}
-        </div>
-      ))}
-    </div>
-  )
-}
-
-function TreeDiagram({ entry }: { entry: TradaAppGuideEntry }) {
-  const root = entry.treeRoot
-  const [expanded, setExpanded] = useState(true)
-  if (!root) return null
-  const branches = root.children ?? []
-
-  return (
-    <div className="trada-guide-tree" aria-label={`${entry.chineseName} 树状图`}>
-      <div className="trada-guide-tree__root-row">
-        <button
-          aria-expanded={expanded}
-          className="trada-guide-tree__root-node"
-          type="button"
-          onClick={() => setExpanded((value) => !value)}
-        >
-          <span aria-hidden="true" className="trada-guide-tree__toggle-icon">
-            {expanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
-          </span>
-          <div className="trada-guide-tree__root-copy">
-            <strong>{root.title}</strong>
-            <span>{root.summary}</span>
-          </div>
-        </button>
-      </div>
-      {expanded ? (
-        <div className="trada-guide-tree__branches" role="list">
-          {branches.map((branch) => (
-            <div className="trada-guide-tree__branch" key={branch.id} role="listitem">
-              <h3 className="trada-guide-tree__branch-title">{branch.title}</h3>
-              <p className="trada-guide-tree__branch-summary">{branch.summary}</p>
-            </div>
-          ))}
-        </div>
-      ) : null}
-    </div>
-  )
-}
-
 export function TradaOverviewPage({
   account,
-  selectedApp,
+  selectedFlow,
   loggingOut,
-  onSelectApp,
+  onSelectFlow,
   onOpenAccountCenter,
   onLogout,
 }: TradaOverviewPageProps) {
-  const activeEntry = selectedApp ? TRADA_APP_GUIDE_BY_KEY.get(selectedApp) ?? null : null
-  const activeRelations = activeEntry ? getAppRelations(activeEntry.key) : null
+  const activeChain = TRADA_WORKFLOW_CHAIN_BY_ID.get(selectedFlow)
+    ?? TRADA_WORKFLOW_CHAIN_BY_ID.get(DEFAULT_WORKFLOW_CHAIN_ID)!
 
   return (
     <div className="trada-overview-shell">
@@ -424,7 +268,7 @@ export function TradaOverviewPage({
             </span>
             <div className="trada-overview-brand__text">
               <strong>Trada</strong>
-              <span>应用总览</span>
+              <span>所有应用</span>
             </div>
           </div>
           <div className="trada-overview-header__actions">
@@ -449,49 +293,26 @@ export function TradaOverviewPage({
       </header>
 
       <main className="trada-overview-main">
-        <section aria-label="快捷进入应用" className="trada-overview-section">
+        <section aria-label="所有应用入口" className="trada-overview-section">
           <div className="trada-overview-section__head">
-            <h1>应用入口</h1>
+            <h1>所有应用</h1>
           </div>
           <div className="trada-overview-groups">
-            {TRADA_GUIDE_GROUPS.map((group) => (
+            {TRADA_APP_GROUPS.map((group) => (
               <section aria-label={group.label} className="trada-overview-group" key={group.key}>
                 <h2>{group.label}</h2>
                 <div className="trada-overview-grid">
                   {group.apps.map((entry) => {
                     const accessible = canAccessApp(account, entry.key)
-                    const isSelected = selectedApp === entry.key
-                    return (
-                      <div
-                        className={`trada-overview-card${isSelected ? ' is-selected' : ''}${!accessible ? ' is-locked' : ''}`}
-                        key={entry.key}
-                      >
-                        {accessible ? (
-                          <a className="trada-overview-card__launch" href={entry.href}>
-                            <strong>{entry.chineseName}</strong>
-                            <span>{entry.label}</span>
-                          </a>
-                        ) : (
-                          <div className="trada-overview-card__launch trada-overview-card__launch--disabled">
-                            <strong>{entry.chineseName}</strong>
-                            <span>{entry.label} · 未开通</span>
-                          </div>
-                        )}
-                        <button
-                          aria-label={`查看 ${entry.chineseName} 图解`}
-                          aria-pressed={isSelected}
-                          className="trada-overview-card__guide-btn"
-                          title={entry.diagramKind === 'flow' ? '查看流程图' : '查看树状图'}
-                          type="button"
-                          onClick={() => onSelectApp(entry.key)}
-                        >
-                          {entry.diagramKind === 'flow' ? (
-                            <Workflow aria-hidden="true" size={14} />
-                          ) : (
-                            <GitBranch aria-hidden="true" size={14} />
-                          )}
-                          <span>{entry.diagramKind === 'flow' ? '流程图' : '树状图'}</span>
-                        </button>
+                    return accessible ? (
+                      <a className="trada-overview-card" href={entry.href} key={entry.key}>
+                        <strong>{entry.chineseName}</strong>
+                        <span>{entry.label}</span>
+                      </a>
+                    ) : (
+                      <div className="trada-overview-card is-locked" key={entry.key}>
+                        <strong>{entry.chineseName}</strong>
+                        <span>{entry.label} · 未开通</span>
                       </div>
                     )
                   })}
@@ -501,122 +322,29 @@ export function TradaOverviewPage({
           </div>
         </section>
 
-        <section aria-label="全景导览" className="trada-overview-section trada-overview-guide-section">
+        <section aria-label="跨软件业务流程" className="trada-overview-section trada-overview-guide-section">
           <div className="trada-overview-section__head trada-overview-guide-head">
-            <h2>全景导览</h2>
-            <div className="trada-overview-scope-bar" role="tablist" aria-label="切换导览视图">
-              <button
-                aria-selected={selectedApp === null}
-                className={`trada-overview-scope-tab${selectedApp === null ? ' is-active' : ''}`}
-                role="tab"
-                type="button"
-                onClick={() => onSelectApp(null)}
-              >
-                全景关系图
-              </button>
-              {TRADA_APP_GUIDES.map((entry) => (
-                <button
-                  aria-selected={selectedApp === entry.key}
-                  className={`trada-overview-scope-tab${selectedApp === entry.key ? ' is-active' : ''}`}
-                  key={entry.key}
-                  role="tab"
-                  type="button"
-                  onClick={() => onSelectApp(entry.key)}
-                >
-                  {entry.chineseName}
-                </button>
-              ))}
+            <h2>业务流程</h2>
+            <div className="trada-overview-scope-bar" role="tablist" aria-label="切换业务链路">
+              {TRADA_WORKFLOW_CHAINS.map((chain) => {
+                const isActive = chain.id === activeChain.id
+                return (
+                  <button
+                    aria-selected={isActive}
+                    className={`trada-overview-scope-tab${isActive ? ' is-active' : ''}`}
+                    key={chain.id}
+                    role="tab"
+                    type="button"
+                    onClick={() => onSelectFlow(chain.id)}
+                  >
+                    {chain.title}
+                  </button>
+                )
+              })}
             </div>
           </div>
 
-          {activeEntry ? (
-            <div className="trada-guide-detail">
-              <div className="trada-guide-detail__head">
-                <div className="trada-guide-detail__identity">
-                  <div className="trada-guide-detail__title-row">
-                    <h3>{activeEntry.chineseName}</h3>
-                    <span className="trada-guide-detail__en">{activeEntry.label}</span>
-                    <StatusBadge tone="info">
-                      {activeEntry.diagramKind === 'flow' ? '流程图' : '树状图'}
-                    </StatusBadge>
-                    <span className="trada-guide-detail__category">{activeEntry.categoryLabel}</span>
-                  </div>
-                  <p className="trada-guide-detail__tagline">{activeEntry.tagline}</p>
-                  <p className="trada-guide-detail__boundary">数据边界：{activeEntry.dataBoundary}</p>
-                </div>
-                <div className="trada-guide-detail__actions">
-                  <Button variant="secondary" onClick={() => onSelectApp(null)}>
-                    返回全景
-                  </Button>
-                  {canAccessApp(account, activeEntry.key) ? (
-                    <a className="trada-guide-open-link" href={activeEntry.href}>
-                      <span>打开应用</span>
-                      <ExternalLink aria-hidden="true" size={14} />
-                    </a>
-                  ) : (
-                    <StatusBadge tone="neutral">未开通权限</StatusBadge>
-                  )}
-                </div>
-              </div>
-
-              {activeEntry.diagramKind === 'flow' ? (
-                <FlowDiagram entry={activeEntry} />
-              ) : (
-                <TreeDiagram entry={activeEntry} />
-              )}
-
-              {activeRelations && (activeRelations.upstream.length > 0 || activeRelations.downstream.length > 0) ? (
-                <div className="trada-guide-relations">
-                  {activeRelations.upstream.length > 0 ? (
-                    <div className="trada-guide-relations__group">
-                      <span className="trada-guide-relations__label">上游依赖</span>
-                      <div className="trada-guide-relations__chips">
-                        {activeRelations.upstream.map((edge) => {
-                          const source = TRADA_APP_GUIDE_BY_KEY.get(edge.from)
-                          if (!source) return null
-                          return (
-                            <button
-                              className="trada-guide-relation-btn"
-                              key={edge.id}
-                              type="button"
-                              onClick={() => onSelectApp(source.key)}
-                            >
-                              <strong>{source.chineseName}</strong>
-                              <span>{edge.label}</span>
-                            </button>
-                          )
-                        })}
-                      </div>
-                    </div>
-                  ) : null}
-                  {activeRelations.downstream.length > 0 ? (
-                    <div className="trada-guide-relations__group">
-                      <span className="trada-guide-relations__label">下游协作</span>
-                      <div className="trada-guide-relations__chips">
-                        {activeRelations.downstream.map((edge) => {
-                          const target = TRADA_APP_GUIDE_BY_KEY.get(edge.to)
-                          if (!target) return null
-                          return (
-                            <button
-                              className="trada-guide-relation-btn"
-                              key={edge.id}
-                              type="button"
-                              onClick={() => onSelectApp(target.key)}
-                            >
-                              <strong>{target.chineseName}</strong>
-                              <span>{edge.label}</span>
-                            </button>
-                          )
-                        })}
-                      </div>
-                    </div>
-                  ) : null}
-                </div>
-              ) : null}
-            </div>
-          ) : (
-            <PanoramaDiagram account={account} onSelectApp={(appKey) => onSelectApp(appKey)} />
-          )}
+          <WorkflowCanvas chain={activeChain} />
         </section>
       </main>
     </div>

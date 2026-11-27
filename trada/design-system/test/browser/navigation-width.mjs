@@ -58,7 +58,7 @@ try {
       }
       if (collapsed) {
         const sidebar = page.locator('.sidebar')
-        const trigger = sidebar.getByRole('link', { name: '应用总览' })
+        const trigger = sidebar.getByRole('button', { name: '所有应用' })
         for (const icon of [
           sidebar.getByRole('button', { name: '展开导航' }).locator('svg'),
           buttons.first().locator('svg'),

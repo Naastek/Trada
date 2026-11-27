@@ -69,7 +69,7 @@ test('text fields and choice triggers use the control radius rather than the pan
 test('shared app switch links keep readable accessible names', async () => {
   await withDom(async (render, window) => {
     await render(React.createElement(AppSwitchMenu, { options: [{ key: 'formdesk', label: '制单', description: '办理', href: '/formdesk', current: false }] }))
-    await act(async () => document.querySelector('a.sidebar-app-switch__summary').dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })))
+    await act(async () => document.querySelector('button.sidebar-app-switch__summary').dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })))
     assert.equal(document.querySelector('[role="menuitem"][href="/formdesk"]').getAttribute('aria-label'), '制单 办理')
   })
 })
