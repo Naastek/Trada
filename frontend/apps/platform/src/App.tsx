@@ -52,7 +52,8 @@ const SoftwareAccessView = lazy(() => import('./routes/SoftwareAccessView').then
 const OrgReportingView = lazy(() => import('./routes/OrgReportingView').then((m) => ({ default: m.OrgReportingView })))
 const AuditDiagnosticsView = lazy(() => import('./routes/AuditDiagnosticsView').then((m) => ({ default: m.AuditDiagnosticsView })))
 const FeishuIntegration = lazy(() => import('./routes/FeishuIntegration').then((m) => ({ default: m.FeishuIntegration })))
-const TradaOverviewPage = lazy(() => import('./routes/TradaOverviewPage').then((m) => ({ default: m.TradaOverviewPage })))
+const loadTradaOverviewPage = () => import('./routes/TradaOverviewPage').then((m) => ({ default: m.TradaOverviewPage }))
+const TradaOverviewPage = lazy(loadTradaOverviewPage)
 
 type PassAuthView = 'account' | 'feishu' | 'overview' | 'users' | 'roles' | 'apps' | 'org' | 'audit'
 
@@ -69,8 +70,14 @@ function parsePassAuthView(raw: string | null): PassAuthView {
   return 'account'
 }
 
+function parsePassAuthViewForLocation(location: Pick<Location, 'pathname' | 'search'>): PassAuthView {
+  const raw = new URLSearchParams(location.search).get('view')
+  if (!raw && isTradaRootNextPath(location.pathname)) return 'overview'
+  return parsePassAuthView(raw)
+}
+
 function initialPassAuthView(): PassAuthView {
-  return parsePassAuthView(new URLSearchParams(window.location.search).get('view'))
+  return parsePassAuthViewForLocation(window.location)
 }
 
 function initialOverviewFlow(): WorkflowChainId {
@@ -96,6 +103,9 @@ function initialDrawerTabFromUrl(): DrawerTab {
 
 function writePassAuthViewToUrl(view: PassAuthView) {
   const url = new URL(window.location.href)
+  if (isTradaRootNextPath(url.pathname)) {
+    url.pathname = TRADA_DEPLOY_BASE_PATHS.passauth
+  }
   url.searchParams.set('view', view)
   window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`)
 }
@@ -280,7 +290,7 @@ function PassAuthWorkspace({
 
   useEffect(() => {
     const syncView = () => {
-      const requested = parsePassAuthView(new URLSearchParams(window.location.search).get('view'))
+      const requested = parsePassAuthViewForLocation(window.location)
       setView(account.isPlatformAdmin || !ADMIN_VIEWS.has(requested) ? requested : 'account')
       setOverviewFlow(initialOverviewFlow())
       setSoftwareApp(initialSoftwareApp())
@@ -636,6 +646,10 @@ export function App() {
   })
 
   useEffect(() => {
+    if (!isLoginFlow && initialPassAuthView() === 'overview') {
+      void loadTradaOverviewPage()
+    }
+
     async function loadSession() {
       setIsLoading(true)
       setError('')

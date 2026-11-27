@@ -61,7 +61,7 @@ test('vendored font slices are licensed, intact WOFF2 files and cover Chinese an
       assert.ok(/^\d+\s+\d+$/.test(face['font-weight']))
       assert.ok(face['unicode-range'])
       assert.ok(!/https?:|local\(/.test(face.src))
-      const file = /^url\(\.\/([^)]*)\)/.exec(face.src)?.[1]
+      const file = new RegExp(`^url\\(/trada/fonts/${family.id}/([^)]*)\\)`).exec(face.src)?.[1]
       assert.ok(file && family.files[file], `Missing provenance: ${file}`)
       const bytes = await readFile(new URL(file, root))
       assert.equal(bytes.subarray(0, 4).toString(), 'wOF2')

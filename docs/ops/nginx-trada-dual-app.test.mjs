@@ -74,7 +74,8 @@ test('HTTP redirects to HTTPS while ACME challenge files stay reachable', () => 
   assert.match(config, /root\s+\/path\/to\/acme-webroot;/)
   assert.doesNotMatch(config, /if\s+\(\$request_uri/)
   assert.match(locationBlock('/'), /return\s+308\s+https:\/\/\$host\$request_uri;/)
-  assert.match(config, /listen\s+443\s+ssl\s+default_server;/)
+  assert.match(config, /listen\s+443\s+ssl\s+http2\s+default_server;/)
+  assert.match(config, /listen\s+\[::\]:443\s+ssl\s+http2\s+default_server;/)
   assert.match(config, /server_name\s+example\.invalid\s+_;/)
   assert.match(config, /ssl_certificate\s+\/etc\/letsencrypt\/live\/example\.invalid\/fullchain\.pem;/)
   assert.match(config, /ssl_certificate_key\s+\/etc\/letsencrypt\/live\/example\.invalid\/privkey\.pem;/)
@@ -101,6 +102,8 @@ test('Stoka hashed assets use immutable caching through the app asset proxy', ()
 })
 
 test('HTML app shells stay no-cache', () => {
+  assert.match(locationBlock('/trada/'), /root\s+\/path\/to\/passauth-web;/)
+  assert.match(locationBlock('/trada/'), /add_header\s+Cache-Control\s+"no-cache";/)
   assert.match(locationBlock('/trada/login'), /add_header\s+Cache-Control\s+"no-cache";/)
   assert.match(locationBlock('/trada/account-center'), /add_header\s+Cache-Control\s+"no-cache";/)
   assert.match(locationBlock('/trada/passauth/'), /add_header\s+Cache-Control\s+"no-cache";/)
@@ -136,9 +139,19 @@ test('selector typography and vendored font files resolve only from its own stat
   assert.match(typography, /try_files\s+\/typography\.css\s+=404;/)
   assert.doesNotMatch(typography, /proxy_pass|rewrite/)
 
+  const woff2Location = 'location ~ ^/trada/fonts/([a-z0-9-]+)/([A-Za-z0-9._-]+\\.woff2)$ {'
   const fontLocation = 'location ~ ^/trada/fonts/([a-z0-9-]+)/(face\\.css|[A-Za-z0-9._-]+\\.woff2)$ {'
+  assert.ok(config.includes(woff2Location), 'expected immutable woff2 font route')
   assert.ok(config.includes(fontLocation), 'expected the selector font route to allow only declared family CSS and woff2 files')
+  const woff2Start = config.indexOf(woff2Location)
   const start = config.indexOf(fontLocation)
+  assert.ok(woff2Start < start, 'immutable woff2 route must precede no-cache face.css fallback')
+  const woff2Block = config.slice(woff2Start, config.indexOf('\n    }', woff2Start) + '\n    }'.length)
+  assert.match(woff2Block, /root\s+\/path\/to\/trada-selector;/)
+  assert.match(woff2Block, /add_header\s+Cache-Control\s+"public, max-age=31536000, immutable";/)
+  assert.match(woff2Block, /try_files\s+\/fonts\/\$1\/\$2\s+=404;/)
+  assert.doesNotMatch(woff2Block, /proxy_pass|rewrite/)
+
   const fonts = config.slice(start, config.indexOf('\n    }', start) + '\n    }'.length)
   assert.match(fonts, /root\s+\/path\/to\/trada-selector;/)
   assert.match(fonts, /add_header\s+Cache-Control\s+"no-cache";/)
@@ -343,7 +356,7 @@ test('Label routes proxy only its public API and reject internal paths', () => {
   const nestedInternal = locationBlock('/trada/label/internal/')
   assert.match(nestedInternal, /return\s+404;/)
   assert.doesNotMatch(nestedInternal, /proxy_pass|try_files|rewrite/)
-  for (const [protocol, source] of [['HTTP', serverSegment('80 default_server;')], ['HTTPS', serverSegment('443 ssl default_server;')]]) {
+  for (const [protocol, source] of [['HTTP', serverSegment('80 default_server;')], ['HTTPS', serverSegment('443 ssl http2 default_server;')]]) {
     const blocks = locationBlocksIn(source, '/internal/label/')
     assert.equal(blocks.length, 1, `expected one ${protocol} Label internal rejection gate`)
     assert.match(blocks[0], /return\s+404;/)

@@ -287,6 +287,15 @@ function assertManagedLocationAdditionIsSafe(node) {
   }
 }
 
+function isAllowedHttp2ListenUpgrade(liveNode, candidateNode) {
+  if (liveNode.children !== null || candidateNode.children !== null) return false
+  if (liveNode.headerTokens[0] !== 'listen' || candidateNode.headerTokens[0] !== 'listen') return false
+  if (!liveNode.headerTokens.includes('ssl') || liveNode.headerTokens.includes('http2')) return false
+  const candidateWithoutHttp2 = candidateNode.headerTokens.filter((token) => token !== 'http2')
+  return candidateNode.headerTokens.length === candidateWithoutHttp2.length + 1 &&
+    arraysEqual(liveNode.headerTokens, candidateWithoutHttp2)
+}
+
 function assertOnlyManagedLocationAdditions(liveNodes, candidateNodes, { allowAdditionsHere = false, preserveExisting = false } = {}) {
   let candidateIndex = 0
 
@@ -312,7 +321,9 @@ function assertOnlyManagedLocationAdditions(liveNodes, candidateNodes, { allowAd
     }
 
     const candidateNode = candidateNodes[candidateIndex]
-    if (!candidateNode || headerKey(candidateNode) !== headerKey(liveNode) ||
+    const allowedListenUpgrade = !preserveExisting && allowAdditionsHere && !liveManaged &&
+      Boolean(candidateNode) && isAllowedHttp2ListenUpgrade(liveNode, candidateNode)
+    if (!candidateNode || (!allowedListenUpgrade && headerKey(candidateNode) !== headerKey(liveNode)) ||
       isManagedLocationNode(candidateNode) !== liveManaged) {
       throw new Error('candidate removed, moved, or reordered an existing directive or location')
     }

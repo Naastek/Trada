@@ -12,7 +12,7 @@ const initialDom = new JSDOM('<!doctype html>')
 globalThis.window = initialDom.window
 globalThis.document = initialDom.window.document
 const { createRoot } = await import('react-dom/client')
-const { AppShell, MobileMenuLogoutAction, SidebarFolioGroup, SidebarNavGroup, SidebarReleaseVersion } = await tsImport('../src/shell.tsx', import.meta.url)
+const { AppShell, AppSwitchMenu, MobileAppSwitch, MobileMenuLogoutAction, SidebarFolioGroup, SidebarNavGroup, SidebarReleaseVersion } = await tsImport('../src/shell.tsx', import.meta.url)
 const { useUnsavedChangesGuard } = await tsImport('../src/sessionGuard.ts', import.meta.url)
 const h = React.createElement
 
@@ -593,4 +593,66 @@ test('AppShell defers update popup while editing unsaved content and confirms in
     await act(async () => [...document.querySelectorAll('.trada-release-update button')].find((button) => button.textContent === '放弃修改并刷新').click())
     assert.deepEqual(reloads, [false])
   })
+})
+
+test('AppSwitchMenu and MobileAppSwitch preheat target app entry documents on hover/focus/pointerdown with deduplication', async () => {
+  const dom = new JSDOM('<!doctype html><div id="root"></div>', { url: 'https://trada.example/trada/folio/', pretendToBeVisual: true })
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  for (const name of ['window', 'document', 'HTMLElement', 'Element', 'Node']) globalThis[name] = name === 'window' ? dom.window : dom.window[name]
+  const root = createRoot(document.getElementById('root'))
+  try {
+    const options = [
+      { key: 'folio', href: '/trada/folio/', label: 'Folio', description: '资料中心', current: true },
+      { key: 'formdesk', href: '/trada/formdesk/', label: 'FormDesk', description: '制单', current: false },
+      { key: 'richer', href: '/trada/richer/', label: 'Richer', description: '管理会计', current: false },
+    ]
+    await act(async () => root.render(h(React.Fragment, null,
+      h(AppSwitchMenu, { options }),
+      h(MobileAppSwitch, { options, standalone: true }),
+    )))
+
+    const prefetchLinks = () => [...document.head.querySelectorAll('link[rel="prefetch"]')].map((link) => ({
+      href: link.getAttribute('href'),
+      as: link.getAttribute('as'),
+    }))
+
+    // Open desktop menu and verify current app does not prefetch.
+    const trigger = document.querySelector('.sidebar-app-switch__summary')
+    await act(async () => trigger.click())
+    const desktopFormdesk = document.querySelector('.sidebar-app-switch__menu a[href="/trada/formdesk/"]')
+    const desktopFolio = document.querySelector('.sidebar-app-switch__menu a[href="/trada/folio/"]')
+    assert.ok(desktopFormdesk)
+    assert.ok(desktopFolio)
+
+    await act(async () => { desktopFolio.focus() })
+    assert.deepEqual(prefetchLinks(), [])
+
+    // Focusing target app injects a single document prefetch hint.
+    await act(async () => { desktopFormdesk.focus() })
+    assert.deepEqual(prefetchLinks(), [
+      { href: 'https://trada.example/trada/formdesk/', as: 'document' },
+    ])
+
+    // Repeated focus / mobile pointerdown on the same app is deduplicated.
+    const mobileFormdesk = document.querySelector('.mobile-app-switch a[href="/trada/formdesk/"]')
+    await act(async () => {
+      mobileFormdesk.dispatchEvent(new dom.window.Event('pointerdown', { bubbles: true }))
+    })
+    assert.deepEqual(prefetchLinks(), [
+      { href: 'https://trada.example/trada/formdesk/', as: 'document' },
+    ])
+
+    // Mobile pointerdown on another app injects its document prefetch hint.
+    const mobileRicher = document.querySelector('.mobile-app-switch a[href="/trada/richer/"]')
+    await act(async () => {
+      mobileRicher.dispatchEvent(new dom.window.Event('pointerdown', { bubbles: true }))
+    })
+    assert.deepEqual(prefetchLinks(), [
+      { href: 'https://trada.example/trada/formdesk/', as: 'document' },
+      { href: 'https://trada.example/trada/richer/', as: 'document' },
+    ])
+  } finally {
+    await act(async () => root.unmount())
+    dom.window.close()
+  }
 })

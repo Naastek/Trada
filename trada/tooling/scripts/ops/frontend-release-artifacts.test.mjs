@@ -422,7 +422,6 @@ else process.stdout.write(fs.readFileSync(path.join(process.env.TRADA_TEST_SELEC
     assert.equal(ok.status, 0, ok.stderr)
     const urls = readFileSync(requested, 'utf8').trim().split('\n').sort()
     assert.deepEqual(urls, [
-      'https://fixture.invalid/trada/',
       'https://fixture.invalid/trada/fonts/hanken-grotesk/face.css',
       'https://fixture.invalid/trada/install.js',
     ])

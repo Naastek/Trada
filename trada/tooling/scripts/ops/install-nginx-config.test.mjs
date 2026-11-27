@@ -647,3 +647,34 @@ test('full release verifies both Nginx inventories and preserves existing routes
   const changedShared = candidate.replace('/other/ { return 200;', '/other/ { return 403;')
   assert.throws(() => verifyManagedNginxRelease(live, changedShared, hash(live), hash(changedShared)), /existing directive/)
 })
+
+test('managed location additions allow upgrading a Trada TLS listen directive to http2 while rejecting port or non-Trada changes', async () => {
+  const liveConfig = sharedServerConfig({ listen: '443 ssl default_server' })
+  const http2Candidate = sharedServerConfig({ listen: '443 ssl http2 default_server' })
+  const accepted = await runInstaller({ candidateConfig: http2Candidate, liveConfig, allowManagedLocationAdditions: true })
+  try {
+    assert.equal(accepted.result.status, 0, accepted.result.stderr)
+    assert.equal(await readFile(accepted.livePath, 'utf8'), http2Candidate)
+  } finally {
+    await accepted.cleanup()
+  }
+
+  const wrongPort = sharedServerConfig({ listen: '8443 ssl http2 default_server' })
+  const rejectedPort = await runInstaller({ candidateConfig: wrongPort, liveConfig, allowManagedLocationAdditions: true })
+  try {
+    assert.notEqual(rejectedPort.result.status, 0)
+    assert.equal(await readFile(rejectedPort.livePath, 'utf8'), liveConfig)
+  } finally {
+    await rejectedPort.cleanup()
+  }
+
+  const nonTradaLive = 'server {\n  listen 443 ssl;\n  location /other/ { return 200; }\n}\n'
+  const nonTradaCandidate = 'server {\n  listen 443 ssl http2;\n  location /other/ { return 200; }\n}\n'
+  const rejectedNonTrada = await runInstaller({ candidateConfig: nonTradaCandidate, liveConfig: nonTradaLive, allowManagedLocationAdditions: true })
+  try {
+    assert.notEqual(rejectedNonTrada.result.status, 0)
+    assert.equal(await readFile(rejectedNonTrada.livePath, 'utf8'), nonTradaLive)
+  } finally {
+    await rejectedNonTrada.cleanup()
+  }
+})

@@ -1,10 +1,43 @@
 import { ModuleKind, ScriptTarget, transpileModule } from 'typescript'
 import { cp, mkdir, readFile, writeFile, rm } from 'node:fs/promises'
+import type { IncomingMessage, ServerResponse } from 'node:http'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Plugin } from 'vite'
 import { preparePublicStatic } from '../scripts/ops/public-static-files.mjs'
 import { resolveReleaseMetadata } from '../scripts/release/resolve-release-metadata.mjs'
+
+const SHARED_FONT_ROUTE = /^\/trada\/fonts\/([a-z0-9-]+)\/(face\.css|[A-Za-z0-9._-]+\.woff2)$/
+
+export async function serveSharedFontAsset(
+  request: IncomingMessage,
+  response: ServerResponse,
+  repoRoot = repositoryRoot,
+): Promise<boolean> {
+  const pathname = request.url?.split('?')[0] ?? ''
+  const match = SHARED_FONT_ROUTE.exec(pathname)
+  if (!match) return false
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    response.writeHead(405, { Allow: 'GET, HEAD' }).end()
+    return true
+  }
+  const [, family, file] = match
+  const assetPath = resolve(repoRoot, 'trada/design-system/src/styles/fonts', family, file)
+  try {
+    const bytes = await readFile(assetPath)
+    const isWoff2 = file.endsWith('.woff2')
+    response.writeHead(200, {
+      'Content-Type': isWoff2 ? 'font/woff2' : 'text/css; charset=utf-8',
+      'Content-Length': bytes.byteLength,
+      'Cache-Control': isWoff2 ? 'public, max-age=31536000, immutable' : 'no-cache',
+      'X-Content-Type-Options': 'nosniff',
+    })
+    response.end(request.method === 'HEAD' ? undefined : bytes)
+  } catch {
+    response.writeHead(404).end()
+  }
+  return true
+}
 
 const repositoryRoot = fileURLToPath(new URL('../../../', import.meta.url))
 type ReleaseMetadata = Awaited<ReturnType<typeof resolveReleaseMetadata>>
@@ -89,6 +122,20 @@ export function createTradaReleasePlugin({ appKey = 'passauth', launcher = false
     configResolved(config) {
       appRoot = config.root
       appOutput = resolve(config.root, config.build.outDir)
+    },
+    configureServer(server) {
+      server.middlewares.use((request, response, next) => {
+        void serveSharedFontAsset(request, response, repoRoot).then((handled) => {
+          if (!handled) next()
+        })
+      })
+    },
+    configurePreviewServer(server) {
+      server.middlewares.use((request, response, next) => {
+        void serveSharedFontAsset(request, response, repoRoot).then((handled) => {
+          if (!handled) next()
+        })
+      })
     },
     generateBundle() {
       const identity = publicReleaseIdentity(metadata, appKey)

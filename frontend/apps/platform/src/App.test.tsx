@@ -645,4 +645,23 @@ describe('PassAuth UI', () => {
     expect(loginSource).toContain('formatTradaReleaseVersionLabel')
     expect(loginSource).not.toContain('getAppReleaseVersion')
   })
+
+  it('lands directly on TradaOverviewPage when opened at /trada/ without a second page navigation', async () => {
+    window.history.replaceState(null, '', '/trada/')
+    const fetchMock = mockFetchForAdmin()
+    const original = fetchMock.getMockImplementation()!
+    const meCalls: string[] = []
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input)
+      if (url.endsWith('/api/auth/me')) meCalls.push(url)
+      return original(input, init)
+    })
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: /^所有应用$/i })).toBeInTheDocument()
+    expect(window.location.pathname).toBe('/trada/passauth/')
+    expect(new URLSearchParams(window.location.search).get('view')).toBe('overview')
+    expect(meCalls).toHaveLength(1)
+  })
 })

@@ -508,9 +508,9 @@ const SELECTOR_PUBLIC_FONT_CSS = /^fonts\/[a-z0-9-]+\/face\.css$/
 export function verifyPublicSelector(root, origin) {
   const inventory = artifactInventory(root, { requireReleaseMetadata: false })
   const targets = Object.entries(inventory).filter(([file]) =>
-    file === 'index.html' || SELECTOR_PUBLIC_ROOT_FILES.has(file) || SELECTOR_PUBLIC_FONT_CSS.test(file))
+    SELECTOR_PUBLIC_ROOT_FILES.has(file) || SELECTOR_PUBLIC_FONT_CSS.test(file))
   for (const [file, hash] of targets) {
-    const url = file === 'index.html' ? `${origin}/trada/` : `${origin}/trada/${file}`
+    const url = `${origin}/trada/${file}`
     let failure
     for (let attempt = 0; attempt < 3; attempt += 1) {
       try {

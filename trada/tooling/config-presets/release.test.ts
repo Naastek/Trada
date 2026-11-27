@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { resolveReleaseMetadata } from '../scripts/release/resolve-release-metadata.mjs'
-import { createTradaReleasePlugin, renderReleaseLauncher, copyLauncherTypography, publicReleaseMetadata, publicReleaseIdentity } from './release.ts'
+import { createTradaReleasePlugin, renderReleaseLauncher, copyLauncherTypography, publicReleaseMetadata, publicReleaseIdentity, serveSharedFontAsset } from './release.ts'
 
 const repoRoot = fileURLToPath(new URL('../../../', import.meta.url))
 
@@ -34,8 +34,10 @@ test('selector bundles foundation rules and resolves fonts through public select
     for (const [, relative] of imports) {
       const facePath = join(output, relative)
       const faces = await readFile(facePath, 'utf8')
-      for (const [, file] of faces.matchAll(/url\(\.\/([^)]*)\)/g)) {
-        const font = await readFile(join(facePath, '..', file))
+      const matches = [...faces.matchAll(/url\(\/trada\/fonts\/([a-z0-9-]+)\/([^)]*)\)/g)]
+      assert.ok(matches.length > 0, `Expected shared /trada/fonts/ URLs in ${relative}`)
+      for (const [, family, file] of matches) {
+        const font = await readFile(join(output, 'fonts', family, file))
         assert.equal(font.subarray(0, 4).toString(), 'wOF2')
       }
     }
@@ -117,4 +119,43 @@ test('real Vite build makes restrictive copied public assets readable and exclud
     assert.equal((await stat(join(appRoot, 'public/favicon.svg'))).mode & 0o777, 0o600)
     assert.equal((await stat(join(appRoot, 'static/styles.css'))).mode & 0o777, 0o600)
   } finally { await rm(temporary, { recursive: true, force: true }) }
+})
+
+test('serveSharedFontAsset serves shared woff2 files with immutable caching and face.css with no-cache', async () => {
+  const invoke = async (url: string, method = 'GET') => {
+    let status = 0
+    let headers: Record<string, string | number> = {}
+    let body: Buffer | undefined
+    const handled = await serveSharedFontAsset(
+      { url, method } as never,
+      {
+        writeHead(code: number, responseHeaders: Record<string, string | number> = {}) {
+          status = code
+          headers = responseHeaders
+          return this
+        },
+        end(chunk?: Buffer) {
+          body = chunk
+        },
+      } as never,
+      repoRoot,
+    )
+    return { handled, status, headers, body }
+  }
+
+  const woff2 = await invoke('/trada/fonts/hanken-grotesk/hanken-grotesk-latin-wght-normal.woff2')
+  assert.equal(woff2.handled, true)
+  assert.equal(woff2.status, 200)
+  assert.equal(woff2.headers['Content-Type'], 'font/woff2')
+  assert.equal(woff2.headers['Cache-Control'], 'public, max-age=31536000, immutable')
+  assert.equal(woff2.body?.subarray(0, 4).toString(), 'wOF2')
+
+  const face = await invoke('/trada/fonts/hanken-grotesk/face.css')
+  assert.equal(face.handled, true)
+  assert.equal(face.status, 200)
+  assert.equal(face.headers['Content-Type'], 'text/css; charset=utf-8')
+  assert.equal(face.headers['Cache-Control'], 'no-cache')
+
+  const unrelated = await invoke('/trada/formdesk/assets/app.js')
+  assert.equal(unrelated.handled, false)
 })
