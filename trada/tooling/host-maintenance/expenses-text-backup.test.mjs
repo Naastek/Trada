@@ -36,3 +36,44 @@ for (const textOnly of [false, true]) {
     } finally { await rm(tmp, { recursive: true, force: true }) }
   })
 }
+
+test('trada checkpoint verifier accepts Core PG folio.sql and pacta.sql manifests', async () => {
+  const tmp = await mkdtemp(path.join(os.tmpdir(), 'trada-corepg-checkpoint-'))
+  const releaseId = '8fcb9222ad89-20261127T101922Z-89875'
+  const root = path.join(tmp, releaseId)
+  await mkdir(root, { recursive: true, mode: 0o700 })
+  try {
+    const folioBytes = Buffer.from('-- PostgreSQL database dump\n-- folio\n')
+    const pactaBytes = Buffer.from('-- PostgreSQL database dump\n-- pacta\n')
+    await writeFile(path.join(root, 'folio.sql'), folioBytes, { mode: 0o600 })
+    await writeFile(path.join(root, 'pacta.sql'), pactaBytes, { mode: 0o600 })
+    const manifest = {
+      schemaVersion: 2,
+      operation: `app-deploy:${releaseId}`,
+      artifacts: {
+        folio: {
+          databaseIdentity: 'folio',
+          format: 'postgresql-plain',
+          schemaIdentity: 'folio-core-pg-v1',
+          source: 'folio-postgres',
+          sha256: createHash('sha256').update(folioBytes).digest('hex'),
+          sizeBytes: folioBytes.length,
+          filename: 'folio.sql',
+        },
+        pacta: {
+          databaseIdentity: 'pacta',
+          format: 'postgresql-plain',
+          schemaIdentity: 'pacta-core-pg-v1',
+          source: 'pacta-postgres',
+          sha256: createHash('sha256').update(pactaBytes).digest('hex'),
+          sizeBytes: pactaBytes.length,
+          filename: 'pacta.sql',
+        },
+      },
+    }
+    await writeFile(path.join(root, 'backup-manifest.json'), JSON.stringify(manifest), { mode: 0o600 })
+    const result = spawnSync(process.execPath, [verifier.pathname, 'trada', root], { encoding: 'utf8' })
+    assert.equal(result.status, 0, result.stderr)
+    assert.match(result.stdout, /\|app\|folio,pacta\|/)
+  } finally { await rm(tmp, { recursive: true, force: true }) }
+})

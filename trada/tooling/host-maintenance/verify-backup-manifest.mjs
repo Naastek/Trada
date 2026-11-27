@@ -49,7 +49,7 @@ const identityColumns = Object.freeze({
   ],
 })
 const fullRequired = ['passauth', 'formdesk', 'seal', 'expenses', 'calculator', 'stoka']
-const appKeys = new Set(['formdesk', 'seal', 'expenses', 'calculator', 'folio', 'label', 'buttercheck', 'stoka', 'richer'])
+const appKeys = new Set(['formdesk', 'seal', 'expenses', 'calculator', 'folio', 'label', 'buttercheck', 'pacta', 'stoka', 'richer'])
 const identityStates = new Set(['disabled-uninitialized', 'disabled-existing', 'enabled-existing'])
 const identityMarkerFilename = '.feishu-identity-initialized.json'
 const releasePattern = /^[0-9a-f]{12}-[0-9]{8}T[0-9]{6}Z-[0-9]+$/
@@ -136,12 +136,12 @@ function verifyTrada(root) {
   if (!keys.length || new Set(keys).size !== keys.length || keys.some(key => !appKeys.has(key) && key !== 'passauth' && key !== 'feishu-identity')) {
     fail('Trada backup manifest has unsupported artifacts')
   }
-  if (kind === 'full' && (keys.some(key => ![...fullRequired, 'folio', 'label', 'buttercheck', 'feishu-identity', 'richer'].includes(key)) ||
+  if (kind === 'full' && (keys.some(key => ![...fullRequired, 'folio', 'label', 'buttercheck', 'pacta', 'feishu-identity', 'richer'].includes(key)) ||
       fullRequired.some(key => !keys.includes(key)))) fail('Trada full backup manifest is incomplete')
   if (kind === 'app' && keys.includes('passauth')) fail('App backup cannot contain PassAuth')
   if (kind === 'quiesced') {
     const oldSubset = ['formdesk', 'stoka', 'folio', 'richer']
-    const newSubset = [...fullRequired, 'folio', 'label', 'buttercheck', 'feishu-identity', 'richer']
+    const newSubset = [...fullRequired, 'folio', 'label', 'buttercheck', 'pacta', 'feishu-identity', 'richer']
     if (keys.includes('passauth')) {
       if (keys.some(key => !newSubset.includes(key)) || fullRequired.some(key => !keys.includes(key)) ||
           !keys.includes('richer')) fail('Quiesced full backup manifest is incomplete')
@@ -166,8 +166,14 @@ function verifyTrada(root) {
     }
   }
 
-  const expectedFiles = new Set(['backup-manifest.json', ...keys.map(key =>
-    key === 'stoka' ? 'stoka.sql' : key === 'richer' ? 'richer-backup-manifest.json' : `${key}.sqlite`)])
+  const expectedFilename = key => {
+    if (key === 'stoka') return 'stoka.sql'
+    if (key === 'pacta') return 'pacta.sql'
+    if (key === 'richer') return 'richer-backup-manifest.json'
+    if (key === 'folio' && artifacts.folio?.format === 'postgresql-plain') return 'folio.sql'
+    return `${key}.sqlite`
+  }
+  const expectedFiles = new Set(['backup-manifest.json', ...keys.map(expectedFilename)])
   if (keys.includes('feishu-identity')) expectedFiles.add(identityMarkerFilename)
   if (readdirSync(root.absolute).includes(identityMarkerFilename) !== keys.includes('feishu-identity')) {
     fail('Feishu identity initialization marker and SQLite artifact are not paired')
@@ -178,10 +184,19 @@ function verifyTrada(root) {
   for (const key of keys) {
     const artifact = artifacts[key]
     if (!artifact || typeof artifact !== 'object' || artifact.databaseIdentity !== key ||
-        artifact.filename !== (key === 'stoka' ? 'stoka.sql' : key === 'richer' ? 'richer-backup-manifest.json' : `${key}.sqlite`)) {
+        artifact.filename !== expectedFilename(key)) {
       fail(`Trada backup artifact identity mismatch: ${key}`)
     }
-    if (key in sqlite) {
+    if (key === 'folio' && artifact.format === 'postgresql-plain') {
+      if (artifact.schemaIdentity !== 'folio-core-pg-v1' || artifact.source !== 'folio-postgres') {
+        fail('Folio Core PostgreSQL backup identity mismatch')
+      }
+    } else if (key === 'pacta') {
+      if (artifact.format !== 'postgresql-plain' || artifact.schemaIdentity !== 'pacta-core-pg-v1' ||
+          artifact.source !== 'pacta-postgres') {
+        fail('Pacta Core PostgreSQL backup identity mismatch')
+      }
+    } else if (key in sqlite) {
       if (artifact.format !== 'sqlite3' || artifact.quickCheck !== 'ok' ||
           artifact.schemaIdentity !== sqlite[key] || artifact.source !== `${key}-sqlite`) {
         fail(`Trada SQLite backup was not verified: ${key}`)

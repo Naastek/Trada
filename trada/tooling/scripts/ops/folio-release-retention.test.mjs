@@ -142,3 +142,54 @@ test('App/frontend overlay protects its sources and rollback without blocking un
   fs.writeFileSync(file, JSON.stringify(overlay))
   assert.throws(f.plan, /anchor differs/)
 })
+
+test('frontend-only overlay whose transient release directory was cleaned up still plans cleanly', t => {
+  const f = fixture(t), retired = f.activate()
+  f.activate(); const current = f.activate()
+  const frontendOnlyCommit = 'e'.repeat(40)
+  const overlay = {
+    schemaVersion: 2,
+    runtimeCommit: current.commit,
+    runtimeRelease: path.basename(current.releasePath),
+    inventory: { schemaVersion: 1, commit: frontendOnlyCommit, files: { 'package.json': '100644:' + 'a'.repeat(40) }, nginxHash: 'sha256:' + 'b'.repeat(64) },
+    frontends: { formdesk: { commit: frontendOnlyCommit } },
+    backends: {},
+    backendRollbacks: {},
+  }
+  fs.writeFileSync(path.join(f.root, 'frontend-source.json'), JSON.stringify(overlay))
+  assert.deepEqual(f.plan().roots, [retired.releasePath])
+})
+
+test('historical active journal mode anchors to current after Core PG full releases even when legacy journal releases were retired', t => {
+  const f = fixture(t)
+  const legacyPrev = f.activate()
+  const legacyCurrent = f.activate()
+  const newPrev = f.create()
+  fs.writeFileSync(path.join(newPrev.releasePath, '.trada-retained-backend-roots'), '')
+  const newCurrent = f.create()
+  fs.writeFileSync(path.join(newCurrent.releasePath, '.trada-retained-backend-roots'), `${newPrev.releasePath}\n`)
+  fs.unlinkSync(path.join(f.root, 'current'))
+  fs.symlinkSync(newCurrent.releasePath, path.join(f.root, 'current'))
+  // Simulate cleanup_success_artifacts having already retired the old journal's releases.
+  fs.rmSync(legacyPrev.releasePath, { recursive: true })
+  fs.rmSync(legacyCurrent.releasePath, { recursive: true })
+
+  // Strict mode still rejects drift.
+  assert.throws(() => planReleaseRetention(f.root, f.journal, newCurrent.commit), /committed current/)
+  // Historical active journal mode succeeds via both API and CLI.
+  const result = spawnSync(process.execPath, [helper, 'plan', f.root, f.journal, newCurrent.commit, '--allow-historical-journal'], { encoding: 'utf8' })
+  assert.equal(result.status, 0, result.stderr)
+  const plan = JSON.parse(result.stdout)
+  assert.equal(plan.current, newCurrent.releasePath)
+  assert.equal(plan.commit, newCurrent.commit)
+  const protectedSet = new Set(plan.protected.map(row => row.root))
+  assert.ok(protectedSet.has(newCurrent.releasePath))
+  assert.ok(protectedSet.has(newPrev.releasePath))
+  // Still rejects wrong commit or non-active journal phase.
+  assert.throws(() => planReleaseRetention(f.root, f.journal, legacyCurrent.commit, { allowHistoricalJournal: true }), /current source identity differs/)
+  const j = readJournal(f.journal)
+  j.phase = 'recovery-required'
+  j.history.push({ phase: 'recovery-required', at: new Date().toISOString() })
+  fs.writeFileSync(f.journal, JSON.stringify(j))
+  assert.throws(() => planReleaseRetention(f.root, f.journal, newCurrent.commit, { allowHistoricalJournal: true }), /journal is not active/)
+})

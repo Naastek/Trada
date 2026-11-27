@@ -19,7 +19,7 @@ function json(file) {
   check(stat.isFile() && stat.nlink === 1 && fs.realpathSync(file) === file, 'unsafe metadata')
   return JSON.parse(fs.readFileSync(file, 'utf8'))
 }
-function context(deployRoot, journalFile, commit) {
+function context(deployRoot, journalFile, commit, { allowHistoricalJournal = false } = {}) {
   directory(deployRoot)
   const releases = path.join(deployRoot, 'releases')
   directory(releases)
@@ -30,8 +30,11 @@ function context(deployRoot, journalFile, commit) {
   check(path.dirname(current) === releases && /^[A-Za-z0-9._-]+$/.test(path.basename(current)), 'current is outside releases')
   directory(current)
   const journal = readJournal(journalFile)
-  check(journal.phase === 'active' && journal.releasePath === current && journal.commit === commit,
-    'journal does not match committed current')
+  check(journal.phase === 'active', 'journal is not active')
+  if (!allowHistoricalJournal) {
+    check(journal.releasePath === current && journal.commit === commit,
+      'journal does not match committed current')
+  }
   check(releaseIdentity(current).commit === commit, 'current source identity differs')
   return { releases, current, journal }
 }
@@ -53,8 +56,8 @@ export function recordCommittedRelease(deployRoot, journalFile, commit) {
   return receipt
 }
 
-export function planReleaseRetention(deployRoot, journalFile, commit) {
-  const { current, releases, journal } = context(deployRoot, journalFile, commit)
+export function planReleaseRetention(deployRoot, journalFile, commit, { allowHistoricalJournal = false } = {}) {
+  const { current, releases, journal } = context(deployRoot, journalFile, commit, { allowHistoricalJournal })
   const protectedRoots = new Map()
   const retain = (root, reason) => {
     check(typeof root === 'string' && path.isAbsolute(root) && path.normalize(root) === root, 'invalid retained root')
@@ -64,7 +67,9 @@ export function planReleaseRetention(deployRoot, journalFile, commit) {
     }
   }
   retain(current, 'current')
-  retain(journal.previousRelease, 'previous')
+  if (!allowHistoricalJournal || present(journal.previousRelease)) {
+    retain(journal.previousRelease, 'previous')
+  }
   const retainDependencies = (root, reason, seen = new Set()) => {
     if (seen.has(root)) return
     seen.add(root)
@@ -110,17 +115,15 @@ export function planReleaseRetention(deployRoot, journalFile, commit) {
         retain(entry.root, 'overlay-backend-or-rollback')
       }
     }
-    // 前端只记录提交号；同提交多次候选保守保留，不能误删任一来源。
+    // 前端只记录提交号；纯前端热发提交后会清理临时 release 目录，若仍存在同提交目录则保守保留。
     for (const entry of Object.values(overlay.frontends)) {
       check(entry && /^[a-f0-9]{40}$/.test(entry.commit), 'invalid frontend overlay commit')
-      let matched = false
       for (const name of fs.readdirSync(releases)) {
         const root = path.join(releases, name)
         if (releaseIdentity(root).commit === entry.commit) {
-          retain(root, 'overlay-frontend'); matched = true
+          retain(root, 'overlay-frontend')
         }
       }
-      check(matched, 'frontend overlay source missing')
     }
   }
   for (const root of retainedToolingRoots(path.join(deployRoot, 'tooling-source.json'), current)) retain(root, 'tooling')
@@ -146,8 +149,11 @@ export function planReleaseRetention(deployRoot, journalFile, commit) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
     const [command, deployRoot, journalFile, commit, ...extra] = process.argv.slice(2)
-    check(!extra.length && ['record', 'plan'].includes(command) && /^[a-f0-9]{40}$/.test(commit), 'invalid command')
-    const result = command === 'record' ? recordCommittedRelease(deployRoot, journalFile, commit) : planReleaseRetention(deployRoot, journalFile, commit)
+    const allowHistoricalJournal = command === 'plan' && extra.length === 1 && extra[0] === '--allow-historical-journal'
+    check((!extra.length || allowHistoricalJournal) && ['record', 'plan'].includes(command) && /^[a-f0-9]{40}$/.test(commit), 'invalid command')
+    const result = command === 'record'
+      ? recordCommittedRelease(deployRoot, journalFile, commit)
+      : planReleaseRetention(deployRoot, journalFile, commit, { allowHistoricalJournal })
     console.log(JSON.stringify(result))
   } catch (error) { console.error(error.message); process.exitCode = 1 }
 }

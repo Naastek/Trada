@@ -19,6 +19,9 @@ const toolPaths = Object.freeze([
 // receive an explicit reviewed App/storage/component binding here. Changing
 // only release-coverage.json cannot make an old daily script cover a new App.
 const reviewedToolCoverage = Object.freeze({
+  // Policy v5 (2026-11-27): verify-backup-manifest.mjs also accepts Core PG folio.sql and pacta.sql deployment checkpoints; daily v5 coverage unchanged.
+  'ad87479edfc0d6684fe866e67dbda081b8620b32c3332fb1524c07d9a10de6c0:d824fba057ce44fbceeea14203e0ff30ee4eed87f3c889a10903ead20fe8b2c2:9659c3594583b5732ac14a6d34cf7e6bf38d143e60cee3ff0031bca76e608235':
+    'ded5def3bc50e1e8f9065f281dc41a50a6987580f363cbf26cefaaddeaa92467',
   // Policy v5 (2026-11-27): Core PG core.dump on richer-postgres-1 already covers the pacta schema alongside folio/stoka/richer.
   '81e3e800f7a0548fdba09272b2f4426b85cde700820a8813fb21ce31a0bdfd3d:d824fba057ce44fbceeea14203e0ff30ee4eed87f3c889a10903ead20fe8b2c2:9659c3594583b5732ac14a6d34cf7e6bf38d143e60cee3ff0031bca76e608235':
     'ded5def3bc50e1e8f9065f281dc41a50a6987580f363cbf26cefaaddeaa92467',

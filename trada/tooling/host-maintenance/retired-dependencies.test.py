@@ -118,6 +118,71 @@ class OperationalReferenceTest(unittest.TestCase):
                 protected = m.references(deploy, journal, planner=planner, proc_root=deploy / 'proc', config_paths=[config], web_root=web)
             self.assertTrue({str(p) for p in roots.values()} <= protected)
 
+    def test_core_pg_without_folio_fence_anchors_to_current_release_and_handles_frontend_overlay(self):
+        import json
+        import subprocess
+        real_planner = Path(__file__).resolve().parents[1] / 'scripts/ops/folio-release-retention.mjs'
+        with tempfile.TemporaryDirectory() as tmp:
+            deploy = Path(tmp).resolve()
+            releases = deploy / 'releases'
+            releases.mkdir()
+            prev = releases / '111111111111-20261127T010000Z-1'
+            curr = releases / '222222222222-20261127T020000Z-2'
+            for root, commit in [(prev, '1' * 40), (curr, '2' * 40)]:
+                root.mkdir()
+                (root / '.trada-release.json').write_text(json.dumps({'source': {'commit': commit, 'dirty': False}}))
+                (root / '.trada-backends.json').write_text(json.dumps({'schemaVersion': 1, 'backends': {'folio': {'root': str(root)}}}))
+            (prev / '.trada-retained-backend-roots').write_text('')
+            (curr / '.trada-retained-backend-roots').write_text(f'{prev}\n')
+            (deploy / 'current').symlink_to(curr)
+            # Historical active journal pointing at already-retired releases.
+            journal = deploy / 'pending.json'
+            journal.write_text(json.dumps({
+                'schemaVersion': 1,
+                'phase': 'active',
+                'commit': '9' * 40,
+                'sourceIdentity': 'a' * 64,
+                'backupDigest': 'b' * 64,
+                'releasePath': str(releases / '999999999999-20261126T010000Z-9'),
+                'previousRelease': str(releases / '888888888888-20261125T010000Z-8'),
+                'sqlitePath': str(deploy / 'folio.sqlite'),
+                'history': [{'phase': 'prepared', 'at': '2026-11-25T00:00:00Z'}, {'phase': 'initializing', 'at': '2026-11-25T00:00:01Z'}, {'phase': 'validating', 'at': '2026-11-25T00:00:02Z'}, {'phase': 'active', 'at': '2026-11-25T00:00:03Z'}],
+            }))
+            # Frontend-only hot-deploy overlay whose transient release directory was already deleted.
+            (deploy / 'frontend-source.json').write_text(json.dumps({
+                'schemaVersion': 2,
+                'runtimeCommit': '2' * 40,
+                'runtimeRelease': curr.name,
+                'inventory': {'schemaVersion': 1, 'commit': '3' * 40, 'files': {'package.json': '100644:' + 'c' * 40}, 'nginxHash': 'sha256:' + 'd' * 64},
+                'frontends': {'formdesk': {'commit': '3' * 40}},
+                'backends': {},
+                'backendRollbacks': {},
+            }))
+            absent_fence = deploy / 'no-fence.conf'
+            protected = m.references(
+                deploy, journal,
+                planner=real_planner,
+                proc_root=deploy / 'proc',
+                config_paths=[],
+                web_root=deploy / 'web',
+                inspect_containers=False,
+                folio_fence=absent_fence,
+            )
+            self.assertEqual(protected, {str(curr), str(prev)})
+            # When the legacy fence drop-in IS present, drift must still fail.
+            present_fence = deploy / '90-read-model-fence.conf'
+            present_fence.write_text('[Service]\n')
+            with self.assertRaises(subprocess.CalledProcessError):
+                m.references(
+                    deploy, journal,
+                    planner=real_planner,
+                    proc_root=deploy / 'proc',
+                    config_paths=[],
+                    web_root=deploy / 'web',
+                    inspect_containers=False,
+                    folio_fence=present_fence,
+                )
+
 
 
 class WarehouseMigrationTest(unittest.TestCase):

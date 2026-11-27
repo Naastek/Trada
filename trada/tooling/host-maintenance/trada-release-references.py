@@ -20,7 +20,8 @@ def configuration_paths(systemd=Path('/etc/systemd/system'), nginx=Path('/etc/ng
 
 
 def references(deploy, journal, *, planner=Path('/usr/local/libexec/shared-maintenance/trada-release-retention/folio-release-retention.mjs'),
-               proc_root=Path('/proc'), config_paths=None, web_root=Path('/var/www'), inspect_containers=True):
+               proc_root=Path('/proc'), config_paths=None, web_root=Path('/var/www'), inspect_containers=True,
+               folio_fence=Path('/etc/systemd/system/trada-folio.service.d/90-read-model-fence.conf')):
     releases = deploy / 'releases'
     current = str((deploy / 'current').resolve(strict=True))
     state = json.loads(journal.read_text())
@@ -28,10 +29,22 @@ def references(deploy, journal, *, planner=Path('/usr/local/libexec/shared-maint
     for name in ['app-pending', 'frontend-pending', 'stoka-retirement-pending.json', 'folio-v2-pending.json']:
         require(not (deploy / name).exists(), '仍有待恢复发布')
     require(planner.is_file() and not planner.is_symlink(), '缺少正式引用规划器')
-    output = subprocess.run(['node', str(planner), 'plan', str(deploy), str(journal), state['commit']],
-                            check=True, capture_output=True, text=True)
+    release_meta_path = Path(current) / '.trada-release.json'
+    current_commit = None
+    if release_meta_path.is_file():
+        release_meta = json.loads(release_meta_path.read_text())
+        if isinstance(release_meta, dict) and isinstance(release_meta.get('source'), dict):
+            current_commit = release_meta['source'].get('commit')
+    fence_active = folio_fence is not None and folio_fence.exists()
+    if fence_active or not current_commit:
+        commit = state['commit']
+        command = ['node', str(planner), 'plan', str(deploy), str(journal), commit]
+    else:
+        commit = current_commit
+        command = ['node', str(planner), 'plan', str(deploy), str(journal), commit, '--allow-historical-journal']
+    output = subprocess.run(command, check=True, capture_output=True, text=True)
     plan = json.loads(output.stdout)
-    require(plan.get('current') == current and plan.get('commit') == state['commit'], '引用规划锚点改变')
+    require(plan.get('current') == current and plan.get('commit') == commit, '引用规划锚点改变')
     roots = {current}
     for row in plan['protected']:
         root = Path(row['root'])
