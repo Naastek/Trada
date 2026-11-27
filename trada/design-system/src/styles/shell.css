@@ -559,6 +559,64 @@
   white-space: nowrap;
 }
 
+.sidebar-version--has-presence {
+  cursor: default;
+  transition: color var(--trada-motion-duration-fast) var(--trada-motion-ease-standard);
+}
+
+.sidebar-version--has-presence:hover {
+  color: var(--color-sidebar-text);
+}
+
+.sidebar-version__presence-dot {
+  width: 6px;
+  height: 6px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: var(--color-ok);
+}
+
+.sidebar-collapsed-presence-row {
+  position: absolute;
+  inset-inline: 0;
+  bottom: calc(100% + 6px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+
+.sidebar-online-dot {
+  width: 22px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color var(--trada-motion-duration-fast) var(--trada-motion-ease-standard);
+}
+
+.sidebar-online-dot:hover,
+.sidebar-online-dot:focus-visible {
+  background: color-mix(in srgb, var(--color-sidebar-text) 14%, transparent);
+  outline: none;
+}
+
+.sidebar-online-dot:focus-visible {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-sidebar-text) 32%, transparent);
+}
+
+.sidebar-online-dot__indicator {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--color-ok);
+}
+
 .sidebar-version__update {
   display: inline-flex;
   align-items: center;
@@ -619,6 +677,11 @@
   transition:
     background-color var(--trada-motion-duration-fast) var(--trada-motion-ease-standard),
     border-color var(--trada-motion-duration-fast) var(--trada-motion-ease-standard);
+}
+
+.sidebar-version-update-badge--inline {
+  position: static;
+  margin-inline: 0;
 }
 
 .sidebar-version-update-badge:hover,
@@ -810,8 +873,7 @@
     animation: trada-motion-popover-enter var(--trada-motion-duration-fast) var(--trada-motion-ease-enter);
   }
 
-  .trada-release-update,
-  .trada-online-presence__panel {
+  .trada-release-update {
     animation: trada-motion-popover-enter var(--trada-motion-duration-fast) var(--trada-motion-ease-enter);
   }
 }
@@ -821,13 +883,11 @@
   .sidebar-app-switch__summary,
   .sidebar-app-switch__chevron,
   .sidebar-app-switch__option,
+  .sidebar-version--has-presence,
+  .sidebar-online-dot,
   .sidebar-version__update,
   .sidebar-version-update-badge,
   .trada-release-update,
-  .trada-online-presence,
-  .trada-online-presence__handle,
-  .trada-online-presence__bar,
-  .trada-online-presence__panel,
   .mobile-menu,
   .permission-debug-floating {
     animation: none !important;
@@ -1314,87 +1374,96 @@
     color: var(--color-text-muted);
     font-size: 12px;
   }
+
+  .mobile-menu__offline {
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid var(--color-divider);
+  }
+
+  .mobile-menu__offline > h3 {
+    margin: 0 2px 6px;
+    color: var(--color-text-muted);
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  .mobile-menu__offline-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 4px;
+  }
+
+  .mobile-menu__offline-item {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 4px 8px;
+    border-radius: var(--radius-sm);
+    background: var(--color-surface-subtle);
+    font-size: 13px;
+    line-height: 1.35;
+  }
+
+  .mobile-menu__offline-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--color-text-secondary);
+  }
+
+  .mobile-menu__offline-time {
+    flex: 0 0 auto;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    color: var(--color-text-muted);
+    white-space: nowrap;
+  }
 }
 
-/* Shared top-edge online presence bar: flush thin bar at rest, expands in-place on hover. */
-.trada-online-presence {
-  position: fixed;
-  top: 0;
-  left: calc(var(--sidebar-width) + (100vw - var(--sidebar-width)) / 2);
-  transform: translateX(-50%);
-  z-index: calc(var(--trada-z-mobile-header, 120) + 10);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  pointer-events: none;
-  transition: left var(--trada-motion-duration-fast) var(--trada-motion-ease-standard);
-}
-
-.app-shell--sidebar-collapsed .trada-online-presence {
-  left: calc(var(--sidebar-collapsed-width) + (100vw - var(--sidebar-collapsed-width)) / 2);
-}
-
-.trada-online-presence__handle {
-  position: relative;
-  pointer-events: auto;
-  display: inline-flex;
-  align-items: flex-start;
-  justify-content: center;
-  padding: 0 14px 12px;
-  border: 0;
-  background: transparent;
-  cursor: pointer;
-}
-
-.trada-online-presence__handle:focus-visible {
-  outline: none;
-}
-
-.trada-online-presence__handle:focus-visible .trada-online-presence__bar {
-  box-shadow: 0 0 0 2px var(--color-surface), 0 0 0 4px var(--color-focus-ring);
-}
-
-.trada-online-presence__bar {
-  display: block;
-  width: 36px;
-  height: 4px;
-  border-radius: 0 0 999px 999px;
-  background: color-mix(in srgb, var(--color-ok) 58%, var(--color-border-strong));
-  opacity: 0.72;
-  transition:
-    opacity var(--trada-motion-duration-fast) var(--trada-motion-ease-standard),
-    width var(--trada-motion-duration-fast) var(--trada-motion-ease-standard),
-    background-color var(--trada-motion-duration-fast) var(--trada-motion-ease-standard);
-}
-
-.trada-online-presence__handle:hover .trada-online-presence__bar,
-.trada-online-presence__handle:focus-visible .trada-online-presence__bar {
-  width: 44px;
-  opacity: 1;
-  background: var(--color-ok);
+/* Sidebar version hover popover for online colleagues and recent offline timestamps. */
+.trada-online-presence__popover {
+  min-width: 176px;
+  max-width: min(248px, calc(100vw - 24px));
+  padding: 6px;
 }
 
 .trada-online-presence__panel {
-  pointer-events: auto;
-  min-width: 112px;
-  max-width: min(220px, calc(100vw - 24px));
-  padding: 6px;
-  border: 1px solid var(--color-border-panel);
-  border-top: 0;
-  border-radius: 0 0 var(--radius) var(--radius);
-  background: var(--color-surface);
+  display: grid;
+  gap: 6px;
   color: var(--color-text);
-  box-shadow: var(--shadow-floating);
-  transform-origin: top center;
 }
 
-.trada-online-presence__list {
+.trada-online-presence__section {
+  display: grid;
+  gap: 2px;
+}
+
+.trada-online-presence__section--offline {
+  padding-top: 6px;
+  border-top: 1px solid var(--color-divider);
+}
+
+.trada-online-presence__section-label {
+  padding: 0 6px 2px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--color-text-muted);
+}
+
+.trada-online-presence__list,
+.trada-online-presence__offline-list {
   list-style: none;
   margin: 0;
   padding: 0;
   display: grid;
   gap: 2px;
-  max-height: min(240px, 45dvh);
+  max-height: min(220px, 42dvh);
   overflow-y: auto;
   overscroll-behavior: contain;
 }
@@ -1402,11 +1471,23 @@
 .trada-online-presence__item {
   display: flex;
   align-items: center;
-  padding: 4px 8px;
+  padding: 3px 6px;
   border-radius: var(--radius-sm);
   font-size: 13px;
   line-height: 1.35;
   color: var(--color-text);
+}
+
+.trada-online-presence__offline-item {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 3px 6px;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--color-text-secondary);
 }
 
 .trada-online-presence__item-name {
@@ -1416,21 +1497,29 @@
   white-space: nowrap;
 }
 
+.trada-online-presence__item-time {
+  flex: 0 0 auto;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
 .trada-online-presence__empty {
   margin: 0;
-  padding: 4px 8px;
+  padding: 3px 6px;
   font-size: 12px;
   color: var(--color-text-muted);
 }
 
 @media (max-width: 1023px) {
-  .trada-online-presence {
+  .trada-online-presence__popover {
     display: none;
   }
 }
 
 @media print {
-  .trada-online-presence {
+  .trada-online-presence__popover {
     display: none;
   }
 }

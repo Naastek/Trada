@@ -12,9 +12,11 @@ import { Button, IconButton } from './controls'
 import { FloatingPopover } from './floating'
 import {
   MobileMenuOnlinePresence,
-  OnlinePresenceHandle,
+  SidebarOnlinePresencePopover,
   useOnlinePresence,
+  useOnlinePresencePopover,
   type OnlinePresenceOptions,
+  type OnlinePresenceState,
 } from './onlinePresence'
 import { PreviewChromeContext } from './previewContext'
 import { allowBeforeUnloadOnce, hasActiveUnsavedChanges, useHasUnsavedChanges } from './sessionGuard'
@@ -27,8 +29,12 @@ export type { SidebarUserIdentity } from './userMenu'
 export { SidebarPreviewAction, ReadOnlyPreviewBanner, ReadOnlyPreviewDialog } from './readOnlyPreview'
 export { ReadOnlyPreviewBoundary } from './previewBoundary'
 export { usePreviewChrome } from './previewContext'
-export { OnlinePresenceHandle } from './onlinePresence'
-export type { OnlinePresenceOptions, OnlinePresenceSnapshot, OnlinePresenceUser } from './onlinePresence'
+export type {
+  OnlinePresenceOptions,
+  OnlinePresenceSnapshot,
+  OnlinePresenceUser,
+  RecentOfflinePresenceUser,
+} from './onlinePresence'
 
 export type AppSwitchMenuOption = TradaAppSwitchOption & { current: boolean }
 
@@ -486,33 +492,147 @@ export function SidebarReleaseVersion({
   version,
   updateAvailable = null,
   onOpenUpdate,
+  onlinePresence,
 }: {
   collapsed?: boolean
   version: string
   appKey?: TradaAppSwitchOption['key']
   updateAvailable?: AppReleaseUpdate | null
   onOpenUpdate?: () => void
+  onlinePresence?: {
+    state: OnlinePresenceState
+    hoverCloseDelayMs?: number
+  }
 }) {
-  if (collapsed || !version.trim()) return null
+  const anchorRef = useRef<HTMLElement | null>(null)
+  const snapshot = onlinePresence && !onlinePresence.state.unauthorized ? onlinePresence.state.snapshot : null
+  const hasPresence = Boolean(snapshot)
+  const popover = useOnlinePresencePopover({
+    enabled: hasPresence,
+    refresh: onlinePresence?.state.refresh ?? (() => {}),
+    hoverCloseDelayMs: onlinePresence?.hoverCloseDelayMs,
+  })
+
+  if (collapsed) {
+    const hasUpdate = Boolean(updateAvailable && onOpenUpdate)
+    if (!hasPresence && !hasUpdate) return null
+    const nextLabel = updateAvailable ? formatAppReleaseVersionLabel(updateAvailable.nextVersion) : ''
+    if (!hasPresence && hasUpdate && updateAvailable && onOpenUpdate) {
+      return (
+        <button
+          aria-label={`发现新版本 ${nextLabel}，点击查看更新`}
+          className="sidebar-version-update-badge"
+          title={`发现新版本 ${nextLabel}，点击查看更新`}
+          type="button"
+          onClick={onOpenUpdate}
+        >
+          <span aria-hidden="true" className="sidebar-version__update-dot" />
+          <RefreshCw aria-hidden="true" size={12} />
+        </button>
+      )
+    }
+
+    return (
+      <>
+        <div className="sidebar-collapsed-presence-row">
+          <button
+            ref={(node) => { anchorRef.current = node }}
+            aria-controls={popover.open ? popover.panelId : undefined}
+            aria-expanded={popover.open}
+            aria-label={`当前在线 ${snapshot!.onlineCount} 人`}
+            className="sidebar-online-dot"
+            type="button"
+            onClick={() => {
+              if (popover.open) {
+                popover.closePanel()
+              } else {
+                popover.openPanel()
+              }
+            }}
+            onPointerEnter={(event) => {
+              if (event.pointerType === 'mouse') popover.openPanel()
+            }}
+            onPointerLeave={(event) => {
+              if (event.pointerType === 'mouse') popover.scheduleHoverClose()
+            }}
+          >
+            <span aria-hidden="true" className="sidebar-online-dot__indicator" />
+          </button>
+          {hasUpdate && updateAvailable && onOpenUpdate ? (
+            <button
+              aria-label={`发现新版本 ${nextLabel}，点击查看更新`}
+              className="sidebar-version-update-badge sidebar-version-update-badge--inline"
+              title={`发现新版本 ${nextLabel}，点击查看更新`}
+              type="button"
+              onClick={onOpenUpdate}
+            >
+              <span aria-hidden="true" className="sidebar-version__update-dot" />
+              <RefreshCw aria-hidden="true" size={12} />
+            </button>
+          ) : null}
+        </div>
+        {snapshot ? (
+          <SidebarOnlinePresencePopover
+            anchorRef={anchorRef}
+            open={popover.open}
+            panelId={popover.panelId}
+            snapshot={snapshot}
+            onClose={popover.closePanel}
+            onPointerEnter={popover.cancelScheduledClose}
+            onPointerLeave={popover.scheduleHoverClose}
+          />
+        ) : null}
+      </>
+    )
+  }
+
+  if (!version.trim()) return null
   const label = formatAppReleaseVersionLabel(version)
   const { source } = RELEASE_METADATA
   const nextLabel = updateAvailable ? formatAppReleaseVersionLabel(updateAvailable.nextVersion) : ''
-  return <span className="sidebar-version" aria-label={`版本 ${label}`}
-    title={`${source.commit}，${source.committedAt}${source.dirty ? '，本地开发，尚未发布' : ''}`}>
-    {label}{source.dirty ? <span className="sidebar-version__status">开发</span> : null}
-    {updateAvailable && onOpenUpdate ? (
-      <button
-        aria-label={`发现新版本 ${nextLabel}，点击查看更新`}
-        className="sidebar-version__update"
-        title={`发现新版本 ${nextLabel}，点击查看更新`}
-        type="button"
-        onClick={onOpenUpdate}
+  return (
+    <>
+      <span
+        ref={(node) => { anchorRef.current = node }}
+        aria-label={`版本 ${label}`}
+        className={hasPresence ? 'sidebar-version sidebar-version--has-presence' : 'sidebar-version'}
+        title={`${source.commit}，${source.committedAt}${source.dirty ? '，本地开发，尚未发布' : ''}`}
+        onPointerEnter={hasPresence ? (event) => {
+          if (event.pointerType === 'mouse') popover.openPanel()
+        } : undefined}
+        onPointerLeave={hasPresence ? (event) => {
+          if (event.pointerType === 'mouse') popover.scheduleHoverClose()
+        } : undefined}
       >
-        <span aria-hidden="true" className="sidebar-version__update-dot" />
-        <span>有更新</span>
-      </button>
-    ) : null}
-  </span>
+        {hasPresence ? <span aria-hidden="true" className="sidebar-version__presence-dot" /> : null}
+        <span>{label}</span>
+        {source.dirty ? <span className="sidebar-version__status">开发</span> : null}
+        {updateAvailable && onOpenUpdate ? (
+          <button
+            aria-label={`发现新版本 ${nextLabel}，点击查看更新`}
+            className="sidebar-version__update"
+            title={`发现新版本 ${nextLabel}，点击查看更新`}
+            type="button"
+            onClick={onOpenUpdate}
+          >
+            <span aria-hidden="true" className="sidebar-version__update-dot" />
+            <span>有更新</span>
+          </button>
+        ) : null}
+      </span>
+      {snapshot ? (
+        <SidebarOnlinePresencePopover
+          anchorRef={anchorRef}
+          open={popover.open}
+          panelId={popover.panelId}
+          snapshot={snapshot}
+          onClose={popover.closePanel}
+          onPointerEnter={popover.cancelScheduledClose}
+          onPointerLeave={popover.scheduleHoverClose}
+        />
+      ) : null}
+    </>
+  )
 }
 
 function ReleaseUpdateFloatingNotice({
@@ -1024,19 +1144,7 @@ export function AppShell({
           </FloatingPopover>
         ) : null}
         <div className="sidebar-switch-cluster">
-          {collapsed ? null : <SidebarReleaseVersion version={version} appKey={currentAppKey} updateAvailable={showUpdateIndicator ? availableUpdate : null} onOpenUpdate={openUpdateNotice} />}
-          {collapsed && showUpdateIndicator && availableUpdate ? (
-            <button
-              aria-label={`发现新版本 ${formatAppReleaseVersionLabel(availableUpdate.nextVersion)}，点击查看更新`}
-              className="sidebar-version-update-badge"
-              title={`发现新版本 ${formatAppReleaseVersionLabel(availableUpdate.nextVersion)}，点击查看更新`}
-              type="button"
-              onClick={openUpdateNotice}
-            >
-              <span aria-hidden="true" className="sidebar-version__update-dot" />
-              <RefreshCw aria-hidden="true" size={12} />
-            </button>
-          ) : null}
+          <SidebarReleaseVersion version={version} appKey={currentAppKey} collapsed={collapsed} updateAvailable={showUpdateIndicator ? availableUpdate : null} onOpenUpdate={openUpdateNotice} onlinePresence={onlinePresenceEnabled ? { state: onlinePresenceState, hoverCloseDelayMs: onlinePresence?.hoverCloseDelayMs } : undefined} />
           <AppSwitchMenu options={appSwitchOptions} collapsed={collapsed} />
         </div>
         <div className="sidebar-end">
@@ -1044,7 +1152,6 @@ export function AppShell({
         </div>
       </ScrollArea>
       <ScrollArea as="main" className={mainClassName} viewportClassName="app-shell__main-viewport"><MobileConnectionStatus />{previewChrome?.banner}{statusBanner}{children}</ScrollArea>
-      <OnlinePresenceHandle {...onlinePresence} enabled={onlinePresenceEnabled} state={onlinePresenceState} />
       {overlay}
       {floatingUpdateOpen && availableUpdate ? (
         <ReleaseUpdateFloatingNotice

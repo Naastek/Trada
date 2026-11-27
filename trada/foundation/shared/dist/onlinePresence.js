@@ -8,6 +8,7 @@ export function parseOnlinePresenceSnapshot(payload) {
         return null;
     }
     const users = [];
+    const onlineIds = new Set();
     for (const item of record.users) {
         if (!item || typeof item !== 'object' || Array.isArray(item))
             continue;
@@ -17,11 +18,69 @@ export function parseOnlinePresenceSnapshot(payload) {
         if (typeof candidate.name !== 'string' || !candidate.name.trim())
             continue;
         users.push({ id: candidate.id, name: candidate.name.trim() });
+        onlineIds.add(candidate.id);
+    }
+    const recentOfflineUsers = [];
+    if (Array.isArray(record.recentOfflineUsers)) {
+        const seenOfflineIds = new Set();
+        for (const item of record.recentOfflineUsers) {
+            if (recentOfflineUsers.length >= 3)
+                break;
+            if (!item || typeof item !== 'object' || Array.isArray(item))
+                continue;
+            const candidate = item;
+            if (typeof candidate.id !== 'string' || !candidate.id.trim())
+                continue;
+            if (onlineIds.has(candidate.id) || seenOfflineIds.has(candidate.id))
+                continue;
+            if (typeof candidate.name !== 'string' || !candidate.name.trim())
+                continue;
+            if (typeof candidate.lastOnlineAt !== 'string' || !candidate.lastOnlineAt.trim())
+                continue;
+            seenOfflineIds.add(candidate.id);
+            recentOfflineUsers.push({
+                id: candidate.id,
+                name: candidate.name.trim(),
+                lastOnlineAt: candidate.lastOnlineAt.trim(),
+            });
+        }
     }
     return {
         onlineCount: Math.max(0, Math.floor(record.onlineCount)),
         users,
+        recentOfflineUsers,
     };
+}
+function padTwo(value) {
+    return String(value).padStart(2, '0');
+}
+export function formatExactLastOnlineTime(isoString) {
+    const timestamp = Date.parse(isoString);
+    if (!Number.isFinite(timestamp))
+        return '';
+    const date = new Date(timestamp);
+    return `${date.getFullYear()}-${padTwo(date.getMonth() + 1)}-${padTwo(date.getDate())} ${padTwo(date.getHours())}:${padTwo(date.getMinutes())}`;
+}
+export function formatLastOnlineTime(isoString, nowMs = Date.now()) {
+    const timestamp = Date.parse(isoString);
+    if (!Number.isFinite(timestamp))
+        return '';
+    const diffMs = Math.max(0, nowMs - timestamp);
+    if (diffMs < 60_000)
+        return '刚刚';
+    if (diffMs < 3_600_000)
+        return `${Math.floor(diffMs / 60_000)}分钟前`;
+    if (diffMs < 86_400_000)
+        return `${Math.floor(diffMs / 3_600_000)}小时前`;
+    if (diffMs < 7 * 86_400_000)
+        return `${Math.floor(diffMs / 86_400_000)}天前`;
+    const date = new Date(timestamp);
+    const nowDate = new Date(nowMs);
+    const monthDay = `${padTwo(date.getMonth() + 1)}-${padTwo(date.getDate())}`;
+    const timePart = `${padTwo(date.getHours())}:${padTwo(date.getMinutes())}`;
+    return date.getFullYear() === nowDate.getFullYear()
+        ? `${monthDay} ${timePart}`
+        : `${date.getFullYear()}-${monthDay}`;
 }
 export async function sendOnlinePresenceHeartbeat({ clientId, endpointBase = DEFAULT_ONLINE_PRESENCE_ENDPOINT_BASE, fetchImpl, }) {
     const fetcher = fetchImpl ?? (typeof globalThis.fetch === 'function' ? globalThis.fetch.bind(globalThis) : null);

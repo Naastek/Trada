@@ -93,11 +93,14 @@ describe('PassAuth online presence API', () => {
       .send({ clientId: 'alice-tab-1', appKey: 'stoka', module: 'stoka', path: '/trada/stoka/' })
       .expect(200)
     expect(hb1.headers['set-cookie']).toBeUndefined()
-    expect(hb1.body).toEqual({
-      onlineCount: 1,
-      users: [{ id: alice.id, name: '张三' }],
-    })
+    expect(hb1.body.onlineCount).toBe(1)
+    expect(hb1.body.users).toEqual([{ id: alice.id, name: '张三' }])
     expect(Object.keys(hb1.body.users[0])).toEqual(['id', 'name'])
+    // Bob already has a login session and is not online yet, so Bob appears in recentOfflineUsers with only id/name/lastOnlineAt
+    expect(hb1.body.recentOfflineUsers).toHaveLength(1)
+    expect(hb1.body.recentOfflineUsers[0]).toMatchObject({ id: bob.id, name: '李四' })
+    expect(typeof hb1.body.recentOfflineUsers[0].lastOnlineAt).toBe('string')
+    expect(Object.keys(hb1.body.recentOfflineUsers[0]).sort()).toEqual(['id', 'lastOnlineAt', 'name'])
 
     await request(app)
       .post('/api/auth/presence/heartbeat')
@@ -112,6 +115,7 @@ describe('PassAuth online presence API', () => {
       .expect(200)
     expect(hbBob.body.onlineCount).toBe(2)
     expect(hbBob.body.users.map((u: { name: string }) => u.name).sort()).toEqual(['张三', '李四'])
+    expect(hbBob.body.recentOfflineUsers).toEqual([])
 
     // Regular employee Alice can read online users (all-staff visible)
     const getAlice = await request(app)
@@ -133,7 +137,8 @@ describe('PassAuth online presence API', () => {
       .expect(200)
     expect(afterOneTabClosed.body.onlineCount).toBe(2)
 
-    // Closing Alice's remaining tab takes Alice offline immediately
+    // Closing Alice's remaining tab takes Alice offline immediately and records lastOnlineAt
+    now += 15_000
     await request(app)
       .post('/api/auth/presence/leave')
       .set('Cookie', aliceCookie)
@@ -146,15 +151,82 @@ describe('PassAuth online presence API', () => {
     expect(afterAllAliceTabsClosed.body).toEqual({
       onlineCount: 1,
       users: [{ id: bob.id, name: '李四' }],
+      recentOfflineUsers: [{ id: alice.id, name: '张三', lastOnlineAt: new Date(now).toISOString() }],
     })
 
-    // Advancing clock beyond TTL expires Bob automatically
+    // Advancing clock beyond TTL expires Bob automatically; both Bob and Alice appear in recentOfflineUsers ordered most-recent first
     now += 95_000
     const afterExpiry = await request(app)
       .get('/api/auth/presence')
       .set('Cookie', bobCookie)
       .expect(200)
-    expect(afterExpiry.body).toEqual({ onlineCount: 0, users: [] })
+    expect(afterExpiry.body.onlineCount).toBe(0)
+    expect(afterExpiry.body.users).toEqual([])
+    expect(afterExpiry.body.recentOfflineUsers.map((u: { id: string }) => u.id)).toEqual([alice.id, bob.id])
+  })
+
+  it('returns at most 3 recent offline active users sorted by lastOnlineAt desc without duplicating online users', async () => {
+    let now = 1_700_000_000_000
+    const app = await servers.listen(createApp(repository, {
+      sessionCookieName: 'passauth_test',
+      onlinePresenceTtlMs: 90_000,
+      onlinePresenceNow: () => now,
+    }))
+
+    const accounts = [
+      { username: 'u1', displayName: '员工一' },
+      { username: 'u2', displayName: '员工二' },
+      { username: 'u3', displayName: '员工三' },
+      { username: 'u4', displayName: '员工四' },
+      { username: 'u5', displayName: '员工五' },
+    ].map((spec) => repository.createAccount({
+      username: spec.username,
+      displayName: spec.displayName,
+      passwordHash: hashPassword('StrongPass123!'),
+      status: 'active',
+      isPlatformAdmin: false,
+    }))
+
+    const cookies: string[] = []
+    for (const acc of accounts) {
+      cookies.push(await login(app, acc.username, 'StrongPass123!'))
+    }
+
+    // u1..u4 go online then leave at distinct timestamps; u5 stays online
+    for (let i = 0; i < 4; i += 1) {
+      now += 60_000
+      await request(app)
+        .post('/api/auth/presence/heartbeat')
+        .set('Cookie', cookies[i]!)
+        .send({ clientId: `tab-${i}` })
+        .expect(200)
+      now += 10_000
+      await request(app)
+        .post('/api/auth/presence/leave')
+        .set('Cookie', cookies[i]!)
+        .send({ clientId: `tab-${i}` })
+        .expect(200)
+    }
+
+    now += 30_000
+    const res = await request(app)
+      .post('/api/auth/presence/heartbeat')
+      .set('Cookie', cookies[4]!)
+      .send({ clientId: 'tab-4' })
+      .expect(200)
+
+    expect(res.body.onlineCount).toBe(1)
+    expect(res.body.users).toEqual([{ id: accounts[4]!.id, name: '员工五' }])
+    expect(res.body.recentOfflineUsers).toHaveLength(3)
+    expect(res.body.recentOfflineUsers.map((u: { name: string }) => u.name)).toEqual(['员工四', '员工三', '员工二'])
+
+    // Disabling u4 immediately removes u4 from recentOfflineUsers and surfaces u1
+    repository.setAccountStatus(accounts[3]!.id, 'disabled')
+    const afterDisable = await request(app)
+      .get('/api/auth/presence')
+      .set('Cookie', cookies[4]!)
+      .expect(200)
+    expect(afterDisable.body.recentOfflineUsers.map((u: { name: string }) => u.name)).toEqual(['员工三', '员工二', '员工一'])
   })
 
   it('removes user immediately on logout and supports readonlyPreview as the real admin session', async () => {
@@ -193,10 +265,10 @@ describe('PassAuth online presence API', () => {
       .set('Cookie', `${adminCookie}; ${previewCookie}`)
       .send({ clientId: 'admin-preview-tab' })
       .expect(200)
-    expect(previewHb.body).toEqual({
-      onlineCount: 1,
-      users: [{ id: admin.id, name: '管理员甲' }],
-    })
+    expect(previewHb.body.onlineCount).toBe(1)
+    expect(previewHb.body.users).toEqual([{ id: admin.id, name: '管理员甲' }])
+    expect(previewHb.body.recentOfflineUsers).toHaveLength(1)
+    expect(previewHb.body.recentOfflineUsers[0]).toMatchObject({ id: target.id, name: '同事乙' })
 
     // Staff logs in and heartbeats too
     await request(app)
@@ -205,7 +277,7 @@ describe('PassAuth online presence API', () => {
       .send({ clientId: 'staff-tab' })
       .expect(200)
 
-    // Staff logs out -> immediately offline
+    // Staff logs out -> immediately offline and recorded in recentOfflineUsers
     await request(app)
       .post('/api/auth/logout')
       .set('Cookie', staffCookie)
@@ -215,9 +287,9 @@ describe('PassAuth online presence API', () => {
       .get('/api/auth/presence')
       .set('Cookie', `${adminCookie}; ${previewCookie}`)
       .expect(200)
-    expect(afterStaffLogout.body).toEqual({
-      onlineCount: 1,
-      users: [{ id: admin.id, name: '管理员甲' }],
-    })
+    expect(afterStaffLogout.body.onlineCount).toBe(1)
+    expect(afterStaffLogout.body.users).toEqual([{ id: admin.id, name: '管理员甲' }])
+    expect(afterStaffLogout.body.recentOfflineUsers).toHaveLength(1)
+    expect(afterStaffLogout.body.recentOfflineUsers[0]).toMatchObject({ id: target.id, name: '同事乙' })
   })
 })

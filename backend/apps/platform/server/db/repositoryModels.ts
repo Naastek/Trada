@@ -12,6 +12,12 @@ export interface TrustedDevice {
   current: boolean
 }
 
+export interface RecentOfflinePresenceAccount {
+  id: string
+  name: string
+  lastOnlineAt: string
+}
+
 export type PlatformAccountStatus = 'active' | 'disabled'
 export interface PlatformAccount {
   id: string
@@ -235,6 +241,8 @@ export interface PlatformRepository {
   ): PlatformAccount
   setAccountRoleTemplateWithAudit(accountId: string, roleTemplateId: string | null, audit: AuditLogInput): PlatformAccount
   listSubordinateAccountIds(managerAccountId: string): string[]
+  touchAccountLastOnlineAt(accountId: string, lastOnlineAt: string): void
+  listRecentOfflineUsers(excludeAccountIds: readonly string[], limit?: number): RecentOfflinePresenceAccount[]
 }
 
 export interface CreateRepositoryOptions {

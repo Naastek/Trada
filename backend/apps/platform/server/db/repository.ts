@@ -611,6 +611,58 @@ export function createRepository(options: CreateRepositoryOptions): PlatformRepo
       return rows.map(toAuditLog)
     },
 
+    touchAccountLastOnlineAt(accountId, lastOnlineAt) {
+      if (!accountId || !lastOnlineAt) return
+      db.prepare(
+        `update shared_accounts
+         set last_online_at = case
+           when last_online_at is null or last_online_at < ? then ?
+           else last_online_at
+         end
+         where id = ?`,
+      ).run(lastOnlineAt, lastOnlineAt, accountId)
+    },
+
+    listRecentOfflineUsers(excludeAccountIds, limit = 3) {
+      const safeLimit = Math.max(0, Math.min(20, Math.floor(limit)))
+      if (safeLimit === 0) return []
+      const excluded = Array.from(new Set(excludeAccountIds.filter(Boolean)))
+      const excludeClause = excluded.length > 0
+        ? `and a.id not in (${excluded.map(() => '?').join(', ')})`
+        : ''
+      const rows = db
+        .prepare(
+          `select
+             a.id,
+             a.username,
+             a.display_name,
+             coalesce(a.last_online_at, s.max_activity_at) as last_online_at
+           from shared_accounts a
+           left join (
+             select account_id, max(coalesce(last_activity_at, created_at)) as max_activity_at
+             from shared_sessions
+             group by account_id
+           ) s on s.account_id = a.id
+           where a.status = 'active'
+             and coalesce(a.last_online_at, s.max_activity_at) is not null
+             ${excludeClause}
+           order by last_online_at desc, a.id asc
+           limit ?`,
+        )
+        .all(...excluded, safeLimit) as unknown as Array<{
+          id: string
+          username: string
+          display_name: string
+          last_online_at: string
+        }>
+
+      return rows.map((row) => ({
+        id: row.id,
+        name: row.display_name.trim() || row.username,
+        lastOnlineAt: row.last_online_at,
+      }))
+    },
+
     listLoginRecords() {
       const rows = db
         .prepare(
