@@ -8,7 +8,6 @@ import {
   jsonb,
   numeric,
   pgSchema,
-  pgTable,
   text,
   timestamp,
   uniqueIndex,
@@ -408,18 +407,6 @@ export const folioSigningAssets = folioSchema.table(
     check('chk_folio_signing_assets_kind', sql`${table.kind} in ('stamp', 'signature')`),
   ],
 )
-
-/**
- * Thin Richer-owned categorization over shared folio.records (kind = 'products').
- * Products without an explicit row default to Richer's 'cat-default' category.
- */
-export const richerProductConfigs = pgTable('richer_product_configs', {
-  productId: text('product_id')
-    .primaryKey()
-    .references(() => folioRecords.id),
-  categoryId: text('category_id').notNull(),
-  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
-})
 
 export const pactaSchema = pgSchema('pacta')
 

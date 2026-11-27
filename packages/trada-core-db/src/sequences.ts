@@ -257,14 +257,6 @@ export async function ensureCoreSchema(client: Queryable): Promise<void> {
   `)
   await client.query(`CREATE INDEX IF NOT EXISTS idx_folio_audit_logs_target ON folio.audit_logs (target_type, target_id)`)
 
-  await client.query(`
-    CREATE TABLE IF NOT EXISTS richer_product_configs (
-      product_id text PRIMARY KEY REFERENCES folio.records(id),
-      category_id text NOT NULL,
-      updated_at timestamptz NOT NULL DEFAULT now()
-    )
-  `)
-
   await ensureSigningAssetSchema(client)
   await ensureContractProductQuotaColumns(client)
   await ensureContractCommercialColumns(client)
