@@ -187,14 +187,14 @@ export function PlanEntrySection({
     const url = URL.createObjectURL(new Blob([`\ufeff${csv}`], { type: 'text/csv;charset=utf-8' }))
     const link = document.createElement('a')
     link.href = url
-    link.download = 'stoka-feishu-plans.csv'
+    link.download = 'stoka-customer-plans.csv'
     link.click()
     URL.revokeObjectURL(url)
   }
 
   return <div id={PLAN_TABLE_PANEL_ID} className="plan-saved-records">
-    <Panel title="已保存计划" actions={<PageActions><SearchField ariaLabel="搜索客户计划" placeholder="搜索客户 / SKU / 港口大仓" size="compact" value={query} onValueChange={setQuery} /><Button onClick={() => { setQuery(''); setControls(readPlanTableState('')) }}>清除筛选和排序</Button><Button icon={<Download size={15} />} disabled={!visibleRows.length} onClick={downloadPlans}>导出 CSV</Button></PageActions>}>
-      <DataTable ariaLabel="已保存计划" rows={visibleRows} columns={columns as unknown as DataTableColumn<Record<string, unknown>>[]} sort={effectiveSort} controlsPosition="bottom" controlSummary={<TableControlSummary sortLabel={tableSortLabelFromColumns(effectiveSort, columns)} sortChips={createTableSortChips(effectiveSort, columns, (field) => setControls((state) => ({ ...state, sort: removeTableSort(effectiveSort, field) })))} onSortReorder={(from, to) => setControls((state) => ({ ...state, sort: moveTableSort(effectiveSort, from, to) }))} filters={filterChips} />} onSort={(field) => setControls((state) => ({ ...state, sort: nextTableSort(effectiveSort, field as PlanTableSortField) }))} rowClassName={(row) => expired((row as PlanTableRow).plan, today) ? 'plan-record--expired' : undefined} empty="当前筛选下没有飞书计划。" />
+    <Panel title="已保存计划" actions={<PageActions><SearchField ariaLabel="搜索客户计划" placeholder="搜索客户 / SKU / 港口大仓" size="compact" value={query} onValueChange={setQuery} /><Button onClick={() => { setQuery(''); setControls(readPlanTableState('')) }}>清除筛选</Button><Button icon={<Download size={15} />} disabled={!visibleRows.length} onClick={downloadPlans}>导出 CSV</Button></PageActions>}>
+      <DataTable ariaLabel="已保存计划" rows={visibleRows} columns={columns as unknown as DataTableColumn<Record<string, unknown>>[]} sort={effectiveSort} controlsPosition="bottom" controlSummary={<TableControlSummary sortLabel={tableSortLabelFromColumns(effectiveSort, columns)} sortChips={createTableSortChips(effectiveSort, columns, (field) => setControls((state) => ({ ...state, sort: removeTableSort(effectiveSort, field) })))} onSortReorder={(from, to) => setControls((state) => ({ ...state, sort: moveTableSort(effectiveSort, from, to) }))} filters={filterChips} />} onSort={(field) => setControls((state) => ({ ...state, sort: nextTableSort(effectiveSort, field as PlanTableSortField) }))} rowClassName={(row) => expired((row as PlanTableRow).plan, today) ? 'plan-record--expired' : undefined} empty="当前筛选下没有客户计划。" />
     </Panel>
   </div>
 }

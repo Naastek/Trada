@@ -63,7 +63,7 @@ function contextRows(session: SupplyDemandSession, count: number): Array<[string
     ['预警计算时间', session.dataset.calculatedAt ?? '未计算'],
     ['预警时效', ({ current: '当前', stale: '已过期', missing: '未计算' })[session.dataset.calculationFreshness.status]],
     ['匹配组合数', session.summary.comboCount], ['匹配记录数', session.items.length], ['导出记录数', count],
-    ['实盘库存', '当前库存取自已确认飞书日终库存；有效日表示该日结束盘点的库存，不是读取时点的实盘。'],
+    ['实盘库存', '当前库存取自已确认日终实盘库存；有效日表示该日结束盘点的库存，不是读取时点的实盘。'],
     ['库存推演', '有效日及之前不再扣加需求与入仓；从次日起逐日加船期可入仓、减订单及剩余计划，先推演至预测起算点；不改写原实盘。'],
     ['预测余量', '期初+预计入仓-订单需求-剩余计划；不同日期的余量不可相加。'],
     ['日终基线例外', '包含日终盘点基线的周期：盘点当日期初未知，以日终实盘作为次日起点；盘点日及之前的需求和入仓不重复计入。'],

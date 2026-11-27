@@ -232,7 +232,7 @@ function BusinessParameterSettings({ data, reload }: { data: AppData; reload: ()
   }
 
   return (
-    <Panel title="业务参数" hint={<Message value={message} />}>
+    <Panel title="业务规则" hint={<Message value={message} />}>
       <div className="settings-parameter-stack">
         {groupedParameters.length === 0 ? (
           <p className="empty-inline">暂无可维护参数。</p>
@@ -430,7 +430,7 @@ export function BackupManagementPanels({
 
   return (
     <Panel
-      title="备份管理"
+      title="备份与恢复"
       hint={(
         <>
           <Message value={message} />
@@ -448,13 +448,13 @@ export function BackupManagementPanels({
               disabled={writeBusy}
               file={file}
               label="备份文件"
-              placeholder="请选择 JSON 备份文件"
+              placeholder="未选择文件"
               onFileSelect={setFile}
             />
             <Button disabled={writeBusy || !file} icon={<Upload size={15} />} type="submit">导入备份</Button>
           </form>
         </div>
-        {backupsLoading ? <LoadingState message="备份加载中..." /> : null}
+        {backupsLoading ? <LoadingState message="备份加载中…" /> : null}
         {backupsError ? (
           <ErrorState
             title="备份加载失败"

@@ -123,13 +123,13 @@ async function lockAndRevalidateLineMasters(client: Queryable, rows: ParsedLine[
   const warehouseIds = [...new Set(rows.map((row) => row.warehouseId))]
   for (const productId of productIds) {
     const result = await client.query<{id: string; box_weight_kg: unknown}>("select id, box_weight_kg from products where id = $1 and status = 'active' for update", [productId])
-    if (!result.rows[0]) badRequest('产品不存在或已停用，请重新读取飞书库存与在途')
+    if (!result.rows[0]) badRequest('产品不存在或已停用，请刷新库存与在途后重试')
     assertProductWeightConfigured(result.rows[0])
     await assertProductActive(client, productId)
   }
   for (const warehouseId of warehouseIds) {
     const result = await client.query("select id from warehouses where id = $1 and status = 'active' for update", [warehouseId])
-    if (!result.rows[0]) badRequest('港口仓库不存在或已停用，请重新读取飞书库存与在途')
+    if (!result.rows[0]) badRequest('港口仓库不存在或已停用，请刷新库存与在途后重试')
     await assertWarehouseActive(client, warehouseId)
   }
 }

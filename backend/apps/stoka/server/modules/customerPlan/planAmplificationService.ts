@@ -53,21 +53,21 @@ export async function previewPlanAmplification(
       where id = $1 and status = 'active'`,
   [change.planId])
   const current = result.rows[0]
-  if (!current) notFound('计划已失效或已从飞书删除，请刷新后重试')
+  if (!current) notFound('计划已变更或已删除，请刷新后重试')
   await assertCanAccessCustomer(pool, user, current.customer_id)
   assertPlanRevisionCanAdvance(Number(current.amplification_revision))
   if (Number(current.amplification_revision) !== change.expectedRevision) {
-    throw new HttpError(409, '计划已被其他人或飞书同步更新，请刷新后重新调整；本次未应用任何修改。', {
+    throw new HttpError(409, '计划已被其他人更新，请刷新后重新调整；本次未应用任何修改。', {
       code: 'STOKA_PLAN_AMPLIFICATION_CONFLICT', planId: change.planId,
     })
   }
   const row = (await listCustomerPlans(pool, { planIds: [change.planId] }, {
     amplificationOverrides: new Map([[change.planId, change.amplificationPct]]),
   }))[0]
-  if (!row || row.status !== 'active') notFound('计划已失效或已从飞书删除，请刷新后重试')
+  if (!row || row.status !== 'active') notFound('计划已变更或已删除，请刷新后重试')
   await assertCanAccessCustomer(pool, user, row.customerId)
   if (row.amplificationRevision !== change.expectedRevision) {
-    throw new HttpError(409, '计划已被其他人或飞书同步更新，请刷新后重新调整；本次未应用任何修改。', {
+    throw new HttpError(409, '计划已被其他人更新，请刷新后重新调整；本次未应用任何修改。', {
       code: 'STOKA_PLAN_AMPLIFICATION_CONFLICT', planId: change.planId,
     })
   }
@@ -80,10 +80,10 @@ export async function previewPlanAmplification(
       where id = $1`,
   [change.planId])
   const latest = latestResult.rows[0]
-  if (!latest || latest.status !== 'active') notFound('计划已失效或已从飞书删除，请刷新后重试')
+  if (!latest || latest.status !== 'active') notFound('计划已变更或已删除，请刷新后重试')
   await assertCanAccessCustomer(pool, user, latest.customer_id)
   if (Number(latest.amplification_revision) !== change.expectedRevision) {
-    throw new HttpError(409, '计划已被其他人或飞书同步更新，请刷新后重新调整；本次未应用任何修改。', {
+    throw new HttpError(409, '计划已被其他人更新，请刷新后重新调整；本次未应用任何修改。', {
       code: 'STOKA_PLAN_AMPLIFICATION_CONFLICT', planId: change.planId,
     })
   }
@@ -101,11 +101,11 @@ export async function applyPlanAmplifications(client: Queryable, user: CurrentUs
         where id = $1 and status = 'active'
         for update`, [change.planId])
     const row = result.rows[0]
-    if (!row) notFound('计划已失效或已从飞书删除，请刷新后重试')
+    if (!row) notFound('计划已变更或已删除，请刷新后重试')
     await assertCanAccessCustomer(client, user, row.customer_id)
     assertPlanRevisionCanAdvance(Number(row.amplification_revision))
     if (Number(row.amplification_revision) !== change.expectedRevision) {
-      throw new HttpError(409, '计划已被其他人或飞书同步更新，请刷新后重新调整；本次未应用任何修改。', {
+      throw new HttpError(409, '计划已被其他人更新，请刷新后重新调整；本次未应用任何修改。', {
         code: 'STOKA_PLAN_AMPLIFICATION_CONFLICT', planId: change.planId,
       })
     }

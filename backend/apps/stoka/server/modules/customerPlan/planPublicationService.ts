@@ -64,10 +64,10 @@ export async function publishPlanAmplifications(client: Queryable, user: Current
     const row = (await client.query<{ customer_id: string; amplification_revision: number }>(
       `select customer_id, amplification_revision from customer_plans
        where id = $1 and status = 'active' for update`, [change.planId])).rows[0]
-    if (!row) notFound('计划已失效或已从飞书删除，请重新读取')
+    if (!row) notFound('计划已变更或已删除，请刷新后重试')
     await assertCanAccessCustomer(client, user, row.customer_id)
     if (Number(row.amplification_revision) !== change.expectedRevision) {
-      throw new HttpError(409, '计划已被其他人或飞书同步更新，请重新读取后再推送。', { code: 'STOKA_PLAN_AMPLIFICATION_CONFLICT' })
+      throw new HttpError(409, '计划已被其他人更新，请刷新后再推送。', { code: 'STOKA_PLAN_AMPLIFICATION_CONFLICT' })
     }
     locked.push({ change, row })
   }

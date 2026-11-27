@@ -9,7 +9,6 @@ import { PlanPublicationNotice } from './components/PlanPublicationNotice'
 import { usePlanPublication, type PlanPublicationStatus } from './hooks/usePlanPublication'
 import { dataReadActivity } from './api/dataReadActivity'
 import { appBrandFor } from '@trada/ui/appSwitch'
-import { displayRemark } from '@trada/ui/displayRemark'
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useIdleChunkPreload, type ChunkPreloadItem } from '@trada/ui/chunkPreload'
 import { LogOut } from 'lucide-react'
@@ -48,7 +47,7 @@ import { ErrorState, FullscreenState, LoadingState } from '@trada/ui/states'
 import { DEFAULT_PLAN_MODEL, normalizePlanModel, type PlanModel } from './planModel'
 import { CUSTOMER_OPERATION_ROLES } from './demandOrderWorkspace'
 import { usePlanToolbarStack } from './hooks/usePlanToolbarStack'
-import { stokaRoleLabel, permissionDebugAccountLabel } from './appIdentityLabels'
+import { permissionDebugAccountLabel } from './appIdentityLabels'
 import { clearShellSessionSnapshot, isPassAuthDebugInLocation, readShellSessionSnapshot, writeShellSessionSnapshot } from './shellSessionSnapshot'
 import { clearStokaSessionCache, readCachedStokaUser, writeCachedStokaUser } from './sessionDataCache'
 const loadCoverageBoardPage = () => import('./pages/workbench/CoverageBoardPage').then((module) => ({ default: module.CoverageBoardPage }))
@@ -758,7 +757,7 @@ function StokaWorkspace({
     )
   }
   if (integrationEmbed) return <main className="stoka-integration-embed"><Suspense fallback={<PageLoadingFallback />}>
-    {canAccessView('settings', user) ? <SystemSettingsPage integrationEmbed data={data} reload={reload} user={user} onUserPreferencesChange={onUserPreferencesChange} canManageBackups={false} canManageParameters={hasStokaPermission(user, 'system.parameters.manage')} onRestoreCompleted={requireReloginAfterRestore} /> : <ErrorState message="当前账号无系统设置权限。" />}
+    {canAccessView('settings', user) ? <SystemSettingsPage integrationEmbed data={data} reload={reload} user={user} onUserPreferencesChange={onUserPreferencesChange} canManageBackups={false} canManageParameters={hasStokaPermission(user, 'system.parameters.manage')} onRestoreCompleted={requireReloginAfterRestore} /> : <ErrorState message="当前账号无 Stoka 设置权限。" />}
   </Suspense><SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.passauth}`} /></main>
 
   return (
@@ -801,13 +800,11 @@ function StokaWorkspace({
         </nav>
       }
       footer={
-        <SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={(() => {
-              const role = user.isPlatformAdmin ? 'admin' : user.role
-              const label = stokaRoleLabel(role)
-              const remark = displayRemark(user.roleLabel, [role, label, ...(user.isPlatformAdmin ? ['平台管理员'] : [])])
-              return { displayName: user.displayName, role: label, note: remark }
-            })()}>
-<SidebarUserMenuAction disabled={loggingOut} icon={<LogOut size={16} />} label="退出" onClick={() => void logout()} />
+        <SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={{
+              displayName: user.displayName,
+              role: user.isPlatformAdmin ? '系统管理员' : '普通用户',
+            }}>
+<SidebarUserMenuAction disabled={loggingOut} icon={<LogOut size={16} />} label="退出登录" onClick={() => void logout()} />
 </SidebarUserMenu>
       }
       mobile={{ productActions: <FeishuSettingsMobileAction />,
@@ -833,7 +830,7 @@ function StokaWorkspace({
                 )
               }),
             )}
-            <MobileMenuLogoutAction disabled={loggingOut} label="退出" onLogout={() => void logout()} />
+            <MobileMenuLogoutAction disabled={loggingOut} label="退出登录" onLogout={() => void logout()} />
           </>
         ),
       }}
@@ -979,20 +976,19 @@ export function App() {
             <SidebarUserMenu
               userIdentity={{
                 displayName: shellSnapshot.displayName,
-                role: shellSnapshot.isPlatformAdmin ? '管理员' : '成员',
-                note: shellSnapshot.isPlatformAdmin ? '平台管理员' : '',
+                role: shellSnapshot.isPlatformAdmin ? '系统管理员' : '普通用户',
               }}
             >
-              <SidebarUserMenuAction disabled icon={<LogOut size={16} />} label="退出" onClick={() => undefined} />
+              <SidebarUserMenuAction disabled icon={<LogOut size={16} />} label="退出登录" onClick={() => undefined} />
             </SidebarUserMenu>
           }
-          mobile={{ menuOpen: false, onToggleMenu: () => undefined, light: false, subtitle: 'Stoka 正在加载', menu: null }}
+          mobile={{ menuOpen: false, onToggleMenu: () => undefined, light: false, subtitle: '正在加载 Stoka…', menu: null }}
         >
-          <PageLoadingFallback>Stoka 正在加载</PageLoadingFallback>
+          <PageLoadingFallback>正在加载 Stoka…</PageLoadingFallback>
         </AppShell>
       )
     }
-    return <FullscreenState loading><LoadingState message="Stoka 正在加载" /></FullscreenState>
+    return <FullscreenState loading><LoadingState message="正在加载 Stoka…" /></FullscreenState>
   }
 
   if (accessDeniedMessage) {

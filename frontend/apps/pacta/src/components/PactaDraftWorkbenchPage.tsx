@@ -2172,7 +2172,7 @@ export function PactaDraftWorkbenchPage({
                     </div>
                     <FileInput
                       accept="image/png,image/jpeg,image/webp"
-                      buttonLabel={uploadingOwnSignature ? '上传中…' : bootstrap.personalSignatures[0] ? '更换签名' : '上传签名'}
+                      buttonLabel={uploadingOwnSignature ? '上传中…' : bootstrap.personalSignatures[0] ? '更换图片' : '上传图片'}
                       className="signing-own-signature__upload"
                       disabled={uploadingOwnSignature}
                       label="上传或更换个人签名"

@@ -47,7 +47,7 @@ describe('Stoka navigation', () => {
       '工作台',
       '数据录入',
       'Folio',
-      '配置系统',
+      '设置与管理',
     ])
 
     expect(navGroups.map((group) => group.label)).not.toContain('库存信息')
@@ -222,7 +222,7 @@ describe('Stoka navigation', () => {
 
   it('merges parameters into system settings while keeping operation logs separate', () => {
     const folioGroup = navGroups.find((group) => group.label === 'Folio')
-    const configGroup = navGroups.find((group) => group.label === '配置系统')
+    const configGroup = navGroups.find((group) => group.label === '设置与管理')
 
     expect(folioGroup?.variant).toBe('folio')
     expect(folioGroup?.items.map((item) => item.label)).toEqual([

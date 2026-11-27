@@ -92,7 +92,7 @@ export const statusLabels: Record<string, string> = {
   active: '启用',
   inactive: '停用',
   normal: '正常',
-  stale: '过期',
+  stale: '待确认',
   planned: '计划',
   in_transit: '在途',
   customs: '清关',

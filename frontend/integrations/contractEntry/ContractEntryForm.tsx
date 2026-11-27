@@ -449,7 +449,7 @@ export function ContractEntryForm({
     setSubmitError('')
 
     if (!form.ownEntityId) {
-      setSubmitError('请选择我方签约主体。')
+      setSubmitError('请选择我方主体。')
       return
     }
     if (!form.counterpartyEntityId) {
@@ -526,7 +526,7 @@ export function ContractEntryForm({
               accept="application/pdf,image/png,image/jpeg"
               formats={['PDF', 'PNG', 'JPG']}
               placeholder=""
-              instruction="点击选择、拖拽或粘贴合同文件"
+              instruction="选择、拖拽或粘贴文件"
               description="支持正式合同、框架合同、补充协议或报价单（单文件 ≤ 10 MB），首份上传后自动后台 AI 识别"
               disabled={!canUpload || uploading || saving}
               onFilesSelect={(files) => void handleFilesSelected(files)}
@@ -716,7 +716,7 @@ export function ContractEntryForm({
 
             <div className="trada-contract-entry__signing-row trada-contract-entry__signing-row--parties">
               <SelectField
-                label="我方签约主体"
+                label="我方主体"
                 required
                 highlight={showValidation && !form.ownEntityId}
                 options={ownEntityOptions}
@@ -1028,7 +1028,7 @@ export function ContractEntryForm({
               onChange={(v) => updateField('originalContractNumber', v)}
             />
             <SelectField
-              label="客户集团"
+              label="往来集团"
               emptyLabel="选填，选择相对方自动带出"
               options={groupOptions}
               value={form.customerGroupId}

@@ -140,7 +140,7 @@ describe('App account management', () => {
     render(<App />)
 
     await userEvent.click(await screen.findByRole('button', { name: '用户菜单' }))
-    const logoutButton = await screen.findByRole('menuitem', { name: '退出' })
+    const logoutButton = await screen.findByRole('menuitem', { name: '退出登录' })
     await userEvent.click(logoutButton)
 
     expect(await screen.findByRole('heading', { name: 'PassAuth 登录' })).toBeInTheDocument()
@@ -177,7 +177,7 @@ describe('App account management', () => {
     await userEvent.click(screen.getByRole('button', { name: '打开导航菜单' }))
 
     const mobileNavigation = screen.getByRole('navigation', { name: '手机导航' })
-    const mobileLogout = within(mobileNavigation).getByRole('button', { name: '退出' })
+    const mobileLogout = within(mobileNavigation).getByRole('button', { name: '退出登录' })
     expect(mobileLogout).toBeEnabled()
 
     fireEvent.click(mobileLogout)
@@ -224,7 +224,7 @@ describe('App account management', () => {
 
     expect(await screen.findByRole('heading', { name: '全盘透视' })).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: '用户菜单' }))
-    await userEvent.click(screen.getByRole('menuitem', { name: '退出' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: '退出登录' }))
 
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent('PassAuth 退出失败')
@@ -274,7 +274,7 @@ describe('App account management', () => {
 
     expect(await screen.findByRole('heading', { name: '全盘透视' })).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: '用户菜单' }))
-    await userEvent.click(screen.getByRole('menuitem', { name: '退出' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: '退出登录' }))
 
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent('PassAuth 已退出')
@@ -507,7 +507,7 @@ describe('App account management', () => {
 
     const footer = container.querySelector('.sidebar-footer')
     expect(footer).not.toBeNull()
-    expect(within(footer as HTMLElement).getByText('总览看板')).toBeInTheDocument()
+    expect(within(footer as HTMLElement).getByText('普通用户')).toBeInTheDocument()
     expect(within(footer as HTMLElement).queryByText('dashboard_viewer')).not.toBeInTheDocument()
   })
 
@@ -528,12 +528,11 @@ describe('App account management', () => {
 
     const footer = container.querySelector('.sidebar-footer')
     expect(footer).not.toBeNull()
-    expect(footer?.querySelector('.sidebar-user-menu__metadata')).toHaveTextContent(/^总览看板 备注：供应链协调$/)
-    expect(footer?.querySelector('.sidebar-user-menu__role')).toHaveTextContent(/^总览看板$/)
-    expect(footer?.querySelector('.sidebar-user-menu__remark')).toHaveTextContent(/^备注：供应链协调$/)
+    expect(footer?.querySelector('.sidebar-user-menu__role')).toHaveTextContent(/^普通用户$/)
+    expect(footer).not.toHaveTextContent('备注：')
   })
 
-  it('gives the PassAuth platform administrator label precedence while keeping its remark', async () => {
+  it('shows 系统管理员 for platform administrators without legacy role remarks', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       if (String(input) === '/api/me') {
         return jsonResponse({
@@ -553,12 +552,11 @@ describe('App account management', () => {
     expect(await screen.findByRole('heading', { name: '全盘透视' })).toBeInTheDocument()
     const footer = container.querySelector('.sidebar-footer')
     expect(footer).not.toBeNull()
-    expect(footer?.querySelector('.sidebar-user-menu__metadata')).toHaveTextContent(/^管理员 备注：供应链协调$/)
-    expect(footer?.querySelector('.sidebar-user-menu__role')).toHaveTextContent(/^管理员$/)
-    expect(footer?.querySelector('.sidebar-user-menu__remark')).toHaveTextContent(/^备注：供应链协调$/)
+    expect(footer?.querySelector('.sidebar-user-menu__role')).toHaveTextContent(/^系统管理员$/)
+    expect(footer).not.toHaveTextContent('备注：')
   })
 
-  it.each(['admin', ' ADMIN ', '管理员', '平台管理员', '  '])('suppresses redundant sidebar role remark %j', async (remark) => {
+  it.each(['admin', ' ADMIN ', '管理员', '平台管理员', '  '])('shows 系统管理员 without redundant sidebar role remark %j', async (remark) => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       if (String(input) === '/api/me') {
         return jsonResponse({
@@ -579,10 +577,10 @@ describe('App account management', () => {
     const footer = container.querySelector('.sidebar-footer')
     expect(footer).not.toBeNull()
     expect(footer).not.toHaveTextContent('备注：')
-    expect(within(footer as HTMLElement).getByText('管理员')).toBeInTheDocument()
+    expect(within(footer as HTMLElement).getByText('系统管理员')).toBeInTheDocument()
   })
 
-  it('does not guess an unknown Stoka role from its custom label', async () => {
+  it('shows 普通用户 even when an unrecognized Stoka role is returned', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       if (String(input) === '/api/me') {
         return jsonResponse({ user: { ...dashboardViewerUser, role: 'unrecognized', roleLabel: '供应链协调' } })
@@ -594,9 +592,8 @@ describe('App account management', () => {
     const { container } = render(<App />)
     expect(await screen.findByRole('heading', { name: '全盘透视' })).toBeInTheDocument()
     const footer = container.querySelector('.sidebar-footer')
-    expect(footer?.querySelector('.sidebar-user-menu__metadata')).toHaveTextContent(/^角色待确认 备注：供应链协调$/)
-    expect(footer?.querySelector('.sidebar-user-menu__role')).toHaveTextContent(/^角色待确认$/)
-    expect(footer?.querySelector('.sidebar-user-menu__remark')).toHaveTextContent(/^备注：供应链协调$/)
+    expect(footer?.querySelector('.sidebar-user-menu__role')).toHaveTextContent(/^普通用户$/)
+    expect(footer).not.toHaveTextContent('备注：')
   })
 
   it('uses theme surface tokens for the desktop software switch menu', async () => {

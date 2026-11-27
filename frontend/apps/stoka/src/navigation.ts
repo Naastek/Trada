@@ -54,7 +54,7 @@ export const navGroups: NavGroup[] = [
     ],
   },
   {
-    label: '配置系统',
+    label: '设置与管理',
     items: [
       { id: 'preferences', label: '偏好设置', icon: SlidersHorizontal, roles: ['admin', 'planner', 'sales_assistant', 'key_account', 'dashboard_viewer', 'upstream_china', 'upstream_singapore'], permissionKey: 'system.settings.read' },
       { id: 'settings', label: 'Stoka 设置', icon: Cog, roles: ['admin', 'planner', 'sales_assistant', 'key_account', 'dashboard_viewer', 'upstream_china', 'upstream_singapore'], permissionKey: 'system.settings.read' },

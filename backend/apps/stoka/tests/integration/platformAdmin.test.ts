@@ -262,8 +262,8 @@ describe('Stoka internal platform admin routes', () => {
 
     expect(response.body.permissionCatalog).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ key: 'entry.inventory.write', label: '库存录入：编辑', group: '数据录入' }),
-        expect.objectContaining({ key: 'entry.outbound_registration.write', label: '订单录入：编辑', group: '数据录入' }),
+        expect.objectContaining({ key: 'entry.inventory.write', label: '库存与在途：编辑', group: '数据录入' }),
+        expect.objectContaining({ key: 'entry.outbound_registration.write', label: '客户订单：编辑', group: '数据录入' }),
       ]),
     )
     expect(response.body.profile.modulePermissions).toMatchObject({

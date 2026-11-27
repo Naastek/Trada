@@ -52,7 +52,7 @@ describe('plan and order presentation', () => {
     show()
     fireEvent.click(within(screen.getByRole('columnheader', { name: /月份/ })).getAllByRole('button')[0])
     expect(bodyRows().map((row) => row.textContent?.match(/[0-9]+月份/)?.[0])).toEqual(['11月份', '10月份', '9月份', '8月份'])
-    fireEvent.click(screen.getByRole('button', { name: '清除筛选和排序' }))
+    fireEvent.click(screen.getByRole('button', { name: '清除筛选' }))
     expect(bodyRows()[0]).toHaveTextContent('9月份')
   })
 

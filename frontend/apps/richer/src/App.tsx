@@ -83,7 +83,7 @@ function completedDraftDestination(draft: InputDraft, boot: Bootstrap): Complete
   return null;
 }
 
-const NAV_GROUPS = ["经营与财务", "合同与业务", "Folio", "系统管理"] as const;
+const NAV_GROUPS = ["经营与财务", "合同与业务", "Folio", "设置与管理"] as const;
 const RICHER_BRAND = appBrandFor("richer");
 const RICHER_APP_SWITCH_OPTIONS = appSwitchOptionsFor("richer");
 
@@ -105,8 +105,8 @@ const NAV: Array<{
   { view: "folioOwnEntities", label: "我方主体", icon: Building2, group: "Folio" },
   { view: "folioProducts", label: "产品", icon: Package, group: "Folio" },
   { view: "folioContracts", label: "合同", icon: ScrollText, group: "Folio" },
-  { view: "access", label: "权限与审计", icon: ShieldCheck, group: "系统管理", gated: "audit" },
-  { view: "settings", label: "Richer 设置", icon: Settings, group: "系统管理", gated: "systemSettings" },
+  { view: "access", label: "权限与审计", icon: ShieldCheck, group: "设置与管理", gated: "audit" },
+  { view: "settings", label: "Richer 设置", icon: Settings, group: "设置与管理", gated: "systemSettings" },
 ];
 
 const DEFAULT_NAVIGATION_SUBVIEWS: NavigationSubviews = {
@@ -186,10 +186,7 @@ function replaceNavigationState(view: View, subviews: NavigationSubviews) {
 }
 
 function roleSummary(actor: Bootstrap['actor']) {
-  if (actor.isPlatformAdmin) return '管理员'
-  if (actor.role === 'sales') return '业务员'
-  if (actor.role === 'finance') return '财务'
-  return '管理员'
+  return actor.isPlatformAdmin ? '系统管理员' : '普通用户'
 }
 
 function defaultViewForRole(role: Bootstrap["actor"]["role"]): View {
@@ -526,8 +523,8 @@ export default function App() {
               collapsed={collapsed}
               version={getAppReleaseVersion("richer")}
               footer={
-                <SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={{ displayName: shellSnapshot.displayName, role: shellSnapshot.isPlatformAdmin ? "管理员" : "普通用户" }}>
-                  <SidebarUserMenuAction icon={<LogOut aria-hidden="true" size={16} />} disabled label="退出" onClick={() => undefined} />
+                <SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={{ displayName: shellSnapshot.displayName, role: shellSnapshot.isPlatformAdmin ? "系统管理员" : "普通用户" }}>
+                  <SidebarUserMenuAction icon={<LogOut aria-hidden="true" size={16} />} disabled label="退出登录" onClick={() => undefined} />
                 </SidebarUserMenu>
               }
               mobile={{ productActions: <FeishuSettingsMobileAction />, subtitle: shellSnapshot.displayName, menuOpen: false, onToggleMenu: () => undefined, menu: null }}
@@ -707,10 +704,10 @@ export default function App() {
       version={getAppReleaseVersion("richer")}
       footer={
         <SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={{ displayName: boot.actor.displayName, role: roleLabel }}>
-<SidebarUserMenuAction
+          <SidebarUserMenuAction
             icon={<LogOut aria-hidden="true" size={16} />}
             disabled={loggingOut}
-            label={loggingOut ? "正在退出" : "退出"}
+            label={loggingOut ? "正在退出…" : "退出登录"}
 
             onClick={() => void logout()}
           />

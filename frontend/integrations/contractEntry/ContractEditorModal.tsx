@@ -94,7 +94,7 @@ export function ContractEditorModal({
     Boolean(bootstrap && (isEdit ? bootstrap.permissions.canEdit : bootstrap.permissions.canCreate))
   const modalTitle = isEdit
     ? `${canEdit ? '编辑' : '查看'}合同${contract ? ` · ${contract.code}` : ''}`
-    : '录入新合同'
+    : '新建合同'
 
   const showTabs = Boolean(contract && extraTabs.length > 0)
 

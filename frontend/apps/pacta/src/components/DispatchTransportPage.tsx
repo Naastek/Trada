@@ -336,7 +336,7 @@ export function DispatchTransportPage({
                         </td>
                         <td>
                           <div className="pacta-cell-stack">
-                            <span>{batch.shipFromWarehouseName || '待定大仓'}</span>
+                            <span>{batch.shipFromWarehouseName || '待定仓库'}</span>
                             <span className="pacta-cell-secondary">
                               → {batch.shipToLocationName || batch.destinationCity || '—'}
                             </span>

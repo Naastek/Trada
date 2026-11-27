@@ -78,7 +78,7 @@ function productFallback(productId: string): Product {
   }
 }
 
-export function CustomerCenterPage({ data, reload, title = '客户中心', canManage = true }: { data: AppData; reload: () => Promise<void>; title?: string; canManage?: boolean }) {
+export function CustomerCenterPage({ data, reload, title = '往来集团', canManage = true }: { data: AppData; reload: () => Promise<void>; title?: string; canManage?: boolean }) {
   const [selectedCustomerId, setSelectedCustomerId] = useState(() => {
     const requestedCustomerId = readCustomerId()
     return data.customers.some((row) => row.id === requestedCustomerId) ? requestedCustomerId : data.customers[0]?.id ?? ''

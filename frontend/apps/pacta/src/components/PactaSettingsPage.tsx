@@ -174,7 +174,7 @@ export function PactaSettingsPage({
       {error ? (
         <ErrorState message={error} action={<Button onClick={() => void loadTabData(tab)}>重试</Button>} />
       ) : null}
-      {loading ? <LoadingState message="正在加载设置..." /> : null}
+      {loading ? <LoadingState message="正在加载设置…" /> : null}
 
       {!loading && tab === 'roles' ? (
         <section className="panel">
@@ -184,8 +184,8 @@ export function PactaSettingsPage({
               <thead>
                 <tr>
                   <th>账号</th>
-                  <th>角色</th>
-                  <th>授权客户集团范围（留空表示全部）</th>
+                  <th>权限预设</th>
+                  <th>授权往来集团范围（留空表示全部）</th>
                 </tr>
               </thead>
               <tbody>
@@ -201,19 +201,19 @@ export function PactaSettingsPage({
                     </td>
                     <td style={{ width: 180 }}>
                       <SelectField
-                        label="角色"
+                        label="权限预设"
                         value={user.role}
                         onChange={(v) => void handleSaveUser(user, { role: v === 'admin' ? 'admin' : 'dispatcher' })}
                         options={[
-                          { value: 'admin', label: '管理员（全集团）' },
-                          { value: 'dispatcher', label: '履约制单员' },
+                          { value: 'admin', label: '全部权限（全集团）' },
+                          { value: 'dispatcher', label: '普通成员' },
                         ]}
                         showEmptyOption={false}
                       />
                     </td>
                     <td>
                       <ChoiceSelectControl
-                        label="授权客户集团"
+                        label="授权往来集团"
                         options={catalog.groups.map((g) => ({ value: g.id, label: g.name }))}
                         selectedValues={user.customerGroupIds}
                         onSelectedValuesChange={(values) => void handleSaveUser(user, { customerGroupIds: values })}

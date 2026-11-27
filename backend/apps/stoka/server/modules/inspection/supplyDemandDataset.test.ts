@@ -266,7 +266,7 @@ describe('loadSupplyDemandDataset', () => {
       { label: '库存截止日', value: '2026-06-13' },
       { label: '历史推演', value: '2026-06-14 至 2026-06-14 已按订单与可用入仓事件推演' },
       { label: '预测起算日', value: '2026-06-15' },
-      { label: '实盘可撑天数口径', value: '按飞书日终实盘库存估算' },
+      { label: '实盘可撑天数口径', value: '按日终实盘库存估算' },
     ]))
   })
 

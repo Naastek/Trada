@@ -488,7 +488,7 @@ describe('Pacta App workspace', () => {
 
     expect(await screen.findByText('XS-2026-01')).toBeInTheDocument()
     await user.click(screen.getAllByRole('button', { name: '偏好设置' })[0]!)
-    expect(await screen.findByRole('tab', { name: '个人电子签名' })).toBeInTheDocument()
+    expect(await screen.findByRole('tab', { name: '个人签名' })).toBeInTheDocument()
 
     await user.click(screen.getAllByRole('button', { name: 'Pacta 设置' })[0]!)
     expect(await screen.findByRole('tab', { name: '账号与权限' })).toBeInTheDocument()
@@ -499,7 +499,7 @@ describe('Pacta App workspace', () => {
     expect(screen.getAllByRole('button', { name: '整车运费' }).length).toBeGreaterThan(0)
     expect(screen.getAllByRole('button', { name: '业务杂费' }).length).toBeGreaterThan(0)
     expect(screen.getAllByRole('button', { name: '货损与差额' }).length).toBeGreaterThan(0)
-    expect(screen.getAllByRole('button', { name: '签章' }).length).toBeGreaterThan(0)
+    expect(screen.getAllByRole('button', { name: '印章与签名' }).length).toBeGreaterThan(0)
   })
 
   it('mounts the shared 合同录入 page and 合同编辑 modal synchronously in Pacta with unified/per-product commercial terms', async () => {

@@ -12,7 +12,7 @@ type PrefTab = 'defaults' | 'signature'
 
 const TABS: readonly WorkspaceTab<PrefTab>[] = [
   { value: 'defaults', label: '常用默认', icon: <SlidersHorizontal size={14} aria-hidden="true" /> },
-  { value: 'signature', label: '个人电子签名', icon: <PenTool size={14} aria-hidden="true" /> },
+  { value: 'signature', label: '个人签名', icon: <PenTool size={14} aria-hidden="true" /> },
 ]
 
 function readFileAsDataUrl(file: File): Promise<string> {
@@ -74,7 +74,7 @@ export function PreferencesPage({
       const imageData = await readFileAsDataUrl(sigFile)
       await api.uploadPersonalSignature({ name: sigName.trim() || undefined, imageData })
       setSigFile(null)
-      toast('个人电子签名已保存并同步至 Folio 签章库')
+      toast('个人签名已保存并同步至 Folio 印章与签名')
       onUpdated()
     } catch (cause) {
       setSigError(cause instanceof ApiError ? cause.message : '上传签名失败')
@@ -86,7 +86,7 @@ export function PreferencesPage({
   const handleDeleteSignature = async (id: string) => {
     try {
       await api.deletePersonalSignature(id)
-      toast('已删除个人电子签名')
+      toast('已删除个人签名')
       onUpdated()
     } catch (cause) {
       toast(cause instanceof ApiError ? cause.message : '删除签名失败', 'error')
@@ -106,7 +106,7 @@ export function PreferencesPage({
                 placeholder="用于《提货委托书》右下角经办人联系电话"
               />
               <SelectField
-                label="默认客户集团"
+                label="默认往来集团"
                 value={defaultGroupId}
                 onChange={setDefaultGroupId}
                 options={catalog.groups.map((g) => ({ value: g.id, label: g.name }))}

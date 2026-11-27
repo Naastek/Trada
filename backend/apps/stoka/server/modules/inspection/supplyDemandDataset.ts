@@ -378,12 +378,12 @@ export async function loadSupplyDemandDataset(
                   ? `${addDays(inventoryBalanceDate, 1)} 至 ${addDays(businessDate, -1)} 已按订单与可用入仓事件推演`
                   : '业务日前无额外历史日期需要推演' },
                 { label: '预测起算日', value: businessDate },
-                { label: '实盘可撑天数口径', value: '按飞书日终实盘库存估算' },
+                { label: '实盘可撑天数口径', value: '按日终实盘库存估算' },
               ]
             : [
                 { label: '预测起算日', value: addDays(businessDate, 1) },
                 { label: '预测采用状态', value: '业务日库存为当日日终实盘，当日需求与入仓不再重复计入' },
-                { label: '实盘可撑天数口径', value: '按飞书日终实盘库存估算' },
+                { label: '实盘可撑天数口径', value: '按日终实盘库存估算' },
               ]
     sources.push({
       id: inventory.id,

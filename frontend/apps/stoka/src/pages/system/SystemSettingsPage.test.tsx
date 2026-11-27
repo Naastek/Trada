@@ -108,17 +108,17 @@ describe('SystemSettingsPage', () => {
     expect(screen.getByRole('heading', { name: '参与计划客户' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '界面偏好' })).not.toBeInTheDocument()
     expect(screen.queryByRole('switch', { name: '收起左侧导航' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: '备份管理' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '备份与恢复' })).not.toBeInTheDocument()
     window.history.replaceState(null, '', '?view=settings&section=planning&keep=yes#anchor')
     await actor.click(within(nav).getByRole('tab', { name: '业务规则' }))
-    expect(screen.getByRole('heading', { name: '业务参数' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '业务规则' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '参与计划产品' })).not.toBeInTheDocument()
     expect(window.location.search).toContain('section=parameters')
     expect(window.location.search).toContain('keep=yes')
     expect(window.location.hash).toBe('#anchor')
     await actor.click(within(nav).getByRole('tab', { name: '计划配置' }))
     expect(screen.getByRole('heading', { name: '参与计划产品' })).toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: '业务参数' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '业务规则' })).not.toBeInTheDocument()
   })
 
   it.each(['parameters', 'backups'])('restores the %s category after remount', (section) => {
@@ -163,7 +163,7 @@ describe('SystemSettingsPage', () => {
 
   it('maps the legacy admin section to business rules', () => {
     renderSettings({ section: 'admin' })
-    expect(screen.getByRole('heading', { name: '业务参数' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '业务规则' })).toBeInTheDocument()
     expect(window.location.search).toContain('section=parameters')
   })
 
@@ -221,10 +221,10 @@ describe('SystemSettingsPage', () => {
 
     renderSettings({ section: 'feishu', canManageBackups: false, canManageParameters: false })
 
-    expect(screen.queryByRole('heading', { name: '业务参数' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '业务规则' })).not.toBeInTheDocument()
     expect(screen.getByText('库存与船期已迁入网页录入')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '配置来源链接' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: '备份管理' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '备份与恢复' })).not.toBeInTheDocument()
   })
 
   it('opens integration embed without showing retired Feishu settings buttons', async () => {

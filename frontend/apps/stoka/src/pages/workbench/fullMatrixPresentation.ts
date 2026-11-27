@@ -132,7 +132,7 @@ export function periodHeaderAccessibleLabel(period: FullMatrixPeriod, grain: 'we
 
 export const fullMatrixFormula = {
   period: '周期 = 当前筛选开始/结束日期按周或日颗粒度切分后生成。',
-  currentInventory: '当前库存 = 当前产品在该港口大仓的飞书实盘库存快照。',
+  currentInventory: '当前库存 = 当前产品在该港口大仓的实盘库存快照。',
   highRisk: '高风险 = 当前筛选范围内状态为高风险或断供的产品 × 大仓组合数量。',
   followRisk: '风险 = 当前筛选范围内需 30 天内跟进的产品 × 大仓组合数量。',
   earliestStockout: '最早断货 = 当前筛选范围内逐日预测余量首次为负的日期，包括周中断货后又补足的情况。',

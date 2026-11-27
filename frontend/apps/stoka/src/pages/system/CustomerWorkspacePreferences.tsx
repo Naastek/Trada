@@ -369,10 +369,10 @@ export function CustomerWorkspacePreferences({
       setSavedDraft(persisted)
       setDraft(persisted)
       setSyncedSourceKey(preferenceSourceKey)
-      setSaveMessage('个人客户偏好已保存。')
+      setSaveMessage('客户工作台偏好已保存。')
       void loadDirectory()
     } catch (error) {
-      setSaveError(requestErrorMessage(error, '保存个人客户偏好失败，请重试。'))
+      setSaveError(requestErrorMessage(error, '保存客户工作台偏好失败，请重试。'))
     } finally {
       setSaving(false)
     }

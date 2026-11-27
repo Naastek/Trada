@@ -51,7 +51,7 @@ function downloadOrders(rows: OrderRow[]) {
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = url
-  link.download = 'stoka-feishu-orders.csv'
+  link.download = 'stoka-customer-orders.csv'
   link.click()
   URL.revokeObjectURL(url)
 }
@@ -129,7 +129,7 @@ export function OrderEntrySection({ data, customerId }: {
   return (
     <div id={ORDER_TABLE_PANEL_ID}>
       <Panel title="客户订单记录" actions={<PageActions><span className="muted" role="status">{visibleRows.length ? `共 ${visibleRows.length} 笔，合计 ${totalQuantityTon.toFixed(3)} 吨` : '共 0 笔'}</span><SearchField ariaLabel="搜索客户订单" clearable placeholder="搜索客户 / SKU / 港口大仓" size="compact" value={query} onValueChange={setQuery} /><Button icon={<Download size={15} />} disabled={!visibleRows.length} onClick={() => downloadOrders(visibleRows)}>导出 CSV</Button></PageActions>}>
-        <DataTable ariaLabel="客户订单记录表" rows={visibleRows} columns={columns} empty="当前筛选下没有飞书订单。" />
+        <DataTable ariaLabel="客户订单记录表" rows={visibleRows} columns={columns} empty="当前筛选下没有客户订单。" />
       </Panel>
     </div>
   )

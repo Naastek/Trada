@@ -958,7 +958,7 @@ export function CustomerOrdersPage({
               />
             </div>
             <Button icon={<RotateCcw size={14} />} onClick={resetFilters}>
-              重置
+              清除筛选
             </Button>
           </div>
 

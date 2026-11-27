@@ -168,7 +168,7 @@ export function DealsView({
   }, [boot.reporting.contractAnalysis?.byDeal])
 
   const customerGroupOptions = useMemo(() => [
-    { value: "all", label: "全部客户集团" },
+    { value: "all", label: "全部往来集团" },
     ...boot.customerGroups.map((group) => ({ value: group.id, label: group.name })),
   ], [boot.customerGroups])
 
@@ -446,7 +446,7 @@ export function DealsView({
           summary={`${filteredDeals.length} 个合同组`}
           onReset={query || groupFilter !== "all" || tradeTypeFilter !== "all" || statusFilter !== "active" ? () => { setQuery(""); setGroupFilter("all"); setTradeTypeFilter("all"); setStatusFilter("active") } : undefined}
         >
-          <SearchField ariaLabel="搜索合同归组" placeholder="搜索归组名称、编号、合同号、合同名称、客户集团或负责人" value={query} onValueChange={setQuery} />
+          <SearchField ariaLabel="搜索合同归组" placeholder="搜索归组名称、编号、合同号、合同名称、往来集团或负责人" value={query} onValueChange={setQuery} />
         </TableToolbar>
 
         {layout === "tree" ? (
@@ -487,15 +487,15 @@ export function DealsView({
                   active={groupFilter !== "all"}
                   filter={
                     <TableFilterOptions
-                      allLabel="全部客户集团"
-                      label="客户集团"
+                      allLabel="全部往来集团"
+                      label="往来集团"
                       options={customerGroupOptions.filter((option) => option.value !== "all")}
                       sortOptions={false}
                       value={groupFilter === "all" ? "" : groupFilter}
                       onChange={(value) => setGroupFilter(value || "all")}
                     />
                   }
-                  label="客户集团"
+                  label="往来集团"
                 />
               </th>
               <th>负责人</th>

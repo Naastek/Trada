@@ -126,7 +126,7 @@ describe('OrderEntrySection', () => {
       '"甲客户","上海仓","起酥油","10 kg/箱","1,200 箱","2026/09/08","12"',
     ])
     await user.type(search, '不存在')
-    expect(table.getByText('当前筛选下没有飞书订单。')).toBeInTheDocument()
+    expect(table.getByText('当前筛选下没有客户订单。')).toBeInTheDocument()
     expect(download).toBeDisabled()
   })
 })

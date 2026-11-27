@@ -2,12 +2,12 @@ import type { RicherActor } from './domain.js'
 import type { RicherRole } from './profile.js'
 
 export const richerPermissionCatalog = [
-  { key: 'master_data.customer_groups.create', label: '客户集团：新增', group: '基础资料' },
-  { key: 'master_data.parties.create', label: '往来单位：新增单一角色单位', group: '基础资料' },
+  { key: 'master_data.customer_groups.create', label: '往来集团：新增', group: '基础资料' },
+  { key: 'master_data.parties.create', label: '往来主体：新增单一角色主体', group: '基础资料' },
   { key: 'master_data.products.create', label: '产品：新增', group: '基础资料' },
   { key: 'master_data.manage', label: '基础资料：编辑、停用与删除', group: '基础资料' },
-  { key: 'deals.manage', label: '业务：新建与维护', group: '业务与合同' },
-  { key: 'deals.assign_owner', label: '业务：分配负责人与管理业务组', group: '业务与合同' },
+  { key: 'deals.manage', label: '合同归组：新建与维护', group: '业务与合同' },
+  { key: 'deals.assign_owner', label: '合同归组：分配负责人与管理业务组', group: '业务与合同' },
   { key: 'contracts.manage', label: '合同：新建、修订与执行依据维护', group: '业务与合同' },
   { key: 'executions.record', label: '订单：登记', group: '执行与成本' },
   { key: 'freight.record', label: '运费：登记与分摊', group: '执行与成本' },
@@ -15,8 +15,8 @@ export const richerPermissionCatalog = [
   { key: 'settlements.manage', label: '结算：核对、确认、重开与调整', group: '结算与分析' },
   { key: 'reporting.rebuild', label: '经营报表：重建投影', group: '结算与分析' },
   { key: 'data.scope.global', label: '经营数据：查看全局业务与毛利', group: '数据范围与治理' },
-  { key: 'system.audit.read', label: '审计日志：查看', group: '数据范围与治理' },
-  { key: 'system.api_settings.manage', label: 'AI 识别与 API 设置：管理', group: '数据范围与治理' },
+  { key: 'system.audit.read', label: '权限与审计：查看', group: '数据范围与治理' },
+  { key: 'system.api_settings.manage', label: 'Richer 设置：AI 识别与 API 管理', group: '数据范围与治理' },
 ] as const
 
 export type RicherPermissionKey = (typeof richerPermissionCatalog)[number]['key']

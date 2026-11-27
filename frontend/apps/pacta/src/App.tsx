@@ -467,9 +467,9 @@ export default function App() {
             footer={
               <SidebarUserMenu
                 productActions={<FeishuSettingsSidebarAction />}
-                userIdentity={{ displayName: shellSnapshot.displayName, role: shellSnapshot.isPlatformAdmin ? '管理员' : '履约制单员' }}
+                userIdentity={{ displayName: shellSnapshot.displayName, role: shellSnapshot.isPlatformAdmin ? '系统管理员' : '普通用户' }}
               >
-                <SidebarUserMenuAction disabled icon={<LogOut size={15} />} label="退出到登录页" onClick={() => undefined} />
+                <SidebarUserMenuAction disabled icon={<LogOut size={15} />} label="退出登录" onClick={() => undefined} />
               </SidebarUserMenu>
             }
             mobile={{
@@ -480,7 +480,7 @@ export default function App() {
               menu: null,
             }}
           >
-            <LoadingState variant="page" message="正在加载 Pacta 合同履约工作区..." />
+            <LoadingState variant="page" message="正在加载 Pacta…" />
           </AppShell>
         </FeishuSettingsProvider>
       </AccountThemeProvider>
@@ -495,8 +495,8 @@ export default function App() {
     return (
       <AccessDeniedScreen
         eyebrow={APP_BRAND.subtitle}
-        heading="无权访问 Pacta"
-        message="当前账号尚未开通合同履约模块权限，请联系平台管理员授权。"
+        heading="尚未开通 Pacta 访问权限"
+        message="请联系系统管理员在账号中心开通 Pacta（合同履约）访问权限。"
       />
     )
   }
@@ -513,7 +513,7 @@ export default function App() {
   }
 
   const pendingCount = bootstrap.pendingAttributionCount
-  const roleLabel = isAdmin ? '管理员' : '履约制单员'
+  const roleLabel = isAdmin ? '系统管理员' : '普通用户'
 
   type NavItem = {
     key: PactaView
@@ -547,7 +547,7 @@ export default function App() {
     { key: 'folio-own-entities', label: '我方主体', icon: Building2 },
     { key: 'folio-products', label: '产品', icon: Package },
     { key: 'folio-locations', label: '仓库', icon: Warehouse },
-    { key: 'folio-signing-assets', label: '签章', icon: Stamp },
+    { key: 'folio-signing-assets', label: '印章与签名', icon: Stamp },
   ]
 
   const systemNavItems: NavItem[] = [
@@ -609,7 +609,7 @@ export default function App() {
       <SidebarFolioGroup label="Folio">
         {renderDesktopNavItems(folioNavItems)}
       </SidebarFolioGroup>
-      <SidebarNavGroup label="系统设置">
+      <SidebarNavGroup label="设置与管理">
         {renderDesktopNavItems(systemNavItems)}
       </SidebarNavGroup>
     </nav>
@@ -646,7 +646,7 @@ export default function App() {
       <MobileMenuSection label="Folio">
         {renderMobileNavItems(folioNavItems)}
       </MobileMenuSection>
-      <MobileMenuSection label="系统设置">
+      <MobileMenuSection label="设置与管理">
         {renderMobileNavItems(systemNavItems)}
       </MobileMenuSection>
       <MobileMenuLogoutAction disabled={loggingOut} onLogout={() => void handleLogout()} />
@@ -812,7 +812,7 @@ export default function App() {
 
             {view === 'folio-signing-assets' ? (
               <FolioSigningAssetsWorkspace
-                title="签章"
+                title="印章与签名"
                 sourceApp="pacta"
                 toastEventName={TOAST_EVENT}
                 onAssetMutated={() => {

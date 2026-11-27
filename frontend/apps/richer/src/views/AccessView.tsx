@@ -6,10 +6,6 @@ import { type Bootstrap } from "../api"
 import { labelOfExecution, labelOfSettlementPeriod, formatBusinessDate, labelOfParty, labelOfOwnEntity, labelOfOwner } from "../workspaceModel";
 import { Table } from "../components/WorkspacePrimitives";
 
-function labelOfRole(role: Bootstrap["actor"]["role"]) {
-  return role === "sales" ? "业务员" : role === "finance" ? "财务" : "管理员";
-}
-
 function labelOfAuditTarget(boot: Bootstrap, targetType: string, targetId: string) {
   if (targetType === "trade_deal") return boot.deals.find((deal) => deal.id === targetId)?.code ?? "业务已不可见";
   if (targetType === "execution") return labelOfExecution(boot.executions, targetId, boot.deals);
@@ -42,7 +38,7 @@ function labelOfAuditTarget(boot: Bootstrap, targetType: string, targetId: strin
   if (targetType === "business_portfolio") return boot.businessPortfolios.find((row) => row.id === targetId)?.name ?? "业务组已不可见";
   if (targetType === "customer_group") return boot.customerGroups.find((row) => row.id === targetId)?.name ?? "往来集团已不可见";
   if (targetType === "reporting_projection") return "经营分析";
-  if (targetType === "system_setting") return "系统设置";
+  if (targetType === "system_setting") return "Richer 设置";
   if (targetType === "richer_profile") return labelOfOwner(boot, targetId);
   return "历史记录已不可见";
 }
@@ -136,7 +132,7 @@ export function AccessView({ boot }: { boot: Bootstrap }) {
     business_portfolio: "业务组",
     customer_group: "往来集团",
     reporting_projection: "经营分析",
-    system_setting: "系统设置",
+    system_setting: "Richer 设置",
     richer_profile: "用户资料",
   };
   const reasonLabel = (reason: string) =>
@@ -149,15 +145,15 @@ export function AccessView({ boot }: { boot: Bootstrap }) {
         <div className="richer-profile">
           <span>账号</span>
           <strong>{boot.actor.displayName}</strong>
-          <span>角色</span>
-          <strong>{labelOfRole(boot.actor.role)}</strong>
+          <span>身份</span>
+          <strong>{boot.actor.isPlatformAdmin ? "系统管理员" : "普通用户"}</strong>
           <span>数据范围</span>
           <strong>
             {boot.reporting.scope === "owner" ? "仅本人业务" : "全局业务"}
           </strong>
         </div>
-        <Button onClick={() => window.location.assign("/trada/account-center")}>
-          管理账号角色
+        <Button onClick={() => window.location.assign("/trada/passauth/")}>
+          前往账号中心
         </Button>
       </Panel>
       <Panel title="审计记录">

@@ -77,7 +77,7 @@ export const RECOGNITION_FIELD_LABELS: Record<keyof ContractRecognitionResponse[
   contractTitle: '合同名称',
   contractNumber: '合同原编号',
   orderReference: '订单参考号',
-  ownEntityName: '我方签约主体',
+  ownEntityName: '我方主体',
   ownEntityTaxId: '我方税号',
   counterpartyName: '签约相对方',
   counterpartyTaxId: '相对方税号',

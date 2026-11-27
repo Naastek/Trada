@@ -270,7 +270,7 @@ export function OrdersPage({
                     title="暂无履约订单"
                     action={
                       activeFilters.length || search ? (
-                        <Button onClick={resetAllFilters}>清空筛选</Button>
+                        <Button onClick={resetAllFilters}>清除筛选</Button>
                       ) : contracts.length > 0 ? (
                         <Button
                           variant="primary"
@@ -335,7 +335,7 @@ export function OrdersPage({
                         {order.orderDate || '—'} / {order.pickupDate || '—'} / {order.arrivalDate || '—'}
                       </td>
                       <td>
-                        {order.shipFromWarehouseName || '未定大仓'} → {order.shipToLocationName || order.destinationCity || '—'}
+                        {order.shipFromWarehouseName || '待定仓库'} → {order.shipToLocationName || order.destinationCity || '—'}
                       </td>
                       <td>{order.vehicleNumber || '待排车'}</td>
                       <td className="pacta-num">

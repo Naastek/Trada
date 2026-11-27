@@ -380,8 +380,8 @@ export function Reports({
               />
             ) : null}
             <ChoiceSelectControl
-              label="客户集团"
-              allLabel="全部客户"
+              label="往来集团"
+              allLabel="全部往来集团"
               options={customerOptions}
               selectedValues={filters.customerGroupId ? [filters.customerGroupId] : []}
               onSelectedValuesChange={values => setFilters(current => ({ ...current, customerGroupId: values[0] ?? "" }))}
@@ -734,7 +734,7 @@ export function Reports({
               <Table columns={REPORTS_CUSTOMERS_COLUMNS} label="按客户资金需求与利润对比表">
                 <thead>
                   <tr>
-                    <th>客户集团 / 币种</th>
+                    <th>往来集团 / 币种</th>
                     <th>业务与合同数</th>
                     <th>预计销售额</th>
                     <th>预计采购成本</th>

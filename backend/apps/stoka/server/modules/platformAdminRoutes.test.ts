@@ -205,7 +205,7 @@ describe('Stoka internal platform admin routes', () => {
 
     expect(permissions.body.pagePermissions).toMatchObject({
       catalog: expect.arrayContaining([
-        expect.objectContaining({ key: 'entry.inventory.read', label: '库存录入：查看', group: '数据录入' }),
+        expect.objectContaining({ key: 'entry.inventory.read', label: '库存与在途：查看', group: '数据录入' }),
         expect.objectContaining({
           key: 'system.backups.manage',
           overrideable: false,

@@ -202,13 +202,13 @@ export function ContractEntryPage({
         />
       ) : readOnlyPreview ? (
         <EmptyState
-          title="只读预览模式不支持合同录入"
-          message="退出只读预览后可直接录入合同。"
+          title="只读模拟模式不支持合同录入"
+          message="退出只读模拟后可直接录入合同。"
         />
       ) : !bootstrap.permissions.canCreate ? (
         <EmptyState
           title="当前账号暂无合同录入权限"
-          message="如需录入合同，请联系管理员开通合同新建权限。"
+          message="如需录入合同，请联系系统管理员开通合同新建权限。"
         />
       ) : (
         <ContractEntryForm

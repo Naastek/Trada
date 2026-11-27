@@ -132,7 +132,7 @@ describe('App account management', () => {
 
       fireEvent.click(screen.getByRole('button', { name: '用户菜单' }))
       await act(async () => {
-        fireEvent.click(screen.getByRole('menuitem', { name: '退出' }))
+        fireEvent.click(screen.getByRole('menuitem', { name: '退出登录' }))
       })
 
       fireEvent.pointerDown(window)
