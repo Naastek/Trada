@@ -3,7 +3,9 @@ import { type Pool,type PoolClient,type QueryResultRow } from 'pg'
 import type { AllocateVehicleFreightInput,BusinessPortfolioInput,ConfirmSettlementInput,ContractEvidenceDocumentInput,ContractLineInput,ContractMainDocumentInput,CreateContractAmountItemInput,CreateContractLegalEventInput,CreateContractLinkInput,CreateExecutionInput,CreateFreightInput,CreateLegalContractInput,CreateOtherCostInput,CreatePartyInput,CreateProductInput,CreateSettlementPeriodInput,CreateTradeDealInput,CustomerGroupBusinessSettingsInput,CustomerGroupInput,CustomerTitleInput,ExecutionBasisInput,InsertDocumentInput,OwnEntityBusinessSettingsInput,OwnEntityInput,PartyBusinessSettingsInput,ProductBusinessSettingsInput,ReconcileOtherCostInput,ResolveVarianceSpecialLossInput,ReviseLegalContractInput,RicherBusinessRepository,SyncPactaFulfillmentsInput,UpdateBusinessPortfolioInput,UpdateDraftLegalContractInput,UpdatePartyInput,UpdateProductInput,UpdateTradeDealInput } from './businessRepository.js'
 import { assertContractExecutableOn,priceIntervalAppliesOn } from './contractLifecycle.js'
 import { allocateMoneyByWeights,DecimalValue,sumDecimals } from './decimal.js'
-import type { Category,ContributionFilters,ContributionReport,CreateVerifiedProfitDeclarationInput,Currency,CustomerGroup,CustomerTitle,Execution,ExecutionBasis,LegalContract,OwnEntity,QuotaDeductionBasis,ReportingFilters,ReportingSummary,RicherActor,RicherDocument,SettlementDirection,TradeDeal,VerifiedProfitReview } from './domain.js'
+import type { Category,ContributionFilters,ContributionReport,CreateVerifiedProfitDeclarationInput,Currency,CustomerGroup,CustomerTitle,Execution,ExecutionBasis,LegalContract,OwnEntity,PaymentReminderSettlement,QuotaDeductionBasis,ReportingFilters,ReportingSummary,RicherActor,RicherDocument,SettlementDirection,TradeDeal,VerifiedProfitReview } from './domain.js'
+import { syncFolioContractsToRicher } from './folioContractSync.js'
+import { syncFolioMasterDataToRicher } from './folioMasterDataSync.js'
 import { HttpError } from './httpError.js'
 import { buildFulfillmentOverview,hasPactaTables,resolveExecutionVarianceSpecialLoss,syncPactaFulfillmentsWithClient,updateContractQuotaDeductionBasis } from './pactaFulfillment.js'
 import { repo_activateLegalContract,repo_assignLegalContractDeal,repo_createContractAmountItem,repo_createContractLegalEvent,repo_createContractLink,repo_createContractOtherCost,repo_createDealOtherCost,repo_createExecutionBasis,repo_createLegalContract,repo_createOtherCost,repo_deactivateLegalContract,repo_deleteContractLink,repo_deleteLegalContract,repo_findContractByFileSha256,repo_listContractLinks,repo_listLegalContracts,repo_listOtherCosts,repo_lockOtherCostLink,repo_reconcileOtherCost,repo_reviseLegalContract,repo_updateDraftLegalContract,repo_updateExecutionBasis,repo_upsertContractLines } from './postgresContracts.js'
@@ -33,8 +35,57 @@ import { type ContributionSourceData } from './verifiedProfit.js'
 
 
 
+const SYSTEM_AUTO_SYNC_ACTOR: RicherActor = {
+  authUserId: 'system-auto-sync',
+  username: 'system-auto-sync',
+  displayName: '系统自动同步',
+  role: 'admin',
+  isPlatformAdmin: true,
+}
+
 export class PostgresRicherBusinessRepository implements RicherBusinessRepository {
+  private syncInFlight: Promise<void> | null = null
+  private reminderTableReady = false
+
   constructor(readonly pool: Pool | PoolClient) {}
+
+  async ensureExternalDataSynced(): Promise<void> {
+    if (!('connect' in this.pool)) return
+    if (this.syncInFlight) return this.syncInFlight
+    const pool = this.pool as Pool
+    const run = (async () => {
+      try {
+        await syncFolioMasterDataToRicher(pool).catch(() => undefined)
+        await syncFolioContractsToRicher(pool).catch(() => undefined)
+        if (await hasPactaTables(pool)) {
+          await withTransaction(pool, (client) =>
+            syncPactaFulfillmentsWithClient(client, SYSTEM_AUTO_SYNC_ACTOR, {}, { assumePactaExists: true }),
+          ).catch(() => undefined)
+        }
+      } catch {
+        // Non-fatal: isolated tests or read-only replicas proceed with existing rows.
+      } finally {
+        this.syncInFlight = null
+      }
+    })()
+    this.syncInFlight = run
+    return run
+  }
+
+  private async ensureReminderSettlementTable(): Promise<void> {
+    if (this.reminderTableReady) return
+    await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS payment_reminder_settlements (
+        reminder_key text PRIMARY KEY NOT NULL,
+        direction text NOT NULL CHECK (direction IN ('payable', 'receivable')),
+        settled_at timestamptz NOT NULL DEFAULT now(),
+        settled_by_auth_user_id text NOT NULL,
+        note text NOT NULL DEFAULT ''
+      );
+      CREATE INDEX IF NOT EXISTS idx_payment_reminder_settlements_direction ON payment_reminder_settlements (direction);
+    `)
+    this.reminderTableReady = true
+  }
 
    async assertFolioSourceAvailable(_client: Queryable, _sourceTable: 'customer_groups' | 'own_entities' | 'parties' | 'products', _sourceId: string) {
     // Master data lives directly in the unified Core PG database; no cross-DB intake/polling gate.
@@ -147,7 +198,10 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
   async updateDeal(id: string, input: UpdateTradeDealInput, actor: RicherActor) { return repo_updateDeal.call(this, id, input, actor) }
   async deleteDeal(id: string, actor: RicherActor) { return repo_deleteDeal.call(this, id, actor) }
   async archiveDeal(id: string, actor: RicherActor) { return repo_archiveDeal.call(this, id, actor) }
-  async listExecutions(actor: RicherActor, dealId?: string) { return repo_listExecutions.call(this, actor, dealId) }
+  async listExecutions(actor: RicherActor, dealId?: string) {
+    await this.ensureExternalDataSynced()
+    return repo_listExecutions.call(this, actor, dealId)
+  }
   async createExecution(input: CreateExecutionInput, actor: RicherActor) {
     return withTransaction(this.pool, async client => {
       const key = required(input.idempotencyKey, 'Idempotency-Key', 160)
@@ -403,6 +457,7 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
     return updateContractQuotaDeductionBasis(this.pool, contractId, basis, actor)
   }
   async getFulfillmentOverview(actor: RicherActor) {
+    await this.ensureExternalDataSynced()
     return buildFulfillmentOverview(this.pool, actor, (q, a) => this.loadFreight(q, a))
   }
   async syncPactaFulfillments(input: SyncPactaFulfillmentsInput, actor: RicherActor) {
@@ -419,7 +474,10 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
    async loadFreight(queryable: Queryable, actor: RicherActor, id?: string) { return repo_loadFreight.call(this, queryable, actor, id) }
    async refreshSnapshot(client: PoolClient, executionId: string, actor: RicherActor, overrides: { allocatedDirectCostAmount?: string; purchaseCostAmount?: string; revenueAmount?: string } = {}) { return repo_refreshSnapshot.call(this, client, executionId, actor, overrides) }
 
-  async listLegalContracts(actor: RicherActor, dealId?: string) { return repo_listLegalContracts.call(this, actor, dealId) }
+  async listLegalContracts(actor: RicherActor, dealId?: string) {
+    await this.ensureExternalDataSynced()
+    return repo_listLegalContracts.call(this, actor, dealId)
+  }
 
   async listContractLinks(actor: RicherActor, dealId?: string) { return repo_listContractLinks.call(this, actor, dealId) }
 
@@ -535,6 +593,7 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
   async contributionReport(actor: RicherActor, filters: ContributionFilters): Promise<ContributionReport> { return repo_contributionReport.call(this, actor, filters) }
 
   async reportingSummary(actor: RicherActor, filters: ReportingFilters = {}): Promise<ReportingSummary> {
+    await this.ensureExternalDataSynced()
     const { customerGroupId, businessPortfolioId, dealId, customerPartyId, productId, tradeType, month } = normalizedReportingFilters(filters)
     const allContracts = await loadContracts(this.pool, actor)
     const dealsMatchingProduct = productId
@@ -645,4 +704,63 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
   async recordAudit(action: string, targetType: string, targetId: string, actor: RicherActor) { return repo_recordAudit.call(this, action, targetType, targetId, actor) }
 
   async listAudit() { return repo_listAudit.call(this) }
+
+  async listReminderSettlements(): Promise<PaymentReminderSettlement[]> {
+    await this.ensureReminderSettlementTable()
+    const rows = (await this.pool.query<QueryResultRow & {
+      reminder_key: string
+      direction: 'payable' | 'receivable'
+      settled_at: Date | string
+      settled_by_auth_user_id: string
+      note: string
+    }>('select reminder_key,direction,settled_at,settled_by_auth_user_id,note from payment_reminder_settlements order by settled_at desc')).rows
+    return rows.map((row) => ({
+      reminderKey: row.reminder_key,
+      direction: row.direction,
+      settledAt: row.settled_at instanceof Date ? row.settled_at.toISOString() : String(row.settled_at),
+      settledByAuthUserId: row.settled_by_auth_user_id,
+      note: row.note ?? '',
+    }))
+  }
+
+  async settleReminder(input: { reminderKey: string; direction: 'payable' | 'receivable'; note?: string }, actor: RicherActor): Promise<PaymentReminderSettlement> {
+    await this.ensureReminderSettlementTable()
+    const key = required(input.reminderKey, 'reminderKey', 200)
+    if (input.direction !== 'payable' && input.direction !== 'receivable') {
+      throw new HttpError(400, 'direction 必须是 payable 或 receivable')
+    }
+    const note = (input.note ?? '').trim().slice(0, 500)
+    return withTransaction(this.pool, async (client) => {
+      const row = (await client.query<QueryResultRow & {
+        reminder_key: string
+        direction: 'payable' | 'receivable'
+        settled_at: Date | string
+        settled_by_auth_user_id: string
+        note: string
+      }>(
+        `insert into payment_reminder_settlements (reminder_key, direction, settled_at, settled_by_auth_user_id, note)
+         values ($1, $2, now(), $3, $4)
+         on conflict (reminder_key) do update set direction = excluded.direction, settled_at = now(), settled_by_auth_user_id = excluded.settled_by_auth_user_id, note = excluded.note
+         returning reminder_key, direction, settled_at, settled_by_auth_user_id, note`,
+        [key, input.direction, actor.authUserId, note],
+      )).rows[0]!
+      await audit(client, actor, 'finance_reminder.settled', 'finance_reminder', key)
+      return {
+        reminderKey: row.reminder_key,
+        direction: row.direction,
+        settledAt: row.settled_at instanceof Date ? row.settled_at.toISOString() : String(row.settled_at),
+        settledByAuthUserId: row.settled_by_auth_user_id,
+        note: row.note ?? '',
+      }
+    })
+  }
+
+  async unsettleReminder(reminderKey: string, actor: RicherActor): Promise<void> {
+    await this.ensureReminderSettlementTable()
+    const key = required(reminderKey, 'reminderKey', 200)
+    await withTransaction(this.pool, async (client) => {
+      await client.query('delete from payment_reminder_settlements where reminder_key = $1', [key])
+      await audit(client, actor, 'finance_reminder.unsettled', 'finance_reminder', key)
+    })
+  }
 }

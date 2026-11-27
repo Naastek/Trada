@@ -434,3 +434,150 @@ export interface PactaBootstrapResponse {
   }>
   pendingAttributionCount: number
 }
+
+export interface PactaGroupedContractFulfillment {
+  agreedQuantity: number | null
+  agreedUnit: string | null
+  isFrameworkUnlimited: boolean
+  orderedPendingPickupBoxQty: number
+  pickedUpInTransitBoxQty: number
+  actualPickedUpBoxQty: number
+  receivedBoxQty: number
+  remainingAvailableQty: number | null
+}
+
+export interface PactaGroupedContract {
+  legalContractId: string
+  folioContractId: string | null
+  folioCode: string | null
+  contractNumber: string
+  title: string
+  direction: 'purchase' | 'sale' | 'other'
+  folioContractKind: string | null
+  documentNature: string | null
+  status: string
+  partyName: string | null
+  ownEntityName: string | null
+  dealId: string | null
+  fulfillment: PactaGroupedContractFulfillment | null
+}
+
+export interface PactaDealSummary {
+  id: string
+  code: string
+  name: string
+  tradeType: string | null
+  customerGroupId: string | null
+  customerGroupName: string | null
+  ownerAuthUserId: string
+  ownerDisplayName: string
+  status: 'draft' | 'active' | 'closed'
+  createdAt: string
+  updatedAt: string
+  purchaseCount: number
+  saleCount: number
+  otherCount: number
+  otherCostCount: number
+  canDelete: boolean
+  contracts: PactaGroupedContract[]
+}
+
+export interface PactaDealsPayload {
+  deals: PactaDealSummary[]
+  ungroupedContracts: PactaGroupedContract[]
+  owners: Array<{ authUserId: string; displayName: string }>
+  tradeTypes: string[]
+}
+
+export interface PactaVehicleFreightItem {
+  vehicleGroupId: string
+  vehicleGroupCode: string
+  vehicleNumber: string | null
+  vehicleType: string | null
+  driverName: string | null
+  batchIds: string[]
+  batchCodes: string[]
+  lineCount: number
+  businessDispatchedTonnage: string
+  businessReceivedTonnage: string
+  hasAllReceivedTonnage: boolean
+  externalSharedTonnage: string
+  externalTonnageNote: string | null
+  existingFreightOrder: {
+    id: string
+    carrierPartyId: string
+    carrierName: string
+    reference: string
+    amount: string
+    grossVehicleAmount: string | null
+    externalSharedTonnage: string | null
+    externalSharedAmount: string | null
+    externalTonnageNote: string | null
+    currency: string
+    borneBy: 'company' | 'supplier' | 'customer'
+    allocationBasis: 'quantity' | 'received_tonnage' | 'dispatched_tonnage'
+    expectedPaymentDate: string | null
+    createdAt: string
+  } | null
+}
+
+export interface PactaOtherCostItemView {
+  id: string
+  dealId: string | null
+  dealName: string | null
+  contractId: string | null
+  contractNumber: string | null
+  costType: string
+  label: string
+  currency: string
+  periodStart: string | null
+  periodEnd: string | null
+  expectedPaymentDate: string | null
+  notes: string
+  estimatedAmount: string
+  actualAmount: string
+  offsetAmount: string
+  effectiveAmount: string
+  status: 'estimated' | 'actual' | 'reconciled'
+  createdAt: string
+  updatedAt: string
+}
+
+export interface PactaVarianceCandidateView {
+  fulfillmentLineId: string
+  executionId: string | null
+  dispatchBatchId: string
+  batchCode: string
+  vehicleGroupCode: string | null
+  productName: string
+  packageUnit: string
+  pickupBoxQty: number
+  receivedBoxQty: number
+  varianceBoxQty: number
+  varianceReason: string | null
+  actualReceivedDate: string | null
+  purchaseContractId: string | null
+  purchaseContractNumber: string | null
+  saleContractId: string | null
+  saleContractNumber: string | null
+  resolvedAmountItemId: string | null
+}
+
+export interface PactaContractAmountItemView {
+  id: string
+  contractId: string
+  contractNumber: string
+  dealId: string | null
+  dealName: string | null
+  executionId: string | null
+  amountType: string
+  financialEffect: string
+  amount: string
+  currency: string
+  occurredOn: string
+  expectedPaymentDate: string | null
+  status: string
+  reason: string
+  notes: string
+  createdAt: string
+}

@@ -1,5 +1,5 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useState } from "react"
-import { RefreshCw, Truck, AlertTriangle, Tag, CheckCircle2 } from "lucide-react"
+import { RefreshCw, CheckCircle2, ExternalLink } from "lucide-react"
 import { CheckboxField } from "@trada/ui/checkbox"
 import { ChoiceSelectControl } from "@trada/ui/choiceSelect"
 import { Button, TextAction } from "@trada/ui/controls"
@@ -20,6 +20,7 @@ import {
   type RicherVehicleGroupFreightCandidate,
 } from "../api"
 import { Metric, Status, Table } from "../components/WorkspacePrimitives"
+import { pactaContractUrl, pactaFreightUrl, pactaVariancesUrl } from "../pactaLinks"
 import { notify } from "../toast"
 import type { Selection } from "../workflowTypes"
 import {
@@ -157,7 +158,7 @@ export function FulfillmentCostingView({
     }
   }
 
-  const openFreightModal = (vg: RicherVehicleGroupFreightCandidate) => {
+  const _openFreightModal = (vg: RicherVehicleGroupFreightCandidate) => {
     const existing = vg.existingFreightOrder
     setFreightTarget(vg)
     setCarrierPartyId(existing?.carrierPartyId ?? carriers[0]?.id ?? "")
@@ -317,9 +318,9 @@ export function FulfillmentCostingView({
     })
   }, [deferredQuery, overview])
 
-  const canSync = boot.capabilities.recordExecutions || boot.capabilities.manageContracts
-  const canRecordFreight = boot.capabilities.recordFreight
-  const canResolveVariance = boot.capabilities.manageContracts || boot.capabilities.settle
+  void _openFreightModal
+  const canSync = false
+  const canResolveVariance = false
 
   if (loading && !overview) {
     return <LoadingState message="正在读取 Pacta 履约与同车运费数据…" />
@@ -628,15 +629,14 @@ export function FulfillmentCostingView({
                     )}
                   </td>
                   <td>
-                    {canRecordFreight ? (
-                      <Button
-                        icon={<Truck size={14} />}
-                        disabled={vg.pendingQuoteCount > 0 && vg.syncedExecutionCount === 0}
-                        onClick={() => openFreightModal(vg)}
-                      >
-                        {vg.existingFreightOrder ? "按实收重算运费" : "分摊整车运费"}
-                      </Button>
-                    ) : null}
+                    <a
+                      className="text-action"
+                      href={pactaFreightUrl(vg.vehicleGroupId)}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      <ExternalLink size={13} aria-hidden="true" /> 去 Pacta 维护运费
+                    </a>
                   </td>
                 </tr>
               ))}
@@ -675,11 +675,16 @@ export function FulfillmentCostingView({
                     </td>
                     <td><Status tone="critical">{item.missingQuoteReason ?? "缺少有效报价行"}</Status></td>
                     <td>
-                      {boot.capabilities.manageContracts ? (
-                        <Button icon={<Tag size={14} />} onClick={() => openQuoteModalForItem(item)}>
-                          去补录报价
-                        </Button>
-                      ) : null}
+                      <a
+                        className="text-action"
+                        href={pactaContractUrl(
+                          contractsById.get(item.saleContractId ?? item.purchaseContractId ?? "")?.folioContractId,
+                        )}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        <ExternalLink size={13} aria-hidden="true" /> 去 Pacta 补录报价
+                      </a>
                     </td>
                   </tr>
                 ))}
@@ -732,13 +737,18 @@ export function FulfillmentCostingView({
                       )}
                     </td>
                     <td>
-                      {!item.resolvedAmountItemId && canResolveVariance ? (
-                        <Button icon={<AlertTriangle size={14} />} onClick={() => openVarianceModal(item)}>
-                          登记赔付 / 特殊单
-                        </Button>
-                      ) : item.resolvedAmountItemId ? (
+                      {!item.resolvedAmountItemId ? (
+                        <a
+                          className="text-action"
+                          href={pactaVariancesUrl(item.purchaseContractId ?? item.saleContractId)}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          <ExternalLink size={13} aria-hidden="true" /> 去 Pacta 处理货损
+                        </a>
+                      ) : (
                         <Status tone="positive"><CheckCircle2 size={13} /> 已闭环</Status>
-                      ) : null}
+                      )}
                     </td>
                   </tr>
                 ))}

@@ -1,25 +1,22 @@
 import { useDeferredValue, useEffect, useMemo, useState } from "react"
-import { Archive, ArrowLeft, GitFork, List, Pencil, Plus, Trash2 } from "lucide-react"
+import { ArrowLeft, ExternalLink, GitFork, List } from "lucide-react"
 import { Button, TextAction } from "@trada/ui/controls"
 import { SearchField } from "@trada/ui/form"
 import { PageActions, Stack } from "@trada/ui/layout"
 import { EmptyState } from "@trada/ui/states"
-import { Panel, useConfirmDialog } from "@trada/ui/surfaces"
+import { Panel } from "@trada/ui/surfaces"
 import { TableEmptyState, TableFilterHeader, TableFilterOptions, TableToolbar, type DataTableColumnSpec } from "@trada/ui/table"
 import {
-  richerApi,
   type Bootstrap,
   type TradeDeal,
 } from "../api"
 import { BusinessDealDocuments } from "../BusinessDealRecords"
 import { Metric, Status, Table } from "../components/WorkspacePrimitives"
-import { useDeleteResolution } from "../deleteContext"
-import { notify } from "../toast"
+import { pactaGroupUrl, pactaOtherCostsUrl } from "../pactaLinks"
 import { type Selection } from "../workflowTypes"
 import {
   OTHER_COST_TYPE_LABELS,
   dealProjectName,
-  errorMessage,
   formatAmount,
   formatBusinessDate,
   formatPercent,
@@ -89,8 +86,6 @@ export function DealsView({
   onOpen: (selection: Selection) => void
   onReload: () => void
 }) {
-  const openDelete = useDeleteResolution()
-  const { confirm, confirmDialog } = useConfirmDialog()
   const initialLocation = useMemo(() => readBusinessMapLocation(), [])
   const [selectedDealId, setSelectedDealId] = useState<string>(initialLocation.dealId)
   const [detailTab, setDetailTab] = useState<ProjectDetailTab>(() => toDetailTab(initialLocation.tab))
@@ -164,27 +159,6 @@ export function DealsView({
     })
   }
 
-  const archiveProject = async (deal: TradeDeal) => {
-    const confirmed = await confirm({
-      title: "确认归档合同归组",
-      message: `确定归档合同归组「${dealProjectName(deal)}」（${deal.code}）吗？`,
-      impact: ["归组下的合同、费用、对账和文件会完整保留。", "归档后合同归组只读，不能再新增合同或费用。"],
-      confirmLabel: "确认归档",
-    })
-    if (!confirmed) return
-    try {
-      await richerApi.archiveDeal(deal.id)
-      notify("合同归组已归档", "success")
-      onReload()
-    } catch (cause) {
-      notify(errorMessage(cause), "error")
-    }
-  }
-
-  const deleteProject = (deal: TradeDeal) => {
-    openDelete({ kind: "deals", id: deal.id, name: `${dealProjectName(deal)}（${deal.code}）` })
-  }
-
   const contractAnalysisByDeal = useMemo(() => {
     const map = new Map<string, NonNullable<Bootstrap["reporting"]["contractAnalysis"]>["byDeal"]>()
     for (const row of boot.reporting.contractAnalysis?.byDeal ?? []) {
@@ -242,7 +216,6 @@ export function DealsView({
     const dealCosts = boot.otherCosts.filter((cost) => cost.dealId === selectedDeal.id)
     const analyses = contractAnalysisByDeal.get(selectedDeal.id) ?? []
     const primaryAnalysis = analyses[0] ?? null
-    const isActive = selectedDeal.status === "active"
 
     return (
       <Stack>
@@ -255,25 +228,14 @@ export function DealsView({
               {fromView === "globalLedger" ? (
                 <Button onClick={() => onNavigateToGlobalLedger("contracts")}>返回合同管理</Button>
               ) : null}
-              {isActive && boot.capabilities.manageContracts ? (
-                <>
-                  <Button icon={<Plus size={15} />} variant="primary" onClick={() => onOpen({ kind: "legalContract", deal: selectedDeal, contractDirection: "purchase" })}>
-                    录入采购合同
-                  </Button>
-                  <Button icon={<Plus size={15} />} onClick={() => onOpen({ kind: "legalContract", deal: selectedDeal, contractDirection: "sale" })}>
-                    录入销售合同
-                  </Button>
-                  <Button icon={<Plus size={15} />} onClick={() => onOpen({ kind: "otherCost", deal: selectedDeal })}>
-                    记一笔归组费用
-                  </Button>
-                </>
-              ) : null}
-              {isActive && boot.capabilities.createDeals ? (
-                <Button icon={<Pencil size={15} />} onClick={() => onOpen({ kind: "dealEdit", deal: selectedDeal })}>编辑归组</Button>
-              ) : null}
-              {isActive && boot.capabilities.createDeals ? (
-                <Button icon={<Archive size={15} />} onClick={() => void archiveProject(selectedDeal)}>归档</Button>
-              ) : null}
+              <a
+                className="button button--secondary"
+                href={pactaGroupUrl(selectedDeal.id)}
+                target="_blank"
+                rel="noreferrer"
+              >
+                <ExternalLink size={14} aria-hidden="true" /> 去 Pacta 维护归组
+              </a>
             </PageActions>
           }
         >
@@ -355,11 +317,14 @@ export function DealsView({
             <Panel
               title={`归组及合同挂接费用（${dealCosts.length}）`}
               actions={
-                isActive && boot.capabilities.manageContracts ? (
-                  <Button icon={<Plus size={15} />} variant="primary" onClick={() => onOpen({ kind: "otherCost", deal: selectedDeal })}>
-                    记一笔归组费用
-                  </Button>
-                ) : undefined
+                <a
+                  className="button button--secondary"
+                  href={pactaOtherCostsUrl({ dealId: selectedDeal.id })}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  <ExternalLink size={14} aria-hidden="true" /> 去 Pacta 维护杂费
+                </a>
               }
             >
               {dealCosts.length ? (
@@ -402,13 +367,6 @@ export function DealsView({
                           <Status tone={cost.status === "reconciled" ? "positive" : "warning"}>
                             {cost.status === "estimated" ? "预估待对账" : cost.status === "actual" ? "已登记实际" : "已冲抵"}
                           </Status>
-                          {cost.status === "estimated" && isActive && boot.capabilities.manageContracts ? (
-                            <div>
-                              <TextAction onClick={() => onOpen({ kind: "otherCostReconcile", otherCost: cost, deal: selectedDeal, contract: attachedContract })}>
-                                登记实际并冲抵
-                              </TextAction>
-                            </div>
-                          ) : null}
                         </td>
                       </tr>
                       )
@@ -425,8 +383,6 @@ export function DealsView({
             <BusinessDealDocuments boot={boot} deal={selectedDeal} onOpen={onOpen} onReload={onReload} />
           </Stack>
         ) : null}
-
-        {confirmDialog}
       </Stack>
     )
   }
@@ -577,7 +533,6 @@ export function DealsView({
               />
             ) : filteredDeals.map((deal) => {
               const contracts = boot.legalContracts.filter((c) => c.dealId === deal.id)
-              const costs = boot.otherCosts.filter((c) => c.dealId === deal.id)
               const purchaseCount = contracts.filter((c) => c.direction === "purchase").length
               const saleCount = contracts.filter((c) => c.direction === "sale").length
               const analysis = (contractAnalysisByDeal.get(deal.id) ?? [])[0] ?? null
@@ -636,19 +591,15 @@ export function DealsView({
                   </td>
                   <td>
                     <div className="richer-row-actions">
-                      <TextAction onClick={() => openProject(deal, "overview")}>进入</TextAction>
-                      {isActive && boot.capabilities.manageContracts ? (
-                        <TextAction onClick={() => onOpen({ kind: "legalContract", deal })}>+合同</TextAction>
-                      ) : null}
-                      {isActive && boot.capabilities.createDeals ? (
-                        <TextAction onClick={() => onOpen({ kind: "dealEdit", deal })}>编辑</TextAction>
-                      ) : null}
-                      {isActive && boot.capabilities.createDeals ? (
-                        <TextAction onClick={() => void archiveProject(deal)}>归档</TextAction>
-                      ) : null}
-                      {isActive && boot.capabilities.createDeals && contracts.length === 0 && costs.length === 0 ? (
-                        <TextAction danger icon={<Trash2 size={14} />} onClick={() => deleteProject(deal)}>删除</TextAction>
-                      ) : null}
+                      <TextAction onClick={() => openProject(deal, "overview")}>详情</TextAction>
+                      <a
+                        className="text-action"
+                        href={pactaGroupUrl(deal.id)}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        去 Pacta 维护
+                      </a>
                     </div>
                   </td>
                 </tr>
@@ -658,7 +609,6 @@ export function DealsView({
         </Table>
         )}
       </Panel>
-      {confirmDialog}
     </Stack>
   )
 }

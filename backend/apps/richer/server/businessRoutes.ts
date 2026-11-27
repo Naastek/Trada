@@ -600,16 +600,20 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
   }
   router.get('/bootstrap', async (request: RicherAuthenticatedRequest, response) => {
     const actor = requireRicherActor(request)
+    if (!request.readonlyPreview) {
+      await repository.ensureExternalDataSynced?.()
+    }
     const manageMasterData = canManageMasterData(actor)
     const settle = canSettle(actor)
-    const [recognizeContracts, recognitionSettings, businessPortfolios] = await Promise.all([
+    const [recognizeContracts, recognitionSettings, businessPortfolios, reminderSettlements] = await Promise.all([
       request.readonlyPreview ? false : recognitionIsConfigured(contractRecognizer),
       request.readonlyPreview ? undefined : apiSettingsStore?.getStatus(),
       repository.listBusinessPortfolios(actor),
+      repository.listReminderSettlements(),
     ])
     const manageContracts = hasRicherPermission(actor, 'contracts.manage')
     const createBusinessPortfolios = hasRicherPermission(actor, 'deals.manage')
-    response.json({ actor, capabilities: { manageMasterData, createCustomers: hasRicherPermission(actor, 'master_data.customer_groups.create'), createParties: hasRicherPermission(actor, 'master_data.parties.create'), createProducts: hasRicherPermission(actor, 'master_data.products.create'), createDeals: hasRicherPermission(actor, 'deals.manage'), createBusinessPortfolios, manageBusinessPortfolios: createBusinessPortfolios && actor.role !== 'sales', assignDealOwners: actor.role !== 'sales', recordExecutions: hasRicherPermission(actor, 'executions.record'), recordFreight: hasRicherPermission(actor, 'freight.record'), manageContracts, manageApiSettings: actor.role === 'admin', contractVisionInput: Boolean(contractVisionPreparer), recognizeContracts: Boolean(manageContracts && recognizeContracts), recognizeContractFiles: Boolean(manageContracts && recognizeContracts && contractVisionPreparer), uploadDocuments: hasRicherPermission(actor, 'documents.upload'), settle, rebuildReporting: hasRicherPermission(actor, 'reporting.rebuild'), viewAudit: actor.role === 'admin', globalReporting: actor.role !== 'sales' }, businessPortfolios, contractRecognition: recognitionSettings ? { provider: recognitionSettings.provider, model: recognitionSettings.model } : null, currencies: ['CNY', 'USD', 'HKD', 'EUR'], taxBasisRequired: true })
+    response.json({ actor, capabilities: { manageMasterData, createCustomers: hasRicherPermission(actor, 'master_data.customer_groups.create'), createParties: hasRicherPermission(actor, 'master_data.parties.create'), createProducts: hasRicherPermission(actor, 'master_data.products.create'), createDeals: hasRicherPermission(actor, 'deals.manage'), createBusinessPortfolios, manageBusinessPortfolios: createBusinessPortfolios && actor.role !== 'sales', assignDealOwners: actor.role !== 'sales', recordExecutions: hasRicherPermission(actor, 'executions.record'), recordFreight: hasRicherPermission(actor, 'freight.record'), manageContracts, manageApiSettings: actor.role === 'admin', contractVisionInput: Boolean(contractVisionPreparer), recognizeContracts: Boolean(manageContracts && recognizeContracts), recognizeContractFiles: Boolean(manageContracts && recognizeContracts && contractVisionPreparer), uploadDocuments: hasRicherPermission(actor, 'documents.upload'), settle, rebuildReporting: hasRicherPermission(actor, 'reporting.rebuild'), viewAudit: actor.role === 'admin', globalReporting: actor.role !== 'sales' }, businessPortfolios, reminderSettlements, contractRecognition: recognitionSettings ? { provider: recognitionSettings.provider, model: recognitionSettings.model } : null, currencies: ['CNY', 'USD', 'HKD', 'EUR'], taxBasisRequired: true })
   })
   router.get('/settings/api', async (request: RicherAuthenticatedRequest, response) => {
     const actor = requireRicherActor(request)
@@ -1202,6 +1206,30 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
     response.json({ report: await repository.contributionReport(requireRicherActor(request), filters) })
   })
   router.post('/reporting/rebuild', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requirePermission(actor, 'reporting.rebuild', '没有 Richer 经营报表重建权限'); response.json({ summary: await repository.rebuildReporting(actor) }) })
+  router.get('/finance-reminders/settlements', async (request: RicherAuthenticatedRequest, response) => {
+    requireRicherActor(request)
+    response.json({ settlements: await repository.listReminderSettlements() })
+  })
+  router.post('/finance-reminders/settle', async (request: RicherAuthenticatedRequest, response) => {
+    const actor = requireRicherActor(request)
+    if (request.readonlyPreview) throw new HttpError(403, '只读预览模式不能核销收付款提醒')
+    requireSettlement(actor)
+    const body = objectValue(request.body)
+    const reminderKey = stringValue(body.reminderKey, 'reminderKey', { max: 200 })!
+    const direction = enumValue(body.direction, 'direction', ['payable', 'receivable'] as const)
+    const note = stringValue(body.note, 'note', { required: false, max: 500 }) ?? ''
+    const settlement = await repository.settleReminder({ reminderKey, direction, note }, actor)
+    response.status(201).json({ settlement })
+  })
+  router.post('/finance-reminders/unsettle', async (request: RicherAuthenticatedRequest, response) => {
+    const actor = requireRicherActor(request)
+    if (request.readonlyPreview) throw new HttpError(403, '只读预览模式不能撤回收付款核销')
+    requireSettlement(actor)
+    const body = objectValue(request.body)
+    const reminderKey = stringValue(body.reminderKey, 'reminderKey', { max: 200 })!
+    await repository.unsettleReminder(reminderKey, actor)
+    response.status(204).end()
+  })
   router.get('/audit', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); if (actor.role !== 'admin') throw new HttpError(403, '只有 Richer 管理员可以查看审计'); response.json({ auditEvents: await repository.listAudit(actor) }) })
   return router
 }

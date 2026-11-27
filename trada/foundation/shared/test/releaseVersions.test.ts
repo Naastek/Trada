@@ -164,7 +164,7 @@ it('classifies commit bump levels, bumps versions, and matches repo shared polic
 
   const repoPolicy = JSON.parse(readFileSync(join(REPO_ROOT, 'trada/foundation/shared/releaseVersionPolicy.json'), 'utf8'))
   expect(classifyReleasePaths(['frontend/integrations/folioCatalog/Modal.tsx'], { apps: RUNTIME_ENABLED_APPS, policy: repoPolicy }))
-    .toEqual(['formdesk', 'stoka', 'seal', 'richer', 'folio', 'label'])
+    .toEqual(['formdesk', 'stoka', 'seal', 'richer', 'folio', 'label', 'pacta'])
   expect(classifyReleasePaths(['packages/trada-core-db/src/schema.ts'], { apps: RUNTIME_ENABLED_APPS, policy: repoPolicy }))
     .toEqual(['formdesk', 'stoka', 'seal', 'richer', 'folio', 'pacta'])
   expect(classifyReleasePaths(['packages/document-text/src/ocr.ts'], { apps: RUNTIME_ENABLED_APPS, policy: repoPolicy }))

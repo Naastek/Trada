@@ -433,7 +433,15 @@ export type ContractCommercialInput = { ownEntityId: string; partyId: string; pr
 export type ExecutionBasisInput = { basisNumber: string; sourceType: ExecutionBasis['sourceType']; purpose?: ExecutionBasis['purpose']; targetBasisId?: string; quantity?: string; quantityUnit?: string; validFrom?: string; validTo?: string; currency?: Currency; pricingMode?: 'unit_price' | 'total_amount'; unitPrice?: string; totalAmount?: string; taxBasis?: 'tax_inclusive' | 'tax_exclusive'; taxRate?: string; priceBasis?: 'delivered' | 'ex_works'; paymentDays?: number; priceStartDate?: string; priceEndDate?: string; changeReason?: string; saveAsDraft?: boolean }
 export type EvidenceFilePayload = { fileName: string; mimeType: string; base64: string }
 
-export type Bootstrap = { customerTitles?: CustomerTitleReference[]; actor: Actor; capabilities: Capabilities; contractRecognition: { provider: 'qwen'; model: string } | null; currencies: Currency[]; taxBasisRequired: true; profiles: OwnerProfile[]; customerGroups: CustomerGroup[]; businessPortfolios: BusinessPortfolio[]; businessPortfoliosSupported: boolean; parties: Party[]; categories: Category[]; ownEntities: OwnEntity[]; products: Product[]; deals: TradeDeal[]; legalContracts: LegalContract[]; contractLinks: ContractLink[]; otherCosts: OtherCostItem[]; executions: Execution[]; freightOrders: FreightOrder[]; settlementPeriods: SettlementPeriod[]; documents: BusinessDocument[]; reporting: ReportingSummary; audit: AuditEvent[] }
+export type PaymentReminderSettlement = {
+  reminderKey: string
+  direction: 'payable' | 'receivable'
+  settledAt: string
+  settledByAuthUserId: string
+  note: string
+}
+
+export type Bootstrap = { customerTitles?: CustomerTitleReference[]; actor: Actor; capabilities: Capabilities; contractRecognition: { provider: 'qwen'; model: string } | null; currencies: Currency[]; taxBasisRequired: true; profiles: OwnerProfile[]; customerGroups: CustomerGroup[]; businessPortfolios: BusinessPortfolio[]; businessPortfoliosSupported: boolean; reminderSettlements?: PaymentReminderSettlement[]; parties: Party[]; categories: Category[]; ownEntities: OwnEntity[]; products: Product[]; deals: TradeDeal[]; legalContracts: LegalContract[]; contractLinks: ContractLink[]; otherCosts: OtherCostItem[]; executions: Execution[]; freightOrders: FreightOrder[]; settlementPeriods: SettlementPeriod[]; documents: BusinessDocument[]; reporting: ReportingSummary; audit: AuditEvent[] }
 
 export type FolioCatalogRecord = { code?: string | null; id: string; kind: string; availability: 'available' | 'archived'; fields: Record<string, unknown>; version: number }
 export type FolioCatalog = { records: FolioCatalogRecord[]; mappings: unknown[] }
@@ -522,7 +530,8 @@ export const richerApi = {
         capabilities.viewAudit ? this.audit(signal) : Promise.resolve([]),
       ])
       signal.throwIfAborted()
-      return { actor, capabilities: { ...capabilities, createBusinessPortfolios: capabilities.createBusinessPortfolios ?? false, manageBusinessPortfolios: capabilities.manageBusinessPortfolios ?? false }, contractRecognition, currencies: requiredArray<Currency>(raw.currencies), taxBasisRequired: requiredValue<true>(raw.taxBasisRequired), profiles, customerGroups, businessPortfolios, businessPortfoliosSupported: Array.isArray(raw.businessPortfolios), parties, categories, ownEntities, products, deals, legalContracts, contractLinks, otherCosts, executions, freightOrders, settlementPeriods, documents, reporting, audit }
+      const reminderSettlements = Array.isArray(raw.reminderSettlements) ? (raw.reminderSettlements as PaymentReminderSettlement[]) : []
+      return { actor, capabilities: { ...capabilities, createBusinessPortfolios: capabilities.createBusinessPortfolios ?? false, manageBusinessPortfolios: capabilities.manageBusinessPortfolios ?? false }, contractRecognition, currencies: requiredArray<Currency>(raw.currencies), taxBasisRequired: requiredValue<true>(raw.taxBasisRequired), profiles, customerGroups, businessPortfolios, businessPortfoliosSupported: Array.isArray(raw.businessPortfolios), reminderSettlements, parties, categories, ownEntities, products, deals, legalContracts, contractLinks, otherCosts, executions, freightOrders, settlementPeriods, documents, reporting, audit }
     } catch (error) {
       controller.abort()
       throw error
@@ -665,6 +674,10 @@ export const richerApi = {
     return unwrap<ReportingSummary>(await request<unknown>(`/reporting/summary${query}`, { signal }), 'summary')
   },
   rebuildReporting: async () => unwrap<ReportingSummary>(await request<unknown>('/reporting/rebuild', { method: 'POST' }), 'summary'),
+  settleFinanceReminder: async (payload: { reminderKey: string; direction: 'payable' | 'receivable'; note?: string }) =>
+    unwrap<PaymentReminderSettlement>(await request<unknown>('/finance-reminders/settle', { method: 'POST', body: JSON.stringify(payload) }), 'settlement'),
+  unsettleFinanceReminder: async (reminderKey: string) =>
+    request<void>('/finance-reminders/unsettle', { method: 'POST', body: JSON.stringify({ reminderKey }) }),
   apiSettings: async () => unwrap<ApiSettingsStatus>(await request<unknown>('/settings/api'), 'apiSettings'),
   updateQwenSettings: async (payload: ApiSettingsUpdate) => unwrap<ApiSettingsStatus>(await request<unknown>('/settings/api/qwen', { method: 'PATCH', body: JSON.stringify(payload) }), 'apiSettings'),
   testQwenSettings: async (payload: ApiSettingsUpdate) => unwrap<ApiSettingsConnection>(await request<unknown>('/settings/api/qwen/test', { method: 'POST', body: JSON.stringify(payload) }), 'connection'),

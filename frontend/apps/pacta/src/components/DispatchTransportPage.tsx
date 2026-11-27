@@ -105,12 +105,16 @@ export function DispatchTransportPage({
   preferences,
   initialBatchId,
   onClearInitialBatchId,
+  onOpenVehicleFreight,
+  onOpenVariances,
   onDataChanged,
 }: {
   catalog: PactaCatalog
   preferences: PactaUserProfile | null
   initialBatchId: string | null
   onClearInitialBatchId: () => void
+  onOpenVehicleFreight?: (vehicleGroupId: string) => void
+  onOpenVariances?: () => void
   onDataChanged: () => void
 }) {
   const [stage, setStage] = useState<StageFilter>('pending_pickup')
@@ -918,6 +922,22 @@ export function DispatchTransportPage({
                               >
                                 制单预览
                               </TextAction>
+                              {onOpenVehicleFreight && batch.vehicles[0]?.id ? (
+                                <TextAction
+                                  className="pacta-row-secondary-action"
+                                  onClick={() => onOpenVehicleFreight(batch.vehicles[0]!.id)}
+                                >
+                                  记运费
+                                </TextAction>
+                              ) : null}
+                              {onOpenVariances && batch.lines.some((l) => (l.varianceBoxQty ?? 0) > 0) ? (
+                                <TextAction
+                                  className="pacta-row-secondary-action"
+                                  onClick={() => onOpenVariances()}
+                                >
+                                  处理货损
+                                </TextAction>
+                              ) : null}
                             </>
                           )}
                         </div>

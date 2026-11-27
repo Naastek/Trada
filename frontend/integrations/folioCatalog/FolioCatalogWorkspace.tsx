@@ -81,6 +81,8 @@ export interface FolioCatalogWorkspaceProps {
   title?: string
   headerActions?: ReactNode
   toastEventName?: string
+  /** Force strictly read-only mode (e.g. Richer read-only cockpit). */
+  readOnly?: boolean
   onDirtyChange?: (dirty: boolean) => void
   onRecordMutated?: (record: FolioRecord) => void
   /** Host-supplied full contract editor modal (e.g. shared ContractEditorModal). */
@@ -268,6 +270,7 @@ export function FolioCatalogWorkspace({
   title,
   headerActions,
   toastEventName = 'folio:toast',
+  readOnly = false,
   onDirtyChange,
   onRecordMutated,
   renderContractModal,
@@ -275,7 +278,7 @@ export function FolioCatalogWorkspace({
   const toast = useMemo(() => createToastDispatcher(toastEventName), [toastEventName])
   const focusInvalidOnSave = useRef(false)
   const editorFormId = useId()
-  const readonlyPreview = isReadOnlyPreviewActive()
+  const readonlyPreview = isReadOnlyPreviewActive() || Boolean(readOnly)
   const { confirm, confirmDialog } = useConfirmDialog()
 
   const [boot, setBootState] = useState<Bootstrap | null>(() => readCachedFolioBootstrap(readonlyPreview))

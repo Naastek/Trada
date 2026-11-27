@@ -367,6 +367,14 @@ export type ContractAmountItem = {
   createdAt: string
 }
 
+export type PaymentReminderSettlement = {
+  reminderKey: string
+  direction: 'payable' | 'receivable'
+  settledAt: string
+  settledByAuthUserId: string
+  note: string
+}
+
 export type ContractAmendmentType = 'initial' | 'administrative' | 'content_update' | 'renewal' | 'termination'
 export type LegalContractRevision = {
   id: string

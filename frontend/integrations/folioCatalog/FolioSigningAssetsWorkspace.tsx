@@ -35,7 +35,7 @@ import {
 export interface FolioSigningAssetsWorkspaceProps {
   title?: string
   defaultTab?: SigningAssetKind
-  sourceApp?: 'folio' | 'formdesk' | 'seal'
+  sourceApp?: 'folio' | 'formdesk' | 'seal' | 'pacta'
   headerActions?: ReactNode
   toastEventName?: string
   onAssetMutated?: () => void

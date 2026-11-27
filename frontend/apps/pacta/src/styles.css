@@ -421,3 +421,167 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.pacta-group-contract-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.pacta-contract-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  border: 0;
+  background: var(--color-surface-subtle);
+  color: var(--color-text);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.pacta-contract-chip:hover {
+  background: var(--color-surface-alt);
+}
+
+.pacta-dir-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  flex-shrink: 0;
+  background: var(--color-surface-alt);
+  color: var(--color-text-muted);
+}
+
+.pacta-dir-badge--purchase {
+  background: color-mix(in srgb, var(--color-warning) 16%, transparent);
+  color: var(--color-warning);
+}
+
+.pacta-dir-badge--sale {
+  background: color-mix(in srgb, var(--color-brand) 16%, transparent);
+  color: var(--color-brand);
+}
+
+.pacta-deal-tree-shell {
+  display: grid;
+  gap: 12px;
+}
+
+.pacta-deal-tree-mobile-tabs {
+  display: none;
+  gap: 8px;
+}
+
+.pacta-deal-tree-grid {
+  display: grid;
+  grid-template-columns: minmax(260px, 320px) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.pacta-deal-tree-pool,
+.pacta-deal-tree-canvas {
+  background: var(--color-surface-subtle);
+  border-radius: 8px;
+  padding: 12px;
+  display: grid;
+  gap: 10px;
+}
+
+.pacta-deal-tree-pool.is-drop-target,
+.pacta-deal-branch.is-drop-target {
+  outline: 2px dashed var(--color-brand);
+  outline-offset: -2px;
+}
+
+.pacta-deal-tree-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.pacta-deal-tree-card,
+.pacta-deal-leaf {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--color-surface);
+}
+
+.pacta-deal-tree-card__main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.pacta-deal-tree-branches {
+  display: grid;
+  gap: 10px;
+}
+
+.pacta-deal-branch {
+  background: var(--color-surface);
+  border-radius: 8px;
+  padding: 10px 12px;
+  display: grid;
+  gap: 8px;
+}
+
+.pacta-deal-branch__head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.pacta-deal-branch__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: pointer;
+  padding: 2px 0;
+}
+
+.pacta-deal-branch__children {
+  display: grid;
+  gap: 6px;
+  padding-left: 24px;
+}
+
+.pacta-freight-preview {
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: var(--color-surface-subtle);
+  font-size: 13px;
+}
+
+@media (max-width: 900px) {
+  .pacta-deal-tree-mobile-tabs {
+    display: flex;
+  }
+  .pacta-deal-tree-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .pacta-deal-tree-grid[data-mobile-pane='tree'] .pacta-deal-tree-pool {
+    display: none;
+  }
+  .pacta-deal-tree-grid[data-mobile-pane='pool'] .pacta-deal-tree-canvas {
+    display: none;
+  }
+}
