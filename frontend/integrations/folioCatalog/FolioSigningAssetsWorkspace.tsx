@@ -1,3 +1,4 @@
+import { createSessionSwrCache } from './sessionDataCache'
 import './signingAssets.css'
 import { useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import { LayoutGrid, Pencil, Plus, RefreshCw, Signature, Stamp, Table2, Trash2 } from 'lucide-react'
@@ -112,14 +113,21 @@ interface SignatureOverviewRow {
   asset: FolioSigningAsset | null
 }
 
-let cachedSigningAssets: {
+const signingAssetsCache = createSessionSwrCache<{
   payload: FolioSigningAssetsPayload
   ownEntities: Array<{ id: string; label: string }>
-} | null = null
+}>({
+  key: 'folioCatalog.signingAssets.v1',
+  ttlMs: 15 * 60 * 1000,
+})
 let signingCacheListenerBound = false
 
 export function clearFolioSigningAssetsCache() {
-  cachedSigningAssets = null
+  signingAssetsCache.clear()
+}
+
+function readCachedSigningAssets() {
+  return signingAssetsCache.read()
 }
 
 function bindSigningCacheInvalidation() {
@@ -148,11 +156,11 @@ export function FolioSigningAssetsWorkspace({
   )
 
   const { confirm, confirmDialog } = useConfirmDialog()
-  const [payload, setPayload] = useState<FolioSigningAssetsPayload | null>(() => cachedSigningAssets?.payload ?? null)
+  const [payload, setPayload] = useState<FolioSigningAssetsPayload | null>(() => readCachedSigningAssets()?.payload ?? null)
   const [ownEntities, setOwnEntities] = useState<Array<{ id: string; label: string }>>(
-    () => cachedSigningAssets?.ownEntities ?? [],
+    () => readCachedSigningAssets()?.ownEntities ?? [],
   )
-  const [loading, setLoading] = useState(() => !cachedSigningAssets)
+  const [loading, setLoading] = useState(() => !readCachedSigningAssets())
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
 
@@ -182,7 +190,8 @@ export function FolioSigningAssetsWorkspace({
   const [modalError, setModalError] = useState('')
 
   const load = useCallback(async (options?: { background?: boolean }) => {
-    const background = Boolean(options?.background && cachedSigningAssets)
+    const existingCache = readCachedSigningAssets()
+    const background = Boolean(options?.background && existingCache)
     if (!background) {
       setLoading(true)
       setError('')
@@ -197,8 +206,11 @@ export function FolioSigningAssetsWorkspace({
             .filter(isOwnEntity)
             .map((record) => ({ id: record.id, label: entityDisplayName(record) }))
             .sort((a, b) => a.label.localeCompare(b.label, 'zh-Hans-CN'))
-        : cachedSigningAssets?.ownEntities ?? []
-      cachedSigningAssets = { payload: signingData, ownEntities: nextOwnEntities }
+        : existingCache?.ownEntities ?? []
+      signingAssetsCache.write(
+        { payload: signingData, ownEntities: nextOwnEntities },
+        signingData.actor.authUserId,
+      )
       setError('')
       setPayload(signingData)
       if (folioBoot || nextOwnEntities.length > 0) {
@@ -219,7 +231,7 @@ export function FolioSigningAssetsWorkspace({
 
   useEffect(() => {
     bindSigningCacheInvalidation()
-    void load({ background: Boolean(cachedSigningAssets) })
+    void load({ background: Boolean(readCachedSigningAssets()) })
   }, [load])
 
   const assets = useMemo(() => payload?.assets ?? [], [payload?.assets])

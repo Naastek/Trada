@@ -9,7 +9,7 @@ import { FeishuSettingsProvider, FeishuSettingsSidebarAction, FeishuSettingsMobi
 import { MobileConnectionStatus, SidebarUserMenu, SidebarUserMenuAction } from '@trada/ui/shell'
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { useIdleChunkPreload, type ChunkPreloadItem } from '@trada/ui/chunkPreload'
+import { isBackgroundPreloadAllowed, useIdleChunkPreload, type ChunkPreloadItem } from '@trada/ui/chunkPreload'
 import { Button as PopoverButton, Dialog, DialogTrigger, Popover, Tab, TabList, TabPanel, Tabs } from 'react-aria-components'
 import { Boxes, Building2, ExternalLink, FileCheck2, Files, History, ListTodo, LogOut, Package, Paperclip, Plus, RefreshCw, Save, Server, Stamp, UsersRound, Warehouse } from 'lucide-react'
 import { getAppReleaseVersion } from '@trada/shared/releaseVersions'
@@ -41,7 +41,10 @@ import {
   validateEntityUsageAndRoles,
 } from '../../../integrations/folioCatalog/entityRoleRules'
 import { canonicalFolioStatus, catalogColumnField, folioRecordStatus, folioTableColumns, matchesSearchQuery, matchesStatusScope, nextFolioSort, sortFolioRows, sameFillValue, usesDerivedNetWeight, type FolioSort, type FolioStatusScope } from './folioTable'
+import { clearAllSwrCaches, createSessionSwrCache } from '../../../integrations/folioCatalog/sessionDataCache'
+import { folioHistoryDefaultCache, folioTasksDefaultCache } from './pageCaches'
 import { clearShellSessionSnapshot, readShellSessionSnapshot, writeShellSessionSnapshot } from './shellSessionSnapshot'
+import * as taskApi from './taskApi'
 
 const loadCatalogEditorFields = () => import('./EntityEditorFields').then((m) => ({ default: m.CatalogEditorFields }))
 const loadFolioCatalogTable = () => import('./FolioCatalogTable').then((m) => ({ default: m.FolioCatalogTable }))
@@ -263,19 +266,50 @@ function FeishuSyncReadout({ sync, projection, detailsSuspended = false }: { syn
   </SyncStatusBar>
 }
 
+const folioAppBootstrapCache = createSessionSwrCache<Bootstrap>({
+  key: 'folio.app.bootstrap.v1',
+  ttlMs: 15 * 60 * 1000,
+})
+
 export default function App() {
   const focusInvalidOnSave = useRef(false)
   const editorFormId = useId()
   const readonlyPreview = isReadOnlyPreviewActive()
   const [shellSnapshot] = useState(() => readShellSessionSnapshot())
-  const [boot, setBoot] = useState<Bootstrap | null>(null); const [error, setError] = useState(''); const [authStatus, setAuthStatus] = useState<number | null>(null)
+  const [initialCachedBoot] = useState<Bootstrap | null>(() => {
+    if (readonlyPreview) {
+      folioAppBootstrapCache.clear()
+      return null
+    }
+    return shellSnapshot?.authUserId ? folioAppBootstrapCache.read(shellSnapshot.authUserId) : null
+  })
+  const [boot, setBootState] = useState<Bootstrap | null>(initialCachedBoot); const [error, setError] = useState(''); const [authStatus, setAuthStatus] = useState<number | null>(null)
+  const setBoot = useCallback((updater: Bootstrap | null | ((current: Bootstrap | null) => Bootstrap | null)) => {
+    setBootState((current) => {
+      const next = typeof updater === 'function' ? updater(current) : updater
+      if (next && !readonlyPreview) {
+        folioAppBootstrapCache.write(next, next.actor.authUserId)
+      }
+      return next
+    })
+  }, [readonlyPreview])
   const [conflictRecord, setConflictRecord] = useState<FolioRecord | null>(null)
   const primaryMode = boot?.masterDataMode === 'primary'
   const readModelMode = boot?.masterDataMode === 'read-model' || boot?.masterDataMode === 'read-model-preview'
   const [legacyContactId, setLegacyContactId] = useState('')
   const [detailTab, setDetailTab] = useState('details')
   const [contactBusy, setContactBusy] = useState(false)
-  const [view, setView] = useState<View>('groups'); const [selected, setSelected] = useState<FolioRecord | null>(null); const [contractEditorModal, setContractEditorModal] = useState<{ open: boolean; contractId: string | null }>({ open: false, contractId: null }); const [draft, setDraft] = useState<Draft>({}); const [saving, setSaving] = useState(false); const [uploading, setUploading] = useState(false); const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({}); const [dirty, setDirty] = useState(false); const [contactsDirty, setContactsDirty] = useState(false); const [query, setQuery] = useState(''); const [statusScope, setStatusScope] = useState<FolioStatusScope>('active'); const [sort, setSort] = useState<FolioSort | null>(null)
+  const [view, setView] = useState<View>(() => (initialCachedBoot ? urlView(initialCachedBoot.catalogs) : 'groups'))
+  const [visitedViews, setVisitedViews] = useState<Set<View>>(() => new Set([initialCachedBoot ? urlView(initialCachedBoot.catalogs) : 'groups']))
+  useEffect(() => {
+    setVisitedViews((prev) => {
+      if (prev.has(view)) return prev
+      const next = new Set(prev)
+      next.add(view)
+      return next
+    })
+  }, [view])
+  const [selected, setSelected] = useState<FolioRecord | null>(null); const [contractEditorModal, setContractEditorModal] = useState<{ open: boolean; contractId: string | null }>({ open: false, contractId: null }); const [draft, setDraft] = useState<Draft>({}); const [saving, setSaving] = useState(false); const [uploading, setUploading] = useState(false); const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({}); const [dirty, setDirty] = useState(false); const [contactsDirty, setContactsDirty] = useState(false); const [query, setQuery] = useState(''); const [statusScope, setStatusScope] = useState<FolioStatusScope>('active'); const [sort, setSort] = useState<FolioSort | null>(null)
   const [editingRow, setEditingRow] = useState(false)
   const [parkedDrafts, setParkedDrafts] = useState<Record<string, RowDraft>>({})
   const fillPreviousBatch = useRef<string[]>([])
@@ -500,10 +534,71 @@ export default function App() {
     window.addEventListener('popstate', restore)
     return () => window.removeEventListener('popstate', restore)
   }, [boot, dirty, contactsDirty, contactBusy, saving, uploading, editingRow, selected?.id, view, query, statusScope, sort, activeWarehouseGroup, invalidateSourceLookup])
-  async function load() { invalidateSourceLookup(); setError(''); try { const data = await folioApi.bootstrap(); setPreviewTargetCanEdit(data.actor.canEdit); setBoot(readonlyPreview ? { ...data, actor: { ...data.actor, canEdit: false } } : data); writeShellSessionSnapshot({ authUserId: data.actor.authUserId, displayName: data.actor.displayName, isPlatformAdmin: data.actor.isPlatformAdmin === true }, readonlyPreview); setProjection(data.sync.projection ?? null); setView(urlView(data.catalogs)); setConflicts(data.sync.conflicts ?? []); if (!readonlyPreview && data.actor.isPlatformAdmin && data.sync.projection) void loadProjection() } catch (cause) { if (cause instanceof ApiError && (cause.status === 401 || cause.status === 403)) { clearShellSessionSnapshot(); setAuthStatus(cause.status) } else setError('资料加载失败，请重试。') } }
+  async function load(options?: { background?: boolean }) {
+    const background = Boolean(options?.background && initialCachedBoot)
+    invalidateSourceLookup()
+    if (!background) setError('')
+    try {
+      const data = await folioApi.bootstrap()
+      setPreviewTargetCanEdit(data.actor.canEdit)
+      setBoot(readonlyPreview ? { ...data, actor: { ...data.actor, canEdit: false } } : data)
+      writeShellSessionSnapshot({ authUserId: data.actor.authUserId, displayName: data.actor.displayName, isPlatformAdmin: data.actor.isPlatformAdmin === true }, readonlyPreview)
+      setProjection(data.sync.projection ?? null)
+      if (!background) setView(urlView(data.catalogs))
+      setConflicts(data.sync.conflicts ?? [])
+      if (!readonlyPreview && data.actor.isPlatformAdmin && data.sync.projection) void loadProjection()
+    } catch (cause) {
+      if (cause instanceof ApiError && (cause.status === 401 || cause.status === 403)) {
+        clearShellSessionSnapshot()
+        clearAllSwrCaches()
+        setBootState(null)
+        setAuthStatus(cause.status)
+      } else if (!background) {
+        setError('资料加载失败，请重试。')
+      }
+    }
+  }
   // The bootstrap request is intentionally made once when this application mounts.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { void load() }, [])
+  useEffect(() => { void load({ background: Boolean(initialCachedBoot) }) }, [])
+  useEffect(() => {
+    const clear = () => {
+      clearShellSessionSnapshot()
+      clearAllSwrCaches()
+    }
+    window.addEventListener(FOLIO_SESSION_EXPIRED_EVENT, clear)
+    return () => window.removeEventListener(FOLIO_SESSION_EXPIRED_EVENT, clear)
+  }, [])
+  useEffect(() => {
+    if (!boot?.actor.authUserId || readonlyPreview || embedded || !isBackgroundPreloadAllowed()) return
+    let cancelled = false
+    const authUserId = boot.actor.authUserId
+    const timer = window.setTimeout(() => {
+      if (cancelled || !isBackgroundPreloadAllowed()) return
+      if (view !== 'history' && !folioHistoryDefaultCache.isFresh(60_000, authUserId)) {
+        void folioApi.allHistory({})
+          .then((res) => {
+            if (!cancelled && Array.isArray(res.changes)) {
+              folioHistoryDefaultCache.write({ changes: res.changes, nextCursor: res.nextCursor }, authUserId)
+            }
+          })
+          .catch(() => undefined)
+      }
+      if (view !== 'tasks' && !folioTasksDefaultCache.isFresh(60_000, authUserId)) {
+        void taskApi.list({})
+          .then((res) => {
+            if (!cancelled && Array.isArray(res.tasks)) {
+              folioTasksDefaultCache.write({ tasks: res.tasks, counts: res.counts, nextCursor: res.nextCursor }, authUserId)
+            }
+          })
+          .catch(() => undefined)
+      }
+    }, 800)
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+    }
+  }, [boot?.actor.authUserId, embedded, readonlyPreview, view])
   useUnsavedChangesGuard(dirty || contactsDirty || hasParkedDrafts)
   useEffect(() => {
     if (!returnToFormDeskId || dirty || saving) return
@@ -917,7 +1012,7 @@ export default function App() {
     })
     return fieldText(labels)
   }
-  async function logout() { setLoggingOut(true); setLogoutError(''); try { await folioApi.logout(); clearShellSessionSnapshot(); notifySessionRevoked(); window.location.assign(`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.folio}`) } catch { setLogoutError('退出失败，请重试。') } finally { setLoggingOut(false) } }
+  async function logout() { setLoggingOut(true); setLogoutError(''); try { await folioApi.logout(); clearShellSessionSnapshot(); clearAllSwrCaches(); notifySessionRevoked(); window.location.assign(`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.folio}`) } catch { setLogoutError('退出失败，请重试。') } finally { setLoggingOut(false) } }
   if (!boot && !error && !authStatus && (!shellSnapshot || embedded || embedCreateMode)) return <FullscreenState loading><LoadingState message="资料中心正在加载" /></FullscreenState>
   if (!boot && !error && !authStatus && shellSnapshot) {
     return (
@@ -1224,9 +1319,26 @@ export default function App() {
   }
   const activityErrors = ACTIVITY_VIEWS.has(view) ? <>{logoutError ? <ErrorState message={logoutError} action={<Button onClick={() => void logout()}>重试退出</Button>} /> : null}{error && !editorOpen ? <ErrorState message={error} action={<Button onClick={() => setError('')}>关闭</Button>} /> : null}</> : null
   const activityHeader = <>{syncReadout}{secondaryActions}{activityErrors}</>
-  const content = view === 'signing-assets'
-    ? <FolioSigningAssetsWorkspace title="印章与签名" sourceApp="folio" toastEventName={TOAST_EVENT} />
-    : view === 'history' ? <FolioHistoryPage header={activityHeader} boot={boot} onOpenRecord={openActivityRecord} /> : view === 'tasks' && readonlyPreview ? <Page title="待处理事项">{activityHeader}<p role="status">个人事项不可在模拟中查看</p></Page> : view === 'tasks' ? <FolioTasksPage header={activityHeader} boot={taskBoot!} onOpenRecord={openActivityRecord} onCountsChange={setTaskCounts} onChanged={() => { void load(); void loadTaskCounts() }} /> : workspace
+  const content = (
+    <>
+      {visitedViews.has('signing-assets') ? (
+        <div hidden={view !== 'signing-assets'} style={view === 'signing-assets' ? undefined : { display: 'none' }}>
+          <FolioSigningAssetsWorkspace title="印章与签名" sourceApp="folio" toastEventName={TOAST_EVENT} />
+        </div>
+      ) : null}
+      {visitedViews.has('history') ? (
+        <div hidden={view !== 'history'} style={view === 'history' ? undefined : { display: 'none' }}>
+          <FolioHistoryPage header={activityHeader} boot={boot} onOpenRecord={openActivityRecord} />
+        </div>
+      ) : null}
+      {visitedViews.has('tasks') ? (
+        <div hidden={view !== 'tasks'} style={view === 'tasks' ? undefined : { display: 'none' }}>
+          {readonlyPreview ? <Page title="待处理事项">{activityHeader}<p role="status">个人事项不可在模拟中查看</p></Page> : <FolioTasksPage header={activityHeader} boot={taskBoot!} onOpenRecord={openActivityRecord} onCountsChange={setTaskCounts} onChanged={() => { void load({ background: true }); void loadTaskCounts() }} />}
+        </div>
+      ) : null}
+      {!ACTIVITY_VIEWS.has(view) && view !== 'signing-assets' ? workspace : null}
+    </>
+  )
   if (embedCreateMode) {
     return <main className="folio-embedded folio-embed-create">
       {!canCreateMasterData || !catalog ? (

@@ -1,6 +1,7 @@
 import { AccountThemeProvider } from '../../../integrations/themePreference'
 import { FeishuSettingsProvider, FeishuSettingsSidebarAction, FeishuSettingsMobileAction } from '../../../integrations/feishuIdentity'
 import { folioApi, FOLIO_SESSION_EXPIRED_EVENT } from '../../../integrations/folioCatalog/api'
+import { clearAllSwrCaches } from '../../../integrations/folioCatalog/sessionDataCache'
 import { SidebarFolioGroup, SidebarNavGroup, SidebarUserMenu, SidebarUserMenuAction } from '@trada/ui/shell'
 import { ContentRefreshTransition } from '@trada/ui/motion'
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
@@ -250,9 +251,9 @@ export default function App() {
   }), []);
   const initialViewApplied = useRef(false);
   const workflowReturnFocusRef = useRef<HTMLElement | null>(null);
-  const load = useCallback(async () => {
+  const load = useCallback(async (options?: { quiet?: boolean }) => {
     try {
-      const nextBoot = await refresh();
+      const nextBoot = await refresh({ quiet: options?.quiet })
       setFolioRefreshError("");
       if (!initialViewApplied.current) {
         initialViewApplied.current = true;
@@ -276,8 +277,9 @@ export default function App() {
       return undefined;
     }
   }, [initialNavigation, refresh]);
+  const initialMountQuiet = useRef(Boolean(boot));
   useEffect(() => {
-    void load();
+    void load({ quiet: initialMountQuiet.current });
   }, [load]);
   useEffect(() => {
     if (view !== "business") setBusinessMapDealSelected(false);
@@ -494,6 +496,7 @@ export default function App() {
     try {
       await richerApi.logout();
       clearShellSessionSnapshot();
+      clearAllSwrCaches();
       notifySessionRevoked();
       window.location.assign(`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.richer}`);
     } catch (cause) {

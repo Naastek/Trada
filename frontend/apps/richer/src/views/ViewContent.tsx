@@ -1,9 +1,9 @@
-import { lazy, Suspense, type ReactNode } from "react"
+import { lazy, Suspense, useEffect, useState, type ReactNode } from "react"
 import { TRADA_API_BASE_PATHS } from "@trada/shared/runtimeTopology"
 import { LoadingState } from "@trada/ui/states"
 import type { FolioCatalogKey, FolioEntityPresetFilter } from "../../../../integrations/folioCatalog"
 import { FOLIO_SESSION_EXPIRED_EVENT } from "../../../../integrations/folioCatalog/api"
-import { type Bootstrap, type TradeDeal } from "../api"
+import { RICHER_SESSION_EXPIRED_EVENT, type Bootstrap, type TradeDeal } from "../api"
 import { RICHER_TOAST_EVENT } from "../toast"
 import { type Selection } from "../workflowTypes"
 import { type View, type BusinessLedgerView, type GlobalLedgerTab, type ContractViewMode, type BusinessMapTab } from "../workspaceModel"
@@ -98,7 +98,47 @@ export function ViewContent({
   pageActions?: ReactNode
   pageNotices?: ReactNode
 }) {
+  const [visitedKeepAliveViews, setVisitedKeepAliveViews] = useState<Set<View>>(() => new Set([view]))
+  useEffect(() => {
+    setVisitedKeepAliveViews((prev) => {
+      if (prev.has(view)) return prev
+      const next = new Set(prev)
+      next.add(view)
+      return next
+    })
+  }, [view])
+
   const folioConfig = FOLIO_VIEW_CONFIG[view]
+  const keepAliveMainViews = (
+    <>
+      {visitedKeepAliveViews.has("business") ? (
+        <div hidden={view !== "business"} style={view === "business" ? undefined : { display: "none" }}>
+          <DealsView boot={boot} ledgerView={businessLedgerView} contractViewMode={contractViewMode} onLedgerViewChange={onBusinessLedgerViewChange} onContractViewModeChange={onContractViewModeChange} onNavigate={onNavigate} onNavigateToGlobalLedger={onNavigateToGlobalLedger} onBusinessMapDealSelectedChange={onBusinessMapDealSelectedChange} onOpenFolioContract={onOpenFolioContract} onOpen={onOpen} onReload={onReload} />
+        </div>
+      ) : null}
+      {visitedKeepAliveViews.has("globalLedger") ? (
+        <div hidden={view !== "globalLedger"} style={view === "globalLedger" ? undefined : { display: "none" }}>
+          <GlobalLedgerView boot={boot} tab={globalLedgerTab} contractViewMode={contractViewMode} onTabChange={onGlobalLedgerTabChange} onContractViewModeChange={onContractViewModeChange} onNavigate={onNavigate} onNavigateToBusinessDeal={onNavigateToBusinessDeal} onOpenFolioContract={onOpenFolioContract} onOpen={onOpen} onReload={onReload} actions={pageActions} notices={pageNotices} />
+        </div>
+      ) : null}
+      {visitedKeepAliveViews.has("analysis") ? (
+        <div hidden={view !== "analysis"} style={view === "analysis" ? undefined : { display: "none" }}>
+          <ManagementCockpitView boot={boot} onNavigateToBusinessDeal={onNavigateToBusinessDeal} onOpen={onOpen} />
+        </div>
+      ) : null}
+      {visitedKeepAliveViews.has("finance") ? (
+        <div hidden={view !== "finance"} style={view === "finance" ? undefined : { display: "none" }}>
+          <FinanceRemindersView boot={boot} onNavigateToBusinessDeal={onNavigateToBusinessDeal} onOpen={onOpen} onReload={onReload} />
+        </div>
+      ) : null}
+      {visitedKeepAliveViews.has("settings") ? (
+        <div hidden={view !== "settings"} style={view === "settings" ? undefined : { display: "none" }}>
+          <SettingsView boot={boot} onReload={onReload} onOpen={onOpen} />
+        </div>
+      ) : null}
+    </>
+  )
+
   let content: ReactNode
   if (folioConfig) {
     content = (
@@ -128,19 +168,13 @@ export function ViewContent({
         />
       </>
     )
-  } else if (view === "business") {
-    content = <DealsView boot={boot} ledgerView={businessLedgerView} contractViewMode={contractViewMode} onLedgerViewChange={onBusinessLedgerViewChange} onContractViewModeChange={onContractViewModeChange} onNavigate={onNavigate} onNavigateToGlobalLedger={onNavigateToGlobalLedger} onBusinessMapDealSelectedChange={onBusinessMapDealSelectedChange} onOpenFolioContract={onOpenFolioContract} onOpen={onOpen} onReload={onReload} />
-  } else if (view === "globalLedger") {
-    content = <GlobalLedgerView boot={boot} tab={globalLedgerTab} contractViewMode={contractViewMode} onTabChange={onGlobalLedgerTabChange} onContractViewModeChange={onContractViewModeChange} onNavigate={onNavigate} onNavigateToBusinessDeal={onNavigateToBusinessDeal} onOpenFolioContract={onOpenFolioContract} onOpen={onOpen} onReload={onReload} actions={pageActions} notices={pageNotices} />
-  } else if (view === "analysis") {
-    content = <ManagementCockpitView boot={boot} onNavigateToBusinessDeal={onNavigateToBusinessDeal} onOpen={onOpen} />
-  } else if (view === "finance") {
-    content = <FinanceRemindersView boot={boot} onNavigateToBusinessDeal={onNavigateToBusinessDeal} onOpen={onOpen} onReload={onReload} />
-  } else if (view === "settings") {
-    content = <SettingsView boot={boot} onReload={onReload} onOpen={onOpen} />
+  } else if (view === "business" || view === "globalLedger" || view === "analysis" || view === "finance" || view === "settings") {
+    content = null
+  } else if (view === "entry") {
+    content = <ContractEditorModal apiBasePath={TRADA_API_BASE_PATHS.richer} sessionExpiredEventName={RICHER_SESSION_EXPIRED_EVENT} open contractId={null} onClose={() => onNavigate("business")} onOpenDuplicateContract={() => onNavigate("business")} onSaved={() => { onReload(); onNavigate("business") }} />
   } else {
     content = <AccessView boot={boot} />
   }
 
-  return <Suspense fallback={<LoadingState variant="page" message="正在加载视图…" />}>{content}</Suspense>
+  return <Suspense fallback={<LoadingState variant="page" message="正在加载视图…" />}>{keepAliveMainViews}{content}</Suspense>
 }

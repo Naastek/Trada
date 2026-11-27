@@ -10,6 +10,7 @@ import {
   refreshPassAuthSession as sharedRefreshPassAuthSession,
   revokePassAuthSession as sharedRevokePassAuthSession,
 } from '../../../integrations/passAuthSession'
+import { clearPactaListCaches } from './dataCache'
 import type {
   CrossContractSplitPreview,
   PactaAuditLog,
@@ -68,6 +69,18 @@ function requestJson<T>(path: string, init: RequestInit = {}): Promise<T> {
   return transport.requestJson<T>(path, init)
 }
 
+const inFlightReads = new Map<string, Promise<unknown>>()
+
+function dedupedRead<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  const existing = inFlightReads.get(key) as Promise<T> | undefined
+  if (existing) return existing
+  const promise = fn().finally(() => {
+    inFlightReads.delete(key)
+  })
+  inFlightReads.set(key, promise)
+  return promise
+}
+
 export const api = {
   refreshPassAuthSession: (signal: AbortSignal) =>
     sharedRefreshPassAuthSession({
@@ -89,6 +102,11 @@ export const api = {
     if (params.status) search.set('status', params.status)
     if (params.query?.trim()) search.set('query', params.query.trim())
     const suffix = search.toString() ? `?${search.toString()}` : ''
+    if (!params.query?.trim()) {
+      return dedupedRead(`contracts:${suffix}`, () =>
+        requestJson<{ contracts: PactaContractSummary[] }>(`/contracts${suffix}`),
+      )
+    }
     return requestJson<{ contracts: PactaContractSummary[] }>(`/contracts${suffix}`)
   },
 
@@ -98,32 +116,46 @@ export const api = {
       body: JSON.stringify(input),
     }),
 
-  createOrder: (input: Record<string, unknown>) =>
-    requestJson<{ dispatchBatchId: string; batchCode: string; lineIds: string[]; allocationIds: string[]; batch: PactaDispatchBatch }>('/orders', {
+  createOrder: async (input: Record<string, unknown>) => {
+    const res = await requestJson<{ dispatchBatchId: string; batchCode: string; lineIds: string[]; allocationIds: string[]; batch: PactaDispatchBatch }>('/orders', {
       method: 'POST',
       body: JSON.stringify(input),
-    }),
+    })
+    clearPactaListCaches()
+    return res
+  },
 
-  updateOrder: (batchId: string, input: Record<string, unknown>) =>
-    requestJson<{ dispatchBatchId: string; batchCode: string; lineIds: string[]; allocationIds: string[]; batch: PactaDispatchBatch }>(
+  updateOrder: async (batchId: string, input: Record<string, unknown>) => {
+    const res = await requestJson<{ dispatchBatchId: string; batchCode: string; lineIds: string[]; allocationIds: string[]; batch: PactaDispatchBatch }>(
       `/orders/${encodeURIComponent(batchId)}`,
       {
         method: 'PUT',
         body: JSON.stringify(input),
       },
-    ),
+    )
+    clearPactaListCaches()
+    return res
+  },
 
-  cancelBatch: (batchId: string, reason?: string) =>
-    requestJson<{ batch: PactaDispatchBatch }>(`/batches/${encodeURIComponent(batchId)}/cancel`, {
+  cancelBatch: async (batchId: string, reason?: string) => {
+    const res = await requestJson<{ batch: PactaDispatchBatch }>(`/batches/${encodeURIComponent(batchId)}/cancel`, {
       method: 'POST',
       body: JSON.stringify({ reason }),
-    }),
+    })
+    clearPactaListCaches()
+    return res
+  },
 
   listDispatches: (params: { stage?: 'all' | 'pending_pickup' | 'in_transit' | 'received'; query?: string } = {}) => {
     const search = new URLSearchParams()
     if (params.stage) search.set('stage', params.stage)
     if (params.query?.trim()) search.set('query', params.query.trim())
     const suffix = search.toString() ? `?${search.toString()}` : ''
+    if (!params.query?.trim()) {
+      return dedupedRead(`dispatches:${suffix}`, () =>
+        requestJson<{ batches: PactaDispatchBatch[] }>(`/dispatches${suffix}`),
+      )
+    }
     return requestJson<{ batches: PactaDispatchBatch[] }>(`/dispatches${suffix}`)
   },
 
@@ -204,7 +236,7 @@ export const api = {
     ),
 
   listPendingAttributions: () =>
-    requestJson<{ items: PactaPendingAttributionItem[] }>('/pending-attributions'),
+    dedupedRead('pending', () => requestJson<{ items: PactaPendingAttributionItem[] }>('/pending-attributions')),
 
   confirmAttribution: (
     batchId: string,
@@ -314,7 +346,7 @@ export const api = {
     requestJson<{ attempted: number; matched: number }>('/admin/sync-rematch', { method: 'POST' }),
 
   // Contract Grouping (合同归组)
-  listDeals: () => requestJson<PactaDealsPayload>('/deals'),
+  listDeals: () => dedupedRead('deals', () => requestJson<PactaDealsPayload>('/deals')),
 
   createDeal: (input: {
     name: string

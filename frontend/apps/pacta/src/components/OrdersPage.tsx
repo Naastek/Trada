@@ -16,6 +16,7 @@ import {
   type TableActiveFilter,
 } from '@trada/ui/table'
 import { api, ApiError, toast } from '../api'
+import { getContractsCache } from '../dataCache'
 import type {
   PactaContractOrderItem,
   PactaContractSummary,
@@ -71,28 +72,36 @@ export function OrdersPage({
   onOpenDispatchBatch: (batchId: string) => void
   onDataChanged: () => void
 }) {
-  const [contracts, setContracts] = useState<PactaContractSummary[]>([])
-  const [loading, setLoading] = useState(true)
+  const ordersCache = getContractsCache('all', 'active')
+  const [contracts, setContracts] = useState<PactaContractSummary[]>(() => ordersCache.read()?.contracts ?? [])
+  const [loading, setLoading] = useState(() => !ordersCache.read())
   const [error, setError] = useState('')
   const [kindFilter, setKindFilter] = useState<ContractKindFilter>('all')
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState<string[]>([])
 
-  const loadContracts = async () => {
-    setLoading(true)
-    setError('')
+  const loadContracts = async (options?: { background?: boolean }) => {
+    const background = Boolean(options?.background && ordersCache.read())
+    if (!background) {
+      setLoading(true)
+      setError('')
+    }
     try {
       const data = await api.listContracts({ kind: 'all', status: 'active' })
+      ordersCache.write(data)
       setContracts(data.contracts)
     } catch (cause) {
-      setError(cause instanceof ApiError ? cause.message : '加载订单台账失败')
+      if (!background) {
+        setError(cause instanceof ApiError ? cause.message : '加载订单台账失败')
+      }
     } finally {
-      setLoading(false)
+      if (!background) setLoading(false)
     }
   }
 
   useEffect(() => {
-    void loadContracts()
+    void loadContracts({ background: Boolean(ordersCache.read()) })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [refreshKey])
 
   const rows = useMemo<OrderRow[]>(() => {

@@ -94,6 +94,7 @@ import {
 import '../../../../integrations/logisticsDraftWorkbench/draftWorkbench.css'
 import { FolioRecordEditorModal, type FolioRecord } from '../../../../integrations/folioCatalog'
 import { api, ApiError, TOAST_EVENT, toast } from '../api'
+import { getContractsCache } from '../dataCache'
 import {
   buildDocumentBootstrapFromPacta,
   buildPactaOrderPayloadFromDraft,
@@ -223,8 +224,10 @@ export function PactaDraftWorkbenchPage({
   onDataChanged: () => void
 }) {
   const storageKey = `${SESSION_PREFIX}${bootstrap.actor.authUserId || 'anonymous'}`
-  const [contracts, setContracts] = useState<PactaContractSummary[]>([])
-  const [loadingContracts, setLoadingContracts] = useState(true)
+  const contractsCache = getContractsCache('all', 'active')
+  const [initialCachedContracts] = useState(() => contractsCache.read()?.contracts ?? null)
+  const [contracts, setContracts] = useState<PactaContractSummary[]>(() => initialCachedContracts ?? [])
+  const [loadingContracts, setLoadingContracts] = useState(() => !initialCachedContracts)
 
   const docBootstrap = useMemo(
     () => buildDocumentBootstrapFromPacta(bootstrap, contracts),
@@ -272,21 +275,26 @@ export function PactaDraftWorkbenchPage({
   const appliedLaunchNonceRef = useRef<number | null>(null)
   const vehicleKeySequence = useRef(1)
 
-  const loadContracts = async (): Promise<PactaContractSummary[]> => {
+  const loadContracts = async (options?: { background?: boolean }): Promise<PactaContractSummary[]> => {
+    const background = Boolean(options?.background && contractsCache.read())
     try {
       const res = await api.listContracts({ kind: 'all', status: 'active' })
+      contractsCache.write(res)
       setContracts(res.contracts)
       return res.contracts
     } catch (cause) {
-      toast(cause instanceof ApiError ? cause.message : '加载有效合同列表失败', 'error')
-      return []
+      if (!background) {
+        toast(cause instanceof ApiError ? cause.message : '加载有效合同列表失败', 'error')
+      }
+      return contracts
     } finally {
-      setLoadingContracts(false)
+      if (!background) setLoadingContracts(false)
     }
   }
 
   useEffect(() => {
-    void loadContracts()
+    void loadContracts({ background: Boolean(initialCachedContracts) })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   useEffect(() => {

@@ -5,29 +5,36 @@ import { PageActions } from '@trada/ui/layout'
 import { EmptyState, ErrorState, InlineStatus, LoadingState } from '@trada/ui/states'
 import { Page } from '@trada/ui/surfaces'
 import { api, ApiError, toast } from '../api'
+import { pactaPendingCache } from '../dataCache'
 import type { PactaPendingAttributionItem, PactaRecommendedContract } from '../types'
 
 export function PendingAttributionPage({ onDataChanged }: { onDataChanged: () => void }) {
-  const [items, setItems] = useState<PactaPendingAttributionItem[]>([])
-  const [loading, setLoading] = useState(true)
+  const [items, setItems] = useState<PactaPendingAttributionItem[]>(() => pactaPendingCache.read()?.items ?? [])
+  const [loading, setLoading] = useState(() => !pactaPendingCache.read())
   const [error, setError] = useState('')
   const [busyBatchId, setBusyBatchId] = useState<string | null>(null)
 
-  const loadQueue = async () => {
-    setLoading(true)
-    setError('')
+  const loadQueue = async (options?: { background?: boolean }) => {
+    const background = Boolean(options?.background && pactaPendingCache.read())
+    if (!background) {
+      setLoading(true)
+      setError('')
+    }
     try {
       const data = await api.listPendingAttributions()
+      pactaPendingCache.write(data)
       setItems(data.items)
     } catch (cause) {
-      setError(cause instanceof ApiError ? cause.message : '加载待归属单据失败')
+      if (!background) {
+        setError(cause instanceof ApiError ? cause.message : '加载待归属单据失败')
+      }
     } finally {
-      setLoading(false)
+      if (!background) setLoading(false)
     }
   }
 
   useEffect(() => {
-    void loadQueue()
+    void loadQueue({ background: Boolean(pactaPendingCache.read()) })
   }, [])
 
   const handleAssignContract = async (

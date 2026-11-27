@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ToastProvider } from '@trada/ui/toast'
 import { TRADA_API_BASE_PATHS } from '@trada/shared/runtimeTopology'
 import { StrictMode } from 'react'
+import { clearAllSwrCaches } from '../../../integrations/folioCatalog/sessionDataCache'
 import App from './App'
 
 const catalog = { key: 'groups', label: '往来集团', nameField: '集团名称', fields: [{ name: '集团名称', type: 'text', required: true }, { name: '往来角色', type: 'multiSelect', options: ['客户', '供应商'] }, { name: '资料状态', type: 'select', options: ['正常', '归档'] }, { name: '营业执照', type: 'attachment' }] } as const
@@ -23,7 +24,7 @@ function renderFolio(strict = false) {
 }
 
 describe('Folio runtime', () => {
-  beforeEach(() => { window.history.replaceState(null, '', '/trada/folio/?view=groups'); vi.stubGlobal('fetch', vi.fn(async (url: string | URL | Request) => String(url).includes('/bootstrap') ? json(boot) : json({ record })) ) })
+  beforeEach(() => { clearAllSwrCaches(); window.history.replaceState(null, '', '/trada/folio/?view=groups'); vi.stubGlobal('fetch', vi.fn(async (url: string | URL | Request) => String(url).includes('/bootstrap') ? json(boot) : json({ record })) ) })
   it.each([true, false])('opens linked group details with canEdit=%s', async canEdit => {
     window.history.replaceState(null, '', '/trada/folio/?view=entities&q=示例主体')
     const entity = { ...record, id: 'entity-1', code: 'ENT-001', kind: 'entities',

@@ -8,6 +8,7 @@ import { TableColumnFilter, TableFilterDateRange, TableFilterOptions, TableFilte
 import { folioApi, type Bootstrap, type HistoryChange } from './api'
 import { FolioChangeList } from './FolioChangeList'
 import { historyModule, historyModules } from './historyValue'
+import { folioHistoryDefaultCache } from './pageCaches'
 
 type Filters = { q: string; kind: string; actor: string; source: string; from: string; to: string }
 const empty: Filters = { q: '', kind: '', actor: '', source: '', from: '', to: '' }
@@ -26,16 +27,24 @@ function requestFilters(filters: Filters) {
 export function FolioHistoryPage({ header, boot, onOpenRecord }: { header?: ReactNode; boot: Bootstrap; onOpenRecord: (id: string) => void }) {
   const [draft, setDraft] = useState(fromLocation)
   const [applied, setApplied] = useState(fromLocation)
-  const [changes, setChanges] = useState<HistoryChange[]>([])
-  const [cursor, setCursor] = useState<string>()
-  const [loading, setLoading] = useState(true)
+  const isDefaultFilters = (filters: Filters) => keys.every((key) => !filters[key])
+  const [initialCached] = useState(() => (isDefaultFilters(applied) ? folioHistoryDefaultCache.read(boot.actor.authUserId) : null))
+  const [changes, setChanges] = useState<HistoryChange[]>(() => initialCached?.changes ?? [])
+  const [cursor, setCursor] = useState<string | undefined>(() => initialCached?.nextCursor)
+  const [loading, setLoading] = useState(() => !initialCached)
   const [error, setError] = useState('')
   const requestId = useRef(0)
   const inFlight = useRef(false)
   const load = useCallback(async (filters: Filters, next?: string) => {
     const id = ++requestId.current
-    inFlight.current = true; setLoading(true); setError('')
-    if (!next) { setChanges([]); setCursor(undefined) }
+    const cached = !next && isDefaultFilters(filters) ? folioHistoryDefaultCache.read(boot.actor.authUserId) : null
+    const background = Boolean(cached)
+    inFlight.current = true
+    if (!background) {
+      setLoading(true)
+      setError('')
+      if (!next) { setChanges([]); setCursor(undefined) }
+    }
     try {
       let page = next
       let nextCursor: string | undefined
@@ -48,11 +57,14 @@ export function FolioHistoryPage({ header, boot, onOpenRecord }: { header?: Reac
         nextCursor = result.nextCursor === page ? undefined : result.nextCursor
         page = nextCursor
       } while (!matching.length && page)
+      if (!next && isDefaultFilters(filters)) {
+        folioHistoryDefaultCache.write({ changes: matching, nextCursor }, boot.actor.authUserId)
+      }
       setChanges(previous => next ? [...new Map([...previous, ...matching].map(change => [change.id, change])).values()] : matching)
       setCursor(nextCursor)
-    } catch { if (requestId.current === id) setError('修改记录加载失败，请重试。') }
+    } catch { if (requestId.current === id && !background) setError('修改记录加载失败，请重试。') }
     finally { if (requestId.current === id) { setLoading(false); inFlight.current = false } }
-  }, [boot.records])
+  }, [boot.actor.authUserId, boot.records])
   useEffect(() => { void load(applied); const sequence = requestId; return () => { sequence.current++ } }, [applied, load])
   useEffect(() => {
     const restore = () => { const filters = fromLocation(); setDraft(filters); setApplied(filters) }

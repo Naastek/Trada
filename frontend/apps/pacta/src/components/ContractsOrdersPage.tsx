@@ -19,6 +19,7 @@ import {
 } from '@trada/ui/table'
 import { ContractEditorModal } from '../../../../integrations/contractEntry'
 import { api, ApiError, SESSION_EXPIRED_EVENT, toast } from '../api'
+import { getContractsCache } from '../dataCache'
 import type {
   PactaContractProductProgress,
   PactaContractSummary,
@@ -91,9 +92,9 @@ export function ContractsOrdersPage({
   onClearExternalEditContractId?: () => void
   onDataChanged: () => void
 }) {
-  const [contracts, setContracts] = useState<PactaContractSummary[]>([])
+  const [contracts, setContracts] = useState<PactaContractSummary[]>(() => getContractsCache(kindFilter, 'active').read()?.contracts ?? [])
   const [editingContractId, setEditingContractId] = useState<string | null>(null)
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(() => !getContractsCache(kindFilter, 'active').read())
   const [error, setError] = useState('')
   const [search, setSearch] = useState('')
   const [groupFilter, setGroupFilter] = useState<string[]>([])
@@ -102,21 +103,37 @@ export function ContractsOrdersPage({
   const [quotaFilter, setQuotaFilter] = useState<string[]>([])
   const [expandedKeys, setExpandedKeys] = useState<Record<string, boolean>>({})
 
-  const loadContracts = async () => {
-    setLoading(true)
-    setError('')
+  const loadContracts = async (options?: { background?: boolean }) => {
+    const cache = getContractsCache(kindFilter, 'active')
+    const cached = cache.read()
+    const background = Boolean(options?.background && cached)
+    if (cached && !background) {
+      setContracts(cached.contracts)
+    }
+    if (!background) {
+      setLoading(true)
+      setError('')
+    }
     try {
       const data = await api.listContracts({ kind: kindFilter, status: 'active' })
+      cache.write(data)
       setContracts(data.contracts)
     } catch (cause) {
-      setError(cause instanceof ApiError ? cause.message : '加载合同履约进度失败')
+      if (!background) {
+        setError(cause instanceof ApiError ? cause.message : '加载合同履约进度失败')
+      }
     } finally {
-      setLoading(false)
+      if (!background) setLoading(false)
     }
   }
 
   useEffect(() => {
-    void loadContracts()
+    const cached = getContractsCache(kindFilter, 'active').read()
+    if (cached) {
+      setContracts(cached.contracts)
+      setLoading(false)
+    }
+    void loadContracts({ background: Boolean(cached) })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [kindFilter, refreshKey])
 

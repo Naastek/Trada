@@ -50,6 +50,7 @@ import {
   type FolioSort,
   type FolioStatusScope,
 } from './folioTable'
+import { createSessionSwrCache } from './sessionDataCache'
 import './styles.css'
 
 export type FolioCatalogKey = 'groups' | 'entities' | 'products' | 'locations' | 'contracts'
@@ -242,20 +243,32 @@ function matchesEntityPresetFilter(record: FolioRecord, presetFilter?: FolioEnti
   return usages.includes('往来主体') || roles.includes('客户') || roles.includes('供应商')
 }
 
-let cachedFolioBootstrap: { data: Bootstrap; readonlyPreview: boolean } | null = null
+const folioBootstrapCache = createSessionSwrCache<{ data: Bootstrap; readonlyPreview: boolean }>({
+  key: 'folioCatalog.bootstrap.v1',
+  ttlMs: 15 * 60 * 1000,
+})
 let catalogCacheListenerBound = false
 
 export function clearFolioCatalogWorkspaceCache() {
-  cachedFolioBootstrap = null
+  folioBootstrapCache.clear()
 }
 
 function readCachedFolioBootstrap(readonlyPreview: boolean): Bootstrap | null {
-  if (!cachedFolioBootstrap || cachedFolioBootstrap.readonlyPreview !== readonlyPreview) return null
-  return cachedFolioBootstrap.data
+  if (readonlyPreview) {
+    folioBootstrapCache.clear()
+    return null
+  }
+  const cached = folioBootstrapCache.read()
+  if (!cached || cached.readonlyPreview !== readonlyPreview) return null
+  return cached.data
 }
 
 function writeCachedFolioBootstrap(data: Bootstrap | null, readonlyPreview: boolean) {
-  cachedFolioBootstrap = data ? { data, readonlyPreview } : null
+  if (!data || readonlyPreview) {
+    if (readonlyPreview) folioBootstrapCache.clear()
+    return
+  }
+  folioBootstrapCache.write({ data, readonlyPreview }, data.actor.authUserId)
 }
 
 function bindFolioCatalogCacheInvalidation() {

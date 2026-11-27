@@ -24,6 +24,7 @@ import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
 import { Modal, ModalActions, Page, Panel, useConfirmDialog } from '@trada/ui/surfaces'
 import { DataTableColumnGroup, TableEmptyState, TableToolbar, type DataTableColumnSpec } from '@trada/ui/table'
 import { api, ApiError, toast } from '../api'
+import { pactaDealsCache } from '../dataCache'
 import type {
   PactaActor,
   PactaCatalog,
@@ -91,8 +92,8 @@ export function ContractGroupsPage({
   onDataChanged: () => void
 }) {
   const { confirm, confirmDialog } = useConfirmDialog()
-  const [payload, setPayload] = useState<PactaDealsPayload | null>(null)
-  const [loading, setLoading] = useState(true)
+  const [payload, setPayload] = useState<PactaDealsPayload | null>(() => pactaDealsCache.read())
+  const [loading, setLoading] = useState(() => !pactaDealsCache.read())
   const [error, setError] = useState('')
   const [layout, setLayout] = useState<'list' | 'tree'>('list')
   const [statusFilter, setStatusFilter] = useState<'active' | 'closed' | 'all'>('active')
@@ -121,21 +122,27 @@ export function ContractGroupsPage({
 
   const isAdmin = actor.isPlatformAdmin || actor.role === 'admin'
 
-  const loadDeals = useCallback(async () => {
-    setLoading(true)
-    setError('')
+  const loadDeals = useCallback(async (options?: { background?: boolean }) => {
+    const background = Boolean(options?.background && pactaDealsCache.read())
+    if (!background) {
+      setLoading(true)
+      setError('')
+    }
     try {
       const data = await api.listDeals()
+      pactaDealsCache.write(data)
       setPayload(data)
     } catch (cause) {
-      setError(cause instanceof ApiError ? cause.message : '加载合同归组失败')
+      if (!background) {
+        setError(cause instanceof ApiError ? cause.message : '加载合同归组失败')
+      }
     } finally {
-      setLoading(false)
+      if (!background) setLoading(false)
     }
   }, [])
 
   useEffect(() => {
-    void loadDeals()
+    void loadDeals({ background: Boolean(pactaDealsCache.read()) })
   }, [loadDeals, refreshKey])
 
   const launchFromGroupedContract = (contract: PactaGroupedContract, primaryAction: 'order' | 'dispatch' = 'dispatch') => {

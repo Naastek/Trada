@@ -10,6 +10,7 @@ import { TableColumnFilter, TableFilterOptions, TableToolbar } from '@trada/ui/t
 import type { Bootstrap, Catalog, FolioRecord } from './api'
 import { ApiError } from './api'
 import { valueText } from './historyValue'
+import { folioTasksDefaultCache } from './pageCaches'
 import * as taskApi from './taskApi'
 
 type StatusScope = '' | taskApi.FolioTaskStatus
@@ -114,11 +115,12 @@ export function FolioTasksPage({
   const [query, setQuery] = useState('')
   const [status, setStatus] = useState<StatusScope>(initialStatus)
   const [assigneeScope, setAssigneeScope] = useState<AssigneeScope>(initialAssignee)
-  const [tasks, setTasks] = useState<taskApi.FolioTask[]>([])
-  const [counts, setCounts] = useState<taskApi.TaskCounts>({ pending: 0, unread: 0 })
-  const [hasCounts, setHasCounts] = useState(false)
-  const [cursor, setCursor] = useState<string>()
-  const [loading, setLoading] = useState(true)
+  const [initialCached] = useState(() => (!status && !assigneeScope ? folioTasksDefaultCache.read(boot.actor.authUserId) : null))
+  const [tasks, setTasks] = useState<taskApi.FolioTask[]>(() => initialCached?.tasks ?? [])
+  const [counts, setCounts] = useState<taskApi.TaskCounts>(() => initialCached?.counts ?? { pending: 0, unread: 0 })
+  const [hasCounts, setHasCounts] = useState(() => Boolean(initialCached))
+  const [cursor, setCursor] = useState<string | undefined>(() => initialCached?.nextCursor)
+  const [loading, setLoading] = useState(() => !initialCached)
   const [loadingMore, setLoadingMore] = useState(false)
   const [error, setError] = useState('')
   const [expanded, setExpanded] = useState<string | null>(null)
@@ -164,7 +166,11 @@ export function FolioTasksPage({
 
   const load = useCallback(async (append = false, nextCursor?: string) => {
     const id = ++requestId.current
-    if (append) setLoadingMore(true); else { setLoading(true); setError('') }
+    const isDefault = !append && !status && !assigneeScope
+    const cached = isDefault ? folioTasksDefaultCache.read(boot.actor.authUserId) : null
+    const background = Boolean(cached)
+    if (append) setLoadingMore(true)
+    else if (!background) { setLoading(true); setError('') }
     try {
       const result = await taskApi.list({
         ...(assigneeScope === '__unassigned__' ? { status: 'unassigned' } : status ? { status } : {}),
@@ -172,11 +178,14 @@ export function FolioTasksPage({
         ...(append && nextCursor ? { cursor: nextCursor } : {}),
       })
       if (requestId.current !== id) return
+      if (isDefault) {
+        folioTasksDefaultCache.write({ tasks: result.tasks, counts: result.counts, nextCursor: result.nextCursor }, boot.actor.authUserId)
+      }
       setTasks(current => append ? [...new Map([...current, ...result.tasks].map(task => [task.id, task])).values()] : result.tasks)
       publishCounts(result.counts)
       setCursor(result.nextCursor)
     } catch (cause) {
-      if (requestId.current === id) setError(cause instanceof ApiError ? cause.message : '待处理事项加载失败，请重试。')
+      if (requestId.current === id && !background) setError(cause instanceof ApiError ? cause.message : '待处理事项加载失败，请重试。')
     } finally {
       if (requestId.current === id) { setLoading(false); setLoadingMore(false) }
     }

@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
-import { useIdleChunkPreload, type ChunkPreloadItem } from '@trada/ui/chunkPreload'
+import { isBackgroundPreloadAllowed, useIdleChunkPreload, type ChunkPreloadItem } from '@trada/ui/chunkPreload'
 import {
   AlertTriangle,
   BookUser,
@@ -47,8 +47,17 @@ import {
 } from '../../../integrations/feishuIdentity'
 import type { FolioCatalogKey, FolioEntityPresetFilter } from '../../../integrations/folioCatalog'
 import { FOLIO_SESSION_EXPIRED_EVENT } from '../../../integrations/folioCatalog/api'
+import { clearAllSwrCaches } from '../../../integrations/folioCatalog/sessionDataCache'
 import { checkPassAuthSession } from '../../../integrations/passAuthSession'
 import { api, ApiError, SESSION_EXPIRED_EVENT, TOAST_EVENT, toast } from './api'
+import {
+  clearAllPactaCaches,
+  getContractsCache,
+  getDispatchesCache,
+  pactaBootstrapCache,
+  pactaDealsCache,
+  pactaPendingCache,
+} from './dataCache'
 import type { OrderEntryLaunch } from './draftLaunch'
 import { clearShellSessionSnapshot, readShellSessionSnapshot, writeShellSessionSnapshot } from './shellSessionSnapshot'
 import type { PactaBootstrapResponse } from './types'
@@ -168,11 +177,15 @@ function readKindFromLocation(): ContractKindFilter {
 
 export default function App() {
   const [shellSnapshot] = useState(() => readShellSessionSnapshot())
-  const [bootstrap, setBootstrap] = useState<PactaBootstrapResponse | null>(null)
-  const [loading, setLoading] = useState(true)
+  const [initialBootSnapshot] = useState(() =>
+    shellSnapshot?.authUserId ? pactaBootstrapCache.read(shellSnapshot.authUserId) : null,
+  )
+  const [bootstrap, setBootstrap] = useState<PactaBootstrapResponse | null>(initialBootSnapshot)
+  const [loading, setLoading] = useState(() => !initialBootSnapshot)
   const [authStatus, setAuthStatus] = useState(0)
   const [error, setError] = useState('')
   const [view, setView] = useState<PactaView>(readViewFromLocation)
+  const [visitedViews, setVisitedViews] = useState<Set<PactaView>>(() => new Set([readViewFromLocation()]))
   const [kindFilter, setKindFilter] = useState<ContractKindFilter>(readKindFromLocation)
   const [draftLaunch, setDraftLaunch] = useState<OrderEntryLaunch | null>(null)
   const [dataRefreshKey, setDataRefreshKey] = useState(0)
@@ -196,9 +209,30 @@ export default function App() {
   const isAdmin = Boolean(actor && (actor.isPlatformAdmin || actor.role === 'admin'))
 
   useEffect(() => {
-    const forwardFolioExpired = () => window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT))
+    setVisitedViews((prev) => {
+      if (prev.has(view)) return prev
+      const next = new Set(prev)
+      next.add(view)
+      return next
+    })
+  }, [view])
+
+  useEffect(() => {
+    const clearAll = () => {
+      clearShellSessionSnapshot()
+      clearAllPactaCaches()
+      clearAllSwrCaches()
+    }
+    const forwardFolioExpired = () => {
+      clearAll()
+      window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT))
+    }
     window.addEventListener(FOLIO_SESSION_EXPIRED_EVENT, forwardFolioExpired)
-    return () => window.removeEventListener(FOLIO_SESSION_EXPIRED_EVENT, forwardFolioExpired)
+    window.addEventListener(SESSION_EXPIRED_EVENT, clearAll)
+    return () => {
+      window.removeEventListener(FOLIO_SESSION_EXPIRED_EVENT, forwardFolioExpired)
+      window.removeEventListener(SESSION_EXPIRED_EVENT, clearAll)
+    }
   }, [])
 
   const sessionExpired = useIdleSessionGuard({
@@ -208,7 +242,8 @@ export default function App() {
     sessionExpiredEventName: SESSION_EXPIRED_EVENT,
   })
 
-  const loadBootstrap = useCallback(async () => {
+  const loadBootstrap = useCallback(async (options?: { background?: boolean }) => {
+    const background = Boolean(options?.background)
     try {
       const data = await api.bootstrap()
       setBootstrap(data)
@@ -217,23 +252,86 @@ export default function App() {
         displayName: data.actor.displayName,
         isPlatformAdmin: Boolean(data.actor.isPlatformAdmin || data.actor.role === 'admin'),
       })
+      pactaBootstrapCache.write(data, data.actor.authUserId)
       setAuthStatus(0)
       setError('')
     } catch (cause) {
       if (cause instanceof ApiError && (cause.status === 401 || cause.status === 403)) {
         clearShellSessionSnapshot()
+        clearAllPactaCaches()
+        clearAllSwrCaches()
+        setBootstrap(null)
         setAuthStatus(cause.status)
-      } else {
+      } else if (!background) {
         setError(cause instanceof ApiError ? cause.message : '加载 Pacta 工作区失败')
       }
     } finally {
-      setLoading(false)
+      if (!background) setLoading(false)
     }
   }, [])
 
   useEffect(() => {
-    void loadBootstrap()
+    void loadBootstrap({ background: Boolean(initialBootSnapshot) })
+    // Launch initial view's primary data fetch concurrently with bootstrap to avoid a serial waterfall.
+    const initialAuthUserId = shellSnapshot?.authUserId ?? null
+    if (view === 'contracts' && !getContractsCache(kindFilter, 'active').isFresh(10_000, initialAuthUserId)) {
+      void api.listContracts({ kind: kindFilter, status: 'active' })
+        .then((data) => getContractsCache(kindFilter, 'active').write(data, initialAuthUserId))
+        .catch(() => undefined)
+    } else if (view === 'orders' && !getContractsCache('all', 'active').isFresh(10_000, initialAuthUserId)) {
+      void api.listContracts({ kind: 'all', status: 'active' })
+        .then((data) => getContractsCache('all', 'active').write(data, initialAuthUserId))
+        .catch(() => undefined)
+    } else if (view === 'dispatch' && !getDispatchesCache('pending_pickup').isFresh(10_000, initialAuthUserId)) {
+      void api.listDispatches({ stage: 'pending_pickup' })
+        .then((data) => getDispatchesCache('pending_pickup').write(data, initialAuthUserId))
+        .catch(() => undefined)
+    } else if (view === 'pending' && !pactaPendingCache.isFresh(10_000, initialAuthUserId)) {
+      void api.listPendingAttributions()
+        .then((data) => pactaPendingCache.write(data, initialAuthUserId))
+        .catch(() => undefined)
+    } else if (view === 'groups' && !pactaDealsCache.isFresh(10_000, initialAuthUserId)) {
+      void api.listDeals()
+        .then((data) => pactaDealsCache.write(data, initialAuthUserId))
+        .catch(() => undefined)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loadBootstrap])
+
+  // Lightly prefetch adjacent high-frequency page data once first screen is stable & idle.
+  useEffect(() => {
+    if (loading || !bootstrap?.actor.authUserId || !isBackgroundPreloadAllowed()) return
+    let cancelled = false
+    const authUserId = bootstrap.actor.authUserId
+    const runPrefetch = () => {
+      if (cancelled || !isBackgroundPreloadAllowed()) return
+      if (view !== 'contracts' && !getContractsCache('all', 'active').isFresh(60_000, authUserId)) {
+        void api.listContracts({ kind: 'all', status: 'active' })
+          .then((data) => { if (!cancelled) getContractsCache('all', 'active').write(data, authUserId) })
+          .catch(() => undefined)
+      }
+      if (view !== 'dispatch' && !getDispatchesCache('pending_pickup').isFresh(60_000, authUserId)) {
+        void api.listDispatches({ stage: 'pending_pickup' })
+          .then((data) => { if (!cancelled) getDispatchesCache('pending_pickup').write(data, authUserId) })
+          .catch(() => undefined)
+      }
+      if (view !== 'pending' && !pactaPendingCache.isFresh(60_000, authUserId)) {
+        void api.listPendingAttributions()
+          .then((data) => { if (!cancelled) pactaPendingCache.write(data, authUserId) })
+          .catch(() => undefined)
+      }
+      if (view !== 'groups' && !pactaDealsCache.isFresh(60_000, authUserId)) {
+        void api.listDeals()
+          .then((data) => { if (!cancelled) pactaDealsCache.write(data, authUserId) })
+          .catch(() => undefined)
+      }
+    }
+    const timer = window.setTimeout(runPrefetch, 800)
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+    }
+  }, [loading, bootstrap?.actor.authUserId, view])
 
   // Keep URL query synchronized for refresh-safe navigation
   useEffect(() => {
@@ -273,6 +371,8 @@ export default function App() {
     try {
       await api.logout()
       clearShellSessionSnapshot()
+      clearAllPactaCaches()
+      clearAllSwrCaches()
       notifySessionRevoked()
       window.location.assign(LOGIN_HREF)
     } catch {
@@ -597,38 +697,42 @@ export default function App() {
               />
             ) : null}
 
-            {view === 'groups' ? (
-              <ContractGroupsPage
-                actor={bootstrap.actor}
-                catalog={bootstrap.catalog}
-                refreshKey={dataRefreshKey}
-                initialDealId={deepLinkDealId}
-                onClearInitialDealId={() => setDeepLinkDealId(null)}
-                onOpenContract={(folioContractId) => {
-                  setEditingContractId(folioContractId)
-                  setView('contracts')
-                }}
-                onLaunchOrderEntry={launchOrderEntry}
-                onOpenOtherCostsForDeal={(dealId) => {
-                  setDeepLinkDealId(dealId)
-                  setView('other-costs')
-                }}
-                onDataChanged={() => void loadBootstrap()}
-              />
+            {visitedViews.has('groups') ? (
+              <div hidden={view !== 'groups'} style={view === 'groups' ? undefined : { display: 'none' }}>
+                <ContractGroupsPage
+                  actor={bootstrap.actor}
+                  catalog={bootstrap.catalog}
+                  refreshKey={dataRefreshKey}
+                  initialDealId={deepLinkDealId}
+                  onClearInitialDealId={() => setDeepLinkDealId(null)}
+                  onOpenContract={(folioContractId) => {
+                    setEditingContractId(folioContractId)
+                    setView('contracts')
+                  }}
+                  onLaunchOrderEntry={launchOrderEntry}
+                  onOpenOtherCostsForDeal={(dealId) => {
+                    setDeepLinkDealId(dealId)
+                    setView('other-costs')
+                  }}
+                  onDataChanged={() => void loadBootstrap({ background: true })}
+                />
+              </div>
             ) : null}
 
-            {view === 'contracts' ? (
-              <ContractsOrdersPage
-                kindFilter={kindFilter}
-                refreshKey={dataRefreshKey}
-                onKindFilterChange={setKindFilter}
-                onOpenDispatchBatch={openDispatchBatch}
-                onLaunchOrderEntry={launchOrderEntry}
-                onOpenContractEntry={() => navigate('contract-entry')}
-                externalEditContractId={editingContractId}
-                onClearExternalEditContractId={() => setEditingContractId(null)}
-                onDataChanged={() => void loadBootstrap()}
-              />
+            {visitedViews.has('contracts') ? (
+              <div hidden={view !== 'contracts'} style={view === 'contracts' ? undefined : { display: 'none' }}>
+                <ContractsOrdersPage
+                  kindFilter={kindFilter}
+                  refreshKey={dataRefreshKey}
+                  onKindFilterChange={setKindFilter}
+                  onOpenDispatchBatch={openDispatchBatch}
+                  onLaunchOrderEntry={launchOrderEntry}
+                  onOpenContractEntry={() => navigate('contract-entry')}
+                  externalEditContractId={editingContractId}
+                  onClearExternalEditContractId={() => setEditingContractId(null)}
+                  onDataChanged={() => void loadBootstrap({ background: true })}
+                />
+              </div>
             ) : null}
 
             {view === 'draft' ? (
@@ -638,51 +742,61 @@ export default function App() {
                 onClearLaunch={() => setDraftLaunch(null)}
                 onDataChanged={() => {
                   setDataRefreshKey((k) => k + 1)
-                  void loadBootstrap()
+                  void loadBootstrap({ background: true })
                 }}
               />
             ) : null}
 
-            {view === 'orders' ? (
-              <OrdersPage
-                refreshKey={dataRefreshKey}
-                onLaunchOrderEntry={launchOrderEntry}
-                onOpenDispatchBatch={openDispatchBatch}
-                onDataChanged={() => void loadBootstrap()}
-              />
+            {visitedViews.has('orders') ? (
+              <div hidden={view !== 'orders'} style={view === 'orders' ? undefined : { display: 'none' }}>
+                <OrdersPage
+                  refreshKey={dataRefreshKey}
+                  onLaunchOrderEntry={launchOrderEntry}
+                  onOpenDispatchBatch={openDispatchBatch}
+                  onDataChanged={() => void loadBootstrap({ background: true })}
+                />
+              </div>
             ) : null}
 
-            {view === 'dispatch' ? (
-              <DispatchTransportPage
-                refreshKey={dataRefreshKey}
-                onLaunchOrderEntry={launchOrderEntry}
-                onOpenVehicleFreight={(vehicleGroupId) => {
-                  setDeepLinkVehicleGroupId(vehicleGroupId)
-                  setView('freight')
-                }}
-                onOpenVariances={() => setView('variances')}
-                onDataChanged={() => void loadBootstrap()}
-              />
+            {visitedViews.has('dispatch') ? (
+              <div hidden={view !== 'dispatch'} style={view === 'dispatch' ? undefined : { display: 'none' }}>
+                <DispatchTransportPage
+                  refreshKey={dataRefreshKey}
+                  onLaunchOrderEntry={launchOrderEntry}
+                  onOpenVehicleFreight={(vehicleGroupId) => {
+                    setDeepLinkVehicleGroupId(vehicleGroupId)
+                    setView('freight')
+                  }}
+                  onOpenVariances={() => setView('variances')}
+                  onDataChanged={() => void loadBootstrap({ background: true })}
+                />
+              </div>
             ) : null}
 
-            {view === 'pending' ? (
-              <PendingAttributionPage onDataChanged={() => void loadBootstrap()} />
+            {visitedViews.has('pending') ? (
+              <div hidden={view !== 'pending'} style={view === 'pending' ? undefined : { display: 'none' }}>
+                <PendingAttributionPage onDataChanged={() => void loadBootstrap({ background: true })} />
+              </div>
             ) : null}
 
-            {view === 'freight' || view === 'other-costs' || view === 'variances' ? (
-              <CostsVariancesPage
-                mode={view}
-                initialVehicleGroupId={deepLinkVehicleGroupId}
-                initialDealId={deepLinkDealId}
-                initialContractId={deepLinkContractId}
-                onClearDeepLink={() => {
-                  setDeepLinkVehicleGroupId(null)
-                  setDeepLinkDealId(null)
-                  setDeepLinkContractId(null)
-                }}
-                onDataChanged={() => void loadBootstrap()}
-              />
-            ) : null}
+            {(['freight', 'other-costs', 'variances'] as const).map((costMode) =>
+              visitedViews.has(costMode) ? (
+                <div key={costMode} hidden={view !== costMode} style={view === costMode ? undefined : { display: 'none' }}>
+                  <CostsVariancesPage
+                    mode={costMode}
+                    initialVehicleGroupId={deepLinkVehicleGroupId}
+                    initialDealId={deepLinkDealId}
+                    initialContractId={deepLinkContractId}
+                    onClearDeepLink={() => {
+                      setDeepLinkVehicleGroupId(null)
+                      setDeepLinkDealId(null)
+                      setDeepLinkContractId(null)
+                    }}
+                    onDataChanged={() => void loadBootstrap({ background: true })}
+                  />
+                </div>
+              ) : null,
+            )}
 
             {activeFolioCatalog ? (
               <FolioCatalogWorkspace

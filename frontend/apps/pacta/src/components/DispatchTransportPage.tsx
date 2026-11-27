@@ -9,6 +9,7 @@ import { ErrorState, InlineStatus, LoadingState } from '@trada/ui/states'
 import { Modal, ModalActions, Page } from '@trada/ui/surfaces'
 import { DataTableColumnGroup, TableEmptyState, TableToolbar, type DataTableColumnSpec } from '@trada/ui/table'
 import { api, ApiError, toast } from '../api'
+import { getDispatchesCache } from '../dataCache'
 import { formatContractNumbersForBatch, todayDateString } from '../draftBuilder'
 import type { OrderEntryLaunch } from '../draftLaunch'
 import type { PactaDispatchBatch, PactaDispatchLine } from '../types'
@@ -42,8 +43,8 @@ export function DispatchTransportPage({
 }) {
   const [stage, setStage] = useState<StageFilter>('pending_pickup')
   const [search, setSearch] = useState('')
-  const [batches, setBatches] = useState<PactaDispatchBatch[]>([])
-  const [loading, setLoading] = useState(true)
+  const [batches, setBatches] = useState<PactaDispatchBatch[]>(() => getDispatchesCache('pending_pickup').read()?.batches ?? [])
+  const [loading, setLoading] = useState(() => !getDispatchesCache('pending_pickup').read())
   const [error, setError] = useState('')
   const [selectedBatchIds, setSelectedBatchIds] = useState<string[]>([])
 
@@ -56,21 +57,37 @@ export function DispatchTransportPage({
   const [savingReceipt, setSavingReceipt] = useState(false)
   const [receiptError, setReceiptError] = useState('')
 
-  const loadBatches = async () => {
-    setLoading(true)
-    setError('')
+  const loadBatches = async (options?: { background?: boolean }) => {
+    const cache = getDispatchesCache(stage)
+    const cached = cache.read()
+    const background = Boolean(options?.background && cached)
+    if (cached && !background) {
+      setBatches(cached.batches)
+    }
+    if (!background) {
+      setLoading(true)
+      setError('')
+    }
     try {
       const data = await api.listDispatches({ stage })
+      cache.write(data)
       setBatches(data.batches)
     } catch (cause) {
-      setError(cause instanceof ApiError ? cause.message : '加载提货运输台账失败')
+      if (!background) {
+        setError(cause instanceof ApiError ? cause.message : '加载提货运输台账失败')
+      }
     } finally {
-      setLoading(false)
+      if (!background) setLoading(false)
     }
   }
 
   useEffect(() => {
-    void loadBatches()
+    const cached = getDispatchesCache(stage).read()
+    if (cached) {
+      setBatches(cached.batches)
+      setLoading(false)
+    }
+    void loadBatches({ background: Boolean(cached) })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stage, refreshKey])
 

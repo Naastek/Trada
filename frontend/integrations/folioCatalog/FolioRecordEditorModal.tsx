@@ -18,6 +18,7 @@ import {
   type CatalogField,
   type FolioRecord,
 } from './api'
+import { clearFolioCatalogWorkspaceCache } from './FolioCatalogWorkspace'
 import { EntityContacts } from './EntityContacts'
 import { CatalogEditorFields } from './EntityEditorFields'
 import {
@@ -221,6 +222,7 @@ export function FolioRecordEditorModal({
       const result = selected
         ? await folioApi.update(catalog.key, selected.id, fields, selected.version, false)
         : await folioApi.create(catalog.key, fields)
+      clearFolioCatalogWorkspaceCache()
       setDirty(false)
       toast('资料已保存', 'success')
       onSaved?.(result.record)
