@@ -808,12 +808,82 @@
 
 .pa-tpl-app-row {
   display: flex;
+  flex-direction: column;
+  border-bottom: 1px solid var(--color-divider);
+}
+
+.pa-tpl-app-row:last-child {
+  border-bottom: none;
+}
+
+.pa-tpl-app-row__head {
+  display: grid;
+  grid-template-columns: minmax(150px, auto) minmax(0, 1fr) auto;
   align-items: center;
-  justify-content: space-between;
   gap: 12px;
   min-height: 40px;
-  padding: 4px 0;
-  border-bottom: 1px solid var(--color-divider);
+  padding: 4px 2px;
+}
+
+.pa-tpl-app-row__summary {
+  font-size: 12px;
+  color: var(--color-text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pa-tpl-app-row__body {
+  padding: 10px 12px;
+  margin: 0 0 10px 26px;
+  border-radius: 6px;
+  background: var(--color-surface-subtle);
+}
+
+.pa-granular-checklist {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pa-granular-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pa-granular-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pa-granular-group__title {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--color-text-muted);
+  letter-spacing: 0.02em;
+}
+
+.pa-granular-group__list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pa-role-modal {
+  width: min(720px, calc(100vw - 32px));
+}
+
+.pa-perm-popover {
+  min-width: 280px;
+  max-width: 380px;
+  padding: 12px;
+}
+
+.pa-perm-popover__scroll {
+  max-height: 320px;
+  overflow-y: auto;
 }
 
 /* Software Access single-row 10-app tab rail */

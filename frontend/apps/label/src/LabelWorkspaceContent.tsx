@@ -1,4 +1,5 @@
-import { lazy, Suspense } from 'react'
+import { lazy, Suspense, useMemo } from 'react'
+import { useIdleChunkPreload } from '@trada/ui/chunkPreload'
 import { createPortal } from 'react-dom'
 import { Copy, Plus, Printer, Save, Trash2 } from 'lucide-react'
 import { ScrollArea } from '@trada/ui/scrollArea'
@@ -16,9 +17,9 @@ import { LabelPreview } from './LabelPreview'
 import { FieldActions } from './FieldActions'
 import { SourceField } from './SourceField'
 
-const FolioRecordEditorModal = lazy(() =>
-  import('../../../integrations/folioCatalog').then((mod) => ({ default: mod.FolioRecordEditorModal })),
-)
+const loadFolioRecordEditorModal = () =>
+  import('../../../integrations/folioCatalog').then((mod) => ({ default: mod.FolioRecordEditorModal }))
+const FolioRecordEditorModal = lazy(loadFolioRecordEditorModal)
 
 const borderOptions = [['solid', '实线框'], ['dashed', '虚线框'], ['dotted', '点线框'], ['double', '双线框'], ['none', '无边框']] as const
 
@@ -124,6 +125,12 @@ export function LabelWorkspaceContent({
   onFolioEditorClose,
   onFolioEditorSaved,
 }: LabelWorkspaceContentProps) {
+  const preloadItems = useMemo(
+    () => [{ key: 'folio-record-editor', load: loadFolioRecordEditorModal, priority: 1 }],
+    [],
+  )
+  useIdleChunkPreload({ enabled: true, items: preloadItems })
+
   return (
     <>
       <Page title="Label 画布编辑台" className="label-page" action={<PageActions>{busy ? <InlineStatus status="saving" message="正在保存…" /> : dirty ? <InlineStatus status="idle" message="未保存" /> : null}<Button icon={<Save size={15} />} disabled={busy || saveDateError || !plan.valid} onClick={onSave} loading={busy}>保存</Button><Button icon={<Printer size={15} />} variant="primary" disabled={sessionExpired || printing} onClick={onOpenOutput}>打印 / PDF</Button></PageActions>}>

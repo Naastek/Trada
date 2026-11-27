@@ -20,6 +20,7 @@ import { Page, useConfirmDialog } from "@trada/ui/surfaces"
 import { DeletionNoticeCenter, type DeletionNoticeAdapter } from "@trada/ui/deletionNotices"
 import { BarChart3,BookUser,Building2,CalendarClock,FileText,FolderKanban,Gauge,LogOut,Package,RefreshCw,ScrollText,Settings,ShieldCheck,Users } from "lucide-react"
 import { lazy,Suspense,useCallback,useEffect,useMemo,useRef,useState } from "react"
+import { useIdleChunkPreload, type ChunkPreloadItem } from "@trada/ui/chunkPreload"
 import { ApiError,folioNoticeRequest,RICHER_SESSION_EXPIRED_EVENT,richerApi,type Bootstrap,type TradeDeal } from "./api"
 import { DeleteResolutionProvider } from "./DeleteResolution"
 import type { DeleteReference } from "./deletionPlan"
@@ -28,13 +29,19 @@ import { notify } from "./toast"
 import { selectionFromInputDraft } from "./workflowDraftState"
 import { type Selection } from "./workflowTypes"
 import { downloadDocument, errorMessage, FOLIO_CATALOG_VIEWS, readBusinessMapLocation, replaceBusinessMapLocation, type BusinessLedgerView, type BusinessMapTab, type ContractViewMode, type GlobalLedgerTab, type View } from "./workspaceModel";
+import { RICHER_VIEW_PRELOAD_CONFIG } from "./views/ViewContent";
 import { clearShellSessionSnapshot, readShellSessionSnapshot, writeShellSessionSnapshot } from "./shellSessionSnapshot";
 
-const ContractEditorModal = lazy(() => import('../../../integrations/contractEntry').then((m) => ({ default: m.ContractEditorModal })));
-const ContractDetails = lazy(() => import("./ContractDetails").then((m) => ({ default: m.ContractDetails })));
-const InputDraftList = lazy(() => import("./InputDraftList").then((m) => ({ default: m.InputDraftList })));
-const ViewContent = lazy(() => import("./views/ViewContent").then((m) => ({ default: m.ViewContent })));
-const WorkflowModal = lazy(() => import("./workflows/WorkflowModal").then((m) => ({ default: m.WorkflowModal })));
+const loadContractEditorModal = () => import('../../../integrations/contractEntry').then((m) => ({ default: m.ContractEditorModal }));
+const loadContractDetails = () => import("./ContractDetails").then((m) => ({ default: m.ContractDetails }));
+const loadInputDraftList = () => import("./InputDraftList").then((m) => ({ default: m.InputDraftList }));
+const loadViewContent = () => import("./views/ViewContent").then((m) => ({ default: m.ViewContent }));
+const loadWorkflowModal = () => import("./workflows/WorkflowModal").then((m) => ({ default: m.WorkflowModal }));
+const ContractEditorModal = lazy(loadContractEditorModal);
+const ContractDetails = lazy(loadContractDetails);
+const InputDraftList = lazy(loadInputDraftList);
+const ViewContent = lazy(loadViewContent);
+const WorkflowModal = lazy(loadWorkflowModal);
 
 type NavigationSubviews = {
   business: BusinessLedgerView;
@@ -280,6 +287,27 @@ export default function App() {
     () => (boot ? NAV.filter((item) => allowed(boot, item)) : []),
     [boot],
   );
+  const richerPreloadItems = useMemo<ChunkPreloadItem[]>(() => {
+    if (!boot) return [];
+    const items: ChunkPreloadItem[] = [];
+    for (const item of nav) {
+      const config = RICHER_VIEW_PRELOAD_CONFIG[item.view];
+      if (config) {
+        items.push({ key: item.view, load: config.load, priority: config.priority });
+      }
+    }
+    items.push(
+      { key: "__contract-details__", load: loadContractDetails, priority: 2 },
+      { key: "__workflow-modal__", load: loadWorkflowModal, priority: 2 },
+      { key: "__input-draft-list__", load: loadInputDraftList, priority: 2 },
+    );
+    return items;
+  }, [boot, nav]);
+  const { getPreloadProps } = useIdleChunkPreload({
+    enabled: Boolean(boot) && !loading,
+    activeKey: view,
+    items: richerPreloadItems,
+  });
   const navigationSubviews = useMemo<NavigationSubviews>(() => ({
     business: businessLedgerView,
     globalLedger: globalLedgerTab,
@@ -541,6 +569,7 @@ export default function App() {
       className={mobile ? `mobile-menu__item${view === key ? " mobile-menu__item--active" : ""}` : view === key ? "nav-item nav-item--active" : "nav-item"}
       key={key}
       type="button"
+      {...(!mobile ? getPreloadProps(key) : undefined)}
       onClick={() => {
         navigateToView(key);
         setMenuOpen(false);

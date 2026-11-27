@@ -330,13 +330,13 @@ export function MemberDirectory({
     if (roleFilter !== 'all') {
       const value =
         roleFilter === 'admin'
-          ? '平台管理员'
+          ? '系统管理员'
           : roleFilter === 'custom'
             ? '按人单配'
             : roleFilter === 'override'
               ? '含个人微调'
               : templateById.get(roleFilter.slice(4))?.name ?? roleFilter
-      chips.push({ key: 'role', label: '岗位角色', value, onRemove: () => setRoleFilter('all') })
+      chips.push({ key: 'role', label: '身份与角色', value, onRemove: () => setRoleFilter('all') })
     }
     if (managerFilter !== 'all') {
       const labels: Record<string, string> = { top: '汇报顶层', managed: '有直属上级', standalone: '独立池' }
@@ -370,8 +370,8 @@ export function MemberDirectory({
   ]
 
   const roleOptions: CountedFilterOption[] = [
-    { value: 'all', label: '全部岗位角色', count: filterCounts.total },
-    { value: 'admin', label: '平台管理员', count: filterCounts.admin },
+    { value: 'all', label: '全部身份与角色', count: filterCounts.total },
+    { value: 'admin', label: '系统管理员', count: filterCounts.admin },
     ...templates.map((tpl) => ({
       value: `tpl:${tpl.id}`,
       label: tpl.name,
@@ -520,8 +520,8 @@ export function MemberDirectory({
                   </th>
                   <th scope="col">
                     <span className="pa-th-inner">
-                      <span>岗位角色</span>
-                      <CountedColumnFilter label="岗位角色" options={roleOptions} value={roleFilter} onChange={setRoleFilter} />
+                      <span>身份与角色</span>
+                      <CountedColumnFilter label="身份与角色" options={roleOptions} value={roleFilter} onChange={setRoleFilter} />
                     </span>
                   </th>
                   <th scope="col">
@@ -577,6 +577,7 @@ export function MemberDirectory({
                       name,
                       acc.username,
                       tplName ?? '',
+                      acc.isPlatformAdmin ? '系统管理员' : '普通用户',
                       acc.isPlatformAdmin ? '平台管理员' : '普通账号',
                     ])
                     const overrides = templateOverrideSummary(acc, tpl)
@@ -608,7 +609,7 @@ export function MemberDirectory({
                         </td>
                         <td className="pa-cell-role">
                           {acc.isPlatformAdmin ? (
-                            <span className="pa-role-text pa-role-text--admin">平台管理员</span>
+                            <span className="pa-role-text pa-role-text--admin">系统管理员</span>
                           ) : tplName ? (
                             <span className="pa-role-text">
                               <span>{tplName}</span>
@@ -619,7 +620,7 @@ export function MemberDirectory({
                               ) : null}
                             </span>
                           ) : (
-                            <span className="pa-muted-text">按人单配</span>
+                            <span className="pa-muted-text">普通用户 · 按人单配</span>
                           )}
                         </td>
                         <td className="pa-cell-manager">
@@ -721,12 +722,12 @@ export function MemberDirectory({
             value={newDisplayName}
             onChange={setNewDisplayName}
           />
-          <FieldFrame label="账号身份">
+          <FieldFrame label="系统身份">
             <ChoiceSelectControl
-              label="账号身份"
+              label="系统身份"
               options={[
-                { value: 'standard', label: '普通账号' },
-                { value: 'platform_admin', label: '平台管理员' },
+                { value: 'standard', label: '普通用户' },
+                { value: 'platform_admin', label: '系统管理员' },
               ]}
               selectedValues={[newAccountType]}
               showEmptyOption={false}
@@ -737,10 +738,10 @@ export function MemberDirectory({
             />
           </FieldFrame>
           {newAccountType === 'standard' && templates.length > 0 ? (
-            <FieldFrame label="初始岗位模板（可选）">
+            <FieldFrame label="初始人员角色（可选）">
               <ChoiceSelectControl
                 allLabel="暂不绑定（按人单配）"
-                label="岗位模板"
+                label="人员角色"
                 options={templates.map((t) => ({ value: t.id, label: `${t.name}（${t.moduleKeys.length} 款）` }))}
                 selectedValues={newRoleTemplateId ? [newRoleTemplateId] : []}
                 onSelectedValuesChange={(values) => setNewRoleTemplateId(values[0] ?? '')}

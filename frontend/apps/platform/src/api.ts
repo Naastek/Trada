@@ -1,6 +1,7 @@
 import type {
   AppCustomerScopeStateDto,
   AppPagePermissionStateDto,
+  AppPermissionCatalogEntryDto,
   AppRolePermissionDefaultDto,
   BusinessPermissionCatalogItemDto,
   BusinessPermissionOverrideDto,
@@ -56,12 +57,15 @@ export interface RoleTemplateModuleRoles {
   pacta?: PactaRole
 }
 
+export type RoleTemplateModulePermissions = Partial<Record<ModuleKey, string[]>>
+
 export interface RoleTemplate {
   id: string
   name: string
   description: string
   moduleKeys: ModuleKey[]
   moduleRoles: RoleTemplateModuleRoles
+  modulePermissions?: RoleTemplateModulePermissions
   assignedAccountCount: number
   createdAt: string
   updatedAt: string
@@ -79,7 +83,9 @@ export interface RoleTemplateSyncResult {
   applied: boolean
   skippedForPlatformAdmin: boolean
   enabledModules: ModuleKey[]
+  revokedModules?: ModuleKey[]
   syncedRoles: Array<{ moduleKey: ModuleKey; role: string }>
+  syncedPermissions?: Array<{ moduleKey: ModuleKey; permissionKeys: string[] }>
   warnings: Array<{ moduleKey: ModuleKey; message: string }>
 }
 
@@ -87,7 +93,13 @@ export interface SaveRoleTemplatePayload {
   name: string
   description?: string
   moduleKeys: ModuleKey[]
-  moduleRoles: RoleTemplateModuleRoles
+  moduleRoles?: RoleTemplateModuleRoles
+  modulePermissions?: RoleTemplateModulePermissions
+}
+
+export type AppPermissionCatalogEntry = Omit<AppPermissionCatalogEntryDto, 'moduleKey' | 'catalog'> & {
+  moduleKey: ModuleKey
+  catalog: Array<BusinessPermissionCatalogItemDto & { adminOnly?: boolean; requires?: string[] }>
 }
 
 export interface CurrentAccount extends PublicAccount {
@@ -830,16 +842,41 @@ export async function setAccountManager(
   })
 }
 
+export async function getPermissionCatalogs() {
+  return requestJson<{ catalogs: AppPermissionCatalogEntry[] }>('/api/passauth/permission-catalogs')
+}
+
+export async function setAccountModulePermissions(
+  accountId: string,
+  moduleKey: ModuleKey,
+  permissionKeys: string[],
+  confirmation?: string,
+) {
+  return requestJson<{
+    moduleKey: ModuleKey
+    permissions?: CapabilityState
+    pagePermissions?: AppPagePermissionState
+  }>(`/api/passauth/accounts/${encodeURIComponent(accountId)}/permissions/${encodeURIComponent(moduleKey)}`, {
+    method: 'PUT',
+    body: JSON.stringify(confirmation ? { permissionKeys, confirmation } : { permissionKeys }),
+  })
+}
+
 export async function assignAccountRoleTemplate(
   accountId: string,
   roleTemplateId: string | null,
   applyPermissions = true,
+  revokeUnlistedModules = false,
 ) {
   return requestJson<{ account: AccountWithGrants; syncResult: RoleTemplateSyncResult }>(
     `/api/passauth/accounts/${encodeURIComponent(accountId)}/role-template`,
     {
       method: 'PUT',
-      body: JSON.stringify({ roleTemplateId, applyPermissions }),
+      body: JSON.stringify({
+        roleTemplateId,
+        applyPermissions,
+        ...(revokeUnlistedModules ? { revokeUnlistedModules: true } : {}),
+      }),
     },
   )
 }

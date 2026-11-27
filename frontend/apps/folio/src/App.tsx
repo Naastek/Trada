@@ -9,6 +9,7 @@ import { FeishuSettingsProvider, FeishuSettingsSidebarAction, FeishuSettingsMobi
 import { MobileConnectionStatus, SidebarUserMenu, SidebarUserMenuAction } from '@trada/ui/shell'
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useIdleChunkPreload, type ChunkPreloadItem } from '@trada/ui/chunkPreload'
 import { Button as PopoverButton, Dialog, DialogTrigger, Popover, Tab, TabList, TabPanel, Tabs } from 'react-aria-components'
 import { Boxes, Building2, ExternalLink, FileCheck2, Files, History, ListTodo, LogOut, Package, Paperclip, Plus, RefreshCw, Save, Server, Stamp, UsersRound, Warehouse } from 'lucide-react'
 import { getAppReleaseVersion } from '@trada/shared/releaseVersions'
@@ -42,17 +43,29 @@ import {
 import { canonicalFolioStatus, catalogColumnField, folioRecordStatus, folioTableColumns, matchesSearchQuery, matchesStatusScope, nextFolioSort, sortFolioRows, sameFillValue, usesDerivedNetWeight, type FolioSort, type FolioStatusScope } from './folioTable'
 import { clearShellSessionSnapshot, readShellSessionSnapshot, writeShellSessionSnapshot } from './shellSessionSnapshot'
 
-const CatalogEditorFields = lazy(() => import('./EntityEditorFields').then((m) => ({ default: m.CatalogEditorFields })))
-const FolioCatalogTable = lazy(() => import('./FolioCatalogTable').then((m) => ({ default: m.FolioCatalogTable })))
-const FolioLocationTable = lazy(() => import('./FolioCatalogTable').then((m) => ({ default: m.FolioLocationTable })))
-const FolioHistory = lazy(() => import('./FolioHistory').then((m) => ({ default: m.FolioHistory })))
-const FolioHistoryPage = lazy(() => import('./FolioHistoryPage').then((m) => ({ default: m.FolioHistoryPage })))
-const FolioTasksPage = lazy(() => import('./FolioTasksPage').then((m) => ({ default: m.FolioTasksPage })))
-const ContractEditorModal = lazy(() => import('../../../integrations/contractEntry').then((m) => ({ default: m.ContractEditorModal })))
-const ContractFulfillmentPanel = lazy(() => import('../../../integrations/folioCatalog').then((m) => ({ default: m.ContractFulfillmentPanel })))
-const EntityStampsPanel = lazy(() => import('../../../integrations/folioCatalog').then((m) => ({ default: m.EntityStampsPanel })))
-const FolioSigningAssetsWorkspace = lazy(() => import('../../../integrations/folioCatalog').then((m) => ({ default: m.FolioSigningAssetsWorkspace })))
-const EntityContacts = lazy(() => import('./EntityContacts').then((m) => ({ default: m.EntityContacts })))
+const loadCatalogEditorFields = () => import('./EntityEditorFields').then((m) => ({ default: m.CatalogEditorFields }))
+const loadFolioCatalogTable = () => import('./FolioCatalogTable').then((m) => ({ default: m.FolioCatalogTable }))
+const loadFolioLocationTable = () => import('./FolioCatalogTable').then((m) => ({ default: m.FolioLocationTable }))
+const loadFolioHistory = () => import('./FolioHistory').then((m) => ({ default: m.FolioHistory }))
+const loadFolioHistoryPage = () => import('./FolioHistoryPage').then((m) => ({ default: m.FolioHistoryPage }))
+const loadFolioTasksPage = () => import('./FolioTasksPage').then((m) => ({ default: m.FolioTasksPage }))
+const loadContractEditorModal = () => import('../../../integrations/contractEntry').then((m) => ({ default: m.ContractEditorModal }))
+const loadContractFulfillmentPanel = () => import('../../../integrations/folioCatalog').then((m) => ({ default: m.ContractFulfillmentPanel }))
+const loadEntityStampsPanel = () => import('../../../integrations/folioCatalog').then((m) => ({ default: m.EntityStampsPanel }))
+const loadFolioSigningAssetsWorkspace = () => import('../../../integrations/folioCatalog').then((m) => ({ default: m.FolioSigningAssetsWorkspace }))
+const loadEntityContacts = () => import('./EntityContacts').then((m) => ({ default: m.EntityContacts }))
+
+const CatalogEditorFields = lazy(loadCatalogEditorFields)
+const FolioCatalogTable = lazy(loadFolioCatalogTable)
+const FolioLocationTable = lazy(loadFolioLocationTable)
+const FolioHistory = lazy(loadFolioHistory)
+const FolioHistoryPage = lazy(loadFolioHistoryPage)
+const FolioTasksPage = lazy(loadFolioTasksPage)
+const ContractEditorModal = lazy(loadContractEditorModal)
+const ContractFulfillmentPanel = lazy(loadContractFulfillmentPanel)
+const EntityStampsPanel = lazy(loadEntityStampsPanel)
+const FolioSigningAssetsWorkspace = lazy(loadFolioSigningAssetsWorkspace)
+const EntityContacts = lazy(loadEntityContacts)
 
 function isOwnEntityRecord(record: FolioRecord | null | undefined): boolean {
   return Boolean(record && record.kind === 'entities' && Array.isArray(record.fields['主体用途']) && record.fields['主体用途'].includes('我方主体'))
@@ -310,6 +323,31 @@ export default function App() {
   const embedFooterRef = useRef<HTMLDivElement>(null)
   const displayCatalogs = useMemo(() => boot?.catalogs.map(item =>
     item.key === 'locations' ? { ...item, label: '地点' } : item) ?? [], [boot?.catalogs])
+  const folioPreloadItems = useMemo<ChunkPreloadItem[]>(() => {
+    if (!boot) return []
+    const items: ChunkPreloadItem[] = displayCatalogs.map((item) => ({
+      key: item.key,
+      load: item.key === 'locations' ? loadFolioLocationTable : loadFolioCatalogTable,
+      priority: 0,
+    }))
+    items.push(
+      { key: 'tasks', load: loadFolioTasksPage, priority: 0 },
+      { key: 'history', load: loadFolioHistoryPage, priority: 1 },
+      { key: 'signing-assets', load: loadFolioSigningAssetsWorkspace, priority: 2 },
+      { key: '__catalog-editor__', load: loadCatalogEditorFields, priority: 2 },
+      { key: '__contract-editor__', load: loadContractEditorModal, priority: 2 },
+      { key: '__entity-contacts__', load: loadEntityContacts, priority: 2 },
+      { key: '__folio-history-drawer__', load: loadFolioHistory, priority: 2 },
+      { key: '__entity-stamps__', load: loadEntityStampsPanel, priority: 2 },
+      { key: '__contract-fulfillment__', load: loadContractFulfillmentPanel, priority: 2 },
+    )
+    return items
+  }, [boot, displayCatalogs])
+  const { getPreloadProps } = useIdleChunkPreload({
+    enabled: Boolean(boot),
+    activeKey: view,
+    items: folioPreloadItems,
+  })
   const catalog = displayCatalogs.find(item => item.key === (selected?.kind ?? view)) ?? (ACTIVITY_VIEWS.has(view) ? undefined : displayCatalogs[0])
   const [mobileEditor, setMobileEditor] = useState(() => window.matchMedia?.('(max-width: 1023px)').matches ?? false)
   useEffect(() => {
@@ -915,11 +953,11 @@ export default function App() {
     const Icon = CATALOG_ICONS[item.key as keyof typeof CATALOG_ICONS] ?? Files
     const active = view === item.key
     const className = mobile ? `mobile-menu__item${active ? ' mobile-menu__item--active' : ''}` : `nav-item${active ? ' nav-item--active' : ''}`
-    return <button aria-current={active ? 'page' : undefined} className={className} disabled={saving || uploading} key={item.key} title={item.label} type="button" onClick={() => void chooseView(item.key)}><Icon aria-hidden="true" size={16} /><span className="nav-item__label">{item.label}</span></button>
+    return <button aria-current={active ? 'page' : undefined} className={className} disabled={saving || uploading} key={item.key} title={item.label} type="button" {...(!mobile ? getPreloadProps(item.key) : undefined)} onClick={() => void chooseView(item.key)}><Icon aria-hidden="true" size={16} /><span className="nav-item__label">{item.label}</span></button>
   })}{[{ key: 'signing-assets', label: '印章与签名', Icon: Stamp }, { key: 'history', label: '修改记录', Icon: History }, { key: 'tasks', label: '待处理事项', Icon: ListTodo }].map(({ key, label, Icon }) => {
     const active = view === key
     const className = mobile ? `mobile-menu__item${active ? ' mobile-menu__item--active' : ''}` : `nav-item${active ? ' nav-item--active' : ''}`
-    return <button aria-current={active ? 'page' : undefined} className={className} disabled={saving || uploading} key={key} title={key === 'tasks' && taskCountsError ? '待处理事项，数量暂未更新' : label} type="button" onClick={() => void chooseView(key)}><Icon aria-hidden="true" size={16} /><span className="nav-item__label">{label}</span>{key === 'tasks' && taskCounts ? <PendingCountBadge count={taskCounts.pending} label="事项" /> : null}</button>
+    return <button aria-current={active ? 'page' : undefined} className={className} disabled={saving || uploading} key={key} title={key === 'tasks' && taskCountsError ? '待处理事项，数量暂未更新' : label} type="button" {...(!mobile ? getPreloadProps(key) : undefined)} onClick={() => void chooseView(key)}><Icon aria-hidden="true" size={16} /><span className="nav-item__label">{label}</span>{key === 'tasks' && taskCounts ? <PendingCountBadge count={taskCounts.pending} label="事项" /> : null}</button>
   })}</nav>
 
   const editorLabel = catalog?.label

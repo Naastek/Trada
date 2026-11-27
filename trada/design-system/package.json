@@ -26,6 +26,10 @@
   },
   "exports": {
     "./mobileRefresh": "./src/mobileRefresh.ts",
+    "./chunkPreload": {
+      "types": "./src/chunkPreload.ts",
+      "default": "./src/chunkPreload.ts"
+    },
     "./dynamicSummary": {
       "types": "./src/dynamicSummary.tsx",
       "default": "./src/dynamicSummary.tsx"

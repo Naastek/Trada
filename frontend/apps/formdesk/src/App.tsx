@@ -5,6 +5,7 @@ import { MobileMenuSection, SidebarFolioGroup, SidebarNavGroup, SidebarUserMenu,
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { displayRemark } from "@trada/ui/displayRemark"
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useIdleChunkPreload, type ChunkPreloadItem } from '@trada/ui/chunkPreload'
 import { BookUser, Building2, Eye, FileText, LogOut, Package, ScrollText, Settings, SlidersHorizontal, Signature, Warehouse } from "lucide-react"
 import { appBrandFor, appSwitchOptionsFor } from "@trada/ui/appSwitch"
 import { getAppReleaseVersion } from "@trada/shared/releaseVersions"
@@ -44,21 +45,21 @@ import type { PreferencesHubTab } from "./features/preferences/PreferencesHubWor
 import { canAccessFormDeskSettings } from "./features/settings/FormDeskSettingsWorkspace"
 import { useLiveBootstrap } from './useLiveBootstrap'
 
-const FolioCatalogWorkspace = lazy(() =>
-  import('../../../integrations/folioCatalog').then((mod) => ({ default: mod.FolioCatalogWorkspace })),
-)
-const ContractEditorModal = lazy(() =>
-  import('../../../integrations/contractEntry').then((mod) => ({ default: mod.ContractEditorModal })),
-)
-const FolioSigningAssetsWorkspace = lazy(() =>
-  import('../../../integrations/folioCatalog').then((mod) => ({ default: mod.FolioSigningAssetsWorkspace })),
-)
-const PreferencesHubWorkspace = lazy(() =>
-  import('./features/preferences/PreferencesHubWorkspace').then((mod) => ({ default: mod.PreferencesHubWorkspace })),
-)
-const FormDeskSettingsWorkspace = lazy(() =>
-  import('./features/settings/FormDeskSettingsWorkspace').then((mod) => ({ default: mod.FormDeskSettingsWorkspace })),
-)
+const loadFolioCatalogWorkspace = () =>
+  import('../../../integrations/folioCatalog').then((mod) => ({ default: mod.FolioCatalogWorkspace }))
+const FolioCatalogWorkspace = lazy(loadFolioCatalogWorkspace)
+const loadContractEditorModal = () =>
+  import('../../../integrations/contractEntry').then((mod) => ({ default: mod.ContractEditorModal }))
+const ContractEditorModal = lazy(loadContractEditorModal)
+const loadFolioSigningAssetsWorkspace = () =>
+  import('../../../integrations/folioCatalog').then((mod) => ({ default: mod.FolioSigningAssetsWorkspace }))
+const FolioSigningAssetsWorkspace = lazy(loadFolioSigningAssetsWorkspace)
+const loadPreferencesHubWorkspace = () =>
+  import('./features/preferences/PreferencesHubWorkspace').then((mod) => ({ default: mod.PreferencesHubWorkspace }))
+const PreferencesHubWorkspace = lazy(loadPreferencesHubWorkspace)
+const loadFormDeskSettingsWorkspace = () =>
+  import('./features/settings/FormDeskSettingsWorkspace').then((mod) => ({ default: mod.FormDeskSettingsWorkspace }))
+const FormDeskSettingsWorkspace = lazy(loadFormDeskSettingsWorkspace)
 
 type NavGroup = 'draft' | 'folio' | 'settings'
 type NavItem = { id: ViewKey; label: string; icon: typeof FileText; permissionKey: FormDeskPagePermissionKey; group: NavGroup }
@@ -225,14 +226,36 @@ function AccessDeniedScreen({ message }: { message: string }) {
   return <SharedAccessDeniedScreen eyebrow={APP_BRAND.subtitle} heading="暂无 FormDesk 访问权限" message={message} />
 }
 
+function formDeskPreloadItems(navItems: NavItem[]): ChunkPreloadItem[] {
+  const items: ChunkPreloadItem[] = []
+  const hasFolioCatalog = navItems.some((item) => item.id in FOLIO_CATALOG_VIEWS)
+  for (const item of navItems) {
+    if (item.id in FOLIO_CATALOG_VIEWS) {
+      items.push({ key: item.id, load: loadFolioCatalogWorkspace, priority: 1 })
+    } else if (item.id === 'signingPresets') {
+      items.push({ key: item.id, load: loadFolioSigningAssetsWorkspace, priority: 2 })
+    } else if (item.id === 'preferences') {
+      items.push({ key: item.id, load: loadPreferencesHubWorkspace, priority: 1 })
+    } else if (item.id === 'settings') {
+      items.push({ key: item.id, load: loadFormDeskSettingsWorkspace, priority: 2 })
+    }
+  }
+  if (hasFolioCatalog || navItems.some((item) => item.id === 'draft')) {
+    items.push({ key: '__contract-editor__', load: loadContractEditorModal, priority: 2 })
+  }
+  return items
+}
+
 function FormDeskSidebarNav({
   activeView,
   user,
   onNavigate,
+  getPreloadProps,
 }: {
   activeView: ViewKey
   user: UserRecord
   onNavigate: (view: ViewKey) => Promise<boolean>
+  getPreloadProps?: (key: string) => { onMouseEnter: () => void; onFocus: () => void }
 }) {
   const navItems = createNavigationItems(user)
   const draftItems = navItems.filter((item) => item.group === 'draft')
@@ -248,6 +271,7 @@ function FormDeskSidebarNav({
         key={item.id}
         aria-current={active ? 'page' : undefined}
         className={active ? 'nav-item nav-item--active' : 'nav-item'}
+        {...(getPreloadProps ? getPreloadProps(item.id) : undefined)}
         onClick={() => void onNavigate(item.id)}
         type="button"
       >
@@ -389,6 +413,15 @@ export default function App() {
   const { confirm, confirmDialog } = useConfirmDialog()
   const sessionExpired = useSessionGuard(Boolean(bootstrap) && !needsLogin && !loggingOut)
   useLiveBootstrap(bootstrap, setBootstrap, !loading && !loggingOut && !sessionExpired && !needsLogin && !previewSwitchBusy)
+  const preloadItems = useMemo(
+    () => (bootstrap ? formDeskPreloadItems(createNavigationItems(bootstrap.currentUser)) : []),
+    [bootstrap],
+  )
+  const { getPreloadProps } = useIdleChunkPreload({
+    enabled: Boolean(bootstrap) && !loading,
+    activeKey: activeView,
+    items: preloadItems,
+  })
 
   function pushToast(text: string, tone: ToastTone = 'info') {
     dispatchFormDeskToast(text, tone)
@@ -744,7 +777,7 @@ export default function App() {
       mainClassName="main-area"
       appSwitchOptions={APP_SWITCH_OPTIONS}
       version={getAppReleaseVersion('formdesk')}
-      nav={<FormDeskSidebarNav activeView={activeView} user={bootstrap.currentUser} onNavigate={handleNavigate} />}
+      nav={<FormDeskSidebarNav activeView={activeView} user={bootstrap.currentUser} onNavigate={handleNavigate} getPreloadProps={getPreloadProps} />}
       footer={
         <SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={(() => {
                 const currentUser = bootstrap.authenticatedUser ?? bootstrap.currentUser

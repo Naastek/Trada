@@ -6,6 +6,7 @@ import { AccountThemeProvider } from '../../../integrations/themePreference'
 import { FeishuSettingsProvider, FeishuSettingsSidebarAction, FeishuSettingsMobileAction } from '../../../integrations/feishuIdentity'
 import { SidebarNavGroup, SidebarUserMenu, SidebarUserMenuAction } from '@trada/ui/shell'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useIdleChunkPreload, type ChunkPreloadItem } from '@trada/ui/chunkPreload'
 import { ArrowLeft, Bell, CheckCircle2, Download, FileCheck2, FileJson, FileSearch, FileUp, FolderCheck, History, Inbox, LogOut, Plus, ScanText, Save, Settings2, TriangleAlert } from 'lucide-react'
 import { getAppReleaseVersion } from '@trada/shared/releaseVersions'
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
@@ -27,13 +28,21 @@ import { clearWorkbench, createFeishuApprovalRevision, deleteCategory, downloadC
 import type { RuleFocusRequest } from './components/RuleWorkspace'
 import { clearShellSessionSnapshot, readShellSessionSnapshot, writeShellSessionSnapshot } from './shellSessionSnapshot'
 
-const AuditLog = lazy(() => import('./components/AuditLog').then((mod) => ({ default: mod.AuditLog })))
-const PdfExportSettingsPage = lazy(() => import('./components/PdfExportSettingsPage').then((mod) => ({ default: mod.PdfExportSettingsPage })))
-const RuleWorkspace = lazy(() => import('./components/RuleWorkspace').then((mod) => ({ default: mod.RuleWorkspace })))
-const Workbench = lazy(() => import('./components/Workbench').then((mod) => ({ default: mod.Workbench })))
-const FeishuIntegrationPage = lazy(() => import('./components/FeishuIntegrationPage').then((mod) => ({ default: mod.FeishuIntegrationPage })))
-const FeishuIdentityMappingsPage = lazy(() => import('./components/FeishuIdentityMappingsPage').then((mod) => ({ default: mod.FeishuIdentityMappingsPage })))
-const FeishuInboxPage = lazy(() => import('./components/FeishuInboxPage').then((mod) => ({ default: mod.FeishuInboxPage })))
+const loadAuditLog = () => import('./components/AuditLog').then((mod) => ({ default: mod.AuditLog }))
+const loadPdfExportSettingsPage = () => import('./components/PdfExportSettingsPage').then((mod) => ({ default: mod.PdfExportSettingsPage }))
+const loadRuleWorkspace = () => import('./components/RuleWorkspace').then((mod) => ({ default: mod.RuleWorkspace }))
+const loadWorkbench = () => import('./components/Workbench').then((mod) => ({ default: mod.Workbench }))
+const loadFeishuIntegrationPage = () => import('./components/FeishuIntegrationPage').then((mod) => ({ default: mod.FeishuIntegrationPage }))
+const loadFeishuIdentityMappingsPage = () => import('./components/FeishuIdentityMappingsPage').then((mod) => ({ default: mod.FeishuIdentityMappingsPage }))
+const loadFeishuInboxPage = () => import('./components/FeishuInboxPage').then((mod) => ({ default: mod.FeishuInboxPage }))
+
+const AuditLog = lazy(loadAuditLog)
+const PdfExportSettingsPage = lazy(loadPdfExportSettingsPage)
+const RuleWorkspace = lazy(loadRuleWorkspace)
+const Workbench = lazy(loadWorkbench)
+const FeishuIntegrationPage = lazy(loadFeishuIntegrationPage)
+const FeishuIdentityMappingsPage = lazy(loadFeishuIdentityMappingsPage)
+const FeishuInboxPage = lazy(loadFeishuInboxPage)
 
 type View = 'workbench' | 'feishu-inbox' | 'rules' | 'test' | 'audit' | 'pdf-export-settings' | 'feishu' | 'feishu-identities'
 type Editor = { category: RuleCategory | null; name: string; form: string; note: string }
@@ -164,6 +173,26 @@ export default function App() {
   const sessionExpired = useIdleSessionGuard({ checkSession: checkPassAuthSession, enabled: Boolean(state) && !needsLogin && !loggingOut, keepAlive: fetchState, passAuthKeepAlive: refreshPassAuthSession, sessionExpiredEventName: SESSION_EXPIRED_EVENT })
   const categories = useMemo(() => state?.categories ?? [], [state])
   const visibleNav = useMemo(() => NAV.filter((item) => !('adminOnly' in item) || !item.adminOnly || isPlatformAdmin), [isPlatformAdmin])
+  const preloadItems = useMemo<ChunkPreloadItem[]>(() => {
+    const items: ChunkPreloadItem[] = []
+    for (const item of visibleNav) {
+      if (item.view === 'workbench') items.push({ key: 'workbench', load: loadWorkbench, priority: 0 })
+      else if (item.view === 'feishu-inbox') items.push({ key: 'feishu-inbox', load: loadFeishuInboxPage, priority: 0 })
+      else if (item.view === 'rules') items.push({ key: 'rules', load: loadRuleWorkspace, priority: 1 })
+      else if (item.view === 'audit') items.push({ key: 'audit', load: loadAuditLog, priority: 2 })
+      else if (item.view === 'pdf-export-settings') items.push({ key: 'pdf-export-settings', load: loadPdfExportSettingsPage, priority: 2 })
+    }
+    items.push({ key: 'feishu', load: loadFeishuIntegrationPage, priority: 2 })
+    if (isPlatformAdmin) {
+      items.push({ key: 'feishu-identities', load: loadFeishuIdentityMappingsPage, priority: 2 })
+    }
+    return items
+  }, [isPlatformAdmin, visibleNav])
+  const { getPreloadProps } = useIdleChunkPreload({
+    enabled: !loading && Boolean(state) && !needsLogin,
+    activeKey: view,
+    items: preloadItems,
+  })
   useEffect(() => {
     const canOpenView = visibleNav.some((item) => item.view === view) || view === 'feishu' || (view === 'feishu-identities' && isPlatformAdmin)
     if (state && !canOpenView) {
@@ -395,7 +424,7 @@ export default function App() {
   ) : null
   return <AccountThemeProvider toastEventName="expenses:toast" authUserId={authUserId}><SummaryPreferencesProvider appId="expenses" userId={authUserId}><FeishuSettingsProvider key={authUserId} disabled={sessionExpired}>{integrationContent ?? <AppShell
     collapsed={sidebarCollapsed} onToggleCollapsed={() => setSidebarCollapsed((value) => !value)} brand={APP_BRAND} appSwitchOptions={APP_SWITCH_OPTIONS} version={getAppReleaseVersion('expenses')}
-    nav={<nav aria-label="Expenses 主导航" className="nav-list">{NAV_GROUPS.map((group) => { const items = visibleNav.filter((item) => item.group === group); return items.length ? <SidebarNavGroup key={group} label={group}>{items.map(({ view: target, label, icon: Icon }) => <button aria-current={view === target ? 'page' : undefined} className={view === target ? 'nav-item nav-item--active' : 'nav-item'} key={target} type="button" onClick={() => void navigateTo(target)}><Icon aria-hidden="true" size={16} /><span className="nav-item__label">{label}</span></button>)}</SidebarNavGroup> : null })}</nav>}
+    nav={<nav aria-label="Expenses 主导航" className="nav-list">{NAV_GROUPS.map((group) => { const items = visibleNav.filter((item) => item.group === group); return items.length ? <SidebarNavGroup key={group} label={group}>{items.map(({ view: target, label, icon: Icon }) => <button aria-current={view === target ? 'page' : undefined} className={view === target ? 'nav-item nav-item--active' : 'nav-item'} key={target} type="button" {...getPreloadProps(target)} onClick={() => void navigateTo(target)}><Icon aria-hidden="true" size={16} /><span className="nav-item__label">{label}</span></button>)}</SidebarNavGroup> : null })}</nav>}
     footer={<SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={{ displayName: currentUserName, role: isPlatformAdmin ? '管理员' : '普通用户' }}>
 <SidebarUserMenuAction disabled={loggingOut} icon={<LogOut size={15} />} label="退出到登录页" onClick={() => void logout()} />
 </SidebarUserMenu>}

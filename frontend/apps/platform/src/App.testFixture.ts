@@ -206,6 +206,81 @@ function mockFetchForAdmin() {
       return jsonResponse({ accounts: [operatorAccount, disabledAccount, adminListAccount] })
     }
 
+    if (url === '/api/passauth/permission-catalogs' && method === 'GET') {
+      return jsonResponse({
+        catalogs: [
+          {
+            moduleKey: 'formdesk',
+            paradigm: 'profile_permissions',
+            catalog: formDeskPagePermissions.catalog,
+            defaultPermissionKeys: formDeskPagePermissions.roleDefaultPermissionKeys,
+            available: true,
+          },
+          {
+            moduleKey: 'stoka',
+            paradigm: 'profile_permissions',
+            catalog: stokaPagePermissions.catalog,
+            defaultPermissionKeys: stokaPagePermissions.roleDefaultPermissionKeys,
+            available: true,
+          },
+          {
+            moduleKey: 'pacta',
+            paradigm: 'profile_permissions',
+            catalog: [
+              { key: 'pacta.contracts.read', label: '查看合同', group: '合同管理' },
+              { key: 'pacta.contracts.write', label: '编辑合同', group: '合同管理' },
+              { key: 'pacta.contracts.assign_owner', label: '指派业务负责人', group: '合同管理' },
+              { key: 'pacta.customer_scope.all', label: '查看全部客户集团', group: '数据范围' },
+            ],
+            defaultPermissionKeys: ['pacta.contracts.read', 'pacta.contracts.write'],
+            available: true,
+          },
+          {
+            moduleKey: 'richer',
+            paradigm: 'profile_permissions',
+            catalog: richerPagePermissions.catalog,
+            defaultPermissionKeys: richerPagePermissions.roleDefaultPermissionKeys,
+            available: true,
+          },
+          {
+            moduleKey: 'seal',
+            paradigm: 'profile_permissions',
+            catalog: sealPagePermissions.catalog,
+            defaultPermissionKeys: sealPagePermissions.roleDefaultPermissionKeys,
+            available: true,
+          },
+          {
+            moduleKey: 'folio',
+            paradigm: 'capability',
+            catalog: [{ key: 'view', label: '查看资料', group: '功能' }],
+            defaultPermissionKeys: ['view'],
+            available: true,
+          },
+        ],
+      })
+    }
+
+    const unifiedPermMatch = /^\/api\/passauth\/accounts\/([^/]+)\/permissions\/([^/]+)$/.exec(url)
+    if (unifiedPermMatch && method === 'PUT') {
+      const moduleKey = unifiedPermMatch[2]
+      const body = JSON.parse(String(init?.body)) as { permissionKeys: string[] }
+      const base =
+        moduleKey === 'formdesk'
+          ? formDeskPagePermissions
+          : moduleKey === 'stoka'
+            ? stokaPagePermissions
+            : moduleKey === 'seal'
+              ? sealPagePermissions
+              : richerPagePermissions
+      return jsonResponse({
+        moduleKey,
+        pagePermissions: {
+          ...base,
+          effectivePermissionKeys: body.permissionKeys,
+        },
+      })
+    }
+
     if (url === '/api/passauth/system/connections' && method === 'GET') {
       return jsonResponse({
         connections: [
