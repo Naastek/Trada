@@ -17,7 +17,7 @@ export function moduleDefaultRoleLabel(account: PublicAccount, moduleKey: Module
   if (account.isPlatformAdmin) {
     return '平台管理员'
   }
-  if (moduleKey === 'expenses' || moduleKey === 'calculator' || moduleKey === 'folio' || moduleKey === 'buttercheck' || moduleKey === 'label') return '普通用户'
+  if (moduleKey === 'expenses' || moduleKey === 'calculator' || moduleKey === 'folio' || moduleKey === 'buttercheck' || moduleKey === 'label' || moduleKey === 'pacta') return '普通用户'
   if (snapshot?.isLoading) return '正在读取角色'
   const result = snapshot?.permissions?.[moduleKey]
   if (!result || !result.ok) return '角色暂不可用'

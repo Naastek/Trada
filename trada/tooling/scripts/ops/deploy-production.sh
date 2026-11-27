@@ -22,7 +22,7 @@ fi
 
 deploy_usage='Usage: npm run deploy:production -- --confirm-production-head <full-commit-sha> [--full | (--folio-read-model | --tools-only) [--recover-failed-commit <failed-full-sha>] | --app <app>] [--prebuilt-apps <frontend-bundle-directory> | --prebuilt-images <bundle-directory> --prebuilt-manifest-sha256 <trusted-sha256>] [--confirm-risky-change]'
 
-if [[ "${1:-}" != "--confirm-production-head" || !( "$#" -eq 2 || ( "$#" -eq 3 && ( "${3:-}" == --full || "${3:-}" == --folio-read-model || "${3:-}" == --tools-only ) ) || ( "$#" -eq 4 && "${3:-}" == --app && "${4:-}" =~ ^(passauth|formdesk|stoka|seal|expenses|richer|calculator|folio|buttercheck|label)$ ) || ( "$#" -eq 5 && ( "${3:-}" == --folio-read-model || "${3:-}" == --tools-only ) && "${4:-}" == --recover-failed-commit && "${5:-}" =~ ^[a-f0-9]{40}$ ) ) ]]; then
+if [[ "${1:-}" != "--confirm-production-head" || !( "$#" -eq 2 || ( "$#" -eq 3 && ( "${3:-}" == --full || "${3:-}" == --folio-read-model || "${3:-}" == --tools-only ) ) || ( "$#" -eq 4 && "${3:-}" == --app && "${4:-}" =~ ^(passauth|formdesk|stoka|seal|expenses|richer|calculator|folio|buttercheck|label|pacta)$ ) || ( "$#" -eq 5 && ( "${3:-}" == --folio-read-model || "${3:-}" == --tools-only ) && "${4:-}" == --recover-failed-commit && "${5:-}" =~ ^[a-f0-9]{40}$ ) ) ]]; then
   echo "Production deployment requires an explicit, exact commit confirmation." >&2
   echo "$deploy_usage" >&2
   exit 2
@@ -111,6 +111,7 @@ calculator_web_root="${TRADA_CALCULATOR_WEB_ROOT:-/var/www/calculator}"
 folio_web_root="${TRADA_FOLIO_WEB_ROOT:-/var/www/folio}"
 buttercheck_web_root="${TRADA_BUTTERCHECK_WEB_ROOT:-/var/www/buttercheck}"
 label_web_root="${TRADA_LABEL_WEB_ROOT:-/var/www/label}"
+pacta_web_root="${TRADA_PACTA_WEB_ROOT:-/var/www/pacta}"
 stoka_static_parent="${TRADA_STOKA_STATIC_PARENT:-}"
 # Compatibility hints only: the remote preflight refuses surviving retired artifacts.
 passauth_env_file="${TRADA_PASSAUTH_ENV_FILE:-}"
@@ -227,6 +228,7 @@ require_value TRADA_CALCULATOR_WEB_ROOT "$calculator_web_root"
 require_value TRADA_FOLIO_WEB_ROOT "$folio_web_root"
 require_value TRADA_BUTTERCHECK_WEB_ROOT "$buttercheck_web_root"
 require_value TRADA_LABEL_WEB_ROOT "$label_web_root"
+require_value TRADA_PACTA_WEB_ROOT "$pacta_web_root"
 require_value TRADA_STOKA_STATIC_PARENT "$stoka_static_parent"
 require_value TRADA_PASSAUTH_ENV_FILE "$passauth_env_file"
 require_value TRADA_PASSAUTH_DATA_DIR "$passauth_data_dir"
@@ -265,6 +267,7 @@ for remote_path_entry in \
   "TRADA_FOLIO_WEB_ROOT:$folio_web_root" \
   "TRADA_BUTTERCHECK_WEB_ROOT:$buttercheck_web_root" \
   "TRADA_LABEL_WEB_ROOT:$label_web_root" \
+  "TRADA_PACTA_WEB_ROOT:$pacta_web_root" \
   "TRADA_STOKA_STATIC_PARENT:$stoka_static_parent" \
   "TRADA_PASSAUTH_ENV_FILE:$passauth_env_file" \
   "TRADA_PASSAUTH_DATA_DIR:$passauth_data_dir" \
@@ -494,6 +497,7 @@ remote_values=(
   "$label_web_root"
   "$label_sqlite_path"
   "$buttercheck_sqlite_path"
+  "$pacta_web_root"
 )
 encoded_remote_values=()
 for value in "${remote_values[@]}"; do
@@ -587,3 +591,6 @@ wait_for_public_status public-buttercheck-api "$public_origin/trada/buttercheck/
 wait_for_public_status public-label "$public_origin/trada/label/"
 wait_for_public_status public-label-api "$public_origin/trada/label/api/bootstrap" 401
 wait_for_public_status public-label-health "$public_origin/trada/label/api/health"
+wait_for_public_status public-pacta "$public_origin/trada/pacta/"
+wait_for_public_status public-pacta-api "$public_origin/trada/pacta/api/bootstrap" 401
+wait_for_public_status public-pacta-health "$public_origin/trada/pacta/api/health"

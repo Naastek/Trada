@@ -62,8 +62,8 @@ export function relocatedMigrationPaths(candidateRoot, baselineRoots, baseline, 
   }
   return relocated
 }
-export const frontendApps = ['passauth', 'formdesk', 'stoka', 'seal', 'expenses', 'richer', 'calculator', 'folio', 'buttercheck', 'label']
-const backendApps = ['formdesk', 'stoka', 'seal', 'expenses', 'richer', 'calculator', 'folio', 'buttercheck', 'label']
+export const frontendApps = ['passauth', 'formdesk', 'stoka', 'seal', 'expenses', 'richer', 'calculator', 'folio', 'buttercheck', 'label', 'pacta']
+const backendApps = ['formdesk', 'stoka', 'seal', 'expenses', 'richer', 'calculator', 'folio', 'buttercheck', 'label', 'pacta']
 const isFrontendApp = (app) => frontendApps.includes(app)
 const HASHED_ASSET_BASENAME = /^.+-[A-Za-z0-9_-]{8,}(?:-date-picker)?\.(?:[cm]?js|css|woff2?|ttf|otf|svg|png|jpe?g|webp|gif|ico|wasm|map)$/i
 const NON_PUBLIC_STATIC_NAME = /^\.env(?:\.|$)|\.(?:sqlite|pem|key)$|\.test\.[cm]?[jt]sx?$/i
@@ -596,7 +596,7 @@ function main(args) {
   } else if (command === 'backend-unit') {
     const [planFile, app, candidateRoot, output] = values
     const entry = readJson(planFile).expectedBackends[app]
-    const service = ['folio', 'buttercheck', 'label'].includes(app) ? `trada-${app}` : app
+    const service = ['folio', 'buttercheck', 'label', 'pacta'].includes(app) ? `trada-${app}` : app
     const contents = readFileSync(path.join(entry.config.unitDir, `${service}.service`), 'utf8')
     writeFileSync(output, rewriteBackendUnit(contents, app, entry.root, candidateRoot), { flag: 'wx', mode: 0o600 })
   } else if (command === 'backend-proof') {

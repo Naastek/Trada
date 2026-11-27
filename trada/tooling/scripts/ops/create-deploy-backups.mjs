@@ -24,13 +24,14 @@ import {
   readPrivateRegularFileStable,
   securePrivateDirectory,
   verifyFolioPostgresPlainDumpFile,
+  verifyPactaPostgresPlainDumpFile,
   verifyStokaPostgresPlainDumpFile,
   withStablePrivateRegularFile,
   writeBackupIntegrityManifest,
   writePrivateFileAtomic,
 } from './backup-integrity.mjs'
 
-const BUSINESS_APPS = new Set(['formdesk', 'stoka', 'seal', 'expenses', 'richer', 'calculator', 'folio', 'buttercheck', 'label'])
+const BUSINESS_APPS = new Set(['formdesk', 'stoka', 'seal', 'expenses', 'richer', 'calculator', 'folio', 'buttercheck', 'label', 'pacta'])
 const RICHER_MANIFEST_FILENAME = 'richer-backup-manifest.json'
 
 const SQLITE_SPECS = Object.freeze({
@@ -98,6 +99,7 @@ export const deploymentBackupCapabilities = Object.freeze({
   folio: Object.freeze({ kind: 'postgresql' }),
   stoka: Object.freeze({ kind: 'postgresql' }),
   richer: Object.freeze({ kind: 'postgresql' }),
+  pacta: Object.freeze({ kind: 'postgresql' }),
 })
 
 function secureDirectory(directory) {
@@ -582,6 +584,16 @@ export function createAppDeploymentBackupManifest(directory, operation, apps, {
       { label: 'stoka.sql app deployment backup' },
     )
     artifacts.stoka = verifyStokaPostgresPlainDumpFile(stokaPath)
+  }
+
+  if (selected.has('pacta')) {
+    const pactaPath = path.join(directory, 'pacta.sql')
+    withStablePrivateRegularFile(
+      pactaPath,
+      ({ descriptor }) => fsyncSync(descriptor),
+      { label: 'pacta.sql app deployment backup' },
+    )
+    artifacts.pacta = verifyPactaPostgresPlainDumpFile(pactaPath)
   }
 
   // Richer owns its PostgreSQL/custom-dump and attachment backup lifecycle.

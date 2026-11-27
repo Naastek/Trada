@@ -114,6 +114,7 @@ test('HTML app shells stay no-cache', () => {
   assert.match(locationBlock('/trada/folio/'), /add_header\s+Cache-Control\s+"no-cache";/)
   assert.match(locationBlock('/trada/label/'), /add_header\s+Cache-Control\s+"no-cache";/)
   assert.match(locationBlock('/trada/buttercheck/'), /add_header\s+Cache-Control\s+"no-cache";/)
+  assert.match(locationBlock('/trada/pacta/'), /add_header\s+Cache-Control\s+"no-cache";/)
 })
 
 test('selector foundation stylesheet resolves from its own static root', () => {
@@ -153,6 +154,7 @@ test('static Trada app shells resolve directly to deployed index files', () => {
   assert.match(locationBlock('/trada/calculator/'), /try_files\s+\/calculator\/index\.html\s+=404;/)
   assert.match(locationBlock('/trada/label/'), /try_files\s+\/label\/index\.html\s+=404;/)
   assert.match(locationBlock('/trada/buttercheck/'), /try_files\s+\/buttercheck\/index\.html\s+=404;/)
+  assert.match(locationBlock('/trada/pacta/'), /try_files\s+\/pacta\/index\.html\s+=404;/)
 })
 
 test('PassAuth API routes proxy to the platform service without root /api compatibility', () => {
@@ -173,6 +175,7 @@ test('Trada public routes are isolated under the /trada shared-server prefix', (
   assert.match(locationBlock('/trada/calculator'), /return\s+308\s+\/trada\/calculator\/\$is_args\$args;/)
   assert.match(locationBlock('/trada/label'), /return\s+308\s+\/trada\/label\/\$is_args\$args;/)
   assert.match(locationBlock('/trada/buttercheck'), /return\s+308\s+\/trada\/buttercheck\/\$is_args\$args;/)
+  assert.match(locationBlock('/trada/pacta'), /return\s+308\s+\/trada\/pacta\/\$is_args\$args;/)
   assert.doesNotMatch(config, /location\s+=\s+\/login\s+\{/)
   assert.doesNotMatch(config, /location\s+=\s+\/formdesk\s+\{/)
   assert.doesNotMatch(config, /location\s+=\s+\/stoka\s+\{/)
@@ -362,6 +365,21 @@ test('ButterCheck routes bound uploads to its memory-only API and serve independ
   assert.match(locationBlock('/trada/buttercheck/'), /try_files\s+\/buttercheck\/index\.html\s+=404;/)
 })
 
+test('Pacta routes proxy its dedicated API and reject internal paths', () => {
+  assert.match(locationBlock('/trada/pacta'), /return\s+308\s+\/trada\/pacta\/\$is_args\$args;/)
+  const api = locationBlock('/trada/pacta/api/')
+  assert.match(api, /client_max_body_size\s+20m;/)
+  assert.match(api, /proxy_read_timeout\s+180s;/)
+  assert.match(api, /proxy_send_timeout\s+180s;/)
+  assert.match(api, /proxy_pass\s+http:\/\/127\.0\.0\.1:8800\/api\//)
+  assert.ok(api.indexOf('proxy_cookie_path /pacta /trada/pacta;') < api.indexOf('proxy_cookie_path / /trada/pacta;'))
+  assert.match(locationBlock('/trada/pacta/assets/'), /rewrite\s+\^\/trada\/pacta\/\(assets\/\.\*\)\$\s+\/pacta\/\$1\s+break;/)
+  assert.match(locationBlock('/trada/pacta/'), /try_files\s+\/pacta\/index\.html\s+=404;/)
+  const nestedInternal = locationBlock('/trada/pacta/internal/')
+  assert.match(nestedInternal, /return\s+404;/)
+  assert.doesNotMatch(nestedInternal, /proxy_pass|try_files|rewrite/)
+})
+
 test('baseline security headers are present at server scope and on HTML shells', () => {
   // Server scope is inherited by locations without their own add_header (API proxies).
   assert.match(config, /add_header\s+X-Content-Type-Options\s+"nosniff"\s+always;/)
@@ -374,7 +392,7 @@ test('baseline security headers are present at server scope and on HTML shells',
 
   // Nginx does not merge add_header across levels, so HTML shells that set their
   // own Cache-Control header must also repeat the clickjacking/sniffing headers.
-  for (const shell of ['/trada/login', '/trada/formdesk/', '/trada/stoka/', '/trada/seal/', '/trada/expenses/', '/trada/richer/', '/trada/calculator/', '/trada/folio/', '/trada/label/']) {
+  for (const shell of ['/trada/login', '/trada/formdesk/', '/trada/stoka/', '/trada/seal/', '/trada/expenses/', '/trada/richer/', '/trada/calculator/', '/trada/folio/', '/trada/label/', '/trada/pacta/']) {
     const block = locationBlock(shell)
     assert.match(block, /add_header\s+X-Frame-Options\s+"SAMEORIGIN"\s+always;/, `expected X-Frame-Options in ${shell}`)
     assert.match(block, /add_header\s+X-Content-Type-Options\s+"nosniff"\s+always;/, `expected nosniff in ${shell}`)

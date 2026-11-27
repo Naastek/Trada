@@ -136,7 +136,7 @@ test('expanded business backend shared libraries route to scoped app releases wi
     const coreDb = plan(file)
     assert.equal(coreDb.mode, 'app', file)
     assert.deepEqual(coreDb.frontendApps, [], file)
-    assert.deepEqual(coreDb.backendApps, ['formdesk', 'stoka', 'seal', 'richer', 'folio'], file)
+    assert.deepEqual(coreDb.backendApps, ['formdesk', 'stoka', 'seal', 'richer', 'folio', 'pacta'], file)
   }
 
   const capPerms = plan('trada/foundation/backend-kit/src/capabilityPermissions.ts')

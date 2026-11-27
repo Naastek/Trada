@@ -95,8 +95,8 @@ folio_read_model_require_backend_mode() {
 folio_read_model_verify_failed_topology() {
   [[ -n "$folio_read_model_recovery_expected" && -n "$folio_read_model_failed_release" ]] || return 1
   local app unit package cwd command project container revision index pid process_cwd
-  local units=(passauth formdesk seal expenses calculator trada-folio trada-buttercheck trada-label)
-  local packages=(platform formdesk seal expenses calculator folio buttercheck label)
+  local units=(passauth formdesk seal expenses calculator trada-folio trada-buttercheck trada-label trada-pacta)
+  local packages=(platform formdesk seal expenses calculator folio buttercheck label pacta)
   for index in "${!units[@]}"; do
     unit="${units[$index]}"
     package="${packages[$index]}"
@@ -136,15 +136,15 @@ folio_read_model_verify_failed_topology() {
     frontend/apps/formdesk/dist frontend/apps/stoka/dist
     frontend/apps/seal/dist frontend/apps/expenses/dist
     frontend/apps/richer/dist frontend/apps/calculator/dist
-    frontend/apps/folio/dist frontend/apps/buttercheck/dist frontend/apps/label/dist
+    frontend/apps/folio/dist frontend/apps/buttercheck/dist frontend/apps/label/dist frontend/apps/pacta/dist
   )
   local -a lives=(
     "$passauth_web_root" "$trada_selector_root" "$formdesk_web_root" "$stoka_web_root"
     "$seal_web_root" "$expenses_web_root" "$richer_web_root" "$calculator_web_root"
-    "$folio_web_root" "$buttercheck_web_root" "$label_web_root"
+    "$folio_web_root" "$buttercheck_web_root" "$label_web_root" "$pacta_web_root"
   )
   local -a apps=(
-    passauth selector formdesk stoka seal expenses richer calculator folio buttercheck label
+    passauth selector formdesk stoka seal expenses richer calculator folio buttercheck label pacta
   )
   for index in "${!sources[@]}"; do
     local source="$folio_read_model_failed_release/${sources[$index]}"

@@ -26,9 +26,10 @@ const clone = (value) => structuredClone(value)
 
 test('current runtime Apps have explicit maintenance, checkpoint, daily and host-tool coverage', () => {
   const result = verifyReleaseCoverage(root)
-  assert.equal(result.apps.length, 10)
-  assert.equal(result.businessApps.length, 9)
+  assert.equal(result.apps.length, 11)
+  assert.equal(result.businessApps.length, 10)
   assert(result.dailyComponents.includes('richer-attachments'))
+  assert(result.dailyComponents.includes('pacta-postgresql'))
   assert(!result.apps.includes('feishu-identity'))
   assert(!result.dailyComponentsByState['disabled-uninitialized'].includes('feishu-identity'))
   assert(result.dailyComponentsByState['disabled-existing'].includes('feishu-identity'))
@@ -66,13 +67,13 @@ test('PassAuth identity sidecar requires policy v4 and the complete three-state 
 test('a scaffolded disabled App does not need production coverage until activation', () => {
   const next = clone(manifest)
   next.apps.push({ key: 'future-app', lifecycle: 'active', runtimeEnabled: false, kind: 'business-app' })
-  assert.equal(validateReleaseCoverage(next, profile).apps.length, 10)
+  assert.equal(validateReleaseCoverage(next, profile).apps.length, 11)
 })
 
 test('a retiring App remains covered while its runtime is enabled', () => {
   const next = clone(manifest)
   next.apps.find((app) => app.key === 'label').lifecycle = 'retiring'
-  assert.equal(validateReleaseCoverage(next, profile).apps.length, 10)
+  assert.equal(validateReleaseCoverage(next, profile).apps.length, 11)
 })
 
 test('an active new App is rejected before its implementations and daily policy are ready', () => {

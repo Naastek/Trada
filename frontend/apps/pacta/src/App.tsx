@@ -8,10 +8,12 @@ import {
   SlidersHorizontal,
   Truck,
 } from 'lucide-react'
+import { getAppReleaseVersion } from '@trada/shared/releaseVersions'
 import { TRADA_API_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
 import { appBrandFor, appSwitchOptionsFor } from '@trada/ui/appSwitch'
 import { AccessDeniedScreen, PassAuthRedirectScreen, SessionExpiredDialog } from '@trada/ui/authScreens'
 import { Button } from '@trada/ui/controls'
+import { ContentRefreshTransition } from '@trada/ui/motion'
 import { PendingCountBadge } from '@trada/ui/pendingCount'
 import {
   AppShell,
@@ -248,13 +250,13 @@ export default function App() {
         ) : null}
       </div>
       <SidebarUserMenu
+        productActions={<FeishuSettingsSidebarAction />}
         userIdentity={{
           displayName: bootstrap.actor.displayName,
           role: isAdmin ? '管理员' : '履约制单员',
           username: bootstrap.actor.username,
         }}
       >
-        <FeishuSettingsSidebarAction />
         <SidebarUserMenuAction
           icon={<LogOut size={15} aria-hidden="true" />}
           label="退出登录"
@@ -301,7 +303,6 @@ export default function App() {
           <span>Pacta 设置</span>
         </button>
       ) : null}
-      <FeishuSettingsMobileAction />
       <MobileMenuLogoutAction disabled={loggingOut} onLogout={() => void handleLogout()} />
     </>
   )
@@ -324,13 +325,14 @@ export default function App() {
       <FeishuSettingsProvider>
         <AppShell
           brand={APP_BRAND}
-          version="0.1.0"
+          version={getAppReleaseVersion('pacta')}
           collapsed={collapsed}
           onToggleCollapsed={() => setCollapsed((v) => !v)}
           nav={desktopNav}
           footer={sidebarFooter}
           appSwitchOptions={APP_SWITCH_OPTIONS}
           mobile={{
+            productActions: <FeishuSettingsMobileAction />,
             menuOpen,
             onToggleMenu: () => setMenuOpen((v) => !v),
             menu: mobileMenu,
@@ -343,62 +345,64 @@ export default function App() {
             />
           }
         >
-          {view === 'contract-entry' ? (
-            <ContractEntryPage
-              apiBasePath={TRADA_API_BASE_PATHS.pacta}
-              sessionExpiredEventName={SESSION_EXPIRED_EVENT}
-              onNotify={(message, tone) => toast(message, tone === 'error' ? 'error' : tone === 'info' ? 'info' : 'success')}
-              onContractSaved={() => void loadBootstrap()}
-              onOpenExistingContract={(contractId) => {
-                setEditingContractId(contractId)
-                setView('contracts')
-              }}
-            />
-          ) : null}
+          <ContentRefreshTransition transitionKey={view}>
+            {view === 'contract-entry' ? (
+              <ContractEntryPage
+                apiBasePath={TRADA_API_BASE_PATHS.pacta}
+                sessionExpiredEventName={SESSION_EXPIRED_EVENT}
+                onNotify={(message, tone) => toast(message, tone === 'error' ? 'error' : tone === 'info' ? 'info' : 'success')}
+                onContractSaved={() => void loadBootstrap()}
+                onOpenExistingContract={(contractId) => {
+                  setEditingContractId(contractId)
+                  setView('contracts')
+                }}
+              />
+            ) : null}
 
-          {view === 'contracts' ? (
-            <ContractsOrdersPage
-              catalog={bootstrap.catalog}
-              preferences={bootstrap.preferences}
-              kindFilter={kindFilter}
-              onKindFilterChange={setKindFilter}
-              onOpenDispatchBatch={openDispatchBatch}
-              onOpenContractEntry={() => navigate('contract-entry')}
-              externalEditContractId={editingContractId}
-              onClearExternalEditContractId={() => setEditingContractId(null)}
-              onDataChanged={() => void loadBootstrap()}
-            />
-          ) : null}
+            {view === 'contracts' ? (
+              <ContractsOrdersPage
+                catalog={bootstrap.catalog}
+                preferences={bootstrap.preferences}
+                kindFilter={kindFilter}
+                onKindFilterChange={setKindFilter}
+                onOpenDispatchBatch={openDispatchBatch}
+                onOpenContractEntry={() => navigate('contract-entry')}
+                externalEditContractId={editingContractId}
+                onClearExternalEditContractId={() => setEditingContractId(null)}
+                onDataChanged={() => void loadBootstrap()}
+              />
+            ) : null}
 
-          {view === 'dispatch' ? (
-            <DispatchTransportPage
-              catalog={bootstrap.catalog}
-              preferences={bootstrap.preferences}
-              initialBatchId={pendingDispatchBatchId}
-              onClearInitialBatchId={() => setPendingDispatchBatchId(null)}
-              onDataChanged={() => void loadBootstrap()}
-            />
-          ) : null}
+            {view === 'dispatch' ? (
+              <DispatchTransportPage
+                catalog={bootstrap.catalog}
+                preferences={bootstrap.preferences}
+                initialBatchId={pendingDispatchBatchId}
+                onClearInitialBatchId={() => setPendingDispatchBatchId(null)}
+                onDataChanged={() => void loadBootstrap()}
+              />
+            ) : null}
 
-          {view === 'pending' ? (
-            <PendingAttributionPage onDataChanged={() => void loadBootstrap()} />
-          ) : null}
+            {view === 'pending' ? (
+              <PendingAttributionPage onDataChanged={() => void loadBootstrap()} />
+            ) : null}
 
-          {view === 'preferences' ? (
-            <PreferencesPage
-              catalog={bootstrap.catalog}
-              preferences={bootstrap.preferences}
-              signatures={bootstrap.personalSignatures}
-              onUpdated={() => void loadBootstrap()}
-            />
-          ) : null}
+            {view === 'preferences' ? (
+              <PreferencesPage
+                catalog={bootstrap.catalog}
+                preferences={bootstrap.preferences}
+                signatures={bootstrap.personalSignatures}
+                onUpdated={() => void loadBootstrap()}
+              />
+            ) : null}
 
-          {view === 'settings' && isAdmin ? (
-            <PactaSettingsPage
-              catalog={bootstrap.catalog}
-              onDataChanged={() => void loadBootstrap()}
-            />
-          ) : null}
+            {view === 'settings' && isAdmin ? (
+              <PactaSettingsPage
+                catalog={bootstrap.catalog}
+                onDataChanged={() => void loadBootstrap()}
+              />
+            ) : null}
+          </ContentRefreshTransition>
         </AppShell>
       </FeishuSettingsProvider>
     </AccountThemeProvider>

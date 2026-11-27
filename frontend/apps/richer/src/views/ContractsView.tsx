@@ -2,6 +2,7 @@ import { TableEmptyState, TableFilterHeader, TableFilterOptions, TableToolbar, t
 import { folioReferenceLabel } from '../folioReferenceLabel'
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent } from "react"
 import { Archive, ChevronDown, ChevronRight, FolderPlus, Plus, RefreshCw, Trash2 } from "lucide-react"
+import { Checkbox } from "@trada/ui/checkbox"
 import { ChoiceSelectControl } from "@trada/ui/choiceSelect"
 import { Button, CopyButton, TextAction } from "@trada/ui/controls"
 import { FloatingPopover } from "@trada/ui/floating"
@@ -430,7 +431,7 @@ export function ContractsView({
               </Button>
             ) : null}
             {onNavigateToGlobalLedger ? (
-              <TextAction onClick={onNavigateToGlobalLedger}>跨归组查询全部合同</TextAction>
+              <Button onClick={onNavigateToGlobalLedger}>跨归组查询全部合同</Button>
             ) : null}
           </PageActions>
         ) : undefined}
@@ -550,12 +551,12 @@ export function ContractsView({
             <tr>
               {canBatchGroup ? (
                 <th className="richer-table-check-col trada-data-table__cell--frozen" data-frozen="true" style={frozenCheckStyle}>
-                  <input
-                    type="checkbox"
-                    aria-label="全选当前列表合同"
+                  <Checkbox
+                    ariaLabel="全选当前列表合同"
                     checked={allVisibleSelected}
                     disabled={selectableVisibleRows.length === 0}
-                    onChange={toggleAllVisibleSelection}
+                    size="compact"
+                    onCheckedChange={() => toggleAllVisibleSelection()}
                   />
                 </th>
               ) : null}
@@ -723,12 +724,12 @@ export function ContractsView({
                       style={frozenCheckStyle}
                       onClick={(event) => event.stopPropagation()}
                     >
-                      <input
-                        type="checkbox"
-                        aria-label={`勾选合同 ${row.contractNumber}`}
+                      <Checkbox
+                        ariaLabel={`勾选合同 ${row.contractNumber}`}
                         checked={isSelected}
                         disabled={!selectable}
-                        onChange={() => toggleContractSelection(row.id)}
+                        size="compact"
+                        onCheckedChange={() => toggleContractSelection(row.id)}
                       />
                     </td>
                   ) : null}

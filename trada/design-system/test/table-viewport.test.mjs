@@ -144,7 +144,7 @@ test('all interactive table implementations consume the shared viewport', async 
 })
 
 test('document preview tables remain an explicit fixed-layout exception', async () => {
-  const preview = await readFile(new URL('frontend/apps/formdesk/src/components/DocumentPreview.tsx', repoRoot), 'utf8')
+  const preview = await readFile(new URL('frontend/integrations/logisticsDocumentPreview/DocumentPreview.tsx', repoRoot), 'utf8')
   assert.ok(jsx(preview, 'table').length > 0)
   assert.equal(nodes(preview, n => (ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n) || ts.isTemplateHead(n) || ts.isTemplateMiddle(n) || ts.isTemplateTail(n)) && n.text.includes('table-viewport')).length, 0)
 })

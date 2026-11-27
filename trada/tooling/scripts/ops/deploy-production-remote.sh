@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-if [[ "$#" -ne 36 ]]; then
-  echo "deploy-production-remote.sh expected 36 encoded arguments, received $#" >&2
+if [[ "$#" -ne 36 && "$#" -ne 37 ]]; then
+  echo "deploy-production-remote.sh expected 36 or 37 encoded arguments, received $#" >&2
   exit 2
 fi
 
@@ -52,15 +52,23 @@ buttercheck_web_root="$(decode_arg "${33}")"
 label_web_root="$(decode_arg "${34}")"
 label_sqlite_path="$(decode_arg "${35}")"
 buttercheck_sqlite_path="$(decode_arg "${36}")"
+if [[ "$#" -ge 37 ]]; then
+  pacta_web_root="$(decode_arg "${37}")"
+else
+  pacta_web_root="${TRADA_PACTA_WEB_ROOT:-/var/www/pacta}"
+fi
 stoka_web_root="$stoka_static_parent/live"
 [[ "$confirmed_release_head" =~ ^[0-9a-f]{40}$ ]] || { echo 'Invalid confirmed release commit' >&2; exit 2; }
 calculator_data_dir="$(dirname "$calculator_sqlite_path")"
 folio_data_dir="$(dirname "$folio_sqlite_path")"
 label_data_dir="$(dirname "$label_sqlite_path")"
 buttercheck_data_dir="$(dirname "$buttercheck_sqlite_path")"
+pacta_data_dir="${TRADA_PACTA_DATA_DIR:-/var/lib/pacta}"
+pacta_storage_dir="${TRADA_PACTA_STORAGE_DIR:-$pacta_data_dir/files}"
 label_env_file="${TRADA_LABEL_ENV_FILE:-/etc/trada/label.env}"
 capability_env_file="$(dirname "$passauth_env_file")/capabilities/internal.env"
 folio_env_file="${TRADA_FOLIO_ENV_FILE:-/etc/trada/folio.env}"
+pacta_env_file="${TRADA_PACTA_ENV_FILE:-/etc/trada/pacta.env}"
 
 [[ "$release_token" =~ ^[A-Za-z0-9._-]+$ ]] || { echo 'Invalid deployment release token' >&2; exit 2; }
 [[ "$public_origin" == https://* ]] || { echo 'Release public origin must use https://' >&2; exit 2; }
@@ -93,6 +101,9 @@ require_systemd_unquoted_path TRADA_FOLIO_ENV_FILE "$folio_env_file"
 require_systemd_unquoted_path TRADA_LABEL_SQLITE_PATH "$label_sqlite_path"
 require_systemd_unquoted_path TRADA_BUTTERCHECK_SQLITE_PATH "$buttercheck_sqlite_path"
 require_systemd_unquoted_path TRADA_LABEL_ENV_FILE "$label_env_file"
+require_systemd_unquoted_path TRADA_PACTA_ENV_FILE "$pacta_env_file"
+require_systemd_unquoted_path TRADA_PACTA_DATA_DIR "$pacta_data_dir"
+require_systemd_unquoted_path TRADA_PACTA_STORAGE_DIR "$pacta_storage_dir"
 
 richer_project="${TRADA_RICHER_COMPOSE_PROJECT:-richer}"
 richer_candidate_image="trada-richer-candidate:$release_id"
@@ -164,6 +175,7 @@ previous_calculator_enabled_state="disabled"
 previous_folio_enabled_state="disabled"
 previous_buttercheck_enabled_state="disabled"
 previous_label_enabled_state="disabled"
+previous_pacta_enabled_state="disabled"
 passauth_swapped=0
 selector_swapped=0
 formdesk_swapped=0
@@ -174,6 +186,7 @@ calculator_swapped=0
 folio_swapped=0
 buttercheck_swapped=0
 label_swapped=0
+pacta_swapped=0
 stoka_swapped=0
 passauth_unit_swapped=0
 formdesk_unit_swapped=0
@@ -183,6 +196,7 @@ calculator_unit_swapped=0
 folio_unit_swapped=0
 buttercheck_unit_swapped=0
 label_unit_swapped=0
+pacta_unit_swapped=0
 stoka_env_had_legacy=0
 stoka_sanitized_env=""
 expenses_data_dir_created=0
@@ -191,6 +205,8 @@ calculator_data_dir_created=0
 folio_data_dir_created=0
 label_data_dir_created=0
 buttercheck_data_dir_created=0
+pacta_data_dir_created=0
+pacta_storage_dir_created=0
 richer_candidate_image_built=0
 richer_stable_tag_mutated=0
 richer_rollback_tag_created=0
@@ -653,6 +669,7 @@ capture_service_state() {
   [[ "$service" != folio ]] || unit=trada-folio
   [[ "$service" != buttercheck ]] || unit=trada-buttercheck
   [[ "$service" != label ]] || unit=trada-label
+  [[ "$service" != pacta ]] || unit=trada-pacta
   enabled="$(sudo systemctl is-enabled "$unit" 2>/dev/null || true)"
   active="$(sudo systemctl is-active "$unit" 2>/dev/null || true)"
   printf '%s\n%s\n' "${enabled:-not-found}" "${active:-inactive}" > "$rollback_root/$service.state"
@@ -663,6 +680,7 @@ restore_service_state() {
   [[ "$service" != folio ]] || unit=trada-folio
   [[ "$service" != buttercheck ]] || unit=trada-buttercheck
   [[ "$service" != label ]] || unit=trada-label
+  [[ "$service" != pacta ]] || unit=trada-pacta
   local status=0
   enabled="$(sed -n '1p' "$rollback_root/$service.state")"
   active="$(sed -n '2p' "$rollback_root/$service.state")"
@@ -737,6 +755,7 @@ restore_web_roots() {
   [[ "$folio_swapped" != 1 ]] || restore_one_web_root "$folio_web_root" "$folio_old" "${folio_live_present:-1}" || status=1
   [[ "$buttercheck_swapped" != 1 ]] || restore_one_web_root "$buttercheck_web_root" "$buttercheck_old" "${buttercheck_live_present:-1}" || status=1
   [[ "$label_swapped" != 1 ]] || restore_one_web_root "$label_web_root" "$label_old" "${label_live_present:-1}" || status=1
+  [[ "$pacta_swapped" != 1 ]] || restore_one_web_root "$pacta_web_root" "$pacta_old" "${pacta_live_present:-1}" || status=1
   [[ "$stoka_swapped" != 1 ]] || restore_one_web_root "$stoka_web_root" "$stoka_old" "${stoka_live_present:-1}" || status=1
   return "$status"
 }
@@ -744,12 +763,13 @@ restore_web_roots() {
 restore_systemd_units() {
   local service live old live_was_present_variable live_was_present
   local status=0
-  for service in passauth formdesk seal expenses calculator folio buttercheck label; do
+  for service in passauth formdesk seal expenses calculator folio buttercheck label pacta; do
     local flag="${service}_unit_swapped"
     [[ "${!flag}" == 1 ]] || continue
     local unit="$service"; [[ "$service" != folio ]] || unit=trada-folio
     [[ "$service" != buttercheck ]] || unit=trada-buttercheck
-  [[ "$service" != label ]] || unit=trada-label
+    [[ "$service" != label ]] || unit=trada-label
+    [[ "$service" != pacta ]] || unit=trada-pacta
     live="$systemd_unit_dir/$unit.service"
     old="$systemd_unit_dir/.$unit.service.trada-old-$release_id"
     live_was_present_variable="${service}_unit_live_present"
@@ -782,6 +802,9 @@ restore_systemd_units() {
   fi
   if [[ "$(sed -n '1p' "$rollback_root/label.state")" != not-found ]]; then
     restore_service_state label || status=1
+  fi
+  if [[ "$(sed -n '1p' "$rollback_root/pacta.state")" != not-found ]]; then
+    restore_service_state pacta || status=1
   fi
   return "$status"
 }
@@ -949,12 +972,13 @@ install_final_nginx() {
 verify_previous_services() {
   local service unit active
   local status=0
-  for service in passauth formdesk seal expenses calculator folio buttercheck label; do
+  for service in passauth formdesk seal expenses calculator folio buttercheck label pacta; do
     active="$(sed -n '2p' "$rollback_root/$service.state")"
     unit="$service"
     [[ "$service" != folio ]] || unit=trada-folio
     [[ "$service" != buttercheck ]] || unit=trada-buttercheck
-  [[ "$service" != label ]] || unit=trada-label
+    [[ "$service" != label ]] || unit=trada-label
+    [[ "$service" != pacta ]] || unit=trada-pacta
     if [[ "$active" == active ]]; then sudo systemctl is-active --quiet "$unit" || status=1; fi
   done
   wait_for_http_status rollback-passauth http://127.0.0.1:5176/api/auth/me '200' || status=1
@@ -977,6 +1001,9 @@ verify_previous_services() {
   fi
   if [[ "$(sed -n '2p' "$rollback_root/label.state")" == active ]]; then
     wait_for_http_status rollback-label http://127.0.0.1:8799/api/bootstrap '401' || status=1
+  fi
+  if [[ "$(sed -n '2p' "$rollback_root/pacta.state")" == active ]]; then
+    wait_for_http_status rollback-pacta http://127.0.0.1:8800/api/bootstrap '401' || status=1
   fi
   if [[ "$previous_richer_running" == 1 ]]; then
     wait_for_http_status rollback-richer http://127.0.0.1:8795/api/health '200' || status=1
@@ -1026,8 +1053,8 @@ rollback_deployment() {
 cleanup_failed_release() {
   local cleanup_status=0 path
   for path in \
-    "${passauth_stage:-}" "${selector_stage:-}" "${formdesk_stage:-}" "${seal_stage:-}" "${expenses_stage:-}" "${richer_stage:-}" "${calculator_stage:-}" "${folio_stage:-}" "${buttercheck_stage:-}" "${label_stage:-}" "${stoka_stage:-}" \
-    "${passauth_unit_stage:-}" "${formdesk_unit_stage:-}" "${seal_unit_stage:-}" "${expenses_unit_stage:-}" "${calculator_unit_stage:-}" "${folio_unit_stage:-}" "${buttercheck_unit_stage:-}" "${label_unit_stage:-}" \
+    "${passauth_stage:-}" "${selector_stage:-}" "${formdesk_stage:-}" "${seal_stage:-}" "${expenses_stage:-}" "${richer_stage:-}" "${calculator_stage:-}" "${folio_stage:-}" "${buttercheck_stage:-}" "${label_stage:-}" "${pacta_stage:-}" "${stoka_stage:-}" \
+    "${passauth_unit_stage:-}" "${formdesk_unit_stage:-}" "${seal_unit_stage:-}" "${expenses_unit_stage:-}" "${calculator_unit_stage:-}" "${folio_unit_stage:-}" "${buttercheck_unit_stage:-}" "${label_unit_stage:-}" "${pacta_unit_stage:-}" \
     "${stoka_sanitized_env:-}"; do
     [[ -z "$path" ]] && continue
     sudo rm -rf -- "$path" || cleanup_status=1
@@ -1040,6 +1067,8 @@ cleanup_failed_release() {
   [[ "$folio_data_dir_created" == 1 ]] && sudo rmdir -- "$folio_data_dir" 2>/dev/null || true
   [[ "$label_data_dir_created" == 1 ]] && sudo rmdir -- "$label_data_dir" 2>/dev/null || true
   [[ "$buttercheck_data_dir_created" == 1 ]] && sudo rmdir -- "$buttercheck_data_dir" 2>/dev/null || true
+  [[ "$pacta_storage_dir_created" == 1 ]] && sudo rmdir -- "$pacta_storage_dir" 2>/dev/null || true
+  [[ "$pacta_data_dir_created" == 1 ]] && sudo rmdir -- "$pacta_data_dir" 2>/dev/null || true
   if [[ "${mixed_tooling_committed:-0}" != 1 ]]; then rm -rf -- "$release_root" || cleanup_status=1; fi
   rm -rf -- "$incoming_release" "$rollback_root" || cleanup_status=1
   if [[ "$stoka_candidate_image_built" == 1 ]] &&
@@ -1112,18 +1141,18 @@ prune_trada_stale_static_dirs() {
 
 cleanup_success_artifacts() {
   local cleanup_status=0 path
-  for path in "$passauth_old" "$selector_old" "$formdesk_old" "$seal_old" "$expenses_old" "$richer_old" "$calculator_old" "$folio_old" "$buttercheck_old" "$label_old" "$stoka_old" \
+  for path in "$passauth_old" "$selector_old" "$formdesk_old" "$seal_old" "$expenses_old" "$richer_old" "$calculator_old" "$folio_old" "$buttercheck_old" "$label_old" "$pacta_old" "$stoka_old" \
     "$systemd_unit_dir/.passauth.service.trada-old-$release_id" \
     "$systemd_unit_dir/.formdesk.service.trada-old-$release_id" \
     "$systemd_unit_dir/.seal.service.trada-old-$release_id" \
     "$systemd_unit_dir/.expenses.service.trada-old-$release_id" \
     "$systemd_unit_dir/.calculator.service.trada-old-$release_id" "$systemd_unit_dir/.trada-folio.service.trada-old-$release_id" \
-    "$systemd_unit_dir/.trada-buttercheck.service.trada-old-$release_id" "$systemd_unit_dir/.trada-label.service.trada-old-$release_id"; do
+    "$systemd_unit_dir/.trada-buttercheck.service.trada-old-$release_id" "$systemd_unit_dir/.trada-label.service.trada-old-$release_id" "$systemd_unit_dir/.trada-pacta.service.trada-old-$release_id"; do
     sudo rm -rf -- "$path" || cleanup_status=1
   done
   prune_trada_stale_static_dirs \
     "$passauth_web_root" "$trada_selector_root" "$formdesk_web_root" "$seal_web_root" "$expenses_web_root" \
-    "$richer_web_root" "$calculator_web_root" "$folio_web_root" "$buttercheck_web_root" "$label_web_root" "$stoka_web_root"
+    "$richer_web_root" "$calculator_web_root" "$folio_web_root" "$buttercheck_web_root" "$label_web_root" "$pacta_web_root" "$stoka_web_root"
   [[ -z "${systemd_unit_stage_dir:-}" ]] || sudo rm -rf -- "$systemd_unit_stage_dir" || cleanup_status=1
   rm -rf -- "$rollback_root" || cleanup_status=1
   sudo docker image rm "$stoka_candidate_image" >/dev/null 2>&1 || cleanup_status=1
@@ -1320,7 +1349,7 @@ fi
 # This is read-only: it neither runs retention nor creates/restores a backup.
 sudo node "$release_root/trada/tooling/scripts/ops/verify-release-coverage.mjs" "$release_root" --installed
 
-stoka_static_reserved=("$remote_root" "$passauth_web_root" "$trada_selector_root" "$formdesk_web_root" "$seal_web_root" "$expenses_web_root" "$richer_web_root" "$calculator_web_root" "$folio_web_root" "$buttercheck_web_root" "$label_web_root" "$passauth_data_dir" "$formdesk_data_dir" "$seal_storage_dir" "$expenses_data_dir" "$expenses_storage_dir" "$richer_storage_dir" "$richer_backup_dir" "$calculator_data_dir" "$folio_data_dir" "$label_data_dir" "$buttercheck_data_dir" "$formdesk_sqlite_path" "$seal_sqlite_path" "$expenses_sqlite_path" "$calculator_sqlite_path" "$folio_sqlite_path" "$label_sqlite_path" "$buttercheck_sqlite_path" "$nginx_site")
+stoka_static_reserved=("$remote_root" "$passauth_web_root" "$trada_selector_root" "$formdesk_web_root" "$seal_web_root" "$expenses_web_root" "$richer_web_root" "$calculator_web_root" "$folio_web_root" "$buttercheck_web_root" "$label_web_root" "$pacta_web_root" "$passauth_data_dir" "$formdesk_data_dir" "$seal_storage_dir" "$expenses_data_dir" "$expenses_storage_dir" "$richer_storage_dir" "$richer_backup_dir" "$calculator_data_dir" "$folio_data_dir" "$label_data_dir" "$buttercheck_data_dir" "$pacta_data_dir" "$pacta_storage_dir" "$formdesk_sqlite_path" "$seal_sqlite_path" "$expenses_sqlite_path" "$calculator_sqlite_path" "$folio_sqlite_path" "$label_sqlite_path" "$buttercheck_sqlite_path" "$nginx_site")
 sudo node "$release_root/trada/tooling/scripts/ops/frontend-release-artifacts.mjs" static-parent "$stoka_static_parent" "$previous_active_release" "${stoka_static_reserved[@]}"
 if [[ -f "$release_root/.trada-tools-only" ]]; then
   [[ ! -f "$release_root/.trada-force-full" && ! -f "$release_root/.trada-app-scope" ]] || { echo 'Tooling approval cannot include application mutation.' >&2; exit 1; }
@@ -1340,10 +1369,18 @@ try_app_release
 [[ -f "$release_root/.trada-force-full" ]] || { echo 'Full release requires explicit --full; no automatic scope widening.' >&2; exit 1; }
 node "$release_root/trada/tooling/scripts/ops/frontend-release-artifacts.mjs" candidate-paths "$label_web_root" \
   "$remote_root" "$passauth_web_root" "$trada_selector_root" "$formdesk_web_root" "$seal_web_root" \
-  "$expenses_web_root" "$richer_web_root" "$calculator_web_root" "$folio_web_root" "$buttercheck_web_root" \
+  "$expenses_web_root" "$richer_web_root" "$calculator_web_root" "$folio_web_root" "$buttercheck_web_root" "$pacta_web_root" \
   "$stoka_static_parent" "$passauth_data_dir" "$formdesk_data_dir" "$seal_storage_dir" \
   "$expenses_data_dir" "$expenses_storage_dir" "$richer_storage_dir" "$richer_backup_dir" \
-  "$calculator_data_dir" "$folio_data_dir" "$label_data_dir" "$buttercheck_data_dir" "$formdesk_sqlite_path" \
+  "$calculator_data_dir" "$folio_data_dir" "$label_data_dir" "$buttercheck_data_dir" "$pacta_data_dir" "$pacta_storage_dir" "$formdesk_sqlite_path" \
+  "$seal_sqlite_path" "$expenses_sqlite_path" "$calculator_sqlite_path" "$folio_sqlite_path" \
+  "$label_sqlite_path" "$buttercheck_sqlite_path" "$nginx_site"
+node "$release_root/trada/tooling/scripts/ops/frontend-release-artifacts.mjs" candidate-paths "$pacta_web_root" \
+  "$remote_root" "$passauth_web_root" "$trada_selector_root" "$formdesk_web_root" "$seal_web_root" \
+  "$expenses_web_root" "$richer_web_root" "$calculator_web_root" "$folio_web_root" "$buttercheck_web_root" "$label_web_root" \
+  "$stoka_static_parent" "$passauth_data_dir" "$formdesk_data_dir" "$seal_storage_dir" \
+  "$expenses_data_dir" "$expenses_storage_dir" "$richer_storage_dir" "$richer_backup_dir" \
+  "$calculator_data_dir" "$folio_data_dir" "$label_data_dir" "$buttercheck_data_dir" "$pacta_data_dir" "$pacta_storage_dir" "$formdesk_sqlite_path" \
   "$seal_sqlite_path" "$expenses_sqlite_path" "$calculator_sqlite_path" "$folio_sqlite_path" \
   "$label_sqlite_path" "$buttercheck_sqlite_path" "$nginx_site"
 node "$release_root/trada/tooling/scripts/ops/frontend-release-artifacts.mjs" retained-backends "$previous_active_release" "$deploy_root/frontend-source.json" > "$release_root/.trada-retained-backend-roots"
@@ -1387,6 +1424,14 @@ unset FOLIO_LABEL_TOKEN
 set -a; source "$folio_env"; set +a
 [[ -n "${FOLIO_LABEL_TOKEN:-}" && "$label_token" == "$FOLIO_LABEL_TOKEN" ]] || exit 1
 ' bash "$label_env_file" "$folio_env_file" "$label_sqlite_path" || { echo 'Label production env, runtime paths, and matching Folio service token are required' >&2; exit 1; }
+sudo bash -c '
+set -euo pipefail
+pacta_env="$1"
+[[ -f "$pacta_env" && ! -L "$pacta_env" && -s "$pacta_env" ]] || exit 1
+[[ "$(stat -c %u -- "$pacta_env")" == 0 && "$(stat -c %a -- "$pacta_env")" == 600 ]] || exit 1
+set -a; source "$pacta_env"; set +a
+[[ -n "${DATABASE_URL:-}" ]] || exit 1
+' bash "$pacta_env_file" || { echo 'Pacta production env with DATABASE_URL is required (root-owned 0600)' >&2; exit 1; }
 
 verify_private_richer_env() {
   sudo bash -c 'set -euo pipefail
@@ -1787,6 +1832,7 @@ stage_web_root "$release_root/frontend/apps/calculator/dist" "$calculator_web_ro
 stage_web_root "$release_root/frontend/apps/folio/dist" "$folio_web_root" folio
 stage_web_root "$release_root/frontend/apps/buttercheck/dist" "$buttercheck_web_root" buttercheck
 stage_web_root "$release_root/frontend/apps/label/dist" "$label_web_root" label
+stage_web_root "$release_root/frontend/apps/pacta/dist" "$pacta_web_root" pacta
 node "$release_root/trada/tooling/scripts/ops/frontend-release-artifacts.mjs" record-full-retained "$release_root/.trada-static-retained.json" "$rollback_root"
 
 sudo node "$release_root/trada/tooling/scripts/ops/prepare-capability-env.mjs" "$passauth_env_file" "$capability_env_file"
@@ -1808,6 +1854,10 @@ folio_sqlite_path_unit="$(systemd_escape "$folio_sqlite_path")"
 folio_env_file_unit="$(systemd_escape "$folio_env_file")"
 label_sqlite_path_unit="$(systemd_escape "$label_sqlite_path")"
 label_env_file_unit="$(systemd_escape "$label_env_file")"
+pacta_env_file_unit="$(systemd_escape "$pacta_env_file")"
+pacta_data_dir_unit="$(systemd_escape "$pacta_data_dir")"
+pacta_storage_dir_unit="$(systemd_escape "$pacta_storage_dir")"
+folio_data_dir_unit="$(systemd_escape "$folio_data_dir")"
 sudo install -d -- "$systemd_unit_dir"
 systemd_unit_stage_dir="$systemd_unit_dir/.trada-stage-$release_id"
 sudo install -d -m 700 -- "$systemd_unit_stage_dir"
@@ -1819,6 +1869,7 @@ calculator_unit_stage="$systemd_unit_stage_dir/calculator.service"
 folio_unit_stage="$systemd_unit_stage_dir/trada-folio.service"
 buttercheck_unit_stage="$systemd_unit_stage_dir/trada-buttercheck.service"
 label_unit_stage="$systemd_unit_stage_dir/trada-label.service"
+pacta_unit_stage="$systemd_unit_stage_dir/trada-pacta.service"
 
 # Final atomic target: sudo tee /etc/systemd/system/passauth.service
 sudo tee "$passauth_unit_stage" >/dev/null <<PASSAUTH_UNIT
@@ -2072,16 +2123,50 @@ ReadWritePaths="$(systemd_escape "$label_data_dir")" /tmp
 WantedBy=multi-user.target
 LABEL_UNIT
 
-sudo systemd-analyze verify \
-  "$passauth_unit_stage" "$formdesk_unit_stage" "$seal_unit_stage" "$expenses_unit_stage" "$calculator_unit_stage" "$folio_unit_stage" "$buttercheck_unit_stage" "$label_unit_stage"
+sudo tee "$pacta_unit_stage" >/dev/null <<PACTA_UNIT
+[Unit]
+Description=Pacta API
+After=network.target passauth.service trada-folio.service
+Wants=passauth.service trada-folio.service
+[Service]
+Type=simple
+User=ubuntu
+Group=ubuntu
+UMask=0077
+WorkingDirectory=$release_root_unit
+Environment=NODE_ENV=production
+Environment=HOST=127.0.0.1
+Environment=PORT=8800
+Environment=PLATFORM_AUTH_MODE=required
+Environment=PLATFORM_AUTH_VERIFY_URL=http://127.0.0.1:5176
+Environment=PLATFORM_SESSION_COOKIE_NAME=passauth_session
+Environment=CHROME_BIN=/usr/bin/google-chrome
+Environment="PACTA_STORAGE_DIR=$pacta_storage_dir_unit"
+Environment="FOLIO_STORAGE_DIR=$folio_data_dir_unit/files"
+EnvironmentFile=$pacta_env_file_unit
+EnvironmentFile=$capability_env_file_unit
+ExecStart=/usr/bin/node ./backend/apps/pacta/dist-server/server/index.js
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ReadWritePaths="$pacta_data_dir_unit" "$folio_data_dir_unit" /tmp
+[Install]
+WantedBy=multi-user.target
+PACTA_UNIT
 
-for service in passauth formdesk seal expenses calculator folio buttercheck label; do capture_service_state "$service"; done
+sudo systemd-analyze verify \
+  "$passauth_unit_stage" "$formdesk_unit_stage" "$seal_unit_stage" "$expenses_unit_stage" "$calculator_unit_stage" "$folio_unit_stage" "$buttercheck_unit_stage" "$label_unit_stage" "$pacta_unit_stage"
+
+for service in passauth formdesk seal expenses calculator folio buttercheck label pacta; do capture_service_state "$service"; done
 previous_seal_enabled_state="$(sed -n '1p' "$rollback_root/seal.state")"
 previous_expenses_enabled_state="$(sed -n '1p' "$rollback_root/expenses.state")"
 previous_calculator_enabled_state="$(sed -n '1p' "$rollback_root/calculator.state")"
 previous_folio_enabled_state="$(sed -n '1p' "$rollback_root/folio.state")"
 previous_buttercheck_enabled_state="$(sed -n '1p' "$rollback_root/buttercheck.state")"
 previous_label_enabled_state="$(sed -n '1p' "$rollback_root/label.state")"
+previous_pacta_enabled_state="$(sed -n '1p' "$rollback_root/pacta.state")"
 if sudo test -e "$nginx_site"; then
   sudo cp -p -- "$nginx_site" "$rollback_root/nginx.site"
   previous_nginx_present=1
@@ -2172,6 +2257,15 @@ elif sudo test -e "$systemd_unit_dir/trada-label.service"; then
   exit 1
 else
   echo 'Label is not installed yet; this full release will establish its first service and static baseline.'
+fi
+if sudo systemctl is-active --quiet trada-pacta; then
+  wait_for_http_status baseline-pacta http://127.0.0.1:8800/api/bootstrap '401'
+  wait_for_http_status baseline-pacta-health http://127.0.0.1:8800/api/health '200'
+elif sudo test -e "$systemd_unit_dir/trada-pacta.service"; then
+  echo 'Existing Pacta unit is inactive; refusing deployment.' >&2
+  exit 1
+else
+  echo 'Pacta is not installed yet; this full release will establish its first service and static baseline.'
 fi
 wait_for_http_status baseline-stoka http://127.0.0.1:3000/api/health '200'
 if [[ "$previous_richer_running" == 1 ]]; then
@@ -2300,6 +2394,33 @@ sudo -u ubuntu test -w "$label_data_dir" || {
   exit 1
 }
 
+[[ "$pacta_data_dir" == /* ]] || { echo "Pacta data directory must be absolute: $pacta_data_dir" >&2; exit 2; }
+if sudo test -L "$pacta_data_dir"; then
+  echo "Pacta data directory must not be a symbolic link: $pacta_data_dir" >&2
+  exit 1
+fi
+if ! sudo test -d "$pacta_data_dir"; then
+  pacta_data_dir_created=1
+  sudo install -d -o ubuntu -g ubuntu -m 700 -- "$pacta_data_dir"
+fi
+sudo -u ubuntu test -w "$pacta_data_dir" || {
+  echo "Pacta data directory must be writable by ubuntu: $pacta_data_dir" >&2
+  exit 1
+}
+[[ "$pacta_storage_dir" == /* ]] || { echo "Pacta storage directory must be absolute: $pacta_storage_dir" >&2; exit 2; }
+if sudo test -L "$pacta_storage_dir"; then
+  echo "Pacta storage directory must not be a symbolic link: $pacta_storage_dir" >&2
+  exit 1
+fi
+if ! sudo test -d "$pacta_storage_dir"; then
+  pacta_storage_dir_created=1
+  sudo install -d -o ubuntu -g ubuntu -m 700 -- "$pacta_storage_dir"
+fi
+sudo -u ubuntu test -w "$pacta_storage_dir" || {
+  echo "Pacta storage directory must be writable by ubuntu: $pacta_storage_dir" >&2
+  exit 1
+}
+
 checkpoint preflight-complete
 prepare_trada_maintenance
 
@@ -2340,6 +2461,13 @@ if [[ "$(sed -n '2p' "$rollback_root/folio.state")" == active ]]; then
 fi
 if sudo systemctl is-active --quiet trada-folio; then
   echo 'Folio remained active after its consumers were stopped.' >&2
+  exit 1
+fi
+if [[ "$(sed -n '2p' "$rollback_root/pacta.state")" == active ]]; then
+  run_with_stoka_lock_watchdog sudo systemctl stop trada-pacta
+fi
+if sudo systemctl is-active --quiet trada-pacta; then
+  echo 'Pacta remained active after the quiesce stop.' >&2
   exit 1
 fi
 run_with_stoka_lock_watchdog sudo systemctl stop seal
@@ -2389,14 +2517,17 @@ swap_web_root "$buttercheck_web_root" "$buttercheck_stage" "$buttercheck_old" bu
 checkpoint after-buttercheck-swap
 swap_web_root "$label_web_root" "$label_stage" "$label_old" label_swapped
 checkpoint after-label-swap
+swap_web_root "$pacta_web_root" "$pacta_stage" "$pacta_old" pacta_swapped
+checkpoint after-pacta-swap
 checkpoint before-stoka-static-swap
 swap_web_root "$stoka_web_root" "$stoka_stage" "$stoka_old" stoka_swapped
 checkpoint after-stoka-static-swap
 
-for service in passauth formdesk seal expenses calculator folio buttercheck label; do
+for service in passauth formdesk seal expenses calculator folio buttercheck label pacta; do
   unit="$service"; [[ "$service" != folio ]] || unit=trada-folio
   [[ "$service" != buttercheck ]] || unit=trada-buttercheck
   [[ "$service" != label ]] || unit=trada-label
+  [[ "$service" != pacta ]] || unit=trada-pacta
   live="$systemd_unit_dir/$unit.service"
   stage_variable="${service}_unit_stage"
   old="$systemd_unit_dir/.$unit.service.trada-old-$release_id"
@@ -2427,6 +2558,7 @@ run_with_stoka_lock_watchdog sudo systemctl enable calculator >/dev/null
 run_with_stoka_lock_watchdog sudo systemctl enable trada-folio >/dev/null
 run_with_stoka_lock_watchdog sudo systemctl enable trada-buttercheck >/dev/null
 run_with_stoka_lock_watchdog sudo systemctl enable trada-label >/dev/null
+run_with_stoka_lock_watchdog sudo systemctl enable trada-pacta >/dev/null
 run_with_stoka_lock_watchdog sudo systemctl restart passauth
 run_with_stoka_lock_watchdog wait_for_systemd passauth
 run_with_stoka_lock_watchdog wait_for_http_status passauth http://127.0.0.1:5176/api/auth/me '200'
@@ -2493,6 +2625,11 @@ run_with_stoka_lock_watchdog sudo systemctl restart trada-folio
 run_with_stoka_lock_watchdog wait_for_systemd trada-folio
 run_with_stoka_lock_watchdog wait_for_http_status folio http://127.0.0.1:8797/api/bootstrap '401'
 checkpoint folio-started
+run_with_stoka_lock_watchdog sudo systemctl restart trada-pacta
+run_with_stoka_lock_watchdog wait_for_systemd trada-pacta
+run_with_stoka_lock_watchdog wait_for_http_status pacta http://127.0.0.1:8800/api/bootstrap '401'
+run_with_stoka_lock_watchdog wait_for_http_status pacta-health http://127.0.0.1:8800/api/health '200'
+checkpoint pacta-started
 run_with_stoka_lock_watchdog folio_read_model_verify_ready
 run_with_stoka_lock_watchdog record_full_backend_baseline
 # Delegation contract: bash trada/tooling/scripts/ops/install-nginx-config.sh
@@ -2516,6 +2653,10 @@ run_with_stoka_lock_watchdog wait_for_http_status label-edge https://127.0.0.1/t
 run_with_stoka_lock_watchdog wait_for_http_status label-api-edge https://127.0.0.1/trada/label/api/bootstrap '401' insecure
 run_with_stoka_lock_watchdog wait_for_http_status label-health-edge https://127.0.0.1/trada/label/api/health '200' insecure
 run_with_stoka_lock_watchdog wait_for_http_status label-internal-edge https://127.0.0.1/trada/label/internal/ '404' insecure
+run_with_stoka_lock_watchdog wait_for_http_status pacta-edge https://127.0.0.1/trada/pacta/ '200' insecure
+run_with_stoka_lock_watchdog wait_for_http_status pacta-api-edge https://127.0.0.1/trada/pacta/api/bootstrap '401' insecure
+run_with_stoka_lock_watchdog wait_for_http_status pacta-health-edge https://127.0.0.1/trada/pacta/api/health '200' insecure
+run_with_stoka_lock_watchdog wait_for_http_status pacta-internal-edge https://127.0.0.1/trada/pacta/internal/ '404' insecure
 run_with_stoka_lock_watchdog wait_for_http_status public-trada-selector "$public_origin/trada/" '200'
 run_with_stoka_lock_watchdog wait_for_http_status public-passauth "$public_origin/trada/passauth/" '200'
 run_with_stoka_lock_watchdog wait_for_http_status public-formdesk "$public_origin/trada/formdesk/" '200'
@@ -2533,6 +2674,10 @@ run_with_stoka_lock_watchdog wait_for_http_status public-label "$public_origin/t
 run_with_stoka_lock_watchdog wait_for_http_status public-label-api "$public_origin/trada/label/api/bootstrap" '401'
 run_with_stoka_lock_watchdog wait_for_http_status public-label-health "$public_origin/trada/label/api/health" '200'
 run_with_stoka_lock_watchdog wait_for_http_status public-label-internal "$public_origin/trada/label/internal/" '404'
+run_with_stoka_lock_watchdog wait_for_http_status public-pacta "$public_origin/trada/pacta/" '200'
+run_with_stoka_lock_watchdog wait_for_http_status public-pacta-api "$public_origin/trada/pacta/api/bootstrap" '401'
+run_with_stoka_lock_watchdog wait_for_http_status public-pacta-health "$public_origin/trada/pacta/api/health" '200'
+run_with_stoka_lock_watchdog wait_for_http_status public-pacta-internal "$public_origin/trada/pacta/internal/" '404'
 assert_stoka_deploy_locks_held
 checkpoint late-health
 run_with_stoka_lock_watchdog node "$release_root/trada/tooling/scripts/ops/frontend-release-artifacts.mjs" backend-verify "$release_root/.trada-backends.json" "$deploy_root"

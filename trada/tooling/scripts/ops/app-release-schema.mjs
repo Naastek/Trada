@@ -17,6 +17,7 @@ const APP_WORKSPACES = Object.freeze({
   folio: 'backend/apps/folio',
   label: 'backend/apps/label',
   buttercheck: 'backend/apps/buttercheck',
+  pacta: 'backend/apps/pacta',
 })
 
 const SCHEMA_NAME = /(?:migrat|seed|schema|ddl|ensure(?:column|table|index)|applyschema|(?:init|initialize|bootstrap).*(?:db|database))/i

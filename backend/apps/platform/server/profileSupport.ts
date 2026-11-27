@@ -245,6 +245,7 @@ const MODULE_PROFILE_STRATEGIES = {
   folio: 'profileless',
   buttercheck: 'profileless',
   label: 'profileless',
+  pacta: 'profileless',
 } as const satisfies Record<ModuleKey, ModuleProfileStrategy>
 
 export async function ensureModuleProfile(

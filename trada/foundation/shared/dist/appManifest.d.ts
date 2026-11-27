@@ -255,8 +255,8 @@ export declare const TRADA_APP_MANIFEST: readonly [{
     readonly chineseName: "合同履约";
     readonly kind: "business-app";
     readonly lifecycle: "active";
-    readonly runtimeEnabled: false;
-    readonly grantable: false;
+    readonly runtimeEnabled: true;
+    readonly grantable: true;
     readonly localPort: 8800;
     readonly publicBasePath: "/trada/pacta/";
     readonly apiBasePath: "/trada/pacta/api";
