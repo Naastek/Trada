@@ -8,7 +8,7 @@
   "display": "standalone",
   "display_override": ["standalone", "minimal-ui"],
   "orientation": "any",
-  "background_color": "#f1f5ec",
+  "background_color": "#15241f",
   "theme_color": "#15241f",
   "categories": ["business", "productivity"],
   "icons": [
@@ -22,37 +22,37 @@
       "name": "制单｜FormDesk",
       "short_name": "制单",
       "url": "/trada/formdesk/",
-      "icons": [{ "src": "install-192.png", "sizes": "192x192", "type": "image/png" }]
+      "icons": [{ "src": "/trada/formdesk/assets/install-192.png", "sizes": "192x192", "type": "image/png" }]
     },
     {
       "name": "计划｜Stoka",
       "short_name": "计划",
       "url": "/trada/stoka/",
-      "icons": [{ "src": "install-192.png", "sizes": "192x192", "type": "image/png" }]
+      "icons": [{ "src": "/trada/stoka/assets/install-192.png", "sizes": "192x192", "type": "image/png" }]
     },
     {
       "name": "费用报销｜Expenses",
       "short_name": "报销",
       "url": "/trada/expenses/",
-      "icons": [{ "src": "install-192.png", "sizes": "192x192", "type": "image/png" }]
+      "icons": [{ "src": "/trada/expenses/assets/install-192.png", "sizes": "192x192", "type": "image/png" }]
     },
     {
       "name": "用印归档｜Seal",
       "short_name": "用印",
       "url": "/trada/seal/",
-      "icons": [{ "src": "install-192.png", "sizes": "192x192", "type": "image/png" }]
+      "icons": [{ "src": "/trada/seal/assets/install-192.png", "sizes": "192x192", "type": "image/png" }]
     },
     {
       "name": "资料中心｜Folio",
       "short_name": "资料",
       "url": "/trada/folio/",
-      "icons": [{ "src": "install-192.png", "sizes": "192x192", "type": "image/png" }]
+      "icons": [{ "src": "/trada/folio/assets/install-192.png", "sizes": "192x192", "type": "image/png" }]
     },
     {
       "name": "管理会计｜Richer",
       "short_name": "管理会计",
       "url": "/trada/richer/",
-      "icons": [{ "src": "install-192.png", "sizes": "192x192", "type": "image/png" }]
+      "icons": [{ "src": "/trada/richer/assets/install-192.png", "sizes": "192x192", "type": "image/png" }]
     }
   ]
 }

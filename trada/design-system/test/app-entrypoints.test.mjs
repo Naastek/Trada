@@ -44,7 +44,8 @@ test('every Trada app entrypoint declares an icon without relying on /favicon.ic
 })
 
 test('runtime-enabled app icons use the inspectable shared browser-identity asset contract', () => {
-  const iconSources = new Set()
+  const tradaFavicon = readFileSync(new URL('frontend/apps/platform/public/assets/trada-favicon.svg', repoRoot), 'utf8')
+  const iconSources = new Set([tradaFavicon])
   for (const app of runtimeEnabledApps) {
     const doc = index(app), option = appSwitchOptions.get(app.key)
     const icon = doc.querySelector('link[rel~="icon"]')
@@ -56,23 +57,38 @@ test('runtime-enabled app icons use the inspectable shared browser-identity asse
     const iconSource = readFileSync(iconUrl, 'utf8')
     const svg = new JSDOM(iconSource, { contentType: 'image/svg+xml' }).window.document
     assert.equal(svg.documentElement.getAttribute('viewBox'), '0 0 32 32')
-    assert.ok(svg.querySelector('rect[rx="7"][fill="#15241f"]'))
-    assert.ok(svg.querySelector('[fill="#f1f5ec"], [stroke="#f1f5ec"]'))
+    const tile = svg.querySelector('rect[rx="7"]')
+    assert.ok(tile && tile.getAttribute('fill'), `${app.key} favicon must have a rounded 7px tile`)
+    assert.ok(svg.querySelector('[fill="#f7f7ef"], [stroke="#f7f7ef"]'), `${app.key} favicon must use warm-paper primary ink`)
     assert.equal(svg.querySelector('text'), null, `${app.key} favicon must not depend on a browser font`)
     iconSources.add(iconSource)
   }
-  assert.equal(iconSources.size, runtimeEnabledApps.length, 'every runtime-enabled App needs a distinct glyph')
+  assert.equal(iconSources.size, runtimeEnabledApps.length + 1, 'Trada master and every runtime-enabled App need distinct glyphs')
 })
 
-test('every runtime-enabled App entry shell exposes the shared PWA manifest, theme-color, icon and service worker loader', () => {
+test('every runtime-enabled App entry shell exposes its independent PWA manifest, icons, theme-color and service worker loader', () => {
   for (const app of runtimeEnabledApps) {
-    const doc = index(app)
-    assert.equal(doc.querySelector('link[rel="manifest"]')?.getAttribute('href'), '/trada/manifest.webmanifest', `${app.key} manifest link`)
-    assert.equal(doc.querySelector('link[rel="apple-touch-icon"]')?.getAttribute('href'), '/trada/install-192.png', `${app.key} apple-touch-icon`)
+    const doc = index(app), option = appSwitchOptions.get(app.key)
+    assert.equal(doc.querySelector('link[rel="manifest"]')?.getAttribute('href'), './assets/manifest.json', `${app.key} manifest link`)
+    assert.equal(doc.querySelector('link[rel="apple-touch-icon"]')?.getAttribute('href'), './assets/install-192.png', `${app.key} apple-touch-icon`)
+    assert.equal(doc.querySelector('meta[name="apple-mobile-web-app-title"]')?.getAttribute('content'), option.label, `${app.key} apple-mobile-web-app-title`)
     assert.equal(doc.querySelector('meta[name="theme-color"]')?.getAttribute('content'), '#15241f', `${app.key} default theme-color`)
     const loader = doc.querySelector('script[src="/trada/install.js"]')
     assert.ok(loader, `${app.key} install.js loader`)
     assert.equal(loader.getAttribute('type'), 'module', `${app.key} install.js must load as module`)
+    const manifestUrl = new URL(`${app.frontend.workspace}/public/assets/manifest.json`, repoRoot)
+    const icon192Url = new URL(`${app.frontend.workspace}/public/assets/install-192.png`, repoRoot)
+    const icon512Url = new URL(`${app.frontend.workspace}/public/assets/install-512.png`, repoRoot)
+    assert.ok(existsSync(manifestUrl), `${app.key} manifest.json must exist`)
+    assert.ok(existsSync(icon192Url), `${app.key} install-192.png must exist`)
+    assert.ok(existsSync(icon512Url), `${app.key} install-512.png must exist`)
+    const pwaManifest = JSON.parse(readFileSync(manifestUrl, 'utf8'))
+    assert.equal(pwaManifest.id, app.publicBasePath)
+    assert.equal(pwaManifest.start_url, app.publicBasePath)
+    assert.equal(pwaManifest.scope, app.publicBasePath)
+    assert.equal(pwaManifest.short_name, option.label)
+    const purposes = new Set((pwaManifest.icons ?? []).map(icon => icon.purpose))
+    assert.ok(purposes.has('any') && purposes.has('maskable'), `${app.key} manifest must declare any and maskable icons`)
   }
 })
 

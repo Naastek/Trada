@@ -297,8 +297,8 @@ Richer 是管理会计工作台，把采销业务事实、执行与成本、对�
 ### 浏览器标签与应用标识（硬规则）
 
 - 浏览器标签是 App 壳层的一部分，不是各应用可省略的装饰。所有 `runtimeEnabled` 前端和 `/trada/` 静态应用切换器必须在 HTML `<head>` 中显式声明一个 SVG favicon 和一个非空 `<title>`；不得依赖浏览器隐式请求 `/favicon.ico`。
-- manifest 中全部运行 App 的入口统一使用 `<link rel="icon" type="image/svg+xml" href="./assets/favicon.svg" />`，资源位于各自 `public/assets/favicon.svg`。应用切换器使用 `<link rel="icon" type="image/svg+xml" href="./assets/trada-favicon.svg" />`，资源位于 `frontend/apps/platform/public/assets/trada-favicon.svg`。浏览器身份资源必须落在部署配置显式提供的 `/assets/` 静态资源路由内，禁止放在会被 SPA fallback 接管的入口根路径；不使用内联 data URI，确保标识可检查、可缓存且构建/部署遗漏能被测试发现。
-- favicon 视觉语法统一为 `32 × 32` SVG、`7px` 圆角、`#15241f` 背景和 `#f1f5ec` 主图形；每个运行中 App 使用可区分的无字体路径图形，不得用 `<text>` 依赖本机字体。业务图形可以不同，但不能另建配色、画布或圆角体系。
+- manifest 中全部运行 App 的入口统一使用 `<link rel="icon" type="image/svg+xml" href="./assets/favicon.svg" />`、`<link rel="manifest" href="./assets/manifest.json" vite-ignore />` 与 `<link rel="apple-touch-icon" href="./assets/install-192.png" vite-ignore />`，资源位于各自 `public/assets/`（含 `favicon.svg`、`manifest.json`、`install-192.png`、`install-512.png`）。`/trada/` 总入口使用 `<link rel="icon" type="image/svg+xml" href="./assets/trada-favicon.svg" />` 与 `/trada/manifest.webmanifest`（`install-192.png` / `install-512.png`，桌面长按 `shortcuts` 分别指向各子应用专属 `/trada/<app>/assets/install-192.png`）。浏览器身份与 PWA 资源必须落在部署配置显式提供的 `/assets/` 或 `/trada/` 静态资源路由内，禁止放在会被 SPA fallback 接管的入口根路径；不使用内联 data URI，确保标识可检查、可缓存且构建/部署遗漏能被测试发现。
+- favicon 视觉语法采用「分色深底色标体系」：统一 `32 × 32` SVG、`7px` 圆角、暖纸白 `#f7f7ef` 主图形与提亮焦点色，Trada 总标保持 `#15241f` 深森绿锚点，各运行中子 App 配对可区分的深色矿物底块与无字体路径业务图形，不得用 `<text>` 依赖本机字体，且全部 12 枚标识（含 Trada 总标）互不撞标。PWA 图标采用 `512 × 512` 全出血不透明画布，核心图形严格落在中央 80% 安全圆内，同时声明 `any` 与 `maskable`。
 - App 标签标题与软件切换器共用身份来源，格式为 `<软件名称>｜<短动作>`，例如 `Richer｜管理会计`。名称取自 App manifest，短动作取自共享 App switch presentation；不得在 HTML 中另造不同的软件名或业务口径。根应用切换器固定为 `Trada｜应用切换器`。
 - 新 App 脚手架先生成符合画布和配色的 Trada 占位图标；申请 `runtimeEnabled=true` 前必须替换为可区分的 App 图形、补齐共享 App switch presentation，并通过浏览器身份护栏。
 - 防回归清单必须从 `trada/foundation/shared/src/app-manifest.json` 的 `runtimeEnabled` 项派生，禁止手写固定数量的应用数组。护栏位于 `trada/design-system/test/app-entrypoints.test.mjs`；静态切换器另由 `frontend/apps/platform/static/index.test.mjs` 覆盖；入口引用与 Nginx 静态资源路由的契约由 `docs/ops/nginx-trada-dual-app.test.mjs` 覆盖。
@@ -693,7 +693,7 @@ Trada 的动效只用于说明层级、状态变化和用户操作反馈，不�
 - **横向溢出渐隐提示**：`WorkspaceTabsPage` 与 `SegmentedControl` 在内容横向溢出时依据滚动边界自动呈现左右 `mask-image` 渐隐遮罩并随选中项自动滚入可视区。
 - **克制触感反馈**：`Switch` 拨动、`CopyButton` 复制成功、`NumericControl` 步进器触碰上下限、下拉刷新蓄满以及底部弹层/Toast 手势收起，在支持 `navigator.vibrate` 且未启用减少动态偏好的设备上触发极轻微震动，在不支持设备（如 iOS Safari 与桌面端）静默降级。
 - **移动端输入法、软键盘避让与原件触控缩放**：`Field`、`SearchField`、`NumericControl`、`DateInput`、`MonthInput` 与 `InlineEdit` 提供准确的 `inputMode`/`enterKeyHint`；窄屏及粗指针设备（含浮层内输入框与原位编辑）统一保持 ≥ `16px` 防止 iOS 自动放大；底栏、底部弹层、浮动提示条与顶部 Toast 联动 `--trada-viewport-top`/`--trada-viewport-bottom` 避让软键盘；`@trada/ui/evidence` 提供 `useDocumentTouchZoom` 支持原件预览双指缩放、放大态单指平移与双击切换缩放。
-- **全站 PWA 入口与状态栏联动**：全部 10 个运行中应用入口页统一声明 `/trada/manifest.webmanifest`、自适应全出血 `maskable` 图标、常用子应用桌面长按 `shortcuts` 与 `/trada/install.js`（子应用仅注册 `/trada/service-worker.js`）；`ThemeProvider` 切换四套品牌色与深浅模式时实时同步 `<meta name="theme-color">`；`service-worker.js` 严格禁止缓存任何鉴权页面、API 响应或业务数据。
+- **全站 PWA 入口与状态栏联动**：`/trada/` 总入口声明 `/trada/manifest.webmanifest`（使用 Trada 总标及各子应用专属图标 `shortcuts`），全部运行中子应用入口页各自声明独立 `./assets/manifest.json`、自适应全出血 `maskable` 图标（`./assets/install-192.png` / `install-512.png`）与 `/trada/install.js`（子应用仅注册 `/trada/service-worker.js`）；`ThemeProvider` 切换四套品牌色与深浅模式时实时同步 `<meta name="theme-color">`；`service-worker.js` 严格禁止缓存任何鉴权页面、API 响应或业务数据。
 
 完整排查与取舍对照清单见 [手机网页端与 PWA 升级对照清单](mobile-pwa-audit-and-adoption.md)。
 

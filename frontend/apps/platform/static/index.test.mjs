@@ -198,6 +198,7 @@ test('PWA manifest declares adaptive maskable icons and shortcuts aligned with r
   for (const shortcut of pwaManifest.shortcuts) {
     assert.ok(validPaths.has(shortcut.url), `shortcut ${shortcut.url} must match a runtime-enabled app`)
     assert.ok(shortcut.name && shortcut.short_name)
+    assert.equal(shortcut.icons?.[0]?.src, `${shortcut.url}assets/install-192.png`, `shortcut ${shortcut.url} must use its own sub-app icon`)
   }
 })
 
@@ -324,8 +325,9 @@ test('root page exposes the same explicit browser identity contract as runtime A
   assert.match(html, /<link rel="icon" type="image\/svg\+xml" href="\.\/assets\/trada-favicon\.svg" \/>/)
   assert.match(html, /<title>Trada｜应用切换器<\/title>/)
   assert.match(favicon, /viewBox="0 0 32 32"/)
-  assert.match(favicon, /<rect\b[^>]*rx="7"[^>]*fill="#15241f"/)
-  assert.match(favicon, /(?:fill|stroke)="#f1f5ec"/)
+  assert.match(favicon, /<rect\b[^>]*rx="7"/)
+  assert.match(favicon, /#15241f/)
+  assert.match(favicon, /(?:fill|stroke)="#f7f7ef"/)
   assert.doesNotMatch(favicon, /<text\b/)
 })
 

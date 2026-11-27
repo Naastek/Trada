@@ -266,6 +266,16 @@ test('browser identity assets use routes that Nginx serves as files', () => {
       /<link rel="icon" type="image\/svg\+xml" href="\.\/assets\/favicon\.svg" \/>/,
       `expected ${appKey} favicon to use its routed assets directory`,
     )
+    assert.match(
+      html,
+      /<link rel="manifest" href="\.\/assets\/manifest\.json" vite-ignore \/>/,
+      `expected ${appKey} PWA manifest to use its routed assets directory`,
+    )
+    assert.match(
+      html,
+      /<link rel="apple-touch-icon" href="\.\/assets\/install-192\.png" vite-ignore \/>/,
+      `expected ${appKey} apple-touch-icon to use its routed assets directory`,
+    )
     assert.ok(locationBlock(`/trada/${appKey}/assets/`), `expected ${appKey} assets route`)
   }
 })
