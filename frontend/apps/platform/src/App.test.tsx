@@ -52,7 +52,7 @@ describe('PassAuth UI', () => {
     const { container } = render(<App />)
     await screen.findByRole('heading', { name: /我的账号/i })
     const footer = container.querySelector('.sidebar-footer')
-    expect(footer).toHaveTextContent('admin 管理员')
+    expect(footer).toHaveTextContent('admin 系统管理员')
     expect(footer).not.toHaveTextContent('备注：')
     if (remark.trim()) expect(screen.getByText('显示备注')).toBeInTheDocument()
   })
@@ -69,7 +69,7 @@ describe('PassAuth UI', () => {
     await screen.findByRole('heading', { name: /我的账号/i })
 
     const footer = container.querySelector('.sidebar-footer')!
-    expect(footer).toHaveTextContent('admin 管理员 备注：运营负责人')
+    expect(footer).toHaveTextContent('admin 系统管理员 备注：运营负责人')
     await user.click(screen.getByRole('button', { name: '用户菜单' }))
     expect(within(screen.getByRole('menu', { name: '用户菜单' })).queryByText('运营负责人')).not.toBeInTheDocument()
     const folio = screen.getByRole('checkbox', { name: 'Folio 已开通' })
@@ -152,7 +152,7 @@ describe('PassAuth UI', () => {
     expect(within(switchMenu).getByRole('menuitem', { name: /PassAuth 账号中心/i })).toHaveAttribute('aria-current', 'page')
     expect(screen.getByLabelText('Expenses 已开通')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /成员目录/i })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /岗位角色/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /人员角色/i })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /软件授权/i })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /组织汇报/i })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /登录与诊断/i })).toBeInTheDocument()

@@ -26,7 +26,7 @@ describe('PassAuth Member Directory & Account Lifecycle', () => {
     const table = screen.getByRole('table', { name: '成员目录' })
     expect(within(table).getByRole('columnheader', { name: /成员/ })).toBeInTheDocument()
     expect(within(table).getByRole('columnheader', { name: /状态/ })).toBeInTheDocument()
-    expect(within(table).getByRole('columnheader', { name: /岗位角色/ })).toBeInTheDocument()
+    expect(within(table).getByRole('columnheader', { name: /身份与角色/ })).toBeInTheDocument()
     expect(within(table).getByRole('columnheader', { name: /汇报上级/ })).toBeInTheDocument()
     expect(within(table).getByRole('columnheader', { name: /开通软件/ })).toBeInTheDocument()
     expect(within(table).getByRole('columnheader', { name: /飞书/ })).toBeInTheDocument()

@@ -316,7 +316,7 @@ describe('PassAuth UI', () => {
     const mobileNavigation = screen.getByRole('navigation', { name: '手机导航' })
     expect(within(mobileNavigation).getByRole('button', { name: '我的账号' })).toBeInTheDocument()
     expect(within(mobileNavigation).getByRole('button', { name: '成员目录' })).toBeInTheDocument()
-    expect(within(mobileNavigation).getByRole('button', { name: '岗位角色' })).toBeInTheDocument()
+    expect(within(mobileNavigation).getByRole('button', { name: '人员角色' })).toBeInTheDocument()
     expect(within(mobileNavigation).getByRole('button', { name: '软件授权' })).toBeInTheDocument()
     expect(within(mobileNavigation).getByRole('button', { name: '组织汇报' })).toBeInTheDocument()
     expect(within(mobileNavigation).getByRole('button', { name: '登录与诊断' })).toBeInTheDocument()

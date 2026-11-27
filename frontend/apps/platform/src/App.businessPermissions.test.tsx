@@ -16,7 +16,7 @@ describe('PassAuth Business Permissions, Roles, Software Access & Org Views', ()
     window.history.replaceState(null, '', '/')
   })
 
-  it('saves routine FormDesk role change inside drawer without requiring username re-entry', async () => {
+  it('saves FormDesk granular permission toggle inside drawer without exposing software role selectors', async () => {
     const user = userEvent.setup()
     const fetchMock = mockFetchForAdmin()
 
@@ -27,13 +27,15 @@ describe('PassAuth Business Permissions, Roles, Software Access & Org Views', ()
     await user.click(within(drawer).getByRole('button', { name: /展开 FormDesk 详细权限/i }))
     await within(drawer).findByText(/授权客户范围/i)
 
-    await user.click(within(drawer).getByRole('button', { name: '管理员' }))
+    expect(within(drawer).queryByText('软件角色')).not.toBeInTheDocument()
+    const settingsCheckbox = within(drawer).getByRole('checkbox', { name: '资料设置' })
+    await user.click(settingsCheckbox)
 
     expect(fetchMock).toHaveBeenCalledWith(
-      '/api/passauth/accounts/auth-user-operator/business-permissions/formdesk/role',
+      '/api/passauth/accounts/auth-user-operator/permissions/formdesk',
       expect.objectContaining({
         method: 'PUT',
-        body: JSON.stringify({ role: 'admin' }),
+        body: JSON.stringify({ permissionKeys: ['documents.read', 'documents.export', 'settings.manage'] }),
       }),
     )
   })
@@ -128,9 +130,16 @@ describe('PassAuth Business Permissions, Roles, Software Access & Org Views', ()
     render(<App />)
     await screen.findByRole('heading', { name: /我的账号/i })
 
-    await user.click(screen.getByRole('button', { name: /岗位角色/i }))
-    expect(await screen.findByRole('table', { name: '岗位权限矩阵' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /人员角色/i }))
+    expect(await screen.findByRole('table', { name: '人员角色权限矩阵' })).toBeInTheDocument()
     expect(screen.getByText('履约制单专员')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /新建人员角色/i }))
+    const roleDialog = await screen.findByRole('dialog', { name: '新建人员角色' })
+    expect(within(roleDialog).queryByText(/默认角色/)).not.toBeInTheDocument()
+    await user.click(within(roleDialog).getByRole('checkbox', { name: /Pacta/i }))
+    expect(await within(roleDialog).findByRole('checkbox', { name: '指派业务负责人' })).toBeInTheDocument()
+    await user.click(within(roleDialog).getByRole('button', { name: '取消' }))
 
     await user.click(screen.getByRole('button', { name: /组织汇报/i }))
     expect(await screen.findByText('汇报关系画板')).toBeInTheDocument()
