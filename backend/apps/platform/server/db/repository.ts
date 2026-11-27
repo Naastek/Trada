@@ -220,6 +220,9 @@ export function createRepository(options: CreateRepositoryOptions): PlatformRepo
       managerAccountId: null,
       roleTemplateId: null,
       inOrgTree: false,
+      lastLoginAt: null,
+      lastActiveAt: null,
+      lastLoginDevice: null,
       createdAt,
       updatedAt: createdAt,
     }
@@ -291,7 +294,7 @@ export function createRepository(options: CreateRepositoryOptions): PlatformRepo
 
     return log
   }
-  function insertSession(accountId: string, trustedDeviceName?: string): string {
+  function insertSession(accountId: string, trustedDeviceName?: string, loginDevice?: string): string {
     const account = getAccountById(accountId)
 
     if (!account || account.status !== 'active') {
@@ -313,6 +316,21 @@ export function createRepository(options: CreateRepositoryOptions): PlatformRepo
         trusted_device_name
       ) values (?, ?, ?, ?, ?, ?, ?)`,
     ).run(createId('session'), accountId, hashSessionToken(token), createdAt, createdAt, expiresAt, trustedDeviceName ?? null)
+
+    const normalizedDevice = loginDevice?.trim() || trustedDeviceName?.trim() || null
+    db.prepare(
+      `update shared_accounts
+       set last_login_at = case
+             when last_login_at is null or last_login_at < ? then ?
+             else last_login_at
+           end,
+           last_active_at = case
+             when last_active_at is null or last_active_at < ? then ?
+             else last_active_at
+           end,
+           last_login_device = coalesce(?, last_login_device)
+       where id = ?`,
+    ).run(createdAt, createdAt, createdAt, createdAt, normalizedDevice, accountId)
 
     return token
   }
@@ -470,8 +488,8 @@ export function createRepository(options: CreateRepositoryOptions): PlatformRepo
       return account
     },
 
-    createSession(accountId) {
-      return insertSession(accountId)
+    createSession(accountId, options) {
+      return insertSession(accountId, undefined, options?.loginDevice)
     },
 
     createSessionWithAudit(accountId, expected, audit, options) {
@@ -484,7 +502,11 @@ export function createRepository(options: CreateRepositoryOptions): PlatformRepo
         ) {
           throw new AccountMutationConflictError()
         }
-        const token = insertSession(accountId, currentAccount.mustChangePassword ? undefined : options?.trustedDeviceName)
+        const token = insertSession(
+          accountId,
+          currentAccount.mustChangePassword ? undefined : options?.trustedDeviceName,
+          options?.loginDevice,
+        )
         if (options?.previousToken) repository.revokeSessionToken(options.previousToken)
         insertAuditLog(audit)
         return token
@@ -526,25 +548,38 @@ export function createRepository(options: CreateRepositoryOptions): PlatformRepo
 
       const touchedAt = nowIso()
       const tokenHash = hashSessionToken(token)
-      if (trusted) {
-        return db.prepare(
-          `update shared_sessions
-           set last_activity_at = ?, expires_at = ?
-           where token_hash = ? and trusted_device_name is not null
-             and revoked_at is null and expires_at > ?
-             and exists (select 1 from shared_accounts where id = account_id and status = 'active')`,
-        ).run(touchedAt, sessionExpiresAt(TRUSTED_DEVICE_IDLE_TIMEOUT_MS, Date.parse(touchedAt)), tokenHash, touchedAt).changes === 1
-      }
+      const updated = trusted
+        ? db.prepare(
+            `update shared_sessions
+             set last_activity_at = ?, expires_at = ?
+             where token_hash = ? and trusted_device_name is not null
+               and revoked_at is null and expires_at > ?
+               and exists (select 1 from shared_accounts where id = account_id and status = 'active')
+             returning account_id`,
+          ).get(touchedAt, sessionExpiresAt(TRUSTED_DEVICE_IDLE_TIMEOUT_MS, Date.parse(touchedAt)), tokenHash, touchedAt) as { account_id?: string } | undefined
+        : db.prepare(
+            `update shared_sessions
+             set last_activity_at = ?, expires_at = ?
+             where token_hash = ? and trusted_device_name is null
+               and revoked_at is null
+               and expires_at > ?
+               and coalesce(last_activity_at, created_at) > ?
+               and created_at > ?
+             returning account_id`,
+          ).get(touchedAt, sessionExpiresAt(), tokenHash, touchedAt, idleCutoffIso(), absoluteCutoffIso()) as { account_id?: string } | undefined
 
-      return db.prepare(
-        `update shared_sessions
-         set last_activity_at = ?, expires_at = ?
-         where token_hash = ? and trusted_device_name is null
-           and revoked_at is null
-           and expires_at > ?
-           and coalesce(last_activity_at, created_at) > ?
-           and created_at > ?`,
-      ).run(touchedAt, sessionExpiresAt(), tokenHash, touchedAt, idleCutoffIso(), absoluteCutoffIso()).changes === 1
+      if (!updated?.account_id) return false
+
+      db.prepare(
+        `update shared_accounts
+         set last_active_at = case
+           when last_active_at is null or last_active_at < ? then ?
+           else last_active_at
+         end
+         where id = ?`,
+      ).run(touchedAt, touchedAt, updated.account_id)
+
+      return true
     },
 
     listTrustedDevices(accountId, currentToken) {
@@ -616,11 +651,15 @@ export function createRepository(options: CreateRepositoryOptions): PlatformRepo
       db.prepare(
         `update shared_accounts
          set last_online_at = case
-           when last_online_at is null or last_online_at < ? then ?
-           else last_online_at
-         end
+               when last_online_at is null or last_online_at < ? then ?
+               else last_online_at
+             end,
+             last_active_at = case
+               when last_active_at is null or last_active_at < ? then ?
+               else last_active_at
+             end
          where id = ?`,
-      ).run(lastOnlineAt, lastOnlineAt, accountId)
+      ).run(lastOnlineAt, lastOnlineAt, lastOnlineAt, lastOnlineAt, accountId)
     },
 
     listRecentOfflineUsers(excludeAccountIds, limit = 3) {
@@ -636,7 +675,7 @@ export function createRepository(options: CreateRepositoryOptions): PlatformRepo
              a.id,
              a.username,
              a.display_name,
-             coalesce(a.last_online_at, s.max_activity_at) as last_online_at
+             coalesce(a.last_online_at, a.last_active_at, s.max_activity_at) as last_online_at
            from shared_accounts a
            left join (
              select account_id, max(coalesce(last_activity_at, created_at)) as max_activity_at
@@ -644,7 +683,7 @@ export function createRepository(options: CreateRepositoryOptions): PlatformRepo
              group by account_id
            ) s on s.account_id = a.id
            where a.status = 'active'
-             and coalesce(a.last_online_at, s.max_activity_at) is not null
+             and coalesce(a.last_online_at, a.last_active_at, s.max_activity_at) is not null
              ${excludeClause}
            order by last_online_at desc, a.id asc
            limit ?`,
@@ -663,17 +702,61 @@ export function createRepository(options: CreateRepositoryOptions): PlatformRepo
       }))
     },
 
-    listLoginRecords() {
+    listLoginRecords(options) {
+      const actions = options?.actions && options.actions.length > 0 ? [...options.actions] : ['login_success']
+      const conditions: string[] = [`action in (${actions.map(() => '?').join(', ')})`]
+      const params: Array<string | number> = [...actions]
+
+      if (options?.accountId?.trim()) {
+        const accountId = options.accountId.trim()
+        conditions.push('(actor_account_id = ? or target_account_id = ?)')
+        params.push(accountId, accountId)
+      }
+      if (options?.query?.trim()) {
+        const pattern = `%${options.query.trim().toLowerCase()}%`
+        conditions.push('lower(detail_json) like ?')
+        params.push(pattern)
+      }
+
+      const limit = Math.max(1, Math.min(500, Math.floor(options?.limit ?? 200)))
+      const offset = Math.max(0, Math.floor(options?.offset ?? 0))
+
       const rows = db
         .prepare(
           `select * from platform_audit_logs
-           where action = 'login_success'
+           where ${conditions.join(' and ')}
            order by created_at desc, id desc
-           limit 200`,
+           limit ? offset ?`,
         )
-        .all() as unknown as AuditLogRow[]
+        .all(...params, limit, offset) as unknown as AuditLogRow[]
 
       return rows.map(toLoginRecord)
+    },
+
+    countLoginRecords(options) {
+      const actions = options?.actions && options.actions.length > 0 ? [...options.actions] : ['login_success']
+      const conditions: string[] = [`action in (${actions.map(() => '?').join(', ')})`]
+      const params: Array<string | number> = [...actions]
+
+      if (options?.accountId?.trim()) {
+        const accountId = options.accountId.trim()
+        conditions.push('(actor_account_id = ? or target_account_id = ?)')
+        params.push(accountId, accountId)
+      }
+      if (options?.query?.trim()) {
+        const pattern = `%${options.query.trim().toLowerCase()}%`
+        conditions.push('lower(detail_json) like ?')
+        params.push(pattern)
+      }
+
+      const row = db
+        .prepare(
+          `select count(*) as count from platform_audit_logs
+           where ${conditions.join(' and ')}`,
+        )
+        .get(...params) as { count: number }
+
+      return row.count
     },
 
     listModuleGrants(accountId) {

@@ -31,6 +31,9 @@ export interface PlatformAccount {
   managerAccountId: string | null
   roleTemplateId: string | null
   inOrgTree: boolean
+  lastLoginAt: string | null
+  lastActiveAt: string | null
+  lastLoginDevice: string | null
   createdAt: string
   updatedAt: string
 }
@@ -40,6 +43,7 @@ export type RoleTemplateModuleRoleMap = {
   stoka?: 'admin' | 'planner' | 'sales_assistant' | 'key_account' | 'upstream_china' | 'upstream_singapore' | 'dashboard_viewer'
   seal?: 'admin' | 'operator'
   richer?: 'admin' | 'finance' | 'sales'
+  pacta?: 'admin' | 'dispatcher'
 }
 
 export interface PlatformRoleTemplate {
@@ -96,6 +100,15 @@ export interface PlatformLoginRecord {
   displayName: string
   loggedInAt: string
   userAgent: string
+  action?: string
+}
+
+export interface ListLoginRecordsOptions {
+  accountId?: string
+  actions?: readonly string[]
+  query?: string
+  limit?: number
+  offset?: number
 }
 
 export interface PermissionDebugSession {
@@ -119,6 +132,9 @@ export interface PublicPlatformAccount {
   managerAccountId: string | null
   roleTemplateId: string | null
   inOrgTree: boolean
+  lastLoginAt: string | null
+  lastActiveAt: string | null
+  lastLoginDevice: string | null
   createdAt: string
   updatedAt: string
 }
@@ -170,12 +186,12 @@ export interface PlatformRepository {
     expiresAt: string
   }, audit: AuditLogInput): { session: PermissionDebugSession; token: string }
   authenticateAccount(username: string, password: string): Promise<PlatformAccount | null>
-  createSession(accountId: string): string
+  createSession(accountId: string, options?: { loginDevice?: string }): string
   createSessionWithAudit(
     accountId: string,
     expected: { passwordHash: string; status: PlatformAccountStatus },
     audit: AuditLogInput,
-    options?: { trustedDeviceName?: string; previousToken?: string },
+    options?: { trustedDeviceName?: string; previousToken?: string; loginDevice?: string },
   ): string
   getSession(token: string): { account: PlatformAccount; trusted: boolean } | null
   listTrustedDevices(accountId: string, currentToken: string): TrustedDevice[]
@@ -189,7 +205,8 @@ export interface PlatformRepository {
   getModuleGrant(accountId: string, moduleKey: ModuleKey): ModuleGrant
   listAccounts(): PlatformAccount[]
   listAuditLogs(): PlatformAuditLog[]
-  listLoginRecords(): PlatformLoginRecord[]
+  listLoginRecords(options?: ListLoginRecordsOptions): PlatformLoginRecord[]
+  countLoginRecords(options?: Omit<ListLoginRecordsOptions, 'limit' | 'offset'>): number
   listModuleGrants(accountId: string): ModuleGrant[]
   recordAuditLog(input: AuditLogInput): PlatformAuditLog
   revokeSessionsForAccount(accountId: string): void

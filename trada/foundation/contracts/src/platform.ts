@@ -65,6 +65,7 @@ export type StokaLocalStatusDto = 'active' | 'inactive'
 export type RicherRoleDto = 'admin' | 'finance' | 'sales'
 export type RicherLocalStatusDto = 'active' | 'inactive'
 export type SealLocalStatusDto = 'active' | 'inactive'
+export type PactaRoleDto = 'admin' | 'dispatcher'
 
 export type CapabilityAppDto = 'folio' | 'expenses' | 'calculator' | 'buttercheck' | 'label'
 
@@ -192,27 +193,59 @@ export type RicherBusinessPermissionsDto = {
   note?: string
 }
 
+export type PactaCustomerGroupOptionDto = {
+  id: string
+  code: string | null
+  name: string
+}
+
+export type PactaPermissionProfileDto = {
+  authUserId: string
+  username: string
+  displayName: string
+  role: PactaRoleDto
+  customerGroupIds: string[]
+  phone?: string
+  updatedAt: unknown
+}
+
+export type PactaBusinessPermissionsDto = {
+  profile: PactaPermissionProfileDto | null
+  effectiveRole?: PactaRoleDto
+  customerGroups: PactaCustomerGroupOptionDto[]
+  customerScope?: {
+    customerGroupIds: string[]
+    locked: boolean
+  }
+  roles?: Array<{
+    role: PactaRoleDto
+    label: string
+  }>
+  note?: string
+}
+
 export type AccountBusinessPermissionsResponseDto = {
   formdesk: PlatformModulePermissionResultDto<FormDeskBusinessPermissionsDto>
   stoka: PlatformModulePermissionResultDto<StokaBusinessPermissionsDto>
   seal: PlatformModulePermissionResultDto<SealBusinessPermissionsDto>
   richer?: PlatformModulePermissionResultDto<RicherBusinessPermissionsDto>
+  pacta?: PlatformModulePermissionResultDto<PactaBusinessPermissionsDto>
 }
 
 export type AppPagePermissionOverrideUpdateDto = {
   allowKeys: string[]
   denyKeys: string[]
-  confirmation: string
+  confirmation?: string
 }
 
 export type AppRoleUpdateDto<Role extends string = string> = {
   role: Role
-  confirmation: string
+  confirmation?: string
 }
 
 export type AppCustomerScopeUpdateDto = {
   customerIds: string[]
-  confirmation: string
+  confirmation?: string
 }
 
 export type AppCustomerPermissionsUpdateDto = AppCustomerScopeUpdateDto

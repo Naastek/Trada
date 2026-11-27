@@ -1,10 +1,11 @@
-import { normalizeFormDeskPermissions, normalizeStokaPermissions, normalizeSealPermissions, normalizeRicherPermissions, permissionOverridePayload, sealPermissionOverridePayload } from './moduleAdminPermissions.js'
+import { normalizeFormDeskPermissions, normalizeStokaPermissions, normalizeSealPermissions, normalizeRicherPermissions, normalizePactaPermissions, permissionOverridePayload, sealPermissionOverridePayload } from './moduleAdminPermissions.js'
 import { DEFAULT_MODULE_HTTP_TIMEOUT_MS, type ModuleKey } from '@trada/shared/moduleAccess'
 import { getTradaApp } from '@trada/shared/appManifest'
 import { INTERNAL_PLATFORM_TOKEN_HEADER } from '@trada/backend-kit/internalToken'
 import type {
   FormDeskCustomerPermissionOption,
-  FormDeskPermissionProfile, FormDeskRole, StokaRole, RicherRole, StokaRolePermissionSet,
+  FormDeskPermissionProfile, FormDeskRole, StokaRole, RicherRole, PactaRole,
+  PactaCustomerGroupOption, PactaPermissionProfile, StokaRolePermissionSet,
   StokaPermissionProfile, SealPermissionProfile, RicherPermissionProfile, ModulePagePermissionState,
   StokaCustomerPermissionOption,
   RicherRolePermissionDefault,
@@ -24,6 +25,10 @@ export type {
   StokaLocalStatus,
   RicherRole,
   RicherLocalStatus,
+  PactaRole,
+  PactaCustomerGroupOption,
+  PactaPermissionProfile,
+  PactaProfileProvisionInput,
   StokaCustomerPermissionOption,
   StokaRolePermissionItem,
   StokaRolePermissionSet,
@@ -59,6 +64,7 @@ interface CreateHttpModuleAdminClientOptions {
   stokaBaseUrl?: string
   sealBaseUrl?: string
   richerBaseUrl?: string
+  pactaBaseUrl?: string
   internalToken?: string
   requestTimeoutMs?: number
 }
@@ -215,6 +221,7 @@ export function createModuleConnectionDiagnostics({
   stokaBaseUrl,
   sealBaseUrl,
   richerBaseUrl,
+  pactaBaseUrl,
   internalToken,
   requestTimeoutMs,
 }: CreateHttpModuleAdminClientOptions): ModuleConnectionDiagnosticsProvider {
@@ -222,6 +229,7 @@ export function createModuleConnectionDiagnostics({
   const normalizedStokaBaseUrl = normalizeBaseUrl(stokaBaseUrl)
   const normalizedSealBaseUrl = normalizeBaseUrl(sealBaseUrl)
   const normalizedRicherBaseUrl = normalizeBaseUrl(richerBaseUrl)
+  const normalizedPactaBaseUrl = normalizeBaseUrl(pactaBaseUrl)
   const normalizedInternalToken = internalToken?.trim()
   const timeoutMs = requestTimeout(requestTimeoutMs)
 
@@ -305,6 +313,7 @@ export function createModuleConnectionDiagnostics({
     checkModule('stoka', normalizedStokaBaseUrl),
     checkModule('seal', normalizedSealBaseUrl),
     checkModule('richer', normalizedRicherBaseUrl),
+    checkModule('pacta', normalizedPactaBaseUrl),
   ])
 }
 
@@ -313,6 +322,7 @@ export function createHttpModuleAdminClient({
   stokaBaseUrl,
   sealBaseUrl,
   richerBaseUrl,
+  pactaBaseUrl,
   internalToken,
   requestTimeoutMs,
 }: CreateHttpModuleAdminClientOptions): ModuleAdminClient | null {
@@ -320,6 +330,7 @@ export function createHttpModuleAdminClient({
   const normalizedStokaBaseUrl = normalizeBaseUrl(stokaBaseUrl)
   const normalizedSealBaseUrl = normalizeBaseUrl(sealBaseUrl)
   const normalizedRicherBaseUrl = normalizeBaseUrl(richerBaseUrl)
+  const normalizedPactaBaseUrl = normalizeBaseUrl(pactaBaseUrl)
   const normalizedInternalToken = internalToken?.trim()
   const timeoutMs = requestTimeout(requestTimeoutMs)
 
@@ -327,7 +338,7 @@ export function createHttpModuleAdminClient({
     return null
   }
 
-  if (!normalizedFormDeskBaseUrl && !normalizedStokaBaseUrl && !normalizedSealBaseUrl && !normalizedRicherBaseUrl) {
+  if (!normalizedFormDeskBaseUrl && !normalizedStokaBaseUrl && !normalizedSealBaseUrl && !normalizedRicherBaseUrl && !normalizedPactaBaseUrl) {
     return null
   }
 
@@ -370,6 +381,14 @@ export function createHttpModuleAdminClient({
     return normalizedRicherBaseUrl
   }
 
+  function requirePactaBaseUrl() {
+    if (!normalizedPactaBaseUrl) {
+      throw new ModuleAdminHttpError(503, 'Pacta 模块权限管理未配置')
+    }
+
+    return normalizedPactaBaseUrl
+  }
+
   const getFormDeskProfileResponse = (authUserId: string) =>
     nullableRequest(() =>
       requestJson<{ profile: FormDeskPermissionProfile }>(
@@ -410,6 +429,24 @@ export function createHttpModuleAdminClient({
     nullableRequest(() =>
       requestJson<unknown>(
         requireRicherBaseUrl(),
+        normalizedInternalToken,
+        `/users/${encodeURIComponent(authUserId)}/business-permissions${targetPlatformAdminQuery(context)}`,
+      ),
+    )
+
+  const getPactaProfileResponse = (authUserId: string, context?: ModulePermissionContext) =>
+    nullableRequest(() =>
+      requestJson<{ profile: PactaPermissionProfile; effectiveRole?: PactaRole }>(
+        requirePactaBaseUrl(),
+        normalizedInternalToken,
+        `/users/${encodeURIComponent(authUserId)}/profile${targetPlatformAdminQuery(context)}`,
+      ),
+    )
+
+  const getPactaBusinessPermissionsResponse = (authUserId: string, context?: ModulePermissionContext) =>
+    nullableRequest(() =>
+      requestJson<unknown>(
+        requirePactaBaseUrl(),
         normalizedInternalToken,
         `/users/${encodeURIComponent(authUserId)}/business-permissions${targetPlatformAdminQuery(context)}`,
       ),
@@ -799,6 +836,59 @@ export function createHttpModuleAdminClient({
       return {
         pagePermissions: normalizeRicherPermissions(response).pagePermissions as ModulePagePermissionState<RicherRole>,
       }
+    },
+
+    async getPactaProfile(authUserId, context) {
+      return (await getPactaProfileResponse(authUserId, context))?.profile ?? null
+    },
+
+    async provisionPactaProfile(authUserId, input) {
+      const response = await requestJson<{ profile: PactaPermissionProfile }>(
+        requirePactaBaseUrl(),
+        normalizedInternalToken,
+        `/users/${encodeURIComponent(authUserId)}/profile`,
+        {
+          method: 'PUT',
+          body: JSON.stringify(input),
+        },
+      )
+      return response.profile
+    },
+
+    async getPactaPermissions(authUserId, context) {
+      return normalizePactaPermissions(await getPactaBusinessPermissionsResponse(authUserId, context))
+    },
+
+    async setPactaRole(authUserId, input) {
+      return normalizePactaPermissions(await requestJson<unknown>(
+        requirePactaBaseUrl(),
+        normalizedInternalToken,
+        `/users/${encodeURIComponent(authUserId)}/role`,
+        {
+          method: 'PUT',
+          body: JSON.stringify(input),
+        },
+      ))
+    },
+
+    async setPactaCustomerGroups(authUserId, input) {
+      return normalizePactaPermissions(await requestJson<unknown>(
+        requirePactaBaseUrl(),
+        normalizedInternalToken,
+        `/users/${encodeURIComponent(authUserId)}/customer-groups`,
+        {
+          method: 'PUT',
+          body: JSON.stringify(input),
+        },
+      ))
+    },
+
+    async listPactaUsers() {
+      return requestJson<{ users: PactaPermissionProfile[]; customerGroups: PactaCustomerGroupOption[] }>(
+        requirePactaBaseUrl(),
+        normalizedInternalToken,
+        '/users',
+      )
     },
   }
 }

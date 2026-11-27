@@ -231,7 +231,23 @@ async function ensureRicherProfile(
   })
 }
 
-type ModuleProfileStrategy = 'formdesk' | 'stoka' | 'seal' | 'richer' | 'profileless'
+async function ensurePactaProfile(
+  moduleAdminClient: ModuleAdminClient,
+  account: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
+  actor: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
+) {
+  if (!moduleAdminClient.provisionPactaProfile) {
+    return
+  }
+
+  return moduleAdminClient.provisionPactaProfile(account.id, {
+    ...moduleProfileProvisionInput(account, actor),
+    defaultRole: account.isPlatformAdmin ? 'admin' : 'dispatcher',
+    targetIsPlatformAdmin: account.isPlatformAdmin,
+  })
+}
+
+type ModuleProfileStrategy = 'formdesk' | 'stoka' | 'seal' | 'richer' | 'pacta' | 'profileless'
 
 // This is intentionally an exhaustive business adapter, not manifest metadata.
 // A newly grantable App must choose its own profile boundary before Platform compiles.
@@ -245,7 +261,7 @@ const MODULE_PROFILE_STRATEGIES = {
   folio: 'profileless',
   buttercheck: 'profileless',
   label: 'profileless',
-  pacta: 'profileless',
+  pacta: 'pacta',
 } as const satisfies Record<ModuleKey, ModuleProfileStrategy>
 
 export async function ensureModuleProfile(
@@ -260,6 +276,7 @@ export async function ensureModuleProfile(
   }
 
   if (!moduleAdminClient) {
+    if (strategy === 'pacta') return
     throw new ModuleAdminHttpError(503, `${moduleLabel(moduleKey)} 模块权限管理未配置`)
   }
 
@@ -275,6 +292,11 @@ export async function ensureModuleProfile(
 
   if (strategy === 'richer') {
     await ensureRicherProfile(moduleAdminClient, account, actor)
+    return
+  }
+
+  if (strategy === 'pacta') {
+    await ensurePactaProfile(moduleAdminClient, account, actor)
     return
   }
 
