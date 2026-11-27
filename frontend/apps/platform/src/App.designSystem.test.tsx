@@ -289,7 +289,7 @@ describe('PassAuth UI', () => {
 
   it('uses the shared RadioGroup for role cards and retains compact permission rows', () => {
     expect(businessPermissionSource).toContain('from "@trada/ui/radio"')
-    expect(loginSource).toContain("from '@trada/ui/radio'")
+    expect(loginSource).not.toContain('from \'@trada/ui/radio\'')
     expect(appStyles).not.toContain('.role-checklist-option')
     expect(appStyles).toMatch(/\.page-permission-row\s*\{[^}]*min-height:\s*44px/s)
 

@@ -6,8 +6,11 @@ import {
 } from '@trada/ui/appSwitch'
 import {
   LOGIN_APP_DESTINATIONS,
+  canonicalOverviewPath,
+  isLegacyOverviewNextPath,
   loginDestinationLaunchUrl,
   nextPathLabel,
+  resolvePostLoginDestination,
   safeNextPath,
 } from './loginNextPath'
 
@@ -82,5 +85,45 @@ describe('login destination paths', () => {
 
     expect(selectedDestination).toBe('/trada/richer/?view=deals')
     expect(loginDestinationLaunchUrl(selectedDestination!)).toBe('http://127.0.0.1:5180/?view=deals')
+  })
+
+  it('resolves post-login destinations by origin with /trada/ overview fallback for unauthorized apps', () => {
+    const operator = {
+      status: 'active' as const,
+      isPlatformAdmin: false,
+      grants: [{ accountId: 'u1', moduleKey: 'formdesk' as const, enabled: true }],
+    }
+
+    expect(isLegacyOverviewNextPath('/trada/passauth/?view=overview&flow=plan-order-seal')).toBe(true)
+    expect(canonicalOverviewPath('/trada/passauth/?view=overview&flow=plan-order-seal#top')).toBe('/trada/?flow=plan-order-seal#top')
+
+    expect(resolvePostLoginDestination(operator, null, { pathname: '/trada/login', search: '', hash: '' })).toEqual({
+      kind: 'overview',
+      url: '/trada/',
+    })
+    expect(resolvePostLoginDestination(operator, '/trada/', { pathname: '/trada/login', search: '?next=/trada/', hash: '' })).toEqual({
+      kind: 'overview',
+      url: '/trada/',
+    })
+    expect(resolvePostLoginDestination(operator, '/trada/passauth/?view=overview&flow=ship-profit-settle')).toEqual({
+      kind: 'overview',
+      url: '/trada/?flow=ship-profit-settle',
+    })
+    expect(resolvePostLoginDestination(operator, '/trada/formdesk/?view=orders')).toEqual({
+      kind: 'external',
+      url: '/trada/formdesk/?view=orders',
+    })
+    expect(resolvePostLoginDestination(operator, '/trada/stoka/?view=inventory')).toEqual({
+      kind: 'overview',
+      url: '/trada/',
+    })
+    expect(resolvePostLoginDestination(operator, '/trada/passauth/?view=users')).toEqual({
+      kind: 'passauth',
+      url: '/trada/passauth/?view=users',
+    })
+    expect(resolvePostLoginDestination(operator, null, { pathname: '/trada/passauth/', search: '?view=account', hash: '#sec' })).toEqual({
+      kind: 'passauth',
+      url: '/trada/passauth/?view=account#sec',
+    })
   })
 })

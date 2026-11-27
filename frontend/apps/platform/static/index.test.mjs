@@ -157,7 +157,7 @@ test('login check timeout exposes retry and shares one request with pull to refr
   assert.equal(requests.length, 4)
   assert.equal(elements.get('app-launcher').hidden, false)
   assert.match(elements.get('session-status').textContent, /示例用户/)
-  assert.deepEqual(navigations, ['/trada/passauth/?view=overview'])
+  assert.deepEqual(navigations, ['/trada/'])
 })
 
 test('PassAuth service errors keep the launcher on the retry screen', async () => {

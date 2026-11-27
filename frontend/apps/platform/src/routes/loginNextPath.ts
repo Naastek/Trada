@@ -122,6 +122,71 @@ export function isPassAuthNextPath(nextPath: string): boolean {
     pathMatchesPrefix(pathname, TRADA_ACCOUNT_CENTER_PATH)
 }
 
+export function isLegacyOverviewNextPath(nextPath: string): boolean {
+  if (!isPassAuthNextPath(nextPath)) return false
+  try {
+    return new URL(nextPath, NEXT_PATH_BASE_URL).searchParams.get('view') === 'overview'
+  } catch {
+    return false
+  }
+}
+
+export function canonicalOverviewPath(sourcePath?: string | null): string {
+  if (!sourcePath) return TRADA_PUBLIC_ROOT_WITH_SLASH
+  try {
+    const sourceUrl = new URL(sourcePath, NEXT_PATH_BASE_URL)
+    const flow = sourceUrl.searchParams.get('flow')
+    const nextParams = new URLSearchParams()
+    if (flow) nextParams.set('flow', flow)
+    const search = nextParams.toString()
+    return `${TRADA_PUBLIC_ROOT_WITH_SLASH}${search ? `?${search}` : ''}${sourceUrl.hash}`
+  } catch {
+    return TRADA_PUBLIC_ROOT_WITH_SLASH
+  }
+}
+
+export type PostLoginResolution =
+  | { kind: 'overview'; url: string }
+  | { kind: 'passauth'; url: string }
+  | { kind: 'external'; url: string }
+
+export function resolvePostLoginDestination(
+  account: LoginDestinationAccount,
+  nextPath: string | null,
+  currentLocation?: Pick<Location, 'hash' | 'pathname' | 'search'>,
+): PostLoginResolution {
+  if (nextPath) {
+    if (isTradaRootNextPath(nextPath) || isLegacyOverviewNextPath(nextPath)) {
+      return { kind: 'overview', url: canonicalOverviewPath(nextPath) }
+    }
+    if (isPassAuthNextPath(nextPath)) {
+      if (account.status === 'active') {
+        return { kind: 'passauth', url: nextPath }
+      }
+      return { kind: 'overview', url: TRADA_PUBLIC_ROOT_WITH_SLASH }
+    }
+    if (loginDestinationIsAvailable(account, nextPath)) {
+      return { kind: 'external', url: loginDestinationLaunchUrl(nextPath) }
+    }
+    return { kind: 'overview', url: TRADA_PUBLIC_ROOT_WITH_SLASH }
+  }
+
+  if (currentLocation) {
+    const currentPath = `${currentLocation.pathname}${currentLocation.search}${currentLocation.hash}`
+    if (isPassAuthNextPath(currentLocation.pathname)) {
+      if (isLegacyOverviewNextPath(currentPath)) {
+        return { kind: 'overview', url: canonicalOverviewPath(currentPath) }
+      }
+      return { kind: 'passauth', url: currentPath }
+    }
+    if (currentLocation.pathname === '/') {
+      return { kind: 'passauth', url: currentPath }
+    }
+  }
+
+  return { kind: 'overview', url: TRADA_PUBLIC_ROOT_WITH_SLASH }
+}
+
 export function safeNextPath(rawNextPath: string | null): string | null {
   const raw = rawNextPath?.trim()
 

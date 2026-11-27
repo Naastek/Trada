@@ -281,7 +281,10 @@ function isCurrentOverviewLocation(overviewHref: string): boolean {
   try {
     const target = new URL(overviewHref, window.location.origin)
     const current = new URL(window.location.href)
-    return current.pathname === target.pathname && current.searchParams.get('view') === target.searchParams.get('view')
+    const normalizePath = (pathname: string) => (pathname.endsWith('/') ? pathname : `${pathname}/`)
+    if (normalizePath(current.pathname) !== normalizePath(target.pathname)) return false
+    const targetView = target.searchParams.get('view')
+    return targetView === null ? true : current.searchParams.get('view') === targetView
   } catch {
     return false
   }
