@@ -742,40 +742,62 @@ export function SidebarReleaseVersion({
     )
   }
 
-  if (!version.trim()) return null
-  const label = formatAppReleaseVersionLabel(version)
+  if (!version.trim() && !hasPresence) return null
+  const label = version.trim() ? formatAppReleaseVersionLabel(version) : ''
   const { source } = RELEASE_METADATA
   const nextLabel = updateAvailable ? formatAppReleaseVersionLabel(updateAvailable.nextVersion) : ''
   return (
     <>
-      <span
-        ref={(node) => { anchorRef.current = node }}
-        aria-label={`版本 ${label}`}
-        className={hasPresence ? 'sidebar-version sidebar-version--has-presence' : 'sidebar-version'}
-        title={`${source.commit}，${source.committedAt}${source.dirty ? '，本地开发，尚未发布' : ''}`}
-        onPointerEnter={hasPresence ? (event) => {
-          if (event.pointerType === 'mouse') popover.openPanel()
-        } : undefined}
-        onPointerLeave={hasPresence ? (event) => {
-          if (event.pointerType === 'mouse') popover.scheduleHoverClose()
-        } : undefined}
-      >
-        {hasPresence ? <span aria-hidden="true" className="sidebar-version__presence-dot" /> : null}
-        <span>{label}</span>
-        {source.dirty ? <span className="sidebar-version__status">开发</span> : null}
-        {updateAvailable && onOpenUpdate ? (
-          <button
-            aria-label={`发现新版本 ${nextLabel}，点击查看更新`}
-            className="sidebar-version__update"
-            title={`发现新版本 ${nextLabel}，点击查看更新`}
-            type="button"
-            onClick={onOpenUpdate}
+      <div className="sidebar-version-row">
+        {label ? (
+          <span
+            aria-label={`版本 ${label}`}
+            className="sidebar-version"
+            title={`${source.commit}，${source.committedAt}${source.dirty ? '，本地开发，尚未发布' : ''}`}
           >
-            <span aria-hidden="true" className="sidebar-version__update-dot" />
-            <span>有更新</span>
+            <span>{label}</span>
+            {source.dirty && !(updateAvailable && onOpenUpdate) ? <span className="sidebar-version__status">开发</span> : null}
+            {updateAvailable && onOpenUpdate ? (
+              <button
+                aria-label={`发现新版本 ${nextLabel}，点击查看更新`}
+                className="sidebar-version__update"
+                title={`发现新版本 ${nextLabel}，点击查看更新`}
+                type="button"
+                onClick={onOpenUpdate}
+              >
+                <span aria-hidden="true" className="sidebar-version__update-dot" />
+                <span>有更新</span>
+              </button>
+            ) : null}
+          </span>
+        ) : <span />}
+        {hasPresence ? (
+          <button
+            ref={(node) => { anchorRef.current = node }}
+            aria-controls={popover.open ? popover.panelId : undefined}
+            aria-expanded={popover.open}
+            aria-label={`当前在线 ${snapshot!.onlineCount} 人`}
+            className="sidebar-online-trigger"
+            type="button"
+            onClick={() => {
+              if (popover.open) {
+                popover.closePanel()
+              } else {
+                popover.openPanel()
+              }
+            }}
+            onPointerEnter={(event) => {
+              if (event.pointerType === 'mouse') popover.openPanel()
+            }}
+            onPointerLeave={(event) => {
+              if (event.pointerType === 'mouse') popover.scheduleHoverClose()
+            }}
+          >
+            <span aria-hidden="true" className="sidebar-online-trigger__dot" />
+            <span className="sidebar-online-trigger__count">{snapshot!.onlineCount}</span>
           </button>
         ) : null}
-      </span>
+      </div>
       {snapshot ? (
         <SidebarOnlinePresencePopover
           anchorRef={anchorRef}

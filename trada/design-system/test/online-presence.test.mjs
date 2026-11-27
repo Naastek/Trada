@@ -47,7 +47,7 @@ function makeSnapshot() {
   }
 }
 
-test('AppShell anchors desktop online presence on SidebarReleaseVersion (expanded) and status dot (collapsed), expanding right with recent offline users and zero top-bar handle', async () => {
+test('AppShell splits desktop sidebar bottom row into pure version (left) and online count trigger (right), expanding right with recent offline users and zero top-bar handle', async () => {
   const heartbeats = []
   const leaves = []
   const snapshot = makeSnapshot()
@@ -77,23 +77,38 @@ test('AppShell anchors desktop online presence on SidebarReleaseVersion (expande
       },
     })
 
-    // Expanded desktop: no top-edge handle, presence dot inside .sidebar-version
+    // Expanded desktop: two-column row — pure version on left, independent green dot + count trigger on right
     await render(h(AppShell, props(false), '主内容'))
     assert.equal(heartbeats.length, 1)
     assert.equal(document.querySelector('.trada-online-presence__handle'), null)
-    const versionEl = document.querySelector('.sidebar-version')
+    const rowEl = document.querySelector('.sidebar-version-row')
+    assert.ok(rowEl)
+    const versionEl = rowEl.querySelector('.sidebar-version')
     assert.ok(versionEl)
-    assert.ok(versionEl.querySelector('.sidebar-version__presence-dot'))
+    assert.equal(versionEl.querySelector('.sidebar-online-trigger__dot'), null)
+    const onlineTrigger = rowEl.querySelector('.sidebar-online-trigger')
+    assert.ok(onlineTrigger)
+    assert.ok(onlineTrigger.querySelector('.sidebar-online-trigger__dot'))
+    assert.equal(onlineTrigger.querySelector('.sidebar-online-trigger__count')?.textContent, '2')
+    assert.equal(onlineTrigger.getAttribute('aria-label'), '当前在线 2 人')
     assert.equal(document.querySelector('.trada-online-presence__panel'), null)
 
-    // Mouse hover on version expands right-aligned popover with online + 3 recent offline users
+    // Hovering pure version column does NOT open the presence popover
     await act(async () => {
       const event = new window.Event('pointerover', { bubbles: true })
       Object.defineProperty(event, 'pointerType', { value: 'mouse' })
       versionEl.dispatchEvent(event)
     })
+    assert.equal(document.querySelector('.trada-online-presence__panel'), null, 'hovering version text must not open presence popover')
+
+    // Mouse hover on right-column online trigger expands right-aligned popover with online + 3 recent offline users
+    await act(async () => {
+      const event = new window.Event('pointerover', { bubbles: true })
+      Object.defineProperty(event, 'pointerType', { value: 'mouse' })
+      onlineTrigger.dispatchEvent(event)
+    })
     const panel = document.querySelector('.trada-online-presence__panel')
-    assert.ok(panel, 'hovering sidebar version must open right-expanding presence popover')
+    assert.ok(panel, 'hovering right-column online trigger must open right-expanding presence popover')
     const onlineNames = Array.from(panel.querySelectorAll('.trada-online-presence__list .trada-online-presence__item-name')).map((el) => el.textContent)
     assert.deepEqual(onlineNames, ['张三', '李四'])
     const offlineNames = Array.from(panel.querySelectorAll('.trada-online-presence__offline-item .trada-online-presence__item-name')).map((el) => el.textContent)
@@ -111,6 +126,7 @@ test('AppShell anchors desktop online presence on SidebarReleaseVersion (expande
     // Collapsed desktop: version text hidden, minimal dot remains and opens the same popover
     await render(h(AppShell, props(true), '主内容'))
     assert.equal(document.querySelector('.sidebar-version'), null)
+    assert.equal(document.querySelector('.sidebar-online-trigger'), null)
     const dotButton = document.querySelector('.sidebar-online-dot')
     assert.ok(dotButton)
     assert.equal(dotButton.getAttribute('aria-label'), '当前在线 2 人')
@@ -165,7 +181,7 @@ test('AppShell hides online presence cleanly on unauthorized response', async ()
       },
     }, '主内容'))
 
-    assert.equal(document.querySelector('.sidebar-version__presence-dot'), null)
+    assert.equal(document.querySelector('.sidebar-online-trigger'), null)
     assert.equal(document.querySelector('.sidebar-online-dot'), null)
     assert.equal(document.querySelector('.mobile-menu__online'), null)
   })
@@ -201,6 +217,8 @@ test('shared shell CSS styles sidebar presence dot, right-expanding popover, mob
     undefined,
     'top-edge handle CSS must be removed',
   )
+  assert.ok(rules.find((rule) => splitSelectorList(rule.selector).includes('.sidebar-version-row')))
+  assert.ok(rules.find((rule) => splitSelectorList(rule.selector).includes('.sidebar-online-trigger')))
   assert.ok(rules.find((rule) => splitSelectorList(rule.selector).includes('.sidebar-online-dot')))
   assert.ok(rules.find((rule) => splitSelectorList(rule.selector).includes('.trada-online-presence__popover') && rule.atRules.length === 0))
 

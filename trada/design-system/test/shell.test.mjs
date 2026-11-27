@@ -140,9 +140,10 @@ test('shared shell owns the app sub-version above the desktop software switch', 
     assert.equal(switchLink.getAttribute('aria-expanded'), 'false')
     assert.equal(document.activeElement, switchLink)
   })
-  const cluster = rule(shellCss, '.sidebar-switch-cluster'), version = rule(shellCss, '.sidebar-version')
-  assert.equal(cluster.display, 'grid'); assert.equal(cluster.position, 'relative'); assert.equal(version.position, 'absolute')
-  assert.ok(version.bottom?.includes('100%')); assert.ok(version['font-size']); assert.ok(cluster['margin-top']); assert.equal(version.opacity, undefined); assert.equal(cluster.gap, undefined)
+  const cluster = rule(shellCss, '.sidebar-switch-cluster'), versionRow = rule(shellCss, '.sidebar-version-row'), version = rule(shellCss, '.sidebar-version')
+  assert.equal(cluster.display, 'grid'); assert.equal(cluster.position, 'relative'); assert.equal(versionRow.position, 'absolute')
+  assert.ok(versionRow.bottom?.includes('100%')); assert.equal(versionRow.display, 'flex'); assert.equal(versionRow['justify-content'], 'space-between')
+  assert.ok(version['font-size']); assert.ok(cluster['margin-top']); assert.equal(version.opacity, undefined); assert.equal(cluster.gap, undefined)
 })
 
 test('shared shell owns the default desktop brand row, C brand bar divider, and collapsed alignment', () => {

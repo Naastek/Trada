@@ -546,15 +546,24 @@
   padding: 0;
 }
 
-.sidebar-version {
+.sidebar-version-row {
   position: absolute;
-  inset-inline-start: 8px;
-  bottom: calc(100% + 8px);
+  inset-inline: 6px 2px;
+  bottom: calc(100% + 6px);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+
+.sidebar-version {
   margin: 0;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  max-width: calc(100% - 12px);
+  gap: 5px;
+  flex: 0 1 auto;
+  min-width: 0;
   padding: 0;
   border: 0;
   border-radius: 2px;
@@ -569,21 +578,51 @@
   white-space: nowrap;
 }
 
-.sidebar-version--has-presence {
-  cursor: default;
-  transition: color var(--trada-motion-duration-fast) var(--trada-motion-ease-standard);
+.sidebar-online-trigger {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 20px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--color-sidebar-muted);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--trada-motion-duration-fast) var(--trada-motion-ease-standard),
+    color var(--trada-motion-duration-fast) var(--trada-motion-ease-standard);
 }
 
-.sidebar-version--has-presence:hover {
+.sidebar-online-trigger:hover,
+.sidebar-online-trigger:focus-visible,
+.sidebar-online-trigger[aria-expanded='true'] {
+  background: color-mix(in srgb, var(--color-sidebar-text) 12%, transparent);
   color: var(--color-sidebar-text);
+  outline: none;
 }
 
-.sidebar-version__presence-dot {
+.sidebar-online-trigger:focus-visible {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-sidebar-text) 32%, transparent);
+}
+
+.sidebar-online-trigger__dot {
   width: 6px;
   height: 6px;
   flex: 0 0 auto;
   border-radius: 50%;
   background: var(--color-ok);
+}
+
+.sidebar-online-trigger__count {
+  line-height: 1;
 }
 
 .sidebar-collapsed-presence-row {
@@ -893,7 +932,7 @@
   .sidebar-app-switch__summary,
   .sidebar-app-switch__chevron,
   .sidebar-app-switch__option,
-  .sidebar-version--has-presence,
+  .sidebar-online-trigger,
   .sidebar-online-dot,
   .sidebar-version__update,
   .sidebar-version-update-badge,
