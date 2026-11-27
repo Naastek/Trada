@@ -1670,7 +1670,7 @@ NODE
       --required-table calculator_saved_calculations
   fi
   if [[ ! -e "$folio_sqlite_path" ]]; then
-    if [[ -r "$folio_env_file" ]] && grep -Eq '^[[:space:]]*DATABASE_URL=' "$folio_env_file"; then
+    if sudo test -f "$folio_env_file" && sudo grep -Eq '^[[:space:]]*(export[[:space:]]+)?DATABASE_URL=.+' "$folio_env_file"; then
       if ! (
         umask 077
         sudo env RICHER_APP_IMAGE="$richer_stable_image" docker compose -p "$richer_project" \
