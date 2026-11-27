@@ -9,7 +9,8 @@ const initialDom = new JSDOM('<!doctype html>')
 globalThis.window = initialDom.window
 globalThis.document = initialDom.window.document
 const { createRoot } = await import('react-dom/client')
-const { AppShell, OnlinePresenceHandle } = await tsImport('../src/shell.tsx', import.meta.url)
+const { AppShell } = await tsImport('../src/shell.tsx', import.meta.url)
+const { formatLastOnlineTime, parseOnlinePresenceSnapshot } = await tsImport('../../foundation/shared/src/onlinePresence.ts', import.meta.url)
 const h = React.createElement
 
 async function withDom(run) {
@@ -30,63 +31,115 @@ async function withDom(run) {
   }
 }
 
-test('OnlinePresenceHandle renders a thin textless bar at rest, expands in-place to pure names without duplicate chrome, and sends leave on pagehide', async () => {
+function makeSnapshot() {
+  const now = Date.now()
+  return {
+    onlineCount: 2,
+    users: [
+      { id: 'u-1', name: '张三' },
+      { id: 'u-2', name: '李四' },
+    ],
+    recentOfflineUsers: [
+      { id: 'u-3', name: '王五', lastOnlineAt: new Date(now - 5 * 60_000).toISOString() },
+      { id: 'u-4', name: '赵六', lastOnlineAt: new Date(now - 2 * 3_600_000).toISOString() },
+      { id: 'u-5', name: '钱七', lastOnlineAt: new Date(now - 2 * 86_400_000).toISOString() },
+    ],
+  }
+}
+
+test('AppShell anchors desktop online presence on SidebarReleaseVersion (expanded) and status dot (collapsed), expanding right with recent offline users and zero top-bar handle', async () => {
   const heartbeats = []
   const leaves = []
+  const snapshot = makeSnapshot()
 
   await withDom(async (render, window) => {
-    await render(h(OnlinePresenceHandle, {
-      enabled: true,
-      heartbeatIntervalMs: 60_000,
-      heartbeat: async (clientId) => {
-        heartbeats.push(clientId)
-        return {
-          status: 'ok',
-          snapshot: {
-            onlineCount: 2,
-            users: [
-              { id: 'u-1', name: '张三' },
-              { id: 'u-2', name: '李四' },
-            ],
-          },
-        }
+    const props = (collapsed, menuOpen = false) => ({
+      collapsed,
+      onToggleCollapsed() {},
+      brand: { title: 'Trada' },
+      nav: h('nav', null, '导航'),
+      footer: h('span', null, '账户'),
+      version: '1.2.3',
+      appSwitchOptions: [],
+      mobile: { menuOpen, onToggleMenu() {}, menu: null },
+      onlinePresence: {
+        enabled: true,
+        heartbeatIntervalMs: 60_000,
+        refreshMinGapMs: 60_000,
+        hoverCloseDelayMs: 50,
+        heartbeat: async (clientId) => {
+          heartbeats.push(clientId)
+          return { status: 'ok', snapshot }
+        },
+        leave: (clientId) => {
+          leaves.push(clientId)
+        },
       },
-      leave: (clientId) => {
-        leaves.push(clientId)
-      },
-    }))
+    })
 
+    // Expanded desktop: no top-edge handle, presence dot inside .sidebar-version
+    await render(h(AppShell, props(false), '主内容'))
     assert.equal(heartbeats.length, 1)
-    assert.ok(heartbeats[0])
-
-    // Rest state: thin bar only, no text pill, no chevron, no panel
-    const handle = document.querySelector('.trada-online-presence__handle')
-    assert.ok(handle)
-    assert.equal(handle.textContent, '')
-    assert.equal(handle.getAttribute('aria-label'), '当前在线 2 人')
-    assert.ok(handle.querySelector('.trada-online-presence__bar'))
+    assert.equal(document.querySelector('.trada-online-presence__handle'), null)
+    const versionEl = document.querySelector('.sidebar-version')
+    assert.ok(versionEl)
+    assert.ok(versionEl.querySelector('.sidebar-version__presence-dot'))
     assert.equal(document.querySelector('.trada-online-presence__panel'), null)
 
-    // Opening replaces the handle in-place with a pure-name card (no handle, no header, no item dots)
+    // Mouse hover on version expands right-aligned popover with online + 3 recent offline users
     await act(async () => {
-      handle.click()
+      const event = new window.Event('pointerover', { bubbles: true })
+      Object.defineProperty(event, 'pointerType', { value: 'mouse' })
+      versionEl.dispatchEvent(event)
     })
-    assert.equal(document.querySelector('.trada-online-presence__handle'), null)
     const panel = document.querySelector('.trada-online-presence__panel')
-    assert.ok(panel)
-    assert.equal(panel.querySelector('.trada-online-presence__header'), null)
-    assert.equal(panel.querySelector('.trada-online-presence__item-dot'), null)
-    const names = Array.from(panel.querySelectorAll('.trada-online-presence__item-name')).map((el) => el.textContent)
-    assert.deepEqual(names, ['张三', '李四'])
+    assert.ok(panel, 'hovering sidebar version must open right-expanding presence popover')
+    const onlineNames = Array.from(panel.querySelectorAll('.trada-online-presence__list .trada-online-presence__item-name')).map((el) => el.textContent)
+    assert.deepEqual(onlineNames, ['张三', '李四'])
+    const offlineNames = Array.from(panel.querySelectorAll('.trada-online-presence__offline-item .trada-online-presence__item-name')).map((el) => el.textContent)
+    assert.deepEqual(offlineNames, ['王五', '赵六', '钱七'])
+    const offlineTimes = Array.from(panel.querySelectorAll('.trada-online-presence__item-time')).map((el) => el.textContent)
+    assert.deepEqual(offlineTimes, ['5分钟前', '2小时前', '2天前'])
 
-    // Pressing Escape collapses back to the thin bar
+    // Pressing Escape closes the popover
     await act(async () => {
       document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
     })
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 150)))
     assert.equal(document.querySelector('.trada-online-presence__panel'), null)
-    assert.ok(document.querySelector('.trada-online-presence__handle'))
 
-    // pagehide sends leave with the same clientId (while React StrictMode unmount does not)
+    // Collapsed desktop: version text hidden, minimal dot remains and opens the same popover
+    await render(h(AppShell, props(true), '主内容'))
+    assert.equal(document.querySelector('.sidebar-version'), null)
+    const dotButton = document.querySelector('.sidebar-online-dot')
+    assert.ok(dotButton)
+    assert.equal(dotButton.getAttribute('aria-label'), '当前在线 2 人')
+    await act(async () => {
+      dotButton.click()
+    })
+    const collapsedPanel = document.querySelector('.trada-online-presence__panel')
+    assert.ok(collapsedPanel)
+    assert.equal(collapsedPanel.querySelectorAll('.trada-online-presence__offline-item').length, 3)
+
+    // Mobile menu open: shows both online colleagues and recent 3 offline colleagues with no duplicate heartbeat
+    await render(h(AppShell, props(false, true), '主内容'))
+    assert.equal(heartbeats.length, 1)
+    const mobileOnline = document.querySelector('.mobile-menu .mobile-menu__online')
+    assert.ok(mobileOnline)
+    assert.deepEqual(
+      Array.from(mobileOnline.querySelectorAll('.mobile-menu__online-item')).map((el) => el.textContent),
+      ['张三', '李四'],
+    )
+    assert.deepEqual(
+      Array.from(mobileOnline.querySelectorAll('.mobile-menu__offline-name')).map((el) => el.textContent),
+      ['王五', '赵六', '钱七'],
+    )
+    assert.deepEqual(
+      Array.from(mobileOnline.querySelectorAll('.mobile-menu__offline-time')).map((el) => el.textContent),
+      ['5分钟前', '2小时前', '2天前'],
+    )
+
+    // pagehide sends leave with the same clientId
     await act(async () => {
       window.dispatchEvent(new window.Event('pagehide'))
     })
@@ -95,56 +148,7 @@ test('OnlinePresenceHandle renders a thin textless bar at rest, expands in-place
   assert.deepEqual(leaves, [heartbeats[0]])
 })
 
-test('AppShell shares one heartbeat across desktop bar and mobile menu, showing pure names inside mobile menu only when open', async () => {
-  const heartbeats = []
-
-  await withDom(async (render) => {
-    const props = (menuOpen) => ({
-      collapsed: false,
-      onToggleCollapsed() {},
-      brand: { title: 'Trada' },
-      nav: h('nav', null, '导航'),
-      footer: h('span', null, '账户'),
-      version: '1.0.0',
-      appSwitchOptions: [],
-      mobile: { menuOpen, onToggleMenu() {}, menu: null },
-      onlinePresence: {
-        enabled: true,
-        heartbeatIntervalMs: 60_000,
-        refreshMinGapMs: 60_000,
-        heartbeat: async (clientId) => {
-          heartbeats.push(clientId)
-          return {
-            status: 'ok',
-            snapshot: {
-              onlineCount: 2,
-              users: [
-                { id: 'u-1', name: '张三' },
-                { id: 'u-2', name: '李四' },
-              ],
-            },
-          }
-        },
-      },
-    })
-
-    // Closed mobile menu: heartbeat still runs, desktop node exists, mobile menu is closed
-    await render(h(AppShell, props(false), '主内容'))
-    assert.equal(heartbeats.length, 1)
-    assert.equal(document.querySelector('.mobile-menu__online'), null)
-    assert.ok(document.querySelector('.trada-online-presence__handle'))
-
-    // Open mobile menu: online names appear inside .mobile-menu with no duplicate heartbeat
-    await render(h(AppShell, props(true), '主内容'))
-    assert.equal(heartbeats.length, 1)
-    const mobileOnline = document.querySelector('.mobile-menu .mobile-menu__online')
-    assert.ok(mobileOnline)
-    const mobileNames = Array.from(mobileOnline.querySelectorAll('.mobile-menu__online-item')).map((el) => el.textContent)
-    assert.deepEqual(mobileNames, ['张三', '李四'])
-  })
-})
-
-test('OnlinePresenceHandle hides cleanly on unauthorized response inside AppShell', async () => {
+test('AppShell hides online presence cleanly on unauthorized response', async () => {
   await withDom(async (render) => {
     await render(h(AppShell, {
       collapsed: false,
@@ -161,40 +165,62 @@ test('OnlinePresenceHandle hides cleanly on unauthorized response inside AppShel
       },
     }, '主内容'))
 
-    assert.equal(document.querySelector('.trada-online-presence'), null)
+    assert.equal(document.querySelector('.sidebar-version__presence-dot'), null)
+    assert.equal(document.querySelector('.sidebar-online-dot'), null)
     assert.equal(document.querySelector('.mobile-menu__online'), null)
   })
 })
 
-test('shared shell CSS keeps the desktop bar flush at top, hides floating presence on mobile and print, and styles mobile menu online list', () => {
+test('parseOnlinePresenceSnapshot deduplicates offline users against online users and formatLastOnlineTime formats Chinese relative labels', () => {
+  const now = Date.parse('2026-11-27T16:00:00.000Z')
+  assert.equal(formatLastOnlineTime('2026-11-27T15:59:30.000Z', now), '刚刚')
+  assert.equal(formatLastOnlineTime('2026-11-27T15:48:00.000Z', now), '12分钟前')
+  assert.equal(formatLastOnlineTime('2026-11-27T13:00:00.000Z', now), '3小时前')
+  assert.equal(formatLastOnlineTime('2026-11-25T16:00:00.000Z', now), '2天前')
+
+  const parsed = parseOnlinePresenceSnapshot({
+    onlineCount: 1,
+    users: [{ id: 'u1', name: '张三' }],
+    recentOfflineUsers: [
+      { id: 'u1', name: '张三', lastOnlineAt: '2026-11-27T15:50:00.000Z' },
+      { id: 'u2', name: '李四', lastOnlineAt: '2026-11-27T15:40:00.000Z' },
+      { id: 'u3', name: '王五', lastOnlineAt: '2026-11-27T15:30:00.000Z' },
+      { id: 'u4', name: '赵六', lastOnlineAt: '2026-11-27T15:20:00.000Z' },
+      { id: 'u5', name: '钱七', lastOnlineAt: '2026-11-27T15:10:00.000Z' },
+    ],
+  })
+  assert.deepEqual(parsed?.recentOfflineUsers?.map((u) => u.id), ['u2', 'u3', 'u4'])
+})
+
+test('shared shell CSS styles sidebar presence dot, right-expanding popover, mobile offline list, and hides popover on mobile and print', () => {
   const shellCss = readCssBundle(new URL('../src/styles/shell.css', import.meta.url))
   const rules = collectCssRules(shellCss)
 
-  const baseRule = rules.find((rule) => splitSelectorList(rule.selector).includes('.trada-online-presence') && rule.atRules.length === 0)
-  assert.ok(baseRule, 'missing base .trada-online-presence rule')
-  assert.match(baseRule.body, /position\s*:\s*fixed/)
+  assert.equal(
+    rules.find((rule) => splitSelectorList(rule.selector).includes('.trada-online-presence__handle')),
+    undefined,
+    'top-edge handle CSS must be removed',
+  )
+  assert.ok(rules.find((rule) => splitSelectorList(rule.selector).includes('.sidebar-online-dot')))
+  assert.ok(rules.find((rule) => splitSelectorList(rule.selector).includes('.trada-online-presence__popover') && rule.atRules.length === 0))
 
-  const barRule = rules.find((rule) => splitSelectorList(rule.selector).includes('.trada-online-presence__bar') && rule.atRules.length === 0)
-  assert.ok(barRule, 'missing .trada-online-presence__bar rule')
-  assert.match(barRule.body, /height\s*:\s*4px/)
-
-  const mobileRule = rules.find((rule) =>
-    splitSelectorList(rule.selector).includes('.trada-online-presence') &&
+  const mobilePopoverRule = rules.find((rule) =>
+    splitSelectorList(rule.selector).includes('.trada-online-presence__popover') &&
     rule.atRules.some((at) => at.includes('max-width: 1023px')),
   )
-  assert.ok(mobileRule, 'missing mobile .trada-online-presence rule')
-  assert.match(mobileRule.body, /display\s*:\s*none/)
+  assert.ok(mobilePopoverRule, 'missing mobile .trada-online-presence__popover rule')
+  assert.match(mobilePopoverRule.body, /display\s*:\s*none/)
 
-  const mobileMenuOnlineRule = rules.find((rule) =>
-    splitSelectorList(rule.selector).includes('.mobile-menu__online') &&
+  const mobileOfflineRule = rules.find((rule) =>
+    splitSelectorList(rule.selector).includes('.mobile-menu__offline') &&
     rule.atRules.some((at) => at.includes('max-width: 1023px')),
   )
-  assert.ok(mobileMenuOnlineRule, 'missing mobile .mobile-menu__online rule')
+  assert.ok(mobileOfflineRule, 'missing mobile .mobile-menu__offline rule')
 
   const printRule = rules.find((rule) =>
-    splitSelectorList(rule.selector).includes('.trada-online-presence') &&
+    splitSelectorList(rule.selector).includes('.trada-online-presence__popover') &&
     rule.atRules.some((at) => at.includes('print')),
   )
-  assert.ok(printRule, 'missing @media print .trada-online-presence rule')
+  assert.ok(printRule, 'missing @media print .trada-online-presence__popover rule')
   assert.match(printRule.body, /display\s*:\s*none/)
 })

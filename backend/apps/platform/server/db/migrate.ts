@@ -34,6 +34,7 @@ export function migratePlatformDatabase(db: DatabaseSync) {
   ensureColumn(db, 'shared_accounts', 'manager_account_id', 'manager_account_id text')
   ensureColumn(db, 'shared_accounts', 'role_template_id', 'role_template_id text')
   ensureColumn(db, 'shared_accounts', 'in_org_tree', 'in_org_tree integer not null default 0')
+  ensureColumn(db, 'shared_accounts', 'last_online_at', 'last_online_at text')
   db.exec(`
     create table if not exists platform_role_templates (
       id text primary key,
@@ -46,5 +47,6 @@ export function migratePlatformDatabase(db: DatabaseSync) {
     );
     create index if not exists idx_shared_accounts_manager on shared_accounts(manager_account_id);
     create index if not exists idx_shared_accounts_role_template on shared_accounts(role_template_id);
+    create index if not exists idx_shared_accounts_last_online_at on shared_accounts(last_online_at);
   `)
 }

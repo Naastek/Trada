@@ -1,13 +1,17 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, type RefObject } from 'react'
 import {
+  formatExactLastOnlineTime,
+  formatLastOnlineTime,
   sendOnlinePresenceHeartbeat,
   sendOnlinePresenceLeave,
   type OnlinePresenceHeartbeatResult,
   type OnlinePresenceSnapshot,
   type OnlinePresenceUser,
+  type RecentOfflinePresenceUser,
 } from '@trada/shared/onlinePresence'
+import { FloatingPopover } from './floating'
 
-export type { OnlinePresenceSnapshot, OnlinePresenceUser }
+export type { OnlinePresenceSnapshot, OnlinePresenceUser, RecentOfflinePresenceUser }
 
 export interface OnlinePresenceOptions {
   enabled?: boolean
@@ -29,7 +33,7 @@ export interface OnlinePresenceState {
 const DEFAULT_HEARTBEAT_INTERVAL_MS = 30_000
 const DEFAULT_IDLE_THRESHOLD_MS = 180_000
 const DEFAULT_REFRESH_MIN_GAP_MS = 5_000
-const DEFAULT_HOVER_CLOSE_DELAY_MS = 140
+export const DEFAULT_ONLINE_PRESENCE_HOVER_CLOSE_DELAY_MS = 140
 const POINTER_MOVE_THROTTLE_MS = 5_000
 
 function createClientId(): string {
@@ -199,33 +203,18 @@ export function useOnlinePresence({
   return { snapshot, unauthorized, refresh }
 }
 
-export function OnlinePresenceHandle({
-  enabled = false,
-  endpointBase,
-  heartbeatIntervalMs = DEFAULT_HEARTBEAT_INTERVAL_MS,
-  idleThresholdMs = DEFAULT_IDLE_THRESHOLD_MS,
-  refreshMinGapMs = DEFAULT_REFRESH_MIN_GAP_MS,
-  hoverCloseDelayMs = DEFAULT_HOVER_CLOSE_DELAY_MS,
-  heartbeat,
-  leave,
-  state,
-}: OnlinePresenceOptions & { state?: OnlinePresenceState }) {
-  const internalState = useOnlinePresence({
-    enabled: state ? false : enabled,
-    endpointBase,
-    heartbeatIntervalMs,
-    idleThresholdMs,
-    refreshMinGapMs,
-    heartbeat,
-    leave,
-  })
-  const { snapshot, unauthorized, refresh } = state ?? internalState
+export function useOnlinePresencePopover({
+  enabled,
+  refresh,
+  hoverCloseDelayMs = DEFAULT_ONLINE_PRESENCE_HOVER_CLOSE_DELAY_MS,
+}: {
+  enabled: boolean
+  refresh: () => void
+  hoverCloseDelayMs?: number
+}) {
   const [open, setOpen] = useState(false)
   const panelId = useId()
-  const containerRef = useRef<HTMLElement | null>(null)
-  const triggerRef = useRef<HTMLButtonElement | null>(null)
   const closeTimerRef = useRef<number | null>(null)
-  const restoreFocusRef = useRef<boolean>(false)
 
   const cancelScheduledClose = useCallback(() => {
     if (closeTimerRef.current !== null && typeof window !== 'undefined') {
@@ -243,81 +232,79 @@ export function OnlinePresenceHandle({
     }, hoverCloseDelayMs)
   }, [cancelScheduledClose, hoverCloseDelayMs])
 
-  useEffect(() => {
-    if (!enabled || unauthorized) {
-      cancelScheduledClose()
-      setOpen(false)
-    }
-    return () => {
-      cancelScheduledClose()
-    }
-  }, [cancelScheduledClose, enabled, unauthorized])
-
-  useEffect(() => {
-    if (!open && restoreFocusRef.current) {
-      restoreFocusRef.current = false
-      triggerRef.current?.focus({ preventScroll: true })
-    }
-  }, [open])
-
-  useEffect(() => {
-    if (!open) return undefined
-
-    const handlePointerDown = (event: PointerEvent) => {
-      const target = event.target
-      if (target instanceof Node && !containerRef.current?.contains(target)) {
-        cancelScheduledClose()
-        setOpen(false)
-      }
-    }
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented) return
-      event.preventDefault()
-      cancelScheduledClose()
-      restoreFocusRef.current = true
-      setOpen(false)
-    }
-
-    document.addEventListener('pointerdown', handlePointerDown)
-    document.addEventListener('keydown', handleKeyDown)
-    return () => {
-      document.removeEventListener('pointerdown', handlePointerDown)
-      document.removeEventListener('keydown', handleKeyDown)
-    }
-  }, [cancelScheduledClose, open])
-
-  if (!enabled || unauthorized || !snapshot) return null
-
-  const openPanel = () => {
+  const openPanel = useCallback(() => {
     cancelScheduledClose()
     setOpen(true)
     refresh()
+  }, [cancelScheduledClose, refresh])
+
+  const closePanel = useCallback(() => {
+    cancelScheduledClose()
+    setOpen(false)
+  }, [cancelScheduledClose])
+
+  useEffect(() => {
+    if (!enabled) {
+      cancelScheduledClose()
+      setOpen(false)
+    }
+    return () => {
+      cancelScheduledClose()
+    }
+  }, [cancelScheduledClose, enabled])
+
+  return {
+    open,
+    panelId,
+    openPanel,
+    closePanel,
+    cancelScheduledClose,
+    scheduleHoverClose,
   }
+}
+
+export function SidebarOnlinePresencePopover({
+  open,
+  panelId,
+  anchorRef,
+  snapshot,
+  onClose,
+  onPointerEnter,
+  onPointerLeave,
+}: {
+  open: boolean
+  panelId: string
+  anchorRef: RefObject<HTMLElement | null>
+  snapshot: OnlinePresenceSnapshot
+  onClose: () => void
+  onPointerEnter: () => void
+  onPointerLeave: () => void
+}) {
+  const recentOffline = snapshot.recentOfflineUsers ?? []
+  const nowMs = Date.now()
 
   return (
-    <aside
-      ref={containerRef}
-      aria-label="当前在线同事"
-      className={`trada-online-presence${open ? ' trada-online-presence--open' : ''}`}
+    <FloatingPopover
+      anchorRef={anchorRef}
+      className="trada-online-presence__popover"
+      id={panelId}
+      initialFocus={false}
+      label={`当前在线 ${snapshot.onlineCount} 人`}
+      open={open}
+      placement="right-end"
+      role="dialog"
+      width="auto"
+      onClose={onClose}
       onPointerEnter={(event) => {
-        if (event.pointerType === 'mouse') {
-          openPanel()
-        }
+        if (event.pointerType === 'mouse') onPointerEnter()
       }}
       onPointerLeave={(event) => {
-        if (event.pointerType === 'mouse') {
-          scheduleHoverClose()
-        }
+        if (event.pointerType === 'mouse') onPointerLeave()
       }}
     >
-      {open ? (
-        <div
-          aria-label={`当前在线 ${snapshot.onlineCount} 人`}
-          className="trada-online-presence__panel"
-          id={panelId}
-          role="region"
-        >
+      <div className="trada-online-presence__panel">
+        <div className="trada-online-presence__section">
+          <div className="trada-online-presence__section-label">在线</div>
           {snapshot.users.length > 0 ? (
             <ul className="trada-online-presence__list">
               {snapshot.users.map((user) => (
@@ -330,19 +317,27 @@ export function OnlinePresenceHandle({
             <p className="trada-online-presence__empty">暂无在线</p>
           )}
         </div>
-      ) : (
-        <button
-          ref={triggerRef}
-          aria-expanded={false}
-          aria-label={`当前在线 ${snapshot.onlineCount} 人`}
-          className="trada-online-presence__handle"
-          type="button"
-          onClick={openPanel}
-        >
-          <span aria-hidden="true" className="trada-online-presence__bar" />
-        </button>
-      )}
-    </aside>
+        {recentOffline.length > 0 ? (
+          <div className="trada-online-presence__section trada-online-presence__section--offline">
+            <div className="trada-online-presence__section-label">最近离线</div>
+            <ul className="trada-online-presence__offline-list">
+              {recentOffline.map((user) => (
+                <li className="trada-online-presence__offline-item" key={user.id}>
+                  <span className="trada-online-presence__item-name">{user.name}</span>
+                  <time
+                    className="trada-online-presence__item-time"
+                    dateTime={user.lastOnlineAt}
+                    title={formatExactLastOnlineTime(user.lastOnlineAt)}
+                  >
+                    {formatLastOnlineTime(user.lastOnlineAt, nowMs)}
+                  </time>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+      </div>
+    </FloatingPopover>
   )
 }
 
@@ -356,6 +351,8 @@ export function MobileMenuOnlinePresence({
   snapshot: OnlinePresenceSnapshot | null
 }) {
   if (!enabled || unauthorized || !snapshot) return null
+  const recentOffline = snapshot.recentOfflineUsers ?? []
+  const nowMs = Date.now()
 
   return (
     <section aria-label="当前在线同事" className="mobile-menu__online">
@@ -371,6 +368,25 @@ export function MobileMenuOnlinePresence({
       ) : (
         <p className="mobile-menu__online-empty">暂无在线</p>
       )}
+      {recentOffline.length > 0 ? (
+        <div className="mobile-menu__offline">
+          <h3>最近离线</h3>
+          <ul className="mobile-menu__offline-list">
+            {recentOffline.map((user) => (
+              <li className="mobile-menu__offline-item" key={user.id}>
+                <span className="mobile-menu__offline-name">{user.name}</span>
+                <time
+                  className="mobile-menu__offline-time"
+                  dateTime={user.lastOnlineAt}
+                  title={formatExactLastOnlineTime(user.lastOnlineAt)}
+                >
+                  {formatLastOnlineTime(user.lastOnlineAt, nowMs)}
+                </time>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
     </section>
   )
 }

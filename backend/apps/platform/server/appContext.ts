@@ -31,6 +31,9 @@ export function createAppContext(repository: PlatformRepository, options: Create
   const onlinePresence = createOnlinePresenceTracker({
     ttlMs: options.onlinePresenceTtlMs,
     now: options.onlinePresenceNow,
+    onTouchLastOnline: (accountId, lastOnlineAtIso) => {
+      repository.touchAccountLastOnlineAt(accountId, lastOnlineAtIso)
+    },
   })
   const allowedMutationOrigins = (options.allowedMutationOrigins ?? []).map((origin) => {
     const normalizedOrigin = normalizeOrigin(origin)
