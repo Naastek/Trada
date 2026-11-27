@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <defs>
+    <linearGradient id="bg-b-passauth-favicon" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#fffdf8"/>
+      <stop offset="100%" stop-color="#efe9dc"/>
+    </linearGradient>
+  </defs>
+  <rect width="32" height="32" rx="7" fill="url(#bg-b-passauth-favicon)"/>
+  <rect x="0.75" y="0.75" width="30.5" height="30.5" rx="6.25" fill="none" stroke="#cfc6b4" stroke-width="1.2"/>
+  <path d="M23.5 0.75 H25 C28.4 0.75 31.25 3.6 31.25 7 V8.5 Z" fill="#2b5ea8" opacity="0.9"/>
+  <path d="M16 5.8 L24.8 9.2 V15.8 C24.8 21.1 21.1 24.7 16 26.4 C10.9 24.7 7.2 21.1 7.2 15.8 V9.2 Z" fill="#1b314d"/>
+        <circle cx="16" cy="14.2" r="2.6" fill="#2b5ea8"/>
+        <path d="M14.5 16.0 H17.5 L18.2 21.0 H13.8 Z" fill="#2b5ea8"/>
+</svg>

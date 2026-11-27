@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <defs>
+    <linearGradient id="bg-a-expenses-favicon" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#945b1c"/>
+      <stop offset="100%" stop-color="#6e4314"/>
+    </linearGradient>
+  </defs>
+  <rect width="32" height="32" rx="7" fill="url(#bg-a-expenses-favicon)"/>
+  <path d="M8 6.4 H24 V25.4 L21.3 23.3 L18.7 25.4 L16 23.3 L13.3 25.4 L10.7 23.3 L8 25.4 Z" fill="#f7f7ef"/>
+        <rect x="11" y="10.2" width="6.2" height="2.3" rx="1.15" fill="#6e4314"/>
+        <circle cx="20.3" cy="11.3" r="1.7" fill="#ffd485"/>
+        <rect x="11" y="14.6" width="10" height="2.1" rx="1.05" fill="#6e4314"/>
+        <rect x="11" y="18.6" width="10" height="2.2" rx="1.1" fill="#ffd485"/>
+</svg>

@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg-c-buttercheck-pwa" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#22332d"/>
+      <stop offset="100%" stop-color="#121c18"/>
+    </linearGradient>
+    <radialGradient id="bg-c-buttercheck-pwa-accent" cx="20%" cy="18%" r="65%">
+      <stop offset="0%" stop-color="#ffe266" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#ffe266" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#bg-c-buttercheck-pwa)"/>
+  <rect width="512" height="512" fill="url(#bg-c-buttercheck-pwa-accent)"/>
+  <circle cx="256" cy="256" r="196" fill="none" stroke="#ffe266" stroke-opacity="0.22" stroke-width="5"/>
+  <g transform="translate(72 72) scale(11.5)">
+    <path d="M6.5 10.2 C6.5 8.5 7.9 7.2 9.6 7.2 H21.6 L25.5 11.1 V22.0 C25.5 23.7 24.1 25.0 22.4 25.0 H9.6 C7.9 25.0 6.5 23.7 6.5 22.0 Z" fill="#ffe266"/>
+        <path d="M21.0 7.2 V11.6 H25.5 Z" fill="#f2f6f0" opacity="0.28"/>
+        <path d="M10.4 16.4 L14.2 20.1 L21.4 12.6" fill="none" stroke="#14201c" stroke-width="3.0" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>

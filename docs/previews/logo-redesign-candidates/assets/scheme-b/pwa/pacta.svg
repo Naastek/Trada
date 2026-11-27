@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg-b-pacta-pwa" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#fffdf8"/>
+      <stop offset="100%" stop-color="#ede6d8"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#bg-b-pacta-pwa)"/>
+  <rect x="0" y="0" width="512" height="28" fill="#1f6d94" opacity="0.9"/>
+  <circle cx="256" cy="256" r="196" fill="none" stroke="#1f6d94" stroke-opacity="0.16" stroke-width="6"/>
+  <g transform="translate(72 72) scale(11.5)">
+    <path d="M6.5 12.0 L13.8 6.8 L20.0 12.0 L13.8 17.2 Z" fill="#183547"/>
+        <path d="M12.0 20.0 L18.2 14.8 L25.5 20.0 L18.2 25.2 Z" fill="#1f6d94"/>
+        <path d="M13.8 13.4 L18.2 18.6" stroke="#faf7f0" stroke-width="2.2" stroke-linecap="round"/>
+        <circle cx="16" cy="16" r="2.2" fill="#183547"/>
+  </g>
+</svg>

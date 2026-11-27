@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg-a-stoka-pwa" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#206950"/>
+      <stop offset="100%" stop-color="#164a38"/>
+    </linearGradient>
+    <radialGradient id="bg-a-stoka-pwa-glow" cx="30%" cy="22%" r="70%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#bg-a-stoka-pwa)"/>
+  <rect width="512" height="512" fill="url(#bg-a-stoka-pwa-glow)"/>
+  <g transform="translate(72 72) scale(11.5)">
+    <rect x="6.5" y="7.5" width="13.5" height="4.2" rx="2.1" fill="#f7f7ef"/>
+        <rect x="21.4" y="7.5" width="4.1" height="4.2" rx="2.05" fill="#8be8bf"/>
+        <rect x="9.5" y="13.9" width="16.0" height="4.2" rx="2.1" fill="#f7f7ef"/>
+        <rect x="6.5" y="20.3" width="9.8" height="4.2" rx="2.1" fill="#8be8bf"/>
+        <rect x="17.8" y="20.3" width="7.7" height="4.2" rx="2.1" fill="#f7f7ef"/>
+  </g>
+</svg>

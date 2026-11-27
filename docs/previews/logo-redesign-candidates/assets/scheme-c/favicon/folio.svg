@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <defs>
+    <linearGradient id="bg-c-folio-favicon" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#20302a"/>
+      <stop offset="100%" stop-color="#121c18"/>
+    </linearGradient>
+  </defs>
+  <rect width="32" height="32" rx="7" fill="url(#bg-c-folio-favicon)"/>
+  <rect x="0.75" y="0.75" width="30.5" height="30.5" rx="6.25" fill="none" stroke="#b5ccc0" stroke-opacity="0.28" stroke-width="1"/>
+  <circle cx="5.2" cy="5.2" r="1.6" fill="#b5ccc0"/>
+  <path d="M6.5 9.6 C6.5 8.2 7.6 7.2 9.0 7.2 H13.8 L16.2 9.8 H23.2 C24.5 9.8 25.5 10.8 25.5 12.1 V23.0 C25.5 24.3 24.5 25.3 23.2 25.3 H8.8 C7.5 25.3 6.5 24.3 6.5 23.0 Z" fill="#f2f6f0"/>
+        <rect x="9.6" y="13.2" width="12.8" height="2.4" rx="1.2" fill="#b5ccc0"/>
+        <rect x="9.6" y="17.8" width="9.2" height="2.1" rx="1.05" fill="#14201c"/>
+</svg>

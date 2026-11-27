@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <defs>
+    <linearGradient id="bg-b-expenses-favicon" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#fffdf8"/>
+      <stop offset="100%" stop-color="#efe9dc"/>
+    </linearGradient>
+  </defs>
+  <rect width="32" height="32" rx="7" fill="url(#bg-b-expenses-favicon)"/>
+  <rect x="0.75" y="0.75" width="30.5" height="30.5" rx="6.25" fill="none" stroke="#cfc6b4" stroke-width="1.2"/>
+  <path d="M23.5 0.75 H25 C28.4 0.75 31.25 3.6 31.25 7 V8.5 Z" fill="#c47412" opacity="0.9"/>
+  <path d="M8 6.4 H24 V25.4 L21.3 23.3 L18.7 25.4 L16 23.3 L13.3 25.4 L10.7 23.3 L8 25.4 Z" fill="#4a2e10"/>
+        <rect x="11" y="10.2" width="6.2" height="2.3" rx="1.15" fill="#faf7f0"/>
+        <circle cx="20.3" cy="11.3" r="1.7" fill="#c47412"/>
+        <rect x="11" y="14.6" width="10" height="2.1" rx="1.05" fill="#faf7f0"/>
+        <rect x="11" y="18.6" width="10" height="2.2" rx="1.1" fill="#c47412"/>
+</svg>

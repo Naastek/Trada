@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <defs>
+    <linearGradient id="bg-b-label-favicon" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#fffdf8"/>
+      <stop offset="100%" stop-color="#efe9dc"/>
+    </linearGradient>
+  </defs>
+  <rect width="32" height="32" rx="7" fill="url(#bg-b-label-favicon)"/>
+  <rect x="0.75" y="0.75" width="30.5" height="30.5" rx="6.25" fill="none" stroke="#cfc6b4" stroke-width="1.2"/>
+  <path d="M23.5 0.75 H25 C28.4 0.75 31.25 3.6 31.25 7 V8.5 Z" fill="#c45621" opacity="0.9"/>
+  <path d="M7.0 7.0 H15.8 L25.4 16.6 L16.6 25.4 L7.0 15.8 Z" fill="#522814"/>
+        <circle cx="11.4" cy="11.4" r="2.1" fill="#faf7f0"/>
+        <path d="M13.6 18.8 L18.8 13.6 L21.0 15.8 L15.8 21.0 Z" fill="#c45621"/>
+</svg>

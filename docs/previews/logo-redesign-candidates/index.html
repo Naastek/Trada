@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Trada 全系 12 枚 Logo 重绘方案预览页</title>
+    <link rel="icon" type="image/svg+xml" href="assets/scheme-a/favicon/trada.svg" id="live-favicon" />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand-head">
+          <img src="assets/scheme-a/favicon/trada.svg" alt="Trada" class="brand-mark" id="header-mark" width="32" height="32" />
+          <div>
+            <h1>Trada 全系 12 枚 Logo 重绘方案对比预览</h1>
+            <p class="subtitle">Trada 总标 + 11 款子软件 · 仅替换网页小标（favicon）与独立 PWA 桌面图标 · 零外部依赖本地预览</p>
+          </div>
+        </div>
+        <nav class="scheme-switcher" aria-label="切换预览方案">
+          <button type="button" class="pill is-active" data-scheme="scheme-a">方案 A · 森林色标（推荐）</button>
+          <button type="button" class="pill" data-scheme="scheme-b">方案 B · 温润纸面印章</button>
+          <button type="button" class="pill" data-scheme="scheme-c">方案 C · 深岩双色徽章</button>
+          <button type="button" class="pill" data-scheme="compare">三方案横向对比</button>
+        </nav>
+      </div>
+    </header>
+
+    <main class="container">
+      <!-- Scheme summary banner -->
+      <section class="panel scheme-summary" id="scheme-summary"></section>
+
+      <!-- Section 1: Browser tab bar real-world 16px & 32px simulation -->
+      <section class="panel" id="section-browser">
+        <div class="panel-head">
+          <div>
+            <h2>1. 浏览器标签栏实景对比（16px 实际尺寸 &amp; 32px 放大检视）</h2>
+            <p class="panel-desc">同时打开 Trada 总入口与全部 11 款子软件标签页时，观察辨识度与撞标消除效果（现状中 Calculator 与 Trada 完全撞标）。</p>
+          </div>
+          <div class="control-group">
+            <div class="segmented" role="group" aria-label="浏览器明暗主题">
+              <button type="button" class="seg-btn is-active" data-browser-theme="light">浅色标签栏</button>
+              <button type="button" class="seg-btn" data-browser-theme="dark">深色标签栏</button>
+            </div>
+            <div class="segmented" role="group" aria-label="图标尺寸">
+              <button type="button" class="seg-btn is-active" data-favicon-size="16">16px 实寸</button>
+              <button type="button" class="seg-btn" data-favicon-size="32">32px 放大</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="browser-stack">
+          <div class="browser-block">
+            <div class="browser-label">
+              <span class="badge badge-muted">现状旧图标</span>
+              <span>12 个图标全为同色深绿底；Calculator 与 Trada 同为字母 T；细线图标在 16px 处偏糊</span>
+            </div>
+            <div class="browser-chrome theme-light" id="browser-old"></div>
+          </div>
+
+          <div class="browser-block">
+            <div class="browser-label">
+              <span class="badge badge-brand" id="browser-new-badge">方案 A · 森林色标</span>
+              <span id="browser-new-note">点击任意标签可把本预览页的真实浏览器小标临时切换为该图标</span>
+            </div>
+            <div class="browser-chrome theme-light" id="browser-new"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Section 2: Mobile & Desktop independent PWA icons (iOS squircle + Android maskable 80% safe zone) -->
+      <section class="panel" id="section-pwa">
+        <div class="panel-head">
+          <div>
+            <h2>2. 独立 PWA 桌面图标实景（iOS 圆角 &amp; Android Maskable 80% 安全区裁切）</h2>
+            <p class="panel-desc">总入口显示 Trada 总标，11 款子软件各自独立图标；所有图形严格落在中央 80%（半径 204px / 512px）安全圆内，任何系统遮罩裁切均不切边。</p>
+          </div>
+          <div class="control-group">
+            <div class="segmented" role="group" aria-label="桌面壁纸">
+              <button type="button" class="seg-btn is-active" data-wallpaper="sand">浅暖壁纸</button>
+              <button type="button" class="seg-btn" data-wallpaper="dark">深色壁纸</button>
+            </div>
+            <label class="toggle-chip">
+              <input type="checkbox" id="toggle-safezone" />
+              <span>显示 80% Maskable 安全圆线</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="pwa-grid-layout">
+          <div class="pwa-card">
+            <div class="pwa-card-head">
+              <h3>iOS 主屏幕 / macOS 圆角图标（独立 12 款）</h3>
+              <span class="meta">22.5% 超椭圆圆角 · 60px 桌面实寸</span>
+            </div>
+            <div class="home-screen wallpaper-sand" id="pwa-ios-grid"></div>
+          </div>
+
+          <div class="pwa-card">
+            <div class="pwa-card-head">
+              <h3>Android Maskable 圆形裁切（80% 安全区实测）</h3>
+              <span class="meta">圆形遮罩裁切 · 关键图形零裁切</span>
+            </div>
+            <div class="home-screen wallpaper-sand" id="pwa-android-grid"></div>
+          </div>
+        </div>
+
+        <div class="pwa-old-strip">
+          <div class="pwa-old-info">
+            <span class="badge badge-muted">现状对比</span>
+            <span>目前 11 款子软件添加到桌面时共用同一个 <code>/trada/install-192.png</code>，桌面上会出现一排完全相同的「T」图标：</span>
+          </div>
+          <div class="pwa-old-icons" id="pwa-old-icons"></div>
+        </div>
+      </section>
+
+      <!-- Section 3: Full 12-app matrix (single scheme or 3-scheme side-by-side) -->
+      <section class="panel" id="section-matrix">
+        <div class="panel-head">
+          <div>
+            <h2 id="matrix-title">3. 全系 12 枚 Logo 逐一对照表（旧标 vs 新标）</h2>
+            <p class="panel-desc">每款软件均提供独立的 32×32 网页小标 SVG 与 512×512 全出血 PWA 图标 SVG。点击任意卡片可在下方焦点栏同屏对比三套方案全尺寸。</p>
+          </div>
+        </div>
+        <div class="inspector-inline" id="inspector" aria-live="polite">
+          <div class="inspector-inner" id="inspector-content"></div>
+        </div>
+        <div id="matrix-container"></div>
+      </section>
+    </main>
+
+    <script src="app.js"></script>
+  </body>
+</html>

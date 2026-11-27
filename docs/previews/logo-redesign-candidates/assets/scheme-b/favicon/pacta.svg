@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <defs>
+    <linearGradient id="bg-b-pacta-favicon" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#fffdf8"/>
+      <stop offset="100%" stop-color="#efe9dc"/>
+    </linearGradient>
+  </defs>
+  <rect width="32" height="32" rx="7" fill="url(#bg-b-pacta-favicon)"/>
+  <rect x="0.75" y="0.75" width="30.5" height="30.5" rx="6.25" fill="none" stroke="#cfc6b4" stroke-width="1.2"/>
+  <path d="M23.5 0.75 H25 C28.4 0.75 31.25 3.6 31.25 7 V8.5 Z" fill="#1f6d94" opacity="0.9"/>
+  <path d="M6.5 12.0 L13.8 6.8 L20.0 12.0 L13.8 17.2 Z" fill="#183547"/>
+        <path d="M12.0 20.0 L18.2 14.8 L25.5 20.0 L18.2 25.2 Z" fill="#1f6d94"/>
+        <path d="M13.8 13.4 L18.2 18.6" stroke="#faf7f0" stroke-width="2.2" stroke-linecap="round"/>
+        <circle cx="16" cy="16" r="2.2" fill="#183547"/>
+</svg>
