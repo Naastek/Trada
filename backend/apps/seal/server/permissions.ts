@@ -7,6 +7,7 @@ export const SEAL_PERMISSION_CATALOG = [
   { key: 'page.assets', label: '印章库', group: '页面' },
   { key: 'page.feishu.manage', label: '飞书集成配置', group: '页面' },
   { key: 'case.read', label: '查看用印记录', group: '用印流程' },
+  { key: 'case.read_all', label: '查看与管理全局用印记录', group: '用印流程' },
   { key: 'case.search', label: '搜索操作日志', group: '操作日志' },
   { key: 'case.create', label: '新建用印', group: '用印流程' },
   { key: 'case.update', label: '编辑用印信息', group: '用印流程' },
@@ -135,6 +136,25 @@ export function normalizePermissionOverrides(value: unknown): SealPermissionOver
 
 export function defaultPermissionsForRole(role: SealRole): SealPermissionKey[] {
   return [...(SEAL_ROLE_CATALOG.find((item) => item.role === role)?.defaultPermissions ?? [])]
+}
+
+export function computeSealOverridesForEffectiveKeys(
+  role: SealRole,
+  desiredKeys: readonly SealPermissionKey[],
+): SealPermissionOverride[] {
+  const defaultSet = new Set(defaultPermissionsForRole(role))
+  const desiredSet = new Set(desiredKeys)
+  const overrides: SealPermissionOverride[] = []
+  for (const key of allPermissionKeys) {
+    const inDefault = defaultSet.has(key)
+    const inDesired = desiredSet.has(key)
+    if (!inDefault && inDesired) {
+      overrides.push({ key, effect: 'allow' })
+    } else if (inDefault && !inDesired) {
+      overrides.push({ key, effect: 'deny' })
+    }
+  }
+  return overrides.sort((left, right) => left.key.localeCompare(right.key))
 }
 
 export function effectivePermissionsForRole(role: SealRole, overrides: SealPermissionOverride[], locked = false): SealPermissionKey[] {

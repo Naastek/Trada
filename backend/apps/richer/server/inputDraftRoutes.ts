@@ -564,7 +564,7 @@ async function executeSubmit(
       if (businessPortfolioId && !portfolio) throw new HttpError(400, '请选择可访问的启用业务组')
       const productId = optionalText(body, 'productId', 120) ?? productIds?.[0]
       const ownerAuthUserId = optionalText(body, 'ownerAuthUserId', 120)
-      if (actor.role !== 'sales') {
+      if (hasRicherPermission(actor, 'deals.assign_owner')) {
         if (!ownerAuthUserId) throw new HttpError(400, '管理员或财务创建业务时必须指定业务负责人')
         if (!profiles) throw new HttpError(503, 'Richer 负责人目录暂不可用')
         const owner = await profiles.getByAuthUserId(ownerAuthUserId)

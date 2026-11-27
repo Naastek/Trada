@@ -170,6 +170,7 @@ export function migratePlatformDatabase(db: DatabaseSync) {
       description text not null default '',
       module_grants_json text not null default '[]',
       module_roles_json text not null default '{}',
+      module_permissions_json text not null default '{}',
       created_at text not null,
       updated_at text not null
     );
@@ -180,5 +181,6 @@ export function migratePlatformDatabase(db: DatabaseSync) {
     create index if not exists idx_platform_audit_logs_action_actor_created
       on platform_audit_logs(action, actor_account_id, created_at desc);
   `)
+  ensureColumn(db, 'platform_role_templates', 'module_permissions_json', "module_permissions_json text not null default '{}'")
   backfillAccountLastLoginMetadata(db)
 }

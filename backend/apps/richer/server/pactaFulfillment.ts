@@ -1,3 +1,4 @@
+import { isGlobalReader } from './domain.js'
 import { randomUUID } from 'node:crypto'
 import type { Pool, PoolClient, QueryResultRow } from 'pg'
 import {
@@ -801,7 +802,7 @@ export async function syncPactaFulfillmentsWithClient(
       if (!purchaseContract && !saleContract) continue
 
       // RBAC guard for sales actors: only sync units touching at least one contract visible to actor.
-      if (actor.role === 'sales') {
+      if (!isGlobalReader(actor)) {
         const visibleToSales =
           (purchaseContract?.ownerAuthUserId && isOwnerVisibleToActor(purchaseContract.ownerAuthUserId, actor))
           || (saleContract?.ownerAuthUserId && isOwnerVisibleToActor(saleContract.ownerAuthUserId, actor))
@@ -1053,8 +1054,8 @@ export async function updateContractQuotaDeductionBasis(
   const hasPacta = await hasPactaTables(pool)
   return withTransaction(pool, async (client) => {
     const ownerWhere =
-      actor.role === 'sales' ? ' and coalesce(td.owner_auth_user_id, lc.owner_auth_user_id)=any($2::text[])' : ''
-    const params = actor.role === 'sales' ? [contractId, visibleOwnerAuthUserIds(actor)] : [contractId]
+      !isGlobalReader(actor) ? ' and coalesce(td.owner_auth_user_id, lc.owner_auth_user_id)=any($2::text[])' : ''
+    const params = !isGlobalReader(actor) ? [contractId, visibleOwnerAuthUserIds(actor)] : [contractId]
     const row = (
       await client.query<QueryResultRow & { id: string; folio_contract_id: string | null; status: LegalContract['status'] }>(
         `select lc.id, lc.folio_contract_id, lc.status
@@ -1209,7 +1210,7 @@ export async function buildFulfillmentOverview(
 
       const purchaseOwner = purchaseContract?.ownerAuthUserId ?? null
       const saleOwner = saleContract?.ownerAuthUserId ?? null
-      if (actor.role === 'sales') {
+      if (!isGlobalReader(actor)) {
         const canSee =
           (purchaseOwner && isOwnerVisibleToActor(purchaseOwner, actor))
           || (saleOwner && isOwnerVisibleToActor(saleOwner, actor))

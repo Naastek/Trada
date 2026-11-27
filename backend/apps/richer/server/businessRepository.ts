@@ -1,3 +1,4 @@
+import { isGlobalReader } from './domain.js'
 import { createHash,randomUUID } from 'node:crypto'
 import { repo_activateLegalContract,repo_assignLegalContractDeal,repo_createContractAmountItem,repo_createContractLegalEvent,repo_createContractLink,repo_createContractOtherCost,repo_createDealOtherCost,repo_createExecutionBasis,repo_createLegalContract,repo_createOtherCost,repo_deactivateLegalContract,repo_deleteContractLink,repo_deleteLegalContract,repo_findContractByFileSha256,repo_listContractLinks,repo_listLegalContracts,repo_listOtherCosts,repo_reconcileOtherCost,repo_requiredOtherCostLink,repo_reviseLegalContract,repo_saveExecutionBasis,repo_updateDraftLegalContract,repo_updateExecutionBasis,repo_upsertContractLines } from './memoryContracts.js'
 import { repo_archiveDeal,repo_createDeal,repo_createExecution,repo_createFreight,repo_deleteDeal,repo_getDeal,repo_listDeals,repo_listExecutions,repo_listFreight,repo_presentDeal,repo_refreshSnapshot,repo_updateDeal } from './memoryDealsExecution.js'
@@ -216,7 +217,7 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
       const deal = this.deals.get(contract.dealId)
       return Boolean(deal && this.visibleDeal(deal, actor))
     }
-    if (actor.role !== 'sales') return true
+    if (isGlobalReader(actor)) return true
     const owner = contract.ownerAuthUserId ?? ''
     return owner === actor.authUserId || Boolean(actor.subordinateAuthUserIds?.includes(owner))
   }

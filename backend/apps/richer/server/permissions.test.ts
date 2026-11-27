@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  computeRicherOverridesForEffectiveKeys,
   defaultRicherPermissionKeysForRole,
+  hasRicherGlobalScope,
   normalizeRicherPermissionOverrides,
   resolveRicherPermissionKeys,
   richerPagePermissionState,
@@ -52,5 +54,22 @@ describe('Richer permissions', () => {
     })
     expect(state).toMatchObject({ role: 'admin', roleLabel: '管理员', locked: true, overrides: { allow: [], deny: [] } })
     expect(state.effectivePermissionKeys).toHaveLength(state.catalog.length)
+  })
+
+  it('supports read-only global visibility via data.scope.global without write permissions', () => {
+    const overrides = computeRicherOverridesForEffectiveKeys('sales', ['data.scope.global'])
+    const effective = resolveRicherPermissionKeys('sales', overrides)
+    expect(effective).toEqual(['data.scope.global'])
+    expect(hasRicherGlobalScope({
+      authUserId: 'boss-1',
+      username: 'liangpan',
+      displayName: '梁潘',
+      role: 'sales',
+      isPlatformAdmin: false,
+      permissionKeys: effective,
+    })).toBe(true)
+    expect(defaultRicherPermissionKeysForRole('finance')).toContain('data.scope.global')
+    expect(defaultRicherPermissionKeysForRole('finance')).not.toContain('system.api_settings.manage')
+    expect(defaultRicherPermissionKeysForRole('admin')).toContain('system.api_settings.manage')
   })
 })

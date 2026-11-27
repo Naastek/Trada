@@ -7,12 +7,16 @@ export const richerPermissionCatalog = [
   { key: 'master_data.products.create', label: '产品：新增', group: '基础资料' },
   { key: 'master_data.manage', label: '基础资料：编辑、停用与删除', group: '基础资料' },
   { key: 'deals.manage', label: '业务：新建与维护', group: '业务与合同' },
+  { key: 'deals.assign_owner', label: '业务：分配负责人与管理业务组', group: '业务与合同' },
   { key: 'contracts.manage', label: '合同：新建、修订与执行依据维护', group: '业务与合同' },
   { key: 'executions.record', label: '订单：登记', group: '执行与成本' },
   { key: 'freight.record', label: '运费：登记与分摊', group: '执行与成本' },
   { key: 'documents.upload', label: '附件：上传与版本更新', group: '执行与成本' },
   { key: 'settlements.manage', label: '结算：核对、确认、重开与调整', group: '结算与分析' },
   { key: 'reporting.rebuild', label: '经营报表：重建投影', group: '结算与分析' },
+  { key: 'data.scope.global', label: '经营数据：查看全局业务与毛利', group: '数据范围与治理' },
+  { key: 'system.audit.read', label: '审计日志：查看', group: '数据范围与治理' },
+  { key: 'system.api_settings.manage', label: 'AI 识别与 API 设置：管理', group: '数据范围与治理' },
 ] as const
 
 export type RicherPermissionKey = (typeof richerPermissionCatalog)[number]['key']
@@ -27,7 +31,9 @@ const permissionOrder = new Map(allPermissionKeys.map((key, index) => [key, inde
 
 const roleDefaultPermissions: Record<RicherRole, RicherPermissionKey[]> = {
   admin: allPermissionKeys,
-  finance: allPermissionKeys,
+  finance: allPermissionKeys.filter(
+    (key) => key !== 'system.audit.read' && key !== 'system.api_settings.manage',
+  ),
   sales: [
     'master_data.customer_groups.create',
     'master_data.parties.create',
@@ -83,12 +89,29 @@ export function resolveRicherPermissionKeys(
   return orderedPermissionKeys(effective)
 }
 
+export function computeRicherOverridesForEffectiveKeys(
+  role: RicherRole,
+  desiredKeys: readonly RicherPermissionKey[],
+): RicherPermissionOverrides {
+  const defaultSet = new Set(defaultRicherPermissionKeysForRole(role))
+  const desiredSet = new Set(desiredKeys)
+  return {
+    allow: orderedPermissionKeys([...desiredSet].filter((key) => !defaultSet.has(key))),
+    deny: orderedPermissionKeys([...defaultSet].filter((key) => !desiredSet.has(key))),
+  }
+}
+
 export function richerPermissionKeysForActor(actor: RicherActor): RicherPermissionKey[] {
+  if (actor.isPlatformAdmin) return [...allPermissionKeys]
   return actor.permissionKeys ?? defaultRicherPermissionKeysForRole(actor.role)
 }
 
 export function hasRicherPermission(actor: RicherActor, key: RicherPermissionKey) {
   return richerPermissionKeysForActor(actor).includes(key)
+}
+
+export function hasRicherGlobalScope(actor: RicherActor) {
+  return actor.isPlatformAdmin || hasRicherPermission(actor, 'data.scope.global')
 }
 
 export function richerPagePermissionState(input: {

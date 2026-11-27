@@ -221,7 +221,25 @@ export type PactaBusinessPermissionsDto = {
     role: PactaRoleDto
     label: string
   }>
+  pagePermissions?: AppPagePermissionStateDto<PactaRoleDto>
+  rolePermissionDefaults?: AppRolePermissionDefaultDto<PactaRoleDto>[]
   note?: string
+}
+
+export type RoleTemplateModulePermissionsMapDto = Partial<Record<string, string[]>>
+
+export type AppPermissionCatalogEntryDto = {
+  moduleKey: string
+  paradigm: 'profile_permissions' | 'capability'
+  catalog: BusinessPermissionCatalogItemDto[]
+  defaultPermissionKeys: string[]
+  available: boolean
+  error?: string
+}
+
+export type EffectivePermissionsUpdateDto = {
+  permissionKeys: string[]
+  confirmation?: string
 }
 
 export type AccountBusinessPermissionsResponseDto = {

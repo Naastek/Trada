@@ -100,7 +100,7 @@ export function createFeishuStore(
   }
 
   function isAdmin(actor: SealActor) {
-    return actor.isPlatformAdmin === true || actor.role === 'admin' || repository.getProfileByAuthUserId(actor.authUserId)?.role === 'admin'
+    return actor.isPlatformAdmin === true || repository.hasPermission(actor, 'page.feishu.manage')
   }
 
   function canManageFeishu(actor: SealActor) {

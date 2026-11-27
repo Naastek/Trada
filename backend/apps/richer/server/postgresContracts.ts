@@ -1,3 +1,4 @@
+import { isGlobalReader } from './domain.js'
 import { randomUUID } from 'node:crypto'
 import { type PoolClient,type QueryResultRow } from 'pg'
 import {
@@ -109,7 +110,7 @@ export async function repo_createContractLink(this: PostgresRicherBusinessReposi
       if (!purchase || !sale) throw new HttpError(404, '合同不存在或无权访问')
       if (purchase.direction !== 'purchase' || sale.direction !== 'sale') throw new HttpError(400, '背靠背关系必须连接采购合同和销售合同')
       if (!purchase.dealId || !sale.dealId || purchase.dealId !== sale.dealId) throw new HttpError(400, '背靠背合同必须属于同一业务')
-      const dealParams = actor.role === 'sales' ? [purchase.dealId, visibleOwnerAuthUserIds(actor)] : [purchase.dealId]
+      const dealParams = !isGlobalReader(actor) ? [purchase.dealId, visibleOwnerAuthUserIds(actor)] : [purchase.dealId]
       const deal = (await client.query<{ status: string }>(`select td.status from trade_deals td where td.id=$1${visibleSql(actor)} for update`, dealParams)).rows[0]
       if (!deal) throw new HttpError(404, '合同不存在或无权访问')
       if (deal.status !== 'active') throw new HttpError(409, '已归档业务不能维护背靠背关系')
@@ -128,10 +129,10 @@ export async function repo_createContractLink(this: PostgresRicherBusinessReposi
 
 export async function repo_deleteContractLink(this: PostgresRicherBusinessRepository, id: string, actor: RicherActor) {
     await withTransaction(this.pool, async client => {
-      const params = actor.role === 'sales' ? [id, visibleOwnerAuthUserIds(actor)] : [id]
+      const params = !isGlobalReader(actor) ? [id, visibleOwnerAuthUserIds(actor)] : [id]
       const visibleLink = (await client.query<{ deal_id: string; purchase_contract_id: string; sale_contract_id: string }>(`select cl.deal_id,cl.purchase_contract_id,cl.sale_contract_id from contract_links cl join trade_deals td on td.id=cl.deal_id where cl.id=$1${visibleSql(actor)}`, params)).rows[0]
       if (!visibleLink) throw new HttpError(404, '背靠背关系不存在')
-      const dealParams = actor.role === 'sales' ? [visibleLink.deal_id, visibleOwnerAuthUserIds(actor)] : [visibleLink.deal_id]
+      const dealParams = !isGlobalReader(actor) ? [visibleLink.deal_id, visibleOwnerAuthUserIds(actor)] : [visibleLink.deal_id]
       const deal = (await client.query<{ status: string }>(`select td.status from trade_deals td where td.id=$1${visibleSql(actor)} for update`, dealParams)).rows[0]
       if (!deal) throw new HttpError(404, '背靠背关系不存在')
       if (deal.status !== 'active') throw new HttpError(409, '已归档业务不能维护背靠背关系')
@@ -150,7 +151,7 @@ export async function repo_listOtherCosts(this: PostgresRicherBusinessRepository
   }
 
 export async function repo_lockOtherCostLink(this: PostgresRicherBusinessRepository, client: PoolClient, contractLinkId: string, actor: RicherActor) {
-    const params = actor.role === 'sales' ? [contractLinkId, visibleOwnerAuthUserIds(actor)] : [contractLinkId]
+    const params = !isGlobalReader(actor) ? [contractLinkId, visibleOwnerAuthUserIds(actor)] : [contractLinkId]
     const link = (await client.query<QueryResultRow & { id: string; deal_id: string; purchase_contract_id: string; sale_contract_id: string; status: TradeDeal['status']; sale_revision_id: string }>(`
       select cl.id,cl.deal_id,cl.purchase_contract_id,cl.sale_contract_id,td.status,
         (select id from legal_contract_revisions where contract_id=cl.sale_contract_id and revision_number=lc.current_revision) sale_revision_id
@@ -196,8 +197,8 @@ export async function repo_createOtherCost(this: PostgresRicherBusinessRepositor
 
 export async function repo_createContractOtherCost(this: PostgresRicherBusinessRepository, contractId: string, input: CreateOtherCostInput, actor: RicherActor, document?: ContractEvidenceDocumentInput) {
     return withTransaction(this.pool, async client => {
-      const ownerWhere = actor.role === 'sales' ? ' and coalesce(td.owner_auth_user_id, lc.owner_auth_user_id)=any($2::text[])' : ''
-      const params = actor.role === 'sales' ? [contractId, visibleOwnerAuthUserIds(actor)] : [contractId]
+      const ownerWhere = !isGlobalReader(actor) ? ' and coalesce(td.owner_auth_user_id, lc.owner_auth_user_id)=any($2::text[])' : ''
+      const params = !isGlobalReader(actor) ? [contractId, visibleOwnerAuthUserIds(actor)] : [contractId]
       const contract = (await client.query<{
         id: string; deal_id: string | null; status: LegalContract['status']; deal_status: TradeDeal['status'] | null; current_revision_id: string | null
       }>(
@@ -247,8 +248,8 @@ export async function repo_createContractOtherCost(this: PostgresRicherBusinessR
 
 export async function repo_assignLegalContractDeal(this: PostgresRicherBusinessRepository, id: string, dealId: string | null, actor: RicherActor) {
     return withTransaction(this.pool, async client => {
-      const ownerWhere = actor.role === 'sales' ? ' and coalesce(td.owner_auth_user_id, lc.owner_auth_user_id)=any($2::text[])' : ''
-      const params = actor.role === 'sales' ? [id, visibleOwnerAuthUserIds(actor)] : [id]
+      const ownerWhere = !isGlobalReader(actor) ? ' and coalesce(td.owner_auth_user_id, lc.owner_auth_user_id)=any($2::text[])' : ''
+      const params = !isGlobalReader(actor) ? [id, visibleOwnerAuthUserIds(actor)] : [id]
       const current = (await client.query<{ id: string; deal_id: string | null; status: LegalContract['status'] }>(
         `select lc.id,lc.deal_id,lc.status from legal_contracts lc left join trade_deals td on td.id=lc.deal_id where lc.id=$1${ownerWhere} for update of lc`,
         params,
@@ -268,7 +269,7 @@ export async function repo_assignLegalContractDeal(this: PostgresRicherBusinessR
         if (locked.rowCount) throw new HttpError(409, '该合同在原归组中已存在背靠背关系、订单或对账记录，不能变更所属归组')
       }
       if (nextDealId) {
-        const dealParams = actor.role === 'sales' ? [nextDealId, visibleOwnerAuthUserIds(actor)] : [nextDealId]
+        const dealParams = !isGlobalReader(actor) ? [nextDealId, visibleOwnerAuthUserIds(actor)] : [nextDealId]
         const targetDeal = (await client.query<{ id: string; status: TradeDeal['status'] }>(`select td.id,td.status from trade_deals td where td.id=$1${visibleSql(actor)} for update`, dealParams)).rows[0]
         if (!targetDeal) throw new HttpError(404, '目标合同归组不存在或无权访问')
         if (targetDeal.status !== 'active') throw new HttpError(409, '已归档合同归组不能接收合同')
@@ -282,7 +283,7 @@ export async function repo_assignLegalContractDeal(this: PostgresRicherBusinessR
 
 export async function repo_createDealOtherCost(this: PostgresRicherBusinessRepository, dealId: string, input: CreateOtherCostInput, actor: RicherActor, document?: ContractEvidenceDocumentInput) {
     return withTransaction(this.pool, async client => {
-      const dealParams = actor.role === 'sales' ? [dealId, visibleOwnerAuthUserIds(actor)] : [dealId]
+      const dealParams = !isGlobalReader(actor) ? [dealId, visibleOwnerAuthUserIds(actor)] : [dealId]
       const deal = (await client.query<{ id: string; status: TradeDeal['status'] }>(`select td.id,td.status from trade_deals td where td.id=$1${visibleSql(actor)} for update`, dealParams)).rows[0]
       if (!deal) throw new HttpError(404, '业务项目不存在或无权访问')
       if (deal.status !== 'active') throw new HttpError(409, '已归档业务项目不能维护费用')
@@ -344,8 +345,8 @@ export async function repo_reconcileOtherCost(this: PostgresRicherBusinessReposi
         return { otherCost: (await loadOtherCosts(client, actor, { id }))[0]!, replayed: false }
       }
       if (visible.contractId) {
-        const ownerWhere = actor.role === 'sales' ? ' and coalesce(td.owner_auth_user_id, lc.owner_auth_user_id)=any($2::text[])' : ''
-        const contractParams = actor.role === 'sales' ? [visible.contractId, visibleOwnerAuthUserIds(actor)] : [visible.contractId]
+        const ownerWhere = !isGlobalReader(actor) ? ' and coalesce(td.owner_auth_user_id, lc.owner_auth_user_id)=any($2::text[])' : ''
+        const contractParams = !isGlobalReader(actor) ? [visible.contractId, visibleOwnerAuthUserIds(actor)] : [visible.contractId]
         const contract = (await client.query<{ id: string; status: LegalContract['status']; deal_status: TradeDeal['status'] | null; current_revision_id: string | null }>(
           `select lc.id,lc.status,td.status deal_status,
             (select id from legal_contract_revisions where contract_id=lc.id and revision_number=lc.current_revision) current_revision_id
@@ -381,7 +382,7 @@ export async function repo_reconcileOtherCost(this: PostgresRicherBusinessReposi
         return { otherCost: (await loadOtherCosts(client, actor, { id }))[0]!, replayed: false }
       }
       if (!visible.dealId) throw new HttpError(404, '其他成本不存在')
-      const dealParams = actor.role === 'sales' ? [visible.dealId, visibleOwnerAuthUserIds(actor)] : [visible.dealId]
+      const dealParams = !isGlobalReader(actor) ? [visible.dealId, visibleOwnerAuthUserIds(actor)] : [visible.dealId]
       const deal = (await client.query<{ status: TradeDeal['status'] }>(`select td.status from trade_deals td where td.id=$1${visibleSql(actor)} for update`, dealParams)).rows[0]
       if (!deal) throw new HttpError(404, '其他成本不存在')
       if (deal.status !== 'active') throw new HttpError(409, '已归档业务项目不能维护其他成本')
@@ -415,7 +416,7 @@ export async function repo_createLegalContract(this: PostgresRicherBusinessRepos
       const requestedDealId = input.dealId?.trim() || null
       let deal: TradeDeal | null = null
       if (requestedDealId) {
-        const params = actor.role === 'sales' ? [requestedDealId, visibleOwnerAuthUserIds(actor)] : [requestedDealId]
+        const params = !isGlobalReader(actor) ? [requestedDealId, visibleOwnerAuthUserIds(actor)] : [requestedDealId]
         if (!(await client.query(`select td.id from trade_deals td where td.id=$1${visibleSql(actor)} for update`, params)).rowCount) throw new HttpError(404, '业务不存在')
         deal = (await loadDeals(client, actor, requestedDealId))[0]!
         if (deal.status !== 'active') throw new HttpError(409, '已归档业务不能新增合同')
@@ -814,7 +815,7 @@ export async function repo_activateLegalContract(this: PostgresRicherBusinessRep
       if (!visibleContract) throw new HttpError(404, '法律合同不存在')
       let deal: { customer_group_id: string | null; customer_party_id: string | null; status: TradeDeal['status'] } | null = null
       if (visibleContract.dealId) {
-        const dealParams = actor.role === 'sales' ? [visibleContract.dealId, visibleOwnerAuthUserIds(actor)] : [visibleContract.dealId]
+        const dealParams = !isGlobalReader(actor) ? [visibleContract.dealId, visibleOwnerAuthUserIds(actor)] : [visibleContract.dealId]
         deal = (await client.query<{ customer_group_id: string | null; customer_party_id: string | null; status: TradeDeal['status'] }>(`select td.customer_group_id,td.customer_party_id,td.status from trade_deals td where td.id=$1${visibleSql(actor)} for update`, dealParams)).rows[0] ?? null
         if (!deal) throw new HttpError(404, '法律合同不存在')
       }
@@ -847,8 +848,8 @@ export async function repo_activateLegalContract(this: PostgresRicherBusinessRep
 
 export async function repo_deactivateLegalContract(this: PostgresRicherBusinessRepository, id: string, actor: RicherActor) {
     return withTransaction(this.pool, async client => {
-      const params = actor.role === 'sales' ? [id, visibleOwnerAuthUserIds(actor)] : [id]
-      const ownerWhere = actor.role === 'sales' ? ' and coalesce(td.owner_auth_user_id, lc.owner_auth_user_id)=any($2::text[])' : ''
+      const params = !isGlobalReader(actor) ? [id, visibleOwnerAuthUserIds(actor)] : [id]
+      const ownerWhere = !isGlobalReader(actor) ? ' and coalesce(td.owner_auth_user_id, lc.owner_auth_user_id)=any($2::text[])' : ''
       const contract = (await client.query<{ status: LegalContract['status']; deal_status: TradeDeal['status'] | null }>(`select lc.status,td.status deal_status from legal_contracts lc left join trade_deals td on td.id=lc.deal_id where lc.id=$1${ownerWhere} for update of lc`, params)).rows[0]
       if (!contract) throw new HttpError(404, '法律合同不存在')
       if (contract.status !== 'effective') throw new HttpError(409, '只有生效中的合同可以停用')
@@ -930,8 +931,8 @@ export async function repo_createContractAmountItem(this: PostgresRicherBusiness
 
 export async function repo_deleteLegalContract(this: PostgresRicherBusinessRepository, id: string, actor: RicherActor) {
     return withTransaction(this.pool, async client => {
-      const params = actor.role === 'sales' ? [id, visibleOwnerAuthUserIds(actor)] : [id]
-      const ownerWhere = actor.role === 'sales' ? ' and coalesce(td.owner_auth_user_id, lc.owner_auth_user_id)=any($2::text[])' : ''
+      const params = !isGlobalReader(actor) ? [id, visibleOwnerAuthUserIds(actor)] : [id]
+      const ownerWhere = !isGlobalReader(actor) ? ' and coalesce(td.owner_auth_user_id, lc.owner_auth_user_id)=any($2::text[])' : ''
       const contract = (await client.query<{ status: LegalContract['status']; deal_status: TradeDeal['status'] | null }>(`select lc.status,td.status deal_status from legal_contracts lc left join trade_deals td on td.id=lc.deal_id where lc.id=$1${ownerWhere} for update of lc`, params)).rows[0]
       if (!contract) throw new HttpError(404, '法律合同不存在')
       if (contract.deal_status && contract.deal_status !== 'active') throw new HttpError(409, '已归档业务中的合同不能删除；请先恢复业务')

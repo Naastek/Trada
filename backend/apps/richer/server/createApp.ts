@@ -7,10 +7,14 @@ import { previewNextFolioContractCode } from './folioNextContractCode.js'
 
 import { HttpError } from './httpError.js'
 import {
+  computeRicherOverridesForEffectiveKeys,
+  defaultRicherPermissionKeysForRole,
+  hasRicherGlobalScope,
   hasRicherPermission,
   isRicherPermissionKey,
   normalizeRicherPermissionOverrides,
   richerPagePermissionState,
+  richerPermissionCatalog,
   richerRolePermissionDefaults,
   type RicherPermissionKey,
 } from './permissions.js'
@@ -171,8 +175,8 @@ export function createApp(options: CreateAppOptions = {}) {
 
         let visibleContracts = allContracts.filter((contract) => !boundIds.has(contract.id))
 
-        // Enforce sales + subordinateAuthUserIds visibility isolation
-        if (actor.role === 'sales') {
+        // Enforce own + subordinateAuthUserIds visibility isolation when actor lacks global scope
+        if (!hasRicherGlobalScope(actor)) {
           const ownerIds = visibleOwnerAuthUserIds(actor)
           const visibleCreatedIds = new Set<string>()
           const hasChanges = await corePool.query('select 1 from folio.record_changes limit 0').then(() => true, () => false)
@@ -253,7 +257,7 @@ export function createApp(options: CreateAppOptions = {}) {
         if (resource === 'products' && !hasRicherPermission(actor, 'master_data.products.create')) {
           throw new HttpError(403, '没有新建产品权限')
         }
-        if (resource === 'own_entities' && actor.role === 'sales') {
+        if (resource === 'own_entities' && !hasRicherPermission(actor, 'master_data.manage')) {
           throw new HttpError(403, '只有管理员或财务可以接入我方主体')
         }
         const folioRecordId = requiredString(body.folioRecordId, 'folioRecordId')
@@ -519,6 +523,13 @@ export function createApp(options: CreateAppOptions = {}) {
         next(error)
       }
     })
+    app.get('/internal/platform/permission-catalog', (_request, response) => {
+      response.json({
+        moduleKey: appDefinition.key,
+        catalog: richerPermissionCatalog,
+        defaultPermissionKeys: defaultRicherPermissionKeysForRole('sales'),
+      })
+    })
     app.get('/internal/platform/users/:authUserId/profile', async (request, response) => {
       const authUserId = requiredString(request.params.authUserId, 'authUserId')
       const profile = await repository.getByAuthUserId(authUserId)
@@ -578,6 +589,26 @@ export function createApp(options: CreateAppOptions = {}) {
         targetIsPlatformAdmin: false,
         actor: actorFromBody(body),
         reason: 'PassAuth 账号中心调整 Richer 权限',
+      })
+      if (!profile) throw new HttpError(404, 'Richer 用户资料不存在')
+      response.json(richerBusinessPermissions(profile, false))
+    })
+    app.put('/internal/platform/users/:authUserId/permissions', async (request, response) => {
+      const body = request.body as Record<string, unknown>
+      if (booleanValue(body.targetIsPlatformAdmin)) {
+        throw new HttpError(409, '平台管理员在 Richer 中始终拥有完整权限')
+      }
+      const authUserId = requiredString(request.params.authUserId, 'authUserId')
+      const existing = await repository.getByAuthUserId(authUserId)
+      if (!existing) throw new HttpError(404, 'Richer 用户资料不存在')
+      const desiredKeys = permissionKeys(body.permissionKeys, 'permissionKeys')
+      const overrides = computeRicherOverridesForEffectiveKeys(existing.role, desiredKeys)
+      const profile = await repository.updatePermissions({
+        authUserId,
+        overrides,
+        targetIsPlatformAdmin: false,
+        actor: actorFromBody(body),
+        reason: 'PassAuth 账号中心设置 Richer 细分权限',
       })
       if (!profile) throw new HttpError(404, 'Richer 用户资料不存在')
       response.json(richerBusinessPermissions(profile, false))

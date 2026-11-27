@@ -41,6 +41,7 @@ export const permissionCatalog = [
   { key: 'system.backups.manage', label: '备份恢复：管理', group: '配置系统' },
   { key: 'system.operation_logs.read', label: '操作日志：查看', group: '配置系统' },
   { key: 'system.customer_scope.manage', label: '用户客户范围：维护', group: '配置系统' },
+  { key: 'scope.customers.all', label: '客户范围：查看全部客户', group: '配置系统' },
   { key: 'system.business_calendar.manage', label: '业务日历：维护', group: '系统功能' },
   { key: 'system.calculation.run', label: '计算任务：执行', group: '系统功能' },
   { key: 'system.calculation_history.read', label: '计算历史：查看', group: '系统功能' },
@@ -160,6 +161,18 @@ export function isProtectedPermissionOverrideKey(key: PermissionKey): boolean {
 
 export function defaultPermissionKeysForRole(role: Role): PermissionKey[] {
   return [...roleDefaultPermissions[role]]
+}
+
+export function computeStokaOverridesForEffectiveKeys(
+  role: Role,
+  desiredKeys: readonly PermissionKey[],
+): PermissionOverrides {
+  const defaultSet = new Set(defaultPermissionKeysForRole(role))
+  const desiredSet = new Set(desiredKeys)
+  return {
+    allow: sortPermissionKeys([...desiredSet].filter((key) => !defaultSet.has(key) && !isProtectedPermissionOverrideKey(key))),
+    deny: sortPermissionKeys([...defaultSet].filter((key) => !desiredSet.has(key) && !isProtectedPermissionOverrideKey(key))),
+  }
 }
 
 export function resolveEffectivePermissionKeys(
@@ -348,7 +361,9 @@ function parseRequestedCustomerIds(value: unknown): string[] | undefined {
 }
 
 export async function getCustomerScope(pool: Queryable, user: CurrentUser): Promise<CustomerScope> {
-  if (user.role === 'admin') return { restricted: false, customerIds: [] }
+  if (user.isPlatformAdmin === true) return { restricted: false, customerIds: [] }
+  const effective = await getEffectivePermissionKeys(pool, user)
+  if (effective.includes('scope.customers.all')) return { restricted: false, customerIds: [] }
   const result = await pool.query<{ customer_id: string }>(
     `select customer_id
      from user_customer_scopes

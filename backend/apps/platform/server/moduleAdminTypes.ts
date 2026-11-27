@@ -122,6 +122,22 @@ export interface PagePermissionOverrideUpdateInput {
   targetIsPlatformAdmin: boolean
 }
 
+export interface EffectivePermissionsUpdateInput {
+  permissionKeys: string[]
+  actorAuthUserId: string
+  actorUsername?: string
+  actorDisplayName?: string
+  targetIsPlatformAdmin: boolean
+}
+
+export type ProfilePermissionModuleKey = 'formdesk' | 'stoka' | 'seal' | 'richer' | 'pacta'
+
+export interface ModulePermissionCatalogResponse {
+  moduleKey: ProfilePermissionModuleKey
+  catalog: ModulePagePermissionItem[]
+  defaultPermissionKeys: string[]
+}
+
 export interface StokaCustomerScopeUpdateInput {
   customerIds: string[]
   actorAuthUserId: string
@@ -291,5 +307,17 @@ export interface ModuleAdminClient {
       targetIsPlatformAdmin: boolean
     },
   ): Promise<ModuleBusinessPermissions['pacta']>
+  setPactaPagePermissions?(
+    authUserId: string,
+    input: PagePermissionOverrideUpdateInput,
+  ): Promise<{ pagePermissions: ModulePagePermissionState<PactaRole> }>
+  setModuleEffectivePermissions?(
+    moduleKey: ProfilePermissionModuleKey,
+    authUserId: string,
+    input: EffectivePermissionsUpdateInput,
+  ): Promise<{ pagePermissions?: ModulePagePermissionState }>
+  getModulePermissionCatalog?(
+    moduleKey: ProfilePermissionModuleKey,
+  ): Promise<ModulePermissionCatalogResponse>
   listPactaUsers?(): Promise<{ users: PactaPermissionProfile[]; customerGroups: PactaCustomerGroupOption[] }>
 }

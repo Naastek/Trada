@@ -10,6 +10,7 @@ import { logOperation } from './operationLog/operationLogService.js'
 import { hashPassword } from './auth/password.js'
 import {
   allStokaPermissionKeys,
+  computeStokaOverridesForEffectiveKeys,
   defaultPermissionKeysForRole,
   getUserPermissionOverrides,
   isPermissionKey,
@@ -59,6 +60,14 @@ const defaultManagedCustomersUpdateSchema = z.object({
 const permissionOverridesUpdateSchema = z.object({
   allow: z.array(z.string()).default([]),
   deny: z.array(z.string()).default([]),
+  targetIsPlatformAdmin: z.boolean().optional(),
+  actorAuthUserId: z.string().min(1),
+  actorUsername: z.string().min(1).optional(),
+  actorDisplayName: z.string().min(1).optional(),
+})
+
+const effectivePermissionsUpdateSchema = z.object({
+  permissionKeys: z.array(z.string()),
   targetIsPlatformAdmin: z.boolean().optional(),
   actorAuthUserId: z.string().min(1),
   actorUsername: z.string().min(1).optional(),
@@ -816,6 +825,14 @@ export function createPlatformAdminRoutes(internalPlatformToken: string) {
     }
   })
 
+  router.get('/platform/permission-catalog', (_request, response) => {
+    response.json({
+      moduleKey: 'stoka',
+      catalog: platformPermissionCatalog,
+      defaultPermissionKeys: defaultPermissionKeysForRole('dashboard_viewer'),
+    })
+  })
+
   router.get('/platform/users/:authUserId/permissions', async (request, response, next) => {
     try {
       response.json(await permissionsResponse(
@@ -873,6 +890,24 @@ export function createPlatformAdminRoutes(internalPlatformToken: string) {
     try {
       const input = permissionOverridesUpdateSchema.parse(request.body)
       const updatedUser = await updatePermissionOverrides(request.pool, request.params.authUserId, input)
+
+      response.json(await platformProfileResponse(request.pool, updatedUser))
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  router.put('/platform/users/:authUserId/permissions', async (request, response, next) => {
+    try {
+      const input = effectivePermissionsUpdateSchema.parse(request.body)
+      const user = await findUserByAuthUserId(request.pool, request.params.authUserId)
+      const desiredKeys = normalizePermissionKeys(input.permissionKeys, 'permissionKeys')
+      const overrides = computeStokaOverridesForEffectiveKeys(user.role, desiredKeys)
+      const updatedUser = await updatePermissionOverrides(request.pool, request.params.authUserId, {
+        ...input,
+        allow: overrides.allow,
+        deny: overrides.deny,
+      })
 
       response.json(await platformProfileResponse(request.pool, updatedUser))
     } catch (error) {

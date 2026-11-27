@@ -1,3 +1,4 @@
+import { isGlobalReader } from './domain.js'
 import { randomUUID } from 'node:crypto'
 import { type Pool,type PoolClient,type QueryResultRow } from 'pg'
 import type { AllocateVehicleFreightInput,BusinessPortfolioInput,ConfirmSettlementInput,ContractEvidenceDocumentInput,ContractLineInput,ContractMainDocumentInput,CreateContractAmountItemInput,CreateContractLegalEventInput,CreateContractLinkInput,CreateExecutionInput,CreateFreightInput,CreateLegalContractInput,CreateOtherCostInput,CreatePartyInput,CreateProductInput,CreateSettlementPeriodInput,CreateTradeDealInput,CustomerGroupBusinessSettingsInput,CustomerGroupInput,CustomerTitleInput,ExecutionBasisInput,InsertDocumentInput,OwnEntityBusinessSettingsInput,OwnEntityInput,PartyBusinessSettingsInput,ProductBusinessSettingsInput,ReconcileOtherCostInput,ResolveVarianceSpecialLossInput,ReviseLegalContractInput,RicherBusinessRepository,SyncPactaFulfillmentsInput,UpdateBusinessPortfolioInput,UpdateDraftLegalContractInput,UpdatePartyInput,UpdateProductInput,UpdateTradeDealInput } from './businessRepository.js'
@@ -215,7 +216,7 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
         quantity: input.quantity,
         reference: input.reference?.trim() || ''
       })
-      const params = actor.role === 'sales' ? [input.dealId, visibleOwnerAuthUserIds(actor)] : [input.dealId]
+      const params = !isGlobalReader(actor) ? [input.dealId, visibleOwnerAuthUserIds(actor)] : [input.dealId]
       const deal = (
         await client.query<
           QueryResultRow & {
@@ -532,7 +533,7 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
   async createSettlementPeriod(input: CreateSettlementPeriodInput, actor: RicherActor) {
     return withTransaction(this.pool, async client => {
       if (!['receivable', 'payable'].includes(input.direction)) throw new HttpError(400, '结算方向无效')
-      const lockParams = actor.role === 'sales' ? [input.dealId, visibleOwnerAuthUserIds(actor)] : [input.dealId]
+      const lockParams = !isGlobalReader(actor) ? [input.dealId, visibleOwnerAuthUserIds(actor)] : [input.dealId]
       if (!(await client.query(`select td.id from trade_deals td where td.id=$1${visibleSql(actor)} for update`, lockParams)).rowCount) throw new HttpError(404, '业务不存在')
       const deal = (await loadDeals(client, actor, input.dealId))[0]!
       const start = validDate(input.periodStart, '期间开始日期')
@@ -679,7 +680,7 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
     const estimatedContributionMarginAmount = mixed ? null : DecimalValue.parse(baseContributionMarginAmount!).add(DecimalValue.parse(contractAmountSummary.contributionMarginImpactAmount ?? '0')).subtract(DecimalValue.parse(otherCostAmount!)).toString(2)
     const estimatedContributionMarginRate = calculateContributionMarginRate(estimatedRevenueAmount, estimatedContributionMarginAmount)
     return {
-      scope: actor.role === 'sales' ? 'owner' : 'global',
+      scope: !isGlobalReader(actor) ? 'owner' : 'global',
       currency,
       estimatedRevenueAmount,
       estimatedPurchaseCostAmount: mixed ? null : sum(execution => execution.profitSnapshot.purchaseCostAmount),

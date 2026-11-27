@@ -327,6 +327,8 @@ export function normalizePactaPermissions(payload: unknown): ModuleBusinessPermi
         { role: 'admin' as const, label: '管理员' },
         { role: 'dispatcher' as const, label: '履约制单员' },
       ]
+  const pagePermissions = pagePermissionStateFromPayload<PactaRole>('pacta', record)
+  const rolePermissionDefaults = rolePermissionDefaultsFromPayload<PactaRole>(record)
   const note = stringValue(record.note)
 
   return {
@@ -335,6 +337,8 @@ export function normalizePactaPermissions(payload: unknown): ModuleBusinessPermi
     customerGroups,
     customerScope,
     roles,
+    ...(pagePermissions ? { pagePermissions } : {}),
+    ...(rolePermissionDefaults.length > 0 ? { rolePermissionDefaults } : {}),
     ...(note ? { note } : {}),
   }
 }

@@ -34,8 +34,11 @@ export const FORMDESK_PERMISSION_CATALOG = [
   { key: 'formdesk.productSettings.write', label: '维护产品自定义', group: '自定义' },
   { key: 'formdesk.warehouseSettings.write', label: '维护仓库自定义', group: '自定义' },
   { key: 'formdesk.customerAssignments.manage', label: '管理资料可见用户', group: '资料' },
+  { key: 'formdesk.customers.scopeAll', label: '查看全部客户（不受客户范围限制）', group: '资料' },
+  { key: 'formdesk.masterData.reconcileLegacy', label: '核对关联历史资料', group: '资料' },
   { key: 'formdesk.signingPresets.read', label: '查看签章', group: '签章' },
   { key: 'formdesk.signingPresets.write', label: '维护签章', group: '签章' },
+  { key: 'formdesk.signingAssets.manageAll', label: '管理公共签章与成员签名', group: '签章' },
   { key: 'formdesk.settings.view', label: '查看设置', group: '设置' },
   { key: 'formdesk.settings.exportData', label: '导出资料', group: '设置' },
   { key: 'formdesk.account.view', label: '查看账号', group: '账号' },
@@ -47,8 +50,15 @@ export type FormDeskPermissionKey = (typeof FORMDESK_PERMISSION_CATALOG)[number]
 const permissionKeySet = new Set<string>(FORMDESK_PERMISSION_CATALOG.map((item) => item.key))
 const allPermissionKeys = FORMDESK_PERMISSION_CATALOG.map((item) => item.key)
 
+const adminOnlyDefaultKeys = new Set<FormDeskPermissionKey>([
+  'formdesk.customerAssignments.manage',
+  'formdesk.customers.scopeAll',
+  'formdesk.masterData.reconcileLegacy',
+  'formdesk.signingAssets.manageAll',
+])
+
 const userPermissionKeys = allPermissionKeys.filter(
-  (key) => key !== 'formdesk.customerAssignments.manage',
+  (key) => !adminOnlyDefaultKeys.has(key),
 )
 
 export const FORMDESK_ROLE_DEFAULT_PERMISSION_KEYS: Record<UserRole, readonly FormDeskPermissionKey[]> = {
@@ -68,6 +78,18 @@ function orderPermissionKeys(keys: Iterable<string>): FormDeskPermissionKey[] {
   const keySet = new Set(keys)
 
   return allPermissionKeys.filter((key) => keySet.has(key))
+}
+
+export function computeFormDeskOverridesForEffectiveKeys(
+  role: UserRole,
+  desiredKeys: readonly string[],
+): FormDeskPermissionOverrides {
+  const defaultSet = new Set<string>(FORMDESK_ROLE_DEFAULT_PERMISSION_KEYS[role])
+  const desiredSet = new Set<string>(orderPermissionKeys(desiredKeys))
+  return {
+    allow: orderPermissionKeys([...desiredSet].filter((key) => !defaultSet.has(key))),
+    deny: orderPermissionKeys([...defaultSet].filter((key) => !desiredSet.has(key))),
+  }
 }
 
 export function resolveFormDeskModulePermissions(

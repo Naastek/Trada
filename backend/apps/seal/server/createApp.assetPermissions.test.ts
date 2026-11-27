@@ -172,25 +172,18 @@ describe('Seal API', () => {
     })
   })
 
-  it('lets admins organize public stamps into folders and permanently delete a stamp', async () => {
-    repository.setPermissionOverrides('auth-user-1', {
-      actor: { authUserId: 'auth-admin' },
-      overrides: [
-        { key: 'asset.folder.manage', effect: 'allow' },
-        { key: 'asset.stamp.manage', effect: 'allow' },
-      ],
-    })
+  it('lets users with stamp/folder permissions organize public stamps into folders and permanently delete a stamp', async () => {
     const nonAdminApp = await createTestApp(repository, {
       authOverride: { authUserId: 'auth-user-1', username: 'operator', displayName: 'Operator' },
     })
     await request(nonAdminApp)
       .post('/api/asset-folders')
       .send({ name: '普通用户公司' })
-      .expect(403, { message: '仅 Seal 管理员可操作此功能' })
+      .expect(403)
     await request(nonAdminApp)
       .patch('/api/asset-folders/folder-any')
       .send({ name: '普通用户改名' })
-      .expect(403, { message: '仅 Seal 管理员可操作此功能' })
+      .expect(403)
     await request(nonAdminApp)
       .post('/api/assets')
       .field('kind', 'stamp')
@@ -199,7 +192,23 @@ describe('Seal API', () => {
         contentType: 'image/png',
         filename: 'stamp.png',
       })
-      .expect(403, { message: '仅 Seal 管理员可操作此功能' })
+      .expect(403)
+
+    repository.setPermissionOverrides('auth-user-1', {
+      actor: { authUserId: 'auth-admin' },
+      overrides: [
+        { key: 'asset.folder.manage', effect: 'allow' },
+        { key: 'asset.stamp.manage', effect: 'allow' },
+      ],
+    })
+    await request(nonAdminApp)
+      .post('/api/asset-folders')
+      .send({ name: '授权成员公司' })
+      .expect(201)
+    repository.setPermissionOverrides('auth-user-1', {
+      actor: { authUserId: 'auth-admin' },
+      overrides: [],
+    })
 
     repository.provisionPlatformUserProfile('auth-admin', {
       username: 'admin',
@@ -239,7 +248,7 @@ describe('Seal API', () => {
     await request(nonAdminApp)
       .post(`/api/assets/${assetId}/image-settings`)
       .send({ defaultRotation: 15 })
-      .expect(403, { message: '仅 Seal 管理员可操作此功能' })
+      .expect(403)
 
     const renamed = await agent
       .patch(`/api/assets/${assetId}`)

@@ -416,7 +416,12 @@ export function applyCoreMasterDataOverlay(
   const { repository, user } = options
   const byId = new Map(catalog.records.map((record) => [record.id, record]))
   const mappingLookup = buildMappingLookup(catalog)
-  const isRestrictedUser = Boolean(user && user.role !== 'admin')
+  const hasScopeAll = !user || (
+    user.modulePermissions
+      ? user.modulePermissions.effectivePermissionKeys.includes('formdesk.customers.scopeAll')
+      : user.role === 'admin'
+  )
+  const isRestrictedUser = !hasScopeAll
 
   // Reverse lookup: table:folioId -> local legacy IDs (for joining pre-migration FormDesk-only settings)
   const folioToLegacyIds = new Map<string, string[]>()
@@ -678,7 +683,10 @@ export function buildFolioCatalogForUser(
     (item) => includeRecordInFolioCatalog(resource, item) || retainedRecordIds.has(item.id),
   )
 
-  if (user.role !== 'admin' && (resource === 'customers' || resource === 'serviceCompanies')) {
+  const hasScopeAll = user.modulePermissions
+    ? user.modulePermissions.effectivePermissionKeys.includes('formdesk.customers.scopeAll')
+    : user.role === 'admin'
+  if (!hasScopeAll && (resource === 'customers' || resource === 'serviceCompanies')) {
     mappings = mappings.filter((item) => visibleSourceIds.has(item.sourceRecordId))
     const visibleFolioRecordIds = new Set([
       ...mappings.map((item) => item.recordId),

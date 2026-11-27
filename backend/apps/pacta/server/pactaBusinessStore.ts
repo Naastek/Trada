@@ -10,6 +10,7 @@ import {
 import type { PactaActor } from './auth.js'
 import { HttpError } from './httpError.js'
 import type { PactaStore } from './pactaStore.js'
+import { hasPactaPermission } from './permissions.js'
 
 export interface PactaGroupedContractFulfillment {
   agreedQuantity: number | null
@@ -823,7 +824,7 @@ export class PactaBusinessStore {
       throw new HttpError(403, '无权为该客户集团创建合同归组')
     }
     const ownerAuthUserId =
-      (actor.isPlatformAdmin || actor.role === 'admin') && input.ownerAuthUserId?.trim()
+      (actor.isPlatformAdmin || hasPactaPermission(actor, 'pacta.contracts.assign_owner')) && input.ownerAuthUserId?.trim()
         ? input.ownerAuthUserId.trim()
         : actor.authUserId
 
@@ -908,7 +909,7 @@ export class PactaBusinessStore {
         params.push(resolved)
         sets.push(`customer_group_id = $${params.length}`)
       }
-      if (input.ownerAuthUserId !== undefined && (actor.isPlatformAdmin || actor.role === 'admin') && input.ownerAuthUserId?.trim()) {
+      if (input.ownerAuthUserId !== undefined && (actor.isPlatformAdmin || hasPactaPermission(actor, 'pacta.contracts.assign_owner')) && input.ownerAuthUserId?.trim()) {
         params.push(input.ownerAuthUserId.trim())
         sets.push(`owner_auth_user_id = $${params.length}`)
       }
