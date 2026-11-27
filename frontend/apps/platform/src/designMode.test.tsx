@@ -61,13 +61,12 @@ describe('Platform Design Mode', () => {
 
     await userEvent.click(screen.getByRole('button', { name: '管理所有账号' }))
 
-    expect(await screen.findByRole('heading', { name: '用户与权限' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '成员目录' })).toBeInTheDocument()
     expect((await screen.findAllByText('运营设计账号')).length).toBeGreaterThan(0)
     expect(screen.getByRole('columnheader', { name: '操作' })).toBeInTheDocument()
     await userEvent.click(within(screen.getByRole('row', { name: /设计模式计划员/ })).getByRole('button', { name: /配置角色与权限/ }))
     const detail = await screen.findByRole('dialog', { name: /设计模式计划员/ })
-    await userEvent.click(within(detail).getByRole('tab', { name: 'App 开通' }))
-    expect(within(detail).getByRole('checkbox', { name: 'Expenses' })).not.toBeChecked()
+    expect(within(detail).getByRole('switch', { name: /Expenses/ })).toHaveAttribute('aria-checked', 'false')
   })
 
   it('returns the Expenses grant when the design-mode App switch is saved', async () => {

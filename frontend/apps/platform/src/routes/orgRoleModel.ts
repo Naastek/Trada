@@ -68,6 +68,10 @@ export const MODULE_ROLE_OPTIONS: Partial<Record<ModuleKey, ModuleRoleOption[]>>
     { value: 'finance', label: '财务' },
     { value: 'admin', label: '管理员' },
   ],
+  pacta: [
+    { value: 'dispatcher', label: '履约制单员' },
+    { value: 'admin', label: '管理员' },
+  ],
 }
 
 export function moduleRoleLabel(moduleKey: ModuleKey, role: string | undefined): string | null {
@@ -89,6 +93,7 @@ export function roleTemplateRoleForModule(
   if (moduleKey === 'stoka') return moduleRoles.stoka
   if (moduleKey === 'seal') return moduleRoles.seal
   if (moduleKey === 'richer') return moduleRoles.richer
+  if (moduleKey === 'pacta') return moduleRoles.pacta
   return undefined
 }
 

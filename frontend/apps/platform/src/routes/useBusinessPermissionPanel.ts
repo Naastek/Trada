@@ -200,7 +200,8 @@ export function useBusinessPermissionPanel({
       getModuleAccessStatus(account.id, savedModule),
     ])
 
-    if (!response[savedModule].ok) {
+    const savedResult = response[savedModule]
+    if (!savedResult || !savedResult.ok) {
       throw new PassAuthApiError(503, { message: '暂时无法核对该 App 的实际权限，请重新读取后确认。' }, false)
     }
     applyPermissionSnapshot(response, accessStatusResponse, savedModule)

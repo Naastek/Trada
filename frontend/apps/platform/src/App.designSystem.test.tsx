@@ -63,8 +63,9 @@ describe('PassAuth UI', () => {
     render(<App />)
 
     await openPermissionManagement(user)
-    await openAccountDetail(user, 'operator', 'business')
-    await screen.findByRole('heading', { name: /FormDesk 客户权限/i })
+    const dialog = await openAccountDetail(user, 'operator', 'business')
+    await user.click(within(dialog).getByRole('button', { name: /展开 FormDesk 详细权限/i }))
+    await within(dialog).findByText(/授权客户范围/i)
 
     expect(screen.queryByLabelText(/phone/i)).not.toBeInTheDocument()
     expect(screen.queryByLabelText(/signature/i)).not.toBeInTheDocument()
@@ -314,8 +315,11 @@ describe('PassAuth UI', () => {
 
     const mobileNavigation = screen.getByRole('navigation', { name: '手机导航' })
     expect(within(mobileNavigation).getByRole('button', { name: '我的账号' })).toBeInTheDocument()
-    expect(within(mobileNavigation).getByRole('button', { name: '用户与权限' })).toBeInTheDocument()
-    expect(within(mobileNavigation).getByRole('button', { name: '权限检查' })).toBeInTheDocument()
+    expect(within(mobileNavigation).getByRole('button', { name: '成员目录' })).toBeInTheDocument()
+    expect(within(mobileNavigation).getByRole('button', { name: '岗位角色' })).toBeInTheDocument()
+    expect(within(mobileNavigation).getByRole('button', { name: '软件授权' })).toBeInTheDocument()
+    expect(within(mobileNavigation).getByRole('button', { name: '组织汇报' })).toBeInTheDocument()
+    expect(within(mobileNavigation).getByRole('button', { name: '登录与诊断' })).toBeInTheDocument()
     expect(within(mobileNavigation).getByRole('button', { name: '退出' })).toBeInTheDocument()
   })
 

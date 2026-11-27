@@ -11,3 +11,4 @@ function messageTone(value: string): ToastTone {
 }
 
 export const dispatchToast = createToastDispatcher(PASSAUTH_TOAST_EVENT, messageTone)
+export const emitPassAuthToast = dispatchToast

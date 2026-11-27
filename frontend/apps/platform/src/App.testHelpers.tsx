@@ -98,12 +98,12 @@ export function SharedMobileNavigationHarness() {
 
 export async function openPermissionManagement(user: ReturnType<typeof userEvent.setup>) {
   await screen.findByRole('heading', { name: /我的账号/i })
-  await user.click(screen.getByRole('button', { name: /用户与权限/i }))
-  await screen.findByRole('heading', { name: /用户与权限/i })
+  await user.click(screen.getByRole('button', { name: /成员目录/i }))
+  await screen.findByRole('heading', { name: /成员目录/i })
 }
 
 export function getAccountRow(username: string) {
-  return within(screen.getByRole('table', { name: /^账号$/i })).getByRole('row', {
+  return within(screen.getByRole('table', { name: /^成员目录$/i })).getByRole('row', {
     name: new RegExp(username, 'i'),
   })
 }
@@ -114,10 +114,14 @@ export function getAccountSettingsButton(username: string) {
   })
 }
 
-export async function openAccountDetail(user: ReturnType<typeof userEvent.setup>, username: string, section: 'profile' | 'modules' | 'business' = 'profile') {
+export async function openAccountDetail(user: ReturnType<typeof userEvent.setup>, username: string, section: 'profile' | 'modules' | 'business' | 'audit' = 'profile') {
   await user.click(getAccountSettingsButton(username))
-  const dialog = await screen.findByRole('dialog', { name: new RegExp(`账号设置.*${username}`, 'i') })
-  if (section !== 'profile') await user.click(within(dialog).getByRole('tab', { name: section === 'business' ? '业务权限' : 'App 开通' }))
+  const dialog = await screen.findByRole('dialog')
+  if (section === 'profile') {
+    await user.click(within(dialog).getByRole('tab', { name: '账号与归属' }))
+  } else if (section === 'audit') {
+    await user.click(within(dialog).getByRole('tab', { name: '生效核查' }))
+  }
   return dialog
 }
 

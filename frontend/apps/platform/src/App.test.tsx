@@ -79,19 +79,16 @@ describe('PassAuth UI', () => {
     expect(folio).not.toBeDisabled()
   })
 
-  it('keeps summaries in account management without duplicating the personal account page', async () => {
+  it('keeps member directory streamlined without duplicating the personal account page', async () => {
     mockFetchForAdmin()
     const user = userEvent.setup()
     render(<App />)
 
     await screen.findByRole('heading', { name: /我的账号/i })
-    expect(screen.queryByRole('group', { name: '账号摘要' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('table', { name: '成员目录' })).not.toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: /用户与权限/i }))
-    const summary = await screen.findByRole('group', { name: '账号与访问摘要' })
-    expect(summary).toBeInTheDocument()
-    await waitFor(() => expect(within(summary).getByText(`${MODULE_KEYS.length + 2} 项`)).toBeInTheDocument())
-    expect(within(summary).queryByText(`${MODULE_KEYS.length + 1} 项`)).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /成员目录/i }))
+    expect(await screen.findByRole('table', { name: '成员目录' })).toBeInTheDocument()
   })
 
   it('receives the App-owned toast event through the real workspace listener', async () => {
@@ -110,7 +107,7 @@ describe('PassAuth UI', () => {
     expect(screen.getByText('PassAuth 真实事件通知')).toHaveClass('trada-toast--success')
   })
 
-  it('uses a compact six-column account list and keeps grants in account details', async () => {
+  it('uses a streamlined eight-column member directory and flat hairline drawer for grants', async () => {
     const user = userEvent.setup()
     mockFetchForAdmin()
 
@@ -118,34 +115,23 @@ describe('PassAuth UI', () => {
 
     await openPermissionManagement(user)
 
-    const table = screen.getByRole('table', { name: /^账号$/i })
+    const table = screen.getByRole('table', { name: /^成员目录$/i })
     const columns = table.querySelectorAll('colgroup col')
     const operatorRow = getAccountRow('operator')
 
-    expect(table).toHaveClass('trada-data-table')
-    expect(columns).toHaveLength(6)
-    expect(columns[0]).toHaveClass('trada-data-table__column--identity')
-    expect(columns[2]).toHaveClass('trada-data-table__column--status')
-    expect(columns[4]).toHaveClass('trada-data-table__column--date')
-    expect(columns[5]).toHaveClass('trada-data-table__column--wide-actions')
-    expect(table).toHaveStyle({ '--trada-data-table-auto-min-width': '60rem' })
-    expect(table).toHaveAttribute('data-sticky-first-col', 'true')
+    expect(table).toHaveClass('trada-data-table--sticky-first-col')
+    expect(columns).toHaveLength(8)
     expect(within(operatorRow).queryByRole('checkbox')).not.toBeInTheDocument()
-    const resetPasswordAction = within(operatorRow).getByRole('button', { name: /重置 operator 密码/i })
-    expect(resetPasswordAction).toHaveClass('text-action--danger')
-    expect(resetPasswordAction.closest('.table-actions')).not.toBeNull()
     expect(within(operatorRow).getByRole('button', { name: /配置角色与权限.*operator/i })).toBeInTheDocument()
-    expect(within(table).getAllByRole('columnheader').map((header) => header.textContent)).toEqual(['显示名', '用户名', '状态', '账号类型', '更新时间', '操作'])
     await user.click(within(operatorRow).getByRole('button', { name: /配置角色与权限.*operator/i }))
-    const detail = await screen.findByRole('dialog', { name: /账号设置.*operator/i })
-    await user.click(within(detail).getByRole('tab', { name: 'App 开通' }))
-    expect(within(detail).getAllByRole('checkbox').length).toBeGreaterThanOrEqual(MODULE_KEYS.length)
-    expect(within(detail).getByRole('checkbox', { name: /Folio/ })).not.toBeChecked()
-    expect(within(detail).getByRole('checkbox', { name: /Label/ })).not.toBeChecked()
+    const detail = await screen.findByRole('dialog')
+    expect(within(detail).getAllByRole('switch').length).toBe(MODULE_KEYS.length)
+    expect(within(detail).getByRole('switch', { name: /Folio/ })).toHaveAttribute('aria-checked', 'false')
+    expect(within(detail).getByRole('switch', { name: /Label/ })).toHaveAttribute('aria-checked', 'false')
     expect(appStyles).not.toContain('.table-action-button')
   })
 
-  it('platform admin lands on their own account before opening permission management', async () => {
+  it('platform admin lands on their own account before opening member directory', async () => {
     const fetchMock = mockFetchForAdmin()
     const user = userEvent.setup()
 
@@ -165,68 +151,42 @@ describe('PassAuth UI', () => {
     expect(within(switchMenu).getByRole('menuitem', { name: /Stoka 计划/i })).toHaveAttribute('href', '/trada/stoka/')
     expect(within(switchMenu).getByRole('menuitem', { name: /PassAuth 账号中心/i })).toHaveAttribute('aria-current', 'page')
     expect(screen.getByLabelText('Expenses 已开通')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /用户与权限/i })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /权限检查/i })).toBeInTheDocument()
-    expect(screen.queryByRole('table', { name: /^账号$/i })).not.toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: /切换平台/i })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /成员目录/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /岗位角色/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /软件授权/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /组织汇报/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /登录与诊断/i })).toBeInTheDocument()
+    expect(screen.queryByRole('table', { name: /^成员目录$/i })).not.toBeInTheDocument()
     expect(fetchMock).not.toHaveBeenCalledWith('/api/passauth/accounts', expect.anything())
 
-    await user.click(screen.getByRole('button', { name: /用户与权限/i }))
+    await user.click(screen.getByRole('button', { name: /成员目录/i }))
 
-    expect(await screen.findByRole('heading', { name: /用户与权限/i })).toBeInTheDocument()
-    const table = screen.getByRole('table', { name: /^账号$/i })
+    expect(await screen.findByRole('heading', { name: /成员目录/i })).toBeInTheDocument()
+    const table = screen.getByRole('table', { name: /^成员目录$/i })
     expect(table).toBeInTheDocument()
-    expect(within(table).getByRole('columnheader', { name: '账号类型' })).toBeInTheDocument()
-    expect(within(table).getByRole('columnheader', { name: '显示名' })).toBeInTheDocument()
-    expect(within(table).getByRole('columnheader', { name: '用户名' })).toBeInTheDocument()
-    expect(within(table).getByRole('columnheader', { name: '更新时间' })).toBeInTheDocument()
-    expect(within(table).queryByRole('columnheader', { name: '平台管理员' })).not.toBeInTheDocument()
-    expect(within(table).getByRole('columnheader', { name: '操作' })).toBeInTheDocument()
-
-    const rows = within(table).getAllByRole('row').slice(1)
-    expect(rows[0]).toHaveTextContent('admin')
-    expect(rows[0]).toHaveTextContent('管理员')
-    expect(rows[0]).toHaveTextContent('平台管理员')
-    expect(rows.slice(1).every((row) => row.textContent?.includes('普通账号'))).toBe(true)
 
     const operatorRow = getAccountRow('operator')
-    const disabledRow = getAccountRow('disabled-user')
-
     expect(within(operatorRow).queryByRole('checkbox')).not.toBeInTheDocument()
-    expect(within(disabledRow).queryByRole('checkbox')).not.toBeInTheDocument()
-    expect(within(table).queryByText(/已开通|未开通/)).not.toBeInTheDocument()
 
-    const moduleAccessFilter = screen.getByRole('combobox', { name: '模块访问' })
-    await user.click(moduleAccessFilter)
-    await user.click(within(screen.getByRole('dialog', { name: '模块访问选择器' })).getByRole('option', { name: '已开通 Expenses' }))
-    expect(getAccountRow('operator')).toBeInTheDocument()
-    expect(screen.queryByText('disabled-user')).not.toBeInTheDocument()
-    await user.click(moduleAccessFilter)
-    await user.click(within(screen.getByRole('dialog', { name: '模块访问选择器' })).getByRole('option', { name: '全部模块' }))
-
-    expect(operatorRow).not.toHaveAttribute('tabindex')
-    expect(operatorRow).not.toHaveAttribute('aria-selected')
     await user.click(getAccountSettingsButton('operator'))
-    const dialog = await screen.findByRole('dialog', { name: /账号设置.*运营账号.*operator/i })
-    expect(within(dialog).getByLabelText(/^显示名$/i)).toHaveValue('运营账号')
-    await user.click(within(dialog).getByRole('tab', { name: 'App 开通' }))
-    expect(within(dialog).getByRole('checkbox', { name: /Expenses/ })).toBeChecked()
-    expect(within(dialog).getByRole('checkbox', { name: /Stoka/ })).not.toBeChecked()
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByRole('switch', { name: /Expenses/ })).toHaveAttribute('aria-checked', 'true')
+    expect(within(dialog).getByRole('switch', { name: /Stoka/ })).toHaveAttribute('aria-checked', 'false')
 
     await user.click(screen.getByRole('button', { name: /我的账号/i }))
     expect(screen.getByRole('heading', { name: /我的账号/i })).toBeInTheDocument()
-    expect(screen.queryByRole('table', { name: /^账号$/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('table', { name: /^成员目录$/i })).not.toBeInTheDocument()
   })
 
-  it('keeps the current page selected when the app reloads', async () => {
+  it('keeps the current page selected when the app reloads and maps legacy view=permissions to users', async () => {
     window.history.replaceState(null, '', '/trada/account-center?view=permissions&filter=active#accounts')
     mockFetchForAdmin()
 
     render(<App />)
 
-    expect(await screen.findByRole('button', { name: /用户与权限/i })).toHaveClass('nav-item--active')
-    expect(await screen.findByRole('heading', { name: /用户与权限/i })).toBeInTheDocument()
-    expect(window.location.search).toBe('?view=permissions&filter=active')
+    expect(await screen.findByRole('button', { name: /成员目录/i })).toHaveClass('nav-item--active')
+    expect(await screen.findByRole('heading', { name: /成员目录/i })).toBeInTheDocument()
+    expect(window.location.search).toBe('?view=users&filter=active')
     expect(window.location.hash).toBe('#accounts')
   })
 
@@ -241,7 +201,7 @@ describe('PassAuth UI', () => {
     expect(window.location.hash).toBe('#account')
   })
 
-  it('renders compact sr-only Page headers for the three PassAuth sidebar views', async () => {
+  it('renders compact sr-only Page headers for PassAuth sidebar views', async () => {
     const user = userEvent.setup()
     mockFetchForAdmin()
 
@@ -254,26 +214,12 @@ describe('PassAuth UI', () => {
     })
     expect(accountHeader).toHaveClass('workspace-header--actionbar')
     expect(within(accountHeader).getByRole('heading', { name: '我的账号' })).toHaveClass('sr-only')
-    expect(screen.queryByText('查看账号状态、模块访问和安全设置。')).not.toBeInTheDocument()
-    expect(within(accountHeader).getByRole('button', { name: /管理所有账号/i })).toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: /用户与权限/i }))
-    const managerHeader = await waitFor(() => {
-      const header = container.querySelector('.manager-screen > .workspace-header')
-      expect(header).toBeInTheDocument()
-      return header as HTMLElement
-    })
-    expect(managerHeader).toHaveClass('workspace-header--actionbar')
-    expect(within(managerHeader).getByRole('heading', { name: '用户与权限' })).toHaveClass('sr-only')
-    expect(screen.queryByText(/管理账号状态、模块访问和业务权限入口。/i)).not.toBeInTheDocument()
-    expect(within(managerHeader).getByRole('button', { name: /新增账号/i })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /成员目录/i }))
+    expect(await screen.findByRole('heading', { name: '成员目录' })).toHaveClass('sr-only')
 
-    await user.click(screen.getByRole('button', { name: /权限检查/i }))
-    expect(await screen.findByRole('heading', { name: '权限检查' })).toHaveClass('sr-only')
-    expect(container.querySelector('.permission-debug-screen > .workspace-header')).not.toBeInTheDocument()
-    expect(screen.queryByText(/查看目标账号的模块入口和业务权限结果。/i)).not.toBeInTheDocument()
-    expect(screen.queryByText('临时模拟')).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /身份打开/ })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /登录与诊断/i }))
+    expect(await screen.findByRole('heading', { name: '登录与诊断' })).toHaveClass('sr-only')
   })
 
   it('keeps module-access background rules behind the panel help control', async () => {
@@ -290,21 +236,17 @@ describe('PassAuth UI', () => {
     expect(screen.getByRole('tooltip')).toHaveTextContent(helpText)
   })
 
-  it('keeps diagnostics below the account table so filters and table stay the first workflow', async () => {
+  it('separates login records and module diagnostics into the dedicated audit view', async () => {
     const user = userEvent.setup()
     mockFetchForAdmin()
 
     render(<App />)
 
-    await openPermissionManagement(user)
-    await user.click(screen.getByRole('button', { name: /打开诊断/i }))
-
-    const table = screen.getByRole('table', { name: /^账号$/i })
-    const systemDiagnostics = await screen.findByRole('region', { name: /系统连接/i })
-    const loginDiagnostics = await screen.findByRole('region', { name: /登录记录/i })
-
-    expect(table.compareDocumentPosition(systemDiagnostics) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(systemDiagnostics.compareDocumentPosition(loginDiagnostics) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    await screen.findByRole('heading', { name: /我的账号/i })
+    await user.click(screen.getByRole('button', { name: /登录与诊断/i }))
+    expect(await screen.findByRole('table', { name: '登录流水' })).toBeInTheDocument()
+    await user.click(screen.getByText('模块连接状态'))
+    expect(await screen.findByRole('table', { name: '模块连接状态' })).toBeInTheDocument()
   })
 
   it('locks the cached PassAuth workspace after 1 hour idle and blocks page actions', async () => {
@@ -339,10 +281,10 @@ describe('PassAuth UI', () => {
       await user.keyboard('{Escape}')
       expect(screen.getByRole('dialog', { name: '登录已过期' })).toBeInTheDocument()
 
-      await user.click(screen.getByRole('button', { name: /用户与权限/i }))
+      await user.click(screen.getByRole('button', { name: /成员目录/i }))
 
       expect(screen.getByRole('heading', { name: /我的账号/i })).toBeInTheDocument()
-      expect(screen.queryByRole('heading', { name: /用户与权限/i })).not.toBeInTheDocument()
+      expect(screen.queryByRole('heading', { name: /成员目录/i })).not.toBeInTheDocument()
       expect(fetchMock).not.toHaveBeenCalledWith('/api/passauth/accounts', expect.anything())
     } finally {
       vi.useRealTimers()

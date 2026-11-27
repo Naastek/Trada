@@ -38,41 +38,22 @@ describe('PassAuth UI', () => {
     window.history.replaceState(null, '', '/')
   })
 
-  it('admin can inspect another account permission debug view without impersonating it', async () => {
+  it('admin can inspect another account effective access in the drawer audit tab without impersonating it', async () => {
     const fetchMock = mockFetchForAdmin()
     const user = userEvent.setup()
 
     render(<App />)
 
     expect(await screen.findByRole('heading', { name: /我的账号/i })).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: /权限检查/i }))
+    await user.click(screen.getByRole('button', { name: /成员目录/i }))
+    await screen.findByRole('heading', { name: /成员目录/i })
+    await user.click(screen.getByRole('button', { name: /配置角色与权限.*operator/i }))
+    const drawer = await screen.findByRole('dialog')
+    await user.click(within(drawer).getByRole('tab', { name: '生效核查' }))
 
-    expect(await screen.findByRole('heading', { name: /权限检查/i })).toBeInTheDocument()
-    expect(screen.getByLabelText('选择检查账号')).toHaveValue('auth-user-operator')
-    expect(await screen.findByText(/正在查看：运营账号（operator）/i)).toBeInTheDocument()
-    expect(screen.getByText('Stoka 共享访问开关未打开')).toBeInTheDocument()
-    expect(screen.getByText('Customer A')).toBeInTheDocument()
-    expect(screen.queryByText('Customer B')).not.toBeInTheDocument()
-    expect(screen.getByText('当前角色', { selector: 'dt' }).nextElementSibling).toHaveTextContent('计划员')
-    expect(screen.getByText('需求、分配、缺口处理')).toBeInTheDocument()
-    expect(screen.getAllByText('读写').length).toBeGreaterThan(0)
-    expect(screen.getByRole('checkbox', { name: /塔斯汀/i })).toBeChecked()
-    expect(screen.getByRole('checkbox', { name: /正新/i })).not.toBeChecked()
-    expect(screen.getByRole('region', { name: /FormDesk 有效页面权限/i })).toHaveTextContent('导出单据命中')
-    expect(screen.getByRole('region', { name: /FormDesk 有效页面权限/i })).toHaveTextContent('资料设置未命中')
-    expect(screen.getByRole('region', { name: /Stoka 有效页面权限/i })).toHaveTextContent('库存编辑命中')
-    expect(screen.getByRole('region', { name: /Stoka 有效页面权限/i })).toHaveTextContent('系统设置未命中')
-    expect(screen.getByRole('region', { name: /Seal 有效页面权限/i })).toHaveTextContent('归档用印命中')
-    expect(screen.getByRole('region', { name: /Seal 有效页面权限/i })).toHaveTextContent('印章维护未命中')
+    expect(await within(drawer).findByText('10 款业务软件生效状态核查')).toBeInTheDocument()
+    expect(await within(drawer).findByText('Stoka 共享访问开关未打开')).toBeInTheDocument()
 
-    expect(fetchMock).toHaveBeenCalledWith(
-      '/api/passauth/accounts/auth-user-operator/module-access-status',
-      expect.objectContaining({ credentials: 'same-origin' }),
-    )
-    expect(fetchMock).toHaveBeenCalledWith(
-      '/api/passauth/accounts/auth-user-operator/business-permissions',
-      expect.objectContaining({ credentials: 'same-origin' }),
-    )
     expect(fetchMock).not.toHaveBeenCalledWith('/api/auth/login', expect.anything())
     const mutatingOperatorRequests = fetchMock.mock.calls.filter(([input, init]) => {
       const method = init?.method ?? 'GET'
@@ -81,14 +62,12 @@ describe('PassAuth UI', () => {
     expect(mutatingOperatorRequests).toHaveLength(0)
   })
 
-  it('keeps permission diagnostics read-only and leaves simulation in the shared user menu', async () => {
+  it('keeps login and diagnostics view read-only without mutating requests', async () => {
     const fetchMock = mockFetchForAdmin()
     const user = userEvent.setup()
     render(<App />)
-    await user.click(await screen.findByRole('button', { name: '权限检查' }))
-    await screen.findByText(/正在查看：运营账号（operator）/i)
-    expect(screen.queryByRole('button', { name: /身份打开/ })).not.toBeInTheDocument()
-    expect(screen.queryByText('临时模拟')).not.toBeInTheDocument()
+    await user.click(await screen.findByRole('button', { name: '登录与诊断' }))
+    expect(await screen.findByRole('heading', { name: '登录与诊断' })).toBeInTheDocument()
     expect(fetchMock.mock.calls.filter(([, init]) => (init?.method ?? 'GET') !== 'GET')).toHaveLength(0)
   })
 

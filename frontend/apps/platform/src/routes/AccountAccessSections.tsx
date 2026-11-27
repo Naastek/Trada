@@ -82,7 +82,7 @@ export function AccountAccessSections({
     if (expected && BUSINESS_PROFILE_KEYS.has(key)) {
       const permissions = await getBusinessPermissions(account.id, key as keyof import('../api').BusinessPermissions)
       const result = permissions[key as keyof typeof permissions]
-      if (!result.ok || !result.data.profile || result.data.profile.authUserId !== account.id) {
+      if (!result || !result.ok || !result.data.profile || result.data.profile.authUserId !== account.id) {
         throw new Error('开通已保存，模块资料待核对；请先重新核对，再配置业务角色')
       }
     }

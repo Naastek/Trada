@@ -7,6 +7,10 @@ import type {
   CapabilityAppDto,
   CapabilityStateDto,
   FormDeskRoleDto,
+  PactaBusinessPermissionsDto,
+  PactaCustomerGroupOptionDto,
+  PactaPermissionProfileDto,
+  PactaRoleDto,
   PlatformModulePermissionResultDto,
   RicherLocalStatusDto,
   RicherRoleDto,
@@ -32,8 +36,16 @@ export interface PublicAccount {
   managerAccountId?: string | null
   roleTemplateId?: string | null
   inOrgTree?: boolean
+  lastLoginAt?: string | null
+  lastActiveAt?: string | null
+  lastLoginDevice?: string | null
   createdAt: string
   updatedAt: string
+}
+
+export interface TemplateGrantOverrides {
+  extraModules: ModuleKey[]
+  missingModules: ModuleKey[]
 }
 
 export interface RoleTemplateModuleRoles {
@@ -41,6 +53,7 @@ export interface RoleTemplateModuleRoles {
   stoka?: StokaRole
   seal?: 'admin' | 'operator'
   richer?: RicherRole
+  pacta?: PactaRole
 }
 
 export interface RoleTemplate {
@@ -79,6 +92,10 @@ export interface SaveRoleTemplatePayload {
 
 export interface CurrentAccount extends PublicAccount {
   grants: ModuleGrant[]
+  isOnline?: boolean
+  feishuBound?: boolean
+  roleTemplateName?: string | null
+  templateGrantOverrides?: TemplateGrantOverrides
   readonlyPreview?: ReadOnlyPreviewContext
 }
 
@@ -108,6 +125,10 @@ export type StokaLocalStatus = StokaLocalStatusDto
 export type RicherRole = RicherRoleDto
 export type RicherLocalStatus = RicherLocalStatusDto
 export type SealLocalStatus = SealLocalStatusDto
+export type PactaRole = PactaRoleDto
+export type PactaCustomerGroupOption = PactaCustomerGroupOptionDto
+export type PactaPermissionProfile = PactaPermissionProfileDto
+export type PactaBusinessPermissions = PactaBusinessPermissionsDto
 
 export interface StokaCustomerPermissionOption {
   id: string
@@ -239,8 +260,51 @@ export interface LoginRecord {
   accountId: string
   username: string
   displayName: string
+  action?: string
   loggedInAt: string
   userAgent: string
+}
+
+export interface LoginRecordsQuery {
+  accountId?: string
+  actions?: string[]
+  q?: string
+  limit?: number
+  offset?: number
+}
+
+export interface SoftwareMemberAccountSummary extends PublicAccount {
+  isOnline: boolean
+  feishuBound: boolean
+  roleTemplateName: string | null
+}
+
+export interface SoftwareAccessMember {
+  account: SoftwareMemberAccountSummary
+  grant: ModuleGrant
+  capabilities?: ModulePermissionResult<CapabilityState>
+  businessPermission?: ModulePermissionResult<
+    | FormDeskBusinessPermissions
+    | StokaBusinessPermissions
+    | SealBusinessPermissions
+    | RicherBusinessPermissions
+    | PactaBusinessPermissions
+  >
+  subordinateAccountIds?: string[]
+}
+
+export interface SoftwareMembersResponse {
+  moduleKey: ModuleKey
+  paradigm: 'role_scope' | 'capability'
+  members: SoftwareAccessMember[]
+  customerGroups?: PactaCustomerGroupOption[]
+}
+
+export interface BatchGrantSoftwareResult {
+  moduleKey: ModuleKey
+  grantedAccountIds: string[]
+  skippedAccountIds: string[]
+  warnings: Array<{ accountId: string; message: string }>
 }
 
 export type ModuleConnectionStatus =
@@ -271,6 +335,7 @@ export interface BusinessPermissions {
   stoka: ModulePermissionResult<StokaBusinessPermissions>
   seal: ModulePermissionResult<SealBusinessPermissions>
   richer: ModulePermissionResult<RicherBusinessPermissions>
+  pacta?: ModulePermissionResult<PactaBusinessPermissions>
 }
 
 interface ApiErrorBody {
@@ -385,8 +450,31 @@ export async function listAccounts() {
   return requestJson<{ accounts: AccountWithGrants[] }>('/api/passauth/accounts')
 }
 
-export async function listLoginRecords() {
-  return requestJson<{ records: LoginRecord[] }>('/api/passauth/login-records')
+export async function listLoginRecords(query?: LoginRecordsQuery) {
+  const params = new URLSearchParams()
+  if (query?.accountId) params.set('accountId', query.accountId)
+  if (query?.actions && query.actions.length > 0) params.set('actions', query.actions.join(','))
+  if (query?.q?.trim()) params.set('q', query.q.trim())
+  if (typeof query?.limit === 'number') params.set('limit', String(query.limit))
+  if (typeof query?.offset === 'number') params.set('offset', String(query.offset))
+  const suffix = params.toString() ? `?${params.toString()}` : ''
+  return requestJson<{ records: LoginRecord[]; total?: number }>(`/api/passauth/login-records${suffix}`)
+}
+
+export async function listAccountTrustedDevices(accountId: string) {
+  return requestJson<{ devices: TrustedDevice[] }>(`/api/passauth/accounts/${encodeURIComponent(accountId)}/trusted-devices`)
+}
+
+export async function getSoftwareMembers(moduleKey: ModuleKey, includeDisabled = false) {
+  const suffix = includeDisabled ? '?includeDisabled=true' : ''
+  return requestJson<SoftwareMembersResponse>(`/api/passauth/apps/${encodeURIComponent(moduleKey)}/members${suffix}`)
+}
+
+export async function batchGrantSoftwareAccess(moduleKey: ModuleKey, accountIds: string[], role?: string) {
+  return requestJson<BatchGrantSoftwareResult>(`/api/passauth/apps/${encodeURIComponent(moduleKey)}/grants`, {
+    method: 'POST',
+    body: JSON.stringify({ accountIds, ...(role ? { role } : {}) }),
+  })
 }
 
 export async function getSystemConnections() {
@@ -477,10 +565,10 @@ export async function setModuleRoleLabel(accountId: string, moduleKey: ModuleKey
 export async function getBusinessPermissions(accountId: string, moduleKey?: keyof BusinessPermissions): Promise<BusinessPermissions> {
   if (moduleKey) {
     const response = await requestJson<BusinessPermissions>(`/api/passauth/accounts/${accountId}/business-permissions?moduleKey=${moduleKey}`)
-    if (!response?.[moduleKey] || typeof response[moduleKey].ok !== 'boolean') throw new Error('该 App 权限响应无效')
+    if (!response?.[moduleKey] || typeof response[moduleKey]?.ok !== 'boolean') throw new Error('该 App 权限响应无效')
     return response
   }
-  const keys = ['formdesk', 'stoka', 'seal', 'richer'] as const
+  const keys = ['formdesk', 'stoka', 'seal', 'richer', 'pacta'] as const
   const entries = await Promise.all(keys.map(async key => {
     try { return [key, (await getBusinessPermissions(accountId, key))[key]] as const }
     catch (error) {
@@ -530,22 +618,22 @@ export async function setFormDeskPhone(accountId: string, phone: string) {
   )
 }
 
-export async function setFormDeskCustomerPermissions(accountId: string, customerIds: string[], confirmation: string) {
+export async function setFormDeskCustomerPermissions(accountId: string, customerIds: string[], confirmation?: string) {
   return requestJson<{ profile: FormDeskPermissionProfile }>(
     `/api/passauth/accounts/${accountId}/business-permissions/formdesk/customer-permissions`,
     {
       method: 'PUT',
-      body: JSON.stringify({ customerIds, confirmation }),
+      body: JSON.stringify(confirmation ? { customerIds, confirmation } : { customerIds }),
     },
   )
 }
 
-export async function setFormDeskRole(accountId: string, role: FormDeskRole, confirmation: string) {
+export async function setFormDeskRole(accountId: string, role: FormDeskRole, confirmation?: string) {
   return requestJson<{ profile: FormDeskPermissionProfile; pagePermissions?: AppPagePermissionState<FormDeskRole> }>(
     `/api/passauth/accounts/${accountId}/business-permissions/formdesk/role`,
     {
       method: 'PUT',
-      body: JSON.stringify({ role, confirmation }),
+      body: JSON.stringify(confirmation ? { role, confirmation } : { role }),
     },
   )
 }
@@ -554,13 +642,13 @@ export async function setFormDeskPagePermissions(
   accountId: string,
   allowKeys: string[],
   denyKeys: string[],
-  confirmation: string,
+  confirmation?: string,
 ) {
   return requestJson<{ pagePermissions: AppPagePermissionState<FormDeskRole> }>(
     `/api/passauth/accounts/${accountId}/business-permissions/formdesk/page-permissions`,
     {
       method: 'PUT',
-      body: JSON.stringify({ allowKeys, denyKeys, confirmation }),
+      body: JSON.stringify(confirmation ? { allowKeys, denyKeys, confirmation } : { allowKeys, denyKeys }),
     },
   )
 }
@@ -569,23 +657,23 @@ export async function setStokaBusinessRole(
   accountId: string,
   role: StokaRole,
   status: StokaLocalStatus,
-  confirmation: string,
+  confirmation?: string,
 ) {
   return requestJson<{ profile: StokaPermissionProfile; rolePermissions?: StokaRolePermissionSet[] }>(
     `/api/passauth/accounts/${accountId}/business-permissions/stoka/role`,
     {
       method: 'PUT',
-      body: JSON.stringify({ role, status, confirmation }),
+      body: JSON.stringify(confirmation ? { role, status, confirmation } : { role, status }),
     },
   )
 }
 
-export async function setStokaCustomerScope(accountId: string, customerIds: string[], confirmation: string) {
+export async function setStokaCustomerScope(accountId: string, customerIds: string[], confirmation?: string) {
   return requestJson<{ customerScope: AppCustomerScopeState }>(
     `/api/passauth/accounts/${accountId}/business-permissions/stoka/customer-scope`,
     {
       method: 'PUT',
-      body: JSON.stringify({ customerIds, confirmation }),
+      body: JSON.stringify(confirmation ? { customerIds, confirmation } : { customerIds }),
     },
   )
 }
@@ -594,43 +682,43 @@ export async function setStokaPagePermissions(
   accountId: string,
   allowKeys: string[],
   denyKeys: string[],
-  confirmation: string,
+  confirmation?: string,
 ) {
   return requestJson<{ pagePermissions: AppPagePermissionState<StokaRole> }>(
     `/api/passauth/accounts/${accountId}/business-permissions/stoka/page-permissions`,
     {
       method: 'PUT',
-      body: JSON.stringify({ allowKeys, denyKeys, confirmation }),
+      body: JSON.stringify(confirmation ? { allowKeys, denyKeys, confirmation } : { allowKeys, denyKeys }),
     },
   )
 }
 
-export async function setStokaDefaultManagedCustomers(accountId: string, customerIds: string[], confirmation: string) {
+export async function setStokaDefaultManagedCustomers(accountId: string, customerIds: string[], confirmation?: string) {
   return requestJson<{ profile: StokaPermissionProfile }>(
     `/api/passauth/accounts/${accountId}/business-permissions/stoka/default-managed-customers`,
     {
       method: 'PUT',
-      body: JSON.stringify({ customerIds, confirmation }),
+      body: JSON.stringify(confirmation ? { customerIds, confirmation } : { customerIds }),
     },
   )
 }
 
-export async function setSealRole(accountId: string, role: string, confirmation: string) {
+export async function setSealRole(accountId: string, role: string, confirmation?: string) {
   return requestJson<{ profile: SealPermissionProfile; pagePermissions?: AppPagePermissionState }>(
     `/api/passauth/accounts/${accountId}/business-permissions/seal/role`,
     {
       method: 'PUT',
-      body: JSON.stringify({ role, confirmation }),
+      body: JSON.stringify(confirmation ? { role, confirmation } : { role }),
     },
   )
 }
 
-export async function setSealStatus(accountId: string, status: SealLocalStatus, confirmation: string) {
+export async function setSealStatus(accountId: string, status: SealLocalStatus, confirmation?: string) {
   return requestJson<{ profile: SealPermissionProfile; pagePermissions?: AppPagePermissionState }>(
     `/api/passauth/accounts/${accountId}/business-permissions/seal/status`,
     {
       method: 'PUT',
-      body: JSON.stringify({ status, confirmation }),
+      body: JSON.stringify(confirmation ? { status, confirmation } : { status }),
     },
   )
 }
@@ -639,13 +727,13 @@ export async function setSealPagePermissions(
   accountId: string,
   allowKeys: string[],
   denyKeys: string[],
-  confirmation: string,
+  confirmation?: string,
 ) {
   return requestJson<{ pagePermissions: AppPagePermissionState }>(
     `/api/passauth/accounts/${accountId}/business-permissions/seal/page-permissions`,
     {
       method: 'PUT',
-      body: JSON.stringify({ allowKeys, denyKeys, confirmation }),
+      body: JSON.stringify(confirmation ? { allowKeys, denyKeys, confirmation } : { allowKeys, denyKeys }),
     },
   )
 }
@@ -654,13 +742,13 @@ export async function setRicherRole(
   accountId: string,
   role: RicherRole,
   status: RicherLocalStatus,
-  confirmation: string,
+  confirmation?: string,
 ) {
   return requestJson<RicherBusinessPermissions>(
     `/api/passauth/accounts/${accountId}/business-permissions/richer/role`,
     {
       method: 'PUT',
-      body: JSON.stringify({ role, status, confirmation }),
+      body: JSON.stringify(confirmation ? { role, status, confirmation } : { role, status }),
     },
   )
 }
@@ -669,13 +757,33 @@ export async function setRicherPagePermissions(
   accountId: string,
   allowKeys: string[],
   denyKeys: string[],
-  confirmation: string,
+  confirmation?: string,
 ) {
   return requestJson<{ pagePermissions: AppPagePermissionState<RicherRole> }>(
     `/api/passauth/accounts/${accountId}/business-permissions/richer/page-permissions`,
     {
       method: 'PUT',
-      body: JSON.stringify({ allowKeys, denyKeys, confirmation }),
+      body: JSON.stringify(confirmation ? { allowKeys, denyKeys, confirmation } : { allowKeys, denyKeys }),
+    },
+  )
+}
+
+export async function setPactaRole(accountId: string, role: PactaRole, confirmation?: string) {
+  return requestJson<{ profile: PactaPermissionProfile }>(
+    `/api/passauth/accounts/${accountId}/business-permissions/pacta/role`,
+    {
+      method: 'PUT',
+      body: JSON.stringify(confirmation ? { role, confirmation } : { role }),
+    },
+  )
+}
+
+export async function setPactaCustomerGroups(accountId: string, customerGroupIds: string[], confirmation?: string) {
+  return requestJson<{ profile: PactaPermissionProfile }>(
+    `/api/passauth/accounts/${accountId}/business-permissions/pacta/customer-groups`,
+    {
+      method: 'PUT',
+      body: JSON.stringify(confirmation ? { customerGroupIds, confirmation } : { customerGroupIds }),
     },
   )
 }

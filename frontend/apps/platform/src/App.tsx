@@ -3,16 +3,17 @@ import { AccountThemeProvider } from '../../../integrations/themePreference'
 import { displayRemark } from '@trada/ui/displayRemark'
 import { useEffect, useRef, useState } from 'react'
 import {
+  Activity,
+  Briefcase,
   Home,
+  LayoutGrid,
   Link2,
   LogOut,
   Network,
-  Search,
   Users,
 } from 'lucide-react'
 import { getTradaApp, type RuntimeEnabledAppKey } from '@trada/shared/appManifest'
-import { MODULE_KEYS, type ModuleKey } from '@trada/shared/moduleAccess'
-import { readAllowedSearchParam } from '@trada/shared/navigationState'
+import { MODULE_KEYS, parseModuleKey, type ModuleKey } from '@trada/shared/moduleAccess'
 import { getAppReleaseVersion } from '@trada/shared/releaseVersions'
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
 import { appBrandFor, appSwitchOptionsFor } from '@trada/ui/appSwitch'
@@ -21,7 +22,14 @@ import { Checkbox } from '@trada/ui/checkbox'
 import { ContentRefreshTransition } from '@trada/ui/motion'
 import { Page, Panel } from '@trada/ui/surfaces'
 import { SummaryPreferencesProvider } from '@trada/ui/dynamicSummary'
-import { AppShell, SidebarUserMenu, SidebarUserMenuAction, MobileMenuLogoutAction, usePreviewChrome } from '@trada/ui/shell'
+import {
+  AppShell,
+  MobileMenuLogoutAction,
+  SidebarNavGroup,
+  SidebarUserMenu,
+  SidebarUserMenuAction,
+  usePreviewChrome,
+} from '@trada/ui/shell'
 import { ErrorState, FullscreenState, LoadingState, StatusBadge } from '@trada/ui/states'
 import { SessionExpiredDialog } from '@trada/ui/authScreens'
 import { notifySessionRevoked, useIdleSessionGuard } from '@trada/ui/sessionGuard'
@@ -31,26 +39,58 @@ import { requestErrorMessage, getCurrentAccount, logout, SESSION_EXPIRED_EVENT, 
 import { TrustedDevicesPanel } from './components/TrustedDevicesPanel'
 import { ChangeOwnPasswordPanel } from './components/ChangeOwnPasswordPanel'
 import { PASSAUTH_TOAST_EVENT } from './components/toastEvents'
-import { IdManager, PASSAUTH_DETAIL_NAVIGATION_EVENT } from './routes/IdManager'
+import { PASSAUTH_DETAIL_NAVIGATION_EVENT } from './routes/IdManager'
 import { pushPassAuthViewHistory } from './routes/passAuthHistory'
 import { Login } from './routes/Login'
-import { OrgRoleManager } from './routes/OrgRoleManager'
-import { PermissionDebug } from './routes/PermissionDebug'
+import { MemberDirectory } from './routes/MemberDirectory'
+import { type DrawerTab } from './routes/MemberPermissionDrawer'
+import { RoleTemplatesView } from './routes/RoleTemplatesView'
+import { SoftwareAccessView } from './routes/SoftwareAccessView'
+import { OrgReportingView } from './routes/OrgReportingView'
+import { AuditDiagnosticsView } from './routes/AuditDiagnosticsView'
 import { FeishuIntegration } from './routes/FeishuIntegration'
 import { TradaOverviewPage } from './routes/TradaOverviewPage'
 import { isGuideAppKey } from './routes/tradaGuideCatalog'
 import { isPassAuthNextPath, isTradaRootNextPath, loginDestinationIsAvailable, loginDestinationLaunchUrl, safeNextPath } from './routes/loginNextPath'
 
-type PassAuthView = 'account' | 'permissions' | 'org' | 'permission-debug' | 'feishu' | 'overview'
-const PASSAUTH_VIEWS: PassAuthView[] = ['account', 'permissions', 'org', 'permission-debug', 'feishu', 'overview']
+type PassAuthView = 'account' | 'feishu' | 'overview' | 'users' | 'roles' | 'apps' | 'org' | 'audit'
+
+const ADMIN_VIEWS = new Set<PassAuthView>(['users', 'roles', 'apps', 'org', 'audit'])
+
+function parsePassAuthView(raw: string | null): PassAuthView {
+  if (raw === 'permissions' || raw === 'users') return 'users'
+  if (raw === 'roles') return 'roles'
+  if (raw === 'apps') return 'apps'
+  if (raw === 'org') return 'org'
+  if (raw === 'permission-debug' || raw === 'audit') return 'audit'
+  if (raw === 'feishu') return 'feishu'
+  if (raw === 'overview') return 'overview'
+  return 'account'
+}
 
 function initialPassAuthView(): PassAuthView {
-  return readAllowedSearchParam('view', PASSAUTH_VIEWS) ?? 'account'
+  return parsePassAuthView(new URLSearchParams(window.location.search).get('view'))
 }
 
 function initialOverviewApp(): RuntimeEnabledAppKey | null {
   const value = new URLSearchParams(window.location.search).get('app')
   return isGuideAppKey(value) ? value : null
+}
+
+function initialSoftwareApp(): ModuleKey {
+  const value = new URLSearchParams(window.location.search).get('app')
+  return (value ? parseModuleKey(value) : null) ?? 'formdesk'
+}
+
+function initialDrawerAccount(): string | null {
+  return new URLSearchParams(window.location.search).get('account') || null
+}
+
+function initialDrawerTabFromUrl(): DrawerTab {
+  const section = new URLSearchParams(window.location.search).get('section')
+  if (section === 'profile') return 'profile'
+  if (section === 'audit') return 'audit'
+  return 'apps'
 }
 
 function writePassAuthViewToUrl(view: PassAuthView) {
@@ -105,13 +145,13 @@ function ModuleAccessCard({ account }: { account: CurrentAccount }) {
 
 interface MyAccountDashboardProps {
   account: CurrentAccount
-  onOpenPermissions: () => void
+  onOpenUsers: () => void
   onPasswordChanged: () => void
 }
 
 function MyAccountDashboard({
   account,
-  onOpenPermissions,
+  onOpenUsers,
   onPasswordChanged,
 }: MyAccountDashboardProps) {
   return (
@@ -119,7 +159,7 @@ function MyAccountDashboard({
       className="account-dashboard"
       title="我的账号"
       action={account.isPlatformAdmin ? (
-        <Button icon={<Users aria-hidden="true" size={16} />} variant="primary" onClick={onOpenPermissions}>
+        <Button icon={<Users aria-hidden="true" size={16} />} variant="primary" onClick={onOpenUsers}>
           <span>管理所有账号</span>
         </Button>
       ) : null}
@@ -194,6 +234,17 @@ interface PassAuthWorkspaceProps {
   sessionExpired: boolean
 }
 
+const VIEW_LABELS: Record<PassAuthView, string> = {
+  account: '我的账号',
+  feishu: '飞书集成',
+  overview: '应用总览',
+  users: '成员目录',
+  roles: '岗位角色',
+  apps: '软件授权',
+  org: '组织汇报',
+  audit: '登录与诊断',
+}
+
 function PassAuthWorkspace({
   account,
   loggingOut,
@@ -205,14 +256,17 @@ function PassAuthWorkspace({
 }: PassAuthWorkspaceProps) {
   const [view, setView] = useState<PassAuthView>(initialPassAuthView)
   const [overviewApp, setOverviewApp] = useState<RuntimeEnabledAppKey | null>(initialOverviewApp)
-  const detailLeaveGuardRef = useRef<(() => Promise<boolean>) | null>(null)
+  const [softwareApp, setSoftwareApp] = useState<ModuleKey>(initialSoftwareApp)
+  const [drawerAccountId, setDrawerAccountId] = useState<string | null>(initialDrawerAccount)
+  const [drawerTab, setDrawerTab] = useState<DrawerTab>(initialDrawerTabFromUrl)
+  const [drawerExpandedApp, setDrawerExpandedApp] = useState<ModuleKey | null>(null)
   const feishuLeaveGuardRef = useRef<(() => Promise<boolean>) | null>(null)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
-  const activeViewLabel = view === 'permissions' ? '用户与权限' : view === 'org' ? '角色与组织' : view === 'permission-debug' ? '权限检查' : view === 'feishu' ? '飞书集成' : view === 'overview' ? '应用总览' : '我的账号'
+  const activeViewLabel = VIEW_LABELS[view]
 
   useEffect(() => {
-    if (!account.isPlatformAdmin && view !== 'account' && view !== 'feishu' && view !== 'overview') {
+    if (!account.isPlatformAdmin && ADMIN_VIEWS.has(view)) {
       setView('account')
       return
     }
@@ -225,15 +279,22 @@ function PassAuthWorkspace({
 
   useEffect(() => {
     const syncView = () => {
-      const requested = readAllowedSearchParam('view', PASSAUTH_VIEWS) ?? 'account'
-      setView(account.isPlatformAdmin || requested === 'feishu' || requested === 'overview' ? requested : 'account')
+      const requested = parsePassAuthView(new URLSearchParams(window.location.search).get('view'))
+      setView(account.isPlatformAdmin || !ADMIN_VIEWS.has(requested) ? requested : 'account')
       setOverviewApp(initialOverviewApp())
+      setSoftwareApp(initialSoftwareApp())
+      setDrawerAccountId(initialDrawerAccount())
+      setDrawerTab(initialDrawerTabFromUrl())
     }
     const onHistory = () => {
       if (view === 'feishu' && new URLSearchParams(window.location.search).get('view') === 'feishu') return
       if (view === 'feishu' && feishuLeaveGuardRef.current) {
-        void feishuLeaveGuardRef.current().then(allowed => { if (allowed) syncView() })
-      } else if (view !== 'permissions') syncView()
+        void feishuLeaveGuardRef.current().then((allowed) => {
+          if (allowed) syncView()
+        })
+      } else {
+        syncView()
+      }
     }
     window.addEventListener('popstate', onHistory)
     window.addEventListener(PASSAUTH_DETAIL_NAVIGATION_EVENT, syncView)
@@ -245,19 +306,32 @@ function PassAuthWorkspace({
 
   async function changeView(nextView: PassAuthView) {
     if (nextView === view) return
-    if (view === 'feishu' && feishuLeaveGuardRef.current && !await feishuLeaveGuardRef.current()) return
-    if (view === 'permissions' && detailLeaveGuardRef.current && !await detailLeaveGuardRef.current()) return
+    if (view === 'feishu' && feishuLeaveGuardRef.current && !(await feishuLeaveGuardRef.current())) return
     const url = new URL(window.location.href)
     url.searchParams.set('view', nextView)
-    if (nextView !== 'permissions') {
+    if (nextView !== 'users') {
       url.searchParams.delete('account')
       url.searchParams.delete('section')
+      setDrawerAccountId(null)
+      setDrawerExpandedApp(null)
     }
-    if (nextView !== 'overview') {
+    if (nextView !== 'overview' && nextView !== 'apps') {
       url.searchParams.delete('app')
     }
     pushPassAuthViewHistory(url)
     setView(nextView)
+  }
+
+  function openMemberDrawerFromAnyView(accountId: string, expandedApp: ModuleKey | null = null) {
+    const url = new URL(window.location.href)
+    url.searchParams.set('view', 'users')
+    url.searchParams.set('account', accountId)
+    url.searchParams.delete('section')
+    pushPassAuthViewHistory(url)
+    setDrawerAccountId(accountId)
+    setDrawerTab('apps')
+    setDrawerExpandedApp(expandedApp)
+    setView('users')
   }
 
   function selectOverviewApp(nextApp: RuntimeEnabledAppKey | null) {
@@ -270,12 +344,11 @@ function PassAuthWorkspace({
   }
 
   async function requestLogout() {
-    if (view === 'feishu' && feishuLeaveGuardRef.current && !await feishuLeaveGuardRef.current()) return
+    if (view === 'feishu' && feishuLeaveGuardRef.current && !(await feishuLeaveGuardRef.current())) return
     onLogout()
   }
 
   async function openPersonalFeishu() {
-    if (view === 'permissions' && detailLeaveGuardRef.current && !await detailLeaveGuardRef.current()) return
     const url = new URL(window.location.href)
     url.searchParams.set('view', 'feishu')
     url.searchParams.set('integration', 'personal')
@@ -283,7 +356,6 @@ function PassAuthWorkspace({
     if (url.href !== window.location.href) pushPassAuthViewHistory(url)
     setView('feishu')
     setMobileMenuOpen(false)
-    // The current integration workspace owns the editor leave guard and URL rollback.
     window.dispatchEvent(new PopStateEvent('popstate'))
   }
 
@@ -313,159 +385,219 @@ function PassAuthWorkspace({
         </>
       ) : (
         <AppShell
-      appSwitchOptions={PLATFORM_SWITCH_OPTIONS}
-      brand={PLATFORM_BRAND}
-      brandHiddenWhenCollapsed
-      collapseLabel="折叠菜单"
-      collapsed={sidebarCollapsed}
-      expandLabel="展开菜单"
-      footer={
-        <SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={{
-          displayName: accountDisplayName(account),
-          username: account.username,
-          role: account.isPlatformAdmin ? '管理员' : '普通用户',
-          note: displayRemark(account.platformRoleLabel, [accountRoleLabel(account), ...(account.isPlatformAdmin ? ['admin', 'platform_admin', '管理员'] : ['standard', '普通用户'])]),
-        }}>
-          <SidebarUserMenuAction disabled={loggingOut} icon={<LogOut aria-hidden="true" size={16} />} label="退出登录" onClick={() => void requestLogout()} />
-        </SidebarUserMenu>
-      }
-      mobile={{
-        menuOpen: mobileMenuOpen,
-        onToggleMenu: () => setMobileMenuOpen((value) => !value),
-        subtitle: activeViewLabel,
-        productActions: <FeishuSettingsMobileAction />,
-        menu: (
-          <>
-            <button
-              className={view === 'account' ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'}
-              onClick={() => changeView('account')}
-              type="button"
-            >
-              <Home aria-hidden="true" size={16} />
-              <span>我的账号</span>
-            </button>
-            {account.isPlatformAdmin ? (
+          appSwitchOptions={PLATFORM_SWITCH_OPTIONS}
+          brand={PLATFORM_BRAND}
+          brandHiddenWhenCollapsed
+          collapseLabel="折叠菜单"
+          collapsed={sidebarCollapsed}
+          expandLabel="展开菜单"
+          footer={
+            <SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={{
+              displayName: accountDisplayName(account),
+              username: account.username,
+              role: account.isPlatformAdmin ? '管理员' : '普通用户',
+              note: displayRemark(account.platformRoleLabel, [accountRoleLabel(account), ...(account.isPlatformAdmin ? ['admin', 'platform_admin', '管理员'] : ['standard', '普通用户'])]),
+            }}>
+              <SidebarUserMenuAction disabled={loggingOut} icon={<LogOut aria-hidden="true" size={16} />} label="退出登录" onClick={() => void requestLogout()} />
+            </SidebarUserMenu>
+          }
+          mobile={{
+            menuOpen: mobileMenuOpen,
+            onToggleMenu: () => setMobileMenuOpen((value) => !value),
+            subtitle: activeViewLabel,
+            productActions: <FeishuSettingsMobileAction />,
+            menu: (
               <>
                 <button
-                  className={view === 'permissions' ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'}
-                  onClick={() => changeView('permissions')}
+                  className={view === 'account' ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'}
+                  onClick={() => void changeView('account')}
                   type="button"
                 >
-                  <Users aria-hidden="true" size={16} />
-                  <span>用户与权限</span>
+                  <Home aria-hidden="true" size={16} />
+                  <span>我的账号</span>
                 </button>
                 <button
-                  className={view === 'org' ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'}
-                  onClick={() => changeView('org')}
+                  className={view === 'feishu' ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'}
+                  onClick={() => void changeView('feishu')}
                   type="button"
                 >
-                  <Network aria-hidden="true" size={16} />
-                  <span>角色与组织</span>
+                  <Link2 aria-hidden="true" size={16} />
+                  <span>飞书集成</span>
                 </button>
-                <button
-                  className={
-                    view === 'permission-debug' ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'
-                  }
-                  onClick={() => changeView('permission-debug')}
-                  type="button"
-                >
-                  <Search aria-hidden="true" size={16} />
-                  <span>权限检查</span>
-                </button>
+                {account.isPlatformAdmin ? (
+                  <>
+                    <button
+                      className={view === 'users' ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'}
+                      onClick={() => void changeView('users')}
+                      type="button"
+                    >
+                      <Users aria-hidden="true" size={16} />
+                      <span>成员目录</span>
+                    </button>
+                    <button
+                      className={view === 'roles' ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'}
+                      onClick={() => void changeView('roles')}
+                      type="button"
+                    >
+                      <Briefcase aria-hidden="true" size={16} />
+                      <span>岗位角色</span>
+                    </button>
+                    <button
+                      className={view === 'apps' ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'}
+                      onClick={() => void changeView('apps')}
+                      type="button"
+                    >
+                      <LayoutGrid aria-hidden="true" size={16} />
+                      <span>软件授权</span>
+                    </button>
+                    <button
+                      className={view === 'org' ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'}
+                      onClick={() => void changeView('org')}
+                      type="button"
+                    >
+                      <Network aria-hidden="true" size={16} />
+                      <span>组织汇报</span>
+                    </button>
+                    <button
+                      className={view === 'audit' ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'}
+                      onClick={() => void changeView('audit')}
+                      type="button"
+                    >
+                      <Activity aria-hidden="true" size={16} />
+                      <span>登录与诊断</span>
+                    </button>
+                  </>
+                ) : null}
+                <MobileMenuLogoutAction disabled={loggingOut} label="退出" onLogout={() => void requestLogout()} />
               </>
-            ) : null}
-            <button className={view === 'feishu' ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'} onClick={() => changeView('feishu')} type="button"><Link2 aria-hidden="true" size={16} /><span>飞书集成</span></button>
-            <MobileMenuLogoutAction disabled={loggingOut} label="退出" onLogout={() => void requestLogout()} />
-          </>
-        ),
-      }}
-      nav={
-        <nav aria-label="PassAuth 导航" className="nav-list passauth-sidebar-nav">
-          <button
-            className={`nav-item passauth-nav-item ${view === 'account' ? 'nav-item--active' : ''}`}
-            type="button"
-            onClick={() => changeView('account')}
-          >
-            <Home aria-hidden="true" size={16} />
-            <span className="passauth-nav-label">我的账号</span>
-          </button>
-          {account.isPlatformAdmin ? (
+            ),
+          }}
+          nav={
+            <nav aria-label="PassAuth 导航" className="nav-list passauth-sidebar-nav">
+              <SidebarNavGroup label="个人中心">
+                <button
+                  className={`nav-item passauth-nav-item ${view === 'account' ? 'nav-item--active' : ''}`}
+                  type="button"
+                  onClick={() => void changeView('account')}
+                >
+                  <Home aria-hidden="true" size={16} />
+                  <span className="passauth-nav-label">我的账号</span>
+                </button>
+                <button
+                  className={`nav-item passauth-nav-item ${view === 'feishu' ? 'nav-item--active' : ''}`}
+                  type="button"
+                  onClick={() => void changeView('feishu')}
+                >
+                  <Link2 aria-hidden="true" size={16} />
+                  <span className="passauth-nav-label">飞书集成</span>
+                </button>
+              </SidebarNavGroup>
+              {account.isPlatformAdmin ? (
+                <SidebarNavGroup label="权限与组织">
+                  <button
+                    className={`nav-item passauth-nav-item ${view === 'users' ? 'nav-item--active' : ''}`}
+                    type="button"
+                    onClick={() => void changeView('users')}
+                  >
+                    <Users aria-hidden="true" size={16} />
+                    <span className="passauth-nav-label">成员目录</span>
+                  </button>
+                  <button
+                    className={`nav-item passauth-nav-item ${view === 'roles' ? 'nav-item--active' : ''}`}
+                    type="button"
+                    onClick={() => void changeView('roles')}
+                  >
+                    <Briefcase aria-hidden="true" size={16} />
+                    <span className="passauth-nav-label">岗位角色</span>
+                  </button>
+                  <button
+                    className={`nav-item passauth-nav-item ${view === 'apps' ? 'nav-item--active' : ''}`}
+                    type="button"
+                    onClick={() => void changeView('apps')}
+                  >
+                    <LayoutGrid aria-hidden="true" size={16} />
+                    <span className="passauth-nav-label">软件授权</span>
+                  </button>
+                  <button
+                    className={`nav-item passauth-nav-item ${view === 'org' ? 'nav-item--active' : ''}`}
+                    type="button"
+                    onClick={() => void changeView('org')}
+                  >
+                    <Network aria-hidden="true" size={16} />
+                    <span className="passauth-nav-label">组织汇报</span>
+                  </button>
+                  <button
+                    className={`nav-item passauth-nav-item ${view === 'audit' ? 'nav-item--active' : ''}`}
+                    type="button"
+                    onClick={() => void changeView('audit')}
+                  >
+                    <Activity aria-hidden="true" size={16} />
+                    <span className="passauth-nav-label">登录与诊断</span>
+                  </button>
+                </SidebarNavGroup>
+              ) : null}
+            </nav>
+          }
+          onToggleCollapsed={() => setSidebarCollapsed((current) => !current)}
+          overlay={
             <>
-              <button
-                className={`nav-item passauth-nav-item ${view === 'permissions' ? 'nav-item--active' : ''}`}
-                type="button"
-                onClick={() => changeView('permissions')}
-              >
-                <Users aria-hidden="true" size={16} />
-                <span className="passauth-nav-label">用户与权限</span>
-              </button>
-              <button
-                className={`nav-item passauth-nav-item ${view === 'org' ? 'nav-item--active' : ''}`}
-                type="button"
-                onClick={() => changeView('org')}
-              >
-                <Network aria-hidden="true" size={16} />
-                <span className="passauth-nav-label">角色与组织</span>
-              </button>
-              <button
-                className={`nav-item passauth-nav-item ${view === 'permission-debug' ? 'nav-item--active' : ''}`}
-                type="button"
-                onClick={() => changeView('permission-debug')}
-              >
-                <Search aria-hidden="true" size={16} />
-                <span className="passauth-nav-label">权限检查</span>
-              </button>
+              {logoutError && !sessionExpired ? (
+                <ErrorState
+                  className="logout-error-banner"
+                  message={logoutError}
+                  action={<Button disabled={loggingOut} onClick={onLogout}>重试退出</Button>}
+                />
+              ) : null}
+              <SessionExpiredDialog
+                open={sessionExpired}
+                loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.passauth}`}
+              />
             </>
-          ) : null}
-          <button className={`nav-item passauth-nav-item ${view === 'feishu' ? 'nav-item--active' : ''}`} type="button" onClick={() => changeView('feishu')}><Link2 aria-hidden="true" size={16} /><span className="passauth-nav-label">飞书集成</span></button>
-        </nav>
-      }
-      onToggleCollapsed={() => setSidebarCollapsed((current) => !current)}
-      overlay={
-        <>
-          {logoutError && !sessionExpired ? (
-            <ErrorState
-              className="logout-error-banner"
-              message={logoutError}
-              action={<Button disabled={loggingOut} onClick={onLogout}>重试退出</Button>}
-            />
-          ) : null}
-          <SessionExpiredDialog
-            open={sessionExpired}
-            loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.passauth}`}
-          />
-        </>
-      }
-      sidebarLabel="PassAuth 侧边栏"
-      version={getAppReleaseVersion('passauth')}
-    >
-      <ContentRefreshTransition preserveScroll={false} transitionKey={view}>
-        {view === 'permissions' && account.isPlatformAdmin ? (
-          <IdManager currentAccount={account} onCurrentAccountChange={onAccountChange} onRegisterLeaveGuard={(guard) => { detailLeaveGuardRef.current = guard }} />
-        ) : view === 'org' && account.isPlatformAdmin ? (
-          <OrgRoleManager
-            onOpenAccountPermissions={(accountId) => {
-              const url = new URL(window.location.href)
-              url.searchParams.set('view', 'permissions')
-              url.searchParams.set('account', accountId)
-              url.searchParams.set('section', 'business')
-              pushPassAuthViewHistory(url)
-              setView('permissions')
-            }}
-          />
-        ) : view === 'permission-debug' && account.isPlatformAdmin ? (
-          <PermissionDebug currentAccount={account} />
-        ) : view === 'feishu' ? (
-          <FeishuIntegration account={account} onRegisterLeaveGuard={(guard) => { feishuLeaveGuardRef.current = guard }} />
-        ) : (
-          <MyAccountDashboard
-            account={account}
-            onOpenPermissions={() => void changeView('permissions')}
-            onPasswordChanged={onPasswordChanged}
-          />
-        )}
-      </ContentRefreshTransition>
-    </AppShell>
+          }
+          sidebarLabel="PassAuth 侧边栏"
+          version={getAppReleaseVersion('passauth')}
+        >
+          <ContentRefreshTransition preserveScroll={false} transitionKey={view}>
+            {view === 'users' && account.isPlatformAdmin ? (
+              <MemberDirectory
+                currentAccount={account}
+                initialAccountId={drawerAccountId}
+                initialDrawerTab={drawerTab}
+                initialExpandedApp={drawerExpandedApp}
+                onCurrentAccountChange={onAccountChange}
+                onDrawerAccountChange={(nextId) => {
+                  setDrawerAccountId(nextId)
+                  const url = new URL(window.location.href)
+                  if (nextId) url.searchParams.set('account', nextId)
+                  else {
+                    url.searchParams.delete('account')
+                    url.searchParams.delete('section')
+                  }
+                  window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`)
+                }}
+              />
+            ) : view === 'roles' && account.isPlatformAdmin ? (
+              <RoleTemplatesView onOpenMemberDrawer={(id) => openMemberDrawerFromAnyView(id)} />
+            ) : view === 'apps' && account.isPlatformAdmin ? (
+              <SoftwareAccessView
+                initialApp={softwareApp}
+                onOpenMemberDrawer={(id, mod) => openMemberDrawerFromAnyView(id, mod)}
+              />
+            ) : view === 'org' && account.isPlatformAdmin ? (
+              <OrgReportingView onOpenMemberDrawer={(id) => openMemberDrawerFromAnyView(id)} />
+            ) : view === 'audit' && account.isPlatformAdmin ? (
+              <AuditDiagnosticsView />
+            ) : view === 'feishu' ? (
+              <FeishuIntegration account={account} onRegisterLeaveGuard={(guard) => { feishuLeaveGuardRef.current = guard }} />
+            ) : (
+              <MyAccountDashboard
+                account={account}
+                onOpenUsers={() => void changeView('users')}
+                onPasswordChanged={onPasswordChanged}
+              />
+            )}
+          </ContentRefreshTransition>
+        </AppShell>
       )}
     </SummaryPreferencesProvider></FeishuSettingsProvider></AccountThemeProvider>
   )
