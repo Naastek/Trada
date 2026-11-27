@@ -66,7 +66,7 @@ remove_stage() {
 
 remove_richer_daily_component() {
   local parent="${1:-}" expected_identity="${2:-}" owner="${3:-}"
-  [[ "$parent" == /var/backups/trada/richer/.trada-daily-"$business_date"-v[45]-* ]] || return 0
+  [[ "$parent" == /var/backups/trada/richer/.trada-daily-"$business_date"-v[456]-* ]] || return 0
   [[ -n "$expected_identity" && -n "$owner" && -d "$parent" && ! -L "$parent" ]] || return 0
   [[ "$(stat -c '%d:%i' "$parent")" == "$expected_identity" ]] || return 0
   [[ -f "$parent/.owner" && ! -L "$parent/.owner" && "$(cat "$parent/.owner")" == "$owner" ]] || return 0
@@ -97,6 +97,12 @@ verify_trada_daily() {
   if [[ "$name" =~ ^daily-([0-9]{8})$ ]]; then
     backup_date="${BASH_REMATCH[1]}"
     policy=legacy
+  elif [[ "$name" =~ ^daily-([0-9]{8})-v6(-r([2-9]|[1-9][0-9]+))?$ ]]; then
+    backup_date="${BASH_REMATCH[1]}"
+    policy=v6
+  elif [[ "$name" =~ ^\.stage-daily-([0-9]{8})-v6-[0-9]+$ ]]; then
+    backup_date="${BASH_REMATCH[1]}"
+    policy=v6
   elif [[ "$name" =~ ^daily-([0-9]{8})-v5(-r([2-9]|[1-9][0-9]+))?$ ]]; then
     backup_date="${BASH_REMATCH[1]}"
     policy=v5
@@ -118,7 +124,7 @@ verify_trada_daily() {
   richer_component="$directory/trada-richer-daily-$backup_date"
   [[ -d "$richer_component" && ! -L "$richer_component" ]] || return 1
   (cd "$directory" && sha256sum --check --strict --status SHA256SUMS) || return 1
-  if [[ "$policy" == v5 || "$policy" == v4 ]]; then
+  if [[ "$policy" == v6 || "$policy" == v5 || "$policy" == v4 ]]; then
     node "$verifier" daily-trada "$directory" >/dev/null || return 1
   # Policy v3 is preserved as incomplete historical evidence. Its original
   # checksum and tree contract remains strict; it never counts as v4 coverage.
@@ -145,14 +151,18 @@ verify_trada_daily() {
     expected_tree="$(printf '%s\n' SHA256SUMS "trada-richer-daily-$backup_date" "$expected" | LC_ALL=C sort)" || return 1
     [[ "$actual_tree" == "$expected_tree" ]] || return 1
   fi
-  if [[ "$policy" == v5 ]]; then
+  if [[ "$policy" == v6 ]]; then
+    tar --list --gzip --file "$directory/folio-attachments.tar.gz" >/dev/null || return 1
+    tar --list --file "$directory/seal-files.tar" >/dev/null || return 1
+  elif [[ "$policy" == v5 ]]; then
     local core_pg_container="${TRADA_CORE_PG_CONTAINER:-richer-postgres-1}"
     docker exec -i "$core_pg_container" pg_restore --list < "$directory/core.dump" >/dev/null || return 1
     tar --list --gzip --file "$directory/folio-attachments.tar.gz" >/dev/null || return 1
+    tar --list --gzip --file "$directory/seal-files.tar.gz" >/dev/null || return 1
   else
     docker exec -i richer-postgres-1 pg_restore --list < "$directory/stoka.dump" >/dev/null || return 1
+    tar --list --gzip --file "$directory/seal-files.tar.gz" >/dev/null || return 1
   fi
-  tar --list --gzip --file "$directory/seal-files.tar.gz" >/dev/null || return 1
   if ! grep -qx 'expenses_attachments=excluded' "$directory/metadata.env"; then
     tar --list --gzip --file "$directory/expenses-uploads.tar.gz" >/dev/null || return 1
   fi
@@ -289,7 +299,7 @@ cleanup_identity_lifecycle_pipes() {
 
 backup_trada() {
   local root="${dedup_stage_root:-/var/backups/trada/daily}"
-  local base_target="$root/daily-$business_date-v5" target
+  local base_target="$root/daily-$business_date-v6" target
   ensure_root "$root"
   local deploy_root=/opt/trada/.trada-deploy
   [[ -d "$deploy_root" && ! -L "$deploy_root" ]] || fail 'Trada deployment root is unsafe'
@@ -311,33 +321,34 @@ backup_trada() {
   acquire_identity_lifecycle_lock "$lifecycle_helper"
   identity_switch="$(passauth_identity_switch)"
   identity_state="$(feishu_identity_state "$identity_switch" "$storage_helper")"
+  local richer_component_name="trada-richer-daily-$business_date"
   local scan name revision latest_revision=0 set_count=0 latest_target=''
-  scan="$(find "$root" -mindepth 1 -maxdepth 1 -name "daily-$business_date-v5*" -printf '%f\n' | LC_ALL=C sort)" ||
-    fail 'cannot scan same-day Trada v5 collections'
+  scan="$(find "$root" -mindepth 1 -maxdepth 1 -name "daily-$business_date-v6*" -printf '%f\n' | LC_ALL=C sort)" ||
+    fail 'cannot scan same-day Trada v6 collections'
   local same_day_sets=()
   [[ -z "$scan" ]] || mapfile -t same_day_sets <<< "$scan"
   for name in "${same_day_sets[@]}"; do
-    if [[ "$name" == "daily-$business_date-v5" ]]; then
+    if [[ "$name" == "daily-$business_date-v6" ]]; then
       revision=1
-    elif [[ "$name" =~ ^daily-$business_date-v5-r([2-9]|[1-9][0-9]+)$ ]]; then
+    elif [[ "$name" =~ ^daily-$business_date-v6-r([2-9]|[1-9][0-9]+)$ ]]; then
       revision=$((10#${BASH_REMATCH[1]}))
     else
-      fail "unrecognized same-day Trada v5 entry: $root/$name"
+      fail "unrecognized same-day Trada v6 entry: $root/$name"
     fi
     [[ "$revision" -le 1000000 ]] || fail 'Trada same-day revision exceeds safe range'
-    verify_trada_daily "$root/$name" || fail "existing Trada v5 daily backup failed validation: $root/$name"
+    verify_trada_daily "$root/$name" || fail "existing Trada v6 daily backup failed validation: $root/$name"
     set_count=$((set_count + 1))
     if [[ "$revision" -gt "$latest_revision" ]]; then
       latest_revision="$revision"
       latest_target="$root/$name"
     fi
   done
-  [[ "$set_count" -eq "$latest_revision" ]] || fail 'Trada same-day v5 revision history has a gap'
+  [[ "$set_count" -eq "$latest_revision" ]] || fail 'Trada same-day v6 revision history has a gap'
   if [[ "$latest_revision" -gt 0 ]] &&
      grep -qx "feishu_identity_state=$identity_state" "$latest_target/metadata.env" &&
-     grep -qx 'policy_version=5' "$latest_target/metadata.env" &&
+     grep -qx 'policy_version=6' "$latest_target/metadata.env" &&
      grep -qx 'expenses_attachments=excluded' "$latest_target/metadata.env" &&
-     [[ -f "$latest_target/core.dump" && -f "$latest_target/folio-attachments.tar.gz" && -f "$latest_target/buttercheck.sqlite" ]]; then
+     [[ -f "$latest_target/$richer_component_name/database.dump" && -f "$latest_target/folio-attachments.tar.gz" && -f "$latest_target/seal-files.tar" && -f "$latest_target/buttercheck.sqlite" ]]; then
     release_identity_lifecycle_lock
     flock -u 8
     exec 8>&-
@@ -360,16 +371,15 @@ backup_trada() {
   ensure_root "$richer_root"
   local richer_script="$release/backend/apps/richer/scripts/backup-production.sh"
   [[ -f "$richer_script" && ! -L "$richer_script" ]] || fail 'Trada Richer backup script is missing'
-  local richer_component_name="trada-richer-daily-$business_date"
   local richer_parent richer_parent_identity richer_parent_owner richer_component
-  richer_parent="$(mktemp -d "$richer_root/.trada-daily-$business_date-v5-XXXXXXXX")" || fail 'cannot reserve a private Richer stage parent'
+  richer_parent="$(mktemp -d "$richer_root/.trada-daily-$business_date-v6-XXXXXXXX")" || fail 'cannot reserve a private Richer stage parent'
   richer_parent_identity="$(stat -c '%d:%i' "$richer_parent")"
   richer_parent_owner="pid=$$"
   printf '%s\n' "$richer_parent_owner" > "$richer_parent/.owner"
   chmod 600 "$richer_parent/.owner"
   richer_component="$richer_parent/$richer_component_name"
 
-  local stage="$root/.stage-daily-$business_date-v5-$$" stage_identity='unowned'
+  local stage="$root/.stage-daily-$business_date-v6-$$" stage_identity='unowned'
   trap 'remove_stage "${stage:-}" "${stage_identity:-}"; remove_richer_daily_component "${richer_parent:-}" "${richer_parent_identity:-}" "${richer_parent_owner:-}"; cleanup_identity_lifecycle_pipes' RETURN EXIT
   [[ ! -e "$stage" && ! -L "$stage" ]] || fail "Trada stage already exists: $stage"
   mkdir -m 700 -- "$stage"
@@ -386,15 +396,10 @@ backup_trada() {
   node "$helper" sqlite --source /var/lib/label/label.sqlite --destination "$stage/label.sqlite" --database-identity label --required-table label_user_templates >/dev/null
   node "$helper" sqlite --source /var/lib/buttercheck/buttercheck-permissions.sqlite --destination "$stage/buttercheck.sqlite" --database-identity buttercheck --required-table buttercheck_capability_overrides >/dev/null
 
-  # Policy v5: single consistent snapshot of unified Core PostgreSQL (folio + stoka + richer schemas).
-  # Reuse the single consistent pg_dump produced by richer/scripts/backup-production.sh so
-  # richer-postgres-1 is dumped once per daily run instead of twice.
-  local core_pg_container="${TRADA_CORE_PG_CONTAINER:-richer-postgres-1}"
+  # Policy v6: single consistent snapshot of unified Core PostgreSQL (folio + stoka + richer + pacta schemas)
+  # lives in trada-richer-daily-YYYYMMDD/database.dump without duplicating it to top-level core.dump.
   bash "$richer_script" /etc/richer/richer.env "$richer_component" >/dev/null
   verify_richer_daily "$richer_component" || fail 'new Trada Richer component failed validation'
-  cp -- "$richer_component/database.dump" "$stage/core.dump"
-  chmod 600 "$stage/core.dump"
-  docker exec -i "$core_pg_container" pg_restore --list < "$stage/core.dump" >/dev/null
 
   local folio_files_dir="${TRADA_FOLIO_FILES_DIR:-/var/lib/folio/files}"
   install -d -m 700 -- "$folio_files_dir"
@@ -405,14 +410,15 @@ backup_trada() {
   rm -f -- "$stage/.folio-before" "$stage/.folio-after"
   chmod 600 "$stage/folio-attachments.tar.gz"
 
+  # Policy v6: uncompressed deterministic tar allows restic Rabin CDC deduplication and zstd compression.
   tree_inventory /var/lib/seal/files "$stage/.seal-before"
-  tar --create --gzip --file "$stage/seal-files.tar.gz" --directory /var/lib/seal files
+  tar --create --sort=name --file "$stage/seal-files.tar" --directory /var/lib/seal files
   tree_inventory /var/lib/seal/files "$stage/.seal-after"
   cmp -s "$stage/.seal-before" "$stage/.seal-after" || fail 'Seal files changed during backup; retry later'
   rm -f -- "$stage/.seal-before" "$stage/.seal-after"
 
   # Expenses 只保留 SQLite 文字记录及归属；不复制业务上传原件。
-  chmod 600 "$stage/seal-files.tar.gz"
+  chmod 600 "$stage/seal-files.tar"
 
   mv -- "$richer_component" "$stage/$richer_component_name"
   rm -- "$richer_parent/.owner"
@@ -431,21 +437,21 @@ backup_trada() {
     components='passauth,feishu-identity,formdesk,seal,expenses,calculator,label,buttercheck,folio-postgresql,folio-attachments,stoka-postgresql,richer-postgresql,richer-attachments'
     checksum_files+=(feishu-identity.sqlite .feishu-identity-initialized.json)
   fi
-  printf 'policy_version=5\nproject=trada\nkind=daily\nretention_key=trada:daily:%s\ncreated_at=%s\nsource_release=%s\ncomponents=%s\nfeishu_identity_state=%s\nexpenses_attachments=excluded\n' \
+  printf 'policy_version=6\nproject=trada\nkind=daily\nretention_key=trada:daily:%s\ncreated_at=%s\nsource_release=%s\ncomponents=%s\nfeishu_identity_state=%s\nexpenses_attachments=excluded\n' \
     "$business_date" "$created_at" "$(basename "$release")" "$components" "$identity_state" > "$stage/metadata.env"
   chmod 600 "$stage/metadata.env"
   write_checksums "$stage" \
     "${checksum_files[@]}" \
-    core.dump folio-attachments.tar.gz seal-files.tar.gz metadata.env \
+    folio-attachments.tar.gz seal-files.tar metadata.env \
     "$richer_component_name/database.dump" \
     "$richer_component_name/attachments.tar" \
     "$richer_component_name/attachments-manifest.json" \
     "$richer_component_name/backup-manifest.json"
   verify_trada_daily "$stage" || fail 'new Trada daily backup failed validation'
-  [[ ! -e "$target" && ! -L "$target" ]] || fail "Trada v5 target appeared before publish: $target"
+  [[ ! -e "$target" && ! -L "$target" ]] || fail "Trada v6 target appeared before publish: $target"
   mv -T -n -- "$stage" "$target"
   [[ ! -e "$stage" && ! -L "$stage" && -d "$target" && ! -L "$target" ]] ||
-    fail "Trada v5 publish did not claim an unoccupied target: $target"
+    fail "Trada v6 publish did not claim an unoccupied target: $target"
   sync -f "$root"
   release_identity_lifecycle_lock
   trap - RETURN EXIT

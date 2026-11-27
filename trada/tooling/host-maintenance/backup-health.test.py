@@ -35,5 +35,19 @@ class HealthTest(unittest.TestCase):
             self.assertEqual(report['preflight'], 'pass')
             status.assert_called_once_with('trada')
 
+    def test_daily_inventory_allows_same_day_v5_and_v6_cutover_and_prefers_v6(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'daily-20261127-v5').mkdir()
+            (root / 'daily-20261127-v6').mkdir()
+            inv = m.daily_inventory(root, project='trada')
+            self.assertEqual(inv['date_count'], 1)
+            self.assertEqual(inv['set_count'], 2)
+            self.assertEqual(inv['revision_set_count'], 0)
+            self.assertEqual(inv['dates'][dt.date(2026, 11, 27)].name, 'daily-20261127-v6')
+            (root / 'daily-20261127-v6-r3').mkdir()
+            with self.assertRaises(ValueError):
+                m.daily_inventory(root, project='trada')
+
 
 if __name__ == '__main__': unittest.main()

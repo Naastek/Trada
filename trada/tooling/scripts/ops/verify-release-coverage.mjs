@@ -19,6 +19,9 @@ const toolPaths = Object.freeze([
 // receive an explicit reviewed App/storage/component binding here. Changing
 // only release-coverage.json cannot make an old daily script cover a new App.
 const reviewedToolCoverage = Object.freeze({
+  // Policy v6 (2026-11-27): uncompressed deterministic seal-files.tar for restic CDC dedup and single Core PG dump in trada-richer-daily-YYYYMMDD/database.dump (no duplicate core.dump).
+  'dc0f41c0f3abd34032732899c512a212d03e36ea4cd427000a03555455d73a68:deac0873870ba1b45ef82542ae228fff2912d489eef534ded0ec3cf1d9a77d23:9659c3594583b5732ac14a6d34cf7e6bf38d143e60cee3ff0031bca76e608235':
+    '476ff7c2aca5a8fb3a45806f7ec61de6846db49548499b5043a7764b78b578aa',
   // Policy v5 (2026-11-27): verify-backup-manifest.mjs also accepts Core PG folio.sql and pacta.sql deployment checkpoints; daily v5 coverage unchanged.
   'ad87479edfc0d6684fe866e67dbda081b8620b32c3332fb1524c07d9a10de6c0:d824fba057ce44fbceeea14203e0ff30ee4eed87f3c889a10903ead20fe8b2c2:9659c3594583b5732ac14a6d34cf7e6bf38d143e60cee3ff0031bca76e608235':
     'ded5def3bc50e1e8f9065f281dc41a50a6987580f363cbf26cefaaddeaa92467',
@@ -105,7 +108,7 @@ export function validateReleaseCoverage(manifest, profile, {
   }
   assertExactKeys(profile, ['schemaVersion', 'dailyPolicyVersion', 'apps', 'sidecars', 'installedTools'], 'Release coverage profile')
   if (profile.schemaVersion !== 2) throw new Error('Unsupported release coverage profile version')
-  if (profile.dailyPolicyVersion !== 5) throw new Error('Trada daily policy v5 coverage is required; legacy v3/v4 is incomplete')
+  if (profile.dailyPolicyVersion !== 6) throw new Error('Trada daily policy v6 coverage is required; legacy v3/v4/v5 is incomplete')
   if (!isRecord(profile.apps)) throw new Error('Release coverage Apps are invalid')
 
   const active = []

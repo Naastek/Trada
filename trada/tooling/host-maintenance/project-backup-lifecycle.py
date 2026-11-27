@@ -48,17 +48,22 @@ def policy(project):
     return int(value)
 
 
+def policy_version_of(name):
+    match = re.search(r'-v([456])(?:-r\d+)?$', name)
+    return int(match.group(1)) if match else 0
+
+
 def date_revision(name):
     require(base.SET_NAME.fullmatch(name), '集合身份非法')
     date = dt.datetime.strptime(name[6:14], '%Y%m%d').date()
-    revision = int(name.split('-r')[-1]) if '-r' in name else 1 if ('-v4' in name or '-v5' in name) else 0
+    revision = int(name.split('-r')[-1]) if '-r' in name else 1 if policy_version_of(name) else 0
     require(revision <= 1000000, '同日版本过大')
     return date, revision
 
 
 def retain_plan(records, keep, project):
     # 与旧保留器一致：按实际可恢复业务日期计数，保留同日整个 r1..rN。
-    eligible = [r for r in records if project != 'trada' or r['metadata'].get('policy_version') in ('4', '5')]
+    eligible = [r for r in records if project != 'trada' or r['metadata'].get('policy_version') in ('4', '5', '6')]
     dates = sorted({date_revision(r['set'])[0] for r in eligible}, reverse=True)
     retained = set(dates[:keep])
     return [r for r in eligible if date_revision(r['set'])[0] not in retained]
@@ -95,7 +100,7 @@ class ManagedRepository(base.Repository):
             date, revision = date_revision(r['set'])
             require(date <= dt.datetime.now(TZ).date(), '恢复点业务日期在未来')
             if self.project == 'trada' and revision:
-                revisions.setdefault(date, []).append(revision)
+                revisions.setdefault((date, policy_version_of(r['set'])), []).append(revision)
         for versions in revisions.values():
             require(sorted(versions) == list(range(1, max(versions) + 1)), '同日身份版本链不完整')
         return records
@@ -105,18 +110,18 @@ class ManagedRepository(base.Repository):
         selected = {}
         for r in records:
             date, revision = date_revision(r['set'])
-            if date not in selected or date_revision(selected[date]['set'])[1] < revision:
+            rank = (policy_version_of(r['set']), revision)
+            if date not in selected or (policy_version_of(selected[date]['set']), date_revision(selected[date]['set'])[1]) < rank:
                 selected[date] = r
         today = dt.datetime.now(TZ)
         end = today.date() - dt.timedelta(days=today.hour < 6 and today.date() not in selected)
         missing = [(end - dt.timedelta(days=i)).isoformat() for i in range(keep)
                    if end - dt.timedelta(days=i) not in selected]
-        legacy = sum(self.project == 'trada' and r['metadata'].get('policy_version') not in ('4', '5') for r in records)
+        legacy = sum(self.project == 'trada' and r['metadata'].get('policy_version') not in ('4', '5', '6') for r in records)
         return {'backend': 'restic', 'project': self.project, 'latest': max(selected).isoformat() if selected else None,
                 'missing_dates': missing, 'set_count': len(records), 'date_count': len(selected),
                 'legacy_set_count': legacy, 'revision_set_count': (
-                    len([r for r in records if '-v4' in r['set'] or '-v5' in r['set']]) -
-                    len({r['set'][6:14] for r in records if '-v4' in r['set'] or '-v5' in r['set']})
+                    sum(1 for r in records if date_revision(r['set'])[1] > 1)
                     if self.project == 'trada' else len(records) - len(selected)),
                 'latest_bytes': selected[max(selected)]['bytes'] if selected else 0,
                 'retention_backlog': len(retain_plan(records, keep, self.project)),

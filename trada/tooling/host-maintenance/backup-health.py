@@ -30,30 +30,35 @@ def tree_bytes(root):
 def daily_inventory(root, *, project=None):
     if not root.is_dir() or root.is_symlink():
         raise ValueError('missing or unsafe daily root')
-    result, revisions, revision_counts = {}, {}, {}
+    result, best_rank, max_revisions, revision_counts = {}, {}, {}, {}
     set_count, legacy_set_count = 0, 0
     for path in root.glob('daily-*'):
-        # v3 is historical evidence; v4/v5 can have multiple same-day identity
+        # v3 is historical evidence; v4/v5/v6 can have multiple same-day identity
         # states. Match the writer's grammar and select revisions numerically.
-        match = re.fullmatch(r'daily-([0-9]{8})(-v[45](?:-r([2-9]|[1-9][0-9]+))?)?', path.name)
+        match = re.fullmatch(r'daily-([0-9]{8})(-v([456])(?:-r([2-9]|[1-9][0-9]+))?)?', path.name)
         if match is None or (match[2] and project != 'trada'):
             raise ValueError('unknown daily entry')
         date = dt.datetime.strptime(match[1], '%Y%m%d').date()
-        revision = int(match[3] or (1 if match[2] else 0))
+        policy_ver = int(match[3]) if match[3] else 0
+        revision = int(match[4] or (1 if match[2] else 0))
         if revision > 1000000:
             raise ValueError('daily revision exceeds safe range')
         if not path.is_dir() or path.is_symlink():
             raise ValueError('unsafe daily entry')
         set_count += 1
         if revision:
-            revision_counts[date] = revision_counts.get(date, 0) + 1
+            key = (date, policy_ver)
+            revision_counts[key] = revision_counts.get(key, 0) + 1
+            if key not in max_revisions or revision > max_revisions[key]:
+                max_revisions[key] = revision
         elif project == 'trada':
             legacy_set_count += 1
-        if date not in revisions or revision > revisions[date]:
-            result[date], revisions[date] = path, revision
-    # The writer and retention require the entire r1..rN chain. A later
-    # directory cannot conceal a missing prior identity-state recovery set.
-    if any(count != revisions[date] for date, count in revision_counts.items()):
+        rank = (policy_ver, revision)
+        if date not in best_rank or rank > best_rank[date]:
+            result[date], best_rank[date] = path, rank
+    # The writer and retention require the entire r1..rN chain per policy version.
+    # A later directory cannot conceal a missing prior identity-state recovery set.
+    if any(count != max_revisions[key] for key, count in revision_counts.items()):
         raise ValueError('daily revision history has a gap')
     return {'dates': result, 'set_count': set_count, 'date_count': len(result),
             'legacy_set_count': legacy_set_count,
@@ -85,7 +90,7 @@ def published_today(name, dates, today):
     if name != 'trada':
         return True
     metadata = root / 'metadata.env'
-    match = re.fullmatch(r'daily-[0-9]{8}-v([45])(?:-r([2-9]|[1-9][0-9]+))?', root.name)
+    match = re.fullmatch(r'daily-[0-9]{8}-v([456])(?:-r([2-9]|[1-9][0-9]+))?', root.name)
     return (match is not None
             and not metadata.is_symlink() and metadata.is_file()
             and f'policy_version={match[1]}' in metadata.read_text().splitlines())
@@ -167,7 +172,7 @@ def inspect(now):
             cutoff = required_dates(now, keep=14 if name == 'hwsc' else 7,
                                     today_published=published_today(name, dates, now.date()))[-1]
             policy_dates = [date for date, entry in dates.items()
-                            if name != 'trada' or '-v4' in entry.name]
+                            if name != 'trada' or any(v in entry.name for v in ('-v4', '-v5', '-v6'))]
             if any(date < cutoff for date in policy_dates):
                 issues.append(name + ':retention-backlog')
             if inventory['legacy_set_count']:

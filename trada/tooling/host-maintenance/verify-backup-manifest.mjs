@@ -264,6 +264,11 @@ const dailyV5BaseFiles = [
   'calculator.sqlite', 'label.sqlite', 'core.dump', 'folio-attachments.tar.gz',
   'seal-files.tar.gz', 'expenses-uploads.tar.gz', 'metadata.env',
 ]
+const dailyV6BaseFiles = [
+  'passauth.sqlite', 'formdesk.sqlite', 'seal.sqlite', 'expenses.sqlite',
+  'calculator.sqlite', 'label.sqlite', 'folio-attachments.tar.gz',
+  'seal-files.tar', 'expenses-uploads.tar.gz', 'metadata.env',
+]
 const dailyBaseComponents = 'passauth,formdesk,seal,expenses,calculator,folio,label,stoka-postgresql,richer-postgresql,richer-attachments'
 const dailyIdentityComponents = 'passauth,feishu-identity,formdesk,seal,expenses,calculator,folio,label,stoka-postgresql,richer-postgresql,richer-attachments'
 const dailyV5BaseComponents = 'passauth,formdesk,seal,expenses,calculator,label,buttercheck,folio-postgresql,folio-attachments,stoka-postgresql,richer-postgresql,richer-attachments'
@@ -297,7 +302,7 @@ function parseDailyMetadata(text, date) {
     ...(textOnly ? ['expenses_attachments'] : []),
     'policy_version', 'project', 'kind', 'retention_key', 'created_at',
     'source_release', 'components', 'feishu_identity_state',
-  ]) || (textOnly && metadata.expenses_attachments !== 'excluded') || (policyVersion !== '4' && policyVersion !== '5') || metadata.project !== 'trada' ||
+  ]) || (textOnly && metadata.expenses_attachments !== 'excluded') || (policyVersion !== '4' && policyVersion !== '5' && policyVersion !== '6') || metadata.project !== 'trada' ||
       metadata.kind !== 'daily' || metadata.retention_key !== `trada:daily:${date}` ||
       !releasePattern.test(metadata.source_release) ||
       !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/.test(metadata.created_at) ||
@@ -305,12 +310,12 @@ function parseDailyMetadata(text, date) {
     fail('Trada policy daily metadata identity mismatch')
   }
   const hasIdentity = metadata.feishu_identity_state !== 'disabled-uninitialized'
-  if (policyVersion === '5') {
+  if (policyVersion === '5' || policyVersion === '6') {
     const expectedV5 = hasIdentity ? dailyV5IdentityComponents : dailyV5BaseComponents
     if (metadata.components !== expectedV5) {
-      fail('Trada policy v5 daily component list is inconsistent with identity state')
+      fail(`Trada policy v${policyVersion} daily component list is inconsistent with identity state`)
     }
-    return { policyVersion: 5, hasIdentity, hasCapabilities: true, textOnly, state: metadata.feishu_identity_state }
+    return { policyVersion: Number(policyVersion), hasIdentity, hasCapabilities: true, textOnly, state: metadata.feishu_identity_state }
   }
   const hasCapabilities = metadata.components === (hasIdentity ? dailyIdentityComponents : dailyBaseComponents).replace(',label,', ',label,buttercheck,')
   if (!hasCapabilities && metadata.components !== (hasIdentity ? dailyIdentityComponents : dailyBaseComponents)) {
@@ -377,14 +382,14 @@ function verifyIdentityMarker(filePath, databasePath) {
 
 function verifyTradaDaily(root) {
   const name = path.basename(root.absolute)
-  const match = /^daily-(\d{8})-v([45])(?:-r(?:[2-9]|[1-9][0-9]+))?$/.exec(name) ||
-    /^\.stage-daily-(\d{8})-v([45])-[0-9]+$/.exec(name)
+  const match = /^daily-(\d{8})-v([456])(?:-r(?:[2-9]|[1-9][0-9]+))?$/.exec(name) ||
+    /^\.stage-daily-(\d{8})-v([456])-[0-9]+$/.exec(name)
   if (!match) fail('Trada policy daily directory name is invalid')
   const date = match[1]
   const dirPolicyVersion = Number(match[2])
   const { policyVersion, hasIdentity, hasCapabilities, textOnly, state } = parseDailyMetadata(privateText(path.join(root.absolute, 'metadata.env'), 'Trada daily metadata'), date)
   if (policyVersion !== dirPolicyVersion) fail('Trada daily directory policy version differs from metadata')
-  const baseList = policyVersion === 5 ? dailyV5BaseFiles : dailyBaseFiles
+  const baseList = policyVersion === 6 ? dailyV6BaseFiles : policyVersion === 5 ? dailyV5BaseFiles : dailyBaseFiles
   const files = baseList.filter(file => !textOnly || file !== 'expenses-uploads.tar.gz')
   const richerName = `trada-richer-daily-${date}`
   const richerFiles = ['database.dump', 'attachments.tar', 'attachments-manifest.json', 'backup-manifest.json']
