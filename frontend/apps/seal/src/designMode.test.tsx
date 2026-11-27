@@ -80,7 +80,7 @@ describe('Seal Design Mode', () => {
 
     await userEvent.click(screen.getByRole('button', { name: '草稿箱' }))
     expect(await screen.findByRole('heading', { name: '草稿箱' })).toBeInTheDocument()
-    expect(screen.getByText('设计模式待盖章合同')).toBeInTheDocument()
+    expect(await screen.findByText('设计模式待盖章合同')).toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('button', { name: '继续编辑 设计模式待盖章合同' }))
     await userEvent.click(await screen.findByRole('button', { name: '正式提交并归档' }))

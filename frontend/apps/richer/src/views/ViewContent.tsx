@@ -1,17 +1,37 @@
-import { type ReactNode } from "react"
+import { lazy, Suspense, type ReactNode } from "react"
 import { TRADA_API_BASE_PATHS } from "@trada/shared/runtimeTopology"
-import { ContractEditorModal } from "../../../../integrations/contractEntry"
-import { FOLIO_SESSION_EXPIRED_EVENT, FolioCatalogWorkspace, type FolioCatalogKey, type FolioEntityPresetFilter } from "../../../../integrations/folioCatalog"
+import { LoadingState } from "@trada/ui/states"
+import type { FolioCatalogKey, FolioEntityPresetFilter } from "../../../../integrations/folioCatalog"
+import { FOLIO_SESSION_EXPIRED_EVENT } from "../../../../integrations/folioCatalog/api"
 import { type Bootstrap, type TradeDeal } from "../api"
 import { RICHER_TOAST_EVENT } from "../toast"
 import { type Selection } from "../workflowTypes"
 import { type View, type BusinessLedgerView, type GlobalLedgerTab, type ContractViewMode, type BusinessMapTab } from "../workspaceModel"
-import { AccessView } from "./AccessView"
-import { DealsView } from "./DealsView"
-import { FinanceRemindersView } from "./FinanceRemindersView"
-import { GlobalLedgerView } from "./GlobalLedgerView"
-import { ManagementCockpitView } from "./ManagementCockpitView"
-import { SettingsView } from "./SettingsView"
+
+const ContractEditorModal = lazy(() =>
+  import("../../../../integrations/contractEntry").then((mod) => ({ default: mod.ContractEditorModal })),
+)
+const FolioCatalogWorkspace = lazy(() =>
+  import("../../../../integrations/folioCatalog").then((mod) => ({ default: mod.FolioCatalogWorkspace })),
+)
+const AccessView = lazy(() =>
+  import("./AccessView").then((mod) => ({ default: mod.AccessView })),
+)
+const DealsView = lazy(() =>
+  import("./DealsView").then((mod) => ({ default: mod.DealsView })),
+)
+const FinanceRemindersView = lazy(() =>
+  import("./FinanceRemindersView").then((mod) => ({ default: mod.FinanceRemindersView })),
+)
+const GlobalLedgerView = lazy(() =>
+  import("./GlobalLedgerView").then((mod) => ({ default: mod.GlobalLedgerView })),
+)
+const ManagementCockpitView = lazy(() =>
+  import("./ManagementCockpitView").then((mod) => ({ default: mod.ManagementCockpitView })),
+)
+const SettingsView = lazy(() =>
+  import("./SettingsView").then((mod) => ({ default: mod.SettingsView })),
+)
 
 const FOLIO_VIEW_CONFIG: Partial<Record<View, { catalogKey: FolioCatalogKey; presetFilter?: FolioEntityPresetFilter; title: string }>> = {
   folioGroups: { catalogKey: "groups", title: "往来集团" },
@@ -63,8 +83,9 @@ export function ViewContent({
   pageNotices?: ReactNode
 }) {
   const folioConfig = FOLIO_VIEW_CONFIG[view]
+  let content: ReactNode
   if (folioConfig) {
-    return (
+    content = (
       <>
         {pageNotices}
         <FolioCatalogWorkspace
@@ -91,11 +112,19 @@ export function ViewContent({
         />
       </>
     )
+  } else if (view === "business") {
+    content = <DealsView boot={boot} ledgerView={businessLedgerView} contractViewMode={contractViewMode} onLedgerViewChange={onBusinessLedgerViewChange} onContractViewModeChange={onContractViewModeChange} onNavigate={onNavigate} onNavigateToGlobalLedger={onNavigateToGlobalLedger} onBusinessMapDealSelectedChange={onBusinessMapDealSelectedChange} onOpenFolioContract={onOpenFolioContract} onOpen={onOpen} onReload={onReload} />
+  } else if (view === "globalLedger") {
+    content = <GlobalLedgerView boot={boot} tab={globalLedgerTab} contractViewMode={contractViewMode} onTabChange={onGlobalLedgerTabChange} onContractViewModeChange={onContractViewModeChange} onNavigate={onNavigate} onNavigateToBusinessDeal={onNavigateToBusinessDeal} onOpenFolioContract={onOpenFolioContract} onOpen={onOpen} onReload={onReload} actions={pageActions} notices={pageNotices} />
+  } else if (view === "analysis") {
+    content = <ManagementCockpitView boot={boot} onNavigateToBusinessDeal={onNavigateToBusinessDeal} onOpen={onOpen} />
+  } else if (view === "finance") {
+    content = <FinanceRemindersView boot={boot} onNavigateToBusinessDeal={onNavigateToBusinessDeal} onOpen={onOpen} onReload={onReload} />
+  } else if (view === "settings") {
+    content = <SettingsView boot={boot} onReload={onReload} onOpen={onOpen} />
+  } else {
+    content = <AccessView boot={boot} />
   }
-  if (view === "business") return <DealsView boot={boot} ledgerView={businessLedgerView} contractViewMode={contractViewMode} onLedgerViewChange={onBusinessLedgerViewChange} onContractViewModeChange={onContractViewModeChange} onNavigate={onNavigate} onNavigateToGlobalLedger={onNavigateToGlobalLedger} onBusinessMapDealSelectedChange={onBusinessMapDealSelectedChange} onOpenFolioContract={onOpenFolioContract} onOpen={onOpen} onReload={onReload} />
-  if (view === "globalLedger") return <GlobalLedgerView boot={boot} tab={globalLedgerTab} contractViewMode={contractViewMode} onTabChange={onGlobalLedgerTabChange} onContractViewModeChange={onContractViewModeChange} onNavigate={onNavigate} onNavigateToBusinessDeal={onNavigateToBusinessDeal} onOpenFolioContract={onOpenFolioContract} onOpen={onOpen} onReload={onReload} actions={pageActions} notices={pageNotices} />
-  if (view === "analysis") return <ManagementCockpitView boot={boot} onNavigateToBusinessDeal={onNavigateToBusinessDeal} onOpen={onOpen} />
-  if (view === "finance") return <FinanceRemindersView boot={boot} onNavigateToBusinessDeal={onNavigateToBusinessDeal} onOpen={onOpen} onReload={onReload} />
-  if (view === "settings") return <SettingsView boot={boot} onReload={onReload} onOpen={onOpen} />
-  return <AccessView boot={boot} />
+
+  return <Suspense fallback={<LoadingState variant="page" message="正在加载视图…" />}>{content}</Suspense>
 }

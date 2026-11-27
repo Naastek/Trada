@@ -1,7 +1,6 @@
 import { AccountThemeProvider } from '../../../integrations/themePreference'
 import { FeishuSettingsProvider, FeishuSettingsSidebarAction, FeishuSettingsMobileAction } from '../../../integrations/feishuIdentity'
-import { ContractEditorModal } from '../../../integrations/contractEntry'
-import { folioApi, FOLIO_SESSION_EXPIRED_EVENT } from '../../../integrations/folioCatalog'
+import { folioApi, FOLIO_SESSION_EXPIRED_EVENT } from '../../../integrations/folioCatalog/api'
 import { SidebarFolioGroup, SidebarNavGroup, SidebarUserMenu, SidebarUserMenuAction } from '@trada/ui/shell'
 import { ContentRefreshTransition } from '@trada/ui/motion'
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
@@ -20,19 +19,22 @@ import { ErrorState,FullscreenState,LoadingState,SuccessState } from "@trada/ui/
 import { Page, useConfirmDialog } from "@trada/ui/surfaces"
 import { DeletionNoticeCenter, type DeletionNoticeAdapter } from "@trada/ui/deletionNotices"
 import { BarChart3,BookUser,Building2,CalendarClock,FileText,FolderKanban,Gauge,LogOut,Package,RefreshCw,ScrollText,Settings,ShieldCheck,Users } from "lucide-react"
-import { useCallback,useEffect,useMemo,useRef,useState } from "react"
+import { lazy,Suspense,useCallback,useEffect,useMemo,useRef,useState } from "react"
 import { ApiError,folioNoticeRequest,RICHER_SESSION_EXPIRED_EVENT,richerApi,type Bootstrap,type TradeDeal } from "./api"
 import { DeleteResolutionProvider } from "./DeleteResolution"
 import type { DeleteReference } from "./deletionPlan"
 import { inputDraftApi,type InputDraft } from "./inputDraftApi"
-import { ContractDetails } from "./ContractDetails"
-import { InputDraftList } from "./InputDraftList"
 import { notify } from "./toast"
-import { ViewContent } from "./views/ViewContent"
 import { selectionFromInputDraft } from "./workflowDraftState"
-import { WorkflowModal } from "./workflows/WorkflowModal"
 import { type Selection } from "./workflowTypes"
 import { downloadDocument, errorMessage, FOLIO_CATALOG_VIEWS, readBusinessMapLocation, replaceBusinessMapLocation, type BusinessLedgerView, type BusinessMapTab, type ContractViewMode, type GlobalLedgerTab, type View } from "./workspaceModel";
+import { clearShellSessionSnapshot, readShellSessionSnapshot, writeShellSessionSnapshot } from "./shellSessionSnapshot";
+
+const ContractEditorModal = lazy(() => import('../../../integrations/contractEntry').then((m) => ({ default: m.ContractEditorModal })));
+const ContractDetails = lazy(() => import("./ContractDetails").then((m) => ({ default: m.ContractDetails })));
+const InputDraftList = lazy(() => import("./InputDraftList").then((m) => ({ default: m.InputDraftList })));
+const ViewContent = lazy(() => import("./views/ViewContent").then((m) => ({ default: m.ViewContent })));
+const WorkflowModal = lazy(() => import("./workflows/WorkflowModal").then((m) => ({ default: m.WorkflowModal })));
 
 type NavigationSubviews = {
   business: BusinessLedgerView;
@@ -198,6 +200,7 @@ function apiStatus(cause: unknown) {
 }
 
 export default function App() {
+  const [shellSnapshot] = useState(() => readShellSessionSnapshot());
   const [initialNavigation] = useState(readNavigationState);
   const { boot, setBoot, loading, failure, refresh } = useBootstrapRefresh();
   const [view, setView] = useState<View>(initialNavigation.requestedView ?? "analysis");
@@ -445,11 +448,24 @@ export default function App() {
     setView(fallbackView);
     replaceNavigationState(fallbackView, navigationSubviews);
   }, [boot, nav, navigationSubviews, view]);
+  useEffect(() => {
+    if (boot) {
+      writeShellSessionSnapshot({
+        authUserId: boot.actor.authUserId,
+        displayName: boot.actor.displayName,
+        isPlatformAdmin: boot.actor.isPlatformAdmin === true || boot.actor.role === "admin",
+      });
+    } else if (failure) {
+      const status = apiStatus(failure);
+      if (status === 401 || status === 403) clearShellSessionSnapshot();
+    }
+  }, [boot, failure]);
   const logout = async () => {
     setLogoutError("");
     setLoggingOut(true);
     try {
       await richerApi.logout();
+      clearShellSessionSnapshot();
       notifySessionRevoked();
       window.location.assign(`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.richer}`);
     } catch (cause) {
@@ -458,8 +474,42 @@ export default function App() {
       setLoggingOut(false);
     }
   };
-  if (loading)
+  if (loading && !shellSnapshot)
     return <FullscreenState loading><LoadingState message="正在加载 Richer…" /></FullscreenState>;
+  if (loading && shellSnapshot) {
+    const shellGroups = NAV_GROUPS.map((group) => {
+      const items = NAV.filter((item) => item.group === group && (!item.gated || shellSnapshot.isPlatformAdmin));
+      if (!items.length) return null;
+      if (group === "Folio") {
+        return <SidebarFolioGroup key={group} label={group}>{items.map(({ view: key, label, icon: Icon }) => <div aria-hidden="true" className={view === key ? "nav-item nav-item--active" : "nav-item"} key={key}><Icon aria-hidden="true" size={17} /><span>{label}</span></div>)}</SidebarFolioGroup>;
+      }
+      return <SidebarNavGroup key={group} label={group}>{items.map(({ view: key, label, icon: Icon }) => <div aria-hidden="true" className={view === key ? "nav-item nav-item--active" : "nav-item"} key={key}><Icon aria-hidden="true" size={17} /><span>{label}</span></div>)}</SidebarNavGroup>;
+    });
+    return (
+      <AccountThemeProvider toastEventName="richer:toast" authUserId={shellSnapshot.authUserId}>
+        <SummaryPreferencesProvider appId="richer" userId={isReadOnlyPreviewActive() ? null : shellSnapshot.authUserId}>
+          <FeishuSettingsProvider key={shellSnapshot.authUserId} disabled>
+            <AppShell
+              appSwitchOptions={RICHER_APP_SWITCH_OPTIONS}
+              brand={RICHER_BRAND}
+              collapsed={collapsed}
+              version={getAppReleaseVersion("richer")}
+              footer={
+                <SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={{ displayName: shellSnapshot.displayName, role: shellSnapshot.isPlatformAdmin ? "管理员" : "普通用户" }}>
+                  <SidebarUserMenuAction icon={<LogOut aria-hidden="true" size={16} />} disabled label="退出" onClick={() => undefined} />
+                </SidebarUserMenu>
+              }
+              mobile={{ productActions: <FeishuSettingsMobileAction />, subtitle: shellSnapshot.displayName, menuOpen: false, onToggleMenu: () => undefined, menu: null }}
+              nav={<nav aria-label="Richer 主导航" className="nav-list richer-nav">{shellGroups}</nav>}
+              onToggleCollapsed={() => setCollapsed((value) => !value)}
+            >
+              <LoadingState variant="page" message="正在加载 Richer…" />
+            </AppShell>
+          </FeishuSettingsProvider>
+        </SummaryPreferencesProvider>
+      </AccountThemeProvider>
+    );
+  }
   if (failure) {
     const status = apiStatus(failure);
     if (status === 401)
@@ -670,6 +720,7 @@ export default function App() {
       >
         {usesWorkspaceTabsPage ? viewContent : <Page title={title} action={pageActions}>{viewNotices}{viewContent}</Page>}
       </ContentRefreshTransition>
+      <Suspense fallback={null}>
       <InputDraftList open={draftsOpen} boot={boot} onClose={() => setDraftsOpen(false)} onResume={resumeDraft} onViewCompleted={(draft) => { void recoverCompletedDraft(draft); }} />
       {selection.kind === "contractDetails" && selection.contract ? <ContractDetails
         boot={boot} contract={boot.legalContracts.find(item => item.id === selection.contract?.id) ?? selection.contract} revisionId={selection.contractRevisionId} priceIntervalId={selection.contractPriceIntervalId}
@@ -714,6 +765,7 @@ export default function App() {
         onClose={() => setFolioContractRecordId(null)}
         onOpenDuplicateContract={(dup) => setFolioContractRecordId(dup.id)}
       />
+      </Suspense>
       {exitConfirmDialog}
     </AppShell></FeishuSettingsProvider>
     </DeleteResolutionProvider>

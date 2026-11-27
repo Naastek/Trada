@@ -5,7 +5,7 @@ import { useFeishuIntegrationEmbed } from '../../../integrations/feishuIdentity/
 import { AccountThemeProvider } from '../../../integrations/themePreference'
 import { FeishuSettingsProvider, FeishuSettingsSidebarAction, FeishuSettingsMobileAction } from '../../../integrations/feishuIdentity'
 import { SidebarNavGroup, SidebarUserMenu, SidebarUserMenuAction } from '@trada/ui/shell'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, Bell, CheckCircle2, Download, FileCheck2, FileJson, FileSearch, FileUp, FolderCheck, History, Inbox, LogOut, Plus, ScanText, Save, Settings2, TriangleAlert } from 'lucide-react'
 import { getAppReleaseVersion } from '@trada/shared/releaseVersions'
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
@@ -24,13 +24,16 @@ import { SummaryPreferencesProvider } from '@trada/ui/dynamicSummary'
 import { EmptyState, ErrorState, FullscreenState, LoadingState } from '@trada/ui/states'
 import { DataTableColumnGroup, type DataTableColumnSpec } from '@trada/ui/table'
 import { clearWorkbench, createFeishuApprovalRevision, deleteCategory, downloadCurrentRules, downloadRuleBackup, fetchAudit, fetchBatches, fetchPassAuthAccount, fetchRuleBackups, fetchState, importRules, isRuleWritePartialFailure, refreshPassAuthSession, revokePassAuthSession, saveCategory, SESSION_EXPIRED_EVENT, testRules, type AuditEntry, type FeishuApprovalRecord, type RuleBackupSummary, type RuleCategory, type RuleTestResponse, type StatePayload } from './api/client'
-import { AuditLog } from './components/AuditLog'
-import { PdfExportSettingsPage } from './components/PdfExportSettingsPage'
-import { RuleWorkspace, type RuleFocusRequest } from './components/RuleWorkspace'
-import { Workbench } from './components/Workbench'
-import { FeishuIntegrationPage } from './components/FeishuIntegrationPage'
-import { FeishuIdentityMappingsPage } from './components/FeishuIdentityMappingsPage'
-import { FeishuInboxPage } from './components/FeishuInboxPage'
+import type { RuleFocusRequest } from './components/RuleWorkspace'
+import { clearShellSessionSnapshot, readShellSessionSnapshot, writeShellSessionSnapshot } from './shellSessionSnapshot'
+
+const AuditLog = lazy(() => import('./components/AuditLog').then((mod) => ({ default: mod.AuditLog })))
+const PdfExportSettingsPage = lazy(() => import('./components/PdfExportSettingsPage').then((mod) => ({ default: mod.PdfExportSettingsPage })))
+const RuleWorkspace = lazy(() => import('./components/RuleWorkspace').then((mod) => ({ default: mod.RuleWorkspace })))
+const Workbench = lazy(() => import('./components/Workbench').then((mod) => ({ default: mod.Workbench })))
+const FeishuIntegrationPage = lazy(() => import('./components/FeishuIntegrationPage').then((mod) => ({ default: mod.FeishuIntegrationPage })))
+const FeishuIdentityMappingsPage = lazy(() => import('./components/FeishuIdentityMappingsPage').then((mod) => ({ default: mod.FeishuIdentityMappingsPage })))
+const FeishuInboxPage = lazy(() => import('./components/FeishuInboxPage').then((mod) => ({ default: mod.FeishuInboxPage })))
 
 type View = 'workbench' | 'feishu-inbox' | 'rules' | 'test' | 'audit' | 'pdf-export-settings' | 'feishu' | 'feishu-identities'
 type Editor = { category: RuleCategory | null; name: string; form: string; note: string }
@@ -70,11 +73,12 @@ function activeBatchStorageKey(authUserId: string) { return `${ACTIVE_BATCH_STOR
 function savedActiveBatchId(authUserId: string) { try { return window.localStorage.getItem(activeBatchStorageKey(authUserId)) } catch { return null } }
 
 export default function App() {
+  const [shellSnapshot] = useState(() => readShellSessionSnapshot())
   const integrationEmbed = new URLSearchParams(window.location.search).get('integrationEmbed') === '1'
   const [view, setView] = useState<View>(initialView)
   const [initialBatchId] = useState<string | null>(initialActiveBatchId)
   const [activeBatchId, setActiveBatchId] = useState<string | null>(initialBatchId)
-  const [authUserId, setAuthUserId] = useState<string | null>(null)
+  const [authUserId, setAuthUserId] = useState<string | null>(() => shellSnapshot?.authUserId ?? null)
   const [currentUserName, setCurrentUserName] = useState('')
   const [isPlatformAdmin, setIsPlatformAdmin] = useState(false)
   const [state, setState] = useState<StatePayload | null>(null)
@@ -129,14 +133,22 @@ export default function App() {
       setState(nextState)
       setNeedsLogin(false)
       setAuthUserId(session.account.id)
-      setCurrentUserName(session.account.displayName?.trim() || session.account.username?.trim() || '当前用户')
+      const resolvedDisplayName = session.account.displayName?.trim() || session.account.username?.trim() || '当前用户'
+      setCurrentUserName(resolvedDisplayName)
       setIsPlatformAdmin(session.account.isPlatformAdmin === true)
+      writeShellSessionSnapshot({
+        authUserId: session.account.id,
+        displayName: resolvedDisplayName,
+        isPlatformAdmin: session.account.isPlatformAdmin === true,
+      })
       setActiveBatchId(initialBatchId ?? savedActiveBatchId(session.account.id))
       try { window.localStorage.removeItem(ACTIVE_BATCH_STORAGE_KEY) } catch { /* Legacy shared batch selections are intentionally ignored. */ }
     } catch (cause) {
       const message = errorMessage(cause, 'Expenses 加载失败')
-      setNeedsLogin(message.includes('登录 PassAuth'))
-      setError(message.includes('登录 PassAuth') ? '' : message)
+      const loginRequired = message.includes('登录 PassAuth')
+      if (loginRequired) clearShellSessionSnapshot()
+      setNeedsLogin(loginRequired)
+      setError(loginRequired ? '' : message)
     } finally { setLoading(false) }
   }, [initialBatchId])
   const loadAudit = useCallback(async () => {
@@ -330,6 +342,7 @@ export default function App() {
     setLogoutError('')
     try {
       await revokePassAuthSession()
+      clearShellSessionSnapshot()
       notifySessionRevoked()
       window.location.assign(`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.expenses}`)
     } catch (cause) {
@@ -347,12 +360,37 @@ export default function App() {
 
   if (needsLogin && integrationEmbed) return <SessionExpiredDialog open loginHref={`${TRADA_LOGIN_PATH}?next=${encodeURIComponent(feishuIntegrationHref('expenses'))}`} />
   if (needsLogin) return <PassAuthRedirectScreen eyebrow={APP_BRAND.subtitle} module="expenses" />
-  if (loading) return <FullscreenState loading><LoadingState message="Expenses 正在加载" /></FullscreenState>
+  if (loading && !shellSnapshot) return <FullscreenState loading><LoadingState message="Expenses 正在加载" /></FullscreenState>
+  if (loading && shellSnapshot) {
+    const shellNav = NAV.filter((item) => !('adminOnly' in item) || !item.adminOnly || shellSnapshot.isPlatformAdmin)
+    return (
+      <AccountThemeProvider toastEventName="expenses:toast" authUserId={shellSnapshot.authUserId}>
+        <SummaryPreferencesProvider appId="expenses" userId={shellSnapshot.authUserId}>
+          <FeishuSettingsProvider key={shellSnapshot.authUserId} disabled>
+            <AppShell
+              collapsed={sidebarCollapsed}
+              onToggleCollapsed={() => setSidebarCollapsed((value) => !value)}
+              brand={APP_BRAND}
+              appSwitchOptions={APP_SWITCH_OPTIONS}
+              version={getAppReleaseVersion('expenses')}
+              nav={<nav aria-label="Expenses 主导航" className="nav-list">{NAV_GROUPS.map((group) => { const items = shellNav.filter((item) => item.group === group); return items.length ? <SidebarNavGroup key={group} label={group}>{items.map(({ view: target, label, icon: Icon }) => <div aria-hidden="true" className={view === target ? 'nav-item nav-item--active' : 'nav-item'} key={target}><Icon aria-hidden="true" size={16} /><span className="nav-item__label">{label}</span></div>)}</SidebarNavGroup> : null })}</nav>}
+              footer={<SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={{ displayName: shellSnapshot.displayName, role: shellSnapshot.isPlatformAdmin ? '管理员' : '普通用户' }}><SidebarUserMenuAction disabled icon={<LogOut size={15} />} label="退出到登录页" onClick={() => undefined} /></SidebarUserMenu>}
+              mobile={{ productActions: <FeishuSettingsMobileAction />, menuOpen: false, onToggleMenu: () => undefined, subtitle: viewTitle(view, shellSnapshot.isPlatformAdmin), menu: null }}
+            >
+              <LoadingState variant="page" message="Expenses 正在加载" />
+            </AppShell>
+          </FeishuSettingsProvider>
+        </SummaryPreferencesProvider>
+      </AccountThemeProvider>
+    )
+  }
   if (!state) return <FullscreenState><ErrorState message={error || 'Expenses 加载失败'} action={<Button onClick={() => void loadBootstrap()}>重试</Button>} /></FullscreenState>
   if ((view === 'feishu' || view === 'feishu-identities') && !integrationEmbed) return <FullscreenState loading><LoadingState message="正在打开飞书集成" /></FullscreenState>
   const integrationContent = view === 'feishu' || view === 'feishu-identities' ? (
       <main className="expenses-integration-embed"><Page title="费用报销飞书集成" action={view === 'feishu-identities' ? <Button icon={<ArrowLeft size={15} />} onClick={() => navigateTo('feishu')}>返回费用报销</Button> : undefined}>
-        {view === 'feishu' ? <FeishuIntegrationPage categories={categories.map((category) => category.name)} isPlatformAdmin={isPlatformAdmin} preferredConnectionId={preferredFeishuConnectionId} onConnectionChange={setPreferredFeishuConnectionId} onRegisterLeaveGuard={(guard) => { feishuLeaveGuardRef.current = guard }} onOpenIdentityMappings={(connectionId) => { setPreferredFeishuConnectionId(connectionId); navigateTo('feishu-identities') }} /> : isPlatformAdmin ? <FeishuIdentityMappingsPage preferredConnectionId={preferredFeishuConnectionId} onConnectionChange={setPreferredFeishuConnectionId} /> : <EmptyState message="仅管理员可以管理账号绑定。" />}
+        <Suspense fallback={<LoadingState variant="page" message="正在加载飞书集成…" />}>
+          {view === 'feishu' ? <FeishuIntegrationPage categories={categories.map((category) => category.name)} isPlatformAdmin={isPlatformAdmin} preferredConnectionId={preferredFeishuConnectionId} onConnectionChange={setPreferredFeishuConnectionId} onRegisterLeaveGuard={(guard) => { feishuLeaveGuardRef.current = guard }} onOpenIdentityMappings={(connectionId) => { setPreferredFeishuConnectionId(connectionId); navigateTo('feishu-identities') }} /> : isPlatformAdmin ? <FeishuIdentityMappingsPage preferredConnectionId={preferredFeishuConnectionId} onConnectionChange={setPreferredFeishuConnectionId} /> : <EmptyState message="仅管理员可以管理账号绑定。" />}
+        </Suspense>
       </Page>{confirmDialog}<SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${encodeURIComponent(feishuIntegrationHref('expenses'))}`} /></main>
   ) : null
   return <AccountThemeProvider toastEventName="expenses:toast" authUserId={authUserId}><SummaryPreferencesProvider appId="expenses" userId={authUserId}><FeishuSettingsProvider key={authUserId} disabled={sessionExpired}>{integrationContent ?? <AppShell
@@ -371,6 +409,7 @@ export default function App() {
     </>}
   >
     <ContentRefreshTransition preserveScroll={false} transitionKey={view}>
+    <Suspense fallback={<LoadingState variant="page" message="正在加载页面…" />}>
     {view === 'rules' && isPlatformAdmin ? <RuleWorkspace actions={<PageActions>{testFile ? <Button icon={<FileSearch size={15} />} onClick={() => navigateTo('test')}>返回规则测试</Button> : null}<Button icon={<FileJson size={15} />} onClick={() => afterRuleDraftDiscard(() => void openRuleTransfer())}>备份/导入</Button><Button icon={<Plus size={15} />} variant="primary" onClick={() => afterRuleDraftDiscard(() => openEditor())}>新建分类文件夹</Button></PageActions>} categories={categories} discardRequest={ruleDiscardRequest} focusRequest={ruleFocus} itemTypes={state.item_types} onDeleteCategory={(category) => void afterRuleDraftDiscard(() => void removeCategory(category))} onDirtyChange={updateRuleDraftDirty} onEditCategory={(category) => void afterRuleDraftDiscard(() => openEditor(category))} onRefresh={loadState} /> : <Page title={viewTitle(view, isPlatformAdmin)} >
       {error ? <ErrorState message={error} action={<Button onClick={() => setError('')}>关闭</Button>} /> : null}
       <div className={`expenses-view expenses-view--${view}`}>
@@ -381,6 +420,7 @@ export default function App() {
       {view === 'pdf-export-settings' && isPlatformAdmin ? <PdfExportSettingsPage onDirtyChange={updatePdfSettingsDraftDirty} /> : null}
       </div>
     </Page>}
+    </Suspense>
     </ContentRefreshTransition>
     <Modal className="rule-transfer-modal" mobilePresentation="sheet" open={ruleTransferOpen} title="规则备份与导入" onClose={() => { setRuleTransferOpen(false); setImportFile(null) }}>
       <div className="rule-transfer-sections">

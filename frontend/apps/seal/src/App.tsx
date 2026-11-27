@@ -21,13 +21,12 @@ import { PendingCountBadge } from '@trada/ui/pendingCount'
 import { useIdleSessionGuard } from '@trada/ui/sessionGuard'
 import { checkPassAuthSession } from '../../../integrations/passAuthSession'
 import { AppShell,MobileMenuLogoutAction,SidebarFolioGroup,SidebarUserMenu,SidebarUserMenuAction } from '@trada/ui/shell'
-import { FolioSigningAssetsWorkspace } from '../../../integrations/folioCatalog'
 import { ContentRefreshTransition } from '@trada/ui/motion'
 import { EmptyState,ErrorState,FullscreenState,LoadingState } from '@trada/ui/states'
 import { Modal,ModalActions,Page,useConfirmDialog } from '@trada/ui/surfaces'
 import { ToastMessage } from '@trada/ui/toast'
 import { Archive,CheckCircle2,FileSignature,Inbox,Link2,LogOut,Plus,Save,Stamp } from 'lucide-react'
-import { useCallback,useEffect,useMemo,useRef,useState,} from 'react'
+import { lazy,Suspense,useCallback,useEffect,useMemo,useRef,useState,} from 'react'
 import { FeishuSettingsMobileAction,FeishuSettingsProvider,FeishuSettingsSidebarAction,useFeishuSettings } from '../../../integrations/feishuIdentity'
 import { feishuIntegrationHref } from '../../../integrations/feishuIdentity/navigation'
 import { useFeishuIntegrationEmbed } from '../../../integrations/feishuIdentity/useFeishuIntegrationEmbed'
@@ -37,16 +36,31 @@ import { caseApprovalProofUrl,casePdfUrl,fetchBootstrap,refreshPassAuthSession,r
 import { approvedTaskStampAssets,hasSealPermission,latestAssetRecords,missingRequiredStampAssetIds,permissionSummary,requiresPassAuthLogin,taskStampRequirementsNeedReview,type LocalDraftFiles,type SealPermissionKey } from './appHelpers'
 import { caseAssetUsage,caseDisplayReason,caseDisplayTitle,selectPreferredAsset } from './appPresentation'
 import { statusLabel } from './casePresentation'
-import { ArchiveResultDialogs } from './components/ArchiveResultDialogs'
 import { TaskAttachmentNames } from './components/TaskAttachmentNames'
 import { dispatchToast } from './components/toastEvents'
 import { FeishuSettingsBridge } from './FeishuSettingsBridge'
 import { type PageSizeMillimeters,} from './layerGeometry'
-import { ArchiveView } from './views/ArchiveView'
-import { DraftsView } from './views/DraftsView'
-import { FeishuView } from './views/FeishuView'
-import { WorkbenchView } from './views/WorkbenchView'
+import { clearShellSessionSnapshot, readShellSessionSnapshot, writeShellSessionSnapshot } from './shellSessionSnapshot'
 import { type FeishuAdminWorkspaceHandle } from './workspaces/FeishuAdminWorkspace'
+
+const LazyFolioSigningAssetsWorkspace = lazy(() =>
+  import('../../../integrations/folioCatalog').then((module) => ({ default: module.FolioSigningAssetsWorkspace })),
+)
+const ArchiveResultDialogs = lazy(() =>
+  import('./components/ArchiveResultDialogs').then((module) => ({ default: module.ArchiveResultDialogs })),
+)
+const ArchiveView = lazy(() =>
+  import('./views/ArchiveView').then((module) => ({ default: module.ArchiveView })),
+)
+const DraftsView = lazy(() =>
+  import('./views/DraftsView').then((module) => ({ default: module.DraftsView })),
+)
+const FeishuView = lazy(() =>
+  import('./views/FeishuView').then((module) => ({ default: module.FeishuView })),
+)
+const WorkbenchView = lazy(() =>
+  import('./views/WorkbenchView').then((module) => ({ default: module.WorkbenchView })),
+)
 
 const WORKING_PAPER_VERSION = 'Trada Seal A4 working paper v1'
 const CLOSE_TASK_REASON_OPTIONS = [
@@ -107,6 +121,7 @@ function writeCaseIdToUrl(caseId: string) {
 }
 
 export default function App() {
+  const [shellSnapshot] = useState(() => readShellSessionSnapshot())
   const integrationEmbed = new URLSearchParams(window.location.search).get('integrationEmbed') === '1'
   const feishuSettingsRef = useRef<ReturnType<typeof useFeishuSettings>>(null)
   const bindingPromptedUserRef = useRef('')
@@ -394,11 +409,17 @@ export default function App() {
     setError('')
     try {
       const next = await fetchBootstrap(); setBootstrap(next)
+      writeShellSessionSnapshot({
+        authUserId: next.currentUser.authUserId,
+        displayName: next.currentUser.displayName || next.currentUser.username,
+        isPlatformAdmin: next.currentUser.isPlatformAdmin === true || next.currentUser.role === 'admin',
+      }, Boolean(next.restrictedContent))
       if (!next.feishuImportFailuresIncomplete) setNoticeRefreshError('')
       setNeedsLogin(false)
     } catch (loadError) {
       const message = requestErrorMessage(loadError, 'Seal 加载失败')
       const loginRequired = requiresPassAuthLogin(message)
+      if (loginRequired || requestErrorStatus(loadError) === 403) clearShellSessionSnapshot()
       if (!background || loginRequired || requestErrorStatus(loadError) === 403) setBootstrap(null)
       setNeedsLogin(loginRequired)
       setError(loginRequired ? '' : message)
@@ -489,8 +510,56 @@ export default function App() {
   }, [activeView, integrationEmbed])
   useFeishuIntegrationEmbed({ enabled: integrationEmbed, sessionExpired: sessionExpired || needsLogin, sessionExpiredEvent: SESSION_EXPIRED_EVENT, prepareLeave: () => feishuWorkspaceRef.current?.prepareLeave() ?? Promise.resolve(true) })
 
-  if (isLoading) {
+  if (isLoading && !shellSnapshot) {
     return <FullscreenState loading><LoadingState message="Seal 正在加载..." /></FullscreenState>
+  }
+
+  if (isLoading && shellSnapshot) {
+    return (
+      <AccountThemeProvider toastEventName="seal:toast" authUserId={shellSnapshot.authUserId}>
+        <FeishuSettingsProvider key={shellSnapshot.displayName} disabled>
+          <AppShell
+            collapsed={sidebarCollapsed}
+            onToggleCollapsed={() => setSidebarCollapsed((value) => !value)}
+            brand={APP_BRAND}
+            appSwitchOptions={APP_SWITCH_OPTIONS}
+            version={getAppReleaseVersion('seal')}
+            nav={
+              <nav className="nav-list sidebar-main-nav" aria-label="Seal 导航">
+                {SEAL_NAV_ITEMS.filter((item) => item.view !== 'assets' && item.view !== 'feishu').map(({ view, label, icon: Icon }) => (
+                  <div
+                    aria-hidden="true"
+                    className={activeView === view ? 'nav-item active' : 'nav-item'}
+                    key={view}
+                  >
+                    <Icon size={16} />
+                    <span className="nav-item__label">{label}</span>
+                  </div>
+                ))}
+              </nav>
+            }
+            footer={
+              <SidebarUserMenu
+                productActions={<FeishuSettingsSidebarAction />}
+                userIdentity={{ displayName: shellSnapshot.displayName, role: shellSnapshot.isPlatformAdmin ? '管理员' : '普通用户' }}
+              >
+                <SidebarUserMenuAction disabled label="退出到登录页" icon={<LogOut size={15} />} onClick={() => undefined} />
+              </SidebarUserMenu>
+            }
+            mobile={{
+              productActions: <FeishuSettingsMobileAction />,
+              menuOpen: false,
+              onToggleMenu: () => undefined,
+              subtitle: viewLabel(activeView),
+              navLabel: '手机导航',
+              menu: null,
+            }}
+          >
+            <LoadingState variant="page" message="Seal 正在加载..." />
+          </AppShell>
+        </FeishuSettingsProvider>
+      </AccountThemeProvider>
+    )
   }
 
   if (needsLogin) {
@@ -504,21 +573,23 @@ export default function App() {
 
   if (activeView === 'feishu' && !integrationEmbed) return <FullscreenState loading><LoadingState message="正在打开飞书集成" /></FullscreenState>
   const integrationContent = activeView === 'feishu' ? (
-    <FeishuView
-      canOpenFeishu={canOpenView('feishu')}
-      bootstrap={bootstrap}
-      isSaving={isSaving}
-      feishuWorkspaceRef={feishuWorkspaceRef}
-      assetFolders={assetFolders}
-      stampLibraryAssets={stampLibraryAssets}
-      setIsSaving={setIsSaving}
-      setError={setError}
-      loadBootstrap={loadBootstrap}
-      confirm={confirm}
-      error={error}
-      confirmDialog={confirmDialog}
-      sessionExpired={sessionExpired}
-    />
+    <Suspense fallback={<FullscreenState loading><LoadingState message="正在打开飞书集成" /></FullscreenState>}>
+      <FeishuView
+        canOpenFeishu={canOpenView('feishu')}
+        bootstrap={bootstrap}
+        isSaving={isSaving}
+        feishuWorkspaceRef={feishuWorkspaceRef}
+        assetFolders={assetFolders}
+        stampLibraryAssets={stampLibraryAssets}
+        setIsSaving={setIsSaving}
+        setError={setError}
+        loadBootstrap={loadBootstrap}
+        confirm={confirm}
+        error={error}
+        confirmDialog={confirmDialog}
+        sessionExpired={sessionExpired}
+      />
+    </Suspense>
   ) : null
 
   const feishuOnly = bootstrap.manualCaseCreationEnabled === false
@@ -610,7 +681,7 @@ export default function App() {
               const remark = displayRemark(user.roleLabel, [user.isPlatformAdmin ? 'admin' : user.role ?? '', label, `Seal ${label}`, ...(user.isPlatformAdmin ? ['平台管理员'] : [])])
               return { displayName: user.displayName || user.username, role: label, note: remark }
             })()}>
-<SidebarUserMenuAction disabled={loggingOut} label="退出到登录页" icon={<LogOut size={15} />} onClick={logoutToLogin} />
+<SidebarUserMenuAction disabled={loggingOut} label="退出到登录页" icon={<LogOut size={15} />} onClick={() => { clearShellSessionSnapshot(); logoutToLogin() }} />
 </SidebarUserMenu>
       }
       mobile={{ productActions: <FeishuSettingsMobileAction />,
@@ -640,7 +711,7 @@ export default function App() {
             })}
             <MobileMenuLogoutAction
               disabled={loggingOut}
-              onLogout={logoutToLogin}
+              onLogout={() => { clearShellSessionSnapshot(); logoutToLogin() }}
             />
           </>
         ),
@@ -665,12 +736,14 @@ export default function App() {
     >
       <ContentRefreshTransition preserveScroll={false} transitionKey={activeView}>
         {activeView === 'assets' && activeViewAccessible ? (
-          <FolioSigningAssetsWorkspace
-            title="印章与签名"
-            sourceApp="seal"
-            toastEventName="seal:toast"
-            onAssetMutated={() => void loadBootstrap(true)}
-          />
+          <Suspense fallback={<LoadingState variant="page" message="正在加载印章库…" />}>
+            <LazyFolioSigningAssetsWorkspace
+              title="印章与签名"
+              sourceApp="seal"
+              toastEventName="seal:toast"
+              onAssetMutated={() => void loadBootstrap(true)}
+            />
+          </Suspense>
         ) : (
         <Page
           title={activeViewTitle}
@@ -697,6 +770,7 @@ export default function App() {
             <EmptyState title="暂无可进入的页面" message="飞书集成和印章库仅 Seal 管理员可以进入。" />
           ) : null}
 
+          <Suspense fallback={<LoadingState variant="page" message="正在加载视图…" />}>
           {activeView === 'workbench' && activeViewAccessible ? <WorkbenchView
             activeCase={activeCase}
             activeFeishuBatch={activeFeishuBatch}
@@ -807,6 +881,7 @@ export default function App() {
             canDownloadArchivedPdfs={canDownloadArchivedPdfs}
             bootstrap={bootstrap}
           /> : null}
+          </Suspense>
         <Modal
           className="feishu-binding-modal"
           mobilePresentation="sheet"
@@ -869,14 +944,18 @@ export default function App() {
             </ModalActions>
           </> : null}
         </Modal>
-        <ArchiveResultDialogs
-          finalizedCase={finalizedCase}
-          finalizedBatchFiles={finalizedBatchFiles}
-          canDownloadArchivedPdfs={canDownloadArchivedPdfs}
-          canOpenArchive={canOpenView('archive')}
-          onCloseCase={() => setFinalizedCase(null)}
-          onCloseBatch={() => setFinalizedBatchFiles(null)}
-        />
+        {(finalizedCase || finalizedBatchFiles) ? (
+          <Suspense fallback={null}>
+            <ArchiveResultDialogs
+              finalizedCase={finalizedCase}
+              finalizedBatchFiles={finalizedBatchFiles}
+              canDownloadArchivedPdfs={canDownloadArchivedPdfs}
+              canOpenArchive={canOpenView('archive')}
+              onCloseCase={() => setFinalizedCase(null)}
+              onCloseBatch={() => setFinalizedBatchFiles(null)}
+            />
+          </Suspense>
+        ) : null}
         <Modal
           className="draft-leave-dialog"
           hideCloseButton

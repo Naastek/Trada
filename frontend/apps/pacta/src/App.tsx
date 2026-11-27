@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import {
   AlertTriangle,
   BookUser,
@@ -44,29 +44,26 @@ import {
   FeishuSettingsProvider,
   FeishuSettingsSidebarAction,
 } from '../../../integrations/feishuIdentity'
-import { ContractEntryPage } from '../../../integrations/contractEntry'
-import {
-  clearFolioCatalogWorkspaceCache,
-  clearFolioSigningAssetsCache,
-  FOLIO_SESSION_EXPIRED_EVENT,
-  FolioCatalogWorkspace,
-  FolioSigningAssetsWorkspace,
-  type FolioCatalogKey,
-  type FolioEntityPresetFilter,
-} from '../../../integrations/folioCatalog'
+import type { FolioCatalogKey, FolioEntityPresetFilter } from '../../../integrations/folioCatalog'
+import { FOLIO_SESSION_EXPIRED_EVENT } from '../../../integrations/folioCatalog/api'
 import { checkPassAuthSession } from '../../../integrations/passAuthSession'
 import { api, ApiError, SESSION_EXPIRED_EVENT, TOAST_EVENT, toast } from './api'
-import { ContractGroupsPage } from './components/ContractGroupsPage'
-import { ContractsOrdersPage } from './components/ContractsOrdersPage'
-import { CostsVariancesPage } from './components/CostsVariancesPage'
-import { DispatchTransportPage } from './components/DispatchTransportPage'
-import { OrdersPage } from './components/OrdersPage'
-import { PactaDraftWorkbenchPage } from './components/PactaDraftWorkbenchPage'
-import { PactaSettingsPage } from './components/PactaSettingsPage'
-import { PendingAttributionPage } from './components/PendingAttributionPage'
-import { PreferencesPage } from './components/PreferencesPage'
 import type { OrderEntryLaunch } from './draftLaunch'
+import { clearShellSessionSnapshot, readShellSessionSnapshot, writeShellSessionSnapshot } from './shellSessionSnapshot'
 import type { PactaBootstrapResponse } from './types'
+
+const ContractEntryPage = lazy(() => import('../../../integrations/contractEntry').then((m) => ({ default: m.ContractEntryPage })))
+const FolioCatalogWorkspace = lazy(() => import('../../../integrations/folioCatalog').then((m) => ({ default: m.FolioCatalogWorkspace })))
+const FolioSigningAssetsWorkspace = lazy(() => import('../../../integrations/folioCatalog').then((m) => ({ default: m.FolioSigningAssetsWorkspace })))
+const ContractGroupsPage = lazy(() => import('./components/ContractGroupsPage').then((m) => ({ default: m.ContractGroupsPage })))
+const ContractsOrdersPage = lazy(() => import('./components/ContractsOrdersPage').then((m) => ({ default: m.ContractsOrdersPage })))
+const CostsVariancesPage = lazy(() => import('./components/CostsVariancesPage').then((m) => ({ default: m.CostsVariancesPage })))
+const DispatchTransportPage = lazy(() => import('./components/DispatchTransportPage').then((m) => ({ default: m.DispatchTransportPage })))
+const OrdersPage = lazy(() => import('./components/OrdersPage').then((m) => ({ default: m.OrdersPage })))
+const PactaDraftWorkbenchPage = lazy(() => import('./components/PactaDraftWorkbenchPage').then((m) => ({ default: m.PactaDraftWorkbenchPage })))
+const PactaSettingsPage = lazy(() => import('./components/PactaSettingsPage').then((m) => ({ default: m.PactaSettingsPage })))
+const PendingAttributionPage = lazy(() => import('./components/PendingAttributionPage').then((m) => ({ default: m.PendingAttributionPage })))
+const PreferencesPage = lazy(() => import('./components/PreferencesPage').then((m) => ({ default: m.PreferencesPage })))
 
 type PactaView =
   | 'contract-entry'
@@ -135,6 +132,7 @@ function readKindFromLocation(): ContractKindFilter {
 }
 
 export default function App() {
+  const [shellSnapshot] = useState(() => readShellSessionSnapshot())
   const [bootstrap, setBootstrap] = useState<PactaBootstrapResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [authStatus, setAuthStatus] = useState(0)
@@ -179,10 +177,16 @@ export default function App() {
     try {
       const data = await api.bootstrap()
       setBootstrap(data)
+      writeShellSessionSnapshot({
+        authUserId: data.actor.authUserId,
+        displayName: data.actor.displayName,
+        isPlatformAdmin: Boolean(data.actor.isPlatformAdmin || data.actor.role === 'admin'),
+      })
       setAuthStatus(0)
       setError('')
     } catch (cause) {
       if (cause instanceof ApiError && (cause.status === 401 || cause.status === 403)) {
+        clearShellSessionSnapshot()
         setAuthStatus(cause.status)
       } else {
         setError(cause instanceof ApiError ? cause.message : '加载 Pacta 工作区失败')
@@ -233,6 +237,7 @@ export default function App() {
     setLoggingOut(true)
     try {
       await api.logout()
+      clearShellSessionSnapshot()
       notifySessionRevoked()
       window.location.assign(LOGIN_HREF)
     } catch {
@@ -256,11 +261,63 @@ export default function App() {
     launchOrderEntry({ mode: 'from_batch', batchId })
   }
 
-  if (loading) {
+  if (loading && !shellSnapshot) {
     return (
       <FullscreenState loading>
         <LoadingState message="正在加载 Pacta 合同履约工作区..." />
       </FullscreenState>
+    )
+  }
+
+  if (loading && shellSnapshot) {
+    const shellGroups = [
+      { label: '合同', items: [{ key: 'contract-entry', label: '合同录入', icon: FilePenLine }, { key: 'groups', label: '合同归组', icon: FolderKanban }, { key: 'contracts', label: '合同台账', icon: FileCheck2 }] },
+      { label: '履约', items: [{ key: 'draft', label: '制单台', icon: FileText }, { key: 'orders', label: '订单管理', icon: ClipboardList }, { key: 'dispatch', label: '提货与运输', icon: Truck }, { key: 'pending', label: '待归属单据', icon: Inbox }] },
+      { label: '费用', items: [{ key: 'freight', label: '整车运费', icon: Receipt }, { key: 'other-costs', label: '业务杂费', icon: Coins }, { key: 'variances', label: '货损与差额', icon: AlertTriangle }] },
+    ]
+    return (
+      <AccountThemeProvider toastEventName={TOAST_EVENT} authUserId={shellSnapshot.authUserId}>
+        <FeishuSettingsProvider key={shellSnapshot.authUserId ?? shellSnapshot.displayName} disabled>
+          <AppShell
+            brand={APP_BRAND}
+            collapsed={collapsed}
+            onToggleCollapsed={() => setCollapsed((v) => !v)}
+            appSwitchOptions={APP_SWITCH_OPTIONS}
+            version={getAppReleaseVersion('pacta')}
+            nav={
+              <nav className="nav-list" aria-label="Pacta 导航">
+                {shellGroups.map((group) => (
+                  <SidebarNavGroup key={group.label} label={group.label}>
+                    {group.items.map(({ key, label, icon: Icon }) => (
+                      <div aria-hidden="true" key={key} className={view === key ? 'nav-item nav-item--active' : 'nav-item'}>
+                        <Icon size={16} aria-hidden="true" />
+                        <span className="nav-item__label">{label}</span>
+                      </div>
+                    ))}
+                  </SidebarNavGroup>
+                ))}
+              </nav>
+            }
+            footer={
+              <SidebarUserMenu
+                productActions={<FeishuSettingsSidebarAction />}
+                userIdentity={{ displayName: shellSnapshot.displayName, role: shellSnapshot.isPlatformAdmin ? '管理员' : '履约制单员' }}
+              >
+                <SidebarUserMenuAction disabled icon={<LogOut size={15} />} label="退出到登录页" onClick={() => undefined} />
+              </SidebarUserMenu>
+            }
+            mobile={{
+              productActions: <FeishuSettingsMobileAction />,
+              menuOpen: false,
+              onToggleMenu: () => undefined,
+              subtitle: APP_BRAND.subtitle,
+              menu: null,
+            }}
+          >
+            <LoadingState variant="page" message="正在加载 Pacta 合同履约工作区..." />
+          </AppShell>
+        </FeishuSettingsProvider>
+      </AccountThemeProvider>
     )
   }
 
@@ -457,13 +514,14 @@ export default function App() {
           }
         >
           <ContentRefreshTransition transitionKey={view}>
+            <Suspense fallback={<LoadingState variant="page" message="正在加载页面…" />}>
             {view === 'contract-entry' ? (
               <ContractEntryPage
                 apiBasePath={TRADA_API_BASE_PATHS.pacta}
                 sessionExpiredEventName={SESSION_EXPIRED_EVENT}
                 onNotify={(message, tone) => toast(message, tone === 'error' ? 'error' : tone === 'info' ? 'info' : 'success')}
                 onContractSaved={() => {
-                  clearFolioCatalogWorkspaceCache()
+                  void import('../../../integrations/folioCatalog').then((m) => m.clearFolioCatalogWorkspaceCache())
                   void loadBootstrap()
                 }}
                 onOpenExistingContract={(contractId) => {
@@ -577,7 +635,6 @@ export default function App() {
                 sourceApp="pacta"
                 toastEventName={TOAST_EVENT}
                 onAssetMutated={() => {
-                  clearFolioSigningAssetsCache()
                   void loadBootstrap()
                 }}
               />
@@ -598,6 +655,7 @@ export default function App() {
                 onDataChanged={() => void loadBootstrap()}
               />
             ) : null}
+            </Suspense>
           </ContentRefreshTransition>
         </AppShell>
       </FeishuSettingsProvider>

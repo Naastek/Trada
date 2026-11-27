@@ -1,6 +1,5 @@
 import { FloatingToolbar } from '@trada/ui/floating'
 import { WorkspaceTabsPage } from '@trada/ui/workspaceTabs'
-import { CatalogEditorFields } from './EntityEditorFields'
 import { createEmbedCreateHandoff } from './embedCreateHandoff'
 import { receiveFormDeskEntityDraft } from './formDeskEntityDraft'
 import { PrimaryDeliveryStatus } from './PrimaryDeliveryStatus'
@@ -9,7 +8,7 @@ import { AccountThemeProvider } from '../../../integrations/themePreference'
 import { FeishuSettingsProvider, FeishuSettingsSidebarAction, FeishuSettingsMobileAction } from '../../../integrations/feishuIdentity'
 import { MobileConnectionStatus, SidebarUserMenu, SidebarUserMenuAction } from '@trada/ui/shell'
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Button as PopoverButton, Dialog, DialogTrigger, Popover, Tab, TabList, TabPanel, Tabs } from 'react-aria-components'
 import { Boxes, Building2, ExternalLink, FileCheck2, Files, History, ListTodo, LogOut, Package, Paperclip, Plus, RefreshCw, Save, Server, Stamp, UsersRound, Warehouse } from 'lucide-react'
 import { getAppReleaseVersion } from '@trada/shared/releaseVersions'
@@ -31,13 +30,8 @@ import { notifySessionRevoked, useIdleSessionGuard, useUnsavedChangesGuard } fro
 import { checkPassAuthSession } from '../../../integrations/passAuthSession'
 import { createToastDispatcher } from '@trada/ui/toast'
 import { ApiError, FOLIO_SESSION_EXPIRED_EVENT, folioApi, type Attachment, type Bootstrap, type Catalog, type CatalogField, type FolioRecord, type ProjectionStatus, type SyncConflict, type UncertainRecord } from './api'
-import { FolioCatalogTable, FolioLocationTable, FolioTruncatedText, type FolioCatalogTableProps } from './FolioCatalogTable'
+import { FolioTruncatedText, type FolioCatalogTableProps } from './FolioCatalogTable'
 import { FolioGroupComboBox } from './FolioGroupComboBox'
-import { FolioHistory } from './FolioHistory'
-import { FolioHistoryPage } from './FolioHistoryPage'
-import { FolioTasksPage } from './FolioTasksPage'
-import { ContractEditorModal } from '../../../integrations/contractEntry'
-import { ContractFulfillmentPanel, EntityStampsPanel, FolioSigningAssetsWorkspace, isOwnEntityRecord } from '../../../integrations/folioCatalog'
 import {
   applyEntityRoleLinkage,
   entityFieldDescription,
@@ -45,8 +39,24 @@ import {
   shouldClearEntityRoleError,
   validateEntityUsageAndRoles,
 } from '../../../integrations/folioCatalog/entityRoleRules'
-import { EntityContacts } from './EntityContacts'
 import { canonicalFolioStatus, catalogColumnField, folioRecordStatus, folioTableColumns, matchesSearchQuery, matchesStatusScope, nextFolioSort, sortFolioRows, sameFillValue, usesDerivedNetWeight, type FolioSort, type FolioStatusScope } from './folioTable'
+import { clearShellSessionSnapshot, readShellSessionSnapshot, writeShellSessionSnapshot } from './shellSessionSnapshot'
+
+const CatalogEditorFields = lazy(() => import('./EntityEditorFields').then((m) => ({ default: m.CatalogEditorFields })))
+const FolioCatalogTable = lazy(() => import('./FolioCatalogTable').then((m) => ({ default: m.FolioCatalogTable })))
+const FolioLocationTable = lazy(() => import('./FolioCatalogTable').then((m) => ({ default: m.FolioLocationTable })))
+const FolioHistory = lazy(() => import('./FolioHistory').then((m) => ({ default: m.FolioHistory })))
+const FolioHistoryPage = lazy(() => import('./FolioHistoryPage').then((m) => ({ default: m.FolioHistoryPage })))
+const FolioTasksPage = lazy(() => import('./FolioTasksPage').then((m) => ({ default: m.FolioTasksPage })))
+const ContractEditorModal = lazy(() => import('../../../integrations/contractEntry').then((m) => ({ default: m.ContractEditorModal })))
+const ContractFulfillmentPanel = lazy(() => import('../../../integrations/folioCatalog').then((m) => ({ default: m.ContractFulfillmentPanel })))
+const EntityStampsPanel = lazy(() => import('../../../integrations/folioCatalog').then((m) => ({ default: m.EntityStampsPanel })))
+const FolioSigningAssetsWorkspace = lazy(() => import('../../../integrations/folioCatalog').then((m) => ({ default: m.FolioSigningAssetsWorkspace })))
+const EntityContacts = lazy(() => import('./EntityContacts').then((m) => ({ default: m.EntityContacts })))
+
+function isOwnEntityRecord(record: FolioRecord | null | undefined): boolean {
+  return Boolean(record && record.kind === 'entities' && Array.isArray(record.fields['主体用途']) && record.fields['主体用途'].includes('我方主体'))
+}
 
 const DEFAULT_FROZEN_COLUMNS = ['code']
 
@@ -244,6 +254,7 @@ export default function App() {
   const focusInvalidOnSave = useRef(false)
   const editorFormId = useId()
   const readonlyPreview = isReadOnlyPreviewActive()
+  const [shellSnapshot] = useState(() => readShellSessionSnapshot())
   const [boot, setBoot] = useState<Bootstrap | null>(null); const [error, setError] = useState(''); const [authStatus, setAuthStatus] = useState<number | null>(null)
   const [conflictRecord, setConflictRecord] = useState<FolioRecord | null>(null)
   const primaryMode = boot?.masterDataMode === 'primary'
@@ -451,7 +462,7 @@ export default function App() {
     window.addEventListener('popstate', restore)
     return () => window.removeEventListener('popstate', restore)
   }, [boot, dirty, contactsDirty, contactBusy, saving, uploading, editingRow, selected?.id, view, query, statusScope, sort, activeWarehouseGroup, invalidateSourceLookup])
-  async function load() { invalidateSourceLookup(); setError(''); try { const data = await folioApi.bootstrap(); setPreviewTargetCanEdit(data.actor.canEdit); setBoot(readonlyPreview ? { ...data, actor: { ...data.actor, canEdit: false } } : data); setProjection(data.sync.projection ?? null); setView(urlView(data.catalogs)); setConflicts(data.sync.conflicts ?? []); if (!readonlyPreview && data.actor.isPlatformAdmin && data.sync.projection) void loadProjection() } catch (cause) { if (cause instanceof ApiError && (cause.status === 401 || cause.status === 403)) setAuthStatus(cause.status); else setError('资料加载失败，请重试。') } }
+  async function load() { invalidateSourceLookup(); setError(''); try { const data = await folioApi.bootstrap(); setPreviewTargetCanEdit(data.actor.canEdit); setBoot(readonlyPreview ? { ...data, actor: { ...data.actor, canEdit: false } } : data); writeShellSessionSnapshot({ authUserId: data.actor.authUserId, displayName: data.actor.displayName, isPlatformAdmin: data.actor.isPlatformAdmin === true }, readonlyPreview); setProjection(data.sync.projection ?? null); setView(urlView(data.catalogs)); setConflicts(data.sync.conflicts ?? []); if (!readonlyPreview && data.actor.isPlatformAdmin && data.sync.projection) void loadProjection() } catch (cause) { if (cause instanceof ApiError && (cause.status === 401 || cause.status === 403)) { clearShellSessionSnapshot(); setAuthStatus(cause.status) } else setError('资料加载失败，请重试。') } }
   // The bootstrap request is intentionally made once when this application mounts.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { void load() }, [])
@@ -868,8 +879,35 @@ export default function App() {
     })
     return fieldText(labels)
   }
-  async function logout() { setLoggingOut(true); setLogoutError(''); try { await folioApi.logout(); notifySessionRevoked(); window.location.assign(`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.folio}`) } catch { setLogoutError('退出失败，请重试。') } finally { setLoggingOut(false) } }
-  if (!boot && !error && !authStatus) return <FullscreenState loading><LoadingState message="资料中心正在加载" /></FullscreenState>
+  async function logout() { setLoggingOut(true); setLogoutError(''); try { await folioApi.logout(); clearShellSessionSnapshot(); notifySessionRevoked(); window.location.assign(`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.folio}`) } catch { setLogoutError('退出失败，请重试。') } finally { setLoggingOut(false) } }
+  if (!boot && !error && !authStatus && (!shellSnapshot || embedded || embedCreateMode)) return <FullscreenState loading><LoadingState message="资料中心正在加载" /></FullscreenState>
+  if (!boot && !error && !authStatus && shellSnapshot) {
+    return (
+      <AccountThemeProvider toastEventName="folio:toast" authUserId={shellSnapshot.authUserId}>
+        <FeishuSettingsProvider key={shellSnapshot.authUserId ?? shellSnapshot.displayName} disabled>
+          <AppShell
+            appSwitchOptions={APP_SWITCH_OPTIONS}
+            brand={appBrandFor('folio')}
+            collapsed={collapsed}
+            footer={
+              <SidebarUserMenu
+                productActions={<FeishuSettingsSidebarAction />}
+                userIdentity={{ displayName: shellSnapshot.displayName, role: shellSnapshot.isPlatformAdmin ? '管理员' : '普通用户' }}
+              >
+                <SidebarUserMenuAction disabled icon={<LogOut size={15} />} label="退出到登录页" onClick={() => undefined} />
+              </SidebarUserMenu>
+            }
+            mobile={{ productActions: <FeishuSettingsMobileAction />, menuOpen: false, onToggleMenu: () => undefined, menu: null }}
+            nav={<nav aria-label="资料类别" className="folio-nav" />}
+            onToggleCollapsed={() => setCollapsed((value) => !value)}
+            version={getAppReleaseVersion('folio')}
+          >
+            <LoadingState variant="page" message="资料中心正在加载" />
+          </AppShell>
+        </FeishuSettingsProvider>
+      </AccountThemeProvider>
+    )
+  }
   if (authStatus === 401) return <PassAuthRedirectScreen eyebrow={appBrandFor('folio').subtitle} module="folio" />
   if (authStatus === 403) return <AccessDeniedScreen eyebrow={appBrandFor('folio').subtitle} heading={`尚未开通${appBrandFor('folio').subtitle}`} message={`请联系平台管理员开通${appBrandFor('folio').subtitle}访问权限。`} />
   if (!boot) return <FullscreenState><ErrorState message={error} action={<Button onClick={() => void load()}>重试</Button>} /></FullscreenState>
@@ -1259,10 +1297,10 @@ export default function App() {
       }
     />
   ) : null
-  const animatedContent = <ContentRefreshTransition preserveScroll={false} transitionKey={`${view}:${view === 'locations' ? activeWarehouseGroup : ''}`}>{content}</ContentRefreshTransition>
-  return embedded ? <ScrollArea as="main" className="folio-embedded" viewportClassName="folio-embedded__viewport"><MobileConnectionStatus />{animatedContent}{editor}{contractModal}<SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.folio}`} />{uncertainModal}{confirmDialog}</ScrollArea> : <AccountThemeProvider toastEventName="folio:toast" authUserId={boot.actor.authUserId}><FeishuSettingsProvider key={boot.actor.authUserId} disabled={sessionExpired}><AppShell appSwitchOptions={APP_SWITCH_OPTIONS} brand={appBrandFor('folio')} collapsed={collapsed} footer={<SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={{ displayName: boot.actor.displayName, role: boot.actor.isPlatformAdmin ? '管理员' : '普通用户' }}>
+  const animatedContent = <ContentRefreshTransition preserveScroll={false} transitionKey={`${view}:${view === 'locations' ? activeWarehouseGroup : ''}`}><Suspense fallback={<LoadingState variant="page" message="正在加载视图…" />}>{content}</Suspense></ContentRefreshTransition>
+  return embedded ? <ScrollArea as="main" className="folio-embedded" viewportClassName="folio-embedded__viewport"><MobileConnectionStatus />{animatedContent}<Suspense fallback={null}>{editor}{contractModal}</Suspense><SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.folio}`} />{uncertainModal}{confirmDialog}</ScrollArea> : <AccountThemeProvider toastEventName="folio:toast" authUserId={boot.actor.authUserId}><FeishuSettingsProvider key={boot.actor.authUserId} disabled={sessionExpired}><AppShell appSwitchOptions={APP_SWITCH_OPTIONS} brand={appBrandFor('folio')} collapsed={collapsed} footer={<SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={{ displayName: boot.actor.displayName, role: boot.actor.isPlatformAdmin ? '管理员' : '普通用户' }}>
 <SidebarUserMenuAction disabled={loggingOut} icon={<LogOut size={15} />} label="退出到登录页" onClick={() => void logout()} />
-</SidebarUserMenu>} mobile={{ productActions: <FeishuSettingsMobileAction />, menuOpen, onToggleMenu: () => setMenuOpen((value) => !value), menu: <>{navigation(true)}<MobileMenuLogoutAction disabled={loggingOut} onLogout={() => void logout()} /></> }} nav={navigation(false)} onToggleCollapsed={() => setCollapsed((value) => !value)} version={getAppReleaseVersion('folio')} overlay={<><SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.folio}`} />{uncertainModal}{confirmDialog}</>}>{animatedContent}{editor}{contractModal}</AppShell></FeishuSettingsProvider></AccountThemeProvider>
+</SidebarUserMenu>} mobile={{ productActions: <FeishuSettingsMobileAction />, menuOpen, onToggleMenu: () => setMenuOpen((value) => !value), menu: <>{navigation(true)}<MobileMenuLogoutAction disabled={loggingOut} onLogout={() => void logout()} /></> }} nav={navigation(false)} onToggleCollapsed={() => setCollapsed((value) => !value)} version={getAppReleaseVersion('folio')} overlay={<><SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.folio}`} />{uncertainModal}{confirmDialog}</>}>{animatedContent}<Suspense fallback={null}>{editor}{contractModal}</Suspense></AppShell></FeishuSettingsProvider></AccountThemeProvider>
 }
 
 async function downloadAttachment(attachment: Attachment) {

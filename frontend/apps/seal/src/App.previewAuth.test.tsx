@@ -104,7 +104,7 @@ describe('Seal workspace', () => {
     expect(screen.queryByRole('button', { name: '保存图层' })).not.toBeInTheDocument()
     expect(screen.queryByText('所有印章、签名、日期和骑缝章都在预览页内操作。')).not.toBeInTheDocument()
 
-    const workbench = screen.getByRole('region', { name: 'Seal 工作台' })
+    const workbench = await screen.findByRole('region', { name: 'Seal 工作台' })
     const preview = within(workbench).getByRole('region', { name: 'PDF 预览用印' })
     const sidePanel = within(workbench).getByRole('complementary', { name: '操作细节' })
     expect(preview.compareDocumentPosition(sidePanel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
