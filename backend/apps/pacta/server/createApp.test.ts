@@ -1061,4 +1061,53 @@ describe('Pacta API end-to-end contract fulfillment lifecycle', () => {
     expect((await getContractFulfillmentProgress(pool, saleA.id))!.productProgress[0]!.remainingAvailableQty).toBe(500)
     expect((await getContractFulfillmentProgress(pool, saleB.id))!.productProgress[0]!.remainingAvailableQty).toBe(850)
   })
+
+  it('computes customer-group-scoped pendingAttributionCount in /api/bootstrap via lightweight count query', async () => {
+    const { pool, store, adminApp } = await createTestFixture()
+
+    await syncFormDeskExportToPacta(pool, {
+      sessionId: 'fd-pending-zx',
+      side: 'delivery',
+      fileName: 'zx-delivery.pdf',
+      customerGroupId: 'grp-zx',
+      customerEntityId: 'cust-1',
+      orderDate: '2026-06-20',
+      lines: [{ productId: 'prod-16', orderedBoxQty: 50 }],
+    })
+    await syncFormDeskExportToPacta(pool, {
+      sessionId: 'fd-pending-other',
+      side: 'delivery',
+      fileName: 'other-delivery.pdf',
+      customerGroupId: 'grp-other',
+      customerEntityId: 'cust-2',
+      orderDate: '2026-06-21',
+      lines: [{ productId: 'prod-20', orderedBoxQty: 30 }],
+    })
+
+    const adminBoot = await request(adminApp).get('/api/bootstrap').expect(200)
+    expect(adminBoot.body.pendingAttributionCount).toBe(2)
+    expect(adminBoot.body.catalog.groups.length).toBeGreaterThanOrEqual(2)
+
+    await request(adminApp)
+      .put('/api/admin/users/disp-scope')
+      .send({
+        username: 'scoped',
+        displayName: '正新调度',
+        role: 'dispatcher',
+        customerGroupIds: ['grp-zx'],
+      })
+      .expect(200)
+
+    const dispatcherApp = createPactaApp(store, {
+      authOverride: {
+        authUserId: 'disp-scope',
+        username: 'scoped',
+        displayName: '正新调度',
+        isPlatformAdmin: false,
+      },
+    })
+
+    const dispBoot = await request(dispatcherApp).get('/api/bootstrap').expect(200)
+    expect(dispBoot.body.pendingAttributionCount).toBe(1)
+  })
 })

@@ -168,8 +168,14 @@ export function createCoreFolioApp(repository: PostgresFolioRepository, options:
   app.use('/api', async (request, _response, next) => {
     try {
       const actor = requireActor(request as AuthenticatedRequest)
-      for (const key of requiredCapabilities(request)) {
-        await repository.assertCapability(actor, key)
+      const required = requiredCapabilities(request)
+      if (required.length > 0) {
+        const state = await repository.getCapabilityState(actor.authUserId, actor.isPlatformAdmin)
+        for (const key of required) {
+          if (!state.effectivePermissionKeys.includes(key)) {
+            throw new HttpError(403, '当前账号没有此操作权限')
+          }
+        }
       }
       next()
     } catch (error) {
@@ -179,10 +185,87 @@ export function createCoreFolioApp(repository: PostgresFolioRepository, options:
 
   app.get('/api/bootstrap', async (request, response, next) => {
     try {
-      const actor = requireActor(request as AuthenticatedRequest)
-      const capState = await repository.getCapabilityState(actor.authUserId, actor.isPlatformAdmin)
+      const authRequest = request as AuthenticatedRequest
+      const actor = requireActor(authRequest)
+      const isPreview = Boolean(authRequest.readonlyPreview)
+      const ifNoneMatch = !isPreview && typeof request.headers['if-none-match'] === 'string'
+        ? request.headers['if-none-match']
+        : undefined
+      const buildBootstrapEtag = (permissionKeys: string[], watermark: string) =>
+        `"${createHash('sha256')
+          .update(JSON.stringify([
+            actor.authUserId,
+            actor.displayName,
+            actor.isPlatformAdmin,
+            actor.canEdit,
+            permissionKeys,
+            watermark,
+          ]))
+          .digest('base64url')}"`
+
+      if (ifNoneMatch) {
+        const [capState, watermark] = await Promise.all([
+          repository.getCapabilityState(actor.authUserId, actor.isPlatformAdmin),
+          repository.getBootstrapWatermark(),
+        ])
+        const canView = capState.effectivePermissionKeys.includes('records.view')
+        const etag = buildBootstrapEtag(capState.effectivePermissionKeys, canView ? watermark : 'no-records')
+        response.setHeader('ETag', etag)
+        response.setHeader('Cache-Control', 'private, no-cache')
+        if (ifNoneMatch === etag) {
+          response.status(304).end()
+          return
+        }
+        const records = canView ? await repository.listRecords() : []
+        response.json({
+          masterDataMode: 'core-pg',
+          autoNumberKinds: [...AUTO_NUMBER_KINDS],
+          actor: {
+            authUserId: actor.authUserId,
+            displayName: actor.displayName,
+            isPlatformAdmin: actor.isPlatformAdmin,
+            canEdit: actor.canEdit,
+            permissionKeys: capState.effectivePermissionKeys,
+          },
+          catalogs: unifiedCatalogs,
+          records,
+          sync: { configured: false, running: false, conflicts: [], counts: {} },
+        })
+        return
+      }
+
+      const [capState, watermark, preloadedRecords] = actor.isPlatformAdmin
+        ? await Promise.all([
+            repository.getCapabilityState(actor.authUserId, actor.isPlatformAdmin),
+            isPreview ? Promise.resolve('') : repository.getBootstrapWatermark(),
+            repository.listRecords(),
+          ])
+        : [
+            await repository.getCapabilityState(actor.authUserId, actor.isPlatformAdmin),
+            '',
+            null,
+          ]
+
       const canView = capState.effectivePermissionKeys.includes('records.view')
-      const records = canView ? await repository.listRecords() : []
+      let resolvedWatermark = watermark
+      let records = preloadedRecords
+      if (records === null) {
+        if (canView) {
+          ;[records, resolvedWatermark] = await Promise.all([
+            repository.listRecords(),
+            isPreview ? Promise.resolve('') : repository.getBootstrapWatermark(),
+          ])
+        } else {
+          records = []
+          resolvedWatermark = 'no-records'
+        }
+      }
+
+      if (!isPreview) {
+        response.setHeader('ETag', buildBootstrapEtag(capState.effectivePermissionKeys, canView ? resolvedWatermark : 'no-records'))
+        response.setHeader('Cache-Control', 'private, no-cache')
+      }
+
       response.json({
         masterDataMode: 'core-pg',
         autoNumberKinds: [...AUTO_NUMBER_KINDS],

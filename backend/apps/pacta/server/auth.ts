@@ -38,6 +38,45 @@ export interface PactaAuthOptions {
   verifySessionIdentity?: VerifyPlatformSessionIdentity
 }
 
+const MAX_CACHED_VERIFIERS = 32
+const cachedModuleAccessVerifiers = new Map<string, VerifyPlatformModuleAccess>()
+const cachedSessionVerifiers = new Map<string, VerifyPlatformSessionIdentity>()
+
+function getCachedPactaModuleAccessVerifier(endpointBaseUrl: string, sessionCookieName: string): VerifyPlatformModuleAccess {
+  const key = JSON.stringify([endpointBaseUrl.trim(), sessionCookieName])
+  const existing = cachedModuleAccessVerifiers.get(key)
+  if (existing) return existing
+  if (cachedModuleAccessVerifiers.size >= MAX_CACHED_VERIFIERS) {
+    const oldest = cachedModuleAccessVerifiers.keys().next().value
+    if (oldest !== undefined) cachedModuleAccessVerifiers.delete(oldest)
+  }
+  const verifier = createPlatformModuleAccessVerifier({ endpointBaseUrl, sessionCookieName })
+  cachedModuleAccessVerifiers.set(key, verifier)
+  return verifier
+}
+
+function getCachedPactaSessionVerifier(
+  endpointBaseUrl: string,
+  internalToken: string,
+  sessionCookieName: string,
+): VerifyPlatformSessionIdentity {
+  const key = JSON.stringify([endpointBaseUrl.trim(), internalToken.trim(), sessionCookieName])
+  const existing = cachedSessionVerifiers.get(key)
+  if (existing) return existing
+  if (cachedSessionVerifiers.size >= MAX_CACHED_VERIFIERS) {
+    const oldest = cachedSessionVerifiers.keys().next().value
+    if (oldest !== undefined) cachedSessionVerifiers.delete(oldest)
+  }
+  const verifier = createPlatformSessionVerifier({ endpointBaseUrl, internalToken, sessionCookieName })
+  cachedSessionVerifiers.set(key, verifier)
+  return verifier
+}
+
+export function clearPactaPassAuthVerifierCache(): void {
+  cachedModuleAccessVerifiers.clear()
+  cachedSessionVerifiers.clear()
+}
+
 function parseCookies(header: string | undefined): Record<string, string> {
   if (!header) return {}
   return Object.fromEntries(
@@ -100,10 +139,7 @@ export async function resolvePassAuthIdentity(
     const verify =
       options.verifyPlatformAccess ??
       (options.platformAuthVerifyUrl
-        ? createPlatformModuleAccessVerifier({
-            endpointBaseUrl: options.platformAuthVerifyUrl,
-            sessionCookieName: cookieName,
-          })
+        ? getCachedPactaModuleAccessVerifier(options.platformAuthVerifyUrl, cookieName)
         : null)
     if (!verify) {
       throw new HttpError(503, 'PassAuth 模块访问校验未配置')
@@ -128,11 +164,7 @@ export async function resolvePassAuthIdentity(
   const verifySession =
     options.verifySessionIdentity ??
     (options.platformAuthVerifyUrl && options.internalToken
-      ? createPlatformSessionVerifier({
-          endpointBaseUrl: options.platformAuthVerifyUrl,
-          internalToken: options.internalToken,
-          sessionCookieName: cookieName,
-        })
+      ? getCachedPactaSessionVerifier(options.platformAuthVerifyUrl, options.internalToken, cookieName)
       : null)
 
   if (!verifySession) {

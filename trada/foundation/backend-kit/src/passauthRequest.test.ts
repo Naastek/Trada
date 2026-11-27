@@ -1,6 +1,6 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { authenticatePassAuthModuleRequest } from './passauthRequest'
+import { authenticatePassAuthModuleRequest, clearPassAuthModuleVerifierCache } from './passauthRequest'
 
 class HttpError extends Error {
   constructor(readonly status: number, message: string) {
@@ -126,5 +126,97 @@ describe('PassAuth module-access request seam', () => {
     })
     expect(access).toMatchObject({ accountId: 'auth-user-5', moduleKey: 'folio' })
     expect(verifyPlatformAccess).toHaveBeenCalledWith({ moduleKey: 'folio', sessionToken: 'session-folio', debugToken: undefined })
+  })
+})
+
+describe('PassAuth cached HTTP verifier reuse', () => {
+  afterEach(() => {
+    clearPassAuthModuleVerifierCache()
+    vi.unstubAllGlobals()
+  })
+
+  it('reuses a single upstream verification for concurrent startup requests while enforcing per-request preview checks', async () => {
+    const readonlyPreview = {
+      id: 'preview-1',
+      readOnly: true as const,
+      expiresAt: '2099-01-01T00:00:00Z',
+      actor: { accountId: 'admin', username: 'admin', displayName: '管理员', isPlatformAdmin: true as const },
+      target: { accountId: 'target', username: 'target', displayName: '目标用户' },
+    }
+    const fetchMock = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+      const cookie = (init?.headers as Record<string, string>)?.Cookie ?? ''
+      const hasPreview = cookie.includes('passauth_readonly_preview=preview-token')
+      return new Response(JSON.stringify({
+        access: {
+          accountId: hasPreview ? 'target' : 'auth-user-1',
+          username: hasPreview ? 'target' : 'operator',
+          displayName: hasPreview ? '目标用户' : 'Operator',
+          moduleKey: 'folio',
+          ...(hasPreview ? { readonlyPreview } : {}),
+        },
+      }), { status: 200 })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const createHttpError = (status: number, message: string) => new HttpError(status, message)
+
+    // 4 concurrent normal startup requests -> 1 upstream fetch
+    const results = await Promise.all(
+      Array.from({ length: 4 }, () =>
+        authenticatePassAuthModuleRequest({
+          cookieHeader: 'passauth_session=burst-session',
+          moduleKey: 'folio',
+          appLabel: 'Folio',
+          platformAuthMode: 'required',
+          platformAuthVerifyUrl: 'http://passauth.test',
+          createHttpError,
+        }),
+      ),
+    )
+    expect(results).toHaveLength(4)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+
+    // Preview cookie uses an isolated cache key (2nd fetch) and still enforces GET-only + matching x-trada-preview-id
+    const allowedRead = { sideEffectFree: true, actorCanRead: true, targetCanRead: true, containsCredentials: false }
+    await authenticatePassAuthModuleRequest({
+      cookieHeader: 'passauth_session=burst-session; passauth_readonly_preview=preview-token',
+      moduleKey: 'folio',
+      appLabel: 'Folio',
+      platformAuthMode: 'required',
+      platformAuthVerifyUrl: 'http://passauth.test',
+      requestMethod: 'GET',
+      requestPreviewId: 'preview-1',
+      authorizePreviewRead: () => allowedRead,
+      createHttpError,
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+
+    // Cached preview access MUST still reject mutating POST and mismatched x-trada-preview-id
+    await expect(authenticatePassAuthModuleRequest({
+      cookieHeader: 'passauth_session=burst-session; passauth_readonly_preview=preview-token',
+      moduleKey: 'folio',
+      appLabel: 'Folio',
+      platformAuthMode: 'required',
+      platformAuthVerifyUrl: 'http://passauth.test',
+      requestMethod: 'POST',
+      requestPreviewId: 'preview-1',
+      authorizePreviewRead: () => allowedRead,
+      createHttpError,
+    })).rejects.toMatchObject({ status: 403 })
+
+    await expect(authenticatePassAuthModuleRequest({
+      cookieHeader: 'passauth_session=burst-session; passauth_readonly_preview=preview-token',
+      moduleKey: 'folio',
+      appLabel: 'Folio',
+      platformAuthMode: 'required',
+      platformAuthVerifyUrl: 'http://passauth.test',
+      requestMethod: 'GET',
+      requestPreviewId: 'stale-preview',
+      authorizePreviewRead: () => allowedRead,
+      createHttpError,
+    })).rejects.toMatchObject({ status: 403 })
+
+    // Still only 2 upstream fetches (reused cached preview DTO, enforced checks per request)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 })

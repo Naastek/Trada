@@ -248,6 +248,45 @@ export class PostgresFolioRepository {
     )
   }
 
+  async getBootstrapWatermark(): Promise<string> {
+    const [recordsRes, contractsRes, filesRes] = await Promise.all([
+      this.pool.query<QueryResultRow & {
+        cnt: number | string
+        version_sum: number | string
+        max_updated: Date | string | null
+      }>(
+        `SELECT COUNT(*)::int AS cnt, COALESCE(SUM(version), 0) AS version_sum, MAX(updated_at) AS max_updated
+         FROM folio.records
+         WHERE kind <> 'contracts'`,
+      ),
+      this.pool.query<QueryResultRow & {
+        cnt: number | string
+        version_sum: number | string
+        max_updated: Date | string | null
+      }>(
+        `SELECT COUNT(*)::int AS cnt, COALESCE(SUM(version), 0) AS version_sum, MAX(updated_at) AS max_updated
+         FROM folio.contracts`,
+      ),
+      this.pool.query<QueryResultRow & { cnt: number | string }>(
+        `SELECT COUNT(*)::int AS cnt FROM folio.contract_files`,
+      ),
+    ])
+
+    const rec = recordsRes.rows[0]
+    const con = contractsRes.rows[0]
+    const fil = filesRes.rows[0]
+
+    return JSON.stringify([
+      Number(rec?.cnt ?? 0),
+      String(rec?.version_sum ?? '0'),
+      rec?.max_updated ? toIso(rec.max_updated) : '',
+      Number(con?.cnt ?? 0),
+      String(con?.version_sum ?? '0'),
+      con?.max_updated ? toIso(con.max_updated) : '',
+      Number(fil?.cnt ?? 0),
+    ])
+  }
+
   async listRecords(): Promise<FolioRecord[]> {
     const [recordRows, contracts] = await Promise.all([
       this.pool.query<QueryResultRow & {
@@ -259,7 +298,12 @@ export class PostgresFolioRepository {
         availability: 'available' | 'archived'
         created_at: Date | string
         updated_at: Date | string
-      }>(`SELECT * FROM folio.records WHERE kind <> 'contracts' ORDER BY updated_at DESC, id ASC`),
+      }>(
+        `SELECT id, kind, code, fields, version, availability, created_at, updated_at
+         FROM folio.records
+         WHERE kind <> 'contracts'
+         ORDER BY updated_at DESC, id ASC`,
+      ),
       listFolioContracts(this.pool),
     ])
 

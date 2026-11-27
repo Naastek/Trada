@@ -136,19 +136,10 @@ export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions
   app.get('/api/bootstrap', async (request, response, next) => {
     try {
       const actor = requireActor(request as AuthenticatedRequest)
-      const [catalog, preferences, pending, signingPresets] = await Promise.all([
-        store.loadCatalog(actor),
-        store.getPreferences(actor),
-        store.listPendingAttributions(actor),
-        store.listSigningPresetsForActor(actor, { includeImageData: false }),
-      ])
+      const bootstrap = await store.loadBootstrapData(actor)
       response.json({
         actor,
-        catalog,
-        preferences: preferences.profile,
-        personalSignatures: preferences.signatures,
-        signingPresets,
-        pendingAttributionCount: pending.length,
+        ...bootstrap,
       })
     } catch (error) {
       next(error)

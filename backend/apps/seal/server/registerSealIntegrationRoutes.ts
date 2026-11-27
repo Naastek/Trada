@@ -23,15 +23,22 @@ export function registerSealIntegrationRoutes(app: express.Express, ctx: {
   const { repository, options, isSealAdmin, eligibleTransferUsers, coreSigningAssets } = ctx
   app.get('/api/bootstrap', async (request, response) => {
     const actor = actorWithAnyPermission(request, repository, ['page.workbench', 'page.drafts', 'page.archive', 'page.assets', 'page.feishu.manage']), canTransferCases = repository.hasPermission(actor, 'page.drafts') && repository.hasPermission(actor, 'case.update')
-    let feishuImportFailuresIncomplete=false; const feishuImportFailures=options.feishuImporter ? await options.feishuImporter.listTerminalImportFailures(actor,{allowPartial:true,onPartial:()=>{feishuImportFailuresIncomplete=true}}) : []
+    let feishuImportFailuresIncomplete = false
     const canReadAssets = repository.hasPermission(actor, 'asset.read')
     const sharedOnly = Boolean((request as AuthenticatedRequest).readonlyPreview)
-    const assetFolders = canReadAssets
-      ? (coreSigningAssets ? await coreSigningAssets.listFolders() : repository.listAssetFolders(actor))
-      : []
-    const assets = canReadAssets
-      ? (coreSigningAssets ? await coreSigningAssets.listAssets(actor, { sharedOnly }) : repository.listAssets(actor, { sharedOnly })).map(publicAsset)
-      : []
+    const [feishuImportFailures, assetFolders, rawAssets, transferUsers] = await Promise.all([
+      options.feishuImporter
+        ? options.feishuImporter.listTerminalImportFailures(actor, { allowPartial: true, onPartial: () => { feishuImportFailuresIncomplete = true } })
+        : Promise.resolve([]),
+      canReadAssets
+        ? (coreSigningAssets ? coreSigningAssets.listFolders() : Promise.resolve(repository.listAssetFolders(actor)))
+        : Promise.resolve([]),
+      canReadAssets
+        ? (coreSigningAssets ? coreSigningAssets.listAssets(actor, { sharedOnly }) : Promise.resolve(repository.listAssets(actor, { sharedOnly })))
+        : Promise.resolve([]),
+      canTransferCases ? eligibleTransferUsers() : Promise.resolve([]),
+    ])
+    const assets = rawAssets.map(publicAsset)
     response.json({
       currentUser: actor,
       assetFolders,
@@ -40,7 +47,7 @@ export function registerSealIntegrationRoutes(app: express.Express, ctx: {
         ? repository.listCases({}, actor)
         : [],
       sealUsers: canTransferCases
-        ? (await eligibleTransferUsers())
+        ? transferUsers
             .filter((user) => isSealAdmin(actor) || !user.isAdmin)
             .map((user) => ({ authUserId: user.authUserId, displayName: user.displayName }))
         : [],

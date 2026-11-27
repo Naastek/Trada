@@ -43,6 +43,9 @@ export interface PlatformModuleAccessVerifierOptions {
     endpointBaseUrl: string;
     requestTimeoutMs?: number;
     sessionCookieName?: string;
+    cacheTtlMs?: number;
+    cacheMaxEntries?: number;
+    now?: () => number;
 }
 export interface PlatformSessionIdentity {
     authUserId: string;
@@ -60,8 +63,13 @@ export interface PlatformSessionVerifierOptions {
     internalToken: string;
     requestTimeoutMs?: number;
     sessionCookieName?: string;
+    cacheTtlMs?: number;
+    cacheMaxEntries?: number;
+    now?: () => number;
 }
 export declare const DEFAULT_MODULE_HTTP_TIMEOUT_MS = 5000;
+export declare const DEFAULT_PLATFORM_AUTH_CACHE_TTL_MS = 3000;
+export declare const DEFAULT_PLATFORM_AUTH_CACHE_MAX_ENTRIES = 512;
 export declare const MIN_PRODUCTION_SECRET_BYTES = 32;
 /** Marks a 401 from session-identity as rejected internal credentials, not a user session denial. */
 export declare const PLATFORM_INTERNAL_AUTH_REJECTED_HEADER = "x-trada-internal-auth-rejected";
@@ -79,6 +87,6 @@ export declare function parseModuleKey(value: string): ModuleKey | null;
 export declare function permissionDebugCookieName(moduleKey: ModuleKey): string;
 export declare function parsePlatformAuthMode(value: string | undefined, fallback?: PlatformAuthMode): PlatformAuthMode;
 export declare function parsePlatformAuthVerifyUrl(value: string | undefined, platformAuthMode: PlatformAuthMode): string | undefined;
-export declare function createPlatformModuleAccessVerifier({ endpointBaseUrl, requestTimeoutMs, sessionCookieName, }: PlatformModuleAccessVerifierOptions): VerifyPlatformModuleAccess;
+export declare function createPlatformModuleAccessVerifier({ endpointBaseUrl, requestTimeoutMs, sessionCookieName, cacheTtlMs, cacheMaxEntries, now, }: PlatformModuleAccessVerifierOptions): VerifyPlatformModuleAccess;
 /** Verifies a PassAuth session for internal flows that only need shared identity. */
-export declare function createPlatformSessionVerifier({ endpointBaseUrl, internalToken, requestTimeoutMs, sessionCookieName, }: PlatformSessionVerifierOptions): VerifyPlatformSessionIdentity;
+export declare function createPlatformSessionVerifier({ endpointBaseUrl, internalToken, requestTimeoutMs, sessionCookieName, cacheTtlMs, cacheMaxEntries, now, }: PlatformSessionVerifierOptions): VerifyPlatformSessionIdentity;

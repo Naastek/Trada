@@ -350,4 +350,47 @@ describe('Core PG Folio backend', () => {
       rmSync(dir, { recursive: true, force: true })
     }
   })
+
+  it('supports conditional ETag / 304 Not Modified on /api/bootstrap and invalidates on data mutation', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'folio-etag-test-'))
+    try {
+      const db = newDb()
+      const { Pool } = db.adapters.createPg()
+      const pool = new Pool()
+      const repo = new PostgresFolioRepository(pool, { storageDir: dir })
+      await repo.init()
+      const app = createCoreFolioApp(repo, { ...authOptions })
+
+      const first = await request(app).get('/api/bootstrap').set('Cookie', 'passauth_session=ok').expect(200)
+      const etag1 = first.headers.etag
+      expect(etag1).toBeTruthy()
+      expect(first.headers['cache-control']).toBe('private, no-cache')
+
+      // Unchanged data returns 304 with matching ETag
+      const cached = await request(app)
+        .get('/api/bootstrap')
+        .set('Cookie', 'passauth_session=ok')
+        .set('If-None-Match', etag1)
+        .expect(304)
+      expect(cached.headers.etag).toBe(etag1)
+
+      // Creating a record invalidates the ETag
+      await request(app)
+        .post('/api/records/groups')
+        .set('Cookie', 'passauth_session=ok')
+        .send({ fields: { 集团名称: '测试集团', 往来角色: ['客户'] } })
+        .expect(201)
+
+      const updated = await request(app)
+        .get('/api/bootstrap')
+        .set('Cookie', 'passauth_session=ok')
+        .set('If-None-Match', etag1)
+        .expect(200)
+      expect(updated.headers.etag).toBeTruthy()
+      expect(updated.headers.etag).not.toBe(etag1)
+      expect(updated.body.records).toHaveLength(1)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
 })

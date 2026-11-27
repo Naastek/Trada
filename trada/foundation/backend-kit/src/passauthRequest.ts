@@ -16,6 +16,26 @@ import type { PlatformModuleAccessDto } from '@trada/contracts/passauth'
 
 export type CreateHttpError = (status: number, message: string) => Error
 
+const MAX_CACHED_VERIFIERS = 32
+const cachedModuleAccessVerifiers = new Map<string, VerifyPlatformModuleAccess>()
+
+function getCachedModuleAccessVerifier(endpointBaseUrl: string, sessionCookieName: string): VerifyPlatformModuleAccess {
+  const key = JSON.stringify([endpointBaseUrl.trim(), sessionCookieName])
+  const existing = cachedModuleAccessVerifiers.get(key)
+  if (existing) return existing
+  if (cachedModuleAccessVerifiers.size >= MAX_CACHED_VERIFIERS) {
+    const oldest = cachedModuleAccessVerifiers.keys().next().value
+    if (oldest !== undefined) cachedModuleAccessVerifiers.delete(oldest)
+  }
+  const verifier = createPlatformModuleAccessVerifier({ endpointBaseUrl, sessionCookieName })
+  cachedModuleAccessVerifiers.set(key, verifier)
+  return verifier
+}
+
+export function clearPassAuthModuleVerifierCache(): void {
+  cachedModuleAccessVerifiers.clear()
+}
+
 export function authorizePassAuthPreviewRequest(input: {
   access: PlatformModuleAccessDto
   moduleKey: ModuleKey
@@ -101,7 +121,7 @@ export async function authenticatePassAuthModuleRequest({
   }
 
   const verify = verifyPlatformAccess ?? (platformAuthVerifyUrl
-    ? createPlatformModuleAccessVerifier({ endpointBaseUrl: platformAuthVerifyUrl, sessionCookieName })
+    ? getCachedModuleAccessVerifier(platformAuthVerifyUrl, sessionCookieName)
     : null)
   if (!verify) {
     throw createHttpError(503, 'PassAuth 模块访问校验未配置')

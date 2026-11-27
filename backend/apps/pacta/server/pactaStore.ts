@@ -1863,6 +1863,30 @@ export class PactaStore {
     return { result, batch }
   }
 
+  async countPendingAttributions(actor: PactaActor): Promise<number> {
+    const restrictedGroups =
+      !actor.isPlatformAdmin && actor.role !== 'admin' && actor.customerGroupIds.length > 0
+        ? actor.customerGroupIds
+        : null
+    const sql = restrictedGroups
+      ? `SELECT COUNT(*)::int AS cnt
+         FROM pacta.dispatch_batches
+         WHERE fulfillment_status <> 'cancelled'
+           AND attribution_status = 'pending_attribution'
+           AND (customer_group_id IS NULL OR customer_group_id = '' OR customer_group_id = ANY($1::text[]))`
+      : `SELECT COUNT(*)::int AS cnt
+         FROM pacta.dispatch_batches
+         WHERE fulfillment_status <> 'cancelled'
+           AND attribution_status = 'pending_attribution'`
+    const row = (
+      await this.pool.query<QueryResultRow & { cnt: number | string }>(
+        sql,
+        restrictedGroups ? [restrictedGroups] : [],
+      )
+    ).rows[0]
+    return Number(row?.cnt ?? 0)
+  }
+
   async listPendingAttributions(actor: PactaActor): Promise<PactaPendingAttributionItem[]> {
     const [pendingBatches, activeContracts] = await Promise.all([
       this.listDispatchBatches(actor, { attributionStatus: 'pending_attribution' }),
@@ -2151,6 +2175,89 @@ export class PactaStore {
     return this.getDispatchBatch(actor, batchId)
   }
 
+  private toSigningPresetRecord(asset: FolioSigningAsset, includeImageData: boolean): SigningPresetRecord {
+    return {
+      id: asset.id,
+      kind: asset.kind,
+      stampType: asset.stampType,
+      name: asset.name,
+      imageData: includeImageData
+        ? asset.imageData
+        : `/trada/pacta/api/signing-assets/${encodeURIComponent(asset.id)}/image`,
+      userId: asset.ownerAuthUserId || undefined,
+      serviceCompanyId: asset.entityId || undefined,
+      isDefault: asset.isDefault,
+      documentSides: asset.documentSides,
+      defaultLayers: mapSigningDefaultLayers(asset.defaultLayers),
+    }
+  }
+
+  private buildUserProfileRecord(
+    actor: PactaActor,
+    row: (QueryResultRow & Record<string, unknown>) | undefined,
+  ): PactaUserProfileRecord {
+    return {
+      authUserId: actor.authUserId,
+      username: actor.username,
+      displayName: actor.displayName,
+      role: actor.role,
+      phone: String(row?.phone ?? actor.phone ?? ''),
+      customerGroupIds: Array.isArray(row?.customer_group_ids) ? (row.customer_group_ids as string[]) : actor.customerGroupIds,
+      defaultCustomerGroupId: (row?.default_customer_group_id as string | null) ?? null,
+      customerHeaderDefaults:
+        row?.customer_header_defaults && typeof row.customer_header_defaults === 'object'
+          ? (row.customer_header_defaults as Record<string, { pickupServiceEntityId: string; deliveryServiceEntityId: string }>)
+          : {},
+      favoriteWarehouseIds: Array.isArray(row?.favorite_warehouse_ids) ? (row.favorite_warehouse_ids as string[]) : [],
+      updatedAt: toIso(row?.updated_at),
+    }
+  }
+
+  async loadBootstrapData(actor: PactaActor): Promise<{
+    catalog: PactaCatalog
+    preferences: PactaUserProfileRecord
+    personalSignatures: Array<{ id: string; name: string; isDefault: boolean; imageUrl: string; updatedAt: string }>
+    signingPresets: SigningPresetRecord[]
+    pendingAttributionCount: number
+  }> {
+    const [catalog, profileRes, pendingAttributionCount, stamps, signatures] = await Promise.all([
+      this.loadCatalog(actor),
+      this.pool.query<QueryResultRow & Record<string, unknown>>(
+        `SELECT * FROM pacta.user_profiles WHERE auth_user_id = $1`,
+        [actor.authUserId],
+      ),
+      this.countPendingAttributions(actor),
+      listFolioSigningAssets(this.pool, {
+        kind: 'stamp',
+        enabledOnly: true,
+        includeImageData: false,
+      }),
+      listFolioSigningAssets(this.pool, {
+        kind: 'signature',
+        enabledOnly: true,
+        ownerAuthUserId: actor.authUserId,
+        includeImageData: false,
+      }),
+    ])
+
+    return {
+      catalog,
+      preferences: this.buildUserProfileRecord(actor, profileRes.rows[0]),
+      personalSignatures: signatures.map((s) => ({
+        id: s.id,
+        name: s.name,
+        isDefault: s.isDefault,
+        imageUrl: `/trada/pacta/api/signing-assets/${encodeURIComponent(s.id)}/image`,
+        updatedAt: s.updatedAt,
+      })),
+      signingPresets: [
+        ...stamps.map((asset) => this.toSigningPresetRecord(asset, false)),
+        ...signatures.map((asset) => this.toSigningPresetRecord(asset, false)),
+      ],
+      pendingAttributionCount,
+    }
+  }
+
   async listSigningPresetsForActor(
     actor: PactaActor,
     options: { includeImageData?: boolean } = {},
@@ -2170,22 +2277,10 @@ export class PactaStore {
       }),
     ])
 
-    const toPreset = (asset: FolioSigningAsset): SigningPresetRecord => ({
-      id: asset.id,
-      kind: asset.kind,
-      stampType: asset.stampType,
-      name: asset.name,
-      imageData: includeImageData
-        ? asset.imageData
-        : `/trada/pacta/api/signing-assets/${encodeURIComponent(asset.id)}/image`,
-      userId: asset.ownerAuthUserId || undefined,
-      serviceCompanyId: asset.entityId || undefined,
-      isDefault: asset.isDefault,
-      documentSides: asset.documentSides,
-      defaultLayers: mapSigningDefaultLayers(asset.defaultLayers),
-    })
-
-    return [...stamps.map(toPreset), ...signatures.map(toPreset)]
+    return [
+      ...stamps.map((asset) => this.toSigningPresetRecord(asset, includeImageData)),
+      ...signatures.map((asset) => this.toSigningPresetRecord(asset, includeImageData)),
+    ]
   }
 
   async getSigningAssetImage(
@@ -2298,22 +2393,7 @@ export class PactaStore {
         includeImageData: false,
       }),
     ])
-    const row = rowRes.rows[0]
-    const profile: PactaUserProfileRecord = {
-      authUserId: actor.authUserId,
-      username: actor.username,
-      displayName: actor.displayName,
-      role: actor.role,
-      phone: String(row?.phone ?? actor.phone ?? ''),
-      customerGroupIds: Array.isArray(row?.customer_group_ids) ? (row.customer_group_ids as string[]) : actor.customerGroupIds,
-      defaultCustomerGroupId: (row?.default_customer_group_id as string | null) ?? null,
-      customerHeaderDefaults:
-        row?.customer_header_defaults && typeof row.customer_header_defaults === 'object'
-          ? (row.customer_header_defaults as Record<string, { pickupServiceEntityId: string; deliveryServiceEntityId: string }>)
-          : {},
-      favoriteWarehouseIds: Array.isArray(row?.favorite_warehouse_ids) ? (row.favorite_warehouse_ids as string[]) : [],
-      updatedAt: toIso(row?.updated_at),
-    }
+    const profile = this.buildUserProfileRecord(actor, rowRes.rows[0])
 
     return {
       profile,

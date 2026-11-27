@@ -4,6 +4,8 @@ export { READ_ONLY_PREVIEW_COOKIE, assertReadOnlyPreviewRequest, ReadOnlyPreview
 export { MODULE_KEYS };
 export const PLATFORM_AUTH_MODES = ['off', 'bridge', 'required'];
 export const DEFAULT_MODULE_HTTP_TIMEOUT_MS = 5_000;
+export const DEFAULT_PLATFORM_AUTH_CACHE_TTL_MS = 3_000;
+export const DEFAULT_PLATFORM_AUTH_CACHE_MAX_ENTRIES = 512;
 export const MIN_PRODUCTION_SECRET_BYTES = 32;
 /** Marks a 401 from session-identity as rejected internal credentials, not a user session denial. */
 export const PLATFORM_INTERNAL_AUTH_REJECTED_HEADER = 'x-trada-internal-auth-rejected';
@@ -180,131 +182,244 @@ function parsePermissionDebugContext(value, moduleKey) {
         expiresAt: context.expiresAt,
     };
 }
-export function createPlatformModuleAccessVerifier({ endpointBaseUrl, requestTimeoutMs, sessionCookieName = 'passauth_session', }) {
+function normalizeCacheTtlMs(value) {
+    if (value === undefined)
+        return DEFAULT_PLATFORM_AUTH_CACHE_TTL_MS;
+    if (!Number.isFinite(value) || value <= 0)
+        return 0;
+    return Math.floor(value);
+}
+function normalizeCacheMaxEntries(value) {
+    if (value === undefined)
+        return DEFAULT_PLATFORM_AUTH_CACHE_MAX_ENTRIES;
+    if (!Number.isFinite(value) || value < 1)
+        return 1;
+    return Math.floor(value);
+}
+function createShortLivedSingleflightCache(options) {
+    const ttlMs = normalizeCacheTtlMs(options.ttlMs);
+    const maxEntries = normalizeCacheMaxEntries(options.maxEntries);
+    const now = options.now ?? Date.now;
+    const cache = new Map();
+    const inFlight = new Map();
+    function pruneExpired(currentTime) {
+        for (const [key, entry] of cache) {
+            if (entry.expiresAt <= currentTime) {
+                cache.delete(key);
+            }
+        }
+    }
+    function store(key, value, currentTime) {
+        if (ttlMs <= 0)
+            return;
+        const defaultExpiresAt = currentTime + ttlMs;
+        const expiresAt = options.resolveExpiresAt
+            ? Math.min(defaultExpiresAt, options.resolveExpiresAt(value, defaultExpiresAt))
+            : defaultExpiresAt;
+        if (expiresAt <= currentTime)
+            return;
+        if (cache.has(key)) {
+            cache.delete(key);
+        }
+        else if (cache.size >= maxEntries) {
+            pruneExpired(currentTime);
+            while (cache.size >= maxEntries) {
+                const oldestKey = cache.keys().next().value;
+                if (oldestKey === undefined)
+                    break;
+                cache.delete(oldestKey);
+            }
+        }
+        cache.set(key, { value: structuredClone(value), expiresAt });
+    }
+    return async (key, load) => {
+        if (ttlMs > 0) {
+            const currentTime = now();
+            const cached = cache.get(key);
+            if (cached) {
+                if (cached.expiresAt > currentTime) {
+                    return structuredClone(cached.value);
+                }
+                cache.delete(key);
+            }
+        }
+        const pending = inFlight.get(key);
+        if (pending) {
+            return structuredClone(await pending);
+        }
+        const promise = (async () => {
+            const value = await load();
+            store(key, value, now());
+            return value;
+        })();
+        inFlight.set(key, promise);
+        try {
+            return structuredClone(await promise);
+        }
+        finally {
+            if (inFlight.get(key) === promise) {
+                inFlight.delete(key);
+            }
+        }
+    };
+}
+function clampAccessExpiry(access, defaultExpiresAt) {
+    let expiresAt = defaultExpiresAt;
+    if (access.readonlyPreview?.expiresAt) {
+        const previewExpiry = Date.parse(access.readonlyPreview.expiresAt);
+        if (Number.isFinite(previewExpiry)) {
+            expiresAt = Math.min(expiresAt, previewExpiry);
+        }
+    }
+    if (access.permissionDebug?.expiresAt) {
+        const debugExpiry = Date.parse(access.permissionDebug.expiresAt);
+        if (Number.isFinite(debugExpiry)) {
+            expiresAt = Math.min(expiresAt, debugExpiry);
+        }
+    }
+    return expiresAt;
+}
+export function createPlatformModuleAccessVerifier({ endpointBaseUrl, requestTimeoutMs, sessionCookieName = 'passauth_session', cacheTtlMs, cacheMaxEntries, now, }) {
     const normalizedBaseUrl = endpointBaseUrl.trim();
     const timeoutMs = requestTimeout(requestTimeoutMs);
+    const runCached = createShortLivedSingleflightCache({
+        ttlMs: cacheTtlMs,
+        maxEntries: cacheMaxEntries,
+        now,
+        resolveExpiresAt: clampAccessExpiry,
+    });
     return async ({ moduleKey, sessionToken, debugToken, previewToken }) => {
-        const url = new URL(`/internal/passauth/module-access/${moduleKey}`, normalizedBaseUrl);
-        const cookies = [`${sessionCookieName}=${encodeURIComponent(sessionToken)}`];
-        if (debugToken) {
-            cookies.push(`${permissionDebugCookieName(moduleKey)}=${encodeURIComponent(debugToken)}`);
-        }
-        if (previewToken)
-            cookies.push(`${READ_ONLY_PREVIEW_COOKIE}=${encodeURIComponent(previewToken)}`);
-        let response;
-        try {
-            response = await fetch(url, {
-                headers: {
-                    Cookie: cookies.join('; '),
-                },
-                signal: AbortSignal.timeout(timeoutMs),
-            });
-        }
-        catch (error) {
-            throw normalizePlatformModuleAccessError(error);
-        }
-        if (!response.ok) {
-            const status = validErrorStatus(response.status) ?? 502;
-            throw new PlatformModuleAccessError(status, publicModuleAccessErrorMessage(status));
-        }
-        let body;
-        try {
-            body = await response.json();
-        }
-        catch (error) {
-            throw normalizePlatformModuleAccessError(error);
-        }
-        const access = body.access;
-        const responseModuleKey = typeof access?.moduleKey === 'string' ? parseModuleKey(access.moduleKey) : null;
-        if (typeof access?.accountId !== 'string' ||
-            typeof access?.username !== 'string' ||
-            responseModuleKey !== moduleKey) {
-            const cause = new Error('PassAuth module access response is invalid');
-            throw new PlatformModuleAccessError(502, publicModuleAccessErrorMessage(502), { cause });
-        }
-        let readonlyPreview;
-        if (previewToken || access.readonlyPreview !== undefined) {
+        const cacheKey = JSON.stringify([moduleKey, sessionToken, debugToken ?? '', previewToken ?? '']);
+        return runCached(cacheKey, async () => {
+            const url = new URL(`/internal/passauth/module-access/${moduleKey}`, normalizedBaseUrl);
+            const cookies = [`${sessionCookieName}=${encodeURIComponent(sessionToken)}`];
+            if (debugToken) {
+                cookies.push(`${permissionDebugCookieName(moduleKey)}=${encodeURIComponent(debugToken)}`);
+            }
+            if (previewToken)
+                cookies.push(`${READ_ONLY_PREVIEW_COOKIE}=${encodeURIComponent(previewToken)}`);
+            let response;
             try {
-                readonlyPreview = parseReadOnlyPreviewContext(access.readonlyPreview, access.accountId);
+                response = await fetch(url, {
+                    headers: {
+                        Cookie: cookies.join('; '),
+                    },
+                    signal: AbortSignal.timeout(timeoutMs),
+                });
             }
-            catch (cause) {
-                throw new PlatformModuleAccessError(403, '只读模拟会话不可用，请退出后重试', { cause });
+            catch (error) {
+                throw normalizePlatformModuleAccessError(error);
             }
-        }
-        const subordinateAccountIds = Array.isArray(access.subordinateAccountIds)
-            ? access.subordinateAccountIds.filter((item) => typeof item === 'string' && item.trim().length > 0)
-            : undefined;
-        return {
-            accountId: access.accountId,
-            username: access.username,
-            displayName: typeof access.displayName === 'string' ? access.displayName : undefined,
-            roleLabel: optionalTrimmedString(access.roleLabel),
-            isPlatformAdmin: access.isPlatformAdmin === true,
-            moduleKey: responseModuleKey,
-            ...(subordinateAccountIds && subordinateAccountIds.length > 0 ? { subordinateAccountIds } : {}),
-            permissionDebug: parsePermissionDebugContext(access.permissionDebug, responseModuleKey),
-            ...(readonlyPreview ? { readonlyPreview } : {}),
-        };
+            if (!response.ok) {
+                const status = validErrorStatus(response.status) ?? 502;
+                throw new PlatformModuleAccessError(status, publicModuleAccessErrorMessage(status));
+            }
+            let body;
+            try {
+                body = await response.json();
+            }
+            catch (error) {
+                throw normalizePlatformModuleAccessError(error);
+            }
+            const access = body.access;
+            const responseModuleKey = typeof access?.moduleKey === 'string' ? parseModuleKey(access.moduleKey) : null;
+            if (typeof access?.accountId !== 'string' ||
+                typeof access?.username !== 'string' ||
+                responseModuleKey !== moduleKey) {
+                const cause = new Error('PassAuth module access response is invalid');
+                throw new PlatformModuleAccessError(502, publicModuleAccessErrorMessage(502), { cause });
+            }
+            let readonlyPreview;
+            if (previewToken || access.readonlyPreview !== undefined) {
+                try {
+                    readonlyPreview = parseReadOnlyPreviewContext(access.readonlyPreview, access.accountId);
+                }
+                catch (cause) {
+                    throw new PlatformModuleAccessError(403, '只读模拟会话不可用，请退出后重试', { cause });
+                }
+            }
+            const subordinateAccountIds = Array.isArray(access.subordinateAccountIds)
+                ? access.subordinateAccountIds.filter((item) => typeof item === 'string' && item.trim().length > 0)
+                : undefined;
+            return {
+                accountId: access.accountId,
+                username: access.username,
+                displayName: typeof access.displayName === 'string' ? access.displayName : undefined,
+                roleLabel: optionalTrimmedString(access.roleLabel),
+                isPlatformAdmin: access.isPlatformAdmin === true,
+                moduleKey: responseModuleKey,
+                ...(subordinateAccountIds && subordinateAccountIds.length > 0 ? { subordinateAccountIds } : {}),
+                permissionDebug: parsePermissionDebugContext(access.permissionDebug, responseModuleKey),
+                ...(readonlyPreview ? { readonlyPreview } : {}),
+            };
+        });
     };
 }
 /** Verifies a PassAuth session for internal flows that only need shared identity. */
-export function createPlatformSessionVerifier({ endpointBaseUrl, internalToken, requestTimeoutMs, sessionCookieName = 'passauth_session', }) {
+export function createPlatformSessionVerifier({ endpointBaseUrl, internalToken, requestTimeoutMs, sessionCookieName = 'passauth_session', cacheTtlMs, cacheMaxEntries, now, }) {
     const normalizedBaseUrl = endpointBaseUrl.trim();
     const normalizedInternalToken = internalToken.trim();
     const timeoutMs = requestTimeout(requestTimeoutMs);
     if (!normalizedInternalToken) {
         throw new Error('PassAuth internal token is required for session verification');
     }
+    const runCached = createShortLivedSingleflightCache({
+        ttlMs: cacheTtlMs,
+        maxEntries: cacheMaxEntries,
+        now,
+    });
     return async ({ sessionToken }) => {
-        let response;
-        try {
-            response = await fetch(new URL('/internal/passauth/session-identity', normalizedBaseUrl), {
-                headers: {
-                    Cookie: `${sessionCookieName}=${encodeURIComponent(sessionToken)}`,
-                    'x-trada-internal-token': normalizedInternalToken,
-                },
-                signal: AbortSignal.timeout(timeoutMs),
-            });
-        }
-        catch (error) {
-            throw normalizePlatformModuleAccessError(error);
-        }
-        if (!response.ok) {
-            const status = validErrorStatus(response.status) ?? 502;
-            if (status === 401 && response.headers.get(PLATFORM_INTERNAL_AUTH_REJECTED_HEADER) === '1') {
-                throw new PlatformModuleAccessError(502, publicModuleAccessErrorMessage(502), {
-                    cause: new Error('PassAuth internal session verifier authentication failed'),
+        return runCached(sessionToken, async () => {
+            let response;
+            try {
+                response = await fetch(new URL('/internal/passauth/session-identity', normalizedBaseUrl), {
+                    headers: {
+                        Cookie: `${sessionCookieName}=${encodeURIComponent(sessionToken)}`,
+                        'x-trada-internal-token': normalizedInternalToken,
+                    },
+                    signal: AbortSignal.timeout(timeoutMs),
                 });
             }
-            // session-identity is an authentication gate for shared tools. Its only
-            // authorization-style denial is a temporary-password session, which must
-            // force the caller back through the PassAuth login/password-change flow.
-            if (status === 403) {
-                throw new PlatformModuleAccessError(401, publicModuleAccessErrorMessage(401));
+            catch (error) {
+                throw normalizePlatformModuleAccessError(error);
             }
-            throw new PlatformModuleAccessError(status, publicModuleAccessErrorMessage(status));
-        }
-        let body;
-        try {
-            body = await response.json();
-        }
-        catch (error) {
-            throw normalizePlatformModuleAccessError(error);
-        }
-        const identity = body.identity;
-        if (typeof identity?.authUserId !== 'string' ||
-            typeof identity.username !== 'string' ||
-            identity.status !== 'active') {
-            throw new PlatformModuleAccessError(502, publicModuleAccessErrorMessage(502), {
-                cause: new Error('PassAuth session identity response is invalid'),
-            });
-        }
-        return {
-            authUserId: identity.authUserId,
-            username: identity.username,
-            displayName: optionalTrimmedString(identity.displayName),
-            isPlatformAdmin: identity.isPlatformAdmin === true,
-            status: 'active',
-        };
+            if (!response.ok) {
+                const status = validErrorStatus(response.status) ?? 502;
+                if (status === 401 && response.headers.get(PLATFORM_INTERNAL_AUTH_REJECTED_HEADER) === '1') {
+                    throw new PlatformModuleAccessError(502, publicModuleAccessErrorMessage(502), {
+                        cause: new Error('PassAuth internal session verifier authentication failed'),
+                    });
+                }
+                // session-identity is an authentication gate for shared tools. Its only
+                // authorization-style denial is a temporary-password session, which must
+                // force the caller back through the PassAuth login/password-change flow.
+                if (status === 403) {
+                    throw new PlatformModuleAccessError(401, publicModuleAccessErrorMessage(401));
+                }
+                throw new PlatformModuleAccessError(status, publicModuleAccessErrorMessage(status));
+            }
+            let body;
+            try {
+                body = await response.json();
+            }
+            catch (error) {
+                throw normalizePlatformModuleAccessError(error);
+            }
+            const identity = body.identity;
+            if (typeof identity?.authUserId !== 'string' ||
+                typeof identity.username !== 'string' ||
+                identity.status !== 'active') {
+                throw new PlatformModuleAccessError(502, publicModuleAccessErrorMessage(502), {
+                    cause: new Error('PassAuth session identity response is invalid'),
+                });
+            }
+            return {
+                authUserId: identity.authUserId,
+                username: identity.username,
+                displayName: optionalTrimmedString(identity.displayName),
+                isPlatformAdmin: identity.isPlatformAdmin === true,
+                status: 'active',
+            };
+        });
     };
 }
