@@ -44,7 +44,7 @@ it('keeps service errors visible instead of redirecting to login', async () => {
   vi.mocked(api.bootstrap).mockRejectedValue(new ApiError('服务暂不可用', 503))
   render(<App />)
   expect(await screen.findByText('服务暂不可用')).toBeInTheDocument()
-  expect(screen.getByRole('button', { name: '重新加载' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '刷新页面' })).toBeInTheDocument()
   expect(screen.queryByRole('heading', { name: 'PassAuth 登录' })).not.toBeInTheDocument()
 })
 
@@ -74,13 +74,13 @@ it('keeps the session gate non-dismissible and blocks editor actions after a sav
 
     fireEvent.click(saveButton)
     fireEvent.click(screen.getByRole('button', { name: '复制当前样品' }))
-    fireEvent.click(screen.getByRole('button', { name: '打印 / PDF' }))
+    fireEvent.click(screen.getByRole('button', { name: '打印 / 导出 PDF' }))
     expect(fireEvent.keyDown(screen.getByLabelText('样品名称'), { key: 'a' })).toBe(false)
     expect(api.save).toHaveBeenCalledTimes(1)
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(screen.getByLabelText('样品名称')).toHaveValue('过期前的标签草稿')
     expect(screen.queryByRole('button', { name: '切换到样品 2' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('dialog', { name: '打印 / PDF' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: '打印 / 导出 PDF' })).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'PassAuth 登录' })).not.toBeInTheDocument()
   } finally {
     fetchMock.mockRestore()
@@ -130,8 +130,8 @@ function selectSample(name: string) {
 }
 
 async function openOutput() {
-  fireEvent.click(screen.getByRole('button', { name: '打印 / PDF' }))
-  return screen.findByRole('dialog', { name: '打印 / PDF' })
+  fireEvent.click(screen.getByRole('button', { name: '打印 / 导出 PDF' }))
+  return screen.findByRole('dialog', { name: '打印 / 导出 PDF' })
 }
 
 it('returns to the custom field option after adding a unique built-in field', async () => {
@@ -180,10 +180,10 @@ it('opens the print/PDF dialog and only invokes native printing from its final a
   expect(print).not.toHaveBeenCalled()
   const dialog = await openOutput()
   expect(within(dialog).getByText('输出确认')).toBeInTheDocument()
-  expect(within(dialog).getByRole('button', { name: '打印 / 另存 PDF' })).toBeEnabled()
+  expect(within(dialog).getByRole('button', { name: '打印 / 导出 PDF' })).toBeEnabled()
   expect(print).not.toHaveBeenCalled()
 
-  fireEvent.click(within(dialog).getByRole('button', { name: '打印 / 另存 PDF' }))
+  fireEvent.click(within(dialog).getByRole('button', { name: '打印 / 导出 PDF' }))
   await waitFor(() => expect(print).toHaveBeenCalledTimes(1))
   print.mockRestore()
 })
@@ -191,7 +191,7 @@ it('opens the print/PDF dialog and only invokes native printing from its final a
 it('keeps independently edited and cloned samples isolated', async () => {
   await renderEditor()
   changeSampleName('样品 A')
-  fireEvent.click(screen.getByRole('button', { name: '新增样品' }))
+  fireEvent.click(screen.getByRole('button', { name: '新建样品' }))
   changeSampleName('样品 B')
   fireEvent.click(screen.getByRole('button', { name: '复制当前样品' }))
   changeSampleName('样品 C')
@@ -207,7 +207,7 @@ it('keeps independently edited and cloned samples isolated', async () => {
 it('retains independently entered samples when changing modes and repeats the first sample in same-content mode', async () => {
   await renderEditor()
   changeSampleName('样品 A')
-  fireEvent.click(screen.getByRole('button', { name: '新增样品' }))
+  fireEvent.click(screen.getByRole('button', { name: '新建样品' }))
   changeSampleName('样品 B')
   fireEvent.click(screen.getByRole('button', { name: '相同内容密铺' }))
   expect(screen.getByRole('checkbox', { name: '密铺一页' })).toBeInTheDocument()
@@ -228,13 +228,13 @@ it('blocks the final print action when an additional sample has invalid dates', 
   await renderEditor(template)
   const dialog = await openOutput()
   expect(within(dialog).getByText('请填写有效的生产日期。')).toBeInTheDocument()
-  expect(within(dialog).getByRole('button', { name: '打印 / 另存 PDF' })).toBeDisabled()
+  expect(within(dialog).getByRole('button', { name: '打印 / 导出 PDF' })).toBeDisabled()
 })
 
 it('does not expose the editor to an account lacking module access', async () => {
   vi.mocked(api.bootstrap).mockRejectedValue(new ApiError('未授权', 403))
   render(<App />)
-  await screen.findByText('尚未开通 Label')
+  await screen.findByText('尚未开通 Label 访问权限')
   expect(screen.queryByRole('button', { name: '编辑字段' })).not.toBeInTheDocument()
   expect(api.catalog).not.toHaveBeenCalled()
 })
@@ -245,7 +245,7 @@ it('blocks printing when a catalog source is unavailable', async () => {
   await renderEditor(template)
   expect(screen.getByText('已选资料不再可用或未能加载，请重新选择后打印。')).toBeInTheDocument()
   const dialog = await openOutput()
-  expect(within(dialog).getByRole('button', { name: '打印 / 另存 PDF' })).toBeDisabled()
+  expect(within(dialog).getByRole('button', { name: '打印 / 导出 PDF' })).toBeDisabled()
 })
 
 it('requires refreshing a stale source in an additional sample before printing', async () => {
@@ -257,11 +257,11 @@ it('requires refreshing a stale source in an additional sample before printing',
   }]
   vi.mocked(api.catalog).mockResolvedValue({ entities: [{ id: 'entity', version: 2, name: '新主体', usage: ['我方主体'] }], contacts: [] })
   await renderEditor(template)
-  expect(screen.getByText('Folio 资料已更新，请重新选择对应资料后打印。')).toBeInTheDocument()
+  expect(screen.getByText('所选 Folio 资料已更新，请点击「更新所选资料」后重新打印。')).toBeInTheDocument()
   selectSample('2. 样品')
   fireEvent.click(screen.getByRole('button', { name: '更新所选资料' }))
-  expect(screen.queryByText('Folio 资料已更新，请重新选择对应资料后打印。')).not.toBeInTheDocument()
-  expect(within(await openOutput()).getByRole('button', { name: '打印 / 另存 PDF' })).toBeEnabled()
+  expect(screen.queryByText('所选 Folio 资料已更新，请点击「更新所选资料」后重新打印。')).not.toBeInTheDocument()
+  expect(within(await openOutput()).getByRole('button', { name: '打印 / 导出 PDF' })).toBeEnabled()
 })
 
 it('validates catalog sources in samples after the first one', async () => {
@@ -273,7 +273,7 @@ it('validates catalog sources in samples after the first one', async () => {
   }]
   await renderEditor(template)
   expect(screen.getByText('已选资料不再可用或未能加载，请重新选择后打印。')).toBeInTheDocument()
-  expect(within(await openOutput()).getByRole('button', { name: '打印 / 另存 PDF' })).toBeDisabled()
+  expect(within(await openOutput()).getByRole('button', { name: '打印 / 导出 PDF' })).toBeDisabled()
 })
 
 it('refreshes catalog data immediately before printing and rejects a concurrent source edit', async () => {
@@ -285,8 +285,8 @@ it('refreshes catalog data immediately before printing and rejects a concurrent 
   const print = vi.spyOn(window, 'print').mockImplementation(() => undefined)
   await renderEditor(template)
   const dialog = await openOutput()
-  fireEvent.click(within(dialog).getByRole('button', { name: '打印 / 另存 PDF' }))
-  await screen.findByText('Folio 资料已变化，请更新所选资料后打印。')
+  fireEvent.click(within(dialog).getByRole('button', { name: '打印 / 导出 PDF' }))
+  await screen.findAllByText('所选 Folio 资料已更新，请点击「更新所选资料」后重新打印。')
   expect(print).not.toHaveBeenCalled()
   print.mockRestore()
 })
@@ -299,7 +299,7 @@ it('cancels a pending print preflight when the session expires before its catalo
   vi.mocked(api.catalog).mockImplementationOnce(() => pendingCatalog.promise)
 
   const dialog = await openOutput()
-  fireEvent.click(within(dialog).getByRole('button', { name: '打印 / 另存 PDF' }))
+  fireEvent.click(within(dialog).getByRole('button', { name: '打印 / 导出 PDF' }))
   window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT))
   pendingCatalog.resolve(emptyCatalog)
 
@@ -316,9 +316,9 @@ it('cancels a pending print preflight when returning to the editor', async () =>
   vi.mocked(api.catalog).mockImplementationOnce(() => pendingCatalog.promise)
 
   const dialog = await openOutput()
-  fireEvent.click(within(dialog).getByRole('button', { name: '打印 / 另存 PDF' }))
+  fireEvent.click(within(dialog).getByRole('button', { name: '打印 / 导出 PDF' }))
   fireEvent.click(within(dialog).getByRole('button', { name: '返回编辑' }))
-  await waitFor(() => expect(screen.queryByRole('dialog', { name: '打印 / PDF' })).not.toBeInTheDocument())
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '打印 / 导出 PDF' })).not.toBeInTheDocument())
   pendingCatalog.resolve(emptyCatalog)
 
   await waitFor(() => expect(print).not.toHaveBeenCalled())
@@ -337,10 +337,10 @@ it('does not let an older cancelled preflight revoke a later print attempt', asy
     .mockImplementationOnce(() => secondCatalog.promise)
 
   const firstDialog = await openOutput()
-  fireEvent.click(within(firstDialog).getByRole('button', { name: '打印 / 另存 PDF' }))
+  fireEvent.click(within(firstDialog).getByRole('button', { name: '打印 / 导出 PDF' }))
   fireEvent.click(within(firstDialog).getByRole('button', { name: '返回编辑' }))
   const secondDialog = await openOutput()
-  fireEvent.click(within(secondDialog).getByRole('button', { name: '打印 / 另存 PDF' }))
+  fireEvent.click(within(secondDialog).getByRole('button', { name: '打印 / 导出 PDF' }))
   firstCatalog.resolve(emptyCatalog)
   await waitFor(() => expect(print).not.toHaveBeenCalled())
 
@@ -361,7 +361,7 @@ it('mounts printable labels only during an authorized native print', async () =>
   expect(document.body.querySelector('.label-print-root')).toBeNull()
 
   const dialog = await openOutput()
-  fireEvent.click(within(dialog).getByRole('button', { name: '打印 / 另存 PDF' }))
+  fireEvent.click(within(dialog).getByRole('button', { name: '打印 / 导出 PDF' }))
   await waitFor(() => expect(print).toHaveBeenCalledTimes(1))
   await waitFor(() => expect(document.body.querySelector('.label-print-root')).toBeNull())
   print.mockRestore()
@@ -376,7 +376,7 @@ it('recovers from an unfinished copy count when switching to independent samples
   fireEvent.click(screen.getByRole('button', { name: '每张不同' }))
   expect(screen.getByRole('button', { name: '保存' })).toBeEnabled()
   const next = await openOutput()
-  expect(within(next).getByRole('button', { name: '打印 / 另存 PDF' })).toBeEnabled()
+  expect(within(next).getByRole('button', { name: '打印 / 导出 PDF' })).toBeEnabled()
 })
 
 it('recovers from an unfinished copy count when returning to full-page tiling', async () => {
@@ -388,7 +388,7 @@ it('recovers from an unfinished copy count when returning to full-page tiling', 
   expect(screen.queryByLabelText('打印数量')).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: '保存' })).toBeEnabled()
   const dialog = await openOutput()
-  expect(within(dialog).getByRole('button', { name: '打印 / 另存 PDF' })).toBeEnabled()
+  expect(within(dialog).getByRole('button', { name: '打印 / 导出 PDF' })).toBeEnabled()
 })
 
 it('sets margins, grid and visible border styles before preview and prints that exact layout', async () => {
@@ -411,7 +411,7 @@ it('sets margins, grid and visible border styles before preview and prints that 
   const dialog = await openOutput()
   expect(within(dialog).queryByRole('spinbutton')).not.toBeInTheDocument()
   expect(within(dialog).getByText('A4 纵向，2 列 × 3 行，1 张，1 页')).toBeInTheDocument()
-  fireEvent.click(within(dialog).getByRole('button', { name: '打印 / 另存 PDF' }))
+  fireEvent.click(within(dialog).getByRole('button', { name: '打印 / 导出 PDF' }))
   await waitFor(() => expect(print).toHaveBeenCalledTimes(1))
   print.mockRestore()
 })
@@ -443,7 +443,7 @@ it('preserves double and rounded borders in print without preview cutting marks'
     printed = document.querySelector('.label-print-root')!.cloneNode(true) as Element
   })
   const dialog = await openOutput()
-  fireEvent.click(within(dialog).getByRole('button', { name: '打印 / 另存 PDF' }))
+  fireEvent.click(within(dialog).getByRole('button', { name: '打印 / 导出 PDF' }))
   await waitFor(() => expect(print).toHaveBeenCalledTimes(1))
   expect(printed!.querySelector('.label-card')).toHaveStyle({ borderStyle: 'double', borderWidth: '0.8mm', borderRadius: '2mm' })
   expect(printed!.querySelector('.label-crop-marks')).toBeNull()
@@ -502,7 +502,7 @@ it('updates every preview page, cell size and crop mark immediately while spacin
   expect(document.querySelector('.label-crop-marks')).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: '保存' })).toBeDisabled()
   const dialog = await openOutput()
-  expect(within(dialog).getByRole('button', { name: '打印 / 另存 PDF' })).toBeDisabled()
+  expect(within(dialog).getByRole('button', { name: '打印 / 导出 PDF' })).toBeDisabled()
   fireEvent.click(within(dialog).getByRole('button', { name: '返回编辑' }))
   fireEvent.change(screen.getByLabelText('标签间距（mm）'), { target: { value: '3.5' } })
   for (const page of pages) expect(page).toHaveStyle({ gap: '3.5mm', gridTemplateColumns: 'repeat(2, 93.25mm)', gridAutoRows: '66.625mm' })
@@ -511,7 +511,7 @@ it('updates every preview page, cell size and crop mark immediately while spacin
   const print = vi.spyOn(window, 'print').mockImplementation(() => {
     printed = document.querySelector('.label-print-root')!.cloneNode(true) as Element
   })
-  fireEvent.click(within(await openOutput()).getByRole('button', { name: '打印 / 另存 PDF' }))
+  fireEvent.click(within(await openOutput()).getByRole('button', { name: '打印 / 导出 PDF' }))
   await waitFor(() => expect(print).toHaveBeenCalledTimes(1))
   const output = printed!.querySelectorAll('.label-paper')
   expect(output).toHaveLength(3)
@@ -563,7 +563,7 @@ it('shows crop guides in the editor but excludes them and selection outlines fro
   await renderEditor()
   expect(document.querySelector('.label-crop-marks')).not.toBeNull()
   const dialog = await openOutput()
-  fireEvent.click(within(dialog).getByRole('button', { name: '打印 / 另存 PDF' }))
+  fireEvent.click(within(dialog).getByRole('button', { name: '打印 / 导出 PDF' }))
   await waitFor(() => expect(print).toHaveBeenCalledOnce())
   expect(printed!.querySelector('.label-card')).not.toBeNull()
   expect(printed!.querySelector('.label-crop-marks')).toBeNull()
@@ -621,7 +621,7 @@ it('saves and prints temporary source text without retaining the previous Folio 
   expect(saved.fields.find(f => f.kind === 'company')).toMatchObject({value:'临时公司',sourceId:undefined,sourceVersion:undefined})
   expect(saved.additionalLabels?.[0].fields.find(f => f.kind === 'company')).toMatchObject({value:'另一临时公司',sourceId:undefined,sourceVersion:undefined})
   const dialog = await openOutput()
-  fireEvent.click(within(dialog).getByRole('button',{name:'打印 / 另存 PDF'}))
+  fireEvent.click(within(dialog).getByRole('button',{name:'打印 / 导出 PDF'}))
   await waitFor(() => expect(print).toHaveBeenCalledTimes(1))
   print.mockRestore()
 })
@@ -652,7 +652,7 @@ it('can bind a Folio selection again after temporary typing', async () => {
   await renderEditor()
   fireEvent.change(screen.getByLabelText('公司'), {target:{value:'临时公司'}})
   fireEvent.click(screen.getByRole('combobox',{name:'选择公司资料'}))
-  fireEvent.click(await screen.findByRole('option',{name:'待补号，资料公司'}))
+  fireEvent.click(await screen.findByRole('option',{name:'待编号，资料公司'}))
   expect(screen.getByRole('textbox', {name:'公司'})).toHaveValue('资料公司')
   fireEvent.click(screen.getByRole('button',{name:'保存'}))
   await waitFor(() => expect(api.save).toHaveBeenCalled())
@@ -677,7 +677,7 @@ it('shows the effective administrator identity alongside the label user name', a
   render(<App />)
   const menu = await screen.findByRole('button', { name: '用户菜单' })
   expect(menu).toHaveTextContent('管理员验收')
-  expect(menu).toHaveTextContent('管理员')
+  expect(menu).toHaveTextContent('系统管理员')
 })
 
 it('creates a new company in-place via FolioRecordEditorModal, refreshes catalog, and binds the field', async () => {

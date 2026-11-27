@@ -63,9 +63,9 @@ describe('App', () => {
 
     await userEvent.click(within(nav).getByRole('button', { name: '偏好设置' }))
     expect(await screen.findByRole('heading', { name: '偏好设置' })).toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: '默认抬头与显示' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: '默认我方主体与显示' })).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: '常用产品' })).toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: '账号与签名' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: '个人签名' })).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: '显示偏好' }))
     expect(await screen.findByRole('dialog', { name: '显示偏好' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '管理用户选择' })).not.toBeInTheDocument()
@@ -372,7 +372,7 @@ describe('App', () => {
     const switchToggle = screen.getByRole('button', { name: '打开所有应用' })
     await userEvent.click(switchToggle)
 
-    const switcher = screen.getByRole('navigation', { name: '所有应用' })
+    const switcher = screen.getAllByRole('navigation', { name: '所有应用' }).at(-1)!
     expect(within(switcher).getByRole('link', { name: 'FormDesk 制单' })).toHaveAttribute('href', '/trada/formdesk/')
     expect(within(switcher).getByRole('link', { name: 'Stoka 计划' })).toHaveAttribute('href', '/trada/stoka/')
     expect(within(switcher).getByRole('link', { name: 'PassAuth 账号中心' })).toHaveAttribute('href', '/trada/passauth/')
@@ -455,7 +455,7 @@ describe('App', () => {
       })
 
       const dialog = await screen.findByRole('dialog', { name: '登录已过期' })
-      expect(dialog).toHaveTextContent('登录已失效，请重新登录后继续使用。')
+      expect(dialog).toHaveTextContent('登录状态已过期，请重新登录后继续使用。')
 
       const requestCountBeforeClick = vi.mocked(fetch).mock.calls.length
       fireEvent.click(screen.getByRole('button', { name: '往来主体' }))
@@ -953,7 +953,7 @@ describe('App', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '暂无 FormDesk 访问权限' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '尚未开通 FormDesk 访问权限' })).toBeInTheDocument()
     expect(screen.queryByText('FormDesk module access denied')).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: '使用 PassAuth 登录' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '登录' })).not.toBeInTheDocument()

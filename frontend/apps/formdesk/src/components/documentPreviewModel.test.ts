@@ -24,10 +24,10 @@ describe('document preview presentation model', () => {
   })
 
   it('keeps display labels and required/optional state separate from presence', () => {
-    expect(missingLabelForPreviewField('originName')).toBe('提货仓')
+    expect(missingLabelForPreviewField('originName')).toBe('发货仓库')
     expect(missingLabelForPreviewField('shippingDate')).toBe('提货日期')
     expect(missingLabelForPreviewField('pickupNotes')).toBeNull()
-    const missing = ['产品', '产品', '收货仓']
+    const missing = ['产品', '产品', '收货仓库']
     const required = ['产品']
     expect(isPreviewMissing('productId', ' /\r\n ', true, missing, required)).toBe('required')
     expect(isPreviewMissing('destinationName', '', true, missing, required)).toBe('optional')
@@ -36,7 +36,7 @@ describe('document preview presentation model', () => {
     expect(isPreviewMissing('productId', '', false, missing, required)).toBe(false)
     expect(isPreviewMissing('productId', '', true, [], required)).toBe(false)
     expect(isPreviewMissing('pickupNotes', '', true, ['备注'], ['备注'])).toBe(false)
-    expect(missing).toEqual(['产品', '产品', '收货仓'])
+    expect(missing).toEqual(['产品', '产品', '收货仓库'])
   })
 
   it('creates independent padding rows without inventing product ids or quantities', () => {

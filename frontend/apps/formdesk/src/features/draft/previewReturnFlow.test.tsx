@@ -278,7 +278,7 @@ describe('组5：鉴权错误与只读预览', () => {
     }), { status })))
     render(<App />)
     if (status === 403) {
-      expect(await screen.findByRole('heading', { name: '暂无 FormDesk 访问权限' })).toBeInTheDocument()
+      expect(await screen.findByRole('heading', { name: '尚未开通 FormDesk 访问权限' })).toBeInTheDocument()
       expect(screen.getByText('合成账号无制单权限')).toBeInTheDocument()
     } else {
       expect(await screen.findByRole('link', { name: /PassAuth|登录|账号中心/ })).toBeInTheDocument()

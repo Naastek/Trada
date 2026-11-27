@@ -65,7 +65,7 @@ export function CalculatorPageContent({
         {error ? <ErrorState message={error} action={<Button onClick={onClearError}>关闭</Button>} /> : null}
         <Panel title="计算设置" titleHint="资金成本 = 占用金额 × 年利率 × 天数 ÷ 365">
           <FormGrid onSubmit={(event) => event.preventDefault()}>
-            <Field label="记录名称" error={nameError} value={name} onChange={onNameChange} placeholder="例如：华东客户 8 月订单" required />
+            <Field label="测算名称" error={nameError} value={name} onChange={onNameChange} placeholder="例如：华东客户 8 月订单" required />
             <SelectField label="币种" value={input.currency} onChange={(value) => onUpdate('currency', value as CalculationInput['currency'])} options={CURRENCY_OPTIONS} sortOptions={false} />
             <SelectField label="计价单位" value={input.unit} onChange={(value) => onUpdate('unit', value as Unit)} options={UNIT_OPTIONS} sortOptions={false} />
             <NumericField allowNegative={false} min={0} showStepper step={1} label={`合同数量（${unitLabel[input.unit]}）`} suffix={unitLabel[input.unit]} value={input.quantity} onChange={(value) => onUpdate('quantity', value)} />
@@ -89,7 +89,7 @@ export function CalculatorPageContent({
             </FormGrid>
           </Panel>
         </div>
-        <Panel title="其他成本" actions={<Button icon={<Plus size={15} />} onClick={() => onUpdate('costs', [...input.costs, { id: costId(), type: 'other', name: '其他成本', method: 'per_unit', amount: '0' }])}>增加成本项目</Button>}>
+        <Panel title="其他成本" actions={<Button icon={<Plus size={15} />} onClick={() => onUpdate('costs', [...input.costs, { id: costId(), type: 'other', name: '其他成本', method: 'per_unit', amount: '0' }])}>添加成本项目</Button>}>
           <div className="cost-list">{input.costs.map((cost) => <div className="cost-row" key={cost.id}><SelectField label="成本项目" value={cost.type} onChange={(value) => { const label = COST_TYPES.find((option) => option.value === value)?.label || '其他成本'; onUpdateCost(cost.id, { type: value, name: label, ...(value === 'freight' ? { method: 'per_vehicle' } : {}) }) }} options={COST_TYPES} sortOptions={false} /><Field label="项目名称" value={cost.name} onChange={(value) => onUpdateCost(cost.id, { name: value })} /><SelectField label="计费方式" value={cost.method} onChange={(value) => onUpdateCost(cost.id, { method: value as AdditionalCost['method'] })} options={METHOD_OPTIONS} sortOptions={false} /><NumericField allowNegative={false} label={cost.method === 'per_vehicle' ? `每车费用（${input.currency}）` : `成本金额（${input.currency}）`} suffix={input.currency} value={cost.amount} onChange={(value) => onUpdateCost(cost.id, { amount: value })} />{cost.method === 'per_vehicle' ? <><NumericField allowNegative={false} label="单车载重" suffix={cost.vehicleLoadUnit === 'kg' ? 'KG' : '吨'} value={cost.vehicleLoad || ''} onChange={(value) => onUpdateCost(cost.id, { vehicleLoad: value })} /><SelectField label="载重单位" value={cost.vehicleLoadUnit || 'ton'} onChange={(value) => onUpdateCost(cost.id, { vehicleLoadUnit: value as 'kg' | 'ton' })} options={[{ value: 'kg', label: 'KG' }, { value: 'ton', label: '吨' }]} sortOptions={false} /></> : null}<Button aria-label={`移除成本项目：${cost.name}`} disabled={saving} icon={<Trash2 size={15} />} variant="danger" onClick={() => onUpdate('costs', input.costs.filter((item) => item.id !== cost.id))}>移除成本项目</Button></div>)}</div>
         </Panel>
         <Panel title="盈利结果" hint={`按 ${input.quantity || 0} ${unitLabel[input.unit]}计算`}>

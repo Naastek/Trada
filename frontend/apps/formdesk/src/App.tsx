@@ -98,7 +98,7 @@ const APP_BRAND = appBrandFor('formdesk')
 const APP_SWITCH_OPTIONS = appSwitchOptionsFor('formdesk')
 
 function userRoleLabel(user: UserRecord): string {
-  if (user.role === 'admin') return '管理员'
+  if (user.role === 'admin') return '系统管理员'
   return '普通用户'
 }
 
@@ -219,7 +219,7 @@ function createNavigationItems(user: UserRecord): NavItem[] {
     { id: 'products', label: '产品', icon: Package, permissionKey: 'formdesk.page.products', group: 'folio' },
     { id: 'warehouses', label: '仓库', icon: Warehouse, permissionKey: 'formdesk.page.warehouses', group: 'folio' },
     { id: 'contracts', label: '合同', icon: ScrollText, permissionKey: 'formdesk.page.contracts', group: 'folio' },
-    { id: 'signingPresets', label: '签章', icon: Signature, permissionKey: 'formdesk.page.signingPresets', group: 'folio' },
+    { id: 'signingPresets', label: '印章与签名', icon: Signature, permissionKey: 'formdesk.page.signingPresets', group: 'folio' },
     { id: 'preferences', label: '偏好设置', icon: SlidersHorizontal, permissionKey: 'formdesk.page.accounts', group: 'settings' },
     ...(canAccessFormDeskSettings(user)
       ? [{ id: 'settings' as const, label: 'FormDesk 设置', icon: Settings, permissionKey: 'formdesk.page.settings' as const, group: 'settings' as const }]
@@ -246,7 +246,7 @@ function PassAuthRedirectScreen() {
 }
 
 function AccessDeniedScreen({ message }: { message: string }) {
-  return <SharedAccessDeniedScreen eyebrow={APP_BRAND.subtitle} heading="暂无 FormDesk 访问权限" message={message} />
+  return <SharedAccessDeniedScreen eyebrow={APP_BRAND.subtitle} heading="尚未开通 FormDesk 访问权限" message={message} />
 }
 
 function formDeskPreloadItems(navItems: NavItem[]): ChunkPreloadItem[] {
@@ -313,7 +313,7 @@ function FormDeskSidebarNav({
         </SidebarFolioGroup>
       ) : null}
       {settingItems.length > 0 ? (
-        <SidebarNavGroup label="制单设置">
+        <SidebarNavGroup label="设置与管理">
           {settingItems.map(renderItem)}
         </SidebarNavGroup>
       ) : null}
@@ -355,7 +355,7 @@ function FormDeskMobileMenu({
     <>
       {draftItems.map(renderItem)}
       {folioItems.length ? <MobileMenuSection label="Folio">{folioItems.map(renderItem)}</MobileMenuSection> : null}
-      {settingItems.length ? <MobileMenuSection label="制单设置">{settingItems.map(renderItem)}</MobileMenuSection> : null}
+      {settingItems.length ? <MobileMenuSection label="设置与管理">{settingItems.map(renderItem)}</MobileMenuSection> : null}
       <MobileMenuLogoutAction disabled={logoutDisabled} onLogout={onLogout} />
     </>
   )
@@ -503,7 +503,7 @@ export default function App() {
           setBootstrap(null)
           setDraft(null)
           setNeedsLogin(status === 401)
-          setAccessDeniedMessage(status === 401 ? '' : requestErrorMessage(error, '暂无 FormDesk 访问权限'))
+          setAccessDeniedMessage(status === 401 ? '' : requestErrorMessage(error, '尚未开通 FormDesk 访问权限'))
         }
       })
     return () => { active = false }
@@ -528,7 +528,7 @@ export default function App() {
         setBootstrap(null)
         setDraft(null)
         setNeedsLogin(status === 401)
-        setAccessDeniedMessage(status === 401 ? '' : requestErrorMessage(error, '暂无 FormDesk 访问权限'))
+        setAccessDeniedMessage(status === 401 ? '' : requestErrorMessage(error, '尚未开通 FormDesk 访问权限'))
       } finally {
         setLoading(false)
       }
@@ -819,8 +819,6 @@ export default function App() {
       onToggleCollapsed={() => setSidebarCollapsed((current) => !current)}
       brand={APP_BRAND}
       brandHiddenWhenCollapsed
-      collapseLabel="折叠菜单"
-      expandLabel="展开菜单"
       mainClassName="main-area"
       appSwitchOptions={APP_SWITCH_OPTIONS}
       version={getAppReleaseVersion('formdesk')}
@@ -829,8 +827,8 @@ export default function App() {
         <SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={(() => {
                 const currentUser = bootstrap.authenticatedUser ?? bootstrap.currentUser
                 const platformAdmin = currentUser.modulePermissions?.locked === true
-                const effectiveRole = platformAdmin ? '管理员' : userRoleLabel(currentUser)
-                const roleRemark = displayRemark(currentUser.roleLabel, [platformAdmin ? 'admin' : currentUser.role, effectiveRole, ...(platformAdmin ? ['平台管理员'] : [])])
+                const effectiveRole = platformAdmin ? '系统管理员' : userRoleLabel(currentUser)
+                const roleRemark = displayRemark(currentUser.roleLabel, [platformAdmin ? 'admin' : currentUser.role, effectiveRole, ...(platformAdmin ? ['平台管理员', '管理员'] : [])])
 
                 return { displayName: currentUser.name, role: effectiveRole, note: roleRemark }
               })()}>
@@ -930,7 +928,7 @@ export default function App() {
             </Suspense>
           ) : null}
           {activeView === 'signingPresets' ? (
-            <Suspense fallback={<LoadingState variant="page" message="正在加载签章管理…" />}>
+            <Suspense fallback={<LoadingState variant="page" message="正在加载印章与签名…" />}>
               <FolioSigningAssetsWorkspace
                 title="印章与签名"
                 sourceApp="formdesk"

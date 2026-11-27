@@ -28,7 +28,7 @@ describe('Calculator', () => {
         : { actor: { authUserId: 'u1', displayName: '测试用户', username: 'tester', isPlatformAdmin: false }, calculations: [savedCalculation] },
     }) as Response)
     render(<App />)
-    const name = await screen.findByLabelText('记录名称')
+    const name = await screen.findByLabelText('测算名称')
     const save = screen.getByRole('button', { name: '保存记录' })
     await waitFor(() => expect(save).toBeEnabled())
     fireEvent.click(save)
@@ -39,7 +39,7 @@ describe('Calculator', () => {
     fireEvent.change(name, { target: { value: '' } })
     fireEvent.click(screen.getByRole('button', { name: '更新记录' }))
     expect(name).toHaveAttribute('aria-invalid', 'true')
-    fireEvent.click(screen.getByRole('button', { name: '新建计算' }))
+    fireEvent.click(screen.getByRole('button', { name: '新建测算' }))
     fireEvent.click(await screen.findByRole('button', { name: '确认放弃' }))
     await waitFor(() => expect(name).toHaveValue(''))
     expect(name).not.toHaveAttribute('aria-invalid', 'true')
@@ -118,11 +118,11 @@ describe('Calculator', () => {
     render(<App />)
 
     expect(await screen.findByRole('button', { name: '八月业务测算' })).toHaveAttribute('aria-current', 'page')
-    expect(screen.getByLabelText('记录名称')).toHaveValue('八月业务测算')
+    expect(screen.getByLabelText('测算名称')).toHaveValue('八月业务测算')
     expect(window.location.search).toBe('?record=calc-august&filter=mine')
     expect(window.location.hash).toBe('#result')
 
-    fireEvent.click(screen.getByRole('button', { name: '新建计算' }))
+    fireEvent.click(screen.getByRole('button', { name: '新建测算' }))
     expect(window.location.search).toBe('?filter=mine')
     expect(window.location.hash).toBe('#result')
   })
@@ -147,7 +147,7 @@ describe('Calculator', () => {
           : { actor: { authUserId: 'u1', displayName: '测试用户', username: 'tester', isPlatformAdmin: false }, calculations: [] },
     }) as Response)
     render(<App />)
-    fireEvent.change(await screen.findByLabelText('记录名称'), { target: { value: '八月业务测算' } })
+    fireEvent.change(await screen.findByLabelText('测算名称'), { target: { value: '八月业务测算' } })
     const saveButton = screen.getByRole('button', { name: '保存记录' })
     await waitFor(() => expect(saveButton).toBeEnabled())
 
@@ -183,7 +183,7 @@ describe('Calculator', () => {
   })
   it('adds another cost row from the explicit action', async () => {
     render(<App />); await screen.findByText('测试用户')
-    await userEvent.click(screen.getByRole('button', { name: '增加成本项目' }))
+    await userEvent.click(screen.getByRole('button', { name: '添加成本项目' }))
     await waitFor(() => expect(screen.getAllByDisplayValue('其他成本')).toHaveLength(1))
   })
   it('keeps the destructive cost-removal action explicit', async () => {
@@ -228,7 +228,7 @@ describe('Calculator', () => {
     render(<App />); await screen.findByText('测试用户')
 
     fireEvent.click(screen.getByRole('button', { name: '用户菜单' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: '退出到登录页' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '退出登录' }))
 
     await waitFor(() => expect(vi.mocked(fetch)).toHaveBeenCalledWith(
       '/trada/passauth/api/auth/logout',
@@ -249,7 +249,7 @@ describe('Calculator', () => {
   })
   it('keeps the session gate non-dismissible and blocks workspace actions after a save returns 401', async () => {
     render(<App />)
-    const recordName = await screen.findByLabelText('记录名称')
+    const recordName = await screen.findByLabelText('测算名称')
     fireEvent.change(recordName, { target: { value: '过期前的测算草稿' } })
     const saveButton = screen.getByRole('button', { name: '保存记录' })
     await waitFor(() => expect(saveButton).toBeEnabled())
@@ -269,11 +269,11 @@ describe('Calculator', () => {
     expect(screen.getByRole('dialog', { name: '登录已过期' })).toBeVisible()
 
     const requestCount = vi.mocked(fetch).mock.calls.length
-    fireEvent.click(screen.getByRole('button', { name: '新建计算' }))
+    fireEvent.click(screen.getByRole('button', { name: '新建测算' }))
     fireEvent.click(saveButton)
     expect(fireEvent.keyDown(recordName, { key: 'a' })).toBe(false)
     expect(recordName).toHaveValue('过期前的测算草稿')
     expect(fetch).toHaveBeenCalledTimes(requestCount)
-    expect(screen.queryByText('计算记录已保存')).not.toBeInTheDocument()
+    expect(screen.queryByText('测算记录已保存')).not.toBeInTheDocument()
   })
 })

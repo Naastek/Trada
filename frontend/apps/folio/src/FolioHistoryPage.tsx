@@ -62,7 +62,7 @@ export function FolioHistoryPage({ header, boot, onOpenRecord }: { header?: Reac
       }
       setChanges(previous => next ? [...new Map([...previous, ...matching].map(change => [change.id, change])).values()] : matching)
       setCursor(nextCursor)
-    } catch { if (requestId.current === id && !background) setError('修改记录加载失败，请重试。') }
+    } catch { if (requestId.current === id && !background) setError('变更记录加载失败，请重试。') }
     finally { if (requestId.current === id) { setLoading(false); inFlight.current = false } }
   }, [boot.actor.authUserId, boot.records])
   useEffect(() => { void load(applied); const sequence = requestId; return () => { sequence.current++ } }, [applied, load])
@@ -120,11 +120,11 @@ export function FolioHistoryPage({ header, boot, onOpenRecord }: { header?: Reac
       onRemove: () => updateFilter({ actor: '' }),
     })
   }
-  return <Page title="修改记录">
+  return <Page title="变更记录">
     {header}
     <TableToolbar
       activeFilters={activeFilterChips}
-      label="筛选修改记录"
+      label="筛选变更记录"
       summary={loading ? '正在加载…' : `当前 ${changes.length} 条`}
       onReset={hasFilters ? () => { setDraft(empty); apply(empty) } : undefined}
       actions={<Button disabled={loading} onClick={() => void load(applied)}>刷新</Button>}
@@ -139,7 +139,7 @@ export function FolioHistoryPage({ header, boot, onOpenRecord }: { header?: Reac
       />
     </TableToolbar>
     {error ? <ErrorState message={error} action={<Button onClick={() => void load(applied)}>重试</Button>} /> : null}
-    {loading ? <LoadingState message="正在加载修改记录" /> : null}
+    {loading ? <LoadingState message="正在加载变更记录…" /> : null}
     <FolioChangeList
       changes={changes}
       catalogs={boot.catalogs}
@@ -198,7 +198,7 @@ export function FolioHistoryPage({ header, boot, onOpenRecord }: { header?: Reac
       }}
       onOpenRecord={onOpenRecord}
     />
-    {!loading && !error && !changes.length ? <EmptyState message="没有匹配的修改记录。" /> : null}
+    {!loading && !error && !changes.length ? <EmptyState message="没有匹配的变更记录。" /> : null}
     {cursor ? <Button disabled={loading} onClick={() => { if (!inFlight.current) void load(applied, cursor) }}>加载更早记录</Button> : null}
   </Page>
 }

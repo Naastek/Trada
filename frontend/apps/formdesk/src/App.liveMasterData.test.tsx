@@ -40,6 +40,6 @@ it('keeps an open business-settings editor when refreshed master data arrives', 
   await userEvent.click(within(dialog).getByRole('combobox', { name: '默认提货抬头' }))
   await userEvent.click(screen.getByRole('option', { name: company.shortName || company.name }))
   view.rerender(<PersonalPreferences bootstrap={{ ...bootstrap, currentUser: { ...bootstrap.currentUser }, masterData: { ...bootstrap.masterData, customers: [...bootstrap.masterData.customers, { id: 'new', name: '后台新增', shortName: '' }] } }} onBootstrapChange={onSaved} />)
-  await waitFor(() => expect(screen.getByRole('heading', { name: '个人偏好' })).toBeInTheDocument())
+  await waitFor(() => expect(screen.getByRole('heading', { name: '偏好设置' })).toBeInTheDocument())
   expect(screen.getByRole('combobox', { name: '默认提货抬头' })).toHaveTextContent(company.shortName || company.name)
 })

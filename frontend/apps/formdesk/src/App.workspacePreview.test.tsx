@@ -71,8 +71,8 @@ function createPreviewFixture(signatureLayers?: SignatureLayerState) {
 
     const footer = container.querySelector('.sidebar-footer')
     expect(footer).not.toBeNull()
-    expect(footer?.querySelector('.sidebar-user-menu__metadata')).toHaveTextContent(/^管理员 备注：制单审核$/)
-    expect(footer?.querySelector('.sidebar-user-menu__role')).toHaveTextContent(/^管理员$/)
+    expect(footer?.querySelector('.sidebar-user-menu__metadata')).toHaveTextContent(/^系统管理员 备注：制单审核$/)
+    expect(footer?.querySelector('.sidebar-user-menu__role')).toHaveTextContent(/^系统管理员$/)
     expect(footer?.querySelector('.sidebar-user-menu__remark')).toHaveTextContent(/^备注：制单审核$/)
   })
 
@@ -103,8 +103,8 @@ function createPreviewFixture(signatureLayers?: SignatureLayerState) {
     expect(await screen.findByRole('heading', { name: '制单台' })).toBeInTheDocument()
 
     const footer = container.querySelector('.sidebar-footer')
-    expect(footer?.querySelector('.sidebar-user-menu__metadata')).toHaveTextContent(/^管理员 备注：制单审核$/)
-    expect(footer?.querySelector('.sidebar-user-menu__role')).toHaveTextContent(/^管理员$/)
+    expect(footer?.querySelector('.sidebar-user-menu__metadata')).toHaveTextContent(/^系统管理员 备注：制单审核$/)
+    expect(footer?.querySelector('.sidebar-user-menu__role')).toHaveTextContent(/^系统管理员$/)
     expect(footer?.querySelector('.sidebar-user-menu__remark')).toHaveTextContent(/^备注：制单审核$/)
   })
 
@@ -136,7 +136,7 @@ function createPreviewFixture(signatureLayers?: SignatureLayerState) {
 
     const footer = container.querySelector('.sidebar-footer')
     expect(footer).not.toHaveTextContent('备注：')
-    expect(within(footer as HTMLElement).getByText('管理员')).toBeInTheDocument()
+    expect(within(footer as HTMLElement).getByText('系统管理员')).toBeInTheDocument()
   })
 
   it('shows draft completion status and jumps to the first missing field', async () => {
@@ -259,7 +259,7 @@ function createPreviewFixture(signatureLayers?: SignatureLayerState) {
     window.dispatchEvent(beforeUnloadEvent)
     expect(beforeUnloadEvent.defaultPrevented).toBe(false)
 
-    await userEvent.click(screen.getByRole('button', { name: '签章' }))
+    await userEvent.click(screen.getByRole('button', { name: '印章与签名' }))
     expect(screen.queryByRole('dialog', { name: '放弃未保存的制单内容？' })).not.toBeInTheDocument()
     expect(await screen.findByRole('heading', { name: '印章与签名' })).toBeInTheDocument()
   })
@@ -375,7 +375,7 @@ function createPreviewFixture(signatureLayers?: SignatureLayerState) {
     expect(appStyles).not.toContain('.draft-floating-export')
     expect(appStyles).not.toContain('.draft-floating-signing-trigger')
 
-    const collapseButton = screen.getByRole('button', { name: '折叠菜单' })
+    const collapseButton = screen.getByRole('button', { name: '收起导航' })
     expect(collapseButton).toHaveClass('sidebar-collapse-button')
     expect(collapseButton.querySelector('svg')).toHaveClass('lucide-chevron-left')
     // FormDesk's shell (incl. the collapse control) comes from the shared @trada/ui AppShell;
@@ -390,7 +390,7 @@ function createPreviewFixture(signatureLayers?: SignatureLayerState) {
     await userEvent.click(collapseButton)
 
     expect(container.querySelector('.app-shell--sidebar-collapsed')).toBeInTheDocument()
-    const expandButton = screen.getByRole('button', { name: '展开菜单' })
+    const expandButton = screen.getByRole('button', { name: '展开导航' })
     expect(expandButton).toHaveClass('sidebar-collapse-button')
     expect(expandButton.querySelector('svg')).toHaveClass('lucide-chevron-right')
   })
@@ -451,7 +451,7 @@ function createPreviewFixture(signatureLayers?: SignatureLayerState) {
 
     const mobileNavigation = screen.getByRole('navigation', { name: '手机导航' })
     expect(within(mobileNavigation).getByRole('button', { name: '往来主体' })).toBeInTheDocument()
-    expect(within(mobileNavigation).getByRole('button', { name: '签章' })).toBeInTheDocument()
+    expect(within(mobileNavigation).getByRole('button', { name: '印章与签名' })).toBeInTheDocument()
     expect(within(mobileNavigation).getByRole('button', { name: '偏好设置' })).toBeInTheDocument()
     expect(within(mobileNavigation).getByRole('button', { name: 'FormDesk 设置' })).toBeInTheDocument()
 

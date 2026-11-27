@@ -42,7 +42,7 @@ it('distinguishes unknown Feishu actor, occurrence time and absent old evidence 
 it('keeps a failed history request retryable and labels polling snapshots without inventing past edits', async () => {
   vi.mocked(fetch).mockResolvedValueOnce(json({ message: 'failure' }, 503)).mockResolvedValueOnce(json({ changes: [{ ...change, action: 'synced_from_feishu', origin: { system: 'feishu' }, actor: { displayName: null }, occurredAt: null, evidence: { kind: 'snapshot', exactFieldEvidence: false } }], revisions: [] }))
   mount()
-  expect(await screen.findByText('修改记录加载失败，请重试。')).toBeInTheDocument()
+  expect(await screen.findByText('变更记录加载失败，请重试。')).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: '重试' }))
   expect(await screen.findByText('资料快照，飞书')).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: '查看内容' }))

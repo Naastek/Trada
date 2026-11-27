@@ -189,7 +189,7 @@ function SigningPreviewHarness() {
 
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
-    await userEvent.click(screen.getByRole('button', { name: '签章' }))
+    await userEvent.click(screen.getByRole('button', { name: '印章与签名' }))
 
     expect(await screen.findByRole('heading', { name: '印章与签名' })).toBeInTheDocument()
     expect(await screen.findByText('默认图章')).toBeInTheDocument()
@@ -305,7 +305,7 @@ function SigningPreviewHarness() {
 
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
-    await userEvent.click(screen.getByRole('button', { name: '签章' }))
+    await userEvent.click(screen.getByRole('button', { name: '印章与签名' }))
     await screen.findByRole('heading', { name: '印章与签名' })
     await userEvent.click(await screen.findByRole('tab', { name: /我的签名/ }))
 

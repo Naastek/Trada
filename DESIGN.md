@@ -1,6 +1,6 @@
 # Trada UI 硬约束速查（DESIGN.md）
 
-本文件面向人和 AI 工具，提炼 Trada 全站 10 个子应用（PassAuth、FormDesk、Stoka、Seal、Expenses、Richer、Calculator、Folio、Buttercheck、Label）的 UI 硬约束与取舍边界。详细组件契约、交互细则、护栏测试与例外登记以 [docs/ui/trada-ui-design-system.md](docs/ui/trada-ui-design-system.md) 为唯一规则来源；本文件不复制长规范，改动规则时先更新该唯一来源。
+本文件面向人和 AI 工具，提炼 Trada 全站 11 个子应用（PassAuth、FormDesk、Stoka、Seal、Expenses、Richer、Calculator、Folio、Buttercheck、Label、Pacta）的 UI 硬约束与取舍边界。详细组件契约、交互细则、护栏测试与例外登记以 [docs/ui/trada-ui-design-system.md](docs/ui/trada-ui-design-system.md) 为唯一规则来源；本文件不复制长规范，改动规则时先更新该唯一来源。
 
 ## 定位与视觉锚点
 
@@ -12,7 +12,7 @@
 
 ## 全站默认防冗余硬约束
 
-以下规则默认适用于全部 10 个运行中应用及未来新增应用：
+以下规则默认适用于全部 11 个运行中应用及未来新增应用：
 
 1. **禁嵌套框与多余分割线**：禁止框套框（不得在 `Panel` 或描边卡片内再套带边框的卡片/盒子）。区块层级优先用间距、排版权重和浅底色（`--color-surface-subtle` / `--color-surface-alt`）区分，不靠层层描边和多余 `<hr>` / 分割线堆砌边界；仅在相邻同级区块确有混淆风险时（表格行分隔、Modal 底部操作栏、独立底部危险管理区）保留单条细线（`--color-divider`）。
 2. **禁解释界面自身的副标题与问号说明气泡**：`Page` 默认标题 `sr-only`、无可见页头描述；主工作区页面、面板与表单不添加解释界面自身用途的副标题或说明段落（如“在这里管理…”、“点击下方按钮…”），也不默认在标签或标题旁堆放问号/信息说明气泡。仅当存在无法从标签本身读出的真实业务口径、计算公式或数据来源时，才使用共享 `Panel.titleHint` / `HelpTip`（每语义分组最多一个）；当前错误、阻断、权限限制与不可逆后果必须直接就地展示，不得藏进气泡。

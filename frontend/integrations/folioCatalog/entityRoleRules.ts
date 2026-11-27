@@ -55,7 +55,7 @@ export function entityFieldDescription(
 ): string | undefined {
   if (catalogKey !== 'entities') return undefined
   if (fieldName === '主体用途') {
-    return '我方主体 → 提货/送货抬头；往来主体 → 需配合下方标签使用'
+    return '我方主体 → 单据抬头；往来主体 → 需配合下方往来角色使用'
   }
   if (fieldName === '往来角色') {
     return '供应商 → 上游公司；客户 → 客户；物流商 → 物流承运（勾选后自动补入往来主体）'

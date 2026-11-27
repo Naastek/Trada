@@ -784,6 +784,7 @@ export function ConfirmDialog({
         </label>
       ) : null}
       <ModalActions align="end">
+        <Button onClick={onCancel}>{cancelLabel}</Button>
         <Button
           data-modal-initial-focus={requiredText ? undefined : 'true'}
           disabled={!canConfirm}
@@ -792,7 +793,6 @@ export function ConfirmDialog({
         >
           {confirmLabel}
         </Button>
-        <Button onClick={onCancel}>{cancelLabel}</Button>
       </ModalActions>
     </Modal>
   )

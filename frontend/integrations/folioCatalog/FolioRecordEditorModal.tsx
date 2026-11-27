@@ -296,7 +296,7 @@ export function FolioRecordEditorModal({
       return (
         <ChoiceSelectField
           key={field.name}
-          label={field.name === '往来角色' ? '标签' : field.name}
+          label={field.name}
           description={entityFieldDescription(catalog?.key, field.name)}
           allLabel={field.type === 'link' && !field.required ? '不关联' : '未选择'}
           allowMultiSelect={field.type === 'multiSelect' || !field.single}
@@ -323,13 +323,12 @@ export function FolioRecordEditorModal({
         <div className="folio-attachments" key={field.name}>
           <FileInput
             accept="image/*,.pdf"
-            buttonLabel="选择附件"
             disabled={disabled || uploading || !hasCapability('attachments.upload')}
             error={err}
             formats={['图片', 'PDF']}
             label={field.name}
             multiple
-            placeholder="选择、拖拽或粘贴附件"
+            placeholder="未选择文件"
             onFilesSelect={(files) => void addFiles(field, files)}
           />
           {attachments.map((item) => (
@@ -406,7 +405,7 @@ export function FolioRecordEditorModal({
                 <Tab id="details">资料详情</Tab>
                 {showContacts ? <Tab id="contacts">联系人</Tab> : null}
                 {showStamps ? <Tab id="stamps">印章</Tab> : null}
-                {showHistory ? <Tab id="history">变更历史</Tab> : null}
+                {showHistory ? <Tab id="history">变更记录</Tab> : null}
               </TabList>
               <TabPanel id="details" className="folio-detail-panel" shouldForceMount>
                 <Stack>

@@ -41,7 +41,7 @@ describe('FormDesk Design Mode', () => {
     await userEvent.click(screen.getByRole('button', { name: '偏好设置' }))
 
     expect(await screen.findByRole('heading', { name: '偏好设置' })).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('tab', { name: '账号与签名' }))
+    await userEvent.click(screen.getByRole('tab', { name: '个人签名' }))
     expect(screen.getAllByText('设计模式制单员').length).toBeGreaterThan(0)
   })
 

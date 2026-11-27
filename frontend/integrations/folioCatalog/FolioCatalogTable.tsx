@@ -510,7 +510,6 @@ export function FolioCatalogTable({
     if (key === 'weight') return '每包装净重'
     if (key === 'code') return '编号'
     if (key === 'sync') return '同步状态'
-    if (key === '往来角色') return '标签'
     return key
   }
   function editableField(record: FolioRecord, key: string) {
@@ -900,7 +899,7 @@ export function FolioCatalogTable({
             {!loadingGrouping && visibleEmptyKind && !rowEditor ? (
               <TableEmptyState
                 colSpan={columnCount}
-                title={visibleEmptyKind === 'none' && !activeFilters.length && !scoped ? '暂无资料。' : '没有匹配的资料。'}
+                title={visibleEmptyKind === 'none' && !activeFilters.length && !scoped ? '暂无资料' : '没有匹配的资料'}
                 message={visibleEmptyKind === 'filtered' || activeFilters.length || scoped ? '请调整搜索或筛选后重试。' : `还没有${catalog.label}。`}
               />
             ) : null}

@@ -27,7 +27,7 @@ describe('Folio read-only preview entry preview', () => {
 
   it('shows the target account\'s edit entries as disabled and never as live controls', async () => {
     mountAs({ canEdit: true, permissionKeys: ['records.view', 'records.create', 'records.edit', 'sync.run'] })
-    const create = await screen.findByRole('button', { name: '新增往来集团' })
+    const create = await screen.findByRole('button', { name: '新建往来集团' })
     expect(create).toBeDisabled()
     expect(create).toHaveAttribute('title', expect.stringContaining('只读模拟'))
     expect(screen.getByRole('button', { name: '同步' })).toBeDisabled()
@@ -39,7 +39,7 @@ describe('Folio read-only preview entry preview', () => {
   it('does not advertise entries the target account lacks', async () => {
     mountAs({ canEdit: true, permissionKeys: ['records.view'] })
     await screen.findByRole('button', { name: '查看资料 · GRP-001' })
-    expect(screen.queryByRole('button', { name: '新增往来集团' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '新建往来集团' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '编辑' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '同步' })).not.toBeInTheDocument()
   })

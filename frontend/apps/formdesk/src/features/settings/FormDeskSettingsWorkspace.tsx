@@ -132,7 +132,7 @@ function CustomerPermissionsPanel({
   return (
     <Panel title="账号客户权限">
       <Stack>
-        <p>控制各制单员在制单台可见与可选用的 Folio 客户范围；管理员默认可见全部客户。</p>
+        <p>控制各成员在制单台可见与可选用的 Folio 往来主体（客户）范围；系统管理员默认可见全部客户。</p>
         {loading ? <LoadingState message="正在加载客户权限…" /> : null}
         {error ? <ErrorState message={error} /> : null}
         {!loading && data ? (
@@ -157,7 +157,7 @@ function CustomerPermissionsPanel({
                 <thead>
                   <tr>
                     <th>往来主体（客户）</th>
-                    <th>可操作制单员</th>
+                    <th>可操作成员</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -171,8 +171,8 @@ function CustomerPermissionsPanel({
                         <td>
                           <ChoiceSelectControl
                             allowMultiSelect
-                            ariaLabel={`${customer.shortName || customer.name} 可操作制单员`}
-                            label="可操作制单员"
+                            ariaLabel={`${customer.shortName || customer.name} 可操作成员`}
+                            label="可操作成员"
                             allLabel="未分配"
                             disabled={readOnly || savingId === customer.id}
                             options={data.users.map((user) => ({ value: user.id, label: user.name || user.username }))}

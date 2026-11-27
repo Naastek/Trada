@@ -54,7 +54,7 @@ export function FolioHistory({ active, record, catalog, catalogs, records, actor
         revisions: cursor ? [...new Map([...(previous?.revisions ?? []), ...(result.revisions ?? [])].map(item => [item.version, item])).values()] : result.revisions ?? [],
       }))
     } catch {
-      setError('修改记录加载失败，请重试。')
+      setError('变更记录加载失败，请重试。')
     } finally {
       pending.current = false
       setLoading(false)
@@ -69,17 +69,17 @@ export function FolioHistory({ active, record, catalog, catalogs, records, actor
 
   const { changes = [], revisions = [], nextCursor } = history ?? {}
   const snapshots = new Map(revisions.map(revision => [revision.version, revision]))
-  return <section className="folio-history" aria-label="变更历史">
+  return <section className="folio-history" aria-label="变更记录">
     <div className="folio-history__toolbar">
       <Button aria-pressed={!showVersions} onClick={() => setShowVersions(false)}>修改时间线</Button>
       <Button aria-pressed={showVersions} onClick={() => setShowVersions(true)}>按版本号查快照</Button>
       <TextAction disabled={loading} onClick={() => void load()}>刷新</TextAction>
     </div>
-    {loading ? <LoadingState message="正在加载变更历史" /> : null}
+    {loading ? <LoadingState message="正在加载变更记录…" /> : null}
     {error ? <ErrorState message={error} action={<Button onClick={() => void load()}>重试</Button>} /> : null}
     {showVersions && history ? <FolioVersions revisions={revisions} value={selectedVersion} onChange={setSelectedVersion} catalog={catalog} catalogs={catalogs} records={records} /> : null}
     <div hidden={showVersions}>
-      {history && !changes.length ? <EmptyState message="暂无修改记录" /> : null}
+      {history && !changes.length ? <EmptyState message="暂无变更记录" /> : null}
       {changes.length ? <FolioChangeList changes={changes} catalogs={catalogs} records={records} actor={actor}
         renderSnapshot={version => {
           const revision = snapshots.get(version)

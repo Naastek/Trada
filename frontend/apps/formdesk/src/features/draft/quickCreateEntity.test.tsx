@@ -208,7 +208,7 @@ describe('DraftWorkbench quick-create entity actions', () => {
 
       const dialog = await screen.findByRole('dialog', { name: '新建主体' })
       expect(within(dialog).getByRole('combobox', { name: '选择主体用途' })).toHaveTextContent(expectedUsage)
-      expect(within(dialog).getByRole('combobox', { name: '选择标签' })).toHaveTextContent(expectedRole)
+      expect(within(dialog).getByRole('combobox', { name: '选择往来角色' })).toHaveTextContent(expectedRole)
 
       fireEvent.change(within(dialog).getByRole('textbox', { name: '全名' }), { target: { value: createdName } })
       fireEvent.click(within(dialog).getByRole('button', { name: '保存资料' }))

@@ -100,5 +100,5 @@ export function AppSettingsWorkspace({ bootstrap, onToast, embedded = false }: {
     </div>
   )
 
-  return embedded ? content : <Page title="设置">{content}</Page>
+  return embedded ? content : <Page title="FormDesk 设置">{content}</Page>
 }

@@ -215,22 +215,23 @@ export default function App() {
   }
 
   if (sessionExpired || sessionEnded) return <FullscreenState><SessionExpiredDialog open loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.buttercheck}`} /></FullscreenState>
-  if (loading && !shellSnapshot) return <FullscreenState loading><LoadingState message="为了黄油！正在加载" /></FullscreenState>
+  if (loading && !shellSnapshot) return <FullscreenState loading><LoadingState message="正在加载 Buttercheck…" /></FullscreenState>
   if (authStatus === 401) return <PassAuthRedirectScreen eyebrow={APP_BRAND.subtitle} module="buttercheck" />
-  if (authStatus === 403) return <AccessDeniedScreen eyebrow={APP_BRAND.subtitle} heading={`尚未开通${APP_BRAND.subtitle}`} message="请联系平台管理员开通访问权限。" />
+  if (authStatus === 403) return <AccessDeniedScreen eyebrow={APP_BRAND.subtitle} heading="尚未开通 Buttercheck 访问权限" message="请联系系统管理员在账号中心开通 Buttercheck（为了黄油！）访问权限。" />
   if (!loading && !actor) return <FullscreenState><ErrorState message={error || `${APP_BRAND.subtitle}加载失败`} action={<Button onClick={() => window.location.reload()}>重试</Button>} /></FullscreenState>
   const hasMaterials = Boolean(task?.materials.length)
   const shellDisplayName = actor || shellSnapshot?.displayName || ''
   const shellAdmin = actor ? isPlatformAdmin : shellSnapshot?.isPlatformAdmin === true
   const shellAuthUserId = authUserId ?? shellSnapshot?.authUserId ?? null
   const navItem = (mobile = false) => <button aria-current="page" className={mobile ? 'mobile-menu__item mobile-menu__item--active' : 'nav-item nav-item--active'} type="button" title="即时核对"><ScanSearch size={16} /><span>即时核对</span></button>
-  return <AccountThemeProvider toastEventName="buttercheck:toast" authUserId={shellAuthUserId}><FeishuSettingsProvider key={shellDisplayName} disabled={loading || sessionExpired}><AppShell appSwitchOptions={APP_SWITCH_OPTIONS} brand={APP_BRAND} collapsed={collapsed} onToggleCollapsed={() => setCollapsed((value) => !value)} version={getAppReleaseVersion('buttercheck')} nav={<nav aria-label={`${APP_BRAND.subtitle}主导航`} className="nav-list butter-nav">{navItem()}</nav>} footer={<SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={{ displayName: shellDisplayName, role: shellAdmin ? '管理员' : '普通用户' }}>
-<SidebarUserMenuAction disabled={loggingOut} icon={<LogOut size={15} />} label="退出并清除当前核对" onClick={() => void logout()} />
-</SidebarUserMenu>} mobile={{ productActions: <FeishuSettingsMobileAction />, menuOpen, onToggleMenu: () => setMenuOpen((value) => !value), subtitle: hasMaterials ? '当前资料' : '上传资料', menu: <>{navItem(true)}<p className="butter-exit-note">退出后清除当前核对</p><MobileMenuLogoutAction disabled={loggingOut} onLogout={() => void logout()} /></> }} overlay={<>{logoutError && !sessionExpired ? <ErrorState className="logout-error-banner" message={logoutError} action={<Button onClick={() => void logout()}>重试退出</Button>} /> : null}<SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.buttercheck}`} /></>}>
+  return <AccountThemeProvider toastEventName="buttercheck:toast" authUserId={shellAuthUserId}><FeishuSettingsProvider key={shellDisplayName} disabled={loading || sessionExpired}><AppShell appSwitchOptions={APP_SWITCH_OPTIONS} brand={APP_BRAND} collapsed={collapsed} onToggleCollapsed={() => setCollapsed((value) => !value)} version={getAppReleaseVersion('buttercheck')} nav={<nav aria-label={`${APP_BRAND.subtitle}主导航`} className="nav-list butter-nav">{navItem()}</nav>} footer={<SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={{ displayName: shellDisplayName, role: shellAdmin ? '系统管理员' : '普通用户' }}>
+<p className="butter-exit-note">退出后将清除当前核对内容</p>
+<SidebarUserMenuAction disabled={loggingOut} icon={<LogOut size={15} />} label="退出登录" onClick={() => void logout()} />
+</SidebarUserMenu>} mobile={{ productActions: <FeishuSettingsMobileAction />, menuOpen, onToggleMenu: () => setMenuOpen((value) => !value), subtitle: hasMaterials ? '当前资料' : '上传资料', menu: <>{navItem(true)}<p className="butter-exit-note">退出后将清除当前核对内容</p><MobileMenuLogoutAction disabled={loggingOut} onLogout={() => void logout()} /></> }} overlay={<>{logoutError && !sessionExpired ? <ErrorState className="logout-error-banner" message={logoutError} action={<Button onClick={() => void logout()}>重试退出</Button>} /> : null}<SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.buttercheck}`} /></>}>
     {loading ? (
-      <LoadingState variant="page" message="为了黄油！正在加载" />
+      <LoadingState variant="page" message="正在加载 Buttercheck…" />
     ) : (
-      <Suspense fallback={<LoadingState variant="page" message="为了黄油！正在加载" />}>
+      <Suspense fallback={<LoadingState variant="page" message="正在加载 Buttercheck…" />}>
         <ButtercheckMainContent
           task={task}
           batch={batch}

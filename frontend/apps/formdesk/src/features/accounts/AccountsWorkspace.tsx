@@ -149,7 +149,7 @@ export function AccountsWorkspace({
         </div>
       </section>
       <section className="panel account-signature-panel" aria-labelledby="account-signature-title">
-        <div className="panel-heading"><h2 id="account-signature-title">我的签名</h2></div>
+        <div className="panel-heading"><h2 id="account-signature-title">个人签名</h2></div>
         <FileInput disabled={readOnly} accept="image/*" file={signatureFile} label="签名图片" placeholder="未选择图片" instruction="选择、拖拽或粘贴图片" onFileSelect={(file) => void readAccountSignatureFile(file)} onReject={(message) => onToast(message, 'error')} />
         {signatureImage ? <div className="account-signature-preview"><img alt="当前账号签名" src={signatureImage} /><Button disabled={readOnly} variant="danger" onClick={() => setSignatureImage('')}>移除签名</Button></div> : <EmptyState className="muted account-signature-empty" title={null} message="未配置签名图片。" />}
         <div className="form-actions"><Button variant="primary" disabled={isSaving || readOnly} onClick={() => void saveSignature()} loading={isSaving}>保存签名</Button></div>
@@ -157,5 +157,5 @@ export function AccountsWorkspace({
     </div>
   )
 
-  return embedded ? content : <Page title="账号">{content}</Page>
+  return embedded ? content : <Page title="偏好设置">{content}</Page>
 }

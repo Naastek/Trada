@@ -118,7 +118,7 @@ export interface LoadingStateProps {
 const DEFAULT_LOADING_DELAY_MS = 200
 
 export function LoadingState({
-  message = '加载中...',
+  message = '加载中…',
   className,
   variant = 'block',
   delayMs = DEFAULT_LOADING_DELAY_MS,

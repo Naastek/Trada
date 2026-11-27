@@ -74,7 +74,7 @@ export const settingsPanelLabels: Record<SettingsPanel, string> = {
   products: '产品',
   contracts: '合同',
   warehouses: '仓库',
-  signingPresets: '签章',
+  signingPresets: '印章与签名',
 }
 
 export function formDeskEffectivePermissionKeys(user: UserRecord): string[] | null {

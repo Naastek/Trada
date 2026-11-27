@@ -108,7 +108,7 @@ export default function App() {
     setNameError(''); setSelectedId(record.id); setName(record.name); const savedInput = normalizeSavedInput(record.input); setInput(savedInput); setCustomDays(customDayModes(savedInput)); setResult(record.result); setCalculationError(''); setMenuOpen(false); setDirty(false); replaceCalculationId(record.id)
   }
   async function newCalculation(skipConfirm = false) {
-    if (!skipConfirm && dirty && !(await confirm({ title: '放弃未保存的测算修改？', message: '当前测算内容尚未保存，新建计算将清空当前输入。', confirmLabel: '确认放弃' }))) return
+    if (!skipConfirm && dirty && !(await confirm({ title: '放弃未保存的测算修改？', message: '当前测算内容尚未保存，新建测算将清空当前输入。', confirmLabel: '确认放弃' }))) return
     setNameError(''); setSelectedId(null); setName(''); setInput(emptyInput()); setCustomDays({ purchase: false, sale: false }); setResult(null); setCalculationError(''); setDirty(false); setMenuOpen(false); replaceCalculationId(null)
   }
   async function save() {
@@ -133,7 +133,7 @@ export default function App() {
       setSelectedId(saved.id)
       setResult(saved.result)
       setDirty(false)
-      notifyCalculatorToast('计算记录已保存', 'success')
+      notifyCalculatorToast('测算记录已保存', 'success')
       replaceCalculationId(saved.id)
     } catch (cause) {
       setError((cause instanceof ApiError && cause.message) || '保存失败')
@@ -149,26 +149,26 @@ export default function App() {
   }, [recordQuery, records])
   const recordNav = (mobile = false) => {
     const itemClass = mobile ? 'mobile-menu__item' : 'nav-item'
-    return <><button className={itemClass} type="button" title="新建计算" onClick={() => void newCalculation()}><FilePlus2 size={15} /><span>新建计算</span></button>{!mobile && !collapsed && records.length > 0 ? <div className="calculator-nav-search"><SearchField ariaLabel="搜索历史测算" clearable placeholder="搜索记录" size="compact" value={recordQuery} onValueChange={setRecordQuery} /></div> : null}{filteredRecords.length ? filteredRecords.map((record) => <button aria-current={record.id === selectedId ? 'page' : undefined} className={record.id === selectedId ? `${itemClass} ${itemClass}--active` : itemClass} key={record.id} title={record.name} type="button" onClick={() => void chooseRecord(record)}><Calculator size={15} /><span className="nav-item__label">{record.name}</span></button>) : <span className="calculator-nav-empty">{records.length ? '无匹配记录' : '尚无保存记录'}</span>}</>
+    return <><button className={itemClass} type="button" title="新建测算" onClick={() => void newCalculation()}><FilePlus2 size={15} /><span>新建测算</span></button>{!mobile && !collapsed && records.length > 0 ? <div className="calculator-nav-search"><SearchField ariaLabel="搜索历史测算" clearable placeholder="搜索记录" size="compact" value={recordQuery} onValueChange={setRecordQuery} /></div> : null}{filteredRecords.length ? filteredRecords.map((record) => <button aria-current={record.id === selectedId ? 'page' : undefined} className={record.id === selectedId ? `${itemClass} ${itemClass}--active` : itemClass} key={record.id} title={record.name} type="button" onClick={() => void chooseRecord(record)}><Calculator size={15} /><span className="nav-item__label">{record.name}</span></button>) : <span className="calculator-nav-empty">{records.length ? '无匹配记录' : '尚无保存记录'}</span>}</>
   }
-  if (loading && !shellSnapshot) return <FullscreenState loading><LoadingState message="Calculator 正在加载" /></FullscreenState>
+  if (loading && !shellSnapshot) return <FullscreenState loading><LoadingState message="正在加载 Calculator…" /></FullscreenState>
   if (authStatus === 401) return <PassAuthRedirectScreen eyebrow={APP_BRAND.subtitle} module="calculator" />
-  if (authStatus === 403) return <AccessDeniedScreen eyebrow={APP_BRAND.subtitle} heading="尚未开通 Calculator" message="请联系平台管理员在账号中心开通 Calculator 访问权限。" />
+  if (authStatus === 403) return <AccessDeniedScreen eyebrow={APP_BRAND.subtitle} heading="尚未开通 Calculator 访问权限" message="请联系系统管理员在账号中心开通 Calculator（盈利测算）访问权限。" />
   if (!loading && !actorName) return <FullscreenState><ErrorState message={error || 'Calculator 加载失败'} action={<Button onClick={() => window.location.reload()}>重试</Button>} /></FullscreenState>
   const shellDisplayName = actorName || shellSnapshot?.displayName || ''
   const shellAdmin = actorName ? admin : shellSnapshot?.isPlatformAdmin === true
   const shellAuthUserId = authUserId ?? shellSnapshot?.authUserId ?? null
   return <AccountThemeProvider toastEventName="calculator:toast" authUserId={shellAuthUserId}><FeishuSettingsProvider key={shellDisplayName} disabled={loading || sessionExpired}><AppShell collapsed={collapsed} onToggleCollapsed={() => setCollapsed((value) => !value)} brand={APP_BRAND} appSwitchOptions={APP_SWITCH_OPTIONS} version={getAppReleaseVersion('calculator')}
     nav={<nav aria-label="Calculator 保存记录" className="nav-list calculator-records">{recordNav()}</nav>}
-    footer={<SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={{ displayName: shellDisplayName, role: shellAdmin ? '管理员' : '普通用户' }}>
-<SidebarUserMenuAction disabled={loggingOut} icon={<LogOut size={15} />} label="退出到登录页" onClick={() => void logout()} />
+    footer={<SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={{ displayName: shellDisplayName, role: shellAdmin ? '系统管理员' : '普通用户' }}>
+<SidebarUserMenuAction disabled={loggingOut} icon={<LogOut size={15} />} label="退出登录" onClick={() => void logout()} />
 </SidebarUserMenu>}
-    mobile={{ productActions: <FeishuSettingsMobileAction />, menuOpen, onToggleMenu: () => setMenuOpen((value) => !value), subtitle: selectedId ? name : '新建计算', menu: <>{recordNav(true)}<MobileMenuLogoutAction disabled={loggingOut} onLogout={() => void logout()} /></> }}
+    mobile={{ productActions: <FeishuSettingsMobileAction />, menuOpen, onToggleMenu: () => setMenuOpen((value) => !value), subtitle: selectedId ? name : '新建测算', menu: <>{recordNav(true)}<MobileMenuLogoutAction disabled={loggingOut} onLogout={() => void logout()} /></> }}
     overlay={<>{logoutError && !sessionExpired ? <ErrorState className="logout-error-banner" message={logoutError} action={<Button disabled={loggingOut} onClick={() => void logout()}>重试退出</Button>} /> : null}<SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.calculator}`} />{confirmDialog}</>}>
     {loading ? (
-      <LoadingState variant="page" message="Calculator 正在加载" />
+      <LoadingState variant="page" message="正在加载 Calculator…" />
     ) : (
-      <Suspense fallback={<LoadingState variant="page" message="Calculator 正在加载" />}>
+      <Suspense fallback={<LoadingState variant="page" message="正在加载 Calculator…" />}>
         <CalculatorPageContent
           selectedId={selectedId}
           saving={saving}

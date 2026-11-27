@@ -64,8 +64,8 @@ describe('shellSessionSnapshot', () => {
     render(<App />)
 
     expect(screen.getByText('张三')).toBeInTheDocument()
-    expect(screen.getByText('管理员')).toBeInTheDocument()
-    expect(screen.getByText('Calculator 正在加载')).toBeInTheDocument()
+    expect(screen.getByText('系统管理员')).toBeInTheDocument()
+    expect(screen.getByText('正在加载 Calculator…')).toBeInTheDocument()
 
     rejectBootstrap(new ApiError('请先登录 PassAuth', 401))
     await waitFor(() => {

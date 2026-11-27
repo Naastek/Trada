@@ -67,5 +67,5 @@ export function PersonalPreferences({ bootstrap, onBootstrapChange, embedded = f
       </Panel>
     </Stack>
   )
-  return embedded ? content : <Page title="个人偏好">{content}</Page>
+  return embedded ? content : <Page title="偏好设置">{content}</Page>
 }

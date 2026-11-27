@@ -194,7 +194,7 @@ export default function AttachmentOverview({ task, busy, onOpen, onRetry, onOpen
               <TableEmptyState
                 colSpan={5}
                 title={task.materials.length ? '无匹配的附件记录' : '尚未上传资料'}
-                action={activeFilters.length ? <TextAction onClick={() => { setQuery(''); setStatusScope('all') }}>清空筛选</TextAction> : undefined}
+                action={activeFilters.length ? <TextAction onClick={() => { setQuery(''); setStatusScope('all') }}>清除筛选</TextAction> : undefined}
               />
             )}
           </tbody>

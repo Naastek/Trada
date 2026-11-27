@@ -45,7 +45,7 @@ it('labels absent historical metadata and sync-status revisions instead of inven
 it('keeps a failed version request retryable', async () => {
   vi.mocked(fetch).mockResolvedValueOnce(json({ message: 'failure' }, 503)).mockResolvedValueOnce(json({ revisions: [] }))
   mount(); fireEvent.click(screen.getByRole('button', { name: '按版本号查快照' }))
-  expect(await screen.findByText('修改记录加载失败，请重试。')).toBeInTheDocument()
+  expect(await screen.findByText('变更记录加载失败，请重试。')).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: '重试' }))
   await waitFor(() => expect(screen.getByText('暂无资料版本')).toBeInTheDocument())
 })

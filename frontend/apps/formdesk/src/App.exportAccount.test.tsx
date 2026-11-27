@@ -659,7 +659,7 @@ describe('App', () => {
 
     await userEvent.click(screen.getByRole('button', { name: '偏好设置' }))
     expect(await screen.findByRole('heading', { name: '偏好设置' })).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('tab', { name: '账号与签名' }))
+    await userEvent.click(screen.getByRole('tab', { name: '个人签名' }))
 
     expect(container.querySelector('.accounts-layout')).toHaveClass('accounts-layout--single')
     expect(screen.getByRole('heading', { name: '当前账号' })).toBeInTheDocument()
@@ -718,7 +718,7 @@ describe('App', () => {
 
     await userEvent.click(screen.getByRole('button', { name: '偏好设置' }))
     expect(await screen.findByRole('heading', { name: '偏好设置' })).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('tab', { name: '账号与签名' }))
+    await userEvent.click(screen.getByRole('tab', { name: '个人签名' }))
     expect(screen.getAllByText('Jessie').length).toBeGreaterThan(0)
     expect(screen.getByText('普通用户', { selector: 'dd' })).toBeInTheDocument()
     expect(screen.getByText(/塔斯汀/)).toBeInTheDocument()

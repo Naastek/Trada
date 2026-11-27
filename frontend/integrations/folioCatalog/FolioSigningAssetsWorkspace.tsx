@@ -210,7 +210,7 @@ export function FolioSigningAssetsWorkspace({
         : existingCache?.ownEntities ?? []
       signingAssetsCache.write(
         { payload: signingData, ownEntities: nextOwnEntities },
-        signingData.actor.authUserId,
+        signingData.actor?.authUserId ?? '',
       )
       setError('')
       setPayload(signingData)
@@ -852,7 +852,7 @@ export function FolioSigningAssetsWorkspace({
                                   <TextAction onClick={() => openEditAssetModal(asset)}>编辑</TextAction>
                                   <FileInput
                                     accept="image/png,image/jpeg,image/webp"
-                                    buttonLabel="换图"
+                                    buttonLabel="更换图片"
                                     className="folio-signing-replace-inline"
                                     disabled={saving}
                                     label={`替换 ${asset.name} 图片`}
@@ -913,7 +913,7 @@ export function FolioSigningAssetsWorkspace({
                           </Button>
                           <FileInput
                             accept="image/png,image/jpeg,image/webp"
-                            buttonLabel="换图"
+                            buttonLabel="更换图片"
                             className="folio-signing-replace-file-input"
                             disabled={saving}
                             label={`替换 ${asset.name} 图片`}
@@ -987,7 +987,7 @@ export function FolioSigningAssetsWorkspace({
                             <td>
                               <div className="folio-signing-table-name">
                                 <span>{row.ownerName}</span>
-                                {row.isPlatformAdmin ? <span className="folio-signing-badge">管理员</span> : null}
+                                {row.isPlatformAdmin ? <span className="folio-signing-badge">系统管理员</span> : null}
                               </div>
                             </td>
                             <td>
@@ -1026,7 +1026,7 @@ export function FolioSigningAssetsWorkspace({
                                   <TextAction onClick={() => openEditAssetModal(asset)}>编辑</TextAction>
                                   <FileInput
                                     accept="image/png,image/jpeg,image/webp"
-                                    buttonLabel="换图"
+                                    buttonLabel="更换图片"
                                     className="folio-signing-replace-inline"
                                     disabled={saving}
                                     label={`替换 ${asset.name} 图片`}
@@ -1095,7 +1095,7 @@ export function FolioSigningAssetsWorkspace({
                             </Button>
                             <FileInput
                               accept="image/png,image/jpeg,image/webp"
-                              buttonLabel="换图"
+                              buttonLabel="更换图片"
                               className="folio-signing-replace-file-input"
                               disabled={saving}
                               label={`替换 ${asset.name} 图片`}
@@ -1125,8 +1125,8 @@ export function FolioSigningAssetsWorkspace({
         mobilePresentation="sheet"
         open={assetModalOpen}
         title={editingAsset
-          ? (draftKind === 'signature' ? '编辑个人签名' : '编辑公共印章')
-          : (draftKind === 'signature' ? '新增个人签名' : '新增公共印章')}
+          ? (draftKind === 'signature' ? '编辑个人签名' : '编辑企业印章')
+          : (draftKind === 'signature' ? '新建个人签名' : '新建企业印章')}
         onClose={() => { if (!saving) setAssetModalOpen(false) }}
       >
         <div className="folio-signing-form">
@@ -1145,9 +1145,9 @@ export function FolioSigningAssetsWorkspace({
                 disabled={saving}
                 file={draftFile}
                 formats={['PNG', 'JPG', 'WEBP']}
-                instruction="选择、拖拽或粘贴签章图片"
-                label="签章图片"
-                placeholder="尚未选择图片"
+                instruction="选择、拖拽或粘贴图片"
+                label="印章图片"
+                placeholder="未选择图片"
                 onFileSelect={(file) => void handleFileSelect(file)}
               />
               {draftImageData ? (

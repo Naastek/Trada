@@ -12,12 +12,12 @@ export function LegacyUserPreviewNotice({ currentName, onExit }: {
     setBusy(true)
     setError('')
     try { await onExit() }
-    catch (cause) { setError(requestErrorMessage(cause, '退出预览失败，请重试。')) }
+    catch (cause) { setError(requestErrorMessage(cause, '退出模拟失败，请重试。')) }
     finally { setBusy(false) }
   }
-  return <div className="formdesk-user-preview-actions" aria-label="用户界面预览">
-    <span role="status">只读预览：{currentName}</span>
-    <Button disabled={busy} onClick={() => void exit()}>退出预览</Button>
+  return <div className="formdesk-user-preview-actions" aria-label="只读模拟状态">
+    <span role="status">只读模拟：{currentName}</span>
+    <Button disabled={busy} onClick={() => void exit()}>退出模拟</Button>
     {error ? <ErrorState message={error} /> : null}
   </div>
 }

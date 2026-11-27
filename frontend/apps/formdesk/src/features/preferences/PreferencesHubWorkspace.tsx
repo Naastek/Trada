@@ -150,9 +150,9 @@ export function PreferencesHubWorkspace({
   const { readOnly } = useMasterDataPreferences()
 
   const options: Array<{ value: PreferencesHubTab; label: string }> = [
-    { value: 'personal', label: '默认抬头与显示' },
+    { value: 'personal', label: '默认我方主体与显示' },
     { value: 'favorites', label: '常用产品' },
-    { value: 'account', label: '账号与签名' },
+    { value: 'account', label: '个人签名' },
   ]
 
   const [tab, setTab] = useState<PreferencesHubTab>(() => {

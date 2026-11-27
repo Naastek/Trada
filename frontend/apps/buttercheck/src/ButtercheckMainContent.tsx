@@ -297,8 +297,8 @@ function Checks({ task, batch, checks, generation, evidenceReady, ready, preview
               />
               {abnormalChecks.length > 0 ? (
                 <>
-                  <Button onClick={() => jumpAbnormal(-1)}>上一异常</Button>
-                  <Button onClick={() => jumpAbnormal(1)}>下一异常</Button>
+                  <Button onClick={() => jumpAbnormal(-1)}>上一处异常</Button>
+                  <Button onClick={() => jumpAbnormal(1)}>下一处异常</Button>
                 </>
               ) : null}
             </div>

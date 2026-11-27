@@ -315,7 +315,7 @@ export function EntityStampsPanel({
                     </Button>
                     <FileInput
                       accept="image/png,image/jpeg,image/webp"
-                      buttonLabel="换图"
+                      buttonLabel="更换图片"
                       className="folio-signing-replace-file-input"
                       disabled={saving}
                       label={`替换 ${asset.name} 图片`}
@@ -367,9 +367,9 @@ export function EntityStampsPanel({
                 disabled={saving}
                 file={draftFile}
                 formats={['PNG', 'JPG', 'WEBP']}
-                instruction="选择、拖拽或粘贴印章图片"
+                instruction="选择、拖拽或粘贴图片"
                 label="印章图片"
-                placeholder="尚未选择图片"
+                placeholder="未选择图片"
                 onFileSelect={(file) => void handleFileSelect(file)}
               />
               {draftImageData ? (

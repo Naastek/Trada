@@ -40,7 +40,7 @@ function passAuthLoginUrl(module: AppKey): string {
   return origin ? `${origin}${loginPath}` : loginPath
 }
 
-export const SESSION_EXPIRED_MESSAGE = '登录已失效，请重新登录后继续使用。'
+export const SESSION_EXPIRED_MESSAGE = '登录状态已过期，请重新登录后继续使用。'
 
 /** PassAuth 统一登录跳转屏，各应用共用（未传 eyebrow 时自动取应用清单中文名）。 */
 export function PassAuthRedirectScreen({
@@ -64,7 +64,7 @@ export function PassAuthRedirectScreen({
           <p className="eyebrow">{resolvedEyebrow}</p>
           <h1 id="passauth-login-title">PassAuth 登录</h1>
         </div>
-        <p className="summary-copy">正在打开统一账号入口。</p>
+        <p className="summary-copy">正在打开 PassAuth 账号中心。</p>
         <ButtonLink href={loginUrl} variant="primary">
           使用 PassAuth 登录
         </ButtonLink>

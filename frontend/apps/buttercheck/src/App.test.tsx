@@ -191,7 +191,7 @@ describe('为了黄油！单工作台', () => {
     render(<App />)
     await screen.findByText('华东 2 月送货单.pdf')
     fireEvent.click(screen.getByRole('button', { name: '用户菜单' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: '退出并清除当前核对' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '退出登录' }))
     await screen.findByText('退出登录失败，请重试。')
     expect(screen.queryByText('华东 2 月送货单.pdf')).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '重试退出' }))

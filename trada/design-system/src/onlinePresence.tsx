@@ -304,7 +304,7 @@ export function SidebarOnlinePresencePopover({
     >
       <div className="trada-online-presence__panel">
         <div className="trada-online-presence__section">
-          <div className="trada-online-presence__section-label">在线</div>
+          <div className="trada-online-presence__section-label">在线同事</div>
           {snapshot.users.length > 0 ? (
             <ul className="trada-online-presence__list">
               {snapshot.users.map((user) => (

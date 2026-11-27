@@ -315,7 +315,7 @@ async function runCase(browser, base, fixture, viewport, reducedMotion, mode) {
       assert.equal(await page.locator('.draft-layout').count(), 0, '401 must not expose a working draft')
       result.feedback = 'Real application redirected after synthetic bootstrap 401; login service stopped at a synthetic boundary marker'
     } else if (mode === '403') {
-      await page.getByRole('heading', { name: '暂无 FormDesk 访问权限', exact: true }).waitFor({ state: 'visible' })
+      await page.getByRole('heading', { name: '尚未开通 FormDesk 访问权限', exact: true }).waitFor({ state: 'visible' })
       result.firstFeedbackMs = Number(process.hrtime.bigint() - began) / 1e6
       result.stage = 'access-denied'
       await page.getByText('验收账号没有制单权限', { exact: true }).waitFor({ state: 'visible' })

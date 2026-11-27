@@ -87,9 +87,9 @@ export function useTheme() { return useContext(ThemeContext) }
 export function ThemeSelector({ onSelect, withinMenu = false }: { onSelect?: () => void; withinMenu?: boolean }) {
   const { available, theme, onThemeChange, saving, readOnly, readOnlyReason, error, onRetry } = useTheme()
   if (!available) return null
-  return <div className="theme-selector" role={withinMenu ? 'group' : 'menu'} aria-label="主题">
-    <div className="theme-selector__heading">主题{saving ? <span role="status">保存中</span> : null}</div>
-    <div className="theme-selector__choices" role="group" aria-label="选择主题" onKeyDown={(event) => {
+  return <div className="theme-selector" role={withinMenu ? 'group' : 'menu'} aria-label="外观主题">
+    <div className="theme-selector__heading">外观主题{saving ? <span role="status">保存中</span> : null}</div>
+    <div className="theme-selector__choices" role="group" aria-label="选择外观主题" onKeyDown={(event) => {
       if (withinMenu || !['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
       const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'))
       if (!items.length) return
@@ -108,6 +108,6 @@ export function ThemeSelector({ onSelect, withinMenu = false }: { onSelect?: () 
     </div>
     {readOnly ? <p className="theme-selector__status">{readOnlyReason ?? '只读模拟中不可修改'}</p> : null}
     {error ? <p role="alert" className="theme-selector__error">{error}</p> : null}
-    {error && onRetry ? <button type="button" role="menuitem" className="theme-selector__retry" onClick={onRetry}>{readOnly ? '重新读取' : '重试主题设置'}</button> : null}
+    {error && onRetry ? <button type="button" role="menuitem" className="theme-selector__retry" onClick={onRetry}>{readOnly ? '重新读取' : '重试外观主题设置'}</button> : null}
   </div>
 }

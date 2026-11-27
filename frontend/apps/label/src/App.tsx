@@ -149,7 +149,7 @@ export default function App() {
   const sourceError = printedFields.some(f => f.sourceId && !(f.kind === 'contact' ? catalog.contacts : catalog.entities).some(r => r.id === f.sourceId)) ? '已选资料不再可用或未能加载，请重新选择后打印。' : ''
   const staleSource = printedFields.some(f => f.sourceId && (f.kind === 'contact' ? catalog.contacts : catalog.entities).some(r => r.id === f.sourceId && r.version !== f.sourceVersion))
   const quantityError = !Number.isInteger(template.layout.copies) || template.layout.copies < 1 || template.layout.copies > 500 ? '打印数量须为 1–500 的整数。' : ''
-  const printError = printedContents.some(c => !c.fields.length) ? '每份样品至少需要一个字段。' : quantityError || (template.layout.cropMarks && (template.layout.gap < 3 || template.layout.margin < 3) ? '显示裁切标记时，标签间距和四边留白均须至少 3 mm。' : '') || (!plan.valid ? '当前排版无法放入 A4，请减少行列或间距。' : dateError || sourceError || (staleSource ? 'Folio 资料已更新，请重新选择对应资料后打印。' : '') || (overflow ? '有标签文字超出边框，请在 A4 版式中减少行列、调小文字或精简内容。' : ''))
+  const printError = printedContents.some(c => !c.fields.length) ? '每份样品至少需要一个字段。' : quantityError || (template.layout.cropMarks && (template.layout.gap < 3 || template.layout.margin < 3) ? '显示裁切标记时，标签间距和四边留白均须至少 3 mm。' : '') || (!plan.valid ? '当前排版无法放入 A4，请减少行列或间距。' : dateError || sourceError || (staleSource ? '所选 Folio 资料已更新，请点击「更新所选资料」后重新打印。' : '') || (overflow ? '有标签文字超出边框，请在 A4 版式中减少行列、调小文字或精简内容。' : ''))
   function addSample(copy: boolean, count = 1) {
     if (!Number.isInteger(count) || count < 1 || allContents.length + count > 50) return
     const copies = Array.from({ length: count }, () => ({
@@ -185,7 +185,7 @@ export default function App() {
       if (!printSessionAllowed.current) { setPrintRequestError('登录已失效，请重新登录后打印。'); return }
       if (revision !== editRevision.current) { setPrintRequestError('内容已修改，请重新打印。'); return }
       const invalid = printedFields.some(f => f.sourceId && !(f.kind === 'contact' ? latest.contacts : latest.entities).some(r => r.id === f.sourceId && r.version === f.sourceVersion))
-      if (invalid) { setPrintRequestError('Folio 资料已变化，请更新所选资料后打印。'); return }
+      if (invalid) { setPrintRequestError('所选 Folio 资料已更新，请点击「更新所选资料」后重新打印。'); return }
       await api.authorizePrint()
       if (!printSessionAllowed.current || attempt !== printAttempt.current || revision !== editRevision.current) return
       printAuthorizationRef.current = true
@@ -214,22 +214,22 @@ export default function App() {
   }
   function move(index: number, direction: number) { const fields = [...current.fields]; [fields[index], fields[index + direction]] = [fields[index + direction], fields[index]]; changeCurrent({ ...current, fields }) }
   function selectSource(field: LabelField, sourceId: string) { const record = (field.kind === 'contact' ? catalog.contacts : catalog.entities).find(r => r.id === sourceId); updateField(field.id, { sourceId: record?.id, sourceVersion: record?.version, value: record ? 'phone' in record ? `${record.name} ${record.phone}`.trim() : record.name : '' }) }
-  if (loading && !shellSnapshot) return <FullscreenState loading><LoadingState message="Label 正在加载" /></FullscreenState>
-  if (authStatus === 403) return <AccessDeniedScreen eyebrow={APP_BRAND.subtitle} heading="尚未开通 Label" message="请联系平台管理员开通 Label 访问权限。" />
+  if (loading && !shellSnapshot) return <FullscreenState loading><LoadingState message="正在加载 Label…" /></FullscreenState>
+  if (authStatus === 403) return <AccessDeniedScreen eyebrow={APP_BRAND.subtitle} heading="尚未开通 Label 访问权限" message="请联系系统管理员在账号中心开通 Label（样品标签）访问权限。" />
   if (authStatus === 401) return <PassAuthRedirectScreen eyebrow={APP_BRAND.subtitle} module="label" />
-  if (!loading && !actor) return <FullscreenState><ErrorState message={error || 'Label 加载失败'} action={<Button onClick={() => window.location.reload()}>重新加载</Button>} /></FullscreenState>
+  if (!loading && !actor) return <FullscreenState><ErrorState message={error || 'Label 加载失败'} action={<Button onClick={() => window.location.reload()}>刷新页面</Button>} /></FullscreenState>
   const shellDisplayName = actor || shellSnapshot?.displayName || ''
   const shellAdmin = actor ? isPlatformAdmin : shellSnapshot?.isPlatformAdmin === true
   const shellAuthUserId = authUserId ?? shellSnapshot?.authUserId ?? null
   const navItem = (mobile = false) => <button type="button" className={mobile ? 'mobile-menu__item mobile-menu__item--active' : 'nav-item nav-item--active'} aria-label="样品标签" title="样品标签" aria-current="page" onClick={() => setMenuOpen(false)}><Tag size={16} /><span>样品标签</span></button>
-  return <AccountThemeProvider toastEventName="label:toast" authUserId={shellAuthUserId}><FeishuSettingsProvider key={shellDisplayName} disabled={loading || sessionExpired}><AppShell brand={APP_BRAND} collapsed={collapsed} onToggleCollapsed={() => setCollapsed(!collapsed)} appSwitchOptions={switches} version={getAppReleaseVersion('label')} nav={<nav aria-label="Label 主导航" className="nav-list">{navItem()}</nav>} footer={<SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={{ displayName: shellDisplayName, role: shellAdmin ? '管理员' : '普通用户' }}>
+  return <AccountThemeProvider toastEventName="label:toast" authUserId={shellAuthUserId}><FeishuSettingsProvider key={shellDisplayName} disabled={loading || sessionExpired}><AppShell brand={APP_BRAND} collapsed={collapsed} onToggleCollapsed={() => setCollapsed(!collapsed)} appSwitchOptions={switches} version={getAppReleaseVersion('label')} nav={<nav aria-label="Label 主导航" className="nav-list">{navItem()}</nav>} footer={<SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={{ displayName: shellDisplayName, role: shellAdmin ? '系统管理员' : '普通用户' }}>
 <SidebarUserMenuAction label="退出登录" icon={<LogOut size={15} />} onClick={() => void logout()} disabled={loggingOut} />
 </SidebarUserMenu>} mobile={{ productActions: <FeishuSettingsMobileAction />, menuOpen, onToggleMenu: () => setMenuOpen(!menuOpen), menu: <>{navItem(true)}
   <MobileMenuLogoutAction onLogout={() => void logout()} disabled={loggingOut} /></> }} overlay={<>{logoutError && !sessionExpired ? <ErrorState className="logout-error-banner" message={logoutError} action={<Button disabled={loggingOut} onClick={() => void logout()}>重试退出</Button>} /> : null}<SessionExpiredDialog open={sessionExpired} loginHref={loginHref} /></>}>
     {loading ? (
-      <LoadingState variant="page" message="Label 正在加载" />
+      <LoadingState variant="page" message="正在加载 Label…" />
     ) : (
-      <Suspense fallback={<LoadingState variant="page" message="Label 正在加载" />}>
+      <Suspense fallback={<LoadingState variant="page" message="正在加载 Label…" />}>
         <LabelWorkspaceContent
           busy={busy}
           dirty={dirty}

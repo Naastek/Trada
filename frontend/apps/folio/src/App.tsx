@@ -214,7 +214,7 @@ function changeDraftField(catalog: Catalog | undefined, current: Draft, name: st
   return deriveWeight ? { ...next, 每包装净重: null, 净重单位: null } : next
 }
 function syncStatusLabel(status: FolioRecord['syncStatus']) { return ({ pending: '待同步', synced: '已同步', conflict: '冲突', error: '异常', missing: '来源缺失', uncertain: '待确认' })[status] }
-function sourceAppLabel(app: string) { return ({ formdesk: '制单台', stoka: '进销存', richer: '管理会计' })[app] ?? '业务应用' }
+function sourceAppLabel(app: string) { return ({ formdesk: '制单', stoka: '计划', richer: '管理会计' })[app] ?? '业务应用' }
 function sourceTableLabel(table: string) { return ({ customers: '客户', service_companies: '服务主体', upstream_companies: '上游主体', products: '产品', warehouses: '仓库', customer_groups: '往来集团', own_entities: '自有主体', parties: '往来主体' })[table] ?? '资料' }
 function sourceFieldLabel(field: string) { return ({ name: '名称', shortName: '简称', officialName: '正式名称', aliasName: '别名', specification: '规格', customerName: '客户名称', productName: '产品名称', productFamily: '产品系列', warehouseName: '仓库名称', receiverAddress: '收货地址', region: '区域', taxId: '税号' })[field] ?? '资料字段' }
 function syncTime(value: string | null | undefined) {
@@ -1023,7 +1023,7 @@ export default function App() {
                 productActions={<FeishuSettingsSidebarAction />}
                 userIdentity={{ displayName: shellSnapshot.displayName, role: shellSnapshot.isPlatformAdmin ? '管理员' : '普通用户' }}
               >
-                <SidebarUserMenuAction disabled icon={<LogOut size={15} />} label="退出到登录页" onClick={() => undefined} />
+                <SidebarUserMenuAction disabled icon={<LogOut size={15} />} label="退出登录" onClick={() => undefined} />
               </SidebarUserMenu>
             }
             mobile={{ productActions: <FeishuSettingsMobileAction />, menuOpen: false, onToggleMenu: () => undefined, menu: null }}
@@ -1038,14 +1038,14 @@ export default function App() {
     )
   }
   if (authStatus === 401) return <PassAuthRedirectScreen eyebrow={appBrandFor('folio').subtitle} module="folio" />
-  if (authStatus === 403) return <AccessDeniedScreen eyebrow={appBrandFor('folio').subtitle} heading={`尚未开通${appBrandFor('folio').subtitle}`} message={`请联系平台管理员开通${appBrandFor('folio').subtitle}访问权限。`} />
+  if (authStatus === 403) return <AccessDeniedScreen eyebrow={appBrandFor('folio').subtitle} heading="尚未开通 Folio 访问权限" message="请联系系统管理员在账号中心开通 Folio（资料中心）访问权限。" />
   if (!boot) return <FullscreenState><ErrorState message={error} action={<Button onClick={() => void load()}>重试</Button>} /></FullscreenState>
   const navigation = (mobile: boolean) => <nav aria-label="资料类别" className="folio-nav">{displayCatalogs.map((item) => {
     const Icon = CATALOG_ICONS[item.key as keyof typeof CATALOG_ICONS] ?? Files
     const active = view === item.key
     const className = mobile ? `mobile-menu__item${active ? ' mobile-menu__item--active' : ''}` : `nav-item${active ? ' nav-item--active' : ''}`
     return <button aria-current={active ? 'page' : undefined} className={className} disabled={saving || uploading} key={item.key} title={item.label} type="button" {...(!mobile ? getPreloadProps(item.key) : undefined)} onClick={() => void chooseView(item.key)}><Icon aria-hidden="true" size={16} /><span className="nav-item__label">{item.label}</span></button>
-  })}{[{ key: 'signing-assets', label: '印章与签名', Icon: Stamp }, { key: 'history', label: '修改记录', Icon: History }, { key: 'tasks', label: '待处理事项', Icon: ListTodo }].map(({ key, label, Icon }) => {
+  })}{[{ key: 'signing-assets', label: '印章与签名', Icon: Stamp }, { key: 'history', label: '变更记录', Icon: History }, { key: 'tasks', label: '待处理事项', Icon: ListTodo }].map(({ key, label, Icon }) => {
     const active = view === key
     const className = mobile ? `mobile-menu__item${active ? ' mobile-menu__item--active' : ''}` : `nav-item${active ? ' nav-item--active' : ''}`
     return <button aria-current={active ? 'page' : undefined} className={className} disabled={saving || uploading} key={key} title={key === 'tasks' && taskCountsError ? '待处理事项，数量暂未更新' : label} type="button" {...(!mobile ? getPreloadProps(key) : undefined)} onClick={() => void chooseView(key)}><Icon aria-hidden="true" size={16} /><span className="nav-item__label">{label}</span>{key === 'tasks' && taskCounts ? <PendingCountBadge count={taskCounts.pending} label="事项" /> : null}</button>
@@ -1142,7 +1142,7 @@ export default function App() {
     },
     toolbarActions: canCreateMasterData || previewCanCreate ? <Button icon={<Plus size={16} />} variant="primary"
       disabled={previewCanCreate || editingRow || saving || uploading} title={previewCanCreate ? previewEntryTitle : undefined}
-      onClick={createRecord}>新增{catalog.label}</Button> : null,
+      onClick={createRecord}>新建{catalog.label}</Button> : null,
     renderCell: (record, columnKey) => columnKey === '往来角色' && Array.isArray(record.fields['往来角色'])
       ? <ChipList>{record.fields['往来角色'].map(role => <Chip key={String(role)}>{String(role)}</Chip>)}</ChipList>
       : <FolioTruncatedText value={catalogCell(record, columnKey)} />,
@@ -1242,7 +1242,7 @@ export default function App() {
         <Tab id="details">资料详情</Tab>
         {showContacts ? <Tab id="contacts">联系人</Tab> : null}
         {showStamps ? <Tab id="stamps">印章</Tab> : null}
-        {showHistory ? <Tab id="history">变更历史</Tab> : null}
+        {showHistory ? <Tab id="history">变更记录</Tab> : null}
       </TabList>
       <TabPanel id="details" className="folio-detail-panel" shouldForceMount>
         <Stack>
@@ -1411,7 +1411,7 @@ export default function App() {
                 ? [
                     {
                       id: 'history',
-                      label: '变更历史',
+                      label: '变更记录',
                       render: () => (
                         <FolioHistory
                           key={`${contractModalRecord.id}:${contractModalRecord.version}`}
@@ -1445,7 +1445,7 @@ export default function App() {
   ) : null
   const animatedContent = <ContentRefreshTransition preserveScroll={false} transitionKey={`${view}:${view === 'locations' ? activeWarehouseGroup : ''}`}><Suspense fallback={<LoadingState variant="page" message="正在加载视图…" />}>{content}</Suspense></ContentRefreshTransition>
   return embedded ? <ScrollArea as="main" className="folio-embedded" viewportClassName="folio-embedded__viewport"><MobileConnectionStatus />{animatedContent}<Suspense fallback={null}>{editor}{contractModal}</Suspense><SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.folio}`} />{uncertainModal}{confirmDialog}</ScrollArea> : <AccountThemeProvider toastEventName="folio:toast" authUserId={boot.actor.authUserId}><FeishuSettingsProvider key={boot.actor.authUserId} disabled={sessionExpired}><AppShell appSwitchOptions={APP_SWITCH_OPTIONS} brand={appBrandFor('folio')} collapsed={collapsed} footer={<SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={{ displayName: boot.actor.displayName, role: boot.actor.isPlatformAdmin ? '管理员' : '普通用户' }}>
-<SidebarUserMenuAction disabled={loggingOut} icon={<LogOut size={15} />} label="退出到登录页" onClick={() => void logout()} />
+<SidebarUserMenuAction disabled={loggingOut} icon={<LogOut size={15} />} label="退出登录" onClick={() => void logout()} />
 </SidebarUserMenu>} mobile={{ productActions: <FeishuSettingsMobileAction />, menuOpen, onToggleMenu: () => setMenuOpen((value) => !value), menu: <>{navigation(true)}<MobileMenuLogoutAction disabled={loggingOut} onLogout={() => void logout()} /></> }} nav={navigation(false)} onToggleCollapsed={() => setCollapsed((value) => !value)} version={getAppReleaseVersion('folio')} overlay={<><SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.folio}`} />{uncertainModal}{confirmDialog}</>}>{animatedContent}<Suspense fallback={null}>{editor}{contractModal}</Suspense></AppShell></FeishuSettingsProvider></AccountThemeProvider>
 }
 
@@ -1530,7 +1530,7 @@ function DynamicField({ field, label = field.name, value, records, catalogs, dis
       return <FolioGroupComboBox options={choices.map(choice => ({ id: choice.value, label: choice.label, disabled: 'disabled' in choice && choice.disabled === true }))}
         value={value} disabled={disabled} error={error} openOnMount={openGroup} onChange={onChange} />
     }
-    const control = <ChoiceSelectField description={!inline ? description : undefined} error={error} allLabel={field.type === 'link' && !field.required ? '不关联' : '未选择'} allowMultiSelect={field.type === 'multiSelect' || !field.single} disabled={disabled} label={field.name === '往来角色' ? '标签' : field.name} options={choices} required={field.required || Boolean(requiredOverride)} selectedValues={selectedValues} sortOptions={false} onSelectedValuesChange={onChange} />
+    const control = <ChoiceSelectField description={!inline ? description : undefined} error={error} allLabel={field.type === 'link' && !field.required ? '不关联' : '未选择'} allowMultiSelect={field.type === 'multiSelect' || !field.single} disabled={disabled} label={field.name} options={choices} required={field.required || Boolean(requiredOverride)} selectedValues={selectedValues} sortOptions={false} onSelectedValuesChange={onChange} />
     return control
   }
   if (field.type === 'attachment' && isReadOnlyPreviewActive()) return <DisplayField label={field.name} value="附件不可在模拟中查看" />
@@ -1540,8 +1540,8 @@ function DynamicField({ field, label = field.name, value, records, catalogs, dis
       : []
     const attachmentEditor = <div className="folio-attachments">
       <FileInput
-        accept="image/*,.pdf" buttonLabel="选择附件" disabled={disabled} error={error} formats={['图片', 'PDF']}
-        label={field.name} multiple placeholder="选择、拖拽或粘贴附件" onFilesSelect={onFiles}
+        accept="image/*,.pdf" disabled={disabled} error={error} formats={['图片', 'PDF']}
+        label={field.name} multiple placeholder="未选择文件" onFilesSelect={onFiles}
       />
       {attachments.map(item => <div key={item.fileToken}>
         <TextAction className="folio-attachment-name" title={item.name} onClick={() => void downloadAttachment(item)}><span>{item.name}</span></TextAction>

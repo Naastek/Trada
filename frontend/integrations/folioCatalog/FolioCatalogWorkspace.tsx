@@ -425,14 +425,14 @@ export function FolioCatalogWorkspace({
   const canEditMasterData = masterDataWritable && hasCapability(selected ? 'records.edit' : 'records.create')
 
   const displayCatalogs = useMemo(
-    () => boot?.catalogs.map((item) => (item.key === 'locations' ? { ...item, label: '地点' } : item)) ?? [],
+    () => boot?.catalogs?.map((item) => (item.key === 'locations' ? { ...item, label: '地点' } : item)) ?? [],
     [boot?.catalogs],
   )
   const catalog = useMemo(
     () => displayCatalogs.find((item) => item.key === (selected?.kind ?? catalogKey)) ?? displayCatalogs.find((item) => item.key === catalogKey),
     [displayCatalogs, selected?.kind, catalogKey],
   )
-  const availableRecords = useMemo(() => boot?.records.filter((record) => record.availability !== 'archived') ?? [], [boot])
+  const availableRecords = useMemo(() => boot?.records?.filter((record) => record.availability !== 'archived') ?? [], [boot])
 
   const warehouseTabs = useMemo(() => {
     if (catalogKey !== 'locations' || !boot) return []
@@ -1033,7 +1033,7 @@ export function FolioCatalogWorkspace({
     },
     toolbarActions: canCreateMasterData ? (
       <Button icon={<Plus size={16} />} variant="primary" disabled={editingRow || saving || uploading} onClick={createRecord}>
-        新增{catalog.label}
+        新建{catalog.label}
       </Button>
     ) : null,
     renderCell: (record, columnKey) =>
@@ -1185,7 +1185,7 @@ export function FolioCatalogWorkspace({
             {showContractFulfillment ? <Tab id="fulfillment">履约进度</Tab> : null}
             {showContacts ? <Tab id="contacts">联系人</Tab> : null}
             {showStamps ? <Tab id="stamps">印章</Tab> : null}
-            {showHistory ? <Tab id="history">变更历史</Tab> : null}
+            {showHistory ? <Tab id="history">变更记录</Tab> : null}
           </TabList>
           <TabPanel id="details" className="folio-detail-panel" shouldForceMount>
             <Stack>
@@ -1375,7 +1375,7 @@ export function FolioCatalogWorkspace({
                   ? [
                       {
                         id: 'history',
-                        label: '变更历史',
+                        label: '变更记录',
                         render: () => (
                           <FolioHistory
                             key={`${contractModalRecord.id}:${contractModalRecord.version}`}
@@ -1672,13 +1672,12 @@ function DynamicField({
       <div className="folio-attachments">
         <FileInput
           accept="image/*,.pdf"
-          buttonLabel="选择附件"
           disabled={disabled}
           error={error}
           formats={['图片', 'PDF']}
           label={field.name}
           multiple
-          placeholder="选择、拖拽或粘贴附件"
+          placeholder="未选择文件"
           onFilesSelect={onFiles}
         />
         {attachments.map((item) => (
