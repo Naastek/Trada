@@ -930,12 +930,7 @@
     overscroll-behavior-x: contain;
     -webkit-overflow-scrolling: touch;
     scroll-snap-type: x proximity;
-    scrollbar-width: none;
     padding-bottom: 2px;
-  }
-
-  .richer-dimension-tabs::-webkit-scrollbar {
-    display: none;
   }
 
   .richer-dimension-tab {

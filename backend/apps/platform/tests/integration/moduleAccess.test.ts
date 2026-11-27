@@ -229,6 +229,7 @@ describe('PassAuth module grants', () => {
       { accountId: target.id, moduleKey: 'folio', enabled: false },
       { accountId: target.id, moduleKey: 'buttercheck', enabled: false },
       { accountId: target.id, moduleKey: 'label', enabled: false },
+      { accountId: target.id, moduleKey: 'pacta', enabled: false },
     ])
 
     const auditLog = repository.listAuditLogs().find((log) => log.action === 'update_module_grant')

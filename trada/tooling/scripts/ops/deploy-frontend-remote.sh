@@ -11,7 +11,7 @@ try_frontend_release() {
     [[ ! -e "$release_root/.trada-app-scope" ]] || { echo 'Explicit App scope cannot be widened to a full release.' >&2; exit 1; }
     if [[ -z "${folio_read_model_recovery_expected:-}" ]]; then
       node "$helper" plan-full "$nginx_site" "$previous_active_release" "$release_root" "$state" "$confirmed_release_head" \
-        passauth "$passauth_web_root" formdesk "$formdesk_web_root" stoka "${stoka_web_root:-}" seal "$seal_web_root" expenses "$expenses_web_root" richer "$richer_web_root" calculator "$calculator_web_root" folio "$folio_web_root" buttercheck "$buttercheck_web_root" label "$label_web_root" > "$rollback_root/frontend-plan.json"
+        passauth "$passauth_web_root" formdesk "$formdesk_web_root" stoka "${stoka_web_root:-}" seal "$seal_web_root" expenses "$expenses_web_root" richer "$richer_web_root" calculator "$calculator_web_root" folio "$folio_web_root" buttercheck "$buttercheck_web_root" label "$label_web_root" pacta "$pacta_web_root" > "$rollback_root/frontend-plan.json"
       node -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1])); if (["blocked","tooling"].includes(p.mode)) { console.error("Full release stopped by source scope gate: " + p.reasons.join(", ")); process.exit(1) }' "$rollback_root/frontend-plan.json"
       if [[ "$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1])).requiresConfirmation === true' "$rollback_root/frontend-plan.json")" == true ]]; then
         [[ "$(cat "$release_root/.trada-confirm-risky-change" 2>/dev/null)" == "$confirmed_release_head" ]] || { echo 'Migration/seed change requires one human confirmation: --confirm-risky-change.' >&2; exit 1; }
@@ -24,7 +24,7 @@ try_frontend_release() {
   fi
   [[ -f "$release_root/.trada-source.json" ]] || return 0
   node "$helper" plan "$previous_active_release" "$release_root" "$state" "$confirmed_release_head" \
-    passauth "$passauth_web_root" formdesk "$formdesk_web_root" stoka "${stoka_web_root:-}" seal "$seal_web_root" expenses "$expenses_web_root" richer "$richer_web_root" calculator "$calculator_web_root" folio "$folio_web_root" buttercheck "$buttercheck_web_root" label "$label_web_root" > "$rollback_root/frontend-plan.json"
+    passauth "$passauth_web_root" formdesk "$formdesk_web_root" stoka "${stoka_web_root:-}" seal "$seal_web_root" expenses "$expenses_web_root" richer "$richer_web_root" calculator "$calculator_web_root" folio "$folio_web_root" buttercheck "$buttercheck_web_root" label "$label_web_root" pacta "$pacta_web_root" > "$rollback_root/frontend-plan.json"
   cat "$rollback_root/frontend-plan.json"
   if [[ -f "$release_root/.trada-app-scope" ]]; then
     node "$helper" scope "$rollback_root/frontend-plan.json" "$release_root/.trada-app-scope"
@@ -69,7 +69,7 @@ try_frontend_release() {
   frontend_swapped=()
   frontend_surface_args=()
   while IFS= read -r app; do
-    case "$app" in passauth|formdesk|stoka|seal|expenses|richer|calculator|folio|buttercheck|label) ;; *) echo 'Unsupported frontend app' >&2; exit 1 ;; esac
+    case "$app" in passauth|formdesk|stoka|seal|expenses|richer|calculator|folio|buttercheck|label|pacta) ;; *) echo 'Unsupported frontend app' >&2; exit 1 ;; esac
     frontend_apps+=("$app")
   done < <(node -e 'for (const app of JSON.parse(require("fs").readFileSync(process.argv[1])).apps) console.log(app)' "$rollback_root/frontend-plan.json")
   frontend_count=${#frontend_apps[@]}
@@ -103,12 +103,12 @@ try_frontend_release() {
   for ((i=0; i<frontend_count; i++)); do
     app="${frontend_apps[$i]}"
     reserved=("$trada_selector_root")
-    for other_app in passauth formdesk stoka seal expenses richer calculator folio buttercheck label; do
+    for other_app in passauth formdesk stoka seal expenses richer calculator folio buttercheck label pacta; do
       [[ "$other_app" == "$app" ]] && continue
       other_root_variable="${other_app}_web_root"
       reserved+=("${!other_root_variable:-}")
     done
-    node "$helper" paths "${frontend_lives[$i]}" "${reserved[@]}" "$remote_root" "$passauth_data_dir" "$formdesk_data_dir" "$seal_storage_dir" "$expenses_data_dir" "$richer_storage_dir" "$richer_backup_dir" "$calculator_data_dir" "$folio_data_dir" "$label_data_dir" "$formdesk_sqlite_path" "$seal_sqlite_path" "$expenses_sqlite_path" "$calculator_sqlite_path" "$folio_sqlite_path" "$label_sqlite_path" "$nginx_site"
+    node "$helper" paths "${frontend_lives[$i]}" "${reserved[@]}" "$remote_root" "$passauth_data_dir" "$formdesk_data_dir" "$seal_storage_dir" "$expenses_data_dir" "$richer_storage_dir" "$richer_backup_dir" "$calculator_data_dir" "$folio_data_dir" "$label_data_dir" "$pacta_data_dir" "$formdesk_sqlite_path" "$seal_sqlite_path" "$expenses_sqlite_path" "$calculator_sqlite_path" "$folio_sqlite_path" "$label_sqlite_path" "$nginx_site"
     old_commit="$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1])).expectedFrontendCommits[process.argv[2]]' "$rollback_root/frontend-plan.json" "$app")"
     node "$helper" public "${frontend_lives[$i]}" "$public_origin" "$app" "$old_commit"
     [[ ! -e "${frontend_stages[$i]}" && ! -L "${frontend_stages[$i]}" && ! -e "${frontend_backups[$i]}" && ! -L "${frontend_backups[$i]}" ]] || { echo 'Frontend stage or backup already exists' >&2; exit 1; }

@@ -36,6 +36,7 @@ const APP_SWITCH_PRESENTATION = {
   expenses: { category: 'workflows', order: 50 },
   seal: { category: 'workflows', order: 60 },
   stoka: { category: 'management', order: 70 },
+  pacta: { category: 'management', order: 75 },
   richer: { category: 'management', order: 80 },
   folio: { category: 'foundation', order: 90 },
   passauth: { category: 'foundation', order: 100 },

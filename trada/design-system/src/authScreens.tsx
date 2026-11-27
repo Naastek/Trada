@@ -26,7 +26,7 @@ function devPassAuthOrigin(): string | null {
   // resolves against the App's own origin instead of PassAuth. The design-system shell
   // test derives the expected ports from every App's dev command and vite config.
   if (env.DEV && typeof window !== 'undefined' &&
-    ['5173', '5174', '5175', '5177', '5179', '5180', '5181', '5182', '5183', '5184'].includes(window.location.port)) {
+    ['5173', '5174', '5175', '5177', '5179', '5180', '5181', '5182', '5183', '5184', '5185'].includes(window.location.port)) {
     return 'http://127.0.0.1:5173'
   }
 

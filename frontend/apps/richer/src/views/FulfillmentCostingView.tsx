@@ -1,5 +1,6 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useState } from "react"
 import { RefreshCw, Truck, AlertTriangle, Tag, CheckCircle2 } from "lucide-react"
+import { CheckboxField } from "@trada/ui/checkbox"
 import { ChoiceSelectControl } from "@trada/ui/choiceSelect"
 import { Button, TextAction } from "@trada/ui/controls"
 import { Field, FormGrid, SearchField, SelectField } from "@trada/ui/form"
@@ -809,14 +810,12 @@ export function FulfillmentCostingView({
                 value={expectedPaymentDate}
                 onChange={setExpectedPaymentDate}
               />
-              <label className="richer-checkbox-inline">
-                <input
-                  type="checkbox"
-                  checked={includeExternalTonnage}
-                  onChange={(e) => setIncludeExternalTonnage(e.target.checked)}
-                />
-                <span>计入表外拼车共摊吨数（将表外捎带吨数纳入整车分母）</span>
-              </label>
+              <CheckboxField
+                className="richer-checkbox-inline"
+                checked={includeExternalTonnage}
+                onCheckedChange={setIncludeExternalTonnage}
+                label="计入表外拼车共摊吨数（将表外捎带吨数纳入整车分母）"
+              />
               {includeExternalTonnage ? (
                 <>
                   <Field

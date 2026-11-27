@@ -67,7 +67,7 @@ const shellQuote = value => "'" + String(value).replaceAll("'", "'\"'\"'") + "'"
 
 export function remoteStateScript(env, { includeSource = false } = {}) {
   const deployRoot = join(env.TRADA_DEPLOY_REMOTE_ROOT || '/opt/trada','.trada-deploy')
-  const roots = ['passauth','formdesk','stoka','seal','expenses','richer','calculator','folio','buttercheck','label'].flatMap(key => [key,key === 'stoka' ? join(env.TRADA_STOKA_STATIC_PARENT || '/var/www/stoka','live') : env['TRADA_'+key.toUpperCase()+'_WEB_ROOT'] || '/var/www/'+key])
+  const roots = ['passauth','formdesk','stoka','seal','expenses','richer','calculator','folio','buttercheck','label','pacta'].flatMap(key => [key,key === 'stoka' ? join(env.TRADA_STOKA_STATIC_PARENT || '/var/www/stoka','live') : env['TRADA_'+key.toUpperCase()+'_WEB_ROOT'] || '/var/www/'+key])
   return [
     'set -euo pipefail',
     'deploy_root='+shellQuote(deployRoot),

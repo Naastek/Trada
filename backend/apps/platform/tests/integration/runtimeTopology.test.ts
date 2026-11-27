@@ -26,6 +26,7 @@ describe('runtime topology defaults', () => {
       folio: 8797,
       buttercheck: 8798,
       label: 8799,
+      pacta: 8800,
     })
     expect(TRADA_PUBLIC_ROOT_PATH).toBe('/trada')
     expect(TRADA_LOGIN_PATH).toBe('/trada/login')
@@ -41,6 +42,7 @@ describe('runtime topology defaults', () => {
       folio: '/trada/folio/',
       buttercheck: '/trada/buttercheck/',
       label: '/trada/label/',
+      pacta: '/trada/pacta/',
     })
     expect(TRADA_API_BASE_PATHS).toEqual({
       formdesk: '/trada/formdesk/api',
@@ -53,6 +55,7 @@ describe('runtime topology defaults', () => {
       folio: '/trada/folio/api',
       buttercheck: '/trada/buttercheck/api',
       label: '/trada/label/api',
+      pacta: '/trada/pacta/api',
     })
     expect(defaultViteApiProxyTarget('formdesk')).toBe('http://127.0.0.1:8791')
     expect(defaultViteApiProxyTarget('stoka')).toBe('http://127.0.0.1:3000')
@@ -64,6 +67,7 @@ describe('runtime topology defaults', () => {
     expect(defaultViteApiProxyTarget('folio')).toBe('http://127.0.0.1:8797')
     expect(defaultViteApiProxyTarget('buttercheck')).toBe('http://127.0.0.1:8798')
     expect(defaultViteApiProxyTarget('label')).toBe('http://127.0.0.1:8799')
+    expect(defaultViteApiProxyTarget('pacta')).toBe('http://127.0.0.1:8800')
     expect(defaultModuleInternalBaseUrl('formdesk')).toBe('http://127.0.0.1:8791/internal/platform')
     expect(defaultModuleInternalBaseUrl('stoka')).toBe('http://127.0.0.1:3000/internal/platform')
     expect(defaultModuleInternalBaseUrl('seal')).toBe('http://127.0.0.1:8792/internal/platform')

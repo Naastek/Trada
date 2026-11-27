@@ -7,7 +7,7 @@ import { maintenanceContentType, maintenanceResponse } from './trada-maintenance
 // without requiring a repository checkout. Repository tests keep it aligned
 // with the runtime-enabled business Apps in the manifest.
 export const maintenanceApps = Object.freeze([
-  'formdesk', 'stoka', 'seal', 'expenses', 'richer', 'calculator', 'folio', 'buttercheck', 'label',
+  'formdesk', 'stoka', 'seal', 'expenses', 'richer', 'calculator', 'folio', 'buttercheck', 'label', 'pacta',
 ])
 
 const businessApps = new Set(maintenanceApps)

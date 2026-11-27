@@ -63,6 +63,7 @@ describe('PassAuth account administration API', () => {
           { accountId: operator.id, moduleKey: 'folio', enabled: false },
           { accountId: operator.id, moduleKey: 'buttercheck', enabled: false },
           { accountId: operator.id, moduleKey: 'label', enabled: false },
+          { accountId: operator.id, moduleKey: 'pacta', enabled: false },
         ],
       }),
       expect.objectContaining({
@@ -240,6 +241,7 @@ describe('PassAuth account administration API', () => {
           expect.objectContaining({ moduleKey: 'folio', enabled: false }),
           expect.objectContaining({ moduleKey: 'buttercheck', enabled: false }),
           expect.objectContaining({ moduleKey: 'label', enabled: false }),
+          expect.objectContaining({ moduleKey: 'pacta', enabled: false }),
         ],
       }),
     )

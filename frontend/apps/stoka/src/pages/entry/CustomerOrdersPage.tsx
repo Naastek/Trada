@@ -14,6 +14,7 @@ import {
   Truck,
 } from 'lucide-react'
 import { DynamicSummary } from '@trada/ui/dynamicSummary'
+import { DateInput } from '@trada/ui/form'
 import { LoadingState, ErrorState } from '@trada/ui/states'
 import type {
   AppData,
@@ -928,25 +929,21 @@ export function CustomerOrdersPage({
           <div className="co-filter-bar" role="region" aria-label="订单时间与大仓筛选">
             <label className="co-date-field">
               <span>起日</span>
-              <input
-                type="date"
-                aria-label="开始日期"
+              <DateInput
+                ariaLabel="开始日期"
                 value={startDate}
-                max={endDate}
-                onChange={(e) => {
-                  if (e.target.value) setStartDate(e.target.value)
+                onChange={(nextValue) => {
+                  if (nextValue && nextValue <= endDate) setStartDate(nextValue)
                 }}
               />
             </label>
             <label className="co-date-field">
               <span>止日</span>
-              <input
-                type="date"
-                aria-label="结束日期"
+              <DateInput
+                ariaLabel="结束日期"
                 value={endDate}
-                min={startDate}
-                onChange={(e) => {
-                  if (e.target.value) setEndDate(e.target.value)
+                onChange={(nextValue) => {
+                  if (nextValue && nextValue >= startDate) setEndDate(nextValue)
                 }}
               />
             </label>

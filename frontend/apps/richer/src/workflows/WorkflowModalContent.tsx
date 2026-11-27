@@ -1,3 +1,4 @@
+import { Checkbox } from "@trada/ui/checkbox";
 import { Button,SegmentedControl } from "@trada/ui/controls";
 import { CheckboxField,DisplayField,Field,FileInput,FormGrid,SearchField,SelectField,TextAreaField } from "@trada/ui/form";
 import { Stack } from "@trada/ui/layout";
@@ -331,12 +332,19 @@ export function WorkflowModalContent(props: Parameters<typeof useWorkflowModalCo
                         ? boot.deals.find((d) => d.id === contract.dealId)
                         : null;
                       return (
-                        <label key={contract.id} className={`richer-group-contract-option${checked ? " is-selected" : ""}`}>
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={() => toggleGroupContract(contract.id)}
-                          />
+                        <div
+                          key={contract.id}
+                          className={`richer-group-contract-option${checked ? " is-selected" : ""}`}
+                          onClick={() => toggleGroupContract(contract.id)}
+                        >
+                          <span onClick={(event) => event.stopPropagation()}>
+                            <Checkbox
+                              ariaLabel={`选择合同 ${contract.contractNumber}`}
+                              checked={checked}
+                              size="compact"
+                              onCheckedChange={() => toggleGroupContract(contract.id)}
+                            />
+                          </span>
                           <div>
                             <strong>{contract.direction === "purchase" ? "【采购】" : "【销售】"}{contract.contractNumber}{contract.title ? ` · ${contract.title}` : ""}</strong>
                             <span>
@@ -345,7 +353,7 @@ export function WorkflowModalContent(props: Parameters<typeof useWorkflowModalCo
                             </span>
                           </div>
                           <span>{contract.pricingMode === "total_amount" ? formatAmount(contract.totalAmount, contract.currency) : contract.quantity && contract.unitPrice ? `${formatQuantity(contract.quantity)}${contract.quantityUnit ?? ""}` : "—"}</span>
-                        </label>
+                        </div>
                       );
                     })}
                   </div>

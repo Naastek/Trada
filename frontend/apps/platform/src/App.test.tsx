@@ -429,6 +429,7 @@ describe('PassAuth UI', () => {
     expect(within(destinationGroup).getByRole('radio', { name: /Folio.*未开通/i })).toBeDisabled()
     expect(within(destinationGroup).getByRole('radio', { name: /Buttercheck.*未开通/i })).toBeDisabled()
     expect(within(destinationGroup).getByRole('radio', { name: /Label.*未开通/i })).toBeDisabled()
+    expect(within(destinationGroup).getByRole('radio', { name: /Pacta.*未开通/i })).toBeDisabled()
     expect(within(destinationGroup).getByRole('radio', { name: /账号中心.*PassAuth/i })).toBeEnabled()
 
     const categorySections = within(destinationGroup).getAllByRole('group')

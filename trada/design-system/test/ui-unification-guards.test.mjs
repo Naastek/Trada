@@ -200,7 +200,6 @@ test('Platform and FormDesk reserve native confirmation for registered dirty bef
   const roots = [new URL('platform/src/', appSourceRoot), new URL('formdesk/src/', appSourceRoot)]
   const files = (await Promise.all(roots.map(root => collectFiles(root, name => /\.(ts|tsx)$/.test(name) && !/\.(test|spec)\./.test(name) && name !== 'designMode.ts')))).flat()
   const allowed = new Map([
-    ['frontend/apps/formdesk/src/App.tsx', 'hasUnsavedDraftWork'],
     ['frontend/apps/platform/src/routes/IdManager.tsx', 'hasUnsavedDetailChanges'],
   ])
   const violations = []

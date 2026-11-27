@@ -297,12 +297,7 @@
     overscroll-behavior-x: contain;
     scroll-snap-type: x proximity;
     -webkit-overflow-scrolling: touch;
-    scrollbar-width: none;
     padding: 2px 0;
-  }
-
-  .inventory-matrix-product-list::-webkit-scrollbar {
-    display: none;
   }
 
   .inventory-matrix-product-tab {

@@ -249,6 +249,13 @@ export const FOLIO_POSTGRES_BACKUP_IDENTITY = Object.freeze({
   source: 'folio-postgres',
 })
 
+export const PACTA_POSTGRES_BACKUP_IDENTITY = Object.freeze({
+  databaseIdentity: 'pacta',
+  format: 'postgresql-plain',
+  schemaIdentity: 'pacta-core-pg-v1',
+  source: 'pacta-postgres',
+})
+
 export const STOKA_CRITICAL_TABLES = Object.freeze([
   'users',
   'customers',
@@ -383,6 +390,45 @@ export function verifyFolioPostgresPlainDumpFile(filePath) {
   return {
     ...verifyFolioPostgresPlainDump(
       readPrivateRegularFileStable(filePath, { label: 'folio.sql backup' }),
+    ),
+    path: filePath,
+  }
+}
+
+export function verifyPactaPostgresPlainDump(contentsInput) {
+  const contents = Buffer.isBuffer(contentsInput) ? contentsInput : Buffer.from(String(contentsInput))
+  const sql = contents.toString('utf8')
+
+  if (!/^-- PostgreSQL database dump\s*$/m.test(sql)) {
+    throw new Error('pacta.sql backup is missing the PostgreSQL dump header')
+  }
+  const dumpedFromVersion = /^-- Dumped from database version\s+([^\n]+)$/m.exec(sql)?.[1]?.trim()
+  if (!dumpedFromVersion) {
+    throw new Error('pacta.sql backup is missing the source database version identity')
+  }
+  const pgDumpVersion = /^-- Dumped by pg_dump version\s+([^\n]+)$/m.exec(sql)?.[1]?.trim()
+  if (!pgDumpVersion) {
+    throw new Error('pacta.sql backup is missing the pg_dump version identity')
+  }
+  if (!/^CREATE TABLE pacta\.dispatch_batches\s*\(/m.test(sql)) {
+    throw new Error('pacta.sql backup is missing the pacta.dispatch_batches schema marker')
+  }
+  if (!/^-- PostgreSQL database dump complete\s*$/m.test(sql)) {
+    throw new Error('pacta.sql backup is truncated or missing the completion footer')
+  }
+  return {
+    ...PACTA_POSTGRES_BACKUP_IDENTITY,
+    dumpedFromVersion,
+    pgDumpVersion,
+    sha256: sha256Buffer(contents),
+    sizeBytes: contents.length,
+  }
+}
+
+export function verifyPactaPostgresPlainDumpFile(filePath) {
+  return {
+    ...verifyPactaPostgresPlainDump(
+      readPrivateRegularFileStable(filePath, { label: 'pacta.sql backup' }),
     ),
     path: filePath,
   }

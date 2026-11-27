@@ -10,6 +10,7 @@ export function moduleDataScopeSummary(account: PublicAccount, moduleKey: Module
   if (moduleKey === 'calculator') return '仅本人保存的测算，平台管理员也不例外'
   if (moduleKey === 'folio') return '共享资料；新增、编辑资料及联系人按功能权限控制'
   if (moduleKey === 'label') return '仅本人保存的标签模板，平台管理员也不例外'
+  if (moduleKey === 'pacta') return '按合同履约角色与授权客户集团范围访问；平台管理员可管理全部集团与发运配置'
   if (moduleKey === 'expenses') return '本人报销；平台管理员另可维护共享规则'
   if (moduleKey === 'seal') return '按用印记录归属和授权；印章、签名另行授权'
   if (moduleKey === 'formdesk') return account.isPlatformAdmin ? '全部客户与资料' : '按客户授权及主体可见范围；产品共享可见'

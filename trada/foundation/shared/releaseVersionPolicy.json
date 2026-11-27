@@ -118,6 +118,11 @@
       "version": "1.9.0",
       "lastChangedCommit": "f6fd70ce7237b33da98115d84f9d947a7d316694",
       "lastChangedAt": "2026-11-25T12:59:56Z"
+    },
+    "pacta": {
+      "version": "1.0.0",
+      "lastChangedCommit": "f6fd70ce7237b33da98115d84f9d947a7d316694",
+      "lastChangedAt": "2026-11-25T12:59:56Z"
     }
   }
 }

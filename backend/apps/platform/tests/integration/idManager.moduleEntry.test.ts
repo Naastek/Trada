@@ -269,6 +269,14 @@ describe('PassAuth account administration API', () => {
         canOpen: false,
         blockingReason: 'Label 共享访问开关未打开',
       },
+      pacta: {
+        moduleKey: 'pacta',
+        grantEnabled: false,
+        profileLinked: true,
+        localStatus: 'active',
+        canOpen: false,
+        blockingReason: 'Pacta 共享访问开关未打开',
+      },
     })
   })
 
@@ -502,6 +510,14 @@ describe('PassAuth account administration API', () => {
         localStatus: 'active',
         canOpen: false,
         blockingReason: 'Label 共享访问开关未打开',
+      },
+      pacta: {
+        moduleKey: 'pacta',
+        grantEnabled: false,
+        profileLinked: true,
+        localStatus: 'active',
+        canOpen: false,
+        blockingReason: 'Pacta 共享访问开关未打开',
       },
     })
   })

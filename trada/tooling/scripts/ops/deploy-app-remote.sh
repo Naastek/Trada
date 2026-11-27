@@ -14,15 +14,16 @@ app_runtime_config() {
     folio) env_file="$folio_env_file"; sqlite_path="$folio_sqlite_path"; storage_dir="$folio_data_dir" ;;
     buttercheck) sqlite_path="$buttercheck_sqlite_path"; storage_dir="$buttercheck_data_dir" ;;
     label) env_file="$label_env_file"; sqlite_path="$label_sqlite_path"; storage_dir="$label_data_dir" ;;
+    pacta) env_file="$pacta_env_file"; storage_dir="$pacta_storage_dir" ;;
     *) echo 'Unsupported backend configuration' >&2; return 1 ;;
   esac
-  case "$app" in expenses|calculator|folio|buttercheck|label) capability_env="$capability_env_file" ;; esac
+  case "$app" in expenses|calculator|folio|buttercheck|label|pacta) capability_env="$capability_env_file" ;; esac
   node -e 'const [file,unitDir,envFile,project,staticParent,imageName,sqlitePath,storageDir,backupDir,capabilityEnvFile]=process.argv.slice(1); require("fs").writeFileSync(file,JSON.stringify({unitDir,envFile,project,staticParent,imageName,sqlitePath,storageDir,backupDir,capabilityEnvFile}),{mode:0o600})' "$output" "$systemd_unit_dir" "$env_file" "$project" "$static_parent" "$image_name" "$sqlite_path" "$storage_dir" "$backup_dir" "$capability_env"
 }
 
 record_full_backend_baseline() {
   local app config="$rollback_root/backend-config.json"
-  for app in formdesk stoka seal expenses richer calculator folio buttercheck label; do
+  for app in formdesk stoka seal expenses richer calculator folio buttercheck label pacta; do
     app_runtime_config "$app" "$config"
     node "$release_root/trada/tooling/scripts/ops/frontend-release-artifacts.mjs" backend-record "$release_root/.trada-backends.json" "$release_root" "$app" "$confirmed_release_head" "$config"
   done
@@ -52,6 +53,7 @@ app_backend_health() {
     folio) wait_for_http_status app-folio http://127.0.0.1:8797/api/bootstrap 401 ;;
     buttercheck) wait_for_http_status app-buttercheck http://127.0.0.1:8798/api/bootstrap 401 ;;
     label) wait_for_http_status app-label http://127.0.0.1:8799/api/bootstrap 401 && wait_for_http_status app-label-health http://127.0.0.1:8799/api/health 200 ;;
+    pacta) wait_for_http_status app-pacta http://127.0.0.1:8800/api/bootstrap 401 && wait_for_http_status app-pacta-health http://127.0.0.1:8800/api/health 200 ;;
     stoka) wait_for_http_status app-stoka http://127.0.0.1:3000/api/health 200 ;;
     richer) wait_for_http_status app-richer http://127.0.0.1:8795/api/health 200 ;;
   esac
@@ -134,7 +136,7 @@ try_app_release() {
     app_previous_images[$i]="$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1])).expectedBackends[process.argv[2]].image || ""' "$app_plan" "$app")"
     app_backend_changed[$i]=0
     [[ "$app" != stoka ]] || app_has_stoka=1
-    case "$app" in stoka|richer) ;; *) local service="$app"; [[ "$app" != folio ]] || service=trada-folio; [[ "$app" != buttercheck ]] || service=trada-buttercheck; [[ "$app" != label ]] || service=trada-label; sudo cp -p -- "$systemd_unit_dir/$service.service" "$rollback_root/$app.service" ;; esac
+    case "$app" in stoka|richer) ;; *) local service="$app"; [[ "$app" != folio ]] || service=trada-folio; [[ "$app" != buttercheck ]] || service=trada-buttercheck; [[ "$app" != label ]] || service=trada-label; [[ "$app" != pacta ]] || service=trada-pacta; sudo cp -p -- "$systemd_unit_dir/$service.service" "$rollback_root/$app.service" ;; esac
   done
   for ((i=0; i<${#app_frontend_keys[@]}; i++)); do
     app="${app_frontend_keys[$i]}"; root_variable="${app}_web_root"
@@ -155,11 +157,11 @@ try_app_release() {
   local other other_variable reserved old_commit
   for ((i=0; i<${#app_frontend_keys[@]}; i++)); do
     app="${app_frontend_keys[$i]}"; reserved=("$trada_selector_root")
-    for other in passauth formdesk stoka seal expenses richer calculator folio buttercheck label; do
+    for other in passauth formdesk stoka seal expenses richer calculator folio buttercheck label pacta; do
       [[ "$app" == "$other" ]] && continue
       other_variable="${other}_web_root"; reserved+=("${!other_variable:-}")
     done
-    node "$app_helper" paths "${app_lives[$i]}" "${reserved[@]}" "$remote_root" "$passauth_data_dir" "$formdesk_data_dir" "$seal_storage_dir" "$expenses_data_dir" "$expenses_storage_dir" "$richer_storage_dir" "$richer_backup_dir" "$calculator_data_dir" "$folio_data_dir" "$label_data_dir" "$buttercheck_data_dir" "$nginx_site"
+    node "$app_helper" paths "${app_lives[$i]}" "${reserved[@]}" "$remote_root" "$passauth_data_dir" "$formdesk_data_dir" "$seal_storage_dir" "$expenses_data_dir" "$expenses_storage_dir" "$richer_storage_dir" "$richer_backup_dir" "$calculator_data_dir" "$folio_data_dir" "$label_data_dir" "$buttercheck_data_dir" "$pacta_data_dir" "$nginx_site"
     old_commit="$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1])).expectedFrontendCommits[process.argv[2]]' "$app_plan" "$app")"
     node "$app_helper" public "${app_lives[$i]}" "$public_origin" "$app" "$old_commit"
   done
@@ -231,7 +233,7 @@ APP_PREBUILT_REQUEST
     app_mutation=1; app_backend_changed[$i]=1
     case "$app" in
       stoka|richer) app_guarded app_compose "$app" "${app_previous_roots[$i]}" "${app_previous_images[$i]}" stop app ;;
-      *) local service="$app"; [[ "$app" != folio ]] || service=trada-folio; [[ "$app" != buttercheck ]] || service=trada-buttercheck; [[ "$app" != label ]] || service=trada-label; app_guarded sudo systemctl stop "$service" ;;
+      *) local service="$app"; [[ "$app" != folio ]] || service=trada-folio; [[ "$app" != buttercheck ]] || service=trada-buttercheck; [[ "$app" != label ]] || service=trada-label; [[ "$app" != pacta ]] || service=trada-pacta; app_guarded sudo systemctl stop "$service" ;;
     esac
   done
   checkpoint app-stopped
@@ -259,6 +261,9 @@ APP_PREBUILT_REQUEST
         else
           (umask 077; app_guarded app_compose richer "$release_root" "${richer_stable_image:-trada-richer-app:latest}" exec -T postgres sh -c 'pg_dump --format=p --clean --if-exists --no-owner --no-privileges --serializable-deferrable -n folio -U "${POSTGRES_USER:-richer_app}" -d "${POSTGRES_DB:-richer}"' > "$deployment_backup_stage/folio.sql")
         fi
+        ;;
+      pacta)
+        (umask 077; app_guarded app_compose richer "$release_root" "${richer_stable_image:-trada-richer-app:latest}" exec -T postgres sh -c 'pg_dump --format=p --clean --if-exists --no-owner --no-privileges --serializable-deferrable -n pacta -U "${POSTGRES_USER:-richer_app}" -d "${POSTGRES_DB:-richer}"' > "$deployment_backup_stage/pacta.sql")
         ;;
       *)
         source_variable="${app}_sqlite_path"
@@ -299,7 +304,7 @@ APP_PREBUILT_REQUEST
         ;;
       *)
         local service="$app"; [[ "$app" != folio ]] || service=trada-folio; [[ "$app" != buttercheck ]] || service=trada-buttercheck
-        [[ "$app" != label ]] || service=trada-label
+        [[ "$app" != label ]] || service=trada-label; [[ "$app" != pacta ]] || service=trada-pacta
         sudo install -m 644 -- "$rollback_root/$app.candidate.service" "$systemd_unit_dir/.$service.app-stage-$release_id"
         sudo mv -f -- "$systemd_unit_dir/.$service.app-stage-$release_id" "$systemd_unit_dir/$service.service"
         app_guarded sudo systemctl daemon-reload
@@ -430,7 +435,7 @@ app_exit() {
           ;;
         *)
           local service="$app"; [[ "$app" != folio ]] || service=trada-folio; [[ "$app" != buttercheck ]] || service=trada-buttercheck
-        [[ "$app" != label ]] || service=trada-label
+        [[ "$app" != label ]] || service=trada-label; [[ "$app" != pacta ]] || service=trada-pacta
           sudo systemctl stop "$service" || { rollback_status=1; continue; }
           if [[ "$app" == folio && "${app_folio_fence:-0}" == 1 ]] && sudo test -e "$rollback_root/folio-journal.previous.json"; then
             sudo node "$release_root/trada/tooling/scripts/ops/folio-runtime-fence.mjs" restore "$app_plan" "$release_root" || { rollback_status=1; continue; }

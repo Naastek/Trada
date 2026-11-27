@@ -1,4 +1,5 @@
 import react from '@vitejs/plugin-react'
+import { createTradaReleasePlugin } from '../../../trada/tooling/config-presets/release'
 import { createTradaThemeBootPlugin } from '../../../trada/tooling/config-presets/theme-boot'
 import { defineConfig } from 'vitest/config'
 import { defaultViteApiProxyTarget } from '@trada/shared/runtimeTopology'
@@ -9,7 +10,7 @@ const passAuthApiProxyTarget = process.env.PASSAUTH_DEV_SERVER_URL?.trim() || de
 
 export default defineConfig({
   base: './',
-  plugins: [react(), createTradaThemeBootPlugin('pacta')],
+  plugins: [react(), createTradaThemeBootPlugin('pacta'), createTradaReleasePlugin({ appKey: 'pacta' })],
   server: {
     port: 5185,
     strictPort: true,

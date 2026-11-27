@@ -216,7 +216,7 @@ export async function deployFixture() {
   const bin = path.join(root, 'bin')
   const state = path.join(root, 'state')
   const units = path.join(root, 'units')
-  const web = Object.fromEntries(['passauth', 'selector', 'formdesk', 'seal', 'expenses', 'richer', 'calculator', 'folio', 'buttercheck', 'label'].map((name) => [name, path.join(root, 'web', name)]))
+  const web = Object.fromEntries(['passauth', 'selector', 'formdesk', 'seal', 'expenses', 'richer', 'calculator', 'folio', 'buttercheck', 'label', 'pacta'].map((name) => [name, path.join(root, 'web', name)]))
   const stokaStaticParent = path.join(root, 'stoka-static')
   web.stoka = path.join(stokaStaticParent, 'live')
   const nginx = path.join(root, 'nginx.conf')
@@ -227,6 +227,7 @@ export async function deployFixture() {
   const expensesEnv = path.join(root, 'expenses.env')
   const folioEnv = path.join(root, 'folio.env')
   const labelEnv = path.join(root, 'label.env')
+  const pactaEnv = path.join(root, 'pacta.env')
   const folioSqlite = path.join(root, 'folio-data/folio.sqlite')
   const richerEnv = path.join(root, 'richer.env')
   const paths = [
@@ -244,12 +245,13 @@ export async function deployFixture() {
     path.join(incoming, 'frontend/apps/folio/dist'),
     path.join(incoming, 'frontend/apps/buttercheck/dist'),
     path.join(incoming, 'frontend/apps/label/dist'),
+    path.join(incoming, 'frontend/apps/pacta/dist'),
     path.join(incoming, 'backend/apps/buttercheck'),
     path.join(incoming, 'backend/apps/stoka'),
     path.join(incoming, 'backend/apps/richer/scripts'),
     path.join(incoming, 'trada/tooling/scripts/ops'),
     path.join(incoming, 'docs/ops'),
-    path.join(root, 'passauth-data'), path.join(root, 'formdesk-data'), path.join(root, 'seal-data'), path.join(root, 'expenses-data'), path.join(root, 'calculator-data'), path.join(root, 'folio-data'), path.join(root, 'label-data'),
+    path.join(root, 'passauth-data'), path.join(root, 'formdesk-data'), path.join(root, 'seal-data'), path.join(root, 'expenses-data'), path.join(root, 'calculator-data'), path.join(root, 'folio-data'), path.join(root, 'label-data'), path.join(root, 'pacta-data', 'files'),
     path.join(root, 'richer-data', 'storage'), path.join(root, 'richer-data', 'backups'),
     ...Object.values(web),
   ]
@@ -264,12 +266,12 @@ export async function deployFixture() {
   }
   for (const target of [
     'frontend/apps/platform/dist', 'frontend/apps/platform/dist-selector',
-    'frontend/apps/stoka/dist', 'frontend/apps/formdesk/dist', 'frontend/apps/seal/dist', 'frontend/apps/expenses/dist', 'frontend/apps/richer/dist', 'frontend/apps/calculator/dist', 'frontend/apps/folio/dist', 'frontend/apps/buttercheck/dist', 'frontend/apps/label/dist',
+    'frontend/apps/stoka/dist', 'frontend/apps/formdesk/dist', 'frontend/apps/seal/dist', 'frontend/apps/expenses/dist', 'frontend/apps/richer/dist', 'frontend/apps/calculator/dist', 'frontend/apps/folio/dist', 'frontend/apps/buttercheck/dist', 'frontend/apps/label/dist', 'frontend/apps/pacta/dist',
   ]) {
     await writeFile(path.join(incoming, target, 'index.txt'), `new-${target}\n`)
   }
-  await writeFile(path.join(remoteRoot, 'backend/apps/stoka/docker-compose.yml'), 'services: {}\n')
-  await writeFile(path.join(incoming, 'backend/apps/stoka/docker-compose.yml'), 'services: {}\n')
+  await writeFile(path.join(remoteRoot, 'backend/apps/stoka/docker-compose.yml'), 'services:\n  app: {}\n  postgres:\n')
+  await writeFile(path.join(incoming, 'backend/apps/stoka/docker-compose.yml'), 'services:\n  app: {}\n  postgres:\n')
   await writeFile(path.join(remoteRoot, 'backend/apps/richer/docker-compose.yml'), 'services: {}\n')
   await writeFile(path.join(incoming, 'backend/apps/richer/docker-compose.yml'), 'services: {}\n')
   await writeFile(path.join(incoming, 'backend/apps/richer/Dockerfile'), 'FROM scratch\n')
@@ -348,6 +350,11 @@ export async function deployFixture() {
     'PLATFORM_AUTH_VERIFY_URL=http://127.0.0.1:5176',
     'PLATFORM_SESSION_COOKIE_NAME=passauth_session',
     'FOLIO_LABEL_TOKEN=synthetic-label-folio-token-0123456789',
+    '',
+  ].join('\n'), { mode: 0o600 })
+  await writeFile(pactaEnv, [
+    'DATABASE_URL=postgres://richer_app:test-only-password@127.0.0.1:5433/richer',
+    'TRADA_INTERNAL_TOKEN=test-only-pacta-internal-token-with-32-bytes',
     '',
   ].join('\n'), { mode: 0o600 })
   await writeFile(nginx, 'old nginx\n')
@@ -582,13 +589,16 @@ case "$url" in
   *\/trada\/label\/api\/health) if [[ -e "$TRADA_TEST_STATE/maintenance-active" ]]; then printf 503; else printf 200; fi ;;
   *\/trada\/label\/api\/*) if [[ -e "$TRADA_TEST_STATE/maintenance-active" ]]; then printf 503; else printf 401; fi ;;
   *\/trada\/label\/internal\/*) printf 404 ;;
+  *\/trada\/pacta\/api\/health) if [[ -e "$TRADA_TEST_STATE/maintenance-active" ]]; then printf 503; else printf 200; fi ;;
+  *\/trada\/pacta\/api\/*) if [[ -e "$TRADA_TEST_STATE/maintenance-active" ]]; then printf 503; else printf 401; fi ;;
+  *\/trada\/pacta\/internal\/*) printf 404 ;;
   *\/trada\/folio\/*|*\/trada\/formdesk\/*|*\/trada\/stoka\/*|*\/trada\/richer\/*) if [[ -e "$TRADA_TEST_STATE/maintenance-active" || -e "$TRADA_TEST_STATE/app-maintenance-active" ]]; then printf 503; else printf 200; fi ;;
   *\/trada\/*) if [[ -e "$TRADA_TEST_STATE/maintenance-active" ]]; then printf 503; else printf 200; fi ;;
   *127.0.0.1:8795\/api\/health)
     if [[ "\${TRADA_TEST_RICHER_CANDIDATE_HEALTH_FAIL:-}" == 1 && -e "$TRADA_TEST_STATE/richer-candidate-tag" ]]; then printf 000; exit 7; fi
     printf 200 ;;
-  *127.0.0.1:8799\/api\/health) printf 200 ;;
-  *127.0.0.1:8791*|*127.0.0.1:8792*|*127.0.0.1:8796*|*127.0.0.1:8797*|*127.0.0.1:8798*|*127.0.0.1:8799*) printf 401 ;;
+  *127.0.0.1:8799\/api\/health|*127.0.0.1:8800\/api\/health) printf 200 ;;
+  *127.0.0.1:8791*|*127.0.0.1:8792*|*127.0.0.1:8796*|*127.0.0.1:8797*|*127.0.0.1:8798*|*127.0.0.1:8799*|*127.0.0.1:8800*) printf 401 ;;
   *) printf 200 ;;
 esac
 `)
@@ -833,11 +843,11 @@ exec /bin/rm "$@"
     web.expenses, path.join(root, 'expenses-data/expenses.sqlite'), path.join(root, 'expenses-data/uploads'), expensesEnv,
     web.richer, richerEnv, path.join(root, 'richer-data/storage'), path.join(root, 'richer-data/backups'),
     web.calculator, path.join(root, 'calculator-data/calculator.sqlite'),
-    web.folio, path.join(root, 'folio-data/folio.sqlite'), productionHead, stokaStaticParent, web.buttercheck, web.label, path.join(root, 'label-data/label.sqlite'), path.join(root, 'buttercheck-data/buttercheck-permissions.sqlite'),
+    web.folio, path.join(root, 'folio-data/folio.sqlite'), productionHead, stokaStaticParent, web.buttercheck, web.label, path.join(root, 'label-data/label.sqlite'), path.join(root, 'buttercheck-data/buttercheck-permissions.sqlite'), web.pacta,
   ]
   const args = values.map((value) => Buffer.from(value).toString('base64'))
   return {
-    root, remoteRoot, bin, state, units, web, nginx, passauthEnv, formdeskBridge, folioEnv, labelEnv, args, richerEnv,
+    root, remoteRoot, bin, state, units, web, nginx, passauthEnv, formdeskBridge, folioEnv, labelEnv, pactaEnv, args, richerEnv,
   }
 }
 
@@ -852,6 +862,9 @@ export function runRemote(fixture, failAt = '', extraEnv = {}, script = 'trada/t
       TRADA_SYSTEMD_UNIT_DIR: fixture.units,
       TRADA_FOLIO_ENV_FILE: fixture.folioEnv,
       TRADA_LABEL_ENV_FILE: fixture.labelEnv,
+      TRADA_PACTA_ENV_FILE: fixture.pactaEnv,
+      TRADA_PACTA_DATA_DIR: path.join(fixture.root, 'pacta-data'),
+      TRADA_PACTA_STORAGE_DIR: path.join(fixture.root, 'pacta-data/files'),
       TRADA_TEST_STATE: fixture.state,
       ...extraEnv,
     },

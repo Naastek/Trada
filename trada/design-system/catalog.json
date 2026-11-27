@@ -244,7 +244,7 @@
         },
         {
           "app": "stoka",
-          "source": "frontend/apps/stoka/src/App.tsx",
+          "source": "frontend/apps/stoka/src/components/DataSyncStatus.tsx",
           "import": "@trada/ui/syncStatus"
         }
       ],
@@ -916,6 +916,7 @@
             "ReadOnlyPreviewDialog",
             "SidebarCollapseButton",
             "SidebarFolioGroup",
+            "SidebarNavGroup",
             "SidebarPreviewAction",
             "SidebarReleaseVersion",
             "SidebarUserIdentity",
@@ -16361,6 +16362,28 @@
       "listApplicability": {
         "status": "none",
         "basis": "Label App.tsx 的 editor/sample 是标签编辑与预览；模板选择未形成独立清单路由",
+        "pageIds": []
+      }
+    },
+    {
+      "app": "pacta",
+      "owner": "frontend/apps/pacta",
+      "entry": "frontend/apps/pacta/src/App.tsx",
+      "urlState": [
+        "view=contract-entry|contracts|dispatch|pending|preferences|settings",
+        "kind=all|sale|purchase"
+      ],
+      "task": "合同录入、合同与订单履约台账、提货与运输单据导出、待归属单据处理",
+      "disposition": "retain-specialized",
+      "runtimeEvidence": "pending",
+      "unknowns": [
+        "当前版本真实角色/安全本地数据/完整任务未验",
+        "窄屏/键盘/减少动效/读屏/布局未测"
+      ],
+      "pages": [],
+      "listApplicability": {
+        "status": "none",
+        "basis": "Pacta 刚开启全站运行态入口，后续独立补齐页面基线清单",
         "pageIds": []
       }
     }

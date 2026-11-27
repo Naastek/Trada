@@ -91,6 +91,14 @@
       "dailyComponents": [
         "label"
       ]
+    },
+    "pacta": {
+      "storage": {
+        "kind": "postgresql"
+      },
+      "dailyComponents": [
+        "pacta-postgresql"
+      ]
     }
   },
   "sidecars": {

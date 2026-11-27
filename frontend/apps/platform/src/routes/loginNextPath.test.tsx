@@ -25,6 +25,7 @@ describe('login destination paths', () => {
       'expenses',
       'seal',
       'stoka',
+      'pacta',
       'richer',
       'folio',
       'passauth',

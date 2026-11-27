@@ -4,7 +4,7 @@ import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from '
 import path from 'node:path'
 import { captureFolioFence, capturePrivilegedFolioFence, configuredSourceIdentity, recoveryCompatibility } from './folio-runtime-fence.mjs'
 
-export const backendApps = ['formdesk', 'stoka', 'seal', 'expenses', 'richer', 'calculator', 'folio', 'buttercheck', 'label']
+export const backendApps = ['formdesk', 'stoka', 'seal', 'expenses', 'richer', 'calculator', 'folio', 'buttercheck', 'label', 'pacta']
 export const hash = (bytes) => createHash('sha256').update(bytes).digest('hex')
 const json = (file) => JSON.parse(readFileSync(file, 'utf8'))
 const command = (cmd, args) => execFileSync(cmd, args, { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 }).trim()
@@ -71,6 +71,8 @@ function safeConfig(app, config) {
     if (app === 'richer' && (config.staticParent || !config.storageDir || !config.backupDir)) throw new Error('Invalid Richer runtime configuration')
   } else if (app === 'buttercheck' && !config.capabilityEnvFile) {
     if (config.envFile || config.project || config.staticParent || config.imageName || config.sqlitePath || config.storageDir || config.backupDir) throw new Error('Invalid stateless systemd backend configuration')
+  } else if (app === 'pacta') {
+    if (config.project || config.staticParent || config.imageName || config.backupDir || config.sqlitePath || !config.envFile || !config.storageDir) throw new Error('Invalid Core PG systemd backend configuration')
   } else {
     if (config.project || config.staticParent || config.imageName || config.backupDir || !config.sqlitePath || !config.storageDir) throw new Error('Invalid systemd backend configuration')
     if (['calculator', 'buttercheck'].includes(app) ? config.envFile : !config.envFile) throw new Error('Invalid systemd env configuration')
@@ -105,6 +107,20 @@ function assertSystemdConfig(contents, app, config) {
     assertDirective(contents, 'MemorySwapMax=0')
     assertDirective(contents, 'LimitCORE=0')
     if (!config.capabilityEnvFile && /^EnvironmentFile=|^Environment="SQLITE_PATH=/m.test(contents)) throw new Error('Backend systemd configuration does not match the recorded controller configuration')
+    return
+  }
+  if (app === 'pacta') {
+    assertDirective(contents, 'Environment=NODE_ENV=production')
+    assertDirective(contents, 'Environment=HOST=127.0.0.1')
+    assertDirective(contents, 'Environment=PORT=8800')
+    assertDirective(contents, 'Environment=PLATFORM_AUTH_MODE=required')
+    assertDirective(contents, 'Environment=PLATFORM_AUTH_VERIFY_URL=http://127.0.0.1:5176')
+    assertDirective(contents, 'Environment=PLATFORM_SESSION_COOKIE_NAME=passauth_session')
+    assertDirective(contents, `Environment="PACTA_STORAGE_DIR=${systemdEscape(config.storageDir)}"`)
+    assertDirective(contents, `EnvironmentFile=${systemdEscape(config.envFile)}`)
+    const pactaRoot = systemdEscape(path.dirname(config.storageDir))
+    const rwLines = contents.split('\n').filter((line) => line.startsWith(`ReadWritePaths="${pactaRoot}" `) && line.endsWith(' /tmp'))
+    if (rwLines.length !== 1) throw new Error('Backend systemd configuration does not match the recorded controller configuration')
     return
   }
   assertDirective(contents, `Environment="SQLITE_PATH=${systemdEscape(config.sqlitePath)}"`)
@@ -147,7 +163,7 @@ export function captureBackend(root, app, commit, config, run = command, { fence
     const configuration = run('sudo', [...args, 'config', '--format', 'json'])
     return { kind: 'compose', root, commit, config, envHash, image: inspected.Image, composeHash: hash(configuration) }
   }
-  const service = ['folio', 'buttercheck', 'label'].includes(app) ? `trada-${app}` : app
+  const service = ['folio', 'buttercheck', 'label', 'pacta'].includes(app) ? `trada-${app}` : app
   const unit = path.join(config.unitDir, `${service}.service`)
   if (!lstatSync(unit).isFile() || realpathSync(unit) !== unit) throw new Error('Backend unit must be a real regular file')
   const unitContents = readFileSync(unit, 'utf8')

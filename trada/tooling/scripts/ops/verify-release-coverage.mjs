@@ -19,15 +19,15 @@ const toolPaths = Object.freeze([
 // receive an explicit reviewed App/storage/component binding here. Changing
 // only release-coverage.json cannot make an old daily script cover a new App.
 const reviewedToolCoverage = Object.freeze({
-  // Policy v5 (2026-11-25): shared-backup-retention candidate aligned with daily-YYYYMMDD-v5 + core.dump/folio-attachments verification.
+  // Policy v5 (2026-11-27): Core PG core.dump on richer-postgres-1 already covers the pacta schema alongside folio/stoka/richer.
   '81e3e800f7a0548fdba09272b2f4426b85cde700820a8813fb21ce31a0bdfd3d:d824fba057ce44fbceeea14203e0ff30ee4eed87f3c889a10903ead20fe8b2c2:9659c3594583b5732ac14a6d34cf7e6bf38d143e60cee3ff0031bca76e608235':
-    '9cfb8fa6225a3933f906f99fdd0d64625d34b448728f55a48cfbe6c5fb6f7d89',
+    'ded5def3bc50e1e8f9065f281dc41a50a6987580f363cbf26cefaaddeaa92467',
   // Policy v5 (2026-11-25): shared-backup-retention updated to verify stoka.dump via richer-postgres-1 (Core PG).
   '81e3e800f7a0548fdba09272b2f4426b85cde700820a8813fb21ce31a0bdfd3d:8fe12c6145db090ec904bdb03d4ea5609bc2fe43dfd1483045aec16f9f63d039:9659c3594583b5732ac14a6d34cf7e6bf38d143e60cee3ff0031bca76e608235':
-    '9cfb8fa6225a3933f906f99fdd0d64625d34b448728f55a48cfbe6c5fb6f7d89',
-  // Policy v5: unified Core PostgreSQL (folio + stoka + richer) + folio-attachments + formdesk.sqlite.
+    'ded5def3bc50e1e8f9065f281dc41a50a6987580f363cbf26cefaaddeaa92467',
+  // Policy v5: unified Core PostgreSQL (folio + stoka + richer + pacta) + folio-attachments + formdesk.sqlite.
   '81e3e800f7a0548fdba09272b2f4426b85cde700820a8813fb21ce31a0bdfd3d:7c504e85ac66773d07d11f103dd7d091fdcf795b6b224c0db7d28127543f01aa:9659c3594583b5732ac14a6d34cf7e6bf38d143e60cee3ff0031bca76e608235':
-    '9cfb8fa6225a3933f906f99fdd0d64625d34b448728f55a48cfbe6c5fb6f7d89',
+    'ded5def3bc50e1e8f9065f281dc41a50a6987580f363cbf26cefaaddeaa92467',
   // Expenses 文字备份；历史混合点仍可安全读取。
   '9cf206284a94eaaa8e2ed7fbebb04d4c1ec001ad5bd9a2f197b027ed7e2ab952:7c504e85ac66773d07d11f103dd7d091fdcf795b6b224c0db7d28127543f01aa:9659c3594583b5732ac14a6d34cf7e6bf38d143e60cee3ff0031bca76e608235': 'a4b986363269890f693a5bd73b347f81c1f4f0bb73393f027433e22a4df792c0',
   // Capability-storage candidate: Buttercheck grants only; session materials remain ephemeral.
@@ -59,7 +59,7 @@ const reviewedToolCoverage = Object.freeze({
 // rollback wiring. A newly activated App needs those paths and their release
 // fixtures reviewed before this list is extended.
 export const reviewedFullReleaseApps = Object.freeze([
-  'passauth', 'formdesk', 'stoka', 'seal', 'expenses', 'richer', 'calculator', 'folio', 'buttercheck', 'label',
+  'passauth', 'formdesk', 'stoka', 'seal', 'expenses', 'richer', 'calculator', 'folio', 'buttercheck', 'label', 'pacta',
 ])
 const supportedStorage = new Set(['sqlite', 'postgresql', 'ephemeral'])
 const safeComponent = /^[a-z][a-z0-9-]*$/
