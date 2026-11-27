@@ -21,7 +21,7 @@ type ModulePermissionResult<T> =
   | { ok: false; error: { status: number; message: string; category: string } }
 
 type ProvisionProfileForRead = (
-  moduleKey: Extract<ModuleKey, 'formdesk' | 'stoka' | 'seal' | 'richer'>,
+  moduleKey: Extract<ModuleKey, 'formdesk' | 'stoka' | 'seal' | 'richer' | 'pacta'>,
   accountId: string,
   actor: Account,
 ) => Promise<Account>
@@ -83,13 +83,13 @@ export function createModuleAccessStatusResolver(input: {
   const { repository, moduleAdminClient, provisionProfileForRead } = input
 
   async function profiledStatus(
-    moduleKey: Extract<ModuleKey, 'formdesk' | 'stoka' | 'seal' | 'richer'>,
+    moduleKey: Extract<ModuleKey, 'formdesk' | 'stoka' | 'seal' | 'richer' | 'pacta'>,
     account: Account,
     actor: Account,
   ): Promise<ModuleAccessStatus> {
     let currentAccount = account
     let enabled = grantEnabled(repository, account, moduleKey)
-    const labels = { formdesk: 'FormDesk', stoka: 'Stoka', seal: 'Seal', richer: '管理会计' }
+    const labels = { formdesk: 'FormDesk', stoka: 'Stoka', seal: 'Seal', richer: '管理会计', pacta: 'Pacta' }
 
     if (!moduleAdminClient) {
       return accessStatus({
@@ -107,6 +107,7 @@ export function createModuleAccessStatusResolver(input: {
       stoka: moduleAdminClient.provisionStokaProfile,
       seal: moduleAdminClient.provisionSealProfile,
       richer: moduleAdminClient.provisionRicherProfile,
+      pacta: moduleAdminClient.provisionPactaProfile,
     }
     if (account.status === 'active' && enabled && provisioners[moduleKey]) {
       const provisioned = await permissionResult(() => provisionProfileForRead(moduleKey, account.id, actor))
@@ -129,6 +130,11 @@ export function createModuleAccessStatusResolver(input: {
         : moduleAdminClient.getSealPermissions
           ? moduleAdminClient.getSealPermissions(currentAccount.id).then((permissions) => permissions.profile)
           : Promise.reject(new ModuleAdminHttpError(503, 'Seal profile 查询接口未配置'))
+      if (moduleKey === 'pacta') return moduleAdminClient.getPactaProfile
+        ? moduleAdminClient.getPactaProfile(currentAccount.id, { targetIsPlatformAdmin: currentAccount.isPlatformAdmin })
+        : moduleAdminClient.getPactaPermissions
+          ? moduleAdminClient.getPactaPermissions(currentAccount.id, { targetIsPlatformAdmin: currentAccount.isPlatformAdmin }).then((permissions) => permissions.profile)
+          : Promise.reject(new ModuleAdminHttpError(503, 'Pacta profile 查询接口未配置'))
       return moduleAdminClient.getRicherProfile
         ? moduleAdminClient.getRicherProfile(currentAccount.id, { targetIsPlatformAdmin: currentAccount.isPlatformAdmin })
         : moduleAdminClient.getRicherPermissions
@@ -141,14 +147,23 @@ export function createModuleAccessStatusResolver(input: {
 
     const data = profile.data
     const localStatus = !data ? null
-      : moduleKey === 'formdesk' ? 'active'
+      : moduleKey === 'formdesk' || moduleKey === 'pacta' ? 'active'
         : moduleKey === 'seal' && currentAccount.isPlatformAdmin ? 'active'
           : 'status' in data && data.status === 'inactive' ? 'inactive' : 'active'
     return accessStatus({ accountStatus: currentAccount.status, moduleKey, grantEnabled: enabled, profileLinked: Boolean(data), localStatus })
   }
 
   return async function moduleAccessStatusForModule(moduleKey: ModuleKey, account: Account, actor: Account): Promise<ModuleAccessStatus> {
-    if (moduleKey === 'expenses' || moduleKey === 'calculator' || moduleKey === 'folio' || moduleKey === 'buttercheck' || moduleKey === 'label' || moduleKey === 'pacta') {
+    if (moduleKey === 'expenses' || moduleKey === 'calculator' || moduleKey === 'folio' || moduleKey === 'buttercheck' || moduleKey === 'label') {
+      return accessStatus({
+        accountStatus: account.status,
+        moduleKey,
+        grantEnabled: grantEnabled(repository, account, moduleKey),
+        profileLinked: true,
+        localStatus: 'active',
+      })
+    }
+    if (moduleKey === 'pacta' && !moduleAdminClient?.getPactaProfile && !moduleAdminClient?.getPactaPermissions) {
       return accessStatus({
         accountStatus: account.status,
         moduleKey,

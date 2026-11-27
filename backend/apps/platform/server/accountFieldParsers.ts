@@ -1,7 +1,7 @@
 
 import { parseModuleKey, type ModuleKey } from '@trada/shared/moduleAccess'
 import { type PlatformAccountStatus } from './db/repository.js'
-import { type FormDeskRole, type SealLocalStatus, type StokaLocalStatus, type StokaRole } from './moduleAdminClient.js'
+import { type FormDeskRole, type PactaRole, type SealLocalStatus, type StokaLocalStatus, type StokaRole } from './moduleAdminClient.js'
 import { HttpError } from './routeSupport.js'
 
 type AccountType = 'standard' | 'platform_admin'
@@ -209,6 +209,16 @@ export function formDeskRoleField(payload: Record<string, unknown>, key: string)
   }
 
   throw new HttpError(400, 'FormDesk 角色无效')
+}
+
+export function pactaRoleField(payload: Record<string, unknown>, key: string): PactaRole {
+  const value = payload[key]
+
+  if (value === 'admin' || value === 'dispatcher') {
+    return value
+  }
+
+  throw new HttpError(400, 'Pacta 角色无效')
 }
 
 export function appRoleField(payload: Record<string, unknown>, key: string, appLabel: string): string {

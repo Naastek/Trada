@@ -13,6 +13,9 @@ export function toPublicAccount(account: PlatformAccount): PublicPlatformAccount
     managerAccountId: account.managerAccountId,
     roleTemplateId: account.roleTemplateId,
     inOrgTree: account.inOrgTree,
+    lastLoginAt: account.lastLoginAt,
+    lastActiveAt: account.lastActiveAt,
+    lastLoginDevice: account.lastLoginDevice,
     createdAt: account.createdAt,
     updatedAt: account.updatedAt,
   }

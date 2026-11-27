@@ -52,6 +52,7 @@ const VALID_STOKA_ROLES = new Set([
 ])
 const VALID_SEAL_ROLES = new Set(['admin', 'operator'])
 const VALID_RICHER_ROLES = new Set(['admin', 'finance', 'sales'])
+const VALID_PACTA_ROLES = new Set(['admin', 'dispatcher'])
 
 function normalizeModuleKeys(values: readonly ModuleKey[]): ModuleKey[] {
   const seen = new Set<ModuleKey>()
@@ -79,6 +80,9 @@ function normalizeModuleRoles(
   }
   if (enabledModules.has('richer') && roles.richer && VALID_RICHER_ROLES.has(roles.richer)) {
     normalized.richer = roles.richer
+  }
+  if (enabledModules.has('pacta') && roles.pacta && VALID_PACTA_ROLES.has(roles.pacta)) {
+    normalized.pacta = roles.pacta
   }
   return normalized
 }

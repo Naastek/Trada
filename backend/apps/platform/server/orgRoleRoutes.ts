@@ -29,6 +29,7 @@ const VALID_STOKA_ROLES = new Set([
 ])
 const VALID_SEAL_ROLES = new Set(['admin', 'operator'])
 const VALID_RICHER_ROLES = new Set(['admin', 'finance', 'sales'])
+const VALID_PACTA_ROLES = new Set(['admin', 'dispatcher'])
 
 export interface RoleTemplateSyncResult {
   applied: boolean
@@ -117,6 +118,13 @@ function parseRoleTemplatePayload(body: unknown): {
     moduleRoles.richer = rolesObj.richer as RoleTemplateModuleRoleMap['richer']
   }
 
+  if (seen.has('pacta') && rolesObj.pacta !== undefined && rolesObj.pacta !== '') {
+    if (typeof rolesObj.pacta !== 'string' || !VALID_PACTA_ROLES.has(rolesObj.pacta)) {
+      throw new HttpError(400, 'Pacta 角色无效')
+    }
+    moduleRoles.pacta = rolesObj.pacta as RoleTemplateModuleRoleMap['pacta']
+  }
+
   return {
     name,
     description,
@@ -138,6 +146,8 @@ function templateWithCount(
 export function registerOrgRoleRoutes(app: express.Express, ctx: AppContext) {
   const {
     repository,
+    options,
+    onlinePresence,
     moduleAdminClient,
     serializePlatformAdminOperation,
     serializeExistingAdminAccountMutation,
@@ -214,12 +224,21 @@ export function registerOrgRoleRoutes(app: express.Express, ctx: AppContext) {
         }
       }
 
+      const onlineAccountIds = new Set(
+        onlinePresence.listOnlineUsers((accountId) => repository.getAccountById(accountId)).users.map((user) => user.id),
+      )
+
       const accounts = await Promise.all(
         rawAccounts.map(async (account) => {
           const subordinateIds = repository.listSubordinateAccountIds(account.id)
           const directSubordinateCount = directChildrenCount.get(account.id) ?? 0
+          const feishuBound = options.feishuIdentity
+            ? options.feishuIdentity.list(account.id).some((item) => item.status === 'active')
+            : false
           return {
             ...toPublicAccount(account),
+            isOnline: account.status === 'active' && onlineAccountIds.has(account.id),
+            feishuBound,
             inOrgTree: account.inOrgTree || Boolean(account.managerAccountId) || directSubordinateCount > 0,
             displayName: await accountDisplayName(moduleAdminClient, account),
             grants: repository.listModuleGrants(account.id),
@@ -406,6 +425,15 @@ export function registerOrgRoleRoutes(app: express.Express, ctx: AppContext) {
                   reason: `PassAuth 岗位模板「${template.name}」同步管理会计角色`,
                 })
                 syncResult.syncedRoles.push({ moduleKey, role: template.moduleRoles.richer })
+              } else if (moduleKey === 'pacta' && template.moduleRoles.pacta) {
+                if (!moduleAdminClient?.setPactaRole) {
+                  throw new HttpError(503, 'Pacta 角色权限接口未配置')
+                }
+                await moduleAdminClient.setPactaRole(updatedAccount.id, {
+                  ...actorInput,
+                  role: template.moduleRoles.pacta,
+                })
+                syncResult.syncedRoles.push({ moduleKey, role: template.moduleRoles.pacta })
               }
             } catch (error) {
               const message = error instanceof HttpError ? error.message : moduleErrorMessage(error)

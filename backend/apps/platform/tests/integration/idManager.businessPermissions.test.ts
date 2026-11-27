@@ -130,6 +130,10 @@ describe('PassAuth account administration API', () => {
         ok: false,
         error: { status: 503, message: '管理会计模块权限管理未配置', category: 'unconfigured' },
       },
+      pacta: {
+        ok: false,
+        error: { status: 503, message: 'Pacta 模块权限管理未配置', category: 'unconfigured' },
+      },
     })
   })
 
@@ -423,6 +427,10 @@ describe('PassAuth account administration API', () => {
       richer: {
         ok: false,
         error: { status: 503, message: '管理会计模块权限管理未配置', category: 'unconfigured' },
+      },
+      pacta: {
+        ok: false,
+        error: { status: 503, message: 'Pacta 模块权限管理未配置', category: 'unconfigured' },
       },
     })
   })

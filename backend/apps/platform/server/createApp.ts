@@ -28,6 +28,7 @@ import {
 import { registerFeishuIdentityRoutes } from './feishuIdentityRoutes.js'
 import { registerInternalRoutes } from './internalRoutes.js'
 import { registerOrgRoleRoutes } from './orgRoleRoutes.js'
+import { registerSoftwareAccessRoutes } from './softwareAccessRoutes.js'
 import { ModuleAdminHttpError } from './moduleAdminClient.js'
 import { ONLINE_PRESENCE_PATHS } from './onlinePresence.js'
 import { registerPreviewRoutes } from './previewRoutes.js'
@@ -138,6 +139,7 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
   registerAccountRoutes(app, ctx)
   registerAccountPermissionRoutes(app, ctx)
   registerOrgRoleRoutes(app, ctx)
+  registerSoftwareAccessRoutes(app, ctx)
   registerInternalRoutes(app, ctx)
   app.use((error: unknown, request: express.Request, response: express.Response, next: express.NextFunction) => {
     if (response.headersSent) {

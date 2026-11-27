@@ -8,6 +8,10 @@ import type {
   FormDeskCustomerPermissionOptionDto,
   FormDeskPermissionProfileDto,
   FormDeskRoleDto,
+  PactaBusinessPermissionsDto,
+  PactaCustomerGroupOptionDto,
+  PactaPermissionProfileDto,
+  PactaRoleDto,
   RicherBusinessPermissionsDto,
   RicherLocalStatusDto,
   RicherPermissionProfileDto,
@@ -31,6 +35,9 @@ export type StokaRole = StokaRoleDto
 export type StokaLocalStatus = StokaLocalStatusDto
 export type RicherRole = RicherRoleDto
 export type RicherLocalStatus = RicherLocalStatusDto
+export type PactaRole = PactaRoleDto
+export type PactaCustomerGroupOption = PactaCustomerGroupOptionDto
+export type PactaPermissionProfile = PactaPermissionProfileDto
 export type StokaCustomerPermissionOption = StokaCustomerPermissionOptionDto
 export type StokaRolePermissionItem = StokaRolePermissionItemDto
 export type StokaRolePermissionSet = StokaRolePermissionSetDto
@@ -54,6 +61,7 @@ export interface ModuleBusinessPermissions {
   stoka: StokaBusinessPermissionsDto
   seal: SealBusinessPermissionsDto
   richer: RicherBusinessPermissionsDto
+  pacta: PactaBusinessPermissionsDto
 }
 
 export type ModuleConnectionStatus =
@@ -144,6 +152,11 @@ export interface StokaProfileProvisionInput extends ModuleProfileProvisionInput 
 
 export interface RicherProfileProvisionInput extends ModuleProfileProvisionInput {
   defaultRole: RicherRole
+  targetIsPlatformAdmin: boolean
+}
+
+export interface PactaProfileProvisionInput extends ModuleProfileProvisionInput {
+  defaultRole: PactaRole
   targetIsPlatformAdmin: boolean
 }
 
@@ -252,4 +265,31 @@ export interface ModuleAdminClient {
     authUserId: string,
     input: PagePermissionOverrideUpdateInput,
   ): Promise<{ pagePermissions: ModulePagePermissionState<RicherRole> }>
+  getPactaProfile?(authUserId: string, context?: ModulePermissionContext): Promise<PactaPermissionProfile | null>
+  provisionPactaProfile?(
+    authUserId: string,
+    input: PactaProfileProvisionInput,
+  ): Promise<PactaPermissionProfile>
+  getPactaPermissions?(authUserId: string, context?: ModulePermissionContext): Promise<ModuleBusinessPermissions['pacta']>
+  setPactaRole?(
+    authUserId: string,
+    input: {
+      role: PactaRole
+      actorAuthUserId: string
+      actorUsername?: string
+      actorDisplayName?: string
+      targetIsPlatformAdmin: boolean
+    },
+  ): Promise<ModuleBusinessPermissions['pacta']>
+  setPactaCustomerGroups?(
+    authUserId: string,
+    input: {
+      customerGroupIds: string[]
+      actorAuthUserId: string
+      actorUsername?: string
+      actorDisplayName?: string
+      targetIsPlatformAdmin: boolean
+    },
+  ): Promise<ModuleBusinessPermissions['pacta']>
+  listPactaUsers?(): Promise<{ users: PactaPermissionProfile[]; customerGroups: PactaCustomerGroupOption[] }>
 }

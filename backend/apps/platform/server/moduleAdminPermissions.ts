@@ -1,7 +1,8 @@
 import type { ModuleKey } from '@trada/shared/moduleAccess'
 import type {
   FormDeskCustomerPermissionOption, FormDeskPermissionProfile, FormDeskRole,
-  StokaRole, RicherRole, StokaCustomerPermissionOption, StokaRolePermissionSet,
+  StokaRole, RicherRole, PactaRole, PactaCustomerGroupOption, PactaPermissionProfile,
+  StokaCustomerPermissionOption, StokaRolePermissionSet,
   StokaPermissionProfile, SealPermissionProfile, RicherPermissionProfile,
   ModuleRolePermissionDefault, ModulePagePermissionItem, ModulePagePermissionState,
   ModuleCustomerScopeState, ModuleBusinessPermissions, PagePermissionOverrideUpdateInput,
@@ -272,6 +273,68 @@ export function normalizeRicherPermissions(payload: unknown): ModuleBusinessPerm
     ...(effectiveRole ? { effectiveRole } : {}),
     ...(pagePermissions ? { pagePermissions } : {}),
     ...(rolePermissionDefaults.length > 0 ? { rolePermissionDefaults } : {}),
+    ...(note ? { note } : {}),
+  }
+}
+
+export function normalizePactaPermissions(payload: unknown): ModuleBusinessPermissions['pacta'] {
+  const record = isRecord(payload) ? payload : {}
+  const rawProfile = isRecord(record.profile) ? record.profile : null
+  const profile: PactaPermissionProfile | null = rawProfile
+    ? {
+        authUserId: stringValue(rawProfile.authUserId),
+        username: stringValue(rawProfile.username),
+        displayName: stringValue(rawProfile.displayName),
+        role: rawProfile.role === 'admin' ? 'admin' : 'dispatcher',
+        customerGroupIds: stringArrayValue(rawProfile.customerGroupIds),
+        ...(typeof rawProfile.phone === 'string' ? { phone: rawProfile.phone } : {}),
+        updatedAt: rawProfile.updatedAt,
+      }
+    : null
+  const effectiveRole: PactaRole | undefined =
+    record.effectiveRole === 'admin' || record.effectiveRole === 'dispatcher'
+      ? record.effectiveRole
+      : profile?.role
+  const customerGroups: PactaCustomerGroupOption[] = Array.isArray(record.customerGroups)
+    ? record.customerGroups
+        .filter(isRecord)
+        .map((item) => ({
+          id: stringValue(item.id),
+          code: typeof item.code === 'string' ? item.code : null,
+          name: stringValue(item.name),
+        }))
+        .filter((item) => Boolean(item.id))
+    : []
+  const rawScope = isRecord(record.customerScope) ? record.customerScope : null
+  const customerScope = rawScope
+    ? {
+        customerGroupIds: stringArrayValue(rawScope.customerGroupIds),
+        locked: rawScope.locked === true,
+      }
+    : {
+        customerGroupIds: profile?.customerGroupIds ?? [],
+        locked: false,
+      }
+  const roles = Array.isArray(record.roles)
+    ? record.roles
+        .filter(isRecord)
+        .map((item) => ({
+          role: (item.role === 'admin' ? 'admin' : 'dispatcher') as PactaRole,
+          label: stringValue(item.label),
+        }))
+        .filter((item) => Boolean(item.label))
+    : [
+        { role: 'admin' as const, label: '管理员' },
+        { role: 'dispatcher' as const, label: '履约制单员' },
+      ]
+  const note = stringValue(record.note)
+
+  return {
+    profile,
+    ...(effectiveRole ? { effectiveRole } : {}),
+    customerGroups,
+    customerScope,
+    roles,
     ...(note ? { note } : {}),
   }
 }

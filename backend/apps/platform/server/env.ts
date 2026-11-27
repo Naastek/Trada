@@ -17,6 +17,7 @@ export interface PlatformConfig {
   stokaInternalBaseUrl: string
   sealInternalBaseUrl: string
   richerInternalBaseUrl: string
+  pactaInternalBaseUrl: string
   initialAdminUsername: string
   initialAdminPassword: string | null
 }
@@ -111,6 +112,7 @@ export function loadPlatformConfig(env: NodeJS.ProcessEnv = process.env, cwd = p
     stokaInternalBaseUrl: env.STOKA_INTERNAL_BASE_URL?.trim() || defaultModuleInternalBaseUrl('stoka'),
     sealInternalBaseUrl: env.SEAL_INTERNAL_BASE_URL?.trim() || defaultModuleInternalBaseUrl('seal'),
     richerInternalBaseUrl: env.RICHER_INTERNAL_BASE_URL?.trim() || defaultModuleInternalBaseUrl('richer'),
+    pactaInternalBaseUrl: env.PACTA_INTERNAL_BASE_URL?.trim() || defaultModuleInternalBaseUrl('pacta'),
     initialAdminUsername,
     initialAdminPassword,
   }

@@ -16,6 +16,10 @@ export interface AccountRow {
   manager_account_id: string | null
   role_template_id: string | null
   in_org_tree?: 0 | 1
+  last_online_at?: string | null
+  last_login_at?: string | null
+  last_active_at?: string | null
+  last_login_device?: string | null
   created_at: string
   updated_at: string
 }
@@ -97,6 +101,9 @@ export function toAccount(row: AccountRow): PlatformAccount {
     managerAccountId: row.manager_account_id ?? null,
     roleTemplateId: row.role_template_id ?? null,
     inOrgTree: row.in_org_tree === 1,
+    lastLoginAt: row.last_login_at ?? null,
+    lastActiveAt: row.last_active_at ?? row.last_online_at ?? row.last_login_at ?? null,
+    lastLoginDevice: row.last_login_device ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   }
@@ -174,11 +181,12 @@ export function toLoginRecord(row: AuditLogRow): PlatformLoginRecord {
 
   return {
     id: auditLog.id,
-    accountId: auditLog.actorAccountId,
+    accountId: auditLog.targetAccountId ?? auditLog.actorAccountId,
     username,
     displayName: displayName.trim() || username,
     loggedInAt: auditLog.createdAt,
     userAgent,
+    action: auditLog.action,
   }
 }
 

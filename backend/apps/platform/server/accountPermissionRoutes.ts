@@ -7,9 +7,11 @@ import {
   appRoleField,
   booleanField,
   formDeskRoleField,
+  hasOwnField,
   isPlainObject,
   moduleKeyFromParam,
   moduleRoleLabelPayload,
+  pactaRoleField,
   permissionKeyArrayField,
   roleLabelField,
   sealStatusField,
@@ -42,6 +44,12 @@ import {
   requirePlatformAdmin,
 } from './routeSupport.js'
 
+function assertOptionalConfirmation(payload: Record<string, unknown>, username: string) {
+  if (hasOwnField(payload, 'confirmation') && stringField(payload, 'confirmation') !== username) {
+    throw new HttpError(400, '请确认目标账号用户名')
+  }
+}
+
 export function registerAccountPermissionRoutes(app: express.Express, ctx: AppContext) {
   const { repository, options, sessionCookiePath, secureSessionCookie, moduleAdminClient, resolveModuleAccessStatus, serializeExistingAdminAccountMutation } = ctx
   registerCapabilityAdminRoutes(app, {
@@ -55,7 +63,7 @@ export function registerAccountPermissionRoutes(app: express.Express, ctx: AppCo
     const selectedModule = request.query.moduleKey === undefined ? null : parseModuleKey(typeof request.query.moduleKey === 'string' ? request.query.moduleKey : '')
     if (request.query.moduleKey !== undefined && !selectedModule) throw new HttpError(400, 'App 无效')
     response.json(await serializeExistingAdminAccountMutation(requestActor.id, request.params.id, async (account, actor) => {
-      const [formdesk, stoka, seal, richer] = await settleAllBeforeThrowing([
+      const [formdesk, stoka, seal, richer, pacta] = await settleAllBeforeThrowing([
         selectedModule && selectedModule !== 'formdesk'
           ? Promise.resolve({ ok: false as const, error: { status: 404, message: '', category: 'not_requested' } })
           : moduleAdminClient
@@ -148,8 +156,31 @@ export function registerAccountPermissionRoutes(app: express.Express, ctx: AppCo
               ok: false as const,
               error: { status: 503, message: '管理会计模块权限管理未配置', category: 'unconfigured' },
             }),
+        selectedModule && selectedModule !== 'pacta'
+          ? Promise.resolve({ ok: false as const, error: { status: 404, message: '', category: 'not_requested' } })
+          : moduleAdminClient?.getPactaPermissions
+          ? modulePermissionResult(async () => {
+              let currentAccount = account
+              if (
+                (account.isPlatformAdmin || repository.getModuleGrant(account.id, 'pacta').enabled) &&
+                moduleAdminClient.provisionPactaProfile
+              ) {
+                currentAccount = await provisionModuleProfileForRead(
+                  repository,
+                  moduleAdminClient,
+                  'pacta',
+                  account.id,
+                  actor,
+                )
+              }
+              return moduleAdminClient.getPactaPermissions?.(account.id, modulePermissionContext(currentAccount)) ?? Promise.reject(new ModuleAdminHttpError(503, 'Pacta 权限接口未配置'))
+            })
+          : Promise.resolve({
+              ok: false as const,
+              error: { status: 503, message: 'Pacta 模块权限管理未配置', category: 'unconfigured' },
+            }),
       ])
-      return { formdesk, stoka, seal, richer }
+      return { formdesk, stoka, seal, richer, pacta }
     }))
   })
 
@@ -193,9 +224,7 @@ export function registerAccountPermissionRoutes(app: express.Express, ctx: AppCo
     const profile = await serializeExistingAdminAccountMutation(requestActor.id, request.params.id, async (account, actor) => {
       if (!moduleAdminClient) throw new HttpError(503, '模块权限管理未配置')
       assertModulePermissionsEditable(account, 'FormDesk')
-      if (stringField(payload, 'confirmation') !== account.username) {
-        throw new HttpError(400, '请确认目标账号用户名')
-      }
+      assertOptionalConfirmation(payload, account.username)
       return moduleAdminClient.setFormDeskCustomerPermissions(account.id, {
         customerIds: stringArrayField(payload, 'customerIds'),
         ...moduleMutationActorInput(actor, account),
@@ -211,9 +240,7 @@ export function registerAccountPermissionRoutes(app: express.Express, ctx: AppCo
     response.json(await serializeExistingAdminAccountMutation(requestActor.id, request.params.id, async (account, actor) => {
       if (!moduleAdminClient?.setFormDeskRole) throw new HttpError(503, 'FormDesk 角色权限接口未配置')
       assertModulePermissionsEditable(account, 'FormDesk')
-      if (stringField(payload, 'confirmation') !== account.username) {
-        throw new HttpError(400, '请确认目标账号用户名')
-      }
+      assertOptionalConfirmation(payload, account.username)
       return moduleAdminClient.setFormDeskRole(account.id, {
         ...moduleMutationActorInput(actor, account),
         role: formDeskRoleField(payload, 'role'),
@@ -229,9 +256,7 @@ export function registerAccountPermissionRoutes(app: express.Express, ctx: AppCo
         throw new HttpError(503, 'FormDesk 页面权限接口未配置')
       }
       assertModulePermissionsEditable(account, 'FormDesk')
-      if (stringField(payload, 'confirmation') !== account.username) {
-        throw new HttpError(400, '请确认目标账号用户名')
-      }
+      assertOptionalConfirmation(payload, account.username)
       return moduleAdminClient.setFormDeskPagePermissions(account.id, {
         ...moduleMutationActorInput(actor, account),
         allowKeys: permissionKeyArrayField(payload, 'allowKeys'),
@@ -246,9 +271,7 @@ export function registerAccountPermissionRoutes(app: express.Express, ctx: AppCo
     const stoka = await serializeExistingAdminAccountMutation(requestActor.id, request.params.id, async (account, actor) => {
       if (!moduleAdminClient) throw new HttpError(503, '模块权限管理未配置')
       assertModulePermissionsEditable(account, 'Stoka')
-      if (stringField(payload, 'confirmation') !== account.username) {
-        throw new HttpError(400, '请确认目标账号用户名')
-      }
+      assertOptionalConfirmation(payload, account.username)
       return moduleAdminClient.setStokaRole(account.id, {
         ...moduleMutationActorInput(actor, account),
         role: stokaRoleField(payload, 'role'),
@@ -265,9 +288,7 @@ export function registerAccountPermissionRoutes(app: express.Express, ctx: AppCo
     response.json(await serializeExistingAdminAccountMutation(requestActor.id, request.params.id, async (account, actor) => {
       if (!moduleAdminClient?.setStokaCustomerScope) throw new HttpError(503, 'Stoka 客户范围接口未配置')
       assertModulePermissionsEditable(account, 'Stoka')
-      if (stringField(payload, 'confirmation') !== account.username) {
-        throw new HttpError(400, '请确认目标账号用户名')
-      }
+      assertOptionalConfirmation(payload, account.username)
       return moduleAdminClient.setStokaCustomerScope(account.id, {
         ...moduleMutationActorInput(actor, account),
         customerIds: stringArrayField(payload, 'customerIds'),
@@ -281,9 +302,7 @@ export function registerAccountPermissionRoutes(app: express.Express, ctx: AppCo
     response.json(await serializeExistingAdminAccountMutation(requestActor.id, request.params.id, async (account, actor) => {
       if (!moduleAdminClient?.setStokaPagePermissions) throw new HttpError(503, 'Stoka 页面权限接口未配置')
       assertModulePermissionsEditable(account, 'Stoka')
-      if (stringField(payload, 'confirmation') !== account.username) {
-        throw new HttpError(400, '请确认目标账号用户名')
-      }
+      assertOptionalConfirmation(payload, account.username)
       return moduleAdminClient.setStokaPagePermissions(account.id, {
         ...moduleMutationActorInput(actor, account),
         allowKeys: permissionKeyArrayField(payload, 'allowKeys'),
@@ -300,9 +319,7 @@ export function registerAccountPermissionRoutes(app: express.Express, ctx: AppCo
         throw new HttpError(503, 'Stoka 默认管理客户接口未配置')
       }
       assertModulePermissionsEditable(account, 'Stoka')
-      if (stringField(payload, 'confirmation') !== account.username) {
-        throw new HttpError(400, '请确认目标账号用户名')
-      }
+      assertOptionalConfirmation(payload, account.username)
       return moduleAdminClient.setStokaDefaultManagedCustomers(account.id, {
         customerIds: stringArrayField(payload, 'customerIds'),
         ...moduleMutationActorInput(actor, account),
@@ -318,9 +335,7 @@ export function registerAccountPermissionRoutes(app: express.Express, ctx: AppCo
     response.json(await serializeExistingAdminAccountMutation(requestActor.id, request.params.id, async (account, actor) => {
       if (!moduleAdminClient?.setSealRole) throw new HttpError(503, 'Seal 角色权限接口未配置')
       assertModulePermissionsEditable(account, 'Seal')
-      if (stringField(payload, 'confirmation') !== account.username) {
-        throw new HttpError(400, '请确认目标账号用户名')
-      }
+      assertOptionalConfirmation(payload, account.username)
       return moduleAdminClient.setSealRole(account.id, {
         ...moduleMutationActorInput(actor, account),
         role: appRoleField(payload, 'role', 'Seal'),
@@ -334,9 +349,7 @@ export function registerAccountPermissionRoutes(app: express.Express, ctx: AppCo
     response.json(await serializeExistingAdminAccountMutation(requestActor.id, request.params.id, async (account, actor) => {
       if (!moduleAdminClient?.setSealStatus) throw new HttpError(503, 'Seal 账号状态接口未配置')
       assertModulePermissionsEditable(account, 'Seal')
-      if (stringField(payload, 'confirmation') !== account.username) {
-        throw new HttpError(400, '请确认目标账号用户名')
-      }
+      assertOptionalConfirmation(payload, account.username)
       return moduleAdminClient.setSealStatus(account.id, {
         ...moduleMutationActorInput(actor, account),
         status: sealStatusField(payload, 'status'),
@@ -350,9 +363,7 @@ export function registerAccountPermissionRoutes(app: express.Express, ctx: AppCo
     response.json(await serializeExistingAdminAccountMutation(requestActor.id, request.params.id, async (account, actor) => {
       if (!moduleAdminClient?.setSealPagePermissions) throw new HttpError(503, 'Seal 页面权限接口未配置')
       assertModulePermissionsEditable(account, 'Seal')
-      if (stringField(payload, 'confirmation') !== account.username) {
-        throw new HttpError(400, '请确认目标账号用户名')
-      }
+      assertOptionalConfirmation(payload, account.username)
       return moduleAdminClient.setSealPagePermissions(account.id, {
         ...moduleMutationActorInput(actor, account),
         allowKeys: permissionKeyArrayField(payload, 'allowKeys'),
@@ -367,9 +378,7 @@ export function registerAccountPermissionRoutes(app: express.Express, ctx: AppCo
     const result = await serializeExistingAdminAccountMutation(requestActor.id, request.params.id, async (account, actor) => {
       assertModulePermissionsEditable(account, '管理会计')
       if (!moduleAdminClient?.setRicherRole) throw new HttpError(503, '管理会计角色权限接口未配置')
-      if (stringField(payload, 'confirmation') !== account.username) {
-        throw new HttpError(400, '请确认目标账号用户名')
-      }
+      assertOptionalConfirmation(payload, account.username)
       const role = stringField(payload, 'role') as RicherRole
       const status = stringField(payload, 'status') as RicherLocalStatus
       if (!(['admin', 'finance', 'sales'] as const).includes(role)) throw new HttpError(400, '管理会计角色无效')
@@ -390,13 +399,39 @@ export function registerAccountPermissionRoutes(app: express.Express, ctx: AppCo
     response.json(await serializeExistingAdminAccountMutation(requestActor.id, request.params.id, async (account, actor) => {
       if (!moduleAdminClient?.setRicherPagePermissions) throw new HttpError(503, '管理会计功能权限接口未配置')
       assertModulePermissionsEditable(account, '管理会计')
-      if (stringField(payload, 'confirmation') !== account.username) {
-        throw new HttpError(400, '请确认目标账号用户名')
-      }
+      assertOptionalConfirmation(payload, account.username)
       return moduleAdminClient.setRicherPagePermissions(account.id, {
         ...moduleMutationActorInput(actor, account),
         allowKeys: permissionKeyArrayField(payload, 'allowKeys'),
         denyKeys: permissionKeyArrayField(payload, 'denyKeys'),
+      })
+    }))
+  })
+
+  app.put('/api/passauth/accounts/:id/business-permissions/pacta/role', async (request, response) => {
+    const requestActor = requirePlatformAdmin(request as AuthenticatedRequest)
+    const payload = isPlainObject(request.body) ? request.body : {}
+    response.json(await serializeExistingAdminAccountMutation(requestActor.id, request.params.id, async (account, actor) => {
+      if (!moduleAdminClient?.setPactaRole) throw new HttpError(503, 'Pacta 角色权限接口未配置')
+      assertModulePermissionsEditable(account, 'Pacta')
+      assertOptionalConfirmation(payload, account.username)
+      return moduleAdminClient.setPactaRole(account.id, {
+        ...moduleMutationActorInput(actor, account),
+        role: pactaRoleField(payload, 'role'),
+      })
+    }))
+  })
+
+  app.put('/api/passauth/accounts/:id/business-permissions/pacta/customer-groups', async (request, response) => {
+    const requestActor = requirePlatformAdmin(request as AuthenticatedRequest)
+    const payload = isPlainObject(request.body) ? request.body : {}
+    response.json(await serializeExistingAdminAccountMutation(requestActor.id, request.params.id, async (account, actor) => {
+      if (!moduleAdminClient?.setPactaCustomerGroups) throw new HttpError(503, 'Pacta 客户集团范围接口未配置')
+      assertModulePermissionsEditable(account, 'Pacta')
+      assertOptionalConfirmation(payload, account.username)
+      return moduleAdminClient.setPactaCustomerGroups(account.id, {
+        ...moduleMutationActorInput(actor, account),
+        customerGroupIds: stringArrayField(payload, 'customerGroupIds'),
       })
     }))
   })

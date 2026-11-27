@@ -1,4 +1,5 @@
 import express from 'express'
+import type { ModuleGrant, ModuleKey } from '@trada/shared/moduleAccess'
 
 import {
   accountStatusField,
@@ -38,21 +39,60 @@ import {
 } from './routeSupport.js'
 
 export function registerAccountRoutes(app: express.Express, ctx: AppContext) {
-  const { repository, moduleAdminClient, moduleConnectionDiagnostics, serializePlatformAdminOperation, serializeExistingAdminAccountMutation } = ctx
+  const { repository, options, onlinePresence, moduleAdminClient, moduleConnectionDiagnostics, serializePlatformAdminOperation, serializeExistingAdminAccountMutation } = ctx
+
+  function computeTemplateGrantOverrides(
+    account: { isPlatformAdmin: boolean; status: string; roleTemplateId: string | null },
+    grants: readonly ModuleGrant[],
+    templateById: ReadonlyMap<string, { name: string; moduleKeys: readonly ModuleKey[] }>,
+  ): { extraModules: ModuleKey[]; missingModules: ModuleKey[] } {
+    if (account.isPlatformAdmin || account.status === 'disabled' || !account.roleTemplateId) {
+      return { extraModules: [], missingModules: [] }
+    }
+    const template = templateById.get(account.roleTemplateId)
+    if (!template) {
+      return { extraModules: [], missingModules: [] }
+    }
+    const templateSet = new Set<ModuleKey>(template.moduleKeys)
+    const enabledSet = new Set<ModuleKey>(grants.filter((grant) => grant.enabled).map((grant) => grant.moduleKey))
+    const extraModules = grants
+      .filter((grant) => grant.enabled && !templateSet.has(grant.moduleKey))
+      .map((grant) => grant.moduleKey)
+    const missingModules = template.moduleKeys.filter((moduleKey) => !enabledSet.has(moduleKey))
+    return { extraModules, missingModules }
+  }
+
   app.get('/api/passauth/accounts', async (request, response) => {
     const requestActor = requirePlatformAdmin(request as AuthenticatedRequest)
-    const accounts = await serializePlatformAdminOperation(requestActor.id, [], async () =>
-      Promise.all(
+    const accounts = await serializePlatformAdminOperation(requestActor.id, [], async () => {
+      const onlineAccountIds = new Set(
+        onlinePresence.listOnlineUsers((accountId) => repository.getAccountById(accountId)).users.map((user) => user.id),
+      )
+      const templateById = new Map(
+        repository.listRoleTemplates().map((template) => [template.id, template] as const),
+      )
+      return Promise.all(
         repository
           .listAccounts()
           .filter((account) => !(account.username === 'admin' && account.status === 'disabled'))
-          .map(async (account) => ({
-            ...toPublicAccount(account),
-            displayName: await accountDisplayName(moduleAdminClient, account),
-            grants: repository.listModuleGrants(account.id),
-          })),
-      ),
-    )
+          .map(async (account) => {
+            const grants = repository.listModuleGrants(account.id)
+            const template = account.roleTemplateId ? templateById.get(account.roleTemplateId) ?? null : null
+            const feishuBound = options.feishuIdentity
+              ? options.feishuIdentity.list(account.id).some((item) => item.status === 'active')
+              : false
+            return {
+              ...toPublicAccount(account),
+              isOnline: account.status === 'active' && onlineAccountIds.has(account.id),
+              feishuBound,
+              roleTemplateName: template?.name ?? null,
+              templateGrantOverrides: computeTemplateGrantOverrides(account, grants, templateById),
+              displayName: await accountDisplayName(moduleAdminClient, account),
+              grants,
+            }
+          }),
+      )
+    })
 
     response.json({
       accounts,
@@ -61,7 +101,42 @@ export function registerAccountRoutes(app: express.Express, ctx: AppContext) {
 
   app.get('/api/passauth/login-records', (request, response) => {
     requirePlatformAdmin(request as AuthenticatedRequest)
-    response.json({ records: repository.listLoginRecords() })
+    const accountId = typeof request.query.accountId === 'string' && request.query.accountId.trim()
+      ? request.query.accountId.trim()
+      : undefined
+    const rawActions = typeof request.query.actions === 'string'
+      ? request.query.actions.split(',').map((item) => item.trim()).filter(Boolean)
+      : typeof request.query.action === 'string' && request.query.action.trim()
+        ? [request.query.action.trim()]
+        : undefined
+    const query = typeof request.query.q === 'string' && request.query.q.trim()
+      ? request.query.q.trim()
+      : undefined
+    const parsedLimit = typeof request.query.limit === 'string' ? Number.parseInt(request.query.limit, 10) : Number.NaN
+    const parsedOffset = typeof request.query.offset === 'string' ? Number.parseInt(request.query.offset, 10) : Number.NaN
+    const filterOptions = {
+      ...(accountId ? { accountId } : {}),
+      ...(rawActions && rawActions.length > 0 ? { actions: rawActions } : {}),
+      ...(query ? { query } : {}),
+    }
+    const records = repository.listLoginRecords({
+      ...filterOptions,
+      ...(Number.isFinite(parsedLimit) ? { limit: parsedLimit } : {}),
+      ...(Number.isFinite(parsedOffset) ? { offset: parsedOffset } : {}),
+    })
+    const total = repository.countLoginRecords(filterOptions)
+    response.json({ records, total })
+  })
+
+  app.get('/api/passauth/accounts/:id/trusted-devices', (request, response) => {
+    requirePlatformAdmin(request as AuthenticatedRequest)
+    const account = repository.getAccountById(request.params.id)
+    if (!account) {
+      throw new HttpError(404, '共享账号不存在')
+    }
+    response.set('Cache-Control', 'no-store').json({
+      devices: repository.listTrustedDevices(account.id, ''),
+    })
   })
 
   app.get('/api/passauth/system/connections', async (request, response) => {

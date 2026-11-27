@@ -48,6 +48,7 @@ const app = createApp(repository, {
     stokaBaseUrl: config.stokaInternalBaseUrl,
     sealBaseUrl: config.sealInternalBaseUrl,
     richerBaseUrl: config.richerInternalBaseUrl,
+    pactaBaseUrl: config.pactaInternalBaseUrl,
     internalToken: config.internalToken,
   }),
   moduleConnectionDiagnostics: createModuleConnectionDiagnostics({
@@ -55,6 +56,7 @@ const app = createApp(repository, {
     stokaBaseUrl: config.stokaInternalBaseUrl,
     sealBaseUrl: config.sealInternalBaseUrl,
     richerBaseUrl: config.richerInternalBaseUrl,
+    pactaBaseUrl: config.pactaInternalBaseUrl,
     internalToken: config.internalToken,
   }),
 })

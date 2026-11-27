@@ -57,6 +57,7 @@ export function registerAuthRoutes(app: express.Express, ctx: AppContext) {
       const account = await repository.authenticateAccount(username, password)
       if (!account) return null
 
+      const resolvedDeviceName = deviceName(request.get('user-agent') ?? '')
       const token = repository.createSessionWithAudit(account.id, {
         passwordHash: account.passwordHash,
         status: account.status,
@@ -70,8 +71,9 @@ export function registerAuthRoutes(app: express.Express, ctx: AppContext) {
         },
       }, {
         ...(previousToken ? { previousToken } : {}),
+        loginDevice: resolvedDeviceName,
         ...(payload.trustDevice === true && !account.mustChangePassword
-          ? { trustedDeviceName: deviceName(request.get('user-agent') ?? '') }
+          ? { trustedDeviceName: resolvedDeviceName }
           : {}),
       })
       return { account, token, trusted: payload.trustDevice === true && !account.mustChangePassword }

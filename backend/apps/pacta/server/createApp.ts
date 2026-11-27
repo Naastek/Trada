@@ -26,6 +26,7 @@ import { HttpError } from './httpError.js'
 import { PactaBusinessStore } from './pactaBusinessStore.js'
 import type { PactaStore } from './pactaStore.js'
 import { registerPactaContractEditorRoutes } from './registerContractEditorRoutes.js'
+import { registerPactaInternalPlatformRoutes } from './registerInternalPlatformRoutes.js'
 
 const appDefinition = getTradaApp('pacta')
 
@@ -107,6 +108,10 @@ export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions
       runtimeEnabled: appDefinition.runtimeEnabled,
       storage: 'core-pg',
     })
+  })
+
+  registerPactaInternalPlatformRoutes(app, store, {
+    internalToken: options.internalToken,
   })
 
   app.use('/api', (request, response, next) => {
