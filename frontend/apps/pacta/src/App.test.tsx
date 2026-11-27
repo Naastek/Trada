@@ -336,7 +336,7 @@ describe('Pacta App workspace', () => {
     vi.restoreAllMocks()
   })
 
-  it('renders Contract & Orders view by default with 4-dimensional quotas and cross-contract split preview', async () => {
+  it('renders 合同台账 by default with two-module left tray and jumps to 订单管理 with cross-contract split preview', async () => {
     const user = userEvent.setup()
     render(<App />)
 
@@ -344,7 +344,15 @@ describe('Pacta App workspace', () => {
     expect(screen.getByText('紫维艺起酥油')).toBeInTheDocument()
     expect(screen.getByText('500 箱')).toBeInTheDocument()
 
+    // Two independent business tray modules + settings group
+    expect(screen.getAllByText('合同管理').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('订单与运输').length).toBeGreaterThan(0)
+    expect(screen.getAllByRole('button', { name: '合同录入' }).length).toBeGreaterThan(0)
+    expect(screen.getAllByRole('button', { name: '合同台账' }).length).toBeGreaterThan(0)
+    expect(screen.getAllByRole('button', { name: '订单管理' }).length).toBeGreaterThan(0)
+
     await user.click(screen.getByRole('button', { name: /录入订单/ }))
+    expect(await screen.findByRole('heading', { level: 1, name: '订单管理' })).toBeInTheDocument()
     const qtyInput = await screen.findByLabelText(/订单数量/)
     await user.type(qtyInput, '700')
 

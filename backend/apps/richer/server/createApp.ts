@@ -27,6 +27,7 @@ import type { ApiSettingsStore } from './apiSettings.js'
 import type { InputDraftRepository } from './inputDraftRepository.js'
 import { createDraftRecognitionFileLoader, createInputDraftRouter } from './inputDraftRoutes.js'
 import { visibleOwnerAuthUserIds } from './postgresRepositoryHelpers.js'
+import { registerRicherContractEditorRoutes } from './registerContractEditorRoutes.js'
 import type { Pool, PoolClient } from 'pg'
 
 const appDefinition = getTradaApp("richer")
@@ -41,6 +42,8 @@ export type CreateAppOptions = {
   profileRepository?: ProfileRepository
   businessRepository?: RicherBusinessRepository
   documentStorage?: DocumentStorage
+  storageDir?: string
+  folioStorageDir?: string
   contractRecognizer?: ContractRecognizer
   contractVisionPreparer?: ContractVisionPreparer
   apiSettingsStore?: ApiSettingsStore
@@ -391,6 +394,17 @@ export function createApp(options: CreateAppOptions = {}) {
         next(error)
       }
     })
+
+    if (corePool) {
+      registerRicherContractEditorRoutes(app, {
+        pool: corePool,
+        storageDir: options.storageDir,
+        folioStorageDir: options.folioStorageDir,
+        contractRecognizer: options.contractRecognizer,
+        contractVisionPreparer: options.contractVisionPreparer,
+        apiSettingsStore: options.apiSettingsStore,
+      })
+    }
 
     const loadDraftRecognitionFile = options.inputDraftRepository
       ? createDraftRecognitionFileLoader({

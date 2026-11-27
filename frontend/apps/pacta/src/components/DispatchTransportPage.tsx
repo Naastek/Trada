@@ -9,10 +9,11 @@ import type {
 import { Checkbox } from '@trada/ui/checkbox'
 import { Button, SegmentedControl, TextAction } from '@trada/ui/controls'
 import { Field, FormGrid, NumericField, SearchField, SelectField, TextAreaField } from '@trada/ui/form'
+import { PageActions } from '@trada/ui/layout'
 import { ScrollArea } from '@trada/ui/scrollArea'
-import { EmptyState, ErrorState, InlineStatus, LoadingState } from '@trada/ui/states'
-import { Modal, ModalActions, Page, Panel } from '@trada/ui/surfaces'
-import { TableToolbar } from '@trada/ui/table'
+import { ErrorState, InlineStatus, LoadingState } from '@trada/ui/states'
+import { Modal, ModalActions, Page } from '@trada/ui/surfaces'
+import { DataTableColumnGroup, TableEmptyState, TableToolbar, type DataTableColumnSpec } from '@trada/ui/table'
 import { DocumentPreview, type PreviewFieldValues, type SignatureLayerSelection } from '../../../../integrations/logisticsDocumentPreview'
 import { api, ApiError, toast } from '../api'
 import {
@@ -38,6 +39,18 @@ const WAREHOUSE_KIND_OPTIONS: Array<{ value: PactaShipFromWarehouseKind; label: 
   { value: 'xsy_port_warehouse', label: '星双耀港口大仓' },
   { value: 'supplier_factory', label: '上游工厂直发' },
   { value: 'external_other', label: '其他外部仓库' },
+]
+
+const DISPATCH_TABLE_COLUMNS: readonly DataTableColumnSpec[] = [
+  { key: 'batch', width: 'identity', minWidth: 168 },
+  { key: 'contracts', width: 'content', minWidth: 150 },
+  { key: 'customerProduct', width: 'wide-content', minWidth: 184 },
+  { key: 'quantities', width: 'quantity', minWidth: 132 },
+  { key: 'warehouses', width: 'content', minWidth: 156 },
+  { key: 'vehicles', width: 'content', minWidth: 140 },
+  { key: 'dates', width: 'date', minWidth: 120 },
+  { key: 'documents', width: 'status', minWidth: 72 },
+  { key: 'actions', width: 'wide-actions', minWidth: 196 },
 ]
 
 function emptyPreviewFieldValues(): PreviewFieldValues {
@@ -687,61 +700,58 @@ export function DispatchTransportPage({
   )
 
   return (
-    <Page title="提货与运输">
-      <Panel
-        title="提货运输与制单导出"
-        actions={
-          <div className="pacta-inline-actions">
-            {pendingSelectedBatches.length >= 2 ? (
-              <Button
-                variant="primary"
-                icon={<Layers size={14} aria-hidden="true" />}
-                onClick={() => openStudioForBatch(pendingSelectedBatches[0]!, pendingSelectedBatches.slice(1))}
-              >
-                拼车派单制单 ({pendingSelectedBatches.length})
-              </Button>
-            ) : null}
+    <Page
+      title="提货与运输"
+      action={
+        <PageActions>
+          {pendingSelectedBatches.length >= 2 ? (
             <Button
               variant="primary"
-              icon={<Zap size={14} aria-hidden="true" />}
-              onClick={() => void openUrgentModal()}
+              icon={<Layers size={14} aria-hidden="true" />}
+              onClick={() => openStudioForBatch(pendingSelectedBatches[0]!, pendingSelectedBatches.slice(1))}
             >
-              急单连填直出
+              拼车派单制单 ({pendingSelectedBatches.length})
             </Button>
-            <Button icon={<RefreshCw size={14} aria-hidden="true" />} onClick={() => void loadBatches()}>
-              刷新
-            </Button>
-          </div>
-        }
-      >
+          ) : null}
+          <Button
+            variant="primary"
+            icon={<Zap size={14} aria-hidden="true" />}
+            onClick={() => void openUrgentModal()}
+          >
+            急单连填直出
+          </Button>
+          <Button icon={<RefreshCw size={14} aria-hidden="true" />} onClick={() => void loadBatches()}>
+            刷新
+          </Button>
+        </PageActions>
+      }
+    >
+      <section className="panel">
         <TableToolbar
           label="筛选提货单据"
           summary={`共 ${filteredBatches.length} 笔履约批次`}
         >
-          <div className="pacta-toolbar-rail">
-            <SegmentedControl
-              ariaLabel="履约阶段"
-              value={stage}
-              onChange={(v) => {
-                setStage(v as StageFilter)
-                setSelectedBatchIds([])
-              }}
-              options={[
-                { value: 'pending_pickup', label: '待排车提货' },
-                { value: 'in_transit', label: '在途待实收' },
-                { value: 'received', label: '已实收' },
-                { value: 'all', label: '全部' },
-              ]}
-            />
-            <div className="pacta-toolbar-search">
-              <SearchField
-                ariaLabel="搜索批次号、合同号、车牌、客户或产品"
-                placeholder="搜索批次、合同号、车牌、司机、产品..."
-                value={search}
-                onValueChange={setSearch}
-              />
-            </div>
-          </div>
+          <SegmentedControl
+            ariaLabel="履约阶段"
+            value={stage}
+            onChange={(v) => {
+              setStage(v as StageFilter)
+              setSelectedBatchIds([])
+            }}
+            options={[
+              { value: 'pending_pickup', label: '待排车提货' },
+              { value: 'in_transit', label: '在途待实收' },
+              { value: 'received', label: '已实收' },
+              { value: 'all', label: '全部' },
+            ]}
+          />
+          <SearchField
+            ariaLabel="搜索批次号、合同号、车牌、客户或产品"
+            className="pacta-toolbar-search"
+            placeholder="搜索批次、合同号、车牌、司机、产品..."
+            value={search}
+            onValueChange={setSearch}
+          />
         </TableToolbar>
 
         {error ? (
@@ -749,14 +759,12 @@ export function DispatchTransportPage({
         ) : null}
         {loading ? (
           <LoadingState message="正在加载提货与运输列表..." />
-        ) : filteredBatches.length === 0 ? (
-          <EmptyState title="当前阶段暂无履约订单" />
         ) : (
           <ScrollArea className="pacta-table-scroll" viewportClassName="table-viewport">
-            <table className="pacta-table trada-data-table">
+            <table className="trada-data-table trada-data-table--sticky-first-col">
+              <DataTableColumnGroup columns={DISPATCH_TABLE_COLUMNS} stickyFirstColumn />
               <thead>
                 <tr>
-                  <th style={{ width: 34 }} aria-label="选择拼车" />
                   <th>批次号</th>
                   <th>关联合同</th>
                   <th>客户 / 产品</th>
@@ -765,11 +773,13 @@ export function DispatchTransportPage({
                   <th>车辆 / 司机</th>
                   <th>日期</th>
                   <th>单据</th>
-                  <th style={{ textAlign: 'right' }}>操作</th>
+                  <th className="pacta-actions-col">操作</th>
                 </tr>
               </thead>
               <tbody>
-                {filteredBatches.map((batch) => {
+                {filteredBatches.length === 0 ? (
+                  <TableEmptyState colSpan={DISPATCH_TABLE_COLUMNS.length} title="当前阶段暂无履约订单" />
+                ) : filteredBatches.map((batch) => {
                   const isPendingPickup = batch.fulfillmentStatus === 'ordered' || batch.fulfillmentStatus === 'draft'
                   const checked = selectedBatchIds.includes(batch.id)
                   const saleContracts = formatContractNumbersForBatch(batch, 'sale')
@@ -779,38 +789,38 @@ export function DispatchTransportPage({
                   return (
                     <tr key={batch.id} className="pacta-row">
                       <td>
-                        {isPendingPickup ? (
-                          <Checkbox
-                            ariaLabel={`选择批次 ${batch.code} 参与拼车`}
-                            checked={checked}
-                            onCheckedChange={(next) =>
-                              setSelectedBatchIds((prev) =>
-                                next ? [...prev, batch.id] : prev.filter((id) => id !== batch.id),
-                              )
-                            }
-                          />
-                        ) : null}
-                      </td>
-                      <td>
-                        <div className="pacta-cell-stack">
-                          <span className="pacta-row-code">{batch.code}</span>
-                          <span
-                            className={`pacta-badge ${
-                              batch.fulfillmentStatus === 'received'
-                                ? 'pacta-badge--success'
-                                : batch.fulfillmentStatus === 'dispatched' || batch.fulfillmentStatus === 'partially_received'
-                                  ? 'pacta-badge--purchase'
-                                  : ''
-                            }`}
-                          >
-                            {batch.fulfillmentStatus === 'received'
-                              ? '已实收'
-                              : batch.fulfillmentStatus === 'partially_received'
-                                ? '部分实收'
-                                : batch.fulfillmentStatus === 'dispatched'
-                                  ? '已派车在途'
-                                  : '待排车'}
-                          </span>
+                        <div className="pacta-contract-cell">
+                          {isPendingPickup ? (
+                            <Checkbox
+                              ariaLabel={`选择批次 ${batch.code} 参与拼车`}
+                              checked={checked}
+                              onCheckedChange={(next) =>
+                                setSelectedBatchIds((prev) =>
+                                  next ? [...prev, batch.id] : prev.filter((id) => id !== batch.id),
+                                )
+                              }
+                            />
+                          ) : null}
+                          <div className="pacta-cell-stack">
+                            <span className="pacta-row-code">{batch.code}</span>
+                            <span
+                              className={`pacta-badge ${
+                                batch.fulfillmentStatus === 'received'
+                                  ? 'pacta-badge--success'
+                                  : batch.fulfillmentStatus === 'dispatched' || batch.fulfillmentStatus === 'partially_received'
+                                    ? 'pacta-badge--purchase'
+                                    : ''
+                              }`}
+                            >
+                              {batch.fulfillmentStatus === 'received'
+                                ? '已实收'
+                                : batch.fulfillmentStatus === 'partially_received'
+                                  ? '部分实收'
+                                  : batch.fulfillmentStatus === 'dispatched'
+                                    ? '已派车在途'
+                                    : '待排车'}
+                            </span>
+                          </div>
                         </div>
                       </td>
                       <td>
@@ -919,7 +929,7 @@ export function DispatchTransportPage({
             </table>
           </ScrollArea>
         )}
-      </Panel>
+      </section>
 
       {/* Dispatch, Transport & Document Preview Studio Modal */}
       <Modal
