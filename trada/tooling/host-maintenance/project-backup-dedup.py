@@ -16,7 +16,7 @@ import tempfile
 import time
 
 PROJECTS = ('trada', 'cogentia', 'hwsc')
-SET_NAME = re.compile(r'daily-\d{8}(?:-v[45](?:-r(?:[2-9]|[1-9][0-9]+))?)?')
+SET_NAME = re.compile(r'daily-\d{8}(?:-v[456](?:-r(?:[2-9]|[1-9][0-9]+))?)?')
 
 
 def require(ok, message):

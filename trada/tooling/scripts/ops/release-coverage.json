@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "dailyPolicyVersion": 5,
+  "dailyPolicyVersion": 6,
   "apps": {
     "passauth": {
       "storage": {
@@ -123,8 +123,8 @@
     }
   },
   "installedTools": {
-    "/usr/local/libexec/shared-maintenance/verify-backup-manifest.mjs": "ad87479edfc0d6684fe866e67dbda081b8620b32c3332fb1524c07d9a10de6c0",
-    "/usr/local/sbin/shared-backup-retention": "d824fba057ce44fbceeea14203e0ff30ee4eed87f3c889a10903ead20fe8b2c2",
+    "/usr/local/libexec/shared-maintenance/verify-backup-manifest.mjs": "dc0f41c0f3abd34032732899c512a212d03e36ea4cd427000a03555455d73a68",
+    "/usr/local/sbin/shared-backup-retention": "deac0873870ba1b45ef82542ae228fff2912d489eef534ded0ec3cf1d9a77d23",
     "/usr/local/sbin/shared-project-daily-backup": "9659c3594583b5732ac14a6d34cf7e6bf38d143e60cee3ff0031bca76e608235"
   }
 }

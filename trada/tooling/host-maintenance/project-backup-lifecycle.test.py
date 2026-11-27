@@ -41,6 +41,23 @@ class RetentionTest(unittest.TestCase):
             self.assertEqual(status['date_count'], 3)
             self.assertEqual(status['revision_set_count'], 1)
 
+    def test_policy_v6_coexists_with_same_day_v5_and_is_eligible_for_retention(self):
+        records = [point('daily-20261125-v5', '5'), point('daily-20261126-v5', '5'),
+                   point('daily-20261127-v5', '5'), point('daily-20261127-v6', '6')]
+        self.assertEqual([r['set'] for r in m.retain_plan(records, 2, 'trada')], ['daily-20261125-v5'])
+        class Repo(m.ManagedRepository):
+            def records(self):
+                return [{**r, 'bytes': 200 if r['set'].endswith('-v6') else 100} for r in records]
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Repo('trada')
+            repo.state = Path(tmp).resolve()
+            status = repo.status(7)
+            self.assertEqual(status['legacy_set_count'], 0)
+            self.assertEqual(status['date_count'], 3)
+            self.assertEqual(status['revision_set_count'], 0)
+            self.assertEqual(status['latest'], '2026-11-27')
+            self.assertEqual(status['latest_bytes'], 200)
+
     def test_legacy_same_date_is_not_an_identity_revision(self):
         class Repo(m.ManagedRepository):
             def records(self):

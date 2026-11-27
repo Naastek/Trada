@@ -42,8 +42,8 @@ test('PassAuth identity sidecar requires policy v4 and the complete three-state 
   assert.throws(() => validateReleaseCoverage(manifest, oldProfile), /profile version/i)
 
   const oldPolicy = clone(profile)
-  oldPolicy.dailyPolicyVersion = 4
-  assert.throws(() => validateReleaseCoverage(manifest, oldPolicy), /daily policy v5/i)
+  oldPolicy.dailyPolicyVersion = 5
+  assert.throws(() => validateReleaseCoverage(manifest, oldPolicy), /daily policy v6/i)
 
   const missingSidecar = clone(profile)
   delete missingSidecar.sidecars['feishu-identity']

@@ -44,13 +44,13 @@ SQLite 使用在线备份 API。只读核验已有 SQLite 快照时使用 immuta
 
 ## 每日覆盖
 
-现行 Trada 每日备份使用 `policy_version=5`（Core PG 统一架构），覆盖：
+现行 Trada 每日备份使用 `policy_version=6`（Core PG 统一架构 + 去重友好归档），覆盖：
 
 - SQLite：PassAuth、FormDesk、Seal、Expenses、Calculator、Label、Buttercheck 权限库（`buttercheck-permissions.sqlite`）。
-- Core PostgreSQL（`core.dump`）：统一核心库 `richer-postgres-1` 的单次一致性逻辑快照，同时覆盖 `folio.*`、`stoka.*` 与 `public.*`（Richer）三套业务 schema。
-- 附件：Folio 附件（`folio-attachments.tar.gz`）、Seal 文件（`seal-files.tar.gz`）、Richer 附件及附件清单（`trada-richer-daily-YYYYMMDD/`）。Expenses 保留 SQLite 文字数据，元数据标记 `expenses_attachments=excluded`。
+- Core PostgreSQL（`trada-richer-daily-YYYYMMDD/database.dump`）：统一核心库 `richer-postgres-1` 的单份一致性逻辑快照，同时覆盖 `folio.*`、`stoka.*`、`pacta.*` 与 `public.*`（Richer）业务 schema（不再同日重复拷贝顶层 `core.dump`）。
+- 附件：Folio 附件（`folio-attachments.tar.gz`）、Seal 文件（未压缩有序归档 `seal-files.tar`，便于 restic 原生块去重与 zstd 压缩）、Richer 附件及附件清单（`trada-richer-daily-YYYYMMDD/`）。Expenses 保留 SQLite 文字数据，元数据标记 `expenses_attachments=excluded`。
 
-历史 v3 和 v4 集合（含独立 `folio.sqlite`、`stoka.dump` 及早期 Expenses 上传附件）继续保持只读核验与恢复兼容。对旧混合集合按[上述文字备份范围](#expenses-的备份范围)核验和处理。
+历史 v3、v4 和 v5 集合（含独立 `folio.sqlite`、`stoka.dump`、`core.dump`、`seal-files.tar.gz` 及早期 Expenses 上传附件）继续保持只读核验与恢复兼容。对旧混合集合按[上述文字备份范围](#expenses-的备份范围)核验和处理。
 
 Buttercheck 只持久化权限覆盖与权限审计（`buttercheck-permissions.sqlite`），任务和材料仍只存在于会话内存、退出或重启即清除。详见[后端说明](../../backend/apps/buttercheck/README.md)。
 
