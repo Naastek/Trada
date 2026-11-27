@@ -11,6 +11,31 @@ export type FolioDocumentNature = 'formal' | 'framework' | 'addendum' | 'quotati
 export type FolioContractStatus = 'active' | 'archived'
 export type FolioCurrency = 'CNY' | 'USD' | 'HKD' | 'EUR'
 export type QuotaDeductionBasis = 'auto_direction' | 'outbound' | 'received'
+export type FolioPricingMode = 'unit_price' | 'total_amount'
+export type FolioTaxBasis = 'tax_inclusive' | 'tax_exclusive'
+export type FolioPriceBasis = 'delivered' | 'ex_works'
+export type FolioCommercialTermsScope = 'unified' | 'per_product'
+export const FOLIO_TRADE_TERMS = [
+  'EXW',
+  'FCA',
+  'FAS',
+  'FOB',
+  'CFR',
+  'CIF',
+  'CPT',
+  'CIP',
+  'DAP',
+  'DPU',
+  'DDP',
+] as const
+export type FolioTradeTerm = (typeof FOLIO_TRADE_TERMS)[number]
+
+export function folioTradeTermToPriceBasis(term: FolioTradeTerm | string | null | undefined): FolioPriceBasis | null {
+  if (!term) return null
+  if (term === 'EXW' || term === 'FCA' || term === 'FAS' || term === 'FOB') return 'ex_works'
+  if ((FOLIO_TRADE_TERMS as readonly string[]).includes(term)) return 'delivered'
+  return null
+}
 
 export interface FolioContractProductQuota {
   id: string
@@ -20,8 +45,21 @@ export interface FolioContractProductQuota {
   unitWeightKg: number | null
   agreedQtyTon: number | null
   quotaDeductionBasis: QuotaDeductionBasis
+  pricingMode: FolioPricingMode
+  unitPrice: number | null
+  lineTotalAmount: number | null
+  taxRate: number | null
+  taxBasis: FolioTaxBasis | null
+  tradeTerm: FolioTradeTerm | null
+  priceBasis: FolioPriceBasis | null
+  paymentDays: number | null
   sortOrder: number
 }
+
+export type PriceFreeFolioContractProductQuota = Omit<
+  FolioContractProductQuota,
+  'pricingMode' | 'unitPrice' | 'lineTotalAmount' | 'taxRate' | 'taxBasis' | 'tradeTerm' | 'priceBasis' | 'paymentDays'
+>
 
 export interface FolioContractProductQuotaInput {
   productId: string
@@ -30,6 +68,14 @@ export interface FolioContractProductQuotaInput {
   unitWeightKg?: number | null
   agreedQtyTon?: number | null
   quotaDeductionBasis?: QuotaDeductionBasis
+  pricingMode?: FolioPricingMode
+  unitPrice?: number | null
+  lineTotalAmount?: number | null
+  taxRate?: number | null
+  taxBasis?: FolioTaxBasis | null
+  tradeTerm?: FolioTradeTerm | null
+  priceBasis?: FolioPriceBasis | null
+  paymentDays?: number | null
 }
 
 export const CONTRACT_KIND_TO_LABEL: Record<FolioContractKind, string> = {
@@ -101,6 +147,11 @@ export interface FolioContract {
   expiryDate: string | null
   currency: FolioCurrency | null
   totalAmount: number | null
+  commercialTermsScope: FolioCommercialTermsScope
+  taxBasis: FolioTaxBasis | null
+  tradeTerm: FolioTradeTerm | null
+  priceBasis: FolioPriceBasis | null
+  paymentDays: number | null
   status: FolioContractStatus
   partyRolesSummary: string | null
   notes: string | null
@@ -110,7 +161,19 @@ export interface FolioContract {
   updatedAt: string
 }
 
-export type PriceFreeFolioContract = Omit<FolioContract, 'currency' | 'totalAmount'>
+export type PriceFreeFolioContract = Omit<
+  FolioContract,
+  | 'currency'
+  | 'totalAmount'
+  | 'commercialTermsScope'
+  | 'taxBasis'
+  | 'tradeTerm'
+  | 'priceBasis'
+  | 'paymentDays'
+  | 'productQuotas'
+> & {
+  productQuotas: PriceFreeFolioContractProductQuota[]
+}
 
 export interface CreateFolioContractInput {
   id?: string
@@ -131,6 +194,11 @@ export interface CreateFolioContractInput {
   expiryDate?: string | null
   currency?: FolioCurrency | null
   totalAmount?: number | null
+  commercialTermsScope?: FolioCommercialTermsScope
+  taxBasis?: FolioTaxBasis | null
+  tradeTerm?: FolioTradeTerm | null
+  priceBasis?: FolioPriceBasis | null
+  paymentDays?: number | null
   status?: FolioContractStatus
   notes?: string | null
   fileIds?: string[]
@@ -166,6 +234,11 @@ export interface UpsertRicherContractInput {
   expiryDate?: string | null
   currency?: FolioCurrency | null
   totalAmount?: number | null
+  commercialTermsScope?: FolioCommercialTermsScope
+  taxBasis?: FolioTaxBasis | null
+  tradeTerm?: FolioTradeTerm | null
+  priceBasis?: FolioPriceBasis | null
+  paymentDays?: number | null
   mainFile?: UpsertFolioFileInput | null
   actorAuthUserId: string
   actorDisplayName?: string | null
@@ -464,6 +537,73 @@ function normalizePositiveNumber(value: number | string | null | undefined): num
   return num
 }
 
+function normalizeNonNegativeNumber(value: number | string | null | undefined, digits?: number): number | null {
+  if (value === null || value === undefined || value === '') return null
+  const num = typeof value === 'number' ? value : Number(value)
+  if (!Number.isFinite(num) || num < 0) return null
+  return digits !== undefined ? roundDecimals(num, digits) : num
+}
+
+function normalizeTaxRate(value: number | string | null | undefined): number | null {
+  const num = normalizeNonNegativeNumber(value, 2)
+  if (num === null || num > 100) return null
+  return num
+}
+
+function normalizePaymentDays(value: number | string | null | undefined): number | null {
+  if (value === null || value === undefined || value === '') return null
+  const num = typeof value === 'number' ? value : Number(value)
+  if (!Number.isInteger(num) || num < 0 || num > 3650) return null
+  return num
+}
+
+function normalizePricingMode(value: string | null | undefined): FolioPricingMode {
+  return value === 'total_amount' ? 'total_amount' : 'unit_price'
+}
+
+function normalizeTaxBasis(value: string | null | undefined): FolioTaxBasis | null {
+  return value === 'tax_inclusive' || value === 'tax_exclusive' ? value : null
+}
+
+function normalizePriceBasis(value: string | null | undefined): FolioPriceBasis | null {
+  return value === 'delivered' || value === 'ex_works' ? value : null
+}
+
+function normalizeTradeTerm(value: string | null | undefined): FolioTradeTerm | null {
+  const trimmed = value?.trim().toUpperCase()
+  return trimmed && (FOLIO_TRADE_TERMS as readonly string[]).includes(trimmed) ? (trimmed as FolioTradeTerm) : null
+}
+
+function normalizeCommercialTermsScope(value: string | null | undefined): FolioCommercialTermsScope {
+  return value === 'per_product' ? 'per_product' : 'unified'
+}
+
+export async function getFolioFileById(client: Queryable, fileId: string): Promise<FolioFileRecord | null> {
+  const row = (
+    await client.query<QueryResultRow & {
+      id: string
+      file_name: string
+      mime_type: string
+      byte_size: number
+      sha256: string
+      storage_key: string
+      owner_auth_user_id: string
+      created_at: Date | string
+    }>(`SELECT * FROM folio.files WHERE id = $1 LIMIT 1`, [fileId])
+  ).rows[0]
+  if (!row) return null
+  return {
+    id: row.id,
+    fileName: row.file_name,
+    mimeType: row.mime_type,
+    byteSize: Number(row.byte_size),
+    sha256: row.sha256,
+    storageKey: row.storage_key,
+    ownerAuthUserId: row.owner_auth_user_id,
+    createdAt: toIso(row.created_at),
+  }
+}
+
 export function normalizeQuotaDeductionBasis(value: string | null | undefined): QuotaDeductionBasis {
   if (value === 'outbound' || value === 'received' || value === 'auto_direction') return value
   return 'auto_direction'
@@ -611,10 +751,44 @@ async function syncContractProductQuotas(
         ? normalizeQuotaDeductionBasis(input.quotaDeductionBasis)
         : (prev?.quotaDeductionBasis ?? 'auto_direction')
 
+    const pricingMode =
+      input?.pricingMode !== undefined
+        ? normalizePricingMode(input.pricingMode)
+        : (prev?.pricingMode ?? 'unit_price')
+    const unitPrice =
+      input?.unitPrice !== undefined
+        ? normalizeNonNegativeNumber(input.unitPrice, 6)
+        : (prev?.unitPrice ?? null)
+    const lineTotalAmount =
+      input?.lineTotalAmount !== undefined
+        ? normalizeNonNegativeNumber(input.lineTotalAmount, 2)
+        : (prev?.lineTotalAmount ?? null)
+    const taxRate =
+      input?.taxRate !== undefined
+        ? normalizeTaxRate(input.taxRate)
+        : (prev?.taxRate ?? null)
+    const taxBasis =
+      input?.taxBasis !== undefined
+        ? normalizeTaxBasis(input.taxBasis)
+        : (prev?.taxBasis ?? null)
+    const tradeTerm =
+      input?.tradeTerm !== undefined
+        ? normalizeTradeTerm(input.tradeTerm)
+        : (prev?.tradeTerm ?? null)
+    const priceBasis =
+      input?.priceBasis !== undefined
+        ? (normalizePriceBasis(input.priceBasis) ?? folioTradeTermToPriceBasis(tradeTerm))
+        : (prev?.priceBasis ?? folioTradeTermToPriceBasis(tradeTerm))
+    const paymentDays =
+      input?.paymentDays !== undefined
+        ? normalizePaymentDays(input.paymentDays)
+        : (prev?.paymentDays ?? null)
+
     await client.query(
       `INSERT INTO folio.contract_products (
-        id, contract_id, product_id, agreed_quantity, agreed_unit, unit_weight_kg, agreed_qty_ton, quota_deduction_basis, sort_order
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+        id, contract_id, product_id, agreed_quantity, agreed_unit, unit_weight_kg, agreed_qty_ton, quota_deduction_basis,
+        pricing_mode, unit_price, line_total_amount, tax_rate, tax_basis, trade_term, price_basis, payment_days, sort_order
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
       ON CONFLICT (contract_id, product_id) DO UPDATE SET
         id = COALESCE(folio.contract_products.id, EXCLUDED.id),
         agreed_quantity = EXCLUDED.agreed_quantity,
@@ -622,8 +796,34 @@ async function syncContractProductQuotas(
         unit_weight_kg = EXCLUDED.unit_weight_kg,
         agreed_qty_ton = EXCLUDED.agreed_qty_ton,
         quota_deduction_basis = EXCLUDED.quota_deduction_basis,
+        pricing_mode = EXCLUDED.pricing_mode,
+        unit_price = EXCLUDED.unit_price,
+        line_total_amount = EXCLUDED.line_total_amount,
+        tax_rate = EXCLUDED.tax_rate,
+        tax_basis = EXCLUDED.tax_basis,
+        trade_term = EXCLUDED.trade_term,
+        price_basis = EXCLUDED.price_basis,
+        payment_days = EXCLUDED.payment_days,
         sort_order = EXCLUDED.sort_order`,
-      [id, contractId, productId, agreedQuantity, agreedUnit, unitWeightKg, agreedQtyTon, quotaDeductionBasis, sortOrder],
+      [
+        id,
+        contractId,
+        productId,
+        agreedQuantity,
+        agreedUnit,
+        unitWeightKg,
+        agreedQtyTon,
+        quotaDeductionBasis,
+        pricingMode,
+        unitPrice,
+        lineTotalAmount,
+        taxRate,
+        taxBasis,
+        tradeTerm,
+        priceBasis,
+        paymentDays,
+        sortOrder,
+      ],
     )
   }
 }
@@ -664,12 +864,19 @@ export async function createFolioContract(client: Queryable, input: CreateFolioC
     throw new Error('合同到期日不能早于约定生效日')
   }
 
+  const commercialTermsScope = normalizeCommercialTermsScope(input.commercialTermsScope)
+  const taxBasis = normalizeTaxBasis(input.taxBasis)
+  const tradeTerm = normalizeTradeTerm(input.tradeTerm)
+  const priceBasis = normalizePriceBasis(input.priceBasis) ?? folioTradeTermToPriceBasis(tradeTerm)
+  const paymentDays = normalizePaymentDays(input.paymentDays)
+
   await client.query(
     `INSERT INTO folio.contracts (
       id, code, title, original_contract_number, contract_kind, document_nature,
       customer_group_id, parent_contract_id, signed_date, effective_date, expiry_date,
-      currency, total_amount, status, party_roles_summary, notes, version
-    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,1)`,
+      currency, total_amount, commercial_terms_scope, tax_basis, trade_term, price_basis, payment_days,
+      status, party_roles_summary, notes, version
+    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,1)`,
     [
       id,
       code,
@@ -684,6 +891,11 @@ export async function createFolioContract(client: Queryable, input: CreateFolioC
       input.expiryDate ?? null,
       currency,
       input.totalAmount ?? null,
+      commercialTermsScope,
+      taxBasis,
+      tradeTerm,
+      priceBasis,
+      paymentDays,
       status,
       input.partyRolesSummary?.trim() || null,
       input.notes?.trim() || null,
@@ -755,6 +967,11 @@ export interface UpdateFolioContractInput {
   expiryDate?: string | null
   currency?: FolioCurrency | null
   totalAmount?: number | null
+  commercialTermsScope?: FolioCommercialTermsScope
+  taxBasis?: FolioTaxBasis | null
+  tradeTerm?: FolioTradeTerm | null
+  priceBasis?: FolioPriceBasis | null
+  paymentDays?: number | null
   status: FolioContractStatus
   notes?: string | null
   fileIds?: string[]
@@ -781,6 +998,17 @@ export async function updateFolioContract(
   const nextVersion = existing.version + 1
   const currency = input.totalAmount != null ? (input.currency ?? 'CNY') : (input.currency ?? null)
   const originalNumber = input.originalContractNumber?.trim() || null
+  const commercialTermsScope =
+    input.commercialTermsScope !== undefined
+      ? normalizeCommercialTermsScope(input.commercialTermsScope)
+      : existing.commercialTermsScope
+  const taxBasis = input.taxBasis !== undefined ? normalizeTaxBasis(input.taxBasis) : existing.taxBasis
+  const tradeTerm = input.tradeTerm !== undefined ? normalizeTradeTerm(input.tradeTerm) : existing.tradeTerm
+  const priceBasis =
+    input.priceBasis !== undefined
+      ? (normalizePriceBasis(input.priceBasis) ?? folioTradeTermToPriceBasis(tradeTerm))
+      : existing.priceBasis
+  const paymentDays = input.paymentDays !== undefined ? normalizePaymentDays(input.paymentDays) : existing.paymentDays
 
   await client.query(
     `UPDATE folio.contracts
@@ -795,10 +1023,15 @@ export async function updateFolioContract(
          expiry_date = $10,
          currency = $11,
          total_amount = $12,
-         status = $13,
-         party_roles_summary = $14,
-         notes = $15,
-         version = $16,
+         commercial_terms_scope = $13,
+         tax_basis = $14,
+         trade_term = $15,
+         price_basis = $16,
+         payment_days = $17,
+         status = $18,
+         party_roles_summary = $19,
+         notes = $20,
+         version = $21,
          updated_at = now()
      WHERE id = $1`,
     [
@@ -814,6 +1047,11 @@ export async function updateFolioContract(
       input.expiryDate ?? null,
       currency,
       input.totalAmount ?? null,
+      commercialTermsScope,
+      taxBasis,
+      tradeTerm,
+      priceBasis,
+      paymentDays,
       input.status,
       input.partyRolesSummary?.trim() || null,
       input.notes?.trim() || null,
@@ -921,6 +1159,11 @@ export async function listFolioContracts(
       expiry_date: Date | string | null
       currency: FolioCurrency | null
       total_amount: string | number | null
+      commercial_terms_scope?: string | null
+      tax_basis?: string | null
+      trade_term?: string | null
+      price_basis?: string | null
+      payment_days?: number | string | null
       status: FolioContractStatus
       party_roles_summary: string | null
       notes: string | null
@@ -957,9 +1200,17 @@ export async function listFolioContracts(
       unit_weight_kg: string | number | null
       agreed_qty_ton: string | number | null
       quota_deduction_basis: string | null
+      pricing_mode?: string | null
+      unit_price?: string | number | null
+      line_total_amount?: string | number | null
+      tax_rate?: string | number | null
+      tax_basis?: string | null
+      trade_term?: string | null
+      price_basis?: string | null
+      payment_days?: number | string | null
       sort_order: number
     }>(
-      `SELECT id, contract_id, product_id, agreed_quantity, agreed_unit, unit_weight_kg, agreed_qty_ton, quota_deduction_basis, sort_order
+      `SELECT *
        FROM folio.contract_products
        WHERE contract_id IN (${inPlaceholders})
        ORDER BY sort_order ASC, product_id ASC`,
@@ -1013,6 +1264,14 @@ export async function listFolioContracts(
       unitWeightKg: row.unit_weight_kg == null ? null : Number(row.unit_weight_kg),
       agreedQtyTon: row.agreed_qty_ton == null ? null : Number(row.agreed_qty_ton),
       quotaDeductionBasis: normalizeQuotaDeductionBasis(row.quota_deduction_basis),
+      pricingMode: normalizePricingMode(row.pricing_mode),
+      unitPrice: row.unit_price == null ? null : Number(row.unit_price),
+      lineTotalAmount: row.line_total_amount == null ? null : Number(row.line_total_amount),
+      taxRate: row.tax_rate == null ? null : Number(row.tax_rate),
+      taxBasis: normalizeTaxBasis(row.tax_basis),
+      tradeTerm: normalizeTradeTerm(row.trade_term),
+      priceBasis: normalizePriceBasis(row.price_basis),
+      paymentDays: row.payment_days == null ? null : Number(row.payment_days),
       sortOrder: Number(row.sort_order),
     })
     productQuotasByContract.set(row.contract_id, quotas)
@@ -1057,6 +1316,11 @@ export async function listFolioContracts(
         expiryDate: toDateOnly(row.expiry_date),
         currency: row.currency,
         totalAmount: row.total_amount == null ? null : Number(row.total_amount),
+        commercialTermsScope: normalizeCommercialTermsScope(row.commercial_terms_scope),
+        taxBasis: normalizeTaxBasis(row.tax_basis),
+        tradeTerm: normalizeTradeTerm(row.trade_term),
+        priceBasis: normalizePriceBasis(row.price_basis),
+        paymentDays: row.payment_days == null ? null : Number(row.payment_days),
         status: row.status,
         partyRolesSummary: row.party_roles_summary,
         notes: row.notes,
@@ -1081,8 +1345,8 @@ export async function listFolioContracts(
 }
 
 /**
- * Strict price-free projection of `folio.contracts` for Pacta, Stoka, and non-financial views.
- * Physically strips `currency` and `totalAmount` at the contract layer.
+ * Strict price-free projection of `folio.contracts` for Pacta fulfillment tables, Stoka, and non-financial views.
+ * Physically strips contract-level and per-product price, amount, tax, and payment terms.
  */
 export async function listPriceFreeFolioContracts(
   client: Queryable,
@@ -1094,7 +1358,34 @@ export async function listPriceFreeFolioContracts(
   } = {},
 ): Promise<PriceFreeFolioContract[]> {
   const contracts = await listFolioContracts(client, filters)
-  return contracts.map(({ currency: _currency, totalAmount: _totalAmount, ...rest }) => rest)
+  return contracts.map(
+    ({
+      currency: _currency,
+      totalAmount: _totalAmount,
+      commercialTermsScope: _commercialTermsScope,
+      taxBasis: _taxBasis,
+      tradeTerm: _tradeTerm,
+      priceBasis: _priceBasis,
+      paymentDays: _paymentDays,
+      productQuotas,
+      ...rest
+    }) => ({
+      ...rest,
+      productQuotas: productQuotas.map(
+        ({
+          pricingMode: _pricingMode,
+          unitPrice: _unitPrice,
+          lineTotalAmount: _lineTotalAmount,
+          taxRate: _taxRate,
+          taxBasis: _lineTaxBasis,
+          tradeTerm: _lineTradeTerm,
+          priceBasis: _linePriceBasis,
+          paymentDays: _linePaymentDays,
+          ...quotaRest
+        }) => quotaRest,
+      ),
+    }),
+  )
 }
 
 /**
@@ -1164,6 +1455,17 @@ export async function upsertFolioContractFromRicher(
     const nextExpiryDate = input.expiryDate !== undefined ? input.expiryDate : existing.expiryDate
     const nextCurrency = input.currency !== undefined ? input.currency : existing.currency
     const nextTotalAmount = input.totalAmount !== undefined ? input.totalAmount : existing.totalAmount
+    const nextCommercialTermsScope =
+      input.commercialTermsScope !== undefined
+        ? normalizeCommercialTermsScope(input.commercialTermsScope)
+        : existing.commercialTermsScope
+    const nextTaxBasis = input.taxBasis !== undefined ? normalizeTaxBasis(input.taxBasis) : existing.taxBasis
+    const nextTradeTerm = input.tradeTerm !== undefined ? normalizeTradeTerm(input.tradeTerm) : existing.tradeTerm
+    const nextPriceBasis =
+      input.priceBasis !== undefined
+        ? (normalizePriceBasis(input.priceBasis) ?? folioTradeTermToPriceBasis(nextTradeTerm))
+        : existing.priceBasis
+    const nextPaymentDays = input.paymentDays !== undefined ? normalizePaymentDays(input.paymentDays) : existing.paymentDays
     const nextOriginalNumber =
       input.originalContractNumber !== undefined ? (input.originalContractNumber?.trim() || null) : existing.originalContractNumber
 
@@ -1178,6 +1480,11 @@ export async function upsertFolioContractFromRicher(
            expiry_date = $8,
            currency = $9,
            total_amount = $10,
+           commercial_terms_scope = $11,
+           tax_basis = $12,
+           trade_term = $13,
+           price_basis = $14,
+           payment_days = $15,
            updated_at = now()
        WHERE id = $1`,
       [
@@ -1191,6 +1498,11 @@ export async function upsertFolioContractFromRicher(
         nextExpiryDate ?? null,
         nextCurrency ?? null,
         nextTotalAmount ?? null,
+        nextCommercialTermsScope,
+        nextTaxBasis,
+        nextTradeTerm,
+        nextPriceBasis,
+        nextPaymentDays,
       ],
     )
 
@@ -1237,9 +1549,172 @@ export async function upsertFolioContractFromRicher(
     expiryDate: input.expiryDate ?? null,
     currency: input.currency ?? null,
     totalAmount: input.totalAmount ?? null,
+    commercialTermsScope: input.commercialTermsScope,
+    taxBasis: input.taxBasis ?? null,
+    tradeTerm: input.tradeTerm ?? null,
+    priceBasis: input.priceBasis ?? null,
+    paymentDays: input.paymentDays ?? null,
     fileIds: fileRecord ? [fileRecord.id] : [],
     actorAuthUserId: input.actorAuthUserId,
     actorDisplayName: input.actorDisplayName ?? null,
     originApp: 'richer',
   })
+}
+
+export interface FolioContractDraft {
+  id: string
+  ownerAuthUserId: string
+  originApp: string
+  title: string
+  contractKind: FolioContractKind
+  payload: Record<string, unknown>
+  status: 'editing' | 'completed' | 'archived'
+  completedContractId: string | null
+  version: number
+  createdAt: string
+  updatedAt: string
+}
+
+export async function listFolioContractDrafts(
+  client: Queryable,
+  ownerAuthUserId: string,
+  options: { includeCompleted?: boolean } = {},
+): Promise<FolioContractDraft[]> {
+  const statuses = options.includeCompleted ? ['editing', 'completed'] : ['editing']
+  const rows = (
+    await client.query<QueryResultRow & {
+      id: string
+      owner_auth_user_id: string
+      origin_app: string
+      title: string
+      contract_kind: FolioContractKind
+      payload: Record<string, unknown>
+      status: 'editing' | 'completed' | 'archived'
+      completed_contract_id: string | null
+      version: number
+      created_at: Date | string
+      updated_at: Date | string
+    }>(
+      `SELECT * FROM folio.contract_drafts
+       WHERE owner_auth_user_id = $1 AND status = ANY($2::text[])
+       ORDER BY updated_at DESC
+       LIMIT 50`,
+      [ownerAuthUserId, statuses],
+    )
+  ).rows
+
+  return rows.map((row) => ({
+    id: row.id,
+    ownerAuthUserId: row.owner_auth_user_id,
+    originApp: row.origin_app,
+    title: row.title,
+    contractKind: row.contract_kind,
+    payload: row.payload ?? {},
+    status: row.status,
+    completedContractId: row.completed_contract_id,
+    version: Number(row.version),
+    createdAt: toIso(row.created_at),
+    updatedAt: toIso(row.updated_at),
+  }))
+}
+
+export async function saveFolioContractDraft(
+  client: Queryable,
+  input: {
+    id?: string | null
+    ownerAuthUserId: string
+    originApp: string
+    title: string
+    contractKind: FolioContractKind
+    payload: Record<string, unknown>
+  },
+): Promise<FolioContractDraft> {
+  const trimmedTitle = input.title.trim().slice(0, 200)
+  const existingId = input.id?.trim() || null
+  if (existingId) {
+    const existing = (
+      await client.query<QueryResultRow & { version: number; status: string }>(
+        `SELECT version, status FROM folio.contract_drafts WHERE id = $1 AND owner_auth_user_id = $2 LIMIT 1`,
+        [existingId, input.ownerAuthUserId],
+      )
+    ).rows[0]
+    if (existing && existing.status === 'editing') {
+      const nextVersion = Number(existing.version) + 1
+      const updated = (
+        await client.query<QueryResultRow & { created_at: Date | string; updated_at: Date | string }>(
+          `UPDATE folio.contract_drafts
+           SET origin_app = $3, title = $4, contract_kind = $5, payload = $6::jsonb, version = $7, updated_at = now()
+           WHERE id = $1 AND owner_auth_user_id = $2
+           RETURNING created_at, updated_at`,
+          [existingId, input.ownerAuthUserId, input.originApp, trimmedTitle, input.contractKind, JSON.stringify(input.payload), nextVersion],
+        )
+      ).rows[0]!
+      return {
+        id: existingId,
+        ownerAuthUserId: input.ownerAuthUserId,
+        originApp: input.originApp,
+        title: trimmedTitle,
+        contractKind: input.contractKind,
+        payload: input.payload,
+        status: 'editing',
+        completedContractId: null,
+        version: nextVersion,
+        createdAt: toIso(updated.created_at),
+        updatedAt: toIso(updated.updated_at),
+      }
+    }
+  }
+
+  const id = randomUUID()
+  const inserted = (
+    await client.query<QueryResultRow & { created_at: Date | string; updated_at: Date | string }>(
+      `INSERT INTO folio.contract_drafts (
+        id, owner_auth_user_id, origin_app, title, contract_kind, payload, status, version
+      ) VALUES ($1, $2, $3, $4, $5, $6::jsonb, 'editing', 1)
+      RETURNING created_at, updated_at`,
+      [id, input.ownerAuthUserId, input.originApp, trimmedTitle, input.contractKind, JSON.stringify(input.payload)],
+    )
+  ).rows[0]!
+
+  return {
+    id,
+    ownerAuthUserId: input.ownerAuthUserId,
+    originApp: input.originApp,
+    title: trimmedTitle,
+    contractKind: input.contractKind,
+    payload: input.payload,
+    status: 'editing',
+    completedContractId: null,
+    version: 1,
+    createdAt: toIso(inserted.created_at),
+    updatedAt: toIso(inserted.updated_at),
+  }
+}
+
+export async function archiveFolioContractDraft(
+  client: Queryable,
+  draftId: string,
+  ownerAuthUserId: string,
+): Promise<boolean> {
+  const res = await client.query(
+    `UPDATE folio.contract_drafts
+     SET status = 'archived', updated_at = now()
+     WHERE id = $1 AND owner_auth_user_id = $2 AND status <> 'archived'`,
+    [draftId, ownerAuthUserId],
+  )
+  return (res.rowCount ?? 0) > 0
+}
+
+export async function completeFolioContractDraft(
+  client: Queryable,
+  draftId: string,
+  ownerAuthUserId: string,
+  completedContractId: string,
+): Promise<void> {
+  await client.query(
+    `UPDATE folio.contract_drafts
+     SET status = 'completed', completed_contract_id = $3, updated_at = now()
+     WHERE id = $1 AND owner_auth_user_id = $2`,
+    [draftId, ownerAuthUserId, completedContractId],
+  )
 }

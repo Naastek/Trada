@@ -2,12 +2,13 @@ import { createHash, timingSafeEqual } from 'node:crypto'
 import express from 'express'
 import { hasValidInternalPlatformToken, INTERNAL_PLATFORM_TOKEN_HEADER } from '@trada/backend-kit/internalToken'
 import { getTradaApp } from '@trada/shared/appManifest'
-import { AUTO_NUMBER_KINDS, folioEntityName, folioStringArray, isFolioRecordActive } from '@trada/core-db'
+import { AUTO_NUMBER_KINDS, folioEntityName, folioStringArray, isFolioRecordActive, type ContractRecognitionClient } from '@trada/core-db'
 import { attachActor, requireActor, requireEditor, type AuthOptions, type AuthenticatedRequest } from './auth.js'
 import { requiredCapabilities } from './capabilityPolicy.js'
 import { catalogGroupingFields, isActiveRecordKind, isRecordKind, normalizeFields, unifiedCatalogs } from './catalog.js'
 import { HttpError } from './httpError.js'
 import type { PostgresFolioRepository } from './postgresRepository.js'
+import { registerContractEditorRoutes } from './registerContractEditorRoutes.js'
 import { registerSigningAssetRoutes } from './registerSigningAssetRoutes.js'
 
 export interface FolioAccountDirectoryEntry {
@@ -23,6 +24,7 @@ const ALLOWED_ATTACHMENT_TYPES = new Set(['application/pdf', 'image/jpeg', 'imag
 export interface CreateCoreFolioAppOptions extends AuthOptions {
   labelToken?: string
   actorDirectory?: () => Promise<FolioAccountDirectoryEntry[]>
+  contractRecognitionClient?: ContractRecognitionClient
 }
 
 function parseVersion(value: unknown, label = '版本号') {
@@ -138,7 +140,7 @@ export function createCoreFolioApp(repository: PostgresFolioRepository, options:
   app.use('/internal/platform', capRouter)
 
   app.use('/api', (request, response, next) => {
-    if (request.path.startsWith('/signing-assets')) {
+    if (request.path.startsWith('/signing-assets') || request.path === '/contract-editor/attachments') {
       next()
       return
     }
@@ -441,6 +443,7 @@ export function createCoreFolioApp(repository: PostgresFolioRepository, options:
   })
 
   registerSigningAssetRoutes(app, repository, { actorDirectory: options.actorDirectory })
+  registerContractEditorRoutes(app, repository, { recognitionClient: options.contractRecognitionClient })
 
   app.post('/api/attachments', express.raw({ type: '*/*', limit: `${MAX_ATTACHMENT_BYTES}b` }), async (request, response, next) => {
     try {

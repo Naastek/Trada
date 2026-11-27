@@ -14,6 +14,7 @@ import type {
   SigningPresetRecord,
 } from '@trada/formdesk-domain/types'
 import { renderDocumentPdf } from '@trada/logistics-pdf-renderer'
+import type { ContractRecognitionClient } from '@trada/core-db'
 import {
   requireActor,
   requireAdmin,
@@ -23,11 +24,14 @@ import {
 } from './auth.js'
 import { HttpError } from './httpError.js'
 import type { PactaStore } from './pactaStore.js'
+import { registerPactaContractEditorRoutes } from './registerContractEditorRoutes.js'
 
 const appDefinition = getTradaApp('pacta')
 
 export interface CreatePactaAppOptions extends PactaAuthOptions {
   storageDir?: string
+  folioStorageDir?: string
+  contractRecognitionClient?: ContractRecognitionClient
   renderPdf?: (resolved: ResolvedDocumentDraft, side: ExportDocumentSide) => Promise<Buffer>
 }
 
@@ -103,7 +107,13 @@ export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions
     })
   })
 
-  app.use('/api', express.json({ limit: '8mb' }))
+  app.use('/api', (request, response, next) => {
+    if (request.path === '/contract-editor/attachments') {
+      next()
+      return
+    }
+    express.json({ limit: '8mb' })(request, response, next)
+  })
 
   app.use('/api', async (request, _response, next) => {
     try {
@@ -136,6 +146,13 @@ export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions
     } catch (error) {
       next(error)
     }
+  })
+
+  // --- Shared Contract Entry / Editor (directly backed by Folio Core PG) ---
+  registerPactaContractEditorRoutes(app, store, {
+    storageDir: options.storageDir,
+    folioStorageDir: options.folioStorageDir,
+    recognitionClient: options.contractRecognitionClient,
   })
 
   // --- Signing asset image proxy (stamps + personal signature from folio.signing_assets) ---

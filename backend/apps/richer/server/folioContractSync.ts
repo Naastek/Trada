@@ -1,6 +1,17 @@
 import { randomUUID } from 'node:crypto'
 import type { Pool, PoolClient, QueryResultRow } from 'pg'
-import { resolveLocalSourceId, toDateOnly, type FolioContractKind, type FolioDocumentNature } from '@trada/core-db'
+import {
+  folioTradeTermToPriceBasis,
+  resolveLocalSourceId,
+  toDateOnly,
+  type FolioCommercialTermsScope,
+  type FolioContractKind,
+  type FolioDocumentNature,
+  type FolioPriceBasis,
+  type FolioPricingMode,
+  type FolioTaxBasis,
+  type FolioTradeTerm,
+} from '@trada/core-db'
 import type { Currency, LegalContract } from './domain.js'
 import { ensureLocalProduct } from './folioMasterDataSync.js'
 import { withTransaction } from './postgresRepositoryHelpers.js'
@@ -17,6 +28,11 @@ type FolioSyncCandidateRow = QueryResultRow & {
   fc_expiry_date: string | Date | null
   fc_currency: Currency | null
   fc_total_amount: string | number | null
+  fc_commercial_terms_scope: FolioCommercialTermsScope | null
+  fc_tax_basis: FolioTaxBasis | null
+  fc_trade_term: FolioTradeTerm | null
+  fc_price_basis: FolioPriceBasis | null
+  fc_payment_days: number | string | null
   fc_status: 'active' | 'archived'
   fc_created_at: Date | string
   fc_updated_at: Date | string
@@ -35,9 +51,29 @@ type FolioSyncCandidateRow = QueryResultRow & {
   lc_expiry_date: string | Date | null
   lc_currency: Currency | null
   lc_total_amount: string | null
+  lc_tax_basis: FolioTaxBasis | null
+  lc_trade_term: FolioTradeTerm | null
+  lc_price_basis: FolioPriceBasis | null
+  lc_payment_days: number | null
   lc_status: LegalContract['status'] | null
   lc_current_revision: number | null
   lc_updated_at: Date | string | null
+}
+
+type FolioProductCommercialRow = QueryResultRow & {
+  product_id: string
+  agreed_quantity?: string | number | null
+  agreed_unit?: string | null
+  unit_weight_kg?: string | number | null
+  pricing_mode?: string | null
+  unit_price?: string | number | null
+  line_total_amount?: string | number | null
+  tax_rate?: string | number | null
+  tax_basis?: string | null
+  trade_term?: string | null
+  price_basis?: string | null
+  payment_days?: number | string | null
+  sort_order?: number | null
 }
 
 function toMs(value: Date | string | null | undefined): number {
@@ -53,6 +89,27 @@ function directionFromFolioKind(kind: FolioContractKind): LegalContract['directi
   return 'other'
 }
 
+function formatDecimal(value: string | number | null | undefined, digits: number): string | null {
+  if (value === null || value === undefined || value === '') return null
+  const num = typeof value === 'number' ? value : Number(value)
+  if (!Number.isFinite(num)) return null
+  return num.toFixed(digits)
+}
+
+function normalizeInt(value: string | number | null | undefined): number | null {
+  if (value === null || value === undefined || value === '') return null
+  const num = typeof value === 'number' ? value : Number(value)
+  return Number.isInteger(num) ? num : null
+}
+
+function normalizeTaxBasis(value: string | null | undefined): FolioTaxBasis | null {
+  return value === 'tax_inclusive' || value === 'tax_exclusive' ? value : null
+}
+
+function normalizePriceBasis(value: string | null | undefined): FolioPriceBasis | null {
+  return value === 'delivered' || value === 'ex_works' ? value : null
+}
+
 function needsSync(row: FolioSyncCandidateRow, hasFolioKindCol: boolean): boolean {
   if (!row.lc_id) return true
   if (toMs(row.fc_updated_at) > toMs(row.lc_updated_at)) return true
@@ -63,8 +120,24 @@ function needsSync(row: FolioSyncCandidateRow, hasFolioKindCol: boolean): boolea
   return false
 }
 
-async function querySyncCandidates(client: Pick<Pool, 'query'> | Pick<PoolClient, 'query'>, hasFolioKindCol: boolean): Promise<FolioSyncCandidateRow[]> {
-  const kindColExpr = hasFolioKindCol ? 'lc.folio_contract_kind' : 'null::text'
+async function querySyncCandidates(
+  client: Pick<Pool, 'query'> | Pick<PoolClient, 'query'>,
+  flags: { hasFolioKindCol: boolean; hasFolioCommercialCols: boolean; hasLcTradeTermCol: boolean },
+): Promise<FolioSyncCandidateRow[]> {
+  const kindColExpr = flags.hasFolioKindCol ? 'lc.folio_contract_kind' : 'null::text'
+  const fcCommercialExpr = flags.hasFolioCommercialCols
+    ? `fc.commercial_terms_scope as fc_commercial_terms_scope,
+       fc.tax_basis as fc_tax_basis,
+       fc.trade_term as fc_trade_term,
+       fc.price_basis as fc_price_basis,
+       fc.payment_days as fc_payment_days`
+    : `null::text as fc_commercial_terms_scope,
+       null::text as fc_tax_basis,
+       null::text as fc_trade_term,
+       null::text as fc_price_basis,
+       null::integer as fc_payment_days`
+  const lcTradeTermExpr = flags.hasLcTradeTermCol ? 'lc.trade_term' : 'null::text'
+
   const res = await client.query<FolioSyncCandidateRow>(`
     select
       fc.id as fc_id,
@@ -78,6 +151,7 @@ async function querySyncCandidates(client: Pick<Pool, 'query'> | Pick<PoolClient
       fc.expiry_date as fc_expiry_date,
       fc.currency as fc_currency,
       fc.total_amount as fc_total_amount,
+      ${fcCommercialExpr},
       fc.status as fc_status,
       fc.created_at as fc_created_at,
       fc.updated_at as fc_updated_at,
@@ -96,6 +170,10 @@ async function querySyncCandidates(client: Pick<Pool, 'query'> | Pick<PoolClient
       lc.expiry_date as lc_expiry_date,
       lc.currency as lc_currency,
       lc.total_amount as lc_total_amount,
+      lc.tax_basis as lc_tax_basis,
+      ${lcTradeTermExpr} as lc_trade_term,
+      lc.price_basis as lc_price_basis,
+      lc.payment_days as lc_payment_days,
       lc.status as lc_status,
       lc.current_revision as lc_current_revision,
       lc.updated_at as lc_updated_at
@@ -254,11 +332,178 @@ async function syncContractFiles(
   }
 }
 
+interface NormalizedLineForSync {
+  localProductId: string
+  quantity: string | null
+  quantityUnit: string | null
+  unitWeightKg: string | null
+  pricingMode: FolioPricingMode
+  unitPrice: string | null
+  totalAmount: string | null
+  taxRate: string | null
+  taxBasis: FolioTaxBasis | null
+  tradeTerm: FolioTradeTerm | null
+  priceBasis: FolioPriceBasis | null
+  paymentDays: number | null
+  sortOrder: number
+}
+
+async function syncContractLinesFromFolio(
+  client: PoolClient,
+  contractId: string,
+  lines: NormalizedLineForSync[],
+  options: { isNew: boolean; hasLineCommercialCols: boolean },
+) {
+  if (!lines.length && options.isNew) return
+
+  if (!options.isNew) {
+    // Protect Richer's multi-period quote_update history: never overwrite lines that carry valid_from/valid_to or multiple intervals per product.
+    const existingLines = (
+      await client.query<{
+        id: string
+        product_id: string
+        valid_from: string | null
+        valid_to: string | null
+        change_reason: string | null
+      }>('select id, product_id, valid_from, valid_to, change_reason from contract_lines where contract_id = $1 order by sort_order asc, id asc', [contractId])
+    ).rows
+
+    const productCounts = new Map<string, number>()
+    let hasStageHistory = false
+    for (const row of existingLines) {
+      productCounts.set(row.product_id, (productCounts.get(row.product_id) ?? 0) + 1)
+      if (row.valid_from || row.valid_to || (productCounts.get(row.product_id) ?? 0) > 1) {
+        hasStageHistory = true
+        break
+      }
+    }
+    if (hasStageHistory) return
+
+    const existingByProduct = new Map(existingLines.map((row) => [row.product_id, row]))
+    const nextProductIds = new Set(lines.map((line) => line.localProductId))
+
+    for (const existing of existingLines) {
+      if (!nextProductIds.has(existing.product_id)) {
+        await client.query('delete from contract_lines where id = $1', [existing.id])
+      }
+    }
+
+    for (const line of lines) {
+      const existing = existingByProduct.get(line.localProductId)
+      if (existing) {
+        if (options.hasLineCommercialCols) {
+          await client.query(
+            `update contract_lines
+             set quantity = $2, quantity_unit = $3, unit_weight_kg = $4, pricing_mode = $5,
+                 unit_price = $6, total_amount = $7, tax_rate = $8, tax_basis = $9,
+                 trade_term = $10, price_basis = $11, payment_days = $12, sort_order = $13, updated_at = now()
+             where id = $1`,
+            [
+              existing.id,
+              line.quantity,
+              line.quantityUnit,
+              line.unitWeightKg,
+              line.pricingMode,
+              line.unitPrice,
+              line.totalAmount,
+              line.taxRate,
+              line.taxBasis,
+              line.tradeTerm,
+              line.priceBasis,
+              line.paymentDays,
+              line.sortOrder,
+            ],
+          )
+        } else {
+          await client.query(
+            `update contract_lines
+             set quantity = $2, quantity_unit = $3, unit_weight_kg = $4, pricing_mode = $5,
+                 unit_price = $6, total_amount = $7, tax_rate = $8, sort_order = $9, updated_at = now()
+             where id = $1`,
+            [
+              existing.id,
+              line.quantity,
+              line.quantityUnit,
+              line.unitWeightKg,
+              line.pricingMode,
+              line.unitPrice,
+              line.totalAmount,
+              line.taxRate,
+              line.sortOrder,
+            ],
+          )
+        }
+      } else {
+        await insertSyncedContractLine(client, contractId, line, options.hasLineCommercialCols)
+      }
+    }
+    return
+  }
+
+  for (const line of lines) {
+    await insertSyncedContractLine(client, contractId, line, options.hasLineCommercialCols)
+  }
+}
+
+async function insertSyncedContractLine(
+  client: PoolClient,
+  contractId: string,
+  line: NormalizedLineForSync,
+  hasLineCommercialCols: boolean,
+) {
+  if (hasLineCommercialCols) {
+    await client.query(
+      `insert into contract_lines(
+        id, contract_id, product_id, quantity, quantity_unit, unit_weight_kg, pricing_mode,
+        unit_price, total_amount, tax_rate, tax_basis, trade_term, price_basis, payment_days,
+        valid_from, valid_to, source_file_id, change_reason, sort_order
+      ) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,null,null,null,'从 Folio 同步',$15)`,
+      [
+        randomUUID(),
+        contractId,
+        line.localProductId,
+        line.quantity,
+        line.quantityUnit,
+        line.unitWeightKg,
+        line.pricingMode,
+        line.unitPrice,
+        line.totalAmount,
+        line.taxRate,
+        line.taxBasis,
+        line.tradeTerm,
+        line.priceBasis,
+        line.paymentDays,
+        line.sortOrder,
+      ],
+    )
+  } else {
+    await client.query(
+      `insert into contract_lines(
+        id, contract_id, product_id, quantity, quantity_unit, unit_weight_kg, pricing_mode,
+        unit_price, total_amount, tax_rate, valid_from, valid_to, source_file_id, change_reason, sort_order
+      ) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,null,null,null,'从 Folio 同步',$11)`,
+      [
+        randomUUID(),
+        contractId,
+        line.localProductId,
+        line.quantity,
+        line.quantityUnit,
+        line.unitWeightKg,
+        line.pricingMode,
+        line.unitPrice,
+        line.totalAmount,
+        line.taxRate,
+        line.sortOrder,
+      ],
+    )
+  }
+}
+
 /**
  * Ensures every contract in `folio.contracts` is mirrored 1:1 into Richer's
- * `public.legal_contracts` and keeps shared metadata (code, title, kind, nature,
- * parties, dates, files, archive status) aligned without clobbering Richer-owned
- * commercial terms, deal assignments, or quote lines.
+ * `public.legal_contracts` and `public.contract_lines` with commercial terms,
+ * while preserving Richer-owned business grouping (`deal_id`), stage-price-adjustment
+ * history (`quote_update` intervals), and confirmed settlement locks.
  */
 export async function syncFolioContractsToRicher(pool: Pool | PoolClient): Promise<void> {
   const hasFolioContracts = await pool.query('select 1 from folio.contracts limit 0').then(() => true, () => false)
@@ -267,20 +512,32 @@ export async function syncFolioContractsToRicher(pool: Pool | PoolClient): Promi
   const hasLegalContracts = await pool.query('select 1 from legal_contracts limit 0').then(() => true, () => false)
   if (!hasLegalContracts) return
 
-  const hasFolioKindCol = await pool
-    .query('select folio_contract_kind from legal_contracts limit 0')
-    .then(() => true, () => false)
+  const [hasFolioKindCol, hasFolioCommercialCols, hasLcTradeTermCol] = await Promise.all([
+    pool.query('select folio_contract_kind from legal_contracts limit 0').then(() => true, () => false),
+    pool.query('select commercial_terms_scope, tax_basis, trade_term, price_basis, payment_days from folio.contracts limit 0').then(() => true, () => false),
+    pool.query('select trade_term from legal_contracts limit 0').then(() => true, () => false),
+  ])
 
-  const preflight = await querySyncCandidates(pool, hasFolioKindCol)
+  const flags = { hasFolioKindCol, hasFolioCommercialCols, hasLcTradeTermCol }
+  const preflight = await querySyncCandidates(pool, flags)
   const pendingCount = preflight.filter((row) => needsSync(row, hasFolioKindCol)).length
   if (pendingCount === 0) return
 
   await withTransaction(pool, async (client) => {
     await client.query("select pg_advisory_xact_lock(hashtextextended('richer:folio-contract-sync', 0))")
-    const candidates = (await querySyncCandidates(client, hasFolioKindCol)).filter((row) => needsSync(row, hasFolioKindCol))
+    const candidates = (await querySyncCandidates(client, flags)).filter((row) => needsSync(row, hasFolioKindCol))
     if (!candidates.length) return
 
-    const hasRecordChanges = await client.query('select 1 from folio.record_changes limit 0').then(() => true, () => false)
+    const [hasRecordChanges, hasQuotaCols, hasProductCommercialCols, hasContractLinesTable, hasSettlementTable] = await Promise.all([
+      client.query('select 1 from folio.record_changes limit 0').then(() => true, () => false),
+      client.query('select agreed_quantity, agreed_unit, unit_weight_kg from folio.contract_products limit 0').then(() => true, () => false),
+      client.query('select pricing_mode, unit_price, line_total_amount, tax_rate, tax_basis, trade_term, price_basis, payment_days from folio.contract_products limit 0').then(() => true, () => false),
+      client.query('select quantity, quantity_unit, unit_weight_kg, pricing_mode, unit_price, total_amount, tax_rate, valid_from, valid_to, sort_order from contract_lines limit 0').then(() => true, () => false),
+      client.query('select legal_contract_id, status from settlement_periods limit 0').then(() => true, () => false),
+    ])
+    const hasLineCommercialCols = hasContractLinesTable
+      ? await client.query('select tax_basis, trade_term, price_basis, payment_days from contract_lines limit 0').then(() => true, () => false)
+      : false
 
     for (const row of candidates) {
       const folioParties = (
@@ -295,37 +552,74 @@ export async function syncFolioContractsToRicher(pool: Pool | PoolClient): Promi
       const resolvedOwnEntityId = firstOwnFolioId ? await ensureLocalEntity(client, 'own_entities', firstOwnFolioId) : null
       const resolvedPartyId = firstCounterpartyFolioId ? await ensureLocalEntity(client, 'parties', firstCounterpartyFolioId) : null
 
-      const hasQuotaCols = await client
-        .query('select agreed_quantity, agreed_unit from folio.contract_products limit 0')
-        .then(() => true, () => false)
-      const folioProducts = (
-        await client.query<{ product_id: string; agreed_quantity?: string | number | null; agreed_unit?: string | null }>(
-          hasQuotaCols
-            ? 'select product_id, agreed_quantity, agreed_unit from folio.contract_products where contract_id = $1 order by sort_order asc'
-            : 'select product_id from folio.contract_products where contract_id = $1 order by sort_order asc',
-          [row.fc_id],
-        )
-      ).rows
-      const resolvedProductIds: string[] = []
-      for (const fp of folioProducts) {
-        const localProdId = await ensureLocalProduct(client, fp.product_id)
-        if (localProdId && !resolvedProductIds.includes(localProdId)) resolvedProductIds.push(localProdId)
-      }
-      const singleFolioQuota =
-        folioProducts.length === 1 && folioProducts[0]?.agreed_quantity != null
-          ? {
-              quantity: Number(folioProducts[0].agreed_quantity).toFixed(3),
-              quantityUnit: folioProducts[0].agreed_unit?.trim() || null,
-            }
-          : null
+      const productSelectSql = hasProductCommercialCols
+        ? `select product_id, agreed_quantity, agreed_unit, unit_weight_kg, pricing_mode, unit_price, line_total_amount, tax_rate, tax_basis, trade_term, price_basis, payment_days, sort_order
+           from folio.contract_products where contract_id = $1 order by sort_order asc, product_id asc`
+        : hasQuotaCols
+          ? `select product_id, agreed_quantity, agreed_unit, unit_weight_kg, sort_order
+             from folio.contract_products where contract_id = $1 order by sort_order asc, product_id asc`
+          : `select product_id, sort_order from folio.contract_products where contract_id = $1 order by sort_order asc, product_id asc`
 
+      const folioProducts = (await client.query<FolioProductCommercialRow>(productSelectSql, [row.fc_id])).rows
+
+      const resolvedProductIds: string[] = []
+      const syncedLines: NormalizedLineForSync[] = []
+      const headerTaxBasis = normalizeTaxBasis(row.fc_tax_basis)
+      const headerTradeTerm = row.fc_trade_term ?? null
+      const headerPriceBasis = normalizePriceBasis(row.fc_price_basis) ?? folioTradeTermToPriceBasis(headerTradeTerm)
+      const headerPaymentDays = normalizeInt(row.fc_payment_days)
+      const isPerProduct = row.fc_commercial_terms_scope === 'per_product'
+
+      for (const [idx, fp] of folioProducts.entries()) {
+        const localProdId = await ensureLocalProduct(client, fp.product_id)
+        if (!localProdId) continue
+        if (!resolvedProductIds.includes(localProdId)) resolvedProductIds.push(localProdId)
+
+        const pricingMode: FolioPricingMode = fp.pricing_mode === 'total_amount' ? 'total_amount' : 'unit_price'
+        const lineTradeTerm = isPerProduct ? ((fp.trade_term as FolioTradeTerm | null) ?? null) : headerTradeTerm
+        const lineTaxBasis = isPerProduct ? (normalizeTaxBasis(fp.tax_basis) ?? headerTaxBasis) : headerTaxBasis
+        const linePriceBasis = isPerProduct
+          ? (normalizePriceBasis(fp.price_basis) ?? folioTradeTermToPriceBasis(lineTradeTerm) ?? headerPriceBasis)
+          : headerPriceBasis
+        const linePaymentDays = isPerProduct ? normalizeInt(fp.payment_days) : headerPaymentDays
+
+        syncedLines.push({
+          localProductId: localProdId,
+          quantity: formatDecimal(fp.agreed_quantity, 3),
+          quantityUnit: fp.agreed_unit?.trim() || null,
+          unitWeightKg: formatDecimal(fp.unit_weight_kg, 4),
+          pricingMode,
+          unitPrice: pricingMode === 'unit_price' ? formatDecimal(fp.unit_price, 6) : null,
+          totalAmount: pricingMode === 'total_amount' ? formatDecimal(fp.line_total_amount, 2) : null,
+          taxRate: formatDecimal(fp.tax_rate, 2),
+          taxBasis: lineTaxBasis,
+          tradeTerm: lineTradeTerm,
+          priceBasis: linePriceBasis,
+          paymentDays: linePaymentDays,
+          sortOrder: Number(fp.sort_order ?? idx),
+        })
+      }
+
+      const singleLine = syncedLines.length === 1 ? syncedLines[0]! : null
+      const hasAnyPricedLine = syncedLines.some((line) => line.unitPrice !== null || line.totalAmount !== null)
+      const totalAmount = formatDecimal(row.fc_total_amount, 2)
       const direction = directionFromFolioKind(row.fc_contract_kind)
-      const contractStructure: LegalContract['contractStructure'] = row.fc_document_nature === 'framework' ? 'framework' : 'complete'
+      const contractStructure: LegalContract['contractStructure'] =
+        row.fc_document_nature === 'framework'
+          ? 'framework'
+          : hasAnyPricedLine || totalAmount !== null
+            ? 'complete'
+            : 'framework'
       const contractNumber = row.fc_original_contract_number?.trim() || row.fc_code
       const signedDate = toDateOnly(row.fc_signed_date)
       const effectiveDate = toDateOnly(row.fc_effective_date)
       const expiryDate = toDateOnly(row.fc_expiry_date)
-      const totalAmount = row.fc_total_amount != null ? Number(row.fc_total_amount).toFixed(2) : null
+      const headerPricingMode: FolioPricingMode =
+        singleLine?.pricingMode ?? (totalAmount !== null ? 'total_amount' : 'unit_price')
+      const headerQuantity = singleLine?.quantity ?? null
+      const headerQuantityUnit = singleLine?.quantityUnit ?? null
+      const headerUnitPrice = singleLine?.pricingMode === 'unit_price' ? singleLine.unitPrice : null
+      const headerTaxRate = singleLine?.taxRate ?? null
 
       if (!row.lc_id) {
         let ownerAuthUserId = 'system'
@@ -344,23 +638,41 @@ export async function syncFolioContractsToRicher(pool: Pool | PoolClient): Promi
         const id = randomUUID()
         const revisionId = randomUUID()
         const status: LegalContract['status'] = row.fc_status === 'archived' ? 'archived' : 'draft'
-        const pricingMode = totalAmount !== null ? 'total_amount' : 'unit_price'
 
         const alreadyExists = await client.query('select 1 from legal_contracts where folio_contract_id = $1 limit 1', [row.fc_id])
         if (alreadyExists.rowCount) continue
 
         try {
-          if (hasFolioKindCol) {
+          if (hasFolioKindCol && hasLcTradeTermCol) {
             await client.query(
               `insert into legal_contracts(
                 id, deal_id, direction, folio_contract_kind, contract_structure, document_nature, title, contract_number,
-                own_entity_id, party_id, currency, quantity, quantity_unit, pricing_mode, total_amount,
+                own_entity_id, party_id, currency, quantity, quantity_unit, pricing_mode, unit_price, total_amount,
+                tax_basis, tax_rate, price_basis, trade_term, payment_days,
                 execution_start_date, execution_end_date, signed_date, effective_date, expiry_date,
                 status, current_revision, owner_auth_user_id, folio_contract_id, folio_code, created_at, updated_at
-              ) values($1, null, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, 1, $21, $22, $23, $24, $25)`,
+              ) values($1, null, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, 1, $27, $28, $29, $30, $31)`,
               [
                 id, direction, row.fc_contract_kind, contractStructure, row.fc_document_nature, row.fc_title, contractNumber,
-                resolvedOwnEntityId, resolvedPartyId, row.fc_currency, singleFolioQuota?.quantity ?? null, singleFolioQuota?.quantityUnit ?? null, pricingMode, totalAmount,
+                resolvedOwnEntityId, resolvedPartyId, row.fc_currency, headerQuantity, headerQuantityUnit, headerPricingMode, headerUnitPrice, totalAmount,
+                headerTaxBasis, headerTaxRate, headerPriceBasis, headerTradeTerm, headerPaymentDays,
+                effectiveDate, expiryDate, signedDate, effectiveDate, expiryDate,
+                status, ownerAuthUserId, row.fc_id, row.fc_code, row.fc_created_at, row.fc_updated_at,
+              ],
+            )
+          } else if (hasFolioKindCol) {
+            await client.query(
+              `insert into legal_contracts(
+                id, deal_id, direction, folio_contract_kind, contract_structure, document_nature, title, contract_number,
+                own_entity_id, party_id, currency, quantity, quantity_unit, pricing_mode, unit_price, total_amount,
+                tax_basis, tax_rate, price_basis, payment_days,
+                execution_start_date, execution_end_date, signed_date, effective_date, expiry_date,
+                status, current_revision, owner_auth_user_id, folio_contract_id, folio_code, created_at, updated_at
+              ) values($1, null, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, 1, $26, $27, $28, $29, $30)`,
+              [
+                id, direction, row.fc_contract_kind, contractStructure, row.fc_document_nature, row.fc_title, contractNumber,
+                resolvedOwnEntityId, resolvedPartyId, row.fc_currency, headerQuantity, headerQuantityUnit, headerPricingMode, headerUnitPrice, totalAmount,
+                headerTaxBasis, headerTaxRate, headerPriceBasis, headerPaymentDays,
                 effectiveDate, expiryDate, signedDate, effectiveDate, expiryDate,
                 status, ownerAuthUserId, row.fc_id, row.fc_code, row.fc_created_at, row.fc_updated_at,
               ],
@@ -369,13 +681,15 @@ export async function syncFolioContractsToRicher(pool: Pool | PoolClient): Promi
             await client.query(
               `insert into legal_contracts(
                 id, deal_id, direction, contract_structure, document_nature, title, contract_number,
-                own_entity_id, party_id, currency, quantity, quantity_unit, pricing_mode, total_amount,
+                own_entity_id, party_id, currency, quantity, quantity_unit, pricing_mode, unit_price, total_amount,
+                tax_basis, tax_rate, price_basis, payment_days,
                 execution_start_date, execution_end_date, signed_date, effective_date, expiry_date,
                 status, current_revision, owner_auth_user_id, folio_contract_id, folio_code, created_at, updated_at
-              ) values($1, null, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, 1, $20, $21, $22, $23, $24)`,
+              ) values($1, null, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, 1, $25, $26, $27, $28, $29)`,
               [
                 id, direction, contractStructure, row.fc_document_nature, row.fc_title, contractNumber,
-                resolvedOwnEntityId, resolvedPartyId, row.fc_currency, singleFolioQuota?.quantity ?? null, singleFolioQuota?.quantityUnit ?? null, pricingMode, totalAmount,
+                resolvedOwnEntityId, resolvedPartyId, row.fc_currency, headerQuantity, headerQuantityUnit, headerPricingMode, headerUnitPrice, totalAmount,
+                headerTaxBasis, headerTaxRate, headerPriceBasis, headerPaymentDays,
                 effectiveDate, expiryDate, signedDate, effectiveDate, expiryDate,
                 status, ownerAuthUserId, row.fc_id, row.fc_code, row.fc_created_at, row.fc_updated_at,
               ],
@@ -389,13 +703,15 @@ export async function syncFolioContractsToRicher(pool: Pool | PoolClient): Promi
         await client.query(
           `insert into legal_contract_revisions(
             id, contract_id, revision_number, amendment_type, change_reason, contract_number,
-            own_entity_id, party_id, currency, pricing_mode, total_amount,
+            own_entity_id, party_id, currency, quantity, quantity_unit, pricing_mode, unit_price, total_amount,
+            tax_basis, tax_rate, price_basis, payment_days,
             execution_start_date, execution_end_date, signed_date, effective_date, expiry_date,
             status, created_by_auth_user_id
-          ) values($1, $2, 1, 'initial', '从 Folio 同步', $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
+          ) values($1, $2, 1, 'initial', '从 Folio 同步', $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22)`,
           [
             revisionId, id, contractNumber,
-            resolvedOwnEntityId, resolvedPartyId, row.fc_currency, pricingMode, totalAmount,
+            resolvedOwnEntityId, resolvedPartyId, row.fc_currency, headerQuantity, headerQuantityUnit, headerPricingMode, headerUnitPrice, totalAmount,
+            headerTaxBasis, headerTaxRate, headerPriceBasis, headerPaymentDays,
             effectiveDate, expiryDate, signedDate, effectiveDate, expiryDate,
             status, ownerAuthUserId,
           ],
@@ -406,10 +722,26 @@ export async function syncFolioContractsToRicher(pool: Pool | PoolClient): Promi
           await client.query('insert into legal_contract_revision_products(contract_revision_id, product_id, sort_order) values($1, $2, $3)', [revisionId, productId, sortOrder])
         }
 
+        if (hasContractLinesTable && syncedLines.length > 0) {
+          await syncContractLinesFromFolio(client, id, syncedLines, { isNew: true, hasLineCommercialCols })
+        }
+
         await syncContractFiles(client, id, revisionId, row.fc_id, ownerAuthUserId)
       } else {
         const folioNewer = toMs(row.fc_updated_at) > toMs(row.lc_updated_at)
         const isDraft = row.lc_status === 'draft'
+        const hasConfirmedSettlement = hasSettlementTable
+          ? Boolean(
+              (
+                await client.query(
+                  `select 1 from settlement_periods where legal_contract_id = $1 and status = 'confirmed' limit 1`,
+                  [row.lc_id],
+                )
+              ).rowCount,
+            )
+          : false
+        const canSyncCommercial = folioNewer && !hasConfirmedSettlement && row.lc_status !== 'terminated'
+
         const nextStatus: LegalContract['status'] =
           row.fc_status === 'archived' && row.lc_status !== 'terminated'
             ? 'archived'
@@ -417,31 +749,33 @@ export async function syncFolioContractsToRicher(pool: Pool | PoolClient): Promi
               ? 'draft'
               : row.lc_status!
         const nextDirection = isDraft && folioNewer ? direction : row.lc_direction!
-        const nextStructure = isDraft && folioNewer && row.fc_document_nature === 'framework'
-          ? 'framework'
-          : row.lc_contract_structure!
+        const nextStructure = canSyncCommercial ? contractStructure : row.lc_contract_structure!
         const nextContractNumber =
-          isDraft && folioNewer
+          canSyncCommercial
             ? contractNumber
             : row.lc_contract_number === row.lc_folio_code && row.fc_original_contract_number?.trim()
               ? row.fc_original_contract_number.trim()
               : row.lc_contract_number!
         const nextOwnEntityId =
-          isDraft && folioNewer
+          canSyncCommercial
             ? (resolvedOwnEntityId ?? row.lc_own_entity_id)
             : (row.lc_own_entity_id ?? resolvedOwnEntityId)
         const nextPartyId =
-          isDraft && folioNewer
+          canSyncCommercial
             ? (resolvedPartyId ?? row.lc_party_id)
             : (row.lc_party_id ?? resolvedPartyId)
-        const nextSignedDate = isDraft && folioNewer ? (signedDate ?? toDateOnly(row.lc_signed_date)) : toDateOnly(row.lc_signed_date)
-        const nextEffectiveDate = isDraft && folioNewer ? (effectiveDate ?? toDateOnly(row.lc_effective_date)) : toDateOnly(row.lc_effective_date)
-        const nextExpiryDate = isDraft && folioNewer ? (expiryDate ?? toDateOnly(row.lc_expiry_date)) : toDateOnly(row.lc_expiry_date)
-        const nextCurrency = isDraft && folioNewer ? (row.fc_currency ?? row.lc_currency) : (row.lc_currency ?? row.fc_currency)
-        const nextTotalAmount = isDraft && folioNewer ? (totalAmount ?? row.lc_total_amount) : row.lc_total_amount
+        const nextSignedDate = canSyncCommercial ? (signedDate ?? toDateOnly(row.lc_signed_date)) : toDateOnly(row.lc_signed_date)
+        const nextEffectiveDate = canSyncCommercial ? (effectiveDate ?? toDateOnly(row.lc_effective_date)) : toDateOnly(row.lc_effective_date)
+        const nextExpiryDate = canSyncCommercial ? (expiryDate ?? toDateOnly(row.lc_expiry_date)) : toDateOnly(row.lc_expiry_date)
+        const nextCurrency = canSyncCommercial ? (row.fc_currency ?? row.lc_currency) : (row.lc_currency ?? row.fc_currency)
+        const nextTotalAmount = canSyncCommercial ? (totalAmount ?? row.lc_total_amount) : row.lc_total_amount
+        const nextTaxBasis = canSyncCommercial ? (headerTaxBasis ?? row.lc_tax_basis) : row.lc_tax_basis
+        const nextTradeTerm = canSyncCommercial ? (headerTradeTerm ?? row.lc_trade_term) : row.lc_trade_term
+        const nextPriceBasis = canSyncCommercial ? (headerPriceBasis ?? row.lc_price_basis) : row.lc_price_basis
+        const nextPaymentDays = canSyncCommercial ? (headerPaymentDays ?? row.lc_payment_days) : row.lc_payment_days
         const nextUpdatedAt = new Date(Math.max(toMs(row.lc_updated_at), toMs(row.fc_updated_at)))
 
-        if (hasFolioKindCol) {
+        if (hasFolioKindCol && hasLcTradeTermCol) {
           await client.query(
             `update legal_contracts
              set folio_code = $2,
@@ -458,14 +792,50 @@ export async function syncFolioContractsToRicher(pool: Pool | PoolClient): Promi
                  expiry_date = $13,
                  currency = $14,
                  total_amount = $15,
-                 status = $16,
-                 updated_at = $17
+                 tax_basis = $16,
+                 trade_term = $17,
+                 price_basis = $18,
+                 payment_days = $19,
+                 status = $20,
+                 updated_at = $21
              where id = $1`,
             [
               row.lc_id, row.fc_code, row.fc_title, row.fc_contract_kind, row.fc_document_nature,
               nextDirection, nextStructure, nextContractNumber,
               nextOwnEntityId, nextPartyId, nextSignedDate, nextEffectiveDate, nextExpiryDate,
-              nextCurrency, nextTotalAmount, nextStatus, nextUpdatedAt,
+              nextCurrency, nextTotalAmount, nextTaxBasis, nextTradeTerm, nextPriceBasis, nextPaymentDays,
+              nextStatus, nextUpdatedAt,
+            ],
+          )
+        } else if (hasFolioKindCol) {
+          await client.query(
+            `update legal_contracts
+             set folio_code = $2,
+                 title = $3,
+                 folio_contract_kind = $4,
+                 document_nature = $5,
+                 direction = $6,
+                 contract_structure = $7,
+                 contract_number = $8,
+                 own_entity_id = $9,
+                 party_id = $10,
+                 signed_date = $11,
+                 effective_date = $12,
+                 expiry_date = $13,
+                 currency = $14,
+                 total_amount = $15,
+                 tax_basis = $16,
+                 price_basis = $17,
+                 payment_days = $18,
+                 status = $19,
+                 updated_at = $20
+             where id = $1`,
+            [
+              row.lc_id, row.fc_code, row.fc_title, row.fc_contract_kind, row.fc_document_nature,
+              nextDirection, nextStructure, nextContractNumber,
+              nextOwnEntityId, nextPartyId, nextSignedDate, nextEffectiveDate, nextExpiryDate,
+              nextCurrency, nextTotalAmount, nextTaxBasis, nextPriceBasis, nextPaymentDays,
+              nextStatus, nextUpdatedAt,
             ],
           )
         } else {
@@ -484,14 +854,18 @@ export async function syncFolioContractsToRicher(pool: Pool | PoolClient): Promi
                  expiry_date = $12,
                  currency = $13,
                  total_amount = $14,
-                 status = $15,
-                 updated_at = $16
+                 tax_basis = $15,
+                 price_basis = $16,
+                 payment_days = $17,
+                 status = $18,
+                 updated_at = $19
              where id = $1`,
             [
               row.lc_id, row.fc_code, row.fc_title, row.fc_document_nature,
               nextDirection, nextStructure, nextContractNumber,
               nextOwnEntityId, nextPartyId, nextSignedDate, nextEffectiveDate, nextExpiryDate,
-              nextCurrency, nextTotalAmount, nextStatus, nextUpdatedAt,
+              nextCurrency, nextTotalAmount, nextTaxBasis, nextPriceBasis, nextPaymentDays,
+              nextStatus, nextUpdatedAt,
             ],
           )
         }
@@ -510,6 +884,10 @@ export async function syncFolioContractsToRicher(pool: Pool | PoolClient): Promi
             await client.query('insert into legal_contract_products(contract_id, product_id, sort_order) values($1, $2, $3)', [row.lc_id, productId, nextOrder])
             nextOrder += 1
           }
+        }
+
+        if (canSyncCommercial && hasContractLinesTable && syncedLines.length > 0) {
+          await syncContractLinesFromFolio(client, row.lc_id, syncedLines, { isNew: false, hasLineCommercialCols })
         }
 
         const currentRev = (

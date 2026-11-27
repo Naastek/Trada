@@ -255,4 +255,99 @@ describe('Core PG Folio backend', () => {
       rmSync(dir, { recursive: true, force: true })
     }
   })
+
+  it('serves shared /api/contract-editor/* CRUD, attachments, duplicate SHA-256 detection, drafts, and graceful recognition fallback', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'folio-contract-editor-'))
+    try {
+      const db = newDb()
+      const { Pool } = db.adapters.createPg()
+      const pool = new Pool()
+      const repo = new PostgresFolioRepository(pool, { storageDir: dir })
+      await repo.init()
+      const app = createCoreFolioApp(repo, authOptions)
+
+      const ownRes = await request(app).post('/api/records/entities').set('Cookie', 'passauth_session=ok')
+        .send({ fields: { 全名: '恒伟实创（上海）', 简称: '恒伟实创', 主体用途: ['我方主体'], 资料状态: '正常' } }).expect(201)
+      const supRes = await request(app).post('/api/records/entities').set('Cookie', 'passauth_session=ok')
+        .send({ fields: { 全名: '爱味客食品', 简称: '爱味客', 主体用途: ['往来主体'], 往来角色: ['供应商'], 资料状态: '正常' } }).expect(201)
+      const prodRes = await request(app).post('/api/records/products').set('Cookie', 'passauth_session=ok')
+        .send({ fields: { 产品名称: '1/4细薯', 包装单位: '箱', 每包装净含量: 10, 计量单位: 'kg', 资料状态: '正常' } }).expect(201)
+
+      const bootRes = await request(app).get('/api/contract-editor/bootstrap').set('Cookie', 'passauth_session=ok').expect(200)
+      expect(bootRes.body.nextCode).toBe('FC-000001')
+      expect(bootRes.body.recognition.available).toBe(false)
+      expect(bootRes.body.permissions).toMatchObject({ canCreate: true, canEdit: true, canUpload: true })
+
+      // Upload attachment via shared contract-editor endpoint (raw binary + x-file-name)
+      const pdfBytes = Buffer.from('%PDF-1.4\nshared-folio-contract\n%%EOF', 'utf8')
+      const uploadRes = await request(app)
+        .post('/api/contract-editor/attachments')
+        .set('Cookie', 'passauth_session=ok')
+        .set('Content-Type', 'application/pdf')
+        .set('x-file-name', encodeURIComponent('爱味客采购合同.pdf'))
+        .send(pdfBytes)
+        .expect(201)
+      expect(uploadRes.body.duplicateContract).toBeNull()
+      const uploadedFileId: string = uploadRes.body.file.id
+
+      // Save draft and verify listing
+      const draftRes = await request(app)
+        .post('/api/contract-editor/drafts')
+        .set('Cookie', 'passauth_session=ok')
+        .send({ title: '爱味客草稿', contractKind: 'purchase', payload: { title: '爱味客采购合同' } })
+        .expect(200)
+      const draftId: string = draftRes.body.draft.id
+
+      // Create contract with commercial terms and uploaded attachment
+      const createRes = await request(app)
+        .post('/api/contract-editor/contracts')
+        .set('Cookie', 'passauth_session=ok')
+        .send({
+          title: '爱味客采购合同 2026',
+          originalContractNumber: 'CG-AW-2026',
+          contractKind: 'purchase',
+          documentNature: 'formal',
+          ownEntityIds: [ownRes.body.record.id],
+          counterpartyEntityIds: [supRes.body.record.id],
+          signedDate: '2026-08-01',
+          effectiveDate: '2026-08-01',
+          expiryDate: '2026-12-31',
+          currency: 'CNY',
+          commercialTermsScope: 'unified',
+          taxBasis: 'tax_inclusive',
+          tradeTerm: 'DDP',
+          paymentDays: 30,
+          productQuotas: [
+            { productId: prodRes.body.record.id, agreedQuantity: 500, agreedUnit: '箱', pricingMode: 'unit_price', unitPrice: 150, taxRate: 13 },
+          ],
+          fileIds: [uploadedFileId],
+          draftId,
+        })
+        .expect(201)
+
+      expect(createRes.body.contract.code).toBe('FC-000001')
+      expect(createRes.body.contract.totalAmount).toBe(75000)
+      expect(createRes.body.contract.files).toHaveLength(1)
+
+      // Uploading identical PDF detects the existing contract by SHA-256
+      const dupUpload = await request(app)
+        .post('/api/contract-editor/attachments')
+        .set('Cookie', 'passauth_session=ok')
+        .set('Content-Type', 'application/pdf')
+        .set('x-file-name', encodeURIComponent('爱味客采购合同-副本.pdf'))
+        .send(pdfBytes)
+        .expect(201)
+      expect(dupUpload.body.duplicateContract).toMatchObject({ id: createRes.body.contract.id, code: 'FC-000001' })
+
+      // Recognition without configured Richer relay returns graceful 503 message (no secrets)
+      const recRes = await request(app)
+        .post('/api/contract-editor/recognize')
+        .set('Cookie', 'passauth_session=ok')
+        .send({ fileId: uploadedFileId })
+        .expect(503)
+      expect(String(recRes.body.message ?? recRes.body.error ?? '')).toContain('识别')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
 })

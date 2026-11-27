@@ -5,17 +5,23 @@ import { DatabaseSync } from 'node:sqlite'
 import { newDb } from 'pg-mem'
 import { describe, expect, it } from 'vitest'
 import {
+  archiveFolioContractDraft,
   attachFolioContractFile,
+  completeFolioContractDraft,
   createFolioContract,
   ensureCoreSchema,
   findFolioContractByFileSha256,
   getFolioContract,
+  listFolioContractDrafts,
   listFolioContracts,
+  listPriceFreeFolioContracts,
   nextFolioCode,
+  previewNextFolioContractCode,
   resolveFolioRecordId,
   resolveLocalSourceId,
   runCoreDbMigration,
   runRicherContractSimplification,
+  saveFolioContractDraft,
   syncSequencesToMax,
   toDateOnly,
   upsertFolioContractFromRicher,
@@ -626,5 +632,136 @@ describe('@trada/core-db', () => {
     expect(await resolveLocalSourceId(pool, 'own_entities', 'fe-hw')).toBe('legacy-own-hw')
     expect(await resolveLocalSourceId(pool, 'parties', 'fe-aw')).toBe('legacy-party-aw')
     expect(await resolveLocalSourceId(pool, 'products', 'fp-thin')).toBe('legacy-prod-thin')
+  })
+
+  it('persists unified/per-product commercial terms in folio.contracts, previews FC codes without consuming sequence, strips prices in listPriceFreeFolioContracts, and manages contract drafts', async () => {
+    const pool = createTestPool()
+    await ensureCoreSchema(pool)
+    await pool.query(`
+      INSERT INTO folio.records (id, kind, code, fields) VALUES
+        ('fg-1', 'groups', 'FG-000001', '{"集团名称":"正新集团"}'::jsonb),
+        ('fe-own', 'entities', 'FE-000001', '{"全名":"恒伟实创"}'::jsonb),
+        ('fe-sup', 'entities', 'FE-000002', '{"全名":"爱味客"}'::jsonb),
+        ('fp-1', 'products', 'FP-000001', '{"产品名称":"1/4细薯","包装单位":"箱","每包装净重":10,"净重单位":"kg"}'::jsonb),
+        ('fp-2', 'products', 'FP-000002', '{"产品名称":"3/8粗薯","包装单位":"箱","每包装净重":12,"净重单位":"kg"}'::jsonb);
+    `)
+
+    // Read-only FC preview never consumes the sequence
+    const preview1 = await previewNextFolioContractCode(pool)
+    const preview2 = await previewNextFolioContractCode(pool)
+    expect(preview1.nextCode).toBe('FC-000001')
+    expect(preview2.nextCode).toBe('FC-000001')
+
+    const created = await createFolioContract(pool, {
+      title: '分产品商业条款测试合同',
+      originalContractNumber: 'CG-2026-88',
+      contractKind: 'purchase',
+      documentNature: 'formal',
+      ownEntityIds: ['fe-own'],
+      counterpartyEntityIds: ['fe-sup'],
+      customerGroupId: 'fg-1',
+      currency: 'CNY',
+      totalAmount: 256000,
+      commercialTermsScope: 'per_product',
+      taxBasis: 'tax_inclusive',
+      tradeTerm: 'DDP',
+      priceBasis: 'delivered',
+      paymentDays: 30,
+      productQuotas: [
+        {
+          productId: 'fp-1',
+          agreedQuantity: 1000,
+          agreedUnit: '箱',
+          unitWeightKg: 10,
+          pricingMode: 'unit_price',
+          unitPrice: 120,
+          lineTotalAmount: 120000,
+          taxRate: 13,
+          taxBasis: 'tax_inclusive',
+          tradeTerm: 'DDP',
+          priceBasis: 'delivered',
+          paymentDays: 30,
+        },
+        {
+          productId: 'fp-2',
+          agreedQuantity: 800,
+          agreedUnit: '箱',
+          unitWeightKg: 12,
+          pricingMode: 'total_amount',
+          lineTotalAmount: 136000,
+          taxRate: 9,
+          taxBasis: 'tax_exclusive',
+          tradeTerm: 'EXW',
+          priceBasis: 'ex_works',
+          paymentDays: 45,
+        },
+      ],
+      actorAuthUserId: 'u-1',
+    })
+
+    expect(created.code).toBe('FC-000001')
+    expect((await previewNextFolioContractCode(pool)).nextCode).toBe('FC-000002')
+    expect(created.commercialTermsScope).toBe('per_product')
+    expect(created.productQuotas).toHaveLength(2)
+    expect(created.productQuotas[0]).toMatchObject({
+      productId: 'fp-1',
+      pricingMode: 'unit_price',
+      unitPrice: 120,
+      lineTotalAmount: 120000,
+      taxRate: 13,
+      taxBasis: 'tax_inclusive',
+      tradeTerm: 'DDP',
+      paymentDays: 30,
+    })
+    expect(created.productQuotas[1]).toMatchObject({
+      productId: 'fp-2',
+      pricingMode: 'total_amount',
+      lineTotalAmount: 136000,
+      taxRate: 9,
+      taxBasis: 'tax_exclusive',
+      tradeTerm: 'EXW',
+      paymentDays: 45,
+    })
+
+    // Price-free projection strips every commercial/price field at both contract & product-quota levels
+    const priceFree = await listPriceFreeFolioContracts(pool)
+    expect(priceFree).toHaveLength(1)
+    const serialized = JSON.stringify(priceFree)
+    expect(serialized).not.toContain('totalAmount')
+    expect(serialized).not.toContain('unitPrice')
+    expect(serialized).not.toContain('lineTotalAmount')
+    expect(serialized).not.toContain('taxRate')
+    expect(serialized).not.toContain('taxBasis')
+    expect(serialized).not.toContain('paymentDays')
+    expect(serialized).not.toContain('256000')
+    expect(serialized).not.toContain('136000')
+
+    // Contract drafts lifecycle (save -> list -> complete -> archive)
+    const draft1 = await saveFolioContractDraft(pool, {
+      ownerAuthUserId: 'u-1',
+      originApp: 'pacta',
+      title: '测试草稿 1',
+      contractKind: 'purchase',
+      payload: { title: '测试草稿 1', commercialTermsScope: 'unified' },
+    })
+    const draft2 = await saveFolioContractDraft(pool, {
+      id: draft1.id,
+      ownerAuthUserId: 'u-1',
+      originApp: 'folio',
+      title: '测试草稿 1（已更新）',
+      contractKind: 'sale',
+      payload: { title: '测试草稿 1（已更新）', commercialTermsScope: 'per_product' },
+    })
+    expect(draft2.id).toBe(draft1.id)
+    expect((await listFolioContractDrafts(pool, 'u-1')).map((d) => d.title)).toEqual(['测试草稿 1（已更新）'])
+    expect(await listFolioContractDrafts(pool, 'u-other')).toEqual([])
+
+    await completeFolioContractDraft(pool, draft1.id, 'u-1', created.id)
+    expect(await listFolioContractDrafts(pool, 'u-1')).toEqual([])
+    const afterComplete = await listFolioContractDrafts(pool, 'u-1', { includeCompleted: true })
+    expect(afterComplete[0]).toMatchObject({ status: 'completed', completedContractId: created.id })
+
+    await archiveFolioContractDraft(pool, draft1.id, 'u-1')
+    expect(await listFolioContractDrafts(pool, 'u-1', { includeCompleted: true })).toEqual([])
   })
 })

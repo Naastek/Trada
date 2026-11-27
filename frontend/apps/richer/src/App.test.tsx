@@ -162,7 +162,7 @@ describe('Richer management accounting workspace', () => {
     const nav = screen.getByRole('navigation', { name: 'Richer 主导航' })
     expect(within(nav).getByRole('button', { name: '经营透视' })).toBeInTheDocument()
     expect(within(nav).getByRole('button', { name: '收付款提醒' })).toBeInTheDocument()
-    expect(within(nav).getByRole('button', { name: '合同录入' })).toBeInTheDocument()
+    expect(within(nav).queryByRole('button', { name: '合同录入' })).not.toBeInTheDocument()
     expect(within(nav).getByRole('button', { name: '合同归组' })).toBeInTheDocument()
     expect(within(nav).getByRole('button', { name: '合同管理' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '待办' })).not.toBeInTheDocument()

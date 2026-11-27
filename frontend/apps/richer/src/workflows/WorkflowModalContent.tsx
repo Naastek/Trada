@@ -350,7 +350,7 @@ export function WorkflowModalContent(props: Parameters<typeof useWorkflowModalCo
                     })}
                   </div>
                 ) : (
-                  <EmptyState title="暂无可勾选合同" message="请先前往「合同录入」录入合同后，再创建合同归组。" />
+                  <EmptyState title="暂无可勾选合同" message="请先前往 Pacta 或 Folio 录入合同，同步后再创建合同归组。" />
                 )}
               </div>
             </fieldset>

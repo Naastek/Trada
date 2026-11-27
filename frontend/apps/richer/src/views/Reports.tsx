@@ -503,7 +503,7 @@ export function Reports({
         ) : resultsReady ? (
           <EmptyState
             title="当前范围暂无可测算合同"
-            message="请先前往「合同录入」录入含币种与条款的合同。"
+            message="请先前往 Pacta 或 Folio 录入含币种与条款的合同。"
           />
         ) : null}
       </Panel>

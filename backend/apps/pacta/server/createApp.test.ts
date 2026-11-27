@@ -528,4 +528,150 @@ describe('Pacta API end-to-end contract fulfillment lifecycle', () => {
     expect(saleNewProg!.productProgress[0]!.pickedUpInTransitBoxQty).toBe(150)
     expect(saleNewProg!.productProgress[0]!.remainingAvailableQty).toBe(850)
   })
+
+  it('creates and edits contracts in Folio core DB via /api/contract-editor/* while keeping /api/contracts strictly price-free', async () => {
+    const { pool, store } = await createTestFixture()
+    const mockedRecognitionApp = createPactaApp(store, {
+      authOverride: {
+        authUserId: 'admin-1',
+        username: 'admin',
+        displayName: '系统管理员',
+        isPlatformAdmin: true,
+        role: 'admin',
+      },
+      contractRecognitionClient: {
+        getStatus: async () => ({ available: true, visionReady: true, provider: 'qwen', model: 'qwen-vl-max' }),
+        recognize: async () => {
+          const empty = { value: null, sourceText: null, confidence: 'low' as const }
+          return {
+            documentType: 'contract',
+            provider: 'qwen',
+            model: 'qwen-vl-max',
+            warnings: [],
+            fields: {
+              contractNumber: { value: 'XS-2026-99', sourceText: 'XS-2026-99', confidence: 'high' },
+              orderReference: empty,
+              ownEntityName: { value: '恒伟实创（上海）有限公司', sourceText: '恒伟实创', confidence: 'high' },
+              ownEntityTaxId: empty,
+              counterpartyName: { value: '上海正新食品有限公司', sourceText: '上海正新', confidence: 'high' },
+              counterpartyTaxId: empty,
+              signedDate: empty,
+              effectiveDate: empty,
+              expiryDate: empty,
+              currency: { value: 'CNY', sourceText: '人民币', confidence: 'high' },
+              quantity: empty,
+              quantityUnit: empty,
+              unitPrice: empty,
+              totalAmount: empty,
+              taxBasis: { value: 'tax_inclusive', sourceText: '含税', confidence: 'high' },
+              taxRate: { value: '13', sourceText: '13%', confidence: 'high' },
+              priceBasis: { value: 'delivered', sourceText: '到货价', confidence: 'high' },
+              paymentDays: { value: '30', sourceText: '30天', confidence: 'high' },
+              executionStartDate: empty,
+              executionEndDate: empty,
+            },
+          }
+        },
+      },
+    })
+
+    // 1. Bootstrap reports next FC preview & Qwen recognition availability without any API key
+    const bootRes = await request(mockedRecognitionApp).get('/api/contract-editor/bootstrap').expect(200)
+    expect(bootRes.body.nextCode).toBe('FC-000005')
+    expect(bootRes.body.recognition).toEqual({ available: true, visionReady: true, provider: 'qwen', model: 'qwen-vl-max' })
+    expect(JSON.stringify(bootRes.body)).not.toContain('apiKey')
+
+    // 2. Upload attachment & run relayed Qwen recognition with entity auto-matching
+    const pdf = Buffer.from('%PDF-1.4\npacta-shared-contract\n%%EOF', 'utf8')
+    const uploadRes = await request(mockedRecognitionApp)
+      .post('/api/contract-editor/attachments')
+      .set('Content-Type', 'application/pdf')
+      .set('x-file-name', encodeURIComponent('正新新合同.pdf'))
+      .send(pdf)
+      .expect(201)
+    const fileId: string = uploadRes.body.file.id
+
+    const recRes = await request(mockedRecognitionApp)
+      .post('/api/contract-editor/recognize')
+      .send({ fileId, contractKind: 'sale' })
+      .expect(200)
+    expect(recRes.body.matches.ownEntityId).toBe('own-hw')
+    expect(recRes.body.matches.counterpartyEntityId).toBe('cust-1')
+    expect(recRes.body.matches.customerGroupId).toBe('grp-zx')
+
+    // 3. Create contract via Pacta's shared editor API -> lands directly in folio.contracts
+    const createRes = await request(mockedRecognitionApp)
+      .post('/api/contract-editor/contracts')
+      .send({
+        title: '正新联合录入销售合同',
+        originalContractNumber: 'XS-2026-99',
+        contractKind: 'sale',
+        documentNature: 'formal',
+        ownEntityIds: ['own-hw'],
+        counterpartyEntityIds: ['cust-1'],
+        customerGroupId: 'grp-zx',
+        effectiveDate: '2026-07-01',
+        expiryDate: '2026-12-31',
+        currency: 'CNY',
+        commercialTermsScope: 'per_product',
+        productQuotas: [
+          {
+            productId: 'prod-16',
+            agreedQuantity: 600,
+            agreedUnit: '箱',
+            pricingMode: 'unit_price',
+            unitPrice: 215,
+            taxRate: 13,
+            taxBasis: 'tax_inclusive',
+            tradeTerm: 'DDP',
+            paymentDays: 30,
+          },
+        ],
+        fileIds: [fileId],
+      })
+      .expect(201)
+
+    expect(createRes.body.contract.code).toBe('FC-000005')
+    expect(createRes.body.contract.totalAmount).toBe(129000)
+
+    // 4. Update contract commercial terms and verify persisted in folio core DB
+    const updateRes = await request(mockedRecognitionApp)
+      .put(`/api/contract-editor/contracts/${createRes.body.contract.id}`)
+      .send({
+        expectedVersion: createRes.body.contract.version,
+        title: '正新联合录入销售合同（修订）',
+        originalContractNumber: 'XS-2026-99',
+        contractKind: 'sale',
+        documentNature: 'formal',
+        ownEntityIds: ['own-hw'],
+        counterpartyEntityIds: ['cust-1'],
+        customerGroupId: 'grp-zx',
+        currency: 'CNY',
+        commercialTermsScope: 'unified',
+        taxBasis: 'tax_inclusive',
+        tradeTerm: 'DDP',
+        paymentDays: 45,
+        productQuotas: [
+          { productId: 'prod-16', agreedQuantity: 700, agreedUnit: '箱', pricingMode: 'unit_price', unitPrice: 210, taxRate: 13 },
+        ],
+      })
+      .expect(200)
+    expect(updateRes.body.contract.totalAmount).toBe(147000)
+    expect(updateRes.body.contract.paymentDays).toBe(45)
+
+    // 5. Verify Pacta fulfillment listing (/api/contracts) still strips ALL price/commercial terms
+    const listRes = await request(mockedRecognitionApp).get('/api/contracts?kind=sale').expect(200)
+    const found = listRes.body.contracts.find((c: { contractId: string }) => c.contractId === createRes.body.contract.id)
+    expect(found).toBeDefined()
+    expect(found.productProgress[0].agreedQuantity).toBe(700)
+    const serialized = JSON.stringify(listRes.body)
+    expect(serialized).not.toContain('147000')
+    expect(serialized).not.toContain('unitPrice')
+    expect(serialized).not.toContain('totalAmount')
+    expect(serialized).not.toContain('paymentDays')
+
+    // Verify stored directly in folio.contracts
+    const dbRow = (await pool.query('SELECT code, payment_days, total_amount FROM folio.contracts WHERE id = $1', [createRes.body.contract.id])).rows[0]
+    expect(dbRow).toMatchObject({ code: 'FC-000005', payment_days: 45 })
+  })
 })

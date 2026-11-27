@@ -422,6 +422,89 @@ export function createApp(options: CreateAppOptions = {}) {
     app.get('/internal/platform/health', (_request, response) => {
       response.json({ status: 'ok', app: appDefinition.key })
     })
+    app.get('/internal/platform/contract-recognition/status', async (_request, response, next) => {
+      try {
+        const recognizer = options.contractRecognizer
+        const isConfigured = recognizer
+          ? ('isConfigured' in recognizer && typeof recognizer.isConfigured === 'function'
+              ? await (recognizer as { isConfigured: () => Promise<boolean> }).isConfigured()
+              : true)
+          : false
+        const status = options.apiSettingsStore ? await options.apiSettingsStore.getStatus().catch(() => null) : null
+        const available = Boolean(isConfigured)
+        const visionReady = Boolean(available && options.contractVisionPreparer)
+        response.json({
+          available,
+          visionReady,
+          provider: 'qwen',
+          model: status?.enabled ? status.model : null,
+        })
+      } catch (error) {
+        next(error)
+      }
+    })
+    app.post('/internal/platform/contract-recognition/recognize', async (request, response, next) => {
+      try {
+        const recognizer = options.contractRecognizer
+        const visionPreparer = options.contractVisionPreparer
+        const isConfigured = recognizer
+          ? ('isConfigured' in recognizer && typeof recognizer.isConfigured === 'function'
+              ? await (recognizer as { isConfigured: () => Promise<boolean> }).isConfigured()
+              : true)
+          : false
+        if (!recognizer || !isConfigured) {
+          throw new HttpError(503, '千问合同识别尚未配置')
+        }
+        if (!visionPreparer) {
+          throw new HttpError(503, '合同视觉输入尚未配置')
+        }
+        const body = (request.body ?? {}) as Record<string, unknown>
+        const direction = body.direction === 'sale' ? 'sale' : 'purchase'
+        const documentType =
+          body.documentType === 'addendum' || body.documentType === 'quotation' || body.documentType === 'order'
+            ? body.documentType
+            : 'contract'
+        const base64 = typeof body.base64 === 'string' ? body.base64.trim() : ''
+        const fileName = typeof body.fileName === 'string' ? body.fileName.trim().slice(0, 255) : ''
+        const mimeType = body.mimeType
+        if (
+          !base64 ||
+          !fileName ||
+          (mimeType !== 'application/pdf' && mimeType !== 'image/png' && mimeType !== 'image/jpeg')
+        ) {
+          throw new HttpError(400, '请提供有效的 PDF、PNG 或 JPEG 合同文件')
+        }
+        const data = Buffer.from(base64, 'base64')
+        if (data.length === 0 || data.length > 10 * 1024 * 1024) {
+          throw new HttpError(413, '合同识别文件不能超过 10 MB')
+        }
+        const ownEntityCandidates = Array.isArray(body.ownEntityCandidates)
+          ? body.ownEntityCandidates
+              .filter((c): c is { name: string; taxId?: string | null } => Boolean(c && typeof c === 'object' && typeof (c as { name?: unknown }).name === 'string'))
+              .map((c) => ({ name: c.name.trim(), taxId: typeof c.taxId === 'string' ? c.taxId.trim() || null : null }))
+              .filter((c) => Boolean(c.name))
+          : []
+        const visual = await visionPreparer.prepare({ data, mimeType, fileName })
+        const recognition = await recognizer.recognize({
+          direction,
+          documentType,
+          documentImages: visual.images,
+          ownEntityCandidates,
+        })
+        response.json({
+          recognition: {
+            ...recognition,
+            input: {
+              method: 'qwen_vision' as const,
+              pagesProcessed: visual.pagesProcessed,
+              pagesTotal: visual.pagesTotal,
+            },
+          },
+        })
+      } catch (error) {
+        next(error)
+      }
+    })
     app.get('/internal/platform/users/:authUserId/profile', async (request, response) => {
       const authUserId = requiredString(request.params.authUserId, 'authUserId')
       const profile = await repository.getByAuthUserId(authUserId)

@@ -1,7 +1,8 @@
 import { mkdirSync } from 'node:fs'
 import pg from 'pg'
 import { assertStrongProductionSecret, isProductionLikeEnvironment, parsePlatformAuthMode, parsePlatformAuthVerifyUrl } from '@trada/shared/moduleAccess'
-import { localHttpOrigin } from '@trada/shared/runtimeTopology'
+import { defaultModuleInternalBaseUrl, localHttpOrigin } from '@trada/shared/runtimeTopology'
+import { createRicherContractRecognitionClient } from '@trada/core-db'
 
 import { createCoreFolioApp } from './createCoreApp.js'
 import { createTaskAssigneeDirectory } from './taskAssignees.js'
@@ -35,12 +36,18 @@ const accountDirectory = platformAuthVerifyUrl
   ? createTaskAssigneeDirectory({ platformBaseUrl: platformAuthVerifyUrl, internalToken })
   : undefined
 
+const contractRecognitionClient = createRicherContractRecognitionClient({
+  internalBaseUrl: process.env.RICHER_INTERNAL_API_BASE_URL?.trim() || defaultModuleInternalBaseUrl('richer'),
+  internalToken,
+})
+
 const app = createCoreFolioApp(repository, {
   internalToken,
   labelToken,
   platformAuthMode,
   platformAuthVerifyUrl,
   platformSessionCookieName: process.env.PLATFORM_SESSION_COOKIE_NAME?.trim() || 'passauth_session',
+  contractRecognitionClient,
   ...(accountDirectory ? { actorDirectory: accountDirectory } : {}),
 })
 

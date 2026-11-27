@@ -26,6 +26,10 @@
       "label",
       "seal"
     ],
+    "frontend/integrations/contractEntry/": [
+      "folio",
+      "pacta"
+    ],
     "frontend/integrations/logisticsDocumentPreview/": [
       "formdesk",
       "pacta"

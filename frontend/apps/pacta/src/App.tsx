@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useState } from 'react'
 import {
   FileCheck2,
+  FilePenLine,
   Inbox,
   LogOut,
   Settings,
   SlidersHorizontal,
   Truck,
 } from 'lucide-react'
-import { TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
+import { TRADA_API_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
 import { appBrandFor, appSwitchOptionsFor } from '@trada/ui/appSwitch'
 import { AccessDeniedScreen, PassAuthRedirectScreen, SessionExpiredDialog } from '@trada/ui/authScreens'
 import { Button } from '@trada/ui/controls'
@@ -27,6 +28,7 @@ import {
   FeishuSettingsProvider,
   FeishuSettingsSidebarAction,
 } from '../../../integrations/feishuIdentity'
+import { ContractEntryPage } from '../../../integrations/contractEntry'
 import { checkPassAuthSession } from '../../../integrations/passAuthSession'
 import { api, ApiError, SESSION_EXPIRED_EVENT, toast } from './api'
 import { ContractsOrdersPage } from './components/ContractsOrdersPage'
@@ -36,13 +38,13 @@ import { PendingAttributionPage } from './components/PendingAttributionPage'
 import { PreferencesPage } from './components/PreferencesPage'
 import type { PactaBootstrapResponse } from './types'
 
-type PactaView = 'contracts' | 'dispatch' | 'pending' | 'preferences' | 'settings'
+type PactaView = 'contract-entry' | 'contracts' | 'dispatch' | 'pending' | 'preferences' | 'settings'
 type ContractKindFilter = 'all' | 'sale' | 'purchase'
 
 const APP_BRAND = appBrandFor('pacta')
 const APP_SWITCH_OPTIONS = appSwitchOptionsFor('pacta')
 const LOGIN_HREF = `${TRADA_LOGIN_PATH}?next=${encodeURIComponent('/trada/pacta/')}`
-const VALID_VIEWS: readonly PactaView[] = ['contracts', 'dispatch', 'pending', 'preferences', 'settings']
+const VALID_VIEWS: readonly PactaView[] = ['contract-entry', 'contracts', 'dispatch', 'pending', 'preferences', 'settings']
 
 function readViewFromLocation(): PactaView {
   const value = new URLSearchParams(window.location.search).get('view')
@@ -62,6 +64,7 @@ export default function App() {
   const [view, setView] = useState<PactaView>(readViewFromLocation)
   const [kindFilter, setKindFilter] = useState<ContractKindFilter>(readKindFromLocation)
   const [pendingDispatchBatchId, setPendingDispatchBatchId] = useState<string | null>(null)
+  const [editingContractId, setEditingContractId] = useState<string | null>(null)
   const [collapsed, setCollapsed] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const [loggingOut, setLoggingOut] = useState(false)
@@ -189,6 +192,7 @@ export default function App() {
     icon: typeof FileCheck2
     badge?: number
   }> = [
+    { key: 'contract-entry', label: '合同录入', icon: FilePenLine },
     { key: 'contracts', label: '合同与订单', icon: FileCheck2 },
     { key: 'dispatch', label: '提货与运输', icon: Truck },
     { key: 'pending', label: '待归属单据', icon: Inbox, badge: pendingCount },
@@ -303,15 +307,17 @@ export default function App() {
   )
 
   const activeTitle =
-    view === 'contracts'
-      ? '合同与订单'
-      : view === 'dispatch'
-        ? '提货与运输'
-        : view === 'pending'
-          ? '待归属单据'
-          : view === 'preferences'
-            ? '偏好设置'
-            : 'Pacta 设置'
+    view === 'contract-entry'
+      ? '合同录入'
+      : view === 'contracts'
+        ? '合同与订单'
+        : view === 'dispatch'
+          ? '提货与运输'
+          : view === 'pending'
+            ? '待归属单据'
+            : view === 'preferences'
+              ? '偏好设置'
+              : 'Pacta 设置'
 
   return (
     <AccountThemeProvider authUserId={bootstrap.actor.authUserId}>
@@ -337,6 +343,19 @@ export default function App() {
             />
           }
         >
+          {view === 'contract-entry' ? (
+            <ContractEntryPage
+              apiBasePath={TRADA_API_BASE_PATHS.pacta}
+              sessionExpiredEventName={SESSION_EXPIRED_EVENT}
+              onNotify={(message, tone) => toast(message, tone === 'error' ? 'error' : tone === 'info' ? 'info' : 'success')}
+              onContractSaved={() => void loadBootstrap()}
+              onOpenExistingContract={(contractId) => {
+                setEditingContractId(contractId)
+                setView('contracts')
+              }}
+            />
+          ) : null}
+
           {view === 'contracts' ? (
             <ContractsOrdersPage
               catalog={bootstrap.catalog}
@@ -344,6 +363,9 @@ export default function App() {
               kindFilter={kindFilter}
               onKindFilterChange={setKindFilter}
               onOpenDispatchBatch={openDispatchBatch}
+              onOpenContractEntry={() => navigate('contract-entry')}
+              externalEditContractId={editingContractId}
+              onClearExternalEditContractId={() => setEditingContractId(null)}
               onDataChanged={() => void loadBootstrap()}
             />
           ) : null}

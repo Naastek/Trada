@@ -156,10 +156,10 @@ describe('Richer management accounting workspace', () => {
     })
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '合同录入', level: 1 })).toBeInTheDocument()
-    expect(navButton('合同录入')).toHaveAttribute('aria-current', 'page')
+    expect(await screen.findByRole('heading', { name: '合同归组', level: 1 })).toBeInTheDocument()
+    expect(navButton('合同归组')).toHaveAttribute('aria-current', 'page')
     const params = new URLSearchParams(window.location.search)
-    expect(params.get('view')).toBe('entry')
+    expect(params.get('view')).toBe('business')
     expect(params.get('source')).toBe('bookmark')
     expect(window.location.hash).toBe('#guard')
   })
@@ -250,7 +250,7 @@ describe('Richer management accounting workspace', () => {
     expect(navigation).toHaveClass('richer-nav')
     expect(within(navigation).getAllByRole('button').map((button) => button.textContent)).toEqual([
       '经营透视', '收付款提醒',
-      '合同录入', '合同归组', '合同管理',
+      '合同归组', '合同管理',
       '往来集团', '往来主体', '我方主体', '产品', '合同',
       '权限与审计', 'Richer 设置',
     ])
@@ -259,7 +259,7 @@ describe('Richer management accounting workspace', () => {
     expect(within(insightGroup).getAllByRole('button').map((button) => button.textContent)).toEqual(['经营透视', '收付款提醒'])
     const contractGroup = within(navigation).getByRole('region', { name: '合同与业务' })
     expect(contractGroup).toHaveClass('sidebar-nav-group')
-    expect(within(contractGroup).getAllByRole('button').map((button) => button.textContent)).toEqual(['合同录入', '合同归组', '合同管理'])
+    expect(within(contractGroup).getAllByRole('button').map((button) => button.textContent)).toEqual(['合同归组', '合同管理'])
     expect(within(within(navigation).getByRole('group', { name: 'Folio' })).getAllByRole('button').map((button) => button.textContent)).toEqual(['往来集团', '往来主体', '我方主体', '产品', '合同'])
     expect(within(within(navigation).getByRole('region', { name: '系统管理' })).getAllByRole('button').map((button) => button.textContent)).toEqual(['权限与审计', 'Richer 设置'])
     const footer = container.querySelector('.sidebar-footer')
@@ -379,7 +379,7 @@ describe('Richer management accounting workspace', () => {
   it('uses shared mobile navigation items without repeating account identity', async () => {
     mockApi(); render(<App />); await screen.findByText('经营透视摘要'); fireEvent.click(screen.getByRole('button', { name: '打开导航菜单' }))
     const drawer = screen.getByRole('navigation', { name: '手机导航' }); expect(drawer).toHaveClass('mobile-menu')
-    for (const label of ['经营透视', '收付款提醒', '合同录入', '合同归组', '合同管理', '退出登录']) {
+    for (const label of ['经营透视', '收付款提醒', '合同归组', '合同管理', '退出登录']) {
       expect(within(drawer).getByRole('button', { name: label })).toHaveClass('mobile-menu__item')
     }
     expect(within(drawer).queryByText('林可')).not.toBeInTheDocument()

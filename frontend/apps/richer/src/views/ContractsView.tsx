@@ -640,7 +640,7 @@ export function ContractsView({
               <TableEmptyState
                 colSpan={colSpan}
                 title={scopedContracts.length ? "没有匹配的合同" : deal ? "当前归组暂无合同" : "暂无合同"}
-                message={scopedContracts.length ? "调整筛选条件。" : deal ? "点击右上角「新增合同」，或在「合同管理」勾选合同批量移入本归组。" : "前往「合同录入」登记采购或销售合同，勾选后即可一键归组。"}
+                message={scopedContracts.length ? "调整筛选条件。" : deal ? "点击右上角「新增合同」，或在「合同管理」勾选合同批量移入本归组。" : "请前往 Pacta 或 Folio 录入采购/销售合同，保存后将自动同步至此。"}
               />
             ) : ledgerEntries.map((entry) => {
               if (entry.kind === "group") {

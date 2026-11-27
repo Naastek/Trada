@@ -383,10 +383,16 @@ function mapSigningDefaultLayers(layers: SigningDefaultLayers | null): SigningPr
 }
 
 export class PactaStore {
-  private readonly pool: Pool
+  readonly pool: Pool
 
   constructor(pool: Pool) {
     this.pool = pool
+  }
+
+  canActorAccessCustomerGroup(actor: PactaActor, customerGroupId: string | null | undefined): boolean {
+    if (actor.isPlatformAdmin || actor.role === 'admin') return true
+    if (!customerGroupId) return true
+    return actor.customerGroupIds.includes(customerGroupId)
   }
 
   async init(): Promise<void> {

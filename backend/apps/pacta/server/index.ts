@@ -7,7 +7,8 @@ import {
   parsePlatformAuthMode,
   parsePlatformAuthVerifyUrl,
 } from '@trada/shared/moduleAccess'
-import { localHttpOrigin, TRADA_LOCAL_PORTS } from '@trada/shared/runtimeTopology'
+import { defaultModuleInternalBaseUrl, localHttpOrigin, TRADA_LOCAL_PORTS } from '@trada/shared/runtimeTopology'
+import { createRicherContractRecognitionClient } from '@trada/core-db'
 import { closePdfRenderer } from '@trada/logistics-pdf-renderer'
 import { createPactaApp } from './createApp.js'
 import { PactaStore } from './pactaStore.js'
@@ -60,8 +61,16 @@ const pool = new pg.Pool({ connectionString: databaseUrl })
 const store = new PactaStore(pool)
 await store.init()
 
+const folioStorageDir = process.env.FOLIO_STORAGE_DIR?.trim() ? path.resolve(process.env.FOLIO_STORAGE_DIR.trim()) : undefined
+const contractRecognitionClient = createRicherContractRecognitionClient({
+  internalBaseUrl: process.env.RICHER_INTERNAL_API_BASE_URL?.trim() || defaultModuleInternalBaseUrl('richer'),
+  internalToken,
+})
+
 const app = createPactaApp(store, {
   storageDir,
+  ...(folioStorageDir ? { folioStorageDir } : {}),
+  contractRecognitionClient,
   internalToken,
   platformAuthMode,
   platformAuthVerifyUrl,

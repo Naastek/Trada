@@ -16,6 +16,7 @@ export function requiredCapabilities(request: Pick<Request, 'method' | 'path'>):
     if (/^\/contacts(?:\/[^/]+\/revisions)?$/.test(path)) return ['contacts.view']
     if (/^\/tasks(?:\/[^/]+\/assignees|\/counts)?$/.test(path)) return ['tasks.view']
     if (path === '/signing-assets' || path === '/signing-asset-folders' || /^\/signing-assets\/[^/]+\/image$/.test(path)) return ['records.view']
+    if (path === '/contract-editor/bootstrap' || path === '/contract-editor/drafts' || /^\/contract-editor\/(?:contracts|attachments)\/[^/]+$/.test(path)) return ['records.view']
     if (/^\/contracts\/[^/]+\/fulfillment$/.test(path)) return ['records.view']
     if (path === '/source' || path === '/sync' || /^\/(?:records\/[^/]+\/[^/]+(?:\/impact)?|attachments\/[^/]+|requests\/[^/]+)$/.test(path)) return ['records.view']
   }
@@ -23,6 +24,9 @@ export function requiredCapabilities(request: Pick<Request, 'method' | 'path'>):
     if (path === '/contacts') return ['contacts.create']
     if (path === '/signing-asset-folders') return ['records.edit']
     if (path === '/signing-assets' || /^\/signing-assets\/[^/]+\/replacement$/.test(path)) return ['records.view']
+    if (path === '/contract-editor/contracts') return ['records.create']
+    if (path === '/contract-editor/attachments') return ['attachments.upload']
+    if (path === '/contract-editor/drafts' || path === '/contract-editor/recognize') return ['records.view']
     if (/^\/records\/[^/]+$/.test(path)) return ['records.create']
     if (/^\/tasks\/[^/]+\/read$/.test(path)) return ['tasks.view']
     if (/^\/tasks\/[^/]+\/(assign|transfer)$/.test(path)) return ['tasks.manage']
@@ -36,8 +40,10 @@ export function requiredCapabilities(request: Pick<Request, 'method' | 'path'>):
   }
   if (method === 'DELETE') {
     if (/^\/signing-assets\/[^/]+$/.test(path)) return ['records.view']
+    if (/^\/contract-editor\/drafts\/[^/]+$/.test(path)) return ['records.view']
   }
   if (method === 'PUT' && /^\/contacts\/[^/]+$/.test(path)) return ['contacts.edit']
+  if (method === 'PUT' && /^\/contract-editor\/contracts\/[^/]+$/.test(path)) return ['records.edit']
   if (method === 'PUT' && /^\/contracts\/[^/]+\/quotas$/.test(path)) return ['records.edit']
   if (method === 'PUT' && /^\/records\/[^/]+\/[^/]+$/.test(path)) return ['records.edit']
   throw new HttpError(404, '接口不存在')

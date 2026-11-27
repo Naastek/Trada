@@ -210,6 +210,82 @@ const mockBatches: PactaDispatchBatch[] = [
 function installFetchMock() {
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+    if (url.includes('/contract-editor/bootstrap')) {
+      return new Response(
+        JSON.stringify({
+          nextCode: 'FC-000008',
+          nextSequence: 8,
+          currencies: ['CNY', 'USD', 'HKD', 'EUR'],
+          recognition: { available: false, visionReady: false, provider: 'qwen', model: null },
+          permissions: { canCreate: true, canEdit: true, canUpload: true },
+          groups: [{ id: 'grp-zx', code: 'FG-000001', name: '正新集团' }],
+          entities: [
+            { id: 'own-hw', code: 'FE-000001', name: '恒伟实创（上海）有限公司', shortName: '恒伟实创', taxId: null, usage: ['我方主体'], roles: [], groupIds: [] },
+            { id: 'cust-1', code: 'FE-000003', name: '上海正新食品有限公司', shortName: '上海正新', taxId: null, usage: ['往来主体'], roles: ['客户'], groupIds: ['grp-zx'] },
+          ],
+          products: [
+            { id: 'prod-16', code: 'FP-000001', name: '紫维艺起酥油', specification: '16 kg/箱', packageUnit: '箱', unitWeightKg: 16 },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      )
+    }
+    if (url.includes('/contract-editor/drafts')) {
+      return new Response(JSON.stringify({ drafts: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }
+    if (url.includes('/contract-editor/contracts/c-old')) {
+      return new Response(
+        JSON.stringify({
+          contract: {
+            id: 'c-old',
+            code: 'FC-000001',
+            title: '正新销售合同',
+            originalContractNumber: 'XS-2026-01',
+            contractKind: 'sale',
+            documentNature: 'formal',
+            status: 'active',
+            signedDate: '2026-05-01',
+            effectiveDate: '2026-05-01',
+            expiryDate: '2026-08-31',
+            currency: 'CNY',
+            totalAmount: 96000,
+            commercialTermsScope: 'unified',
+            taxBasis: 'tax_inclusive',
+            tradeTerm: 'delivered',
+            priceBasis: 'delivered',
+            paymentDays: 30,
+            customerGroupId: 'grp-zx',
+            predecessorContractId: null,
+            notes: '',
+            version: 1,
+            ownEntityIds: ['own-hw'],
+            counterpartyEntityIds: ['cust-1'],
+            productQuotas: [
+              {
+                id: 'q-1',
+                productId: 'prod-16',
+                agreedQuantity: 500,
+                agreedUnit: '箱',
+                unitWeightKg: 16,
+                agreedQtyTon: 8,
+                quotaDeductionBasis: 'auto_direction',
+                pricingMode: 'unit_price',
+                unitPrice: 192,
+                lineTotalAmount: 96000,
+                taxRate: 13,
+                taxBasis: 'tax_inclusive',
+                tradeTerm: 'delivered',
+                priceBasis: 'delivered',
+                paymentDays: 30,
+                sortOrder: 0,
+              },
+            ],
+            files: [],
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      )
+    }
     if (url.includes('/bootstrap')) {
       return new Response(JSON.stringify(mockBootstrap), { status: 200, headers: { 'Content-Type': 'application/json' } })
     }
@@ -298,5 +374,39 @@ describe('Pacta App workspace', () => {
 
     await user.click(screen.getAllByRole('button', { name: 'Pacta 设置' })[0]!)
     expect(await screen.findByRole('tab', { name: '发运章管理' })).toBeInTheDocument()
+  })
+
+  it('mounts the shared 合同录入 page and 合同编辑 modal synchronously in Pacta with unified/per-product commercial terms', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+
+    expect(await screen.findByText('XS-2026-01')).toBeInTheDocument()
+
+    // Open shared ContractEditorModal from contract row
+    await user.click(screen.getByRole('button', { name: '编辑合同' }))
+    expect(await screen.findByRole('dialog', { name: '编辑合同 · FC-000001' })).toBeInTheDocument()
+    expect(screen.getByDisplayValue('正新销售合同')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '取消' }))
+
+    // Navigate to shared 合同录入 page via left nav
+    await user.click(screen.getAllByRole('button', { name: '合同录入' })[0]!)
+    expect(await screen.findByRole('heading', { level: 1, name: '合同录入' })).toBeInTheDocument()
+    expect(await screen.findByText('FC-000008')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^草稿/ })).toBeInTheDocument()
+    expect(screen.getByText('整份合同统一')).toBeInTheDocument()
+    expect(screen.getByText('按产品分别设置')).toBeInTheDocument()
+
+    // Live subtotal calculation in product details (shown in both row subtotal and contract total)
+    const qtyInput = screen.getByLabelText('数量')
+    const priceInput = screen.getByLabelText('单价')
+    await user.type(qtyInput, '100')
+    await user.type(priceInput, '250')
+    expect((await screen.findAllByText(/25,000\.00/)).length).toBeGreaterThanOrEqual(2)
+
+    // Switching commercial terms between unified and per-product carries over paymentDays
+    const paymentInput = screen.getByLabelText(/账期（天）/)
+    await user.type(paymentInput, '45')
+    await user.click(screen.getByRole('button', { name: '按产品分别设置' }))
+    expect(screen.getByLabelText(/账期（天）/)).toHaveValue('45')
   })
 })

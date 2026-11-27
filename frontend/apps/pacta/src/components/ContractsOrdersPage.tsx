@@ -1,12 +1,14 @@
 import { Fragment, useEffect, useMemo, useState } from 'react'
-import { ChevronDown, ChevronRight, Plus, RefreshCw, Truck } from 'lucide-react'
+import { ChevronDown, ChevronRight, FilePenLine, Pencil, Plus, RefreshCw, Truck } from 'lucide-react'
+import { TRADA_API_BASE_PATHS } from '@trada/shared/runtimeTopology'
 import { Button, SegmentedControl, TextAction } from '@trada/ui/controls'
 import { Field, FormGrid, NumericField, SearchField, SelectField, TextAreaField } from '@trada/ui/form'
 import { ScrollArea } from '@trada/ui/scrollArea'
 import { EmptyState, ErrorState, InlineStatus, LoadingState } from '@trada/ui/states'
 import { HelpTip, Modal, ModalActions, Page, Panel } from '@trada/ui/surfaces'
 import { TableToolbar, type TableActiveFilter } from '@trada/ui/table'
-import { api, ApiError, toast } from '../api'
+import { ContractEditorModal } from '../../../../integrations/contractEntry'
+import { api, ApiError, SESSION_EXPIRED_EVENT, toast } from '../api'
 import { formatTons, todayDateString } from '../draftBuilder'
 import type {
   CrossContractSplitPreview,
@@ -63,6 +65,9 @@ export function ContractsOrdersPage({
   kindFilter,
   onKindFilterChange,
   onOpenDispatchBatch,
+  onOpenContractEntry,
+  externalEditContractId,
+  onClearExternalEditContractId,
   onDataChanged,
 }: {
   catalog: PactaCatalog
@@ -70,9 +75,13 @@ export function ContractsOrdersPage({
   kindFilter: ContractKindFilter
   onKindFilterChange: (next: ContractKindFilter) => void
   onOpenDispatchBatch: (batchId: string) => void
+  onOpenContractEntry?: () => void
+  externalEditContractId?: string | null
+  onClearExternalEditContractId?: () => void
   onDataChanged: () => void
 }) {
   const [contracts, setContracts] = useState<PactaContractSummary[]>([])
+  const [editingContractId, setEditingContractId] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [search, setSearch] = useState('')
@@ -119,6 +128,12 @@ export function ContractsOrdersPage({
     void loadContracts()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [kindFilter])
+
+  useEffect(() => {
+    if (externalEditContractId) {
+      setEditingContractId(externalEditContractId)
+    }
+  }, [externalEditContractId])
 
   const rows = useMemo<ContractProductRow[]>(() => {
     const out: ContractProductRow[] = []
@@ -483,9 +498,16 @@ export function ContractsOrdersPage({
       <Panel
         title="合同履约进度"
         actions={
-          <Button icon={<RefreshCw size={14} aria-hidden="true" />} onClick={() => void loadContracts()}>
-            刷新
-          </Button>
+          <div style={{ display: 'inline-flex', gap: 8, alignItems: 'center' }}>
+            {onOpenContractEntry ? (
+              <Button variant="primary" icon={<FilePenLine size={14} aria-hidden="true" />} onClick={onOpenContractEntry}>
+                录入合同
+              </Button>
+            ) : null}
+            <Button icon={<RefreshCw size={14} aria-hidden="true" />} onClick={() => void loadContracts()}>
+              刷新
+            </Button>
+          </div>
         }
       >
         <TableToolbar
@@ -721,6 +743,12 @@ export function ContractsOrdersPage({
                         </td>
                         <td style={{ textAlign: 'right' }}>
                           <div className="pacta-row-actions">
+                            <Button
+                              icon={<Pencil size={13} aria-hidden="true" />}
+                              onClick={() => setEditingContractId(contract.contractId)}
+                            >
+                              编辑合同
+                            </Button>
                             <Button
                               variant="primary"
                               icon={<Plus size={14} aria-hidden="true" />}
@@ -996,6 +1024,23 @@ export function ContractsOrdersPage({
           </div>
         ) : null}
       </Modal>
+
+      <ContractEditorModal
+        open={Boolean(editingContractId)}
+        apiBasePath={TRADA_API_BASE_PATHS.pacta}
+        sessionExpiredEventName={SESSION_EXPIRED_EVENT}
+        contractId={editingContractId}
+        onClose={() => {
+          setEditingContractId(null)
+          onClearExternalEditContractId?.()
+        }}
+        onOpenDuplicateContract={(dup) => setEditingContractId(dup.id)}
+        onSaved={() => {
+          toast('合同已更新')
+          void loadContracts()
+          onDataChanged()
+        }}
+      />
     </Page>
   )
 }

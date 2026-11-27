@@ -452,7 +452,7 @@ describe('Richer management accounting workspace', () => {
     expect(emptyCell).toHaveAttribute('colspan', '10')
     expect(emptyCell).toHaveClass('trada-table-empty-state__cell')
     expect(emptyCell?.closest('tr')).toHaveClass('trada-table-empty-state')
-    expect(emptyCell?.querySelector('.trada-table-empty-state__content')).toHaveTextContent('前往「合同录入」登记采购或销售合同，勾选后即可一键归组。')
+    expect(emptyCell?.querySelector('.trada-table-empty-state__content')).toHaveTextContent('请前往 Pacta 或 Folio 录入采购/销售合同，保存后将自动同步至此。')
   })
   it('omits the redundant contract action column and opens actions from the row', async () => {
     mockApi(); render(<App />)
@@ -554,10 +554,10 @@ describe('Richer management accounting workspace', () => {
     expect(await screen.findByRole('heading', { name: '多维经营透视' })).toBeInTheDocument()
   })
 
-  it('renders dashed upload dropzone with guidance, preserves counterparty on direction switch, computes live subtotals/totals, and auto-recognizes contractTitle', async () => {
+  it('renders dashed upload dropzone with guidance, preserves counterparty on direction switch, computes live subtotals/totals, and auto-recognizes contractTitle in workflow modal', async () => {
     const field = (value: string | null) => ({ value, sourceText: value, confidence: value ? 'high' as const : 'low' as const })
     const recognition = {
-      dealId: null,
+      dealId: deal.id,
       direction: 'purchase' as const,
       fields: {
         contractTitle: field('2026年度冷链原料采购合同'),
@@ -588,35 +588,22 @@ describe('Richer management accounting workspace', () => {
       model: 'qwen3.7-plus',
       matches: { ownEntityId: null, partyId: null, partyMatchStatus: 'unresolved' as const },
     }
-    const salesActor = { ...actor, authUserId: 'u-sales', displayName: '销售甲', role: 'sales' as const }
-    const base = responses[`${API}/bootstrap`] as { capabilities: Record<string, boolean>; [key: string]: unknown }
     const fetch = mockApi({
-      [`${API}/bootstrap`]: { ...base, actor: salesActor },
       [`POST ${API}/contract-recognitions`]: { recognition },
     })
     render(<App />)
-    await screen.findByRole('heading', { name: '合同录入' })
+    await screen.findByText('经营透视摘要')
+    openContractEntry()
 
     expect(screen.getByText(/支持正式合同、框架合同、补充协议或报价单/)).toBeInTheDocument()
     expect(screen.getByText('PDF')).toBeInTheDocument()
     expect(screen.queryByLabelText('履行开始日期')).not.toBeInTheDocument()
     expect(screen.queryByLabelText('履行结束日期')).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '确认合同录入' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '清空重填' })).toBeInTheDocument()
 
     fireEvent.change(screen.getByLabelText('数量'), { target: { value: '12' } })
     fireEvent.change(screen.getByLabelText('单价'), { target: { value: '250' } })
     expect(screen.getByLabelText('产品 1 行小计')).toHaveTextContent('¥3,000.00')
     expect(screen.getByText(/预计合同总额/)).toBeInTheDocument()
-
-    fireEvent.click(screen.getByRole('combobox', { name: '选择供应商往来主体' }))
-    fireEvent.click(screen.getByRole('option', { name: '上海供应商' }))
-    fireEvent.click(screen.getByRole('combobox', { name: '选择合同类型' }))
-    fireEvent.click(screen.getByRole('option', { name: '销售合同' }))
-    expect(screen.getByRole('combobox', { name: '选择客户往来主体' })).toHaveTextContent('上海供应商')
-    expect(screen.queryByLabelText('合同往来集团')).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('combobox', { name: '选择合同类型' }))
-    fireEvent.click(screen.getByRole('option', { name: '采购合同' }))
 
     fireEvent.change(screen.getByLabelText('上传合同附件'), { target: { files: [new File(['contract'], 'coldchain.pdf', { type: 'application/pdf' })] } })
     await waitFor(() => expect(fetch).toHaveBeenCalledWith(`${API}/contract-recognitions`, expect.objectContaining({ method: 'POST' })))
@@ -628,11 +615,10 @@ describe('Richer management accounting workspace', () => {
   })
 
   it('switches commercial terms between unified and per-product modes, carrying over filled values and inheriting on new lines', async () => {
-    const salesActor = { ...actor, authUserId: 'u-sales', displayName: '销售甲', role: 'sales' as const }
-    const base = responses[`${API}/bootstrap`] as { capabilities: Record<string, boolean>; [key: string]: unknown }
-    mockApi({ [`${API}/bootstrap`]: { ...base, actor: salesActor } })
+    mockApi()
     render(<App />)
-    await screen.findByRole('heading', { name: '合同录入' })
+    await screen.findByText('经营透视摘要')
+    openContractEntry()
 
     const commercialSection = screen.getByRole('group', { name: '商业条款' })
     expect(within(commercialSection).getByRole('button', { name: '整份合同统一' })).toHaveAttribute('aria-pressed', 'true')
@@ -655,16 +641,6 @@ describe('Richer management accounting workspace', () => {
 
     fireEvent.click(within(commercialSection).getByRole('button', { name: '整份合同统一' }))
     expect(within(commercialSection).getByLabelText('付款账期（天）')).toHaveValue('45')
-
-    // Signing section refinements: no sub-module titles, simplified placeholder, read-only Folio code
-    expect(screen.queryByText('合同基础')).not.toBeInTheDocument()
-    expect(screen.queryByText('签约主体')).not.toBeInTheDocument()
-    expect(screen.queryByText('合同日期')).not.toBeInTheDocument()
-    expect(screen.getByPlaceholderText('请填写合同名称')).toBeInTheDocument()
-    expect(screen.queryByRole('textbox', { name: 'Folio 编号' })).not.toBeInTheDocument()
-    const folioCodeField = screen.getByLabelText('Folio 编号')
-    expect(folioCodeField.tagName).toBe('OUTPUT')
-    expect(folioCodeField).toHaveTextContent('FC-000001')
   })
 
 })

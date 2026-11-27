@@ -57,6 +57,8 @@ export async function ensureCoreSchema(client: Queryable): Promise<void> {
   if (alreadyReady) {
     await ensureSigningAssetSchema(client)
     await ensureContractProductQuotaColumns(client)
+    await ensureContractCommercialColumns(client)
+    await ensureContractDraftsSchema(client)
     await ensurePactaCoreSchema(client)
     return
   }
@@ -265,6 +267,8 @@ export async function ensureCoreSchema(client: Queryable): Promise<void> {
 
   await ensureSigningAssetSchema(client)
   await ensureContractProductQuotaColumns(client)
+  await ensureContractCommercialColumns(client)
+  await ensureContractDraftsSchema(client)
   await ensurePactaCoreSchema(client)
 }
 
@@ -365,6 +369,146 @@ export async function ensureContractProductQuotaColumns(client: Queryable): Prom
   await client
     .query(`CREATE UNIQUE INDEX IF NOT EXISTS uq_folio_contract_products_id ON folio.contract_products (id) WHERE id IS NOT NULL`)
     .catch(() => {})
+}
+
+/**
+ * Non-destructively adds commercial term columns onto `folio.contracts` and `folio.contract_products`
+ * so Pacta, Folio, and Richer share a single authoritative contract record in Core PostgreSQL.
+ * Strictly additive and compatible with both PostgreSQL 16+ and pg-mem.
+ */
+export async function ensureContractCommercialColumns(client: Queryable): Promise<void> {
+  const hasColumn = async (table: string, col: string) =>
+    client
+      .query(`SELECT ${col} FROM ${table} LIMIT 0`)
+      .then(() => true)
+      .catch(() => false)
+
+  if (!(await hasColumn('folio.contracts', 'commercial_terms_scope'))) {
+    await client.query(`ALTER TABLE folio.contracts ADD COLUMN commercial_terms_scope text NOT NULL DEFAULT 'unified'`)
+  }
+  if (!(await hasColumn('folio.contracts', 'tax_basis'))) {
+    await client.query(`ALTER TABLE folio.contracts ADD COLUMN tax_basis text`)
+  }
+  if (!(await hasColumn('folio.contracts', 'trade_term'))) {
+    await client.query(`ALTER TABLE folio.contracts ADD COLUMN trade_term text`)
+  }
+  if (!(await hasColumn('folio.contracts', 'price_basis'))) {
+    await client.query(`ALTER TABLE folio.contracts ADD COLUMN price_basis text`)
+  }
+  if (!(await hasColumn('folio.contracts', 'payment_days'))) {
+    await client.query(`ALTER TABLE folio.contracts ADD COLUMN payment_days integer`)
+  }
+
+  if (!(await hasColumn('folio.contract_products', 'pricing_mode'))) {
+    await client.query(`ALTER TABLE folio.contract_products ADD COLUMN pricing_mode text NOT NULL DEFAULT 'unit_price'`)
+  }
+  if (!(await hasColumn('folio.contract_products', 'unit_price'))) {
+    await client.query(`ALTER TABLE folio.contract_products ADD COLUMN unit_price numeric(18, 6)`)
+  }
+  if (!(await hasColumn('folio.contract_products', 'line_total_amount'))) {
+    await client.query(`ALTER TABLE folio.contract_products ADD COLUMN line_total_amount numeric(18, 2)`)
+  }
+  if (!(await hasColumn('folio.contract_products', 'tax_rate'))) {
+    await client.query(`ALTER TABLE folio.contract_products ADD COLUMN tax_rate numeric(6, 2)`)
+  }
+  if (!(await hasColumn('folio.contract_products', 'tax_basis'))) {
+    await client.query(`ALTER TABLE folio.contract_products ADD COLUMN tax_basis text`)
+  }
+  if (!(await hasColumn('folio.contract_products', 'trade_term'))) {
+    await client.query(`ALTER TABLE folio.contract_products ADD COLUMN trade_term text`)
+  }
+  if (!(await hasColumn('folio.contract_products', 'price_basis'))) {
+    await client.query(`ALTER TABLE folio.contract_products ADD COLUMN price_basis text`)
+  }
+  if (!(await hasColumn('folio.contract_products', 'payment_days'))) {
+    await client.query(`ALTER TABLE folio.contract_products ADD COLUMN payment_days integer`)
+  }
+}
+
+/**
+ * Ensures the shared `folio.contract_drafts` table exists so drafts created in Pacta or Folio
+ * are persisted cleanly in Core PG and synchronized across both apps for the same user.
+ */
+export async function ensureContractDraftsSchema(client: Queryable): Promise<void> {
+  const ready = await client
+    .query(`SELECT 1 FROM folio.contract_drafts LIMIT 0`)
+    .then(() => true)
+    .catch(() => false)
+  if (ready) return
+
+  await client.query(`
+    CREATE TABLE IF NOT EXISTS folio.contract_drafts (
+      id text PRIMARY KEY,
+      owner_auth_user_id text NOT NULL,
+      origin_app text NOT NULL DEFAULT 'folio',
+      title text NOT NULL DEFAULT '',
+      contract_kind text NOT NULL DEFAULT 'purchase',
+      payload jsonb NOT NULL DEFAULT '{}'::jsonb,
+      status text NOT NULL DEFAULT 'editing' CHECK (status IN ('editing', 'completed', 'archived')),
+      completed_contract_id text,
+      version integer NOT NULL DEFAULT 1,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      updated_at timestamptz NOT NULL DEFAULT now()
+    )
+  `)
+  await client.query(
+    `CREATE INDEX IF NOT EXISTS idx_folio_contract_drafts_owner_status ON folio.contract_drafts (owner_auth_user_id, status, updated_at)`,
+  )
+}
+
+/**
+ * Read-only preview of the next Folio contract code (`FC-XXXXXX`).
+ * Never invokes `nextval()`, so drafts and form previews never consume sequence numbers.
+ */
+export async function previewNextFolioContractCode(
+  client: Queryable,
+  fallbackCodes: Array<string | null | undefined> = [],
+): Promise<{ nextCode: string; nextSequence: number }> {
+  let maxExisting = 0
+  for (const code of fallbackCodes) {
+    const n = extractSequenceNumber('FC', code)
+    if (n !== null && n > maxExisting) maxExisting = n
+  }
+
+  let seqNext: number | null = null
+  const seqRow = await client
+    .query<QueryResultRow & { last_value: string | number; is_called: boolean }>(
+      `SELECT last_value, is_called FROM public.folio_seq_fc`,
+    )
+    .then((res) => res.rows[0] ?? null)
+    .catch(() => null)
+  if (seqRow) {
+    const lastVal = Number(seqRow.last_value)
+    if (Number.isSafeInteger(lastVal) && lastVal >= 1) {
+      seqNext = seqRow.is_called ? lastVal + 1 : lastVal
+    }
+  }
+
+  const folioContractRows = await client
+    .query<QueryResultRow & { code: string | null }>(`SELECT code FROM folio.contracts WHERE code IS NOT NULL`)
+    .then((res) => res.rows)
+    .catch(() => [])
+  for (const row of folioContractRows) {
+    const n = extractSequenceNumber('FC', row.code)
+    if (n !== null && n > maxExisting) maxExisting = n
+  }
+
+  const folioRecordRows = await client
+    .query<QueryResultRow & { code: string | null }>(
+      `SELECT code FROM folio.records WHERE kind = 'contracts' AND code IS NOT NULL`,
+    )
+    .then((res) => res.rows)
+    .catch(() => [])
+  for (const row of folioRecordRows) {
+    const n = extractSequenceNumber('FC', row.code)
+    if (n !== null && n > maxExisting) maxExisting = n
+  }
+
+  const nextSequence = Math.max(seqNext ?? 1, maxExisting + 1)
+  return {
+    nextCode: formatFolioCode('contracts', nextSequence),
+    nextSequence,
+  }
 }
 
 /**

@@ -55,10 +55,10 @@ describe('Richer 4-menu restructure, single-layer 业务项目, and attachment-e
       '收付款提醒',
     ])
     expect(within(within(nav).getByRole('region', { name: '合同与业务' })).getAllByRole('button').map((btn) => btn.textContent)).toEqual([
-      '合同录入',
       '合同归组',
       '合同管理',
     ])
+    expect(within(nav).queryByRole('button', { name: '合同录入' })).not.toBeInTheDocument()
     expect(within(nav).queryByText('老板视角')).not.toBeInTheDocument()
     expect(within(nav).queryByRole('button', { name: '基础档案' })).not.toBeInTheDocument()
     expect(screen.queryByText('日常办理')).not.toBeInTheDocument()
@@ -188,103 +188,27 @@ describe('Richer 4-menu restructure, single-layer 业务项目, and attachment-e
     expect(dialog).toBeInTheDocument()
   })
 
-  it('lands sales on 合同录入 without duplicate 已录入合同 tab, allows single-layer 业务项目 creation, and triggers embedded AI recognition without selecting a project first', async () => {
+  it('lands sales on 合同归组 after retiring standalone 合同录入 and redirects legacy ?view=entry to 合同管理 with Pacta entry link', async () => {
     const baseBootstrap = responses[`${API}/bootstrap`] as Record<string, unknown>
-    const createdDeal = {
-      id: 'd-new',
-      code: 'TD-002',
-      name: '薯条',
-      customerGroupId: 'cg-1',
-      customerGroupName: '广州往来集团',
-      businessPortfolioId: null,
-      businessPortfolioName: null,
-      customerPartyId: null,
-      customerName: null,
-      productId: null,
-      productName: null,
-      category: '未分类',
-      ownerAuthUserId: 'u-sales',
-      committedQuantity: null,
-      executionStartDate: null,
-      executionEndDate: null,
-      currency: null,
-      status: 'active' as const,
-      currentTermsVersion: 0,
-      terms: [],
-      createdAt: '2026-08-03T00:00:00Z',
-      updatedAt: '2026-08-03T00:00:00Z',
-    }
-    const recognized = (value: string | null) => ({ value, sourceText: value, confidence: value ? 'high' as const : 'low' as const })
-    const recognition = {
-      dealId: null,
-      direction: 'purchase' as const,
-      documentType: 'contract' as const,
-      fields: {
-        contractNumber: recognized('PO-NO-DEAL'),
-        orderReference: recognized(null),
-        ownEntityName: recognized(null),
-        ownEntityTaxId: recognized(null),
-        counterpartyName: recognized(null),
-        counterpartyTaxId: recognized(null),
-        signedDate: recognized(null),
-        effectiveDate: recognized(null),
-        expiryDate: recognized(null),
-        currency: recognized('CNY'),
-        quantity: recognized(null),
-        quantityUnit: recognized(null),
-        unitPrice: recognized(null),
-        totalAmount: recognized(null),
-        taxBasis: recognized(null),
-        taxRate: recognized(null),
-        priceBasis: recognized(null),
-        paymentDays: recognized(null),
-        executionStartDate: recognized(null),
-        executionEndDate: recognized(null),
-      },
-      directCosts: [],
-      warnings: [],
-      provider: 'qwen' as const,
-      model: 'qwen3.8-max',
-      matches: { ownEntityId: null, partyId: null, partyMatchStatus: 'unresolved' as const, suggestedDealIds: ['d-1'] },
-    }
-    const fetch = mockApi({
+    mockApi({
       [`${API}/bootstrap`]: {
         ...baseBootstrap,
         actor: { authUserId: 'u-sales', username: 'sales', displayName: '销售甲', role: 'sales', isPlatformAdmin: false },
       },
       [`${API}/executions`]: { executions: [] },
-      [`POST ${API}/trade-deals`]: { tradeDeal: createdDeal },
-      [`POST ${API}/contract-recognitions`]: { recognition },
     })
     render(<App />)
 
-    expect(await screen.findByRole('heading', { level: 1, name: '合同录入' })).toBeInTheDocument()
-    // Duplicate 已录入合同 tab and redundant 前往合同管理 button are removed
-    expect(screen.queryByRole('tab', { name: /已录入合同/ })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /前往合同管理/ })).not.toBeInTheDocument()
-    // Single-layer project selector (no separate 业务组 dropdown)
-    expect(screen.queryByRole('combobox', { name: '选择业务组' })).not.toBeInTheDocument()
-    expect(screen.getByRole('combobox', { name: '选择所属业务项目' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 1, name: '合同归组' })).toBeInTheDocument()
+    const nav = screen.getByRole('navigation', { name: 'Richer 主导航' })
+    expect(within(nav).queryByRole('button', { name: '合同录入' })).not.toBeInTheDocument()
 
-    // Upload PDF BEFORE selecting any business project -> on-demand AI recognition opens in popover
-    const pdf = new File([new Uint8Array([0x25, 0x50, 0x44, 0x46])], 'no-deal-first.pdf', { type: 'application/pdf' })
-    fireEvent.change(screen.getByLabelText('上传合同附件'), { target: { files: [pdf] } })
-    await waitFor(() => expect(screen.getByRole('button', { name: 'AI 识别上传文件' })).toBeEnabled())
-    fireEvent.click(screen.getByRole('button', { name: 'AI 识别上传文件' }))
-    await waitFor(() => expect(fetch).toHaveBeenCalledWith(`${API}/contract-recognitions`, expect.objectContaining({ method: 'POST' })))
-    expect(await screen.findByText(/正式合同识别结果/)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /选用：广州往来集团/ })).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '关闭识别结果' }))
-
-    // Inline create single-layer 业务项目 (往来集团 + 业务项目名称)
-    fireEvent.click(screen.getByRole('combobox', { name: '选择所属业务项目' }))
-    fireEvent.click(screen.getByRole('button', { name: '新建业务项目' }))
-    const dealDialog = await screen.findByRole('dialog', { name: '新建业务项目' })
-    fireEvent.click(within(dealDialog).getByRole('combobox', { name: '选择往来集团' }))
-    fireEvent.click(screen.getByRole('option', { name: '广州往来集团' }))
-    fireEvent.change(within(dealDialog).getByLabelText('业务项目名称'), { target: { value: '薯条' } })
-    fireEvent.click(within(dealDialog).getByRole('button', { name: '创建并选中' }))
-    expect(await screen.findByRole('combobox', { name: '选择所属业务项目' })).toHaveTextContent('广州往来集团 / 薯条（TD-002）')
+    cleanup()
+    window.history.replaceState({}, '', '/trada/richer/?view=entry')
+    render(<App />)
+    expect(await screen.findByRole('heading', { level: 1, name: '合同管理' })).toBeInTheDocument()
+    const pactaLink = screen.getByRole('link', { name: /去 Pacta 录入合同/ })
+    expect(pactaLink).toHaveAttribute('href', '/trada/pacta/?view=contract-entry')
   })
 
   it('provides dedicated 业务项目 window with project-direct other-cost entry and 合同管理 quick filter pills', async () => {
@@ -307,38 +231,6 @@ describe('Richer 4-menu restructure, single-layer 业务项目, and attachment-e
     // Project-direct cost button works without requiring contract_links
     fireEvent.click(screen.getByRole('button', { name: '记一笔归组费用' }))
     expect(await screen.findByRole('dialog', { name: '记一笔归组费用' })).toBeInTheDocument()
-  })
-
-  it('omits existing Folio contract picker and contract structure toggle on new contract registration, with single-column top upload and per-product line fields', async () => {
-    mockApi({ [`${API}/executions`]: { executions: [] } })
-    render(<App />)
-    await screen.findByText('经营透视摘要')
-    fireEvent.click(within(screen.getByRole('navigation', { name: 'Richer 主导航' })).getByRole('button', { name: '合同录入' }))
-    await screen.findByRole('heading', { level: 1, name: '合同录入' })
-    expect(screen.queryByRole('combobox', { name: /选用 Folio 已有合同/ })).not.toBeInTheDocument()
-    expect(screen.queryByRole('combobox', { name: '选择合同结构' })).not.toBeInTheDocument()
-    expect(screen.queryByText(/可以先上传合同附件触发 AI 识别/)).not.toBeInTheDocument()
-    expect(screen.queryByText(/尚未添加附件/)).not.toBeInTheDocument()
-    expect(screen.queryByText(/视觉输入/)).not.toBeInTheDocument()
-    expect(screen.queryByText(/对照原件填写/)).not.toBeInTheDocument()
-    expect(screen.queryByRole('tab', { name: '合同录入' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: '录入合同电子档' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /^草稿/ })).toBeInTheDocument()
-    expect(screen.queryByLabelText('合同编号')).not.toBeInTheDocument()
-    expect(screen.getByLabelText('合同名称')).toBeInTheDocument()
-    expect(screen.getByRole('combobox', { name: '选择合同类型' })).toBeInTheDocument()
-    expect(screen.getByRole('combobox', { name: '选择贸易术语' })).toBeInTheDocument()
-    // Per-product line fields are rendered directly
-    expect(screen.getByLabelText('数量')).toBeInTheDocument()
-    expect(screen.getByLabelText('单价')).toBeInTheDocument()
-    expect(screen.getByRole('combobox', { name: '选择增值税率' })).toBeInTheDocument()
-    // Contract nature moved into form fields aligned with Folio
-    fireEvent.click(screen.getByRole('combobox', { name: '选择合同种类' }))
-    expect(screen.getByRole('option', { name: '正式合同' })).toBeInTheDocument()
-    expect(screen.getByRole('option', { name: '框架合同' })).toBeInTheDocument()
-    expect(screen.getByRole('option', { name: '补充协议' })).toBeInTheDocument()
-    expect(screen.getByRole('option', { name: '报价单' })).toBeInTheDocument()
-    expect(screen.getByRole('option', { name: '其他' })).toBeInTheDocument()
   })
 
   it('renders 收付款提醒 with payable contracts + other costs, receivable contracts, and missing-terms reminders', async () => {

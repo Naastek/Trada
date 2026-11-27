@@ -123,6 +123,11 @@ export const folioContracts = folioSchema.table(
     expiryDate: date('expiry_date'),
     currency: text('currency'),
     totalAmount: numeric('total_amount', { precision: 18, scale: 2 }),
+    commercialTermsScope: text('commercial_terms_scope').notNull().default('unified'),
+    taxBasis: text('tax_basis'),
+    tradeTerm: text('trade_term'),
+    priceBasis: text('price_basis'),
+    paymentDays: integer('payment_days'),
     status: text('status').notNull().default('active'),
     partyRolesSummary: text('party_roles_summary'),
     notes: text('notes'),
@@ -146,6 +151,22 @@ export const folioContracts = folioSchema.table(
     check(
       'chk_folio_contracts_currency',
       sql`${table.currency} is null or ${table.currency} in ('CNY', 'USD', 'HKD', 'EUR')`,
+    ),
+    check(
+      'chk_folio_contracts_terms_scope',
+      sql`${table.commercialTermsScope} in ('unified', 'per_product')`,
+    ),
+    check(
+      'chk_folio_contracts_tax_basis',
+      sql`${table.taxBasis} is null or ${table.taxBasis} in ('tax_inclusive', 'tax_exclusive')`,
+    ),
+    check(
+      'chk_folio_contracts_price_basis',
+      sql`${table.priceBasis} is null or ${table.priceBasis} in ('delivered', 'ex_works')`,
+    ),
+    check(
+      'chk_folio_contracts_payment_days',
+      sql`${table.paymentDays} is null or (${table.paymentDays} >= 0 and ${table.paymentDays} <= 3650)`,
     ),
     check(
       'chk_folio_contracts_dates',
@@ -192,6 +213,14 @@ export const folioContractProducts = folioSchema.table(
     unitWeightKg: numeric('unit_weight_kg', { precision: 18, scale: 4 }),
     agreedQtyTon: numeric('agreed_qty_ton', { precision: 18, scale: 3 }),
     quotaDeductionBasis: text('quota_deduction_basis').notNull().default('auto_direction'),
+    pricingMode: text('pricing_mode').notNull().default('unit_price'),
+    unitPrice: numeric('unit_price', { precision: 18, scale: 6 }),
+    lineTotalAmount: numeric('line_total_amount', { precision: 18, scale: 2 }),
+    taxRate: numeric('tax_rate', { precision: 6, scale: 2 }),
+    taxBasis: text('tax_basis'),
+    tradeTerm: text('trade_term'),
+    priceBasis: text('price_basis'),
+    paymentDays: integer('payment_days'),
     sortOrder: integer('sort_order').notNull().default(0),
   },
   (table) => [
@@ -206,6 +235,48 @@ export const folioContractProducts = folioSchema.table(
       'chk_folio_contract_products_deduction_basis',
       sql`${table.quotaDeductionBasis} in ('auto_direction', 'outbound', 'received')`,
     ),
+    check(
+      'chk_folio_contract_products_pricing_mode',
+      sql`${table.pricingMode} in ('unit_price', 'total_amount')`,
+    ),
+    check('chk_folio_contract_products_unit_price', sql`${table.unitPrice} is null or ${table.unitPrice} >= 0`),
+    check('chk_folio_contract_products_line_total', sql`${table.lineTotalAmount} is null or ${table.lineTotalAmount} >= 0`),
+    check(
+      'chk_folio_contract_products_tax_rate',
+      sql`${table.taxRate} is null or (${table.taxRate} >= 0 and ${table.taxRate} <= 100)`,
+    ),
+    check(
+      'chk_folio_contract_products_tax_basis',
+      sql`${table.taxBasis} is null or ${table.taxBasis} in ('tax_inclusive', 'tax_exclusive')`,
+    ),
+    check(
+      'chk_folio_contract_products_price_basis',
+      sql`${table.priceBasis} is null or ${table.priceBasis} in ('delivered', 'ex_works')`,
+    ),
+    check(
+      'chk_folio_contract_products_payment_days',
+      sql`${table.paymentDays} is null or (${table.paymentDays} >= 0 and ${table.paymentDays} <= 3650)`,
+    ),
+  ],
+)
+
+export const folioContractDrafts = folioSchema.table(
+  'contract_drafts',
+  {
+    id: text('id').primaryKey(),
+    ownerAuthUserId: text('owner_auth_user_id').notNull(),
+    originApp: text('origin_app').notNull().default('folio'),
+    title: text('title').notNull().default(''),
+    contractKind: text('contract_kind').notNull().default('purchase'),
+    payload: jsonb('payload').$type<Record<string, unknown>>().notNull().default({}),
+    status: text('status').notNull().default('editing'),
+    completedContractId: text('completed_contract_id'),
+    version: integer('version').notNull().default(1),
+    ...timestamps,
+  },
+  (table) => [
+    index('idx_folio_contract_drafts_owner_status').on(table.ownerAuthUserId, table.status, table.updatedAt),
+    check('chk_folio_contract_drafts_status', sql`${table.status} in ('editing', 'completed', 'archived')`),
   ],
 )
 

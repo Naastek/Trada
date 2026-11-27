@@ -13,7 +13,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import { Button as PopoverButton, Dialog, DialogTrigger, Popover, Tab, TabList, TabPanel, Tabs } from 'react-aria-components'
 import { Boxes, Building2, ExternalLink, FileCheck2, Files, History, ListTodo, LogOut, Package, Paperclip, Plus, RefreshCw, Save, Server, Stamp, UsersRound, Warehouse } from 'lucide-react'
 import { getAppReleaseVersion } from '@trada/shared/releaseVersions'
-import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
+import { TRADA_API_BASE_PATHS, TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
 import { appBrandFor, appSwitchOptionsFor } from '@trada/ui/appSwitch'
 import { AccessDeniedScreen, PassAuthRedirectScreen, SessionExpiredDialog } from '@trada/ui/authScreens'
 import { ChoiceSelectField } from '@trada/ui/choiceSelect'
@@ -36,7 +36,8 @@ import { FolioGroupComboBox } from './FolioGroupComboBox'
 import { FolioHistory } from './FolioHistory'
 import { FolioHistoryPage } from './FolioHistoryPage'
 import { FolioTasksPage } from './FolioTasksPage'
-import { EntityStampsPanel, FolioSigningAssetsWorkspace, isOwnEntityRecord } from '../../../integrations/folioCatalog'
+import { ContractEditorModal } from '../../../integrations/contractEntry'
+import { ContractFulfillmentPanel, EntityStampsPanel, FolioSigningAssetsWorkspace, isOwnEntityRecord } from '../../../integrations/folioCatalog'
 import {
   applyEntityRoleLinkage,
   entityFieldDescription,
@@ -250,7 +251,7 @@ export default function App() {
   const [legacyContactId, setLegacyContactId] = useState('')
   const [detailTab, setDetailTab] = useState('details')
   const [contactBusy, setContactBusy] = useState(false)
-  const [view, setView] = useState<View>('groups'); const [selected, setSelected] = useState<FolioRecord | null>(null); const [draft, setDraft] = useState<Draft>({}); const [saving, setSaving] = useState(false); const [uploading, setUploading] = useState(false); const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({}); const [dirty, setDirty] = useState(false); const [contactsDirty, setContactsDirty] = useState(false); const [query, setQuery] = useState(''); const [statusScope, setStatusScope] = useState<FolioStatusScope>('active'); const [sort, setSort] = useState<FolioSort | null>(null)
+  const [view, setView] = useState<View>('groups'); const [selected, setSelected] = useState<FolioRecord | null>(null); const [contractEditorModal, setContractEditorModal] = useState<{ open: boolean; contractId: string | null }>({ open: false, contractId: null }); const [draft, setDraft] = useState<Draft>({}); const [saving, setSaving] = useState(false); const [uploading, setUploading] = useState(false); const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({}); const [dirty, setDirty] = useState(false); const [contactsDirty, setContactsDirty] = useState(false); const [query, setQuery] = useState(''); const [statusScope, setStatusScope] = useState<FolioStatusScope>('active'); const [sort, setSort] = useState<FolioSort | null>(null)
   const [editingRow, setEditingRow] = useState(false)
   const [parkedDrafts, setParkedDrafts] = useState<Record<string, RowDraft>>({})
   const fillPreviousBatch = useRef<string[]>([])
@@ -439,7 +440,13 @@ export default function App() {
       const filters = catalogLocation(boot.catalogs.find(item => item.key === next), boot.records)
       setWarehouseGroup(filters.warehouseGroup ?? ''); setQuery(filters.query); setStatusScope(filters.statusScope); setSort(filters.sort)
       updateLocation(next, record?.id, 'replace', filters)
-      setEditingRow(false); setView(next); setSelected(record ?? null); setLegacyContactId(''); setDetailTab('details'); setDraft(record ? editableFields(record) : {}); setFieldErrors({}); setMenuOpen(false)
+      if (record?.kind === 'contracts') {
+        setEditingRow(false); setView(next); setSelected(null); setDraft({}); setFieldErrors({}); setMenuOpen(false)
+        setContractEditorModal({ open: true, contractId: record.id })
+      } else {
+        setContractEditorModal({ open: false, contractId: null })
+        setEditingRow(false); setView(next); setSelected(record ?? null); setLegacyContactId(''); setDetailTab('details'); setDraft(record ? editableFields(record) : {}); setFieldErrors({}); setMenuOpen(false)
+      }
     }
     window.addEventListener('popstate', restore)
     return () => window.removeEventListener('popstate', restore)
@@ -485,6 +492,30 @@ export default function App() {
   }, [boot, invalidateSourceLookup])
   function openRecord(record: FolioRecord, mode: 'replace' | 'push' = 'push') {
     if (editingRow || saving || uploading || contactsDirty || contactBusy) return
+    if (record.kind === 'contracts') {
+      setError('')
+      setConflictRecord(null)
+      invalidateSourceLookup()
+      setSelected(null)
+      setDraft({})
+      setFieldErrors({})
+      setDirty(false)
+      const nextView = ACTIVITY_VIEWS.has(view) ? view : record.kind
+      const filters = mode === 'push' && nextView !== view
+        ? { query: '', statusScope: 'active' as const, sort: null, warehouseGroup: '' }
+        : undefined
+      if (filters) {
+        setQuery(filters.query)
+        setStatusScope(filters.statusScope)
+        setSort(filters.sort)
+        setWarehouseGroup(filters.warehouseGroup)
+      }
+      setView(nextView)
+      setContractEditorModal({ open: true, contractId: record.id })
+      updateLocation(nextView, record.id, mode, filters)
+      return
+    }
+    setContractEditorModal({ open: false, contractId: null })
     setLegacyContactId('')
     setDetailTab('details')
     setError('')
@@ -520,6 +551,21 @@ export default function App() {
   }
   function beginCreate(target: Catalog, { params = new URLSearchParams(), group = activeWarehouseGroup, inline = target.key === 'locations' } = {}) {
     if (!canCreateMasterData) return
+    if (target.key === 'contracts') {
+      setError('')
+      setConflictRecord(null)
+      invalidateSourceLookup()
+      setEditingRow(false)
+      setSelected(null)
+      setDraft({})
+      setFieldErrors({})
+      setDirty(false)
+      setView('contracts')
+      setContractEditorModal({ open: true, contractId: null })
+      updateLocation('contracts')
+      return
+    }
+    setContractEditorModal({ open: false, contractId: null })
     setDetailTab('details')
     setEditingRow(inline)
     setFocusedField(isUnifiedProduct(target) ? '产品名称'
@@ -839,7 +885,7 @@ export default function App() {
   })}</nav>
 
   const editorLabel = catalog?.label
-  const editorOpen = Boolean(catalog) && (selected !== null || Object.keys(draft).length > 0)
+  const editorOpen = contractEditorModal.open || (Boolean(catalog) && (selected !== null || Object.keys(draft).length > 0))
   const catalogCell = (record: FolioRecord, columnKey: string) => {
     if (columnKey === 'code') return record.code ?? '待编号'
     if (record.kind === 'contracts') {
@@ -880,9 +926,9 @@ export default function App() {
     catalog, query, sort, statusScope,
     readGroupingDefault: hasCapability('records.view') && !readonlyPreview,
     canSaveGroupingDefault: masterDataWritable && hasCapability('records.edit'),
-    onEditCell: masterDataWritable && hasCapability('records.edit') ? editCatalogCell : undefined,
+    onEditCell: catalog.key !== 'contracts' && masterDataWritable && hasCapability('records.edit') ? editCatalogCell : undefined,
     disabled: saving || uploading,
-    ...(catalog.key !== 'skus' && masterDataWritable && hasCapability('records.edit') ? {
+    ...(catalog.key !== 'skus' && catalog.key !== 'contracts' && masterDataWritable && hasCapability('records.edit') ? {
       onStageSelect: stageSelectDrafts,
       onStageRange: stageRangeFill,
       onCancelRange: cancelRangeFill,
@@ -1144,10 +1190,78 @@ export default function App() {
       {confirmDialog}
     </main>
   }
+  const contractModalRecord = contractEditorModal.contractId
+    ? boot.records.find((record) => record.kind === 'contracts' && record.id === contractEditorModal.contractId) ?? null
+    : null
+  const contractCatalog = displayCatalogs.find((item) => item.key === 'contracts')
+  const contractModal = contractEditorModal.open ? (
+    <ContractEditorModal
+      open={contractEditorModal.open}
+      apiBasePath={TRADA_API_BASE_PATHS.folio}
+      sessionExpiredEventName={FOLIO_SESSION_EXPIRED_EVENT}
+      contractId={contractEditorModal.contractId}
+      onClose={() => {
+        setContractEditorModal({ open: false, contractId: null })
+        updateLocation(ACTIVITY_VIEWS.has(view) ? view : 'contracts')
+        if (embedCreateMode) embedCreateHandoff.current?.notifyClosed()
+      }}
+      onOpenDuplicateContract={(dup) => {
+        setContractEditorModal({ open: true, contractId: dup.id })
+        updateLocation(ACTIVITY_VIEWS.has(view) ? view : 'contracts', dup.id, 'replace')
+      }}
+      onSaved={() => {
+        toast(contractEditorModal.contractId ? '合同已更新' : '合同已保存', 'success')
+        void load()
+        void loadTaskCounts()
+      }}
+      extraTabs={
+        contractEditorModal.contractId
+          ? [
+              {
+                id: 'fulfillment',
+                label: '履约进度',
+                render: (item) => <ContractFulfillmentPanel contractId={item.id} active />,
+              },
+              ...(contractModalRecord && contractCatalog && hasCapability('history.view')
+                ? [
+                    {
+                      id: 'history',
+                      label: '变更历史',
+                      render: () => (
+                        <FolioHistory
+                          key={`${contractModalRecord.id}:${contractModalRecord.version}`}
+                          active
+                          record={contractModalRecord}
+                          catalog={contractCatalog}
+                          catalogs={boot.catalogs}
+                          records={boot.records}
+                          actor={boot.actor}
+                        />
+                      ),
+                    },
+                  ]
+                : []),
+            ]
+          : []
+      }
+      extraActions={(item) =>
+        item.code && ['purchase', 'sale', 'tripartite'].includes(item.contractKind) ? (
+          <a
+            className="button button--secondary"
+            href={`${TRADA_DEPLOY_BASE_PATHS.richer.replace(/\/$/, '')}/?view=globalLedger&q=${encodeURIComponent(item.code)}`}
+            target="_blank"
+            rel="noreferrer"
+          >
+            <ExternalLink aria-hidden="true" size={14} /> 在 Richer 查看商业条款与利润
+          </a>
+        ) : null
+      }
+    />
+  ) : null
   const animatedContent = <ContentRefreshTransition preserveScroll={false} transitionKey={`${view}:${view === 'locations' ? activeWarehouseGroup : ''}`}>{content}</ContentRefreshTransition>
-  return embedded ? <ScrollArea as="main" className="folio-embedded" viewportClassName="folio-embedded__viewport"><MobileConnectionStatus />{animatedContent}{editor}<SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.folio}`} />{uncertainModal}{confirmDialog}</ScrollArea> : <AccountThemeProvider toastEventName="folio:toast" authUserId={boot.actor.authUserId}><FeishuSettingsProvider key={boot.actor.authUserId} disabled={sessionExpired}><AppShell appSwitchOptions={APP_SWITCH_OPTIONS} brand={appBrandFor('folio')} collapsed={collapsed} footer={<SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={{ displayName: boot.actor.displayName, role: boot.actor.isPlatformAdmin ? '管理员' : '普通用户' }}>
+  return embedded ? <ScrollArea as="main" className="folio-embedded" viewportClassName="folio-embedded__viewport"><MobileConnectionStatus />{animatedContent}{editor}{contractModal}<SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.folio}`} />{uncertainModal}{confirmDialog}</ScrollArea> : <AccountThemeProvider toastEventName="folio:toast" authUserId={boot.actor.authUserId}><FeishuSettingsProvider key={boot.actor.authUserId} disabled={sessionExpired}><AppShell appSwitchOptions={APP_SWITCH_OPTIONS} brand={appBrandFor('folio')} collapsed={collapsed} footer={<SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={{ displayName: boot.actor.displayName, role: boot.actor.isPlatformAdmin ? '管理员' : '普通用户' }}>
 <SidebarUserMenuAction disabled={loggingOut} icon={<LogOut size={15} />} label="退出到登录页" onClick={() => void logout()} />
-</SidebarUserMenu>} mobile={{ productActions: <FeishuSettingsMobileAction />, menuOpen, onToggleMenu: () => setMenuOpen((value) => !value), menu: <>{navigation(true)}<MobileMenuLogoutAction disabled={loggingOut} onLogout={() => void logout()} /></> }} nav={navigation(false)} onToggleCollapsed={() => setCollapsed((value) => !value)} version={getAppReleaseVersion('folio')} overlay={<><SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.folio}`} />{uncertainModal}{confirmDialog}</>}>{animatedContent}{editor}</AppShell></FeishuSettingsProvider></AccountThemeProvider>
+</SidebarUserMenu>} mobile={{ productActions: <FeishuSettingsMobileAction />, menuOpen, onToggleMenu: () => setMenuOpen((value) => !value), menu: <>{navigation(true)}<MobileMenuLogoutAction disabled={loggingOut} onLogout={() => void logout()} /></> }} nav={navigation(false)} onToggleCollapsed={() => setCollapsed((value) => !value)} version={getAppReleaseVersion('folio')} overlay={<><SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.folio}`} />{uncertainModal}{confirmDialog}</>}>{animatedContent}{editor}{contractModal}</AppShell></FeishuSettingsProvider></AccountThemeProvider>
 }
 
 async function downloadAttachment(attachment: Attachment) {

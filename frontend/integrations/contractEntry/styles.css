@@ -1,0 +1,501 @@
+.trada-contract-entry {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  container-type: inline-size;
+}
+
+.trada-contract-entry__section {
+  margin: 0;
+  padding: 16px;
+  border: 1px solid var(--color-border-medium);
+  border-radius: 10px;
+  background: var(--color-surface-subtle);
+  box-shadow: var(--shadow-hairline);
+  min-width: 0;
+  display: grid;
+  gap: 12px;
+  align-content: start;
+}
+
+.trada-contract-entry__section > legend {
+  padding: 3px 9px;
+  border: 1px solid var(--color-border-panel);
+  border-radius: 6px;
+  background: var(--color-surface);
+  color: var(--color-brand-strong);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.trada-contract-entry__top-grid {
+  display: grid;
+  grid-template-columns: minmax(290px, 0.92fr) minmax(0, 1.48fr);
+  gap: 14px;
+  align-items: stretch;
+}
+
+.trada-contract-entry__upload {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.trada-contract-entry__ai-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.trada-contract-entry__ai-trigger {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.trada-contract-entry__ai-muted {
+  font-size: 12px;
+  color: var(--color-text-secondary);
+}
+
+.trada-contract-entry__file-list {
+  display: grid;
+  gap: 8px;
+}
+
+.trada-contract-entry__file-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 11px;
+  border: 1px solid var(--color-border-panel);
+  border-radius: 8px;
+  background: var(--color-surface);
+  min-width: 0;
+}
+
+.trada-contract-entry__file-meta {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.trada-contract-entry__file-meta strong {
+  font-size: 13px;
+  color: var(--color-heading);
+  overflow-wrap: anywhere;
+}
+
+.trada-contract-entry__file-meta span {
+  font-size: 12px;
+  color: var(--color-text-secondary);
+}
+
+.trada-contract-entry__file-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+
+.trada-contract-entry__duplicate {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--color-warning) 45%, var(--color-border-panel));
+  border-radius: 8px;
+  background: var(--color-warning-soft);
+  color: var(--color-text);
+  font-size: 12px;
+}
+
+.trada-contract-entry__signing-rows {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.trada-contract-entry__signing-row {
+  display: grid;
+  gap: 10px;
+  align-items: end;
+  min-width: 0;
+}
+
+.trada-contract-entry__signing-row--basic {
+  grid-template-columns: minmax(112px, 0.72fr) minmax(0, 1.45fr) minmax(108px, 0.78fr) minmax(105px, 0.75fr);
+}
+
+.trada-contract-entry__signing-row--parties {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.trada-contract-entry__signing-row--dates {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.trada-contract-entry__lines {
+  display: grid;
+  gap: 10px;
+}
+
+.trada-contract-entry__line-item {
+  display: grid;
+  gap: 8px;
+  padding-bottom: 10px;
+}
+
+.trada-contract-entry__line-item + .trada-contract-entry__line-item {
+  padding-top: 10px;
+  border-top: 1px solid var(--color-divider);
+}
+
+.trada-contract-entry__line-item:last-child {
+  padding-bottom: 0;
+}
+
+.trada-contract-entry__line-row {
+  display: grid;
+  grid-template-columns:
+    minmax(180px, 1.75fr)
+    minmax(84px, 0.8fr)
+    minmax(76px, 0.68fr)
+    minmax(84px, 0.78fr)
+    minmax(92px, 0.82fr)
+    minmax(100px, 0.92fr)
+    minmax(80px, 0.7fr)
+    minmax(94px, auto);
+  gap: 10px;
+  align-items: end;
+}
+
+.trada-contract-entry__line-row.has-remove {
+  grid-template-columns:
+    minmax(180px, 1.75fr)
+    minmax(84px, 0.8fr)
+    minmax(76px, 0.68fr)
+    minmax(84px, 0.78fr)
+    minmax(92px, 0.82fr)
+    minmax(100px, 0.92fr)
+    minmax(80px, 0.7fr)
+    minmax(94px, auto)
+    auto;
+}
+
+.trada-contract-entry__line-subtotal {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  text-align: right;
+  padding-bottom: 7px;
+}
+
+.trada-contract-entry__line-subtotal > span {
+  font-size: 12px;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+
+.trada-contract-entry__line-subtotal > strong {
+  font-family: var(--font-numeric);
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+  color: var(--color-heading);
+  white-space: nowrap;
+}
+
+.trada-contract-entry__line-remove {
+  display: flex;
+  align-items: flex-end;
+}
+
+.trada-contract-entry__line-terms {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  align-items: end;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--color-border-panel);
+  background: var(--color-surface);
+}
+
+.trada-contract-entry__products-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding-top: 4px;
+}
+
+.trada-contract-entry__total-box {
+  display: inline-flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--color-border-panel);
+  background: var(--color-surface);
+}
+
+.trada-contract-entry__total-box > span {
+  font-size: 12px;
+  color: var(--color-text-secondary);
+}
+
+.trada-contract-entry__total-box > strong {
+  font-family: var(--font-numeric);
+  font-variant-numeric: tabular-nums;
+  font-size: 15px;
+  color: var(--color-brand-strong);
+}
+
+.trada-contract-entry__total-box > small {
+  font-family: var(--font-numeric);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  color: var(--color-text-secondary);
+}
+
+.trada-contract-entry__bottom-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(260px, 0.85fr);
+  gap: 14px;
+  align-items: stretch;
+}
+
+.trada-contract-entry__commercial-header {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+}
+
+.trada-contract-entry__commercial-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+  align-items: end;
+}
+
+.trada-contract-entry__commercial-hint {
+  margin: 0;
+  align-self: center;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--color-text-secondary);
+  grid-column: span 2;
+}
+
+.trada-contract-entry__supplemental-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  align-content: start;
+}
+
+.trada-contract-entry__footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--color-divider);
+}
+
+.trada-contract-entry__reset-btn {
+  margin-right: auto;
+  opacity: 0.78;
+}
+
+.trada-contract-entry__reset-btn:hover,
+.trada-contract-entry__reset-btn:focus-visible {
+  opacity: 1;
+}
+
+.trada-contract-entry__ai-popover {
+  width: min(640px, calc(100vw - 32px));
+  max-width: calc(100vw - 32px);
+  height: auto;
+  padding: 14px 16px;
+  display: grid;
+  gap: 12px;
+}
+
+.trada-contract-entry__ai-popover-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--color-divider);
+}
+
+.trada-contract-entry__ai-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.trada-contract-entry__ai-warnings {
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--color-warning-soft);
+  font-size: 12px;
+}
+
+.trada-contract-entry__ai-warnings ul {
+  margin: 4px 0 0;
+  padding-left: 16px;
+}
+
+.trada-contract-entry__ai-list {
+  display: grid;
+  gap: 8px;
+  max-height: 320px;
+  overflow: auto;
+  margin: 0;
+}
+
+.trada-contract-entry__ai-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--color-border-panel);
+  border-radius: 6px;
+  background: var(--color-surface-subtle);
+}
+
+.trada-contract-entry__ai-row-info {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  font-size: 12px;
+}
+
+.trada-contract-entry__ai-row-info strong {
+  color: var(--color-heading);
+  font-size: 13px;
+}
+
+.trada-contract-entry__ai-row-info q {
+  color: var(--color-text-secondary);
+  font-size: 11px;
+}
+
+.trada-contract-entry__drafts-list {
+  display: grid;
+  gap: 8px;
+}
+
+.trada-contract-entry__draft-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--color-border-panel);
+  border-radius: 8px;
+  background: var(--color-surface);
+}
+
+.trada-contract-entry__draft-row > div:first-child {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.trada-contract-entry__draft-row span,
+.trada-contract-entry__draft-row small {
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.modal-panel.trada-contract-editor-modal {
+  width: min(1140px, calc(100vw - 32px));
+  max-width: calc(100vw - 32px);
+  height: auto;
+}
+
+.modal-panel.trada-contract-drafts-modal {
+  width: min(680px, calc(100vw - 32px));
+  max-width: calc(100vw - 32px);
+  height: auto;
+}
+
+@container (max-width: 860px) {
+  .trada-contract-entry__top-grid,
+  .trada-contract-entry__bottom-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .trada-contract-entry__line-row,
+  .trada-contract-entry__line-row.has-remove {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr));
+  }
+  .trada-contract-entry__line-terms {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .trada-contract-entry__line-subtotal {
+    text-align: left;
+  }
+  .trada-contract-entry__commercial-hint {
+    grid-column: auto;
+  }
+}
+
+@container (max-width: 560px) {
+  .trada-contract-entry__signing-row--basic,
+  .trada-contract-entry__signing-row--parties,
+  .trada-contract-entry__signing-row--dates,
+  .trada-contract-entry__line-terms {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 960px) {
+  .trada-contract-entry__top-grid,
+  .trada-contract-entry__bottom-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .trada-contract-entry__line-row,
+  .trada-contract-entry__line-row.has-remove {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr));
+  }
+  .trada-contract-entry__line-terms {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .trada-contract-entry__line-subtotal {
+    text-align: left;
+  }
+  .trada-contract-entry__commercial-hint {
+    grid-column: auto;
+  }
+}
+
+@media (max-width: 640px) {
+  .trada-contract-entry__signing-row--basic,
+  .trada-contract-entry__signing-row--parties,
+  .trada-contract-entry__signing-row--dates,
+  .trada-contract-entry__line-terms {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .trada-contract-entry__draft-row,
+  .trada-contract-entry__file-item {
+    flex-direction: column;
+    align-items: start;
+  }
+}

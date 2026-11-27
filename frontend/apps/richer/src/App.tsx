@@ -18,7 +18,7 @@ import { AppShell,MobileMenuLogoutAction } from "@trada/ui/shell"
 import { ErrorState,FullscreenState,LoadingState,SuccessState } from "@trada/ui/states"
 import { Page, useConfirmDialog } from "@trada/ui/surfaces"
 import { DeletionNoticeCenter, type DeletionNoticeAdapter } from "@trada/ui/deletionNotices"
-import { BarChart3,BookUser,Building2,CalendarClock,FilePenLine,FileText,FolderKanban,Gauge,LogOut,Package,Plus,RefreshCw,ScrollText,Settings,ShieldCheck,Users } from "lucide-react"
+import { BarChart3,BookUser,Building2,CalendarClock,ExternalLink,FileText,FolderKanban,Gauge,LogOut,Package,Plus,RefreshCw,ScrollText,Settings,ShieldCheck,Users } from "lucide-react"
 import { useCallback,useEffect,useMemo,useRef,useState } from "react"
 import { ApiError,folioNoticeRequest,RICHER_SESSION_EXPIRED_EVENT,richerApi,type Bootstrap,type TradeDeal } from "./api"
 import { DeleteResolutionProvider } from "./DeleteResolution"
@@ -41,8 +41,7 @@ type NavigationSubviews = {
 
 type CompletedDraftDestination =
   | { kind: "business"; deal: TradeDeal; tab: BusinessMapTab; label: string }
-  | { kind: "globalLedger"; tab: GlobalLedgerTab; label: string }
-  | { kind: "entry"; label: string };
+  | { kind: "globalLedger"; tab: GlobalLedgerTab; label: string };
 
 function completedDraftDestination(draft: InputDraft, boot: Bootstrap): CompletedDraftDestination | null {
   const completedResourceType = draft.completedResourceType;
@@ -69,7 +68,7 @@ function completedDraftDestination(draft: InputDraft, boot: Bootstrap): Complete
   }
   if (completedResourceType === "other_cost") return business(boot.otherCosts.find((row) => row.id === completedResourceId)?.dealId, "orders", "其他成本记录");
   if (completedResourceType === "settlement_period") return business(boot.settlementPeriods.find((row) => row.id === completedResourceId)?.dealId, "settlements", "对账记录");
-  if (completedResourceType === "party" && boot.parties.some((row) => row.id === completedResourceId)) return { kind: "entry", label: "合同录入" };
+  if (completedResourceType === "party" && boot.parties.some((row) => row.id === completedResourceId)) return { kind: "globalLedger", tab: "contracts", label: "合同管理" };
   return null;
 }
 
@@ -88,7 +87,6 @@ const NAV: Array<{
 }> = [
   { view: "analysis", label: "经营透视", icon: Gauge, group: "经营与财务" },
   { view: "finance", label: "收付款提醒", icon: CalendarClock, group: "经营与财务" },
-  { view: "entry", label: "合同录入", icon: FilePenLine, group: "合同与业务" },
   { view: "business", label: "合同归组", icon: FolderKanban, group: "合同与业务" },
   { view: "globalLedger", label: "合同管理", icon: FileText, group: "合同与业务" },
   { view: "folioGroups", label: "往来集团", icon: Users, group: "Folio" },
@@ -120,7 +118,7 @@ function readNavigationState(): { requestedView: View | null; subviews: Navigati
     ? "business"
     : requestedViewValue === "masterData"
       ? "folioCounterparties"
-    : requestedViewValue === "contracts" || requestedViewValue === "operations" || requestedViewValue === "settlements"
+    : requestedViewValue === "entry" || requestedViewValue === "contracts" || requestedViewValue === "operations" || requestedViewValue === "settlements"
       ? "globalLedger"
       : NAV.some((item) => item.view === requestedViewValue) ? requestedViewValue as View : null;
   const requestedSubview = params.get("subview");
@@ -182,7 +180,7 @@ function roleSummary(actor: Bootstrap['actor']) {
 }
 
 function defaultViewForRole(role: Bootstrap["actor"]["role"]): View {
-  if (role === "sales") return "entry";
+  if (role === "sales") return "business";
   if (role === "finance") return "finance";
   return "analysis";
 }
@@ -383,8 +381,6 @@ export default function App() {
         replaceNavigationState("globalLedger", { ...navigationSubviews, globalLedger: destination.tab });
         return;
       }
-      setView("entry");
-      replaceNavigationState("entry", navigationSubviews);
     } catch (cause) {
       setDraftResumeError(errorMessage(cause));
     }
@@ -567,7 +563,7 @@ export default function App() {
       {showDeletionNotices ? <DeletionNoticeCenter identityKey={boot.actor.authUserId} adapter={deletionNoticeAdapter} /> : null}
       {showWorkflowActions ? (
         <>
-          <WorkflowActions view={view} boot={boot} onOpen={openWorkflow} onNavigate={navigateToView} />
+          <WorkflowActions view={view} boot={boot} onOpen={openWorkflow} />
           <Button icon={<RefreshCw size={15} />} onClick={() => void load()}>刷新</Button>
         </>
       ) : null}
@@ -730,7 +726,7 @@ export default function App() {
   );
 }
 
-function WorkflowActions({ view, boot, onOpen, onNavigate }: { view: View; boot: Bootstrap; onOpen: (selection: Selection) => void; onNavigate: (view: View) => void }) {
+function WorkflowActions({ view, boot, onOpen }: { view: View; boot: Bootstrap; onOpen: (selection: Selection) => void }) {
   if (view === "business" && boot.capabilities.createDeals) {
     return (
       <Button icon={<Plus size={15} />} variant="primary" onClick={() => onOpen({ kind: "deal" })}>新建合同归组</Button>
@@ -738,7 +734,12 @@ function WorkflowActions({ view, boot, onOpen, onNavigate }: { view: View; boot:
   }
   if (view === "globalLedger" && boot.capabilities.manageContracts) {
     return (
-      <Button icon={<Plus size={15} />} variant="primary" onClick={() => onNavigate("entry")}>合同录入</Button>
+      <a
+        className="button button--primary"
+        href={`${TRADA_DEPLOY_BASE_PATHS.pacta.replace(/\/$/, "")}/?view=contract-entry`}
+      >
+        <ExternalLink aria-hidden="true" size={14} /> 去 Pacta 录入合同
+      </a>
     );
   }
   return null;

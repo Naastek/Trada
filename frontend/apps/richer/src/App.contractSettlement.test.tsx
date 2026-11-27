@@ -251,7 +251,7 @@ describe('Richer management accounting workspace', () => {
     const base = responses[`${API}/bootstrap`] as { capabilities: Record<string, boolean>; [key: string]: unknown }
     const source = { id: 'qa-auto-supplier', name: 'Folio 华东供应商', taxId: null, customerGroupId: null, customerGroupName: null, roles: ['supplier'], contactName: null, contactPhone: null, status: 'active', createdAt: '', updatedAt: '' }
     mockApi({ [`${API}/bootstrap`]: { ...base, actor: salesActor, capabilities: { ...base.capabilities, manageMasterData: false, createParties: false, assignDealOwners: false, settle: false, rebuildReporting: false, viewAudit: false, globalReporting: false } }, [`${API}/parties`]: { parties: [...(responses[`${API}/parties`] as { parties: unknown[] }).parties, source] } })
-    render(<App />); await screen.findByRole('heading', { name: '合同录入' }); openGlobalLedger(); openContractEntry(); selectContractBusiness()
+    render(<App />); await screen.findByRole('heading', { name: '合同归组' }); openGlobalLedger(); openContractEntry(); selectContractBusiness()
     fireEvent.click(screen.getByRole('combobox', { name: '选择供应商往来主体' }))
     expect(screen.getByRole('option', { name: source.name })).toBeInTheDocument()
   })
@@ -270,7 +270,7 @@ describe('Richer management accounting workspace', () => {
     }
     mockApi({ [`${API}/bootstrap`]: { ...defaultBootstrap, actor: salesActor, capabilities: salesCapabilities } })
     render(<App />)
-    expect(await screen.findByRole('heading', { name: '合同录入' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '合同归组' })).toBeInTheDocument()
 
     expect(screen.queryByRole('button', { name: '基础档案' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '新增往来主体' })).not.toBeInTheDocument()
@@ -319,9 +319,9 @@ describe('Richer management accounting workspace', () => {
     vi.stubGlobal('fetch', vi.fn(() => json({ message: '请先登录 PassAuth' }, 401))); const first = render(<App />); expect(await screen.findByRole('heading', { name: 'PassAuth 登录' })).toBeInTheDocument(); first.unmount()
     vi.stubGlobal('fetch', vi.fn(() => json({ message: 'Richer 本地账号不存在或已停用' }, 403))); render(<App />); expect(await screen.findByText('暂无 Richer 访问权限')).toBeInTheDocument()
   })
-  it('organizes Richer around the 4 core business menus instead of separate object pages', async () => {
+  it('organizes Richer around the core business accounting menus without standalone 合同录入', async () => {
     mockApi(); render(<App />); await screen.findByText('经营透视摘要')
-    expect(navButton('合同录入')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '合同录入' })).not.toBeInTheDocument()
     expect(navButton('资金与利润')).toBeInTheDocument()
     expect(navButton('合同管理')).toBeInTheDocument()
     expect(navButton('业务项目')).toBeInTheDocument()
@@ -386,9 +386,10 @@ describe('Richer management accounting workspace', () => {
   })
   it('gives sales an owner-scoped journey without settlement writes', async () => {
     const salesActor = { ...actor, authUserId: 'u-sales', displayName: '销售甲', role: 'sales' as const }; const salesCapabilities = { manageMasterData: false, createCustomers: true, createParties: true, createProducts: true, createDeals: true, createBusinessPortfolios: false, manageBusinessPortfolios: false, assignDealOwners: false, recordExecutions: true, recordFreight: true, manageContracts: true, uploadDocuments: true, settle: false, rebuildReporting: false, viewAudit: false, globalReporting: false }
-    const fetch = mockApi({ [`${API}/bootstrap`]: { ...(responses[`${API}/bootstrap`] as object), actor: salesActor, capabilities: salesCapabilities, currencies: ['CNY', 'USD', 'HKD', 'EUR'], taxBasisRequired: true }, [`${API}/reporting/summary`]: { summary: { ...reportingSummary, scope: 'owner' as const } } }); render(<App />); expect(await screen.findByRole('heading', { name: '合同录入' })).toBeInTheDocument()
+    const fetch = mockApi({ [`${API}/bootstrap`]: { ...(responses[`${API}/bootstrap`] as object), actor: salesActor, capabilities: salesCapabilities, currencies: ['CNY', 'USD', 'HKD', 'EUR'], taxBasisRequired: true }, [`${API}/reporting/summary`]: { summary: { ...reportingSummary, scope: 'owner' as const } } }); render(<App />); expect(await screen.findByRole('heading', { name: '合同归组' })).toBeInTheDocument()
     expect(fetch.mock.calls.map(([input]) => String(input))).not.toContain(`${API}/audit`); expect(screen.queryByRole('button', { name: '权限与审计' })).not.toBeInTheDocument(); expect(screen.queryByRole('button', { name: '提交核对' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '基础档案' })).not.toBeInTheDocument()
+    openContractEntry()
     fireEvent.click(screen.getByRole('combobox', { name: '选择供应商往来主体' }))
     expect(screen.getByRole('button', { name: '新增供应商' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('combobox', { name: '选择产品 1' }))

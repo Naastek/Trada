@@ -699,4 +699,175 @@ describe('Richer + Folio Core PG single-transaction contracts', () => {
       rmSync(dir, { recursive: true, force: true })
     }
   })
+
+  it('syncs Folio commercial terms & contract_lines into Richer while protecting stage-price history and confirmed settlements, and guards internal Qwen relay endpoints', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'richer-commercial-sync-'))
+    try {
+      const { pool, repo, profiles } = await createCoreRicherFixture()
+      await pool.query(`
+        ALTER TABLE settlement_periods ADD COLUMN IF NOT EXISTS legal_contract_id text;
+        ALTER TABLE settlement_periods ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT 'open';
+        INSERT INTO categories (id, name) VALUES ('cat-s', '薯制品');
+        INSERT INTO own_entities (id, name, short_name) VALUES ('own-s', '恒伟实创', '恒伟');
+        INSERT INTO parties (id, name) VALUES ('sup-s', '爱味客');
+        INSERT INTO party_roles (id, party_id, role) VALUES ('pr-s', 'sup-s', 'supplier');
+        INSERT INTO products (id, code, name, category_id) VALUES
+          ('p-1', 'FP-000001', '1/4细薯', 'cat-s'),
+          ('p-2', 'FP-000002', '3/8粗薯', 'cat-s');
+        INSERT INTO folio.records (id, kind, code, fields) VALUES
+          ('fe-own-s', 'entities', 'FE-000001', '{"全名":"恒伟实创"}'::jsonb),
+          ('fe-sup-s', 'entities', 'FE-000002', '{"全名":"爱味客"}'::jsonb),
+          ('fp-1-s', 'products', 'FP-000001', '{"产品名称":"1/4细薯"}'::jsonb),
+          ('fp-2-s', 'products', 'FP-000002', '{"产品名称":"3/8粗薯"}'::jsonb);
+        INSERT INTO folio_source_bindings (id, source_table, source_id, folio_record_id) VALUES
+          ('bs-1', 'own_entities', 'own-s', 'fe-own-s'),
+          ('bs-2', 'parties', 'sup-s', 'fe-sup-s'),
+          ('bs-3', 'products', 'p-1', 'fp-1-s'),
+          ('bs-4', 'products', 'p-2', 'fp-2-s');
+      `)
+
+      const folioContract = await createFolioContract(pool, {
+        title: '爱味客商业条款合同',
+        originalContractNumber: 'CG-TERM-01',
+        contractKind: 'purchase',
+        documentNature: 'formal',
+        ownEntityIds: ['fe-own-s'],
+        counterpartyEntityIds: ['fe-sup-s'],
+        currency: 'CNY',
+        totalAmount: 196000,
+        commercialTermsScope: 'per_product',
+        taxBasis: 'tax_inclusive',
+        tradeTerm: 'DDP',
+        priceBasis: 'delivered',
+        paymentDays: 30,
+        productQuotas: [
+          {
+            productId: 'fp-1-s',
+            agreedQuantity: 1000,
+            agreedUnit: '箱',
+            unitWeightKg: 10,
+            pricingMode: 'unit_price',
+            unitPrice: 120,
+            lineTotalAmount: 120000,
+            taxRate: 13,
+            taxBasis: 'tax_inclusive',
+            tradeTerm: 'DDP',
+            paymentDays: 30,
+          },
+          {
+            productId: 'fp-2-s',
+            agreedQuantity: 500,
+            agreedUnit: '箱',
+            unitWeightKg: 12,
+            pricingMode: 'total_amount',
+            lineTotalAmount: 76000,
+            taxRate: 9,
+            taxBasis: 'tax_exclusive',
+            tradeTerm: 'EXW',
+            paymentDays: 45,
+          },
+        ],
+        actorAuthUserId: admin.authUserId,
+      })
+
+      const app = createApp({
+        coreDbPool: pool,
+        profileRepository: profiles,
+        businessRepository: repo,
+        documentStorage: new FileDocumentStorage(dir),
+        internalPlatformToken: 'secret-internal-tok',
+        auth: {
+          authOverride: {
+            authUserId: admin.authUserId,
+            username: 'admin',
+            displayName: admin.displayName,
+            role: 'admin',
+            isPlatformAdmin: true,
+          },
+        },
+      })
+
+      // 1. Initial read syncs commercial terms & contract_lines 1:1
+      const res1 = await request(app).get('/api/legal-contracts').set('Cookie', 'passauth_session=ok').expect(200)
+      expect(res1.body.legalContracts).toHaveLength(1)
+      const lc = res1.body.legalContracts[0]
+      expect(lc).toMatchObject({
+        folioContractId: folioContract.id,
+        currency: 'CNY',
+        taxBasis: 'tax_inclusive',
+        paymentDays: 30,
+      })
+      expect(Number(lc.totalAmount)).toBe(196000)
+
+      const lines1 = (await pool.query('SELECT product_id, unit_price, total_amount, tax_rate, trade_term, payment_days FROM contract_lines WHERE contract_id = $1 ORDER BY sort_order ASC', [lc.id])).rows
+      expect(lines1).toHaveLength(2)
+      expect(Number(lines1[0].unit_price)).toBe(120)
+      expect(lines1[0].trade_term).toBe('DDP')
+      expect(Number(lines1[1].total_amount)).toBe(76000)
+      expect(lines1[1].trade_term).toBe('EXW')
+      expect(lines1[1].payment_days).toBe(45)
+
+      // 2. Stage-price history protection: once valid_from is set on contract_lines, Folio edits must NOT clobber contract_lines
+      await pool.query(`UPDATE contract_lines SET valid_from = '2026-09-01' WHERE contract_id = $1`, [lc.id])
+      await new Promise((r) => setTimeout(r, 15))
+      await updateFolioContract(pool, folioContract.id, {
+        expectedVersion: folioContract.version,
+        title: '爱味客商业条款合同（调价后）',
+        originalContractNumber: 'CG-TERM-01',
+        contractKind: 'purchase',
+        documentNature: 'formal',
+        ownEntityIds: ['fe-own-s'],
+        counterpartyEntityIds: ['fe-sup-s'],
+        currency: 'CNY',
+        totalAmount: 220000,
+        commercialTermsScope: 'per_product',
+        taxBasis: 'tax_inclusive',
+        tradeTerm: 'DDP',
+        paymentDays: 60,
+        productQuotas: [
+          { productId: 'fp-1-s', agreedQuantity: 1000, agreedUnit: '箱', pricingMode: 'unit_price', unitPrice: 999, lineTotalAmount: 999000, taxRate: 13 },
+        ],
+        status: 'active',
+        actorAuthUserId: admin.authUserId,
+      })
+      await request(app).get('/api/legal-contracts').set('Cookie', 'passauth_session=ok').expect(200)
+      const linesAfterStage = (await pool.query('SELECT unit_price FROM contract_lines WHERE contract_id = $1 ORDER BY sort_order ASC', [lc.id])).rows
+      expect(linesAfterStage).toHaveLength(2)
+      expect(Number(linesAfterStage[0].unit_price)).toBe(120)
+
+      // 3. Confirmed settlement lock protection: header commercial fields are not overwritten when settled
+      await pool.query(`INSERT INTO settlement_periods (id, deal_id, legal_contract_id, status) VALUES ('sp-lock-1', 'd-lock', $1, 'confirmed')`, [lc.id])
+      const latestFolio = (await pool.query<{ version: number }>('SELECT version FROM folio.contracts WHERE id = $1', [folioContract.id])).rows[0]!
+      await new Promise((r) => setTimeout(r, 15))
+      await updateFolioContract(pool, folioContract.id, {
+        expectedVersion: latestFolio.version,
+        title: '爱味客商业条款合同（锁账后改价）',
+        originalContractNumber: 'CG-TERM-01',
+        contractKind: 'purchase',
+        documentNature: 'formal',
+        ownEntityIds: ['fe-own-s'],
+        counterpartyEntityIds: ['fe-sup-s'],
+        currency: 'USD',
+        totalAmount: 555555,
+        paymentDays: 90,
+        status: 'active',
+        actorAuthUserId: admin.authUserId,
+      })
+      const resLocked = await request(app).get('/api/legal-contracts').set('Cookie', 'passauth_session=ok').expect(200)
+      expect(resLocked.body.legalContracts[0].currency).toBe('CNY')
+      expect(Number(resLocked.body.legalContracts[0].totalAmount)).toBe(220000)
+      expect(resLocked.body.legalContracts[0].paymentDays).toBe(60)
+
+      // 4. Internal Qwen relay requires X-Trada-Internal-Token and never exposes API keys
+      await request(app).get('/internal/platform/contract-recognition/status').expect(401)
+      const statusRes = await request(app)
+        .get('/internal/platform/contract-recognition/status')
+        .set('X-Trada-Internal-Token', 'secret-internal-tok')
+        .expect(200)
+      expect(statusRes.body).toMatchObject({ provider: 'qwen' })
+      expect(JSON.stringify(statusRes.body)).not.toContain('apiKey')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
 })
