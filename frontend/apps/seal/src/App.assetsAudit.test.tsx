@@ -219,7 +219,7 @@ describe('Seal workspace', () => {
     render(<App />)
 
     await screen.findByRole('heading', { name: '工作台' })
-    fireEvent.click(screen.getByRole('button', { name: '印章库' }))
+    fireEvent.click(screen.getByRole('button', { name: '印章与签名' }))
 
     expect(await screen.findByText('合同专用章')).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '印章与签名' })).toBeInTheDocument()
@@ -247,10 +247,10 @@ describe('Seal workspace', () => {
 
     await screen.findByRole('heading', { name: '工作台' })
     const navigation = screen.getByRole('navigation', { name: 'Seal 导航' })
-    expect(within(navigation).getByRole('button', { name: '操作日志' })).toBeEnabled()
-    expect(within(navigation).getByRole('button', { name: '印章库' })).toBeDisabled()
+    expect(within(navigation).getByRole('button', { name: '用印归档' })).toBeEnabled()
+    expect(within(navigation).getByRole('button', { name: '印章与签名' })).toBeDisabled()
     expect(within(navigation).queryByRole('button', { name: '飞书集成' })).not.toBeInTheDocument()
-    fireEvent.click(within(navigation).getByRole('button', { name: '印章库' }))
+    fireEvent.click(within(navigation).getByRole('button', { name: '印章与签名' }))
     expect(screen.getByRole('heading', { name: '工作台' })).toBeInTheDocument()
   })
 
@@ -313,7 +313,7 @@ describe('Seal workspace', () => {
     render(<App />)
 
     await screen.findByRole('heading', { name: '工作台' })
-    fireEvent.click(screen.getByRole('button', { name: '印章库' }))
+    fireEvent.click(screen.getByRole('button', { name: '印章与签名' }))
 
     expect(await screen.findByText('合同专用章')).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '印章与签名' })).toBeInTheDocument()
@@ -339,10 +339,10 @@ describe('Seal workspace', () => {
     render(<App />)
 
     await screen.findByRole('navigation', { name: 'Seal 导航' })
-    expect(await screen.findByRole('heading', { name: '操作日志' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '用印归档' })).toBeInTheDocument()
     expect(screen.queryByText('暂无可进入的页面')).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '操作日志' })).toBeEnabled()
-    expect(screen.getByRole('button', { name: '印章库' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '用印归档' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: '印章与签名' })).toBeDisabled()
     expect(screen.queryByRole('button', { name: '飞书集成' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '工作台' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '新建用印' })).not.toBeInTheDocument()
@@ -373,7 +373,7 @@ describe('Seal workspace', () => {
     )
     render(<App />)
 
-    fireEvent.click(await screen.findByRole('button', { name: '操作日志' }))
+    fireEvent.click(await screen.findByRole('button', { name: '用印归档' }))
 
     expect(await screen.findByText('无下载权限')).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: '下载 PDF' })).not.toBeInTheDocument()

@@ -21,16 +21,16 @@ describe('Feishu cross-view browser history guard', () => {
   it('keeps the accepted business editor when the personal settings shortcut is declined', async () => {
     window.history.replaceState(null, '', '/trada/passauth/?view=feishu&integration=seal&connection=primary')
     render(<App />)
-    const original = await screen.findByTitle('用印归档飞书集成') as HTMLIFrameElement
+    const original = await screen.findByTitle('Seal 飞书集成') as HTMLIFrameElement
     const accepted = window.location.href
     const guard = vi.fn((event: Event) => (event as CustomEvent).detail.respond(Promise.resolve(false)))
     original.contentWindow!.addEventListener(FEISHU_EMBED_LEAVE_EVENT, guard)
     fireEvent.click(screen.getByRole('button', { name: '打开导航菜单' }))
-    fireEvent.click(screen.getByRole('button', { name: '飞书设置' }))
+    fireEvent.click(screen.getAllByRole('button', { name: '飞书账号' }).at(-1)!)
     await waitFor(() => expect(guard).toHaveBeenCalledTimes(1))
     await waitFor(() => expect(window.location.href).toBe(accepted))
-    expect(screen.getByTitle('用印归档飞书集成')).toBe(original)
-    expect(screen.queryByRole('dialog', { name: '飞书设置' })).not.toBeInTheDocument()
+    expect(screen.getByTitle('Seal 飞书集成')).toBe(original)
+    expect(screen.queryByRole('dialog', { name: '飞书账号绑定' })).not.toBeInTheDocument()
   })
 
   it.each(['back', 'forward'] as const)('restores the exact Feishu entry when %s navigation is declined', async direction => {
@@ -46,14 +46,14 @@ describe('Feishu cross-view browser history guard', () => {
       await screen.findByRole('heading', { name: '我的账号' })
       await act(async () => window.history.back())
     }
-    const original = await screen.findByTitle('用印归档飞书集成') as HTMLIFrameElement
+    const original = await screen.findByTitle('Seal 飞书集成') as HTMLIFrameElement
     const accepted = window.location.href
     const guard = vi.fn((event: Event) => (event as CustomEvent).detail.respond(Promise.resolve(false)))
     original.contentWindow!.addEventListener(FEISHU_EMBED_LEAVE_EVENT, guard)
     await act(async () => window.history[direction]())
     await waitFor(() => expect(guard).toHaveBeenCalledTimes(1))
     await waitFor(() => expect(window.location.href).toBe(accepted))
-    expect(screen.getByTitle('用印归档飞书集成')).toBe(original)
+    expect(screen.getByTitle('Seal 飞书集成')).toBe(original)
     expect(screen.getByRole('heading', { name: '飞书集成' })).toBeInTheDocument()
   })
 })

@@ -34,6 +34,6 @@ describe('business permission presentation', () => {
     expect(stokaLocalStatusLabel('inactive')).toBe('停用')
     expect(richerLocalStatusLabel('active')).toBe('启用')
     expect(richerLocalStatusLabel('inactive')).toBe('停用')
-    expect(stokaRoleDescription('dashboard_viewer')).toBe('只读查看总览、缺口、预警和系统设置')
+    expect(stokaRoleDescription('dashboard_viewer')).toBe('只读查看总览、缺口、预警和 Stoka 设置')
   })
 })

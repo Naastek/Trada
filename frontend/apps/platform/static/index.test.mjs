@@ -251,7 +251,7 @@ function staticLauncherGroups(source) {
 
 test('root page shows an authenticated app switcher and keeps the login fallback for guests', () => {
   assert.match(html, /Trada/)
-  assert.match(html, /应用切换器/)
+  assert.match(html, /所有应用/)
   assert.match(html, /<script type="module" src="\/trada\/install\.js"><\/script>/)
   assert.match(installScript, /正在检查登录状态/)
   assert.match(installScript, /已登录/)
@@ -323,7 +323,7 @@ test('root switcher revalidates stale sessions before navigation and reacts to s
 
 test('root page exposes the same explicit browser identity contract as runtime Apps', () => {
   assert.match(html, /<link rel="icon" type="image\/svg\+xml" href="\.\/assets\/trada-favicon\.svg" \/>/)
-  assert.match(html, /<title>Trada｜应用切换器<\/title>/)
+  assert.match(html, /<title>Trada｜所有应用<\/title>/)
   assert.match(favicon, /viewBox="0 0 32 32"/)
   assert.match(favicon, /<rect\b[^>]*rx="7"/)
   assert.match(favicon, /#15241f/)

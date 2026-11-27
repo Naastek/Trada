@@ -24,7 +24,7 @@ export function ArchiveResultDialogs({ finalizedCase, finalizedBatchFiles, canDo
           <p>
             {canDownloadArchivedPdfs
               ? canOpenArchive
-                ? '归档 PDF 已生成。你可以现在下载，也可以稍后在“操作日志”中再次下载。'
+                ? '归档 PDF 已生成。你可以现在下载，也可以稍后在“用印归档”中再次下载。'
                 : '归档 PDF 已生成。你可以现在下载。'
               : '归档 PDF 已生成。当前账号没有下载权限。'}
           </p>

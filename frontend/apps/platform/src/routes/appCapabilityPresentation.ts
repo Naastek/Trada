@@ -12,9 +12,9 @@ export const DERIVED_APP_CAPABILITIES = {
   expenses: [
     { label: '创建报销、上传及识别发票、复核与纠错', scope: '仅本人批次，管理员也不例外' },
     { label: '导出报销 Excel / PDF、提交飞书审批', scope: '仅本人批次；飞书提交需完成连接和映射' },
-    { label: '查看飞书审批收件箱', scope: '普通用户仅本人；平台管理员可看全局' },
+    { label: '查看审批进展', scope: '普通用户仅本人；系统管理员可看全局' },
     { label: '维护共享规则、导入导出备份及测试规则', scope: '共享配置', admin: true },
-    { label: '查看共享审计、管理 PDF 与飞书集成设置', scope: '共享配置', admin: true },
+    { label: '查看变更记录、管理导出单据信息栏与飞书集成', scope: '共享配置', admin: true },
   ],
   calculator: [
     { label: '执行测算', scope: '当前测算' },
@@ -40,7 +40,7 @@ export const FIXED_CAPABILITY_CONDITIONS = {
     ['资料可见范围', '客户授权及主体可见范围另行生效；产品共享可见，常用设置不授予权限'],
   ],
   stoka: [
-    ['飞书库存导入', '同时具备库存编辑和船期编辑权限'],
+    ['库存与船期网页录入', '同时具备库存编辑和船期编辑权限'],
     ['库存仓库匹配', '同时具备库存编辑、船期编辑和业务参数管理权限'],
     ['计划、订单仓库匹配', 'Stoka 管理员角色及业务参数管理权限'],
   ],

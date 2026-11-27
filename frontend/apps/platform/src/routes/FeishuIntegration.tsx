@@ -1,66 +1,95 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Link2, Receipt, Stamp } from 'lucide-react'
+import { Receipt, Stamp } from 'lucide-react'
 import { getTradaApp } from '@trada/shared/appManifest'
 import { Page } from '@trada/ui/surfaces'
 import { EmptyState, ErrorState } from '@trada/ui/states'
 import { notifySessionRevoked } from '@trada/ui/sessionGuard'
 import { usePreviewChrome } from '@trada/ui/shell'
 import { FeishuPersonalSettings } from '../../../../integrations/feishuIdentity'
-import { FEISHU_EMBED_LEAVE_EVENT, type FeishuIntegrationSection } from '../../../../integrations/feishuIdentity/navigation'
+import { FEISHU_EMBED_LEAVE_EVENT } from '../../../../integrations/feishuIdentity/navigation'
 import type { CurrentAccount } from '../api'
 import { detailHistoryIndex, markDetailHistoryEntry, pushPassAuthViewHistory } from './passAuthHistory'
 
-const sections = [
-  { key: 'personal', label: '我的飞书账号', icon: Link2 },
-  { key: 'seal', label: getTradaApp('seal').chineseName, icon: Stamp },
-  { key: 'expenses', label: getTradaApp('expenses').chineseName, icon: Receipt },
+type AdminFeishuIntegrationSection = 'seal' | 'expenses'
+
+const adminSections = [
+  { key: 'seal', label: `${getTradaApp('seal').label} ${getTradaApp('seal').chineseName}`, iframeTitle: `${getTradaApp('seal').label} 飞书集成`, icon: Stamp },
+  { key: 'expenses', label: `${getTradaApp('expenses').label} ${getTradaApp('expenses').chineseName}`, iframeTitle: `${getTradaApp('expenses').label} 飞书集成`, icon: Receipt },
 ] as const
-function allowedSections(account: CurrentAccount) {
-  return sections.filter(item => item.key === 'personal' || account.isPlatformAdmin || account.grants.some(grant => grant.moduleKey === item.key && grant.enabled))
-}
-function selectedSection(account: CurrentAccount): FeishuIntegrationSection {
+
+function selectedAdminSection(): AdminFeishuIntegrationSection {
   const requested = new URLSearchParams(window.location.search).get('integration')
-  return allowedSections(account).find(item => item.key === requested)?.key ?? 'personal'
+  return adminSections.find(item => item.key === requested)?.key ?? 'seal'
 }
-function normalizeSectionUrl(account: CurrentAccount): FeishuIntegrationSection {
-  const selected = selectedSection(account)
+
+function normalizeAdminSectionUrl(): AdminFeishuIntegrationSection {
+  const selected = selectedAdminSection()
   const url = new URL(window.location.href)
+  url.searchParams.set('view', 'feishu')
   url.searchParams.set('integration', selected)
-  if (selected === 'personal') {
-    url.searchParams.delete('connection')
-    url.searchParams.delete('integrationPage')
-  }
   const destination = url.pathname + url.search + url.hash
   if (destination !== window.location.pathname + window.location.search + window.location.hash) {
     window.history.replaceState(window.history.state, '', destination)
   }
   return selected
 }
+
+function normalizePersonalAccountUrl() {
+  const url = new URL(window.location.href)
+  url.searchParams.set('view', 'feishu-account')
+  url.searchParams.delete('integration')
+  url.searchParams.delete('connection')
+  url.searchParams.delete('integrationPage')
+  const destination = url.pathname + url.search + url.hash
+  if (destination !== window.location.pathname + window.location.search + window.location.hash) {
+    window.history.replaceState(window.history.state, '', destination)
+  }
+}
+
 function integrationRouteKey() {
   const query = new URLSearchParams(window.location.search)
-  return [query.get('integration') ?? 'personal', query.get('integrationPage') ?? 'settings', query.get('connection') ?? ''].join(':')
+  return [query.get('integration') ?? 'seal', query.get('integrationPage') ?? 'settings', query.get('connection') ?? ''].join(':')
 }
-function frameSource(section: FeishuIntegrationSection) {
+
+function frameSource(section: AdminFeishuIntegrationSection) {
   const query = new URLSearchParams(window.location.search)
   const page = section === 'expenses' && query.get('integrationPage') === 'identities' ? 'feishu-identities' : 'feishu'
   const connection = query.get('connection')
-  return section === 'personal' ? '' : `/trada/${section}/?view=${page}&integrationEmbed=1${connection ? `&connection=${encodeURIComponent(connection)}` : ''}`
+  return `/trada/${section}/?view=${page}&integrationEmbed=1${connection ? `&connection=${encodeURIComponent(connection)}` : ''}`
 }
+
+export function FeishuAccountPage() {
+  const preview = usePreviewChrome()
+  useEffect(() => {
+    normalizePersonalAccountUrl()
+    const onHistory = () => {
+      const view = new URLSearchParams(window.location.search).get('view')
+      if (view === 'feishu' || view === 'feishu-account') normalizePersonalAccountUrl()
+    }
+    window.addEventListener('popstate', onHistory)
+    return () => window.removeEventListener('popstate', onHistory)
+  }, [])
+  return <Page title="飞书账号" className="feishu-integration-page">
+    {preview?.banner ? <EmptyState message="飞书账号不可在只读模拟中查看" /> : <FeishuPersonalSettings />}
+  </Page>
+}
+
 export function FeishuIntegration({ account, onRegisterLeaveGuard }: {
   account: CurrentAccount
   onRegisterLeaveGuard: (guard: (() => Promise<boolean>) | null) => void
 }) {
   const [leaveBlocked, setLeaveBlocked] = useState(false)
-  const [section, setSection] = useState(() => selectedSection(account))
+  const [section, setSection] = useState<AdminFeishuIntegrationSection>(() => selectedAdminSection())
   const [frameRevision, setFrameRevision] = useState(0)
   const acceptedLocation = useRef(window.location.pathname + window.location.search + window.location.hash)
   const acceptedHistoryIndex = useRef(detailHistoryIndex() ?? 0)
-  const [source, setSource] = useState(() => frameSource(selectedSection(account)))
+  const [source, setSource] = useState(() => frameSource(selectedAdminSection()))
   const currentRoute = useRef(integrationRouteKey())
   const frame = useRef<HTMLIFrameElement>(null)
   const pendingLeave = useRef<Promise<boolean> | null>(null)
   const preview = usePreviewChrome()
-  const available = allowedSections(account)
+  const isAdmin = account.isPlatformAdmin
+
   const prepareLeave = useCallback(async () => {
     const child = frame.current?.contentWindow
     if (!child) return true
@@ -84,10 +113,19 @@ export function FeishuIntegration({ account, onRegisterLeaveGuard }: {
     pendingLeave.current = request
     return request
   }, [])
-  useEffect(() => { onRegisterLeaveGuard(prepareLeave); return () => onRegisterLeaveGuard(null) }, [onRegisterLeaveGuard, prepareLeave])
+
   useEffect(() => {
+    onRegisterLeaveGuard(isAdmin ? prepareLeave : null)
+    return () => onRegisterLeaveGuard(null)
+  }, [isAdmin, onRegisterLeaveGuard, prepareLeave])
+
+  useEffect(() => {
+    if (!isAdmin) {
+      normalizePersonalAccountUrl()
+      return
+    }
     if (detailHistoryIndex() === null) markDetailHistoryEntry(acceptedHistoryIndex.current)
-    const next = normalizeSectionUrl(account)
+    const next = normalizeAdminSectionUrl()
     if (next !== section) {
       setSection(next)
       setSource(frameSource(next))
@@ -95,9 +133,10 @@ export function FeishuIntegration({ account, onRegisterLeaveGuard }: {
     currentRoute.current = integrationRouteKey()
     acceptedLocation.current = window.location.pathname + window.location.search + window.location.hash
     acceptedHistoryIndex.current = detailHistoryIndex() ?? acceptedHistoryIndex.current
-  }, [account, section])
+  }, [isAdmin, section])
 
   useEffect(() => {
+    if (!isAdmin) return
     const expired = (event: MessageEvent) => {
       if (event.origin !== window.location.origin || event.source !== frame.current?.contentWindow) return
       if (event.data?.type === 'trada:feishu-integration-session-expired') notifySessionRevoked()
@@ -118,7 +157,7 @@ export function FeishuIntegration({ account, onRegisterLeaveGuard }: {
       if (currentRoute.current === integrationRouteKey()) return
       void prepareLeave().then(allowed => {
         if (!allowed) return
-        const next = normalizeSectionUrl(account)
+        const next = normalizeAdminSectionUrl()
         setSection(next)
         setSource(frameSource(next))
         setFrameRevision(value => value + 1)
@@ -130,8 +169,9 @@ export function FeishuIntegration({ account, onRegisterLeaveGuard }: {
     window.addEventListener('message', expired)
     window.addEventListener('popstate', history)
     return () => { window.removeEventListener('message', expired); window.removeEventListener('popstate', history) }
-  }, [account, prepareLeave, section])
-  async function select(next: FeishuIntegrationSection) {
+  }, [isAdmin, prepareLeave, section])
+
+  async function select(next: AdminFeishuIntegrationSection) {
     if (next === section || !await prepareLeave()) return
     const url = new URL(window.location.href)
     url.searchParams.set('integration', next)
@@ -144,13 +184,18 @@ export function FeishuIntegration({ account, onRegisterLeaveGuard }: {
     acceptedLocation.current = window.location.pathname + window.location.search + window.location.hash
     acceptedHistoryIndex.current = detailHistoryIndex() ?? acceptedHistoryIndex.current
   }
+
+  if (!isAdmin) {
+    return <FeishuAccountPage />
+  }
+
   return <Page title="飞书集成" className="feishu-integration-page">
-    {leaveBlocked ? <ErrorState message="请先保存或结束当前编辑。" /> : null}
-    {preview?.banner ? <EmptyState message="飞书配置不可在模拟中查看" /> : <div className="feishu-integration-layout">
+    {leaveBlocked ? <ErrorState message="请先保存或退出当前编辑。" /> : null}
+    {preview?.banner ? <EmptyState message="飞书集成不可在只读模拟中查看" /> : <div className="feishu-integration-layout">
       <nav className="feishu-integration-options" aria-label="飞书集成选项">
-        {available.map(({ key, label, icon: Icon }) => <button type="button" key={key} aria-current={section === key ? 'page' : undefined} className={`feishu-integration-option${section === key ? ' feishu-integration-option--active' : ''}`} onClick={() => void select(key)}><Icon aria-hidden="true" size={16} /><span>{label}</span></button>)}
+        {adminSections.map(({ key, label, icon: Icon }) => <button type="button" key={key} aria-current={section === key ? 'page' : undefined} className={`feishu-integration-option${section === key ? ' feishu-integration-option--active' : ''}`} onClick={() => void select(key)}><Icon aria-hidden="true" size={16} /><span>{label}</span></button>)}
       </nav>
-      {section === 'personal' ? <FeishuPersonalSettings /> : <iframe ref={frame} key={`${source}:${frameRevision}`} title={`${sections.find(item => item.key === section)?.label}飞书集成`} className="feishu-integration-frame" src={source} sandbox="allow-same-origin allow-scripts allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox allow-downloads" />}
+      <iframe ref={frame} key={`${source}:${frameRevision}`} title={adminSections.find(item => item.key === section)?.iframeTitle} className="feishu-integration-frame" src={source} sandbox="allow-same-origin allow-scripts allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox allow-downloads" />
     </div>}
   </Page>
 }

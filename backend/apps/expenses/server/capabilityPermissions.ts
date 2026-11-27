@@ -26,7 +26,7 @@ export const CAPABILITY_CATALOG: CapabilityItem[] = [
   { key: 'invoices.recognize', label: '识别发票', group: '发票', requires: ['batches.view'] },
   { key: 'batches.export', label: '导出报销 Excel / PDF', group: '报销', requires: ['batches.view'] },
   { key: 'approvals.submit', label: '提交飞书审批', group: '审批', requires: ['batches.view'] },
-  { key: 'approvals.view', label: '查看本人审批收件箱', group: '审批' },
+  { key: 'approvals.view', label: '查看本人审批进展', group: '审批' },
   { key: 'rules.manage', label: '维护共享规则、备份与审计', group: '管理', adminOnly: true },
   { key: 'settings.manage', label: '维护 PDF 与飞书集成设置', group: '管理', adminOnly: true },
 ]

@@ -130,7 +130,7 @@ describe('Seal workspace', () => {
     vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ ...bootstrap, cases: [bootstrap.cases[0], archivedCase] })))
     render(<App />)
 
-    fireEvent.click(await screen.findByRole('button', { name: '操作日志' }))
+    fireEvent.click(await screen.findByRole('button', { name: '用印归档' }))
 
     expect(await screen.findByText('正式归档合同用印')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /正式提交并归档/ })).not.toBeInTheDocument()
@@ -511,7 +511,7 @@ describe('Seal workspace', () => {
     const finalizeCallIndex = fetchMock.mock.calls.findIndex((call) => String(call[0]).endsWith('/api/cases/case-1/finalize'))
     expect(patchCallIndex).toBeGreaterThan(-1)
     expect(finalizeCallIndex).toBeGreaterThan(patchCallIndex)
-    expect(await screen.findByRole('heading', { name: '操作日志' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '用印归档' })).toBeInTheDocument()
     const successDialog = await screen.findByRole('dialog', { name: '正式提交成功' })
     expect(successDialog).toBeInTheDocument()
     expect(within(successDialog).getByRole('link', { name: '下载 PDF' })).toHaveAttribute(
@@ -625,7 +625,7 @@ describe('Seal workspace', () => {
 
     await openDraft()
     fireEvent.click(screen.getByRole('button', { name: '用户菜单' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: '退出到登录页' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '退出登录' }))
 
     expect(await screen.findByRole('dialog', { name: '离开前保存草稿？' })).toBeInTheDocument()
     expect(confirmSpy).not.toHaveBeenCalled()
@@ -666,7 +666,7 @@ describe('Seal workspace', () => {
 
     await openDraft()
     fireEvent.click(screen.getByRole('button', { name: '用户菜单' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: '退出到登录页' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '退出登录' }))
     fireEvent.click(await screen.findByRole('button', { name: '不保存离开' }))
 
     await waitFor(() =>
@@ -699,7 +699,7 @@ describe('Seal workspace', () => {
 
     expect(await screen.findByRole('heading', { name: '工作台' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '用户菜单' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: '退出到登录页' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '退出登录' }))
 
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent('退出失败')

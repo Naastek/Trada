@@ -123,7 +123,7 @@ describe('independent shared Feishu identity store',()=>{
     expect(()=>store.revoke('account-a','tenant-a',0)).toThrow('变化')
     const revoked=store.revoke('account-a','tenant-a',1)
     expect(revoked.version).toBe(2)
-    expect(()=>store.record('account-a',proof)).toThrow('撤销')
+    expect(()=>store.record('account-a',proof)).toThrow('解除')
     store.prepareBinding('account-a','tenant-a',2)
     expect(store.record('account-a',proof)).toMatchObject({status:'active',version:3})
     expect(()=>store.prepareBinding('account-a','tenant-a',2)).toThrow('变化')

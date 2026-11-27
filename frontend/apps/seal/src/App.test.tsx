@@ -111,7 +111,7 @@ describe('Seal workspace', () => {
   it('opens existing personal Feishu bindings from the shared settings link without rebinding', async () => {
     window.history.replaceState(null, '', '/trada/seal/?feishuAccount=1&keep=preserved')
     render(<App />)
-    expect(await screen.findByRole('dialog', { name: '飞书账号' })).toBeInTheDocument()
+    expect(await screen.findByRole('dialog', { name: '飞书账号绑定' })).toBeInTheDocument()
     expect(new URLSearchParams(window.location.search).has('feishuAccount')).toBe(false)
     expect(new URLSearchParams(window.location.search).get('keep')).toBe('preserved')
     expect(vi.mocked(fetch).mock.calls.some(([, init]) => init?.method && init.method !== 'GET')).toBe(false)
@@ -129,10 +129,10 @@ describe('Seal workspace', () => {
     vi.stubGlobal('fetch',fetchMock)
     window.history.replaceState(null,'','/trada/seal/?view=workbench&draft=synthetic')
     render(<App />)
-    const old=await screen.findByRole('dialog',{name:'绑定飞书账号'})
-    fireEvent.click(within(old).getByRole('button',{name:'绑定飞书'}))
-    expect(await screen.findByRole('dialog',{name:'飞书设置'})).toBeInTheDocument()
-    expect(screen.queryByRole('dialog',{name:'绑定飞书账号'})).not.toBeInTheDocument()
+    const old=await screen.findByRole('dialog',{name:'飞书账号绑定'})
+    fireEvent.click(within(old).getByRole('button',{name:'绑定飞书账号'}))
+    expect(await screen.findByRole('dialog',{name:'飞书账号绑定'})).toBeInTheDocument()
+    expect(await screen.findByRole('button',{name:'关闭弹窗'})).toBeInTheDocument()
     expect(window.location.pathname+window.location.search).toBe('/trada/seal/?view=workbench&draft=synthetic')
     expect(fetchMock.mock.calls.some(([input])=>String(input).includes('/api/feishu/connections/tenant-a/bind'))).toBe(false)
   })
@@ -215,16 +215,16 @@ describe('Seal workspace', () => {
 
   it('uses shared danger actions and compact groups for destructive Seal actions', () => {
     expect(appSource).toContain("import { TableActions } from '@trada/ui/layout'")
-    expect(appSource).toContain('<TextAction danger disabled={isSaving} onClick={() => void removeFeishuIdentity(link.id)}>解除</TextAction>')
+    expect(appSource).toContain('<TextAction danger disabled={isSaving} onClick={() => void removeFeishuIdentity(link.id)}>解除绑定</TextAction>')
     expect(appSource).toContain('<TextAction danger disabled={isSaving} onClick={() => setFeishuStampRows((current) => current.filter((item) => item.rowId !== row.rowId))}>删除</TextAction>')
     expect(appSource).toContain('<TableActions><TextAction onClick={() => setFeishuIdentityForm')
   })
 
   it('uses the shared table empty state for every empty Seal data table', () => {
-    expect(appSource).toContain("import { TableEmptyState } from '@trada/ui/table'")
+    expect(appSource).toMatch(/import\s*\{[^}]*\bTableEmptyState\b[^}]*\}\s*from\s*'@trada\/ui\/table'/)
     expect((appSource.match(/<TableEmptyState/g) ?? [])).toHaveLength(3)
     expect(appSource).toContain("title={feishuOnly ? '暂无待办用印任务' : '暂无草稿'}")
-    expect(appSource).toContain('title="暂无历史用印记录"')
+    expect(appSource).toContain('title="暂无用印归档记录"')
     expect(appSource).toContain('colSpan={editing ? 5 : 4}')
     expect(appSource).toContain('{editing ? <th>操作</th> : null}')
     expect(appSource).toContain('title="当前连接暂无绑定"')
@@ -274,7 +274,7 @@ describe('Seal workspace', () => {
     vi.stubGlobal('fetch', fetchMock)
     render(<App />)
 
-    const dialog = await screen.findByRole('dialog', { name: '绑定飞书账号' })
+    const dialog = await screen.findByRole('dialog', { name: '飞书账号绑定' })
     expect(within(dialog).queryByRole('button', { name: '关闭' })).not.toBeInTheDocument()
     const tenantA = within(dialog).getByText('主体 A 飞书').closest('article')
     const tenantB = within(dialog).getByText('主体 B 飞书').closest('article')
@@ -283,13 +283,13 @@ describe('Seal workspace', () => {
 
     fireEvent.click(within(tenantA!).getByRole('button', { name: '不绑定' }))
     await waitFor(() => expect(within(tenantA!).getByText('已选择不绑定')).toBeInTheDocument())
-    expect(screen.getByRole('dialog', { name: '绑定飞书账号' })).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: '飞书账号绑定' })).toBeInTheDocument()
 
-    fireEvent.click(within(tenantB!).getByRole('button', { name: '绑定飞书' }))
-    const contextualDialog = await screen.findByRole('dialog', { name: '飞书设置' })
+    fireEvent.click(within(tenantB!).getByRole('button', { name: '绑定飞书账号' }))
+    const contextualDialog = await screen.findByRole('dialog', { name: '飞书账号绑定' })
     const targetConnection = (await within(contextualDialog).findByText('主体 B 飞书')).closest('.trada-section__header')
     expect(targetConnection).not.toBeNull()
-    const continueBinding = within(targetConnection as HTMLElement).getByRole('button', { name: '连接飞书账号' })
+    const continueBinding = within(targetConnection as HTMLElement).getByRole('button', { name: '绑定飞书账号' })
     expect(within(contextualDialog).getByText('主体 A 飞书')).toBeInTheDocument()
     expect(fetchMock).toHaveBeenCalledWith('/trada/seal/api/feishu/connections/tenant-a/skip-binding', expect.objectContaining({ method: 'POST' }))
     fireEvent.click(continueBinding)
@@ -301,17 +301,16 @@ describe('Seal workspace', () => {
     await waitFor(() => expect(connected).toHaveBeenCalledTimes(1))
     expect(connected.mock.calls[0][0].detail).toEqual({ tenantKey: '', module: 'seal' })
     expect(await screen.findByRole('navigation', { name: 'Seal 导航' })).toBeInTheDocument()
-    expect(screen.queryByRole('dialog', { name: '绑定飞书账号' })).not.toBeInTheDocument()
     fireEvent.click(within(contextualDialog).getByRole('button', { name: '关闭弹窗' }))
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: '飞书设置' })).not.toBeInTheDocument())
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '飞书账号绑定' })).not.toBeInTheDocument())
     const workspace = await screen.findByRole('navigation', { name: 'Seal 导航' })
     const location = window.location.pathname + window.location.search
     fireEvent.click(screen.getByRole('button', { name: '用户菜单' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: '飞书设置' }))
-    expect(window.open).toHaveBeenCalledWith('/trada/passauth/?view=feishu&integration=personal', '_blank', 'noopener')
+    fireEvent.click(screen.getByRole('menuitem', { name: '飞书账号' }))
+    expect(window.open).toHaveBeenCalledWith('/trada/passauth/?view=feishu-account', '_blank', 'noopener')
     expect(screen.getByRole('navigation', { name: 'Seal 导航' })).toBe(workspace)
     expect(window.location.pathname + window.location.search).toBe(location)
-    expect(screen.queryByRole('dialog', { name: '飞书设置' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: '飞书账号绑定' })).not.toBeInTheDocument()
 
   })
 
@@ -343,8 +342,8 @@ describe('Seal workspace', () => {
 
     render(<App />)
 
-    await waitFor(() => expect(screen.getByRole('button', { name: '操作日志' })).toHaveClass('active'))
-    expect(await screen.findByRole('heading', { name: '操作日志' })).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('button', { name: '用印归档' })).toHaveClass('active'))
+    expect(await screen.findByRole('heading', { name: '用印归档' })).toBeInTheDocument()
     expect(window.location.search).toBe('?view=archive&filter=mine')
     expect(window.location.hash).toBe('#latest')
   })
@@ -419,7 +418,7 @@ describe('Seal workspace', () => {
     expect(await screen.findByRole('heading', { name: '收件箱' })).toBeInTheDocument()
     const navigation = screen.getByRole('navigation', { name: 'Seal 导航' })
     expect(within(navigation).getAllByRole('button').map((button) => button.textContent)).toEqual([
-      '收件箱', '操作日志', '印章库',
+      '收件箱', '用印归档', '印章与签名',
     ])
     expect(within(navigation).queryByRole('button', { name: '工作台' })).not.toBeInTheDocument()
     expect(screen.getAllByText('收件箱').length).toBeGreaterThan(2)
@@ -726,7 +725,7 @@ describe('Seal workspace', () => {
     for (const component of ['EmptyState', 'FullscreenState', 'LoadingState']) {
       expect(appSource).toMatch(new RegExp(`import\\s*\\{[^}]*\\b${component}\\b[^}]*\\}\\s*from\\s*['"]@trada/ui/states['"]`))
     }
-    expect(appSource).toContain('<LoadingState message="Seal 正在加载..." />')
+    expect(appSource).toContain('<LoadingState message="正在加载 Seal…" />')
     const stampAssetListSource = readFileSync(resolve(__dirname, 'components/StampAssetList.tsx'), 'utf8')
     expect(stampAssetListSource).toContain("import { EmptyState } from '@trada/ui/states'")
     expect(stampAssetListSource).toContain('<EmptyState className="asset-list-empty" title={null} message="当前文件夹暂无印章。" />')
@@ -785,7 +784,7 @@ describe('Seal workspace', () => {
     render(<App />)
 
     await screen.findByRole('heading', { name: '工作台' })
-    await user.click(screen.getByRole('button', { name: '印章库' }))
+    await user.click(screen.getByRole('button', { name: '印章与签名' }))
     await screen.findByRole('heading', { name: '印章与签名' })
 
     const folderOpener = await screen.findByRole('button', { name: /新增文件夹/ })

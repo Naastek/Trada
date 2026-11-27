@@ -26,76 +26,78 @@ describe('central Feishu integration', () => {
   it('lists the existing module-owned settings and loads a shell-free same-origin page', () => {
     render(<FeishuIntegration account={adminAccount} onRegisterLeaveGuard={() => undefined} />)
     expect(screen.queryByRole('button', { name: '计划' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '用印归档' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '费用报销' })).toBeInTheDocument()
-    expect(screen.getByTitle('用印归档飞书集成')).toHaveAttribute('src', '/trada/seal/?view=feishu&integrationEmbed=1')
-    expect(screen.getByTitle('用印归档飞书集成')).toHaveAttribute('sandbox', expect.stringContaining('allow-modals'))
+    expect(screen.queryByRole('button', { name: '我的飞书账号' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Seal 用印归档' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Expenses 费用报销' })).toBeInTheDocument()
+    expect(screen.getByTitle('Seal 飞书集成')).toHaveAttribute('src', '/trada/seal/?view=feishu&integrationEmbed=1')
+    expect(screen.getByTitle('Seal 飞书集成')).toHaveAttribute('sandbox', expect.stringContaining('allow-modals'))
   })
-  it('normalizes retired stoka integration links back to personal settings', () => {
+  it('normalizes retired stoka integration links back to default seal integration for admins', () => {
     window.history.replaceState(null, '', '/trada/passauth/?view=feishu&integration=stoka')
     render(<FeishuIntegration account={adminAccount} onRegisterLeaveGuard={() => undefined} />)
-    expect(screen.getByRole('button', { name: '我的飞书账号' })).toHaveAttribute('aria-current', 'page')
-    expect(new URLSearchParams(window.location.search).get('integration')).toBe('personal')
+    expect(screen.getByRole('button', { name: 'Seal 用印归档' })).toHaveAttribute('aria-current', 'page')
+    expect(new URLSearchParams(window.location.search).get('integration')).toBe('seal')
   })
-  it('restricts module settings to granted applications for ordinary accounts', () => {
+  it('falls back to personal Feishu account view for ordinary accounts', () => {
     render(<FeishuIntegration account={{ ...operatorAccount, grants: [{ accountId: operatorAccount.id, moduleKey: 'expenses', enabled: true }] }} onRegisterLeaveGuard={() => undefined} />)
-    expect(screen.queryByRole('button', { name: '用印归档' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '计划' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '我的飞书账号' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.queryByRole('button', { name: 'Seal 用印归档' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Expenses 费用报销' })).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '飞书账号' })).toBeInTheDocument()
+    expect(new URLSearchParams(window.location.search).get('view')).toBe('feishu-account')
   })
   it('keeps the contextual identity page and selected connection in old link redirects', () => {
     window.history.replaceState(null, '', '/trada/passauth/?view=feishu&integration=expenses&integrationPage=identities&connection=secondary')
     render(<FeishuIntegration account={adminAccount} onRegisterLeaveGuard={() => undefined} />)
-    expect(screen.getByTitle('费用报销飞书集成')).toHaveAttribute('src', '/trada/expenses/?view=feishu-identities&integrationEmbed=1&connection=secondary')
+    expect(screen.getByTitle('Expenses 飞书集成')).toHaveAttribute('src', '/trada/expenses/?view=feishu-identities&integrationEmbed=1&connection=secondary')
   })
   it('waits for the existing editor guard before switching options', async () => {
     render(<FeishuIntegration account={adminAccount} onRegisterLeaveGuard={() => undefined} />)
-    const child = (screen.getByTitle('用印归档飞书集成') as HTMLIFrameElement).contentWindow!
+    const child = (screen.getByTitle('Seal 飞书集成') as HTMLIFrameElement).contentWindow!
     let finish!: (allowed: boolean) => void
     child.addEventListener(FEISHU_EMBED_LEAVE_EVENT, event => (event as CustomEvent).detail.respond(new Promise<boolean>(resolve => { finish = resolve })))
-    fireEvent.click(screen.getByRole('button', { name: '费用报销' }))
-    expect(screen.queryByTitle('费用报销飞书集成')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Expenses 费用报销' }))
+    expect(screen.queryByTitle('Expenses 飞书集成')).not.toBeInTheDocument()
     await act(async () => finish(false))
-    expect(screen.getByTitle('用印归档飞书集成')).toBeInTheDocument()
-    expect(screen.getByText('请先保存或结束当前编辑。')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '费用报销' }))
+    expect(screen.getByTitle('Seal 飞书集成')).toBeInTheDocument()
+    expect(screen.getByText('请先保存或退出当前编辑。')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Expenses 费用报销' }))
     await act(async () => finish(true))
-    expect(await screen.findByTitle('费用报销飞书集成')).toBeInTheDocument()
+    expect(await screen.findByTitle('Expenses 飞书集成')).toBeInTheDocument()
   })
   it('runs one guard for an inner history change and ignores cross-view history', async () => {
     render(<FeishuIntegration account={adminAccount} onRegisterLeaveGuard={() => undefined} />)
-    const child = (screen.getByTitle('用印归档飞书集成') as HTMLIFrameElement).contentWindow!
+    const child = (screen.getByTitle('Seal 飞书集成') as HTMLIFrameElement).contentWindow!
     const guard = vi.fn((event: Event) => (event as CustomEvent).detail.respond(Promise.resolve(true)))
     child.addEventListener(FEISHU_EMBED_LEAVE_EVENT, guard)
     await act(async () => { window.history.replaceState(null, '', '?view=account'); window.dispatchEvent(new PopStateEvent('popstate')) })
     expect(guard).not.toHaveBeenCalled()
     await act(async () => { window.history.replaceState(null, '', '?view=feishu&integration=expenses'); window.dispatchEvent(new PopStateEvent('popstate')) })
     await waitFor(() => expect(guard).toHaveBeenCalledTimes(1))
-    expect(screen.getByTitle('费用报销飞书集成')).toBeInTheDocument()
+    expect(screen.getByTitle('Expenses 飞书集成')).toBeInTheDocument()
   })
   it('keeps child navigation in the parent URL without reloading it, then reloads on same-section Back', async () => {
     window.history.replaceState(null, '', '?view=feishu&integration=expenses')
     render(<FeishuIntegration account={adminAccount} onRegisterLeaveGuard={() => undefined} />)
-    const original = screen.getByTitle('费用报销飞书集成') as HTMLIFrameElement
+    const original = screen.getByTitle('Expenses 飞书集成') as HTMLIFrameElement
     const child = original.contentWindow!
     const navigate = (page: string, connectionId: string) => window.dispatchEvent(new MessageEvent('message', { origin: window.location.origin, source: child, data: { type: 'trada:feishu-integration-navigation', module: 'expenses', page, connectionId } }))
     act(() => navigate('identities', 'secondary'))
     expect(window.location.search).toContain('integrationPage=identities')
     expect(window.location.search).toContain('connection=secondary')
-    expect(screen.getByTitle('费用报销飞书集成')).toBe(original)
+    expect(screen.getByTitle('Expenses 飞书集成')).toBe(original)
     await act(async () => { window.history.replaceState(null, '', '?view=feishu&integration=expenses'); window.dispatchEvent(new PopStateEvent('popstate')) })
-    expect(screen.getByTitle('费用报销飞书集成')).not.toBe(original)
-    expect(screen.getByTitle('费用报销飞书集成')).toHaveAttribute('src', '/trada/expenses/?view=feishu&integrationEmbed=1')
+    expect(screen.getByTitle('Expenses 飞书集成')).not.toBe(original)
+    expect(screen.getByTitle('Expenses 飞书集成')).toHaveAttribute('src', '/trada/expenses/?view=feishu&integrationEmbed=1')
   })
   it('restores the full accepted connection and subpage when history navigation is declined', async () => {
     window.history.replaceState(null, '', '?view=feishu&integration=expenses&connection=secondary&integrationPage=identities')
     render(<FeishuIntegration account={adminAccount} onRegisterLeaveGuard={() => undefined} />)
-    const original = screen.getByTitle('费用报销飞书集成') as HTMLIFrameElement
+    const original = screen.getByTitle('Expenses 飞书集成') as HTMLIFrameElement
     original.contentWindow!.addEventListener(FEISHU_EMBED_LEAVE_EVENT, event => (event as CustomEvent).detail.respond(Promise.resolve(false)))
     await act(async () => { window.history.replaceState(null, '', '?view=feishu&integration=expenses&connection=primary'); window.dispatchEvent(new PopStateEvent('popstate')) })
     expect(window.location.search).toContain('connection=secondary')
     expect(window.location.search).toContain('integrationPage=identities')
-    expect(screen.getByTitle('费用报销飞书集成')).toBe(original)
+    expect(screen.getByTitle('Expenses 飞书集成')).toBe(original)
   })
   it('bridges a first bootstrap 401 event before an embedded app has loaded account data', () => {
     const descriptor = Object.getOwnPropertyDescriptor(window, 'parent')!
@@ -111,7 +113,7 @@ describe('central Feishu integration', () => {
   })
   it('only accepts session expiration from its current same-origin child', () => {
     render(<FeishuIntegration account={adminAccount} onRegisterLeaveGuard={() => undefined} />)
-    const child = (screen.getByTitle('用印归档飞书集成') as HTMLIFrameElement).contentWindow!
+    const child = (screen.getByTitle('Seal 飞书集成') as HTMLIFrameElement).contentWindow!
     const revoked = vi.fn()
     window.addEventListener(SESSION_REVOKED_EVENT, revoked)
     try {

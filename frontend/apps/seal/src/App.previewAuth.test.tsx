@@ -100,7 +100,7 @@ describe('Seal workspace', () => {
     expect(await screen.findByRole('heading', { name: '工作台' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /正式提交并归档/ })).toBeDisabled()
     expect(screen.queryByRole('button', { name: '保存草稿' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '操作日志' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '用印归档' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '保存图层' })).not.toBeInTheDocument()
     expect(screen.queryByText('所有印章、签名、日期和骑缝章都在预览页内操作。')).not.toBeInTheDocument()
 
@@ -108,7 +108,7 @@ describe('Seal workspace', () => {
     const preview = within(workbench).getByRole('region', { name: 'PDF 预览用印' })
     const sidePanel = within(workbench).getByRole('complementary', { name: '操作细节' })
     expect(preview.compareDocumentPosition(sidePanel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(within(sidePanel).queryByRole('heading', { name: '操作日志' })).not.toBeInTheDocument()
+    expect(within(sidePanel).queryByRole('heading', { name: '用印归档' })).not.toBeInTheDocument()
     expect(within(sidePanel).getByRole('heading', { name: '用印信息' })).toBeInTheDocument()
     expect(within(sidePanel).getByRole('heading', { name: '用印工具' })).toBeInTheDocument()
     expect(within(preview).queryByText('当前草稿')).not.toBeInTheDocument()
@@ -143,12 +143,12 @@ describe('Seal workspace', () => {
 
     const footer = container.querySelector('.sidebar-footer')
     expect(footer).not.toBeNull()
-    expect(footer?.querySelector('.sidebar-user-menu__metadata')).toHaveTextContent(/^管理员 备注：用印管理员$/)
-    expect(footer?.querySelector('.sidebar-user-menu__role')).toHaveTextContent(/^管理员$/)
+    expect(footer?.querySelector('.sidebar-user-menu__metadata')).toHaveTextContent(/^系统管理员 备注：用印管理员$/)
+    expect(footer?.querySelector('.sidebar-user-menu__role')).toHaveTextContent(/^系统管理员$/)
     expect(footer?.querySelector('.sidebar-user-menu__remark')).toHaveTextContent(/^备注：用印管理员$/)
   })
 
-  it.each(['admin', ' ADMIN ', '管理员', '平台管理员', '  '])('suppresses redundant sidebar role remark %j', async (remark) => {
+  it.each(['admin', ' ADMIN ', '管理员', '平台管理员', '系统管理员', '  '])('suppresses redundant sidebar role remark %j', async (remark) => {
     vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({
       ...bootstrap,
       currentUser: {
@@ -164,7 +164,7 @@ describe('Seal workspace', () => {
     const footer = container.querySelector('.sidebar-footer')
     expect(footer).not.toBeNull()
     expect(footer).not.toHaveTextContent('备注：')
-    expect(within(footer as HTMLElement).getByText('管理员')).toBeInTheDocument()
+    expect(within(footer as HTMLElement).getByText('系统管理员')).toBeInTheDocument()
   })
 
   it('uses the Seal profile role instead of inferring an administrator from granular permissions', async () => {
@@ -182,8 +182,8 @@ describe('Seal workspace', () => {
     const { container } = render(<App />)
     expect(await screen.findByRole('heading', { name: '工作台' })).toBeInTheDocument()
     const footer = container.querySelector('.sidebar-footer')
-    expect(footer?.querySelector('.sidebar-user-menu__metadata')).toHaveTextContent(/^用印员 备注：资产协作$/)
-    expect(footer?.querySelector('.sidebar-user-menu__role')).toHaveTextContent(/^用印员$/)
+    expect(footer?.querySelector('.sidebar-user-menu__metadata')).toHaveTextContent(/^普通用户 备注：资产协作$/)
+    expect(footer?.querySelector('.sidebar-user-menu__role')).toHaveTextContent(/^普通用户$/)
     expect(footer?.querySelector('.sidebar-user-menu__remark')).toHaveTextContent(/^备注：资产协作$/)
   })
 
@@ -200,7 +200,7 @@ describe('Seal workspace', () => {
 
     expect(await screen.findByRole('heading', { name: 'PassAuth 登录' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: '使用 PassAuth 登录' })).toHaveAttribute('href', '/trada/login?next=/trada/seal/')
-    expect(screen.queryByRole('heading', { name: 'Seal 无法打开' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '尚未开通 Seal 访问权限' })).not.toBeInTheDocument()
   })
 
   it('locks cached Seal pages after 1 hour idle and blocks page actions', async () => {
@@ -278,7 +278,7 @@ describe('Seal workspace', () => {
 
       fireEvent.click(screen.getByRole('button', { name: '用户菜单' }))
       await act(async () => {
-        fireEvent.click(screen.getByRole('menuitem', { name: '退出到登录页' }))
+        fireEvent.click(screen.getByRole('menuitem', { name: '退出登录' }))
       })
 
       fireEvent.pointerDown(window)
@@ -303,7 +303,7 @@ describe('Seal workspace', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: 'Seal 无法打开' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '尚未开通 Seal 访问权限' })).toBeInTheDocument()
     expect(screen.getByText('没有 Seal 模块访问权限')).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: '使用 PassAuth 登录' })).not.toBeInTheDocument()
   })

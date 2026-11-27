@@ -289,7 +289,7 @@ describe('PassAuth UI', () => {
     act(() => { screen.getByRole('button', { name: '用户菜单' }).click() })
     const desktopLogout = screen.getByRole('menuitem', { name: '退出登录' })
     const mobileLogout = within(screen.getByRole('navigation', { name: '手机导航' }))
-      .getByRole('button', { name: '退出' })
+      .getByRole('button', { name: '退出登录' })
 
     act(() => {
       mobileLogout.dispatchEvent(new MouseEvent('click', { bubbles: true }))

@@ -190,8 +190,8 @@ describe('Seal draft workflow', () => {
     ))
     await waitFor(() => expect(within(inbox).queryByRole('article', { name: '待办 6.8批次，鹰嘴豆奶(1)' })).not.toBeInTheDocument())
 
-    fireEvent.click(screen.getByRole('button', { name: '操作日志' }))
-    const operationLog = await screen.findByRole('region', { name: '操作日志' })
+    fireEvent.click(screen.getByRole('button', { name: '用印归档' }))
+    const operationLog = await screen.findByRole('region', { name: '用印归档' })
     expect(within(operationLog).getByText('客户审批完成后用印')).toBeInTheDocument()
     expect(within(operationLog).getByText('上海测试公司，审批编号 instance-close')).toBeInTheDocument()
     expect(within(operationLog).getByText('已关闭')).toBeInTheDocument()

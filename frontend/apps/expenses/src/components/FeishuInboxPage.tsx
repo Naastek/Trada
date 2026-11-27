@@ -32,7 +32,7 @@ const STATUS: Record<FeishuApprovalRecord['status'], { label: string; tone: Stat
   approved: { label: '已通过', tone: 'ok' },
   rejected: { label: '已拒绝', tone: 'danger' },
   canceled: { label: '已撤销', tone: 'neutral' },
-  returned: { label: '退回待修改', tone: 'warning' },
+  returned: { label: '已退回', tone: 'warning' },
 }
 function formatAmount(cents: number) { return new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'CNY' }).format(cents / 100) }
 
@@ -43,7 +43,7 @@ function ApprovalTable({ approvals, openingId, showSubmitter, hasFilters, onRese
     <tbody>{approvals.length ? approvals.map((approval) => {
       const status = STATUS[approval.status]
       return <tr key={approval.id}>{showSubmitter ? <td><div className="feishu-approval-amount"><strong>{approval.submittedBy?.displayName || '未知用户'}</strong>{approval.submittedBy?.username ? <small>{approval.submittedBy.username}</small> : null}</div></td> : null}<td><div className="feishu-approval-amount"><strong>{formatAmount(approval.totalAmountCents)}</strong><small>{approval.batchTitle || '报销申请'}</small>{approval.serialNumber ? <small>编号：{approval.serialNumber}</small> : null}</div></td><td><div className="feishu-approval-status-detail"><StatusBadge indicator="icon" tone={status.tone}>{status.label}</StatusBadge>{approval.status === 'returned' && approval.returnReason ? <small>退回意见：{approval.returnReason}</small> : null}</div></td><td>{approval.invoiceCount} 张</td><td>{formatDisplayDateTime(approval.submittedAt)}</td><td>{approval.status === 'returned' && approval.canRevise ? <TableActions><TextAction disabled={Boolean(openingId)} icon={<FilePenLine size={14} />} onClick={() => void onReviseApproval?.(approval)}>{openingId === approval.id ? '正在创建修订草稿' : '修改后重新提交'}</TextAction>{approval.canOpenDetail !== false ? <TextAction disabled={Boolean(openingId)} icon={<ExternalLink size={14} />} onClick={() => void onOpenApproval?.(approval)}>查看原提交</TextAction> : null}</TableActions> : approval.canOpenDetail === false ? <span className="muted">{approval.isOwn ? '详情已清理' : '仅查看记录'}</span> : <TableActions><TextAction disabled={Boolean(openingId)} icon={<ExternalLink size={14} />} onClick={() => void onOpenApproval?.(approval)}>{openingId === approval.id ? '正在打开' : '查看详情'}</TextAction></TableActions>}</td></tr>
-    }) : <TableEmptyState colSpan={showSubmitter ? 6 : 5} title="无匹配的审批记录" action={hasFilters && onResetFilters ? <TextAction onClick={onResetFilters}>清空筛选</TextAction> : undefined} />}</tbody>
+    }) : <TableEmptyState colSpan={showSubmitter ? 6 : 5} title="无匹配的审批记录" action={hasFilters && onResetFilters ? <TextAction onClick={onResetFilters}>清除筛选</TextAction> : undefined} />}</tbody>
   </table></ScrollArea>
 }
 
@@ -106,7 +106,7 @@ export function FeishuInboxPage({ isPlatformAdmin = false, openingId = null, onO
     { id: 'approved', label: '已通过', value: `${approvedCount} 笔`, state: loading ? 'loading' : error ? 'error' : 'ready', statusLabel: error ? '读取失败' : undefined, active: approvedCount > 0, priority: 4 },
     { id: 'visible-records', label: '可见审批', value: `${approvals.length} 笔`, state: loading ? 'loading' : error ? 'error' : 'ready', statusLabel: error ? '读取失败' : undefined, active: approvals.length > 0, priority: 5 },
   ]
-  if (!isPlatformAdmin) return <div className="stack"><DynamicSummary defaultVisibleCount={5} items={summaryItems} preferenceKey="approval-progress" scopeLabel="本人审批" title="审批摘要" /><Panel title="报销审批" actions={refresh}>{approvals.length ? toolbar : null}{content(filteredApprovals, approvals.length, '暂无报销审批。')}</Panel></div>
+  if (!isPlatformAdmin) return <div className="stack"><DynamicSummary defaultVisibleCount={5} items={summaryItems} preferenceKey="approval-progress" scopeLabel="本人审批" title="审批摘要" /><Panel title="报销审批" actions={refresh}>{approvals.length ? toolbar : null}{content(filteredApprovals, approvals.length, '暂无报销审批')}</Panel></div>
   const ownAll = approvals.filter((approval) => approval.isOwn)
   const otherAll = approvals.filter((approval) => !approval.isOwn)
   const ownApprovals = filteredApprovals.filter((approval) => approval.isOwn)
@@ -114,7 +114,7 @@ export function FeishuInboxPage({ isPlatformAdmin = false, openingId = null, onO
   return <div className="stack">
     <DynamicSummary defaultVisibleCount={5} items={summaryItems} preferenceKey="approval-progress" scopeLabel="全部可见审批" title="审批摘要" />
     {approvals.length ? toolbar : null}
-    <Panel title="我的流程" actions={refresh}>{content(ownApprovals, ownAll.length, '暂无本人流程记录。')}</Panel>
-    <Panel title="其他用户流程">{content(otherApprovals, otherAll.length, '暂无其他用户流程记录。', true)}</Panel>
+    <Panel title="我的报销审批" actions={refresh}>{content(ownApprovals, ownAll.length, '暂无本人报销审批')}</Panel>
+    <Panel title="其他成员报销审批">{content(otherApprovals, otherAll.length, '暂无其他成员报销审批', true)}</Panel>
   </div>
 }

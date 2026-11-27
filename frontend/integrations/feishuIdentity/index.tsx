@@ -85,10 +85,10 @@ export function FeishuPersonalSettings() {
 
 export function FeishuSettingsSidebarAction() {
   const settings = useContext(SettingsContext)
-  return settings ? <SidebarUserMenuAction label="飞书设置" icon={<Link2 aria-hidden="true" size={16} />} onClick={() => settings.openPage()} /> : null
+  return settings ? <SidebarUserMenuAction label="飞书账号" icon={<Link2 aria-hidden="true" size={16} />} onClick={() => settings.openPage()} /> : null
 }
 
 export function FeishuSettingsMobileAction() {
   const settings = useContext(SettingsContext)
-  return settings ? <MobileMenuAction label="飞书设置" icon={<Link2 aria-hidden="true" size={16} />} onClick={() => settings.openPage()} /> : null
+  return settings ? <MobileMenuAction label="飞书账号" icon={<Link2 aria-hidden="true" size={16} />} onClick={() => settings.openPage()} /> : null
 }

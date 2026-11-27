@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import * as api from '../api/client'
@@ -23,7 +23,7 @@ describe('FeishuInboxPage', () => {
     expect(screen.getByText('¥1,234.50')).toBeInTheDocument()
     expect(screen.getByText('七月报销')).toBeInTheDocument()
     expect(screen.queryByText(/INSTANCE/)).not.toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: '其他用户流程' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '其他成员报销审批' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '查看详情' }).closest('.table-actions')).not.toBeNull()
     expect([...container.querySelectorAll('col')].map((column) => column.className)).toEqual([
       'trada-data-table__column trada-data-table__column--identity',
@@ -39,7 +39,7 @@ describe('FeishuInboxPage', () => {
   it('shows an empty state before the first Expenses submission', async () => {
     vi.mocked(api.fetchFeishuInbox).mockResolvedValueOnce({ approvals: [] })
     render(<FeishuInboxPage />)
-    expect(await screen.findByText('暂无报销审批。')).toBeInTheDocument()
+    expect(await screen.findByText('暂无报销审批')).toBeInTheDocument()
   })
 
   it('shows a returned approval number and reason, and only exposes revision to the permitted owner', async () => {
@@ -50,7 +50,7 @@ describe('FeishuInboxPage', () => {
     ] })
     render(<FeishuInboxPage isPlatformAdmin onReviseApproval={onReviseApproval} />)
 
-    expect(await screen.findAllByText('退回待修改')).toHaveLength(2)
+    await waitFor(() => expect(screen.getAllByText('已退回')).toHaveLength(3))
     expect(screen.getByText('编号：202601010001')).toBeInTheDocument()
     expect(screen.getByText('退回意见：请将招待费单独申请')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '修改后重新提交' }).closest('.table-actions')).not.toBeNull()
@@ -66,13 +66,13 @@ describe('FeishuInboxPage', () => {
     ] })
     render(<FeishuInboxPage isPlatformAdmin />)
 
-    expect(await screen.findByRole('heading', { name: '我的流程' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: '其他用户流程' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '我的报销审批' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '其他成员报销审批' })).toBeInTheDocument()
     expect(await screen.findByText('李四')).toBeInTheDocument()
     expect(screen.getByText('li-si')).toBeInTheDocument()
     expect(screen.queryByText(/管理员可查看所有用户/)).not.toBeInTheDocument()
-    const ownPanel = screen.getByRole('heading', { name: '我的流程' }).closest('section')
-    const otherPanel = screen.getByRole('heading', { name: '其他用户流程' }).closest('section')
+    const ownPanel = screen.getByRole('heading', { name: '我的报销审批' }).closest('section')
+    const otherPanel = screen.getByRole('heading', { name: '其他成员报销审批' }).closest('section')
     expect(ownPanel).not.toBeNull()
     expect(otherPanel).not.toBeNull()
     expect(within(ownPanel!).getByText('本人报销')).toBeInTheDocument()

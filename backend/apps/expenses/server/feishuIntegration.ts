@@ -125,7 +125,7 @@ export class ExpensesFeishuIntegration {
   private connectionForScope(scope: CredentialScope, requireOriginalWorkflow = false) { return connectionForScope(scope, this.historicalReaderHost(), requireOriginalWorkflow) }
   private submittedReader(submission: SubmissionRow, requireOriginalWorkflow = false) { return submittedReader(submission, this.historicalReaderHost(), requireOriginalWorkflow) }
   private revisionReader(revision: RevisionRow, requireOriginalWorkflow = false) { return revisionReader(revision, this.historicalReaderHost(), requireOriginalWorkflow) }
-  private requireAdmin(actor: ExpensesActor) { if (!actor.isPlatformAdmin) throw new HttpError(403, '仅平台管理员可以配置飞书集成') }
+  private requireAdmin(actor: ExpensesActor) { if (!actor.isPlatformAdmin) throw new HttpError(403, '仅系统管理员可以配置飞书集成') }
   private connectionRow(connectionId = CONNECTION_ID) { return this.db.prepare('select * from expenses_feishu_connections where id = ?').get(connectionId) as unknown as ConnectionRow | undefined }
   private connection(connectionId = CONNECTION_ID, required = true): FeishuConnection | null {
     const row = this.connectionRow(connectionId)

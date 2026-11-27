@@ -142,7 +142,7 @@ export function createFeishuIdentityStore(path: string, options: { requireExisti
         db.prepare('insert into feishu_identity_conflicts values(?,?,?,?,?,?)').run(randomUUID(),authUserId,c.tenantKey,c.module,c.connectionId,new Date().toISOString())
         return {conflict:true as const}
       }
-      if (current?.status==='revoked' && !explicitRebind) throw new SharedIdentityError(409,'该组织的共享身份已撤销，请从全局飞书设置重新绑定')
+      if (current?.status==='revoked' && !explicitRebind) throw new SharedIdentityError(409,'该组织的飞书账号绑定已解除，请在左下角个人菜单「飞书账号」中重新绑定')
         register(c)
         if (!current) {
           db.prepare('insert into feishu_person_identities values(?,?,?,?,?,1)').run(c.tenantKey,authUserId,userId,displayName,'active')

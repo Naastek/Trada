@@ -57,6 +57,6 @@ export function stokaRoleDescription(role: StokaRole | undefined) {
   if (role === 'key_account') return '维护负责客户的计划、订单和工作台'
   if (role === 'upstream_china') return '查看工作台并更新库存数据'
   if (role === 'upstream_singapore') return '查看补货建议并维护船期安排'
-  if (role === 'dashboard_viewer') return '只读查看总览、缺口、预警和系统设置'
+  if (role === 'dashboard_viewer') return '只读查看总览、缺口、预警和 Stoka 设置'
   return '角色权限由 Stoka 统一维护'
 }

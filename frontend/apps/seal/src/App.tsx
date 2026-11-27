@@ -77,8 +77,8 @@ const APP_SWITCH_OPTIONS = appSwitchOptionsFor('seal')
 const SEAL_NAV_ITEMS: Array<{ view: ViewKey; label: string; icon: typeof FileSignature; permissionKey: SealPermissionKey }> = [
   { view: 'workbench', label: '工作台', icon: FileSignature, permissionKey: 'page.workbench' },
   { view: 'drafts', label: '草稿箱', icon: Inbox, permissionKey: 'page.drafts' },
-  { view: 'archive', label: '操作日志', icon: Archive, permissionKey: 'page.archive' },
-  { view: 'assets', label: '印章库', icon: Stamp, permissionKey: 'page.assets' },
+  { view: 'archive', label: '用印归档', icon: Archive, permissionKey: 'page.archive' },
+  { view: 'assets', label: '印章与签名', icon: Stamp, permissionKey: 'page.assets' },
   { view: 'feishu', label: '飞书集成', icon: Link2, permissionKey: 'page.feishu.manage' },
 ]
 const ADMIN_ONLY_VIEWS = new Set<ViewKey>(['assets', 'feishu'])
@@ -100,7 +100,7 @@ function PassAuthRedirectPage() {
 }
 
 function AccessDeniedPage({ message }: { message: string }) {
-  return <SharedAccessDeniedScreen eyebrow={APP_BRAND.subtitle} heading="Seal 无法打开" message={message} />
+  return <SharedAccessDeniedScreen eyebrow={APP_BRAND.subtitle} heading="尚未开通 Seal 访问权限" message={message} />
 }
 
 function viewLabel(view: ViewKey) {
@@ -555,7 +555,7 @@ export default function App() {
   useFeishuIntegrationEmbed({ enabled: integrationEmbed, sessionExpired: sessionExpired || needsLogin, sessionExpiredEvent: SESSION_EXPIRED_EVENT, prepareLeave: () => feishuWorkspaceRef.current?.prepareLeave() ?? Promise.resolve(true) })
 
   if (isLoading && !shellSnapshot) {
-    return <FullscreenState loading><LoadingState message="Seal 正在加载..." /></FullscreenState>
+    return <FullscreenState loading><LoadingState message="正在加载 Seal…" /></FullscreenState>
   }
 
   if (isLoading && shellSnapshot) {
@@ -585,9 +585,9 @@ export default function App() {
             footer={
               <SidebarUserMenu
                 productActions={<FeishuSettingsSidebarAction />}
-                userIdentity={{ displayName: shellSnapshot.displayName, role: shellSnapshot.isPlatformAdmin ? '管理员' : '普通用户' }}
+                userIdentity={{ displayName: shellSnapshot.displayName, role: shellSnapshot.isPlatformAdmin ? '系统管理员' : '普通用户' }}
               >
-                <SidebarUserMenuAction disabled label="退出到登录页" icon={<LogOut size={15} />} onClick={() => undefined} />
+                <SidebarUserMenuAction disabled label="退出登录" icon={<LogOut size={15} />} onClick={() => undefined} />
               </SidebarUserMenu>
             }
             mobile={{
@@ -599,7 +599,7 @@ export default function App() {
               menu: null,
             }}
           >
-            <LoadingState variant="page" message="Seal 正在加载..." />
+            <LoadingState variant="page" message="正在加载 Seal…" />
           </AppShell>
         </FeishuSettingsProvider>
       </AccountThemeProvider>
@@ -612,12 +612,12 @@ export default function App() {
   }
 
   if (!bootstrap) {
-    return <AccessDeniedPage message={error || '请确认 Seal 模块访问已开通。'} />
+    return <AccessDeniedPage message={error || '请联系系统管理员在账号中心开通 Seal（用印归档）访问权限。'} />
   }
 
-  if (activeView === 'feishu' && !integrationEmbed) return <FullscreenState loading><LoadingState message="正在打开飞书集成" /></FullscreenState>
+  if (activeView === 'feishu' && !integrationEmbed) return <FullscreenState loading><LoadingState message="正在打开飞书集成…" /></FullscreenState>
   const integrationContent = activeView === 'feishu' ? (
-    <Suspense fallback={<FullscreenState loading><LoadingState message="正在打开飞书集成" /></FullscreenState>}>
+    <Suspense fallback={<FullscreenState loading><LoadingState message="正在打开飞书集成…" /></FullscreenState>}>
       <FeishuView
         canOpenFeishu={canOpenView('feishu')}
         bootstrap={bootstrap}
@@ -649,10 +649,8 @@ export default function App() {
       : activeView === 'drafts'
         ? feishuOnly ? '收件箱' : '草稿箱'
         : activeView === 'archive'
-          ? '操作日志'
-          : activeView === 'assets'
-            ? '印章库'
-            : '印章库'
+          ? '用印归档'
+          : '印章与签名'
 
   return (
     <AccountThemeProvider toastEventName="seal:toast" authUserId={bootstrap.currentUser.authUserId}><FeishuSettingsProvider key={bootstrap.currentUser.username} disabled={sessionExpired}><FeishuSettingsBridge actionRef={feishuSettingsRef} />{integrationContent ?? <AppShell
@@ -670,7 +668,7 @@ export default function App() {
               className={activeView === view ? 'nav-item active' : 'nav-item'}
               disabled={!allowed}
               key={view}
-              title={allowed ? undefined : ADMIN_ONLY_VIEWS.has(view) ? '仅 Seal 管理员可进入' : '当前账号无进入权限'}
+              title={allowed ? undefined : ADMIN_ONLY_VIEWS.has(view) ? '仅系统管理员可进入' : '当前账号无进入权限'}
               type="button"
               {...(allowed ? getPreloadProps(view) : undefined)}
               onClick={() => requestLeave({ type: 'view', view })}
@@ -690,7 +688,7 @@ export default function App() {
                   className={activeView === view ? 'nav-item active' : 'nav-item'}
                   disabled={!allowed}
                   key={view}
-                  title={allowed ? undefined : ADMIN_ONLY_VIEWS.has(view) ? '仅 Seal 管理员可进入' : '当前账号无进入权限'}
+                  title={allowed ? undefined : ADMIN_ONLY_VIEWS.has(view) ? '仅系统管理员可进入' : '当前账号无进入权限'}
                   type="button"
                   onClick={() => requestLeave({ type: 'view', view })}
                 >
@@ -708,7 +706,7 @@ export default function App() {
               className={activeView === view ? 'nav-item active' : 'nav-item'}
               disabled={!allowed}
               key={view}
-              title={allowed ? undefined : ADMIN_ONLY_VIEWS.has(view) ? '仅 Seal 管理员可进入' : '当前账号无进入权限'}
+              title={allowed ? undefined : ADMIN_ONLY_VIEWS.has(view) ? '仅系统管理员可进入' : '当前账号无进入权限'}
               type="button"
               {...(allowed ? getPreloadProps(view) : undefined)}
               onClick={() => requestLeave({ type: 'view', view })}
@@ -724,10 +722,10 @@ export default function App() {
         <SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={(() => {
               const user = bootstrap.currentUser
               const label = permissionSummary(user)
-              const remark = displayRemark(user.roleLabel, [user.isPlatformAdmin ? 'admin' : user.role ?? '', label, `Seal ${label}`, ...(user.isPlatformAdmin ? ['平台管理员'] : [])])
+              const remark = displayRemark(user.roleLabel, [user.isPlatformAdmin ? 'admin' : user.role ?? '', label, `Seal ${label}`, ...(user.isPlatformAdmin ? ['管理员', '平台管理员'] : [])])
               return { displayName: user.displayName || user.username, role: label, note: remark }
             })()}>
-<SidebarUserMenuAction disabled={loggingOut} label="退出到登录页" icon={<LogOut size={15} />} onClick={() => { clearShellSessionSnapshot(); logoutToLogin() }} />
+<SidebarUserMenuAction disabled={loggingOut} label="退出登录" icon={<LogOut size={15} />} onClick={() => { clearShellSessionSnapshot(); logoutToLogin() }} />
 </SidebarUserMenu>
       }
       mobile={{ productActions: <FeishuSettingsMobileAction />,
@@ -746,7 +744,7 @@ export default function App() {
                 disabled={!allowed}
                 key={view}
                 onClick={() => handleMobileNavigate(view)}
-                title={allowed ? undefined : ADMIN_ONLY_VIEWS.has(view) ? '仅 Seal 管理员可进入' : '当前账号无进入权限'}
+                title={allowed ? undefined : ADMIN_ONLY_VIEWS.has(view) ? '仅系统管理员可进入' : '当前账号无进入权限'}
                 type="button"
               >
                 <Icon aria-hidden="true" size={16} />
@@ -782,7 +780,7 @@ export default function App() {
     >
       <ContentRefreshTransition preserveScroll={false} transitionKey={activeView}>
         {activeView === 'assets' && activeViewAccessible ? (
-          <Suspense fallback={<LoadingState variant="page" message="正在加载印章库…" />}>
+          <Suspense fallback={<LoadingState variant="page" message="正在加载印章与签名…" />}>
             <LazyFolioSigningAssetsWorkspace
               title="印章与签名"
               sourceApp="seal"
@@ -811,9 +809,9 @@ export default function App() {
             </>
           ) : undefined}
         >
-          {bootstrap?.restrictedContent?.length ? <p role="status">{bootstrap.restrictedContent.join('、')}不可在模拟中查看</p> : null}
+          {bootstrap?.restrictedContent?.length ? <p role="status">{bootstrap.restrictedContent.join('、')}不可在只读模拟中查看</p> : null}
           {!activeViewAccessible ? (
-            <EmptyState title="暂无可进入的页面" message="飞书集成和印章库仅 Seal 管理员可以进入。" />
+            <EmptyState title="暂无可进入的页面" message="飞书集成和印章与签名仅系统管理员可以进入。" />
           ) : null}
 
           <Suspense fallback={<LoadingState variant="page" message="正在加载视图…" />}>
@@ -934,12 +932,12 @@ export default function App() {
           closeOnEscape={pendingFeishuBindings.length === 0 && !isSaving}
           hideCloseButton={pendingFeishuBindings.length > 0 || isSaving}
           open={feishuBindingModalOpen}
-          title={pendingFeishuBindings.length > 0 ? '绑定飞书账号' : '飞书账号'}
+          title="飞书账号绑定"
           titleIcon={<Link2 aria-hidden="true" size={18} />}
           onClose={pendingFeishuBindings.length > 0 || isSaving ? () => undefined : () => setFeishuBindingModalOpen(false)}
         >
           <p className="muted">
-            每个飞书主体独立绑定。你可以只绑定自己使用的主体；选择不绑定后，仍可从这里继续绑定。
+            每个飞书连接独立绑定。你可以只绑定自己使用的飞书连接；选择不绑定后，仍可从左下角个人菜单「飞书账号」继续绑定。
           </p>
           <div className="feishu-binding-list">
             {feishuBindings.map((binding) => (
@@ -951,7 +949,7 @@ export default function App() {
                       ? `已绑定：${binding.feishuUserName || '飞书账号'}`
                       : binding.status === 'skipped'
                         ? '已选择不绑定'
-                        : '请选择是否绑定'}
+                        : '未绑定'}
                   </span>
                 </div>
                 <div className="feishu-binding-actions">
@@ -959,7 +957,7 @@ export default function App() {
                     <Button disabled={isSaving} onClick={() => void skipCurrentFeishuBinding(binding.connectionId)}>不绑定</Button>
                   ) : null}
                   <Button disabled={isSaving} variant={binding.status === 'pending' ? 'primary' : 'secondary'} onClick={() => void bindFeishuConnection(binding.connectionId)}>
-                    {binding.status === 'bound' ? '重新绑定' : binding.status === 'skipped' ? '继续绑定' : '绑定飞书'}
+                    {binding.status === 'bound' ? '重新绑定' : '绑定飞书账号'}
                   </Button>
                 </div>
               </article>
@@ -980,7 +978,7 @@ export default function App() {
           {closingTask ? <>
             <p className="inbox-task-reason">{caseDisplayReason(closingTask) || caseDisplayTitle(closingTask)}</p>
             <TaskAttachmentNames attachments={taskAttachments(closingTask)} />
-            <p>关闭后整个任务移出收件箱，附件和已保存的用印内容继续保留。可在操作日志查看任务记录和附件，此操作不生成归档 PDF。</p>
+            <p>关闭后整个任务移出收件箱，附件和已保存的用印内容继续保留。可在用印归档查看任务记录和附件，此操作不生成归档 PDF。</p>
             {closingTask.id === activeCaseId && layersDirty ? <p>当前未保存的用印内容会先保存，再关闭任务。</p> : null}
             <SelectField label="关闭原因" ariaLabel="关闭原因" emptyLabel="请选择关闭原因" options={CLOSE_TASK_REASON_OPTIONS} sortOptions={false} wrapOptionLabels value={closeReason} onChange={setCloseReason} disabled={isSaving} required />
             {closeTaskError ? <ErrorState title="任务未关闭" message={closeTaskError} /> : null}

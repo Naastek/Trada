@@ -482,7 +482,7 @@ describe('Expenses Feishu integration', () => {
     expect(draft).not.toHaveProperty('appSecret')
     expect(integration.getStatus(admin).connectionDrafts).toEqual([expect.objectContaining({ name: '未提交连接', appSecretConfigured: true })])
     expect(integration.getStatus({ ...admin, authUserId: 'another-admin' }).connectionDrafts).toEqual([])
-    expect(() => integration.saveConnectionDraft(config(), actor)).toThrow('仅平台管理员')
+    expect(() => integration.saveConnectionDraft(config(), actor)).toThrow('仅系统管理员')
     expect(() => integration.saveConnectionDraft(null, admin)).toThrow('草稿格式无效')
     expect(() => integration.saveConnectionDraft({ ...config(), fields: null }, admin)).toThrow('草稿格式无效')
     expect(() => integration.saveConnectionDraft({ ...config(), categoryOptions: [] }, admin)).toThrow('草稿格式无效')
@@ -507,7 +507,7 @@ describe('Expenses Feishu integration', () => {
       expect.objectContaining({ id: 'south', name: '另一管理员草稿' }),
     ])
     expect(() => integration.deleteConnectionDraft('south', admin)).toThrow('不存在或已删除')
-    expect(() => integration.deleteConnectionDraft('south', actor)).toThrow('仅平台管理员')
+    expect(() => integration.deleteConnectionDraft('south', actor)).toThrow('仅系统管理员')
     integration.close()
   })
 
@@ -515,13 +515,13 @@ describe('Expenses Feishu integration', () => {
     const { integration } = await fixture()
     integration.saveConnection(config(), admin)
 
-    expect(() => integration.listIdentityLinks(actor)).toThrow('仅平台管理员')
+    expect(() => integration.listIdentityLinks(actor)).toThrow('仅系统管理员')
     await expect(integration.upsertIdentityLink({
       authUserId: 'trada-user-2',
       feishuUserId: 'feishu-user-2',
       feishuUserName: '李四',
       accountOptionId: 'bank-option-1',
-    }, actor)).rejects.toThrow('仅平台管理员')
+    }, actor)).rejects.toThrow('仅系统管理员')
 
     const saved = await integration.upsertIdentityLink({
       authUserId: 'trada-user-2',

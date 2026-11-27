@@ -27,9 +27,9 @@ export function PdfExportSettingsPage({ onDirtyChange }: { onDirtyChange?: (dirt
     setLoading(true); setLoadError('')
     try {
       const response = await fetchPdfExportSettings()
-      if (!response.can_manage) throw new Error('仅平台管理员可以查看 PDF 导出设置')
+      if (!response.can_manage) throw new Error('仅系统管理员可以查看导出单据信息栏设置')
       setDraft(response.config); setBaseline(response.config)
-    } catch (cause) { setLoadError(message(cause, '导出设置加载失败')) }
+    } catch (cause) { setLoadError(message(cause, '导出单据信息栏加载失败')) }
     finally { setLoading(false) }
   }, [])
   useEffect(() => { void load() }, [load])
@@ -48,12 +48,12 @@ export function PdfExportSettingsPage({ onDirtyChange }: { onDirtyChange?: (dirt
     try {
       const response = await savePdfExportSettings(draft)
       setDraft(response.config); setBaseline(response.config)
-      dispatchExpensesToast('系统导出设置已保存，所有用户后续导出都会使用该配置。', 'success')
-    } catch (cause) { dispatchExpensesToast(message(cause, '保存 PDF 信息栏失败'), 'error') }
+      dispatchExpensesToast('导出单据信息栏设置已保存，所有用户后续导出都会使用该配置。', 'success')
+    } catch (cause) { dispatchExpensesToast(message(cause, '保存导出单据信息栏失败'), 'error') }
     finally { setSaving(false) }
   }
-  return <div className="pdf-export-settings-page"><Panel title="PDF 信息栏设置" titleHint="统一设置发票下方信息栏中显示的内容；所选信息会按界面顺序写在每张发票下方。">
-    {loading ? <LoadingState message="正在加载导出设置..." /> : loadError ? <ErrorState message={loadError} action={<Button onClick={() => void load()}>重试</Button>} /> : <>
+  return <div className="pdf-export-settings-page"><Panel title="导出单据信息栏" titleHint="统一设置发票下方信息栏中显示的内容；所选信息会按界面顺序写在每张发票下方。">
+    {loading ? <LoadingState message="正在加载导出单据信息栏…" /> : loadError ? <ErrorState message={loadError} action={<Button onClick={() => void load()}>重试</Button>} /> : <>
       <div className="pdf-export-settings__toolbar"><span className="pdf-export-settings__toolbar-label">统一分隔符</span><ChoiceSelectControl ariaLabel="统一分隔符" disabled={saving} label="统一分隔符" options={[{ value: '/', label: '斜杠 /' }, { value: '-', label: '横杠 -' }]} rootClassName="pdf-export-settings__separator" selectedValues={[draft.separator]} showEmptyOption={false} sortOptions={false} onSelectedValuesChange={(values) => { const separator = values[0]; if (separator) setDraft((current) => ({ ...current, separator: separator as PdfCornerSeparator })) }} /></div>
       <fieldset className="pdf-export-settings__fields"><legend>信息栏内容<span>{draft.fields.length} / {OPTIONS.length}</span></legend><div className="workbench-export-settings__checks">{OPTIONS.map((option) => { const checked = draft.fields.includes(option.value); return <Checkbox ariaLabel={`信息栏 ${option.label}`} checked={checked} disabled={saving} key={option.value} size="compact" onCheckedChange={() => toggle(option.value)}>{option.label}</Checkbox> })}</div></fieldset>
       <div className="pdf-export-settings__footer"><div>{dirty ? <span>有未保存修改</span> : null}</div><Button disabled={saving || !dirty} variant="primary" onClick={() => void save()} loading={saving}>{'保存信息栏设置'}</Button></div>

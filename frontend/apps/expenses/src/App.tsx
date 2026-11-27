@@ -7,7 +7,7 @@ import { FeishuSettingsProvider, FeishuSettingsSidebarAction, FeishuSettingsMobi
 import { SidebarNavGroup, SidebarUserMenu, SidebarUserMenuAction } from '@trada/ui/shell'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useIdleChunkPreload, type ChunkPreloadItem } from '@trada/ui/chunkPreload'
-import { ArrowLeft, Bell, CheckCircle2, Download, FileCheck2, FileJson, FileSearch, FileUp, FolderCheck, History, Inbox, LogOut, Plus, ScanText, Save, Settings2, TriangleAlert } from 'lucide-react'
+import { ArrowLeft, Bell, CheckCircle2, Download, FileCheck2, FileJson, FileSearch, FileUp, FolderCheck, History, Inbox, LogOut, Plus, ScanText, Save, Settings2, SlidersHorizontal, TriangleAlert } from 'lucide-react'
 import { getAppReleaseVersion } from '@trada/shared/releaseVersions'
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
 import { readAllowedSearchParam, replaceSearchParams } from '@trada/shared/navigationState'
@@ -31,6 +31,7 @@ import { clearExpensesSessionCache, readCachedExpensesAudit, readCachedExpensesB
 
 const loadAuditLog = () => import('./components/AuditLog').then((mod) => ({ default: mod.AuditLog }))
 const loadPdfExportSettingsPage = () => import('./components/PdfExportSettingsPage').then((mod) => ({ default: mod.PdfExportSettingsPage }))
+const loadPreferencesPage = () => import('./components/PreferencesPage').then((mod) => ({ default: mod.PreferencesPage }))
 const loadRuleWorkspace = () => import('./components/RuleWorkspace').then((mod) => ({ default: mod.RuleWorkspace }))
 const loadWorkbench = () => import('./components/Workbench').then((mod) => ({ default: mod.Workbench }))
 const loadFeishuIntegrationPage = () => import('./components/FeishuIntegrationPage').then((mod) => ({ default: mod.FeishuIntegrationPage }))
@@ -39,31 +40,33 @@ const loadFeishuInboxPage = () => import('./components/FeishuInboxPage').then((m
 
 const AuditLog = lazy(loadAuditLog)
 const PdfExportSettingsPage = lazy(loadPdfExportSettingsPage)
+const PreferencesPage = lazy(loadPreferencesPage)
 const RuleWorkspace = lazy(loadRuleWorkspace)
 const Workbench = lazy(loadWorkbench)
 const FeishuIntegrationPage = lazy(loadFeishuIntegrationPage)
 const FeishuIdentityMappingsPage = lazy(loadFeishuIdentityMappingsPage)
 const FeishuInboxPage = lazy(loadFeishuInboxPage)
 
-type View = 'workbench' | 'feishu-inbox' | 'rules' | 'test' | 'audit' | 'pdf-export-settings' | 'feishu' | 'feishu-identities'
+type View = 'workbench' | 'feishu-inbox' | 'preferences' | 'rules' | 'test' | 'audit' | 'pdf-export-settings' | 'feishu' | 'feishu-identities'
 type Editor = { category: RuleCategory | null; name: string; form: string; note: string }
 const APP_BRAND = appBrandFor('expenses')
 const APP_SWITCH_OPTIONS = appSwitchOptionsFor('expenses')
-const NAV_GROUPS = ['报销处理', '规则与设置'] as const
+const NAV_GROUPS = ['报销处理', '设置与管理'] as const
 const NAV = [
   { view: 'workbench' as const, label: '报销工作台', icon: Inbox, group: '报销处理' as const },
   { view: 'feishu-inbox' as const, label: '审批进展', icon: Bell, group: '报销处理' as const },
-  { view: 'rules' as const, label: '规则维护', icon: FileJson, group: '规则与设置' as const, adminOnly: true },
-  { view: 'test' as const, label: '规则测试', icon: FileSearch, group: '规则与设置' as const, adminOnly: true },
-  { view: 'audit' as const, label: '变更记录', icon: History, group: '规则与设置' as const, adminOnly: true },
-  { view: 'pdf-export-settings' as const, label: 'Expenses 设置', icon: Settings2, group: '规则与设置' as const, adminOnly: true },
+  { view: 'preferences' as const, label: '偏好设置', icon: SlidersHorizontal, group: '设置与管理' as const },
+  { view: 'rules' as const, label: '规则维护', icon: FileJson, group: '设置与管理' as const, adminOnly: true },
+  { view: 'test' as const, label: '规则测试', icon: FileSearch, group: '设置与管理' as const, adminOnly: true },
+  { view: 'audit' as const, label: '变更记录', icon: History, group: '设置与管理' as const, adminOnly: true },
+  { view: 'pdf-export-settings' as const, label: 'Expenses 设置', icon: Settings2, group: '设置与管理' as const, adminOnly: true },
 ]
 const FORM_OPTIONS = ['费用报销', '费用报销单', '付款申请', '自定义'].map((value) => ({ value, label: value }))
 const ACTIVE_BATCH_STORAGE_KEY = 'expenses:active-batch-id'
 const emptyEditor = (): Editor => ({ category: null, name: '', form: '费用报销', note: '' })
-function viewTitle(view: View, isPlatformAdmin: boolean) {
+function viewTitle(view: View) {
   if (view === 'feishu-identities') return '账号绑定管理'
-  if (view === 'feishu' && !isPlatformAdmin) return '我的飞书'
+  if (view === 'feishu') return 'Expenses 飞书集成'
   return NAV.find((item) => item.view === view)?.label ?? '报销工作台'
 }
 function initialView(): View {
@@ -128,6 +131,7 @@ export default function App() {
   const [openedApproval, setOpenedApproval] = useState<FeishuApprovalRecord | null>(null)
   const [openingApprovalId, setOpeningApprovalId] = useState<string | null>(null)
   const [pdfSettingsDraftDirty, setPdfSettingsDraftDirty] = useState(false)
+  const [preferencesDraftDirty, setPreferencesDraftDirty] = useState(false)
   const feishuLeaveGuardRef = useRef<(() => Promise<boolean>) | null>(null)
   const [preferredFeishuConnectionId, setPreferredFeishuConnectionId] = useState(initialFeishuConnectionId)
   const [ruleDiscardRequest, setRuleDiscardRequest] = useState(0)
@@ -212,7 +216,7 @@ export default function App() {
     }, 300)
     return () => window.clearTimeout(timer)
   }, [authUserId, isPlatformAdmin, loading, needsLogin, state, view])
-  const currentViewDirty = (view === 'rules' && ruleDraftDirty) || (view === 'workbench' && workbenchDraftDirty) || (view === 'pdf-export-settings' && pdfSettingsDraftDirty)
+  const currentViewDirty = (view === 'rules' && ruleDraftDirty) || (view === 'workbench' && workbenchDraftDirty) || (view === 'pdf-export-settings' && pdfSettingsDraftDirty) || (view === 'preferences' && preferencesDraftDirty)
   useUnsavedChangesGuard(currentViewDirty)
   const sessionExpired = useIdleSessionGuard({ checkSession: checkPassAuthSession, enabled: Boolean(state) && !needsLogin && !loggingOut, keepAlive: fetchState, passAuthKeepAlive: refreshPassAuthSession, sessionExpiredEventName: SESSION_EXPIRED_EVENT })
   const categories = useMemo(() => state?.categories ?? [], [state])
@@ -222,6 +226,7 @@ export default function App() {
     for (const item of visibleNav) {
       if (item.view === 'workbench') items.push({ key: 'workbench', load: loadWorkbench, priority: 0 })
       else if (item.view === 'feishu-inbox') items.push({ key: 'feishu-inbox', load: loadFeishuInboxPage, priority: 0 })
+      else if (item.view === 'preferences') items.push({ key: 'preferences', load: loadPreferencesPage, priority: 1 })
       else if (item.view === 'rules') items.push({ key: 'rules', load: loadRuleWorkspace, priority: 1 })
       else if (item.view === 'audit') items.push({ key: 'audit', load: loadAuditLog, priority: 2 })
       else if (item.view === 'pdf-export-settings') items.push({ key: 'pdf-export-settings', load: loadPdfExportSettingsPage, priority: 2 })
@@ -309,11 +314,11 @@ export default function App() {
     finally { setSaving(false) }
   }
   async function removeCategory(category: RuleCategory) {
-    if (!(await confirm({ title: '删除分类文件夹', message: `确定删除“${category.name}”吗？此操作不可恢复。`, confirmLabel: '删除' }))) return
+    if (!(await confirm({ title: '删除报销类目', message: `确定删除“${category.name}”吗？此操作不可恢复。`, confirmLabel: '删除' }))) return
     try { await deleteCategory(category.name); await loadState() }
     catch (cause) {
-      if (isRuleWritePartialFailure(cause)) { await loadState(); setError('规则已删除并自动备份；待处理项目自动重算尚未完成，请稍后重试。') }
-      else setError(errorMessage(cause, '删除规则失败'))
+      if (isRuleWritePartialFailure(cause)) { await loadState(); setError('报销类目已删除并自动备份；待处理项目自动重算尚未完成，请稍后重试。') }
+      else setError(errorMessage(cause, '删除报销类目失败'))
     }
   }
   async function openRuleTransfer() {
@@ -366,10 +371,11 @@ export default function App() {
   const updateRuleDraftDirty = useCallback((dirty: boolean) => setRuleDraftDirty(dirty), [])
   const updateWorkbenchDraftDirty = useCallback((dirty: boolean) => setWorkbenchDraftDirty(dirty), [])
   const updatePdfSettingsDraftDirty = useCallback((dirty: boolean) => setPdfSettingsDraftDirty(dirty), [])
+  const updatePreferencesDraftDirty = useCallback((dirty: boolean) => setPreferencesDraftDirty(dirty), [])
   function confirmCurrentDraftDiscard() {
     return confirm({
-      title: view === 'workbench' ? '放弃未保存的发票信息？' : view === 'pdf-export-settings' ? '放弃未保存的导出设置？' : '放弃未保存的规则修改？',
-      message: view === 'workbench' ? '当前发票的报销类目、金额、报销人或备注还有未保存修改。' : view === 'pdf-export-settings' ? '当前 PDF 信息栏或统一分隔符还有未保存修改。' : '当前规则还有未保存的修改，继续后这些内容会丢失。',
+      title: view === 'workbench' ? '放弃未保存的发票信息？' : view === 'pdf-export-settings' ? '放弃未保存的导出单据信息栏修改？' : view === 'preferences' ? '放弃未保存的偏好设置？' : '放弃未保存的规则修改？',
+      message: view === 'workbench' ? '当前发票的报销类目、金额、报销人或备注还有未保存修改。' : view === 'pdf-export-settings' ? '当前导出单据信息栏或统一分隔符还有未保存修改。' : view === 'preferences' ? '当前收款账户还有未保存修改。' : '当前规则还有未保存的修改，继续后这些内容会丢失。',
       confirmLabel: '放弃并继续',
     })
   }
@@ -383,6 +389,7 @@ export default function App() {
       setRuleDraftDirty(false)
       setWorkbenchDraftDirty(false)
       setPdfSettingsDraftDirty(false)
+      setPreferencesDraftDirty(false)
       setRuleDiscardRequest((value) => value + 1)
       setView(target)
       if (closeMobileMenu) setMobileMenuOpen(false)
@@ -434,7 +441,7 @@ export default function App() {
 
   if (needsLogin && integrationEmbed) return <SessionExpiredDialog open loginHref={`${TRADA_LOGIN_PATH}?next=${encodeURIComponent(feishuIntegrationHref('expenses'))}`} />
   if (needsLogin) return <PassAuthRedirectScreen eyebrow={APP_BRAND.subtitle} module="expenses" />
-  if (loading && !shellSnapshot) return <FullscreenState loading><LoadingState message="Expenses 正在加载" /></FullscreenState>
+  if (loading && !shellSnapshot) return <FullscreenState loading><LoadingState message="正在加载 Expenses…" /></FullscreenState>
   if (loading && shellSnapshot) {
     const shellNav = NAV.filter((item) => !('adminOnly' in item) || !item.adminOnly || shellSnapshot.isPlatformAdmin)
     return (
@@ -448,10 +455,10 @@ export default function App() {
               appSwitchOptions={APP_SWITCH_OPTIONS}
               version={getAppReleaseVersion('expenses')}
               nav={<nav aria-label="Expenses 主导航" className="nav-list">{NAV_GROUPS.map((group) => { const items = shellNav.filter((item) => item.group === group); return items.length ? <SidebarNavGroup key={group} label={group}>{items.map(({ view: target, label, icon: Icon }) => <div aria-hidden="true" className={view === target ? 'nav-item nav-item--active' : 'nav-item'} key={target}><Icon aria-hidden="true" size={16} /><span className="nav-item__label">{label}</span></div>)}</SidebarNavGroup> : null })}</nav>}
-              footer={<SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={{ displayName: shellSnapshot.displayName, role: shellSnapshot.isPlatformAdmin ? '管理员' : '普通用户' }}><SidebarUserMenuAction disabled icon={<LogOut size={15} />} label="退出到登录页" onClick={() => undefined} /></SidebarUserMenu>}
-              mobile={{ productActions: <FeishuSettingsMobileAction />, menuOpen: false, onToggleMenu: () => undefined, subtitle: viewTitle(view, shellSnapshot.isPlatformAdmin), menu: null }}
+              footer={<SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={{ displayName: shellSnapshot.displayName, role: shellSnapshot.isPlatformAdmin ? '系统管理员' : '普通用户' }}><SidebarUserMenuAction disabled icon={<LogOut size={15} />} label="退出登录" onClick={() => undefined} /></SidebarUserMenu>}
+              mobile={{ productActions: <FeishuSettingsMobileAction />, menuOpen: false, onToggleMenu: () => undefined, subtitle: viewTitle(view), menu: null }}
             >
-              <LoadingState variant="page" message="Expenses 正在加载" />
+              <LoadingState variant="page" message="正在加载 Expenses…" />
             </AppShell>
           </FeishuSettingsProvider>
         </SummaryPreferencesProvider>
@@ -459,21 +466,21 @@ export default function App() {
     )
   }
   if (!state) return <FullscreenState><ErrorState message={error || 'Expenses 加载失败'} action={<Button onClick={() => void loadBootstrap()}>重试</Button>} /></FullscreenState>
-  if ((view === 'feishu' || view === 'feishu-identities') && !integrationEmbed) return <FullscreenState loading><LoadingState message="正在打开飞书集成" /></FullscreenState>
+  if ((view === 'feishu' || view === 'feishu-identities') && !integrationEmbed) return <FullscreenState loading><LoadingState message="正在打开飞书集成…" /></FullscreenState>
   const integrationContent = view === 'feishu' || view === 'feishu-identities' ? (
-      <main className="expenses-integration-embed"><Page title="费用报销飞书集成" action={view === 'feishu-identities' ? <Button icon={<ArrowLeft size={15} />} onClick={() => navigateTo('feishu')}>返回费用报销</Button> : undefined}>
+      <main className="expenses-integration-embed"><Page title="Expenses 飞书集成" action={view === 'feishu-identities' ? <Button icon={<ArrowLeft size={15} />} onClick={() => navigateTo('feishu')}>返回飞书集成</Button> : undefined}>
         <Suspense fallback={<LoadingState variant="page" message="正在加载飞书集成…" />}>
-          {view === 'feishu' ? <FeishuIntegrationPage categories={categories.map((category) => category.name)} isPlatformAdmin={isPlatformAdmin} preferredConnectionId={preferredFeishuConnectionId} onConnectionChange={setPreferredFeishuConnectionId} onRegisterLeaveGuard={(guard) => { feishuLeaveGuardRef.current = guard }} onOpenIdentityMappings={(connectionId) => { setPreferredFeishuConnectionId(connectionId); navigateTo('feishu-identities') }} /> : isPlatformAdmin ? <FeishuIdentityMappingsPage preferredConnectionId={preferredFeishuConnectionId} onConnectionChange={setPreferredFeishuConnectionId} /> : <EmptyState message="仅管理员可以管理账号绑定。" />}
+          {view === 'feishu' ? <FeishuIntegrationPage categories={categories.map((category) => category.name)} isPlatformAdmin={isPlatformAdmin} preferredConnectionId={preferredFeishuConnectionId} onConnectionChange={setPreferredFeishuConnectionId} onRegisterLeaveGuard={(guard) => { feishuLeaveGuardRef.current = guard }} onOpenIdentityMappings={(connectionId) => { setPreferredFeishuConnectionId(connectionId); navigateTo('feishu-identities') }} /> : isPlatformAdmin ? <FeishuIdentityMappingsPage preferredConnectionId={preferredFeishuConnectionId} onConnectionChange={setPreferredFeishuConnectionId} /> : <EmptyState message="仅系统管理员可以管理账号绑定。" />}
         </Suspense>
       </Page>{confirmDialog}<SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${encodeURIComponent(feishuIntegrationHref('expenses'))}`} /></main>
   ) : null
   return <AccountThemeProvider toastEventName="expenses:toast" authUserId={authUserId}><SummaryPreferencesProvider appId="expenses" userId={authUserId}><FeishuSettingsProvider key={authUserId} disabled={sessionExpired}>{integrationContent ?? <AppShell
     collapsed={sidebarCollapsed} onToggleCollapsed={() => setSidebarCollapsed((value) => !value)} brand={APP_BRAND} appSwitchOptions={APP_SWITCH_OPTIONS} version={getAppReleaseVersion('expenses')}
     nav={<nav aria-label="Expenses 主导航" className="nav-list">{NAV_GROUPS.map((group) => { const items = visibleNav.filter((item) => item.group === group); return items.length ? <SidebarNavGroup key={group} label={group}>{items.map(({ view: target, label, icon: Icon }) => <button aria-current={view === target ? 'page' : undefined} className={view === target ? 'nav-item nav-item--active' : 'nav-item'} key={target} type="button" {...getPreloadProps(target)} onClick={() => void navigateTo(target)}><Icon aria-hidden="true" size={16} /><span className="nav-item__label">{label}</span></button>)}</SidebarNavGroup> : null })}</nav>}
-    footer={<SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={{ displayName: currentUserName, role: isPlatformAdmin ? '管理员' : '普通用户' }}>
-<SidebarUserMenuAction disabled={loggingOut} icon={<LogOut size={15} />} label="退出到登录页" onClick={() => void logout()} />
+    footer={<SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={{ displayName: currentUserName, role: isPlatformAdmin ? '系统管理员' : '普通用户' }}>
+<SidebarUserMenuAction disabled={loggingOut} icon={<LogOut size={15} />} label="退出登录" onClick={() => void logout()} />
 </SidebarUserMenu>}
-    mobile={{ productActions: <FeishuSettingsMobileAction />, menuOpen: mobileMenuOpen, onToggleMenu: () => setMobileMenuOpen((value) => !value), subtitle: viewTitle(view, isPlatformAdmin), menu: <>{NAV_GROUPS.map((group) => { const items = visibleNav.filter((item) => item.group === group); return items.length ? <div className="mobile-menu__group" key={group}><span className="mobile-menu__group-label">{group}</span>{items.map(({ view: target, label, icon: Icon }) => <button aria-current={view === target ? 'page' : undefined} className={view === target ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'} key={target} type="button" onClick={() => void navigateTo(target, true)}><Icon aria-hidden="true" size={16} /><span>{label}</span></button>)}</div> : null })}<MobileMenuLogoutAction disabled={loggingOut} onLogout={() => void logout()} /></> }}
+    mobile={{ productActions: <FeishuSettingsMobileAction />, menuOpen: mobileMenuOpen, onToggleMenu: () => setMobileMenuOpen((value) => !value), subtitle: viewTitle(view), menu: <>{NAV_GROUPS.map((group) => { const items = visibleNav.filter((item) => item.group === group); return items.length ? <div className="mobile-menu__group" key={group}><span className="mobile-menu__group-label">{group}</span>{items.map(({ view: target, label, icon: Icon }) => <button aria-current={view === target ? 'page' : undefined} className={view === target ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'} key={target} type="button" onClick={() => void navigateTo(target, true)}><Icon aria-hidden="true" size={16} /><span>{label}</span></button>)}</div> : null })}<MobileMenuLogoutAction disabled={loggingOut} onLogout={() => void logout()} /></> }}
     overlay={<>
       {logoutError && !sessionExpired ? (
         <ErrorState className="logout-error-banner" message={logoutError} action={<Button onClick={() => void logout()}>重试退出</Button>} />
@@ -484,13 +491,14 @@ export default function App() {
   >
     <ContentRefreshTransition preserveScroll={false} transitionKey={view}>
     <Suspense fallback={<LoadingState variant="page" message="正在加载页面…" />}>
-    {view === 'rules' && isPlatformAdmin ? <RuleWorkspace actions={<PageActions>{testFile ? <Button icon={<FileSearch size={15} />} onClick={() => navigateTo('test')}>返回规则测试</Button> : null}<Button icon={<FileJson size={15} />} onClick={() => afterRuleDraftDiscard(() => void openRuleTransfer())}>备份/导入</Button><Button icon={<Plus size={15} />} variant="primary" onClick={() => afterRuleDraftDiscard(() => openEditor())}>新建分类文件夹</Button></PageActions>} categories={categories} discardRequest={ruleDiscardRequest} focusRequest={ruleFocus} itemTypes={state.item_types} onDeleteCategory={(category) => void afterRuleDraftDiscard(() => void removeCategory(category))} onDirtyChange={updateRuleDraftDirty} onEditCategory={(category) => void afterRuleDraftDiscard(() => openEditor(category))} onRefresh={loadState} /> : <Page title={viewTitle(view, isPlatformAdmin)} >
+    {view === 'rules' && isPlatformAdmin ? <RuleWorkspace actions={<PageActions>{testFile ? <Button icon={<FileSearch size={15} />} onClick={() => navigateTo('test')}>返回规则测试</Button> : null}<Button icon={<FileJson size={15} />} onClick={() => afterRuleDraftDiscard(() => void openRuleTransfer())}>备份/导入</Button><Button icon={<Plus size={15} />} variant="primary" onClick={() => afterRuleDraftDiscard(() => openEditor())}>新建报销类目</Button></PageActions>} categories={categories} discardRequest={ruleDiscardRequest} focusRequest={ruleFocus} itemTypes={state.item_types} onDeleteCategory={(category) => void afterRuleDraftDiscard(() => void removeCategory(category))} onDirtyChange={updateRuleDraftDirty} onEditCategory={(category) => void afterRuleDraftDiscard(() => openEditor(category))} onRefresh={loadState} /> : <Page title={viewTitle(view)} >
       {error ? <ErrorState message={error} action={<Button onClick={() => setError('')}>关闭</Button>} /> : null}
       <div className={`expenses-view expenses-view--${view}`}>
       {view === 'workbench' ? <Workbench activeBatchId={activeBatchId} categories={categories.map((category) => category.name)} currentUserName={currentUserName} readOnlyApproval={openedApproval} onActiveBatchChange={selectActiveBatch} onCloseReadOnly={() => { setOpenedApproval(null); setView('feishu-inbox') }} onDirtyChange={updateWorkbenchDraftDirty} onRefresh={loadState} /> : null}
       {view === 'feishu-inbox' ? <FeishuInboxPage isPlatformAdmin={isPlatformAdmin} openingId={openingApprovalId} onOpenApproval={openApprovalInWorkbench} onReviseApproval={reviseApprovalInWorkbench} /> : null}
+      {view === 'preferences' ? <PreferencesPage onDirtyChange={updatePreferencesDraftDirty} /> : null}
       {view === 'test' && isPlatformAdmin ? <RuleTestWorkspace error={testError} file={testFile} response={testResponse} state={state} testing={testingRules} onEditRule={openRuleCategory} onFileSelect={(file) => { testRequestId.current += 1; setTestFile(file); setTestResponse(null); setTestError(''); if (file) void runTest(file); else setTestingRules(false) }} onRun={() => void runTest()} /> : null}
-      {view === 'audit' && isPlatformAdmin ? <Panel title="变更记录" titleHint="最多显示最近 200 条。">{auditLoading ? <LoadingState message="正在加载变更记录" /> : auditError ? <ErrorState message={auditError} action={<Button onClick={() => void loadAudit()}>重试</Button>} /> : <AuditLog entries={audit} onOpenCategory={openRuleCategory} />}</Panel> : null}
+      {view === 'audit' && isPlatformAdmin ? <Panel title="变更记录" titleHint="最多显示最近 200 条。">{auditLoading ? <LoadingState message="正在加载变更记录…" /> : auditError ? <ErrorState message={auditError} action={<Button onClick={() => void loadAudit()}>重试</Button>} /> : <AuditLog entries={audit} onOpenCategory={openRuleCategory} />}</Panel> : null}
       {view === 'pdf-export-settings' && isPlatformAdmin ? <PdfExportSettingsPage onDirtyChange={updatePdfSettingsDraftDirty} /> : null}
       </div>
     </Page>}
@@ -500,18 +508,18 @@ export default function App() {
       <div className="rule-transfer-sections">
         <section>
           <div><strong>自动备份</strong><span>每次规则保存、移动或删除后都会生成服务器备份；导入前会先备份当前规则，可随时下载恢复。</span></div>
-          {ruleBackupsLoading ? <LoadingState message="正在加载自动备份" /> : ruleBackupsError ? <ErrorState message={ruleBackupsError} action={<Button onClick={() => void openRuleTransfer()}>重试</Button>} /> : ruleBackups.length ? <ScrollArea className="rule-backup-list-scroll-area" viewportClassName="rule-backup-list" >{ruleBackups.map((backup) => <div key={backup.id}><span><strong>{backup.reason}</strong><small>{new Date(backup.createdAt).toLocaleString('zh-CN')}，{backup.actorDisplayName}</small></span><Button icon={<Download size={14} />} onClick={() => void exportRuleBackup(backup)}>下载</Button></div>)}</ScrollArea> : <EmptyState message="首次修改规则后会在这里生成自动备份。" />}
+          {ruleBackupsLoading ? <LoadingState message="正在加载自动备份…" /> : ruleBackupsError ? <ErrorState message={ruleBackupsError} action={<Button onClick={() => void openRuleTransfer()}>重试</Button>} /> : ruleBackups.length ? <ScrollArea className="rule-backup-list-scroll-area" viewportClassName="rule-backup-list" >{ruleBackups.map((backup) => <div key={backup.id}><span><strong>{backup.reason}</strong><small>{new Date(backup.createdAt).toLocaleString('zh-CN')}，{backup.actorDisplayName}</small></span><Button icon={<Download size={14} />} onClick={() => void exportRuleBackup(backup)}>下载</Button></div>)}</ScrollArea> : <EmptyState message="首次修改规则后会在这里生成自动备份。" />}
           <div className="rule-transfer-actions"><Button icon={<Download size={15} />} onClick={() => void exportCurrentRules()}>下载当前规则</Button></div>
         </section>
         <section>
           <div><strong>从备份导入</strong><span>导入会替换当前保存的规则调整；替换前会自动备份当前规则。</span></div>
-          <FileInput accept="application/json,.json" file={importFile} instruction="选择、拖拽或粘贴 JSON" label="规则文件" placeholder="尚未选择文件" onFileSelect={setImportFile} />
+          <FileInput accept="application/json,.json" file={importFile} formats={['JSON']} instruction="选择、拖拽或粘贴文件" label="规则文件" placeholder="未选择文件" onFileSelect={setImportFile} />
         </section>
       </div>
       <ModalActions align="end"><Button disabled={!importFile || saving} variant="primary" onClick={() => void startImport()} loading={saving}>确认导入</Button><Button onClick={() => { setRuleTransferOpen(false); setImportFile(null) }}>取消</Button></ModalActions>
     </Modal>
-    <Modal className="rule-editor-modal" mobilePresentation="sheet" open={Boolean(editor)} title={editor?.category ? `编辑规则：${editor.category.name}` : '新建分类文件夹'} onClose={() => setEditor(null)}>
-      {editor ? <>{editorError ? <ErrorState message={editorError} /> : null}<FormGrid variant="default"><Field id="rule-name" label="分类名称" readOnly={Boolean(editor.category && !editor.category.is_custom)} value={editor.name} onChange={(value) => setEditor({ ...editor, name: value })} /><SelectField ariaLabel="报销单据类型" label="报销单据类型" options={FORM_OPTIONS} sortOptions={false} value={editor.form} onChange={(value) => setEditor({ ...editor, form: value })} /><Field label="备注" value={editor.note} onChange={(value) => setEditor({ ...editor, note: value })} /></FormGrid><ModalActions align="end"><Button disabled={saving} icon={<Save size={15} />} variant="primary" onClick={() => void saveEditor()} loading={saving}>保存规则</Button><Button onClick={() => setEditor(null)}>取消</Button></ModalActions></> : null}
+    <Modal className="rule-editor-modal" mobilePresentation="sheet" open={Boolean(editor)} title={editor?.category ? `编辑报销类目：${editor.category.name}` : '新建报销类目'} onClose={() => setEditor(null)}>
+      {editor ? <>{editorError ? <ErrorState message={editorError} /> : null}<FormGrid variant="default"><Field id="rule-name" label="类目名称" readOnly={Boolean(editor.category && !editor.category.is_custom)} value={editor.name} onChange={(value) => setEditor({ ...editor, name: value })} /><SelectField ariaLabel="报销单据类型" label="报销单据类型" options={FORM_OPTIONS} sortOptions={false} value={editor.form} onChange={(value) => setEditor({ ...editor, form: value })} /><Field label="备注" value={editor.note} onChange={(value) => setEditor({ ...editor, note: value })} /></FormGrid><ModalActions align="end"><Button disabled={saving} icon={<Save size={15} />} variant="primary" onClick={() => void saveEditor()} loading={saving}>保存类目</Button><Button onClick={() => setEditor(null)}>取消</Button></ModalActions></> : null}
     </Modal>
   </AppShell>}</FeishuSettingsProvider></SummaryPreferencesProvider></AccountThemeProvider>
 }

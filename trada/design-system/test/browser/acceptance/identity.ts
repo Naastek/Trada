@@ -101,14 +101,14 @@ export async function replay(run: any) {
      await page.getByRole('region',{name:'只读模拟状态'}).waitFor()
      if(width===390)await page.locator('.mobile-menu-toggle').click()
      else if(await page.getByRole('button',{name:'用户菜单',exact:true}).count())await page.getByRole('button',{name:'用户菜单',exact:true}).click()
-     assert.equal(await page.getByRole('menuitem',{name:'飞书设置',exact:true}).count(),0)
-     assert.equal(await page.getByRole('button',{name:'飞书设置',exact:true}).count(),0)
+     assert.equal(await page.getByRole('menuitem',{name:'飞书账号',exact:true}).count(),0)
+     assert.equal(await page.getByRole('button',{name:'飞书账号',exact:true}).count(),0)
      assert.equal(result.apiCalls.filter(c=>c.path.includes('feishu-identities')||c.path.endsWith('/identity-connections')).length,0)
      result.checks.push('actual-readonly-preview-hides-identity-actions-and-requests')
      await run.capture(page, `identity-${entry.key}-${width}-preview`)
     }else{
      if(width===390)await page.locator('.mobile-menu-toggle').click();else await page.getByRole('button',{name:'用户菜单',exact:true}).click()
-     const entryButton = page.getByRole(width===390?'button':'menuitem',{name:'飞书设置',exact:true})
+     const entryButton = page.getByRole(width===390?'button':'menuitem',{name:'飞书账号',exact:true})
      let settings = page
      if(app==='platform') {
       await entryButton.click()
@@ -116,8 +116,7 @@ export async function replay(run: any) {
       // Serve the real PassAuth page from its own local Vite server.
       await context.route(`${service.origin}/trada/passauth/?*`, async route => {
        const url = new URL(route.request().url())
-       assert.equal(url.searchParams.get('view'),'feishu')
-       assert.equal(url.searchParams.get('integration'),'personal')
+       assert.equal(url.searchParams.get('view'),'feishu-account')
        await route.fulfill({status:302,headers:{location:`${platform.origin}/${url.search}`}})
       })
       const opened = context.waitForEvent('page')
@@ -125,7 +124,7 @@ export async function replay(run: any) {
       settings = await opened
      }
      await settings.getByRole('button',{name:'绑定飞书账号',exact:true}).waitFor()
-     assert.equal(await settings.getByRole('dialog',{name:'飞书设置',exact:true}).count(),0)
+     assert.equal(await settings.getByRole('dialog',{name:'飞书账号绑定',exact:true}).count(),0)
      result.checks.push('actual-app-identity-entry-opens-personal-settings')
      await run.capture(settings, `identity-${entry.key}-${width}-settings`)
      failIdentity=true

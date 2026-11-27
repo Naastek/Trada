@@ -145,10 +145,7 @@ export function canManageAsset(asset: SealAssetVersion, currentUser: BootstrapPa
 }
 
 export function permissionSummary(currentUser: BootstrapPayload['currentUser']) {
-  if (currentUser.isPlatformAdmin) return '管理员'
-  if (currentUser.role === 'admin') return '管理员'
-  if (currentUser.role === 'operator') return '用印员'
-  return '角色待确认'
+  return currentUser.isPlatformAdmin ? '系统管理员' : '普通用户'
 }
 
 export function requiresPassAuthLogin(message: string) {

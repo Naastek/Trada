@@ -399,7 +399,7 @@ export function createFeishuStore(
         if (sharedProjectionReady) {
           const projection=db.prepare('select status,user_id from seal_shared_identity_projection where connection_id=? and auth_user_id=?').get(connectionId,authUserId) as {status:string;user_id:string}|undefined
           const claimedProjection=existing && existing.authUserId!==authUserId ? db.prepare('select 1 from seal_shared_identity_projection where connection_id=? and auth_user_id=?').get(connectionId,existing.authUserId) : undefined
-          if (claimedProjection || projection && (!sharedIdentityValidated || projection.status!=='active' || projection.user_id!==feishuUserId || existingForAuthRow && !sharedLinkAllowed(existingForAuthRow))) throw new HttpError(409,'共享飞书身份已变更，请通过飞书设置重新绑定')
+          if (claimedProjection || projection && (!sharedIdentityValidated || projection.status!=='active' || projection.user_id!==feishuUserId || existingForAuthRow && !sharedLinkAllowed(existingForAuthRow))) throw new HttpError(409,'飞书账号绑定已变更，请在左下角个人菜单「飞书账号」中重新绑定')
         }
         if (existing && existing.authUserId !== authUserId && (options?.selfService || !canManageFeishu(actor))) {
           throw new HttpError(409, '该飞书用户已经绑定其他 Seal 用户，请联系管理员处理')

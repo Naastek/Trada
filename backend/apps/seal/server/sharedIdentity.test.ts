@@ -122,7 +122,7 @@ describe('Seal shared identity projection',()=>{
     const callback=`/api/integrations/feishu/seal-a/oauth/callback?code=synthetic-code&state=${encodeURIComponent(state)}`
     const completed=await request(app).get(callback).expect(200)
     expect(completed.text).toContain('data-status="error" data-error-code="FEISHU_SHARED_USER_ID_REQUIRED"')
-    expect(completed.text).toContain('飞书身份验证未完成，请联系管理员检查飞书应用权限后重试。')
+    expect(completed.text).toContain('飞书身份验证未完成，请联系系统管理员检查飞书应用权限后重试。')
     expect(completed.text).not.toContain('synthetic-code')
     expect(completed.text).not.toContain('synthetic-access')
     expect(completed.text).not.toContain('synthetic-only')
@@ -174,7 +174,7 @@ describe('Seal shared identity projection',()=>{
     store.applySharedIdentity(connection,shared,operator)
     store.applySharedIdentity(connection,{...shared,status:'revoked',version:2},operator)
     const input={connectionId:'seal-a',feishuUserId:'tenant-user',authUserId:'operator'}
-    expect(()=>store.upsertIdentityLink(input,operator,{selfService:true})).toThrow('共享飞书身份已变更')
+    expect(()=>store.upsertIdentityLink(input,operator,{selfService:true})).toThrow('飞书账号绑定已变更')
     expect(store.listIdentityLinks(operator)[0].feishuUserId).toBe('tenant-user')
     store.applySharedIdentity(connection,{...shared,version:3},operator)
     expect(store.upsertIdentityLink(input,operator,{selfService:true}).authUserId).toBe('operator')
@@ -192,7 +192,7 @@ describe('Seal shared identity projection',()=>{
   it('does not let a local admin reassign a blocked shared identity',()=>{
     store.applySharedIdentity(connection,shared,operator)
     store.applySharedIdentity(connection,{...shared,status:'revoked',version:2},operator)
-    expect(()=>store.upsertIdentityLink({connectionId:'seal-a',feishuUserId:'tenant-user',authUserId:'admin'},admin)).toThrow('共享飞书身份已变更')
+    expect(()=>store.upsertIdentityLink({connectionId:'seal-a',feishuUserId:'tenant-user',authUserId:'admin'},admin)).toThrow('飞书账号绑定已变更')
     expect(store.listIdentityLinks(operator)[0].authUserId).toBe('operator')
   })
   it('refreshes the revoked local projection after a newly verified OAuth callback',async()=>{

@@ -35,7 +35,7 @@ describe('ExpensesSetupModal', () => {
       onRefresh={vi.fn(async () => undefined)}
     />)
 
-    expect(await screen.findByText('匹配飞书账号')).toBeInTheDocument()
+    expect(await screen.findByText('绑定飞书账号')).toBeInTheDocument()
     expect(screen.queryByText('填写本人收款账户')).not.toBeInTheDocument()
     expect(screen.queryByLabelText('报销款收款账户')).not.toBeInTheDocument()
   })
@@ -65,10 +65,10 @@ describe('ExpensesSetupModal', () => {
       onRefresh={onRefresh}
     />)
 
-    expect(await screen.findByText('选择默认飞书主体')).toBeInTheDocument()
+    expect(await screen.findByText('选择默认报销流程')).toBeInTheDocument()
     expect(screen.getAllByText('步骤 1')).toHaveLength(1)
     expect(screen.queryByLabelText('默认飞书主体')).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '前往我的飞书选择默认主体' }))
+    fireEvent.click(screen.getByRole('button', { name: '前往偏好设置' }))
 
     expect(onOpenFeishuSettings).toHaveBeenCalledOnce()
     expect(onRefresh).not.toHaveBeenCalled()
@@ -92,7 +92,7 @@ describe('ExpensesSetupModal', () => {
       onRefresh={vi.fn(async () => undefined)}
     />)
 
-    fireEvent.click(await screen.findByRole('button', { name: '前往我的飞书匹配账号' }))
+    fireEvent.click(await screen.findByRole('button', { name: '绑定飞书账号' }))
     expect(onOpenFeishuSettings).toHaveBeenCalledOnce()
     expect(screen.queryByLabelText('飞书主体')).not.toBeInTheDocument()
   })
@@ -118,7 +118,7 @@ describe('ExpensesSetupModal', () => {
       onRefresh={vi.fn(async () => undefined)}
     />)
 
-    fireEvent.click(await screen.findByRole('button', { name: '前往我的飞书匹配账号' }))
+    fireEvent.click(await screen.findByRole('button', { name: '绑定飞书账号' }))
     expect(onOpenFeishuSettings).toHaveBeenCalledOnce()
     expect(screen.queryByLabelText('飞书主体')).not.toBeInTheDocument()
   })
@@ -137,10 +137,10 @@ describe('ExpensesSetupModal', () => {
       onRefresh={vi.fn(async () => undefined)}
     />)
 
-    expect(screen.getByText('正在读取可绑定的飞书主体...')).toBeInTheDocument()
+    expect(screen.getByText('正在读取可绑定的飞书连接…')).toBeInTheDocument()
     await act(async () => rejectLookup?.(new Error('飞书连接读取失败')))
     expect(await screen.findByText('飞书连接读取失败')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '重试' }))
-    expect(await screen.findByRole('button', { name: '前往我的飞书匹配账号' })).toBeEnabled()
+    expect(await screen.findByRole('button', { name: '绑定飞书账号' })).toBeEnabled()
   })
 })

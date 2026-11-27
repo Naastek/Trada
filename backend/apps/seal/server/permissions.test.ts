@@ -57,12 +57,12 @@ describe('Seal PassAuth business permissions', () => {
       expect.arrayContaining([
         expect.objectContaining({ key: 'page.workbench', label: '工作台', group: '页面' }),
         expect.objectContaining({ key: 'page.drafts', label: '收件箱', group: '页面' }),
-        expect.objectContaining({ key: 'page.archive', label: '操作日志', group: '页面' }),
-        expect.objectContaining({ key: 'page.assets', label: '印章库', group: '页面' }),
-        expect.objectContaining({ key: 'case.search', label: '搜索操作日志', group: '操作日志' }),
-        expect.objectContaining({ key: 'asset.signature.manage', label: '个人签名维护', group: '签名库' }),
-        expect.objectContaining({ key: 'asset.stamp.manage', label: '公共印章维护', group: '印章库' }),
-        expect.objectContaining({ key: 'audit.read', label: '查看审计日志', group: '审计' }),
+        expect.objectContaining({ key: 'page.archive', label: '用印归档', group: '页面' }),
+        expect.objectContaining({ key: 'page.assets', label: '印章与签名', group: '页面' }),
+        expect.objectContaining({ key: 'case.search', label: '搜索用印归档', group: '用印归档' }),
+        expect.objectContaining({ key: 'asset.signature.manage', label: '个人签名维护', group: '印章与签名' }),
+        expect.objectContaining({ key: 'asset.stamp.manage', label: '企业印章维护', group: '印章与签名' }),
+        expect.objectContaining({ key: 'audit.read', label: '查看变更记录', group: '审计' }),
       ]),
     )
     expect(initial.body.role).toBe('operator')
@@ -348,7 +348,7 @@ describe('Seal PassAuth business permissions', () => {
     await request(app)
       .get('/api/cases')
       .query({ query: '客户' })
-      .expect(403, { message: 'Seal 权限不足：搜索操作日志' })
+      .expect(403, { message: 'Seal 权限不足：搜索用印归档' })
   })
 
   it('protects audit log reads with the effective audit permission', async () => {
@@ -361,7 +361,7 @@ describe('Seal PassAuth business permissions', () => {
 
     await request(app)
       .get('/api/audit-logs')
-      .expect(403, { message: 'Seal 权限不足：查看审计日志' })
+      .expect(403, { message: 'Seal 权限不足：查看变更记录' })
 
     const updated = await request(app)
       .put('/internal/platform/users/auth-user-1/permission-overrides')

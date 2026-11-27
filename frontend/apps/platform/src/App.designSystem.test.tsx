@@ -107,15 +107,15 @@ describe('PassAuth UI', () => {
     const { container } = render(<App />)
 
     expect(await screen.findByRole('heading', { name: '我的账号' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '折叠菜单' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '收起导航' })).toBeInTheDocument()
     expect(container.querySelector('.app-shell--sidebar-collapsed')).not.toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: '折叠菜单' }))
+    await user.click(screen.getByRole('button', { name: '收起导航' }))
 
     expect(container.querySelector('.app-shell--sidebar-collapsed')).toBeInTheDocument()
     const overviewTrigger = screen.getByRole('button', { name: '所有应用' })
     expect(overviewTrigger).toHaveAttribute('title', '所有应用')
-    expect(screen.getByRole('button', { name: '展开菜单' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '展开导航' })).toBeInTheDocument()
     await user.hover(overviewTrigger)
     expect(await screen.findByRole('menuitem', { name: /Stoka/ })).toBeInTheDocument()
   })
@@ -203,7 +203,7 @@ describe('PassAuth UI', () => {
       expect(source, file).not.toMatch(/<p className="(?:loading-state|error-message|empty-state)"/)
     }
 
-    expect(appSource).toContain('<LoadingState message="正在加载 PassAuth..." />')
+    expect(appSource).toContain('<LoadingState message="正在加载 PassAuth…" />')
     expect(appSource).toContain('<ErrorState title="PassAuth 暂不可用" message={error} />')
     expect(appSource).toContain('<FullscreenState loading>')
     expect(accountTableSource).toMatch(/from '@trada\/ui\/table'/)
@@ -320,7 +320,7 @@ describe('PassAuth UI', () => {
     expect(within(mobileNavigation).getByRole('button', { name: '软件授权' })).toBeInTheDocument()
     expect(within(mobileNavigation).getByRole('button', { name: '组织汇报' })).toBeInTheDocument()
     expect(within(mobileNavigation).getByRole('button', { name: '登录与诊断' })).toBeInTheDocument()
-    expect(within(mobileNavigation).getByRole('button', { name: '退出' })).toBeInTheDocument()
+    expect(within(mobileNavigation).getByRole('button', { name: '退出登录' })).toBeInTheDocument()
   })
 
   it('uses shared theme tokens for a contrast-safe mobile toggle across preset themes', async () => {

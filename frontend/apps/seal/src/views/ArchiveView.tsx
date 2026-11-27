@@ -108,11 +108,11 @@ export function ArchiveView({
   }
 
   return (
-          <section className="archive-view" aria-label="操作日志">
-            <Panel title="历史用印文件">
+          <section className="archive-view" aria-label="用印归档">
+            <Panel title="归档记录">
               <TableToolbar
                 activeFilters={activeFilters}
-                label="筛选历史用印文件"
+                label="筛选用印归档"
                 summary={`共 ${visibleCases.length} 条`}
                 onReset={activeFilters.length || sortState.key ? resetAll : undefined}
               >
@@ -235,8 +235,8 @@ export function ArchiveView({
                     ) : (
                       <TableEmptyState
                         colSpan={feishuOnly ? 8 : 7}
-                        title="暂无历史用印记录"
-                        action={activeFilters.length ? <TextAction onClick={resetAll}>清空筛选</TextAction> : undefined}
+                        title="暂无用印归档记录"
+                        action={activeFilters.length ? <TextAction onClick={resetAll}>清除筛选</TextAction> : undefined}
                       />
                     )}
                   </tbody>

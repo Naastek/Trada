@@ -184,7 +184,7 @@ export function useSealCaseActions({ activeCase, activeCaseId, activeSealUsers, 
     const confirmed = await confirm({
       title: '移出收件箱',
       message: caseDisplayReason(record) || caseDisplayTitle(record),
-      impact: ['整个任务将从收件箱移除，全部附件和用印记录保留在操作日志中。此操作不生成归档 PDF。'],
+      impact: ['整个任务将从收件箱移除，全部附件和用印记录保留在用印归档中。此操作不生成归档 PDF。'],
       confirmLabel: '移出收件箱',
     })
     if (!confirmed) return

@@ -14,7 +14,7 @@ type FeishuConnectionsOptions = {
 
 export function useFeishuConnections({ feishuBindings, feishuSettingsRef, pendingFeishuBindings, setBootstrap, setError, setFeishuBindingModalOpen, setIsSaving }: FeishuConnectionsOptions) {
   function bindFeishuConnection(connectionId: string) {
-    if (!feishuSettingsRef.current) { setError('飞书设置暂不可用，请稍后重试。'); return }
+    if (!feishuSettingsRef.current) { setError('飞书账号暂不可用，请稍后重试。'); return }
     setFeishuBindingModalOpen(false)
     feishuSettingsRef.current.open({ module: 'seal', connectionId })
   }

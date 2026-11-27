@@ -117,8 +117,8 @@ export const CAPABILITY_APP_KEYS: readonly CapabilityApp[] = [
 ]
 
 export const PACTA_ROLE_OPTIONS: Array<{ value: PactaRole; label: string; description: string }> = [
-  { value: 'dispatcher', label: '履约制单员', description: '按授权客户集团处理合同与履约单据' },
-  { value: 'admin', label: '管理员', description: '管理 Pacta 全部客户集团、合同归组与系统设置' },
+  { value: 'dispatcher', label: '履约制单员', description: '按授权往来集团处理合同与履约单据' },
+  { value: 'admin', label: '管理员', description: '管理 Pacta 全部往来集团、合同归组与 Pacta 设置' },
 ]
 
 export function isCapabilityModule(key: ModuleKey): key is CapabilityApp {

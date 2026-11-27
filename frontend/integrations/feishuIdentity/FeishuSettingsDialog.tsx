@@ -199,7 +199,7 @@ export function FeishuSettingsDialog({ open, onClose, request, navigate, canCont
     if (inFlight.current || !isCurrent()) return
     const currentGeneration=generation.current
     inFlight.current = true
-    if(!await confirm({title:'解除共享飞书绑定？',message:'Seal 和 Expenses 将停止使用这个组织的共享身份。',impact:['已提交审批和用印记录保持原归属。'],confirmLabel:'解除绑定'})){inFlight.current=false;return}
+    if(!await confirm({title:'解除飞书账号绑定？',message:'Seal 和 Expenses 将停止使用这个组织的飞书账号绑定。',impact:['已提交审批和用印记录保持原归属。'],confirmLabel:'解除绑定'})){inFlight.current=false;return}
     if(!isCurrentGeneration(currentGeneration)){inFlight.current=false;return}
     setBusy(true);setMutationError('')
     try{await mutate(`/trada/passauth/api/passauth/feishu-identities/${encodeURIComponent(identity.tenantKey)}/revoke`,{version:identity.version},currentGeneration);if(isCurrentGeneration(currentGeneration)){setAttempt(value=>value+1);notifyFeishuIdentityChanged({tenantKey:identity.tenantKey})}}
@@ -213,9 +213,9 @@ export function FeishuSettingsDialog({ open, onClose, request, navigate, canCont
   const capabilityByConnection=new Map(capabilities.map(item=>[capabilityKey(item.module,item.connectionId),item]))
   const IdentityContainer=presentation==='page'?Panel:Section
   const content = <>
-      {loading?<LoadingState message="正在检查可用设置…"/>:error?<ErrorState message="暂时无法读取可用设置，请重试。" action={<Button onClick={()=>setAttempt(value=>value+1)}>重试</Button>}/>:<>
+      {loading?<LoadingState message="正在加载飞书账号…"/>:error?<ErrorState message="暂时无法读取飞书账号信息，请重试。" action={<Button onClick={()=>setAttempt(value=>value+1)}>重试</Button>}/>:<>
         <div className="stack stack--compact">
-        {status.enabled?<IdentityContainer title={presentation==='page'?'我的飞书账号':'个人飞书身份'}>
+        {status.enabled?<IdentityContainer title="我的飞书账号">
           {tenants.map(tenant=>{
             const allConnections=status.connections.filter(c=>c.tenantKey===tenant)
             const connections=allConnections.filter(c=>c.enabled)
@@ -223,30 +223,29 @@ export function FeishuSettingsDialog({ open, onClose, request, navigate, canCont
             const preferred=connections.find(c=>c.connectionId===request?.connectionId&&(!request.module||c.module===request.module))
             const candidates=[preferred,...connections].filter((c):c is Connection=>Boolean(c))
             const source=candidates.find(c=>capabilityByConnection.get(capabilityKey(c.module,c.connectionId))?.selfBindAllowed)??candidates.find(c=>capabilityByConnection.get(capabilityKey(c.module,c.connectionId))?.verifyOwnIdentityAllowed)
-            const verifyOnly=source&&!capabilityByConnection.get(capabilityKey(source.module,source.connectionId))?.selfBindAllowed
             const blocked=connections.map(c=>capabilityByConnection.get(capabilityKey(c.module,c.connectionId))?.reason)
-            const statusText=identity?.status==='active'?`已绑定：${identity.displayName}`:identity?.status==='revoked'?'已解除共享绑定':'尚未共享绑定'
-            const reason=blocked.includes('admin_managed')?'该组织的飞书身份由管理员配置，不能自行重新绑定。':blocked.includes('missing_permissions')?'当前账号缺少应用绑定所需权限，请联系管理员。':'当前组织暂无可自行绑定的连接，请联系管理员。'
+            const statusText=identity?.status==='active'?`已绑定：${identity.displayName}`:'未绑定'
+            const reason=blocked.includes('admin_managed')?'该组织的飞书账号由系统管理员配置，不能自行重新绑定。':blocked.includes('missing_permissions')?'当前账号缺少应用绑定所需权限，请联系系统管理员。':'当前组织暂无可自行绑定的飞书连接，请联系系统管理员。'
             const organizationName=allConnections[0]?.name??'已有组织绑定'
             const modules=[...new Set(connections.map(connection=>getTradaApp(connection.module).chineseName))]
             return <div key={tenant} className="trada-section__header feishu-identity-row" aria-label={organizationName}>
-              <div className="trada-section__heading feishu-identity-row__body"><strong>{organizationName}</strong>{tenant===targetTenant?<span className="muted">当前选择的组织</span>:null}<span>{statusText}</span>{modules.length?<span className="muted">用于：{modules.join('、')}</span>:null}{identity?.status!=='active'&&!source?<p className="muted">{reason}</p>:null}</div>
-              <div className="trada-section__actions">{identity?.status==='active'?<IdentityActions name={organizationName} disabled={busy} onReconnect={source?()=>void bind(source,identity):undefined} reconnectLabel={verifyOnly?'验证我的飞书身份':'重新连接飞书账号'} onRevoke={()=>void revoke(identity)}/>:source?<Button disabled={busy} loading={busy} onClick={()=>void bind(source,identity)}>{verifyOnly?'验证我的飞书身份':identity?'重新绑定飞书账号':'绑定飞书账号'}</Button>:null}</div>
+              <div className="trada-section__heading feishu-identity-row__body"><strong>{organizationName}</strong>{tenant===targetTenant?<span className="muted">当前选择的所属组织</span>:null}<span>{statusText}</span>{modules.length?<span className="muted">用于：{modules.join('、')}</span>:null}{identity?.status!=='active'&&!source?<p className="muted">{reason}</p>:null}</div>
+              <div className="trada-section__actions">{identity?.status==='active'?<IdentityActions name={organizationName} disabled={busy} onReconnect={source?()=>void bind(source,identity):undefined} reconnectLabel="重新绑定" onRevoke={()=>void revoke(identity)}/>:source?<Button disabled={busy} loading={busy} onClick={()=>void bind(source,identity)}>{identity?'重新绑定':'绑定飞书账号'}</Button>:null}</div>
             </div>
           })}
-          {!tenants.length?<EmptyState message="暂无可绑定的飞书组织，请联系管理员核实应用连接。"/>:null}
-        </IdentityContainer>:<IdentityContainer title="个人飞书账号">
+          {!tenants.length?<EmptyState message="暂无可绑定的所属组织，请联系系统管理员在「账号中心 → 飞书集成」检查飞书连接配置。"/>:null}
+        </IdentityContainer>:<IdentityContainer title="我的飞书账号">
           <p className="muted">当前按应用分别绑定飞书账号。</p>
           {capabilities.map(connection=><div key={capabilityKey(connection.module,connection.connectionId)} className="trada-section__header">
-            <div className="trada-section__heading"><strong>{connection.name}</strong><p className="muted">{getTradaApp(connection.module).label} 独立绑定</p>{!connection.selfBindAllowed?<p className="muted">{connection.reason==='admin_managed'?'该连接由管理员配置，不能自行绑定。':connection.reason==='missing_permissions'?'当前账号缺少绑定权限，请联系管理员。':'该连接目前不可自行绑定。'}</p>:null}</div>
-            {connection.selfBindAllowed?<div className="trada-section__actions"><Button disabled={busy} loading={busy} onClick={()=>void bind(connection)}>连接飞书账号</Button></div>:null}
+            <div className="trada-section__heading"><strong>{connection.name}</strong><p className="muted">{getTradaApp(connection.module).label} 独立绑定</p>{!connection.selfBindAllowed?<p className="muted">{connection.reason==='admin_managed'?'该连接由系统管理员配置，不能自行绑定。':connection.reason==='missing_permissions'?'当前账号缺少绑定权限，请联系系统管理员。':'该连接目前不可自行绑定。'}</p>:null}</div>
+            {connection.selfBindAllowed?<div className="trada-section__actions"><Button disabled={busy} loading={busy} onClick={()=>void bind(connection)}>绑定飞书账号</Button></div>:null}
           </div>)}
-          {!capabilities.length?<EmptyState message="暂无可绑定的飞书连接，请联系管理员核实应用设置。"/>:null}
+          {!capabilities.length?<EmptyState message="暂无可绑定的飞书连接，请联系系统管理员在「账号中心 → 飞书集成」检查飞书连接配置。"/>:null}
         </IdentityContainer>}
         {legacyConnections.length?<CollapsiblePanel title="原有飞书连接" hint={`${legacyConnections.length} 个连接`} defaultOpen={legacyConnections.some(connection=>connection.connectionId===request?.connectionId&&(!request.module||request.module===connection.module))}>
           {legacyConnections.map(connection=><div key={capabilityKey(connection.module,connection.connectionId)} className="trada-section__header">
-            <div className="trada-section__heading"><strong>{connection.name}</strong><p className="muted">{connection.module==='seal'?'用印审批':'报销审批'}</p>{!connection.selfBindAllowed?<p className="muted">{connection.reason==='admin_managed'?'该连接由管理员配置，不能自行绑定。':connection.reason==='missing_permissions'?'当前账号缺少绑定权限，请联系管理员。':'该连接目前不可自行绑定。'}</p>:null}</div>
-            {connection.selfBindAllowed?<div className="trada-section__actions"><Button disabled={busy} loading={busy} onClick={()=>void bind(connection)}>连接飞书账号</Button></div>:null}
+            <div className="trada-section__heading"><strong>{connection.name}</strong><p className="muted">{getTradaApp(connection.module).chineseName}</p>{!connection.selfBindAllowed?<p className="muted">{connection.reason==='admin_managed'?'该连接由系统管理员配置，不能自行绑定。':connection.reason==='missing_permissions'?'当前账号缺少绑定权限，请联系系统管理员。':'该连接目前不可自行绑定。'}</p>:null}</div>
+            {connection.selfBindAllowed?<div className="trada-section__actions"><Button disabled={busy} loading={busy} onClick={()=>void bind(connection)}>绑定飞书账号</Button></div>:null}
           </div>)}
         </CollapsiblePanel>:null}
         {mutationError?<ErrorState message={mutationError}/>:null}
@@ -255,7 +254,7 @@ export function FeishuSettingsDialog({ open, onClose, request, navigate, canCont
   </>
   if (presentation === 'page') return open ? <div className="stack feishu-personal-settings">{content}{confirmDialog}</div> : null
   return createPortal(<>
-    <Modal open={open} onClose={()=>{if(!busy)onClose()}} title="飞书设置">{content}</Modal>
+    <Modal open={open} onClose={()=>{if(!busy)onClose()}} title="飞书账号绑定">{content}</Modal>
     {confirmDialog}
   </>,document.body)
 }
@@ -273,7 +272,7 @@ function IdentityActions({ name, disabled, onReconnect, reconnectLabel, onRevoke
     <FloatingAction ref={trigger} label="更多" disabled={disabled} aria-label={`${name}更多操作`} aria-haspopup="menu" aria-expanded={open} icon={<MoreHorizontal size={16} aria-hidden="true" />} onClick={()=>setOpen(value=>!value)}/>
     <FloatingPopover open={open&&!disabled} anchorRef={trigger} onClose={()=>setOpen(false)} placement="bottom-end" width={220} role="menu" label={`${name}绑定操作`} initialFocus>
       {onReconnect?<button type="button" role="menuitem" className="sidebar-user-menu__action" onClick={()=>{setOpen(false);onReconnect()}}>{reconnectLabel}</button>:null}
-      <button type="button" role="menuitem" className="sidebar-user-menu__action text-action--danger" onClick={()=>{setOpen(false);onRevoke()}}>解除共享绑定</button>
+      <button type="button" role="menuitem" className="sidebar-user-menu__action text-action--danger" onClick={()=>{setOpen(false);onRevoke()}}>解除绑定</button>
     </FloatingPopover>
   </>
 }

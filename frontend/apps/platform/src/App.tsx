@@ -65,34 +65,40 @@ const loadSoftwareAccessView = () => import('./routes/SoftwareAccessView').then(
 const loadOrgReportingView = () => import('./routes/OrgReportingView').then((m) => ({ default: m.OrgReportingView }))
 const loadAuditDiagnosticsView = () => import('./routes/AuditDiagnosticsView').then((m) => ({ default: m.AuditDiagnosticsView }))
 const loadFeishuIntegration = () => import('./routes/FeishuIntegration').then((m) => ({ default: m.FeishuIntegration }))
+const loadFeishuAccountPage = () => import('./routes/FeishuIntegration').then((m) => ({ default: m.FeishuAccountPage }))
 const MemberDirectory = lazy(loadMemberDirectory)
 const RoleTemplatesView = lazy(loadRoleTemplatesView)
 const SoftwareAccessView = lazy(loadSoftwareAccessView)
 const OrgReportingView = lazy(loadOrgReportingView)
 const AuditDiagnosticsView = lazy(loadAuditDiagnosticsView)
 const FeishuIntegration = lazy(loadFeishuIntegration)
+const FeishuAccountPage = lazy(loadFeishuAccountPage)
 const loadTradaOverviewPage = () => import('./routes/TradaOverviewPage').then((m) => ({ default: m.TradaOverviewPage }))
 const TradaOverviewPage = lazy(loadTradaOverviewPage)
 
-type PassAuthView = 'account' | 'feishu' | 'overview' | 'users' | 'roles' | 'apps' | 'org' | 'audit'
+type PassAuthView = 'account' | 'feishu-account' | 'feishu' | 'overview' | 'users' | 'roles' | 'apps' | 'org' | 'audit'
 
-const ADMIN_VIEWS = new Set<PassAuthView>(['users', 'roles', 'apps', 'org', 'audit'])
+const ADMIN_VIEWS = new Set<PassAuthView>(['users', 'roles', 'apps', 'org', 'audit', 'feishu'])
 
-function parsePassAuthView(raw: string | null): PassAuthView {
+function parsePassAuthView(raw: string | null, integration: string | null = null): PassAuthView {
   if (raw === 'permissions' || raw === 'users') return 'users'
   if (raw === 'roles') return 'roles'
   if (raw === 'apps') return 'apps'
   if (raw === 'org') return 'org'
   if (raw === 'permission-debug' || raw === 'audit') return 'audit'
-  if (raw === 'feishu') return 'feishu'
+  if (raw === 'feishu-account') return 'feishu-account'
+  if (raw === 'feishu') {
+    if (integration === 'personal' || integration === 'stoka') return 'feishu-account'
+    return 'feishu'
+  }
   if (raw === 'overview') return 'overview'
   return 'account'
 }
 
 function parsePassAuthViewForLocation(location: Pick<Location, 'pathname' | 'search'>): PassAuthView {
   if (isTradaRootNextPath(location.pathname)) return 'overview'
-  const raw = new URLSearchParams(location.search).get('view')
-  return parsePassAuthView(raw)
+  const params = new URLSearchParams(location.search)
+  return parsePassAuthView(params.get('view'), params.get('integration'))
 }
 
 function initialPassAuthView(): PassAuthView {
@@ -138,6 +144,11 @@ function writePassAuthViewToUrl(view: PassAuthView) {
   url.searchParams.set('view', view)
   url.searchParams.delete('next')
   url.searchParams.delete('flow')
+  if (view !== 'feishu') {
+    url.searchParams.delete('integration')
+    url.searchParams.delete('connection')
+    url.searchParams.delete('integrationPage')
+  }
   window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`)
 }
 
@@ -278,6 +289,7 @@ interface PassAuthWorkspaceProps {
 
 const VIEW_LABELS: Record<PassAuthView, string> = {
   account: '我的账号',
+  'feishu-account': '飞书账号',
   feishu: '飞书集成',
   overview: '所有应用',
   users: '成员目录',
@@ -299,7 +311,7 @@ function PassAuthWorkspace({
   const [view, setView] = useState<PassAuthView>(initialPassAuthView)
   const preloadItems = useMemo<ChunkPreloadItem[]>(() => {
     const items: ChunkPreloadItem[] = [
-      { key: 'feishu', load: loadFeishuIntegration, priority: 1 },
+      { key: 'feishu-account', load: loadFeishuAccountPage, priority: 1 },
       { key: 'overview', load: loadTradaOverviewPage, priority: 2 },
     ]
     if (account.isPlatformAdmin) {
@@ -309,6 +321,7 @@ function PassAuthWorkspace({
         { key: 'apps', load: loadSoftwareAccessView, priority: 1 },
         { key: 'org', load: loadOrgReportingView, priority: 2 },
         { key: 'audit', load: loadAuditDiagnosticsView, priority: 2 },
+        { key: 'feishu', load: loadFeishuIntegration, priority: 2 },
       )
     }
     return items
@@ -330,7 +343,7 @@ function PassAuthWorkspace({
 
   useEffect(() => {
     if (!account.isPlatformAdmin && ADMIN_VIEWS.has(view)) {
-      setView('account')
+      setView(view === 'feishu' ? 'feishu-account' : 'account')
       return
     }
     writePassAuthViewToUrl(view)
@@ -344,7 +357,13 @@ function PassAuthWorkspace({
   useEffect(() => {
     const syncView = () => {
       const requested = parsePassAuthViewForLocation(window.location)
-      setView(account.isPlatformAdmin || !ADMIN_VIEWS.has(requested) ? requested : 'account')
+      setView(
+        account.isPlatformAdmin || !ADMIN_VIEWS.has(requested)
+          ? requested
+          : requested === 'feishu'
+            ? 'feishu-account'
+            : 'account',
+      )
       setOverviewFlow(initialOverviewFlow())
       setSoftwareApp(initialSoftwareApp())
       setDrawerAccountId(initialDrawerAccount())
@@ -396,6 +415,11 @@ function PassAuthWorkspace({
       if (nextView !== 'apps') {
         url.searchParams.delete('app')
       }
+      if (nextView !== 'feishu') {
+        url.searchParams.delete('integration')
+        url.searchParams.delete('connection')
+        url.searchParams.delete('integrationPage')
+      }
       url.searchParams.delete('flow')
     }
     pushPassAuthViewHistory(url)
@@ -436,14 +460,16 @@ function PassAuthWorkspace({
   }
 
   async function openPersonalFeishu() {
+    if (view === 'feishu' && feishuLeaveGuardRef.current && !(await feishuLeaveGuardRef.current())) return
     const url = new URL(window.location.href)
-    url.searchParams.set('view', 'feishu')
-    url.searchParams.set('integration', 'personal')
-    for (const key of ['account', 'section', 'connection', 'integrationPage']) url.searchParams.delete(key)
+    if (isTradaRootNextPath(url.pathname) || url.pathname === TRADA_LOGIN_PATH) {
+      url.pathname = TRADA_DEPLOY_BASE_PATHS.passauth
+    }
+    url.searchParams.set('view', 'feishu-account')
+    for (const key of ['account', 'section', 'integration', 'connection', 'integrationPage', 'next', 'flow']) url.searchParams.delete(key)
     if (url.href !== window.location.href) pushPassAuthViewHistory(url)
-    setView('feishu')
+    setView('feishu-account')
     setMobileMenuOpen(false)
-    window.dispatchEvent(new PopStateEvent('popstate'))
   }
 
   return (
@@ -477,9 +503,7 @@ function PassAuthWorkspace({
           appSwitchOptions={PLATFORM_SWITCH_OPTIONS}
           brand={PLATFORM_BRAND}
           brandHiddenWhenCollapsed
-          collapseLabel="折叠菜单"
           collapsed={sidebarCollapsed}
-          expandLabel="展开菜单"
           footer={
             <SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={{
               displayName: accountDisplayName(account),
@@ -506,12 +530,12 @@ function PassAuthWorkspace({
                   <span>我的账号</span>
                 </button>
                 <button
-                  className={view === 'feishu' ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'}
-                  onClick={() => void changeView('feishu')}
+                  className={view === 'feishu-account' ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'}
+                  onClick={() => void changeView('feishu-account')}
                   type="button"
                 >
                   <Link2 aria-hidden="true" size={16} />
-                  <span>飞书集成</span>
+                  <span>飞书账号</span>
                 </button>
                 {account.isPlatformAdmin ? (
                   <>
@@ -555,9 +579,17 @@ function PassAuthWorkspace({
                       <Activity aria-hidden="true" size={16} />
                       <span>登录与诊断</span>
                     </button>
+                    <button
+                      className={view === 'feishu' ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'}
+                      onClick={() => void changeView('feishu')}
+                      type="button"
+                    >
+                      <Link2 aria-hidden="true" size={16} />
+                      <span>飞书集成</span>
+                    </button>
                   </>
                 ) : null}
-                <MobileMenuLogoutAction disabled={loggingOut} label="退出" onLogout={() => void requestLogout()} />
+                <MobileMenuLogoutAction disabled={loggingOut} label="退出登录" onLogout={() => void requestLogout()} />
               </>
             ),
           }}
@@ -573,13 +605,13 @@ function PassAuthWorkspace({
                   <span className="passauth-nav-label">我的账号</span>
                 </button>
                 <button
-                  className={`nav-item passauth-nav-item ${view === 'feishu' ? 'nav-item--active' : ''}`}
+                  className={`nav-item passauth-nav-item ${view === 'feishu-account' ? 'nav-item--active' : ''}`}
                   type="button"
-                  {...getPreloadProps('feishu')}
-                  onClick={() => void changeView('feishu')}
+                  {...getPreloadProps('feishu-account')}
+                  onClick={() => void changeView('feishu-account')}
                 >
                   <Link2 aria-hidden="true" size={16} />
-                  <span className="passauth-nav-label">飞书集成</span>
+                  <span className="passauth-nav-label">飞书账号</span>
                 </button>
               </SidebarNavGroup>
               {account.isPlatformAdmin ? (
@@ -628,6 +660,15 @@ function PassAuthWorkspace({
                   >
                     <Activity aria-hidden="true" size={16} />
                     <span className="passauth-nav-label">登录与诊断</span>
+                  </button>
+                  <button
+                    className={`nav-item passauth-nav-item ${view === 'feishu' ? 'nav-item--active' : ''}`}
+                    type="button"
+                    {...getPreloadProps('feishu')}
+                    onClick={() => void changeView('feishu')}
+                  >
+                    <Link2 aria-hidden="true" size={16} />
+                    <span className="passauth-nav-label">飞书集成</span>
                   </button>
                 </SidebarNavGroup>
               ) : null}
@@ -683,8 +724,10 @@ function PassAuthWorkspace({
                 <OrgReportingView onOpenMemberDrawer={(id) => openMemberDrawerFromAnyView(id)} />
               ) : view === 'audit' && account.isPlatformAdmin ? (
                 <AuditDiagnosticsView />
-              ) : view === 'feishu' ? (
+              ) : view === 'feishu' && account.isPlatformAdmin ? (
                 <FeishuIntegration account={account} onRegisterLeaveGuard={(guard) => { feishuLeaveGuardRef.current = guard }} />
+              ) : view === 'feishu-account' ? (
+                <FeishuAccountPage />
               ) : (
                 <MyAccountDashboard
                   account={account}
@@ -832,7 +875,7 @@ export function App() {
   if (isLoading) {
     return (
       <FullscreenState loading>
-        <LoadingState message="正在加载 PassAuth..." />
+        <LoadingState message="正在加载 PassAuth…" />
       </FullscreenState>
     )
   }
@@ -840,7 +883,7 @@ export function App() {
   if (isRedirecting) {
     return (
       <FullscreenState loading>
-        <LoadingState message="正在打开登录目标..." />
+        <LoadingState message="正在打开登录目标…" />
       </FullscreenState>
     )
   }

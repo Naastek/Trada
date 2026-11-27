@@ -60,9 +60,9 @@ export function RuleWorkspace({ categories, itemTypes, onRefresh, onEditCategory
   const selectedItem = draft?.originalKey === null ? null : categoryItems.find((item) => item.key === selectedKey) ?? null
   const dirty = Boolean(draft && baselineDraft && !sameDraft(draft, baselineDraft))
   const summaryItems: DynamicSummaryItem[] = [
-    { id: 'categories', label: '分类文件夹', value: `${categories.length} 个`, state: 'ready', active: categories.length > 0, priority: 1 },
+    { id: 'categories', label: '报销类目', value: `${categories.length} 个`, state: 'ready', active: categories.length > 0, priority: 1 },
     { id: 'item-types', label: '开票项目', value: `${itemTypes.length} 项`, state: 'ready', active: itemTypes.length > 0, priority: 2 },
-    { id: 'custom-categories', label: '自定义分类', value: `${categories.filter((category) => category.is_custom).length} 个`, state: 'ready', active: categories.some((category) => category.is_custom), priority: 3 },
+    { id: 'custom-categories', label: '自定义类目', value: `${categories.filter((category) => category.is_custom).length} 个`, state: 'ready', active: categories.some((category) => category.is_custom), priority: 3 },
     { id: 'context-sensitive', label: '按用途调整', value: `${itemTypes.filter((item) => item.context_sensitive).length} 项`, state: 'ready', active: itemTypes.some((item) => item.context_sensitive), priority: 4 },
     { id: 'draft-status', label: '当前编辑', value: dirty ? '有待保存修改' : '已保存', severity: dirty ? 'attention' : 'normal', state: 'ready', active: dirty, priority: 5 },
   ]

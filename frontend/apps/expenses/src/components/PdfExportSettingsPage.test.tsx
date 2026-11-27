@@ -34,7 +34,7 @@ describe('PdfExportSettingsPage', () => {
       separator: '-',
       fields: ['sequence', 'reimbursement_date', 'category', 'amount', 'filename'],
     }))
-    expect(await screen.findByText('系统导出设置已保存，所有用户后续导出都会使用该配置。')).toHaveClass('trada-toast--success')
+    expect(await screen.findByText('导出单据信息栏设置已保存，所有用户后续导出都会使用该配置。')).toHaveClass('trada-toast--success')
   })
 
   it('keeps the unsaved draft visible and retryable when saving fails', async () => {

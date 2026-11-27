@@ -24,9 +24,9 @@ type FeishuViewProps = Pick<WorkspaceProps, 'assetFolders' | 'stampLibraryAssets
 export function FeishuView({ canOpenFeishu, bootstrap, isSaving, feishuWorkspaceRef, assetFolders, stampLibraryAssets, setIsSaving, setError, loadBootstrap, confirm, error, confirmDialog, sessionExpired }: FeishuViewProps) {
   return (
       <main className="seal-integration-embed">
-        {canOpenFeishu && !bootstrap.restrictedContent ? <Page title="用印归档飞书集成" action={<Button disabled={isSaving} icon={<Plus size={15} />} variant="primary" onClick={() => void feishuWorkspaceRef.current?.startNewConnection()}>新建连接</Button>}>
+        {canOpenFeishu && !bootstrap.restrictedContent ? <Page title="Seal 飞书集成" action={<Button disabled={isSaving} icon={<Plus size={15} />} variant="primary" onClick={() => void feishuWorkspaceRef.current?.startNewConnection()}>新建飞书连接</Button>}>
           <FeishuAdminWorkspace ref={feishuWorkspaceRef} active assetFolders={assetFolders} stampLibraryAssets={stampLibraryAssets} isSaving={isSaving} setIsSaving={setIsSaving} setError={setError} loadBootstrap={loadBootstrap} confirm={confirm} />
-        </Page> : <EmptyState message={bootstrap.restrictedContent ? '飞书配置不可在模拟中查看' : '仅 Seal 管理员可以管理飞书集成。'} />}
+        </Page> : <EmptyState message={bootstrap.restrictedContent ? '飞书集成不可在只读模拟中查看' : '仅系统管理员可以管理飞书集成。'} />}
         <ToastMessage dispatch={dispatchToast} message={error} tone="error" />{confirmDialog}
         <SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${encodeURIComponent(feishuIntegrationHref('seal'))}`} />
       </main>

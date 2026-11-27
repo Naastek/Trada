@@ -400,12 +400,12 @@ export function SubmissionReviewModal({
       </section>
 
       <section className="submission-review__metadata" aria-label="Excel 明细">
-        <header><div><strong>Excel 明细</strong><span>字段与“报销明细.xlsx”完全一致；点击类别、金额、发票类型、税额或备注可修改</span></div><b>{currentItem.original_filename}</b></header>
+        <header><div><strong>Excel 明细</strong><span>字段与“报销明细.xlsx”完全一致；点击报销类目、金额、发票类型、税额或备注可修改</span></div><b>{currentItem.original_filename}</b></header>
         <div className="submission-review__metadata-grid">
           <div><span>序号</span><strong>{currentIndex + 1}</strong></div>
           <div><span>发票名称</span><strong>{currentItem.original_filename}</strong></div>
           <div data-evidence-field="category" tabIndex={-1} onFocusCapture={() => setActiveEvidenceField('category')}>
-            <span>类别</span>
+            <span>报销类目</span>
             {editingField === 'category' ? <SelectField ariaLabel="修改报销类目" disabled={mutationsDisabled} label="修改报销类目" options={categories.map((category) => ({ label: category, value: category }))} sortOptions={false} value={draft.category} onChange={(value) => setDraft((current) => ({ ...current, category: value }))} /> : <button disabled={mutationsDisabled} type="button" onClick={() => setEditingField('category')}>{draft.category || '待确认'}</button>}
           </div>
           <div data-evidence-field="amount" tabIndex={-1} onFocusCapture={() => setActiveEvidenceField('amount')}>
@@ -448,7 +448,7 @@ export function SubmissionReviewModal({
         </div>
       </section>
 
-      {preview.companyField ? <section className="submission-review__connect-fields submission-review__company-field"><strong>提交信息</strong><div><SelectField disabled={mutationsDisabled} emptyLabel={preview.companyField.options.length ? `请选择${preview.companyField.name}` : `当前流程没有可选的${preview.companyField.name}`} label={preview.companyField.name} options={preview.companyField.options} required={preview.companyField.required} sortOptions={false} value={companyOptionId} wrapOptionLabels onChange={onCompanyOptionChange} />{preview.companyField.options.length === 0 ? <small>当前飞书主体的审批定义未返回可选公司，请管理员重新读取并检查审批定义。</small> : null}</div></section> : null}
+      {preview.companyField ? <section className="submission-review__connect-fields submission-review__company-field"><strong>提交信息</strong><div><SelectField disabled={mutationsDisabled} emptyLabel={preview.companyField.options.length ? `请选择${preview.companyField.name}` : `当前流程没有可选的${preview.companyField.name}`} label={preview.companyField.name} options={preview.companyField.options} required={preview.companyField.required} sortOptions={false} value={companyOptionId} wrapOptionLabels onChange={onCompanyOptionChange} />{preview.companyField.options.length === 0 ? <small>当前飞书连接的审批定义未返回可选公司，请系统管理员重新读取并检查审批定义。</small> : null}</div></section> : null}
 
 
       {visibleWorkflowFields.length ? <section className="submission-review__connect-fields submission-review__workflow-fields"><strong>{preview.connectionName}审批信息</strong>{visibleWorkflowFields.map((field) => {
@@ -460,7 +460,7 @@ export function SubmissionReviewModal({
           : <Field disabled={mutationsDisabled} inputMode={field.type === 'number' || field.type === 'amount' ? 'decimal' : undefined} label={label} required={field.required} type={field.type === 'date' ? 'date' : field.type === 'number' || field.type === 'amount' ? 'number' : 'text'} value={workflowValues[field.selectionKey] ?? ''} onChange={(value) => onWorkflowValueChange(field.selectionKey, value)} />}</div>
       })}</section> : null}
 
-      {receiptAccountVisible && receiptAccountMissing ? <section className="submission-review__connect-fields"><strong>{preview.receiptAccount?.name}</strong><small>当前报销方式需要收款账户。请关闭本窗口后，在工作台右上角“收款账户设置”完成填写，再重新预览提交。</small></section> : null}
+      {receiptAccountVisible && receiptAccountMissing ? <section className="submission-review__connect-fields"><strong>{preview.receiptAccount?.name}</strong><small>当前报销方式需要收款账户。请关闭本窗口后，在工作台右上角「收款账户」或侧栏「偏好设置」完成填写，再重新预览提交。</small></section> : null}
 
       {preview.connectFields.length ? <section className="submission-review__connect-fields"><header><div><strong>关联审批</strong><small>已通过的关联审批可以重复使用，不会因之前提交过报销而失效。</small></div>{canSelectLatestConnectFields ? <Button disabled={mutationsDisabled} onClick={selectLatestConnectFields}>选择每项最新一条</Button> : null}</header>{preview.connectFields.map((field) => field.groupId ? <div key={field.selectionKey}><strong>{field.name}</strong><p>{field.selectedLabel || '请在分类审核看板绑定审批'}</p></div> : <div key={field.selectionKey}><SelectField disabled={mutationsDisabled} emptyLabel={field.options.length ? `请选择${field.name}` : `暂无已通过的${field.name}`} label={field.name} options={field.options.map((option) => ({ value: option.instanceCode, label: connectOptionLabel(option) }))} required={field.required} sortOptions={false} value={connectSelections[field.selectionKey] ?? ''} wrapOptionLabels onChange={(value) => onConnectSelectionChange(field.selectionKey, value)} />{field.options.length === 0 ? <small>请先在飞书提交并通过对应审批，然后重新打开本窗口。</small> : field.loadWarning ? <small>{field.loadWarning}</small> : null}</div>)}</section> : null}
 

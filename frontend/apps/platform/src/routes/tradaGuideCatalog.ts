@@ -94,7 +94,7 @@ export const TRADA_WORKFLOW_CHAINS: readonly WorkflowChain[] = [
         id: 'mc-folio-entities',
         appKey: 'folio',
         module: '往来集团与主体',
-        action: '录入客商与我方抬头',
+        action: '录入往来主体与我方主体',
         col: 0,
         row: 0,
         lane: 0,
@@ -102,8 +102,8 @@ export const TRADA_WORKFLOW_CHAINS: readonly WorkflowChain[] = [
       {
         id: 'mc-folio-assets',
         appKey: 'folio',
-        module: '产品、仓库与签章',
-        action: '维护货品与印章签字',
+        module: '产品、地点与印章与签名',
+        action: '维护产品与印章与签名',
         col: 1,
         row: 0,
         lane: 0,
@@ -299,7 +299,7 @@ export const TRADA_WORKFLOW_CHAINS: readonly WorkflowChain[] = [
       {
         id: 'ea-exp-ocr',
         appKey: 'expenses',
-        module: '发票识别预审',
+        module: '报销工作台',
         action: '上传发票自动校验防重',
         col: 0,
         row: 0,
@@ -308,8 +308,8 @@ export const TRADA_WORKFLOW_CHAINS: readonly WorkflowChain[] = [
       {
         id: 'ea-exp-feishu',
         appKey: 'expenses',
-        module: '飞书报销审批',
-        action: '组单发起飞书审批流',
+        module: '审批进展',
+        action: '组单发起并跟踪飞书审批',
         col: 1,
         row: 0,
         lane: 0,
@@ -326,7 +326,7 @@ export const TRADA_WORKFLOW_CHAINS: readonly WorkflowChain[] = [
       {
         id: 'ea-pa-auth',
         appKey: 'passauth',
-        module: '统一登录与成员授权',
+        module: '成员目录与软件授权',
         action: '开通账号与各软件权限',
         col: 0,
         row: 1,
@@ -335,8 +335,8 @@ export const TRADA_WORKFLOW_CHAINS: readonly WorkflowChain[] = [
       {
         id: 'ea-pa-org',
         appKey: 'passauth',
-        module: '角色模板与汇报架构',
-        action: '按岗位授权与管辖范围',
+        module: '人员角色与组织汇报',
+        action: '按人员角色授权与管辖范围',
         col: 1,
         row: 1,
         lane: 1,
@@ -344,7 +344,7 @@ export const TRADA_WORKFLOW_CHAINS: readonly WorkflowChain[] = [
       {
         id: 'ea-pa-debug',
         appKey: 'passauth',
-        module: '只读排查',
+        module: '只读模拟',
         action: '模拟成员视角核查权限',
         col: 2,
         row: 1,

@@ -16,7 +16,7 @@ describe('Workbench', () => {
 
   it('keeps categories hidden and invoice fields blank before workflow selection', () => {
     renderLoaded()
-    const categoryTabs = screen.getByRole('group', { name: '报销类别' })
+    const categoryTabs = screen.getByRole('group', { name: '报销类目' })
     expect(within(categoryTabs).queryByRole('button')).not.toBeInTheDocument()
     expect(screen.getByRole('combobox', { name: '本次文件分类' })).toBeDisabled()
     const detail = screen.getByRole('complementary', { name: '发票详情' }).querySelector<HTMLElement>('.workbench-detail')!
@@ -147,7 +147,7 @@ describe('Workbench', () => {
     expect(screen.getByText('28')).toHaveClass('workbench-attachment-limit')
     expect(screen.getByText('28').closest('p')).toHaveTextContent('飞书上限 28 个附件，超出请在评论区上传。')
     expect(screen.queryByText('尚未添加报销文件。')).not.toBeInTheDocument()
-    expect(screen.getByRole('group', { name: '报销类别' })).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: '报销类目' })).toBeInTheDocument()
     expect(screen.getByText('选择发票后显示预览')).toBeInTheDocument()
     expect(screen.queryByText('完成后可继续添加下一批')).not.toBeInTheDocument()
   })

@@ -341,11 +341,11 @@ describe('SubmissionReviewModal', () => {
     const { rerender, props } = renderModal({ items: [firstItem], preview: conditionalAccountPreview, workflowValues: { 'reimbursement-method': 'advance-offset' } })
 
     expect(screen.getByRole('status', { name: '提交条件' })).not.toHaveTextContent('设置收款账户')
-    expect(screen.queryByText('当前报销方式需要收款账户。请关闭本窗口后，在工作台右上角“收款账户设置”完成填写，再重新预览提交。')).not.toBeInTheDocument()
+    expect(screen.queryByText('当前报销方式需要收款账户。请关闭本窗口后，在工作台右上角「收款账户」或侧栏「偏好设置」完成填写，再重新预览提交。')).not.toBeInTheDocument()
 
     rerender(<SubmissionReviewModal {...props} workflowValues={{ 'reimbursement-method': 'bank-transfer' }} />)
     expect(screen.getByRole('status', { name: '提交条件' })).toHaveTextContent('设置收款账户')
-    expect(screen.getByText('当前报销方式需要收款账户。请关闭本窗口后，在工作台右上角“收款账户设置”完成填写，再重新预览提交。')).toBeInTheDocument()
+    expect(screen.getByText('当前报销方式需要收款账户。请关闭本窗口后，在工作台右上角「收款账户」或侧栏「偏好设置」完成填写，再重新预览提交。')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '确认本张无误' }))
     const submit = screen.getByRole('button', { name: '确认并提交' })
     expect(submit).toBeDisabled()

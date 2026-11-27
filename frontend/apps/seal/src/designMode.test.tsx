@@ -70,10 +70,10 @@ describe('Seal Design Mode', () => {
     render(<App />)
 
     expect(await screen.findByRole('heading', { name: '工作台' })).toBeInTheDocument()
-    expect(await screen.findByRole('dialog', { name: '绑定飞书账号' })).toBeInTheDocument()
+    expect(await screen.findByRole('dialog', { name: '飞书账号绑定' })).toBeInTheDocument()
     await userEvent.click(screen.getAllByRole('button', { name: '不绑定' })[0])
     await userEvent.click(screen.getByRole('button', { name: '不绑定' }))
-    expect(screen.queryByRole('dialog', { name: '绑定飞书账号' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: '飞书账号绑定' })).not.toBeInTheDocument()
     expect(screen.getByLabelText('PDF 用印预览')).toBeInTheDocument()
     expect(await screen.findByRole('button', { name: '合同文件上传区' })).toHaveAttribute('title', '尚未选择合同文件')
     expect(screen.queryByText('设计模式合同.pdf')).not.toBeInTheDocument()
@@ -87,12 +87,12 @@ describe('Seal Design Mode', () => {
     expect(await screen.findByRole('dialog', { name: '正式提交成功' })).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: '稍后下载' }))
 
-    await userEvent.click(screen.getByRole('button', { name: '操作日志' }))
-    expect(await screen.findByRole('heading', { name: '操作日志' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '用印归档' }))
+    expect(await screen.findByRole('heading', { name: '用印归档' })).toBeInTheDocument()
     expect(screen.getByText('设计模式归档样例。')).toBeInTheDocument()
     expect(screen.queryByText('设计模式已归档合同')).not.toBeInTheDocument()
 
-    await userEvent.click(screen.getByRole('button', { name: '印章库' }))
+    await userEvent.click(screen.getByRole('button', { name: '印章与签名' }))
     expect(await screen.findByRole('heading', { name: '印章与签名' })).toBeInTheDocument()
     expect(await screen.findByText('设计模式合同章')).toBeInTheDocument()
   })
@@ -104,7 +104,7 @@ describe('Seal Design Mode', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('dialog', { name: '绑定飞书账号' })).toBeInTheDocument()
+    expect(await screen.findByRole('dialog', { name: '飞书账号绑定' })).toBeInTheDocument()
     await userEvent.click(screen.getAllByRole('button', { name: '不绑定' })[0])
     await userEvent.click(screen.getByRole('button', { name: '不绑定' }))
 
@@ -137,7 +137,7 @@ describe('Seal Design Mode', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '操作日志' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '用印归档' })).toBeInTheDocument()
     await waitFor(() => expect(window.location.search).toBe('?view=archive&source=design'))
     expect(window.location.hash).toBe('#keep')
   })

@@ -1,6 +1,9 @@
 export type FeishuIntegrationSection = 'personal' | 'seal' | 'expenses'
 
 export function feishuIntegrationHref(section: FeishuIntegrationSection = 'personal', connectionId = '', identities = false) {
+  if (section === 'personal') {
+    return '/trada/passauth/?view=feishu-account'
+  }
   const query = new URLSearchParams({ view: 'feishu', integration: section })
   if (identities) query.set('integrationPage', 'identities')
   if (connectionId) query.set('connection', connectionId)

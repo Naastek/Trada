@@ -60,7 +60,7 @@ describe('Expenses app', () => {
     render(<App />)
     expect(await screen.findByRole('heading', { name: '上传发票与其他附件' })).toBeInTheDocument()
     expect(screen.getByText('王小明')).toBeInTheDocument()
-    expect(screen.getByText('管理员')).toBeInTheDocument()
+    expect(screen.getByText('系统管理员')).toBeInTheDocument()
     expect(screen.getByRole('group', { name: '批次摘要' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '报销工作台' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '审批进展' })).toBeInTheDocument()
@@ -68,7 +68,8 @@ describe('Expenses app', () => {
     expect(within(primaryNavigation).getByText('报销处理')).toBeInTheDocument()
     expect(within(primaryNavigation).queryByText('飞书集成')).not.toBeInTheDocument()
     expect(within(primaryNavigation).queryByRole('button', { name: '我的飞书' })).not.toBeInTheDocument()
-    expect(within(primaryNavigation).getByText('规则与设置')).toBeInTheDocument()
+    expect(within(primaryNavigation).getByText('设置与管理')).toBeInTheDocument()
+    expect(within(primaryNavigation).getByRole('button', { name: '偏好设置' })).toBeInTheDocument()
     expect(await screen.findByRole('button', { name: '规则维护' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '规则维护' }))
     expect(await screen.findByRole('group', { name: '规则摘要' })).toBeInTheDocument()
@@ -96,7 +97,7 @@ describe('Expenses app', () => {
 
     expect(await screen.findByRole('heading', { name: '上传发票与其他附件' })).toBeInTheDocument()
     expect(screen.queryByText(/已自动切换到/)).not.toBeInTheDocument()
-    expect(screen.getByRole('combobox', { name: '选择报销流程' })).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: '选择报销审批流程' })).toBeInTheDocument()
   })
 
   it('keeps account binding out of navigation while allowing the contextual administrator route', async () => {
@@ -104,16 +105,16 @@ describe('Expenses app', () => {
     const { unmount } = render(<App />)
 
     expect(await screen.findByRole('heading', { name: '账号绑定管理' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '返回费用报销' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '返回飞书集成' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '飞书用户匹配' })).not.toBeInTheDocument()
-    expect(await screen.findByLabelText('飞书主体 / 集成')).toHaveValue('secondary')
+    expect(await screen.findByLabelText('飞书连接')).toHaveValue('secondary')
     expect(window.location.search).toBe('?view=feishu-identities&connection=secondary&integrationEmbed=1')
-    selectChoice(screen.getByLabelText('飞书主体 / 集成'), 'primary')
+    selectChoice(screen.getByLabelText('飞书连接'), 'primary')
     await waitFor(() => expect(window.location.search).toBe('?view=feishu-identities&connection=primary&integrationEmbed=1'))
 
     unmount()
     render(<App />)
-    expect(await screen.findByLabelText('飞书主体 / 集成')).toHaveValue('primary')
+    expect(await screen.findByLabelText('飞书连接')).toHaveValue('primary')
   })
 
   it('rejects the hidden account-binding route for ordinary users without losing unrelated URL state', async () => {
@@ -287,7 +288,7 @@ describe('Expenses app', () => {
     fireEvent.click(reimbursementDate)
 
     fireEvent.click(screen.getByRole('button', { name: '规则维护' }))
-    const dialog = await screen.findByRole('dialog', { name: '放弃未保存的导出设置？' })
+    const dialog = await screen.findByRole('dialog', { name: '放弃未保存的导出单据信息栏修改？' })
     fireEvent.click(within(dialog).getByRole('button', { name: '取消' }))
     expect(screen.getByRole('checkbox', { name: '信息栏 报销日期' })).toBeChecked()
     expect(screen.getByRole('button', { name: 'Expenses 设置' })).toHaveAttribute('aria-current', 'page')
@@ -373,7 +374,7 @@ describe('Expenses app', () => {
     fireEvent.change(screen.getByLabelText(/识别关键词/), { target: { value: '出租车\n网约车\n客运' } })
 
     fireEvent.click(screen.getByRole('button', { name: '用户菜单' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: '退出到登录页' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '退出登录' }))
     fireEvent.click(within(await screen.findByRole('dialog', { name: '放弃未保存的规则修改？' })).getByRole('button', { name: '取消' }))
 
     expect(vi.mocked(fetch).mock.calls.some(([input]) => String(input).includes('/auth/logout'))).toBe(false)
@@ -411,7 +412,7 @@ describe('Expenses app', () => {
     fireEvent.change(screen.getByLabelText(/识别关键词/), { target: { value: '出租车\n网约车\n客运' } })
 
     fireEvent.click(screen.getByRole('button', { name: '用户菜单' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: '退出到登录页' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '退出登录' }))
     fireEvent.click(within(await screen.findByRole('dialog', { name: '放弃未保存的规则修改？' })).getByRole('button', { name: '放弃并继续' }))
     expect(await screen.findByText(/退出失败：PassAuth 暂不可用/)).toBeInTheDocument()
 
@@ -485,9 +486,9 @@ describe('Expenses app', () => {
     render(<App />)
     fireEvent.click(await screen.findByRole('button', { name: '规则维护' }))
     await screen.findByRole('tab', { name: '交通费' })
-    fireEvent.click(screen.getByRole('button', { name: '新建分类文件夹' }))
-    fireEvent.change(screen.getByLabelText('分类名称'), { target: { value: '测试分类' } })
-    fireEvent.click(screen.getByRole('button', { name: '保存规则' }))
+    fireEvent.click(screen.getByRole('button', { name: '新建报销类目' }))
+    fireEvent.change(screen.getByLabelText('类目名称'), { target: { value: '测试分类' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存类目' }))
     expect(await screen.findByText('请填写分类名称。')).toBeInTheDocument()
   })
 
@@ -540,7 +541,7 @@ describe('Expenses app', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '备份/导入' }))
     const nextInput = screen.getByLabelText('规则文件') as HTMLInputElement
-    expect(screen.getByText('选择、拖拽或粘贴 JSON')).toBeInTheDocument()
+    expect(screen.getByText('选择、拖拽或粘贴文件')).toBeInTheDocument()
     expect(nextInput.value).toBe('')
     fireEvent.change(nextInput, { target: { files: [file] } })
     expect(screen.getByText('rules.json')).toBeInTheDocument()

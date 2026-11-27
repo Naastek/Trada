@@ -19,5 +19,5 @@ export function sendFeishuOauthPopup(response: express.Response, connectionId: s
     'Content-Security-Policy': "default-src 'none'; script-src 'self'; base-uri 'none'; frame-ancestors 'none'",
     'Referrer-Policy': 'no-referrer',
     'X-Content-Type-Options': 'nosniff',
-  }).type('html').send(`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>飞书授权</title><body data-connection-id="${connectionId}" data-status="${status}"><p>${success ? '飞书授权已完成，正在返回报销工作台。' : '飞书授权未完成，请返回报销工作台重试。'}</p><script src="./popup-result.js" defer></script></body></html>`)
+  }).type('html').send(`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>飞书授权</title><body data-connection-id="${connectionId}" data-status="${status}"><p>${success ? '飞书授权已完成，正在返回原窗口…' : '飞书授权未完成，请返回原窗口重试。'}</p><script src="./popup-result.js" defer></script></body></html>`)
 }

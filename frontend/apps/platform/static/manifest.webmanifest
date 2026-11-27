@@ -19,37 +19,37 @@
   ],
   "shortcuts": [
     {
-      "name": "制单｜FormDesk",
+      "name": "FormDesk｜制单",
       "short_name": "制单",
       "url": "/trada/formdesk/",
       "icons": [{ "src": "/trada/formdesk/assets/install-192.png", "sizes": "192x192", "type": "image/png" }]
     },
     {
-      "name": "计划｜Stoka",
+      "name": "Stoka｜计划",
       "short_name": "计划",
       "url": "/trada/stoka/",
       "icons": [{ "src": "/trada/stoka/assets/install-192.png", "sizes": "192x192", "type": "image/png" }]
     },
     {
-      "name": "费用报销｜Expenses",
-      "short_name": "报销",
+      "name": "Expenses｜费用报销",
+      "short_name": "费用报销",
       "url": "/trada/expenses/",
       "icons": [{ "src": "/trada/expenses/assets/install-192.png", "sizes": "192x192", "type": "image/png" }]
     },
     {
-      "name": "用印归档｜Seal",
-      "short_name": "用印",
+      "name": "Seal｜用印归档",
+      "short_name": "用印归档",
       "url": "/trada/seal/",
       "icons": [{ "src": "/trada/seal/assets/install-192.png", "sizes": "192x192", "type": "image/png" }]
     },
     {
-      "name": "资料中心｜Folio",
-      "short_name": "资料",
+      "name": "Folio｜资料中心",
+      "short_name": "资料中心",
       "url": "/trada/folio/",
       "icons": [{ "src": "/trada/folio/assets/install-192.png", "sizes": "192x192", "type": "image/png" }]
     },
     {
-      "name": "管理会计｜Richer",
+      "name": "Richer｜管理会计",
       "short_name": "管理会计",
       "url": "/trada/richer/",
       "icons": [{ "src": "/trada/richer/assets/install-192.png", "sizes": "192x192", "type": "image/png" }]

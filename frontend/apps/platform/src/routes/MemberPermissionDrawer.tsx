@@ -1343,7 +1343,7 @@ export function MemberPermissionDrawer({
               <FieldFrame label="飞书绑定状态">
                 <div className="pa-static-field">
                   <StatusBadge indicator="dot" tone={account.feishuBound ? 'ok' : 'neutral'}>
-                    {account.feishuBound ? '已绑定飞书身份' : '未绑定'}
+                    {account.feishuBound ? '已绑定' : '未绑定'}
                   </StatusBadge>
                 </div>
               </FieldFrame>

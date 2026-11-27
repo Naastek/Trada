@@ -120,7 +120,7 @@ describe('Expenses Feishu integration', () => {
     expect(await integration.verifyConnection(admin)).toMatchObject({ ok: true, checkedFields: 8 })
     await expect(integration.subscribeApproval(admin)).resolves.toMatchObject({ ok: true, approvalCode: 'approval-1' })
     expect(api.subscribeApproval).toHaveBeenCalledTimes(1)
-    await expect(integration.subscribeApproval(actor)).rejects.toThrow('仅平台管理员')
+    await expect(integration.subscribeApproval(actor)).rejects.toThrow('仅系统管理员')
     expect(await integration.availableOptions(actor)).toMatchObject({ accountOptions: [{ value: 'bank-option-1', label: '工资卡' }] })
     const sqliteBytes = readFileSync((integration as unknown as { db: object }).db ? directories[0] + '/expenses.sqlite' : '')
     expect(sqliteBytes.includes(Buffer.from('app-secret'))).toBe(false)

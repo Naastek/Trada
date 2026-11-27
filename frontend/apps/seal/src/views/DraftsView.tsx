@@ -380,7 +380,7 @@ export function DraftsView({
                       <TableEmptyState
                         colSpan={feishuOnly ? 6 : 7}
                         title={feishuOnly ? '暂无待办用印任务' : '暂无草稿'}
-                        action={activeFilters.length ? <TextAction onClick={resetFilters}>清空筛选</TextAction> : undefined}
+                        action={activeFilters.length ? <TextAction onClick={resetFilters}>清除筛选</TextAction> : undefined}
                       />
                     )}
                   </tbody>
