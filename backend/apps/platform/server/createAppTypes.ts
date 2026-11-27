@@ -30,4 +30,6 @@ export interface CreateAppOptions {
   loginAccountRateLimiter?: LoginRateLimiter
   trustProxy?: TrustProxyConfig
   allowedMutationOrigins?: string[]
+  onlinePresenceTtlMs?: number
+  onlinePresenceNow?: () => number
 }

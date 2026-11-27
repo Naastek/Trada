@@ -41,6 +41,10 @@
     "./releaseVersions": {
       "types": "./dist/releaseVersions.d.ts",
       "default": "./dist/releaseVersions.js"
+    },
+    "./onlinePresence": {
+      "types": "./dist/onlinePresence.d.ts",
+      "default": "./dist/onlinePresence.js"
     }
   },
   "files": ["dist"]

@@ -1,0 +1,84 @@
+import { TRADA_API_BASE_PATHS } from './runtimeTopology.js';
+export const DEFAULT_ONLINE_PRESENCE_ENDPOINT_BASE = `${TRADA_API_BASE_PATHS.passauth}/auth/presence`;
+export function parseOnlinePresenceSnapshot(payload) {
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload))
+        return null;
+    const record = payload;
+    if (typeof record.onlineCount !== 'number' || !Number.isFinite(record.onlineCount) || !Array.isArray(record.users)) {
+        return null;
+    }
+    const users = [];
+    for (const item of record.users) {
+        if (!item || typeof item !== 'object' || Array.isArray(item))
+            continue;
+        const candidate = item;
+        if (typeof candidate.id !== 'string' || !candidate.id.trim())
+            continue;
+        if (typeof candidate.name !== 'string' || !candidate.name.trim())
+            continue;
+        users.push({ id: candidate.id, name: candidate.name.trim() });
+    }
+    return {
+        onlineCount: Math.max(0, Math.floor(record.onlineCount)),
+        users,
+    };
+}
+export async function sendOnlinePresenceHeartbeat({ clientId, endpointBase = DEFAULT_ONLINE_PRESENCE_ENDPOINT_BASE, fetchImpl, }) {
+    const fetcher = fetchImpl ?? (typeof globalThis.fetch === 'function' ? globalThis.fetch.bind(globalThis) : null);
+    if (!fetcher)
+        return { status: 'error' };
+    try {
+        const response = await fetcher(`${endpointBase}/heartbeat`, {
+            method: 'POST',
+            credentials: 'include',
+            cache: 'no-store',
+            headers: {
+                Accept: 'application/json',
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({ clientId }),
+        });
+        if (response.status === 401)
+            return { status: 'unauthorized' };
+        if (!response.ok)
+            return { status: 'error' };
+        const payload = await response.json();
+        const snapshot = parseOnlinePresenceSnapshot(payload);
+        return snapshot ? { status: 'ok', snapshot } : { status: 'error' };
+    }
+    catch {
+        return { status: 'error' };
+    }
+}
+export function sendOnlinePresenceLeave({ clientId, endpointBase = DEFAULT_ONLINE_PRESENCE_ENDPOINT_BASE, fetchImpl, sendBeaconImpl, }) {
+    const url = `${endpointBase}/leave`;
+    const payload = JSON.stringify({ clientId });
+    const beacon = sendBeaconImpl ?? (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function'
+        ? navigator.sendBeacon.bind(navigator)
+        : null);
+    if (beacon) {
+        try {
+            const blob = new Blob([payload], { type: 'application/json' });
+            if (beacon(url, blob))
+                return;
+        }
+        catch {
+            // Fall through to keepalive request.
+        }
+    }
+    const fetcher = fetchImpl ?? (typeof globalThis.fetch === 'function' ? globalThis.fetch.bind(globalThis) : null);
+    if (!fetcher)
+        return;
+    try {
+        void fetcher(url, {
+            method: 'POST',
+            credentials: 'include',
+            keepalive: true,
+            headers: { 'Content-Type': 'application/json' },
+            body: payload,
+        });
+    }
+    catch {
+        // Best-effort leave signal on page unload.
+    }
+}
