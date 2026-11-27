@@ -1,6 +1,7 @@
 import express from 'express'
 import { readFile } from 'node:fs/promises'
 import { requireActor, type AuthenticatedRequest } from './auth.js'
+import { sendConditionalJson } from './conditionalJson.js'
 import type { SealCoreSigningAssetStore } from './coreSigningAssets.js'
 import { HttpError } from './httpError.js'
 import { publicAsset } from './publicResponse.js'
@@ -27,7 +28,7 @@ export function registerSealAssetRoutes(app: express.Express, ctx: {
       const assets = coreSigningAssets
         ? await coreSigningAssets.listAssets(actor, { sharedOnly })
         : repository.listAssets(actor, { sharedOnly })
-      response.json({ assets: assets.map(publicAsset) })
+      sendConditionalJson(request, response, { assets: assets.map(publicAsset) }, { readonlyPreview: sharedOnly })
     } catch (error) {
       next(error)
     }
@@ -39,7 +40,7 @@ export function registerSealAssetRoutes(app: express.Express, ctx: {
       const folders = coreSigningAssets
         ? await coreSigningAssets.listFolders()
         : repository.listAssetFolders(actor)
-      response.json({ folders })
+      sendConditionalJson(request, response, { folders }, { readonlyPreview: Boolean((request as AuthenticatedRequest).readonlyPreview) })
     } catch (error) {
       next(error)
     }

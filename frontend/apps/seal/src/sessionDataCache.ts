@@ -4,17 +4,33 @@ import type { BootstrapPayload } from './api/client'
 import type { FeishuBatchWorkbench } from '../shared/types'
 
 const SEAL_BOOTSTRAP_CACHE_KEY = 'trada.seal.bootstrap.v1'
-const SESSION_CACHE_TTL_MS = 30 * 60 * 1000
+const SHELL_SESSION_STORAGE_KEY = 'trada.shell.session.v1'
 
 interface CachedSealBootstrapEnvelope {
   version: 1
   authUserId: string
   savedAt: number
+  etag?: string
   payload: BootstrapPayload
 }
 
 const memoryBootstrapCache = new Map<string, CachedSealBootstrapEnvelope>()
 const memoryFeishuBatchCache = new Map<string, { savedAt: number; value: FeishuBatchWorkbench }>()
+let storageListenersBound = false
+
+function bindStorageInvalidationListeners(): void {
+  if (storageListenersBound || typeof window === 'undefined') return
+  storageListenersBound = true
+  window.addEventListener('storage', (event) => {
+    if (event.key === SESSION_REVOKED_STORAGE_KEY) {
+      clearSealSessionCache()
+      return
+    }
+    if (event.key === SHELL_SESSION_STORAGE_KEY && !event.newValue) {
+      clearSealSessionCache()
+    }
+  })
+}
 
 function readRevokedAtMs(): number {
   if (typeof window === 'undefined') return 0
@@ -40,62 +56,73 @@ function isCacheDisabled(): boolean {
   return false
 }
 
-function isFresh(savedAt: number): boolean {
-  if (!Number.isFinite(savedAt)) return false
-  const now = Date.now()
-  return now - savedAt <= SESSION_CACHE_TTL_MS && savedAt >= readRevokedAtMs()
+function isValidTimestamp(savedAt: number): boolean {
+  return Number.isFinite(savedAt) && savedAt >= readRevokedAtMs()
 }
 
-export function readCachedSealBootstrap(expectedAuthUserId?: string | null): BootstrapPayload | null {
+export function readCachedSealBootstrapEntry(
+  expectedAuthUserId?: string | null,
+): { payload: BootstrapPayload; etag?: string } | null {
   if (isCacheDisabled() || !expectedAuthUserId) return null
+  bindStorageInvalidationListeners()
   const mem = memoryBootstrapCache.get(expectedAuthUserId)
-  if (mem && isFresh(mem.savedAt)) return mem.payload
+  if (mem && isValidTimestamp(mem.savedAt)) return { payload: mem.payload, etag: mem.etag }
   if (mem) memoryBootstrapCache.delete(expectedAuthUserId)
   try {
-    const raw = window.sessionStorage.getItem(`${SEAL_BOOTSTRAP_CACHE_KEY}:${expectedAuthUserId}`)
+    const raw = window.localStorage.getItem(`${SEAL_BOOTSTRAP_CACHE_KEY}:${expectedAuthUserId}`)
     if (!raw) return null
     const parsed = JSON.parse(raw) as Partial<CachedSealBootstrapEnvelope> | null
     if (!parsed || parsed.version !== 1 || parsed.authUserId !== expectedAuthUserId || !parsed.payload || typeof parsed.savedAt !== 'number') {
       return null
     }
-    if (!isFresh(parsed.savedAt) || parsed.payload.restrictedContent) {
-      window.sessionStorage.removeItem(`${SEAL_BOOTSTRAP_CACHE_KEY}:${expectedAuthUserId}`)
+    if (!isValidTimestamp(parsed.savedAt) || parsed.payload.restrictedContent) {
+      window.localStorage.removeItem(`${SEAL_BOOTSTRAP_CACHE_KEY}:${expectedAuthUserId}`)
       return null
     }
+    const etag = typeof parsed.etag === 'string' && parsed.etag ? parsed.etag : undefined
     memoryBootstrapCache.set(expectedAuthUserId, {
       version: 1,
       authUserId: expectedAuthUserId,
       savedAt: parsed.savedAt,
+      ...(etag ? { etag } : {}),
       payload: parsed.payload,
     })
-    return parsed.payload
+    return { payload: parsed.payload, etag }
   } catch {
     return null
   }
 }
 
-export function writeCachedSealBootstrap(payload: BootstrapPayload): void {
+export function readCachedSealBootstrap(expectedAuthUserId?: string | null): BootstrapPayload | null {
+  return readCachedSealBootstrapEntry(expectedAuthUserId)?.payload ?? null
+}
+
+export function writeCachedSealBootstrap(payload: BootstrapPayload, etag?: string | null): void {
   if (isCacheDisabled() || payload.restrictedContent) return
   const authUserId = payload.currentUser.authUserId
   if (!authUserId) return
+  bindStorageInvalidationListeners()
+  const existing = memoryBootstrapCache.get(authUserId)
+  const resolvedEtag = etag !== undefined ? (etag || undefined) : existing?.etag
   const envelope: CachedSealBootstrapEnvelope = {
     version: 1,
     authUserId,
     savedAt: Date.now(),
+    ...(resolvedEtag ? { etag: resolvedEtag } : {}),
     payload,
   }
   memoryBootstrapCache.set(authUserId, envelope)
   try {
-    window.sessionStorage.setItem(`${SEAL_BOOTSTRAP_CACHE_KEY}:${authUserId}`, JSON.stringify(envelope))
+    window.localStorage.setItem(`${SEAL_BOOTSTRAP_CACHE_KEY}:${authUserId}`, JSON.stringify(envelope))
   } catch {
-    // Graceful degradation to in-memory cache when sessionStorage quota is exceeded.
+    // Graceful degradation to in-memory cache when localStorage quota is exceeded.
   }
 }
 
 export function readCachedSealFeishuBatch(batchId: string): FeishuBatchWorkbench | null {
   if (isCacheDisabled() || !batchId) return null
   const entry = memoryFeishuBatchCache.get(batchId)
-  if (!entry || !isFresh(entry.savedAt)) {
+  if (!entry || !isValidTimestamp(entry.savedAt)) {
     memoryFeishuBatchCache.delete(batchId)
     return null
   }
@@ -115,18 +142,20 @@ export function clearSealSessionCache(): void {
   memoryBootstrapCache.clear()
   memoryFeishuBatchCache.clear()
   if (typeof window === 'undefined') return
-  try {
-    const keysToRemove: string[] = []
-    for (let index = 0; index < window.sessionStorage.length; index += 1) {
-      const key = window.sessionStorage.key(index)
-      if (key && key.startsWith(`${SEAL_BOOTSTRAP_CACHE_KEY}:`)) {
-        keysToRemove.push(key)
+  for (const storage of [window.localStorage, window.sessionStorage]) {
+    try {
+      const keysToRemove: string[] = []
+      for (let index = 0; index < storage.length; index += 1) {
+        const key = storage.key(index)
+        if (key && key.startsWith(`${SEAL_BOOTSTRAP_CACHE_KEY}:`)) {
+          keysToRemove.push(key)
+        }
       }
+      for (const key of keysToRemove) {
+        storage.removeItem(key)
+      }
+    } catch {
+      // Ignore storage errors.
     }
-    for (const key of keysToRemove) {
-      window.sessionStorage.removeItem(key)
-    }
-  } catch {
-    // Ignore storage errors.
   }
 }

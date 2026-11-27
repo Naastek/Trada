@@ -6,7 +6,8 @@ import { isPassAuthDebugInLocation } from './shellSessionSnapshot'
 
 const STOKA_USER_CACHE_KEY = 'trada.stoka.user.v1'
 const STOKA_APP_DATA_CACHE_KEY = 'trada.stoka.appData.v1'
-const SESSION_CACHE_TTL_MS = 30 * 60 * 1000
+const STOKA_ROWS_CACHE_KEY = 'trada.stoka.rows.v1'
+const SHELL_SESSION_STORAGE_KEY = 'trada.shell.session.v1'
 
 interface CachedUserEnvelope {
   version: 1
@@ -19,6 +20,14 @@ interface CachedAppDataEnvelope {
   accountKey: string
   savedAt: number
   data: AppData
+}
+
+interface CachedRowsEnvelope<T> {
+  version: 1
+  authUserId: string
+  savedAt: number
+  etag?: string
+  rows: T[]
 }
 
 export interface CachedLogsPageData {
@@ -36,8 +45,24 @@ export interface CachedBackupsData {
 
 let memoryUserCache: CachedUserEnvelope | null = null
 const memoryAppDataCache = new Map<string, CachedAppDataEnvelope>()
+const memoryRowsCache = new Map<string, CachedRowsEnvelope<unknown>>()
 const memoryLogsCache = new Map<string, CachedLogsPageData>()
 const memoryBackupsCache = new Map<string, CachedBackupsData>()
+let storageListenersBound = false
+
+function bindStorageInvalidationListeners(): void {
+  if (storageListenersBound || typeof window === 'undefined') return
+  storageListenersBound = true
+  window.addEventListener('storage', (event) => {
+    if (event.key === SESSION_REVOKED_STORAGE_KEY) {
+      clearStokaSessionCache()
+      return
+    }
+    if (event.key === SHELL_SESSION_STORAGE_KEY && !event.newValue) {
+      clearStokaSessionCache()
+    }
+  })
+}
 
 function readRevokedAtMs(): number {
   if (typeof window === 'undefined') return 0
@@ -51,7 +76,7 @@ function readRevokedAtMs(): number {
   }
 }
 
-function isCacheDisabled(user?: User | null): boolean {
+export function isStokaCacheDisabled(user?: User | null): boolean {
   if (typeof window === 'undefined') return true
   if (isReadOnlyPreviewActive() || isPassAuthDebugInLocation()) return true
   if (user?.permissionDebug) return true
@@ -63,32 +88,48 @@ function isCacheDisabled(user?: User | null): boolean {
   return false
 }
 
-function isFresh(savedAt: number): boolean {
-  if (!Number.isFinite(savedAt)) return false
-  const now = Date.now()
-  return now - savedAt <= SESSION_CACHE_TTL_MS && savedAt >= readRevokedAtMs()
+function isValidTimestamp(savedAt: number): boolean {
+  return Number.isFinite(savedAt) && savedAt >= readRevokedAtMs()
 }
 
 export function stokaAccountKey(user: Pick<User, 'id' | 'authUserId'>): string {
   return `${user.authUserId ?? ''}:${user.id}`
 }
 
+export function readActiveStokaAuthUserId(): string | null {
+  if (isStokaCacheDisabled()) return null
+  const cachedUser = readCachedStokaUser()
+  if (cachedUser?.authUserId) return cachedUser.authUserId
+  if (cachedUser?.id) return cachedUser.id
+  try {
+    const raw = window.localStorage.getItem(SHELL_SESSION_STORAGE_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as { version?: unknown; authUserId?: unknown; savedAt?: unknown } | null
+    if (!parsed || parsed.version !== 1 || typeof parsed.authUserId !== 'string' || !parsed.authUserId.trim()) return null
+    if (typeof parsed.savedAt === 'number' && parsed.savedAt < readRevokedAtMs()) return null
+    return parsed.authUserId
+  } catch {
+    return null
+  }
+}
+
 export function readCachedStokaUser(expectedAuthUserId?: string | null): User | null {
-  if (isCacheDisabled()) return null
-  if (memoryUserCache && isFresh(memoryUserCache.savedAt)) {
+  if (isStokaCacheDisabled()) return null
+  bindStorageInvalidationListeners()
+  if (memoryUserCache && isValidTimestamp(memoryUserCache.savedAt)) {
     if (!expectedAuthUserId || !memoryUserCache.user.authUserId || memoryUserCache.user.authUserId === expectedAuthUserId) {
       return memoryUserCache.user
     }
   }
   try {
-    const raw = window.sessionStorage.getItem(STOKA_USER_CACHE_KEY)
+    const raw = window.localStorage.getItem(STOKA_USER_CACHE_KEY)
     if (!raw) return null
     const parsed = JSON.parse(raw) as Partial<CachedUserEnvelope> | null
     if (!parsed || parsed.version !== 1 || !parsed.user || typeof parsed.user.id !== 'string' || typeof parsed.savedAt !== 'number') {
       return null
     }
-    if (!isFresh(parsed.savedAt) || parsed.user.permissionDebug) {
-      window.sessionStorage.removeItem(STOKA_USER_CACHE_KEY)
+    if (!isValidTimestamp(parsed.savedAt) || parsed.user.permissionDebug) {
+      window.localStorage.removeItem(STOKA_USER_CACHE_KEY)
       return null
     }
     if (expectedAuthUserId && parsed.user.authUserId && parsed.user.authUserId !== expectedAuthUserId) {
@@ -103,33 +144,35 @@ export function readCachedStokaUser(expectedAuthUserId?: string | null): User | 
 }
 
 export function writeCachedStokaUser(user: User): void {
-  if (isCacheDisabled(user)) return
+  if (isStokaCacheDisabled(user)) return
+  bindStorageInvalidationListeners()
   const envelope: CachedUserEnvelope = { version: 1, savedAt: Date.now(), user }
   memoryUserCache = envelope
   try {
-    window.sessionStorage.setItem(STOKA_USER_CACHE_KEY, JSON.stringify(envelope))
+    window.localStorage.setItem(STOKA_USER_CACHE_KEY, JSON.stringify(envelope))
   } catch {
-    // Graceful degradation to in-memory cache when sessionStorage quota is exceeded.
+    // Graceful degradation to in-memory cache when localStorage quota is exceeded.
   }
 }
 
 export function readCachedStokaAppData(user: User): AppData | null {
-  if (isCacheDisabled(user)) return null
+  if (isStokaCacheDisabled(user)) return null
+  bindStorageInvalidationListeners()
   const accountKey = stokaAccountKey(user)
   const mem = memoryAppDataCache.get(accountKey)
-  if (mem && isFresh(mem.savedAt)) {
+  if (mem && isValidTimestamp(mem.savedAt)) {
     return mem.data
   }
   if (mem) memoryAppDataCache.delete(accountKey)
   try {
-    const raw = window.sessionStorage.getItem(`${STOKA_APP_DATA_CACHE_KEY}:${accountKey}`)
+    const raw = window.localStorage.getItem(`${STOKA_APP_DATA_CACHE_KEY}:${accountKey}`)
     if (!raw) return null
     const parsed = JSON.parse(raw) as Partial<CachedAppDataEnvelope> | null
     if (!parsed || parsed.version !== 1 || parsed.accountKey !== accountKey || !parsed.data || typeof parsed.savedAt !== 'number') {
       return null
     }
-    if (!isFresh(parsed.savedAt)) {
-      window.sessionStorage.removeItem(`${STOKA_APP_DATA_CACHE_KEY}:${accountKey}`)
+    if (!isValidTimestamp(parsed.savedAt)) {
+      window.localStorage.removeItem(`${STOKA_APP_DATA_CACHE_KEY}:${accountKey}`)
       return null
     }
     const envelope: CachedAppDataEnvelope = {
@@ -146,7 +189,8 @@ export function readCachedStokaAppData(user: User): AppData | null {
 }
 
 export function writeCachedStokaAppData(user: User, data: AppData): void {
-  if (isCacheDisabled(user)) return
+  if (isStokaCacheDisabled(user)) return
+  bindStorageInvalidationListeners()
   const accountKey = stokaAccountKey(user)
   const envelope: CachedAppDataEnvelope = {
     version: 1,
@@ -156,16 +200,82 @@ export function writeCachedStokaAppData(user: User, data: AppData): void {
   }
   memoryAppDataCache.set(accountKey, envelope)
   try {
-    window.sessionStorage.setItem(`${STOKA_APP_DATA_CACHE_KEY}:${accountKey}`, JSON.stringify(envelope))
+    window.localStorage.setItem(`${STOKA_APP_DATA_CACHE_KEY}:${accountKey}`, JSON.stringify(envelope))
   } catch {
-    // Graceful degradation to in-memory cache when sessionStorage quota is exceeded.
+    // Graceful degradation to in-memory cache when localStorage quota is exceeded.
+  }
+}
+
+export function readCachedStokaRows<T>(
+  authUserId: string | null | undefined,
+  url: string,
+): { rows: T[]; etag?: string } | null {
+  if (isStokaCacheDisabled() || !authUserId || !url) return null
+  bindStorageInvalidationListeners()
+  const storageKey = `${STOKA_ROWS_CACHE_KEY}:${authUserId}:${url}`
+  const mem = memoryRowsCache.get(storageKey) as CachedRowsEnvelope<T> | undefined
+  if (mem && mem.authUserId === authUserId && isValidTimestamp(mem.savedAt)) {
+    return { rows: mem.rows, etag: mem.etag }
+  }
+  if (mem) memoryRowsCache.delete(storageKey)
+  try {
+    const raw = window.localStorage.getItem(storageKey)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as Partial<CachedRowsEnvelope<T>> | null
+    if (!parsed || parsed.version !== 1 || parsed.authUserId !== authUserId || !Array.isArray(parsed.rows) || typeof parsed.savedAt !== 'number') {
+      return null
+    }
+    if (!isValidTimestamp(parsed.savedAt)) {
+      window.localStorage.removeItem(storageKey)
+      return null
+    }
+    const etag = typeof parsed.etag === 'string' && parsed.etag ? parsed.etag : undefined
+    memoryRowsCache.set(storageKey, {
+      version: 1,
+      authUserId,
+      savedAt: parsed.savedAt,
+      ...(etag ? { etag } : {}),
+      rows: parsed.rows,
+    })
+    return { rows: parsed.rows, etag }
+  } catch {
+    return null
+  }
+}
+
+export function writeCachedStokaRows<T>(
+  authUserId: string | null | undefined,
+  url: string,
+  rows: T[],
+  etag?: string | null,
+): void {
+  if (isStokaCacheDisabled() || !authUserId || !url) return
+  bindStorageInvalidationListeners()
+  const storageKey = `${STOKA_ROWS_CACHE_KEY}:${authUserId}:${url}`
+  const normalizedEtag = typeof etag === 'string' && etag ? etag : undefined
+  const envelope: CachedRowsEnvelope<T> = {
+    version: 1,
+    authUserId,
+    savedAt: Date.now(),
+    ...(normalizedEtag ? { etag: normalizedEtag } : {}),
+    rows,
+  }
+  if (memoryRowsCache.size > 40) {
+    const oldest = memoryRowsCache.keys().next().value
+    if (oldest !== undefined) memoryRowsCache.delete(oldest)
+  }
+  memoryRowsCache.set(storageKey, envelope)
+  try {
+    window.localStorage.setItem(storageKey, JSON.stringify(envelope))
+  } catch {
+    // Graceful degradation to in-memory cache when localStorage quota is exceeded.
   }
 }
 
 export function readCachedStokaLogsPage(page: number, actorKey: string): CachedLogsPageData | null {
-  if (isCacheDisabled()) return null
+  if (isStokaCacheDisabled()) return null
   const entry = memoryLogsCache.get(`${page}:${actorKey}`)
-  if (!entry || !isFresh(entry.savedAt)) {
+  if (!entry || !isValidTimestamp(entry.savedAt)) {
     memoryLogsCache.delete(`${page}:${actorKey}`)
     return null
   }
@@ -173,7 +283,7 @@ export function readCachedStokaLogsPage(page: number, actorKey: string): CachedL
 }
 
 export function writeCachedStokaLogsPage(page: number, actorKey: string, value: Omit<CachedLogsPageData, 'savedAt'>): void {
-  if (isCacheDisabled()) return
+  if (isStokaCacheDisabled()) return
   if (memoryLogsCache.size > 16) {
     const oldestKey = memoryLogsCache.keys().next().value
     if (oldestKey !== undefined) memoryLogsCache.delete(oldestKey)
@@ -182,9 +292,9 @@ export function writeCachedStokaLogsPage(page: number, actorKey: string, value: 
 }
 
 export function readCachedStokaBackups(scopeKey = 'default'): BackupRow[] | null {
-  if (isCacheDisabled()) return null
+  if (isStokaCacheDisabled()) return null
   const entry = memoryBackupsCache.get(scopeKey)
-  if (!entry || !isFresh(entry.savedAt)) {
+  if (!entry || !isValidTimestamp(entry.savedAt)) {
     memoryBackupsCache.delete(scopeKey)
     return null
   }
@@ -192,29 +302,32 @@ export function readCachedStokaBackups(scopeKey = 'default'): BackupRow[] | null
 }
 
 export function writeCachedStokaBackups(backups: BackupRow[], scopeKey = 'default'): void {
-  if (isCacheDisabled()) return
+  if (isStokaCacheDisabled()) return
   memoryBackupsCache.set(scopeKey, { backups, savedAt: Date.now() })
 }
 
 export function clearStokaSessionCache(): void {
   memoryUserCache = null
   memoryAppDataCache.clear()
+  memoryRowsCache.clear()
   memoryLogsCache.clear()
   memoryBackupsCache.clear()
   if (typeof window === 'undefined') return
-  try {
-    window.sessionStorage.removeItem(STOKA_USER_CACHE_KEY)
-    const keysToRemove: string[] = []
-    for (let index = 0; index < window.sessionStorage.length; index += 1) {
-      const key = window.sessionStorage.key(index)
-      if (key && key.startsWith(`${STOKA_APP_DATA_CACHE_KEY}:`)) {
-        keysToRemove.push(key)
+  for (const storage of [window.localStorage, window.sessionStorage]) {
+    try {
+      storage.removeItem(STOKA_USER_CACHE_KEY)
+      const keysToRemove: string[] = []
+      for (let index = 0; index < storage.length; index += 1) {
+        const key = storage.key(index)
+        if (key && (key.startsWith(`${STOKA_APP_DATA_CACHE_KEY}:`) || key.startsWith(`${STOKA_ROWS_CACHE_KEY}:`))) {
+          keysToRemove.push(key)
+        }
       }
+      for (const key of keysToRemove) {
+        storage.removeItem(key)
+      }
+    } catch {
+      // Ignore storage errors.
     }
-    for (const key of keysToRemove) {
-      window.sessionStorage.removeItem(key)
-    }
-  } catch {
-    // Ignore storage errors.
   }
 }

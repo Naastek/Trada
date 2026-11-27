@@ -63,7 +63,12 @@ export function registerExpensesRuleRoutes(app: express.Express, ctx: Pick<Expen
   })
   app.get('/api/audit', (request, response) => {
     requireRuleAdministrator(request as AuthenticatedRequest)
-    response.json({ audit: repository.listAudit(sharedAuditActions).map((entry) => ({ ...entry, who: { authUserId: entry.actorAuthUserId, displayName: entry.actorDisplayName }, when: entry.createdAt })) })
+    sendConditionalJson(
+      request,
+      response,
+      { audit: repository.listAudit(sharedAuditActions).map((entry) => ({ ...entry, who: { authUserId: entry.actorAuthUserId, displayName: entry.actorDisplayName }, when: entry.createdAt })) },
+      { readonlyPreview: Boolean((request as AuthenticatedRequest).readonlyPreview) },
+    )
   })
   app.get('/api/settings/pdf-export', (request, response) => {
     const actor = requireActor(request as AuthenticatedRequest)

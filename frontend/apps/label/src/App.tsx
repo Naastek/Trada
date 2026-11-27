@@ -13,7 +13,7 @@ import { ErrorState, FullscreenState, LoadingState } from '@trada/ui/states'
 import { notifySessionRevoked, useIdleSessionGuard, useUnsavedChangesGuard } from '@trada/ui/sessionGuard'
 import { FOLIO_SESSION_EXPIRED_EVENT } from '../../../integrations/folioCatalog/api'
 import { checkPassAuthSession } from '../../../integrations/passAuthSession'
-import { api, ApiError, SESSION_EXPIRED_EVENT, toast } from './api'
+import { api, ApiError, SESSION_EXPIRED_EVENT, takeLatestLabelEtags, toast } from './api'
 import type { LabelFolioEditorState } from './LabelWorkspaceContent'
 import { contentDateError, labelContents, makeTemplate, templatePlan, type Catalog, type Kind, type LabelContent, type LabelField, type Template } from './model'
 import { clearShellSessionSnapshot, readShellSessionSnapshot, writeShellSessionSnapshot } from './shellSessionSnapshot'
@@ -87,7 +87,10 @@ export default function App() {
         : null
       if (nextTemplate) setTemplate(nextTemplate)
       setVersion(saved.version)
-      writeCachedLabelBootstrap({ actor: data.actor, template: nextTemplate, version: saved.version })
+      writeCachedLabelBootstrap(
+        { actor: data.actor, template: nextTemplate, version: saved.version },
+        takeLatestLabelEtags(),
+      )
     }).catch((cause: unknown) => {
       if (!active) return
       if (cause instanceof ApiError && [401, 403].includes(cause.status)) {
@@ -192,7 +195,7 @@ export default function App() {
     } catch (cause) { if (attempt === printAttempt.current) setPrintRequestError((cause instanceof ApiError && cause.message) || '打印检查失败，请重试。') }
     finally { if (attempt === printAttempt.current) { printAuthorizationRef.current = false; setPrintAuthorized(false); setPrinting(false) } }
   }
-  async function save() { const revision = editRevision.current; setBusy(true); setError(''); try { const result = await api.save(template, version); setVersion(result.version); if (revision === editRevision.current) setDirty(false); if (authUserId) writeCachedLabelBootstrap({ actor: { authUserId, displayName: actor, isPlatformAdmin }, template, version: result.version, catalog }); toast('标签内容已保存', 'success') } catch (e) { setError((e instanceof ApiError && e.message) || '保存失败') } finally { setBusy(false) } }
+  async function save() { const revision = editRevision.current; setBusy(true); setError(''); try { const result = await api.save(template, version); setVersion(result.version); if (revision === editRevision.current) setDirty(false); if (authUserId) writeCachedLabelBootstrap({ actor: { authUserId, displayName: actor, isPlatformAdmin }, template, version: result.version, catalog }, { templateEtag: null }); toast('标签内容已保存', 'success') } catch (e) { setError((e instanceof ApiError && e.message) || '保存失败') } finally { setBusy(false) } }
   async function logout() {
     if (loggingOut) return
     setLoggingOut(true)

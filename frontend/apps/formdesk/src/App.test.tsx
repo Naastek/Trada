@@ -159,9 +159,9 @@ describe('App', () => {
   })
 
   it('reuses cached bootstrap when the server reports it unchanged', async () => {
-    window.sessionStorage.setItem(
+    window.localStorage.setItem(
       'formdesk:bootstrap-cache',
-      JSON.stringify({ etag: '"bootstrap-cached"', currentUserId: bootstrap.currentUser.id, payload: bootstrap }),
+      JSON.stringify({ etag: '"bootstrap-cached"', currentUserId: bootstrap.currentUser.id, payload: bootstrap, savedAt: Date.now() }),
     )
     vi.mocked(fetch).mockImplementationOnce(async (_input: RequestInfo | URL, init?: RequestInit) => {
       expect(new Headers(init?.headers).get('If-None-Match')).toBe('"bootstrap-cached"')
@@ -181,9 +181,9 @@ describe('App', () => {
       currentUser: { ...bootstrap.currentUser, id: 'user-2', username: 'next-user', name: '新用户' },
       documentDefaults: { operatorName: '新用户', operatorPhone: bootstrap.documentDefaults.operatorPhone },
     }
-    window.sessionStorage.setItem(
+    window.localStorage.setItem(
       'formdesk:bootstrap-cache',
-      JSON.stringify({ etag: '"bootstrap-old"', currentUserId: bootstrap.currentUser.id, payload: bootstrap }),
+      JSON.stringify({ etag: '"bootstrap-old"', currentUserId: bootstrap.currentUser.id, payload: bootstrap, savedAt: Date.now() }),
     )
     vi.mocked(fetch).mockImplementationOnce(async (_input: RequestInfo | URL, init?: RequestInit) => {
       expect(new Headers(init?.headers).get('If-None-Match')).toBe('"bootstrap-old"')
@@ -197,9 +197,14 @@ describe('App', () => {
 
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: '制单台' })).toBeInTheDocument()
-      expect(window.sessionStorage.getItem('formdesk:bootstrap-cache')).toBe(
-        JSON.stringify({ etag: '"bootstrap-new"', currentUserId: 'user-2', payload: nextBootstrap }),
-      )
+      const stored = JSON.parse(window.localStorage.getItem('formdesk:bootstrap-cache') ?? 'null') as {
+        etag?: string
+        currentUserId?: string
+        payload?: BootstrapPayload
+      } | null
+      expect(stored?.etag).toBe('"bootstrap-new"')
+      expect(stored?.currentUserId).toBe('user-2')
+      expect(stored?.payload).toEqual(nextBootstrap)
     })
   })
 

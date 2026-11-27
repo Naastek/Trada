@@ -254,7 +254,7 @@ export function registerExpensesBatchRoutes(app: express.Express, ctx: Pick<Expe
     const actor = requireActor(request as AuthenticatedRequest)
     const detail = repository.getBatchDetail(stringParam(request, 'id'), actor.authUserId)
     if (!detail) throw new HttpError(404, '未找到该批次')
-    response.json(detail)
+    sendConditionalJson(request, response, detail, { readonlyPreview: Boolean((request as AuthenticatedRequest).readonlyPreview) })
   })
   app.post('/api/batches/:id/recognize-missing', async (request, response, next) => {
     try {

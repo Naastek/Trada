@@ -1,5 +1,6 @@
 import { stokaBusinessDate } from '../../shared/dates.js'
 import { createMutationAwareRouter } from '../../shared/mutationHandlerCompletion.js'
+import { sendConditionalJson } from '../../shared/conditionalJson.js'
 import { requireAuth, requirePermission } from '../auth/permissions.js'
 import { getConsumptionRate } from './inventoryService.js'
 import { getParameterNumber } from '../parameters/parameterService.js'
@@ -50,7 +51,7 @@ export function createInventoryRoutes() {
           runway_days: dailyConsumptionTon > 0 ? (onHand / dailyConsumptionTon).toFixed(1) : null,
         })
       }
-      response.json({ rows })
+      sendConditionalJson(request, response, { rows }, { readonlyPreview: Boolean(request.currentUser?.readonlyPreview) })
     } catch (error) {
       next(error)
     }

@@ -12,6 +12,13 @@ import {
   refreshPassAuthSession as sharedRefreshPassAuthSession,
   revokePassAuthSession as sharedRevokePassAuthSession,
 } from '../../../../integrations/passAuthSession'
+import {
+  clearStokaSessionCache,
+  isStokaCacheDisabled,
+  readActiveStokaAuthUserId,
+  readCachedStokaRows,
+  writeCachedStokaRows,
+} from '../sessionDataCache'
 import type { BackupRow, OperationLogRow } from '../types'
 
 export const apiBasePath = (import.meta.env.VITE_API_BASE_PATH?.replace(/\/$/, '') || TRADA_API_BASE_PATHS.stoka)
@@ -178,7 +185,61 @@ export function refreshPassAuthSession(signal?: AbortSignal): Promise<void> {
 }
 
 export async function rows<T>(url: string, init?: RequestInit): Promise<T[]> {
-  return requestJson<{ rows: T[] }>(url, init).then((data) => data.rows)
+  const method = (init?.method ?? 'GET').toUpperCase()
+  const extraHeaders = planViewHeaders(url, method) ?? {}
+  const canConditionalCache = method === 'GET' && !isStokaCacheDisabled() && Object.keys(extraHeaders).length === 0
+  const authUserId = canConditionalCache ? readActiveStokaAuthUserId() : null
+  const cached = authUserId ? readCachedStokaRows<T>(authUserId, url) : null
+  if (!canConditionalCache || !authUserId) {
+    return requestJson<{ rows: T[] }>(url, init).then((data) => {
+      if (canConditionalCache && authUserId) {
+        writeCachedStokaRows(authUserId, url, data.rows)
+      }
+      return data.rows
+    })
+  }
+
+  const finish = isBusinessDataRead(url, method) ? dataReadActivity.begin() : undefined
+  try {
+    const response = await fetch(apiUrl(url), {
+      credentials: 'include',
+      signal: init?.signal,
+      headers: {
+        Accept: 'application/json',
+        ...(cached?.etag ? { 'If-None-Match': cached.etag } : {}),
+        ...(init?.headers as Record<string, string> | undefined),
+      },
+    })
+    if (response.status === 304 && cached) {
+      writeCachedStokaRows(authUserId, url, cached.rows, cached.etag)
+      finish?.(init?.signal?.aborted ? 'aborted' : 'success')
+      return cached.rows
+    }
+    if (!response.ok) {
+      if (response.status === 401 || response.status === 403) {
+        clearStokaSessionCache()
+        if (response.status === 401) notifySessionExpired(url)
+      }
+      const body = (await response.json().catch(() => null)) as { message?: string; error?: string; code?: string; reauthRequired?: boolean } | null
+      const code = typeof body?.code === 'string' ? body.code : undefined
+      const reauthRequired = body?.reauthRequired === true
+      if (code === RESTORE_REAUTH_ERROR_CODE && reauthRequired) {
+        window.dispatchEvent(new Event(RESTORE_REAUTH_REQUIRED_EVENT))
+      }
+      throw createRequestError(
+        requestErrorMessage(new Error(body?.message ?? body?.error ?? ''), '请求失败'),
+        response.status,
+        { code, reauthRequired },
+      )
+    }
+    const payload = (await response.json()) as { rows: T[] }
+    writeCachedStokaRows(authUserId, url, payload.rows, response.headers?.get('ETag') ?? null)
+    finish?.(init?.signal?.aborted ? 'aborted' : 'success')
+    return payload.rows
+  } catch (error) {
+    finish?.(init?.signal?.aborted || isAbortError(error) ? 'aborted' : 'failure')
+    throw error
+  }
 }
 
 export async function optionalRows<T>(url: string, init?: RequestInit): Promise<T[]> {

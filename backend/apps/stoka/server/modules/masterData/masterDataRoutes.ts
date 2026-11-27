@@ -220,7 +220,7 @@ export function createMasterDataRoutes() {
         scope.params,
       )
       if (result.rows.length === 0) {
-        response.json({ rows: [] })
+        sendConditionalJson(request, response, { rows: [] }, { readonlyPreview: Boolean(request.currentUser?.readonlyPreview) })
         return
       }
       const customerIds = [...new Set(result.rows.map((row: { customer_id: string }) => row.customer_id))]
@@ -244,12 +244,12 @@ export function createMasterDataRoutes() {
           substitution.substitute_product_id,
         ])
       }
-      response.json({
+      sendConditionalJson(request, response, {
         rows: result.rows.map((row: { customer_id: string; product_id: string }) => ({
           ...row,
           substitute_product_ids: substituteIdsByBinding.get(`${row.customer_id}::${row.product_id}`) ?? [],
         })),
-      })
+      }, { readonlyPreview: Boolean(request.currentUser?.readonlyPreview) })
     } catch (error) {
       next(error)
     }
@@ -295,7 +295,7 @@ export function createMasterDataRoutes() {
     try {
       const result = await request.pool.query('select * from warehouses order by warehouse_code')
       const rows = await enrichWarehousesWithCoreFolio(request.pool, result.rows as Record<string, unknown>[])
-      response.json({ rows })
+      sendConditionalJson(request, response, { rows }, { readonlyPreview: Boolean(request.currentUser?.readonlyPreview) })
     } catch (error) {
       next(error)
     }

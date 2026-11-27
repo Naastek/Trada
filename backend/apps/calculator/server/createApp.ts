@@ -3,6 +3,7 @@ import { getTradaApp } from '@trada/shared/appManifest'
 
 import { attachActor, requireActor, type AuthOptions, type AuthenticatedRequest } from './auth.js'
 import { calculateProfit, type CalculationInput } from './calculation.js'
+import { sendConditionalJson } from './conditionalJson.js'
 import { HttpError } from './httpError.js'
 import type { Repository } from './repository.js'
 import { registerCapabilityRoutes } from './capabilityPermissions.js'
@@ -33,7 +34,12 @@ export function createApp(repository: Repository, options: AuthOptions = {}) {
   app.get('/api/bootstrap', (request, response) => {
     const actor = requireActor(request as AuthenticatedRequest)
     const permissionKeys = repository.permissions.get(actor.authUserId, actor.isPlatformAdmin).effectivePermissionKeys
-    response.json({ actor: { ...actor, permissionKeys }, calculations: permissionKeys.includes('records.view') ? repository.list(actor.authUserId) : [] })
+    sendConditionalJson(
+      request,
+      response,
+      { actor: { ...actor, permissionKeys }, calculations: permissionKeys.includes('records.view') ? repository.list(actor.authUserId) : [] },
+      { readonlyPreview: Boolean((request as AuthenticatedRequest).readonlyPreview) },
+    )
   })
   app.post('/api/calculate', (request, response, next) => {
     try { requireActor(request as AuthenticatedRequest); response.json({ result: calculateProfit(request.body as CalculationInput) }) } catch (error) { next(error) }

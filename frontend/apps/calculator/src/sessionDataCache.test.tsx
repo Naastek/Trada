@@ -86,4 +86,31 @@ describe('calculator sessionDataCache', () => {
       expect(screen.queryByText('缓存测算')).not.toBeInTheDocument()
     })
   })
+
+  it('persists bootstrap ETag in localStorage and reuses cached payload on 304 Not Modified', async () => {
+    writeShellSessionSnapshot({ authUserId: 'u-1', displayName: '张三', isPlatformAdmin: false })
+    const serverPayload = {
+      actor: { authUserId: 'u-1', username: 'zhangsan', displayName: '张三', isPlatformAdmin: false },
+      calculations: [],
+    }
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify(serverPayload), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json', ETag: 'W/"calc-v1"' },
+      }))
+      .mockResolvedValueOnce(new Response(null, {
+        status: 304,
+        headers: { ETag: 'W/"calc-v1"' },
+      }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const first = await calculatorApi.bootstrap()
+    expect(first).toEqual(serverPayload)
+
+    const second = await calculatorApi.bootstrap()
+    expect(second).toEqual(serverPayload)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    const secondHeaders = fetchMock.mock.calls[1][1]?.headers as Record<string, string>
+    expect(secondHeaders['If-None-Match']).toBe('W/"calc-v1"')
+  })
 })

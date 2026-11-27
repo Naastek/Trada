@@ -1,6 +1,7 @@
 import { acknowledgePlanPublication, getPlanPublication, parsePublicationVersion, publishPlanAmplifications } from './planPublicationService.js'
 import { badRequest } from '../../shared/errors.js'
 import { createMutationAwareRouter } from '../../shared/mutationHandlerCompletion.js'
+import { sendConditionalJson } from '../../shared/conditionalJson.js'
 import { assertCanAccessCustomer, getCustomerScope, requireAnyPermission, requireAuth, requirePermission } from '../auth/permissions.js'
 import { runCalculation } from '../calculation/calculationService.js'
 import { withTransaction, withAutomaticCalculation } from '../calculation/autoCalculation.js'
@@ -53,7 +54,7 @@ export function createCustomerPlanRoutes() {
     'entry.demands.read', 'workbench.full_matrix.read', 'workbench.sku_timeline.read',
   ), async (request, response, next) => {
     try {
-      response.json({ rows: await listCustomerPlans(request.pool, await customerScopedFilters(request)) })
+      sendConditionalJson(request, response, { rows: await listCustomerPlans(request.pool, await customerScopedFilters(request)) }, { readonlyPreview: Boolean(request.currentUser?.readonlyPreview) })
     } catch (error) { next(error) }
   })
 

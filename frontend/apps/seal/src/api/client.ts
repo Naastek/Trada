@@ -1,5 +1,6 @@
 import {
   createBrowserTransport,
+  isReadOnlyPreviewActive,
   previewReadUrl,
   requestErrorMessage as browserRequestErrorMessage,
 } from '@trada/shared/browserTransport'
@@ -8,6 +9,12 @@ import {
   refreshPassAuthSession as sharedRefreshPassAuthSession,
   revokePassAuthSession as sharedRevokePassAuthSession,
 } from '../../../../integrations/passAuthSession'
+import {
+  clearSealSessionCache,
+  readCachedSealBootstrapEntry,
+  writeCachedSealBootstrap,
+} from '../sessionDataCache'
+import { readShellSessionSnapshot } from '../shellSessionSnapshot'
 import type {
   FeishuAdminConnection,
   FeishuBindingStatus,
@@ -205,8 +212,35 @@ export function deleteFeishuIdentityLink(id: string) {
   return requestJson<{ deletedLinkId: string }>(`/api/feishu/identity-links/${encodeURIComponent(id)}`, { method: 'DELETE' })
 }
 
-export function fetchBootstrap(signal?: AbortSignal) {
-  return requestJson<BootstrapPayload>('/api/bootstrap', { signal })
+export async function fetchBootstrap(signal?: AbortSignal): Promise<BootstrapPayload> {
+  if (isReadOnlyPreviewActive()) {
+    return requestJson<BootstrapPayload>('/api/bootstrap', { signal })
+  }
+  const authUserId = readShellSessionSnapshot()?.authUserId
+  const cached = readCachedSealBootstrapEntry(authUserId)
+  const response = await fetch(apiUrl('/api/bootstrap'), {
+    credentials: 'include',
+    signal,
+    headers: {
+      Accept: 'application/json',
+      ...(cached?.etag ? { 'If-None-Match': cached.etag } : {}),
+    },
+  })
+  if (response.status === 304 && cached) {
+    writeCachedSealBootstrap(cached.payload, cached.etag)
+    return cached.payload
+  }
+  if (!response.ok) {
+    if (response.status === 401 || response.status === 403) {
+      clearSealSessionCache()
+      if (response.status === 401) notifySessionExpired('/api/bootstrap')
+    }
+    const body = (await response.json().catch(() => null)) as { message?: string; error?: string } | null
+    throw createRequestError(body?.message ?? body?.error ?? '请求失败', response.status)
+  }
+  const payload = (await response.json()) as BootstrapPayload
+  writeCachedSealBootstrap(payload, response.headers?.get('ETag') ?? null)
+  return payload
 }
 
 export function fetchFeishuImportFailures(includeAcknowledged = false) {

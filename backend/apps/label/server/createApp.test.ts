@@ -159,4 +159,16 @@ it.each([{ rounded: 'yes' }, { cropMarks: 1 }, { cropMarks: true, gap: 2 }, { cr
   expect((await request(await httpServers.listen(app)).get('/api/template')).body.template).toBeNull()
 })
 
+it('returns ETag and 304 Not Modified for /api/bootstrap and /api/template', async () => {
+  const app = createApp(repository(), { authOverride: actor })
+  const server = await httpServers.listen(app)
+  const boot = await request(server).get('/api/bootstrap').expect(200)
+  expect(typeof boot.headers.etag).toBe('string')
+  await request(server).get('/api/bootstrap').set('If-None-Match', boot.headers.etag).expect(304)
+
+  const tpl = await request(server).get('/api/template').expect(200)
+  expect(typeof tpl.headers.etag).toBe('string')
+  await request(server).get('/api/template').set('If-None-Match', tpl.headers.etag).expect(304)
+})
+
 })

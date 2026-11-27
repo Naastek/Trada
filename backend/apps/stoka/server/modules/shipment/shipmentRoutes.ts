@@ -2,6 +2,7 @@ import { withAutomaticCalculation } from '../calculation/autoCalculation.js'
 import { publishStokaDataChange } from '../dataEvents/dataEvents.js'
 import { saveShipmentDelay } from './shipmentDelayService.js'
 import { createMutationAwareRouter } from '../../shared/mutationHandlerCompletion.js'
+import { sendConditionalJson } from '../../shared/conditionalJson.js'
 import { requireAuth, requirePermission } from '../auth/permissions.js'
 import { listWeeklyShipmentSchedule, listWeeklyShipmentSnapshots } from './shipmentWeeklyScheduleService.js'
 
@@ -9,7 +10,7 @@ export function createShipmentRoutes() {
   const router = createMutationAwareRouter()
   const readShipments = [requireAuth, requirePermission('entry.shipments.read')]
   router.get('/shipments', ...readShipments, async (request, response, next) => {
-    try { response.json({ rows: await listWeeklyShipmentSchedule(request.pool) }) } catch (error) { next(error) }
+    try { sendConditionalJson(request, response, { rows: await listWeeklyShipmentSchedule(request.pool) }, { readonlyPreview: Boolean(request.currentUser?.readonlyPreview) }) } catch (error) { next(error) }
   })
   router.get('/shipments/snapshots', ...readShipments, async (request, response, next) => {
     try { response.json({ rows: await listWeeklyShipmentSnapshots(request.pool) }) } catch (error) { next(error) }

@@ -4,6 +4,7 @@ import express from 'express'
 import { getTradaApp } from '@trada/shared/appManifest'
 
 import { attachActor, requireActor, type AuthOptions, type AuthenticatedRequest } from './auth.js'
+import { sendConditionalJson } from './conditionalJson.js'
 import { readFolioCatalog, type FolioCatalogOptions } from './folioCatalog.js'
 import { HttpError } from './httpError.js'
 import type { Repository } from './repository.js'
@@ -36,18 +37,33 @@ export function createApp(repository: Repository, options: AuthOptions & { folio
   })
   app.get('/api/bootstrap', (request, response) => {
     const actor = requireActor(request as AuthenticatedRequest)
-    response.json({ actor: { ...actor, permissionKeys: repository.permissions.get(actor.authUserId, actor.isPlatformAdmin).effectivePermissionKeys } })
+    sendConditionalJson(
+      request,
+      response,
+      { actor: { ...actor, permissionKeys: repository.permissions.get(actor.authUserId, actor.isPlatformAdmin).effectivePermissionKeys } },
+      { readonlyPreview: Boolean((request as AuthenticatedRequest).readonlyPreview) },
+    )
   })
   app.post('/api/print-authorizations', (_request, response) => { response.json({ authorized: true }) })
   app.get('/api/catalog', async (request, response, next) => {
     try {
       requireActor(request as AuthenticatedRequest)
-      response.json(await readFolioCatalog(options.folio ?? {}))
+      sendConditionalJson(
+        request,
+        response,
+        await readFolioCatalog(options.folio ?? {}),
+        { readonlyPreview: Boolean((request as AuthenticatedRequest).readonlyPreview) },
+      )
     } catch (error) { next(error) }
   })
   app.get('/api/template', (request, response) => {
     const actor = requireActor(request as AuthenticatedRequest)
-    response.json(repository.get(actor.authUserId))
+    sendConditionalJson(
+      request,
+      response,
+      repository.get(actor.authUserId),
+      { readonlyPreview: Boolean((request as AuthenticatedRequest).readonlyPreview) },
+    )
   })
   app.put('/api/template', (request, response, next) => {
     try {

@@ -1,5 +1,6 @@
 import type { Request } from 'express'
 import { createMutationAwareRouter } from '../../shared/mutationHandlerCompletion.js'
+import { sendConditionalJson } from '../../shared/conditionalJson.js'
 import { assertCanAccessCustomer, getCustomerScope, requireAuth, requirePermission } from '../auth/permissions.js'
 import {
   listActualPickups,
@@ -26,7 +27,7 @@ export function createActualPickupRoutes() {
 
   router.get('/customer-orders', requireAuth, readOrders, async (request, response, next) => {
     try {
-      response.json({ rows: await listActualPickups(request.pool, await scopedFilters(request)) })
+      sendConditionalJson(request, response, { rows: await listActualPickups(request.pool, await scopedFilters(request)) }, { readonlyPreview: Boolean(request.currentUser?.readonlyPreview) })
     } catch (error) {
       next(error)
     }

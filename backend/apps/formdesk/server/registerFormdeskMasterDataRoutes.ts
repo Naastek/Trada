@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import express from 'express'
+import { sendConditionalJson } from './conditionalJson.js'
 import { parseDataUrlBytes } from '@trada/core-db'
 import type {
 CreateRecordInputMap,
@@ -92,7 +93,9 @@ export function registerFormdeskMasterDataRoutes(app: express.Express, ctx: {
       const catalog = corePool
         ? await overlayCoreMasterData(corePool, EMPTY_MASTER_DATA, { repository, user: accessUser })
         : repository.listSharedCatalog(accessUser)
-      response.json(catalog[resource])
+      sendConditionalJson(request, response, catalog[resource], {
+        readonlyPreview: Boolean(authRequest.readonlyPreview || authRequest.previewUser),
+      })
     } catch (error) { next(error) }
   })
 

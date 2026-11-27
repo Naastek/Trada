@@ -3,7 +3,8 @@ import { SESSION_REVOKED_STORAGE_KEY } from '@trada/ui/sessionGuard'
 import type { AuditEntry, PassAuthAccount, StatePayload } from './api/client'
 
 const EXPENSES_BOOTSTRAP_CACHE_KEY = 'trada.expenses.bootstrap.v1'
-const SESSION_CACHE_TTL_MS = 30 * 60 * 1000
+const EXPENSES_ENDPOINT_CACHE_KEY = 'trada.expenses.endpoint.v1'
+const SHELL_SESSION_STORAGE_KEY = 'trada.shell.session.v1'
 
 export interface ExpensesBootstrapCachePayload {
   state: StatePayload
@@ -17,8 +18,31 @@ interface CachedExpensesEnvelope {
   payload: ExpensesBootstrapCachePayload
 }
 
+interface CachedEndpointEnvelope<T> {
+  version: 1
+  authUserId: string
+  savedAt: number
+  etag?: string
+  data: T
+}
+
 const memoryBootstrapCache = new Map<string, CachedExpensesEnvelope>()
-const memoryAuditCache = new Map<string, { savedAt: number; audit: AuditEntry[] }>()
+const memoryEndpointCache = new Map<string, CachedEndpointEnvelope<unknown>>()
+let storageListenersBound = false
+
+function bindStorageInvalidationListeners(): void {
+  if (storageListenersBound || typeof window === 'undefined') return
+  storageListenersBound = true
+  window.addEventListener('storage', (event) => {
+    if (event.key === SESSION_REVOKED_STORAGE_KEY) {
+      clearExpensesSessionCache()
+      return
+    }
+    if (event.key === SHELL_SESSION_STORAGE_KEY && !event.newValue) {
+      clearExpensesSessionCache()
+    }
+  })
+}
 
 function readRevokedAtMs(): number {
   if (typeof window === 'undefined') return 0
@@ -44,26 +68,25 @@ function isCacheDisabled(): boolean {
   return false
 }
 
-function isFresh(savedAt: number): boolean {
-  if (!Number.isFinite(savedAt)) return false
-  const now = Date.now()
-  return now - savedAt <= SESSION_CACHE_TTL_MS && savedAt >= readRevokedAtMs()
+function isValidTimestamp(savedAt: number): boolean {
+  return Number.isFinite(savedAt) && savedAt >= readRevokedAtMs()
 }
 
 export function readCachedExpensesBootstrap(expectedAuthUserId?: string | null): ExpensesBootstrapCachePayload | null {
   if (isCacheDisabled() || !expectedAuthUserId) return null
+  bindStorageInvalidationListeners()
   const mem = memoryBootstrapCache.get(expectedAuthUserId)
-  if (mem && isFresh(mem.savedAt)) return mem.payload
+  if (mem && isValidTimestamp(mem.savedAt)) return mem.payload
   if (mem) memoryBootstrapCache.delete(expectedAuthUserId)
   try {
-    const raw = window.sessionStorage.getItem(`${EXPENSES_BOOTSTRAP_CACHE_KEY}:${expectedAuthUserId}`)
+    const raw = window.localStorage.getItem(`${EXPENSES_BOOTSTRAP_CACHE_KEY}:${expectedAuthUserId}`)
     if (!raw) return null
     const parsed = JSON.parse(raw) as Partial<CachedExpensesEnvelope> | null
     if (!parsed || parsed.version !== 1 || parsed.authUserId !== expectedAuthUserId || !parsed.payload || typeof parsed.savedAt !== 'number') {
       return null
     }
-    if (!isFresh(parsed.savedAt)) {
-      window.sessionStorage.removeItem(`${EXPENSES_BOOTSTRAP_CACHE_KEY}:${expectedAuthUserId}`)
+    if (!isValidTimestamp(parsed.savedAt)) {
+      window.localStorage.removeItem(`${EXPENSES_BOOTSTRAP_CACHE_KEY}:${expectedAuthUserId}`)
       return null
     }
     memoryBootstrapCache.set(expectedAuthUserId, {
@@ -82,6 +105,7 @@ export function writeCachedExpensesBootstrap(payload: ExpensesBootstrapCachePayl
   if (isCacheDisabled()) return
   const authUserId = payload.account.id
   if (!authUserId) return
+  bindStorageInvalidationListeners()
   const envelope: CachedExpensesEnvelope = {
     version: 1,
     authUserId,
@@ -90,43 +114,107 @@ export function writeCachedExpensesBootstrap(payload: ExpensesBootstrapCachePayl
   }
   memoryBootstrapCache.set(authUserId, envelope)
   try {
-    window.sessionStorage.setItem(`${EXPENSES_BOOTSTRAP_CACHE_KEY}:${authUserId}`, JSON.stringify(envelope))
+    window.localStorage.setItem(`${EXPENSES_BOOTSTRAP_CACHE_KEY}:${authUserId}`, JSON.stringify(envelope))
   } catch {
-    // Graceful degradation to in-memory cache when sessionStorage quota is exceeded.
+    // Graceful degradation to in-memory cache when localStorage quota is exceeded.
+  }
+}
+
+export function readCachedExpensesEndpoint<T>(
+  authUserId: string | null | undefined,
+  endpointKey: string,
+): { data: T; etag?: string } | null {
+  if (isCacheDisabled() || !authUserId || !endpointKey) return null
+  bindStorageInvalidationListeners()
+  const storageKey = `${EXPENSES_ENDPOINT_CACHE_KEY}:${authUserId}:${endpointKey}`
+  const mem = memoryEndpointCache.get(storageKey) as CachedEndpointEnvelope<T> | undefined
+  if (mem && mem.authUserId === authUserId && isValidTimestamp(mem.savedAt)) {
+    return { data: mem.data, etag: mem.etag }
+  }
+  if (mem) memoryEndpointCache.delete(storageKey)
+  try {
+    const raw = window.localStorage.getItem(storageKey)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as Partial<CachedEndpointEnvelope<T>> | null
+    if (!parsed || parsed.version !== 1 || parsed.authUserId !== authUserId || parsed.data === undefined || typeof parsed.savedAt !== 'number') {
+      return null
+    }
+    if (!isValidTimestamp(parsed.savedAt)) {
+      window.localStorage.removeItem(storageKey)
+      return null
+    }
+    const etag = typeof parsed.etag === 'string' && parsed.etag ? parsed.etag : undefined
+    memoryEndpointCache.set(storageKey, {
+      version: 1,
+      authUserId,
+      savedAt: parsed.savedAt,
+      ...(etag ? { etag } : {}),
+      data: parsed.data,
+    })
+    return { data: parsed.data, etag }
+  } catch {
+    return null
+  }
+}
+
+export function writeCachedExpensesEndpoint<T>(
+  authUserId: string | null | undefined,
+  endpointKey: string,
+  data: T,
+  etag?: string | null,
+): void {
+  if (isCacheDisabled() || !authUserId || !endpointKey) return
+  bindStorageInvalidationListeners()
+  const storageKey = `${EXPENSES_ENDPOINT_CACHE_KEY}:${authUserId}:${endpointKey}`
+  const normalizedEtag = typeof etag === 'string' && etag ? etag : undefined
+  const envelope: CachedEndpointEnvelope<T> = {
+    version: 1,
+    authUserId,
+    savedAt: Date.now(),
+    ...(normalizedEtag ? { etag: normalizedEtag } : {}),
+    data,
+  }
+  if (memoryEndpointCache.size > 40) {
+    const oldest = memoryEndpointCache.keys().next().value
+    if (oldest !== undefined) memoryEndpointCache.delete(oldest)
+  }
+  memoryEndpointCache.set(storageKey, envelope)
+  try {
+    window.localStorage.setItem(storageKey, JSON.stringify(envelope))
+  } catch {
+    // Graceful degradation to in-memory cache when localStorage quota is exceeded.
   }
 }
 
 export function readCachedExpensesAudit(authUserId?: string | null): AuditEntry[] | null {
-  if (isCacheDisabled() || !authUserId) return null
-  const entry = memoryAuditCache.get(authUserId)
-  if (!entry || !isFresh(entry.savedAt)) {
-    memoryAuditCache.delete(authUserId)
-    return null
-  }
-  return entry.audit
+  return readCachedExpensesEndpoint<{ audit: AuditEntry[] }>(authUserId, '/api/audit')?.data.audit ?? null
 }
 
-export function writeCachedExpensesAudit(authUserId: string, audit: AuditEntry[]): void {
-  if (isCacheDisabled() || !authUserId) return
-  memoryAuditCache.set(authUserId, { savedAt: Date.now(), audit })
+export function writeCachedExpensesAudit(authUserId: string, audit: AuditEntry[], etag?: string | null): void {
+  writeCachedExpensesEndpoint(authUserId, '/api/audit', { audit }, etag)
 }
 
 export function clearExpensesSessionCache(): void {
   memoryBootstrapCache.clear()
-  memoryAuditCache.clear()
+  memoryEndpointCache.clear()
   if (typeof window === 'undefined') return
-  try {
-    const keysToRemove: string[] = []
-    for (let index = 0; index < window.sessionStorage.length; index += 1) {
-      const key = window.sessionStorage.key(index)
-      if (key && key.startsWith(`${EXPENSES_BOOTSTRAP_CACHE_KEY}:`)) {
-        keysToRemove.push(key)
+  for (const storage of [window.localStorage, window.sessionStorage]) {
+    try {
+      const keysToRemove: string[] = []
+      for (let index = 0; index < storage.length; index += 1) {
+        const key = storage.key(index)
+        if (
+          key &&
+          (key.startsWith(`${EXPENSES_BOOTSTRAP_CACHE_KEY}:`) || key.startsWith(`${EXPENSES_ENDPOINT_CACHE_KEY}:`))
+        ) {
+          keysToRemove.push(key)
+        }
       }
+      for (const key of keysToRemove) {
+        storage.removeItem(key)
+      }
+    } catch {
+      // Ignore storage errors.
     }
-    for (const key of keysToRemove) {
-      window.sessionStorage.removeItem(key)
-    }
-  } catch {
-    // Ignore storage errors.
   }
 }

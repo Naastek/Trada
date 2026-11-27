@@ -35,11 +35,11 @@ function rowsResponse(rows: unknown[] = []) {
 }
 
 describe('stoka sessionDataCache and progressive loading', () => {
-  let sessionStorageMock: Storage
+  let localStorageMock: Storage
 
   beforeEach(() => {
-    installStorageMock('localStorage')
-    sessionStorageMock = installStorageMock('sessionStorage')
+    localStorageMock = installStorageMock('localStorage')
+    installStorageMock('sessionStorage')
   })
 
   afterEach(() => {
@@ -74,9 +74,9 @@ describe('stoka sessionDataCache and progressive loading', () => {
     expect(readCachedStokaAppData(userA)).toBeNull()
   })
 
-  it('degrades gracefully to in-memory cache when sessionStorage throws QuotaExceededError', () => {
+  it('degrades gracefully to in-memory cache when localStorage throws QuotaExceededError', () => {
     const user: User = { id: 'u-q', authUserId: 'auth-q', username: 'q', displayName: 'Q', role: 'admin' }
-    const spy = vi.spyOn(sessionStorageMock, 'setItem').mockImplementation(() => {
+    const spy = vi.spyOn(localStorageMock, 'setItem').mockImplementation(() => {
       throw new DOMException('Quota exceeded', 'QuotaExceededError')
     })
 
@@ -113,5 +113,29 @@ describe('stoka sessionDataCache and progressive loading', () => {
 
     releaseInventory(rowsResponse([{ id: 'inv-1' }]))
     await waitFor(() => expect(result.current.data.inventories).toHaveLength(1))
+  })
+
+  it('sends If-None-Match for rows() and reuses localStorage cache on 304 Not Modified', async () => {
+    const user: User = { id: 'u-etag', authUserId: 'auth-etag', username: 'etag', displayName: 'ETag', role: 'admin' }
+    writeCachedStokaUser(user)
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ rows: [{ id: 'w-1', code: 'W1', name: 'Main' }] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json', ETag: 'W/"wh-v1"' },
+      }))
+      .mockResolvedValueOnce(new Response(null, {
+        status: 304,
+        headers: { ETag: 'W/"wh-v1"' },
+      }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const { rows } = await import('./api/client')
+    const first = await rows<{ id: string; code: string; name: string }>('/api/warehouses')
+    expect(first).toEqual([{ id: 'w-1', code: 'W1', name: 'Main' }])
+
+    const second = await rows<{ id: string; code: string; name: string }>('/api/warehouses')
+    expect(second).toEqual([{ id: 'w-1', code: 'W1', name: 'Main' }])
+    const secondHeaders = fetchMock.mock.calls[1][1]?.headers as Record<string, string>
+    expect(secondHeaders['If-None-Match']).toBe('W/"wh-v1"')
   })
 })

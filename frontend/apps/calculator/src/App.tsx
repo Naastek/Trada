@@ -78,7 +78,6 @@ export default function App() {
       setActorName(data.actor.displayName)
       setAdmin(data.actor.isPlatformAdmin)
       writeShellSessionSnapshot({ authUserId: data.actor.authUserId, displayName: data.actor.displayName, isPlatformAdmin: data.actor.isPlatformAdmin })
-      writeCachedCalculatorBootstrap({ actor: data.actor, calculations: data.calculations })
       if (requestedRecord) {
         setSelectedId(requestedRecord.id)
         setName(requestedRecord.name)

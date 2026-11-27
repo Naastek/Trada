@@ -78,4 +78,16 @@ describe('Calculator service', () => {
     await request(await httpServers.listen(app)).post('/api/calculations').send({ name: '缺少输入' }).expect(400, { message: '计算输入无效' })
     expect(repository.list(actor.authUserId)).toEqual([])
   })
+
+  it('returns ETag and 304 Not Modified for /api/bootstrap when If-None-Match matches', async () => {
+    const repository = createRepository(':memory:')
+    const app = createApp(repository, { authOverride: actor })
+    const server = await httpServers.listen(app)
+    const first = await request(server).get('/api/bootstrap').expect(200)
+    const etag = first.headers.etag
+    expect(typeof etag).toBe('string')
+    expect(first.headers['cache-control']).toBe('private, no-cache')
+
+    await request(server).get('/api/bootstrap').set('If-None-Match', etag).expect(304)
+  })
 })

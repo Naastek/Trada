@@ -1,10 +1,16 @@
 import { TRADA_API_BASE_PATHS } from '@trada/shared/runtimeTopology'
 import type { ModuleGrant } from '@trada/shared/moduleAccess'
-import { createBrowserTransport, requestErrorStatus as browserRequestErrorStatus } from '@trada/shared/browserTransport'
+import { createBrowserTransport, isReadOnlyPreviewActive, requestErrorStatus as browserRequestErrorStatus } from '@trada/shared/browserTransport'
 import {
   refreshPassAuthSession as sharedRefreshPassAuthSession,
   revokePassAuthSession as sharedRevokePassAuthSession,
 } from '../../../../integrations/passAuthSession'
+import {
+  clearExpensesSessionCache,
+  readCachedExpensesEndpoint,
+  writeCachedExpensesEndpoint,
+} from '../sessionDataCache'
+import { readShellSessionSnapshot } from '../shellSessionSnapshot'
 
 const apiBasePath = import.meta.env.VITE_API_BASE_PATH?.replace(/\/$/, '') || TRADA_API_BASE_PATHS.expenses
 export const SESSION_EXPIRED_EVENT = 'expenses:session-expired'
@@ -87,9 +93,40 @@ export async function requestJson<T>(path: string, init?: RequestInit): Promise<
   return browserTransport.requestJson<T>(path, init)
 }
 
-export const fetchState = (signal?: AbortSignal) => requestJson<StatePayload>('/api/rules/state', { signal })
+async function conditionalGet<T>(path: string, signal?: AbortSignal): Promise<T> {
+  if (isReadOnlyPreviewActive()) {
+    return requestJson<T>(path, { signal })
+  }
+  const authUserId = readShellSessionSnapshot()?.authUserId
+  const cached = readCachedExpensesEndpoint<T>(authUserId, path)
+  const response = await fetch(apiUrl(path), {
+    credentials: 'include',
+    signal,
+    headers: {
+      Accept: 'application/json',
+      ...(cached?.etag ? { 'If-None-Match': cached.etag } : {}),
+    },
+  })
+  if (response.status === 304 && cached) {
+    writeCachedExpensesEndpoint(authUserId, path, cached.data, cached.etag)
+    return cached.data
+  }
+  if (!response.ok) {
+    if (response.status === 401 || response.status === 403) {
+      clearExpensesSessionCache()
+      if (response.status === 401) expired(path)
+    }
+    const body = (await response.json().catch(() => null)) as { message?: string; error?: string } | null
+    throw error(body?.message ?? body?.error ?? '请求失败', response.status)
+  }
+  const payload = (await response.json()) as T
+  writeCachedExpensesEndpoint(authUserId, path, payload, response.headers?.get('ETag') ?? null)
+  return payload
+}
+
+export const fetchState = (signal?: AbortSignal) => conditionalGet<StatePayload>('/api/rules/state', signal)
 export const fetchPassAuthAccount = (signal?: AbortSignal) => requestJson<{ account: PassAuthAccount | null }>(`${TRADA_API_BASE_PATHS.passauth}/auth/me`, { signal })
-export const fetchAudit = () => requestJson<{ audit: AuditEntry[] }>('/api/audit')
+export const fetchAudit = () => conditionalGet<{ audit: AuditEntry[] }>('/api/audit')
 export const saveCategory = (input: { name: string; original_name?: string; form: string; note: string }) => requestJson<{ category: RuleCategory }>('/api/rules/categories', { method: 'PUT', body: JSON.stringify(input) })
 export const deleteCategory = (name: string) => requestJson<{ deleted: string }>(`/api/rules/categories/${encodeURIComponent(name)}`, { method: 'DELETE' })
 export const saveItemType = (input: { key: string; original_key?: string; default_category: string; keywords: string | string[]; context_sensitive?: boolean; context_categories?: string[]; note?: string }) => requestJson<{ item_type: Omit<ItemType, 'is_custom' | 'overridden'> }>('/api/rules/item-types', { method: 'PUT', body: JSON.stringify(input) })
@@ -100,13 +137,13 @@ export const importRules = (file: File) => { const form = new FormData(); form.a
 export const fetchPdfExportSettings = () => requestJson<PdfExportSettingsResponse>('/api/settings/pdf-export')
 export const savePdfExportSettings = (input: PdfExportSettings) => requestJson<PdfExportSettingsResponse>('/api/settings/pdf-export', { method: 'PATCH', body: JSON.stringify(input) })
 export const createBatch = (title?: string) => requestJson<{ batch: Batch }>('/api/batches', { method: 'POST', body: JSON.stringify({ title, useDefaultFeishuTarget: false }) })
-export const fetchBatches = () => requestJson<{ batches: BatchSummary[] }>('/api/batches')
+export const fetchBatches = () => conditionalGet<{ batches: BatchSummary[] }>('/api/batches')
 export const clearWorkbench = () => requestJson<{ deleted: string[] }>('/api/batches', { method: 'DELETE' })
 export const deleteBatch = (batchId: string) => requestJson<{ deleted: string }>(`/api/batches/${encodeURIComponent(batchId)}`, { method: 'DELETE' })
 export const deleteBatchItem = (batchId: string, itemId: string) => requestJson<{ deleted: string }>(`/api/batches/${encodeURIComponent(batchId)}/items/${encodeURIComponent(itemId)}`, { method: 'DELETE' })
 export const uploadBatchItems = (batchId: string, files: File[], category = '') => { const form = new FormData(); files.forEach((file) => form.append('files', file)); if (category) form.append('category', category); return requestJson<{ items: BatchItem[]; attachments?: BatchAttachment[]; exceptions: Exception[] }>(`/api/batches/${encodeURIComponent(batchId)}/items`, { method: 'POST', body: form }) }
 export const uploadBatchAttachments = (batchId: string, files: File[]) => { const form = new FormData(); files.forEach((file) => form.append('files', file)); return requestJson<{ attachments: BatchAttachment[] }>(`/api/batches/${encodeURIComponent(batchId)}/attachments`, { method: 'POST', body: form }) }
-export const fetchBatch = (batchId: string) => requestJson<{ batch: Batch; items: BatchItem[]; attachments: BatchAttachment[]; exceptions: Exception[] }>(`/api/batches/${encodeURIComponent(batchId)}`)
+export const fetchBatch = (batchId: string) => conditionalGet<{ batch: Batch; items: BatchItem[]; attachments: BatchAttachment[]; exceptions: Exception[] }>(`/api/batches/${encodeURIComponent(batchId)}`)
 export const recognizeMissingBatchItems = (batchId: string) => requestJson<{ batch: Batch; items: BatchItem[]; attachments: BatchAttachment[]; exceptions: Exception[] }>(`/api/batches/${encodeURIComponent(batchId)}/recognize-missing`, { method: 'POST' })
 export const rerecognizeBatchItem = (batchId: string, itemId: string, category: string) => requestJson<{ item: BatchItem }>(`/api/batches/${encodeURIComponent(batchId)}/items/${encodeURIComponent(itemId)}/recognize`, { method: 'POST', body: JSON.stringify({ category }) })
 export const updateBatchItem = (batchId: string, itemId: string, input: { classification_category?: string; amount?: number | null; invoice_type?: '普通发票' | '增值税专用发票'; tax_amount?: number | null; note?: string; confirm_information?: true }) => requestJson<ReclassifyItemResponse>(`/api/batches/${encodeURIComponent(batchId)}/items/${encodeURIComponent(itemId)}`, { method: 'PATCH', body: JSON.stringify(input) })

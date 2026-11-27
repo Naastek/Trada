@@ -12,6 +12,7 @@ import {
   refreshPassAuthSession as sharedRefreshPassAuthSession,
   revokePassAuthSession as sharedRevokePassAuthSession,
 } from '../../../../integrations/passAuthSession'
+import { SESSION_REVOKED_STORAGE_KEY } from '@trada/ui/sessionGuard'
 import { previewRequest, previewUserId } from './userPreview'
 
 export const SESSION_EXPIRED_EVENT = 'formdesk:session-expired'
@@ -92,8 +93,49 @@ function isBootstrapPayload(value: unknown): value is BootstrapPayload {
   )
 }
 
-const BOOTSTRAP_CACHE_TTL_MS = 30 * 60 * 1000
+const SHELL_SESSION_STORAGE_KEY = 'trada.shell.session.v1'
 let memoryCachedBootstrap: { record: BootstrapCacheRecord; savedAt: number } | null = null
+let storageListenersBound = false
+
+function readRevokedAtMs(): number {
+  if (typeof window === 'undefined') return 0
+  try {
+    const raw = window.localStorage.getItem(SESSION_REVOKED_STORAGE_KEY)
+    if (!raw) return 0
+    const ts = Number(raw.split(':')[0])
+    return Number.isFinite(ts) ? ts : 0
+  } catch {
+    return 0
+  }
+}
+
+function readActiveShellAuthUserId(): string | null {
+  if (typeof window === 'undefined') return null
+  try {
+    const raw = window.localStorage.getItem(SHELL_SESSION_STORAGE_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as { version?: unknown; authUserId?: unknown; savedAt?: unknown } | null
+    if (!parsed || parsed.version !== 1 || typeof parsed.authUserId !== 'string' || !parsed.authUserId.trim()) return null
+    if (typeof parsed.savedAt === 'number' && parsed.savedAt < readRevokedAtMs()) return null
+    return parsed.authUserId
+  } catch {
+    return null
+  }
+}
+
+function bindStorageInvalidationListeners(): void {
+  if (storageListenersBound || typeof window === 'undefined') return
+  storageListenersBound = true
+  window.addEventListener('storage', (event) => {
+    if (event.key === SESSION_REVOKED_STORAGE_KEY) {
+      clearCachedBootstrap()
+      return
+    }
+    if (event.key === SHELL_SESSION_STORAGE_KEY && !event.newValue) {
+      clearCachedBootstrap()
+    }
+  })
+}
 
 function isPassAuthDebugInLocation(): boolean {
   if (typeof window === 'undefined') return false
@@ -104,12 +146,12 @@ function isPassAuthDebugInLocation(): boolean {
   }
 }
 
-function isBootstrapCacheRecord(value: unknown): value is BootstrapCacheRecord {
+function isBootstrapCacheRecord(value: unknown): value is BootstrapCacheRecord & { savedAt?: number } {
   if (!value || typeof value !== 'object') {
     return false
   }
 
-  const record = value as Partial<BootstrapCacheRecord>
+  const record = value as Partial<BootstrapCacheRecord & { savedAt?: number }>
   return Boolean(
     typeof record.etag === 'string' &&
       typeof record.currentUserId === 'string' &&
@@ -123,12 +165,19 @@ function readCachedBootstrap(): BootstrapCacheRecord | null {
   if (previewUserId() || isReadOnlyPreviewActive() || isPassAuthDebugInLocation()) {
     return null
   }
-  const now = Date.now()
-  if (memoryCachedBootstrap && now - memoryCachedBootstrap.savedAt <= BOOTSTRAP_CACHE_TTL_MS) {
+  bindStorageInvalidationListeners()
+  const revokedAt = readRevokedAtMs()
+  const activeShellUserId = readActiveShellAuthUserId()
+  if (
+    memoryCachedBootstrap &&
+    memoryCachedBootstrap.savedAt >= revokedAt &&
+    (!activeShellUserId || memoryCachedBootstrap.record.currentUserId === activeShellUserId)
+  ) {
     return memoryCachedBootstrap.record
   }
+  memoryCachedBootstrap = null
   try {
-    const raw = window.sessionStorage.getItem(BOOTSTRAP_CACHE_STORAGE_KEY)
+    const raw = window.localStorage.getItem(BOOTSTRAP_CACHE_STORAGE_KEY)
 
     if (!raw) {
       return null
@@ -136,8 +185,18 @@ function readCachedBootstrap(): BootstrapCacheRecord | null {
 
     const parsed = JSON.parse(raw) as unknown
     if (!isBootstrapCacheRecord(parsed)) return null
-    memoryCachedBootstrap = { record: parsed, savedAt: now }
-    return parsed
+    const savedAt = typeof parsed.savedAt === 'number' && Number.isFinite(parsed.savedAt) ? parsed.savedAt : Date.now()
+    if (savedAt < revokedAt || (activeShellUserId && parsed.currentUserId !== activeShellUserId)) {
+      window.localStorage.removeItem(BOOTSTRAP_CACHE_STORAGE_KEY)
+      return null
+    }
+    const record: BootstrapCacheRecord = {
+      etag: parsed.etag,
+      currentUserId: parsed.currentUserId,
+      payload: parsed.payload,
+    }
+    memoryCachedBootstrap = { record, savedAt }
+    return record
   } catch {
     return null
   }
@@ -147,20 +206,22 @@ function storeCachedBootstrap(etag: string | null, payload: BootstrapPayload) {
   if (previewUserId() || isReadOnlyPreviewActive() || isPassAuthDebugInLocation() || payload.permissionDebug) {
     return
   }
+  bindStorageInvalidationListeners()
 
+  const now = Date.now()
   const entry: BootstrapCacheRecord = {
     etag: etag ?? '',
     currentUserId: payload.currentUser.id,
     payload,
   }
-  memoryCachedBootstrap = { record: entry, savedAt: Date.now() }
+  memoryCachedBootstrap = { record: entry, savedAt: now }
   if (!etag) {
     return
   }
   try {
-    window.sessionStorage.setItem(
+    window.localStorage.setItem(
       BOOTSTRAP_CACHE_STORAGE_KEY,
-      JSON.stringify(entry),
+      JSON.stringify({ ...entry, savedAt: now }),
     )
   } catch {
     // Storage can be unavailable in private browsing modes; boot still works without caching.
@@ -169,10 +230,13 @@ function storeCachedBootstrap(etag: string | null, payload: BootstrapPayload) {
 
 export function clearCachedBootstrap() {
   memoryCachedBootstrap = null
-  try {
-    window.sessionStorage.removeItem(BOOTSTRAP_CACHE_STORAGE_KEY)
-  } catch {
-    // Storage can be unavailable in private browsing modes.
+  if (typeof window === 'undefined') return
+  for (const storage of [window.localStorage, window.sessionStorage]) {
+    try {
+      storage.removeItem(BOOTSTRAP_CACHE_STORAGE_KEY)
+    } catch {
+      // Storage can be unavailable in private browsing modes.
+    }
   }
 }
 
