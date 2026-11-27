@@ -10,7 +10,12 @@ import {
 import { groupAppSwitchOptions, type TradaAppSwitchOption } from './appSwitch'
 import { Button, IconButton } from './controls'
 import { FloatingPopover } from './floating'
-import { OnlinePresenceHandle, type OnlinePresenceOptions } from './onlinePresence'
+import {
+  MobileMenuOnlinePresence,
+  OnlinePresenceHandle,
+  useOnlinePresence,
+  type OnlinePresenceOptions,
+} from './onlinePresence'
 import { PreviewChromeContext } from './previewContext'
 import { allowBeforeUnloadOnce, hasActiveUnsavedChanges, useHasUnsavedChanges } from './sessionGuard'
 import { ThemeSelector, useTheme } from './theme'
@@ -673,8 +678,10 @@ export function AppShell({
   const releaseReloadRef = useRef(releaseUpdateCheck?.reload)
   releaseReloadRef.current = releaseUpdateCheck?.reload
 
+  const isAutomatedTestRuntime = typeof process !== 'undefined' && Boolean(process.env?.VITEST || process.env?.NODE_ENV === 'test')
   const autoProbeEnabled = releaseUpdateCheck?.enabled ?? Boolean(currentAppKey && version.trim() && !RELEASE_METADATA_SOURCE_IS_FALLBACK)
-  const onlinePresenceEnabled = onlinePresence?.enabled ?? Boolean(currentAppKey && !RELEASE_METADATA_SOURCE_IS_FALLBACK)
+  const onlinePresenceEnabled = onlinePresence?.enabled ?? Boolean(currentAppKey && !RELEASE_METADATA_SOURCE_IS_FALLBACK && !isAutomatedTestRuntime)
+  const onlinePresenceState = useOnlinePresence({ ...onlinePresence, enabled: onlinePresenceEnabled })
   const initialDelayMs = releaseUpdateCheck?.initialDelayMs ?? RELEASE_UPDATE_INITIAL_DELAY_MS
   const intervalMs = releaseUpdateCheck?.intervalMs ?? RELEASE_UPDATE_POLL_INTERVAL_MS
   const cooldownMs = releaseUpdateCheck?.cooldownMs ?? RELEASE_UPDATE_PROBE_COOLDOWN_MS
@@ -856,8 +863,11 @@ export function AppShell({
     if (mobile.menuOpen) {
       lastMobileTriggerRef.current = '.mobile-menu-toggle'
       setAppSwitchOpen(false)
+      if (onlinePresenceEnabled) {
+        onlinePresenceState.refresh()
+      }
     }
-  }, [mobile.menuOpen])
+  }, [mobile.menuOpen, onlinePresenceEnabled, onlinePresenceState.refresh])
 
   const { headerRef: mobileHeaderRef, menuRef: mobileMenuRef } = useMobileNavigationDisclosure({
     open: anyMobileOpen,
@@ -939,6 +949,11 @@ export function AppShell({
               {mobile.menu}
               {mobile.productActions}
               {previewChrome?.action}
+              <MobileMenuOnlinePresence
+                enabled={onlinePresenceEnabled}
+                snapshot={onlinePresenceState.snapshot}
+                unauthorized={onlinePresenceState.unauthorized}
+              />
               <MobileMenuTheme onSelect={mobile.onToggleMenu} />
             </ScrollArea>
           </>
@@ -1029,7 +1044,7 @@ export function AppShell({
         </div>
       </ScrollArea>
       <ScrollArea as="main" className={mainClassName} viewportClassName="app-shell__main-viewport"><MobileConnectionStatus />{previewChrome?.banner}{statusBanner}{children}</ScrollArea>
-      <OnlinePresenceHandle {...onlinePresence} enabled={onlinePresenceEnabled} />
+      <OnlinePresenceHandle {...onlinePresence} enabled={onlinePresenceEnabled} state={onlinePresenceState} />
       {overlay}
       {floatingUpdateOpen && availableUpdate ? (
         <ReleaseUpdateFloatingNotice
