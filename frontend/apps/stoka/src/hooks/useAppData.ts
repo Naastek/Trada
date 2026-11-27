@@ -15,12 +15,65 @@ import {
 } from '../types'
 import { canAccessView, canAccessWorkbenchSubview, hasStokaPermission } from '../navigation'
 import { requestErrorMessage, requestErrorStatus, rows } from '../api/client'
+import { clearStokaSessionCache, readCachedStokaAppData, writeCachedStokaAppData } from '../sessionDataCache'
 import { useAutoDataSync } from './useAutoDataSync'
 import { CUSTOMER_OPERATION_ROLES } from '../demandOrderWorkspace'
 
-export function useAppData({ user, ready = true }: { user: User; ready?: boolean }) {
-  const [data, setData] = useState<AppData>(emptyData)
-  const [loading, setLoading] = useState(true)
+type AppDataCollectionKey =
+  | 'products'
+  | 'customers'
+  | 'warehouses'
+  | 'bindings'
+  | 'parameters'
+  | 'customerPlans'
+  | 'actualPickups'
+  | 'inventories'
+  | 'shipments'
+
+function primaryKeysForView(activeView?: string): Set<AppDataCollectionKey> {
+  switch (activeView) {
+    case 'products':
+      return new Set(['products', 'warehouses', 'parameters'])
+    case 'warehouses':
+      return new Set(['warehouses'])
+    case 'customer_workbench':
+      return new Set(['customers', 'products', 'bindings'])
+    case 'demands':
+    case 'customer_orders':
+    case 'outbound_registration':
+      return new Set(['products', 'customers', 'warehouses', 'bindings', 'parameters', 'customerPlans', 'actualPickups'])
+    case 'inventory':
+      return new Set(['products', 'warehouses', 'parameters', 'inventories', 'shipments'])
+    case 'shipments':
+      return new Set(['products', 'warehouses', 'shipments'])
+    case 'logs':
+    case 'settings':
+    case 'preferences':
+      return new Set(['products', 'warehouses', 'parameters'])
+    default:
+      return new Set(['products', 'customers', 'warehouses', 'parameters', 'customerPlans', 'actualPickups', 'inventories', 'shipments'])
+  }
+}
+
+function mergeAppData(previous: AppData, patch: Partial<AppData>): AppData {
+  let changed = false
+  const merged = { ...previous }
+  for (const key of Object.keys(patch) as Array<keyof AppData>) {
+    const nextValue = patch[key]
+    if (nextValue === undefined) continue
+    if (JSON.stringify(previous[key]) === JSON.stringify(nextValue)) {
+      continue
+    }
+    Object.assign(merged, { [key]: nextValue })
+    changed = true
+  }
+  return changed ? merged : previous
+}
+
+export function useAppData({ user, ready = true, activeView }: { user: User; ready?: boolean; activeView?: string }) {
+  const initialCachedData = readCachedStokaAppData(user)
+  const [data, setData] = useState<AppData>(() => initialCachedData ?? emptyData)
+  const [loading, setLoading] = useState(() => initialCachedData === null)
   const [commonDataError, setCommonDataError] = useState('')
   const [loadError, setLoadError] = useState('')
   const [planLoadError, setPlanLoadError] = useState('')
@@ -28,11 +81,13 @@ export function useAppData({ user, ready = true }: { user: User; ready?: boolean
   const requestSequence = useRef(0)
   const planRequestSequence = useRef(0)
   const reloadInFlight = useRef(0)
+  const activeViewRef = useRef(activeView)
+  activeViewRef.current = activeView
   const readsFullWorkbench = canAccessWorkbenchSubview('matrix', user)
   const readsSharedPlans = hasStokaPermission(user, 'entry.demands.read', [...CUSTOMER_OPERATION_ROLES])
     || readsFullWorkbench
 
-  async function reload(options: { signal?: AbortSignal } = {}) {
+  async function reload(options: { signal?: AbortSignal; onPrimaryReady?: () => void } = {}) {
     const sequence = ++requestSequence.current
     planRequestSequence.current += 1
     reloadInFlight.current += 1
@@ -49,60 +104,75 @@ export function useAppData({ user, ready = true }: { user: User; ready?: boolean
       const readsInventory = hasStokaPermission(user, 'entry.inventory.read', ['admin', 'sales_assistant', 'upstream_china', 'key_account'])
       const readsShipments = hasStokaPermission(user, 'entry.shipments.read', ['admin', 'sales_assistant', 'upstream_singapore', 'key_account'])
       const readsOrders = hasStokaPermission(user, 'entry.outbound_registration.read', [...CUSTOMER_OPERATION_ROLES])
-      const [
-        products,
-        customers,
-        warehouses,
-        bindings,
-        parameters,
-        customerPlans,
-        actualPickups,
-        inventories,
-        shipments,
-      ] = await Promise.all([
-        rows<Product>('/api/products', requestInit),
-        readsBroadWorkbench || readsCustomerOperations ? rows<Customer>('/api/customers', requestInit) : Promise.resolve([]),
-        rows<WarehouseRow>('/api/warehouses', requestInit),
-        readsCustomerOperations ? rows<Binding>('/api/product-customer-bindings', requestInit) : Promise.resolve([]),
-        rows<ParameterRow>('/api/parameters', requestInit),
-        readsSharedPlans ? rows<CustomerPlanRow>('/api/plan-amplifications', requestInit) : Promise.resolve([]),
-        readsOrders ? rows<ActualPickupRow>('/api/customer-orders', requestInit) : Promise.resolve([]),
-        readsInventory ? rows<InventoryRow>('/api/inventories', requestInit) : Promise.resolve([]),
-        readsShipments ? rows<ShipmentRow>('/api/shipments', requestInit) : Promise.resolve([]),
-      ])
+      const primaryKeys = primaryKeysForView(activeViewRef.current)
+      const collected: Partial<Pick<AppData, AppDataCollectionKey>> = {}
+
+      const loadCollection = <K extends AppDataCollectionKey>(
+        key: K,
+        permitted: boolean,
+        fetcher: () => Promise<AppData[K]>,
+      ) => {
+        const promise = (permitted ? fetcher() : Promise.resolve([] as AppData[K])).then((value) => {
+          collected[key] = value
+          return value
+        })
+        return { key, promise }
+      }
+
+      const tasks = [
+        loadCollection('products', true, () => rows<Product>('/api/products', requestInit)),
+        loadCollection('customers', readsBroadWorkbench || readsCustomerOperations, () => rows<Customer>('/api/customers', requestInit)),
+        loadCollection('warehouses', true, () => rows<WarehouseRow>('/api/warehouses', requestInit)),
+        loadCollection('bindings', readsCustomerOperations, () => rows<Binding>('/api/product-customer-bindings', requestInit)),
+        loadCollection('parameters', true, () => rows<ParameterRow>('/api/parameters', requestInit)),
+        loadCollection('customerPlans', readsSharedPlans, () => rows<CustomerPlanRow>('/api/plan-amplifications', requestInit)),
+        loadCollection('actualPickups', readsOrders, () => rows<ActualPickupRow>('/api/customer-orders', requestInit)),
+        loadCollection('inventories', readsInventory, () => rows<InventoryRow>('/api/inventories', requestInit)),
+        loadCollection('shipments', readsShipments, () => rows<ShipmentRow>('/api/shipments', requestInit)),
+      ]
+
+      const primaryTasks = tasks.filter((task) => primaryKeys.has(task.key)).map((task) => task.promise)
+      const secondaryTasks = tasks.filter((task) => !primaryKeys.has(task.key)).map((task) => task.promise)
+
+      await Promise.all(primaryTasks)
       if (options.signal?.aborted || sequence !== requestSequence.current) return
       setLoadError('')
       setPlanLoadError('')
       setPlanReadRejected(false)
+      setData((previous) => mergeAppData(previous, collected))
+      options.onPrimaryReady?.()
+
+      if (secondaryTasks.length > 0) {
+        await Promise.all(secondaryTasks)
+        if (options.signal?.aborted || sequence !== requestSequence.current) return
+      }
+
       const next: AppData = {
-        products,
-        customers,
-        warehouses,
-        bindings,
-        parameters,
-        customerPlans,
-        actualPickups,
-        inventories,
-        shipments,
+        products: collected.products ?? [],
+        customers: collected.customers ?? [],
+        warehouses: collected.warehouses ?? [],
+        bindings: collected.bindings ?? [],
+        parameters: collected.parameters ?? [],
+        customerPlans: collected.customerPlans ?? [],
+        actualPickups: collected.actualPickups ?? [],
+        inventories: collected.inventories ?? [],
+        shipments: collected.shipments ?? [],
         backups: [],
         logs: [],
       }
       setData((previous) => {
-        let changed = false
-        const merged = { ...next }
-        for (const key of Object.keys(next) as Array<keyof AppData>) {
-          if (JSON.stringify(previous[key]) === JSON.stringify(next[key])) {
-            // Each field keeps its own array type; only identical values are reused.
-            Object.assign(merged, { [key]: previous[key] })
-          } else changed = true
-        }
-        return changed ? merged : previous
+        const merged = mergeAppData(previous, next)
+        writeCachedStokaAppData(user, merged)
+        return merged
       })
     } catch (error) {
       if (!options.signal?.aborted && sequence === requestSequence.current) {
         setLoadError(requestErrorMessage(error, '数据刷新失败，请重新读取。'))
         const status = requestErrorStatus(error)
-        if (status !== null && status < 500) setData(emptyData)
+        if (status !== null && status < 500) {
+          setData(emptyData)
+          if (status === 401 || status === 403) clearStokaSessionCache()
+        }
       }
       throw error
     } finally {
@@ -118,8 +188,12 @@ export function useAppData({ user, ready = true }: { user: User; ready?: boolean
       if (sequence !== planRequestSequence.current) return false
       setPlanLoadError('')
       setPlanReadRejected(false)
-      setData((previous) => JSON.stringify(previous.customerPlans) === JSON.stringify(plans)
-        ? previous : { ...previous, customerPlans: plans })
+      setData((previous) => {
+        if (JSON.stringify(previous.customerPlans) === JSON.stringify(plans)) return previous
+        const next = { ...previous, customerPlans: plans }
+        writeCachedStokaAppData(user, next)
+        return next
+      })
       return true
     } catch (error) {
       if (sequence === planRequestSequence.current) {
@@ -144,7 +218,14 @@ export function useAppData({ user, ready = true }: { user: User; ready?: boolean
   useEffect(() => {
     if (!ready) return
     const controller = new AbortController()
-    reload({ signal: controller.signal })
+    reload({
+      signal: controller.signal,
+      onPrimaryReady: () => {
+        if (!controller.signal.aborted) {
+          setLoading(false)
+        }
+      },
+    })
       .catch((error) => {
         if (!controller.signal.aborted) {
           setLoadError(requestErrorMessage(error, '数据加载失败'))
@@ -169,7 +250,11 @@ export function useAppData({ user, ready = true }: { user: User; ready?: boolean
         readsCustomers ? rows<Customer>('/api/customers', { signal }) : Promise.resolve(undefined),
       ])
       if (signal.aborted) return
-      setData(previous => ({ ...previous, products, warehouses, ...(customers ? { customers } : {}) }))
+      setData((previous) => {
+        const next = { ...previous, products, warehouses, ...(customers ? { customers } : {}) }
+        writeCachedStokaAppData(user, next)
+        return next
+      })
       setCommonDataError('')
     } catch (error) { if (!signal.aborted) setCommonDataError(requestErrorMessage(error, '共同资料刷新失败')) }
   })

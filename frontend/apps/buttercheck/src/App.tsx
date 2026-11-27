@@ -16,6 +16,7 @@ import { createToastDispatcher } from '@trada/ui/toast'
 import { ApiError, BUTTERCHECK_SESSION_EXPIRED_EVENT, BUTTERCHECK_TOAST_EVENT, BUTTERCHECK_WORKSPACE_INVALID_EVENT, buttercheckApi, protectedBlob, type Evidence, type Material, type Task } from './api'
 import type { ButtercheckDialog } from './ButtercheckMainContent'
 import { clearShellSessionSnapshot, readShellSessionSnapshot, writeShellSessionSnapshot } from './shellSessionSnapshot'
+import { clearButtercheckSessionCache, readCachedButtercheckActor, writeCachedButtercheckActor } from './sessionDataCache'
 
 const ButtercheckMainContent = lazy(() =>
   import('./ButtercheckMainContent').then((module) => ({ default: module.ButtercheckMainContent })),
@@ -30,12 +31,13 @@ function setUrl(values: Record<string, string | null>) { const params = new URLS
 
 export default function App() {
   const [shellSnapshot] = useState(() => readShellSessionSnapshot())
-  const [authUserId, setAuthUserId] = useState<string | null>(() => shellSnapshot?.authUserId ?? null)
-  const [isPlatformAdmin, setIsPlatformAdmin] = useState(false)
-  const [actor, setActor] = useState('')
+  const [initialCachedActor] = useState(() => readCachedButtercheckActor(shellSnapshot?.authUserId))
+  const [authUserId, setAuthUserId] = useState<string | null>(() => initialCachedActor?.authUserId ?? shellSnapshot?.authUserId ?? null)
+  const [isPlatformAdmin, setIsPlatformAdmin] = useState(() => initialCachedActor?.isPlatformAdmin === true)
+  const [actor, setActor] = useState(() => initialCachedActor?.displayName ?? '')
   const [selectedId, setSelectedId] = useState(() => new URLSearchParams(window.location.search).get('task')); const [task, setTask] = useState<Task | null>(null)
   const [batchId, setBatchId] = useState(() => new URLSearchParams(window.location.search).get('batch') ?? '')
-  const [loading, setLoading] = useState(true); const [error, setError] = useState(''); const [authStatus, setAuthStatus] = useState<number | null>(null); const [busy, setBusy] = useState(false); const [collapsed, setCollapsed] = useState(false); const [menuOpen, setMenuOpen] = useState(false); const [dialog, setDialog] = useState<ButtercheckDialog>(null); const [previewZoom, setPreviewZoom] = useState(1); const [files, setFiles] = useState<File[]>([]); const [pastedText, setPastedText] = useState(''); const [evidenceReady, setEvidenceReady] = useState<Record<string, boolean>>({}); const [loggingOut, setLoggingOut] = useState(false); const [logoutError, setLogoutError] = useState(''); const [bootstrapEpoch, setBootstrapEpoch] = useState(0); const [sessionEnded, setSessionEnded] = useState(false)
+  const [loading, setLoading] = useState(() => initialCachedActor === null); const [error, setError] = useState(''); const [authStatus, setAuthStatus] = useState<number | null>(null); const [busy, setBusy] = useState(false); const [collapsed, setCollapsed] = useState(false); const [menuOpen, setMenuOpen] = useState(false); const [dialog, setDialog] = useState<ButtercheckDialog>(null); const [previewZoom, setPreviewZoom] = useState(1); const [files, setFiles] = useState<File[]>([]); const [pastedText, setPastedText] = useState(''); const [evidenceReady, setEvidenceReady] = useState<Record<string, boolean>>({}); const [loggingOut, setLoggingOut] = useState(false); const [logoutError, setLogoutError] = useState(''); const [bootstrapEpoch, setBootstrapEpoch] = useState(0); const [sessionEnded, setSessionEnded] = useState(false)
   const sessionGeneration = useRef(0)
   const backendGeneration = useRef<number | null>(null)
   const sessionChannel = useRef<BroadcastChannel | null>(null)
@@ -66,6 +68,7 @@ export default function App() {
         setActor(nextActor.displayName)
         setIsPlatformAdmin(nextActor.isPlatformAdmin === true)
         writeShellSessionSnapshot({ authUserId: nextActor.authUserId, displayName: nextActor.displayName, isPlatformAdmin: nextActor.isPlatformAdmin === true })
+        writeCachedButtercheckActor({ authUserId: nextActor.authUserId, displayName: nextActor.displayName, isPlatformAdmin: nextActor.isPlatformAdmin === true })
         const requested = selectedId && nextTasks.some((item) => item.id === selectedId) ? selectedId : nextTasks[0]?.id ?? null
         setSelectedId(requested)
         if (requested) {
@@ -76,6 +79,7 @@ export default function App() {
         if (!active || !isSessionCurrent(generation)) return
         if (cause instanceof ApiError && (cause.status === 401 || cause.status === 403)) {
           clearShellSessionSnapshot()
+          clearButtercheckSessionCache()
           setAuthStatus(cause.status)
         } else if (cause instanceof ApiError && cause.status === 409) setError('当前核对已在另一页面更新，请重新加载。')
         else setError(cause instanceof ApiError ? cause.message : '为了黄油！加载失败')
@@ -192,6 +196,7 @@ export default function App() {
       if (!isSessionCurrent(generation)) return
       clearLocalSession()
       clearShellSessionSnapshot()
+      clearButtercheckSessionCache()
       notifySessionRevoked()
       window.location.assign(`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.buttercheck}`)
     } catch (cause) {

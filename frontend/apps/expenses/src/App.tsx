@@ -27,6 +27,7 @@ import { DataTableColumnGroup, type DataTableColumnSpec } from '@trada/ui/table'
 import { clearWorkbench, createFeishuApprovalRevision, deleteCategory, downloadCurrentRules, downloadRuleBackup, fetchAudit, fetchBatches, fetchPassAuthAccount, fetchRuleBackups, fetchState, importRules, isRuleWritePartialFailure, refreshPassAuthSession, revokePassAuthSession, saveCategory, SESSION_EXPIRED_EVENT, testRules, type AuditEntry, type FeishuApprovalRecord, type RuleBackupSummary, type RuleCategory, type RuleTestResponse, type StatePayload } from './api/client'
 import type { RuleFocusRequest } from './components/RuleWorkspace'
 import { clearShellSessionSnapshot, readShellSessionSnapshot, writeShellSessionSnapshot } from './shellSessionSnapshot'
+import { clearExpensesSessionCache, readCachedExpensesAudit, readCachedExpensesBootstrap, writeCachedExpensesAudit, writeCachedExpensesBootstrap } from './sessionDataCache'
 
 const loadAuditLog = () => import('./components/AuditLog').then((mod) => ({ default: mod.AuditLog }))
 const loadPdfExportSettingsPage = () => import('./components/PdfExportSettingsPage').then((mod) => ({ default: mod.PdfExportSettingsPage }))
@@ -84,17 +85,24 @@ function savedActiveBatchId(authUserId: string) { try { return window.localStora
 export default function App() {
   const [shellSnapshot] = useState(() => readShellSessionSnapshot())
   const integrationEmbed = new URLSearchParams(window.location.search).get('integrationEmbed') === '1'
+  const [initialCachedBootstrap] = useState(() => (integrationEmbed ? null : readCachedExpensesBootstrap(shellSnapshot?.authUserId)))
   const [view, setView] = useState<View>(initialView)
   const [initialBatchId] = useState<string | null>(initialActiveBatchId)
-  const [activeBatchId, setActiveBatchId] = useState<string | null>(initialBatchId)
-  const [authUserId, setAuthUserId] = useState<string | null>(() => shellSnapshot?.authUserId ?? null)
-  const [currentUserName, setCurrentUserName] = useState('')
-  const [isPlatformAdmin, setIsPlatformAdmin] = useState(false)
-  const [state, setState] = useState<StatePayload | null>(null)
-  const [audit, setAudit] = useState<AuditEntry[]>([])
+  const [activeBatchId, setActiveBatchId] = useState<string | null>(() => {
+    if (initialBatchId) return initialBatchId
+    return initialCachedBootstrap?.account.id ? savedActiveBatchId(initialCachedBootstrap.account.id) : null
+  })
+  const [authUserId, setAuthUserId] = useState<string | null>(() => initialCachedBootstrap?.account.id ?? shellSnapshot?.authUserId ?? null)
+  const [currentUserName, setCurrentUserName] = useState(() => {
+    if (!initialCachedBootstrap) return ''
+    return initialCachedBootstrap.account.displayName?.trim() || initialCachedBootstrap.account.username?.trim() || '当前用户'
+  })
+  const [isPlatformAdmin, setIsPlatformAdmin] = useState(() => initialCachedBootstrap?.account.isPlatformAdmin === true)
+  const [state, setState] = useState<StatePayload | null>(() => initialCachedBootstrap?.state ?? null)
+  const [audit, setAudit] = useState<AuditEntry[]>(() => readCachedExpensesAudit(initialCachedBootstrap?.account.id) ?? [])
   const [auditLoading, setAuditLoading] = useState(false)
   const [auditError, setAuditError] = useState('')
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(() => initialCachedBootstrap === null)
   const [error, setError] = useState('')
   const [needsLogin, setNeedsLogin] = useState(false)
   const [editor, setEditor] = useState<Editor | null>(null)
@@ -127,19 +135,30 @@ export default function App() {
 
   const loadState = useCallback(async () => {
     setLoading(true); setError('')
-    try { setState(await fetchState()); setNeedsLogin(false) }
+    try {
+      const nextState = await fetchState()
+      setState(nextState)
+      setNeedsLogin(false)
+      if (authUserId) {
+        const cached = readCachedExpensesBootstrap(authUserId)
+        if (cached) writeCachedExpensesBootstrap({ ...cached, state: nextState })
+      }
+    }
     catch (cause) { const message = errorMessage(cause, 'Expenses 加载失败'); setNeedsLogin(message.includes('登录 PassAuth')); setError(message.includes('登录 PassAuth') ? '' : message) }
     finally { setLoading(false) }
-  }, [])
-  const loadBootstrap = useCallback(async () => {
-    setLoading(true); setError('')
+  }, [authUserId])
+  const loadBootstrap = useCallback(async (background = false) => {
+    if (!background) setLoading(true)
+    setError('')
     try {
       const [nextState, session] = await Promise.all([fetchState(), fetchPassAuthAccount()])
       if (!session.account) {
+        clearShellSessionSnapshot()
+        clearExpensesSessionCache()
         setState(null); setAuthUserId(null); setCurrentUserName(''); setIsPlatformAdmin(false); setActiveBatchId(null); setNeedsLogin(true)
         return
       }
-      setState(nextState)
+      setState((current) => (current && JSON.stringify(current) === JSON.stringify(nextState) ? current : nextState))
       setNeedsLogin(false)
       setAuthUserId(session.account.id)
       const resolvedDisplayName = session.account.displayName?.trim() || session.account.username?.trim() || '当前用户'
@@ -150,24 +169,49 @@ export default function App() {
         displayName: resolvedDisplayName,
         isPlatformAdmin: session.account.isPlatformAdmin === true,
       })
-      setActiveBatchId(initialBatchId ?? savedActiveBatchId(session.account.id))
+      writeCachedExpensesBootstrap({ state: nextState, account: session.account })
+      setActiveBatchId((current) => current ?? initialBatchId ?? savedActiveBatchId(session.account!.id))
       try { window.localStorage.removeItem(ACTIVE_BATCH_STORAGE_KEY) } catch { /* Legacy shared batch selections are intentionally ignored. */ }
     } catch (cause) {
       const message = errorMessage(cause, 'Expenses 加载失败')
       const loginRequired = message.includes('登录 PassAuth')
-      if (loginRequired) clearShellSessionSnapshot()
-      setNeedsLogin(loginRequired)
-      setError(loginRequired ? '' : message)
-    } finally { setLoading(false) }
+      if (loginRequired) {
+        clearShellSessionSnapshot()
+        clearExpensesSessionCache()
+      }
+      if (!background || loginRequired) setNeedsLogin(loginRequired)
+      if (!background || !loginRequired) setError(loginRequired ? '' : message)
+    } finally { if (!background) setLoading(false) }
   }, [initialBatchId])
   const loadAudit = useCallback(async () => {
-    setAuditLoading(true); setAuditError('')
-    try { setAudit((await fetchAudit()).audit) }
-    catch (cause) { setAudit([]); setAuditError(errorMessage(cause, '变更记录加载失败')) }
+    const cachedAudit = readCachedExpensesAudit(authUserId)
+    if (cachedAudit) {
+      setAudit(cachedAudit)
+      setAuditLoading(false)
+    } else {
+      setAuditLoading(true)
+    }
+    setAuditError('')
+    try {
+      const nextAudit = (await fetchAudit()).audit
+      setAudit(nextAudit)
+      if (authUserId) writeCachedExpensesAudit(authUserId, nextAudit)
+    }
+    catch (cause) { if (!cachedAudit) { setAudit([]); setAuditError(errorMessage(cause, '变更记录加载失败')) } }
     finally { setAuditLoading(false) }
-  }, [])
-  useEffect(() => { void loadBootstrap() }, [loadBootstrap])
+  }, [authUserId])
+  useEffect(() => { void loadBootstrap(initialCachedBootstrap !== null) }, [initialCachedBootstrap, loadBootstrap])
   useEffect(() => { if (view === 'audit' && state && isPlatformAdmin) void loadAudit() }, [state, view, isPlatformAdmin, loadAudit])
+  useEffect(() => {
+    if (loading || !state || !isPlatformAdmin || !authUserId || needsLogin || view === 'audit') return
+    if (readCachedExpensesAudit(authUserId)) return
+    const timer = window.setTimeout(() => {
+      void fetchAudit().then(({ audit: nextAudit }) => {
+        writeCachedExpensesAudit(authUserId, nextAudit)
+      }).catch(() => undefined)
+    }, 300)
+    return () => window.clearTimeout(timer)
+  }, [authUserId, isPlatformAdmin, loading, needsLogin, state, view])
   const currentViewDirty = (view === 'rules' && ruleDraftDirty) || (view === 'workbench' && workbenchDraftDirty) || (view === 'pdf-export-settings' && pdfSettingsDraftDirty)
   useUnsavedChangesGuard(currentViewDirty)
   const sessionExpired = useIdleSessionGuard({ checkSession: checkPassAuthSession, enabled: Boolean(state) && !needsLogin && !loggingOut, keepAlive: fetchState, passAuthKeepAlive: refreshPassAuthSession, sessionExpiredEventName: SESSION_EXPIRED_EVENT })
@@ -372,6 +416,7 @@ export default function App() {
     try {
       await revokePassAuthSession()
       clearShellSessionSnapshot()
+      clearExpensesSessionCache()
       notifySessionRevoked()
       window.location.assign(`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.expenses}`)
     } catch (cause) {

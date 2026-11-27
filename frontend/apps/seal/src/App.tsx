@@ -42,6 +42,7 @@ import { dispatchToast } from './components/toastEvents'
 import { FeishuSettingsBridge } from './FeishuSettingsBridge'
 import { type PageSizeMillimeters,} from './layerGeometry'
 import { clearShellSessionSnapshot, readShellSessionSnapshot, writeShellSessionSnapshot } from './shellSessionSnapshot'
+import { clearSealSessionCache, readCachedSealBootstrap, writeCachedSealBootstrap } from './sessionDataCache'
 import { type FeishuAdminWorkspaceHandle } from './workspaces/FeishuAdminWorkspace'
 
 const loadFolioSigningAssetsWorkspace = () =>
@@ -128,7 +129,8 @@ export default function App() {
   const feishuSettingsRef = useRef<ReturnType<typeof useFeishuSettings>>(null)
   const bindingPromptedUserRef = useRef('')
   const feishuWorkspaceRef = useRef<FeishuAdminWorkspaceHandle>(null)
-  const [bootstrap, setBootstrap] = useState<BootstrapPayload | null>(null)
+  const [initialCachedBootstrap] = useState(() => (integrationEmbed ? null : readCachedSealBootstrap(shellSnapshot?.authUserId)))
+  const [bootstrap, setBootstrap] = useState<BootstrapPayload | null>(() => initialCachedBootstrap)
   const [feishuBindingModalOpen, setFeishuBindingModalOpen] = useState(false)
   const [finalizedCase, setFinalizedCase] = useState<SealCaseRecord | null>(null)
   const [finalizedBatchFiles, setFinalizedBatchFiles] = useState<FeishuBatchFinalizeFile[] | null>(null)
@@ -147,7 +149,7 @@ export default function App() {
   const [failureAcknowledgeError, setFailureAcknowledgeError] = useState('')
   const [noticeRefreshError, setNoticeRefreshError] = useState('')
   const [acknowledgingImportFailureId, setAcknowledgingImportFailureId] = useState('')
-  const [isLoading, setIsLoading] = useState(true)
+  const [isLoading, setIsLoading] = useState(() => initialCachedBootstrap === null)
   const [needsLogin, setNeedsLogin] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
   const stampVerificationRef = useRef(false)
@@ -430,18 +432,27 @@ export default function App() {
     if (!background) setIsLoading(true)
     setError('')
     try {
-      const next = await fetchBootstrap(); setBootstrap(next)
+      const next = await fetchBootstrap()
+      setBootstrap((current) => (current && JSON.stringify(current) === JSON.stringify(next) ? current : next))
       writeShellSessionSnapshot({
         authUserId: next.currentUser.authUserId,
         displayName: next.currentUser.displayName || next.currentUser.username,
         isPlatformAdmin: next.currentUser.isPlatformAdmin === true || next.currentUser.role === 'admin',
       }, Boolean(next.restrictedContent))
+      if (next.restrictedContent) {
+        clearSealSessionCache()
+      } else {
+        writeCachedSealBootstrap(next)
+      }
       if (!next.feishuImportFailuresIncomplete) setNoticeRefreshError('')
       setNeedsLogin(false)
     } catch (loadError) {
       const message = requestErrorMessage(loadError, 'Seal 加载失败')
       const loginRequired = requiresPassAuthLogin(message)
-      if (loginRequired || requestErrorStatus(loadError) === 403) clearShellSessionSnapshot()
+      if (loginRequired || requestErrorStatus(loadError) === 403) {
+        clearShellSessionSnapshot()
+        clearSealSessionCache()
+      }
       if (!background || loginRequired || requestErrorStatus(loadError) === 403) setBootstrap(null)
       setNeedsLogin(loginRequired)
       setError(loginRequired ? '' : message)
@@ -451,8 +462,19 @@ export default function App() {
   }, [setError])
 
   useEffect(() => {
-    void loadBootstrap()
-  }, [loadBootstrap])
+    void loadBootstrap(initialCachedBootstrap !== null)
+  }, [initialCachedBootstrap, loadBootstrap])
+  useEffect(() => {
+    if (bootstrap && !bootstrap.restrictedContent) {
+      writeCachedSealBootstrap(bootstrap)
+    }
+  }, [bootstrap])
+  useEffect(() => {
+    if (sessionExpired) {
+      clearShellSessionSnapshot()
+      clearSealSessionCache()
+    }
+  }, [sessionExpired])
   // Shared identity updates can change this module's local binding projection.
   useEffect(() => { const refresh = () => { void loadBootstrap(true) }; window.addEventListener('trada:feishu-identity-changed', refresh); return () => window.removeEventListener('trada:feishu-identity-changed', refresh) }, [loadBootstrap])
   const canReadNotices = Boolean(bootstrap && hasSealPermission(bootstrap.currentUser, 'page.drafts'))

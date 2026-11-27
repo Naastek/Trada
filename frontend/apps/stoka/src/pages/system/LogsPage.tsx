@@ -3,6 +3,7 @@ import { Download } from 'lucide-react'
 import './logsPage.css'
 import type { OperationLogRow } from '../../types'
 import { fetchOperationLogActors, fetchOperationLogPage, requestErrorMessage, type OperationLogActor } from '../../api/client'
+import { readCachedStokaLogsPage, writeCachedStokaLogsPage } from '../../sessionDataCache'
 import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
 import { TextAction, Button, ChoiceSelectControl, DataTable, Page, Panel, Modal, type DataTableColumn } from '../../components/Primitives'
 import { operationLogActionLabel, operationLogActorDisplay, operationLogChangeSummary, operationLogModuleLabel, operationLogObjectSummary, operationLogReason, operationLogTime, operationLogDetails } from '../../operationLogPresentation'
@@ -70,10 +71,19 @@ export function LogsPage() {
     controllerRef.current?.abort()
     const controller = new AbortController()
     controllerRef.current = controller
-    setLoading(true)
+    const cached = readCachedStokaLogsPage(page, actorKey)
+    if (cached) {
+      setLogs(cached.logs)
+      setActors(cached.actors)
+      setTotal(cached.total)
+      setTotalPages(cached.totalPages)
+      setLoading(false)
+    } else {
+      setLoading(true)
+      setLogs([])
+    }
     setError('')
     try {
-      setLogs([])
       const [nextLogs, nextActors] = await Promise.all([
         fetchOperationLogPage(page, actorKey, controller.signal),
         fetchOperationLogActors(controller.signal),
@@ -89,8 +99,14 @@ export function LogsPage() {
       setTotal(nextLogs.pagination.total)
       setTotalPages(lastPage)
       setActors(nextActors)
+      writeCachedStokaLogsPage(page, actorKey, {
+        logs: nextLogs.rows,
+        actors: nextActors,
+        total: nextLogs.pagination.total,
+        totalPages: lastPage,
+      })
     } catch (loadError) {
-      if (!controller.signal.aborted) {
+      if (!controller.signal.aborted && !cached) {
         setError(requestErrorMessage(loadError, '操作日志加载失败'))
       }
     } finally {

@@ -4,7 +4,7 @@ import { FOLIO_SESSION_EXPIRED_EVENT, type FolioCatalogKey, type FolioEntityPres
 import { MobileMenuSection, SidebarFolioGroup, SidebarNavGroup, SidebarUserMenu, SidebarUserMenuAction, MobileMenuAction, usePreviewChrome } from '@trada/ui/shell'
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { displayRemark } from "@trada/ui/displayRemark"
-import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { useIdleChunkPreload, type ChunkPreloadItem } from '@trada/ui/chunkPreload'
 import { BookUser, Building2, Eye, FileText, LogOut, Package, ScrollText, Settings, SlidersHorizontal, Signature, Warehouse } from "lucide-react"
 import { appBrandFor, appSwitchOptionsFor } from "@trada/ui/appSwitch"
@@ -23,7 +23,7 @@ import type { ToastTone } from "@trada/ui/toast"
 import { createBlankDraftValues, createNextDraftValues } from "../shared/draftModel"
 import { resolveDocument } from "../shared/documentResolver"
 import { applyAutomaticSigningLayers, createEmptySignatureLayers } from "../shared/signingLayers"
-import { clearCachedBootstrap, clearLegacyBridgeBootstrapHandoff, fetchBootstrapWithCache, requestErrorMessage, requestErrorStatus, requestJson, refreshPassAuthSession, revokePassAuthSession, SESSION_EXPIRED_EVENT } from "./api/client"
+import { clearCachedBootstrap, clearLegacyBridgeBootstrapHandoff, fetchBootstrapStatusWithCache, fetchBootstrapWithCache, readCachedBootstrapPayload, requestErrorMessage, requestErrorStatus, requestJson, refreshPassAuthSession, revokePassAuthSession, SESSION_EXPIRED_EVENT } from "./api/client"
 import { dispatchFormDeskToast } from "./components/toastEvents"
 import type { BootstrapPayload, DraftFormValues, SignatureLayerState, UserRecord } from "../shared/types"
 import { type ViewKey, type FormDeskPagePermissionKey, settingsPanelLabels, canAccessFormDeskPermission, canAccessFormDeskView } from "./workspaceModel"
@@ -164,15 +164,38 @@ function createDraftWithBootstrap(bootstrap: BootstrapPayload): DraftFormValues 
 type InitialAppState = {
   bootstrap: BootstrapPayload | null
   draft: DraftFormValues | null
+  draftInputSession: DraftInputSessionState
+  signatureLayers: SignatureLayerState
   loading: boolean
 }
 
 function createInitialAppState(): InitialAppState {
   clearLegacyBridgeBootstrapHandoff()
+  const cached = readCachedBootstrapPayload()
+  if (cached) {
+    const storageKey = draftSessionStorageKey(cached.currentUser.id, previewUserId())
+    const restored = loadDraftSession(storageKey, cached)
+    return {
+      bootstrap: cached,
+      draft: restored?.draft ?? createDraftWithBootstrap(cached),
+      draftInputSession: restored
+        ? {
+            rawInputs: restored.rawInputs,
+            vehicleRawInputs: restored.vehicleRawInputs,
+            recognitionMode: restored.recognitionMode,
+            isMultiLineMode: restored.isMultiLineMode,
+          }
+        : createEmptyDraftInputSession(),
+      signatureLayers: restored?.signatureLayers ?? createEmptySignatureLayers(),
+      loading: false,
+    }
+  }
 
   return {
     bootstrap: null,
     draft: null,
+    draftInputSession: createEmptyDraftInputSession(),
+    signatureLayers: createEmptySignatureLayers(),
     loading: true,
   }
 }
@@ -389,9 +412,9 @@ export default function App() {
   const [initialRoute] = useState(getInitialRoute)
   const [bootstrap, setBootstrap] = useState<BootstrapPayload | null>(initialAppState.bootstrap)
   const [draft, setDraft] = useState<DraftFormValues | null>(initialAppState.draft)
-  const [draftInputSession, setDraftInputSession] = useState<DraftInputSessionState>(() => createEmptyDraftInputSession())
+  const [draftInputSession, setDraftInputSession] = useState<DraftInputSessionState>(() => initialAppState.draftInputSession)
   const [folioWorkspaceDirty, setFolioWorkspaceDirty] = useState(false)
-  const [signatureLayers, setSignatureLayers] = useState<SignatureLayerState>(() => createEmptySignatureLayers())
+  const [signatureLayers, setSignatureLayers] = useState<SignatureLayerState>(() => initialAppState.signatureLayers)
   const [activeView, setActiveView] = useState<ViewKey>(initialRoute.view)
   const [preferencesTab, setPreferencesTab] = useState<PreferencesHubTab | undefined>(initialRoute.preferencesTab)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
@@ -464,6 +487,29 @@ export default function App() {
     restoreOrCreateDraftForUser(payload)
   }
 
+  useLayoutEffect(() => {
+    if (loading || !initialAppState.bootstrap) return
+    let active = true
+    void fetchBootstrapStatusWithCache()
+      .then(({ payload, notModified }) => {
+        if (!active || notModified) return
+        setBootstrap((current) => (current && JSON.stringify(current) === JSON.stringify(payload) ? current : payload))
+      })
+      .catch((error) => {
+        if (!active) return
+        const status = requestErrorStatus(error)
+        if (status === 401 || status === 403) {
+          clearCachedBootstrap()
+          setBootstrap(null)
+          setDraft(null)
+          setNeedsLogin(status === 401)
+          setAccessDeniedMessage(status === 401 ? '' : requestErrorMessage(error, '暂无 FormDesk 访问权限'))
+        }
+      })
+    return () => { active = false }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
   useEffect(() => {
     if (!loading) {
       return
@@ -489,6 +535,7 @@ export default function App() {
     }
 
     void loadBootstrap()
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loading])
 
   useEffect(() => {

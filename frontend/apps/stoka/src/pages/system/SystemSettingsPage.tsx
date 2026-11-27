@@ -4,6 +4,7 @@ import { DatabaseBackup, ListChecks, RotateCcw, Save, SlidersHorizontal, Upload 
 import { AppData, BackupRow, User } from '../../types'
 import { EmptyState, ErrorState, LoadingState, PermissionGate } from '@trada/ui/states'
 import { fetchBackups, patchJson, requestErrorMessage, requestJson } from '../../api/client'
+import { readCachedStokaBackups, writeCachedStokaBackups } from '../../sessionDataCache'
 import { useConfirmDialog } from '@trada/ui/surfaces'
 import { n, parameterLabel, valueText } from '../../utils/format'
 import { Button, DataTable, FileInput, Message, Panel, Stack, TableActions, TextAction } from '../../components/Primitives'
@@ -339,15 +340,22 @@ export function BackupManagementPanels({
     controllerRef.current?.abort()
     const controller = new AbortController()
     controllerRef.current = controller
-    setBackupsLoading(true)
+    const cached = readCachedStokaBackups()
+    if (cached) {
+      setBackups(cached)
+      setBackupsLoading(false)
+    } else {
+      setBackupsLoading(true)
+    }
     setBackupsError('')
     try {
       const rows = await fetchBackups(controller.signal)
       if (ownerActiveRef.current && !controller.signal.aborted) {
         setBackups(rows)
+        writeCachedStokaBackups(rows)
       }
     } catch (loadError) {
-      if (ownerActiveRef.current && !controller.signal.aborted) {
+      if (ownerActiveRef.current && !controller.signal.aborted && !cached) {
         setBackupsError(requestErrorMessage(loadError, '备份加载失败'))
       }
     } finally {

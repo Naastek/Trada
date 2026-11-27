@@ -17,6 +17,7 @@ import { api, ApiError, SESSION_EXPIRED_EVENT, toast } from './api'
 import type { LabelFolioEditorState } from './LabelWorkspaceContent'
 import { contentDateError, labelContents, makeTemplate, templatePlan, type Catalog, type Kind, type LabelContent, type LabelField, type Template } from './model'
 import { clearShellSessionSnapshot, readShellSessionSnapshot, writeShellSessionSnapshot } from './shellSessionSnapshot'
+import { clearLabelSessionCache, readCachedLabelBootstrap, writeCachedLabelBootstrap } from './sessionDataCache'
 
 const LabelWorkspaceContent = lazy(() =>
   import('./LabelWorkspaceContent').then((module) => ({ default: module.LabelWorkspaceContent })),
@@ -33,13 +34,18 @@ function sampleIndexFromLocation() {
 
 export default function App() {
   const [shellSnapshot] = useState(() => readShellSessionSnapshot())
-  const [authUserId, setAuthUserId] = useState<string | null>(() => shellSnapshot?.authUserId ?? null)
-  const [template, setTemplate] = useState<Template>(makeTemplate), [version, setVersion] = useState(0)
+  const [initialCached] = useState(() => readCachedLabelBootstrap(shellSnapshot?.authUserId))
+  const [authUserId, setAuthUserId] = useState<string | null>(() => initialCached?.actor.authUserId ?? shellSnapshot?.authUserId ?? null)
+  const [template, setTemplate] = useState<Template>(() => initialCached?.template ?? makeTemplate())
+  const [version, setVersion] = useState(() => initialCached?.version ?? 0)
   const catalogRequest = useRef({ value: 0 })
   const [catalogBusy, setCatalogBusy] = useState(false)
-  const [catalog, setCatalog] = useState<Catalog>(emptyCatalog), [catalogError, setCatalogError] = useState('')
-  const [isPlatformAdmin, setIsPlatformAdmin] = useState(false)
-  const [actor, setActor] = useState(''), [loading, setLoading] = useState(true), [authStatus, setAuthStatus] = useState(0)
+  const [catalog, setCatalog] = useState<Catalog>(() => initialCached?.catalog ?? emptyCatalog)
+  const [catalogError, setCatalogError] = useState('')
+  const [isPlatformAdmin, setIsPlatformAdmin] = useState(() => initialCached?.actor.isPlatformAdmin === true)
+  const [actor, setActor] = useState(() => initialCached?.actor.displayName ?? '')
+  const [loading, setLoading] = useState(() => initialCached === null)
+  const [authStatus, setAuthStatus] = useState(0)
   const [error, setError] = useState(''), [busy, setBusy] = useState(false), [dirty, setDirty] = useState(false)
   const [collapsed, setCollapsed] = useState(true), [menuOpen, setMenuOpen] = useState(false), [loggingOut, setLoggingOut] = useState(false)
   const editRevision = useRef(0)
@@ -76,17 +82,22 @@ export default function App() {
       writeShellSessionSnapshot({ authUserId: data.actor.authUserId, displayName: data.actor.displayName, isPlatformAdmin: data.actor.isPlatformAdmin === true })
       const saved = await api.template()
       if (!active) return
-      if (saved.template) setTemplate({ ...saved.template, fields: saved.template.fields.map(f => f.kind === 'title' && f.label === '标题' ? { ...f, label: '样品名称' } : f) })
+      const nextTemplate = saved.template
+        ? { ...saved.template, fields: saved.template.fields.map(f => f.kind === 'title' && f.label === '标题' ? { ...f, label: '样品名称' } : f) }
+        : null
+      if (nextTemplate) setTemplate(nextTemplate)
       setVersion(saved.version)
+      writeCachedLabelBootstrap({ actor: data.actor, template: nextTemplate, version: saved.version })
     }).catch((cause: unknown) => {
       if (!active) return
       if (cause instanceof ApiError && [401, 403].includes(cause.status)) {
         clearShellSessionSnapshot()
+        clearLabelSessionCache()
         setAuthStatus(cause.status)
-      } else setError((cause instanceof ApiError && cause.message) || '加载失败')
+      } else if (!initialCached) setError((cause instanceof ApiError && cause.message) || '加载失败')
     }).finally(() => { if (active) setLoading(false) })
     return () => { active = false }
-  }, [])
+  }, [initialCached])
   useEffect(() => {
     const sequence = catalogRequest.current
     const request = ++sequence.value
@@ -181,12 +192,12 @@ export default function App() {
     } catch (cause) { if (attempt === printAttempt.current) setPrintRequestError((cause instanceof ApiError && cause.message) || '打印检查失败，请重试。') }
     finally { if (attempt === printAttempt.current) { printAuthorizationRef.current = false; setPrintAuthorized(false); setPrinting(false) } }
   }
-  async function save() { const revision = editRevision.current; setBusy(true); setError(''); try { const result = await api.save(template, version); setVersion(result.version); if (revision === editRevision.current) setDirty(false); toast('标签内容已保存', 'success') } catch (e) { setError((e instanceof ApiError && e.message) || '保存失败') } finally { setBusy(false) } }
+  async function save() { const revision = editRevision.current; setBusy(true); setError(''); try { const result = await api.save(template, version); setVersion(result.version); if (revision === editRevision.current) setDirty(false); if (authUserId) writeCachedLabelBootstrap({ actor: { authUserId, displayName: actor, isPlatformAdmin }, template, version: result.version, catalog }); toast('标签内容已保存', 'success') } catch (e) { setError((e instanceof ApiError && e.message) || '保存失败') } finally { setBusy(false) } }
   async function logout() {
     if (loggingOut) return
     setLoggingOut(true)
     setLogoutError('')
-    try { await api.logout(); clearShellSessionSnapshot(); notifySessionRevoked(); window.location.assign(loginHref) }
+    try { await api.logout(); clearShellSessionSnapshot(); clearLabelSessionCache(); notifySessionRevoked(); window.location.assign(loginHref) }
     catch { setLogoutError('退出失败，请重试。') }
     finally { setLoggingOut(false) }
   }

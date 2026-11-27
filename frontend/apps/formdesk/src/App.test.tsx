@@ -195,10 +195,12 @@ describe('App', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '制单台' })).toBeInTheDocument()
-    expect(window.sessionStorage.getItem('formdesk:bootstrap-cache')).toBe(
-      JSON.stringify({ etag: '"bootstrap-new"', currentUserId: 'user-2', payload: nextBootstrap }),
-    )
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: '制单台' })).toBeInTheDocument()
+      expect(window.sessionStorage.getItem('formdesk:bootstrap-cache')).toBe(
+        JSON.stringify({ etag: '"bootstrap-new"', currentUserId: 'user-2', payload: nextBootstrap }),
+      )
+    })
   })
 
   it('labels software switch choices by what each platform does', async () => {

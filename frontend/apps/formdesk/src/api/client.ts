@@ -92,6 +92,18 @@ function isBootstrapPayload(value: unknown): value is BootstrapPayload {
   )
 }
 
+const BOOTSTRAP_CACHE_TTL_MS = 30 * 60 * 1000
+let memoryCachedBootstrap: { record: BootstrapCacheRecord; savedAt: number } | null = null
+
+function isPassAuthDebugInLocation(): boolean {
+  if (typeof window === 'undefined') return false
+  try {
+    return new URLSearchParams(window.location.search).has('passauthDebug')
+  } catch {
+    return false
+  }
+}
+
 function isBootstrapCacheRecord(value: unknown): value is BootstrapCacheRecord {
   if (!value || typeof value !== 'object') {
     return false
@@ -102,11 +114,19 @@ function isBootstrapCacheRecord(value: unknown): value is BootstrapCacheRecord {
     typeof record.etag === 'string' &&
       typeof record.currentUserId === 'string' &&
       isBootstrapPayload(record.payload) &&
-      record.payload.currentUser.id === record.currentUserId,
+      record.payload.currentUser.id === record.currentUserId &&
+      !record.payload.permissionDebug,
   )
 }
 
 function readCachedBootstrap(): BootstrapCacheRecord | null {
+  if (previewUserId() || isReadOnlyPreviewActive() || isPassAuthDebugInLocation()) {
+    return null
+  }
+  const now = Date.now()
+  if (memoryCachedBootstrap && now - memoryCachedBootstrap.savedAt <= BOOTSTRAP_CACHE_TTL_MS) {
+    return memoryCachedBootstrap.record
+  }
   try {
     const raw = window.sessionStorage.getItem(BOOTSTRAP_CACHE_STORAGE_KEY)
 
@@ -115,21 +135,32 @@ function readCachedBootstrap(): BootstrapCacheRecord | null {
     }
 
     const parsed = JSON.parse(raw) as unknown
-    return isBootstrapCacheRecord(parsed) ? parsed : null
+    if (!isBootstrapCacheRecord(parsed)) return null
+    memoryCachedBootstrap = { record: parsed, savedAt: now }
+    return parsed
   } catch {
     return null
   }
 }
 
 function storeCachedBootstrap(etag: string | null, payload: BootstrapPayload) {
-  if (!etag) {
+  if (previewUserId() || isReadOnlyPreviewActive() || isPassAuthDebugInLocation() || payload.permissionDebug) {
     return
   }
 
+  const entry: BootstrapCacheRecord = {
+    etag: etag ?? '',
+    currentUserId: payload.currentUser.id,
+    payload,
+  }
+  memoryCachedBootstrap = { record: entry, savedAt: Date.now() }
+  if (!etag) {
+    return
+  }
   try {
     window.sessionStorage.setItem(
       BOOTSTRAP_CACHE_STORAGE_KEY,
-      JSON.stringify({ etag, currentUserId: payload.currentUser.id, payload }),
+      JSON.stringify(entry),
     )
   } catch {
     // Storage can be unavailable in private browsing modes; boot still works without caching.
@@ -137,6 +168,7 @@ function storeCachedBootstrap(etag: string | null, payload: BootstrapPayload) {
 }
 
 export function clearCachedBootstrap() {
+  memoryCachedBootstrap = null
   try {
     window.sessionStorage.removeItem(BOOTSTRAP_CACHE_STORAGE_KEY)
   } catch {
@@ -145,7 +177,7 @@ export function clearCachedBootstrap() {
 }
 
 export function readCachedBootstrapPayload(): BootstrapPayload | null {
-  if (previewUserId() || isReadOnlyPreviewActive()) {
+  if (previewUserId() || isReadOnlyPreviewActive() || isPassAuthDebugInLocation()) {
     return null
   }
   return readCachedBootstrap()?.payload ?? null
@@ -160,7 +192,7 @@ export async function fetchBootstrapStatusWithCache(): Promise<{ payload: Bootst
     credentials: 'include',
     headers: {
       Accept: 'application/json',
-      ...(cached ? { 'If-None-Match': cached.etag } : {}),
+      ...(cached?.etag ? { 'If-None-Match': cached.etag } : {}),
     },
   })
 

@@ -3,6 +3,8 @@ import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtime
 import { notifySessionRevoked } from '@trada/ui/sessionGuard'
 import type { SealCaseRecord, SealLayer } from '../../shared/types'
 import { requestErrorMessage, revokePassAuthSession } from '../api/client'
+import { clearSealSessionCache } from '../sessionDataCache'
+import { clearShellSessionSnapshot } from '../shellSessionSnapshot'
 import { caseFormText } from '../casePresentation'
 import type { PageSizeMillimeters } from '../layerGeometry'
 import type { FeishuAdminWorkspaceHandle } from '../workspaces/FeishuAdminWorkspace'
@@ -84,6 +86,8 @@ export function useWorkbenchNavigation({ activeCase, activeView, canOpenView, cl
     setLogoutError('')
     try {
       await revokePassAuthSession()
+      clearShellSessionSnapshot()
+      clearSealSessionCache()
       notifySessionRevoked()
       try {
         window.sessionStorage.setItem('seal:lastLogoutNotice', '已退出 Seal；未点击保存并离开的本次用印内容不会保留到草稿箱。')

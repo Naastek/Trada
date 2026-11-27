@@ -49,6 +49,8 @@ import { DEFAULT_PLAN_MODEL, normalizePlanModel, type PlanModel } from './planMo
 import { CUSTOMER_OPERATION_ROLES } from './demandOrderWorkspace'
 import { usePlanToolbarStack } from './hooks/usePlanToolbarStack'
 import { stokaRoleLabel, permissionDebugAccountLabel } from './appIdentityLabels'
+import { clearShellSessionSnapshot, isPassAuthDebugInLocation, readShellSessionSnapshot, writeShellSessionSnapshot } from './shellSessionSnapshot'
+import { clearStokaSessionCache, readCachedStokaUser, writeCachedStokaUser } from './sessionDataCache'
 const loadCoverageBoardPage = () => import('./pages/workbench/CoverageBoardPage').then((module) => ({ default: module.CoverageBoardPage }))
 const loadFullMatrixPage = () => import('./pages/workbench/FullMatrixPage').then((module) => ({ default: module.FullMatrixPage }))
 const loadSupplyDemandTablePage = () => import('./pages/workbench/SupplyDemandTablePage').then((module) => ({ default: module.SupplyDemandTablePage }))
@@ -240,7 +242,13 @@ function StokaWorkspace({
   const integrationEmbed = new URLSearchParams(window.location.search).get('integrationEmbed') === '1'
   useFeishuIntegrationEmbed({ enabled: integrationEmbed, sessionExpired, sessionExpiredEvent: SESSION_EXPIRED_EVENT })
   const eventsReady = useStokaDataEvents(user.id, !loggingOut && !restoreReloginRequired && !sessionExpired)
-  const { data, loading, loadError, commonDataError, planLoadError, reload, refreshSharedPlans } = useAppData({ user, ready: eventsReady })
+  const { data, loading, loadError, commonDataError, planLoadError, reload, refreshSharedPlans } = useAppData({ user, ready: eventsReady, activeView })
+  useEffect(() => {
+    if (sessionExpired || restoreReloginRequired) {
+      clearShellSessionSnapshot()
+      clearStokaSessionCache()
+    }
+  }, [restoreReloginRequired, sessionExpired])
   const [personalPlanActive, setPersonalPlanActive] = useState(false)
   const planPublication = usePlanPublication(user.id, eventsReady && !isReadOnlyPreviewActive())
   useEffect(() => {
@@ -485,6 +493,8 @@ function StokaWorkspace({
   async function exitPermissionDebug() {
     setPermissionDebugExiting(true)
     try {
+      clearShellSessionSnapshot()
+      clearStokaSessionCache()
       await requestJson('/api/auth/permission-debug', { method: 'DELETE' })
       removePassAuthDebugQuery()
       await onPermissionDebugExit()
@@ -880,21 +890,47 @@ function StokaWorkspace({
 export function App() {
   const [needsIntegrationLogin, setNeedsIntegrationLogin] = useState(false)
   const integrationEmbed = new URLSearchParams(window.location.search).get('integrationEmbed') === '1'
-  const [user, setUser] = useState<User | null>(null)
+  const [shellSnapshot] = useState(() => (integrationEmbed || isPassAuthDebugInLocation() || isReadOnlyPreviewActive() ? null : readShellSessionSnapshot()))
+  const [user, setUser] = useState<User | null>(() => {
+    if (integrationEmbed || isPassAuthDebugInLocation() || isReadOnlyPreviewActive()) return null
+    const cachedUser = readCachedStokaUser(shellSnapshot?.authUserId)
+    if (!cachedUser || readStoredRestoreReloginMarker(cachedUser.id)) return null
+    return cachedUser
+  })
   useFeishuIntegrationEmbed({ enabled: integrationEmbed && !user, sessionExpired: needsIntegrationLogin, sessionExpiredEvent: SESSION_EXPIRED_EVENT })
   const [accessDeniedMessage, setAccessDeniedMessage] = useState('')
-  const [ready, setReady] = useState(false)
+  const [ready, setReady] = useState(() => user !== null)
 
-  const loadCurrentUser = useCallback(async () => {
-    setReady(false)
+  const loadCurrentUser = useCallback(async (options: { blocking?: boolean } = {}) => {
+    if (options.blocking) setReady(false)
     await requestJson<{ user: User | null }>('/api/me')
       .then((data) => {
-        setUser(data.user)
+        if (data.user) {
+          if (data.user.permissionDebug || isReadOnlyPreviewActive() || isPassAuthDebugInLocation()) {
+            clearShellSessionSnapshot()
+            clearStokaSessionCache()
+          } else {
+            writeShellSessionSnapshot({
+              authUserId: data.user.authUserId ?? data.user.id,
+              displayName: data.user.displayName,
+              isPlatformAdmin: data.user.isPlatformAdmin === true,
+            })
+            writeCachedStokaUser(data.user)
+          }
+        } else {
+          clearShellSessionSnapshot()
+          clearStokaSessionCache()
+        }
+        setUser((previous) => (previous && data.user && JSON.stringify(previous) === JSON.stringify(data.user) ? previous : data.user))
         setNeedsIntegrationLogin(!data.user)
         setAccessDeniedMessage('')
       })
       .catch((error) => {
         const status = requestErrorStatus(error)
+        if (status === 401 || status === 403 || !status) {
+          clearShellSessionSnapshot()
+          clearStokaSessionCache()
+        }
         setNeedsIntegrationLogin(status === 401)
         setUser(null)
         setAccessDeniedMessage(status === 401 ? '' : requestErrorMessage(error, `无权访问${appBrandFor('stoka').subtitle}`))
@@ -903,7 +939,8 @@ export function App() {
   }, [])
 
   useEffect(() => {
-    void loadCurrentUser()
+    void loadCurrentUser({ blocking: user === null })
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loadCurrentUser])
 
   function mergeUserPreferences(preferences: UserPreferenceUpdate) {
@@ -922,11 +959,39 @@ export function App() {
       if ('defaultManagedCustomers' in preferences) {
         nextUser.defaultManagedCustomers = preferences.defaultManagedCustomers ?? []
       }
+      writeCachedStokaUser(nextUser)
       return nextUser
     })
   }
 
   if (!ready) {
+    if (shellSnapshot) {
+      return (
+        <AppShell
+          collapsed={false}
+          onToggleCollapsed={() => undefined}
+          brand={appBrandFor('stoka')}
+          appSwitchOptions={APP_SWITCH_OPTIONS}
+          version={getAppReleaseVersion('stoka')}
+          mainClassName="main-area"
+          nav={<nav className="nav-list" aria-label="主导航" />}
+          footer={
+            <SidebarUserMenu
+              userIdentity={{
+                displayName: shellSnapshot.displayName,
+                role: shellSnapshot.isPlatformAdmin ? '管理员' : '成员',
+                note: shellSnapshot.isPlatformAdmin ? '平台管理员' : '',
+              }}
+            >
+              <SidebarUserMenuAction disabled icon={<LogOut size={16} />} label="退出" onClick={() => undefined} />
+            </SidebarUserMenu>
+          }
+          mobile={{ menuOpen: false, onToggleMenu: () => undefined, light: false, subtitle: 'Stoka 正在加载', menu: null }}
+        >
+          <PageLoadingFallback>Stoka 正在加载</PageLoadingFallback>
+        </AppShell>
+      )
+    }
     return <FullscreenState loading><LoadingState message="Stoka 正在加载" /></FullscreenState>
   }
 
@@ -945,10 +1010,12 @@ export function App() {
         key={user.id}
         user={user}
         onLogout={() => {
+          clearShellSessionSnapshot()
+          clearStokaSessionCache()
           setAccessDeniedMessage('')
           setUser(null)
         }}
-        onPermissionDebugExit={loadCurrentUser}
+        onPermissionDebugExit={() => loadCurrentUser({ blocking: true })}
         onUserPreferencesChange={mergeUserPreferences}
       />
     </SummaryPreferencesProvider></AccountThemeProvider>

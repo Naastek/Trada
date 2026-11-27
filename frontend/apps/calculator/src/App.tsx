@@ -17,6 +17,7 @@ import { checkPassAuthSession } from '../../../integrations/passAuthSession'
 
 import { ApiError, CALCULATOR_SESSION_EXPIRED_EVENT, calculatorApi, type AdditionalCost, type CalculationInput, type CalculationResult, type SavedCalculation } from './api'
 import { clearShellSessionSnapshot, readShellSessionSnapshot, writeShellSessionSnapshot } from './shellSessionSnapshot'
+import { clearCalculatorSessionCache, readCachedCalculatorBootstrap, writeCachedCalculatorBootstrap } from './sessionDataCache'
 
 const CalculatorPageContent = lazy(() =>
   import('./CalculatorPageContent').then((module) => ({ default: module.CalculatorPageContent })),
@@ -54,14 +55,15 @@ const notifyCalculatorToast = createToastDispatcher('calculator:toast')
 
 export default function App() {
   const [shellSnapshot] = useState(() => readShellSessionSnapshot())
-  const [authUserId, setAuthUserId] = useState<string | null>(() => shellSnapshot?.authUserId ?? null)
+  const [initialCached] = useState(() => readCachedCalculatorBootstrap(shellSnapshot?.authUserId))
+  const [authUserId, setAuthUserId] = useState<string | null>(() => initialCached?.actor.authUserId ?? shellSnapshot?.authUserId ?? null)
   const [input, setInput] = useState<CalculationInput>(emptyInput)
   const [customDays, setCustomDays] = useState({ purchase: false, sale: false })
-  const [records, setRecords] = useState<SavedCalculation[]>([]); const [selectedId, setSelectedId] = useState<string | null>(null); const [name, setName] = useState('')
+  const [records, setRecords] = useState<SavedCalculation[]>(() => initialCached?.calculations ?? []); const [selectedId, setSelectedId] = useState<string | null>(null); const [name, setName] = useState('')
   const [recordQuery, setRecordQuery] = useState('')
   const [dirty, setDirty] = useState(false)
-  const [actorName, setActorName] = useState(''); const [admin, setAdmin] = useState(false); const [collapsed, setCollapsed] = useState(false); const [menuOpen, setMenuOpen] = useState(false)
-  const [loading, setLoading] = useState(true); const [authStatus, setAuthStatus] = useState<number | null>(null); const [error, setError] = useState(''); const [saving, setSaving] = useState(false); const [feedbackAction, setFeedbackAction] = useState('save'); const [nameError, setNameError] = useState('')
+  const [actorName, setActorName] = useState(() => initialCached?.actor.displayName ?? ''); const [admin, setAdmin] = useState(() => initialCached?.actor.isPlatformAdmin === true); const [collapsed, setCollapsed] = useState(false); const [menuOpen, setMenuOpen] = useState(false)
+  const [loading, setLoading] = useState(() => initialCached === null); const [authStatus, setAuthStatus] = useState<number | null>(null); const [error, setError] = useState(''); const [saving, setSaving] = useState(false); const [feedbackAction, setFeedbackAction] = useState('save'); const [nameError, setNameError] = useState('')
   const [loggingOut, setLoggingOut] = useState(false); const [logoutError, setLogoutError] = useState('')
   const [result, setResult] = useState<CalculationResult | null>(null); const [calculationError, setCalculationError] = useState('')
   const { confirm, confirmDialog } = useConfirmDialog()
@@ -76,6 +78,7 @@ export default function App() {
       setActorName(data.actor.displayName)
       setAdmin(data.actor.isPlatformAdmin)
       writeShellSessionSnapshot({ authUserId: data.actor.authUserId, displayName: data.actor.displayName, isPlatformAdmin: data.actor.isPlatformAdmin })
+      writeCachedCalculatorBootstrap({ actor: data.actor, calculations: data.calculations })
       if (requestedRecord) {
         setSelectedId(requestedRecord.id)
         setName(requestedRecord.name)
@@ -88,10 +91,11 @@ export default function App() {
     }).catch((cause: unknown) => {
       if (cause instanceof ApiError && (cause.status === 401 || cause.status === 403)) {
         clearShellSessionSnapshot()
+        clearCalculatorSessionCache()
         setAuthStatus(cause.status)
-      } else setError((cause instanceof ApiError && cause.message) || 'Calculator 加载失败')
+      } else if (!initialCached) setError((cause instanceof ApiError && cause.message) || 'Calculator 加载失败')
     }).finally(() => setLoading(false))
-  }, [])
+  }, [initialCached])
   useEffect(() => {
     if (!actorName) return undefined
     let active = true
@@ -122,7 +126,11 @@ export default function App() {
         ? await calculatorApi.update(selected.id, selected.version, name, input)
         : await calculatorApi.create(name, input)
       const saved = payload.calculation
-      setRecords(current => [saved, ...current.filter(record => record.id !== saved.id)])
+      setRecords((current) => {
+        const nextRecords = [saved, ...current.filter((record) => record.id !== saved.id)]
+        if (authUserId) writeCachedCalculatorBootstrap({ actor: { authUserId, displayName: actorName, isPlatformAdmin: admin }, calculations: nextRecords })
+        return nextRecords
+      })
       setSelectedId(saved.id)
       setResult(saved.result)
       setDirty(false)
@@ -134,8 +142,8 @@ export default function App() {
       setSaving(false)
     }
   }
-  async function removeRecord() { if (!selectedId || saving) return; const recordId = selectedId; const recordName = name || '当前记录'; if (!(await confirm({ title: '删除盈利测算记录', message: `确定删除“${recordName}”吗？`, impact: ['删除后无法恢复该份盈利测算记录。'], confirmLabel: '删除记录' }))) return; setFeedbackAction('delete'); setSaving(true); setError(''); try { await calculatorApi.remove(recordId); setRecords((current) => current.filter((record) => record.id !== recordId)); await newCalculation(true) } catch (cause) { setError((cause instanceof ApiError && cause.message) || '删除失败') } finally { setSaving(false) } }
-  async function logout() { if (loggingOut) return; setLoggingOut(true); setLogoutError(''); try { await calculatorApi.logout(); clearShellSessionSnapshot(); notifySessionRevoked(); window.location.assign(`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.calculator}`) } catch { setLogoutError('退出失败，请重试。') } finally { setLoggingOut(false) } }
+  async function removeRecord() { if (!selectedId || saving) return; const recordId = selectedId; const recordName = name || '当前记录'; if (!(await confirm({ title: '删除盈利测算记录', message: `确定删除“${recordName}”吗？`, impact: ['删除后无法恢复该份盈利测算记录。'], confirmLabel: '删除记录' }))) return; setFeedbackAction('delete'); setSaving(true); setError(''); try { await calculatorApi.remove(recordId); setRecords((current) => { const nextRecords = current.filter((record) => record.id !== recordId); if (authUserId) writeCachedCalculatorBootstrap({ actor: { authUserId, displayName: actorName, isPlatformAdmin: admin }, calculations: nextRecords }); return nextRecords }); await newCalculation(true) } catch (cause) { setError((cause instanceof ApiError && cause.message) || '删除失败') } finally { setSaving(false) } }
+  async function logout() { if (loggingOut) return; setLoggingOut(true); setLogoutError(''); try { await calculatorApi.logout(); clearShellSessionSnapshot(); clearCalculatorSessionCache(); notifySessionRevoked(); window.location.assign(`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.calculator}`) } catch { setLogoutError('退出失败，请重试。') } finally { setLoggingOut(false) } }
   const filteredRecords = useMemo(() => {
     const q = recordQuery.trim().toLowerCase()
     return q ? records.filter((record) => record.name.toLowerCase().includes(q)) : records
