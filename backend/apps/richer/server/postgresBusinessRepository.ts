@@ -47,6 +47,7 @@ const SYSTEM_AUTO_SYNC_ACTOR: RicherActor = {
 export class PostgresRicherBusinessRepository implements RicherBusinessRepository {
   private syncInFlight: Promise<void> | null = null
   private reminderTableReady = false
+  private pactaTablesConfirmed = false
 
   constructor(readonly pool: Pool | PoolClient) {}
 
@@ -58,7 +59,9 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       try {
         await syncFolioMasterDataToRicher(pool).catch(() => undefined)
         await syncFolioContractsToRicher(pool).catch(() => undefined)
-        if (await hasPactaTables(pool)) {
+        const pactaPresent = this.pactaTablesConfirmed || await hasPactaTables(pool)
+        if (pactaPresent) {
+          this.pactaTablesConfirmed = true
           await withTransaction(pool, (client) =>
             syncPactaFulfillmentsWithClient(client, SYSTEM_AUTO_SYNC_ACTOR, {}, { assumePactaExists: true }),
           ).catch(() => undefined)

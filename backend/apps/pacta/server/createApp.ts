@@ -22,6 +22,7 @@ import {
   type AuthenticatedRequest,
   type PactaAuthOptions,
 } from './auth.js'
+import { sendConditionalJson } from './conditionalJson.js'
 import { HttpError } from './httpError.js'
 import { PactaBusinessStore } from './pactaBusinessStore.js'
 import type { PactaStore } from './pactaStore.js'
@@ -137,7 +138,7 @@ export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions
     try {
       const actor = requireActor(request as AuthenticatedRequest)
       const bootstrap = await store.loadBootstrapData(actor)
-      response.json({
+      sendConditionalJson(request, response, {
         actor,
         ...bootstrap,
       })
@@ -158,9 +159,15 @@ export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions
     try {
       const actor = requireActor(request as AuthenticatedRequest)
       const img = await store.getSigningAssetImage(actor, String(request.params.id))
+      const etag = `"${img.etag}"`
       response.setHeader('Content-Type', img.mimeType)
-      response.setHeader('ETag', `"${img.etag}"`)
+      response.setHeader('ETag', etag)
       response.setHeader('Cache-Control', 'private, max-age=300')
+      const ifNoneMatch = request.get('if-none-match')
+      if (ifNoneMatch && ifNoneMatch.split(',').map((s) => s.trim()).some((v) => v === '*' || v === etag || v === `W/${etag}`)) {
+        response.status(304).end()
+        return
+      }
       response.send(img.bytes)
     } catch (error) {
       next(error)
@@ -177,7 +184,7 @@ export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions
       const status = statusRaw === 'archived' ? 'archived' : 'active'
       const query = typeof request.query.query === 'string' ? request.query.query : undefined
       const contracts = await store.listContracts(actor, { contractKind, status, query })
-      response.json({ contracts })
+      sendConditionalJson(request, response, { contracts })
     } catch (error) {
       next(error)
     }
@@ -187,7 +194,7 @@ export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions
     try {
       const actor = requireActor(request as AuthenticatedRequest)
       const contract = await store.getContractDetail(actor, String(request.params.id))
-      response.json({ contract })
+      sendConditionalJson(request, response, { contract })
     } catch (error) {
       next(error)
     }
@@ -267,7 +274,7 @@ export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions
           : 'all'
       const query = typeof request.query.query === 'string' ? request.query.query : undefined
       const batches = await store.listDispatchBatches(actor, { stage, query })
-      response.json({ batches })
+      sendConditionalJson(request, response, { batches })
     } catch (error) {
       next(error)
     }
@@ -277,7 +284,7 @@ export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions
     try {
       const actor = requireActor(request as AuthenticatedRequest)
       const batch = await store.getDispatchBatch(actor, String(request.params.id))
-      response.json({ batch })
+      sendConditionalJson(request, response, { batch })
     } catch (error) {
       next(error)
     }

@@ -3,6 +3,7 @@ import { rm } from 'node:fs/promises'
 
 
 import type { AuthenticatedRequest } from './auth.js'
+import { sendConditionalJson } from './conditionalJson.js'
 import { HttpError } from './httpError.js'
 import { extractPdfText } from './pdfTextExtractor.js'
 import { classify } from './ruleEngine.js'
@@ -14,7 +15,7 @@ export function registerExpensesRuleRoutes(app: express.Express, ctx: Pick<Expen
   const { requireActor, requireRuleAdministrator, repository, options, ruleTestUpload, ruleState, userCategoryFolders, finalizeRuleChange, upload } = ctx
   app.get('/api/rules/state', (request, response) => {
     requireActor(request as AuthenticatedRequest)
-    response.json(ruleState())
+    sendConditionalJson(request, response, ruleState(), { readonlyPreview: Boolean((request as AuthenticatedRequest).readonlyPreview) })
   })
   app.put('/api/rules/categories', (request, response) => { const actor = requireRuleAdministrator(request as AuthenticatedRequest); const category = repository.saveCategory(request.body, actor); response.json({ category, ...finalizeRuleChange(actor) }) })
   app.delete('/api/rules/categories/:name', (request, response) => { const actor = requireRuleAdministrator(request as AuthenticatedRequest); const name = stringParam(request, 'name'); repository.deleteCategory(name, actor); finalizeRuleChange(actor); response.json({ deleted: name }) })

@@ -5,6 +5,7 @@ FeishuCompanyOptionMapping,
 FeishuStampOptionMapping
 } from '../shared/types.js'
 import { requireActor,type AuthenticatedRequest } from './auth.js'
+import { sendConditionalJson } from './conditionalJson.js'
 import type { SealCoreSigningAssetStore } from './coreSigningAssets.js'
 import type { CreateAppOptions } from './createApp.js'
 import { HttpError } from './httpError.js'
@@ -39,7 +40,7 @@ export function registerSealIntegrationRoutes(app: express.Express, ctx: {
       canTransferCases ? eligibleTransferUsers() : Promise.resolve([]),
     ])
     const assets = rawAssets.map(publicAsset)
-    response.json({
+    sendConditionalJson(request, response, {
       currentUser: actor,
       assetFolders,
       assets,
@@ -57,7 +58,7 @@ export function registerSealIntegrationRoutes(app: express.Express, ctx: {
       ...((request as AuthenticatedRequest).readonlyPreview ? { restrictedContent: ['私人签名', '个人绑定偏好'] } : {}),
       feishuImportFailures, feishuImportFailuresIncomplete,
       manualCaseCreationEnabled: options.allowManualCases !== false,
-    })
+    }, { readonlyPreview: Boolean((request as AuthenticatedRequest).readonlyPreview) })
   })
 
   app.get('/api/feishu/connections/:connectionId/bind', (request, response) => {

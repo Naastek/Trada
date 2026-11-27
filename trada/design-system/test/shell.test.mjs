@@ -656,3 +656,45 @@ test('AppSwitchMenu and MobileAppSwitch preheat target app entry documents on ho
     dom.window.close()
   }
 })
+
+test('AppSwitchMenu notifies onPrefetchApp and dispatches trada:prefetch-app-entry once per target, and skips on saveData/2g', async () => {
+  const dom = new JSDOM('<!doctype html><div id="root"></div>', { url: 'https://trada.example/trada/folio/', pretendToBeVisual: true })
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  const originalNavigator = globalThis.navigator
+  for (const name of ['window', 'document', 'HTMLElement', 'Element', 'Node']) globalThis[name] = name === 'window' ? dom.window : dom.window[name]
+  const root = createRoot(document.getElementById('root'))
+  try {
+    const callbacks = []
+    const events = []
+    dom.window.addEventListener('trada:prefetch-app-entry', (event) => {
+      events.push(event.detail)
+    })
+    const options = [
+      { key: 'folio', href: '/trada/folio/', label: 'Folio', description: '资料中心', current: true },
+      { key: 'pacta', href: '/trada/pacta/', label: 'Pacta', description: '合同', current: false },
+      { key: 'seal', href: '/trada/seal/', label: 'Seal', description: '用印', current: false },
+    ]
+    await act(async () => root.render(h(AppSwitchMenu, {
+      options,
+      onPrefetchApp: (href) => callbacks.push(href),
+    })))
+    await act(async () => document.querySelector('.sidebar-app-switch__summary').click())
+    const pactaLink = document.querySelector('.sidebar-app-switch__menu a[href="/trada/pacta/"]')
+    await act(async () => { pactaLink.focus() })
+    await act(async () => { pactaLink.focus() })
+    assert.deepEqual(callbacks, ['https://trada.example/trada/pacta/'])
+    assert.deepEqual(events, [{ href: 'https://trada.example/trada/pacta/', pathname: '/trada/pacta/' }])
+
+    Object.defineProperty(globalThis, 'navigator', {
+      value: { onLine: true, connection: { saveData: true, effectiveType: '4g' } },
+      configurable: true,
+    })
+    const sealLink = document.querySelector('.sidebar-app-switch__menu a[href="/trada/seal/"]')
+    await act(async () => { sealLink.focus() })
+    assert.deepEqual(callbacks, ['https://trada.example/trada/pacta/'])
+  } finally {
+    Object.defineProperty(globalThis, 'navigator', { value: originalNavigator, configurable: true })
+    await act(async () => root.unmount())
+    dom.window.close()
+  }
+})

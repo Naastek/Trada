@@ -242,8 +242,8 @@ function shouldSkipAppPrefetch(): boolean {
   return false
 }
 
-/** Best-effort browser resource hint: prefetches the target app entry document on hover/focus/touch. */
-function prefetchAppEntry(href: string): void {
+/** Best-effort browser resource hint: prefetches the target app entry document and notifies host asset warmers. */
+function prefetchAppEntry(href: string, onPrefetchApp?: (targetHref: string) => void): void {
   if (shouldSkipAppPrefetch()) return
   const head = document.head
   if (!head) return
@@ -263,6 +263,12 @@ function prefetchAppEntry(href: string): void {
   link.href = targetUrl.href
   link.dataset.tradaAppPrefetch = cacheKey
   head.appendChild(link)
+  onPrefetchApp?.(targetUrl.href)
+  if (typeof window.CustomEvent === 'function' && typeof window.dispatchEvent === 'function') {
+    window.dispatchEvent(new window.CustomEvent('trada:prefetch-app-entry', {
+      detail: { href: targetUrl.href, pathname: cacheKey },
+    }))
+  }
 }
 
 function isNoHoverTouchDevice(): boolean {
@@ -287,11 +293,13 @@ export function AppSwitchMenu({
   collapsed = false,
   label = '所有应用',
   overviewHref = TRADA_OVERVIEW_PATH,
+  onPrefetchApp,
 }: {
   options: readonly AppSwitchMenuOption[]
   collapsed?: boolean
   label?: string
   overviewHref?: string
+  onPrefetchApp?: (href: string) => void
 }) {
   const [open, setOpen] = useState(false)
   const [keyboardOpen, setKeyboardOpen] = useState(false)
@@ -314,7 +322,7 @@ export function AppSwitchMenu({
     cancelOptionPrefetch()
     prefetchTimerRef.current = window.setTimeout(() => {
       prefetchTimerRef.current = null
-      void prefetchAppEntry(href)
+      void prefetchAppEntry(href, onPrefetchApp)
     }, APP_SWITCH_PREFETCH_DELAY_MS)
   }
 
@@ -448,8 +456,8 @@ export function AppSwitchMenu({
             href={overviewHref}
             onMouseEnter={() => scheduleOptionPrefetch(overviewHref, overviewCurrent)}
             onMouseLeave={cancelOptionPrefetch}
-            onFocus={() => { if (!overviewCurrent) void prefetchAppEntry(overviewHref) }}
-            onPointerDown={() => { if (!overviewCurrent) void prefetchAppEntry(overviewHref) }}
+            onFocus={() => { if (!overviewCurrent) void prefetchAppEntry(overviewHref, onPrefetchApp) }}
+            onPointerDown={() => { if (!overviewCurrent) void prefetchAppEntry(overviewHref, onPrefetchApp) }}
             onClick={(event) => handleLinkNavigation(event, overviewHref, overviewCurrent)}
           >
             <span className="sidebar-app-switch__option-name">进入所有应用</span>
@@ -471,8 +479,8 @@ export function AppSwitchMenu({
                 key={option.key}
                 onMouseEnter={() => scheduleOptionPrefetch(option.href, option.current)}
                 onMouseLeave={cancelOptionPrefetch}
-                onFocus={() => { if (!option.current) void prefetchAppEntry(option.href) }}
-                onPointerDown={() => { if (!option.current) void prefetchAppEntry(option.href) }}
+                onFocus={() => { if (!option.current) void prefetchAppEntry(option.href, onPrefetchApp) }}
+                onPointerDown={() => { if (!option.current) void prefetchAppEntry(option.href, onPrefetchApp) }}
                 onClick={(event) => handleLinkNavigation(event, option.href, option.current)}
               >
                 <span className="sidebar-app-switch__option-name">{option.description}</span>
@@ -535,11 +543,13 @@ export function MobileAppSwitch({
   onSelect,
   standalone = false,
   overviewHref = TRADA_OVERVIEW_PATH,
+  onPrefetchApp,
 }: {
   options: readonly AppSwitchMenuOption[]
   onSelect?: () => void
   standalone?: boolean
   overviewHref?: string
+  onPrefetchApp?: (href: string) => void
 }) {
   const headingId = useId()
   const [pendingKey, setPendingKey] = useState<string | null>(null)
@@ -584,8 +594,8 @@ export function MobileAppSwitch({
       className={`mobile-menu__item mobile-app-switch__option mobile-app-switch__overview${overviewCurrent ? ' mobile-menu__item--active' : ''}${overviewPending ? ' mobile-app-switch__option--pending' : ''}`}
       data-navigating={overviewPending || undefined}
       href={overviewHref}
-      onFocus={() => { if (!overviewCurrent) void prefetchAppEntry(overviewHref) }}
-      onPointerDown={() => { if (!overviewCurrent) void prefetchAppEntry(overviewHref) }}
+      onFocus={() => { if (!overviewCurrent) void prefetchAppEntry(overviewHref, onPrefetchApp) }}
+      onPointerDown={() => { if (!overviewCurrent) void prefetchAppEntry(overviewHref, onPrefetchApp) }}
       onClick={(event) => handleNavigationClick(event, '__overview__', overviewHref, overviewCurrent)}
     >
       <strong>进入所有应用</strong>
@@ -600,8 +610,8 @@ export function MobileAppSwitch({
             <a aria-busy={isPending || undefined} aria-current={option.current ? 'page' : undefined} aria-label={`${option.label} ${option.description}`}
               className={`mobile-menu__item mobile-app-switch__option${option.current ? ' mobile-menu__item--active' : ''}${isPending ? ' mobile-app-switch__option--pending' : ''}`}
               data-navigating={isPending || undefined} href={option.href} key={option.key}
-              onFocus={() => { if (!option.current) void prefetchAppEntry(option.href) }}
-              onPointerDown={() => { if (!option.current) void prefetchAppEntry(option.href) }}
+              onFocus={() => { if (!option.current) void prefetchAppEntry(option.href, onPrefetchApp) }}
+              onPointerDown={() => { if (!option.current) void prefetchAppEntry(option.href, onPrefetchApp) }}
               onClick={(event) => handleNavigationClick(event, option.key, option.href, option.current)}>
               <strong>{option.description}</strong>
               <span>{isPending ? <><LoaderCircle aria-hidden="true" className="trada-button__spinner" size={12} /> 正在打开…</> : option.label}</span>
@@ -962,6 +972,7 @@ export function AppShell({
   sidebarLabel,
   releaseUpdateCheck,
   onlinePresence,
+  onPrefetchApp,
   children,
 }: {
   collapsed: boolean
@@ -1000,6 +1011,8 @@ export function AppShell({
   }
   /** Optional online-presence handle overrides for tests and controlled environments. */
   onlinePresence?: OnlinePresenceOptions
+  /** Optional host callback invoked when an app switch item triggers entry prefetching. */
+  onPrefetchApp?: (href: string) => void
   children: ReactNode
 }) {
   const mobileTitle = mobile.title ?? brand.title
@@ -1281,7 +1294,7 @@ export function AppShell({
           <>
             <div className="mobile-menu__scrim" aria-hidden="true" onClick={() => setAppSwitchOpen(false)} />
             <div className="mobile-menu mobile-app-switch-panel" ref={node => { mobileMenuRef.current = node }}>
-              <MobileAppSwitch options={appSwitchOptions} standalone onSelect={() => setAppSwitchOpen(false)} />
+              <MobileAppSwitch options={appSwitchOptions} standalone onPrefetchApp={onPrefetchApp} onSelect={() => setAppSwitchOpen(false)} />
             </div>
           </>
         ) : null}
@@ -1369,7 +1382,7 @@ export function AppShell({
         ) : null}
         <div className="sidebar-switch-cluster">
           <SidebarReleaseVersion version={version} appKey={currentAppKey} collapsed={collapsed} updateAvailable={showUpdateIndicator ? availableUpdate : null} onOpenUpdate={openUpdateNotice} onlinePresence={onlinePresenceEnabled ? { state: onlinePresenceState, hoverCloseDelayMs: onlinePresence?.hoverCloseDelayMs } : undefined} />
-          <AppSwitchMenu options={appSwitchOptions} collapsed={collapsed} />
+          <AppSwitchMenu options={appSwitchOptions} collapsed={collapsed} onPrefetchApp={onPrefetchApp} />
         </div>
         <div className="sidebar-end">
           <div className="sidebar-footer">{footer}</div>

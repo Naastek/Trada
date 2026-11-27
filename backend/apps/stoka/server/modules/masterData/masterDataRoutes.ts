@@ -1,4 +1,5 @@
 import { createMutationAwareRouter } from '../../shared/mutationHandlerCompletion.js'
+import { sendConditionalJson } from '../../shared/conditionalJson.js'
 import { HttpError } from '../../shared/errors.js'
 import { assertCanAccessCustomer, customerScopeQuery, getEffectivePermissionKeys, requireAnyPermission, requireAuth, requirePermission } from '../auth/permissions.js'
 import { withAutomaticCalculation } from '../calculation/autoCalculation.js'
@@ -84,7 +85,7 @@ export function createMasterDataRoutes() {
       )
       const enriched = await enrichProductsWithCoreFolio(request.pool, result.rows as Record<string, unknown>[])
       const rows = await enrichProductsWithPlanningMeta(request.pool, enriched)
-      response.json({ rows })
+      sendConditionalJson(request, response, { rows }, { readonlyPreview: Boolean(request.currentUser?.readonlyPreview) })
     } catch (error) {
       next(error)
     }
@@ -110,7 +111,7 @@ export function createMasterDataRoutes() {
   ]
   router.get('/planning-products', requireAuth, async (request, response, next) => {
     try {
-      response.json(await listPlanningProducts(request.pool))
+      sendConditionalJson(request, response, await listPlanningProducts(request.pool), { readonlyPreview: Boolean(request.currentUser?.readonlyPreview) })
     } catch (error) {
       next(error)
     }
@@ -127,7 +128,7 @@ export function createMasterDataRoutes() {
     }
   })
   router.get('/product-units', requireAuth, async (request, response, next) => {
-    try { response.json({ rows: await listProductUnits(request.pool) }) } catch (error) { next(error) }
+    try { sendConditionalJson(request, response, { rows: await listProductUnits(request.pool) }, { readonlyPreview: Boolean(request.currentUser?.readonlyPreview) }) } catch (error) { next(error) }
   })
   router.post('/product-units', ...manageMasterData, async (request, response, next) => {
     try {
@@ -159,14 +160,14 @@ export function createMasterDataRoutes() {
       )
       const enriched = await enrichCustomersWithCoreFolio(request.pool, result.rows as Record<string, unknown>[])
       const rows = await enrichCustomersWithPlanningMeta(request.pool, enriched)
-      response.json({ rows })
+      sendConditionalJson(request, response, { rows }, { readonlyPreview: Boolean(request.currentUser?.readonlyPreview) })
     } catch (error) {
       next(error)
     }
   })
   router.get('/planning-customers', requireAuth, async (request, response, next) => {
     try {
-      response.json(await listPlanningCustomers(request.pool))
+      sendConditionalJson(request, response, await listPlanningCustomers(request.pool), { readonlyPreview: Boolean(request.currentUser?.readonlyPreview) })
     } catch (error) {
       next(error)
     }

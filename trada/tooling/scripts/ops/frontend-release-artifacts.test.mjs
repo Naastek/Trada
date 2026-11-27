@@ -267,19 +267,24 @@ test('successive frontend dependency upgrades survive candidate cleanup and reje
 test('isCarryableHashedAsset admits Vite and Stoka hashed assets and rejects unhashed or unsafe files', () => {
   for (const ok of [
     'assets/index-B7k2x9Qa.js',
+    'assets/index-B7k2x9Qa.js.gz',
     'assets/pdf.worker.min-Ck9x12ab.mjs',
+    'assets/pdf.worker.min-Ck9x12ab.mjs.gz',
     'assets/style-1a2b3c4d.css',
+    'assets/style-1a2b3c4d.css.gz',
     'assets/inter-latin-400-normal-abcdef12.woff2',
     'assets/OrdersPage-C4x8Lp2N-date-picker.js',
   ]) assert.equal(isCarryableHashedAsset(ok), true, ok)
 
   for (const bad of [
     'index.html',
+    'index.html.gz',
     'release-metadata.json',
     'main.js',
     'assets/favicon.svg',
     'assets/trada-favicon.svg',
     'assets/plain.js',
+    'assets/plain.js.gz',
     'assets/.env-12345678.js',
     'assets/app-12345678.test.js',
     'assets/secret-12345678.key',

@@ -65,7 +65,7 @@ export function relocatedMigrationPaths(candidateRoot, baselineRoots, baseline, 
 export const frontendApps = ['passauth', 'formdesk', 'stoka', 'seal', 'expenses', 'richer', 'calculator', 'folio', 'buttercheck', 'label', 'pacta']
 const backendApps = ['formdesk', 'stoka', 'seal', 'expenses', 'richer', 'calculator', 'folio', 'buttercheck', 'label', 'pacta']
 const isFrontendApp = (app) => frontendApps.includes(app)
-const HASHED_ASSET_BASENAME = /^.+-[A-Za-z0-9_-]{8,}(?:-date-picker)?\.(?:[cm]?js|css|woff2?|ttf|otf|svg|png|jpe?g|webp|gif|ico|wasm|map)$/i
+const HASHED_ASSET_BASENAME = /^.+-[A-Za-z0-9_-]{8,}(?:-date-picker)?\.(?:[cm]?js|css|woff2?|ttf|otf|svg|png|jpe?g|webp|gif|ico|wasm|map)(?:\.gz)?$/i
 const NON_PUBLIC_STATIC_NAME = /^\.env(?:\.|$)|\.(?:sqlite|pem|key)$|\.test\.[cm]?[jt]sx?$/i
 
 export function isCarryableHashedAsset(relativePath) {

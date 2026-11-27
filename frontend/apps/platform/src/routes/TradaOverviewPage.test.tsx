@@ -1,20 +1,30 @@
 import '@testing-library/jest-dom/vitest'
-import { screen, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { App } from '../App'
 import { createPassAuthFixture } from '../App.testFixture'
 import { render } from '../App.testHelpers'
+import {
+  TradaOverviewPage,
+  extractAppEntryAssetHints,
+  prefetchTradaAppAssets,
+  resetTradaAppAssetPrefetchForTest,
+} from './TradaOverviewPage'
 
 const { adminAccount, mockFetchForAdmin } = createPassAuthFixture()
 
 describe('TradaOverviewPage integration in PassAuth', () => {
   beforeEach(() => {
     window.history.replaceState(null, '', '/trada/passauth/?view=overview')
+    resetTradaAppAssetPrefetchForTest()
+    document.head.querySelectorAll('link[data-trada-app-prefetch]').forEach((node) => node.remove())
   })
 
   afterEach(() => {
     vi.unstubAllGlobals()
+    resetTradaAppAssetPrefetchForTest()
+    document.head.querySelectorAll('link[data-trada-app-prefetch]').forEach((node) => node.remove())
   })
 
   it('renders standalone 所有应用 page with clean app cards and cross-app business flowcharts without redundant controls', async () => {
@@ -95,5 +105,109 @@ describe('TradaOverviewPage integration in PassAuth', () => {
 
     expect(await screen.findByRole('region', { name: '计划测算与订单制单盖章 跨软件流程' })).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: '计划测算与订单制单盖章' })).toHaveAttribute('aria-selected', 'true')
+  })
+
+  it('extracts only same-origin /trada/<app>/assets/ scripts and stylesheets and prefetches authorized apps on hover/focus with deduplication', async () => {
+    const hints = extractAppEntryAssetHints(
+      `<!doctype html><html><head>
+        <script type="module" crossorigin src="/trada/richer/assets/index-AAA11111.js"></script>
+        <link rel="modulepreload" crossorigin href="/trada/richer/assets/vendor-BBB22222.js" />
+        <link rel="stylesheet" crossorigin href="/trada/richer/assets/index-CCC33333.css" />
+        <script type="module" src="https://evil.example/trada/richer/assets/bad.js"></script>
+        <link rel="stylesheet" href="/trada/other/assets/wrong.css" />
+      </head></html>`,
+      new URL('https://trada.example/trada/richer/'),
+    )
+    expect(hints).toEqual([
+      { href: 'https://trada.example/trada/richer/assets/index-AAA11111.js', as: 'script', crossOrigin: true },
+      { href: 'https://trada.example/trada/richer/assets/vendor-BBB22222.js', as: 'script', crossOrigin: true },
+      { href: 'https://trada.example/trada/richer/assets/index-CCC33333.css', as: 'style', crossOrigin: true },
+    ])
+
+    const fetchedUrls: string[] = []
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      fetchedUrls.push(url)
+      if (url.includes('/trada/formdesk/')) {
+        return new Response(
+          `<!doctype html><html><head>
+            <script type="module" crossorigin src="/trada/formdesk/assets/index-DDD44444.js"></script>
+            <link rel="stylesheet" crossorigin href="/trada/formdesk/assets/index-EEE55555.css" />
+          </head></html>`,
+          { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } },
+        )
+      }
+      if (url.includes('/trada/folio/')) {
+        return new Response(
+          `<!doctype html><html><head>
+            <script type="module" crossorigin src="/trada/folio/assets/index-FFF66666.js"></script>
+          </head></html>`,
+          { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } },
+        )
+      }
+      return new Response('', { status: 404 })
+    }))
+
+    const limitedAccount = {
+      ...adminAccount,
+      id: 'user-limited',
+      username: 'limited-user',
+      displayName: '受限成员',
+      status: 'active' as const,
+      mustChangePassword: false,
+      isPlatformAdmin: false,
+      grants: [
+        { accountId: 'user-limited', moduleKey: 'formdesk' as const, enabled: true },
+        { accountId: 'user-limited', moduleKey: 'folio' as const, enabled: true },
+      ],
+    }
+
+    render(
+      <TradaOverviewPage
+        account={limitedAccount}
+        loggingOut={false}
+        selectedFlow="master-contract"
+        onLogout={() => {}}
+        onOpenAccountCenter={() => {}}
+        onSelectFlow={() => {}}
+      />,
+    )
+
+    const formdeskCard = screen.getByRole('link', { name: /制单\s*FormDesk/i })
+    fireEvent.focus(formdeskCard)
+    fireEvent.pointerDown(formdeskCard)
+
+    await waitFor(() => {
+      const links = [...document.head.querySelectorAll('link[rel="prefetch"]')].map((el) => ({
+        href: new URL(el.getAttribute('href') ?? '', window.location.origin).pathname,
+        as: el.getAttribute('as'),
+      }))
+      expect(links).toContainEqual({ href: '/trada/formdesk/assets/index-DDD44444.js', as: 'script' })
+      expect(links).toContainEqual({ href: '/trada/formdesk/assets/index-EEE55555.css', as: 'style' })
+    })
+
+    // Repeated focus/pointerdown on formdesk only fetched its HTML once.
+    expect(fetchedUrls.filter((u) => u.includes('/trada/formdesk/'))).toHaveLength(1)
+    // Unauthorized richer must never be prefetched.
+    expect(fetchedUrls.some((u) => u.includes('/trada/richer/'))).toBe(false)
+  })
+
+  it('skips asset prefetching on saveData or 2g connections', () => {
+    const fetchSpy = vi.fn()
+    vi.stubGlobal('fetch', fetchSpy)
+    const originalConnection = (navigator as Navigator & { connection?: unknown }).connection
+    Object.defineProperty(navigator, 'connection', {
+      value: { saveData: false, effectiveType: '2g' },
+      configurable: true,
+    })
+    try {
+      prefetchTradaAppAssets('/trada/richer/')
+      expect(fetchSpy).not.toHaveBeenCalled()
+    } finally {
+      Object.defineProperty(navigator, 'connection', {
+        value: originalConnection,
+        configurable: true,
+      })
+    }
   })
 })

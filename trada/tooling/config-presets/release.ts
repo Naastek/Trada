@@ -1,11 +1,48 @@
 import { ModuleKind, ScriptTarget, transpileModule } from 'typescript'
-import { cp, mkdir, readFile, writeFile, rm } from 'node:fs/promises'
+import { cp, mkdir, readdir, readFile, writeFile, rm } from 'node:fs/promises'
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { resolve } from 'node:path'
+import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { gzipSync } from 'node:zlib'
 import type { Plugin } from 'vite'
 import { preparePublicStatic } from '../scripts/ops/public-static-files.mjs'
 import { resolveReleaseMetadata } from '../scripts/release/resolve-release-metadata.mjs'
+
+const PRECOMPRESS_MIN_BYTES = 1024
+const PRECOMPRESS_EXTENSIONS = /\.(?:[cm]?js|css|svg|json|wasm)$/i
+
+/** Pre-generates level-9 `.gz` siblings for compressible static assets so Nginx `gzip_static` / Express serve them at zero CPU cost. */
+export async function precompressStaticAssets(root: string, { onlyAssetsDir = true } = {}): Promise<string[]> {
+  const targetRoot = onlyAssetsDir ? join(root, 'assets') : root
+  const generated: string[] = []
+  async function visit(directory: string, prefix: string): Promise<void> {
+    let entries
+    try {
+      entries = await readdir(directory, { withFileTypes: true })
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException)?.code === 'ENOENT') return
+      throw error
+    }
+    for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+      if (entry.isSymbolicLink()) continue
+      const fullPath = join(directory, entry.name)
+      const relative = prefix ? `${prefix}/${entry.name}` : entry.name
+      if (entry.isDirectory()) {
+        await visit(fullPath, relative)
+        continue
+      }
+      if (!entry.isFile() || !PRECOMPRESS_EXTENSIONS.test(entry.name)) continue
+      const raw = await readFile(fullPath)
+      if (raw.byteLength < PRECOMPRESS_MIN_BYTES) continue
+      const compressed = gzipSync(raw, { level: 9 })
+      if (compressed.byteLength >= raw.byteLength) continue
+      await writeFile(`${fullPath}.gz`, compressed)
+      generated.push(`${relative}.gz`)
+    }
+  }
+  await visit(targetRoot, onlyAssetsDir ? 'assets' : '')
+  return generated
+}
 
 const SHARED_FONT_ROUTE = /^\/trada\/fonts\/([a-z0-9-]+)\/(face\.css|[A-Za-z0-9._-]+\.woff2)$/
 
@@ -143,6 +180,7 @@ export function createTradaReleasePlugin({ appKey = 'passauth', launcher = false
     },
     async closeBundle() {
       if (!building) return
+      await precompressStaticAssets(appOutput, { onlyAssetsDir: true })
       preparePublicStatic(appOutput)
       if (!launcher) return
       const output = resolve(appRoot, 'dist-selector')
@@ -161,6 +199,7 @@ export function createTradaReleasePlugin({ appKey = 'passauth', launcher = false
       await writeFile(resolve(output, 'install.js'), `${outputText}\n${install}`)
       await copyLauncherTypography(repoRoot, output)
       await writeFile(resolve(output, 'index.html'), renderReleaseLauncher(template, metadata))
+      await precompressStaticAssets(output, { onlyAssetsDir: false })
       preparePublicStatic(output)
     },
   }

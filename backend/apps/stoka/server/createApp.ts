@@ -5,6 +5,7 @@ import { readonlyPreviewRead } from './readonlyPreviewPolicy.js'
 import { createPersonalPlanRoutes } from './modules/customerPlan/personalPlanRoutes.js'
 import { withPersonalPlanView } from './modules/customerPlan/personalPlanView.js'
 import { createDataEventRoutes } from './modules/dataEvents/dataEvents.js'
+import { existsSync } from 'node:fs'
 import path from 'path'
 import { fileURLToPath } from 'url'
 import cookieParser from 'cookie-parser'
@@ -377,6 +378,42 @@ export function createApp(options: CreateAppOptions = {}) {
   })
 
   const distPath = resolveClientDistPath(import.meta.url, options.frontendDistPath ?? env.FRONTEND_DIST_PATH)
+  const PRECOMPRESSED_ASSET_TYPES: Record<string, string> = {
+    '.js': 'application/javascript; charset=utf-8',
+    '.mjs': 'application/javascript; charset=utf-8',
+    '.cjs': 'application/javascript; charset=utf-8',
+    '.css': 'text/css; charset=utf-8',
+    '.svg': 'image/svg+xml',
+    '.json': 'application/json; charset=utf-8',
+    '.wasm': 'application/wasm',
+  }
+  app.use((request, response, next) => {
+    if ((request.method !== 'GET' && request.method !== 'HEAD') || !request.path.startsWith('/assets/') || request.path.endsWith('.gz')) {
+      next()
+      return
+    }
+    const acceptEncoding = String(request.headers['accept-encoding'] ?? '')
+    if (!/\bgzip\b/i.test(acceptEncoding)) {
+      next()
+      return
+    }
+    const ext = path.extname(request.path).toLowerCase()
+    const contentType = PRECOMPRESSED_ASSET_TYPES[ext]
+    if (!contentType) {
+      next()
+      return
+    }
+    const candidate = path.resolve(distPath, `.${request.path}.gz`)
+    if (!candidate.startsWith(`${path.resolve(distPath, 'assets')}${path.sep}`) || !existsSync(candidate)) {
+      next()
+      return
+    }
+    response.setHeader('Content-Encoding', 'gzip')
+    response.setHeader('Content-Type', contentType)
+    response.vary('Accept-Encoding')
+    request.url = `${request.path}.gz${request.url.includes('?') ? request.url.slice(request.url.indexOf('?')) : ''}`
+    next()
+  })
   app.use(express.static(distPath, {
     setHeaders: (response, filePath) => {
       const filename = path.basename(filePath)

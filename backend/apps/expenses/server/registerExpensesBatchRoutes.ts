@@ -5,6 +5,7 @@ import { join,resolve } from 'node:path'
 
 
 import type { AuthenticatedRequest, ExpensesActor } from './auth.js'
+import { sendConditionalJson } from './conditionalJson.js'
 import { HttpError } from './httpError.js'
 import { recognizeInvoiceAmount } from './invoiceAmount.js'
 import { extractInvoiceIdentity } from './invoiceIdentity.js'
@@ -64,7 +65,7 @@ export function registerExpensesBatchRoutes(app: express.Express, ctx: Pick<Expe
   })
   app.get('/api/batches', (request, response) => {
     const actor = requireActor(request as AuthenticatedRequest)
-    response.json({ batches: repository.listBatches(actor.authUserId) })
+    sendConditionalJson(request, response, { batches: repository.listBatches(actor.authUserId) }, { readonlyPreview: Boolean((request as AuthenticatedRequest).readonlyPreview) })
   })
   app.delete('/api/batches', async (request, response, next) => {
     try {

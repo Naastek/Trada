@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { ArrowDown, LayoutGrid, LogOut, UserCircle2 } from 'lucide-react'
 import type { RuntimeEnabledAppKey } from '@trada/shared/appManifest'
 import { Button } from '@trada/ui/controls'
@@ -22,6 +22,188 @@ interface TradaOverviewPageProps {
   onSelectFlow: (flowId: WorkflowChainId) => void
   onOpenAccountCenter: () => void
   onLogout: () => void
+}
+
+type NetworkConnectionLike = {
+  saveData?: boolean
+  effectiveType?: string
+}
+
+type AppAssetHint = {
+  href: string
+  as: 'script' | 'style'
+  crossOrigin: boolean
+}
+
+const OVERVIEW_HOVER_PREFETCH_DELAY_MS = 60
+const OVERVIEW_IDLE_PREFETCH_FALLBACK_MS = 600
+const MAX_CONCURRENT_APP_PREFETCH = 2
+const prefetchedAppEntries = new Set<string>()
+const pendingAppEntries = new Set<string>()
+const appPrefetchQueue: string[] = []
+let activeAppPrefetchCount = 0
+
+function shouldSkipAppAssetPrefetch(): boolean {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return true
+  if (typeof navigator !== 'undefined') {
+    if (navigator.onLine === false) return true
+    const connection = (navigator as Navigator & { connection?: NetworkConnectionLike }).connection
+    if (connection?.saveData) return true
+    if (connection?.effectiveType === '2g' || connection?.effectiveType === 'slow-2g') return true
+  }
+  return false
+}
+
+function normalizeTradaAppUrl(href: string): URL | null {
+  if (typeof window === 'undefined') return null
+  try {
+    const targetUrl = new URL(href, window.location.origin)
+    if (targetUrl.origin !== window.location.origin || !targetUrl.pathname.startsWith('/trada/')) {
+      return null
+    }
+    return targetUrl
+  } catch {
+    return null
+  }
+}
+
+function appAssetPathPrefix(appPathname: string): string | null {
+  const match = /^\/trada\/([a-z0-9-]+)(?:\/|$)/i.exec(appPathname)
+  if (!match) return null
+  return `/trada/${match[1]}/assets/`
+}
+
+function injectPrefetchLink(href: string, as: 'document' | 'script' | 'style', dataKey: string, crossOrigin = false): void {
+  const head = document.head
+  if (!head) return
+  const escapedKey = typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+    ? CSS.escape(dataKey)
+    : dataKey.replace(/"/g, '\\"')
+  if (head.querySelector(`link[rel="prefetch"][data-trada-app-prefetch="${escapedKey}"]`)) {
+    return
+  }
+  const link = document.createElement('link')
+  link.rel = 'prefetch'
+  link.setAttribute('as', as)
+  if (crossOrigin) {
+    link.setAttribute('crossorigin', 'anonymous')
+  }
+  link.href = href
+  link.dataset.tradaAppPrefetch = dataKey
+  head.appendChild(link)
+}
+
+export function extractAppEntryAssetHints(html: string, appUrl: URL): AppAssetHint[] {
+  const assetPrefix = appAssetPathPrefix(appUrl.pathname)
+  if (!assetPrefix) return []
+  const hints: AppAssetHint[] = []
+  const seen = new Set<string>()
+
+  const register = (rawPath: string | null, as: 'script' | 'style', crossOrigin: boolean) => {
+    if (!rawPath) return
+    let resolved: URL
+    try {
+      resolved = new URL(rawPath, appUrl)
+    } catch {
+      return
+    }
+    if (resolved.origin !== appUrl.origin || !resolved.pathname.startsWith(assetPrefix)) return
+    const key = `${as}:${resolved.pathname}`
+    if (seen.has(key)) return
+    seen.add(key)
+    hints.push({ href: resolved.href, as, crossOrigin })
+  }
+
+  if (typeof DOMParser === 'function') {
+    const doc = new DOMParser().parseFromString(html, 'text/html')
+    for (const script of doc.querySelectorAll('script[type="module"][src]')) {
+      register(script.getAttribute('src'), 'script', script.hasAttribute('crossorigin') || true)
+    }
+    for (const link of doc.querySelectorAll('link[rel="modulepreload"][href]')) {
+      register(link.getAttribute('href'), 'script', true)
+    }
+    for (const link of doc.querySelectorAll('link[rel="stylesheet"][href]')) {
+      register(link.getAttribute('href'), 'style', link.hasAttribute('crossorigin'))
+    }
+    return hints
+  }
+
+  for (const match of html.matchAll(/<script\b[^>]*type=["']module["'][^>]*src=["']([^"']+)["'][^>]*>/gi)) {
+    register(match[1], 'script', true)
+  }
+  for (const match of html.matchAll(/<link\b[^>]*rel=["']modulepreload["'][^>]*href=["']([^"']+)["'][^>]*>/gi)) {
+    register(match[1], 'script', true)
+  }
+  for (const match of html.matchAll(/<link\b[^>]*rel=["']stylesheet["'][^>]*href=["']([^"']+)["'][^>]*>/gi)) {
+    register(match[1], 'style', /\bcrossorigin\b/i.test(match[0]))
+  }
+  return hints
+}
+
+async function fetchAndPrefetchAppAssets(appUrl: URL): Promise<void> {
+  if (typeof fetch !== 'function') return
+  try {
+    const response = await fetch(appUrl.href, {
+      credentials: 'same-origin',
+      headers: { Accept: 'text/html' },
+    })
+    if (!response.ok) return
+    const contentType = response.headers.get('content-type') ?? ''
+    if (contentType && !contentType.toLowerCase().includes('text/html')) return
+    const html = await response.text()
+    if (shouldSkipAppAssetPrefetch()) return
+    const hints = extractAppEntryAssetHints(html, appUrl)
+    for (const hint of hints) {
+      const key = `${hint.as}:${new URL(hint.href).pathname}`
+      injectPrefetchLink(hint.href, hint.as, key, hint.crossOrigin)
+    }
+  } catch {
+    // Best-effort prefetch; swallow network/offline errors silently.
+  }
+}
+
+function drainAppPrefetchQueue(): void {
+  while (activeAppPrefetchCount < MAX_CONCURRENT_APP_PREFETCH && appPrefetchQueue.length > 0) {
+    if (shouldSkipAppAssetPrefetch()) {
+      appPrefetchQueue.length = 0
+      pendingAppEntries.clear()
+      return
+    }
+    const nextHref = appPrefetchQueue.shift()!
+    const targetUrl = normalizeTradaAppUrl(nextHref)
+    if (!targetUrl) continue
+    const cacheKey = targetUrl.pathname
+    if (prefetchedAppEntries.has(cacheKey)) {
+      pendingAppEntries.delete(cacheKey)
+      continue
+    }
+    prefetchedAppEntries.add(cacheKey)
+    injectPrefetchLink(targetUrl.href, 'document', cacheKey, false)
+    activeAppPrefetchCount += 1
+    void fetchAndPrefetchAppAssets(targetUrl).finally(() => {
+      pendingAppEntries.delete(cacheKey)
+      activeAppPrefetchCount = Math.max(0, activeAppPrefetchCount - 1)
+      drainAppPrefetchQueue()
+    })
+  }
+}
+
+export function prefetchTradaAppAssets(href: string): void {
+  if (shouldSkipAppAssetPrefetch()) return
+  const targetUrl = normalizeTradaAppUrl(href)
+  if (!targetUrl) return
+  const cacheKey = targetUrl.pathname
+  if (prefetchedAppEntries.has(cacheKey) || pendingAppEntries.has(cacheKey)) return
+  pendingAppEntries.add(cacheKey)
+  appPrefetchQueue.push(targetUrl.href)
+  drainAppPrefetchQueue()
+}
+
+export function resetTradaAppAssetPrefetchForTest(): void {
+  prefetchedAppEntries.clear()
+  pendingAppEntries.clear()
+  appPrefetchQueue.length = 0
+  activeAppPrefetchCount = 0
 }
 
 function accountDisplayName(account: CurrentAccount) {
@@ -110,7 +292,19 @@ function computeEdgeGeometry(from: NodeRect, to: NodeRect): { d: string; labelX:
   }
 }
 
-function WorkflowCanvas({ chain }: { chain: WorkflowChain }) {
+function WorkflowCanvas({
+  chain,
+  account,
+  onHoverPrefetch,
+  onCancelHoverPrefetch,
+  onImmediatePrefetch,
+}: {
+  chain: WorkflowChain
+  account: CurrentAccount
+  onHoverPrefetch: (href: string) => void
+  onCancelHoverPrefetch: () => void
+  onImmediatePrefetch: (href: string) => void
+}) {
   const layout = useMemo(() => buildNodeLayout(chain), [chain])
   const edgeByFrom = useMemo(() => {
     const map = new Map<string, WorkflowFlowEdge[]>()
@@ -184,6 +378,7 @@ function WorkflowCanvas({ chain }: { chain: WorkflowChain }) {
             const rect = layout.rects.get(node.id)
             const app = TRADA_APP_ENTRY_BY_KEY.get(node.appKey)
             if (!rect || !app) return null
+            const canPrefetch = canAccessApp(account, node.appKey)
             return (
               <div
                 className={`trada-flow-node trada-flow-node--${app.category}`}
@@ -194,6 +389,9 @@ function WorkflowCanvas({ chain }: { chain: WorkflowChain }) {
                   width: `${rect.width}px`,
                   height: `${rect.height}px`,
                 }}
+                onMouseEnter={canPrefetch ? () => onHoverPrefetch(app.href) : undefined}
+                onMouseLeave={canPrefetch ? onCancelHoverPrefetch : undefined}
+                onPointerDown={canPrefetch ? () => onImmediatePrefetch(app.href) : undefined}
               >
                 <div className="trada-flow-node__app">
                   <span className="trada-flow-node__app-cn">{app.chineseName}</span>
@@ -222,7 +420,10 @@ function WorkflowCanvas({ chain }: { chain: WorkflowChain }) {
                   : undefined
                 return (
                   <li className="trada-flow-mobile-step" key={node.id}>
-                    <div className={`trada-flow-node trada-flow-node--mobile trada-flow-node--${app.category}`}>
+                    <div
+                      className={`trada-flow-node trada-flow-node--mobile trada-flow-node--${app.category}`}
+                      onPointerDown={canAccessApp(account, node.appKey) ? () => onImmediatePrefetch(app.href) : undefined}
+                    >
                       <div className="trada-flow-node__app">
                         <span className="trada-flow-node__app-cn">{app.chineseName}</span>
                         <span className="trada-flow-node__app-en">{app.label}</span>
@@ -257,6 +458,74 @@ export function TradaOverviewPage({
 }: TradaOverviewPageProps) {
   const activeChain = TRADA_WORKFLOW_CHAIN_BY_ID.get(selectedFlow)
     ?? TRADA_WORKFLOW_CHAIN_BY_ID.get(DEFAULT_WORKFLOW_CHAIN_ID)!
+  const hoverPrefetchTimerRef = useRef<number | null>(null)
+
+  const cancelHoverPrefetch = () => {
+    if (hoverPrefetchTimerRef.current !== null) {
+      window.clearTimeout(hoverPrefetchTimerRef.current)
+      hoverPrefetchTimerRef.current = null
+    }
+  }
+
+  const scheduleHoverPrefetch = (href: string) => {
+    cancelHoverPrefetch()
+    hoverPrefetchTimerRef.current = window.setTimeout(() => {
+      hoverPrefetchTimerRef.current = null
+      prefetchTradaAppAssets(href)
+    }, OVERVIEW_HOVER_PREFETCH_DELAY_MS)
+  }
+
+  const idlePrefetchHrefs = useMemo(() => {
+    const ordered: string[] = []
+    const seen = new Set<string>()
+    const addKey = (appKey: RuntimeEnabledAppKey) => {
+      if (appKey === 'passauth' || !canAccessApp(account, appKey)) return
+      const entry = TRADA_APP_ENTRY_BY_KEY.get(appKey)
+      if (!entry || seen.has(entry.href)) return
+      seen.add(entry.href)
+      ordered.push(entry.href)
+    }
+    for (const node of activeChain.nodes) {
+      addKey(node.appKey)
+    }
+    for (const group of TRADA_APP_GROUPS) {
+      for (const entry of group.apps) {
+        addKey(entry.key)
+      }
+    }
+    return ordered
+  }, [account, activeChain])
+
+  useEffect(() => {
+    return () => cancelHoverPrefetch()
+  }, [])
+
+  useEffect(() => {
+    if (idlePrefetchHrefs.length === 0 || shouldSkipAppAssetPrefetch()) return undefined
+    let cancelled = false
+    const startWarmup = () => {
+      if (cancelled || shouldSkipAppAssetPrefetch()) return
+      for (const href of idlePrefetchHrefs) {
+        prefetchTradaAppAssets(href)
+      }
+    }
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout?: number }) => number
+      cancelIdleCallback?: (id: number) => void
+    }
+    if (typeof win.requestIdleCallback === 'function') {
+      const idleId = win.requestIdleCallback(startWarmup, { timeout: 2000 })
+      return () => {
+        cancelled = true
+        win.cancelIdleCallback?.(idleId)
+      }
+    }
+    const timer = window.setTimeout(startWarmup, OVERVIEW_IDLE_PREFETCH_FALLBACK_MS)
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+    }
+  }, [idlePrefetchHrefs])
 
   return (
     <div className="trada-overview-shell">
@@ -305,7 +574,15 @@ export function TradaOverviewPage({
                   {group.apps.map((entry) => {
                     const accessible = canAccessApp(account, entry.key)
                     return accessible ? (
-                      <a className="trada-overview-card" href={entry.href} key={entry.key}>
+                      <a
+                        className="trada-overview-card"
+                        href={entry.href}
+                        key={entry.key}
+                        onMouseEnter={() => scheduleHoverPrefetch(entry.href)}
+                        onMouseLeave={cancelHoverPrefetch}
+                        onFocus={() => prefetchTradaAppAssets(entry.href)}
+                        onPointerDown={() => prefetchTradaAppAssets(entry.href)}
+                      >
                         <strong>{entry.chineseName}</strong>
                         <span>{entry.label}</span>
                       </a>
@@ -344,7 +621,13 @@ export function TradaOverviewPage({
             </div>
           </div>
 
-          <WorkflowCanvas chain={activeChain} />
+          <WorkflowCanvas
+            account={account}
+            chain={activeChain}
+            onCancelHoverPrefetch={cancelHoverPrefetch}
+            onHoverPrefetch={scheduleHoverPrefetch}
+            onImmediatePrefetch={prefetchTradaAppAssets}
+          />
         </section>
       </main>
     </div>

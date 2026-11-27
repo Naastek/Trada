@@ -5,7 +5,8 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { resolveReleaseMetadata } from '../scripts/release/resolve-release-metadata.mjs'
-import { createTradaReleasePlugin, renderReleaseLauncher, copyLauncherTypography, publicReleaseMetadata, publicReleaseIdentity, serveSharedFontAsset } from './release.ts'
+import { createTradaReleasePlugin, precompressStaticAssets, renderReleaseLauncher, copyLauncherTypography, publicReleaseMetadata, publicReleaseIdentity, serveSharedFontAsset } from './release.ts'
+import { gunzipSync } from 'node:zlib'
 
 const repoRoot = fileURLToPath(new URL('../../../', import.meta.url))
 
@@ -158,4 +159,27 @@ test('serveSharedFontAsset serves shared woff2 files with immutable caching and 
 
   const unrelated = await invoke('/trada/formdesk/assets/app.js')
   assert.equal(unrelated.handled, false)
+})
+
+test('precompressStaticAssets generates valid level-9 .gz siblings for compressible assets >= 1024B and skips index.html / small files', async () => {
+  const temporary = await realpath(await mkdtemp(join(tmpdir(), 'trada-precompress-')))
+  try {
+    await mkdir(join(temporary, 'assets'), { recursive: true })
+    const largeJs = `export const payload = ${JSON.stringify('trada-static-precompress-'.repeat(120))}\n`
+    const smallJs = 'export const small = 1\n'
+    await writeFile(join(temporary, 'index.html'), '<html><body>' + 'x'.repeat(2000) + '</body></html>')
+    await writeFile(join(temporary, 'release-metadata.json'), '{"ok":true}')
+    await writeFile(join(temporary, 'assets', 'index-AbCd1234.js'), largeJs)
+    await writeFile(join(temporary, 'assets', 'tiny-AbCd1234.js'), smallJs)
+    await writeFile(join(temporary, 'assets', 'font-AbCd1234.woff2'), Buffer.alloc(4096, 7))
+
+    const generated = await precompressStaticAssets(temporary, { onlyAssetsDir: true })
+    assert.deepEqual(generated, ['assets/index-AbCd1234.js.gz'])
+    const gzBytes = await readFile(join(temporary, 'assets', 'index-AbCd1234.js.gz'))
+    assert.ok(gzBytes.byteLength < Buffer.byteLength(largeJs))
+    assert.equal(gunzipSync(gzBytes).toString('utf8'), largeJs)
+    assert.ok(!(await readdir(temporary)).includes('index.html.gz'))
+  } finally {
+    await rm(temporary, { recursive: true, force: true })
+  }
 })

@@ -4,6 +4,7 @@ import type {
 SealCaseRecord
 } from '../shared/types.js'
 import { type AuthenticatedRequest } from './auth.js'
+import { sendConditionalJson } from './conditionalJson.js'
 import type { CreateAppOptions } from './createApp.js'
 import { isSupportedContractFile,type PdfConverter } from './documentConverter.js'
 import { HttpError } from './httpError.js'
@@ -27,7 +28,7 @@ export function registerSealCaseRoutes(app: express.Express, ctx: {
     if (query.trim()) {
       repository.requirePermission(actor, 'case.search')
     }
-    response.json({
+    sendConditionalJson(request, response, {
       cases: repository.listCases(
         {
           query,
@@ -35,7 +36,7 @@ export function registerSealCaseRoutes(app: express.Express, ctx: {
         },
         actor,
       ),
-    })
+    }, { readonlyPreview: Boolean((request as AuthenticatedRequest).readonlyPreview) })
   })
 
   app.post('/api/cases', (request, response) => {

@@ -42,15 +42,32 @@ export async function repo_listVerifiedProfitDeclarations(this: PostgresRicherBu
 
 export async function repo_contributionSourceData(this: PostgresRicherBusinessRepository, actor: RicherActor): Promise<ContributionSourceData> {
     await this.ensureExternalDataSynced()
-    const deals = await loadDeals(this.pool, actor)
-    const dealIds = new Set(deals.map(deal => deal.id))
-    const contracts = (await loadContracts(this.pool, actor)).filter(contract => Boolean(contract.dealId) && dealIds.has(contract.dealId!))
-    const executions = (await loadExecutions(this.pool, actor)).flatMap(execution => {
+    const [
+      deals,
+      allContracts,
+      allExecutions,
+      freightOrders,
+      settlements,
+      otherCosts,
+      declarations,
+    ] = await Promise.all([
+      loadDeals(this.pool, actor),
+      loadContracts(this.pool, actor),
+      loadExecutions(this.pool, actor),
+      this.listFreight(actor),
+      this.loadSettlementPeriods(this.pool, actor),
+      loadOtherCosts(this.pool, actor),
+      this.loadVerifiedProfitDeclarations(this.pool, actor),
+    ])
+    const dealsById = new Map(deals.map(deal => [deal.id, deal]))
+    const contracts = allContracts.filter(contract => Boolean(contract.dealId) && dealsById.has(contract.dealId!))
+    const contractsById = new Map(contracts.map(contract => [contract.id, contract]))
+    const executions = allExecutions.flatMap(execution => {
       if (!execution.dealId) return []
-      const deal = deals.find(row => row.id === execution.dealId)
+      const deal = dealsById.get(execution.dealId)
       if (!deal) return []
-      const sale = execution.saleContractRevisionId ? contracts.find(contract => contract.id === execution.saleContractId)?.revisions.find(revision => revision.id === execution.saleContractRevisionId) : undefined
-      const purchase = execution.purchaseContractRevisionId ? contracts.find(contract => contract.id === execution.purchaseContractId)?.revisions.find(revision => revision.id === execution.purchaseContractRevisionId) : undefined
+      const sale = execution.saleContractRevisionId ? contractsById.get(execution.saleContractId ?? '')?.revisions.find(revision => revision.id === execution.saleContractRevisionId) : undefined
+      const purchase = execution.purchaseContractRevisionId ? contractsById.get(execution.purchaseContractId ?? '')?.revisions.find(revision => revision.id === execution.purchaseContractRevisionId) : undefined
       const currency = sale?.currency ?? purchase?.currency ?? deal.currency
       if (!currency) throw new HttpError(409, '执行记录缺少冻结的币种证据')
       return [{ execution, currency }]
@@ -58,11 +75,11 @@ export async function repo_contributionSourceData(this: PostgresRicherBusinessRe
     return {
       deals,
       executions,
-      freightOrders: await this.listFreight(actor),
-      settlements: await this.loadSettlementPeriods(this.pool, actor),
-      otherCosts: await loadOtherCosts(this.pool, actor),
+      freightOrders,
+      settlements,
+      otherCosts,
       contractAmountItems: contracts.flatMap(contract => contract.dealId ? (contract.amountItems ?? []).map(item => ({ item, dealId: contract.dealId! })) : []),
-      declarations: await this.loadVerifiedProfitDeclarations(this.pool, actor),
+      declarations,
     }
   }
 
