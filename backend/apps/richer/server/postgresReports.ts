@@ -39,6 +39,7 @@ export async function repo_listVerifiedProfitDeclarations(this: PostgresRicherBu
   }
 
 export async function repo_contributionSourceData(this: PostgresRicherBusinessRepository, actor: RicherActor): Promise<ContributionSourceData> {
+    await this.ensureExternalDataSynced()
     const deals = await loadDeals(this.pool, actor)
     const dealIds = new Set(deals.map(deal => deal.id))
     const contracts = (await loadContracts(this.pool, actor)).filter(contract => Boolean(contract.dealId) && dealIds.has(contract.dealId!))

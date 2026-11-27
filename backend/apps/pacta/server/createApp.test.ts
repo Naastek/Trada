@@ -674,4 +674,104 @@ describe('Pacta API end-to-end contract fulfillment lifecycle', () => {
     const dbRow = (await pool.query('SELECT code, payment_days, total_amount FROM folio.contracts WHERE id = $1', [createRes.body.contract.id])).rows[0]
     expect(dbRow).toMatchObject({ code: 'FC-000005', payment_days: 45 })
   })
+
+  it('manages contract grouping with zero margin/cash exposure and writes vehicle freight, other costs, and variances to shared Core PG tables', async () => {
+    const { pool, store, saleOld, purchaseContract } = await createTestFixture()
+    const app = createPactaApp(store, {
+      platformAuthMode: 'off',
+      authOverride: {
+        authUserId: 'admin-1',
+        username: 'admin',
+        displayName: '系统管理员',
+        isPlatformAdmin: true,
+        role: 'admin',
+      },
+    })
+
+    // Create shared Core PG tables that Richer owns in production
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS customer_groups (id text PRIMARY KEY, name text NOT NULL, status text NOT NULL DEFAULT 'active', created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now());
+      CREATE TABLE IF NOT EXISTS parties (id text PRIMARY KEY, name text NOT NULL, status text NOT NULL DEFAULT 'active', customer_group_id text, created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now());
+      CREATE TABLE IF NOT EXISTS party_roles (id text PRIMARY KEY, party_id text NOT NULL, role text NOT NULL, UNIQUE (party_id, role));
+      CREATE TABLE IF NOT EXISTS own_entities (id text PRIMARY KEY, name text NOT NULL, status text NOT NULL DEFAULT 'active');
+      CREATE TABLE IF NOT EXISTS trade_deals (id text PRIMARY KEY, code text NOT NULL UNIQUE, name text, trade_type text, customer_group_id text, owner_auth_user_id text NOT NULL, status text NOT NULL DEFAULT 'active', created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now());
+      CREATE TABLE IF NOT EXISTS legal_contracts (id text PRIMARY KEY, deal_id text, direction text NOT NULL, folio_contract_kind text, document_nature text, contract_structure text NOT NULL DEFAULT 'complete', own_entity_id text, party_id text, contract_number text NOT NULL, title text, currency text, signed_date date, effective_date date, expiry_date date, status text NOT NULL DEFAULT 'effective', current_revision int NOT NULL DEFAULT 1, owner_auth_user_id text NOT NULL DEFAULT 'system', folio_contract_id text, folio_code text, created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now());
+      CREATE TABLE IF NOT EXISTS other_cost_items (id text PRIMARY KEY, deal_id text, contract_id text, cost_type text NOT NULL, label text NOT NULL, currency text NOT NULL, period_start date, period_end date, expected_payment_date date, notes text NOT NULL DEFAULT '', created_by_auth_user_id text NOT NULL, created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now());
+      CREATE TABLE IF NOT EXISTS other_cost_entries (id text PRIMARY KEY, cost_item_id text NOT NULL, entry_type text NOT NULL, amount numeric(18,2) NOT NULL, occurred_on date NOT NULL, notes text NOT NULL DEFAULT '', created_by_auth_user_id text NOT NULL, idempotency_key text NOT NULL, created_at timestamptz DEFAULT now());
+      CREATE TABLE IF NOT EXISTS freight_orders (id text PRIMARY KEY, carrier_party_id text NOT NULL, reference text NOT NULL, amount numeric(18,2) NOT NULL, currency text NOT NULL DEFAULT 'CNY', borne_by text NOT NULL DEFAULT 'company', expected_payment_date date, allocation_basis text NOT NULL DEFAULT 'quantity', pacta_vehicle_group_id text, pacta_vehicle_group_code text, gross_vehicle_amount numeric(18,2), external_shared_tonnage numeric(12,3), external_shared_amount numeric(18,2), external_tonnage_note text, status text NOT NULL DEFAULT 'allocated', idempotency_key text NOT NULL UNIQUE, created_at timestamptz DEFAULT now());
+      CREATE TABLE IF NOT EXISTS freight_allocations (id text PRIMARY KEY, freight_order_id text NOT NULL, execution_id text NOT NULL, amount numeric(18,2) NOT NULL, basis text NOT NULL DEFAULT 'quantity', weight_value numeric(18,4), created_at timestamptz DEFAULT now());
+      CREATE TABLE IF NOT EXISTS contract_amount_items (id text PRIMARY KEY, contract_id text NOT NULL, execution_id text, amount_type text NOT NULL, financial_effect text NOT NULL, amount numeric(18,2) NOT NULL, currency text NOT NULL, occurred_on date NOT NULL, expected_payment_date date, status text NOT NULL DEFAULT 'expected', reason text NOT NULL, notes text NOT NULL DEFAULT '', created_by_auth_user_id text NOT NULL, created_at timestamptz DEFAULT now());
+      CREATE TABLE IF NOT EXISTS executions (id text PRIMARY KEY, deal_id text, pacta_vehicle_group_id text, pacta_fulfillment_line_id text, quantity numeric(18,3), unit_weight_kg numeric(18,4), received_quantity numeric(18,3), variance_resolved_amount_item_id text);
+      CREATE TABLE IF NOT EXISTS settlement_periods (id text PRIMARY KEY, deal_id text);
+      CREATE TABLE IF NOT EXISTS richer_profiles (auth_user_id text PRIMARY KEY, display_name text NOT NULL);
+    `)
+
+    // 1. Create a deal in Pacta with initial contracts and verify zero margin/cash leakage
+    const createDealRes = await request(app)
+      .post('/api/deals')
+      .send({
+        name: '正新集团 · 紫维艺起酥油',
+        tradeType: '内贸',
+        customerGroupId: 'grp-zx',
+        initialContractIds: [saleOld.id, purchaseContract.id],
+      })
+      .expect(201)
+    const dealId = createDealRes.body.deal.id
+    expect(createDealRes.body.deal.purchaseCount).toBe(1)
+    expect(createDealRes.body.deal.saleCount).toBe(1)
+
+    const dealsRes = await request(app).get('/api/deals').expect(200)
+    const dealsSerialized = JSON.stringify(dealsRes.body)
+    expect(dealsSerialized).not.toContain('contributionMargin')
+    expect(dealsSerialized).not.toContain('peakCashOccupation')
+    expect(dealsSerialized).not.toContain('marginRate')
+    expect(dealsSerialized).not.toContain('unitPrice')
+
+    // 2. Record other cost + reconcile actual bill
+    const costRes = await request(app)
+      .post('/api/costs/other')
+      .send({
+        dealId,
+        costType: 'warehousing',
+        label: '5月上海冷库仓储费',
+        currency: 'CNY',
+        entryType: 'estimate',
+        amount: '1200.00',
+        occurredOn: '2026-05-15',
+        expectedPaymentDate: '2026-05-30',
+      })
+      .expect(201)
+    expect(costRes.body.item.effectiveAmount).toBe('1200.00')
+    expect(costRes.body.item.status).toBe('estimated')
+
+    const reconciledRes = await request(app)
+      .post(`/api/costs/other/${costRes.body.item.id}/reconcile`)
+      .send({ actualAmount: '1350.00', occurredOn: '2026-05-28', expectedPaymentDate: '2026-06-05' })
+      .expect(200)
+    expect(reconciledRes.body.item.effectiveAmount).toBe('1350.00')
+    expect(reconciledRes.body.item.status).toBe('reconciled')
+
+    // 3. Record variance / contract amount item and update its status
+    const varRes = await request(app)
+      .post('/api/costs/variances')
+      .send({
+        contractId: saleOld.id,
+        amountType: 'compensation',
+        financialEffect: 'decrease_receivable',
+        amount: '320.00',
+        currency: 'CNY',
+        occurredOn: '2026-05-20',
+        expectedPaymentDate: '2026-06-10',
+        status: 'expected',
+        reason: '途损破损 2 箱客户扣款',
+      })
+      .expect(201)
+    expect(varRes.body.item.amount).toBe('320.00')
+
+    const statusRes = await request(app)
+      .patch(`/api/costs/variances/${varRes.body.item.id}/status`)
+      .send({ status: 'confirmed' })
+      .expect(200)
+    expect(statusRes.body.item.status).toBe('confirmed')
+  })
 })

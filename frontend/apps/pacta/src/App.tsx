@@ -1,13 +1,23 @@
 import { useCallback, useEffect, useState } from 'react'
 import {
+  AlertTriangle,
+  BookUser,
+  Building2,
   ClipboardList,
+  Coins,
   FileCheck2,
   FilePenLine,
+  FolderKanban,
   Inbox,
   LogOut,
+  Package,
+  Receipt,
   Settings,
   SlidersHorizontal,
+  Stamp,
   Truck,
+  Users,
+  Warehouse,
 } from 'lucide-react'
 import { getAppReleaseVersion } from '@trada/shared/releaseVersions'
 import { TRADA_API_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
@@ -20,6 +30,7 @@ import {
   AppShell,
   MobileMenuLogoutAction,
   MobileMenuSection,
+  SidebarFolioGroup,
   SidebarNavGroup,
   SidebarUserMenu,
   SidebarUserMenuAction,
@@ -33,9 +44,20 @@ import {
   FeishuSettingsSidebarAction,
 } from '../../../integrations/feishuIdentity'
 import { ContractEntryPage } from '../../../integrations/contractEntry'
+import {
+  clearFolioCatalogWorkspaceCache,
+  clearFolioSigningAssetsCache,
+  FOLIO_SESSION_EXPIRED_EVENT,
+  FolioCatalogWorkspace,
+  FolioSigningAssetsWorkspace,
+  type FolioCatalogKey,
+  type FolioEntityPresetFilter,
+} from '../../../integrations/folioCatalog'
 import { checkPassAuthSession } from '../../../integrations/passAuthSession'
-import { api, ApiError, SESSION_EXPIRED_EVENT, toast } from './api'
+import { api, ApiError, SESSION_EXPIRED_EVENT, TOAST_EVENT, toast } from './api'
+import { ContractGroupsPage } from './components/ContractGroupsPage'
 import { ContractsOrdersPage } from './components/ContractsOrdersPage'
+import { CostsVariancesPage } from './components/CostsVariancesPage'
 import { DispatchTransportPage } from './components/DispatchTransportPage'
 import { OrdersPage, type PendingOrderTarget } from './components/OrdersPage'
 import { PactaSettingsPage } from './components/PactaSettingsPage'
@@ -43,13 +65,59 @@ import { PendingAttributionPage } from './components/PendingAttributionPage'
 import { PreferencesPage } from './components/PreferencesPage'
 import type { PactaBootstrapResponse } from './types'
 
-type PactaView = 'contract-entry' | 'contracts' | 'orders' | 'dispatch' | 'pending' | 'preferences' | 'settings'
+type PactaView =
+  | 'contract-entry'
+  | 'groups'
+  | 'contracts'
+  | 'orders'
+  | 'dispatch'
+  | 'pending'
+  | 'freight'
+  | 'other-costs'
+  | 'variances'
+  | 'folio-groups'
+  | 'folio-counterparties'
+  | 'folio-own-entities'
+  | 'folio-products'
+  | 'folio-locations'
+  | 'folio-signing-assets'
+  | 'preferences'
+  | 'settings'
+
 type ContractKindFilter = 'all' | 'sale' | 'purchase'
 
 const APP_BRAND = appBrandFor('pacta')
 const APP_SWITCH_OPTIONS = appSwitchOptionsFor('pacta')
 const LOGIN_HREF = `${TRADA_LOGIN_PATH}?next=${encodeURIComponent('/trada/pacta/')}`
-const VALID_VIEWS: readonly PactaView[] = ['contract-entry', 'contracts', 'orders', 'dispatch', 'pending', 'preferences', 'settings']
+const VALID_VIEWS: readonly PactaView[] = [
+  'contract-entry',
+  'groups',
+  'contracts',
+  'orders',
+  'dispatch',
+  'pending',
+  'freight',
+  'other-costs',
+  'variances',
+  'folio-groups',
+  'folio-counterparties',
+  'folio-own-entities',
+  'folio-products',
+  'folio-locations',
+  'folio-signing-assets',
+  'preferences',
+  'settings',
+]
+
+const FOLIO_CATALOG_MAP: Partial<
+  Record<PactaView, { catalogKey: FolioCatalogKey; presetFilter?: FolioEntityPresetFilter; title: string }>
+> = {
+  'folio-groups': { catalogKey: 'groups', title: '往来集团' },
+  'folio-counterparties': { catalogKey: 'entities', presetFilter: 'counterparty', title: '往来主体' },
+  'folio-own-entities': { catalogKey: 'entities', presetFilter: 'own', title: '我方主体' },
+  'folio-products': { catalogKey: 'products', title: '产品' },
+  'folio-locations': { catalogKey: 'locations', title: '仓库' },
+}
 
 function readViewFromLocation(): PactaView {
   const value = new URLSearchParams(window.location.search).get('view')
@@ -70,13 +138,30 @@ export default function App() {
   const [kindFilter, setKindFilter] = useState<ContractKindFilter>(readKindFromLocation)
   const [pendingOrderTarget, setPendingOrderTarget] = useState<PendingOrderTarget | null>(null)
   const [pendingDispatchBatchId, setPendingDispatchBatchId] = useState<string | null>(null)
-  const [editingContractId, setEditingContractId] = useState<string | null>(null)
+  const [editingContractId, setEditingContractId] = useState<string | null>(() => {
+    return new URLSearchParams(window.location.search).get('editContractId') || null
+  })
+  const [deepLinkDealId, setDeepLinkDealId] = useState<string | null>(() => {
+    return new URLSearchParams(window.location.search).get('dealId') || null
+  })
+  const [deepLinkVehicleGroupId, setDeepLinkVehicleGroupId] = useState<string | null>(() => {
+    return new URLSearchParams(window.location.search).get('vehicleGroupId') || null
+  })
+  const [deepLinkContractId, setDeepLinkContractId] = useState<string | null>(() => {
+    return new URLSearchParams(window.location.search).get('contractId') || null
+  })
   const [collapsed, setCollapsed] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const [loggingOut, setLoggingOut] = useState(false)
 
   const actor = bootstrap?.actor ?? null
   const isAdmin = Boolean(actor && (actor.isPlatformAdmin || actor.role === 'admin'))
+
+  useEffect(() => {
+    const forwardFolioExpired = () => window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT))
+    window.addEventListener(FOLIO_SESSION_EXPIRED_EVENT, forwardFolioExpired)
+    return () => window.removeEventListener(FOLIO_SESSION_EXPIRED_EVENT, forwardFolioExpired)
+  }, [])
 
   const sessionExpired = useIdleSessionGuard({
     checkSession: checkPassAuthSession,
@@ -120,11 +205,15 @@ export default function App() {
     } else {
       params.delete('kind')
     }
+    if (!editingContractId) params.delete('editContractId')
+    if (!deepLinkDealId) params.delete('dealId')
+    if (!deepLinkVehicleGroupId) params.delete('vehicleGroupId')
+    if (!deepLinkContractId) params.delete('contractId')
     const nextUrl = `${window.location.pathname}?${params.toString()}${window.location.hash}`
     if (nextUrl !== `${window.location.pathname}${window.location.search}${window.location.hash}`) {
       window.history.replaceState(window.history.state, '', nextUrl)
     }
-  }, [view, kindFilter, bootstrap, isAdmin])
+  }, [view, kindFilter, bootstrap, isAdmin, editingContractId, deepLinkDealId, deepLinkVehicleGroupId, deepLinkContractId])
 
   useEffect(() => {
     const onPopState = () => {
@@ -198,38 +287,46 @@ export default function App() {
   const pendingCount = bootstrap.pendingAttributionCount
   const roleLabel = isAdmin ? '管理员' : '履约制单员'
 
-  const contractNavItems: Array<{
+  type NavItem = {
     key: PactaView
     label: string
     icon: typeof FileCheck2
     badge?: number
-  }> = [
+  }
+
+  const contractNavItems: NavItem[] = [
     { key: 'contract-entry', label: '合同录入', icon: FilePenLine },
+    { key: 'groups', label: '合同归组', icon: FolderKanban },
     { key: 'contracts', label: '合同台账', icon: FileCheck2 },
   ]
 
-  const fulfillmentNavItems: Array<{
-    key: PactaView
-    label: string
-    icon: typeof Truck
-    badge?: number
-  }> = [
+  const fulfillmentNavItems: NavItem[] = [
     { key: 'orders', label: '订单管理', icon: ClipboardList },
     { key: 'dispatch', label: '提货与运输', icon: Truck },
     { key: 'pending', label: '待归属单据', icon: Inbox, badge: pendingCount },
   ]
 
-  const systemNavItems: Array<{
-    key: PactaView
-    label: string
-    icon: typeof Settings
-    badge?: number
-  }> = [
+  const costNavItems: NavItem[] = [
+    { key: 'freight', label: '整车运费', icon: Receipt },
+    { key: 'other-costs', label: '业务杂费', icon: Coins },
+    { key: 'variances', label: '货损与差额', icon: AlertTriangle },
+  ]
+
+  const folioNavItems: NavItem[] = [
+    { key: 'folio-groups', label: '往来集团', icon: Users },
+    { key: 'folio-counterparties', label: '往来主体', icon: BookUser },
+    { key: 'folio-own-entities', label: '我方主体', icon: Building2 },
+    { key: 'folio-products', label: '产品', icon: Package },
+    { key: 'folio-locations', label: '仓库', icon: Warehouse },
+    { key: 'folio-signing-assets', label: '签章', icon: Stamp },
+  ]
+
+  const systemNavItems: NavItem[] = [
     { key: 'preferences', label: '偏好设置', icon: SlidersHorizontal },
     ...(isAdmin ? [{ key: 'settings' as const, label: 'Pacta 设置', icon: Settings }] : []),
   ]
 
-  const renderDesktopNavItems = (items: typeof contractNavItems) =>
+  const renderDesktopNavItems = (items: NavItem[]) =>
     items.map((item) => {
       const Icon = item.icon
       const active = view === item.key
@@ -249,7 +346,7 @@ export default function App() {
       )
     })
 
-  const renderMobileNavItems = (items: typeof contractNavItems) =>
+  const renderMobileNavItems = (items: NavItem[]) =>
     items.map((item) => {
       const Icon = item.icon
       const active = view === item.key
@@ -276,6 +373,12 @@ export default function App() {
       <SidebarNavGroup label="订单与运输">
         {renderDesktopNavItems(fulfillmentNavItems)}
       </SidebarNavGroup>
+      <SidebarNavGroup label="费用与差额">
+        {renderDesktopNavItems(costNavItems)}
+      </SidebarNavGroup>
+      <SidebarFolioGroup label="Folio">
+        {renderDesktopNavItems(folioNavItems)}
+      </SidebarFolioGroup>
       <SidebarNavGroup label="系统设置">
         {renderDesktopNavItems(systemNavItems)}
       </SidebarNavGroup>
@@ -307,12 +410,20 @@ export default function App() {
       <MobileMenuSection label="订单与运输">
         {renderMobileNavItems(fulfillmentNavItems)}
       </MobileMenuSection>
+      <MobileMenuSection label="费用与差额">
+        {renderMobileNavItems(costNavItems)}
+      </MobileMenuSection>
+      <MobileMenuSection label="Folio">
+        {renderMobileNavItems(folioNavItems)}
+      </MobileMenuSection>
       <MobileMenuSection label="系统设置">
         {renderMobileNavItems(systemNavItems)}
       </MobileMenuSection>
       <MobileMenuLogoutAction disabled={loggingOut} onLogout={() => void handleLogout()} />
     </>
   )
+
+  const activeFolioCatalog = FOLIO_CATALOG_MAP[view]
 
   return (
     <AccountThemeProvider authUserId={bootstrap.actor.authUserId}>
@@ -345,11 +456,32 @@ export default function App() {
                 apiBasePath={TRADA_API_BASE_PATHS.pacta}
                 sessionExpiredEventName={SESSION_EXPIRED_EVENT}
                 onNotify={(message, tone) => toast(message, tone === 'error' ? 'error' : tone === 'info' ? 'info' : 'success')}
-                onContractSaved={() => void loadBootstrap()}
+                onContractSaved={() => {
+                  clearFolioCatalogWorkspaceCache()
+                  void loadBootstrap()
+                }}
                 onOpenExistingContract={(contractId) => {
                   setEditingContractId(contractId)
                   setView('contracts')
                 }}
+              />
+            ) : null}
+
+            {view === 'groups' ? (
+              <ContractGroupsPage
+                actor={bootstrap.actor}
+                catalog={bootstrap.catalog}
+                initialDealId={deepLinkDealId}
+                onClearInitialDealId={() => setDeepLinkDealId(null)}
+                onOpenContract={(folioContractId) => {
+                  setEditingContractId(folioContractId)
+                  setView('contracts')
+                }}
+                onOpenOtherCostsForDeal={(dealId) => {
+                  setDeepLinkDealId(dealId)
+                  setView('other-costs')
+                }}
+                onDataChanged={() => void loadBootstrap()}
               />
             ) : null}
 
@@ -385,12 +517,55 @@ export default function App() {
                 preferences={bootstrap.preferences}
                 initialBatchId={pendingDispatchBatchId}
                 onClearInitialBatchId={() => setPendingDispatchBatchId(null)}
+                onOpenVehicleFreight={(vehicleGroupId) => {
+                  setDeepLinkVehicleGroupId(vehicleGroupId)
+                  setView('freight')
+                }}
+                onOpenVariances={() => setView('variances')}
                 onDataChanged={() => void loadBootstrap()}
               />
             ) : null}
 
             {view === 'pending' ? (
               <PendingAttributionPage onDataChanged={() => void loadBootstrap()} />
+            ) : null}
+
+            {view === 'freight' || view === 'other-costs' || view === 'variances' ? (
+              <CostsVariancesPage
+                mode={view}
+                initialVehicleGroupId={deepLinkVehicleGroupId}
+                initialDealId={deepLinkDealId}
+                initialContractId={deepLinkContractId}
+                onClearDeepLink={() => {
+                  setDeepLinkVehicleGroupId(null)
+                  setDeepLinkDealId(null)
+                  setDeepLinkContractId(null)
+                }}
+                onDataChanged={() => void loadBootstrap()}
+              />
+            ) : null}
+
+            {activeFolioCatalog ? (
+              <FolioCatalogWorkspace
+                key={view}
+                catalogKey={activeFolioCatalog.catalogKey}
+                presetFilter={activeFolioCatalog.presetFilter}
+                title={activeFolioCatalog.title}
+                toastEventName={TOAST_EVENT}
+                onRecordMutated={() => void loadBootstrap()}
+              />
+            ) : null}
+
+            {view === 'folio-signing-assets' ? (
+              <FolioSigningAssetsWorkspace
+                title="签章"
+                sourceApp="pacta"
+                toastEventName={TOAST_EVENT}
+                onAssetMutated={() => {
+                  clearFolioSigningAssetsCache()
+                  void loadBootstrap()
+                }}
+              />
             ) : null}
 
             {view === 'preferences' ? (

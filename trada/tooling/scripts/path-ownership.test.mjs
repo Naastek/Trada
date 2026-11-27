@@ -106,7 +106,7 @@ test('app-release-plan.mjs maps folioCatalog, passAuthSession.ts and trada-core-
 
   const folioCatalogResult = planAppRelease(base, makeCandidate('frontend/integrations/folioCatalog/api.ts'), manifest)
   assert.equal(folioCatalogResult.mode, 'frontend')
-  assert.deepEqual([...folioCatalogResult.apps].sort(), ['folio', 'formdesk', 'label', 'richer', 'seal', 'stoka'])
+  assert.deepEqual([...folioCatalogResult.apps].sort(), ['folio', 'formdesk', 'label', 'pacta', 'richer', 'seal', 'stoka'])
   assert.ok(!folioCatalogResult.reasons.includes('unknown-path-changed'))
 
   const passAuthSessionResult = planAppRelease(base, makeCandidate('frontend/integrations/passAuthSession.ts'), manifest)

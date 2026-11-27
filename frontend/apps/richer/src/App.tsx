@@ -1,7 +1,7 @@
 import { AccountThemeProvider } from '../../../integrations/themePreference'
 import { FeishuSettingsProvider, FeishuSettingsSidebarAction, FeishuSettingsMobileAction } from '../../../integrations/feishuIdentity'
 import { ContractEditorModal } from '../../../integrations/contractEntry'
-import { clearFolioCatalogWorkspaceCache, folioApi, FOLIO_SESSION_EXPIRED_EVENT } from '../../../integrations/folioCatalog'
+import { folioApi, FOLIO_SESSION_EXPIRED_EVENT } from '../../../integrations/folioCatalog'
 import { SidebarFolioGroup, SidebarNavGroup, SidebarUserMenu, SidebarUserMenuAction } from '@trada/ui/shell'
 import { ContentRefreshTransition } from '@trada/ui/motion'
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
@@ -19,7 +19,7 @@ import { AppShell,MobileMenuLogoutAction } from "@trada/ui/shell"
 import { ErrorState,FullscreenState,LoadingState,SuccessState } from "@trada/ui/states"
 import { Page, useConfirmDialog } from "@trada/ui/surfaces"
 import { DeletionNoticeCenter, type DeletionNoticeAdapter } from "@trada/ui/deletionNotices"
-import { BarChart3,BookUser,Building2,CalendarClock,FilePenLine,FileText,FolderKanban,Gauge,LogOut,Package,Plus,RefreshCw,ScrollText,Settings,ShieldCheck,Users } from "lucide-react"
+import { BarChart3,BookUser,Building2,CalendarClock,FileText,FolderKanban,Gauge,LogOut,Package,RefreshCw,ScrollText,Settings,ShieldCheck,Users } from "lucide-react"
 import { useCallback,useEffect,useMemo,useRef,useState } from "react"
 import { ApiError,folioNoticeRequest,RICHER_SESSION_EXPIRED_EVENT,richerApi,type Bootstrap,type TradeDeal } from "./api"
 import { DeleteResolutionProvider } from "./DeleteResolution"
@@ -88,7 +88,6 @@ const NAV: Array<{
 }> = [
   { view: "analysis", label: "经营透视", icon: Gauge, group: "经营与财务" },
   { view: "finance", label: "收付款提醒", icon: CalendarClock, group: "经营与财务" },
-  { view: "entry", label: "合同录入", icon: FilePenLine, group: "合同与业务" },
   { view: "business", label: "合同归组", icon: FolderKanban, group: "合同与业务" },
   { view: "globalLedger", label: "合同管理", icon: FileText, group: "合同与业务" },
   { view: "folioGroups", label: "往来集团", icon: Users, group: "Folio" },
@@ -120,8 +119,8 @@ function readNavigationState(): { requestedView: View | null; subviews: Navigati
     ? "business"
     : requestedViewValue === "masterData"
       ? "folioCounterparties"
-    : requestedViewValue === "contract-entry"
-      ? "entry"
+    : requestedViewValue === "entry" || requestedViewValue === "contract-entry"
+      ? "analysis"
     : requestedViewValue === "contracts" || requestedViewValue === "operations" || requestedViewValue === "settlements"
       ? "globalLedger"
       : NAV.some((item) => item.view === requestedViewValue) ? requestedViewValue as View : null;
@@ -184,7 +183,6 @@ function roleSummary(actor: Bootstrap['actor']) {
 }
 
 function defaultViewForRole(role: Bootstrap["actor"]["role"]): View {
-  if (role === "sales") return "entry";
   if (role === "finance") return "finance";
   return "analysis";
 }
@@ -566,10 +564,7 @@ export default function App() {
     <PageActions>
       {showDeletionNotices ? <DeletionNoticeCenter identityKey={boot.actor.authUserId} adapter={deletionNoticeAdapter} /> : null}
       {showWorkflowActions ? (
-        <>
-          <WorkflowActions view={view} boot={boot} onOpen={openWorkflow} />
-          <Button icon={<RefreshCw size={15} />} onClick={() => void load()}>刷新</Button>
-        </>
+        <Button icon={<RefreshCw size={15} />} onClick={() => void load()}>刷新</Button>
       ) : null}
     </PageActions>
   ) : undefined;
@@ -715,26 +710,13 @@ export default function App() {
         apiBasePath={TRADA_API_BASE_PATHS.richer}
         sessionExpiredEventName={RICHER_SESSION_EXPIRED_EVENT}
         contractId={folioContractRecordId}
+        readOnly
         onClose={() => setFolioContractRecordId(null)}
         onOpenDuplicateContract={(dup) => setFolioContractRecordId(dup.id)}
-        onSaved={() => {
-          clearFolioCatalogWorkspaceCache();
-          notify("合同已更新", "success");
-          void refreshAfterFolioMutation();
-        }}
       />
       {exitConfirmDialog}
     </AppShell></FeishuSettingsProvider>
     </DeleteResolutionProvider>
     </SummaryPreferencesProvider></AccountThemeProvider>
   );
-}
-
-function WorkflowActions({ view, boot, onOpen }: { view: View; boot: Bootstrap; onOpen: (selection: Selection) => void }) {
-  if (view === "business" && boot.capabilities.createDeals) {
-    return (
-      <Button icon={<Plus size={15} />} variant="primary" onClick={() => onOpen({ kind: "deal" })}>新建合同归组</Button>
-    );
-  }
-  return null;
 }

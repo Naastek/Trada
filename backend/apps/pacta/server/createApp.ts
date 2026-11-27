@@ -23,6 +23,7 @@ import {
   type PactaAuthOptions,
 } from './auth.js'
 import { HttpError } from './httpError.js'
+import { PactaBusinessStore } from './pactaBusinessStore.js'
 import type { PactaStore } from './pactaStore.js'
 import { registerPactaContractEditorRoutes } from './registerContractEditorRoutes.js'
 
@@ -89,6 +90,7 @@ function contentDispositionHeader(filename: string): string {
 export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions = {}) {
   const app = express()
   const renderPdf = options.renderPdf ?? renderDocumentPdf
+  const businessStore = new PactaBusinessStore(store)
 
   app.disable('x-powered-by')
   app.use((_request, response, next) => {
@@ -436,6 +438,158 @@ export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions
       const actor = requireActor(request as AuthenticatedRequest)
       const batch = await store.confirmAttribution(actor, String(request.params.batchId), request.body)
       response.json({ batch })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  // --- 合同归组 (Contract Grouping — strictly zero margin / cash exposure) ---
+  app.get('/api/deals', async (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      const payload = await businessStore.listDealsWorkspace(actor)
+      response.set('Cache-Control', 'no-store').json(payload)
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.post('/api/deals', async (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      const deal = await businessStore.createDeal(actor, request.body ?? {})
+      response.status(201).json({ deal })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.patch('/api/deals/:id', async (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      const deal = await businessStore.updateDeal(actor, String(request.params.id), request.body ?? {})
+      response.json({ deal })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.post('/api/deals/:id/archive', async (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      const deal = await businessStore.archiveDeal(actor, String(request.params.id))
+      response.json({ deal })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.delete('/api/deals/:id', async (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      await businessStore.deleteEmptyDeal(actor, String(request.params.id))
+      response.status(204).end()
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.post('/api/deals/assign-contract', async (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      const result = await businessStore.assignContractToDeal(actor, {
+        contractId: typeof request.body?.contractId === 'string' ? request.body.contractId : '',
+        dealId: typeof request.body?.dealId === 'string' ? request.body.dealId : null,
+      })
+      response.json(result)
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  // --- 费用与差额 (Costs & Variances) ---
+  app.get('/api/costs/freight', async (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      const payload = await businessStore.listVehicleFreightWorkspace(actor)
+      response.set('Cache-Control', 'no-store').json(payload)
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.post('/api/costs/freight/vehicle-groups/:vehicleGroupId', async (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      const vehicleGroup = await businessStore.saveVehicleGroupFreight(
+        actor,
+        String(request.params.vehicleGroupId),
+        request.body ?? {},
+      )
+      response.json({ vehicleGroup })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.get('/api/costs/other', async (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      const payload = await businessStore.listOtherCostsWorkspace(actor)
+      response.set('Cache-Control', 'no-store').json(payload)
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.post('/api/costs/other', async (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      const item = await businessStore.createOtherCost(actor, request.body ?? {})
+      response.status(201).json({ item })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.post('/api/costs/other/:id/reconcile', async (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      const item = await businessStore.reconcileOtherCost(actor, String(request.params.id), request.body ?? {})
+      response.json({ item })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.get('/api/costs/variances', async (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      const payload = await businessStore.listVariancesWorkspace(actor)
+      response.set('Cache-Control', 'no-store').json(payload)
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.post('/api/costs/variances', async (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      const item = await businessStore.createVarianceAmountItem(actor, request.body ?? {})
+      response.status(201).json({ item })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.patch('/api/costs/variances/:id/status', async (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      const item = await businessStore.updateVarianceAmountStatus(actor, String(request.params.id), {
+        status: typeof request.body?.status === 'string' ? request.body.status : '',
+        expectedPaymentDate: request.body?.expectedPaymentDate,
+      })
+      response.json({ item })
     } catch (error) {
       next(error)
     }

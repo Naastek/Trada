@@ -59,7 +59,9 @@ export function DealTreeWorkspace({
   const [mobilePane, setMobilePane] = useState<"tree" | "pool">("tree")
   const highlightedNodeRef = useRef<HTMLDivElement | null>(null)
 
-  const canDragAssign = boot.capabilities.manageContracts
+  const canDragAssign = false
+  const canCreateDeals = false
+  const canManageContracts = false
 
   useEffect(() => {
     if (!highlightDealId) return
@@ -233,10 +235,10 @@ export function DealTreeWorkspace({
           <div>
             <strong>待归组合同（{ungroupedContracts.length}）</strong>
             <div className="richer-cell-muted">
-              {canDragAssign ? "拖动合同卡片到右侧任意业务归组" : "仅查看，无归组调整权限"}
+              只读查看 · 合同归组维护请前往 Pacta
             </div>
           </div>
-          {boot.capabilities.createDeals && ungroupedContracts.length > 0 ? (
+          {canCreateDeals && ungroupedContracts.length > 0 ? (
             <Button
               icon={<Plus size={14} />}
               onClick={() => onOpen({ kind: "deal", initialContractIds: ungroupedContracts.slice(0, 1).map((c) => c.id) })}
@@ -318,7 +320,7 @@ export function DealTreeWorkspace({
             {deals.length > 0 ? (
               <TextAction onClick={toggleAllDeals}>{allCollapsed ? "全部展开" : "全部收起"}</TextAction>
             ) : null}
-            {boot.capabilities.createDeals ? (
+            {canCreateDeals ? (
               <Button variant="primary" icon={<Plus size={14} />} onClick={() => onOpen({ kind: "deal" })}>
                 新建合同归组
               </Button>
@@ -397,10 +399,10 @@ export function DealTreeWorkspace({
                       </span>
                       <div className="richer-row-actions">
                         <TextAction onClick={() => onOpenProject(deal, "overview")}>详情</TextAction>
-                        {isActive && boot.capabilities.manageContracts ? (
+                        {isActive && canManageContracts ? (
                           <TextAction onClick={() => onOpen({ kind: "legalContract", deal })}>+合同</TextAction>
                         ) : null}
-                        {isActive && boot.capabilities.createDeals ? (
+                        {isActive && canCreateDeals ? (
                           <TextAction icon={<Pencil size={13} />} onClick={() => onOpen({ kind: "dealEdit", deal })}>编辑</TextAction>
                         ) : null}
                       </div>

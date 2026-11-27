@@ -21,6 +21,7 @@
     "frontend/integrations/folioCatalog/": [
       "folio",
       "formdesk",
+      "pacta",
       "richer",
       "stoka",
       "label",

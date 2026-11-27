@@ -1,9 +1,8 @@
 import { useEffect, useState } from 'react'
-import { Activity, Plus, RefreshCw, Save, ShieldCheck, Stamp, Trash2, Warehouse } from 'lucide-react'
-import { Checkbox } from '@trada/ui/checkbox'
+import { Activity, Plus, RefreshCw, Save, ShieldCheck, Warehouse } from 'lucide-react'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import { Button, TextAction } from '@trada/ui/controls'
-import { Field, FileInput, FormActions, FormGrid, SelectField } from '@trada/ui/form'
+import { Field, FormActions, FormGrid, SelectField } from '@trada/ui/form'
 import { ScrollArea } from '@trada/ui/scrollArea'
 import { ErrorState, InlineStatus, LoadingState } from '@trada/ui/states'
 import { Panel } from '@trada/ui/surfaces'
@@ -13,7 +12,6 @@ import { api, ApiError, toast } from '../api'
 import type {
   PactaAuditLog,
   PactaCatalog,
-  PactaCompanyStamp,
   PactaRole,
   PactaRulesConfig,
   PactaShipFromWarehouseKind,
@@ -21,11 +19,10 @@ import type {
   PactaUserProfile,
 } from '../types'
 
-type AdminTab = 'roles' | 'stamps' | 'rules' | 'sync'
+type AdminTab = 'roles' | 'rules' | 'sync'
 
 const ADMIN_TABS: readonly WorkspaceTab<AdminTab>[] = [
   { value: 'roles', label: '账号与权限', icon: <ShieldCheck size={14} aria-hidden="true" /> },
-  { value: 'stamps', label: '发运章管理', icon: <Stamp size={14} aria-hidden="true" /> },
   { value: 'rules', label: '大仓与规则', icon: <Warehouse size={14} aria-hidden="true" /> },
   { value: 'sync', label: '同步与审计', icon: <Activity size={14} aria-hidden="true" /> },
 ]
@@ -34,14 +31,6 @@ const ROLES_COLUMNS: readonly DataTableColumnSpec[] = [
   { key: 'account', width: 'identity', minWidth: 168 },
   { key: 'role', width: 'content', minWidth: 180 },
   { key: 'groups', width: 'wide-content', minWidth: 220 },
-]
-
-const STAMPS_COLUMNS: readonly DataTableColumnSpec[] = [
-  { key: 'preview', width: 'status', minWidth: 84 },
-  { key: 'name', width: 'identity', minWidth: 160 },
-  { key: 'entity', width: 'wide-content', minWidth: 180 },
-  { key: 'enabled', width: 'compact-control', minWidth: 72 },
-  { key: 'actions', width: 'actions', minWidth: 96 },
 ]
 
 const ALIAS_COLUMNS: readonly DataTableColumnSpec[] = [
@@ -57,15 +46,6 @@ const AUDIT_COLUMNS: readonly DataTableColumnSpec[] = [
   { key: 'target', width: 'content', minWidth: 160 },
 ]
 
-function readFileAsDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => resolve(String(reader.result || ''))
-    reader.onerror = () => reject(new Error('读取图片失败'))
-    reader.readAsDataURL(file)
-  })
-}
-
 export function PactaSettingsPage({
   catalog,
   onDataChanged,
@@ -79,13 +59,6 @@ export function PactaSettingsPage({
 
   // Users
   const [users, setUsers] = useState<PactaUserProfile[]>([])
-
-  // Stamps
-  const [stamps, setStamps] = useState<PactaCompanyStamp[]>([])
-  const [stampName, setStampName] = useState('')
-  const [stampEntityId, setStampEntityId] = useState(catalog.serviceCompanies[0]?.id ?? '')
-  const [stampFile, setStampFile] = useState<File | null>(null)
-  const [creatingStamp, setCreatingStamp] = useState(false)
 
   // Rules
   const [rules, setRules] = useState<PactaRulesConfig>({ warehouseAliases: [], contractRequiredProductIds: [] })
@@ -106,9 +79,6 @@ export function PactaSettingsPage({
       if (activeTab === 'roles') {
         const res = await api.listUsers()
         setUsers(res.users)
-      } else if (activeTab === 'stamps') {
-        const res = await api.listStamps()
-        setStamps(res.stamps)
       } else if (activeTab === 'rules') {
         const res = await api.getRules()
         setRules(res.rules)
@@ -140,44 +110,6 @@ export function PactaSettingsPage({
       toast(`已更新 ${user.displayName || user.username} 权限`)
     } catch (cause) {
       toast(cause instanceof ApiError ? cause.message : '保存账号权限失败', 'error')
-    }
-  }
-
-  const handleCreateStamp = async () => {
-    if (!stampName.trim() || !stampEntityId || !stampFile) {
-      toast('请填写印章名称、所属主体并选择图片', 'error')
-      return
-    }
-    setCreatingStamp(true)
-    try {
-      const imageData = await readFileAsDataUrl(stampFile)
-      await api.createStamp({
-        name: stampName.trim(),
-        entityId: stampEntityId,
-        imageData,
-        documentSides: ['pickup', 'delivery'],
-        isDefault: true,
-      })
-      setStampName('')
-      setStampFile(null)
-      toast('发运章已保存至 Folio 共享签章库')
-      await loadTabData('stamps')
-      onDataChanged()
-    } catch (cause) {
-      toast(cause instanceof ApiError ? cause.message : '创建发运章失败', 'error')
-    } finally {
-      setCreatingStamp(false)
-    }
-  }
-
-  const handleDeleteStamp = async (id: string) => {
-    try {
-      await api.deleteStamp(id)
-      toast('已删除发运章')
-      await loadTabData('stamps')
-      onDataChanged()
-    } catch (cause) {
-      toast(cause instanceof ApiError ? cause.message : '删除发运章失败', 'error')
     }
   }
 
@@ -295,93 +227,6 @@ export function PactaSettingsPage({
               </tbody>
             </table>
           </ScrollArea>
-        </section>
-      ) : null}
-
-      {!loading && tab === 'stamps' ? (
-        <section className="panel">
-          <div className="pacta-form-stack">
-            <FormGrid>
-              <Field label="印章名称" value={stampName} onChange={setStampName} placeholder="如：恒伟实创发运专用章" />
-              <SelectField
-                label="所属我方主体"
-                value={stampEntityId}
-                onChange={setStampEntityId}
-                options={catalog.serviceCompanies.map((s) => ({ value: s.id, label: s.name }))}
-              />
-              <FileInput
-                label="印章图片"
-                file={stampFile}
-                placeholder="PNG / SVG / WebP"
-                accept="image/png,image/svg+xml,image/webp,image/jpeg"
-                onFileSelect={setStampFile}
-              />
-            </FormGrid>
-            <FormActions>
-              <Button
-                variant="primary"
-                icon={<Plus size={14} aria-hidden="true" />}
-                loading={creatingStamp}
-                onClick={() => void handleCreateStamp()}
-              >
-                上传发运章
-              </Button>
-            </FormActions>
-
-            <ScrollArea className="pacta-table-scroll" viewportClassName="table-viewport">
-              <table className="trada-data-table trada-data-table--sticky-first-col">
-                <DataTableColumnGroup columns={STAMPS_COLUMNS} stickyFirstColumn />
-                <thead>
-                  <tr>
-                    <th>印章预览</th>
-                    <th>名称</th>
-                    <th>所属主体</th>
-                    <th>启用</th>
-                    <th className="pacta-actions-col">操作</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {stamps.length === 0 ? (
-                    <TableEmptyState colSpan={STAMPS_COLUMNS.length} title="尚未上传发运章" />
-                  ) : stamps.map((stamp) => {
-                    const entity = catalog.entities.find((e) => e.id === stamp.entityId)
-                    return (
-                      <tr key={stamp.id} className="pacta-row">
-                        <td>
-                          <img
-                            src={stamp.imageUrl}
-                            alt={stamp.name}
-                            style={{ width: 52, height: 36, objectFit: 'contain' }}
-                          />
-                        </td>
-                        <td className="pacta-cell-primary">{stamp.name}</td>
-                        <td>{entity?.name || stamp.entityId || '—'}</td>
-                        <td>
-                          <Checkbox
-                            ariaLabel={`启用 ${stamp.name}`}
-                            checked={stamp.enabled}
-                            onCheckedChange={(enabled) =>
-                              void api.updateStamp(stamp.id, { enabled }).then(() => loadTabData('stamps'))
-                            }
-                          />
-                        </td>
-                        <td style={{ textAlign: 'right' }}>
-                          <TextAction
-                            danger
-                            className="pacta-row-secondary-action"
-                            icon={<Trash2 size={13} aria-hidden="true" />}
-                            onClick={() => void handleDeleteStamp(stamp.id)}
-                          >
-                            删除
-                          </TextAction>
-                        </td>
-                      </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
-            </ScrollArea>
-          </div>
         </section>
       ) : null}
 

@@ -16,15 +16,21 @@ import type {
   PactaBootstrapResponse,
   PactaBusinessType,
   PactaCompanyStamp,
+  PactaContractAmountItemView,
   PactaContractDirection,
   PactaContractSummary,
+  PactaDealSummary,
+  PactaDealsPayload,
   PactaDispatchBatch,
+  PactaOtherCostItemView,
   PactaPendingAttributionItem,
   PactaRole,
   PactaRulesConfig,
   PactaShipFromWarehouseKind,
   PactaSyncStatus,
   PactaUserProfile,
+  PactaVarianceCandidateView,
+  PactaVehicleFreightItem,
   PersonalSignatureSummary,
 } from './types'
 
@@ -297,4 +303,140 @@ export const api = {
 
   rematchAllPending: () =>
     requestJson<{ attempted: number; matched: number }>('/admin/sync-rematch', { method: 'POST' }),
+
+  // Contract Grouping (合同归组)
+  listDeals: () => requestJson<PactaDealsPayload>('/deals'),
+
+  createDeal: (input: {
+    name: string
+    tradeType?: string | null
+    customerGroupId?: string | null
+    ownerAuthUserId?: string | null
+    initialContractIds?: string[]
+  }) =>
+    requestJson<{ deal: PactaDealSummary }>('/deals', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
+
+  updateDeal: (
+    id: string,
+    input: {
+      name?: string
+      tradeType?: string | null
+      customerGroupId?: string | null
+      ownerAuthUserId?: string | null
+    },
+  ) =>
+    requestJson<{ deal: PactaDealSummary }>(`/deals/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    }),
+
+  archiveDeal: (id: string) =>
+    requestJson<{ deal: PactaDealSummary }>(`/deals/${encodeURIComponent(id)}/archive`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }),
+
+  deleteDeal: (id: string) =>
+    requestJson<void>(`/deals/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+
+  assignContractDeal: (contractId: string, dealId: string | null) =>
+    requestJson<{ legalContractId: string; dealId: string | null }>('/deals/assign-contract', {
+      method: 'POST',
+      body: JSON.stringify({ contractId, dealId }),
+    }),
+
+  // Costs & Variances (费用与差额)
+  listVehicleFreight: () =>
+    requestJson<{ vehicleGroups: PactaVehicleFreightItem[]; carriers: Array<{ id: string; name: string }> }>(
+      '/costs/freight',
+    ),
+
+  saveVehicleFreight: (
+    vehicleGroupId: string,
+    input: {
+      carrierPartyId: string
+      reference?: string
+      grossVehicleAmount: string | number
+      currency?: string
+      borneBy?: 'company' | 'supplier' | 'customer'
+      allocationBasis?: 'received_tonnage' | 'dispatched_tonnage'
+      expectedPaymentDate?: string | null
+      includeExternalSharedTonnage?: boolean
+      externalSharedTonnageOverride?: string | number | null
+      externalTonnageNote?: string | null
+    },
+  ) =>
+    requestJson<{ vehicleGroup: PactaVehicleFreightItem | null }>(
+      `/costs/freight/vehicle-groups/${encodeURIComponent(vehicleGroupId)}`,
+      { method: 'POST', body: JSON.stringify(input) },
+    ),
+
+  listOtherCosts: () =>
+    requestJson<{
+      items: PactaOtherCostItemView[]
+      deals: Array<{ id: string; code: string; name: string }>
+      contracts: Array<{ id: string; contractNumber: string; title: string; dealId: string | null }>
+    }>('/costs/other'),
+
+  createOtherCost: (input: {
+    dealId?: string | null
+    contractId?: string | null
+    costType: string
+    label: string
+    currency?: string
+    entryType?: 'estimate' | 'actual'
+    amount: string | number
+    occurredOn: string
+    periodStart?: string | null
+    periodEnd?: string | null
+    expectedPaymentDate?: string | null
+    notes?: string
+  }) =>
+    requestJson<{ item: PactaOtherCostItemView }>('/costs/other', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
+
+  reconcileOtherCost: (
+    id: string,
+    input: { actualAmount: string | number; occurredOn: string; expectedPaymentDate?: string | null; notes?: string },
+  ) =>
+    requestJson<{ item: PactaOtherCostItemView }>(`/costs/other/${encodeURIComponent(id)}/reconcile`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
+
+  listVariances: () =>
+    requestJson<{
+      candidates: PactaVarianceCandidateView[]
+      amountItems: PactaContractAmountItemView[]
+      contracts: Array<{ id: string; contractNumber: string; title: string; direction: string }>
+    }>('/costs/variances'),
+
+  createVariance: (input: {
+    contractId: string
+    executionId?: string | null
+    amountType: string
+    financialEffect: string
+    amount: string | number
+    currency?: string
+    occurredOn: string
+    expectedPaymentDate?: string | null
+    status?: string
+    reason: string
+    notes?: string
+  }) =>
+    requestJson<{ item: PactaContractAmountItemView }>('/costs/variances', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
+
+  updateVarianceStatus: (id: string, input: { status: string; expectedPaymentDate?: string | null }) =>
+    requestJson<{ item: PactaContractAmountItemView }>(`/costs/variances/${encodeURIComponent(id)}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    }),
 }

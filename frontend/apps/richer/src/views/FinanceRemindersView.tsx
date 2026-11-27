@@ -1,4 +1,6 @@
 import { useDeferredValue, useMemo, useState } from "react"
+import { CheckCircle2, ExternalLink, RotateCcw } from "lucide-react"
+import { isReadOnlyPreviewActive } from "@trada/shared/browserTransport"
 import { ChoiceSelectControl } from "@trada/ui/choiceSelect"
 import { TextAction } from "@trada/ui/controls"
 import { SearchField } from "@trada/ui/form"
@@ -6,12 +8,15 @@ import { Stack } from "@trada/ui/layout"
 import { EmptyState } from "@trada/ui/states"
 import { Panel } from "@trada/ui/surfaces"
 import { TableEmptyState, TableToolbar, TruncatedCell, type DataTableColumnSpec } from "@trada/ui/table"
-import type { Bootstrap, Currency, LegalContract, OtherCostItem, TradeDeal } from "../api"
+import { richerApi, type Bootstrap, type Currency, type LegalContract, type OtherCostItem, type PaymentReminderSettlement, type TradeDeal } from "../api"
 import { Metric, Status, Table } from "../components/WorkspacePrimitives"
+import { pactaContractUrl, pactaFreightUrl, pactaGroupUrl, pactaOtherCostsUrl } from "../pactaLinks"
+import { notify } from "../toast"
 import type { Selection } from "../workflowTypes"
 import {
   OTHER_COST_TYPE_LABELS,
   dealProjectName,
+  errorMessage,
   formatAmount,
   formatBusinessDate,
   labelOfParty,
@@ -21,6 +26,7 @@ import {
 
 type ReminderTab = "payable" | "receivable" | "missing"
 type WindowFilter = "all" | "overdue" | "7d" | "30d" | "later"
+type SettlementFilter = "pending" | "settled" | "all"
 
 const PAYABLE_REMINDER_COLUMNS: readonly DataTableColumnSpec[] = [
   { key: "dueDate", width: "date", minWidth: "9.5rem" },
@@ -183,17 +189,57 @@ export function FinanceRemindersView({
   boot,
   onNavigateToBusinessDeal,
   onOpen,
+  onReload,
 }: {
   boot: Bootstrap
   onNavigateToBusinessDeal: (deal: TradeDeal, tab: BusinessMapTab) => void
   onOpen: (selection: Selection) => void
+  onReload?: () => void
 }) {
   const [tab, setTab] = useState<ReminderTab>("payable")
   const [windowFilter, setWindowFilter] = useState<WindowFilter>("all")
+  const [settlementFilter, setSettlementFilter] = useState<SettlementFilter>("pending")
   const [currencyFilter, setCurrencyFilter] = useState<Currency | "">("")
   const [query, setQuery] = useState("")
+  const [busyKey, setBusyKey] = useState<string | null>(null)
+  const [optimisticMap, setOptimisticMap] = useState<Record<string, PaymentReminderSettlement | null>>({})
   const deferredQuery = useDeferredValue(query.trim().toLowerCase())
   const today = useMemo(() => shanghaiToday(), [])
+  const canToggleSettlement = boot.capabilities.settle && !isReadOnlyPreviewActive()
+
+  const settledByKey = useMemo(() => {
+    const map = new Map<string, PaymentReminderSettlement>()
+    for (const s of boot.reminderSettlements ?? []) map.set(s.reminderKey, s)
+    for (const [key, val] of Object.entries(optimisticMap)) {
+      if (val) map.set(key, val)
+      else map.delete(key)
+    }
+    return map
+  }, [boot.reminderSettlements, optimisticMap])
+
+  const handleToggleSettled = async (item: ScheduledReminderItem) => {
+    const currentlySettled = settledByKey.has(item.id)
+    setBusyKey(item.id)
+    try {
+      if (currentlySettled) {
+        await richerApi.unsettleFinanceReminder(item.id)
+        setOptimisticMap((prev) => ({ ...prev, [item.id]: null }))
+        notify("已撤回未结清状态", "success")
+      } else {
+        const saved = await richerApi.settleFinanceReminder({
+          reminderKey: item.id,
+          direction: item.direction,
+        })
+        setOptimisticMap((prev) => ({ ...prev, [item.id]: saved }))
+        notify(item.direction === "payable" ? "已标记为已付" : "已标记为已收", "success")
+      }
+      onReload?.()
+    } catch (cause) {
+      notify(errorMessage(cause), "error")
+    } finally {
+      setBusyKey(null)
+    }
+  }
 
   const dealsById = useMemo(() => new Map(boot.deals.map((deal) => [deal.id, deal])), [boot.deals])
   const contractsById = useMemo(() => new Map(boot.legalContracts.map((contract) => [contract.id, contract])), [boot.legalContracts])
@@ -601,61 +647,65 @@ export function FinanceRemindersView({
   }, [payables, receivables])
 
   const visiblePayables = useMemo(() => payables.filter((item) => {
+    const isSettled = settledByKey.has(item.id)
+    if (settlementFilter === "pending" && isSettled) return false
+    if (settlementFilter === "settled" && !isSettled) return false
     if (!matchesWindow(item.daysUntilDue, windowFilter)) return false
     if (currencyFilter && item.currency !== currencyFilter) return false
     if (!deferredQuery) return true
     const haystack = `${item.title} ${item.subtitle} ${item.counterparty} ${item.dueDate}`.toLowerCase()
     return haystack.includes(deferredQuery)
-  }), [payables, windowFilter, currencyFilter, deferredQuery])
+  }), [payables, settledByKey, settlementFilter, windowFilter, currencyFilter, deferredQuery])
   const visibleReceivables = useMemo(() => receivables.filter((item) => {
+    const isSettled = settledByKey.has(item.id)
+    if (settlementFilter === "pending" && isSettled) return false
+    if (settlementFilter === "settled" && !isSettled) return false
     if (!matchesWindow(item.daysUntilDue, windowFilter)) return false
     if (currencyFilter && item.currency !== currencyFilter) return false
     if (!deferredQuery) return true
     const haystack = `${item.title} ${item.subtitle} ${item.counterparty} ${item.dueDate}`.toLowerCase()
     return haystack.includes(deferredQuery)
-  }), [receivables, windowFilter, currencyFilter, deferredQuery])
+  }), [receivables, settledByKey, settlementFilter, windowFilter, currencyFilter, deferredQuery])
   const visibleMissing = useMemo(() => missingItems.filter((item) => {
     if (!deferredQuery) return true
     const haystack = `${item.title} ${item.directionLabel} ${item.counterparty} ${item.missingReasons.join(" ")}`.toLowerCase()
     return haystack.includes(deferredQuery)
   }), [missingItems, deferredQuery])
 
-  const nearPayables = payables.filter((item) => item.daysUntilDue <= 30)
-  const nearReceivables = receivables.filter((item) => item.daysUntilDue <= 30)
-  const overduePayablesCount = payables.filter((item) => item.daysUntilDue < 0).length
-  const overdueReceivablesCount = receivables.filter((item) => item.daysUntilDue < 0).length
+  const pendingPayables = useMemo(() => payables.filter((item) => !settledByKey.has(item.id)), [payables, settledByKey])
+  const pendingReceivables = useMemo(() => receivables.filter((item) => !settledByKey.has(item.id)), [receivables, settledByKey])
+  const nearPayables = pendingPayables.filter((item) => item.daysUntilDue <= 30)
+  const nearReceivables = pendingReceivables.filter((item) => item.daysUntilDue <= 30)
+  const overduePayablesCount = pendingPayables.filter((item) => item.daysUntilDue < 0).length
+  const overdueReceivablesCount = pendingReceivables.filter((item) => item.daysUntilDue < 0).length
+  const settledTotalCount = payables.filter((i) => settledByKey.has(i.id)).length + receivables.filter((i) => settledByKey.has(i.id)).length
 
   return (
     <Stack>
-      <div className="richer-coverage-note" role="status" style={{ marginTop: 0, paddingTop: 0, borderTop: 0 }}>
-        <Status tone="neutral">财务提醒预览</Status>
-        <span>在线打款与核销执行尚未接入，当前页面基于已录入合同与挂接费用的账期和预计收付日，为您汇总近期应付打款、应收回款及待补账期提醒。</span>
-      </div>
-
       <Panel title="收付款提醒概览">
         <div className="richer-metrics">
           <Metric
-            label="30 天内应付打款"
+            label="30 天内待付打款"
             value={summarizeByCurrency(nearPayables)}
             tone={overduePayablesCount > 0 ? "critical" : nearPayables.length > 0 ? "warning" : undefined}
-            note={`共 ${nearPayables.length} 笔${overduePayablesCount > 0 ? `（含 ${overduePayablesCount} 笔已逾期）` : ""}`}
+            note={`待付 ${nearPayables.length} 笔${overduePayablesCount > 0 ? `（含 ${overduePayablesCount} 笔已逾期）` : ""}`}
           />
           <Metric
-            label="30 天内应收回款"
+            label="30 天内待收回款"
             value={summarizeByCurrency(nearReceivables)}
             tone={overdueReceivablesCount > 0 ? "warning" : "positive"}
-            note={`共 ${nearReceivables.length} 笔${overdueReceivablesCount > 0 ? `（含 ${overdueReceivablesCount} 笔已逾期）` : ""}`}
+            note={`待收 ${nearReceivables.length} 笔${overdueReceivablesCount > 0 ? `（含 ${overdueReceivablesCount} 笔已逾期）` : ""}`}
           />
           <Metric
-            label="已排期收付款总数"
-            value={`${payables.length + receivables.length} 笔`}
-            note={`应付 ${payables.length} 笔 · 应收 ${receivables.length} 笔`}
+            label="待办 / 已结清收付款"
+            value={`${pendingPayables.length + pendingReceivables.length} / ${settledTotalCount}`}
+            note={`待付 ${pendingPayables.length} · 待收 ${pendingReceivables.length} · 已核销 ${settledTotalCount}`}
           />
           <Metric
             label="待补账期 / 日期提醒"
             value={`${missingItems.length} 项`}
             tone={missingItems.length > 0 ? "warning" : "positive"}
-            note={missingItems.length > 0 ? "补齐日期与账期后自动纳入提醒" : "所有合同与费用均已具备收付日期"}
+            note={missingItems.length > 0 ? "前往 Pacta 补齐后自动纳入提醒" : "所有合同与费用均已具备收付日期"}
           />
         </div>
       </Panel>
@@ -703,9 +753,22 @@ export function FinanceRemindersView({
                 ? `${visibleReceivables.length} 笔应收`
                 : `${visibleMissing.length} 项待补`
           }
-          onReset={query || windowFilter !== "all" || currencyFilter ? () => { setQuery(""); setWindowFilter("all"); setCurrencyFilter("") } : undefined}
+          onReset={query || windowFilter !== "all" || settlementFilter !== "pending" || currencyFilter ? () => { setQuery(""); setWindowFilter("all"); setSettlementFilter("pending"); setCurrencyFilter("") } : undefined}
         >
           <SearchField ariaLabel="搜索收付款提醒" placeholder="搜索合同号、费用名称、往来方或合同组" value={query} onValueChange={setQuery} />
+          {tab !== "missing" ? (
+            <ChoiceSelectControl
+              label="结清状态"
+              options={[
+                { value: "pending", label: "待收付" },
+                { value: "settled", label: "已结清" },
+                { value: "all", label: "全部" },
+              ]}
+              selectedValues={[settlementFilter]}
+              onSelectedValuesChange={(values) => setSettlementFilter((values[0] as SettlementFilter) ?? "pending")}
+              sortOptions={false}
+            />
+          ) : null}
           {tab !== "missing" ? (
             <ChoiceSelectControl
               label="到期窗口"
@@ -755,7 +818,8 @@ export function FinanceRemindersView({
                   message="录入含账期的采购合同，或为合同挂接含预计付款日的其他费用后将自动显示。"
                 />
               ) : visiblePayables.map((item) => {
-                const badge = dueBadge(item.daysUntilDue)
+                const isSettled = settledByKey.has(item.id)
+                const badge = isSettled ? { label: "已付结清", tone: "positive" as const } : dueBadge(item.daysUntilDue)
                 return (
                   <tr key={item.id}>
                     <td>
@@ -782,9 +846,18 @@ export function FinanceRemindersView({
                     <td>{item.counterparty}</td>
                     <td><strong>{formatAmount(item.amount, item.currency)}</strong></td>
                     <td><TruncatedCell className="richer-cell-muted">{item.basisText}</TruncatedCell></td>
-                    <td><Status tone={item.statusTone}>{item.statusText}</Status></td>
+                    <td><Status tone={isSettled ? "positive" : item.statusTone}>{isSettled ? "已付" : item.statusText}</Status></td>
                     <td>
                       <div className="richer-row-actions">
+                        {canToggleSettlement ? (
+                          <TextAction
+                            disabled={busyKey === item.id}
+                            icon={isSettled ? <RotateCcw size={13} aria-hidden="true" /> : <CheckCircle2 size={13} aria-hidden="true" />}
+                            onClick={() => void handleToggleSettled(item)}
+                          >
+                            {isSettled ? "撤回未结清" : "标记已付"}
+                          </TextAction>
+                        ) : null}
                         {item.contract ? <TextAction onClick={() => onOpen({ kind: "contractDetails", contract: item.contract! })}>查看合同</TextAction> : null}
                         {item.deal ? <TextAction onClick={() => onNavigateToBusinessDeal(item.deal!, "overview")}>进入归组</TextAction> : null}
                       </div>
@@ -817,7 +890,8 @@ export function FinanceRemindersView({
                   message="录入含回款账期和生效/履行日期的销售合同后，系统将自动生成回款提醒。"
                 />
               ) : visibleReceivables.map((item) => {
-                const badge = dueBadge(item.daysUntilDue)
+                const isSettled = settledByKey.has(item.id)
+                const badge = isSettled ? { label: "已收结清", tone: "positive" as const } : dueBadge(item.daysUntilDue)
                 return (
                   <tr key={item.id}>
                     <td>
@@ -831,9 +905,18 @@ export function FinanceRemindersView({
                     <td>{item.counterparty}</td>
                     <td><strong>{formatAmount(item.amount, item.currency)}</strong></td>
                     <td><TruncatedCell className="richer-cell-muted">{item.basisText}</TruncatedCell></td>
-                    <td><Status tone={item.statusTone}>{item.statusText}</Status></td>
+                    <td><Status tone={isSettled ? "positive" : item.statusTone}>{isSettled ? "已收" : item.statusText}</Status></td>
                     <td>
                       <div className="richer-row-actions">
+                        {canToggleSettlement ? (
+                          <TextAction
+                            disabled={busyKey === item.id}
+                            icon={isSettled ? <RotateCcw size={13} aria-hidden="true" /> : <CheckCircle2 size={13} aria-hidden="true" />}
+                            onClick={() => void handleToggleSettled(item)}
+                          >
+                            {isSettled ? "撤回未结清" : "标记已收"}
+                          </TextAction>
+                        ) : null}
                         {item.contract ? <TextAction onClick={() => onOpen({ kind: "contractDetails", contract: item.contract! })}>查看合同</TextAction> : null}
                         {item.deal ? <TextAction onClick={() => onNavigateToBusinessDeal(item.deal!, "overview")}>进入归组</TextAction> : null}
                       </div>
@@ -877,13 +960,26 @@ export function FinanceRemindersView({
                     </td>
                     <td>
                       <div className="richer-row-actions">
-                        {item.contract && boot.capabilities.manageContracts ? (
-                          <TextAction onClick={() => onOpen({ kind: "contractRevision", contract: item.contract! })}>去补全条款</TextAction>
-                        ) : item.contract ? (
+                        <a
+                          className="text-action"
+                          href={
+                            item.kind === "freight_order"
+                              ? pactaFreightUrl()
+                              : item.kind === "other_cost"
+                                ? pactaOtherCostsUrl({ dealId: item.deal?.id, contractId: item.contract?.id })
+                                : item.contract?.folioContractId
+                                  ? pactaContractUrl(item.contract.folioContractId)
+                                  : item.deal
+                                    ? pactaGroupUrl(item.deal.id)
+                                    : pactaContractUrl()
+                          }
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          <ExternalLink size={13} aria-hidden="true" /> 去 Pacta 补全
+                        </a>
+                        {item.contract ? (
                           <TextAction onClick={() => onOpen({ kind: "contractDetails", contract: item.contract! })}>查看合同</TextAction>
-                        ) : null}
-                        {item.otherCost && item.otherCost.status === "estimated" && boot.capabilities.manageContracts ? (
-                          <TextAction onClick={() => onOpen({ kind: "otherCostReconcile", otherCost: item.otherCost!, deal: item.deal ?? undefined, contract: item.contract ?? undefined })}>补填实际与付款日</TextAction>
                         ) : null}
                         {item.deal ? <TextAction onClick={() => onNavigateToBusinessDeal(item.deal!, "overview")}>进入归组</TextAction> : null}
                       </div>

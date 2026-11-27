@@ -711,4 +711,30 @@ describe('Richer first vertical business slice', () => {
     const costsAfterMove = (await request(app).get(`/api/other-costs?contractId=${ungrouped.id}`).expect(200)).body.otherCosts
     expect(costsAfterMove).toEqual([expect.objectContaining({ id: createdCost.id, dealId: deal.id, contractId: ungrouped.id })])
   })
+
+  it('persists payment reminder settled/unsettled status and exposes it in /api/bootstrap', async () => {
+    const app = appFor(admin)
+    const settleRes = await request(app)
+      .post('/api/finance-reminders/settle')
+      .send({ reminderKey: 'contract:lc-1', direction: 'payable', note: '已对公打款' })
+      .expect(201)
+    expect(settleRes.body.settlement).toMatchObject({
+      reminderKey: 'contract:lc-1',
+      direction: 'payable',
+      note: '已对公打款',
+    })
+
+    const bootAfterSettle = (await request(app).get('/api/bootstrap').expect(200)).body
+    expect(bootAfterSettle.reminderSettlements).toEqual([
+      expect.objectContaining({ reminderKey: 'contract:lc-1', direction: 'payable' }),
+    ])
+
+    await request(app)
+      .post('/api/finance-reminders/unsettle')
+      .send({ reminderKey: 'contract:lc-1' })
+      .expect(204)
+
+    const bootAfterUnsettle = (await request(app).get('/api/bootstrap').expect(200)).body
+    expect(bootAfterUnsettle.reminderSettlements).toEqual([])
+  })
 })

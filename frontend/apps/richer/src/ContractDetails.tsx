@@ -1,12 +1,12 @@
 import { useState } from "react";
-import { Archive, CheckCircle2, FileUp, FolderKanban, Pencil, Receipt, RefreshCw, ScrollText, Tag } from "lucide-react";
-import { isReadOnlyPreviewActive } from "@trada/shared/browserTransport";
+import { Archive, CheckCircle2, ExternalLink, FileUp, FolderKanban, Pencil, Receipt, RefreshCw, ScrollText, Tag } from "lucide-react";
 import { Button, TextAction } from "@trada/ui/controls";
 import { DisplayField, FormGrid, SelectField } from "@trada/ui/form";
 import { PageActions, Stack } from "@trada/ui/layout";
 import { Modal, ModalActions, useConfirmDialog } from "@trada/ui/surfaces";
 import { richerApi, type Bootstrap, type Execution, type LegalContract, type QuotaDeductionBasis, type TradeDeal } from "./api";
 import { Status, Table } from "./components/WorkspacePrimitives";
+import { pactaContractUrl } from "./pactaLinks";
 import { notify } from "./toast";
 import {
   OTHER_COST_TYPE_LABELS,
@@ -64,7 +64,7 @@ export function ContractDetails({ boot, contract, revisionId, priceIntervalId, o
 }) {
   const [busy, setBusy] = useState(false);
   const { confirm, confirmDialog } = useConfirmDialog();
-  const readOnly = isReadOnlyPreviewActive();
+  const readOnly = true;
   const deal = boot.deals.find(item => item.id === contract.dealId);
   const revision = contract.revisions?.find(item => item.id === revisionId);
   const terms = revision ?? contract;
@@ -78,7 +78,7 @@ export function ContractDetails({ boot, contract, revisionId, priceIntervalId, o
   const lines = contract.lines ?? [];
   const perProductTerms = lines.some((line) => Boolean(line.taxBasis || line.tradeTerm || line.priceBasis || line.paymentDays != null));
   const dealActive = !deal || deal.status === "active";
-  const canEdit = !readOnly && !revisionId && dealActive && contract.status !== "archived" && contract.status !== "terminated";
+  const canEdit = false;
   const [basisValue, setBasisValue] = useState<QuotaDeductionBasis>(contract.quotaDeductionBasis ?? "auto_direction");
   const [updatingBasis, setUpdatingBasis] = useState(false);
   const progress = contract.fulfillmentProgress ?? null;
@@ -122,6 +122,16 @@ export function ContractDetails({ boot, contract, revisionId, priceIntervalId, o
   return <>
     <Modal mobilePresentation="sheet" open title={`${contractDirectionLabel(contract)} ${terms.contractNumber}`} onClose={onClose}>
       <Stack>
+        <PageActions>
+          <a
+            className="button button--secondary"
+            href={pactaContractUrl(contract.folioContractId)}
+            target="_blank"
+            rel="noreferrer"
+          >
+            <ExternalLink size={14} aria-hidden="true" /> 去 Pacta 查看 / 维护合同
+          </a>
+        </PageActions>
         {canEdit && onOpen && (boot.capabilities.manageContracts || (boot.capabilities.settle && contract.status === "draft")) ? (
           <PageActions>
             {boot.capabilities.manageContracts ? (

@@ -121,6 +121,7 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
   readonly settlements = new Map<string, SettlementPeriod>()
   readonly verifiedProfitDeclarations = new Map<string, VerifiedProfitDeclaration>()
   readonly documents = new Map<string, RicherDocument>()
+  readonly reminderSettlements = new Map<string, import('./domain.js').PaymentReminderSettlement>()
   readonly audit: AuditEvent[] = []
   readonly documentCleanupJobs = new Map<string, { attempts: number; lastError: string }>()
    readonly idempotency = new Map<string, { type: string; id: string; actorAuthUserId: string; fingerprint: string }>()
@@ -540,6 +541,25 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
   async rebuildReporting(actor: RicherActor) { return repo_rebuildReporting.call(this, actor) }
   async recordAudit(action: string, targetType: string, targetId: string, actor: RicherActor) { return repo_recordAudit.call(this, action, targetType, targetId, actor) }
   async listAudit() { return repo_listAudit.call(this) }
+  async listReminderSettlements() { return [...this.reminderSettlements.values()].sort((a, b) => b.settledAt.localeCompare(a.settledAt)) }
+  async settleReminder(input: { reminderKey: string; direction: 'payable' | 'receivable'; note?: string }, actor: RicherActor) {
+    const key = cleanText(input.reminderKey, 'reminderKey', 200)
+    const row: import('./domain.js').PaymentReminderSettlement = {
+      reminderKey: key,
+      direction: input.direction,
+      settledAt: new Date().toISOString(),
+      settledByAuthUserId: actor.authUserId,
+      note: (input.note ?? '').trim().slice(0, 500),
+    }
+    this.reminderSettlements.set(key, row)
+    this.auditEvent('finance_reminder.settled', 'finance_reminder', key, actor)
+    return row
+  }
+  async unsettleReminder(reminderKey: string, actor: RicherActor) {
+    const key = cleanText(reminderKey, 'reminderKey', 200)
+    this.reminderSettlements.delete(key)
+    this.auditEvent('finance_reminder.unsettled', 'finance_reminder', key, actor)
+  }
 }
 
 

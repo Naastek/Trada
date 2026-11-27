@@ -522,3 +522,14 @@ export const folioIntakeSources = pgTable('folio_intake_sources', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 })
+
+export const paymentReminderSettlements = pgTable('payment_reminder_settlements', {
+  reminderKey: text('reminder_key').primaryKey(),
+  direction: text('direction').notNull(),
+  settledAt: timestamp('settled_at', { withTimezone: true }).notNull().defaultNow(),
+  settledByAuthUserId: text('settled_by_auth_user_id').notNull(),
+  note: text('note').notNull().default(''),
+}, (table) => [
+  index('idx_payment_reminder_settlements_direction').on(table.direction),
+  check('chk_payment_reminder_settlements_direction', sql`${table.direction} in ('payable', 'receivable')`),
+])

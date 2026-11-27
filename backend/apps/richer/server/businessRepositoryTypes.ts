@@ -325,4 +325,8 @@ export interface RicherBusinessRepository {
   rebuildReporting(actor: RicherActor): Promise<ReportingSummary>
   recordAudit(action: string, targetType: string, targetId: string, actor: RicherActor): Promise<void>
   listAudit(actor: RicherActor): Promise<AuditEvent[]>
+  ensureExternalDataSynced?(): Promise<void>
+  listReminderSettlements(): Promise<import('./domain.js').PaymentReminderSettlement[]>
+  settleReminder(input: { reminderKey: string; direction: 'payable' | 'receivable'; note?: string }, actor: RicherActor): Promise<import('./domain.js').PaymentReminderSettlement>
+  unsettleReminder(reminderKey: string, actor: RicherActor): Promise<void>
 }

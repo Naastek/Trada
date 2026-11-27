@@ -227,7 +227,7 @@ export function ContractsView({
     return next
   })
 
-  const canBatchGroup = !deal && (boot.capabilities.createDeals || boot.capabilities.manageContracts)
+  const canBatchGroup = false
   const selectableVisibleRows = useMemo(
     () => rows.filter((row) => row.status !== "archived" && row.status !== "terminated"),
     [rows],
@@ -294,7 +294,7 @@ export function ContractsView({
     }
   }
 
-  const canOpenActions = boot.capabilities.manageContracts || boot.capabilities.uploadDocuments || boot.capabilities.settle
+  const canOpenActions = false
   const closeActionMenu = useCallback((restoreFocus = true) => {
     if (!restoreFocus) actionMenuAnchorRef.current = null
     setActionMenu(null)
@@ -561,9 +561,9 @@ export function ContractsView({
                 </th>
               ) : null}
               <th
-                className={canBatchGroup ? "trada-data-table__cell--frozen trada-data-table__cell--frozen-edge" : undefined}
-                data-frozen={canBatchGroup ? "true" : undefined}
-                data-frozen-edge={canBatchGroup ? "true" : undefined}
+                className="trada-data-table__cell--frozen trada-data-table__cell--frozen-edge"
+                data-frozen="true"
+                data-frozen-edge="true"
                 style={canBatchGroup ? frozenTitleStyle : undefined}
               >
                 合同名称 / 编号
@@ -734,9 +734,9 @@ export function ContractsView({
                     </td>
                   ) : null}
                   <td
-                    className={canBatchGroup ? "trada-data-table__cell--frozen trada-data-table__cell--frozen-edge" : undefined}
-                    data-frozen={canBatchGroup ? "true" : undefined}
-                    data-frozen-edge={canBatchGroup ? "true" : undefined}
+                    className="trada-data-table__cell--frozen trada-data-table__cell--frozen-edge"
+                    data-frozen="true"
+                    data-frozen-edge="true"
                     style={canBatchGroup ? frozenTitleStyle : undefined}
                   >
                     <div className="richer-contract-title-cell">
