@@ -13,6 +13,7 @@ import { ArrowDown, ArrowUp, ArrowUpDown, ListFilter, X } from 'lucide-react'
 import { Checkbox } from './checkbox'
 import { ChoiceSelectMenu, type ChoiceSelectOption } from './choiceSelect'
 import { TextAction } from './controls'
+import { isComposingEvent } from './ime'
 import { FloatingPopover } from './floating'
 import { DateInput, NumericControl } from './form'
 import { SearchField } from './searchField'
@@ -170,6 +171,7 @@ export function TableToolbar({
         className={['trada-table-toolbar', 'trada-table-toolbar--batch', className].filter(Boolean).join(' ')}
         role="region"
         onKeyDown={(event) => {
+          if (isComposingEvent(event)) return
           if (event.key === 'Escape') {
             event.preventDefault()
             event.stopPropagation()
@@ -798,6 +800,7 @@ export function TruncatedCell({
   }
 
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLSpanElement>) => {
+    if (isComposingEvent(event)) return
     if (event.key === 'Escape' && open) {
       event.preventDefault()
       setOpen(false)
@@ -858,6 +861,8 @@ export type GridKeyAction =
 
 export interface GridKeyContext {
   key: string
+  keyCode?: number
+  isComposing?: boolean
   shiftKey?: boolean
   ctrlKey?: boolean
   metaKey?: boolean
@@ -868,12 +873,17 @@ export interface GridKeyContext {
 /** Pure keyboard navigation & editing protocol for dense spreadsheet/matrix grids. */
 export function resolveGridKeyAction({
   key,
+  keyCode,
+  isComposing = false,
   shiftKey = false,
   ctrlKey = false,
   metaKey = false,
   altKey = false,
   editing,
 }: GridKeyContext): GridKeyAction {
+  if (isComposingEvent({ key, keyCode, isComposing })) {
+    return { type: 'none' }
+  }
   if (editing) {
     if (key === 'Escape') return { type: 'cancel-edit' }
     if (key === 'Tab') return { type: 'tab', colDelta: shiftKey ? -1 : 1 }

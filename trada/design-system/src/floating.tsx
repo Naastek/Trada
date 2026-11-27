@@ -1,9 +1,64 @@
 import {
-  createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState,
-  type ButtonHTMLAttributes, type CSSProperties, type HTMLAttributes, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type Ref, type RefObject,
+  createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
+  type ButtonHTMLAttributes, type Context, type CSSProperties, type HTMLAttributes, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type Ref, type RefObject,
 } from 'react'
 import { createPortal } from 'react-dom'
+import { isComposingEvent } from './ime'
 import { ScrollArea } from './scrollArea'
+
+export { isComposingEvent, type KeyboardLikeEvent } from './ime'
+
+export type OverlayCloseReason =
+  | 'escape-key'
+  | 'outside-press'
+  | 'backdrop-press'
+  | 'close-button'
+  | 'drag-dismiss'
+  | 'focus-out'
+  | 'anchor-out-of-view'
+  | 'ancestor-closed'
+  | 'exclusive-group'
+  | 'programmatic'
+
+export type OverlayCloseSource = 'keyboard' | 'pointer' | 'gesture' | 'system'
+
+export interface OverlayCloseEvent {
+  readonly reason: OverlayCloseReason
+  readonly source: OverlayCloseSource
+  readonly nativeEvent?: Event | { nativeEvent?: Event }
+  cancel: () => void
+  readonly canceled: boolean
+}
+
+export function createOverlayCloseEvent(
+  reason: OverlayCloseReason,
+  source: OverlayCloseSource,
+  nativeEvent?: Event | { nativeEvent?: Event },
+): OverlayCloseEvent {
+  let canceled = false
+  return {
+    reason,
+    source,
+    nativeEvent,
+    cancel() {
+      canceled = true
+    },
+    get canceled() {
+      return canceled
+    },
+  }
+}
+
+export type OverlayLayerKind = 'popover' | 'modal' | 'drawer'
+
+export interface OverlayLayerRegistration {
+  id: string
+  kind: OverlayLayerKind
+  parent: string | null
+  node: HTMLElement
+  close: (event?: OverlayCloseEvent) => boolean | void
+  group?: string
+}
 
 function triggerSheetHaptic() {
   if (typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') return
@@ -240,18 +295,239 @@ export type FloatingLayerOptions = {
   matchAnchorWidth?: boolean
   hideWhenAnchorOutOfView?: boolean
   anchorPoint?: FloatingPoint
+  anchorKey?: string | number | null
   onAnchorOutOfView?: () => void
 }
 const EXIT_MS = 120
-const ParentLayer = createContext<string | null>(null)
+const OVERLAY_PARENT_KEY = Symbol.for('@trada/ui.overlayParentContext')
+const OVERLAY_LAYERS_KEY = Symbol.for('@trada/ui.overlayLayersMap')
+const globalRegistry = globalThis as Record<symbol, unknown>
+const ParentLayer: Context<string | null> = (
+  globalRegistry[OVERLAY_PARENT_KEY] as Context<string | null> | undefined
+) ?? (globalRegistry[OVERLAY_PARENT_KEY] = createContext<string | null>(null)) as Context<string | null>
 const InteractionScope = createContext(true)
 export function FloatingInteractionScope({ active, children }: { active: boolean; children: ReactNode }) {
   const parentActive = useContext(InteractionScope)
   return <InteractionScope.Provider value={active && parentActive}>{children}</InteractionScope.Provider>
 }
-type LayerEntry = { parent: string | null; node: HTMLElement; close: () => void; group?: string }
-const layers = new Map<string, LayerEntry>()
+export function OverlayLayerScope({ id, children }: { id: string; children: ReactNode }) {
+  return <ParentLayer.Provider value={id}>{children}</ParentLayer.Provider>
+}
+export function useParentOverlayId(): string | null {
+  return useContext(ParentLayer)
+}
+const layers: Map<string, OverlayLayerRegistration> = (
+  globalRegistry[OVERLAY_LAYERS_KEY] as Map<string, OverlayLayerRegistration> | undefined
+) ?? (globalRegistry[OVERLAY_LAYERS_KEY] = new Map<string, OverlayLayerRegistration>()) as Map<string, OverlayLayerRegistration>
+export function registerOverlayLayer(entry: OverlayLayerRegistration): () => void {
+  layers.set(entry.id, entry)
+  return () => {
+    if (layers.get(entry.id) === entry) {
+      layers.delete(entry.id)
+    }
+  }
+}
+export function getTopOverlayLayerId(): string | undefined {
+  // React mounts child layout effects before parents, so insertion order alone
+  // cannot identify the visually topmost nested portal.
+  return Array.from(layers.keys()).reverse().find((id) => !Array.from(layers.values()).some((entry) => entry.parent === id))
+}
+export function getOverlayStackIds(): string[] {
+  return Array.from(layers.keys())
+}
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(value, Math.max(min, max)))
+
+export interface OverlayTriggerOpenOptions {
+  trigger?: HTMLElement | null
+  triggerId?: string
+  anchorPoint?: FloatingPoint
+}
+
+export interface OverlayHandleSnapshot<TPayload = unknown> {
+  readonly open: boolean
+  readonly payload: TPayload | null
+  readonly activeTriggerId: string | null
+  readonly anchorPoint: FloatingPoint | undefined
+  readonly revision: number
+}
+
+export interface OverlayHandleStore<TPayload = unknown> {
+  readonly anchorRef: RefObject<HTMLElement | null>
+  getSnapshot: () => OverlayHandleSnapshot<TPayload>
+  subscribe: (listener: () => void) => () => void
+  openWith: (payload: TPayload, options?: OverlayTriggerOpenOptions) => void
+  toggleWith: (payload: TPayload, options?: OverlayTriggerOpenOptions) => void
+  close: (event?: OverlayCloseEvent) => void
+  registerTrigger: (triggerId: string, node: HTMLElement | null) => void
+  isRegisteredTrigger: (node: Node | null) => boolean
+}
+
+export interface OverlayTriggerPropsOptions {
+  ariaHaspopup?: 'menu' | 'dialog' | 'listbox' | 'true'
+  controlsId?: string
+}
+
+export interface OverlayTriggerProps {
+  ref: (node: HTMLElement | null) => void
+  'aria-expanded': boolean
+  'aria-controls'?: string
+  'aria-haspopup'?: 'menu' | 'dialog' | 'listbox' | 'true'
+  'data-overlay-trigger-id': string
+  'data-overlay-active'?: 'true'
+  onClick: (event: ReactMouseEvent<HTMLElement>) => void
+}
+
+export interface OverlayHandle<TPayload = unknown> {
+  readonly open: boolean
+  readonly payload: TPayload | null
+  readonly activeTriggerId: string | null
+  readonly anchorRef: RefObject<HTMLElement | null>
+  readonly anchorPoint: FloatingPoint | undefined
+  readonly revision: number
+  readonly store: OverlayHandleStore<TPayload>
+  openWith: (payload: TPayload, options?: OverlayTriggerOpenOptions) => void
+  toggleWith: (payload: TPayload, options?: OverlayTriggerOpenOptions) => void
+  close: (event?: OverlayCloseEvent) => void
+  getTriggerProps: (triggerId: string, payload: TPayload, options?: OverlayTriggerPropsOptions) => OverlayTriggerProps
+}
+
+/**
+ * Detached single-overlay multi-trigger controller with shared typed payload.
+ * Allows dense tables to mount one shared FloatingPopover / Modal / Drawer
+ * controlled by any number of row triggers without per-row portal overhead.
+ */
+export function createOverlayHandle<TPayload = unknown>(): OverlayHandleStore<TPayload> {
+  const anchorRef: { current: HTMLElement | null } = { current: null }
+  const triggers = new Map<string, HTMLElement>()
+  const listeners = new Set<() => void>()
+  let snapshot: OverlayHandleSnapshot<TPayload> = {
+    open: false,
+    payload: null,
+    activeTriggerId: null,
+    anchorPoint: undefined,
+    revision: 0,
+  }
+
+  const emit = () => {
+    for (const listener of listeners) listener()
+  }
+
+  const openWith = (payload: TPayload, options?: OverlayTriggerOpenOptions) => {
+    const triggerId = options?.triggerId ?? null
+    const resolvedTrigger = options?.trigger ?? (triggerId ? triggers.get(triggerId) ?? null : null)
+    if (resolvedTrigger) {
+      anchorRef.current = resolvedTrigger
+    } else if (options?.anchorPoint) {
+      anchorRef.current = null
+    }
+    snapshot = {
+      open: true,
+      payload,
+      activeTriggerId: triggerId,
+      anchorPoint: options?.anchorPoint,
+      revision: snapshot.revision + 1,
+    }
+    emit()
+  }
+
+  const close = (_event?: OverlayCloseEvent) => {
+    if (!snapshot.open && snapshot.payload === null && snapshot.activeTriggerId === null) return
+    snapshot = {
+      open: false,
+      payload: null,
+      activeTriggerId: null,
+      anchorPoint: undefined,
+      revision: snapshot.revision + 1,
+    }
+    emit()
+  }
+
+  const toggleWith = (payload: TPayload, options?: OverlayTriggerOpenOptions) => {
+    const triggerId = options?.triggerId ?? null
+    if (snapshot.open && triggerId !== null && snapshot.activeTriggerId === triggerId) {
+      close(createOverlayCloseEvent('programmatic', 'pointer'))
+      return
+    }
+    openWith(payload, options)
+  }
+
+  const registerTrigger = (triggerId: string, node: HTMLElement | null) => {
+    if (node) {
+      triggers.set(triggerId, node)
+      if (snapshot.open && snapshot.activeTriggerId === triggerId) {
+        anchorRef.current = node
+      }
+    } else {
+      triggers.delete(triggerId)
+    }
+  }
+
+  const isRegisteredTrigger = (node: Node | null): boolean => {
+    if (!node) return false
+    for (const element of triggers.values()) {
+      if (element.contains(node)) return true
+    }
+    return false
+  }
+
+  return {
+    anchorRef,
+    getSnapshot: () => snapshot,
+    subscribe: (listener) => {
+      listeners.add(listener)
+      return () => {
+        listeners.delete(listener)
+      }
+    },
+    openWith,
+    toggleWith,
+    close,
+    registerTrigger,
+    isRegisteredTrigger,
+  }
+}
+
+export function useOverlayHandle<TPayload = unknown>(externalStore?: OverlayHandleStore<TPayload>): OverlayHandle<TPayload> {
+  const localStoreRef = useRef<OverlayHandleStore<TPayload> | null>(null)
+  if (!externalStore && !localStoreRef.current) {
+    localStoreRef.current = createOverlayHandle<TPayload>()
+  }
+  const store = externalStore ?? localStoreRef.current!
+  const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot)
+
+  const getTriggerProps = useCallback((
+    triggerId: string,
+    payload: TPayload,
+    options?: OverlayTriggerPropsOptions,
+  ): OverlayTriggerProps => {
+    const active = snapshot.open && snapshot.activeTriggerId === triggerId
+    return {
+      ref: (node) => store.registerTrigger(triggerId, node),
+      'aria-expanded': active,
+      'aria-controls': active ? options?.controlsId : undefined,
+      'aria-haspopup': options?.ariaHaspopup,
+      'data-overlay-trigger-id': triggerId,
+      'data-overlay-active': active ? 'true' : undefined,
+      onClick: (event) => {
+        store.toggleWith(payload, { trigger: event.currentTarget, triggerId })
+      },
+    }
+  }, [snapshot.activeTriggerId, snapshot.open, store])
+
+  return useMemo(() => ({
+    open: snapshot.open,
+    payload: snapshot.payload,
+    activeTriggerId: snapshot.activeTriggerId,
+    anchorRef: store.anchorRef,
+    anchorPoint: snapshot.anchorPoint,
+    revision: snapshot.revision,
+    store,
+    openWith: store.openWith,
+    toggleWith: store.toggleWith,
+    close: store.close,
+    getTriggerProps,
+  }), [getTriggerProps, snapshot.activeTriggerId, snapshot.anchorPoint, snapshot.open, snapshot.payload, snapshot.revision, store])
+}
 
 /** Layout is measured on the untransformed outer layer; motion belongs to its child. */
 export function useFloatingLayerPosition(
@@ -259,7 +535,7 @@ export function useFloatingLayerPosition(
   anchorRef: RefObject<HTMLElement | null>,
   layerRef: RefObject<HTMLElement | null>,
   { placement = 'bottom-end', gap = 8, margin = 12, fallbackWidth = 280, fallbackHeight = 120,
-    matchAnchorWidth = false, hideWhenAnchorOutOfView = true, anchorPoint, onAnchorOutOfView }: FloatingLayerOptions = {},
+    matchAnchorWidth = false, hideWhenAnchorOutOfView = true, anchorPoint, anchorKey, onAnchorOutOfView }: FloatingLayerOptions = {},
 ) {
   const [position, setPosition] = useState<{ placement: FloatingPlacement; style: CSSProperties } | null>(null)
   const lockedSideRef = useRef<Side | null>(null)
@@ -271,7 +547,7 @@ export function useFloatingLayerPosition(
   useLayoutEffect(() => {
     lockedSideRef.current = null
     outOfViewNotifiedRef.current = false
-  }, [open, placement, x, y])
+  }, [open, placement, x, y, anchorKey])
   const updatePosition = useCallback((syncDom = false) => {
     const anchor = anchorRef.current
     if (!anchor && (x === undefined || y === undefined)) return
@@ -365,7 +641,7 @@ export function useFloatingLayerPosition(
     setPosition((previous) => JSON.stringify(previous) === JSON.stringify(next) ? previous : next)
   }, [anchorRef, layerRef, placement, gap, margin, fallbackWidth, fallbackHeight, matchAnchorWidth, hideWhenAnchorOutOfView, x, y])
 
-  useLayoutEffect(() => { if (open) updatePosition() }, [open, updatePosition])
+  useLayoutEffect(() => { if (open) updatePosition() }, [open, anchorKey, updatePosition])
   useEffect(() => {
     if (!open) return
     let frame = 0
@@ -417,22 +693,16 @@ function containsLayer(id: string, target: Node): boolean {
   return false
 }
 
-function topLayerId() {
-  // React mounts child layout effects before parents, so insertion order alone
-  // cannot identify the visually topmost nested portal.
-  return Array.from(layers.keys()).reverse().find((id) => !Array.from(layers.values()).some((entry) => entry.parent === id))
-}
-
 const menuItems = (node: HTMLElement) => Array.from(node.querySelectorAll<HTMLElement>('[role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"]'))
   .filter((item) => !item.matches(':disabled,[aria-disabled="true"],[hidden]') && !item.closest('[hidden],[inert]'))
 
-export function useMenuKeyboardNavigation({ onClose }: { onClose?: () => void } = {}) {
+export function useMenuKeyboardNavigation({ onClose }: { onClose?: (event?: OverlayCloseEvent) => void } = {}) {
   const closeRef = useRef(onClose)
   closeRef.current = onClose
   return useCallback((event: ReactKeyboardEvent<HTMLElement>) => {
-    if (event.defaultPrevented) return
+    if (isComposingEvent(event) || event.defaultPrevented) return
     if (event.key === 'Tab') {
-      closeRef.current?.()
+      closeRef.current?.(createOverlayCloseEvent('focus-out', 'keyboard', event))
       return
     }
     if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
@@ -450,8 +720,11 @@ export function useMenuKeyboardNavigation({ onClose }: { onClose?: () => void } 
 }
 
 export interface FloatingPopoverProps extends Omit<HTMLAttributes<HTMLElement>, 'role'> {
-  open: boolean
-  onClose: () => void
+  open?: boolean
+  onClose?: () => void
+  onBeforeClose?: (event: OverlayCloseEvent) => void
+  /** Optional detached multi-trigger handle controlling open/anchor/payload for this single popover. */
+  handle?: OverlayHandle<any>
   anchorRef?: RefObject<HTMLElement | null>
   anchorPoint?: FloatingPoint
   placement?: FloatingPlacement
@@ -468,13 +741,17 @@ export interface FloatingPopoverProps extends Omit<HTMLAttributes<HTMLElement>, 
   children: ReactNode
 }
 
-export function FloatingPopover({ open: requestedOpen, onClose, anchorRef, anchorPoint, placement = 'bottom-end', width = 320, matchAnchorWidth = false,
+export function FloatingPopover({ open: explicitOpen, onClose, onBeforeClose, handle, anchorRef: explicitAnchorRef, anchorPoint: explicitAnchorPoint, placement = 'bottom-end', width = 320, matchAnchorWidth = false,
   role = 'dialog', label, initialFocus = false, returnFocusRef, exclusiveGroup, contentRef, mobileSheet = false,
   children, className = '', style, onKeyDown, ...props }: FloatingPopoverProps) {
   const id = useId()
   const parent = useContext(ParentLayer)
   const ancestorActive = useContext(InteractionScope)
   const [ancestorDismissed, setAncestorDismissed] = useState(false)
+  const requestedOpen = explicitOpen ?? handle?.open ?? false
+  const anchorRef = explicitAnchorRef ?? handle?.anchorRef
+  const anchorPoint = explicitAnchorPoint ?? handle?.anchorPoint
+  const anchorKey = handle ? `${handle.activeTriggerId ?? ''}:${handle.revision}` : undefined
   const open = requestedOpen && ancestorActive && !ancestorDismissed
   const emptyAnchor = useRef<HTMLElement | null>(null)
   const rootRef = useRef<HTMLDivElement | null>(null)
@@ -483,44 +760,76 @@ export function FloatingPopover({ open: requestedOpen, onClose, anchorRef, ancho
   const openerRef = useRef<HTMLElement | null>(null)
   const initialFocusDone = useRef<string | null>(null)
   const closeRef = useRef(onClose)
+  const beforeCloseRef = useRef(onBeforeClose)
+  const handleRef = useRef(handle)
   const previousChildren = useRef(children)
+
+  const dispatchClose = useCallback((closeEvent: OverlayCloseEvent): boolean => {
+    beforeCloseRef.current?.(closeEvent)
+    if (closeEvent.canceled) return false
+    if (closeRef.current) {
+      closeRef.current()
+    } else {
+      handleRef.current?.close(closeEvent)
+    }
+    return true
+  }, [])
+
+  const requestClose = useCallback((reason: OverlayCloseReason, source: OverlayCloseSource, nativeEvent?: Event | { nativeEvent?: Event }): boolean => (
+    dispatchClose(createOverlayCloseEvent(reason, source, nativeEvent))
+  ), [dispatchClose])
+
   const { present, state } = useFloatingPresence(open)
   const { dragging: sheetDragging, settling: sheetSettling, handlePointerDown: handleSheetPointerDown } = useBottomSheetDrag({
     open,
     enabled: mobileSheet,
-    onClose: () => closeRef.current(),
+    onClose: () => { requestClose('drag-dismiss', 'gesture') },
     sheetRef: innerRef,
     backdropRef: sheetBackdropRef,
   })
   const position = useFloatingLayerPosition(open, anchorRef ?? emptyAnchor, rootRef, {
-    placement, fallbackWidth: width === 'auto' ? 220 : width, anchorPoint, matchAnchorWidth,
+    placement, fallbackWidth: width === 'auto' ? 220 : width, anchorPoint, anchorKey, matchAnchorWidth,
     onAnchorOutOfView: () => {
       if (rootRef.current?.contains(document.activeElement)) return
-      closeRef.current()
+      requestClose('anchor-out-of-view', 'system')
     },
   })
-  useLayoutEffect(() => { closeRef.current = onClose; if (open) previousChildren.current = children })
+  useLayoutEffect(() => {
+    closeRef.current = onClose
+    beforeCloseRef.current = onBeforeClose
+    handleRef.current = handle
+    if (open) previousChildren.current = children
+  })
   useLayoutEffect(() => {
     if (!requestedOpen) { setAncestorDismissed(false); return }
-    if (!ancestorActive) { setAncestorDismissed(true); closeRef.current() }
-  }, [requestedOpen, ancestorActive])
+    if (!ancestorActive) { setAncestorDismissed(true); requestClose('ancestor-closed', 'system') }
+  }, [requestedOpen, ancestorActive, requestClose])
 
   useLayoutEffect(() => {
     if (!open || !rootRef.current) return
     openerRef.current = returnFocusRef?.current ?? anchorRef?.current
       ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null)
     if (exclusiveGroup) for (const [otherId, entry] of layers) {
-      if (otherId !== parent && entry.parent === parent && entry.group === exclusiveGroup) entry.close()
+      if (otherId !== parent && entry.kind === 'popover' && entry.parent === parent && entry.group === exclusiveGroup) {
+        entry.close(createOverlayCloseEvent('exclusive-group', 'system'))
+      }
     }
-    layers.set(id, { parent, node: rootRef.current, close: () => closeRef.current(), group: exclusiveGroup })
+    const unregister = registerOverlayLayer({
+      id,
+      kind: 'popover',
+      parent,
+      node: rootRef.current,
+      close: (closeEvent) => dispatchClose(closeEvent ?? createOverlayCloseEvent('programmatic', 'system')),
+      group: exclusiveGroup,
+    })
     return () => {
       const node = rootRef.current
       const focusWasInside = node?.contains(document.activeElement)
-      layers.delete(id)
+      unregister()
       const opener = returnFocusRef ? returnFocusRef.current : openerRef.current
       if (focusWasInside && opener?.isConnected) opener.focus({ preventScroll: true })
     }
-  }, [open, id, parent, exclusiveGroup, role, returnFocusRef, anchorRef])
+  }, [open, id, parent, exclusiveGroup, role, returnFocusRef, anchorRef, dispatchClose])
 
   useLayoutEffect(() => {
     if (!open) { initialFocusDone.current = null; return }
@@ -537,17 +846,18 @@ export function FloatingPopover({ open: requestedOpen, onClose, anchorRef, ancho
     if (!open) return
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target as Node
-      if (anchorRef?.current?.contains(target) || containsLayer(id, target)) return
-      closeRef.current()
+      if (anchorRef?.current?.contains(target) || handleRef.current?.store.isRegisteredTrigger(target) || containsLayer(id, target)) return
+      requestClose('outside-press', 'pointer', event)
     }
     const onEscape = (event: KeyboardEvent) => {
-      if (event.isComposing || event.key !== 'Escape' || topLayerId() !== id) return
+      if (isComposingEvent(event) || event.key !== 'Escape' || getTopOverlayLayerId() !== id) return
       // A stale business popover must never intercept the session hard gate.
       if (document.querySelector('.session-expired-backdrop:not([aria-hidden="true"])')) return
       const focusWasInside = document.activeElement instanceof Node && containsLayer(id, document.activeElement)
       event.preventDefault()
       event.stopImmediatePropagation()
-      closeRef.current()
+      const closed = requestClose('escape-key', 'keyboard', event)
+      if (!closed) return
       const opener = returnFocusRef ? returnFocusRef.current : openerRef.current
       if (role !== 'tooltip' && (focusWasInside || document.activeElement === document.body)) opener?.focus({ preventScroll: true })
     }
@@ -557,9 +867,11 @@ export function FloatingPopover({ open: requestedOpen, onClose, anchorRef, ancho
       document.removeEventListener('pointerdown', onPointerDown, true)
       document.removeEventListener('keydown', onEscape, true)
     }
-  }, [open, anchorRef, returnFocusRef, id, role])
+  }, [open, anchorRef, returnFocusRef, id, role, requestClose])
 
-  const handleMenuKeyDown = useMenuKeyboardNavigation({ onClose: () => closeRef.current() })
+  const handleMenuKeyDown = useMenuKeyboardNavigation({
+    onClose: (closeEvent) => { dispatchClose(closeEvent ?? createOverlayCloseEvent('focus-out', 'keyboard')) },
+  })
   if (!present || typeof document === 'undefined') return null
   return createPortal(
     <ParentLayer.Provider value={id}>
@@ -572,7 +884,7 @@ export function FloatingPopover({ open: requestedOpen, onClose, anchorRef, ancho
           data-sheet-settling={sheetSettling ? 'true' : undefined}
           data-state={state}
           ref={sheetBackdropRef}
-          onClick={() => closeRef.current()}
+          onClick={(event) => { requestClose('backdrop-press', 'pointer', event) }}
         />
       ) : null}
       <div ref={rootRef} className="trada-floating-layer" data-trada-floating-root={id} data-placement={position.placement}
@@ -607,7 +919,7 @@ export function FloatingPopover({ open: requestedOpen, onClose, anchorRef, ancho
                   aria-label={`关闭${label}`}
                   className="icon-button icon-button--light trada-floating-sheet-header__close"
                   type="button"
-                  onClick={() => closeRef.current()}
+                  onClick={(event) => { requestClose('close-button', 'pointer', event) }}
                 >
                   <svg aria-hidden="true" fill="none" height="16" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" width="16">
                     <path d="M18 6 6 18" />

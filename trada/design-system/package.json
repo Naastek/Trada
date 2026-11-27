@@ -136,6 +136,10 @@
     "./evidence": {
       "types": "./src/evidence.tsx",
       "default": "./src/evidence.tsx"
+    },
+    "./patternCheck": {
+      "types": "./src/patternCheck.ts",
+      "default": "./src/patternCheck.ts"
     }
   }
 }

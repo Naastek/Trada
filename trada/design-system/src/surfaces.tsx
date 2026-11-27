@@ -3,8 +3,22 @@ import type { CSSProperties, HTMLAttributes, KeyboardEvent as ReactKeyboardEvent
 import { createPortal } from 'react-dom'
 import { ChevronDown, Info, X } from 'lucide-react'
 import { Button, type ButtonVariant } from './controls'
+import { isComposingEvent } from './ime'
 import { MotionSurface } from './motion'
-import { FloatingInteractionScope, FloatingPopover, useBottomSheetDrag, useFloatingPresence } from './floating'
+import {
+  createOverlayCloseEvent,
+  FloatingInteractionScope,
+  FloatingPopover,
+  getTopOverlayLayerId,
+  OverlayLayerScope,
+  registerOverlayLayer,
+  useBottomSheetDrag,
+  useFloatingPresence,
+  useParentOverlayId,
+  type OverlayCloseEvent,
+  type OverlayCloseReason,
+  type OverlayCloseSource,
+} from './floating'
 import { ScrollArea } from './scrollArea'
 
 function classNames(values: Array<string | false | null | undefined>) {
@@ -269,16 +283,50 @@ function modalFocusableElements(dialog: HTMLElement) {
 export function useDialogFocusLifecycle<T extends HTMLElement>({
   open,
   onClose,
+  onBeforeClose,
   closeOnEscape = true,
   initialFocusRef,
+  kind = 'modal',
 }: {
   open: boolean
   onClose: () => void
+  onBeforeClose?: (event: OverlayCloseEvent) => void
   closeOnEscape?: boolean
   initialFocusRef?: RefObject<HTMLElement | null>
+  kind?: 'modal' | 'drawer'
 }) {
+  const overlayId = useId()
+  const parentOverlayId = useParentOverlayId()
   const containerRef = useRef<T>(null)
   const openerRef = useRef<HTMLElement | null>(null)
+  const onCloseRef = useRef(onClose)
+  const onBeforeCloseRef = useRef(onBeforeClose)
+  onCloseRef.current = onClose
+  onBeforeCloseRef.current = onBeforeClose
+
+  const dispatchClose = useCallback((closeEvent: OverlayCloseEvent): boolean => {
+    onBeforeCloseRef.current?.(closeEvent)
+    if (closeEvent.canceled) return false
+    onCloseRef.current()
+    return true
+  }, [])
+
+  const requestClose = useCallback((
+    reason: OverlayCloseReason,
+    source: OverlayCloseSource,
+    nativeEvent?: Event | { nativeEvent?: Event },
+  ): boolean => dispatchClose(createOverlayCloseEvent(reason, source, nativeEvent)), [dispatchClose])
+
+  useLayoutEffect(() => {
+    if (!open || !containerRef.current) return undefined
+    return registerOverlayLayer({
+      id: overlayId,
+      kind,
+      parent: parentOverlayId,
+      node: containerRef.current,
+      close: (closeEvent) => dispatchClose(closeEvent ?? createOverlayCloseEvent('programmatic', 'system')),
+    })
+  }, [dispatchClose, kind, open, overlayId, parentOverlayId])
 
   useEffect(() => {
     if (!open) return undefined
@@ -303,13 +351,35 @@ export function useDialogFocusLifecycle<T extends HTMLElement>({
     }
   }, [initialFocusRef, open])
 
+  useEffect(() => {
+    if (!open) return undefined
+    const onDocumentEscape = (event: KeyboardEvent) => {
+      if (isComposingEvent(event) || event.key !== 'Escape') return
+      if (getTopOverlayLayerId() !== overlayId) return
+      const container = containerRef.current
+      const isSessionGate = Boolean(container?.classList.contains('session-expired-backdrop'))
+      if (!isSessionGate && document.querySelector('.session-expired-backdrop:not([aria-hidden="true"])')) return
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      if (closeOnEscape) {
+        requestClose('escape-key', 'keyboard', event)
+      }
+    }
+    document.addEventListener('keydown', onDocumentEscape, true)
+    return () => {
+      document.removeEventListener('keydown', onDocumentEscape, true)
+    }
+  }, [closeOnEscape, open, overlayId, requestClose])
+
   const handleDialogKeyDown = useCallback((event: ReactKeyboardEvent<HTMLElement>) => {
-    if (event.nativeEvent.isComposing) return
+    if (isComposingEvent(event)) return
     if (event.key === 'Escape') {
+      if (event.defaultPrevented) return
+      if (getTopOverlayLayerId() !== overlayId) return
       event.preventDefault()
       event.stopPropagation()
       if (closeOnEscape) {
-        onClose()
+        requestClose('escape-key', 'keyboard', event)
       }
       return
     }
@@ -344,15 +414,16 @@ export function useDialogFocusLifecycle<T extends HTMLElement>({
       event.preventDefault()
       first.focus()
     }
-  }, [closeOnEscape, onClose])
+  }, [closeOnEscape, overlayId, requestClose])
 
-  return { containerRef, handleDialogKeyDown }
+  return { containerRef, handleDialogKeyDown, overlayId, requestClose }
 }
 
 export interface ModalProps {
   title: string
   open: boolean
   onClose: () => void
+  onBeforeClose?: (event: OverlayCloseEvent) => void
   children: ReactNode
   footer?: ReactNode
   className?: string
@@ -392,6 +463,7 @@ export function Modal({
   title,
   open,
   onClose,
+  onBeforeClose,
   children,
   footer,
   className,
@@ -404,11 +476,13 @@ export function Modal({
   mobilePresentation = 'dialog',
   backdropProps,
 }: ModalProps) {
-  const { containerRef: backdropRef, handleDialogKeyDown } = useDialogFocusLifecycle<HTMLDivElement>({
+  const { containerRef: backdropRef, handleDialogKeyDown, overlayId, requestClose } = useDialogFocusLifecycle<HTMLDivElement>({
     open,
     onClose,
+    onBeforeClose,
     closeOnEscape,
     initialFocusRef,
+    kind: 'modal',
   })
 
   const { present, state } = useFloatingPresence(open)
@@ -419,7 +493,7 @@ export function Modal({
   const { dragging: sheetDragging, settling: sheetSettling, handlePointerDown: handleSheetPointerDown } = useBottomSheetDrag({
     open,
     enabled: mobilePresentation === 'sheet' && closeOnBackdrop,
-    onClose,
+    onClose: () => { requestClose('drag-dismiss', 'gesture') },
     sheetRef: panelRef,
     backdropRef,
   })
@@ -453,6 +527,7 @@ export function Modal({
   const { bodyChildren, footerContent } = splitModalChildren(visual.children, visual.footer)
   if (!present) return null
   return (
+    <OverlayLayerScope id={overlayId}>
     <FloatingInteractionScope active={open}>
     <div
       {...backdropProps}
@@ -468,7 +543,7 @@ export function Modal({
       onClick={(event) => {
         backdropProps?.onClick?.(event)
         if (!event.defaultPrevented && closeOnBackdrop && event.target === event.currentTarget) {
-          onClose()
+          requestClose('backdrop-press', 'pointer', event)
         }
       }}
     >
@@ -497,7 +572,7 @@ export function Modal({
             <h2>{visual.title}</h2>
           </div>
           {hideCloseButton ? null : (
-            <button className="icon-button icon-button--light" type="button" onClick={onClose} title="关闭" aria-label="关闭弹窗">
+            <button className="icon-button icon-button--light" type="button" onClick={(event) => { requestClose('close-button', 'pointer', event) }} title="关闭" aria-label="关闭弹窗">
               <X aria-hidden="true" size={16} />
             </button>
           )}
@@ -515,6 +590,7 @@ export function Modal({
       </MotionSurface>
     </div>
     </FloatingInteractionScope>
+    </OverlayLayerScope>
   )
 }
 
@@ -522,6 +598,7 @@ export interface DrawerProps {
   title: string
   open: boolean
   onClose: () => void
+  onBeforeClose?: (event: OverlayCloseEvent) => void
   children: ReactNode
   footer?: ReactNode
   side?: 'right' | 'left' | 'bottom'
@@ -542,6 +619,7 @@ export function Drawer({
   title,
   open,
   onClose,
+  onBeforeClose,
   children,
   footer,
   side = 'right',
@@ -558,11 +636,13 @@ export function Drawer({
 }: DrawerProps) {
   const headingRef = useRef<HTMLHeadingElement | null>(null)
   const drawerPanelRef = useRef<HTMLElement | null>(null)
-  const { containerRef: backdropRef, handleDialogKeyDown } = useDialogFocusLifecycle<HTMLDivElement>({
+  const { containerRef: backdropRef, handleDialogKeyDown, overlayId, requestClose } = useDialogFocusLifecycle<HTMLDivElement>({
     open,
     onClose,
+    onBeforeClose,
     closeOnEscape,
     initialFocusRef: initialFocusRef ?? headingRef,
+    kind: 'drawer',
   })
   const { present, state } = useFloatingPresence(open)
   const [lastVisual, setLastVisual] = useState({ title, titleIcon, children, footer, className, backdropClassName, side, mobilePlacement, width, maxHeight })
@@ -575,7 +655,7 @@ export function Drawer({
     open,
     enabled: canDragBottom,
     alwaysBottom: visual.side === 'bottom',
-    onClose,
+    onClose: () => { requestClose('drag-dismiss', 'gesture') },
     sheetRef: drawerPanelRef,
     backdropRef,
   })
@@ -589,6 +669,7 @@ export function Drawer({
     : undefined
 
   return createPortal(
+    <OverlayLayerScope id={overlayId}>
     <FloatingInteractionScope active={open}>
       <div
         aria-hidden={!open || undefined}
@@ -608,7 +689,7 @@ export function Drawer({
         role="presentation"
         onClick={(event) => {
           if (closeOnBackdrop && event.target === event.currentTarget) {
-            onClose()
+            requestClose('backdrop-press', 'pointer', event)
           }
         }}
       >
@@ -633,7 +714,7 @@ export function Drawer({
               <h2 ref={headingRef} tabIndex={-1}>{visual.title}</h2>
             </div>
             {hideCloseButton ? null : (
-              <button className="icon-button icon-button--light" type="button" onClick={onClose} title="关闭" aria-label="关闭抽屉">
+              <button className="icon-button icon-button--light" type="button" onClick={(event) => { requestClose('close-button', 'pointer', event) }} title="关闭" aria-label="关闭抽屉">
                 <X aria-hidden="true" size={16} />
               </button>
             )}
@@ -644,7 +725,8 @@ export function Drawer({
           {visual.footer ? <div className="drawer-footer">{visual.footer}</div> : null}
         </section>
       </div>
-    </FloatingInteractionScope>,
+    </FloatingInteractionScope>
+    </OverlayLayerScope>,
     document.body,
   )
 }

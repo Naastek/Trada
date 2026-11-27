@@ -181,10 +181,31 @@
             "FloatingPopover",
             "FloatingPopoverProps",
             "FloatingToolbar",
+            "KeyboardLikeEvent",
+            "OverlayCloseEvent",
+            "OverlayCloseReason",
+            "OverlayCloseSource",
+            "OverlayHandle",
+            "OverlayHandleSnapshot",
+            "OverlayHandleStore",
+            "OverlayLayerKind",
+            "OverlayLayerRegistration",
+            "OverlayLayerScope",
+            "OverlayTriggerOpenOptions",
+            "OverlayTriggerProps",
+            "OverlayTriggerPropsOptions",
+            "createOverlayCloseEvent",
+            "createOverlayHandle",
+            "getOverlayStackIds",
+            "getTopOverlayLayerId",
+            "isComposingEvent",
+            "registerOverlayLayer",
             "useBottomSheetDrag",
             "useFloatingLayerPosition",
             "useFloatingPresence",
-            "useMenuKeyboardNavigation"
+            "useMenuKeyboardNavigation",
+            "useOverlayHandle",
+            "useParentOverlayId"
           ]
         }
       ],
@@ -646,6 +667,7 @@
             "FormActions",
             "FormGrid",
             "FormSummary",
+            "KeyboardLikeEvent",
             "MonthInput",
             "NumericControl",
             "NumericControlProps",
@@ -655,7 +677,8 @@
             "SelectField",
             "TextAreaControl",
             "TextAreaField",
-            "focusFirstInvalidField"
+            "focusFirstInvalidField",
+            "isComposingEvent"
           ]
         }
       ],
@@ -1769,6 +1792,40 @@
           "status": "inspected"
         }
       ]
+    },
+    {
+      "entry": "./patternCheck",
+      "source": "trada/design-system/src/patternCheck.ts",
+      "layer": "foundation",
+      "owner": "@trada/ui",
+      "lifecycle": "existing-unverified",
+      "invariant": "通用键盘与 WAI-ARIA 交互契约自检辅助",
+      "excludes": [
+        "业务数据/权限/金额计算",
+        "业务API与写入流程"
+      ],
+      "members": [
+        {
+          "layer": "foundation",
+          "names": [
+            "InteractionPatternName",
+            "PatternCheckOptions",
+            "PatternCheckResult",
+            "PatternViolation",
+            "assertPattern",
+            "checkPattern"
+          ]
+        }
+      ],
+      "requiresTwoAdapters": false,
+      "adapters": [],
+      "evidence": [
+        {
+          "kind": "source",
+          "path": "trada/design-system/src/patternCheck.ts",
+          "status": "inspected"
+        }
+      ]
     }
   ],
   "modules": {
@@ -2053,6 +2110,16 @@
     "trada/design-system/src/haptics.ts": {
       "layer": "foundation",
       "owner": "@trada/ui"
+    },
+    "trada/design-system/src/ime.ts": {
+      "layer": "foundation",
+      "owner": "@trada/ui",
+      "purpose": "Stateless IME composition keyboard guard including macOS Safari keyCode 229 trailing frame fallback"
+    },
+    "trada/design-system/src/patternCheck.ts": {
+      "layer": "foundation",
+      "owner": "@trada/ui",
+      "purpose": "DOM keyboard and WAI-ARIA interaction contract self-check helper for component tests"
     }
   },
   "debts": [],

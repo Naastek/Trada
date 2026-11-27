@@ -2,11 +2,13 @@ import { forwardRef, useCallback, useEffect, useId, useMemo, useRef, useState, t
 import { ChevronLeft, ChevronRight, Minus, Plus, Upload } from 'lucide-react'
 import { ChoiceSelectField, type ChoiceSelectCreateAction, type ChoiceSelectOption } from './choiceSelect'
 import { triggerHaptic } from './haptics'
+import { isComposingEvent } from './ime'
 import { ScrollArea } from './scrollArea'
 import { FloatingPopover } from './floating'
 import { addMonthsClamped, calendarCells, dateInputValue, isoDate, normalizeDateInputValue, padDatePart, parseDateValue, startOfMonth } from './formDateUtils'
 
 export { CheckboxField } from './checkbox'
+export { isComposingEvent, type KeyboardLikeEvent } from './ime'
 export { SearchField } from './searchField'
 
 export type FieldHighlight = false | 'required' | 'optional'
@@ -226,6 +228,7 @@ export function DateInput({
   }, [cells, open])
 
   function handleCalendarKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+    if (isComposingEvent(event)) return
     if (event.key === 'Escape') {
       event.preventDefault()
       event.stopPropagation()
@@ -416,6 +419,7 @@ export function DateInput({
         onChange={(event) => onChange(normalizeDateInputValue(event.target.value))}
         onClick={() => openCalendar(false)}
         onKeyDown={(event) => {
+          if (isComposingEvent(event)) return
           if (event.key === 'Escape' && open) {
             event.preventDefault()
             closeCalendar(true)
@@ -500,6 +504,7 @@ export function MonthInput({ value, onChange, required = false, placeholder = 'Y
   }, [open, year, focusMonth])
 
   function keyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+    if (isComposingEvent(event)) return
     if (event.key === 'Escape') {
       event.preventDefault()
       event.stopPropagation()
@@ -544,6 +549,7 @@ export function MonthInput({ value, onChange, required = false, placeholder = 'Y
         if (next === '' || /^(?!0000)\d{4}-(0[1-9]|1[0-2])$/.test(next)) onChange(next)
       }}
       onClick={() => show()} onKeyDown={(event) => {
+        if (isComposingEvent(event)) return
         if (event.key === 'ArrowDown') { event.preventDefault(); show(true) }
         if (event.key === 'Escape' && open) { event.preventDefault(); event.stopPropagation(); close(true) }
         if (event.key === 'Tab' && open) {
@@ -1249,6 +1255,7 @@ export function NumericControl({
           onBlur={onBlur}
           onChange={(event) => commit(event.target.value)}
           onKeyDown={(event) => {
+            if (isComposingEvent(event)) return
             if (!showStepper && effectiveMin === undefined && max === undefined) return
             if (event.key === 'ArrowUp') {
               event.preventDefault()

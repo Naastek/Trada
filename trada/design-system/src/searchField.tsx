@@ -1,6 +1,7 @@
-import { useRef } from 'react'
+import { useRef, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { Search, X } from 'lucide-react'
 import { IconButton } from './controls'
+import { isComposingEvent } from './ime'
 
 /**
  * A compact, controlled native search input for operational filtering.
@@ -13,6 +14,8 @@ export function SearchField({
   ariaLabel,
   value,
   onValueChange,
+  onSubmit,
+  onKeyDown,
   disabled = false,
   clearable = false,
   placeholder,
@@ -23,6 +26,8 @@ export function SearchField({
   ariaLabel: string
   value: string
   onValueChange: (value: string) => void
+  onSubmit?: (value: string) => void
+  onKeyDown?: (event: ReactKeyboardEvent<HTMLInputElement>) => void
   disabled?: boolean
   clearable?: boolean
   placeholder?: string
@@ -58,6 +63,17 @@ export function SearchField({
         type="search"
         value={value}
         onChange={(event) => onValueChange(event.target.value)}
+        onKeyDown={(event) => {
+          if (isComposingEvent(event)) {
+            if (event.key === 'Enter') event.preventDefault()
+            return
+          }
+          onKeyDown?.(event)
+          if (!event.defaultPrevented && event.key === 'Enter' && onSubmit) {
+            event.preventDefault()
+            onSubmit(event.currentTarget.value)
+          }
+        }}
       />
       {clearable && value.length > 0 ? (
         <IconButton

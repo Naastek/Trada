@@ -1,0 +1,84 @@
+# @trada/ui — Component & Interaction Quick Reference (llms.txt)
+
+> Business-agnostic UI primitives for all Trada operational apps.
+> Normative UI rules: `docs/ui/trada-ui-design-system.md` | Hard constraints: `DESIGN.md` | Editing & session contract: `docs/ui/information-and-editing-contracts.md`
+
+## Core Invariants
+- Never import from `trada/design-system/src/*` directly; always import declared `@trada/ui/<entry>` paths.
+- Never put business data, permissions, API calls, or credentials in `@trada/ui`.
+- Never render raw `<select>`, `<input type="checkbox">`, or `<input type="file">` in apps; use `SelectField` / `ChoiceSelectControl`, `Checkbox` / `Switch`, and `FileInput`.
+- Never nest bordered boxes inside `Panel` or add self-explanatory subtitles / redundant `?` tooltips.
+- Never hardcode hex colors; consume `@trada/ui/styles/tokens.css` semantic variables.
+
+## Entry Points
+
+| Entry | Key Exports | Use When |
+|---|---|---|
+| `@trada/ui/floating` | `FloatingPopover`, `FloatingToolbar`, `FloatingAction`, `FloatingInteractionScope`, `createOverlayHandle`, `useOverlayHandle`, `createOverlayCloseEvent`, `registerOverlayLayer`, `getTopOverlayLayerId`, `isComposingEvent`, `useBottomSheetDrag`, `useMenuKeyboardNavigation` | Popovers, menus, tooltips, mobile bottom sheets, nested overlay Escape unwinding, single-overlay multi-trigger row controllers |
+| `@trada/ui/surfaces` | `Page`, `Section`, `Panel`, `CollapsiblePanel`, `HelpTip`, `Modal`, `ModalActions`, `Drawer`, `ConfirmDialog`, `useConfirmDialog`, `useDialogFocusLifecycle` | Page layout, panels, dialogs (`mobilePresentation="sheet"`), drawers (`side`, `mobilePlacement`), confirmation dialogs |
+| `@trada/ui/form` | `Field`, `SelectField`, `TextareaField`, `DisplayField`, `DateInput`, `MonthInput`, `NumericField`, `FileInput`, `SearchField`, `CheckboxField`, `isComposingEvent`, `focusFirstInvalidField` | Operational forms, controlled search, numeric/date/month inputs, uploads |
+| `@trada/ui/choiceSelect` | `ChoiceSelectControl`, `ChoiceSelectField`, `ChoiceSelectMenu` | Single/multi choice dropdowns (>7 options auto-enable Chinese pinyin-initial quick search) |
+| `@trada/ui/controls` | `Button`, `IconButton`, `TextAction`, `SegmentedControl`, `CopyButton`, `InlineEdit`, `ButtonGroup` | Buttons (loading preserves focus), segmented tabs, copy, inline edit |
+| `@trada/ui/checkbox` | `Checkbox`, `CheckboxField`, `Switch`, `SwitchField` | Button-backed accessible checkbox & binary switch |
+| `@trada/ui/radio` | `RadioGroup` | Single-choice cards with roving focus |
+| `@trada/ui/table` | `DataTableColumnGroup`, `TableToolbar`, `TableSortHeader`, `TableColumnFilter`, `TableEmptyState`, `TruncatedCell`, `resolveGridKeyAction` | High-density operational tables, sticky first column, funnel column filters, spreadsheet keyboard protocol |
+| `@trada/ui/states` | `FullscreenState`, `LoadingState`, `EmptyState`, `ErrorState`, `PermissionState`, `StatusBadge` | Root bootstrap, empty/error/permission/loading states |
+| `@trada/ui/toast` | `ToastProvider`, `useToast` | Single app-level transient feedback |
+| `@trada/ui/shell` | `AppShell`, `SidebarUserMenu` | Shared app navigation shell & mobile menu |
+| `@trada/ui/workspaceTabs` | `WorkspaceTabsPage` | Sticky horizontally scrollable workspace tabs |
+| `@trada/ui/scrollArea` | `ScrollArea` | Shared scrollbars + horizontal sticky-column scroll state |
+| `@trada/ui/theme` | `ThemeProvider`, `useTheme`, `ThemeSelector` | 4 controlled brand presets (`turquoise`, `indigo`, `terracotta`, `graphite`) |
+| `@trada/ui/evidence` | `EvidenceMarker`, `FieldProvenance`, `DocumentViewportToolbar`, `useEvidenceSync`, `useDocumentTouchZoom` | Document/image evidence review |
+| `@trada/ui/sessionGuard` | `useIdleSessionGuard`, `notifySessionRevoked` | 401 & idle session hard gate |
+| `@trada/ui/patternCheck` | `checkPattern`, `assertPattern` | Test/dev WAI-ARIA & keyboard interaction contract checker |
+
+## Key Interaction Primitives
+
+### 1. Chinese IME Composition Guard (`isComposingEvent`)
+```tsx
+import { isComposingEvent } from '@trada/ui/floating' // or '@trada/ui/form'
+
+onKeyDown={(event) => {
+  if (isComposingEvent(event)) return // handles isComposing, key === 'Process', and macOS Safari keyCode === 229
+  if (event.key === 'Enter') submit()
+}}
+```
+Built into `FloatingPopover`, `Modal`, `Drawer`, `ChoiceSelectControl`, `ChoiceSelectMenu`, `SearchField`, `InlineEdit`, `DateInput`, `MonthInput`, `NumericField`, `TableToolbar`, `TruncatedCell`, and `resolveGridKeyAction`.
+
+### 2. Overlay Stack & Structured Close Reason Contract
+`FloatingPopover`, `Modal`, and `Drawer` register into a single unified overlay stack:
+- Pressing `Escape` unwinds strictly top-most first (e.g. `Modal` -> `FloatingPopover` closes popover first, then modal).
+- `onBeforeClose(event)` receives `{ reason, source, nativeEvent, cancel, canceled }`:
+  - `reason`: `'escape-key' | 'outside-press' | 'backdrop-press' | 'close-button' | 'drag-dismiss' | 'focus-out' | 'anchor-out-of-view' | 'ancestor-closed' | 'exclusive-group' | 'programmatic'`
+  - `source`: `'keyboard' | 'pointer' | 'gesture' | 'system'`
+  - Call `event.cancel()` to block accidental dismissal (e.g. dirty form draft on `'escape-key'` / `'backdrop-press'`).
+- `onClose()` remains 0-arg `() => void` and is only called if `onBeforeClose` did not cancel.
+- Active `.session-expired-backdrop` hard gates are never intercepted by normal overlays.
+
+### 3. Single-Overlay Multi-Trigger Controller (`createOverlayHandle` / `useOverlayHandle`)
+Avoid mounting one popover/menu per table row:
+```tsx
+import { FloatingPopover, useOverlayHandle } from '@trada/ui/floating'
+
+const rowMenu = useOverlayHandle<{ id: string; name: string }>()
+
+// Inside each table row:
+<button {...rowMenu.getTriggerProps(row.id, row, { ariaHaspopup: 'menu', controlsId: 'row-menu' })}>
+  更多
+</button>
+
+// Single shared popover at table root:
+<FloatingPopover id="row-menu" handle={rowMenu} label="行操作" role="menu">
+  {rowMenu.payload ? <button role="menuitem">编辑 {rowMenu.payload.name}</button> : null}
+</FloatingPopover>
+```
+Clicking another row's trigger switches `payload` and repositions in-place without close/reopen flicker. Pass a module-level `createOverlayHandle<T>()` into `useOverlayHandle(store)` to share across child components without prop drilling.
+
+### 4. Keyboard & ARIA Self-Check (`checkPattern` / `assertPattern`)
+```ts
+import { assertPattern, checkPattern } from '@trada/ui/patternCheck'
+
+// Supported patterns: 'dialog' | 'menu' | 'combobox' | 'listbox' | 'tabs' | 'radiogroup' | 'tooltip'
+assertPattern(document.body, 'dialog', { probeKeyboard: true })
+const result = checkPattern(menuEl, 'menu', { probeKeyboard: true })
+```

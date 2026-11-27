@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNod
 import { ChevronDown, Plus } from 'lucide-react'
 import { Checkbox } from './checkbox'
 import { FloatingPopover } from './floating'
+import { isComposingEvent } from './ime'
 import { SearchField } from './searchField'
 
 export type ChoiceSelectOption = {
@@ -240,7 +241,7 @@ export function ChoiceSelectMenu({
   }
 
   function handleMenuKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
-    if (event.nativeEvent.isComposing || event.defaultPrevented) return
+    if (isComposingEvent(event) || event.defaultPrevented) return
     if (event.target instanceof HTMLInputElement && !['ArrowDown', 'ArrowUp'].includes(event.key)) return
     if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key) || !event.currentTarget) return
     const options = visibleChoiceMenuItems(event.currentTarget)
@@ -484,7 +485,7 @@ export function ChoiceSelectControl({
   }, [disabled, open])
 
   function handlePopoverKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
-    if (event.nativeEvent.isComposing || event.defaultPrevented) return
+    if (isComposingEvent(event) || event.defaultPrevented) return
     if (event.key === 'Escape') {
       event.preventDefault()
       event.stopPropagation()
@@ -595,6 +596,7 @@ export function ChoiceSelectControl({
         }}
         onClick={toggleOpen}
         onKeyDown={(event) => {
+          if (isComposingEvent(event)) return
           if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && !open) {
             event.preventDefault()
             openPopover()

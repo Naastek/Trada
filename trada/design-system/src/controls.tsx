@@ -1,6 +1,7 @@
 import { Children, Fragment, isValidElement, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type AnchorHTMLAttributes, type ButtonHTMLAttributes, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import { Copy, LoaderCircle, Pencil } from 'lucide-react'
 import { triggerHaptic } from './haptics'
+import { isComposingEvent } from './ime'
 
 type NativeButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'>
 
@@ -635,6 +636,7 @@ export function InlineEdit({
             onBlur={() => finishEditing(true)}
             onChange={(event) => setDraft(event.target.value)}
             onKeyDown={(event) => {
+              if (isComposingEvent(event)) return
               if (event.key === 'Enter') {
                 event.preventDefault()
                 finishEditing(true)
