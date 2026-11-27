@@ -11,6 +11,7 @@ import { dataReadActivity } from './api/dataReadActivity'
 import { appBrandFor } from '@trada/ui/appSwitch'
 import { displayRemark } from '@trada/ui/displayRemark'
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useIdleChunkPreload, type ChunkPreloadItem } from '@trada/ui/chunkPreload'
 import { LogOut } from 'lucide-react'
 import { getAppReleaseVersion } from '@trada/shared/releaseVersions'
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
@@ -48,57 +49,61 @@ import { DEFAULT_PLAN_MODEL, normalizePlanModel, type PlanModel } from './planMo
 import { CUSTOMER_OPERATION_ROLES } from './demandOrderWorkspace'
 import { usePlanToolbarStack } from './hooks/usePlanToolbarStack'
 import { stokaRoleLabel, permissionDebugAccountLabel } from './appIdentityLabels'
-const CoverageBoardPage = lazy(() =>
-  import('./pages/workbench/CoverageBoardPage').then((module) => ({ default: module.CoverageBoardPage })),
-)
-const FullMatrixPage = lazy(() =>
-  import('./pages/workbench/FullMatrixPage').then((module) => ({ default: module.FullMatrixPage })),
-)
-const SupplyDemandTablePage = lazy(() =>
-  import('./pages/workbench/SupplyDemandTablePage').then((module) => ({ default: module.SupplyDemandTablePage })),
-)
-const ComponentDemoPage = lazy(() =>
-  import('./pages/workbench/ComponentDemoPage').then((module) => ({ default: module.ComponentDemoPage })),
-)
-const ResultPage = lazy(() =>
-  import('./pages/analytics/ResultPage').then((module) => ({ default: module.ResultPage })),
-)
-const InventoryTimelinePage = lazy(() =>
-  import('./pages/analytics/InventoryTimelinePage').then((module) => ({ default: module.InventoryTimelinePage })),
-)
-const PlanAnalysisPage = lazy(() =>
-  import('./pages/analytics/PlanAnalysisPage').then((module) => ({ default: module.PlanAnalysisPage })),
-)
-const DemandOrderPage = lazy(() =>
-  import('./pages/entry/DemandOrderPage').then((module) => ({ default: module.DemandOrderPage })),
-)
-const CustomerOrdersPage = lazy(() =>
-  import('./pages/entry/CustomerOrdersPage').then((module) => ({ default: module.CustomerOrdersPage })),
-)
-const InventoryPage = lazy(() =>
-  import('./pages/entry/InventoryPage').then((module) => ({ default: module.InventoryPage })),
-)
-const ShipmentPage = lazy(() =>
-  import('./pages/entry/ShipmentPage').then((module) => ({ default: module.ShipmentPage })),
-)
-const ProductPage = lazy(() =>
-  import('./pages/config/MasterDataPage').then((module) => ({ default: module.ProductPage })),
-)
-const WarehousePage = lazy(() =>
-  import('./pages/config/MasterDataPage').then((module) => ({ default: module.WarehousePage })),
-)
-const CustomerWorkbenchPage = lazy(() =>
-  import('./pages/config/CustomerWorkbenchPage').then((module) => ({ default: module.CustomerWorkbenchPage })),
-)
-const PreferencesPage = lazy(() =>
-  import('./pages/system/PreferencesPage').then((module) => ({ default: module.PreferencesPage })),
-)
-const SystemSettingsPage = lazy(() =>
-  import('./pages/system/SystemSettingsPage').then((module) => ({ default: module.SystemSettingsPage })),
-)
-const LogsPage = lazy(() =>
-  import('./pages/system/LogsPage').then((module) => ({ default: module.LogsPage })),
-)
+const loadCoverageBoardPage = () => import('./pages/workbench/CoverageBoardPage').then((module) => ({ default: module.CoverageBoardPage }))
+const loadFullMatrixPage = () => import('./pages/workbench/FullMatrixPage').then((module) => ({ default: module.FullMatrixPage }))
+const loadSupplyDemandTablePage = () => import('./pages/workbench/SupplyDemandTablePage').then((module) => ({ default: module.SupplyDemandTablePage }))
+const loadComponentDemoPage = () => import('./pages/workbench/ComponentDemoPage').then((module) => ({ default: module.ComponentDemoPage }))
+const loadResultPage = () => import('./pages/analytics/ResultPage').then((module) => ({ default: module.ResultPage }))
+const loadInventoryTimelinePage = () => import('./pages/analytics/InventoryTimelinePage').then((module) => ({ default: module.InventoryTimelinePage }))
+const loadPlanAnalysisPage = () => import('./pages/analytics/PlanAnalysisPage').then((module) => ({ default: module.PlanAnalysisPage }))
+const loadDemandOrderPage = () => import('./pages/entry/DemandOrderPage').then((module) => ({ default: module.DemandOrderPage }))
+const loadCustomerOrdersPage = () => import('./pages/entry/CustomerOrdersPage').then((module) => ({ default: module.CustomerOrdersPage }))
+const loadInventoryPage = () => import('./pages/entry/InventoryPage').then((module) => ({ default: module.InventoryPage }))
+const loadShipmentPage = () => import('./pages/entry/ShipmentPage').then((module) => ({ default: module.ShipmentPage }))
+const loadProductPage = () => import('./pages/config/MasterDataPage').then((module) => ({ default: module.ProductPage }))
+const loadWarehousePage = () => import('./pages/config/MasterDataPage').then((module) => ({ default: module.WarehousePage }))
+const loadCustomerWorkbenchPage = () => import('./pages/config/CustomerWorkbenchPage').then((module) => ({ default: module.CustomerWorkbenchPage }))
+const loadPreferencesPage = () => import('./pages/system/PreferencesPage').then((module) => ({ default: module.PreferencesPage }))
+const loadSystemSettingsPage = () => import('./pages/system/SystemSettingsPage').then((module) => ({ default: module.SystemSettingsPage }))
+const loadLogsPage = () => import('./pages/system/LogsPage').then((module) => ({ default: module.LogsPage }))
+
+const CoverageBoardPage = lazy(loadCoverageBoardPage)
+const FullMatrixPage = lazy(loadFullMatrixPage)
+const SupplyDemandTablePage = lazy(loadSupplyDemandTablePage)
+const ComponentDemoPage = lazy(loadComponentDemoPage)
+const ResultPage = lazy(loadResultPage)
+const InventoryTimelinePage = lazy(loadInventoryTimelinePage)
+const PlanAnalysisPage = lazy(loadPlanAnalysisPage)
+const DemandOrderPage = lazy(loadDemandOrderPage)
+const CustomerOrdersPage = lazy(loadCustomerOrdersPage)
+const InventoryPage = lazy(loadInventoryPage)
+const ShipmentPage = lazy(loadShipmentPage)
+const ProductPage = lazy(loadProductPage)
+const WarehousePage = lazy(loadWarehousePage)
+const CustomerWorkbenchPage = lazy(loadCustomerWorkbenchPage)
+const PreferencesPage = lazy(loadPreferencesPage)
+const SystemSettingsPage = lazy(loadSystemSettingsPage)
+const LogsPage = lazy(loadLogsPage)
+
+const STOKA_VIEW_PRELOAD_CONFIG: Record<string, { load: () => Promise<unknown>; priority: number }> = {
+  coverage_board: { load: loadCoverageBoardPage, priority: 0 },
+  full_matrix: { load: loadFullMatrixPage, priority: 0 },
+  supply_demand_table: { load: loadSupplyDemandTablePage, priority: 0 },
+  warehouse_inventory: { load: loadResultPage, priority: 0 },
+  shortage_worklist: { load: loadPlanAnalysisPage, priority: 0 },
+  demands: { load: loadDemandOrderPage, priority: 0 },
+  customer_orders: { load: loadCustomerOrdersPage, priority: 0 },
+  inventory: { load: loadInventoryPage, priority: 1 },
+  shipments: { load: loadShipmentPage, priority: 1 },
+  sku_trend: { load: loadInventoryTimelinePage, priority: 1 },
+  products: { load: loadProductPage, priority: 1 },
+  warehouses: { load: loadWarehousePage, priority: 1 },
+  customer_workbench: { load: loadCustomerWorkbenchPage, priority: 1 },
+  preferences: { load: loadPreferencesPage, priority: 2 },
+  settings: { load: loadSystemSettingsPage, priority: 2 },
+  logs: { load: loadLogsPage, priority: 2 },
+  component_demo: { load: loadComponentDemoPage, priority: 2 },
+}
 const PLAN_MODEL_VIEWS = new Set(['coverage_board', 'full_matrix', 'warehouse_inventory', 'shortage_worklist', 'sku_trend', 'demands', 'customer_orders', 'outbound_registration', 'inventory'])
 const INTERNAL_DRILLDOWN_VIEWS = new Set(['sku_trend'])
 const INVENTORY_WRITE_ROLES = new Set(['admin', 'sales_assistant', 'upstream_china'])
@@ -314,6 +319,29 @@ function StokaWorkspace({
   )
   const activeNavView = activeWorkspaceView === 'sku_trend' ? 'full_matrix' : activeWorkspaceView
   const canOpenInventoryTimeline = hasStokaPermission(user, 'workbench.sku_timeline.read', ['admin', 'planner', 'sales_assistant', 'key_account', 'dashboard_viewer'])
+  const stokaPreloadItems = useMemo<ChunkPreloadItem[]>(() => {
+    const items: ChunkPreloadItem[] = []
+    for (const group of visibleNavGroups) {
+      for (const item of group.items) {
+        const config = STOKA_VIEW_PRELOAD_CONFIG[item.id]
+        if (config) {
+          items.push({ key: item.id, load: config.load, priority: config.priority })
+        }
+      }
+    }
+    if (canOpenInventoryTimeline) {
+      items.push({ key: 'sku_trend', ...STOKA_VIEW_PRELOAD_CONFIG.sku_trend })
+    }
+    if (canReadInventory(user)) {
+      items.push({ key: 'shipments', ...STOKA_VIEW_PRELOAD_CONFIG.shipments })
+    }
+    return items
+  }, [canOpenInventoryTimeline, user, visibleNavGroups])
+  const { getPreloadProps } = useIdleChunkPreload({
+    enabled: Boolean(user),
+    activeKey: activeNavView,
+    items: stokaPreloadItems,
+  })
   const workbenchSubviewOptions = useMemo(
     () => (canAccessWorkbenchSubview('overview', user) ? WORKBENCH_SUBVIEWS : [{ id: 'shortage_processing' as const, label: '总览' }])
       .filter(({ id }) => canAccessWorkbenchSubview(id, user))
@@ -739,7 +767,7 @@ function StokaWorkspace({
                 {group.items.map((item) => {
                   const Icon = item.icon
                   return (
-                    <button className={activeNavView === item.id ? 'nav-item nav-item--active' : 'nav-item'} key={item.id} onClick={() => openViewFromNav(item.id)} type="button">
+                    <button className={activeNavView === item.id ? 'nav-item nav-item--active' : 'nav-item'} key={item.id} {...getPreloadProps(item.id)} onClick={() => openViewFromNav(item.id)} type="button">
                       <Icon size={17} />
                       <span>{item.label}</span>
                     </button>
@@ -751,7 +779,7 @@ function StokaWorkspace({
                 {group.items.map((item) => {
                   const Icon = item.icon
                   return (
-                    <button className={activeNavView === item.id ? 'nav-item nav-item--active' : 'nav-item'} key={item.id} onClick={() => openViewFromNav(item.id)} type="button">
+                    <button className={activeNavView === item.id ? 'nav-item nav-item--active' : 'nav-item'} key={item.id} {...getPreloadProps(item.id)} onClick={() => openViewFromNav(item.id)} type="button">
                       <Icon size={17} />
                       <span>{item.label}</span>
                     </button>

@@ -33,6 +33,50 @@
   },
   "entries": [
     {
+      "entry": "./chunkPreload",
+      "source": "trada/design-system/src/chunkPreload.ts",
+      "layer": "foundation",
+      "owner": "@trada/ui",
+      "lifecycle": "existing-unverified",
+      "invariant": "首屏及初始数据就绪后于浏览器空闲时段分批预加载其余可见视图分片，并支持侧栏悬停/聚焦插队预热",
+      "excludes": [
+        "业务数据与权限",
+        "业务API与写入流程"
+      ],
+      "members": [
+        {
+          "layer": "foundation",
+          "names": [
+            "ChunkLoader",
+            "ChunkPreloadController",
+            "ChunkPreloadItem",
+            "UseIdleChunkPreloadOptions",
+            "isBackgroundPreloadAllowed",
+            "useIdleChunkPreload"
+          ]
+        }
+      ],
+      "requiresTwoAdapters": true,
+      "adapters": [
+        {
+          "app": "passauth",
+          "source": "frontend/apps/platform/src/App.tsx",
+          "import": "@trada/ui/chunkPreload"
+        },
+        {
+          "app": "formdesk",
+          "source": "frontend/apps/formdesk/src/App.tsx",
+          "import": "@trada/ui/chunkPreload"
+        }
+      ],
+      "evidence": [
+        {
+          "kind": "source",
+          "path": "trada/design-system/src/chunkPreload.ts"
+        }
+      ]
+    },
+    {
       "entry": "./mobileRefresh",
       "source": "trada/design-system/src/mobileRefresh.ts",
       "layer": "foundation",
@@ -1830,6 +1874,10 @@
     }
   ],
   "modules": {
+    "trada/design-system/src/chunkPreload.ts": {
+      "layer": "foundation",
+      "owner": "@trada/ui"
+    },
     "trada/design-system/src/mobileRefresh.ts": {
       "layer": "foundation",
       "owner": "@trada/ui"

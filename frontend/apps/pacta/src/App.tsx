@@ -1,4 +1,5 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
+import { useIdleChunkPreload, type ChunkPreloadItem } from '@trada/ui/chunkPreload'
 import {
   AlertTriangle,
   BookUser,
@@ -52,18 +53,52 @@ import type { OrderEntryLaunch } from './draftLaunch'
 import { clearShellSessionSnapshot, readShellSessionSnapshot, writeShellSessionSnapshot } from './shellSessionSnapshot'
 import type { PactaBootstrapResponse } from './types'
 
-const ContractEntryPage = lazy(() => import('../../../integrations/contractEntry').then((m) => ({ default: m.ContractEntryPage })))
-const FolioCatalogWorkspace = lazy(() => import('../../../integrations/folioCatalog').then((m) => ({ default: m.FolioCatalogWorkspace })))
-const FolioSigningAssetsWorkspace = lazy(() => import('../../../integrations/folioCatalog').then((m) => ({ default: m.FolioSigningAssetsWorkspace })))
-const ContractGroupsPage = lazy(() => import('./components/ContractGroupsPage').then((m) => ({ default: m.ContractGroupsPage })))
-const ContractsOrdersPage = lazy(() => import('./components/ContractsOrdersPage').then((m) => ({ default: m.ContractsOrdersPage })))
-const CostsVariancesPage = lazy(() => import('./components/CostsVariancesPage').then((m) => ({ default: m.CostsVariancesPage })))
-const DispatchTransportPage = lazy(() => import('./components/DispatchTransportPage').then((m) => ({ default: m.DispatchTransportPage })))
-const OrdersPage = lazy(() => import('./components/OrdersPage').then((m) => ({ default: m.OrdersPage })))
-const PactaDraftWorkbenchPage = lazy(() => import('./components/PactaDraftWorkbenchPage').then((m) => ({ default: m.PactaDraftWorkbenchPage })))
-const PactaSettingsPage = lazy(() => import('./components/PactaSettingsPage').then((m) => ({ default: m.PactaSettingsPage })))
-const PendingAttributionPage = lazy(() => import('./components/PendingAttributionPage').then((m) => ({ default: m.PendingAttributionPage })))
-const PreferencesPage = lazy(() => import('./components/PreferencesPage').then((m) => ({ default: m.PreferencesPage })))
+const loadContractEntryPage = () => import('../../../integrations/contractEntry').then((m) => ({ default: m.ContractEntryPage }))
+const loadFolioCatalogWorkspace = () => import('../../../integrations/folioCatalog').then((m) => ({ default: m.FolioCatalogWorkspace }))
+const loadFolioSigningAssetsWorkspace = () => import('../../../integrations/folioCatalog').then((m) => ({ default: m.FolioSigningAssetsWorkspace }))
+const loadContractGroupsPage = () => import('./components/ContractGroupsPage').then((m) => ({ default: m.ContractGroupsPage }))
+const loadContractsOrdersPage = () => import('./components/ContractsOrdersPage').then((m) => ({ default: m.ContractsOrdersPage }))
+const loadCostsVariancesPage = () => import('./components/CostsVariancesPage').then((m) => ({ default: m.CostsVariancesPage }))
+const loadDispatchTransportPage = () => import('./components/DispatchTransportPage').then((m) => ({ default: m.DispatchTransportPage }))
+const loadOrdersPage = () => import('./components/OrdersPage').then((m) => ({ default: m.OrdersPage }))
+const loadPactaDraftWorkbenchPage = () => import('./components/PactaDraftWorkbenchPage').then((m) => ({ default: m.PactaDraftWorkbenchPage }))
+const loadPactaSettingsPage = () => import('./components/PactaSettingsPage').then((m) => ({ default: m.PactaSettingsPage }))
+const loadPendingAttributionPage = () => import('./components/PendingAttributionPage').then((m) => ({ default: m.PendingAttributionPage }))
+const loadPreferencesPage = () => import('./components/PreferencesPage').then((m) => ({ default: m.PreferencesPage }))
+
+const ContractEntryPage = lazy(loadContractEntryPage)
+const FolioCatalogWorkspace = lazy(loadFolioCatalogWorkspace)
+const FolioSigningAssetsWorkspace = lazy(loadFolioSigningAssetsWorkspace)
+const ContractGroupsPage = lazy(loadContractGroupsPage)
+const ContractsOrdersPage = lazy(loadContractsOrdersPage)
+const CostsVariancesPage = lazy(loadCostsVariancesPage)
+const DispatchTransportPage = lazy(loadDispatchTransportPage)
+const OrdersPage = lazy(loadOrdersPage)
+const PactaDraftWorkbenchPage = lazy(loadPactaDraftWorkbenchPage)
+const PactaSettingsPage = lazy(loadPactaSettingsPage)
+const PendingAttributionPage = lazy(loadPendingAttributionPage)
+const PreferencesPage = lazy(loadPreferencesPage)
+
+const PACTA_VIEW_PRELOAD_CONFIG: Record<PactaView, { load: () => Promise<unknown>; priority: number }> = {
+  draft: { load: loadPactaDraftWorkbenchPage, priority: 0 },
+  orders: { load: loadOrdersPage, priority: 0 },
+  dispatch: { load: loadDispatchTransportPage, priority: 0 },
+  pending: { load: loadPendingAttributionPage, priority: 0 },
+  'contract-entry': { load: loadContractEntryPage, priority: 1 },
+  groups: { load: loadContractGroupsPage, priority: 1 },
+  contracts: { load: loadContractsOrdersPage, priority: 1 },
+  freight: { load: loadCostsVariancesPage, priority: 1 },
+  'other-costs': { load: loadCostsVariancesPage, priority: 1 },
+  variances: { load: loadCostsVariancesPage, priority: 1 },
+  'folio-groups': { load: loadFolioCatalogWorkspace, priority: 2 },
+  'folio-counterparties': { load: loadFolioCatalogWorkspace, priority: 2 },
+  'folio-own-entities': { load: loadFolioCatalogWorkspace, priority: 2 },
+  'folio-products': { load: loadFolioCatalogWorkspace, priority: 2 },
+  'folio-locations': { load: loadFolioCatalogWorkspace, priority: 2 },
+  'folio-signing-assets': { load: loadFolioSigningAssetsWorkspace, priority: 2 },
+  preferences: { load: loadPreferencesPage, priority: 2 },
+  settings: { load: loadPactaSettingsPage, priority: 2 },
+}
 
 type PactaView =
   | 'contract-entry'
@@ -261,6 +296,36 @@ export default function App() {
     launchOrderEntry({ mode: 'from_batch', batchId })
   }
 
+  const pactaPreloadItems = useMemo<ChunkPreloadItem[]>(() => {
+    const keys: PactaView[] = [
+      'draft',
+      'orders',
+      'dispatch',
+      'pending',
+      'contract-entry',
+      'groups',
+      'contracts',
+      'freight',
+      'other-costs',
+      'variances',
+      'folio-groups',
+      'folio-counterparties',
+      'folio-own-entities',
+      'folio-products',
+      'folio-locations',
+      'folio-signing-assets',
+      'preferences',
+      ...(bootstrap?.actor.isPlatformAdmin || bootstrap?.actor.role === 'admin' ? (['settings'] as const) : []),
+    ]
+    return keys.map((key) => ({ key, ...PACTA_VIEW_PRELOAD_CONFIG[key] }))
+  }, [bootstrap?.actor.isPlatformAdmin, bootstrap?.actor.role])
+
+  const { getPreloadProps } = useIdleChunkPreload({
+    enabled: Boolean(bootstrap) && !loading,
+    activeKey: view,
+    items: pactaPreloadItems,
+  })
+
   if (loading && !shellSnapshot) {
     return (
       <FullscreenState loading>
@@ -400,6 +465,7 @@ export default function App() {
           className={active ? 'nav-item nav-item--active' : 'nav-item'}
           aria-current={active ? 'page' : undefined}
           title={item.label}
+          {...getPreloadProps(item.key)}
           onClick={() => navigate(item.key)}
         >
           <Icon size={17} aria-hidden="true" />

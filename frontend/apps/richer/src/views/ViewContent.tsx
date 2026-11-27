@@ -8,30 +8,46 @@ import { RICHER_TOAST_EVENT } from "../toast"
 import { type Selection } from "../workflowTypes"
 import { type View, type BusinessLedgerView, type GlobalLedgerTab, type ContractViewMode, type BusinessMapTab } from "../workspaceModel"
 
-const ContractEditorModal = lazy(() =>
-  import("../../../../integrations/contractEntry").then((mod) => ({ default: mod.ContractEditorModal })),
-)
-const FolioCatalogWorkspace = lazy(() =>
-  import("../../../../integrations/folioCatalog").then((mod) => ({ default: mod.FolioCatalogWorkspace })),
-)
-const AccessView = lazy(() =>
-  import("./AccessView").then((mod) => ({ default: mod.AccessView })),
-)
-const DealsView = lazy(() =>
-  import("./DealsView").then((mod) => ({ default: mod.DealsView })),
-)
-const FinanceRemindersView = lazy(() =>
-  import("./FinanceRemindersView").then((mod) => ({ default: mod.FinanceRemindersView })),
-)
-const GlobalLedgerView = lazy(() =>
-  import("./GlobalLedgerView").then((mod) => ({ default: mod.GlobalLedgerView })),
-)
-const ManagementCockpitView = lazy(() =>
-  import("./ManagementCockpitView").then((mod) => ({ default: mod.ManagementCockpitView })),
-)
-const SettingsView = lazy(() =>
-  import("./SettingsView").then((mod) => ({ default: mod.SettingsView })),
-)
+const loadContractEditorModal = () =>
+  import("../../../../integrations/contractEntry").then((mod) => ({ default: mod.ContractEditorModal }))
+const loadFolioCatalogWorkspace = () =>
+  import("../../../../integrations/folioCatalog").then((mod) => ({ default: mod.FolioCatalogWorkspace }))
+const loadAccessView = () =>
+  import("./AccessView").then((mod) => ({ default: mod.AccessView }))
+const loadDealsView = () =>
+  import("./DealsView").then((mod) => ({ default: mod.DealsView }))
+const loadFinanceRemindersView = () =>
+  import("./FinanceRemindersView").then((mod) => ({ default: mod.FinanceRemindersView }))
+const loadGlobalLedgerView = () =>
+  import("./GlobalLedgerView").then((mod) => ({ default: mod.GlobalLedgerView }))
+const loadManagementCockpitView = () =>
+  import("./ManagementCockpitView").then((mod) => ({ default: mod.ManagementCockpitView }))
+const loadSettingsView = () =>
+  import("./SettingsView").then((mod) => ({ default: mod.SettingsView }))
+
+const ContractEditorModal = lazy(loadContractEditorModal)
+const FolioCatalogWorkspace = lazy(loadFolioCatalogWorkspace)
+const AccessView = lazy(loadAccessView)
+const DealsView = lazy(loadDealsView)
+const FinanceRemindersView = lazy(loadFinanceRemindersView)
+const GlobalLedgerView = lazy(loadGlobalLedgerView)
+const ManagementCockpitView = lazy(loadManagementCockpitView)
+const SettingsView = lazy(loadSettingsView)
+
+export const RICHER_VIEW_PRELOAD_CONFIG: Partial<Record<View, { load: () => Promise<unknown>; priority: number }>> = {
+  analysis: { load: loadManagementCockpitView, priority: 0 },
+  business: { load: loadDealsView, priority: 0 },
+  globalLedger: { load: loadGlobalLedgerView, priority: 0 },
+  finance: { load: loadFinanceRemindersView, priority: 1 },
+  entry: { load: loadContractEditorModal, priority: 1 },
+  access: { load: loadAccessView, priority: 2 },
+  settings: { load: loadSettingsView, priority: 2 },
+  folioGroups: { load: loadFolioCatalogWorkspace, priority: 2 },
+  folioCounterparties: { load: loadFolioCatalogWorkspace, priority: 2 },
+  folioOwnEntities: { load: loadFolioCatalogWorkspace, priority: 2 },
+  folioProducts: { load: loadFolioCatalogWorkspace, priority: 2 },
+  folioContracts: { load: loadFolioCatalogWorkspace, priority: 2 },
+}
 
 const FOLIO_VIEW_CONFIG: Partial<Record<View, { catalogKey: FolioCatalogKey; presetFilter?: FolioEntityPresetFilter; title: string }>> = {
   folioGroups: { catalogKey: "groups", title: "往来集团" },

@@ -1,4 +1,5 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { useIdleChunkPreload } from '@trada/ui/chunkPreload'
 import { Upload } from 'lucide-react'
 import { ScrollArea } from '@trada/ui/scrollArea'
 import { DocumentViewportToolbar, EvidenceMarker, type EvidenceTone } from '@trada/ui/evidence'
@@ -12,8 +13,10 @@ import { Modal, ModalActions, Page, Panel } from '@trada/ui/surfaces'
 import { EmptyState, ErrorState, LoadingState, StatusBadge, type StatusBadgeTone } from '@trada/ui/states'
 import { ApiError, buttercheckApi, protectedBlob, type Batch, type Check, type CheckField, type CheckStatus, type DocumentKind, type Evidence, type Material, type Observation, type SupplementalCheck, type Task } from './api'
 
-const AttachmentOverview = lazy(() => import('./AttachmentOverview'))
-const RecognitionProgress = lazy(() => import('./RecognitionProgress'))
+const loadAttachmentOverview = () => import('./AttachmentOverview')
+const loadRecognitionProgress = () => import('./RecognitionProgress')
+const AttachmentOverview = lazy(loadAttachmentOverview)
+const RecognitionProgress = lazy(loadRecognitionProgress)
 
 const MAX_PASTED_TEXT_LENGTH = 80_000
 
@@ -109,6 +112,15 @@ export function ButtercheckMainContent({
   onRestartCheck,
   onCloseSupplement,
 }: ButtercheckMainContentProps) {
+  const preloadItems = useMemo(
+    () => [
+      { key: 'attachment-overview', load: loadAttachmentOverview, priority: 0 },
+      { key: 'recognition-progress', load: loadRecognitionProgress, priority: 0 },
+    ],
+    [],
+  )
+  useIdleChunkPreload({ enabled: true, items: preloadItems })
+
   function renderUploadFields() {
     return (
       <div className="butter-upload-fields">

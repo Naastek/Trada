@@ -27,6 +27,7 @@ import { Modal,ModalActions,Page,useConfirmDialog } from '@trada/ui/surfaces'
 import { ToastMessage } from '@trada/ui/toast'
 import { Archive,CheckCircle2,FileSignature,Inbox,Link2,LogOut,Plus,Save,Stamp } from 'lucide-react'
 import { lazy,Suspense,useCallback,useEffect,useMemo,useRef,useState,} from 'react'
+import { useIdleChunkPreload, type ChunkPreloadItem } from '@trada/ui/chunkPreload'
 import { FeishuSettingsMobileAction,FeishuSettingsProvider,FeishuSettingsSidebarAction,useFeishuSettings } from '../../../integrations/feishuIdentity'
 import { feishuIntegrationHref } from '../../../integrations/feishuIdentity/navigation'
 import { useFeishuIntegrationEmbed } from '../../../integrations/feishuIdentity/useFeishuIntegrationEmbed'
@@ -43,24 +44,25 @@ import { type PageSizeMillimeters,} from './layerGeometry'
 import { clearShellSessionSnapshot, readShellSessionSnapshot, writeShellSessionSnapshot } from './shellSessionSnapshot'
 import { type FeishuAdminWorkspaceHandle } from './workspaces/FeishuAdminWorkspace'
 
-const LazyFolioSigningAssetsWorkspace = lazy(() =>
-  import('../../../integrations/folioCatalog').then((module) => ({ default: module.FolioSigningAssetsWorkspace })),
-)
-const ArchiveResultDialogs = lazy(() =>
-  import('./components/ArchiveResultDialogs').then((module) => ({ default: module.ArchiveResultDialogs })),
-)
-const ArchiveView = lazy(() =>
-  import('./views/ArchiveView').then((module) => ({ default: module.ArchiveView })),
-)
-const DraftsView = lazy(() =>
-  import('./views/DraftsView').then((module) => ({ default: module.DraftsView })),
-)
-const FeishuView = lazy(() =>
-  import('./views/FeishuView').then((module) => ({ default: module.FeishuView })),
-)
-const WorkbenchView = lazy(() =>
-  import('./views/WorkbenchView').then((module) => ({ default: module.WorkbenchView })),
-)
+const loadFolioSigningAssetsWorkspace = () =>
+  import('../../../integrations/folioCatalog').then((module) => ({ default: module.FolioSigningAssetsWorkspace }))
+const loadArchiveResultDialogs = () =>
+  import('./components/ArchiveResultDialogs').then((module) => ({ default: module.ArchiveResultDialogs }))
+const loadArchiveView = () =>
+  import('./views/ArchiveView').then((module) => ({ default: module.ArchiveView }))
+const loadDraftsView = () =>
+  import('./views/DraftsView').then((module) => ({ default: module.DraftsView }))
+const loadFeishuView = () =>
+  import('./views/FeishuView').then((module) => ({ default: module.FeishuView }))
+const loadWorkbenchView = () =>
+  import('./views/WorkbenchView').then((module) => ({ default: module.WorkbenchView }))
+
+const LazyFolioSigningAssetsWorkspace = lazy(loadFolioSigningAssetsWorkspace)
+const ArchiveResultDialogs = lazy(loadArchiveResultDialogs)
+const ArchiveView = lazy(loadArchiveView)
+const DraftsView = lazy(loadDraftsView)
+const FeishuView = lazy(loadFeishuView)
+const WorkbenchView = lazy(loadWorkbenchView)
 
 const WORKING_PAPER_VERSION = 'Trada Seal A4 working paper v1'
 const CLOSE_TASK_REASON_OPTIONS = [
@@ -374,6 +376,26 @@ export default function App() {
     const inboxWorkflowOrder: ViewKey[] = ['drafts', 'assets', 'feishu', 'archive']
     return inboxWorkflowOrder.flatMap((view) => visible.filter((item) => item.view === view))
   }, [bootstrap, manualCaseCreationEnabled])
+  const sealPreloadItems = useMemo<ChunkPreloadItem[]>(() => {
+    if (!bootstrap) return []
+    const items: ChunkPreloadItem[] = []
+    for (const item of visibleNavItems) {
+      if (!ADMIN_ONLY_VIEWS.has(item.view) && !hasSealPermission(bootstrap.currentUser, item.permissionKey)) continue
+      if (ADMIN_ONLY_VIEWS.has(item.view) && bootstrap.currentUser.role !== 'admin') continue
+      if (item.view === 'workbench') items.push({ key: 'workbench', load: loadWorkbenchView, priority: 0 })
+      else if (item.view === 'drafts') items.push({ key: 'drafts', load: loadDraftsView, priority: 0 })
+      else if (item.view === 'archive') items.push({ key: 'archive', load: loadArchiveView, priority: 1 })
+      else if (item.view === 'assets') items.push({ key: 'assets', load: loadFolioSigningAssetsWorkspace, priority: 2 })
+      else if (item.view === 'feishu') items.push({ key: 'feishu', load: loadFeishuView, priority: 2 })
+    }
+    items.push({ key: '__archive-dialogs__', load: loadArchiveResultDialogs, priority: 2 })
+    return items
+  }, [bootstrap, visibleNavItems])
+  const { getPreloadProps } = useIdleChunkPreload({
+    enabled: Boolean(bootstrap) && !isLoading,
+    activeKey: activeView,
+    items: sealPreloadItems,
+  })
   const canOpenView = useCallback((view: ViewKey) => {
     if (!bootstrap) return false
     if (ADMIN_ONLY_VIEWS.has(view) && bootstrap.currentUser.role !== 'admin') return false
@@ -628,6 +650,7 @@ export default function App() {
               key={view}
               title={allowed ? undefined : ADMIN_ONLY_VIEWS.has(view) ? '仅 Seal 管理员可进入' : '当前账号无进入权限'}
               type="button"
+              {...(allowed ? getPreloadProps(view) : undefined)}
               onClick={() => requestLeave({ type: 'view', view })}
             >
               <Icon size={16} />
@@ -665,6 +688,7 @@ export default function App() {
               key={view}
               title={allowed ? undefined : ADMIN_ONLY_VIEWS.has(view) ? '仅 Seal 管理员可进入' : '当前账号无进入权限'}
               type="button"
+              {...(allowed ? getPreloadProps(view) : undefined)}
               onClick={() => requestLeave({ type: 'view', view })}
             >
               <Icon size={16} />

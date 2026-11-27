@@ -1,7 +1,8 @@
 import { FeishuSettingsProvider, FeishuSettingsSidebarAction, FeishuSettingsMobileAction } from '../../../integrations/feishuIdentity'
 import { AccountThemeProvider } from '../../../integrations/themePreference'
 import { displayRemark } from '@trada/ui/displayRemark'
-import { Suspense, lazy, useEffect, useRef, useState } from 'react'
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
+import { useIdleChunkPreload, type ChunkPreloadItem } from '@trada/ui/chunkPreload'
 import {
   Activity,
   Briefcase,
@@ -46,12 +47,18 @@ import { type DrawerTab } from './routes/MemberPermissionDrawer'
 import { DEFAULT_WORKFLOW_CHAIN_ID, isWorkflowChainId, type WorkflowChainId } from './routes/tradaGuideCatalog'
 import { isPassAuthNextPath, isTradaRootNextPath, loginDestinationIsAvailable, loginDestinationLaunchUrl, safeNextPath } from './routes/loginNextPath'
 
-const MemberDirectory = lazy(() => import('./routes/MemberDirectory').then((m) => ({ default: m.MemberDirectory })))
-const RoleTemplatesView = lazy(() => import('./routes/RoleTemplatesView').then((m) => ({ default: m.RoleTemplatesView })))
-const SoftwareAccessView = lazy(() => import('./routes/SoftwareAccessView').then((m) => ({ default: m.SoftwareAccessView })))
-const OrgReportingView = lazy(() => import('./routes/OrgReportingView').then((m) => ({ default: m.OrgReportingView })))
-const AuditDiagnosticsView = lazy(() => import('./routes/AuditDiagnosticsView').then((m) => ({ default: m.AuditDiagnosticsView })))
-const FeishuIntegration = lazy(() => import('./routes/FeishuIntegration').then((m) => ({ default: m.FeishuIntegration })))
+const loadMemberDirectory = () => import('./routes/MemberDirectory').then((m) => ({ default: m.MemberDirectory }))
+const loadRoleTemplatesView = () => import('./routes/RoleTemplatesView').then((m) => ({ default: m.RoleTemplatesView }))
+const loadSoftwareAccessView = () => import('./routes/SoftwareAccessView').then((m) => ({ default: m.SoftwareAccessView }))
+const loadOrgReportingView = () => import('./routes/OrgReportingView').then((m) => ({ default: m.OrgReportingView }))
+const loadAuditDiagnosticsView = () => import('./routes/AuditDiagnosticsView').then((m) => ({ default: m.AuditDiagnosticsView }))
+const loadFeishuIntegration = () => import('./routes/FeishuIntegration').then((m) => ({ default: m.FeishuIntegration }))
+const MemberDirectory = lazy(loadMemberDirectory)
+const RoleTemplatesView = lazy(loadRoleTemplatesView)
+const SoftwareAccessView = lazy(loadSoftwareAccessView)
+const OrgReportingView = lazy(loadOrgReportingView)
+const AuditDiagnosticsView = lazy(loadAuditDiagnosticsView)
+const FeishuIntegration = lazy(loadFeishuIntegration)
 const loadTradaOverviewPage = () => import('./routes/TradaOverviewPage').then((m) => ({ default: m.TradaOverviewPage }))
 const TradaOverviewPage = lazy(loadTradaOverviewPage)
 
@@ -266,6 +273,27 @@ function PassAuthWorkspace({
   sessionExpired,
 }: PassAuthWorkspaceProps) {
   const [view, setView] = useState<PassAuthView>(initialPassAuthView)
+  const preloadItems = useMemo<ChunkPreloadItem[]>(() => {
+    const items: ChunkPreloadItem[] = [
+      { key: 'feishu', load: loadFeishuIntegration, priority: 1 },
+      { key: 'overview', load: loadTradaOverviewPage, priority: 2 },
+    ]
+    if (account.isPlatformAdmin) {
+      items.push(
+        { key: 'users', load: loadMemberDirectory, priority: 1 },
+        { key: 'roles', load: loadRoleTemplatesView, priority: 1 },
+        { key: 'apps', load: loadSoftwareAccessView, priority: 1 },
+        { key: 'org', load: loadOrgReportingView, priority: 2 },
+        { key: 'audit', load: loadAuditDiagnosticsView, priority: 2 },
+      )
+    }
+    return items
+  }, [account.isPlatformAdmin])
+  const { getPreloadProps } = useIdleChunkPreload({
+    enabled: true,
+    activeKey: view,
+    items: preloadItems,
+  })
   const [overviewFlow, setOverviewFlow] = useState<WorkflowChainId>(initialOverviewFlow)
   const [softwareApp, setSoftwareApp] = useState<ModuleKey>(initialSoftwareApp)
   const [drawerAccountId, setDrawerAccountId] = useState<string | null>(initialDrawerAccount)
@@ -502,6 +530,7 @@ function PassAuthWorkspace({
                 <button
                   className={`nav-item passauth-nav-item ${view === 'feishu' ? 'nav-item--active' : ''}`}
                   type="button"
+                  {...getPreloadProps('feishu')}
                   onClick={() => void changeView('feishu')}
                 >
                   <Link2 aria-hidden="true" size={16} />
@@ -513,6 +542,7 @@ function PassAuthWorkspace({
                   <button
                     className={`nav-item passauth-nav-item ${view === 'users' ? 'nav-item--active' : ''}`}
                     type="button"
+                    {...getPreloadProps('users')}
                     onClick={() => void changeView('users')}
                   >
                     <Users aria-hidden="true" size={16} />
@@ -521,6 +551,7 @@ function PassAuthWorkspace({
                   <button
                     className={`nav-item passauth-nav-item ${view === 'roles' ? 'nav-item--active' : ''}`}
                     type="button"
+                    {...getPreloadProps('roles')}
                     onClick={() => void changeView('roles')}
                   >
                     <Briefcase aria-hidden="true" size={16} />
@@ -529,6 +560,7 @@ function PassAuthWorkspace({
                   <button
                     className={`nav-item passauth-nav-item ${view === 'apps' ? 'nav-item--active' : ''}`}
                     type="button"
+                    {...getPreloadProps('apps')}
                     onClick={() => void changeView('apps')}
                   >
                     <LayoutGrid aria-hidden="true" size={16} />
@@ -537,6 +569,7 @@ function PassAuthWorkspace({
                   <button
                     className={`nav-item passauth-nav-item ${view === 'org' ? 'nav-item--active' : ''}`}
                     type="button"
+                    {...getPreloadProps('org')}
                     onClick={() => void changeView('org')}
                   >
                     <Network aria-hidden="true" size={16} />
@@ -545,6 +578,7 @@ function PassAuthWorkspace({
                   <button
                     className={`nav-item passauth-nav-item ${view === 'audit' ? 'nav-item--active' : ''}`}
                     type="button"
+                    {...getPreloadProps('audit')}
                     onClick={() => void changeView('audit')}
                   >
                     <Activity aria-hidden="true" size={16} />
