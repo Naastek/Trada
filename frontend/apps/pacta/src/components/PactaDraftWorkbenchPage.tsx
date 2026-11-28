@@ -215,12 +215,14 @@ function RecognitionRawInputBox({
 export function PactaDraftWorkbenchPage({
   bootstrap,
   launch,
+  persistSession = true,
   onClearLaunch,
   onDataChanged,
   onDirtyChange,
 }: {
   bootstrap: PactaBootstrapResponse
   launch: OrderEntryLaunch | null
+  persistSession?: boolean
   onClearLaunch: () => void
   onDataChanged: () => void
   onDirtyChange?: (dirty: boolean) => void
@@ -325,7 +327,7 @@ export function PactaDraftWorkbenchPage({
   useEffect(() => {
     if (loadingContracts || sessionInitializedRef.current) return
     sessionInitializedRef.current = true
-    if (launch) return
+    if (launch || !persistSession) return
 
     try {
       const raw = window.sessionStorage.getItem(storageKey)
@@ -352,7 +354,7 @@ export function PactaDraftWorkbenchPage({
     } catch {
       // ignore corrupted storage
     }
-  }, [loadingContracts, launch, storageKey, docBootstrap])
+  }, [loadingContracts, launch, persistSession, storageKey, docBootstrap])
 
   // Apply external launch (from purchase contract, sale contract, contract group, or pending batch)
   useEffect(() => {
@@ -444,7 +446,7 @@ export function PactaDraftWorkbenchPage({
 
   // Persist session draft for zero-prompt tab switching (only when not editing a saved batch)
   useEffect(() => {
-    if (!sessionInitializedRef.current || editingBatch) return
+    if (!sessionInitializedRef.current || editingBatch || !persistSession) return
     try {
       const payload: PersistedPactaDraftSession = {
         version: 1,
@@ -463,6 +465,7 @@ export function PactaDraftWorkbenchPage({
     }
   }, [
     storageKey,
+    persistSession,
     editingBatch,
     draft,
     purchaseContractId,

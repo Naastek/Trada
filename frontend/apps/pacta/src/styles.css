@@ -550,3 +550,117 @@
     display: none;
   }
 }
+
+/* Contract detail tab panel (inside ContractsOrdersPage DocumentTabsBar) */
+.pacta-contract-detail__overview {
+  display: grid;
+  gap: 16px;
+}
+
+.pacta-contract-detail__head-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.pacta-contract-detail__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 12px 20px;
+  margin: 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--color-divider);
+}
+
+.pacta-contract-detail__grid > div {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.pacta-contract-detail__grid dt {
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+
+.pacta-contract-detail__grid dd {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--color-heading);
+  word-break: break-word;
+}
+
+.pacta-contract-detail__notes {
+  display: grid;
+  gap: 4px;
+  padding-top: 12px;
+  border-top: 1px solid var(--color-divider);
+}
+
+.pacta-contract-detail__notes p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--color-text);
+  white-space: pre-wrap;
+}
+
+.pacta-contract-detail__attachments {
+  display: grid;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--color-divider);
+}
+
+.pacta-contract-detail__subhead,
+.pacta-contract-detail__section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.pacta-contract-detail__subhead h3,
+.pacta-contract-detail__section-head h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--color-heading);
+}
+
+.pacta-contract-detail__section-head {
+  margin-bottom: 10px;
+}
+
+.pacta-contract-detail__file-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.pacta-contract-detail__file-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--color-surface-subtle);
+}
+
+.pacta-contract-detail__file-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--color-text-muted);
+}
+
+.pacta-contract-detail__editor-panel {
+  display: grid;
+  gap: 12px;
+}

@@ -368,6 +368,69 @@ function installFetchMock(createdOrderPayloads: Array<Record<string, unknown>> =
         { status: 200, headers: { 'Content-Type': 'application/json' } },
       )
     }
+    if (url.includes('/contract-editor/contracts/c-buy-1')) {
+      return new Response(
+        JSON.stringify({
+          contract: {
+            id: 'c-buy-1',
+            code: 'FC-000003',
+            title: '南侨上游采购合同',
+            originalContractNumber: 'CG-2026-01',
+            contractKind: 'purchase',
+            documentNature: 'formal',
+            status: 'active',
+            signedDate: '2026-05-01',
+            effectiveDate: '2026-05-01',
+            expiryDate: '2026-09-30',
+            currency: 'CNY',
+            totalAmount: 360000,
+            commercialTermsScope: 'unified',
+            taxBasis: 'tax_inclusive',
+            tradeTerm: 'delivered',
+            priceBasis: 'delivered',
+            paymentDays: 30,
+            customerGroupId: 'grp-zx',
+            parentContractId: null,
+            notes: '',
+            version: 1,
+            ownEntityIds: ['own-hw'],
+            counterpartyEntityIds: ['sup-1'],
+            productIds: ['prod-16'],
+            productQuotas: [
+              {
+                id: 'q-buy-1',
+                productId: 'prod-16',
+                agreedQuantity: 2000,
+                agreedUnit: '箱',
+                unitWeightKg: 16,
+                agreedQtyTon: 32,
+                quotaDeductionBasis: 'auto_direction',
+                pricingMode: 'unit_price',
+                unitPrice: 180,
+                lineTotalAmount: 360000,
+                taxRate: 13,
+                taxBasis: 'tax_inclusive',
+                tradeTerm: 'delivered',
+                priceBasis: 'delivered',
+                paymentDays: 30,
+                sortOrder: 0,
+              },
+            ],
+            partyRolesSummary: null,
+            files: [],
+            createdAt: '2026-05-01T00:00:00Z',
+            updatedAt: '2026-05-01T00:00:00Z',
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      )
+    }
+    if (url.includes('/deals')) {
+      return new Response(
+        JSON.stringify({ deals: [], ungroupedContracts: [], owners: [], tradeTypes: [] }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      )
+    }
     if (url.includes('/bootstrap')) {
       return new Response(JSON.stringify(mockBootstrap), { status: 200, headers: { 'Content-Type': 'application/json' } })
     }
@@ -410,6 +473,7 @@ function installFetchMock(createdOrderPayloads: Array<Record<string, unknown>> =
 
 describe('Pacta App workspace', () => {
   beforeEach(() => {
+    window.sessionStorage.clear()
     window.history.replaceState(null, '', '/trada/pacta/')
     installFetchMock()
   })
@@ -502,17 +566,19 @@ describe('Pacta App workspace', () => {
     expect(screen.getAllByRole('button', { name: '印章与签名' }).length).toBeGreaterThan(0)
   })
 
-  it('mounts the shared 合同录入 page and 合同编辑 modal synchronously in Pacta with unified/per-product commercial terms', async () => {
+  it('mounts the shared 合同录入 page with keep-alive and supports inline contract editing inside detail tab', async () => {
     const user = userEvent.setup()
     render(<App />)
 
     expect(await screen.findByText('XS-2026-01')).toBeInTheDocument()
 
-    // Open shared ContractEditorModal from contract row
+    // Open inline edit inside contract detail tab (no modal)
     await user.click(screen.getAllByRole('button', { name: '编辑合同' })[0]!)
-    expect(await screen.findByRole('dialog', { name: '编辑合同 · FC-000001' })).toBeInTheDocument()
-    expect(screen.getByDisplayValue('正新销售合同')).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: '取消' }))
+    expect(await screen.findByRole('tab', { name: '销 · XS-2026-01' })).toHaveAttribute('aria-selected', 'true')
+    expect(await screen.findByDisplayValue('正新销售合同')).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '取消编辑' }))
+    expect(await screen.findByText('约定产品与余量进度')).toBeInTheDocument()
 
     // Navigate to shared 合同录入 page via left nav
     await user.click(screen.getAllByRole('button', { name: '合同录入' })[0]!)
@@ -534,5 +600,56 @@ describe('Pacta App workspace', () => {
     await user.type(paymentInput, '45')
     await user.click(screen.getByRole('button', { name: '按产品分别设置' }))
     expect(screen.getByLabelText(/账期（天）/)).toHaveValue('45')
+
+    // Switch 合同录入 -> 合同归组 -> 合同录入: keeps 合同录入 mounted without losing input or rendering top DocumentTabsBar
+    await user.click(screen.getAllByRole('button', { name: '合同归组' })[0]!)
+    expect(await screen.findByRole('heading', { level: 1, name: '合同归组' })).toBeInTheDocument()
+    expect(screen.queryByRole('tablist', { name: '合同台账标签' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('tablist', { name: '制单草稿' })).not.toBeInTheDocument()
+
+    await user.click(screen.getAllByRole('button', { name: '合同录入' })[0]!)
+    expect(screen.getByLabelText(/账期（天）/)).toHaveValue('45')
+  })
+
+  it('decouples 合同台账 multi-contract detail tabs from 制单台 multi-draft tabs without cross-menu jumps', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+
+    expect(await screen.findByText('XS-2026-01')).toBeInTheDocument()
+    // 合同台账 has its own tab bar with no '+' add button
+    expect(screen.getByRole('tablist', { name: '合同台账标签' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '新建制单草稿' })).not.toBeInTheDocument()
+
+    // Open two contract detail tabs and switch between them without leaving 合同台账
+    const detailBtns = screen.getAllByRole('button', { name: '查看合同详情' })
+    await user.click(detailBtns[0]!)
+    expect(await screen.findByRole('tab', { name: '销 · XS-2026-01' })).toHaveAttribute('aria-selected', 'true')
+    expect(window.location.search).toContain('view=contracts')
+    expect(window.location.search).toContain('contractId=c-old')
+
+    await user.click(screen.getByRole('tab', { name: '合同台账' }))
+    await user.click(detailBtns[1]!)
+    expect(await screen.findByRole('tab', { name: '采 · CG-2026-01' })).toHaveAttribute('aria-selected', 'true')
+    expect(window.location.search).toContain('contractId=c-buy-1')
+
+    // Close second contract tab -> focuses first contract tab, stays in 合同台账
+    await user.click(screen.getByRole('button', { name: '关闭 采 · CG-2026-01' }))
+    expect(screen.getByRole('tab', { name: '销 · XS-2026-01' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getAllByRole('button', { name: '合同台账' })[0]).toHaveAttribute('aria-current', 'page')
+
+    // Navigate to 制单台 -> owns independent multi-draft tab bar without fake ledger tab
+    await user.click(screen.getAllByRole('button', { name: '制单台' })[0]!)
+    expect(await screen.findByRole('tablist', { name: '制单草稿' })).toBeInTheDocument()
+    expect(screen.queryByRole('tab', { name: '合同履约台账' })).not.toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: '制单草稿 #1' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.queryByRole('button', { name: '关闭 制单草稿 #1' })).not.toBeInTheDocument()
+
+    // Add a second draft tab and close it -> stays in 制单台
+    await user.click(screen.getByRole('button', { name: '新建制单草稿' }))
+    expect(await screen.findByRole('tab', { name: '制单草稿 #2' })).toHaveAttribute('aria-selected', 'true')
+    await user.click(screen.getByRole('button', { name: '关闭 制单草稿 #2' }))
+    expect(screen.queryByRole('tab', { name: '制单草稿 #2' })).not.toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: '制单草稿 #1' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getAllByRole('button', { name: '制单台' })[0]).toHaveAttribute('aria-current', 'page')
   })
 })

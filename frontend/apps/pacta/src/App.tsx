@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { isBackgroundPreloadAllowed, useIdleChunkPreload, type ChunkPreloadItem } from '@trada/ui/chunkPreload'
 import {
   AlertTriangle,
@@ -59,6 +59,7 @@ import {
   pactaDealsCache,
   pactaPendingCache,
 } from './dataCache'
+import type { OpenContractRequest } from './components/ContractsOrdersPage'
 import type { OrderEntryLaunch } from './draftLaunch'
 import { clearShellSessionSnapshot, readShellSessionSnapshot, writeShellSessionSnapshot } from './shellSessionSnapshot'
 import type { PactaBootstrapResponse } from './types'
@@ -189,18 +190,21 @@ export default function App() {
   const [view, setView] = useState<PactaView>(readViewFromLocation)
   const [visitedViews, setVisitedViews] = useState<Set<PactaView>>(() => new Set([readViewFromLocation()]))
   const [kindFilter, setKindFilter] = useState<ContractKindFilter>(readKindFromLocation)
-  const [mainLedgerView, setMainLedgerView] = useState<'contracts' | 'groups' | 'orders' | 'dispatch'>('contracts')
-  const [docTabs, setDocTabs] = useState<Array<{ id: string; label: string; dirty: boolean; launch: OrderEntryLaunch | null }>>(() =>
-    readViewFromLocation() === 'draft'
-      ? [{ id: 'draft-1', label: '制单草稿 #1', dirty: false, launch: null }]
-      : [],
-  )
-  const [activeDocTabId, setActiveDocTabId] = useState<string | null>(() =>
-    readViewFromLocation() === 'draft' ? 'draft-1' : null,
-  )
+  const draftSeqRef = useRef(1)
+  const [draftTabs, setDraftTabs] = useState<Array<{ id: string; label: string; dirty: boolean; launch: OrderEntryLaunch | null }>>(() => [
+    { id: 'draft-1', label: '制单草稿 #1', dirty: false, launch: null },
+  ])
+  const [activeDraftTabId, setActiveDraftTabId] = useState<string>('draft-1')
   const [dataRefreshKey, setDataRefreshKey] = useState(0)
-  const [editingContractId, setEditingContractId] = useState<string | null>(() => {
-    return new URLSearchParams(window.location.search).get('editContractId') || null
+  const [activeContractTabId, setActiveContractTabId] = useState<string | null>(() => {
+    const params = new URLSearchParams(window.location.search)
+    return readViewFromLocation() === 'contracts'
+      ? params.get('contractId') || params.get('editContractId') || null
+      : null
+  })
+  const [openContractRequest, setOpenContractRequest] = useState<OpenContractRequest | null>(() => {
+    const editId = new URLSearchParams(window.location.search).get('editContractId')
+    return editId ? { contractId: editId, editMode: true, nonce: 1 } : null
   })
   const [deepLinkDealId, setDeepLinkDealId] = useState<string | null>(() => {
     return new URLSearchParams(window.location.search).get('dealId') || null
@@ -209,7 +213,9 @@ export default function App() {
     return new URLSearchParams(window.location.search).get('vehicleGroupId') || null
   })
   const [deepLinkContractId, setDeepLinkContractId] = useState<string | null>(() => {
-    return new URLSearchParams(window.location.search).get('contractId') || null
+    return readViewFromLocation() === 'contracts'
+      ? null
+      : new URLSearchParams(window.location.search).get('contractId') || null
   })
   const [collapsed, setCollapsed] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
@@ -357,20 +363,32 @@ export default function App() {
     } else {
       params.delete('kind')
     }
-    if (!editingContractId) params.delete('editContractId')
+    params.delete('editContractId')
     if (!deepLinkDealId) params.delete('dealId')
     if (!deepLinkVehicleGroupId) params.delete('vehicleGroupId')
-    if (!deepLinkContractId) params.delete('contractId')
+    if (effectiveView === 'contracts') {
+      if (activeContractTabId) params.set('contractId', activeContractTabId)
+      else params.delete('contractId')
+    } else if (!deepLinkContractId) {
+      params.delete('contractId')
+    }
     const nextUrl = `${window.location.pathname}?${params.toString()}${window.location.hash}`
     if (nextUrl !== `${window.location.pathname}${window.location.search}${window.location.hash}`) {
       window.history.replaceState(window.history.state, '', nextUrl)
     }
-  }, [view, kindFilter, bootstrap, isAdmin, editingContractId, deepLinkDealId, deepLinkVehicleGroupId, deepLinkContractId])
+  }, [view, kindFilter, bootstrap, isAdmin, activeContractTabId, deepLinkDealId, deepLinkVehicleGroupId, deepLinkContractId])
 
   useEffect(() => {
     const onPopState = () => {
-      setView(readViewFromLocation())
+      const nextView = readViewFromLocation()
+      setView(nextView)
       setKindFilter(readKindFromLocation())
+      if (nextView === 'contracts') {
+        const contractId = new URLSearchParams(window.location.search).get('contractId')
+        if (contractId) {
+          setOpenContractRequest({ contractId, nonce: Date.now() + Math.random() })
+        }
+      }
     }
     window.addEventListener('popstate', onPopState)
     return () => window.removeEventListener('popstate', onPopState)
@@ -392,66 +410,78 @@ export default function App() {
   }
 
   const navigate = (next: PactaView) => {
-    if (next === 'contracts' || next === 'groups' || next === 'orders' || next === 'dispatch') {
-      setMainLedgerView(next)
-      setActiveDocTabId(null)
-    } else if (next === 'draft') {
-      if (docTabs.length === 0) {
-        const id = 'draft-1'
-        setDocTabs([{ id, label: '制单草稿 #1', dirty: false, launch: null }])
-        setActiveDocTabId(id)
-      } else if (!activeDocTabId) {
-        setActiveDocTabId(docTabs[0]!.id)
-      }
-    }
     setView(next)
     setMenuOpen(false)
   }
+
+  const openContractDetail = useCallback((contractId: string, options?: { editMode?: boolean }) => {
+    setOpenContractRequest({
+      contractId,
+      editMode: options?.editMode,
+      nonce: Date.now() + Math.random(),
+    })
+    setView('contracts')
+    setMenuOpen(false)
+  }, [])
 
   const launchOrderEntry = (target: OrderEntryLaunch) => {
     const nonce = Date.now() + Math.random()
     const nextLaunch: OrderEntryLaunch = { ...target, nonce }
     if (target.mode === 'from_batch') {
-      const existing = docTabs.find((t) => t.launch?.mode === 'from_batch' && t.launch.batchId === target.batchId)
+      const existing = draftTabs.find((t) => t.launch?.mode === 'from_batch' && t.launch.batchId === target.batchId)
       if (existing) {
-        setDocTabs((prev) => prev.map((t) => (t.id === existing.id ? { ...t, launch: nextLaunch } : t)))
-        setActiveDocTabId(existing.id)
+        setDraftTabs((prev) => prev.map((t) => (t.id === existing.id ? { ...t, launch: nextLaunch } : t)))
+        setActiveDraftTabId(existing.id)
         setView('draft')
         setMenuOpen(false)
         return
       }
     }
-    const contractRef = target.saleContractId ?? target.purchaseContractId
+    const contractRefId = target.saleContractId ?? target.purchaseContractId
+    const cachedContract = contractRefId
+      ? getContractsCache('all', 'active').read()?.contracts.find((c) => c.contractId === contractRefId)
+      : undefined
+    const canReuseSoleCleanDefault =
+      draftTabs.length === 1 &&
+      draftTabs[0]!.id === 'draft-1' &&
+      !draftTabs[0]!.dirty &&
+      draftTabs[0]!.launch === null
+    const seq = canReuseSoleCleanDefault ? 1 : (draftSeqRef.current += 1)
+    const readableRef = cachedContract?.originalContractNumber || cachedContract?.code || (contractRefId ? contractRefId.slice(0, 8) : `#${seq}`)
     const label =
       target.mode === 'from_sale' || target.mode === 'from_purchase'
-        ? `${target.primaryAction === 'order' ? '订单' : '排车'} · ${contractRef ? contractRef.slice(0, 8) : `#${docTabs.length + 1}`}`
+        ? `${target.primaryAction === 'order' ? '订单' : '排车'} · ${readableRef}`
         : target.mode === 'from_batch'
-          ? `批次 · ${(target.batchId ?? '').slice(0, 8) || `#${docTabs.length + 1}`}`
-          : `新建草稿 #${docTabs.length + 1}`
-    const id = `draft-${Date.now()}-${Math.floor(Math.random() * 1000)}`
-    setDocTabs((prev) => [...prev, { id, label, dirty: false, launch: nextLaunch }])
-    setActiveDocTabId(id)
+          ? `批次 · ${(target.batchId ?? '').slice(0, 8) || `#${seq}`}`
+          : `制单草稿 #${seq}`
+    if (canReuseSoleCleanDefault) {
+      setDraftTabs([{ id: 'draft-1', label, dirty: false, launch: nextLaunch }])
+      setActiveDraftTabId('draft-1')
+    } else {
+      const id = `draft-${seq}-${Date.now()}`
+      setDraftTabs((prev) => [...prev, { id, label, dirty: false, launch: nextLaunch }])
+      setActiveDraftTabId(id)
+    }
     setView('draft')
     setMenuOpen(false)
   }
 
-  const handleAddDocTab = () => {
-    launchOrderEntry({ mode: 'direct' })
+  const handleAddDraftTab = () => {
+    draftSeqRef.current += 1
+    const seq = draftSeqRef.current
+    const id = `draft-${seq}-${Date.now()}`
+    setDraftTabs((prev) => [...prev, { id, label: `制单草稿 #${seq}`, dirty: false, launch: null }])
+    setActiveDraftTabId(id)
   }
 
-  const handleCloseDocTab = (tabId: string) => {
-    const idx = docTabs.findIndex((t) => t.id === tabId)
-    const remaining = docTabs.filter((t) => t.id !== tabId)
-    setDocTabs(remaining)
-    if (activeDocTabId === tabId) {
-      if (remaining.length > 0) {
-        const fallback = remaining[Math.max(0, idx - 1)] ?? remaining[0]!
-        setActiveDocTabId(fallback.id)
-        setView('draft')
-      } else {
-        setActiveDocTabId(null)
-        setView(mainLedgerView)
-      }
+  const handleCloseDraftTab = (tabId: string) => {
+    if (draftTabs.length <= 1) return
+    const idx = draftTabs.findIndex((t) => t.id === tabId)
+    const remaining = draftTabs.filter((t) => t.id !== tabId)
+    setDraftTabs(remaining)
+    if (activeDraftTabId === tabId) {
+      const fallback = remaining[Math.max(0, idx - 1)] ?? remaining[0]!
+      setActiveDraftTabId(fallback.id)
     }
   }
 
@@ -738,60 +768,22 @@ export default function App() {
             />
           }
         >
-          {view === 'contracts' || view === 'groups' || view === 'orders' || view === 'dispatch' || view === 'draft' ? (
-            <DocumentTabsBar
-              label="工作区单据"
-              options={[
-                {
-                  value: 'main',
-                  label:
-                    mainLedgerView === 'groups'
-                      ? '合同归组台账'
-                      : mainLedgerView === 'orders'
-                        ? '订单台账'
-                        : mainLedgerView === 'dispatch'
-                          ? '提货运输台账'
-                          : '合同履约台账',
-                  pinned: true,
-                },
-                ...docTabs.map<WorkspaceTab<string>>((t) => ({
-                  value: t.id,
-                  label: t.label,
-                  closable: true,
-                  dirty: t.dirty,
-                })),
-              ]}
-              value={view === 'draft' && activeDocTabId ? activeDocTabId : 'main'}
-              onChange={(nextTab) => {
-                if (nextTab === 'main') {
-                  setActiveDocTabId(null)
-                  setView(mainLedgerView)
-                } else {
-                  setActiveDocTabId(nextTab)
-                  setView('draft')
-                }
-              }}
-              onCloseTab={handleCloseDocTab}
-              onAddTab={handleAddDocTab}
-              addTabLabel="新建制单草稿"
-            />
-          ) : null}
           <ContentRefreshTransition transitionKey={view}>
             <Suspense fallback={<LoadingState variant="page" message="正在加载页面…" />}>
-            {view === 'contract-entry' ? (
-              <ContractEntryPage
-                apiBasePath={TRADA_API_BASE_PATHS.pacta}
-                sessionExpiredEventName={SESSION_EXPIRED_EVENT}
-                onNotify={(message, tone) => toast(message, tone === 'error' ? 'error' : tone === 'info' ? 'info' : 'success')}
-                onContractSaved={() => {
-                  void import('../../../integrations/folioCatalog').then((m) => m.clearFolioCatalogWorkspaceCache())
-                  void loadBootstrap()
-                }}
-                onOpenExistingContract={(contractId) => {
-                  setEditingContractId(contractId)
-                  setView('contracts')
-                }}
-              />
+            {visitedViews.has('contract-entry') ? (
+              <div hidden={view !== 'contract-entry'} style={view === 'contract-entry' ? undefined : { display: 'none' }}>
+                <ContractEntryPage
+                  apiBasePath={TRADA_API_BASE_PATHS.pacta}
+                  sessionExpiredEventName={SESSION_EXPIRED_EVENT}
+                  onNotify={(message, tone) => toast(message, tone === 'error' ? 'error' : tone === 'info' ? 'info' : 'success')}
+                  onContractSaved={() => {
+                    void import('../../../integrations/folioCatalog').then((m) => m.clearFolioCatalogWorkspaceCache())
+                    setDataRefreshKey((k) => k + 1)
+                    void loadBootstrap()
+                  }}
+                  onOpenExistingContract={(contractId) => openContractDetail(contractId)}
+                />
+              </div>
             ) : null}
 
             {visitedViews.has('groups') ? (
@@ -802,10 +794,7 @@ export default function App() {
                   refreshKey={dataRefreshKey}
                   initialDealId={deepLinkDealId}
                   onClearInitialDealId={() => setDeepLinkDealId(null)}
-                  onOpenContract={(folioContractId) => {
-                    setEditingContractId(folioContractId)
-                    setView('contracts')
-                  }}
+                  onOpenContract={(folioContractId) => openContractDetail(folioContractId)}
                   onLaunchOrderEntry={launchOrderEntry}
                   onOpenOtherCostsForDeal={(dealId) => {
                     setDeepLinkDealId(dealId)
@@ -821,40 +810,65 @@ export default function App() {
                 <ContractsOrdersPage
                   kindFilter={kindFilter}
                   refreshKey={dataRefreshKey}
+                  initialActiveContractId={activeContractTabId}
+                  openContractRequest={openContractRequest}
+                  onClearOpenContractRequest={() => setOpenContractRequest(null)}
+                  onActiveContractIdChange={setActiveContractTabId}
                   onKindFilterChange={setKindFilter}
+                  onOpenDeal={(dealId) => {
+                    setDeepLinkDealId(dealId)
+                    setView('groups')
+                  }}
                   onOpenDispatchBatch={openDispatchBatch}
                   onLaunchOrderEntry={launchOrderEntry}
                   onOpenContractEntry={() => navigate('contract-entry')}
-                  externalEditContractId={editingContractId}
-                  onClearExternalEditContractId={() => setEditingContractId(null)}
                   onDataChanged={() => void loadBootstrap({ background: true })}
                 />
               </div>
             ) : null}
 
-            {docTabs.map((tab) => {
-              const isTabActive = view === 'draft' && activeDocTabId === tab.id
-              return (
-                <div key={tab.id} hidden={!isTabActive} style={isTabActive ? undefined : { display: 'none' }}>
-                  <PactaDraftWorkbenchPage
-                    bootstrap={bootstrap}
-                    launch={tab.launch}
-                    onClearLaunch={() =>
-                      setDocTabs((prev) => prev.map((t) => (t.id === tab.id ? { ...t, launch: null } : t)))
-                    }
-                    onDirtyChange={(dirty) =>
-                      setDocTabs((prev) =>
-                        prev.map((t) => (t.id === tab.id && t.dirty !== dirty ? { ...t, dirty } : t)),
-                      )
-                    }
-                    onDataChanged={() => {
-                      setDataRefreshKey((k) => k + 1)
-                      void loadBootstrap({ background: true })
-                    }}
-                  />
-                </div>
-              )
-            })}
+            {visitedViews.has('draft') ? (
+              <div hidden={view !== 'draft'} style={view === 'draft' ? undefined : { display: 'none' }}>
+                <DocumentTabsBar
+                  label="制单草稿"
+                  options={draftTabs.map<WorkspaceTab<string>>((t) => ({
+                    value: t.id,
+                    label: t.label,
+                    closable: draftTabs.length > 1,
+                    dirty: t.dirty,
+                  }))}
+                  value={activeDraftTabId}
+                  onChange={setActiveDraftTabId}
+                  onCloseTab={handleCloseDraftTab}
+                  onAddTab={handleAddDraftTab}
+                  addTabLabel="新建制单草稿"
+                />
+                {draftTabs.map((tab) => {
+                  const isTabActive = activeDraftTabId === tab.id
+                  return (
+                    <div key={tab.id} hidden={!isTabActive} style={isTabActive ? undefined : { display: 'none' }}>
+                      <PactaDraftWorkbenchPage
+                        bootstrap={bootstrap}
+                        launch={tab.launch}
+                        persistSession={tab.id === 'draft-1'}
+                        onClearLaunch={() =>
+                          setDraftTabs((prev) => prev.map((t) => (t.id === tab.id ? { ...t, launch: null } : t)))
+                        }
+                        onDirtyChange={(dirty) =>
+                          setDraftTabs((prev) =>
+                            prev.map((t) => (t.id === tab.id && t.dirty !== dirty ? { ...t, dirty } : t)),
+                          )
+                        }
+                        onDataChanged={() => {
+                          setDataRefreshKey((k) => k + 1)
+                          void loadBootstrap({ background: true })
+                        }}
+                      />
+                    </div>
+                  )
+                })}
+              </div>
+            ) : null}
 
             {visitedViews.has('orders') ? (
               <div hidden={view !== 'orders'} style={view === 'orders' ? undefined : { display: 'none' }}>

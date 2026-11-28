@@ -1,11 +1,10 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ChevronRight, FilePenLine, Pencil, Plus, RefreshCw, Truck } from 'lucide-react'
-import { TRADA_API_BASE_PATHS } from '@trada/shared/runtimeTopology'
 import { Button, SegmentedControl, TextAction } from '@trada/ui/controls'
 import { SearchField } from '@trada/ui/form'
 import { PageActions, TableActions } from '@trada/ui/layout'
 import { ErrorState, LoadingState, MicroStatus } from '@trada/ui/states'
-import { Drawer, Page } from '@trada/ui/surfaces'
+import { Page, useConfirmDialog } from '@trada/ui/surfaces'
 import {
   DataTable,
   TableColumnFilter,
@@ -14,15 +13,16 @@ import {
   type DataTableColumn,
   type TableActiveFilter,
 } from '@trada/ui/table'
-import { ContractEditorModal } from '../../../../integrations/contractEntry'
-import { api, ApiError, SESSION_EXPIRED_EVENT, toast } from '../api'
+import { DocumentTabsBar, type WorkspaceTab } from '@trada/ui/workspaceTabs'
+import type { ContractEditorContract } from '../../../../integrations/contractEntry'
+import { api, ApiError, toast } from '../api'
 import { getContractsCache } from '../dataCache'
+import type { OrderEntryLaunch } from '../draftLaunch'
 import type {
-  PactaContractOrderItem,
   PactaContractProductProgress,
   PactaContractSummary,
 } from '../types'
-import type { OrderEntryLaunch } from '../draftLaunch'
+import { ContractDetailTabPanel } from './ContractDetailTabPanel'
 
 type ContractKindFilter = 'all' | 'sale' | 'purchase'
 type QuotaStatusKey = 'normal' | 'low' | 'over' | 'framework'
@@ -32,6 +32,19 @@ interface ContractProductRow {
   product: PactaContractProductProgress
   quotaStatus: QuotaStatusKey
   rowKey: string
+}
+
+interface OpenContractTab {
+  contractId: string
+  label: string
+  dirty: boolean
+  enterEditMode: boolean
+}
+
+export interface OpenContractRequest {
+  contractId: string
+  editMode?: boolean
+  nonce: number
 }
 
 function classifyQuotaStatus(p: PactaContractProductProgress): QuotaStatusKey {
@@ -49,6 +62,23 @@ function formatQtyPair(boxes: number | null, tons: number | null, unit = '箱'):
   return b || t || '—'
 }
 
+function contractDirectionShort(kind: string | undefined): string {
+  if (kind === 'sale') return '销'
+  if (kind === 'purchase') return '采'
+  if (kind === 'transport') return '运'
+  if (kind === 'tripartite') return '三'
+  return '合'
+}
+
+function formatContractTabLabel(
+  contract: Pick<PactaContractSummary, 'contractKind' | 'originalContractNumber' | 'code' | 'title'> | null,
+  fallbackId: string,
+): string {
+  if (!contract) return `合同 · ${fallbackId.slice(0, 8)}`
+  const ref = contract.originalContractNumber || contract.code || contract.title || fallbackId.slice(0, 8)
+  return `${contractDirectionShort(contract.contractKind)} · ${ref}`
+}
+
 const QUOTA_STATUS_LABELS: Record<QuotaStatusKey, string> = {
   normal: '余量正常',
   low: '尾量预警',
@@ -59,26 +89,32 @@ const QUOTA_STATUS_LABELS: Record<QuotaStatusKey, string> = {
 export function ContractsOrdersPage({
   kindFilter,
   refreshKey = 0,
+  initialActiveContractId = null,
+  openContractRequest = null,
+  onClearOpenContractRequest,
+  onActiveContractIdChange,
   onKindFilterChange,
+  onOpenDeal,
   onOpenDispatchBatch,
   onLaunchOrderEntry,
   onOpenContractEntry,
-  externalEditContractId,
-  onClearExternalEditContractId,
   onDataChanged,
 }: {
   kindFilter: ContractKindFilter
   refreshKey?: number
+  initialActiveContractId?: string | null
+  openContractRequest?: OpenContractRequest | null
+  onClearOpenContractRequest?: () => void
+  onActiveContractIdChange?: (contractId: string | null) => void
   onKindFilterChange: (next: ContractKindFilter) => void
+  onOpenDeal?: (dealId: string) => void
   onOpenDispatchBatch: (batchId: string) => void
   onLaunchOrderEntry: (launch: OrderEntryLaunch) => void
   onOpenContractEntry?: () => void
-  externalEditContractId?: string | null
-  onClearExternalEditContractId?: () => void
   onDataChanged: () => void
 }) {
+  const { confirm, confirmDialog } = useConfirmDialog()
   const [contracts, setContracts] = useState<PactaContractSummary[]>(() => getContractsCache(kindFilter, 'active').read()?.contracts ?? [])
-  const [editingContractId, setEditingContractId] = useState<string | null>(null)
   const [loading, setLoading] = useState(() => !getContractsCache(kindFilter, 'active').read())
   const [error, setError] = useState('')
   const [search, setSearch] = useState('')
@@ -86,9 +122,27 @@ export function ContractsOrdersPage({
   const [counterpartyFilter, setCounterpartyFilter] = useState<string[]>([])
   const [productFilter, setProductFilter] = useState<string[]>([])
   const [quotaFilter, setQuotaFilter] = useState<string[]>([])
-  const [detailRowKey, setDetailRowKey] = useState<string | null>(null)
 
-  const loadContracts = async (options?: { background?: boolean }) => {
+  const [openTabs, setOpenTabs] = useState<OpenContractTab[]>(() =>
+    initialActiveContractId
+      ? [
+          {
+            contractId: initialActiveContractId,
+            label: formatContractTabLabel(
+              getContractsCache(kindFilter, 'active')
+                .read()
+                ?.contracts.find((c) => c.contractId === initialActiveContractId) ?? null,
+              initialActiveContractId,
+            ),
+            dirty: false,
+            enterEditMode: false,
+          },
+        ]
+      : [],
+  )
+  const [activeTab, setActiveTab] = useState<string>(() => initialActiveContractId || 'list')
+
+  const loadContracts = useCallback(async (options?: { background?: boolean }) => {
     const cache = getContractsCache(kindFilter, 'active')
     const cached = cache.read()
     const background = Boolean(options?.background && cached)
@@ -110,7 +164,7 @@ export function ContractsOrdersPage({
     } finally {
       if (!background) setLoading(false)
     }
-  }
+  }, [kindFilter])
 
   useEffect(() => {
     const cached = getContractsCache(kindFilter, 'active').read()
@@ -119,14 +173,98 @@ export function ContractsOrdersPage({
       setLoading(false)
     }
     void loadContracts({ background: Boolean(cached) })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [kindFilter, refreshKey])
+  }, [kindFilter, refreshKey, loadContracts])
+
+  const contractsById = useMemo(() => {
+    const map = new Map<string, PactaContractSummary>()
+    for (const c of contracts) map.set(c.contractId, c)
+    return map
+  }, [contracts])
+
+  // Keep open tab labels fresh once contract summaries arrive
+  useEffect(() => {
+    if (contracts.length === 0) return
+    setOpenTabs((prev) => {
+      let changed = false
+      const next = prev.map((tab) => {
+        const summary = contractsById.get(tab.contractId)
+        if (!summary) return tab
+        const nextLabel = formatContractTabLabel(summary, tab.contractId)
+        if (nextLabel === tab.label) return tab
+        changed = true
+        return { ...tab, label: nextLabel }
+      })
+      return changed ? next : prev
+    })
+  }, [contracts, contractsById])
+
+  const openContractTab = useCallback(
+    (contractId: string, options?: { editMode?: boolean }) => {
+      const summary = contractsById.get(contractId) ?? null
+      const label = formatContractTabLabel(summary, contractId)
+      setOpenTabs((prev) => {
+        const existing = prev.find((t) => t.contractId === contractId)
+        if (existing) {
+          if (options?.editMode && !existing.enterEditMode) {
+            return prev.map((t) => (t.contractId === contractId ? { ...t, enterEditMode: true } : t))
+          }
+          return prev
+        }
+        return [
+          ...prev,
+          {
+            contractId,
+            label,
+            dirty: false,
+            enterEditMode: Boolean(options?.editMode),
+          },
+        ]
+      })
+      setActiveTab(contractId)
+    },
+    [contractsById],
+  )
 
   useEffect(() => {
-    if (externalEditContractId) {
-      setEditingContractId(externalEditContractId)
+    if (!openContractRequest) return
+    openContractTab(openContractRequest.contractId, { editMode: openContractRequest.editMode })
+    onClearOpenContractRequest?.()
+  }, [openContractRequest, openContractTab, onClearOpenContractRequest])
+
+  useEffect(() => {
+    onActiveContractIdChange?.(activeTab === 'list' ? null : activeTab)
+  }, [activeTab, onActiveContractIdChange])
+
+  const handleCloseTab = async (tabId: string) => {
+    const target = openTabs.find((t) => t.contractId === tabId)
+    if (target?.dirty) {
+      const ok = await confirm({
+        title: '关闭未保存的合同编辑？',
+        message: '该合同详情标签内有未保存的修改，关闭标签将丢弃这些改动。',
+        impact: [target.label],
+        confirmLabel: '放弃修改并关闭',
+      })
+      if (!ok) return
     }
-  }, [externalEditContractId])
+    const idx = openTabs.findIndex((t) => t.contractId === tabId)
+    const remaining = openTabs.filter((t) => t.contractId !== tabId)
+    setOpenTabs(remaining)
+    if (activeTab === tabId) {
+      if (remaining.length > 0) {
+        const fallback = remaining[Math.max(0, idx - 1)] ?? remaining[0]!
+        setActiveTab(fallback.contractId)
+      } else {
+        setActiveTab('list')
+      }
+    }
+  }
+
+  const handleContractMetadataLoaded = useCallback((contract: ContractEditorContract) => {
+    const nextLabel = formatContractTabLabel(contract, contract.id)
+    setOpenTabs((prev) =>
+      prev.map((t) => (t.contractId === contract.id && t.label !== nextLabel ? { ...t, label: nextLabel } : t)),
+    )
+  }, [])
 
   const rows = useMemo<ContractProductRow[]>(() => {
     const out: ContractProductRow[] = []
@@ -298,16 +436,19 @@ export function ContractsOrdersPage({
     }
   }
 
-  const handleCancelBatch = async (batchId: string, batchCode: string) => {
-    try {
-      await api.cancelBatch(batchId, '从合同与订单页作废')
-      toast(`已作废批次 ${batchCode}`)
-      await loadContracts()
-      onDataChanged()
-    } catch (cause) {
-      toast(cause instanceof ApiError ? cause.message : '作废失败', 'error')
-    }
-  }
+  const handleCancelBatch = useCallback(
+    async (batchId: string, batchCode: string) => {
+      try {
+        await api.cancelBatch(batchId, '从合同与订单页作废')
+        toast(`已作废批次 ${batchCode}`)
+        await loadContracts()
+        onDataChanged()
+      } catch (cause) {
+        toast(cause instanceof ApiError ? cause.message : '作废失败', 'error')
+      }
+    },
+    [loadContracts, onDataChanged],
+  )
 
   const resetAllFilters = () => {
     setSearch('')
@@ -317,521 +458,410 @@ export function ContractsOrdersPage({
     setQuotaFilter([])
   }
 
-  return (
-    <Page
-      title="合同台账"
-      action={
-        <PageActions>
-          {onOpenContractEntry ? (
-            <Button variant="primary" icon={<FilePenLine size={14} aria-hidden="true" />} onClick={onOpenContractEntry}>
-              录入合同
-            </Button>
-          ) : null}
-          <Button icon={<RefreshCw size={14} aria-hidden="true" />} onClick={() => void loadContracts()}>
-            刷新
-          </Button>
-        </PageActions>
-      }
-    >
-      <section className="panel">
-        <TableToolbar
-          label="筛选合同"
-          activeFilters={activeFilters}
-          onReset={activeFilters.length || search ? resetAllFilters : undefined}
-          summary={`共 ${filteredRows.length} 项合同产品`}
-        >
-          <SegmentedControl
-            ariaLabel="合同方向"
-            value={kindFilter}
-            onChange={(v) => onKindFilterChange(v as ContractKindFilter)}
-            options={[
-              { value: 'all', label: '全部采销' },
-              { value: 'sale', label: '销售合同' },
-              { value: 'purchase', label: '采购合同' },
-            ]}
-          />
-          <SearchField
-            ariaLabel="搜索合同号、FC 编码、产品或主体"
-            className="pacta-toolbar-search"
-            placeholder="搜索合同号、FC 码、产品、主体..."
-            value={search}
-            onValueChange={setSearch}
-          />
-        </TableToolbar>
+  const tabOptions: WorkspaceTab<string>[] = [
+    { value: 'list', label: '合同台账', pinned: true },
+    ...openTabs.map<WorkspaceTab<string>>((tab) => ({
+      value: tab.contractId,
+      label: tab.label,
+      closable: true,
+      dirty: tab.dirty,
+    })),
+  ]
 
-        {error ? (
-          <ErrorState message={error} action={<Button onClick={() => void loadContracts()}>重试</Button>} />
-        ) : null}
-        {loading ? (
-          <LoadingState message="正在加载合同履约台账..." />
-        ) : (
-          <DataTable<ContractProductRow>
-            ariaLabel="合同履约台账"
-            rows={filteredRows}
-            rowKey={(row) => row.rowKey}
-            stickyFirstColumn
-            emptyTitle="暂无匹配的采销合同"
-            emptyAction={
-              activeFilters.length || search ? (
-                <Button onClick={resetAllFilters}>清除筛选</Button>
-              ) : undefined
-            }
-            onRowClick={(row) => setDetailRowKey(row.rowKey)}
-            columns={[
-              {
-                key: 'contract',
-                title: '合同编号',
-                width: 'identity',
-                pixelWidth: 210,
-                minWidth: 196,
-                render: (row) => (
-                  <div className="pacta-contract-cell">
-                    <button
-                      type="button"
-                      className="pacta-expand-toggle"
-                      aria-label="查看履约明细"
-                      aria-expanded={detailRowKey === row.rowKey}
-                      onClick={(event) => {
-                        event.stopPropagation()
-                        setDetailRowKey(row.rowKey)
-                      }}
-                    >
-                      <ChevronRight size={15} />
-                    </button>
-                    <div className="pacta-cell-stack">
-                      <span className="pacta-cell-primary">
-                        {row.contract.originalContractNumber || row.contract.title}
+  return (
+    <>
+      <DocumentTabsBar
+        label="合同台账标签"
+        options={tabOptions}
+        value={activeTab}
+        onChange={setActiveTab}
+        onCloseTab={(tabId) => void handleCloseTab(tabId)}
+      />
+
+      <div hidden={activeTab !== 'list'} style={activeTab === 'list' ? undefined : { display: 'none' }}>
+        <Page
+          title="合同台账"
+          action={
+            <PageActions>
+              {onOpenContractEntry ? (
+                <Button variant="primary" icon={<FilePenLine size={14} aria-hidden="true" />} onClick={onOpenContractEntry}>
+                  录入合同
+                </Button>
+              ) : null}
+              <Button icon={<RefreshCw size={14} aria-hidden="true" />} onClick={() => void loadContracts()}>
+                刷新
+              </Button>
+            </PageActions>
+          }
+        >
+          <section className="panel">
+            <TableToolbar
+              label="筛选合同"
+              activeFilters={activeFilters}
+              onReset={activeFilters.length || search ? resetAllFilters : undefined}
+              summary={`共 ${filteredRows.length} 项合同产品`}
+            >
+              <SegmentedControl
+                ariaLabel="合同方向"
+                value={kindFilter}
+                onChange={(v) => onKindFilterChange(v as ContractKindFilter)}
+                options={[
+                  { value: 'all', label: '全部采销' },
+                  { value: 'sale', label: '销售合同' },
+                  { value: 'purchase', label: '采购合同' },
+                ]}
+              />
+              <SearchField
+                ariaLabel="搜索合同号、FC 编码、产品或主体"
+                className="pacta-toolbar-search"
+                placeholder="搜索合同号、FC 码、产品、主体..."
+                value={search}
+                onValueChange={setSearch}
+              />
+            </TableToolbar>
+
+            {error ? (
+              <ErrorState message={error} action={<Button onClick={() => void loadContracts()}>重试</Button>} />
+            ) : null}
+            {loading ? (
+              <LoadingState message="正在加载合同履约台账..." />
+            ) : (
+              <DataTable<ContractProductRow>
+                ariaLabel="合同履约台账"
+                rows={filteredRows}
+                rowKey={(row) => row.rowKey}
+                stickyFirstColumn
+                emptyTitle="暂无匹配的采销合同"
+                emptyAction={
+                  activeFilters.length || search ? (
+                    <Button onClick={resetAllFilters}>清除筛选</Button>
+                  ) : undefined
+                }
+                onRowClick={(row) => openContractTab(row.contract.contractId)}
+                columns={[
+                  {
+                    key: 'contract',
+                    title: '合同编号',
+                    width: 'identity',
+                    pixelWidth: 210,
+                    minWidth: 196,
+                    render: (row) => (
+                      <div className="pacta-contract-cell">
+                        <button
+                          type="button"
+                          className="pacta-expand-toggle"
+                          aria-label="查看合同详情"
+                          onClick={(event) => {
+                            event.stopPropagation()
+                            openContractTab(row.contract.contractId)
+                          }}
+                        >
+                          <ChevronRight size={15} />
+                        </button>
+                        <div className="pacta-cell-stack">
+                          <span className="pacta-cell-primary">
+                            {row.contract.originalContractNumber || row.contract.title}
+                          </span>
+                          <span className="pacta-row-code">{row.contract.code}</span>
+                        </div>
+                      </div>
+                    ),
+                  },
+                  {
+                    key: 'kind',
+                    title: '方向',
+                    width: 'status',
+                    pixelWidth: 72,
+                    minWidth: 72,
+                    render: (row) => (
+                      <span
+                        className={`pacta-kind-label ${
+                          row.contract.contractKind === 'sale'
+                            ? 'pacta-kind-label--sale'
+                            : 'pacta-kind-label--purchase'
+                        }`}
+                      >
+                        {row.contract.contractKind === 'sale' ? '销售' : '采购'}
                       </span>
-                      <span className="pacta-row-code">{row.contract.code}</span>
-                    </div>
-                  </div>
-                ),
-              },
-              {
-                key: 'kind',
-                title: '方向',
-                width: 'status',
-                pixelWidth: 72,
-                minWidth: 72,
-                render: (row) => (
-                  <span
-                    className={`pacta-kind-label ${
-                      row.contract.contractKind === 'sale'
-                        ? 'pacta-kind-label--sale'
-                        : 'pacta-kind-label--purchase'
-                    }`}
-                  >
-                    {row.contract.contractKind === 'sale' ? '销售' : '采购'}
-                  </span>
-                ),
-              },
-              {
-                key: 'counterparty',
-                title: '往来主体 / 集团',
-                width: 'wide-content',
-                pixelWidth: 204,
-                minWidth: 180,
-                filterActive: groupFilter.length > 0,
-                filterAriaLabel: '集团',
-                filterControl: ({ close }) => (
-                  <TableFilterOptions
-                    label="集团"
-                    options={filterOptions.groups}
-                    value={groupFilter}
-                    onChange={setGroupFilter}
-                    allowMultiSelect
-                    onRequestClose={close}
-                  />
-                ),
-                headerMenu: (
-                  <TableColumnFilter active={counterpartyFilter.length > 0} label="往来主体">
-                    {({ close }) => (
+                    ),
+                  },
+                  {
+                    key: 'counterparty',
+                    title: '往来主体 / 集团',
+                    width: 'wide-content',
+                    pixelWidth: 204,
+                    minWidth: 180,
+                    filterActive: groupFilter.length > 0,
+                    filterAriaLabel: '集团',
+                    filterControl: ({ close }) => (
                       <TableFilterOptions
-                        label="往来主体"
-                        options={filterOptions.parties}
-                        value={counterpartyFilter}
-                        onChange={setCounterpartyFilter}
+                        label="集团"
+                        options={filterOptions.groups}
+                        value={groupFilter}
+                        onChange={setGroupFilter}
                         allowMultiSelect
                         onRequestClose={close}
                       />
-                    )}
-                  </TableColumnFilter>
-                ),
-                render: (row) => (
-                  <div className="pacta-cell-stack">
-                    <span>{row.contract.counterpartyEntityNames.join('、') || '—'}</span>
-                    {row.contract.customerGroupName ? (
-                      <span className="pacta-cell-secondary">{row.contract.customerGroupName}</span>
-                    ) : null}
-                  </div>
-                ),
-              },
-              {
-                key: 'product',
-                title: '产品与规格',
-                width: 'content',
-                pixelWidth: 184,
-                minWidth: 164,
-                filterActive: productFilter.length > 0,
-                filterAriaLabel: '产品',
-                filterControl: ({ close }) => (
-                  <TableFilterOptions
-                    label="产品"
-                    options={filterOptions.products}
-                    value={productFilter}
-                    onChange={setProductFilter}
-                    allowMultiSelect
-                    onRequestClose={close}
-                  />
-                ),
-                render: (row) => (
-                  <div className="pacta-cell-stack">
-                    <span>{row.product.productName}</span>
-                    {row.product.productSpec ? (
-                      <span className="pacta-cell-secondary">{row.product.productSpec}</span>
-                    ) : null}
-                  </div>
-                ),
-              },
-              {
-                key: 'validity',
-                title: '有效期',
-                width: 'date',
-                pixelWidth: 164,
-                minWidth: 148,
-                render: (row) => (
-                  <span className="pacta-cell-secondary">
-                    {row.contract.effectiveDate || '—'} ~ {row.contract.expiryDate || '长期'}
-                  </span>
-                ),
-              },
-              {
-                key: 'agreed',
-                title: '约定总量',
-                width: 'quantity',
-                pixelWidth: 136,
-                minWidth: 120,
-                numeric: true,
-                render: (row) => {
-                  const unit = row.product.agreedUnit || row.product.packageUnit || '箱'
-                  if (row.product.isFrameworkUnlimited || row.product.agreedQuantity == null) {
-                    return <MicroStatus tone="neutral" indicator="none">框架不限量</MicroStatus>
-                  }
-                  return (
-                    <div className="pacta-cell-stack">
-                      <span>
-                        {row.product.agreedQuantity.toLocaleString('zh-CN')} {unit}
-                      </span>
-                      {row.product.agreedQtyTon != null ? (
-                        <span className="pacta-cell-secondary">{row.product.agreedQtyTon} 吨</span>
-                      ) : null}
-                    </div>
-                  )
-                },
-              },
-              {
-                key: 'inTransit',
-                title: '在途待收',
-                width: 'quantity',
-                pixelWidth: 184,
-                minWidth: 168,
-                numeric: true,
-                render: (row) => {
-                  const unit = row.product.agreedUnit || row.product.packageUnit || '箱'
-                  return (
-                    <div className="pacta-cell-stack">
-                      <span>{formatQtyPair(row.product.inTransitPendingBoxQty, row.product.inTransitPendingTon, unit)}</span>
-                      <span className="pacta-cell-secondary">
-                        待排 {row.product.orderedPendingPickupBoxQty} · 在途 {row.product.pickedUpInTransitBoxQty}
-                      </span>
-                    </div>
-                  )
-                },
-              },
-              {
-                key: 'received',
-                title: '已实收',
-                width: 'quantity',
-                pixelWidth: 152,
-                minWidth: 136,
-                numeric: true,
-                render: (row) => {
-                  const unit = row.product.agreedUnit || row.product.packageUnit || '箱'
-                  return formatQtyPair(row.product.receivedBoxQty, row.product.receivedTon, unit)
-                },
-              },
-              {
-                key: 'remaining',
-                title: '剩余可用',
-                width: 'content',
-                pixelWidth: 172,
-                minWidth: 156,
-                numeric: true,
-                filterActive: quotaFilter.length > 0,
-                filterAriaLabel: '余量状态',
-                filterControl: ({ close }) => (
-                  <TableFilterOptions
-                    label="余量状态"
-                    options={filterOptions.quotas}
-                    value={quotaFilter}
-                    onChange={setQuotaFilter}
-                    allowMultiSelect
-                    onRequestClose={close}
-                  />
-                ),
-                render: (row) => {
-                  const { product, quotaStatus } = row
-                  const unit = product.agreedUnit || product.packageUnit || '箱'
-                  const committed = product.inTransitPendingBoxQty + product.receivedBoxQty + product.closedVarianceBoxQty
-                  const ratio =
-                    product.agreedQuantity && product.agreedQuantity > 0
-                      ? Math.min(100, Math.round((committed / product.agreedQuantity) * 100))
-                      : 0
-                  if (product.isFrameworkUnlimited || product.remainingAvailableQty == null) {
-                    return (
-                      <span className="pacta-cell-secondary">
-                        已执行 {committed.toLocaleString('zh-CN')} {unit}
-                      </span>
-                    )
-                  }
-                  return (
-                    <div className="pacta-quota-bar">
-                      <span
-                        className={
-                          quotaStatus === 'over'
-                            ? 'pacta-remaining-over'
-                            : quotaStatus === 'low'
-                              ? 'pacta-remaining-warn'
-                              : undefined
-                        }
-                      >
-                        {product.remainingAvailableQty < 0
-                          ? `超发 ${Math.abs(product.remainingAvailableQty)} ${unit}`
-                          : `${product.remainingAvailableQty.toLocaleString('zh-CN')} ${unit}`}
-                        {product.remainingAvailableTon != null
-                          ? ` (${product.remainingAvailableTon}t)`
-                          : ''}
-                      </span>
-                      <div className="pacta-quota-track" aria-hidden="true">
-                        <div
-                          className={`pacta-quota-fill${
-                            quotaStatus === 'over'
-                              ? ' pacta-quota-fill--over'
-                              : quotaStatus === 'low'
-                                ? ' pacta-quota-fill--warn'
-                                : ''
-                          }`}
-                          style={{ width: `${ratio}%` }}
-                        />
-                      </div>
-                    </div>
-                  )
-                },
-              },
-              {
-                key: 'actions',
-                title: '操作',
-                width: 'wide-actions',
-                pixelWidth: 264,
-                minWidth: 252,
-                align: 'right',
-                resizable: false,
-                render: (row) => (
-                  <TableActions>
-                    <TextAction
-                      icon={<Truck size={13} aria-hidden="true" />}
-                      onClick={() => handleLaunchFromContract(row.contract, row.product, 'dispatch')}
-                    >
-                      排车制单
-                    </TextAction>
-                    <TextAction
-                      muted
-                      icon={<Plus size={13} aria-hidden="true" />}
-                      onClick={() => handleLaunchFromContract(row.contract, row.product, 'order')}
-                    >
-                      录入订单
-                    </TextAction>
-                    <TextAction
-                      muted
-                      icon={<Pencil size={13} aria-hidden="true" />}
-                      onClick={() => setEditingContractId(row.contract.contractId)}
-                    >
-                      编辑合同
-                    </TextAction>
-                  </TableActions>
-                ),
-              },
-            ] satisfies DataTableColumn<ContractProductRow>[]}
-          />
-        )}
-      </section>
-
-      {(() => {
-        const detailRow = detailRowKey ? rows.find((r) => r.rowKey === detailRowKey) ?? null : null
-        const relatedOrders = detailRow
-          ? detailRow.contract.orders.filter(
-              (o) => !detailRow.product.productId || o.productId === detailRow.product.productId,
-            )
-          : []
-        return (
-          <Drawer
-            open={Boolean(detailRow)}
-            width="min(94vw, 980px)"
-            title={
-              detailRow
-                ? `${detailRow.contract.originalContractNumber || detailRow.contract.title} · ${detailRow.product.productName} 履约明细`
-                : '履约明细'
-            }
-            onClose={() => setDetailRowKey(null)}
-          >
-            {detailRow ? (
-              <DataTable<PactaContractOrderItem>
-                ariaLabel="合同履约订单明细"
-                rows={relatedOrders}
-                rowKey={(order) => order.allocationId}
-                stickyFirstColumn
-                emptyTitle="该合同下暂无履约订单"
-                columns={[
-                  {
-                    key: 'batchCode',
-                    title: '批次号',
-                    width: 'identity',
-                    pixelWidth: 168,
-                    render: (order) => (
+                    ),
+                    headerMenu: (
+                      <TableColumnFilter active={counterpartyFilter.length > 0} label="往来主体">
+                        {({ close }) => (
+                          <TableFilterOptions
+                            label="往来主体"
+                            options={filterOptions.parties}
+                            value={counterpartyFilter}
+                            onChange={setCounterpartyFilter}
+                            allowMultiSelect
+                            onRequestClose={close}
+                          />
+                        )}
+                      </TableColumnFilter>
+                    ),
+                    render: (row) => (
                       <div className="pacta-cell-stack">
-                        <span className="pacta-row-code">{order.batchCode}</span>
-                        {order.allocationMode === 'cross_contract_split' ? (
-                          <MicroStatus tone="warning">跨合同拆分</MicroStatus>
+                        <span>{row.contract.counterpartyEntityNames.join('、') || '—'}</span>
+                        {row.contract.customerGroupName ? (
+                          <span className="pacta-cell-secondary">{row.contract.customerGroupName}</span>
                         ) : null}
                       </div>
                     ),
                   },
                   {
-                    key: 'status',
-                    title: '状态',
-                    width: 'status',
-                    pixelWidth: 112,
-                    render: (order) => (
-                      <MicroStatus
-                        tone={
-                          order.receiptStatus === 'received'
-                            ? 'ok'
-                            : order.receiptStatus === 'received_with_variance'
-                              ? 'warning'
-                              : order.pickupStatus === 'picked_up'
-                                ? 'info'
-                                : 'neutral'
-                        }
-                      >
-                        {order.receiptStatus === 'received'
-                          ? '已实收'
-                          : order.receiptStatus === 'received_with_variance'
-                            ? `差异实收(差${order.varianceBoxQty ?? 0})`
-                            : order.pickupStatus === 'picked_up'
-                              ? '在途待收'
-                              : '待排车'}
-                      </MicroStatus>
+                    key: 'product',
+                    title: '产品与规格',
+                    width: 'content',
+                    pixelWidth: 184,
+                    minWidth: 164,
+                    filterActive: productFilter.length > 0,
+                    filterAriaLabel: '产品',
+                    filterControl: ({ close }) => (
+                      <TableFilterOptions
+                        label="产品"
+                        options={filterOptions.products}
+                        value={productFilter}
+                        onChange={setProductFilter}
+                        allowMultiSelect
+                        onRequestClose={close}
+                      />
+                    ),
+                    render: (row) => (
+                      <div className="pacta-cell-stack">
+                        <span>{row.product.productName}</span>
+                        {row.product.productSpec ? (
+                          <span className="pacta-cell-secondary">{row.product.productSpec}</span>
+                        ) : null}
+                      </div>
                     ),
                   },
                   {
-                    key: 'dates',
-                    title: '日期（下单 / 提货 / 到货）',
+                    key: 'validity',
+                    title: '有效期',
                     width: 'date',
-                    pixelWidth: 196,
-                    render: (order) => (
+                    pixelWidth: 164,
+                    minWidth: 148,
+                    render: (row) => (
                       <span className="pacta-cell-secondary">
-                        {order.orderDate || '—'} / {order.pickupDate || '—'} / {order.arrivalDate || '—'}
+                        {row.contract.effectiveDate || '—'} ~ {row.contract.expiryDate || '长期'}
                       </span>
                     ),
                   },
                   {
-                    key: 'warehouses',
-                    title: '发货大仓 → 收货仓',
+                    key: 'agreed',
+                    title: '约定总量',
+                    width: 'quantity',
+                    pixelWidth: 136,
+                    minWidth: 120,
+                    numeric: true,
+                    render: (row) => {
+                      const unit = row.product.agreedUnit || row.product.packageUnit || '箱'
+                      if (row.product.isFrameworkUnlimited || row.product.agreedQuantity == null) {
+                        return <MicroStatus tone="neutral" indicator="none">框架不限量</MicroStatus>
+                      }
+                      return (
+                        <div className="pacta-cell-stack">
+                          <span>
+                            {row.product.agreedQuantity.toLocaleString('zh-CN')} {unit}
+                          </span>
+                          {row.product.agreedQtyTon != null ? (
+                            <span className="pacta-cell-secondary">{row.product.agreedQtyTon} 吨</span>
+                          ) : null}
+                        </div>
+                      )
+                    },
+                  },
+                  {
+                    key: 'inTransit',
+                    title: '在途待收',
+                    width: 'quantity',
+                    pixelWidth: 184,
+                    minWidth: 168,
+                    numeric: true,
+                    render: (row) => {
+                      const unit = row.product.agreedUnit || row.product.packageUnit || '箱'
+                      return (
+                        <div className="pacta-cell-stack">
+                          <span>{formatQtyPair(row.product.inTransitPendingBoxQty, row.product.inTransitPendingTon, unit)}</span>
+                          <span className="pacta-cell-secondary">
+                            待排 {row.product.orderedPendingPickupBoxQty} · 在途 {row.product.pickedUpInTransitBoxQty}
+                          </span>
+                        </div>
+                      )
+                    },
+                  },
+                  {
+                    key: 'received',
+                    title: '已实收',
+                    width: 'quantity',
+                    pixelWidth: 152,
+                    minWidth: 136,
+                    numeric: true,
+                    render: (row) => {
+                      const unit = row.product.agreedUnit || row.product.packageUnit || '箱'
+                      return formatQtyPair(row.product.receivedBoxQty, row.product.receivedTon, unit)
+                    },
+                  },
+                  {
+                    key: 'remaining',
+                    title: '剩余可用',
                     width: 'content',
-                    pixelWidth: 176,
-                    render: (order) =>
-                      `${order.shipFromWarehouseName || '待定仓库'} → ${order.shipToLocationName || order.destinationCity || '—'}`,
-                  },
-                  {
-                    key: 'vehicle',
-                    title: '车牌',
-                    width: 'content',
-                    pixelWidth: 108,
-                    render: (order) => order.vehicleNumber || '待排车',
-                  },
-                  {
-                    key: 'orderedQty',
-                    title: '订单量',
-                    width: 'quantity',
-                    pixelWidth: 104,
+                    pixelWidth: 172,
+                    minWidth: 156,
                     numeric: true,
-                    render: (order) => `${order.allocatedOrderedBoxQty} ${order.packageUnit}`,
-                  },
-                  {
-                    key: 'pickupQty',
-                    title: '提货量',
-                    width: 'quantity',
-                    pixelWidth: 104,
-                    numeric: true,
-                    render: (order) =>
-                      order.allocatedPickupBoxQty != null ? `${order.allocatedPickupBoxQty} ${order.packageUnit}` : '—',
-                  },
-                  {
-                    key: 'receivedQty',
-                    title: '实收量',
-                    width: 'quantity',
-                    pixelWidth: 104,
-                    numeric: true,
-                    render: (order) =>
-                      order.allocatedReceivedBoxQty != null ? `${order.allocatedReceivedBoxQty} ${order.packageUnit}` : '—',
+                    filterActive: quotaFilter.length > 0,
+                    filterAriaLabel: '余量状态',
+                    filterControl: ({ close }) => (
+                      <TableFilterOptions
+                        label="余量状态"
+                        options={filterOptions.quotas}
+                        value={quotaFilter}
+                        onChange={setQuotaFilter}
+                        allowMultiSelect
+                        onRequestClose={close}
+                      />
+                    ),
+                    render: (row) => {
+                      const { product, quotaStatus } = row
+                      const unit = product.agreedUnit || product.packageUnit || '箱'
+                      const committed = product.inTransitPendingBoxQty + product.receivedBoxQty + product.closedVarianceBoxQty
+                      const ratio =
+                        product.agreedQuantity && product.agreedQuantity > 0
+                          ? Math.min(100, Math.round((committed / product.agreedQuantity) * 100))
+                          : 0
+                      if (product.isFrameworkUnlimited || product.remainingAvailableQty == null) {
+                        return (
+                          <span className="pacta-cell-secondary">
+                            已执行 {committed.toLocaleString('zh-CN')} {unit}
+                          </span>
+                        )
+                      }
+                      return (
+                        <div className="pacta-quota-bar">
+                          <span
+                            className={
+                              quotaStatus === 'over'
+                                ? 'pacta-remaining-over'
+                                : quotaStatus === 'low'
+                                  ? 'pacta-remaining-warn'
+                                  : undefined
+                            }
+                          >
+                            {product.remainingAvailableQty < 0
+                              ? `超发 ${Math.abs(product.remainingAvailableQty)} ${unit}`
+                              : `${product.remainingAvailableQty.toLocaleString('zh-CN')} ${unit}`}
+                            {product.remainingAvailableTon != null
+                              ? ` (${product.remainingAvailableTon}t)`
+                              : ''}
+                          </span>
+                          <div className="pacta-quota-track" aria-hidden="true">
+                            <div
+                              className={`pacta-quota-fill${
+                                quotaStatus === 'over'
+                                  ? ' pacta-quota-fill--over'
+                                  : quotaStatus === 'low'
+                                    ? ' pacta-quota-fill--warn'
+                                    : ''
+                              }`}
+                              style={{ width: `${ratio}%` }}
+                            />
+                          </div>
+                        </div>
+                      )
+                    },
                   },
                   {
                     key: 'actions',
                     title: '操作',
-                    width: 'actions',
-                    pixelWidth: 156,
+                    width: 'wide-actions',
+                    pixelWidth: 264,
+                    minWidth: 252,
                     align: 'right',
                     resizable: false,
-                    render: (order) => (
+                    render: (row) => (
                       <TableActions>
                         <TextAction
                           icon={<Truck size={13} aria-hidden="true" />}
-                          onClick={() => onOpenDispatchBatch(order.dispatchBatchId)}
+                          onClick={() => handleLaunchFromContract(row.contract, row.product, 'dispatch')}
                         >
-                          {order.pickupStatus === 'pending_pickup' ? '排车制单' : '提货与实收'}
+                          排车制单
                         </TextAction>
                         <TextAction
-                          danger
-                          onClick={() => void handleCancelBatch(order.dispatchBatchId, order.batchCode)}
+                          muted
+                          icon={<Plus size={13} aria-hidden="true" />}
+                          onClick={() => handleLaunchFromContract(row.contract, row.product, 'order')}
                         >
-                          作废
+                          录入订单
+                        </TextAction>
+                        <TextAction
+                          muted
+                          icon={<Pencil size={13} aria-hidden="true" />}
+                          onClick={() => openContractTab(row.contract.contractId, { editMode: true })}
+                        >
+                          编辑合同
                         </TextAction>
                       </TableActions>
                     ),
                   },
-                ] satisfies DataTableColumn<PactaContractOrderItem>[]}
+                ] satisfies DataTableColumn<ContractProductRow>[]}
               />
-            ) : null}
-          </Drawer>
-        )
-      })()}
+            )}
+          </section>
+        </Page>
+      </div>
 
-      <ContractEditorModal
-        open={Boolean(editingContractId)}
-        apiBasePath={TRADA_API_BASE_PATHS.pacta}
-        sessionExpiredEventName={SESSION_EXPIRED_EVENT}
-        contractId={editingContractId}
-        onClose={() => {
-          setEditingContractId(null)
-          onClearExternalEditContractId?.()
-        }}
-        onOpenDuplicateContract={(dup) => setEditingContractId(dup.id)}
-        onSaved={() => {
-          toast('合同已更新')
-          void loadContracts()
-          onDataChanged()
-        }}
-      />
-    </Page>
+      {openTabs.map((tab) => {
+        const isCurrent = activeTab === tab.contractId
+        return (
+          <div key={tab.contractId} hidden={!isCurrent} style={isCurrent ? undefined : { display: 'none' }}>
+            <ContractDetailTabPanel
+              contractId={tab.contractId}
+              summary={contractsById.get(tab.contractId) ?? null}
+              initialEditMode={tab.enterEditMode}
+              onConsumeInitialEditMode={() =>
+                setOpenTabs((prev) =>
+                  prev.map((t) => (t.contractId === tab.contractId && t.enterEditMode ? { ...t, enterEditMode: false } : t)),
+                )
+              }
+              onOpenDeal={onOpenDeal}
+              onOpenDispatchBatch={onOpenDispatchBatch}
+              onLaunchOrderEntry={onLaunchOrderEntry}
+              onOpenContractTab={(targetId) => openContractTab(targetId)}
+              onCancelBatch={handleCancelBatch}
+              onContractMetadataLoaded={handleContractMetadataLoaded}
+              onDirtyChange={(dirty) =>
+                setOpenTabs((prev) =>
+                  prev.map((t) => (t.contractId === tab.contractId && t.dirty !== dirty ? { ...t, dirty } : t)),
+                )
+              }
+              onDataChanged={() => {
+                void loadContracts()
+                onDataChanged()
+              }}
+            />
+          </div>
+        )
+      })}
+
+      {confirmDialog}
+    </>
   )
 }

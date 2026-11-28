@@ -1,6 +1,6 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ContractsOrdersPage } from './components/ContractsOrdersPage'
 import { api } from './api'
 import type { PactaContractSummary } from './types'
@@ -109,9 +109,71 @@ const sampleContract: PactaContractSummary = {
   ],
 }
 
-describe('ContractsOrdersPage DataTable migration', () => {
-  it('renders unified DataTable with isolated numeric cell containers and Drawer order details', async () => {
-    const spy = vi.spyOn(api, 'listContracts').mockResolvedValue({ contracts: [sampleContract] })
+describe('ContractsOrdersPage DataTable & contract detail tabs', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('renders unified DataTable, pinned ledger tab without bare +, and opens contract detail tab instead of Drawer', async () => {
+    vi.spyOn(api, 'listContracts').mockResolvedValue({ contracts: [sampleContract] })
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+      if (url.includes('/contract-editor/bootstrap')) {
+        return new Response(
+          JSON.stringify({
+            nextCode: 'FC-000012',
+            nextSequence: 12,
+            currencies: ['CNY'],
+            recognition: { available: false, visionReady: false, provider: 'qwen', model: null },
+            permissions: { canCreate: true, canEdit: true, canUpload: true },
+            groups: [],
+            entities: [],
+            products: [],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        )
+      }
+      if (url.includes('/contract-editor/contracts/fc-11')) {
+        return new Response(
+          JSON.stringify({
+            contract: {
+              id: 'fc-11',
+              code: 'FC-000011',
+              title: '2026041004',
+              originalContractNumber: '2026041004',
+              contractKind: 'purchase',
+              documentNature: 'framework',
+              status: 'active',
+              signedDate: '2026-04-10',
+              effectiveDate: null,
+              expiryDate: null,
+              currency: 'CNY',
+              totalAmount: null,
+              commercialTermsScope: 'unified',
+              taxBasis: null,
+              tradeTerm: null,
+              priceBasis: null,
+              paymentDays: null,
+              customerGroupId: null,
+              parentContractId: null,
+              notes: null,
+              version: 1,
+              ownEntityIds: [],
+              counterpartyEntityIds: [],
+              productIds: ['prod-1'],
+              productQuotas: [],
+              partyRolesSummary: null,
+              files: [],
+              createdAt: '2026-04-10T00:00:00Z',
+              updatedAt: '2026-04-10T00:00:00Z',
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        )
+      }
+      return new Response(JSON.stringify({}), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    })
+
     const user = userEvent.setup()
 
     const { container } = render(
@@ -128,6 +190,10 @@ describe('ContractsOrdersPage DataTable migration', () => {
       expect(screen.getByText('2026041004')).toBeTruthy()
     })
 
+    // Pinned main ledger tab exists and there is no bare '+' add-tab button
+    expect(screen.getByRole('tab', { name: '合同台账' })).toHaveAttribute('aria-selected', 'true')
+    expect(container.querySelector('.trada-workspace-tabs__add')).toBeNull()
+
     const table = container.querySelector('table.trada-data-table')
     expect(table).not.toBeNull()
 
@@ -139,11 +205,16 @@ describe('ContractsOrdersPage DataTable migration', () => {
     const cols = container.querySelectorAll('colgroup > col')
     expect(cols[6]?.getAttribute('style')).toContain('184px')
 
-    await user.click(screen.getByRole('button', { name: '查看履约明细' }))
-    await waitFor(() => {
-      expect(screen.getByText('DB-000011')).toBeTruthy()
-    })
+    // Click row button to open contract detail tab
+    await user.click(screen.getByRole('button', { name: '查看合同详情' }))
+    const detailTab = await screen.findByRole('tab', { name: '采 · 2026041004' })
+    expect(detailTab).toHaveAttribute('aria-selected', 'true')
+    expect(await screen.findByText('DB-000011')).toBeTruthy()
+    expect(screen.queryByRole('dialog')).toBeNull()
 
-    spy.mockRestore()
+    // Close detail tab -> returns to pinned 合同台账 tab
+    await user.click(screen.getByRole('button', { name: '关闭 采 · 2026041004' }))
+    expect(screen.queryByRole('tab', { name: '采 · 2026041004' })).toBeNull()
+    expect(screen.getByRole('tab', { name: '合同台账' })).toHaveAttribute('aria-selected', 'true')
   })
 })
