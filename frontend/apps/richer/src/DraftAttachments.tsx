@@ -1,6 +1,6 @@
 import { errorMessage } from './errorMessage'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Download, Eye, FileWarning, LoaderCircle, RefreshCw, Sparkles, Trash2, Upload, X } from 'lucide-react'
+import { Download, Eye, FileWarning, RefreshCw, Sparkles, Trash2, Upload, X } from 'lucide-react'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import { Button, TextAction } from '@trada/ui/controls'
 import { FloatingPopover } from '@trada/ui/floating'
@@ -304,7 +304,7 @@ export function DraftAttachments({
                 <strong>{item.file.name}</strong>
                 <span>{ALL_ROLES.find((option) => option.value === item.role)?.label} · {byteLabel(item.file.size)}</span>
               </div>
-              {item.state === 'uploading' ? <LoadingState message={<><LoaderCircle size={16} className="richer-draft-attachment__spinner" /> 正在上传</>} /> : null}
+              {item.state === 'uploading' ? <LoadingState variant="inline" motif="document" message="正在上传" /> : null}
               {item.state === 'saved' ? <SuccessState message="已保存" /> : null}
               {item.state === 'failed' ? (
                 <div className="richer-draft-attachment__failure">

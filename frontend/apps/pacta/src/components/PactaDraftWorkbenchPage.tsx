@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ChevronDown,
   ClipboardCheck,
-  Copy,
   Download,
   FilePlus2,
   FileText,
@@ -49,7 +48,7 @@ import type {
 } from '@trada/formdesk-domain/types'
 import { CheckboxField } from '@trada/ui/checkbox'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
-import { Button, TextAction } from '@trada/ui/controls'
+import { Button, CopyButton, TextAction } from '@trada/ui/controls'
 import { FloatingAction, FloatingPopover, FloatingToolbar } from '@trada/ui/floating'
 import {
   Field as TextField,
@@ -146,27 +145,6 @@ function triggerBlobDownload(blob: Blob, filename: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
-async function copyTextToClipboard(text: string): Promise<void> {
-  if (navigator.clipboard?.writeText && window.isSecureContext !== false) {
-    try {
-      await navigator.clipboard.writeText(text)
-      return
-    } catch {
-      // fallback below
-    }
-  }
-  const textArea = document.createElement('textarea')
-  textArea.value = text
-  textArea.setAttribute('readonly', '')
-  textArea.style.position = 'fixed'
-  textArea.style.left = '-9999px'
-  document.body.appendChild(textArea)
-  textArea.select()
-  const ok = document.execCommand?.('copy')
-  document.body.removeChild(textArea)
-  if (!ok) throw new Error('Clipboard unavailable')
-}
-
 function RecognitionRawInputBox({
   label,
   ariaLabel,
@@ -176,7 +154,8 @@ function RecognitionRawInputBox({
   template,
   value,
   onChange,
-  onCopyTemplate,
+  onCopied,
+  onCopyError,
 }: {
   label: string
   ariaLabel: string
@@ -186,20 +165,22 @@ function RecognitionRawInputBox({
   template: string
   value: string
   onChange: (value: string) => void
-  onCopyTemplate: (text: string) => void
+  onCopied: () => void
+  onCopyError: () => void
 }) {
   return (
     <div className="recognition-cargo-input">
       <div className="recognition-cargo-input__header">
         <span>{label}</span>
-        <Button
+        <CopyButton
           aria-label={copyAriaLabel}
           className="recognition-cargo-input__copy"
-          icon={<Copy aria-hidden="true" size={14} />}
-          onClick={() => onCopyTemplate(rawInputTextForCopy(value, template))}
-        >
-          复制模板
-        </Button>
+          copiedLabel="已复制"
+          getValue={() => rawInputTextForCopy(value, template)}
+          label="复制模板"
+          onCopied={onCopied}
+          onCopyError={onCopyError}
+        />
       </div>
       <TextAreaControl
         aria-label={ariaLabel}
@@ -1386,7 +1367,7 @@ export function PactaDraftWorkbenchPage({
   if (loadingContracts) {
     return (
       <Page title="制单台" className="workspace--draft">
-        <LoadingState message="正在加载制单台与有效合同..." />
+        <LoadingState motif="document" message="正在加载制单台与有效合同..." />
       </Page>
     )
   }
@@ -1547,16 +1528,13 @@ export function PactaDraftWorkbenchPage({
                     {isMultiLineMode ? '关闭多行模式' : '开启多行模式'}
                   </Button>
                   {isMultiLineMode ? null : (
-                    <Button
-                      icon={<Copy aria-hidden="true" size={14} />}
-                      onClick={() =>
-                        void copyTextToClipboard(RAW_INPUT_TEMPLATES[recognitionMode])
-                          .then(() => toast('模板已复制。', 'success'))
-                          .catch(() => toast('复制失败，请手动复制模板。', 'error'))
-                      }
-                    >
-                      复制模板
-                    </Button>
+                    <CopyButton
+                      copiedLabel="已复制"
+                      getValue={() => RAW_INPUT_TEMPLATES[recognitionMode]}
+                      label="复制模板"
+                      onCopied={() => toast('模板已复制。', 'success')}
+                      onCopyError={() => toast('复制失败，请手动复制模板。', 'error')}
+                    />
                   )}
                   <Button icon={<FileText aria-hidden="true" size={14} />} onClick={handleRecognize}>
                     识别填入
@@ -1589,11 +1567,8 @@ export function PactaDraftWorkbenchPage({
                             onChange={(val) =>
                               setVehicleRawInputs((curr) => curr.map((item, idx) => (idx === primaryLineIndex ? val : item)))
                             }
-                            onCopyTemplate={(text) =>
-                              void copyTextToClipboard(text)
-                                .then(() => toast('模板已复制。', 'success'))
-                                .catch(() => toast('复制失败', 'error'))
-                            }
+                            onCopied={() => toast('模板已复制。', 'success')}
+                            onCopyError={() => toast('复制失败', 'error')}
                           />
                           {group.lineIndexes.map((lineIndex, cargoIndex) => (
                             <RecognitionRawInputBox
@@ -1608,11 +1583,8 @@ export function PactaDraftWorkbenchPage({
                               onChange={(val) =>
                                 setRawInputs((curr) => curr.map((item, idx) => (idx === lineIndex ? val : item)))
                               }
-                              onCopyTemplate={(text) =>
-                                void copyTextToClipboard(text)
-                                  .then(() => toast('模板已复制。', 'success'))
-                                  .catch(() => toast('复制失败', 'error'))
-                              }
+                              onCopied={() => toast('模板已复制。', 'success')}
+                              onCopyError={() => toast('复制失败', 'error')}
                             />
                           ))}
                         </>

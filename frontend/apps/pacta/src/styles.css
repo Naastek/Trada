@@ -40,6 +40,13 @@
   color: var(--color-text-muted);
 }
 
+.pacta-code-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
 .pacta-cell-stack {
   display: grid;
   gap: 2px;

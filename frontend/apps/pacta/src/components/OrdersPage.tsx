@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Plus, RefreshCw, Truck } from 'lucide-react'
-import { Button, SegmentedControl, TextAction } from '@trada/ui/controls'
+import { Button, CopyButton, SegmentedControl, TextAction } from '@trada/ui/controls'
 import { SearchField } from '@trada/ui/form'
 import { PageActions, TableActions } from '@trada/ui/layout'
 import { ErrorState, LoadingState, MicroStatus } from '@trada/ui/states'
-import { Page } from '@trada/ui/surfaces'
+import { Page, useConfirmDialog } from '@trada/ui/surfaces'
 import {
   DataTable,
   TableFilterOptions,
@@ -141,7 +141,18 @@ export function OrdersPage({
     return list
   }, [statusFilter])
 
+  const { confirm, confirmDialog } = useConfirmDialog()
+
   const handleCancelBatch = async (batchId: string, batchCode: string) => {
+    const ok = await confirm({
+      title: '确认作废发运批次',
+      message: `确定作废批次 ${batchCode} 吗？`,
+      impact: ['作废后该批次下的履约扣减将回滚，操作不可撤销。'],
+      confirmLabel: '按住作废批次',
+      confirmMode: 'hold',
+      confirmVariant: 'danger',
+    })
+    if (!ok) return
     try {
       await api.cancelBatch(batchId, '从订单管理页作废')
       toast(`已作废批次 ${batchCode}`)
@@ -235,7 +246,10 @@ export function OrdersPage({
                 minWidth: 148,
                 render: ({ order }) => (
                   <div className="pacta-cell-stack">
-                    <span className="pacta-row-code">{order.batchCode}</span>
+                    <span className="pacta-code-inline">
+                      <span className="pacta-row-code">{order.batchCode}</span>
+                      <CopyButton iconOnly label={`复制批次号 ${order.batchCode}`} value={order.batchCode} />
+                    </span>
                     {order.allocationMode === 'cross_contract_split' ? (
                       <MicroStatus tone="warning">跨合同拆分</MicroStatus>
                     ) : null}
@@ -399,6 +413,7 @@ export function OrdersPage({
           />
         )}
       </section>
+      {confirmDialog}
     </Page>
   )
 }

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { CheckCircle2, FileText, Layers, Plus, RefreshCw, Truck } from 'lucide-react'
 import { Checkbox } from '@trada/ui/checkbox'
-import { Button, SegmentedControl, TextAction } from '@trada/ui/controls'
+import { Button, CopyButton, SegmentedControl, TextAction } from '@trada/ui/controls'
 import { Field, FormGrid, NumericField, SearchField, SelectField, TextAreaField } from '@trada/ui/form'
 import { PageActions, TableActions } from '@trada/ui/layout'
 import { ErrorState, InlineStatus, LoadingState, MicroStatus } from '@trada/ui/states'
@@ -250,7 +250,10 @@ export function DispatchTransportPage({
                         />
                       ) : null}
                       <div className="pacta-cell-stack">
-                        <span className="pacta-row-code">{batch.code}</span>
+                        <span className="pacta-code-inline">
+                          <span className="pacta-row-code">{batch.code}</span>
+                          <CopyButton iconOnly label={`复制批次号 ${batch.code}`} value={batch.code} />
+                        </span>
                         <MicroStatus
                           tone={
                             batch.fulfillmentStatus === 'received'
@@ -357,8 +360,16 @@ export function DispatchTransportPage({
                   batch.vehicles.length > 0 ? (
                     <div className="pacta-cell-stack">
                       {batch.vehicles.map((v) => (
-                        <span key={v.id}>
-                          {v.vehicleNumber || v.code} {v.driverName ? `· ${v.driverName}` : ''}
+                        <span key={v.id} className="pacta-code-inline">
+                          <span>
+                            {v.vehicleNumber || v.code} {v.driverName ? `· ${v.driverName}` : ''}
+                          </span>
+                          {v.vehicleNumber ? (
+                            <CopyButton iconOnly label={`复制车牌 ${v.vehicleNumber}`} value={v.vehicleNumber} />
+                          ) : null}
+                          {v.driverPhone ? (
+                            <CopyButton iconOnly label={`复制司机电话 ${v.driverPhone}`} value={v.driverPhone} />
+                          ) : null}
                         </span>
                       ))}
                     </div>
