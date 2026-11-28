@@ -1,4 +1,3 @@
-import { FloatingToolbar } from '@trada/ui/floating'
 import { createEmbedCreateHandoff } from './embedCreateHandoff'
 import { receiveFormDeskEntityDraft } from './formDeskEntityDraft'
 import { PrimaryDeliveryStatus } from './PrimaryDeliveryStatus'
@@ -1302,21 +1301,35 @@ export default function App() {
   </Modal>
   const uncertainModal = canEditMasterData && uncertain ? <Modal mobilePresentation="sheet" open title="核对新增结果" onClose={() => setUncertain(null)}><p>确认所选飞书记录就是这条资料，并采用其当前内容。</p>{uncertain.candidates.map((candidate) => { const targetCatalog = boot.catalogs.find((entry) => entry.key === uncertain.record.kind); const differences = targetCatalog?.fields.filter((field) => JSON.stringify(uncertain.record.fields[field.name]) !== JSON.stringify(candidate.fields[field.name])).map((field) => `${field.name}：${catalogFieldText(uncertain.record.kind, field.name, uncertain.record.fields[field.name])} → ${catalogFieldText(uncertain.record.kind, field.name, candidate.fields[field.name])}`) ?? []; return <section className="folio-uncertain-candidate" key={candidate.externalId}><strong>{candidate.code ?? '待编号'} {String(candidate.fields[targetCatalog?.nameField ?? ''] ?? '未命名资料')}</strong><p>{differences.length ? differences.join('；') : '未发现字段差异。'}</p><Button onClick={() => void resolveUncertain(candidate.externalId)}>确认关联此记录</Button></section> })}</Modal> : null
   const corePgMode = boot.masterDataMode === 'core-pg'
-  const syncReadout = corePgMode ? null : <FloatingToolbar bare align="start" className="folio-workspace-toolbar" label="同步和资料操作">
-    {primaryMode ? <PrimaryDeliveryStatus jobs={boot.sync.primary?.deliveries ?? []} detailsSuspended={editorOpen || Boolean(uncertain)} /> : <FeishuSyncReadout detailsSuspended={editorOpen || Boolean(uncertain)} projection={projection} sync={boot.sync} />}
-    <div className="folio-workspace-toolbar__actions">
-      {!readonlyPreview ? <DeletionNoticeCenter identityKey={boot.actor.authUserId} adapter={deletionNoticeAdapter} /> : null}
-      {previewCanSync ? <Button disabled title={previewEntryTitle} icon={<RefreshCw size={15} />}>{primaryMode ? '发送更新' : '同步'}</Button> : null}
-      {boot.actor.canEdit && hasCapability('sync.run') ? <Button disabled={refreshingMasterData || retryingProjection || (!primaryMode && !boot.sync.configured) || boot.sync.running || saving || uploading} icon={<RefreshCw size={15} />} onClick={() => void runSync()} loading={refreshingMasterData}>{primaryMode ? '发送更新' : readModelMode ? '刷新主档' : '同步'}</Button> : null}
+  const showSyncDock = !corePgMode
+  const showPendingTasksAction = Boolean(taskCounts?.pending && view !== 'tasks')
+  const showRetryProjectionAction = !readonlyPreview && readModelMode && boot.actor.isPlatformAdmin && projection?.lastRun?.status === 'failed'
+  const hasSecondaryActions = readonlyPreview || showPendingTasksAction || showRetryProjectionAction
+  const hasDockLeft = showSyncDock || readonlyPreview
+  const showSyncButton = showSyncDock && boot.actor.canEdit && hasCapability('sync.run')
+  const showPreviewSyncButton = showSyncDock && previewCanSync
+  const showDeletionNotices = showSyncDock && !readonlyPreview
+  const hasDockActions = showDeletionNotices || showPendingTasksAction || showRetryProjectionAction || showPreviewSyncButton || showSyncButton
+  const deliveryDock = view !== 'signing-assets' && (showSyncDock || hasSecondaryActions) ? (
+    <div role="group" aria-label="同步和资料操作" className="folio-delivery-dock">
+      {hasDockLeft ? (
+        <div className="folio-delivery-dock__left">
+          {showSyncDock ? (primaryMode ? <PrimaryDeliveryStatus jobs={boot.sync.primary?.deliveries ?? []} detailsSuspended={editorOpen || Boolean(uncertain)} /> : <FeishuSyncReadout detailsSuspended={editorOpen || Boolean(uncertain)} projection={projection} sync={boot.sync} />) : null}
+          {readonlyPreview ? <span className="folio-delivery-dock__note" role="status">个人通知和附件不可模拟</span> : null}
+        </div>
+      ) : null}
+      {hasDockActions ? (
+        <div className="folio-delivery-dock__actions">
+          {showDeletionNotices ? <DeletionNoticeCenter identityKey={boot.actor.authUserId} adapter={deletionNoticeAdapter} /> : null}
+          {showPendingTasksAction ? <Button onClick={() => void chooseView('tasks')}>待处理事项<PendingCountBadge count={taskCounts!.pending} label="事项" /></Button> : null}
+          {showRetryProjectionAction ? <Button disabled={retryingProjection || refreshingMasterData || boot.sync.running || saving || uploading} onClick={() => void retryProjection()} loading={retryingProjection}>重试应用同步</Button> : null}
+          {showPreviewSyncButton ? <Button disabled title={previewEntryTitle} icon={<RefreshCw size={15} />}>{primaryMode ? '发送更新' : '同步'}</Button> : null}
+          {showSyncButton ? <Button disabled={refreshingMasterData || retryingProjection || (!primaryMode && !boot.sync.configured) || boot.sync.running || saving || uploading} icon={<RefreshCw size={15} />} onClick={() => void runSync()} loading={refreshingMasterData}>{primaryMode ? '发送更新' : readModelMode ? '刷新主档' : '同步'}</Button> : null}
+        </div>
+      ) : null}
     </div>
-  </FloatingToolbar>
-  const hasSecondaryActions = readonlyPreview || (taskCounts?.pending && view !== 'tasks') || (readModelMode && boot.actor.isPlatformAdmin && projection?.lastRun?.status === 'failed')
-  const secondaryActions = hasSecondaryActions ? <div className="folio-workspace-toolbar__secondary-actions">
-      {readonlyPreview ? <span role="status">个人通知和附件不可模拟</span> : null}
-      {taskCounts?.pending && view !== 'tasks' ? <Button onClick={() => void chooseView('tasks')}>待处理事项<PendingCountBadge count={taskCounts.pending} label="事项" /></Button> : null}
-      {!readonlyPreview && readModelMode && boot.actor.isPlatformAdmin && projection?.lastRun?.status === 'failed' ? <Button disabled={retryingProjection || refreshingMasterData || boot.sync.running || saving || uploading} onClick={() => void retryProjection()} loading={retryingProjection}>重试应用同步</Button> : null}
-  </div> : null
-  const workspace = <Page className={embedded ? 'folio-embedded__page' : undefined} title="资料">{syncReadout}{secondaryActions}{workspaceContent}</Page>
+  ) : null
+  const workspace = <Page className={embedded ? 'folio-embedded__page' : undefined} title="资料">{workspaceContent}</Page>
   const openActivityRecord = (id: string) => {
     const record = boot.records.find(item => item.id === id)
     const resolved = record ?? (view === 'history' ? boot.records.find(item => item.legacySkuRecordIds?.includes(id)) : undefined)
@@ -1324,7 +1337,7 @@ export default function App() {
     else setError('未找到对应资料，请刷新后重试。')
   }
   const activityErrors = ACTIVITY_VIEWS.has(view) ? <>{logoutError ? <ErrorState message={logoutError} action={<Button onClick={() => void logout()}>重试退出</Button>} /> : null}{error && !editorOpen ? <ErrorState message={error} action={<Button onClick={() => setError('')}>关闭</Button>} /> : null}</> : null
-  const activityHeader = <>{syncReadout}{secondaryActions}{activityErrors}</>
+  const activityHeader = activityErrors
   const content = (
     <>
       {visitedViews.has('signing-assets') ? (
@@ -1454,9 +1467,9 @@ export default function App() {
     />
   ) : null
   const animatedContent = <ContentRefreshTransition preserveScroll={false} transitionKey={view}><Suspense fallback={<LoadingState variant="page" message="正在加载视图…" />}>{content}</Suspense></ContentRefreshTransition>
-  return embedded ? <ScrollArea as="main" className="folio-embedded" viewportClassName="folio-embedded__viewport"><MobileConnectionStatus />{animatedContent}<Suspense fallback={null}>{editor}{contractModal}</Suspense><SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.folio}`} />{uncertainModal}{confirmDialog}</ScrollArea> : <AccountThemeProvider toastEventName="folio:toast" authUserId={boot.actor.authUserId}><FeishuSettingsProvider key={boot.actor.authUserId} disabled={sessionExpired}><AppShell appSwitchOptions={APP_SWITCH_OPTIONS} brand={appBrandFor('folio')} collapsed={collapsed} footer={<SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={{ displayName: boot.actor.displayName, role: boot.actor.isPlatformAdmin ? '管理员' : '普通用户' }}>
+  return embedded ? <ScrollArea as="main" className="folio-embedded" viewportClassName="folio-embedded__viewport"><MobileConnectionStatus />{animatedContent}{deliveryDock}<Suspense fallback={null}>{editor}{contractModal}</Suspense><SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.folio}`} />{uncertainModal}{confirmDialog}</ScrollArea> : <AccountThemeProvider toastEventName="folio:toast" authUserId={boot.actor.authUserId}><FeishuSettingsProvider key={boot.actor.authUserId} disabled={sessionExpired}><AppShell appSwitchOptions={APP_SWITCH_OPTIONS} brand={appBrandFor('folio')} collapsed={collapsed} footer={<SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={{ displayName: boot.actor.displayName, role: boot.actor.isPlatformAdmin ? '管理员' : '普通用户' }}>
 <SidebarUserMenuAction disabled={loggingOut} icon={<LogOut size={15} />} label="退出登录" onClick={() => void logout()} />
-</SidebarUserMenu>} mobile={{ productActions: <FeishuSettingsMobileAction />, menuOpen, onToggleMenu: () => setMenuOpen((value) => !value), menu: <>{navigation(true)}<MobileMenuLogoutAction disabled={loggingOut} onLogout={() => void logout()} /></> }} nav={navigation(false)} onToggleCollapsed={() => setCollapsed((value) => !value)} version={getAppReleaseVersion('folio')} overlay={<><SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.folio}`} />{uncertainModal}{confirmDialog}</>}>{animatedContent}<Suspense fallback={null}>{editor}{contractModal}</Suspense></AppShell></FeishuSettingsProvider></AccountThemeProvider>
+</SidebarUserMenu>} mobile={{ productActions: <FeishuSettingsMobileAction />, menuOpen, onToggleMenu: () => setMenuOpen((value) => !value), menu: <>{navigation(true)}<MobileMenuLogoutAction disabled={loggingOut} onLogout={() => void logout()} /></> }} nav={navigation(false)} onToggleCollapsed={() => setCollapsed((value) => !value)} version={getAppReleaseVersion('folio')} overlay={<><SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.folio}`} />{uncertainModal}{confirmDialog}</>}>{animatedContent}{deliveryDock}<Suspense fallback={null}>{editor}{contractModal}</Suspense></AppShell></FeishuSettingsProvider></AccountThemeProvider>
 }
 
 async function downloadAttachment(attachment: Attachment) {

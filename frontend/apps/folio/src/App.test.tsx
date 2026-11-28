@@ -1136,23 +1136,24 @@ describe('Folio runtime', () => {
     expect(vi.mocked(fetch)).not.toHaveBeenCalledWith('/trada/folio/api/projection', expect.anything())
     expect(vi.mocked(fetch)).not.toHaveBeenCalledWith('/trada/folio/api/projection/conflicts', expect.anything())
   })
-  it('keeps the shared sync bar inside the page content', async () => {
+  it('mounts the shared sync bar as a bottom sticky delivery dock after workspace content', async () => {
     renderFolio()
-    const bar = await screen.findByRole('group', { name: '同步和资料操作' })
-    expect(bar.parentElement).toHaveClass('workspace-content')
-    expect(bar).toContainElement(screen.getByRole('group', { name: '同步状态读数' }))
+    const dock = await screen.findByRole('group', { name: '同步和资料操作' })
+    expect(dock).toHaveClass('folio-delivery-dock')
+    expect(dock.parentElement).toHaveClass('app-shell__main-viewport')
+    expect(dock).toContainElement(screen.getByRole('group', { name: '同步状态读数' }))
   })
   it('places location group filter and creation inside the list toolbar without a top WorkspaceTabsPage bar', async () => {
     window.history.replaceState(null, '', '/trada/folio/?view=locations')
     renderFolio()
-    const bar = await screen.findByRole('group', { name: '同步和资料操作' })
+    const dock = await screen.findByRole('group', { name: '同步和资料操作' })
     const toolbar = screen.getByRole('group', { name: '筛选地点' })
     const groupFilter = screen.getByRole('combobox', { name: '按集团筛选地点' })
     const create = screen.getByRole('button', { name: '新建地点' })
     expect(screen.queryByRole('toolbar', { name: '地点集团切换' })).not.toBeInTheDocument()
     expect(toolbar).toContainElement(groupFilter)
     expect(toolbar).toContainElement(create)
-    expect(bar.compareDocumentPosition(toolbar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(toolbar.compareDocumentPosition(dock) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
   it('refreshes synced records and assigned codes from bootstrap without changing the URL', async () => {
     const syncedRecord = { ...record, code: 'GRP-009', fields: { ...record.fields, '集团名称': '同步后集团' }, version: 2 }
@@ -1377,16 +1378,34 @@ describe('Folio runtime', () => {
     fireEvent.click(screen.getByRole('button', { name: '保存' }))
     expect(await screen.findByRole('dialog', { name: '登录已过期' })).toBeInTheDocument()
   })
-  it('puts creation in the catalog toolbar and keeps sync in the workspace toolbar', async () => {
+  it('puts creation in the catalog toolbar and keeps sync in the bottom delivery dock', async () => {
     renderFolio()
-    const toolbar = await screen.findByRole('group', { name: '同步和资料操作' })
-    expect(toolbar).toHaveClass('folio-workspace-toolbar')
-    expect(toolbar.querySelector('.folio-workspace-toolbar__actions')).toContainElement(screen.getByRole('button', { name: '同步' }))
+    const dock = await screen.findByRole('group', { name: '同步和资料操作' })
+    expect(dock).toHaveClass('folio-delivery-dock')
+    expect(dock.querySelector('.folio-delivery-dock__actions')).toContainElement(screen.getByRole('button', { name: '同步' }))
     expect(screen.getByRole('group', { name: '筛选往来集团' })).toContainElement(screen.getByRole('button', { name: '新建往来集团' }))
     expect(screen.queryByRole('button', { name: '导出共同资料' })).not.toBeInTheDocument()
     expect(document.querySelector('.folio-sync-status')).toBeNull()
     expect(document.querySelector('.workspace-header')).toBeNull()
     expect(screen.getByRole('button', { name: /^查看资料 · / })).toBeInTheDocument()
+  })
+  it('omits the bottom delivery dock completely in core-pg mode when no secondary actions exist', async () => {
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request) => {
+      if (String(url).includes('/bootstrap')) return json({ ...boot, masterDataMode: 'core-pg' })
+      if (String(url).includes('/tasks/counts')) return json({ pending: 0, unread: 0 })
+      return json({ record })
+    })
+    renderFolio()
+    await screen.findByText('华东集团')
+    expect(screen.queryByRole('group', { name: '同步和资料操作' })).not.toBeInTheDocument()
+  })
+  it('mounts the bottom delivery dock inside the embedded viewport after catalog content', async () => {
+    window.history.replaceState(null, '', '/trada/folio/?view=groups&embed=1')
+    renderFolio()
+    await screen.findByText('华东集团')
+    const dock = await screen.findByRole('group', { name: '同步和资料操作' })
+    expect(dock.parentElement).toHaveClass('folio-embedded__viewport')
+    expect(screen.getByText('华东集团').compareDocumentPosition(dock) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
   it('opens a record from the row and keeps identity cells on one truncated line', async () => {
     const group = { ...record, fields: { ...record.fields, 集团名称: '星双耀集团' } }
