@@ -1,6 +1,7 @@
 import {
   createFolioSigningAsset,
   deleteFolioSigningAsset,
+  folioEntityName,
   getFolioSigningAssetById,
   inferSigningStampType,
   listFolioSigningAssets,
@@ -13,8 +14,72 @@ import {
 } from '@trada/core-db'
 import { TRADA_API_BASE_PATHS } from '@trada/shared/runtimeTopology'
 import type { SigningPresetInput, SigningPresetRecord, UserRecord } from '../shared/types.js'
-import type { CoreQueryable } from './coreFolioReader.js'
+import type { CoreFolioRecord, CoreQueryable } from './coreFolioReader.js'
 import { HttpError } from './httpError.js'
+
+function normalizeEntityNameForStampMatch(value: string | null | undefined): string {
+  return (value ?? '')
+    .normalize('NFKC')
+    .replace(/[（）()]/g, '')
+    .replace(/\s+/g, '')
+    .trim()
+}
+
+export function buildCoreEntityNameMap(records: CoreFolioRecord[]): Map<string, string> {
+  const map = new Map<string, string>()
+  for (const record of records) {
+    if (record.kind !== 'entities') continue
+    const name = folioEntityName(record.fields)
+    if (name) map.set(record.id, name)
+  }
+  return map
+}
+
+/**
+ * Filters stamp presets to service companies visible to the current user.
+ * When a visible service company has no directly bound stamp because Folio holds a duplicate
+ * entity record with the exact same legal name, remaps the sibling entity's shipping stamp
+ * onto the visible service company ID without exposing stamps for invisible companies.
+ */
+export function alignSigningPresetsToVisibleServiceCompanies(
+  presets: SigningPresetRecord[],
+  visibleServiceCompanies: Array<{ id: string; name: string }>,
+  entityNamesById?: Map<string, string>,
+): SigningPresetRecord[] {
+  const visibleIds = new Set(visibleServiceCompanies.map((company) => company.id))
+  const directStampCompanyIds = new Set(
+    presets
+      .filter((preset) => preset.kind === 'stamp' && Boolean(preset.serviceCompanyId) && visibleIds.has(preset.serviceCompanyId!))
+      .map((preset) => preset.serviceCompanyId!),
+  )
+  const visibleWithoutDirectStampByName = new Map<string, string[]>()
+  for (const company of visibleServiceCompanies) {
+    if (directStampCompanyIds.has(company.id)) continue
+    const normalized = normalizeEntityNameForStampMatch(company.name)
+    if (!normalized) continue
+    const list = visibleWithoutDirectStampByName.get(normalized) ?? []
+    list.push(company.id)
+    visibleWithoutDirectStampByName.set(normalized, list)
+  }
+
+  return presets.flatMap((preset) => {
+    if (preset.kind !== 'stamp') return [preset]
+    const companyId = preset.serviceCompanyId?.trim() ?? ''
+    if (!companyId) return [preset]
+    if (visibleIds.has(companyId)) return [preset]
+
+    if (!entityNamesById) return []
+    const siblingName = normalizeEntityNameForStampMatch(entityNamesById.get(companyId))
+    if (!siblingName) return []
+    const targetIds = visibleWithoutDirectStampByName.get(siblingName)
+    if (!targetIds || targetIds.length === 0) return []
+
+    return targetIds.map((targetId) => ({
+      ...preset,
+      serviceCompanyId: targetId,
+    }))
+  })
+}
 
 function ownerKeyForUser(user: UserRecord, authUserId?: string | null): string {
   return authUserId?.trim() || user.id
@@ -69,6 +134,8 @@ export async function listCoreFormDeskSigningPresets(
     authUserId?: string | null
     sharedOnly?: boolean
     visibleServiceCompanyIds?: Set<string>
+    visibleServiceCompanies?: Array<{ id: string; name: string }>
+    entityNamesById?: Map<string, string>
     fallbackPresets?: SigningPresetRecord[] | (() => SigningPresetRecord[])
     includeImageData?: boolean
   } = {},
@@ -97,9 +164,20 @@ export async function listCoreFormDeskSigningPresets(
   }
 
   const imageMode = includeImageData ? 'dataUrl' : 'url'
-  return coreAssets
-    .filter((asset) => isCoreAssetEligibleForFormDesk(asset, options.visibleServiceCompanyIds))
+  const visibleIdsFilter = options.visibleServiceCompanies ? undefined : options.visibleServiceCompanyIds
+  const mapped = coreAssets
+    .filter((asset) => isCoreAssetEligibleForFormDesk(asset, visibleIdsFilter))
     .map((asset) => mapCoreSigningAssetToFormDeskPreset(asset, user, { imageMode }))
+
+  if (options.visibleServiceCompanies) {
+    return alignSigningPresetsToVisibleServiceCompanies(
+      mapped,
+      options.visibleServiceCompanies,
+      options.entityNamesById,
+    )
+  }
+
+  return mapped
 }
 
 export async function getCoreFormDeskSigningAssetImage(

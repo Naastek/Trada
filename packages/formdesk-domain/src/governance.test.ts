@@ -25,6 +25,7 @@ const allowedConsumerSourceRoots = [
   'frontend/apps/formdesk/',
   'frontend/apps/pacta/',
   'frontend/integrations/logisticsDocumentPreview/',
+  'frontend/integrations/logisticsDraftWorkbench/',
   'packages/formdesk-domain/',
   'packages/logistics-pdf-renderer/',
 ]

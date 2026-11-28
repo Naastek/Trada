@@ -17,6 +17,7 @@ import {
   folioGroupName,
   folioLocationName,
   folioProductName,
+  folioProductShortOrFullName,
   folioStringArray,
   folioText,
   getContractFulfillmentProgress,
@@ -673,7 +674,7 @@ export class PactaStore {
         const groupIds = folioStringArray(fields['所属集团'])
         entities.push({ id: row.id, code: row.code, name, shortName, usage, roles, groupIds })
       } else if (row.kind === 'products') {
-        const officialName = folioProductName(fields) || row.code || row.id
+        const officialName = folioProductShortOrFullName(fields) || folioProductName(fields) || row.code || row.id
         const aliasName = folioText(fields['别名']) || folioText(fields['简称']) || officialName
         const specification = extractFolioProductSpecification(fields)
         const packageUnit = extractProductPackageUnitFromFields(fields) || '箱'

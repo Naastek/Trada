@@ -127,17 +127,47 @@ export function isFormDeskShippingStamp(preset: SigningPresetRecord): boolean {
   return !/公章|合同|财务|发票/.test(preset.name)
 }
 
+function normalizeServiceCompanyName(value: string | null | undefined): string {
+  return (value ?? '')
+    .normalize('NFKC')
+    .replace(/[（）()]/g, '')
+    .replace(/\s+/g, '')
+    .trim()
+}
+
 function pickServiceCompanyStampPreset(
   presets: SigningPresetRecord[],
   serviceCompanyId: string | undefined,
+  serviceCompanies: Array<{ id: string; name: string }> = [],
 ): SigningPresetRecord | null {
   if (!serviceCompanyId) return null
-  const candidates = presets.filter(
+  const directCandidates = presets.filter(
     (record) =>
       isFormDeskShippingStamp(record) &&
       record.serviceCompanyId === serviceCompanyId,
   )
-  return candidates.find((record) => record.isDefault) ?? candidates[0] ?? null
+  if (directCandidates.length > 0) {
+    return directCandidates.find((record) => record.isDefault) ?? directCandidates[0] ?? null
+  }
+
+  const targetCompany = serviceCompanies.find((company) => company.id === serviceCompanyId)
+  const targetName = normalizeServiceCompanyName(targetCompany?.name)
+  if (!targetName) return null
+
+  const sameNameCompanyIds = new Set(
+    serviceCompanies
+      .filter((company) => company.id !== serviceCompanyId && normalizeServiceCompanyName(company.name) === targetName)
+      .map((company) => company.id),
+  )
+  if (sameNameCompanyIds.size === 0) return null
+
+  const fallbackCandidates = presets.filter(
+    (record) =>
+      isFormDeskShippingStamp(record) &&
+      Boolean(record.serviceCompanyId) &&
+      sameNameCompanyIds.has(record.serviceCompanyId!),
+  )
+  return fallbackCandidates.find((record) => record.isDefault) ?? fallbackCandidates[0] ?? null
 }
 
 export function applyServiceCompanyStampLayers(
@@ -145,13 +175,16 @@ export function applyServiceCompanyStampLayers(
   draft: Pick<DraftFormValues, 'serviceCompanyId' | 'pickupServiceCompanyId' | 'deliveryServiceCompanyId' | 'pickupStampEnabled' | 'deliveryStampEnabled'>,
   signatureLayers: SignatureLayerState = createEmptySignatureLayers(),
 ): SignatureLayerState {
+  const serviceCompanies = bootstrap.masterData?.serviceCompanies ?? []
   const pickupPreset = pickServiceCompanyStampPreset(
     bootstrap.signingPresets,
     draft.pickupServiceCompanyId || draft.serviceCompanyId,
+    serviceCompanies,
   )
   const deliveryPreset = pickServiceCompanyStampPreset(
     bootstrap.signingPresets,
     draft.deliveryServiceCompanyId || draft.serviceCompanyId,
+    serviceCompanies,
   )
   const next: SignatureLayerState = {
     pickup: applySideServiceStamp(signatureLayers.pickup ?? [], pickupPreset, 'pickup', draft.pickupStampEnabled !== false),

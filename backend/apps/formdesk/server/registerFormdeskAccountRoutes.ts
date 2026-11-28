@@ -10,7 +10,11 @@ import {
   type CoreQueryable,
   type FolioConsumerCatalog,
 } from './coreFolioReader.js'
-import { listCoreFormDeskSigningPresets } from './coreSigningAssets.js'
+import {
+  alignSigningPresetsToVisibleServiceCompanies,
+  buildCoreEntityNameMap,
+  listCoreFormDeskSigningPresets,
+} from './coreSigningAssets.js'
 import { createAuthBridgeToken } from './authBridge.js'
 import { createBootstrapEtag } from './bootstrapCache.js'
 import { buildBootstrap, effectiveUser, isPlainObject, permissionOptions, requireMutableEffectiveUser, requirePermissions, requireUser, withModulePermissions, type AuthenticatedRequest } from './formdeskFields.js'
@@ -123,12 +127,11 @@ export function registerFormdeskAccountRoutes(app: express.Express, ctx: {
         const hiddenServiceCompanyIds = coreMasterData.serviceCompanies
           .filter((company) => hiddenHeaderSet.has(`local:${company.id}`) || hiddenHeaderSet.has(`folio:${company.id}`))
           .map((company) => company.id)
-        const visibleServiceCompanyIds = new Set(coreMasterData.serviceCompanies.map((company) => company.id))
-        const signingPresets = rawSigningPresets.filter((preset) => {
-          if (preset.kind !== 'stamp') return true
-          if (!preset.serviceCompanyId) return true
-          return visibleServiceCompanyIds.has(preset.serviceCompanyId)
-        })
+        const signingPresets = alignSigningPresetsToVisibleServiceCompanies(
+          rawSigningPresets,
+          coreMasterData.serviceCompanies,
+          buildCoreEntityNameMap(catalog.records),
+        )
         const shipFromWarehouses = listCoreShipFromWarehouses(catalog, repository)
         const overlaidBootstrap = {
           ...baseBootstrap,

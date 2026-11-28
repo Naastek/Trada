@@ -342,4 +342,166 @@ describe('FormDesk Core PG signing assets integration', () => {
 
     repository.close()
   })
+
+  it('aligns sibling duplicate-entity shipping stamp onto visible same-name service company without leaking hidden company stamps', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'formdesk-core-signing-dup-entity-'))
+    tempDirs.push(dir)
+    const mem = newDb()
+    const { Pool } = mem.adapters.createPg()
+    const rawPool = new Pool()
+    await ensureCoreSchema(rawPool)
+    const corePool = {
+      query: (sql: string, params?: unknown[]) => {
+        if (sql.toLowerCase().includes('from folio.contracts c')) {
+          return Promise.resolve({ rows: [] })
+        }
+        return rawPool.query(sql, params)
+      },
+    }
+
+    await corePool.query(
+      `INSERT INTO folio.records (id, kind, code, fields) VALUES
+        ('fe-giverny-orig', 'entities', 'FE-000002', $1::jsonb),
+        ('fe-giverny-dup', 'entities', 'FE-000023', $2::jsonb),
+        ('fe-hidden-other', 'entities', 'FE-000099', $3::jsonb),
+        ('ent-cust-1', 'entities', 'FE-000010', $4::jsonb),
+        ('prod-ziweiyi', 'products', 'FP-000003', $5::jsonb)`,
+      [
+        JSON.stringify({ 全名: '吉维尼（上海）实业发展有限公司', 简称: '吉维尼', 主体用途: ['往来主体', '我方主体'], 往来角色: ['供应商'], 资料状态: '正常' }),
+        JSON.stringify({ 全名: '吉维尼（上海）实业发展有限公司', 简称: '吉维尼', 主体用途: ['我方主体'], 资料状态: '正常' }),
+        JSON.stringify({ 全名: '隐藏主体有限公司', 简称: '隐藏主体', 主体用途: ['我方主体'], 资料状态: '正常' }),
+        JSON.stringify({ 全名: '测试客户有限公司', 简称: '测客', 主体用途: ['往来主体'], 往来角色: ['客户'], 资料状态: '正常' }),
+        JSON.stringify({ 产品全名: '紫维艺起酥油 16KG/箱', 产品名称: '紫维艺起酥油', 规格名称: '16 kg/箱', 包装单位: '箱', 资料状态: '正常' }),
+      ],
+    )
+
+    const givernyStamp = await createFolioSigningAsset(corePool, {
+      kind: 'stamp',
+      stampType: 'shipping',
+      name: '吉维尼业务章',
+      entityId: 'fe-giverny-orig',
+      imageData: TINY_PNG,
+      isDefault: false,
+    })
+    const hiddenStamp = await createFolioSigningAsset(corePool, {
+      kind: 'stamp',
+      stampType: 'shipping',
+      name: '隐藏主体发货章',
+      entityId: 'fe-hidden-other',
+      imageData: TINY_PNG,
+      isDefault: false,
+    })
+
+    const sqlitePath = path.join(dir, 'formdesk.sqlite')
+    const repository = createRepository({ sqlitePath })
+    const admin = repository.listUsers().find((u) => u.role === 'admin')!
+    const operator = repository.createUser({
+      username: 'lizizhao-dup-test',
+      role: 'user',
+      name: '李子钊',
+      phone: '',
+      customerIds: [],
+    })
+    const rawDb = new DatabaseSync(sqlitePath)
+    rawDb.prepare('update users set auth_user_id = ? where id = ?').run('auth-lizizhao-dup', operator.id)
+    rawDb.prepare('insert into user_customer_permissions (user_id, customer_id) values (?, ?)').run(operator.id, 'ent-cust-1')
+    // Restrict FE-000002 (stamp owner) and FE-000099 (other company) to admin only; FE-000023 remains visible to operator
+    rawDb
+      .prepare('insert into master_data_visibility_configurations (resource_type, record_id, user_ids) values (?, ?, ?), (?, ?, ?)')
+      .run(
+        'serviceCompanies',
+        'fe-giverny-orig',
+        JSON.stringify([admin.id]),
+        'serviceCompanies',
+        'fe-hidden-other',
+        JSON.stringify([admin.id]),
+      )
+    rawDb.close()
+
+    let capturedPickupLayers: Array<{ presetId?: string; imageUrl: string }> = []
+    let capturedProductName = ''
+    let capturedProductSpec = ''
+    const app = createApp(repository, {
+      corePool,
+      platformAuthMode: 'required',
+      verifyPlatformAccess: async () => ({
+        accountId: 'auth-lizizhao-dup',
+        username: operator.username,
+        displayName: operator.name,
+        isPlatformAdmin: false,
+      }),
+      renderPdf: async (resolved) => {
+        capturedPickupLayers = resolved.pickupDocument.signatureLayers.pickup
+        capturedProductName = resolved.pickupDocument.lineItems[0]?.productName ?? ''
+        capturedProductSpec = resolved.pickupDocument.lineItems[0]?.productSpecification ?? ''
+        return Buffer.from('%PDF-1.4 dup-entity-ok')
+      },
+    })
+
+    const boot = await request(app).get('/api/bootstrap').set('Cookie', 'passauth_session=ok')
+    expect(boot.status).toBe(200)
+    expect(boot.body.masterData.serviceCompanies.map((c: { id: string }) => c.id)).toEqual(['fe-giverny-dup'])
+
+    const mappedGivernyStamp = boot.body.signingPresets.find((p: { id: string }) => p.id === givernyStamp.id)
+    expect(mappedGivernyStamp).toBeTruthy()
+    expect(mappedGivernyStamp.serviceCompanyId).toBe('fe-giverny-dup')
+    expect(boot.body.signingPresets.some((p: { id: string }) => p.id === hiddenStamp.id)).toBe(false)
+
+    const draft = {
+      serviceCompanyId: 'fe-giverny-dup',
+      pickupServiceCompanyId: 'fe-giverny-dup',
+      deliveryServiceCompanyId: 'fe-giverny-dup',
+      customerId: 'ent-cust-1',
+      productId: 'prod-ziweiyi',
+      upstreamCompanyName: '星双耀食品供应链有限公司',
+      pickupWarehouseName: '天津仓',
+      originName: '天津',
+      destinationName: '上海',
+      receiverWarehouseName: '上海仓',
+      receiverName: '张三',
+      receiverPhone: '13800000002',
+      receiverAddress: '地址',
+      vehicleNumber: '津C56831',
+      vehicleType: '9.6米',
+      driverName: '王志强',
+      driverPhone: '13936560143',
+      driverIdCard: '232325198301044010',
+      pickupDate: '2026-11-29',
+      shippingDate: '2026-11-29',
+      arrivalDate: '2026-11-30',
+      fillDate: '2026-11-28',
+      pickupTonnage: '14.4吨',
+      deliveryTonnage: '14.4吨',
+      pickupQuantity: '900',
+      deliveryQuantity: '900',
+      shipmentQuantity: '900',
+      batch: '',
+      upstreamContractNumber: '2026112003',
+      downstreamContractNumber: '',
+      customerReceivingTime: '',
+      pickupNotes: '随货coa',
+      deliveryNotes: '',
+      lineItems: [],
+    }
+
+    const resolveRes = await request(app)
+      .post('/api/document/resolve')
+      .set('Cookie', 'passauth_session=ok')
+      .send({ draft, signatureLayers: { pickup: [], delivery: [] } })
+    expect(resolveRes.status).toBe(200)
+    expect(resolveRes.body.pickupDocument.lineItems[0].productName).toBe('紫维艺起酥油')
+    expect(resolveRes.body.pickupDocument.lineItems[0].productSpecification).toBe('16 kg/箱')
+    expect(resolveRes.body.pickupDocument.signatureLayers.pickup.some((l: { name: string }) => l.name === '吉维尼业务章')).toBe(true)
+
+    const exportRes = await request(app)
+      .post('/api/document-export/pdf/pickup')
+      .set('Cookie', 'passauth_session=ok')
+      .send({ draft, signatureLayers: { pickup: [], delivery: [] } })
+    expect(exportRes.status).toBe(200)
+    expect(capturedProductName).toBe('紫维艺起酥油')
+    expect(capturedProductSpec).toBe('16 kg/箱')
+    expect(capturedPickupLayers.some((l) => l.imageUrl === TINY_PNG)).toBe(true)
+
+    repository.close()
+  })
 })

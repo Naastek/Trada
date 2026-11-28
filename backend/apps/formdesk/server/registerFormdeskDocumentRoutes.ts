@@ -12,7 +12,7 @@ SigningPresetRecord
 } from '../shared/types.js'
 import type { CreateAppOptions } from './createApp.js'
 import type { CoreQueryable } from './coreFolioReader.js'
-import { listCoreFormDeskSigningPresets } from './coreSigningAssets.js'
+import { buildCoreEntityNameMap, listCoreFormDeskSigningPresets } from './coreSigningAssets.js'
 import { createDocumentFolioSnapshotResolver } from './documentFolioSnapshots.js'
 import { documentExportFingerprint,documentExportId,frozenDocumentExportFilename,knownRequestError,permissionOptions,readDeliveryIndex,repositoryUserForRequest,requirePermissions,sideFromParam,type AuthenticatedRequest } from './formdeskFields.js'
 import { HttpError } from './httpError.js'
@@ -29,15 +29,17 @@ export function registerFormdeskDocumentRoutes(app: express.Express, ctx: {
   async function loadSigningPresets(
     authRequest: AuthenticatedRequest,
     user: ReturnType<typeof repositoryUserForRequest>,
-    serviceCompanyIds: string[],
-    options: { includeImageData?: boolean } = {},
+    visibleServiceCompanies: Array<{ id: string; name: string }>,
+    options: { includeImageData?: boolean; coreCatalog?: Awaited<ReturnType<typeof folioDocumentSnapshots.loadAccessCatalog>> } = {},
   ) {
     const sharedOnly = Boolean(authRequest.readonlyPreview)
     if (!corePool) return repository.listSigningPresets(user, { sharedOnly })
+    const catalog = options.coreCatalog ?? (await folioDocumentSnapshots.loadAccessCatalog())
     return listCoreFormDeskSigningPresets(corePool, user, {
       authUserId: authRequest.previewUser ? undefined : authRequest.platformAccess?.accountId,
       sharedOnly,
-      visibleServiceCompanyIds: new Set(serviceCompanyIds),
+      visibleServiceCompanies,
+      entityNamesById: catalog ? buildCoreEntityNameMap(catalog.records) : undefined,
       fallbackPresets: () => repository.listSigningPresets(user, { sharedOnly }),
       includeImageData: options.includeImageData ?? true,
     })
@@ -98,7 +100,7 @@ export function registerFormdeskDocumentRoutes(app: express.Express, ctx: {
         signingPresets: await loadSigningPresets(
           request as AuthenticatedRequest,
           dataAccessUser,
-          snapshots.masterData.serviceCompanies.map((c) => c.id),
+          snapshots.masterData.serviceCompanies,
         ),
       }
 
@@ -172,7 +174,8 @@ export function registerFormdeskDocumentRoutes(app: express.Express, ctx: {
           signingPresets: await loadSigningPresets(
           request as AuthenticatedRequest,
           dataAccessUser,
-          snapshots.masterData.serviceCompanies.map((c) => c.id),
+          snapshots.masterData.serviceCompanies,
+          { coreCatalog },
         ),
         }
         if (

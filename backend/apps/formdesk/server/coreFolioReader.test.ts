@@ -360,7 +360,7 @@ describe('FormDesk Core PG reader & authorization', () => {
     // Product specification & tonnage calculation (1100 箱 * 16 kg = 17.6吨) on canonical Folio product ID
     const overlaidZiweiyi = userBoot.body.masterData.products.find((p: { id: string }) => p.id === 'fp-ziweiyi')
     expect(overlaidZiweiyi).toMatchObject({
-      officialName: '紫维艺起酥油 16KG/箱',
+      officialName: '紫维艺起酥油',
       specification: '16 kg/箱',
       aliasName: '紫维艺',
     })

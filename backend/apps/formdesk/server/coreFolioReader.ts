@@ -7,7 +7,7 @@ import {
   folioLinkedGroupIds,
   folioLocationName,
   folioLocationRegion,
-  folioProductName,
+  folioProductShortOrFullName,
   folioStringArray,
   folioText,
   isFolioCustomerEntity,
@@ -505,7 +505,7 @@ export function applyCoreMasterDataOverlay(
   const products: ProductRecord[] = []
   for (const rec of catalog.records) {
     if (rec.kind !== 'products' || !isRecordActive(rec)) continue
-    const officialName = folioProductName(rec.fields)
+    const officialName = folioProductShortOrFullName(rec.fields)
     if (!officialName) continue
     const legacyIds = folioToLegacyIds.get(`products:${rec.id}`) ?? []
     const custom =
