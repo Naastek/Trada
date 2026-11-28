@@ -660,7 +660,8 @@ describe('Pacta App workspace', () => {
     // Navigate to shared 合同录入 page via left nav
     await user.click(screen.getAllByRole('button', { name: '合同录入' })[0]!)
     expect(await screen.findByRole('heading', { level: 1, name: '合同录入' })).toBeInTheDocument()
-    expect(await screen.findByText('FC-000008')).toBeInTheDocument()
+    expect(await screen.findByRole('tab', { name: 'FC-000008' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getAllByText('FC-000008').length).toBeGreaterThanOrEqual(2)
     expect(screen.getByRole('button', { name: /^草稿/ })).toBeInTheDocument()
     expect(screen.getByText('整份合同统一')).toBeInTheDocument()
     expect(screen.getByText('按产品分别设置')).toBeInTheDocument()
@@ -738,9 +739,9 @@ describe('Pacta App workspace', () => {
 
     expect(await screen.findByText('XS-2026-01')).toBeInTheDocument()
 
-    // Click '+' on 合同台账 DocumentTabsBar -> opens a blank 新录入合同 tab without polluting URL
+    // Click '+' on 合同台账 DocumentTabsBar -> opens a blank new contract tab showing Folio code once bootstrap loads
     await user.click(screen.getByRole('button', { name: '新录入合同' }))
-    const newTab = await screen.findByRole('tab', { name: '新录入合同' })
+    const newTab = await screen.findByRole('tab', { name: 'FC-000008' })
     expect(newTab).toHaveAttribute('aria-selected', 'true')
     expect(window.location.search).toContain('view=contracts')
     expect(window.location.search).not.toContain('contractId=')
@@ -750,28 +751,30 @@ describe('Pacta App workspace', () => {
     expect(screen.getByPlaceholderText('纸质或对方编号，留空沿用 Folio 编号')).toHaveValue('')
     expect(newTab.querySelector('[aria-label="未保存草稿"]')).toBeNull()
 
-    // Typing makes the tab dirty and shows unsaved confirmation on close
+    // Typing updates the tab label live, marks dirty, and clearing falls back to Folio code
     await user.type(titleInput, '临时草稿合同')
-    expect(newTab.querySelector('[aria-label="未保存草稿"]')).not.toBeNull()
+    const renamedTab = await screen.findByRole('tab', { name: /^临时草稿合同/ })
+    expect(renamedTab.querySelector('[aria-label="未保存草稿"]')).not.toBeNull()
 
-    await user.click(screen.getByRole('button', { name: '关闭 新录入合同' }))
+    await user.click(screen.getByRole('button', { name: '关闭 临时草稿合同' }))
     expect(await screen.findByText('关闭未保存的新录入合同？')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '取消' }))
-    expect(screen.getByRole('tab', { name: /^新录入合同/ })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: /^临时草稿合同/ })).toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: '关闭 新录入合同' }))
+    await user.click(screen.getByRole('button', { name: '关闭 临时草稿合同' }))
     await user.click(await screen.findByRole('button', { name: '放弃内容并关闭' }))
-    expect(screen.queryByRole('tab', { name: /^新录入合同/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('tab', { name: /^临时草稿合同/ })).not.toBeInTheDocument()
     expect(screen.getByRole('tab', { name: '合同台账' })).toHaveAttribute('aria-selected', 'true')
 
     // In-page 录入合同 button also stays inside 合同台账 and opens a blank tab (no cross-menu jump)
     await user.click(screen.getByRole('button', { name: '录入合同' }))
     expect(screen.getAllByRole('button', { name: '合同台账' })[0]).toHaveAttribute('aria-current', 'page')
-    expect(await screen.findByRole('tab', { name: '新录入合同' })).toHaveAttribute('aria-selected', 'true')
+    expect(await screen.findByRole('tab', { name: 'FC-000008' })).toHaveAttribute('aria-selected', 'true')
 
     const freshTitleInput = await screen.findByPlaceholderText('请填写合同名称')
     expect(freshTitleInput).toHaveValue('')
     await user.type(freshTitleInput, '新建采购框架合同')
+    expect(await screen.findByRole('tab', { name: /^新建采购框架合同/ })).toHaveAttribute('aria-selected', 'true')
     await user.type(screen.getByPlaceholderText('纸质或对方编号，留空沿用 Folio 编号'), 'CG-2026-NEW')
 
     // Select required own entity & counterparty
@@ -783,7 +786,7 @@ describe('Pacta App workspace', () => {
     // Save -> smoothly converts the new tab into the saved contract detail tab and updates ledger
     await user.click(screen.getByRole('button', { name: '保存合同' }))
     expect(await screen.findByRole('tab', { name: '采 · CG-2026-NEW' })).toHaveAttribute('aria-selected', 'true')
-    expect(screen.queryByRole('tab', { name: '新录入合同' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('tab', { name: /^新建采购框架合同/ })).not.toBeInTheDocument()
     expect(window.location.search).toContain('contractId=c-new-1')
 
     await user.click(screen.getByRole('tab', { name: '合同台账' }))

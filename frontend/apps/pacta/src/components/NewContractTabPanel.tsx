@@ -8,6 +8,7 @@ import {
   ContractEntryForm,
   createContractEditorApi,
   createEmptyContractForm,
+  formatContractEntryTabLabel,
   type ContractEditorBootstrap,
   type ContractEditorContract,
   type ContractFormState,
@@ -17,14 +18,18 @@ import { SESSION_EXPIRED_EVENT, toast } from '../api'
 
 export interface NewContractTabPanelProps {
   initialKind?: ContractKind
+  sequence?: number
   onOpenContractTab: (contractId: string) => void
+  onLabelChange?: (label: string) => void
   onDirtyChange?: (dirty: boolean) => void
   onContractCreated: (contract: ContractEditorContract) => void
 }
 
 export function NewContractTabPanel({
   initialKind = 'purchase',
+  sequence = 1,
   onOpenContractTab,
+  onLabelChange,
   onDirtyChange,
   onContractCreated,
 }: NewContractTabPanelProps) {
@@ -48,6 +53,11 @@ export function NewContractTabPanel({
     onDirtyChangeRef.current = onDirtyChange
   }, [onDirtyChange])
 
+  const onLabelChangeRef = useRef(onLabelChange)
+  useEffect(() => {
+    onLabelChangeRef.current = onLabelChange
+  }, [onLabelChange])
+
   const loadBootstrap = useCallback(async () => {
     setLoading(true)
     setLoadError('')
@@ -66,6 +76,24 @@ export function NewContractTabPanel({
   }, [loadBootstrap])
 
   const canCreate = !readOnlyPreview && Boolean(bootstrap?.permissions.canCreate)
+
+  const tabLabel = useMemo(
+    () =>
+      formatContractEntryTabLabel(form, {
+        nextCode: bootstrap?.nextCode,
+        sequence,
+        fallbackPrefix: '新录入合同',
+      }),
+    [bootstrap?.nextCode, form, sequence],
+  )
+
+  const prevLabelRef = useRef<string | null>(null)
+  useEffect(() => {
+    if (prevLabelRef.current !== tabLabel) {
+      prevLabelRef.current = tabLabel
+      onLabelChangeRef.current?.(tabLabel)
+    }
+  }, [tabLabel])
 
   const isDirty = useMemo(() => {
     if (!canCreate) return false

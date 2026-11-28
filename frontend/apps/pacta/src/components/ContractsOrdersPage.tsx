@@ -47,6 +47,7 @@ type OpenContractTab =
   | {
       tabId: string
       kind: 'new'
+      sequence: number
       initialKind: 'sale' | 'purchase'
       label: string
       dirty: boolean
@@ -246,17 +247,21 @@ export function ContractsOrdersPage({
 
   const openNewContractTab = useCallback(() => {
     newTabSeqRef.current += 1
-    const seq = newTabSeqRef.current
-    const tabId = `new-contract-${seq}-${Date.now()}`
+    const tabId = `new-contract-${newTabSeqRef.current}-${Date.now()}`
     const initialKind: 'sale' | 'purchase' = kindFilter === 'sale' ? 'sale' : 'purchase'
     setOpenTabs((prev) => {
-      const hasNew = prev.some((t) => t.kind === 'new')
-      const label = hasNew ? `新录入合同 #${seq}` : '新录入合同'
+      let maxSeq = 0
+      for (const tab of prev) {
+        if (tab.kind === 'new' && tab.sequence > maxSeq) maxSeq = tab.sequence
+      }
+      const seq = maxSeq + 1
+      const label = seq > 1 ? `新录入合同 #${seq}` : '新录入合同'
       return [
         ...prev,
         {
           tabId,
           kind: 'new',
+          sequence: seq,
           initialKind,
           label,
           dirty: false,
@@ -921,7 +926,13 @@ export function ContractsOrdersPage({
             <div key={tab.tabId} hidden={!isCurrent} style={isCurrent ? undefined : { display: 'none' }}>
               <NewContractTabPanel
                 initialKind={tab.initialKind}
+                sequence={tab.sequence}
                 onOpenContractTab={(targetId) => openContractTab(targetId)}
+                onLabelChange={(nextLabel) =>
+                  setOpenTabs((prev) =>
+                    prev.map((t) => (t.tabId === tab.tabId && t.label !== nextLabel ? { ...t, label: nextLabel } : t)),
+                  )
+                }
                 onDirtyChange={(dirty) =>
                   setOpenTabs((prev) =>
                     prev.map((t) => (t.tabId === tab.tabId && t.dirty !== dirty ? { ...t, dirty } : t)),

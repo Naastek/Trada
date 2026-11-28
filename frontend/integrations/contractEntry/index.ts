@@ -26,6 +26,7 @@ export {
   computeContractLinesTaxSummary,
   computeContractLineSubtotal,
   createEmptyContractForm,
+  formatContractEntryTabLabel,
   formStateFromContract,
   formStateFromDraftPayload,
   tradeTermToPriceBasis,

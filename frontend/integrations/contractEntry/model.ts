@@ -116,6 +116,27 @@ export function paymentTermsLabel(kind: ContractKind): string {
   return kind === 'sale' ? '回款账期（天）' : '付款账期（天）'
 }
 
+export function formatContractEntryTabLabel(
+  form: Pick<ContractFormState, 'title' | 'originalContractNumber'>,
+  options: {
+    nextCode?: string | null
+    sequence?: number
+    fallbackPrefix?: string
+  } = {},
+): string {
+  const title = form.title.trim()
+  if (title) return title
+  const originalNo = form.originalContractNumber.trim()
+  if (originalNo) return originalNo
+  const nextCode = options.nextCode?.trim()
+  const seq = options.sequence ?? 1
+  if (nextCode) {
+    return seq > 1 ? `${nextCode} #${seq}` : nextCode
+  }
+  const fallbackPrefix = options.fallbackPrefix ?? '新合同'
+  return seq > 1 ? `${fallbackPrefix} #${seq}` : fallbackPrefix
+}
+
 export interface ContractLineDraft {
   key: string
   productId: string
