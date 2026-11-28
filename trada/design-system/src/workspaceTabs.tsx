@@ -146,6 +146,8 @@ export interface WorkspaceTabsPageProps<Value extends string> {
   children: ReactNode
 }
 
+const TAB_PANEL_MOTION_DURATION_MS = 240
+
 /** Callers own URL validation, permissions and panel lifetimes. */
 export function WorkspaceTabsPage<Value extends string>({
   title, label, options, value, onChange, variant = 'default', onCloseTab, onAddTab, addTabLabel = '新建标签页', actions, beforeTabs, children,
@@ -156,6 +158,42 @@ export function WorkspaceTabsPage<Value extends string>({
   const hasMeasuredRef = useRef(false)
   const [gliderReady, setGliderReady] = useState(false)
   const selectedIndex = options.findIndex((option) => option.value === value)
+  const prevValueRef = useRef(value)
+  const prevIndexRef = useRef(selectedIndex)
+  const panelTimerRef = useRef<number | null>(null)
+  const [panelAnimating, setPanelAnimating] = useState(false)
+  const [panelDirection, setPanelDirection] = useState<'forward' | 'backward'>('forward')
+  const [panelPulse, setPanelPulse] = useState<0 | 1>(0)
+
+  useEffect(() => () => {
+    if (panelTimerRef.current !== null) {
+      window.clearTimeout(panelTimerRef.current)
+      panelTimerRef.current = null
+    }
+  }, [])
+
+  useLayoutEffect(() => {
+    if (prevValueRef.current === value) {
+      prevIndexRef.current = selectedIndex
+      return
+    }
+    const previousIndex = prevIndexRef.current
+    prevValueRef.current = value
+    prevIndexRef.current = selectedIndex
+    const nextDirection: 'forward' | 'backward' =
+      selectedIndex >= 0 && previousIndex >= 0 && selectedIndex < previousIndex ? 'backward' : 'forward'
+    if (panelTimerRef.current !== null) {
+      window.clearTimeout(panelTimerRef.current)
+      panelTimerRef.current = null
+    }
+    setPanelDirection(nextDirection)
+    setPanelAnimating(true)
+    setPanelPulse((current) => (current === 0 ? 1 : 0))
+    panelTimerRef.current = window.setTimeout(() => {
+      panelTimerRef.current = null
+      setPanelAnimating(false)
+    }, TAB_PANEL_MOTION_DURATION_MS)
+  }, [value, selectedIndex])
 
   useLayoutEffect(() => {
     const list = listRef.current
@@ -292,7 +330,12 @@ export function WorkspaceTabsPage<Value extends string>({
       )}
       <div
         id={`${id}-panel`}
-        className="trada-workspace-tabs__panel"
+        className={[
+          'trada-workspace-tabs__panel',
+          panelAnimating ? 'trada-workspace-tabs__panel--animating' : '',
+          panelAnimating ? `trada-workspace-tabs__panel--dir-${panelDirection}` : '',
+          panelAnimating ? (panelPulse === 0 ? 'trada-workspace-tabs__panel--pulse-a' : 'trada-workspace-tabs__panel--pulse-b') : '',
+        ].filter(Boolean).join(' ')}
         role="tabpanel"
         aria-labelledby={selectedIndex < 0 ? undefined : `${id}-tab-${selectedIndex}`}
         tabIndex={0}

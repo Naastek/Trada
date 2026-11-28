@@ -3,16 +3,14 @@ import { Button as PopoverButton, Dialog, DialogTrigger, Popover, Tab, TabList, 
 import { ExternalLink, Paperclip, Plus, Save } from 'lucide-react'
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { TRADA_DEPLOY_BASE_PATHS } from '@trada/shared/runtimeTopology'
-import { ChoiceSelectField } from '@trada/ui/choiceSelect'
+import { ChoiceSelectControl, ChoiceSelectField } from '@trada/ui/choiceSelect'
 import { Button, TextAction } from '@trada/ui/controls'
 import { DisplayField, Field, FileInput, FormGrid, SelectField } from '@trada/ui/form'
 import { Chip, ChipList, Stack } from '@trada/ui/layout'
-import { ContentRefreshTransition } from '@trada/ui/motion'
 import { ErrorState, LoadingState } from '@trada/ui/states'
 import { useUnsavedChangesGuard } from '@trada/ui/sessionGuard'
 import { Modal, ModalActions, Page, useConfirmDialog } from '@trada/ui/surfaces'
 import { createToastDispatcher } from '@trada/ui/toast'
-import { WorkspaceTabsPage } from '@trada/ui/workspaceTabs'
 import {
   ApiError,
   FOLIO_SESSION_EXPIRED_EVENT,
@@ -1031,6 +1029,27 @@ export function FolioCatalogWorkspace({
       setQuery('')
       setStatusScope('active')
     },
+    toolbarFilters: catalog.key === 'locations' ? (
+      <ChoiceSelectControl
+        label="地点集团"
+        ariaLabel="按集团筛选地点"
+        allLabel="全部地点"
+        selectedValues={activeWarehouseGroup ? [activeWarehouseGroup] : []}
+        options={warehouseTabs.filter((tab) => tab.value !== '')}
+        onSelectedValuesChange={(values) => setWarehouseGroup(values[0] ?? '')}
+      />
+    ) : null,
+    extraActiveFilters:
+      catalog.key === 'locations' && activeWarehouseGroup
+        ? [
+            {
+              key: 'warehouseGroup',
+              label: '地点集团',
+              value: warehouseTabs.find((tab) => tab.value === activeWarehouseGroup)?.label ?? '',
+              onRemove: () => setWarehouseGroup(''),
+            },
+          ]
+        : undefined,
     toolbarActions: canCreateMasterData ? (
       <Button icon={<Plus size={16} />} variant="primary" disabled={editingRow || saving || uploading} onClick={createRecord}>
         新建{catalog.label}
@@ -1408,52 +1427,42 @@ export function FolioCatalogWorkspace({
 
   const workspaceBody = (
     <>
-      <ContentRefreshTransition preserveScroll={false} transitionKey={`${activeWarehouseGroup}:ready`}>
-        <div className="stack">
-          {headerActions}
-          {rowValidationMessage && !mobileRowEditing ? (
-            <p className="inline-error" role="alert">
-              {rowValidationMessage}
-            </p>
-          ) : null}
-          {error && (!editorOpen || editingRow) && !mobileRowEditing ? (
-            <ErrorState message={error} action={<Button onClick={() => setError('')}>关闭</Button>} />
-          ) : null}
-          {readModelMode ? (
-            <p className="folio-readonly" role="status">
-              共同资料仅供查看。
-            </p>
-          ) : !boot.actor.canEdit ? (
-            <p className="folio-readonly" role="status">
-              当前账号仅可查看 Folio 资料。
-            </p>
-          ) : null}
-          {catalog.key === 'locations' ? (
-            <FolioLocationTable {...tableProps} rows={records} sortValue={catalogSortValue} rowEditor={rowEditor} />
-          ) : (
-            <FolioCatalogTable
-              key={`${catalog.key}:${presetFilter ?? ''}`}
-              {...tableProps}
-              rows={visibleRecords}
-              rowEditor={rowEditor}
-              emptyKind={!records.length ? 'none' : !visibleRecords.length ? 'filtered' : null}
-            />
-          )}
-        </div>
-      </ContentRefreshTransition>
+      <div className="stack">
+        {headerActions}
+        {rowValidationMessage && !mobileRowEditing ? (
+          <p className="inline-error" role="alert">
+            {rowValidationMessage}
+          </p>
+        ) : null}
+        {error && (!editorOpen || editingRow) && !mobileRowEditing ? (
+          <ErrorState message={error} action={<Button onClick={() => setError('')}>关闭</Button>} />
+        ) : null}
+        {readModelMode ? (
+          <p className="folio-readonly" role="status">
+            共同资料仅供查看。
+          </p>
+        ) : !boot.actor.canEdit ? (
+          <p className="folio-readonly" role="status">
+            当前账号仅可查看 Folio 资料。
+          </p>
+        ) : null}
+        {catalog.key === 'locations' ? (
+          <FolioLocationTable {...tableProps} rows={records} sortValue={catalogSortValue} rowEditor={rowEditor} />
+        ) : (
+          <FolioCatalogTable
+            key={`${catalog.key}:${presetFilter ?? ''}`}
+            {...tableProps}
+            rows={visibleRecords}
+            rowEditor={rowEditor}
+            emptyKind={!records.length ? 'none' : !visibleRecords.length ? 'filtered' : null}
+          />
+        )}
+      </div>
       {editor}
       {contractModal}
       {confirmDialog}
     </>
   )
-
-  if (catalogKey === 'locations') {
-    return (
-      <WorkspaceTabsPage title={pageTitle} label="地点集团" options={warehouseTabs} value={activeWarehouseGroup} onChange={setWarehouseGroup}>
-        {workspaceBody}
-      </WorkspaceTabsPage>
-    )
-  }
 
   return <Page title={pageTitle}>{workspaceBody}</Page>
 }

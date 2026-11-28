@@ -419,26 +419,37 @@ test('cross-app switch skips fallback fade when cross-document View Transitions 
   })
 })
 
-test('shared motion styles deliver perceptible page and cross-app transitions without persistent fixed containing blocks', async () => {
+test('shared motion styles deliver perceptible horizontal curved page and cross-app transitions without persistent fixed containing blocks', async () => {
   const motionCss = await readFile(new URL('../src/motion.css', import.meta.url), 'utf8')
   const launcherCss = await readFile(new URL('frontend/apps/platform/static/styles.css', repoRoot), 'utf8')
+  const dialogsCss = await readFile(new URL('../src/styles/components/dialogs.css', import.meta.url), 'utf8')
 
-  // Smooth non-steep easing and perceptible spatial glide on page switches and cross-app transitions.
-  assert.match(motionCss, /--trada-motion-ease-page:\s*cubic-bezier\(0\.22,\s*0\.61,\s*0\.36,\s*1\)/)
+  // Scheme A: curved fast-start slow-settle easing, horizontal page glide, and locked desktop sidebar on cross-app view transitions.
+  assert.match(motionCss, /--trada-motion-duration-page:\s*280ms/)
+  assert.match(motionCss, /--trada-motion-duration-tab:\s*240ms/)
   assert.match(motionCss, /--trada-motion-duration-stage:\s*300ms/)
+  assert.match(motionCss, /--trada-motion-ease-page:\s*cubic-bezier\(0\.16,\s*1,\s*0\.3,\s*1\)/)
+  assert.match(motionCss, /\.app-shell > \.sidebar\s*\{\s*view-transition-name:\s*trada-sidebar;/s)
   assert.match(motionCss, /::view-transition-group\(root\)/)
-  assert.match(motionCss, /@keyframes trada-motion-app-exit[\s\S]*?translateY\(-8px\)/)
-  assert.match(motionCss, /@keyframes trada-motion-app-enter[\s\S]*?translateY\(12px\)/)
-  assert.match(motionCss, /@keyframes trada-motion-view-content-enter[\s\S]*?translateY\(10px\)/)
+  assert.match(motionCss, /@keyframes trada-motion-app-exit[\s\S]*?translateX\(-8px\)/)
+  assert.match(motionCss, /@keyframes trada-motion-app-enter[\s\S]*?translateX\(14px\)/)
+  assert.match(motionCss, /@keyframes trada-motion-view-content-enter[\s\S]*?translateX\(12px\)/)
+  assert.match(motionCss, /@keyframes trada-motion-view-content-enter-backward-a[\s\S]*?translateX\(-12px\)/)
   assert.match(motionCss, /@keyframes trada-motion-nav-indicator-enter[\s\S]*?scaleY\(0\.35\)/)
+  assert.match(motionCss, /@keyframes trada-motion-drawer-enter[\s\S]*?translateX\(24px\)/)
+  assert.match(dialogsCss, /@keyframes trada-drawer-enter-right[\s\S]*?translateX\(24px\)/)
 
-  // Launcher cross-document view transitions stay aligned with shared motion.
+  // Launcher cross-document view transitions stay aligned with shared horizontal motion.
   assert.match(launcherCss, /::view-transition-group\(root\)/)
-  assert.match(launcherCss, /@keyframes trada-launcher-exit[\s\S]*?translateY\(-8px\)/)
-  assert.match(launcherCss, /@keyframes trada-launcher-enter[\s\S]*?translateY\(12px\)/)
+  assert.match(launcherCss, /@keyframes trada-launcher-exit[\s\S]*?translateX\(-8px\)/)
+  assert.match(launcherCss, /@keyframes trada-launcher-enter[\s\S]*?translateX\(14px\)/)
+
+  // Prevent horizontal scrollbar flicker during translateX without creating an intermediate scroll container (preserves sticky tabs).
+  const baseTransitionRule = rule(motionCss, '.trada-content-transition')
+  assert.equal(baseTransitionRule['overflow-x'], 'clip')
+  assert.notEqual(baseTransitionRule['overflow-x'], 'hidden')
 
   // Never leave persistent transform, filter, or will-change: transform on modal-wrapping containers (#208).
-  const baseTransitionRule = rule(motionCss, '.trada-content-transition')
   assert.equal(baseTransitionRule.transform, undefined)
   assert.equal(baseTransitionRule.filter, undefined)
   assert.equal(baseTransitionRule['will-change'], undefined)

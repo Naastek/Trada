@@ -39,8 +39,11 @@ export const TRADA_MOTION_DURATION_MS = {
   micro: 120,
   fast: 160,
   panel: 220,
-  page: 260,
+  tab: 240,
+  page: 280,
 } as const
+
+export type MotionTransitionDirection = 'forward' | 'backward'
 
 export type MotionSurfaceVariant = 'panel' | 'dialog' | 'drawer' | 'popover' | 'tooltip' | 'toast' | 'notice'
 export type MotionListVariant = 'default' | 'compact'
@@ -66,27 +69,35 @@ function isTransitionSubtreeLoading(container: HTMLElement | null): boolean {
 export function ContentRefreshTransition({
   children,
   className = '',
+  direction,
   preserveScroll = true,
   ready,
   transitionDurationMs = TRADA_MOTION_DURATION_MS.page,
+  transitionIndex,
   transitionKey,
 }: {
   children: ReactNode
   className?: string
+  /** Optional explicit horizontal slide direction; defaults to 'forward' (right-to-left entrance). */
+  direction?: MotionTransitionDirection
   preserveScroll?: boolean
   /** Optional explicit readiness signal; when false, defers entrance animation until true. */
   ready?: boolean
   transitionDurationMs?: number
+  /** Optional numeric order index; when supplied without explicit direction, derives forward/backward automatically. */
+  transitionIndex?: number
   transitionKey: string | number
 }) {
   const transitionRef = useRef<HTMLDivElement>(null)
   const viewPositions = useRef(new Map<string | number, { top: number; left: number }>())
   const previousKeyRef = useRef(transitionKey)
+  const previousIndexRef = useRef(transitionIndex)
   const pendingRevealRef = useRef(false)
   const timerRef = useRef<number | null>(null)
   const scrollYRef = useRef(0)
   const scrollXRef = useRef(0)
   const [animating, setAnimating] = useState(false)
+  const [activeDirection, setActiveDirection] = useState<MotionTransitionDirection>(direction ?? 'forward')
   const [pulse, setPulse] = useState<0 | 1>(0)
 
   const clearAnimationTimer = () => {
@@ -135,9 +146,21 @@ export function ContentRefreshTransition({
   }, [preserveScroll, transitionKey])
 
   useLayoutEffect(() => {
-    if (previousKeyRef.current === transitionKey) return undefined
+    if (previousKeyRef.current === transitionKey) {
+      previousIndexRef.current = transitionIndex
+      return undefined
+    }
 
+    const prevIndex = previousIndexRef.current
     previousKeyRef.current = transitionKey
+    previousIndexRef.current = transitionIndex
+    const resolvedDirection: MotionTransitionDirection =
+      direction ??
+      (typeof transitionIndex === 'number' && typeof prevIndex === 'number' && transitionIndex < prevIndex
+        ? 'backward'
+        : 'forward')
+    setActiveDirection(resolvedDirection)
+
     clearAnimationTimer()
     if (preserveScroll) {
       window.scrollTo({ top: scrollYRef.current, left: scrollXRef.current, behavior: 'auto' })
@@ -196,6 +219,7 @@ export function ContentRefreshTransition({
         'trada-content-transition',
         animating && 'content-refresh-transition--animating',
         animating && 'trada-content-transition--animating',
+        animating && (activeDirection === 'backward' ? 'trada-content-transition--dir-backward' : 'trada-content-transition--dir-forward'),
         animating && (pulse === 0 ? 'trada-content-transition--pulse-a' : 'trada-content-transition--pulse-b'),
         className,
       ])}

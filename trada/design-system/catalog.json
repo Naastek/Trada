@@ -1215,6 +1215,7 @@
             "MotionListVariant",
             "MotionSurface",
             "MotionSurfaceVariant",
+            "MotionTransitionDirection",
             "RimTraceController",
             "RimTraceOptions",
             "createCharWave",
@@ -1680,8 +1681,8 @@
       "requiresTwoAdapters": true,
       "adapters": [
         {
-          "app": "folio",
-          "source": "frontend/apps/folio/src/App.tsx",
+          "app": "formdesk",
+          "source": "frontend/apps/formdesk/src/App.tsx",
           "import": "@trada/ui/workspaceTabs"
         },
         {

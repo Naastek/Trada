@@ -115,6 +115,18 @@ test('light-tint borderless secondary buttons, pure-underline horizontal tabs, a
   const tabsCss = readCss('../src/styles/workspaceTabs.css')
   assert.doesNotMatch(tabsCss, /\.trada-workspace-tabs__pill/)
   assert.doesNotMatch(tabsCss, /trada-wtabs-slide-/)
+  const tabsRules = collectCssRules(tabsCss)
+  const docBarRule = tabsRules.find((r) => splitSelectorList(r.selector).includes('.trada-workspace-tabs__bar--document'))
+  assert.ok(docBarRule)
+  assert.equal(declarations(docBarRule).padding, '6px var(--page-padding-x) 0')
+  assert.match(declarations(docBarRule).background, /color-mix\(/)
+  const docActiveRule = tabsRules.find((r) => splitSelectorList(r.selector).includes('.trada-workspace-tabs__doc-item--active'))
+  assert.ok(docActiveRule)
+  assert.equal(declarations(docActiveRule).background, 'var(--color-surface-control)')
+  assert.equal(declarations(docActiveRule)['box-shadow'], 'inset 0 2px 0 var(--color-brand)')
+  const panelRule = tabsRules.find((r) => splitSelectorList(r.selector).includes('.trada-workspace-tabs__panel'))
+  assert.ok(panelRule)
+  assert.equal(declarations(panelRule)['overflow-x'], 'clip')
 
   const viewTabsDoc = render(h(WorkspaceTabsPage, {
     title: '计划分析',
@@ -128,6 +140,61 @@ test('light-tint borderless secondary buttons, pure-underline horizontal tabs, a
   }, h('div', null, 'content')))
   assert.equal(viewTabsDoc.querySelector('.trada-workspace-tabs__pill'), null)
   assert.ok(viewTabsDoc.querySelector('.trada-workspace-tabs__indicator'))
+})
+
+test('WorkspaceTabsPage and ContentRefreshTransition emit directional horizontal classes on forward/backward switches', async () => {
+  const { createRoot } = await import('react-dom/client')
+  const { act } = await import('react')
+  const { ContentRefreshTransition } = await tsImport('../src/motion.tsx', import.meta.url)
+
+  const dom = new JSDOM('<!doctype html><div id="root"></div>', { url: 'http://localhost', pretendToBeVisual: true })
+  globalThis.window = dom.window
+  globalThis.document = dom.window.document
+  globalThis.HTMLElement = dom.window.HTMLElement
+  globalThis.Element = dom.window.Element
+  globalThis.Node = dom.window.Node
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  const root = createRoot(document.getElementById('root'))
+  const options = [
+    { value: 'a', label: 'A' },
+    { value: 'b', label: 'B' },
+    { value: 'c', label: 'C' },
+  ]
+  try {
+    await act(async () => root.render(
+      h(WorkspaceTabsPage, { title: '测试', label: '测试', options, value: 'a', onChange: () => {} }, h('div', null, 'panel A')),
+    ))
+    const panel = document.querySelector('.trada-workspace-tabs__panel')
+    assert.equal(panel.classList.contains('trada-workspace-tabs__panel--animating'), false)
+
+    await act(async () => root.render(
+      h(WorkspaceTabsPage, { title: '测试', label: '测试', options, value: 'c', onChange: () => {} }, h('div', null, 'panel C')),
+    ))
+    assert.equal(panel.classList.contains('trada-workspace-tabs__panel--animating'), true)
+    assert.equal(panel.classList.contains('trada-workspace-tabs__panel--dir-forward'), true)
+
+    await act(async () => root.render(
+      h(WorkspaceTabsPage, { title: '测试', label: '测试', options, value: 'b', onChange: () => {} }, h('div', null, 'panel B')),
+    ))
+    assert.equal(panel.classList.contains('trada-workspace-tabs__panel--animating'), true)
+    assert.equal(panel.classList.contains('trada-workspace-tabs__panel--dir-backward'), true)
+
+    await act(async () => root.render(
+      h(ContentRefreshTransition, { transitionKey: 'step-1', transitionIndex: 1, transitionDurationMs: 200 }, h('div', null, 'Step 1')),
+    ))
+    const wrapper = document.querySelector('.trada-content-transition')
+    await act(async () => root.render(
+      h(ContentRefreshTransition, { transitionKey: 'step-2', transitionIndex: 2, transitionDurationMs: 200 }, h('div', null, 'Step 2')),
+    ))
+    assert.equal(wrapper.classList.contains('trada-content-transition--dir-forward'), true)
+
+    await act(async () => root.render(
+      h(ContentRefreshTransition, { transitionKey: 'step-0', transitionIndex: 0, transitionDurationMs: 200 }, h('div', null, 'Step 0')),
+    ))
+    assert.equal(wrapper.classList.contains('trada-content-transition--dir-backward'), true)
+  } finally {
+    try { await act(async () => root.unmount()) } finally { dom.window.close() }
+  }
 })
 
 test('ContentRefreshTransition defers entrance animation while LoadingState is mounted and triggers once when ready', async () => {

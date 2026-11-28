@@ -146,7 +146,11 @@ Richer 是管理会计工作台，把采销业务事实、执行与成本、对�
 
 **R1 产品呈现契约**：切换菜单、权限矩阵产品列、PassAuth 账号表头与 App 开通网格只用 manifest 的英文品牌名：PassAuth、FormDesk、Stoka、Seal、Expenses、Richer、Calculator、Folio、Buttercheck、Label。中文业务名只作副标题、短动作或说明；切换菜单的分类标题只显示中文，不渲染 `englishLabel`。静态软件选择页须与共享分类、品牌名和顺序同源核对，保持已有 CSP 脚本字节。manifest 与呈现入口已按此契约迁移，完整运行验收见 R1 收据。R1 交接与分批证据
 
-- **页内分类使用顶部横向 Tab**：客户管理、产品管理、系统设置等管理页面使用 `@trada/ui/workspaceTabs` 的 `WorkspaceTabsPage`，Tab 下方直接展示当前内容。主侧栏之外不再增加分类导航列或列表加详情的左右分栏；客户、产品等记录选择放在内容顶部的紧凑筛选区。Tab 与记录选择写入可校验的 URL，切换时保留未保存提醒；窄屏允许 Tab 横向滚动。文档预览、对照编辑等确需并排工作的业务专用工作区按现有例外处理。
+- **三级导航边界与横向标签层次**：
+  - **L1 左侧托盘导航**（`AppShell` + `SidebarNavGroup` / `SidebarFolioGroup`）：专责切换独立业务功能模块与一级工作区（同步 URL `?view=`），禁止把独立业务模块藏进另一个页面的横向 Tab。
+  - **L2a 页内多单据标签槽**（`DocumentTabsBar` / `WorkspaceTabsPage variant="document"`）：仅在同一个左侧菜单页内常驻主列表并动态开合多份同构单据详情或编辑草稿，**严禁点击标签或 `+` 改变左侧托盘当前激活菜单**，也不跨多个左侧菜单共享同一条顶栏。顶栏左右内边距对齐 `var(--page-padding-x)`（在 `WorkspaceTabsPage` 内通过负外边距铺满全宽），以语义令牌区分三层明度（L0 沉降底槽 → L1 未选中柔暖浅底 → L2 选中高亮纸面 + 顶部 `2px` `--color-brand` 细线）。
+  - **L2b 页内子视图标签栏**（`WorkspaceTabsPage variant="default"`）：在同一个左侧菜单页内切换同级子板块（如系统设置分区、同一驾驶舱的分析视角），底部 `2px` 品牌滑线配合选中态极淡品牌柔光衬底；Tab 与记录选择写入可校验的 URL，切换时保留未保存提醒；窄屏允许 Tab 横向滚动。
+  - **L3 面板/工具栏筛选与分段器**（`SegmentedControl` / `ChoiceSelectControl`）：位于 `Panel` 标题栏或 `TableToolbar` 内，负责列表数据过滤（如地点集团、产品系列、状态范围），严禁把单纯的数据筛选做成顶层 `WorkspaceTabsPage` 导致相邻切页时顶栏忽隐忽现，也严禁各应用私写本地 Tab 样式。文档预览、对照编辑等确需并排工作的业务专用工作区按现有例外处理。
 - 每个软件首屏是实际工作界面，不是营销落地页。
 - 主导航按业务域分组，避免重复入口。设置类页面归入系统设置；Stoka 业务参数作为系统设置中的“业务参数”分区，不单独占用侧栏入口。
 - **刷新定位是硬规则**：当前顶层页面、业务 Tab、侧栏记录和会改变主工作区语义的下钻必须写入 URL；浏览器刷新后应恢复到同一位置，不得回到 App 默认首页、首个 Tab 或首条记录。筛选、草稿和瞬时弹窗是否持久化由业务边界决定，但不得用 `localStorage` / `sessionStorage` 保存会话令牌或越权业务数据。
@@ -672,16 +676,20 @@ Trada 的动效只用于说明层级、状态变化和用户操作反馈，不�
   --trada-motion-duration-micro: 120ms;
   --trada-motion-duration-fast: 160ms;
   --trada-motion-duration-panel: 220ms;
-  --trada-motion-duration-page: 240ms;
-  --trada-motion-ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --trada-motion-duration-tab: 240ms;
+  --trada-motion-duration-page: 280ms;
+  --trada-motion-duration-stage: 300ms;
+  --trada-motion-duration-spring: 340ms;
+  --trada-motion-ease-standard: cubic-bezier(0.22, 1, 0.36, 1);
+  --trada-motion-ease-page: cubic-bezier(0.16, 1, 0.3, 1);
   --trada-motion-ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
-  --trada-motion-ease-exit: cubic-bezier(0.7, 0, 0.84, 0);
+  --trada-motion-ease-exit: cubic-bezier(0.32, 0, 0.67, 0);
 }
 ```
 
 共享组件和类名：
 
-- `ContentRefreshTransition`：页面、模块视图或数据口径切换时使用；外层做轻微淡入，直接内容面板做更明确的上浮淡入，保留滚动位置可按页面需要关闭。
+- `ContentRefreshTransition`：页面、模块视图或有序记录切换时使用；主舞台默认执行从右向左的曲线微滑入场（支持 `direction` / `transitionIndex` 推导正反向），外层声明 `overflow-x: clip` 防止正向 `translateX` 引起底部横向滚动条闪烁且不创建中间滚动容器（保住 sticky 吸顶）；嵌套的同帧 `ContentRefreshTransition` 自动去重，保留滚动位置可按页面需要关闭。
 - `MotionSurface`：弹窗、抽屉、浮层、tooltip、toast、提示条的进入动效包装。
 - `MotionList`：toast 列表、短列表状态进入时使用，最多只做轻微错峰，不用于大表格行逐行动画。
 - `.trada-motion-backdrop`：弹窗和遮罩层淡入。
@@ -690,7 +698,12 @@ Trada 的动效只用于说明层级、状态变化和用户操作反馈，不�
 
 接入规则：
 
-- 页面切换使用 `page` 级 240ms 以内的 `opacity + translateY + scale(0.992)`，直接作用到新页面内容面板，确保左侧侧边栏切换也能被用户感知；不做横向滑页或大幅缩放。
+- 页面切换统一采用**方案 A 左右曲线动效**（曲线 `--trada-motion-ease-page: cubic-bezier(0.16, 1, 0.3, 1)`，零过冲）：
+  - 左侧托盘切页：桌面端从右轻滑 `translateX(12px) -> 0`（`280ms`），窄屏 `translateX(8px) -> 0`（`220ms`）；
+  - 顶部横向标签（`WorkspaceTabsPage`）：按标签左右顺序双向联动微滑（向右切 `+10px -> 0`，向左切 `-10px -> 0`，`240ms`，窄屏 `±8px / 200ms`），与顶部滑线方向一致；
+  - 跨子应用跳转（`@view-transition`）：桌面端为 `.app-shell > .sidebar` 固定 `view-transition-name: trada-sidebar` 稳住深色侧栏，仅主舞台旧页左退 `-8px`（`180ms`）、新页右入 `+14px -> 0`（`300ms`）；
+  - 右侧抽屉（`Drawer` / `DrillDrawer`）：统一 `translateX(24px) -> 0`（`220ms`）加遮罩，与页面 `12px` 无遮罩微滑保持 2:1 幅度与层级区分。
+- 固定定位与吸顶硬护栏：过渡容器常态严禁残留 `transform`、`filter` 或 `will-change: transform`，所有 DOM 位移关键帧一律使用 `animation-fill-mode: backwards` 并在结束后移除激活类（`#208` 护栏），严禁使用 `overflow-x: hidden` 破坏吸顶。
 - 页面懒加载 fallback 使用 `trada-route-loading`，加载条只做 840ms 以内的轻量 pulse，不使用独立于页面切换之外的静态过渡屏。
 - 弹窗、确认框和账号详情抽屉使用 220ms 以内的进入动画；遮罩淡入，主体从 12px 内上浮进入，关闭动作不阻塞业务状态更新。
 - 下拉、筛选浮层、软件切换菜单和移动菜单使用 160ms 以内的 popover 动画；tooltip、说明气泡和帮助浮层使用 tooltip 动画，并按自身定位保留 transform anchor。

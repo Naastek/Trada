@@ -89,6 +89,8 @@ export type FolioCatalogTableProps = {
   onOpen: (record: FolioRecord) => void
   openActionLabel?: string
   toolbarActions?: ReactNode
+  toolbarFilters?: ReactNode
+  extraActiveFilters?: readonly TableActiveFilter[]
   readGroupingDefault?: boolean
   canSaveGroupingDefault?: boolean
   rowEditor?: CatalogRowEditor
@@ -166,6 +168,8 @@ export function FolioCatalogTable({
   onOpen,
   openActionLabel,
   toolbarActions,
+  toolbarFilters,
+  extraActiveFilters,
   rowEditor,
   onEditCell,
   onStageSelect, onStageRange, onCancelRange, rangeDraftIds,
@@ -475,6 +479,7 @@ export function FolioCatalogTable({
     catalogColumnField(catalog, column.key)?.name === rowEditor.activeField)
   const filterCount = activeFilters.length + Number(statusScope !== 'active')
   const toolbarActiveFilters: TableActiveFilter[] = [
+    ...(extraActiveFilters ?? []),
     ...(statusScope !== 'active' ? [{
       key: 'statusScope',
       label: '资料状态',
@@ -797,6 +802,7 @@ export function FolioCatalogTable({
         >
           <SearchField clearable ariaLabel={`搜索${catalog.label}`} placeholder={catalog.key === 'locations' ? '搜索地点名称、集团或编号' : '搜索名称、简称或编号'} size="compact" value={query} onValueChange={onQueryChange} />
         </div>
+        {toolbarFilters}
         {hasGrouping ? <ChoiceSelectControl
           label="分组" ariaLabel="分组" allLabel="分组" showEmptyOption={false} sortOptions={false}
           disabled={loadingGrouping}

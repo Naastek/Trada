@@ -73,28 +73,34 @@ describe('Folio runtime', () => {
     vi.mocked(fetch).mockImplementation(async url => String(url).endsWith('/bootstrap') ? json({ ...boot, records }) : json({}))
     renderFolio()
 
-    expect(await screen.findByRole('tab', { name: '华东集团', selected: true })).toBeInTheDocument()
-    const panel = within(screen.getByRole('tabpanel'))
-    expect(await panel.findByText('东区仓库')).toBeInTheDocument()
-    expect(panel.queryByText('西区仓库')).not.toBeInTheDocument()
-    expect(panel.queryByText('旧仓库')).not.toBeInTheDocument()
+    const groupFilter = await screen.findByRole('combobox', { name: '按集团筛选地点' })
+    expect(groupFilter).toHaveTextContent('华东集团')
+    expect(await screen.findByText('东区仓库')).toBeInTheDocument()
+    expect(screen.queryByText('西区仓库')).not.toBeInTheDocument()
+    expect(screen.queryByText('旧仓库')).not.toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('tab', { name: '华西集团' }))
-    expect(await panel.findByText('西区仓库')).toBeInTheDocument()
-    expect(panel.queryByText('东区仓库')).not.toBeInTheDocument()
+    const selectGroup = async (label: string) => {
+      fireEvent.click(screen.getByRole('combobox', { name: '按集团筛选地点' }))
+      const menu = await screen.findByRole('group', { name: '地点集团选项' })
+      fireEvent.click(within(menu).getByRole(label === '全部地点' ? 'button' : 'option', { name: label }))
+    }
+
+    await selectGroup('华西集团')
+    expect(await screen.findByText('西区仓库')).toBeInTheDocument()
+    expect(screen.queryByText('东区仓库')).not.toBeInTheDocument()
     expect(new URLSearchParams(window.location.search).get('group')).toBe(west.id)
 
-    fireEvent.click(screen.getByRole('tab', { name: '空白集团' }))
-    await screen.findByRole('tab', { name: '空白集团', selected: true })
-    expect(panel.queryByText('西区仓库')).not.toBeInTheDocument()
+    await selectGroup('空白集团')
+    await waitFor(() => expect(screen.getByRole('combobox', { name: '按集团筛选地点' })).toHaveTextContent('空白集团'))
+    expect(screen.queryByText('西区仓库')).not.toBeInTheDocument()
 
     act(() => window.history.back())
-    await screen.findByRole('tab', { name: '华西集团', selected: true })
-    expect(panel.getByText('西区仓库')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('combobox', { name: '按集团筛选地点' })).toHaveTextContent('华西集团'))
+    expect(screen.getByText('西区仓库')).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('tab', { name: '全部地点' }))
-    expect(await panel.findByText('旧仓库')).toBeInTheDocument()
-    expect(panel.getByText('东区仓库')).toBeInTheDocument()
+    await selectGroup('全部地点')
+    expect(await screen.findByText('旧仓库')).toBeInTheDocument()
+    expect(screen.getByText('东区仓库')).toBeInTheDocument()
     expect(new URLSearchParams(window.location.search).has('group')).toBe(false)
   })
 
@@ -1136,15 +1142,17 @@ describe('Folio runtime', () => {
     expect(bar.parentElement).toHaveClass('workspace-content')
     expect(bar).toContainElement(screen.getByRole('group', { name: '同步状态读数' }))
   })
-  it('places location creation in the list toolbar after the sticky group tabs', async () => {
+  it('places location group filter and creation inside the list toolbar without a top WorkspaceTabsPage bar', async () => {
     window.history.replaceState(null, '', '/trada/folio/?view=locations')
     renderFolio()
     const bar = await screen.findByRole('group', { name: '同步和资料操作' })
-    const tabs = screen.getByRole('toolbar', { name: '地点集团切换' })
+    const toolbar = screen.getByRole('group', { name: '筛选地点' })
+    const groupFilter = screen.getByRole('combobox', { name: '按集团筛选地点' })
     const create = screen.getByRole('button', { name: '新建地点' })
-    expect(screen.getByRole('group', { name: '筛选地点' })).toContainElement(create)
-    expect(tabs.compareDocumentPosition(create) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(bar.compareDocumentPosition(tabs) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.queryByRole('toolbar', { name: '地点集团切换' })).not.toBeInTheDocument()
+    expect(toolbar).toContainElement(groupFilter)
+    expect(toolbar).toContainElement(create)
+    expect(bar.compareDocumentPosition(toolbar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
   it('refreshes synced records and assigned codes from bootstrap without changing the URL', async () => {
     const syncedRecord = { ...record, code: 'GRP-009', fields: { ...record.fields, '集团名称': '同步后集团' }, version: 2 }

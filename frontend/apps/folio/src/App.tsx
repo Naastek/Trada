@@ -1,5 +1,4 @@
 import { FloatingToolbar } from '@trada/ui/floating'
-import { WorkspaceTabsPage } from '@trada/ui/workspaceTabs'
 import { createEmbedCreateHandoff } from './embedCreateHandoff'
 import { receiveFormDeskEntityDraft } from './formDeskEntityDraft'
 import { PrimaryDeliveryStatus } from './PrimaryDeliveryStatus'
@@ -16,7 +15,7 @@ import { getAppReleaseVersion } from '@trada/shared/releaseVersions'
 import { TRADA_API_BASE_PATHS, TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
 import { appBrandFor, appSwitchOptionsFor } from '@trada/ui/appSwitch'
 import { AccessDeniedScreen, PassAuthRedirectScreen, SessionExpiredDialog } from '@trada/ui/authScreens'
-import { ChoiceSelectField } from '@trada/ui/choiceSelect'
+import { ChoiceSelectControl, ChoiceSelectField } from '@trada/ui/choiceSelect'
 import { Button, TextAction } from '@trada/ui/controls'
 import { PendingCountBadge } from '@trada/ui/pendingCount'
 import { DisplayField, Field, FileInput, FormGrid, SelectField } from '@trada/ui/form'
@@ -1137,6 +1136,22 @@ export default function App() {
       setWarehouseGroup('')
       changeCatalogLocation({ query: '', statusScope: 'active', sort, warehouseGroup: '' })
     },
+    toolbarFilters: catalog.key === 'locations' ? (
+      <ChoiceSelectControl
+        label="地点集团"
+        ariaLabel="按集团筛选地点"
+        allLabel="全部地点"
+        selectedValues={activeWarehouseGroup ? [activeWarehouseGroup] : []}
+        options={warehouseTabs.filter(tab => tab.value !== '')}
+        onSelectedValuesChange={values => void chooseWarehouseGroup(values[0] ?? '')}
+      />
+    ) : null,
+    extraActiveFilters: catalog.key === 'locations' && activeWarehouseGroup ? [{
+      key: 'warehouseGroup',
+      label: '地点集团',
+      value: warehouseTabs.find(tab => tab.value === activeWarehouseGroup)?.label ?? '',
+      onRemove: () => void chooseWarehouseGroup(''),
+    }] : undefined,
     toolbarActions: canCreateMasterData || previewCanCreate ? <Button icon={<Plus size={16} />} variant="primary"
       disabled={previewCanCreate || editingRow || saving || uploading} title={previewCanCreate ? previewEntryTitle : undefined}
       onClick={createRecord}>新建{catalog.label}</Button> : null,
@@ -1301,9 +1316,7 @@ export default function App() {
       {taskCounts?.pending && view !== 'tasks' ? <Button onClick={() => void chooseView('tasks')}>待处理事项<PendingCountBadge count={taskCounts.pending} label="事项" /></Button> : null}
       {!readonlyPreview && readModelMode && boot.actor.isPlatformAdmin && projection?.lastRun?.status === 'failed' ? <Button disabled={retryingProjection || refreshingMasterData || boot.sync.running || saving || uploading} onClick={() => void retryProjection()} loading={retryingProjection}>重试应用同步</Button> : null}
   </div> : null
-  const workspace = view === 'locations'
-    ? <WorkspaceTabsPage title="资料" label="地点集团" beforeTabs={syncReadout} options={warehouseTabs} value={activeWarehouseGroup} onChange={group => void chooseWarehouseGroup(group)}>{secondaryActions}{workspaceContent}</WorkspaceTabsPage>
-    : <Page className={embedded ? 'folio-embedded__page' : undefined} title="资料">{syncReadout}{secondaryActions}{workspaceContent}</Page>
+  const workspace = <Page className={embedded ? 'folio-embedded__page' : undefined} title="资料">{syncReadout}{secondaryActions}{workspaceContent}</Page>
   const openActivityRecord = (id: string) => {
     const record = boot.records.find(item => item.id === id)
     const resolved = record ?? (view === 'history' ? boot.records.find(item => item.legacySkuRecordIds?.includes(id)) : undefined)

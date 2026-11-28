@@ -425,23 +425,23 @@
 }
 
 @keyframes trada-drawer-enter-right {
-  from { opacity: 0; transform: translateX(16px); }
+  from { opacity: 0; transform: translateX(24px); }
   to { opacity: 1; transform: translateX(0); }
 }
 
 @keyframes trada-drawer-exit-right {
   from { opacity: 1; transform: translateX(0); }
-  to { opacity: 0; transform: translateX(16px); }
+  to { opacity: 0; transform: translateX(18px); }
 }
 
 @keyframes trada-drawer-enter-left {
-  from { opacity: 0; transform: translateX(-16px); }
+  from { opacity: 0; transform: translateX(-24px); }
   to { opacity: 1; transform: translateX(0); }
 }
 
 @keyframes trada-drawer-exit-left {
   from { opacity: 1; transform: translateX(0); }
-  to { opacity: 0; transform: translateX(-16px); }
+  to { opacity: 0; transform: translateX(-18px); }
 }
 
 @keyframes trada-drawer-enter-bottom {

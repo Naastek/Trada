@@ -2,6 +2,7 @@ import { act, render } from '@testing-library/react'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { TRADA_MOTION_DURATION_MS } from '@trada/ui/motion'
 import { ContentRefreshTransition } from './ContentRefreshTransition'
 
 const sharedMotionCss = readFileSync(resolve(__dirname, '../../../../../trada/design-system/src/motion.css'), 'utf8')
@@ -87,7 +88,7 @@ describe('ContentRefreshTransition', () => {
     expect(root).toHaveClass('trada-content-transition--pulse-a')
 
     act(() => {
-      vi.advanceTimersByTime(260)
+      vi.advanceTimersByTime(TRADA_MOTION_DURATION_MS.page)
     })
 
     expect(root).not.toHaveClass('trada-content-transition--animating')
