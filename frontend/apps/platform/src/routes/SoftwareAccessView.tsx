@@ -3,6 +3,7 @@ import { ChevronDown, Plus, Settings2 } from 'lucide-react'
 import type { ModuleKey } from '@trada/shared/moduleAccess'
 import { Checkbox } from '@trada/ui/checkbox'
 import { Button, TextAction } from '@trada/ui/controls'
+import { SearchField } from '@trada/ui/form'
 import { FloatingPopover } from '@trada/ui/floating'
 import { RowActions } from '@trada/ui/layout'
 import { ScrollArea } from '@trada/ui/scrollArea'
@@ -563,13 +564,14 @@ export function SoftwareAccessView({
         }
         summary={`已开通 ${data?.members.length ?? 0} / ${activeCountsByApp.totalActive} 人`}
       >
-        <input
-          aria-label="搜索授权成员"
+        <SearchField
+          ariaLabel="搜索授权成员"
           className="pa-search-input"
+          clearable
           placeholder="搜索成员姓名或用户名"
-          type="search"
+          size="compact"
           value={search}
-          onChange={(e) => setSearch(e.target.value)}
+          onValueChange={setSearch}
         />
         <Checkbox checked={showUnauthorized} size="compact" onCheckedChange={setShowUnauthorized}>
           <span>显示未开通成员（{unauthorizedActiveAccounts.length}）</span>

@@ -671,7 +671,7 @@ describe('App account management', () => {
 
     await userEvent.click(screen.getByRole('button', { name: '打开所有应用' }))
 
-    const switcher = screen.getByRole('navigation', { name: '所有应用' })
+    const [switcher] = screen.getAllByRole('navigation', { name: '所有应用' })
     expect(within(switcher).getByRole('link', { name: 'Stoka 计划' })).toHaveAttribute('href', '/trada/stoka/')
     expect(within(switcher).getByRole('link', { name: 'FormDesk 制单' })).toHaveAttribute('href', '/trada/formdesk/')
     expect(within(switcher).getByRole('link', { name: 'PassAuth 账号' })).toHaveAttribute('href', '/trada/passauth/')

@@ -293,7 +293,7 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin, onOpenIdent
           <div><h3 id="feishu-config-workspace-heading">{draft.name || selectedSummary.name || '飞书连接'}</h3><p>{isEditingConnection ? '编辑期间会自动保存管理员草稿；只有点击“保存连接配置”才会正式启用更改。' : connection ? '配置默认锁定，避免误改凭据和审批映射。' : connectionDraft ? '已保存管理员草稿，尚未正式启用；点击“编辑配置”继续完善并保存。' : '尚未配置飞书连接；点击“编辑配置”填写应用凭据和审批映射。'}</p></div>
           <div className="feishu-config-workspace__actions">
             {connection && onOpenIdentityMappings ? <Button disabled={saving} icon={<UsersRound size={15} />} onClick={() => onOpenIdentityMappings(connection.id)}>账号绑定管理</Button> : null}
-            {!connection && connectionDraft?.updatedAt ? <Button disabled={saving} icon={<Trash2 size={15} />} onClick={() => void deleteDraft(connectionDraft.id ?? selectedConnectionId, connectionDraft.name)}>删除草稿</Button> : null}
+            {!connection && connectionDraft?.updatedAt ? <Button disabled={saving} icon={<Trash2 size={15} />} variant="danger-subtle" onClick={() => void deleteDraft(connectionDraft.id ?? selectedConnectionId, connectionDraft.name)}>删除草稿</Button> : null}
             {isEditingConnection ? <><span className="feishu-status-chip">编辑中</span><Button disabled={saving} icon={<X size={15} />} onClick={() => void stopEditing()}>退出编辑</Button></> : <Button icon={<Pencil size={15} />} variant="primary" onClick={() => setIsEditingConnection(true)}>编辑配置</Button>}
           </div>
         </header>

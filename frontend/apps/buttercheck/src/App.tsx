@@ -9,6 +9,7 @@ import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtime
 import { AccessDeniedScreen, PassAuthRedirectScreen, SessionExpiredDialog } from '@trada/ui/authScreens'
 import { appBrandFor, appSwitchOptionsFor } from '@trada/ui/appSwitch'
 import { Button } from '@trada/ui/controls'
+import { ContentRefreshTransition } from '@trada/ui/motion'
 import { ErrorState, FullscreenState, LoadingState } from '@trada/ui/states'
 import { notifySessionRevoked, useIdleSessionGuard } from '@trada/ui/sessionGuard'
 import { checkPassAuthSession } from '../../../integrations/passAuthSession'
@@ -231,36 +232,38 @@ export default function App() {
     {loading ? (
       <LoadingState variant="page" message="正在加载 Buttercheck…" />
     ) : (
-      <Suspense fallback={<LoadingState variant="page" message="正在加载 Buttercheck…" />}>
-        <ButtercheckMainContent
-          task={task}
-          batch={batch}
-          checks={checks}
-          hasMaterials={hasMaterials}
-          backendGenerationValue={backendGenerationValue}
-          busy={busy}
-          error={error}
-          dialog={dialog}
-          previewZoom={previewZoom}
-          files={files}
-          pastedText={pastedText}
-          evidenceReady={evidenceReady}
-          currentBackendGeneration={currentBackendGeneration}
-          onClearError={() => setError('')}
-          onSetDialog={setDialog}
-          onSetPreviewZoom={setPreviewZoom}
-          onSetFiles={setFiles}
-          onSetPastedText={setPastedText}
-          onSetBatchId={setBatchId}
-          onEvidenceReady={(id, ok) => setEvidenceReady((current) => ({ ...current, [id]: ok }))}
-          onOpenOriginal={(material) => void openOriginal(material)}
-          onOpenEvidence={(evidence, imageLabel, tone) => void openEvidence(evidence, imageLabel, tone)}
-          onMutate={(work, message, onSuccess) => void mutate(work, message, onSuccess)}
-          onUploadFiles={(supersedes) => void uploadFiles(supersedes)}
-          onRestartCheck={() => void restartCheck()}
-          onCloseSupplement={closeSupplement}
-        />
-      </Suspense>
+      <ContentRefreshTransition transitionKey={`${task?.id ?? 'empty'}:${batch?.id ?? 'none'}`}>
+        <Suspense fallback={<LoadingState variant="page" message="正在加载 Buttercheck…" />}>
+          <ButtercheckMainContent
+            task={task}
+            batch={batch}
+            checks={checks}
+            hasMaterials={hasMaterials}
+            backendGenerationValue={backendGenerationValue}
+            busy={busy}
+            error={error}
+            dialog={dialog}
+            previewZoom={previewZoom}
+            files={files}
+            pastedText={pastedText}
+            evidenceReady={evidenceReady}
+            currentBackendGeneration={currentBackendGeneration}
+            onClearError={() => setError('')}
+            onSetDialog={setDialog}
+            onSetPreviewZoom={setPreviewZoom}
+            onSetFiles={setFiles}
+            onSetPastedText={setPastedText}
+            onSetBatchId={setBatchId}
+            onEvidenceReady={(id, ok) => setEvidenceReady((current) => ({ ...current, [id]: ok }))}
+            onOpenOriginal={(material) => void openOriginal(material)}
+            onOpenEvidence={(evidence, imageLabel, tone) => void openEvidence(evidence, imageLabel, tone)}
+            onMutate={(work, message, onSuccess) => void mutate(work, message, onSuccess)}
+            onUploadFiles={(supersedes) => void uploadFiles(supersedes)}
+            onRestartCheck={() => void restartCheck()}
+            onCloseSupplement={closeSupplement}
+          />
+        </Suspense>
+      </ContentRefreshTransition>
     )}
   </AppShell></FeishuSettingsProvider></AccountThemeProvider>
 }

@@ -248,7 +248,7 @@ describe('App', () => {
   })
 
   it('uses shared motion for dropdowns and the shared modal shell', () => {
-    expect(sharedInputStyles).toContain('.choice-select-popover {')
+    expect(sharedInputStyles).toContain('.choice-select-popover > .trada-floating-surface__viewport {')
     expect(sharedFloatingStyles).toContain(".trada-floating-layer[data-state='open'] > .trada-floating-surface")
     expect(sharedFloatingStyles).toContain('animation: trada-floating-enter var(--trada-motion-duration-fast)')
     expect(appStyles).not.toMatch(/\.choice-select-popover\s*\{[^}]*animation:/s)
@@ -352,7 +352,7 @@ describe('App', () => {
     await userEvent.click(screen.getByRole('button', { name: '往来主体' }))
     expect(screen.queryByRole('checkbox', { name: '李子钊' })).not.toBeInTheDocument()
 
-    await userEvent.click(screen.getByRole('button', { name: '签章' }))
+    await userEvent.click(screen.getByRole('button', { name: '印章与签名' }))
     expect(await screen.findByRole('heading', { name: '印章与签名' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /编辑签章素材/ })).not.toBeInTheDocument()
     expect(screen.queryByLabelText('素材类型')).not.toBeInTheDocument()

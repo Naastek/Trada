@@ -516,24 +516,22 @@ export default function App() {
     return (
       <AccountThemeProvider toastEventName="richer:toast" authUserId={shellSnapshot.authUserId}>
         <SummaryPreferencesProvider appId="richer" userId={isReadOnlyPreviewActive() ? null : shellSnapshot.authUserId}>
-          <FeishuSettingsProvider key={shellSnapshot.authUserId} disabled>
-            <AppShell
-              appSwitchOptions={RICHER_APP_SWITCH_OPTIONS}
-              brand={RICHER_BRAND}
-              collapsed={collapsed}
-              version={getAppReleaseVersion("richer")}
-              footer={
-                <SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={{ displayName: shellSnapshot.displayName, role: shellSnapshot.isPlatformAdmin ? "系统管理员" : "普通用户" }}>
-                  <SidebarUserMenuAction icon={<LogOut aria-hidden="true" size={16} />} disabled label="退出登录" onClick={() => undefined} />
-                </SidebarUserMenu>
-              }
-              mobile={{ productActions: <FeishuSettingsMobileAction />, subtitle: shellSnapshot.displayName, menuOpen: false, onToggleMenu: () => undefined, menu: null }}
-              nav={<nav aria-label="Richer 主导航" className="nav-list richer-nav">{shellGroups}</nav>}
-              onToggleCollapsed={() => setCollapsed((value) => !value)}
-            >
-              <LoadingState variant="page" message="正在加载 Richer…" />
-            </AppShell>
-          </FeishuSettingsProvider>
+          <AppShell
+            appSwitchOptions={RICHER_APP_SWITCH_OPTIONS}
+            brand={RICHER_BRAND}
+            collapsed={collapsed}
+            version={getAppReleaseVersion("richer")}
+            footer={
+              <SidebarUserMenu userIdentity={{ displayName: shellSnapshot.displayName, role: shellSnapshot.isPlatformAdmin ? "系统管理员" : "普通用户" }}>
+                <SidebarUserMenuAction icon={<LogOut aria-hidden="true" size={16} />} disabled label="退出登录" onClick={() => undefined} />
+              </SidebarUserMenu>
+            }
+            mobile={{ subtitle: shellSnapshot.displayName, menuOpen: false, onToggleMenu: () => undefined, menu: null }}
+            nav={<nav aria-label="Richer 主导航" className="nav-list richer-nav">{shellGroups}</nav>}
+            onToggleCollapsed={() => setCollapsed((value) => !value)}
+          >
+            <LoadingState variant="page" message="正在加载 Richer…" />
+          </AppShell>
         </SummaryPreferencesProvider>
       </AccountThemeProvider>
     );
