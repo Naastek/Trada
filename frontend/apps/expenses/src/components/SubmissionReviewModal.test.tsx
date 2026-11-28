@@ -108,7 +108,7 @@ describe('SubmissionReviewModal', () => {
     document.body.removeAttribute('tabindex')
     expect(document.activeElement).toBe(document.body)
     rerender(<SubmissionReviewModal {...props} error="请求失败" />)
-    const dialog = screen.getByRole('dialog', { name: '提交前核对发票' })
+    const dialog = screen.getByRole('dialog', { name: '流程信息与发票核对' })
     expect(dialog).toHaveFocus()
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
     expect(props.onClose).toHaveBeenCalledOnce()
@@ -117,31 +117,40 @@ describe('SubmissionReviewModal', () => {
 
   it('keeps a focused review field when a submission error arrives', () => {
     const { props, rerender } = renderModal({ items: [firstItem] })
-    const field = screen.getByRole('textbox', { name: '报销用途说明（选填）' })
+    const field = screen.getByRole('textbox', { name: '报销事由补充（选填）' })
     field.focus()
     rerender(<SubmissionReviewModal {...props} error="请求失败" />)
     expect(field).toHaveFocus()
   })
 
-  it('shows a read-only flow summary without technical ids when only one flow is available', () => {
-    renderModal({ items: [firstItem] })
+  it('omits the duplicate top connection summary and shows category totals without repeating the applicant name', () => {
+    renderModal({ items: [firstItem, secondItem] })
 
     expect(screen.queryByRole('button', { name: '选择飞书组织' })).not.toBeInTheDocument()
-    expect(screen.getByText('提交至：飞书费用报销')).toBeInTheDocument()
-    expect(screen.getByText('申请人：飞书用户')).toBeInTheDocument()
+    expect(screen.queryByText(/^提交至：/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/^申请人：/)).not.toBeInTheDocument()
     expect(screen.queryByText('feishu-1')).not.toBeInTheDocument()
+    expect(screen.getByText('飞书用户')).toBeInTheDocument()
+    const totalCard = screen.getByText('本次流程合计').closest<HTMLElement>('.submission-review__batch-total')!
+    expect(totalCard).toHaveTextContent('¥168.00')
+    expect(totalCard).toHaveTextContent('共 2 张发票')
+    expect(totalCard).not.toHaveTextContent('Operator')
+    const breakdown = within(totalCard).getByRole('list', { name: '各类目金额汇总' })
+    expect(breakdown).toHaveTextContent('交通费（1 张）')
+    expect(breakdown).toHaveTextContent('¥48.00')
+    expect(breakdown).toHaveTextContent('招待费（1 张）')
+    expect(breakdown).toHaveTextContent('¥120.00')
   })
 
   it('keeps the workflow fixed inside the modal and invalidates proof when its saved target changes', () => {
     const { props, rerender } = renderModal({ items: [firstItem], targetLabel: '上海实创，费用报销', preview: { ...preview, connectionName: '上海实创' } })
-    expect(screen.getByText('提交至：上海实创，费用报销')).toBeInTheDocument()
     expect(screen.queryByRole('combobox', { name: '选择报销流程' })).not.toBeInTheDocument()
     expect(screen.queryByRole('combobox', { name: '选择飞书组织' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '确认本张无误' }))
     expect(screen.getByRole('button', { name: '确认并提交' })).toBeEnabled()
     rerender(<SubmissionReviewModal {...props} connectionId="configured-alternative" targetLabel="广荟食品，费用报销" preview={{ ...preview, connectionId: 'configured-alternative', connectionName: '广荟食品' }} />)
-    expect(screen.getByText('提交至：广荟食品，费用报销')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '请先核对全部 1 张发票' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '确认本张无误' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '确认并提交' })).not.toBeInTheDocument()
     expect(screen.queryByRole('combobox', { name: '选择报销流程' })).not.toBeInTheDocument()
   })
 
@@ -164,30 +173,30 @@ describe('SubmissionReviewModal', () => {
   it('distinguishes the selected legal company from the approval connection', () => {
     const companyField = { widgetId: 'configured-company', name: '所属公司', required: true, options: [{ value: 'legal-company', label: '合成公司甲' }] }
     const { props, rerender } = renderModal({ companyOptionId: 'legal-company', preview: { ...preview, connectionName: '广荟食品', companyField } })
-    expect(screen.getByText('提交至：广荟食品')).toBeInTheDocument()
-    expect(screen.getByText('所属公司：合成公司甲')).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: '选择所属公司' })).toHaveTextContent('合成公司甲')
+    expect(screen.getByRole('status', { name: '提交条件' })).not.toHaveTextContent('选择所属公司')
     rerender(<SubmissionReviewModal {...props} companyOptionId="" />)
-    expect(screen.getByText('所属公司：待选择')).toBeInTheDocument()
+    expect(screen.getByRole('status', { name: '提交条件' })).toHaveTextContent('选择所属公司')
     rerender(<SubmissionReviewModal {...props} preview={{ ...preview, connectionName: '广荟食品', workflowFields: [{ widgetId: 'company-workflow', selectionKey: 'company-choice', name: '公司名称', type: 'radioV2', required: true, placement: 'topLevel', categories: [], options: [{ value: 'company-b', label: '合成公司乙' }] }] }} workflowValues={{ 'company-choice': 'company-b' }} />)
-    expect(screen.getByText('公司名称：合成公司乙')).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: '选择公司名称' })).toHaveTextContent('合成公司乙')
   })
 
   it('shows the original connection on a revision without offering a company switch', () => {
     renderModal({ isRevision: true, items: [firstItem], preview: { ...preview, connectionName: '上海实创' } })
-    expect(screen.getByText('提交至：上海实创')).toBeInTheDocument()
-    expect(screen.getByText('沿原审批重新提交，审批连接和审批流程保持不变。')).toBeInTheDocument()
+    expect(screen.getByText('上海实创')).toBeInTheDocument()
+    expect(screen.getByText(/沿原审批重新提交.*审批连接和审批流程保持不变。/)).toBeInTheDocument()
     expect(screen.queryByRole('combobox', { name: '选择飞书组织' })).not.toBeInTheDocument()
     expect(screen.queryByText(/可切换至/)).not.toBeInTheDocument()
   })
 
-  it('collects an optional purpose description for the top of the reimbursement reason', () => {
+  it('collects an optional purpose description with inline placeholder guidance', () => {
     const onReimbursementPurposeChange = vi.fn()
     renderModal({ onReimbursementPurposeChange, reimbursementPurpose: '用于客户项目现场沟通' })
 
-    const field = screen.getByLabelText('报销用途说明（选填）')
+    const field = screen.getByLabelText('报销事由补充（选填）')
     expect(field).toHaveValue('用于客户项目现场沟通')
     expect(field).toHaveAttribute('maxlength', '500')
-    expect(screen.getByText(/显示在飞书“报销事由”的最上方/)).toBeInTheDocument()
+    expect(field).toHaveAttribute('placeholder', '这段文字会显示在飞书“报销事由”的最上方，仅用于说明本次报销的用途。')
     fireEvent.change(field, { target: { value: '补充后的用途说明' } })
     expect(onReimbursementPurposeChange).toHaveBeenCalledWith('补充后的用途说明')
   })
@@ -201,15 +210,17 @@ describe('SubmissionReviewModal', () => {
     expect(api.batchItemReadablePreviewUrl).toHaveBeenCalledWith('batch-1', 'invoice-1', 1)
   })
 
-  it('keeps invoice review and final submission actions beside the top preview controls', () => {
+  it('merges review confirmation and final submission into one action beside the top preview controls', () => {
     renderModal({ items: [firstItem] })
 
     const controls = screen.getByRole('region', { name: '预览与提交操作' })
-    const preview = screen.getByRole('region', { name: '发票预览：交通费.pdf' })
+    const previewEl = screen.getByRole('region', { name: '发票预览：交通费.pdf' })
 
     expect(within(controls).getByRole('button', { name: '确认本张无误' })).toBeInTheDocument()
-    expect(within(controls).getByRole('button', { name: '请先核对全部 1 张发票' })).toBeInTheDocument()
-    expect(controls.compareDocumentPosition(preview) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(within(controls).queryByRole('button', { name: '确认并提交' })).not.toBeInTheDocument()
+    expect(controls.compareDocumentPosition(previewEl) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    fireEvent.click(within(controls).getByRole('button', { name: '确认本张无误' }))
+    expect(within(controls).getByRole('button', { name: '确认并提交' })).toBeEnabled()
   })
 
   it('reviews invoices in the same ascending issue-date order as the exports', () => {
@@ -236,7 +247,7 @@ describe('SubmissionReviewModal', () => {
     expect(highlights).toHaveTextContent('交通服务')
     expect(screen.getAllByLabelText('PDF 下方信息栏').find((element) => !element.closest('[hidden]'))).toHaveTextContent('报销日期 2026-07-24')
     expect(screen.getAllByLabelText('PDF 下方信息栏').find((element) => !element.closest('[hidden]'))).toHaveTextContent('备注 客户拜访')
-    expect(screen.getByRole('button', { name: '请先核对全部 2 张发票' })).toBeDisabled()
+    expect(screen.queryByRole('button', { name: '确认并提交' })).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: '确认本张并查看下一张' }))
     const image = screen.getByRole('img', { name: '发票预览：招待费.jpg' })
@@ -317,7 +328,7 @@ describe('SubmissionReviewModal', () => {
     const { rerender, props } = renderModal({ items: [firstItem], onWorkflowValueChange, preview: guanghuiPreview, workflowValues: {} })
 
     expect(screen.getByText('广荟食品审批信息')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '请先核对全部 1 张发票' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '确认本张无误' })).toBeEnabled()
     fireEvent.click(screen.getByRole('combobox', { name: '选择公司名称' }))
     fireEvent.click(screen.getByRole('option', { name: '广荟食品' }))
     expect(onWorkflowValueChange).toHaveBeenCalledWith('company', 'guanghui')
@@ -373,12 +384,15 @@ describe('SubmissionReviewModal', () => {
     }
     renderModal({ companyOptionId: '', connectSelections: {}, items: [firstItem], preview: blockedPreview })
 
-    expect(screen.getByRole('status', { name: '提交条件' })).toHaveTextContent('还差 4 项即可提交')
-    expect(screen.getByRole('status', { name: '提交条件' })).toHaveTextContent('核对剩余 1 张发票')
-    expect(screen.getByRole('status', { name: '提交条件' })).toHaveTextContent('选择所属公司')
-    expect(screen.getByRole('status', { name: '提交条件' })).toHaveTextContent('选择差旅费 → 出差申请')
-    expect(screen.getByRole('status', { name: '提交条件' })).toHaveTextContent('选择团建费 → 活动经费申请')
-    expect(screen.getByRole('button', { name: '请先核对全部 1 张发票' })).toBeDisabled()
+    const requirements = screen.getByRole('status', { name: '提交条件' })
+    expect(requirements.closest('.submission-review__titlebar')).not.toBeNull()
+    expect(requirements).toHaveTextContent('还差 4 项即可提交')
+    expect(requirements).toHaveTextContent('核对剩余 1 张发票')
+    expect(requirements).toHaveTextContent('选择所属公司')
+    expect(requirements).toHaveTextContent('选择差旅费 → 出差申请')
+    expect(requirements).toHaveTextContent('选择团建费 → 活动经费申请')
+    fireEvent.click(screen.getByRole('button', { name: '确认本张无误' }))
+    expect(screen.getByRole('button', { name: '确认并提交' })).toBeDisabled()
   })
 
   it('lets the user explicitly select the newest approved option for every missing association', () => {
@@ -490,7 +504,7 @@ describe('SubmissionReviewModal', () => {
 
     await waitFor(() => expect(onSaveItem).toHaveBeenCalledWith(firstItem, { classification_category: '交通费', amount: 52.3, invoice_type: '普通发票', tax_amount: null, note: '客户拜访' }))
     expect(within(metadata).getByRole('button', { name: '¥52.30' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '请先核对全部 2 张发票' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '确认本张并查看下一张' })).toBeEnabled()
   })
 
   it('keeps the workflow fixed and submission disabled while saving a reviewed invoice', async () => {
@@ -504,7 +518,7 @@ describe('SubmissionReviewModal', () => {
     fireEvent.click(screen.getByRole('button', { name: '保存本张修改' }))
 
     expect(screen.queryByRole('combobox', { name: '选择飞书组织' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /请先核对全部/ })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '确认本张并查看下一张' })).toBeDisabled()
     resolveSave?.({ ...firstItem, amount_cents: 5230 })
     await waitFor(() => expect(within(metadata).getByRole('button', { name: '¥52.30' })).toBeEnabled())
   })
@@ -513,7 +527,6 @@ describe('SubmissionReviewModal', () => {
     renderModal({ loadingConnection: true })
 
     expect(screen.queryByRole('combobox', { name: '选择飞书组织' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '正在加载报销流程…' })).toBeDisabled()
     expect(screen.getByRole('button', { name: '¥48.00' })).toBeDisabled()
     expect(screen.getByRole('button', { name: '按指定类目重新识别' })).toBeDisabled()
     expect(screen.getByRole('button', { name: '确认本张并查看下一张' })).toBeDisabled()

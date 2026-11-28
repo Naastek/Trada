@@ -47,7 +47,7 @@ describe('Workbench', () => {
 
     const queue = screen.getByRole('complementary', { name: '上传队列' }).querySelector<HTMLElement>('.workbench-queue')!
     const queueRow = within(queue).getByText(specialInvoice.original_filename).closest('.workbench-queue__row')
-    const board = screen.getByRole('heading', { name: '分类审核看板' }).closest<HTMLElement>('.workbench-review')!
+    const board = screen.getByRole('region', { name: '分类审核看板' }).querySelector<HTMLElement>('.workbench-review')!
     const boardCard = within(board).getByText(specialInvoice.original_filename).closest('.workbench-item')
 
     expect(queueRow).toHaveClass('workbench-queue__row--special-vat')
@@ -124,16 +124,14 @@ describe('Workbench', () => {
     expect(screen.queryByText('一次下载台账与附件 PDF')).not.toBeInTheDocument()
     expect(screen.queryByText('每次导入都会追加在这里，并自动进入右侧分类。')).not.toBeInTheDocument()
     expect(screen.queryByText('勾选多张后，右键任意已选发票批量归类；也可拖动单张调整。')).not.toBeInTheDocument()
-    const heading = screen.getByRole('heading', { name: '分类审核看板' })
-    const titleRow = heading.closest('.panel-title-row')
-    expect(titleRow).not.toBeNull()
-    expect(within(titleRow as HTMLElement).getByRole('button', { name: '批量归类说明' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '分类审核看板' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '批量归类说明' })).not.toBeInTheDocument()
   })
 
   it('keeps the new-batch guidance before the first import', () => {
     renderLoaded()
 
-    expect(screen.getByText('新报销批次')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '新报销批次' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '创建批次并自动分类' })).toBeDisabled()
     expect(screen.queryByRole('note', { name: '提交前待完成事项' })).not.toBeInTheDocument()
     expect(screen.queryByText('上传后自动识别、查重并分类。')).not.toBeInTheDocument()
@@ -144,8 +142,8 @@ describe('Workbench', () => {
     expect(screen.getByRole('button', { name: '其他附件上传区' })).toHaveTextContent('选择、拖拽或粘贴附件支持格式PDFJPGPNG')
     expect(screen.queryByText('选择后自动上传，行程单、支付记录等')).not.toBeInTheDocument()
     expect(screen.getAllByText('PDF').every((item) => item.classList.contains('file-input-format'))).toBe(true)
-    expect(screen.getByText('28')).toHaveClass('workbench-attachment-limit')
-    expect(screen.getByText('28').closest('p')).toHaveTextContent('最多 28 个附件')
+    expect(screen.getByText('付费截图，行程单等')).toBeInTheDocument()
+    expect(screen.queryByText(/最多 .* 个附件/)).not.toBeInTheDocument()
     expect(screen.queryByText('尚未添加报销文件。')).not.toBeInTheDocument()
     expect(screen.getByRole('group', { name: '报销类目' })).toBeInTheDocument()
     expect(screen.getByText('选择发票后显示预览')).toBeInTheDocument()
@@ -239,7 +237,7 @@ describe('Workbench', () => {
     openDetail(autoItem.original_filename)
 
     const queue = screen.getByRole('complementary', { name: '上传队列' }).querySelector<HTMLElement>('.workbench-queue')!
-    const review = screen.getByRole('heading', { name: '分类审核看板' }).closest<HTMLElement>('.workbench-review')!
+    const review = screen.getByRole('region', { name: '分类审核看板' }).querySelector<HTMLElement>('.workbench-review')!
     const detail = screen.getByRole('complementary', { name: '发票详情' }).querySelector<HTMLElement>('.workbench-detail')!
     queue.scrollTop = 20
     detail.scrollTop = 5
@@ -328,7 +326,8 @@ describe('Workbench', () => {
     render(<ToastProvider eventName={EXPENSES_TOAST_EVENT}><Workbench activeBatchId={batch.id} categories={['交通费']} onActiveBatchChange={onActiveBatchChange} /></ToastProvider>)
 
     expect(await screen.findByRole('button', { name: '拖动 交通发票.pdf 以调整分类' })).toBeInTheDocument()
-    expect(screen.getByText(/当前：未命名批次/)).toBeInTheDocument()
+    const tablist = screen.getByRole('tablist', { name: '报销批次' })
+    expect(within(tablist).getByRole('tab', { name: /^未命名批次/ })).toHaveAttribute('aria-selected', 'true')
     expect(api.fetchBatch).toHaveBeenCalledWith(batch.id)
     expect(onActiveBatchChange).not.toHaveBeenCalledWith(null)
   })
@@ -342,7 +341,7 @@ describe('Workbench', () => {
     const rendered = render(<Workbench activeBatchId={batch.id} categories={['交通费']} onActiveBatchChange={vi.fn()} />)
 
     expect(await screen.findByRole('button', { name: '拖动 交通发票.pdf 以调整分类' })).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: /打开：八月报销/ }))
+    fireEvent.click(within(screen.getByRole('tablist', { name: '报销批次' })).getByRole('tab', { name: /^八月报销/ }))
 
     expect(screen.queryByRole('button', { name: '拖动 交通发票.pdf 以调整分类' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '创建批次并自动分类' })).toBeDisabled()
@@ -361,27 +360,49 @@ describe('Workbench', () => {
     expect(await screen.findByRole('button', { name: '拖动 八月交通发票.pdf 以调整分类' })).toBeInTheDocument()
   })
 
-  it('shows timestamps for every recent batch', async () => {
-    api.fetchBatches.mockResolvedValue({ batches: [{ ...batch, title: '七月报销', item_count: 3 }] })
+  it('renders batch switching as horizontal document tabs at the top without helper copy', async () => {
+    api.fetchBatches.mockResolvedValue({ batches: [{ ...batch, title: '报销批次 2026-11-18 12:18', item_count: 3 }] })
     render(<Workbench categories={['交通费']} />)
 
-    expect(await screen.findByText(/创建 .*，更新 /)).toBeInTheDocument()
+    const tablist = await screen.findByRole('tablist', { name: '报销批次' })
+    expect(within(tablist).getByRole('tab', { name: '2026-11-18 12:18（3）' })).toBeInTheDocument()
+    expect(within(tablist).getByRole('button', { name: '关闭 2026-11-18 12:18（3）' })).toBeInTheDocument()
+    expect(within(tablist).getByRole('button', { name: '新建报销批次' })).toBeInTheDocument()
+    expect(screen.queryByText(/报销批次 2026-11-18/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/每个账号最多保留 .* 个未提交批次/)).not.toBeInTheDocument()
   })
 
-  it('labels persisted itinerary attachments separately from invoice counts', async () => {
-    api.fetchBatches.mockResolvedValue({ batches: [{ ...batch, title: '出租车报销', item_count: 2, attachment_count: 1 }] })
-    render(<Workbench categories={['交通费']} />)
+  it('confirms and deletes the oldest batch before creating a new one when six batches already exist', async () => {
+    const existing = Array.from({ length: 6 }, (_, index) => ({
+      ...batch,
+      id: `batch-${index + 1}`,
+      title: `2026-11-0${index + 1} 10:00`,
+      item_count: index + 1,
+      created_at: `2026-11-0${index + 1}T02:00:00.000Z`,
+      updated_at: `2026-11-0${index + 1}T02:00:00.000Z`,
+    }))
+    const onActiveBatchChange = vi.fn()
+    api.fetchBatches.mockResolvedValue({ batches: [...existing].reverse() })
+    api.fetchBatch.mockResolvedValue({ batch: existing[5]!, items: [autoItem], exceptions: [] })
+    api.deleteBatch.mockResolvedValue({ deleted: existing[0]!.id })
+    render(<ToastProvider eventName={EXPENSES_TOAST_EVENT}><Workbench activeBatchId={existing[5]!.id} categories={['交通费']} onActiveBatchChange={onActiveBatchChange} /></ToastProvider>)
 
-    expect(await screen.findByText(/打开：出租车报销（2 张发票，1 个其他附件；/)).toBeInTheDocument()
-    expect(screen.queryByText(/2 个文件/)).not.toBeInTheDocument()
-  })
+    await screen.findByRole('button', { name: '拖动 交通发票.pdf 以调整分类' })
+    fireEvent.click(screen.getByRole('button', { name: '新建报销批次' }))
 
-  it('shows where to delete old batches before the account reaches its limit', async () => {
-    api.fetchBatches.mockResolvedValue({ batches: [{ ...batch, item_count: 1 }] })
-    render(<Workbench categories={['交通费']} />)
+    const dialog = await screen.findByRole('dialog', { name: '未提交批次已达上限（6 个）' })
+    expect(dialog).toHaveTextContent('2026-11-01 10:00')
+    fireEvent.click(within(dialog).getByRole('button', { name: '取消' }))
+    expect(api.deleteBatch).not.toHaveBeenCalled()
 
-    expect(await screen.findByText('每个账号最多保留 3 个未提交批次；达到上限后，请在这里删除旧批次。')).toBeInTheDocument()
-    expect(screen.getByText('切换报销批次（1）')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '新建报销批次' }))
+    const confirmDialog = await screen.findByRole('dialog', { name: '未提交批次已达上限（6 个）' })
+    fireEvent.click(within(confirmDialog).getByRole('button', { name: '删除最旧批次并新建' }))
+
+    await waitFor(() => expect(api.deleteBatch).toHaveBeenCalledWith('batch-1'))
+    await waitFor(() => expect(onActiveBatchChange).toHaveBeenLastCalledWith(null))
+    expect(screen.queryByRole('tab', { name: /^2026-11-01 10:00/ })).not.toBeInTheDocument()
+    expect(screen.getByText('已自动删除最旧批次“2026-11-01 10:00”。')).toBeInTheDocument()
   })
 
   it('deletes an active batch after confirmation and clears its selection', async () => {
@@ -392,7 +413,7 @@ describe('Workbench', () => {
     render(<ToastProvider eventName={EXPENSES_TOAST_EVENT}><Workbench activeBatchId={batch.id} categories={['交通费']} onActiveBatchChange={onActiveBatchChange} /></ToastProvider>)
 
     await screen.findByRole('button', { name: '拖动 交通发票.pdf 以调整分类' })
-    fireEvent.click(screen.getByRole('button', { name: /删除批次：未命名批次/ }))
+    fireEvent.click(screen.getByRole('button', { name: /关闭 未命名批次/ }))
     expect(await screen.findByRole('heading', { name: '删除报销批次' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '删除批次' }))
 

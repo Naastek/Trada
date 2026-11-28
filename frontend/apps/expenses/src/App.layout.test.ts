@@ -31,16 +31,17 @@ describe('Expenses workbench desktop layout', () => {
   })
 
   it('keeps compact file rows aligned without empty leading gutters', () => {
-    // The text delete action must size to its complete label rather than an icon-width slot.
-    expect(css).toMatch(/\.workbench-queue__row \{[^}]*grid-template-columns: 22px minmax\(0, 1fr\) auto;[^}]*column-gap: 3px;/)
-    expect(css).toMatch(/\.workbench-queue__item \{[^}]*grid-template-columns: 22px minmax\(0, 1fr\) auto;[^}]*gap: 5px;[^}]*padding: 8px 2px;/)
-    expect(css).toMatch(/\.workbench-queue__index \{[^}]*width: 22px;[^}]*justify-content: center;[^}]*background: var\(--color-surface-alt\);/)
+    expect(css).toMatch(/\.workbench-queue__row \{[^}]*grid-template-columns: auto minmax\(0, 1fr\);[^}]*column-gap: 8px;/)
+    expect(css).toMatch(/\.workbench-queue__card \{[^}]*grid-template-columns: minmax\(0, 1fr\) auto;/)
+    expect(css).toMatch(/\.workbench-queue__item \{[^}]*padding: 8px 10px;/)
+    expect(css).toMatch(/\.workbench-queue__index \{[^}]*background: var\(--color-surface-alt\);/)
     expect(css).toMatch(/\.workbench-itinerary-list li \{[^}]*grid-template-columns: minmax\(0, 1fr\) auto auto;/)
   })
 
-  it('preserves special VAT identity together with queue and board selection states', () => {
-    expect(css).toMatch(/\.workbench-queue__row--special-vat\.workbench-queue__row--checked \{[^}]*background: var\(--color-brand-soft\);[^}]*0 0 0 1px var\(--color-brand\);/)
-    expect(css).toMatch(/\.workbench-item--special-vat\.workbench-item--selected, \.workbench-item--special-vat\.workbench-item--checked \{[^}]*background: var\(--color-brand-soft\);[^}]*0 0 0 1px var\(--color-brand\);/)
+  it('preserves special VAT identity together with queue and board selection states without left inset bars', () => {
+    expect(css).toMatch(/\.workbench-queue__row--special-vat\.workbench-queue__row--checked \.workbench-queue__card \{[^}]*background: var\(--color-brand-soft\);/)
+    expect(css).toMatch(/\.workbench-item--special-vat\.workbench-item--selected, \.workbench-item--special-vat\.workbench-item--checked \{[^}]*background: var\(--color-brand-soft\);/)
+    expect(css).not.toMatch(/inset [34]px 0 0/)
   })
 
   it('keeps the review toolbar and category tabs inside narrow workspaces', () => {

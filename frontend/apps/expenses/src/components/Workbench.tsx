@@ -1,18 +1,19 @@
 import { InvoiceGroupApprovalModal } from './InvoiceGroupApprovalModal'
 import { ScrollArea } from '@trada/ui/scrollArea'
 import { DndContext, DragOverlay, KeyboardSensor, PointerSensor, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from '@dnd-kit/core'
-import { AlertTriangle, ArrowDown, ArrowUp, Check, CheckCircle2, Copy, Download, FolderInput, Paperclip, RotateCw, Save, Send, Settings, Trash2, X, ZoomIn } from 'lucide-react'
+import { AlertTriangle, ArrowDown, ArrowUp, Check, CheckCircle2, Copy, Download, FolderInput, Paperclip, RotateCw, Save, Send, Settings, SlidersHorizontal, Trash2, X, ZoomIn } from 'lucide-react'
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type SetStateAction } from 'react'
 import { Button, TextAction } from '@trada/ui/controls'
 import { PageActions } from '@trada/ui/layout'
 import { Checkbox } from '@trada/ui/checkbox'
 import { FileInput, NumericField, SelectField, TextAreaField, TextAreaControl } from '@trada/ui/form'
-import { HelpTip, Modal, ModalActions, useConfirmDialog } from '@trada/ui/surfaces'
+import { Modal, ModalActions, useConfirmDialog } from '@trada/ui/surfaces'
 import { DynamicSummary, type DynamicSummaryItem } from '@trada/ui/dynamicSummary'
+import { DocumentTabsBar, type WorkspaceTab } from '@trada/ui/workspaceTabs'
 import { WorkbenchFeishuTarget } from './WorkbenchFeishuTarget'
 import { useBatchFeishuSelection } from './useBatchFeishuSelection'
 import { useWorkbenchFeishuTargets } from './useWorkbenchFeishuTargets'
-import { feishuSubmissionMessage, batchLabel, batchTimes, batchFileSummary, defaultBatchTitle, formatAmount } from './workbenchPresentation'
+import { feishuSubmissionMessage, batchLabel, defaultBatchTitle, formatAmount } from './workbenchPresentation'
 import { WorkbenchEmptyDetail } from './WorkbenchEmptyDetail'
 import { ErrorState, InlineStatus, LoadingState, type InlineStatusState } from '@trada/ui/states'
 import { batchAttachmentFileUrl, batchItemFileUrl, batchItemReadablePreviewUrl, createBatch, deleteBatch, deleteBatchAttachment, deleteBatchItem, downloadBatchExport, fetchBatch, fetchBatches, fetchReceiptAccountSetting, isRuleWritePartialFailure, requestErrorStatus, previewFeishuSubmission, reconcileFeishuSubmission, recognizeMissingBatchItems, reclassifyItems, reorderItems, rerecognizeBatchItem, resolveException, saveReceiptAccountSetting, saveInvoiceGroups, type InvoiceGroupsChange, submitFeishuApproval, updateBatchItem, uploadBatchAttachments, uploadBatchItems, type BatchAttachment, type BatchItem, type BatchSummary, type Exception, type FeishuApprovalRecord, type FeishuPreview } from '../api/client'
@@ -22,6 +23,16 @@ import { applyReclassificationResponse, dragSelectionItems, pointerFirstCollisio
 type BatchPayload = WorkbenchBatchPayload
 import { CategoryContextMenu, CategoryFocusTab, CategoryGroup, DuplicateChoice, ExceptionResolver, NewInvoiceGroupDrop, ReviewItemContent } from './WorkbenchReviewComponents'
 import { automaticDuplicateKeeper, buildDuplicateGroups, detailDraftAttemptKey, detailDraftFor, EMPTY_DETAIL_DRAFT, EMPTY_ITEMS, errorMessage, exportOrder, groupByUpload, isLikelyItineraryFile, isSelectableCategory, isUnrecognizedInvoice, mergeById, mergeFiles, noRefresh, noop, reimbursementCopyText, sameDetailDraft, totalAmount, uploadTime, usesReadablePdfPreview, visibleItems, withSortOrder, type DetailDraft } from './workbenchHelpers'
+const MAX_USER_BATCH_COUNT = 6
+const NEW_BATCH_TAB_VALUE = '__new_batch__'
+
+function findOldestBatch(batches: BatchSummary[]): BatchSummary | null {
+  if (!batches.length) return null
+  return [...batches].sort((left, right) => left.created_at.localeCompare(right.created_at)
+    || left.updated_at.localeCompare(right.updated_at)
+    || left.id.localeCompare(right.id))[0] ?? null
+}
+
 export function Workbench({ categories, currentUserName = '', activeBatchId = null, readOnlyApproval = null, onActiveBatchChange = noop, onCloseReadOnly = noop, onDirtyChange, onRefresh = noRefresh }: { categories: string[]; currentUserName?: string; activeBatchId?: string | null; readOnlyApproval?: FeishuApprovalRecord | null; onActiveBatchChange?: (batchId: string | null) => void; onCloseReadOnly?: () => void; onDirtyChange?: (dirty: boolean) => void; onRefresh?: () => Promise<void> }) {
   const submissionStatusId = useId()
   const [data, setData] = useState<BatchPayload | null>(null)
@@ -35,6 +46,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
   const queueRef = useRef<HTMLDivElement>(null)
   const reviewRef = useRef<HTMLDivElement>(null)
   const detailRef = useRef<HTMLDivElement>(null)
+  const summaryHostRef = useRef<HTMLDivElement>(null)
   const [detailSaveStatus, setDetailSaveStatus] = useState<{ status: InlineStatusState; message?: string }>({ status: 'idle' })
   const [detailFieldErrors, setDetailFieldErrors] = useState<{ amount?: string; taxAmount?: string }>({})
   const [files, setFiles] = useState<File[]>([])
@@ -294,7 +306,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
     if (data?.batch.id !== requestedBatchId) void refreshBatch(requestedBatchId)
   }, [batches, batchesError, batchesLoaded, data?.batch.id, onActiveBatchChange, readOnlyApproval, refreshBatch, requestedBatchId])
   function openBatch(batchId: string) {
-    if (targetSaving || submissionLocked || movingCurrentBatch || deletingItemId || uploading || uploadingItineraries || deletingAttachmentId) return
+    if (targetSaving || submissionLocked || movingCurrentBatch || deletingItemId || deletingBatchId || uploading || uploadingItineraries || deletingAttachmentId) return
     discardPendingItinerariesBefore(() => discardDirtyDetailBefore(() => {
       setError('')
       if (batchId === activeBatchId && data?.batch.id === batchId) { void refreshBatch(batchId); return }
@@ -313,23 +325,66 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
       onActiveBatchChange(batchId)
     }))
   }
+  function resetToNewBatchState() {
+    activeBatchIdRef.current = null
+    setTargetBatchId(null)
+    refreshSequence.current += 1
+    setData(null)
+    setSelectedItemId(null)
+    setSelectedItemIds(new Set())
+    setPreviewOpen(false)
+    clearFiles()
+    clearItineraryFiles()
+    setError('')
+    setBatchAuthoritative(false)
+    setAuthoritativeFetchFailed(false)
+    setMobilePane('queue')
+    onActiveBatchChange(null)
+  }
+  async function confirmAndEvictOldestBatchIfNeeded() {
+    if (batches.length < MAX_USER_BATCH_COUNT) return true
+    const oldest = findOldestBatch(batches)
+    if (!oldest) return true
+    const oldestLabel = batchLabel(oldest)
+    const confirmed = await confirm({
+      title: `未提交批次已达上限（${MAX_USER_BATCH_COUNT} 个）`,
+      message: `当前账号已有 ${batches.length} 个未提交报销批次。继续新建批次将自动删除最旧批次“${oldestLabel}”。`,
+      impact: ['该最旧批次中的全部发票、附件与分类记录将被永久删除且无法恢复。', '点击取消将保留全部现有批次。'],
+      confirmLabel: '删除最旧批次并新建',
+    })
+    if (!confirmed) return false
+    setDeletingBatchId(oldest.id)
+    setError('')
+    try {
+      await deleteBatch(oldest.id)
+      setBatches((current) => current.filter((entry) => entry.id !== oldest.id))
+      if (activeBatchIdRef.current === oldest.id || data?.batch.id === oldest.id) {
+        activeBatchIdRef.current = null
+        setTargetBatchId(null)
+        setData(null)
+        setBatchAuthoritative(false)
+        setAuthoritativeFetchFailed(false)
+        onActiveBatchChange(null)
+      }
+      dispatchExpensesToast(`已自动删除最旧批次“${oldestLabel}”。`, 'info')
+      return true
+    } catch (cause) {
+      setError(errorMessage(cause, '自动删除最旧批次失败'))
+      return false
+    } finally {
+      setDeletingBatchId('')
+    }
+  }
   function startNewBatch() {
-    if (targetSaving || submissionLocked || movingCurrentBatch || deletingItemId || uploading || uploadingItineraries || deletingAttachmentId) return
+    if (targetSaving || submissionLocked || movingCurrentBatch || deletingItemId || deletingBatchId || uploading || uploadingItineraries || deletingAttachmentId) return
     discardPendingItinerariesBefore(() => discardDirtyDetailBefore(() => {
-      activeBatchIdRef.current = null
-      setTargetBatchId(null)
-      refreshSequence.current += 1
-      setData(null)
-      setSelectedItemId(null)
-      setSelectedItemIds(new Set())
-      setPreviewOpen(false)
-      clearFiles()
-      clearItineraryFiles()
-      setError('')
-      setBatchAuthoritative(false)
-      setAuthoritativeFetchFailed(false)
-      setMobilePane('queue')
-      onActiveBatchChange(null)
+      if (batches.length < MAX_USER_BATCH_COUNT) {
+        resetToNewBatchState()
+        return
+      }
+      void confirmAndEvictOldestBatchIfNeeded().then((proceed) => {
+        if (proceed) resetToNewBatchState()
+      })
     }))
   }
   const saveDetail = useCallback(async (confirmInformation = false) => {
@@ -393,6 +448,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
   async function upload() {
     if (files.length === 0 || loading || uploadingItineraries || batchUploadInFlightRef.current || (data && batchMutationsBlocked)) return
     let batch = data?.batch
+    if (!batch && !(await confirmAndEvictOldestBatchIfNeeded())) return
     batchUploadInFlightRef.current = true; setUploading(true); setError('')
     try {
       if (!batch) {
@@ -423,6 +479,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
   async function uploadItineraries(filesToUpload = itineraryFiles) {
     if (filesToUpload.length === 0 || uploading || uploadingItineraries || batchUploadInFlightRef.current || (data && batchMutationsBlocked)) return
     let batch = data?.batch
+    if (!batch && !(await confirmAndEvictOldestBatchIfNeeded())) { clearItineraryFiles(); return }
     batchUploadInFlightRef.current = true; setUploadingItineraries(true); setError('')
     try {
       if (!batch) {
@@ -1050,17 +1107,67 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
 
   if (!hasPresentedWorkbench && requestedBatchId && data?.batch.id !== requestedBatchId) return <div className="workbench"><LoadingState message="正在恢复报销批次..." /></div>
 
+  function openSummarySettings() {
+    const trigger = summaryHostRef.current?.querySelector<HTMLButtonElement>('.trada-dynamic-summary__actions button:last-of-type')
+    trigger?.click()
+  }
+
+  const batchTabsLocked = targetSaving || submissionLocked || loading || uploading || uploadingItineraries || Boolean(deletingAttachmentId) || movingCurrentBatch || Boolean(deletingBatchId) || Boolean(deletingItemId)
+  const activeBatchTabValue = targetBatchId ?? data?.batch.id ?? NEW_BATCH_TAB_VALUE
+  const batchTabOptions: WorkspaceTab<string>[] = [
+    ...batches.map((batch) => ({
+      value: batch.id,
+      label: batch.item_count > 0 ? `${batchLabel(batch)}（${batch.item_count}）` : batchLabel(batch),
+      closable: true,
+      dirty: batch.id === data?.batch.id && detailDirty,
+    })),
+    ...(activeBatchTabValue === NEW_BATCH_TAB_VALUE ? [{ value: NEW_BATCH_TAB_VALUE, label: '新报销批次', closable: false }] : []),
+  ]
+
   return <div className={readOnlyApproval ? 'workbench workbench--readonly' : 'workbench'}>
     <h2 className="sr-only">上传发票与其他附件</h2>
+    {!readOnlyApproval ? (
+      batchesError ? <div className="workbench-batch-tabs-status" role="alert"><span>{batchesError}</span><TextAction onClick={() => void loadBatches()}>重试</TextAction></div>
+        : <DocumentTabsBar
+          actions={batchesLoading ? <span className="workbench-batch-tabs__loading">正在加载批次…</span> : undefined}
+          addTabLabel="新建报销批次"
+          className={batchTabsLocked ? 'workbench-batch-tabs workbench-batch-tabs--locked' : 'workbench-batch-tabs'}
+          label="报销批次"
+          options={batchTabOptions}
+          value={activeBatchTabValue}
+          onAddTab={() => { if (!batchTabsLocked) startNewBatch() }}
+          onChange={(nextValue) => {
+            if (batchTabsLocked || nextValue === NEW_BATCH_TAB_VALUE) return
+            openBatch(nextValue)
+          }}
+          onCloseTab={(batchId) => {
+            if (batchTabsLocked) return
+            const target = batches.find((entry) => entry.id === batchId)
+            if (target) void removeBatch(target)
+          }}
+        />
+    ) : null}
     <section className="workbench-overview" aria-labelledby="workbench-title">
       <div className="workbench-overview__primary">
-        <div className="workbench-overview__identity">{readOnlyApproval ? <span>审批记录，只读</span> : data?.batch.feishuRevision ? <span>退回修改{data.batch.feishuRevision.serialNumber ? `，编号 ${data.batch.feishuRevision.serialNumber}` : ''}</span> : null}<h2 id="workbench-title">{data ? batchLabel(data.batch) : restoringBatch ? '正在恢复报销批次' : '新报销批次'}</h2></div>
+        <div className="workbench-overview__identity">
+          {readOnlyApproval ? <span className="workbench-overview__eyebrow">审批记录，只读</span> : data?.batch.feishuRevision ? <span className="workbench-overview__eyebrow">退回修改{data.batch.feishuRevision.serialNumber ? `，编号 ${data.batch.feishuRevision.serialNumber}` : ''}</span> : null}
+          <h2 id="workbench-title">{data ? batchLabel(data.batch) : restoringBatch ? '正在恢复报销批次' : '新报销批次'}</h2>
+        </div>
       </div>
-      <div className="workbench-overview__context"><WorkbenchFeishuTarget batch={data?.batch} disabled={batchMutationsBlocked || detailDirty || uploading || uploadingItineraries || feishuReviewOpen} readOnly={Boolean(readOnlyApproval)} state={workflowTarget} onChange={targetSelection.select} />
-      <DynamicSummary className="workbench-dynamic-summary" defaultVisibleCount={4} items={summaryItems} preferenceKey="workbench" title="批次摘要" /></div>
+      <div className="workbench-overview__context">
+        <WorkbenchFeishuTarget batch={data?.batch} disabled={batchMutationsBlocked || detailDirty || uploading || uploadingItineraries || feishuReviewOpen} readOnly={Boolean(readOnlyApproval)} state={workflowTarget} onChange={targetSelection.select} />
+        <div className="workbench-summary-host" ref={summaryHostRef}>
+          <DynamicSummary className="workbench-dynamic-summary" defaultVisibleCount={4} items={summaryItems} preferenceKey="workbench" title="批次摘要" />
+        </div>
+      </div>
       {readOnlyApproval ? <div className="workbench-readonly-banner" role="status"><span><strong>正在查看已提交报销</strong><small>审批状态：{{ pending: '审批中', approved: '已通过', rejected: '已拒绝', canceled: '已撤销', returned: '已退回' }[readOnlyApproval.status]}。此处仅供核对，不能修改或再次提交。</small></span><Button onClick={onCloseReadOnly}>返回审批进展</Button></div> : <div className="workbench-export-actions">
-        <div className="workbench-export-actions__primary"><Button aria-label="同时导出 Excel 和 PDF" disabled={exportBlocked} icon={<Download size={15} />} onClick={() => void downloadBoth()}>{downloading === 'both' ? '正在导出两个文件…' : '导出 Excel + PDF'}</Button>{receiptPending ? <Button aria-describedby={submissionStatusId} disabled={reconciling || feishuSubmitting} icon={<RotateCw size={15} />} variant="primary" onClick={() => void checkSubmissionReceipt()}>{reconciling ? '正在核对回执…' : '核对回执'}</Button> : <Button aria-describedby={submissionRequirementText ? submissionStatusId : undefined} aria-label={data?.batch.feishuRevision ? '重新提交原飞书审批' : '核对并提交飞书报销'} disabled={exportBlocked || receiptAccountMissing || feishuSubmitting || !workflowTarget.ready} icon={<Send size={15} />} variant="primary" onClick={() => void submitToFeishu()} loading={feishuSubmitting}>{data?.batch.feishuRevision ? '重新提交原审批' : '核对并提交'}</Button>}</div>
-        <div className="workbench-export-actions__utility"><Button aria-label="一键复制信息" disabled={exportBlocked || copying} icon={<Copy size={15} />} onClick={() => void copyReimbursementInfo()}>{copying ? '正在复制…' : '复制信息'}</Button><Button aria-label="收款账户" className={receiptAccountMissing ? 'workbench-receipt-account-btn--missing' : undefined} icon={receiptAccountMissing ? <AlertTriangle size={15} /> : <Settings size={15} />} title={receiptAccountMissing ? '收款账户未填写，填写后才可提交报销' : undefined} onClick={() => void openReceiptAccountSettings()}>收款账户{receiptAccountMissing ? <span className="workbench-receipt-account-badge">未填写</span> : null}</Button></div>
+        <div className="workbench-export-actions__bar">
+          <Button aria-label="收款账户" className={receiptAccountMissing ? 'workbench-receipt-account-btn--missing' : undefined} icon={receiptAccountMissing ? <AlertTriangle size={15} /> : <Settings size={15} />} title={receiptAccountMissing ? '收款账户未填写，填写后才可提交报销' : undefined} onClick={() => void openReceiptAccountSettings()}>收款账户{receiptAccountMissing ? <span className="workbench-receipt-account-badge">未填写</span> : null}</Button>
+          <Button aria-label="一键复制信息" disabled={exportBlocked || copying} icon={<Copy size={15} />} onClick={() => void copyReimbursementInfo()}>{copying ? '正在复制…' : '复制信息'}</Button>
+          <Button aria-label="同时导出 Excel 和 PDF" disabled={exportBlocked} icon={<Download size={15} />} onClick={() => void downloadBoth()}>{downloading === 'both' ? '正在导出两个文件…' : '导出 Excel + PDF'}</Button>
+          <Button aria-label="摘要设置" icon={<SlidersHorizontal size={15} />} onClick={openSummarySettings}>摘要设置</Button>
+          {receiptPending ? <Button aria-describedby={submissionStatusId} disabled={reconciling || feishuSubmitting} icon={<RotateCw size={15} />} variant="primary" onClick={() => void checkSubmissionReceipt()}>{reconciling ? '正在核对回执…' : '核对回执'}</Button> : <Button aria-describedby={submissionRequirementText ? submissionStatusId : undefined} aria-label={data?.batch.feishuRevision ? '重新提交原飞书审批' : '核对并提交飞书报销'} disabled={exportBlocked || receiptAccountMissing || feishuSubmitting || !workflowTarget.ready} icon={<Send size={15} />} variant="primary" onClick={() => void submitToFeishu()} loading={feishuSubmitting}>{data?.batch.feishuRevision ? '重新提交原审批' : '核对并提交'}</Button>}
+        </div>
         {submissionRequirementText ? <div aria-label={receiptPending ? '审批回执状态' : '提交前待完成事项'} className="workbench-submit-status" id={submissionStatusId} role={receiptPending ? 'status' : 'note'}>
           <span>{submissionRequirementText}</span>
           {receiptAccountMissing && !receiptPending ? <button className="workbench-export-blocker" type="button" onClick={() => void openReceiptAccountSettings()}>
@@ -1091,18 +1198,17 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
             {files.length ? <div className="workbench-import-files" aria-label="本次待导入发票"><strong>{currentUploadCategory || '自动分类'}</strong><span>{files.slice(0, 3).map((file) => file.name).join('、')}{files.length > 3 ? `，另有 ${files.length - 3} 个文件` : ''}</span><TextAction onClick={clearFiles}>清空</TextAction></div> : null}
           </section>
           <section className={itineraryFiles.length ? 'workbench-queue-import workbench-document-zone workbench-queue-import--ready' : 'workbench-queue-import workbench-document-zone'} aria-labelledby="workbench-itinerary-title">
-            <div className="workbench-queue-import__heading"><Paperclip aria-hidden="true" size={17} /><div className="workbench-queue-import__heading-body"><div className="workbench-queue-import__title-row"><h4 id="workbench-itinerary-title">其他附件</h4><span className={remainingAttachmentCount === 0 ? 'workbench-attachment-remaining workbench-attachment-remaining--full' : 'workbench-attachment-remaining'}>还可添加 {remainingAttachmentCount} 个</span></div><p>最多 <strong className="workbench-attachment-limit">{MAX_OTHER_ATTACHMENTS}</strong> 个附件</p></div></div>
+            <div className="workbench-queue-import__heading"><Paperclip aria-hidden="true" size={17} /><div className="workbench-queue-import__heading-body"><div className="workbench-queue-import__title-row"><h4 id="workbench-itinerary-title">其他附件</h4><span className={remainingAttachmentCount === 0 ? 'workbench-attachment-remaining workbench-attachment-remaining--full' : 'workbench-attachment-remaining'}>还可添加 {remainingAttachmentCount} 个</span></div><p>付费截图，行程单等</p></div></div>
             <FileInput accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png" className="workbench-itinerary-file-input" disabled={loading || uploading || uploadingItineraries || batchMutationsBlocked} files={itineraryFiles} formats={['PDF', 'JPG', 'PNG']} instruction={uploadingItineraries ? '正在自动上传附件' : '选择、拖拽或粘贴附件'} label="其他附件" multiple placeholder="" onFilesSelect={selectAndUploadItineraries} />
             {uploadingItineraries && itineraryFiles.length ? <div className="workbench-itinerary-upload__status" role="status">正在上传 {itineraryFiles.length} 个附件：{itineraryFiles.map((file) => file.name).join('、')}</div> : null}
             {attachments.length ? <ul aria-label="已上传的其他附件" className="workbench-itinerary-list">{attachments.map((attachment) => <li key={attachment.id}><a href={batchAttachmentFileUrl(data?.batch.id ?? '', attachment.id)} rel="noreferrer" target="_blank">{attachment.original_filename}</a><small>{Math.max(1, Math.round(attachment.stored_size_bytes / 1024))} KB</small><TextAction aria-label={deletingAttachmentId === attachment.id ? `正在删除：${attachment.original_filename}` : `删除其他附件：${attachment.original_filename}`} danger disabled={batchMutationsBlocked || Boolean(deletingAttachmentId)} icon={<Trash2 aria-hidden="true" size={14} />} onClick={() => void removeAttachment(attachment)}>删除</TextAction></li>)}</ul> : null}
           </section>
         </div>}
-        <div className="workbench-queue__list">{uploadGroups.map((group) => <section className="workbench-upload-group" aria-label={`第 ${group.sequence} 批导入`} key={group.sequence}><div className="workbench-upload-group__divider"><span>第 {group.sequence} 批，{uploadTime(group.items[0]!.created_at)}</span></div>{group.items.map((item) => { const index = exportItems.findIndex((entry) => entry.id === item.id); const needsReview = item.requires_manual_review && !item.information_confirmed; const needsAttention = isUnrecognizedInvoice(item) || needsReview; return <div className={['workbench-queue__row', item.invoice_type === '增值税专用发票' ? 'workbench-queue__row--special-vat' : '', selectedItem?.id === item.id ? 'workbench-queue__row--active' : '', selectedItemIds.has(item.id) ? 'workbench-queue__row--checked' : '', isUnrecognizedInvoice(item) ? 'workbench-queue__row--unrecognized' : '', needsReview ? 'workbench-queue__row--review-required' : ''].filter(Boolean).join(' ')} key={item.id} onContextMenu={(event) => { const trigger = event.currentTarget.querySelector<HTMLButtonElement>('button.trada-checkbox.workbench-queue__check'); if (!trigger || item.kind !== 'invoice' || batchMutationsBlocked) return; event.preventDefault(); openCategoryMenu(item, { x: event.clientX, y: event.clientY }, trigger) }}><Checkbox ariaLabel={`选择发票：${item.original_filename}`} checked={selectedItemIds.has(item.id)} className="workbench-queue__check" disabled={batchMutationsBlocked || item.kind !== 'invoice'} size="compact" onCheckedChange={() => toggleBatchSelection(item.id)} /><button className="workbench-queue__item" type="button" onClick={() => requestDetailSelection(item.id)}><span className={needsAttention ? 'workbench-queue__index workbench-queue__index--attention' : 'workbench-queue__index'}>{needsAttention ? <AlertTriangle aria-hidden="true" size={12} /> : null}{index + 1}</span><span className="workbench-queue__title"><strong title={item.original_filename}>{item.original_filename}</strong>{item.invoice_type === '增值税专用发票' ? <small className="workbench-invoice-type-badge">专票</small> : null}</span><b>{formatAmount(item.amount_cents)}</b></button><TextAction aria-label={deletingItemId === item.id ? `正在删除：${item.original_filename}` : `从本批次导入文件删除：${item.original_filename}`} className="workbench-queue__delete" danger disabled={Boolean(deletingItemId) || (batchMutationsBlocked && item.classification_status !== 'deleting')} icon={<Trash2 aria-hidden="true" size={14} />} onClick={() => void removeItem(item)}>删除</TextAction></div> })}</section>)}</div>
-        {!readOnlyApproval && (batchesLoading ? <LoadingState message="正在加载已有批次..." /> : batchesError ? <ErrorState message={batchesError} action={<Button onClick={() => void loadBatches()}>重试</Button>} /> : batches.length ? <details className="workbench-batches"><summary>切换报销批次（{batches.length}）</summary><p>每个账号最多保留 3 个未提交批次；达到上限后，请在这里删除旧批次。</p><div>{batches.map((batch) => <span className="workbench-batch" key={batch.id}><TextAction disabled={submissionLocked || loading || uploading || uploadingItineraries || Boolean(deletingAttachmentId) || movingCurrentBatch || Boolean(deletingBatchId) || Boolean(deletingItemId)} onClick={() => openBatch(batch.id)}>{batch.id === activeBatchId ? `当前：${batchLabel(batch)}` : `打开：${batchLabel(batch)}`}（{batchFileSummary(batch)}；{batchTimes(batch)}）</TextAction><TextAction aria-label={`删除批次：${batchLabel(batch)}`} danger disabled={loading || uploading || uploadingItineraries || Boolean(deletingAttachmentId) || Boolean(deletingBatchId) || Boolean(deletingItemId) || (batch.id === data?.batch.id && batchMutationsBlocked)} onClick={() => void removeBatch(batch)}>{deletingBatchId === batch.id ? '正在删除…' : '删除'}</TextAction></span>)}</div></details> : null)}
+        <div className="workbench-queue__list">{uploadGroups.map((group) => <section className="workbench-upload-group" aria-label={`第 ${group.sequence} 批导入`} key={group.sequence}><div className="workbench-upload-group__divider"><span>第 {group.sequence} 批，{uploadTime(group.items[0]!.created_at)}</span></div>{group.items.map((item) => { const index = exportItems.findIndex((entry) => entry.id === item.id); const needsReview = item.requires_manual_review && !item.information_confirmed; const needsAttention = isUnrecognizedInvoice(item) || needsReview; return <div className={['workbench-queue__row', item.invoice_type === '增值税专用发票' ? 'workbench-queue__row--special-vat' : '', selectedItem?.id === item.id ? 'workbench-queue__row--active' : '', selectedItemIds.has(item.id) ? 'workbench-queue__row--checked' : '', isUnrecognizedInvoice(item) ? 'workbench-queue__row--unrecognized' : '', needsReview ? 'workbench-queue__row--review-required' : ''].filter(Boolean).join(' ')} key={item.id} onContextMenu={(event) => { const trigger = event.currentTarget.querySelector<HTMLButtonElement>('button.trada-checkbox.workbench-queue__check'); if (!trigger || item.kind !== 'invoice' || batchMutationsBlocked) return; event.preventDefault(); openCategoryMenu(item, { x: event.clientX, y: event.clientY }, trigger) }}><Checkbox ariaLabel={`选择发票：${item.original_filename}`} checked={selectedItemIds.has(item.id)} className="workbench-queue__check" disabled={batchMutationsBlocked || item.kind !== 'invoice'} size="compact" onCheckedChange={() => toggleBatchSelection(item.id)} /><div className="workbench-queue__card"><button className="workbench-queue__item" type="button" onClick={() => requestDetailSelection(item.id)}><div className="workbench-queue__main"><strong title={item.original_filename}>{item.original_filename}</strong><b>{formatAmount(item.amount_cents)}</b></div><div className="workbench-queue__meta"><span className={needsAttention ? 'workbench-queue__index workbench-queue__index--attention' : 'workbench-queue__index'}>{needsAttention ? <AlertTriangle aria-hidden="true" size={11} /> : null}#{index + 1}</span>{item.invoice_type === '增值税专用发票' ? <span className="workbench-invoice-type-badge" title="增值税专用发票">专票</span> : null}</div></button><TextAction aria-label={deletingItemId === item.id ? `正在删除：${item.original_filename}` : `从本批次导入文件删除：${item.original_filename}`} className="workbench-queue__delete" danger disabled={Boolean(deletingItemId) || (batchMutationsBlocked && item.classification_status !== 'deleting')} icon={<Trash2 aria-hidden="true" size={14} />} onClick={() => void removeItem(item)}>删除</TextAction></div></div> })}</section>)}</div>
         {!readOnlyApproval && data ? <Button aria-label="新建批次" className="workbench-new-batch-button" disabled={submissionLocked || loading || uploading || uploadingItineraries || Boolean(deletingAttachmentId) || movingCurrentBatch || Boolean(deletingItemId)} onClick={startNewBatch}>结束当前操作，开始新批次</Button> : null}
       </ScrollArea>
-      <ScrollArea as="section" className="workbench-review-scroll-area" viewportClassName="workbench-review" ref={reviewRef} viewportProps={{ "tabIndex": -1 }}>
-        <header><div className="panel-title-row"><h3>分类审核看板</h3><HelpTip content="勾选多张后，拖动任意一张已选发票即可批量归类；所有目标分类都显示在下方。" label="批量归类说明" /></div><PageActions>{selectedItemIds.size ? <strong>{selectedItemIds.size} 张已选</strong> : null}<Button disabled={batchMutationsBlocked || reviewItems.length === 0} onClick={selectAllInvoices}>全选发票</Button><Button disabled={batchMutationsBlocked || selectedItemIds.size === 0} onClick={() => setSelectedItemIds(new Set())}>取消全选</Button><Button icon={<RotateCw size={14} />} disabled={!data || batchMutationsBlocked} onClick={() => { if (data) void refreshBatch(data.batch.id); workflowTarget.reload() }}>刷新</Button></PageActions></header>
+      <ScrollArea as="section" className="workbench-review-scroll-area" viewportClassName="workbench-review" aria-label="分类审核看板" ref={reviewRef} viewportProps={{ "tabIndex": -1 }}>
+        <header className="workbench-review__header"><PageActions>{selectedItemIds.size ? <strong>{selectedItemIds.size} 张已选</strong> : null}<Button disabled={batchMutationsBlocked || reviewItems.length === 0} onClick={selectAllInvoices}>全选发票</Button><Button disabled={batchMutationsBlocked || selectedItemIds.size === 0} onClick={() => setSelectedItemIds(new Set())}>取消全选</Button><Button icon={<RotateCw size={14} />} disabled={!data || batchMutationsBlocked} onClick={() => { if (data) void refreshBatch(data.batch.id); workflowTarget.reload() }}>刷新</Button></PageActions></header>
         {!readOnlyApproval && !targetSaving && !workflowTarget.loading && !workflowTarget.error && (workflowTarget.needsSync || (!data && !workflowTarget.connectionId)) ? <p role="status">{workflowTarget.needsSync ? '当前草稿尚未绑定报销流程，请先确认使用当前流程。' : '尚未配置可用的报销审批流程，请联系系统管理员。'}</p> : null}
         {!readOnlyApproval && !targetSaving && Boolean(data) && workflowTarget.connectionId && !workflowTarget.loading && !workflowTarget.error && !workflowTarget.invalid && !workflowTarget.needsSync && !expenseTypes ? <p role="status">正在加载飞书费用类型…</p> : null}
         {!readOnlyApproval && expenseTypes?.error ? <p role="alert">{expenseTypes.error} <TextAction onClick={workflowTarget.reload}>重试</TextAction></p> : null}

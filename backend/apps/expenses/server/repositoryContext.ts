@@ -31,7 +31,7 @@ export const baseItemTypeByKey = new Map(baseItemTypes.map((itemType) => [itemTy
 export const MAX_BATCH_ITEM_COUNT = 100
 export const MAX_BATCH_ATTACHMENT_COUNT = 20
 export const MAX_BATCH_STORED_BYTES = 80 * 1024 * 1024
-export const MAX_USER_BATCH_COUNT = 3
+export const MAX_USER_BATCH_COUNT = 6
 export const MAX_CUSTOM_CATEGORY_COUNT = 500
 export const MAX_USER_STORED_BYTES = MAX_BATCH_STORED_BYTES * 6
 export const DELETED_ITEM_TYPE_NOTE = '用户删除：停用制度开票项目'

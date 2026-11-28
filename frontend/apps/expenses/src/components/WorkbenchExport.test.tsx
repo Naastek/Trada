@@ -124,7 +124,7 @@ describe('Workbench', () => {
     openDetail(autoItem.original_filename)
     fireEvent.click(screen.getAllByRole('button', { name: '下移' }).find((button) => !button.hasAttribute('disabled'))!)
     await waitFor(() => expect(api.reorderItems).toHaveBeenCalledWith(batch.id, ['item-exception', 'item-auto']))
-    fireEvent.click(screen.getByRole('button', { name: /打开：八月报销/ }))
+    fireEvent.click(screen.getByRole('tab', { name: /^八月报销/ }))
     expect(onActiveBatchChange).toHaveBeenCalledWith(nextBatch.id)
     rendered.rerender(<Workbench activeBatchId={nextBatch.id} categories={['交通费', '办公费']} onActiveBatchChange={onActiveBatchChange} />)
     expect((await screen.findAllByText('八月交通发票.pdf')).length).toBeGreaterThan(0)
@@ -150,7 +150,7 @@ describe('Workbench', () => {
     fireEvent.click(screen.getByRole('button', { name: '追加并自动分类' }))
     await waitFor(() => expect(api.uploadBatchItems).toHaveBeenCalledWith(batch.id, [expect.objectContaining({ name: 'stale-upload.pdf' })]))
 
-    expect(screen.getByRole('button', { name: /打开：八月报销/ })).toBeDisabled()
+    fireEvent.click(screen.getByRole('tab', { name: /^八月报销/ }))
     expect(onActiveBatchChange).not.toHaveBeenCalledWith(nextBatch.id)
     const itineraryInput = document.querySelector<HTMLInputElement>('.workbench-itinerary-file-input .file-input-native')
     expect(itineraryInput).toBeDisabled()

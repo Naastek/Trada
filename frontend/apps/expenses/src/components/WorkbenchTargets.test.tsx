@@ -21,12 +21,12 @@ function setTargets(status: { connections: { id: string; name: string; enabled: 
 describe('Workbench saved approval target', () => {
   registerMainHooks()
 
-  it('always displays the fixed Guanghui workflow on a blank workbench and for unbound users without a dropdown', async () => {
+  it('hides the Feishu target name on a blank workbench and shows binding controls when unbound without a dropdown', async () => {
     setTargets({ connections: [{ id: 'guanghui', name: '广荟食品', enabled: true }], identities: [], defaultConnectionId: '' })
     renderLoaded({ batch, items: [], exceptions: [] })
 
     const region = await screen.findByRole('region', { name: '本次报销流程' })
-    await waitFor(() => expect(region).toHaveTextContent('广荟食品'))
+    expect(region).not.toHaveTextContent('广荟食品')
     expect(region).not.toHaveTextContent('报销审批流程')
     expect(region).not.toHaveTextContent('费用报销')
     expect(region).not.toHaveTextContent('申请人：')
@@ -97,7 +97,7 @@ describe('Workbench saved approval target', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(screen.queryByText('过期公司')).not.toBeInTheDocument()
     expect(api.submitFeishuApproval).not.toHaveBeenCalled()
-    expect(within(screen.getByRole('region', { name: '本次报销流程' })).getByText(/主飞书/)).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: '本次报销流程' })).not.toBeInTheDocument()
     expect(screen.queryByRole('combobox', { name: '选择报销审批流程' })).not.toBeInTheDocument()
     api.previewFeishuSubmission.mockImplementation(() => new Promise(() => {}))
     fireEvent.click(screen.getByRole('button', { name: '核对并提交飞书报销' }))

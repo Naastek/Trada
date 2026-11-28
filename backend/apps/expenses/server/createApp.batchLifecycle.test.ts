@@ -30,12 +30,12 @@ describe('Expenses API', { timeout: 30_000 }, () => {
     }
   })
 
-  it('returns actionable guidance when an account already retains three batches', async () => {
+  it('returns actionable guidance when an account already retains six batches', async () => {
     const api = request(await testServers.listen(app('limited-account')))
-    for (let index = 0; index < 3; index += 1) await api.post('/api/batches').send({ title: `批次 ${index + 1}` }).expect(201)
+    for (let index = 0; index < 6; index += 1) await api.post('/api/batches').send({ title: `批次 ${index + 1}` }).expect(201)
 
-    await api.post('/api/batches').send({ title: '第 4 个批次' }).expect(409, {
-      message: '每个账号最多保留 3 个报销批次。请在报销工作台左侧的“切换报销批次”中删除旧批次后再试。',
+    await api.post('/api/batches').send({ title: '第 7 个批次' }).expect(409, {
+      message: '每个账号最多保留 6 个报销批次。请在报销工作台顶部的批次标签页中关闭旧批次后再试。',
     })
     await request(await testServers.listen(app('another-account'))).post('/api/batches').send({ title: '另一个账号的批次' }).expect(201)
   })

@@ -355,12 +355,13 @@ describe('Expenses rule repository', () => {
     expect(() => repository.addBatchItems(otherBatch.id, otherActor.authUserId, [makeItem('other-account', MAX_BATCH_STORED_BYTES)], otherActor)).not.toThrow()
   })
 
-  it('caps each account at three retained batches and frees a slot after deletion', async () => {
+  it('caps each account at six retained batches and frees a slot after deletion', async () => {
     directory = await mkdtemp(join(tmpdir(), 'expenses-repository-'))
     repository = createRepository({ sqlitePath: join(directory, 'rules.sqlite') })
     const actor = { authUserId: 'operator-1', displayName: 'Operator' }
     const fullBatches = Array.from({ length: MAX_USER_BATCH_COUNT }, (_, index) => repository!.createBatch(`批次 ${index}`, actor))
-    expect(() => repository!.createBatch('超额批次', actor)).toThrow(`每个账号最多保留 ${MAX_USER_BATCH_COUNT} 个报销批次。请在报销工作台左侧的“切换报销批次”中删除旧批次后再试。`)
+    expect(MAX_USER_BATCH_COUNT).toBe(6)
+    expect(() => repository!.createBatch('超额批次', actor)).toThrow(`每个账号最多保留 ${MAX_USER_BATCH_COUNT} 个报销批次。请在报销工作台顶部的批次标签页中关闭旧批次后再试。`)
     expect(() => repository!.createBatch('其他账号批次', { authUserId: 'operator-2', displayName: 'Other operator' })).not.toThrow()
 
     expect(repository.deleteBatch(fullBatches[0]!.id, actor)).toEqual({ storedPaths: [] })

@@ -59,7 +59,7 @@ describe('Workbench', () => {
     expect(screen.getByAltText(`发票预览：${exceptionItem.original_filename}`)).toBeInTheDocument()
     expect(screen.getByLabelText('报销类目 *')).toHaveValue('')
 
-    fireEvent.click(within(screen.getByRole('complementary', { name: '上传队列' })).getByRole('button', { name: `1${autoItem.original_filename}¥48.00` }))
+    fireEvent.click(within(screen.getByRole('complementary', { name: '上传队列' })).getByRole('button', { name: new RegExp(`${autoItem.original_filename}.*¥48\\.00`) }))
     fireEvent.click(screen.getByRole('button', { name: `查看发票：${exceptionItem.original_filename}` }).closest('article')!.querySelector('.workbench-exception__actions')!)
     expect(screen.getByAltText(`发票预览：${exceptionItem.original_filename}`)).toBeInTheDocument()
   })
@@ -365,7 +365,6 @@ describe('Workbench', () => {
     renderLoaded({ batch, items: [autoItem], exceptions: [] })
     api.fetchBatch.mockResolvedValueOnce({ batch, items: [autoItem], exceptions: [] }).mockResolvedValueOnce({ batch, items: [], exceptions: [] })
     await uploadFile()
-    fireEvent.click(screen.getByText('切换报销批次（1）'))
     fireEvent.click(screen.getByRole('button', { name: '全选发票' }))
     const queue = screen.getByRole('complementary', { name: '上传队列' })
     fireEvent.contextMenu(within(queue).getByText(autoItem.original_filename).closest('.workbench-queue__row')!)
@@ -374,7 +373,7 @@ describe('Workbench', () => {
 
     await waitFor(() => expect(api.deleteBatchItem).toHaveBeenCalledWith(batch.id, autoItem.id))
     expect(screen.getByRole('button', { name: '新建批次' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: /打开：未命名批次/ })).toBeDisabled()
+    expect(screen.getByRole('toolbar', { name: '报销批次切换' })).toHaveClass('workbench-batch-tabs--locked')
     expect(screen.getByRole('button', { name: '刷新' })).toBeDisabled()
 
     finishDelete({ deleted: autoItem.id })
@@ -385,9 +384,10 @@ describe('Workbench', () => {
     renderLoaded({ batch, items: [autoItem], exceptions: [] })
     await uploadFile()
 
-    const handle = screen.getByRole('button', { name: `拖动 ${autoItem.original_filename} 以调整分类` })
+    const handle = await screen.findByRole('button', { name: `拖动 ${autoItem.original_filename} 以调整分类` })
+    handle.focus()
     fireEvent.keyDown(handle, { key: ' ', code: 'Space' })
-    expect(screen.getByText('移动分类')).toBeInTheDocument()
+    expect(await screen.findByText('移动分类')).toBeInTheDocument()
   })
 
   it('keeps a large category list in the direct-drop region', async () => {

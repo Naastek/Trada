@@ -2,7 +2,7 @@ import { requestErrorMessage } from '../errorMessage'
 import { connectOptionLabel } from './connectOptionLabel'
 import { ScrollArea } from '@trada/ui/scrollArea'
 import type { ReviewEvidenceField } from './InvoicePdfReview'
-import { AlertTriangle, Check, CheckCircle2, ChevronDown, ChevronUp, Pencil, Save } from 'lucide-react'
+import { AlertTriangle, Check, CheckCircle2, ChevronDown, ChevronUp, Pencil, Save, Send, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Button, IconButton } from '@trada/ui/controls'
 import { Field, NumericField, SelectField, TextAreaField } from '@trada/ui/form'
@@ -188,6 +188,15 @@ export function SubmissionReviewModal({
   ] : [], [currentItem])
 
   useEffect(() => {
+    const dialog = reviewRef.current?.closest<HTMLElement>('[role="dialog"]')
+    const nativeHeading = dialog?.querySelector<HTMLElement>(':scope > .modal-heading')
+    if (!nativeHeading) return
+    const hideNativeHeading = Boolean(open && preview && connectionId && preview.connectionId === connectionId)
+    nativeHeading.hidden = hideNativeHeading
+    return () => { nativeHeading.hidden = false }
+  }, [connectionId, open, preview])
+
+  useEffect(() => {
     if (!open || submitting || !error) return
     const dialog = reviewRef.current?.closest<HTMLElement>('[role="dialog"]')
     const active = document.activeElement
@@ -314,6 +323,15 @@ export function SubmissionReviewModal({
     }
   }
 
+  function findNextUnreviewedIndex(reviewed: Set<string>, fromIndex: number) {
+    for (let offset = 1; offset <= orderedItems.length; offset += 1) {
+      const candidateIndex = (fromIndex + offset) % orderedItems.length
+      const candidate = orderedItems[candidateIndex]
+      if (candidate && !reviewed.has(candidate.id)) return candidateIndex
+    }
+    return -1
+  }
+
   function confirmCurrent() {
     if (!currentItem || dirty || mutationsDisabled || previewStatus !== 'ready' || currentTaxMissing) {
       if (dirty) setLocalError('请先保存当前字段修改，再确认本张发票。')
@@ -321,8 +339,11 @@ export function SubmissionReviewModal({
       else if (previewStatus !== 'ready') setLocalError(previewStatus === 'error' ? '票面预览失败，无法确认本张发票。' : '请等待票面预览加载完成。')
       return
     }
-    setReviewedIds((current) => new Set(current).add(currentItem.id))
-    if (currentIndex < orderedItems.length - 1) setCurrentIndex((index) => index + 1)
+    const nextReviewed = new Set(reviewedIds)
+    nextReviewed.add(currentItem.id)
+    setReviewedIds(nextReviewed)
+    const nextIndex = findNextUnreviewedIndex(nextReviewed, currentIndex)
+    if (nextIndex !== -1) setCurrentIndex(nextIndex)
   }
 
   function selectLatestConnectFields() {
@@ -332,15 +353,79 @@ export function SubmissionReviewModal({
     }
   }
 
-  const reviewTitle = isRevision ? '重新提交前核对发票' : '提交前核对发票'
+  const reviewTitle = isRevision ? '重新提交：流程信息与发票核对' : '流程信息与发票核对'
   const submitLabel = isRevision ? '确认并重新提交原审批' : targetApprovalName ? `提交至「${targetApprovalName}」` : '确认并提交'
   const loadingSubmitLabel = isRevision ? '正在重新提交…' : '正在提交…'
+  const nextUnreviewedIndex = useMemo(() => {
+    for (let offset = 1; offset <= orderedItems.length; offset += 1) {
+      const candidateIndex = (currentIndex + offset) % orderedItems.length
+      const candidate = orderedItems[candidateIndex]
+      if (candidate && !reviewedIds.has(candidate.id)) return candidateIndex
+    }
+    return -1
+  }, [currentIndex, orderedItems, reviewedIds])
+  const categoryBreakdown = useMemo(() => {
+    const totals = new Map<string, { category: string; amountCents: number; invoiceCount: number }>()
+    if (preview?.details?.length) {
+      for (const detail of preview.details) {
+        const key = detail.category || '未分类'
+        const existing = totals.get(key)
+        if (existing) {
+          existing.amountCents += detail.amountCents
+          existing.invoiceCount += detail.invoiceCount
+        } else {
+          totals.set(key, { category: key, amountCents: detail.amountCents, invoiceCount: detail.invoiceCount })
+        }
+      }
+      return [...totals.values()]
+    }
+    for (const item of orderedItems) {
+      const key = item.classification_category || '未分类'
+      const existing = totals.get(key)
+      const amount = item.amount_cents ?? 0
+      if (existing) {
+        existing.amountCents += amount
+        existing.invoiceCount += 1
+      } else {
+        totals.set(key, { category: key, amountCents: amount, invoiceCount: 1 })
+      }
+    }
+    return [...totals.values()]
+  }, [orderedItems, preview?.details])
+  const remainingUnreviewedCount = Math.max(0, orderedItems.length - reviewedIds.size)
+  const currentReviewed = Boolean(currentItem && reviewedIds.has(currentItem.id))
+  const submitDisabled = !allReviewed || receiptAccountMissing || requiredCompanyMissing || requiredWorkflowMissing || requiredConnectMissing || submitting || dirty || saving || Boolean(error) || loadingConnection || !connectionId
+  const confirmDisabled = dirty || mutationsDisabled || previewStatus !== 'ready' || currentTaxMissing
+  const primaryActionLabel = allReviewed
+    ? (submitting ? loadingSubmitLabel : loadingConnection ? '正在加载报销流程…' : submitLabel)
+    : currentReviewed
+      ? `查看下一张未核对（剩余 ${remainingUnreviewedCount} 张）`
+      : currentTaxMissing
+        ? '请先补充税额'
+        : previewStatus === 'loading'
+          ? '正在加载票面…'
+          : previewStatus === 'error'
+            ? '票面预览失败'
+            : remainingUnreviewedCount === 1
+              ? '确认本张无误'
+              : '确认本张并查看下一张'
+  const primaryActionDisabled = allReviewed
+    ? submitDisabled
+    : currentReviewed
+      ? (dirty || mutationsDisabled || nextUnreviewedIndex === -1)
+      : confirmDisabled
+  const handlePrimaryAction = () => {
+    if (allReviewed) {
+      onSubmit([...reviewedIds])
+      return
+    }
+    if (currentReviewed) {
+      if (nextUnreviewedIndex !== -1) setCurrentIndex(nextUnreviewedIndex)
+      return
+    }
+    confirmCurrent()
+  }
 
-  const companyWorkflowField = preview?.workflowFields?.find((field) => field.placement === 'topLevel' && ['所属公司', '公司名称'].includes(field.name))
-  const companyLabel = preview?.companyField?.name ?? companyWorkflowField?.name
-  const selectedCompany = preview?.companyField
-    ? preview.companyField.options.find((option) => option.value === companyOptionId)?.label
-    : companyWorkflowField?.options.find((option) => option.value === workflowValues[companyWorkflowField.selectionKey])?.label
   const previewMatchesConnection = Boolean(preview && connectionId && preview.connectionId === connectionId)
   if (open && (!preview || !previewMatchesConnection)) {
     const selectedConnectionName = targetLabel || '所选报销流程'
@@ -355,13 +440,24 @@ export function SubmissionReviewModal({
     </Modal>
   }
 
-  return <Modal className="submission-review-modal" mobilePresentation="sheet" open={open && Boolean(preview)} title={reviewTitle} onClose={onClose}>
+  return <Modal className="submission-review-modal submission-review-modal--custom-header" closeOnBackdrop closeOnEscape hideCloseButton mobilePresentation="sheet" open={open && Boolean(preview)} title={reviewTitle} onClose={onClose}>
     {preview && currentItem ? <div className="submission-review" ref={reviewRef}>
-      <div className="submission-review__header">
-        <section className="submission-review__connection" aria-label="本次审批连接">
-          {loadingConnection ? <LoadingState variant="inline" message="正在加载所选报销流程…" /> : <div className="submission-review__connection-summary"><span>提交至：{targetLabel || preview.connectionName}</span>{companyLabel ? <span>{companyLabel}：{selectedCompany || '待选择'}</span> : null}<span>申请人：{preview.feishuUserName || '飞书账号名称未配置'}</span>{isRevision ? <span>重新提交原审批{revision?.serialNumber ? `，编号 ${revision.serialNumber}` : ''}</span> : null}</div>}
-          {isRevision ? <div className="submission-review__revision-note" role="status"><small>沿原审批重新提交，审批连接和审批流程保持不变。</small>{revision?.returnReason ? <small>退回意见：{revision.returnReason}</small> : null}</div> : null}
+      <div className="submission-review__titlebar">
+        <h2>{reviewTitle}</h2>
+        <section aria-label="提交条件" aria-live="polite" className={`submission-review__requirements${submitRequirements.length ? '' : ' submission-review__requirements--ready'}`} role="status">
+          {submitRequirements.length ? <AlertTriangle aria-hidden="true" size={15} /> : <CheckCircle2 aria-hidden="true" size={15} />}
+          <div className="submission-review__requirements-body">
+            <strong>{submitRequirements.length ? `还差 ${submitRequirements.length} 项即可提交` : '提交条件已满足'}</strong>
+            {submitRequirements.length ? <ul>{submitRequirements.map((requirement) => <li key={requirement}>{requirement}</li>)}</ul> : <span>{isRevision ? '可以确认并重新提交原飞书审批。' : '可以确认并提交到飞书。'}</span>}
+          </div>
         </section>
+        <IconButton className="icon-button--light submission-review__close" icon={<X aria-hidden="true" size={16} />} label="关闭弹窗" onClick={onClose} />
+      </div>
+      <div className="submission-review__header">
+        {loadingConnection || isRevision ? <section className="submission-review__connection" aria-label="本次审批连接">
+          {loadingConnection ? <LoadingState variant="inline" message="正在加载所选报销流程…" /> : null}
+          {isRevision ? <div className="submission-review__revision-note" role="status"><small>沿原审批重新提交{revision?.serialNumber ? `（编号 ${revision.serialNumber}）` : ''}，审批连接和审批流程保持不变。</small>{revision?.returnReason ? <small>退回意见：{revision.returnReason}</small> : null}</div> : null}
+        </section> : null}
         <section aria-label="预览与提交操作" className="submission-review__preview-controls">
           <header className="submission-review__toolbar">
             <div>
@@ -377,8 +473,7 @@ export function SubmissionReviewModal({
           <div className="submission-review__actions">
             <div className="submission-review__invoice-dots" aria-label="发票复核进度">{orderedItems.map((item, index) => <button aria-label={`查看第 ${index + 1} 张发票：${item.original_filename}`} className={index === currentIndex ? 'is-current' : reviewedIds.has(item.id) ? 'is-reviewed' : ''} key={item.id} type="button" onClick={() => { if (!dirty) setCurrentIndex(index); else setLocalError('请先保存或撤销当前字段修改，再切换发票。') }}>{reviewedIds.has(item.id) ? <Check aria-hidden="true" size={12} /> : index + 1}</button>)}</div>
             <div>
-              <Button disabled={dirty || mutationsDisabled || previewStatus !== 'ready' || currentTaxMissing || reviewedIds.has(currentItem.id)} icon={<Check size={14} />} onClick={confirmCurrent}>{reviewedIds.has(currentItem.id) ? '本张已核对' : currentTaxMissing ? '请先补充税额' : previewStatus === 'loading' ? '正在加载票面…' : previewStatus === 'error' ? '票面预览失败' : currentIndex === orderedItems.length - 1 ? '确认本张无误' : '确认本张并查看下一张'}</Button>
-              <Button disabled={!allReviewed || receiptAccountMissing || requiredCompanyMissing || requiredWorkflowMissing || requiredConnectMissing || submitting || dirty || saving || Boolean(error) || loadingConnection || !connectionId} variant="primary" onClick={() => onSubmit([...reviewedIds])}>{submitting ? loadingSubmitLabel : loadingConnection ? '正在加载报销流程…' : allReviewed ? submitLabel : `请先核对全部 ${orderedItems.length} 张发票`}</Button>
+              <Button disabled={primaryActionDisabled} icon={allReviewed ? <Send size={14} /> : <Check size={14} />} loading={allReviewed && submitting} variant={allReviewed ? 'primary' : 'secondary'} onClick={handlePrimaryAction}>{primaryActionLabel}</Button>
             </div>
           </div>
         </section>
@@ -431,13 +526,20 @@ export function SubmissionReviewModal({
                 {editingField === 'note' ? <Field disabled={mutationsDisabled} label="修改备注" maxLength={500} value={draft.note} onChange={(value) => setDraft((current) => ({ ...current, note: value }))} /> : <button disabled={mutationsDisabled} type="button" onClick={() => setEditingField('note')}>{draft.note || '无备注'}</button>}
               </div>
             </div>
-            {dirty || editingField ? <div className="submission-review__edit-actions"><Button disabled={mutationsDisabled || !dirty} icon={<Save size={14} />} loading={saving} variant="primary" onClick={() => void saveDraft()}>{saving ? '正在保存…' : '保存本张修改'}</Button>{dirty && previewStatus === 'ready' ? <Button disabled={mutationsDisabled} icon={<Check size={14} />} loading={saving} onClick={() => void saveDraft(true)}>{currentIndex === orderedItems.length - 1 ? '保存并确认无误' : '保存并确认下一张'}</Button> : null}<Button disabled={mutationsDisabled} onClick={() => { setDraft(baseline); setEditingField(null); setLocalError('') }}>撤销</Button></div> : null}
+            {dirty || editingField ? <div className="submission-review__edit-actions"><Button disabled={mutationsDisabled || !dirty} icon={<Save size={14} />} loading={saving} variant="primary" onClick={() => void saveDraft()}>{saving ? '正在保存…' : '保存本张修改'}</Button>{dirty && previewStatus === 'ready' ? <Button disabled={mutationsDisabled} icon={<Check size={14} />} loading={saving} onClick={() => void saveDraft(true)}>{remainingUnreviewedCount === 1 ? '保存并确认无误' : '保存并确认下一张'}</Button> : null}<Button disabled={mutationsDisabled} onClick={() => { setDraft(baseline); setEditingField(null); setLocalError('') }}>撤销</Button></div> : null}
           </section>
         </ScrollArea>
 
         <ScrollArea className="submission-review__right-scroll-area" viewportClassName="submission-review__right">
           <section className="submission-review__batch-summary">
-            <div><span>批次合计</span><strong>{formatAmount(preview.totalAmountCents)}</strong><small>{preview.invoiceCount} 张发票，{preview.reimbursementPerson}</small></div>
+            <div className="submission-review__batch-total">
+              <div className="submission-review__batch-total-head">
+                <span>本次流程合计</span>
+                <small>共 {preview.invoiceCount} 张发票</small>
+              </div>
+              <strong className="submission-review__batch-total-amount">{formatAmount(preview.totalAmountCents)}</strong>
+              {categoryBreakdown.length ? <ul className="submission-review__category-breakdown" aria-label="各类目金额汇总">{categoryBreakdown.map((entry) => <li key={entry.category}><span>{entry.category}（{entry.invoiceCount} 张）</span><b>{formatAmount(entry.amountCents)}</b></li>)}</ul> : null}
+            </div>
             <div><span>申请人</span><strong>{preview.feishuUserName || '飞书账号名称未配置'}</strong><small>{preview.connectionName}</small></div>
             <div><span>随审批提交</span><strong>{preview.attachments.join('、')}</strong></div>
           </section>
@@ -445,10 +547,8 @@ export function SubmissionReviewModal({
           {preview.itineraryAttachments?.length ? <section className="submission-review__attachments" aria-label="随飞书提交的其他附件"><strong>其他附件</strong><ul>{preview.itineraryAttachments.map((attachment) => <li key={attachment.id}>{attachment.original_filename}</li>)}</ul></section> : null}
 
           <section className="submission-review__connect-fields submission-review__purpose-field">
-            <strong>报销事由补充</strong>
             <div>
-              <TextAreaField disabled={mutationsDisabled} label="报销用途说明（选填）" maxLength={500} placeholder="例如：用于客户项目现场沟通产生的差旅费用" rows={3} value={reimbursementPurpose} onChange={onReimbursementPurposeChange} />
-              <small>这段文字会显示在飞书“报销事由”的最上方，仅用于说明本次报销的用途。</small>
+              <TextAreaField disabled={mutationsDisabled} label="报销事由补充（选填）" maxLength={500} placeholder="这段文字会显示在飞书“报销事由”的最上方，仅用于说明本次报销的用途。" rows={3} value={reimbursementPurpose} onChange={onReimbursementPurposeChange} />
             </div>
           </section>
 
@@ -466,14 +566,6 @@ export function SubmissionReviewModal({
           {receiptAccountVisible && receiptAccountMissing ? <section className="submission-review__connect-fields"><strong>{preview.receiptAccount?.name}</strong><small>当前报销方式需要收款账户。请关闭本窗口后，在工作台右上角「收款账户」或侧栏「偏好设置」完成填写，再重新预览提交。</small></section> : null}
 
           {preview.connectFields.length ? <section className="submission-review__connect-fields"><header><div><strong>关联审批</strong><small>已通过的关联审批可以重复使用，不会因之前提交过报销而失效。</small></div>{canSelectLatestConnectFields ? <Button disabled={mutationsDisabled} onClick={selectLatestConnectFields}>选择每项最新一条</Button> : null}</header>{preview.connectFields.map((field) => field.groupId ? <div key={field.selectionKey}><strong>{field.name}</strong><p>{field.selectedLabel || '请在分类审核看板绑定审批'}</p></div> : <div key={field.selectionKey}><SelectField disabled={mutationsDisabled} emptyLabel={field.options.length ? `请选择${field.name}` : `暂无已通过的${field.name}`} label={field.name} options={field.options.map((option) => ({ value: option.instanceCode, label: connectOptionLabel(option) }))} required={field.required} sortOptions={false} value={connectSelections[field.selectionKey] ?? ''} wrapOptionLabels onChange={(value) => onConnectSelectionChange(field.selectionKey, value)} />{field.options.length === 0 ? <small>请先在飞书提交并通过对应审批，然后重新打开本窗口。</small> : field.loadWarning ? <small>{field.loadWarning}</small> : null}</div>)}</section> : null}
-
-          <section aria-label="提交条件" aria-live="polite" className={`submission-review__requirements${submitRequirements.length ? '' : ' submission-review__requirements--ready'}`} role="status">
-            {submitRequirements.length ? <AlertTriangle aria-hidden="true" size={16} /> : <CheckCircle2 aria-hidden="true" size={16} />}
-            <div>
-              <strong>{submitRequirements.length ? `还差 ${submitRequirements.length} 项即可提交` : '提交条件已满足'}</strong>
-              {submitRequirements.length ? <ul>{submitRequirements.map((requirement) => <li key={requirement}>{requirement}</li>)}</ul> : <span>{isRevision ? '可以确认并重新提交原飞书审批。' : '可以确认并提交到飞书。'}</span>}
-            </div>
-          </section>
         </ScrollArea>
       </div>
     </div> : null}

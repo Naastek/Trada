@@ -71,7 +71,7 @@ describe('Workbench', () => {
     expect(document.querySelectorAll('.workbench-queue-import .file-input-native')).toHaveLength(2)
     expect(document.querySelector('.workbench-import-panel')).not.toBeInTheDocument()
     await uploadFile()
-    expect(api.createBatch).toHaveBeenCalledWith(expect.stringMatching(/^报销批次 \d{4}-\d{2}-\d{2} \d{2}:\d{2}$/))
+    expect(api.createBatch).toHaveBeenCalledWith(expect.stringMatching(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/))
     expect(api.uploadBatchItems).toHaveBeenCalledWith('batch-1', [expect.objectContaining({ name: 'invoice.pdf' })])
     expect(api.fetchBatch).toHaveBeenCalledWith('batch-1')
   })
@@ -110,7 +110,7 @@ describe('Workbench', () => {
     await uploadFile()
 
     expect(screen.queryByText('电子 PDF 自动识别')).not.toBeInTheDocument()
-    const board = screen.getByRole('heading', { name: '分类审核看板' }).closest<HTMLElement>('.workbench-review')!
+    const board = screen.getByRole('region', { name: '分类审核看板' }).querySelector<HTMLElement>('.workbench-review')!
     expect(within(board).getByText('专票')).toBeInTheDocument()
     expect(screen.getByText('还可添加 27 个')).toBeInTheDocument()
   })
@@ -122,13 +122,16 @@ describe('Workbench', () => {
     expect(screen.queryByRole('button', { name: '默认飞书设置' })).not.toBeInTheDocument()
   })
 
-  it('places file export to the left of the top-right Feishu submission action', async () => {
+  it('orders the top-right workbench action bar from receipt account through summary settings to submission', async () => {
     renderLoaded()
 
-    const primaryActions = document.querySelector<HTMLElement>('.workbench-export-actions__primary')
-    if (!primaryActions) throw new Error('工作台主操作区不存在')
-    expect(within(primaryActions).getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual([
+    const actionBar = document.querySelector<HTMLElement>('.workbench-export-actions__bar')
+    if (!actionBar) throw new Error('工作台操作区不存在')
+    expect(within(actionBar).getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual([
+      '收款账户',
+      '一键复制信息',
       '同时导出 Excel 和 PDF',
+      '摘要设置',
       '核对并提交飞书报销',
     ])
   })
@@ -267,15 +270,15 @@ describe('Workbench', () => {
 
     await waitFor(() => expect(screen.getByRole('button', { name: '核对并提交飞书报销' })).toBeEnabled())
     fireEvent.click(screen.getByRole('button', { name: '核对并提交飞书报销' }))
-    expect(await screen.findByRole('heading', { name: '提交前核对发票' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '流程信息与发票核对' })).toBeInTheDocument()
     expect(screen.queryByText('正在加载飞书提交信息…')).not.toBeInTheDocument()
     expect(screen.queryByText('飞书提交信息已加载，请完成提交前核对。')).not.toBeInTheDocument()
     expect(screen.getByText('飞书操作员')).toBeInTheDocument()
-    expect(screen.getByText('提交至：主飞书，费用报销')).toBeInTheDocument()
-    expect(screen.getByText('申请人：飞书操作员')).toBeInTheDocument()
+    expect(screen.queryByText(/^提交至：/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/^申请人：/)).not.toBeInTheDocument()
     expect(screen.queryByText('feishu-operator')).not.toBeInTheDocument()
     expect(screen.getByText('报销明细.xlsx、报销附件.pdf')).toBeInTheDocument()
-    fireEvent.change(screen.getByLabelText('报销用途说明（选填）'), { target: { value: '  用于客户项目现场沟通产生的交通费用  ' } })
+    fireEvent.change(screen.getByLabelText('报销事由补充（选填）'), { target: { value: '  用于客户项目现场沟通产生的交通费用  ' } })
     expect(api.submitFeishuApproval).not.toHaveBeenCalled()
     loadReviewPreview()
     fireEvent.click(screen.getByRole('button', { name: '确认本张无误' }))
@@ -336,13 +339,12 @@ describe('Workbench', () => {
     expect(screen.queryByRole('combobox', { name: '选择报销审批流程' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '核对并提交飞书报销' }))
     await waitFor(() => expect(api.previewFeishuSubmission).toHaveBeenLastCalledWith(guanghuiBatch.id, 'guanghui'))
-    expect(await screen.findByText('提交至：广荟食品，费用报销')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '请先核对全部 1 张发票' })).toBeDisabled()
-    expect(screen.getByText('申请人：广荟操作员')).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '流程信息与发票核对' })).toBeInTheDocument()
+    expect(screen.getByText('广荟操作员')).toBeInTheDocument()
     expect(screen.queryByText('所属公司')).not.toBeInTheDocument()
     expect(screen.getByText('业务类型')).toBeInTheDocument()
     expect(screen.getByText('报销方式')).toBeInTheDocument()
-    expect(screen.getByLabelText('报销用途说明（选填）')).toHaveValue('')
+    expect(screen.getByLabelText('报销事由补充（选填）')).toHaveValue('')
     loadReviewPreview()
     fireEvent.click(screen.getByRole('button', { name: '确认本张无误' }))
     fireEvent.click(screen.getByRole('button', { name: '提交至「费用报销」' }))
@@ -390,7 +392,7 @@ describe('Workbench', () => {
     fireEvent.click(screen.getByRole('button', { name: '核对并提交飞书报销' }))
 
     expect(await screen.findByText('飞书主体已变化，请重新加载提交信息。')).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: '提交前核对发票' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '流程信息与发票核对' })).toBeInTheDocument()
     expect(within(screen.getByRole('dialog')).queryByRole('combobox', { name: '选择报销审批流程' })).not.toBeInTheDocument()
     expect(screen.queryByText('提交至：旧主体')).not.toBeInTheDocument()
     expect(screen.queryByText('所属公司')).not.toBeInTheDocument()
@@ -418,7 +420,7 @@ describe('Workbench', () => {
 
     await waitFor(() => expect(screen.getByRole('button', { name: '核对并提交飞书报销' })).toBeEnabled())
     fireEvent.click(screen.getByRole('button', { name: '核对并提交飞书报销' }))
-    expect(await screen.findByRole('heading', { name: '提交前核对发票' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '流程信息与发票核对' })).toBeInTheDocument()
     loadReviewPreview()
     fireEvent.click(screen.getByRole('button', { name: '确认本张无误' }))
     fireEvent.click(screen.getByRole('button', { name: '提交至「费用报销」' }))
@@ -426,14 +428,14 @@ describe('Workbench', () => {
     const toastId = loadingToast.closest<HTMLElement>('[data-toast-id]')?.dataset.toastId
     expect(toastId).toBeTruthy()
     rejectSubmission(new Error('飞书附件上传超时，请稍后重试'))
-    const dialog = screen.getByRole('heading', { name: '提交前核对发票' }).closest<HTMLElement>('[role="dialog"]')!
+    const dialog = screen.getByRole('heading', { name: '流程信息与发票核对' }).closest<HTMLElement>('[role="dialog"]')!
     const persistentFailure = await within(dialog).findByRole('alert')
     expect(persistentFailure).toHaveTextContent('飞书附件上传超时，请稍后重试')
     const failureToast = document.querySelector<HTMLElement>(`[data-toast-id="${toastId}"]`)
     expect(failureToast).toHaveTextContent('飞书附件上传超时，请稍后重试')
     expect(failureToast).toHaveClass('trada-toast')
     expect(failureToast).toHaveAttribute('role', 'alert')
-    expect(screen.getByRole('heading', { name: '提交前核对发票' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '流程信息与发票核对' })).toBeInTheDocument()
     expect(screen.queryByText(/已提交飞书审批/)).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '核对回执' })).not.toBeInTheDocument()
     fireEvent.click(within(dialog).getByRole('button', { name: '关闭提示' }))
@@ -489,7 +491,7 @@ describe('Workbench', () => {
     await uploadFile()
     await waitFor(() => expect(screen.getByRole('button', { name: '核对并提交飞书报销' })).toBeEnabled())
     fireEvent.click(screen.getByRole('button', { name: '核对并提交飞书报销' }))
-    await screen.findByRole('heading', { name: '提交前核对发票' })
+    await screen.findByRole('heading', { name: '流程信息与发票核对' })
     loadReviewPreview()
     fireEvent.click(screen.getByRole('button', { name: '确认本张无误' }))
     api.submitFeishuApproval.mockRejectedValueOnce(new TypeError('Failed to fetch'))
@@ -511,7 +513,7 @@ describe('Workbench', () => {
 
     await waitFor(() => expect(screen.getByRole('button', { name: '核对并提交飞书报销' })).toBeEnabled())
     fireEvent.click(screen.getByRole('button', { name: '核对并提交飞书报销' }))
-    expect(await screen.findByRole('heading', { name: '提交前核对发票' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '流程信息与发票核对' })).toBeInTheDocument()
     expect(api.submitFeishuApproval).not.toHaveBeenCalled()
     loadReviewPreview()
     fireEvent.click(screen.getByRole('button', { name: '确认本张无误' }))
@@ -535,12 +537,12 @@ describe('Workbench', () => {
     expect(document.querySelector('.workbench-revision-banner')).toHaveTextContent('请拆分招待费')
     await waitFor(() => expect(screen.getByRole('button', { name: '重新提交原飞书审批' })).toBeEnabled())
     fireEvent.click(screen.getByRole('button', { name: '重新提交原飞书审批' }))
-    expect(await screen.findByRole('heading', { name: '重新提交前核对发票' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '重新提交：流程信息与发票核对' })).toBeInTheDocument()
     expect(api.previewFeishuSubmission).toHaveBeenCalledWith(revisionBatch.id, 'original-connection')
     expect(api.fetchFeishuStatus).not.toHaveBeenCalled()
     expect(screen.queryByRole('combobox', { name: '选择报销审批流程' })).not.toBeInTheDocument()
     expect(api.updateBatchFeishuTarget).not.toHaveBeenCalled()
-    expect(screen.getAllByRole('status').some((element) => element.textContent?.includes('沿原审批重新提交，审批连接和审批流程保持不变。'))).toBe(true)
+    expect(screen.getAllByRole('status').some((element) => /沿原审批重新提交.*审批连接和审批流程保持不变。/.test(element.textContent ?? ''))).toBe(true)
     expect(screen.queryByRole('combobox', { name: '选择飞书组织' })).not.toBeInTheDocument()
     loadReviewPreview()
     fireEvent.click(screen.getByRole('button', { name: '确认本张无误' }))
@@ -579,7 +581,7 @@ describe('Workbench', () => {
 
     await waitFor(() => expect(screen.getByRole('button', { name: '核对并提交飞书报销' })).toBeEnabled())
     fireEvent.click(screen.getByRole('button', { name: '核对并提交飞书报销' }))
-    expect(await screen.findByRole('heading', { name: '提交前核对发票' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '流程信息与发票核对' })).toBeInTheDocument()
     loadReviewPreview()
     fireEvent.click(screen.getByRole('button', { name: '确认本张无误' }))
     expect(screen.getByRole('button', { name: '提交至「费用报销」' })).toBeDisabled()
@@ -625,7 +627,7 @@ describe('Workbench', () => {
 
     await waitFor(() => expect(screen.getByRole('button', { name: '核对并提交飞书报销' })).toBeEnabled())
     fireEvent.click(screen.getByRole('button', { name: '核对并提交飞书报销' }))
-    expect(await screen.findByRole('heading', { name: '提交前核对发票' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '流程信息与发票核对' })).toBeInTheDocument()
     const travelSelect = screen.getByRole('combobox', { name: '选择差旅费 → 出差申请' })
     fireEvent.click(travelSelect)
     expect(screen.getByRole('option', { name: /出差申请，出差事由：客户项目现场沟通，出差行程：上海、深圳、2026-07-25/u })).toBeInTheDocument()
@@ -665,7 +667,7 @@ describe('Workbench', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: '核对并提交飞书报销' })).toBeEnabled())
     fireEvent.click(screen.getByRole('button', { name: '核对并提交飞书报销' }))
 
-    expect(await screen.findByRole('heading', { name: '提交前核对发票' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '流程信息与发票核对' })).toBeInTheDocument()
     expect(screen.getByRole('combobox', { name: '选择出差申请' })).toHaveTextContent('暂无已通过的出差申请')
     expect(screen.getByText(/请先在飞书提交并通过对应审批/)).toBeInTheDocument()
     loadReviewPreview()

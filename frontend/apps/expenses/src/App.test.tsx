@@ -97,10 +97,8 @@ describe('Expenses app', () => {
     expect(await screen.findByRole('heading', { name: '上传发票与其他附件' })).toBeInTheDocument()
     expect(screen.queryByText(/已自动切换到/)).not.toBeInTheDocument()
     expect(screen.queryByRole('combobox', { name: '选择报销审批流程' })).not.toBeInTheDocument()
-    const targetRegion = screen.getByRole('region', { name: '本次报销流程' })
-    expect(targetRegion).toBeInTheDocument()
-    expect(targetRegion).not.toHaveTextContent('报销审批流程')
-    expect(targetRegion).not.toHaveTextContent('申请人：')
+    expect(screen.queryByRole('region', { name: '本次报销流程' })).not.toBeInTheDocument()
+    expect(screen.queryByText('备用飞书')).not.toBeInTheDocument()
   })
 
   it('keeps account binding out of navigation while allowing the contextual administrator route', async () => {
@@ -296,7 +294,7 @@ describe('Expenses app', () => {
 
   it('keeps a reopened batch selected across view switches and reloads', async () => {
     const first = render(<App />)
-    const reopen = await screen.findByRole('button', { name: /打开：七月报销/ })
+    const reopen = await screen.findByRole('tab', { name: /^七月报销/ })
     fireEvent.click(reopen)
     expect(await screen.findByRole('button', { name: '拖动 七月交通发票.pdf 以调整分类' })).toBeInTheDocument()
 
@@ -311,7 +309,7 @@ describe('Expenses app', () => {
 
   it('protects unsaved invoice details during desktop navigation and page unload', async () => {
     render(<App />)
-    fireEvent.click(await screen.findByRole('button', { name: /打开：七月报销/ }))
+    fireEvent.click(await screen.findByRole('tab', { name: /^七月报销/ }))
     const queue = await screen.findByRole('complementary', { name: '上传队列' })
     fireEvent.click(within(queue).getByText('七月交通发票.pdf').closest('button')!)
     fireEvent.change(screen.getByLabelText('金额（元）*'), { target: { value: '123.00' } })
@@ -456,7 +454,7 @@ describe('Expenses app', () => {
 
   it('clears the persisted active batch when starting a new batch', async () => {
     render(<App />)
-    fireEvent.click(await screen.findByRole('button', { name: /打开：七月报销/ }))
+    fireEvent.click(await screen.findByRole('tab', { name: /^七月报销/ }))
     await screen.findByRole('button', { name: '拖动 七月交通发票.pdf 以调整分类' })
     expect(storage.get('expenses:active-batch-id:u-1')).toBe(persistedBatch.id)
 
