@@ -1,12 +1,13 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
-import { Check, ChevronDown, ChevronUp, Plus, RotateCcw } from 'lucide-react'
+import { ChevronDown, ChevronUp, Plus, RotateCcw } from 'lucide-react'
 import type { ModuleKey } from '@trada/shared/moduleAccess'
 import { Checkbox } from '@trada/ui/checkbox'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import { Button, SegmentedControl, TextAction } from '@trada/ui/controls'
 import { Field } from '@trada/ui/form'
+import { RowActions } from '@trada/ui/layout'
 import { ScrollArea } from '@trada/ui/scrollArea'
-import { ErrorState, LoadingState, StatusBadge } from '@trada/ui/states'
+import { ErrorState, LoadingState, MicroStatus, StatusBadge } from '@trada/ui/states'
 import { HelpTip, Modal, ModalActions, Page, useConfirmDialog } from '@trada/ui/surfaces'
 import { TableEmptyState, TableToolbar } from '@trada/ui/table'
 import {
@@ -378,13 +379,9 @@ export function RoleTemplatesView({ onOpenMemberDrawer }: RoleTemplatesViewProps
                               )
                               return (
                                 <td key={tpl.id} className="pa-matrix-cell" title={summary.tooltip}>
-                                  {summary.strong ? (
-                                    <span className="pa-matrix-badge pa-matrix-badge--strong">
-                                      <Check aria-hidden="true" size={12} /> {summary.label}
-                                    </span>
-                                  ) : (
-                                    <span className="pa-matrix-badge">{summary.label}</span>
-                                  )}
+                                  <MicroStatus tone={summary.strong ? 'ok' : 'info'}>
+                                    {summary.label}
+                                  </MicroStatus>
                                 </td>
                               )
                             })}
@@ -455,12 +452,12 @@ export function RoleTemplatesView({ onOpenMemberDrawer }: RoleTemplatesViewProps
                             )}
                           </td>
                           <td>
-                            <StatusBadge indicator="dot" tone={acc.status === 'active' ? 'ok' : 'neutral'}>
+                            <StatusBadge tone={acc.status === 'active' ? 'ok' : 'neutral'}>
                               {acc.status === 'active' ? '启用' : '已停用'}
                             </StatusBadge>
                           </td>
                           <td className="pa-cell-actions">
-                            <div className="pa-row-actions">
+                            <RowActions className="pa-row-actions" revealOnHover>
                               {diff.count > 0 && acc.status === 'active' ? (
                                 <TextAction
                                   disabled={syncingAccountId === acc.id}
@@ -470,8 +467,8 @@ export function RoleTemplatesView({ onOpenMemberDrawer }: RoleTemplatesViewProps
                                   对齐角色
                                 </TextAction>
                               ) : null}
-                              <TextAction onClick={() => onOpenMemberDrawer(acc.id)}>权限</TextAction>
-                            </div>
+                              <TextAction muted onClick={() => onOpenMemberDrawer(acc.id)}>权限</TextAction>
+                            </RowActions>
                           </td>
                         </tr>
                       )
@@ -586,7 +583,7 @@ export function RoleTemplatesView({ onOpenMemberDrawer }: RoleTemplatesViewProps
 
           <ModalActions>
             {editingTemplate ? (
-              <Button variant="danger" onClick={() => void handleDeleteTemplate(editingTemplate)}>
+              <Button variant="danger-subtle" onClick={() => void handleDeleteTemplate(editingTemplate)}>
                 删除角色
               </Button>
             ) : null}

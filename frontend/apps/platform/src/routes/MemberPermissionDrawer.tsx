@@ -1158,7 +1158,6 @@ export function MemberPermissionDrawer({
           <div className="pa-drawer-identity">
             <span className="pa-drawer-username">@{account.username}</span>
             <StatusBadge
-              indicator="dot"
               tone={account.status === 'disabled' ? 'neutral' : account.mustChangePassword ? 'warning' : 'ok'}
             >
               {account.status === 'disabled' ? '已停用' : account.mustChangePassword ? '待改密' : '启用'}
@@ -1342,7 +1341,7 @@ export function MemberPermissionDrawer({
               </FieldFrame>
               <FieldFrame label="飞书绑定状态">
                 <div className="pa-static-field">
-                  <StatusBadge indicator="dot" tone={account.feishuBound ? 'ok' : 'neutral'}>
+                  <StatusBadge tone={account.feishuBound ? 'ok' : 'neutral'}>
                     {account.feishuBound ? '已绑定' : '未绑定'}
                   </StatusBadge>
                 </div>
@@ -1376,7 +1375,7 @@ export function MemberPermissionDrawer({
                   </Button>
                   <Button
                     loading={savingKey === 'status'}
-                    variant={account.status === 'active' ? 'danger' : 'secondary'}
+                    variant={account.status === 'active' ? 'danger-subtle' : 'secondary'}
                     onClick={() => void handleToggleAccountStatus()}
                   >
                     {account.status === 'active' ? '停用账号' : '启用账号'}
@@ -1425,9 +1424,9 @@ export function MemberPermissionDrawer({
                             {!status ? (
                               <span className="pa-muted-note">未返回</span>
                             ) : status.canOpen ? (
-                              <StatusBadge indicator="dot" tone="ok">可进入</StatusBadge>
+                              <StatusBadge tone="ok">可进入</StatusBadge>
                             ) : (
-                              <StatusBadge indicator="dot" tone={status.readError ? 'danger' : 'neutral'}>
+                              <StatusBadge blocker={Boolean(status.readError)} tone={status.readError ? 'danger' : 'neutral'}>
                                 {status.blockingReason || '未开通'}
                               </StatusBadge>
                             )}

@@ -5,6 +5,7 @@ import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import { Button, CopyButton, TextAction } from '@trada/ui/controls'
 import { displayRemark } from '@trada/ui/displayRemark'
 import { Field, FieldFrame } from '@trada/ui/form'
+import { RowActions } from '@trada/ui/layout'
 import { ScrollArea } from '@trada/ui/scrollArea'
 import { ErrorState, LoadingState, StatusBadge } from '@trada/ui/states'
 import { Modal, ModalActions, Page } from '@trada/ui/surfaces'
@@ -601,7 +602,6 @@ export function MemberDirectory({
                         </td>
                         <td>
                           <StatusBadge
-                            indicator="dot"
                             tone={acc.status === 'disabled' ? 'neutral' : acc.mustChangePassword ? 'warning' : 'ok'}
                           >
                             {acc.status === 'disabled' ? '已停用' : acc.mustChangePassword ? '待改密' : '启用'}
@@ -651,7 +651,7 @@ export function MemberDirectory({
                           <ActivityCell account={acc} />
                         </td>
                         <td className="pa-cell-actions" onClick={(e) => e.stopPropagation()}>
-                          <div className="pa-row-actions">
+                          <RowActions className="pa-row-actions" revealOnHover>
                             <TextAction
                               aria-label={`配置角色与权限 ${acc.username}`}
                               icon={<Settings2 aria-hidden="true" size={13} />}
@@ -662,14 +662,14 @@ export function MemberDirectory({
                             {acc.status === 'active' && acc.id !== currentAccount.id && enabled > 0 ? (
                               <TextAction
                                 aria-label={`只读模拟 ${acc.username}`}
-                                className="pa-row-action-secondary"
                                 icon={<Eye aria-hidden="true" size={13} />}
+                                muted
                                 onClick={() => void handleQuickPreview(acc)}
                               >
                                 模拟
                               </TextAction>
                             ) : null}
-                          </div>
+                          </RowActions>
                         </td>
                       </tr>
                     )

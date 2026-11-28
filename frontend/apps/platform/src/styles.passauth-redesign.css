@@ -10,9 +10,9 @@
   height: var(--trada-control-height, 32px);
   min-width: min(260px, 100%);
   padding: 0 10px;
-  border: 1px solid var(--color-border-medium, var(--color-border));
+  border: 1px solid var(--color-border-input, var(--color-border-medium, var(--color-border)));
   border-radius: 6px;
-  background: var(--color-surface);
+  background: var(--color-surface-control, var(--color-surface));
   color: var(--color-text);
   font-size: 13px;
 }
@@ -23,10 +23,10 @@
 }
 
 .pa-table-surface {
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: 8px;
-  overflow: hidden;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  overflow: visible;
 }
 
 .pa-table-scroll {
@@ -43,15 +43,15 @@
   height: 36px;
   padding: 0 12px;
   text-align: left;
-  font-weight: 500;
+  font-weight: 600;
   color: var(--color-text-muted);
-  background: var(--color-surface-subtle);
-  border-bottom: 1px solid var(--color-divider);
+  background: transparent;
+  border-bottom: 1px solid var(--color-border-hairline, var(--color-divider));
   white-space: nowrap;
 }
 
 .pa-directory-table tbody tr {
-  border-bottom: 1px solid var(--color-divider);
+  border-bottom: 1px solid var(--color-divider-row, var(--color-divider));
   transition: background-color 120ms ease;
 }
 
@@ -184,11 +184,8 @@
   font-size: 13px;
 }
 
-.pa-activity__dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--color-ok);
+.pa-activity__icon {
+  color: var(--color-ok);
   flex-shrink: 0;
 }
 
@@ -216,27 +213,17 @@
   color: var(--color-text-muted);
 }
 
-/* Row actions — progressive disclosure on desktop hover/focus */
+/* Row actions — progressive disclosure on desktop hover/focus via @trada/ui RowActions */
 .pa-row-actions {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
 }
 
-.pa-row-action-secondary {
-  opacity: 0;
-  transition: opacity 120ms ease;
-}
-
-.pa-directory-row:hover .pa-row-action-secondary,
-.pa-directory-row:focus-within .pa-row-action-secondary {
+.pa-directory-row:hover .row-actions--hover,
+.pa-directory-row:focus-within .row-actions--hover {
   opacity: 1;
-}
-
-@media (hover: none), (pointer: coarse), (max-width: 1023px) {
-  .pa-row-action-secondary {
-    opacity: 1;
-  }
+  pointer-events: auto;
 }
 
 /* Counted column filter menu */
@@ -696,7 +683,7 @@
   gap: 12px;
 }
 
-/* Role Matrix */
+/* Role Matrix — borderless outer wrap, hairline horizontal rows, micro-status cells */
 .pa-matrix-table {
   width: 100%;
   border-collapse: collapse;
@@ -706,8 +693,8 @@
 .pa-matrix-table thead th {
   padding: 10px 12px;
   text-align: left;
-  background: var(--color-surface-subtle);
-  border-bottom: 1px solid var(--color-divider);
+  background: transparent;
+  border-bottom: 1px solid var(--color-border-hairline, var(--color-divider));
   vertical-align: top;
 }
 
@@ -756,18 +743,18 @@
 }
 
 .pa-matrix-group-row td {
-  padding: 6px 12px;
-  font-size: 12px;
-  font-weight: 500;
+  padding: 10px 12px 5px;
+  font-size: 11.5px;
+  font-weight: 600;
   color: var(--color-text-muted);
-  background: var(--color-surface-subtle);
-  border-bottom: 1px solid var(--color-divider);
+  background: transparent;
+  border-bottom: 0.5px solid var(--color-border-hairline, var(--color-divider));
 }
 
 .pa-matrix-table tbody td {
   height: 40px;
   padding: 0 12px;
-  border-bottom: 1px solid var(--color-divider);
+  border-bottom: 1px solid var(--color-divider-row, var(--color-divider));
   white-space: nowrap;
 }
 
@@ -778,32 +765,7 @@
 }
 
 .pa-matrix-cell--empty {
-  color: var(--color-text-muted);
-  opacity: 0.55;
-}
-
-.pa-matrix-check {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 12px;
-  color: var(--color-ok-text, var(--color-ok));
-}
-
-.pa-matrix-badge {
-  display: inline-flex;
-  align-items: center;
-  height: 22px;
-  padding: 0 8px;
-  border-radius: 999px;
-  font-size: 12px;
-  background: color-mix(in srgb, var(--color-ok) 12%, var(--color-surface));
-  color: var(--color-ok-text, var(--color-ok));
-}
-
-.pa-matrix-badge--strong {
-  background: color-mix(in srgb, var(--color-brand) 14%, var(--color-surface));
-  color: var(--color-brand-strong);
+  color: var(--color-text-faint, var(--color-text-muted));
 }
 
 .pa-tpl-app-row {
@@ -1007,19 +969,22 @@
   flex-wrap: wrap;
 }
 
-/* Org Reporting 2-column layout */
+/* Org Reporting 2-column layout — flattened without nested boxes */
 .pa-org-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 290px;
-  gap: 14px;
+  gap: 16px;
   align-items: start;
 }
 
 .pa-org-canvas-col {
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: 8px;
-  overflow: hidden;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  overflow: visible;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 
 .pa-org-header {
@@ -1028,8 +993,8 @@
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
-  padding: 10px 14px;
-  border-bottom: 1px solid var(--color-divider);
+  padding: 2px 0 8px;
+  border-bottom: 0.5px solid var(--color-border-hairline, var(--color-divider));
   font-size: 13px;
 }
 
@@ -1048,8 +1013,8 @@
 
 .pa-org-inspector,
 .pa-org-pool {
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
+  background: var(--color-surface-subtle);
+  border: 0;
   border-radius: 8px;
   padding: 12px 14px;
   display: flex;

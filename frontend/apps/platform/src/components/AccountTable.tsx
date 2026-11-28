@@ -141,7 +141,7 @@ export function AccountTable({
                   <span className="account-name">{account.username}</span>
                 </td>
                 <td>
-                  <StatusBadge tone={account.status === 'active' ? 'ok' : 'neutral'} indicator="dot">{statusLabel(account.status)}</StatusBadge>
+                  <StatusBadge tone={account.status === 'active' ? 'ok' : 'neutral'}>{statusLabel(account.status)}</StatusBadge>
                   {account.mustChangePassword ? <small className="account-password-gate">待修改密码</small> : null}
                 </td>
                 <td>{account.isPlatformAdmin ? '平台管理员' : '普通账号'}</td>

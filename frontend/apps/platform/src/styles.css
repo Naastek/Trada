@@ -55,7 +55,7 @@ h3 {
 
 .passauth-text-input {
   min-height: var(--trada-control-height);
-  border: 1px solid var(--color-border-control);
+  border: 1px solid var(--color-border-input, var(--color-border-control));
   border-radius: 6px;
   background: var(--color-surface-control);
   color: var(--color-text);
@@ -168,24 +168,54 @@ h3 {
 }
 
 .login-shell {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
   display: grid;
   min-height: 100dvh;
   place-items: center;
   padding: var(--page-padding-y) var(--page-padding-x);
+  background: var(--color-app-bg);
+}
+
+.login-shell__wave {
+  z-index: 0;
 }
 
 .login-panel,
 .message-panel {
+  position: relative;
+  z-index: 2;
   width: min(420px, 100%);
-  border: 1px solid var(--color-border-medium);
+  border: 0;
   border-radius: var(--radius);
-  background: var(--color-surface-control);
+  background: var(--color-surface);
+  box-shadow:
+    inset 0 0 0 0.5px var(--color-border-hairline, var(--color-border)),
+    0 20px 48px rgba(15, 25, 21, 0.1),
+    0 2px 6px rgba(15, 25, 21, 0.04);
   padding: var(--panel-padding);
 }
 
 .login-panel {
   display: grid;
   gap: 12px;
+}
+
+.login-panel__eyebrow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.login-panel__brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--color-brand);
+  letter-spacing: 0;
+  text-transform: none;
 }
 
 .login-panel.login-panel--with-destinations {

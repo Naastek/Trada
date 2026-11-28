@@ -231,7 +231,7 @@ function MyAccountDashboard({
             <div>
               <dt>状态</dt>
               <dd>
-                <StatusBadge tone={account.status === 'active' ? 'ok' : 'neutral'} indicator="dot">{accountStatusLabel(account.status)}</StatusBadge>
+                <StatusBadge tone={account.status === 'active' ? 'ok' : 'neutral'}>{accountStatusLabel(account.status)}</StatusBadge>
               </dd>
             </div>
             <div>

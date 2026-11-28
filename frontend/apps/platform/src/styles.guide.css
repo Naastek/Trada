@@ -1,6 +1,8 @@
-/* Trada 所有应用页与跨软件业务流程 */
+/* Trada 所有应用页与跨软件业务流程（v9 去套娃框 + 发丝微光光追 + 浅灰字符微浪） */
 
 .trada-overview-shell {
+  position: relative;
+  isolation: isolate;
   min-height: 100dvh;
   background: var(--color-app-bg);
   color: var(--color-text);
@@ -8,12 +10,20 @@
   flex-direction: column;
 }
 
+.trada-overview-shell__wave {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+}
+
 .trada-overview-header {
   position: sticky;
   top: 0;
   z-index: 20;
-  background: var(--color-surface);
-  border-bottom: 1px solid var(--color-divider);
+  background: color-mix(in srgb, var(--color-app-bg) 82%, transparent);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border-bottom: 0.5px solid var(--color-border-hairline, var(--color-divider));
 }
 
 .trada-overview-header__inner {
@@ -34,11 +44,11 @@
 }
 
 .trada-overview-brand__mark {
-  width: 30px;
-  height: 30px;
+  width: 28px;
+  height: 28px;
   border-radius: 7px;
   background: var(--color-brand);
-  color: var(--color-on-brand, #fff);
+  color: var(--color-brand-contrast, #fff);
   display: grid;
   place-items: center;
   flex-shrink: 0;
@@ -51,15 +61,15 @@
 }
 
 .trada-overview-brand__text strong {
-  font-size: 16px;
-  font-weight: 750;
+  font-size: 15px;
+  font-weight: 700;
   color: var(--color-text);
 }
 
 .trada-overview-brand__text span {
   font-size: 13px;
   color: var(--color-text-muted);
-  font-weight: 600;
+  font-weight: 500;
   white-space: nowrap;
 }
 
@@ -76,18 +86,21 @@
 }
 
 .trada-overview-main {
+  position: relative;
+  z-index: 1;
   width: 100%;
   max-width: 1240px;
   margin: 0 auto;
-  padding: 20px 24px 40px;
+  padding: 22px 24px 44px;
   display: grid;
-  gap: 20px;
+  gap: 28px;
 }
 
 .trada-overview-section {
-  background: var(--color-surface);
-  border-radius: 8px;
-  padding: 18px 20px;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
   display: grid;
   gap: 14px;
   min-width: 0;
@@ -105,14 +118,20 @@
 .trada-overview-section__head h1,
 .trada-overview-section__head h2 {
   margin: 0;
-  font-size: 15px;
-  font-weight: 700;
+  font-size: 14px;
+  font-weight: 650;
   color: var(--color-text);
+}
+
+.trada-overview-section__meta {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-muted);
 }
 
 .trada-overview-groups {
   display: grid;
-  gap: 14px;
+  gap: 12px;
 }
 
 .trada-overview-group {
@@ -123,63 +142,104 @@
 }
 
 .trada-overview-group + .trada-overview-group {
-  padding-top: 14px;
-  border-top: 1px solid var(--color-divider);
+  padding-top: 6px;
+  border-top: 0;
 }
 
 .trada-overview-group h2 {
   margin: 0;
-  padding-top: 10px;
+  padding-top: 12px;
   font-size: 12px;
-  font-weight: 650;
+  font-weight: 500;
   color: var(--color-text-muted);
 }
 
 .trada-overview-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(196px, 1fr));
-  gap: 8px;
+  gap: 10px;
 }
 
 .trada-overview-card {
-  display: grid;
-  gap: 2px;
-  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 11px;
+  border: 0;
   border-radius: 8px;
-  background: var(--color-surface-subtle, var(--color-surface-alt));
+  background: color-mix(in srgb, var(--color-surface) 92%, transparent);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow:
+    inset 0 0 0 0.5px var(--color-border-hairline, var(--color-border)),
+    0 1px 2px rgba(18, 28, 24, 0.02);
   color: var(--color-text);
   text-decoration: none;
-  transition: background-color 120ms ease, transform 120ms ease;
+  transition: background-color 140ms ease, box-shadow 140ms ease, transform 140ms ease;
 }
 
 a.trada-overview-card:hover,
 a.trada-overview-card:focus-visible {
-  background: color-mix(in srgb, var(--color-brand) 10%, var(--color-surface));
+  background: var(--color-surface);
+  box-shadow:
+    inset 0 0 0 0.5px var(--color-border-hairline, var(--color-border)),
+    0 3px 10px rgba(18, 22, 20, 0.045);
   outline: none;
   transform: translateY(-1px);
 }
 
 a.trada-overview-card:focus-visible {
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-brand) 45%, transparent);
+  box-shadow:
+    inset 0 0 0 0.5px var(--color-border-hairline, var(--color-border)),
+    0 0 0 2px color-mix(in srgb, var(--color-brand) 45%, transparent);
 }
 
-.trada-overview-card strong {
+.trada-overview-card__icon {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-text-secondary);
+  flex-shrink: 0;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+a.trada-overview-card:hover .trada-overview-card__icon,
+a.trada-overview-card:focus-visible .trada-overview-card__icon {
+  background: color-mix(in srgb, var(--color-brand-soft) 55%, transparent);
+  color: var(--color-brand-strong);
+}
+
+.trada-overview-card__copy {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+
+.trada-overview-card__en {
   font-size: 13px;
   font-weight: 700;
   line-height: 1.3;
+  color: var(--color-text);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.trada-overview-card span {
+.trada-overview-card__cn {
   font-size: 12px;
   color: var(--color-text-muted);
   line-height: 1.25;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .trada-overview-card.is-locked {
-  opacity: 0.65;
+  opacity: 0.62;
   cursor: default;
 }
 
@@ -207,11 +267,11 @@ a.trada-overview-card:focus-visible {
   padding: 0 12px;
   border: 0;
   border-radius: 6px;
-  background: var(--color-surface-subtle, var(--color-surface-alt));
+  background: color-mix(in srgb, var(--color-surface) 76%, transparent);
   color: var(--color-text-muted);
   font: inherit;
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
   flex-shrink: 0;
@@ -220,12 +280,13 @@ a.trada-overview-card:focus-visible {
 
 .trada-overview-scope-tab:hover {
   color: var(--color-text);
-  background: color-mix(in srgb, var(--color-brand) 10%, var(--color-surface));
+  background: var(--color-surface);
 }
 
 .trada-overview-scope-tab.is-active {
-  background: var(--color-brand);
-  color: var(--color-on-brand, #fff);
+  background: var(--color-brand-soft);
+  color: var(--color-brand);
+  font-weight: 600;
 }
 
 /* Desktop flowchart canvas */
@@ -237,8 +298,8 @@ a.trada-overview-card:focus-visible {
 .trada-flow-desktop {
   overflow-x: auto;
   border-radius: 8px;
-  background: var(--color-surface-subtle, var(--color-surface-alt));
-  padding: 12px;
+  background: transparent;
+  padding: 4px 0 8px;
 }
 
 .trada-flow-desktop[data-can-scroll-x="true"] {
@@ -257,68 +318,67 @@ a.trada-overview-card:focus-visible {
 }
 
 .trada-flow-edge path {
-  stroke: color-mix(in srgb, var(--color-brand) 52%, var(--color-text-muted));
-  stroke-width: 1.75;
+  stroke: color-mix(in srgb, var(--color-brand) 44%, var(--color-text-muted));
+  stroke-width: 1.4;
 }
 
 .trada-flow-arrow-head {
-  fill: color-mix(in srgb, var(--color-brand) 68%, var(--color-text-muted));
+  fill: color-mix(in srgb, var(--color-brand) 58%, var(--color-text-muted));
 }
 
 .trada-flow-edge-label {
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 500;
   fill: var(--color-text-muted);
   paint-order: stroke;
-  stroke: var(--color-surface-subtle, var(--color-surface-alt));
+  stroke: var(--color-app-bg);
   stroke-width: 4px;
 }
 
 .trada-flow-node {
   position: absolute;
+  border: 0;
   border-radius: 8px;
-  background: var(--color-surface);
+  background: color-mix(in srgb, var(--color-surface) 90%, transparent);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   color: var(--color-text);
   padding: 10px 12px;
   display: flex;
   flex-direction: column;
   justify-content: center;
   gap: 4px;
-  border-left: 3px solid var(--color-brand);
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--color-text) 7%, transparent);
+  box-shadow: inset 0 0 0 0.5px var(--color-border-hairline, var(--color-border));
+  transition: background-color 140ms ease, box-shadow 140ms ease;
 }
 
-.trada-flow-node--foundation {
-  border-left-color: var(--color-brand);
-}
-
-.trada-flow-node--tools {
-  border-left-color: var(--color-info, #2563eb);
-}
-
-.trada-flow-node--workflows {
-  border-left-color: var(--color-warning, #b45309);
-}
-
-.trada-flow-node--management {
-  border-left-color: var(--color-success, #15803d);
+.trada-flow-node:hover {
+  background: color-mix(in srgb, var(--color-brand-soft) 32%, var(--color-surface));
+  box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--color-brand) 32%, transparent);
 }
 
 .trada-flow-node__app {
   display: flex;
-  align-items: baseline;
-  gap: 6px;
+  align-items: center;
+  gap: 5px;
   min-width: 0;
 }
 
-.trada-flow-node__app-cn {
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--color-brand-strong);
-  white-space: nowrap;
+.trada-flow-node__icon {
+  display: inline-flex;
+  align-items: center;
+  color: var(--color-text-secondary);
+  flex-shrink: 0;
 }
 
 .trada-flow-node__app-en {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+
+.trada-flow-node__app-cn {
   font-size: 11px;
   color: var(--color-text-muted);
   white-space: nowrap;
@@ -326,7 +386,7 @@ a.trada-overview-card:focus-visible {
 
 .trada-flow-node__module {
   font-size: 13px;
-  font-weight: 750;
+  font-weight: 700;
   line-height: 1.3;
   color: var(--color-text);
   white-space: nowrap;

@@ -4,6 +4,7 @@ import type { ModuleKey } from '@trada/shared/moduleAccess'
 import { Checkbox } from '@trada/ui/checkbox'
 import { Button, TextAction } from '@trada/ui/controls'
 import { FloatingPopover } from '@trada/ui/floating'
+import { RowActions } from '@trada/ui/layout'
 import { ScrollArea } from '@trada/ui/scrollArea'
 import { ErrorState, LoadingState } from '@trada/ui/states'
 import { HelpTip, Modal, ModalActions, Page } from '@trada/ui/surfaces'
@@ -623,12 +624,14 @@ export function SoftwareAccessView({
                           <ActivityCell account={member.account} />
                         </td>
                         <td className="pa-cell-actions">
-                          <TextAction
-                            icon={<Settings2 aria-hidden="true" size={13} />}
-                            onClick={() => onOpenMemberDrawer(member.account.id, activeApp)}
-                          >
-                            配置
-                          </TextAction>
+                          <RowActions className="pa-row-actions" revealOnHover>
+                            <TextAction
+                              icon={<Settings2 aria-hidden="true" size={13} />}
+                              onClick={() => onOpenMemberDrawer(member.account.id, activeApp)}
+                            >
+                              配置
+                            </TextAction>
+                          </RowActions>
                         </td>
                       </tr>
                     ))}
@@ -647,12 +650,14 @@ export function SoftwareAccessView({
                           <ActivityCell account={acc} />
                         </td>
                         <td className="pa-cell-actions">
-                          <TextAction
-                            disabled={savingCell === `grant:${acc.id}`}
-                            onClick={() => void handleQuickGrantOne(acc)}
-                          >
-                            开通
-                          </TextAction>
+                          <RowActions className="pa-row-actions" revealOnHover>
+                            <TextAction
+                              disabled={savingCell === `grant:${acc.id}`}
+                              onClick={() => void handleQuickGrantOne(acc)}
+                            >
+                              开通
+                            </TextAction>
+                          </RowActions>
                         </td>
                       </tr>
                     ))}

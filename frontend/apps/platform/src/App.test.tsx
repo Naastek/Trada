@@ -266,7 +266,7 @@ describe('PassAuth UI', () => {
       })
 
       const dialog = await screen.findByRole('dialog', { name: '登录已过期' })
-      expect(dialog).toHaveTextContent('登录已失效，请重新登录后继续使用。')
+      expect(dialog).toHaveTextContent('登录状态已过期，请重新登录后继续使用。')
       const reloginLink = within(dialog).getByRole('link', { name: '重新登录' })
       expect(reloginLink).toHaveAttribute(
         'href',

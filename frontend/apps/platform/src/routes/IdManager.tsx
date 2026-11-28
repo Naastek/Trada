@@ -942,7 +942,7 @@ function SystemConnectionsPanel() {
                 <span>{connection.baseUrl ? `${connection.baseUrl.origin}${connection.baseUrl.path}` : '内部 URL 未配置'}</span>
               </div>
               <div>
-                <StatusBadge tone={connection.status === 'ok' ? 'ok' : 'neutral'} indicator="dot">
+                <StatusBadge tone={connection.status === 'ok' ? 'ok' : 'neutral'}>
                   {connectionStatusLabel(connection.status)}
                 </StatusBadge>
                 {connection.message !== connectionStatusLabel(connection.status) ? <span>{connection.message}</span> : null}

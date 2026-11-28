@@ -1007,7 +1007,7 @@ export function OrgRoleManager({ onOpenAccountPermissions }: OrgRoleManagerProps
                     <Button
                       className="org-compact-btn"
                       icon={<Trash2 aria-hidden="true" size={14} />}
-                      variant="danger"
+                      variant="danger-subtle"
                       onClick={() => void handleDeleteTemplate(template)}
                     >
                       删除

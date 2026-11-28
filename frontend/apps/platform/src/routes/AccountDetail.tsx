@@ -406,7 +406,7 @@ export function AccountDetailPanel({
               <div>
                 <dt>状态</dt>
                 <dd>
-                  <StatusBadge tone={activeAccount.status === 'active' ? 'ok' : 'neutral'} indicator="dot">
+                  <StatusBadge tone={activeAccount.status === 'active' ? 'ok' : 'neutral'}>
                     {accountStatusLabel(activeAccount.status)}
                   </StatusBadge>
                 </dd>
@@ -531,7 +531,7 @@ export function AccountDetailPanel({
               </div>
               <p className="summary-copy">重置密码会立即替换该账号的登录凭据。</p>
               {!resetOpen ? (
-                <Button variant="danger" onClick={() => setResetOpen(true)}>
+                <Button variant="danger-subtle" onClick={() => setResetOpen(true)}>
                   重置密码
                 </Button>
               ) : (

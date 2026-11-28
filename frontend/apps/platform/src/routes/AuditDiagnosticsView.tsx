@@ -172,7 +172,7 @@ export function AuditDiagnosticsView() {
                       <td><strong>{conn.label}</strong></td>
                       <td>
                         <StatusBadge
-                          indicator="dot"
+                          blocker={conn.status !== 'ok' && conn.status !== 'unconfigured'}
                           tone={conn.status === 'ok' ? 'ok' : conn.status === 'unconfigured' ? 'neutral' : 'danger'}
                         >
                           {conn.status === 'ok' ? '正常' : conn.status === 'unconfigured' ? '未配置' : '异常'}

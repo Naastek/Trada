@@ -1,9 +1,26 @@
-import { useEffect, useMemo, useRef } from 'react'
-import { ArrowDown, LayoutGrid, LogOut, UserCircle2 } from 'lucide-react'
+import { useEffect, useMemo, useRef, type ComponentType } from 'react'
+import {
+  ArrowDown,
+  Calculator,
+  CheckCircle2,
+  FileSignature,
+  FileText,
+  FolderOpen,
+  LayoutGrid,
+  LogOut,
+  ReceiptText,
+  ShieldCheck,
+  Stamp,
+  Tag,
+  TrendingUp,
+  UserCircle2,
+} from 'lucide-react'
 import type { RuntimeEnabledAppKey } from '@trada/shared/appManifest'
 import { Button } from '@trada/ui/controls'
+import { CharWaveCanvas, useRimTrace } from '@trada/ui/motion'
 import { ScrollArea } from '@trada/ui/scrollArea'
 import type { CurrentAccount } from '../api'
+import { useDocumentThemeScheme } from '../components/useDocumentThemeScheme'
 import {
   DEFAULT_WORKFLOW_CHAIN_ID,
   TRADA_APP_ENTRY_BY_KEY,
@@ -211,6 +228,25 @@ function accountDisplayName(account: CurrentAccount) {
   return account.displayName?.trim() || account.username
 }
 
+const APP_ICON_BY_KEY: Record<RuntimeEnabledAppKey, ComponentType<{ size?: number; strokeWidth?: number }>> = {
+  formdesk: FileText,
+  calculator: Calculator,
+  buttercheck: CheckCircle2,
+  label: Tag,
+  expenses: ReceiptText,
+  seal: Stamp,
+  stoka: LayoutGrid,
+  pacta: FileSignature,
+  richer: TrendingUp,
+  folio: FolderOpen,
+  passauth: ShieldCheck,
+}
+
+function AppGlyph({ appKey, size = 16 }: { appKey: RuntimeEnabledAppKey; size?: number }) {
+  const Icon = APP_ICON_BY_KEY[appKey] ?? FileText
+  return <Icon size={size} strokeWidth={1.6} />
+}
+
 function canAccessApp(account: CurrentAccount, appKey: RuntimeEnabledAppKey): boolean {
   if (appKey === 'passauth') return account.status === 'active'
   if (account.isPlatformAdmin) return account.status === 'active'
@@ -386,7 +422,8 @@ function WorkflowCanvas({
             const canPrefetch = canAccessApp(account, node.appKey)
             return (
               <div
-                className={`trada-flow-node trada-flow-node--${app.category}`}
+                className={`trada-flow-node trada-specular-card trada-flow-node--${app.category}`}
+                data-bg-shield="true"
                 key={node.id}
                 style={{
                   left: `${rect.x}px`,
@@ -399,8 +436,11 @@ function WorkflowCanvas({
                 onPointerDown={canPrefetch ? () => onImmediatePrefetch(app.href) : undefined}
               >
                 <div className="trada-flow-node__app">
-                  <span className="trada-flow-node__app-cn">{app.chineseName}</span>
+                  <span aria-hidden="true" className="trada-flow-node__icon">
+                    <AppGlyph appKey={node.appKey} size={13} />
+                  </span>
                   <span className="trada-flow-node__app-en">{app.label}</span>
+                  <span className="trada-flow-node__app-cn">{app.chineseName}</span>
                 </div>
                 <strong className="trada-flow-node__module">{node.module}</strong>
                 <span className="trada-flow-node__action">{node.action}</span>
@@ -461,6 +501,10 @@ export function TradaOverviewPage({
   onOpenAccountCenter,
   onLogout,
 }: TradaOverviewPageProps) {
+  const scheme = useDocumentThemeScheme()
+  const overviewRef = useRef<HTMLDivElement | null>(null)
+  useRimTrace(overviewRef)
+
   const activeChain = TRADA_WORKFLOW_CHAIN_BY_ID.get(selectedFlow)
     ?? TRADA_WORKFLOW_CHAIN_BY_ID.get(DEFAULT_WORKFLOW_CHAIN_ID)!
   const hoverPrefetchTimerRef = useRef<number | null>(null)
@@ -532,9 +576,23 @@ export function TradaOverviewPage({
     }
   }, [idlePrefetchHrefs])
 
+  const totalAppsCount = useMemo(
+    () => TRADA_APP_GROUPS.reduce((sum, group) => sum + group.apps.length, 0),
+    [],
+  )
+  const accessibleAppsCount = useMemo(
+    () =>
+      TRADA_APP_GROUPS.reduce(
+        (sum, group) => sum + group.apps.filter((entry) => canAccessApp(account, entry.key)).length,
+        0,
+      ),
+    [account],
+  )
+
   return (
-    <div className="trada-overview-shell">
-      <header className="trada-overview-header">
+    <div className="trada-overview-shell" ref={overviewRef}>
+      <CharWaveCanvas className="trada-overview-shell__wave" mode="flow" scheme={scheme} />
+      <header className="trada-overview-header" data-bg-shield="true">
         <div className="trada-overview-header__inner">
           <div className="trada-overview-brand">
             <span aria-hidden="true" className="trada-overview-brand__mark">
@@ -570,6 +628,9 @@ export function TradaOverviewPage({
         <section aria-label="所有应用入口" className="trada-overview-section">
           <div className="trada-overview-section__head">
             <h1>所有应用</h1>
+            <span className="trada-overview-section__meta">
+              {accessibleAppsCount} / {totalAppsCount} 已授权
+            </span>
           </div>
           <div className="trada-overview-groups">
             {TRADA_APP_GROUPS.map((group) => (
@@ -580,7 +641,8 @@ export function TradaOverviewPage({
                     const accessible = canAccessApp(account, entry.key)
                     return accessible ? (
                       <a
-                        className="trada-overview-card"
+                        className="trada-overview-card trada-specular-card"
+                        data-bg-shield="true"
                         href={entry.href}
                         key={entry.key}
                         onMouseEnter={() => scheduleHoverPrefetch(entry.href)}
@@ -588,13 +650,23 @@ export function TradaOverviewPage({
                         onFocus={() => prefetchTradaAppAssets(entry.href)}
                         onPointerDown={() => prefetchTradaAppAssets(entry.href)}
                       >
-                        <strong>{entry.chineseName}</strong>
-                        <span>{entry.label}</span>
+                        <span aria-hidden="true" className="trada-overview-card__icon">
+                          <AppGlyph appKey={entry.key} />
+                        </span>
+                        <span className="trada-overview-card__copy">
+                          <strong className="trada-overview-card__en">{entry.label}</strong>
+                          <span className="trada-overview-card__cn">{entry.chineseName}</span>
+                        </span>
                       </a>
                     ) : (
-                      <div className="trada-overview-card is-locked" key={entry.key}>
-                        <strong>{entry.chineseName}</strong>
-                        <span>{entry.label} · 未开通</span>
+                      <div className="trada-overview-card trada-specular-card is-locked" data-bg-shield="true" key={entry.key}>
+                        <span aria-hidden="true" className="trada-overview-card__icon">
+                          <AppGlyph appKey={entry.key} />
+                        </span>
+                        <span className="trada-overview-card__copy">
+                          <strong className="trada-overview-card__en">{entry.label}</strong>
+                          <span className="trada-overview-card__cn">{entry.chineseName} · 未开通</span>
+                        </span>
                       </div>
                     )
                   })}

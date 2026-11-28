@@ -1,5 +1,5 @@
 import { FormEvent, useState } from 'react'
-import { LogIn } from 'lucide-react'
+import { LogIn, ShieldCheck } from 'lucide-react'
 import {
   formatAppReleaseVersionLabel,
   formatTradaReleaseVersionLabel,
@@ -7,14 +7,17 @@ import {
 } from '@trada/shared/releaseVersions'
 import { CheckboxField } from '@trada/ui/form'
 import { Button } from '@trada/ui/controls'
+import { CharWaveCanvas } from '@trada/ui/motion'
 
 import { requestErrorMessage, getCurrentAccount, login, type CurrentAccount } from '../api'
+import { useDocumentThemeScheme } from '../components/useDocumentThemeScheme'
 
 interface LoginProps {
   onAuthenticated: (account: CurrentAccount) => void
 }
 
 export function Login({ onAuthenticated }: LoginProps) {
+  const scheme = useDocumentThemeScheme()
   const [error, setError] = useState('')
   const [trustDevice, setTrustDevice] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -54,8 +57,15 @@ export function Login({ onAuthenticated }: LoginProps) {
 
   return (
     <main className="login-shell">
-      <form className="login-panel" onSubmit={(event) => void submit(event)}>
-        <p className="eyebrow">TRADA</p>
+      <CharWaveCanvas className="login-shell__wave" mode="flow" scheme={scheme} />
+      <form className="login-panel" data-bg-shield="true" onSubmit={(event) => void submit(event)}>
+        <p className="eyebrow login-panel__eyebrow">
+          <span>TRADA</span>
+          <span className="login-panel__brand">
+            <ShieldCheck aria-hidden="true" size={14} strokeWidth={1.7} />
+            <span>PassAuth</span>
+          </span>
+        </p>
         <h1>登录</h1>
         <label className="passauth-field">
           用户名

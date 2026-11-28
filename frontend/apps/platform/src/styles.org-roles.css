@@ -86,11 +86,12 @@
 .org-board-viewport {
   position: relative;
   height: clamp(500px, 66vh, 740px);
-  border-radius: 12px;
-  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  border: 0;
+  box-shadow: inset 0 0 0 0.5px var(--color-border-hairline, var(--color-border));
   background-color: var(--color-surface-subtle, rgba(15, 23, 42, 0.02));
   background-image: radial-gradient(
-    color-mix(in srgb, var(--color-border-strong, var(--color-border)) 65%, transparent) 1px,
+    color-mix(in srgb, var(--color-border-strong, var(--color-border)) 48%, transparent) 1px,
     transparent 1px
   );
   background-size: 20px 20px;
@@ -178,27 +179,35 @@
   justify-content: space-between;
   gap: 8px;
   padding: 10px 12px;
-  border-radius: 11px;
-  border: 1px solid var(--color-border);
+  border-radius: 9px;
+  border: 0;
   background: var(--color-surface);
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
+  box-shadow:
+    inset 0 0 0 0.5px var(--color-border-hairline, var(--color-border)),
+    0 2px 6px rgba(15, 23, 42, 0.04);
   cursor: pointer;
   box-sizing: border-box;
-  transition: border-color 140ms ease, box-shadow 140ms ease, background-color 140ms ease, opacity 140ms ease;
+  transition: box-shadow 140ms ease, background-color 140ms ease, opacity 140ms ease;
 }
 
 .org-board-node.is-root {
-  border-top: 3px solid var(--color-brand);
+  box-shadow:
+    inset 0 2px 0 var(--color-brand),
+    inset 0 0 0 0.5px var(--color-border-hairline, var(--color-border)),
+    0 2px 6px rgba(15, 23, 42, 0.04);
 }
 
 .org-board-node:hover {
-  border-color: var(--color-brand);
-  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.09);
+  box-shadow:
+    inset 0 0 0 0.5px color-mix(in srgb, var(--color-brand) 48%, transparent),
+    0 6px 14px rgba(15, 23, 42, 0.07);
 }
 
 .org-board-node.is-selected {
-  border-color: var(--color-brand);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-brand) 22%, transparent), 0 6px 16px rgba(15, 23, 42, 0.1);
+  box-shadow:
+    inset 0 0 0 1px var(--color-brand),
+    0 0 0 2px color-mix(in srgb, var(--color-brand) 18%, transparent),
+    0 6px 14px rgba(15, 23, 42, 0.08);
 }
 
 .org-board-node.is-dragging {
@@ -336,11 +345,11 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 2px 7px;
-  border-radius: 999px;
+  padding: 1px 6px;
+  border-radius: 4px;
   font-size: 11.5px;
   line-height: 1.35;
-  border: 1px solid var(--color-border);
+  border: 0;
   background: var(--color-surface-subtle, rgba(0, 0, 0, 0.03));
   color: var(--color-text);
   white-space: nowrap;
@@ -354,17 +363,19 @@
 }
 
 .org-pill--role {
-  border-color: color-mix(in srgb, var(--color-brand) 40%, var(--color-border));
-  background: color-mix(in srgb, var(--color-brand) 10%, var(--color-surface));
+  background: color-mix(in srgb, var(--color-brand-soft) 72%, transparent);
+  color: var(--color-brand-strong);
 }
 
 .org-pill--admin {
-  border-color: color-mix(in srgb, var(--color-brand) 55%, var(--color-border));
-  background: color-mix(in srgb, var(--color-brand) 14%, var(--color-surface));
+  background: color-mix(in srgb, var(--color-brand-soft) 90%, transparent);
+  color: var(--color-brand-strong);
   font-weight: 500;
 }
 
 .org-pill--muted {
+  background: transparent;
+  padding-left: 0;
   color: var(--color-text-muted);
 }
 

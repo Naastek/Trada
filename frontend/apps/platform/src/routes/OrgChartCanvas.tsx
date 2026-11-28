@@ -20,7 +20,7 @@ import {
   X,
 } from 'lucide-react'
 import { MODULE_KEYS } from '@trada/shared/moduleAccess'
-import { Button } from '@trada/ui/controls'
+import { Button, IconButton } from '@trada/ui/controls'
 import { EmptyState } from '@trada/ui/states'
 import type { OrgTreeAccount, RoleTemplate } from '../api'
 import {
@@ -517,14 +517,12 @@ export function OrgChartCanvas({
             role={notice.tone === 'error' ? 'alert' : 'status'}
           >
             <span>{notice.message}</span>
-            <button
-              aria-label="关闭提示"
+            <IconButton
               className="org-board-notice-close"
-              type="button"
+              icon={<X aria-hidden="true" size={14} />}
+              label="关闭提示"
               onClick={onDismissNotice}
-            >
-              <X aria-hidden="true" size={14} />
-            </button>
+            />
           </div>
         ) : null}
       </div>

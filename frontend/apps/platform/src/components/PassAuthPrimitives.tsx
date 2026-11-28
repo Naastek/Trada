@@ -14,7 +14,7 @@ export function ActivityCell({
       className={`pa-activity pa-activity--${info.category}`}
       title={info.tooltip}
     >
-      {info.category === 'online' ? <span className="pa-activity__dot" aria-hidden="true" /> : null}
+      {info.category === 'online' ? <Check aria-hidden="true" className="pa-activity__icon" size={12} strokeWidth={1.8} /> : null}
       <span className="pa-activity__text">{info.label}</span>
       {info.isTrustedRenewal ? <span className="pa-activity__tag">免密</span> : null}
     </span>

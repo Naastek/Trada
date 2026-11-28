@@ -77,8 +77,10 @@ describe('TradaOverviewPage integration in PassAuth', () => {
     }
 
     const launcher = screen.getByRole('region', { name: '所有应用入口' })
-    expect(within(launcher).getByRole('link', { name: /制单\s*FormDesk/i })).toHaveAttribute('href', '/trada/formdesk/')
-    expect(within(launcher).getByText('Richer · 未开通')).toBeInTheDocument()
+    const formdeskLink = within(launcher).getByRole('link', { name: /FormDesk\s*制单/i })
+    expect(formdeskLink).toHaveAttribute('href', '/trada/formdesk/')
+    expect(formdeskLink).toHaveClass('trada-specular-card')
+    expect(within(launcher).getByText('管理会计 · 未开通')).toBeInTheDocument()
 
     // Default workflow chain is displayed.
     expect(screen.getByRole('tab', { name: '资料建档与合同录入' })).toHaveAttribute('aria-selected', 'true')
@@ -185,7 +187,7 @@ describe('TradaOverviewPage integration in PassAuth', () => {
       />,
     )
 
-    const formdeskCard = screen.getByRole('link', { name: /制单\s*FormDesk/i })
+    const formdeskCard = screen.getByRole('link', { name: /FormDesk\s*制单/i })
     fireEvent.focus(formdeskCard)
     fireEvent.pointerDown(formdeskCard)
 
