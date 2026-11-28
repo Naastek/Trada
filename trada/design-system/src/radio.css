@@ -53,7 +53,14 @@
   transition:
     background-color var(--trada-motion-duration-fast) var(--trada-motion-ease-standard),
     border-color var(--trada-motion-duration-fast) var(--trada-motion-ease-standard),
-    box-shadow var(--trada-motion-duration-fast) var(--trada-motion-ease-standard);
+    box-shadow var(--trada-motion-duration-fast) var(--trada-motion-ease-standard),
+    transform var(--trada-motion-duration-micro, 120ms) var(--trada-motion-ease-standard);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .trada-radio-option:active:not(:disabled) {
+    transform: scale(0.992);
+  }
 }
 
 .trada-radio-option:hover:not(:disabled) {
@@ -72,12 +79,18 @@
   height: 10px;
   border: 1px solid color-mix(in srgb, var(--color-text) 35%, transparent);
   border-radius: 999px;
+  transition:
+    border-color var(--trada-motion-duration-fast) var(--trada-motion-ease-standard),
+    background-color var(--trada-motion-duration-fast) var(--trada-motion-ease-standard),
+    box-shadow var(--trada-motion-duration-fast) var(--trada-motion-ease-standard),
+    transform var(--trada-motion-duration-panel, 220ms) var(--trada-motion-ease-spring);
 }
 
 .trada-radio-option--checked .trada-radio-option__indicator {
   border-color: var(--color-brand);
   background: var(--color-brand);
   box-shadow: inset 0 0 0 2px var(--color-brand-soft);
+  transform: scale(1.06);
 }
 
 .trada-radio-option__copy {

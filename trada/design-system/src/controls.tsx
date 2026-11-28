@@ -1,4 +1,4 @@
-import { Children, Fragment, isValidElement, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type AnchorHTMLAttributes, type ButtonHTMLAttributes, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
+import { Children, Fragment, isValidElement, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type AnchorHTMLAttributes, type ButtonHTMLAttributes, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { Copy, LoaderCircle, Pencil } from 'lucide-react'
 import { FloatingPopover } from './floating'
 import { triggerHaptic } from './haptics'
@@ -8,6 +8,14 @@ type NativeButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children
 
 export type ButtonVariant = 'primary' | 'secondary' | 'danger' | 'danger-subtle' | 'black'
 
+function clampProgress(value: number | undefined): number | undefined {
+  if (value === undefined || !Number.isFinite(value)) return undefined
+  return Math.max(0, Math.min(100, Math.round(value)))
+}
+
+const PROGRESS_RING_RADIUS = 5.2
+const PROGRESS_RING_CIRCUMFERENCE = 2 * Math.PI * PROGRESS_RING_RADIUS
+
 export function Button({
   variant = 'secondary',
   icon,
@@ -16,6 +24,9 @@ export function Button({
   type = 'button',
   loading,
   loadingLabel,
+  progress,
+  done,
+  doneLabel,
   disabled,
   onClick,
   onKeyDown,
@@ -26,17 +37,38 @@ export function Button({
   children: ReactNode
   loading?: boolean
   loadingLabel?: string
+  progress?: number
+  done?: boolean
+  doneLabel?: string
 }) {
+  const clampedProgress = clampProgress(progress)
+  const hasProgress = clampedProgress !== undefined
+  const isBusy = Boolean(loading || hasProgress)
+  const isDone = Boolean(done && !isBusy)
+  const hasFeedback = loading !== undefined || progress !== undefined || done !== undefined
+  const dashOffset = hasProgress
+    ? PROGRESS_RING_CIRCUMFERENCE * (1 - clampedProgress / 100)
+    : PROGRESS_RING_CIRCUMFERENCE
+
   return (
     <button
       {...rest}
-      className={[`${variant}-button`, loading !== undefined ? 'trada-button-feedback' : '', loading ? 'trada-button--loading' : '', className].filter(Boolean).join(' ')}
+      className={[
+        `${variant}-button`,
+        hasFeedback ? 'trada-button-feedback' : '',
+        isBusy ? 'trada-button--loading' : '',
+        hasProgress ? 'trada-button--progress' : '',
+        isDone ? 'trada-button--done' : '',
+        className,
+      ].filter(Boolean).join(' ')}
+      data-done={isDone ? 'true' : undefined}
+      data-progress={hasProgress ? String(clampedProgress) : undefined}
       type={type}
-      disabled={loading ? undefined : disabled}
-      aria-busy={loading || rest['aria-busy'] || undefined}
-      aria-disabled={loading || disabled || rest['aria-disabled'] || undefined}
+      disabled={isBusy ? undefined : disabled}
+      aria-busy={isBusy || rest['aria-busy'] || undefined}
+      aria-disabled={isBusy || disabled || rest['aria-disabled'] || undefined}
       onClick={(event) => {
-        if (loading) {
+        if (isBusy) {
           event.preventDefault()
           event.stopPropagation()
           return
@@ -44,7 +76,7 @@ export function Button({
         onClick?.(event)
       }}
       onKeyDown={(event) => {
-        if (loading && (event.key === 'Enter' || event.key === ' ')) {
+        if (isBusy && (event.key === 'Enter' || event.key === ' ')) {
           event.preventDefault()
           event.stopPropagation()
           return
@@ -52,9 +84,51 @@ export function Button({
         onKeyDown?.(event)
       }}
     >
-      {loading === undefined ? <>{icon}{children}</> : <>
-        <span aria-hidden={loading || undefined} className="trada-button__content">{icon}{children}</span>
-        <span aria-hidden={!loading || undefined} className="trada-button__progress"><LoaderCircle aria-hidden="true" className="trada-button__spinner" size={14} />{loadingLabel ?? children}</span>
+      {!hasFeedback ? <>{icon}{children}</> : <>
+        <span aria-hidden={isBusy || isDone || undefined} className="trada-button__content">{icon}{children}</span>
+        <span aria-hidden={!isBusy || undefined} className="trada-button__progress">
+          {hasProgress ? (
+            <svg
+              aria-hidden="true"
+              className="trada-button__ring"
+              height="14"
+              viewBox="0 0 14 14"
+              width="14"
+            >
+              <circle className="trada-button__ring-track" cx="7" cy="7" r={PROGRESS_RING_RADIUS} />
+              <circle
+                className="trada-button__ring-fill"
+                cx="7"
+                cy="7"
+                r={PROGRESS_RING_RADIUS}
+                strokeDasharray={PROGRESS_RING_CIRCUMFERENCE.toFixed(2)}
+                strokeDashoffset={dashOffset.toFixed(2)}
+              />
+            </svg>
+          ) : (
+            <LoaderCircle aria-hidden="true" className="trada-button__spinner" size={14} />
+          )}
+          {loadingLabel ?? children}
+        </span>
+        {done !== undefined ? (
+          <span aria-hidden={!isDone || undefined} className="trada-button__done">
+            <svg
+              aria-hidden="true"
+              className="trada-button__check"
+              fill="none"
+              height="14"
+              stroke="currentColor"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth="2.2"
+              viewBox="0 0 24 24"
+              width="14"
+            >
+              <path d="M4 12.5l5 5L20 6" />
+            </svg>
+            {doneLabel ?? children}
+          </span>
+        ) : null}
       </>}
     </button>
   )
@@ -337,7 +411,7 @@ export function SegmentedControl<T extends string = string>({
   )
 }
 
-async function copyTextToClipboard(text: string): Promise<boolean> {
+export async function copyTextToClipboard(text: string): Promise<boolean> {
   if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
     try {
       await navigator.clipboard.writeText(text)
@@ -365,23 +439,27 @@ async function copyTextToClipboard(text: string): Promise<boolean> {
 
 export function CopyButton({
   value,
+  getValue,
   label = '复制',
   copiedLabel = '已复制',
   iconOnly = false,
   variant = 'secondary',
   timeoutMs = 1500,
   onCopied,
+  onCopyError,
   className,
   disabled = false,
   ...rest
 }: Omit<NativeButtonProps, 'value' | 'onClick'> & {
-  value: string
+  value?: string
+  getValue?: () => string | null | undefined | Promise<string | null | undefined>
   label?: string
   copiedLabel?: string
   iconOnly?: boolean
   variant?: ButtonVariant
   timeoutMs?: number
   onCopied?: () => void
+  onCopyError?: () => void
 }) {
   const [copied, setCopied] = useState(false)
   const timerRef = useRef<number | null>(null)
@@ -392,8 +470,16 @@ export function CopyButton({
 
   async function handleCopy() {
     if (disabled) return
-    const ok = await copyTextToClipboard(value)
-    if (!ok) return
+    const resolved = getValue ? await getValue() : value
+    if (resolved === null || resolved === undefined || resolved === '') {
+      onCopyError?.()
+      return
+    }
+    const ok = await copyTextToClipboard(resolved)
+    if (!ok) {
+      onCopyError?.()
+      return
+    }
     triggerHaptic('confirm')
     setCopied(true)
     onCopied?.()
@@ -422,13 +508,295 @@ export function CopyButton({
         onClick={() => { void handleCopy() }}
       >
         <span aria-hidden={copied || undefined} className="trada-copy-button__layer trada-copy-button__layer--idle">
-          <Copy aria-hidden="true" size={14} />
-          {iconOnly ? null : <span>{label}</span>}
+          <span className="trada-copy-button__icon-slot">
+            <Copy aria-hidden="true" className="trada-copy-button__glyph" size={14} />
+          </span>
+          {iconOnly ? null : (
+            <span className="trada-copy-button__label-viewport">
+              <span className="trada-copy-button__label-text">{label}</span>
+            </span>
+          )}
         </span>
         <span aria-hidden={!copied || undefined} className="trada-copy-button__layer trada-copy-button__layer--copied">
+          <span className="trada-copy-button__icon-slot">
+            <svg
+              aria-hidden="true"
+              className="trada-copy-button__check"
+              fill="none"
+              height="14"
+              stroke="currentColor"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth="2.2"
+              viewBox="0 0 24 24"
+              width="14"
+            >
+              <path d="M4 12.5l5 5L20 6" />
+            </svg>
+          </span>
+          {iconOnly ? null : (
+            <span className="trada-copy-button__label-viewport">
+              <span className="trada-copy-button__label-text">{copiedLabel}</span>
+            </span>
+          )}
+        </span>
+      </button>
+      <span aria-live="polite" className="sr-only" role="status">
+        {copied ? copiedLabel : ''}
+      </span>
+    </>
+  )
+}
+
+export interface HoldConfirmButtonProps extends Omit<NativeButtonProps, 'onClick'> {
+  variant?: ButtonVariant
+  icon?: ReactNode
+  children: ReactNode
+  holdingLabel?: ReactNode
+  confirmedLabel?: ReactNode
+  shortPressHint?: string
+  holdDurationMs?: number
+  loading?: boolean
+  onConfirm: () => void | Promise<void>
+}
+
+const DEFAULT_HOLD_DURATION_MS = 900
+const SHORT_PRESS_THRESHOLD_MS = 240
+const HOLD_HINT_RESET_MS = 1400
+const HOLD_CONFIRMED_RESET_MS = 900
+
+type HoldPhase = 'idle' | 'holding' | 'tense' | 'confirmed' | 'hint'
+
+/** Press-and-hold destructive confirmation button preserving exact control-height geometry. */
+export function HoldConfirmButton({
+  variant = 'danger-subtle',
+  icon,
+  children,
+  holdingLabel,
+  confirmedLabel = '已确认',
+  shortPressHint = '按住以确认',
+  holdDurationMs = DEFAULT_HOLD_DURATION_MS,
+  loading = false,
+  disabled = false,
+  className,
+  style,
+  type = 'button',
+  onConfirm,
+  onKeyDown,
+  onKeyUp,
+  onPointerDown,
+  onPointerUp,
+  onPointerLeave,
+  onPointerCancel,
+  onBlur,
+  ...rest
+}: HoldConfirmButtonProps) {
+  const effectiveDurationMs = Number.isFinite(holdDurationMs) ? Math.max(250, Math.round(holdDurationMs)) : DEFAULT_HOLD_DURATION_MS
+  const [phase, setPhase] = useState<HoldPhase>('idle')
+  const [liveMessage, setLiveMessage] = useState('')
+  const holdStartRef = useRef<number | null>(null)
+  const activePointerIdRef = useRef<number | null>(null)
+  const activeKeyRef = useRef<string | null>(null)
+  const tenseTimerRef = useRef<number | null>(null)
+  const finishTimerRef = useRef<number | null>(null)
+  const resetTimerRef = useRef<number | null>(null)
+  const interactive = !disabled && !loading
+
+  const clearHoldTimers = useCallback(() => {
+    if (tenseTimerRef.current !== null) {
+      window.clearTimeout(tenseTimerRef.current)
+      tenseTimerRef.current = null
+    }
+    if (finishTimerRef.current !== null) {
+      window.clearTimeout(finishTimerRef.current)
+      finishTimerRef.current = null
+    }
+  }, [])
+
+  const clearResetTimer = useCallback(() => {
+    if (resetTimerRef.current !== null) {
+      window.clearTimeout(resetTimerRef.current)
+      resetTimerRef.current = null
+    }
+  }, [])
+
+  useEffect(() => () => {
+    clearHoldTimers()
+    clearResetTimer()
+  }, [clearHoldTimers, clearResetTimer])
+
+  const cancelHold = useCallback((showShortPressHint: boolean) => {
+    const startedAt = holdStartRef.current
+    if (startedAt === null) return
+    const elapsed = Date.now() - startedAt
+    holdStartRef.current = null
+    activePointerIdRef.current = null
+    activeKeyRef.current = null
+    clearHoldTimers()
+
+    if (showShortPressHint && elapsed < SHORT_PRESS_THRESHOLD_MS) {
+      setPhase('hint')
+      setLiveMessage(shortPressHint)
+      clearResetTimer()
+      resetTimerRef.current = window.setTimeout(() => {
+        resetTimerRef.current = null
+        setPhase((current) => (current === 'hint' ? 'idle' : current))
+        setLiveMessage('')
+      }, HOLD_HINT_RESET_MS)
+      return
+    }
+    setPhase('idle')
+  }, [clearHoldTimers, clearResetTimer, shortPressHint])
+
+  const beginHold = useCallback(() => {
+    if (!interactive || holdStartRef.current !== null) return
+    clearResetTimer()
+    clearHoldTimers()
+    holdStartRef.current = Date.now()
+    setPhase('holding')
+    setLiveMessage('')
+
+    const tenseDelayMs = Math.min(effectiveDurationMs - 80, Math.max(200, Math.round(effectiveDurationMs * 0.55)))
+    if (tenseDelayMs > 0 && tenseDelayMs < effectiveDurationMs) {
+      tenseTimerRef.current = window.setTimeout(() => {
+        tenseTimerRef.current = null
+        setPhase((current) => (current === 'holding' ? 'tense' : current))
+      }, tenseDelayMs)
+    }
+
+    finishTimerRef.current = window.setTimeout(() => {
+      finishTimerRef.current = null
+      clearHoldTimers()
+      holdStartRef.current = null
+      activePointerIdRef.current = null
+      activeKeyRef.current = null
+      triggerHaptic('confirm')
+      setPhase('confirmed')
+      setLiveMessage(typeof confirmedLabel === 'string' ? confirmedLabel : '已确认')
+      void onConfirm()
+      clearResetTimer()
+      resetTimerRef.current = window.setTimeout(() => {
+        resetTimerRef.current = null
+        setPhase((current) => (current === 'confirmed' ? 'idle' : current))
+        setLiveMessage('')
+      }, HOLD_CONFIRMED_RESET_MS)
+    }, effectiveDurationMs)
+  }, [clearHoldTimers, clearResetTimer, confirmedLabel, effectiveDurationMs, interactive, onConfirm])
+
+  useEffect(() => {
+    if (!interactive && holdStartRef.current !== null) {
+      cancelHold(false)
+    }
+  }, [cancelHold, interactive])
+
+  const handlePointerDown = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    onPointerDown?.(event)
+    if (event.defaultPrevented || !interactive) return
+    if (event.pointerType === 'mouse' && event.button !== 0) return
+    activePointerIdRef.current = event.pointerId
+    if (typeof event.currentTarget.setPointerCapture === 'function') {
+      try {
+        event.currentTarget.setPointerCapture(event.pointerId)
+      } catch {
+        // Ignore capture failures in synthetic environments.
+      }
+    }
+    beginHold()
+  }
+
+  const handlePointerUp = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    onPointerUp?.(event)
+    if (activePointerIdRef.current !== null && event.pointerId === activePointerIdRef.current) {
+      cancelHold(true)
+    }
+  }
+
+  const handlePointerLeave = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    onPointerLeave?.(event)
+    if (activePointerIdRef.current !== null && event.pointerType === 'mouse') {
+      cancelHold(false)
+    }
+  }
+
+  const handlePointerCancel = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    onPointerCancel?.(event)
+    if (activePointerIdRef.current !== null) {
+      cancelHold(false)
+    }
+  }
+
+  const handleKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
+    onKeyDown?.(event)
+    if (event.defaultPrevented || !interactive) return
+    if (event.key !== ' ' && event.key !== 'Enter') return
+    event.preventDefault()
+    if (event.repeat) return
+    activeKeyRef.current = event.key
+    beginHold()
+  }
+
+  const handleKeyUp = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
+    onKeyUp?.(event)
+    if (activeKeyRef.current === event.key) {
+      event.preventDefault()
+      cancelHold(true)
+    }
+  }
+
+  const isHolding = phase === 'holding' || phase === 'tense'
+  const isConfirmed = phase === 'confirmed'
+  const isHint = phase === 'hint'
+  const buttonStyle = {
+    ...style,
+    '--trada-hold-duration': `${effectiveDurationMs}ms`,
+  } as CSSProperties
+
+  return (
+    <>
+      <button
+        {...rest}
+        aria-busy={loading || rest['aria-busy'] || undefined}
+        aria-disabled={loading || disabled || rest['aria-disabled'] || undefined}
+        className={[
+          `${variant}-button`,
+          'trada-hold-button',
+          isHolding ? 'trada-hold-button--holding' : '',
+          phase === 'tense' ? 'trada-hold-button--tense' : '',
+          isConfirmed ? 'trada-hold-button--confirmed' : '',
+          isHint ? 'trada-hold-button--hint' : '',
+          className,
+        ].filter(Boolean).join(' ')}
+        data-hold-duration={String(effectiveDurationMs)}
+        data-hold-state={phase}
+        disabled={loading ? undefined : disabled}
+        style={buttonStyle}
+        type={type}
+        onBlur={(event) => {
+          onBlur?.(event)
+          cancelHold(false)
+        }}
+        onClick={(event) => {
+          event.preventDefault()
+        }}
+        onKeyDown={handleKeyDown}
+        onKeyUp={handleKeyUp}
+        onPointerCancel={handlePointerCancel}
+        onPointerDown={handlePointerDown}
+        onPointerLeave={handlePointerLeave}
+        onPointerUp={handlePointerUp}
+      >
+        <span aria-hidden="true" className="trada-hold-button__fill" />
+        <span aria-hidden={isConfirmed || isHint || undefined} className="trada-hold-button__layer trada-hold-button__layer--idle">
+          {icon}
+          <span className="trada-hold-button__label">{isHolding && holdingLabel !== undefined ? holdingLabel : children}</span>
+        </span>
+        <span aria-hidden={!isHint || undefined} className="trada-hold-button__layer trada-hold-button__layer--hint">
+          <span>{shortPressHint}</span>
+        </span>
+        <span aria-hidden={!isConfirmed || undefined} className="trada-hold-button__layer trada-hold-button__layer--confirmed">
           <svg
             aria-hidden="true"
-            className="trada-copy-button__check"
+            className="trada-hold-button__check"
             fill="none"
             height="14"
             stroke="currentColor"
@@ -440,11 +808,11 @@ export function CopyButton({
           >
             <path d="M4 12.5l5 5L20 6" />
           </svg>
-          {iconOnly ? null : <span>{copiedLabel}</span>}
+          <span>{confirmedLabel}</span>
         </span>
       </button>
       <span aria-live="polite" className="sr-only" role="status">
-        {copied ? copiedLabel : ''}
+        {liveMessage}
       </span>
     </>
   )

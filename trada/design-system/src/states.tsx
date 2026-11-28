@@ -97,16 +97,85 @@ export function InlineStatus({
   )
 }
 
+export type LoadingStateMotif = 'ring' | 'document' | 'sync' | 'stack'
+
+function LoadingMotifGlyph({
+  motif,
+  size,
+}: {
+  motif: LoadingStateMotif
+  size: number
+}) {
+  if (motif === 'document') {
+    return (
+      <span
+        aria-hidden="true"
+        className="loading-state__spinner trada-loader trada-loader--document"
+        data-motif="document"
+        style={{ '--trada-loader-size': `${size}px` } as CSSProperties}
+      >
+        <span className="trada-loader__page trada-loader__page--back" />
+        <span className="trada-loader__page trada-loader__page--front" />
+      </span>
+    )
+  }
+  if (motif === 'sync') {
+    return (
+      <span
+        aria-hidden="true"
+        className="loading-state__spinner trada-loader trada-loader--sync"
+        data-motif="sync"
+        style={{ '--trada-loader-size': `${size}px` } as CSSProperties}
+      >
+        <svg className="trada-loader__svg" fill="none" viewBox="0 0 24 24">
+          <path className="trada-loader__sync-track" d="M5 9.5H19M19 14.5H5" stroke="currentColor" strokeLinecap="round" strokeWidth="1.8" />
+          <path className="trada-loader__sync-pulse trada-loader__sync-pulse--out" d="M5 9.5H19L16 6.5" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.9" />
+          <path className="trada-loader__sync-pulse trada-loader__sync-pulse--in" d="M19 14.5H5L8 17.5" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.9" />
+        </svg>
+      </span>
+    )
+  }
+  if (motif === 'stack') {
+    return (
+      <span
+        aria-hidden="true"
+        className="loading-state__spinner trada-loader trada-loader--stack"
+        data-motif="stack"
+        style={{ '--trada-loader-size': `${size}px` } as CSSProperties}
+      >
+        <span className="trada-loader__slab trada-loader__slab--1" />
+        <span className="trada-loader__slab trada-loader__slab--2" />
+        <span className="trada-loader__slab trada-loader__slab--3" />
+      </span>
+    )
+  }
+  return (
+    <span
+      aria-hidden="true"
+      className="loading-state__spinner trada-loader trada-loader--ring"
+      data-motif="ring"
+      style={{ '--trada-loader-size': `${size}px` } as CSSProperties}
+    >
+      <svg className="trada-loader__svg" fill="none" viewBox="0 0 24 24">
+        <circle className="trada-loader__ring-track" cx="12" cy="12" r="8.5" stroke="currentColor" strokeWidth="2.1" />
+        <circle className="trada-loader__ring-arc" cx="12" cy="12" r="8.5" stroke="currentColor" strokeLinecap="round" strokeWidth="2.1" />
+      </svg>
+    </span>
+  )
+}
+
 export interface FullscreenStateProps {
   children: ReactNode
   className?: string
   loading?: boolean
+  motif?: LoadingStateMotif
 }
 
 export function FullscreenState({
   children,
   className,
   loading = false,
+  motif = 'ring',
 }: FullscreenStateProps) {
   return (
     <main
@@ -117,7 +186,10 @@ export function FullscreenState({
         className,
       ])}
     >
-      <div className="trada-fullscreen-state__content">{children}</div>
+      <div className="trada-fullscreen-state__content">
+        {loading ? <LoadingMotifGlyph motif={motif} size={24} /> : null}
+        {children}
+      </div>
     </main>
   )
 }
@@ -128,15 +200,23 @@ export interface LoadingStateProps {
   message?: ReactNode
   className?: string
   variant?: LoadingStateVariant
+  motif?: LoadingStateMotif
   delayMs?: number
 }
 
 const DEFAULT_LOADING_DELAY_MS = 200
 
+function loadingMotifSize(variant: LoadingStateVariant, motif: LoadingStateMotif): number {
+  if (variant === 'inline') return motif === 'ring' ? 14 : 16
+  if (variant === 'page') return motif === 'sync' ? 28 : 24
+  return motif === 'ring' ? 18 : 22
+}
+
 export function LoadingState({
   message = '加载中…',
   className,
   variant = 'block',
+  motif = 'ring',
   delayMs = DEFAULT_LOADING_DELAY_MS,
 }: LoadingStateProps) {
   const effectiveDelayMs = Number.isFinite(delayMs) ? Math.max(0, Math.round(delayMs)) : DEFAULT_LOADING_DELAY_MS
@@ -155,15 +235,12 @@ export function LoadingState({
         className,
       ])}
       data-delay={String(effectiveDelayMs)}
+      data-motif={motif}
       data-variant={variant}
       role="status"
       style={style}
     >
-      <LoaderCircle
-        aria-hidden="true"
-        className="loading-state__spinner"
-        size={variant === 'inline' ? 13 : 15}
-      />
+      <LoadingMotifGlyph motif={motif} size={loadingMotifSize(variant, motif)} />
       <span className="loading-state__message">{message}</span>
     </div>
   )

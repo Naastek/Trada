@@ -87,6 +87,9 @@ export function DeletionNoticeCenter({
   const [bindingExternalId, setBindingExternalId] = useState('')
   const [bindingError, setBindingError] = useState('')
   const [bindingPending, setBindingPending] = useState(false)
+  const [bellRinging, setBellRinging] = useState(false)
+  const prevUnreadRef = useRef<number | null>(null)
+  const bellTimerRef = useRef<number | null>(null)
   const anchorRef = useRef<HTMLButtonElement>(null)
   const requestId = useRef(0)
   const openIdentityRef = useRef<string | null | undefined>(null)
@@ -146,6 +149,12 @@ export function DeletionNoticeCenter({
     setBindingExternalId('')
     setBindingError('')
     setBindingPending(false)
+    prevUnreadRef.current = null
+    setBellRinging(false)
+    if (bellTimerRef.current !== null) {
+      window.clearTimeout(bellTimerRef.current)
+      bellTimerRef.current = null
+    }
     if (!identityKey) return
     const controller = new AbortController()
     void refresh(controller.signal)
@@ -232,12 +241,35 @@ export function DeletionNoticeCenter({
   const noticePopoverOpen = open && openIdentityRef.current === identityKey
   const scopedError = errorIdentityRef.current === identityKey ? error : ''
   const unread = notices.filter((notice) => !notice.readAt).length
+
+  useEffect(() => () => {
+    if (bellTimerRef.current !== null) {
+      window.clearTimeout(bellTimerRef.current)
+      bellTimerRef.current = null
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!hasScopedFeed) return
+    const previous = prevUnreadRef.current
+    prevUnreadRef.current = unread
+    if (unread > 0 && (previous === null || unread > previous)) {
+      setBellRinging(true)
+      if (bellTimerRef.current !== null) window.clearTimeout(bellTimerRef.current)
+      bellTimerRef.current = window.setTimeout(() => {
+        bellTimerRef.current = null
+        setBellRinging(false)
+      }, 650)
+    }
+  }, [hasScopedFeed, unread])
+
   const title = unread ? `资料变更通知，${unread} 条未读` : '资料变更通知'
   return <>
     <button
       ref={anchorRef}
       type="button"
       className={`trada-deletion-notice-trigger${mobileTrigger ? ' trada-deletion-notice-trigger--mobile-label' : ''}`}
+      data-bell-ringing={bellRinging ? 'true' : undefined}
       aria-label={mobileTrigger ? `${mobileTrigger.label}：${title}` : title}
       aria-expanded={noticePopoverOpen}
       onClick={() => {
@@ -251,7 +283,15 @@ export function DeletionNoticeCenter({
         void refresh()
       }}
     >
-      <Bell aria-hidden="true" size={17} className={mobileTrigger ? 'trada-deletion-notice-trigger__desktop-icon' : undefined} />
+      <Bell
+        aria-hidden="true"
+        size={17}
+        className={[
+          'trada-deletion-notice-trigger__bell',
+          bellRinging ? 'trada-deletion-notice-trigger__bell--ring' : '',
+          mobileTrigger ? 'trada-deletion-notice-trigger__desktop-icon' : '',
+        ].filter(Boolean).join(' ')}
+      />
       {mobileTrigger ? <span className="trada-deletion-notice-trigger__mobile" aria-hidden="true">{mobileTrigger.icon}{mobileTrigger.label}</span> : null}
       <span className="sr-only">{title}</span>
       {unread ? <span className="trada-deletion-notice-trigger__count" aria-hidden="true">{unread > 99 ? '99+' : unread}</span> : null}

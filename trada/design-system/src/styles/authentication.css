@@ -23,17 +23,9 @@
   text-align: center;
 }
 
-.trada-fullscreen-state::before {
-  content: none;
-}
-
+.trada-fullscreen-state::before,
 .trada-fullscreen-state--loading::before {
-  content: '';
-  width: 30px;
-  height: 3px;
-  border-radius: 999px;
-  background: var(--color-brand);
-  opacity: 0.42;
+  content: none;
 }
 
 .trada-fullscreen-state__content {
@@ -56,7 +48,7 @@
   animation: none;
 }
 
-.trada-fullscreen-state .loading-state__spinner {
+.trada-fullscreen-state--loading .loading-state .loading-state__spinner {
   display: none;
 }
 

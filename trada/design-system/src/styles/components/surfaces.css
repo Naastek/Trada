@@ -378,22 +378,224 @@ td > .loading-state {
 
 .loading-state__spinner {
   flex: 0 0 auto;
-  color: var(--color-text-muted);
+  color: var(--color-brand);
 }
 
 .loading-state__message {
   min-width: 0;
 }
 
+.trada-loader {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--trada-loader-size, 18px);
+  height: var(--trada-loader-size, 18px);
+  flex: 0 0 auto;
+  color: var(--color-brand);
+}
+
+.trada-loader__svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  overflow: visible;
+}
+
+/* Motif 1: Tide Ring (default) */
+.trada-loader__ring-track {
+  opacity: 0.2;
+}
+
+.trada-loader__ring-arc {
+  stroke-dasharray: 28 54;
+  stroke-dashoffset: 0;
+  transform-origin: center;
+}
+
+/* Motif 2: Paper Fold (document / OCR / PDF) */
+.trada-loader--document {
+  perspective: 64px;
+}
+
+.trada-loader__page {
+  position: absolute;
+  width: 68%;
+  height: 82%;
+  border: 1.5px solid currentColor;
+  border-radius: 2px;
+  background: var(--color-surface);
+  box-sizing: border-box;
+}
+
+.trada-loader__page--back {
+  transform: translate(12%, -8%);
+  opacity: 0.45;
+}
+
+.trada-loader__page--front {
+  transform: translate(-10%, 8%);
+  background: color-mix(in srgb, var(--color-brand-soft) 60%, var(--color-surface));
+  transform-origin: left center;
+}
+
+/* Motif 3: Signal Return (Feishu / cross-app sync) */
+.trada-loader__sync-track {
+  opacity: 0.22;
+}
+
+.trada-loader__sync-pulse {
+  stroke-dasharray: 18 24;
+  stroke-dashoffset: 0;
+}
+
+/* Motif 4: Stack Blocks (batch / matrix recalc) */
+.trada-loader--stack {
+  display: inline-flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2.5px;
+}
+
+.trada-loader__slab {
+  display: block;
+  width: 82%;
+  height: 2.5px;
+  border-radius: 999px;
+  background: currentColor;
+}
+
+.trada-loader__slab--1 { opacity: 0.95; }
+.trada-loader__slab--2 { opacity: 0.65; }
+.trada-loader__slab--3 { opacity: 0.35; }
+
 @media (prefers-reduced-motion: no-preference) {
-  .loading-state__spinner {
-    animation: trada-spin 900ms linear infinite;
+  .trada-loader--ring .trada-loader__svg {
+    animation: trada-spin 1.35s linear infinite;
+  }
+
+  .trada-loader__ring-arc {
+    animation: trada-tide-ring-dash 1.35s var(--trada-motion-ease-standard, ease-in-out) infinite;
+  }
+
+  .trada-loader__page--front {
+    animation: trada-paper-fold 1.45s var(--trada-motion-ease-standard, ease-in-out) infinite;
+  }
+
+  .trada-loader__sync-pulse--out {
+    animation: trada-signal-out 1.4s var(--trada-motion-ease-standard, ease-in-out) infinite;
+  }
+
+  .trada-loader__sync-pulse--in {
+    animation: trada-signal-in 1.4s var(--trada-motion-ease-standard, ease-in-out) infinite;
+  }
+
+  .trada-loader__slab--1 {
+    animation: trada-stack-slab 1.2s var(--trada-motion-ease-standard, ease-in-out) infinite;
+  }
+
+  .trada-loader__slab--2 {
+    animation: trada-stack-slab 1.2s var(--trada-motion-ease-standard, ease-in-out) 160ms infinite;
+  }
+
+  .trada-loader__slab--3 {
+    animation: trada-stack-slab 1.2s var(--trada-motion-ease-standard, ease-in-out) 320ms infinite;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .trada-loader,
+  .trada-loader *,
   .loading-state__spinner {
     animation: none !important;
+    transform: none !important;
+  }
+
+  .trada-loader__ring-arc {
+    stroke-dasharray: 28 54;
+    stroke-dashoffset: 0;
+  }
+
+  .trada-loader__page--back {
+    transform: translate(12%, -8%) !important;
+    opacity: 0.45;
+  }
+
+  .trada-loader__page--front {
+    transform: translate(-10%, 8%) !important;
+    opacity: 1;
+  }
+
+  .trada-loader__sync-pulse {
+    stroke-dasharray: none;
+    stroke-dashoffset: 0;
+    opacity: 0.9;
+  }
+}
+
+@keyframes trada-tide-ring-dash {
+  0% {
+    stroke-dasharray: 8 54;
+    stroke-dashoffset: 0;
+  }
+  50% {
+    stroke-dasharray: 34 54;
+    stroke-dashoffset: -12;
+  }
+  100% {
+    stroke-dasharray: 8 54;
+    stroke-dashoffset: -53.4;
+  }
+}
+
+@keyframes trada-paper-fold {
+  0%, 100% {
+    transform: translate(-10%, 8%) rotateY(0deg);
+  }
+  50% {
+    transform: translate(-10%, 8%) rotateY(-38deg);
+  }
+}
+
+@keyframes trada-signal-out {
+  0% {
+    stroke-dashoffset: 22;
+    opacity: 0.25;
+  }
+  45% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: -22;
+    opacity: 0.25;
+  }
+}
+
+@keyframes trada-signal-in {
+  0% {
+    stroke-dashoffset: -22;
+    opacity: 0.25;
+  }
+  45% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: 22;
+    opacity: 0.25;
+  }
+}
+
+@keyframes trada-stack-slab {
+  0%, 100% {
+    transform: translateY(0) scaleX(1);
+    opacity: 0.92;
+  }
+  50% {
+    transform: translateY(-2px) scaleX(0.84);
+    opacity: 0.42;
   }
 }
 

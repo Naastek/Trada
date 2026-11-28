@@ -608,6 +608,8 @@
             "ButtonLink",
             "ButtonVariant",
             "CopyButton",
+            "HoldConfirmButton",
+            "HoldConfirmButtonProps",
             "IconButton",
             "InlineEdit",
             "InlineEditProps",
@@ -616,7 +618,8 @@
             "SegmentedControl",
             "SegmentedControlOption",
             "TextAction",
-            "TextActionLink"
+            "TextActionLink",
+            "copyTextToClipboard"
           ]
         }
       ],
@@ -718,10 +721,12 @@
             "NumericControlProps",
             "NumericField",
             "NumericFieldProps",
+            "PasswordStrength",
             "SearchField",
             "SelectField",
             "TextAreaControl",
             "TextAreaField",
+            "evaluatePasswordStrength",
             "focusFirstInvalidField",
             "isComposingEvent"
           ]
@@ -775,6 +780,7 @@
           "names": [
             "CollapsiblePanel",
             "ConfirmDialog",
+            "ConfirmDialogMode",
             "ConfirmDialogOptions",
             "Drawer",
             "DrawerProps",
@@ -843,6 +849,7 @@
             "InlineStatusProps",
             "InlineStatusState",
             "LoadingState",
+            "LoadingStateMotif",
             "LoadingStateProps",
             "LoadingStateVariant",
             "MicroStatus",

@@ -15,6 +15,21 @@
 }
 .trada-deletion-notice-trigger:hover { background: var(--color-brand-soft); color: var(--color-brand); }
 .trada-deletion-notice-trigger:focus-visible { outline: 2px solid var(--color-brand); outline-offset: 2px; }
+.trada-deletion-notice-trigger__bell {
+  transform-origin: 50% 18%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .trada-deletion-notice-trigger__bell--ring {
+    animation: trada-bell-pendulum 600ms var(--trada-motion-ease-standard, ease-out) 1;
+  }
+}
+@keyframes trada-bell-pendulum {
+  0%, 100% { transform: rotate(0deg); }
+  18% { transform: rotate(12deg); }
+  38% { transform: rotate(-10deg); }
+  58% { transform: rotate(6deg); }
+  78% { transform: rotate(-3deg); }
+}
 .trada-deletion-notice-trigger__mobile { display: none; }
 @media (max-width: 1023px) {
   .trada-deletion-notice-trigger--mobile-label {

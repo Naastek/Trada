@@ -196,6 +196,7 @@
 }
 
 .trada-switch {
+  --trada-switch-travel: 18px;
   width: 44px;
   height: 26px;
   display: inline-flex;
@@ -204,6 +205,7 @@
 }
 
 .trada-switch--compact {
+  --trada-switch-travel: 14px;
   width: 36px;
   height: 22px;
 }
@@ -216,6 +218,7 @@
 .trada-switch__track {
   position: relative;
   isolation: isolate;
+  overflow: hidden;
   width: 100%;
   height: 100%;
   display: flex;
@@ -238,7 +241,14 @@
   border-radius: inherit;
   background: var(--color-brand);
   opacity: 0;
-  transition: opacity var(--trada-motion-duration-panel, 220ms) var(--trada-motion-ease-standard, ease-out);
+  clip-path: circle(0% at 12px 50%);
+  transition:
+    clip-path var(--trada-motion-duration-spring, 340ms) var(--trada-motion-ease-spring, ease-out),
+    opacity var(--trada-motion-duration-fast, 160ms) var(--trada-motion-ease-standard, ease-out);
+}
+
+.trada-switch--compact .trada-switch__track::before {
+  clip-path: circle(0% at 10px 50%);
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -286,10 +296,27 @@
 
 .trada-switch--checked .trada-switch__track::before {
   opacity: 1;
+  clip-path: circle(120% at 32px 50%);
+}
+
+.trada-switch--compact.trada-switch--checked .trada-switch__track::before {
+  clip-path: circle(125% at 26px 50%);
 }
 
 .trada-switch--checked .trada-switch__thumb {
   transform: translateX(18px);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .trada-switch--checked .trada-switch__thumb {
+    animation: trada-switch-thumb-settle 280ms var(--trada-motion-ease-spring, ease-out);
+  }
+}
+
+@keyframes trada-switch-thumb-settle {
+  0% { transform: translateX(0) scale(1, 1); }
+  45% { transform: translateX(var(--trada-switch-travel, 18px)) scale(1.14, 0.9); }
+  100% { transform: translateX(var(--trada-switch-travel, 18px)) scale(1, 1); }
 }
 
 .trada-switch:not(.trada-switch--checked):not(:disabled):not(.trada-switch--readonly):is(:active, [data-held="true"]) .trada-switch__thumb {
@@ -462,7 +489,7 @@
   white-space: normal;
 }
 
-/* --- CopyButton with drawn checkmark path --- */
+/* --- CopyButton with vertical wheel label flip & drawn checkmark path --- */
 .trada-copy-button {
   display: inline-grid;
   align-items: center;
@@ -480,28 +507,77 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
+  transition: opacity var(--trada-motion-duration-fast, 160ms) var(--trada-motion-ease-standard, ease-out);
+}
+
+.trada-copy-button__icon-slot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
   transition:
-    opacity var(--trada-motion-duration-fast, 160ms) var(--trada-motion-ease-standard, ease-out),
-    transform var(--trada-motion-duration-fast, 160ms) var(--trada-motion-ease-standard, ease-out);
+    transform var(--trada-motion-duration-panel, 220ms) var(--trada-motion-ease-spring, ease-out),
+    opacity var(--trada-motion-duration-fast, 160ms) var(--trada-motion-ease-standard, ease-out);
+}
+
+.trada-copy-button__label-viewport {
+  display: inline-flex;
+  align-items: center;
+  overflow: hidden;
+  line-height: 1.25;
+}
+
+.trada-copy-button__label-text {
+  display: inline-block;
+  transition:
+    transform var(--trada-motion-duration-panel, 220ms) var(--trada-motion-ease-spring, ease-out),
+    opacity var(--trada-motion-duration-fast, 160ms) var(--trada-motion-ease-standard, ease-out);
 }
 
 .trada-copy-button__layer--copied {
   visibility: hidden;
   opacity: 0;
-  transform: scale(0.92);
   color: var(--color-ok);
+}
+
+.trada-copy-button__layer--copied .trada-copy-button__icon-slot {
+  transform: scale(0.4);
+  opacity: 0;
+}
+
+.trada-copy-button__layer--copied .trada-copy-button__label-text {
+  transform: translateY(110%);
+  opacity: 0;
 }
 
 .trada-copy-button--copied .trada-copy-button__layer--idle {
   visibility: hidden;
   opacity: 0;
-  transform: scale(0.92);
+}
+
+.trada-copy-button--copied .trada-copy-button__layer--idle .trada-copy-button__icon-slot {
+  transform: scale(0.4);
+  opacity: 0;
+}
+
+.trada-copy-button--copied .trada-copy-button__layer--idle .trada-copy-button__label-text {
+  transform: translateY(-110%);
+  opacity: 0;
 }
 
 .trada-copy-button--copied .trada-copy-button__layer--copied {
   visibility: visible;
   opacity: 1;
+}
+
+.trada-copy-button--copied .trada-copy-button__layer--copied .trada-copy-button__icon-slot {
   transform: scale(1);
+  opacity: 1;
+}
+
+.trada-copy-button--copied .trada-copy-button__layer--copied .trada-copy-button__label-text {
+  transform: translateY(0);
+  opacity: 1;
 }
 
 .trada-copy-button__check path {
@@ -523,6 +599,109 @@
   min-width: 28px;
   min-height: 28px;
   padding: 0;
+}
+
+/* --- HoldConfirmButton press-and-hold safeguard --- */
+.trada-hold-button {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: inline-grid;
+  align-items: center;
+  justify-items: center;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+
+.trada-hold-button__fill {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+  background: var(--color-danger-soft);
+  transform-origin: left center;
+  transform: scaleX(0);
+  pointer-events: none;
+  transition: transform var(--trada-motion-duration-spring, 340ms) var(--trada-motion-ease-spring, ease-out);
+}
+
+.trada-hold-button.danger-button .trada-hold-button__fill {
+  background: color-mix(in srgb, var(--color-danger-solid-hover) 72%, var(--color-brand-strong));
+}
+
+.trada-hold-button.primary-button .trada-hold-button__fill,
+.trada-hold-button.black-button .trada-hold-button__fill {
+  background: color-mix(in srgb, var(--color-brand-strong) 72%, transparent);
+}
+
+.trada-hold-button.secondary-button .trada-hold-button__fill {
+  background: var(--color-brand-soft);
+}
+
+.trada-hold-button--holding .trada-hold-button__fill {
+  transform: scaleX(1);
+  transition: transform var(--trada-hold-duration, 900ms) linear;
+}
+
+.trada-hold-button--confirmed .trada-hold-button__fill {
+  transform: scaleX(1);
+  transition: none;
+}
+
+.trada-hold-button__layer {
+  position: relative;
+  z-index: 1;
+  grid-area: 1 / 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition:
+    opacity var(--trada-motion-duration-fast, 160ms) var(--trada-motion-ease-standard, ease-out),
+    transform var(--trada-motion-duration-fast, 160ms) var(--trada-motion-ease-standard, ease-out);
+}
+
+.trada-hold-button__layer--hint,
+.trada-hold-button__layer--confirmed {
+  visibility: hidden;
+  opacity: 0;
+  transform: translateY(3px);
+}
+
+.trada-hold-button--hint .trada-hold-button__layer--idle,
+.trada-hold-button--confirmed .trada-hold-button__layer--idle {
+  visibility: hidden;
+  opacity: 0;
+  transform: translateY(-3px);
+}
+
+.trada-hold-button--hint .trada-hold-button__layer--hint,
+.trada-hold-button--confirmed .trada-hold-button__layer--confirmed {
+  visibility: visible;
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.trada-hold-button__check path {
+  stroke-dasharray: 24;
+  stroke-dashoffset: 24;
+}
+
+.trada-hold-button--confirmed .trada-hold-button__check path {
+  animation: trada-draw-check var(--trada-motion-duration-panel, 220ms) var(--trada-motion-ease-enter, ease-out) forwards;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .trada-hold-button--tense .trada-hold-button__label {
+    animation: trada-hold-tension 140ms linear infinite;
+  }
+}
+
+@keyframes trada-hold-tension {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-0.5px); }
+  75% { transform: translateX(0.5px); }
 }
 
 /* --- RollingNumber per-digit odometer --- */
@@ -761,6 +940,9 @@
   .trada-segmented-control__pill,
   .trada-segmented-control__item,
   .trada-copy-button__layer,
+  .trada-copy-button__icon-slot,
+  .trada-copy-button__label-text,
+  .trada-hold-button__layer,
   .trada-rolling-number__track,
   .trada-inline-edit__display,
   .trada-inline-edit__pencil,
@@ -769,9 +951,19 @@
     transition: none;
   }
 
-  .trada-copy-button--copied .trada-copy-button__check path {
+  .trada-switch--checked .trada-switch__thumb,
+  .trada-hold-button--tense .trada-hold-button__label {
+    animation: none;
+  }
+
+  .trada-copy-button--copied .trada-copy-button__check path,
+  .trada-hold-button--confirmed .trada-hold-button__check path {
     animation: none;
     stroke-dashoffset: 0;
+  }
+
+  .trada-hold-button:not(.trada-hold-button--holding) .trada-hold-button__fill {
+    transition: none;
   }
 }
 

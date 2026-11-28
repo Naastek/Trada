@@ -577,6 +577,58 @@ export function MonthInput({ value, onChange, required = false, placeholder = 'Y
   </>
 }
 
+export interface PasswordStrength {
+  score: 0 | 1 | 2 | 3 | 4
+  tone: 'empty' | 'danger' | 'warning' | 'ok'
+  label: string
+}
+
+export function evaluatePasswordStrength(password: string): PasswordStrength {
+  if (!password) return { score: 0, tone: 'empty', label: '' }
+  const length = password.length
+  const categories = [
+    /[a-z]/.test(password),
+    /[A-Z]/.test(password),
+    /[0-9]/.test(password),
+    /[^A-Za-z0-9]/.test(password),
+  ].filter(Boolean).length
+
+  if (length < 8) {
+    return { score: 1, tone: 'danger', label: '过短（建议至少 8 位）' }
+  }
+  if (categories <= 1) {
+    return { score: 1, tone: 'danger', label: '较弱' }
+  }
+  if (length < 10 && categories === 2) {
+    return { score: 2, tone: 'warning', label: '一般' }
+  }
+  if ((length >= 12 && categories >= 3) || (length >= 10 && categories >= 4)) {
+    return { score: 4, tone: 'ok', label: '强' }
+  }
+  return { score: 3, tone: 'ok', label: '较强' }
+}
+
+function PasswordEyeIcon({ revealed }: { revealed: boolean }) {
+  return (
+    <svg
+      aria-hidden="true"
+      className={['trada-password-toggle__icon', revealed ? 'trada-password-toggle__icon--revealed' : ''].filter(Boolean).join(' ')}
+      fill="none"
+      height="15"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      strokeWidth="1.9"
+      viewBox="0 0 24 24"
+      width="15"
+    >
+      <path className="trada-password-toggle__lid" d="M2.5 12s3.6-6.5 9.5-6.5S21.5 12 21.5 12s-3.6 6.5-9.5 6.5S2.5 12 2.5 12Z" />
+      <circle className="trada-password-toggle__pupil" cx="12" cy="12" r="2.75" />
+      <line className="trada-password-toggle__slash" x1="4" x2="20" y1="4" y2="20" />
+    </svg>
+  )
+}
+
 export function Field({
   label,
   description,
@@ -596,6 +648,8 @@ export function Field({
   maxLength,
   inputMode,
   enterKeyHint,
+  revealable = false,
+  showStrength = false,
 }: {
   label: string
   description?: ReactNode
@@ -615,11 +669,18 @@ export function Field({
   maxLength?: number
   inputMode?: InputModeValue
   enterKeyHint?: EnterKeyHintValue
+  revealable?: boolean
+  showStrength?: boolean
 }) {
   const messageId = useId()
+  const [passwordRevealed, setPasswordRevealed] = useState(false)
+  const isPassword = type === 'password'
+  const canReveal = isPassword && revealable
+  const strength = isPassword && showStrength ? evaluatePasswordStrength(value) : null
   const describedBy = [description ? `${messageId}-description` : '', error ? `${messageId}-error` : ''].filter(Boolean).join(' ') || undefined
   const isRequiredHighlight = Boolean(error) || highlight === true || highlight === 'required'
   const resolvedInputMode = inputMode ?? resolveDefaultInputMode(type)
+  const effectiveInputType = canReveal && passwordRevealed ? 'text' : type
   return (
     <FieldFrame label={label} highlight={highlight} description={description} error={error} messageId={messageId}>
       {type === 'date' ? (
@@ -635,6 +696,38 @@ export function Field({
         />
       ) : type === 'month' ? (
         <MonthInput ariaLabel={label} ariaInvalid={isRequiredHighlight} ariaDescribedBy={describedBy} id={id} name={name} disabled={disabled} placeholder={placeholder} readOnly={readOnly} required={required} value={value} onChange={onChange} />
+      ) : canReveal ? (
+        <span className="trada-password-input">
+          <input
+            aria-labelledby={`${messageId}-label`} aria-invalid={isRequiredHighlight || undefined} aria-describedby={describedBy}
+            autoComplete={autoComplete}
+            className="trada-password-input__control"
+            disabled={disabled}
+            enterKeyHint={enterKeyHint}
+            id={id}
+            inputMode={resolvedInputMode}
+            maxLength={maxLength}
+            name={name}
+            placeholder={placeholder}
+            readOnly={readOnly}
+            required={required}
+            type={effectiveInputType}
+            value={value}
+            onBlur={onBlur}
+            onChange={(event) => onChange(event.target.value)}
+          />
+          <button
+            aria-label={passwordRevealed ? '隐藏密码' : '显示密码'}
+            aria-pressed={passwordRevealed}
+            className="trada-password-toggle"
+            disabled={disabled}
+            title={passwordRevealed ? '隐藏密码' : '显示密码'}
+            type="button"
+            onClick={() => setPasswordRevealed((current) => !current)}
+          >
+            <PasswordEyeIcon revealed={passwordRevealed} />
+          </button>
+        </span>
       ) : (
         <input
           aria-labelledby={`${messageId}-label`} aria-invalid={isRequiredHighlight || undefined} aria-describedby={describedBy}
@@ -654,6 +747,25 @@ export function Field({
           onChange={(event) => onChange(event.target.value)}
         />
       )}
+      {strength ? (
+        <div
+          aria-live="polite"
+          className={['trada-password-strength', `trada-password-strength--${strength.tone}`].join(' ')}
+          data-strength-score={String(strength.score)}
+          data-strength-tone={strength.tone}
+          role="status"
+        >
+          <span aria-hidden="true" className="trada-password-strength__bars">
+            {[1, 2, 3, 4].map((segment) => (
+              <span
+                className={['trada-password-strength__segment', strength.score >= segment ? 'trada-password-strength__segment--active' : ''].filter(Boolean).join(' ')}
+                key={segment}
+              />
+            ))}
+          </span>
+          {strength.label ? <span className="trada-password-strength__label">{strength.label}</span> : null}
+        </div>
+      ) : null}
     </FieldFrame>
   )
 }
@@ -1124,15 +1236,43 @@ export function NumericControl({
 }: NumericControlProps) {
   const externalText = formatNumericExternalValue(value)
   const [draft, setDraft] = useState(externalText)
+  const draftRef = useRef(externalText)
+  draftRef.current = draft
   const [nudgeDir, setNudgeDir] = useState<'min' | 'max' | null>(null)
   const [limitHint, setLimitHint] = useState('')
   const nudgeTimerRef = useRef<number | null>(null)
   const hintTimerRef = useRef<number | null>(null)
+  const holdDelayTimerRef = useRef<number | null>(null)
+  const holdRepeatTimerRef = useRef<number | null>(null)
+  const pointerSteppedRef = useRef(false)
 
-  useEffect(() => () => {
-    if (nudgeTimerRef.current !== null) window.clearTimeout(nudgeTimerRef.current)
-    if (hintTimerRef.current !== null) window.clearTimeout(hintTimerRef.current)
+  const stopStepHold = useCallback(() => {
+    if (holdDelayTimerRef.current !== null) {
+      window.clearTimeout(holdDelayTimerRef.current)
+      holdDelayTimerRef.current = null
+    }
+    if (holdRepeatTimerRef.current !== null) {
+      window.clearTimeout(holdRepeatTimerRef.current)
+      holdRepeatTimerRef.current = null
+    }
   }, [])
+
+  useEffect(() => {
+    const onVisibilityChange = () => {
+      if (document.visibilityState !== 'visible') stopStepHold()
+    }
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange)
+      stopStepHold()
+      if (nudgeTimerRef.current !== null) window.clearTimeout(nudgeTimerRef.current)
+      if (hintTimerRef.current !== null) window.clearTimeout(hintTimerRef.current)
+    }
+  }, [stopStepHold])
+
+  useEffect(() => {
+    if (disabled || readOnly) stopStepHold()
+  }, [disabled, readOnly, stopStepHold])
 
   useEffect(() => {
     setDraft((current) => {
@@ -1142,12 +1282,14 @@ export function NumericControl({
       if (typeof value === 'number' && currentParsed !== null && externalParsed !== null && currentParsed === externalParsed) {
         return current
       }
+      draftRef.current = externalText
       return externalText
     })
   }, [externalText, value])
 
   const commit = useCallback((raw: string) => {
     const next = sanitizeNumericText(raw, { integer, allowNegative })
+    draftRef.current = next
     setDraft(next)
     onChange(next)
     onValueChange?.(parseNumericDraft(next), next)
@@ -1178,32 +1320,64 @@ export function NumericControl({
     }, 1500)
   }, [effectiveMin, max, maxLimitLabel, minLimitLabel])
 
-  const stepBy = useCallback((direction: -1 | 1) => {
-    if (disabled || readOnly) return
-    const base = currentNumeric ?? (effectiveMin !== undefined ? effectiveMin : 0)
+  const stepBy = useCallback((direction: -1 | 1): boolean => {
+    if (disabled || readOnly) return false
+    const latestNumeric = parseNumericDraft(draftRef.current)
+    const base = latestNumeric ?? (effectiveMin !== undefined ? effectiveMin : 0)
     const rawNext = base + direction * step
     if (effectiveMin !== undefined && rawNext < effectiveMin) {
       if (base <= effectiveMin) {
         triggerBoundaryNudge('min')
-        return
+        return false
       }
       commit(formatSteppedNumeric(effectiveMin, step, integer))
-      return
+      return false
     }
     if (max !== undefined && rawNext > max) {
       if (base >= max) {
         triggerBoundaryNudge('max')
-        return
+        return false
       }
       commit(formatSteppedNumeric(max, step, integer))
-      return
+      return false
     }
     if (!allowNegative && rawNext < 0) {
       triggerBoundaryNudge('min')
-      return
+      return false
     }
     commit(formatSteppedNumeric(rawNext, step, integer))
-  }, [allowNegative, commit, currentNumeric, disabled, effectiveMin, integer, max, readOnly, step, triggerBoundaryNudge])
+    return true
+  }, [allowNegative, commit, disabled, effectiveMin, integer, max, readOnly, step, triggerBoundaryNudge])
+
+  const startStepHold = useCallback((direction: -1 | 1) => {
+    if (disabled || readOnly) return
+    stopStepHold()
+    pointerSteppedRef.current = true
+    const canContinue = stepBy(direction)
+    if (!canContinue) return
+    let intervalMs = 140
+    const tick = () => {
+      const ok = stepBy(direction)
+      if (!ok) {
+        stopStepHold()
+        return
+      }
+      intervalMs = Math.max(45, Math.round(intervalMs * 0.86))
+      holdRepeatTimerRef.current = window.setTimeout(tick, intervalMs)
+    }
+    holdDelayTimerRef.current = window.setTimeout(() => {
+      holdDelayTimerRef.current = null
+      tick()
+    }, 420)
+  }, [disabled, readOnly, stepBy, stopStepHold])
+
+  const handleStepClick = useCallback((direction: -1 | 1) => {
+    if (pointerSteppedRef.current) {
+      pointerSteppedRef.current = false
+      return
+    }
+    stepBy(direction)
+  }, [stepBy])
 
   return (
     <span className="numeric-control-wrap">
@@ -1227,7 +1401,15 @@ export function NumericControl({
             disabled={disabled || readOnly}
             tabIndex={-1}
             type="button"
-            onClick={() => stepBy(-1)}
+            onBlur={stopStepHold}
+            onClick={() => handleStepClick(-1)}
+            onPointerCancel={stopStepHold}
+            onPointerDown={(event) => {
+              if (event.pointerType === 'mouse' && event.button !== 0) return
+              startStepHold(-1)
+            }}
+            onPointerLeave={stopStepHold}
+            onPointerUp={stopStepHold}
           >
             <Minus aria-hidden="true" size={13} />
           </button>
@@ -1289,7 +1471,15 @@ export function NumericControl({
             disabled={disabled || readOnly}
             tabIndex={-1}
             type="button"
-            onClick={() => stepBy(1)}
+            onBlur={stopStepHold}
+            onClick={() => handleStepClick(1)}
+            onPointerCancel={stopStepHold}
+            onPointerDown={(event) => {
+              if (event.pointerType === 'mouse' && event.button !== 0) return
+              startStepHold(1)
+            }}
+            onPointerLeave={stopStepHold}
+            onPointerUp={stopStepHold}
           >
             <Plus aria-hidden="true" size={13} />
           </button>
@@ -1355,6 +1545,15 @@ export function focusFirstInvalidField(container?: ParentNode | null): HTMLEleme
     const reduced = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
     target.scrollIntoView?.({ block: 'center', behavior: reduced ? 'auto' : 'smooth' })
     target.focus({ preventScroll: true })
+    if (!reduced && typeof window !== 'undefined') {
+      const shakeTarget = target.closest<HTMLElement>('.field') ?? target
+      shakeTarget.classList.remove('trada-field--shake')
+      void shakeTarget.offsetWidth
+      shakeTarget.classList.add('trada-field--shake')
+      window.setTimeout(() => {
+        shakeTarget.classList.remove('trada-field--shake')
+      }, 260)
+    }
     return target
   }
   return null

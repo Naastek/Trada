@@ -2,7 +2,7 @@ import { Children, isValidElement, useCallback, useEffect, useId, useLayoutEffec
 import type { CSSProperties, HTMLAttributes, KeyboardEvent as ReactKeyboardEvent, ReactNode, RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { ChevronDown, Info, X } from 'lucide-react'
-import { Button, type ButtonVariant } from './controls'
+import { Button, HoldConfirmButton, type ButtonVariant } from './controls'
 import { isComposingEvent } from './ime'
 import { MotionSurface } from './motion'
 import {
@@ -731,6 +731,8 @@ export function Drawer({
   )
 }
 
+export type ConfirmDialogMode = 'click' | 'hold'
+
 export interface ConfirmDialogOptions {
   title: string
   message: ReactNode
@@ -739,6 +741,8 @@ export interface ConfirmDialogOptions {
   confirmLabel?: string
   cancelLabel?: string
   confirmVariant?: ButtonVariant
+  confirmMode?: ConfirmDialogMode
+  holdDurationMs?: number
 }
 
 export function ConfirmDialog({
@@ -750,6 +754,8 @@ export function ConfirmDialog({
   confirmLabel = '确认',
   cancelLabel = '取消',
   confirmVariant = 'danger',
+  confirmMode = 'click',
+  holdDurationMs,
   onConfirm,
   onCancel,
 }: ConfirmDialogOptions & {
@@ -785,14 +791,26 @@ export function ConfirmDialog({
       ) : null}
       <ModalActions align="end">
         <Button onClick={onCancel}>{cancelLabel}</Button>
-        <Button
-          data-modal-initial-focus={requiredText ? undefined : 'true'}
-          disabled={!canConfirm}
-          variant={confirmVariant}
-          onClick={onConfirm}
-        >
-          {confirmLabel}
-        </Button>
+        {confirmMode === 'hold' ? (
+          <HoldConfirmButton
+            data-modal-initial-focus={requiredText ? undefined : 'true'}
+            disabled={!canConfirm}
+            holdDurationMs={holdDurationMs}
+            variant={confirmVariant}
+            onConfirm={onConfirm}
+          >
+            {confirmLabel}
+          </HoldConfirmButton>
+        ) : (
+          <Button
+            data-modal-initial-focus={requiredText ? undefined : 'true'}
+            disabled={!canConfirm}
+            variant={confirmVariant}
+            onClick={onConfirm}
+          >
+            {confirmLabel}
+          </Button>
+        )}
       </ModalActions>
     </Modal>
   )

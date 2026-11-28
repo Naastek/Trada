@@ -285,6 +285,12 @@ Richer 是管理会计工作台，把采销业务事实、执行与成本、对�
 
 - 同一软件内需要常驻主台账并动态打开/关闭多份单据或草稿时，使用 `@trada/ui/workspaceTabs` 导出的 `DocumentTabsBar` 或 `WorkspaceTabsPage variant="document"`（支持 `pinned`、`closable`、`dirty` 未保存提示点、`onCloseTab` 与 `onAddTab`）。
 - 登录页与「所有应用」门户背景复用 `@trada/ui/motion` 导出的 `CharWaveCanvas` / `createCharWave`（浅银灰若有若无动态字符微浪，严格隔离前景交互区）与 `useRimTrace` / `createRimTraceController`（搭配 `.trada-specular-card` 实现 `@2x` 屏 `0.5px` 发丝级零内部光球邻近边缘光追）。
+- **高频微交互与四类语义加载原语（`@trada/ui` 原生底座）**：
+  - **原位复制翻字与动态取值**：`@trada/ui/controls` `CopyButton` 支持静态 `value` 或动态 `getValue`（同时导出 `copyTextToClipboard` 共享剪贴板回退），复制成功触发双层垂直滚轮翻字、描边对勾、`triggerHaptic('confirm')` 与 `aria-live="polite"`；禁止各 App 手写 `navigator.clipboard.writeText` 叠加全局 Toast。
+  - **长按防误触确认**：`@trada/ui/controls` `HoldConfirmButton` 与 `@trada/ui/surfaces` `ConfirmDialog`（可选 `confirmMode="hold"`，默认 `'click'` 向后兼容）提供 `900ms` 线性蓄力确认，严格保持 `--trada-control-height` 等高按钮几何不收缩变形，支持鼠标左键、触屏与键盘按住 `Space`/`Enter`，轻点不足 `240ms` 原位提示「按住以确认」并通过 `aria-live` 播报。
+  - **四类语义加载与按钮进度环**：`@trada/ui/states` `LoadingState` 与 `FullscreenState` 支持可选 `motif?: 'ring' | 'document' | 'sync' | 'stack'`（默认 `'ring'` 潮环，`'document'` 用于票据/PDF/AI 识别，`'sync'` 用于飞书与跨系统同步，`'stack'` 用于批量打包/矩阵重算），纯 CSS 驱动、颜色继承受控品牌令牌，并在 `prefers-reduced-motion: reduce` 下展示清晰静止几何图形；`@trada/ui/controls` `Button` 支持可选 `progress`（`0–100` 内嵌 `14px` 进度环）与 `done` / `doneLabel`（完成对勾态），全程保持按钮宽度不跳动。
+  - **墨滴开关与长按加速步进**：`@trada/ui/checkbox` `Switch` 采用滑块圆心品牌色 `clip-path: circle()` 双向铺展（无轨道外飞溅墨点）；`@trada/ui/form` `NumericControl` 在 `showStepper` 下支持按住 `420ms` 后指数加速连发步进并在触界时自动停步轻抖。
+  - **密码眨眼显隐、新密码强度与克制微反馈**：`@trada/ui/form` `Field type="password"` 支持可选 `revealable`（斜线收放眨眼显隐）与 `showStrength`（仅用于设置新密码的四段 `3px` 语义强度条，登录框与密钥框不开启）；`focusFirstInvalidField` 定位首错字段时触发单次 `±4px` 阻尼轻抖；`DeletionNoticeCenter` 在未读数新增时触发单次钟摆轻晃（绝不无限循环）；`RadioGroup` 保持平滑选中落点且不叠加额外圆点角标。全部微交互在 `prefers-reduced-motion: reduce` 下静默降级。
 - 详情头部放当前对象的常用新建、编辑动作；低频的集团/业务组/整条记录删除放详情底部的独立管理操作区，或现有“更多操作”菜单的危险分组。不得把删除插在新建与编辑之间，也不得把整个父对象的删除混进子记录工具条。
 - 同一标准操作区统一使用 `Button`，由共享 `--trada-control-height` 控制高度；不得混用紧凑 `TextAction` 制造一大一小的相邻按钮，不得单独覆盖字号、padding 或高度。表格行内才使用紧凑 `TextAction` / `TableActions`。
 - **表格单元格禁止带「查看」文案的标签按钮**：进入详情/编辑应优先整行点击、`TextAction`/`TextActionLink` 或行尾 `IconButton`（必填 `label`）；操作列只用「编辑 / 删除」等不会折行的紧凑文字动作，同一格不得堆叠多个会换行的标签按钮。历史规范只区分工具条 `Button` 与行内 `TextAction`，没有禁止把「查看」做成独立 CTA，Folio 才出现过窄列里折行的「查看」。Folio 资料中心及同类运营清单必须按本条收紧。修订内容展开等非表格单元格文案（如「查看内容」）不在此禁。

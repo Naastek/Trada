@@ -26,7 +26,8 @@
 
 - 同类 UI 统一消费 `@trada/ui`（`AppShell`、`Page`、`Panel`/`Section`、`Modal`/`Drawer`、`Button`/`TextAction`/`IconButton`、`Field`/`SelectField`/`ChoiceSelectControl`/`Checkbox`/`Switch`/`FileInput`、`TableEmptyState`/`DataTableColumnGroup`/`TableToolbar`、`FloatingPopover`、`SyncStatusBar`、`ToastProvider`、`FullscreenState`）；业务侧禁止手写原生 `<select>`、`<input type="checkbox">`、`<input type="file">` 或复制壳层、弹窗、浮层 CSS。
 - 下拉与菜单浮层统一由点击/键盘触发（`@trada/ui/floating`），不引入悬停展开的多级子菜单；列表筛选采用顶部搜索加表头列漏斗筛选。
-- 危险操作（删除、移除、重置密码）从入口到确认均声明危险语义，并与常用新建/编辑分区；表格单元格禁止带「查看」文案的标签按钮。
+- 危险操作（删除、移除、重置密码）从入口到确认均声明危险语义，并与常用新建/编辑分区；表格单元格禁止带「查看」文案的标签按钮；中高危批量/不可逆动作优先复用共享长按防误触原语 `HoldConfirmButton` 或 `ConfirmDialog confirmMode="hold"`（保持等高控件几何，绝不收缩变形）。
+- 共享高频微交互与语义加载统一消费 `@trada/ui` 原语：`CopyButton`（原位滚轮翻字与动态 `getValue` 取值）、`LoadingState` / `FullscreenState`（`motif="ring" | "document" | "sync" | "stack"` 四类纯 CSS 语义加载）、`Button`（内嵌 `progress` 进度环与 `done` 完成勾态）、`Switch`（滑块圆心品牌色墨滴铺展）、`NumericControl showStepper`（按住连续加速步进）及 `Field type="password"`（`revealable` 眨眼显隐与新密码场景 `showStrength` 四段语义强度条）；全部动效严格遵守四套受控主题令牌与 `prefers-reduced-motion: reduce` 静态清晰降级。
 - 视觉与交互调整不得改动业务权限、API 契约、持久化结构或业务计算口径。
 
 ## 规范入口

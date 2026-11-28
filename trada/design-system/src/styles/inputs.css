@@ -867,9 +867,11 @@
 .trada-button-feedback.primary-button,
 .trada-button-feedback.secondary-button,
 .trada-button-feedback.danger-button,
+.trada-button-feedback.danger-subtle-button,
 .trada-button-feedback.black-button { display: inline-grid; }
 .trada-button__content,
-.trada-button__progress {
+.trada-button__progress,
+.trada-button__done {
   grid-area: 1 / 1;
   display: inline-flex;
   align-items: center;
@@ -879,23 +881,181 @@
     opacity var(--trada-motion-duration-fast, 160ms) var(--trada-motion-ease-standard, ease-out),
     transform var(--trada-motion-duration-fast, 160ms) var(--trada-motion-ease-enter, ease-out);
 }
-.trada-button__progress {
+.trada-button__progress,
+.trada-button__done {
   visibility: hidden;
   opacity: 0;
   transform: translateY(3px);
 }
 .trada-button--loading { cursor: progress; }
-.trada-button--loading .trada-button__content {
+.trada-button--loading .trada-button__content,
+.trada-button--done .trada-button__content {
   visibility: hidden;
   opacity: 0;
   transform: translateY(-3px);
 }
-.trada-button--loading .trada-button__progress {
+.trada-button--loading .trada-button__progress,
+.trada-button--done .trada-button__done {
   visibility: visible;
   opacity: 1;
   transform: translateY(0);
 }
+.trada-button__ring {
+  flex: 0 0 auto;
+  transform: rotate(-90deg);
+}
+.trada-button__ring-track {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  opacity: 0.25;
+}
+.trada-button__ring-fill {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  transition: stroke-dashoffset var(--trada-motion-duration-fast, 160ms) var(--trada-motion-ease-standard, ease-out);
+}
+.trada-button__check path {
+  stroke-dasharray: 24;
+  stroke-dashoffset: 24;
+}
+.trada-button--done .trada-button__check path {
+  animation: trada-draw-check var(--trada-motion-duration-panel, 220ms) var(--trada-motion-ease-enter, ease-out) forwards;
+}
+.trada-password-input {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+}
+.field .trada-password-input > .trada-password-input__control {
+  padding-right: 34px;
+}
+.trada-password-toggle {
+  position: absolute;
+  right: 2px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: pointer;
+  transition:
+    color var(--trada-motion-duration-micro, 120ms) var(--trada-motion-ease-standard, ease-out),
+    background-color var(--trada-motion-duration-micro, 120ms) var(--trada-motion-ease-standard, ease-out);
+}
+.trada-password-toggle:hover:not(:disabled) {
+  background: var(--color-surface-subtle);
+  color: var(--color-heading);
+}
+.trada-password-toggle:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 1px;
+}
+.trada-password-toggle:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+.trada-password-toggle__slash {
+  stroke-dasharray: 24;
+  stroke-dashoffset: 0;
+  transition: stroke-dashoffset var(--trada-motion-duration-panel, 220ms) var(--trada-motion-ease-spring, ease-out);
+}
+.trada-password-toggle__icon--revealed .trada-password-toggle__slash {
+  stroke-dashoffset: 24;
+}
+.trada-password-strength {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 16px;
+}
+.trada-password-strength__bars {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  flex: 1 1 auto;
+}
+.trada-password-strength__segment {
+  height: 3px;
+  border-radius: 999px;
+  background: var(--color-surface-muted);
+  transition: background-color var(--trada-motion-duration-fast, 160ms) var(--trada-motion-ease-standard, ease-out);
+}
+.trada-password-strength--danger .trada-password-strength__segment--active {
+  background: var(--color-danger);
+}
+.trada-password-strength--warning .trada-password-strength__segment--active {
+  background: var(--color-warning);
+}
+.trada-password-strength--ok .trada-password-strength__segment--active {
+  background: var(--color-ok);
+}
+.trada-password-strength__label {
+  flex: 0 0 auto;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--color-text-muted);
+}
+.trada-password-strength--danger .trada-password-strength__label {
+  color: var(--color-danger);
+}
+.trada-password-strength--warning .trada-password-strength__label {
+  color: var(--color-warning);
+}
+.trada-password-strength--ok .trada-password-strength__label {
+  color: var(--color-ok);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .trada-password-toggle__icon--revealed .trada-password-toggle__lid {
+    animation: trada-password-blink 220ms var(--trada-motion-ease-standard, ease-out);
+    transform-origin: center;
+  }
+  .trada-field--shake {
+    animation: trada-field-shake 220ms var(--trada-motion-ease-standard, ease-out);
+  }
+  .trada-table-filter-chip {
+    animation: trada-chip-enter 160ms var(--trada-motion-ease-spring, ease-out);
+  }
+}
+@keyframes trada-password-blink {
+  0%, 100% { transform: scaleY(1); }
+  45% { transform: scaleY(0.25); }
+}
+@keyframes trada-field-shake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-4px); }
+  55% { transform: translateX(4px); }
+  80% { transform: translateX(-2px); }
+}
+@keyframes trada-chip-enter {
+  from { opacity: 0; transform: scale(0.92); }
+  to { opacity: 1; transform: scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .trada-button--done .trada-button__check path {
+    animation: none;
+    stroke-dashoffset: 0;
+  }
+  .trada-button__ring-fill,
+  .trada-password-toggle__slash,
+  .trada-password-strength__segment {
+    transition: none;
+  }
+}
 .field--invalid > input,
+.field--invalid > .trada-password-input > input,
 .field--invalid > textarea { border-color: var(--color-danger); }
 .field__error { color: var(--color-danger); }
 @media (prefers-reduced-motion: no-preference) {
@@ -1095,6 +1255,10 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  .numeric-control__step:active:not(:disabled) {
+    transform: scale(0.88);
+  }
+
   .numeric-control--nudge-min .numeric-control__input {
     animation: trada-numeric-nudge-min 260ms var(--trada-motion-ease-spring, ease-out);
   }
