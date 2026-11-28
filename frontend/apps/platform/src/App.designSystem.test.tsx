@@ -207,13 +207,13 @@ describe('PassAuth UI', () => {
     expect(appSource).toContain('<ErrorState title="PassAuth 暂不可用" message={error} />')
     expect(appSource).toContain('<FullscreenState loading>')
     expect(accountTableSource).toMatch(/from '@trada\/ui\/table'/)
-    expect(accountTableSource).toContain('<TableEmptyState')
-    expect(accountTableSource).toContain('colSpan={ACCOUNT_TABLE_COLUMNS.length}')
+    expect(accountTableSource).toContain('<DataTable')
+    expect(accountTableSource).toContain('emptyTitle="暂无匹配账号"')
     expect(accountTableSource).not.toContain('<EmptyState')
 
     const roleLabelMatrixSource = idManagerSource.slice(idManagerSource.indexOf('function ModuleRoleLabelMatrix'))
-    expect(roleLabelMatrixSource).toContain('<TableEmptyState')
-    expect(roleLabelMatrixSource).toContain('colSpan={1 + ROLE_LABEL_PROJECTS.length}')
+    expect(roleLabelMatrixSource).toContain('<DataTable')
+    expect(roleLabelMatrixSource).toContain('emptyMessage="暂无账号可编辑。"')
     expect(roleLabelMatrixSource).not.toContain('<EmptyState title={null} message="暂无账号可编辑。" />')
   })
 

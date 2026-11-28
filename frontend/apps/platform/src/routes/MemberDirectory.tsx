@@ -6,15 +6,12 @@ import { Button, CopyButton, TextAction } from '@trada/ui/controls'
 import { displayRemark } from '@trada/ui/displayRemark'
 import { Field, FieldFrame, SearchField } from '@trada/ui/form'
 import { RowActions } from '@trada/ui/layout'
-import { ScrollArea } from '@trada/ui/scrollArea'
 import { ErrorState, LoadingState, StatusBadge } from '@trada/ui/states'
 import { Modal, ModalActions, Page } from '@trada/ui/surfaces'
 import {
-  DataTableColumnGroup,
-  TableEmptyState,
-  TableSortHeader,
+  DataTable,
   TableToolbar,
-  type DataTableColumnSpec,
+  type DataTableColumn,
   type TableActiveFilter,
   type TableSortDirection,
 } from '@trada/ui/table'
@@ -42,17 +39,6 @@ import {
   isModuleEnabledForAccount,
   templateOverrideSummary,
 } from './passAuthModel'
-
-const DIRECTORY_COLUMNS: readonly DataTableColumnSpec[] = [
-  { key: 'member', width: 'wide-content' },
-  { key: 'status', width: 'status' },
-  { key: 'role', width: 'content' },
-  { key: 'manager', width: 'content' },
-  { key: 'apps', width: 'quantity' },
-  { key: 'feishu', width: 'status' },
-  { key: 'activity', width: 'date' },
-  { key: 'actions', width: 'actions' },
-]
 
 interface MemberDirectoryProps {
   currentAccount: AccountWithGrants
@@ -508,177 +494,216 @@ export function MemberDirectory({
         />
       ) : (
         <div className="pa-table-surface">
-          <ScrollArea className="pa-table-scroll" viewportClassName="table-viewport">
-            <table aria-label="成员目录" className="data-table trada-data-table--sticky-first-col pa-directory-table">
-              <DataTableColumnGroup columns={DIRECTORY_COLUMNS} />
-              <thead>
-                <tr>
-                  <th scope="col">成员</th>
-                  <th scope="col">
-                    <span className="pa-th-inner">
-                      <span>状态</span>
-                      <CountedColumnFilter label="状态" options={statusOptions} value={statusFilter} onChange={setStatusFilter} />
+          <DataTable
+            ariaLabel="成员目录"
+            columns={[
+              {
+                key: 'member',
+                title: '成员',
+                width: 'identity',
+                getCellProps: (acc) => {
+                  const name = accountDisplayName(acc)
+                  const tpl = acc.roleTemplateId ? templateById.get(acc.roleTemplateId) ?? null : null
+                  const tplName = acc.roleTemplateName ?? tpl?.name ?? null
+                  const remark = displayRemark(acc.platformRoleLabel, [
+                    name,
+                    acc.username,
+                    tplName ?? '',
+                    acc.isPlatformAdmin ? '系统管理员' : '普通用户',
+                    acc.isPlatformAdmin ? '平台管理员' : '普通账号',
+                  ])
+                  return {
+                    className: 'pa-cell-member',
+                    title: [name, `@${acc.username}`, remark].filter(Boolean).join(' '),
+                  }
+                },
+                render: (acc) => {
+                  const name = accountDisplayName(acc)
+                  const tpl = acc.roleTemplateId ? templateById.get(acc.roleTemplateId) ?? null : null
+                  const tplName = acc.roleTemplateName ?? tpl?.name ?? null
+                  const remark = displayRemark(acc.platformRoleLabel, [
+                    name,
+                    acc.username,
+                    tplName ?? '',
+                    acc.isPlatformAdmin ? '系统管理员' : '普通用户',
+                    acc.isPlatformAdmin ? '平台管理员' : '普通账号',
+                  ])
+                  return (
+                    <div className="pa-member-inline">
+                      <strong className="pa-member-inline__name">{name}</strong>
+                      <span className="pa-member-inline__user">@{acc.username}</span>
+                      {remark ? <span className="pa-member-inline__remark">{remark}</span> : null}
+                    </div>
+                  )
+                },
+              },
+              {
+                key: 'status',
+                title: '状态',
+                width: 'status',
+                titleContent: (
+                  <span className="pa-th-inner">
+                    <span>状态</span>
+                    <CountedColumnFilter label="状态" options={statusOptions} value={statusFilter} onChange={setStatusFilter} />
+                  </span>
+                ),
+                render: (acc) => (
+                  <StatusBadge
+                    tone={acc.status === 'disabled' ? 'neutral' : acc.mustChangePassword ? 'warning' : 'ok'}
+                  >
+                    {acc.status === 'disabled' ? '已停用' : acc.mustChangePassword ? '待改密' : '启用'}
+                  </StatusBadge>
+                ),
+              },
+              {
+                key: 'role',
+                title: '身份与角色',
+                width: 'content',
+                titleContent: (
+                  <span className="pa-th-inner">
+                    <span>身份与角色</span>
+                    <CountedColumnFilter label="身份与角色" options={roleOptions} value={roleFilter} onChange={setRoleFilter} />
+                  </span>
+                ),
+                getCellProps: () => ({ className: 'pa-cell-role' }),
+                render: (acc) => {
+                  const tpl = acc.roleTemplateId ? templateById.get(acc.roleTemplateId) ?? null : null
+                  const tplName = acc.roleTemplateName ?? tpl?.name ?? null
+                  const overrides = templateOverrideSummary(acc, tpl)
+                  return acc.isPlatformAdmin ? (
+                    <span className="pa-role-text pa-role-text--admin">系统管理员</span>
+                  ) : tplName ? (
+                    <span className="pa-role-text">
+                      <span>{tplName}</span>
+                      {overrides.count > 0 ? (
+                        <span className="pa-override-tag" title={overrides.items.join('、')}>
+                          +{overrides.count} 微调
+                        </span>
+                      ) : null}
                     </span>
-                  </th>
-                  <th scope="col">
-                    <span className="pa-th-inner">
-                      <span>身份与角色</span>
-                      <CountedColumnFilter label="身份与角色" options={roleOptions} value={roleFilter} onChange={setRoleFilter} />
+                  ) : (
+                    <span className="pa-muted-text">普通用户 · 按人单配</span>
+                  )
+                },
+              },
+              {
+                key: 'manager',
+                title: '汇报上级',
+                width: 'content',
+                titleContent: (
+                  <span className="pa-th-inner">
+                    <span>汇报上级</span>
+                    <CountedColumnFilter label="汇报上级" options={managerOptions} value={managerFilter} onChange={setManagerFilter} />
+                  </span>
+                ),
+                getCellProps: () => ({ className: 'pa-cell-manager' }),
+                render: (acc) => {
+                  const manager = acc.managerAccountId ? accountById.get(acc.managerAccountId) : null
+                  const directCount = directReportCount.get(acc.id) ?? 0
+                  const totalCount = totalReportCount.get(acc.id) ?? 0
+                  return manager ? (
+                    <span>
+                      {accountDisplayName(manager)}
+                      {directCount > 0 ? <span className="pa-sub-count">（管{directCount}人）</span> : null}
                     </span>
-                  </th>
-                  <th scope="col">
-                    <span className="pa-th-inner">
-                      <span>汇报上级</span>
-                      <CountedColumnFilter label="汇报上级" options={managerOptions} value={managerFilter} onChange={setManagerFilter} />
+                  ) : acc.inOrgTree || totalCount > 0 ? (
+                    <span>
+                      汇报顶层
+                      {totalCount > 0 ? <span className="pa-sub-count">（{totalCount}人）</span> : null}
                     </span>
-                  </th>
-                  <th scope="col">
-                    <span className="pa-th-inner">
-                      <TableSortHeader
-                        direction={sortBy === 'apps' ? sortDir : 'none'}
-                        label="开通软件"
-                        onSort={(next) => {
-                          setSortBy('apps')
-                          setSortDir(next)
-                        }}
-                      />
-                      <CountedColumnFilter label="开通软件" options={appOptions} value={appFilter} onChange={setAppFilter} />
-                    </span>
-                  </th>
-                  <th scope="col">
-                    <span className="pa-th-inner">
-                      <span>飞书</span>
-                      <CountedColumnFilter label="飞书" options={feishuOptions} value={feishuFilter} onChange={setFeishuFilter} />
-                    </span>
-                  </th>
-                  <th scope="col">
-                    <span className="pa-th-inner">
-                      <TableSortHeader
-                        direction={sortBy === 'activity' ? sortDir : 'none'}
-                        label="最后活跃"
-                        onSort={(next) => {
-                          setSortBy('activity')
-                          setSortDir(next)
-                        }}
-                      />
-                      <CountedColumnFilter label="最后活跃" options={activityOptions} value={activityFilter} onChange={setActivityFilter} />
-                    </span>
-                  </th>
-                  <th scope="col">操作</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredAccounts.length === 0 ? (
-                  <TableEmptyState colSpan={DIRECTORY_COLUMNS.length} message="没有符合筛选条件的成员。" />
-                ) : (
-                  filteredAccounts.map((acc) => {
-                    const name = accountDisplayName(acc)
-                    const tpl = acc.roleTemplateId ? templateById.get(acc.roleTemplateId) ?? null : null
-                    const tplName = acc.roleTemplateName ?? tpl?.name ?? null
-                    const remark = displayRemark(acc.platformRoleLabel, [
-                      name,
-                      acc.username,
-                      tplName ?? '',
-                      acc.isPlatformAdmin ? '系统管理员' : '普通用户',
-                      acc.isPlatformAdmin ? '平台管理员' : '普通账号',
-                    ])
-                    const overrides = templateOverrideSummary(acc, tpl)
-                    const manager = acc.managerAccountId ? accountById.get(acc.managerAccountId) : null
-                    const directCount = directReportCount.get(acc.id) ?? 0
-                    const totalCount = totalReportCount.get(acc.id) ?? 0
-                    const enabled = enabledModulesCount(acc)
-
-                    return (
-                      <tr
-                        key={acc.id}
-                        className={`pa-directory-row${drawerAccountId === acc.id ? ' is-selected' : ''}`}
+                  ) : (
+                    <span className="pa-muted-text">独立池</span>
+                  )
+                },
+              },
+              {
+                key: 'apps',
+                title: '开通软件',
+                width: 'quantity',
+                sortField: 'apps',
+                headerMenu: <CountedColumnFilter label="开通软件" options={appOptions} value={appFilter} onChange={setAppFilter} />,
+                getCellProps: (acc) => ({ className: 'pa-cell-apps', title: enabledModulesSummary(acc) }),
+                render: (acc) => {
+                  const enabled = enabledModulesCount(acc)
+                  return (
+                    <>
+                      <strong className="pa-num">{enabled}</strong>
+                      <span className="pa-num-muted"> / {BUSINESS_APPS.length}</span>
+                    </>
+                  )
+                },
+              },
+              {
+                key: 'feishu',
+                title: '飞书',
+                width: 'status',
+                titleContent: (
+                  <span className="pa-th-inner">
+                    <span>飞书</span>
+                    <CountedColumnFilter label="飞书" options={feishuOptions} value={feishuFilter} onChange={setFeishuFilter} />
+                  </span>
+                ),
+                getCellProps: () => ({ className: 'pa-cell-feishu' }),
+                render: (acc) => (
+                  <span className={acc.feishuBound ? 'pa-feishu-bound' : 'pa-muted-text'}>
+                    {acc.feishuBound ? '已绑定' : '未绑定'}
+                  </span>
+                ),
+              },
+              {
+                key: 'activity',
+                title: '最后活跃',
+                width: 'date',
+                sortField: 'activity',
+                headerMenu: <CountedColumnFilter label="最后活跃" options={activityOptions} value={activityFilter} onChange={setActivityFilter} />,
+                render: (acc) => <ActivityCell account={acc} />,
+              },
+              {
+                key: 'actions',
+                title: '操作',
+                width: 'actions',
+                getCellProps: () => ({ className: 'pa-cell-actions' }),
+                render: (acc) => {
+                  const enabled = enabledModulesCount(acc)
+                  return (
+                    <RowActions className="pa-row-actions" revealOnHover>
+                      <TextAction
+                        aria-label={`配置角色与权限 ${acc.username}`}
+                        icon={<Settings2 aria-hidden="true" size={13} />}
                         onClick={() => openDrawer(acc.id)}
                       >
-                        <td className="pa-cell-member" title={[name, `@${acc.username}`, remark].filter(Boolean).join(' ')}>
-                          <div className="pa-member-inline">
-                            <strong className="pa-member-inline__name">{name}</strong>
-                            <span className="pa-member-inline__user">@{acc.username}</span>
-                            {remark ? <span className="pa-member-inline__remark">{remark}</span> : null}
-                          </div>
-                        </td>
-                        <td>
-                          <StatusBadge
-                            tone={acc.status === 'disabled' ? 'neutral' : acc.mustChangePassword ? 'warning' : 'ok'}
-                          >
-                            {acc.status === 'disabled' ? '已停用' : acc.mustChangePassword ? '待改密' : '启用'}
-                          </StatusBadge>
-                        </td>
-                        <td className="pa-cell-role">
-                          {acc.isPlatformAdmin ? (
-                            <span className="pa-role-text pa-role-text--admin">系统管理员</span>
-                          ) : tplName ? (
-                            <span className="pa-role-text">
-                              <span>{tplName}</span>
-                              {overrides.count > 0 ? (
-                                <span className="pa-override-tag" title={overrides.items.join('、')}>
-                                  +{overrides.count} 微调
-                                </span>
-                              ) : null}
-                            </span>
-                          ) : (
-                            <span className="pa-muted-text">普通用户 · 按人单配</span>
-                          )}
-                        </td>
-                        <td className="pa-cell-manager">
-                          {manager ? (
-                            <span>
-                              {accountDisplayName(manager)}
-                              {directCount > 0 ? <span className="pa-sub-count">（管{directCount}人）</span> : null}
-                            </span>
-                          ) : acc.inOrgTree || totalCount > 0 ? (
-                            <span>
-                              汇报顶层
-                              {totalCount > 0 ? <span className="pa-sub-count">（{totalCount}人）</span> : null}
-                            </span>
-                          ) : (
-                            <span className="pa-muted-text">独立池</span>
-                          )}
-                        </td>
-                        <td className="pa-cell-apps" title={enabledModulesSummary(acc)}>
-                          <strong className="pa-num">{enabled}</strong>
-                          <span className="pa-num-muted"> / {BUSINESS_APPS.length}</span>
-                        </td>
-                        <td className="pa-cell-feishu">
-                          <span className={acc.feishuBound ? 'pa-feishu-bound' : 'pa-muted-text'}>
-                            {acc.feishuBound ? '已绑定' : '未绑定'}
-                          </span>
-                        </td>
-                        <td>
-                          <ActivityCell account={acc} />
-                        </td>
-                        <td className="pa-cell-actions" onClick={(e) => e.stopPropagation()}>
-                          <RowActions className="pa-row-actions" revealOnHover>
-                            <TextAction
-                              aria-label={`配置角色与权限 ${acc.username}`}
-                              icon={<Settings2 aria-hidden="true" size={13} />}
-                              onClick={() => openDrawer(acc.id)}
-                            >
-                              权限
-                            </TextAction>
-                            {acc.status === 'active' && acc.id !== currentAccount.id && enabled > 0 ? (
-                              <TextAction
-                                aria-label={`只读模拟 ${acc.username}`}
-                                icon={<Eye aria-hidden="true" size={13} />}
-                                muted
-                                onClick={() => void handleQuickPreview(acc)}
-                              >
-                                模拟
-                              </TextAction>
-                            ) : null}
-                          </RowActions>
-                        </td>
-                      </tr>
-                    )
-                  })
-                )}
-              </tbody>
-            </table>
-          </ScrollArea>
+                        权限
+                      </TextAction>
+                      {acc.status === 'active' && acc.id !== currentAccount.id && enabled > 0 ? (
+                        <TextAction
+                          aria-label={`只读模拟 ${acc.username}`}
+                          icon={<Eye aria-hidden="true" size={13} />}
+                          muted
+                          onClick={() => void handleQuickPreview(acc)}
+                        >
+                          模拟
+                        </TextAction>
+                      ) : null}
+                    </RowActions>
+                  )
+                },
+              },
+            ] satisfies DataTableColumn<AccountWithGrants>[]}
+            emptyMessage="没有符合筛选条件的成员。"
+            rowClassName={(acc) => `pa-directory-row${drawerAccountId === acc.id ? ' is-selected' : ''}`}
+            rowKey={(acc) => acc.id}
+            rows={filteredAccounts}
+            sort={sortDir !== 'none' ? { field: sortBy, direction: sortDir } : null}
+            stickyFirstColumn
+            tableClassName="pa-directory-table"
+            viewportClassName="pa-table-scroll"
+            onRowClick={(acc) => openDrawer(acc.id)}
+            onSort={(field) => {
+              const next: TableSortDirection = sortBy === field ? (sortDir === 'none' ? 'asc' : sortDir === 'asc' ? 'desc' : 'none') : 'asc'
+              setSortBy(field as 'apps' | 'activity')
+              setSortDir(next)
+            }}
+          />
         </div>
       )}
 

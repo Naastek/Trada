@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ChevronDown, ChevronUp, Plus, RotateCcw } from 'lucide-react'
 import type { ModuleKey } from '@trada/shared/moduleAccess'
 import { Checkbox } from '@trada/ui/checkbox'
@@ -6,10 +6,9 @@ import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import { Button, SegmentedControl, TextAction } from '@trada/ui/controls'
 import { Field } from '@trada/ui/form'
 import { RowActions } from '@trada/ui/layout'
-import { ScrollArea } from '@trada/ui/scrollArea'
 import { ErrorState, LoadingState, MicroStatus, StatusBadge } from '@trada/ui/states'
 import { HelpTip, Modal, ModalActions, Page, useConfirmDialog } from '@trada/ui/surfaces'
-import { TableEmptyState, TableToolbar } from '@trada/ui/table'
+import { DataTable, TableToolbar, type DataTableColumn } from '@trada/ui/table'
 import {
   assignAccountRoleTemplate,
   createRoleTemplate,
@@ -28,7 +27,6 @@ import { GranularPermissionChecklist } from '../components/GranularPermissionChe
 import { emitPassAuthToast } from '../components/toastEvents'
 import {
   BUSINESS_APPS,
-  SOFTWARE_CATEGORIES,
   accountDisplayName,
   templateOverrideSummary,
 } from './passAuthModel'
@@ -312,88 +310,78 @@ export function RoleTemplatesView({ onOpenMemberDrawer }: RoleTemplatesViewProps
         <ErrorState message={error} action={<Button onClick={() => void loadData()}>重试</Button>} />
       ) : mode === 'matrix' ? (
         <div className="pa-table-surface">
-          <ScrollArea className="pa-table-scroll" viewportClassName="table-viewport">
-            <table aria-label="人员角色权限矩阵" className="data-table trada-data-table--sticky-first-col pa-matrix-table">
-              <thead>
-                <tr>
-                  <th scope="col" className="pa-matrix-app-col">业务软件</th>
-                  {templates.map((tpl) => {
-                    const stat = templateStats.get(tpl.id) ?? { bound: 0, overrides: 0 }
+          <DataTable
+            ariaLabel="人员角色权限矩阵"
+            columns={[
+              {
+                key: 'app',
+                title: '业务软件',
+                width: 'identity',
+                headerCellProps: { className: 'pa-matrix-app-col' },
+                getCellProps: () => ({ className: 'pa-matrix-app-cell' }),
+                render: (app: (typeof BUSINESS_APPS)[number]) => (
+                  <>
+                    <strong>{app.label}</strong>
+                    <span className="pa-hairline-row__cn">{app.cn}</span>
+                  </>
+                ),
+              },
+              ...templates.map((tpl): DataTableColumn<(typeof BUSINESS_APPS)[number]> => {
+                const stat = templateStats.get(tpl.id) ?? { bound: 0, overrides: 0 }
+                return {
+                  key: tpl.id,
+                  title: tpl.name,
+                  width: 'content',
+                  headerCellProps: { className: 'pa-matrix-tpl-col' },
+                  titleContent: (
+                    <div className="pa-matrix-th">
+                      <div className="pa-matrix-th__top">
+                        <strong>{tpl.name}</strong>
+                        <TextAction onClick={() => openEditModal(tpl)}>编辑</TextAction>
+                      </div>
+                      <div className="pa-matrix-th__meta">
+                        <button
+                          className="pa-link-subtle"
+                          type="button"
+                          onClick={() => {
+                            setSelectedTemplateFilter(tpl.id)
+                            setOnlyOverrides(false)
+                            setMode('reconcile')
+                          }}
+                        >
+                          {stat.bound} 人绑定{stat.overrides > 0 ? `（${stat.overrides} 微调）` : ''}
+                        </button>
+                        <span className="pa-muted-text">{tpl.moduleKeys.length} 款</span>
+                      </div>
+                    </div>
+                  ),
+                  getCellProps: (app) => {
+                    const included = tpl.moduleKeys.includes(app.key)
+                    if (!included) return { className: 'pa-matrix-cell pa-matrix-cell--empty' }
+                    const summary = summarizeTemplateAppPermissions(tpl, app.key, catalogByModule.get(app.key))
+                    return { className: 'pa-matrix-cell', title: summary.tooltip }
+                  },
+                  render: (app) => {
+                    const included = tpl.moduleKeys.includes(app.key)
+                    if (!included) return '—'
+                    const summary = summarizeTemplateAppPermissions(tpl, app.key, catalogByModule.get(app.key))
                     return (
-                      <th key={tpl.id} scope="col" className="pa-matrix-tpl-col">
-                        <div className="pa-matrix-th">
-                          <div className="pa-matrix-th__top">
-                            <strong>{tpl.name}</strong>
-                            <TextAction onClick={() => openEditModal(tpl)}>编辑</TextAction>
-                          </div>
-                          <div className="pa-matrix-th__meta">
-                            <button
-                              className="pa-link-subtle"
-                              type="button"
-                              onClick={() => {
-                                setSelectedTemplateFilter(tpl.id)
-                                setOnlyOverrides(false)
-                                setMode('reconcile')
-                              }}
-                            >
-                              {stat.bound} 人绑定{stat.overrides > 0 ? `（${stat.overrides} 微调）` : ''}
-                            </button>
-                            <span className="pa-muted-text">{tpl.moduleKeys.length} 款</span>
-                          </div>
-                        </div>
-                      </th>
+                      <MicroStatus tone={summary.strong ? 'ok' : 'info'}>
+                        {summary.label}
+                      </MicroStatus>
                     )
-                  })}
-                </tr>
-              </thead>
-              <tbody>
-                {templates.length === 0 ? (
-                  <TableEmptyState colSpan={1} message="尚未创建任何人员角色，点击右上角「新建人员角色」开始配置。" />
-                ) : (
-                  SOFTWARE_CATEGORIES.map((category) => {
-                    const apps = BUSINESS_APPS.filter((a) => a.category === category)
-                    return (
-                      <Fragment key={category}>
-                        <tr className="pa-matrix-group-row">
-                          <td colSpan={1 + templates.length}>{category}</td>
-                        </tr>
-                        {apps.map((app) => (
-                          <tr key={app.key}>
-                            <td className="pa-matrix-app-cell">
-                              <strong>{app.label}</strong>
-                              <span className="pa-hairline-row__cn">{app.cn}</span>
-                            </td>
-                            {templates.map((tpl) => {
-                              const included = tpl.moduleKeys.includes(app.key)
-                              if (!included) {
-                                return (
-                                  <td key={tpl.id} className="pa-matrix-cell pa-matrix-cell--empty">
-                                    —
-                                  </td>
-                                )
-                              }
-                              const summary = summarizeTemplateAppPermissions(
-                                tpl,
-                                app.key,
-                                catalogByModule.get(app.key),
-                              )
-                              return (
-                                <td key={tpl.id} className="pa-matrix-cell" title={summary.tooltip}>
-                                  <MicroStatus tone={summary.strong ? 'ok' : 'info'}>
-                                    {summary.label}
-                                  </MicroStatus>
-                                </td>
-                              )
-                            })}
-                          </tr>
-                        ))}
-                      </Fragment>
-                    )
-                  })
-                )}
-              </tbody>
-            </table>
-          </ScrollArea>
+                  },
+                }
+              }),
+            ]}
+            emptyMessage="尚未创建任何人员角色，点击右上角「新建人员角色」开始配置。"
+            rowGroupPath={(app) => [{ key: app.category, label: app.category }]}
+            rowKey={(app) => app.key}
+            rows={templates.length === 0 ? [] : BUSINESS_APPS}
+            stickyFirstColumn
+            tableClassName="pa-matrix-table"
+            viewportClassName="pa-table-scroll"
+          />
         </div>
       ) : (
         <>
@@ -417,66 +405,87 @@ export function RoleTemplatesView({ onOpenMemberDrawer }: RoleTemplatesViewProps
           </TableToolbar>
 
           <div className="pa-table-surface">
-            <ScrollArea className="pa-table-scroll" viewportClassName="table-viewport">
-              <table aria-label="绑定成员对账" className="data-table trada-data-table--sticky-first-col pa-directory-table">
-                <thead>
-                  <tr>
-                    <th scope="col">成员</th>
-                    <th scope="col">绑定角色</th>
-                    <th scope="col">微调差异明细</th>
-                    <th scope="col">状态</th>
-                    <th scope="col">操作</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredBoundAccounts.length === 0 ? (
-                    <TableEmptyState colSpan={5} message="没有符合条件的已绑定成员。" />
-                  ) : (
-                    filteredBoundAccounts.map((acc) => {
-                      const tpl = acc.roleTemplateId ? templateById.get(acc.roleTemplateId) ?? null : null
-                      const diff = templateOverrideSummary(acc, tpl)
-                      return (
-                        <tr key={acc.id} className="pa-directory-row">
-                          <td className="pa-cell-member">
-                            <div className="pa-member-inline">
-                              <strong className="pa-member-inline__name">{accountDisplayName(acc)}</strong>
-                              <span className="pa-member-inline__user">@{acc.username}</span>
-                            </div>
-                          </td>
-                          <td>{tpl?.name ?? '—'}</td>
-                          <td>
-                            {diff.count === 0 ? (
-                              <span className="pa-muted-text">与角色完全一致</span>
-                            ) : (
-                              <span className="pa-override-tag">{diff.items.join('，')}</span>
-                            )}
-                          </td>
-                          <td>
-                            <StatusBadge tone={acc.status === 'active' ? 'ok' : 'neutral'}>
-                              {acc.status === 'active' ? '启用' : '已停用'}
-                            </StatusBadge>
-                          </td>
-                          <td className="pa-cell-actions">
-                            <RowActions className="pa-row-actions" revealOnHover>
-                              {diff.count > 0 && acc.status === 'active' ? (
-                                <TextAction
-                                  disabled={syncingAccountId === acc.id}
-                                  icon={<RotateCcw aria-hidden="true" size={13} />}
-                                  onClick={() => void handleRealignAccount(acc)}
-                                >
-                                  对齐角色
-                                </TextAction>
-                              ) : null}
-                              <TextAction muted onClick={() => onOpenMemberDrawer(acc.id)}>权限</TextAction>
-                            </RowActions>
-                          </td>
-                        </tr>
-                      )
-                    })
-                  )}
-                </tbody>
-              </table>
-            </ScrollArea>
+            <DataTable
+              ariaLabel="绑定成员对账"
+              columns={[
+                {
+                  key: 'member',
+                  title: '成员',
+                  width: 'identity',
+                  getCellProps: () => ({ className: 'pa-cell-member' }),
+                  render: (acc) => (
+                    <div className="pa-member-inline">
+                      <strong className="pa-member-inline__name">{accountDisplayName(acc)}</strong>
+                      <span className="pa-member-inline__user">@{acc.username}</span>
+                    </div>
+                  ),
+                },
+                {
+                  key: 'role',
+                  title: '绑定角色',
+                  width: 'content',
+                  render: (acc) => {
+                    const tpl = acc.roleTemplateId ? templateById.get(acc.roleTemplateId) ?? null : null
+                    return tpl?.name ?? '—'
+                  },
+                },
+                {
+                  key: 'overrides',
+                  title: '微调差异明细',
+                  width: 'wide-content',
+                  render: (acc) => {
+                    const tpl = acc.roleTemplateId ? templateById.get(acc.roleTemplateId) ?? null : null
+                    const diff = templateOverrideSummary(acc, tpl)
+                    return diff.count === 0 ? (
+                      <span className="pa-muted-text">与角色完全一致</span>
+                    ) : (
+                      <span className="pa-override-tag">{diff.items.join('，')}</span>
+                    )
+                  },
+                },
+                {
+                  key: 'status',
+                  title: '状态',
+                  width: 'status',
+                  render: (acc) => (
+                    <StatusBadge tone={acc.status === 'active' ? 'ok' : 'neutral'}>
+                      {acc.status === 'active' ? '启用' : '已停用'}
+                    </StatusBadge>
+                  ),
+                },
+                {
+                  key: 'actions',
+                  title: '操作',
+                  width: 'actions',
+                  getCellProps: () => ({ className: 'pa-cell-actions' }),
+                  render: (acc) => {
+                    const tpl = acc.roleTemplateId ? templateById.get(acc.roleTemplateId) ?? null : null
+                    const diff = templateOverrideSummary(acc, tpl)
+                    return (
+                      <RowActions className="pa-row-actions" revealOnHover>
+                        {diff.count > 0 && acc.status === 'active' ? (
+                          <TextAction
+                            disabled={syncingAccountId === acc.id}
+                            icon={<RotateCcw aria-hidden="true" size={13} />}
+                            onClick={() => void handleRealignAccount(acc)}
+                          >
+                            对齐角色
+                          </TextAction>
+                        ) : null}
+                        <TextAction muted onClick={() => onOpenMemberDrawer(acc.id)}>权限</TextAction>
+                      </RowActions>
+                    )
+                  },
+                },
+              ]}
+              emptyMessage="没有符合条件的已绑定成员。"
+              rowClassName={() => 'pa-directory-row'}
+              rowKey={(acc) => acc.id}
+              rows={filteredBoundAccounts}
+              stickyFirstColumn
+              tableClassName="pa-directory-table"
+              viewportClassName="pa-table-scroll"
+            />
           </div>
         </>
       )}

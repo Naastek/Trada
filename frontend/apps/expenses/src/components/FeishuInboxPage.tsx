@@ -1,5 +1,4 @@
 import { requestErrorMessage } from '../errorMessage'
-import { ScrollArea } from '@trada/ui/scrollArea'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ExternalLink, FilePenLine, RefreshCw } from 'lucide-react'
 import { Button, TextAction } from '@trada/ui/controls'
@@ -9,23 +8,12 @@ import { TableActions } from '@trada/ui/layout'
 import { Panel } from '@trada/ui/surfaces'
 import { DynamicSummary, type DynamicSummaryItem } from '@trada/ui/dynamicSummary'
 import { EmptyState, ErrorState, LoadingState, StatusBadge, type StatusBadgeTone } from '@trada/ui/states'
-import { DataTableColumnGroup, TableEmptyState, TableToolbar, type DataTableColumnSpec, type TableActiveFilter } from '@trada/ui/table'
+import { DataTable, TableToolbar, type DataTableColumn, type TableActiveFilter } from '@trada/ui/table'
 
 import { fetchFeishuInbox, type FeishuApprovalRecord } from '../api/client'
 import { formatDisplayDateTime } from '../formatDisplayDateTime'
 
 function errorMessage(error: unknown) { return requestErrorMessage(error, '审批进展加载失败') }
-const APPROVAL_COLUMNS = [
-  { key: 'amount', width: 'identity' },
-  { key: 'status', width: 'status' },
-  { key: 'invoiceCount', width: 'quantity' },
-  { key: 'submittedAt', width: 'date' },
-  { key: 'action', width: 'actions' },
-] satisfies readonly DataTableColumnSpec[]
-const ADMIN_APPROVAL_COLUMNS = [
-  { key: 'submitter', width: 'identity' },
-  ...APPROVAL_COLUMNS,
-] satisfies readonly DataTableColumnSpec[]
 
 const STATUS: Record<FeishuApprovalRecord['status'], { label: string; tone: StatusBadgeTone }> = {
   pending: { label: '审批中', tone: 'info' },
@@ -37,14 +25,96 @@ const STATUS: Record<FeishuApprovalRecord['status'], { label: string; tone: Stat
 function formatAmount(cents: number) { return new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'CNY' }).format(cents / 100) }
 
 function ApprovalTable({ approvals, openingId, showSubmitter, hasFilters, onResetFilters, onOpenApproval, onReviseApproval }: { approvals: FeishuApprovalRecord[]; openingId: string | null; showSubmitter: boolean; hasFilters?: boolean; onResetFilters?: () => void; onOpenApproval?: (approval: FeishuApprovalRecord) => void | Promise<void>; onReviseApproval?: (approval: FeishuApprovalRecord) => void | Promise<void> }) {
-  return <ScrollArea className="trada-table-scroll-area" viewportClassName="table-wrap table-viewport" ><table className="trada-data-table feishu-approval-table">
-    <DataTableColumnGroup columns={showSubmitter ? ADMIN_APPROVAL_COLUMNS : APPROVAL_COLUMNS} stickyFirstColumn />
-    <thead><tr>{showSubmitter ? <th>提交人</th> : null}<th>报销金额</th><th>审批状态</th><th>发票</th><th>提交时间</th><th><span className="sr-only">操作</span></th></tr></thead>
-    <tbody>{approvals.length ? approvals.map((approval) => {
-      const status = STATUS[approval.status]
-      return <tr key={approval.id}>{showSubmitter ? <td><div className="feishu-approval-amount"><strong>{approval.submittedBy?.displayName || '未知用户'}</strong>{approval.submittedBy?.username ? <small>{approval.submittedBy.username}</small> : null}</div></td> : null}<td><div className="feishu-approval-amount"><strong>{formatAmount(approval.totalAmountCents)}</strong><small>{approval.batchTitle || '报销申请'}</small>{approval.serialNumber ? <small>编号：{approval.serialNumber}</small> : null}</div></td><td><div className="feishu-approval-status-detail"><StatusBadge indicator="icon" tone={status.tone}>{status.label}</StatusBadge>{approval.status === 'returned' && approval.returnReason ? <small>退回意见：{approval.returnReason}</small> : null}</div></td><td>{approval.invoiceCount} 张</td><td>{formatDisplayDateTime(approval.submittedAt)}</td><td>{approval.status === 'returned' && approval.canRevise ? <TableActions><TextAction disabled={Boolean(openingId)} icon={<FilePenLine size={14} />} onClick={() => void onReviseApproval?.(approval)}>{openingId === approval.id ? '正在创建修订草稿' : '修改后重新提交'}</TextAction>{approval.canOpenDetail !== false ? <TextAction disabled={Boolean(openingId)} icon={<ExternalLink size={14} />} onClick={() => void onOpenApproval?.(approval)}>查看原提交</TextAction> : null}</TableActions> : approval.canOpenDetail === false ? <span className="muted">{approval.isOwn ? '详情已清理' : '仅查看记录'}</span> : <TableActions><TextAction disabled={Boolean(openingId)} icon={<ExternalLink size={14} />} onClick={() => void onOpenApproval?.(approval)}>{openingId === approval.id ? '正在打开' : '查看详情'}</TextAction></TableActions>}</td></tr>
-    }) : <TableEmptyState colSpan={showSubmitter ? 6 : 5} title="无匹配的审批记录" action={hasFilters && onResetFilters ? <TextAction onClick={onResetFilters}>清除筛选</TextAction> : undefined} />}</tbody>
-  </table></ScrollArea>
+  const columns = useMemo<DataTableColumn<FeishuApprovalRecord>[]>(() => [
+    ...(showSubmitter ? [{
+      key: 'submitter',
+      title: '提交人',
+      width: 'identity' as const,
+      render: (approval: FeishuApprovalRecord) => (
+        <div className="feishu-approval-amount">
+          <strong>{approval.submittedBy?.displayName || '未知用户'}</strong>
+          {approval.submittedBy?.username ? <small>{approval.submittedBy.username}</small> : null}
+        </div>
+      ),
+    }] : []),
+    {
+      key: 'amount',
+      title: '报销金额',
+      width: 'identity',
+      render: (approval) => (
+        <div className="feishu-approval-amount">
+          <strong>{formatAmount(approval.totalAmountCents)}</strong>
+          <small>{approval.batchTitle || '报销申请'}</small>
+          {approval.serialNumber ? <small>编号：{approval.serialNumber}</small> : null}
+        </div>
+      ),
+    },
+    {
+      key: 'status',
+      title: '审批状态',
+      width: 'status',
+      render: (approval) => {
+        const status = STATUS[approval.status]
+        return (
+          <div className="feishu-approval-status-detail">
+            <StatusBadge indicator="icon" tone={status.tone}>{status.label}</StatusBadge>
+            {approval.status === 'returned' && approval.returnReason ? <small>退回意见：{approval.returnReason}</small> : null}
+          </div>
+        )
+      },
+    },
+    {
+      key: 'invoiceCount',
+      title: '发票',
+      width: 'quantity',
+      render: (approval) => `${approval.invoiceCount} 张`,
+    },
+    {
+      key: 'submittedAt',
+      title: '提交时间',
+      width: 'date',
+      render: (approval) => formatDisplayDateTime(approval.submittedAt),
+    },
+    {
+      key: 'action',
+      title: '操作',
+      titleContent: <span className="sr-only">操作</span>,
+      width: 'actions',
+      render: (approval) => approval.status === 'returned' && approval.canRevise ? (
+        <TableActions>
+          <TextAction disabled={Boolean(openingId)} icon={<FilePenLine size={14} />} onClick={() => void onReviseApproval?.(approval)}>
+            {openingId === approval.id ? '正在创建修订草稿' : '修改后重新提交'}
+          </TextAction>
+          {approval.canOpenDetail !== false ? (
+            <TextAction disabled={Boolean(openingId)} icon={<ExternalLink size={14} />} onClick={() => void onOpenApproval?.(approval)}>
+              查看原提交
+            </TextAction>
+          ) : null}
+        </TableActions>
+      ) : approval.canOpenDetail === false ? (
+        <span className="muted">{approval.isOwn ? '详情已清理' : '仅查看记录'}</span>
+      ) : (
+        <TableActions>
+          <TextAction disabled={Boolean(openingId)} icon={<ExternalLink size={14} />} onClick={() => void onOpenApproval?.(approval)}>
+            {openingId === approval.id ? '正在打开' : '查看详情'}
+          </TextAction>
+        </TableActions>
+      ),
+    },
+  ], [onOpenApproval, onReviseApproval, openingId, showSubmitter])
+
+  return (
+    <DataTable
+      columns={columns}
+      emptyAction={hasFilters && onResetFilters ? <TextAction onClick={onResetFilters}>清除筛选</TextAction> : undefined}
+      emptyTitle="无匹配的审批记录"
+      rowKey={(approval) => approval.id}
+      rows={approvals}
+      stickyFirstColumn
+      tableClassName="feishu-approval-table"
+      viewportClassName="table-wrap"
+    />
+  )
 }
 
 export function FeishuInboxPage({ isPlatformAdmin = false, openingId = null, onOpenApproval, onReviseApproval }: { isPlatformAdmin?: boolean; openingId?: string | null; onOpenApproval?: (approval: FeishuApprovalRecord) => void | Promise<void>; onReviseApproval?: (approval: FeishuApprovalRecord) => void | Promise<void> }) {

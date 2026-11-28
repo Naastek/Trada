@@ -8,7 +8,6 @@ import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import { Button, SegmentedControl } from '@trada/ui/controls'
 import { FileInput, SelectField, TextAreaField } from '@trada/ui/form'
 import { PageActions } from '@trada/ui/layout'
-import { ContentRefreshTransition } from '@trada/ui/motion'
 import { Modal, ModalActions, Page, Panel } from '@trada/ui/surfaces'
 import { EmptyState, ErrorState, LoadingState, StatusBadge, type StatusBadgeTone } from '@trada/ui/states'
 import { ApiError, buttercheckApi, protectedBlob, type Batch, type Check, type CheckField, type CheckStatus, type DocumentKind, type Evidence, type Material, type Observation, type SupplementalCheck, type Task } from './api'
@@ -138,8 +137,7 @@ export function ButtercheckMainContent({
 
   return (
     <>
-      <ContentRefreshTransition preserveScroll={false} transitionKey={`${hasMaterials ? 'check' : 'upload'}:${batch?.id ?? ''}`}>
-        <Page title="为了黄油！" action={hasMaterials ? <PageActions><Button disabled={busy} icon={<Upload size={15} />} onClick={() => onSetDialog({ kind: 'upload' })}>补充资料</Button><Button disabled={busy} variant="danger-subtle" onClick={() => { onClearError(); onSetDialog({ kind: 'restart' }) }}>重新开始</Button></PageActions> : undefined}>
+      <Page title="为了黄油！" action={hasMaterials ? <PageActions><Button disabled={busy} icon={<Upload size={15} />} onClick={() => onSetDialog({ kind: 'upload' })}>补充资料</Button><Button disabled={busy} variant="danger-subtle" onClick={() => { onClearError(); onSetDialog({ kind: 'restart' }) }}>重新开始</Button></PageActions> : undefined}>
           {error && dialog?.kind !== 'restart' ? <ErrorState message={error} action={<Button onClick={onClearError}>关闭</Button>} /> : null}
           {task && hasMaterials && backendGenerationValue ? (
             <Suspense fallback={<LoadingState variant="page" message="正在加载核对明细…" />}>
@@ -159,8 +157,7 @@ export function ButtercheckMainContent({
               <RecognitionProgress key={task.id} task={task} onInspectFailed={() => { const failedAnchor = document.querySelector<HTMLElement>('.butter-attachment-table'); failedAnchor?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }} />
             </Suspense>
           ) : null}
-        </Page>
-      </ContentRefreshTransition>
+      </Page>
       <Modal className="butter-preview-modal" mobilePresentation="sheet" title={dialog?.kind === 'preview' ? (dialog.imageLabel || '原件截图') : '原件截图'} open={dialog?.kind === 'preview'} onClose={() => onSetDialog(null)}>
         {dialog?.kind === 'preview' ? (
           dialog.textPreview !== undefined ? (

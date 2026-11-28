@@ -6,7 +6,6 @@ import { ScrollArea } from '@trada/ui/scrollArea'
 import { Button, SegmentedControl, TextAction } from '@trada/ui/controls'
 import { CheckboxField, Field, FormGrid, NumericField, SelectField, TextAreaField } from '@trada/ui/form'
 import { PageActions } from '@trada/ui/layout'
-import { ContentRefreshTransition } from '@trada/ui/motion'
 import { Modal, ModalActions, Page, Panel } from '@trada/ui/surfaces'
 import { ErrorState, InlineStatus, LoadingState } from '@trada/ui/states'
 import { TOAST_EVENT } from './api'
@@ -166,13 +165,11 @@ export function LabelWorkspaceContent({
           </section>
           <ScrollArea as="section" className="label-editors-scroll-area" viewportClassName="label-editors" aria-label="当前样品编辑">
             <SegmentedControl ariaLabel="标签内容模式" className="label-modes" mode="group" options={[{ value: 'different', label: '每张不同' }, { value: 'same', label: '相同内容密铺' }]} value={template.contentMode ?? 'same'} onChange={mode => { onChangeTemplate({ ...template, contentMode: mode, layout: mode === 'different' && quantityError ? { ...template.layout, copies: 1 } : template.layout }); onSetActiveIndex(0) }} />
-            <ContentRefreshTransition preserveScroll transitionKey={template.contentMode ?? 'same'}>
-              {(template.contentMode ?? 'same') === 'same' ? <><CheckboxField label="密铺一页" checked={template.layout.fillPage} onCheckedChange={fillPage => onChangeTemplate({ ...template, layout: { ...template.layout, fillPage, copies: fillPage && quantityError ? 1 : template.layout.copies } })} />{!template.layout.fillPage && <NumericField allowNegative={false} integer label="打印数量" suffix="张" value={template.layout.copies} onChange={() => undefined} onValueChange={num => { if (num !== null) onChangeTemplate({ ...template, layout: { ...template.layout, copies: num } }) }} />}</> : null}
-              {template.contentMode === 'different' && <div className="label-samples">
-                <SelectField label="当前样品" value={String(activeIndex)} sortOptions={false} options={allContents.map((c, i) => ({ value: String(i), label: `${i + 1}. ${c.fields.find(f => f.kind === 'title')?.value || '未命名样品'}` }))} onChange={value => onSetActiveIndex(Number(value))} />
-                <div className="label-sample-actions"><Button icon={<Plus size={14} />} disabled={allContents.length >= 50} onClick={() => onAddSample(false)}>新建样品</Button><Button aria-label="复制当前样品" icon={<Copy size={14} />} disabled={allContents.length >= 50} onClick={() => onAddSample(true)}>复制</Button><Button variant="danger-subtle" aria-label="删除当前样品" icon={<Trash2 size={14} />} disabled={allContents.length <= 1} onClick={() => onSetRemoveOpen(true)}>删除</Button></div>
-              </div>}
-            </ContentRefreshTransition>
+            {(template.contentMode ?? 'same') === 'same' ? <><CheckboxField label="密铺一页" checked={template.layout.fillPage} onCheckedChange={fillPage => onChangeTemplate({ ...template, layout: { ...template.layout, fillPage, copies: fillPage && quantityError ? 1 : template.layout.copies } })} />{!template.layout.fillPage && <NumericField allowNegative={false} integer label="打印数量" suffix="张" value={template.layout.copies} onChange={() => undefined} onValueChange={num => { if (num !== null) onChangeTemplate({ ...template, layout: { ...template.layout, copies: num } }) }} />}</> : null}
+            {template.contentMode === 'different' && <div className="label-samples">
+              <SelectField label="当前样品" value={String(activeIndex)} sortOptions={false} options={allContents.map((c, i) => ({ value: String(i), label: `${i + 1}. ${c.fields.find(f => f.kind === 'title')?.value || '未命名样品'}` }))} onChange={value => onSetActiveIndex(Number(value))} />
+              <div className="label-sample-actions"><Button icon={<Plus size={14} />} disabled={allContents.length >= 50} onClick={() => onAddSample(false)}>新建样品</Button><Button aria-label="复制当前样品" icon={<Copy size={14} />} disabled={allContents.length >= 50} onClick={() => onAddSample(true)}>复制</Button><Button variant="danger-subtle" aria-label="删除当前样品" icon={<Trash2 size={14} />} disabled={allContents.length <= 1} onClick={() => onSetRemoveOpen(true)}>删除</Button></div>
+            </div>}
 
             <div className="label-sample-actions"><Button loading={catalogBusy} disabled={printing} onClick={() => void onRefreshCatalog()}>刷新主体和联系人</Button><Button icon={<Plus size={14} />} disabled={printing} onClick={() => onSetFolioEditor({ recordId: null })}>新建主体</Button></div>
             {catalogError && <ErrorState message={catalogError} action={<Button onClick={() => void onRefreshCatalog()}>重试</Button>} />}

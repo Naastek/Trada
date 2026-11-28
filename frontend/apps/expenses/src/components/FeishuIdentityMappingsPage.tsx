@@ -1,13 +1,12 @@
 import { requestErrorMessage } from '../errorMessage'
 import { TableActions } from '@trada/ui/layout'
-import { ScrollArea } from '@trada/ui/scrollArea'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Pencil, Plus, Save } from 'lucide-react'
 import { TextAction, Button } from '@trada/ui/controls'
 import { Field, FormGrid, SearchField, SelectField } from '@trada/ui/form'
 import { HelpTip, Modal, ModalActions, Panel } from '@trada/ui/surfaces'
 import { EmptyState, ErrorState, LoadingState, SuccessState } from '@trada/ui/states'
-import { DataTableColumnGroup, TableEmptyState, TableToolbar, type DataTableColumnSpec } from '@trada/ui/table'
+import { DataTable, TableToolbar, type DataTableColumn } from '@trada/ui/table'
 
 import { fetchFeishuIdentityLinks, fetchFeishuMappingAccounts, fetchFeishuOptions, fetchFeishuStatus, saveFeishuIdentityLink, type FeishuConnection, type FeishuIdentity, type FeishuMappingAccount } from '../api/client'
 
@@ -105,15 +104,62 @@ export function FeishuIdentityMappingsPage({ preferredConnectionId = '', onConne
       >
         <SearchField ariaLabel="搜索账号绑定" clearable placeholder="搜索用户或飞书名称" value={query} onValueChange={setQuery} />
       </TableToolbar>
-      {links.length ? <ScrollArea className="trada-table-scroll-area" viewportClassName="table-wrap table-viewport" ><table className="trada-data-table">
-        <DataTableColumnGroup columns={[{ key: 'user', width: 'identity' }, { key: 'feishu', width: 'identity' }, { key: 'account', width: 'content' }, { key: 'updated', width: 'date' }, { key: 'actions', width: 'actions' }] satisfies readonly DataTableColumnSpec[]} stickyFirstColumn />
-        <thead><tr><th>Trada 用户</th><th>飞书用户名称</th><th>收款账户</th><th>更新时间</th><th>操作</th></tr></thead>
-        <tbody>{filteredLinks.length ? filteredLinks.map((link) => {
-          const account = accountById.get(link.authUserId)
-          const accountOption = accountOptions.find((option) => option.value === link.accountOptionId)
-          return <tr key={link.authUserId}><td>{account ? accountLabel(account) : '账号已不存在或不可见'}</td><td>{link.feishuUserName || '未填写名称'}</td><td>{['textarea', 'input'].includes(accountWidgetType) ? '用户在偏好设置维护' : accountWidgetType === 'account' ? '当前流程控件不受 OpenAPI 支持' : accountOption?.label || link.accountOptionId || '未配置'}</td><td>{new Date(link.updatedAt).toLocaleString('zh-CN')}</td><td><TableActions><TextAction icon={<Pencil size={14} />} onClick={() => edit(link)}>编辑</TextAction></TableActions></td></tr>
-        }) : <TableEmptyState colSpan={5} title="无匹配的账号绑定" action={<TextAction onClick={() => setQuery('')}>清除筛选</TextAction>} />}</tbody>
-      </table></ScrollArea> : <EmptyState message="暂无账号绑定。" />}
+      {links.length ? (
+        <DataTable
+          columns={[
+            {
+              key: 'user',
+              title: 'Trada 用户',
+              width: 'identity',
+              render: (link: FeishuIdentity) => {
+                const account = accountById.get(link.authUserId)
+                return account ? accountLabel(account) : '账号已不存在或不可见'
+              },
+            },
+            {
+              key: 'feishu',
+              title: '飞书用户名称',
+              width: 'identity',
+              render: (link: FeishuIdentity) => link.feishuUserName || '未填写名称',
+            },
+            {
+              key: 'account',
+              title: '收款账户',
+              width: 'content',
+              render: (link: FeishuIdentity) => {
+                const accountOption = accountOptions.find((option) => option.value === link.accountOptionId)
+                return ['textarea', 'input'].includes(accountWidgetType)
+                  ? '用户在偏好设置维护'
+                  : accountWidgetType === 'account'
+                    ? '当前流程控件不受 OpenAPI 支持'
+                    : accountOption?.label || link.accountOptionId || '未配置'
+              },
+            },
+            {
+              key: 'updated',
+              title: '更新时间',
+              width: 'date',
+              render: (link: FeishuIdentity) => new Date(link.updatedAt).toLocaleString('zh-CN'),
+            },
+            {
+              key: 'actions',
+              title: '操作',
+              width: 'actions',
+              render: (link: FeishuIdentity) => (
+                <TableActions>
+                  <TextAction icon={<Pencil size={14} />} onClick={() => edit(link)}>编辑</TextAction>
+                </TableActions>
+              ),
+            },
+          ] satisfies DataTableColumn<FeishuIdentity>[]}
+          emptyAction={<TextAction onClick={() => setQuery('')}>清除筛选</TextAction>}
+          emptyTitle="无匹配的账号绑定"
+          rowKey={(link) => link.authUserId}
+          rows={filteredLinks}
+          stickyFirstColumn
+          viewportClassName="table-wrap"
+        />
+      ) : <EmptyState message="暂无账号绑定。" />}
     </Panel>
     <Modal className="feishu-mapping-modal" mobilePresentation="sheet" open={editorOpen} title={draft.authUserId && links.some((link) => link.authUserId === draft.authUserId) ? '编辑账号绑定' : '新增账号绑定'} onClose={() => { if (!saving) { setDraft(emptyDraft); setEditorOpen(false) } }}>
       <FormGrid variant="default">

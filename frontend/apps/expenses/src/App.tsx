@@ -23,7 +23,7 @@ import { checkPassAuthSession } from '../../../integrations/passAuthSession'
 import { HelpTip, Modal, ModalActions, Page, Panel, useConfirmDialog } from '@trada/ui/surfaces'
 import { SummaryPreferencesProvider } from '@trada/ui/dynamicSummary'
 import { EmptyState, ErrorState, FullscreenState, LoadingState } from '@trada/ui/states'
-import { DataTableColumnGroup, type DataTableColumnSpec } from '@trada/ui/table'
+import { DataTable, type DataTableColumn } from '@trada/ui/table'
 import { clearWorkbench, createFeishuApprovalRevision, deleteCategory, downloadCurrentRules, downloadRuleBackup, fetchAudit, fetchBatches, fetchPassAuthAccount, fetchRuleBackups, fetchState, importRules, isRuleWritePartialFailure, refreshPassAuthSession, revokePassAuthSession, saveCategory, SESSION_EXPIRED_EVENT, testRules, type AuditEntry, type FeishuApprovalRecord, type RuleBackupSummary, type RuleCategory, type RuleTestResponse, type StatePayload } from './api/client'
 import type { RuleFocusRequest } from './components/RuleWorkspace'
 import { clearShellSessionSnapshot, readShellSessionSnapshot, writeShellSessionSnapshot } from './shellSessionSnapshot'
@@ -522,19 +522,47 @@ export default function App() {
   </AppShell>}</FeishuSettingsProvider></SummaryPreferencesProvider></AccountThemeProvider>
 }
 
-const ITEM_TYPE_RULE_COLUMNS = [
-  { key: 'key', width: 'identity' },
-  { key: 'category', width: 'content' },
-  { key: 'keywords', width: 'wide-content' },
-  { key: 'context', width: 'content' },
-] satisfies readonly DataTableColumnSpec[]
+const ITEM_TYPE_RULE_COLUMNS: readonly DataTableColumn<StatePayload['item_types'][number]>[] = [
+  { key: 'key', title: '项目类型', width: 'identity', render: (itemType) => itemType.key },
+  { key: 'category', title: '默认分类', width: 'content', render: (itemType) => itemType.default_category },
+  { key: 'keywords', title: '识别关键词', width: 'wide-content', render: (itemType) => itemType.keywords.join('、') || '-' },
+  { key: 'context', title: '业务用途调整', width: 'content', render: (itemType) => itemType.context_sensitive ? '会根据出差、接待等用途调整' : '不调整' },
+]
 
-const CONTEXT_RESOLVER_COLUMNS = [
-  { key: 'keywords', width: 'wide-content' },
-  { key: 'category', width: 'content' },
-] satisfies readonly DataTableColumnSpec[]
+const CONTEXT_RESOLVER_COLUMNS: readonly DataTableColumn<StatePayload['context_resolvers'][number]>[] = [
+  { key: 'keywords', title: '用途关键词', width: 'wide-content', render: (rule) => rule.keywords.join('、') },
+  { key: 'category', title: '调整到分类', width: 'content', render: (rule) => rule.category },
+]
 
-function ReferenceTables({ state }: { state: StatePayload }) { return <details className="advanced-rule-details"><summary>查看系统识别规则</summary><ScrollArea className="trada-table-scroll-area" viewportClassName="reference-tables table-viewport" ><table className="trada-data-table"><DataTableColumnGroup columns={ITEM_TYPE_RULE_COLUMNS} stickyFirstColumn /><caption>开票项目识别规则</caption><thead><tr><th>项目类型</th><th>默认分类</th><th>识别关键词</th><th>业务用途调整</th></tr></thead><tbody>{state.item_types.map((itemType) => <tr key={itemType.key}><td>{itemType.key}</td><td>{itemType.default_category}</td><td>{itemType.keywords.join('、') || '-'}</td><td>{itemType.context_sensitive ? '会根据出差、接待等用途调整' : '不调整'}</td></tr>)}</tbody></table><table className="trada-data-table"><DataTableColumnGroup columns={CONTEXT_RESOLVER_COLUMNS} stickyFirstColumn /><caption>业务用途关键词</caption><thead><tr><th>用途关键词</th><th>调整到分类</th></tr></thead><tbody>{state.context_resolvers.map((rule) => <tr key={rule.category}><td>{rule.keywords.join('、')}</td><td>{rule.category}</td></tr>)}</tbody></table></ScrollArea></details> }
+function ReferenceTables({ state }: { state: StatePayload }) {
+  return (
+    <details className="advanced-rule-details">
+      <summary>查看系统识别规则</summary>
+      <div className="reference-tables">
+        <section className="reference-tables__section" aria-label="开票项目识别规则">
+          <h4>开票项目识别规则</h4>
+          <DataTable
+            ariaLabel="开票项目识别规则"
+            columns={ITEM_TYPE_RULE_COLUMNS}
+            rowKey={(itemType) => itemType.key}
+            rows={state.item_types}
+            stickyFirstColumn
+          />
+        </section>
+        <section className="reference-tables__section" aria-label="业务用途关键词">
+          <h4>业务用途关键词</h4>
+          <DataTable
+            ariaLabel="业务用途关键词"
+            columns={CONTEXT_RESOLVER_COLUMNS}
+            rowKey={(rule) => rule.category}
+            rows={state.context_resolvers}
+            stickyFirstColumn
+          />
+        </section>
+      </div>
+    </details>
+  )
+}
 
 function RuleTestWorkspace({ state, file, response, error, testing, onFileSelect, onRun, onEditRule }: { state: StatePayload; file: File | null; response: RuleTestResponse | null; error: string; testing: boolean; onFileSelect: (file: File | null) => void; onRun: () => void; onEditRule: (categoryName: string) => void }) {
   const method = response?.extraction.method === 'pdf_text' ? 'PDF 原文' : response?.extraction.method === 'ocr' ? 'OCR 识别' : '未识别到文字'

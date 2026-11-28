@@ -33,39 +33,6 @@
   width: 100%;
 }
 
-.pa-directory-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 13px;
-}
-
-.pa-directory-table thead th {
-  height: 36px;
-  padding: 0 12px;
-  text-align: left;
-  font-weight: 600;
-  color: var(--color-text-muted);
-  background: transparent;
-  border-bottom: 1px solid var(--color-border-hairline, var(--color-divider));
-  white-space: nowrap;
-}
-
-.pa-directory-table tbody tr {
-  border-bottom: 1px solid var(--color-divider-row, var(--color-divider));
-  transition: background-color 120ms ease;
-}
-
-.pa-directory-table tbody tr:last-child {
-  border-bottom: none;
-}
-
-.pa-directory-table tbody td {
-  height: 40px;
-  padding: 0 12px;
-  vertical-align: middle;
-  white-space: nowrap;
-}
-
 .pa-directory-row {
   cursor: pointer;
 }

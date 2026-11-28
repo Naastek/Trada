@@ -9,7 +9,7 @@ import { RowActions } from '@trada/ui/layout'
 import { ScrollArea } from '@trada/ui/scrollArea'
 import { ErrorState, LoadingState } from '@trada/ui/states'
 import { HelpTip, Modal, ModalActions, Page } from '@trada/ui/surfaces'
-import { TableEmptyState, TableToolbar } from '@trada/ui/table'
+import { DataTable, TableToolbar, type DataTableColumn } from '@trada/ui/table'
 import {
   batchGrantSoftwareAccess,
   getSoftwareMembers,
@@ -584,90 +584,82 @@ export function SoftwareAccessView({
         <ErrorState message={error} action={<Button onClick={() => void loadMembers(activeApp)}>重试</Button>} />
       ) : (
         <div className="pa-table-surface">
-          <ScrollArea className="pa-table-scroll" viewportClassName="table-viewport">
-            <table aria-label={`${activeDescriptor.label} 授权成员`} className="data-table trada-data-table--sticky-first-col pa-directory-table">
-              <thead>
-                <tr>
-                  <th scope="col">成员</th>
-                  {isCapApp ? (
-                    <th scope="col">细分权限</th>
-                  ) : (
-                    <>
-                      <th scope="col">细分权限</th>
-                      <th scope="col">数据范围</th>
-                    </>
-                  )}
-                  <th scope="col">最后活跃</th>
-                  <th scope="col">操作</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredMembers.length === 0 && filteredUnauthorized.length === 0 ? (
-                  <TableEmptyState colSpan={isCapApp ? 4 : 5} message="暂无符合条件的成员。" />
-                ) : (
-                  <>
-                    {filteredMembers.map((member) => (
-                      <tr key={member.account.id} className="pa-directory-row">
-                        <td className="pa-cell-member">
-                          <div className="pa-member-inline">
-                            <strong className="pa-member-inline__name">{accountDisplayName(member.account)}</strong>
-                            <span className="pa-member-inline__user">@{member.account.username}</span>
-                          </div>
-                        </td>
-                        {isCapApp ? (
-                          <td>{renderCapabilityCell(member)}</td>
-                        ) : (
-                          <>
-                            <td>{renderGranularPermCell(member)}</td>
-                            <td>{renderScopeCell(member)}</td>
-                          </>
-                        )}
-                        <td>
-                          <ActivityCell account={member.account} />
-                        </td>
-                        <td className="pa-cell-actions">
-                          <RowActions className="pa-row-actions" revealOnHover>
-                            <TextAction
-                              icon={<Settings2 aria-hidden="true" size={13} />}
-                              onClick={() => onOpenMemberDrawer(member.account.id, activeApp)}
-                            >
-                              配置
-                            </TextAction>
-                          </RowActions>
-                        </td>
-                      </tr>
-                    ))}
-                    {filteredUnauthorized.map((acc) => (
-                      <tr key={acc.id} className="pa-directory-row pa-directory-row--muted">
-                        <td className="pa-cell-member">
-                          <div className="pa-member-inline">
-                            <strong className="pa-member-inline__name">{accountDisplayName(acc)}</strong>
-                            <span className="pa-member-inline__user">@{acc.username}</span>
-                          </div>
-                        </td>
-                        <td colSpan={isCapApp ? 1 : 2}>
-                          <span className="pa-muted-text">未开通 {activeDescriptor.label}</span>
-                        </td>
-                        <td>
-                          <ActivityCell account={acc} />
-                        </td>
-                        <td className="pa-cell-actions">
-                          <RowActions className="pa-row-actions" revealOnHover>
-                            <TextAction
-                              disabled={savingCell === `grant:${acc.id}`}
-                              onClick={() => void handleQuickGrantOne(acc)}
-                            >
-                              开通
-                            </TextAction>
-                          </RowActions>
-                        </td>
-                      </tr>
-                    ))}
-                  </>
-                )}
-              </tbody>
-            </table>
-          </ScrollArea>
+          <DataTable
+            ariaLabel={`${activeDescriptor.label} 授权成员`}
+            columns={[
+              {
+                key: 'member',
+                title: '成员',
+                width: 'identity',
+                getCellProps: () => ({ className: 'pa-cell-member' }),
+                render: (row) => {
+                  const account = row.kind === 'member' ? row.member.account : row.account
+                  return (
+                    <div className="pa-member-inline">
+                      <strong className="pa-member-inline__name">{accountDisplayName(account)}</strong>
+                      <span className="pa-member-inline__user">@{account.username}</span>
+                    </div>
+                  )
+                },
+              },
+              {
+                key: 'permissions',
+                title: '细分权限',
+                width: 'wide-content',
+                render: (row) => row.kind === 'member'
+                  ? (isCapApp ? renderCapabilityCell(row.member) : renderGranularPermCell(row.member))
+                  : <span className="pa-muted-text">未开通 {activeDescriptor.label}</span>,
+              },
+              ...(isCapApp ? [] : [{
+                key: 'scope',
+                title: '数据范围',
+                width: 'content' as const,
+                render: (row: { kind: 'member'; id: string; member: SoftwareAccessMember } | { kind: 'unauthorized'; id: string; account: AccountWithGrants }) =>
+                  row.kind === 'member' ? renderScopeCell(row.member) : <span className="pa-muted-text">—</span>,
+              }]),
+              {
+                key: 'activity',
+                title: '最后活跃',
+                width: 'date',
+                render: (row) => <ActivityCell account={row.kind === 'member' ? row.member.account : row.account} />,
+              },
+              {
+                key: 'actions',
+                title: '操作',
+                width: 'actions',
+                getCellProps: () => ({ className: 'pa-cell-actions' }),
+                render: (row) => (
+                  <RowActions className="pa-row-actions" revealOnHover>
+                    {row.kind === 'member' ? (
+                      <TextAction
+                        icon={<Settings2 aria-hidden="true" size={13} />}
+                        onClick={() => onOpenMemberDrawer(row.member.account.id, activeApp)}
+                      >
+                        配置
+                      </TextAction>
+                    ) : (
+                      <TextAction
+                        disabled={savingCell === `grant:${row.account.id}`}
+                        onClick={() => void handleQuickGrantOne(row.account)}
+                      >
+                        开通
+                      </TextAction>
+                    )}
+                  </RowActions>
+                ),
+              },
+            ] satisfies DataTableColumn<{ kind: 'member'; id: string; member: SoftwareAccessMember } | { kind: 'unauthorized'; id: string; account: AccountWithGrants }>[]}
+            emptyMessage="暂无符合条件的成员。"
+            rowClassName={(row) => row.kind === 'unauthorized' ? 'pa-directory-row pa-directory-row--muted' : 'pa-directory-row'}
+            rowKey={(row) => row.id}
+            rows={[
+              ...filteredMembers.map((member) => ({ kind: 'member' as const, id: member.account.id, member })),
+              ...filteredUnauthorized.map((account) => ({ kind: 'unauthorized' as const, id: account.id, account })),
+            ]}
+            stickyFirstColumn
+            tableClassName="pa-directory-table"
+            viewportClassName="pa-table-scroll"
+          />
         </div>
       )}
 

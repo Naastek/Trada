@@ -13,7 +13,7 @@ import { Field, SearchField, SelectField } from "@trada/ui/form"
 import { HelpTip, Modal, ModalActions, Page, Section, useConfirmDialog } from "@trada/ui/surfaces"
 import { DynamicSummary, type DynamicSummaryItem } from "@trada/ui/dynamicSummary"
 import { EmptyState, ErrorState, LoadingState, StatusBadge, SuccessState } from "@trada/ui/states"
-import { DataTableColumnGroup, TableEmptyState, TableSortHeader, TableToolbar, type DataTableColumnSpec, type TableSortDirection } from "@trada/ui/table"
+import { DataTable, TableToolbar, nextTableSortDirection, type DataTableColumn, type TableSortDirection } from "@trada/ui/table"
 import { createAccount, generateAccountTemporaryPassword, getBusinessPermissions, getSystemConnections, listAccounts, listLoginRecords, resetAccountPassword, setAccountProfile, setAccountStatus, setModuleRoleLabel, setPlatformRoleLabel, type AccountStatus, type AccountType, type AccountWithGrants, type BusinessPermissions, type LoginRecord, type ModuleConnectionDiagnostic, type PublicAccount } from "../api"
 import { AccountTable } from "../components/AccountTable"
 import type { TemporaryPasswordRowState } from "../components/AccountTable"
@@ -738,21 +738,6 @@ export function IdManager({ currentAccount, onCurrentAccountChange, onRegisterLe
   )
 }
 
-const LOGIN_RECORD_COLUMNS: readonly DataTableColumnSpec[] = [
-  { key: 'loggedInAt', width: 'date', minWidth: '11rem' },
-  { key: 'account', width: 'identity', minWidth: '11rem' },
-  { key: 'userAgent', width: 'wide-content', minWidth: '20rem' },
-]
-
-const MODULE_ROLE_LABEL_COLUMNS: readonly DataTableColumnSpec[] = [
-  { key: 'account', width: 'identity', minWidth: '10.5rem' },
-  ...ROLE_LABEL_PROJECTS.map((project) => ({
-    key: project.key,
-    width: 'content' as const,
-    minWidth: '10.5rem',
-  })),
-]
-
 function LoginRecordsPanel() {
   const [records, setRecords] = useState<LoginRecord[]>([])
   const [isLoading, setIsLoading] = useState(true)
@@ -844,44 +829,47 @@ function LoginRecordsPanel() {
         <EmptyState title={null} message="暂无登录记录。" />
       ) : null}
       {records.length > 0 ? (
-        <ScrollArea className="trada-table-scroll-area" viewportClassName="table-wrap table-viewport" >
-          <table className="trada-data-table account-table login-records-table" aria-label="登录记录">
-            <DataTableColumnGroup columns={LOGIN_RECORD_COLUMNS} stickyFirstColumn />
-            <thead>
-              <tr>
-                <th>
-                  <TableSortHeader
-                    direction={sortKey === 'loggedInAt' ? sortDirection : 'none'}
-                    label="登录时间"
-                    onSort={(next) => applySort('loggedInAt', next)}
-                  />
-                </th>
-                <th>
-                  <TableSortHeader
-                    direction={sortKey === 'username' ? sortDirection : 'none'}
-                    label="账号"
-                    onSort={(next) => applySort('username', next)}
-                  />
-                </th>
-                <th>用户代理</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredRecords.length === 0 ? (
-                <TableEmptyState colSpan={3} message="没有匹配的登录记录。" />
-              ) : filteredRecords.map((record) => (
-                <tr key={record.id}>
-                  <td>{formatLoginTime(record.loggedInAt)}</td>
-                  <td>
-                    <span className="account-display-name">{record.displayName || record.username}</span>
-                    <span className="account-name">{record.username}</span>
-                  </td>
-                  <td>{record.userAgent || '-'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </ScrollArea>
+        <DataTable
+          ariaLabel="登录记录"
+          columns={[
+            {
+              key: 'loggedInAt',
+              title: '登录时间',
+              width: 'date',
+              sortField: 'loggedInAt',
+              render: (record: LoginRecord) => formatLoginTime(record.loggedInAt),
+            },
+            {
+              key: 'username',
+              title: '账号',
+              width: 'identity',
+              sortField: 'username',
+              render: (record: LoginRecord) => (
+                <>
+                  <span className="account-display-name">{record.displayName || record.username}</span>
+                  <span className="account-name">{record.username}</span>
+                </>
+              ),
+            },
+            {
+              key: 'userAgent',
+              title: '用户代理',
+              width: 'wide-content',
+              render: (record: LoginRecord) => record.userAgent || '-',
+            },
+          ] satisfies DataTableColumn<LoginRecord>[]}
+          emptyMessage="没有匹配的登录记录。"
+          rowKey={(record) => record.id}
+          rows={filteredRecords}
+          sort={sortKey && sortDirection !== 'none' ? { field: sortKey, direction: sortDirection } : null}
+          stickyFirstColumn
+          tableClassName="account-table login-records-table"
+          viewportClassName="table-wrap"
+          onSort={(field) => {
+            const next = sortKey === field ? nextTableSortDirection(sortDirection) : 'asc'
+            applySort(field as 'loggedInAt' | 'username', next)
+          }}
+        />
       ) : null}
     </section>
   )
@@ -1020,60 +1008,57 @@ function ModuleRoleLabelMatrix({
 }: ModuleRoleLabelMatrixProps) {
   return (
     <section className="module-role-label-panel" aria-label="显示备注">
-      <ScrollArea className="trada-table-scroll-area" viewportClassName="table-wrap table-viewport" >
-        <table className="trada-data-table account-table module-role-label-table" aria-label="所有用户显示备注">
-          <DataTableColumnGroup columns={MODULE_ROLE_LABEL_COLUMNS} stickyFirstColumn />
-          <thead>
-            <tr>
-              <th scope="col">账号</th>
-              {ROLE_LABEL_PROJECTS.map((project) => (
-                <th key={project.key} scope="col">{project.label}</th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {accounts.length === 0 ? (
-              <TableEmptyState
-                colSpan={1 + ROLE_LABEL_PROJECTS.length}
-                message="暂无账号可编辑。"
-                title="暂无账号"
-              />
-            ) : accounts.map((account) => (
-              <tr key={account.id}>
-                <th scope="row">
-                  <span className="account-display-name">{accountDisplayName(account)}</span>
-                  <span className="account-name">{account.username}</span>
-                </th>
-                {ROLE_LABEL_PROJECTS.map((project) => {
-                  const draftKey = roleLabelDraftKey(account.id, project.key)
-                  const savedRoleLabel = projectRoleLabelOverride(account, project)
-                  const draftValue = drafts[draftKey] ?? savedRoleLabel
-                  const isDirty = draftValue.trim() !== savedRoleLabel
-
-                  return (
-                    <td key={project.key}>
-                      <label className="module-role-label-cell">
-                        <span>{currentProjectRoleLabelText(account, project, roleLabelSnapshots)}</span>
-                        <input
-                          className="passauth-text-input"
-                          aria-label={`${account.username} 的 ${project.label} 显示备注`}
-                          disabled={!supportsDisplayNote(project)}
-                          maxLength={40}
-                          placeholder="选填，不改变实际角色"
-                          value={draftValue}
-                          onChange={(event) => onChange(account, project, event.target.value)}
-                        />
-                        {!supportsDisplayNote(project) ? <small>此 App 直接显示实际角色，不使用备注。</small> : null}
-                        {isDirty ? <strong>未保存</strong> : null}
-                      </label>
-                    </td>
-                  )
-                })}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </ScrollArea>
+      <DataTable
+        ariaLabel="所有用户显示备注"
+        columns={[
+          {
+            key: 'account',
+            title: '账号',
+            width: 'identity',
+            isRowHeader: true,
+            render: (account: AccountWithGrants) => (
+              <>
+                <span className="account-display-name">{accountDisplayName(account)}</span>
+                <span className="account-name">{account.username}</span>
+              </>
+            ),
+          },
+          ...ROLE_LABEL_PROJECTS.map((project): DataTableColumn<AccountWithGrants> => ({
+            key: project.key,
+            title: project.label,
+            width: 'content',
+            render: (account) => {
+              const draftKey = roleLabelDraftKey(account.id, project.key)
+              const savedRoleLabel = projectRoleLabelOverride(account, project)
+              const draftValue = drafts[draftKey] ?? savedRoleLabel
+              const isDirty = draftValue.trim() !== savedRoleLabel
+              return (
+                <label className="module-role-label-cell">
+                  <span>{currentProjectRoleLabelText(account, project, roleLabelSnapshots)}</span>
+                  <input
+                    className="passauth-text-input"
+                    aria-label={`${account.username} 的 ${project.label} 显示备注`}
+                    disabled={!supportsDisplayNote(project)}
+                    maxLength={40}
+                    placeholder="选填，不改变实际角色"
+                    value={draftValue}
+                    onChange={(event) => onChange(account, project, event.target.value)}
+                  />
+                  {!supportsDisplayNote(project) ? <small>此 App 直接显示实际角色，不使用备注。</small> : null}
+                  {isDirty ? <strong>未保存</strong> : null}
+                </label>
+              )
+            },
+          })),
+        ]}
+        emptyMessage="暂无账号可编辑。"
+        emptyTitle="暂无账号"
+        rowKey={(account) => account.id}
+        rows={accounts}
+        stickyFirstColumn
+        tableClassName="account-table module-role-label-table"
+        viewportClassName="table-wrap"
+      />
       {message ? <p className="module-role-label-message" role="status">{message}</p> : null}
       <ToastMessage value={message} />
     </section>

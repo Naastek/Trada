@@ -2,7 +2,6 @@ import { Plus, Save, Trash2 } from 'lucide-react'
 import { Button, RollingNumber } from '@trada/ui/controls'
 import { Field, FormGrid, NumericField, SelectField } from '@trada/ui/form'
 import { PageActions } from '@trada/ui/layout'
-import { ContentRefreshTransition } from '@trada/ui/motion'
 import { Page, Panel } from '@trada/ui/surfaces'
 import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
 import type { AdditionalCost, CalculationInput, CalculationResult, Unit } from './api'
@@ -60,8 +59,7 @@ export function CalculatorPageContent({
   onRemoveRecord,
 }: CalculatorPageContentProps) {
   return (
-    <ContentRefreshTransition preserveScroll={false} transitionKey={selectedId ?? 'new'}>
-      <Page title="盈利测算" action={<PageActions><Button disabled={saving || !result} icon={<Save size={15} />} variant="primary" onClick={onSave} loading={saving && feedbackAction === 'save'}>{selectedId ? '更新记录' : '保存记录'}</Button></PageActions>}>
+    <Page title="盈利测算" action={<PageActions><Button disabled={saving || !result} icon={<Save size={15} />} variant="primary" onClick={onSave} loading={saving && feedbackAction === 'save'}>{selectedId ? '更新记录' : '保存记录'}</Button></PageActions>}>
         {error ? <ErrorState message={error} action={<Button onClick={onClearError}>关闭</Button>} /> : null}
         <Panel title="计算设置" titleHint="资金成本 = 占用金额 × 年利率 × 天数 ÷ 365">
           <FormGrid onSubmit={(event) => event.preventDefault()}>
@@ -126,7 +124,6 @@ export function CalculatorPageContent({
           </div>) : calculationError ? null : <LoadingState message="正在计算盈利结果" />}
         </Panel>
         {selectedId ? <Panel title="记录管理"><Button disabled={saving} loading={saving && feedbackAction === 'delete'} icon={<Trash2 size={15} />} variant="danger-subtle" onClick={onRemoveRecord}>删除记录</Button></Panel> : null}
-      </Page>
-    </ContentRefreshTransition>
+    </Page>
   )
 }
