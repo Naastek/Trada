@@ -211,7 +211,9 @@ test('ordinary search and checkbox seams are adopted without absorbing business 
     assert.equal(checkboxInput(text).length, 0, path)
   }
   assert.equal(jsx(accountTable, 'Checkbox').length, 0); assert.equal(checkboxInput(accountTable).length, 0)
-  assert.ok(jsx(tableSystem, 'Checkbox').length)
+  const sharedDataTable = readFileSync(new URL('../src/table/DataTable.tsx', import.meta.url), 'utf8')
+  assert.ok(imports(tableSystem, '@trada/ui/table').length || tableSystem.includes('@trada/ui/table'))
+  assert.ok(jsx(sharedDataTable, 'Checkbox').length)
   const booleanKeys = nodes(systemSettings, node => ts.isVariableDeclaration(node) && node.name.getText() === 'BOOLEAN_PARAMETER_KEYS')[0]
   if (booleanKeys && nodes(booleanKeys.getText(), node => ts.isStringLiteral(node)).length) assert.ok(jsx(systemSettings, 'SwitchField').length)
   assert.ok(jsx(fullMatrix, 'SwitchField').length)
@@ -538,7 +540,8 @@ test('Platform account filters use TableToolbar + header column filters and Rich
   }
   const platform = filterRow(idManager, 'TableToolbar', node => attrText(node, 'label') === '账号筛选')
   assert.ok(platform); assert.equal(jsx(platform.getText(), 'SelectField').length, 0); assert.ok(jsx(platform.getText(), 'SearchField').length >= 1)
-  assert.ok(jsx(accountTable, 'TableFilterHeader').length >= 2)
+  assert.ok(jsx(accountTable, 'DataTable').length >= 1)
+  assert.ok(jsx(accountTable, 'TableFilterOptions').length >= 2)
   for (const label of ['搜索订单', '搜索对账']) {
     const row = filterRow(richerApp, 'div', node => attrText(node, 'className') === 'richer-filters' && node.parent.children.some(child => ts.isJsxSelfClosingElement(child) && child.tagName.getText() === 'SearchField' && attrText(child, 'ariaLabel') === label))
     assert.ok(row, label); assert.equal(jsx(row.getText(), 'SelectField').length, 0); assert.ok(jsx(row.getText(), 'ChoiceSelectControl').length)

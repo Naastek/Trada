@@ -460,78 +460,6 @@ export function FolioCatalogTable({
     </tr>
   }
 
-  function renderRecord(record: FolioRecord) {
-    const editing = edited?.id === record.id
-    const pending = pendingDraftIds?.includes(record.id)
-    const selectable = batchMode && Boolean(onStageSelect) && singleSelectColumns.some(({ key }) => editableField(record, key))
-    const code = record.code?.trim() || '待编号'
-    const openDisabled = disabled || Boolean(rowEditor) || Boolean(rangeDraftIds?.includes(record.id))
-    const openTitle = openActionLabel ? `${openActionLabel}${catalog.label}` : '打开完整资料详情'
-    return <tr className={editing ? 'folio-table__row folio-row-edit' : 'folio-table__row'}
-      aria-label={editing ? `${catalog.label}行编辑` : undefined} data-folio-fill-row={record.id} key={record.id}>
-      {columns.map(column => {
-        const columnField = catalogColumnField(catalog, column.key)
-        const field = onEditCell && editableField(record, column.key)
-        const active = Boolean(editing && field && rowEditor?.activeField === field.name)
-        const frozenProps = frozenCell(column.key)
-        const highlighted = (sourceColumn?.key === column.key && highlightIds.has(record.id)) ||
-          (rangeDraftColumn === column.key && rangeDraftIds?.includes(record.id))
-        const target = canDrag && rangePick && sourceColumn?.key === column.key && displayedRows.indexOf(record) > sourceIndex
-        const staged = Boolean(field && rangeDraftIds?.includes(record.id) && parkedFields?.[record.id])
-        const displayRecord = staged ? { ...record, fields: { ...record.fields, ...parkedFields?.[record.id] } } : record
-        const links = !target && columnField?.type === 'link'
-          ? renderLinks?.(displayRecord, columnField, disabled || Boolean(rowEditor) || staged)
-          : null
-        const editLabel = `编辑${headerLabel(column.key)} · ${record.code ?? String(record.fields[catalog.nameField])}`
-        const editDisabled = disabled || Boolean(rowEditor && !edited) || staged && !target
-        const editorVisibility = active && !rowEditor?.mobile ? { visibility: 'hidden' as const } : undefined
-        const openFromName = !onEditCell && catalog.key === 'contracts' && column.key === catalog.nameField
-        return <td key={column.key} {...frozenProps} className={`folio-data-cell ${frozenProps.className ?? ''}`}
-          data-fill-highlighted={highlighted || undefined}>
-          {column.key === 'code'
-            ? <div className="folio-row-identity">
-                {selectable && visibleRows.some(row => row.id === record.id) ? <Checkbox size="compact"
-                  ariaLabel={`选择资料 · ${code}`} disabled={!bulkEnabled} checked={checkedRows.includes(record.id)}
-                  onCheckedChange={checked => setCheckedRows(current => checked ? [...current, record.id] : current.filter(id => id !== record.id))} /> : null}
-                <button className="folio-cell-action folio-code-action" type="button" disabled={openDisabled}
-                  aria-label={`查看资料 · ${code}`} title={openTitle} onClick={() => onOpen(record)}>{code}</button>
-                {pending ? <span className="folio-pending-draft" title="点击任一可编辑格继续">{failedDraftIds?.includes(record.id) ? '草稿待重试' : '草稿'}</span> : null}
-              </div>
-            : links
-              ? <div className="folio-reference-cell" style={editorVisibility}>
-                  <div className="folio-reference-values">{links}</div>
-                  {onEditCell && field ? <button className="folio-cell-action folio-reference-edit" type="button"
-                    disabled={editDisabled} aria-label={editLabel} title={editLabel} onClick={() => onEditCell(record, field.name)}>
-                    <Pencil size={14} aria-hidden="true" />
-                  </button> : null}
-                </div>
-            : onEditCell && field
-              ? <button className="folio-cell-action" type="button" disabled={editDisabled}
-                  style={editorVisibility}
-                  aria-label={editLabel}
-                  onPointerEnter={target ? () => previewRange(record.id) : undefined}
-                  onFocus={target ? () => previewRange(record.id) : undefined}
-                  onClick={() => target ? stageRange(record.id) : onEditCell(record, field.name)}>
-                  {renderCell(displayRecord, column.key)}
-                </button>
-            : openFromName
-              ? <button className="folio-cell-action folio-code-action" type="button" disabled={openDisabled}
-                  title={openTitle} onClick={() => onOpen(record)}>
-                  {renderCell(record, column.key)}
-                </button>
-              : renderCell(record, column.key)}
-          {active && !rowEditor?.mobile ? <div className="folio-cell-editor-overlay">{rowEditor?.renderCell(column.key)}</div> : null}
-          {active && canDrag && sourceColumn?.key === column.key ? <button type="button" ref={fillHandleRef} className="folio-fill-handle"
-            aria-label="向下填充范围" aria-pressed={rangePick} title="向下拖动。键盘可按回车，再选择终点"
-            onPointerDown={startRangeDrag} onPointerMove={moveRangeDrag} onPointerUp={endRangeDrag}
-            onPointerCancel={resetRangeDrag} onLostPointerCapture={() => { if (drag.current) resetRangeDrag() }}
-            onClick={event => { if (event.detail === 0) setRangePickSource(rangeSource) }} /> : null}
-        </td>
-      })}
-      {showActions ? <td className={editing ? "folio-edit-actions folio-edit-actions--frozen" : "folio-edit-actions"}>{editing ? rowEditor?.actions : openActionLabel ? <TextAction disabled={openDisabled} icon={openActionLabel === '编辑' ? <Pencil size={14} aria-hidden="true" /> : undefined} title={`${openActionLabel}${catalog.label} · ${code}`} onClick={() => onOpen(record)}>{openActionLabel}</TextAction> : null}</td> : null}
-    </tr>
-  }
-
   function handleFillShortcut(event: KeyboardEvent) {
     if (event.key === 'Escape' && rangePick && !event.defaultPrevented) {
       event.preventDefault()
@@ -798,15 +726,13 @@ export function FolioCatalogTable({
     <>
       {rowEditor && !edited ? renderNewRecord() : null}
       {detachedEditor ? (
-        <>
-          <tr className="folio-draft-notice" key="detached-editor">
-            <td colSpan={columnCount}><span className="folio-group-heading" role="status">当前筛选外的草稿已置顶保留</span></td>
-          </tr>
-          {renderRecord(edited)}
-        </>
+        <tr className="folio-draft-notice" key="detached-editor">
+          <td colSpan={columnCount}><span className="folio-group-heading" role="status">当前筛选外的草稿已置顶保留</span></td>
+        </tr>
       ) : null}
     </>
   )
+  const tableRows = detachedEditor ? [edited, ...displayedRows] : displayedRows
 
   return (
     <>
@@ -955,11 +881,12 @@ export function FolioCatalogTable({
         pinnedColumns={frozen}
         resizable
         rowGroupPath={groupBy ? (record) => {
+          if (detachedEditor && record.id === edited.id) return []
           const g = groupByRecordId.get(record.id)
           return g ? [{ key: g.key, label: `${g.label} · ${g.count} 条` }] : []
         } : undefined}
         rowKey={(record) => record.id}
-        rows={displayedRows}
+        rows={tableRows}
         sort={sort ? { field: sort.field, direction: sort.direction } : null}
         stickyFirstColumn={false}
         tableClassName="folio-table folio-catalog-table"

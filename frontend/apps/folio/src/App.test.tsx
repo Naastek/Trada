@@ -117,9 +117,9 @@ describe('Folio runtime', () => {
       .map(row => within(row).getAllByRole('cell')[0].textContent)
     fireEvent.change(await screen.findByRole('searchbox', { name: '搜索地点' }), { target: { value: '南库' } })
     expect(screen.getByRole('button', { name: '筛选资料状态' })).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '编号' }))
+    fireEvent.click(screen.getByRole('button', { name: /^编号，/ }))
     expect(codes()).toEqual(['FL-2', 'FL-10'])
-    fireEvent.click(screen.getByRole('button', { name: /编号 ↑/ }))
+    fireEvent.click(screen.getByRole('button', { name: /编号，当前升序/ }))
     expect(codes()).toEqual(['FL-10', 'FL-2'])
     expect(screen.getByText('当前 2 条')).toBeInTheDocument()
 
@@ -875,7 +875,7 @@ describe('Folio runtime', () => {
     renderFolio()
     expect(await screen.findByRole('button', { name: '地点' })).toHaveAttribute('aria-current', 'page')
     for (const label of ['编号', '地点名称', '所属集团', '详细地址', '资料状态', '保存与同步']) {
-      expect(screen.getByRole('columnheader', { name: label })).toBeInTheDocument()
+      expect(screen.getByRole('columnheader', { name: new RegExp(`^${label}`) })).toBeInTheDocument()
     }
     const row = within((await screen.findByText('FL-000011')).closest('tr')!)
     expect(row.getByText(label)).toBeInTheDocument()
@@ -1405,7 +1405,7 @@ describe('Folio runtime', () => {
     expect(screen.queryByText('东海集团')).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '筛选资料状态，已筛选' }))
     fireEvent.click(await screen.findByRole('button', { name: '全部状态' }))
-    fireEvent.click(screen.getByRole('button', { name: '集团名称' }))
+    fireEvent.click(screen.getByRole('button', { name: /^集团名称，/ }))
     const names = screen.getAllByRole('row').slice(1).map((row) => row.textContent)
     expect(names[0]).toContain('东海集团')
     expect(names[1]).toContain('星双耀集团')
@@ -1596,7 +1596,7 @@ describe('Folio catalog navigation state', () => {
     fireEvent.change(await screen.findByRole('searchbox', { name: '搜索往来集团' }), { target: { value: '华东' } })
     fireEvent.click(screen.getByRole('button', { name: '筛选资料状态' }))
     fireEvent.click(await screen.findByRole('option', { name: '正常' }))
-    fireEvent.click(screen.getByRole('button', { name: '集团名称' }))
+    fireEvent.click(screen.getByRole('button', { name: /^集团名称，/ }))
     expect(new URLSearchParams(window.location.search).get('q')).toBe('华东')
     first.unmount(); renderFolio()
     await waitFor(() => expect(screen.getByRole('searchbox', { name: '搜索往来集团' })).toHaveValue('华东'))

@@ -53,7 +53,7 @@ function PlanAnalysisWorkspace({ user, referenceData }: { user: User; referenceD
   const [state, setState] = useState<ViewState>(() => readAnalysisUrl(views.find((entry) => entry.id === viewId)?.state ?? defaultView(fallback.toMonth, presets.find((entry) => entry.id === viewId))))
   const drafts = useRef(new Map<string, ViewState>())
   const [response, setResponse] = useState<{ key: string; data: PlanAnalysisResponse; readAt: Date } | null>(null)
-  const [loading, setLoading] = useState(false)
+  const [loading, setLoading] = useState(true)
   const [error, setError] = useState<{ key: string; message: string } | null>(null)
   const [nonce, setNonce] = useState(0)
   const [tool, setTool] = useState<'filter' | 'group' | 'sort' | null>(null)
