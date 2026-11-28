@@ -1,4 +1,4 @@
-import { useCallback, useDeferredValue, useEffect, useMemo, useState, type DragEvent } from 'react'
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import {
   Archive,
   ChevronDown,
@@ -16,12 +16,14 @@ import {
   Truck,
   Unlink,
 } from 'lucide-react'
+import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { Button, SegmentedControl, TextAction } from '@trada/ui/controls'
-import { Field, FormGrid, SearchField, SelectField } from '@trada/ui/form'
+import { SearchField, SelectField } from '@trada/ui/form'
 import { PageActions, Stack, TableActions } from '@trada/ui/layout'
 import { EmptyState, ErrorState, LoadingState, MicroStatus } from '@trada/ui/states'
 import { Modal, ModalActions, Page, Panel, useConfirmDialog } from '@trada/ui/surfaces'
 import { DataTable, TableToolbar, type DataTableColumn } from '@trada/ui/table'
+import { DocumentTabsBar, type WorkspaceTab } from '@trada/ui/workspaceTabs'
 import { api, ApiError, toast } from '../api'
 import { pactaDealsCache } from '../dataCache'
 import type {
@@ -32,30 +34,33 @@ import type {
   PactaGroupedContract,
 } from '../types'
 import type { OrderEntryLaunch } from '../draftLaunch'
+import {
+  DealDetailTabPanel,
+  NewDealTabPanel,
+  dealDirectionPill as directionPill,
+  summarizeDealProgress,
+} from './DealTabPanels'
 
-function directionPill(contract: Pick<PactaGroupedContract, 'direction' | 'folioContractKind'>): {
-  short: string
-  tone: string
-} {
-  if (contract.direction === 'purchase') return { short: '采', tone: 'purchase' }
-  if (contract.direction === 'sale') return { short: '销', tone: 'sale' }
-  if (contract.folioContractKind === 'transport') return { short: '运', tone: 'other' }
-  if (contract.folioContractKind === 'tripartite') return { short: '三', tone: 'other' }
-  return { short: '他', tone: 'other' }
-}
+type OpenDealTab =
+  | {
+      tabId: string
+      kind: 'detail'
+      dealId: string
+      label: string
+      dirty: boolean
+      enterEditMode: boolean
+    }
+  | {
+      tabId: string
+      kind: 'new'
+      defaultLabel: string
+      label: string
+      dirty: boolean
+    }
 
-function summarizeDealProgress(deal: PactaDealSummary): string {
-  let ordered = 0
-  let inTransit = 0
-  let received = 0
-  for (const c of deal.contracts) {
-    if (!c.fulfillment) continue
-    ordered += c.fulfillment.orderedPendingPickupBoxQty
-    inTransit += c.fulfillment.pickedUpInTransitBoxQty
-    received += c.fulfillment.receivedBoxQty
-  }
-  if (ordered === 0 && inTransit === 0 && received === 0) return '暂无履约记录'
-  return `待提 ${ordered} · 在途 ${inTransit} · 实收 ${received} 箱`
+function formatDealTabLabel(deal: Pick<PactaDealSummary, 'name' | 'code'> | null, fallbackId: string): string {
+  if (!deal) return `归组 · ${fallbackId.slice(0, 8)}`
+  return deal.name.trim() || deal.code || `归组 · ${fallbackId.slice(0, 8)}`
 }
 
 export function ContractGroupsPage({
@@ -80,6 +85,7 @@ export function ContractGroupsPage({
   onDataChanged: () => void
 }) {
   const { confirm, confirmDialog } = useConfirmDialog()
+  const readOnlyPreview = isReadOnlyPreviewActive()
   const [payload, setPayload] = useState<PactaDealsPayload | null>(() => pactaDealsCache.read())
   const [loading, setLoading] = useState(() => !pactaDealsCache.read())
   const [error, setError] = useState('')
@@ -88,6 +94,11 @@ export function ContractGroupsPage({
   const [query, setQuery] = useState('')
   const deferredQuery = useDeferredValue(query.trim().toLowerCase())
 
+  // Multi-document tabs state
+  const newTabSeqRef = useRef(0)
+  const [openTabs, setOpenTabs] = useState<OpenDealTab[]>([])
+  const [activeTab, setActiveTab] = useState<string>('list')
+
   // Tree drag state
   const [collapsedIds, setCollapsedIds] = useState<Set<string>>(() => new Set())
   const [draggingContractId, setDraggingContractId] = useState<string | null>(null)
@@ -95,20 +106,10 @@ export function ContractGroupsPage({
   const [movingContractId, setMovingContractId] = useState<string | null>(null)
   const [mobilePane, setMobilePane] = useState<'tree' | 'pool'>('tree')
 
-  // Create / Edit modal state
-  const [dealModal, setDealModal] = useState<{ mode: 'create' | 'edit'; deal?: PactaDealSummary } | null>(null)
-  const [dealName, setDealName] = useState('')
-  const [dealTradeType, setDealTradeType] = useState('')
-  const [dealGroupId, setDealGroupId] = useState('')
-  const [dealOwnerId, setDealOwnerId] = useState(actor.authUserId)
-  const [savingDeal, setSavingDeal] = useState(false)
-
   // Quick assign contract modal (for mobile/keyboard accessibility)
   const [assignTarget, setAssignTarget] = useState<PactaGroupedContract | null>(null)
   const [assignDealId, setAssignDealId] = useState('')
   const [savingAssign, setSavingAssign] = useState(false)
-
-  const isAdmin = actor.isPlatformAdmin || actor.role === 'admin'
 
   const loadDeals = useCallback(async (options?: { background?: boolean }) => {
     const background = Boolean(options?.background && pactaDealsCache.read())
@@ -132,6 +133,156 @@ export function ContractGroupsPage({
   useEffect(() => {
     void loadDeals({ background: Boolean(pactaDealsCache.read()) })
   }, [loadDeals, refreshKey])
+
+  const deals = useMemo(() => payload?.deals ?? [], [payload?.deals])
+  const ungroupedContracts = useMemo(() => payload?.ungroupedContracts ?? [], [payload?.ungroupedContracts])
+  const owners = payload?.owners ?? []
+  const tradeTypes = payload?.tradeTypes ?? ['内贸', '进口', '出口', '转口']
+
+  const dealsById = useMemo(() => {
+    const map = new Map<string, PactaDealSummary>()
+    for (const d of deals) map.set(d.id, d)
+    return map
+  }, [deals])
+
+  // Keep open deal tab labels fresh when deals payload updates
+  useEffect(() => {
+    if (deals.length === 0) return
+    setOpenTabs((prev) => {
+      let changed = false
+      const next = prev.map((tab) => {
+        if (tab.kind !== 'detail') return tab
+        const deal = dealsById.get(tab.dealId)
+        if (!deal) return tab
+        const nextLabel = formatDealTabLabel(deal, tab.dealId)
+        if (nextLabel === tab.label) return tab
+        changed = true
+        return { ...tab, label: nextLabel }
+      })
+      return changed ? next : prev
+    })
+  }, [deals, dealsById])
+
+  const openDealTab = useCallback(
+    (dealId: string, options?: { editMode?: boolean }) => {
+      const deal = dealsById.get(dealId) ?? null
+      const label = formatDealTabLabel(deal, dealId)
+      setOpenTabs((prev) => {
+        const existing = prev.find((t) => t.kind === 'detail' && t.dealId === dealId)
+        if (existing && existing.kind === 'detail') {
+          if (options?.editMode && !existing.enterEditMode) {
+            return prev.map((t) =>
+              t.kind === 'detail' && t.dealId === dealId ? { ...t, enterEditMode: true } : t,
+            )
+          }
+          return prev
+        }
+        return [
+          ...prev,
+          {
+            tabId: dealId,
+            kind: 'detail',
+            dealId,
+            label,
+            dirty: false,
+            enterEditMode: Boolean(options?.editMode),
+          },
+        ]
+      })
+      setActiveTab(dealId)
+    },
+    [dealsById],
+  )
+
+  const openNewDealTab = useCallback(() => {
+    if (readOnlyPreview) return
+    newTabSeqRef.current += 1
+    const seq = newTabSeqRef.current
+    const tabId = `new-deal-${seq}-${Date.now()}`
+    setOpenTabs((prev) => {
+      const hasNew = prev.some((t) => t.kind === 'new')
+      const defaultLabel = hasNew ? `新建合同归组 #${seq}` : '新建合同归组'
+      return [
+        ...prev,
+        {
+          tabId,
+          kind: 'new',
+          defaultLabel,
+          label: defaultLabel,
+          dirty: false,
+        },
+      ]
+    })
+    setActiveTab(tabId)
+  }, [readOnlyPreview])
+
+  const removeTabImmediately = useCallback((tabId: string) => {
+    setOpenTabs((prev) => {
+      const idx = prev.findIndex((t) => t.tabId === tabId)
+      if (idx === -1) return prev
+      const remaining = prev.filter((t) => t.tabId !== tabId)
+      setActiveTab((cur) => {
+        if (cur !== tabId) return cur
+        if (remaining.length > 0) {
+          const fallback = remaining[Math.max(0, idx - 1)] ?? remaining[0]!
+          return fallback.tabId
+        }
+        return 'list'
+      })
+      return remaining
+    })
+  }, [])
+
+  const handleCloseTab = async (tabId: string) => {
+    const target = openTabs.find((t) => t.tabId === tabId)
+    if (target?.dirty) {
+      const ok = await confirm(
+        target.kind === 'new'
+          ? {
+              title: '关闭未保存的新建合同归组？',
+              message: '该新建归组标签内有尚未保存的内容，关闭标签将丢弃已填写的数据。',
+              impact: [target.label],
+              confirmLabel: '放弃内容并关闭',
+            }
+          : {
+              title: '关闭未保存的合同归组编辑？',
+              message: '该合同归组标签内有未保存的修改，关闭标签将丢弃这些改动。',
+              impact: [target.label],
+              confirmLabel: '放弃修改并关闭',
+            },
+      )
+      if (!ok) return
+    }
+    removeTabImmediately(tabId)
+  }
+
+  const handleNewDealCreated = useCallback(
+    async (tempTabId: string, saved: PactaDealSummary) => {
+      const nextLabel = formatDealTabLabel(saved, saved.id)
+      setOpenTabs((prev) => {
+        const alreadyOpen = prev.some((t) => t.kind === 'detail' && t.dealId === saved.id)
+        if (alreadyOpen) {
+          return prev.filter((t) => t.tabId !== tempTabId)
+        }
+        return prev.map((t) =>
+          t.tabId === tempTabId
+            ? {
+                tabId: saved.id,
+                kind: 'detail',
+                dealId: saved.id,
+                label: nextLabel,
+                dirty: false,
+                enterEditMode: false,
+              }
+            : t,
+        )
+      })
+      setActiveTab((cur) => (cur === tempTabId ? saved.id : cur))
+      await loadDeals()
+      onDataChanged()
+    },
+    [loadDeals, onDataChanged],
+  )
 
   const launchFromGroupedContract = (contract: PactaGroupedContract, primaryAction: 'order' | 'dispatch' = 'dispatch') => {
     if (!contract.folioContractId) return
@@ -179,20 +330,18 @@ export function ContractGroupsPage({
     }
   }
 
-  useEffect(() => {
-    if (!initialDealId || !payload) return
-    const target = payload.deals.find((d) => d.id === initialDealId)
-    if (target) {
-      if (target.status === 'closed') setStatusFilter('all')
-      setQuery(target.code)
-    }
-    onClearInitialDealId?.()
-  }, [initialDealId, payload, onClearInitialDealId])
+  const appliedInitialDealIdRef = useRef<string | null>(null)
 
-  const deals = payload?.deals ?? []
-  const ungroupedContracts = payload?.ungroupedContracts ?? []
-  const owners = payload?.owners ?? []
-  const tradeTypes = payload?.tradeTypes ?? ['内贸', '进口', '出口', '转口']
+  useEffect(() => {
+    if (!initialDealId) {
+      appliedInitialDealIdRef.current = null
+      return
+    }
+    if (appliedInitialDealIdRef.current === initialDealId) return
+    appliedInitialDealIdRef.current = initialDealId
+    openDealTab(initialDealId)
+    onClearInitialDealId?.()
+  }, [initialDealId, openDealTab, onClearInitialDealId])
 
   const filteredDeals = useMemo(() => {
     return deals.filter((deal) => {
@@ -222,56 +371,6 @@ export function ContractGroupsPage({
 
   const activeDeals = useMemo(() => deals.filter((d) => d.status === 'active'), [deals])
 
-  const openCreateModal = () => {
-    setDealModal({ mode: 'create' })
-    setDealName('')
-    setDealTradeType('内贸')
-    setDealGroupId(catalog.groups[0]?.id ?? '')
-    setDealOwnerId(actor.authUserId)
-  }
-
-  const openEditModal = (deal: PactaDealSummary) => {
-    setDealModal({ mode: 'edit', deal })
-    setDealName(deal.name)
-    setDealTradeType(deal.tradeType ?? '')
-    setDealGroupId(deal.customerGroupId ?? '')
-    setDealOwnerId(deal.ownerAuthUserId)
-  }
-
-  const handleSaveDeal = async () => {
-    if (!dealName.trim()) {
-      toast('请填写归组名称', 'error')
-      return
-    }
-    setSavingDeal(true)
-    try {
-      if (dealModal?.mode === 'edit' && dealModal.deal) {
-        await api.updateDeal(dealModal.deal.id, {
-          name: dealName.trim(),
-          tradeType: dealTradeType.trim() || null,
-          customerGroupId: dealGroupId || null,
-          ...(isAdmin ? { ownerAuthUserId: dealOwnerId } : {}),
-        })
-        toast('合同归组已更新')
-      } else {
-        await api.createDeal({
-          name: dealName.trim(),
-          tradeType: dealTradeType.trim() || null,
-          customerGroupId: dealGroupId || null,
-          ...(isAdmin ? { ownerAuthUserId: dealOwnerId } : {}),
-        })
-        toast('合同归组已创建')
-      }
-      setDealModal(null)
-      await loadDeals()
-      onDataChanged()
-    } catch (cause) {
-      toast(cause instanceof ApiError ? cause.message : '保存合同归组失败', 'error')
-    } finally {
-      setSavingDeal(false)
-    }
-  }
-
   const handleArchiveDeal = async (deal: PactaDealSummary) => {
     const ok = await confirm({
       title: '确认归档合同归组',
@@ -299,6 +398,7 @@ export function ContractGroupsPage({
     try {
       await api.deleteDeal(deal.id)
       toast('空归组已删除')
+      removeTabImmediately(deal.id)
       await loadDeals()
       onDataChanged()
     } catch (cause) {
@@ -384,20 +484,44 @@ export function ContractGroupsPage({
     }
   }
 
+  const tabOptions: WorkspaceTab<string>[] = [
+    { value: 'list', label: '合同归组', pinned: true },
+    ...openTabs.map<WorkspaceTab<string>>((tab) => ({
+      value: tab.tabId,
+      label: tab.label,
+      closable: true,
+      dirty: tab.dirty,
+    })),
+  ]
+
   return (
-    <Page
-      title="合同归组"
-      action={
-        <PageActions>
-          <Button icon={<RefreshCw size={14} aria-hidden="true" />} onClick={() => void loadDeals()}>
-            刷新
-          </Button>
-          <Button variant="primary" icon={<Plus size={14} aria-hidden="true" />} onClick={openCreateModal}>
-            新建合同归组
-          </Button>
-        </PageActions>
-      }
-    >
+    <>
+      <DocumentTabsBar
+        label="合同归组标签"
+        options={tabOptions}
+        value={activeTab}
+        onChange={setActiveTab}
+        onCloseTab={(tabId) => void handleCloseTab(tabId)}
+        onAddTab={readOnlyPreview ? undefined : openNewDealTab}
+        addTabLabel="新建合同归组"
+      />
+
+      <div hidden={activeTab !== 'list'} style={activeTab === 'list' ? undefined : { display: 'none' }}>
+        <Page
+          title="合同归组"
+          action={
+            <PageActions>
+              <Button icon={<RefreshCw size={14} aria-hidden="true" />} onClick={() => void loadDeals()}>
+                刷新
+              </Button>
+              {!readOnlyPreview ? (
+                <Button variant="primary" icon={<Plus size={14} aria-hidden="true" />} onClick={openNewDealTab}>
+                  新建合同归组
+                </Button>
+              ) : null}
+            </PageActions>
+          }
+        >
       <Stack>
         {error ? <ErrorState message={error} action={<Button onClick={() => void loadDeals()}>重试</Button>} /> : null}
         {loading && !payload ? <LoadingState message="正在加载合同归组..." /> : null}
@@ -453,6 +577,7 @@ export function ContractGroupsPage({
                 rows={filteredDeals}
                 rowKey={(deal) => deal.id}
                 stickyFirstColumn
+                onRowClick={(deal) => openDealTab(deal.id)}
                 emptyTitle={query ? '没有匹配的合同归组' : '暂无合同归组'}
                 emptyMessage="点击右上角「新建合同归组」创建业务归组，并关联上下游采销合同。"
                 columns={[
@@ -463,7 +588,14 @@ export function ContractGroupsPage({
                     minWidth: 196,
                     render: (deal) => (
                       <div className="pacta-cell-stack">
-                        <span className="pacta-cell-primary">{deal.name}</span>
+                        <TextAction
+                          onClick={(event) => {
+                            event.stopPropagation()
+                            openDealTab(deal.id)
+                          }}
+                        >
+                          <strong className="pacta-cell-primary">{deal.name}</strong>
+                        </TextAction>
                         <span className="pacta-row-code">{deal.code}</span>
                       </div>
                     ),
@@ -477,7 +609,7 @@ export function ContractGroupsPage({
                   },
                   {
                     key: 'group',
-                    title: '客户集团',
+                    title: '往来集团',
                     width: 'content',
                     minWidth: 140,
                     render: (deal) => deal.customerGroupName || '未绑定集团',
@@ -509,7 +641,10 @@ export function ContractGroupsPage({
                                   key={c.legalContractId}
                                   type="button"
                                   className="pacta-contract-chip"
-                                  onClick={() => c.folioContractId && onOpenContract(c.folioContractId)}
+                                  onClick={(event) => {
+                                    event.stopPropagation()
+                                    if (c.folioContractId) onOpenContract(c.folioContractId)
+                                  }}
                                 >
                                   <span className={`pacta-dir-badge pacta-dir-badge--${pill.tone}`}>{pill.short}</span>
                                   <span>{c.contractNumber}</span>
@@ -546,11 +681,19 @@ export function ContractGroupsPage({
                     key: 'actions',
                     title: '操作',
                     width: 'wide-actions',
-                    minWidth: 204,
+                    minWidth: 224,
                     align: 'right',
                     resizable: false,
                     render: (deal) => (
                       <TableActions>
+                        <TextAction
+                          onClick={(event) => {
+                            event.stopPropagation()
+                            openDealTab(deal.id)
+                          }}
+                        >
+                          详情
+                        </TextAction>
                         {deal.status === 'active' &&
                         deal.contracts.some(
                           (c) =>
@@ -561,7 +704,10 @@ export function ContractGroupsPage({
                         ) ? (
                           <TextAction
                             icon={<Truck size={13} aria-hidden="true" />}
-                            onClick={() => launchFromDeal(deal)}
+                            onClick={(event) => {
+                              event.stopPropagation()
+                              launchFromDeal(deal)
+                            }}
                           >
                             排车制单
                           </TextAction>
@@ -569,23 +715,32 @@ export function ContractGroupsPage({
                         <TextAction
                           muted
                           icon={<Receipt size={13} aria-hidden="true" />}
-                          onClick={() => onOpenOtherCostsForDeal(deal.id)}
+                          onClick={(event) => {
+                            event.stopPropagation()
+                            onOpenOtherCostsForDeal(deal.id)
+                          }}
                         >
                           杂费{deal.otherCostCount > 0 ? `(${deal.otherCostCount})` : ''}
                         </TextAction>
-                        {deal.status === 'active' ? (
+                        {deal.status === 'active' && !readOnlyPreview ? (
                           <>
                             <TextAction
                               muted
                               icon={<Pencil size={13} aria-hidden="true" />}
-                              onClick={() => openEditModal(deal)}
+                              onClick={(event) => {
+                                event.stopPropagation()
+                                openDealTab(deal.id, { editMode: true })
+                              }}
                             >
                               编辑
                             </TextAction>
                             <TextAction
                               muted
                               icon={<Archive size={13} aria-hidden="true" />}
-                              onClick={() => void handleArchiveDeal(deal)}
+                              onClick={(event) => {
+                                event.stopPropagation()
+                                void handleArchiveDeal(deal)
+                              }}
                             >
                               归档
                             </TextAction>
@@ -593,7 +748,10 @@ export function ContractGroupsPage({
                               <TextAction
                                 danger
                                 icon={<Trash2 size={13} aria-hidden="true" />}
-                                onClick={() => void handleDeleteDeal(deal)}
+                                onClick={(event) => {
+                                  event.stopPropagation()
+                                  void handleDeleteDeal(deal)
+                                }}
                               >
                                 删除
                               </TextAction>
@@ -741,7 +899,9 @@ export function ContractGroupsPage({
                                 </button>
                                 <div className="pacta-cell-stack" style={{ flex: 1 }}>
                                   <div>
-                                    <strong>{deal.name}</strong>{' '}
+                                    <TextAction onClick={() => openDealTab(deal.id)}>
+                                      <strong>{deal.name}</strong>
+                                    </TextAction>{' '}
                                     <span className="pacta-row-code">{deal.code}</span>
                                     {deal.tradeType ? <span className="pacta-cell-secondary"> · {deal.tradeType}</span> : null}
                                   </div>
@@ -750,9 +910,10 @@ export function ContractGroupsPage({
                                   </div>
                                 </div>
                                 <div className="pacta-inline-actions">
+                                  <TextAction onClick={() => openDealTab(deal.id)}>详情</TextAction>
                                   <TextAction onClick={() => onOpenOtherCostsForDeal(deal.id)}>杂费</TextAction>
-                                  {isActive ? (
-                                    <TextAction onClick={() => openEditModal(deal)}>编辑</TextAction>
+                                  {isActive && !readOnlyPreview ? (
+                                    <TextAction onClick={() => openDealTab(deal.id, { editMode: true })}>编辑</TextAction>
                                   ) : null}
                                 </div>
                               </div>
@@ -825,54 +986,78 @@ export function ContractGroupsPage({
           </Panel>
         ) : null}
       </Stack>
+      </Page>
+      </div>
 
-      <Modal
-        open={Boolean(dealModal)}
-        mobilePresentation="sheet"
-        title={dealModal?.mode === 'edit' ? '编辑合同归组' : '新建合同归组'}
-        onClose={() => setDealModal(null)}
-      >
-        <Stack>
-          <FormGrid>
-            <Field
-              label="归组名称"
-              required
-              value={dealName}
-              onChange={setDealName}
-              placeholder="如：正新集团 · 薯条业务"
-            />
-            <SelectField
-              label="贸易类型"
-              value={dealTradeType}
-              onChange={setDealTradeType}
-              options={tradeTypes.map((t) => ({ value: t, label: t }))}
-              emptyLabel="未分类"
-            />
-            <SelectField
-              label="客户集团"
-              value={dealGroupId}
-              onChange={setDealGroupId}
-              options={catalog.groups.map((g) => ({ value: g.id, label: g.name }))}
-              emptyLabel="不绑定集团"
-            />
-            {isAdmin ? (
-              <SelectField
-                label="负责人"
-                value={dealOwnerId}
-                onChange={setDealOwnerId}
-                options={owners.map((o) => ({ value: o.authUserId, label: o.displayName }))}
-                showEmptyOption={false}
+      {openTabs.map((tab) => {
+        const isCurrent = activeTab === tab.tabId
+        if (tab.kind === 'new') {
+          return (
+            <div key={tab.tabId} hidden={!isCurrent} style={isCurrent ? undefined : { display: 'none' }}>
+              <NewDealTabPanel
+                actor={actor}
+                catalog={catalog}
+                owners={owners}
+                tradeTypes={tradeTypes}
+                ungroupedContracts={ungroupedContracts}
+                onTitleChange={(nextName) => {
+                  const nextLabel = nextName || tab.defaultLabel
+                  setOpenTabs((prev) =>
+                    prev.map((t) =>
+                      t.tabId === tab.tabId && t.kind === 'new' && t.label !== nextLabel ? { ...t, label: nextLabel } : t,
+                    ),
+                  )
+                }}
+                onDirtyChange={(dirty) =>
+                  setOpenTabs((prev) =>
+                    prev.map((t) => (t.tabId === tab.tabId && t.dirty !== dirty ? { ...t, dirty } : t)),
+                  )
+                }
+                onCreated={(saved) => handleNewDealCreated(tab.tabId, saved)}
+                onCancel={() => void handleCloseTab(tab.tabId)}
               />
-            ) : null}
-          </FormGrid>
-          <ModalActions>
-            <Button onClick={() => setDealModal(null)}>取消</Button>
-            <Button variant="primary" loading={savingDeal} onClick={() => void handleSaveDeal()}>
-              保存
-            </Button>
-          </ModalActions>
-        </Stack>
-      </Modal>
+            </div>
+          )
+        }
+        return (
+          <div key={tab.tabId} hidden={!isCurrent} style={isCurrent ? undefined : { display: 'none' }}>
+            <DealDetailTabPanel
+              deal={dealsById.get(tab.dealId) ?? null}
+              loading={loading}
+              actor={actor}
+              catalog={catalog}
+              owners={owners}
+              tradeTypes={tradeTypes}
+              ungroupedContracts={ungroupedContracts}
+              initialEditMode={tab.enterEditMode}
+              onConsumeInitialEditMode={() =>
+                setOpenTabs((prev) =>
+                  prev.map((t) =>
+                    t.tabId === tab.tabId && t.kind === 'detail' && t.enterEditMode ? { ...t, enterEditMode: false } : t,
+                  ),
+                )
+              }
+              readOnly={readOnlyPreview}
+              movingContractId={movingContractId}
+              onDirtyChange={(dirty) =>
+                setOpenTabs((prev) =>
+                  prev.map((t) => (t.tabId === tab.tabId && t.dirty !== dirty ? { ...t, dirty } : t)),
+                )
+              }
+              onOpenContract={onOpenContract}
+              onLaunchOrderEntry={onLaunchOrderEntry}
+              onOpenOtherCostsForDeal={onOpenOtherCostsForDeal}
+              onArchiveDeal={handleArchiveDeal}
+              onDeleteDeal={handleDeleteDeal}
+              onMoveContract={moveContract}
+              onSaved={async () => {
+                await loadDeals()
+                onDataChanged()
+              }}
+            />
+          </div>
+        )
+      })}
 
       <Modal
         open={Boolean(assignTarget)}
@@ -898,6 +1083,6 @@ export function ContractGroupsPage({
       </Modal>
 
       {confirmDialog}
-    </Page>
+    </>
   )
 }

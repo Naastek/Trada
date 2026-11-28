@@ -6,7 +6,7 @@ import { PageActions, RowActions, Stack } from "@trada/ui/layout"
 import { EmptyState } from "@trada/ui/states"
 import { Panel } from "@trada/ui/surfaces"
 import { DataTable, TableFilterOptions, TableToolbar, type DataTableColumn } from "@trada/ui/table"
-import { WorkspaceTabsPage } from "@trada/ui/workspaceTabs"
+import { DocumentTabsBar, type WorkspaceTab } from "@trada/ui/workspaceTabs"
 import {
   type Bootstrap,
   type TradeDeal,
@@ -35,6 +35,11 @@ import { ContractsView } from "./ContractsView"
 import { DealTreeWorkspace } from "./DealTreeWorkspace"
 
 type ProjectDetailTab = "overview" | "contracts" | "costs"
+
+interface OpenDealTab {
+  dealId: string
+  detailTab: ProjectDetailTab
+}
 
 function toDetailTab(tab: BusinessMapTab): ProjectDetailTab {
   if (tab === "contracts") return "contracts"
@@ -68,8 +73,12 @@ export function DealsView({
   notices?: ReactNode
 }) {
   const initialLocation = useMemo(() => readBusinessMapLocation(), [])
-  const [selectedDealId, setSelectedDealId] = useState<string>(initialLocation.dealId)
-  const [detailTab, setDetailTab] = useState<ProjectDetailTab>(() => toDetailTab(initialLocation.tab))
+  const [openTabs, setOpenTabs] = useState<OpenDealTab[]>(() =>
+    initialLocation.dealId
+      ? [{ dealId: initialLocation.dealId, detailTab: toDetailTab(initialLocation.tab) }]
+      : [],
+  )
+  const [activeTab, setActiveTab] = useState<string>(() => initialLocation.dealId || "list")
   const [layout, setLayout] = useState<"list" | "tree">(initialLocation.layout ?? "list")
   const [highlightDealId, setHighlightDealId] = useState<string>(initialLocation.highlightDealId ?? "")
   const [highlightContractId, setHighlightContractId] = useState<string>(initialLocation.highlightContractId ?? "")
@@ -80,18 +89,31 @@ export function DealsView({
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "closed">("active")
   const deferredQuery = useDeferredValue(query.trim().toLowerCase())
 
-  const selectedDeal = useMemo(
-    () => boot.deals.find((item) => item.id === selectedDealId) ?? null,
-    [boot.deals, selectedDealId],
-  )
-  const highlightedDeal = useMemo(
-    () => (highlightDealId ? boot.deals.find((item) => item.id === highlightDealId) ?? null : null),
-    [boot.deals, highlightDealId],
+  const dealsById = useMemo(() => {
+    const map = new Map<string, TradeDeal>()
+    for (const deal of boot.deals) map.set(deal.id, deal)
+    return map
+  }, [boot.deals])
+
+  const validOpenTabs = useMemo(
+    () => openTabs.filter((tab) => dealsById.has(tab.dealId)),
+    [openTabs, dealsById],
   )
 
+  const effectiveActiveTab = useMemo(() => {
+    if (activeTab === "list") return "list"
+    return validOpenTabs.some((tab) => tab.dealId === activeTab) ? activeTab : "list"
+  }, [activeTab, validOpenTabs])
+
+  const highlightedDeal = useMemo(
+    () => (highlightDealId ? dealsById.get(highlightDealId) ?? null : null),
+    [dealsById, highlightDealId],
+  )
+
+  // Always keep outer Page shell consistent so DocumentTabsBar never jumps between overview and detail tabs.
   useEffect(() => {
-    onBusinessMapDealSelectedChange(Boolean(selectedDeal))
-  }, [onBusinessMapDealSelectedChange, selectedDeal])
+    onBusinessMapDealSelectedChange(false)
+  }, [onBusinessMapDealSelectedChange])
 
   const switchLayout = (nextLayout: "list" | "tree") => {
     setLayout(nextLayout)
@@ -112,8 +134,16 @@ export function DealsView({
   }
 
   const openProject = (deal: TradeDeal, tab: ProjectDetailTab = "overview") => {
-    setSelectedDealId(deal.id)
-    setDetailTab(tab)
+    setOpenTabs((prev) => {
+      const existing = prev.find((item) => item.dealId === deal.id)
+      if (existing) {
+        return existing.detailTab === tab
+          ? prev
+          : prev.map((item) => (item.dealId === deal.id ? { ...item, detailTab: tab } : item))
+      }
+      return [...prev, { dealId: deal.id, detailTab: tab }]
+    })
+    setActiveTab(deal.id)
     replaceBusinessMapLocation({
       customerGroupId: deal.customerGroupId ?? "",
       businessPortfolioId: "",
@@ -126,18 +156,81 @@ export function DealsView({
     })
   }
 
-  const backToList = () => {
-    setSelectedDealId("")
+  const selectTab = (nextTabId: string) => {
+    setActiveTab(nextTabId)
+    if (nextTabId === "list") {
+      replaceBusinessMapLocation({
+        customerGroupId: "",
+        businessPortfolioId: "",
+        dealId: "",
+        tab: "overview",
+        layout,
+      })
+      return
+    }
+    const deal = dealsById.get(nextTabId)
+    const tabEntry = validOpenTabs.find((item) => item.dealId === nextTabId)
+    if (deal) {
+      const subTab = tabEntry?.detailTab ?? "overview"
+      replaceBusinessMapLocation({
+        customerGroupId: deal.customerGroupId ?? "",
+        businessPortfolioId: "",
+        dealId: deal.id,
+        tab: subTab === "costs" ? "documents" : subTab,
+        layout,
+      })
+    }
+  }
+
+  const closeDealTab = (dealId: string) => {
+    const idx = validOpenTabs.findIndex((item) => item.dealId === dealId)
+    const remaining = validOpenTabs.filter((item) => item.dealId !== dealId)
+    setOpenTabs((prev) => prev.filter((item) => item.dealId !== dealId))
+    if (effectiveActiveTab === dealId) {
+      if (remaining.length > 0) {
+        const fallback = remaining[Math.max(0, idx - 1)] ?? remaining[0]!
+        setActiveTab(fallback.dealId)
+        const fallbackDeal = dealsById.get(fallback.dealId)
+        if (fallbackDeal) {
+          replaceBusinessMapLocation({
+            customerGroupId: fallbackDeal.customerGroupId ?? "",
+            businessPortfolioId: "",
+            dealId: fallbackDeal.id,
+            tab: fallback.detailTab === "costs" ? "documents" : fallback.detailTab,
+            layout,
+          })
+        }
+      } else {
+        setActiveTab("list")
+        replaceBusinessMapLocation({
+          customerGroupId: "",
+          businessPortfolioId: "",
+          dealId: "",
+          tab: "overview",
+          layout,
+          highlightDealId: "",
+          highlightContractId: "",
+          fromView: "",
+        })
+      }
+    }
+  }
+
+  const setDealDetailTab = (deal: TradeDeal, nextDetailTab: ProjectDetailTab) => {
+    setOpenTabs((prev) =>
+      prev.map((item) => (item.dealId === deal.id ? { ...item, detailTab: nextDetailTab } : item)),
+    )
     replaceBusinessMapLocation({
-      customerGroupId: "",
+      customerGroupId: deal.customerGroupId ?? "",
       businessPortfolioId: "",
-      dealId: "",
-      tab: "overview",
+      dealId: deal.id,
+      tab: nextDetailTab === "costs" ? "documents" : nextDetailTab,
       layout,
-      highlightDealId: "",
-      highlightContractId: "",
-      fromView: "",
     })
+  }
+
+  const backToList = () => {
+    selectTab("list")
   }
 
   const contractAnalysisByDeal = useMemo(() => {
@@ -190,62 +283,79 @@ export function DealsView({
     })
   }, [boot, deferredQuery, groupFilter, statusFilter, tradeTypeFilter])
 
-  if (selectedDeal) {
-    const dealContracts = boot.legalContracts.filter((contract) => contract.dealId === selectedDeal.id)
+  const activeCount = boot.deals.filter((deal) => deal.status === "active").length
+  const closedCount = boot.deals.filter((deal) => deal.status === "closed").length
+  const ungroupedContractCount = boot.legalContracts.filter((c) => !c.dealId && c.status !== "archived" && c.status !== "terminated").length
+
+  const tabOptions: WorkspaceTab<string>[] = [
+    { value: "list", label: "合同归组", pinned: true },
+    ...validOpenTabs.map<WorkspaceTab<string>>((tab) => {
+      const deal = dealsById.get(tab.dealId)!
+      return {
+        value: tab.dealId,
+        label: dealProjectName(deal) || deal.code,
+        closable: true,
+      }
+    }),
+  ]
+
+  const renderDealDetail = (deal: TradeDeal, detailTab: ProjectDetailTab) => {
+    const dealContracts = boot.legalContracts.filter((contract) => contract.dealId === deal.id)
     const purchaseContracts = dealContracts.filter((contract) => contract.direction === "purchase")
     const saleContracts = dealContracts.filter((contract) => contract.direction === "sale")
-    const dealCosts = boot.otherCosts.filter((cost) => cost.dealId === selectedDeal.id)
-    const analyses = contractAnalysisByDeal.get(selectedDeal.id) ?? []
+    const dealCosts = boot.otherCosts.filter((cost) => cost.dealId === deal.id)
+    const analyses = contractAnalysisByDeal.get(deal.id) ?? []
     const primaryAnalysis = analyses[0] ?? null
 
     return (
-      <WorkspaceTabsPage
-        title="合同归组"
-        label="业务项目详情标签"
-        value={detailTab}
-        onChange={(key) => {
-          setDetailTab(key)
-          replaceBusinessMapLocation({
-            customerGroupId: selectedDeal.customerGroupId ?? "",
-            businessPortfolioId: "",
-            dealId: selectedDeal.id,
-            tab: key === "costs" ? "documents" : key,
-          })
-        }}
-        beforeTabs={
-          <Stack>
-            {notices}
-            <Panel
-              title={`${selectedDeal.customerGroupName ?? "未归类集团"} · ${dealProjectName(selectedDeal)}`}
-              titleHint={`归组编号 ${selectedDeal.code}${selectedDeal.tradeType ? ` · 贸易类型 ${selectedDeal.tradeType}` : ""} · 负责人 ${labelOfOwner(boot, selectedDeal.ownerAuthUserId)}`}
-              actions={
-                <PageActions>
-                  <Button icon={<ArrowLeft size={15} />} onClick={backToList}>返回合同归组</Button>
-                  {fromView === "globalLedger" ? (
-                    <Button onClick={() => onNavigateToGlobalLedger("contracts")}>返回合同台账</Button>
-                  ) : null}
-                  <a
-                    className="button button--secondary"
-                    href={pactaGroupUrl(selectedDeal.id)}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    <ExternalLink size={14} aria-hidden="true" /> 去 Pacta 维护归组
-                  </a>
-                </PageActions>
-              }
-            >
-              {null}
-            </Panel>
-          </Stack>
-        }
-        options={[
-          { value: "overview", label: "概览与测算" },
-          { value: "contracts", label: `采销合同（${dealContracts.length}）` },
-          { value: "costs", label: `费用与附件（${dealCosts.length}）` },
-        ]}
-      >
-        <Stack>
+      <Stack>
+        <Panel
+          title={`${deal.customerGroupName ?? "未归类集团"} · ${dealProjectName(deal)}`}
+          titleHint={`归组编号 ${deal.code}${deal.tradeType ? ` · 贸易类型 ${deal.tradeType}` : ""} · 负责人 ${labelOfOwner(boot, deal.ownerAuthUserId)}`}
+          actions={
+            <PageActions>
+              <Button icon={<ArrowLeft size={15} />} onClick={backToList}>返回合同归组</Button>
+              {fromView === "globalLedger" ? (
+                <Button onClick={() => onNavigateToGlobalLedger("contracts")}>返回合同台账</Button>
+              ) : null}
+              <a
+                className="button button--secondary"
+                href={pactaGroupUrl(deal.id)}
+                target="_blank"
+                rel="noreferrer"
+              >
+                <ExternalLink size={14} aria-hidden="true" /> 去 Pacta 维护归组
+              </a>
+            </PageActions>
+          }
+        >
+          <div
+            className="trada-workspace-tabs__list"
+            role="tablist"
+            aria-label="业务项目详情标签"
+            aria-orientation="horizontal"
+          >
+            {([
+              { value: "overview", label: "概览与测算" },
+              { value: "contracts", label: `采销合同（${dealContracts.length}）` },
+              { value: "costs", label: `费用与附件（${dealCosts.length}）` },
+            ] as const).map((option) => {
+              const isSelected = detailTab === option.value
+              return (
+                <button
+                  key={option.value}
+                  type="button"
+                  role="tab"
+                  aria-selected={isSelected}
+                  className={["trada-workspace-tabs__tab", isSelected ? "trada-workspace-tabs__tab--active" : ""].filter(Boolean).join(" ")}
+                  onClick={() => setDealDetailTab(deal, option.value)}
+                >
+                  <span>{option.label}</span>
+                </button>
+              )
+            })}
+          </div>
+        </Panel>
 
         {detailTab === "overview" ? (
           <Stack>
@@ -280,11 +390,11 @@ export function DealsView({
         {detailTab === "contracts" ? (
           <ContractsView
             boot={boot}
-            deal={selectedDeal}
+            deal={deal}
             viewMode={contractViewMode}
             onViewModeChange={onContractViewModeChange}
             onNavigate={onNavigate}
-            onNavigateToBusinessDeal={(deal, tab) => openProject(deal, toDetailTab(tab))}
+            onNavigateToBusinessDeal={(targetDeal, tab) => openProject(targetDeal, toDetailTab(tab))}
             onNavigateToGlobalLedger={() => onNavigateToGlobalLedger("contracts")}
             onOpenFolioContract={onOpenFolioContract}
             onOpen={onOpen}
@@ -299,7 +409,7 @@ export function DealsView({
               actions={
                 <a
                   className="button button--secondary"
-                  href={pactaOtherCostsUrl({ dealId: selectedDeal.id })}
+                  href={pactaOtherCostsUrl({ dealId: deal.id })}
                   target="_blank"
                   rel="noreferrer"
                 >
@@ -373,33 +483,39 @@ export function DealsView({
                 />
               )}
             </Panel>
-            <BusinessDealDocuments boot={boot} deal={selectedDeal} onOpen={onOpen} onReload={onReload} />
+            <BusinessDealDocuments boot={boot} deal={deal} onOpen={onOpen} onReload={onReload} />
           </Stack>
         ) : null}
-        </Stack>
-      </WorkspaceTabsPage>
+      </Stack>
     )
   }
 
-  const activeCount = boot.deals.filter((deal) => deal.status === "active").length
-  const closedCount = boot.deals.filter((deal) => deal.status === "closed").length
-  const ungroupedContractCount = boot.legalContracts.filter((c) => !c.dealId && c.status !== "archived" && c.status !== "terminated").length
-
   return (
     <Stack>
-      <Panel title="合同归组总览">
-        <div className="richer-metrics">
-          <Metric label="进行中合同组" value={`${activeCount} 个`} note={`已归档 ${closedCount} 个`} />
-          <Metric label="已归组合同" value={`${boot.legalContracts.filter((c) => Boolean(c.dealId)).length} 份`} note={`共 ${boot.legalContracts.length} 份合同`} />
-          <Metric label="待归组合同" value={`${ungroupedContractCount} 份`} tone={ungroupedContractCount > 0 ? "warning" : "positive"} note={ungroupedContractCount > 0 ? "新建归组时可直接勾选入组" : "所有有效合同均已归组"} />
-          <Metric label="其他费用条目" value={`${boot.otherCosts.length} 笔`} note="含运费、仓储费、样品费等" />
-        </div>
-      </Panel>
+      {notices}
+      <DocumentTabsBar
+        label="合同归组标签"
+        options={tabOptions}
+        value={effectiveActiveTab}
+        onChange={selectTab}
+        onCloseTab={closeDealTab}
+      />
 
-      {highlightedDeal ? (
-        <div className="richer-locate-banner" role="status">
-          <div className="richer-locate-banner__text">
-            <strong>{fromView === "globalLedger" ? "来自「合同台账」" : "已定位合同归组"}</strong>
+      <div hidden={effectiveActiveTab !== "list"} style={effectiveActiveTab === "list" ? undefined : { display: "none" }}>
+        <Stack>
+          <Panel title="合同归组总览">
+            <div className="richer-metrics">
+              <Metric label="进行中合同组" value={`${activeCount} 个`} note={`已归档 ${closedCount} 个`} />
+              <Metric label="已归组合同" value={`${boot.legalContracts.filter((c) => Boolean(c.dealId)).length} 份`} note={`共 ${boot.legalContracts.length} 份合同`} />
+              <Metric label="待归组合同" value={`${ungroupedContractCount} 份`} tone={ungroupedContractCount > 0 ? "warning" : "positive"} note={ungroupedContractCount > 0 ? "新建归组时可直接勾选入组" : "所有有效合同均已归组"} />
+              <Metric label="其他费用条目" value={`${boot.otherCosts.length} 笔`} note="含运费、仓储费、样品费等" />
+            </div>
+          </Panel>
+
+          {highlightedDeal ? (
+            <div className="richer-locate-banner" role="status">
+              <div className="richer-locate-banner__text">
+                <strong>{fromView === "globalLedger" ? "来自「合同台账」" : "已定位合同归组"}</strong>
             <span>当前定位：「{dealProjectName(highlightedDeal)}」（{highlightedDeal.code}）</span>
           </div>
           <div className="richer-locate-banner__actions">
@@ -620,6 +736,18 @@ export function DealsView({
         />
         )}
       </Panel>
+        </Stack>
+      </div>
+
+      {validOpenTabs.map((tab) => {
+        const deal = dealsById.get(tab.dealId)!
+        const isCurrent = effectiveActiveTab === tab.dealId
+        return (
+          <div key={tab.dealId} hidden={!isCurrent} style={isCurrent ? undefined : { display: "none" }}>
+            {renderDealDetail(deal, tab.detailTab)}
+          </div>
+        )
+      })}
     </Stack>
   )
 }
