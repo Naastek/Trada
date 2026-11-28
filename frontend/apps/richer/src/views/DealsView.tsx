@@ -1,4 +1,4 @@
-import { useDeferredValue, useEffect, useMemo, useState } from "react"
+import { useDeferredValue, useEffect, useMemo, useState, type ReactNode } from "react"
 import { ArrowLeft, ExternalLink, GitFork, List } from "lucide-react"
 import { Button, TextAction } from "@trada/ui/controls"
 import { SearchField } from "@trada/ui/form"
@@ -6,6 +6,7 @@ import { PageActions, RowActions, Stack } from "@trada/ui/layout"
 import { EmptyState } from "@trada/ui/states"
 import { Panel } from "@trada/ui/surfaces"
 import { DataTable, TableFilterOptions, TableToolbar, type DataTableColumn } from "@trada/ui/table"
+import { WorkspaceTabsPage } from "@trada/ui/workspaceTabs"
 import {
   type Bootstrap,
   type TradeDeal,
@@ -51,6 +52,7 @@ export function DealsView({
   onOpenFolioContract,
   onOpen,
   onReload,
+  notices,
 }: {
   boot: Bootstrap
   ledgerView: BusinessLedgerView
@@ -63,6 +65,7 @@ export function DealsView({
   onOpenFolioContract?: (target: { recordId?: string | null; code?: string | null }) => void
   onOpen: (selection: Selection) => void
   onReload: () => void
+  notices?: ReactNode
 }) {
   const initialLocation = useMemo(() => readBusinessMapLocation(), [])
   const [selectedDealId, setSelectedDealId] = useState<string>(initialLocation.dealId)
@@ -196,54 +199,53 @@ export function DealsView({
     const primaryAnalysis = analyses[0] ?? null
 
     return (
-      <Stack>
-        <Panel
-          title={`${selectedDeal.customerGroupName ?? "未归类集团"} · ${dealProjectName(selectedDeal)}`}
-          titleHint={`归组编号 ${selectedDeal.code}${selectedDeal.tradeType ? ` · 贸易类型 ${selectedDeal.tradeType}` : ""} · 负责人 ${labelOfOwner(boot, selectedDeal.ownerAuthUserId)}`}
-          actions={
-            <PageActions>
-              <Button icon={<ArrowLeft size={15} />} onClick={backToList}>返回合同归组</Button>
-              {fromView === "globalLedger" ? (
-                <Button onClick={() => onNavigateToGlobalLedger("contracts")}>返回合同管理</Button>
-              ) : null}
-              <a
-                className="button button--secondary"
-                href={pactaGroupUrl(selectedDeal.id)}
-                target="_blank"
-                rel="noreferrer"
-              >
-                <ExternalLink size={14} aria-hidden="true" /> 去 Pacta 维护归组
-              </a>
-            </PageActions>
-          }
-        >
-          <div className="richer-dimension-tabs" role="tablist" aria-label="业务项目详情标签">
-            {([
-              ["overview", "概览与测算"],
-              ["contracts", `采销合同（${dealContracts.length}）`],
-              ["costs", `费用与附件（${dealCosts.length}）`],
-            ] as const).map(([key, label]) => (
-              <button
-                key={key}
-                type="button"
-                role="tab"
-                aria-selected={detailTab === key}
-                className={detailTab === key ? "richer-dimension-tab is-active" : "richer-dimension-tab"}
-                onClick={() => {
-                  setDetailTab(key)
-                  replaceBusinessMapLocation({
-                    customerGroupId: selectedDeal.customerGroupId ?? "",
-                    businessPortfolioId: "",
-                    dealId: selectedDeal.id,
-                    tab: key === "costs" ? "documents" : key,
-                  })
-                }}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        </Panel>
+      <WorkspaceTabsPage
+        title="合同归组"
+        label="业务项目详情标签"
+        value={detailTab}
+        onChange={(key) => {
+          setDetailTab(key)
+          replaceBusinessMapLocation({
+            customerGroupId: selectedDeal.customerGroupId ?? "",
+            businessPortfolioId: "",
+            dealId: selectedDeal.id,
+            tab: key === "costs" ? "documents" : key,
+          })
+        }}
+        beforeTabs={
+          <Stack>
+            {notices}
+            <Panel
+              title={`${selectedDeal.customerGroupName ?? "未归类集团"} · ${dealProjectName(selectedDeal)}`}
+              titleHint={`归组编号 ${selectedDeal.code}${selectedDeal.tradeType ? ` · 贸易类型 ${selectedDeal.tradeType}` : ""} · 负责人 ${labelOfOwner(boot, selectedDeal.ownerAuthUserId)}`}
+              actions={
+                <PageActions>
+                  <Button icon={<ArrowLeft size={15} />} onClick={backToList}>返回合同归组</Button>
+                  {fromView === "globalLedger" ? (
+                    <Button onClick={() => onNavigateToGlobalLedger("contracts")}>返回合同台账</Button>
+                  ) : null}
+                  <a
+                    className="button button--secondary"
+                    href={pactaGroupUrl(selectedDeal.id)}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    <ExternalLink size={14} aria-hidden="true" /> 去 Pacta 维护归组
+                  </a>
+                </PageActions>
+              }
+            >
+              {null}
+            </Panel>
+          </Stack>
+        }
+        options={[
+          { value: "overview", label: "概览与测算" },
+          { value: "contracts", label: `采销合同（${dealContracts.length}）` },
+          { value: "costs", label: `费用与附件（${dealCosts.length}）` },
+        ]}
+      >
+        <Stack>
 
         {detailTab === "overview" ? (
           <Stack>
@@ -374,7 +376,8 @@ export function DealsView({
             <BusinessDealDocuments boot={boot} deal={selectedDeal} onOpen={onOpen} onReload={onReload} />
           </Stack>
         ) : null}
-      </Stack>
+        </Stack>
+      </WorkspaceTabsPage>
     )
   }
 
@@ -396,13 +399,13 @@ export function DealsView({
       {highlightedDeal ? (
         <div className="richer-locate-banner" role="status">
           <div className="richer-locate-banner__text">
-            <strong>{fromView === "globalLedger" ? "来自「合同管理」" : "已定位合同归组"}</strong>
+            <strong>{fromView === "globalLedger" ? "来自「合同台账」" : "已定位合同归组"}</strong>
             <span>当前定位：「{dealProjectName(highlightedDeal)}」（{highlightedDeal.code}）</span>
           </div>
           <div className="richer-locate-banner__actions">
             <Button variant="primary" onClick={() => openProject(highlightedDeal, "overview")}>进入归组详情</Button>
             {fromView === "globalLedger" ? (
-              <Button icon={<ArrowLeft size={14} />} onClick={() => onNavigateToGlobalLedger("contracts")}>返回合同管理</Button>
+              <Button icon={<ArrowLeft size={14} />} onClick={() => onNavigateToGlobalLedger("contracts")}>返回合同台账</Button>
             ) : null}
             <TextAction onClick={clearHighlight}>清除定位</TextAction>
           </div>

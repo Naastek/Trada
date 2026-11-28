@@ -95,11 +95,7 @@
 .richer-header-tools, .richer-analysis-tools { display: flex; align-items: end; justify-content: flex-end; gap: 8px; flex-wrap: wrap; text-align: right; }
 .richer-view-switch { display: flex; align-items: center; gap: 4px; }
 .richer-analysis-tools .choice-select { min-width: 132px; }
-.richer-contract-tabs { display: flex; gap: 6px; padding-bottom: 2px; border-bottom: 1px solid var(--color-divider); max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; }
 .richer-contract-modal { width: fit-content; min-width: min(440px, calc(100vw - 40px)); max-width: min(1080px, calc(100vw - 40px)); height: auto; }
-.richer-contract-tabs button { flex: 0 0 auto; white-space: nowrap; display: inline-flex; align-items: center; gap: 8px; min-height: 34px; border: 1px solid var(--color-border-panel); border-radius: 6px; background: var(--color-surface-subtle); color: var(--color-text-secondary); font: inherit; font-weight: 700; padding: 6px 10px; cursor: pointer; }
-.richer-contract-tabs button.is-active { border-color: var(--color-brand); background: var(--color-brand-soft); color: var(--color-brand-strong); }
-.richer-contract-tabs button span { border-radius: 999px; background: var(--color-surface-muted); color: inherit; font-size: 12px; font-weight: 650; padding: 2px 6px; }
 .richer-ai-recognition { background: var(--color-brand-soft); }
 .richer-ai-recognition.is-ready { border-color: color-mix(in srgb, var(--color-brand) 44%, var(--color-border-panel)); background: var(--color-brand-soft); box-shadow: var(--shadow-hairline); }
 .richer-ai-recognition.has-result { margin-bottom: 0; border-bottom-color: transparent; border-bottom-left-radius: 0; border-bottom-right-radius: 0; box-shadow: none; }
@@ -552,8 +548,6 @@
 .richer-deal-workspace__identity h2 { color: var(--color-heading); font-size: 20px; line-height: 1.2; overflow-wrap: anywhere; }
 .richer-deal-workspace__identity p { color: var(--color-text-secondary); font-size: 12px; }
 .richer-deal-workspace__meta { display: flex; flex: 0 0 auto; align-items: center; gap: 8px; color: var(--color-text-secondary); font-size: 12px; }
-.richer-deal-workspace > .richer-map-tabs-scroll-area { margin: 0 12px; }
-.richer-deal-workspace > .richer-map-tabs-scroll-area > .richer-map-tabs { height: auto; flex-wrap: nowrap; padding: 7px 0 9px; }
 .richer-deal-workspace__body { min-width: 0; padding: 14px; }
 .richer-deal-workspace__body > .richer-map-detail { padding-top: 0; }
 .richer-business-next { display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%; padding: 12px; border: 1px solid var(--color-border-panel); border-left: 3px solid var(--color-brand); border-radius: 8px; background: var(--color-surface-subtle); }
@@ -589,11 +583,6 @@
 .richer-map-expander { display: inline-grid; flex: 0 0 auto; width: 28px; height: 28px; place-items: center; border: 0; border-radius: 6px; background: transparent; color: var(--color-text-secondary); cursor: pointer; }
 .richer-map-expander:hover, .richer-map-expander:focus-visible { background: var(--color-surface-subtle); outline: 2px solid var(--color-brand); outline-offset: 1px; }
 .richer-map-leaf { width: 28px; flex: 0 0 auto; }
-.richer-map-tabs { display: flex; gap: 4px; flex-wrap: wrap; border-bottom: 1px solid var(--color-border-hairline); padding-bottom: 0; }
-.richer-map-tabs button { border: 0; border-radius: var(--radius-sm) var(--radius-sm) 0 0; padding: 7px 10px; background: transparent; color: var(--color-text-secondary); font-weight: 600; cursor: pointer; }
-.richer-map-tabs button:hover:not([aria-selected="true"]) { color: var(--color-heading); background: color-mix(in srgb, var(--color-text) 5%, transparent); }
-.richer-map-tabs button[aria-selected="true"] { background: transparent; color: var(--color-brand-strong); font-weight: 700; box-shadow: inset 0 -2px 0 var(--color-brand); }
-.richer-map-tabs button:focus-visible { outline: 2px solid var(--color-brand); outline-offset: 1px; }
 .richer-map-detail { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding-top: 14px; }
 .richer-closure-summary { display: grid; gap: 7px; width: 100%; padding: 10px; border: 1px solid var(--color-divider); border-radius: 8px; background: var(--color-surface-subtle); color: var(--color-text); font-size: 12px; }
 .richer-closure-summary > span { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
@@ -642,9 +631,6 @@
   .richer-deal-workspace__identity { align-items: start; flex-direction: column; gap: 7px; }
   .richer-deal-workspace__identity h2 { font-size: 17px; }
   .richer-deal-workspace__meta { width: 100%; justify-content: space-between; }
-  .richer-deal-workspace > .richer-map-tabs-scroll-area { margin: 0; }
-  .richer-deal-workspace > .richer-map-tabs-scroll-area > .richer-map-tabs { overflow-x: auto; padding: 6px 10px 8px; }
-  .richer-deal-workspace > .richer-map-tabs-scroll-area > .richer-map-tabs button { flex: 0 0 auto; }
   .richer-deal-workspace__body { padding: 12px; }
   .richer-scoped-contracts__header { align-items: stretch; flex-direction: column; }
   .richer-scoped-contracts__header > button { width: 100%; justify-content: center; }
@@ -720,37 +706,6 @@
 .richer-currency-overview__head span {
   font-size: 0.875rem;
   color: var(--color-text-secondary);
-}
-
-.richer-dimension-tabs {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  border-bottom: 1px solid var(--color-border-hairline);
-}
-
-.richer-dimension-tab {
-  appearance: none;
-  border: 0;
-  background: transparent;
-  color: var(--color-text-secondary);
-  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
-  padding: 6px 10px;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.richer-dimension-tab:hover {
-  color: var(--color-heading);
-  background: color-mix(in srgb, var(--color-text) 5%, transparent);
-}
-
-.richer-dimension-tab.is-active {
-  background: transparent;
-  color: var(--color-brand-strong);
-  font-weight: 700;
-  box-shadow: inset 0 -2px 0 var(--color-brand);
 }
 
 .richer-section-heading {
@@ -924,24 +879,6 @@
     width: 100%;
     min-width: 0;
     max-width: 100vw;
-  }
-
-  .richer-dimension-tabs {
-    display: flex;
-    flex-wrap: nowrap;
-    max-width: 100%;
-    overflow-x: auto;
-    overscroll-behavior-x: contain;
-    -webkit-overflow-scrolling: touch;
-    scroll-snap-type: x proximity;
-    padding-bottom: 2px;
-  }
-
-  .richer-dimension-tab {
-    flex: 0 0 auto;
-    white-space: nowrap;
-    scroll-snap-align: start;
-    min-height: 36px;
   }
 
   .richer-deal-tree-mobile-tabs {

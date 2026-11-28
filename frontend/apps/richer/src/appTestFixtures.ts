@@ -21,11 +21,11 @@ export function selectContractBusiness() {
   fireEvent.click(selector)
   fireEvent.click(screen.getByRole('option', { name: /广州往来集团/ }))
 }
-export function navButton(name: '合同录入' | '合同录入与草稿' | '资金与利润' | '经营透视' | '收付款提醒' | '业务项目' | '合同归组' | '业务总览' | '合同管理' | '合同台账' | '基础档案' | '业务地图' | '全局台账') {
+export function navButton(name: '合同录入' | '合同录入与草稿' | '资金与利润' | '经营透视' | '收付款提醒' | '业务项目' | '合同归组' | '业务总览' | '合同管理' | '合同台账' | '履约核算' | '基础档案' | '业务地图' | '全局台账') {
   const mapped = name === '合同录入与草稿' ? '合同录入'
     : name === '资金与利润' ? '经营透视'
       : (name === '业务项目' || name === '业务地图' || name === '业务总览') ? '合同归组'
-        : (name === '全局台账' || name === '合同台账') ? '合同管理'
+        : (name === '全局台账' || name === '合同管理') ? '合同台账'
           : name
   return within(screen.getByRole('navigation', { name: 'Richer 主导航' })).getByRole('button', { name: mapped })
 }
@@ -56,16 +56,18 @@ export function openOrderEntry() {
   fireEvent.click(screen.getByRole('tab', { name: /费用与附件/ }))
 }
 export function openGlobalLedger(tab: '合同' | '订单' | '对账' = '合同') {
-  fireEvent.click(navButton('合同管理'))
-  const tabEl = screen.queryByRole('tab', { name: tab })
-  if (tabEl) fireEvent.click(tabEl)
+  if (tab === '订单') {
+    fireEvent.click(navButton('履约核算'))
+    return
+  }
+  fireEvent.click(navButton('合同台账'))
 }
 export function getBusinessAnalysisRow(code = 'TD-001') {
   const table = screen.getByRole('table', { name: '合同归组列表' })
   return within(table).getByRole('row', { name: new RegExp(code) })
 }
 export function openContractActions(contractNumber = 'PO-001') {
-  const table = screen.queryByRole('table', { name: '合同管理' }) ?? screen.getByRole('table', { name: '当前项目合同' })
+  const table = screen.queryByRole('table', { name: '合同台账' }) ?? screen.getByRole('table', { name: '当前项目合同' })
   fireEvent.click(within(table).getByRole('row', { name: `打开合同 ${contractNumber} 操作` }))
   return screen.getByRole('menu', { name: `合同 ${contractNumber} 操作` })
 }
@@ -233,6 +235,25 @@ const responses: Record<string, unknown> = {
   [`${API}/customer-titles`]: { customerTitles: [] },
   [`${API}/trade-deals`]: { tradeDeals: [deal] }, [`${API}/legal-contracts`]: { legalContracts: [legalContract] }, [`${API}/contract-links`]: { contractLinks: [] }, [`${API}/other-costs`]: { otherCosts: [] }, [`${API}/executions`]: { executions: [execution] }, [`${API}/freight-orders`]: { freightOrders: [] }, [`${API}/settlement-periods`]: { settlementPeriods: [] }, [`${API}/documents`]: { documents: [] },
   [`${API}/reporting/summary`]: { summary: reportingSummary },
+  [`${API}/fulfillment/overview`]: {
+    overview: {
+      summary: {
+        totalFeedCount: 0,
+        pendingPickupCount: 0,
+        syncedCount: 0,
+        readyToSyncCount: 0,
+        pendingQuoteCount: 0,
+        unallocatedVehicleCount: 0,
+        unresolvedVarianceCount: 0,
+        inTransitCount: 0,
+        actualReceivedCount: 0,
+      },
+      items: [],
+      vehicleGroups: [],
+      pendingQuoteItems: [],
+      varianceCandidates: [],
+    },
+  },
   [`${API}/audit`]: { auditEvents: [{ id: 'a-1', action: 'execution.posted', actorAuthUserId: 'u-1', targetType: 'execution', targetId: 'e-1', reason: 'Richer business operation', createdAt: '2026-08-02T00:00:00Z' }] },
 }
 function mockApi(overrides: Record<string, unknown> = {}, postStatus = 201, logoutStatus = 200) {

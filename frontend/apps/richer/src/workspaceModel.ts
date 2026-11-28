@@ -8,6 +8,7 @@ export type View =
   | "finance"
   | "business"
   | "globalLedger"
+  | "fulfillmentCosting"
   | "folioGroups"
   | "folioCounterparties"
   | "folioOwnEntities"

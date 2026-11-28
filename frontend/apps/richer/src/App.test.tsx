@@ -20,7 +20,7 @@ afterEach(() => {
 })
 
 describe('Richer pure read-only navigation shell', () => {
-  it('renders 经营透视, 收付款提醒, read-only 合同归组/合同管理 and read-only Folio without 合同录入', async () => {
+  it('renders 经营透视, 收付款提醒, read-only 合同归组/合同台账/履约核算 and read-only Folio without 合同录入', async () => {
     mockApi()
     render(<App />)
 
@@ -28,7 +28,8 @@ describe('Richer pure read-only navigation shell', () => {
     expect(screen.getAllByRole('button', { name: '经营透视' }).length).toBeGreaterThan(0)
     expect(screen.getAllByRole('button', { name: '收付款提醒' }).length).toBeGreaterThan(0)
     expect(screen.getAllByRole('button', { name: '合同归组' }).length).toBeGreaterThan(0)
-    expect(screen.getAllByRole('button', { name: '合同管理' }).length).toBeGreaterThan(0)
+    expect(screen.getAllByRole('button', { name: '合同台账' }).length).toBeGreaterThan(0)
+    expect(screen.getAllByRole('button', { name: '履约核算' }).length).toBeGreaterThan(0)
     expect(screen.queryByRole('button', { name: '合同录入' })).not.toBeInTheDocument()
 
     // Visiting ?view=entry redirects cleanly to 经营透视
@@ -45,5 +46,38 @@ describe('Richer pure read-only navigation shell', () => {
     expect(await screen.findByRole('table', { name: '合同归组列表' })).toBeInTheDocument()
     expect(window.location.search).toContain('view=business')
     expect(screen.getAllByRole('button', { name: '合同归组' })[0]).toHaveAttribute('aria-current', 'page')
+  })
+
+  it('redirects legacy operations and globalLedger orders bookmarks to 履约核算 with standard WorkspaceTabsPage', async () => {
+    window.history.replaceState({}, '', '/trada/richer/?view=globalLedger&subview=orders')
+    mockApi()
+    render(<App />)
+
+    expect(await screen.findByRole('tablist', { name: '履约核算视角' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '履约核算' })).toBeInTheDocument()
+    expect(window.location.search).toContain('view=fulfillmentCosting')
+    expect(screen.getAllByRole('button', { name: '履约核算' })[0]).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByRole('tab', { name: /履约核算台账/ })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('tab', { name: /同车运费分摊/ })).toBeInTheDocument()
+
+    cleanup()
+    window.history.replaceState({}, '', '/trada/richer/?view=operations')
+    mockApi()
+    render(<App />)
+
+    expect(await screen.findByRole('tablist', { name: '履约核算视角' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '履约核算' })).toBeInTheDocument()
+    expect(window.location.search).toContain('view=fulfillmentCosting')
+  })
+
+  it('uses standard WorkspaceTabsPage for deal detail tabs inside 合同归组', async () => {
+    window.history.replaceState({}, '', '/trada/richer/?view=business&deal=d-1')
+    mockApi()
+    render(<App />)
+
+    expect(await screen.findByRole('tablist', { name: '业务项目详情标签' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: '概览与测算' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('tab', { name: /采销合同/ })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: /费用与附件/ })).toBeInTheDocument()
   })
 })

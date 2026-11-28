@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react"
 import { ChoiceSelectControl } from "@trada/ui/choiceSelect"
 import { DynamicSummary } from "@trada/ui/dynamicSummary"
-import { Button, TextAction } from "@trada/ui/controls"
+import { Button, SegmentedControl, TextAction } from "@trada/ui/controls"
 import { Stack } from "@trada/ui/layout"
 import { Panel } from "@trada/ui/surfaces"
 import { EmptyState, ErrorState, LoadingState } from "@trada/ui/states"
@@ -449,44 +449,17 @@ export function Reports({
         <Panel
           title="多维经营透视"
           actions={
-            <div className="richer-dimension-tabs" role="tablist" aria-label="透视维度">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={dimension === "contracts"}
-                className={dimension === "contracts" ? "richer-dimension-tab is-active" : "richer-dimension-tab"}
-                onClick={() => setDimension("contracts")}
-              >
-                按合同组 / 单合同（{visibleDeals.length}）
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={dimension === "customers"}
-                className={dimension === "customers" ? "richer-dimension-tab is-active" : "richer-dimension-tab"}
-                onClick={() => setDimension("customers")}
-              >
-                按客户（{visibleCustomers.length}）
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={dimension === "tradeTypes"}
-                className={dimension === "tradeTypes" ? "richer-dimension-tab is-active" : "richer-dimension-tab"}
-                onClick={() => setDimension("tradeTypes")}
-              >
-                按贸易类型（{visibleTradeTypes.length}）
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={dimension === "months"}
-                className={dimension === "months" ? "richer-dimension-tab is-active" : "richer-dimension-tab"}
-                onClick={() => setDimension("months")}
-              >
-                按时间（{visibleMonths.length}）
-              </button>
-            </div>
+            <SegmentedControl
+              ariaLabel="透视维度"
+              value={dimension}
+              onChange={setDimension}
+              options={[
+                { value: "contracts", label: `按合同组 / 单合同（${visibleDeals.length}）` },
+                { value: "customers", label: `按客户（${visibleCustomers.length}）` },
+                { value: "tradeTypes", label: `按贸易类型（${visibleTradeTypes.length}）` },
+                { value: "months", label: `按时间（${visibleMonths.length}）` },
+              ]}
+            />
           }
         >
           {dimension === "contracts" ? (

@@ -3,7 +3,7 @@ import { folioReferenceLabel } from '../folioReferenceLabel'
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react"
 import { Archive, FolderPlus, Plus, RefreshCw, Trash2 } from "lucide-react"
 import { ChoiceSelectControl } from "@trada/ui/choiceSelect"
-import { Button, CopyButton, TextAction } from "@trada/ui/controls"
+import { Button, CopyButton, SegmentedControl, TextAction } from "@trada/ui/controls"
 import { FloatingPopover } from "@trada/ui/floating"
 import { SearchField } from "@trada/ui/form"
 import { PageActions, Stack } from "@trada/ui/layout"
@@ -740,27 +740,21 @@ export function ContractsView({
         ) : undefined}
       >
         {!deal ? (
-          <div className="richer-dimension-tabs" role="tablist" aria-label="合同快捷筛选" style={{ marginBottom: 12 }}>
-            {([
-              ["all", `全部（${quickFilterCounts.all}）`],
-              ["ungrouped", `未归组（${quickFilterCounts.ungrouped}）`],
-              ["draft", `待核对（${quickFilterCounts.draft}）`],
-              ["gaps", `有缺口（${quickFilterCounts.gaps}）`],
-              ["framework_unquoted", `框架待补报价（${quickFilterCounts.framework_unquoted}）`],
-              ["effective", `已生效（${quickFilterCounts.effective}）`],
-              ["archived", `已归档（${quickFilterCounts.archived}）`],
-            ] as const).map(([key, label]) => (
-              <button
-                key={key}
-                type="button"
-                role="tab"
-                aria-selected={quickFilter === key}
-                className={quickFilter === key ? "richer-dimension-tab is-active" : "richer-dimension-tab"}
-                onClick={() => setQuickFilter(key)}
-              >
-                {label}
-              </button>
-            ))}
+          <div style={{ marginBottom: 12 }}>
+            <SegmentedControl
+              ariaLabel="合同快捷筛选"
+              value={quickFilter}
+              onChange={setQuickFilter}
+              options={[
+                { value: "all", label: `全部（${quickFilterCounts.all}）` },
+                { value: "ungrouped", label: `未归组（${quickFilterCounts.ungrouped}）` },
+                { value: "draft", label: `待核对（${quickFilterCounts.draft}）` },
+                { value: "gaps", label: `有缺口（${quickFilterCounts.gaps}）` },
+                { value: "framework_unquoted", label: `框架待补报价（${quickFilterCounts.framework_unquoted}）` },
+                { value: "effective", label: `已生效（${quickFilterCounts.effective}）` },
+                { value: "archived", label: `已归档（${quickFilterCounts.archived}）` },
+              ]}
+            />
           </div>
         ) : null}
 
@@ -845,10 +839,10 @@ export function ContractsView({
         </TableToolbar>
 
         <DataTable
-          ariaLabel={deal ? "当前归组合同" : "合同管理"}
+          ariaLabel={deal ? "当前归组合同" : "合同台账"}
           collapsedGroupKeys={collapsedGroups}
           columns={contractColumns}
-          emptyMessage={scopedContracts.length ? "调整筛选条件。" : deal ? "点击右上角「新增合同」，或在「合同管理」勾选合同批量移入本归组。" : "请前往 Pacta 或 Folio 录入采购/销售合同，保存后将自动同步至此。"}
+          emptyMessage={scopedContracts.length ? "调整筛选条件。" : deal ? "点击右上角「新增合同」，或在「合同台账」勾选合同批量移入本归组。" : "请前往 Pacta 或 Folio 录入采购/销售合同，保存后将自动同步至此。"}
           emptyTitle={scopedContracts.length ? "没有匹配的合同" : deal ? "当前归组暂无合同" : "暂无合同"}
           getRowProps={({ contract: row }) => ({
             "aria-label": canOpenActions ? `打开合同 ${row.contractNumber} 操作` : undefined,

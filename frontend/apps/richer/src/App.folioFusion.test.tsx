@@ -120,7 +120,7 @@ describe('Richer read-only Folio fusion', () => {
 
     await screen.findByText('经营透视摘要')
     openGlobalLedger()
-    const table = await screen.findByRole('table', { name: '合同管理' })
+    const table = await screen.findByRole('table', { name: '合同台账' })
     fireEvent.click(within(table).getByRole('button', { name: 'PO-001' }))
     const detailsDialog = await screen.findByRole('dialog', { name: /采购合同 PO-001/ })
     expect(within(detailsDialog).getByRole('link', { name: /去 Pacta 查看/ })).toBeInTheDocument()

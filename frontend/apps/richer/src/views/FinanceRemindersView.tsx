@@ -2,7 +2,7 @@ import { useDeferredValue, useMemo, useState } from "react"
 import { CheckCircle2, ExternalLink, RotateCcw } from "lucide-react"
 import { isReadOnlyPreviewActive } from "@trada/shared/browserTransport"
 import { ChoiceSelectControl } from "@trada/ui/choiceSelect"
-import { TextAction } from "@trada/ui/controls"
+import { SegmentedControl, TextAction } from "@trada/ui/controls"
 import { SearchField } from "@trada/ui/form"
 import { RowActions, Stack } from "@trada/ui/layout"
 import { EmptyState } from "@trada/ui/states"
@@ -684,35 +684,16 @@ export function FinanceRemindersView({
       <Panel
         title="收付款提醒清单"
         actions={
-          <div className="richer-dimension-tabs" role="tablist" aria-label="收付款提醒分类">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === "payable"}
-              className={tab === "payable" ? "richer-dimension-tab is-active" : "richer-dimension-tab"}
-              onClick={() => setTab("payable")}
-            >
-              应付打款提醒（{payables.length}）
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === "receivable"}
-              className={tab === "receivable" ? "richer-dimension-tab is-active" : "richer-dimension-tab"}
-              onClick={() => setTab("receivable")}
-            >
-              应收回款提醒（{receivables.length}）
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === "missing"}
-              className={tab === "missing" ? "richer-dimension-tab is-active" : "richer-dimension-tab"}
-              onClick={() => setTab("missing")}
-            >
-              待补账期/日期（{missingItems.length}）
-            </button>
-          </div>
+          <SegmentedControl
+            ariaLabel="收付款提醒分类"
+            value={tab}
+            onChange={setTab}
+            options={[
+              { value: "payable", label: `应付打款提醒（${payables.length}）` },
+              { value: "receivable", label: `应收回款提醒（${receivables.length}）` },
+              { value: "missing", label: `待补账期/日期（${missingItems.length}）` },
+            ]}
+          />
         }
       >
         <TableToolbar

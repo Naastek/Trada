@@ -19,7 +19,7 @@ import { AppShell,MobileMenuLogoutAction } from "@trada/ui/shell"
 import { ErrorState,FullscreenState,LoadingState,SuccessState } from "@trada/ui/states"
 import { Page, useConfirmDialog } from "@trada/ui/surfaces"
 import { DeletionNoticeCenter, type DeletionNoticeAdapter } from "@trada/ui/deletionNotices"
-import { BarChart3,BookUser,Building2,CalendarClock,FileText,FolderKanban,Gauge,LogOut,Package,RefreshCw,ScrollText,Settings,ShieldCheck,Users } from "lucide-react"
+import { BarChart3,BookUser,Building2,Calculator,CalendarClock,FileText,FolderKanban,Gauge,LogOut,Package,RefreshCw,ScrollText,Settings,ShieldCheck,Users } from "lucide-react"
 import { lazy,Suspense,useCallback,useEffect,useMemo,useRef,useState } from "react"
 import { useIdleChunkPreload, type ChunkPreloadItem } from "@trada/ui/chunkPreload"
 import { ApiError,folioNoticeRequest,RICHER_SESSION_EXPIRED_EVENT,richerApi,type Bootstrap,type TradeDeal } from "./api"
@@ -52,7 +52,8 @@ type NavigationSubviews = {
 
 type CompletedDraftDestination =
   | { kind: "business"; deal: TradeDeal; tab: BusinessMapTab; label: string }
-  | { kind: "globalLedger"; tab: GlobalLedgerTab; label: string };
+  | { kind: "globalLedger"; tab: GlobalLedgerTab; label: string }
+  | { kind: "fulfillmentCosting"; label: string };
 
 function completedDraftDestination(draft: InputDraft, boot: Bootstrap): CompletedDraftDestination | null {
   const completedResourceType = draft.completedResourceType;
@@ -75,11 +76,11 @@ function completedDraftDestination(draft: InputDraft, boot: Bootstrap): Complete
   if (completedResourceType === "freight_order") {
     const freight = boot.freightOrders.find((row) => row.id === completedResourceId);
     const execution = freight?.allocations.map((allocation) => boot.executions.find((row) => row.id === allocation.executionId)).find(Boolean);
-    return business(execution?.dealId, "orders", "运费记录") ?? { kind: "globalLedger", tab: "orders", label: "运费记录" };
+    return business(execution?.dealId, "orders", "运费记录") ?? { kind: "fulfillmentCosting", label: "运费记录" };
   }
   if (completedResourceType === "other_cost") return business(boot.otherCosts.find((row) => row.id === completedResourceId)?.dealId, "orders", "其他成本记录");
   if (completedResourceType === "settlement_period") return business(boot.settlementPeriods.find((row) => row.id === completedResourceId)?.dealId, "settlements", "对账记录");
-  if (completedResourceType === "party" && boot.parties.some((row) => row.id === completedResourceId)) return { kind: "globalLedger", tab: "contracts", label: "合同管理" };
+  if (completedResourceType === "party" && boot.parties.some((row) => row.id === completedResourceId)) return { kind: "globalLedger", tab: "contracts", label: "合同台账" };
   return null;
 }
 
@@ -99,7 +100,8 @@ const NAV: Array<{
   { view: "analysis", label: "经营透视", icon: Gauge, group: "经营与财务" },
   { view: "finance", label: "收付款提醒", icon: CalendarClock, group: "经营与财务" },
   { view: "business", label: "合同归组", icon: FolderKanban, group: "合同与业务" },
-  { view: "globalLedger", label: "合同管理", icon: FileText, group: "合同与业务" },
+  { view: "globalLedger", label: "合同台账", icon: FileText, group: "合同与业务" },
+  { view: "fulfillmentCosting", label: "履约核算", icon: Calculator, group: "合同与业务" },
   { view: "folioGroups", label: "往来集团", icon: Users, group: "Folio" },
   { view: "folioCounterparties", label: "往来主体", icon: BookUser, group: "Folio" },
   { view: "folioOwnEntities", label: "我方主体", icon: Building2, group: "Folio" },
@@ -124,19 +126,25 @@ const CONTRACT_VIEW_MODES = new Set<ContractViewMode>(["calendar", "ledger"]);
 function readNavigationState(): { requestedView: View | null; subviews: NavigationSubviews; legacyTasksBookmark: boolean } {
   const params = new URLSearchParams(window.location.search);
   const requestedViewValue = params.get("view");
+  const requestedSubview = params.get("subview");
   const legacyTasksBookmark = requestedViewValue === "tasks";
+  const isFulfillmentBookmark =
+    requestedViewValue === "fulfillmentCosting" ||
+    requestedViewValue === "operations" ||
+    (requestedViewValue === "globalLedger" && requestedSubview === "orders");
   const requestedView = legacyTasksBookmark
     ? "business"
     : requestedViewValue === "masterData"
       ? "folioCounterparties"
     : requestedViewValue === "entry" || requestedViewValue === "contract-entry"
       ? "analysis"
-    : requestedViewValue === "contracts" || requestedViewValue === "operations" || requestedViewValue === "settlements"
+    : isFulfillmentBookmark
+      ? "fulfillmentCosting"
+    : requestedViewValue === "contracts" || requestedViewValue === "settlements"
       ? "globalLedger"
       : NAV.some((item) => item.view === requestedViewValue) ? requestedViewValue as View : null;
-  const requestedSubview = params.get("subview");
   const requestedLedgerView = params.get("ledgerView") ?? requestedSubview;
-  const globalLedger = requestedViewValue === "operations" ? "orders" : requestedViewValue === "settlements" ? "reconciliation" : requestedViewValue === "contracts" ? "contracts" : GLOBAL_LEDGER_TABS.has(requestedSubview as GlobalLedgerTab) ? requestedSubview as GlobalLedgerTab : DEFAULT_NAVIGATION_SUBVIEWS.globalLedger;
+  const globalLedger = requestedViewValue === "settlements" ? "reconciliation" : requestedViewValue === "contracts" ? "contracts" : GLOBAL_LEDGER_TABS.has(requestedSubview as GlobalLedgerTab) && requestedSubview !== "orders" ? requestedSubview as GlobalLedgerTab : DEFAULT_NAVIGATION_SUBVIEWS.globalLedger;
   return {
     requestedView,
     legacyTasksBookmark,
@@ -160,9 +168,8 @@ function replaceNavigationState(view: View, subviews: NavigationSubviews) {
     if (params.get("tab") === "contracts") params.set("ledgerView", subviews.contracts);
   }
   else if (view === "globalLedger") {
-    params.set("subview", subviews.globalLedger);
-    if (subviews.globalLedger === "contracts") params.set("ledgerView", subviews.contracts);
-    else params.delete("ledgerView");
+    params.delete("subview");
+    params.set("ledgerView", subviews.contracts);
   }
   else params.delete("subview");
   if (view !== "globalLedger" && view !== "business") params.delete("ledgerView");
@@ -364,6 +371,11 @@ export default function App() {
     setView("business");
   }, [view]);
   const navigateToGlobalLedger = useCallback((nextTab: GlobalLedgerTab) => {
+    if (nextTab === "orders") {
+      setView("fulfillmentCosting");
+      replaceNavigationState("fulfillmentCosting", navigationSubviews);
+      return;
+    }
     setGlobalLedgerTab(nextTab);
     setView("globalLedger");
     replaceNavigationState("globalLedger", { ...navigationSubviews, globalLedger: nextTab });
@@ -411,6 +423,11 @@ export default function App() {
         setGlobalLedgerTab(destination.tab);
         setView("globalLedger");
         replaceNavigationState("globalLedger", { ...navigationSubviews, globalLedger: destination.tab });
+        return;
+      }
+      if (destination.kind === "fulfillmentCosting") {
+        setView("fulfillmentCosting");
+        replaceNavigationState("fulfillmentCosting", navigationSubviews);
         return;
       }
     } catch (cause) {
@@ -625,7 +642,7 @@ export default function App() {
       }
       return;
     }
-    if (!target) { navigateToGlobalLedger("orders"); return; }
+    if (!target) { navigateToView("fulfillmentCosting"); return; }
     if (target.kind === "portfolios") { const row = boot.businessPortfolios.find(row => row.id === target.id); if (row && boot.capabilities.manageBusinessPortfolios) openWorkflow({ kind: "businessPortfolioEdit", businessPortfolio: row }); return; }
     if (!boot.capabilities.manageMasterData) { notify("请联系有资料维护权限的管理员处理。", "info"); return; }
     if (target.kind === "customerGroups") openWorkflow({ kind: "customerGroupEdit", customerGroup: boot.customerGroups.find(row => row.id === target.id) });
@@ -634,7 +651,12 @@ export default function App() {
     if (target.kind === "categories") openWorkflow({ kind: "categoryEdit", category: boot.categories.find(row => row.id === target.id) });
     if (target.kind === "entities") openWorkflow({ kind: "ownEntityEdit", ownEntity: boot.ownEntities.find(row => row.id === target.id) });
   };
-  const usesWorkspaceTabsPage = view === "globalLedger" || view === "entry" || FOLIO_CATALOG_VIEWS.has(view);
+  const usesWorkspaceTabsPage =
+    view === "globalLedger" ||
+    view === "fulfillmentCosting" ||
+    view === "entry" ||
+    FOLIO_CATALOG_VIEWS.has(view) ||
+    (view === "business" && businessMapDealSelected);
   const showDeletionNotices = !isReadOnlyPreviewActive();
   const showWorkflowActions = view !== "settings" && !(view === "business" && businessMapDealSelected);
   const pageActions = showDeletionNotices || showWorkflowActions ? (

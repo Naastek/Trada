@@ -1,4 +1,4 @@
-import { useCallback, useDeferredValue, useEffect, useMemo, useState } from "react"
+import { useCallback, useDeferredValue, useEffect, useMemo, useState, type ReactNode } from "react"
 import { RefreshCw, CheckCircle2, ExternalLink } from "lucide-react"
 import { CheckboxField } from "@trada/ui/checkbox"
 import { ChoiceSelectControl } from "@trada/ui/choiceSelect"
@@ -6,8 +6,9 @@ import { Button, TextAction } from "@trada/ui/controls"
 import { Field, FormGrid, SearchField, SelectField } from "@trada/ui/form"
 import { PageActions, RowActions, Stack } from "@trada/ui/layout"
 import { EmptyState, ErrorState, LoadingState } from "@trada/ui/states"
-import { Modal, ModalActions, Panel } from "@trada/ui/surfaces"
+import { Modal, ModalActions, Page, Panel } from "@trada/ui/surfaces"
 import { DataTable, TableToolbar, type DataTableColumn } from "@trada/ui/table"
+import { WorkspaceTabsPage } from "@trada/ui/workspaceTabs"
 import {
   richerApi,
   type Bootstrap,
@@ -69,10 +70,14 @@ export function FulfillmentCostingView({
   boot,
   onOpen,
   onReload,
+  actions,
+  notices,
 }: {
   boot: Bootstrap
   onOpen: (selection: Selection) => void
   onReload: () => void
+  actions?: ReactNode
+  notices?: ReactNode
 }) {
   const [subTab, setSubTab] = useState<SubTab>("feed")
   const [overview, setOverview] = useState<RicherFulfillmentOverview | null>(null)
@@ -323,11 +328,25 @@ export function FulfillmentCostingView({
   const canResolveVariance = false
 
   if (loading && !overview) {
-    return <LoadingState message="正在读取 Pacta 履约与同车运费数据…" />
+    return (
+      <Page title="履约核算" action={actions}>
+        <Stack>
+          {notices}
+          <LoadingState message="正在读取 Pacta 履约与同车运费数据…" />
+        </Stack>
+      </Page>
+    )
   }
 
   if (loadError && !overview) {
-    return <ErrorState message={loadError} action={<Button onClick={() => void loadOverview()}>重试</Button>} />
+    return (
+      <Page title="履约核算" action={actions}>
+        <Stack>
+          {notices}
+          <ErrorState message={loadError} action={<Button onClick={() => void loadOverview()}>重试</Button>} />
+        </Stack>
+      </Page>
+    )
   }
 
   const summary = overview?.summary ?? {
@@ -345,95 +364,71 @@ export function FulfillmentCostingView({
   const varianceContract = varianceContractId ? contractsById.get(varianceContractId) : undefined
 
   return (
-    <Stack>
-      <Panel
-        title="履约与运费核算"
-        actions={
-          <PageActions>
-            {canSync ? (
-              <Button
-                variant="primary"
-                icon={<RefreshCw size={15} />}
-                disabled={syncing}
-                onClick={() => void handleSync()}
-              >
-                {syncing ? "正在同步…" : "同步履约并计价"}
-              </Button>
-            ) : null}
-          </PageActions>
-        }
-      >
-        <div className="richer-metrics">
-          <Metric
-            label="已同步入账"
-            value={`${summary.syncedCount} 笔`}
-            tone="positive"
-            note={`在途预估 ${summary.inTransitCount} · 实收核定 ${summary.actualReceivedCount}`}
-          />
-          <Metric
-            label="待同步 / 待更新"
-            value={`${summary.readyToSyncCount} 笔`}
-            tone={summary.readyToSyncCount > 0 ? "warning" : undefined}
-            note={`已下单待提 ${summary.pendingPickupCount} 笔`}
-          />
-          <Metric
-            label="待分摊车次"
-            value={`${summary.unallocatedVehicleCount} 车`}
-            tone={summary.unallocatedVehicleCount > 0 ? "warning" : undefined}
-            note={`共 ${overview?.vehicleGroups.length ?? 0} 个同车分组`}
-          />
-          <Metric
-            label="待补报价 / 途损待处理"
-            value={`${summary.pendingQuoteCount} / ${summary.unresolvedVarianceCount}`}
-            tone={summary.pendingQuoteCount > 0 || summary.unresolvedVarianceCount > 0 ? "critical" : "positive"}
-            note="补录报价后自动重算，途损可一键登记赔付"
-          />
-        </div>
-      </Panel>
-
-      <Panel
-        title="履约核算明细"
-        actions={
-          <div className="richer-dimension-tabs" role="tablist" aria-label="履约核算视角">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={subTab === "feed"}
-              className={subTab === "feed" ? "richer-dimension-tab is-active" : "richer-dimension-tab"}
-              onClick={() => setSubTab("feed")}
-            >
-              履约核算台账（{overview?.items.length ?? 0}）
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={subTab === "vehicles"}
-              className={subTab === "vehicles" ? "richer-dimension-tab is-active" : "richer-dimension-tab"}
-              onClick={() => setSubTab("vehicles")}
-            >
-              同车运费分摊（{overview?.vehicleGroups.length ?? 0}）
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={subTab === "pendingQuotes"}
-              className={subTab === "pendingQuotes" ? "richer-dimension-tab is-active" : "richer-dimension-tab"}
-              onClick={() => setSubTab("pendingQuotes")}
-            >
-              待补报价履约（{overview?.pendingQuoteItems.length ?? 0}）
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={subTab === "variances"}
-              className={subTab === "variances" ? "richer-dimension-tab is-active" : "richer-dimension-tab"}
-              onClick={() => setSubTab("variances")}
-            >
-              途损特殊单候选（{overview?.varianceCandidates.length ?? 0}）
-            </button>
-          </div>
-        }
-      >
+    <>
+    <WorkspaceTabsPage
+      title="履约核算"
+      label="履约核算视角"
+      value={subTab}
+      onChange={setSubTab}
+      actions={actions}
+      beforeTabs={
+        <Stack>
+          {notices}
+          <Panel
+            title="履约与运费核算"
+            actions={
+              <PageActions>
+                {canSync ? (
+                  <Button
+                    variant="primary"
+                    icon={<RefreshCw size={15} />}
+                    disabled={syncing}
+                    onClick={() => void handleSync()}
+                  >
+                    {syncing ? "正在同步…" : "同步履约并计价"}
+                  </Button>
+                ) : null}
+              </PageActions>
+            }
+          >
+            <div className="richer-metrics">
+              <Metric
+                label="已同步入账"
+                value={`${summary.syncedCount} 笔`}
+                tone="positive"
+                note={`在途预估 ${summary.inTransitCount} · 实收核定 ${summary.actualReceivedCount}`}
+              />
+              <Metric
+                label="待同步 / 待更新"
+                value={`${summary.readyToSyncCount} 笔`}
+                tone={summary.readyToSyncCount > 0 ? "warning" : undefined}
+                note={`已下单待提 ${summary.pendingPickupCount} 笔`}
+              />
+              <Metric
+                label="待分摊车次"
+                value={`${summary.unallocatedVehicleCount} 车`}
+                tone={summary.unallocatedVehicleCount > 0 ? "warning" : undefined}
+                note={`共 ${overview?.vehicleGroups.length ?? 0} 个同车分组`}
+              />
+              <Metric
+                label="待补报价 / 途损待处理"
+                value={`${summary.pendingQuoteCount} / ${summary.unresolvedVarianceCount}`}
+                tone={summary.pendingQuoteCount > 0 || summary.unresolvedVarianceCount > 0 ? "critical" : "positive"}
+                note="补录报价后自动重算，途损可一键登记赔付"
+              />
+            </div>
+          </Panel>
+        </Stack>
+      }
+      options={[
+        { value: "feed", label: `履约核算台账（${overview?.items.length ?? 0}）` },
+        { value: "vehicles", label: `同车运费分摊（${overview?.vehicleGroups.length ?? 0}）` },
+        { value: "pendingQuotes", label: `待补报价履约（${overview?.pendingQuoteItems.length ?? 0}）` },
+        { value: "variances", label: `途损特殊单候选（${overview?.varianceCandidates.length ?? 0}）` },
+      ]}
+    >
+      <Stack>
+      <Panel title="履约核算明细">
         {(subTab === "feed" || subTab === "vehicles") ? (
           <TableToolbar
             label="筛选履约核算"
@@ -847,6 +842,8 @@ export function FulfillmentCostingView({
           )
         ) : null}
       </Panel>
+      </Stack>
+    </WorkspaceTabsPage>
 
       <Modal
         open={Boolean(freightTarget)}
@@ -1046,6 +1043,6 @@ export function FulfillmentCostingView({
           </Button>
         </ModalActions>
       </Modal>
-    </Stack>
+    </>
   )
 }
