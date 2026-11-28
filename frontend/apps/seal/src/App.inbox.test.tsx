@@ -135,7 +135,7 @@ describe('Seal inbox task presentation and cleanup', () => {
     const selector = await screen.findByRole('tablist', {name:'飞书审批附件列表'})
     expect(within(selector).getAllByRole('tab')).toHaveLength(2)
     expect(within(screen.getByRole('complementary', {name:'操作细节'})).queryByText('审批附件')).not.toBeInTheDocument()
-    expect(screen.getByRole('button', {name:'关闭任务'})).toHaveClass('danger-button')
+    expect(screen.getByRole('button', {name:'关闭任务'})).toHaveClass('danger-subtle-button')
   })
 
   it('keeps a split batch represented in each administrator owner column', async () => {

@@ -394,7 +394,7 @@ export function ContractsView({
               {!lifecycleLocked && boot.capabilities.settle && actionMenuEntryStatus === "draft" ? <Button role="menuitem" variant="primary" onClick={() => void activateContract(actionMenuContract)}>完成合同录入</Button> : null}
               {!lifecycleLocked && boot.capabilities.settle && actionMenuContract.status === "effective" ? <Button icon={<Archive size={15} />} role="menuitem" variant="secondary" onClick={() => void archiveContract(actionMenuContract)}>归档合同</Button> : null}
               {!lifecycleLocked && boot.capabilities.settle && actionMenuContract.status === "archived" ? <Button icon={<RefreshCw size={15} />} role="menuitem" variant="secondary" onClick={() => void restoreContract(actionMenuContract)}>恢复归档合同</Button> : null}
-              {!lifecycleLocked && actionMenuCanDelete && boot.capabilities.manageContracts ? <Button icon={<Trash2 size={15} />} role="menuitem" variant="danger" onClick={() => void deleteContract(actionMenuContract)}>删除合同</Button> : null}
+              {!lifecycleLocked && actionMenuCanDelete && boot.capabilities.manageContracts ? <Button icon={<Trash2 size={15} />} role="menuitem" variant="danger-subtle" onClick={() => void deleteContract(actionMenuContract)}>删除合同</Button> : null}
             </div>
           </div>
         </>

@@ -4,7 +4,7 @@ import { CheckboxField } from "@trada/ui/checkbox"
 import { ChoiceSelectControl } from "@trada/ui/choiceSelect"
 import { Button, TextAction } from "@trada/ui/controls"
 import { Field, FormGrid, SearchField, SelectField } from "@trada/ui/form"
-import { PageActions, Stack } from "@trada/ui/layout"
+import { PageActions, RowActions, Stack } from "@trada/ui/layout"
 import { EmptyState, ErrorState, LoadingState } from "@trada/ui/states"
 import { Modal, ModalActions, Panel } from "@trada/ui/surfaces"
 import { TableEmptyState, TableToolbar } from "@trada/ui/table"
@@ -544,7 +544,7 @@ export function FulfillmentCostingView({
                       <div><strong>{item.contributionMarginAmount ? formatAmount(item.contributionMarginAmount, item.currency ?? "CNY") : "—"}</strong></div>
                     </td>
                     <td>
-                      <div className="richer-row-actions">
+                      <RowActions>
                         {item.syncStatus === "pending_quote" && boot.capabilities.manageContracts ? (
                           <TextAction onClick={() => openQuoteModalForItem(item)}>去补录报价</TextAction>
                         ) : null}
@@ -554,7 +554,7 @@ export function FulfillmentCostingView({
                             if (candidate) openVarianceModal(candidate)
                           }}>登记途损</TextAction>
                         ) : null}
-                      </div>
+                      </RowActions>
                     </td>
                   </tr>
                 )

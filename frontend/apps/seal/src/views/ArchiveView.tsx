@@ -1,4 +1,5 @@
 import { CopyButton, TextAction, TextActionLink } from '@trada/ui/controls'
+import { TableActions } from '@trada/ui/layout'
 import { SearchField } from '@trada/ui/form'
 import { ScrollArea } from '@trada/ui/scrollArea'
 import { StatusBadge, type StatusBadgeTone } from '@trada/ui/states'
@@ -225,9 +226,9 @@ export function ArchiveView({
                           <td>{formatSealDateTime(record.archivedAt || record.updatedAt)}</td>
                           <td>
                             {record.status === 'archived' && canDownloadArchivedPdfs
-                              ? <TextActionLink href={sealedPdfUrl(record.id)}>下载 PDF</TextActionLink>
+                              ? <TableActions><TextActionLink href={sealedPdfUrl(record.id)}>下载 PDF</TextActionLink></TableActions>
                               : record.status === 'closed' && record.sourceFileName && bootstrap && hasSealPermission(bootstrap.currentUser, 'case.read')
-                                ? <TextActionLink href={casePdfUrl(record.id, record.updatedAt)} target="_blank" rel="noreferrer">查看附件</TextActionLink>
+                                ? <TableActions><TextActionLink href={casePdfUrl(record.id, record.updatedAt)} target="_blank" rel="noreferrer">查看附件</TextActionLink></TableActions>
                                 : <span className="muted">{record.status === 'archived' ? '无下载权限' : record.status === 'closed' && !record.sourceFileName ? '仅文字记录' : '仅供查阅'}</span>}
                           </td>
                         </tr>

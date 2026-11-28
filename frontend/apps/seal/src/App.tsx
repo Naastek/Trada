@@ -20,7 +20,7 @@ import { SelectField } from '@trada/ui/form'
 import { PendingCountBadge } from '@trada/ui/pendingCount'
 import { useIdleSessionGuard } from '@trada/ui/sessionGuard'
 import { checkPassAuthSession } from '../../../integrations/passAuthSession'
-import { AppShell,MobileMenuLogoutAction,SidebarFolioGroup,SidebarUserMenu,SidebarUserMenuAction } from '@trada/ui/shell'
+import { AppShell,MobileMenuLogoutAction,SidebarFolioGroup,SidebarNavGroup,SidebarUserMenu,SidebarUserMenuAction } from '@trada/ui/shell'
 import { ContentRefreshTransition } from '@trada/ui/motion'
 import { EmptyState,ErrorState,FullscreenState,LoadingState } from '@trada/ui/states'
 import { Modal,ModalActions,Page,useConfirmDialog } from '@trada/ui/surfaces'
@@ -570,16 +570,18 @@ export default function App() {
             version={getAppReleaseVersion('seal')}
             nav={
               <nav className="nav-list sidebar-main-nav" aria-label="Seal 导航">
-                {SEAL_NAV_ITEMS.filter((item) => item.view !== 'assets' && item.view !== 'feishu').map(({ view, label, icon: Icon }) => (
-                  <div
-                    aria-hidden="true"
-                    className={activeView === view ? 'nav-item active' : 'nav-item'}
-                    key={view}
-                  >
-                    <Icon size={16} />
-                    <span className="nav-item__label">{label}</span>
-                  </div>
-                ))}
+                <SidebarNavGroup label="用印工作">
+                  {SEAL_NAV_ITEMS.filter((item) => item.view !== 'assets' && item.view !== 'feishu').map(({ view, label, icon: Icon }) => (
+                    <div
+                      aria-hidden="true"
+                      className={activeView === view ? 'nav-item active' : 'nav-item'}
+                      key={view}
+                    >
+                      <Icon size={16} />
+                      <span className="nav-item__label">{label}</span>
+                    </div>
+                  ))}
+                </SidebarNavGroup>
               </nav>
             }
             footer={
@@ -661,24 +663,26 @@ export default function App() {
       version={getAppReleaseVersion('seal')}
       nav={
         <nav className="nav-list sidebar-main-nav" aria-label="Seal 导航">
-          {visibleNavItems.filter((item) => item.view !== 'assets' && item.view !== 'feishu').map(({ view, label, icon: Icon }) => {
-            const allowed = canOpenView(view)
-            return (
-            <button
-              className={activeView === view ? 'nav-item active' : 'nav-item'}
-              disabled={!allowed}
-              key={view}
-              title={allowed ? undefined : ADMIN_ONLY_VIEWS.has(view) ? '仅系统管理员可进入' : '当前账号无进入权限'}
-              type="button"
-              {...(allowed ? getPreloadProps(view) : undefined)}
-              onClick={() => requestLeave({ type: 'view', view })}
-            >
-              <Icon size={16} />
-              <span className="nav-item__label">{navigationLabel(view, label)}</span>
-              {view === 'drafts' ? <PendingCountBadge count={visibleFeishuImportFailures.filter(failure => !failure.acknowledged).length} label="审批通知" /> : null}
-            </button>
-            )
-          })}
+          <SidebarNavGroup label="用印工作">
+            {visibleNavItems.filter((item) => item.view !== 'assets' && item.view !== 'feishu').map(({ view, label, icon: Icon }) => {
+              const allowed = canOpenView(view)
+              return (
+              <button
+                className={activeView === view ? 'nav-item active' : 'nav-item'}
+                disabled={!allowed}
+                key={view}
+                title={allowed ? undefined : ADMIN_ONLY_VIEWS.has(view) ? '仅系统管理员可进入' : '当前账号无进入权限'}
+                type="button"
+                {...(allowed ? getPreloadProps(view) : undefined)}
+                onClick={() => requestLeave({ type: 'view', view })}
+              >
+                <Icon size={16} />
+                <span className="nav-item__label">{navigationLabel(view, label)}</span>
+                {view === 'drafts' ? <PendingCountBadge count={visibleFeishuImportFailures.filter(failure => !failure.acknowledged).length} label="审批通知" /> : null}
+              </button>
+              )
+            })}
+          </SidebarNavGroup>
           {visibleNavItems.some((item) => item.view === 'assets') ? (
             <SidebarFolioGroup label="Folio">
               {visibleNavItems.filter((item) => item.view === 'assets').map(({ view, label, icon: Icon }) => {
@@ -699,23 +703,27 @@ export default function App() {
               })}
             </SidebarFolioGroup>
           ) : null}
-          {visibleNavItems.filter((item) => item.view === 'feishu').map(({ view, label, icon: Icon }) => {
-            const allowed = canOpenView(view)
-            return (
-            <button
-              className={activeView === view ? 'nav-item active' : 'nav-item'}
-              disabled={!allowed}
-              key={view}
-              title={allowed ? undefined : ADMIN_ONLY_VIEWS.has(view) ? '仅系统管理员可进入' : '当前账号无进入权限'}
-              type="button"
-              {...(allowed ? getPreloadProps(view) : undefined)}
-              onClick={() => requestLeave({ type: 'view', view })}
-            >
-              <Icon size={16} />
-              <span className="nav-item__label">{navigationLabel(view, label)}</span>
-            </button>
-            )
-          })}
+          {visibleNavItems.some((item) => item.view === 'feishu') ? (
+            <SidebarNavGroup label="集成与管理">
+              {visibleNavItems.filter((item) => item.view === 'feishu').map(({ view, label, icon: Icon }) => {
+                const allowed = canOpenView(view)
+                return (
+                <button
+                  className={activeView === view ? 'nav-item active' : 'nav-item'}
+                  disabled={!allowed}
+                  key={view}
+                  title={allowed ? undefined : ADMIN_ONLY_VIEWS.has(view) ? '仅系统管理员可进入' : '当前账号无进入权限'}
+                  type="button"
+                  {...(allowed ? getPreloadProps(view) : undefined)}
+                  onClick={() => requestLeave({ type: 'view', view })}
+                >
+                  <Icon size={16} />
+                  <span className="nav-item__label">{navigationLabel(view, label)}</span>
+                </button>
+                )
+              })}
+            </SidebarNavGroup>
+          ) : null}
         </nav>
       }
       footer={

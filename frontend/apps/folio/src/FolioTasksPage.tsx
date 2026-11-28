@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowRightLeft, Check, ChevronDown, ChevronRight, RefreshCw, UserRound } from 'lucide-react'
 import { Button, TextAction } from '@trada/ui/controls'
 import { Field, SearchField, SelectField } from '@trada/ui/form'
-import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
+import { EmptyState, ErrorState, LoadingState, StatusBadge } from '@trada/ui/states'
 import { Modal, ModalActions, Page } from '@trada/ui/surfaces'
 import { TableColumnFilter, TableFilterOptions, TableToolbar } from '@trada/ui/table'
 import type { Bootstrap, Catalog, FolioRecord } from './api'
@@ -349,7 +349,7 @@ export function FolioTasksPage({
         <div className="folio-task__summary">
           <button aria-expanded={open} className="folio-task__toggle" type="button" onClick={() => openTask(task)}>{open ? <ChevronDown size={16} /> : <ChevronRight size={16} />}<span><strong>{typeLabel(task.type)}</strong></span></button>
           <div className="folio-task__subject"><strong>{task.label}</strong><span>{task.assignee?.displayName || '未分配'}，更新于 {timeLabel(task.updatedAt)}</span></div>
-          <span className={`folio-task__status folio-task__status--${task.status}`}>{statusLabel(task.status)}</span>
+          <StatusBadge indicator="icon" tone={task.status === 'resolved' ? 'ok' : task.status === 'pending' ? 'warning' : 'neutral'}>{statusLabel(task.status)}</StatusBadge>
         </div>
         {open ? <div className="folio-task__details">
           <dl><div><dt>负责人</dt><dd>{task.assignee?.displayName || '未分配'}</dd></div><div><dt>创建时间</dt><dd>{timeLabel(task.createdAt)}</dd></div>{task.resolvedAt ? <div><dt>解决时间</dt><dd>{timeLabel(task.resolvedAt)}</dd></div> : null}</dl>

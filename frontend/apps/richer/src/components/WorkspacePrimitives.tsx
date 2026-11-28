@@ -1,4 +1,5 @@
 import { ScrollArea } from "@trada/ui/scrollArea"
+import { StatusBadge, type StatusBadgeTone } from "@trada/ui/states"
 import { HelpTip } from "@trada/ui/surfaces"
 import { DataTableColumnGroup, type DataTableColumnSpec } from "@trada/ui/table"
 import { type ReactNode } from "react"
@@ -73,6 +74,13 @@ export function Table({
   );
 }
 
+const STATUS_TONE_MAP: Record<"neutral" | "positive" | "warning" | "critical", StatusBadgeTone> = {
+  neutral: "neutral",
+  positive: "ok",
+  warning: "warning",
+  critical: "danger",
+};
+
 export function Status({
   children,
   tone = "neutral",
@@ -81,7 +89,7 @@ export function Status({
   tone?: "neutral" | "positive" | "warning" | "critical";
 }) {
   return (
-    <span className={`richer-status richer-status--${tone}`}>{children}</span>
+    <StatusBadge indicator="icon" tone={STATUS_TONE_MAP[tone]}>{children}</StatusBadge>
   );
 }
 

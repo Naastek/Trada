@@ -6,7 +6,7 @@ import { Stack } from "@trada/ui/layout";
 import { ScrollArea } from "@trada/ui/scrollArea";
 import { Panel } from "@trada/ui/surfaces";
 import { DataTableColumnGroup, TableEmptyState, type DataTableColumnSpec } from "@trada/ui/table";
-import { EmptyState, ErrorState, LoadingState } from "@trada/ui/states";
+import { EmptyState, ErrorState, LoadingState, StatusBadge, type StatusBadgeTone } from "@trada/ui/states";
 import { Modal } from "@trada/ui/surfaces";
 import { richerApi, type Bootstrap, type BusinessDocument, type Currency, type SettlementPeriod, type TradeDeal } from "./api";
 import type { Selection } from "./workflowTypes";
@@ -175,8 +175,14 @@ function DealTable({
   );
 }
 
+const DEAL_STATUS_TONE_MAP: Record<StatusTone, StatusBadgeTone> = {
+  neutral: "neutral",
+  positive: "ok",
+  warning: "warning",
+};
+
 function Status({ tone = "neutral", children }: { tone?: StatusTone; children: React.ReactNode }) {
-  return <span className={`richer-status richer-status--${tone}`}>{children}</span>;
+  return <StatusBadge indicator="icon" tone={DEAL_STATUS_TONE_MAP[tone]}>{children}</StatusBadge>;
 }
 
 export function BusinessDealOrders({ boot, deal, onOpen }: DealRecordsProps) {

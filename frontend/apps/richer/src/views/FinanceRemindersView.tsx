@@ -4,7 +4,7 @@ import { isReadOnlyPreviewActive } from "@trada/shared/browserTransport"
 import { ChoiceSelectControl } from "@trada/ui/choiceSelect"
 import { TextAction } from "@trada/ui/controls"
 import { SearchField } from "@trada/ui/form"
-import { Stack } from "@trada/ui/layout"
+import { RowActions, Stack } from "@trada/ui/layout"
 import { EmptyState } from "@trada/ui/states"
 import { Panel } from "@trada/ui/surfaces"
 import { TableEmptyState, TableToolbar, TruncatedCell, type DataTableColumnSpec } from "@trada/ui/table"
@@ -848,7 +848,7 @@ export function FinanceRemindersView({
                     <td><TruncatedCell className="richer-cell-muted">{item.basisText}</TruncatedCell></td>
                     <td><Status tone={isSettled ? "positive" : item.statusTone}>{isSettled ? "已付" : item.statusText}</Status></td>
                     <td>
-                      <div className="richer-row-actions">
+                      <RowActions>
                         {canToggleSettlement ? (
                           <TextAction
                             disabled={busyKey === item.id}
@@ -860,7 +860,7 @@ export function FinanceRemindersView({
                         ) : null}
                         {item.contract ? <TextAction onClick={() => onOpen({ kind: "contractDetails", contract: item.contract! })}>查看合同</TextAction> : null}
                         {item.deal ? <TextAction onClick={() => onNavigateToBusinessDeal(item.deal!, "overview")}>进入归组</TextAction> : null}
-                      </div>
+                      </RowActions>
                     </td>
                   </tr>
                 )
@@ -907,7 +907,7 @@ export function FinanceRemindersView({
                     <td><TruncatedCell className="richer-cell-muted">{item.basisText}</TruncatedCell></td>
                     <td><Status tone={isSettled ? "positive" : item.statusTone}>{isSettled ? "已收" : item.statusText}</Status></td>
                     <td>
-                      <div className="richer-row-actions">
+                      <RowActions>
                         {canToggleSettlement ? (
                           <TextAction
                             disabled={busyKey === item.id}
@@ -919,7 +919,7 @@ export function FinanceRemindersView({
                         ) : null}
                         {item.contract ? <TextAction onClick={() => onOpen({ kind: "contractDetails", contract: item.contract! })}>查看合同</TextAction> : null}
                         {item.deal ? <TextAction onClick={() => onNavigateToBusinessDeal(item.deal!, "overview")}>进入归组</TextAction> : null}
-                      </div>
+                      </RowActions>
                     </td>
                   </tr>
                 )
@@ -959,7 +959,7 @@ export function FinanceRemindersView({
                       </div>
                     </td>
                     <td>
-                      <div className="richer-row-actions">
+                      <RowActions>
                         <a
                           className="text-action"
                           href={
@@ -982,7 +982,7 @@ export function FinanceRemindersView({
                           <TextAction onClick={() => onOpen({ kind: "contractDetails", contract: item.contract! })}>查看合同</TextAction>
                         ) : null}
                         {item.deal ? <TextAction onClick={() => onNavigateToBusinessDeal(item.deal!, "overview")}>进入归组</TextAction> : null}
-                      </div>
+                      </RowActions>
                     </td>
                   </tr>
                 ))}

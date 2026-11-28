@@ -2,7 +2,7 @@ import { useDeferredValue, useEffect, useMemo, useState } from "react"
 import { ArrowLeft, ExternalLink, GitFork, List } from "lucide-react"
 import { Button, TextAction } from "@trada/ui/controls"
 import { SearchField } from "@trada/ui/form"
-import { PageActions, Stack } from "@trada/ui/layout"
+import { PageActions, RowActions, Stack } from "@trada/ui/layout"
 import { EmptyState } from "@trada/ui/states"
 import { Panel } from "@trada/ui/surfaces"
 import { TableEmptyState, TableFilterHeader, TableFilterOptions, TableToolbar, type DataTableColumnSpec } from "@trada/ui/table"
@@ -590,7 +590,7 @@ export function DealsView({
                     <Status tone={isActive ? "positive" : "neutral"}>{isActive ? "进行中" : "已归档"}</Status>
                   </td>
                   <td>
-                    <div className="richer-row-actions">
+                    <RowActions>
                       <TextAction onClick={() => openProject(deal, "overview")}>详情</TextAction>
                       <a
                         className="text-action"
@@ -600,7 +600,7 @@ export function DealsView({
                       >
                         去 Pacta 维护
                       </a>
-                    </div>
+                    </RowActions>
                   </td>
                 </tr>
               )

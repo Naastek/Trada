@@ -4,6 +4,7 @@ import { folioReferenceLabel } from './folioReferenceLabel';
 import { Plus } from "lucide-react";
 import { Button, TextAction } from "@trada/ui/controls";
 import { ScrollArea } from "@trada/ui/scrollArea";
+import { StatusBadge, type StatusBadgeTone } from "@trada/ui/states";
 import { HelpTip } from "@trada/ui/surfaces";
 import { DataTableColumnGroup, type DataTableColumnSpec } from "@trada/ui/table";
 import type {
@@ -194,8 +195,15 @@ export function groupContractPairs(boot: Bootstrap, contracts: LegalContract[]):
   return unlinked.length ? [...paired, { kind: "unlinked", key: "unlinked", contracts: unlinked, invalidLinkCount }] : paired;
 }
 
+const PAIR_STATUS_TONE_MAP: Record<"neutral" | "positive" | "warning" | "critical", StatusBadgeTone> = {
+  neutral: "neutral",
+  positive: "ok",
+  warning: "warning",
+  critical: "danger",
+};
+
 function Status({ tone = "neutral", children }: { tone?: "neutral" | "positive" | "warning" | "critical"; children: ReactNode }) {
-  return <span className={`richer-status richer-status--${tone}`}>{children}</span>;
+  return <StatusBadge indicator="icon" tone={PAIR_STATUS_TONE_MAP[tone]}>{children}</StatusBadge>;
 }
 
 function MoreRecords({ children, remaining }: { children: ReactNode; remaining: number }) {

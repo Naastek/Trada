@@ -1,5 +1,5 @@
 .richer-contract-pairs { display: grid; min-width: 0; gap: 16px; }
-.richer-contract-pairs__group { display: grid; min-width: 0; gap: 10px; padding: 12px; border: 1px solid var(--color-border-panel); border-radius: 8px; background: var(--color-surface-subtle); }
+.richer-contract-pairs__group { display: grid; min-width: 0; gap: 10px; padding: 12px; border: 0; border-radius: 8px; background: var(--color-surface-subtle); }
 .richer-contract-pairs__group-heading { display: flex; align-items: end; justify-content: space-between; gap: 12px; }
 .richer-contract-pairs__group-heading > div { display: grid; gap: 3px; min-width: 0; }
 .richer-contract-pairs__group-heading h3, .richer-contract-pairs__group-heading p { margin: 0; }
@@ -7,7 +7,7 @@
 .richer-contract-pairs__group-heading h3 span { color: var(--color-text-secondary); }
 .richer-contract-pairs__group-heading p, .richer-contract-pairs__group-heading > span { color: var(--color-text-secondary); font-size: 12px; line-height: 1.45; }
 .richer-contract-pairs__group-heading > span { flex: 0 0 auto; white-space: nowrap; }
-.richer-contract-pairs__scroll { border: 1px solid var(--color-divider); border-radius: 8px; background: var(--color-surface); }
+.richer-contract-pairs__scroll { border: 0; border-radius: 8px; background: var(--color-surface); }
 .richer-contract-pairs__scroll .table-viewport > .richer-contract-pairs__table { width: 100%; min-width: 640px; border-collapse: separate; border-spacing: 0; table-layout: fixed; text-align: left; }
 .richer-contract-pairs__table th, .richer-contract-pairs__table td { width: 50%; padding: var(--trada-table-cell-padding); border-bottom: 1px solid var(--color-divider); vertical-align: top; }
 .richer-contract-pairs__table th { position: sticky; top: 0; z-index: var(--trada-z-table-header); background: var(--color-surface-subtle); color: var(--color-text-secondary); font-size: 12px; font-weight: 700; }
@@ -45,7 +45,7 @@
 .richer-contract-pairs__missing { display: grid; min-height: 160px; place-items: center; border: 1px dashed var(--color-border-medium); border-radius: 6px; color: var(--color-text-secondary); font-size: 12px; text-align: center; }
 .richer-contract-pairs__pair-executions { display: grid; gap: 8px; }
 .richer-contract-pairs__pair-executions > p { margin: 0; color: var(--color-text-secondary); font-size: 12px; }
-.richer-contract-pairs__inner-scroll { border: 1px solid var(--color-divider); border-radius: 6px; background: var(--color-surface); }
+.richer-contract-pairs__inner-scroll { border: 0; border-radius: 6px; background: var(--color-surface); }
 .richer-contract-pairs__inner-scroll .table-viewport > table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 12px; text-align: left; }
 .richer-contract-pairs__inner-scroll th, .richer-contract-pairs__inner-scroll td { padding: var(--trada-table-cell-padding); border-bottom: 1px solid var(--color-divider); vertical-align: top; }
 .richer-contract-pairs__inner-scroll th { position: sticky; top: 0; z-index: var(--trada-z-table-header); background: var(--color-surface-subtle); color: var(--color-text-secondary); font-weight: 700; white-space: nowrap; }
@@ -56,7 +56,7 @@
 .richer-contract-pairs__costs h4, .richer-contract-pairs__costs p { margin: 0; }
 .richer-contract-pairs__costs h4 { color: var(--color-heading); font-size: 13px; }
 .richer-contract-pairs__costs > header p { color: var(--color-text-secondary); font-size: 12px; line-height: 1.45; }
-.richer-pair-profit { display: grid; gap: 7px; padding: 10px; border: 1px solid var(--color-border-panel); border-radius: 8px; background: var(--color-surface); }
+.richer-pair-profit { display: grid; gap: 7px; padding: 10px; border: 0; border-radius: 8px; background: var(--color-surface); }
 .richer-pair-profit > strong { color: var(--color-heading); font-size: 13px; }
 .richer-pair-profit > p { margin: 0; line-height: 1.5; }
 .richer-pair-profit > div { display: grid; gap: 2px; }

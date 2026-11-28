@@ -68,7 +68,7 @@ export function StampAssetList({ assets, folders, showFolders, selectedAssetId, 
               onFileSelect={(file) => onReplace(asset, file ?? undefined)}
               onReject={onReject}
             />
-            {asset.enabled ? <Button aria-label={`删除 ${asset.name}`} disabled={saving} icon={<Trash2 size={13} aria-hidden="true" />} variant="danger" onClick={() => onDelete(asset)}>删除</Button> : null}
+            {asset.enabled ? <Button aria-label={`删除 ${asset.name}`} disabled={saving} icon={<Trash2 size={13} aria-hidden="true" />} variant="danger-subtle" onClick={() => onDelete(asset)}>删除</Button> : null}
           </> : <span className="asset-card__locked">仅管理员可管理</span>}
         </div> : null}
       </article>

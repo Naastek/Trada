@@ -3,17 +3,14 @@
 .folio-tasks__heading span { color: var(--color-text-muted, #666); font-size: 13px; }
 .folio-tasks__filters { margin-bottom: 12px; }
 .folio-tasks__list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
-.folio-task { border: 1px solid var(--color-border, #ddd); border-radius: 8px; background: var(--color-surface, #fff); }
+.folio-task { border: 0; border-radius: 8px; background: var(--color-surface-subtle); box-shadow: inset 0 0 0 0.5px var(--color-border-hairline); }
 .folio-task--unread { border-left: 3px solid var(--color-danger, #c83838); }
 .folio-task__summary { display: grid; grid-template-columns: minmax(150px, .7fr) minmax(220px, 1.6fr) auto; align-items: center; gap: 12px; padding: 10px 12px; }
 .folio-task__toggle { display: flex; align-items: center; gap: 8px; min-width: 0; border: 0; padding: 0; background: transparent; color: inherit; text-align: left; cursor: pointer; }
 .folio-task__toggle span, .folio-task__subject { display: grid; min-width: 0; gap: 2px; }
 .folio-task__toggle small, .folio-task__subject span { overflow: hidden; color: var(--color-text-muted, #666); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .folio-task__subject > strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.folio-task__status { border-radius: 999px; padding: 3px 8px; background: var(--color-surface-subtle); font-size: 12px; white-space: nowrap; }
-.folio-task__status--pending { background: color-mix(in srgb, var(--color-warning, #a56d00) 13%, transparent); color: var(--color-warning, #8b5c00); }
-.folio-task__status--resolved { background: color-mix(in srgb, var(--color-ok) 13%, transparent); color: var(--color-ok); }
-.folio-task__details { display: grid; gap: 12px; padding: 0 12px 12px; border-top: 1px solid var(--color-border, #ddd); }
+.folio-task__details { display: grid; gap: 12px; padding: 0 12px 12px; border-top: 1px solid var(--color-border-hairline); }
 .folio-task__details > dl { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 0; padding-top: 10px; font-size: 13px; }
 .folio-task__details > dl div { display: flex; gap: 6px; }
 .folio-task__details dt { color: var(--color-text-muted, #666); }

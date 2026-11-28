@@ -206,7 +206,7 @@ export function WorkbenchView({
                 {activeSourceFileName ? (
                   <Button
                     aria-label="删除当前合同"
-                    variant="danger"
+                    variant="danger-subtle"
                     icon={<Trash2 aria-hidden="true" size={13} />}
                     disabled={isSaving}
                     onClick={() => void deleteCurrentUpload('source-file')}
@@ -306,7 +306,7 @@ export function WorkbenchView({
                         <figcaption>{activeApprovalProofFileName}</figcaption>
                         <Button
                           aria-label="删除 OA 审批截图"
-                          variant="danger"
+                          variant="danger-subtle"
                           icon={<Trash2 aria-hidden="true" size={13} />}
                           disabled={isSaving}
                           onClick={() => void deleteCurrentUpload('approval-proof')}
@@ -405,7 +405,7 @@ export function WorkbenchView({
                   <span>{batchStampRequirementsBlocked ? '仍有附件未满足审批用章要求' : activeFeishuBatch.allCompleted ? '全部确认后统一归档' : '请逐份确认用印位置'}</span>
                 </div>
                 <div className="feishu-batch-footer__actions">
-                  {canCloseTask(activeCase) ? <Button variant="danger" disabled={isSaving} icon={<CircleX size={14} />} onClick={() => startClosingTask(activeCase)}>关闭任务</Button> : null}
+                  {canCloseTask(activeCase) ? <Button variant="danger-subtle" disabled={isSaving} icon={<CircleX size={14} />} onClick={() => startClosingTask(activeCase)}>关闭任务</Button> : null}
                   <Button disabled={isSaving || !layersDirty} icon={<Save size={15} />} onClick={() => void saveCurrentFeishuAttachmentFromFooter()} loading={isSaving}>
                     保存当前附件
                   </Button>

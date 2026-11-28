@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent } from "react"
 import { ChevronDown, ChevronRight, FolderKanban, FolderOpen, GripVertical, Layers, Pencil, Plus, Unlink } from "lucide-react"
 import { Button, TextAction } from "@trada/ui/controls"
+import { RowActions } from "@trada/ui/layout"
 import { EmptyState } from "@trada/ui/states"
 import { richerApi, type Bootstrap, type LegalContract, type TradeDeal } from "../api"
 import { Status } from "../components/WorkspacePrimitives"
@@ -397,7 +398,7 @@ export function DealTreeWorkspace({
                       <span className="richer-deal-tree-count">
                         采 {purchaseCount} / 销 {saleCount}{otherCount > 0 ? ` / 他 ${otherCount}` : ""}
                       </span>
-                      <div className="richer-row-actions">
+                      <RowActions revealOnHover>
                         <TextAction onClick={() => onOpenProject(deal, "overview")}>详情</TextAction>
                         {isActive && canManageContracts ? (
                           <TextAction onClick={() => onOpen({ kind: "legalContract", deal })}>+合同</TextAction>
@@ -405,7 +406,7 @@ export function DealTreeWorkspace({
                         {isActive && canCreateDeals ? (
                           <TextAction icon={<Pencil size={13} />} onClick={() => onOpen({ kind: "dealEdit", deal })}>编辑</TextAction>
                         ) : null}
-                      </div>
+                      </RowActions>
                     </div>
                   </div>
 
