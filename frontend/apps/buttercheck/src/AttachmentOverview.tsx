@@ -183,7 +183,7 @@ export default function AttachmentOverview({ task, busy, onOpen, onRetry, onOpen
                       {row.relationships.length ? row.relationships.map((relation) => <span key={relation}>{relation}</span>) : '—'}
                     </td>
                     <td className="butter-attachment-status">
-                      <StatusBadge indicator={tone === 'neutral' ? 'dot' : 'icon'} tone={tone}>
+                      <StatusBadge indicator="icon" tone={tone}>
                         {row.status}
                       </StatusBadge>
                     </td>

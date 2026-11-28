@@ -428,7 +428,7 @@ describe('Workbench', () => {
     expect(fileManagement).toBeInTheDocument()
     if (!(fileManagement instanceof HTMLElement)) throw new Error('未找到文件管理区')
     const removeButton = within(fileManagement).getByRole('button', { name: `删除文件：${autoItem.original_filename}` })
-    expect(removeButton).toHaveClass('danger-button')
+    expect(removeButton).toHaveClass('danger-subtle-button')
     fireEvent.click(removeButton)
     expect(await screen.findByRole('heading', { name: '删除发票' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '删除发票' }))

@@ -170,7 +170,7 @@ describe('Calculator', () => {
 
     const removeButton = screen.getByRole('button', { name: '删除记录' })
     expect(screen.getByText('记录管理')).toBeInTheDocument()
-    expect(removeButton).toHaveClass('danger-button')
+    expect(removeButton).toHaveClass('danger-subtle-button')
     fireEvent.click(removeButton)
     const confirmation = await screen.findByRole('dialog', { name: '删除盈利测算记录' })
     expect(within(confirmation).getByText('删除后无法恢复该份盈利测算记录。')).toBeInTheDocument()
@@ -190,7 +190,7 @@ describe('Calculator', () => {
     render(<App />); await screen.findByText('测试用户')
 
     const removeButton = screen.getByRole('button', { name: '移除成本项目：运费' })
-    expect(removeButton).toHaveClass('danger-button')
+    expect(removeButton).toHaveClass('danger-subtle-button')
     await userEvent.click(removeButton)
 
     expect(screen.queryByDisplayValue('运费')).not.toBeInTheDocument()

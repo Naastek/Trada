@@ -139,7 +139,7 @@ export function ButtercheckMainContent({
   return (
     <>
       <ContentRefreshTransition preserveScroll={false} transitionKey={`${hasMaterials ? 'check' : 'upload'}:${batch?.id ?? ''}`}>
-        <Page title="为了黄油！" action={hasMaterials ? <PageActions><Button disabled={busy} icon={<Upload size={15} />} onClick={() => onSetDialog({ kind: 'upload' })}>补充资料</Button><Button disabled={busy} variant="danger" onClick={() => { onClearError(); onSetDialog({ kind: 'restart' }) }}>重新开始</Button></PageActions> : undefined}>
+        <Page title="为了黄油！" action={hasMaterials ? <PageActions><Button disabled={busy} icon={<Upload size={15} />} onClick={() => onSetDialog({ kind: 'upload' })}>补充资料</Button><Button disabled={busy} variant="danger-subtle" onClick={() => { onClearError(); onSetDialog({ kind: 'restart' }) }}>重新开始</Button></PageActions> : undefined}>
           {error && dialog?.kind !== 'restart' ? <ErrorState message={error} action={<Button onClick={onClearError}>关闭</Button>} /> : null}
           {task && hasMaterials && backendGenerationValue ? (
             <Suspense fallback={<LoadingState variant="page" message="正在加载核对明细…" />}>

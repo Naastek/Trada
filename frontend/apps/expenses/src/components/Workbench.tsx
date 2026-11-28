@@ -1099,7 +1099,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
             ) : <small>普通发票无需识别或填写税额。</small>}
             <label><span>备注</span><TextAreaControl disabled={batchMutationsBlocked || selectedItemDeleting} maxLength={500} placeholder="填写报销用途或补充说明" rows={4} value={detailDraft.note} onChange={(event) => setDetailDraft((current) => ({ ...current, note: event.target.value }))} /><small>{detailDraft.note.length} / 500</small></label>
           </div>
-          <footer className="workbench-detail__management"><div><strong>文件管理</strong><p>删除后将永久移除当前文件及其分类记录。</p></div><Button aria-label={`删除文件：${selectedItem.original_filename}`} disabled={Boolean(deletingItemId) || (batchMutationsBlocked && !selectedItemDeleting)} icon={<Trash2 aria-hidden="true" size={14} />} variant="danger" onClick={() => void removeItem(selectedItem)}>删除文件</Button></footer>
+          <footer className="workbench-detail__management"><div><strong>文件管理</strong><p>删除后将永久移除当前文件及其分类记录。</p></div><Button aria-label={`删除文件：${selectedItem.original_filename}`} disabled={Boolean(deletingItemId) || (batchMutationsBlocked && !selectedItemDeleting)} icon={<Trash2 aria-hidden="true" size={14} />} variant="danger-subtle" onClick={() => void removeItem(selectedItem)}>删除文件</Button></footer>
         </>}
       </ScrollArea>
     </div>
