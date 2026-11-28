@@ -60,7 +60,7 @@ export function createWorkbenchTestFixture(
         configureTargets()
         api.fetchBatches.mockResolvedValue({ batches: [] })
         api.fetchFeishuStatus.mockResolvedValue({ connections: [{ id: 'primary', name: '主飞书', enabled: true, submitMode: 'review' }], identities: [{ connectionId: 'primary', authUserId: 'user-1', feishuUserId: 'feishu-operator', feishuUserName: '飞书操作员', accountOptionId: 'bank-option', updatedAt: 'now' }], defaultConnectionId: 'primary' })
-        api.fetchReceiptAccountSetting.mockResolvedValue({ setting: { value: '户名：\n收款人账号：\n收款人账号开户行：', configured: false, updatedAt: '' } })
+        api.fetchReceiptAccountSetting.mockResolvedValue({ setting: { value: '户名：张三\n收款人账号：622200\n收款人账号开户行：中国工商银行', configured: true, updatedAt: '2026-07-24T08:00:00.000Z' } })
         api.saveReceiptAccountSetting.mockImplementation(async (value: string) => ({ setting: { value, configured: true, updatedAt: '2026-07-24T08:00:00.000Z' } }))
         vi.stubGlobal('URL', { createObjectURL: vi.fn(() => 'blob:workbench'), revokeObjectURL: vi.fn() })
         vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
@@ -69,7 +69,7 @@ export function createWorkbenchTestFixture(
   }
 
   function registerDuplicateHooks() {
-      beforeEach(() => { vi.clearAllMocks(); configureTargets(); api.fetchBatches.mockResolvedValue({ batches: [] }) })
+      beforeEach(() => { vi.clearAllMocks(); configureTargets(); api.fetchBatches.mockResolvedValue({ batches: [] }); api.fetchReceiptAccountSetting.mockResolvedValue({ setting: { value: '户名：张三\n收款人账号：622200\n收款人账号开户行：中国工商银行', configured: true, updatedAt: '2026-07-24T08:00:00.000Z' } }) })
   }
 
   return {

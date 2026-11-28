@@ -76,10 +76,19 @@ describe('Workbench', () => {
     expect(api.fetchBatch).toHaveBeenCalledWith('batch-1')
   })
 
-  it('opens the receipt account settings from the workbench top-right and saves the three-line value', async () => {
-    renderLoaded()
+  it('blocks submission with explicit prompts when receipt account is empty and unlocks after saving', async () => {
+    api.fetchReceiptAccountSetting.mockResolvedValue({ setting: { value: '户名：\n收款人账号：\n收款人账号开户行：', configured: false, updatedAt: '' } })
+    renderLoaded({ batch, items: [autoItem], exceptions: [] })
+    await uploadFile()
 
-    fireEvent.click(screen.getByRole('button', { name: '收款账户' }))
+    const receiptButton = screen.getByRole('button', { name: '收款账户' })
+    await waitFor(() => expect(receiptButton).toHaveTextContent('未填写'))
+    expect(receiptButton).toHaveClass('workbench-receipt-account-btn--missing')
+    expect(screen.getByRole('note', { name: '提交前待完成事项' })).toHaveTextContent('填写右上角「收款账户」')
+    expect(screen.getByRole('button', { name: '收款账户未填写，点击设置' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '核对并提交飞书报销' })).toBeDisabled()
+
+    fireEvent.click(receiptButton)
     const field = await screen.findByLabelText('报销款收款账户')
     expect(field).toHaveValue('户名：\n收款人账号：\n收款人账号开户行：')
 
@@ -89,6 +98,21 @@ describe('Workbench', () => {
 
     await waitFor(() => expect(api.saveReceiptAccountSetting).toHaveBeenCalledWith(value))
     expect(await screen.findByText('收款账户设置已保存，提交飞书审批时会自动填写。')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('button', { name: '核对并提交飞书报销' })).toBeEnabled())
+    expect(receiptButton).not.toHaveTextContent('未填写')
+    expect(screen.queryByRole('button', { name: '收款账户未填写，点击设置' })).not.toBeInTheDocument()
+  })
+
+  it('omits automatic PDF recognition subtitle on review cards while preserving special VAT badge and dynamic attachment remaining count', async () => {
+    const pdfSpecialVat = { ...autoItem, id: 'item-pdf-vat', original_filename: '专票电子版.pdf', media_type: 'application/pdf', recognition_method: 'pdf_text' as const, invoice_type: '增值税专用发票' as const }
+    const attachment = { id: 'att-1', batch_id: batch.id, kind: 'itinerary' as const, original_filename: '行程单.pdf', stored_size_bytes: 1024, media_type: 'application/pdf' as const, status: 'active' as const, created_at: batch.created_at, updated_at: batch.updated_at }
+    renderLoaded({ batch, items: [pdfSpecialVat], attachments: [attachment], exceptions: [] } as Parameters<typeof renderLoaded>[0])
+    await uploadFile()
+
+    expect(screen.queryByText('电子 PDF 自动识别')).not.toBeInTheDocument()
+    const board = screen.getByRole('heading', { name: '分类审核看板' }).closest<HTMLElement>('.workbench-review')!
+    expect(within(board).getByText('专票')).toBeInTheDocument()
+    expect(screen.getByText('还可添加 27 个')).toBeInTheDocument()
   })
 
   it('keeps Feishu subject settings out of the workbench', async () => {

@@ -97,7 +97,10 @@ describe('Expenses app', () => {
     expect(await screen.findByRole('heading', { name: '上传发票与其他附件' })).toBeInTheDocument()
     expect(screen.queryByText(/已自动切换到/)).not.toBeInTheDocument()
     expect(screen.queryByRole('combobox', { name: '选择报销审批流程' })).not.toBeInTheDocument()
-    expect(screen.getByRole('region', { name: '本次报销流程' })).toHaveTextContent('报销审批流程')
+    const targetRegion = screen.getByRole('region', { name: '本次报销流程' })
+    expect(targetRegion).toBeInTheDocument()
+    expect(targetRegion).not.toHaveTextContent('报销审批流程')
+    expect(targetRegion).not.toHaveTextContent('申请人：')
   })
 
   it('keeps account binding out of navigation while allowing the contextual administrator route', async () => {

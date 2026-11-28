@@ -26,7 +26,10 @@ describe('Workbench saved approval target', () => {
     renderLoaded({ batch, items: [], exceptions: [] })
 
     const region = await screen.findByRole('region', { name: '本次报销流程' })
-    await waitFor(() => expect(region).toHaveTextContent('广荟食品，费用报销'))
+    await waitFor(() => expect(region).toHaveTextContent('广荟食品'))
+    expect(region).not.toHaveTextContent('报销审批流程')
+    expect(region).not.toHaveTextContent('费用报销')
+    expect(region).not.toHaveTextContent('申请人：')
     expect(screen.queryByRole('combobox', { name: '选择报销审批流程' })).not.toBeInTheDocument()
     expect(screen.getByText('请点击左下角个人头像菜单 →「飞书账号」或点击下方按钮完成绑定后重试。')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '绑定飞书账号' }))
