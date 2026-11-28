@@ -882,7 +882,7 @@
     {
       "entry": "./table",
       "source": "trada/design-system/src/table.tsx",
-      "layer": "component",
+      "layer": "pattern",
       "owner": "@trada/ui",
       "lifecycle": "existing-unverified",
       "invariant": "caller提供列几何与空行跨度",
@@ -892,22 +892,47 @@
       ],
       "members": [
         {
-          "layer": "component",
+          "layer": "pattern",
           "names": [
             "DATA_TABLE_COLUMN_WIDTHS_REM",
+            "DataTable",
+            "DataTableBulkAction",
+            "DataTableBulkSelection",
+            "DataTableColumn",
             "DataTableColumnGroup",
             "DataTableColumnGroupProps",
             "DataTableColumnSpec",
             "DataTableColumnWidth",
+            "DataTableFrozenLayout",
+            "DataTableHorizontalWindow",
+            "DataTableProps",
+            "DataTableRowClickMeta",
+            "DataTableRowGroupSegment",
+            "DataTableRowPopupState",
+            "DataTableRowProps",
+            "DataTableVirtualRows",
             "GridKeyAction",
             "GridKeyContext",
+            "MAX_RESIZABLE_COLUMN_WIDTH",
+            "MIN_RESIZABLE_COLUMN_WIDTH",
+            "MatrixTable",
+            "MatrixTableProps",
+            "SEMANTIC_COLUMN_WIDTHS_PX",
             "TableActiveFilter",
             "TableBatchSelection",
             "TableColumnFilter",
             "TableColumnFilterProps",
+            "TableColumnPreference",
+            "TableColumnSettings",
+            "TableColumnSettingsColumn",
+            "TableColumnSettingsProps",
+            "TableColumnSettingsState",
+            "TableControlSummary",
+            "TableControlSummaryProps",
             "TableDateRangeFilterValue",
             "TableEmptyState",
             "TableEmptyStateProps",
+            "TableFilterChip",
             "TableFilterDateRange",
             "TableFilterDateRangeProps",
             "TableFilterHeader",
@@ -919,14 +944,20 @@
             "TableFilterText",
             "TableFilterTextProps",
             "TableNumberRangeFilterValue",
+            "TableSortChip",
             "TableSortDirection",
             "TableSortHeader",
             "TableSortHeaderProps",
+            "TableSortOrder",
+            "TableSortStack",
+            "TableSortState",
             "TableToolbar",
             "TableToolbarProps",
             "TruncatedCell",
             "TruncatedCellProps",
+            "clampColumnWidth",
             "computeDataTableMinWidth",
+            "defaultTableColumnWidth",
             "nextTableSortDirection",
             "resolveGridKeyAction",
             "tableAriaSort"
@@ -1969,6 +2000,18 @@
       "layer": "component",
       "owner": "@trada/ui"
     },
+    "trada/design-system/src/table/DataTable.tsx": {
+      "layer": "pattern",
+      "owner": "@trada/ui"
+    },
+    "trada/design-system/src/table/TableColumnSettings.tsx": {
+      "layer": "pattern",
+      "owner": "@trada/ui"
+    },
+    "trada/design-system/src/table/tableModel.ts": {
+      "layer": "pattern",
+      "owner": "@trada/ui"
+    },
     "trada/design-system/src/pendingCount.tsx": {
       "layer": "component",
       "owner": "@trada/ui"
@@ -2149,7 +2192,7 @@
       "owner": "@trada/ui"
     },
     "trada/design-system/src/table.tsx": {
-      "layer": "component",
+      "layer": "pattern",
       "owner": "@trada/ui"
     },
     "trada/design-system/src/toast.css": {

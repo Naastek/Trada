@@ -152,44 +152,26 @@ export function WorkspaceTabsPage<Value extends string>({
 }: WorkspaceTabsPageProps<Value>) {
   const id = useId()
   const listRef = useRef<HTMLDivElement>(null)
-  const pillRef = useRef<HTMLSpanElement>(null)
   const lineRef = useRef<HTMLSpanElement>(null)
-  const prevIndexRef = useRef<number | null>(null)
   const hasMeasuredRef = useRef(false)
   const [gliderReady, setGliderReady] = useState(false)
-  const [slideState, setSlideState] = useState<{ dir: 'left' | 'right' | null; pulse: number }>({ dir: null, pulse: 0 })
   const selectedIndex = options.findIndex((option) => option.value === value)
-
-  useEffect(() => {
-    if (prevIndexRef.current !== null && selectedIndex >= 0 && prevIndexRef.current !== selectedIndex) {
-      const dir = selectedIndex > prevIndexRef.current ? 'right' : 'left'
-      setSlideState((current) => ({ dir, pulse: current.pulse + 1 }))
-    }
-    if (selectedIndex >= 0) {
-      prevIndexRef.current = selectedIndex
-    }
-  }, [selectedIndex])
 
   useLayoutEffect(() => {
     const list = listRef.current
     if (!list) return
     const selected = list.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
-    const pill = pillRef.current
     const line = lineRef.current
-    if (!selected || !pill || !line || selected.offsetWidth <= 0) return
+    if (!selected || !line || selected.offsetWidth <= 0) return
     if (!hasMeasuredRef.current) {
-      pill.dataset.instant = 'true'
       line.dataset.instant = 'true'
     }
-    pill.style.width = `${selected.offsetWidth}px`
-    pill.style.transform = `translate3d(${selected.offsetLeft}px, 0, 0)`
-    line.style.width = `${Math.max(16, selected.offsetWidth - 16)}px`
-    line.style.transform = `translate3d(${selected.offsetLeft + 8}px, 0, 0)`
+    line.style.width = `${Math.max(16, selected.offsetWidth - 12)}px`
+    line.style.transform = `translate3d(${selected.offsetLeft + 6}px, 0, 0)`
     if (!hasMeasuredRef.current) {
       hasMeasuredRef.current = true
       setGliderReady(true)
       window.requestAnimationFrame(() => {
-        if (pillRef.current) delete pillRef.current.dataset.instant
         if (lineRef.current) delete lineRef.current.dataset.instant
       })
     }
@@ -205,13 +187,10 @@ export function WorkspaceTabsPage<Value extends string>({
       const listRect = list.getBoundingClientRect()
       if (tabRect.left < listRect.left) list.scrollLeft -= listRect.left - tabRect.left
       else if (tabRect.right > listRect.right) list.scrollLeft += tabRect.right - listRect.right
-      const pill = pillRef.current
       const line = lineRef.current
-      if (pill && line && selected.offsetWidth > 0) {
-        pill.style.width = `${selected.offsetWidth}px`
-        pill.style.transform = `translate3d(${selected.offsetLeft}px, 0, 0)`
-        line.style.width = `${Math.max(16, selected.offsetWidth - 16)}px`
-        line.style.transform = `translate3d(${selected.offsetLeft + 8}px, 0, 0)`
+      if (line && selected.offsetWidth > 0) {
+        line.style.width = `${Math.max(16, selected.offsetWidth - 12)}px`
+        line.style.transform = `translate3d(${selected.offsetLeft + 6}px, 0, 0)`
       }
     }
     revealSelection()
@@ -219,10 +198,6 @@ export function WorkspaceTabsPage<Value extends string>({
     observer?.observe(list)
     return () => observer?.disconnect()
   }, [value, selectedIndex])
-
-  const panelDirClass = slideState.dir
-    ? `trada-workspace-tabs__panel--enter-${slideState.dir} trada-workspace-tabs__panel--pulse-${slideState.pulse % 2 === 0 ? 'a' : 'b'}`
-    : ''
 
   return (
     <Page title={title} className="trada-workspace-tabs-page">
@@ -246,7 +221,6 @@ export function WorkspaceTabsPage<Value extends string>({
             viewportClassName={['trada-workspace-tabs__list', gliderReady ? 'trada-workspace-tabs__list--gliding' : ''].filter(Boolean).join(' ')}
             viewportProps={{ role: 'tablist', 'aria-label': label, 'aria-orientation': 'horizontal' }}
           >
-            <span aria-hidden="true" className="trada-workspace-tabs__pill" ref={pillRef} />
             <span aria-hidden="true" className="trada-workspace-tabs__indicator" ref={lineRef} />
             {options.map((option, index) => {
               const isSelected = option.value === value
@@ -318,7 +292,7 @@ export function WorkspaceTabsPage<Value extends string>({
       )}
       <div
         id={`${id}-panel`}
-        className={['trada-workspace-tabs__panel', panelDirClass].filter(Boolean).join(' ')}
+        className="trada-workspace-tabs__panel"
         role="tabpanel"
         aria-labelledby={selectedIndex < 0 ? undefined : `${id}-tab-${selectedIndex}`}
         tabIndex={0}

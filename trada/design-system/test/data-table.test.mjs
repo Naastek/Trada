@@ -13,7 +13,11 @@ globalThis.document = initialDom.window.document
 const { createRoot } = await import('react-dom/client')
 const {
   DATA_TABLE_COLUMN_WIDTHS_REM,
+  DataTable,
   DataTableColumnGroup,
+  MatrixTable,
+  TableColumnSettings,
+  TableControlSummary,
   TableFilterHeader,
   TableFilterNumber,
   TableFilterOptions,
@@ -416,6 +420,93 @@ test('TruncatedCell toggles tooltip on tap/click when overflowing for touch devi
     assert.ok(document.querySelector('[role="tooltip"]'))
     await act(async () => { cell.click() })
     assert.equal(document.querySelector('[role="tooltip"]'), null)
+  } finally {
+    try { await act(async () => root.unmount()) } finally { dom.window.close() }
+  }
+})
+
+test('unified DataTable supports sorting, header menu, column resize, collapsible multi-level row groups and empty state', async () => {
+  const dom = new JSDOM('<!doctype html><div id="root"></div>', { url: 'http://localhost', pretendToBeVisual: true })
+  globalThis.window = dom.window
+  globalThis.document = dom.window.document
+  globalThis.HTMLElement = dom.window.HTMLElement
+  globalThis.Element = dom.window.Element
+  globalThis.Node = dom.window.Node
+  globalThis.KeyboardEvent = dom.window.KeyboardEvent
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  dom.window.matchMedia = () => ({ matches: true })
+  const root = createRoot(document.getElementById('root'))
+  const sorted = []
+  const resized = []
+  const toggled = []
+  const rows = [
+    { id: '1', customer: '塔斯汀', product: '黄维艺', qty: 30 },
+    { id: '2', customer: '塔斯汀', product: '紫维艺', qty: 90 },
+  ]
+  const columns = [
+    {
+      key: 'customer',
+      title: '客户',
+      width: 'identity',
+      sortField: 'customer',
+      headerMenu: React.createElement('button', { type: 'button', 'aria-label': '客户列操作' }, '⋮'),
+      render: (row) => row.customer,
+    },
+    {
+      key: 'product',
+      title: '产品',
+      width: 'content',
+      render: (row) => row.product,
+    },
+    {
+      key: 'qty',
+      title: '数量',
+      width: 'quantity',
+      numeric: true,
+      sortField: 'qty',
+      render: (row) => String(row.qty),
+      footer: '120',
+    },
+  ]
+  try {
+    await act(async () => root.render(
+      React.createElement(DataTable, {
+        ariaLabel: '计划明细',
+        columns,
+        rows,
+        sort: [{ field: 'customer', direction: 'asc' }, { field: 'qty', direction: 'desc' }],
+        onSort: (field) => sorted.push(field),
+        onColumnResize: (key, width) => resized.push([key, width]),
+        rowGroupPath: (row) => [{ key: `c:${row.customer}`, label: `客户，${row.customer}` }],
+        collapsedGroupKeys: [],
+        onToggleGroup: (key) => toggled.push(key),
+      }),
+    ))
+    assert.ok(document.querySelector('table.trada-data-table'))
+    assert.equal(document.querySelectorAll('.trada-data-table__group-row').length, 1)
+    assert.equal(document.querySelectorAll('.trada-data-table__sort-priority').length, 2)
+    assert.ok(document.querySelector('button[aria-label="客户列操作"]'))
+    assert.equal(document.querySelector('tfoot td[data-align="right"]').textContent, '120')
+
+    const groupBtn = document.querySelector('button.trada-data-table__group-toggle')
+    await act(async () => { groupBtn.click() })
+    assert.deepEqual(toggled, ['c:塔斯汀'])
+
+    const sortBtn = document.querySelector('button.trada-data-table__sort-button')
+    await act(async () => { sortBtn.click() })
+    assert.deepEqual(sorted, ['customer'])
+
+    const resizeHandle = document.querySelector('button.trada-data-table__resize-handle')
+    assert.ok(resizeHandle)
+    await act(async () => {
+      resizeHandle.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }))
+    })
+    assert.equal(resized.length, 1)
+    assert.equal(resized[0][0], 'customer')
+
+    assert.equal(typeof MatrixTable, 'function')
+    assert.equal(typeof TableColumnSettings, 'function')
+    assert.equal(typeof TableControlSummary, 'function')
   } finally {
     try { await act(async () => root.unmount()) } finally { dom.window.close() }
   }

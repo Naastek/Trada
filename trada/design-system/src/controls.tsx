@@ -1,5 +1,6 @@
-import { Children, Fragment, isValidElement, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type AnchorHTMLAttributes, type ButtonHTMLAttributes, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
+import { Children, Fragment, isValidElement, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type AnchorHTMLAttributes, type ButtonHTMLAttributes, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import { Copy, LoaderCircle, Pencil } from 'lucide-react'
+import { FloatingPopover } from './floating'
 import { triggerHaptic } from './haptics'
 import { isComposingEvent } from './ime'
 
@@ -156,6 +157,7 @@ export interface SegmentedControlOption<T extends string = string> {
   value: T
   label: ReactNode
   icon?: ReactNode
+  description?: string
   disabled?: boolean
 }
 
@@ -176,17 +178,24 @@ export function SegmentedControl<T extends string = string>({
   className?: string
   disabled?: boolean
 }) {
+  const tooltipPrefix = useId()
   const containerRef = useRef<HTMLDivElement | null>(null)
   const pillRef = useRef<HTMLSpanElement | null>(null)
   const buttonRefs = useRef<Array<HTMLButtonElement | null>>([])
+  const activeTooltipAnchorRef = useRef<HTMLButtonElement | null>(null)
   const hasMeasuredRef = useRef(false)
   const [gliderReady, setGliderReady] = useState(false)
+  const [hoveredTooltipIndex, setHoveredTooltipIndex] = useState<number | null>(null)
   const enabledIndexes = options
     .map((option, index) => (!disabled && !option.disabled ? index : -1))
     .filter((index) => index >= 0)
   const activeIndex = options.findIndex((option) => option.value === value && !disabled && !option.disabled)
   const selectedIndex = options.findIndex((option) => option.value === value)
   const tabStopIndex = activeIndex >= 0 ? activeIndex : (enabledIndexes[0] ?? -1)
+  const activeTooltipOption = hoveredTooltipIndex !== null ? options[hoveredTooltipIndex] : undefined
+  const activeTooltipId = activeTooltipOption?.description
+    ? `${tooltipPrefix}-desc-${hoveredTooltipIndex}`
+    : undefined
 
   const updateScrollEdges = useCallback(() => {
     const container = containerRef.current
@@ -274,10 +283,20 @@ export function SegmentedControl<T extends string = string>({
       {options.map((option, index) => {
         const isActive = option.value === value
         const isDisabled = disabled || Boolean(option.disabled)
+        const hasDescription = Boolean(option.description)
+        const openTooltip = (node: HTMLButtonElement | null) => {
+          if (!hasDescription) return
+          activeTooltipAnchorRef.current = node
+          setHoveredTooltipIndex(index)
+        }
+        const closeTooltip = () => {
+          setHoveredTooltipIndex((current) => (current === index ? null : current))
+        }
         return (
           <button
             key={option.value}
             ref={(node) => { buttonRefs.current[index] = node }}
+            aria-describedby={hasDescription && hoveredTooltipIndex === index ? activeTooltipId : undefined}
             aria-pressed={mode === 'group' ? isActive : undefined}
             aria-selected={mode === 'tablist' ? isActive : undefined}
             className={['trada-segmented-control__item', isActive ? 'trada-segmented-control__item--active' : ''].filter(Boolean).join(' ')}
@@ -285,16 +304,35 @@ export function SegmentedControl<T extends string = string>({
             role={mode === 'tablist' ? 'tab' : undefined}
             tabIndex={index === tabStopIndex ? 0 : -1}
             type="button"
+            onBlur={hasDescription ? closeTooltip : undefined}
             onClick={() => {
               if (!isDisabled && option.value !== value) onChange(option.value)
             }}
+            onFocus={hasDescription ? (event) => openTooltip(event.currentTarget) : undefined}
             onKeyDown={(event) => handleKeyDown(event, index)}
+            onMouseEnter={hasDescription ? (event) => openTooltip(event.currentTarget) : undefined}
+            onMouseLeave={hasDescription ? closeTooltip : undefined}
           >
             {option.icon}
             <span>{option.label}</span>
           </button>
         )
       })}
+      {activeTooltipOption?.description ? (
+        <FloatingPopover
+          anchorRef={activeTooltipAnchorRef}
+          className="trada-segmented-control__tooltip"
+          id={activeTooltipId}
+          label={typeof activeTooltipOption.label === 'string' ? `${activeTooltipOption.label}说明` : '选项说明'}
+          open={hoveredTooltipIndex !== null}
+          placement="bottom"
+          role="tooltip"
+          width={240}
+          onClose={() => setHoveredTooltipIndex(null)}
+        >
+          <span className="trada-segmented-control__tooltip-text">{activeTooltipOption.description}</span>
+        </FloatingPopover>
+      ) : null}
     </div>
   )
 }

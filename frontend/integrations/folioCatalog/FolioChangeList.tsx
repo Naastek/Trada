@@ -1,7 +1,7 @@
-import { ScrollArea } from '@trada/ui/scrollArea'
 import { useState, type ReactNode } from 'react'
 import { historyModule, historyModules, valueText } from './historyValue'
 import { TextAction } from '@trada/ui/controls'
+import { DataTable, type DataTableColumn } from '@trada/ui/table'
 import type { Actor, Catalog, FolioRecord, HistoryChange } from './api'
 
 const actions: Record<HistoryChange['action'], string> = {
@@ -114,7 +114,31 @@ export function FolioChangeList({ changes, catalogs, records, actor, showRecord 
             <TextAction aria-pressed={!showSnapshot} onClick={() => setSnapshotId(null)}>字段对照</TextAction>
             <TextAction aria-pressed={showSnapshot} onClick={() => setSnapshotId(change.id)}>版本 {change.version} 完整快照</TextAction>
           </div> : null}
-          {showSnapshot ? snapshot : change.fieldChanges.length ? <ScrollArea className="trada-table-scroll-area" viewportClassName="table-viewport folio-history__table-wrap" ><table className="folio-history__table" aria-label={isSnapshot ? "快照字段对照" : "字段修改对照"}><thead><tr><th scope="col">字段</th><th scope="col">{isSnapshot ? "前次记录" : "修改前"}</th><th scope="col">{isSnapshot ? "本次记录" : "修改后"}</th></tr></thead><tbody>{change.fieldChanges.map((field, index) => <tr key={`${field.field}:${index}`}><th scope="row">{field.label}</th><td>{valueText(field.before, field.beforeKnown, field.field, catalog, catalogs, records)}</td><td>{valueText(field.after, field.afterKnown, field.field, catalog, catalogs, records)}</td></tr>)}</tbody></table></ScrollArea> : <p>{isSnapshot ? "未取得快照字段明细。" : "未取得字段变更明细。"}</p>}
+          {showSnapshot ? snapshot : change.fieldChanges.length ? (
+            <DataTable
+              ariaLabel={isSnapshot ? '快照字段对照' : '字段修改对照'}
+              columns={[
+                { key: 'field', title: '字段', width: 'identity', isRowHeader: true, render: (field) => field.label },
+                {
+                  key: 'before',
+                  title: isSnapshot ? '前次记录' : '修改前',
+                  width: 'wide-content',
+                  render: (field) => valueText(field.before, field.beforeKnown, field.field, catalog, catalogs, records),
+                },
+                {
+                  key: 'after',
+                  title: isSnapshot ? '本次记录' : '修改后',
+                  width: 'wide-content',
+                  render: (field) => valueText(field.after, field.afterKnown, field.field, catalog, catalogs, records),
+                },
+              ] satisfies DataTableColumn<HistoryChange['fieldChanges'][number]>[]}
+              rowKey={(field, index) => `${field.field}:${index}`}
+              rows={change.fieldChanges}
+              stickyFirstColumn
+              tableClassName="folio-history__table"
+              viewportClassName="folio-history__table-wrap"
+            />
+          ) : <p>{isSnapshot ? '未取得快照字段明细。' : '未取得字段变更明细。'}</p>}
         </div> : null}
       </li>
     })}</ol>

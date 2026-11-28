@@ -1056,3 +1056,41 @@ export function DataTableColumnGroup({
     </colgroup>
   )
 }
+
+export {
+  DataTable,
+  MatrixTable,
+  TableControlSummary,
+  type DataTableProps,
+  type MatrixTableProps,
+  type TableControlSummaryProps,
+} from './table/DataTable'
+export {
+  TableColumnSettings,
+  type TableColumnSettingsColumn,
+  type TableColumnSettingsProps,
+} from './table/TableColumnSettings'
+export {
+  MAX_RESIZABLE_COLUMN_WIDTH,
+  MIN_RESIZABLE_COLUMN_WIDTH,
+  SEMANTIC_COLUMN_WIDTHS_PX,
+  clampColumnWidth,
+  defaultTableColumnWidth,
+  type DataTableBulkAction,
+  type DataTableBulkSelection,
+  type DataTableColumn,
+  type DataTableFrozenLayout,
+  type DataTableHorizontalWindow,
+  type DataTableRowClickMeta,
+  type DataTableRowGroupSegment,
+  type DataTableRowPopupState,
+  type DataTableRowProps,
+  type DataTableVirtualRows,
+  type TableColumnPreference,
+  type TableColumnSettingsState,
+  type TableFilterChip,
+  type TableSortChip,
+  type TableSortOrder,
+  type TableSortStack,
+  type TableSortState,
+} from './table/tableModel'

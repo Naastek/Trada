@@ -49,26 +49,64 @@ function classNames(values: Array<string | false | null | undefined>) {
   return values.filter(Boolean).join(' ')
 }
 
+const VIEW_LOADING_PLACEHOLDER_SELECTOR = [
+  '.trada-fullscreen-state--loading',
+  '.trada-route-loading',
+  '.loading-state:not(.loading-state--inline)',
+  '[data-trada-view-loading="true"]',
+  '[aria-busy="true"]:not(button):not([role="button"]):not(input):not(select):not(textarea)',
+].join(',')
+
+function isTransitionSubtreeLoading(container: HTMLElement | null): boolean {
+  if (!container) return false
+  if (container.childElementCount === 0 && !(container.textContent?.trim())) return true
+  return Boolean(container.querySelector(VIEW_LOADING_PLACEHOLDER_SELECTOR))
+}
+
 export function ContentRefreshTransition({
   children,
   className = '',
   preserveScroll = true,
+  ready,
   transitionDurationMs = TRADA_MOTION_DURATION_MS.page,
   transitionKey,
 }: {
   children: ReactNode
   className?: string
   preserveScroll?: boolean
+  /** Optional explicit readiness signal; when false, defers entrance animation until true. */
+  ready?: boolean
   transitionDurationMs?: number
   transitionKey: string | number
 }) {
   const transitionRef = useRef<HTMLDivElement>(null)
   const viewPositions = useRef(new Map<string | number, { top: number; left: number }>())
   const previousKeyRef = useRef(transitionKey)
+  const pendingRevealRef = useRef(false)
+  const timerRef = useRef<number | null>(null)
   const scrollYRef = useRef(0)
   const scrollXRef = useRef(0)
   const [animating, setAnimating] = useState(false)
   const [pulse, setPulse] = useState<0 | 1>(0)
+
+  const clearAnimationTimer = () => {
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current)
+      timerRef.current = null
+    }
+  }
+
+  const triggerEntrance = () => {
+    clearAnimationTimer()
+    setAnimating(true)
+    setPulse((current) => (current === 0 ? 1 : 0))
+    timerRef.current = window.setTimeout(() => {
+      timerRef.current = null
+      setAnimating(false)
+    }, transitionDurationMs)
+  }
+
+  useEffect(() => () => clearAnimationTimer(), [])
 
   useEffect(() => {
     function rememberScroll() {
@@ -100,15 +138,55 @@ export function ContentRefreshTransition({
     if (previousKeyRef.current === transitionKey) return undefined
 
     previousKeyRef.current = transitionKey
+    clearAnimationTimer()
     if (preserveScroll) {
       window.scrollTo({ top: scrollYRef.current, left: scrollXRef.current, behavior: 'auto' })
     }
 
-    setAnimating(true)
-    setPulse((current) => (current === 0 ? 1 : 0))
-    const timer = window.setTimeout(() => setAnimating(false), transitionDurationMs)
-    return () => window.clearTimeout(timer)
+    const container = transitionRef.current
+    const currentlyLoading = ready === false || (ready !== true && isTransitionSubtreeLoading(container))
+
+    if (!currentlyLoading) {
+      pendingRevealRef.current = false
+      triggerEntrance()
+      return undefined
+    }
+
+    // Defer entrance until async chunk / data loading placeholder clears and real content mounts.
+    pendingRevealRef.current = true
+    setAnimating(false)
+
+    if (!container || typeof MutationObserver === 'undefined') return undefined
+
+    const observer = new MutationObserver(() => {
+      if (!pendingRevealRef.current) {
+        observer.disconnect()
+        return
+      }
+      if (ready === false) return
+      if (!isTransitionSubtreeLoading(container)) {
+        pendingRevealRef.current = false
+        observer.disconnect()
+        triggerEntrance()
+      }
+    })
+    observer.observe(container, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['class', 'aria-busy', 'data-trada-view-loading'],
+    })
+    return () => observer.disconnect()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [preserveScroll, transitionDurationMs, transitionKey])
+
+  useLayoutEffect(() => {
+    if (!pendingRevealRef.current || ready !== true) return
+    if (isTransitionSubtreeLoading(transitionRef.current)) return
+    pendingRevealRef.current = false
+    triggerEntrance()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready])
 
   return (
     <div

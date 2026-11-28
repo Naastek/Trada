@@ -146,7 +146,6 @@
     pointer-events: none;
   }
 
-  .trada-motion-surface--panel,
   .trada-motion-surface--dialog {
     animation: trada-motion-dialog-enter var(--trada-motion-duration-panel) var(--trada-motion-ease-enter);
   }

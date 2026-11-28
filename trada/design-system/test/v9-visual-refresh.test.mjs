@@ -101,5 +101,71 @@ test('v9 portal ambient primitives export CharWaveCanvas, createCharWave, create
   const motionCss = readCss('../src/motion.css')
   assert.match(motionCss, /\.trada-specular-card::before[\s\S]*content:\s*none\s*!important/)
   assert.match(motionCss, /min-resolution:\s*2dppx[\s\S]*padding:\s*0\.5px/)
+  assert.doesNotMatch(motionCss, /\.trada-motion-surface--panel[\s\S]*trada-motion-dialog-enter/)
   assert.ok(MicroStatus && StatusBadge)
+})
+
+test('light-tint borderless secondary buttons, pure-underline horizontal tabs, and clean document tabs', () => {
+  const inputsCss = readCss('../src/styles/inputs.css')
+  const inputRules = collectCssRules(inputsCss)
+  const secondaryRule = inputRules.find((r) => splitSelectorList(r.selector).includes('.secondary-button') && declarations(r).background)
+  assert.ok(secondaryRule)
+  assert.equal(declarations(secondaryRule)['border-color'], 'transparent')
+
+  const tabsCss = readCss('../src/styles/workspaceTabs.css')
+  assert.doesNotMatch(tabsCss, /\.trada-workspace-tabs__pill/)
+  assert.doesNotMatch(tabsCss, /trada-wtabs-slide-/)
+
+  const viewTabsDoc = render(h(WorkspaceTabsPage, {
+    title: '计划分析',
+    label: '视图',
+    options: [
+      { value: 'customer', label: '客户分析' },
+      { value: 'product', label: '产品分析' },
+    ],
+    value: 'customer',
+    onChange: () => {},
+  }, h('div', null, 'content')))
+  assert.equal(viewTabsDoc.querySelector('.trada-workspace-tabs__pill'), null)
+  assert.ok(viewTabsDoc.querySelector('.trada-workspace-tabs__indicator'))
+})
+
+test('ContentRefreshTransition defers entrance animation while LoadingState is mounted and triggers once when ready', async () => {
+  const { createRoot } = await import('react-dom/client')
+  const { act } = await import('react')
+  const { ContentRefreshTransition } = await tsImport('../src/motion.tsx', import.meta.url)
+  const { LoadingState } = await tsImport('../src/states.tsx', import.meta.url)
+
+  const dom = new JSDOM('<!doctype html><div id="root"></div>', { url: 'http://localhost', pretendToBeVisual: true })
+  globalThis.window = dom.window
+  globalThis.document = dom.window.document
+  globalThis.HTMLElement = dom.window.HTMLElement
+  globalThis.Element = dom.window.Element
+  globalThis.Node = dom.window.Node
+  globalThis.MutationObserver = dom.window.MutationObserver
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  const root = createRoot(document.getElementById('root'))
+  try {
+    await act(async () => root.render(
+      h(ContentRefreshTransition, { transitionKey: 'route-a', transitionDurationMs: 200 }, h('div', null, 'Page A')),
+    ))
+    const wrapper = document.querySelector('.trada-content-transition')
+    assert.ok(wrapper)
+    assert.equal(wrapper.classList.contains('trada-content-transition--animating'), false)
+
+    // Switch to route-b while still loading: must NOT animate the loading placeholder.
+    await act(async () => root.render(
+      h(ContentRefreshTransition, { transitionKey: 'route-b', transitionDurationMs: 200 }, h(LoadingState, { message: '加载中' })),
+    ))
+    assert.equal(wrapper.classList.contains('trada-content-transition--animating'), false)
+
+    // Real content mounts: MutationObserver detects loading cleared and fires entrance animation once.
+    await act(async () => {
+      root.render(h(ContentRefreshTransition, { transitionKey: 'route-b', transitionDurationMs: 200 }, h('div', null, 'Page B Ready')))
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    })
+    assert.equal(wrapper.classList.contains('trada-content-transition--animating'), true)
+  } finally {
+    try { await act(async () => root.unmount()) } finally { dom.window.close() }
+  }
 })

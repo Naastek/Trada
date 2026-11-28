@@ -450,6 +450,18 @@
   opacity: 0.5;
 }
 
+.trada-segmented-control__tooltip > .trada-floating-surface__viewport {
+  padding: 6px 10px;
+}
+
+.trada-segmented-control__tooltip-text {
+  display: block;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: normal;
+}
+
 /* --- CopyButton with drawn checkmark path --- */
 .trada-copy-button {
   display: inline-grid;

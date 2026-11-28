@@ -11,109 +11,17 @@
   align-items: center;
   gap: 12px;
   min-width: 0;
-  min-height: calc(var(--trada-rail-height, 32px) + 20px);
-  padding: 8px 0;
+  min-height: calc(var(--trada-rail-height, 32px) + 12px);
+  padding: 4px 0 0;
   background: var(--color-app-bg);
-  border-bottom: 0.5px solid var(--color-border-hairline);
+  border-bottom: 1px solid var(--color-border-hairline);
 }
 
 .trada-workspace-tabs__bar--document {
   min-height: calc(var(--trada-rail-height, 32px) + 8px);
   padding: 4px 0 0;
   background: transparent;
-  border-bottom: 0.5px solid var(--color-border-hairline);
-}
-
-.trada-workspace-tabs__list--document {
-  align-items: flex-end;
-  padding: 0;
-  gap: 4px;
-}
-
-.trada-workspace-tabs__doc-item {
-  display: inline-flex;
-  align-items: center;
-  flex: 0 0 auto;
-  border-radius: 6px 6px 0 0;
-  transition: background-color 140ms ease;
-}
-
-.trada-workspace-tabs__doc-item:hover {
-  background: color-mix(in srgb, var(--color-surface-subtle) 75%, transparent);
-}
-
-.trada-workspace-tabs__doc-item--active {
-  background: var(--color-surface-subtle);
-  box-shadow: inset 0 -2px 0 var(--color-brand);
-}
-
-.trada-workspace-tabs__tab--document {
-  border: 0;
-  border-radius: 6px 6px 0 0;
-  font-size: 12px;
-  font-weight: 500;
-  padding: 0 10px;
-}
-
-.trada-workspace-tabs__tab--document[aria-selected="true"] {
-  color: var(--color-text);
-  font-weight: 600;
-}
-
-.trada-workspace-tabs__pin {
-  display: inline-flex;
-  color: var(--color-brand);
-  flex-shrink: 0;
-}
-
-.trada-workspace-tabs__dirty {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--color-warning);
-  flex-shrink: 0;
-}
-
-.trada-workspace-tabs__close {
-  display: inline-grid;
-  place-items: center;
-  width: 18px;
-  height: 18px;
-  margin-inline-end: 4px;
-  padding: 0;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--color-text-muted);
-  cursor: pointer;
-  flex-shrink: 0;
-  transition: background-color 120ms ease, color 120ms ease;
-}
-
-.trada-workspace-tabs__close:hover {
-  background: var(--color-danger-soft);
-  color: var(--color-danger);
-}
-
-.trada-workspace-tabs__add {
-  display: inline-grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--color-text-secondary);
-  cursor: pointer;
-  flex-shrink: 0;
-  align-self: center;
-  transition: background-color 120ms ease, color 120ms ease;
-}
-
-.trada-workspace-tabs__add:hover {
-  background: var(--color-surface-subtle);
-  color: var(--color-text);
+  border-bottom: 1px solid var(--color-border-hairline);
 }
 
 .trada-workspace-tabs__scroll { min-width: 0; max-width: 100%; }
@@ -132,7 +40,13 @@
   -webkit-overflow-scrolling: touch;
   scroll-snap-type: x proximity;
   scroll-padding-inline: 2px;
-  padding: 2px 2px 6px;
+  padding: 0 2px 4px;
+}
+
+.trada-workspace-tabs__list--document {
+  align-items: flex-end;
+  padding: 0;
+  gap: 4px;
 }
 
 .trada-workspace-tabs__list[data-can-scroll-x="true"] {
@@ -141,23 +55,6 @@
 
 .trada-workspace-tabs__list[data-can-scroll-x="true"] > .trada-workspace-tabs__indicator {
   bottom: 10px;
-}
-
-.trada-workspace-tabs__pill {
-  position: absolute;
-  z-index: -1;
-  top: 2px;
-  left: 0;
-  height: var(--trada-control-height, 32px);
-  border-radius: var(--radius-sm);
-  background: var(--color-brand-soft);
-  border: 1px solid color-mix(in srgb, var(--color-brand) 24%, transparent);
-  opacity: 0;
-  pointer-events: none;
-  transition:
-    transform var(--trada-motion-duration-spring, 340ms) var(--trada-motion-ease-spring, ease-out),
-    width var(--trada-motion-duration-spring, 340ms) var(--trada-motion-ease-spring, ease-out),
-    opacity var(--trada-motion-duration-micro, 120ms) var(--trada-motion-ease-standard, ease-out);
 }
 
 .trada-workspace-tabs__indicator {
@@ -175,12 +72,10 @@
     opacity var(--trada-motion-duration-micro, 120ms) var(--trada-motion-ease-standard, ease-out);
 }
 
-.trada-workspace-tabs__list--gliding .trada-workspace-tabs__pill,
 .trada-workspace-tabs__list--gliding .trada-workspace-tabs__indicator {
   opacity: 1;
 }
 
-.trada-workspace-tabs__pill[data-instant="true"],
 .trada-workspace-tabs__indicator[data-instant="true"] {
   transition: none;
 }
@@ -222,14 +117,14 @@
   justify-content: center;
   scroll-snap-align: start;
   gap: 6px;
-  padding: 0 12px;
-  border: 1px solid transparent;
+  padding: 0 10px;
+  border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--color-text-secondary);
   font: inherit;
   font-size: 13px;
-  font-weight: 650;
+  font-weight: 600;
   line-height: 1;
   white-space: nowrap;
   cursor: pointer;
@@ -239,20 +134,22 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .trada-workspace-tabs__tab:hover:not([aria-selected="true"]) {
+  .trada-workspace-tabs__tab:not(.trada-workspace-tabs__tab--document):hover:not([aria-selected="true"]) {
     color: var(--color-heading);
-    background: var(--color-surface-subtle);
+    background: color-mix(in srgb, var(--color-text) 5%, transparent);
   }
 }
 
 .trada-workspace-tabs__tab[aria-selected="true"] {
   color: var(--color-brand-strong);
-  font-weight: 750;
+  font-weight: 700;
 }
 
-.trada-workspace-tabs__list:not(.trada-workspace-tabs__list--gliding) .trada-workspace-tabs__tab[aria-selected="true"] {
-  background: var(--color-brand-soft);
-  border-color: color-mix(in srgb, var(--color-brand) 24%, transparent);
+/* Non-gliding (SSR / pre-measure) fallback for horizontal view tabs: pure bottom underline, no pill box. */
+.trada-workspace-tabs__list:not(.trada-workspace-tabs__list--gliding):not(.trada-workspace-tabs__list--document)
+  .trada-workspace-tabs__tab[aria-selected="true"] {
+  box-shadow: inset 0 -2px 0 var(--color-brand);
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
 }
 
 .trada-workspace-tabs__tab:focus:not(:focus-visible) {
@@ -262,6 +159,99 @@
 .trada-workspace-tabs__tab:focus-visible {
   outline: 2px solid var(--color-focus-ring);
   outline-offset: 2px;
+}
+
+/* Multi-document open/close tabs: wrapper owns hover & active underline so tab label + close × form one clean unit. */
+.trada-workspace-tabs__doc-item {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  border-radius: 6px 6px 0 0;
+  background: transparent;
+  transition: background-color 140ms ease;
+}
+
+.trada-workspace-tabs__doc-item:hover {
+  background: color-mix(in srgb, var(--color-text) 5%, transparent);
+}
+
+.trada-workspace-tabs__doc-item--active,
+.trada-workspace-tabs__doc-item--active:hover {
+  background: var(--color-surface);
+  box-shadow: inset 0 -2px 0 var(--color-brand);
+}
+
+.trada-workspace-tabs__tab--document {
+  border: 0;
+  border-radius: 6px 6px 0 0;
+  background: transparent;
+  font-size: 12px;
+  font-weight: 500;
+  padding: 0 10px;
+}
+
+.trada-workspace-tabs__tab--document[aria-selected="true"] {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  color: var(--color-text);
+  font-weight: 650;
+}
+
+.trada-workspace-tabs__pin {
+  display: inline-flex;
+  color: var(--color-brand);
+  flex-shrink: 0;
+}
+
+.trada-workspace-tabs__dirty {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-warning);
+  flex-shrink: 0;
+}
+
+.trada-workspace-tabs__close {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin-inline-end: 6px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.trada-workspace-tabs__close:hover {
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
+}
+
+.trada-workspace-tabs__add {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  flex-shrink: 0;
+  align-self: center;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.trada-workspace-tabs__add:hover {
+  background: color-mix(in srgb, var(--color-text) 6%, transparent);
+  color: var(--color-text);
 }
 
 .trada-workspace-tabs__actions {
@@ -282,38 +272,6 @@
   min-width: 0;
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .trada-workspace-tabs__panel--enter-right.trada-workspace-tabs__panel--pulse-a > * {
-    animation: trada-wtabs-slide-right-a var(--trada-motion-duration-panel, 220ms) var(--trada-motion-ease-enter, ease-out) both;
-  }
-  .trada-workspace-tabs__panel--enter-right.trada-workspace-tabs__panel--pulse-b > * {
-    animation: trada-wtabs-slide-right-b var(--trada-motion-duration-panel, 220ms) var(--trada-motion-ease-enter, ease-out) both;
-  }
-  .trada-workspace-tabs__panel--enter-left.trada-workspace-tabs__panel--pulse-a > * {
-    animation: trada-wtabs-slide-left-a var(--trada-motion-duration-panel, 220ms) var(--trada-motion-ease-enter, ease-out) both;
-  }
-  .trada-workspace-tabs__panel--enter-left.trada-workspace-tabs__panel--pulse-b > * {
-    animation: trada-wtabs-slide-left-b var(--trada-motion-duration-panel, 220ms) var(--trada-motion-ease-enter, ease-out) both;
-  }
-}
-
-@keyframes trada-wtabs-slide-right-a {
-  from { opacity: 0; transform: translateX(8px); }
-  to { opacity: 1; transform: translateX(0); }
-}
-@keyframes trada-wtabs-slide-right-b {
-  from { opacity: 0; transform: translateX(8px); }
-  to { opacity: 1; transform: translateX(0); }
-}
-@keyframes trada-wtabs-slide-left-a {
-  from { opacity: 0; transform: translateX(-8px); }
-  to { opacity: 1; transform: translateX(0); }
-}
-@keyframes trada-wtabs-slide-left-b {
-  from { opacity: 0; transform: translateX(-8px); }
-  to { opacity: 1; transform: translateX(0); }
-}
-
 @media (max-width: 1023px) {
   .trada-workspace-tabs__bar {
     flex-wrap: wrap;
@@ -322,14 +280,9 @@
   .trada-workspace-tabs__list .trada-workspace-tabs__tab {
     min-height: 44px;
   }
-
-  .trada-workspace-tabs__pill {
-    height: 44px;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .trada-workspace-tabs__pill,
   .trada-workspace-tabs__indicator,
   .trada-workspace-tabs__tab {
     transition: none;

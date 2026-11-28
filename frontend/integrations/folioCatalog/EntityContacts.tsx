@@ -1,11 +1,12 @@
 import { ScrollArea } from '@trada/ui/scrollArea'
-import { type KeyboardEvent, useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { ChoiceSelectField } from '@trada/ui/choiceSelect'
 import { Button, TextAction } from '@trada/ui/controls'
 import { Field, FormGrid } from '@trada/ui/form'
 import { TableActions } from '@trada/ui/layout'
 import { ModalActions, useConfirmDialog } from '@trada/ui/surfaces'
 import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
+import { DataTable, type DataTableColumn } from '@trada/ui/table'
 import { ApiError, folioApi, type Bootstrap, type ContactRevision, type ContactRolePhone, type FolioContact, type FolioRecord } from './api'
 
 type Draft = Pick<FolioContact, 'entityId' | 'name' | 'phone' | 'status'> & { rolePhones: ContactRolePhone[] }
@@ -95,18 +96,40 @@ export function EntityContacts({ entity, initialContactId, actor, onDirtyChange,
     setDraft((current) => ({ ...current, rolePhones: current.rolePhones.map((row, i) => i === index ? { ...row, [field]: value } : row) }))
     setDirty(true)
   }
-  function activateRow(event: KeyboardEvent<HTMLTableRowElement>, contact: FolioContact) {
-    if (event.key !== 'Enter' && event.key !== ' ') return
-    event.preventDefault()
-    show(contact)
-  }
+  const contactColumns = useMemo<DataTableColumn<FolioContact>[]>(() => [
+    { key: 'name', title: '姓名', width: 'identity', render: (contact) => contact.name },
+    { key: 'phone', title: '电话', width: 'wide-content', render: (contact) => phoneSummary(contact) },
+    { key: 'status', title: '资料状态', width: 'status', render: (contact) => contact.status },
+    ...(canEditExisting ? [{
+      key: 'actions',
+      title: '操作',
+      width: 'actions' as const,
+      render: (contact: FolioContact) => (
+        <TableActions>
+          <TextAction onClick={(event) => { event.stopPropagation(); show(contact) }}>编辑</TextAction>
+        </TableActions>
+      ),
+    }] : []),
+  ], [canEditExisting])
 
   return <section aria-label="联系人">
     <div className="folio-contacts__toolbar"><h3>联系人</h3>{canCreate && !open && contacts ? <Button onClick={() => show(null)}>新建联系人</Button> : null}</div>
     {error && !open ? <ErrorState message={error} action={<Button onClick={() => void load()}>重试</Button>} /> : null}
     {!contacts && !error ? <LoadingState message="正在加载联系人" /> : null}
     {contacts && !contacts.length && !open ? <EmptyState message="暂无联系人" /> : null}
-    {!open && Boolean(contacts?.length) ? <ScrollArea className="trada-table-scroll-area" viewportClassName="table-viewport folio-table-wrap"><table className="folio-table folio-contacts__table trada-data-table--sticky-first-col"><thead><tr><th scope="col">姓名</th><th scope="col">电话</th><th scope="col">资料状态</th>{canEditExisting ? <th scope="col">操作</th> : null}</tr></thead><tbody>{contacts?.map((contact) => <tr className="folio-table__row" key={contact.id} tabIndex={0} onClick={() => show(contact)} onKeyDown={(event) => activateRow(event, contact)}><td>{contact.name}</td><td>{phoneSummary(contact)}</td><td>{contact.status}</td>{canEditExisting ? <td><TableActions><TextAction onClick={(event) => { event.stopPropagation(); show(contact) }}>编辑</TextAction></TableActions></td> : null}</tr>)}</tbody></table></ScrollArea> : null}
+    {!open && Boolean(contacts?.length) ? (
+      <DataTable
+        ariaLabel="联系人"
+        columns={contactColumns}
+        rowClassName={() => 'folio-table__row'}
+        rowKey={(contact) => contact.id}
+        rows={contacts ?? []}
+        stickyFirstColumn
+        tableClassName="folio-table folio-contacts__table"
+        viewportClassName="folio-table-wrap"
+        onRowClick={(contact) => show(contact)}
+      />
+    ) : null}
     {open ? <div>
       <h4>{selected ? selected.name : '新建联系人'}</h4>
       <FormGrid onSubmit={(event) => { event.preventDefault(); void save() }}>

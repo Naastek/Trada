@@ -3,6 +3,7 @@ import { RefreshCw } from 'lucide-react'
 import { Button } from '@trada/ui/controls'
 import { Chip, Stack } from '@trada/ui/layout'
 import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
+import { DataTable, type DataTableColumn } from '@trada/ui/table'
 import {
   folioApi,
   type ContractFulfillmentOrderItem,
@@ -108,88 +109,112 @@ export function ContractFulfillmentPanel({
         {data.productProgress.length === 0 ? (
           <EmptyState title={null} message="尚未维护合同涉及产品与约定数量。" />
         ) : (
-          <div className="folio-fulfillment__table-wrap">
-            <table className="folio-fulfillment__table">
-              <thead>
-                <tr>
-                  <th>产品与规格</th>
-                  <th>合同约定总量</th>
-                  <th>已录订单（未提货）</th>
-                  <th>已提货（在途）</th>
-                  <th>累计实际提货</th>
-                  <th>已实收 / 核销</th>
-                  <th>剩余可用量</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.productProgress.map((item) => {
+          <DataTable<ContractProductProgress>
+            ariaLabel="分产品约定总量与履约进度"
+            columns={[
+              {
+                key: 'product',
+                title: '产品与规格',
+                width: 'wide-content',
+                render: (item) => (
+                  <>
+                    <div className="folio-fulfillment__primary">{item.productName}</div>
+                    <div className="folio-fulfillment__meta">
+                      {[item.productSpec, deductionBasisLabel(item, data.contractKind)].filter(Boolean).join(' · ')}
+                    </div>
+                  </>
+                ),
+              },
+              {
+                key: 'agreed',
+                title: '合同约定总量',
+                width: 'quantity',
+                render: (item) => {
+                  const unit = item.packageUnit || item.agreedUnit || '箱'
+                  if (item.isFrameworkUnlimited) return <Chip>框架不限量</Chip>
+                  if (item.agreedQuantity === null) return '未约定总量'
+                  return (
+                    <>
+                      <div className="folio-fulfillment__primary">{formatQty(item.agreedQuantity, item.agreedUnit || unit)}</div>
+                      {item.agreedQtyTon !== null && item.agreedUnit !== '吨' ? (
+                        <div className="folio-fulfillment__meta">{formatTon(item.agreedQtyTon)}</div>
+                      ) : null}
+                    </>
+                  )
+                },
+              },
+              {
+                key: 'pending',
+                title: '已录订单（未提货）',
+                width: 'quantity',
+                render: (item) => formatQtyWithTon(item.orderedPendingPickupBoxQty, item.packageUnit || item.agreedUnit || '箱', item.orderedPendingPickupTon),
+              },
+              {
+                key: 'inTransit',
+                title: '已提货（在途）',
+                width: 'quantity',
+                render: (item) => formatQtyWithTon(item.pickedUpInTransitBoxQty, item.packageUnit || item.agreedUnit || '箱', item.pickedUpInTransitTon),
+              },
+              {
+                key: 'pickedUp',
+                title: '累计实际提货',
+                width: 'quantity',
+                render: (item) => formatQtyWithTon(item.actualPickedUpBoxQty, item.packageUnit || item.agreedUnit || '箱', item.actualPickedUpTon),
+              },
+              {
+                key: 'received',
+                title: '已实收 / 核销',
+                width: 'quantity',
+                render: (item) => formatQtyWithTon(item.receivedBoxQty, item.packageUnit || item.agreedUnit || '箱', item.receivedTon),
+              },
+              {
+                key: 'remaining',
+                title: '剩余可用量',
+                width: 'content',
+                render: (item) => {
                   const unit = item.packageUnit || item.agreedUnit || '箱'
                   const isOverDispatched = item.remainingAvailableQty !== null && item.remainingAvailableQty < 0
                   const usedRatio =
                     !item.isFrameworkUnlimited && item.agreedQuantity && item.agreedQuantity > 0 && item.remainingAvailableQty !== null
                       ? Math.min(100, Math.max(0, ((item.agreedQuantity - item.remainingAvailableQty) / item.agreedQuantity) * 100))
                       : null
-
+                  if (item.isFrameworkUnlimited) {
+                    return (
+                      <div className="folio-fulfillment__meta">
+                        累计已执行 {formatQtyWithTon(item.inTransitPendingBoxQty + item.receivedBoxQty, unit, item.inTransitPendingTon + item.receivedTon)}
+                      </div>
+                    )
+                  }
+                  if (item.remainingAvailableQty === null) return '—'
                   return (
-                    <tr key={item.productId}>
-                      <td>
-                        <div className="folio-fulfillment__primary">{item.productName}</div>
-                        <div className="folio-fulfillment__meta">
-                          {[item.productSpec, deductionBasisLabel(item, data.contractKind)].filter(Boolean).join(' · ')}
+                    <div className="folio-fulfillment__remaining">
+                      <span className={isOverDispatched ? 'folio-fulfillment__over' : 'folio-fulfillment__primary'}>
+                        {isOverDispatched
+                          ? `超发 ${formatQty(Math.abs(item.remainingAvailableQty), item.agreedUnit || unit)}`
+                          : formatQty(item.remainingAvailableQty, item.agreedUnit || unit)}
+                      </span>
+                      {item.remainingAvailableTon !== null && item.agreedUnit !== '吨' ? (
+                        <span className="folio-fulfillment__meta">{formatTon(item.remainingAvailableTon)}</span>
+                      ) : null}
+                      {usedRatio !== null ? (
+                        <div className="folio-fulfillment__bar" aria-hidden="true">
+                          <span
+                            className={`folio-fulfillment__bar-fill${isOverDispatched ? ' folio-fulfillment__bar-fill--over' : ''}`}
+                            style={{ width: `${usedRatio}%` }}
+                          />
                         </div>
-                      </td>
-                      <td>
-                        {item.isFrameworkUnlimited ? (
-                          <Chip>框架不限量</Chip>
-                        ) : item.agreedQuantity !== null ? (
-                          <>
-                            <div className="folio-fulfillment__primary">{formatQty(item.agreedQuantity, item.agreedUnit || unit)}</div>
-                            {item.agreedQtyTon !== null && item.agreedUnit !== '吨' ? (
-                              <div className="folio-fulfillment__meta">{formatTon(item.agreedQtyTon)}</div>
-                            ) : null}
-                          </>
-                        ) : (
-                          '未约定总量'
-                        )}
-                      </td>
-                      <td>{formatQtyWithTon(item.orderedPendingPickupBoxQty, unit, item.orderedPendingPickupTon)}</td>
-                      <td>{formatQtyWithTon(item.pickedUpInTransitBoxQty, unit, item.pickedUpInTransitTon)}</td>
-                      <td>{formatQtyWithTon(item.actualPickedUpBoxQty, unit, item.actualPickedUpTon)}</td>
-                      <td>{formatQtyWithTon(item.receivedBoxQty, unit, item.receivedTon)}</td>
-                      <td>
-                        {item.isFrameworkUnlimited ? (
-                          <div className="folio-fulfillment__meta">
-                            累计已执行 {formatQtyWithTon(item.inTransitPendingBoxQty + item.receivedBoxQty, unit, item.inTransitPendingTon + item.receivedTon)}
-                          </div>
-                        ) : item.remainingAvailableQty !== null ? (
-                          <div className="folio-fulfillment__remaining">
-                            <span className={isOverDispatched ? 'folio-fulfillment__over' : 'folio-fulfillment__primary'}>
-                              {isOverDispatched
-                                ? `超发 ${formatQty(Math.abs(item.remainingAvailableQty), item.agreedUnit || unit)}`
-                                : formatQty(item.remainingAvailableQty, item.agreedUnit || unit)}
-                            </span>
-                            {item.remainingAvailableTon !== null && item.agreedUnit !== '吨' ? (
-                              <span className="folio-fulfillment__meta">{formatTon(item.remainingAvailableTon)}</span>
-                            ) : null}
-                            {usedRatio !== null ? (
-                              <div className="folio-fulfillment__bar" aria-hidden="true">
-                                <span
-                                  className={`folio-fulfillment__bar-fill${isOverDispatched ? ' folio-fulfillment__bar-fill--over' : ''}`}
-                                  style={{ width: `${usedRatio}%` }}
-                                />
-                              </div>
-                            ) : null}
-                          </div>
-                        ) : (
-                          '—'
-                        )}
-                      </td>
-                    </tr>
+                      ) : null}
+                    </div>
                   )
-                })}
-              </tbody>
-            </table>
-          </div>
+                },
+              },
+            ] satisfies DataTableColumn<ContractProductProgress>[]}
+            rowKey={(item) => item.productId}
+            rows={data.productProgress}
+            stickyFirstColumn
+            tableClassName="folio-fulfillment__table"
+            viewportClassName="folio-fulfillment__table-wrap"
+          />
         )}
       </section>
 
@@ -198,74 +223,102 @@ export function ContractFulfillmentPanel({
         {data.orders.length === 0 ? (
           <EmptyState title={null} message="该合同暂无订单或提货记录，在 Pacta 或制单台发起履约后将自动同步显示。" />
         ) : (
-          <div className="folio-fulfillment__table-wrap">
-            <table className="folio-fulfillment__table">
-              <thead>
-                <tr>
-                  <th>批次 / 状态</th>
-                  <th>产品与规格</th>
-                  <th>发运路线 / 车辆</th>
-                  <th>关键日期</th>
-                  <th>订单量</th>
-                  <th>实际提货量</th>
-                  <th>到货实收量</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.orders.map((order) => {
+          <DataTable<ContractFulfillmentOrderItem>
+            ariaLabel="订单与实际提货明细"
+            columns={[
+              {
+                key: 'batch',
+                title: '批次 / 状态',
+                width: 'identity',
+                render: (order) => {
                   const status = orderStatusLabel(order)
+                  return (
+                    <>
+                      <div className="folio-fulfillment__primary">{order.batchCode}</div>
+                      <div className="folio-fulfillment__chips">
+                        <span className={`folio-fulfillment__badge folio-fulfillment__badge--${status.tone}`}>{status.label}</span>
+                        {order.allocationMode === 'cross_contract_split' ? (
+                          <span className="folio-fulfillment__badge folio-fulfillment__badge--neutral">跨合同拆分</span>
+                        ) : null}
+                      </div>
+                    </>
+                  )
+                },
+              },
+              {
+                key: 'product',
+                title: '产品与规格',
+                width: 'wide-content',
+                render: (order) => (
+                  <>
+                    <div className="folio-fulfillment__primary">{order.productName}</div>
+                    <div className="folio-fulfillment__meta">{order.productSpec || order.packageUnit}</div>
+                  </>
+                ),
+              },
+              {
+                key: 'route',
+                title: '发运路线 / 车辆',
+                width: 'wide-content',
+                render: (order) => {
                   const route = [order.shipFromWarehouseName || '未指定发货仓', order.shipToLocationName || order.destinationCity || '—'].join(' → ')
                   return (
-                    <tr key={order.allocationId}>
-                      <td>
-                        <div className="folio-fulfillment__primary">{order.batchCode}</div>
-                        <div className="folio-fulfillment__chips">
-                          <span className={`folio-fulfillment__badge folio-fulfillment__badge--${status.tone}`}>{status.label}</span>
-                          {order.allocationMode === 'cross_contract_split' ? (
-                            <span className="folio-fulfillment__badge folio-fulfillment__badge--neutral">跨合同拆分</span>
-                          ) : null}
-                        </div>
-                      </td>
-                      <td>
-                        <div className="folio-fulfillment__primary">{order.productName}</div>
-                        <div className="folio-fulfillment__meta">{order.productSpec || order.packageUnit}</div>
-                      </td>
-                      <td>
-                        <div className="folio-fulfillment__primary">{route}</div>
-                        <div className="folio-fulfillment__meta">
-                          {[order.receivingCompanyName, order.vehicleNumber || (order.pickupStatus === 'pending_pickup' ? '待排车' : '')]
-                            .filter(Boolean)
-                            .join(' · ') || '—'}
-                        </div>
-                      </td>
-                      <td>
-                        <div className="folio-fulfillment__meta">
-                          {order.orderDate ? `下单 ${order.orderDate}` : ''}
-                          {order.pickupDate ? `${order.orderDate ? ' · ' : ''}提货 ${order.pickupDate}` : ''}
-                          {order.actualReceivedDate
-                            ? ` · 实收 ${order.actualReceivedDate}`
-                            : order.arrivalDate
-                              ? ` · 预计到货 ${order.arrivalDate}`
-                              : ''}
-                        </div>
-                      </td>
-                      <td>{formatQtyWithTon(order.allocatedOrderedBoxQty, order.packageUnit, order.allocatedOrderedQtyTon)}</td>
-                      <td>
-                        {order.pickupStatus === 'picked_up'
-                          ? formatQtyWithTon(order.allocatedPickupBoxQty ?? order.allocatedOrderedBoxQty, order.packageUnit, order.allocatedPickupQtyTon)
-                          : '未提货'}
-                      </td>
-                      <td>
-                        {order.allocatedReceivedBoxQty !== null
-                          ? formatQtyWithTon(order.allocatedReceivedBoxQty, order.packageUnit, order.allocatedReceivedQtyTon)
-                          : '待实收'}
-                      </td>
-                    </tr>
+                    <>
+                      <div className="folio-fulfillment__primary">{route}</div>
+                      <div className="folio-fulfillment__meta">
+                        {[order.receivingCompanyName, order.vehicleNumber || (order.pickupStatus === 'pending_pickup' ? '待排车' : '')]
+                          .filter(Boolean)
+                          .join(' · ') || '—'}
+                      </div>
+                    </>
                   )
-                })}
-              </tbody>
-            </table>
-          </div>
+                },
+              },
+              {
+                key: 'dates',
+                title: '关键日期',
+                width: 'content',
+                render: (order) => (
+                  <div className="folio-fulfillment__meta">
+                    {order.orderDate ? `下单 ${order.orderDate}` : ''}
+                    {order.pickupDate ? `${order.orderDate ? ' · ' : ''}提货 ${order.pickupDate}` : ''}
+                    {order.actualReceivedDate
+                      ? ` · 实收 ${order.actualReceivedDate}`
+                      : order.arrivalDate
+                        ? ` · 预计到货 ${order.arrivalDate}`
+                        : ''}
+                  </div>
+                ),
+              },
+              {
+                key: 'ordered',
+                title: '订单量',
+                width: 'quantity',
+                render: (order) => formatQtyWithTon(order.allocatedOrderedBoxQty, order.packageUnit, order.allocatedOrderedQtyTon),
+              },
+              {
+                key: 'pickup',
+                title: '实际提货量',
+                width: 'quantity',
+                render: (order) => order.pickupStatus === 'picked_up'
+                  ? formatQtyWithTon(order.allocatedPickupBoxQty ?? order.allocatedOrderedBoxQty, order.packageUnit, order.allocatedPickupQtyTon)
+                  : '未提货',
+              },
+              {
+                key: 'received',
+                title: '到货实收量',
+                width: 'quantity',
+                render: (order) => order.allocatedReceivedBoxQty !== null
+                  ? formatQtyWithTon(order.allocatedReceivedBoxQty, order.packageUnit, order.allocatedReceivedQtyTon)
+                  : '待实收',
+              },
+            ] satisfies DataTableColumn<ContractFulfillmentOrderItem>[]}
+            rowKey={(order) => order.allocationId}
+            rows={data.orders}
+            stickyFirstColumn
+            tableClassName="folio-fulfillment__table"
+            viewportClassName="folio-fulfillment__table-wrap"
+          />
         )}
       </section>
       </Stack>

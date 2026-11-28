@@ -1,6 +1,6 @@
-import { ScrollArea } from '@trada/ui/scrollArea'
 import { SelectField } from '@trada/ui/form'
 import { HelpTip } from '@trada/ui/surfaces'
+import { DataTable, type DataTableColumn } from '@trada/ui/table'
 import type { Catalog, FolioRecord, RecordRevision } from './api'
 import { valueText } from './historyValue'
 
@@ -39,12 +39,32 @@ export function FolioVersions({ revisions, value, onChange, catalog, catalogs, r
 export function FolioVersionSnapshot({ revision: selected, catalog, catalogs, records }: {
   revision: RecordRevision; catalog: Catalog; catalogs: Catalog[]; records: FolioRecord[]
 }) {
+  const snapshotRows = [
+    { key: '__code__', label: '编号', value: codeText(selected.code === null && selected.availability === undefined ? undefined : selected.code) },
+    { key: '__availability__', label: '可用状态', value: availabilityText(selected.availability) },
+    ...catalog.fields.map((field) => ({
+      key: field.name,
+      label: field.name,
+      value: Object.hasOwn(selected.fields, field.name)
+        ? valueText(selected.fields[field.name], true, field.name, catalog, catalogs, records)
+        : '当时字段未记录',
+    })),
+  ]
+  const columns: DataTableColumn<(typeof snapshotRows)[number]>[] = [
+    { key: 'field', title: '字段', width: 'identity', isRowHeader: true, render: (row) => row.label },
+    { key: 'value', title: '版本值', width: 'wide-content', render: (row) => row.value },
+  ]
   return <>
       {selected.source === 'system-sync-status' ? <p className="folio-history__evidence">此版本记录同步状态更新。</p> : null}
-      <p>记录时间：{Number.isFinite(Date.parse(selected.createdAt)) ? new Date(selected.createdAt).toLocaleString('zh-CN', {timeZone:'Asia/Shanghai',hour12:false}) : '未记录'}</p><ScrollArea className="trada-table-scroll-area" viewportClassName="table-viewport folio-history__table-wrap" ><table className="folio-history__table" aria-label="版本资料快照"><thead><tr><th scope="col">字段</th><th scope="col">版本值</th></tr></thead><tbody>
-        <tr><th scope="row">编号</th><td>{codeText(selected.code === null && selected.availability === undefined ? undefined : selected.code)}</td></tr>
-        <tr><th scope="row">可用状态</th><td>{availabilityText(selected.availability)}</td></tr>
-        {catalog.fields.map(field => <tr key={field.name}><th scope="row">{field.name}</th><td>{Object.hasOwn(selected.fields, field.name) ? valueText(selected.fields[field.name], true, field.name, catalog, catalogs, records) : '当时字段未记录'}</td></tr>)}
-      </tbody></table></ScrollArea>
+      <p>记录时间：{Number.isFinite(Date.parse(selected.createdAt)) ? new Date(selected.createdAt).toLocaleString('zh-CN', {timeZone:'Asia/Shanghai',hour12:false}) : '未记录'}</p>
+      <DataTable
+        ariaLabel="版本资料快照"
+        columns={columns}
+        rowKey={(row) => row.key}
+        rows={snapshotRows}
+        stickyFirstColumn
+        tableClassName="folio-history__table"
+        viewportClassName="folio-history__table-wrap"
+      />
   </>
 }

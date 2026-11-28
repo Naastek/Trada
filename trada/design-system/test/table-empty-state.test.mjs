@@ -82,7 +82,7 @@ test('TableEmptyState is centered on a shared subtle table-body surface', () => 
   const content = rule(css, '.trada-table-empty-state__content')
   assert.equal(viewport['container-type'], 'inline-size')
   assert.notEqual(scroll['container-type'], 'inline-size')
-  assert.equal(hover.background, 'var(--color-surface-alt)')
+  assert.equal(hover.background, 'transparent')
   assert.equal(content['min-height'], 'var(--trada-table-empty-state-min-height)')
   assert.equal(content.position, 'sticky')
   assert.equal(content.width, '100cqi')

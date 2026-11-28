@@ -1,6 +1,18 @@
-/* Ordinary operational tables opt into a small, semantic column vocabulary.
-   Application code owns data and cell renderers; this layer only owns the
-   visual skeleton and the geometry contracts that make dense tables scan well. */
+.trada-table-shell {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.trada-table-viewport--virtual {
+  max-height: var(--trada-table-virtual-height, 560px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+/* Unified operational table visual skeleton:
+   thin horizontal dividers only, zero vertical borders, unified header/row rhythm,
+   consistent hover tint, and overflow-safe cells to prevent text collision. */
 .table-viewport > .trada-data-table {
   width: 100%;
   min-width: var(--trada-data-table-min-width, var(--trada-data-table-auto-min-width, 100%));
@@ -12,15 +24,29 @@
 
 .trada-data-table th,
 .trada-data-table td {
+  border: 0;
   border-bottom: 1px solid var(--color-divider-row);
   padding: var(--trada-table-cell-padding);
   color: var(--color-text);
   text-align: left;
   vertical-align: middle;
+  min-width: 0;
+}
+
+.trada-data-table td {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.trada-data-table td.trada-data-table__cell--overflow-visible,
+.trada-data-table td.trada-table-empty-state__cell {
+  overflow: visible;
+  text-overflow: clip;
 }
 
 .trada-data-table th {
-  background: var(--color-surface);
+  position: relative;
+  background: var(--trada-table-header-bg, var(--color-surface));
   border-bottom: 1px solid var(--color-border-hairline);
   color: var(--color-text-muted);
   font-size: 12px;
@@ -30,11 +56,430 @@
 
 .trada-data-table tbody tr {
   --trada-table-row-bg: var(--color-surface);
+  transition: background-color var(--trada-motion-duration-micro, 120ms) ease;
 }
 
-.trada-data-table tbody tr:hover {
+.trada-data-table tbody tr:hover:not(.trada-table-empty-state):not(.trada-data-table__group-row) {
   --trada-table-row-bg: color-mix(in srgb, var(--color-brand-soft) 42%, var(--color-surface));
   background: var(--trada-table-row-bg);
+}
+
+.trada-data-table__row--clickable {
+  cursor: pointer;
+}
+
+.trada-data-table__row--clickable:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: -2px;
+}
+
+.trada-data-table--fixed-geometry > tbody > tr > td:not(.trada-data-table__cell--overflow-visible):not(.trada-table-empty-state__cell),
+.trada-data-table--fixed-geometry > tfoot > tr > td {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.trada-table-viewport--virtual > .trada-data-table > tbody > tr:not(.trada-data-table__virtual-spacer) {
+  height: var(--trada-table-virtual-row-height, 40px);
+}
+
+.trada-data-table__spacer,
+.trada-data-table__virtual-spacer > td {
+  padding: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+  line-height: 0;
+}
+
+.trada-data-table__header-inner {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  width: 100%;
+  min-width: 0;
+}
+
+.trada-data-table__header-inner--right {
+  justify-content: flex-end;
+}
+
+.trada-data-table__header-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.trada-data-table__header-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: 0 0 auto;
+}
+
+.trada-data-table__sort-button {
+  min-width: 0;
+  min-height: 24px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 2px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.trada-data-table__sort-button:hover {
+  color: var(--color-heading);
+}
+
+.trada-data-table__sort-button:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 1px;
+}
+
+.trada-data-table__sort-button--active {
+  color: var(--color-brand-strong);
+}
+
+.trada-data-table__sort-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: 0 0 auto;
+}
+
+.trada-data-table__sort-priority {
+  display: inline-grid;
+  place-items: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--color-brand-soft);
+  color: var(--color-brand-strong);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.trada-data-table__resize-handle {
+  position: absolute;
+  top: 0;
+  inset-inline-end: 0;
+  bottom: 0;
+  width: 8px;
+  min-width: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.trada-data-table__resize-handle:hover,
+.trada-data-table__resize-handle:focus-visible {
+  background: linear-gradient(90deg, transparent 35%, var(--color-brand) 35%, var(--color-brand) 65%, transparent 65%);
+  outline: none;
+}
+
+.trada-data-table__cell--frozen-end {
+  position: sticky;
+  inset-inline-end: 0;
+  z-index: 3;
+  background: var(--trada-table-row-bg, var(--color-surface));
+  box-shadow: inset 1px 0 0 var(--color-divider-row);
+}
+
+.trada-data-table > thead > tr > .trada-data-table__cell--frozen-end,
+.trada-data-table > tfoot > tr > .trada-data-table__cell--frozen-end {
+  z-index: calc(var(--trada-z-table-header) + 1);
+  background: var(--trada-table-header-bg, var(--color-surface));
+}
+
+.trada-data-table__column-groups th {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--color-text-secondary);
+  background: var(--color-surface-subtle);
+}
+
+.trada-data-table__group-row > th {
+  padding: 0;
+  background: var(--color-surface-subtle);
+  color: var(--color-heading);
+  text-align: left;
+  border-bottom: 1px solid var(--color-divider-row);
+}
+
+.trada-data-table__group-toggle {
+  position: sticky;
+  inset-inline-start: 0;
+  display: flex;
+  align-items: center;
+  width: var(--trada-table-viewport-width, 100%);
+  max-width: 100%;
+  min-height: 36px;
+  gap: 6px;
+  padding: 6px 12px 6px calc(12px + var(--trada-table-group-depth, 0) * 16px);
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  text-align: left;
+}
+
+button.trada-data-table__group-toggle {
+  cursor: pointer;
+}
+
+button.trada-data-table__group-toggle:hover {
+  background: color-mix(in srgb, var(--color-brand-soft) 55%, transparent);
+}
+
+.trada-data-table__group-toggle:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: -2px;
+}
+
+.trada-data-table__group-icon {
+  flex: 0 0 auto;
+  transition: transform var(--trada-motion-duration-fast, 160ms) var(--trada-motion-ease-standard, ease-out);
+}
+
+.trada-data-table__group-icon--expanded {
+  transform: rotate(90deg);
+}
+
+.trada-data-table__group-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.trada-data-table__group-summary {
+  margin-left: auto;
+  color: var(--color-text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.trada-data-table__control-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  min-height: var(--trada-rail-height, 32px);
+}
+
+.trada-data-table__bulk-control {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.trada-data-table__bulk-select {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.trada-data-table__bulk-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.trada-table-control-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.trada-table-control-summary__label {
+  color: var(--color-text-muted);
+  font-weight: 600;
+}
+
+.trada-table-state-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--color-text) 6%, transparent);
+  color: var(--color-text-secondary);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+button.trada-table-state-chip {
+  cursor: pointer;
+}
+
+button.trada-table-state-chip:hover {
+  background: var(--color-brand-soft);
+  color: var(--color-brand-strong);
+}
+
+.trada-table-state-chip--sort {
+  background: var(--color-brand-soft);
+  color: var(--color-brand-strong);
+}
+
+.trada-table-state-chip--draggable {
+  cursor: grab;
+}
+
+.trada-table-state-chip--dragging {
+  opacity: 0.55;
+}
+
+.trada-table-state-chip--drop-target {
+  box-shadow: inset 2px 0 0 var(--color-brand);
+}
+
+.trada-table-state-chip--empty {
+  background: transparent;
+  color: var(--color-text-muted);
+  padding-inline: 2px;
+}
+
+.trada-table-state-chip__priority {
+  display: inline-grid;
+  place-items: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--color-brand);
+  color: var(--color-brand-contrast);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.trada-table-state-chip__direction {
+  color: var(--color-text-muted);
+  font-size: 12px;
+}
+
+.trada-table-sort-chip-drag-preview {
+  position: fixed;
+  top: -9999px;
+  left: -9999px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-heading);
+  font-size: 12px;
+  font-weight: 600;
+  box-shadow: var(--shadow-floating);
+}
+
+.trada-table-column-settings__grid {
+  display: grid;
+  gap: 10px;
+}
+
+.trada-table-column-settings__group {
+  display: grid;
+  gap: 6px;
+  padding-top: 10px;
+  border-top: 1px solid var(--color-border-hairline);
+}
+
+.trada-table-column-settings__group:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.trada-table-column-settings__group-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--color-text-muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.trada-table-column-settings__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto auto;
+  align-items: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 4px 0;
+}
+
+.trada-table-column-settings__row--dragging {
+  opacity: 0.55;
+}
+
+.trada-table-column-settings__row--drop-target {
+  box-shadow: inset 0 2px 0 var(--color-brand);
+}
+
+.trada-table-column-settings__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.trada-table-column-settings__width {
+  width: 68px;
+}
+
+.trada-table-column-settings__width input {
+  width: 100%;
+  min-height: 30px;
+}
+
+.trada-table-column-settings__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+@media (max-width: 720px) {
+  .trada-table-column-settings__row {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+  }
+
+  .trada-table-column-settings__width {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
 }
 
 .trada-data-table__column--identity {
