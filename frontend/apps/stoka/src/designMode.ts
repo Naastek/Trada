@@ -199,7 +199,7 @@ const designAppData: AppData = {
       action_type: 'design_mode_view',
       object_type: 'fixture',
       object_id: 'DESIGN-STOKA',
-      reason: 'Claude Design Mode synthetic data',
+      reason: 'Design Mode synthetic data',
       created_at: now,
     },
   ],

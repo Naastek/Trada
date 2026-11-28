@@ -1,10 +1,10 @@
 # 发布 Quickstart
 
-本页是提交、推送和生产发布的单页操作卡。规则来源仍是 [AGENTS.md](../../AGENTS.md)；范围与回滚细节见 [按范围发布与中断恢复](scoped-release.md)。
+本页是提交、推送和生产发布的单页操作卡。规则来源见 [AGENTS.md](../../AGENTS.md)；范围与回滚细节见 [按范围发布与中断恢复](scoped-release.md)。
 
 ## 仅整理文档并推送
 
-先核对 `git status --short --branch`，只纳入本次获授权的改动。运行 `node trada/tooling/scripts/verify.mjs --base HEAD~1 --json`，确认计划后执行 `npm run verify:affected -- --base HEAD~1`；文档另检查链接、路径与命令。完成检查后按授权提交并推送：
+先核对 `git status --short --branch`，确认只纳入本次改动。运行 `node trada/tooling/scripts/verify.mjs --base HEAD~1 --json`，按计划执行 `npm run verify:affected -- --base HEAD~1`，并核对文档链接、路径与命令。完成后按授权提交并推送：
 
 ```bash
 git add <本次文档路径>
@@ -12,80 +12,70 @@ git commit -m "docs: align project documentation with current implementation"
 git push origin main
 ```
 
-以上命令中的路径按实际 diff 填写，分支按当前授权核对。提交后若需复验，显式传入 `--base <本次实际基线>`；干净工作区的空 diff 不构成新提交的验证证据。纯文档提交不触发生产发布。推送后读回远端 SHA 与对应 Verify 状态；CI 未实际执行或失败时如实记录。
+提交后复验需显式传入 `--base <本次实际基线>`。纯文档提交不触发生产发布。
 
-五个 App 用户功能权限涉及 Buttercheck 独立权限库及主机每日备份前置补丁，发布前另读 [功能权限运维说明](capability-permissions.md)。
+涉及五个 App 用户功能权限（含 Buttercheck 独立权限库及主机每日备份前置补丁）时，发布前另读 [功能权限运维说明](capability-permissions.md)。
 
 ## 生产发布前先查状态
 
 获得生产发布授权后，依次运行两条只读命令：
 
 ```bash
-npm run deploy:status    # 当前生产版本、read-model journal、维护门、部署锁
-npm run deploy:plan      # 本次改动的发布范围、缺什么、下一条命令
+npm run deploy:status    # 当前生产版本、维护门、部署锁与恢复状态
+npm run deploy:plan      # 本次改动的发布范围、阻塞项与下一条命令
 ```
 
-`deploy:plan` 会给出可直接执行的命令。不要绕过它给出的 `blocked` 原因。
+按 `deploy:plan` 输出的命令执行；报 `blocked` 时先处理原因。
 
 ## 包含生产发布的交付链
 
 1. 改代码，补测试。
-2. `node trada/tooling/scripts/verify.mjs --base HEAD~1 --json`，再执行建议的验证。
+2. 运行 `node trada/tooling/scripts/verify.mjs --base HEAD~1 --json`，执行建议的验证。
 3. 提交已验证的改动。
-4. 依次运行 `npm run deploy:status`、`npm run deploy:plan`；确认维护窗口。
+4. 依次运行 `npm run deploy:status`、`npm run deploy:plan`，确认维护窗口。
 5. 用 plan 输出的命令部署同一提交。
 6. 线上核验健康、版本元数据和匿名门禁。
-7. `git push origin main`（或按授权只推分支）。
+7. `git push origin main`（或按授权推送目标分支）。
 
-版本身份自动生成，部署和验证范围按真实代码变化计算，详见[版本追溯](../development.md#版本追溯)。
+版本身份自动生成，部署和验证范围按实际源码变化计算，详见[版本追溯](../development.md#版本追溯)。
 
-纯文档、测试或本地工具变更通常不需要生产发布；`deploy:plan` 会明确说明。
-
-线上计划使用与正式 launcher 相同的仓库外私有 Nginx 配置，离线检查使用仓库模板；缺少私有配置时先处理阻塞。Markdown 无论位于何处都属于文档；`docs/` 目录内除发布所需的 Compose override 外均非运行路径；`.github/workflows/` 与 `trada/tooling/`、根 `scripts/` 下的本地工具也不会进入生产运行时。符号链接仍保留审查门禁。
-
-根 `package.json` 只改开发者命令（`test:*`、`verify:*`、`check:*` 等）不影响发布判定；`build*`、`start`、`prepare`/`install`/`postinstall` 等生产构建与生命周期命令、依赖或 engines 变化由完整安装器处理，不增加审批。
+线上计划使用仓库外私有 Nginx 配置，离线检查使用仓库模板。Markdown 文件、`docs/` 内非发布配置、`.github/workflows/`、`trada/tooling/` 与根 `scripts/` 下的本地工具以及根 `package.json` 中的开发者脚本均不进入生产运行时。
 
 ## 发布模式决策树
 
 | 改动范围 | 模式 |
 |---|---|
-| 只改单个 App 的前端或后端工作区、或无 PassAuth 后端消费的共享前端/契约/业务后端库（无表结构变动） | 自动计划 `frontend` / `app`；单 App 可用 `--app <app>`；静态切换自动保留上一版哈希 `assets/*` 分片供未刷新页面过渡并在下轮有界清理 |
-| 只改多个 App 工作区 | 自动 `app` 批次 |
-| 只改根 `package.json` 的开发者命令、`trada/tooling/` 本地工具、根 `scripts/` 或 `.github/workflows/` | 非运行路径，通常 `noop` |
-| PassAuth 后端及被其消费的共享运行时、根依赖、根构建配置、未知路径 | `full`；无需签名或审查回执，验证仍只覆盖实际影响 |
-| 迁移 / seed 或内联启动结构变化 | 说明影响并取得一次人工确认；使用 `--confirm-risky-change`，见[迁移确认](scoped-release.md#迁移与一次人工确认) |
-| 只改发布工具 | `--tools-only`（是否需要安装到服务器由发布人确认） |
-| Folio primary 升级与恢复 | 按[范围发布与中断恢复](scoped-release.md#folio-primary-升级与恢复的发布门禁)保留现有 journal 模式；首次切换入口已退役 |
-| 上次 read-model 发布失败 | `--folio-read-model --recover-failed-commit <失败 SHA>` |
+| 单个 App 前端或后端工作区、或无 PassAuth 后端消费的共享前端/契约/业务后端库（无表结构变动） | 自动计划 `frontend` / `app`；单 App 可用 `--app <app>`；静态切换保留上一版哈希 `assets/*` 分片并在下轮有界清理 |
+| 多个 App 工作区 | 自动 `app` 批次 |
+| 仅本地工具、CI 工作流或根开发者脚本 | 非运行路径，通常 `noop` |
+| PassAuth 后端及被其消费的共享运行时、根依赖、根构建配置、未知路径 | `full`（验证仍按实际影响执行） |
+| 迁移 / seed 或内联启动结构变化 | 说明影响并取得一次确认，使用 `--confirm-risky-change`，见[迁移确认](scoped-release.md#迁移与一次人工确认) |
+| 只改发布工具 | `--tools-only`（是否安装到服务器由发布人确认） |
+| 上次发布失败待恢复 | `--folio-read-model --recover-failed-commit <失败 SHA>` |
 
-完整发布和 read-model 发布都会进入维护门，Trada 公网入口短时返回 503，并由 Nginx 显示中文维护页。单应用发布在目标应用的页面入口显示同一维护页。用户可以重新加载当前页面，恢复时间未确定时省略。
+完整发布进入全局维护门（Nginx 返回 503 并展示中文维护页），单应用发布仅在目标应用入口展示维护页。
 
 ## 常见错误与下一步
 
 | 错误 | 原因 | 处理 |
 |---|---|---|
-| `shared-runtime-changed` / `configuration-or-root-dependency-changed` | 改了共享包或根配置 | 计划直接选择完整安装器，无需额外审批 |
-| `Folio is persistently fenced` | 后端发布缺少已验证的保护记录绑定，或完整发布未声明 read-model 处理 | 核对运行目录及保护记录。完整发布使用 `--folio-read-model`，失败态按 `--recover-failed-commit` 恢复 |
-| `deployment-tools-update-required` | 同一提交混合工具和业务改动 | 计划直接选择同一 SHA 的完整发布，不再分两次 |
-| `migration-review-required` | 改了迁移 / seed | 说明影响并取得一次确认后使用 `--confirm-risky-change`，无需回执 |
-| `deploy.lock` / 维护门未释放 | 有发布进行中或中断 | 先跑 `deploy:status`，核对 journal 和证据，不要手工删锁 |
+| `shared-runtime-changed` / `configuration-or-root-dependency-changed` | 改了共享包或根配置 | 按 plan 使用完整安装器 |
+| `Folio is persistently fenced` | 后端发布缺少已验证保护记录绑定，或完整发布未声明 read-model 处理 | 核对运行目录及保护记录；完整发布使用 `--folio-read-model`，失败态按 `--recover-failed-commit` 恢复 |
+| `deployment-tools-update-required` | 同一提交混合工具和业务改动 | 按 plan 执行同一 SHA 的完整发布 |
+| `migration-review-required` | 改了迁移 / seed | 说明影响并取得一次确认后使用 `--confirm-risky-change` |
+| `deploy.lock` / 维护门未释放 | 有发布进行中或中断 | 先跑 `deploy:status` 核对状态和证据，不手工删锁 |
 
 ## 生产只读状态
 
-`deploy:status` 读取：
+`deploy:status` 只读查询以下信息：
 
 - 当前生产 release 与 commit（`.trada-deploy/current`）
-- Folio read-model journal（phase / commit / previous release）
-- 维护门与部署锁占用
+- 维护门、部署锁与恢复状态
 - 本地分支、HEAD、脏文件数
-
-它只读，不写服务器、不触发部署。
 
 ## 红线
 
-- 生产发布必须用确认完整 HEAD 的正式入口；按用户已授权的提交、推送、部署范围执行，同次授权不重复确认。
-- 不手工删除 `deploy.lock`、folio journal、维护门或 pending 标记。
-- 不用 `--full` 或 `--folio-read-model` 绕过业务判断；先处理 `blocked` 原因。
-- 发布失败时保留维护、备份、候选和 journal，按 [恢复流程](scoped-release.md) 处理。
-
-日常开发与普通上线只运行受影响检查，CI 复用同一入口；共享代码或依赖类别不触发全库验证。完整检查需显式选择。
+- 生产发布必须通过确认完整 HEAD 的正式入口执行。
+- 不手工删除 `deploy.lock`、维护门或 pending 标记。
+- 不绕过 `blocked` 原因，先处理阻塞项。
+- 发布失败时保留维护、备份与候选现场，按[恢复流程](scoped-release.md)处理。

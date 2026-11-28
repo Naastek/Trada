@@ -18,8 +18,6 @@ tmp/
 output/
 outputs/
 .playwright-cli/
-Trada_Codex_*.md
-Trada_Codex_*.zip
 *.tsbuildinfo
 *.log
 

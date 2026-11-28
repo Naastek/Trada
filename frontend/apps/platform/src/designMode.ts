@@ -245,7 +245,7 @@ const loginRecords: LoginRecord[] = [
     username: adminAccount.username,
     displayName: adminAccount.displayName,
     loggedInAt: now,
-    userAgent: 'Claude Design Mode',
+    userAgent: 'Design Mode',
   },
 ]
 

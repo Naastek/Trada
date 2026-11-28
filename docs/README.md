@@ -10,7 +10,7 @@
 | 开发、验证与交付 | [开发规范](development.md)、[运行时契约](development/runtime-contracts.md)、[文件与导入契约](development/file-document-contracts.md) |
 | 查找源码、应用边界与共享能力 | [仓库地图](architecture/current-repo-map.md)、[依赖边界](architecture/dependency-boundaries.md)、[运行时边界](architecture/runtime-boundaries.md)、[App manifest 治理](architecture/app-manifest-governance.md)、[公共能力](architecture/public-capabilities.md) |
 | 处理登录、账号和细分权限 | [认证边界](architecture/auth-boundaries.md)、[用户功能权限运维](runbooks/capability-permissions.md) |
-| 设计和验收界面 | [UI 硬约束速查](../DESIGN.md)、[UI 文档索引](ui/README.md)、[代码审查](checklists/PR_REVIEW_CHECKLIST.md)、[回归检查](checklists/REGRESSION_CHECKLIST.md)、[接口与界面覆盖](checklists/API_TO_UI_COVERAGE_CHECKLIST.md) |
+| 设计和验收界面 | [UI 硬约束速查](../DESIGN.md)、[UI 文档索引](ui/README.md) |
 | 查找应用、集成与共享包各自的说明 | [应用源码入口](../README.md#应用组成)、[前端工作区](../frontend/README.md)、[后端工作区](../backend/README.md)、[共享层](../trada/README.md) |
 
 ## 产品与业务

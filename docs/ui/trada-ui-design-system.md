@@ -2,7 +2,7 @@
 
 本文档约束 Trada 平台下已有 UI 软件和未来新增软件。当前适用范围包括 PassAuth、FormDesk、Stoka、Seal、Expenses、Richer、Calculator、Folio、为了黄油！（Buttercheck）、Label，以及未来平行于 `frontend/apps/*` 和 `backend/apps/*` 的新应用。
 
-> **规范状态：Current / Normative。** 本文是 Trada UI 的唯一规则来源。根目录 [DESIGN.md](../../DESIGN.md) 为面向人与 AI 工具的精炼硬约束速查入口，指向本文且不复制长规范；`trada/design-system/README.md` 说明共享包公开接口，`docs/checklists/` 负责执行检查；历史决策与证据从 git 历史追溯，不再保留副本。规则变更必须先更新本文与实现/护栏，再同步 checklist，不能只改历史报告。
+> **规范状态：Current / Normative。** 本文是 Trada UI 的唯一规则来源。根目录 [DESIGN.md](../../DESIGN.md) 为面向人与 AI 工具的精炼硬约束速查入口，指向本文且不复制长规范；`trada/design-system/README.md` 说明共享包公开接口；历史决策与证据从 git 历史追溯，不再保留副本。规则变更须同步更新本文与实现/护栏。
 
 > 当前 Stoka 工作台默认进入全盘透视主驾驶舱；总览和仓库产品池是全盘透视内的二级视角；SKU 时间线保留库存走势图表能力，作为矩阵、补货队列和仓库产品池的下钻视角；补货队列是每日待办和处置清单，相关 token 与组件规范以本文为准。
 
@@ -554,7 +554,7 @@ try {
 - 业务例外必须显式声明：只有侧栏没有命名的下钻页/详情页，才允许用 `showTitle` 展示可见标题；该例外必须在 本文「例外治理」表登记，不得各写各的 JSX。
 - `description` 只能跟随 `showTitle` 使用；不允许传入无可见标题的描述。默认紧凑页不展示描述，也不保留隐藏描述。
 - 为什么有这条规则：历史上「Stoka 移除页头标题/描述」的改动落在 Stoka 私有的 `Page` 覆盖里，而 FormDesk/Seal/PassAuth 各自硬编码页头，结构上无法同步，导致只有 Stoka 生效（根因见 STOKA_HEADER_DESCRIPTION_RCA.md）。
-- 防回归：跨应用页头一致性测试 + 护栏测试（禁止 `frontend/apps/*/src` 新增内联页头 class）。涉及页头/AppShell/侧栏/Modal/状态/权限的统一 UI 改动，必须检查 manifest 中全部运行应用（见 [PR_REVIEW_CHECKLIST.md](../../docs/checklists/PR_REVIEW_CHECKLIST.md)）。
+- 防回归：跨应用页头一致性测试 + 护栏测试（禁止 `frontend/apps/*/src` 新增内联页头 class）。涉及页头/AppShell/侧栏/Modal/状态/权限的统一 UI 改动，必须检查 manifest 中全部运行应用。
 
 ### 内容 spacing、卡片标题与分组标题（硬规则）
 
@@ -695,8 +695,6 @@ Trada 的动效只用于说明层级、状态变化和用户操作反馈，不�
 - **移动端输入法、软键盘避让与原件触控缩放**：`Field`、`SearchField`、`NumericControl`、`DateInput`、`MonthInput` 与 `InlineEdit` 提供准确的 `inputMode`/`enterKeyHint`；窄屏及粗指针设备（含浮层内输入框与原位编辑）统一保持 ≥ `16px` 防止 iOS 自动放大；底栏、底部弹层、浮动提示条与顶部 Toast 联动 `--trada-viewport-top`/`--trada-viewport-bottom` 避让软键盘；`@trada/ui/evidence` 提供 `useDocumentTouchZoom` 支持原件预览双指缩放、放大态单指平移与双击切换缩放。
 - **全站 PWA 入口与状态栏联动**：`/trada/` 总入口声明 `/trada/manifest.webmanifest`（使用 Trada 总标及各子应用专属图标 `shortcuts`），全部运行中子应用入口页各自声明独立 `./assets/manifest.json`、自适应全出血 `maskable` 图标（`./assets/install-192.png` / `install-512.png`）与 `/trada/install.js`（子应用仅注册 `/trada/service-worker.js`）；`ThemeProvider` 切换四套品牌色与深浅模式时实时同步 `<meta name="theme-color">`；`service-worker.js` 严格禁止缓存任何鉴权页面、API 响应或业务数据。
 
-完整排查与取舍对照清单见 [手机网页端与 PWA 升级对照清单](mobile-pwa-audit-and-adoption.md)。
-
 ### 运营状态组件
 
 Stoka 的覆盖率状态组件作为平台运营工具的参考组件：
@@ -825,7 +823,7 @@ Stoka 用户客户范围属于 Stoka 本地业务权限。它可以显示在 Sto
 - manifest 中全部 `runtimeEnabled` 应用入口各有且只有一个共享 `ToastProvider`；瞬时 `info/loading/success/error` 走共享 dispatcher，loading 会原位结束，不存在本地 toast 或系统通知。
 - manifest 中全部 `runtimeEnabled` 应用都在后续 401、1 小时 idle 和其它标签页成功退出时显示不可关闭的会话硬门禁；退出失败可重试且不会假跳转，退出成功会同步锁定其它标签页；应用切换器点击卡片前会再次验证 PassAuth 会话。
 - 未在 `frontend/apps/*/src` 新增手写壳层/页头/控件 class（护栏测试通过）。
-- 新增后端能力已判断是否需要前端入口；不需要的标注豁免原因（见 [API_TO_UI_COVERAGE_CHECKLIST.md](../../docs/checklists/API_TO_UI_COVERAGE_CHECKLIST.md)）。
+- 新增后端能力需要用户操作时，提供对应前端入口。
 
 ### 可见单选选项
 
