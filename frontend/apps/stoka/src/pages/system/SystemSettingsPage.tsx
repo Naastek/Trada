@@ -510,6 +510,7 @@ function BackupRestoreAction({ disabled, onRestore }: { disabled: boolean; onRes
       requiredText: '确认恢复',
       confirmLabel: '恢复备份',
       confirmVariant: 'danger',
+      confirmMode: 'hold',
     })
     if (confirmed) await onRestore()
   }

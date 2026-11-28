@@ -1,10 +1,10 @@
 import { Checkbox } from '@trada/ui/checkbox'
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Gauge, Minus, Plus, RefreshCw, RotateCcw } from 'lucide-react'
-import { Button, IconButton } from '@trada/ui/controls'
+import { Gauge, RefreshCw, RotateCcw } from 'lucide-react'
+import { Button } from '@trada/ui/controls'
 import { FloatingAction, FloatingPopover } from '@trada/ui/floating'
-import { Field } from '@trada/ui/form'
+import { NumericControl } from '@trada/ui/form'
 import { ScrollArea } from '@trada/ui/scrollArea'
 import { Modal, ModalActions } from '@trada/ui/surfaces'
 import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
@@ -36,12 +36,6 @@ function sumPlanSplit(plan: CustomerPlanRow, field: 'remainingQtyTon' | 'adjuste
 function normalizedPercent(value: string) {
   const parsed = parsePlanAmplificationPercentText(value)
   return parsed.ok ? parsed.value : null
-}
-
-function stepPercent(value: string, direction: -1 | 1) {
-  const parsed = normalizedPercent(value)
-  const base = parsed === null ? 100 : Number(parsed)
-  return Math.min(9999.99, Math.max(100, Math.round((base + direction * 10) * 100) / 100)).toFixed(2)
 }
 
 function snapshotPlans(plans: CustomerPlanRow[]): Record<string, DraftRow> {
@@ -332,7 +326,7 @@ export function PlanScenarioControl({
             <div className="stoka-plan-scenario-editor__identity"><span>{formatPlanPeriod(plan.planStartDate, plan.planEndDate)}，{product?.product_name ?? '产品待确认'}{product ? `，${productSpecification(product) || '规格待确认'}` : ''}</span><small>仓库：{warehouseSummary(plan, warehouses)}</small></div>
             <dl className="stoka-plan-scenario-editor__amounts"><div><dt>原始计划</dt><dd>{displayTon(plan.totalQtyTon)}</dd></div><div><dt>剩余计划</dt><dd>{displayTon(remaining)}</dd></div><div><dt>调整后剩余</dt><dd>{displayTon(adjusted.adjusted)}</dd></div><div><dt>放大新增</dt><dd>{displayTon(adjusted.extra)}</dd></div></dl>
             {!isSaved && preview?.failed ? <ErrorState message="预览读取失败，请重新输入比例或关闭后重试。" /> : null}
-            <div className="stoka-plan-scenario-editor__input"><span className="stoka-plan-scenario-editor__input-label">计划放大比例</span><div className="stoka-plan-scenario-editor__stepper"><IconButton disabled={!canEdit || saving} icon={<Minus aria-hidden="true" size={15} />} label="计划放大减少 10%" onClick={() => setPlanPercent(plan.id, stepPercent(current, -1), draft[plan.id])} /><Field disabled={!canEdit || saving} highlight={Boolean(errors[plan.id])} id={`${id}-${plan.id}`} inputMode="decimal" label={`${customer?.customer_name ?? '客户'} ${formatPlanPeriod(plan.planStartDate, plan.planEndDate)}计划放大比例（%）`} onChange={(value) => setPlanPercent(plan.id, value, draft[plan.id])} value={current} /><IconButton disabled={!canEdit || saving} icon={<Plus aria-hidden="true" size={15} />} label="计划放大增加 10%" onClick={() => setPlanPercent(plan.id, stepPercent(current, 1), draft[plan.id])} /></div>{errors[plan.id] ? <small className="stoka-plan-scenario-editor__error">{errors[plan.id]}</small> : null}</div>
+            <div className="stoka-plan-scenario-editor__input"><span className="stoka-plan-scenario-editor__input-label">计划放大比例</span><NumericControl align="right" allowNegative={false} ariaInvalid={Boolean(errors[plan.id])} ariaLabel={`${customer?.customer_name ?? '客户'} ${formatPlanPeriod(plan.planStartDate, plan.planEndDate)}计划放大比例（%）`} disabled={!canEdit || saving} id={`${id}-${plan.id}`} max={9999.99} min={100} showStepper step={10} suffix="%" value={current} onChange={(value) => setPlanPercent(plan.id, value, draft[plan.id])} />{errors[plan.id] ? <small className="stoka-plan-scenario-editor__error">{errors[plan.id]}</small> : null}</div>
           </section>
         })}</div></ScrollArea>
         {saveError ? <ErrorState message={saveError} /> : null}{Object.keys(errors).length ? <ErrorState message="请先修正标记的计划放大比例，再保存。" /> : null}

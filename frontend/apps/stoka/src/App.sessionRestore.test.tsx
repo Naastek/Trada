@@ -5,6 +5,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
 import { render, installAppTestEnvironment, createAdminUser, createInitialUsers, rowsResponse, jsonResponse, appFetchFallback, isWarehouseProductOverviewUrl } from '../tests/fixtures/appTestFixtures'
 
+async function holdConfirm(button: HTMLElement) {
+  vi.useFakeTimers()
+  try {
+    fireEvent.pointerDown(button, { button: 0, pointerId: 1, pointerType: 'mouse' })
+    await act(async () => { await vi.advanceTimersByTimeAsync(950) })
+  } finally {
+    vi.useRealTimers()
+  }
+}
+
 describe('App account management', () => {
   let adminUser: ReturnType<typeof createAdminUser>
   let initialUsers: ReturnType<typeof createInitialUsers>
@@ -392,7 +402,7 @@ describe('App account management', () => {
     await user.click(screen.getByRole('button', { name: '恢复' }))
     const restoreDialog = await screen.findByRole('dialog', { name: '确认恢复备份' })
     await user.type(within(restoreDialog).getByRole('textbox'), '确认恢复')
-    await user.click(within(restoreDialog).getByRole('button', { name: '恢复备份' }))
+    await holdConfirm(within(restoreDialog).getByRole('button', { name: '恢复备份' }))
 
     await waitFor(() => {
       expect(requests).toContainEqual(
@@ -463,7 +473,7 @@ describe('App account management', () => {
     await user.click(await screen.findByRole('button', { name: '恢复' }))
     const dialog = await screen.findByRole('dialog', { name: '确认恢复备份' })
     await user.type(within(dialog).getByRole('textbox'), '确认恢复')
-    await user.click(within(dialog).getByRole('button', { name: '恢复备份' }))
+    await holdConfirm(within(dialog).getByRole('button', { name: '恢复备份' }))
 
     expect(await screen.findByRole('heading', { name: '恢复已完成，请重新登录' })).toBeInTheDocument()
     expect(screen.queryByRole('navigation', { name: '主导航' })).not.toBeInTheDocument()
@@ -610,7 +620,7 @@ describe('App account management', () => {
     await user.click(await screen.findByRole('button', { name: '恢复' }))
     const dialog = await screen.findByRole('dialog', { name: '确认恢复备份' })
     await user.type(within(dialog).getByRole('textbox'), '确认恢复')
-    await user.click(within(dialog).getByRole('button', { name: '恢复备份' }))
+    await holdConfirm(within(dialog).getByRole('button', { name: '恢复备份' }))
 
     expect(await screen.findByRole('heading', { name: '恢复已完成，请重新登录' })).toBeInTheDocument()
     expect(screen.queryByRole('navigation', { name: '主导航' })).not.toBeInTheDocument()
@@ -669,7 +679,7 @@ describe('App account management', () => {
     await user.click(await screen.findByRole('button', { name: '恢复' }))
     const dialog = await screen.findByRole('dialog', { name: '确认恢复备份' })
     await user.type(within(dialog).getByRole('textbox'), '确认恢复')
-    await user.click(within(dialog).getByRole('button', { name: '恢复备份' }))
+    await holdConfirm(within(dialog).getByRole('button', { name: '恢复备份' }))
     expect(await screen.findByRole('heading', { name: '恢复已完成，请重新登录' })).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: '重试退出并重新登录' }))
