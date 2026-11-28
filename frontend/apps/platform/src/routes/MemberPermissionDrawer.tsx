@@ -13,7 +13,7 @@ import {
 import type { ModuleKey } from '@trada/shared/moduleAccess'
 import { Checkbox } from '@trada/ui/checkbox'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
-import { Button, CopyButton, IconButton, SegmentedControl, TextAction } from '@trada/ui/controls'
+import { Button, CopyButton, HoldConfirmButton, IconButton, SegmentedControl, TextAction } from '@trada/ui/controls'
 import { Field, FieldFrame } from '@trada/ui/form'
 import { ErrorState, LoadingState, StatusBadge } from '@trada/ui/states'
 import { Drawer, Modal, ModalActions, useConfirmDialog } from '@trada/ui/surfaces'
@@ -1387,7 +1387,7 @@ export function MemberPermissionDrawer({
             </div>
 
             {auditLoading ? (
-              <LoadingState message="正在核查 10 款软件生效状态..." />
+              <LoadingState motif="sync" message="正在核查 10 款软件生效状态..." />
             ) : auditError ? (
               <ErrorState message={auditError} />
             ) : (
@@ -1461,6 +1461,8 @@ export function MemberPermissionDrawer({
           <Field
             autoComplete="new-password"
             label="新密码（至少 10 位，含字母与数字）"
+            revealable
+            showStrength
             type="password"
             value={newPasswordDraft}
             onChange={setNewPasswordDraft}
@@ -1475,14 +1477,14 @@ export function MemberPermissionDrawer({
           </Checkbox>
           <ModalActions>
             <Button onClick={() => setResetPasswordOpen(false)}>取消</Button>
-            <Button
+            <HoldConfirmButton
               disabled={resetConfirmation.trim() !== account.username || newPasswordDraft.length < 10}
               loading={savingKey === 'reset-password'}
               variant="danger"
-              onClick={() => void handleManualResetPassword()}
+              onConfirm={() => void handleManualResetPassword()}
             >
               确认重置
-            </Button>
+            </HoldConfirmButton>
           </ModalActions>
         </div>
       </Modal>

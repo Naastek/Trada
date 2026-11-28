@@ -16,7 +16,7 @@ import { TRADA_API_BASE_PATHS, TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from 
 import { appBrandFor, appSwitchOptionsFor } from '@trada/ui/appSwitch'
 import { AccessDeniedScreen, PassAuthRedirectScreen, SessionExpiredDialog } from '@trada/ui/authScreens'
 import { ChoiceSelectControl, ChoiceSelectField } from '@trada/ui/choiceSelect'
-import { Button, TextAction } from '@trada/ui/controls'
+import { Button, CopyButton, TextAction } from '@trada/ui/controls'
 import { PendingCountBadge } from '@trada/ui/pendingCount'
 import { DisplayField, Field, FileInput, FormGrid, SelectField } from '@trada/ui/form'
 import { FeishuMark, SyncStatusBar, SyncStatusReadout } from '@trada/ui/syncStatus'
@@ -869,6 +869,7 @@ export default function App() {
         message: `${record.code ?? '该资料'}仍被 ${references.length} 条记录引用。`,
         impact: references.slice(0, 5).map(row => `${row.code ? `${row.code} ` : ''}${row.label}`),
         confirmLabel: '确认归档',
+        confirmMode: 'hold',
       }))) return null
     }
     return folioApi.update(record.kind, record.id, fields, record.version, confirmDeactivate)
@@ -1245,7 +1246,7 @@ export default function App() {
   const showStamps = isOwnEntityRecord(selected)
   const editor = editingRow || !catalog || (!selected && Object.keys(draft).length === 0) ? null : <Modal className={selected ? "folio-editor folio-editor--detail" : creatingEntity ? "folio-editor folio-editor--entity-create" : "folio-editor"} mobilePresentation="sheet" open title={selected ? `${canEditMasterData ? '编辑' : '查看'}${editorLabel}` : `新建${editorLabel}`} onClose={() => void abandon()}>
     {selected ? <p className="folio-editor__identity">
-      <span>编号：<span>{selected.code?.trim() || '待编号'}</span></span>
+      <span className="folio-editor__code-group">编号：<span>{selected.code?.trim() || '待编号'}</span>{selected.code?.trim() ? <CopyButton iconOnly label={`复制编号 ${selected.code.trim()}`} value={selected.code.trim()} /> : null}</span>
       <span>{recordName(selected, catalog)}</span>
     </p> : null}
     <Tabs selectedKey={selected ? detailTab : 'details'} onSelectionChange={key => setDetailTab(String(key))} keyboardActivation="manual"

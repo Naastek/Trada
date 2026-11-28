@@ -1,2 +1,8 @@
 @import "./FolioTasksPage.css";
 @import "../../../integrations/folioCatalog/styles.css";
+
+.folio-editor__code-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}

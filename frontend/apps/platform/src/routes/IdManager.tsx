@@ -8,7 +8,7 @@ import { MODULE_KEYS, type ModuleGrant, type ModuleKey } from "@trada/shared/mod
 import { TRADA_LOGIN_PATH } from "@trada/shared/runtimeTopology"
 import { readAllowedSearchParam } from "@trada/shared/navigationState"
 import { ChoiceSelectControl } from "@trada/ui/choiceSelect"
-import { Button } from "@trada/ui/controls"
+import { Button, CopyButton } from "@trada/ui/controls"
 import { Field, SearchField, SelectField } from "@trada/ui/form"
 import { HelpTip, Modal, ModalActions, Page, Section, useConfirmDialog } from "@trada/ui/surfaces"
 import { DynamicSummary, type DynamicSummaryItem } from "@trada/ui/dynamicSummary"
@@ -452,24 +452,6 @@ export function IdManager({ currentAccount, onCurrentAccountChange, onRegisterLe
     }
   }
 
-  async function copyCreatedCredential() {
-    if (!createdCredential) {
-      return
-    }
-
-    try {
-      if (!navigator.clipboard?.writeText) {
-        throw new Error('clipboard unavailable')
-      }
-
-      await navigator.clipboard.writeText(createdCredentialText)
-      setCreateCopyError('')
-      setCreatedCredential({ ...createdCredential, copied: true })
-    } catch {
-      setCreateCopyError('无法复制登录信息，请手动复制')
-    }
-  }
-
   async function resetTemporaryPassword(account: AccountWithGrants) {
     setResettingAccountId(account.id)
     setError('')
@@ -495,29 +477,21 @@ export function IdManager({ currentAccount, onCurrentAccountChange, onRegisterLe
     }
   }
 
-  async function copyTemporaryPassword(account: AccountWithGrants) {
+  function copyTemporaryPassword(account: AccountWithGrants) {
     const temporaryPassword = temporaryPasswords[account.id]
 
     if (!temporaryPassword) {
       return
     }
 
-    try {
-      if (!navigator.clipboard?.writeText) {
-        throw new Error('clipboard unavailable')
-      }
-
-      await navigator.clipboard.writeText(formatTemporaryCredential(temporaryPassword.credential))
-      setTemporaryPasswords((currentPasswords) => ({
-        ...currentPasswords,
-        [account.id]: {
-          ...temporaryPassword,
-          copied: true,
-        },
-      }))
-    } catch {
-      setError('无法复制临时密码，请手动复制')
-    }
+    setError('')
+    setTemporaryPasswords((currentPasswords) => ({
+      ...currentPasswords,
+      [account.id]: {
+        ...temporaryPassword,
+        copied: true,
+      },
+    }))
   }
 
   const canCreateAccount = newUsername.trim().length >= 2 && !isCreating
@@ -694,10 +668,16 @@ export function IdManager({ currentAccount, onCurrentAccountChange, onRegisterLe
             <div className="temporary-password-result create-account-result">
               <SuccessState message={createMessage} />
               <ScrollArea viewportClassName="trada-pre-viewport"><pre>{createdCredentialText}</pre></ScrollArea>
-              <Button onClick={() => void copyCreatedCredential()}>
-                一键复制登录信息
-              </Button>
-              {createdCredential.copied ? <span className="copy-state">已复制</span> : null}
+              <CopyButton
+                copiedLabel="已复制"
+                label="一键复制登录信息"
+                value={createdCredentialText}
+                onCopied={() => {
+                  setCreateCopyError('')
+                  setCreatedCredential((current) => (current ? { ...current, copied: true } : current))
+                }}
+                onCopyError={() => setCreateCopyError('无法复制登录信息，请手动复制')}
+              />
               {createCopyError ? <ErrorState message={createCopyError} /> : null}
             </div>
           ) : (

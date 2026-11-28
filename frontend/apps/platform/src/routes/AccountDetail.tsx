@@ -3,7 +3,7 @@ import { ScrollArea } from '@trada/ui/scrollArea'
 import { useCallback, useEffect, useRef, useState } from "react"
 import { evaluatePassword } from "@trada/shared/passwordPolicy"
 import type { ModuleKey } from "@trada/shared/moduleAccess"
-import { Button } from "@trada/ui/controls"
+import { Button, HoldConfirmButton } from "@trada/ui/controls"
 import { Checkbox } from "@trada/ui/checkbox"
 import { Field, SelectField } from "@trada/ui/form"
 import { StatusBadge } from "@trada/ui/states"
@@ -538,6 +538,7 @@ export function AccountDetailPanel({
                 <div className="confirm-stack">
                   <Field
                     label="新密码"
+                    revealable
                     type="password"
                     value={temporaryPassword}
                     onChange={setTemporaryPassword}
@@ -556,13 +557,13 @@ export function AccountDetailPanel({
                     value={resetConfirmation}
                     onChange={setResetConfirmation}
                   />
-                  <Button
+                  <HoldConfirmButton
                     disabled={!canReset}
                     variant="danger"
-                    onClick={() => void submitPasswordReset()}
+                    onConfirm={() => void submitPasswordReset()}
                   >
                     确认重置
-                  </Button>
+                  </HoldConfirmButton>
                 </div>
               )}
               <ToastMessage value={resetMessage} />

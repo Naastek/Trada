@@ -61,6 +61,7 @@ export function ChangeOwnPasswordPanel({
           autoComplete="current-password"
           id="own-current-password"
           name="currentPassword"
+          revealable
           type="password"
           value={currentPassword}
           onChange={setCurrentPassword}
@@ -70,6 +71,7 @@ export function ChangeOwnPasswordPanel({
           autoComplete="new-password"
           id="own-new-password"
           name="newPassword"
+          revealable
           type="password"
           value={newPassword}
           onChange={setNewPassword}

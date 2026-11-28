@@ -251,6 +251,7 @@ export function RoleTemplatesView({ onOpenMemberDrawer }: RoleTemplatesViewProps
       message: '删除后，已绑定该角色的成员将转为「按人单配」，其已开通的软件与细分权限不会被撤销。',
       confirmLabel: '确认删除',
       confirmVariant: 'danger',
+      confirmMode: 'hold',
     })
     if (!ok) return
     setSaving(true)
