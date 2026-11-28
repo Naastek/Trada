@@ -196,6 +196,20 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
     createBatch(title, actor, target) {
       return createTargetedBatch(db, validateBatchTitle(title), actor, target, MAX_USER_BATCH_COUNT, DEFAULT_PDF_CORNER_CONFIG, { writeAudit })
     },
+    renameBatch(batchId, title, actor) {
+      if (typeof title !== 'string') throw new HttpError(400, 'title 必须是文本')
+      const nextTitle = validateBatchTitle(title)
+      db.exec('begin immediate')
+      try {
+        requireMutableBatch(batchId, actor.authUserId)
+        db.prepare('update expenses_batches set title = ? where id = ? and owner_auth_user_id = ?').run(nextTitle, batchId, actor.authUserId)
+        touchBatch(batchId)
+        writeAudit(actor, 'batch_renamed', null, `重命名报销批次：${batchId}`)
+        const updated = rowToBatch(requireOwnedBatch(batchId, actor.authUserId))
+        db.exec('commit')
+        return updated
+      } catch (error) { db.exec('rollback'); throw error }
+    },
     setBatchFeishuTarget(batchId, target, expectedUpdatedAt, actor) {
       return setBatchFeishuTarget(db, batchId, target, expectedUpdatedAt, actor, { requireMutableBatch, touchBatch, writeAudit, readBatch: () => rowToBatch(requireOwnedBatch(batchId, actor.authUserId)) })
     },

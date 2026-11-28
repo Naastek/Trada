@@ -310,8 +310,8 @@ describe('Expenses app', () => {
   it('protects unsaved invoice details during desktop navigation and page unload', async () => {
     render(<App />)
     fireEvent.click(await screen.findByRole('tab', { name: /^七月报销/ }))
-    const queue = await screen.findByRole('complementary', { name: '上传队列' })
-    fireEvent.click(within(queue).getByText('七月交通发票.pdf').closest('button')!)
+    const board = await screen.findByRole('region', { name: '分类审核看板' })
+    fireEvent.click(within(board).getByText('七月交通发票.pdf').closest('button')!)
     fireEvent.change(screen.getByLabelText('金额（元）*'), { target: { value: '123.00' } })
 
     const event = new Event('beforeunload', { cancelable: true })
@@ -448,7 +448,7 @@ describe('Expenses app', () => {
     expect(accountRequests).toBe(2)
     expect(storage.get('expenses:active-batch-id:u-1')).toBe(persistedBatch.id)
 
-    fireEvent.click(screen.getByRole('button', { name: '新建批次' }))
+    fireEvent.click(screen.getByRole('button', { name: '新建报销批次' }))
     expect(storage.has('expenses:active-batch-id:u-1')).toBe(false)
   })
 
@@ -458,7 +458,7 @@ describe('Expenses app', () => {
     await screen.findByRole('button', { name: '拖动 七月交通发票.pdf 以调整分类' })
     expect(storage.get('expenses:active-batch-id:u-1')).toBe(persistedBatch.id)
 
-    fireEvent.click(screen.getByRole('button', { name: '新建批次' }))
+    fireEvent.click(screen.getByRole('button', { name: '新建报销批次' }))
 
     expect(storage.has('expenses:active-batch-id:u-1')).toBe(false)
     expect(screen.getByRole('button', { name: '创建批次并自动分类' })).toBeInTheDocument()

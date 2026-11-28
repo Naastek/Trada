@@ -137,6 +137,7 @@ export const importRules = (file: File) => { const form = new FormData(); form.a
 export const fetchPdfExportSettings = () => requestJson<PdfExportSettingsResponse>('/api/settings/pdf-export')
 export const savePdfExportSettings = (input: PdfExportSettings) => requestJson<PdfExportSettingsResponse>('/api/settings/pdf-export', { method: 'PATCH', body: JSON.stringify(input) })
 export const createBatch = (title?: string) => requestJson<{ batch: Batch }>('/api/batches', { method: 'POST', body: JSON.stringify({ title, useDefaultFeishuTarget: false }) })
+export const renameBatch = (batchId: string, title: string) => requestJson<{ batch: Batch }>(`/api/batches/${encodeURIComponent(batchId)}`, { method: 'PATCH', body: JSON.stringify({ title }) })
 export const fetchBatches = () => conditionalGet<{ batches: BatchSummary[] }>('/api/batches')
 export const clearWorkbench = () => requestJson<{ deleted: string[] }>('/api/batches', { method: 'DELETE' })
 export const deleteBatch = (batchId: string) => requestJson<{ deleted: string }>(`/api/batches/${encodeURIComponent(batchId)}`, { method: 'DELETE' })

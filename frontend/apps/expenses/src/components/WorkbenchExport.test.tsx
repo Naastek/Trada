@@ -81,7 +81,7 @@ describe('Workbench', () => {
     expect(summary.querySelector('[data-summary-id="batch-readiness"]')).toBeNull()
     const requirements = screen.getByRole('note', { name: '提交前待完成事项' })
     expect(requirements).toHaveTextContent('等待当前保存、上传或导出操作完成')
-    expect(requirements.closest('.workbench-export-actions')).not.toBeNull()
+    expect(requirements.closest('.workbench-overview__status')).not.toBeNull()
     expect(screen.getByRole('button', { name: '核对并提交飞书报销' })).toHaveAttribute('aria-describedby', requirements.id)
     expect(screen.getByRole('button', { name: '追加并自动分类' })).toBeDisabled()
     expect(screen.getByLabelText('金额（元）*')).toBeDisabled()

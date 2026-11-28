@@ -47,9 +47,14 @@ export function NewInvoiceGroupDrop({ category, disabled, onCreate, canCreate }:
   </div>
 }
 
+export function AllCategoriesTab({ active, count, amount, onSelect }: { active: boolean; count: number; amount: number; onSelect: () => void }) {
+  const className = ['workbench-category-tab workbench-category-tab--all', active ? 'workbench-category-tab--active' : ''].filter(Boolean).join(' ')
+  return <button aria-pressed={active} className={className} onClick={onSelect} type="button"><strong>全部发票</strong><small>{count} 张，{formatAmount(amount)}</small></button>
+}
+
 export function CategoryFocusTab({ active, category, count, amount, disabled, onSelect }: { active: boolean; category: string; count: number; amount: number; disabled: boolean; onSelect: () => void }) {
   const { setNodeRef, isOver } = useDroppable({ id: `batch-category-tab:${category}`, data: { category }, disabled: disabled || active })
-  const className = ['workbench-category-tab', active ? 'workbench-category-tab--active' : '', isOver ? 'workbench-category-tab--over' : ''].filter(Boolean).join(' ')
+  const className = ['workbench-category-tab', count === 0 ? 'workbench-category-tab--empty' : '', active ? 'workbench-category-tab--active' : '', isOver ? 'workbench-category-tab--over' : ''].filter(Boolean).join(' ')
   return <button aria-pressed={active} className={className} onClick={onSelect} ref={setNodeRef} type="button"><strong title={category}>{category}</strong><small>{count} 张，{formatAmount(amount)}</small></button>
 }
 

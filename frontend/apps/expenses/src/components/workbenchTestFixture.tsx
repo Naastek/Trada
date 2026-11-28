@@ -45,8 +45,11 @@ export function createWorkbenchTestFixture(
     fireEvent.load(screen.getByRole('img', { name: /发票预览：/ }))
   }
   function openDetail(filename: string) {
-    const queue = screen.getByRole('complementary', { name: '上传队列' })
-    fireEvent.click(within(queue).getByText(filename).closest('button')!)
+    const board = screen.getByRole('region', { name: '分类审核看板' })
+    const itemSelect = [...board.querySelectorAll<HTMLButtonElement>('[data-workbench-item-id]')]
+      .find((button) => button.textContent?.includes(filename))
+    const target = itemSelect ?? within(board).getByRole('button', { name: `查看发票：${filename}` })
+    fireEvent.click(target)
   }
 
   function configureTargets() {

@@ -6,7 +6,7 @@ import type { Batch, BatchItem } from '../api/client'
 import { EXPENSES_TOAST_EVENT } from './toastEvents'
 import { createWorkbenchTestFixture } from './workbenchTestFixture'
 
-const api = vi.hoisted(() => ({ batchAttachmentFileUrl: vi.fn(() => '/itinerary.pdf'), batchItemFileUrl: vi.fn(() => '/preview.pdf'), batchItemReadablePreviewUrl: vi.fn(() => '/readable-preview.png'), createBatch: vi.fn(), deleteBatch: vi.fn(), deleteBatchAttachment: vi.fn(), deleteBatchItem: vi.fn(), downloadBatchExport: vi.fn(), fetchBatch: vi.fn(), fetchBatches: vi.fn(), fetchFeishuStatus: vi.fn(), fetchBatchExpenseTypes: vi.fn(), fetchFeishuOptions: vi.fn(async () => ({ categoryOptions: [] })), fetchFeishuTargets: vi.fn(), updateBatchFeishuTarget: vi.fn(), fetchReceiptAccountSetting: vi.fn(), isRuleWritePartialFailure: vi.fn((value: unknown) => typeof value === 'object' && value !== null && 'status' in value && value.status === 503), previewFeishuSubmission: vi.fn(), reconcileFeishuSubmission: vi.fn(), recognizeMissingBatchItems: vi.fn(), reclassifyItem: vi.fn(), reclassifyItems: vi.fn(), reorderItems: vi.fn(), rerecognizeBatchItem: vi.fn(), resolveException: vi.fn(), saveReceiptAccountSetting: vi.fn(), submitFeishuApproval: vi.fn(), updateBatchItem: vi.fn(), uploadBatchAttachments: vi.fn(), uploadBatchItems: vi.fn() }))
+const api = vi.hoisted(() => ({ batchAttachmentFileUrl: vi.fn(() => '/itinerary.pdf'), batchItemFileUrl: vi.fn(() => '/preview.pdf'), batchItemReadablePreviewUrl: vi.fn(() => '/readable-preview.png'), createBatch: vi.fn(), deleteBatch: vi.fn(), deleteBatchAttachment: vi.fn(), deleteBatchItem: vi.fn(), downloadBatchExport: vi.fn(), fetchBatch: vi.fn(), fetchBatches: vi.fn(), fetchFeishuStatus: vi.fn(), fetchBatchExpenseTypes: vi.fn(), fetchFeishuOptions: vi.fn(async () => ({ categoryOptions: [] })), fetchFeishuTargets: vi.fn(), updateBatchFeishuTarget: vi.fn(), fetchReceiptAccountSetting: vi.fn(), isRuleWritePartialFailure: vi.fn((value: unknown) => typeof value === 'object' && value !== null && 'status' in value && value.status === 503), previewFeishuSubmission: vi.fn(), reconcileFeishuSubmission: vi.fn(), recognizeMissingBatchItems: vi.fn(), reclassifyItem: vi.fn(), reclassifyItems: vi.fn(), renameBatch: vi.fn(), reorderItems: vi.fn(), rerecognizeBatchItem: vi.fn(), resolveException: vi.fn(), saveReceiptAccountSetting: vi.fn(), submitFeishuApproval: vi.fn(), updateBatchItem: vi.fn(), uploadBatchAttachments: vi.fn(), uploadBatchItems: vi.fn() }))
 vi.mock('../api/client', () => api)
 
 const { batch, autoItem, exceptionItem, exception, renderLoaded, uploadInput, uploadFrame, uploadFile, openDetail, registerMainHooks } = createWorkbenchTestFixture(api, Workbench, ToastProvider)
@@ -28,7 +28,7 @@ describe('Workbench', () => {
     expect(screen.queryByText('未提交批次')).not.toBeInTheDocument()
     expect(within(screen.getByRole('group', { name: '批次摘要' })).queryByRole('button', { name: /全部展开|收起摘要/ })).not.toBeInTheDocument()
     expect(screen.getByRole('group', { name: '批次摘要' }).querySelectorAll('[data-summary-id]')).toHaveLength(4)
-    expect(within(screen.getByRole('complementary', { name: '上传队列' })).getByRole('heading', { name: '本批次文件' })).toBeInTheDocument()
+    expect(within(screen.getByRole('complementary', { name: '报销类目导航' })).getByRole('heading', { name: '报销类目' })).toBeInTheDocument()
   })
 
   it('shows the recognized invoice item name instead of a generic completion status', async () => {
@@ -40,23 +40,18 @@ describe('Workbench', () => {
     expect(screen.queryByText('自动识别完成')).not.toBeInTheDocument()
   })
 
-  it('visually marks special VAT invoices in the upload queue and classification board', async () => {
+  it('visually marks special VAT invoices on the classification board', async () => {
     const specialInvoice = { ...autoItem, invoice_type: '增值税专用发票' as const }
     renderLoaded({ batch, items: [specialInvoice], exceptions: [] })
     await uploadFile()
 
-    const queue = screen.getByRole('complementary', { name: '上传队列' }).querySelector<HTMLElement>('.workbench-queue')!
-    const queueRow = within(queue).getByText(specialInvoice.original_filename).closest('.workbench-queue__row')
     const board = screen.getByRole('region', { name: '分类审核看板' }).querySelector<HTMLElement>('.workbench-review')!
     const boardCard = within(board).getByText(specialInvoice.original_filename).closest('.workbench-item')
 
-    expect(queueRow).toHaveClass('workbench-queue__row--special-vat')
-    expect(within(queueRow as HTMLElement).getByText('专票')).toBeInTheDocument()
     expect(boardCard).toHaveClass('workbench-item--special-vat')
     expect(within(boardCard as HTMLElement).getByText(/专票/u)).toBeInTheDocument()
 
-    fireEvent.click(within(queueRow as HTMLElement).getByRole('checkbox', { name: `选择发票：${specialInvoice.original_filename}` }))
-    expect(queueRow).toHaveClass('workbench-queue__row--special-vat', 'workbench-queue__row--checked')
+    fireEvent.click(within(boardCard as HTMLElement).getByRole('checkbox', { name: `选择发票：${specialInvoice.original_filename}` }))
     expect(boardCard).toHaveClass('workbench-item--special-vat', 'workbench-item--checked')
   })
 
@@ -167,19 +162,44 @@ describe('Workbench', () => {
     expect(screen.queryByText('上传发票后，从左侧队列或中间看板选择一张查看详情。')).not.toBeInTheDocument()
   })
 
-  it('groups the left file list by upload sequence instead of filename order', async () => {
-    const firstUpload = { ...autoItem, id: 'item-z', original_filename: 'Z-第一批.pdf', upload_sequence: 1, created_at: '2026-07-17T02:10:00.000Z' }
-    const secondUpload = { ...autoItem, id: 'item-a', original_filename: 'A-第二批.pdf', sort_order: 1, upload_sequence: 2, created_at: '2026-07-17T02:15:00.000Z' }
-    renderLoaded({ batch, items: [firstUpload, secondUpload], exceptions: [] })
-    await uploadFile()
+  it('renames a persisted batch from the pencil icon and syncs the top document tab', async () => {
+    const renamedBatch: Batch = { ...batch, title: '11月杭州出差报销', updated_at: '2026-07-13T00:05:00.000Z' }
+    api.fetchBatches.mockResolvedValue({ batches: [{ ...batch, title: '2026-11-18 13:15', item_count: 1 }] })
+    api.renameBatch.mockResolvedValue({ batch: renamedBatch })
+    renderLoaded({ batch: { ...batch, title: '2026-11-18 13:15' }, items: [autoItem], exceptions: [] }, { activeBatchId: batch.id })
 
-    const firstGroup = screen.getByRole('region', { name: '第 1 批导入' })
-    const secondGroup = screen.getByRole('region', { name: '第 2 批导入' })
-    expect(firstGroup).toHaveTextContent('第 1 批')
-    expect(firstGroup).toHaveTextContent('Z-第一批.pdf')
-    expect(secondGroup).toHaveTextContent('第 2 批')
-    expect(secondGroup).toHaveTextContent('A-第二批.pdf')
-    expect(firstGroup.compareDocumentPosition(secondGroup) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    await screen.findByRole('heading', { name: '2026-11-18 13:15' })
+    fireEvent.click(screen.getByRole('button', { name: '重命名批次' }))
+    const input = screen.getByRole('textbox', { name: '批次名称' })
+    expect(input).toHaveValue('2026-11-18 13:15')
+    fireEvent.change(input, { target: { value: '11月杭州出差报销' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存批次名称' }))
+
+    await waitFor(() => expect(api.renameBatch).toHaveBeenCalledWith(batch.id, '11月杭州出差报销'))
+    expect(await screen.findByRole('heading', { name: '11月杭州出差报销' })).toBeInTheDocument()
+    const tablist = screen.getByRole('tablist', { name: '报销批次' })
+    expect(within(tablist).getByRole('tab', { name: '11月杭州出差报销（1）' })).toBeInTheDocument()
+    expect(screen.getByText('批次名称已更新。')).toBeInTheDocument()
+  })
+
+  it('lets the user name a brand-new draft batch before uploading and renders centered top-bar requirements', async () => {
+    renderLoaded()
+    fireEvent.click(screen.getByRole('button', { name: '重命名批次' }))
+    const input = screen.getByRole('textbox', { name: '批次名称' })
+    fireEvent.change(input, { target: { value: '上海客户拜访' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存批次名称' }))
+
+    expect(screen.getByRole('heading', { name: '上海客户拜访' })).toBeInTheDocument()
+    expect(within(screen.getByRole('tablist', { name: '报销批次' })).getByRole('tab', { name: '上海客户拜访' })).toBeInTheDocument()
+
+    const file = new File(['invoice'], 'invoice.pdf', { type: 'application/pdf' })
+    fireEvent.change(uploadInput(), { target: { files: [file] } })
+    const statusSlot = document.querySelector<HTMLElement>('.workbench-overview__status')
+    expect(statusSlot).toBeInTheDocument()
+    expect(within(statusSlot!).getByRole('note', { name: '提交前待完成事项' })).toHaveTextContent('上传 1 个已选择的发票')
+
+    fireEvent.click(screen.getByRole('button', { name: '创建批次并自动分类' }))
+    await waitFor(() => expect(api.createBatch).toHaveBeenCalledWith('上海客户拜访'))
   })
 
   it('keeps the invoice detail column mounted while its selection changes', async () => {
@@ -236,21 +256,21 @@ describe('Workbench', () => {
     await uploadFile()
     openDetail(autoItem.original_filename)
 
-    const queue = screen.getByRole('complementary', { name: '上传队列' }).querySelector<HTMLElement>('.workbench-queue')!
+    const categoriesPane = screen.getByRole('complementary', { name: '报销类目导航' }).querySelector<HTMLElement>('.workbench-categories')!
     const review = screen.getByRole('region', { name: '分类审核看板' }).querySelector<HTMLElement>('.workbench-review')!
     const detail = screen.getByRole('complementary', { name: '发票详情' }).querySelector<HTMLElement>('.workbench-detail')!
-    queue.scrollTop = 20
+    categoriesPane.scrollTop = 20
     detail.scrollTop = 5
     review.scrollTop = 40
     fireEvent.scroll(review)
-    expect(queue.scrollTop).toBe(20)
+    expect(categoriesPane.scrollTop).toBe(20)
     expect(detail.scrollTop).toBe(5)
 
-    queue.scrollTop = 75
+    categoriesPane.scrollTop = 75
     detail.scrollTop = 10
     review.scrollTop = 55
     fireEvent.scroll(review)
-    expect(queue.scrollTop).toBe(75)
+    expect(categoriesPane.scrollTop).toBe(75)
     expect(detail.scrollTop).toBe(10)
   })
 
@@ -286,7 +306,7 @@ describe('Workbench', () => {
     api.createBatch.mockResolvedValueOnce({ batch }).mockResolvedValueOnce({ batch: nextBatch })
 
     await uploadFile()
-    fireEvent.click(screen.getByRole('button', { name: '新建批次' }))
+    fireEvent.click(screen.getByRole('button', { name: '新建报销批次' }))
     expect(onActiveBatchChange).toHaveBeenLastCalledWith(null)
     expect(screen.getByRole('button', { name: '创建批次并自动分类' })).toBeInTheDocument()
 
@@ -311,7 +331,7 @@ describe('Workbench', () => {
 
     Object.defineProperty(input, 'value', { configurable: true, writable: true, value: 'C:\\fakepath\\invoice.pdf' })
     fireEvent.change(input, { target: { files: [file] } })
-    fireEvent.click(screen.getByRole('button', { name: '新建批次' }))
+    fireEvent.click(screen.getByRole('button', { name: '新建报销批次' }))
     expect(input).toHaveValue('')
 
     fireEvent.change(input, { target: { files: [file] } })
@@ -430,7 +450,7 @@ describe('Workbench', () => {
     const nextFile = new File(['dining invoice'], '招待餐饮.pdf', { type: 'application/pdf' })
     fireEvent.change(uploadInput(), { target: { files: [nextFile] } })
     expect(screen.queryByText('继续添加到当前批次')).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '新建批次' })).toHaveClass('workbench-new-batch-button')
+    expect(screen.queryByRole('button', { name: '新建批次' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '追加并自动分类' }))
 
     await waitFor(() => expect(api.uploadBatchItems).toHaveBeenCalledTimes(2))
@@ -458,20 +478,6 @@ describe('Workbench', () => {
     await waitFor(() => expect(api.deleteBatchItem).toHaveBeenCalledWith(batch.id, autoItem.id))
     expect(screen.queryByText(autoItem.original_filename)).not.toBeInTheDocument()
     expect(screen.getByText(`已从当前批次删除“${autoItem.original_filename}”。`)).toBeInTheDocument()
-  })
-
-  it('offers the same item deletion flow from the batch file list', async () => {
-    const afterDelete = { batch, items: [exceptionItem], exceptions: [exception] }
-    api.deleteBatchItem.mockResolvedValue({ deleted: autoItem.id })
-    renderLoaded()
-    api.fetchBatch.mockResolvedValueOnce({ batch, items: [autoItem, exceptionItem], exceptions: [exception] }).mockResolvedValueOnce(afterDelete)
-    await uploadFile()
-
-    fireEvent.click(screen.getByRole('button', { name: `从本批次导入文件删除：${autoItem.original_filename}` }))
-    fireEvent.click(await screen.findByRole('button', { name: '删除发票' }))
-
-    await waitFor(() => expect(api.deleteBatchItem).toHaveBeenCalledWith(batch.id, autoItem.id))
-    expect(screen.queryByRole('button', { name: `从本批次导入文件删除：${autoItem.original_filename}` })).not.toBeInTheDocument()
   })
 
   it('offers the same item deletion flow from each classification card', async () => {

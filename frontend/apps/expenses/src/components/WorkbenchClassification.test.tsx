@@ -8,7 +8,7 @@ import type { BatchItem, Exception } from '../api/client'
 import { selectChoice } from '../testChoice'
 import { createWorkbenchTestFixture } from './workbenchTestFixture'
 
-const api = vi.hoisted(() => ({ batchAttachmentFileUrl: vi.fn(() => '/itinerary.pdf'), batchItemFileUrl: vi.fn(() => '/preview.pdf'), batchItemReadablePreviewUrl: vi.fn(() => '/readable-preview.png'), createBatch: vi.fn(), deleteBatch: vi.fn(), deleteBatchAttachment: vi.fn(), deleteBatchItem: vi.fn(), downloadBatchExport: vi.fn(), fetchBatch: vi.fn(), fetchBatches: vi.fn(), fetchFeishuStatus: vi.fn(), fetchBatchExpenseTypes: vi.fn(), fetchFeishuOptions: vi.fn(async () => ({ categoryOptions: [] })), fetchFeishuTargets: vi.fn(), updateBatchFeishuTarget: vi.fn(), fetchReceiptAccountSetting: vi.fn(), isRuleWritePartialFailure: vi.fn((value: unknown) => typeof value === 'object' && value !== null && 'status' in value && value.status === 503), previewFeishuSubmission: vi.fn(), reconcileFeishuSubmission: vi.fn(), recognizeMissingBatchItems: vi.fn(), reclassifyItem: vi.fn(), reclassifyItems: vi.fn(), reorderItems: vi.fn(), rerecognizeBatchItem: vi.fn(), resolveException: vi.fn(), saveReceiptAccountSetting: vi.fn(), submitFeishuApproval: vi.fn(), updateBatchItem: vi.fn(), uploadBatchAttachments: vi.fn(), uploadBatchItems: vi.fn() }))
+const api = vi.hoisted(() => ({ batchAttachmentFileUrl: vi.fn(() => '/itinerary.pdf'), batchItemFileUrl: vi.fn(() => '/preview.pdf'), batchItemReadablePreviewUrl: vi.fn(() => '/readable-preview.png'), createBatch: vi.fn(), deleteBatch: vi.fn(), deleteBatchAttachment: vi.fn(), deleteBatchItem: vi.fn(), downloadBatchExport: vi.fn(), fetchBatch: vi.fn(), fetchBatches: vi.fn(), fetchFeishuStatus: vi.fn(), fetchBatchExpenseTypes: vi.fn(), fetchFeishuOptions: vi.fn(async () => ({ categoryOptions: [] })), fetchFeishuTargets: vi.fn(), updateBatchFeishuTarget: vi.fn(), fetchReceiptAccountSetting: vi.fn(), isRuleWritePartialFailure: vi.fn((value: unknown) => typeof value === 'object' && value !== null && 'status' in value && value.status === 503), previewFeishuSubmission: vi.fn(), reconcileFeishuSubmission: vi.fn(), recognizeMissingBatchItems: vi.fn(), reclassifyItem: vi.fn(), reclassifyItems: vi.fn(), renameBatch: vi.fn(), reorderItems: vi.fn(), rerecognizeBatchItem: vi.fn(), resolveException: vi.fn(), saveReceiptAccountSetting: vi.fn(), submitFeishuApproval: vi.fn(), updateBatchItem: vi.fn(), uploadBatchAttachments: vi.fn(), uploadBatchItems: vi.fn() }))
 vi.mock('../api/client', () => api)
 
 const { batch, autoItem, exceptionItem, exception, renderLoaded, uploadInput, uploadFile, openDetail, registerMainHooks } = createWorkbenchTestFixture(api, Workbench, ToastProvider)
@@ -33,19 +33,11 @@ describe('Workbench', () => {
     expect(screen.queryByRole('region', { name: '无法读取-待处理 分类' })).not.toBeInTheDocument()
   })
 
-  it('marks the entire unrecognized invoice entry red in the queue and pending list', async () => {
+  it('marks the entire unrecognized invoice entry red in the pending list', async () => {
     renderLoaded()
     await uploadFile()
 
-    const queue = screen.getByRole('complementary', { name: '上传队列' })
-    const queueRow = within(queue).getByText(exceptionItem.original_filename).closest('.workbench-queue__row')
-    const recognizedQueueRow = within(queue).getByText(autoItem.original_filename).closest('.workbench-queue__row')
     const pendingEntry = screen.getByRole('button', { name: `查看发票：${exceptionItem.original_filename}` }).closest('article')
-
-    expect(queueRow).toHaveClass('workbench-queue__row--unrecognized')
-    expect(recognizedQueueRow).not.toHaveClass('workbench-queue__row--unrecognized')
-    expect(recognizedQueueRow?.querySelector('.workbench-queue__index svg')).toBeNull()
-    expect(queueRow?.querySelector('.workbench-queue__index--attention svg')).toBeInTheDocument()
     expect(pendingEntry).toHaveClass('workbench-exception--unrecognized')
   })
 
@@ -59,7 +51,7 @@ describe('Workbench', () => {
     expect(screen.getByAltText(`发票预览：${exceptionItem.original_filename}`)).toBeInTheDocument()
     expect(screen.getByLabelText('报销类目 *')).toHaveValue('')
 
-    fireEvent.click(within(screen.getByRole('complementary', { name: '上传队列' })).getByRole('button', { name: new RegExp(`${autoItem.original_filename}.*¥48\\.00`) }))
+    openDetail(autoItem.original_filename)
     fireEvent.click(screen.getByRole('button', { name: `查看发票：${exceptionItem.original_filename}` }).closest('article')!.querySelector('.workbench-exception__actions')!)
     expect(screen.getByAltText(`发票预览：${exceptionItem.original_filename}`)).toBeInTheDocument()
   })
@@ -125,7 +117,7 @@ describe('Workbench', () => {
     fireEvent.click(within(closeDialog).getByRole('button', { name: '取消' }))
     expect(screen.getByLabelText('金额（元）*')).toHaveValue('88.00')
 
-    fireEvent.click(within(screen.getByRole('complementary', { name: '上传队列' })).getByText(exceptionItem.original_filename).closest('button')!)
+    fireEvent.click(screen.getByRole('button', { name: `查看发票：${exceptionItem.original_filename}` }))
     const switchDialog = await screen.findByRole('dialog', { name: '放弃未保存的发票信息？' })
     fireEvent.click(within(switchDialog).getByRole('button', { name: '放弃并继续' }))
     expect(await screen.findByAltText(`发票预览：${exceptionItem.original_filename}`)).toBeInTheDocument()
@@ -138,7 +130,7 @@ describe('Workbench', () => {
     openDetail(autoItem.original_filename)
     fireEvent.change(await screen.findByLabelText(/^备注/), { target: { value: '尚未保存的用途说明' } })
 
-    fireEvent.click(screen.getByRole('button', { name: '新建批次' }))
+    fireEvent.click(screen.getByRole('button', { name: '新建报销批次' }))
     const dialog = await screen.findByRole('dialog', { name: '放弃未保存的发票信息？' })
     fireEvent.click(within(dialog).getByRole('button', { name: '取消' }))
 
@@ -223,21 +215,25 @@ describe('Workbench', () => {
     expect(screen.getByRole('region', { name: '办公费 分类' })).toHaveTextContent('拖到此处调整分类')
   })
 
-  it('shows one occupied category at a time and follows queue selection', async () => {
+  it('pins all invoices at the top of the vertical category sidebar and filters when selecting a single category', async () => {
     const officeItem = { ...autoItem, id: 'item-office', original_filename: '办公发票.pdf', classification_category: '办公费', classification_status: 'confirmed' as const, sort_order: 1 }
     renderLoaded({ batch, items: [autoItem, officeItem], exceptions: [] })
     await uploadFile()
     await screen.findByRole('region', { name: '交通费 分类' })
 
-    expect(screen.getByRole('button', { name: /交通费1 张/ })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: /全部发票2 张/ })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByRole('region', { name: '交通费 分类' })).toBeInTheDocument()
-    expect(screen.queryByRole('region', { name: '办公费 分类' })).not.toBeInTheDocument()
+    expect(screen.getByRole('region', { name: '办公费 分类' })).toBeInTheDocument()
 
-    openDetail(officeItem.original_filename)
+    fireEvent.click(screen.getByRole('button', { name: /办公费1 张/ }))
 
     expect(screen.getByRole('button', { name: /办公费1 张/ })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByRole('region', { name: '办公费 分类' })).toHaveTextContent(officeItem.original_filename)
     expect(screen.queryByRole('region', { name: '交通费 分类' })).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /全部发票2 张/ }))
+    expect(screen.getByRole('region', { name: '交通费 分类' })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: '办公费 分类' })).toBeInTheDocument()
   })
 
   it('moves an invoice from the application context menu', async () => {
@@ -326,8 +322,8 @@ describe('Workbench', () => {
 
     for (const item of [autoItem, exceptionItem, confirmedItem, alreadyTargetedItem]) fireEvent.click(screen.getAllByRole('checkbox', { name: `选择发票：${item.original_filename}` })[0]!)
     expect(screen.getByText('4 张已选')).toBeInTheDocument()
-    const queue = screen.getByRole('complementary', { name: '上传队列' })
-    fireEvent.contextMenu(within(queue).getByText(autoItem.original_filename).closest('.workbench-queue__row')!, { clientX: 240, clientY: 180 })
+    const board = screen.getByRole('region', { name: '分类审核看板' })
+    fireEvent.contextMenu(within(board).getByText(autoItem.original_filename).closest('article')!, { clientX: 240, clientY: 180 })
     const menu = screen.getByRole('menu', { name: '操作已选 4 张发票' })
     fireEvent.click(within(menu).getByRole('menuitemradio', { name: '快递费' }))
 
@@ -344,8 +340,8 @@ describe('Workbench', () => {
     await uploadFile()
 
     fireEvent.click(screen.getByRole('button', { name: '全选发票' }))
-    const queue = screen.getByRole('complementary', { name: '上传队列' })
-    fireEvent.contextMenu(within(queue).getByText(autoItem.original_filename).closest('.workbench-queue__row')!, { clientX: 240, clientY: 180 })
+    const board = screen.getByRole('region', { name: '分类审核看板' })
+    fireEvent.contextMenu(within(board).getByText(autoItem.original_filename).closest('article')!, { clientX: 240, clientY: 180 })
     const menu = screen.getByRole('menu', { name: '操作已选 2 张发票' })
     fireEvent.click(within(menu).getByRole('menuitem', { name: '删除所选项目' }))
 
@@ -366,13 +362,12 @@ describe('Workbench', () => {
     api.fetchBatch.mockResolvedValueOnce({ batch, items: [autoItem], exceptions: [] }).mockResolvedValueOnce({ batch, items: [], exceptions: [] })
     await uploadFile()
     fireEvent.click(screen.getByRole('button', { name: '全选发票' }))
-    const queue = screen.getByRole('complementary', { name: '上传队列' })
-    fireEvent.contextMenu(within(queue).getByText(autoItem.original_filename).closest('.workbench-queue__row')!)
+    const board = screen.getByRole('region', { name: '分类审核看板' })
+    fireEvent.contextMenu(within(board).getByText(autoItem.original_filename).closest('article')!)
     fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: '删除所选项目' }))
     fireEvent.click(await screen.findByRole('button', { name: '删除所选项目' }))
 
     await waitFor(() => expect(api.deleteBatchItem).toHaveBeenCalledWith(batch.id, autoItem.id))
-    expect(screen.getByRole('button', { name: '新建批次' })).toBeDisabled()
     expect(screen.getByRole('toolbar', { name: '报销批次切换' })).toHaveClass('workbench-batch-tabs--locked')
     expect(screen.getByRole('button', { name: '刷新' })).toBeDisabled()
 

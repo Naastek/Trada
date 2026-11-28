@@ -286,4 +286,28 @@ describe('Expenses API', { timeout: 30_000 }, () => {
     expect(Buffer.byteLength(storedName!)).toBeLessThan(255)
     expect(storedName!.endsWith('.pdf')).toBe(true)
   })
+
+  it('renames a mutable draft batch for its owner, rejects invalid or locked updates, and keeps audit redacted', async () => {
+    const owner = request(await testServers.listen(app('a-1')))
+    const other = request(await testServers.listen(app('a-2')))
+    const batchId = (await owner.post('/api/batches').send({ title: '2026-11-18 13:15' }).expect(201)).body.batch.id as string
+
+    await other.patch(`/api/batches/${batchId}`).send({ title: '越权修改' }).expect(404, { message: '未找到该批次' })
+    await owner.patch(`/api/batches/${batchId}`).send({ title: '   ' }).expect(400, { message: '批次名称不能为空且不能超过 120 字' })
+    await owner.patch(`/api/batches/${batchId}`).send({ title: '长'.repeat(121) }).expect(400, { message: '批次名称不能为空且不能超过 120 字' })
+    await owner.patch(`/api/batches/${batchId}`).send({}).expect(400, { message: 'title 必须是文本' })
+
+    const renamed = await owner.patch(`/api/batches/${batchId}`).send({ title: '  11月杭州出差报销  ' }).expect(200)
+    expect(renamed.body.batch).toMatchObject({ id: batchId, title: '11月杭州出差报销' })
+    expect((await owner.get('/api/batches').expect(200)).body.batches[0]).toMatchObject({ id: batchId, title: '11月杭州出差报销' })
+    expect((await owner.get(`/api/batches/${batchId}`).expect(200)).body.batch).toMatchObject({ id: batchId, title: '11月杭州出差报销' })
+
+    const auditEntry = repository.listAudit().find((entry) => entry.action === 'batch_renamed')
+    expect(auditEntry).toMatchObject({ actorAuthUserId: 'a-1', categoryName: null, summary: `重命名报销批次：${batchId}` })
+    expect(auditEntry?.summary).not.toContain('杭州出差')
+
+    repository.markBatchSubmissionUnknown(batchId, 'a-1')
+    repository.markBatchSubmitted(batchId, 'a-1')
+    await owner.patch(`/api/batches/${batchId}`).send({ title: '提交后重命名' }).expect(409, { message: '该报销审批已提交，只能从审批进展中查看。' })
+  })
 })

@@ -7,7 +7,7 @@ import { selectChoice } from '../testChoice'
 import { EXPENSES_TOAST_EVENT } from './toastEvents'
 import { createWorkbenchTestFixture } from './workbenchTestFixture'
 
-const api = vi.hoisted(() => ({ batchAttachmentFileUrl: vi.fn(() => '/itinerary.pdf'), batchItemFileUrl: vi.fn(() => '/preview.pdf'), batchItemReadablePreviewUrl: vi.fn(() => '/readable-preview.png'), createBatch: vi.fn(), deleteBatch: vi.fn(), deleteBatchAttachment: vi.fn(), deleteBatchItem: vi.fn(), downloadBatchExport: vi.fn(), fetchBatch: vi.fn(), fetchBatches: vi.fn(), fetchFeishuStatus: vi.fn(), fetchBatchExpenseTypes: vi.fn(), fetchFeishuOptions: vi.fn(async () => ({ categoryOptions: [] })), fetchFeishuTargets: vi.fn(), updateBatchFeishuTarget: vi.fn(), fetchReceiptAccountSetting: vi.fn(), isRuleWritePartialFailure: vi.fn((value: unknown) => typeof value === 'object' && value !== null && 'status' in value && value.status === 503), previewFeishuSubmission: vi.fn(), reconcileFeishuSubmission: vi.fn(), recognizeMissingBatchItems: vi.fn(), reclassifyItem: vi.fn(), reclassifyItems: vi.fn(), reorderItems: vi.fn(), rerecognizeBatchItem: vi.fn(), resolveException: vi.fn(), saveReceiptAccountSetting: vi.fn(), saveInvoiceGroups: vi.fn(), fetchInvoiceGroupOptions: vi.fn(), requestErrorStatus: vi.fn(), submitFeishuApproval: vi.fn(), updateBatchItem: vi.fn(), uploadBatchAttachments: vi.fn(), uploadBatchItems: vi.fn() }))
+const api = vi.hoisted(() => ({ batchAttachmentFileUrl: vi.fn(() => '/itinerary.pdf'), batchItemFileUrl: vi.fn(() => '/preview.pdf'), batchItemReadablePreviewUrl: vi.fn(() => '/readable-preview.png'), createBatch: vi.fn(), deleteBatch: vi.fn(), deleteBatchAttachment: vi.fn(), deleteBatchItem: vi.fn(), downloadBatchExport: vi.fn(), fetchBatch: vi.fn(), fetchBatches: vi.fn(), fetchFeishuStatus: vi.fn(), fetchBatchExpenseTypes: vi.fn(), fetchFeishuOptions: vi.fn(async () => ({ categoryOptions: [] })), fetchFeishuTargets: vi.fn(), updateBatchFeishuTarget: vi.fn(), fetchReceiptAccountSetting: vi.fn(), isRuleWritePartialFailure: vi.fn((value: unknown) => typeof value === 'object' && value !== null && 'status' in value && value.status === 503), previewFeishuSubmission: vi.fn(), reconcileFeishuSubmission: vi.fn(), recognizeMissingBatchItems: vi.fn(), reclassifyItem: vi.fn(), reclassifyItems: vi.fn(), renameBatch: vi.fn(), reorderItems: vi.fn(), rerecognizeBatchItem: vi.fn(), resolveException: vi.fn(), saveReceiptAccountSetting: vi.fn(), saveInvoiceGroups: vi.fn(), fetchInvoiceGroupOptions: vi.fn(), requestErrorStatus: vi.fn(), submitFeishuApproval: vi.fn(), updateBatchItem: vi.fn(), uploadBatchAttachments: vi.fn(), uploadBatchItems: vi.fn() }))
 vi.mock('../api/client', () => api)
 
 const { batch, autoItem, renderLoaded, uploadInput, uploadFrame, uploadFile, loadReviewPreview, openDetail, registerMainHooks } = createWorkbenchTestFixture(api, Workbench, ToastProvider)
@@ -65,8 +65,7 @@ describe('Workbench', () => {
 
   it('creates a batch then uploads all selected files', async () => {
     renderLoaded()
-    const queue = screen.getByRole('complementary', { name: '上传队列' })
-    expect(within(queue).getByRole('button', { name: '发票上传区' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '发票上传区' })).toBeInTheDocument()
     for (const format of ['PDF', 'JPG', 'PNG']) expect(within(uploadFrame()).getByText(format)).toBeInTheDocument()
     expect(document.querySelectorAll('.workbench-queue-import .file-input-native')).toHaveLength(2)
     expect(document.querySelector('.workbench-import-panel')).not.toBeInTheDocument()
@@ -149,7 +148,6 @@ describe('Workbench', () => {
     fireEvent.change(input, { target: { files: [file] } })
     await waitFor(() => expect(api.uploadBatchAttachments).toHaveBeenCalledWith(batch.id, [file]))
     expect(await within(screen.getByRole('list', { name: '已上传的其他附件' })).findByText(attachment.original_filename)).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: '本批次文件' })).toBeInTheDocument()
     expect(document.querySelector('[data-summary-id="other-attachments"]')).toHaveTextContent('1 个')
     expect(document.querySelector('[data-summary-id="invoice-count"]')).toHaveTextContent('1 张')
     expect(screen.queryByRole('button', { name: `查看发票：${attachment.original_filename}` })).not.toBeInTheDocument()
@@ -448,7 +446,7 @@ describe('Workbench', () => {
     const onActiveBatchChange = vi.fn()
     renderLoaded({ batch: unknownBatch, items: [autoItem], exceptions: [] }, { activeBatchId: batch.id, onActiveBatchChange })
     const check = await screen.findByRole('button', { name: '核对回执' })
-    expect(screen.getByRole('button', { name: '新建批次' })).toBeDisabled()
+    expect(screen.getByRole('toolbar', { name: '报销批次切换' })).toHaveClass('workbench-batch-tabs--locked')
     expect(screen.getByRole('button', { name: '发票上传区' })).toHaveAttribute('aria-disabled', 'true')
     expect(screen.queryByRole('button', { name: '核对并提交飞书报销' })).not.toBeInTheDocument()
     openDetail(autoItem.original_filename)
@@ -464,7 +462,7 @@ describe('Workbench', () => {
     api.reconcileFeishuSubmission.mockRejectedValueOnce(new TypeError('Failed to fetch'))
     fireEvent.click(screen.getByRole('button', { name: '核对回执' }))
     expect(await screen.findByText('未能核对审批回执，请检查网络后重试。当前批次仍锁定。')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '新建批次' })).toBeDisabled()
+    expect(screen.getByRole('toolbar', { name: '报销批次切换' })).toHaveClass('workbench-batch-tabs--locked')
     api.reconcileFeishuSubmission.mockResolvedValueOnce({ status: 'submitted', instanceCode: 'same-instance', duplicate: true })
     fireEvent.click(screen.getByRole('button', { name: '核对回执' }))
     await waitFor(() => expect(onActiveBatchChange).toHaveBeenCalledWith(null))
@@ -498,7 +496,7 @@ describe('Workbench', () => {
     api.fetchBatch.mockRejectedValueOnce(new TypeError('Failed to fetch'))
     fireEvent.click(screen.getByRole('button', { name: '提交至「费用报销」' }))
     await screen.findByRole('button', { name: '核对回执' })
-    expect(screen.getByRole('button', { name: '新建批次' })).toBeDisabled()
+    expect(screen.getByRole('toolbar', { name: '报销批次切换' })).toHaveClass('workbench-batch-tabs--locked')
     expect(screen.queryByText('Failed to fetch')).not.toBeInTheDocument()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(api.submitFeishuApproval).toHaveBeenCalledTimes(1)

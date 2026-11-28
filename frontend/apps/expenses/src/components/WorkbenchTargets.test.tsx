@@ -82,7 +82,7 @@ describe('Workbench saved approval target', () => {
     api.fetchBatchExpenseTypes.mockResolvedValue({ categoryOptions: [{ label: '培训费', value: 'training' }] })
     fireEvent.click(screen.getByRole('button', { name: '重试' }))
     await screen.findByRole('button', { name: /^培训费0 张/ })
-    expect(within(screen.getByRole('complementary', { name: '上传队列' })).getByText(autoItem.original_filename)).toBeInTheDocument()
+    expect(within(screen.getByRole('region', { name: '分类审核看板' })).getByText(autoItem.original_filename)).toBeInTheDocument()
   })
 
   it('ignores a late preview after canceling and starts a fresh preview when reopened', async () => {
@@ -146,7 +146,7 @@ describe('Workbench saved approval target', () => {
     renderLoaded({ batch: changedBatch, items: [autoItem], exceptions: [] }, { activeBatchId: changedBatch.id })
     fireEvent.click(await screen.findByRole('button', { name: '确认使用更新后的流程' }))
     expect(await screen.findByText('批次已更新，请重新加载后再选择流程。')).toBeInTheDocument()
-    expect(within(screen.getByRole('complementary', { name: '上传队列' })).getByText(autoItem.original_filename)).toBeInTheDocument()
+    expect(within(screen.getByRole('region', { name: '分类审核看板' })).getByText(autoItem.original_filename)).toBeInTheDocument()
     expect(api.previewFeishuSubmission).not.toHaveBeenCalled()
   })
 })

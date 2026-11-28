@@ -19,37 +19,32 @@ describe('Expenses workbench desktop layout', () => {
     expect(desktopLayout).toMatch(/\.workbench-flow \{[\s\S]*height: auto;[\s\S]*flex: 1 1 0;/)
     expect(desktopLayout).toMatch(/align-items: stretch;/)
     expect(desktopLayout).toMatch(/overflow: hidden;/)
-    expect(desktopLayout).toMatch(/\.workbench-queue, \.workbench-review, \.workbench-detail \{[\s\S]*height: 100%;[\s\S]*overflow-y: auto;[\s\S]*overscroll-behavior: contain;/)
+    expect(desktopLayout).toMatch(/\.workbench-categories, \.workbench-review, \.workbench-detail \{[\s\S]*height: 100%;[\s\S]*overflow-y: auto;[\s\S]*overscroll-behavior: contain;/)
     expect(desktopLayout).toMatch(/\.workbench-board \{ max-height: none; overflow-y: visible; \}/)
     expect(desktopLayout).not.toMatch(/position: sticky|translate3d|will-change/)
   })
 
-  it('keeps the desktop detail column in the base workbench grid', () => {
-    expect(css).toMatch(/\.workbench-flow \{[^}]*grid-template-columns: clamp\(240px, 21vw, 272px\) minmax\(320px, 1fr\) 320px;/)
-    expect(css).toMatch(/\.workbench-overview \{[^}]*grid-template-columns: minmax\(0, 1fr\) auto;/)
+  it('keeps the desktop detail column, centered top header, and compact strip in the base workbench grid', () => {
+    expect(css).toMatch(/\.workbench-flow \{[^}]*grid-template-columns: clamp\(196px, 17vw, 232px\) minmax\(360px, 1fr\) 320px;/)
+    expect(css).toMatch(/\.workbench-overview__header \{[^}]*grid-template-columns: minmax\(0, auto\) minmax\(0, 1fr\) auto;/)
+    expect(css).toMatch(/\.workbench-compact-strip \{[^}]*grid-template-columns: minmax\(250px, 0\.78fr\) minmax\(0, 1\.72fr\);/)
     expect(css).not.toContain('workbench-flow--detail-open')
   })
 
-  it('keeps compact file rows aligned without empty leading gutters', () => {
-    expect(css).toMatch(/\.workbench-queue__row \{[^}]*grid-template-columns: auto minmax\(0, 1fr\);[^}]*column-gap: 8px;/)
-    expect(css).toMatch(/\.workbench-queue__card \{[^}]*grid-template-columns: minmax\(0, 1fr\) auto;/)
-    expect(css).toMatch(/\.workbench-queue__item \{[^}]*padding: 8px 10px;/)
-    expect(css).toMatch(/\.workbench-queue__index \{[^}]*background: var\(--color-surface-alt\);/)
+  it('keeps compact attachment rows and vertical category tabs aligned', () => {
     expect(css).toMatch(/\.workbench-itinerary-list li \{[^}]*grid-template-columns: minmax\(0, 1fr\) auto auto;/)
+    expect(css).toMatch(/\.workbench-category-tabs \{[^}]*display: flex;[^}]*flex-direction: column;/)
+    expect(css).toMatch(/\.workbench-category-tab \{[^}]*width: 100%;/)
   })
 
-  it('preserves special VAT identity together with queue and board selection states without left inset bars', () => {
-    expect(css).toMatch(/\.workbench-queue__row--special-vat\.workbench-queue__row--checked \.workbench-queue__card \{[^}]*background: var\(--color-brand-soft\);/)
+  it('preserves special VAT identity together with board selection states without left inset bars', () => {
     expect(css).toMatch(/\.workbench-item--special-vat\.workbench-item--selected, \.workbench-item--special-vat\.workbench-item--checked \{[^}]*background: var\(--color-brand-soft\);/)
     expect(css).not.toMatch(/inset [34]px 0 0/)
   })
 
-  it('keeps the review toolbar and category tabs inside narrow workspaces', () => {
-    expect(css).toMatch(/\.workbench-category-tabs \{[^}]*display: flex;[^}]*overflow-x: auto;/)
-    expect(css).toMatch(/\.workbench-category-tab \{[^}]*grid-template-columns: max-content;[^}]*flex: 0 0 max-content;[^}]*width: max-content;[^}]*min-width: max-content;[^}]*padding: 9px 12px;/)
+  it('keeps the review toolbar inside narrow workspaces', () => {
     expect(css).toMatch(/@media \(max-width: 720px\) \{[\s\S]*?\.workbench-review > header \{[^}]*flex-direction: column;/)
-    expect(css).toMatch(/@media \(max-width: 720px\) \{[\s\S]*?\.workbench-category-tabs \{[^}]*overflow-x: auto;/)
-    expect(css).toMatch(/@media \(max-width: 720px\) \{[\s\S]*?\.workbench-category-tab \{[^}]*width: max-content;[^}]*min-width: max-content;[^}]*max-width: none;[^}]*padding-inline: 10px;/)
+    expect(css).toMatch(/@media \(max-width: 720px\) \{[\s\S]*?\.workbench-compact-strip \{[^}]*grid-template-columns: 1fr;/)
   })
 
   it('lets the drag overlay inherit the measured source-card size', () => {
@@ -66,7 +61,7 @@ describe('Expenses workbench desktop layout', () => {
     const mobileSheetLayout = css.match(/@media \(max-width: 767px\) \{([\s\S]*)\n\}/)?.[1] ?? ''
     expect(css).toContain('.workbench-mobile-tabs { display: none; }')
     expect(mobileSheetLayout).toContain('.workbench-mobile-tabs {')
-    expect(mobileSheetLayout).toContain('.workbench-flow[data-mobile-pane="queue"]')
+    expect(mobileSheetLayout).toContain('.workbench-flow[data-mobile-pane="categories"]')
     expect(mobileSheetLayout).toContain('.submission-review__preview-controls { position: static; }')
   })
 })
