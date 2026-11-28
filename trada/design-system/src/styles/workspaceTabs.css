@@ -19,13 +19,9 @@
 
 .trada-workspace-tabs__bar--document {
   min-height: calc(var(--trada-rail-height, 32px) + 8px);
-  padding: 6px var(--page-padding-x) 0;
-  background: color-mix(in srgb, var(--color-app-bg) 78%, var(--color-text) 4.5%);
+  padding: 4px var(--page-padding-x) 0;
+  background: var(--color-app-bg);
   border-bottom: 1px solid var(--color-border-hairline);
-}
-
-:root[data-theme-scheme="dark"] .trada-workspace-tabs__bar--document {
-  background: var(--color-surface-control);
 }
 
 .workspace.trada-workspace-tabs-page > .trada-workspace-tabs__bar--document {
@@ -52,9 +48,9 @@
 }
 
 .trada-workspace-tabs__list--document {
-  align-items: flex-end;
-  padding: 0;
-  gap: 6px;
+  align-items: center;
+  padding: 0 2px 4px;
+  gap: 4px;
 }
 
 .trada-workspace-tabs__list[data-can-scroll-x="true"] {
@@ -153,16 +149,11 @@
   font-weight: 700;
 }
 
-.trada-workspace-tabs__tab:not(.trada-workspace-tabs__tab--document)[aria-selected="true"] {
-  background: color-mix(in srgb, var(--color-brand-soft) 45%, transparent);
-  border-radius: 6px 6px 0 0;
-}
-
 /* Non-gliding (SSR / pre-measure) fallback for horizontal view tabs: pure bottom underline, no pill box. */
 .trada-workspace-tabs__list:not(.trada-workspace-tabs__list--gliding):not(.trada-workspace-tabs__list--document)
   .trada-workspace-tabs__tab[aria-selected="true"] {
   box-shadow: inset 0 -2px 0 var(--color-brand);
-  border-radius: 6px 6px 0 0;
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
 }
 
 .trada-workspace-tabs__tab:focus:not(:focus-visible) {
@@ -174,52 +165,47 @@
   outline-offset: 2px;
 }
 
-/* Multi-document open/close tabs: wrapper owns 3-tier surface contrast & top brand anchor. */
+/* Multi-document open/close tabs: seamless page-integrated pure underline tabs with no card box or top bar. */
 .trada-workspace-tabs__doc-item {
+  position: relative;
+  z-index: 1;
   display: inline-flex;
   align-items: center;
   flex: 0 0 auto;
-  border: 1px solid transparent;
-  border-bottom: 0;
-  border-radius: 6px 6px 0 0;
-  background: color-mix(in srgb, var(--color-surface-subtle) 72%, transparent);
-  transition: background-color 140ms ease, border-color 140ms ease;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  transition: background-color var(--trada-motion-duration-fast, 160ms) var(--trada-motion-ease-standard, ease-out);
 }
 
-.trada-workspace-tabs__doc-item:hover {
-  background: var(--color-surface-subtle);
+@media (hover: hover) and (pointer: fine) {
+  .trada-workspace-tabs__doc-item:hover:not(.trada-workspace-tabs__doc-item--active) {
+    background: color-mix(in srgb, var(--color-text) 5%, transparent);
+  }
+
+  .trada-workspace-tabs__doc-item:hover:not(.trada-workspace-tabs__doc-item--active) .trada-workspace-tabs__tab--document {
+    color: var(--color-heading);
+  }
 }
 
 .trada-workspace-tabs__doc-item--active,
 .trada-workspace-tabs__doc-item--active:hover {
-  position: relative;
-  z-index: 2;
-  margin-bottom: -1px;
-  padding-bottom: 1px;
-  border-color: var(--color-border-hairline);
-  background: var(--color-surface-control);
-  box-shadow: inset 0 2px 0 var(--color-brand);
+  background: transparent;
 }
 
-:root[data-theme-scheme="dark"] .trada-workspace-tabs__doc-item {
-  background: color-mix(in srgb, var(--color-surface) 64%, transparent);
-}
-
-:root[data-theme-scheme="dark"] .trada-workspace-tabs__doc-item:hover {
-  background: var(--color-surface-subtle);
-}
-
-:root[data-theme-scheme="dark"] .trada-workspace-tabs__doc-item--active,
-:root[data-theme-scheme="dark"] .trada-workspace-tabs__doc-item--active:hover {
-  background: var(--color-surface-active);
+/* Non-gliding (SSR / pre-measure) fallback for document tabs: pure bottom underline. */
+.trada-workspace-tabs__list--document:not(.trada-workspace-tabs__list--gliding)
+  .trada-workspace-tabs__doc-item--active {
+  box-shadow: inset 0 -2px 0 var(--color-brand);
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
 }
 
 .trada-workspace-tabs__tab--document {
   border: 0;
-  border-radius: 6px 6px 0 0;
+  border-radius: var(--radius-sm);
   background: transparent;
-  font-size: 12px;
-  font-weight: 500;
+  font-size: 13px;
+  font-weight: 600;
   padding: 0 10px;
 }
 
@@ -227,8 +213,8 @@
   background: transparent;
   border: 0;
   box-shadow: none;
-  color: var(--color-heading);
-  font-weight: 650;
+  color: var(--color-brand-strong);
+  font-weight: 700;
 }
 
 .trada-workspace-tabs__pin {

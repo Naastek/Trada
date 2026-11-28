@@ -115,18 +115,41 @@ test('light-tint borderless secondary buttons, pure-underline horizontal tabs, a
   const tabsCss = readCss('../src/styles/workspaceTabs.css')
   assert.doesNotMatch(tabsCss, /\.trada-workspace-tabs__pill/)
   assert.doesNotMatch(tabsCss, /trada-wtabs-slide-/)
+  assert.doesNotMatch(tabsCss, /inset 0 2px 0/)
+  assert.doesNotMatch(tabsCss, /:root\[data-theme-scheme="dark"\]\s+\.trada-workspace-tabs__bar--document/)
+  assert.doesNotMatch(tabsCss, /:root\[data-theme-scheme="dark"\]\s+\.trada-workspace-tabs__doc-item/)
   const tabsRules = collectCssRules(tabsCss)
   const docBarRule = tabsRules.find((r) => splitSelectorList(r.selector).includes('.trada-workspace-tabs__bar--document'))
   assert.ok(docBarRule)
-  assert.equal(declarations(docBarRule).padding, '6px var(--page-padding-x) 0')
-  assert.match(declarations(docBarRule).background, /color-mix\(/)
+  assert.equal(declarations(docBarRule).padding, '4px var(--page-padding-x) 0')
+  assert.equal(declarations(docBarRule).background, 'var(--color-app-bg)')
+  const docItemRule = tabsRules.find((r) => splitSelectorList(r.selector).includes('.trada-workspace-tabs__doc-item'))
+  assert.ok(docItemRule)
+  assert.equal(declarations(docItemRule).background, 'transparent')
   const docActiveRule = tabsRules.find((r) => splitSelectorList(r.selector).includes('.trada-workspace-tabs__doc-item--active'))
   assert.ok(docActiveRule)
-  assert.equal(declarations(docActiveRule).background, 'var(--color-surface-control)')
-  assert.equal(declarations(docActiveRule)['box-shadow'], 'inset 0 2px 0 var(--color-brand)')
+  assert.equal(declarations(docActiveRule).background, 'transparent')
+  const docFallbackRule = tabsRules.find((r) => r.selector.includes('.trada-workspace-tabs__list--document:not(.trada-workspace-tabs__list--gliding)'))
+  assert.ok(docFallbackRule)
+  assert.equal(declarations(docFallbackRule)['box-shadow'], 'inset 0 -2px 0 var(--color-brand)')
+  const viewTabActiveBgRule = tabsRules.find((r) => r.selector.includes('.trada-workspace-tabs__tab:not(.trada-workspace-tabs__tab--document)[aria-selected="true"]'))
+  assert.equal(viewTabActiveBgRule, undefined)
   const panelRule = tabsRules.find((r) => splitSelectorList(r.selector).includes('.trada-workspace-tabs__panel'))
   assert.ok(panelRule)
   assert.equal(declarations(panelRule)['overflow-x'], 'clip')
+
+  const docTabsDoc = render(h(DocumentTabsBar, {
+    label: '报销批次',
+    options: [
+      { value: 'batch-1', label: '2026-11-18 13:15', closable: true },
+      { value: 'batch-2', label: '2026-11-19 09:00', closable: true, dirty: true },
+    ],
+    value: 'batch-1',
+    onChange: () => {},
+    onCloseTab: () => {},
+    onAddTab: () => {},
+  }))
+  assert.ok(docTabsDoc.querySelector('.trada-workspace-tabs__indicator'))
 
   const viewTabsDoc = render(h(WorkspaceTabsPage, {
     title: '计划分析',

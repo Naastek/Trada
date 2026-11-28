@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Pin, Plus, X } from 'lucide-react'
 import { ScrollArea } from './scrollArea'
 import { Page } from './surfaces'
@@ -27,6 +27,64 @@ export interface DocumentTabsBarProps<Value extends string> {
   className?: string
 }
 
+function useTabIndicator(
+  listRef: RefObject<HTMLDivElement | null>,
+  lineRef: RefObject<HTMLSpanElement | null>,
+  activeSelector: string,
+  deps: readonly unknown[],
+) {
+  const hasMeasuredRef = useRef(false)
+  const [gliderReady, setGliderReady] = useState(false)
+
+  useLayoutEffect(() => {
+    const list = listRef.current
+    if (!list) return
+    const selected = list.querySelector<HTMLElement>(activeSelector)
+    const line = lineRef.current
+    if (!selected || !line || selected.offsetWidth <= 0) return
+    if (!hasMeasuredRef.current) {
+      line.dataset.instant = 'true'
+    }
+    line.style.width = `${Math.max(16, selected.offsetWidth - 12)}px`
+    line.style.transform = `translate3d(${selected.offsetLeft + 6}px, 0, 0)`
+    if (!hasMeasuredRef.current) {
+      hasMeasuredRef.current = true
+      setGliderReady(true)
+      window.requestAnimationFrame(() => {
+        if (lineRef.current) delete lineRef.current.dataset.instant
+      })
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, deps)
+
+  useEffect(() => {
+    const list = listRef.current
+    if (!list) return
+    const revealSelection = () => {
+      const selected = list.querySelector<HTMLElement>(activeSelector)
+      if (!selected) return
+      const tabRect = selected.getBoundingClientRect()
+      const listRect = list.getBoundingClientRect()
+      if (tabRect.left < listRect.left) list.scrollLeft -= listRect.left - tabRect.left
+      else if (tabRect.right > listRect.right) list.scrollLeft += tabRect.right - listRect.right
+      const line = lineRef.current
+      if (line && selected.offsetWidth > 0) {
+        line.style.width = `${Math.max(16, selected.offsetWidth - 12)}px`
+        line.style.transform = `translate3d(${selected.offsetLeft + 6}px, 0, 0)`
+      }
+    }
+    revealSelection()
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(revealSelection)
+    observer?.observe(list)
+    const selected = list.querySelector<HTMLElement>(activeSelector)
+    if (selected) observer?.observe(selected)
+    return () => observer?.disconnect()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, deps)
+
+  return gliderReady
+}
+
 /** Standalone multi-document open/close tab bar for in-app multi-document switching. */
 export function DocumentTabsBar<Value extends string>({
   label,
@@ -41,18 +99,14 @@ export function DocumentTabsBar<Value extends string>({
 }: DocumentTabsBarProps<Value>) {
   const id = useId()
   const listRef = useRef<HTMLDivElement>(null)
+  const lineRef = useRef<HTMLSpanElement>(null)
   const selectedIndex = options.findIndex((option) => option.value === value)
-
-  useEffect(() => {
-    const list = listRef.current
-    if (!list) return
-    const selected = list.querySelector<HTMLElement>('[aria-selected="true"]')
-    if (!selected) return
-    const tabRect = selected.getBoundingClientRect()
-    const listRect = list.getBoundingClientRect()
-    if (tabRect.left < listRect.left) list.scrollLeft -= listRect.left - tabRect.left
-    else if (tabRect.right > listRect.right) list.scrollLeft += tabRect.right - listRect.right
-  }, [value, selectedIndex, options.length])
+  const gliderReady = useTabIndicator(
+    listRef,
+    lineRef,
+    '.trada-workspace-tabs__doc-item--active',
+    [value, selectedIndex, options.length],
+  )
 
   return (
     <div
@@ -63,9 +117,14 @@ export function DocumentTabsBar<Value extends string>({
       <ScrollArea
         className="trada-workspace-tabs__scroll"
         ref={listRef}
-        viewportClassName="trada-workspace-tabs__list trada-workspace-tabs__list--document"
+        viewportClassName={[
+          'trada-workspace-tabs__list',
+          'trada-workspace-tabs__list--document',
+          gliderReady ? 'trada-workspace-tabs__list--gliding' : '',
+        ].filter(Boolean).join(' ')}
         viewportProps={{ role: 'tablist', 'aria-label': label, 'aria-orientation': 'horizontal' }}
       >
+        <span aria-hidden="true" className="trada-workspace-tabs__indicator" ref={lineRef} />
         {options.map((option, index) => {
           const isSelected = option.value === value
           const canClose = Boolean(onCloseTab && option.closable && !option.pinned)
@@ -155,9 +214,13 @@ export function WorkspaceTabsPage<Value extends string>({
   const id = useId()
   const listRef = useRef<HTMLDivElement>(null)
   const lineRef = useRef<HTMLSpanElement>(null)
-  const hasMeasuredRef = useRef(false)
-  const [gliderReady, setGliderReady] = useState(false)
   const selectedIndex = options.findIndex((option) => option.value === value)
+  const gliderReady = useTabIndicator(
+    listRef,
+    lineRef,
+    '[role="tab"][aria-selected="true"]',
+    [value, selectedIndex, options.length],
+  )
   const prevValueRef = useRef(value)
   const prevIndexRef = useRef(selectedIndex)
   const panelTimerRef = useRef<number | null>(null)
@@ -193,48 +256,6 @@ export function WorkspaceTabsPage<Value extends string>({
       panelTimerRef.current = null
       setPanelAnimating(false)
     }, TAB_PANEL_MOTION_DURATION_MS)
-  }, [value, selectedIndex])
-
-  useLayoutEffect(() => {
-    const list = listRef.current
-    if (!list) return
-    const selected = list.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
-    const line = lineRef.current
-    if (!selected || !line || selected.offsetWidth <= 0) return
-    if (!hasMeasuredRef.current) {
-      line.dataset.instant = 'true'
-    }
-    line.style.width = `${Math.max(16, selected.offsetWidth - 12)}px`
-    line.style.transform = `translate3d(${selected.offsetLeft + 6}px, 0, 0)`
-    if (!hasMeasuredRef.current) {
-      hasMeasuredRef.current = true
-      setGliderReady(true)
-      window.requestAnimationFrame(() => {
-        if (lineRef.current) delete lineRef.current.dataset.instant
-      })
-    }
-  }, [value, selectedIndex, options.length])
-
-  useEffect(() => {
-    const list = listRef.current
-    if (!list) return
-    const revealSelection = () => {
-      const selected = list.querySelector<HTMLElement>('[aria-selected="true"]')
-      if (!selected) return
-      const tabRect = selected.getBoundingClientRect()
-      const listRect = list.getBoundingClientRect()
-      if (tabRect.left < listRect.left) list.scrollLeft -= listRect.left - tabRect.left
-      else if (tabRect.right > listRect.right) list.scrollLeft += tabRect.right - listRect.right
-      const line = lineRef.current
-      if (line && selected.offsetWidth > 0) {
-        line.style.width = `${Math.max(16, selected.offsetWidth - 12)}px`
-        line.style.transform = `translate3d(${selected.offsetLeft + 6}px, 0, 0)`
-      }
-    }
-    revealSelection()
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(revealSelection)
-    observer?.observe(list)
-    return () => observer?.disconnect()
   }, [value, selectedIndex])
 
   return (
