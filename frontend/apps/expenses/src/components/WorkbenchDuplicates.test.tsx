@@ -23,7 +23,7 @@ describe('Workbench duplicate warnings', () => {
 
   const pending = await screen.findByRole('region', { name: '待处理 分类' })
   expect(within(pending).getByText('疑似重复票据（1 组）')).toBeInTheDocument()
-  expect(screen.getByRole('button', { name: '同时导出 Excel 和 PDF' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: '核对并提交飞书报销' })).toBeDisabled()
   const duplicateReview = screen.getByRole('group', { name: '重复票据只保留一张：交通发票.pdf 与 出租车票照片.jpg' })
   expect(within(duplicateReview).getByText('交通发票.pdf')).toBeInTheDocument()
   expect(within(duplicateReview).getByText('出租车票照片.jpg')).toBeInTheDocument()
@@ -34,7 +34,7 @@ describe('Workbench duplicate warnings', () => {
   await waitFor(() => expect(api.deleteBatchItem).toHaveBeenCalledWith(batch.id, duplicate.id))
   expect(await screen.findByText('已只保留“交通发票.pdf”，本组其余票据已删除。')).toBeInTheDocument()
   expect(screen.queryByText('疑似重复票据（1 组）')).not.toBeInTheDocument()
-  expect(screen.getByRole('button', { name: '同时导出 Excel 和 PDF' })).toBeEnabled()
+  expect(screen.getByRole('button', { name: '核对并提交飞书报销' })).toBeEnabled()
   expect(uploadInput()).toHaveAttribute('accept', expect.stringContaining('image/jpeg'))
   })
 
@@ -58,7 +58,7 @@ describe('Workbench duplicate warnings', () => {
   expect(api.deleteBatchItem).toHaveBeenNthCalledWith(2, batch.id, third.id)
   expect(await screen.findByText('已只保留“后上传发票.pdf”，本组其余票据已删除。')).toBeInTheDocument()
   expect(screen.queryByText('疑似重复票据（1 组）')).not.toBeInTheDocument()
-  expect(screen.getByRole('button', { name: '同时导出 Excel 和 PDF' })).toBeEnabled()
+  expect(screen.getByRole('button', { name: '核对并提交飞书报销' })).toBeEnabled()
   })
 
   it('automatically keeps the earliest uploaded invoice when duplicate sort orders match', async () => {
@@ -89,7 +89,7 @@ describe('Workbench duplicate warnings', () => {
   expect(screen.getByLabelText('报销类目 *')).toHaveValue('办公费')
   expect(screen.getByLabelText('金额（元）*')).toHaveValue('99.00')
   expect(screen.getByLabelText(/^备注/)).toHaveValue('副本草稿')
-  expect(screen.getByRole('button', { name: '同时导出 Excel 和 PDF' })).toBeEnabled()
+  expect(screen.getByRole('button', { name: '核对并提交飞书报销' })).toBeEnabled()
   })
 
   it('reports partial duplicate deletion results when the authoritative refresh fails', async () => {
@@ -105,6 +105,7 @@ describe('Workbench duplicate warnings', () => {
   fireEvent.click(await screen.findByRole('button', { name: '自动保留并删除重复项' }))
 
   expect(await screen.findByText(/删除后刷新失败；当前批次操作保持禁用。 删除结果：已删除 1 张，另有 1 张删除失败（第二张副本.pdf）。/)).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: /^发票分类\s*0$/ }))
   expect(screen.getByRole('button', { name: '追加并自动分类' })).toBeDisabled()
   })
 
@@ -144,6 +145,6 @@ describe('Workbench duplicate warnings', () => {
   const refreshedPending = await screen.findByRole('region', { name: '待处理 分类' })
   expect(within(refreshedPending).getByText('1 张待分类')).toBeInTheDocument()
   expect(within(refreshedPending).getByLabelText('处理异常 未知发票.pdf')).toBeInTheDocument()
-  expect(screen.getByRole('button', { name: '同时导出 Excel 和 PDF' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: '核对并提交飞书报销' })).toBeDisabled()
   })
 })

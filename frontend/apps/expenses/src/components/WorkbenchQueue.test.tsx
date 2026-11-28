@@ -18,7 +18,9 @@ describe('Workbench', () => {
     renderLoaded()
     const categoryTabs = screen.getByRole('group', { name: '报销类目' })
     expect(within(categoryTabs).queryByRole('button')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /^发票分类\s*0$/ }))
     expect(screen.getByRole('combobox', { name: '本次文件分类' })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: '关闭' }))
     const detail = screen.getByRole('complementary', { name: '发票详情' }).querySelector<HTMLElement>('.workbench-detail')!
     expect(within(detail).getByLabelText('金额（元）*')).toHaveValue('')
     expect(within(detail).getByLabelText('金额（元）*')).toBeDisabled()
@@ -75,11 +77,13 @@ describe('Workbench', () => {
     expect(nativeClick).toHaveBeenCalledTimes(1)
     fireEvent.drop(frame, { dataTransfer: { files: [droppedFile] } })
 
-    expect(screen.getByLabelText('本次待导入发票')).toHaveTextContent('拖入发票.pdf')
+    expect(screen.getByRole('button', { name: /^发票分类\s*1$/ })).toBeInTheDocument()
     frame.focus()
     fireEvent.paste(frame, { clipboardData: { items: [{ kind: 'file', getAsFile: () => new File(['image'], '粘贴发票.png', { type: 'image/png' }) }] } })
 
     expect(frame).toHaveFocus()
+    fireEvent.click(screen.getByRole('button', { name: /^发票分类\s*2$/ }))
+    expect(screen.getByLabelText('本次待导入发票')).toHaveTextContent('拖入发票.pdf')
     expect(screen.getByLabelText('本次待导入发票')).toHaveTextContent('粘贴发票.png')
     expect(screen.getByRole('button', { name: '创建批次并自动分类' })).toBeEnabled()
   })
@@ -90,7 +94,7 @@ describe('Workbench', () => {
     await uploadFile()
 
     await waitFor(() => expect(screen.getByRole('complementary', { name: '发票详情' })).toHaveTextContent('交通发票.pdf'))
-    expect(screen.getByRole('button', { name: '同时导出 Excel 和 PDF' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '核对并提交飞书报销' })).toBeDisabled()
     fireEvent.click(screen.getByRole('button', { name: '确认票面信息' }))
 
     await waitFor(() => expect(api.updateBatchItem).toHaveBeenCalledWith(batch.id, autoItem.id, expect.objectContaining({ amount: 48, confirm_information: true })))
@@ -127,22 +131,62 @@ describe('Workbench', () => {
     renderLoaded()
 
     expect(screen.getByRole('heading', { name: '新报销批次' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '创建批次并自动分类' })).toBeDisabled()
     expect(screen.queryByRole('note', { name: '提交前待完成事项' })).not.toBeInTheDocument()
     expect(screen.queryByText('上传后自动识别、查重并分类。')).not.toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: '添加发票' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: '其他附件' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '发票' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '其他附件' })).not.toBeInTheDocument()
+    expect(screen.getByText('待选发票')).toBeInTheDocument()
     expect(screen.getByText('还可添加 28 个')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '发票上传区' })).toHaveTextContent('选择、拖拽或粘贴发票支持格式PDFJPGPNG')
-    expect(screen.getByRole('button', { name: '其他附件上传区' })).toHaveTextContent('选择、拖拽或粘贴附件支持格式PDFJPGPNG')
+    expect(screen.getByRole('button', { name: '发票上传区' })).toHaveTextContent('上传发票')
+    expect(screen.getByRole('button', { name: '其他附件上传区' })).toHaveTextContent('上传附件')
+    const classifyButton = screen.getByRole('button', { name: /^发票分类\s*0$/ })
+    expect(classifyButton).toBeInTheDocument()
+    expect(classifyButton.querySelector('svg')).toBeNull()
+    expect(screen.queryByRole('combobox', { name: '本次文件分类' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '创建批次并自动分类' })).not.toBeInTheDocument()
     expect(screen.queryByText('选择后自动上传，行程单、支付记录等')).not.toBeInTheDocument()
-    expect(screen.getAllByText('PDF').every((item) => item.classList.contains('file-input-format'))).toBe(true)
-    expect(screen.getByText('付费截图，行程单等')).toBeInTheDocument()
+    const formats = screen.getByLabelText('支持的文件格式')
+    expect(formats).toHaveTextContent('共用支持')
+    expect(formats).toHaveTextContent('PDF / JPG / PNG')
+    expect(formats).toHaveTextContent('点击、拖拽或粘贴')
+    expect(screen.queryByText(/无内层虚线框/)).not.toBeInTheDocument()
+    const manageAttachmentsButton = screen.getByRole('button', { name: '管理已上传附件' })
+    expect(manageAttachmentsButton).toHaveTextContent('管理附件0')
     expect(screen.queryByText(/最多 .* 个附件/)).not.toBeInTheDocument()
     expect(screen.queryByText('尚未添加报销文件。')).not.toBeInTheDocument()
     expect(screen.getByRole('group', { name: '报销类目' })).toBeInTheDocument()
     expect(screen.getByText('选择发票后显示预览')).toBeInTheDocument()
     expect(screen.queryByText('完成后可继续添加下一批')).not.toBeInTheDocument()
+
+    fireEvent.click(classifyButton)
+    expect(screen.getByRole('heading', { name: '发票分类（0）' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '创建批次并自动分类' })).toBeDisabled()
+  })
+
+  it('manages pending invoices, category selection, and upload submission inside the 发票分类 modal', async () => {
+    renderLoaded({ batch, items: [autoItem], exceptions: [] })
+    const firstFile = new File(['invoice-1'], '高铁票.pdf', { type: 'application/pdf' })
+    const secondFile = new File(['invoice-2'], '酒店专票.pdf', { type: 'application/pdf' })
+
+    fireEvent.change(uploadInput(), { target: { files: [firstFile, secondFile] } })
+    expect(screen.getByText('已选 2 个')).toBeInTheDocument()
+    const classifyButton = screen.getByRole('button', { name: /^发票分类\s*2$/ })
+    expect(classifyButton.querySelector('svg')).toBeNull()
+
+    fireEvent.click(classifyButton)
+    expect(screen.getByRole('heading', { name: '发票分类（2）' })).toBeInTheDocument()
+    const pendingList = screen.getByLabelText('本次待导入发票')
+    expect(within(pendingList).getByText('高铁票.pdf')).toBeInTheDocument()
+    expect(within(pendingList).getByText('酒店专票.pdf')).toBeInTheDocument()
+
+    fireEvent.click(within(pendingList).getByRole('button', { name: '移除待上传发票：高铁票.pdf' }))
+    expect(screen.getByRole('heading', { name: '发票分类（1）' })).toBeInTheDocument()
+    expect(within(pendingList).queryByText('高铁票.pdf')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '创建批次并自动分类' }))
+    await waitFor(() => expect(api.uploadBatchItems).toHaveBeenCalledWith(batch.id, [secondFile]))
+    await waitFor(() => expect(screen.queryByRole('heading', { name: /发票分类（/ })).not.toBeInTheDocument())
+    expect(screen.getByRole('button', { name: /^发票分类\s*0$/ })).toBeInTheDocument()
   })
 
   it('does not flash new-batch guidance while restoring an existing batch', async () => {
@@ -198,6 +242,7 @@ describe('Workbench', () => {
     expect(statusSlot).toBeInTheDocument()
     expect(within(statusSlot!).getByRole('note', { name: '提交前待完成事项' })).toHaveTextContent('上传 1 个已选择的发票')
 
+    fireEvent.click(screen.getByRole('button', { name: /^发票分类\s*1$/ }))
     fireEvent.click(screen.getByRole('button', { name: '创建批次并自动分类' }))
     await waitFor(() => expect(api.createBatch).toHaveBeenCalledWith('上海客户拜访'))
   })
@@ -285,10 +330,12 @@ describe('Workbench', () => {
       new File(['invoice'], '出租车发票.pdf', { type: 'application/pdf' }),
       new File(['itinerary'], '待服务器识别文件.pdf', { type: 'application/pdf' }),
     ] } })
+    fireEvent.click(screen.getByRole('button', { name: /^发票分类\s*2$/ }))
     fireEvent.click(screen.getByRole('button', { name: '创建批次并自动分类' }))
 
     expect(await screen.findByText('已添加 1 个发票文件；识别到 1 个行程单，已归入其他附件。')).toBeInTheDocument()
-    expect(screen.getByLabelText('已上传的其他附件')).toHaveTextContent('出租车行程单.pdf')
+    fireEvent.click(screen.getByRole('button', { name: '管理已上传附件（1 个）' }))
+    expect(await screen.findByLabelText('已上传的其他附件')).toHaveTextContent('出租车行程单.pdf')
     expect(screen.queryByRole('button', { name: /查看.*出租车行程单/ })).not.toBeInTheDocument()
   })
 
@@ -296,6 +343,8 @@ describe('Workbench', () => {
     renderLoaded()
     const file = new File(['dropped invoice'], 'dropped.pdf', { type: 'application/pdf' })
     fireEvent.drop(uploadFrame(), { dataTransfer: { files: [file] } })
+    expect(screen.getByRole('button', { name: /^发票分类\s*1$/ })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /^发票分类\s*1$/ }))
     expect(screen.getByRole('button', { name: '创建批次并自动分类' })).toBeEnabled()
   })
 
@@ -308,10 +357,11 @@ describe('Workbench', () => {
     await uploadFile()
     fireEvent.click(screen.getByRole('button', { name: '新建报销批次' }))
     expect(onActiveBatchChange).toHaveBeenLastCalledWith(null)
-    expect(screen.getByRole('button', { name: '创建批次并自动分类' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^发票分类\s*0$/ })).toBeInTheDocument()
 
     const input = uploadInput()
     fireEvent.change(input, { target: { files: [new File(['next invoice'], 'next-invoice.pdf', { type: 'application/pdf' })] } })
+    fireEvent.click(screen.getByRole('button', { name: /^发票分类\s*1$/ }))
     fireEvent.click(screen.getByRole('button', { name: '创建批次并自动分类' }))
 
     await waitFor(() => expect(api.uploadBatchItems).toHaveBeenLastCalledWith('batch-2', [expect.objectContaining({ name: 'next-invoice.pdf' })]))
@@ -325,6 +375,7 @@ describe('Workbench', () => {
 
     Object.defineProperty(input, 'value', { configurable: true, writable: true, value: 'C:\\fakepath\\invoice.pdf' })
     fireEvent.change(input, { target: { files: [file] } })
+    fireEvent.click(screen.getByRole('button', { name: /^发票分类\s*1$/ }))
     fireEvent.click(screen.getByRole('button', { name: '创建批次并自动分类' }))
     await screen.findByText(/已添加 \d+ 个文件。/)
     expect(input).toHaveValue('')
@@ -335,6 +386,7 @@ describe('Workbench', () => {
     expect(input).toHaveValue('')
 
     fireEvent.change(input, { target: { files: [file] } })
+    fireEvent.click(screen.getByRole('button', { name: /^发票分类\s*1$/ }))
     fireEvent.click(screen.getByRole('button', { name: '创建批次并自动分类' }))
     await waitFor(() => expect(api.uploadBatchItems).toHaveBeenCalledTimes(2))
   })
@@ -364,11 +416,13 @@ describe('Workbench', () => {
     fireEvent.click(within(screen.getByRole('tablist', { name: '报销批次' })).getByRole('tab', { name: /^八月报销/ }))
 
     expect(screen.queryByRole('button', { name: '拖动 交通发票.pdf 以调整分类' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '创建批次并自动分类' })).toBeDisabled()
     expect(screen.queryByRole('button', { name: '上移' })).not.toBeInTheDocument()
     expect(screen.queryByText('新的报销批次')).not.toBeInTheDocument()
     expect(screen.queryByText('导入第一批文件')).not.toBeInTheDocument()
-    expect(screen.getByText('正在恢复已有批次')).toBeInTheDocument()
+    expect(screen.getByText('正在加载已有文件')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /^发票分类\s*0$/ }))
+    expect(screen.getByRole('button', { name: '创建批次并自动分类' })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: '关闭' }))
     const summary = screen.getByRole('group', { name: '批次摘要' })
     expect(summary.querySelector('[data-summary-id="invoice-count"]')).toHaveAttribute('data-summary-state', 'loading')
     expect(summary.querySelector('[data-summary-id="reimbursement-total"]')).toHaveAttribute('data-summary-state', 'loading')
@@ -376,8 +430,20 @@ describe('Workbench', () => {
 
     rendered.rerender(<Workbench activeBatchId={nextBatch.id} categories={['交通费']} onActiveBatchChange={vi.fn()} />)
     await waitFor(() => expect(api.fetchBatch).toHaveBeenCalledWith(nextBatch.id))
+    expect(screen.getByRole('heading', { name: '八月报销' })).toBeInTheDocument()
+    expect(screen.queryByText('正在恢复报销批次')).not.toBeInTheDocument()
     resolveNextBatch?.(nextPayload)
     expect(await screen.findByRole('button', { name: '拖动 八月交通发票.pdf 以调整分类' })).toBeInTheDocument()
+
+    // Switching back to the previously visited batch renders cached data immediately while revalidating silently.
+    let resolveRevalidate!: (value: { batch: Batch; items: typeof nextPayload.items; exceptions: [] }) => void
+    api.fetchBatch.mockImplementationOnce(() => new Promise((resolve) => { resolveRevalidate = resolve }))
+    rendered.rerender(<Workbench activeBatchId={batch.id} categories={['交通费']} onActiveBatchChange={vi.fn()} />)
+    expect(screen.getByRole('button', { name: '拖动 交通发票.pdf 以调整分类' })).toBeInTheDocument()
+    expect(screen.queryByText('正在加载批次分类结果...')).not.toBeInTheDocument()
+    expect(screen.queryByText('读取中')).not.toBeInTheDocument()
+    await waitFor(() => expect(resolveRevalidate).toBeTypeOf('function'))
+    resolveRevalidate({ batch, items: [autoItem], exceptions: [] })
   })
 
   it('renders batch switching as horizontal document tabs at the top without helper copy', async () => {
@@ -451,6 +517,7 @@ describe('Workbench', () => {
     fireEvent.change(uploadInput(), { target: { files: [nextFile] } })
     expect(screen.queryByText('继续添加到当前批次')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '新建批次' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /^发票分类\s*1$/ }))
     fireEvent.click(screen.getByRole('button', { name: '追加并自动分类' }))
 
     await waitFor(() => expect(api.uploadBatchItems).toHaveBeenCalledTimes(2))
@@ -507,7 +574,7 @@ describe('Workbench', () => {
 
     await waitFor(() => expect(api.deleteBatchItem).toHaveBeenCalledWith(batch.id, autoItem.id))
     expect(screen.getAllByRole('button', { name: `正在删除：${autoItem.original_filename}` }).every((button) => button.hasAttribute('disabled'))).toBe(true)
-    fireEvent.click(screen.getByRole('button', { name: /办公费1 张/ }))
+    fireEvent.click(screen.getByRole('button', { name: /办公费1¥0\.00/ }))
     expect(screen.getByRole('button', { name: `从当前批次删除：${exceptionItem.original_filename}` })).toBeDisabled()
 
     finishDelete({ deleted: autoItem.id })
@@ -530,12 +597,13 @@ describe('Workbench', () => {
     expect(summary.querySelector('[data-summary-id="invoice-count"]')).toHaveAttribute('data-summary-state', 'error')
     expect(within(summary).getAllByText('读取失败')).toHaveLength(4)
     expect(within(summary).queryByText('0 张')).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '追加并自动分类' })).toBeDisabled()
     expect(uploadFrame()).toHaveAttribute('aria-disabled', 'true')
     expect(uploadInput()).toBeDisabled()
     expect(screen.getByRole('button', { name: '正在处理…' })).toBeDisabled()
     openDetail(exceptionItem.original_filename)
     expect(screen.getByLabelText('金额（元）*')).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: /^发票分类\s*0$/ }))
+    expect(screen.getByRole('button', { name: '追加并自动分类' })).toBeDisabled()
     fireEvent.click(screen.getByRole('button', { name: '追加并自动分类' }))
     expect(api.uploadBatchItems).not.toHaveBeenCalled()
   })

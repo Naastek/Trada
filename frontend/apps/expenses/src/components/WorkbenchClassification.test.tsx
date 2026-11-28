@@ -76,9 +76,9 @@ describe('Workbench', () => {
     const summary = screen.getByRole('group', { name: '批次摘要' })
     const amountCard = summary.querySelector<HTMLElement>('[data-summary-id="reimbursement-total"]')
     if (!amountCard) throw new Error('报销金额摘要卡不存在')
-    expect(amountCard).toHaveAttribute('data-summary-state', 'unknown')
-    expect(within(amountCard).getByText('金额待补齐')).toBeInTheDocument()
-    expect(within(amountCard).queryByText('¥48.00')).not.toBeInTheDocument()
+    expect(amountCard).toHaveAttribute('data-summary-state', 'partial')
+    expect(within(amountCard).getByText('¥48.00')).toBeInTheDocument()
+    expect(within(amountCard).getByText('1 张待补')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '核对并提交飞书报销' })).toBeDisabled()
     fireEvent.click(screen.getByRole('button', { name: '1 张缺少金额，点击定位' }))
 
@@ -209,29 +209,41 @@ describe('Workbench', () => {
     renderLoaded({ batch, items: [autoItem], exceptions: [] })
     await uploadFile()
 
-    const officeTarget = await screen.findByRole('button', { name: /办公费0 张/ })
+    const officeTarget = await screen.findByRole('button', { name: /办公费0¥0\.00/ })
     expect(officeTarget).toBeVisible()
     fireEvent.click(officeTarget)
     expect(screen.getByRole('region', { name: '办公费 分类' })).toHaveTextContent('拖到此处调整分类')
   })
 
-  it('pins all invoices at the top of the vertical category sidebar and filters when selecting a single category', async () => {
+  it('places inbox above all invoices with pure-number counts and filters uncategorized or single-category views', async () => {
     const officeItem = { ...autoItem, id: 'item-office', original_filename: '办公发票.pdf', classification_category: '办公费', classification_status: 'confirmed' as const, sort_order: 1 }
-    renderLoaded({ batch, items: [autoItem, officeItem], exceptions: [] })
+    const uncategorizedItem = { ...autoItem, id: 'item-inbox', original_filename: '未分类发票.pdf', classification_category: null, classification_status: 'auto' as const, amount_cents: 12600, sort_order: 2 }
+    renderLoaded({ batch, items: [autoItem, officeItem, uncategorizedItem], exceptions: [] })
     await uploadFile()
     await screen.findByRole('region', { name: '交通费 分类' })
 
-    expect(screen.getByRole('button', { name: /全部发票2 张/ })).toHaveAttribute('aria-pressed', 'true')
+    const sidebarButtons = within(screen.getByRole('group', { name: '报销类目' })).getAllByRole('button')
+    expect(sidebarButtons[0]).toHaveTextContent('inbox1¥126.00')
+    expect(sidebarButtons[1]).toHaveTextContent('全部发票3¥222.00')
+    expect(sidebarButtons[0]).not.toHaveTextContent('张')
+    expect(sidebarButtons[1]).not.toHaveTextContent('张')
+    expect(screen.getByRole('button', { name: /全部发票3¥222\.00/ })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByRole('region', { name: '交通费 分类' })).toBeInTheDocument()
     expect(screen.getByRole('region', { name: '办公费 分类' })).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: /办公费1 张/ }))
+    fireEvent.click(screen.getByRole('button', { name: /inbox1¥126\.00/ }))
+    expect(screen.getByRole('button', { name: /inbox1¥126\.00/ })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('region', { name: 'inbox · 未分类 分类' })).toHaveTextContent(uncategorizedItem.original_filename)
+    expect(screen.queryByRole('region', { name: '交通费 分类' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: '办公费 分类' })).not.toBeInTheDocument()
 
-    expect(screen.getByRole('button', { name: /办公费1 张/ })).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(screen.getByRole('button', { name: /办公费1¥48\.00/ }))
+
+    expect(screen.getByRole('button', { name: /办公费1¥48\.00/ })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByRole('region', { name: '办公费 分类' })).toHaveTextContent(officeItem.original_filename)
     expect(screen.queryByRole('region', { name: '交通费 分类' })).not.toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: /全部发票2 张/ }))
+    fireEvent.click(screen.getByRole('button', { name: /全部发票3¥222\.00/ }))
     expect(screen.getByRole('region', { name: '交通费 分类' })).toBeInTheDocument()
     expect(screen.getByRole('region', { name: '办公费 分类' })).toBeInTheDocument()
   })
@@ -390,7 +402,7 @@ describe('Workbench', () => {
     renderLoaded({ batch, items: [autoItem], exceptions: [] }, { categories })
     await uploadFile()
 
-    expect(await screen.findByRole('button', { name: /自定义类别 2000 张/ })).toBeVisible()
+    expect(await screen.findByRole('button', { name: /自定义类别 2000¥0\.00/ })).toBeVisible()
   })
 
   it('moves the whole checked selection when dragging any checked invoice', () => {
@@ -445,12 +457,15 @@ describe('Workbench', () => {
     render(<Workbench categories={['交通费', '办公费']} />)
     const input = uploadInput()
     fireEvent.change(input, { target: { files: [new File(['invoice'], 'invoice.pdf', { type: 'application/pdf' })] } })
+    fireEvent.click(screen.getByRole('button', { name: /^发票分类\s*1$/ }))
     fireEvent.click(screen.getByRole('button', { name: '创建批次并自动分类' }))
     await screen.findByText(/刷新失败；当前批次操作保持禁用。/)
     expect(within(screen.getByRole('region', { name: '待处理 分类' })).getByText('未知发票.pdf')).toBeInTheDocument()
     expect(screen.queryByText('还有 1 项未处理')).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '同时导出 Excel 和 PDF' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '核对并提交飞书报销' })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: /^发票分类\s*0$/ }))
     expect(screen.getByRole('button', { name: '追加并自动分类' })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: '关闭' }))
     expect(screen.getByRole('button', { name: '正在处理…' })).toBeDisabled()
     openDetail(autoItem.original_filename)
     expect(screen.getByLabelText('金额（元）*')).toBeDisabled()
@@ -461,7 +476,7 @@ describe('Workbench', () => {
     const onRefresh = vi.fn(async () => {})
     renderLoaded(undefined, { onRefresh })
     await uploadFile()
-    expect(screen.getByRole('button', { name: '同时导出 Excel 和 PDF' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '核对并提交飞书报销' })).toBeDisabled()
     expect(screen.getByRole('button', { name: '解决异常' })).toBeDisabled()
     const category = screen.getByLabelText(`处理异常 ${exceptionItem.original_filename}`)
     await waitFor(() => expect(category).toBeEnabled())
@@ -470,7 +485,7 @@ describe('Workbench', () => {
     fireEvent.click(screen.getByRole('button', { name: '解决异常' }))
     await waitFor(() => expect(api.resolveException).toHaveBeenCalledWith(batch.id, exception.id, { category: '交通费', applyAsDefault: true, itemTypeKey: '交通服务' }))
     expect(onRefresh).toHaveBeenCalledTimes(1)
-    expect(screen.getByRole('button', { name: '同时导出 Excel 和 PDF' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '核对并提交飞书报销' })).toBeDisabled()
   })
 
   it('refreshes the rule state and batch when a default rule is saved before reclassification fails', async () => {

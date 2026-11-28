@@ -40,14 +40,22 @@ function isTypingTarget(target: EventTarget | null) {
   return target instanceof HTMLElement && (target.matches('input, select, textarea') || target.isContentEditable)
 }
 
+const PDF_INFO_DEFAULT_MAX_CHARS = 28
+const PDF_INFO_NOTE_MAX_CHARS = 100
+
+function compactPdfLabel(value: string, max = PDF_INFO_DEFAULT_MAX_CHARS) {
+  const clean = value.replace(/\s+/g, ' ').trim()
+  return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean
+}
+
 function pdfFieldText(field: PdfExportField, item: BatchItem, index: number, exportDate: string) {
   const values: Record<PdfExportField, string> = {
     sequence: `序号 ${index + 1}`,
     reimbursement_date: `报销日期 ${exportDate}`,
-    category: `类目 ${item.classification_category ?? '待确认'}`,
+    category: `类目 ${compactPdfLabel(item.classification_category ?? '待确认', PDF_INFO_DEFAULT_MAX_CHARS)}`,
     amount: item.amount_cents == null ? '金额 待补充' : `金额 ¥${(item.amount_cents / 100).toFixed(2)}`,
-    filename: `文件 ${item.original_filename}`,
-    note: `备注 ${item.note || '无'}`,
+    filename: `文件 ${compactPdfLabel(item.original_filename, PDF_INFO_DEFAULT_MAX_CHARS)}`,
+    note: `备注 ${compactPdfLabel(item.note || '无', PDF_INFO_NOTE_MAX_CHARS)}`,
   }
   return values[field]
 }
@@ -178,6 +186,10 @@ export function SubmissionReviewModal({
   const exportDate = preview?.exportDate ?? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai' }).format(new Date())
   const pdfInfoText = currentItem
     ? pdfExportSettings.fields.map((field) => pdfFieldText(field, currentItem, currentIndex, exportDate)).join(` ${pdfExportSettings.separator} `) || '未配置信息项'
+    : ''
+  const trimmedPurpose = reimbursementPurpose.trim()
+  const feishuReasonPreview = preview?.summary
+    ? (trimmedPurpose ? `报销用途：${trimmedPurpose}\n\n${preview.summary}` : preview.summary)
     : ''
   const recognizedLabels = useMemo(() => currentItem ? [
     { label: '金额', value: formatAmount(currentItem.amount_cents) },
@@ -454,9 +466,8 @@ export function SubmissionReviewModal({
         <IconButton className="icon-button--light submission-review__close" icon={<X aria-hidden="true" size={16} />} label="关闭弹窗" onClick={onClose} />
       </div>
       <div className="submission-review__header">
-        {loadingConnection || isRevision ? <section className="submission-review__connection" aria-label="本次审批连接">
-          {loadingConnection ? <LoadingState variant="inline" message="正在加载所选报销流程…" /> : null}
-          {isRevision ? <div className="submission-review__revision-note" role="status"><small>沿原审批重新提交{revision?.serialNumber ? `（编号 ${revision.serialNumber}）` : ''}，审批连接和审批流程保持不变。</small>{revision?.returnReason ? <small>退回意见：{revision.returnReason}</small> : null}</div> : null}
+        {isRevision ? <section className="submission-review__connection" aria-label="本次审批连接">
+          <div className="submission-review__revision-note" role="status"><small>沿原审批重新提交{revision?.serialNumber ? `（编号 ${revision.serialNumber}）` : ''}，审批连接和审批流程保持不变。</small>{revision?.returnReason ? <small>退回意见：{revision.returnReason}</small> : null}</div>
         </section> : null}
         <section aria-label="预览与提交操作" className="submission-review__preview-controls">
           <header className="submission-review__toolbar">
@@ -550,6 +561,15 @@ export function SubmissionReviewModal({
             <div>
               <TextAreaField disabled={mutationsDisabled} label="报销事由补充（选填）" maxLength={500} placeholder="这段文字会显示在飞书“报销事由”的最上方，仅用于说明本次报销的用途。" rows={3} value={reimbursementPurpose} onChange={onReimbursementPurposeChange} />
             </div>
+            {feishuReasonPreview ? (
+              <div aria-label="飞书报销事由预览" className="submission-review__reason-preview">
+                <div className="submission-review__reason-preview-head">
+                  <strong>发往飞书的「报销事由」预览</strong>
+                  <small>提交时按此内容写入飞书审批</small>
+                </div>
+                <pre className="submission-review__reason-preview-body">{feishuReasonPreview}</pre>
+              </div>
+            ) : null}
           </section>
 
           {preview.companyField ? <section className="submission-review__connect-fields submission-review__company-field"><strong>提交信息</strong><div><SelectField disabled={mutationsDisabled} emptyLabel={preview.companyField.options.length ? `请选择${preview.companyField.name}` : `当前流程没有可选的${preview.companyField.name}`} label={preview.companyField.name} options={preview.companyField.options} required={preview.companyField.required} sortOptions={false} value={companyOptionId} wrapOptionLabels onChange={onCompanyOptionChange} />{preview.companyField.options.length === 0 ? <small>当前飞书连接的审批定义未返回可选公司，请系统管理员重新读取并检查审批定义。</small> : null}</div></section> : null}

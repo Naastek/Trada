@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Save } from 'lucide-react'
 import { Button } from '@trada/ui/controls'
 import { TextAreaField } from '@trada/ui/form'
@@ -9,58 +9,74 @@ import {
   fetchReceiptAccountSetting,
   saveReceiptAccountSetting,
   type FeishuStatus,
+  type ReceiptAccountSetting,
 } from '../api/client'
 import { requestErrorMessage } from '../errorMessage'
+import { readCachedExpensesEndpoint, writeCachedExpensesEndpoint } from '../sessionDataCache'
 import { dispatchExpensesToast } from './toastEvents'
 
 function message(value: unknown, fallback: string) {
   return requestErrorMessage(value, fallback)
 }
 
-export function PreferencesPage({ onDirtyChange }: { onDirtyChange?: (dirty: boolean) => void }) {
-  const [receiptValue, setReceiptValue] = useState('')
-  const [receiptBaseline, setReceiptBaseline] = useState('')
-  const [receiptLoading, setReceiptLoading] = useState(true)
+export function PreferencesPage({ authUserId = null, onDirtyChange }: { authUserId?: string | null; onDirtyChange?: (dirty: boolean) => void }) {
+  const [cachedReceipt] = useState(() => readCachedExpensesEndpoint<{ setting: ReceiptAccountSetting }>(authUserId, '/api/feishu/receipt-account')?.data.setting ?? null)
+  const [cachedFeishu] = useState(() => readCachedExpensesEndpoint<FeishuStatus>(authUserId, '/api/feishu/status')?.data ?? null)
+  const [receiptValue, setReceiptValue] = useState(() => cachedReceipt?.value ?? '')
+  const [receiptBaseline, setReceiptBaseline] = useState(() => cachedReceipt?.value ?? '')
+  const [receiptLoading, setReceiptLoading] = useState(() => cachedReceipt === null)
   const [receiptSaving, setReceiptSaving] = useState(false)
   const [receiptError, setReceiptError] = useState('')
+  const receiptLoadedRef = useRef(cachedReceipt !== null)
 
-  const [feishuStatus, setFeishuStatus] = useState<FeishuStatus | null>(null)
-  const [feishuLoading, setFeishuLoading] = useState(true)
+  const [feishuStatus, setFeishuStatus] = useState<FeishuStatus | null>(() => cachedFeishu)
+  const [feishuLoading, setFeishuLoading] = useState(() => cachedFeishu === null)
   const [feishuError, setFeishuError] = useState('')
+  const feishuLoadedRef = useRef(cachedFeishu !== null)
 
   const dirty = receiptValue !== receiptBaseline
+  const dirtyRef = useRef(dirty)
+  useEffect(() => { dirtyRef.current = dirty }, [dirty])
   useEffect(() => { onDirtyChange?.(dirty) }, [dirty, onDirtyChange])
 
-  const loadReceiptAccount = useCallback(async () => {
-    setReceiptLoading(true)
-    setReceiptError('')
+  const loadReceiptAccount = useCallback(async (silent = false) => {
+    const showLoading = !silent && !receiptLoadedRef.current
+    if (showLoading) setReceiptLoading(true)
+    if (!silent) setReceiptError('')
     try {
       const result = await fetchReceiptAccountSetting()
-      setReceiptValue(result.setting.value)
+      receiptLoadedRef.current = true
+      if (!dirtyRef.current) setReceiptValue(result.setting.value)
       setReceiptBaseline(result.setting.value)
+      setReceiptError('')
+      writeCachedExpensesEndpoint(authUserId, '/api/feishu/receipt-account', result)
     } catch (cause) {
-      setReceiptError(message(cause, '收款账户加载失败'))
+      if (!receiptLoadedRef.current || !silent) setReceiptError(message(cause, '收款账户加载失败'))
     } finally {
-      setReceiptLoading(false)
+      if (showLoading) setReceiptLoading(false)
     }
-  }, [])
+  }, [authUserId])
 
-  const loadFeishuStatus = useCallback(async () => {
-    setFeishuLoading(true)
-    setFeishuError('')
+  const loadFeishuStatus = useCallback(async (silent = false) => {
+    const showLoading = !silent && !feishuLoadedRef.current
+    if (showLoading) setFeishuLoading(true)
+    if (!silent) setFeishuError('')
     try {
       const next = await fetchFeishuStatus()
+      feishuLoadedRef.current = true
       setFeishuStatus(next)
+      setFeishuError('')
+      writeCachedExpensesEndpoint(authUserId, '/api/feishu/status', next)
     } catch (cause) {
-      setFeishuError(message(cause, '默认报销流程加载失败'))
+      if (!feishuLoadedRef.current || !silent) setFeishuError(message(cause, '默认报销流程加载失败'))
     } finally {
-      setFeishuLoading(false)
+      if (showLoading) setFeishuLoading(false)
     }
-  }, [])
+  }, [authUserId])
 
   useEffect(() => {
-    void loadReceiptAccount()
-    void loadFeishuStatus()
+    void loadReceiptAccount(receiptLoadedRef.current)
+    void loadFeishuStatus(feishuLoadedRef.current)
   }, [loadFeishuStatus, loadReceiptAccount])
 
   async function saveReceiptAccount() {
@@ -69,8 +85,10 @@ export function PreferencesPage({ onDirtyChange }: { onDirtyChange?: (dirty: boo
     setReceiptError('')
     try {
       const result = await saveReceiptAccountSetting(receiptValue)
+      receiptLoadedRef.current = true
       setReceiptValue(result.setting.value)
       setReceiptBaseline(result.setting.value)
+      writeCachedExpensesEndpoint(authUserId, '/api/feishu/receipt-account', result)
       dispatchExpensesToast('收款账户已保存。', 'success')
     } catch (cause) {
       setReceiptError(message(cause, '收款账户保存失败'))

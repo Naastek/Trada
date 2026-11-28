@@ -461,7 +461,8 @@ describe('Expenses app', () => {
     fireEvent.click(screen.getByRole('button', { name: '新建报销批次' }))
 
     expect(storage.has('expenses:active-batch-id:u-1')).toBe(false)
-    expect(screen.getByRole('button', { name: '创建批次并自动分类' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '新报销批次' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^发票分类\s*0$/ })).toBeInTheDocument()
   })
 
   it('ignores a batch selection saved by a different account', async () => {
@@ -663,5 +664,46 @@ describe('Expenses app', () => {
     expect(await screen.findByText('需要人工核对')).toBeInTheDocument()
     expect(screen.getByRole('status').closest('article')).toHaveClass('rule-test-result--attention')
     expect(screen.getByText('3/4 页，8 字（仅处理前 3 页）')).toBeInTheDocument()
+  })
+
+  it('keeps Workbench mounted across sidebar view switches and reopens subpages from cache without loading flicker', async () => {
+    const baseFetch = vi.mocked(fetch).getMockImplementation()!
+    let pendingInboxResolve: ((value: Response) => void) | null = null
+    let inboxCalls = 0
+    vi.mocked(fetch).mockImplementation((input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input)
+      if (url.includes('/feishu/inbox')) {
+        inboxCalls += 1
+        if (inboxCalls === 1) {
+          return Promise.resolve(response({ approvals: [{ id: 'a1', batchId: 'b1', batchTitle: '七月差旅报销', status: 'pending', totalAmountCents: 32000, invoiceCount: 2, submittedAt: '2026-07-18T03:00:00.000Z', statusUpdatedAt: '2026-07-18T03:00:00.000Z', isOwn: true, canOpenDetail: true }] }))
+        }
+        return new Promise<Response>((resolve) => { pendingInboxResolve = resolve })
+      }
+      return baseFetch(input, init)
+    })
+
+    render(<App />)
+    expect(await screen.findByRole('heading', { name: '上传发票与其他附件' })).toBeInTheDocument()
+    const workbenchContainer = document.querySelector('.expenses-keepalive-workbench')
+    expect(workbenchContainer).not.toBeNull()
+    expect(workbenchContainer).not.toHaveAttribute('hidden')
+
+    fireEvent.click(screen.getByRole('button', { name: '审批进展' }))
+    expect(await screen.findByText('七月差旅报销')).toBeInTheDocument()
+    expect(workbenchContainer).toHaveAttribute('hidden')
+
+    fireEvent.click(screen.getByRole('button', { name: '报销工作台' }))
+    expect(workbenchContainer).not.toHaveAttribute('hidden')
+    expect(screen.queryByText('正在恢复报销批次...')).not.toBeInTheDocument()
+    expect(screen.queryByText('正在加载批次…')).not.toBeInTheDocument()
+
+    // Reopening 审批进展 renders cached rows immediately while revalidating in background.
+    fireEvent.click(screen.getByRole('button', { name: '审批进展' }))
+    expect(screen.getByText('七月差旅报销')).toBeInTheDocument()
+    expect(screen.queryByText('正在加载审批记录')).not.toBeInTheDocument()
+    await waitFor(() => expect(pendingInboxResolve).not.toBeNull())
+    await act(async () => {
+      pendingInboxResolve?.(response({ approvals: [{ id: 'a1', batchId: 'b1', batchTitle: '七月差旅报销', status: 'approved', totalAmountCents: 32000, invoiceCount: 2, submittedAt: '2026-07-18T03:00:00.000Z', statusUpdatedAt: '2026-07-18T03:05:00.000Z', isOwn: true, canOpenDetail: true }] }))
+    })
   })
 })

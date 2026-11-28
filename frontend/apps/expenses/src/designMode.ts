@@ -24,7 +24,9 @@ type DesignModeEnv = {
 }
 
 const now = '2026-07-20T09:00:00.000+08:00'
+const secondaryBatchUpdatedAt = '2026-07-19T16:30:00.000+08:00'
 const batchId = 'DESIGN-EXPENSES-BATCH'
+const secondaryBatchId = 'DESIGN-EXPENSES-BATCH-2'
 const designAccount = {
   id: 'DESIGN-EXPENSES-ADMIN',
   username: 'design.expenses',
@@ -49,7 +51,7 @@ const designState: StatePayload = {
 
 const designPdfSettings: PdfExportSettings = {
   separator: '/',
-  fields: ['sequence', 'filename', 'category', 'amount'],
+  fields: ['sequence', 'filename', 'category', 'amount', 'note'],
 }
 
 const designBatch: BatchSummary = {
@@ -57,10 +59,25 @@ const designBatch: BatchSummary = {
   owner_auth_user_id: designAccount.id,
   title: '2026 年 7 月设计模式报销',
   status: 'open',
+  feishu_target_connection_id: 'DESIGN-EXPENSES-FEISHU-CONNECTION',
+  feishu_target_approval_code: 'design_expenses_approval',
   pdf_corner_config: { top_left: 'sequence', top_right: 'filename', bottom_left: 'category', bottom_right: 'amount' },
   created_at: now,
   updated_at: now,
-  item_count: 3,
+  item_count: 4,
+}
+
+const designSecondaryBatch: BatchSummary = {
+  id: secondaryBatchId,
+  owner_auth_user_id: designAccount.id,
+  title: '2026 年 7 月客户招待报销',
+  status: 'open',
+  feishu_target_connection_id: 'DESIGN-EXPENSES-FEISHU-CONNECTION',
+  feishu_target_approval_code: 'design_expenses_approval',
+  pdf_corner_config: { top_left: 'sequence', top_right: 'filename', bottom_left: 'category', bottom_right: 'amount' },
+  created_at: secondaryBatchUpdatedAt,
+  updated_at: secondaryBatchUpdatedAt,
+  item_count: 2,
 }
 
 const designItems: BatchItem[] = [
@@ -79,7 +96,7 @@ const designItems: BatchItem[] = [
     amount_cents: 4800,
     amount_verification_status: 'verified',
     information_confirmed: true,
-    note: '客户现场拜访交通费',
+    note: '客户现场拜访交通费，往返浦东机场及园区打车凭证（用于验证超过二十八字备注不被硬截断）',
     paired_item_id: null,
     sort_order: 0,
     upload_sequence: 1,
@@ -134,6 +151,78 @@ const designItems: BatchItem[] = [
     duplicate_warning: null,
     created_at: now,
     updated_at: now,
+  },
+  {
+    id: 'DESIGN-EXPENSES-ITEM-INBOX',
+    batch_id: batchId,
+    kind: 'invoice',
+    original_filename: '设计模式未分类快递发票.pdf',
+    media_type: 'application/pdf',
+    recognition_method: 'pdf_text',
+    requires_manual_review: false,
+    extracted_text_excerpt: '项目名称：物流辅助服务\n价税合计（小写）：￥126.00',
+    matched_item_type_keys: [],
+    classification_category: null,
+    classification_status: 'auto',
+    amount_cents: 12600,
+    amount_verification_status: 'verified',
+    information_confirmed: true,
+    note: '待归入报销类目的示例发票',
+    paired_item_id: null,
+    sort_order: 3,
+    upload_sequence: 3,
+    duplicate_warning: null,
+    created_at: now,
+    updated_at: now,
+  },
+]
+
+const designSecondaryItems: BatchItem[] = [
+  {
+    id: 'DESIGN-EXPENSES-ITEM-DINING',
+    batch_id: secondaryBatchId,
+    kind: 'invoice',
+    original_filename: '设计模式客户晚宴餐饮发票.pdf',
+    media_type: 'application/pdf',
+    recognition_method: 'pdf_text',
+    requires_manual_review: false,
+    extracted_text_excerpt: '项目名称：餐饮服务\n价税合计（小写）：￥688.00',
+    matched_item_type_keys: ['餐饮服务'],
+    classification_category: '招待费',
+    classification_status: 'confirmed',
+    amount_cents: 68800,
+    amount_verification_status: 'verified',
+    information_confirmed: true,
+    note: '华东客户季度复盘晚宴',
+    paired_item_id: null,
+    sort_order: 0,
+    upload_sequence: 1,
+    duplicate_warning: null,
+    created_at: secondaryBatchUpdatedAt,
+    updated_at: secondaryBatchUpdatedAt,
+  },
+  {
+    id: 'DESIGN-EXPENSES-ITEM-OFFICE',
+    batch_id: secondaryBatchId,
+    kind: 'invoice',
+    original_filename: '设计模式会议室茶歇采购.pdf',
+    media_type: 'application/pdf',
+    recognition_method: 'pdf_text',
+    requires_manual_review: false,
+    extracted_text_excerpt: '项目名称：办公用品\n价税合计（小写）：￥165.50',
+    matched_item_type_keys: ['办公用品'],
+    classification_category: '办公费',
+    classification_status: 'confirmed',
+    amount_cents: 16550,
+    amount_verification_status: 'verified',
+    information_confirmed: true,
+    note: '客户来访茶歇与资料装订',
+    paired_item_id: null,
+    sort_order: 1,
+    upload_sequence: 2,
+    duplicate_warning: null,
+    created_at: secondaryBatchUpdatedAt,
+    updated_at: secondaryBatchUpdatedAt,
   },
 ]
 
@@ -263,7 +352,16 @@ const designPreview: FeishuPreview = {
   reimbursementPerson: designAccount.displayName,
   totalAmountCents: 110748,
   invoiceCount: designItems.length,
-  summary: '交通费 48.00 元；差旅费 1,059.48 元',
+  summary: [
+    `报销人：${designAccount.displayName}`,
+    '报销总金额：¥1107.48',
+    '票据构成：共 3 张（专票 1 张，可抵扣税额 ¥5.01；普票 2 张）',
+    '配套附件：已附 1 份证明材料（行程单/付费截图等）',
+    '',
+    '分类明细：',
+    '交通费：¥48.00，共 1 张发票',
+    '差旅费：¥1059.48，共 2 张发票',
+  ].join('\n'),
   details: [
     { category: '交通费', reimbursementType: '交通费', amountCents: 4800, invoiceCount: 1 },
     { category: '差旅费', reimbursementType: '差旅费', amountCents: 105948, invoiceCount: 2 },
@@ -348,7 +446,14 @@ async function requestJsonBody(input: RequestInfo | URL, init?: RequestInit): Pr
 
 function itemForPath(pathname: string) {
   const id = pathname.match(/\/items\/([^/]+)/)?.[1]
-  return designItems.find((item) => item.id === id) ?? designItems[0]
+  return [...designItems, ...designSecondaryItems].find((item) => item.id === id) ?? designItems[0]
+}
+
+function designBatchBundle(targetBatchId: string) {
+  if (targetBatchId === secondaryBatchId) {
+    return { batch: designSecondaryBatch, items: designSecondaryItems, attachments: [] as BatchAttachment[], exceptions: [] as Exception[] }
+  }
+  return { batch: designBatch, items: designItems, attachments: designAttachments, exceptions: [] as Exception[] }
 }
 
 export function isExpensesDesignModeEnabled(env: DesignModeEnv) {
@@ -385,43 +490,90 @@ export function createExpensesDesignModeFetch(): typeof fetch {
 
     if (pathname === '/api/settings/pdf-export') return respondForMethod(method, ['GET', 'PATCH'], () => jsonResponse({ can_manage: true, config: designPdfSettings }))
 
-    if (pathname === '/api/batches') return respondForMethod(method, ['GET', 'POST'], () => method === 'POST' ? jsonResponse({ batch: designBatch }, 201) : jsonResponse({ batches: [designBatch] }))
-    if (pathname === `/api/batches/${batchId}`) return respondForMethod(method, ['GET', 'DELETE'], () => method === 'DELETE' ? jsonResponse({ deleted: batchId }) : jsonResponse({ batch: designBatch, items: designItems, attachments: designAttachments, exceptions: [] }))
-    if (pathname === `/api/batches/${batchId}/recognize-missing`) return respondForMethod(method, ['POST'], () => jsonResponse({ batch: designBatch, items: designItems, attachments: designAttachments, exceptions: [] }))
-    if (pathname === `/api/batches/${batchId}/items`) return respondForMethod(method, ['POST'], () => jsonResponse({ items: designItems, attachments: designAttachments, exceptions: [] }))
-    if (pathname === `/api/batches/${batchId}/attachments`) return respondForMethod(method, ['POST'], () => jsonResponse({ attachments: designAttachments }))
-    if (pathname.startsWith(`/api/batches/${batchId}/attachments/`) && pathname.endsWith('/file')) return respondForMethod(method, ['GET'], () => blobResponse(designPdfBytes, 'application/pdf', designAttachments[0]!.original_filename))
-    if (pathname.startsWith(`/api/batches/${batchId}/attachments/`)) return respondForMethod(method, ['DELETE'], () => jsonResponse({ deleted: designAttachments[0]!.id }))
-    if (pathname === `/api/batches/${batchId}/items/category`) return respondForMethod(method, ['PATCH'], () => jsonResponse({ batch: designBatch, items: designItems, attachments: designAttachments, exceptions: [] }))
-    if (pathname === `/api/batches/${batchId}/items/reorder`) return respondForMethod(method, ['PATCH'], () => jsonResponse({ items: designItems }))
-    if (pathname.startsWith(`/api/batches/${batchId}/items/`) && pathname.endsWith('/file')) return respondForMethod(method, ['GET'], () => blobResponse(designReviewPdfBytes, 'application/pdf', 'expenses-design-invoice.pdf'))
-    if (pathname.startsWith(`/api/batches/${batchId}/items/`) && pathname.endsWith('/recognize')) return respondForMethod(method, ['POST'], () => jsonResponse({ item: itemForPath(pathname) }))
-    if (pathname.startsWith(`/api/batches/${batchId}/items/`)) return respondForMethod(method, ['DELETE', 'PATCH'], () => method === 'DELETE' ? jsonResponse({ deleted: itemForPath(pathname).id }) : jsonResponse({ item: itemForPath(pathname), resolvedException: null }))
-    if (pathname.startsWith(`/api/batches/${batchId}/exceptions/`) && pathname.endsWith('/resolve')) return respondForMethod(method, ['POST'], () => jsonResponse({ exception: resolvedException, item: designItems[0] }))
-    if (pathname === `/api/batches/${batchId}/feishu/preview`) return respondForMethod(method, ['GET'], () => {
-      const connectionId = url.searchParams.get('connectionId')
-      const connection = connectionId === designSecondaryConnection.id ? designSecondaryConnection : designConnection
-      const identity = connection.id === designSecondaryConnection.id ? designSecondaryIdentity : designIdentity
-      return jsonResponse({ ...designPreview, connectionId: connection.id, connectionName: connection.name, connectionRevision: connection.revision, feishuUserId: identity.feishuUserId, feishuUserName: identity.feishuUserName, companyField: connection.id === designConnection.id ? designPreview.companyField : undefined })
-    })
-    if (pathname === `/api/batches/${batchId}/feishu/submit`) {
-      return respondForMethod(method, ['POST'], async () => {
-        const submitted = await requestJsonBody(input, init)
-        const unchanged = submitted.batchUpdatedAt === designPreview.batchUpdatedAt
-          && submitted.connectionRevision === designPreview.connectionRevision
-          && submitted.feishuUserId === designPreview.feishuUserId
-          && submitted.accountOptionId === designPreview.accountOptionId
-          && submitted.accountBindingKey === designPreview.accountBindingKey
-          && submitted.companyOptionId === 'company-hengwei'
-          && submitted.pdfExportSettingsRevision === designPreview.pdfExportSettingsRevision
-        return unchanged
-          ? jsonResponse({ instanceCode: 'DESIGN-EXPENSES-APPROVAL', status: 'pending', duplicate: false, localAuditPending: false })
-          : jsonResponse({ message: '飞书审批身份或收款账户已变化，请重新预览后提交' }, 409)
+    if (pathname === '/api/batches') return respondForMethod(method, ['GET', 'POST'], () => method === 'POST' ? jsonResponse({ batch: designBatch }, 201) : jsonResponse({ batches: [designBatch, designSecondaryBatch] }))
+    const batchMatch = pathname.match(/^\/api\/batches\/([^/]+)(.*)$/)
+    if (batchMatch && (batchMatch[1] === batchId || batchMatch[1] === secondaryBatchId)) {
+      const currentBatchId = batchMatch[1]
+      const suffix = batchMatch[2]
+      const bundle = designBatchBundle(currentBatchId)
+      if (suffix === '') return respondForMethod(method, ['GET', 'DELETE'], () => method === 'DELETE' ? jsonResponse({ deleted: currentBatchId }) : jsonResponse(bundle))
+      if (suffix === '/title') return respondForMethod(method, ['PATCH'], async () => { const body = await requestJsonBody(input, init); return jsonResponse({ batch: { ...bundle.batch, title: typeof body.title === 'string' ? body.title : bundle.batch.title } }) })
+      if (suffix === '/recognize-missing') return respondForMethod(method, ['POST'], () => jsonResponse(bundle))
+      if (suffix === '/items') return respondForMethod(method, ['POST'], () => jsonResponse({ items: bundle.items, attachments: bundle.attachments, exceptions: [] }))
+      if (suffix === '/attachments') return respondForMethod(method, ['POST'], () => jsonResponse({ attachments: bundle.attachments }))
+      if (suffix.startsWith('/attachments/') && suffix.endsWith('/file')) return respondForMethod(method, ['GET'], () => blobResponse(designPdfBytes, 'application/pdf', designAttachments[0]!.original_filename))
+      if (suffix.startsWith('/attachments/')) return respondForMethod(method, ['DELETE'], () => jsonResponse({ deleted: designAttachments[0]!.id }))
+      if (suffix === '/items/category') return respondForMethod(method, ['PATCH'], () => jsonResponse(bundle))
+      if (suffix === '/items/reorder') return respondForMethod(method, ['PATCH'], () => jsonResponse({ items: bundle.items }))
+      if (suffix.startsWith('/items/') && suffix.endsWith('/file')) return respondForMethod(method, ['GET'], () => blobResponse(designReviewPdfBytes, 'application/pdf', 'expenses-design-invoice.pdf'))
+      if (suffix.startsWith('/items/') && suffix.endsWith('/recognize')) return respondForMethod(method, ['POST'], () => jsonResponse({ item: itemForPath(pathname) }))
+      if (suffix.startsWith('/items/')) return respondForMethod(method, ['DELETE', 'PATCH'], () => method === 'DELETE' ? jsonResponse({ deleted: itemForPath(pathname).id }) : jsonResponse({ item: itemForPath(pathname), resolvedException: null }))
+      if (suffix.startsWith('/exceptions/') && suffix.endsWith('/resolve')) return respondForMethod(method, ['POST'], () => jsonResponse({ exception: resolvedException, item: bundle.items[0] }))
+      if (suffix === '/feishu/preview') return respondForMethod(method, ['GET'], () => {
+        const connectionId = url.searchParams.get('connectionId')
+        const connection = connectionId === designSecondaryConnection.id ? designSecondaryConnection : designConnection
+        const identity = connection.id === designSecondaryConnection.id ? designSecondaryIdentity : designIdentity
+        if (currentBatchId === secondaryBatchId) {
+          return jsonResponse({
+            ...designPreview,
+            batchId: secondaryBatchId,
+            batchUpdatedAt: secondaryBatchUpdatedAt,
+            connectionId: connection.id,
+            connectionName: connection.name,
+            connectionRevision: connection.revision,
+            totalAmountCents: 85350,
+            invoiceCount: designSecondaryItems.length,
+            summary: [
+              `报销人：${designAccount.displayName}`,
+              '报销总金额：¥853.50',
+              '票据构成：共 2 张（普票 2 张）',
+              '',
+              '分类明细：',
+              '招待费：¥688.00，共 1 张发票',
+              '办公费：¥165.50，共 1 张发票',
+            ].join('\n'),
+            details: [
+              { category: '招待费', reimbursementType: '招待费', amountCents: 68800, invoiceCount: 1 },
+              { category: '办公费', reimbursementType: '办公费', amountCents: 16550, invoiceCount: 1 },
+            ],
+            feishuUserId: identity.feishuUserId,
+            feishuUserName: identity.feishuUserName,
+            attachments: designSecondaryItems.map((item) => item.original_filename),
+            itineraryAttachments: [],
+            companyField: connection.id === designConnection.id ? designPreview.companyField : undefined,
+          })
+        }
+        return jsonResponse({ ...designPreview, connectionId: connection.id, connectionName: connection.name, connectionRevision: connection.revision, feishuUserId: identity.feishuUserId, feishuUserName: identity.feishuUserName, companyField: connection.id === designConnection.id ? designPreview.companyField : undefined })
       })
+      if (suffix === '/feishu/target') return respondForMethod(method, ['PATCH'], () => jsonResponse({ batch: bundle.batch }))
+      if (suffix === '/feishu/expense-types') return respondForMethod(method, ['GET'], () => jsonResponse({ categoryOptions: [{ value: 'traffic', label: '交通费' }, { value: 'travel', label: '差旅费' }, { value: 'entertainment', label: '招待费' }, { value: 'communication', label: '通讯费' }, { value: 'office', label: '办公费' }, { value: 'advertising', label: '广告宣传费' }, { value: 'other', label: '其他' }] }))
+      if (suffix === '/feishu/submit') {
+        return respondForMethod(method, ['POST'], async () => {
+          const submitted = await requestJsonBody(input, init)
+          const unchanged = submitted.batchUpdatedAt === designPreview.batchUpdatedAt
+            && submitted.connectionRevision === designPreview.connectionRevision
+            && submitted.feishuUserId === designPreview.feishuUserId
+            && submitted.accountOptionId === designPreview.accountOptionId
+            && submitted.accountBindingKey === designPreview.accountBindingKey
+            && submitted.companyOptionId === 'company-hengwei'
+            && submitted.pdfExportSettingsRevision === designPreview.pdfExportSettingsRevision
+          return unchanged
+            ? jsonResponse({ instanceCode: 'DESIGN-EXPENSES-APPROVAL', status: 'pending', duplicate: false, localAuditPending: false })
+            : jsonResponse({ message: '飞书审批身份或收款账户已变化，请重新预览后提交' }, 409)
+        })
+      }
+      if (suffix === '/export.xlsx') return respondForMethod(method, ['GET'], () => blobResponse('Design Mode Expenses export', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'expenses-design-export.xlsx'))
+      if (suffix === '/export.pdf') return respondForMethod(method, ['GET'], () => blobResponse(designPdfBytes, 'application/pdf', 'expenses-design-export.pdf'))
     }
-    if (pathname === `/api/batches/${batchId}/export.xlsx`) return respondForMethod(method, ['GET'], () => blobResponse('Design Mode Expenses export', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'expenses-design-export.xlsx'))
-    if (pathname === `/api/batches/${batchId}/export.pdf`) return respondForMethod(method, ['GET'], () => blobResponse(designPdfBytes, 'application/pdf', 'expenses-design-export.pdf'))
 
+    if (pathname === '/api/feishu/targets') return respondForMethod(method, ['GET'], () => jsonResponse({
+      targets: [
+        { connectionId: designConnection.id, connectionName: designConnection.name, tenantKey: designConnection.tenantKey, approvalName: designConnection.approvalName, approvalCode: designConnection.approvalCode, approvalDefinitionId: 'design-definition-primary', connectionRevision: designConnection.revision, enabled: true, bound: true, selfBindAllowed: true },
+        { connectionId: designSecondaryConnection.id, connectionName: designSecondaryConnection.name, tenantKey: designSecondaryConnection.tenantKey, approvalName: designSecondaryConnection.approvalName, approvalCode: designSecondaryConnection.approvalCode, approvalDefinitionId: 'design-definition-secondary', connectionRevision: designSecondaryConnection.revision, enabled: true, bound: true, selfBindAllowed: true },
+      ],
+      defaultConnectionId: designConnection.id,
+      defaultConnectionResolution: 'saved',
+    }))
     if (pathname === '/api/feishu/status') return respondForMethod(method, ['GET'], () => jsonResponse({ connections: [designConnection, designSecondaryConnection], connectionDrafts: [designDraft], identities: [designIdentity, designSecondaryIdentity], defaultConnectionId: designConnection.id }))
     if (pathname === '/api/feishu/setup-status') return respondForMethod(method, ['GET'], () => {
       const incomplete = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('setup') === 'incomplete'

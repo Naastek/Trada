@@ -21,7 +21,7 @@ describe('Expenses Feishu integration', () => {
     integration.saveConnection(config(), admin)
     ;(integration as unknown as { db: { prepare(sql: string): { run(...args: unknown[]): void } } }).db.prepare('insert into expenses_feishu_identity_links(connection_id,auth_user_id,feishu_user_id,feishu_user_name,account_option_id,updated_at) values(?,?,?,?,?,?)').run('primary', actor.authUserId, 'feishu-user-1', '张三', 'bank-option-1', '2026-07-19')
     const preview = await integration.preview('batch-1', actor)
-    expect(preview.summary).toBe('报销人：张三\n报销总金额：¥128.45\n\n分类明细：\n差旅费：¥123.45，共 1 张发票\n交通费：¥5.00，共 1 张发票')
+    expect(preview.summary).toBe('报销人：张三\n报销总金额：¥128.45\n票据构成：共 2 张（普票 2 张）\n\n分类明细：\n差旅费：¥123.45，共 1 张发票\n交通费：¥5.00，共 1 张发票')
     const expected = { ...preview, reimbursementPurpose: '用于客户项目现场沟通产生的差旅费用' }
     const first = await integration.submit('batch-1', actor, expected)
     const second = await integration.submit('batch-1', actor, expected)

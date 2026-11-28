@@ -197,7 +197,9 @@ export function assertBatchInformationConfirmed(items: BatchItem[]) {
   const missingTaxAmounts = exportRows(items).filter((item) => item.invoice_type === '增值税专用发票' && item.tax_amount_cents === null)
   if (missingTaxAmounts.length) throw new HttpError(400, `还有 ${missingTaxAmounts.length} 张增值税专用发票未填写税额，请核对后再导出。`)
 }
-export function compactLabel(value: string, max = 28) { const clean = value.replace(/\s+/g, ' ').trim(); return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean }
+export const PDF_INFO_DEFAULT_MAX_CHARS = 28
+export const PDF_INFO_NOTE_MAX_CHARS = 100
+export function compactLabel(value: string, max = PDF_INFO_DEFAULT_MAX_CHARS) { const clean = value.replace(/\s+/g, ' ').trim(); return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean }
 export function wrapPdfText(font: PDFFont, text: string, fontSize: number, maxWidth: number) {
   const lines: string[] = []
   let current = ''
@@ -225,8 +227,8 @@ export function cornerText(field: PdfExportField, item: BatchItem, exportDate: s
     reimbursement_date: `报销日期 ${exportDate}`,
     category: `类目 ${compactLabel(item.classification_category ?? '待确认')}`,
     amount: item.amount_cents === null ? '金额 待补充' : `金额 ¥${(item.amount_cents / 100).toFixed(2)}`,
-    filename: `文件 ${compactLabel(item.original_filename)}`,
-    note: `备注 ${compactLabel(item.note || '无')}`,
+    filename: `文件 ${compactLabel(item.original_filename, PDF_INFO_DEFAULT_MAX_CHARS)}`,
+    note: `备注 ${compactLabel(item.note || '无', PDF_INFO_NOTE_MAX_CHARS)}`,
   }
   return values[field]
 }

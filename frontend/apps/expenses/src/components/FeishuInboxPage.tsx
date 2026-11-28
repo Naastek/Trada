@@ -1,5 +1,5 @@
 import { requestErrorMessage } from '../errorMessage'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ExternalLink, FilePenLine, RefreshCw } from 'lucide-react'
 import { Button, TextAction } from '@trada/ui/controls'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
@@ -12,6 +12,7 @@ import { DataTable, TableToolbar, type DataTableColumn, type TableActiveFilter }
 
 import { fetchFeishuInbox, type FeishuApprovalRecord } from '../api/client'
 import { formatDisplayDateTime } from '../formatDisplayDateTime'
+import { readCachedExpensesEndpoint, writeCachedExpensesEndpoint } from '../sessionDataCache'
 
 function errorMessage(error: unknown) { return requestErrorMessage(error, '审批进展加载失败') }
 
@@ -117,19 +118,39 @@ function ApprovalTable({ approvals, openingId, showSubmitter, hasFilters, onRese
   )
 }
 
-export function FeishuInboxPage({ isPlatformAdmin = false, openingId = null, onOpenApproval, onReviseApproval }: { isPlatformAdmin?: boolean; openingId?: string | null; onOpenApproval?: (approval: FeishuApprovalRecord) => void | Promise<void>; onReviseApproval?: (approval: FeishuApprovalRecord) => void | Promise<void> }) {
-  const [approvals, setApprovals] = useState<FeishuApprovalRecord[]>([])
-  const [loading, setLoading] = useState(true)
+export function FeishuInboxPage({ authUserId = null, isPlatformAdmin = false, openingId = null, onOpenApproval, onReviseApproval }: { authUserId?: string | null; isPlatformAdmin?: boolean; openingId?: string | null; onOpenApproval?: (approval: FeishuApprovalRecord) => void | Promise<void>; onReviseApproval?: (approval: FeishuApprovalRecord) => void | Promise<void> }) {
+  const [cachedApprovals] = useState(() => readCachedExpensesEndpoint<{ approvals: FeishuApprovalRecord[] }>(authUserId, '/api/feishu/inbox')?.data.approvals ?? null)
+  const [approvals, setApprovals] = useState<FeishuApprovalRecord[]>(() => cachedApprovals ?? [])
+  const [loading, setLoading] = useState(() => cachedApprovals === null)
+  const [refreshing, setRefreshing] = useState(false)
+  const hasLoadedRef = useRef(cachedApprovals !== null)
   const [error, setError] = useState('')
   const [query, setQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState('')
-  const load = useCallback(async () => {
-    setLoading(true); setError('')
-    try { setApprovals((await fetchFeishuInbox()).approvals) }
-    catch (cause) { setApprovals([]); setError(errorMessage(cause)) }
-    finally { setLoading(false) }
-  }, [])
-  useEffect(() => { void load() }, [load])
+  const load = useCallback(async (silent = false) => {
+    const showInitialLoading = !silent && !hasLoadedRef.current
+    if (showInitialLoading) setLoading(true)
+    else setRefreshing(true)
+    if (!silent) setError('')
+    try {
+      const nextApprovals = (await fetchFeishuInbox()).approvals
+      hasLoadedRef.current = true
+      setApprovals(nextApprovals)
+      setError('')
+      writeCachedExpensesEndpoint(authUserId, '/api/feishu/inbox', { approvals: nextApprovals })
+    } catch (cause) {
+      if (!hasLoadedRef.current) {
+        setApprovals([])
+        setError(errorMessage(cause))
+      } else if (!silent) {
+        setError(errorMessage(cause))
+      }
+    } finally {
+      if (showInitialLoading) setLoading(false)
+      setRefreshing(false)
+    }
+  }, [authUserId])
+  useEffect(() => { void load(hasLoadedRef.current) }, [load])
 
   const filteredApprovals = useMemo(() => {
     const normalized = query.trim().toLowerCase()
@@ -152,7 +173,7 @@ export function FeishuInboxPage({ isPlatformAdmin = false, openingId = null, onO
   if (statusFilter) activeFilters.push({ key: 'status', label: '审批状态', value: STATUS[statusFilter as FeishuApprovalRecord['status']]?.label ?? statusFilter, onRemove: () => setStatusFilter('') })
   const resetFilters = () => { setQuery(''); setStatusFilter('') }
 
-  const refresh = <Button disabled={loading} icon={<RefreshCw size={15} />} onClick={() => void load()}>刷新状态</Button>
+  const refresh = <Button disabled={loading || refreshing} icon={<RefreshCw size={15} />} onClick={() => void load()}>刷新状态</Button>
   const toolbar = <TableToolbar activeFilters={activeFilters} label="筛选审批记录" summary={`共 ${filteredApprovals.length} 笔`} onReset={activeFilters.length ? resetFilters : undefined}>
     <SearchField ariaLabel="搜索审批记录" clearable placeholder="搜索标题、编号或提交人" value={query} onValueChange={setQuery} />
     <ChoiceSelectControl allLabel="全部状态" ariaLabel="按审批状态筛选" label="审批状态" options={Object.entries(STATUS).map(([value, entry]) => ({ value, label: entry.label }))} selectedValues={statusFilter ? [statusFilter] : []} sortOptions={false} onSelectedValuesChange={(values) => setStatusFilter(values[0] ?? '')} />

@@ -151,7 +151,12 @@ export const updateBatchItem = (batchId: string, itemId: string, input: { classi
 export const reclassifyItem = (batchId: string, itemId: string, category: string) => updateBatchItem(batchId, itemId, { classification_category: category })
 export const reclassifyItems = (batchId: string, itemIds: string[], category: string) => requestJson<{ batch: Batch; items: BatchItem[]; attachments?: BatchAttachment[]; exceptions: Exception[] }>(`/api/batches/${encodeURIComponent(batchId)}/items/category`, { method: 'PATCH', body: JSON.stringify({ item_ids: itemIds, category }) })
 export const batchItemFileUrl = (batchId: string, itemId: string) => apiUrl(`/api/batches/${encodeURIComponent(batchId)}/items/${encodeURIComponent(itemId)}/file`)
-export const batchItemReadablePreviewUrl = (batchId: string, itemId: string, pageNumber = 1) => apiUrl(`/api/batches/${encodeURIComponent(batchId)}/items/${encodeURIComponent(itemId)}/readable-preview${pageNumber === 1 ? '' : `?page=${encodeURIComponent(String(pageNumber))}`}`)
+export const batchItemReadablePreviewUrl = (batchId: string, itemId: string, pageNumber = 1) => {
+  if (import.meta.env.DEV && import.meta.env.VITE_DESIGN_MODE === 'true') {
+    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="740" height="460" viewBox="0 0 740 460"><rect width="740" height="460" fill="#ffffff"/><rect x="24" y="24" width="692" height="412" rx="8" fill="#fbfcfa" stroke="#d7e1dc" stroke-width="2"/><text x="370" y="218" text-anchor="middle" font-family="sans-serif" font-size="22" font-weight="600" fill="#275e4f">电子发票预览样例（第 ${pageNumber} 页）</text><text x="370" y="254" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#64746f">设计模式本地预览 · 下方展示实际导出 PDF 底边信息栏</text></svg>`)}`
+  }
+  return apiUrl(`/api/batches/${encodeURIComponent(batchId)}/items/${encodeURIComponent(itemId)}/readable-preview${pageNumber === 1 ? '' : `?page=${encodeURIComponent(String(pageNumber))}`}`)
+}
 export const batchAttachmentFileUrl = (batchId: string, attachmentId: string) => apiUrl(`/api/batches/${encodeURIComponent(batchId)}/attachments/${encodeURIComponent(attachmentId)}/file`)
 export const deleteBatchAttachment = (batchId: string, attachmentId: string) => requestJson<{ deleted: string }>(`/api/batches/${encodeURIComponent(batchId)}/attachments/${encodeURIComponent(attachmentId)}`, { method: 'DELETE' })
 export const reorderItems = (batchId: string, order: string[]) => requestJson<{ items: BatchItem[]; batch?: Batch }>(`/api/batches/${encodeURIComponent(batchId)}/items/reorder`, { method: 'PATCH', body: JSON.stringify({ order }) })

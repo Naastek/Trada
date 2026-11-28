@@ -25,16 +25,18 @@ describe('Expenses workbench desktop layout', () => {
   })
 
   it('keeps the desktop detail column, centered top header, and compact strip in the base workbench grid', () => {
-    expect(css).toMatch(/\.workbench-flow \{[^}]*grid-template-columns: clamp\(196px, 17vw, 232px\) minmax\(360px, 1fr\) 320px;/)
+    expect(css).toMatch(/\.workbench-flow \{[^}]*grid-template-columns: minmax\(210px, max-content\) minmax\(360px, 1fr\) 320px;/)
     expect(css).toMatch(/\.workbench-overview__header \{[^}]*grid-template-columns: minmax\(0, auto\) minmax\(0, 1fr\) auto;/)
-    expect(css).toMatch(/\.workbench-compact-strip \{[^}]*grid-template-columns: minmax\(250px, 0\.78fr\) minmax\(0, 1\.72fr\);/)
+    expect(css).toMatch(/\.workbench-compact-strip \{[^}]*grid-template-columns: minmax\(360px, 0\.95fr\) minmax\(0, 1\.25fr\);/)
     expect(css).not.toContain('workbench-flow--detail-open')
   })
 
-  it('keeps compact attachment rows and vertical category tabs aligned', () => {
+  it('keeps compact attachment rows, aligned subgrid category tabs without clipped left bars, and compact category groups', () => {
     expect(css).toMatch(/\.workbench-itinerary-list li \{[^}]*grid-template-columns: minmax\(0, 1fr\) auto auto;/)
-    expect(css).toMatch(/\.workbench-category-tabs \{[^}]*display: flex;[^}]*flex-direction: column;/)
-    expect(css).toMatch(/\.workbench-category-tab \{[^}]*width: 100%;/)
+    expect(css).toMatch(/\.workbench-category-tabs \{[^}]*display: grid;[^}]*grid-template-columns: minmax\(0, 1fr\) auto auto;/)
+    expect(css).toMatch(/\.workbench-category-tab \{[^}]*grid-template-columns: subgrid;[^}]*width: 100%;/)
+    expect(css).not.toMatch(/\.workbench-category-tab--active \{[^}]*inset 2px 0 0/)
+    expect(css).toMatch(/\.workbench-category \{[^}]*min-height: 0;/)
   })
 
   it('preserves special VAT identity together with board selection states without left inset bars', () => {

@@ -1,11 +1,12 @@
 import { requestErrorMessage } from '../errorMessage'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from '@trada/ui/controls'
 import { Checkbox } from '@trada/ui/checkbox'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import { Panel } from '@trada/ui/surfaces'
 import { ErrorState, LoadingState } from '@trada/ui/states'
 import { fetchPdfExportSettings, savePdfExportSettings, type PdfCornerSeparator, type PdfExportField, type PdfExportSettings } from '../api/client'
+import { readCachedExpensesEndpoint, writeCachedExpensesEndpoint } from '../sessionDataCache'
 import { dispatchExpensesToast } from './toastEvents'
 
 const DEFAULT_SETTINGS: PdfExportSettings = { separator: '/', fields: ['sequence', 'filename', 'category', 'amount'] }
@@ -16,23 +17,38 @@ const OPTIONS: Array<{ value: PdfExportField; label: string }> = [
 function sameSettings(left: PdfExportSettings, right: PdfExportSettings) { return JSON.stringify(left) === JSON.stringify(right) }
 function message(value: unknown, fallback: string) { return requestErrorMessage(value, fallback) }
 
-export function PdfExportSettingsPage({ onDirtyChange }: { onDirtyChange?: (dirty: boolean) => void }) {
-  const [draft, setDraft] = useState(DEFAULT_SETTINGS)
-  const [baseline, setBaseline] = useState(DEFAULT_SETTINGS)
-  const [loading, setLoading] = useState(true)
+export function PdfExportSettingsPage({ authUserId = null, onDirtyChange }: { authUserId?: string | null; onDirtyChange?: (dirty: boolean) => void }) {
+  const [cachedConfig] = useState(() => {
+    const cached = readCachedExpensesEndpoint<{ can_manage: boolean; config: PdfExportSettings }>(authUserId, '/api/settings/pdf-export')?.data
+    return cached?.can_manage ? cached.config : null
+  })
+  const [draft, setDraft] = useState(() => cachedConfig ?? DEFAULT_SETTINGS)
+  const [baseline, setBaseline] = useState(() => cachedConfig ?? DEFAULT_SETTINGS)
+  const [loading, setLoading] = useState(() => cachedConfig === null)
+  const hasLoadedRef = useRef(cachedConfig !== null)
   const [saving, setSaving] = useState(false)
   const [loadError, setLoadError] = useState('')
   const dirty = !sameSettings(draft, baseline)
-  const load = useCallback(async () => {
-    setLoading(true); setLoadError('')
+  const dirtyRef = useRef(dirty)
+  useEffect(() => { dirtyRef.current = dirty }, [dirty])
+  const load = useCallback(async (silent = false) => {
+    const showLoading = !silent && !hasLoadedRef.current
+    if (showLoading) setLoading(true)
+    if (!silent) setLoadError('')
     try {
       const response = await fetchPdfExportSettings()
       if (!response.can_manage) throw new Error('仅系统管理员可以查看导出单据信息栏设置')
-      setDraft(response.config); setBaseline(response.config)
-    } catch (cause) { setLoadError(message(cause, '导出单据信息栏加载失败')) }
-    finally { setLoading(false) }
-  }, [])
-  useEffect(() => { void load() }, [load])
+      hasLoadedRef.current = true
+      if (!dirtyRef.current) setDraft(response.config)
+      setBaseline(response.config)
+      setLoadError('')
+      writeCachedExpensesEndpoint(authUserId, '/api/settings/pdf-export', response)
+    } catch (cause) {
+      if (!hasLoadedRef.current || !silent) setLoadError(message(cause, '导出单据信息栏加载失败'))
+    }
+    finally { if (showLoading) setLoading(false) }
+  }, [authUserId])
+  useEffect(() => { void load(hasLoadedRef.current) }, [load])
   useEffect(() => { onDirtyChange?.(dirty) }, [dirty, onDirtyChange])
   function toggle(field: PdfExportField) {
     setDraft((current) => {
@@ -47,7 +63,9 @@ export function PdfExportSettingsPage({ onDirtyChange }: { onDirtyChange?: (dirt
     setSaving(true)
     try {
       const response = await savePdfExportSettings(draft)
+      hasLoadedRef.current = true
       setDraft(response.config); setBaseline(response.config)
+      writeCachedExpensesEndpoint(authUserId, '/api/settings/pdf-export', { can_manage: true, config: response.config })
       dispatchExpensesToast('导出单据信息栏设置已保存，所有用户后续导出都会使用该配置。', 'success')
     } catch (cause) { dispatchExpensesToast(message(cause, '保存导出单据信息栏失败'), 'error') }
     finally { setSaving(false) }

@@ -30,14 +30,18 @@ export function createWorkbenchTestFixture(
     return render(<ToastProvider eventName={EXPENSES_TOAST_EVENT}><Workbench categories={categories} {...props} /></ToastProvider>)
   }
   function uploadInput() {
-    const input = document.querySelector<HTMLInputElement>('.workbench-queue-import .file-input-native')
+    const input = document.querySelector<HTMLInputElement>('.workbench-queue-file-input .file-input-native')
     if (!input) throw new Error('报销文件选择器不存在')
     return input
   }
   function uploadFrame() { return screen.getByRole('button', { name: '发票上传区' }) }
+  function openInvoiceClassifyModal() {
+    fireEvent.click(screen.getByRole('button', { name: /^发票分类\s*\d+$/ }))
+  }
   async function uploadFile() {
     const input = uploadInput()
     fireEvent.change(input, { target: { files: [new File(['invoice'], 'invoice.pdf', { type: 'application/pdf' })] } })
+    openInvoiceClassifyModal()
     fireEvent.click(screen.getByRole('button', { name: '创建批次并自动分类' }))
     await screen.findByText(/已添加 \d+ 个文件。/)
   }
@@ -77,7 +81,7 @@ export function createWorkbenchTestFixture(
 
   return {
     batch, autoItem, exceptionItem, itinerary, exception,
-    renderLoaded, uploadInput, uploadFrame, uploadFile, loadReviewPreview, openDetail,
+    renderLoaded, uploadInput, uploadFrame, openInvoiceClassifyModal, uploadFile, loadReviewPreview, openDetail,
     registerMainHooks, registerDuplicateHooks,
   }
 }

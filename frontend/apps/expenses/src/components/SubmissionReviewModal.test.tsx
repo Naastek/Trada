@@ -189,7 +189,7 @@ describe('SubmissionReviewModal', () => {
     expect(screen.queryByText(/可切换至/)).not.toBeInTheDocument()
   })
 
-  it('collects an optional purpose description with inline placeholder guidance', () => {
+  it('collects an optional purpose description with inline placeholder guidance and live Feishu reason preview', () => {
     const onReimbursementPurposeChange = vi.fn()
     renderModal({ onReimbursementPurposeChange, reimbursementPurpose: '用于客户项目现场沟通' })
 
@@ -197,8 +197,27 @@ describe('SubmissionReviewModal', () => {
     expect(field).toHaveValue('用于客户项目现场沟通')
     expect(field).toHaveAttribute('maxlength', '500')
     expect(field).toHaveAttribute('placeholder', '这段文字会显示在飞书“报销事由”的最上方，仅用于说明本次报销的用途。')
+    const reasonPreview = screen.getByLabelText('飞书报销事由预览')
+    expect(reasonPreview).toHaveTextContent('报销用途：用于客户项目现场沟通')
+    expect(reasonPreview).toHaveTextContent(preview.summary)
     fireEvent.change(field, { target: { value: '补充后的用途说明' } })
     expect(onReimbursementPurposeChange).toHaveBeenCalledWith('补充后的用途说明')
+  })
+
+  it('aligns PDF info band truncation with backend export limits for long filenames and notes', () => {
+    const longFilename = '这是一段超过二十八个字符的超长原始发票文件名用于验证预览截断规则.pdf'
+    const longNote = '这是一段超过二十八个字但不超过一百个字的详细报销备注说明用于核实预览与导出均不硬截断'
+    renderModal({
+      items: [{ ...firstItem, original_filename: longFilename, note: longNote }],
+      preview: {
+        ...preview,
+        pdfExportSettings: { separator: '/', fields: ['sequence', 'filename', 'note'] },
+      },
+    })
+
+    const infoBand = screen.getByLabelText('PDF 下方信息栏')
+    expect(infoBand).toHaveTextContent(`文件 ${longFilename.slice(0, 27)}…`)
+    expect(infoBand).toHaveTextContent(`备注 ${longNote}`)
   })
 
   it('uses the server-rendered readable page as the PDF review base', () => {

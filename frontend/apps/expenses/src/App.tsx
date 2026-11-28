@@ -103,8 +103,12 @@ export default function App() {
   const [isPlatformAdmin, setIsPlatformAdmin] = useState(() => initialCachedBootstrap?.account.isPlatformAdmin === true)
   const [state, setState] = useState<StatePayload | null>(() => initialCachedBootstrap?.state ?? null)
   const [audit, setAudit] = useState<AuditEntry[]>(() => readCachedExpensesAudit(initialCachedBootstrap?.account.id) ?? [])
+  const [auditLoaded, setAuditLoaded] = useState(() => readCachedExpensesAudit(initialCachedBootstrap?.account.id) !== null)
+  const auditLoadedRef = useRef(auditLoaded)
   const [auditLoading, setAuditLoading] = useState(false)
   const [auditError, setAuditError] = useState('')
+  const [workbenchMounted, setWorkbenchMounted] = useState(() => view === 'workbench')
+  const [workbenchSyncNonce, setWorkbenchSyncNonce] = useState(0)
   const [loading, setLoading] = useState(() => initialCachedBootstrap === null)
   const [error, setError] = useState('')
   const [needsLogin, setNeedsLogin] = useState(false)
@@ -189,21 +193,29 @@ export default function App() {
   }, [initialBatchId])
   const loadAudit = useCallback(async () => {
     const cachedAudit = readCachedExpensesAudit(authUserId)
+    const hasExisting = Boolean(cachedAudit) || auditLoadedRef.current
     if (cachedAudit) {
       setAudit(cachedAudit)
+      auditLoadedRef.current = true
+      setAuditLoaded(true)
       setAuditLoading(false)
-    } else {
+    } else if (!auditLoadedRef.current) {
       setAuditLoading(true)
     }
     setAuditError('')
     try {
       const nextAudit = (await fetchAudit()).audit
       setAudit(nextAudit)
+      auditLoadedRef.current = true
+      setAuditLoaded(true)
       if (authUserId) writeCachedExpensesAudit(authUserId, nextAudit)
     }
-    catch (cause) { if (!cachedAudit) { setAudit([]); setAuditError(errorMessage(cause, '变更记录加载失败')) } }
+    catch (cause) { if (!hasExisting) { setAudit([]); setAuditError(errorMessage(cause, '变更记录加载失败')) } }
     finally { setAuditLoading(false) }
   }, [authUserId])
+  useEffect(() => {
+    if (view === 'workbench') setWorkbenchMounted(true)
+  }, [view])
   useEffect(() => { void loadBootstrap(initialCachedBootstrap !== null) }, [initialCachedBootstrap, loadBootstrap])
   useEffect(() => { if (view === 'audit' && state && isPlatformAdmin) void loadAudit() }, [state, view, isPlatformAdmin, loadAudit])
   useEffect(() => {
@@ -277,6 +289,7 @@ export default function App() {
       selectActiveBatch(null)
       setWorkbenchDraftDirty(false)
       setOpenedApproval(approval)
+      setWorkbenchSyncNonce((value) => value + 1)
       setView('workbench')
     } catch (cause) {
       setError(errorMessage(cause, '打开审批记录失败'))
@@ -294,6 +307,7 @@ export default function App() {
       setOpenedApproval(null)
       setWorkbenchDraftDirty(false)
       selectActiveBatch(batchId)
+      setWorkbenchSyncNonce((value) => value + 1)
       setView('workbench')
     } catch (cause) {
       setError(errorMessage(cause, '创建退回报销的修订草稿失败'))
@@ -489,17 +503,43 @@ export default function App() {
   >
     <ContentRefreshTransition preserveScroll={false} transitionKey={view}>
     <Suspense fallback={<LoadingState variant="page" message="正在加载页面…" />}>
-    {view === 'rules' && isPlatformAdmin ? <RuleWorkspace actions={<PageActions>{testFile ? <Button icon={<FileSearch size={15} />} onClick={() => navigateTo('test')}>返回规则测试</Button> : null}<Button icon={<FileJson size={15} />} onClick={() => afterRuleDraftDiscard(() => void openRuleTransfer())}>备份/导入</Button><Button icon={<Plus size={15} />} variant="primary" onClick={() => afterRuleDraftDiscard(() => openEditor())}>新建报销类目</Button></PageActions>} categories={categories} discardRequest={ruleDiscardRequest} focusRequest={ruleFocus} itemTypes={state.item_types} onDeleteCategory={(category) => void afterRuleDraftDiscard(() => void removeCategory(category))} onDirtyChange={updateRuleDraftDirty} onEditCategory={(category) => void afterRuleDraftDiscard(() => openEditor(category))} onRefresh={loadState} /> : <Page title={viewTitle(view)} >
-      {error ? <ErrorState message={error} action={<Button onClick={() => setError('')}>关闭</Button>} /> : null}
-      <div className={`expenses-view expenses-view--${view}`}>
-      {view === 'workbench' ? <Workbench activeBatchId={activeBatchId} categories={categories.map((category) => category.name)} currentUserName={currentUserName} readOnlyApproval={openedApproval} onActiveBatchChange={selectActiveBatch} onCloseReadOnly={() => { setOpenedApproval(null); setView('feishu-inbox') }} onDirtyChange={updateWorkbenchDraftDirty} onRefresh={loadState} /> : null}
-      {view === 'feishu-inbox' ? <FeishuInboxPage isPlatformAdmin={isPlatformAdmin} openingId={openingApprovalId} onOpenApproval={openApprovalInWorkbench} onReviseApproval={reviseApprovalInWorkbench} /> : null}
-      {view === 'preferences' ? <PreferencesPage onDirtyChange={updatePreferencesDraftDirty} /> : null}
-      {view === 'test' && isPlatformAdmin ? <RuleTestWorkspace error={testError} file={testFile} response={testResponse} state={state} testing={testingRules} onEditRule={openRuleCategory} onFileSelect={(file) => { testRequestId.current += 1; setTestFile(file); setTestResponse(null); setTestError(''); if (file) void runTest(file); else setTestingRules(false) }} onRun={() => void runTest()} /> : null}
-      {view === 'audit' && isPlatformAdmin ? <Panel title="变更记录" titleHint="最多显示最近 200 条。">{auditLoading ? <LoadingState message="正在加载变更记录…" /> : auditError ? <ErrorState message={auditError} action={<Button onClick={() => void loadAudit()}>重试</Button>} /> : <AuditLog entries={audit} onOpenCategory={openRuleCategory} />}</Panel> : null}
-      {view === 'pdf-export-settings' && isPlatformAdmin ? <PdfExportSettingsPage onDirtyChange={updatePdfSettingsDraftDirty} /> : null}
-      </div>
-    </Page>}
+      {workbenchMounted ? (
+        <div
+          aria-hidden={view !== 'workbench' || undefined}
+          className="expenses-keepalive-workbench"
+          hidden={view !== 'workbench'}
+          inert={view !== 'workbench' || undefined}
+        >
+          <Page title={viewTitle('workbench')}>
+            {error && view === 'workbench' ? <ErrorState message={error} action={<Button onClick={() => setError('')}>关闭</Button>} /> : null}
+            <div className="expenses-view expenses-view--workbench">
+              <Workbench
+                activeBatchId={activeBatchId}
+                authUserId={authUserId}
+                categories={categories.map((category) => category.name)}
+                currentUserName={currentUserName}
+                isActive={view === 'workbench'}
+                readOnlyApproval={openedApproval}
+                syncNonce={workbenchSyncNonce}
+                onActiveBatchChange={selectActiveBatch}
+                onCloseReadOnly={() => { setOpenedApproval(null); setView('feishu-inbox') }}
+                onDirtyChange={updateWorkbenchDraftDirty}
+                onRefresh={loadState}
+              />
+            </div>
+          </Page>
+        </div>
+      ) : null}
+      {view === 'workbench' ? null : view === 'rules' && isPlatformAdmin ? <RuleWorkspace actions={<PageActions>{testFile ? <Button icon={<FileSearch size={15} />} onClick={() => navigateTo('test')}>返回规则测试</Button> : null}<Button icon={<FileJson size={15} />} onClick={() => afterRuleDraftDiscard(() => void openRuleTransfer())}>备份/导入</Button><Button icon={<Plus size={15} />} variant="primary" onClick={() => afterRuleDraftDiscard(() => openEditor())}>新建报销类目</Button></PageActions>} categories={categories} discardRequest={ruleDiscardRequest} focusRequest={ruleFocus} itemTypes={state.item_types} onDeleteCategory={(category) => void afterRuleDraftDiscard(() => void removeCategory(category))} onDirtyChange={updateRuleDraftDirty} onEditCategory={(category) => void afterRuleDraftDiscard(() => openEditor(category))} onRefresh={loadState} /> : <Page title={viewTitle(view)} >
+        {error ? <ErrorState message={error} action={<Button onClick={() => setError('')}>关闭</Button>} /> : null}
+        <div className={`expenses-view expenses-view--${view}`}>
+        {view === 'feishu-inbox' ? <FeishuInboxPage authUserId={authUserId} isPlatformAdmin={isPlatformAdmin} openingId={openingApprovalId} onOpenApproval={openApprovalInWorkbench} onReviseApproval={reviseApprovalInWorkbench} /> : null}
+        {view === 'preferences' ? <PreferencesPage authUserId={authUserId} onDirtyChange={updatePreferencesDraftDirty} /> : null}
+        {view === 'test' && isPlatformAdmin ? <RuleTestWorkspace error={testError} file={testFile} response={testResponse} state={state} testing={testingRules} onEditRule={openRuleCategory} onFileSelect={(file) => { testRequestId.current += 1; setTestFile(file); setTestResponse(null); setTestError(''); if (file) void runTest(file); else setTestingRules(false) }} onRun={() => void runTest()} /> : null}
+        {view === 'audit' && isPlatformAdmin ? <Panel title="变更记录" titleHint="最多显示最近 200 条。">{auditLoading && !auditLoaded ? <LoadingState message="正在加载变更记录…" /> : auditError ? <ErrorState message={auditError} action={<Button onClick={() => void loadAudit()}>重试</Button>} /> : <AuditLog entries={audit} onOpenCategory={openRuleCategory} />}</Panel> : null}
+        {view === 'pdf-export-settings' && isPlatformAdmin ? <PdfExportSettingsPage authUserId={authUserId} onDirtyChange={updatePdfSettingsDraftDirty} /> : null}
+        </div>
+      </Page>}
     </Suspense>
     </ContentRefreshTransition>
     <Modal className="rule-transfer-modal" mobilePresentation="sheet" open={ruleTransferOpen} title="规则备份与导入" onClose={() => { setRuleTransferOpen(false); setImportFile(null) }}>

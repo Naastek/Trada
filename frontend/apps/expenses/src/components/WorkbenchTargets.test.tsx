@@ -71,17 +71,20 @@ describe('Workbench saved approval target', () => {
     api.fetchBatchExpenseTypes.mockImplementationOnce(() => new Promise((_, reject) => { failRead = reject }))
     renderLoaded({ batch, items: [autoItem], exceptions: [] })
     await uploadFile()
-    await screen.findByText('正在加载飞书费用类型…')
     await waitFor(() => expect(failRead).toBeTypeOf('function'))
+    expect(screen.queryByText('正在加载飞书费用类型…')).not.toBeInTheDocument()
+    expect(screen.queryByText('未归入当前表单的发票')).not.toBeInTheDocument()
     const tabs = screen.getByRole('group', { name: '报销类目' })
     expect(within(tabs).queryByRole('button')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /^发票分类\s*0$/ }))
     expect(screen.getByRole('combobox', { name: '本次文件分类' })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: '关闭' }))
     await act(async () => failRead(new Error('飞书表单读取失败')))
     expect(await screen.findByText('飞书表单读取失败')).toBeInTheDocument()
 
     api.fetchBatchExpenseTypes.mockResolvedValue({ categoryOptions: [{ label: '培训费', value: 'training' }] })
     fireEvent.click(screen.getByRole('button', { name: '重试' }))
-    await screen.findByRole('button', { name: /^培训费0 张/ })
+    await screen.findByRole('button', { name: /^培训费0¥0\.00/ })
     expect(within(screen.getByRole('region', { name: '分类审核看板' })).getByText(autoItem.original_filename)).toBeInTheDocument()
   })
 
@@ -122,7 +125,7 @@ describe('Workbench saved approval target', () => {
     renderLoaded({ batch: savedBatch, items: [autoItem], exceptions: [] }, { activeBatchId: savedBatch.id })
     await screen.findByText('原流程已停用或配置已变化，请确认更新为当前流程；票据仍保留。')
     expect(screen.getByRole('button', { name: '核对并提交飞书报销' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: '同时导出 Excel 和 PDF' })).toBeEnabled()
+    expect(screen.queryByRole('button', { name: '同时导出 Excel 和 PDF' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '核对并提交飞书报销' }))
     expect(api.previewFeishuSubmission).not.toHaveBeenCalled()
     expect(api.submitFeishuApproval).not.toHaveBeenCalled()
@@ -148,5 +151,26 @@ describe('Workbench saved approval target', () => {
     expect(await screen.findByText('批次已更新，请重新加载后再选择流程。')).toBeInTheDocument()
     expect(within(screen.getByRole('region', { name: '分类审核看板' })).getByText(autoItem.original_filename)).toBeInTheDocument()
     expect(api.previewFeishuSubmission).not.toHaveBeenCalled()
+  })
+
+  it('reuses cached Feishu targets and expense types across batch switches without flashing uncategorized state', async () => {
+    const secondBatch = { ...batch, id: 'batch-2', title: '八月报销', updated_at: '2026-08-02T02:00:00.000Z' }
+    const secondItem = { ...autoItem, id: 'item-2', batch_id: secondBatch.id, original_filename: '八月交通发票.pdf' }
+    api.fetchBatches.mockResolvedValue({ batches: [{ ...batch, item_count: 1 }, { ...secondBatch, item_count: 1 }] })
+    const view = renderLoaded({ batch, items: [autoItem], exceptions: [] }, { activeBatchId: batch.id })
+    api.fetchBatch.mockImplementation(async (id: string) => id === secondBatch.id
+      ? { batch: secondBatch, items: [secondItem], attachments: [], exceptions: [] }
+      : { batch, items: [autoItem], attachments: [], exceptions: [] })
+
+    expect(await screen.findByRole('button', { name: '拖动 交通发票.pdf 以调整分类' })).toBeInTheDocument()
+    await waitFor(() => expect(api.fetchBatchExpenseTypes).toHaveBeenCalledTimes(1))
+    expect(api.fetchFeishuTargets).toHaveBeenCalledTimes(1)
+
+    view.rerender(<ToastProvider eventName="expenses:toast"><Workbench activeBatchId={secondBatch.id} categories={['交通费', '差旅费']} /></ToastProvider>)
+    expect(await screen.findByRole('button', { name: '拖动 八月交通发票.pdf 以调整分类' })).toBeInTheDocument()
+    expect(screen.queryByText('正在加载飞书费用类型…')).not.toBeInTheDocument()
+    expect(screen.queryByText('未归入当前表单的发票')).not.toBeInTheDocument()
+    expect(api.fetchFeishuTargets).toHaveBeenCalledTimes(1)
+    expect(api.fetchBatchExpenseTypes).toHaveBeenCalledTimes(1)
   })
 })

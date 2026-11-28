@@ -763,7 +763,13 @@ export class ExpensesFeishuIntegration {
       const legacyId = Object.hasOwn(connection.categoryOptions, category) ? connection.categoryOptions[category] : undefined
       return [category, idsByLabel.get(category) ?? (legacyId && optionsById.has(legacyId) ? legacyId : '')]
     }))
-    const preview = previewFromItems(detail.items, actor, groups, categoryOptions)
+    const itineraryAttachments = (detail.attachments ?? []).filter((attachment) => attachment.status === 'active').map((attachment) => ({
+      id: attachment.id,
+      original_filename: attachment.original_filename,
+      media_type: attachment.media_type,
+      stored_size_bytes: attachment.stored_size_bytes,
+    }))
+    const preview = previewFromItems(detail.items, actor, groups, categoryOptions, itineraryAttachments.length)
     const unmapped = preview.details.filter((row) => !categoryOptions[row.category]).map((row) => row.category)
     if (!forGrouping && unmapped.length) throw new HttpError(409, `以下报销类型在当前飞书表单中不可用，请重新选择：${[...new Set(unmapped)].join('、')}`)
     const connectRows = forGrouping ? preview.details.filter((row) => row.groupId === invoiceGroupId) : preview.details
@@ -785,12 +791,6 @@ export class ExpensesFeishuIntegration {
       }
     })
     const unsupportedInvoiceGroups = groups.filter((group) => !groupFields.get(group.id)?.length).map((group) => preview.details.find((row) => row.groupId === group.id)?.groupLabel ?? group.category)
-    const itineraryAttachments = (detail.attachments ?? []).filter((attachment) => attachment.status === 'active').map((attachment) => ({
-      id: attachment.id,
-      original_filename: attachment.original_filename,
-      media_type: attachment.media_type,
-      stored_size_bytes: attachment.stored_size_bytes,
-    }))
     const normalizedDetails = preview.details.map((row) => ({ ...row, reimbursementType: optionsById.get(categoryOptions[row.category]), expenseTypeOptionId: categoryOptions[row.category] }))
     const workflow = workflowFields(approvalDefinition, definition.fields, [...new Map(normalizedDetails.map((row) => [row.category, row])).values()], categoryOptions)
     const accountWidget = widgetById(approvalDefinition, definition.fields.account)
