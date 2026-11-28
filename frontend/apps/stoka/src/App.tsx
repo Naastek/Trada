@@ -202,6 +202,21 @@ function StokaWorkspace({
   onUserPreferencesChange: (preferences: UserPreferenceUpdate) => void
 }) {
   const [activeView, setActiveView] = useViewState(readStoredActiveView(user))
+  const [visitedFolioViews, setVisitedFolioViews] = useState<Set<'products' | 'warehouses' | 'customer_workbench'>>(() => {
+    const initial = new Set<'products' | 'warehouses' | 'customer_workbench'>()
+    if (activeView === 'products' || activeView === 'warehouses' || activeView === 'customer_workbench') {
+      initial.add(activeView)
+    }
+    return initial
+  })
+  if (
+    (activeView === 'products' || activeView === 'warehouses' || activeView === 'customer_workbench') &&
+    !visitedFolioViews.has(activeView)
+  ) {
+    const next = new Set(visitedFolioViews)
+    next.add(activeView)
+    setVisitedFolioViews(next)
+  }
   const [workbenchSubview, setWorkbenchSubview] = useState<WorkbenchSubview>(() => readWorkbenchSubview(user))
   useLayoutEffect(() => {
     dataReadActivity.enterScope(`${activeView}:${activeView === 'full_matrix' ? workbenchSubview : ''}`, user.id)
@@ -731,11 +746,9 @@ function StokaWorkspace({
           />
         )
       case 'products':
-        return <ProductPage data={data} reload={reload} canManage={hasStokaPermission(user, 'config.master_data.write', ['admin', 'planner'])} />
       case 'warehouses':
-        return <WarehousePage data={data} reload={reload} canManage={hasStokaPermission(user, 'config.master_data.write', ['admin', 'planner'])} />
       case 'customer_workbench':
-        return <CustomerWorkbenchPage data={data} reload={reload} canManage={hasStokaPermission(user, 'config.customer_workbench.write', ['admin', 'planner'])} />
+        return null
       case 'logs':
         return <LogsPage />
       default:
@@ -865,10 +878,33 @@ function StokaWorkspace({
       />
       <PlanPublicationNotice notice={planPublication.notice} onAcknowledged={() => planPublication.setNotice(null)} onChanged={() => planPublication.reload(true)} />
       <ContentRefreshTransition preserveScroll={false} ready={!loading} transitionKey={activeView}>
-        <Suspense fallback={<PageLoadingFallback />}>
+        {commonDataError ? (
           <div className="stoka-common-data-notices">
-            {commonDataError ? <ErrorState title="共同资料刷新失败" message={commonDataError} /> : null}
+            <ErrorState title="共同资料刷新失败" message={commonDataError} />
           </div>
+        ) : null}
+        {!loading && !loadError && visitedFolioViews.has('products') ? (
+          <div hidden={activeView !== 'products'} style={activeView === 'products' ? undefined : { display: 'none' }}>
+            <Suspense fallback={<PageLoadingFallback />}>
+              <ProductPage data={data} reload={reload} canManage={hasStokaPermission(user, 'config.master_data.write', ['admin', 'planner'])} />
+            </Suspense>
+          </div>
+        ) : null}
+        {!loading && !loadError && visitedFolioViews.has('warehouses') ? (
+          <div hidden={activeView !== 'warehouses'} style={activeView === 'warehouses' ? undefined : { display: 'none' }}>
+            <Suspense fallback={<PageLoadingFallback />}>
+              <WarehousePage data={data} reload={reload} canManage={hasStokaPermission(user, 'config.master_data.write', ['admin', 'planner'])} />
+            </Suspense>
+          </div>
+        ) : null}
+        {!loading && !loadError && visitedFolioViews.has('customer_workbench') ? (
+          <div hidden={activeView !== 'customer_workbench'} style={activeView === 'customer_workbench' ? undefined : { display: 'none' }}>
+            <Suspense fallback={<PageLoadingFallback />}>
+              <CustomerWorkbenchPage data={data} reload={reload} canManage={hasStokaPermission(user, 'config.customer_workbench.write', ['admin', 'planner'])} />
+            </Suspense>
+          </div>
+        ) : null}
+        <Suspense fallback={<PageLoadingFallback />}>
           {renderActiveView()}
         </Suspense>
       </ContentRefreshTransition>

@@ -24,7 +24,7 @@ function requestFilters(filters: Filters) {
     to: filters.to ? `${filters.to}T23:59:59.999+08:00` : '',
   }
 }
-export function FolioHistoryPage({ header, boot, onOpenRecord }: { header?: ReactNode; boot: Bootstrap; onOpenRecord: (id: string) => void }) {
+export function FolioHistoryPage({ active = true, header, boot, onOpenRecord }: { active?: boolean; header?: ReactNode; boot: Bootstrap; onOpenRecord: (id: string) => void }) {
   const [draft, setDraft] = useState(fromLocation)
   const [applied, setApplied] = useState(fromLocation)
   const isDefaultFilters = (filters: Filters) => keys.every((key) => !filters[key])
@@ -35,6 +35,10 @@ export function FolioHistoryPage({ header, boot, onOpenRecord }: { header?: Reac
   const [error, setError] = useState('')
   const requestId = useRef(0)
   const inFlight = useRef(false)
+  const recordsRef = useRef(boot.records)
+  useEffect(() => {
+    recordsRef.current = boot.records
+  }, [boot.records])
   const load = useCallback(async (filters: Filters, next?: string) => {
     const id = ++requestId.current
     const cached = !next && isDefaultFilters(filters) ? folioHistoryDefaultCache.read(boot.actor.authUserId) : null
@@ -43,7 +47,7 @@ export function FolioHistoryPage({ header, boot, onOpenRecord }: { header?: Reac
     if (!background) {
       setLoading(true)
       setError('')
-      if (!next) { setChanges([]); setCursor(undefined) }
+      if (!next) { setCursor(undefined) }
     }
     try {
       let page = next
@@ -53,7 +57,7 @@ export function FolioHistoryPage({ header, boot, onOpenRecord }: { header?: Reac
         const result = await folioApi.allHistory({ ...requestFilters(filters), ...(page ? { cursor: page } : {}) })
         if (requestId.current !== id) return
         if (!Array.isArray(result.changes)) throw new Error('Invalid history response')
-        matching = filters.kind ? result.changes.filter(change => (historyModule(change, boot.records) || 'unknown') === filters.kind) : result.changes
+        matching = filters.kind ? result.changes.filter(change => (historyModule(change, recordsRef.current) || 'unknown') === filters.kind) : result.changes
         nextCursor = result.nextCursor === page ? undefined : result.nextCursor
         page = nextCursor
       } while (!matching.length && page)
@@ -64,8 +68,13 @@ export function FolioHistoryPage({ header, boot, onOpenRecord }: { header?: Reac
       setCursor(nextCursor)
     } catch { if (requestId.current === id && !background) setError('变更记录加载失败，请重试。') }
     finally { if (requestId.current === id) { setLoading(false); inFlight.current = false } }
-  }, [boot.actor.authUserId, boot.records])
-  useEffect(() => { void load(applied); const sequence = requestId; return () => { sequence.current++ } }, [applied, load])
+  }, [boot.actor.authUserId])
+  useEffect(() => {
+    if (!active) return
+    void load(applied)
+    const sequence = requestId
+    return () => { sequence.current++ }
+  }, [active, applied, load])
   useEffect(() => {
     const restore = () => { const filters = fromLocation(); setDraft(filters); setApplied(filters) }
     window.addEventListener('popstate', restore)
@@ -139,7 +148,7 @@ export function FolioHistoryPage({ header, boot, onOpenRecord }: { header?: Reac
       />
     </TableToolbar>
     {error ? <ErrorState message={error} action={<Button onClick={() => void load(applied)}>重试</Button>} /> : null}
-    {loading ? <LoadingState message="正在加载变更记录…" /> : null}
+    {loading && changes.length === 0 ? <LoadingState message="正在加载变更记录…" /> : null}
     <FolioChangeList
       changes={changes}
       catalogs={boot.catalogs}

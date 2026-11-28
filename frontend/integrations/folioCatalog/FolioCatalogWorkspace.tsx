@@ -359,10 +359,13 @@ export function FolioCatalogWorkspace({
         }
         return
       }
+      if (!isReadOnlyPreviewActive()) {
+        folioBootstrapCache.write(data, data.actor.authUserId)
+      }
       const effective = readonlyPreview ? { ...data, actor: { ...data.actor, canEdit: false } } : data
       setAccessError('')
       setError('')
-      setBoot(effective)
+      setBootState(effective)
       return effective
     } catch (cause) {
       if (cause instanceof ApiError && (cause.status === 401 || cause.status === 403)) {
@@ -383,8 +386,12 @@ export function FolioCatalogWorkspace({
     void loadBootstrap({ background: Boolean(readCachedFolioBootstrap(readonlyPreview)) })
   }, [loadBootstrap, readonlyPreview])
 
-  // Reset transient table filters and selection when switching catalog tab or preset filter
-  useEffect(() => {
+  // Reset transient table filters and selection synchronously during render when switching catalog or preset filter
+  // to prevent a single-frame flash of stale filters applied to the newly selected catalog.
+  const scopeKey = `${catalogKey}:${typeof presetFilter === 'string' ? presetFilter : presetFilter ? JSON.stringify(presetFilter) : ''}`
+  const [activeScopeKey, setActiveScopeKey] = useState(scopeKey)
+  if (activeScopeKey !== scopeKey) {
+    setActiveScopeKey(scopeKey)
     setSelected(null)
     setContractEditorModal({ open: false, contractId: null })
     setDraft({})
@@ -403,7 +410,7 @@ export function FolioCatalogWorkspace({
     setBatchIds([])
     setFillBaseline({})
     setBatchSummary(null)
-  }, [catalogKey, presetFilter])
+  }
 
   const hasUnsavedChanges = dirty || contactsDirty || Object.keys(parkedDrafts).length > 0
 
@@ -1450,7 +1457,6 @@ export function FolioCatalogWorkspace({
           <FolioLocationTable {...tableProps} rows={records} sortValue={catalogSortValue} rowEditor={rowEditor} />
         ) : (
           <FolioCatalogTable
-            key={`${catalog.key}:${presetFilter ?? ''}`}
             {...tableProps}
             rows={visibleRecords}
             rowEditor={rowEditor}

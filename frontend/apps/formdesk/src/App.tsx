@@ -420,6 +420,8 @@ export default function App() {
   const [folioWorkspaceDirty, setFolioWorkspaceDirty] = useState(false)
   const [signatureLayers, setSignatureLayers] = useState<SignatureLayerState>(() => initialAppState.signatureLayers)
   const [activeView, setActiveView] = useState<ViewKey>(initialRoute.view)
+  const [lastFolioCatalog, setLastFolioCatalog] = useState<(typeof FOLIO_CATALOG_VIEWS)[ViewKey]>(() => FOLIO_CATALOG_VIEWS[initialRoute.view])
+  const [visitedSigningPresets, setVisitedSigningPresets] = useState(() => initialRoute.view === 'signingPresets')
   const [preferencesTab, setPreferencesTab] = useState<PreferencesHubTab | undefined>(initialRoute.preferencesTab)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
@@ -815,6 +817,13 @@ export default function App() {
     && !isReadOnlyPreviewActive() && previewActor.modulePermissions?.locked !== true && canManageUserPreferences(previewActor)
   const workspaceTools = <>{userPreviewControl}</>
   const activeFolioCatalog = FOLIO_CATALOG_VIEWS[activeView]
+  if (activeFolioCatalog && activeFolioCatalog !== lastFolioCatalog) {
+    setLastFolioCatalog(activeFolioCatalog)
+  }
+  if (activeView === 'signingPresets' && !visitedSigningPresets) {
+    setVisitedSigningPresets(true)
+  }
+  const mountedFolioCatalog = activeFolioCatalog ?? lastFolioCatalog
 
   return (
     <AccountThemeProvider toastEventName="formdesk:toast" authUserId={bootstrap.authUserId ?? null} preview={Boolean(previewUserId())}><MasterDataPreferencesProvider key={`${bootstrap.currentUser.id}:${previewUserId()}`} canManage={canManageUserPreferences(bootstrap.currentUser) && !previewUserId() && !bootstrap.permissionDebug}>
@@ -904,42 +913,46 @@ export default function App() {
               onToast={pushToast}
             />
           ) : null}
-          {activeFolioCatalog ? (
-            <Suspense fallback={<LoadingState variant="page" message="正在加载共同资料…" />}>
-              <FolioCatalogWorkspace
-                catalogKey={activeFolioCatalog.catalogKey}
-                presetFilter={activeFolioCatalog.presetFilter}
-                title={activeFolioCatalog.title}
-                headerActions={workspaceTools}
-                toastEventName="formdesk:toast"
-                onDirtyChange={setFolioWorkspaceDirty}
-                onRecordMutated={() => void refreshBootstrapCatalog()}
-                renderContractModal={
-                  activeFolioCatalog.catalogKey === 'contracts'
-                    ? (modalProps) => (
-                        <Suspense fallback={null}>
-                          <ContractEditorModal
-                            apiBasePath={TRADA_API_BASE_PATHS.folio}
-                            sessionExpiredEventName={FOLIO_SESSION_EXPIRED_EVENT}
-                            {...modalProps}
-                          />
-                        </Suspense>
-                      )
-                    : undefined
-                }
-              />
-            </Suspense>
+          {mountedFolioCatalog ? (
+            <div hidden={!activeFolioCatalog} style={activeFolioCatalog ? undefined : { display: 'none' }}>
+              <Suspense fallback={<LoadingState variant="page" message="正在加载共同资料…" />}>
+                <FolioCatalogWorkspace
+                  catalogKey={mountedFolioCatalog.catalogKey}
+                  presetFilter={mountedFolioCatalog.presetFilter}
+                  title={mountedFolioCatalog.title}
+                  headerActions={workspaceTools}
+                  toastEventName="formdesk:toast"
+                  onDirtyChange={setFolioWorkspaceDirty}
+                  onRecordMutated={() => void refreshBootstrapCatalog()}
+                  renderContractModal={
+                    mountedFolioCatalog.catalogKey === 'contracts'
+                      ? (modalProps) => (
+                          <Suspense fallback={null}>
+                            <ContractEditorModal
+                              apiBasePath={TRADA_API_BASE_PATHS.folio}
+                              sessionExpiredEventName={FOLIO_SESSION_EXPIRED_EVENT}
+                              {...modalProps}
+                            />
+                          </Suspense>
+                        )
+                      : undefined
+                  }
+                />
+              </Suspense>
+            </div>
           ) : null}
-          {activeView === 'signingPresets' ? (
-            <Suspense fallback={<LoadingState variant="page" message="正在加载印章与签名…" />}>
-              <FolioSigningAssetsWorkspace
-                title="印章与签名"
-                sourceApp="formdesk"
-                headerActions={workspaceTools}
-                toastEventName="formdesk:toast"
-                onAssetMutated={() => void refreshBootstrapCatalog()}
-              />
-            </Suspense>
+          {visitedSigningPresets ? (
+            <div hidden={activeView !== 'signingPresets'} style={activeView === 'signingPresets' ? undefined : { display: 'none' }}>
+              <Suspense fallback={<LoadingState variant="page" message="正在加载印章与签名…" />}>
+                <FolioSigningAssetsWorkspace
+                  title="印章与签名"
+                  sourceApp="formdesk"
+                  headerActions={workspaceTools}
+                  toastEventName="formdesk:toast"
+                  onAssetMutated={() => void refreshBootstrapCatalog()}
+                />
+              </Suspense>
+            </div>
           ) : null}
           {activeView === 'preferences' ? (
             <Suspense fallback={<LoadingState variant="page" message="正在加载偏好设置…" />}>

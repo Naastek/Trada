@@ -14,7 +14,7 @@ import {
   type DataTableColumn,
 } from '@trada/ui/table'
 import { createToastDispatcher } from '@trada/ui/toast'
-import { ApiError, FOLIO_SESSION_EXPIRED_EVENT, folioApi, type FolioRecord } from './api'
+import { ApiError, FOLIO_SESSION_EXPIRED_EVENT, folioApi, folioBootstrapCache, type FolioRecord } from './api'
 import {
   effectiveStampType,
   folioSigningAssetsApi,
@@ -117,6 +117,17 @@ function bindSigningCacheInvalidation() {
   window.addEventListener(FOLIO_SESSION_EXPIRED_EVENT, clearFolioSigningAssetsCache)
 }
 
+function readInitialOwnEntities(): Array<{ id: string; label: string }> {
+  const cached = readCachedSigningAssets()
+  if (cached?.ownEntities.length) return cached.ownEntities
+  const boot = folioBootstrapCache.read()
+  if (!boot?.records?.length) return []
+  return boot.records
+    .filter(isOwnEntity)
+    .map((record) => ({ id: record.id, label: entityDisplayName(record) }))
+    .sort((a, b) => a.label.localeCompare(b.label, 'zh-Hans-CN'))
+}
+
 export function FolioSigningAssetsWorkspace({
   title = '印章与签名',
   defaultTab = 'stamp',
@@ -138,9 +149,7 @@ export function FolioSigningAssetsWorkspace({
 
   const { confirm, confirmDialog } = useConfirmDialog()
   const [payload, setPayload] = useState<FolioSigningAssetsPayload | null>(() => readCachedSigningAssets()?.payload ?? null)
-  const [ownEntities, setOwnEntities] = useState<Array<{ id: string; label: string }>>(
-    () => readCachedSigningAssets()?.ownEntities ?? [],
-  )
+  const [ownEntities, setOwnEntities] = useState<Array<{ id: string; label: string }>>(() => readInitialOwnEntities())
   const [loading, setLoading] = useState(() => !readCachedSigningAssets())
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
@@ -594,7 +603,7 @@ export function FolioSigningAssetsWorkspace({
       action={
         <>
           {headerActions}
-          <Button disabled={loading || saving} icon={<RefreshCw size={14} />} onClick={() => void load()}>
+          <Button disabled={loading || saving} icon={<RefreshCw size={14} />} onClick={() => void load({ background: Boolean(payload) })}>
             刷新
           </Button>
           {actor?.canEditStamps && !actor.readonlyPreview ? (

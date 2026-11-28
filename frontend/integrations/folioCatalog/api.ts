@@ -182,6 +182,21 @@ export const folioContactsCache = createSessionSwrCache<{ contacts: FolioContact
   key: 'folio.contacts.all.v2',
 })
 
+export const folioCatalogGroupingCache = createSessionSwrCache<Record<string, string>>({
+  key: 'folio.catalog-grouping.v1',
+})
+
+export function readCachedCatalogGrouping(kind: string): string | null {
+  const cached = folioCatalogGroupingCache.read()
+  if (!cached || !Object.hasOwn(cached, kind)) return null
+  return typeof cached[kind] === 'string' ? cached[kind] : ''
+}
+
+export function writeCachedCatalogGrouping(kind: string, field: string): void {
+  const current = folioCatalogGroupingCache.read() ?? {}
+  folioCatalogGroupingCache.write({ ...current, [kind]: field })
+}
+
 export function folioConditionalGet<T>(
   path: string,
   cache: SessionSwrCache<T>,

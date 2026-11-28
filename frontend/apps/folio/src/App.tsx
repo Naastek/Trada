@@ -1007,29 +1007,36 @@ export default function App() {
     return fieldText(labels)
   }
   async function logout() { setLoggingOut(true); setLogoutError(''); try { await folioApi.logout(); clearShellSessionSnapshot(); clearAllSwrCaches(); notifySessionRevoked(); window.location.assign(`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.folio}`) } catch { setLogoutError('退出失败，请重试。') } finally { setLoggingOut(false) } }
+  const renderShellHost = (authUserId: string | null, disabled: boolean, children: import('react').ReactNode) => (
+    <AccountThemeProvider toastEventName="folio:toast" authUserId={authUserId}>
+      <FeishuSettingsProvider key={authUserId ?? 'anonymous'} disabled={disabled}>
+        {children}
+      </FeishuSettingsProvider>
+    </AccountThemeProvider>
+  )
   if (!boot && !error && !authStatus && (!shellSnapshot || embedded || embedCreateMode)) return <FullscreenState loading><LoadingState message="资料正在加载" /></FullscreenState>
   if (!boot && !error && !authStatus && shellSnapshot) {
-    return (
-      <AccountThemeProvider toastEventName="folio:toast" authUserId={shellSnapshot.authUserId}>
-        <AppShell
-          appSwitchOptions={APP_SWITCH_OPTIONS}
-          brand={appBrandFor('folio')}
-          collapsed={collapsed}
-          footer={
-            <SidebarUserMenu
-              userIdentity={{ displayName: shellSnapshot.displayName, role: shellSnapshot.isPlatformAdmin ? '管理员' : '普通用户' }}
-            >
-              <SidebarUserMenuAction disabled icon={<LogOut size={15} />} label="退出登录" onClick={() => undefined} />
-            </SidebarUserMenu>
-          }
-          mobile={{ menuOpen: false, onToggleMenu: () => undefined, menu: null }}
-          nav={<nav aria-label="资料类别" className="folio-nav" />}
-          onToggleCollapsed={() => setCollapsed((value) => !value)}
-          version={getAppReleaseVersion('folio')}
-        >
-          <LoadingState variant="page" message="资料正在加载" />
-        </AppShell>
-      </AccountThemeProvider>
+    return renderShellHost(
+      shellSnapshot.authUserId,
+      true,
+      <AppShell
+        appSwitchOptions={APP_SWITCH_OPTIONS}
+        brand={appBrandFor('folio')}
+        collapsed={collapsed}
+        footer={
+          <SidebarUserMenu
+            userIdentity={{ displayName: shellSnapshot.displayName, role: shellSnapshot.isPlatformAdmin ? '管理员' : '普通用户' }}
+          >
+            <SidebarUserMenuAction disabled icon={<LogOut size={15} />} label="退出登录" onClick={() => undefined} />
+          </SidebarUserMenu>
+        }
+        mobile={{ menuOpen: false, onToggleMenu: () => undefined, menu: null }}
+        nav={<nav aria-label="资料类别" className="folio-nav" />}
+        onToggleCollapsed={() => setCollapsed((value) => !value)}
+        version={getAppReleaseVersion('folio')}
+      >
+        <LoadingState variant="page" message="资料正在加载" />
+      </AppShell>,
     )
   }
   if (authStatus === 401) return <PassAuthRedirectScreen eyebrow={appBrandFor('folio').subtitle} module="folio" />
@@ -1206,7 +1213,7 @@ export default function App() {
     {boot.actor.isPlatformAdmin && boot.sync.deletionEvents?.error ? <ErrorState message="飞书删除通知连接异常，请联系管理员检查配置。" /> : null}
     {tableProps && (tableProps.catalog.key === 'locations'
       ? <FolioLocationTable {...tableProps} rows={records} sortValue={catalogSortValue} rowEditor={rowEditor} />
-      : <FolioCatalogTable key={tableProps.catalog.key} {...tableProps} rows={visibleRecords} rowEditor={rowEditor} emptyKind={!records.length ? 'none' : !visibleRecords.length ? 'filtered' : null} />)}
+      : <FolioCatalogTable {...tableProps} rows={visibleRecords} rowEditor={rowEditor} emptyKind={!records.length ? 'none' : !visibleRecords.length ? 'filtered' : null} />)}
     {boot.actor.isPlatformAdmin && (projectionError || (projection?.conflicts?.length ?? 0) > 0) ? <section className="folio-projection" aria-label="应用同步"><div className="folio-projection__heading"><h2>应用同步</h2><TextAction onClick={() => void loadProjection()}>刷新</TextAction></div>{projectionError ? <p className="inline-error">{projectionError}</p> : null}{projection?.conflicts?.length ? <div className="folio-projection__conflicts">{projection.conflicts.map((conflict) => <div className="folio-conflict" key={`${conflict.sourceSystem}:${conflict.sourceTable}:${conflict.sourceRecordId}:${conflict.fieldName}`}><span><strong>{sourceAppLabel(conflict.sourceSystem)} / {sourceTableLabel(conflict.sourceTable)}</strong>，{sourceFieldLabel(conflict.fieldName)}<br />来源当前：{fieldText(conflict.current)}，原始基线：{fieldText(conflict.expected)}，Folio 当前：{fieldText(conflict.desired)}<br />{conflict.reason}</span>{canEditMasterData ? <span><Button onClick={() => void resolveProjection(conflict, 'folio')}>采用 Folio</Button>{!primaryMode ? <Button onClick={() => void resolveProjection(conflict, 'source')}>采用来源</Button> : null}</span> : null}</div>)}</div> : null}</section> : null}
     {conflicts.length ? <section className="folio-conflicts" id="folio-conflict-list"><h2>同步冲突</h2>{conflicts.map((conflict) => { const item = boot.records.find((record) => record.id === conflict.recordId); const packagingConflict = item?.kind === 'skus' && SKU_PACKAGING_FIELDS.has(conflict.fieldName); return <div className="folio-conflict" key={conflict.id}><span>{item ? `${item.code ?? '待编号'} ${recordName(item, boot.catalogs.find((entry) => entry.key === item.kind))}` : '资料已不存在'}，{conflict.fieldName}，Folio：{catalogFieldText(item?.kind, conflict.fieldName, conflict.localValue)}，飞书：{catalogFieldText(item?.kind, conflict.fieldName, conflict.externalValue)}{packagingConflict ? '，关联的包装字段会一并处理。' : ''}</span>{canEditMasterData ? <span><Button onClick={() => void resolve(conflict, 'local')}>{packagingConflict ? '保留 Folio 包装' : '保留 Folio'}</Button><Button onClick={() => void resolve(conflict, 'external')}>{packagingConflict ? '采用飞书包装' : '采用飞书'}</Button></span> : null}</div> })}</section> : null}
     {boot.sync.uncertainRecords?.length ? <section className="folio-conflicts"><h2>待核对新增</h2>{boot.sync.uncertainRecords.map((item) => <div className="folio-conflict" key={item.record.id}><span>{item.record.code ?? '待编号'} {recordName(item.record, boot.catalogs.find((entry) => entry.key === item.record.kind))}{item.candidates.length ? '' : '，暂未找到可关联的飞书记录，请稍后同步后核对'}</span>{canEditMasterData && item.candidates.length ? <Button onClick={() => setUncertain(item)}>核对新增结果</Button> : null}</div>)}</section> : null}</>
@@ -1342,20 +1349,28 @@ export default function App() {
     <>
       {visitedViews.has('signing-assets') ? (
         <div hidden={view !== 'signing-assets'} style={view === 'signing-assets' ? undefined : { display: 'none' }}>
-          <FolioSigningAssetsWorkspace title="印章与签名" sourceApp="folio" toastEventName={TOAST_EVENT} />
+          <Suspense fallback={<LoadingState variant="page" message="正在加载视图…" />}>
+            <FolioSigningAssetsWorkspace title="印章与签名" sourceApp="folio" toastEventName={TOAST_EVENT} />
+          </Suspense>
         </div>
       ) : null}
       {visitedViews.has('history') ? (
         <div hidden={view !== 'history'} style={view === 'history' ? undefined : { display: 'none' }}>
-          <FolioHistoryPage header={activityHeader} boot={boot} onOpenRecord={openActivityRecord} />
+          <Suspense fallback={<LoadingState variant="page" message="正在加载视图…" />}>
+            <FolioHistoryPage active={view === 'history'} header={activityHeader} boot={boot} onOpenRecord={openActivityRecord} />
+          </Suspense>
         </div>
       ) : null}
       {visitedViews.has('tasks') ? (
         <div hidden={view !== 'tasks'} style={view === 'tasks' ? undefined : { display: 'none' }}>
-          {readonlyPreview ? <Page title="待处理事项">{activityHeader}<p role="status">个人事项不可在模拟中查看</p></Page> : <FolioTasksPage header={activityHeader} boot={taskBoot!} onOpenRecord={openActivityRecord} onCountsChange={setTaskCounts} onChanged={() => { void load({ background: true }); void loadTaskCounts() }} />}
+          <Suspense fallback={<LoadingState variant="page" message="正在加载视图…" />}>
+            {readonlyPreview ? <Page title="待处理事项">{activityHeader}<p role="status">个人事项不可在模拟中查看</p></Page> : <FolioTasksPage header={activityHeader} boot={taskBoot!} onOpenRecord={openActivityRecord} onCountsChange={setTaskCounts} onChanged={() => { void load({ background: true }); void loadTaskCounts() }} />}
+          </Suspense>
         </div>
       ) : null}
-      {!ACTIVITY_VIEWS.has(view) && view !== 'signing-assets' ? workspace : null}
+      <div hidden={ACTIVITY_VIEWS.has(view) || view === 'signing-assets'} style={!ACTIVITY_VIEWS.has(view) && view !== 'signing-assets' ? undefined : { display: 'none' }}>
+        {workspace}
+      </div>
     </>
   )
   if (embedCreateMode) {
@@ -1466,10 +1481,10 @@ export default function App() {
       }
     />
   ) : null
-  const animatedContent = <ContentRefreshTransition preserveScroll={false} transitionKey={view}><Suspense fallback={<LoadingState variant="page" message="正在加载视图…" />}>{content}</Suspense></ContentRefreshTransition>
-  return embedded ? <ScrollArea as="main" className="folio-embedded" viewportClassName="folio-embedded__viewport"><MobileConnectionStatus />{animatedContent}{deliveryDock}<Suspense fallback={null}>{editor}{contractModal}</Suspense><SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.folio}`} />{uncertainModal}{confirmDialog}</ScrollArea> : <AccountThemeProvider toastEventName="folio:toast" authUserId={boot.actor.authUserId}><FeishuSettingsProvider key={boot.actor.authUserId} disabled={sessionExpired}><AppShell appSwitchOptions={APP_SWITCH_OPTIONS} brand={appBrandFor('folio')} collapsed={collapsed} footer={<SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={{ displayName: boot.actor.displayName, role: boot.actor.isPlatformAdmin ? '管理员' : '普通用户' }}>
+  const animatedContent = <ContentRefreshTransition preserveScroll={false} transitionKey={view}>{content}</ContentRefreshTransition>
+  return embedded ? <ScrollArea as="main" className="folio-embedded" viewportClassName="folio-embedded__viewport"><MobileConnectionStatus />{animatedContent}{deliveryDock}<Suspense fallback={null}>{editor}{contractModal}</Suspense><SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.folio}`} />{uncertainModal}{confirmDialog}</ScrollArea> : renderShellHost(boot.actor.authUserId, sessionExpired, <AppShell appSwitchOptions={APP_SWITCH_OPTIONS} brand={appBrandFor('folio')} collapsed={collapsed} footer={<SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={{ displayName: boot.actor.displayName, role: boot.actor.isPlatformAdmin ? '管理员' : '普通用户' }}>
 <SidebarUserMenuAction disabled={loggingOut} icon={<LogOut size={15} />} label="退出登录" onClick={() => void logout()} />
-</SidebarUserMenu>} mobile={{ productActions: <FeishuSettingsMobileAction />, menuOpen, onToggleMenu: () => setMenuOpen((value) => !value), menu: <>{navigation(true)}<MobileMenuLogoutAction disabled={loggingOut} onLogout={() => void logout()} /></> }} nav={navigation(false)} onToggleCollapsed={() => setCollapsed((value) => !value)} version={getAppReleaseVersion('folio')} overlay={<><SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.folio}`} />{uncertainModal}{confirmDialog}</>}>{animatedContent}{deliveryDock}<Suspense fallback={null}>{editor}{contractModal}</Suspense></AppShell></FeishuSettingsProvider></AccountThemeProvider>
+</SidebarUserMenu>} mobile={{ productActions: <FeishuSettingsMobileAction />, menuOpen, onToggleMenu: () => setMenuOpen((value) => !value), menu: <>{navigation(true)}<MobileMenuLogoutAction disabled={loggingOut} onLogout={() => void logout()} /></> }} nav={navigation(false)} onToggleCollapsed={() => setCollapsed((value) => !value)} version={getAppReleaseVersion('folio')} overlay={<><SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.folio}`} />{uncertainModal}{confirmDialog}</>}>{animatedContent}{deliveryDock}<Suspense fallback={null}>{editor}{contractModal}</Suspense></AppShell>)
 }
 
 async function downloadAttachment(attachment: Attachment) {

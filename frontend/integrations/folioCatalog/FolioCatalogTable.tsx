@@ -18,7 +18,7 @@ import {
   type DataTableFrozenLayout,
   type TableActiveFilter,
 } from '@trada/ui/table'
-import { folioApi, type Catalog, type CatalogField, type FolioRecord } from './api'
+import { folioApi, readCachedCatalogGrouping, writeCachedCatalogGrouping, type Catalog, type CatalogField, type FolioRecord } from './api'
 import { createToastDispatcher } from '@trada/ui/toast'
 import {
   FOLIO_STATUS_FILTER_OPTIONS,
@@ -186,10 +186,16 @@ export function FolioCatalogTable({
     const viewport = tableRef.current?.closest<HTMLElement>('.folio-table-wrap')
     const shell = viewport?.closest<HTMLElement>('.app-shell__main-viewport, .folio-embedded__viewport')
     if (!viewport) return
+    let lastMaxHeight = ''
     const fitHeight = () => {
+      const viewportRect = viewport.getBoundingClientRect()
+      if (viewportRect.width === 0 && viewportRect.height === 0) return
       const bottom = shell?.getBoundingClientRect().bottom ?? window.innerHeight
-      const top = viewport.getBoundingClientRect().top + (shell?.scrollTop ?? window.scrollY)
-      viewport.style.setProperty('--trada-table-viewport-max-height', `${Math.max(144, Math.floor(bottom - top - 12))}px`)
+      const nextHeight = `${Math.max(144, Math.floor(bottom - viewportRect.top - 12))}px`
+      if (nextHeight !== lastMaxHeight) {
+        lastMaxHeight = nextHeight
+        viewport.style.setProperty('--trada-table-viewport-max-height', nextHeight)
+      }
     }
     fitHeight()
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(fitHeight)
@@ -201,7 +207,7 @@ export function FolioCatalogTable({
       observer?.disconnect()
       window.removeEventListener('resize', fitHeight)
     }
-  }, [])
+  }, [catalog.key])
   const showActions = Boolean(rowEditor) || Boolean(openActionLabel)
   const actionWidth = rowEditor ? (rowEditor.mobile ? 120 : 176) : openActionLabel ? 84 : 0
   const columnCount = columns.length + Number(showActions)
@@ -227,21 +233,60 @@ export function FolioCatalogTable({
     if (!searchOpen) return
     searchWrapRef.current?.querySelector<HTMLInputElement>('input[type="search"]')?.focus({ preventScroll: true })
   }, [searchOpen])
+  const hasGrouping = Object.hasOwn(CATALOG_DIMENSIONS, catalog.key)
+  const [activeCatalogKey, setActiveCatalogKey] = useState(catalog.key)
   const [filters, setFilters] = useState<Record<string, string[]>>({})
   const [groupingOverride, setGroupingOverride] = useState<string | null>(null)
-  const [groupingDefault, setGroupingDefault] = useState<string | null>(null)
+  const [groupingDefault, setGroupingDefault] = useState<string | null>(() =>
+    hasGrouping && readGroupingDefault ? readCachedCatalogGrouping(catalog.key) : null,
+  )
   const [savingGrouping, setSavingGrouping] = useState(false)
-  const hasGrouping = Object.hasOwn(CATALOG_DIMENSIONS, catalog.key)
+  const [batchMode, setBatchMode] = useState(false)
+  const [checkedRows, setCheckedRows] = useState<string[]>([])
+  const [rangePickSource, setRangePickSource] = useState<string | null>(null)
+  const [rangePreview, setRangePreview] = useState<{ source: string; end: string } | null>(null)
+  const [rangeDraftColumn, setRangeDraftColumn] = useState<string | null>(null)
+  const [rangeSummary, setRangeSummary] = useState<{ source: string; count: number; changed: number } | null>(null)
+  const drag = useRef<{ pointer: number; x: number; y: number; moved: boolean } | null>(null)
+  const [batchOpen, setBatchOpen] = useState(false)
+  const [assignment, setAssignment] = useState({ key: '', value: '' })
+
+  if (activeCatalogKey !== catalog.key) {
+    setActiveCatalogKey(catalog.key)
+    setFilters({})
+    setGroupingOverride(null)
+    setGroupingDefault(hasGrouping && readGroupingDefault ? readCachedCatalogGrouping(catalog.key) : null)
+    setSearchOpen(false)
+    setBatchMode(false)
+    setCheckedRows([])
+    setRangePickSource(null)
+    setRangePreview(null)
+    setRangeDraftColumn(null)
+    setRangeSummary(null)
+    setBatchOpen(false)
+    setAssignment({ key: '', value: '' })
+  }
+
   const loadingGrouping = hasGrouping && readGroupingDefault && groupingDefault === null
   useEffect(() => {
     if (!hasGrouping || !readGroupingDefault) return
     let active = true
+    const cached = readCachedCatalogGrouping(catalog.key)
+    if (cached !== null) {
+      setGroupingDefault((current) => (current === cached ? current : cached))
+    }
     void folioApi.catalogGrouping(catalog.key)
-      .then(({ field }) => { if (active) setGroupingDefault(typeof field === 'string' ? field : '') })
+      .then(({ field }) => {
+        const nextField = typeof field === 'string' ? field : ''
+        writeCachedCatalogGrouping(catalog.key, nextField)
+        if (active) setGroupingDefault(nextField)
+      })
       .catch(() => {
         if (!active) return
-        setGroupingDefault('')
-        toast('未能加载默认分组。', 'error')
+        if (cached === null) {
+          setGroupingDefault('')
+          toast('未能加载默认分组。', 'error')
+        }
       })
     return () => { active = false }
   }, [catalog.key, hasGrouping, readGroupingDefault])
@@ -255,6 +300,8 @@ export function FolioCatalogTable({
     setSavingGrouping(true)
     try {
       await folioApi.saveCatalogGrouping(catalog.key, groupBy)
+      writeCachedCatalogGrouping(catalog.key, groupBy)
+      setGroupingDefault(groupBy)
       toast('已保存为全员默认。', 'success')
     } catch (error) {
       toast(error instanceof Error ? error.message : '保存默认分组失败。', 'error')
@@ -262,15 +309,6 @@ export function FolioCatalogTable({
       setSavingGrouping(false)
     }
   }
-  const [batchMode, setBatchMode] = useState(false)
-  const [checkedRows, setCheckedRows] = useState<string[]>([])
-  const [rangePickSource, setRangePickSource] = useState<string | null>(null)
-  const [rangePreview, setRangePreview] = useState<{ source: string; end: string } | null>(null)
-  const [rangeDraftColumn, setRangeDraftColumn] = useState<string | null>(null)
-  const [rangeSummary, setRangeSummary] = useState<{ source: string; count: number; changed: number } | null>(null)
-  const drag = useRef<{ pointer: number; x: number; y: number; moved: boolean } | null>(null)
-  const [batchOpen, setBatchOpen] = useState(false)
-  const [assignment, setAssignment] = useState({ key: '', value: '' })
   const edited = rowEditor?.record
   const dimensions = (CATALOG_DIMENSIONS[catalog.key] ?? []).flatMap(name =>
     catalog.fields.filter(field => field.name === name))

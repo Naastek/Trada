@@ -17,7 +17,7 @@ import { notifySessionRevoked,useIdleSessionGuard } from "@trada/ui/sessionGuard
 import { checkPassAuthSession } from '../../../integrations/passAuthSession'
 import { AppShell,MobileMenuLogoutAction } from "@trada/ui/shell"
 import { ErrorState,FullscreenState,LoadingState,SuccessState } from "@trada/ui/states"
-import { Page, useConfirmDialog } from "@trada/ui/surfaces"
+import { useConfirmDialog } from "@trada/ui/surfaces"
 import { DeletionNoticeCenter, type DeletionNoticeAdapter } from "@trada/ui/deletionNotices"
 import { BarChart3,BookUser,Building2,Calculator,CalendarClock,FileText,FolderKanban,Gauge,LogOut,Package,RefreshCw,ScrollText,Settings,ShieldCheck,Users } from "lucide-react"
 import { lazy,Suspense,useCallback,useEffect,useMemo,useRef,useState } from "react"
@@ -519,6 +519,15 @@ export default function App() {
       setLoggingOut(false);
     }
   };
+  const renderShellHost = (authUserId: string | null, disabled: boolean, children: import("react").ReactNode) => (
+    <AccountThemeProvider toastEventName="richer:toast" authUserId={authUserId}>
+      <SummaryPreferencesProvider appId="richer" userId={isReadOnlyPreviewActive() ? null : authUserId}>
+        <FeishuSettingsProvider key={authUserId ?? "anonymous"} disabled={disabled}>
+          {children}
+        </FeishuSettingsProvider>
+      </SummaryPreferencesProvider>
+    </AccountThemeProvider>
+  );
   if (loading && !shellSnapshot)
     return <FullscreenState loading><LoadingState message="正在加载 Richer…" /></FullscreenState>;
   if (loading && shellSnapshot) {
@@ -530,27 +539,25 @@ export default function App() {
       }
       return <SidebarNavGroup key={group} label={group}>{items.map(({ view: key, label, icon: Icon }) => <div aria-hidden="true" className={view === key ? "nav-item nav-item--active" : "nav-item"} key={key}><Icon aria-hidden="true" size={17} /><span>{label}</span></div>)}</SidebarNavGroup>;
     });
-    return (
-      <AccountThemeProvider toastEventName="richer:toast" authUserId={shellSnapshot.authUserId}>
-        <SummaryPreferencesProvider appId="richer" userId={isReadOnlyPreviewActive() ? null : shellSnapshot.authUserId}>
-          <AppShell
-            appSwitchOptions={RICHER_APP_SWITCH_OPTIONS}
-            brand={RICHER_BRAND}
-            collapsed={collapsed}
-            version={getAppReleaseVersion("richer")}
-            footer={
-              <SidebarUserMenu userIdentity={{ displayName: shellSnapshot.displayName, role: shellSnapshot.isPlatformAdmin ? "系统管理员" : "普通用户" }}>
-                <SidebarUserMenuAction icon={<LogOut aria-hidden="true" size={16} />} disabled label="退出登录" onClick={() => undefined} />
-              </SidebarUserMenu>
-            }
-            mobile={{ subtitle: shellSnapshot.displayName, menuOpen: false, onToggleMenu: () => undefined, menu: null }}
-            nav={<nav aria-label="Richer 主导航" className="nav-list richer-nav">{shellGroups}</nav>}
-            onToggleCollapsed={() => setCollapsed((value) => !value)}
-          >
-            <LoadingState variant="page" message="正在加载 Richer…" />
-          </AppShell>
-        </SummaryPreferencesProvider>
-      </AccountThemeProvider>
+    return renderShellHost(
+      shellSnapshot.authUserId,
+      true,
+      <AppShell
+        appSwitchOptions={RICHER_APP_SWITCH_OPTIONS}
+        brand={RICHER_BRAND}
+        collapsed={collapsed}
+        version={getAppReleaseVersion("richer")}
+        footer={
+          <SidebarUserMenu userIdentity={{ displayName: shellSnapshot.displayName, role: shellSnapshot.isPlatformAdmin ? "系统管理员" : "普通用户" }}>
+            <SidebarUserMenuAction icon={<LogOut aria-hidden="true" size={16} />} disabled label="退出登录" onClick={() => undefined} />
+          </SidebarUserMenu>
+        }
+        mobile={{ subtitle: shellSnapshot.displayName, menuOpen: false, onToggleMenu: () => undefined, menu: null }}
+        nav={<nav aria-label="Richer 主导航" className="nav-list richer-nav">{shellGroups}</nav>}
+        onToggleCollapsed={() => setCollapsed((value) => !value)}
+      >
+        <LoadingState variant="page" message="正在加载 Richer…" />
+      </AppShell>,
     );
   }
   if (failure) {
@@ -651,12 +658,6 @@ export default function App() {
     if (target.kind === "categories") openWorkflow({ kind: "categoryEdit", category: boot.categories.find(row => row.id === target.id) });
     if (target.kind === "entities") openWorkflow({ kind: "ownEntityEdit", ownEntity: boot.ownEntities.find(row => row.id === target.id) });
   };
-  const usesWorkspaceTabsPage =
-    view === "globalLedger" ||
-    view === "fulfillmentCosting" ||
-    view === "entry" ||
-    FOLIO_CATALOG_VIEWS.has(view) ||
-    (view === "business" && businessMapDealSelected);
   const showDeletionNotices = !isReadOnlyPreviewActive();
   const showWorkflowActions = view !== "settings" && !(view === "business" && businessMapDealSelected);
   const pageActions = showDeletionNotices || showWorkflowActions ? (
@@ -699,6 +700,7 @@ export default function App() {
     businessLedgerView={businessLedgerView}
     globalLedgerTab={globalLedgerTab}
     contractViewMode={contractViewMode}
+    businessMapDealSelected={businessMapDealSelected}
     onBusinessLedgerViewChange={changeBusinessLedgerView}
     onGlobalLedgerTabChange={changeGlobalLedgerTab}
     onContractViewModeChange={changeContractViewMode}
@@ -711,13 +713,14 @@ export default function App() {
     onFolioDirtyChange={setFolioWorkspaceDirty}
     onFolioRecordMutated={() => { void refreshAfterFolioMutation(); }}
     onOpenFolioContract={(target) => { void openFolioContract(target); }}
-    pageActions={usesWorkspaceTabsPage ? pageActions : undefined}
-    pageNotices={usesWorkspaceTabsPage ? viewNotices : undefined}
+    pageTitle={title}
+    pageActions={pageActions}
+    pageNotices={viewNotices}
   />;
-  return (
-    <AccountThemeProvider toastEventName="richer:toast" authUserId={boot.actor.authUserId}><SummaryPreferencesProvider appId="richer" userId={isReadOnlyPreviewActive() ? null : boot.actor.authUserId}>
-    <DeleteResolutionProvider boot={boot} onBeforeOpen={closeWorkflow} onInspect={inspectDeletionReference} onRefresh={() => refresh({ quiet: true, customerTitles: true })}>
-    <FeishuSettingsProvider key={boot.actor.authUserId} disabled={sessionExpired}><AppShell
+  return renderShellHost(
+    boot.actor.authUserId,
+    sessionExpired,
+    <AppShell
       appSwitchOptions={RICHER_APP_SWITCH_OPTIONS}
       brand={RICHER_BRAND}
       collapsed={collapsed}
@@ -763,61 +766,61 @@ export default function App() {
         </>
       }
     >
-      <ContentRefreshTransition
-        preserveScroll={false}
-        transitionKey={view}
-      >
-        {usesWorkspaceTabsPage ? viewContent : <Page title={title} action={pageActions}>{viewNotices}{viewContent}</Page>}
-      </ContentRefreshTransition>
-      <Suspense fallback={null}>
-      <InputDraftList open={draftsOpen} boot={boot} onClose={() => setDraftsOpen(false)} onResume={resumeDraft} onViewCompleted={(draft) => { void recoverCompletedDraft(draft); }} />
-      {selection.kind === "contractDetails" && selection.contract ? <ContractDetails
-        boot={boot} contract={boot.legalContracts.find(item => item.id === selection.contract?.id) ?? selection.contract} revisionId={selection.contractRevisionId} priceIntervalId={selection.contractPriceIntervalId}
-        onClose={closeWorkflow} onOpen={openWorkflow} onReload={load} onGoToBusiness={deal => { closeWorkflow(); navigateToBusinessDeal(deal, "contracts"); }} onOpenFolioContract={(target) => { closeWorkflow(); void openFolioContract(target); }}
-      /> : selection.kind ? <WorkflowModal
-        key={`${selection.kind}:${selection.inputDraftId ?? "new"}:${selection.contractDirection ?? ""}:${selection.contract?.id ?? selection.deal?.id ?? selection.period?.id ?? selection.otherCost?.id ?? ""}:${selection.initialContractIds?.join(",") ?? ""}`}
-        boot={boot}
-        selection={selection}
-        onClose={closeWorkflow}
-        onNavigate={navigateToView}
-        onOpenFolioContract={(target) => { void openFolioContract(target); }}
-        onSwitchContractDirection={(direction) => openWorkflow({ ...selection, inputDraftId: undefined, inputDraftBaseVersion: undefined, contractDirection: direction })}
-        onContractRegistered={draft => { closeWorkflow(); void recoverCompletedDraft(draft); }}
-        onDraftPersisted={(id) => {
-          const url = new URL(window.location.href);
-          url.searchParams.set("inputDraftId", id);
-          window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
-        }}
-        onOwnEntityCreated={(ownEntity) => setBoot((current) => current ? {
-          ...current,
-          ownEntities: [...current.ownEntities.filter((item) => item.id !== ownEntity.id), ownEntity],
-        } : current)}
-        onCustomerGroupCreated={(customerGroup) => setBoot((current) => current ? {
-          ...current,
-          customerGroups: [...current.customerGroups.filter((item) => item.id !== customerGroup.id), customerGroup],
-        } : current)}
-        onBusinessPortfolioCreated={handleBusinessPortfolioCreated}
-        onDealCreated={handleDealCreated}
-        onOpenContract={(contract) => openWorkflow({ kind: "contractDetails", contract })}
-        onSaved={(message, tone = "success") => {
-          closeWorkflow();
-          if (message) notify(message, tone);
-          void load();
-        }}
-      /> : null}
-      <ContractEditorModal
-        open={Boolean(folioContractRecordId)}
-        apiBasePath={TRADA_API_BASE_PATHS.richer}
-        sessionExpiredEventName={RICHER_SESSION_EXPIRED_EVENT}
-        contractId={folioContractRecordId}
-        readOnly
-        onClose={() => setFolioContractRecordId(null)}
-        onOpenDuplicateContract={(dup) => setFolioContractRecordId(dup.id)}
-      />
-      </Suspense>
-      {exitConfirmDialog}
-    </AppShell></FeishuSettingsProvider>
-    </DeleteResolutionProvider>
-    </SummaryPreferencesProvider></AccountThemeProvider>
+      <DeleteResolutionProvider boot={boot} onBeforeOpen={closeWorkflow} onInspect={inspectDeletionReference} onRefresh={() => refresh({ quiet: true, customerTitles: true })}>
+        <ContentRefreshTransition
+          preserveScroll={false}
+          transitionKey={view}
+        >
+          {viewContent}
+        </ContentRefreshTransition>
+        <Suspense fallback={null}>
+        <InputDraftList open={draftsOpen} boot={boot} onClose={() => setDraftsOpen(false)} onResume={resumeDraft} onViewCompleted={(draft) => { void recoverCompletedDraft(draft); }} />
+        {selection.kind === "contractDetails" && selection.contract ? <ContractDetails
+          boot={boot} contract={boot.legalContracts.find(item => item.id === selection.contract?.id) ?? selection.contract} revisionId={selection.contractRevisionId} priceIntervalId={selection.contractPriceIntervalId}
+          onClose={closeWorkflow} onOpen={openWorkflow} onReload={load} onGoToBusiness={deal => { closeWorkflow(); navigateToBusinessDeal(deal, "contracts"); }} onOpenFolioContract={(target) => { closeWorkflow(); void openFolioContract(target); }}
+        /> : selection.kind ? <WorkflowModal
+          key={`${selection.kind}:${selection.inputDraftId ?? "new"}:${selection.contractDirection ?? ""}:${selection.contract?.id ?? selection.deal?.id ?? selection.period?.id ?? selection.otherCost?.id ?? ""}:${selection.initialContractIds?.join(",") ?? ""}`}
+          boot={boot}
+          selection={selection}
+          onClose={closeWorkflow}
+          onNavigate={navigateToView}
+          onOpenFolioContract={(target) => { void openFolioContract(target); }}
+          onSwitchContractDirection={(direction) => openWorkflow({ ...selection, inputDraftId: undefined, inputDraftBaseVersion: undefined, contractDirection: direction })}
+          onContractRegistered={draft => { closeWorkflow(); void recoverCompletedDraft(draft); }}
+          onDraftPersisted={(id) => {
+            const url = new URL(window.location.href);
+            url.searchParams.set("inputDraftId", id);
+            window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+          }}
+          onOwnEntityCreated={(ownEntity) => setBoot((current) => current ? {
+            ...current,
+            ownEntities: [...current.ownEntities.filter((item) => item.id !== ownEntity.id), ownEntity],
+          } : current)}
+          onCustomerGroupCreated={(customerGroup) => setBoot((current) => current ? {
+            ...current,
+            customerGroups: [...current.customerGroups.filter((item) => item.id !== customerGroup.id), customerGroup],
+          } : current)}
+          onBusinessPortfolioCreated={handleBusinessPortfolioCreated}
+          onDealCreated={handleDealCreated}
+          onOpenContract={(contract) => openWorkflow({ kind: "contractDetails", contract })}
+          onSaved={(message, tone = "success") => {
+            closeWorkflow();
+            if (message) notify(message, tone);
+            void load();
+          }}
+        /> : null}
+        <ContractEditorModal
+          open={Boolean(folioContractRecordId)}
+          apiBasePath={TRADA_API_BASE_PATHS.richer}
+          sessionExpiredEventName={RICHER_SESSION_EXPIRED_EVENT}
+          contractId={folioContractRecordId}
+          readOnly
+          onClose={() => setFolioContractRecordId(null)}
+          onOpenDuplicateContract={(dup) => setFolioContractRecordId(dup.id)}
+        />
+        </Suspense>
+        {exitConfirmDialog}
+      </DeleteResolutionProvider>
+    </AppShell>,
   );
 }

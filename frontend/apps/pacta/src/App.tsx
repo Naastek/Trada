@@ -189,6 +189,7 @@ export default function App() {
   const [error, setError] = useState('')
   const [view, setView] = useState<PactaView>(readViewFromLocation)
   const [visitedViews, setVisitedViews] = useState<Set<PactaView>>(() => new Set([readViewFromLocation()]))
+  const [lastFolioCatalog, setLastFolioCatalog] = useState<(typeof FOLIO_CATALOG_MAP)[PactaView]>(() => FOLIO_CATALOG_MAP[readViewFromLocation()])
   const [kindFilter, setKindFilter] = useState<ContractKindFilter>(readKindFromLocation)
   const draftSeqRef = useRef(1)
   const [draftTabs, setDraftTabs] = useState<Array<{ id: string; label: string; dirty: boolean; launch: OrderEntryLaunch | null }>>(() => [
@@ -519,6 +520,14 @@ export default function App() {
     items: pactaPreloadItems,
   })
 
+  const renderShellHost = (authUserId: string | null, disabled: boolean, children: import('react').ReactNode) => (
+    <AccountThemeProvider toastEventName={TOAST_EVENT} authUserId={authUserId}>
+      <FeishuSettingsProvider key={authUserId ?? 'anonymous'} disabled={disabled}>
+        {children}
+      </FeishuSettingsProvider>
+    </AccountThemeProvider>
+  )
+
   if (loading && !shellSnapshot) {
     return (
       <FullscreenState loading>
@@ -529,49 +538,65 @@ export default function App() {
 
   if (loading && shellSnapshot) {
     const shellGroups = [
-      { label: '合同', items: [{ key: 'contract-entry', label: '合同录入', icon: FilePenLine }, { key: 'groups', label: '合同归组', icon: FolderKanban }, { key: 'contracts', label: '合同台账', icon: FileCheck2 }] },
-      { label: '履约', items: [{ key: 'draft', label: '制单台', icon: FileText }, { key: 'orders', label: '订单管理', icon: ClipboardList }, { key: 'dispatch', label: '提货与运输', icon: Truck }, { key: 'pending', label: '待归属单据', icon: Inbox }] },
-      { label: '费用', items: [{ key: 'freight', label: '整车运费', icon: Receipt }, { key: 'other-costs', label: '业务杂费', icon: Coins }, { key: 'variances', label: '货损与差额', icon: AlertTriangle }] },
+      { label: '合同管理', items: [{ key: 'contract-entry', label: '合同录入', icon: FilePenLine }, { key: 'groups', label: '合同归组', icon: FolderKanban }, { key: 'contracts', label: '合同台账', icon: FileCheck2 }] },
+      { label: '订单与运输', items: [{ key: 'draft', label: '制单台', icon: FileText }, { key: 'orders', label: '订单管理', icon: ClipboardList }, { key: 'dispatch', label: '提货与运输', icon: Truck }, { key: 'pending', label: '待归属单据', icon: Inbox }] },
+      { label: '费用与差额', items: [{ key: 'freight', label: '整车运费', icon: Receipt }, { key: 'other-costs', label: '业务杂费', icon: Coins }, { key: 'variances', label: '货损与差额', icon: AlertTriangle }] },
     ]
-    return (
-      <AccountThemeProvider toastEventName={TOAST_EVENT} authUserId={shellSnapshot.authUserId}>
-        <AppShell
-          brand={APP_BRAND}
-          collapsed={collapsed}
-          onToggleCollapsed={() => setCollapsed((v) => !v)}
-          appSwitchOptions={APP_SWITCH_OPTIONS}
-          version={getAppReleaseVersion('pacta')}
-          nav={
-            <nav className="nav-list" aria-label="Pacta 导航">
-              {shellGroups.map((group) => (
-                <SidebarNavGroup key={group.label} label={group.label}>
-                  {group.items.map(({ key, label, icon: Icon }) => (
-                    <div aria-hidden="true" key={key} className={view === key ? 'nav-item nav-item--active' : 'nav-item'}>
-                      <Icon size={16} aria-hidden="true" />
-                      <span className="nav-item__label">{label}</span>
-                    </div>
-                  ))}
-                </SidebarNavGroup>
+    const shellFolioItems = [
+      { key: 'folio-groups', label: '往来集团', icon: Users },
+      { key: 'folio-counterparties', label: '往来主体', icon: BookUser },
+      { key: 'folio-own-entities', label: '我方主体', icon: Building2 },
+      { key: 'folio-products', label: '产品', icon: Package },
+      { key: 'folio-locations', label: '仓库', icon: Warehouse },
+      { key: 'folio-signing-assets', label: '印章与签名', icon: Stamp },
+    ]
+    return renderShellHost(
+      shellSnapshot.authUserId,
+      true,
+      <AppShell
+        brand={APP_BRAND}
+        collapsed={collapsed}
+        onToggleCollapsed={() => setCollapsed((v) => !v)}
+        appSwitchOptions={APP_SWITCH_OPTIONS}
+        version={getAppReleaseVersion('pacta')}
+        nav={
+          <nav className="nav-list" aria-label="Pacta 主导航">
+            {shellGroups.map((group) => (
+              <SidebarNavGroup key={group.label} label={group.label}>
+                {group.items.map(({ key, label, icon: Icon }) => (
+                  <div aria-hidden="true" key={key} className={view === key ? 'nav-item nav-item--active' : 'nav-item'}>
+                    <Icon size={17} aria-hidden="true" />
+                    <span>{label}</span>
+                  </div>
+                ))}
+              </SidebarNavGroup>
+            ))}
+            <SidebarFolioGroup label="Folio">
+              {shellFolioItems.map(({ key, label, icon: Icon }) => (
+                <div aria-hidden="true" key={key} className={view === key ? 'nav-item nav-item--active' : 'nav-item'}>
+                  <Icon size={17} aria-hidden="true" />
+                  <span>{label}</span>
+                </div>
               ))}
-            </nav>
-          }
-          footer={
-            <SidebarUserMenu
-              userIdentity={{ displayName: shellSnapshot.displayName, role: shellSnapshot.isPlatformAdmin ? '系统管理员' : '普通用户' }}
-            >
-              <SidebarUserMenuAction disabled icon={<LogOut size={15} />} label="退出登录" onClick={() => undefined} />
-            </SidebarUserMenu>
-          }
-          mobile={{
-            menuOpen: false,
-            onToggleMenu: () => undefined,
-            subtitle: APP_BRAND.subtitle,
-            menu: null,
-          }}
-        >
-          <LoadingState variant="page" message="正在加载 Pacta…" />
-        </AppShell>
-      </AccountThemeProvider>
+            </SidebarFolioGroup>
+          </nav>
+        }
+        footer={
+          <SidebarUserMenu
+            userIdentity={{ displayName: shellSnapshot.displayName, role: shellSnapshot.isPlatformAdmin ? '系统管理员' : '普通用户' }}
+          >
+            <SidebarUserMenuAction disabled icon={<LogOut size={15} />} label="退出登录" onClick={() => undefined} />
+          </SidebarUserMenu>
+        }
+        mobile={{
+          menuOpen: false,
+          onToggleMenu: () => undefined,
+          subtitle: APP_BRAND.subtitle,
+          menu: null,
+        }}
+      >
+        <LoadingState variant="page" message="正在加载 Pacta…" />
+      </AppShell>,
     )
   }
 
@@ -742,11 +767,15 @@ export default function App() {
   )
 
   const activeFolioCatalog = FOLIO_CATALOG_MAP[view]
+  if (activeFolioCatalog && activeFolioCatalog !== lastFolioCatalog) {
+    setLastFolioCatalog(activeFolioCatalog)
+  }
+  const mountedFolioCatalog = activeFolioCatalog ?? lastFolioCatalog
 
-  return (
-    <AccountThemeProvider authUserId={bootstrap.actor.authUserId}>
-      <FeishuSettingsProvider>
-        <AppShell
+  return renderShellHost(
+    bootstrap.actor.authUserId,
+    sessionExpired,
+    <AppShell
           brand={APP_BRAND}
           version={getAppReleaseVersion('pacta')}
           collapsed={collapsed}
@@ -768,199 +797,222 @@ export default function App() {
             />
           }
         >
-          <ContentRefreshTransition transitionKey={view}>
-            <Suspense fallback={<LoadingState variant="page" message="正在加载页面…" />}>
+          <ContentRefreshTransition preserveScroll={false} transitionKey={view}>
             {visitedViews.has('contract-entry') ? (
               <div hidden={view !== 'contract-entry'} style={view === 'contract-entry' ? undefined : { display: 'none' }}>
-                <ContractEntryPage
-                  apiBasePath={TRADA_API_BASE_PATHS.pacta}
-                  sessionExpiredEventName={SESSION_EXPIRED_EVENT}
-                  onNotify={(message, tone) => toast(message, tone === 'error' ? 'error' : tone === 'info' ? 'info' : 'success')}
-                  onContractSaved={() => {
-                    void import('../../../integrations/folioCatalog').then((m) => m.clearFolioCatalogWorkspaceCache())
-                    setDataRefreshKey((k) => k + 1)
-                    void loadBootstrap()
-                  }}
-                  onOpenExistingContract={(contractId) => openContractDetail(contractId)}
-                />
+                <Suspense fallback={<LoadingState variant="page" message="正在加载页面…" />}>
+                  <ContractEntryPage
+                    apiBasePath={TRADA_API_BASE_PATHS.pacta}
+                    sessionExpiredEventName={SESSION_EXPIRED_EVENT}
+                    onNotify={(message, tone) => toast(message, tone === 'error' ? 'error' : tone === 'info' ? 'info' : 'success')}
+                    onContractSaved={() => {
+                      void import('../../../integrations/folioCatalog').then((m) => m.clearFolioCatalogWorkspaceCache())
+                      setDataRefreshKey((k) => k + 1)
+                      void loadBootstrap()
+                    }}
+                    onOpenExistingContract={(contractId) => openContractDetail(contractId)}
+                  />
+                </Suspense>
               </div>
             ) : null}
 
             {visitedViews.has('groups') ? (
               <div hidden={view !== 'groups'} style={view === 'groups' ? undefined : { display: 'none' }}>
-                <ContractGroupsPage
-                  actor={bootstrap.actor}
-                  catalog={bootstrap.catalog}
-                  refreshKey={dataRefreshKey}
-                  initialDealId={deepLinkDealId}
-                  onClearInitialDealId={() => setDeepLinkDealId(null)}
-                  onOpenContract={(folioContractId) => openContractDetail(folioContractId)}
-                  onLaunchOrderEntry={launchOrderEntry}
-                  onOpenOtherCostsForDeal={(dealId) => {
-                    setDeepLinkDealId(dealId)
-                    setView('other-costs')
-                  }}
-                  onDataChanged={() => void loadBootstrap({ background: true })}
-                />
+                <Suspense fallback={<LoadingState variant="page" message="正在加载页面…" />}>
+                  <ContractGroupsPage
+                    actor={bootstrap.actor}
+                    catalog={bootstrap.catalog}
+                    refreshKey={dataRefreshKey}
+                    initialDealId={deepLinkDealId}
+                    onClearInitialDealId={() => setDeepLinkDealId(null)}
+                    onOpenContract={(folioContractId) => openContractDetail(folioContractId)}
+                    onLaunchOrderEntry={launchOrderEntry}
+                    onOpenOtherCostsForDeal={(dealId) => {
+                      setDeepLinkDealId(dealId)
+                      setView('other-costs')
+                    }}
+                    onDataChanged={() => void loadBootstrap({ background: true })}
+                  />
+                </Suspense>
               </div>
             ) : null}
 
             {visitedViews.has('contracts') ? (
               <div hidden={view !== 'contracts'} style={view === 'contracts' ? undefined : { display: 'none' }}>
-                <ContractsOrdersPage
-                  kindFilter={kindFilter}
-                  refreshKey={dataRefreshKey}
-                  initialActiveContractId={activeContractTabId}
-                  openContractRequest={openContractRequest}
-                  onClearOpenContractRequest={() => setOpenContractRequest(null)}
-                  onActiveContractIdChange={setActiveContractTabId}
-                  onKindFilterChange={setKindFilter}
-                  onOpenDeal={(dealId) => {
-                    setDeepLinkDealId(dealId)
-                    setView('groups')
-                  }}
-                  onOpenDispatchBatch={openDispatchBatch}
-                  onLaunchOrderEntry={launchOrderEntry}
-                  onDataChanged={() => void loadBootstrap({ background: true })}
-                />
+                <Suspense fallback={<LoadingState variant="page" message="正在加载页面…" />}>
+                  <ContractsOrdersPage
+                    kindFilter={kindFilter}
+                    refreshKey={dataRefreshKey}
+                    initialActiveContractId={activeContractTabId}
+                    openContractRequest={openContractRequest}
+                    onClearOpenContractRequest={() => setOpenContractRequest(null)}
+                    onActiveContractIdChange={setActiveContractTabId}
+                    onKindFilterChange={setKindFilter}
+                    onOpenDeal={(dealId) => {
+                      setDeepLinkDealId(dealId)
+                      setView('groups')
+                    }}
+                    onOpenDispatchBatch={openDispatchBatch}
+                    onLaunchOrderEntry={launchOrderEntry}
+                    onDataChanged={() => void loadBootstrap({ background: true })}
+                  />
+                </Suspense>
               </div>
             ) : null}
 
             {visitedViews.has('draft') ? (
               <div hidden={view !== 'draft'} style={view === 'draft' ? undefined : { display: 'none' }}>
-                <DocumentTabsBar
-                  label="制单草稿"
-                  options={draftTabs.map<WorkspaceTab<string>>((t) => ({
-                    value: t.id,
-                    label: t.label,
-                    closable: draftTabs.length > 1,
-                    dirty: t.dirty,
-                  }))}
-                  value={activeDraftTabId}
-                  onChange={setActiveDraftTabId}
-                  onCloseTab={handleCloseDraftTab}
-                  onAddTab={handleAddDraftTab}
-                  addTabLabel="新建制单草稿"
-                />
-                {draftTabs.map((tab) => {
-                  const isTabActive = activeDraftTabId === tab.id
-                  return (
-                    <div key={tab.id} hidden={!isTabActive} style={isTabActive ? undefined : { display: 'none' }}>
-                      <PactaDraftWorkbenchPage
-                        bootstrap={bootstrap}
-                        launch={tab.launch}
-                        persistSession={tab.id === 'draft-1'}
-                        onClearLaunch={() =>
-                          setDraftTabs((prev) => prev.map((t) => (t.id === tab.id ? { ...t, launch: null } : t)))
-                        }
-                        onDirtyChange={(dirty) =>
-                          setDraftTabs((prev) =>
-                            prev.map((t) => (t.id === tab.id && t.dirty !== dirty ? { ...t, dirty } : t)),
-                          )
-                        }
-                        onDataChanged={() => {
-                          setDataRefreshKey((k) => k + 1)
-                          void loadBootstrap({ background: true })
-                        }}
-                      />
-                    </div>
-                  )
-                })}
+                <Suspense fallback={<LoadingState variant="page" message="正在加载页面…" />}>
+                  <DocumentTabsBar
+                    label="制单草稿"
+                    options={draftTabs.map<WorkspaceTab<string>>((t) => ({
+                      value: t.id,
+                      label: t.label,
+                      closable: draftTabs.length > 1,
+                      dirty: t.dirty,
+                    }))}
+                    value={activeDraftTabId}
+                    onChange={setActiveDraftTabId}
+                    onCloseTab={handleCloseDraftTab}
+                    onAddTab={handleAddDraftTab}
+                    addTabLabel="新建制单草稿"
+                  />
+                  {draftTabs.map((tab) => {
+                    const isTabActive = activeDraftTabId === tab.id
+                    return (
+                      <div key={tab.id} hidden={!isTabActive} style={isTabActive ? undefined : { display: 'none' }}>
+                        <PactaDraftWorkbenchPage
+                          bootstrap={bootstrap}
+                          launch={tab.launch}
+                          persistSession={tab.id === 'draft-1'}
+                          onClearLaunch={() =>
+                            setDraftTabs((prev) => prev.map((t) => (t.id === tab.id ? { ...t, launch: null } : t)))
+                          }
+                          onDirtyChange={(dirty) =>
+                            setDraftTabs((prev) =>
+                              prev.map((t) => (t.id === tab.id && t.dirty !== dirty ? { ...t, dirty } : t)),
+                            )
+                          }
+                          onDataChanged={() => {
+                            setDataRefreshKey((k) => k + 1)
+                            void loadBootstrap({ background: true })
+                          }}
+                        />
+                      </div>
+                    )
+                  })}
+                </Suspense>
               </div>
             ) : null}
 
             {visitedViews.has('orders') ? (
               <div hidden={view !== 'orders'} style={view === 'orders' ? undefined : { display: 'none' }}>
-                <OrdersPage
-                  refreshKey={dataRefreshKey}
-                  onLaunchOrderEntry={launchOrderEntry}
-                  onOpenDispatchBatch={openDispatchBatch}
-                  onDataChanged={() => void loadBootstrap({ background: true })}
-                />
+                <Suspense fallback={<LoadingState variant="page" message="正在加载页面…" />}>
+                  <OrdersPage
+                    refreshKey={dataRefreshKey}
+                    onLaunchOrderEntry={launchOrderEntry}
+                    onOpenDispatchBatch={openDispatchBatch}
+                    onDataChanged={() => void loadBootstrap({ background: true })}
+                  />
+                </Suspense>
               </div>
             ) : null}
 
             {visitedViews.has('dispatch') ? (
               <div hidden={view !== 'dispatch'} style={view === 'dispatch' ? undefined : { display: 'none' }}>
-                <DispatchTransportPage
-                  refreshKey={dataRefreshKey}
-                  onLaunchOrderEntry={launchOrderEntry}
-                  onOpenVehicleFreight={(vehicleGroupId) => {
-                    setDeepLinkVehicleGroupId(vehicleGroupId)
-                    setView('freight')
-                  }}
-                  onOpenVariances={() => setView('variances')}
-                  onDataChanged={() => void loadBootstrap({ background: true })}
-                />
+                <Suspense fallback={<LoadingState variant="page" message="正在加载页面…" />}>
+                  <DispatchTransportPage
+                    refreshKey={dataRefreshKey}
+                    onLaunchOrderEntry={launchOrderEntry}
+                    onOpenVehicleFreight={(vehicleGroupId) => {
+                      setDeepLinkVehicleGroupId(vehicleGroupId)
+                      setView('freight')
+                    }}
+                    onOpenVariances={() => setView('variances')}
+                    onDataChanged={() => void loadBootstrap({ background: true })}
+                  />
+                </Suspense>
               </div>
             ) : null}
 
             {visitedViews.has('pending') ? (
               <div hidden={view !== 'pending'} style={view === 'pending' ? undefined : { display: 'none' }}>
-                <PendingAttributionPage onDataChanged={() => void loadBootstrap({ background: true })} />
+                <Suspense fallback={<LoadingState variant="page" message="正在加载页面…" />}>
+                  <PendingAttributionPage onDataChanged={() => void loadBootstrap({ background: true })} />
+                </Suspense>
               </div>
             ) : null}
 
             {(['freight', 'other-costs', 'variances'] as const).map((costMode) =>
               visitedViews.has(costMode) ? (
                 <div key={costMode} hidden={view !== costMode} style={view === costMode ? undefined : { display: 'none' }}>
-                  <CostsVariancesPage
-                    mode={costMode}
-                    initialVehicleGroupId={deepLinkVehicleGroupId}
-                    initialDealId={deepLinkDealId}
-                    initialContractId={deepLinkContractId}
-                    onClearDeepLink={() => {
-                      setDeepLinkVehicleGroupId(null)
-                      setDeepLinkDealId(null)
-                      setDeepLinkContractId(null)
-                    }}
-                    onDataChanged={() => void loadBootstrap({ background: true })}
-                  />
+                  <Suspense fallback={<LoadingState variant="page" message="正在加载页面…" />}>
+                    <CostsVariancesPage
+                      mode={costMode}
+                      initialVehicleGroupId={deepLinkVehicleGroupId}
+                      initialDealId={deepLinkDealId}
+                      initialContractId={deepLinkContractId}
+                      onClearDeepLink={() => {
+                        setDeepLinkVehicleGroupId(null)
+                        setDeepLinkDealId(null)
+                        setDeepLinkContractId(null)
+                      }}
+                      onDataChanged={() => void loadBootstrap({ background: true })}
+                    />
+                  </Suspense>
                 </div>
               ) : null,
             )}
 
-            {activeFolioCatalog ? (
-              <FolioCatalogWorkspace
-                key={view}
-                catalogKey={activeFolioCatalog.catalogKey}
-                presetFilter={activeFolioCatalog.presetFilter}
-                title={activeFolioCatalog.title}
-                toastEventName={TOAST_EVENT}
-                onRecordMutated={() => void loadBootstrap()}
-              />
+            {mountedFolioCatalog ? (
+              <div hidden={!activeFolioCatalog} style={activeFolioCatalog ? undefined : { display: 'none' }}>
+                <Suspense fallback={<LoadingState variant="page" message="正在加载共同资料…" />}>
+                  <FolioCatalogWorkspace
+                    catalogKey={mountedFolioCatalog.catalogKey}
+                    presetFilter={mountedFolioCatalog.presetFilter}
+                    title={mountedFolioCatalog.title}
+                    toastEventName={TOAST_EVENT}
+                    onRecordMutated={() => void loadBootstrap({ background: true })}
+                  />
+                </Suspense>
+              </div>
             ) : null}
 
-            {view === 'folio-signing-assets' ? (
-              <FolioSigningAssetsWorkspace
-                title="印章与签名"
-                sourceApp="pacta"
-                toastEventName={TOAST_EVENT}
-                onAssetMutated={() => {
-                  void loadBootstrap()
-                }}
-              />
+            {visitedViews.has('folio-signing-assets') ? (
+              <div hidden={view !== 'folio-signing-assets'} style={view === 'folio-signing-assets' ? undefined : { display: 'none' }}>
+                <Suspense fallback={<LoadingState variant="page" message="正在加载印章与签名…" />}>
+                  <FolioSigningAssetsWorkspace
+                    title="印章与签名"
+                    sourceApp="pacta"
+                    toastEventName={TOAST_EVENT}
+                    onAssetMutated={() => {
+                      void loadBootstrap({ background: true })
+                    }}
+                  />
+                </Suspense>
+              </div>
             ) : null}
 
             {view === 'preferences' ? (
-              <PreferencesPage
-                catalog={bootstrap.catalog}
-                preferences={bootstrap.preferences}
-                signatures={bootstrap.personalSignatures}
-                onUpdated={() => void loadBootstrap()}
-              />
+              <Suspense fallback={<LoadingState variant="page" message="正在加载页面…" />}>
+                <PreferencesPage
+                  catalog={bootstrap.catalog}
+                  preferences={bootstrap.preferences}
+                  signatures={bootstrap.personalSignatures}
+                  onUpdated={() => void loadBootstrap()}
+                />
+              </Suspense>
             ) : null}
 
             {view === 'settings' && isAdmin ? (
-              <PactaSettingsPage
-                catalog={bootstrap.catalog}
-                onDataChanged={() => void loadBootstrap()}
-              />
+              <Suspense fallback={<LoadingState variant="page" message="正在加载页面…" />}>
+                <PactaSettingsPage
+                  catalog={bootstrap.catalog}
+                  onDataChanged={() => void loadBootstrap()}
+                />
+              </Suspense>
             ) : null}
-            </Suspense>
           </ContentRefreshTransition>
-        </AppShell>
-      </FeishuSettingsProvider>
-    </AccountThemeProvider>
+        </AppShell>,
   )
 }

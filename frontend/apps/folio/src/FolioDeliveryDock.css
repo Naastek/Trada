@@ -1,16 +1,20 @@
-/* 04 方案：Folio 底栏粘性交付坞（左状态读数/模拟声明 + 右操作收口，贴合工作区底缘） */
-:is(.app-shell__main-viewport, .folio-embedded__viewport):has(> .folio-delivery-dock) {
+/* 04 方案：Folio 底栏粘性交付坞（左状态读数/模拟声明 + 右操作收口，贴合工作区底缘）
+ * 始终保持稳定的 flex 列布局，避免切入/切出 signing-assets 或异步 taskCounts 返回时
+ * 在 block 与 flex 布局间动态切换引起整页高度与滚动跳动。
+ */
+.app-shell__main-viewport,
+.folio-embedded__viewport {
   display: flex;
   flex-direction: column;
 }
 
-:is(.app-shell__main-viewport, .folio-embedded__viewport):has(> .folio-delivery-dock) > .trada-content-transition {
+:is(.app-shell__main-viewport, .folio-embedded__viewport) > .trada-content-transition {
   flex: 1 0 auto;
   display: flex;
   flex-direction: column;
 }
 
-:is(.app-shell__main-viewport, .folio-embedded__viewport):has(> .folio-delivery-dock) .workspace {
+:is(.app-shell__main-viewport, .folio-embedded__viewport) .workspace {
   min-height: 0;
   flex: 1 0 auto;
 }

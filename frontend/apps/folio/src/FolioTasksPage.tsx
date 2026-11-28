@@ -338,7 +338,7 @@ export function FolioTasksPage({
       </span>
     </div>
     {error ? <ErrorState message={error} action={<Button onClick={() => void load()}>重试</Button>} /> : null}
-    {loading ? <LoadingState message="正在加载待处理事项" /> : null}
+    {loading && visibleTasks.length === 0 ? <LoadingState message="正在加载待处理事项" /> : null}
     {!loading && !error && visibleTasks.length === 0 ? <EmptyState title="暂无待处理事项" message="当前筛选条件下没有需要处理的事项。" /> : null}
     <ol className="folio-tasks__list" aria-label="待处理事项列表">{visibleTasks.map(task => {
       const open = expanded === task.id

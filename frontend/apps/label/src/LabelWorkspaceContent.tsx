@@ -7,7 +7,7 @@ import { Button, SegmentedControl, TextAction } from '@trada/ui/controls'
 import { CheckboxField, Field, FormGrid, NumericField, SelectField, TextAreaField } from '@trada/ui/form'
 import { PageActions } from '@trada/ui/layout'
 import { Modal, ModalActions, Page, Panel } from '@trada/ui/surfaces'
-import { ErrorState, InlineStatus, LoadingState } from '@trada/ui/states'
+import { ErrorState, InlineStatus } from '@trada/ui/states'
 import { TOAST_EVENT } from './api'
 import { kindNames, makeField, makeTemplate, templatePlan, type Catalog, type Kind, type LabelContent, type LabelField, type Template } from './model'
 
@@ -212,7 +212,7 @@ export function LabelWorkspaceContent({
       </Modal>
       <Modal title="删除当前样品" open={removeOpen} onClose={() => onSetRemoveOpen(false)}><p>将移除样品 {activeIndex + 1} 的内容，其余样品保留。</p><ModalActions><Button onClick={() => onSetRemoveOpen(false)}>取消</Button><Button variant="danger" onClick={onRemoveSample}>删除样品</Button></ModalActions></Modal>
       {folioEditor ? (
-        <Suspense fallback={<LoadingState variant="inline" message="正在打开 Folio 编辑器…" />}>
+        <Suspense fallback={null}>
           <FolioRecordEditorModal
             open={Boolean(folioEditor)}
             catalogKey="entities"

@@ -60,10 +60,28 @@ const VIEW_LOADING_PLACEHOLDER_SELECTOR = [
   '[aria-busy="true"]:not(button):not([role="button"]):not(input):not(select):not(textarea)',
 ].join(',')
 
+function isNodeInHiddenSubtree(node: Element, boundary: HTMLElement): boolean {
+  let current: Element | null = node
+  while (current && current !== boundary) {
+    if (current instanceof HTMLElement) {
+      if (current.hidden || current.style.display === 'none' || current.getAttribute('aria-hidden') === 'true') {
+        return true
+      }
+    }
+    current = current.parentElement
+  }
+  return false
+}
+
 function isTransitionSubtreeLoading(container: HTMLElement | null): boolean {
   if (!container) return false
   if (container.childElementCount === 0 && !(container.textContent?.trim())) return true
-  return Boolean(container.querySelector(VIEW_LOADING_PLACEHOLDER_SELECTOR))
+  const matches = container.querySelectorAll(VIEW_LOADING_PLACEHOLDER_SELECTOR)
+  for (let index = 0; index < matches.length; index += 1) {
+    const node = matches.item(index)
+    if (node && !isNodeInHiddenSubtree(node, container)) return true
+  }
+  return false
 }
 
 export function ContentRefreshTransition({
@@ -131,7 +149,7 @@ export function ContentRefreshTransition({
   }, [])
 
   useLayoutEffect(() => {
-    if (preserveScroll || !window.matchMedia?.('(max-width: 1023px)').matches) return
+    if (preserveScroll) return
     const viewport = transitionRef.current?.closest<HTMLElement>('.app-shell__main-viewport')
     if (!viewport) return
 

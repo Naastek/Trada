@@ -60,10 +60,13 @@ function MasterDataPage({ data, reload, section, canManage = true }: { data: App
   const [pendingAdoption, setPendingAdoption] = useState<PendingAdoption | null>(null)
   const [selectedProductId, setSelectedProductId] = useState(() => resolveProductSelection(data.products, readSelectedProductId(), readProductFamily()).id)
   const [activeProductFamily, setActiveProductFamily] = useState(() => resolveProductSelection(data.products, readSelectedProductId(), readProductFamily()).family)
+  const effectiveProductSelection = section === 'products'
+    ? resolveProductSelection(data.products, selectedProductId, activeProductFamily)
+    : { id: selectedProductId, family: activeProductFamily }
   const productRows = useMemo(() => [...data.products].sort((left, right) => left.product_name.localeCompare(right.product_name, 'zh-Hans-CN')), [data.products])
   const productFamilies = useMemo(() => [...new Set(productRows.map(productFamily))], [productRows])
-  const visibleProductRows = useMemo(() => activeProductFamily === 'all' ? productRows : productRows.filter((row) => productFamily(row) === activeProductFamily), [activeProductFamily, productRows])
-  const selectedProduct = data.products.find((row) => row.id === selectedProductId)
+  const visibleProductRows = useMemo(() => effectiveProductSelection.family === 'all' ? productRows : productRows.filter((row) => productFamily(row) === effectiveProductSelection.family), [effectiveProductSelection.family, productRows])
+  const selectedProduct = data.products.find((row) => row.id === effectiveProductSelection.id)
 
   const onHistoryNavigation = useEffectEvent(() => {
     const next = resolveProductSelection(data.products, readSelectedProductId(), readProductFamily())

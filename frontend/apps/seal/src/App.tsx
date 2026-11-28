@@ -137,6 +137,7 @@ export default function App() {
   const [finalizedBatchFiles, setFinalizedBatchFiles] = useState<FeishuBatchFinalizeFile[] | null>(null)
   const [feishuBatch, setFeishuBatch] = useState<FeishuBatchWorkbench | null>(null)
   const [activeView, setActiveView] = useState<ViewKey>(initialView)
+  const [visitedAssetsView, setVisitedAssetsView] = useState(() => activeView === 'assets')
   const [activeCaseId, setActiveCaseId] = useState('')
   const [assetKind, setAssetKind] = useState<SealAssetVersion['kind']>('stamp')
   const [caseForm, setCaseForm] = useState({ sealReason: '' })
@@ -576,53 +577,78 @@ export default function App() {
   }, [activeView, integrationEmbed])
   useFeishuIntegrationEmbed({ enabled: integrationEmbed, sessionExpired: sessionExpired || needsLogin, sessionExpiredEvent: SESSION_EXPIRED_EVENT, prepareLeave: () => feishuWorkspaceRef.current?.prepareLeave() ?? Promise.resolve(true) })
 
+  if (activeView === 'assets' && !visitedAssetsView) {
+    setVisitedAssetsView(true)
+  }
+
+  const renderShellHost = (authUserId: string | null, providerKey: string, disabled: boolean, children: import('react').ReactNode) => (
+    <AccountThemeProvider toastEventName="seal:toast" authUserId={authUserId}>
+      <FeishuSettingsProvider key={providerKey} disabled={disabled}>
+        {children}
+      </FeishuSettingsProvider>
+    </AccountThemeProvider>
+  )
+
   if (isLoading && !shellSnapshot) {
     return <FullscreenState loading><LoadingState message="正在加载 Seal…" /></FullscreenState>
   }
 
   if (isLoading && shellSnapshot) {
-    return (
-      <AccountThemeProvider toastEventName="seal:toast" authUserId={shellSnapshot.authUserId}>
-        <AppShell
-            collapsed={sidebarCollapsed}
-            onToggleCollapsed={() => setSidebarCollapsed((value) => !value)}
-            brand={APP_BRAND}
-            appSwitchOptions={APP_SWITCH_OPTIONS}
-            version={getAppReleaseVersion('seal')}
-            nav={
-              <nav className="nav-list sidebar-main-nav" aria-label="Seal 导航">
-                <SidebarNavGroup label="用印工作">
-                  {SEAL_NAV_ITEMS.filter((item) => item.view !== 'assets' && item.view !== 'feishu').map(({ view, label, icon: Icon }) => (
-                    <div
-                      aria-hidden="true"
-                      className={activeView === view ? 'nav-item active' : 'nav-item'}
-                      key={view}
-                    >
-                      <Icon size={16} />
-                      <span className="nav-item__label">{label}</span>
-                    </div>
-                  ))}
-                </SidebarNavGroup>
-              </nav>
-            }
-            footer={
-              <SidebarUserMenu
-                userIdentity={{ displayName: shellSnapshot.displayName, role: shellSnapshot.isPlatformAdmin ? '系统管理员' : '普通用户' }}
-              >
-                <SidebarUserMenuAction disabled label="退出登录" icon={<LogOut size={15} />} onClick={() => undefined} />
-              </SidebarUserMenu>
-            }
-            mobile={{
-              menuOpen: false,
-              onToggleMenu: () => undefined,
-              subtitle: viewLabel(activeView),
-              navLabel: '手机导航',
-              menu: null,
-            }}
-          >
-            <LoadingState variant="page" message="正在加载 Seal…" />
-          </AppShell>
-      </AccountThemeProvider>
+    return renderShellHost(
+      shellSnapshot.authUserId,
+      shellSnapshot.authUserId ?? 'anonymous',
+      true,
+      <AppShell
+          collapsed={sidebarCollapsed}
+          onToggleCollapsed={() => setSidebarCollapsed((value) => !value)}
+          brand={APP_BRAND}
+          appSwitchOptions={APP_SWITCH_OPTIONS}
+          version={getAppReleaseVersion('seal')}
+          nav={
+            <nav className="nav-list sidebar-main-nav" aria-label="Seal 导航">
+              <SidebarNavGroup label="用印工作">
+                {SEAL_NAV_ITEMS.filter((item) => item.view !== 'assets' && item.view !== 'feishu').map(({ view, label, icon: Icon }) => (
+                  <div
+                    aria-hidden="true"
+                    className={activeView === view ? 'nav-item active' : 'nav-item'}
+                    key={view}
+                  >
+                    <Icon size={16} />
+                    <span className="nav-item__label">{label}</span>
+                  </div>
+                ))}
+              </SidebarNavGroup>
+              <SidebarFolioGroup label="Folio">
+                {SEAL_NAV_ITEMS.filter((item) => item.view === 'assets').map(({ view, label, icon: Icon }) => (
+                  <div
+                    aria-hidden="true"
+                    className={activeView === view ? 'nav-item active' : 'nav-item'}
+                    key={view}
+                  >
+                    <Icon size={16} />
+                    <span className="nav-item__label">{label}</span>
+                  </div>
+                ))}
+              </SidebarFolioGroup>
+            </nav>
+          }
+          footer={
+            <SidebarUserMenu
+              userIdentity={{ displayName: shellSnapshot.displayName, role: shellSnapshot.isPlatformAdmin ? '系统管理员' : '普通用户' }}
+            >
+              <SidebarUserMenuAction disabled label="退出登录" icon={<LogOut size={15} />} onClick={() => undefined} />
+            </SidebarUserMenu>
+          }
+          mobile={{
+            menuOpen: false,
+            onToggleMenu: () => undefined,
+            subtitle: viewLabel(activeView),
+            navLabel: '手机导航',
+            menu: null,
+          }}
+        >
+          <LoadingState variant="page" message="正在加载 Seal…" />
+        </AppShell>,
     )
   }
 
@@ -672,8 +698,11 @@ export default function App() {
           ? '用印归档'
           : '印章与签名'
 
-  return (
-    <AccountThemeProvider toastEventName="seal:toast" authUserId={bootstrap.currentUser.authUserId}><FeishuSettingsProvider key={bootstrap.currentUser.username} disabled={sessionExpired}><FeishuSettingsBridge actionRef={feishuSettingsRef} />{integrationContent ?? <AppShell
+  return renderShellHost(
+    bootstrap.currentUser.authUserId ?? '',
+    bootstrap.currentUser.authUserId ?? bootstrap.currentUser.username,
+    sessionExpired,
+    <><FeishuSettingsBridge actionRef={feishuSettingsRef} />{integrationContent ?? <AppShell
       collapsed={sidebarCollapsed}
       onToggleCollapsed={() => setSidebarCollapsed((value) => !value)}
       brand={APP_BRAND}
@@ -712,6 +741,7 @@ export default function App() {
                   key={view}
                   title={allowed ? undefined : ADMIN_ONLY_VIEWS.has(view) ? '仅系统管理员可进入' : '当前账号无进入权限'}
                   type="button"
+                  {...(allowed ? getPreloadProps(view) : undefined)}
                   onClick={() => requestLeave({ type: 'view', view })}
                 >
                   <Icon size={16} />
@@ -805,16 +835,19 @@ export default function App() {
       }
     >
       <ContentRefreshTransition preserveScroll={false} transitionKey={activeView}>
-        {activeView === 'assets' && activeViewAccessible ? (
-          <Suspense fallback={<LoadingState variant="page" message="正在加载印章与签名…" />}>
-            <LazyFolioSigningAssetsWorkspace
-              title="印章与签名"
-              sourceApp="seal"
-              toastEventName="seal:toast"
-              onAssetMutated={() => void loadBootstrap(true)}
-            />
-          </Suspense>
-        ) : (
+        {visitedAssetsView && canOpenView('assets') ? (
+          <div hidden={!(activeView === 'assets' && activeViewAccessible)} style={activeView === 'assets' && activeViewAccessible ? undefined : { display: 'none' }}>
+            <Suspense fallback={<LoadingState variant="page" message="正在加载印章与签名…" />}>
+              <LazyFolioSigningAssetsWorkspace
+                title="印章与签名"
+                sourceApp="seal"
+                toastEventName="seal:toast"
+                onAssetMutated={() => void loadBootstrap(true)}
+              />
+            </Suspense>
+          </div>
+        ) : null}
+        {activeView === 'assets' && activeViewAccessible ? null : (
         <Page
           title={activeViewTitle}
           action={!activeViewAccessible ? null : activeView === 'workbench' ? (
@@ -1096,6 +1129,6 @@ export default function App() {
         </Page>
         )}
       </ContentRefreshTransition>
-    </AppShell>}</FeishuSettingsProvider></AccountThemeProvider>
+    </AppShell>}</>,
   )
 }

@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useState, type ReactNode } from "react"
 import { TRADA_API_BASE_PATHS } from "@trada/shared/runtimeTopology"
 import { LoadingState } from "@trada/ui/states"
+import { Page } from "@trada/ui/surfaces"
 import type { FolioCatalogKey, FolioEntityPresetFilter } from "../../../../integrations/folioCatalog"
 import { FOLIO_SESSION_EXPIRED_EVENT } from "../../../../integrations/folioCatalog/api"
 import { RICHER_SESSION_EXPIRED_EVENT, type Bootstrap, type TradeDeal } from "../api"
@@ -67,6 +68,7 @@ export function ViewContent({
   businessLedgerView,
   globalLedgerTab,
   contractViewMode,
+  businessMapDealSelected,
   onBusinessLedgerViewChange,
   onGlobalLedgerTabChange,
   onContractViewModeChange,
@@ -79,6 +81,7 @@ export function ViewContent({
   onFolioDirtyChange,
   onFolioRecordMutated,
   onOpenFolioContract,
+  pageTitle,
   pageActions,
   pageNotices,
 }: {
@@ -87,6 +90,7 @@ export function ViewContent({
   businessLedgerView: BusinessLedgerView
   globalLedgerTab: GlobalLedgerTab
   contractViewMode: ContractViewMode
+  businessMapDealSelected?: boolean
   onBusinessLedgerViewChange: (view: BusinessLedgerView) => void
   onGlobalLedgerTabChange: (tab: GlobalLedgerTab) => void
   onContractViewModeChange: (view: ContractViewMode) => void
@@ -99,10 +103,12 @@ export function ViewContent({
   onFolioDirtyChange: (dirty: boolean) => void
   onFolioRecordMutated: () => void
   onOpenFolioContract: (target: { recordId?: string | null; code?: string | null }) => void
+  pageTitle?: string
   pageActions?: ReactNode
   pageNotices?: ReactNode
 }) {
   const [visitedKeepAliveViews, setVisitedKeepAliveViews] = useState<Set<View>>(() => new Set([view]))
+  const [lastFolioConfig, setLastFolioConfig] = useState<(typeof FOLIO_VIEW_CONFIG)[View]>(() => FOLIO_VIEW_CONFIG[view])
   useEffect(() => {
     setVisitedKeepAliveViews((prev) => {
       if (prev.has(view)) return prev
@@ -113,77 +119,119 @@ export function ViewContent({
   }, [view])
 
   const folioConfig = FOLIO_VIEW_CONFIG[view]
+  if (folioConfig && folioConfig !== lastFolioConfig) {
+    setLastFolioConfig(folioConfig)
+  }
+  const mountedFolioConfig = folioConfig ?? lastFolioConfig
+  const fallback = <LoadingState variant="page" message="正在加载视图…" />
+
+  const businessNode = (
+    <Suspense fallback={fallback}>
+      <DealsView boot={boot} ledgerView={businessLedgerView} contractViewMode={contractViewMode} onLedgerViewChange={onBusinessLedgerViewChange} onContractViewModeChange={onContractViewModeChange} onNavigate={onNavigate} onNavigateToGlobalLedger={onNavigateToGlobalLedger} onBusinessMapDealSelectedChange={onBusinessMapDealSelectedChange} onOpenFolioContract={onOpenFolioContract} onOpen={onOpen} onReload={onReload} notices={businessMapDealSelected ? pageNotices : undefined} />
+    </Suspense>
+  )
+
   const keepAliveMainViews = (
     <>
       {visitedKeepAliveViews.has("business") ? (
         <div hidden={view !== "business"} style={view === "business" ? undefined : { display: "none" }}>
-          <DealsView boot={boot} ledgerView={businessLedgerView} contractViewMode={contractViewMode} onLedgerViewChange={onBusinessLedgerViewChange} onContractViewModeChange={onContractViewModeChange} onNavigate={onNavigate} onNavigateToGlobalLedger={onNavigateToGlobalLedger} onBusinessMapDealSelectedChange={onBusinessMapDealSelectedChange} onOpenFolioContract={onOpenFolioContract} onOpen={onOpen} onReload={onReload} notices={pageNotices} />
+          {businessMapDealSelected ? businessNode : <Page title="业务总览" action={pageActions}>{pageNotices}{businessNode}</Page>}
         </div>
       ) : null}
       {visitedKeepAliveViews.has("globalLedger") ? (
         <div hidden={view !== "globalLedger"} style={view === "globalLedger" ? undefined : { display: "none" }}>
-          <GlobalLedgerView boot={boot} tab={globalLedgerTab} contractViewMode={contractViewMode} onTabChange={onGlobalLedgerTabChange} onContractViewModeChange={onContractViewModeChange} onNavigate={onNavigate} onNavigateToBusinessDeal={onNavigateToBusinessDeal} onOpenFolioContract={onOpenFolioContract} onOpen={onOpen} onReload={onReload} actions={pageActions} notices={pageNotices} />
+          <Suspense fallback={fallback}>
+            <GlobalLedgerView boot={boot} tab={globalLedgerTab} contractViewMode={contractViewMode} onTabChange={onGlobalLedgerTabChange} onContractViewModeChange={onContractViewModeChange} onNavigate={onNavigate} onNavigateToBusinessDeal={onNavigateToBusinessDeal} onOpenFolioContract={onOpenFolioContract} onOpen={onOpen} onReload={onReload} actions={pageActions} notices={pageNotices} />
+          </Suspense>
         </div>
       ) : null}
       {visitedKeepAliveViews.has("fulfillmentCosting") ? (
         <div hidden={view !== "fulfillmentCosting"} style={view === "fulfillmentCosting" ? undefined : { display: "none" }}>
-          <FulfillmentCostingView boot={boot} onOpen={onOpen} onReload={onReload} actions={pageActions} notices={pageNotices} />
+          <Suspense fallback={fallback}>
+            <FulfillmentCostingView boot={boot} onOpen={onOpen} onReload={onReload} actions={pageActions} notices={pageNotices} />
+          </Suspense>
         </div>
       ) : null}
       {visitedKeepAliveViews.has("analysis") ? (
         <div hidden={view !== "analysis"} style={view === "analysis" ? undefined : { display: "none" }}>
-          <ManagementCockpitView boot={boot} onNavigateToBusinessDeal={onNavigateToBusinessDeal} onOpen={onOpen} />
+          <Page title="经营驾驶舱" action={pageActions}>
+            {pageNotices}
+            <Suspense fallback={fallback}>
+              <ManagementCockpitView boot={boot} onNavigateToBusinessDeal={onNavigateToBusinessDeal} onOpen={onOpen} />
+            </Suspense>
+          </Page>
         </div>
       ) : null}
       {visitedKeepAliveViews.has("finance") ? (
         <div hidden={view !== "finance"} style={view === "finance" ? undefined : { display: "none" }}>
-          <FinanceRemindersView boot={boot} onNavigateToBusinessDeal={onNavigateToBusinessDeal} onOpen={onOpen} onReload={onReload} />
+          <Page title="财务台账" action={pageActions}>
+            {pageNotices}
+            <Suspense fallback={fallback}>
+              <FinanceRemindersView boot={boot} onNavigateToBusinessDeal={onNavigateToBusinessDeal} onOpen={onOpen} onReload={onReload} />
+            </Suspense>
+          </Page>
         </div>
       ) : null}
       {visitedKeepAliveViews.has("settings") ? (
         <div hidden={view !== "settings"} style={view === "settings" ? undefined : { display: "none" }}>
-          <SettingsView boot={boot} onReload={onReload} onOpen={onOpen} />
+          <Page title="系统设置" action={pageActions}>
+            {pageNotices}
+            <Suspense fallback={fallback}>
+              <SettingsView boot={boot} onReload={onReload} onOpen={onOpen} />
+            </Suspense>
+          </Page>
+        </div>
+      ) : null}
+      {mountedFolioConfig ? (
+        <div hidden={!folioConfig} style={folioConfig ? undefined : { display: "none" }}>
+          {pageNotices}
+          <Suspense fallback={fallback}>
+            <FolioCatalogWorkspace
+              catalogKey={mountedFolioConfig.catalogKey}
+              presetFilter={mountedFolioConfig.presetFilter}
+              title={mountedFolioConfig.title}
+              toastEventName={RICHER_TOAST_EVENT}
+              readOnly
+              onDirtyChange={onFolioDirtyChange}
+              onRecordMutated={onFolioRecordMutated}
+              renderContractModal={
+                mountedFolioConfig.catalogKey === "contracts"
+                  ? (modalProps) => (
+                      <Suspense fallback={null}>
+                        <ContractEditorModal
+                          apiBasePath={TRADA_API_BASE_PATHS.folio}
+                          sessionExpiredEventName={FOLIO_SESSION_EXPIRED_EVENT}
+                          {...modalProps}
+                          readOnly
+                        />
+                      </Suspense>
+                    )
+                  : undefined
+              }
+            />
+          </Suspense>
         </div>
       ) : null}
     </>
   )
 
-  let content: ReactNode
-  if (folioConfig) {
+  let content: ReactNode = null
+  if (view === "entry") {
     content = (
-      <>
-        {pageNotices}
-        <FolioCatalogWorkspace
-          key={view}
-          catalogKey={folioConfig.catalogKey}
-          presetFilter={folioConfig.presetFilter}
-          title={folioConfig.title}
-          toastEventName={RICHER_TOAST_EVENT}
-          readOnly
-          onDirtyChange={onFolioDirtyChange}
-          onRecordMutated={onFolioRecordMutated}
-          renderContractModal={
-            folioConfig.catalogKey === "contracts"
-              ? (modalProps) => (
-                  <ContractEditorModal
-                    apiBasePath={TRADA_API_BASE_PATHS.folio}
-                    sessionExpiredEventName={FOLIO_SESSION_EXPIRED_EVENT}
-                    {...modalProps}
-                    readOnly
-                  />
-                )
-              : undefined
-          }
-        />
-      </>
+      <Suspense fallback={fallback}>
+        <ContractEditorModal apiBasePath={TRADA_API_BASE_PATHS.richer} sessionExpiredEventName={RICHER_SESSION_EXPIRED_EVENT} open contractId={null} onClose={() => onNavigate("business")} onOpenDuplicateContract={() => onNavigate("business")} onSaved={() => { onReload(); onNavigate("business") }} />
+      </Suspense>
     )
-  } else if (view === "business" || view === "globalLedger" || view === "fulfillmentCosting" || view === "analysis" || view === "finance" || view === "settings") {
-    content = null
-  } else if (view === "entry") {
-    content = <ContractEditorModal apiBasePath={TRADA_API_BASE_PATHS.richer} sessionExpiredEventName={RICHER_SESSION_EXPIRED_EVENT} open contractId={null} onClose={() => onNavigate("business")} onOpenDuplicateContract={() => onNavigate("business")} onSaved={() => { onReload(); onNavigate("business") }} />
-  } else {
-    content = <AccessView boot={boot} />
+  } else if (!folioConfig && view !== "business" && view !== "globalLedger" && view !== "fulfillmentCosting" && view !== "analysis" && view !== "finance" && view !== "settings") {
+    content = (
+      <Page title={pageTitle ?? "Richer"} action={pageActions}>
+        {pageNotices}
+        <Suspense fallback={fallback}>
+          <AccessView boot={boot} />
+        </Suspense>
+      </Page>
+    )
   }
 
-  return <Suspense fallback={<LoadingState variant="page" message="正在加载视图…" />}>{keepAliveMainViews}{content}</Suspense>
+  return <>{keepAliveMainViews}{content}</>
 }

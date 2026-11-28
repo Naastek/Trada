@@ -78,6 +78,23 @@ function productFallback(productId: string): Product {
   }
 }
 
+function buildAcceptedDrafts(
+  bindings: AppData['bindings'],
+  productById: Map<string, Product>,
+): AcceptedProductDraft[] {
+  return bindings
+    .map((binding) => ({
+      productId: binding.product_id,
+      substituteProductIds: cleanProductIds(binding.substitute_product_ids),
+    }))
+    .sort((left, right) => {
+      const leftProduct = productById.get(left.productId)
+      const rightProduct = productById.get(right.productId)
+      return productLabel(leftProduct ?? productFallback(left.productId))
+        .localeCompare(productLabel(rightProduct ?? productFallback(right.productId)))
+    })
+}
+
 export function CustomerCenterPage({ data, reload, title = '往来集团', canManage = true }: { data: AppData; reload: () => Promise<void>; title?: string; canManage?: boolean }) {
   const [selectedCustomerId, setSelectedCustomerId] = useState(() => {
     const requestedCustomerId = readCustomerId()
@@ -85,7 +102,27 @@ export function CustomerCenterPage({ data, reload, title = '往来集团', canMa
   })
   const [activeSection, setActiveSection] = useState<CustomerSection>(() => readCustomerSection())
 
-  const [acceptedDrafts, setAcceptedDrafts] = useState<AcceptedProductDraft[]>([])
+  const productOptions = activeProducts(data)
+  const activeProductIds = new Set(productOptions.map((row) => row.id))
+  const visibleBindings = data.bindings.filter((row) => activeProductIds.has(row.product_id))
+  const effectiveCustomerId = data.customers.some((row) => row.id === selectedCustomerId)
+    ? selectedCustomerId
+    : data.customers[0]?.id ?? ''
+  const selectedBindings = visibleBindings.filter((row) => row.customer_id === effectiveCustomerId)
+  const selectedBindingKey = selectedBindings
+    .map((row) => `${row.product_id}:${cleanProductIds(row.substitute_product_ids).join(',')}`)
+    .sort()
+    .join('|')
+  const productById = useMemo(() => new Map(productOptions.map((row) => [row.id, row])), [productOptions])
+  const draftSyncKey = `${effectiveCustomerId}::${selectedBindingKey}`
+  const [syncedDraftKey, setSyncedDraftKey] = useState(draftSyncKey)
+  const [acceptedDrafts, setAcceptedDrafts] = useState<AcceptedProductDraft[]>(() =>
+    buildAcceptedDrafts(selectedBindings, productById),
+  )
+  if (syncedDraftKey !== draftSyncKey) {
+    setSyncedDraftKey(draftSyncKey)
+    setAcceptedDrafts(buildAcceptedDrafts(selectedBindings, productById))
+  }
   const [draggedSubstitute, setDraggedSubstitute] = useState<{ productId: string; substituteProductId: string } | null>(null)
   const [message, setMessage] = useState('')
   const [savingAcceptedProducts, setSavingAcceptedProducts] = useState(false)
@@ -94,17 +131,8 @@ export function CustomerCenterPage({ data, reload, title = '往来集团', canMa
   const customerInitialFields = useMemo(() => ({ 往来角色: ['客户'] }), [])
 
   const { confirm, confirmDialog } = useConfirmDialog()
-  const selectedCustomer = data.customers.find((row) => row.id === selectedCustomerId)
-  const productOptions = activeProducts(data)
-  const activeProductIds = new Set(productOptions.map((row) => row.id))
-  const visibleBindings = data.bindings.filter((row) => activeProductIds.has(row.product_id))
-  const selectedBindings = visibleBindings.filter((row) => row.customer_id === selectedCustomerId)
-  const selectedBindingKey = selectedBindings
-    .map((row) => `${row.product_id}:${cleanProductIds(row.substitute_product_ids).join(',')}`)
-    .sort()
-    .join('|')
+  const selectedCustomer = data.customers.find((row) => row.id === effectiveCustomerId)
   const hasUnsavedAcceptedProducts = draftKey(acceptedDrafts) !== selectedBindingKey
-  const productById = useMemo(() => new Map(productOptions.map((row) => [row.id, row])), [productOptions])
   const productFamilies = useMemo(() => {
     const groups = new Map<string, Product[]>()
     for (const product of productOptions) {
@@ -124,25 +152,10 @@ export function CustomerCenterPage({ data, reload, title = '往来集团', canMa
 
   useEffect(() => {
     replaceSearchParams({
-      customerId: selectedCustomerId || null,
+      customerId: effectiveCustomerId || null,
       customerSection: activeSection,
     })
-  }, [activeSection, selectedCustomerId])
-
-  useEffect(() => {
-    setAcceptedDrafts(selectedBindings
-      .map((binding) => ({
-        productId: binding.product_id,
-        substituteProductIds: cleanProductIds(binding.substitute_product_ids),
-      }))
-      .sort((left, right) => {
-        const leftProduct = productById.get(left.productId)
-        const rightProduct = productById.get(right.productId)
-        return productLabel(leftProduct ?? productFallback(left.productId))
-          .localeCompare(productLabel(rightProduct ?? productFallback(right.productId)))
-      }))
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedCustomerId, selectedBindingKey])
+  }, [activeSection, effectiveCustomerId])
 
   const requestCustomerSelection = useCallback(async (nextCustomerId: string, nextSection = activeSection) => {
     if (nextCustomerId === selectedCustomerId) {
