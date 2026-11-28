@@ -457,7 +457,8 @@ describe('App', () => {
     expect(container.querySelector('.draft-floating-export')).toBeNull()
     expect(appStyles).not.toContain('draft-signing-panel--floating')
     expect(appStyles).not.toMatch(/\.draft-completion\s*\{[^}]*position:\s*fixed/)
-    expect(appStyles).toMatch(/\.draft-completion__missing-badge\s*\{[\s\S]*border-radius:\s*999px[\s\S]*background:\s*var\(--color-danger\)/)
+    expect(appStyles).toMatch(/\.draft-delivery-dock\s*\{[\s\S]*position:\s*sticky[\s\S]*bottom:\s*0/)
+    expect(appStyles).not.toContain('.draft-completion__missing-badge')
     expect(appStyles).toMatch(/\.cargo-row \.line-item__batch-input\s*\{[\s\S]*height:\s*var\(--control-height\)/)
 
     checkButton.focus()

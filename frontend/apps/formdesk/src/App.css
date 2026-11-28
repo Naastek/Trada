@@ -35,7 +35,7 @@ body {
   width: 100%;
   min-width: 0;
   background: var(--color-app-bg);
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 button,
@@ -225,26 +225,197 @@ button {
 
 .workspace--draft {
   container: draft-workspace / inline-size;
+  overflow-x: clip;
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 0;
+}
+
+.workspace--draft > .workspace-content {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+}
+
+@media (min-width: 1024px) {
+  .workspace--draft {
+    min-height: calc(100dvh - 44px);
+  }
+}
+
+.draft-delivery-dock {
+  position: sticky;
+  bottom: 0;
+  z-index: calc(var(--trada-z-mobile-header, 120) - 1);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  min-height: 46px;
+  margin-top: auto;
+  margin-inline: calc(var(--page-padding-x, 24px) * -1);
+  padding: 7px var(--page-padding-x, 24px);
+  background: color-mix(in srgb, var(--color-surface) 92%, transparent);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border-top: 1px solid var(--color-border-hairline);
+}
+
+.draft-delivery-dock--workspace {
+  margin-inline: 0;
+}
+
+.draft-delivery-dock__left {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 12px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--color-text-secondary);
+}
+
+.draft-delivery-dock__status {
+  min-width: 0;
+  line-height: 1.4;
+}
+
+.draft-delivery-dock__progress {
+  flex: 0 0 auto;
+  width: 64px;
+  height: 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-text) 10%, transparent);
+  overflow: hidden;
+}
+
+.draft-delivery-dock__progress > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--color-brand);
+  transition: width 220ms ease;
+}
+
+.draft-delivery-dock__progress--warn > span {
+  background: var(--color-warning);
+}
+
+.draft-delivery-dock__right {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.draft-dock-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-sm, 6px);
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.draft-dock-action:hover:not(:disabled),
+.draft-dock-action.is-open {
+  background: color-mix(in srgb, var(--color-text) 6%, transparent);
+}
+
+.draft-dock-action:focus-visible {
+  outline: 2px solid var(--color-focus-ring, var(--color-brand));
+  outline-offset: 2px;
+}
+
+.draft-dock-action:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.draft-dock-action--danger {
+  color: var(--color-danger);
+}
+
+.draft-dock-action--danger:hover:not(:disabled),
+.draft-dock-action--danger.is-open {
+  background: var(--color-danger-soft);
+}
+
+.draft-dock-action--ok {
+  color: var(--color-ok);
+}
+
+.draft-dock-action--ok:hover:not(:disabled),
+.draft-dock-action--ok.is-open {
+  background: var(--color-ok-soft);
+}
+
+.draft-dock-action__num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.draft-dock-sep {
+  width: 1px;
+  height: 14px;
+  background: var(--color-border-medium);
+  flex: 0 0 auto;
+  margin: 0 2px;
+}
+
+.draft-dock-primary.button {
+  min-height: 28px;
+  height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+@media (max-width: 767px) {
+  .draft-delivery-dock {
+    padding: 8px var(--page-padding-x, 12px) calc(8px + max(env(safe-area-inset-bottom, 0px), var(--trada-viewport-bottom, 0px)));
+    gap: 8px;
+  }
+
+  .draft-delivery-dock__left {
+    width: 100%;
+    gap: 8px;
+  }
+
+  .draft-delivery-dock__right {
+    width: 100%;
+    justify-content: flex-end;
+    gap: 6px;
+  }
+
+  .draft-dock-action {
+    min-height: 36px;
+    height: 36px;
+    padding: 0 10px;
+  }
+
+  .draft-dock-primary.button {
+    min-height: 36px;
+    height: 36px;
+    padding: 0 12px;
+  }
 }
 
 .draft-completion {
   display: grid;
   gap: 10px;
   margin: 0;
-}
-
-.draft-completion__missing-badge {
-  width: 22px;
-  height: 22px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 999px;
-  background: var(--color-danger);
-  color: #fff;
-  font-size: 12px;
-  font-weight: 800;
-  line-height: 1;
 }
 
 .draft-completion__summary {

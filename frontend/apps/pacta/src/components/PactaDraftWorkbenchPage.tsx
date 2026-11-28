@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
+  AlertCircle,
+  CheckCircle2,
   ChevronDown,
   ClipboardCheck,
   Copy,
@@ -50,7 +52,7 @@ import type {
 import { CheckboxField } from '@trada/ui/checkbox'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import { Button, TextAction } from '@trada/ui/controls'
-import { FloatingAction, FloatingPopover, FloatingToolbar } from '@trada/ui/floating'
+import { FloatingPopover } from '@trada/ui/floating'
 import {
   Field as TextField,
   FilterGrid,
@@ -1416,64 +1418,13 @@ export function PactaDraftWorkbenchPage({
         </ModalActions>
       </Modal>
 
-      <FloatingToolbar label="制单工具">
-        {editingBatch ? (
-          <div className="draft-batch-banner" role="status">
-            <span>
-              批次 {editingBatch.code}
-              {mergeBatchIds.length > 0 ? `（拼车 +${mergeBatchIds.length} 单）` : ''}
-            </span>
-            <TextAction icon={<FilePlus2 size={13} aria-hidden="true" />} onClick={handleResetBlank}>
-              新建空白单
-            </TextAction>
-          </div>
-        ) : null}
-        <FloatingAction
-          active={isSummaryOpen}
-          aria-label="制单检查"
-          aria-expanded={isSummaryOpen}
-          aria-haspopup="dialog"
-          icon={
-            missingFields.length > 0 ? (
-              <span aria-label={`缺少 ${missingFields.length} 项必填信息`} className="draft-completion__missing-badge" role="status">
-                {missingFields.length}
-              </span>
-            ) : undefined
-          }
-          label="制单检查"
-          ref={summaryTriggerRef}
-          onClick={() => {
-            if (isSummaryOpen) setSummaryInitialFocus(false)
-            setIsSummaryOpen(!isSummaryOpen)
-          }}
-        />
-        <FloatingAction
-          active={isSigningOpen}
-          icon={<Signature aria-hidden="true" size={16} />}
-          label="签章设置"
-          onClick={() => setIsSigningOpen(true)}
-        />
-        <FloatingAction
-          disabled={!canSavePending || savingPending || exporting}
-          icon={<ClipboardCheck aria-hidden="true" size={16} />}
-          label={savingPending ? '保存中…' : editingBatch ? '更新待排车订单' : '保存待排车订单'}
-          onClick={() => void handleSavePendingOrder()}
-        />
-        <FloatingAction
-          disabled={!canExport || exporting || savingPending}
-          icon={<Download aria-hidden="true" size={16} />}
-          label={exporting ? '导出中…' : '制单导出'}
-          onClick={() => void handleExport()}
-        />
-      </FloatingToolbar>
-
       <FloatingPopover
         anchorRef={summaryTriggerRef}
         exclusiveGroup="pacta-draft-tools"
         initialFocus={summaryInitialFocus}
         label="制单完成度"
         open={isSummaryOpen}
-        placement="bottom-end"
+        placement="top-end"
         returnFocusRef={summaryTriggerRef}
         role="dialog"
         width={340}
@@ -2420,6 +2371,103 @@ export function PactaDraftWorkbenchPage({
           </div>
         </section>
       </PreviewReturnScope>
+
+      <div className="draft-delivery-dock" role="group" aria-label="制单工具">
+        <div className="draft-delivery-dock__left">
+          {editingBatch ? (
+            <>
+              <div className="draft-batch-banner" role="status">
+                <span>
+                  批次 {editingBatch.code}
+                  {mergeBatchIds.length > 0 ? `（拼车 +${mergeBatchIds.length} 单）` : ''}
+                </span>
+                <TextAction icon={<FilePlus2 size={13} aria-hidden="true" />} onClick={handleResetBlank}>
+                  新建空白单
+                </TextAction>
+              </div>
+              <span className="draft-dock-sep" aria-hidden="true" />
+            </>
+          ) : null}
+          <div
+            className={
+              draftCompletionPercent < 100
+                ? 'draft-delivery-dock__progress draft-delivery-dock__progress--warn'
+                : 'draft-delivery-dock__progress'
+            }
+            aria-hidden="true"
+          >
+            <span style={{ width: `${draftCompletionPercent}%` }} />
+          </div>
+          <span className="draft-delivery-dock__status">
+            {missingFields.length > 0
+              ? `制单完成度 ${draftCompletionPercent}% · 缺 ${missingFields.length} 项必填`
+              : '制单检查全部通过，可直接导出'}
+          </span>
+        </div>
+        <div className="draft-delivery-dock__right">
+          <button
+            type="button"
+            ref={summaryTriggerRef}
+            aria-label="制单检查"
+            aria-expanded={isSummaryOpen}
+            aria-haspopup="dialog"
+            className={`draft-dock-action ${missingFields.length > 0 ? 'draft-dock-action--danger' : 'draft-dock-action--ok'}${isSummaryOpen ? ' is-open' : ''}`}
+            onClick={() => {
+              if (isSummaryOpen) setSummaryInitialFocus(false)
+              setIsSummaryOpen(!isSummaryOpen)
+            }}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' || event.key === ' ') setSummaryInitialFocus(true)
+            }}
+            onPointerDown={() => setSummaryInitialFocus(false)}
+          >
+            {missingFields.length > 0 ? (
+              <>
+                <AlertCircle aria-hidden="true" size={15} />
+                <span>
+                  缺{' '}
+                  <span aria-label={`缺少 ${missingFields.length} 项必填信息`} className="draft-dock-action__num" role="status">
+                    {missingFields.length}
+                  </span>{' '}
+                  项
+                </span>
+              </>
+            ) : (
+              <>
+                <CheckCircle2 aria-hidden="true" size={15} />
+                <span>检查通过</span>
+              </>
+            )}
+          </button>
+          <span className="draft-dock-sep" aria-hidden="true" />
+          <button
+            type="button"
+            className={`draft-dock-action${isSigningOpen ? ' is-open' : ''}`}
+            onClick={() => setIsSigningOpen(true)}
+          >
+            <Signature aria-hidden="true" size={15} />
+            <span>签章设置</span>
+          </button>
+          <Button
+            className="draft-dock-secondary"
+            disabled={!canSavePending || savingPending || exporting}
+            icon={<ClipboardCheck aria-hidden="true" size={15} />}
+            variant="secondary"
+            onClick={() => void handleSavePendingOrder()}
+          >
+            {savingPending ? '保存中…' : editingBatch ? '更新待排车订单' : '保存待排车订单'}
+          </Button>
+          <Button
+            className="draft-dock-primary"
+            disabled={!canExport || exporting || savingPending}
+            icon={<Download aria-hidden="true" size={15} />}
+            variant={canExport ? 'primary' : 'secondary'}
+            onClick={() => void handleExport()}
+          >
+            {exporting ? '导出中…' : '制单导出'}
+          </Button>
+        </div>
+      </div>
 
       <FolioRecordEditorModal
         open={quickCreateTarget !== null}

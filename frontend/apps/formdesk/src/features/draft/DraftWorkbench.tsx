@@ -3,14 +3,14 @@ import { useMasterDataPreferences, isPreferenceVisible, localPreferenceKeys } fr
 import { CheckboxField } from "@trada/ui/checkbox"
 import { ChoiceSelectControl } from "@trada/ui/choiceSelect"
 import { Button } from "@trada/ui/controls"
-import { FloatingAction,FloatingPopover,FloatingToolbar } from "@trada/ui/floating"
+import { FloatingPopover } from "@trada/ui/floating"
 import { FieldFrame,FileInput,FilterGrid,SelectField,TextAreaControl,Field as TextField } from "@trada/ui/form"
 import { Stack } from "@trada/ui/layout"
 import { ScrollArea } from '@trada/ui/scrollArea'
 import { EmptyState, ErrorState, MicroStatus } from "@trada/ui/states"
 import { HelpTip,Modal,ModalActions,Page,Panel } from "@trada/ui/surfaces"
 import type { ToastTone } from "@trada/ui/toast"
-import { ChevronDown,Copy,Download,FileText,Minus,Plus,Signature,Trash2,X } from "lucide-react"
+import { AlertCircle,CheckCircle2,ChevronDown,Copy,Download,FileText,Minus,Plus,Signature,Trash2,X } from "lucide-react"
 import { useState,type ReactNode } from "react"
 import { FolioRecordEditorModal,type FolioRecord } from "../../../../../integrations/folioCatalog"
 import { createEmptyLineItem } from "../../../shared/draftModel"
@@ -326,49 +326,13 @@ export function DraftWorkbench({
           </Button>
         </ModalActions>
       </Modal>
-      <FloatingToolbar label="制单工具">
-        {notices}
-        <FloatingAction
-          active={isSummaryOpen}
-          aria-label="制单检查"
-          aria-expanded={isSummaryOpen}
-          aria-haspopup="dialog"
-          icon={missingFields.length > 0 ? <span aria-label={`缺少 ${missingFields.length} 项必填信息`} className="draft-completion__missing-badge" role="status">{missingFields.length}</span> : undefined}
-          label="制单检查"
-          ref={summaryTriggerRef}
-          onClick={() => {
-            if (isSummaryOpen) setSummaryInitialFocus(false)
-            setIsSummaryOpen(!isSummaryOpen)
-          }}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter' || event.key === ' ') setSummaryInitialFocus(true)
-          }}
-          onPointerDown={() => setSummaryInitialFocus(false)}
-        />
-        {!isReadOnly ? (
-          <FloatingAction
-            active={isSigningOpen}
-            icon={<Signature aria-hidden="true" size={16} />}
-            label="签章设置"
-            onClick={() => setIsSigningOpen(true)}
-          />
-        ) : null}
-        {!isReadOnly ? (
-          <FloatingAction
-            disabled={!canExport}
-            icon={<Download aria-hidden="true" size={16} />}
-            label="制单导出"
-            onClick={() => void handleExport()}
-          />
-        ) : null}
-      </FloatingToolbar>
       <FloatingPopover
         anchorRef={summaryTriggerRef}
         exclusiveGroup="formdesk-draft-tools"
         initialFocus={summaryInitialFocus}
         label="制单完成度"
         open={isSummaryOpen}
-        placement="bottom-end"
+        placement="top-end"
         returnFocusRef={summaryTriggerRef}
         role="dialog"
         width={340}
@@ -837,6 +801,80 @@ export function DraftWorkbench({
           </div>
         </section>
       </PreviewReturnScope>
+      <div className="draft-delivery-dock" role="group" aria-label="制单工具">
+        <div className="draft-delivery-dock__left">
+          <div
+            className={draftCompletionPercent < 100 ? 'draft-delivery-dock__progress draft-delivery-dock__progress--warn' : 'draft-delivery-dock__progress'}
+            aria-hidden="true"
+          >
+            <span style={{ width: `${draftCompletionPercent}%` }} />
+          </div>
+          <span className="draft-delivery-dock__status">
+            {missingFields.length > 0
+              ? `制单完成度 ${draftCompletionPercent}% · 缺 ${missingFields.length} 项必填`
+              : canExport
+                ? '制单检查全部通过，可直接导出'
+                : exportBlockers.length > 0
+                  ? `必填已完成 · ${exportBlockers[0]}`
+                  : '制单检查全部通过'}
+          </span>
+        </div>
+        <div className="draft-delivery-dock__right">
+          {notices}
+          <button
+            type="button"
+            ref={summaryTriggerRef}
+            aria-label="制单检查"
+            aria-expanded={isSummaryOpen}
+            aria-haspopup="dialog"
+            className={`draft-dock-action ${missingFields.length > 0 ? 'draft-dock-action--danger' : 'draft-dock-action--ok'}${isSummaryOpen ? ' is-open' : ''}`}
+            onClick={() => {
+              if (isSummaryOpen) setSummaryInitialFocus(false)
+              setIsSummaryOpen(!isSummaryOpen)
+            }}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' || event.key === ' ') setSummaryInitialFocus(true)
+            }}
+            onPointerDown={() => setSummaryInitialFocus(false)}
+          >
+            {missingFields.length > 0 ? (
+              <>
+                <AlertCircle aria-hidden="true" size={15} />
+                <span>
+                  缺 <span aria-label={`缺少 ${missingFields.length} 项必填信息`} className="draft-dock-action__num" role="status">{missingFields.length}</span> 项
+                </span>
+              </>
+            ) : (
+              <>
+                <CheckCircle2 aria-hidden="true" size={15} />
+                <span>检查通过</span>
+              </>
+            )}
+          </button>
+          {!isReadOnly ? (
+            <>
+              <span className="draft-dock-sep" aria-hidden="true" />
+              <button
+                type="button"
+                className={`draft-dock-action${isSigningOpen ? ' is-open' : ''}`}
+                onClick={() => setIsSigningOpen(true)}
+              >
+                <Signature aria-hidden="true" size={15} />
+                <span>签章设置</span>
+              </button>
+              <Button
+                className="draft-dock-primary"
+                disabled={!canExport}
+                icon={<Download aria-hidden="true" size={15} />}
+                variant={canExport ? 'primary' : 'secondary'}
+                onClick={() => void handleExport()}
+              >
+                制单导出
+              </Button>
+            </>
+          ) : null}
+        </div>
+      </div>
       <FolioRecordEditorModal
         open={quickCreateTarget !== null}
         catalogKey="entities"

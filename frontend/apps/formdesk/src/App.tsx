@@ -11,7 +11,6 @@ import { appBrandFor, appSwitchOptionsFor } from "@trada/ui/appSwitch"
 import { getAppReleaseVersion } from "@trada/shared/releaseVersions"
 import { TRADA_API_BASE_PATHS, TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from "@trada/shared/runtimeTopology"
 import { ContentRefreshTransition } from "@trada/ui/motion"
-import { FloatingToolbar } from "@trada/ui/floating"
 import { Button } from "@trada/ui/controls"
 import { useConfirmDialog } from "@trada/ui/surfaces"
 import { ErrorState, FullscreenState, LoadingState } from "@trada/ui/states"
@@ -886,7 +885,6 @@ export default function App() {
             permissionDebug={bootstrap.permissionDebug}
           />
         ) : null}
-        {activeView !== 'draft' && activeView !== 'signingPresets' && !isFolioCatalogView(activeView) ? <FloatingToolbar bare label="资料变更通知">{workspaceTools}</FloatingToolbar> : null}
         <ContentRefreshTransition preserveScroll={false} transitionKey={activeView}>
           {activeView === 'draft' ? (
             <FormDeskMultiDraftWorkspace
@@ -963,6 +961,14 @@ export default function App() {
             </Suspense>
           ) : null}
         </ContentRefreshTransition>
+        {userPreviewControl && activeView !== 'draft' && activeView !== 'signingPresets' && !isFolioCatalogView(activeView) ? (
+          <div className="draft-delivery-dock draft-delivery-dock--workspace" role="group" aria-label="资料变更通知">
+            <div className="draft-delivery-dock__left">
+              <span className="draft-delivery-dock__status">当前处于用户视角只读模拟，页面修改不会写入数据</span>
+            </div>
+            <div className="draft-delivery-dock__right">{userPreviewControl}</div>
+          </div>
+        ) : null}
       </>
     </AppShell></FeishuSettingsProvider>
     </MasterDataPreferencesProvider></AccountThemeProvider>
