@@ -36,4 +36,14 @@ describe('Richer pure read-only navigation shell', () => {
     expect(await screen.findByRole('table', { name: '合同归组列表' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '新建合同归组' })).not.toBeInTheDocument()
   })
+
+  it('keeps the current page selected when the app reloads', async () => {
+    window.history.replaceState({}, '', '/trada/richer/?view=business')
+    mockApi()
+    render(<App />)
+
+    expect(await screen.findByRole('table', { name: '合同归组列表' })).toBeInTheDocument()
+    expect(window.location.search).toContain('view=business')
+    expect(screen.getAllByRole('button', { name: '合同归组' })[0]).toHaveAttribute('aria-current', 'page')
+  })
 })

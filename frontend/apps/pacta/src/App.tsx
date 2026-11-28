@@ -505,46 +505,42 @@ export default function App() {
     ]
     return (
       <AccountThemeProvider toastEventName={TOAST_EVENT} authUserId={shellSnapshot.authUserId}>
-        <FeishuSettingsProvider key={shellSnapshot.authUserId ?? shellSnapshot.displayName} disabled>
-          <AppShell
-            brand={APP_BRAND}
-            collapsed={collapsed}
-            onToggleCollapsed={() => setCollapsed((v) => !v)}
-            appSwitchOptions={APP_SWITCH_OPTIONS}
-            version={getAppReleaseVersion('pacta')}
-            nav={
-              <nav className="nav-list" aria-label="Pacta 导航">
-                {shellGroups.map((group) => (
-                  <SidebarNavGroup key={group.label} label={group.label}>
-                    {group.items.map(({ key, label, icon: Icon }) => (
-                      <div aria-hidden="true" key={key} className={view === key ? 'nav-item nav-item--active' : 'nav-item'}>
-                        <Icon size={16} aria-hidden="true" />
-                        <span className="nav-item__label">{label}</span>
-                      </div>
-                    ))}
-                  </SidebarNavGroup>
-                ))}
-              </nav>
-            }
-            footer={
-              <SidebarUserMenu
-                productActions={<FeishuSettingsSidebarAction />}
-                userIdentity={{ displayName: shellSnapshot.displayName, role: shellSnapshot.isPlatformAdmin ? '系统管理员' : '普通用户' }}
-              >
-                <SidebarUserMenuAction disabled icon={<LogOut size={15} />} label="退出登录" onClick={() => undefined} />
-              </SidebarUserMenu>
-            }
-            mobile={{
-              productActions: <FeishuSettingsMobileAction />,
-              menuOpen: false,
-              onToggleMenu: () => undefined,
-              subtitle: APP_BRAND.subtitle,
-              menu: null,
-            }}
-          >
-            <LoadingState variant="page" message="正在加载 Pacta…" />
-          </AppShell>
-        </FeishuSettingsProvider>
+        <AppShell
+          brand={APP_BRAND}
+          collapsed={collapsed}
+          onToggleCollapsed={() => setCollapsed((v) => !v)}
+          appSwitchOptions={APP_SWITCH_OPTIONS}
+          version={getAppReleaseVersion('pacta')}
+          nav={
+            <nav className="nav-list" aria-label="Pacta 导航">
+              {shellGroups.map((group) => (
+                <SidebarNavGroup key={group.label} label={group.label}>
+                  {group.items.map(({ key, label, icon: Icon }) => (
+                    <div aria-hidden="true" key={key} className={view === key ? 'nav-item nav-item--active' : 'nav-item'}>
+                      <Icon size={16} aria-hidden="true" />
+                      <span className="nav-item__label">{label}</span>
+                    </div>
+                  ))}
+                </SidebarNavGroup>
+              ))}
+            </nav>
+          }
+          footer={
+            <SidebarUserMenu
+              userIdentity={{ displayName: shellSnapshot.displayName, role: shellSnapshot.isPlatformAdmin ? '系统管理员' : '普通用户' }}
+            >
+              <SidebarUserMenuAction disabled icon={<LogOut size={15} />} label="退出登录" onClick={() => undefined} />
+            </SidebarUserMenu>
+          }
+          mobile={{
+            menuOpen: false,
+            onToggleMenu: () => undefined,
+            subtitle: APP_BRAND.subtitle,
+            menu: null,
+          }}
+        >
+          <LoadingState variant="page" message="正在加载 Pacta…" />
+        </AppShell>
       </AccountThemeProvider>
     )
   }

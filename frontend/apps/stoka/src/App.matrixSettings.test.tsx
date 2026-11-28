@@ -665,7 +665,7 @@ describe('App account management', () => {
     expect(appStyles).toContain('@media (min-width: 1024px)')
     expect(appStyles).toContain('height: 100dvh;')
     expect(appStyles).toContain('overflow: hidden;')
-    expect(appStyles).toContain('overflow-y: auto;')
+    expect(appStyles).toContain('overflow: auto;')
     expect(appStyles).toContain('overscroll-behavior: contain;')
     expect(appStyles).toContain('@media (max-width: 1023px)')
     expect(appStyles).toContain('.mobile-header')

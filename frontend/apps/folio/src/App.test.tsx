@@ -23,6 +23,12 @@ function renderFolio(strict = false) {
   return render(strict ? <StrictMode>{app}</StrictMode> : app)
 }
 
+beforeEach(() => {
+  window.localStorage.clear()
+  window.sessionStorage.clear()
+  clearAllSwrCaches()
+})
+
 describe('Folio runtime', () => {
   beforeEach(() => { clearAllSwrCaches(); window.history.replaceState(null, '', '/trada/folio/?view=groups'); vi.stubGlobal('fetch', vi.fn(async (url: string | URL | Request) => String(url).includes('/bootstrap') ? json(boot) : json({ record })) ) })
   it.each([true, false])('opens linked group details with canEdit=%s', async canEdit => {
@@ -69,7 +75,7 @@ describe('Folio runtime', () => {
 
     expect(await screen.findByRole('tab', { name: '华东集团', selected: true })).toBeInTheDocument()
     const panel = within(screen.getByRole('tabpanel'))
-    expect(panel.getByText('东区仓库')).toBeInTheDocument()
+    expect(await panel.findByText('东区仓库')).toBeInTheDocument()
     expect(panel.queryByText('西区仓库')).not.toBeInTheDocument()
     expect(panel.queryByText('旧仓库')).not.toBeInTheDocument()
 
@@ -1737,7 +1743,7 @@ describe('Folio catalog navigation state', () => {
     fireEvent.click(within(transportDialog).getByRole('button', { name: '关闭弹窗' }))
 
     fireEvent.click(screen.getByRole('button', { name: '新建合同' }))
-    const createDialog = await screen.findByRole('dialog', { name: '录入新合同' })
+    const createDialog = await screen.findByRole('dialog', { name: '新建合同' })
     expect(await within(createDialog).findByText('FC-000010')).toBeInTheDocument()
     expect(within(createDialog).getByText('整份合同统一')).toBeInTheDocument()
     expect(within(createDialog).getByText('按产品分别设置')).toBeInTheDocument()

@@ -4,7 +4,7 @@ import type { ModuleKey } from '@trada/shared/moduleAccess'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import { Button, CopyButton, TextAction } from '@trada/ui/controls'
 import { displayRemark } from '@trada/ui/displayRemark'
-import { Field, FieldFrame } from '@trada/ui/form'
+import { Field, FieldFrame, SearchField } from '@trada/ui/form'
 import { RowActions } from '@trada/ui/layout'
 import { ScrollArea } from '@trada/ui/scrollArea'
 import { ErrorState, LoadingState, StatusBadge } from '@trada/ui/states'
@@ -488,13 +488,14 @@ export function MemberDirectory({
         summary={`共 ${filteredAccounts.length} 人`}
         onReset={activeFilters.length > 0 || search.trim() ? resetAllFilters : undefined}
       >
-        <input
-          aria-label="搜索成员"
+        <SearchField
+          ariaLabel="搜索成员"
           className="pa-search-input"
+          clearable
           placeholder="搜索姓名、用户名、岗位或备注"
-          type="search"
+          size="compact"
           value={search}
-          onChange={(e) => setSearch(e.target.value)}
+          onValueChange={setSearch}
         />
       </TableToolbar>
 

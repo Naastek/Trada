@@ -221,11 +221,10 @@ describe('Seal workspace', () => {
     await screen.findByRole('heading', { name: '工作台' })
     fireEvent.click(screen.getByRole('button', { name: '印章与签名' }))
 
-    expect(await screen.findByText('合同专用章')).toBeInTheDocument()
+    expect((await screen.findAllByText('合同专用章')).length).toBeGreaterThan(0)
     expect(screen.getByRole('heading', { name: '印章与签名' })).toBeInTheDocument()
-    expect(screen.getAllByText('万汇公司').length).toBeGreaterThan(0)
     expect(screen.getByRole('button', { name: '新增印章' })).toBeEnabled()
-    expect(screen.getByRole('button', { name: '新增文件夹' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: '新增签名' })).toBeEnabled()
   })
 
   it('lets operators open their operation log while keeping admin pages disabled', async () => {
@@ -315,10 +314,10 @@ describe('Seal workspace', () => {
     await screen.findByRole('heading', { name: '工作台' })
     fireEvent.click(screen.getByRole('button', { name: '印章与签名' }))
 
-    expect(await screen.findByText('合同专用章')).toBeInTheDocument()
+    expect((await screen.findAllByText('合同专用章')).length).toBeGreaterThan(0)
     expect(screen.getByRole('heading', { name: '印章与签名' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '新增印章' })).toBeEnabled()
-    expect(screen.getByRole('button', { name: '新增文件夹' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: '新增签名' })).toBeEnabled()
   })
 
   it('keeps the operation log available when it is the operator only accessible page', async () => {

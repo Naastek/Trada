@@ -9,6 +9,7 @@ import { appBrandFor, appSwitchOptionsFor } from '@trada/ui/appSwitch'
 import { AccessDeniedScreen, PassAuthRedirectScreen, SessionExpiredDialog } from '@trada/ui/authScreens'
 import { Button } from '@trada/ui/controls'
 import { SearchField } from '@trada/ui/form'
+import { ContentRefreshTransition } from '@trada/ui/motion'
 import { useConfirmDialog } from '@trada/ui/surfaces'
 import { ErrorState, FullscreenState, LoadingState } from '@trada/ui/states'
 import { notifySessionRevoked, useIdleSessionGuard, useUnsavedChangesGuard } from '@trada/ui/sessionGuard'
@@ -168,27 +169,29 @@ export default function App() {
     {loading ? (
       <LoadingState variant="page" message="正在加载 Calculator…" />
     ) : (
-      <Suspense fallback={<LoadingState variant="page" message="正在加载 Calculator…" />}>
-        <CalculatorPageContent
-          selectedId={selectedId}
-          saving={saving}
-          feedbackAction={feedbackAction}
-          error={error}
-          name={name}
-          nameError={nameError}
-          input={input}
-          customDays={customDays}
-          result={result}
-          calculationError={calculationError}
-          onClearError={() => setError('')}
-          onNameChange={(value) => { setName(value); setDirty(true); if (nameError) setNameError('') }}
-          onUpdate={update}
-          onUpdateCost={updateCost}
-          onCustomDaysChange={setCustomDays}
-          onSave={() => void save()}
-          onRemoveRecord={() => void removeRecord()}
-        />
-      </Suspense>
+      <ContentRefreshTransition transitionKey={selectedId ?? 'new'}>
+        <Suspense fallback={<LoadingState variant="page" message="正在加载 Calculator…" />}>
+          <CalculatorPageContent
+            selectedId={selectedId}
+            saving={saving}
+            feedbackAction={feedbackAction}
+            error={error}
+            name={name}
+            nameError={nameError}
+            input={input}
+            customDays={customDays}
+            result={result}
+            calculationError={calculationError}
+            onClearError={() => setError('')}
+            onNameChange={(value) => { setName(value); setDirty(true); if (nameError) setNameError('') }}
+            onUpdate={update}
+            onUpdateCost={updateCost}
+            onCustomDaysChange={setCustomDays}
+            onSave={() => void save()}
+            onRemoveRecord={() => void removeRecord()}
+          />
+        </Suspense>
+      </ContentRefreshTransition>
     )}
   </AppShell></FeishuSettingsProvider></AccountThemeProvider>
 }

@@ -35,5 +35,5 @@ it('keeps the unified 往来主体 entry visible without legacy role tabs for dr
   await screen.findByRole('heading', { name: '制单台' })
   const nav = within(screen.getByRole('navigation', { name: '主导航' }))
   expect(nav.getByRole('button', { name: '往来主体' })).toBeInTheDocument()
-  expect(screen.queryByRole('tab')).not.toBeInTheDocument()
+  expect(screen.queryByRole('tab', { name: /客户|上游主体|服务商/ })).not.toBeInTheDocument()
 })

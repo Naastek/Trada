@@ -561,8 +561,7 @@ export default function App() {
   if (isLoading && shellSnapshot) {
     return (
       <AccountThemeProvider toastEventName="seal:toast" authUserId={shellSnapshot.authUserId}>
-        <FeishuSettingsProvider key={shellSnapshot.displayName} disabled>
-          <AppShell
+        <AppShell
             collapsed={sidebarCollapsed}
             onToggleCollapsed={() => setSidebarCollapsed((value) => !value)}
             brand={APP_BRAND}
@@ -586,14 +585,12 @@ export default function App() {
             }
             footer={
               <SidebarUserMenu
-                productActions={<FeishuSettingsSidebarAction />}
                 userIdentity={{ displayName: shellSnapshot.displayName, role: shellSnapshot.isPlatformAdmin ? '系统管理员' : '普通用户' }}
               >
                 <SidebarUserMenuAction disabled label="退出登录" icon={<LogOut size={15} />} onClick={() => undefined} />
               </SidebarUserMenu>
             }
             mobile={{
-              productActions: <FeishuSettingsMobileAction />,
               menuOpen: false,
               onToggleMenu: () => undefined,
               subtitle: viewLabel(activeView),
@@ -603,7 +600,6 @@ export default function App() {
           >
             <LoadingState variant="page" message="正在加载 Seal…" />
           </AppShell>
-        </FeishuSettingsProvider>
       </AccountThemeProvider>
     )
   }

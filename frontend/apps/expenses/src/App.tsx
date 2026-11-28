@@ -447,20 +447,18 @@ export default function App() {
     return (
       <AccountThemeProvider toastEventName="expenses:toast" authUserId={shellSnapshot.authUserId}>
         <SummaryPreferencesProvider appId="expenses" userId={shellSnapshot.authUserId}>
-          <FeishuSettingsProvider key={shellSnapshot.authUserId} disabled>
-            <AppShell
-              collapsed={sidebarCollapsed}
-              onToggleCollapsed={() => setSidebarCollapsed((value) => !value)}
-              brand={APP_BRAND}
-              appSwitchOptions={APP_SWITCH_OPTIONS}
-              version={getAppReleaseVersion('expenses')}
-              nav={<nav aria-label="Expenses 主导航" className="nav-list">{NAV_GROUPS.map((group) => { const items = shellNav.filter((item) => item.group === group); return items.length ? <SidebarNavGroup key={group} label={group}>{items.map(({ view: target, label, icon: Icon }) => <div aria-hidden="true" className={view === target ? 'nav-item nav-item--active' : 'nav-item'} key={target}><Icon aria-hidden="true" size={16} /><span className="nav-item__label">{label}</span></div>)}</SidebarNavGroup> : null })}</nav>}
-              footer={<SidebarUserMenu productActions={<FeishuSettingsSidebarAction />} userIdentity={{ displayName: shellSnapshot.displayName, role: shellSnapshot.isPlatformAdmin ? '系统管理员' : '普通用户' }}><SidebarUserMenuAction disabled icon={<LogOut size={15} />} label="退出登录" onClick={() => undefined} /></SidebarUserMenu>}
-              mobile={{ productActions: <FeishuSettingsMobileAction />, menuOpen: false, onToggleMenu: () => undefined, subtitle: viewTitle(view), menu: null }}
-            >
-              <LoadingState variant="page" message="正在加载 Expenses…" />
-            </AppShell>
-          </FeishuSettingsProvider>
+          <AppShell
+            collapsed={sidebarCollapsed}
+            onToggleCollapsed={() => setSidebarCollapsed((value) => !value)}
+            brand={APP_BRAND}
+            appSwitchOptions={APP_SWITCH_OPTIONS}
+            version={getAppReleaseVersion('expenses')}
+            nav={<nav aria-label="Expenses 主导航" className="nav-list">{NAV_GROUPS.map((group) => { const items = shellNav.filter((item) => item.group === group); return items.length ? <SidebarNavGroup key={group} label={group}>{items.map(({ view: target, label, icon: Icon }) => <div aria-hidden="true" className={view === target ? 'nav-item nav-item--active' : 'nav-item'} key={target}><Icon aria-hidden="true" size={16} /><span className="nav-item__label">{label}</span></div>)}</SidebarNavGroup> : null })}</nav>}
+            footer={<SidebarUserMenu userIdentity={{ displayName: shellSnapshot.displayName, role: shellSnapshot.isPlatformAdmin ? '系统管理员' : '普通用户' }}><SidebarUserMenuAction disabled icon={<LogOut size={15} />} label="退出登录" onClick={() => undefined} /></SidebarUserMenu>}
+            mobile={{ menuOpen: false, onToggleMenu: () => undefined, subtitle: viewTitle(view), menu: null }}
+          >
+            <LoadingState variant="page" message="正在加载 Expenses…" />
+          </AppShell>
         </SummaryPreferencesProvider>
       </AccountThemeProvider>
     )

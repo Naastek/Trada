@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { RefreshCw } from 'lucide-react'
 import { Button, SegmentedControl } from '@trada/ui/controls'
+import { SearchField } from '@trada/ui/form'
 import { ScrollArea } from '@trada/ui/scrollArea'
 import { ErrorState, LoadingState, StatusBadge } from '@trada/ui/states'
 import { Page } from '@trada/ui/surfaces'
@@ -94,13 +95,14 @@ export function AuditDiagnosticsView() {
             summary={`共 ${totalRecords} 条`}
             onReset={search.trim() ? () => setSearch('') : undefined}
           >
-            <input
-              aria-label="搜索登录记录"
+            <SearchField
+              ariaLabel="搜索登录记录"
               className="pa-search-input"
+              clearable
               placeholder="搜索姓名、用户名或设备信息"
-              type="search"
+              size="compact"
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onValueChange={setSearch}
             />
           </TableToolbar>
 

@@ -787,19 +787,19 @@ describe('Seal workspace', () => {
     await user.click(screen.getByRole('button', { name: '印章与签名' }))
     await screen.findByRole('heading', { name: '印章与签名' })
 
-    const folderOpener = await screen.findByRole('button', { name: /新增文件夹/ })
-    await user.click(folderOpener)
-    const folderDialog = await screen.findByRole('dialog', { name: '新增印章文件夹' })
-    expect(within(folderDialog).getByLabelText('文件夹名称')).toBeInTheDocument()
-    await user.keyboard('{Escape}')
-    expect(screen.queryByRole('dialog', { name: '新增印章文件夹' })).not.toBeInTheDocument()
-
-    const stampOpener = screen.getByRole('button', { name: /新增印章/ })
+    const stampOpener = await screen.findByRole('button', { name: /新增印章/ })
     await user.click(stampOpener)
-    const stampDialog = await screen.findByRole('dialog', { name: '新增公共印章' })
+    const stampDialog = await screen.findByRole('dialog', { name: '新建企业印章' })
     expect(within(stampDialog).getByLabelText('印章名称')).toBeInTheDocument()
     await user.keyboard('{Escape}')
-    expect(screen.queryByRole('dialog', { name: '新增公共印章' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: '新建企业印章' })).not.toBeInTheDocument()
+
+    const signatureOpener = screen.getByRole('button', { name: /新增签名/ })
+    await user.click(signatureOpener)
+    const signatureDialog = await screen.findByRole('dialog', { name: '新建个人签名' })
+    expect(within(signatureDialog).getByLabelText('签名名称')).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog', { name: '新建个人签名' })).not.toBeInTheDocument()
   })
 
   it('keeps PDF preview controls in a narrow floating right-side tool rail and reserves stable preview height', () => {

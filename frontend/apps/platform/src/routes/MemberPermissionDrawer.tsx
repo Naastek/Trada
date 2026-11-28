@@ -1370,7 +1370,7 @@ export function MemberPermissionDrawer({
                   >
                     生成一次性临时密码
                   </Button>
-                  <Button onClick={() => setResetPasswordOpen(true)}>
+                  <Button variant="danger-subtle" onClick={() => setResetPasswordOpen(true)}>
                     重置密码
                   </Button>
                   <Button

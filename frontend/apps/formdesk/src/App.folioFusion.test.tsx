@@ -344,7 +344,7 @@ describe('FormDesk single-sidebar Folio fusion', () => {
 
     // Clicking 新建合同 opens the shared ContractEditorModal in create mode
     await userEvent.click(screen.getByRole('button', { name: '新建合同' }))
-    expect(await screen.findByRole('dialog', { name: '录入新合同' })).toBeInTheDocument()
+    expect(await screen.findByRole('dialog', { name: '新建合同' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '保存合同' })).toBeInTheDocument()
   })
 

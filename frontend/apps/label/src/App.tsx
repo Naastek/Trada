@@ -9,6 +9,7 @@ import { TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
 import { appBrandFor, appSwitchOptionsFor } from '@trada/ui/appSwitch'
 import { AccessDeniedScreen, PassAuthRedirectScreen, SessionExpiredDialog } from '@trada/ui/authScreens'
 import { Button } from '@trada/ui/controls'
+import { ContentRefreshTransition } from '@trada/ui/motion'
 import { ErrorState, FullscreenState, LoadingState } from '@trada/ui/states'
 import { notifySessionRevoked, useIdleSessionGuard, useUnsavedChangesGuard } from '@trada/ui/sessionGuard'
 import { FOLIO_SESSION_EXPIRED_EVENT } from '../../../integrations/folioCatalog/api'
@@ -229,8 +230,9 @@ export default function App() {
     {loading ? (
       <LoadingState variant="page" message="正在加载 Label…" />
     ) : (
-      <Suspense fallback={<LoadingState variant="page" message="正在加载 Label…" />}>
-        <LabelWorkspaceContent
+      <ContentRefreshTransition transitionKey={String(activeIndex)}>
+        <Suspense fallback={<LoadingState variant="page" message="正在加载 Label…" />}>
+          <LabelWorkspaceContent
           busy={busy}
           dirty={dirty}
           printing={printing}
@@ -301,7 +303,8 @@ export default function App() {
             })
           }}
         />
-      </Suspense>
+        </Suspense>
+      </ContentRefreshTransition>
     )}
   </AppShell></FeishuSettingsProvider></AccountThemeProvider>
 }

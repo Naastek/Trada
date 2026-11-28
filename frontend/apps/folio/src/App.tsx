@@ -1013,27 +1013,24 @@ export default function App() {
   if (!boot && !error && !authStatus && shellSnapshot) {
     return (
       <AccountThemeProvider toastEventName="folio:toast" authUserId={shellSnapshot.authUserId}>
-        <FeishuSettingsProvider key={shellSnapshot.authUserId ?? shellSnapshot.displayName} disabled>
-          <AppShell
-            appSwitchOptions={APP_SWITCH_OPTIONS}
-            brand={appBrandFor('folio')}
-            collapsed={collapsed}
-            footer={
-              <SidebarUserMenu
-                productActions={<FeishuSettingsSidebarAction />}
-                userIdentity={{ displayName: shellSnapshot.displayName, role: shellSnapshot.isPlatformAdmin ? '管理员' : '普通用户' }}
-              >
-                <SidebarUserMenuAction disabled icon={<LogOut size={15} />} label="退出登录" onClick={() => undefined} />
-              </SidebarUserMenu>
-            }
-            mobile={{ productActions: <FeishuSettingsMobileAction />, menuOpen: false, onToggleMenu: () => undefined, menu: null }}
-            nav={<nav aria-label="资料类别" className="folio-nav" />}
-            onToggleCollapsed={() => setCollapsed((value) => !value)}
-            version={getAppReleaseVersion('folio')}
-          >
-            <LoadingState variant="page" message="资料正在加载" />
-          </AppShell>
-        </FeishuSettingsProvider>
+        <AppShell
+          appSwitchOptions={APP_SWITCH_OPTIONS}
+          brand={appBrandFor('folio')}
+          collapsed={collapsed}
+          footer={
+            <SidebarUserMenu
+              userIdentity={{ displayName: shellSnapshot.displayName, role: shellSnapshot.isPlatformAdmin ? '管理员' : '普通用户' }}
+            >
+              <SidebarUserMenuAction disabled icon={<LogOut size={15} />} label="退出登录" onClick={() => undefined} />
+            </SidebarUserMenu>
+          }
+          mobile={{ menuOpen: false, onToggleMenu: () => undefined, menu: null }}
+          nav={<nav aria-label="资料类别" className="folio-nav" />}
+          onToggleCollapsed={() => setCollapsed((value) => !value)}
+          version={getAppReleaseVersion('folio')}
+        >
+          <LoadingState variant="page" message="资料正在加载" />
+        </AppShell>
       </AccountThemeProvider>
     )
   }

@@ -136,7 +136,7 @@ describe('SystemSettingsPage', () => {
       window.history.replaceState(null, '', '?view=settings&section=parameters')
       window.dispatchEvent(new PopStateEvent('popstate'))
     })
-    expect(screen.getByRole('heading', { name: '业务参数' })).toBeVisible()
+    expect(screen.getByRole('heading', { name: '业务规则' })).toBeVisible()
     expect(screen.getByRole('tab', { name: '业务规则' })).toHaveAttribute('aria-selected', 'true')
   })
 
