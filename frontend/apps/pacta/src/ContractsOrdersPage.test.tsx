@@ -114,7 +114,7 @@ describe('ContractsOrdersPage DataTable & contract detail tabs', () => {
     vi.restoreAllMocks()
   })
 
-  it('renders unified DataTable, pinned ledger tab without bare +, and opens contract detail tab instead of Drawer', async () => {
+  it('renders unified DataTable, pinned ledger tab with + 新录入合同 button, and opens contract detail tab instead of Drawer', async () => {
     vi.spyOn(api, 'listContracts').mockResolvedValue({ contracts: [sampleContract] })
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
@@ -190,9 +190,11 @@ describe('ContractsOrdersPage DataTable & contract detail tabs', () => {
       expect(screen.getByText('2026041004')).toBeTruthy()
     })
 
-    // Pinned main ledger tab exists and there is no bare '+' add-tab button
+    // Pinned main ledger tab exists along with the '+' add-tab button for blank 新录入合同
     expect(screen.getByRole('tab', { name: '合同台账' })).toHaveAttribute('aria-selected', 'true')
-    expect(container.querySelector('.trada-workspace-tabs__add')).toBeNull()
+    const addTabBtn = container.querySelector('.trada-workspace-tabs__add')
+    expect(addTabBtn).not.toBeNull()
+    expect(addTabBtn?.getAttribute('aria-label')).toBe('新录入合同')
 
     const table = container.querySelector('table.trada-data-table')
     expect(table).not.toBeNull()

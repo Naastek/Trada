@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronRight, FilePenLine, Pencil, Plus, RefreshCw, Truck } from 'lucide-react'
 import { Button, SegmentedControl, TextAction } from '@trada/ui/controls'
 import { SearchField } from '@trada/ui/form'
@@ -23,6 +23,7 @@ import type {
   PactaContractSummary,
 } from '../types'
 import { ContractDetailTabPanel } from './ContractDetailTabPanel'
+import { NewContractTabPanel } from './NewContractTabPanel'
 
 type ContractKindFilter = 'all' | 'sale' | 'purchase'
 type QuotaStatusKey = 'normal' | 'low' | 'over' | 'framework'
@@ -34,12 +35,22 @@ interface ContractProductRow {
   rowKey: string
 }
 
-interface OpenContractTab {
-  contractId: string
-  label: string
-  dirty: boolean
-  enterEditMode: boolean
-}
+type OpenContractTab =
+  | {
+      tabId: string
+      kind: 'detail'
+      contractId: string
+      label: string
+      dirty: boolean
+      enterEditMode: boolean
+    }
+  | {
+      tabId: string
+      kind: 'new'
+      initialKind: 'sale' | 'purchase'
+      label: string
+      dirty: boolean
+    }
 
 export interface OpenContractRequest {
   contractId: string
@@ -123,10 +134,13 @@ export function ContractsOrdersPage({
   const [productFilter, setProductFilter] = useState<string[]>([])
   const [quotaFilter, setQuotaFilter] = useState<string[]>([])
 
+  const newTabSeqRef = useRef(0)
   const [openTabs, setOpenTabs] = useState<OpenContractTab[]>(() =>
     initialActiveContractId
       ? [
           {
+            tabId: initialActiveContractId,
+            kind: 'detail',
             contractId: initialActiveContractId,
             label: formatContractTabLabel(
               getContractsCache(kindFilter, 'active')
@@ -187,6 +201,7 @@ export function ContractsOrdersPage({
     setOpenTabs((prev) => {
       let changed = false
       const next = prev.map((tab) => {
+        if (tab.kind !== 'detail') return tab
         const summary = contractsById.get(tab.contractId)
         if (!summary) return tab
         const nextLabel = formatContractTabLabel(summary, tab.contractId)
@@ -203,16 +218,20 @@ export function ContractsOrdersPage({
       const summary = contractsById.get(contractId) ?? null
       const label = formatContractTabLabel(summary, contractId)
       setOpenTabs((prev) => {
-        const existing = prev.find((t) => t.contractId === contractId)
-        if (existing) {
+        const existing = prev.find((t) => t.kind === 'detail' && t.contractId === contractId)
+        if (existing && existing.kind === 'detail') {
           if (options?.editMode && !existing.enterEditMode) {
-            return prev.map((t) => (t.contractId === contractId ? { ...t, enterEditMode: true } : t))
+            return prev.map((t) =>
+              t.kind === 'detail' && t.contractId === contractId ? { ...t, enterEditMode: true } : t,
+            )
           }
           return prev
         }
         return [
           ...prev,
           {
+            tabId: contractId,
+            kind: 'detail',
             contractId,
             label,
             dirty: false,
@@ -225,6 +244,57 @@ export function ContractsOrdersPage({
     [contractsById],
   )
 
+  const openNewContractTab = useCallback(() => {
+    newTabSeqRef.current += 1
+    const seq = newTabSeqRef.current
+    const tabId = `new-contract-${seq}-${Date.now()}`
+    const initialKind: 'sale' | 'purchase' = kindFilter === 'sale' ? 'sale' : 'purchase'
+    setOpenTabs((prev) => {
+      const hasNew = prev.some((t) => t.kind === 'new')
+      const label = hasNew ? `新录入合同 #${seq}` : '新录入合同'
+      return [
+        ...prev,
+        {
+          tabId,
+          kind: 'new',
+          initialKind,
+          label,
+          dirty: false,
+        },
+      ]
+    })
+    setActiveTab(tabId)
+  }, [kindFilter])
+
+  const handleNewContractCreated = useCallback(
+    (tempTabId: string, saved: ContractEditorContract) => {
+      const nextLabel = formatContractTabLabel(saved, saved.id)
+      setOpenTabs((prev) => {
+        const alreadyOpen = prev.some((t) => t.kind === 'detail' && t.contractId === saved.id)
+        if (alreadyOpen) {
+          return prev.filter((t) => t.tabId !== tempTabId)
+        }
+        return prev.map((t) =>
+          t.tabId === tempTabId
+            ? {
+                tabId: saved.id,
+                kind: 'detail',
+                contractId: saved.id,
+                label: nextLabel,
+                dirty: false,
+                enterEditMode: false,
+              }
+            : t,
+        )
+      })
+      setActiveTab((cur) => (cur === tempTabId ? saved.id : cur))
+      void import('../../../../integrations/folioCatalog').then((m) => m.clearFolioCatalogWorkspaceCache())
+      void loadContracts()
+      onDataChanged()
+    },
+    [loadContracts, onDataChanged],
+  )
+
   useEffect(() => {
     if (!openContractRequest) return
     openContractTab(openContractRequest.contractId, { editMode: openContractRequest.editMode })
@@ -232,27 +302,37 @@ export function ContractsOrdersPage({
   }, [openContractRequest, openContractTab, onClearOpenContractRequest])
 
   useEffect(() => {
-    onActiveContractIdChange?.(activeTab === 'list' ? null : activeTab)
-  }, [activeTab, onActiveContractIdChange])
+    const current = openTabs.find((t) => t.tabId === activeTab)
+    onActiveContractIdChange?.(current?.kind === 'detail' ? current.contractId : null)
+  }, [activeTab, openTabs, onActiveContractIdChange])
 
   const handleCloseTab = async (tabId: string) => {
-    const target = openTabs.find((t) => t.contractId === tabId)
+    const target = openTabs.find((t) => t.tabId === tabId)
     if (target?.dirty) {
-      const ok = await confirm({
-        title: '关闭未保存的合同编辑？',
-        message: '该合同详情标签内有未保存的修改，关闭标签将丢弃这些改动。',
-        impact: [target.label],
-        confirmLabel: '放弃修改并关闭',
-      })
+      const ok = await confirm(
+        target.kind === 'new'
+          ? {
+              title: '关闭未保存的新录入合同？',
+              message: '该新录入合同标签内有尚未保存的内容，关闭标签将丢弃已填写的数据。',
+              impact: [target.label],
+              confirmLabel: '放弃内容并关闭',
+            }
+          : {
+              title: '关闭未保存的合同编辑？',
+              message: '该合同详情标签内有未保存的修改，关闭标签将丢弃这些改动。',
+              impact: [target.label],
+              confirmLabel: '放弃修改并关闭',
+            },
+      )
       if (!ok) return
     }
-    const idx = openTabs.findIndex((t) => t.contractId === tabId)
-    const remaining = openTabs.filter((t) => t.contractId !== tabId)
+    const idx = openTabs.findIndex((t) => t.tabId === tabId)
+    const remaining = openTabs.filter((t) => t.tabId !== tabId)
     setOpenTabs(remaining)
     if (activeTab === tabId) {
       if (remaining.length > 0) {
         const fallback = remaining[Math.max(0, idx - 1)] ?? remaining[0]!
-        setActiveTab(fallback.contractId)
+        setActiveTab(fallback.tabId)
       } else {
         setActiveTab('list')
       }
@@ -262,7 +342,9 @@ export function ContractsOrdersPage({
   const handleContractMetadataLoaded = useCallback((contract: ContractEditorContract) => {
     const nextLabel = formatContractTabLabel(contract, contract.id)
     setOpenTabs((prev) =>
-      prev.map((t) => (t.contractId === contract.id && t.label !== nextLabel ? { ...t, label: nextLabel } : t)),
+      prev.map((t) =>
+        t.kind === 'detail' && t.contractId === contract.id && t.label !== nextLabel ? { ...t, label: nextLabel } : t,
+      ),
     )
   }, [])
 
@@ -461,7 +543,7 @@ export function ContractsOrdersPage({
   const tabOptions: WorkspaceTab<string>[] = [
     { value: 'list', label: '合同台账', pinned: true },
     ...openTabs.map<WorkspaceTab<string>>((tab) => ({
-      value: tab.contractId,
+      value: tab.tabId,
       label: tab.label,
       closable: true,
       dirty: tab.dirty,
@@ -476,6 +558,8 @@ export function ContractsOrdersPage({
         value={activeTab}
         onChange={setActiveTab}
         onCloseTab={(tabId) => void handleCloseTab(tabId)}
+        onAddTab={openNewContractTab}
+        addTabLabel="新录入合同"
       />
 
       <div hidden={activeTab !== 'list'} style={activeTab === 'list' ? undefined : { display: 'none' }}>
@@ -483,11 +567,13 @@ export function ContractsOrdersPage({
           title="合同台账"
           action={
             <PageActions>
-              {onOpenContractEntry ? (
-                <Button variant="primary" icon={<FilePenLine size={14} aria-hidden="true" />} onClick={onOpenContractEntry}>
-                  录入合同
-                </Button>
-              ) : null}
+              <Button
+                variant="primary"
+                icon={<FilePenLine size={14} aria-hidden="true" />}
+                onClick={onOpenContractEntry ?? openNewContractTab}
+              >
+                录入合同
+              </Button>
               <Button icon={<RefreshCw size={14} aria-hidden="true" />} onClick={() => void loadContracts()}>
                 刷新
               </Button>
@@ -829,16 +915,34 @@ export function ContractsOrdersPage({
       </div>
 
       {openTabs.map((tab) => {
-        const isCurrent = activeTab === tab.contractId
+        const isCurrent = activeTab === tab.tabId
+        if (tab.kind === 'new') {
+          return (
+            <div key={tab.tabId} hidden={!isCurrent} style={isCurrent ? undefined : { display: 'none' }}>
+              <NewContractTabPanel
+                initialKind={tab.initialKind}
+                onOpenContractTab={(targetId) => openContractTab(targetId)}
+                onDirtyChange={(dirty) =>
+                  setOpenTabs((prev) =>
+                    prev.map((t) => (t.tabId === tab.tabId && t.dirty !== dirty ? { ...t, dirty } : t)),
+                  )
+                }
+                onContractCreated={(saved) => handleNewContractCreated(tab.tabId, saved)}
+              />
+            </div>
+          )
+        }
         return (
-          <div key={tab.contractId} hidden={!isCurrent} style={isCurrent ? undefined : { display: 'none' }}>
+          <div key={tab.tabId} hidden={!isCurrent} style={isCurrent ? undefined : { display: 'none' }}>
             <ContractDetailTabPanel
               contractId={tab.contractId}
               summary={contractsById.get(tab.contractId) ?? null}
               initialEditMode={tab.enterEditMode}
               onConsumeInitialEditMode={() =>
                 setOpenTabs((prev) =>
-                  prev.map((t) => (t.contractId === tab.contractId && t.enterEditMode ? { ...t, enterEditMode: false } : t)),
+                  prev.map((t) =>
+                    t.tabId === tab.tabId && t.kind === 'detail' && t.enterEditMode ? { ...t, enterEditMode: false } : t,
+                  ),
                 )
               }
               onOpenDeal={onOpenDeal}
@@ -849,7 +953,7 @@ export function ContractsOrdersPage({
               onContractMetadataLoaded={handleContractMetadataLoaded}
               onDirtyChange={(dirty) =>
                 setOpenTabs((prev) =>
-                  prev.map((t) => (t.contractId === tab.contractId && t.dirty !== dirty ? { ...t, dirty } : t)),
+                  prev.map((t) => (t.tabId === tab.tabId && t.dirty !== dirty ? { ...t, dirty } : t)),
                 )
               }
               onDataChanged={() => {

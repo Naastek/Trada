@@ -264,6 +264,9 @@ const mockBatches: PactaDispatchBatch[] = [
 ]
 
 function installFetchMock(createdOrderPayloads: Array<Record<string, unknown>> = []) {
+  const dynamicContracts: PactaContractSummary[] = [...mockContracts]
+  const dynamicDetails = new Map<string, Record<string, unknown>>()
+
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
     if (url.includes('/orders') && init?.method === 'POST') {
@@ -314,6 +317,80 @@ function installFetchMock(createdOrderPayloads: Array<Record<string, unknown>> =
     }
     if (url.includes('/contract-editor/drafts')) {
       return new Response(JSON.stringify({ drafts: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }
+    if (url.endsWith('/contract-editor/contracts') && init?.method === 'POST') {
+      const payload = JSON.parse(String(init.body ?? '{}')) as Record<string, unknown>
+      const id = 'c-new-1'
+      const code = 'FC-000008'
+      const title = String(payload.title ?? '新建测试合同')
+      const originalContractNumber = payload.originalContractNumber ? String(payload.originalContractNumber) : 'CG-2026-NEW'
+      const contractKind = (payload.contractKind === 'sale' ? 'sale' : 'purchase') as 'sale' | 'purchase'
+      const savedContract = {
+        id,
+        code,
+        title,
+        originalContractNumber,
+        contractKind,
+        documentNature: 'formal',
+        status: 'active',
+        signedDate: null,
+        effectiveDate: null,
+        expiryDate: null,
+        currency: 'CNY',
+        totalAmount: null,
+        commercialTermsScope: 'unified',
+        taxBasis: 'tax_inclusive',
+        tradeTerm: null,
+        priceBasis: 'delivered',
+        paymentDays: null,
+        customerGroupId: 'grp-zx',
+        parentContractId: null,
+        notes: '',
+        version: 1,
+        ownEntityIds: Array.isArray(payload.ownEntityIds) ? payload.ownEntityIds : ['own-hw'],
+        counterpartyEntityIds: Array.isArray(payload.counterpartyEntityIds) ? payload.counterpartyEntityIds : ['cust-1'],
+        productIds: [],
+        productQuotas: [],
+        partyRolesSummary: null,
+        files: [],
+        createdAt: '2026-06-20T00:00:00Z',
+        updatedAt: '2026-06-20T00:00:00Z',
+      }
+      dynamicDetails.set(id, savedContract)
+      dynamicContracts.unshift({
+        contractId: id,
+        code,
+        title,
+        originalContractNumber,
+        contractKind,
+        documentNature: 'formal',
+        status: 'active',
+        customerGroupId: 'grp-zx',
+        customerGroupName: '正新集团',
+        parentContractId: null,
+        effectiveDate: null,
+        expiryDate: null,
+        ownEntityIds: ['own-hw'],
+        ownEntityNames: ['恒伟实创'],
+        counterpartyEntityIds: ['cust-1'],
+        counterpartyEntityNames: ['上海正新'],
+        dealId: null,
+        dealCode: null,
+        dealName: null,
+        productProgress: [],
+        orders: [],
+        summary: { totalOrderLines: 0, pendingPickupLines: 0, pickedUpInTransitLines: 0, receivedLines: 0 },
+      })
+      return new Response(JSON.stringify({ contract: savedContract }), {
+        status: 201,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    }
+    if (url.includes('/contract-editor/contracts/c-new-1')) {
+      return new Response(JSON.stringify({ contract: dynamicDetails.get('c-new-1') }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
     }
     if (url.includes('/contract-editor/contracts/c-old')) {
       return new Response(
@@ -453,7 +530,7 @@ function installFetchMock(createdOrderPayloads: Array<Record<string, unknown>> =
       )
     }
     if (url.includes('/contracts')) {
-      return new Response(JSON.stringify({ contracts: mockContracts }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      return new Response(JSON.stringify({ contracts: dynamicContracts }), { status: 200, headers: { 'Content-Type': 'application/json' } })
     }
     if (url.includes('/dispatches')) {
       return new Response(JSON.stringify({ batches: mockBatches }), { status: 200, headers: { 'Content-Type': 'application/json' } })
@@ -616,8 +693,9 @@ describe('Pacta App workspace', () => {
     render(<App />)
 
     expect(await screen.findByText('XS-2026-01')).toBeInTheDocument()
-    // 合同台账 has its own tab bar with no '+' add button
+    // 合同台账 has its own tab bar with '+' 新录入合同 button (distinct from 制单台's 新建制单草稿)
     expect(screen.getByRole('tablist', { name: '合同台账标签' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '新录入合同' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '新建制单草稿' })).not.toBeInTheDocument()
 
     // Open two contract detail tabs and switch between them without leaving 合同台账
@@ -650,6 +728,65 @@ describe('Pacta App workspace', () => {
     await user.click(screen.getByRole('button', { name: '关闭 制单草稿 #2' }))
     expect(screen.queryByRole('tab', { name: '制单草稿 #2' })).not.toBeInTheDocument()
     expect(screen.getByRole('tab', { name: '制单草稿 #1' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getAllByRole('button', { name: '合同台账' }).length).toBeGreaterThan(0)
     expect(screen.getAllByRole('button', { name: '制单台' })[0]).toHaveAttribute('aria-current', 'page')
+  })
+
+  it('opens a blank 新录入合同 tab from + or 录入合同, tracks dirty/close confirmation, and converts to detail tab on save', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+
+    expect(await screen.findByText('XS-2026-01')).toBeInTheDocument()
+
+    // Click '+' on 合同台账 DocumentTabsBar -> opens a blank 新录入合同 tab without polluting URL
+    await user.click(screen.getByRole('button', { name: '新录入合同' }))
+    const newTab = await screen.findByRole('tab', { name: '新录入合同' })
+    expect(newTab).toHaveAttribute('aria-selected', 'true')
+    expect(window.location.search).toContain('view=contracts')
+    expect(window.location.search).not.toContain('contractId=')
+
+    const titleInput = await screen.findByPlaceholderText('请填写合同名称')
+    expect(titleInput).toHaveValue('')
+    expect(screen.getByPlaceholderText('纸质或对方编号，留空沿用 Folio 编号')).toHaveValue('')
+    expect(newTab.querySelector('[aria-label="未保存草稿"]')).toBeNull()
+
+    // Typing makes the tab dirty and shows unsaved confirmation on close
+    await user.type(titleInput, '临时草稿合同')
+    expect(newTab.querySelector('[aria-label="未保存草稿"]')).not.toBeNull()
+
+    await user.click(screen.getByRole('button', { name: '关闭 新录入合同' }))
+    expect(await screen.findByText('关闭未保存的新录入合同？')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '取消' }))
+    expect(screen.getByRole('tab', { name: /^新录入合同/ })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '关闭 新录入合同' }))
+    await user.click(await screen.findByRole('button', { name: '放弃内容并关闭' }))
+    expect(screen.queryByRole('tab', { name: /^新录入合同/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: '合同台账' })).toHaveAttribute('aria-selected', 'true')
+
+    // In-page 录入合同 button also stays inside 合同台账 and opens a blank tab (no cross-menu jump)
+    await user.click(screen.getByRole('button', { name: '录入合同' }))
+    expect(screen.getAllByRole('button', { name: '合同台账' })[0]).toHaveAttribute('aria-current', 'page')
+    expect(await screen.findByRole('tab', { name: '新录入合同' })).toHaveAttribute('aria-selected', 'true')
+
+    const freshTitleInput = await screen.findByPlaceholderText('请填写合同名称')
+    expect(freshTitleInput).toHaveValue('')
+    await user.type(freshTitleInput, '新建采购框架合同')
+    await user.type(screen.getByPlaceholderText('纸质或对方编号，留空沿用 Folio 编号'), 'CG-2026-NEW')
+
+    // Select required own entity & counterparty
+    await user.click(screen.getByRole('combobox', { name: /我方主体/ }))
+    await user.click(await screen.findByRole('option', { name: /恒伟实创/ }))
+    await user.click(screen.getByRole('combobox', { name: /供应商|往来主体/ }))
+    await user.click(await screen.findByRole('option', { name: /上海正新/ }))
+
+    // Save -> smoothly converts the new tab into the saved contract detail tab and updates ledger
+    await user.click(screen.getByRole('button', { name: '保存合同' }))
+    expect(await screen.findByRole('tab', { name: '采 · CG-2026-NEW' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.queryByRole('tab', { name: '新录入合同' })).not.toBeInTheDocument()
+    expect(window.location.search).toContain('contractId=c-new-1')
+
+    await user.click(screen.getByRole('tab', { name: '合同台账' }))
+    expect((await screen.findAllByText('CG-2026-NEW')).some((el) => el.classList.contains('pacta-cell-primary'))).toBe(true)
   })
 })

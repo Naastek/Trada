@@ -821,7 +821,6 @@ export default function App() {
                   }}
                   onOpenDispatchBatch={openDispatchBatch}
                   onLaunchOrderEntry={launchOrderEntry}
-                  onOpenContractEntry={() => navigate('contract-entry')}
                   onDataChanged={() => void loadBootstrap({ background: true })}
                 />
               </div>
