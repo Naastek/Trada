@@ -3,7 +3,7 @@ import { AlertTriangle, BarChart3, CalendarClock, PackageCheck, Pencil, Save, Sc
 import { PermissionGate } from '@trada/ui/states'
 import { patchJson, requestErrorMessage, requestJson } from '../../api/client'
 import { Button, ButtonLink, DataSyncStatus, DataTable, DateInput, Field, FormGrid, FormSummary, Modal, ModalActions, Page, PageActions, Panel, SegmentedControl, Stack, TableControlSummary, TableFilterSelect, TextAction, type DataTableColumn, type TableFilterChip } from '../../components/Primitives'
-import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
+import { EmptyState, ErrorState, LoadingState, MicroStatus, type StatusBadgeTone } from '@trada/ui/states'
 import { DynamicSummary } from '@trada/ui/dynamicSummary'
 import { dispatchToast } from '../../components/toastEvents'
 import { useAutoDataSync } from '../../hooks/useAutoDataSync'
@@ -13,7 +13,7 @@ import { createTableSortChips, moveTableSort, nextTableSort, removeTableSort, sa
 import { AppData, User } from '../../types'
 import { getPlanViewToken } from '../../planViewContext'
 import { DEFAULT_PLAN_MODEL, type PlanModel } from '../../planModel'
-import { normalizeShortageStatus, shortageStatusBadgeClass, shortageStatusLabel, shortageStatusOptions, type ShortageStatus } from '../../shortageWorklist'
+import { normalizeShortageStatus, shortageStatusLabel, shortageStatusOptions, type ShortageStatus } from '../../shortageWorklist'
 import { activeProducts, activeWarehouses, alertTypeLabel, customerProducts, displayDate, displayDateRange, n, planningCustomers, ton, warehouseName } from '../../utils/format'
 import type { CoverageContext } from '../workbench/CoverageBoardPage'
 
@@ -585,11 +585,21 @@ export function ResultPage({
       key: 'status',
       title: '处理状态',
       width: 'status',
-      render: (row) => (
-        <span className={shortageStatusBadgeClass(String(row.status ?? ''))}>
-          {shortageStatusLabel(String(row.status ?? ''))}
-        </span>
-      ),
+      render: (row) => {
+        const status = normalizeShortageStatus(String(row.status ?? ''))
+        const toneMap: Record<ShortageStatus, StatusBadgeTone> = {
+          open: 'danger',
+          in_progress: 'info',
+          waiting: 'warning',
+          resolved: 'ok',
+          dismissed: 'neutral',
+        }
+        return (
+          <MicroStatus tone={toneMap[status]}>
+            {shortageStatusLabel(String(row.status ?? ''))}
+          </MicroStatus>
+        )
+      },
     },
     {
       key: 'shortage',

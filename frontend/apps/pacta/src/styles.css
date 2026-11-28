@@ -75,44 +75,21 @@
   color: var(--color-text-muted);
 }
 
-.pacta-badge {
+.pacta-kind-label {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 2px 7px;
-  border-radius: 999px;
   font-size: 12px;
   font-weight: 600;
   line-height: 1.35;
   white-space: nowrap;
-  background: var(--color-surface-alt);
-  color: var(--color-text);
-  width: fit-content;
 }
 
-.pacta-badge--sale {
-  background: var(--color-brand-soft);
+.pacta-kind-label--sale {
   color: var(--color-brand-strong);
 }
 
-.pacta-badge--purchase {
-  background: var(--color-info-soft, var(--color-brand-soft));
+.pacta-kind-label--purchase {
   color: var(--color-info, var(--color-brand-strong));
-}
-
-.pacta-badge--warn {
-  background: var(--color-warning-soft);
-  color: var(--color-warning);
-}
-
-.pacta-badge--danger {
-  background: var(--color-danger-surface);
-  color: var(--color-danger);
-}
-
-.pacta-badge--success {
-  background: var(--color-success-soft, var(--color-brand-soft));
-  color: var(--color-success, var(--color-brand-strong));
 }
 
 .pacta-quota-bar {
@@ -489,9 +466,9 @@
 
 .pacta-deal-tree-pool,
 .pacta-deal-tree-canvas {
-  background: var(--color-surface-subtle);
-  border-radius: 8px;
-  padding: 12px;
+  background: transparent;
+  border-radius: 0;
+  padding: 4px 0;
   display: grid;
   gap: 10px;
 }
@@ -507,7 +484,7 @@
   margin: 0;
   padding: 0;
   display: grid;
-  gap: 8px;
+  gap: 0;
 }
 
 .pacta-deal-tree-card,
@@ -516,9 +493,15 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 8px 10px;
-  border-radius: 6px;
-  background: var(--color-surface);
+  padding: 8px 6px;
+  border-radius: 0;
+  border-bottom: 1px solid var(--color-divider-row);
+  background: transparent;
+}
+
+.pacta-deal-tree-card:last-child,
+.pacta-deal-leaf:last-child {
+  border-bottom: 0;
 }
 
 .pacta-deal-tree-card__main {
@@ -530,15 +513,20 @@
 
 .pacta-deal-tree-branches {
   display: grid;
-  gap: 10px;
+  gap: 0;
 }
 
 .pacta-deal-branch {
-  background: var(--color-surface);
-  border-radius: 8px;
-  padding: 10px 12px;
+  background: transparent;
+  border-radius: 0;
+  border-bottom: 1px solid var(--color-divider-row);
+  padding: 10px 4px;
   display: grid;
   gap: 8px;
+}
+
+.pacta-deal-branch:last-child {
+  border-bottom: 0;
 }
 
 .pacta-deal-branch__head {

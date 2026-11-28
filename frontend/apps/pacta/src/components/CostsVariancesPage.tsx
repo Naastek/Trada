@@ -1,11 +1,11 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react'
-import { AlertTriangle, CheckCircle2, Plus, Receipt, RefreshCw, Truck } from 'lucide-react'
+import { AlertTriangle, Plus, Receipt, RefreshCw, Truck } from 'lucide-react'
 import { CheckboxField } from '@trada/ui/checkbox'
 import { Button, TextAction } from '@trada/ui/controls'
 import { Field, FormGrid, SearchField, SelectField, TextAreaField } from '@trada/ui/form'
-import { PageActions, Stack } from '@trada/ui/layout'
+import { PageActions, Stack, TableActions } from '@trada/ui/layout'
 import { ScrollArea } from '@trada/ui/scrollArea'
-import { ErrorState, LoadingState } from '@trada/ui/states'
+import { ErrorState, LoadingState, MicroStatus } from '@trada/ui/states'
 import { Modal, ModalActions, Page, Panel } from '@trada/ui/surfaces'
 import { DataTableColumnGroup, TableEmptyState, TableToolbar, type DataTableColumnSpec } from '@trada/ui/table'
 import { api, ApiError, toast } from '../api'
@@ -604,16 +604,18 @@ export function CostsVariancesPage({
                               </span>
                             </div>
                           ) : (
-                            <span className="pacta-status-tag pacta-status-tag--warn">待登记</span>
+                            <MicroStatus tone="warning">待登记</MicroStatus>
                           )}
                         </td>
                         <td style={{ textAlign: 'right' }}>
-                          <Button
-                            icon={<Truck size={14} aria-hidden="true" />}
-                            onClick={() => openFreightModal(vg)}
-                          >
-                            {vg.existingFreightOrder ? '修改 / 重算' : '登记运费'}
-                          </Button>
+                          <TableActions>
+                            <TextAction
+                              icon={<Truck size={13} aria-hidden="true" />}
+                              onClick={() => openFreightModal(vg)}
+                            >
+                              {vg.existingFreightOrder ? '修改 / 重算' : '登记运费'}
+                            </TextAction>
+                          </TableActions>
                         </td>
                       </tr>
                     ))
@@ -688,9 +690,9 @@ export function CostsVariancesPage({
                         <td><strong>{formatMoney(item.effectiveAmount, item.currency)}</strong></td>
                         <td style={{ textAlign: 'right' }}>
                           <div className="pacta-inline-actions" style={{ justifyContent: 'flex-end' }}>
-                            <span className={`pacta-status-tag ${item.status === 'reconciled' ? 'pacta-status-tag--ok' : 'pacta-status-tag--warn'}`}>
+                            <MicroStatus tone={item.status === 'reconciled' ? 'ok' : 'warning'}>
                               {item.status === 'estimated' ? '预估待对账' : item.status === 'actual' ? '已登记实际' : '已冲抵'}
-                            </span>
+                            </MicroStatus>
                             {item.status === 'estimated' ? (
                               <TextAction
                                 icon={<Receipt size={13} aria-hidden="true" />}
@@ -763,22 +765,22 @@ export function CostsVariancesPage({
                             {c.saleContractNumber ? <div>销：{c.saleContractNumber}</div> : null}
                           </td>
                           <td>
-                            <span className={`pacta-status-tag ${c.resolvedAmountItemId ? 'pacta-status-tag--ok' : 'pacta-status-tag--warn'}`}>
+                            <MicroStatus tone={c.resolvedAmountItemId ? 'ok' : 'warning'}>
                               {c.resolvedAmountItemId ? '已登记差额' : '待处理'}
-                            </span>
+                            </MicroStatus>
                           </td>
                           <td style={{ textAlign: 'right' }}>
                             {!c.resolvedAmountItemId ? (
-                              <Button
-                                icon={<AlertTriangle size={14} aria-hidden="true" />}
-                                onClick={() => openVarianceFromCandidate(c)}
-                              >
-                                登记赔付 / 扣款
-                              </Button>
+                              <TableActions>
+                                <TextAction
+                                  icon={<AlertTriangle size={13} aria-hidden="true" />}
+                                  onClick={() => openVarianceFromCandidate(c)}
+                                >
+                                  登记赔付 / 扣款
+                                </TextAction>
+                              </TableActions>
                             ) : (
-                              <span className="pacta-cell-secondary">
-                                <CheckCircle2 size={13} aria-hidden="true" /> 已闭环
-                              </span>
+                              <MicroStatus tone="ok">已闭环</MicroStatus>
                             )}
                           </td>
                         </tr>

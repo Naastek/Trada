@@ -314,7 +314,7 @@ describe('App', () => {
     const removeCargoButtons = within(cargoPanel).getAllByRole('button', { name: '删除货物' })
     expect(removeCargoButtons).toHaveLength(2)
     removeCargoButtons.forEach((button) => {
-      expect(button).toHaveClass('danger-button', 'cargo-row__remove')
+      expect(button).toHaveClass('danger-subtle-button', 'cargo-row__remove')
       expect(button).toHaveTextContent('')
       expect(button).toHaveAttribute('title', '删除货物')
     })

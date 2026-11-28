@@ -60,7 +60,7 @@ import {
 } from '@trada/ui/form'
 import { Stack } from '@trada/ui/layout'
 import { ScrollArea } from '@trada/ui/scrollArea'
-import { EmptyState, LoadingState } from '@trada/ui/states'
+import { EmptyState, LoadingState, MicroStatus } from '@trada/ui/states'
 import { Modal, ModalActions, Page, Panel } from '@trada/ui/surfaces'
 import {
   DocumentPreview,
@@ -217,11 +217,13 @@ export function PactaDraftWorkbenchPage({
   launch,
   onClearLaunch,
   onDataChanged,
+  onDirtyChange,
 }: {
   bootstrap: PactaBootstrapResponse
   launch: OrderEntryLaunch | null
   onClearLaunch: () => void
   onDataChanged: () => void
+  onDirtyChange?: (dirty: boolean) => void
 }) {
   const storageKey = `${SESSION_PREFIX}${bootstrap.actor.authUserId || 'anonymous'}`
   const contractsCache = getContractsCache('all', 'active')
@@ -271,6 +273,24 @@ export function PactaDraftWorkbenchPage({
   useEffect(() => {
     latestDraftRef.current = draft
   }, [draft])
+
+  const onDirtyChangeRef = useRef(onDirtyChange)
+  useEffect(() => {
+    onDirtyChangeRef.current = onDirtyChange
+  }, [onDirtyChange])
+  const prevDirtyRef = useRef<boolean | null>(null)
+  useEffect(() => {
+    const hasRawText = rawInputs.some((t) => t.trim().length > 0) || vehicleRawInputs.some((t) => t.trim().length > 0)
+    const hasLineContent = draft.lineItems.some(
+      (item) =>
+        Boolean(item.productId || item.pickupQuantity || item.deliveryQuantity || item.pickupTonnage || item.deliveryTonnage || item.vehicleNumber || item.receiverName),
+    )
+    const isDirty = Boolean(hasRawText || hasLineContent || draft.customerId || draft.upstreamCompanyName || purchaseContractId || saleContractId)
+    if (prevDirtyRef.current !== isDirty) {
+      prevDirtyRef.current = isDirty
+      onDirtyChangeRef.current?.(isDirty)
+    }
+  }, [rawInputs, vehicleRawInputs, draft, purchaseContractId, saleContractId])
   const sessionInitializedRef = useRef(false)
   const appliedLaunchNonceRef = useRef<number | null>(null)
   const vehicleKeySequence = useRef(1)
@@ -2087,7 +2107,7 @@ export function PactaDraftWorkbenchPage({
                                     disabled={group.lineIndexes.length <= 1}
                                     icon={<X aria-hidden="true" size={14} />}
                                     title="删除货物"
-                                    variant="danger"
+                                    variant="danger-subtle"
                                     onClick={() => removeCargoFromVehicle(group.key, lineIndex)}
                                   >
                                     {null}
@@ -2102,7 +2122,7 @@ export function PactaDraftWorkbenchPage({
 
                           {recognitionMode === 'multi' ? (
                             <Button
-                              variant="danger"
+                              variant="danger-subtle"
                               className="line-item__remove-vehicle"
                               icon={<Trash2 aria-hidden="true" size={14} />}
                               onClick={() => removeVehicle(group.key)}
@@ -2156,11 +2176,9 @@ export function PactaDraftWorkbenchPage({
                 <div className="signing-own-signature" aria-label="个人签名">
                   <div className="signing-own-signature__header">
                     <span className="signing-own-signature__label">个人签名</span>
-                    <span
-                      className={`trada-status-badge ${bootstrap.personalSignatures[0] ? 'trada-status-badge--ok' : 'trada-status-badge--neutral'}`}
-                    >
+                    <MicroStatus tone={bootstrap.personalSignatures[0] ? 'ok' : 'neutral'}>
                       {bootstrap.personalSignatures[0] ? '已绑定' : '未绑定'}
-                    </span>
+                    </MicroStatus>
                   </div>
                   <div className="signing-own-signature__body">
                     <div className="signing-own-signature__thumb">
@@ -2201,7 +2219,7 @@ export function PactaDraftWorkbenchPage({
 
             <Panel
               title="图层微调"
-              actions={<span className="trada-status-badge trada-status-badge--neutral">{totalLayerCount} 个图层</span>}
+              actions={<MicroStatus tone="neutral" indicator="none">{totalLayerCount} 个图层</MicroStatus>}
             >
               <div className="signing-layer-module">
                 <div className="signing-composer">

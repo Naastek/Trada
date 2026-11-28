@@ -3,9 +3,9 @@ import { CheckCircle2, FileText, Layers, Plus, RefreshCw, Truck } from 'lucide-r
 import { Checkbox } from '@trada/ui/checkbox'
 import { Button, SegmentedControl, TextAction } from '@trada/ui/controls'
 import { Field, FormGrid, NumericField, SearchField, SelectField, TextAreaField } from '@trada/ui/form'
-import { PageActions } from '@trada/ui/layout'
+import { PageActions, TableActions } from '@trada/ui/layout'
 import { ScrollArea } from '@trada/ui/scrollArea'
-import { ErrorState, InlineStatus, LoadingState } from '@trada/ui/states'
+import { ErrorState, InlineStatus, LoadingState, MicroStatus } from '@trada/ui/states'
 import { Modal, ModalActions, Page } from '@trada/ui/surfaces'
 import { DataTableColumnGroup, TableEmptyState, TableToolbar, type DataTableColumnSpec } from '@trada/ui/table'
 import { api, ApiError, toast } from '../api'
@@ -278,15 +278,15 @@ export function DispatchTransportPage({
                             ) : null}
                             <div className="pacta-cell-stack">
                               <span className="pacta-row-code">{batch.code}</span>
-                              <span
-                                className={`pacta-badge ${
+                              <MicroStatus
+                                tone={
                                   batch.fulfillmentStatus === 'received'
-                                    ? 'pacta-badge--success'
+                                    ? 'ok'
                                     : batch.fulfillmentStatus === 'dispatched' ||
                                         batch.fulfillmentStatus === 'partially_received'
-                                      ? 'pacta-badge--purchase'
-                                      : ''
-                                }`}
+                                      ? 'info'
+                                      : 'neutral'
+                                }
                               >
                                 {batch.fulfillmentStatus === 'received'
                                   ? '已实收'
@@ -295,7 +295,7 @@ export function DispatchTransportPage({
                                     : batch.fulfillmentStatus === 'dispatched'
                                       ? '已派车在途'
                                       : '待排车'}
-                              </span>
+                              </MicroStatus>
                             </div>
                           </div>
                         </td>
@@ -306,7 +306,7 @@ export function DispatchTransportPage({
                               <span className="pacta-cell-secondary">采：{purchaseContracts}</span>
                             ) : null}
                             {!saleContracts && !purchaseContracts ? (
-                              <span className="pacta-badge pacta-badge--warn">待归属</span>
+                              <MicroStatus tone="warning">待归属</MicroStatus>
                             ) : null}
                           </div>
                         </td>
@@ -363,32 +363,31 @@ export function DispatchTransportPage({
                           <span className="pacta-cell-secondary">{batch.documents.length} 份</span>
                         </td>
                         <td style={{ textAlign: 'right' }}>
-                          <div className="pacta-row-actions">
+                          <TableActions>
                             {isPendingPickup ? (
-                              <Button
-                                variant="primary"
-                                icon={<Truck size={14} aria-hidden="true" />}
+                              <TextAction
+                                icon={<Truck size={13} aria-hidden="true" />}
                                 onClick={() => onLaunchOrderEntry({ mode: 'from_batch', batchId: batch.id })}
                               >
                                 去制单台排车
-                              </Button>
+                              </TextAction>
                             ) : (
                               <>
                                 {primaryLine && primaryLine.receiptStatus === 'pending_receipt' ? (
                                   <>
-                                    <Button
-                                      variant="primary"
-                                      icon={<CheckCircle2 size={14} aria-hidden="true" />}
+                                    <TextAction
+                                      icon={<CheckCircle2 size={13} aria-hidden="true" />}
                                       onClick={() => void handleQuickFullReceipt(batch, primaryLine)}
                                     >
                                       足额实收
-                                    </Button>
-                                    <Button onClick={() => openVarianceReceiptModal(batch, primaryLine)}>
+                                    </TextAction>
+                                    <TextAction muted onClick={() => openVarianceReceiptModal(batch, primaryLine)}>
                                       差异回填
-                                    </Button>
+                                    </TextAction>
                                   </>
                                 ) : null}
                                 <TextAction
+                                  muted
                                   icon={<FileText size={13} aria-hidden="true" />}
                                   onClick={() => onLaunchOrderEntry({ mode: 'from_batch', batchId: batch.id })}
                                 >
@@ -396,7 +395,7 @@ export function DispatchTransportPage({
                                 </TextAction>
                                 {onOpenVehicleFreight && batch.vehicles[0]?.id ? (
                                   <TextAction
-                                    className="pacta-row-secondary-action"
+                                    muted
                                     onClick={() => onOpenVehicleFreight(batch.vehicles[0]!.id)}
                                   >
                                     记运费
@@ -404,7 +403,7 @@ export function DispatchTransportPage({
                                 ) : null}
                                 {onOpenVariances && batch.lines.some((l) => (l.varianceBoxQty ?? 0) > 0) ? (
                                   <TextAction
-                                    className="pacta-row-secondary-action"
+                                    muted
                                     onClick={() => onOpenVariances()}
                                   >
                                     处理货损
@@ -412,7 +411,7 @@ export function DispatchTransportPage({
                                 ) : null}
                               </>
                             )}
-                          </div>
+                          </TableActions>
                         </td>
                       </tr>
                     )

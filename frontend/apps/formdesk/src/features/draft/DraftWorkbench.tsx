@@ -7,7 +7,7 @@ import { FloatingAction,FloatingPopover,FloatingToolbar } from "@trada/ui/floati
 import { FieldFrame,FileInput,FilterGrid,SelectField,TextAreaControl,Field as TextField } from "@trada/ui/form"
 import { Stack } from "@trada/ui/layout"
 import { ScrollArea } from '@trada/ui/scrollArea'
-import { EmptyState,ErrorState } from "@trada/ui/states"
+import { EmptyState, ErrorState, MicroStatus } from "@trada/ui/states"
 import { HelpTip,Modal,ModalActions,Page,Panel } from "@trada/ui/surfaces"
 import type { ToastTone } from "@trada/ui/toast"
 import { ChevronDown,Copy,Download,FileText,Minus,Plus,Signature,Trash2,X } from "lucide-react"
@@ -279,7 +279,7 @@ export function DraftWorkbench({
                             disabled={group.lineIndexes.length <= 1}
                             icon={<X aria-hidden="true" size={14} />}
                             title="删除货物"
-                            variant="danger"
+                            variant="danger-subtle"
                             onClick={() => removeCargoFromVehicle(group.key, lineIndex)}
                           >
                             {null}
@@ -292,7 +292,7 @@ export function DraftWorkbench({
                         </Button>
                       ) : null}
                     </div>
-                    {recognitionMode === 'multi' ? <Button variant="danger" className="line-item__remove-vehicle" icon={<Trash2 aria-hidden="true" size={14} />} onClick={() => removeVehicle(group.key)}>删除车辆</Button> : null}
+                    {recognitionMode === 'multi' ? <Button variant="danger-subtle" className="line-item__remove-vehicle" icon={<Trash2 aria-hidden="true" size={14} />} onClick={() => removeVehicle(group.key)}>删除车辆</Button> : null}
                   </div>
                 ) : null}
               </div>
@@ -615,9 +615,9 @@ export function DraftWorkbench({
                     <div className="signing-own-signature" aria-label="个人签名">
                       <div className="signing-own-signature__header">
                         <span className="signing-own-signature__label">个人签名</span>
-                        <span className={`trada-status-badge ${ownSignature ? 'trada-status-badge--ok' : 'trada-status-badge--neutral'}`}>
+                        <MicroStatus tone={ownSignature ? 'ok' : 'neutral'}>
                           {ownSignature ? '已绑定' : '未绑定'}
-                        </span>
+                        </MicroStatus>
                       </div>
                       <div className="signing-own-signature__body">
                         <div className="signing-own-signature__thumb">
@@ -667,7 +667,7 @@ export function DraftWorkbench({
               return (
                 <Panel
                   title="图层微调"
-                  actions={<span className="trada-status-badge trada-status-badge--neutral">{totalLayerCount} 个图层</span>}
+                  actions={<MicroStatus tone="neutral" indicator="none">{totalLayerCount} 个图层</MicroStatus>}
                 >
                   <div className="signing-layer-module">
                     <div className="signing-composer">

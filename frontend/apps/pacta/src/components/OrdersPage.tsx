@@ -2,9 +2,9 @@ import { useEffect, useMemo, useState } from 'react'
 import { Plus, RefreshCw, Truck } from 'lucide-react'
 import { Button, SegmentedControl, TextAction } from '@trada/ui/controls'
 import { SearchField } from '@trada/ui/form'
-import { PageActions } from '@trada/ui/layout'
+import { PageActions, TableActions } from '@trada/ui/layout'
 import { ScrollArea } from '@trada/ui/scrollArea'
-import { ErrorState, LoadingState } from '@trada/ui/states'
+import { ErrorState, LoadingState, MicroStatus } from '@trada/ui/states'
 import { Page } from '@trada/ui/surfaces'
 import {
   DataTableColumnGroup,
@@ -289,21 +289,21 @@ export function OrdersPage({
                         <div className="pacta-cell-stack">
                           <span className="pacta-row-code">{order.batchCode}</span>
                           {order.allocationMode === 'cross_contract_split' ? (
-                            <span className="pacta-badge pacta-badge--warn">跨合同拆分</span>
+                            <MicroStatus tone="warning">跨合同拆分</MicroStatus>
                           ) : null}
                         </div>
                       </td>
                       <td>
-                        <span
-                          className={`pacta-badge ${
+                        <MicroStatus
+                          tone={
                             order.receiptStatus === 'received'
-                              ? 'pacta-badge--success'
+                              ? 'ok'
                               : order.receiptStatus === 'received_with_variance'
-                                ? 'pacta-badge--warn'
+                                ? 'warning'
                                 : order.pickupStatus === 'picked_up'
-                                  ? 'pacta-badge--purchase'
-                                  : ''
-                          }`}
+                                  ? 'info'
+                                  : 'neutral'
+                          }
                         >
                           {order.receiptStatus === 'received'
                             ? '已实收'
@@ -312,7 +312,7 @@ export function OrdersPage({
                               : order.pickupStatus === 'picked_up'
                                 ? '在途待收'
                                 : '待排车'}
-                        </span>
+                        </MicroStatus>
                       </td>
                       <td>
                         <div className="pacta-cell-stack">
@@ -348,7 +348,7 @@ export function OrdersPage({
                         {order.allocatedReceivedBoxQty != null ? `${order.allocatedReceivedBoxQty} ${order.packageUnit}` : '—'}
                       </td>
                       <td className="pacta-actions-col">
-                        <div className="pacta-row-actions">
+                        <TableActions>
                           <TextAction
                             icon={<Truck size={13} aria-hidden="true" />}
                             onClick={() => onOpenDispatchBatch(order.dispatchBatchId)}
@@ -362,7 +362,7 @@ export function OrdersPage({
                           >
                             作废
                           </TextAction>
-                        </div>
+                        </TableActions>
                       </td>
                     </tr>
                   ))

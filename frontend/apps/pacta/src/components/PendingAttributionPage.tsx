@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Check, GitBranch, RefreshCw, Sparkles } from 'lucide-react'
 import { Button, TextAction } from '@trada/ui/controls'
 import { PageActions } from '@trada/ui/layout'
-import { EmptyState, ErrorState, InlineStatus, LoadingState } from '@trada/ui/states'
+import { EmptyState, ErrorState, InlineStatus, LoadingState, MicroStatus } from '@trada/ui/states'
 import { Page } from '@trada/ui/surfaces'
 import { api, ApiError, toast } from '../api'
 import { pactaPendingCache } from '../dataCache'
@@ -169,11 +169,11 @@ export function PendingAttributionPage({ onDataChanged }: { onDataChanged: () =>
                   <div className="pacta-form-stack">
                     <div className="pacta-inline-actions">
                       <strong className="pacta-row-code">{batch.code}</strong>
-                      <span className="pacta-badge pacta-badge--warn">
+                      <MicroStatus tone="warning">
                         {batch.sourceKind === 'formdesk_sync' ? 'FormDesk 同步' : 'Pacta 待补录'}
-                      </span>
+                      </MicroStatus>
                       {batch.attributionReason ? (
-                        <span className="pacta-badge pacta-badge--danger">{batch.attributionReason}</span>
+                        <MicroStatus tone="danger" blocker>{batch.attributionReason}</MicroStatus>
                       ) : null}
                     </div>
                     {batch.revisionAlert ? <InlineStatus status="error" message={batch.revisionAlert} /> : null}

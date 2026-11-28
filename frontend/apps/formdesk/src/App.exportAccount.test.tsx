@@ -534,7 +534,7 @@ describe('App', () => {
     expect(copiedTemplate).not.toContain('接收人：')
 
     const removeVehicleButtons = screen.getAllByRole('button', { name: '删除车辆' })
-    expect(removeVehicleButtons[1]).toHaveClass('danger-button')
+    expect(removeVehicleButtons[1]).toHaveClass('danger-subtle-button')
     await userEvent.click(removeVehicleButtons[1])
     await userEvent.click(screen.getByRole('button', { name: '单车模式' }))
 
@@ -673,7 +673,7 @@ describe('App', () => {
     expect(screen.queryByRole('button', { name: /重置初始密码/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /模拟账号/i })).not.toBeInTheDocument()
 
-    expect(screen.getByRole('button', { name: '移除签名' })).toHaveClass('danger-button')
+    expect(screen.getByRole('button', { name: '移除签名' })).toHaveClass('danger-subtle-button')
     await userEvent.click(screen.getByRole('button', { name: '移除签名' }))
     await userEvent.click(screen.getByRole('button', { name: '保存签名' }))
 

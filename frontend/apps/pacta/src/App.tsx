@@ -39,6 +39,7 @@ import {
 } from '@trada/ui/shell'
 import { notifySessionRevoked, useIdleSessionGuard } from '@trada/ui/sessionGuard'
 import { ErrorState, FullscreenState, LoadingState } from '@trada/ui/states'
+import { DocumentTabsBar, type WorkspaceTab } from '@trada/ui/workspaceTabs'
 import { AccountThemeProvider } from '../../../integrations/themePreference'
 import {
   FeishuSettingsMobileAction,
@@ -188,7 +189,15 @@ export default function App() {
   const [view, setView] = useState<PactaView>(readViewFromLocation)
   const [visitedViews, setVisitedViews] = useState<Set<PactaView>>(() => new Set([readViewFromLocation()]))
   const [kindFilter, setKindFilter] = useState<ContractKindFilter>(readKindFromLocation)
-  const [draftLaunch, setDraftLaunch] = useState<OrderEntryLaunch | null>(null)
+  const [mainLedgerView, setMainLedgerView] = useState<'contracts' | 'groups' | 'orders' | 'dispatch'>('contracts')
+  const [docTabs, setDocTabs] = useState<Array<{ id: string; label: string; dirty: boolean; launch: OrderEntryLaunch | null }>>(() =>
+    readViewFromLocation() === 'draft'
+      ? [{ id: 'draft-1', label: '制单草稿 #1', dirty: false, launch: null }]
+      : [],
+  )
+  const [activeDocTabId, setActiveDocTabId] = useState<string | null>(() =>
+    readViewFromLocation() === 'draft' ? 'draft-1' : null,
+  )
   const [dataRefreshKey, setDataRefreshKey] = useState(0)
   const [editingContractId, setEditingContractId] = useState<string | null>(() => {
     return new URLSearchParams(window.location.search).get('editContractId') || null
@@ -383,14 +392,67 @@ export default function App() {
   }
 
   const navigate = (next: PactaView) => {
+    if (next === 'contracts' || next === 'groups' || next === 'orders' || next === 'dispatch') {
+      setMainLedgerView(next)
+      setActiveDocTabId(null)
+    } else if (next === 'draft') {
+      if (docTabs.length === 0) {
+        const id = 'draft-1'
+        setDocTabs([{ id, label: '制单草稿 #1', dirty: false, launch: null }])
+        setActiveDocTabId(id)
+      } else if (!activeDocTabId) {
+        setActiveDocTabId(docTabs[0]!.id)
+      }
+    }
     setView(next)
     setMenuOpen(false)
   }
 
   const launchOrderEntry = (target: OrderEntryLaunch) => {
-    setDraftLaunch({ ...target, nonce: Date.now() + Math.random() })
+    const nonce = Date.now() + Math.random()
+    const nextLaunch: OrderEntryLaunch = { ...target, nonce }
+    if (target.mode === 'from_batch') {
+      const existing = docTabs.find((t) => t.launch?.mode === 'from_batch' && t.launch.batchId === target.batchId)
+      if (existing) {
+        setDocTabs((prev) => prev.map((t) => (t.id === existing.id ? { ...t, launch: nextLaunch } : t)))
+        setActiveDocTabId(existing.id)
+        setView('draft')
+        setMenuOpen(false)
+        return
+      }
+    }
+    const contractRef = target.saleContractId ?? target.purchaseContractId
+    const label =
+      target.mode === 'from_sale' || target.mode === 'from_purchase'
+        ? `${target.primaryAction === 'order' ? '订单' : '排车'} · ${contractRef ? contractRef.slice(0, 8) : `#${docTabs.length + 1}`}`
+        : target.mode === 'from_batch'
+          ? `批次 · ${(target.batchId ?? '').slice(0, 8) || `#${docTabs.length + 1}`}`
+          : `新建草稿 #${docTabs.length + 1}`
+    const id = `draft-${Date.now()}-${Math.floor(Math.random() * 1000)}`
+    setDocTabs((prev) => [...prev, { id, label, dirty: false, launch: nextLaunch }])
+    setActiveDocTabId(id)
     setView('draft')
     setMenuOpen(false)
+  }
+
+  const handleAddDocTab = () => {
+    launchOrderEntry({ mode: 'direct' })
+  }
+
+  const handleCloseDocTab = (tabId: string) => {
+    const idx = docTabs.findIndex((t) => t.id === tabId)
+    const remaining = docTabs.filter((t) => t.id !== tabId)
+    setDocTabs(remaining)
+    if (activeDocTabId === tabId) {
+      if (remaining.length > 0) {
+        const fallback = remaining[Math.max(0, idx - 1)] ?? remaining[0]!
+        setActiveDocTabId(fallback.id)
+        setView('draft')
+      } else {
+        setActiveDocTabId(null)
+        setView(mainLedgerView)
+      }
+    }
   }
 
   const openDispatchBatch = (batchId: string) => {
@@ -681,6 +743,44 @@ export default function App() {
           }
         >
           <ContentRefreshTransition transitionKey={view}>
+            {view === 'contracts' || view === 'groups' || view === 'orders' || view === 'dispatch' || view === 'draft' ? (
+              <DocumentTabsBar
+                label="工作区单据"
+                options={[
+                  {
+                    value: 'main',
+                    label:
+                      mainLedgerView === 'groups'
+                        ? '合同归组台账'
+                        : mainLedgerView === 'orders'
+                          ? '订单台账'
+                          : mainLedgerView === 'dispatch'
+                            ? '提货运输台账'
+                            : '合同履约台账',
+                    pinned: true,
+                  },
+                  ...docTabs.map<WorkspaceTab<string>>((t) => ({
+                    value: t.id,
+                    label: t.label,
+                    closable: true,
+                    dirty: t.dirty,
+                  })),
+                ]}
+                value={view === 'draft' && activeDocTabId ? activeDocTabId : 'main'}
+                onChange={(nextTab) => {
+                  if (nextTab === 'main') {
+                    setActiveDocTabId(null)
+                    setView(mainLedgerView)
+                  } else {
+                    setActiveDocTabId(nextTab)
+                    setView('draft')
+                  }
+                }}
+                onCloseTab={handleCloseDocTab}
+                onAddTab={handleAddDocTab}
+                addTabLabel="新建制单草稿"
+              />
+            ) : null}
             <Suspense fallback={<LoadingState variant="page" message="正在加载页面…" />}>
             {view === 'contract-entry' ? (
               <ContractEntryPage
@@ -736,17 +836,29 @@ export default function App() {
               </div>
             ) : null}
 
-            {view === 'draft' ? (
-              <PactaDraftWorkbenchPage
-                bootstrap={bootstrap}
-                launch={draftLaunch}
-                onClearLaunch={() => setDraftLaunch(null)}
-                onDataChanged={() => {
-                  setDataRefreshKey((k) => k + 1)
-                  void loadBootstrap({ background: true })
-                }}
-              />
-            ) : null}
+            {docTabs.map((tab) => {
+              const isTabActive = view === 'draft' && activeDocTabId === tab.id
+              return (
+                <div key={tab.id} hidden={!isTabActive} style={isTabActive ? undefined : { display: 'none' }}>
+                  <PactaDraftWorkbenchPage
+                    bootstrap={bootstrap}
+                    launch={tab.launch}
+                    onClearLaunch={() =>
+                      setDocTabs((prev) => prev.map((t) => (t.id === tab.id ? { ...t, launch: null } : t)))
+                    }
+                    onDirtyChange={(dirty) =>
+                      setDocTabs((prev) =>
+                        prev.map((t) => (t.id === tab.id && t.dirty !== dirty ? { ...t, dirty } : t)),
+                      )
+                    }
+                    onDataChanged={() => {
+                      setDataRefreshKey((k) => k + 1)
+                      void loadBootstrap({ background: true })
+                    }}
+                  />
+                </div>
+              )
+            })}
 
             {visitedViews.has('orders') ? (
               <div hidden={view !== 'orders'} style={view === 'orders' ? undefined : { display: 'none' }}>

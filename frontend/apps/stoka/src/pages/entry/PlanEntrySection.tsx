@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Download } from 'lucide-react'
+import { MicroStatus, type StatusBadgeTone } from '@trada/ui/states'
 import type { AppData, CustomerPlanRow, User } from '../../types'
 import { Button, DataTable, PageActions, Panel, SearchField, TableFilterSelect, TableFilterNumber, TableControlSummary, type TableFilterChip, type DataTableColumn } from '../../components/Primitives'
 import { formatPlanPeriod, PLAN_TABLE_PANEL_ID, planRowsForCustomerScope } from '../../demandOrderWorkspace'
@@ -135,7 +136,10 @@ export function PlanEntrySection({
 
   const columns: Array<DataTableColumn<PlanTableRow>> = [
     { key: 'customer', title: '客户', width: 'identity', sortField: 'customer', footer: '合计', render: (row) => row.customerName },
-    { key: 'lifecycle', title: '状态', width: 'status', sortField: 'lifecycle', render: (row) => <span className={`badge badge--${row.lifecycleStatus}`}>{lifecycleLabel(row.lifecycleStatus)}</span> },
+    { key: 'lifecycle', title: '状态', width: 'status', sortField: 'lifecycle', render: (row) => {
+      const tone: StatusBadgeTone = row.lifecycleStatus === 'in_progress' ? 'ok' : row.lifecycleStatus === 'superseded' ? 'info' : 'neutral'
+      return <MicroStatus tone={tone}>{lifecycleLabel(row.lifecycleStatus)}</MicroStatus>
+    } },
     { key: 'month', title: '月份', width: 'date', sortField: 'month', filterActive: controls.filters.months.length > 0, filterControl: <TableFilterSelect label="筛选月份" value={controls.filters.months} onChange={(months) => setControls((state) => ({ ...state, filters: { ...state.filters, months } }))} options={options('month')} allLabel="全部月份" allowMultiSelect />, render: (row) => displayPeriod(row.plan) },
     { key: 'product', title: 'SKU', width: 'identity', filterActive: controls.filters.productIds.length > 0, filterControl: <TableFilterSelect label="筛选 SKU" value={controls.filters.productIds} onChange={(productIds) => setControls((state) => ({ ...state, filters: { ...state.filters, productIds } }))} options={options('product')} allLabel="全部 SKU" allowMultiSelect />, render: (row) => row.productName },
     { key: 'warehouse', title: '港口大仓', width: 'identity', sortField: 'warehouse', filterActive: controls.filters.warehouseIds.length > 0, filterControl: <TableFilterSelect label="筛选港口大仓" value={controls.filters.warehouseIds} onChange={(warehouseIds) => setControls((state) => ({ ...state, filters: { ...state.filters, warehouseIds } }))} options={options('warehouse')} allLabel="全部港口大仓" allowMultiSelect />, render: (row) => row.warehouseName },

@@ -1,14 +1,14 @@
 .plan-analysis-workspace { min-width: 0; }
 .plan-analysis-toolbar, .plan-analysis-tools, .plan-analysis-month-range, .plan-analysis-pivot-tools { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; min-width: 0; }
 .plan-analysis-toolbar { padding-top: 2px; }
-.plan-analysis-basis { display: inline-flex; align-items: center; gap: 5px; padding: 7px 10px; border: 1px solid var(--color-border-panel); border-radius: 8px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.plan-analysis-basis { display: inline-flex; align-items: center; gap: 5px; padding: 6px 10px; border: 0; border-radius: 6px; background: var(--color-surface-subtle); font-size: 12px; font-weight: 600; white-space: nowrap; }
 .plan-analysis-month-range > .field { min-width: 130px; }
 .plan-analysis-month-range > span { padding-bottom: 8px; color: var(--color-text-muted); }
 .plan-analysis-toolbar-spacer { flex: 1 1 auto; }
-.plan-analysis-tools { border-block: 1px solid var(--color-border-panel); padding: 8px 0; }
+.plan-analysis-tools { border-block: 0.5px solid var(--color-border-hairline); padding: 8px 0; }
 .plan-analysis-tools .trada-search-field { flex: 0 1 240px; min-width: 160px; }
 .plan-analysis-tools button[aria-expanded="true"] { border-color: var(--color-brand); }
-.plan-analysis-tool-panel { padding: 12px; background: var(--color-bg-subtle); border: 1px solid var(--color-border-panel); border-radius: 8px; }
+.plan-analysis-tool-panel { padding: 12px; background: var(--color-bg-subtle); border: 0; border-radius: 8px; }
 .plan-analysis-filter-fields { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
 .plan-analysis-filter-fields > .choice-select-field { flex: 1 1 150px; min-width: 120px; }
 .plan-analysis-group-editor { display: grid; gap: 8px; margin-bottom: 8px; }

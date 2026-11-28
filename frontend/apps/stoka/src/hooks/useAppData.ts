@@ -82,7 +82,9 @@ export function useAppData({ user, ready = true, activeView }: { user: User; rea
   const planRequestSequence = useRef(0)
   const reloadInFlight = useRef(0)
   const activeViewRef = useRef(activeView)
-  activeViewRef.current = activeView
+  useEffect(() => {
+    activeViewRef.current = activeView
+  }, [activeView])
   const readsFullWorkbench = canAccessWorkbenchSubview('matrix', user)
   const readsSharedPlans = hasStokaPermission(user, 'entry.demands.read', [...CUSTOMER_OPERATION_ROLES])
     || readsFullWorkbench

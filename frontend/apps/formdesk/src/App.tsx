@@ -15,6 +15,7 @@ import { FloatingToolbar } from "@trada/ui/floating"
 import { Button } from "@trada/ui/controls"
 import { useConfirmDialog } from "@trada/ui/surfaces"
 import { ErrorState, FullscreenState, LoadingState } from "@trada/ui/states"
+import { DocumentTabsBar, type WorkspaceTab } from "@trada/ui/workspaceTabs"
 import { AppShell, MobileMenuLogoutAction, PermissionDebugFloatingNotice as PermissionDebugNotice } from "@trada/ui/shell"
 import { AccessDeniedScreen as SharedAccessDeniedScreen, PassAuthRedirectScreen as SharedPassAuthRedirectScreen, SessionExpiredDialog } from "@trada/ui/authScreens"
 import { notifySessionRevoked, useIdleSessionGuard } from "@trada/ui/sessionGuard"
@@ -884,20 +885,20 @@ export default function App() {
         {activeView !== 'draft' && activeView !== 'signingPresets' && !isFolioCatalogView(activeView) ? <FloatingToolbar bare label="资料变更通知">{workspaceTools}</FloatingToolbar> : null}
         <ContentRefreshTransition preserveScroll={false} transitionKey={activeView}>
           {activeView === 'draft' ? (
-            <DraftWorkbench
-              key={draftStorageKey ?? 'draft'}
-              notices={workspaceTools}
+            <FormDeskMultiDraftWorkspace
               bootstrap={bootstrap}
-              draft={draft}
-              draftInputSession={draftInputSession}
-              resolved={resolved}
-              signatureLayers={effectiveSignatureLayers}
-              onDraftChange={setDraft}
-              onDraftInputSessionChange={setDraftInputSession}
+              notices={workspaceTools}
+              primaryDraft={draft}
+              primaryInputSession={draftInputSession}
+              primaryResolved={resolved}
+              primarySignatureLayers={effectiveSignatureLayers}
+              draftStorageKey={draftStorageKey}
+              onPrimaryDraftChange={setDraft}
+              onPrimaryInputSessionChange={setDraftInputSession}
               onBootstrapChange={setBootstrap}
               onRefreshBootstrap={refreshBootstrapCatalog}
-              onDraftReset={resetDraftWorkbench}
-              onSignatureLayersChange={setSignatureLayers}
+              onPrimaryDraftReset={resetDraftWorkbench}
+              onPrimarySignatureLayersChange={setSignatureLayers}
               onToast={pushToast}
             />
           ) : null}
@@ -961,5 +962,186 @@ export default function App() {
       </>
     </AppShell></FeishuSettingsProvider>
     </MasterDataPreferencesProvider></AccountThemeProvider>
+  )
+}
+
+function isFormDeskDraftDirty(draft: DraftFormValues | null, inputSession: DraftInputSessionState): boolean {
+  if (!draft) return false
+  if (inputSession.rawInputs.some((t) => t.trim().length > 0)) return true
+  if (inputSession.vehicleRawInputs.some((t) => t.trim().length > 0)) return true
+  return draft.lineItems.some(
+    (item) =>
+      Boolean(item.productId || item.pickupQuantity || item.deliveryQuantity || item.pickupTonnage || item.deliveryTonnage || item.vehicleNumber || item.receiverName),
+  )
+}
+
+function FormDeskMultiDraftWorkspace({
+  bootstrap,
+  notices,
+  primaryDraft,
+  primaryInputSession,
+  primaryResolved,
+  primarySignatureLayers,
+  draftStorageKey,
+  onPrimaryDraftChange,
+  onPrimaryInputSessionChange,
+  onBootstrapChange,
+  onRefreshBootstrap,
+  onPrimaryDraftReset,
+  onPrimarySignatureLayersChange,
+  onToast,
+}: {
+  bootstrap: BootstrapPayload
+  notices: React.ReactNode
+  primaryDraft: DraftFormValues
+  primaryInputSession: DraftInputSessionState
+  primaryResolved: ReturnType<typeof resolveDocument>
+  primarySignatureLayers: SignatureLayerState
+  draftStorageKey: string | null
+  onPrimaryDraftChange: React.Dispatch<React.SetStateAction<DraftFormValues | null>>
+  onPrimaryInputSessionChange: React.Dispatch<React.SetStateAction<DraftInputSessionState>>
+  onBootstrapChange: React.Dispatch<React.SetStateAction<BootstrapPayload | null>>
+  onRefreshBootstrap: () => Promise<BootstrapPayload | null>
+  onPrimaryDraftReset: () => void
+  onPrimarySignatureLayersChange: React.Dispatch<React.SetStateAction<SignatureLayerState>>
+  onToast: (message: string, tone?: ToastTone) => void
+}) {
+  type ExtraDraftTab = {
+    id: string
+    label: string
+    draft: DraftFormValues
+    inputSession: DraftInputSessionState
+    signatureLayers: SignatureLayerState
+  }
+  const [extraTabs, setExtraTabs] = useState<ExtraDraftTab[]>([])
+  const [activeTabId, setActiveTabId] = useState<string>('primary')
+  const seqRef = useRef(1)
+
+  const handleAddTab = () => {
+    seqRef.current += 1
+    const id = `draft-${seqRef.current}`
+    const freshDraft = ensureDraftDispatchSessionId(createDraftWithBootstrap(bootstrap))
+    setExtraTabs((prev) => [
+      ...prev,
+      {
+        id,
+        label: `制单草稿 #${seqRef.current}`,
+        draft: freshDraft,
+        inputSession: createEmptyDraftInputSession(),
+        signatureLayers: applyAutomaticSigningLayers(bootstrap, freshDraft, createEmptySignatureLayers()),
+      },
+    ])
+    setActiveTabId(id)
+  }
+
+  const handleCloseTab = (tabId: string) => {
+    const idx = extraTabs.findIndex((t) => t.id === tabId)
+    const remaining = extraTabs.filter((t) => t.id !== tabId)
+    setExtraTabs(remaining)
+    if (activeTabId === tabId) {
+      if (remaining.length > 0) {
+        const fallback = remaining[Math.max(0, idx - 1)] ?? remaining[0]!
+        setActiveTabId(fallback.id)
+      } else {
+        setActiveTabId('primary')
+      }
+    }
+  }
+
+  const tabs: WorkspaceTab<string>[] = [
+    {
+      value: 'primary',
+      label: '制单工作台',
+      pinned: true,
+      dirty: isFormDeskDraftDirty(primaryDraft, primaryInputSession),
+    },
+    ...extraTabs.map<WorkspaceTab<string>>((tab) => ({
+      value: tab.id,
+      label: tab.label,
+      closable: true,
+      dirty: isFormDeskDraftDirty(tab.draft, tab.inputSession),
+    })),
+  ]
+
+  return (
+    <>
+      <DocumentTabsBar
+        label="制单草稿"
+        options={tabs}
+        value={activeTabId}
+        onChange={setActiveTabId}
+        onCloseTab={handleCloseTab}
+        onAddTab={handleAddTab}
+        addTabLabel="新建制单草稿"
+      />
+      <div hidden={activeTabId !== 'primary'} style={activeTabId === 'primary' ? undefined : { display: 'none' }}>
+        <DraftWorkbench
+          key={draftStorageKey ?? 'draft'}
+          notices={notices}
+          bootstrap={bootstrap}
+          draft={primaryDraft}
+          draftInputSession={primaryInputSession}
+          resolved={primaryResolved}
+          signatureLayers={primarySignatureLayers}
+          onDraftChange={onPrimaryDraftChange}
+          onDraftInputSessionChange={onPrimaryInputSessionChange}
+          onBootstrapChange={onBootstrapChange}
+          onRefreshBootstrap={onRefreshBootstrap}
+          onDraftReset={onPrimaryDraftReset}
+          onSignatureLayersChange={onPrimarySignatureLayersChange}
+          onToast={onToast}
+        />
+      </div>
+      {extraTabs.map((tab) => {
+        const isCurrent = activeTabId === tab.id
+        const tabResolved = resolveDocument(bootstrap, tab.draft)
+        const tabLayers = applyAutomaticSigningLayers(bootstrap, tab.draft, tab.signatureLayers)
+        return (
+          <div key={tab.id} hidden={!isCurrent} style={isCurrent ? undefined : { display: 'none' }}>
+            <DraftWorkbench
+              notices={notices}
+              bootstrap={bootstrap}
+              draft={tab.draft}
+              draftInputSession={tab.inputSession}
+              resolved={tabResolved}
+              signatureLayers={tabLayers}
+              onDraftChange={(nextDraft) =>
+                setExtraTabs((prev) =>
+                  prev.map((entry) => (entry.id === tab.id ? { ...entry, draft: nextDraft } : entry)),
+                )
+              }
+              onDraftInputSessionChange={(nextSession) =>
+                setExtraTabs((prev) =>
+                  prev.map((entry) => (entry.id === tab.id ? { ...entry, inputSession: nextSession } : entry)),
+                )
+              }
+              onBootstrapChange={onBootstrapChange}
+              onRefreshBootstrap={onRefreshBootstrap}
+              onDraftReset={() => {
+                const fresh = ensureDraftDispatchSessionId(createNextDraftValues(bootstrap, tab.draft))
+                setExtraTabs((prev) =>
+                  prev.map((entry) =>
+                    entry.id === tab.id
+                      ? {
+                          ...entry,
+                          draft: fresh,
+                          inputSession: createEmptyDraftInputSession(),
+                          signatureLayers: createEmptySignatureLayers(),
+                        }
+                      : entry,
+                  ),
+                )
+              }}
+              onSignatureLayersChange={(nextLayers) =>
+                setExtraTabs((prev) =>
+                  prev.map((entry) => (entry.id === tab.id ? { ...entry, signatureLayers: nextLayers } : entry)),
+                )
+              }
+              onToast={onToast}
+            />
+          </div>
+        )
+      })}
+    </>
   )
 }

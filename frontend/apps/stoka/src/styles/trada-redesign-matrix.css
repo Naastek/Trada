@@ -24,15 +24,15 @@
   display: block;
   gap: 0;
   overflow: hidden;
-  border: 1px solid var(--full-matrix-line);
-  border-radius: var(--radius);
+  border: 0;
+  border-radius: 0;
   background: var(--full-matrix-surface);
-  box-shadow: var(--shadow-hairline);
+  box-shadow: none;
 }
 
 .full-matrix-legend {
   min-height: 58px;
-  border-bottom: 1px solid var(--full-matrix-line-strong);
+  border-bottom: 0.5px solid var(--color-border-hairline);
   background: var(--full-matrix-surface-soft);
   padding: 14px 20px;
   color: var(--color-text-muted);
@@ -78,7 +78,8 @@
 
 .full-matrix-table th,
 .full-matrix-table td {
-  border-color: var(--full-matrix-line);
+  border-right: 0;
+  border-bottom: 1px solid var(--color-divider-row);
   padding: 8px;
 }
 

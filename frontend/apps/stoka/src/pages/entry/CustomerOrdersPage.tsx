@@ -15,7 +15,7 @@ import {
 } from 'lucide-react'
 import { DynamicSummary } from '@trada/ui/dynamicSummary'
 import { DateInput } from '@trada/ui/form'
-import { LoadingState, ErrorState } from '@trada/ui/states'
+import { LoadingState, ErrorState, MicroStatus } from '@trada/ui/states'
 import type {
   AppData,
   CustomerOrderContractSummaryRow,
@@ -450,7 +450,7 @@ export function CustomerOrdersPage({
               {row.agreedQtyTon !== null ? (
                 <span>{ton(row.agreedQtyTon)} 吨</span>
               ) : row.hasFrameworkContract ? (
-                <span className="badge badge--info">框架协议</span>
+                <MicroStatus tone="info">框架协议</MicroStatus>
               ) : (
                 <span className="muted">无关联定量合同</span>
               )}
@@ -668,7 +668,7 @@ export function CustomerOrdersPage({
       render: (raw) => {
         const row = raw as CustomerOrderOverviewRow
         const label = contractNumbersLabel(row)
-        return label === '待归属' ? <span className="badge badge--warning">待归属</span> : <span className="co-mono">{label}</span>
+        return label === '待归属' ? <MicroStatus tone="warning">待归属</MicroStatus> : <span className="co-mono">{label}</span>
       },
     },
     {
@@ -750,16 +750,16 @@ export function CustomerOrdersPage({
         const row = raw as CustomerOrderOverviewRow
         const state = fulfillmentStateKey(row)
         if (state === 'pending_pickup') {
-          return <span className="badge badge--info">未提货</span>
+          return <MicroStatus tone="info">未提货</MicroStatus>
         }
         if (state === 'in_transit') {
-          return <span className="badge badge--warning">已提货在途</span>
+          return <MicroStatus tone="warning">已提货在途</MicroStatus>
         }
         return (
           <div className="co-cell-stack">
-            <span className={state === 'received_with_variance' ? 'badge badge--warning' : 'badge badge--success'}>
+            <MicroStatus tone={state === 'received_with_variance' ? 'warning' : 'ok'}>
               {fulfillmentStateLabel(state)}
-            </span>
+            </MicroStatus>
             {row.receivedBoxQty != null && row.receivedQtyTon != null ? (
               <small className="muted">{formatQtyPair(row.receivedBoxQty, row.receivedQtyTon, row.packageUnit)}</small>
             ) : null}
@@ -775,9 +775,9 @@ export function CustomerOrdersPage({
         const row = raw as CustomerOrderOverviewRow
         if (!row.coverageKnown) return <span className="muted">—</span>
         if (row.hasCoverageRisk && row.coverageShortageQtyTon) {
-          return <span className="badge badge--danger">缺口 {ton(row.coverageShortageQtyTon)} 吨</span>
+          return <MicroStatus tone="danger" blocker>缺口 {ton(row.coverageShortageQtyTon)} 吨</MicroStatus>
         }
-        return <span className="badge badge--success">可覆盖</span>
+        return <MicroStatus tone="ok">可覆盖</MicroStatus>
       },
     },
   ]

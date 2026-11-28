@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronRight } from 'lucide-react'
 import { FloatingPopover } from '@trada/ui/floating'
+import { MicroStatus, type StatusBadgeTone } from '@trada/ui/states'
 import { requestErrorMessage, requestJson } from '../api/client'
 import { DEFAULT_PLAN_MODEL, PLAN_MODEL_LABELS, type PlanModel } from '../planModel'
 import type { Customer, Product, WarehouseRow } from '../types'
@@ -113,14 +114,6 @@ const STATUS_LABELS: Record<PlanOrderComparisonStatus, string> = {
   empty: '无数据',
 }
 
-const STATUS_TONES: Record<PlanOrderComparisonStatus, string> = {
-  matched: 'ok',
-  under_ordered: 'warning',
-  over_ordered: 'risk',
-  no_order: 'danger',
-  unplanned_order: 'pending',
-  empty: 'inactive',
-}
 
 const ORDER_DETAIL_POPOVER_ID = 'plan-order-order-detail-popover'
 
@@ -537,7 +530,15 @@ export function PlanOrderComparisonPanel({
             width: 'status',
             render: (row) => {
               const status = (row as unknown as ComparisonTableRow).cell.status
-              return <span className={`badge badge--${STATUS_TONES[status]}`}>{STATUS_LABELS[status]}</span>
+              const toneMap: Record<PlanOrderComparisonStatus, StatusBadgeTone> = {
+                matched: 'ok',
+                under_ordered: 'danger',
+                over_ordered: 'warning',
+                no_order: 'danger',
+                unplanned_order: 'warning',
+                empty: 'neutral',
+              }
+              return <MicroStatus tone={toneMap[status]}>{STATUS_LABELS[status]}</MicroStatus>
             },
           },
         ]}

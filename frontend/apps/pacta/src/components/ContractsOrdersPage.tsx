@@ -3,9 +3,9 @@ import { ChevronDown, ChevronRight, FilePenLine, Pencil, Plus, RefreshCw, Truck 
 import { TRADA_API_BASE_PATHS } from '@trada/shared/runtimeTopology'
 import { Button, SegmentedControl, TextAction } from '@trada/ui/controls'
 import { SearchField } from '@trada/ui/form'
-import { PageActions } from '@trada/ui/layout'
+import { PageActions, TableActions } from '@trada/ui/layout'
 import { ScrollArea } from '@trada/ui/scrollArea'
-import { ErrorState, LoadingState } from '@trada/ui/states'
+import { ErrorState, LoadingState, MicroStatus } from '@trada/ui/states'
 import { Page } from '@trada/ui/surfaces'
 import {
   DataTableColumnGroup,
@@ -506,10 +506,10 @@ export function ContractsOrdersPage({
                         </td>
                         <td>
                           <span
-                            className={`pacta-badge ${
+                            className={`pacta-kind-label ${
                               contract.contractKind === 'sale'
-                                ? 'pacta-badge--sale'
-                                : 'pacta-badge--purchase'
+                                ? 'pacta-kind-label--sale'
+                                : 'pacta-kind-label--purchase'
                             }`}
                           >
                             {contract.contractKind === 'sale' ? '销售' : '采购'}
@@ -536,7 +536,7 @@ export function ContractsOrdersPage({
                         </td>
                         <td className="pacta-num">
                           {product.isFrameworkUnlimited || product.agreedQuantity == null ? (
-                            <span className="pacta-badge">框架不限量</span>
+                            <MicroStatus tone="neutral" indicator="none">框架不限量</MicroStatus>
                           ) : (
                             <div className="pacta-cell-stack">
                               <span>
@@ -598,27 +598,28 @@ export function ContractsOrdersPage({
                           )}
                         </td>
                         <td style={{ textAlign: 'right' }}>
-                          <div className="pacta-row-actions">
-                            <Button
+                          <TableActions>
+                            <TextAction
+                              icon={<Truck size={13} aria-hidden="true" />}
+                              onClick={() => handleLaunchFromContract(contract, product, 'dispatch')}
+                            >
+                              排车制单
+                            </TextAction>
+                            <TextAction
+                              muted
+                              icon={<Plus size={13} aria-hidden="true" />}
+                              onClick={() => handleLaunchFromContract(contract, product, 'order')}
+                            >
+                              录入订单
+                            </TextAction>
+                            <TextAction
+                              muted
                               icon={<Pencil size={13} aria-hidden="true" />}
                               onClick={() => setEditingContractId(contract.contractId)}
                             >
                               编辑合同
-                            </Button>
-                            <Button
-                              icon={<Plus size={14} aria-hidden="true" />}
-                              onClick={() => handleLaunchFromContract(contract, product, 'order')}
-                            >
-                              录入订单
-                            </Button>
-                            <Button
-                              variant="primary"
-                              icon={<Truck size={14} aria-hidden="true" />}
-                              onClick={() => handleLaunchFromContract(contract, product, 'dispatch')}
-                            >
-                              排车制单
-                            </Button>
-                          </div>
+                            </TextAction>
+                          </TableActions>
                         </td>
                       </tr>
 
@@ -648,22 +649,22 @@ export function ContractsOrdersPage({
                                       <td>
                                         <span className="pacta-row-code">{order.batchCode}</span>
                                         {order.allocationMode === 'cross_contract_split' ? (
-                                          <span className="pacta-badge pacta-badge--warn" style={{ marginLeft: 6 }}>
+                                          <MicroStatus tone="warning" style={{ marginLeft: 6 }}>
                                             跨合同拆分
-                                          </span>
+                                          </MicroStatus>
                                         ) : null}
                                       </td>
                                       <td>
-                                        <span
-                                          className={`pacta-badge ${
+                                        <MicroStatus
+                                          tone={
                                             order.receiptStatus === 'received'
-                                              ? 'pacta-badge--success'
+                                              ? 'ok'
                                               : order.receiptStatus === 'received_with_variance'
-                                                ? 'pacta-badge--warn'
+                                                ? 'warning'
                                                 : order.pickupStatus === 'picked_up'
-                                                  ? 'pacta-badge--purchase'
-                                                  : ''
-                                          }`}
+                                                  ? 'info'
+                                                  : 'neutral'
+                                          }
                                         >
                                           {order.receiptStatus === 'received'
                                             ? '已实收'
@@ -672,7 +673,7 @@ export function ContractsOrdersPage({
                                               : order.pickupStatus === 'picked_up'
                                                 ? '在途待收'
                                                 : '待排车'}
-                                        </span>
+                                        </MicroStatus>
                                       </td>
                                       <td className="pacta-cell-secondary">
                                         {order.orderDate || '—'} / {order.pickupDate || '—'} / {order.arrivalDate || '—'}
@@ -691,7 +692,7 @@ export function ContractsOrdersPage({
                                         {order.allocatedReceivedBoxQty != null ? `${order.allocatedReceivedBoxQty} ${order.packageUnit}` : '—'}
                                       </td>
                                       <td style={{ textAlign: 'right' }}>
-                                        <div className="pacta-row-actions">
+                                        <TableActions>
                                           <TextAction
                                             icon={<Truck size={13} aria-hidden="true" />}
                                             onClick={() => onOpenDispatchBatch(order.dispatchBatchId)}
@@ -705,7 +706,7 @@ export function ContractsOrdersPage({
                                           >
                                             作废
                                           </TextAction>
-                                        </div>
+                                        </TableActions>
                                       </td>
                                     </tr>
                                   ))}

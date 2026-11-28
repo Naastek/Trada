@@ -18,9 +18,9 @@ import {
 } from 'lucide-react'
 import { Button, SegmentedControl, TextAction } from '@trada/ui/controls'
 import { Field, FormGrid, SearchField, SelectField } from '@trada/ui/form'
-import { PageActions, Stack } from '@trada/ui/layout'
+import { PageActions, Stack, TableActions } from '@trada/ui/layout'
 import { ScrollArea } from '@trada/ui/scrollArea'
-import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
+import { EmptyState, ErrorState, LoadingState, MicroStatus } from '@trada/ui/states'
 import { Modal, ModalActions, Page, Panel, useConfirmDialog } from '@trada/ui/surfaces'
 import { DataTableColumnGroup, TableEmptyState, TableToolbar, type DataTableColumnSpec } from '@trada/ui/table'
 import { api, ApiError, toast } from '../api'
@@ -525,12 +525,12 @@ export function ContractGroupsPage({
                           </td>
                           <td className="pacta-cell-secondary">{summarizeDealProgress(deal)}</td>
                           <td>
-                            <span className={`pacta-status-tag ${deal.status === 'active' ? 'pacta-status-tag--ok' : ''}`}>
+                            <MicroStatus tone={deal.status === 'active' ? 'ok' : 'neutral'}>
                               {deal.status === 'active' ? '进行中' : '已归档'}
-                            </span>
+                            </MicroStatus>
                           </td>
                           <td style={{ textAlign: 'right' }}>
-                            <div className="pacta-inline-actions" style={{ justifyContent: 'flex-end' }}>
+                            <TableActions>
                               {deal.status === 'active' &&
                               deal.contracts.some(
                                 (c) =>
@@ -547,6 +547,7 @@ export function ContractGroupsPage({
                                 </TextAction>
                               ) : null}
                               <TextAction
+                                muted
                                 icon={<Receipt size={13} aria-hidden="true" />}
                                 onClick={() => onOpenOtherCostsForDeal(deal.id)}
                               >
@@ -555,14 +556,14 @@ export function ContractGroupsPage({
                               {deal.status === 'active' ? (
                                 <>
                                   <TextAction
-                                    className="pacta-row-secondary-action"
+                                    muted
                                     icon={<Pencil size={13} aria-hidden="true" />}
                                     onClick={() => openEditModal(deal)}
                                   >
                                     编辑
                                   </TextAction>
                                   <TextAction
-                                    className="pacta-row-secondary-action"
+                                    muted
                                     icon={<Archive size={13} aria-hidden="true" />}
                                     onClick={() => void handleArchiveDeal(deal)}
                                   >
@@ -571,7 +572,6 @@ export function ContractGroupsPage({
                                   {deal.canDelete ? (
                                     <TextAction
                                       danger
-                                      className="pacta-row-secondary-action"
                                       icon={<Trash2 size={13} aria-hidden="true" />}
                                       onClick={() => void handleDeleteDeal(deal)}
                                     >
@@ -580,7 +580,7 @@ export function ContractGroupsPage({
                                   ) : null}
                                 </>
                               ) : null}
-                            </div>
+                            </TableActions>
                           </td>
                         </tr>
                       ))

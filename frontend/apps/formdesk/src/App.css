@@ -400,7 +400,7 @@ button {
   width: 180px;
   min-width: 0;
   padding: 3px;
-  border: 1px solid var(--color-border-subtle);
+  border: 0;
   border-radius: 8px;
   background: var(--color-surface-muted);
 }
@@ -448,7 +448,7 @@ button {
   align-content: start;
   gap: 6px;
   padding: 8px;
-  border: 1px solid var(--color-border-subtle);
+  border: 0;
   border-radius: 8px;
   background: color-mix(in srgb, var(--color-surface) 94%, var(--color-surface-muted));
 }
