@@ -11,7 +11,7 @@ import { isSharedMigrationOrSchemaPath, matchAppOwnedPackage, matchFrontendInteg
 const BUSINESS_KIND = 'business-app'
 const MARKDOWN = /\.(?:md|mdx)$/i
 const SOURCE_FILE = /\.[cm]?[jt]sx?$/i
-const TEST_FILE = /(?:\.(?:test|spec)|(?:^|\/)tests?\/).*[cm]?[jt]sx?$/i
+const TEST_FILE = /(?:\.(?:test|spec)|(?:^|\/)tests?\/).*(?:[cm]?[jt]sx?|html)$/i
 const SHIPPED_DOCS_FILE = 'docs/ops/postgres-logging.override.yml'
 // Repository files that never reach an App runtime or the production build.
 const INERT_REPOSITORY_FILE = /^(?:\.github\/|trada\/design-system\/(?:catalog\.json|llms\.txt)$|trada\/tooling\/scripts\/ops\/host-patches\/[A-Za-z0-9][A-Za-z0-9._-]*\.patch$)/
@@ -57,7 +57,7 @@ function blocked(apps, reasons) {
  * Compose override the release ships keeps its own review rule. Removing a
  * documentation file is inert whatever its format, since nothing reads it.
  */
-const INERT_DOCS_DIRECTORY = /^docs\/prototypes\//
+const INERT_DOCS_DIRECTORY = /^docs\/(?:prototypes|previews)\//
 function ordinaryDocumentation(sourcePath, deleted = false) {
   if (MARKDOWN.test(sourcePath)) return true
   if (sourcePath === SHIPPED_DOCS_FILE) return false
