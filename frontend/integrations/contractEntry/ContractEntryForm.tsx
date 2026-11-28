@@ -861,7 +861,7 @@ export function ContractEntryForm({
                         type="button"
                         aria-label={`移除产品 ${index + 1}`}
                         icon={<Trash2 size={15} />}
-                        variant="danger"
+                        variant="danger-subtle"
                         disabled={saving}
                         onClick={() => removeLine(index)}
                       >

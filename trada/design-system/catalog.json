@@ -845,6 +845,8 @@
             "LoadingState",
             "LoadingStateProps",
             "LoadingStateVariant",
+            "MicroStatus",
+            "MicroStatusProps",
             "PermissionGate",
             "PermissionGateProps",
             "StatusBadge",
@@ -1170,11 +1172,23 @@
         {
           "layer": "component",
           "names": [
+            "CharWaveCanvas",
+            "CharWaveCanvasProps",
+            "CharWaveController",
+            "CharWaveMode",
+            "CharWaveOptions",
+            "CharWaveScheme",
+            "CharWaveTelemetry",
             "ContentRefreshTransition",
             "MotionList",
             "MotionListVariant",
             "MotionSurface",
-            "MotionSurfaceVariant"
+            "MotionSurfaceVariant",
+            "RimTraceController",
+            "RimTraceOptions",
+            "createCharWave",
+            "createRimTraceController",
+            "useRimTrace"
           ]
         },
         {
@@ -1624,6 +1638,8 @@
         {
           "layer": "pattern",
           "names": [
+            "DocumentTabsBar",
+            "DocumentTabsBarProps",
             "WorkspaceTab",
             "WorkspaceTabsPage",
             "WorkspaceTabsPageProps"
@@ -1937,11 +1953,19 @@
       "layer": "component",
       "owner": "@trada/ui"
     },
+    "trada/design-system/src/charWave.ts": {
+      "layer": "component",
+      "owner": "@trada/ui"
+    },
     "trada/design-system/src/motion.css": {
       "layer": "component",
       "owner": "@trada/ui"
     },
     "trada/design-system/src/motion.tsx": {
+      "layer": "component",
+      "owner": "@trada/ui"
+    },
+    "trada/design-system/src/rimTrace.ts": {
       "layer": "component",
       "owner": "@trada/ui"
     },

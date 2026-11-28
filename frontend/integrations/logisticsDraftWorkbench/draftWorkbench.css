@@ -10,7 +10,7 @@
 .workspace--draft .raw-input {
   width: 100%;
   min-width: 0;
-  border: 1px solid color-mix(in srgb, var(--color-brand-strong) 13%, transparent);
+  border: 1px solid var(--color-border-input, color-mix(in srgb, var(--color-brand-strong) 13%, transparent));
   border-radius: 6px;
   background: var(--color-surface-control);
   color: var(--color-text);
@@ -265,9 +265,9 @@
   width: 180px;
   min-width: 0;
   padding: 3px;
-  border: 1px solid var(--color-border-subtle);
+  border: 0;
   border-radius: 8px;
-  background: var(--color-surface-muted);
+  background: var(--color-surface-alt);
 }
 
 .recognition-mode-switch__button {
@@ -313,9 +313,9 @@
   align-content: start;
   gap: 6px;
   padding: 8px;
-  border: 1px solid var(--color-border-subtle);
+  border: 0;
   border-radius: 8px;
-  background: color-mix(in srgb, var(--color-surface) 94%, var(--color-surface-muted));
+  background: var(--color-surface-subtle);
 }
 
 .multi-recognition-list:has(> :only-child) .multi-recognition-card {
@@ -436,9 +436,9 @@
   min-width: 0;
   display: grid;
   gap: 8px;
-  border: 1px solid var(--color-border-subtle);
+  border: 0;
   border-radius: 8px;
-  background: color-mix(in srgb, var(--color-surface) 90%, var(--color-surface-muted));
+  background: var(--color-surface-subtle);
 }
 
 .line-item--expanded {
@@ -523,9 +523,9 @@
   gap: 8px;
   align-items: center;
   padding: 9px;
-  border: 1px solid var(--color-border-subtle);
+  border: 0;
   border-radius: 6px;
-  background: var(--color-surface-subtle);
+  background: var(--color-surface);
 }
 
 .cargo-row > *,
@@ -602,10 +602,10 @@
   gap: 8px;
   margin: 0;
   padding: 22px 10px 10px;
-  border: 1px solid var(--color-border-subtle);
+  border: 0;
   border-radius: 6px;
   position: relative;
-  background: color-mix(in srgb, var(--color-surface) 86%, var(--color-surface-muted));
+  background: var(--color-surface);
 }
 
 .line-item__section--transport {

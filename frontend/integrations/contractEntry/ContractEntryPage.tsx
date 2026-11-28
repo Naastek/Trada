@@ -257,7 +257,7 @@ export function ContractEntryPage({
                       继续填写
                     </Button>
                     <Button
-                      variant="danger"
+                      variant="danger-subtle"
                       disabled={archivingId === draft.id}
                       icon={<Archive size={14} />}
                       onClick={() => void handleArchiveDraft(draft)}

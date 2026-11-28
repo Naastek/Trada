@@ -1,32 +1,35 @@
 import type { CSSProperties, HTMLAttributes, ReactNode } from 'react'
-import { AlertCircle, AlertTriangle, Check, CheckCircle2, CircleDot, Info, LoaderCircle } from 'lucide-react'
+import { AlertCircle, AlertTriangle, Check, Info, LoaderCircle, Minus } from 'lucide-react'
 
 function classNames(values: Array<string | false | null | undefined>) {
   return values.filter(Boolean).join(' ')
 }
 
 export type StatusBadgeTone = 'neutral' | 'info' | 'ok' | 'warning' | 'danger'
-export type StatusBadgeIndicator = 'dot' | 'icon' | 'none'
+export type StatusBadgeIndicator = 'icon' | 'none' | 'dot'
 
 export interface StatusBadgeProps extends HTMLAttributes<HTMLSpanElement> {
   tone?: StatusBadgeTone
   indicator?: StatusBadgeIndicator
+  /** Severe blocking state: allows a borderless very soft danger tint. */
+  blocker?: boolean
   children: ReactNode
 }
 
 function StatusBadgeGlyph({ tone, indicator }: { tone: StatusBadgeTone; indicator: StatusBadgeIndicator }) {
   if (indicator === 'none') return null
   if (indicator === 'dot') return <span aria-hidden="true" className="trada-status-badge__dot" />
-  if (tone === 'ok') return <CheckCircle2 aria-hidden="true" className="trada-status-badge__icon" size={12} />
-  if (tone === 'warning') return <AlertTriangle aria-hidden="true" className="trada-status-badge__icon" size={12} />
-  if (tone === 'danger') return <AlertCircle aria-hidden="true" className="trada-status-badge__icon" size={12} />
-  if (tone === 'info') return <Info aria-hidden="true" className="trada-status-badge__icon" size={12} />
-  return <CircleDot aria-hidden="true" className="trada-status-badge__icon" size={12} />
+  if (tone === 'ok') return <Check aria-hidden="true" className="trada-status-badge__icon" size={13} strokeWidth={1.65} />
+  if (tone === 'warning') return <AlertTriangle aria-hidden="true" className="trada-status-badge__icon" size={13} strokeWidth={1.55} />
+  if (tone === 'danger') return <AlertCircle aria-hidden="true" className="trada-status-badge__icon" size={13} strokeWidth={1.55} />
+  if (tone === 'info') return <Info aria-hidden="true" className="trada-status-badge__icon" size={13} strokeWidth={1.55} />
+  return <Minus aria-hidden="true" className="trada-status-badge__icon" size={13} strokeWidth={1.55} />
 }
 
 export function StatusBadge({
   tone = 'neutral',
-  indicator = 'dot',
+  indicator = 'icon',
+  blocker = false,
   className,
   children,
   ...rest
@@ -34,7 +37,13 @@ export function StatusBadge({
   return (
     <span
       {...rest}
-      className={classNames(['trada-status-badge', `trada-status-badge--${tone}`, className])}
+      className={classNames([
+        'trada-status-badge',
+        `trada-status-badge--${tone}`,
+        blocker && 'trada-status-badge--blocker',
+        className,
+      ])}
+      data-blocker={blocker ? 'true' : undefined}
       data-indicator={indicator}
       data-tone={tone}
     >
@@ -42,6 +51,13 @@ export function StatusBadge({
       {children}
     </span>
   )
+}
+
+export type MicroStatusProps = StatusBadgeProps
+
+/** Borderless zero-dot micro-symbol status indicator (v9 visual contract). */
+export function MicroStatus(props: MicroStatusProps) {
+  return <StatusBadge indicator="icon" {...props} />
 }
 
 export type InlineStatusState = 'idle' | 'saving' | 'saved' | 'error'

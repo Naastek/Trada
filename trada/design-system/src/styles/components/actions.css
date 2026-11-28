@@ -1,33 +1,78 @@
 .row-actions {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
 }
 
 .table-actions {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   white-space: nowrap;
+}
+
+/* Desktop fine-pointer intent reveal for dense table & tree row actions. */
+@media (hover: hover) and (pointer: fine) {
+  .trada-data-table tbody tr .row-actions:not(.row-actions--always),
+  .trada-data-table tbody tr .table-actions:not(.table-actions--always),
+  .row-actions--hover {
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 140ms ease;
+  }
+
+  .trada-data-table tbody tr:hover .row-actions:not(.row-actions--always),
+  .trada-data-table tbody tr:focus-within .row-actions:not(.row-actions--always),
+  .trada-data-table tbody tr:hover .table-actions:not(.table-actions--always),
+  .trada-data-table tbody tr:focus-within .table-actions:not(.table-actions--always),
+  :hover > .row-actions--hover,
+  :focus-within > .row-actions--hover,
+  .row-actions--hover:hover,
+  .row-actions--hover:focus-within {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+@media (hover: none), (pointer: coarse) {
+  .trada-data-table tbody tr .row-actions,
+  .trada-data-table tbody tr .table-actions,
+  .row-actions--hover {
+    opacity: 1;
+    pointer-events: auto;
+  }
 }
 
 .text-action {
-  min-height: 26px;
+  min-height: 24px;
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  border: 1px solid var(--color-border-medium);
-  border-radius: 6px;
+  border: 0;
+  border-radius: 4px;
   background: transparent;
-  color: var(--color-heading);
-  padding: 0 8px;
+  color: var(--color-brand);
+  padding: 2px 6px;
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 500;
+  line-height: 1.4;
   white-space: nowrap;
+  text-decoration: none;
+  transition: color 130ms ease, background-color 130ms ease;
 }
 
-.text-action:hover {
-  background: var(--color-brand-soft);
+.text-action:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--color-brand-soft) 60%, transparent);
+  color: var(--color-brand-strong);
+}
+
+.text-action--muted {
+  color: var(--color-text-secondary);
+}
+
+.text-action--muted:hover:not(:disabled) {
+  background: var(--color-surface-subtle);
+  color: var(--color-text);
 }
 
 .text-action:focus:not(:focus-visible) {
@@ -45,7 +90,12 @@
 }
 
 .text-action--danger {
-  border-color: color-mix(in srgb, var(--color-danger) 25%, var(--color-border-panel));
+  border: 0;
+  color: var(--color-danger);
+}
+
+.text-action--danger:hover:not(:disabled) {
+  background: var(--color-danger-soft);
   color: var(--color-danger);
 }
 

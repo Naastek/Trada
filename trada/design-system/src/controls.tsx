@@ -5,7 +5,7 @@ import { isComposingEvent } from './ime'
 
 type NativeButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'>
 
-export type ButtonVariant = 'primary' | 'secondary' | 'danger' | 'black'
+export type ButtonVariant = 'primary' | 'secondary' | 'danger' | 'danger-subtle' | 'black'
 
 export function Button({
   variant = 'secondary',
@@ -82,6 +82,7 @@ export function IconButton({
   label,
   icon,
   light = true,
+  danger = false,
   className,
   type = 'button',
   ...rest
@@ -89,11 +90,12 @@ export function IconButton({
   label: string
   icon: ReactNode
   light?: boolean
+  danger?: boolean
 }) {
   return (
     <button
       aria-label={label}
-      className={['icon-button', light ? 'icon-button--light' : '', className].filter(Boolean).join(' ')}
+      className={['icon-button', light ? 'icon-button--light' : '', danger ? 'icon-button--danger' : '', className].filter(Boolean).join(' ')}
       title={label}
       type={type}
       {...rest}
@@ -105,6 +107,7 @@ export function IconButton({
 
 export function TextAction({
   danger = false,
+  muted = false,
   icon,
   children,
   className,
@@ -112,12 +115,13 @@ export function TextAction({
   ...rest
 }: NativeButtonProps & {
   danger?: boolean
+  muted?: boolean
   icon?: ReactNode
   children: ReactNode
 }) {
   return (
     <button
-      className={['text-action', danger ? 'text-action--danger' : '', className].filter(Boolean).join(' ')}
+      className={['text-action', danger ? 'text-action--danger' : '', muted ? 'text-action--muted' : '', className].filter(Boolean).join(' ')}
       type={type}
       {...rest}
     >
@@ -129,17 +133,19 @@ export function TextAction({
 
 export function TextActionLink({
   danger = false,
+  muted = false,
   icon,
   children,
   className,
   ...rest
 }: Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'children'> & {
   danger?: boolean
+  muted?: boolean
   icon?: ReactNode
   children: ReactNode
 }) {
   return (
-    <a className={['text-action', danger ? 'text-action--danger' : '', className].filter(Boolean).join(' ')} {...rest}>
+    <a className={['text-action', danger ? 'text-action--danger' : '', muted ? 'text-action--muted' : '', className].filter(Boolean).join(' ')} {...rest}>
       {icon}
       {children}
     </a>

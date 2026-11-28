@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { JSDOM } from 'jsdom'
 import { tsImport } from 'tsx/esm/api'
 
-const { LoadingState, EmptyState, ErrorState, SuccessState, PermissionGate, StatusBadge, InlineStatus } = await tsImport('../src/states.tsx', import.meta.url)
+const { LoadingState, EmptyState, ErrorState, SuccessState, PermissionGate, StatusBadge, MicroStatus, InlineStatus } = await tsImport('../src/states.tsx', import.meta.url)
 const h = React.createElement
 const render = (element) => new JSDOM(renderToStaticMarkup(element)).window.document
 
@@ -52,19 +52,25 @@ test('PermissionGate renders only the permitted branch', () => {
   assert.equal(render(h(PermissionGate, { allowed: false }, 'Allowed')).body.textContent, '')
 })
 
-test('StatusBadge renders semantic tones, indicators and preserves custom classes', () => {
+test('StatusBadge and MicroStatus default to zero-dot micro-symbol indicators and support blocker tint', () => {
   for (const tone of ['neutral', 'info', 'ok', 'warning', 'danger']) {
     const doc = render(h(StatusBadge, { tone, className: 'extra' }, `Label-${tone}`))
     const badge = doc.querySelector(`.trada-status-badge.trada-status-badge--${tone}.extra`)
     assert.ok(badge, `expected badge for tone ${tone}`)
     assert.equal(badge.getAttribute('data-tone'), tone)
-    assert.equal(badge.getAttribute('data-indicator'), 'dot')
-    assert.ok(badge.querySelector('.trada-status-badge__dot'))
+    assert.equal(badge.getAttribute('data-indicator'), 'icon')
+    assert.ok(badge.querySelector('.trada-status-badge__icon'))
+    assert.equal(badge.querySelector('.trada-status-badge__dot'), null)
     assert.equal(badge.textContent, `Label-${tone}`)
 
-    const iconDoc = render(h(StatusBadge, { tone, indicator: 'icon' }, `Label-${tone}`))
-    assert.ok(iconDoc.querySelector('.trada-status-badge__icon'))
-    assert.equal(iconDoc.querySelector('.trada-status-badge').textContent, `Label-${tone}`)
+    const microDoc = render(h(MicroStatus, { tone, blocker: tone === 'danger' }, `Micro-${tone}`))
+    const micro = microDoc.querySelector(`.trada-status-badge.trada-status-badge--${tone}`)
+    assert.ok(micro)
+    assert.equal(micro.classList.contains('trada-status-badge--blocker'), tone === 'danger')
+    assert.ok(micro.querySelector('.trada-status-badge__icon'))
+
+    const dotDoc = render(h(StatusBadge, { tone, indicator: 'dot' }, `Label-${tone}`))
+    assert.ok(dotDoc.querySelector('.trada-status-badge__dot'))
 
     const noneDoc = render(h(StatusBadge, { tone, indicator: 'none' }, `Label-${tone}`))
     assert.equal(noneDoc.querySelector('.trada-status-badge__dot'), null)

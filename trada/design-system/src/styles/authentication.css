@@ -78,10 +78,10 @@
   display: grid;
   gap: 16px;
   padding: 28px;
-  border: 1px solid var(--color-border-panel);
+  border: 0;
   border-radius: 8px;
   background: var(--color-surface);
-  box-shadow: var(--shadow-panel);
+  box-shadow: inset 0 0 0 0.5px var(--color-border-hairline), var(--shadow-panel);
 }
 
 .login-panel h1,

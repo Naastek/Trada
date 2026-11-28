@@ -7,10 +7,10 @@
   min-width: 32px;
   height: 32px;
   padding: 0;
-  border: 1px solid var(--color-border-medium);
+  border: 0;
   border-radius: 7px;
-  background: var(--color-surface);
-  color: var(--color-text);
+  background: transparent;
+  color: var(--color-text-secondary);
   cursor: pointer;
 }
 .trada-deletion-notice-trigger:hover { background: var(--color-brand-soft); color: var(--color-brand); }

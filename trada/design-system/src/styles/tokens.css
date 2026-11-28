@@ -23,6 +23,9 @@
   --trada-ref-dark-border-subtle: rgba(224, 238, 220, .14);
   --trada-ref-dark-border-medium: rgba(224, 238, 220, .3);
   --trada-ref-dark-border-strong: rgba(224, 238, 220, .42);
+  --trada-ref-dark-border-hairline: rgba(226, 240, 224, .11);
+  --trada-ref-dark-border-input: rgba(226, 240, 224, .20);
+  --trada-ref-dark-divider-row: rgba(226, 240, 224, .085);
   --trada-ref-dark-border-control: #81917c;
   --trada-ref-dark-rim-light: rgba(255, 255, 255, .065);
   --trada-ref-dark-primary-rim-light: rgba(255, 255, 255, .24);
@@ -42,6 +45,21 @@
   --trada-ref-dark-warning-surface: #352e1e;
   --trada-ref-dark-danger: #f0b0a1;
   --trada-ref-dark-danger-soft: #482e2a;
+  --trada-ref-dark-danger-solid: #b84032;
+  --trada-ref-dark-danger-solid-border: #c2493b;
+  --trada-ref-dark-danger-solid-hover: #cb4d3e;
+  --trada-ref-rim-brand-turquoise-rgb: 28, 74, 63;
+  --trada-ref-rim-brand-indigo-rgb: 43, 75, 111;
+  --trada-ref-rim-brand-terracotta-rgb: 138, 74, 47;
+  --trada-ref-rim-brand-graphite-rgb: 59, 66, 61;
+  --trada-ref-dark-rim-brand-turquoise-rgb: 158, 201, 180;
+  --trada-ref-dark-rim-brand-indigo-rgb: 171, 200, 238;
+  --trada-ref-dark-rim-brand-terracotta-rgb: 232, 183, 154;
+  --trada-ref-dark-rim-brand-graphite-rgb: 191, 202, 192;
+  --trada-ref-dark-rim-sheen-rgb: 226, 240, 224;
+  --trada-ref-border-hairline: rgba(24, 37, 32, 0.085);
+  --trada-ref-border-input: rgba(24, 37, 32, 0.17);
+  --trada-ref-divider-row: rgba(24, 37, 32, 0.075);
   --trada-ref-dark-indigo-brand: #abc8ee;
   --trada-ref-dark-indigo-brand-strong: #c2d8f4;
   --trada-ref-dark-indigo-sidebar-bg: #172435;
@@ -148,8 +166,17 @@
   --color-border-panel: var(--color-border);
   --color-border-medium: var(--trada-ref-ink-alpha-16);
   --color-border-strong: var(--trada-ref-ink-alpha-28);
+  --color-border-hairline: var(--trada-ref-border-hairline);
+  --color-border-input: var(--trada-ref-border-input);
   --color-border-control: var(--trada-ref-ink-450);
   --color-divider: var(--color-border);
+  --color-divider-row: var(--trada-ref-divider-row);
+  --color-brand-rgb: var(--trada-ref-rim-brand-turquoise-rgb);
+  --color-sheen-rgb: var(--trada-ref-dark-rim-sheen-rgb);
+  --rim-radius: 165px;
+  --rim-core-alpha: 0.40;
+  --rim-mid-alpha: 0.17;
+  --rim-outer-alpha: 0.04;
   --color-focus-ring: var(--color-brand);
   --trada-feedback-gap: 6px;
   --trada-control-press-offset: 1px;
@@ -161,6 +188,10 @@
   --color-warning-surface: var(--trada-ref-warning-25);
   --color-danger: var(--trada-ref-danger-700);
   --color-danger-soft: var(--trada-ref-danger-50);
+  --color-danger-solid: var(--color-danger);
+  --color-danger-solid-border: var(--color-danger);
+  --color-danger-solid-hover: var(--color-danger);
+  --color-danger-contrast: var(--trada-ref-white);
   --shadow-panel: 0 24px 60px var(--trada-ref-shadow-alpha-14);
   --shadow-floating: 0 18px 42px var(--trada-ref-shadow-alpha-16), 0 2px 8px var(--trada-ref-shadow-alpha-08);
   --shadow-soft: 0 8px 20px var(--trada-ref-shadow-alpha-08);
@@ -222,17 +253,20 @@
   --color-brand: var(--trada-ref-indigo-700);
   --color-brand-strong: var(--trada-ref-indigo-950);
   --color-brand-soft: var(--trada-ref-indigo-100);
+  --color-brand-rgb: var(--trada-ref-rim-brand-indigo-rgb);
 }
 :root[data-theme="terracotta"] {
   --color-brand: var(--trada-ref-terracotta-700);
   --color-brand-strong: var(--trada-ref-terracotta-950);
   --color-brand-soft: var(--trada-ref-terracotta-100);
   --color-brand-contrast: var(--trada-ref-terracotta-50);
+  --color-brand-rgb: var(--trada-ref-rim-brand-terracotta-rgb);
 }
 :root[data-theme="graphite"] {
   --color-brand: var(--trada-ref-graphite-700);
   --color-brand-strong: var(--trada-ref-graphite-950);
   --color-brand-soft: var(--trada-ref-graphite-100);
+  --color-brand-rgb: var(--trada-ref-rim-brand-graphite-rgb);
 }
 [data-theme-swatch="turquoise"] { --theme-swatch-color: var(--trada-ref-green-700); }
 [data-theme-swatch="indigo"] { --theme-swatch-color: var(--trada-ref-indigo-700); }
@@ -269,9 +303,16 @@
   --color-border-subtle: var(--trada-ref-dark-border-subtle);
   --color-border-medium: var(--trada-ref-dark-border-medium);
   --color-border-strong: var(--trada-ref-dark-border-strong);
+  --color-border-hairline: var(--trada-ref-dark-border-hairline);
+  --color-border-input: var(--trada-ref-dark-border-input);
   --color-border-control: var(--trada-ref-dark-border-control);
   --color-border-panel: var(--color-border);
   --color-divider: var(--color-border);
+  --color-divider-row: var(--trada-ref-dark-divider-row);
+  --color-brand-rgb: var(--trada-ref-dark-rim-brand-turquoise-rgb);
+  --rim-core-alpha: 0.44;
+  --rim-mid-alpha: 0.19;
+  --rim-outer-alpha: 0.05;
   --surface-rim-light: inset 0 1px 0 var(--trada-ref-dark-rim-light);
   --primary-rim-light: inset 0 1px 0 var(--trada-ref-dark-primary-rim-light);
   --shadow-resting: 0 1px 3px var(--trada-ref-dark-shadow-resting);
@@ -294,13 +335,16 @@
   --color-warning-surface: var(--trada-ref-dark-warning-surface);
   --color-danger: var(--trada-ref-dark-danger);
   --color-danger-soft: var(--trada-ref-dark-danger-soft);
+  --color-danger-solid: var(--trada-ref-dark-danger-solid);
+  --color-danger-solid-border: var(--trada-ref-dark-danger-solid-border);
+  --color-danger-solid-hover: var(--trada-ref-dark-danger-solid-hover);
 }
 :root[data-theme-scheme="dark"][data-theme="indigo"] {
-  --color-brand: var(--trada-ref-dark-indigo-brand); --color-brand-strong: var(--trada-ref-dark-indigo-brand-strong); --color-sidebar-bg: var(--trada-ref-dark-indigo-sidebar-bg); --color-brand-soft: var(--trada-ref-dark-indigo-brand-soft); --color-brand-contrast: var(--trada-ref-dark-indigo-sidebar-bg);
+  --color-brand: var(--trada-ref-dark-indigo-brand); --color-brand-strong: var(--trada-ref-dark-indigo-brand-strong); --color-sidebar-bg: var(--trada-ref-dark-indigo-sidebar-bg); --color-brand-soft: var(--trada-ref-dark-indigo-brand-soft); --color-brand-contrast: var(--trada-ref-dark-indigo-sidebar-bg); --color-brand-rgb: var(--trada-ref-dark-rim-brand-indigo-rgb);
 }
 :root[data-theme-scheme="dark"][data-theme="terracotta"] {
-  --color-brand: var(--trada-ref-dark-terracotta-brand); --color-brand-strong: var(--trada-ref-dark-terracotta-brand-strong); --color-sidebar-bg: var(--trada-ref-dark-terracotta-sidebar-bg); --color-brand-soft: var(--trada-ref-dark-terracotta-brand-soft); --color-brand-contrast: var(--trada-ref-dark-terracotta-sidebar-bg);
+  --color-brand: var(--trada-ref-dark-terracotta-brand); --color-brand-strong: var(--trada-ref-dark-terracotta-brand-strong); --color-sidebar-bg: var(--trada-ref-dark-terracotta-sidebar-bg); --color-brand-soft: var(--trada-ref-dark-terracotta-brand-soft); --color-brand-contrast: var(--trada-ref-dark-terracotta-sidebar-bg); --color-brand-rgb: var(--trada-ref-dark-rim-brand-terracotta-rgb);
 }
 :root[data-theme-scheme="dark"][data-theme="graphite"] {
-  --color-brand: var(--trada-ref-dark-graphite-brand); --color-brand-strong: var(--trada-ref-dark-graphite-brand-strong); --color-sidebar-bg: var(--trada-ref-dark-graphite-sidebar-bg); --color-brand-soft: var(--trada-ref-dark-graphite-brand-soft); --color-brand-contrast: var(--trada-ref-dark-graphite-sidebar-bg);
+  --color-brand: var(--trada-ref-dark-graphite-brand); --color-brand-strong: var(--trada-ref-dark-graphite-brand-strong); --color-sidebar-bg: var(--trada-ref-dark-graphite-sidebar-bg); --color-brand-soft: var(--trada-ref-dark-graphite-brand-soft); --color-brand-contrast: var(--trada-ref-dark-graphite-sidebar-bg); --color-brand-rgb: var(--trada-ref-dark-rim-brand-graphite-rgb);
 }

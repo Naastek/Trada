@@ -15,13 +15,13 @@
 .field textarea {
   width: 100%;
   min-height: var(--trada-control-height, 32px);
-  border: 1px solid var(--color-border-medium);
+  border: 1px solid var(--color-border-input);
   border-radius: var(--radius-sm);
   background: var(--control-bg-on-layer, var(--color-surface-control));
   color: var(--color-text);
   padding: 0 11px;
   outline: none;
-  box-shadow: var(--input-inset-shadow);
+  box-shadow: none;
   transition:
     border-color var(--trada-motion-duration-fast, 160ms) var(--trada-motion-ease-standard, ease-out),
     background-color var(--trada-motion-duration-fast, 160ms) var(--trada-motion-ease-standard, ease-out),
@@ -50,7 +50,7 @@
   min-height: var(--trada-control-height, 32px);
   display: flex;
   align-items: center;
-  border: 1px solid var(--color-border-panel);
+  border: 0;
   border-radius: var(--radius);
   background: var(--color-surface-subtle);
   color: var(--color-text);
@@ -65,7 +65,7 @@
   box-sizing: border-box;
   min-width: 0;
   min-height: var(--trada-control-height, 32px);
-  border: 1px solid var(--color-border-medium);
+  border: 1px solid var(--color-border-input);
   border-radius: var(--radius-sm);
   background: var(--control-bg-on-layer, var(--color-surface-control));
   color: var(--color-text);
@@ -348,7 +348,7 @@
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px;
-  border: 1px solid var(--color-border-medium);
+  border: 1px solid var(--color-border-input);
   border-radius: var(--radius-sm);
   background: var(--control-bg-on-layer, var(--color-surface-control));
   color: var(--color-text);
@@ -356,7 +356,7 @@
   text-align: left;
   font-size: 12px;
   font-weight: 700;
-  box-shadow: var(--shadow-resting), var(--surface-rim-light);
+  box-shadow: none;
   transition:
     border-color var(--trada-motion-duration-fast, 160ms) var(--trada-motion-ease-standard, ease-out),
     background-color var(--trada-motion-duration-fast, 160ms) var(--trada-motion-ease-standard, ease-out),
@@ -609,9 +609,9 @@
   align-items: center;
   min-height: 40px;
   padding: 8px 10px;
-  border: 1px solid var(--color-border-panel);
+  border: 0;
   border-radius: 6px;
-  background: var(--color-surface);
+  background: var(--color-surface-subtle);
   font-size: 13px;
 }
 
@@ -680,6 +680,7 @@
 .primary-button,
 .secondary-button,
 .danger-button,
+.danger-subtle-button,
 .black-button,
 .icon-button,
 .nav-item {
@@ -691,6 +692,7 @@
 .primary-button,
 .secondary-button,
 .danger-button,
+.danger-subtle-button,
 .black-button {
   flex: 0 0 auto;
   white-space: nowrap;
@@ -703,37 +705,47 @@
   justify-content: center;
   gap: 7px;
   padding: 0 14px;
-  background: var(--color-brand-strong);
+  border-color: var(--color-brand);
+  background: var(--color-brand);
   color: var(--color-brand-contrast);
   font-weight: 700;
   line-height: 1;
   text-align: center;
   text-decoration: none;
-  box-shadow: var(--shadow-resting), var(--primary-rim-light);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--color-brand) 20%, transparent);
 }
 
 .secondary-button,
-.danger-button {
+.danger-button,
+.danger-subtle-button {
   min-height: var(--trada-control-height, 32px);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
   padding: 0 12px;
-  border-color: var(--color-border-medium);
+  border-color: var(--color-border-input);
   background: var(--color-surface-control);
   color: var(--color-heading);
   font-weight: 650;
   line-height: 1;
   text-align: center;
   text-decoration: none;
-  box-shadow: var(--shadow-resting), var(--surface-rim-light);
+  box-shadow: none;
+}
+
+.danger-subtle-button {
+  border-color: transparent;
+  background: transparent;
+  color: var(--color-danger);
+  box-shadow: none;
 }
 
 .danger-button {
-  border-color: color-mix(in srgb, var(--color-danger) 28%, var(--color-border-panel));
-  background: var(--color-danger-soft);
-  color: var(--color-danger);
+  border-color: var(--color-danger-solid-border);
+  background: var(--color-danger-solid);
+  color: var(--color-danger-contrast);
+  box-shadow: none;
 }
 
 .black-button {
@@ -749,32 +761,42 @@
   line-height: 1;
   text-align: center;
   text-decoration: none;
-  box-shadow: var(--shadow-resting), var(--primary-rim-light);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--color-brand) 20%, transparent);
 }
 
 @media (hover: hover) and (pointer: fine) {
   .primary-button:hover:not(:disabled):not([aria-disabled="true"]),
   .black-button:hover:not(:disabled):not([aria-disabled="true"]) {
-    background: color-mix(in srgb, var(--color-brand-strong) 88%, var(--color-brand));
-    box-shadow: var(--shadow-raised), var(--primary-rim-light);
+    background: var(--color-brand-strong);
+    border-color: var(--color-brand-strong);
   }
 
   .secondary-button:hover:not(:disabled):not([aria-disabled="true"]) {
     background: var(--color-surface-subtle);
     border-color: var(--color-border-strong);
-    box-shadow: var(--shadow-raised), var(--surface-rim-light);
+  }
+
+  .danger-subtle-button:hover:not(:disabled):not([aria-disabled="true"]) {
+    border-color: transparent;
+    background: var(--color-danger-soft);
+    color: var(--color-danger);
   }
 
   .danger-button:hover:not(:disabled):not([aria-disabled="true"]) {
-    border-color: var(--color-danger);
-    background: color-mix(in srgb, var(--color-danger-soft) 82%, var(--color-danger) 12%);
-    box-shadow: var(--shadow-raised), var(--surface-rim-light);
+    border-color: var(--color-danger-solid-hover);
+    background: var(--color-danger-solid-hover);
+    filter: brightness(0.94);
+  }
+
+  :root[data-theme-scheme="dark"] .danger-button:hover:not(:disabled):not([aria-disabled="true"]) {
+    filter: none;
   }
 }
 
 .primary-button:focus:not(:focus-visible),
 .secondary-button:focus:not(:focus-visible),
 .danger-button:focus:not(:focus-visible),
+.danger-subtle-button:focus:not(:focus-visible),
 .black-button:focus:not(:focus-visible),
 .icon-button:focus:not(:focus-visible) {
   outline: none;
@@ -783,6 +805,7 @@
 .primary-button:focus-visible,
 .secondary-button:focus-visible,
 .danger-button:focus-visible,
+.danger-subtle-button:focus-visible,
 .black-button:focus-visible,
 .icon-button:focus-visible {
   outline: 2px solid var(--color-focus-ring);
@@ -790,11 +813,15 @@
 }
 
 .primary-button:focus-visible,
+.danger-button:focus-visible,
 .black-button:focus-visible {
   box-shadow: inset 0 0 0 1px var(--color-brand-contrast);
 }
 
-.primary-button:disabled {
+.primary-button:disabled,
+.secondary-button:disabled,
+.danger-button:disabled,
+.danger-subtle-button:disabled {
   cursor: not-allowed;
   opacity: 0.5;
 }

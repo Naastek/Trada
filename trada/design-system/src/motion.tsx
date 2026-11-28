@@ -3,11 +3,37 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type CanvasHTMLAttributes,
   type ElementType,
   type HTMLAttributes,
   type ReactNode,
   type Ref,
+  type RefObject,
 } from 'react'
+import {
+  createCharWave,
+  type CharWaveController,
+  type CharWaveMode,
+  type CharWaveOptions,
+  type CharWaveScheme,
+  type CharWaveTelemetry,
+} from './charWave'
+import {
+  createRimTraceController,
+  type RimTraceController,
+  type RimTraceOptions,
+} from './rimTrace'
+
+export { createCharWave, createRimTraceController }
+export type {
+  CharWaveController,
+  CharWaveMode,
+  CharWaveOptions,
+  CharWaveScheme,
+  CharWaveTelemetry,
+  RimTraceController,
+  RimTraceOptions,
+}
 
 export const TRADA_MOTION_DURATION_MS = {
   micro: 120,
@@ -148,4 +174,79 @@ export function MotionList({
       {children}
     </Component>
   )
+}
+
+export interface CharWaveCanvasProps extends Omit<CanvasHTMLAttributes<HTMLCanvasElement>, 'children'> {
+  mode?: CharWaveMode
+  scheme?: CharWaveScheme
+  paused?: boolean
+  foregroundSelector?: string
+  onControllerReady?: (controller: CharWaveController | null) => void
+}
+
+/** Reusable subtle light-silver / dark-slate alphanumeric ocean wave canvas for portal surfaces. */
+export function CharWaveCanvas({
+  mode = 'flow',
+  scheme = 'light',
+  paused = false,
+  foregroundSelector,
+  onControllerReady,
+  className,
+  ...rest
+}: CharWaveCanvasProps) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  const controllerRef = useRef<CharWaveController | null>(null)
+
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas) return undefined
+    const controller = createCharWave(canvas, { mode, scheme, paused, foregroundSelector })
+    controllerRef.current = controller
+    onControllerReady?.(controller)
+    return () => {
+      controller.destroy()
+      controllerRef.current = null
+      onControllerReady?.(null)
+    }
+    // Re-create only when foregroundSelector changes; mode/scheme/paused update live below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [foregroundSelector])
+
+  useEffect(() => {
+    controllerRef.current?.update({ mode, scheme, paused })
+  }, [mode, scheme, paused])
+
+  return (
+    <canvas
+      {...rest}
+      aria-hidden="true"
+      className={classNames(['trada-charwave-canvas', className])}
+      ref={canvasRef}
+    />
+  )
+}
+
+/** React hook wiring proximity hairline specular rim-trace for .trada-specular-card / .specular-card grids. */
+export function useRimTrace(
+  rootRef?: RefObject<ParentNode | null>,
+  options: Omit<RimTraceOptions, 'root'> & { enabled?: boolean } = {},
+) {
+  const { enabled = true, selector, proximityRadius } = options
+  const controllerRef = useRef<RimTraceController | null>(null)
+
+  useEffect(() => {
+    if (!enabled) return undefined
+    const controller = createRimTraceController({
+      root: rootRef?.current ?? document,
+      selector,
+      proximityRadius,
+    })
+    controllerRef.current = controller
+    return () => {
+      controller.destroy()
+      controllerRef.current = null
+    }
+  }, [enabled, proximityRadius, rootRef, selector])
+
+  return controllerRef
 }

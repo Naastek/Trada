@@ -115,7 +115,7 @@ export function EntityContacts({ entity, initialContactId, actor, onDirtyChange,
         {draft.rolePhones.map(({ role, phone }, index) => <div key={index} className="folio-contact-role">
           <Field disabled={!canWrite || busy} label={`角色 ${index + 1}`} required maxLength={40} value={role} onChange={(value) => changeRolePhone(index, 'role', value)} />
           <Field disabled={!canWrite || busy} label={`角色电话 ${index + 1}`} required type="tel" value={phone} onChange={(value) => changeRolePhone(index, 'phone', value)} />
-          {canWrite ? <Button variant="danger" disabled={busy} onClick={() => { setDraft((current) => ({ ...current, rolePhones: current.rolePhones.filter((_, i) => i !== index) })); setDirty(true) }} aria-label={`移除角色 ${index + 1}`}>移除</Button> : null}
+          {canWrite ? <Button variant="danger-subtle" disabled={busy} onClick={() => { setDraft((current) => ({ ...current, rolePhones: current.rolePhones.filter((_, i) => i !== index) })); setDirty(true) }} aria-label={`移除角色 ${index + 1}`}>移除</Button> : null}
         </div>)}
         {canWrite && draft.rolePhones.length < 10 ? <div><Button disabled={busy} onClick={() => { setDraft((current) => ({ ...current, rolePhones: [...current.rolePhones, { role: '', phone: '' }] })); setDirty(true) }}>添加角色电话</Button></div> : null}
         <ChoiceSelectField disabled={!canWrite || busy} label="资料状态" options={[{ value: '正常', label: '正常' }, { value: '归档', label: '归档' }]} selectedValues={[draft.status]} sortOptions={false} onSelectedValuesChange={(values) => { setDraft((current) => ({ ...current, status: values[0] === '归档' ? '归档' : '正常' })); setDirty(true) }} />

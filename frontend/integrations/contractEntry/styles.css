@@ -115,7 +115,7 @@
   flex-wrap: wrap;
   gap: 8px;
   padding: 10px 12px;
-  border: 1px solid color-mix(in srgb, var(--color-warning) 45%, var(--color-border-panel));
+  border: 0;
   border-radius: 8px;
   background: var(--color-warning-soft);
   color: var(--color-text);

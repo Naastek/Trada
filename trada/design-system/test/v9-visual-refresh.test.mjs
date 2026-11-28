@@ -1,0 +1,105 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import test from 'node:test'
+import React from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { JSDOM } from 'jsdom'
+import { tsImport } from 'tsx/esm/api'
+import { collectCssRules, splitSelectorList } from './css-test-utils.mjs'
+
+const { Button, IconButton, TextAction } = await tsImport('../src/controls.tsx', import.meta.url)
+const { RowActions, TableActions } = await tsImport('../src/layout.tsx', import.meta.url)
+const { StatusBadge, MicroStatus } = await tsImport('../src/states.tsx', import.meta.url)
+const { DocumentTabsBar, WorkspaceTabsPage } = await tsImport('../src/workspaceTabs.tsx', import.meta.url)
+const { CharWaveCanvas, createCharWave, createRimTraceController, useRimTrace } = await tsImport('../src/motion.tsx', import.meta.url)
+
+const h = React.createElement
+const render = (element) => new JSDOM(renderToStaticMarkup(element)).window.document
+const readCss = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')
+const declarations = (rule) => Object.fromEntries(
+  rule.body.split(';').map((part) => {
+    const i = part.indexOf(':')
+    return i < 0 ? null : [part.slice(0, i).trim(), part.slice(i + 1).trim()]
+  }).filter(Boolean),
+)
+
+test('v9 five-tier buttons render distinct normal subtle danger vs confirm solid danger, muted text action and danger icon button', () => {
+  const doc = render(h('div', null,
+    h(Button, { variant: 'primary' }, '保存'),
+    h(Button, { variant: 'secondary' }, '取消'),
+    h(Button, { variant: 'danger-subtle' }, '删除草稿'),
+    h(Button, { variant: 'danger' }, '确认删除'),
+    h(TextAction, { muted: true }, '详情'),
+    h(TextAction, { danger: true }, '移除'),
+    h(IconButton, { label: '删除', danger: true, icon: h('span', null, 'x') }),
+    h(RowActions, { revealOnHover: true }, h(TextAction, null, '编辑')),
+    h(TableActions, { alwaysVisible: true }, h(TextAction, null, '处理')),
+  ))
+  assert.ok(doc.querySelector('button.primary-button'))
+  assert.ok(doc.querySelector('button.secondary-button'))
+  assert.ok(doc.querySelector('button.danger-subtle-button'))
+  assert.ok(doc.querySelector('button.danger-button'))
+  assert.ok(doc.querySelector('button.text-action.text-action--muted'))
+  assert.ok(doc.querySelector('button.text-action.text-action--danger'))
+  assert.ok(doc.querySelector('button.icon-button.icon-button--light.icon-button--danger'))
+  assert.ok(doc.querySelector('.row-actions.row-actions--hover'))
+  assert.ok(doc.querySelector('.table-actions.table-actions--always'))
+})
+
+test('v9 multi-document DocumentTabsBar and WorkspaceTabsPage document mode render pinned, closable, dirty dot and add button', () => {
+  const options = [
+    { value: 'ledger', label: '主台账', pinned: true },
+    { value: 'draft-1', label: '新建合同草稿', closable: true, dirty: true },
+  ]
+  const doc = render(h(DocumentTabsBar, {
+    label: '单据标签',
+    options,
+    value: 'draft-1',
+    onChange: () => {},
+    onCloseTab: () => {},
+    onAddTab: () => {},
+  }))
+  assert.ok(doc.querySelector('.trada-workspace-tabs__bar--document'))
+  assert.ok(doc.querySelector('.trada-workspace-tabs__pin'))
+  assert.ok(doc.querySelector('.trada-workspace-tabs__dirty'))
+  assert.equal(doc.querySelectorAll('.trada-workspace-tabs__close').length, 1)
+  assert.ok(doc.querySelector('.trada-workspace-tabs__add'))
+
+  const pageDoc = render(h(WorkspaceTabsPage, {
+    title: '合同台账',
+    label: '单据标签',
+    variant: 'document',
+    options,
+    value: 'ledger',
+    onChange: () => {},
+    onCloseTab: () => {},
+    onAddTab: () => {},
+  }, h('div', null, 'body')))
+  assert.ok(pageDoc.querySelector('.trada-workspace-tabs__bar--document'))
+})
+
+test('v9 SidebarFolioGroup uses symmetric outer margin and balanced padding (#369)', () => {
+  const rules = collectCssRules(readCss('../src/styles/shell.css'))
+  const folioRule = rules.find((r) => splitSelectorList(r.selector).includes('.sidebar-folio-group'))
+  assert.ok(folioRule)
+  const decls = declarations(folioRule)
+  assert.equal(decls.margin, '0')
+  assert.equal(decls.padding, '6px 6px 8px')
+})
+
+test('v9 portal ambient primitives export CharWaveCanvas, createCharWave, createRimTraceController and hairline specular CSS', () => {
+  assert.equal(typeof CharWaveCanvas, 'function')
+  assert.equal(typeof createCharWave, 'function')
+  assert.equal(typeof createRimTraceController, 'function')
+  assert.equal(typeof useRimTrace, 'function')
+
+  const canvasDoc = render(h(CharWaveCanvas, { mode: 'flow', scheme: 'light' }))
+  const canvas = canvasDoc.querySelector('canvas.trada-charwave-canvas')
+  assert.ok(canvas)
+  assert.equal(canvas.getAttribute('aria-hidden'), 'true')
+
+  const motionCss = readCss('../src/motion.css')
+  assert.match(motionCss, /\.trada-specular-card::before[\s\S]*content:\s*none\s*!important/)
+  assert.match(motionCss, /min-resolution:\s*2dppx[\s\S]*padding:\s*0\.5px/)
+  assert.ok(MicroStatus && StatusBadge)
+})

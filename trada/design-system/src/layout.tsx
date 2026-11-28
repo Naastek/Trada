@@ -8,12 +8,51 @@ export function PageActions({ children }: { children: ReactNode }) {
   return <div className="page-actions">{children}</div>
 }
 
-export function RowActions({ children }: { children: ReactNode }) {
-  return <div className="row-actions">{children}</div>
+export function RowActions({
+  children,
+  revealOnHover = false,
+  alwaysVisible = false,
+  className,
+}: {
+  children: ReactNode
+  revealOnHover?: boolean
+  alwaysVisible?: boolean
+  className?: string
+}) {
+  return (
+    <div
+      className={[
+        'row-actions',
+        revealOnHover ? 'row-actions--hover' : '',
+        alwaysVisible ? 'row-actions--always' : '',
+        className,
+      ].filter(Boolean).join(' ')}
+    >
+      {children}
+    </div>
+  )
 }
 
-export function TableActions({ children }: { children: ReactNode }) {
-  return <span className="table-actions">{children}</span>
+export function TableActions({
+  children,
+  alwaysVisible = false,
+  className,
+}: {
+  children: ReactNode
+  alwaysVisible?: boolean
+  className?: string
+}) {
+  return (
+    <span
+      className={[
+        'table-actions',
+        alwaysVisible ? 'table-actions--always' : '',
+        className,
+      ].filter(Boolean).join(' ')}
+    >
+      {children}
+    </span>
+  )
 }
 
 export function ChipList({ children }: { children: ReactNode }) {

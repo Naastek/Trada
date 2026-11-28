@@ -14,7 +14,106 @@
   min-height: calc(var(--trada-rail-height, 32px) + 20px);
   padding: 8px 0;
   background: var(--color-app-bg);
-  border-bottom: 1px solid var(--color-border-panel);
+  border-bottom: 0.5px solid var(--color-border-hairline);
+}
+
+.trada-workspace-tabs__bar--document {
+  min-height: calc(var(--trada-rail-height, 32px) + 8px);
+  padding: 4px 0 0;
+  background: transparent;
+  border-bottom: 0.5px solid var(--color-border-hairline);
+}
+
+.trada-workspace-tabs__list--document {
+  align-items: flex-end;
+  padding: 0;
+  gap: 4px;
+}
+
+.trada-workspace-tabs__doc-item {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  border-radius: 6px 6px 0 0;
+  transition: background-color 140ms ease;
+}
+
+.trada-workspace-tabs__doc-item:hover {
+  background: color-mix(in srgb, var(--color-surface-subtle) 75%, transparent);
+}
+
+.trada-workspace-tabs__doc-item--active {
+  background: var(--color-surface-subtle);
+  box-shadow: inset 0 -2px 0 var(--color-brand);
+}
+
+.trada-workspace-tabs__tab--document {
+  border: 0;
+  border-radius: 6px 6px 0 0;
+  font-size: 12px;
+  font-weight: 500;
+  padding: 0 10px;
+}
+
+.trada-workspace-tabs__tab--document[aria-selected="true"] {
+  color: var(--color-text);
+  font-weight: 600;
+}
+
+.trada-workspace-tabs__pin {
+  display: inline-flex;
+  color: var(--color-brand);
+  flex-shrink: 0;
+}
+
+.trada-workspace-tabs__dirty {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-warning);
+  flex-shrink: 0;
+}
+
+.trada-workspace-tabs__close {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin-inline-end: 4px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.trada-workspace-tabs__close:hover {
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
+}
+
+.trada-workspace-tabs__add {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  flex-shrink: 0;
+  align-self: center;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.trada-workspace-tabs__add:hover {
+  background: var(--color-surface-subtle);
+  color: var(--color-text);
 }
 
 .trada-workspace-tabs__scroll { min-width: 0; max-width: 100%; }

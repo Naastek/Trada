@@ -1,10 +1,10 @@
 .panel {
   min-width: 0;
   padding: var(--panel-padding);
-  border: 1px solid var(--color-border-panel);
+  border: 0;
   border-radius: 8px;
   background: var(--surface-layer-1, var(--color-panel));
-  box-shadow: var(--shadow-resting), var(--surface-rim-light);
+  box-shadow: inset 0 0 0 0.5px var(--color-border-hairline), var(--shadow-resting);
 }
 
 .panel .panel,
@@ -12,6 +12,7 @@
 [data-surface-layer="2"] {
   --surface-layer-1: var(--surface-layer-2);
   --control-bg-on-layer: var(--color-surface);
+  border: 0;
   background: var(--surface-layer-2);
   box-shadow: none;
 }
@@ -331,9 +332,9 @@
   scrollbar-width: none;
   padding: 2px;
   gap: 2px;
-  border: 1px solid var(--color-border-panel);
+  border: 0;
   border-radius: var(--radius-sm);
-  background: var(--color-surface-muted);
+  background: var(--color-surface-alt);
 }
 
 .trada-segmented-control[data-scrolled-x="false"][data-scrolled-x-end="true"] {
@@ -373,10 +374,10 @@
   top: 2px;
   bottom: 2px;
   left: 0;
-  border: 1px solid var(--color-border-subtle);
+  border: 1px solid transparent;
   border-radius: 4px;
   background: var(--color-surface-control);
-  box-shadow: var(--shadow-resting), var(--surface-rim-light);
+  box-shadow: 0 1px 2px var(--trada-ref-shadow-alpha-05);
   opacity: 0;
   pointer-events: none;
   transition:
@@ -672,10 +673,10 @@
   display: inline-flex;
   align-items: stretch;
   min-height: var(--trada-control-height, 32px);
-  border: 1px solid var(--color-border-medium);
+  border: 1px solid var(--color-border-input);
   border-radius: var(--radius-sm);
   background: var(--color-surface-control);
-  box-shadow: var(--shadow-resting), var(--surface-rim-light);
+  box-shadow: none;
 }
 
 .trada-button-group--compact {

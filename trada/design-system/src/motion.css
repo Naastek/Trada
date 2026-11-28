@@ -578,3 +578,73 @@
     to { opacity: 1; transform: translateY(0); }
   }
 }
+
+/* --- Portal ambient primitives (v9): subtle charwave canvas & hairline specular rim-trace --- */
+.trada-charwave-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
+
+.trada-specular-card,
+.specular-card {
+  position: relative;
+}
+
+/* Strictly disable any internal plane light orb; light stays on the hairline border ring only. */
+.trada-specular-card::before,
+.specular-card::before {
+  content: none !important;
+  display: none !important;
+  background: none !important;
+  opacity: 0 !important;
+}
+
+.trada-specular-card::after,
+.specular-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 0.75px;
+  background: radial-gradient(
+    var(--rim-radius, 165px) circle at var(--rim-x, -999px) var(--rim-y, -999px),
+    rgba(var(--color-brand-rgb, 28, 74, 63), var(--rim-core-alpha, 0.40)) 0%,
+    rgba(var(--color-brand-rgb, 28, 74, 63), var(--rim-mid-alpha, 0.17)) 36%,
+    rgba(var(--color-brand-rgb, 28, 74, 63), var(--rim-outer-alpha, 0.04)) 60%,
+    transparent 76%
+  );
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  opacity: var(--rim-opacity, 0);
+  transition: opacity 180ms ease-out;
+  pointer-events: none;
+  z-index: 4;
+}
+
+:root[data-theme-scheme="dark"] .trada-specular-card::after,
+:root[data-theme-scheme="dark"] .specular-card::after {
+  background: radial-gradient(
+    var(--rim-radius, 165px) circle at var(--rim-x, -999px) var(--rim-y, -999px),
+    rgba(var(--color-sheen-rgb, 226, 240, 224), var(--rim-core-alpha, 0.44)) 0%,
+    rgba(var(--color-brand-rgb, 158, 201, 180), var(--rim-mid-alpha, 0.19)) 38%,
+    rgba(var(--color-brand-rgb, 158, 201, 180), var(--rim-outer-alpha, 0.05)) 62%,
+    transparent 78%
+  );
+}
+
+@media (min-resolution: 2dppx), (-webkit-min-device-pixel-ratio: 2) {
+  .trada-specular-card::after,
+  .specular-card::after {
+    padding: 0.5px;
+  }
+}

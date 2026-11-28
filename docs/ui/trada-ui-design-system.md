@@ -264,7 +264,23 @@ Richer 是管理会计工作台，把采销业务事实、执行与成本、对�
 
 ### 操作按钮的语义、位置与分组（硬规则）
 
-- 删除、永久移除等破坏性动作，从入口到最终确认都必须声明危险语义：标准操作用 `Button variant="danger"`，表格内紧凑动作用 `TextAction danger`；菜单项使用现有危险项样式。沿用共享红色 token，不能只在确认弹窗变红，也不能用业务 CSS 手写红色。保留“删除 + 对象”文案和删除图标，颜色不能是唯一提示。取消、关闭和退出登录不自动归为删除。
+- **五级按钮形态与分工**：
+  1. **实心主按钮**（`Button variant="primary"`）：实心品牌色填充，每语义区块最多 1 个，用于当前主提交/主新建动作。
+  2. **极细浅边次按钮**（`Button variant="secondary"`）：与主按钮等高（`--trada-control-height`），仅保留极细浅灰边（`--color-border-input`），无厚重投影，用于并列常规动作。
+  3. **危险按钮**（`Button variant="danger-subtle"` / `variant="danger"`）：常态入口使用无框浅红字（`variant="danger-subtle"`），与常用新建/编辑分区放置；二次确认框（`ConfirmDialog` 等）内的最终破坏性确认按钮使用实心红（`variant="danger"`）。
+  4. **行内无框纯文字动作**（`TextAction` / `TextActionLink`，支持 `muted` 与 `danger`）：彻底去框，用于表格行与紧凑列表；在密集数据表（`.trada-data-table`）与树状行级次要操作中，细指针桌面端默认静默隐藏、行 `:hover` / `:focus-within` 时显现并保留占位，触屏/粗指针常驻可见。
+  5. **无框纯图标钮与分段切换条**（`IconButton` 支持 `danger`、`SegmentedControl`）：去外框，仅悬停/选中态呈现浅底色层次。
+- 删除、永久移除等破坏性动作，从入口到最终确认都必须声明危险语义：常态标准入口用 `Button variant="danger-subtle"`，确认弹窗内用 `Button variant="danger"`，表格内紧凑动作用 `TextAction danger`；菜单项使用现有危险项样式。沿用共享红色 token，不能只在确认弹窗变红，也不能用业务 CSS 手写红色。保留“删除 + 对象”文案和删除图标，颜色不能是唯一提示。取消、关闭和退出登录不自动归为删除。
+
+### 无外框微符号状态与全站圆点收口（硬规则）
+
+- 全站业务状态统一使用无外框零圆点的纤细线性微符号 + 语义纯文字（`@trada/ui/states` 的 `StatusBadge` / `MicroStatus`，默认 `indicator="icon"`），淘汰带点胶囊/小方框；仅严重阻断态允许通过 `blocker` 属性衬无边极淡底色。
+- 全站仅保留两处圆点指示：① 侧栏底栏「N 人在线」总入口（展开列表内部不再逐行加圆点）；② 单软件多单据标签栏内的「未保存草稿」提示点（`.trada-workspace-tabs__dirty`）。其余摘要卡、横幅、同步条、权限矩阵与个人菜单均不放置装饰圆点。
+
+### 多单据开合标签栏与门户微动效原语
+
+- 同一软件内需要常驻主台账并动态打开/关闭多份单据或草稿时，使用 `@trada/ui/workspaceTabs` 导出的 `DocumentTabsBar` 或 `WorkspaceTabsPage variant="document"`（支持 `pinned`、`closable`、`dirty` 未保存提示点、`onCloseTab` 与 `onAddTab`）。
+- 登录页与「所有应用」门户背景复用 `@trada/ui/motion` 导出的 `CharWaveCanvas` / `createCharWave`（浅银灰若有若无动态字符微浪，严格隔离前景交互区）与 `useRimTrace` / `createRimTraceController`（搭配 `.trada-specular-card` 实现 `@2x` 屏 `0.5px` 发丝级零内部光球邻近边缘光追）。
 - 详情头部放当前对象的常用新建、编辑动作；低频的集团/业务组/整条记录删除放详情底部的独立管理操作区，或现有“更多操作”菜单的危险分组。不得把删除插在新建与编辑之间，也不得把整个父对象的删除混进子记录工具条。
 - 同一标准操作区统一使用 `Button`，由共享 `--trada-control-height` 控制高度；不得混用紧凑 `TextAction` 制造一大一小的相邻按钮，不得单独覆盖字号、padding 或高度。表格行内才使用紧凑 `TextAction` / `TableActions`。
 - **表格单元格禁止带「查看」文案的标签按钮**：进入详情/编辑应优先整行点击、`TextAction`/`TextActionLink` 或行尾 `IconButton`（必填 `label`）；操作列只用「编辑 / 删除」等不会折行的紧凑文字动作，同一格不得堆叠多个会换行的标签按钮。历史规范只区分工具条 `Button` 与行内 `TextAction`，没有禁止把「查看」做成独立 CTA，Folio 才出现过窄列里折行的「查看」。Folio 资料中心及同类运营清单必须按本条收紧。修订内容展开等非表格单元格文案（如「查看内容」）不在此禁。

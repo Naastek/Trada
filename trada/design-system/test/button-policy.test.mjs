@@ -77,7 +77,9 @@ function violations(source, file = 'fixture.tsx') {
         const neutralFilterRemoval = /^(?:移除|解除)(?:当前|全部|该)?(?:筛选|过滤)/.test(label.trim())
         const destructive = (!neutralFilterRemoval && /^(?:确认)?(?:永久|彻底)?(?:删除|移除|解除)/.test(label.trim())) || /重置.*密码/.test(label) || /<Trash2(?:\s|\/|>)/.test(attributes.get('icon')?.getText(ast) ?? '')
         const danger = attributes.get('danger')
-        const explicitDanger = control === 'Button' ? text(attributes.get('variant')?.initializer) === 'danger' : control === 'TextAction' && danger && (!danger.initializer || (ts.isJsxExpression(danger.initializer) && danger.initializer.expression?.kind === ts.SyntaxKind.TrueKeyword))
+        const explicitDanger = control === 'Button'
+          ? ['danger', 'danger-subtle'].includes(text(attributes.get('variant')?.initializer))
+          : control === 'TextAction' && danger && (!danger.initializer || (ts.isJsxExpression(danger.initializer) && danger.initializer.expression?.kind === ts.SyntaxKind.TrueKeyword))
         if (destructive && !explicitDanger) issues.push(`${file}:${ast.getLineAndCharacterOfPosition(opening.getStart(ast)).line + 1} ${control} must explicitly use its shared danger variant`)
       }
     }
