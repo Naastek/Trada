@@ -229,3 +229,14 @@ test('design-system metadata files and ./src/* exports stay within frontend hot-
   assert.equal(unsafeResult.mode, 'full')
   assert.ok(unsafeResult.reasons.includes('configuration-or-root-dependency-changed'))
 })
+
+test('docs/previews assets and browser test HTML fixtures stay within frontend hot-swap', () => {
+  assert.equal(plan('docs/previews/tabs-s07-live/live-indigo-light.png', 'trada/design-system/test/browser/workspace-tabs.html').mode, 'noop')
+  const combined = plan(
+    'docs/previews/toolbar-s04-live/folio/folio-desktop-light.png',
+    'trada/design-system/test/browser/workspace-tabs.html',
+    'trada/design-system/src/styles/workspaceTabs.css',
+  )
+  assert.equal(combined.mode, 'frontend')
+  assert.equal(combined.apps.length, manifest.apps.filter((app) => app.runtimeEnabled).length)
+})
