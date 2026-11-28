@@ -6,9 +6,9 @@ import { Button, TextAction } from '@trada/ui/controls'
 import { SearchField } from '@trada/ui/form'
 import { FloatingPopover } from '@trada/ui/floating'
 import { RowActions } from '@trada/ui/layout'
-import { ScrollArea } from '@trada/ui/scrollArea'
 import { ErrorState, LoadingState } from '@trada/ui/states'
-import { HelpTip, Modal, ModalActions, Page } from '@trada/ui/surfaces'
+import { HelpTip, Modal, ModalActions } from '@trada/ui/surfaces'
+import { WorkspaceTabsPage } from '@trada/ui/workspaceTabs'
 import { DataTable, TableToolbar, type DataTableColumn } from '@trada/ui/table'
 import {
   batchGrantSoftwareAccess,
@@ -519,31 +519,19 @@ export function SoftwareAccessView({
   const isCapApp = isCapabilityModule(activeApp)
 
   return (
-    <Page className="pa-page" title="软件授权">
-      <div className="pa-app-tabs-bar" role="tablist" aria-label="选择业务软件">
-        <ScrollArea className="pa-app-tabs-scroll">
-          <div className="pa-app-tabs-list">
-            {BUSINESS_APPS.map((app) => {
-              const selected = app.key === activeApp
-              const count = activeCountsByApp.map.get(app.key) ?? 0
-              return (
-                <button
-                  key={app.key}
-                  aria-selected={selected}
-                  className={`pa-app-tab${selected ? ' is-active' : ''}`}
-                  role="tab"
-                  type="button"
-                  onClick={() => setActiveApp(app.key)}
-                >
-                  <span className="pa-app-tab__brand">{app.label}</span>
-                  {selected ? <span className="pa-app-tab__cn">{app.cn}</span> : null}
-                  <span className="pa-app-tab__count">{count}</span>
-                </button>
-              )
-            })}
-          </div>
-        </ScrollArea>
-      </div>
+    <WorkspaceTabsPage
+      title="软件授权"
+      label="选择业务软件"
+      value={activeApp}
+      onChange={setActiveApp}
+      options={BUSINESS_APPS.map((app) => {
+        const count = activeCountsByApp.map.get(app.key) ?? 0
+        return {
+          value: app.key,
+          label: `${app.label} · ${app.cn} (${count})`,
+        }
+      })}
+    >
 
       <TableToolbar
         actions={
@@ -696,6 +684,6 @@ export function SoftwareAccessView({
           </ModalActions>
         </div>
       </Modal>
-    </Page>
+    </WorkspaceTabsPage>
   )
 }

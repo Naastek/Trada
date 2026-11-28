@@ -6,8 +6,8 @@ import { n, boxRate, formatWarehouseName, formatWarehouseType, kg, productPackag
 import { productQuantityText, productSpecification } from '../../productSpecification'
 import { Button, DataTable, Field, FormActions, FormGrid, Modal, Page, Panel, Stack, TableActions, TextAction } from '../../components/Primitives'
 import { Badge, SupplyBadge } from '../../components/Badge'
+import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import { EmptyState, ErrorState } from '@trada/ui/states'
-import { WorkspaceTabsPage } from '@trada/ui/workspaceTabs'
 import { FolioRecordEditorModal, type FolioRecord } from '../../../../../integrations/folioCatalog'
 import { requestErrorMessage, patchJson, postJson, requestErrorStatus } from '../../api/client'
 import './productManagement.css'
@@ -223,6 +223,22 @@ function MasterDataPage({ data, reload, section, canManage = true }: { data: App
       ) : null}
     </Modal>
     {section === 'products' ? <div className="product-management-workspace">
+      <div className="product-management-toolbar">
+        <ChoiceSelectControl
+          ariaLabel="产品系列"
+          label="产品系列"
+          allLabel="全部产品"
+          allowMultiSelect={false}
+          selectedValues={activeProductFamily === 'all' ? [] : [activeProductFamily]}
+          options={productFamilies.map((family) => ({ value: family, label: family }))}
+          onSelectedValuesChange={(values) => {
+            const value = values[0] ?? 'all'
+            setActiveProductFamily(value)
+            const row = value === 'all' ? productRows[0] : productRows.find((item) => productFamily(item) === value)
+            setSelectedProductId(row?.id ?? '')
+          }}
+        />
+      </div>
       {visibleProductRows.length ? <ul className="product-management-cards" aria-label="产品列表">{visibleProductRows.map((row) => {
         const active = row.id === selectedProductId
         return <li key={row.id}><button aria-current={active ? 'true' : undefined} className={active ? 'product-management-card product-management-card--active' : 'product-management-card'} type="button" onClick={() => setSelectedProductId(row.id)}><span className="product-management-card__copy"><strong>{row.product_name}</strong><small>{productSpecification(row)}</small></span>{row.storage_state === 'pending' ? <Badge value="待配置" /> : <SupplyBadge value={row.status} />}</button></li>
@@ -247,7 +263,11 @@ function MasterDataPage({ data, reload, section, canManage = true }: { data: App
       { key: 'action', title: '操作', width: 'wide-actions', render: (row) => <TableActions>{canManage && row.folio_record_id ? <TextAction onClick={() => setFolioEditor({ catalogKey: 'locations', resource: 'warehouses', recordId: String(row.folio_record_id) })}>编辑 Folio 资料</TextAction> : null}{canManage ? <TextAction disabled={String(row.status) === 'pending'} onClick={() => setBusinessSettingsTarget({ kind: 'warehouse', row: row as unknown as WarehouseRow })}>编辑业务资料</TextAction> : null}</TableActions> },
     ]} /></Panel> : null}
   </Stack>
-  return section === 'products' ? <WorkspaceTabsPage title="产品" label="产品系列" value={activeProductFamily} onChange={(value) => { setActiveProductFamily(value); const row = value === 'all' ? productRows[0] : productRows.find((item) => productFamily(item) === value); setSelectedProductId(row?.id ?? '') }} options={[{ value: 'all', label: '全部产品' }, ...productFamilies.map((family) => ({ value: family, label: family }))]} actions={actions}>{pageContent}</WorkspaceTabsPage> : <Page title="仓库">{pageContent}</Page>
+  return (
+    <Page title={section === 'products' ? '产品' : '仓库'} action={section === 'products' ? actions : undefined}>
+      {pageContent}
+    </Page>
+  )
 }
 
 type MasterDataPageProps = { data: AppData; reload: () => Promise<void>; canManage?: boolean }

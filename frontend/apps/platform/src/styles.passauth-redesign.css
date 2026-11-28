@@ -311,44 +311,8 @@
   gap: 2px;
 }
 
-.pa-drawer-tabs {
-  display: flex;
-  align-items: center;
-  gap: 18px;
-  border-bottom: 1px solid var(--color-divider);
+.pa-drawer-tabs-wrap {
   margin-bottom: 12px;
-}
-
-.pa-drawer-tab {
-  position: relative;
-  padding: 8px 2px;
-  border: none;
-  background: transparent;
-  color: var(--color-text-muted);
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-}
-
-.pa-drawer-tab.is-active {
-  color: var(--color-text);
-}
-
-.pa-drawer-tab.is-active::after {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: -1px;
-  height: 2px;
-  background: var(--color-brand-strong);
-}
-
-.pa-drawer-tab__count {
-  font-variant-numeric: tabular-nums;
-  font-size: 12px;
-  color: var(--color-text-muted);
-  margin-left: 3px;
 }
 
 .pa-drawer-body {
@@ -815,74 +779,6 @@
 
 .pa-perm-popover__scroll {
   min-width: 0;
-}
-
-/* Software Access single-row 10-app tab rail */
-.pa-app-tabs-bar {
-  border-bottom: 1px solid var(--color-divider);
-}
-
-.pa-app-tabs-scroll {
-  width: 100%;
-}
-
-.pa-app-tabs-scroll[data-can-scroll-x="true"] > .trada-scroll-area__viewport {
-  padding-bottom: 10px;
-}
-
-.pa-app-tabs-list {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  white-space: nowrap;
-}
-
-.pa-app-tab {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 36px;
-  padding: 0 10px;
-  border: none;
-  border-radius: 6px 6px 0 0;
-  background: transparent;
-  color: var(--color-text-muted);
-  font-size: 13px;
-  cursor: pointer;
-  flex-shrink: 0;
-}
-
-.pa-app-tab:hover {
-  color: var(--color-text);
-  background: var(--color-surface-subtle);
-}
-
-.pa-app-tab.is-active {
-  color: var(--color-brand-strong);
-  font-weight: 600;
-}
-
-.pa-app-tab.is-active::after {
-  content: '';
-  position: absolute;
-  left: 6px;
-  right: 6px;
-  bottom: 0;
-  height: 2px;
-  background: var(--color-brand-strong);
-}
-
-.pa-app-tab__cn {
-  font-weight: 400;
-  font-size: 12px;
-  color: var(--color-text-muted);
-}
-
-.pa-app-tab__count {
-  font-variant-numeric: tabular-nums;
-  font-size: 11px;
-  color: var(--color-text-muted);
 }
 
 .pa-inline-scope-trigger {

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Receipt, Stamp } from 'lucide-react'
 import { getTradaApp } from '@trada/shared/appManifest'
 import { Page } from '@trada/ui/surfaces'
+import { WorkspaceTabsPage } from '@trada/ui/workspaceTabs'
 import { EmptyState, ErrorState } from '@trada/ui/states'
 import { notifySessionRevoked } from '@trada/ui/sessionGuard'
 import { usePreviewChrome } from '@trada/ui/shell'
@@ -189,13 +190,35 @@ export function FeishuIntegration({ account, onRegisterLeaveGuard }: {
     return <FeishuAccountPage />
   }
 
-  return <Page title="飞书集成" className="feishu-integration-page">
-    {leaveBlocked ? <ErrorState message="请先保存或退出当前编辑。" /> : null}
-    {preview?.banner ? <EmptyState message="飞书集成不可在只读模拟中查看" /> : <div className="feishu-integration-layout">
-      <nav className="feishu-integration-options" aria-label="飞书集成选项">
-        {adminSections.map(({ key, label, icon: Icon }) => <button type="button" key={key} aria-current={section === key ? 'page' : undefined} className={`feishu-integration-option${section === key ? ' feishu-integration-option--active' : ''}`} onClick={() => void select(key)}><Icon aria-hidden="true" size={16} /><span>{label}</span></button>)}
-      </nav>
-      <iframe ref={frame} key={`${source}:${frameRevision}`} title={adminSections.find(item => item.key === section)?.iframeTitle} className="feishu-integration-frame" src={source} sandbox="allow-same-origin allow-scripts allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox allow-downloads" />
-    </div>}
-  </Page>
+  if (preview?.banner) {
+    return (
+      <Page title="飞书集成" className="feishu-integration-page">
+        <EmptyState message="飞书集成不可在只读模拟中查看" />
+      </Page>
+    )
+  }
+
+  return (
+    <WorkspaceTabsPage
+      title="飞书集成"
+      label="飞书集成选项"
+      value={section}
+      onChange={(next) => void select(next)}
+      options={adminSections.map(({ key, label, icon: Icon }) => ({
+        value: key,
+        label,
+        icon: <Icon aria-hidden="true" size={16} />,
+      }))}
+    >
+      {leaveBlocked ? <ErrorState message="请先保存或退出当前编辑。" /> : null}
+      <iframe
+        ref={frame}
+        key={`${source}:${frameRevision}`}
+        title={adminSections.find((item) => item.key === section)?.iframeTitle}
+        className="feishu-integration-frame"
+        src={source}
+        sandbox="allow-same-origin allow-scripts allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox allow-downloads"
+      />
+    </WorkspaceTabsPage>
+  )
 }

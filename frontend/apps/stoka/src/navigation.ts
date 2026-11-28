@@ -1,5 +1,5 @@
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
-import { Boxes, ClipboardList, Cog, FileClock, Home, Package, ReceiptText, SlidersHorizontal, Table2, Users, Warehouse } from 'lucide-react'
+import { Boxes, ChartNoAxesCombined, ClipboardList, Cog, FileClock, Home, Package, ReceiptText, SlidersHorizontal, Table2, Users, Warehouse } from 'lucide-react'
 import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
 import { readAllowedSearchParam } from '@trada/shared/navigationState'
 import { User } from './types'
@@ -34,6 +34,13 @@ export const navGroups: NavGroup[] = [
         permissionKeysAny: ['workbench.full_matrix.read', 'workbench.shortage_worklist.read'],
       },
       { id: 'plan_analysis', label: '计划分析', icon: ClipboardList, roles: ['admin', 'planner', 'sales_assistant', 'key_account'], permissionKeysAll: ['entry.demands.read', 'entry.outbound_registration.read'] },
+      {
+        id: 'inventory_forecast',
+        label: '库存预测',
+        icon: ChartNoAxesCombined,
+        roles: ['admin', 'planner', 'sales_assistant', 'key_account', 'dashboard_viewer', 'upstream_china', 'upstream_singapore'],
+        permissionKeysAll: ['entry.inventory.read', 'workbench.sku_timeline.read'],
+      },
     ],
   },
   {
@@ -160,8 +167,14 @@ export function readStoredActiveView(user: User, options?: NavigationOptions) {
       return 'component_demo'
     }
     const urlView = readAllowedSearchParam('view', urlViewIds)
-    const urlSection = new URLSearchParams(window.location.search).get('section')
-    const normalizedUrlView = urlView === 'settings' && urlSection === 'preferences' ? 'preferences' : urlView
+    const searchParams = new URLSearchParams(window.location.search)
+    const urlSection = searchParams.get('section')
+    const urlInvView = searchParams.get('invView')
+    const normalizedUrlView = urlView === 'settings' && urlSection === 'preferences'
+      ? 'preferences'
+      : urlView === 'inventory' && urlInvView === 'dynamic'
+        ? 'inventory_forecast'
+        : urlView
     const requestedView = normalizedUrlView || (isReadOnlyPreviewActive() ? null : localStorage.getItem(activeViewStorageKey(user)))
     const replacedView = requestedView ? legacyViewReplacements.get(requestedView) ?? requestedView : requestedView
     const storedView = replacedView && legacyWorkbenchViews.has(replacedView) ? defaultActiveView : replacedView

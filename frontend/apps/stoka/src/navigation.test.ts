@@ -39,7 +39,7 @@ describe('Stoka navigation', () => {
   it('shows only the consolidated workbench entry points in the sidebar', () => {
     const workbenchGroup = navGroups.find((group) => group.label === '工作台')
 
-    expect(workbenchGroup?.items.map((item) => item.label)).toEqual(['全盘透视', '计划分析'])
+    expect(workbenchGroup?.items.map((item) => item.label)).toEqual(['全盘透视', '计划分析', '库存预测'])
   })
 
   it('removes redundant inventory analysis from sidebar-level navigation', () => {
@@ -73,6 +73,9 @@ describe('Stoka navigation', () => {
 
     window.history.replaceState(null, '', '/trada/stoka/?view=sku_trend')
     expect(readStoredActiveView(adminUser)).toBe('sku_trend')
+
+    window.history.replaceState(null, '', '/trada/stoka/?view=inventory&invView=dynamic')
+    expect(readStoredActiveView(adminUser)).toBe('inventory_forecast')
   })
 
   it('opens the product page for legacy master-data bookmarks', () => {

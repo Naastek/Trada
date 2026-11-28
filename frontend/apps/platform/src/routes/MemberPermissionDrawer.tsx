@@ -13,7 +13,7 @@ import {
 import type { ModuleKey } from '@trada/shared/moduleAccess'
 import { Checkbox } from '@trada/ui/checkbox'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
-import { Button, CopyButton, IconButton, TextAction } from '@trada/ui/controls'
+import { Button, CopyButton, IconButton, SegmentedControl, TextAction } from '@trada/ui/controls'
 import { Field, FieldFrame } from '@trada/ui/form'
 import { ErrorState, LoadingState, StatusBadge } from '@trada/ui/states'
 import { Drawer, Modal, ModalActions, useConfirmDialog } from '@trada/ui/surfaces'
@@ -1181,34 +1181,17 @@ export function MemberPermissionDrawer({
           </div>
         </div>
 
-        <div className="pa-drawer-tabs" role="tablist" aria-label="成员配置页签">
-          <button
-            aria-selected={tab === 'apps'}
-            className={`pa-drawer-tab${tab === 'apps' ? ' is-active' : ''}`}
-            role="tab"
-            type="button"
-            onClick={() => setTab('apps')}
-          >
-            软件权限 <span className="pa-drawer-tab__count">{enabledCount}/{BUSINESS_APPS.length}</span>
-          </button>
-          <button
-            aria-selected={tab === 'profile'}
-            className={`pa-drawer-tab${tab === 'profile' ? ' is-active' : ''}`}
-            role="tab"
-            type="button"
-            onClick={() => setTab('profile')}
-          >
-            账号与归属
-          </button>
-          <button
-            aria-selected={tab === 'audit'}
-            className={`pa-drawer-tab${tab === 'audit' ? ' is-active' : ''}`}
-            role="tab"
-            type="button"
-            onClick={() => setTab('audit')}
-          >
-            生效核查
-          </button>
+        <div className="pa-drawer-tabs-wrap">
+          <SegmentedControl
+            ariaLabel="成员配置页签"
+            value={tab}
+            onChange={setTab}
+            options={[
+              { value: 'apps', label: `软件权限 (${enabledCount}/${BUSINESS_APPS.length})` },
+              { value: 'profile', label: '账号与归属' },
+              { value: 'audit', label: '生效核查' },
+            ]}
+          />
         </div>
 
         {tab === 'apps' ? (

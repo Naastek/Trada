@@ -307,7 +307,11 @@ function FormDeskSidebarNav({
 
   return (
     <nav aria-label="主导航" className="nav-list sidebar-main-nav">
-      {draftItems.map(renderItem)}
+      {draftItems.length > 0 ? (
+        <SidebarNavGroup label="制单">
+          {draftItems.map(renderItem)}
+        </SidebarNavGroup>
+      ) : null}
       {folioItems.length > 0 ? (
         <SidebarFolioGroup label="Folio">
           {folioItems.map(renderItem)}

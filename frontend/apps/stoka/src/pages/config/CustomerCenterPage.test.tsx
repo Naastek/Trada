@@ -121,21 +121,20 @@ describe('CustomerCenterPage', () => {
     window.history.replaceState(null, '', '?view=customer_workbench')
   })
 
-  it('uses a single content column with horizontally scrollable customer tabs and local styles', () => {
+  it('uses a single content column with toolbar selector and local styles', () => {
     expect(customerCenterStyles).toContain('.customer-center-content')
-    expect(customerCenterStyles).toContain('.customer-center-customer-tabs')
-    expect(customerCenterStyles).toContain('overflow-x: auto')
+    expect(customerCenterStyles).toContain('.customer-center-toolbar')
+    expect(customerCenterStyles).not.toContain('.customer-center-customer-tabs')
     expect(customerCenterStyles).not.toContain('.customer-management-layout')
     expect(customerCenterStyles).not.toContain('.workspace-header')
     expect(customerCenterStyles).not.toContain('.panel-heading')
   })
 
-  it('keeps customer selection in direct top tabs and retires shared customer mutations', () => {
+  it('keeps customer selection in ChoiceSelectControl and retires shared customer mutations', () => {
     render(<CustomerCenterPage data={customerCenterData} reload={vi.fn(async () => undefined)} />)
 
-    expect(screen.getByRole('group', { name: '当前往来集团' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '塔斯汀1 SKU' })).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.queryByRole('combobox', { name: '当前往来集团' })).not.toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: '当前往来集团' })).toHaveTextContent('塔斯汀（1 SKU）')
+    expect(screen.queryByRole('group', { name: '当前往来集团' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /编辑客户|删除客户|新增客户/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '选用共同客户' })).not.toBeInTheDocument()
   })
@@ -146,13 +145,15 @@ describe('CustomerCenterPage', () => {
     await user.click(screen.getByLabelText('裹粉'))
     expect(screen.getByRole('button', { name: '保存供应产品' })).toBeEnabled()
     view.rerender(<CustomerCenterPage data={{ ...customerCenterData, customers: [...customerCenterData.customers, { id: 'qa-new', customer_code: 'qa-new', customer_name: 'QA 自动集团' }] }} reload={vi.fn(async () => undefined)} />)
-    expect(screen.getByRole('button', { name: 'QA 自动集团0 SKU' })).toBeInTheDocument()
+    await user.click(screen.getByRole('combobox', { name: '当前往来集团' }))
+    expect(screen.getByRole('option', { name: 'QA 自动集团（0 SKU）' })).toBeInTheDocument()
+    await user.keyboard('{Escape}')
     expect(screen.getByLabelText('裹粉')).toHaveAttribute('aria-checked', 'true')
     expect(postJson).not.toHaveBeenCalled()
     expect(putJson).not.toHaveBeenCalled()
   })
 
-  it('switches customers from the horizontal tabs and preserves the compact product chips', async () => {
+  it('switches customers from ChoiceSelectControl and preserves the compact product chips', async () => {
     const user = userEvent.setup()
     const data: AppData = {
       ...customerCenterData,
@@ -168,12 +169,13 @@ describe('CustomerCenterPage', () => {
 
     render(<CustomerCenterPage data={data} reload={vi.fn(async () => undefined)} />)
 
-    expect(screen.getByRole('button', { name: '塔斯汀1 SKU' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('combobox', { name: '当前往来集团' })).toHaveTextContent('塔斯汀（1 SKU）')
     expect(screen.getByLabelText('土维艺起酥油')).toHaveClass('customer-product-chip')
     expect(screen.getByLabelText('紫维艺起酥油')).toHaveClass('customer-product-chip')
 
-    await user.click(screen.getByRole('button', { name: '正新鸡排1 SKU' }))
-    expect(screen.getByRole('button', { name: '正新鸡排1 SKU' })).toHaveAttribute('aria-pressed', 'true')
+    await user.click(screen.getByRole('combobox', { name: '当前往来集团' }))
+    await user.click(screen.getByRole('option', { name: '正新鸡排（1 SKU）' }))
+    expect(screen.getByRole('combobox', { name: '当前往来集团' })).toHaveTextContent('正新鸡排（1 SKU）')
     expect(window.location.search).toContain('customerId=CUST-002')
   })
 
@@ -216,7 +218,7 @@ describe('CustomerCenterPage', () => {
 
     render(<CustomerCenterPage data={twoCustomers} reload={vi.fn(async () => undefined)} />)
 
-    expect(screen.getByRole('button', { name: '正新鸡排0 SKU' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('combobox', { name: '当前往来集团' })).toHaveTextContent('正新鸡排（0 SKU）')
     expect(screen.getByRole('tab', { name: '供应优先级' })).toHaveAttribute('aria-selected', 'true')
     expect(window.location.search).toContain('keep=yes')
     expect(window.location.hash).toBe('#anchor')
@@ -231,12 +233,13 @@ describe('CustomerCenterPage', () => {
     render(<CustomerCenterPage data={twoCustomers} reload={vi.fn(async () => undefined)} />)
 
     await user.click(screen.getByLabelText('紫维艺起酥油'))
-    await user.click(screen.getByRole('button', { name: '正新鸡排0 SKU' }))
+    await user.click(screen.getByRole('combobox', { name: '当前往来集团' }))
+    await user.click(screen.getByRole('option', { name: '正新鸡排（0 SKU）' }))
     expect(screen.getByRole('dialog', { name: '放弃未保存的客户配置？' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '塔斯汀1 SKU' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('combobox', { name: '当前往来集团' })).toHaveTextContent('塔斯汀（1 SKU）')
 
     await user.click(screen.getByRole('button', { name: '放弃并切换' }))
-    await waitFor(() => expect(screen.getByRole('button', { name: '正新鸡排0 SKU' })).toHaveAttribute('aria-pressed', 'true'))
+    await waitFor(() => expect(screen.getByRole('combobox', { name: '当前往来集团' })).toHaveTextContent('正新鸡排（0 SKU）'))
   })
 
   it('keeps the customer workbench readable and navigable without management permission', async () => {
@@ -265,8 +268,9 @@ describe('CustomerCenterPage', () => {
     await user.click(substitute)
     expect(substitute).toHaveAttribute('aria-checked', 'false')
 
-    await user.click(screen.getByRole('button', { name: '正新鸡排0 SKU' }))
-    expect(screen.getByRole('button', { name: '正新鸡排0 SKU' })).toHaveAttribute('aria-pressed', 'true')
+    await user.click(screen.getByRole('combobox', { name: '当前往来集团' }))
+    await user.click(screen.getByRole('option', { name: '正新鸡排（0 SKU）' }))
+    expect(screen.getByRole('combobox', { name: '当前往来集团' })).toHaveTextContent('正新鸡排（0 SKU）')
     expect(screen.getByRole('tab', { name: '供应优先级' })).toHaveAttribute('aria-selected', 'true')
     expect(putJson).not.toHaveBeenCalled()
   })
@@ -376,7 +380,7 @@ describe('CustomerCenterPage', () => {
 
     expect(await screen.findByText('Folio 往来集团已保存，但接入 Stoka 失败')).toBeInTheDocument()
     expect(screen.getByText(/folio-group-new/)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '塔斯汀1 SKU' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('combobox', { name: '当前往来集团' })).toHaveTextContent('塔斯汀（1 SKU）')
     expect(reload).not.toHaveBeenCalled()
 
     await user.click(screen.getByRole('button', { name: '重试接入 Stoka' }))

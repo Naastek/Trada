@@ -3,6 +3,13 @@
   gap: var(--panel-gap);
 }
 
+.product-management-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
 .product-management-cards {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));

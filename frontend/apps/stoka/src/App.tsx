@@ -28,6 +28,7 @@ import {
 } from './api/client'
 import { useAppData } from './hooks/useAppData'
 import { useSessionGuard } from './hooks/useSessionGuard'
+import { Page } from './components/Primitives'
 import { useViewState } from './hooks/useViewState'
 import { PassAuthRedirectPage, AccessDeniedPage } from './pages/auth/AuthPages'
 import { dispatchToast } from './components/toastEvents'
@@ -60,6 +61,7 @@ const loadPlanAnalysisPage = () => import('./pages/analytics/PlanAnalysisPage').
 const loadDemandOrderPage = () => import('./pages/entry/DemandOrderPage').then((module) => ({ default: module.DemandOrderPage }))
 const loadCustomerOrdersPage = () => import('./pages/entry/CustomerOrdersPage').then((module) => ({ default: module.CustomerOrdersPage }))
 const loadInventoryPage = () => import('./pages/entry/InventoryPage').then((module) => ({ default: module.InventoryPage }))
+const loadDynamicInventoryPanel = () => import('./pages/inventory/DynamicInventoryPanel').then((module) => ({ default: module.DynamicInventoryPanel }))
 const loadShipmentPage = () => import('./pages/entry/ShipmentPage').then((module) => ({ default: module.ShipmentPage }))
 const loadProductPage = () => import('./pages/config/MasterDataPage').then((module) => ({ default: module.ProductPage }))
 const loadWarehousePage = () => import('./pages/config/MasterDataPage').then((module) => ({ default: module.WarehousePage }))
@@ -78,6 +80,7 @@ const PlanAnalysisPage = lazy(loadPlanAnalysisPage)
 const DemandOrderPage = lazy(loadDemandOrderPage)
 const CustomerOrdersPage = lazy(loadCustomerOrdersPage)
 const InventoryPage = lazy(loadInventoryPage)
+const DynamicInventoryPanel = lazy(loadDynamicInventoryPanel)
 const ShipmentPage = lazy(loadShipmentPage)
 const ProductPage = lazy(loadProductPage)
 const WarehousePage = lazy(loadWarehousePage)
@@ -95,6 +98,7 @@ const STOKA_VIEW_PRELOAD_CONFIG: Record<string, { load: () => Promise<unknown>; 
   demands: { load: loadDemandOrderPage, priority: 0 },
   customer_orders: { load: loadCustomerOrdersPage, priority: 0 },
   inventory: { load: loadInventoryPage, priority: 1 },
+  inventory_forecast: { load: loadDynamicInventoryPanel, priority: 1 },
   shipments: { load: loadShipmentPage, priority: 1 },
   sku_trend: { load: loadInventoryTimelinePage, priority: 1 },
   products: { load: loadProductPage, priority: 1 },
@@ -105,7 +109,7 @@ const STOKA_VIEW_PRELOAD_CONFIG: Record<string, { load: () => Promise<unknown>; 
   logs: { load: loadLogsPage, priority: 2 },
   component_demo: { load: loadComponentDemoPage, priority: 2 },
 }
-const PLAN_MODEL_VIEWS = new Set(['coverage_board', 'full_matrix', 'warehouse_inventory', 'shortage_worklist', 'sku_trend', 'demands', 'customer_orders', 'outbound_registration', 'inventory'])
+const PLAN_MODEL_VIEWS = new Set(['coverage_board', 'full_matrix', 'warehouse_inventory', 'shortage_worklist', 'sku_trend', 'demands', 'customer_orders', 'outbound_registration', 'inventory', 'inventory_forecast'])
 const INTERNAL_DRILLDOWN_VIEWS = new Set(['sku_trend'])
 const INVENTORY_WRITE_ROLES = new Set(['admin', 'sales_assistant', 'upstream_china'])
 const SHIPMENT_WRITE_ROLES = new Set(['admin', 'sales_assistant', 'upstream_singapore'])
@@ -702,7 +706,13 @@ function StokaWorkspace({
           />
         )
       case 'inventory':
-        return <InventoryPage data={data} reload={reload} canEditTransit={canWriteTransit(user)} canEdit={canWriteInventory(user)} canReadInventory={canReadInventory(user)} canReadTransit={canReadTransit(user)} canUploadInventoryTransit={canUploadInventoryTransit(user)} canReadDynamicInventory={canReadInventory(user) && hasStokaPermission(user, 'workbench.sku_timeline.read')} planModel={planModel} />
+        return <InventoryPage data={data} reload={reload} canEditTransit={canWriteTransit(user)} canEdit={canWriteInventory(user)} canReadInventory={canReadInventory(user)} canReadTransit={canReadTransit(user)} canUploadInventoryTransit={canUploadInventoryTransit(user)} planModel={planModel} />
+      case 'inventory_forecast':
+        return (
+          <Page title="库存预测">
+            <DynamicInventoryPanel data={data} planModel={planModel} />
+          </Page>
+        )
       case 'sku_trend':
         return (
           <InventoryTimelinePage

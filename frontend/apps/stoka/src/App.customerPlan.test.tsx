@@ -529,8 +529,7 @@ describe('App account management', () => {
     render(<App />)
 
     expect(await screen.findByRole('heading', { name: '往来集团' })).toBeInTheDocument()
-    const customerSelector = await screen.findByRole('group', { name: '当前往来集团' })
-    const selectedCustomerTab = await screen.findByRole('button', { name: /^塔斯汀\d+ SKU$/ })
+    const customerSelector = await screen.findByRole('combobox', { name: '当前往来集团' })
     const selectedCustomerHeading = await screen.findByRole('heading', { name: '塔斯汀' })
     const selectedProductsHeading = await screen.findByRole('heading', { name: '供应产品' })
 
@@ -540,19 +539,17 @@ describe('App account management', () => {
     expect(screen.queryByText('历史预测 + 人工调整')).not.toBeInTheDocument()
     expect(screen.queryByText(/客户 DC/)).not.toBeInTheDocument()
     expect(screen.queryByText(/启用 DC/)).not.toBeInTheDocument()
-    expect(customerSelector).toBeInTheDocument()
-    expect(selectedCustomerTab).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.queryByRole('combobox', { name: '当前往来集团' })).not.toBeInTheDocument()
+    expect(customerSelector).toHaveTextContent(/塔斯汀（\d+ SKU）/)
+    expect(screen.queryByRole('group', { name: '当前往来集团' })).not.toBeInTheDocument()
     expect(selectedCustomerHeading).toBeInTheDocument()
     expect(selectedProductsHeading).toBeInTheDocument()
 
     expect(screen.queryByRole('list', { name: '客户列表' })).not.toBeInTheDocument()
-    const nextCustomerTab = screen.getByRole('button', { name: /^正新鸡排\d+ SKU$/ })
-    expect(nextCustomerTab).toHaveAttribute('aria-pressed', 'false')
-    await userEvent.click(nextCustomerTab)
+    await userEvent.click(customerSelector)
+    await userEvent.click(screen.getByRole('option', { name: /正新鸡排/ }))
 
     expect(await screen.findByRole('heading', { name: '正新鸡排' })).toBeInTheDocument()
-    expect(nextCustomerTab).toHaveAttribute('aria-pressed', 'true')
+    expect(customerSelector).toHaveTextContent(/正新鸡排（\d+ SKU）/)
     expect(screen.queryByRole('tab', { name: '分摊模板' })).not.toBeInTheDocument()
   })
 

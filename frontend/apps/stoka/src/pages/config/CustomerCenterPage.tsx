@@ -1,5 +1,5 @@
 import { PageActions } from '@trada/ui/layout'
-import { ScrollArea } from '@trada/ui/scrollArea'
+import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import { FolioRecordEditorModal, type FolioRecord } from '../../../../../integrations/folioCatalog'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Check, ChevronDown, ChevronUp, GripVertical } from 'lucide-react'
@@ -490,22 +490,20 @@ export function CustomerCenterPage({ data, reload, title = '往来集团', canMa
         />
         <div className="customer-center-content">
           <div className="customer-center-toolbar">
-            <ScrollArea className="customer-center-customer-tabs-scroll-area" viewportClassName="customer-center-customer-tabs"  viewportProps={{ "aria-label": "当前往来集团", "role": "group" }}>
-              {customerOptions.map((customer) => {
-                const selected = customer.id === selectedCustomerId
-                return <button
-                  aria-pressed={selected}
-                  className={selected ? 'customer-center-customer-tab customer-center-customer-tab--selected' : 'customer-center-customer-tab'}
-                  key={customer.id}
-                  type="button"
-                  onClick={() => void requestCustomerSelection(customer.id)}
-                >
-                  <span>{customer.customer_name}</span>
-                  <small>{customerSkuCount(customer.id)} SKU</small>
-                </button>
-              })}
-
-            </ScrollArea>
+            <ChoiceSelectControl
+              ariaLabel="当前往来集团"
+              label="当前往来集团"
+              allowMultiSelect={false}
+              selectedValues={selectedCustomerId ? [selectedCustomerId] : []}
+              options={customerOptions.map((customer) => ({
+                value: customer.id,
+                label: `${customer.customer_name}（${customerSkuCount(customer.id)} SKU）`,
+              }))}
+              onSelectedValuesChange={(values) => {
+                const nextId = values[0]
+                if (nextId) void requestCustomerSelection(nextId)
+              }}
+            />
           </div>
             {selectedCustomer ? <>
               <Panel
