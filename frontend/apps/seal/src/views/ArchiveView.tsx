@@ -25,6 +25,8 @@ type ArchiveViewProps = {
   feishuOnly: boolean
   filteredArchivedCases: SealCaseRecord[]
   canDownloadArchivedPdfs: boolean
+  canReeditCase: (record: SealCaseRecord) => boolean
+  onReeditCase: (record: SealCaseRecord) => void
   bootstrap: BootstrapPayload | null
 }
 
@@ -34,6 +36,8 @@ export function ArchiveView({
   feishuOnly,
   filteredArchivedCases,
   canDownloadArchivedPdfs,
+  canReeditCase,
+  onReeditCase,
   bootstrap
 }: ArchiveViewProps) {
   const [statusFilter, setStatusFilter] = useState('')
@@ -189,17 +193,41 @@ export function ArchiveView({
       title: '操作',
       width: 'actions',
       resizable: false,
-      render: (record) => record.status === 'archived' && canDownloadArchivedPdfs
-        ? <TableActions><TextActionLink href={sealedPdfUrl(record.id)}>下载 PDF</TextActionLink></TableActions>
-        : record.status === 'closed' && record.sourceFileName && bootstrap && hasSealPermission(bootstrap.currentUser, 'case.read')
+      render: (record) => {
+        if (record.status === 'archived') {
+          const editable = canReeditCase(record)
+          if (!editable && !canDownloadArchivedPdfs) {
+            return <span className="muted">无下载权限</span>
+          }
+          return (
+            <TableActions>
+              {editable ? (
+                <TextAction
+                  aria-label={`调整盖章 ${caseDisplayTitle(record)}`}
+                  onClick={() => onReeditCase(record)}
+                >
+                  调整盖章
+                </TextAction>
+              ) : null}
+              {canDownloadArchivedPdfs ? (
+                <TextActionLink href={sealedPdfUrl(record.id, record.updatedAt)}>下载 PDF</TextActionLink>
+              ) : null}
+            </TableActions>
+          )
+        }
+        return record.status === 'closed' && record.sourceFileName && bootstrap && hasSealPermission(bootstrap.currentUser, 'case.read')
           ? <TableActions><TextActionLink href={casePdfUrl(record.id, record.updatedAt)} target="_blank" rel="noreferrer">查看附件</TextActionLink></TableActions>
-          : <span className="muted">{record.status === 'archived' ? '无下载权限' : record.status === 'closed' && !record.sourceFileName ? '仅文字记录' : '仅供查阅'}</span>,
+          : <span className="muted">{record.status === 'closed' && !record.sourceFileName ? '仅文字记录' : '仅供查阅'}</span>
+      },
     },
   ]
 
   return (
           <section className="archive-view" aria-label="用印归档">
-            <Panel title="归档记录">
+            <Panel
+              title="归档记录"
+              hint="仅本人最近 3 条已归档记录可调整盖章位置并基于原文件重新导出，不允许上传或替换文件。"
+            >
               <TableToolbar
                 activeFilters={activeFilters}
                 label="筛选用印归档"

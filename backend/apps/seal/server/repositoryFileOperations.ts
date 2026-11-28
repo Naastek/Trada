@@ -221,7 +221,90 @@ export function finalizeCase(this: SealRuntimeRepository, db: DatabaseSync, case
         indexCase(db, updated)
         this.recordAuditLog(current.id, actor, 'case_finalized', { archivedPdfPath, usedAssets: usedAssetDetails(validated.layers) })
         db.exec('commit')
-        return updated
+        return { ...updated, canReeditArchived: this.canReeditArchivedCase(updated, actor) }
+      } catch (error) {
+        db.exec('rollback')
+        throw error
+      }
+    }
+
+export function reexportArchivedCase(
+  this: SealRuntimeRepository,
+  db: DatabaseSync,
+  caseId: string,
+  layers: SealLayer[],
+  archivedPdfPath: string,
+  actor: SealActor,
+  expectedLayersRevision?: number,
+  expectedNormalizedPdfPath?: string,
+  prevalidatedLayers?: SealLayer[],
+): SealCaseRecord {
+      const record = this.requireCase(caseId)
+      this.assertCanReeditArchivedCase(record, actor)
+      db.exec('begin immediate')
+      try {
+        const current = this.requireCase(caseId)
+        this.assertCanReeditArchivedCase(current, actor)
+        if (
+          current.sourceFilePath !== record.sourceFilePath
+          || current.normalizedPdfPath !== record.normalizedPdfPath
+          || current.layersRevision !== record.layersRevision
+          || (expectedLayersRevision !== undefined && expectedLayersRevision !== current.layersRevision)
+          || (expectedNormalizedPdfPath !== undefined && expectedNormalizedPdfPath !== current.normalizedPdfPath)
+        ) {
+          throw new HttpError(409, '原记录或图层版本已变更，请刷新后重试')
+        }
+        if (layers.length === 0) {
+          throw new HttpError(400, '请先放置至少一个印章、签名或日期')
+        }
+        const effectiveLayers = prevalidatedLayers
+          ?? this.requireLayerAssetsForActor(layers, actor, current.id, 'reedit').layers
+        assertStampCoverage(current, effectiveLayers)
+        const timestamp = nowIso()
+        const previousReexportCount = typeof current.summaryJson.reexportCount === 'number' && Number.isFinite(current.summaryJson.reexportCount)
+          ? current.summaryJson.reexportCount
+          : 0
+        const summary = {
+          ...current.summaryJson,
+          reexportCount: previousReexportCount + 1,
+          lastReexportedAt: timestamp,
+        }
+        const result = db.prepare(
+          `update seal_cases
+           set layers_json = ?,
+               layers_revision = layers_revision + 1,
+               archived_pdf_path = ?,
+               summary_json = ?,
+               updated_at = ?
+           where id = ?
+             and status = 'archived'
+             and layers_revision = ?
+             and normalized_pdf_path = ?
+             and source_file_path = ?`,
+        ).run(
+          JSON.stringify(effectiveLayers),
+          archivedPdfPath,
+          JSON.stringify(summary),
+          timestamp,
+          current.id,
+          current.layersRevision,
+          current.normalizedPdfPath,
+          current.sourceFilePath,
+        )
+        if (result.changes !== 1) {
+          throw new HttpError(409, '原记录或图层版本已变更，请刷新后重试')
+        }
+        const updated = this.requireCase(current.id)
+        indexCase(db, updated)
+        this.recordAuditLog(current.id, actor, 'case_reexported', {
+          previousArchivedPdfPath: current.archivedPdfPath,
+          archivedPdfPath,
+          previousLayersRevision: current.layersRevision,
+          layersRevision: updated.layersRevision,
+          usedAssets: usedAssetDetails(effectiveLayers),
+        })
+        db.exec('commit')
+        return { ...updated, canReeditArchived: this.canReeditArchivedCase(updated, actor) }
       } catch (error) {
         db.exec('rollback')
         throw error

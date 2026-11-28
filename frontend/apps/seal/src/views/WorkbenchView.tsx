@@ -139,13 +139,15 @@ export function WorkbenchView({
   finalizeCurrentFeishuBatch
 }: WorkbenchViewProps) {
   const [mobilePane, setMobilePane] = useState<'canvas' | 'tools'>('canvas')
+  const isReeditingArchived = activeCase?.status === 'archived'
+  const showFeishuBatchControls = Boolean(!isReeditingArchived && activeCase?.source === 'feishu' && activeFeishuBatch)
   return (
           <section
             aria-label="Seal 工作台"
-            className={`seal-workbench${activeCase?.source === 'feishu' && activeFeishuBatch ? ' seal-workbench--feishu-batch' : ''}`}
+            className={`seal-workbench${showFeishuBatchControls ? ' seal-workbench--feishu-batch' : ''}`}
             data-mobile-pane={mobilePane}
           >
-            {activeCase?.source === 'feishu' && activeFeishuBatch ? (
+            {showFeishuBatchControls && activeFeishuBatch && activeCase ? (
               <FeishuBatchAttachmentSelector
                 activeCaseId={activeCase.id}
                 attachments={activeFeishuBatch.attachments}
@@ -183,7 +185,14 @@ export function WorkbenchView({
                   <span aria-label="当前纸张尺寸" className="muted">A4，{Math.round(pageSizes[activePreviewPageIndex].widthMm)} × {Math.round(pageSizes[activePreviewPageIndex].heightMm)}mm</span>
                 ) : null}
               </div>
-              {activeCase?.source === 'feishu' ? (
+              {isReeditingArchived ? (
+                <div className="upload-strip">
+                  <FileText size={14} />
+                  {activeCase?.companyName ? <strong>{activeCase.companyName}</strong> : null}
+                  <span className="upload-strip__filename">{activeSourceFileName}</span>
+                  <span className="muted">历史记录重调模式：基于原文件调整盖章位置，不允许上传或替换文件</span>
+                </div>
+              ) : activeCase?.source === 'feishu' ? (
                 <div className="upload-strip">
                   <FileText size={14} />
                   <strong>{activeCase.companyName || '未命名公司主体'}</strong>
@@ -261,6 +270,27 @@ export function WorkbenchView({
                     </div>
                   ) : null}
                 </section>
+              ) : isReeditingArchived && activeCase ? (
+                <section className="side-panel-section">
+                  <div className="panel-heading">
+                    <h2>历史用印信息</h2>
+                    <HelpTip content="历史记录重调模式仅允许调整盖章位置并重新导出，原文件、审批截图与用印信息不可修改。" label="历史用印信息说明" />
+                  </div>
+                  <dl className="feishu-approval-summary">
+                    <div><dt>用印事由</dt><dd>{activeCase.sealReason || activeCase.title || '-'}</dd></div>
+                    <div><dt>原合同文件</dt><dd>{activeSourceFileName || '-'}</dd></div>
+                    {approvalProofUrl ? (
+                      <div>
+                        <dt>OA 审批截图</dt>
+                        <dd>
+                          <a className="archive-proof-link" href={approvalProofUrl} rel="noreferrer" target="_blank">
+                            <img alt="OA 审批截图预览" src={approvalProofUrl} />
+                          </a>
+                        </dd>
+                      </div>
+                    ) : null}
+                  </dl>
+                </section>
               ) : (
                 <section className="side-panel-section">
                   <div className="panel-heading">
@@ -283,7 +313,7 @@ export function WorkbenchView({
                 </section>
               )}
 
-              {activeCase?.source !== 'feishu' && canCreateCases ? (
+              {!isReeditingArchived && activeCase?.source !== 'feishu' && canCreateCases ? (
               <section className="side-panel-section">
                 <div className="panel-heading">
                   <h2>OA 审批截图</h2>
@@ -398,7 +428,7 @@ export function WorkbenchView({
                 )}
               </section>
             </ScrollArea>
-            {activeCase?.source === 'feishu' && activeFeishuBatch ? (
+            {showFeishuBatchControls && activeFeishuBatch && activeCase ? (
               <section className="feishu-batch-footer" aria-label="飞书附件批量操作">
                 <div>
                   <strong>已完成 {activeFeishuBatch.completedCount} / {activeFeishuBatch.totalCount} 个附件</strong>

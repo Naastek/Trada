@@ -29,6 +29,7 @@ export function createBootstrap(): BootstrapPayload {
       'page.archive',
       'page.assets',
       'case.create',
+      'case.layers.manage',
       'case.finalize',
       'case.download_pdf',
       'asset.read',

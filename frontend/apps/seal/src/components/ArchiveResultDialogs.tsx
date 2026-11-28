@@ -6,6 +6,7 @@ import { sealedPdfUrl } from '../api/client'
 
 interface ArchiveResultDialogsProps {
   finalizedCase: SealCaseRecord | null
+  finalizedMode?: 'finalize' | 'reexport'
   finalizedBatchFiles: FeishuBatchFinalizeFile[] | null
   canDownloadArchivedPdfs: boolean | null
   canOpenArchive: boolean
@@ -13,26 +14,29 @@ interface ArchiveResultDialogsProps {
   onCloseBatch: () => void
 }
 
-export function ArchiveResultDialogs({ finalizedCase, finalizedBatchFiles, canDownloadArchivedPdfs, canOpenArchive, onCloseCase, onCloseBatch }: ArchiveResultDialogsProps) {
+export function ArchiveResultDialogs({ finalizedCase, finalizedMode = 'finalize', finalizedBatchFiles, canDownloadArchivedPdfs, canOpenArchive, onCloseCase, onCloseBatch }: ArchiveResultDialogsProps) {
+  const isReexport = finalizedMode === 'reexport'
   return <>
         <Modal
           open={Boolean(finalizedCase)}
-          title="正式提交成功"
+          title={isReexport ? '重新导出成功' : '正式提交成功'}
           titleIcon={<CheckCircle2 aria-hidden="true" size={18} />}
           onClose={() => onCloseCase()}
         >
           <p>
             {canDownloadArchivedPdfs
               ? canOpenArchive
-                ? '归档 PDF 已生成。你可以现在下载，也可以稍后在“用印归档”中再次下载。'
-                : '归档 PDF 已生成。你可以现在下载。'
-              : '归档 PDF 已生成。当前账号没有下载权限。'}
+                ? (isReexport
+                    ? '已基于原文件重新生成归档 PDF。你可以现在下载，也可以稍后在“用印归档”中再次下载。'
+                    : '归档 PDF 已生成。你可以现在下载，也可以稍后在“用印归档”中再次下载。')
+                : (isReexport ? '已基于原文件重新生成归档 PDF。你可以现在下载。' : '归档 PDF 已生成。你可以现在下载。')
+              : (isReexport ? '已基于原文件重新生成归档 PDF。当前账号没有下载权限。' : '归档 PDF 已生成。当前账号没有下载权限。')}
           </p>
           <ModalActions align="end">
             <Button onClick={() => onCloseCase()}>{canDownloadArchivedPdfs ? '稍后下载' : '知道了'}</Button>
             {finalizedCase && canDownloadArchivedPdfs ? (
               <ButtonLink
-                href={sealedPdfUrl(finalizedCase.id)}
+                href={isReexport ? sealedPdfUrl(finalizedCase.id, finalizedCase.updatedAt) : sealedPdfUrl(finalizedCase.id)}
                 variant="primary"
                 onClick={() => onCloseCase()}
               >

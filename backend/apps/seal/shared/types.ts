@@ -108,6 +108,7 @@ export interface SealCaseRecord {
   requiredStampAssetIds?: string[]
   stampRequirementStatus?: 'verified' | 'legacy_single' | 'needs_review'
   layersRevision: number
+  canReeditArchived?: boolean
 }
 
 export type FeishuBatchAttachmentCompletionStatus = 'pending' | 'completed' | 'archived'

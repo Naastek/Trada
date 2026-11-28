@@ -1,6 +1,6 @@
 import type { Dispatch, RefObject, SetStateAction } from 'react'
 import type { FeishuBatchFinalizeFile, FeishuBatchWorkbench, SealCaseRecord, SealLayer } from '../../shared/types'
-import { completeFeishuBatchItem, fetchFeishuBatch, finalizeCase, finalizeFeishuBatch, requestErrorMessage, verifyCaseStampRequirements, type BootstrapPayload } from '../api/client'
+import { completeFeishuBatchItem, fetchFeishuBatch, finalizeCase, finalizeFeishuBatch, reexportArchivedCase, requestErrorMessage, verifyCaseStampRequirements, type BootstrapPayload } from '../api/client'
 import { caseFormText, caseInfoInputFromReason } from '../casePresentation'
 import { dispatchToast } from '../components/toastEvents'
 import type { PageSizeMillimeters } from '../layerGeometry'
@@ -23,6 +23,7 @@ type DraftInboxOptions = {
   isSealAdmin: boolean
   layers: SealLayer[]
   layersDirty: boolean
+  loadBootstrap: (background?: boolean) => Promise<void>
   persistCurrentDraft: (options?: { requireCaseInfo?: boolean }) => Promise<SealCaseRecord>
   replaceCase: (record: SealCaseRecord) => void
   resetWorkbenchLocalState: () => void
@@ -34,6 +35,7 @@ type DraftInboxOptions = {
   setFeishuBatch: Dispatch<SetStateAction<FeishuBatchWorkbench | null>>
   setFinalizedBatchFiles: Dispatch<SetStateAction<FeishuBatchFinalizeFile[] | null>>
   setFinalizedCase: Dispatch<SetStateAction<SealCaseRecord | null>>
+  setFinalizedMode: Dispatch<SetStateAction<'finalize' | 'reexport'>>
   setIsSaving: Dispatch<SetStateAction<boolean>>
   setLayers: Dispatch<SetStateAction<SealLayer[]>>
   setLayersDirty: Dispatch<SetStateAction<boolean>>
@@ -46,7 +48,7 @@ type DraftInboxOptions = {
   writeCaseIdToUrl: (id: string) => void
 }
 
-export function useDraftInbox({ activeCase, activeFeishuBatch, applyFeishuBatch, approvedStampsBlocked, batchStampRequirementsBlocked, canFinalizeCases, canOpenView, canTransferCases, caseForm, clearLocalDraftFiles, currentAuthUserId, hasEffectiveApprovalProof, hasEffectiveSourceFile, isSaving, isSealAdmin, layers, layersDirty, persistCurrentDraft, replaceCase, resetWorkbenchLocalState, setActiveCaseId, setActiveView, setBootstrap, setCaseForm, setError, setFeishuBatch, setFinalizedBatchFiles, setFinalizedCase, setIsSaving, setLayers, setLayersDirty, setPageSizes, setSelectedLayerId, setStampVerificationError, setVerifyingStampCaseId, stampRequirementsNeedReview, stampVerificationRef, writeCaseIdToUrl }: DraftInboxOptions) {
+export function useDraftInbox({ activeCase, activeFeishuBatch, applyFeishuBatch, approvedStampsBlocked, batchStampRequirementsBlocked, canFinalizeCases, canOpenView, canTransferCases, caseForm, clearLocalDraftFiles, currentAuthUserId, hasEffectiveApprovalProof, hasEffectiveSourceFile, isSaving, isSealAdmin, layers, layersDirty, loadBootstrap, persistCurrentDraft, replaceCase, resetWorkbenchLocalState, setActiveCaseId, setActiveView, setBootstrap, setCaseForm, setError, setFeishuBatch, setFinalizedBatchFiles, setFinalizedCase, setFinalizedMode, setIsSaving, setLayers, setLayersDirty, setPageSizes, setSelectedLayerId, setStampVerificationError, setVerifyingStampCaseId, stampRequirementsNeedReview, stampVerificationRef, writeCaseIdToUrl }: DraftInboxOptions) {
   async function finalizeCurrentCase() {
     if (approvedStampsBlocked) return
     if (!canFinalizeCases) {
@@ -79,9 +81,43 @@ export function useDraftInbox({ activeCase, activeFeishuBatch, applyFeishuBatch,
         setActiveCaseId('')
         resetWorkbenchLocalState()
       }
+      setFinalizedMode('finalize')
       setFinalizedCase(response.case)
+      void loadBootstrap(true)
     } catch (finalizeError) {
       setError(requestErrorMessage(finalizeError, '归档失败'))
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  async function reexportCurrentArchivedCase() {
+    if (!activeCase || activeCase.status !== 'archived' || approvedStampsBlocked) return
+    if (!canFinalizeCases) {
+      setError('无权重新导出归档 PDF')
+      return
+    }
+    if (layers.length === 0) {
+      setError('请先放置至少一个印章、签名或日期')
+      return
+    }
+
+    setIsSaving(true)
+    setError('')
+    try {
+      const response = await reexportArchivedCase(activeCase.id, layers, activeCase.layersRevision ?? 0)
+      replaceCase(response.case)
+      setLayersDirty(false)
+      writeCaseIdToUrl('')
+      setActiveCaseId('')
+      resetWorkbenchLocalState()
+      if (canOpenView('archive')) {
+        setActiveView('archive')
+      }
+      setFinalizedMode('reexport')
+      setFinalizedCase(response.case)
+    } catch (reexportError) {
+      setError(requestErrorMessage(reexportError, '重新导出失败'))
     } finally {
       setIsSaving(false)
     }
@@ -254,6 +290,7 @@ export function useDraftInbox({ activeCase, activeFeishuBatch, applyFeishuBatch,
       } else {
         resetWorkbenchLocalState()
       }
+      void loadBootstrap(true)
     } catch (finalizeError) {
       setError(requestErrorMessage(finalizeError, '批量归档失败'))
     } finally {
@@ -261,5 +298,5 @@ export function useDraftInbox({ activeCase, activeFeishuBatch, applyFeishuBatch,
     }
   }
 
-  return { finalizeCurrentCase, saveCurrentFeishuAttachmentFromFooter, switchFeishuBatchAttachment, verifyCurrentStampRequirements, completeCurrentFeishuAttachment, finalizeCurrentFeishuBatch }
+  return { finalizeCurrentCase, reexportCurrentArchivedCase, saveCurrentFeishuAttachmentFromFooter, switchFeishuBatchAttachment, verifyCurrentStampRequirements, completeCurrentFeishuAttachment, finalizeCurrentFeishuBatch }
 }

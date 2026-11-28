@@ -140,23 +140,32 @@ export function useWorkbenchEffects({ ALL_STAMP_FOLDER_ID, UNFILED_STAMP_FOLDER_
       return
     }
     const requestedCase = bootstrap.cases.find((record) => record.id === requestedCaseId)
-    if (!requestedCase || requestedCase.status === 'archived' || requestedCase.status === 'closed') {
+    const canResumeArchived = Boolean(
+      requestedCase
+      && requestedCase.status === 'archived'
+      && requestedCase.canReeditArchived === true
+      && requestedCase.operatorAuthUserId === currentAuthUserId,
+    )
+    if (!requestedCase || requestedCase.status === 'closed' || (requestedCase.status === 'archived' && !canResumeArchived)) {
       writeCaseIdToUrl('')
       return
     }
     setActiveCaseId(requestedCase.id)
     setActiveView('workbench')
-  }, [bootstrap])
+  }, [bootstrap, currentAuthUserId])
 
   useEffect(() => {
     if (!bootstrap) return
     if (activeView === 'feishu') return
     if (!manualCaseCreationEnabled && activeView === 'workbench' && activeCase) return
-    if (!manualCaseCreationEnabled && activeView === 'workbench' && bootstrap.cases.some((record) => record.id === readCaseIdFromUrl() && record.source === 'feishu' && record.status !== 'archived' && record.status !== 'closed')) return
+    if (!manualCaseCreationEnabled && activeView === 'workbench' && bootstrap.cases.some((record) => record.id === readCaseIdFromUrl() && (
+      (record.source === 'feishu' && record.status !== 'archived' && record.status !== 'closed')
+      || (record.status === 'archived' && record.canReeditArchived === true && record.operatorAuthUserId === currentAuthUserId)
+    ))) return
     if (visibleNavItems.some((item) => item.view === activeView && canOpenView(item.view))) return
 
     setActiveView(visibleNavItems.find((item) => canOpenView(item.view))?.view ?? 'drafts')
-  }, [activeCase, activeView, bootstrap, canOpenView, manualCaseCreationEnabled, visibleNavItems])
+  }, [activeCase, activeView, bootstrap, canOpenView, currentAuthUserId, manualCaseCreationEnabled, visibleNavItems])
 
   useEffect(() => {
     writeViewToUrl(activeView)
@@ -176,7 +185,7 @@ export function useWorkbenchEffects({ ALL_STAMP_FOLDER_ID, UNFILED_STAMP_FOLDER_
   }, [activeCaseId, activeCase?.layers])
 
   useEffect(() => {
-    if (activeView !== 'workbench' || !activeCase || !activeCase.sourceFileName || paperReady) return
+    if (activeView !== 'workbench' || !activeCase || activeCase.status === 'archived' || !activeCase.sourceFileName || paperReady) return
     let cancelled = false
     setPaperPreparationError('')
     void prepareCaseWorkspace(activeCase.id).then(({ case: prepared }) => {
@@ -195,7 +204,7 @@ export function useWorkbenchEffects({ ALL_STAMP_FOLDER_ID, UNFILED_STAMP_FOLDER_
   }, [activeCase, activeView, paperReady, paperPreparationAttempt])
 
   useEffect(() => {
-    const batchId = activeCase?.source === 'feishu' ? activeCase.feishuBatchId : ''
+    const batchId = activeCase?.source === 'feishu' && activeCase.status !== 'archived' ? activeCase.feishuBatchId : ''
     setFeishuBatch(null)
     if (!batchId) {
       return

@@ -42,6 +42,9 @@ export interface Repository {
   prepareA4WorkingPaper(caseId: string, actor: SealActor, previewRenderer?: PreviewPdfRenderer): Promise<SealCaseRecord>
   setLayers(caseId: string, layers: SealLayer[], actor: SealActor, expectedLayersRevision?: number): SealCaseRecord
   finalizeCase(caseId: string, archivedPdfPath: string, actor: SealActor, expectedLayersRevision?: number, expectedNormalizedPdfPath?: string): SealCaseRecord
+  canReeditArchivedCase(record: SealCaseRecord, actor: SealActor): boolean
+  assertCanReeditArchivedCase(record: SealCaseRecord, actor: SealActor): void
+  reexportArchivedCase(caseId: string, layers: SealLayer[], archivedPdfPath: string, actor: SealActor, expectedLayersRevision?: number, expectedNormalizedPdfPath?: string, prevalidatedLayers?: SealLayer[]): SealCaseRecord
   getFeishuBatchWorkbench(batchId: string, actor: SealActor, action?: SealCaseAction): FeishuBatchWorkbench
   completeFeishuBatchItem(batchId: string, caseId: string, expectedLayersRevision: number, actor: SealActor): FeishuBatchWorkbench
   claimFeishuBatchForFinalization(batchId: string, actor: SealActor): { attemptId: string; cases: Array<{ record: SealCaseRecord; attachmentIndex: number }> }
@@ -60,7 +63,7 @@ export interface Repository {
   deleteAsset(id: string, actor: SealActor): DeleteAssetResult
   listAssetVersions(ids: string[]): SealAssetVersion[]
   getAssetImageForActor(id: string, actor: SealActor): SealAssetVersion
-  requireLayerAssetsForActor(layers: SealLayer[], actor: SealActor, caseId?: string): LayerAssetValidationResult
+  requireLayerAssetsForActor(layers: SealLayer[], actor: SealActor, caseId?: string, action?: SealCaseAction): LayerAssetValidationResult
   listAuditLogs(): SealAuditLog[]
   casePdfBytes(caseId: string, actor: SealActor): Promise<Buffer>
   storagePath(...parts: string[]): string
@@ -124,7 +127,7 @@ export interface SealPermissionState {
   locked: boolean
 }
 
-export type SealCaseAction = 'read' | 'download' | 'edit' | 'delete' | 'finalize'
+export type SealCaseAction = 'read' | 'download' | 'edit' | 'delete' | 'finalize' | 'reedit'
 
 export interface LayerAssetValidationResult {
   layers: SealLayer[]
@@ -497,6 +500,9 @@ export function createRepository(options: CreateRepositoryOptions): Repository {
     setLayers: runtime.setLayers.bind(runtime),
     prepareA4WorkingPaper: runtime.prepareA4WorkingPaper.bind(runtime),
     finalizeCase: runtime.finalizeCase.bind(runtime),
+    canReeditArchivedCase: runtime.canReeditArchivedCase.bind(runtime),
+    assertCanReeditArchivedCase: runtime.assertCanReeditArchivedCase.bind(runtime),
+    reexportArchivedCase: runtime.reexportArchivedCase.bind(runtime),
     getFeishuBatchWorkbench: runtime.getFeishuBatchWorkbench.bind(runtime),
     completeFeishuBatchItem: runtime.completeFeishuBatchItem.bind(runtime),
     claimFeishuBatchForFinalization: runtime.claimFeishuBatchForFinalization.bind(runtime),

@@ -25,7 +25,7 @@ import { ContentRefreshTransition } from '@trada/ui/motion'
 import { EmptyState,ErrorState,FullscreenState,LoadingState } from '@trada/ui/states'
 import { Modal,ModalActions,Page,useConfirmDialog } from '@trada/ui/surfaces'
 import { ToastMessage } from '@trada/ui/toast'
-import { Archive,CheckCircle2,FileSignature,Inbox,Link2,LogOut,Plus,Save,Stamp } from 'lucide-react'
+import { Archive,ArrowLeft,CheckCircle2,FileSignature,Inbox,Link2,LogOut,Plus,Save,Stamp } from 'lucide-react'
 import { lazy,Suspense,useCallback,useEffect,useMemo,useRef,useState,} from 'react'
 import { useIdleChunkPreload, type ChunkPreloadItem } from '@trada/ui/chunkPreload'
 import { FeishuSettingsMobileAction,FeishuSettingsProvider,FeishuSettingsSidebarAction,useFeishuSettings } from '../../../integrations/feishuIdentity'
@@ -34,7 +34,7 @@ import { useFeishuIntegrationEmbed } from '../../../integrations/feishuIdentity/
 import { AccountThemeProvider } from '../../../integrations/themePreference'
 import type { FeishuBatchFinalizeFile,FeishuBatchWorkbench,SealAssetVersion,SealCaseRecord,SealLayer } from '../shared/types'
 import { caseApprovalProofUrl,casePdfUrl,fetchBootstrap,refreshPassAuthSession,requestErrorMessage,SESSION_EXPIRED_EVENT,type BootstrapPayload } from './api/client'
-import { approvedTaskStampAssets,hasSealPermission,latestAssetRecords,missingRequiredStampAssetIds,permissionSummary,requiresPassAuthLogin,taskStampRequirementsNeedReview,type LocalDraftFiles,type SealPermissionKey } from './appHelpers'
+import { approvedTaskStampAssets,hasSealPermission,latestAssetRecords,missingRequiredStampAssetIds,permissionSummary,recentEditableArchivedCaseIds,requiresPassAuthLogin,taskStampRequirementsNeedReview,type LocalDraftFiles,type SealPermissionKey } from './appHelpers'
 import { caseAssetUsage,caseDisplayReason,caseDisplayTitle,selectPreferredAsset } from './appPresentation'
 import { statusLabel } from './casePresentation'
 import { TaskAttachmentNames } from './components/TaskAttachmentNames'
@@ -133,6 +133,7 @@ export default function App() {
   const [bootstrap, setBootstrap] = useState<BootstrapPayload | null>(() => initialCachedBootstrap)
   const [feishuBindingModalOpen, setFeishuBindingModalOpen] = useState(false)
   const [finalizedCase, setFinalizedCase] = useState<SealCaseRecord | null>(null)
+  const [finalizedMode, setFinalizedMode] = useState<'finalize' | 'reexport'>('finalize')
   const [finalizedBatchFiles, setFinalizedBatchFiles] = useState<FeishuBatchFinalizeFile[] | null>(null)
   const [feishuBatch, setFeishuBatch] = useState<FeishuBatchWorkbench | null>(null)
   const [activeView, setActiveView] = useState<ViewKey>(initialView)
@@ -297,7 +298,8 @@ export default function App() {
     return stampLibraryAssets
   }, [selectedStampFolderId, stampLibraryAssets])
   const activeCase = cases.find((record) => record.id === activeCaseId) ?? null
-  const activeFeishuBatch = activeCase?.source === 'feishu' && activeCase.feishuBatchId && feishuBatch?.batchId === activeCase.feishuBatchId
+  const isReeditingArchivedCase = Boolean(activeCase && activeCase.status === 'archived')
+  const activeFeishuBatch = !isReeditingArchivedCase && activeCase?.source === 'feishu' && activeCase.feishuBatchId && feishuBatch?.batchId === activeCase.feishuBatchId
     ? feishuBatch
     : null
   const enabledAssets = useMemo(() => activeCase?.source === 'feishu'
@@ -327,11 +329,17 @@ export default function App() {
       hasLocalDraftFiles,
   )
   const shouldPromptBeforeLeavingDraft = Boolean(
-    activeView === 'workbench' && (activeCase?.source === 'feishu' ? layersDirty : hasDraftWorkbenchContent),
+    activeView === 'workbench' && (
+      isReeditingArchivedCase
+        ? layersDirty
+        : activeCase?.source === 'feishu'
+          ? layersDirty
+          : hasDraftWorkbenchContent
+    ),
   )
   const selectedLayer = layers.find((layer) => layer.id === selectedLayerId) ?? null
   const selectedAsset = enabledAssets.find((asset) => asset.id === selectedAssetId && asset.kind === assetKind) ?? selectPreferredAsset(enabledAssets, assetKind)
-  const paperReady = !activeCase?.sourceFileName || activeCase.summaryJson?.workingPaperVersion === WORKING_PAPER_VERSION
+  const paperReady = !activeCase?.sourceFileName || activeCase.status === 'archived' || activeCase.summaryJson?.workingPaperVersion === WORKING_PAPER_VERSION
   const pdfUrl = localDraftFiles.sourcePreviewUrl || (paperReady && activeCase?.sourceFileName && !localDraftFiles.sourceRemoved ? casePdfUrl(activeCase.id, activeCase.updatedAt) : '')
   const paperGeometryReady = Boolean(pdfUrl) && pageSizes.length > 0
   const canPlaceTools = paperGeometryReady || (manualCaseCreationEnabled && !hasEffectiveSourceFile)
@@ -410,6 +418,20 @@ export default function App() {
   const canFinalizeCases = bootstrap && !bootstrap.restrictedContent
     ? hasSealPermission(bootstrap.currentUser, 'page.workbench') && hasSealPermission(bootstrap.currentUser, 'case.finalize')
     : false
+  const canManageLayers = bootstrap && !bootstrap.restrictedContent
+    ? hasSealPermission(bootstrap.currentUser, 'case.layers.manage')
+    : false
+  const recentOwnArchivedIds = useMemo(
+    () => recentEditableArchivedCaseIds(cases, currentAuthUserId),
+    [cases, currentAuthUserId],
+  )
+  const canReeditCase = useCallback((record: SealCaseRecord) => {
+    if (!bootstrap || bootstrap.restrictedContent) return false
+    if (!canFinalizeCases || !canManageLayers) return false
+    if (record.status !== 'archived' || record.operatorAuthUserId !== currentAuthUserId) return false
+    if (record.canReeditArchived === false) return false
+    return record.canReeditArchived === true || recentOwnArchivedIds.has(record.id)
+  }, [bootstrap, canFinalizeCases, canManageLayers, currentAuthUserId, recentOwnArchivedIds])
   const canDeleteCases = bootstrap && !bootstrap.restrictedContent
     ? hasSealPermission(bootstrap.currentUser, 'case.delete_draft')
     : false
@@ -484,7 +506,7 @@ export default function App() {
 
   const { toggleHiddenImportFailures, actOnImportFailure, acknowledgeImportFailure } = useFeishuImportFailures({ importFailureActionRef, noticeReadEpochRef, setAcknowledgingImportFailureId, setBootstrap, setFailureAcknowledgeError, setImportFailureAction, setImportFailureErrors, setImportFailureHistoryError, setNoticeRefreshError, setShowHiddenImportFailures, showHiddenImportFailures })
 
-  const { logoutToLoginImmediately, startNewDraft, openCaseInWorkbench, logoutToLogin, applyLeaveIntent, requestLeave, handleMobileNavigate, cancelDraftLeavePrompt, discardDraftAndLeave } = useWorkbenchNavigation({ activeCase, activeView, canOpenView, clearLocalDraftFiles, feishuWorkspaceRef, loggingOut, manualCaseCreationEnabled, pendingCreatedCaseRef, pendingLeaveIntent, resetWorkbenchLocalState, setActiveCaseId, setActiveView, setCaseForm, setError, setHasPendingCreatedCase, setLayers, setLayersDirty, setLoggingOut, setLogoutError, setMobileMenuOpen, setPageSizes, setPendingLeaveIntent, setSelectedLayerId, shouldPromptBeforeLeavingDraft, writeCaseIdToUrl })
+  const { logoutToLoginImmediately, startNewDraft, openCaseInWorkbench, logoutToLogin, applyLeaveIntent, requestLeave, handleMobileNavigate, cancelDraftLeavePrompt, discardDraftAndLeave } = useWorkbenchNavigation({ activeCase, activeView, canOpenView, canReeditCase, clearLocalDraftFiles, feishuWorkspaceRef, loggingOut, manualCaseCreationEnabled, pendingCreatedCaseRef, pendingLeaveIntent, resetWorkbenchLocalState, setActiveCaseId, setActiveView, setCaseForm, setError, setHasPendingCreatedCase, setLayers, setLayersDirty, setLoggingOut, setLogoutError, setMobileMenuOpen, setPageSizes, setPendingLeaveIntent, setSelectedLayerId, shouldPromptBeforeLeavingDraft, writeCaseIdToUrl })
 
   const { persistCurrentDraft } = useDraftPersistence({ activeCase, bootstrap, caseForm, clearLocalDraftFiles, layers, layersDirty, localDraftFiles, paperReady, pendingCreatedCaseRef, replaceCase, setHasPendingCreatedCase, setLayersDirty })
 
@@ -543,7 +565,7 @@ export default function App() {
     )
   }
 
-  const { finalizeCurrentCase, saveCurrentFeishuAttachmentFromFooter, switchFeishuBatchAttachment, verifyCurrentStampRequirements, completeCurrentFeishuAttachment, finalizeCurrentFeishuBatch } = useDraftInbox({ activeCase, activeFeishuBatch, applyFeishuBatch, approvedStampsBlocked, batchStampRequirementsBlocked, canFinalizeCases, canOpenView, canTransferCases, caseForm, clearLocalDraftFiles, currentAuthUserId, hasEffectiveApprovalProof, hasEffectiveSourceFile, isSaving, isSealAdmin, layers, layersDirty, persistCurrentDraft, replaceCase, resetWorkbenchLocalState, setActiveCaseId, setActiveView, setBootstrap, setCaseForm, setError, setFeishuBatch, setFinalizedBatchFiles, setFinalizedCase, setIsSaving, setLayers, setLayersDirty, setPageSizes, setSelectedLayerId, setStampVerificationError, setVerifyingStampCaseId, stampRequirementsNeedReview, stampVerificationRef, writeCaseIdToUrl })
+  const { finalizeCurrentCase, reexportCurrentArchivedCase, saveCurrentFeishuAttachmentFromFooter, switchFeishuBatchAttachment, verifyCurrentStampRequirements, completeCurrentFeishuAttachment, finalizeCurrentFeishuBatch } = useDraftInbox({ activeCase, activeFeishuBatch, applyFeishuBatch, approvedStampsBlocked, batchStampRequirementsBlocked, canFinalizeCases, canOpenView, canTransferCases, caseForm, clearLocalDraftFiles, currentAuthUserId, hasEffectiveApprovalProof, hasEffectiveSourceFile, isSaving, isSealAdmin, layers, layersDirty, loadBootstrap, persistCurrentDraft, replaceCase, resetWorkbenchLocalState, setActiveCaseId, setActiveView, setBootstrap, setCaseForm, setError, setFeishuBatch, setFinalizedBatchFiles, setFinalizedCase, setFinalizedMode, setIsSaving, setLayers, setLayersDirty, setPageSizes, setSelectedLayerId, setStampVerificationError, setVerifyingStampCaseId, stampRequirementsNeedReview, stampVerificationRef, writeCaseIdToUrl })
 
   const { bindFeishuConnection, skipCurrentFeishuBinding } = useFeishuConnections({ feishuBindings, feishuSettingsRef, pendingFeishuBindings, setBootstrap, setError, setFeishuBindingModalOpen, setIsSaving })
 
@@ -643,7 +665,7 @@ export default function App() {
     !activeViewAccessible
       ? '权限受限'
       : activeView === 'workbench'
-      ? '工作台'
+      ? (isReeditingArchivedCase ? '调整盖章位置' : '工作台')
       : activeView === 'drafts'
         ? feishuOnly ? '收件箱' : '草稿箱'
         : activeView === 'archive'
@@ -796,6 +818,30 @@ export default function App() {
         <Page
           title={activeViewTitle}
           action={!activeViewAccessible ? null : activeView === 'workbench' ? (
+            isReeditingArchivedCase ? (
+              <>
+                {canOpenView('archive') ? (
+                  <Button
+                    disabled={isSaving}
+                    icon={<ArrowLeft size={15} />}
+                    onClick={() => requestLeave({ type: 'view', view: 'archive' })}
+                  >
+                    返回用印归档
+                  </Button>
+                ) : null}
+                {canFinalizeCases ? (
+                  <Button
+                    disabled={isSaving || layers.length === 0 || approvedStampsBlocked || !paperReady}
+                    icon={<CheckCircle2 size={15} />}
+                    variant="primary"
+                    onClick={() => void reexportCurrentArchivedCase()}
+                    loading={isSaving}
+                  >
+                    保存并重新导出 PDF
+                  </Button>
+                ) : null}
+              </>
+            ) : (
             <>
               {canCreateCases ? (
                 <Button icon={<Plus size={15} />} onClick={startNewDraft}>新建用印</Button>
@@ -811,6 +857,7 @@ export default function App() {
                 </Button>
               ) : null}
             </>
+            )
           ) : undefined}
         >
           {bootstrap?.restrictedContent?.length ? <p role="status">{bootstrap.restrictedContent.join('、')}不可在只读模拟中查看</p> : null}
@@ -927,6 +974,8 @@ export default function App() {
             feishuOnly={feishuOnly}
             filteredArchivedCases={filteredArchivedCases}
             canDownloadArchivedPdfs={canDownloadArchivedPdfs}
+            canReeditCase={canReeditCase}
+            onReeditCase={openCaseInWorkbench}
             bootstrap={bootstrap}
           /> : null}
           </Suspense>
@@ -996,6 +1045,7 @@ export default function App() {
           <Suspense fallback={null}>
             <ArchiveResultDialogs
               finalizedCase={finalizedCase}
+              finalizedMode={finalizedMode}
               finalizedBatchFiles={finalizedBatchFiles}
               canDownloadArchivedPdfs={canDownloadArchivedPdfs}
               canOpenArchive={canOpenView('archive')}
@@ -1008,31 +1058,39 @@ export default function App() {
           className="draft-leave-dialog"
           hideCloseButton
           open={Boolean(pendingLeaveIntent)}
-          title="离开前保存草稿？"
+          title={isReeditingArchivedCase ? '放弃盖章调整？' : '离开前保存草稿？'}
           onClose={cancelDraftLeavePrompt}
         >
-          <p className="muted">当前用印单尚未正式提交归档。</p>
+          <p className="muted">
+            {isReeditingArchivedCase ? '当前调整后的盖章位置尚未保存并重新导出。' : '当前用印单尚未正式提交归档。'}
+          </p>
           <div className="draft-leave-dialog__body">
             <span className="draft-leave-dialog__label">用印单</span>
             <strong>{caseDisplayTitle(activeCase)}</strong>
-            {hasPendingCreatedCase ? (
+            {isReeditingArchivedCase ? (
+              <p>离开将丢弃本次未导出的位置调整，原归档记录与 PDF 保持不变。</p>
+            ) : hasPendingCreatedCase ? (
               <p>服务器已创建可见草稿。离开会保留该草稿；本次未成功保存的文件或图层仍不会写入。</p>
             ) : (
               <p>保存会写入当前合同、OA 截图、印章、签名、日期和骑缝章图层；不保存会丢弃本次未保存内容。</p>
             )}
           </div>
           <ModalActions align="end" className="draft-leave-dialog__actions">
-            <Button disabled={isSaving} onClick={cancelDraftLeavePrompt}>继续编辑</Button>
+            <Button disabled={isSaving} onClick={cancelDraftLeavePrompt}>
+              {isReeditingArchivedCase ? '继续调整' : '继续编辑'}
+            </Button>
             <Button
               disabled={isSaving}
-              variant={hasPendingCreatedCase ? 'secondary' : 'danger'}
+              variant={hasPendingCreatedCase && !isReeditingArchivedCase ? 'secondary' : 'danger'}
               onClick={discardDraftAndLeave}
             >
-              {hasPendingCreatedCase ? '保留已创建草稿并离开' : '不保存离开'}
+              {isReeditingArchivedCase ? '放弃修改并离开' : hasPendingCreatedCase ? '保留已创建草稿并离开' : '不保存离开'}
             </Button>
-            <Button disabled={isSaving} icon={<Save size={14} />} variant="primary" onClick={() => void saveDraftAndLeave()} loading={isSaving}>
-              保存并离开
-            </Button>
+            {!isReeditingArchivedCase ? (
+              <Button disabled={isSaving} icon={<Save size={14} />} variant="primary" onClick={() => void saveDraftAndLeave()} loading={isSaving}>
+                保存并离开
+              </Button>
+            ) : null}
           </ModalActions>
         </Modal>
         </Page>

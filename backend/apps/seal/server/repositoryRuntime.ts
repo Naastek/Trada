@@ -51,6 +51,8 @@ interface PermissionOverrideRow {
 
 
 
+export const ARCHIVED_REEDIT_LIMIT = 3
+
 export class SealRuntimeRepository implements Repository {
 private readonly workingPaperPreparations = new Map<string, Promise<SealCaseRecord>>()
 getPermissionState(authUserId: string, input?: GetPermissionStateInput): SealPermissionState {
@@ -208,7 +210,56 @@ hasExplicitCaseGrant(caseId: string, actor: SealActor, action: SealCaseAction) {
     return Boolean(row)
   }
 
+recentEditableArchivedCaseIds(actor: SealActor): Set<string> {
+    const rows = this.db
+      .prepare(
+        `select id
+         from seal_cases
+         where status = 'archived'
+           and operator_auth_user_id = ?
+           and normalized_pdf_path <> ''
+           and archived_pdf_path <> ''
+         order by archived_at desc, id desc
+         limit ?`,
+      )
+      .all(actor.authUserId, ARCHIVED_REEDIT_LIMIT) as Array<{ id: string }>
+
+    return new Set(rows.map((row) => row.id))
+  }
+
+canReeditArchivedCase(record: SealCaseRecord, actor: SealActor): boolean {
+    if (record.status !== 'archived') return false
+    if (record.operatorAuthUserId !== actor.authUserId) return false
+    if (!record.normalizedPdfPath || !record.archivedPdfPath) return false
+    if (!this.hasPermission(actor, 'case.layers.manage') || !this.hasPermission(actor, 'case.finalize')) {
+      return false
+    }
+
+    return this.recentEditableArchivedCaseIds(actor).has(record.id)
+  }
+
+assertCanReeditArchivedCase(record: SealCaseRecord, actor: SealActor): void {
+    if (record.status !== 'archived') {
+      throw new HttpError(409, '仅已归档的用印记录支持重新调整盖章并导出')
+    }
+    if (record.operatorAuthUserId !== actor.authUserId) {
+      throw new HttpError(403, '仅本人可调整自己已归档记录的盖章位置')
+    }
+    if (!record.normalizedPdfPath || !record.archivedPdfPath) {
+      throw new HttpError(409, '原用印文件不存在，无法重新导出')
+    }
+    this.requirePermission(actor, 'case.layers.manage')
+    this.requirePermission(actor, 'case.finalize')
+    if (!this.recentEditableArchivedCaseIds(actor).has(record.id)) {
+      throw new HttpError(403, `仅支持编辑本人最近 ${ARCHIVED_REEDIT_LIMIT} 条已完结的用印记录`)
+    }
+  }
+
 canAccessCase(record: SealCaseRecord, actor: SealActor, action: SealCaseAction) {
+    if (action === 'reedit') {
+      return this.canReeditArchivedCase(record, actor)
+    }
+
     if (record.status === 'archived' || record.status === 'closed') {
       return (action === 'read' || action === 'download') && (
         this.hasGlobalCaseReadAccess(actor) ||
@@ -451,8 +502,8 @@ assertCanReadAssetImage(asset: SealAssetVersion, actor: SealActor) {
     }
   }
 
-requireLayerAssetsForActor(layers: SealLayer[], actor: SealActor, caseId?: string): LayerAssetValidationResult {
-    const record = caseId ? this.requireCaseForActor(caseId, actor, 'edit') : null
+requireLayerAssetsForActor(layers: SealLayer[], actor: SealActor, caseId?: string, action: SealCaseAction = 'edit'): LayerAssetValidationResult {
+    const record = caseId ? this.requireCaseForActor(caseId, actor, action) : null
     const allowedAssetIds = new Set(record?.allowedStampAssetIds ?? [])
     if (record?.source === 'feishu' && (!record.companyFolderId || allowedAssetIds.size === 0)) {
       throw new HttpError(409, '无法核验该任务获批的电子印章，请联系管理员检查历史映射')
@@ -787,6 +838,10 @@ finalizeCase(caseId: string, archivedPdfPath: string, actor: SealActor, expected
   return repositoryFileOperations.finalizeCase.call(this, this.db, caseId, archivedPdfPath, actor, expectedLayersRevision, expectedNormalizedPdfPath)
 }
 
+reexportArchivedCase(caseId: string, layers: SealLayer[], archivedPdfPath: string, actor: SealActor, expectedLayersRevision?: number, expectedNormalizedPdfPath?: string, prevalidatedLayers?: SealLayer[]): SealCaseRecord {
+  return repositoryFileOperations.reexportArchivedCase.call(this, this.db, caseId, layers, archivedPdfPath, actor, expectedLayersRevision, expectedNormalizedPdfPath, prevalidatedLayers)
+}
+
 getFeishuBatchWorkbench(batchId: string, actor: SealActor, action: SealCaseAction = 'read'): FeishuBatchWorkbench {
   return repositoryFileOperations.getFeishuBatchWorkbench.call(this, batchId, actor, action)
 }
@@ -865,7 +920,9 @@ listAuditLogs(): SealAuditLog[] {
 
 async casePdfBytes(caseId: string, actor: SealActor): Promise<Buffer> {
       const record = this.requireCaseForActor(caseId, actor, 'download')
-      const pdfPath = record.source === 'feishu' ? record.previewPdfPath : record.normalizedPdfPath
+      const pdfPath = record.source === 'feishu'
+        ? (record.previewPdfPath || (record.status === 'archived' ? record.normalizedPdfPath : ''))
+        : record.normalizedPdfPath
       if (!pdfPath) {
         throw new HttpError(404, '合同 PDF 不存在')
       }

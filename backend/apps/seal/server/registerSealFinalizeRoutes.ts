@@ -7,7 +7,8 @@ import type { CreateAppOptions } from './createApp.js'
 import { HttpError } from './httpError.js'
 import { publicFeishuBatch,publicFeishuBatchFinalizeResponse } from './publicResponse.js'
 import { type Repository } from './repository.js'
-import { actorWithPermission,archivedPdfFileName,expectedLayersRevisionFromPayload,hasPendingCaseInfo,stringParam } from './sealFields.js'
+import { actorWithPermission,archivedPdfFileName,expectedLayersRevisionFromPayload,hasPendingCaseInfo,layersFromPayload,stringParam } from './sealFields.js'
+import { assertStampCoverage } from './stampRequirements.js'
 import { renderSealedPdf } from './sealPdf.js'
 import { isA4WorkingPaper,WORKING_PAPER_VERSION } from './workingPaper.js'
 
@@ -123,6 +124,100 @@ export function registerSealFinalizeRoutes(app: express.Express, ctx: {
         await mkdir(dirname(archivedPath), { recursive: true })
         await writeFile(archivedPath, sealed, { flag: 'wx' })
         response.json({ case: repository.finalizeCase(record.id, archivedPath, actor, record.layersRevision, record.normalizedPdfPath) })
+      } catch (error) {
+        await rm(archivedPath, { force: true })
+        throw error
+      }
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.post('/api/cases/:id/reexport', async (request, response, next) => {
+    try {
+      const actor = actorWithPermission(request, repository, 'case.layers.manage')
+      repository.requirePermission(actor, 'case.finalize')
+      const caseId = stringParam(request, 'id')
+      const record = repository.getCase(caseId)
+      if (!record) {
+        throw new HttpError(404, '用印记录不存在')
+      }
+      repository.assertCanReeditArchivedCase(record, actor)
+
+      const revision = request.body?.expectedLayersRevision
+      if (revision !== undefined && (!Number.isInteger(revision) || revision < 0)) {
+        throw new HttpError(400, '图层版本无效')
+      }
+      if (revision !== undefined && record.layersRevision !== revision) {
+        throw new HttpError(409, '原记录或图层版本已变更，请刷新后重试')
+      }
+      const nextLayers = layersFromPayload(request.body)
+      if (nextLayers.length === 0) {
+        throw new HttpError(400, '请先放置至少一个印章、签名或日期')
+      }
+
+      const pdfBytes = await readFile(record.normalizedPdfPath)
+      const validatedLayers = coreSigningAssets
+        ? await coreSigningAssets.requireLayerAssetsForActor(nextLayers, actor)
+        : repository.requireLayerAssetsForActor(nextLayers, actor, record.id, 'reedit')
+      if (coreSigningAssets) {
+        const assetByVersionId = new Map(validatedLayers.assetVersions.map((asset) => [asset.id, asset]))
+        const allowedAssetIds = new Set(record.allowedStampAssetIds ?? [])
+        if (record.source === 'feishu' && (!record.companyFolderId || allowedAssetIds.size === 0)) {
+          throw new HttpError(409, '无法核验该任务获批的电子印章，请联系管理员检查历史映射')
+        }
+        for (const layer of validatedLayers.layers) {
+          if (layer.type === 'date') {
+            if (record.source === 'feishu') {
+              throw new HttpError(400, '飞书审批任务只能使用流程指定的印章')
+            }
+            continue
+          }
+          const asset = layer.assetVersionId ? assetByVersionId.get(layer.assetVersionId) : undefined
+          if (!asset || !asset.enabled) {
+            throw new HttpError(400, '图层引用的印章或签名已停用')
+          }
+          if (asset.kind !== layer.type) {
+            throw new HttpError(400, '图层类型与素材类型不匹配')
+          }
+          if (asset.kind === 'stamp') repository.requirePermission(actor, 'asset.stamp.use')
+          if (asset.kind === 'signature') {
+            repository.requirePermission(actor, 'asset.signature.use')
+            if (asset.ownerAuthUserId !== actor.authUserId) {
+              throw new HttpError(403, '无权使用其他用户的签名')
+            }
+          }
+          if (record.source === 'feishu' && (asset.kind !== 'stamp' || !allowedAssetIds.has(asset.assetId))) {
+            throw new HttpError(403, '只能使用飞书审批流程指定的印章')
+          }
+          if (record.source === 'feishu' && asset.folderId !== record.companyFolderId) {
+            throw new HttpError(409, '流程指定的印章已不在对应公司文件夹，请联系管理员检查映射')
+          }
+        }
+      }
+      assertStampCoverage(record, validatedLayers.layers)
+
+      const sealed = await pdfRenderer({
+        pdfBytes,
+        layers: validatedLayers.layers,
+        assetVersions: validatedLayers.assetVersions,
+        coordinateBox: record.source === 'feishu' ? 'media' : 'crop',
+      })
+      const archivedPath = repository.storagePath('archive', `${record.id}-${randomUUID()}.pdf`)
+      try {
+        await mkdir(dirname(archivedPath), { recursive: true })
+        await writeFile(archivedPath, sealed, { flag: 'wx' })
+        response.json({
+          case: repository.reexportArchivedCase(
+            record.id,
+            nextLayers,
+            archivedPath,
+            actor,
+            revision ?? record.layersRevision,
+            record.normalizedPdfPath,
+            coreSigningAssets ? validatedLayers.layers : undefined,
+          ),
+        })
       } catch (error) {
         await rm(archivedPath, { force: true })
         throw error

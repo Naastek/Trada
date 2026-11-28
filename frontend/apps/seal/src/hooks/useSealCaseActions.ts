@@ -42,6 +42,10 @@ type CaseActionsOptions = {
 export function useSealCaseActions({ activeCase, activeCaseId, activeSealUsers, closeReason, closingTask, confirm, feishuBatchAttachmentCounts, isMultiAttachmentFeishuBatch, layers, layersDirty, persistCurrentDraft, removeCase, resetWorkbenchLocalState, setActiveCaseId, setActiveView, setBootstrap, setCloseReason, setCloseTaskError, setClosingTask, setDraggedInboxCaseId, setError, setIsSaving, setLayers, setLayersDirty, setLocalDraftFiles, setPageSizes, setSelectedLayerId, setTransferTargets, transferTargets }: CaseActionsOptions) {
   async function uploadProofFile(file: File | undefined) {
     if (!file) return
+    if (activeCase?.status === 'archived') {
+      setError('历史记录重调模式不允许上传或替换文件')
+      return
+    }
     const previewUrl = createObjectUrl(file)
     setLocalDraftFiles((current) => {
       revokeObjectUrl(current.approvalProofPreviewUrl)
@@ -58,6 +62,10 @@ export function useSealCaseActions({ activeCase, activeCaseId, activeSealUsers, 
 
   async function previewSourceFile(file: File | undefined) {
     if (!file) return
+    if (activeCase?.status === 'archived') {
+      setError('历史记录重调模式不允许上传或替换文件')
+      return
+    }
     setIsSaving(true)
     setError('')
     try {
@@ -86,6 +94,10 @@ export function useSealCaseActions({ activeCase, activeCaseId, activeSealUsers, 
   }
 
   async function deleteCurrentUpload(endpoint: 'approval-proof' | 'source-file') {
+    if (activeCase?.status === 'archived') {
+      setError('历史记录重调模式不允许删除原文件')
+      return
+    }
     setError('')
     if (endpoint === 'source-file') {
       setLocalDraftFiles((current) => {

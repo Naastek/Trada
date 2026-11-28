@@ -11,6 +11,7 @@ export type SealPermissionKey =
   | 'case.create'
   | 'case.update'
   | 'case.delete_draft'
+  | 'case.layers.manage'
   | 'case.finalize'
   | 'case.download_pdf'
   | 'asset.read'
@@ -124,9 +125,34 @@ export function latestAssetRecords(assets: SealAssetVersion[]) {
   })
 }
 
+export const ARCHIVED_REEDIT_LIMIT = 3
+
+export function recentEditableArchivedCaseIds(
+  cases: SealCaseRecord[],
+  authUserId: string,
+  limit = ARCHIVED_REEDIT_LIMIT,
+): Set<string> {
+  if (!authUserId) return new Set()
+  const eligible = cases
+    .filter((record) =>
+      record.status === 'archived'
+      && record.operatorAuthUserId === authUserId
+      && Boolean(record.sourceFileName)
+      && Boolean(record.archivedPdfPath),
+    )
+    .sort((left, right) => {
+      const timeCompare = (right.archivedAt || '').localeCompare(left.archivedAt || '')
+      if (timeCompare !== 0) return timeCompare
+      return right.id.localeCompare(left.id)
+    })
+    .slice(0, limit)
+
+  return new Set(eligible.map((record) => record.id))
+}
+
 const SEAL_ROLE_PERMISSION_FALLBACKS: Record<NonNullable<BootstrapPayload['currentUser']['role']>, SealPermissionKey[]> = {
-  admin: ['page.workbench', 'page.drafts', 'page.archive', 'page.assets', 'page.feishu.manage', 'case.read', 'case.create', 'case.update', 'case.delete_draft', 'case.finalize', 'case.download_pdf', 'asset.read', 'asset.stamp.manage', 'asset.folder.manage', 'asset.signature.manage'],
-  operator: ['page.workbench', 'page.drafts', 'page.archive', 'page.assets', 'case.read', 'case.create', 'case.update', 'case.delete_draft', 'case.finalize', 'case.download_pdf', 'asset.read', 'asset.signature.manage'],
+  admin: ['page.workbench', 'page.drafts', 'page.archive', 'page.assets', 'page.feishu.manage', 'case.read', 'case.create', 'case.update', 'case.delete_draft', 'case.layers.manage', 'case.finalize', 'case.download_pdf', 'asset.read', 'asset.stamp.manage', 'asset.folder.manage', 'asset.signature.manage'],
+  operator: ['page.workbench', 'page.drafts', 'page.archive', 'page.assets', 'case.read', 'case.create', 'case.update', 'case.delete_draft', 'case.layers.manage', 'case.finalize', 'case.download_pdf', 'asset.read', 'asset.signature.manage'],
 }
 
 export function hasSealPermission(currentUser: BootstrapPayload['currentUser'], permissionKey: SealPermissionKey) {

@@ -390,6 +390,13 @@ export function finalizeCase(caseId: string) {
   })
 }
 
+export function reexportArchivedCase(caseId: string, layers: SealLayer[], expectedLayersRevision: number) {
+  return requestJson<{ case: SealCaseRecord }>(`/api/cases/${encodeURIComponent(caseId)}/reexport`, {
+    method: 'POST',
+    body: JSON.stringify({ layers, expectedLayersRevision }),
+  })
+}
+
 export function fetchFeishuBatch(batchId: string) {
   return requestJson<{ batch: FeishuBatchWorkbench }>(`/api/feishu/batches/${encodeURIComponent(batchId)}`)
 }
@@ -481,11 +488,12 @@ export function caseApprovalProofUrl(caseId: string, version: string) {
   return previewReadUrl(apiUrl(`/api/cases/${encodeURIComponent(caseId)}/approval-proof?v=${encodeURIComponent(version)}`))
 }
 
-export function sealedPdfUrl(caseId: string) {
+export function sealedPdfUrl(caseId: string, version?: string) {
   const designUrl = sealDesignPdfUrl(caseId)
   if (designUrl) return designUrl
 
-  return previewReadUrl(apiUrl(`/api/cases/${encodeURIComponent(caseId)}/sealed-pdf`))
+  const suffix = version ? `?v=${encodeURIComponent(version)}` : ''
+  return previewReadUrl(apiUrl(`/api/cases/${encodeURIComponent(caseId)}/sealed-pdf${suffix}`))
 }
 
 export function assetImageUrl(assetId: string) {

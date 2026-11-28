@@ -373,6 +373,22 @@ export function listCases(this: SealRuntimeRepository, db: DatabaseSync, input: 
       const status = input.status?.trim()
       const query = input.query?.trim()
       const unrestricted = !actor || this.hasGlobalCaseReadAccess(actor)
+      const annotateReeditEligibility = (records: SealCaseRecord[]) => {
+        if (!actor) return records
+        const canReeditPermission = this.hasPermission(actor, 'case.layers.manage') && this.hasPermission(actor, 'case.finalize')
+        const recentIds = canReeditPermission ? this.recentEditableArchivedCaseIds(actor) : new Set<string>()
+        return records.map((record) => ({
+          ...record,
+          canReeditArchived: Boolean(
+            canReeditPermission
+            && record.status === 'archived'
+            && record.operatorAuthUserId === actor.authUserId
+            && record.normalizedPdfPath
+            && record.archivedPdfPath
+            && recentIds.has(record.id),
+          ),
+        }))
+      }
       if (query) {
         const ftsQuery = `${query.replaceAll('"', '""')}*`
         if (unrestricted) {
@@ -389,7 +405,7 @@ export function listCases(this: SealRuntimeRepository, db: DatabaseSync, input: 
             )
             .all(ftsQuery, status ?? '', status ?? '') as unknown as CaseRow[]
 
-          return mapCases(rows)
+          return annotateReeditEligibility(mapCases(rows))
         }
 
         const rows = db
@@ -415,7 +431,7 @@ export function listCases(this: SealRuntimeRepository, db: DatabaseSync, input: 
           )
           .all(ftsQuery, status ?? '', status ?? '', actor.authUserId, actor.authUserId) as unknown as CaseRow[]
 
-        return mapCases(rows)
+        return annotateReeditEligibility(mapCases(rows))
       }
 
       if (unrestricted) {
@@ -430,7 +446,7 @@ export function listCases(this: SealRuntimeRepository, db: DatabaseSync, input: 
           )
           .all(status ?? '', status ?? '') as unknown as CaseRow[]
 
-        return mapCases(rows)
+        return annotateReeditEligibility(mapCases(rows))
       }
 
       const rows = db
@@ -454,5 +470,5 @@ export function listCases(this: SealRuntimeRepository, db: DatabaseSync, input: 
         )
         .all(status ?? '', status ?? '', actor.authUserId, actor.authUserId) as unknown as CaseRow[]
 
-      return mapCases(rows)
+      return annotateReeditEligibility(mapCases(rows))
     }

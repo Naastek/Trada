@@ -15,6 +15,7 @@ type NavigationOptions = {
   activeCase: SealCaseRecord | null
   activeView: ViewKey
   canOpenView: (view: ViewKey) => boolean
+  canReeditCase: (record: SealCaseRecord) => boolean
   clearLocalDraftFiles: () => void
   feishuWorkspaceRef: RefObject<FeishuAdminWorkspaceHandle | null>
   loggingOut: boolean
@@ -39,7 +40,7 @@ type NavigationOptions = {
   writeCaseIdToUrl: (id: string) => void
 }
 
-export function useWorkbenchNavigation({ activeCase, activeView, canOpenView, clearLocalDraftFiles, feishuWorkspaceRef, loggingOut, manualCaseCreationEnabled, pendingCreatedCaseRef, pendingLeaveIntent, resetWorkbenchLocalState, setActiveCaseId, setActiveView, setCaseForm, setError, setHasPendingCreatedCase, setLayers, setLayersDirty, setLoggingOut, setLogoutError, setMobileMenuOpen, setPageSizes, setPendingLeaveIntent, setSelectedLayerId, shouldPromptBeforeLeavingDraft, writeCaseIdToUrl }: NavigationOptions) {
+export function useWorkbenchNavigation({ activeCase, activeView, canOpenView, canReeditCase, clearLocalDraftFiles, feishuWorkspaceRef, loggingOut, manualCaseCreationEnabled, pendingCreatedCaseRef, pendingLeaveIntent, resetWorkbenchLocalState, setActiveCaseId, setActiveView, setCaseForm, setError, setHasPendingCreatedCase, setLayers, setLayersDirty, setLoggingOut, setLogoutError, setMobileMenuOpen, setPageSizes, setPendingLeaveIntent, setSelectedLayerId, shouldPromptBeforeLeavingDraft, writeCaseIdToUrl }: NavigationOptions) {
   function restorePersistedWorkbenchState() {
     clearLocalDraftFiles()
     pendingCreatedCaseRef.current = null
@@ -62,7 +63,12 @@ export function useWorkbenchNavigation({ activeCase, activeView, canOpenView, cl
   }
 
   function openCaseInWorkbench(record: SealCaseRecord) {
-    if (!manualCaseCreationEnabled && (record.source !== 'feishu' || record.status === 'archived')) {
+    if (record.status === 'archived') {
+      if (!canReeditCase(record)) {
+        setError('仅支持编辑本人最近 3 条已完结的用印记录')
+        return
+      }
+    } else if (!manualCaseCreationEnabled && record.source !== 'feishu') {
       setError('只能从收件箱开始待办用印任务')
       return
     }
@@ -77,7 +83,7 @@ export function useWorkbenchNavigation({ activeCase, activeView, canOpenView, cl
     setSelectedLayerId(null)
     setError('')
     setActiveView('workbench')
-    writeCaseIdToUrl(record.source === 'feishu' ? record.id : '')
+    writeCaseIdToUrl(record.source === 'feishu' || record.status === 'archived' ? record.id : '')
   }
 
   async function logoutToLoginImmediately() {
