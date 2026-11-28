@@ -50,7 +50,7 @@ export function PlanModelSelector({
         initialFocus={openedFromKeyboard}
         label="计划口径选项"
         open={open}
-        placement="bottom-end"
+        placement="top-end"
         role="menu"
         width={192}
         onClose={closePopover}

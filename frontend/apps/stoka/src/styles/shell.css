@@ -11,40 +11,110 @@
     height: 100%;
     overflow: hidden;
   }
+
+  .main-area:has(> .app-shell__main-viewport > .stoka-plan-dock) > .app-shell__main-viewport {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .main-area:has(> .app-shell__main-viewport > .stoka-plan-dock) > .app-shell__main-viewport > .trada-content-transition {
+    flex: 1 0 auto;
+  }
 }
 
-/* Compact tools use Stoka's small surface elevation, not the large panel shadow. */
-.stoka-plan-toolbar {
-  --shadow-panel: var(--shadow-soft);
-}
-
-/* Workspace tabs follow this toolbar in the scroll container. Reserve its measured
-   height so the tabs cannot paint over the tools while either bar is sticky. */
-.main-area:has(> .app-shell__main-viewport > .stoka-plan-toolbar) .trada-workspace-tabs__bar {
-  top: calc(var(--stoka-plan-toolbar-height, 0px) + 16px);
-  z-index: calc(var(--trada-z-mobile-header) - 2);
-}
-
-.stoka-plan-toolbar__actions {
+/* Scheme 04: Bottom sticky delivery dock for Stoka global plan tools. */
+.stoka-plan-dock {
+  position: sticky;
+  bottom: 0;
+  flex: 0 0 auto;
+  z-index: calc(var(--trada-z-mobile-header) - 1);
+  isolation: isolate;
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
-.stoka-plan-toolbar.stoka-plan-toolbar--with-status {
-  width: 100%;
   justify-content: space-between;
-  gap: 8px 16px;
+  gap: 12px;
+  width: 100%;
+  min-height: 46px;
+  padding: 7px var(--page-padding-x);
+  background: color-mix(in srgb, var(--color-surface) 92%, transparent);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border-top: 1px solid var(--color-border-hairline);
 }
 
-.stoka-plan-toolbar--with-status .stoka-plan-toolbar__actions {
-  margin-left: auto;
-  padding: 4px;
-  border: 1px solid var(--color-border-medium);
-  border-radius: 8px;
-  background: var(--color-surface);
-  box-shadow: var(--shadow-soft);
+.stoka-plan-dock--demo {
+  position: static;
+  margin-top: 4px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border-hairline);
+  padding: 7px 12px;
+}
+
+.stoka-plan-dock__left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.stoka-plan-dock__status {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--color-text-secondary);
+}
+
+.stoka-plan-dock__status--warn {
+  color: var(--color-warning);
+  font-weight: 600;
+}
+
+.stoka-plan-dock__right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+
+.stoka-plan-dock__rail {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 4px;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-subtle);
+}
+
+.stoka-plan-dock__sep {
+  width: 1px;
+  height: 14px;
+  margin: 0 2px;
+  background: var(--color-border-medium);
+  flex: 0 0 auto;
+}
+
+.stoka-plan-dock .trada-floating-action {
+  min-height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.stoka-plan-dock .trada-floating-action:hover:not(:disabled),
+.stoka-plan-dock .trada-floating-action[data-active] {
+  background: color-mix(in srgb, var(--color-text) 6%, transparent);
+}
+
+.stoka-plan-dock .stoka-plan-scenario__trigger[data-amplified="true"]:hover:not(:disabled),
+.stoka-plan-dock .stoka-plan-scenario__trigger[data-amplified="true"][aria-expanded="true"] {
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
 }
 
 .stoka-data-freshness .data-sync-status {
@@ -63,64 +133,61 @@
   display: none;
 }
 
-.stoka-plan-toolbar__notices { display: flex; }
-
 @media (max-width: 1023px) {
-  .stoka-plan-toolbar.stoka-plan-toolbar--with-status {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    gap: 8px;
-    margin-block: 0 8px;
-    background: var(--color-app-bg);
+  .main-area:has(> .app-shell__main-viewport > .stoka-plan-dock) > .app-shell__main-viewport > .trada-content-transition {
+    padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px));
   }
 
-  .stoka-plan-toolbar--with-status .stoka-plan-toolbar__actions { display: contents; }
-
-  .stoka-plan-toolbar .stoka-data-freshness {
-    grid-column: 1 / -1;
-    grid-row: 1;
-    margin-right: 44px;
-    padding: 0;
-    gap: 0 8px;
-    background: transparent;
-    border-radius: 0;
+  .stoka-plan-dock:not(.stoka-plan-dock--demo) {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    padding: 6px 12px calc(6px + env(safe-area-inset-bottom, 0px));
+    min-height: 54px;
   }
 
-  .stoka-data-freshness .trada-sync-status-readout { min-height: 44px; gap: 4px; }
-  .stoka-data-freshness .data-sync-status__icon { display: none; }
-  .stoka-data-freshness .stoka-data-source-label { display: inline; }
-  .stoka-data-freshness .data-sync-status__retry { min-width: 44px; min-height: 44px; }
-
-  .stoka-plan-toolbar .stoka-plan-scenario__trigger,
-  .stoka-plan-toolbar .stoka-plan-model-trigger {
-    grid-row: 2;
-    min-height: 44px;
+  .stoka-plan-dock .trada-floating-action {
+    min-height: 42px;
     padding: 0 10px;
-    border: 1px solid var(--color-border-medium);
-    border-radius: 8px;
-    background: var(--color-surface);
-    font-size: 14px;
+    font-size: 13px;
   }
-  .stoka-plan-toolbar .stoka-plan-scenario__trigger {
-    grid-column: 1;
-    background: var(--color-warning-soft);
-    border-color: color-mix(in srgb, var(--color-warning) 45%, var(--color-border));
-  }
-  .stoka-plan-toolbar .stoka-plan-model-trigger { grid-column: 2; }
+
   .stoka-plan-model-trigger > svg,
-  .stoka-plan-model-trigger > span:last-child { display: none; }
-  .stoka-plan-model-trigger .stoka-plan-model-trigger__mobile { display: inline-flex; align-items: center; gap: 4px; }
-  .stoka-plan-toolbar__notices { grid-column: 3; grid-row: 2; justify-content: end; }
+  .stoka-plan-model-trigger > span:last-child {
+    display: none;
+  }
+
+  .stoka-plan-model-trigger .stoka-plan-model-trigger__mobile {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+}
+
+@media (max-width: 767px) {
+  .stoka-plan-dock:not(.stoka-plan-dock--demo) {
+    justify-content: flex-end;
+  }
+
+  .stoka-plan-dock:not(.stoka-plan-dock--demo) .stoka-plan-dock__left {
+    display: none;
+  }
+
+  .stoka-plan-dock:not(.stoka-plan-dock--demo) .stoka-plan-dock__right,
+  .stoka-plan-dock:not(.stoka-plan-dock--demo) .stoka-plan-dock__rail {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .stoka-plan-dock:not(.stoka-plan-dock--demo) .trada-floating-action {
+    flex: 1 1 0;
+  }
 }
 
 @media (max-width: 359px) {
-  .stoka-plan-toolbar .stoka-plan-scenario__trigger,
-  .stoka-plan-toolbar .stoka-plan-model-trigger { padding-inline: 6px; font-size: 12px; }
-}
-
-@media (min-width: 1024px) {
-  .stoka-plan-toolbar--with-status,
-  .stoka-plan-toolbar--with-status .stoka-plan-toolbar__actions {
-    flex-wrap: nowrap;
+  .stoka-plan-dock .trada-floating-action {
+    padding-inline: 6px;
+    font-size: 12px;
   }
 }

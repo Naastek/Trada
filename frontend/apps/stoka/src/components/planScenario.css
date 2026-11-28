@@ -26,13 +26,16 @@
 @media (max-width: 480px) { .stoka-plan-scenario-modal { width: fit-content; max-width: min(100vw - 16px, 900px); }.stoka-plan-scenario-editor__amounts { gap: 5px; }.stoka-plan-scenario-editor__amounts dt { font-size: 12px; }.stoka-plan-scenario-editor__amounts dd { font-size: 12px; }.stoka-plan-scenario-modal__meta { align-items: flex-start; flex-direction: column; }.stoka-plan-scenario-modal__actions { justify-content: stretch; }.stoka-plan-scenario-modal__actions > * { flex: 1 1 auto; } }
 
 .trada-floating-action.stoka-plan-scenario__trigger {
-  color: var(--color-warning);
-  background: var(--color-warning-soft);
-  border-color: color-mix(in srgb, var(--color-warning) 45%, var(--color-border));
+  color: var(--color-text);
+  background: transparent;
+  border-color: transparent;
 }
-.trada-floating-action.stoka-plan-scenario__trigger:hover:not(:disabled),
-.trada-floating-action.stoka-plan-scenario__trigger[aria-expanded="true"] {
-  background: color-mix(in srgb, var(--color-warning) 16%, var(--color-surface));
+.trada-floating-action.stoka-plan-scenario__trigger[data-amplified="true"] {
+  color: var(--color-warning);
+}
+.trada-floating-action.stoka-plan-scenario__trigger[data-amplified="true"]:hover:not(:disabled),
+.trada-floating-action.stoka-plan-scenario__trigger[data-amplified="true"][aria-expanded="true"] {
+  background: var(--color-warning-soft);
   color: var(--color-warning);
 }
 .stoka-plan-scenario-modal__actions .stoka-plan-scenario__push { margin-right: auto; }

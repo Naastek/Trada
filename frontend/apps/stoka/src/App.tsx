@@ -35,11 +35,11 @@ import { dispatchToast } from './components/toastEvents'
 import { PlanModelSelector } from './components/PlanModelSelector'
 import { useStokaDataEvents } from './hooks/useStokaDataEvents'
 import { planningCustomers } from './utils/format'
+import { PlanDock } from './components/PlanDock'
 import { PlanScenarioControl } from './components/PlanScenarioControl'
 import { ContentRefreshTransition } from './components/ContentRefreshTransition'
 import { Button } from './components/Primitives'
 import { WorkspaceTabsPage } from '@trada/ui/workspaceTabs'
-import { FloatingToolbar } from '@trada/ui/floating'
 import { SessionExpiredDialog } from '@trada/ui/authScreens'
 import { notifySessionRevoked } from '@trada/ui/sessionGuard'
 import { SummaryPreferencesProvider } from '@trada/ui/dynamicSummary'
@@ -47,7 +47,6 @@ import { SidebarFolioGroup, SidebarNavGroup, SidebarUserMenu, SidebarUserMenuAct
 import { ErrorState, FullscreenState, LoadingState } from '@trada/ui/states'
 import { DEFAULT_PLAN_MODEL, normalizePlanModel, type PlanModel } from './planModel'
 import { CUSTOMER_OPERATION_ROLES } from './demandOrderWorkspace'
-import { usePlanToolbarStack } from './hooks/usePlanToolbarStack'
 import { permissionDebugAccountLabel } from './appIdentityLabels'
 import { clearShellSessionSnapshot, isPassAuthDebugInLocation, readShellSessionSnapshot, writeShellSessionSnapshot } from './shellSessionSnapshot'
 import { clearStokaSessionCache, readCachedStokaUser, writeCachedStokaUser } from './sessionDataCache'
@@ -202,7 +201,6 @@ function StokaWorkspace({
   onPermissionDebugExit: () => Promise<void>
   onUserPreferencesChange: (preferences: UserPreferenceUpdate) => void
 }) {
-  usePlanToolbarStack()
   const [activeView, setActiveView] = useViewState(readStoredActiveView(user))
   const [workbenchSubview, setWorkbenchSubview] = useState<WorkbenchSubview>(() => readWorkbenchSubview(user))
   useLayoutEffect(() => {
@@ -865,23 +863,7 @@ function StokaWorkspace({
         onExit={() => void exitPermissionDebug()}
         user={user}
       />
-      <FloatingToolbar bare className="stoka-plan-toolbar" label="全局计划工具">
-        <div className="stoka-plan-toolbar__actions">
-        {activeView !== 'plan_analysis' && (hasStokaPermission(user, 'entry.demands.read', [...CUSTOMER_OPERATION_ROLES]) || canAccessWorkbenchSubview('matrix', user)) ? (
-          <PlanScenarioControl customers={planningCustomers(data)} products={data.products} warehouses={data.warehouses}
-            editorRequest={planEditorRequest}
-            plans={data.customerPlans} canEdit={!isReadOnlyPreviewActive()} canPush={!isReadOnlyPreviewActive() && hasStokaPermission(user, 'entry.demands.write', [...CUSTOMER_OPERATION_ROLES]) && Boolean(planPublication.status)} publicationVersion={planPublication.status?.version ?? 0} personal={personalPlanActive} onApply={applyPlanAmplifications} onPreview={previewPlanAmplification}
-            loading={loading} loadError={loadError || planLoadError} onReload={() => { void (loadError ? reload() : refreshSharedPlans()) }} />
-        ) : null}
-        <PlanPublicationNotice notice={planPublication.notice} onAcknowledged={() => planPublication.setNotice(null)} onChanged={() => planPublication.reload(true)} />
-        {PLAN_MODEL_VIEWS.has(activeView) ? (
-          <PlanModelSelector
-            value={planModel}
-            onChange={(nextPlanModel) => void changePlanModel(nextPlanModel)}
-          />
-        ) : null}
-        </div>
-      </FloatingToolbar>
+      <PlanPublicationNotice notice={planPublication.notice} onAcknowledged={() => planPublication.setNotice(null)} onChanged={() => planPublication.reload(true)} />
       <ContentRefreshTransition preserveScroll={false} ready={!loading} transitionKey={activeView}>
         <Suspense fallback={<PageLoadingFallback />}>
           <div className="stoka-common-data-notices">
@@ -890,6 +872,40 @@ function StokaWorkspace({
           {renderActiveView()}
         </Suspense>
       </ContentRefreshTransition>
+      <PlanDock
+        customers={planningCustomers(data)}
+        loadError={loadError || planLoadError}
+        loading={loading}
+        modelSelector={
+          <PlanModelSelector
+            value={planModel}
+            onChange={(nextPlanModel) => void changePlanModel(nextPlanModel)}
+          />
+        }
+        personal={personalPlanActive}
+        planModel={planModel}
+        plans={data.customerPlans}
+        scenarioControl={
+          <PlanScenarioControl
+            customers={planningCustomers(data)}
+            products={data.products}
+            warehouses={data.warehouses}
+            editorRequest={planEditorRequest}
+            plans={data.customerPlans}
+            canEdit={!isReadOnlyPreviewActive()}
+            canPush={!isReadOnlyPreviewActive() && hasStokaPermission(user, 'entry.demands.write', [...CUSTOMER_OPERATION_ROLES]) && Boolean(planPublication.status)}
+            publicationVersion={planPublication.status?.version ?? 0}
+            personal={personalPlanActive}
+            onApply={applyPlanAmplifications}
+            onPreview={previewPlanAmplification}
+            loading={loading}
+            loadError={loadError || planLoadError}
+            onReload={() => { void (loadError ? reload() : refreshSharedPlans()) }}
+          />
+        }
+        showPlanModel={PLAN_MODEL_VIEWS.has(activeView)}
+        showPlanScenario={activeView !== 'plan_analysis' && (hasStokaPermission(user, 'entry.demands.read', [...CUSTOMER_OPERATION_ROLES]) || canAccessWorkbenchSubview('matrix', user))}
+      />
     </AppShell></FeishuSettingsProvider>
   )
 }

@@ -265,6 +265,7 @@ export function PlanScenarioControl({
     <FloatingAction
       active={showSummary || editorOpen}
       className="stoka-plan-scenario__trigger"
+      data-amplified={amplifiedCount > 0 ? 'true' : undefined}
       aria-controls={`${id}-summary`}
       aria-expanded={showSummary || editorOpen}
       aria-haspopup="dialog"
@@ -286,7 +287,7 @@ export function PlanScenarioControl({
       id={`${id}-summary`}
       label="计划放大概览"
       open={showSummary && !editorOpen}
-      placement="bottom-end"
+      placement="top-end"
       role="dialog"
       width={420}
       onClose={() => setShowSummary(false)}

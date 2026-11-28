@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   Check,
   ChevronDown,
@@ -161,23 +161,6 @@ export function CustomerOrdersPage({
   user?: User
   onUserPreferencesChange?: (preferences: DefaultCustomerPreference) => void
 }) {
-  const workspaceRef = useRef<HTMLDivElement>(null)
-  const [customerFilterTop, setCustomerFilterTop] = useState(0)
-  useEffect(() => {
-    const toolbar = workspaceRef.current?.closest('.main-area')?.querySelector<HTMLElement>('.stoka-plan-toolbar')
-    if (!toolbar) return
-    const measure = () =>
-      setCustomerFilterTop((Number.parseFloat(getComputedStyle(toolbar).top) || 0) + toolbar.getBoundingClientRect().height + 8)
-    measure()
-    const observer = new ResizeObserver(measure)
-    observer.observe(toolbar)
-    window.addEventListener('resize', measure)
-    return () => {
-      observer.disconnect()
-      window.removeEventListener('resize', measure)
-    }
-  }, [])
-
   const today = todayLocalDate()
   const defaultRange = useMemo(() => currentMonthRange(today), [today])
   const [startDate, setStartDate] = useState(defaultRange.startDate)
@@ -886,8 +869,8 @@ export function CustomerOrdersPage({
   )
 
   return (
-    <div className="plan-order-workspace customer-orders-workspace" ref={workspaceRef}>
-      <div className="plan-workspace-customer-filter" style={{ top: customerFilterTop }}>
+    <div className="plan-order-workspace customer-orders-workspace">
+      <div className="plan-workspace-customer-filter">
         <div
           className={
             isDefaultCustomer

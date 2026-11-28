@@ -4,7 +4,7 @@ import { ButtonGroup, CopyButton, InlineEdit, RollingNumber, SegmentedControl as
 import { NumericField } from '@trada/ui/form'
 import { CollapsiblePanel } from '@trada/ui/surfaces'
 import { RadioGroup } from '@trada/ui/radio'
-import { FloatingAction, FloatingPopover, FloatingToolbar } from '@trada/ui/floating'
+import { FloatingAction, FloatingPopover } from '@trada/ui/floating'
 import { FeishuMark, SyncStatusBar, SyncStatusReadout } from '@trada/ui/syncStatus'
 import {
   Button,
@@ -80,55 +80,64 @@ export function ComponentDemoPage() {
             </TableActions>
           </Stack>
         </Panel>
-        <Panel title="快捷工具区" titleHint="全局动作集中展示，摘要、菜单和说明使用同一套浮层交互。">
-          <FloatingToolbar label="快捷工具样例">
-            <FloatingAction
-              active={summaryOpen}
-              aria-controls={summaryId}
-              aria-expanded={summaryOpen}
-              aria-haspopup="dialog"
-              icon={<SlidersHorizontal aria-hidden="true" size={16} />}
-              label="查看摘要"
-              ref={summaryActionRef}
-              onClick={() => setSummaryOpen((current) => !current)}
-            />
-            <FloatingAction
-              active={menuOpen}
-              aria-controls={menuId}
-              aria-expanded={menuOpen}
-              aria-haspopup="menu"
-              label="选择视图"
-              ref={menuActionRef}
-              onClick={(event) => {
-                setMenuOpenedFromKeyboard(event.detail === 0)
-                setMenuOpen((current) => !current)
-              }}
-              onKeyDown={(event) => {
-                if (['ArrowDown', 'ArrowUp', 'Enter', ' '].includes(event.key)) {
-                  event.preventDefault()
-                  setMenuOpenedFromKeyboard(true)
-                  setMenuOpen(true)
-                }
-              }}
-            />
-            <FloatingAction
-              aria-describedby={tooltipId}
-              icon={<CircleHelp aria-hidden="true" size={16} />}
-              label="查看提示"
-              ref={tooltipActionRef}
-              onBlur={() => setTooltipOpen(false)}
-              onFocus={() => setTooltipOpen(true)}
-              onMouseEnter={() => setTooltipOpen(true)}
-              onMouseLeave={() => setTooltipOpen(false)}
-            />
-          </FloatingToolbar>
+        <Panel title="底栏粘性交付坞" titleHint="全局动作停靠于底栏，左侧呈现状态摘要、右侧收纳内联控制轨，浮层向上展开。">
+          <div className="stoka-plan-dock stoka-plan-dock--demo" role="group" aria-label="快捷工具样例">
+            <div className="stoka-plan-dock__left">
+              <span className="stoka-plan-dock__status">当前按原始客户计划（100%）运行</span>
+            </div>
+            <div className="stoka-plan-dock__right">
+              <div className="stoka-plan-dock__rail">
+                <FloatingAction
+                  active={summaryOpen}
+                  aria-controls={summaryId}
+                  aria-expanded={summaryOpen}
+                  aria-haspopup="dialog"
+                  icon={<SlidersHorizontal aria-hidden="true" size={16} />}
+                  label="查看摘要"
+                  ref={summaryActionRef}
+                  onClick={() => setSummaryOpen((current) => !current)}
+                />
+                <span className="stoka-plan-dock__sep" aria-hidden="true" />
+                <FloatingAction
+                  active={menuOpen}
+                  aria-controls={menuId}
+                  aria-expanded={menuOpen}
+                  aria-haspopup="menu"
+                  label="选择视图"
+                  ref={menuActionRef}
+                  onClick={(event) => {
+                    setMenuOpenedFromKeyboard(event.detail === 0)
+                    setMenuOpen((current) => !current)
+                  }}
+                  onKeyDown={(event) => {
+                    if (['ArrowDown', 'ArrowUp', 'Enter', ' '].includes(event.key)) {
+                      event.preventDefault()
+                      setMenuOpenedFromKeyboard(true)
+                      setMenuOpen(true)
+                    }
+                  }}
+                />
+                <span className="stoka-plan-dock__sep" aria-hidden="true" />
+                <FloatingAction
+                  aria-describedby={tooltipId}
+                  icon={<CircleHelp aria-hidden="true" size={16} />}
+                  label="查看提示"
+                  ref={tooltipActionRef}
+                  onBlur={() => setTooltipOpen(false)}
+                  onFocus={() => setTooltipOpen(true)}
+                  onMouseEnter={() => setTooltipOpen(true)}
+                  onMouseLeave={() => setTooltipOpen(false)}
+                />
+              </div>
+            </div>
+          </div>
           <FloatingPopover
             anchorRef={summaryActionRef}
             exclusiveGroup="stoka-component-demo"
             id={summaryId}
             label="本周计划摘要"
             open={summaryOpen}
-            placement="bottom-end"
+            placement="top-end"
             width={288}
             onClose={() => setSummaryOpen(false)}
           >
@@ -156,7 +165,7 @@ export function ComponentDemoPage() {
             initialFocus={menuOpenedFromKeyboard}
             label="选择摘要视图"
             open={menuOpen}
-            placement="bottom-end"
+            placement="top-end"
             role="menu"
             width={200}
             onClose={closeSummaryMenu}
@@ -185,7 +194,7 @@ export function ComponentDemoPage() {
             id={tooltipId}
             label="快捷工具提示"
             open={tooltipOpen}
-            placement="bottom"
+            placement="top"
             role="tooltip"
             width={220}
             onClose={() => setTooltipOpen(false)}
@@ -194,14 +203,12 @@ export function ComponentDemoPage() {
           </FloatingPopover>
         </Panel>
         <Panel title="同步状态" titleHint="只显示来源与真实状态或最近成功时间；详情在悬停、聚焦或点击后查看。">
-          <FloatingToolbar align="start" bare label="同步状态样例">
-            <SyncStatusBar label="同步状态样例">
-              <SyncStatusReadout icon={<Server aria-hidden="true" size={16} />} label="后端数据最近成功 15:42" value="15:42"
-                detail="后端数据：当前视角最近成功读取的时间（北京时间）。" />
-              <SyncStatusReadout icon={<FeishuMark />} label="飞书资料同步失败" value="失败" tone="danger"
-              detail="飞书资料同步最近一次失败，需在同步状态中核对原因。" />
-            </SyncStatusBar>
-          </FloatingToolbar>
+          <SyncStatusBar label="同步状态样例">
+            <SyncStatusReadout icon={<Server aria-hidden="true" size={16} />} label="后端数据最近成功 15:42" value="15:42"
+              detail="后端数据：当前视角最近成功读取的时间（北京时间）。" />
+            <SyncStatusReadout icon={<FeishuMark />} label="飞书资料同步失败" value="失败" tone="danger"
+            detail="飞书资料同步最近一次失败，需在同步状态中核对原因。" />
+          </SyncStatusBar>
         </Panel>
         <Panel title="表单脚手架" titleHint="FormGrid + FormSummary + FormActions 组合录入区">
           <FormGrid onSubmit={(event) => event.preventDefault()}>
