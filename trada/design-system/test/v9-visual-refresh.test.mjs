@@ -105,7 +105,7 @@ test('v9 portal ambient primitives export CharWaveCanvas, createCharWave, create
   assert.ok(MicroStatus && StatusBadge)
 })
 
-test('light-tint borderless secondary buttons, pure-underline horizontal tabs, and clean document tabs', () => {
+test('light-tint borderless secondary buttons and tactile step surface horizontal/document tabs (scheme 07)', () => {
   const inputsCss = readCss('../src/styles/inputs.css')
   const inputRules = collectCssRules(inputsCss)
   const secondaryRule = inputRules.find((r) => splitSelectorList(r.selector).includes('.secondary-button') && declarations(r).background)
@@ -116,24 +116,31 @@ test('light-tint borderless secondary buttons, pure-underline horizontal tabs, a
   assert.doesNotMatch(tabsCss, /\.trada-workspace-tabs__pill/)
   assert.doesNotMatch(tabsCss, /trada-wtabs-slide-/)
   assert.doesNotMatch(tabsCss, /inset 0 2px 0/)
+  assert.doesNotMatch(tabsCss, /inset 0 -2px 0/)
   assert.doesNotMatch(tabsCss, /:root\[data-theme-scheme="dark"\]\s+\.trada-workspace-tabs__bar--document/)
   assert.doesNotMatch(tabsCss, /:root\[data-theme-scheme="dark"\]\s+\.trada-workspace-tabs__doc-item/)
   const tabsRules = collectCssRules(tabsCss)
+  const indicatorRule = tabsRules.find((r) => splitSelectorList(r.selector).includes('.trada-workspace-tabs__indicator'))
+  assert.ok(indicatorRule)
+  assert.equal(declarations(indicatorRule).display, 'none')
   const docBarRule = tabsRules.find((r) => splitSelectorList(r.selector).includes('.trada-workspace-tabs__bar--document'))
   assert.ok(docBarRule)
-  assert.equal(declarations(docBarRule).padding, '4px var(--page-padding-x) 0')
+  assert.equal(declarations(docBarRule).padding, '8px var(--page-padding-x) 0')
   assert.equal(declarations(docBarRule).background, 'var(--color-app-bg)')
   const docItemRule = tabsRules.find((r) => splitSelectorList(r.selector).includes('.trada-workspace-tabs__doc-item'))
   assert.ok(docItemRule)
-  assert.equal(declarations(docItemRule).background, 'transparent')
+  assert.equal(declarations(docItemRule).background, 'var(--color-tab-inactive-bg)')
+  assert.equal(declarations(docItemRule)['box-shadow'], 'var(--input-inset-shadow)')
   const docActiveRule = tabsRules.find((r) => splitSelectorList(r.selector).includes('.trada-workspace-tabs__doc-item--active'))
   assert.ok(docActiveRule)
-  assert.equal(declarations(docActiveRule).background, 'transparent')
-  const docFallbackRule = tabsRules.find((r) => r.selector.includes('.trada-workspace-tabs__list--document:not(.trada-workspace-tabs__list--gliding)'))
-  assert.ok(docFallbackRule)
-  assert.equal(declarations(docFallbackRule)['box-shadow'], 'inset 0 -2px 0 var(--color-brand)')
-  const viewTabActiveBgRule = tabsRules.find((r) => r.selector.includes('.trada-workspace-tabs__tab:not(.trada-workspace-tabs__tab--document)[aria-selected="true"]'))
-  assert.equal(viewTabActiveBgRule, undefined)
+  assert.equal(declarations(docActiveRule).background, 'var(--color-surface)')
+  assert.equal(declarations(docActiveRule)['border-color'], 'var(--color-border-hairline)')
+  assert.equal(declarations(docActiveRule)['box-shadow'], 'var(--surface-rim-light), var(--shadow-tab-active)')
+  const viewTabActiveRule = tabsRules.find((r) => r.selector.includes('.trada-workspace-tabs__tab:not(.trada-workspace-tabs__tab--document)[aria-selected="true"]'))
+  assert.ok(viewTabActiveRule)
+  assert.equal(declarations(viewTabActiveRule).background, 'var(--color-surface)')
+  assert.equal(declarations(viewTabActiveRule)['border-color'], 'var(--color-border-hairline)')
+  assert.equal(declarations(viewTabActiveRule)['box-shadow'], 'var(--surface-rim-light), var(--shadow-tab-active)')
   const panelRule = tabsRules.find((r) => splitSelectorList(r.selector).includes('.trada-workspace-tabs__panel'))
   assert.ok(panelRule)
   assert.equal(declarations(panelRule)['overflow-x'], 'clip')
@@ -149,7 +156,7 @@ test('light-tint borderless secondary buttons, pure-underline horizontal tabs, a
     onCloseTab: () => {},
     onAddTab: () => {},
   }))
-  assert.ok(docTabsDoc.querySelector('.trada-workspace-tabs__indicator'))
+  assert.ok(docTabsDoc.querySelector('.trada-workspace-tabs__doc-item--active'))
 
   const viewTabsDoc = render(h(WorkspaceTabsPage, {
     title: '计划分析',
@@ -162,7 +169,7 @@ test('light-tint borderless secondary buttons, pure-underline horizontal tabs, a
     onChange: () => {},
   }, h('div', null, 'content')))
   assert.equal(viewTabsDoc.querySelector('.trada-workspace-tabs__pill'), null)
-  assert.ok(viewTabsDoc.querySelector('.trada-workspace-tabs__indicator'))
+  assert.ok(viewTabsDoc.querySelector('.trada-workspace-tabs__tab--active'))
 })
 
 test('WorkspaceTabsPage and ContentRefreshTransition emit directional horizontal classes on forward/backward switches', async () => {

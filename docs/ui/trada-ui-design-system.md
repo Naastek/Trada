@@ -148,8 +148,8 @@ Richer 是管理会计工作台，把采销业务事实、执行与成本、对�
 
 - **三级导航边界与横向标签层次**：
   - **L1 左侧托盘导航**（`AppShell` + `SidebarNavGroup` / `SidebarFolioGroup`）：专责切换独立业务功能模块与一级工作区（同步 URL `?view=`），禁止把独立业务模块藏进另一个页面的横向 Tab。
-  - **L2a 页内多单据标签栏**（`DocumentTabsBar` / `WorkspaceTabsPage variant="document"`）：仅在同一个左侧菜单页内常驻主列表并动态开合多份同构单据详情或编辑草稿，**严禁点击标签或 `+` 改变左侧托盘当前激活菜单**，也不跨多个左侧菜单共享同一条顶栏。顶栏与页面底色（`--color-app-bg`）融为一体、左右内边距对齐 `var(--page-padding-x)`（在 `WorkspaceTabsPage` 内通过负外边距铺满全宽），无独立灰底槽、标签底框或顶部黑条，仅以文字明暗与底部 `2px` `--color-brand` 滑动细线指示当前页签，保留固定钉、未保存草稿圆点、关闭 `×` 与新建 `+`。
-  - **L2b 页内子视图标签栏**（`WorkspaceTabsPage variant="default"`）：在同一个左侧菜单页内切换同级子板块（如系统设置分区、同一驾驶舱的分析视角），与页面底色一体衔接，无底框与选中色块，仅以文字明暗与底部 `2px` `--color-brand` 滑动细线指示当前页签；Tab 与记录选择写入可校验的 URL，切换时保留未保存提醒；窄屏允许 Tab 横向滚动。
+  - **L2a 页内多单据标签栏**（`DocumentTabsBar` / `WorkspaceTabsPage variant="document"`）：仅在同一个左侧菜单页内常驻主列表并动态开合多份同构单据详情或编辑草稿，**严禁点击标签或 `+` 改变左侧托盘当前激活菜单**，也不跨多个左侧菜单共享同一条顶栏。顶栏与页面底色（`--color-app-bg`）融为一体、左右内边距对齐 `var(--page-padding-x)`（在 `WorkspaceTabsPage` 内通过负外边距铺满全宽），采用「阶梯微压浮雕」材质分层——无通栏灰底槽、无顶部黑条、隐藏底部滑动细线，未激活标签轻微沉降于 `--color-tab-inactive-bg` 并带内凹微影 `--input-inset-shadow`，激活标签微凸为 `--color-surface` 暖白微压面板并配发丝细边 `--color-border-hairline`、顶缘微亮边 `--surface-rim-light` 与柔和外微影 `--shadow-tab-active`，保留固定钉、未保存草稿圆点、关闭 `×` 与新建 `+`。
+  - **L2b 页内子视图标签栏**（`WorkspaceTabsPage variant="default"`）：在同一个左侧菜单页内切换同级子板块（如系统设置分区、同一驾驶舱的分析视角），与页面底色一体衔接，与 L2a 共用同一套「阶梯微压浮雕」样式（沉降未激活态 vs 凸起 `--color-surface` 微压激活态，隐藏底部滑动细线）；Tab 与记录选择写入可校验的 URL，切换时保留未保存提醒；窄屏允许 Tab 横向滚动。
   - **L3 面板/工具栏筛选与分段器**（`SegmentedControl` / `ChoiceSelectControl`）：位于 `Panel` 标题栏或 `TableToolbar` 内，负责列表数据过滤（如地点集团、产品系列、状态范围），严禁把单纯的数据筛选做成顶层 `WorkspaceTabsPage` 导致相邻切页时顶栏忽隐忽现，也严禁各应用私写本地 Tab 样式。文档预览、对照编辑等确需并排工作的业务专用工作区按现有例外处理。
 - 每个软件首屏是实际工作界面，不是营销落地页。
 - 主导航按业务域分组，避免重复入口。设置类页面归入系统设置；Stoka 业务参数作为系统设置中的“业务参数”分区，不单独占用侧栏入口。
@@ -706,7 +706,7 @@ Trada 的动效只用于说明层级、状态变化和用户操作反馈，不�
 
 - 页面切换统一采用**方案 A 左右曲线动效**（曲线 `--trada-motion-ease-page: cubic-bezier(0.16, 1, 0.3, 1)`，零过冲）：
   - 左侧托盘切页：桌面端从右轻滑 `translateX(12px) -> 0`（`280ms`），窄屏 `translateX(8px) -> 0`（`220ms`）；
-  - 顶部横向标签（`WorkspaceTabsPage`）：按标签左右顺序双向联动微滑（向右切 `+10px -> 0`，向左切 `-10px -> 0`，`240ms`，窄屏 `±8px / 200ms`），与顶部滑线方向一致；
+  - 顶部横向标签（`WorkspaceTabsPage`）：按标签左右顺序双向联动微滑（向右切 `+10px -> 0`，向左切 `-10px -> 0`，`240ms`，窄屏 `±8px / 200ms`），与标签左右切换顺序一致；
   - 跨子应用跳转（`@view-transition`）：桌面端为 `.app-shell > .sidebar` 固定 `view-transition-name: trada-sidebar` 稳住深色侧栏，仅主舞台旧页左退 `-8px`（`180ms`）、新页右入 `+14px -> 0`（`300ms`）；
   - 右侧抽屉（`Drawer` / `DrillDrawer`）：统一 `translateX(24px) -> 0`（`220ms`）加遮罩，与页面 `12px` 无遮罩微滑保持 2:1 幅度与层级区分。
 - 固定定位与吸顶硬护栏：过渡容器常态严禁残留 `transform`、`filter` 或 `will-change: transform`，所有 DOM 位移关键帧一律使用 `animation-fill-mode: backwards` 并在结束后移除激活类（`#208` 护栏），严禁使用 `overflow-x: hidden` 破坏吸顶。

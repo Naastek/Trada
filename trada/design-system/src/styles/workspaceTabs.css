@@ -12,14 +12,14 @@
   gap: 12px;
   min-width: 0;
   min-height: calc(var(--trada-rail-height, 32px) + 12px);
-  padding: 4px 0 0;
+  padding: 6px 0 0;
   background: var(--color-app-bg);
   border-bottom: 1px solid var(--color-border-hairline);
 }
 
 .trada-workspace-tabs__bar--document {
-  min-height: calc(var(--trada-rail-height, 32px) + 8px);
-  padding: 4px var(--page-padding-x) 0;
+  min-height: calc(var(--trada-rail-height, 32px) + 12px);
+  padding: 8px var(--page-padding-x) 0;
   background: var(--color-app-bg);
   border-bottom: 1px solid var(--color-border-hairline);
 }
@@ -36,7 +36,7 @@
   height: auto;
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
   min-width: 0;
   max-width: 100%;
   overflow-x: auto;
@@ -44,44 +44,22 @@
   -webkit-overflow-scrolling: touch;
   scroll-snap-type: x proximity;
   scroll-padding-inline: 2px;
-  padding: 0 2px 4px;
+  padding: 2px 2px 8px;
 }
 
 .trada-workspace-tabs__list--document {
   align-items: center;
-  padding: 0 2px 4px;
-  gap: 4px;
+  padding: 2px 2px 8px;
+  gap: 6px;
 }
 
 .trada-workspace-tabs__list[data-can-scroll-x="true"] {
   padding-bottom: 12px;
 }
 
-.trada-workspace-tabs__list[data-can-scroll-x="true"] > .trada-workspace-tabs__indicator {
-  bottom: 10px;
-}
-
+/* Tactile Step Surface (Scheme 07): elevation contrast replaces the bottom glider line. */
 .trada-workspace-tabs__indicator {
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  height: 2px;
-  border-radius: 999px;
-  background: var(--color-brand);
-  opacity: 0;
-  pointer-events: none;
-  transition:
-    transform var(--trada-motion-duration-spring, 340ms) var(--trada-motion-ease-spring, ease-out),
-    width var(--trada-motion-duration-spring, 340ms) var(--trada-motion-ease-spring, ease-out),
-    opacity var(--trada-motion-duration-micro, 120ms) var(--trada-motion-ease-standard, ease-out);
-}
-
-.trada-workspace-tabs__list--gliding .trada-workspace-tabs__indicator {
-  opacity: 1;
-}
-
-.trada-workspace-tabs__indicator[data-instant="true"] {
-  transition: none;
+  display: none;
 }
 
 .trada-workspace-tabs__list[data-scrolled-x="false"][data-scrolled-x-end="true"] {
@@ -121,10 +99,11 @@
   justify-content: center;
   scroll-snap-align: start;
   gap: 6px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
+  padding: 0 11px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: var(--color-tab-inactive-bg);
+  box-shadow: var(--input-inset-shadow);
   color: var(--color-text-secondary);
   font: inherit;
   font-size: 13px;
@@ -134,13 +113,17 @@
   cursor: pointer;
   transition:
     color var(--trada-motion-duration-fast, 160ms) var(--trada-motion-ease-standard, ease-out),
-    background-color var(--trada-motion-duration-fast, 160ms) var(--trada-motion-ease-standard, ease-out);
+    background-color var(--trada-motion-duration-fast, 160ms) var(--trada-motion-ease-standard, ease-out),
+    border-color var(--trada-motion-duration-fast, 160ms) var(--trada-motion-ease-standard, ease-out),
+    box-shadow var(--trada-motion-duration-fast, 160ms) var(--trada-motion-ease-standard, ease-out),
+    transform var(--trada-motion-duration-fast, 160ms) var(--trada-motion-ease-standard, ease-out);
 }
 
 @media (hover: hover) and (pointer: fine) {
   .trada-workspace-tabs__tab:not(.trada-workspace-tabs__tab--document):hover:not([aria-selected="true"]) {
     color: var(--color-heading);
-    background: color-mix(in srgb, var(--color-text) 5%, transparent);
+    background: var(--color-tab-hover-bg);
+    transform: translateY(-0.5px);
   }
 }
 
@@ -149,11 +132,11 @@
   font-weight: 700;
 }
 
-/* Non-gliding (SSR / pre-measure) fallback for horizontal view tabs: pure bottom underline, no pill box. */
-.trada-workspace-tabs__list:not(.trada-workspace-tabs__list--gliding):not(.trada-workspace-tabs__list--document)
-  .trada-workspace-tabs__tab[aria-selected="true"] {
-  box-shadow: inset 0 -2px 0 var(--color-brand);
-  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+.trada-workspace-tabs__tab:not(.trada-workspace-tabs__tab--document)[aria-selected="true"] {
+  background: var(--color-surface);
+  border-color: var(--color-border-hairline);
+  box-shadow: var(--surface-rim-light), var(--shadow-tab-active);
+  transform: translateY(-1px);
 }
 
 .trada-workspace-tabs__tab:focus:not(:focus-visible) {
@@ -165,22 +148,28 @@
   outline-offset: 2px;
 }
 
-/* Multi-document open/close tabs: seamless page-integrated pure underline tabs with no card box or top bar. */
+/* Multi-document open/close tabs: Tactile Step Surface (Scheme 07) — recessed inactive vs raised warm-white active. */
 .trada-workspace-tabs__doc-item {
   position: relative;
   z-index: 1;
   display: inline-flex;
   align-items: center;
   flex: 0 0 auto;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  transition: background-color var(--trada-motion-duration-fast, 160ms) var(--trada-motion-ease-standard, ease-out);
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: var(--color-tab-inactive-bg);
+  box-shadow: var(--input-inset-shadow);
+  transition:
+    background-color var(--trada-motion-duration-fast, 160ms) var(--trada-motion-ease-standard, ease-out),
+    border-color var(--trada-motion-duration-fast, 160ms) var(--trada-motion-ease-standard, ease-out),
+    box-shadow var(--trada-motion-duration-fast, 160ms) var(--trada-motion-ease-standard, ease-out),
+    transform var(--trada-motion-duration-fast, 160ms) var(--trada-motion-ease-standard, ease-out);
 }
 
 @media (hover: hover) and (pointer: fine) {
   .trada-workspace-tabs__doc-item:hover:not(.trada-workspace-tabs__doc-item--active) {
-    background: color-mix(in srgb, var(--color-text) 5%, transparent);
+    background: var(--color-tab-hover-bg);
+    transform: translateY(-0.5px);
   }
 
   .trada-workspace-tabs__doc-item:hover:not(.trada-workspace-tabs__doc-item--active) .trada-workspace-tabs__tab--document {
@@ -190,29 +179,32 @@
 
 .trada-workspace-tabs__doc-item--active,
 .trada-workspace-tabs__doc-item--active:hover {
-  background: transparent;
-}
-
-/* Non-gliding (SSR / pre-measure) fallback for document tabs: pure bottom underline. */
-.trada-workspace-tabs__list--document:not(.trada-workspace-tabs__list--gliding)
-  .trada-workspace-tabs__doc-item--active {
-  box-shadow: inset 0 -2px 0 var(--color-brand);
-  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+  background: var(--color-surface);
+  border-color: var(--color-border-hairline);
+  box-shadow: var(--surface-rim-light), var(--shadow-tab-active);
+  transform: translateY(-1px);
 }
 
 .trada-workspace-tabs__tab--document {
   border: 0;
-  border-radius: var(--radius-sm);
+  border-radius: inherit;
   background: transparent;
+  box-shadow: none;
+  transform: none;
   font-size: 13px;
   font-weight: 600;
-  padding: 0 10px;
+  padding: 0 11px;
+}
+
+.trada-workspace-tabs__doc-item:has(.trada-workspace-tabs__close) .trada-workspace-tabs__tab--document {
+  padding-inline-end: 4px;
 }
 
 .trada-workspace-tabs__tab--document[aria-selected="true"] {
   background: transparent;
   border: 0;
   box-shadow: none;
+  transform: none;
   color: var(--color-brand-strong);
   font-weight: 700;
 }
@@ -244,7 +236,15 @@
   color: var(--color-text-muted);
   cursor: pointer;
   flex-shrink: 0;
-  transition: background-color 120ms ease, color 120ms ease;
+  opacity: 0.72;
+  transition: background-color 120ms ease, color 120ms ease, opacity 120ms ease;
+}
+
+.trada-workspace-tabs__doc-item:hover .trada-workspace-tabs__close,
+.trada-workspace-tabs__doc-item--active .trada-workspace-tabs__close,
+.trada-workspace-tabs__tab:hover .trada-workspace-tabs__close,
+.trada-workspace-tabs__tab[aria-selected="true"] .trada-workspace-tabs__close {
+  opacity: 1;
 }
 
 .trada-workspace-tabs__close:hover {
@@ -257,7 +257,7 @@
   place-items: center;
   width: 28px;
   height: 28px;
-  margin-inline-start: 4px;
+  margin-inline-start: 2px;
   padding: 0;
   border: 0;
   border-radius: 6px;
@@ -270,8 +270,8 @@
 }
 
 .trada-workspace-tabs__add:hover {
-  background: var(--color-surface-subtle);
-  color: var(--color-text);
+  background: color-mix(in srgb, var(--color-text) 7%, transparent);
+  color: var(--color-heading);
 }
 
 .trada-workspace-tabs__actions {
@@ -282,6 +282,7 @@
   gap: 10px;
   flex-wrap: wrap;
   min-height: var(--trada-rail-height, 32px);
+  padding-bottom: 6px;
 }
 
 .trada-workspace-tabs__panel {
@@ -343,7 +344,8 @@
 
 @media (prefers-reduced-motion: reduce) {
   .trada-workspace-tabs__indicator,
-  .trada-workspace-tabs__tab {
+  .trada-workspace-tabs__tab,
+  .trada-workspace-tabs__doc-item {
     transition: none;
   }
 
