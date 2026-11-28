@@ -234,12 +234,11 @@ export function DeletionNoticeCenter({
     }
   }
 
-  if (!identityKey) return null
-  const hasScopedFeed = feedIdentityRef.current === identityKey
+  const hasScopedFeed = Boolean(identityKey) && feedIdentityRef.current === identityKey
   const notices = hasScopedFeed ? feed?.notices ?? [] : []
   const canRestore = hasScopedFeed && feed?.canRestore === true
-  const noticePopoverOpen = open && openIdentityRef.current === identityKey
-  const scopedError = errorIdentityRef.current === identityKey ? error : ''
+  const noticePopoverOpen = Boolean(identityKey) && open && openIdentityRef.current === identityKey
+  const scopedError = Boolean(identityKey) && errorIdentityRef.current === identityKey ? error : ''
   const unread = notices.filter((notice) => !notice.readAt).length
 
   useEffect(() => () => {
@@ -262,6 +261,8 @@ export function DeletionNoticeCenter({
       }, 650)
     }
   }, [hasScopedFeed, unread])
+
+  if (!identityKey) return null
 
   const title = unread ? `资料变更通知，${unread} 条未读` : '资料变更通知'
   return <>
