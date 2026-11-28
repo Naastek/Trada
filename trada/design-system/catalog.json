@@ -261,8 +261,8 @@
           "import": "@trada/ui/floating"
         },
         {
-          "app": "folio",
-          "source": "frontend/apps/folio/src/App.tsx",
+          "app": "stoka",
+          "source": "frontend/apps/stoka/src/components/PlanModelSelector.tsx",
           "import": "@trada/ui/floating"
         }
       ],

@@ -134,7 +134,7 @@
 }
 
 @media (max-width: 1023px) {
-  .main-area:has(> .app-shell__main-viewport > .stoka-plan-dock) > .app-shell__main-viewport > .trada-content-transition {
+  .app-shell__main-viewport:has(> .stoka-plan-dock) > .trada-content-transition {
     padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px));
   }
 

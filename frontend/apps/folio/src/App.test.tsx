@@ -626,6 +626,7 @@ describe('Folio runtime', () => {
         ? json({ ...boot, records: [record, target] }) : json({}))
       renderFolio()
       const batch = await screen.findByRole('button', { name: /^批量修改$/ })
+      await screen.findByText('GRP-002')
       const checkbox = () => screen.queryByRole('checkbox', { name: '选择资料 · GRP-002' })
       expect(checkbox()).not.toBeInTheDocument()
       fireEvent.click(batch)

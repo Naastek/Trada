@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Archive, Check, ExternalLink, Pencil, Plus, Receipt, Trash2, Truck, Unlink } from 'lucide-react'
+import { Checkbox } from '@trada/ui/checkbox'
+import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import { Button, TextAction } from '@trada/ui/controls'
 import { Field, FormGrid, SelectField } from '@trada/ui/form'
 import { PageActions, Stack, TableActions } from '@trada/ui/layout'
@@ -374,16 +376,16 @@ export function DealDetailTabPanel({
           actions={
             isActive && !readOnly && ungroupedContracts.length > 0 ? (
               <div className="pacta-inline-actions">
-                <SelectField
+                <ChoiceSelectControl
                   label="待归组合同"
                   ariaLabel="选择待归组合同"
-                  value={addContractId}
-                  onChange={setAddContractId}
+                  selectedValues={addContractId ? [addContractId] : []}
+                  onSelectedValuesChange={(values) => setAddContractId(values[0] ?? '')}
                   options={ungroupedContracts.map((c) => ({
                     value: c.legalContractId,
                     label: `${dealDirectionPill(c).short} · ${c.contractNumber}${c.title && c.title !== c.contractNumber ? ` (${c.title})` : ''}`,
                   }))}
-                  emptyLabel="选择待归组合同…"
+                  allLabel="选择待归组合同…"
                 />
                 <Button
                   icon={<Plus size={14} aria-hidden="true" />}
@@ -655,21 +657,22 @@ export function NewDealTabPanel({
                 const checked = selectedContractIds.includes(contract.legalContractId)
                 return (
                   <li key={contract.legalContractId} className="pacta-deal-tree-card">
-                    <label className="pacta-deal-tree-card__main" style={{ cursor: 'pointer', flex: 1 }}>
-                      <input
-                        type="checkbox"
+                    <div className="pacta-deal-tree-card__main" style={{ flex: 1 }}>
+                      <Checkbox
                         checked={checked}
-                        onChange={() => toggleContract(contract.legalContractId)}
-                      />
-                      <span className={`pacta-dir-badge pacta-dir-badge--${pill.tone}`}>{pill.short}</span>
-                      <div className="pacta-cell-stack">
-                        <strong>{contract.title}</strong>
-                        <span className="pacta-cell-secondary">
-                          {contract.contractNumber}
-                          {contract.partyName ? ` · ${contract.partyName}` : ''}
-                        </span>
-                      </div>
-                    </label>
+                        ariaLabel={`选择待归组合同 ${contract.title}`}
+                        onCheckedChange={() => toggleContract(contract.legalContractId)}
+                      >
+                        <span className={`pacta-dir-badge pacta-dir-badge--${pill.tone}`}>{pill.short}</span>
+                        <div className="pacta-cell-stack">
+                          <strong>{contract.title}</strong>
+                          <span className="pacta-cell-secondary">
+                            {contract.contractNumber}
+                            {contract.partyName ? ` · ${contract.partyName}` : ''}
+                          </span>
+                        </div>
+                      </Checkbox>
+                    </div>
                   </li>
                 )
               })}
