@@ -1,9 +1,9 @@
 import { InvoiceGroupApprovalModal } from './InvoiceGroupApprovalModal'
 import { ScrollArea } from '@trada/ui/scrollArea'
 import { DndContext, DragOverlay, KeyboardSensor, PointerSensor, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from '@dnd-kit/core'
-import { AlertTriangle, ArrowDown, ArrowUp, Check, CheckCircle2, Copy, Download, FolderInput, Paperclip, RotateCw, Save, Send, Settings, SlidersHorizontal, Trash2, X, ZoomIn } from 'lucide-react'
+import { AlertTriangle, ArrowDown, ArrowUp, Check, CheckCircle2, Download, FolderInput, Paperclip, RotateCw, Save, Send, Settings, SlidersHorizontal, Trash2, X, ZoomIn } from 'lucide-react'
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type SetStateAction } from 'react'
-import { Button, TextAction } from '@trada/ui/controls'
+import { Button, CopyButton, TextAction } from '@trada/ui/controls'
 import { PageActions } from '@trada/ui/layout'
 import { Checkbox } from '@trada/ui/checkbox'
 import { FileInput, NumericField, SelectField, TextAreaField, TextAreaControl } from '@trada/ui/form'
@@ -66,7 +66,9 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
   const [resolvingId, setResolvingId] = useState('')
   const [reordering, setReordering] = useState(false)
   const [downloading, setDownloading] = useState<'both' | null>(null)
-  const [copying, setCopying] = useState(false)
+  const [exportProgress, setExportProgress] = useState<number | undefined>(undefined)
+  const [exportDone, setExportDone] = useState(false)
+  const exportDoneTimerRef = useRef<number | null>(null)
   const [feishuPreview, setFeishuPreview] = useState<FeishuPreview | null>(null)
   const [feishuReviewOpen, setFeishuReviewOpen] = useState(false)
   const [feishuConnectionId, setFeishuConnectionId] = useState('')
@@ -643,7 +645,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
   }
   async function removeBatch(batch: BatchSummary) {
     if (batch.id === data?.batch.id && batchMutationsBlocked) return
-    if (!(await confirm({ title: '删除报销批次', message: `确定删除“${batchLabel(batch)}”吗？`, impact: ['将永久删除批次中的全部文件和分类记录，并释放该账号的存储空间。'], confirmLabel: '删除批次' }))) return
+    if (!(await confirm({ title: '删除报销批次', message: `确定删除“${batchLabel(batch)}”吗？`, impact: ['将永久删除批次中的全部文件和分类记录，并释放该账号的存储空间。'], confirmLabel: '删除批次', confirmMode: 'hold' }))) return
     setDeletingBatchId(batch.id); setError('')
     try {
       await deleteBatch(batch.id)
@@ -707,7 +709,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
     if (!data || deletingItemId || batchMutationsBlocked || duplicateGroups.length === 0) return
     const plans = duplicateGroups.map((group) => { const keep = automaticDuplicateKeeper(group.members); return { keep, discards: group.members.filter((item) => item.id !== keep.id) } })
     const discardCount = plans.reduce((total, plan) => total + plan.discards.length, 0)
-    if (!(await confirm({ title: '自动处理全部重复票据', message: `将处理 ${plans.length} 组重复票据：每组保留当前排序最前的一张（同序时保留最早上传的一张），共删除其余 ${discardCount} 张。`, impact: ['被判定为重复的其余文件及分类记录将被永久删除；如需自行选择保留项，请取消后逐组处理。'], confirmLabel: '自动保留并删除重复项' }))) return
+    if (!(await confirm({ title: '自动处理全部重复票据', message: `将处理 ${plans.length} 组重复票据：每组保留当前排序最前的一张（同序时保留最早上传的一张），共删除其余 ${discardCount} 张。`, impact: ['被判定为重复的其余文件及分类记录将被永久删除；如需自行选择保留项，请取消后逐组处理。'], confirmLabel: '自动保留并删除重复项', confirmMode: 'hold' }))) return
     const batchId = data.batch.id
     const deletedIds = new Set<string>()
     const failedNames: string[] = []
@@ -744,7 +746,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
   async function removeSelectedItems(itemsToDelete: BatchItem[]) {
     if (!data || deletingItemId || batchMutationsBlocked || itemsToDelete.length === 0) return
     closeCategoryMenu()
-    if (!(await confirm({ title: '删除所选发票', message: `确定从当前批次删除所选的 ${itemsToDelete.length} 张发票吗？`, impact: ['将永久删除这些文件及其分类记录；如有已关联行程单，会转为待重新关联。'], confirmLabel: '删除所选项目' }))) return
+    if (!(await confirm({ title: '删除所选发票', message: `确定从当前批次删除所选的 ${itemsToDelete.length} 张发票吗？`, impact: ['将永久删除这些文件及其分类记录；如有已关联行程单，会转为待重新关联。'], confirmLabel: '删除所选项目', confirmMode: 'hold' }))) return
     const batchId = data.batch.id
     const deletedIds = new Set<string>()
     const failedNames: string[] = []
@@ -795,27 +797,32 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
     link.click()
     URL.revokeObjectURL(url)
   }
+  useEffect(() => () => {
+    if (exportDoneTimerRef.current !== null) window.clearTimeout(exportDoneTimerRef.current)
+  }, [])
   async function downloadBoth() {
     if (!data || exportBlocked) return
-    setDownloading('both'); setError('')
+    if (exportDoneTimerRef.current !== null) {
+      window.clearTimeout(exportDoneTimerRef.current)
+      exportDoneTimerRef.current = null
+    }
+    setExportDone(false)
+    setDownloading('both'); setExportProgress(18); setError('')
     try {
       const xlsx = await downloadBatchExport(data.batch.id, 'xlsx')
+      setExportProgress(62)
       const pdf = await downloadBatchExport(data.batch.id, 'pdf')
       saveDownload(xlsx, '报销明细.xlsx')
       saveDownload(pdf, '报销附件.pdf')
+      setExportProgress(undefined)
+      setExportDone(true)
+      exportDoneTimerRef.current = window.setTimeout(() => {
+        exportDoneTimerRef.current = null
+        setExportDone(false)
+      }, 1500)
     }
-    catch (cause) { setError(errorMessage(cause, '导出文件失败')) }
+    catch (cause) { setExportProgress(undefined); setError(errorMessage(cause, '导出文件失败')) }
     finally { setDownloading(null) }
-  }
-  async function copyReimbursementInfo() {
-    if (!data || exportBlocked || copying) return
-    setCopying(true); setError('')
-    try {
-      if (!navigator.clipboard?.writeText) throw new Error('当前浏览器不支持复制到剪贴板')
-      await navigator.clipboard.writeText(reimbursementCopyText(currentUserName, exportItems, categoryNames))
-      dispatchExpensesToast('已复制报销信息。', 'success')
-    } catch (cause) { setError(errorMessage(cause, '复制报销信息失败')) }
-    finally { setCopying(false) }
   }
   function closeSubmissionReview() {
     if (submissionInFlight.current) return
@@ -1061,7 +1068,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
     onDelete: (item: BatchItem) => void removeItem(item), onOpenCategoryMenu: openCategoryMenu,
     onSelect: requestDetailSelection, onToggle: toggleBatchSelection, selectedItemId: selectedItem?.id ?? null, selectedItemIds,
   }
-  const classificationBoard = restoringBatch ? <LoadingState message="正在加载批次分类结果..." /> : <DndContext
+  const classificationBoard = restoringBatch ? <LoadingState motif="document" message="正在加载批次分类结果..." /> : <DndContext
     accessibility={{ screenReaderInstructions: { draggable: '按空格键拾取文件，再用方向键选择目标分类，按空格键放下。勾选多张发票后，拖动任意一张已选发票可批量移动或分组。也可以聚焦卡片后按 Shift 加 F10 打开分类菜单。' } }}
     collisionDetection={pointerFirstCollisionDetection}
     sensors={sensors}
@@ -1105,7 +1112,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
     </DragOverlay>
   </DndContext>
 
-  if (!hasPresentedWorkbench && requestedBatchId && data?.batch.id !== requestedBatchId) return <div className="workbench"><LoadingState message="正在恢复报销批次..." /></div>
+  if (!hasPresentedWorkbench && requestedBatchId && data?.batch.id !== requestedBatchId) return <div className="workbench"><LoadingState motif="document" message="正在恢复报销批次..." /></div>
 
   function openSummarySettings() {
     const trigger = summaryHostRef.current?.querySelector<HTMLButtonElement>('.trada-dynamic-summary__actions button:last-of-type')
@@ -1150,7 +1157,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
     <section className="workbench-overview" aria-labelledby="workbench-title">
       <div className="workbench-overview__primary">
         <div className="workbench-overview__identity">
-          {readOnlyApproval ? <span className="workbench-overview__eyebrow">审批记录，只读</span> : data?.batch.feishuRevision ? <span className="workbench-overview__eyebrow">退回修改{data.batch.feishuRevision.serialNumber ? `，编号 ${data.batch.feishuRevision.serialNumber}` : ''}</span> : null}
+          {readOnlyApproval ? <span className="workbench-overview__eyebrow">审批记录，只读</span> : data?.batch.feishuRevision ? <span className="workbench-overview__eyebrow">退回修改{data.batch.feishuRevision.serialNumber ? <>，编号 {data.batch.feishuRevision.serialNumber} <CopyButton iconOnly label="复制审批编号" value={data.batch.feishuRevision.serialNumber} /></> : ''}</span> : null}
           <h2 id="workbench-title">{data ? batchLabel(data.batch) : restoringBatch ? '正在恢复报销批次' : '新报销批次'}</h2>
         </div>
       </div>
@@ -1163,8 +1170,8 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
       {readOnlyApproval ? <div className="workbench-readonly-banner" role="status"><span><strong>正在查看已提交报销</strong><small>审批状态：{{ pending: '审批中', approved: '已通过', rejected: '已拒绝', canceled: '已撤销', returned: '已退回' }[readOnlyApproval.status]}。此处仅供核对，不能修改或再次提交。</small></span><Button onClick={onCloseReadOnly}>返回审批进展</Button></div> : <div className="workbench-export-actions">
         <div className="workbench-export-actions__bar">
           <Button aria-label="收款账户" className={receiptAccountMissing ? 'workbench-receipt-account-btn--missing' : undefined} icon={receiptAccountMissing ? <AlertTriangle size={15} /> : <Settings size={15} />} title={receiptAccountMissing ? '收款账户未填写，填写后才可提交报销' : undefined} onClick={() => void openReceiptAccountSettings()}>收款账户{receiptAccountMissing ? <span className="workbench-receipt-account-badge">未填写</span> : null}</Button>
-          <Button aria-label="一键复制信息" disabled={exportBlocked || copying} icon={<Copy size={15} />} onClick={() => void copyReimbursementInfo()}>{copying ? '正在复制…' : '复制信息'}</Button>
-          <Button aria-label="同时导出 Excel 和 PDF" disabled={exportBlocked} icon={<Download size={15} />} onClick={() => void downloadBoth()}>{downloading === 'both' ? '正在导出两个文件…' : '导出 Excel + PDF'}</Button>
+          <CopyButton aria-label="一键复制信息" copiedLabel="已复制" disabled={exportBlocked} getValue={() => { if (!data || exportBlocked) return null; setError(''); return reimbursementCopyText(currentUserName, exportItems, categoryNames) }} label="复制信息" onCopyError={() => setError('复制报销信息失败，当前浏览器不支持或无权访问剪贴板')} />
+          <Button aria-label="同时导出 Excel 和 PDF" disabled={exportBlocked} done={exportDone} doneLabel="已导出" icon={<Download size={15} />} loading={downloading === 'both'} loadingLabel="正在导出两个文件…" progress={exportProgress} onClick={() => void downloadBoth()}>导出 Excel + PDF</Button>
           <Button aria-label="摘要设置" icon={<SlidersHorizontal size={15} />} onClick={openSummarySettings}>摘要设置</Button>
           {receiptPending ? <Button aria-describedby={submissionStatusId} disabled={reconciling || feishuSubmitting} icon={<RotateCw size={15} />} variant="primary" onClick={() => void checkSubmissionReceipt()}>{reconciling ? '正在核对回执…' : '核对回执'}</Button> : <Button aria-describedby={submissionRequirementText ? submissionStatusId : undefined} aria-label={data?.batch.feishuRevision ? '重新提交原飞书审批' : '核对并提交飞书报销'} disabled={exportBlocked || receiptAccountMissing || feishuSubmitting || !workflowTarget.ready} icon={<Send size={15} />} variant="primary" onClick={() => void submitToFeishu()} loading={feishuSubmitting}>{data?.batch.feishuRevision ? '重新提交原审批' : '核对并提交'}</Button>}
         </div>
@@ -1181,7 +1188,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
       {!readOnlyApproval && data?.batch.feishuRevision ? <div className="workbench-revision-banner" role="status"><strong>退回意见</strong><small>{data.batch.feishuRevision.returnReason || '请修改报销资料，核对后重新提交原审批。'}</small></div> : null}
     </section>
     {error ? <ErrorState message={error} action={authoritativeFetchFailed && data ? <Button onClick={() => void refreshBatch(data.batch.id)}>重试加载</Button> : <Button onClick={() => setError('')}>关闭</Button>} /> : null}
-    {loading ? <LoadingState message="正在加载批次分类结果..." /> : null}
+    {loading ? <LoadingState motif="document" message="正在加载批次分类结果..." /> : null}
     <div className="workbench-flow" data-mobile-pane={mobilePane}>
       <div className="workbench-mobile-tabs" role="tablist" aria-label="工作台视图切换">
         <button aria-selected={mobilePane === 'queue'} className={mobilePane === 'queue' ? 'workbench-mobile-tab workbench-mobile-tab--active' : 'workbench-mobile-tab'} role="tab" type="button" onClick={() => setMobilePane('queue')}>文件队列{exportItems.length ? ` (${exportItems.length})` : ''}</button>
@@ -1241,7 +1248,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
     <Modal className="receipt-account-modal" mobilePresentation="sheet" open={receiptAccountOpen} title="收款账户" onClose={() => { if (!receiptAccountSaving) setReceiptAccountOpen(false) }}>
       <p className="receipt-account-modal__hint">该设置仅属于当前用户（也可在侧栏「偏好设置」中维护）。请完整保留三行格式，提交飞书审批时会自动填入“报销款收款账户”。</p>
       {receiptAccountError ? <ErrorState message={receiptAccountError} action={receiptAccountLoading ? undefined : <Button onClick={() => void openReceiptAccountSettings()}>重试</Button>} /> : null}
-      {receiptAccountLoading ? <LoadingState message="正在加载收款账户…" /> : <TextAreaField id="receipt-account-value" label="报销款收款账户" maxLength={1000} rows={6} value={receiptAccountValue} onChange={setReceiptAccountValue} />}
+      {receiptAccountLoading ? <LoadingState motif="sync" message="正在加载收款账户…" /> : <TextAreaField id="receipt-account-value" label="报销款收款账户" maxLength={1000} rows={6} value={receiptAccountValue} onChange={setReceiptAccountValue} />}
       <ModalActions align="end"><Button disabled={receiptAccountLoading || receiptAccountSaving} icon={<Save size={15} />} variant="primary" onClick={() => void persistReceiptAccountSettings()} loading={receiptAccountSaving}>{'保存收款账户'}</Button><Button disabled={receiptAccountSaving} onClick={() => setReceiptAccountOpen(false)}>取消</Button></ModalActions>
     </Modal>
     {data && bindingGroup ? <InvoiceGroupApprovalModal key={`${data.batch.id}:${bindingGroup.id}`} batch={data.batch} group={bindingGroup} title={`关联审批，发票组 ${invoiceGroups.indexOf(bindingGroup) + 1}`} disabled={batchMutationsBlocked} saving={groupSaving} onChange={persistInvoiceGroups} onClose={() => setBindingGroupId(null)} /> : null}

@@ -205,6 +205,7 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin, onOpenIdent
       message: `将删除“${name || '未命名飞书连接'}”的草稿配置。正式启用的飞书连接不会被删除。`,
       impact: ['草稿中的连接名称、凭据和字段映射将被清除。', '此操作不会解除任何已启用连接的账号绑定。'],
       confirmLabel: '删除草稿',
+      confirmMode: 'hold',
     })
     if (!confirmed) return
     formalSaveInFlightRef.current = true
@@ -265,7 +266,7 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin, onOpenIdent
     { id: 'approval-sync', label: '审批同步待处理', value: `${eventSyncAttention} 项`, severity: eventSyncAttention ? 'attention' : 'normal', state: summaryState, active: eventSyncAttention > 0, priority: 5 },
   ]
 
-  if (loading) return <LoadingState message="正在读取飞书集成配置…" />
+  if (loading) return <LoadingState motif="sync" message="正在读取飞书集成配置…" />
   return <div className={`feishu-integration${compactAdminView ? ' feishu-integration--compact' : ''}`}>
     {error ? <ErrorState message={error} action={<Button onClick={() => setError('')}>关闭</Button>} /> : null}
     {notice ? <SuccessState message={notice} /> : null}
@@ -321,14 +322,14 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin, onOpenIdent
                   <Field disabled id="feishu-app-secret" label="App Secret（已加密保存）" readOnly value={MASKED_APP_SECRET} onChange={() => undefined} />
                   <Button icon={<KeyRound size={15} />} onClick={() => setAppSecretEditing(true)}>重新填写 App Secret</Button>
                 </> : <>
-                  <Field autoComplete="new-password" id="feishu-app-secret" label={appSecretConfigured ? '新 App Secret' : 'App Secret'} type="password" value={draft.appSecret} onChange={(value) => setDraft((current) => ({ ...current, appSecret: value }))} />
+                  <Field autoComplete="new-password" id="feishu-app-secret" label={appSecretConfigured ? '新 App Secret' : 'App Secret'} revealable type="password" value={draft.appSecret} onChange={(value) => setDraft((current) => ({ ...current, appSecret: value }))} />
                   {appSecretConfigured ? <Button icon={<X size={15} />} onClick={() => { setDraft((current) => ({ ...current, appSecret: '' })); setAppSecretEditing(false) }}>取消更换</Button> : null}
                 </>}</div>
                 <div className="feishu-credential-field">{verificationTokenConfigured && !verificationTokenEditing ? <>
                   <Field disabled id="feishu-verification-token" label="Verification Token（已加密保存）" readOnly value={MASKED_APP_SECRET} onChange={() => undefined} />
                   <Button icon={<KeyRound size={15} />} onClick={() => setVerificationTokenEditing(true)}>重新填写 Verification Token</Button>
                 </> : <>
-                  <Field autoComplete="new-password" id="feishu-verification-token" label={verificationTokenConfigured ? '新 Verification Token' : 'Verification Token'} type="password" value={draft.verificationToken} onChange={(value) => setDraft((current) => ({ ...current, verificationToken: value }))} />
+                  <Field autoComplete="new-password" id="feishu-verification-token" label={verificationTokenConfigured ? '新 Verification Token' : 'Verification Token'} revealable type="password" value={draft.verificationToken} onChange={(value) => setDraft((current) => ({ ...current, verificationToken: value }))} />
                   {verificationTokenConfigured ? <Button icon={<X size={15} />} onClick={() => { setDraft((current) => ({ ...current, verificationToken: '' })); setVerificationTokenEditing(false) }}>取消更换 Verification Token</Button> : null}
                 </>}</div>
               </div>

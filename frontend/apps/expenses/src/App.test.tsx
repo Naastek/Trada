@@ -530,7 +530,10 @@ describe('Expenses app', () => {
     expect(screen.getByText('rules.json')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '确认导入' }))
     await screen.findByRole('heading', { name: '导入规则备份' })
-    fireEvent.click(screen.getAllByRole('button', { name: '确认导入' }).at(-1)!)
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    fireEvent.pointerDown(screen.getAllByRole('button', { name: '确认导入' }).at(-1)!, { button: 0, pointerId: 1 })
+    await act(async () => { await vi.advanceTimersByTimeAsync(950) })
+    vi.useRealTimers()
 
     await waitFor(() => expect(screen.queryByRole('heading', { name: '规则备份与导入' })).not.toBeInTheDocument())
 

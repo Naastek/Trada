@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { ToastProvider } from '@trada/ui/toast'
 import { Workbench } from './Workbench'
@@ -415,7 +415,10 @@ describe('Workbench', () => {
     await screen.findByRole('button', { name: '拖动 交通发票.pdf 以调整分类' })
     fireEvent.click(screen.getByRole('button', { name: /关闭 未命名批次/ }))
     expect(await screen.findByRole('heading', { name: '删除报销批次' })).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '删除批次' }))
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    fireEvent.pointerDown(screen.getByRole('button', { name: '删除批次' }), { button: 0, pointerId: 1 })
+    await act(async () => { await vi.advanceTimersByTimeAsync(950) })
+    vi.useRealTimers()
 
     await waitFor(() => expect(api.deleteBatch).toHaveBeenCalledWith(batch.id))
     expect(onActiveBatchChange).toHaveBeenLastCalledWith(null)

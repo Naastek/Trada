@@ -434,7 +434,7 @@ export function SubmissionReviewModal({
         <section className="submission-review__connection" aria-label="本次审批连接">
           {connectionId ? <small role="status">{isRevision ? '沿原审批重新提交，审批连接和审批流程保持不变。' : `提交至：${selectedConnectionName}`}</small> : null}
         </section>
-        {error ? <ErrorState message={error} action={onRetry ? <Button onClick={onRetry}>重新加载</Button> : undefined} /> : loadingConnection ? <LoadingState message="正在加载飞书提交信息…" /> : <p>请关闭窗口，在批次顶部选择报销流程。</p>}
+        {error ? <ErrorState message={error} action={onRetry ? <Button onClick={onRetry}>重新加载</Button> : undefined} /> : loadingConnection ? <LoadingState motif="sync" message="正在加载飞书提交信息…" /> : <p>请关闭窗口，在批次顶部选择报销流程。</p>}
         <Button onClick={onClose}>取消</Button>
       </ScrollArea>
     </Modal>
@@ -455,7 +455,7 @@ export function SubmissionReviewModal({
       </div>
       <div className="submission-review__header">
         {loadingConnection || isRevision ? <section className="submission-review__connection" aria-label="本次审批连接">
-          {loadingConnection ? <LoadingState variant="inline" message="正在加载所选报销流程…" /> : null}
+          {loadingConnection ? <LoadingState motif="sync" variant="inline" message="正在加载所选报销流程…" /> : null}
           {isRevision ? <div className="submission-review__revision-note" role="status"><small>沿原审批重新提交{revision?.serialNumber ? `（编号 ${revision.serialNumber}）` : ''}，审批连接和审批流程保持不变。</small>{revision?.returnReason ? <small>退回意见：{revision.returnReason}</small> : null}</div> : null}
         </section> : null}
         <section aria-label="预览与提交操作" className="submission-review__preview-controls">

@@ -63,7 +63,8 @@ describe('Workbench', () => {
       '交通费：¥48.00，共 1 张发票',
       '差旅费：¥120.50，共 2 张发票',
     ].join('\n')))
-    expect(screen.getByText('已复制报销信息。')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '一键复制信息' })).toHaveAttribute('data-copied', 'true')
+    expect(screen.getAllByRole('status').some((element) => element.textContent === '已复制')).toBe(true)
   })
 
   it('disables other batch mutations while an export download is in progress', async () => {

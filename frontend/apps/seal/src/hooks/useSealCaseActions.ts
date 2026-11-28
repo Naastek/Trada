@@ -138,6 +138,7 @@ export function useSealCaseActions({ activeCase, activeCaseId, activeSealUsers, 
         ? '该飞书待办记录、合同文件和已放置的用印图层都会被清除，且不能恢复。'
         : '该草稿记录、上传文件和图层都会被清除，且不能恢复。'],
       confirmLabel: `删除${itemLabel}`,
+      confirmMode: 'hold',
     })
     if (!confirmed) return
     setIsSaving(true)

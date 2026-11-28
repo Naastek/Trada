@@ -1,4 +1,4 @@
-import { Button } from '@trada/ui/controls'
+import { Button, CopyButton } from '@trada/ui/controls'
 import { FileInput,SelectField,TextAreaControl } from '@trada/ui/form'
 import { ScrollArea } from '@trada/ui/scrollArea'
 import { ErrorState,LoadingState } from '@trada/ui/states'
@@ -230,7 +230,7 @@ export function WorkbenchView({
               ) : null}
               {!paperReady && !localDraftFiles.sourcePreviewUrl ? paperPreparationError
                 ? <ErrorState title="纸张尺寸校准失败" message={paperPreparationError} action={<Button onClick={() => setPaperPreparationAttempt((value) => value + 1)}>重试</Button>} />
-                : <LoadingState message="正在校准纸张尺寸" /> : <PdfWorkspace
+                : <LoadingState motif="document" message="正在校准纸张尺寸" /> : <PdfWorkspace
                 assets={enabledAssets}
                 layers={layers}
                 pdfUrl={pdfUrl}
@@ -257,7 +257,7 @@ export function WorkbenchView({
                     <div><dt>用印事由</dt><dd>{activeCase.sealReason || '-'}</dd></div>
                     <div><dt>公司主体</dt><dd>{activeCase.companyName || '-'}</dd></div>
                     {!activeFeishuBatch ? <div><dt>审批附件</dt><dd><TaskAttachmentNames attachments={taskAttachments(activeCase)} /></dd></div> : null}
-                    <div><dt>审批编号</dt><dd>{activeCase.feishuInstanceCode || '-'}</dd></div>
+                    <div><dt>审批编号</dt><dd>{activeCase.feishuInstanceCode || '-'}{activeCase.feishuInstanceCode ? <CopyButton iconOnly label="复制审批编号" value={activeCase.feishuInstanceCode} /> : null}</dd></div>
                     {Array.isArray(activeCase.summaryJson?.offlineStampOptionIds) && activeCase.summaryJson.offlineStampOptionIds.length > 0 ? (
                       <div><dt>线下用章</dt><dd>另有 {activeCase.summaryJson.offlineStampOptionIds.length} 项未进入 Seal，仍需按飞书审批在线下办理，不代表已完成。</dd></div>
                     ) : null}
@@ -449,6 +449,7 @@ export function WorkbenchView({
                   <Button
                     disabled={isSaving || batchStampRequirementsBlocked || layersDirty || !activeFeishuBatch.allCompleted || !activeFeishuBatch.canFinalize || !canFinalizeCases}
                     icon={<Archive size={15} />}
+                    loading={isSaving}
                     variant="primary"
                     onClick={() => void finalizeCurrentFeishuBatch()}
                   >

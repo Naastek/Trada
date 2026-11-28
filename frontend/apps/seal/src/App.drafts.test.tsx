@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('./components/PdfWorkspace', () => ({
@@ -102,7 +102,10 @@ describe('Seal draft workflow', () => {
     fireEvent.click(within(draftBox).getByRole('button', { name: '删除草稿 6.8批次，鹰嘴豆奶(1)' }))
     const deleteDialog = await screen.findByRole('dialog', { name: '彻底删除草稿' })
     expect(confirmSpy).not.toHaveBeenCalled()
-    fireEvent.click(within(deleteDialog).getByRole('button', { name: '删除草稿' }))
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    fireEvent.pointerDown(within(deleteDialog).getByRole('button', { name: '删除草稿' }), { button: 0, pointerId: 1 })
+    await act(async () => { await vi.advanceTimersByTimeAsync(950) })
+    vi.useRealTimers()
 
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
@@ -182,7 +185,10 @@ describe('Seal draft workflow', () => {
     expect(within(closeDialog).getByRole('button', { name: '关闭任务' })).toBeDisabled()
     fireEvent.click(within(closeDialog).getByRole('combobox', { name: '关闭原因' }))
     fireEvent.click(await screen.findByRole('option', { name: '实体印章已用印' }))
-    fireEvent.click(within(closeDialog).getByRole('button', { name: '关闭任务' }))
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    fireEvent.pointerDown(within(closeDialog).getByRole('button', { name: '关闭任务' }), { button: 0, pointerId: 1 })
+    await act(async () => { await vi.advanceTimersByTimeAsync(950) })
+    vi.useRealTimers()
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
       '/trada/seal/api/cases/case-1/close',

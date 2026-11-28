@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { ToastProvider } from '@trada/ui/toast'
 import { Workbench } from './Workbench'
@@ -78,7 +78,10 @@ describe('Workbench duplicate warnings', () => {
   fireEvent.click(screen.getByRole('button', { name: '自动保留每组首张重复票据' }))
   expect(await screen.findByRole('heading', { name: '自动处理全部重复票据' })).toBeInTheDocument()
   expect(screen.getByText('将处理 2 组重复票据：每组保留当前排序最前的一张（同序时保留最早上传的一张），共删除其余 2 张。')).toBeInTheDocument()
-  fireEvent.click(screen.getByRole('button', { name: '自动保留并删除重复项' }))
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  fireEvent.pointerDown(screen.getByRole('button', { name: '自动保留并删除重复项' }), { button: 0, pointerId: 1 })
+  await act(async () => { await vi.advanceTimersByTimeAsync(950) })
+  vi.useRealTimers()
 
   await waitFor(() => expect(api.deleteBatchItem).toHaveBeenCalledTimes(2))
   expect(api.deleteBatchItem).toHaveBeenNthCalledWith(1, batch.id, laterOriginal.id)
@@ -102,7 +105,11 @@ describe('Workbench duplicate warnings', () => {
 
   expect(await screen.findByText('疑似重复票据（1 组）')).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: '自动保留每组首张重复票据' }))
-  fireEvent.click(await screen.findByRole('button', { name: '自动保留并删除重复项' }))
+  const confirmButton = await screen.findByRole('button', { name: '自动保留并删除重复项' })
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  fireEvent.pointerDown(confirmButton, { button: 0, pointerId: 1 })
+  await act(async () => { await vi.advanceTimersByTimeAsync(950) })
+  vi.useRealTimers()
 
   expect(await screen.findByText(/删除后刷新失败；当前批次操作保持禁用。 删除结果：已删除 1 张，另有 1 张删除失败（第二张副本.pdf）。/)).toBeInTheDocument()
   expect(screen.getByRole('button', { name: '追加并自动分类' })).toBeDisabled()

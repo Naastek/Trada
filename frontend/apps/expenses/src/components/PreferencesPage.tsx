@@ -96,7 +96,7 @@ export function PreferencesPage({ onDirtyChange }: { onDirtyChange?: (dirty: boo
           />
         ) : null}
         {receiptLoading ? (
-          <LoadingState message="正在加载收款账户…" />
+          <LoadingState motif="sync" message="正在加载收款账户…" />
         ) : (
           <div className="stack stack--compact">
             <TextAreaField
@@ -134,7 +134,7 @@ export function PreferencesPage({ onDirtyChange }: { onDirtyChange?: (dirty: boo
           />
         ) : null}
         {feishuLoading ? (
-          <LoadingState message="正在加载报销流程…" />
+          <LoadingState motif="sync" message="正在加载报销流程…" />
         ) : currentDefault ? (
           <div className="stack stack--compact">
             <p className="muted">

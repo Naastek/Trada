@@ -204,6 +204,7 @@ export function useStampLibrary({ ALL_STAMP_FOLDER_ID, UNFILED_STAMP_FOLDER_ID, 
         '已导出的归档 PDF 不受影响。',
       ],
       confirmLabel: '删除印章',
+      confirmMode: 'hold',
     })
     if (!confirmed) return
     setIsSaving(true)
