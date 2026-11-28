@@ -147,29 +147,6 @@
   flex: 0 1 190px;
 }
 
-.plan-order-grain-control .segmented-control {
-  width: max-content;
-  max-width: 100%;
-  gap: 0;
-  overflow: hidden;
-  padding: 0;
-}
-
-.plan-order-grain-control .segmented-button {
-  min-width: 42px;
-  min-height: 34px;
-  border-radius: 0;
-  padding: 0 10px;
-}
-
-.plan-order-grain-control .segmented-control__option:first-child .segmented-button {
-  border-radius: 7px 0 0 7px;
-}
-
-.plan-order-grain-control .segmented-control__option:last-child .segmented-button {
-  border-radius: 0 7px 7px 0;
-}
-
 .plan-order-summary span {
   min-height: 30px;
   display: inline-flex;
@@ -265,41 +242,41 @@
   min-width: 0;
 }
 
-.plan-order-detail-popover__table-wrap .table-shell {
+.plan-order-detail-popover__table-wrap .trada-table-shell {
   min-width: 400px;
 }
 
-.plan-order-detail-popover__table-wrap .table-wrap {
+.plan-order-detail-popover__table-wrap .table-viewport {
   border: 0;
   border-radius: 0;
   box-shadow: none;
   overflow: visible;
 }
 
-.plan-order-detail-popover__table-wrap .data-table {
+.plan-order-detail-popover__table-wrap .trada-data-table {
   font-size: 12.5px;
 }
 
-.plan-order-detail-popover__table-wrap .data-table th,
-.plan-order-detail-popover__table-wrap .data-table td {
+.plan-order-detail-popover__table-wrap .trada-data-table th,
+.plan-order-detail-popover__table-wrap .trada-data-table td {
   padding: 8px 12px;
   border-bottom: 1px solid var(--color-divider);
   white-space: nowrap;
 }
 
-.plan-order-detail-popover__table-wrap .data-table th {
+.plan-order-detail-popover__table-wrap .trada-data-table th {
   color: var(--color-text-muted);
   font-size: 12px;
   font-weight: 700;
 }
 
-.plan-order-detail-popover__table-wrap .data-table td:last-child,
-.plan-order-detail-popover__table-wrap .data-table th:last-child {
+.plan-order-detail-popover__table-wrap .trada-data-table td:last-child,
+.plan-order-detail-popover__table-wrap .trada-data-table th:last-child {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
 
-.plan-order-detail-popover__table-wrap .data-table tr:last-child td {
+.plan-order-detail-popover__table-wrap .trada-data-table tr:last-child td {
   border-bottom: 0;
 }
 

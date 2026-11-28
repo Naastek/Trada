@@ -136,7 +136,7 @@ export function DynamicInventoryPanel({ data, planModel = DEFAULT_PLAN_MODEL }: 
           </PageActions>
         </Panel>
         <Panel title={state.mode === 'snapshot' ? `${date}，各仓动态库存` : '各仓周期余量'}>
-          <SegmentedControl label="库存展示方式" value={state.mode} onChange={(value) => change({ mode: value as DynamicViewState['mode'] })} options={[{ value: 'snapshot', label: '所选日期' }, { value: 'day', label: '按日表格' }, { value: 'week', label: '按周表格' }]} />
+          <SegmentedControl ariaLabel="库存展示方式" mode="group" value={state.mode} onChange={(value) => change({ mode: value as DynamicViewState['mode'] })} options={[{ value: 'snapshot', label: '所选日期' }, { value: 'day', label: '按日表格' }, { value: 'week', label: '按周表格' }]} />
           <DataTable ariaLabel="各仓动态库存表" rows={rows} columns={(state.mode === 'snapshot' ? snapshotColumns : matrixColumns) as DataTableColumn[]} />
         </Panel>
         {warehouse && point ? <Panel title={`${date}，库存变动明细`}>

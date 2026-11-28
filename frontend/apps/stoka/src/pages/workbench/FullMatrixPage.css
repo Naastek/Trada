@@ -500,17 +500,12 @@
     display: none;
   }
 
-  .full-matrix-page #full-matrix-filters-panel .segmented-control {
+  .full-matrix-page #full-matrix-filters-panel .trada-segmented-control {
     min-height: 44px;
     width: 100%;
   }
 
-  .full-matrix-page #full-matrix-filters-panel .segmented-control__option {
-    flex: 1;
-    min-width: 0;
-  }
-
-  .full-matrix-page #full-matrix-filters-panel .segmented-button {
+  .full-matrix-page #full-matrix-filters-panel .trada-segmented-control__item {
     min-width: 0;
     min-height: 44px;
     flex: 1;

@@ -650,6 +650,8 @@ describe('App account management', () => {
 
     expect(viewSource).toContain('<WorkspaceTabsPage')
     expect(viewSource).toContain('options={workbenchSubviewOptions}')
+    expect(appSource).toContain('<ContentRefreshTransition preserveScroll={false} ready={!loading} transitionKey={activeView}>')
+    expect(appSource).not.toContain('transitionKey={`${activeView}:${activeView === \'full_matrix\' ? workbenchSubview : \'\'}`}')
     expect(appStyles).not.toContain('.result-tabs')
     expect(appStyles).not.toContain('.result-tab')
   })

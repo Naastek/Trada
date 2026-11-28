@@ -498,7 +498,8 @@ export function FullMatrixPage({
                 <div className="full-matrix-control">
                   <span>颗粒度</span>
                   <SegmentedControl
-                    label="颗粒度"
+                    ariaLabel="颗粒度"
+                    mode="group"
                     value={grain}
                     options={[
                       { value: 'week', label: '周' },
@@ -916,7 +917,7 @@ export function FullMatrixPage({
             </div>
             <DataTable
               ariaLabel={`${summaryDrawer.title}明细`}
-              empty="当前筛选下没有匹配组合"
+              emptyTitle="当前筛选下没有匹配组合"
               rows={summaryDrawer.rows.slice(0, 20) as unknown as Record<string, unknown>[]}
               columns={[
                 { key: 'product', title: 'SKU', width: 'identity', render: (row) => String((row as unknown as FullMatrixRow).productName) },

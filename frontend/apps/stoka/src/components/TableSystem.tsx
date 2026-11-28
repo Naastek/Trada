@@ -1,591 +1,77 @@
-import { ScrollArea } from '@trada/ui/scrollArea'
 /* eslint-disable react-refresh/only-export-components */
-import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type DragEvent } from 'react'
-import { ChevronRight, GripVertical, ListFilter, X } from 'lucide-react'
 import { ChoiceSelectControl, type ChoiceSelectOption } from '@trada/ui/choiceSelect'
-import { FloatingPopover } from '@trada/ui/floating'
 import {
-  DataTableColumnGroup,
-  TableEmptyState,
+  DataTable,
+  MatrixTable,
+  TableColumnSettings,
+  TableControlSummary,
   TableFilterDateRange as SharedTableFilterDateRange,
   TableFilterOptions,
-  type DataTableColumnSpec,
+  clampColumnWidth,
+  defaultTableColumnWidth,
+  type DataTableBulkAction,
+  type DataTableBulkSelection,
+  type DataTableColumn,
+  type DataTableFrozenLayout,
+  type DataTableHorizontalWindow,
+  type DataTableProps,
+  type DataTableRowClickMeta,
+  type DataTableRowGroupSegment,
+  type DataTableRowPopupState,
+  type DataTableRowProps,
+  type DataTableVirtualRows,
+  type MatrixTableProps,
+  type TableColumnPreference,
+  type TableColumnSettingsColumn,
+  type TableColumnSettingsProps,
+  type TableColumnSettingsState,
+  type TableControlSummaryProps,
+  type TableFilterChip,
+  type TableSortChip,
+  type TableSortOrder,
+  type TableSortStack,
+  type TableSortState,
 } from '@trada/ui/table'
-import {
-  type DateColumnFilter,
-  type NumberColumnFilter,
-  type NumberFilterOp,
+import type {
+  DateColumnFilter,
+  NumberColumnFilter,
+  NumberFilterOp,
 } from '../tableColumnFilters'
-import { Button, Checkbox, type CheckedState } from './Primitives'
-import './tableEnhancements.css'
-import type { TableSortState, TableSortStack, DataTableColumn, TableColumnSettingsState, DataTableProps, DataTableBulkSelection, MatrixTableProps, TableSortChip, RenderedColumn } from './tableSystemTypes'
-import { semanticColumnWidths, minResizableColumnWidth, maxResizableColumnWidth, clampColumnWidth, defaultTableColumnWidth, buildGroupedEntries, groupedColumns } from './tableSystemModel'
 
-function sortStackFromTableSort(sort?: TableSortState | TableSortStack): TableSortStack {
-  if (!sort) return []
-  return Array.isArray(sort) ? sort : [sort]
+export type TableSortDirection = TableSortOrder
+
+export {
+  DataTable,
+  MatrixTable,
+  TableColumnSettings,
+  TableControlSummary,
+  clampColumnWidth,
+  defaultTableColumnWidth,
 }
 
-function appendSortChipDragPreview(
-  event: DragEvent<HTMLButtonElement>,
-  priority: number,
-  label: string,
-  directionLabel: string,
-) {
-  if (!event.dataTransfer || typeof event.dataTransfer.setDragImage !== 'function') return
-  if (typeof document === 'undefined') return
-
-  const preview = document.createElement('div')
-  preview.className = 'table-sort-chip-drag-preview'
-
-  const priorityNode = document.createElement('span')
-  priorityNode.className = 'table-sort-chip-drag-preview__priority'
-  priorityNode.textContent = String(priority)
-
-  const labelNode = document.createElement('span')
-  labelNode.className = 'table-sort-chip-drag-preview__label'
-  labelNode.textContent = label
-
-  const directionNode = document.createElement('span')
-  directionNode.className = 'table-sort-chip-drag-preview__direction'
-  directionNode.textContent = directionLabel
-
-  preview.append(priorityNode, labelNode, directionNode)
-  document.body.append(preview)
-
-  const rect = event.currentTarget.getBoundingClientRect()
-  event.dataTransfer.setDragImage(preview, Math.min(92, Math.max(24, rect.width / 2)), Math.max(12, rect.height / 2))
-  window.setTimeout(() => preview.remove(), 0)
-}
-
-export const tableSystemClassNames = {
-  shell: 'table-shell',
-  controlBar: 'table-control-bar',
-  controlSummary: 'table-control-summary',
-  wrap: 'table-wrap',
-  table: 'data-table',
-  compactTable: 'data-table--compact',
-  bulkControl: 'table-bulk-control',
-  bulkSelect: 'table-bulk-select',
-  bulkActions: 'table-bulk-actions',
-  headerControl: 'table-header-control',
-  sortableHeaderButton: 'table-header-title table-header-title--button',
-  filterButton: 'table-filter-button',
-  filterButtonActive: 'table-filter-button--active',
-  filterLayer: 'table-filter-layer',
-  filterOption: 'table-filter-option',
-  rowClickable: 'data-table-row--clickable',
-  rowSelected: 'data-table-row--selected',
-} as const
-
-const rowClickInteractiveSelector = [
-  'a',
-  'button',
-  'input',
-  'select',
-  'textarea',
-  'label',
-  'summary',
-  '[contenteditable="true"]',
-  '[role="button"]',
-  '[role="checkbox"]',
-  '[role="combobox"]',
-  '[role="link"]',
-  '[role="menuitem"]',
-  '[role="option"]',
-  '[role="radio"]',
-  '[role="switch"]',
-  '[tabindex]:not([tabindex="-1"])',
-  '[data-row-click-ignore]',
-].join(',')
-
-function isInteractiveRowClickTarget(target: EventTarget | null, rowElement: HTMLTableRowElement) {
-  if (!(target instanceof Element)) return false
-  const interactiveElement = target.closest(rowClickInteractiveSelector)
-  return Boolean(interactiveElement && interactiveElement !== rowElement && rowElement.contains(interactiveElement))
-}
-
-function renderTableCellContent<Row extends Record<string, unknown>>(column: DataTableColumn<Row>, row: Row) {
-  return column.render(row)
-}
-
-function orderedVisibleColumns<Row extends Record<string, unknown>>(
-  columns: readonly DataTableColumn<Row>[],
-  settings?: TableColumnSettingsState,
-) {
-  const preferences = settings?.columns ?? {}
-  const orderIndex = new Map((settings?.order ?? []).map((key, index) => [key, index]))
-  const visible = columns
-    .filter((column) => column.required || preferences[column.key]?.visible !== false)
-    .map((column, sourceIndex) => ({ column, sourceIndex }))
-    .sort((left, right) => (orderIndex.get(left.column.key) ?? Number.MAX_SAFE_INTEGER) - (orderIndex.get(right.column.key) ?? Number.MAX_SAFE_INTEGER))
-
-  // A fixed column needs to precede the scrollable set for native-table sticky
-  // positioning. Keep its configured relative order while putting it at the left edge.
-  return [
-    ...visible.filter(({ column }) => preferences[column.key]?.pinned ?? column.pinned),
-    ...visible.filter(({ column }) => !(preferences[column.key]?.pinned ?? column.pinned)),
-  ].map(({ column }) => column)
-}
-
-export function DataTable({
-  columns,
-  rows,
-  empty = '暂无数据',
-  compact = true,
-  controlMode,
-  sort,
-  onSort,
-  controlSummary,
-  controlsPosition = 'top',
-  bulkSelection,
-  rowClassName,
-  onRowClick,
-  onRowContextMenu,
-  rowPopupState,
-  columnSettings,
-  onColumnResize,
-  rowGroupPath,
-  collapsedGroupKeys,
-  onToggleGroup,
-  virtualRows,
-  horizontalWindow,
-  stickyFirstColumn = true,
-  ariaLabel,
-}: DataTableProps) {
-  const tableId = useId()
-  const shellRef = useRef<HTMLDivElement | null>(null)
-  const viewportRef = useRef<HTMLDivElement | null>(null)
-  const filterAnchorRef = useRef<HTMLButtonElement | null>(null)
-  const filterButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({})
-  const [openFilterKey, setOpenFilterKey] = useState<string | null>(null)
-  const [viewportState, setViewportState] = useState({ scrollLeft: 0, scrollTop: 0, width: 0 })
-  useEffect(() => {
-    const element = viewportRef.current
-    if (!element || typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver(() => {
-      setViewportState((current) => current.width === element.clientWidth ? current : { ...current, width: element.clientWidth })
-    })
-    observer.observe(element)
-    return () => observer.disconnect()
-  }, [])
-  const [resizedColumnWidths, setResizedColumnWidths] = useState<Record<string, number>>({})
-  const activeSorts = sortStackFromTableSort(sort)
-  const missingColumnGeometry = columns.filter((column) => !column.width)
-  if (missingColumnGeometry.length > 0) {
-    throw new Error(`DataTable requires an explicit semantic width for every column: ${missingColumnGeometry.map((column) => column.key).join(', ')}`)
-  }
-  const visibleColumns = useMemo(() => orderedVisibleColumns(columns, columnSettings), [columns, columnSettings])
-  const columnWidth = (column: DataTableColumn<Record<string, unknown>>) => clampColumnWidth(
-    (columnSettings ? columnSettings.columns?.[column.key]?.pixelWidth : resizedColumnWidths[column.key])
-      ?? defaultTableColumnWidth(column),
-  )
-  const requestedPinnedColumns = visibleColumns.filter((column) => columnSettings?.columns?.[column.key]?.pinned ?? column.pinned)
-  // Preserve the saved preference while leaving at least one readable column
-  // of scrollable space on narrow screens or after widening fixed columns.
-  // When multiple pinned columns exceed narrow viewport space, fall back to
-  // keeping the leading identity column pinned instead of dropping all pins.
-  const requestedPinnedWidth = requestedPinnedColumns.reduce((total, column) => total + columnWidth(column), 0)
-  const pinnedColumns = viewportState.width > 0 && requestedPinnedWidth > viewportState.width - 120
-    ? (requestedPinnedColumns.length > 0 && columnWidth(requestedPinnedColumns[0]) <= viewportState.width - 100
-      ? [requestedPinnedColumns[0]]
-      : [])
-    : requestedPinnedColumns
-  const useStickyFirstColumn = Boolean(stickyFirstColumn && visibleColumns.length > 1 && pinnedColumns.length === 0 && !horizontalWindow)
-  const scrollableColumns = visibleColumns.filter((column) => !pinnedColumns.includes(column))
-  const pinnedWidth = pinnedColumns.reduce((total, column) => total + columnWidth(column), 0)
-  const horizontalConfig = horizontalWindow === true ? {} : horizontalWindow || undefined
-  const horizontalOverscan = horizontalConfig?.overscanPx ?? 280
-  const scrollableViewportWidth = Math.max(0, viewportState.width - pinnedWidth)
-  // The pinned strip cancels its own horizontal movement; the remaining
-  // viewport starts at scrollLeft in the scrollable columns' coordinates.
-  const scrollableScrollLeft = viewportState.scrollLeft
-  let windowStartIndex = 0
-  let windowEndIndex = scrollableColumns.length
-  if (horizontalConfig && viewportState.width > 0) {
-    let runningWidth = 0
-    const minimum = Math.max(0, scrollableScrollLeft - horizontalOverscan)
-    while (windowStartIndex < scrollableColumns.length && runningWidth + columnWidth(scrollableColumns[windowStartIndex]) < minimum) {
-      runningWidth += columnWidth(scrollableColumns[windowStartIndex])
-      windowStartIndex += 1
-    }
-    windowEndIndex = windowStartIndex
-    const maximum = scrollableScrollLeft + scrollableViewportWidth + horizontalOverscan
-    while (windowEndIndex < scrollableColumns.length && runningWidth < maximum) {
-      runningWidth += columnWidth(scrollableColumns[windowEndIndex])
-      windowEndIndex += 1
-    }
-  }
-  const beforeWindowWidth = scrollableColumns.slice(0, windowStartIndex).reduce((total, column) => total + columnWidth(column), 0)
-  const windowColumns = scrollableColumns.slice(windowStartIndex, windowEndIndex)
-  const afterWindowWidth = scrollableColumns.slice(windowEndIndex).reduce((total, column) => total + columnWidth(column), 0)
-  const visibleColumnIndex = new Map([...pinnedColumns, ...scrollableColumns].map((column, index) => [column.key, index]))
-  const renderedColumns = [
-    ...pinnedColumns,
-    ...(beforeWindowWidth > 0 ? [{ type: 'spacer' as const, key: 'before-horizontal-window', pixelWidth: beforeWindowWidth }] : []),
-    ...windowColumns,
-    ...(afterWindowWidth > 0 ? [{ type: 'spacer' as const, key: 'after-horizontal-window', pixelWidth: afterWindowWidth }] : []),
-  ].map((entry) => {
-    if ('type' in entry) return entry
-    const pinnedOffset = pinnedColumns.indexOf(entry) >= 0
-      ? pinnedColumns.slice(0, pinnedColumns.indexOf(entry)).reduce((total, column) => total + columnWidth(column), 0)
-      : undefined
-    return { type: 'column' as const, column: entry, sourceIndex: visibleColumnIndex.get(entry.key) ?? 0, pixelWidth: columnWidth(entry), pinnedOffset }
-  }) as Array<RenderedColumn<Record<string, unknown>>>
-  const columnGeometry: DataTableColumnSpec[] = renderedColumns
-    .filter((entry): entry is Extract<RenderedColumn<Record<string, unknown>>, { type: 'column' }> => entry.type === 'column')
-    .map(({ column }) => ({ key: column.key, width: column.width }))
-  const usesCustomColumnGeometry = renderedColumns.some((entry) => entry.type === 'spacer' || entry.pixelWidth !== semanticColumnWidths[entry.type === 'column' ? entry.column.width : 'content'])
-    || renderedColumns.some((entry) => entry.type === 'column' && entry.pinnedOffset !== undefined)
-  const fixedGeometry = usesCustomColumnGeometry || Boolean(horizontalConfig || onColumnResize)
-  const tablePixelWidth = visibleColumns.reduce((total, column) => total + columnWidth(column), 0)
-  const tableControlsEnabled = controlMode ?? visibleColumns.some((column) => column.sortField || column.filterControl)
-  const openFilterColumn = openFilterKey ? visibleColumns.find((column) => column.key === openFilterKey && column.filterControl) : undefined
-  const hasControlBar = Boolean(controlSummary || bulkSelection)
-  const hasFooter = visibleColumns.some((column) => column.footer !== undefined)
-  const hasGroups = visibleColumns.some((column) => column.groupTitle)
-  const columnGroups = groupedColumns(renderedColumns)
-  const collapsedKeys = useMemo(() => new Set(collapsedGroupKeys ?? []), [collapsedGroupKeys])
-  const bodyEntries = useMemo(() => buildGroupedEntries(rows, rowGroupPath, collapsedKeys), [rows, rowGroupPath, collapsedKeys])
-  const virtualConfig = virtualRows === true ? {} : virtualRows || undefined
-  const virtualRowHeight = virtualConfig?.rowHeight ?? 40
-  const virtualOverscan = virtualConfig?.overscan ?? 8
-  const virtualHeight = virtualConfig?.height ?? 560
-  const virtualStart = virtualConfig ? Math.max(0, Math.floor(viewportState.scrollTop / virtualRowHeight) - virtualOverscan) : 0
-  const virtualEnd = virtualConfig
-    ? Math.min(bodyEntries.length, Math.ceil((viewportState.scrollTop + virtualHeight) / virtualRowHeight) + virtualOverscan)
-    : bodyEntries.length
-  const renderedBodyEntries = bodyEntries.slice(virtualStart, virtualEnd)
-  const controlBar = hasControlBar ? (
-    <div className="table-control-bar">
-      {controlSummary ? <div className="table-control-copy">{controlSummary}</div> : null}
-      {bulkSelection ? <TableBulkSelectionControl bulkSelection={bulkSelection} /> : null}
-    </div>
-  ) : null
-
-  const toggleFilter = (filterKey: string, anchor: HTMLButtonElement) => {
-    if (openFilterKey === filterKey) {
-      setOpenFilterKey(null)
-      return
-    }
-    filterAnchorRef.current = anchor
-    setOpenFilterKey(filterKey)
-  }
-
-  const closeFilterAfterSelection = (target: EventTarget | null) => {
-    if (target instanceof HTMLSelectElement) {
-      setOpenFilterKey(null)
-    }
-  }
-  const closeFilterAfterOptionClick = (target: EventTarget | null) => {
-    if (!(target instanceof Element)) return
-    if (target.closest('[data-table-filter-option]')) {
-      setOpenFilterKey(null)
-    }
-  }
-
-  const syncViewport = (element: HTMLDivElement) => {
-    setViewportState((current) => {
-      const next = { scrollLeft: element.scrollLeft, scrollTop: element.scrollTop, width: element.clientWidth }
-      return current.scrollLeft === next.scrollLeft && current.scrollTop === next.scrollTop && current.width === next.width ? current : next
-    })
-  }
-
-  const resizeColumn = (column: DataTableColumn, width: number) => {
-    const nextWidth = clampColumnWidth(width)
-    setResizedColumnWidths((current) => ({ ...current, [column.key]: nextWidth }))
-    onColumnResize?.(column.key, nextWidth)
-  }
-
-  const startColumnResize = (event: React.PointerEvent<HTMLButtonElement>, column: DataTableColumn, startWidth: number) => {
-    event.preventDefault()
-    event.stopPropagation()
-    const pointerStart = event.clientX
-    const handle = event.currentTarget
-    handle.setPointerCapture?.(event.pointerId)
-    const onPointerMove = (moveEvent: PointerEvent) => resizeColumn(column, startWidth + moveEvent.clientX - pointerStart)
-    const onPointerEnd = () => {
-      window.removeEventListener('pointermove', onPointerMove)
-      window.removeEventListener('pointerup', onPointerEnd)
-      window.removeEventListener('pointercancel', onPointerEnd)
-    }
-    window.addEventListener('pointermove', onPointerMove)
-    window.addEventListener('pointerup', onPointerEnd)
-    window.addEventListener('pointercancel', onPointerEnd)
-  }
-
-  const pinnedStyle = (entry: Extract<RenderedColumn<Record<string, unknown>>, { type: 'column' }>) => entry.pinnedOffset === undefined
-    ? undefined
-    : ({ '--table-pinned-offset': `${entry.pinnedOffset}px` } as CSSProperties)
-
-  const renderResizeHandle = (column: DataTableColumn<Record<string, unknown>>, pixelWidth: number) => onColumnResize ? (
-    <button
-      aria-label={`调整${column.title}列宽`}
-      aria-orientation="vertical"
-      aria-valuemax={maxResizableColumnWidth}
-      aria-valuemin={minResizableColumnWidth}
-      aria-valuenow={pixelWidth}
-      className="data-table-column-resize-handle"
-      role="separator"
-      type="button"
-      onKeyDown={(event) => {
-        if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
-          event.preventDefault()
-          resizeColumn(column, pixelWidth + (event.key === 'ArrowLeft' ? -1 : 1) * (event.shiftKey ? 24 : 8))
-        }
-        if (event.key === 'Home') {
-          event.preventDefault()
-          resizeColumn(column, minResizableColumnWidth)
-        }
-        if (event.key === 'End') {
-          event.preventDefault()
-          resizeColumn(column, maxResizableColumnWidth)
-        }
-      }}
-      onPointerDown={(event) => startColumnResize(event, column, pixelWidth)}
-    />
-  ) : null
-
-  return (
-    <div className="table-shell" ref={shellRef}>
-      {controlsPosition === 'top' ? controlBar : null}
-      <ScrollArea className="trada-table-scroll-area" viewportClassName={['table-wrap', 'table-viewport', virtualConfig ? 'table-wrap--virtual' : undefined].filter(Boolean).join(' ')} ref={(element) => {
-          viewportRef.current = element
-          if (element) syncViewport(element)
-        }} viewportProps={{ "style": {
-          '--table-viewport-width': viewportState.width > 0 ? `${viewportState.width}px` : undefined,
-          '--table-virtual-height': virtualConfig ? `${virtualHeight}px` : undefined,
-          '--table-virtual-row-height': virtualConfig ? `${virtualRowHeight}px` : undefined,
-        } as CSSProperties, "onScroll": (event) => syncViewport(event.currentTarget) }}>
-        <table
-          aria-colcount={visibleColumns.length}
-          aria-rowcount={bodyEntries.length + 1}
-          aria-label={ariaLabel}
-          className={[
-            'data-table',
-            compact ? 'data-table--compact' : undefined,
-            'data-table--semantic',
-            fixedGeometry ? 'data-table--fixed-geometry' : undefined,
-            useStickyFirstColumn ? 'trada-data-table--sticky-first-col' : undefined,
-          ].filter(Boolean).join(' ')}
-          data-sticky-first-col={useStickyFirstColumn ? 'true' : undefined}
-          style={fixedGeometry ? { width: tablePixelWidth, minWidth: tablePixelWidth, tableLayout: 'fixed' } : undefined}
-        >
-          {fixedGeometry ? (
-            <colgroup>
-              {renderedColumns.map((entry) => entry.type === 'spacer' ? (
-                <col aria-hidden="true" className="data-table-horizontal-spacer" key={entry.key} style={{ width: entry.pixelWidth }} />
-              ) : (
-                <col className={`trada-data-table__column trada-data-table__column--${entry.column.width}`} key={entry.column.key} style={{ width: entry.pixelWidth }} />
-              ))}
-            </colgroup>
-          ) : <DataTableColumnGroup columns={columnGeometry} stickyFirstColumn={useStickyFirstColumn} />}
-          <thead>
-            {hasGroups ? <tr className="data-table-column-groups">
-              {columnGroups.map((group, index) => <th key={index} scope="colgroup" colSpan={group.count}>{group.title}</th>)}
-            </tr> : null}
-            <tr>
-              {renderedColumns.map((entry) => {
-                if (entry.type === 'spacer') return <th aria-hidden="true" className="data-table-horizontal-spacer" key={entry.key} />
-                const { column } = entry
-                const activeSortIndex = column.sortField
-                  ? activeSorts.findIndex((item) => item.field === column.sortField)
-                  : -1
-                const activeSort = activeSortIndex >= 0 ? activeSorts[activeSortIndex] : undefined
-                const filterMenuId = `${tableId}-${column.key}-filter-menu`
-                const isFilterOpen = openFilterKey === column.key
-                const filterButtonLabel = column.filterActive ? `${column.title}筛选，已筛选` : `${column.title}筛选`
-                const headerClassName = tableControlsEnabled || onColumnResize
-                  ? [
-                    'table-control-head',
-                    isFilterOpen ? 'table-control-head--filter-open' : undefined,
-                  ].filter(Boolean).join(' ')
-                  : undefined
-                const filterButtonClassName = [
-                  'table-filter-button',
-                  column.filterActive ? 'table-filter-button--active' : undefined,
-                  isFilterOpen ? 'table-filter-button--open' : undefined,
-                ].filter(Boolean).join(' ')
-                return (
-                  <th
-                    aria-colindex={entry.sourceIndex + 1}
-                    className={[headerClassName, onColumnResize ? 'data-table-column--resizable' : undefined, entry.pinnedOffset !== undefined ? 'data-table-column--pinned' : undefined].filter(Boolean).join(' ')}
-                    key={column.key}
-                    scope="col"
-                    style={pinnedStyle(entry)}
-                  >
-                    {tableControlsEnabled ? (
-                      <div className="table-header-control">
-                        <div className={`table-header-title-row${onColumnResize ? ' table-header-title-row--resizable' : ''}`}>
-                          {column.sortField ? (
-                            <button
-                              aria-label={activeSort ? `${column.title}${activeSort.direction === 'asc' ? '↑' : '↓'}` : undefined}
-                              className="table-header-title table-header-title--button"
-                              type="button"
-                              onClick={() => {
-                                setOpenFilterKey(null)
-                                onSort?.(column.sortField as string)
-                              }}
-                            >
-                              <span>{column.titleContent ?? column.title}</span>
-                              {activeSort ? (
-                                <span className="sort-indicator">
-                                  <span className="sort-priority">{activeSortIndex + 1}</span>
-                                  <span aria-hidden="true">{activeSort.direction === 'asc' ? '↑' : '↓'}</span>
-                                </span>
-                              ) : null}
-                            </button>
-                          ) : (
-                            <span className="table-header-title">{column.titleContent ?? column.title}</span>
-                          )}
-                          {column.filterControl ? (
-                            <button
-                              aria-controls={filterMenuId}
-                              aria-expanded={isFilterOpen}
-                              aria-label={filterButtonLabel}
-                              className={filterButtonClassName}
-                              ref={(node) => {
-                                filterButtonRefs.current[column.key] = node
-                              }}
-                              title={column.filterActive ? `${column.title}已筛选` : `${column.title}筛选`}
-                              type="button"
-                              onClick={(event) => toggleFilter(column.key, event.currentTarget)}
-                            >
-                              <ListFilter size={14} strokeWidth={2.2} />
-                            </button>
-                          ) : (
-                            <span className="table-filter-placeholder" aria-hidden="true" />
-                          )}
-                        </div>
-                      </div>
-                    ) : <span className="table-header-title">{column.titleContent ?? column.title}</span>}
-                    {renderResizeHandle(column, entry.pixelWidth)}
-                  </th>
-                )
-              })}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.length === 0 ? (
-              <TableEmptyState colSpan={renderedColumns.length} title={empty} />
-            ) : (
-              <>
-                {virtualStart > 0 ? <tr aria-hidden="true" className="data-table-virtual-spacer"><td colSpan={renderedColumns.length} style={{ height: virtualStart * virtualRowHeight }} /></tr> : null}
-                {renderedBodyEntries.map((entry) => {
-                  if (entry.type === 'group') {
-                    const groupContent = (
-                      <>
-                        <ChevronRight aria-hidden="true" className={entry.collapsed ? undefined : 'data-table-group-toggle__icon--expanded'} size={15} />
-                        <span>{entry.group.label}</span>
-                        {entry.group.summary ? <span className="data-table-group-summary">{entry.group.summary}</span> : null}
-                      </>
-                    )
-                    return (
-                      <tr className="data-table-group-row" key={`group-${entry.group.key}`}>
-                        <th colSpan={renderedColumns.length} scope="rowgroup" style={{ '--table-group-depth': entry.depth } as CSSProperties}>
-                          {onToggleGroup ? <button aria-expanded={!entry.collapsed} aria-label={entry.group.ariaLabel ?? `${entry.collapsed ? '展开' : '折叠'} ${String(entry.group.label)}`} className="data-table-group-toggle" type="button" onClick={() => onToggleGroup(entry.group.key)}>{groupContent}</button> : <span className="data-table-group-toggle data-table-group-toggle--static">{groupContent}</span>}
-                        </th>
-                      </tr>
-                    )
-                  }
-                  const { row, sourceIndex } = entry
-                const className = [rowClassName?.(row), onRowClick || onRowContextMenu ? 'data-table-row--clickable' : undefined]
-                  .filter(Boolean)
-                  .join(' ') || undefined
-                const popupState = onRowClick || onRowContextMenu ? rowPopupState?.(row) : undefined
-                return (
-                  <tr
-                    key={String(row.id || row.key || sourceIndex)}
-                    aria-controls={popupState?.controls}
-                    aria-expanded={popupState?.expanded}
-                    aria-haspopup={popupState?.hasPopup}
-                    className={className}
-                    tabIndex={onRowClick || onRowContextMenu ? 0 : undefined}
-                    onContextMenu={onRowContextMenu ? (event) => {
-                      if (isInteractiveRowClickTarget(event.target, event.currentTarget)) return
-                      event.preventDefault()
-                      onRowContextMenu(row, { event, rowElement: event.currentTarget, trigger: 'pointer', clientX: event.clientX, clientY: event.clientY })
-                    } : undefined}
-                    onClick={onRowClick
-                      ? (event) => {
-                        if (isInteractiveRowClickTarget(event.target, event.currentTarget)) return
-                        onRowClick(row, {
-                          event,
-                          rowElement: event.currentTarget,
-                          trigger: 'pointer',
-                          clientX: event.clientX,
-                          clientY: event.clientY,
-                        })
-                      }
-                      : undefined}
-                    onKeyDown={onRowClick || onRowContextMenu
-                      ? (event) => {
-                        if (event.target !== event.currentTarget) return
-                        if (onRowContextMenu && (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) {
-                          event.preventDefault()
-                          onRowContextMenu(row, { event, rowElement: event.currentTarget, trigger: 'keyboard' })
-                          return
-                        }
-                        if (onRowClick && (event.key === 'Enter' || event.key === ' ')) {
-                          event.preventDefault()
-                          onRowClick(row, { event, rowElement: event.currentTarget, trigger: 'keyboard' })
-                        }
-                      }
-                      : undefined}
-                  >
-                    {renderedColumns.map((columnEntry) => columnEntry.type === 'spacer' ? (
-                      <td aria-hidden="true" className="data-table-horizontal-spacer" key={columnEntry.key} />
-                    ) : (
-                      <td
-                        aria-colindex={columnEntry.sourceIndex + 1}
-                        className={columnEntry.pinnedOffset !== undefined ? 'data-table-column--pinned' : undefined}
-                        key={columnEntry.column.key}
-                        style={pinnedStyle(columnEntry)}
-                      >{renderTableCellContent(columnEntry.column, row)}</td>
-                    ))}
-                  </tr>
-                )
-                })}
-                {virtualConfig && virtualEnd < bodyEntries.length ? <tr aria-hidden="true" className="data-table-virtual-spacer"><td colSpan={renderedColumns.length} style={{ height: (bodyEntries.length - virtualEnd) * virtualRowHeight }} /></tr> : null}
-              </>
-            )}
-          </tbody>
-          {hasFooter ? (
-            <tfoot>
-              <tr aria-label="筛选结果合计" className="data-table-summary-row">
-                {renderedColumns.map((entry) => entry.type === 'spacer' ? <td aria-hidden="true" className="data-table-horizontal-spacer" key={entry.key} /> : (
-                  <td className={entry.pinnedOffset !== undefined ? 'data-table-column--pinned' : undefined} key={entry.column.key} style={pinnedStyle(entry)}>{entry.column.footer ?? '—'}</td>
-                ))}
-              </tr>
-            </tfoot>
-          ) : null}
-        </table>
-      </ScrollArea>
-      {controlsPosition === 'bottom' ? controlBar : null}
-      <FloatingPopover
-          anchorRef={filterAnchorRef}
-          className={[
-            'trada-column-filter-popover',
-            'table-header-filter',
-            'table-filter-layer',
-            openFilterColumn?.filterActive ? 'table-header-filter--active' : undefined,
-          ].filter(Boolean).join(' ')}
-          exclusiveGroup="trada-table-column-filter"
-          id={`${tableId}-${openFilterColumn?.key ?? 'filter'}-filter-menu`}
-          label={`${openFilterColumn?.title ?? '表格'}筛选选单`}
-          mobileSheet
-          open={Boolean(openFilterColumn)}
-          placement="bottom-start"
-          role="dialog"
-          width="auto"
-          onChangeCapture={(event) => closeFilterAfterSelection(event.target)}
-          onClick={(event) => closeFilterAfterOptionClick(event.target)}
-          onClose={() => setOpenFilterKey(null)}
-        >
-          {openFilterColumn?.filterControl}
-        </FloatingPopover>
-    </div>
-  )
+export type {
+  DataTableBulkAction,
+  DataTableBulkSelection,
+  DataTableColumn,
+  DataTableFrozenLayout,
+  DataTableHorizontalWindow,
+  DataTableProps,
+  DataTableRowClickMeta,
+  DataTableRowGroupSegment,
+  DataTableRowPopupState,
+  DataTableRowProps,
+  DataTableVirtualRows,
+  MatrixTableProps,
+  TableColumnPreference,
+  TableColumnSettingsColumn,
+  TableColumnSettingsProps,
+  TableColumnSettingsState,
+  TableControlSummaryProps,
+  TableFilterChip,
+  TableSortChip,
+  TableSortOrder,
+  TableSortStack,
+  TableSortState,
 }
 
 type TableFilterSelectProps = {
@@ -699,198 +185,12 @@ export function TableFilterDateRange({
   )
 }
 
-export type TableFilterChip = {
-  key: string
-  label: string
-  onClear: () => void
-}
-
-export function TableControlSummary({
-  sortLabel,
-  sortChips,
-  onSortReorder,
-  filters,
-}: {
-  sortLabel: string
-  sortChips?: TableSortChip[]
-  onSortReorder?: (fromIndex: number, toIndex: number) => void
-  filters: TableFilterChip[]
-}) {
-  const draggedSortIndexRef = useRef<number | null>(null)
-  const suppressSortClickRef = useRef(false)
-  const [draggingSortIndex, setDraggingSortIndex] = useState<number | null>(null)
-  const [sortDropTargetIndex, setSortDropTargetIndex] = useState<number | null>(null)
-  const canDragSorts = Boolean(onSortReorder && sortChips && sortChips.length > 1)
-
-  const clearSortDragState = () => {
-    draggedSortIndexRef.current = null
-    suppressSortClickRef.current = false
-    setDraggingSortIndex(null)
-    setSortDropTargetIndex(null)
-  }
-
-  return (
-    <div className="table-control-summary">
-      <span className="table-state-label">排序：</span>
-      {sortChips && sortChips.length > 0 ? (
-        sortChips.map((sortChip, index) => {
-          const directionLabel = sortChip.direction === 'asc' ? '升序' : '降序'
-          return (
-            <button
-              aria-label={`排序优先级 ${index + 1} ${sortChip.label} ${directionLabel}，拖动调整顺序`}
-              className={[
-                'table-state-chip',
-                'table-state-chip--sort',
-                'table-sort-chip',
-                canDragSorts ? 'table-sort-chip--draggable' : undefined,
-                draggingSortIndex === index ? 'table-sort-chip--dragging' : undefined,
-                sortDropTargetIndex === index ? 'table-sort-chip--drop-target' : undefined,
-              ].filter(Boolean).join(' ')}
-              draggable={canDragSorts}
-              key={sortChip.key}
-              title={canDragSorts ? '拖动调整排序优先级' : undefined}
-              type="button"
-              onClick={(event) => {
-                if (suppressSortClickRef.current) {
-                  suppressSortClickRef.current = false
-                  event.preventDefault()
-                  return
-                }
-                sortChip.onClear?.()
-              }}
-              onDragStart={(event) => {
-                if (!canDragSorts) return
-                draggedSortIndexRef.current = index
-                suppressSortClickRef.current = true
-                setDraggingSortIndex(index)
-                if (event.dataTransfer) {
-                  event.dataTransfer.effectAllowed = 'move'
-                  event.dataTransfer.setData('text/plain', sortChip.key)
-                }
-                appendSortChipDragPreview(event, index + 1, sortChip.label, directionLabel)
-              }}
-              onDragEnter={() => {
-                if (!canDragSorts) return
-                if (draggedSortIndexRef.current === null || draggedSortIndexRef.current === index) return
-                setSortDropTargetIndex(index)
-              }}
-              onDragOver={(event) => {
-                if (!canDragSorts) return
-                event.preventDefault()
-                if (draggedSortIndexRef.current === null || draggedSortIndexRef.current === index) return
-                setSortDropTargetIndex(index)
-              }}
-              onDrop={(event) => {
-                if (!canDragSorts) return
-                event.preventDefault()
-                const fromIndex = draggedSortIndexRef.current
-                clearSortDragState()
-                if (fromIndex === null || fromIndex === index) return
-                onSortReorder?.(fromIndex, index)
-              }}
-              onDragEnd={clearSortDragState}
-            >
-              {canDragSorts ? <GripVertical className="table-sort-chip__grip" size={14} strokeWidth={2} aria-hidden="true" /> : null}
-              <span className="table-sort-chip__priority">{index + 1}</span>
-              <span className="table-sort-chip__label">{sortChip.label}</span>
-              <span className="table-sort-chip__direction">{directionLabel}</span>
-              {sortChip.onClear ? <X className="table-sort-chip__remove" size={13} strokeWidth={2.4} aria-hidden="true" /> : null}
-            </button>
-          )
-        })
-      ) : (
-        <span className="table-state-chip table-state-chip--sort">{sortLabel}</span>
-      )}
-      <span className="table-state-label">筛选：</span>
-      {filters.length > 0 ? (
-        filters.map((filter) => (
-          <button className="table-state-chip table-state-chip--filter" key={filter.key} type="button" onClick={filter.onClear} title={`移除${filter.label}`}>
-            {filter.label}
-            <span aria-hidden="true">×</span>
-          </button>
-        ))
-      ) : (
-        <span className="table-state-chip table-state-chip--empty">无</span>
-      )}
-    </div>
-  )
-}
-
-function TableBulkSelectionControl({
-  bulkSelection,
-}: {
-  bulkSelection: DataTableBulkSelection
-}) {
-  const summaryLabel = bulkSelection.summaryLabel ?? `已选择 ${bulkSelection.selectedCount} / ${bulkSelection.totalCount} 条`
-  const checked: CheckedState = bulkSelection.allSelected
-    ? true
-    : bulkSelection.selectedCount > 0
-      ? 'mixed'
-      : false
-
-  return (
-    <div className="table-bulk-control">
-      <div
-        className="table-bulk-select"
-        onClick={(event) => {
-          if (event.target instanceof Element && event.target.closest('button')) return
-          bulkSelection.onToggleAll()
-        }}
-      >
-        <Checkbox
-          ariaLabel={bulkSelection.selectAllLabel}
-          checked={checked}
-          disabled={bulkSelection.disabled}
-          onCheckedChange={bulkSelection.onToggleAll}
-        />
-        {summaryLabel}
-      </div>
-      {bulkSelection.actions.length > 0 ? (
-        <div className="table-bulk-actions">
-          {bulkSelection.actions.map((action) => (
-            <Button
-              variant={action.variant === 'danger' ? 'danger' : 'secondary'}
-              disabled={action.disabled}
-              key={action.key}
-              onClick={action.onClick}
-            >
-              {action.icon}
-              {action.label}
-            </Button>
-          ))}
-        </div>
-      ) : null}
-    </div>
-  )
-}
-
-export function MatrixTable({
-  ariaLabel,
-  children,
-  tableClassName,
-  wrapClassName,
-}: MatrixTableProps) {
-  return (
-    <ScrollArea className="trada-table-scroll-area" viewportClassName={`${wrapClassName} table-viewport`} >
-      <table aria-label={ariaLabel} className={`${tableClassName} trada-table-own-sticky-header`}>
-        {children}
-      </table>
-    </ScrollArea>
-  )
-}
-
-export type { TableSortDirection, TableSortState, TableSortStack, DataTableColumn, TableColumnPreference, TableColumnSettingsState, DataTableRowGroupSegment, DataTableVirtualRows, DataTableHorizontalWindow, DataTableRowClickMeta, DataTableRowPopupState, DataTableProps, DataTableBulkAction, DataTableBulkSelection, MatrixTableProps, TableSortChip } from './tableSystemTypes'
-export { defaultTableColumnWidth } from './tableSystemModel'
-
-export { TableColumnSettings } from './TableColumnSettings'
-export type { TableColumnSettingsColumn, TableColumnSettingsProps } from './TableColumnSettings'
-
 export const TableSystem = {
   DataTable,
-  FilterSelect: TableFilterSelect,
-  FilterNumber: TableFilterNumber,
-  FilterDateRange: TableFilterDateRange,
-  ControlSummary: TableControlSummary,
   MatrixTable,
-  classNames: tableSystemClassNames,
+  TableColumnSettings,
+  TableControlSummary,
+  TableFilterSelect,
+  TableFilterNumber,
+  TableFilterDateRange,
 } as const

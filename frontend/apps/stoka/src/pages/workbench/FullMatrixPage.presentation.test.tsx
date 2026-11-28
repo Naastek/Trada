@@ -48,14 +48,13 @@ describe('FullMatrixPage', () => {
     })
   })
 
-  it('uses the unified segmented-control active treatment for workbench tabs', () => {
+  it('uses the shared light-surface segmented control without Stoka dark pill overrides', () => {
     const resultTabRules = appCssRules('.result-tab')
-    const segmentedButtonRule = appCssRuleContaining('.segmented-button--active', 'background: var(--color-brand-strong);')
+    const legacySegmentedRule = appCssRules('.segmented-button--active')
 
     expect(resultTabRules).toHaveLength(0)
-    expect(segmentedButtonRule).toContain('color: var(--color-brand-contrast);')
-    expect(segmentedButtonRule).toContain('box-shadow: none;')
-    expect(segmentedButtonRule).not.toContain('var(--color-accent)')
+    expect(legacySegmentedRule).toHaveLength(0)
+    expect(appStyles).toContain('.trada-segmented-control__pill')
   })
 
   it('keeps the desktop shell fixed while the main content owns scrolling', () => {

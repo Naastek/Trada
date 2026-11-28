@@ -1,11 +1,8 @@
 
-.table-filter-button,
 .cell-edit-button,
 .mini-button,
 .table-input,
-.header-select,
-.segmented-control,
-.segmented-button {
+.header-select {
   border-radius: var(--radius);
 }
 
@@ -94,84 +91,8 @@
   background: var(--color-warning-soft);
 }
 
-.data-table {
-  border-collapse: separate;
-  border-spacing: 0;
-  background: var(--color-surface);
-  color: var(--color-text);
-}
-
-.data-table th,
-.data-table td {
-  border: 0;
-  border-bottom: 1px solid var(--color-border-subtle);
-  padding: var(--trada-table-cell-padding);
-  font-size: 12.5px;
-}
-
-.data-table th {
-  background: var(--color-surface-alt);
-  color: var(--color-text-muted);
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-}
-
-.data-table tbody tr {
-  --stoka-table-row-bg: var(--color-surface);
-}
-
-.data-table tbody tr:hover,
-.data-table tr.data-table-row--clickable:hover,
-.data-table tr.data-table-row--clickable:focus-visible {
-  --stoka-table-row-bg: var(--stoka-row-hover);
-}
-
-.data-table tr.data-table-row--selected {
-  --stoka-table-row-bg: var(--color-brand-soft);
-}
-
-.data-table tr.table-row--danger {
-  --stoka-table-row-bg: var(--color-danger-soft);
-}
-
-.data-table tr.table-row--risk-critical {
-  --stoka-table-row-bg: var(--coverage-critical-soft-bg);
-}
-
-.data-table tr.table-row--risk-warning {
-  --stoka-table-row-bg: var(--coverage-warning-soft-bg);
-}
-
-.data-table tr.table-row--risk-covered {
-  --stoka-table-row-bg: var(--coverage-covered-soft-bg);
-}
-
-.data-table tr.table-row--inbound-ready {
-  --stoka-table-row-bg: var(--color-warning-soft);
-}
-
-.data-table tr.table-row--arrival-alert {
-  --stoka-table-row-bg: var(--coverage-warning-bg);
-}
-
-.data-table tr.data-row--muted {
-  --stoka-table-row-bg: var(--color-surface-muted);
-}
-
-.data-table tr.data-row--editing {
-  --stoka-table-row-bg: var(--color-surface-alt);
-}
-
-.data-table tbody tr:hover td,
-.data-table tr.data-table-row--clickable:hover td,
-.data-table tr.data-table-row--clickable:focus-visible td {
-  background: var(--stoka-row-hover);
-}
-
-.data-table td,
-.data-table th,
+.trada-data-table td,
+.trada-data-table th,
 .table-input--number,
 .summary-strip--metrics .summary-strip__item strong,
 .stat-card strong,
@@ -186,9 +107,9 @@
   font-variant-numeric: tabular-nums;
 }
 
-.data-table td:has(.table-actions),
-.data-table td:has(.row-actions),
-.data-table td:has(.row-hover-actions) {
+.trada-data-table td:has(.table-actions),
+.trada-data-table td:has(.row-actions),
+.trada-data-table td:has(.row-hover-actions) {
   color: var(--color-text-muted);
 }
 
@@ -425,28 +346,28 @@
   transition: opacity 120ms var(--trada-motion-ease-standard);
 }
 
-.data-table tbody tr:hover .row-hover-actions,
-.data-table tbody tr:focus-within .row-hover-actions {
+.trada-data-table tbody tr:hover .row-hover-actions,
+.trada-data-table tbody tr:focus-within .row-hover-actions {
   opacity: 1;
   pointer-events: auto;
 }
 
-.data-table tbody tr .row-actions {
+.trada-data-table tbody tr .row-actions {
   opacity: 0;
   pointer-events: none;
   transition: opacity 120ms var(--trada-motion-ease-standard);
 }
 
-.data-table tbody tr:hover .row-actions,
-.data-table tbody tr:focus-within .row-actions,
-.data-table tbody tr .row-actions:focus-within {
+.trada-data-table tbody tr:hover .row-actions,
+.trada-data-table tbody tr:focus-within .row-actions,
+.trada-data-table tbody tr .row-actions:focus-within {
   opacity: 1;
   pointer-events: auto;
 }
 
 @media (hover: none), (pointer: coarse), (max-width: 1023px) {
-  .data-table tbody tr .row-hover-actions,
-  .data-table tbody tr .row-actions {
+  .trada-data-table tbody tr .row-hover-actions,
+  .trada-data-table tbody tr .row-actions {
     opacity: 1;
     pointer-events: auto;
   }
@@ -460,59 +381,26 @@
   background: var(--color-surface);
 }
 
-.data-table tbody tr .row-actions .icon-button,
-.data-table tbody tr .row-actions .text-action {
+.trada-data-table tbody tr .row-actions .icon-button,
+.trada-data-table tbody tr .row-actions .text-action {
   min-height: 28px;
   border-color: var(--color-border-medium);
   border-radius: 7px;
   background: var(--color-surface);
 }
 
-.data-table tbody tr .row-actions .icon-button {
+.trada-data-table tbody tr .row-actions .icon-button {
   width: 28px;
   height: 28px;
 }
 
-.data-table tbody tr .row-actions .text-action:focus-visible,
-.data-table tbody tr .row-actions .icon-button:focus-visible {
+.trada-data-table tbody tr .row-actions .text-action:focus-visible,
+.trada-data-table tbody tr .row-actions .icon-button:focus-visible {
   outline-offset: 2px;
 }
 
 .row-hover-actions__delete {
   color: var(--color-danger);
-}
-
-.table-control-bar,
-.table-state-chip,
-.table-sort-chip,
-.table-filter-option--selected {
-  background: var(--color-surface);
-}
-
-.table-state-chip--sort,
-.table-state-chip--filter:hover,
-.table-filter-button--active,
-.segmented-button--active {
-  background: var(--color-brand-soft);
-  color: var(--color-brand-strong);
-}
-
-.segmented-button--active {
-  background: var(--color-brand-strong);
-  color: var(--color-brand-contrast);
-  box-shadow: none;
-}
-
-.choice-select-popover .table-filter-option--selected {
-  background: var(--color-brand-strong);
-  color: var(--color-brand-contrast);
-}
-
-.table-state-chip,
-.table-sort-chip,
-.table-sort-chip__label,
-.table-sort-chip__direction {
-  white-space: nowrap;
 }
 
 .badge {
@@ -689,37 +577,41 @@
   font-size: 12px;
 }
 
-.data-table tr.table-row--arrival-alert td {
+.trada-data-table tr.table-row--arrival-alert {
+  --trada-table-row-bg: var(--coverage-warning-bg);
+}
+
+.trada-data-table tr.table-row--arrival-alert td {
   border-color: color-mix(in srgb, var(--color-warning) 30%, var(--color-border-medium));
   background: var(--coverage-warning-bg);
   color: var(--color-heading);
 }
 
-.data-table tr.table-row--arrival-alert:hover td,
-.data-table tr.table-row--arrival-alert:focus-visible td {
+.trada-data-table tr.table-row--arrival-alert:hover td,
+.trada-data-table tr.table-row--arrival-alert:focus-visible td {
   background: var(--coverage-warning-bg);
 }
 
-.data-table tr.table-row--arrival-alert td:first-child {
+.trada-data-table tr.table-row--arrival-alert td:first-child {
   box-shadow: inset 4px 0 0 var(--color-warning);
 }
 
-.data-table tr.table-row--arrival-alert .shipment-code-cell small:not(.shipment-arrival-prompt):not(.shipment-inventory-entered),
-.data-table tr.table-row--arrival-alert .shipment-route-cell small {
+.trada-data-table tr.table-row--arrival-alert .shipment-code-cell small:not(.shipment-arrival-prompt):not(.shipment-inventory-entered),
+.trada-data-table tr.table-row--arrival-alert .shipment-route-cell small {
   color: var(--coverage-warning-fg);
 }
 
-.data-table tr.table-row--inbound-ready .shipment-schedule-cell,
-.data-table tr.table-row--risk-covered .shipment-schedule-cell {
+.trada-data-table tr.table-row--inbound-ready .shipment-schedule-cell,
+.trada-data-table tr.table-row--risk-covered .shipment-schedule-cell {
   background: var(--color-ok-soft);
 }
 
-.data-table tr.table-row--risk-warning .shipment-schedule-cell {
+.trada-data-table tr.table-row--risk-warning .shipment-schedule-cell {
   background: var(--color-warning-soft);
 }
 
-.data-table tr.table-row--risk-critical .shipment-schedule-cell,
-.data-table tr.table-row--danger .shipment-schedule-cell {
+.trada-data-table tr.table-row--risk-critical .shipment-schedule-cell,
+.trada-data-table tr.table-row--danger .shipment-schedule-cell {
   background: var(--color-danger-soft);
 }
 

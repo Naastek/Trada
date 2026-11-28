@@ -872,7 +872,7 @@ function StokaWorkspace({
         ) : null}
         </div>
       </FloatingToolbar>
-      <ContentRefreshTransition preserveScroll={false} transitionKey={`${activeView}:${activeView === 'full_matrix' ? workbenchSubview : ''}`}>
+      <ContentRefreshTransition preserveScroll={false} ready={!loading} transitionKey={activeView}>
         <Suspense fallback={<PageLoadingFallback />}>
           <div className="stoka-common-data-notices">
             {commonDataError ? <ErrorState title="共同资料刷新失败" message={commonDataError} /> : null}

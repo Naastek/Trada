@@ -9,13 +9,11 @@ export type { PageProps, SectionProps } from '@trada/ui/surfaces'
 
 export * from '@trada/ui/choiceSelect'
 
-// Stoka-local business components and helpers.
+// Shared @trada/ui/table exports + Stoka-local table filter controls.
 export * from './TableSystem'
 export * from './Message'
 export * from './StatGrid'
 export * from './SummaryStrip'
-export { SegmentedControl } from './SegmentedControl'
-export type { SegmentedControlOption } from './SegmentedControl'
 export * from './CustomerContextBar'
 export * from './ContentRefreshTransition'
 export * from './InfoPopover'

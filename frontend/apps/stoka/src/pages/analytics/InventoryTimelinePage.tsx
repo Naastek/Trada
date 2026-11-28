@@ -857,7 +857,8 @@ export function InventoryTimelinePage({
           hint={`显示 ${trendTableRows.length} ${trendTableMode === 'day' ? '天' : '周'}`}
           actions={(
             <SegmentedControl
-              label="库存变更表视图"
+              ariaLabel="库存变更表视图"
+              mode="group"
               value={trendTableMode}
               options={[
                 { value: 'day', label: '日' },

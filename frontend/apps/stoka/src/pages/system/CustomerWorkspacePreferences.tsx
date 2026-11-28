@@ -427,7 +427,7 @@ export function CustomerWorkspacePreferences({
           { key: 'defaults', title: '默认客户', width: 'wide-content', render: (raw) => { const row = raw as CustomerDirectoryTableRow; return row.defaultAllCustomers ? '全部客户' : orderedCustomerReferences(row.defaultCustomers) } },
           { key: 'updated', title: '更新时间', width: 'date', render: (raw) => updatedLabel((raw as CustomerDirectoryTableRow).updatedAt) },
         ]}
-        empty="暂无团队客户配置"
+        emptyTitle="暂无团队客户配置"
         rows={directoryTableRows}
       /> : null}
     </Panel>

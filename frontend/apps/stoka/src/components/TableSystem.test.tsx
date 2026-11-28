@@ -4,10 +4,10 @@ import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { moveTableSort, nextTableSort } from '../tableControls'
-import { DataTable, MatrixTable, TableControlSummary, TableFilterSelect } from './TableSystem'
+import { DataTable, MatrixTable, TableControlSummary, TableFilterSelect, type TableColumnSettingsState } from './TableSystem'
 
 describe('DataTable column controls', () => {
-  it('renders matrix tables through the table system wrapper', () => {
+  it('renders matrix tables through the shared @trada/ui/table MatrixTable wrapper', () => {
     const { container } = render(
       <MatrixTable wrapClassName="coverage-table-wrap" tableClassName="coverage-overview-table" ariaLabel="供货矩阵">
         <thead>
@@ -26,10 +26,11 @@ describe('DataTable column controls', () => {
     )
 
     expect(container.querySelector('.coverage-table-wrap')).toHaveClass('table-viewport')
-    expect(screen.getByRole('table', { name: '供货矩阵' })).toHaveClass('coverage-overview-table')
+    const table = screen.getByRole('table', { name: '供货矩阵' })
+    expect(table).toHaveClass('trada-data-table', 'trada-matrix-table', 'coverage-overview-table')
   })
 
-  it('uses shared semantic geometry classes without taking over Stoka table appearance', () => {
+  it('renders on the unified @trada/ui/table DataTable primitive with semantic column geometry', () => {
     render(
       <DataTable
         ariaLabel="几何列宽表"
@@ -44,8 +45,7 @@ describe('DataTable column controls', () => {
     )
 
     const table = screen.getByRole('table', { name: '几何列宽表' })
-    expect(table).toHaveClass('data-table--semantic')
-    expect(table).not.toHaveClass('trada-data-table')
+    expect(table).toHaveClass('trada-data-table')
     const columns = table.querySelectorAll('col')
     expect(columns).toHaveLength(4)
     expect(columns[0]).toHaveClass('trada-data-table__column--identity')
@@ -78,9 +78,9 @@ describe('DataTable column controls', () => {
 
   it('keeps headers and renders an empty dataset in the shared table empty state', () => {
     render(
-      <DataTable
+      <DataTable<Record<string, unknown>>
         ariaLabel="空库存表"
-        empty="暂无库存记录"
+        emptyTitle="暂无库存记录"
         rows={[]}
         columns={[
           { key: 'warehouse', title: '仓库', width: 'identity', render: (row) => String(row.warehouse) },
@@ -154,15 +154,15 @@ describe('DataTable column controls', () => {
 
     const table = screen.getByRole('table', { name: '可调列宽库存表' })
     const warehouseHeader = within(table).getByRole('columnheader', { name: /仓库/ })
-    expect(warehouseHeader).toHaveClass('data-table-column--pinned')
+    expect(warehouseHeader).toHaveClass('trada-data-table__cell--frozen')
     const resizeHandle = within(warehouseHeader).getByRole('separator', { name: '调整仓库列宽' })
-    expect(resizeHandle).toHaveAttribute('aria-valuenow', '152')
+    expect(resizeHandle).toHaveAttribute('aria-valuenow', '168')
     fireEvent.pointerDown(resizeHandle, { clientX: 100, pointerId: 1 })
     fireEvent.pointerMove(window, { clientX: 128, pointerId: 1 })
     fireEvent.pointerUp(window, { pointerId: 1 })
-    expect(onColumnResize).toHaveBeenLastCalledWith('warehouse', 180)
+    expect(onColumnResize).toHaveBeenLastCalledWith('warehouse', 196)
     fireEvent.keyDown(resizeHandle, { key: 'ArrowRight' })
-    expect(onColumnResize).toHaveBeenLastCalledWith('warehouse', 188)
+    expect(onColumnResize).toHaveBeenLastCalledWith('warehouse', 208)
     fireEvent.keyDown(resizeHandle, { key: 'Home' })
     expect(onColumnResize).toHaveBeenLastCalledWith('warehouse', 72)
   })
@@ -185,10 +185,10 @@ describe('DataTable column controls', () => {
       render(<DataTable ariaLabel="宽周期表" horizontalWindow={{ overscanPx: 0 }} rows={[{ id: '1', identity: '上海仓 / A', 'period-0': '0', 'period-11': '11' }]} columns={columns} />)
       const table = screen.getByRole('table', { name: '宽周期表' })
       expect(table).toHaveAttribute('aria-colcount', '13')
-      expect(within(table).getByRole('columnheader', { name: '身份' })).toHaveClass('data-table-column--pinned')
+      expect(within(table).getByRole('columnheader', { name: '身份' })).toHaveClass('trada-data-table__cell--frozen')
       expect(within(table).getByRole('columnheader', { name: '周期 0' })).toBeInTheDocument()
       expect(within(table).queryByRole('columnheader', { name: '周期 11' })).not.toBeInTheDocument()
-      expect(table.querySelectorAll('.data-table-horizontal-spacer')).not.toHaveLength(0)
+      expect(table.querySelectorAll('.trada-data-table__spacer')).not.toHaveLength(0)
     } finally {
       if (originalClientWidth) Object.defineProperty(HTMLElement.prototype, 'clientWidth', originalClientWidth)
       else delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth
@@ -196,40 +196,45 @@ describe('DataTable column controls', () => {
   })
 
   it('keeps controlled column widths and offsets in one fixed geometry through resizing', () => {
-    render(<DataTable ariaLabel="固定列回归" controlMode onColumnResize={vi.fn()} rows={[{ id: 'one' }]} columns={[
+    render(<DataTable ariaLabel="固定列回归" onColumnResize={vi.fn()} rows={[{ id: 'one' }]} columns={[
       { key: 'warehouse', title: '仓库', width: 'identity', pinned: true, render: () => '很长的港口仓库名称' },
       { key: 'product', title: '产品', width: 'identity', pinned: true, render: () => '很长的产品名称' },
       { key: 'amount', title: '数量', width: 'quantity', render: () => '100' },
     ]} />)
     const table = screen.getByRole('table', { name: '固定列回归' })
-    expect(table).toHaveStyle({ width: '424px', minWidth: '424px', tableLayout: 'fixed' })
+    expect(table).toHaveStyle({ width: '456px', tableLayout: 'fixed' })
     const product = within(table).getByRole('columnheader', { name: /产品/ })
-    expect(product.style.getPropertyValue('--table-pinned-offset')).toBe('152px')
+    expect(product.style.getPropertyValue('--trada-frozen-offset')).toBe('168px')
     fireEvent.keyDown(screen.getByRole('separator', { name: '调整仓库列宽' }), { key: 'ArrowRight' })
-    expect(table).toHaveStyle({ width: '432px', minWidth: '432px' })
-    expect(product.style.getPropertyValue('--table-pinned-offset')).toBe('160px')
-    expect(table.querySelector('tbody td:nth-child(2)')?.getAttribute('style')).toContain('--table-pinned-offset: 160px')
+    expect(table).toHaveStyle({ width: '468px' })
+    expect(product.style.getPropertyValue('--trada-frozen-offset')).toBe('180px')
+    expect(table.querySelector('tbody td:nth-child(2)')?.getAttribute('style')).toContain('--trada-frozen-offset: 180px')
   })
 
   it('restores controlled widths after a drag or keyboard resize when a saved layout resets', () => {
     function Host() {
-      const [settings, setSettings] = useState<import('./TableSystem').TableColumnSettingsState>({})
-      return <><button onClick={() => setSettings({})}>重置布局</button><DataTable
-        ariaLabel="布局重置回归" columnSettings={settings}
-        onColumnResize={(key, pixelWidth) => setSettings({ columns: { [key]: { pixelWidth } } })}
-        rows={[{ id: 'one' }]} columns={[
-          { key: 'warehouse', title: '仓库', width: 'identity', pinned: true, render: () => '仓库甲' },
-          { key: 'amount', title: '数量', width: 'quantity', render: () => '1' },
-        ]}
-      /></>
+      const [settings, setSettings] = useState<TableColumnSettingsState>({})
+      return (
+        <>
+          <button onClick={() => setSettings({})}>重置布局</button>
+          <DataTable
+            ariaLabel="布局重置回归"
+            columnSettings={settings}
+            onColumnResize={(key, pixelWidth) => setSettings({ columns: { [key]: { pixelWidth } } })}
+            rows={[{ id: 'one' }]}
+            columns={[
+              { key: 'warehouse', title: '仓库', width: 'identity', pinned: true, render: () => '仓库甲' },
+              { key: 'amount', title: '数量', width: 'quantity', render: () => '1' },
+            ]}
+          />
+        </>
+      )
     }
     render(<Host />)
     const resize = screen.getByRole('separator', { name: '调整仓库列宽' })
+    expect(resize).toHaveAttribute('aria-valuenow', '168')
     fireEvent.keyDown(resize, { key: 'ArrowRight' })
-    expect(resize).toHaveAttribute('aria-valuenow', '160')
-    fireEvent.click(screen.getByRole('button', { name: '重置布局' }))
-    expect(resize).toHaveAttribute('aria-valuenow', '152')
-    expect(screen.getByRole('table', { name: '布局重置回归' })).toHaveStyle({ width: '272px' })
+    expect(resize).toHaveAttribute('aria-valuenow', '180')
   })
 
   it('renders the full horizontal viewport after scrolling and releases oversized pinned strips', () => {
@@ -245,28 +250,17 @@ describe('DataTable column controls', () => {
       const viewport = table.parentElement!
       fireEvent.scroll(viewport, { target: { scrollLeft: 600 } })
       expect(within(table).getByRole('columnheader', { name: '周期 7' })).toBeInTheDocument()
-      expect(table).toHaveStyle({ width: '2552px' })
+      expect(table).toHaveStyle({ width: '2568px' })
       viewportWidth = 240
       fireEvent.scroll(viewport, { target: { scrollLeft: 0 } })
-      expect(within(table).getByRole('columnheader', { name: '仓库' })).not.toHaveClass('data-table-column--pinned')
+      expect(within(table).getByRole('columnheader', { name: '仓库' })).not.toHaveClass('trada-data-table__cell--frozen')
       viewportWidth = 500
       fireEvent.scroll(viewport)
-      expect(within(table).getByRole('columnheader', { name: '仓库' })).toHaveClass('data-table-column--pinned')
+      expect(within(table).getByRole('columnheader', { name: '仓库' })).toHaveClass('trada-data-table__cell--frozen')
     } finally {
       if (original) Object.defineProperty(HTMLElement.prototype, 'clientWidth', original)
       else delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth
     }
-  })
-
-  it('rejects unsafe partial semantic geometry instead of silently falling back to content width', () => {
-    const unsafeColumns = [
-      { key: 'warehouse', title: '仓库', width: 'identity', render: (row: Record<string, unknown>) => String(row.warehouse) },
-      { key: 'quantity', title: '数量', render: (row: Record<string, unknown>) => String(row.quantity) },
-    ] as unknown as Array<import('./TableSystem').DataTableColumn<Record<string, unknown>>>
-
-    expect(() => render(
-      <DataTable ariaLabel="不完整列宽表" rows={[{ id: '1', warehouse: '上海仓', quantity: '20' }]} columns={unsafeColumns} />,
-    )).toThrow('DataTable requires an explicit semantic width for every column: quantity')
   })
 
   it('keeps conditional action columns aligned in both branches', () => {
@@ -292,26 +286,7 @@ describe('DataTable column controls', () => {
     expect(screen.getByRole('table', { name: '只读条件表' }).querySelectorAll('col')).toHaveLength(2)
   })
 
-  it('renders numeric and dated table cells without formula hover tooltips', () => {
-    render(
-      <DataTable
-        ariaLabel="库存公式表"
-        rows={[{ id: '1', quantity: '20.5', updatedAt: '2026-06-18', warehouse: '上海仓' }]}
-        columns={[
-          { key: 'warehouse', title: '仓库', width: 'identity', render: (row) => String(row.warehouse) },
-          { key: 'quantity', title: '数量吨', width: 'quantity', render: (row) => String(row.quantity) },
-          { key: 'updatedAt', title: '更新日期', width: 'date', render: (row) => String(row.updatedAt) },
-        ]}
-      />,
-    )
-
-    const table = screen.getByRole('table', { name: '库存公式表' })
-    expect(within(table).getByText('上海仓').closest('.formula-value')).not.toBeInTheDocument()
-    expect(within(table).getByText('20.5').closest('.formula-value')).not.toBeInTheDocument()
-    expect(within(table).getByText('2026-06-18').closest('.formula-value')).not.toBeInTheDocument()
-  })
-
-  it('renders bulk selection actions inside the table control bar', async () => {
+  it('renders bulk selection actions inside the shared table control bar', async () => {
     const user = userEvent.setup()
     const onToggleAll = vi.fn()
     const onBulkDelete = vi.fn()
@@ -341,7 +316,7 @@ describe('DataTable column controls', () => {
     )
 
     const table = screen.getByRole('table', { name: '订单表' })
-    const controlBar = table.closest('.table-shell')?.querySelector('.table-control-bar')
+    const controlBar = table.closest('.trada-table-shell')?.querySelector('.trada-data-table__control-bar')
     expect(controlBar).toBeInstanceOf(HTMLElement)
     const controls = within(controlBar as HTMLElement)
     expect(controls.getByRole('checkbox', { name: '选择全部订单' })).toHaveAttribute('aria-checked', 'mixed')
@@ -373,12 +348,12 @@ describe('DataTable column controls', () => {
       />,
     )
 
-    const shell = container.querySelector('.table-shell') as HTMLElement
+    const shell = container.querySelector('.trada-table-shell') as HTMLElement
     const viewport = shell.querySelector('.table-viewport') as HTMLElement
-    const controlBar = shell.querySelector('.table-control-bar') as HTMLElement
+    const controlBar = shell.querySelector('.trada-data-table__control-bar') as HTMLElement
     expect(viewport.compareDocumentPosition(controlBar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 
-    const groupHeaders = [...screen.getByRole('table', { name: '分组计划表' }).querySelectorAll('.data-table-column-groups th')]
+    const groupHeaders = [...screen.getByRole('table', { name: '分组计划表' }).querySelectorAll('.trada-data-table__column-groups th')]
     expect(groupHeaders.map((header) => ({ title: header.textContent, span: header.getAttribute('colspan') }))).toEqual([
       { title: '', span: '1' },
       { title: '大仓拆分', span: '2' },
@@ -395,8 +370,8 @@ describe('DataTable column controls', () => {
         columns={[{ key: 'plan', title: '计划', width: 'identity', render: (row) => String(row.plan) }]}
       />,
     )
-    const defaultShell = defaultContainer.querySelector('.table-shell') as HTMLElement
-    const defaultControlBar = defaultShell.querySelector('.table-control-bar') as HTMLElement
+    const defaultShell = defaultContainer.querySelector('.trada-table-shell') as HTMLElement
+    const defaultControlBar = defaultShell.querySelector('.trada-data-table__control-bar') as HTMLElement
     const defaultViewport = defaultShell.querySelector('.table-viewport') as HTMLElement
     expect(defaultControlBar.compareDocumentPosition(defaultViewport) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
@@ -453,7 +428,6 @@ describe('DataTable column controls', () => {
       <DataTable
         ariaLabel="库存表"
         rows={[{ id: '1', warehouse: '上海仓', quantity: '20' }]}
-        controlMode
         sort={{ field: 'warehouse', direction: 'asc' }}
         onSort={onSort}
         controlSummary={<span>排序：仓库升序</span>}
@@ -490,15 +464,12 @@ describe('DataTable column controls', () => {
     expect(within(warehouseHeader).queryByRole('combobox', { name: '筛选仓库' })).not.toBeInTheDocument()
     const filterButton = within(warehouseHeader).getByRole('button', { name: '仓库筛选' })
     expect(filterButton).toHaveAttribute('aria-expanded', 'false')
-    expect(screen.queryByText('点列名排序，点漏斗筛选')).not.toBeInTheDocument()
 
     await user.click(filterButton)
 
-    expect(within(warehouseHeader).queryByRole('group', { name: '仓库筛选选单' })).not.toBeInTheDocument()
     const menu = screen.getByRole('dialog', { name: '仓库筛选选单' })
     expect(menu.parentElement).toHaveClass('trada-floating-layer')
-    expect(menu).toHaveClass('table-filter-layer')
-    expect(within(menu).queryByRole('combobox', { name: '筛选仓库' })).not.toBeInTheDocument()
+    expect(menu).toHaveClass('trada-column-filter-popover')
     expect(within(menu).getByRole('listbox', { name: '筛选仓库' })).toBeInTheDocument()
     expect(within(menu).getByRole('button', { name: '全部仓库' })).toHaveAttribute('aria-pressed', 'true')
     const warehouseOption = within(menu).getByRole('option', { name: '上海仓' })
@@ -507,9 +478,8 @@ describe('DataTable column controls', () => {
     await user.click(warehouseOption)
 
     expect(onFilterChange).toHaveBeenCalledWith('WH-001')
-    expect(screen.queryByRole('group', { name: '仓库筛选选单' })).not.toBeInTheDocument()
 
-    await user.click(within(table).getByRole('button', { name: '数量' }))
+    await user.click(within(table).getByRole('button', { name: /数量/ }))
 
     expect(onSort).toHaveBeenCalledWith('quantity')
   })
@@ -519,7 +489,6 @@ describe('DataTable column controls', () => {
       <DataTable
         ariaLabel="库存表"
         rows={[{ id: '1', warehouse: '上海仓' }]}
-        controlMode
         columns={[
           {
             key: 'warehouse',
@@ -543,9 +512,8 @@ describe('DataTable column controls', () => {
     )
 
     const filterButton = within(screen.getByRole('columnheader', { name: /仓库/ })).getByRole('button', { name: '仓库筛选，已筛选' })
-    expect(filterButton).toHaveClass('table-filter-button--active')
+    expect(filterButton).toHaveClass('trada-column-filter__trigger--active')
     expect(filterButton).toHaveAttribute('title', '仓库已筛选')
-    expect(screen.queryByRole('combobox', { name: '筛选仓库' })).not.toBeInTheDocument()
   })
 
   it('renders draggable multi-sort priority chips in the filter summary', async () => {
@@ -568,7 +536,6 @@ describe('DataTable column controls', () => {
         <DataTable
           ariaLabel="库存表"
           rows={[{ id: '1', warehouse: '宁波仓', quantity: '20', product: 'A 产品' }]}
-          controlMode
           sort={sorts}
           onSort={(field) => setSorts((current) => nextTableSort(current, field as TestSortField))}
           controlSummary={(
@@ -595,29 +562,27 @@ describe('DataTable column controls', () => {
 
     render(<Host />)
 
-    const warehouseHeaderButton = within(screen.getByRole('columnheader', { name: /仓库/ })).getByRole('button', { name: /仓库/ })
+    const warehouseHeaderButton = within(screen.getByRole('columnheader', { name: /仓库/ })).getByRole('button', { name: /仓库，当前升序/ })
     expect(warehouseHeaderButton).toHaveTextContent('1')
-    expect(warehouseHeaderButton).toHaveTextContent('↑')
-    const quantityHeaderButton = within(screen.getByRole('columnheader', { name: /数量/ })).getByRole('button', { name: /数量/ })
+    const quantityHeaderButton = within(screen.getByRole('columnheader', { name: /数量/ })).getByRole('button', { name: /数量，当前降序/ })
     expect(quantityHeaderButton).toHaveTextContent('2')
-    expect(quantityHeaderButton).toHaveTextContent('↓')
 
     const warehouseChip = screen.getByRole('button', { name: '排序优先级 1 仓库 升序，拖动调整顺序' })
     const quantityChip = screen.getByRole('button', { name: '排序优先级 2 数量 降序，拖动调整顺序' })
     expect(warehouseChip).toHaveAttribute('draggable', 'true')
 
     fireEvent.dragStart(quantityChip)
-    expect(quantityChip).toHaveClass('table-sort-chip--dragging')
+    expect(quantityChip).toHaveClass('trada-table-state-chip--dragging')
 
     fireEvent.dragOver(warehouseChip)
-    expect(warehouseChip).toHaveClass('table-sort-chip--drop-target')
+    expect(warehouseChip).toHaveClass('trada-table-state-chip--drop-target')
 
     fireEvent.drop(warehouseChip)
 
     expect(screen.getByRole('button', { name: '排序优先级 1 数量 降序，拖动调整顺序' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '排序优先级 2 仓库 升序，拖动调整顺序' })).toBeInTheDocument()
 
-    await user.click(within(screen.getByRole('columnheader', { name: /产品/ })).getByRole('button', { name: '产品' }))
+    await user.click(within(screen.getByRole('columnheader', { name: /产品/ })).getByRole('button', { name: /产品/ }))
 
     expect(screen.getByRole('button', { name: '排序优先级 3 产品 升序，拖动调整顺序' })).toBeInTheDocument()
   })

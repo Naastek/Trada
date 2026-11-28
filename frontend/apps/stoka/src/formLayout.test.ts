@@ -120,13 +120,13 @@ describe('Stoka form layout', () => {
     expect(appStyles).toContain('--font-display: "Newsreader", "Noto Serif SC", "Songti SC", serif;')
     expect(appStyles).toContain('.login-panel h1 {')
     expect(appStyles).not.toContain('.workspace-header h1,\n.login-panel h1 {')
-    expect(appStyles).toContain('.data-table th,\n.data-table td {\n  border: 0;')
+    expect(appStyles).toContain('.trada-data-table th,\n.trada-data-table td {\n  border: 0;')
     expect(appStyles).toContain('.nav-item--active::before,')
     expect(appStyles).toContain('.full-matrix-cell__stockout {')
   })
 
   it('keeps redesigned table controls readable on narrow screens', () => {
-    expect(appStyles).toContain('.table-state-chip,\n.table-sort-chip,\n.table-sort-chip__label,\n.table-sort-chip__direction {')
+    expect(appStyles).toContain('.trada-table-state-chip {')
     expect(appStyles).toContain('white-space: nowrap;')
     expect(appStyles).toContain('@media (max-width: 640px) {\n  .table-control-bar,')
     expect(appStyles).not.toContain('@media (max-width: 640px) {\n  .panel-heading {')

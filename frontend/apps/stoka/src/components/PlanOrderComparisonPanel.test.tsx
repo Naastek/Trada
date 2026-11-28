@@ -158,7 +158,7 @@ describe('PlanOrderComparisonPanel', () => {
     )
 
     const trigger = await screen.findByRole('button', { name: /订单量 12 吨/ })
-    const tableWrap = trigger.closest('.table-wrap') as HTMLElement
+    const tableWrap = trigger.closest('.table-viewport') as HTMLElement
     Object.defineProperty(tableWrap, 'clientWidth', { value: 520, configurable: true })
     Object.defineProperty(tableWrap, 'scrollWidth', { value: 900, configurable: true })
     tableWrap.style.overflowX = 'auto'

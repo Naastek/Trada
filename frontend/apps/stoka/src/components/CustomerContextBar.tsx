@@ -1,4 +1,4 @@
-import { SegmentedControl } from './SegmentedControl'
+import { SegmentedControl } from '@trada/ui/controls'
 
 export function CustomerContextBar({
   options,
@@ -16,7 +16,7 @@ export function CustomerContextBar({
 }) {
   return (
     <section className="customer-context-bar" aria-label="客户上下文">
-      <SegmentedControl label="客户" value={value} options={options} onChange={onChange} />
+      <SegmentedControl ariaLabel="客户" mode="group" value={value} options={options} onChange={onChange} />
       {facts.length ? (
         <div className="customer-context-bar__facts">
           {facts.map((fact) => (

@@ -1000,7 +1000,7 @@ export function CustomerOrdersPage({
                   ariaLabel="期间合同与订单拿货汇总表"
                   rows={visibleSummaryRows as unknown as Array<Record<string, unknown>>}
                   columns={summaryColumns}
-                  empty="当前筛选时间段内暂无合同或订单拿货记录。"
+                  emptyTitle="当前筛选时间段内暂无合同或订单拿货记录。"
                 />
                 {expandedSummaryRows.map((row) => (
                   <div key={row.key} className="co-expanded-contracts">
@@ -1012,7 +1012,7 @@ export function CustomerOrdersPage({
                       ariaLabel={`${row.customerName} ${row.productName} 关联销售合同明细`}
                       rows={row.contracts as unknown as Array<Record<string, unknown>>}
                       columns={contractSubColumns}
-                      empty="暂无关联销售合同。"
+                      emptyTitle="暂无关联销售合同。"
                     />
                   </div>
                 ))}
@@ -1049,7 +1049,7 @@ export function CustomerOrdersPage({
                   ariaLabel="客户订单履约明细表"
                   rows={visibleDetailRows as unknown as Array<Record<string, unknown>>}
                   columns={detailColumns}
-                  empty="当前筛选时间段下没有客户订单。"
+                  emptyTitle="当前筛选时间段下没有客户订单。"
                 />
               </Panel>
             </>

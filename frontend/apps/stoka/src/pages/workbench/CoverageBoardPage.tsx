@@ -295,7 +295,7 @@ export function CoverageBoardPage({
 
   function renderDemandTable(rows: Record<string, unknown>[]) {
     return (
-      <DataTable rows={rows} empty="当前周期没有需求明细" columns={[
+      <DataTable rows={rows} emptyTitle="当前周期没有需求明细" columns={[
         { key: 'date', title: '需求日期', width: 'date', render: (row) => displayDate(row.demand_date) },
         { key: 'customer', title: '客户', width: 'identity', render: (row) => String(row.customer_name ?? row.customer_id ?? '-') },
         { key: 'product', title: 'SKU', width: 'identity', render: (row) => String(row.product_name ?? row.product_id ?? '-') },
@@ -307,7 +307,7 @@ export function CoverageBoardPage({
 
   function renderShortageTable(rows: Record<string, unknown>[]) {
     return (
-      <DataTable rows={rows} empty="当前周期没有缺口" columns={[
+      <DataTable rows={rows} emptyTitle="当前周期没有缺口" columns={[
         { key: 'date', title: shortageTimeTitle, width: 'date', render: (row) => shortageTimeLabel(row.demand_date, planModel) },
         { key: 'customer', title: '客户', width: 'identity', render: (row) => String(row.customer_name ?? row.customerName ?? row.customer_id ?? '-') },
         { key: 'product', title: 'SKU', width: 'identity', render: (row) => String(row.product_name ?? row.productName ?? row.product_id ?? '-') },
@@ -320,7 +320,7 @@ export function CoverageBoardPage({
 
   function renderAlertTable(rows: Record<string, unknown>[]) {
     return (
-      <DataTable rows={rows} empty="当前周期没有供货预警" columns={[
+      <DataTable rows={rows} emptyTitle="当前周期没有供货预警" columns={[
         { key: 'type', title: '类型', width: 'status', render: (row) => row.alert_type ? alertTypeLabel(row.alert_type) : '-' },
         { key: 'date', title: '影响日期', width: 'date', render: (row) => displayDate(row.affected_date) },
         { key: 'customer', title: '客户', width: 'identity', render: (row) => String(row.customer_name ?? row.customer_id ?? '-') },
@@ -334,7 +334,7 @@ export function CoverageBoardPage({
 
   function renderAllocationTable(rows: Record<string, unknown>[]) {
     return (
-      <DataTable rows={rows} empty="当前周期没有已覆盖来源" columns={[
+      <DataTable rows={rows} emptyTitle="当前周期没有已覆盖来源" columns={[
         { key: 'warehouse', title: '仓库', width: 'identity', render: (row) => String(row.warehouse_name ?? row.source_warehouse_id ?? '-') },
         { key: 'date', title: '可用日', width: 'date', render: (row) => displayDate(row.available_date) },
         { key: 'qty', title: '分配吨数', width: 'quantity', render: (row) => `${ton(row.allocated_qty_ton)} 吨` },
@@ -345,7 +345,7 @@ export function CoverageBoardPage({
 
   function renderRequirementTable(rows: Record<string, unknown>[]) {
     return (
-      <DataTable rows={rows} empty="当前周期没有仓库补货基准" columns={[
+      <DataTable rows={rows} emptyTitle="当前周期没有仓库补货基准" columns={[
         { key: 'warehouse', title: '仓库', width: 'identity', render: (row) => String(row.warehouse_name ?? row.warehouse_id ?? '-') },
         { key: 'customer', title: '客户', width: 'identity', render: (row) => String(row.customer_name ?? row.customer_id ?? '-') },
         { key: 'product', title: 'SKU', width: 'identity', render: (row) => String(row.product_name ?? row.product_id ?? '-') },
@@ -377,7 +377,7 @@ export function CoverageBoardPage({
     <>
       <Stack>
         <div className="coverage-controls">
-          <SegmentedControl label="周期模式" value={periodMode} options={[
+          <SegmentedControl ariaLabel="周期模式" mode="group" value={periodMode} options={[
             { value: 'fixed', label: '本周、下周、本月、下月' },
             { value: 'custom', label: '自定义日期' },
           ]} onChange={(value) => {

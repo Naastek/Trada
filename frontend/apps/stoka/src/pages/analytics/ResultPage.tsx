@@ -734,8 +734,7 @@ export function ResultPage({
             <DataTable
               ariaLabel="补货优先级"
               rows={sortedRows as unknown as Record<string, unknown>[]}
-              empty="当前筛选没有待补缺口"
-              controlMode
+              emptyTitle="当前筛选没有待补缺口"
               sort={sort}
               onSort={(field) => setSort((prev) => nextTableSort(prev, field as ShortageSortField))}
               controlSummary={(
@@ -835,7 +834,8 @@ export function ResultPage({
             <div className="field shortage-edit-status-field">
               <span>处理状态</span>
               <SegmentedControl
-                label="处理状态"
+                ariaLabel="处理状态"
+                mode="group"
                 value={editingShortage.status}
                 options={[...shortageStatusOptions]}
                 onChange={updateEditingStatus}

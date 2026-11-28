@@ -142,7 +142,7 @@
   font-size: 12px;
 }
 
-.plan-order-workspace .table-viewport + .table-control-bar {
+.plan-order-workspace .trada-table-scroll-area + .trada-data-table__control-bar {
   margin: 8px 0 0;
 }
 
@@ -169,7 +169,7 @@
     padding: 8px 10px;
   }
 
-  .plan-order-workspace .plan-customer-preference .segmented-control {
+  .plan-order-workspace .plan-customer-preference .trada-segmented-control {
     flex-wrap: nowrap;
     width: 100%;
     max-width: 100%;
@@ -179,7 +179,7 @@
     -webkit-overflow-scrolling: touch;
   }
 
-  .plan-order-workspace .plan-customer-preference .segmented-control__option {
+  .plan-order-workspace .plan-customer-preference .trada-segmented-control__item {
     flex: 0 0 auto;
     scroll-snap-align: start;
   }
@@ -200,17 +200,17 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .plan-order-workspace .data-table-row--clickable {
+  .plan-order-workspace .trada-data-table__row--clickable {
     transition: background-color var(--trada-motion-duration-micro) var(--trada-motion-ease-standard);
   }
 
-  .plan-order-workspace .data-table-row--clickable:hover {
+  .plan-order-workspace .trada-data-table__row--clickable:hover {
     background: color-mix(in srgb, var(--color-surface) 88%, var(--color-brand));
   }
 }
 
 /* Totals are read after the records, without covering the last visible row. */
-.plan-order-workspace .plan-saved-records .table-viewport > table.data-table > tfoot {
+.plan-order-workspace .plan-saved-records .table-viewport > table.trada-data-table > tfoot {
   position: static;
 }
 

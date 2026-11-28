@@ -291,8 +291,7 @@ export function TransitSchedulePanel({ data, canRead, canEdit = false }: { data:
       <DataTable
         ariaLabel="周度到港表"
         columns={columns}
-        controlMode
-        empty="暂无周度到港数据。在上方库存与船期矩阵保存船期后，这里会按到港周显示可发货量与延迟调整。"
+        emptyTitle="暂无周度到港数据。在上方库存与船期矩阵保存船期后，这里会按到港周显示可发货量与延迟调整。"
         rows={rows as unknown as Record<string, unknown>[]}
         sort={sort}
         onSort={(field) => setSort((current) => nextTableSort(current, field as TransitSortField))}

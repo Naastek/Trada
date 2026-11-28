@@ -385,7 +385,7 @@ export function PlanOrderComparisonPanel({
         <div className="plan-order-detail-popover__table-wrap table-viewport">
           <DataTable
             ariaLabel="订单量明细表"
-            empty="暂无订单明细"
+            emptyTitle="暂无订单明细"
             rows={activeDetailRow.cell.orders as unknown as Record<string, unknown>[]}
             columns={[
               {
@@ -432,7 +432,8 @@ export function PlanOrderComparisonPanel({
         <div className="field plan-order-grain-control">
           <span>汇总方式</span>
           <SegmentedControl
-            label="汇总方式"
+            ariaLabel="汇总方式"
+            mode="group"
             value={effectiveGrain}
             options={GRAIN_OPTIONS}
             onChange={(value) => setGrain(value as PlanOrderComparisonGrain)}
@@ -463,7 +464,7 @@ export function PlanOrderComparisonPanel({
       {error ? <p className="inline-error">{error}</p> : null}
       <DataTable
         rows={tableRows as unknown as Record<string, unknown>[]}
-        empty={loading ? '正在读取计划订单对比' : '当前周期没有计划或订单数据'}
+        emptyTitle={loading ? '正在读取计划订单对比' : '当前周期没有计划或订单数据'}
         columns={[
           {
             key: 'period',

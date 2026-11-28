@@ -4,7 +4,6 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
 const sourceRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const allowedTableSystemFile = path.join(sourceRoot, 'components', 'TableSystem.tsx')
 
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((entry) => {
@@ -17,9 +16,8 @@ function sourceFiles(dir: string): string[] {
 }
 
 describe('TableSystem usage', () => {
-  it('keeps raw table markup inside the table system component', () => {
+  it('delegates all table markup to @trada/ui/table with zero raw <table> elements in Stoka', () => {
     const rawTables = sourceFiles(sourceRoot)
-      .filter((filePath) => filePath !== allowedTableSystemFile)
       .filter((filePath) => !filePath.endsWith('.test.ts') && !filePath.endsWith('.test.tsx'))
       .flatMap((filePath) => {
         const source = readFileSync(filePath, 'utf8')

@@ -343,7 +343,8 @@ export function WarehouseInventoryPage({
         <div className="workbench-toolbar">
           {overviewOnly ? <SelectField label="仓库" value={warehouseFilter} onChange={setWarehouseFilter} options={warehouseOptions} emptyLabel="全部仓库" /> : null}
           {!overviewOnly ? <SegmentedControl
-            label="风险筛选"
+            ariaLabel="风险筛选"
+            mode="group"
             value={riskFilter}
             options={(Object.keys(riskFilterLabels) as RiskFilter[]).map((filter) => ({
               value: filter,
@@ -357,7 +358,7 @@ export function WarehouseInventoryPage({
         <Panel title="仓库产品池风险">
           <DataTable
             rows={pools as unknown as Record<string, unknown>[]}
-            empty={loading ? '读取中' : '当前筛选下暂无缺口产品池'}
+            emptyTitle={loading ? '读取中' : '当前筛选下暂无缺口产品池'}
             onRowClick={(row) => setSelectedPoolId((row as unknown as WarehouseInventoryPoolRow).id)}
             rowClassName={(row) => {
               const item = row as unknown as WarehouseInventoryPoolRow
@@ -406,7 +407,7 @@ export function WarehouseInventoryPage({
             </div>
             <DataTable
               rows={selectedPool.demandCustomers as unknown as Record<string, unknown>[]}
-              empty="当前产品池暂无客户需求"
+              emptyTitle="当前产品池暂无客户需求"
               rowClassName={(row) => demandCustomerRiskRowClass(row, selectedPool.forecastKnown)}
               columns={[
                 { key: 'customer', title: '客户', width: 'identity', render: (row) => String(row.customerName ?? '-') },
@@ -432,7 +433,7 @@ export function WarehouseInventoryPage({
           ) : null}
           {(!overviewOnly || rows.length > 0 || satisfiedCount === 0) ? <DataTable
             rows={rows as unknown as Record<string, unknown>[]}
-            empty={loading ? '读取中' : syncError ? '数据读取失败，供货状态待确认' : '当前筛选下暂无 SKU 明细'}
+            emptyTitle={loading ? '读取中' : syncError ? '数据读取失败，供货状态待确认' : '当前筛选下暂无 SKU 明细'}
             rowClassName={(row) => riskRowClass(row as unknown as WarehouseInventoryRow)}
             columns={ranges ? [
               { key: 'warehouse', title: '仓库', width: 'identity', render: (row) => String(row.warehouseName) },
@@ -555,7 +556,7 @@ export function WarehouseInventoryPage({
           {historyError ? <Message value={historyError} /> : null}
           <DataTable
             rows={(history?.points ?? []) as unknown as Record<string, unknown>[]}
-            empty={historyLoading ? '读取中' : '暂无库存历史'}
+            emptyTitle={historyLoading ? '读取中' : '暂无库存历史'}
             rowClassName={historyRowClass}
             columns={[
               { key: 'kind', title: '类型', width: 'status', render: (row) => historyKindLabel(row as unknown as WarehouseInventoryHistoryPoint) },

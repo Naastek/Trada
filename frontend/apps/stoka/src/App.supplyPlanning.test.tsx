@@ -619,7 +619,7 @@ describe('App account management', () => {
     expect(screen.queryByRole('button', { name: '看原因' })).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '筛选条件' })).not.toBeInTheDocument()
     const priorityTable = screen.getByRole('table', { name: '补货优先级' })
-    expect(within(priorityTable).getByRole('button', { name: /到仓截止↑/ })).toBeInTheDocument()
+    expect(within(priorityTable).getByRole('button', { name: /到仓截止，当前升序/ })).toBeInTheDocument()
     expect(within(priorityTable).getByRole('button', { name: '到仓截止筛选' })).toBeInTheDocument()
     expect(within(priorityTable).getByRole('button', { name: '客户筛选' })).toBeInTheDocument()
     expect(within(priorityTable).queryByRole('button', { name: '状态筛选' })).not.toBeInTheDocument()
@@ -629,7 +629,7 @@ describe('App account management', () => {
     expect(screen.queryByText('P0紧急缺口')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /状态 塔斯汀 土维艺起酥油/i })).not.toBeInTheDocument()
     expect(within(priorityTable).getByRole('button', { name: '编辑 塔斯汀 土维艺起酥油' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '排序优先级 1 到仓截止 升序，拖动调整顺序' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /排序优先级 1 到仓截止 升序/ })).toBeInTheDocument()
     expect(screen.getAllByText('到仓截止').length).toBeGreaterThan(0)
     expect(screen.getAllByText('需安排吨数').length).toBeGreaterThan(0)
 

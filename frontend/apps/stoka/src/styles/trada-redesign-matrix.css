@@ -1,25 +1,4 @@
 
-#full-matrix-filters-panel .segmented-control {
-  gap: 0;
-  overflow: hidden;
-  padding: 0;
-}
-
-#full-matrix-filters-panel .segmented-button {
-  min-width: 48px;
-  min-height: var(--trada-control-height);
-  border-radius: 0;
-  color: var(--color-text-muted);
-  font-size: 13px;
-  font-weight: 700;
-}
-
-#full-matrix-filters-panel .segmented-button--active {
-  background: var(--color-brand-strong);
-  color: var(--color-brand-contrast);
-  box-shadow: none;
-}
-
 .full-matrix-board {
   display: block;
   gap: 0;

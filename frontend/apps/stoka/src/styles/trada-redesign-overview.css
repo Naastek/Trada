@@ -768,8 +768,7 @@
 }
 
 #full-matrix-filters-panel .field input,
-#full-matrix-filters-panel .choice-select-trigger,
-#full-matrix-filters-panel .segmented-control {
+#full-matrix-filters-panel .choice-select-trigger {
   min-height: var(--trada-control-height);
   border-color: var(--full-matrix-line-strong);
   border-radius: var(--radius);

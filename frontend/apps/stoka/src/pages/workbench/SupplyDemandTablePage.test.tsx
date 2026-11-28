@@ -112,7 +112,7 @@ describe('SupplyDemandTablePage', () => {
     await user.click(screen.getByRole('button', { name: '完成' }))
     fireEvent.keyDown(screen.getByRole('separator', { name: '调整仓库列宽' }), { key: 'ArrowRight' })
     await user.click(screen.getByRole('button', { name: '列设置' }))
-    expect(screen.getByRole('spinbutton', { name: '仓库列宽' })).toHaveValue(164)
+    expect(screen.getByRole('spinbutton', { name: '仓库列宽' })).toHaveValue(168)
     await user.click(screen.getByRole('button', { name: '恢复完整默认列' }))
     expect(screen.getByRole('spinbutton', { name: '仓库列宽' })).toHaveValue(156)
     expect(screen.getByRole('checkbox', { name: '显示当前预计覆盖天数' })).toBeChecked()
