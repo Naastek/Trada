@@ -3,16 +3,13 @@ import { Plus, RefreshCw, Truck } from 'lucide-react'
 import { Button, SegmentedControl, TextAction } from '@trada/ui/controls'
 import { SearchField } from '@trada/ui/form'
 import { PageActions, TableActions } from '@trada/ui/layout'
-import { ScrollArea } from '@trada/ui/scrollArea'
 import { ErrorState, LoadingState, MicroStatus } from '@trada/ui/states'
 import { Page } from '@trada/ui/surfaces'
 import {
-  DataTableColumnGroup,
-  TableEmptyState,
-  TableFilterHeader,
+  DataTable,
   TableFilterOptions,
   TableToolbar,
-  type DataTableColumnSpec,
+  type DataTableColumn,
   type TableActiveFilter,
 } from '@trada/ui/table'
 import { api, ApiError, toast } from '../api'
@@ -38,21 +35,6 @@ const ORDER_STATUS_LABELS: Record<OrderStatusKey, string> = {
   received: '已实收',
   variance: '差异实收',
 }
-
-const ORDER_TABLE_COLUMNS: readonly DataTableColumnSpec[] = [
-  { key: 'batch', width: 'identity', minWidth: 148 },
-  { key: 'status', width: 'status', minWidth: 100 },
-  { key: 'contract', width: 'identity', minWidth: 168 },
-  { key: 'counterparty', width: 'wide-content', minWidth: 176 },
-  { key: 'product', width: 'content', minWidth: 144 },
-  { key: 'dates', width: 'date', minWidth: 156 },
-  { key: 'warehouses', width: 'content', minWidth: 156 },
-  { key: 'vehicle', width: 'content', minWidth: 112 },
-  { key: 'orderedQty', width: 'quantity', minWidth: 96 },
-  { key: 'pickupQty', width: 'quantity', minWidth: 96 },
-  { key: 'receivedQty', width: 'quantity', minWidth: 96 },
-  { key: 'actions', width: 'actions', minWidth: 148 },
-]
 
 function classifyOrderStatus(order: PactaContractOrderItem): OrderStatusKey {
   if (order.receiptStatus === 'received') return 'received'
@@ -226,150 +208,195 @@ export function OrdersPage({
         {loading ? (
           <LoadingState message="正在加载订单明细..." />
         ) : (
-          <ScrollArea className="pacta-table-scroll" viewportClassName="table-viewport">
-            <table className="trada-data-table trada-data-table--sticky-first-col">
-              <DataTableColumnGroup columns={ORDER_TABLE_COLUMNS} stickyFirstColumn />
-              <thead>
-                <tr>
-                  <th>批次号</th>
-                  <th>
-                    <TableFilterHeader
-                      label="状态"
-                      active={statusFilter.length > 0}
-                      filter={({ close }) => (
-                        <TableFilterOptions
-                          label="状态"
-                          options={(Object.keys(ORDER_STATUS_LABELS) as OrderStatusKey[]).map((k) => ({
-                            value: k,
-                            label: ORDER_STATUS_LABELS[k],
-                          }))}
-                          value={statusFilter}
-                          onChange={setStatusFilter}
-                          allowMultiSelect
-                          onRequestClose={close}
-                        />
-                      )}
-                    />
-                  </th>
-                  <th>关联合同</th>
-                  <th>往来主体 / 集团</th>
-                  <th>产品</th>
-                  <th>下单 / 提货 / 到货</th>
-                  <th>发货大仓 → 收货仓</th>
-                  <th>车牌</th>
-                  <th className="pacta-num">订单量</th>
-                  <th className="pacta-num">提货量</th>
-                  <th className="pacta-num">实收量</th>
-                  <th className="pacta-actions-col">操作</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredRows.length === 0 ? (
-                  <TableEmptyState
-                    colSpan={ORDER_TABLE_COLUMNS.length}
-                    title="暂无履约订单"
-                    action={
-                      activeFilters.length || search ? (
-                        <Button onClick={resetAllFilters}>清除筛选</Button>
-                      ) : contracts.length > 0 ? (
-                        <Button
-                          variant="primary"
-                          icon={<Plus size={14} aria-hidden="true" />}
-                          onClick={() => onLaunchOrderEntry({ mode: 'direct', primaryAction: 'order' })}
-                        >
-                          录入订单
-                        </Button>
-                      ) : undefined
-                    }
+          <DataTable<OrderRow>
+            ariaLabel="订单台账"
+            rows={filteredRows}
+            rowKey={({ contract, order }) => `${contract.contractId}:${order.allocationId}`}
+            stickyFirstColumn
+            emptyTitle="暂无履约订单"
+            emptyAction={
+              activeFilters.length || search ? (
+                <Button onClick={resetAllFilters}>清除筛选</Button>
+              ) : contracts.length > 0 ? (
+                <Button
+                  variant="primary"
+                  icon={<Plus size={14} aria-hidden="true" />}
+                  onClick={() => onLaunchOrderEntry({ mode: 'direct', primaryAction: 'order' })}
+                >
+                  录入订单
+                </Button>
+              ) : undefined
+            }
+            columns={[
+              {
+                key: 'batch',
+                title: '批次号',
+                width: 'identity',
+                minWidth: 148,
+                render: ({ order }) => (
+                  <div className="pacta-cell-stack">
+                    <span className="pacta-row-code">{order.batchCode}</span>
+                    {order.allocationMode === 'cross_contract_split' ? (
+                      <MicroStatus tone="warning">跨合同拆分</MicroStatus>
+                    ) : null}
+                  </div>
+                ),
+              },
+              {
+                key: 'status',
+                title: '状态',
+                width: 'status',
+                minWidth: 108,
+                filterActive: statusFilter.length > 0,
+                filterAriaLabel: '状态',
+                filterControl: ({ close }) => (
+                  <TableFilterOptions
+                    label="状态"
+                    options={(Object.keys(ORDER_STATUS_LABELS) as OrderStatusKey[]).map((k) => ({
+                      value: k,
+                      label: ORDER_STATUS_LABELS[k],
+                    }))}
+                    value={statusFilter}
+                    onChange={setStatusFilter}
+                    allowMultiSelect
+                    onRequestClose={close}
                   />
-                ) : (
-                  filteredRows.map(({ contract, order }) => (
-                    <tr key={`${contract.contractId}:${order.allocationId}`} className="pacta-row">
-                      <td>
-                        <div className="pacta-cell-stack">
-                          <span className="pacta-row-code">{order.batchCode}</span>
-                          {order.allocationMode === 'cross_contract_split' ? (
-                            <MicroStatus tone="warning">跨合同拆分</MicroStatus>
-                          ) : null}
-                        </div>
-                      </td>
-                      <td>
-                        <MicroStatus
-                          tone={
-                            order.receiptStatus === 'received'
-                              ? 'ok'
-                              : order.receiptStatus === 'received_with_variance'
-                                ? 'warning'
-                                : order.pickupStatus === 'picked_up'
-                                  ? 'info'
-                                  : 'neutral'
-                          }
-                        >
-                          {order.receiptStatus === 'received'
-                            ? '已实收'
-                            : order.receiptStatus === 'received_with_variance'
-                              ? `差异实收(差${order.varianceBoxQty ?? 0})`
-                              : order.pickupStatus === 'picked_up'
-                                ? '在途待收'
-                                : '待排车'}
-                        </MicroStatus>
-                      </td>
-                      <td>
-                        <div className="pacta-cell-stack">
-                          <span className="pacta-cell-primary">
-                            {contract.originalContractNumber || contract.title}
-                          </span>
-                          <span className="pacta-row-code">{contract.code}</span>
-                        </div>
-                      </td>
-                      <td>
-                        <div className="pacta-cell-stack">
-                          <span>{contract.counterpartyEntityNames.join('、') || '—'}</span>
-                          {contract.customerGroupName ? (
-                            <span className="pacta-cell-secondary">{contract.customerGroupName}</span>
-                          ) : null}
-                        </div>
-                      </td>
-                      <td>{order.productName}</td>
-                      <td className="pacta-cell-secondary">
-                        {order.orderDate || '—'} / {order.pickupDate || '—'} / {order.arrivalDate || '—'}
-                      </td>
-                      <td>
-                        {order.shipFromWarehouseName || '待定仓库'} → {order.shipToLocationName || order.destinationCity || '—'}
-                      </td>
-                      <td>{order.vehicleNumber || '待排车'}</td>
-                      <td className="pacta-num">
-                        {order.allocatedOrderedBoxQty} {order.packageUnit}
-                      </td>
-                      <td className="pacta-num">
-                        {order.allocatedPickupBoxQty != null ? `${order.allocatedPickupBoxQty} ${order.packageUnit}` : '—'}
-                      </td>
-                      <td className="pacta-num">
-                        {order.allocatedReceivedBoxQty != null ? `${order.allocatedReceivedBoxQty} ${order.packageUnit}` : '—'}
-                      </td>
-                      <td className="pacta-actions-col">
-                        <TableActions>
-                          <TextAction
-                            icon={<Truck size={13} aria-hidden="true" />}
-                            onClick={() => onOpenDispatchBatch(order.dispatchBatchId)}
-                          >
-                            {order.pickupStatus === 'pending_pickup' ? '排车制单' : '提货与实收'}
-                          </TextAction>
-                          <TextAction
-                            danger
-                            className="pacta-row-secondary-action"
-                            onClick={() => void handleCancelBatch(order.dispatchBatchId, order.batchCode)}
-                          >
-                            作废
-                          </TextAction>
-                        </TableActions>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </ScrollArea>
+                ),
+                render: ({ order }) => (
+                  <MicroStatus
+                    tone={
+                      order.receiptStatus === 'received'
+                        ? 'ok'
+                        : order.receiptStatus === 'received_with_variance'
+                          ? 'warning'
+                          : order.pickupStatus === 'picked_up'
+                            ? 'info'
+                            : 'neutral'
+                    }
+                  >
+                    {order.receiptStatus === 'received'
+                      ? '已实收'
+                      : order.receiptStatus === 'received_with_variance'
+                        ? `差异实收(差${order.varianceBoxQty ?? 0})`
+                        : order.pickupStatus === 'picked_up'
+                          ? '在途待收'
+                          : '待排车'}
+                  </MicroStatus>
+                ),
+              },
+              {
+                key: 'contract',
+                title: '关联合同',
+                width: 'identity',
+                minWidth: 168,
+                render: ({ contract }) => (
+                  <div className="pacta-cell-stack">
+                    <span className="pacta-cell-primary">
+                      {contract.originalContractNumber || contract.title}
+                    </span>
+                    <span className="pacta-row-code">{contract.code}</span>
+                  </div>
+                ),
+              },
+              {
+                key: 'counterparty',
+                title: '往来主体 / 集团',
+                width: 'wide-content',
+                minWidth: 176,
+                render: ({ contract }) => (
+                  <div className="pacta-cell-stack">
+                    <span>{contract.counterpartyEntityNames.join('、') || '—'}</span>
+                    {contract.customerGroupName ? (
+                      <span className="pacta-cell-secondary">{contract.customerGroupName}</span>
+                    ) : null}
+                  </div>
+                ),
+              },
+              {
+                key: 'product',
+                title: '产品',
+                width: 'content',
+                minWidth: 144,
+                render: ({ order }) => order.productName,
+              },
+              {
+                key: 'dates',
+                title: '下单 / 提货 / 到货',
+                width: 'date',
+                minWidth: 164,
+                render: ({ order }) => (
+                  <span className="pacta-cell-secondary">
+                    {order.orderDate || '—'} / {order.pickupDate || '—'} / {order.arrivalDate || '—'}
+                  </span>
+                ),
+              },
+              {
+                key: 'warehouses',
+                title: '发货大仓 → 收货仓',
+                width: 'content',
+                minWidth: 164,
+                render: ({ order }) =>
+                  `${order.shipFromWarehouseName || '待定仓库'} → ${order.shipToLocationName || order.destinationCity || '—'}`,
+              },
+              {
+                key: 'vehicle',
+                title: '车牌',
+                width: 'content',
+                minWidth: 112,
+                render: ({ order }) => order.vehicleNumber || '待排车',
+              },
+              {
+                key: 'orderedQty',
+                title: '订单量',
+                width: 'quantity',
+                minWidth: 104,
+                numeric: true,
+                render: ({ order }) => `${order.allocatedOrderedBoxQty} ${order.packageUnit}`,
+              },
+              {
+                key: 'pickupQty',
+                title: '提货量',
+                width: 'quantity',
+                minWidth: 104,
+                numeric: true,
+                render: ({ order }) =>
+                  order.allocatedPickupBoxQty != null ? `${order.allocatedPickupBoxQty} ${order.packageUnit}` : '—',
+              },
+              {
+                key: 'receivedQty',
+                title: '实收量',
+                width: 'quantity',
+                minWidth: 104,
+                numeric: true,
+                render: ({ order }) =>
+                  order.allocatedReceivedBoxQty != null ? `${order.allocatedReceivedBoxQty} ${order.packageUnit}` : '—',
+              },
+              {
+                key: 'actions',
+                title: '操作',
+                width: 'actions',
+                minWidth: 156,
+                align: 'right',
+                resizable: false,
+                render: ({ order }) => (
+                  <TableActions>
+                    <TextAction
+                      icon={<Truck size={13} aria-hidden="true" />}
+                      onClick={() => onOpenDispatchBatch(order.dispatchBatchId)}
+                    >
+                      {order.pickupStatus === 'pending_pickup' ? '排车制单' : '提货与实收'}
+                    </TextAction>
+                    <TextAction
+                      danger
+                      onClick={() => void handleCancelBatch(order.dispatchBatchId, order.batchCode)}
+                    >
+                      作废
+                    </TextAction>
+                  </TableActions>
+                ),
+              },
+            ] satisfies DataTableColumn<OrderRow>[]}
+          />
         )}
       </section>
     </Page>

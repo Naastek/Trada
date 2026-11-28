@@ -4,10 +4,9 @@ import { Checkbox } from '@trada/ui/checkbox'
 import { Button, SegmentedControl, TextAction } from '@trada/ui/controls'
 import { Field, FormGrid, NumericField, SearchField, SelectField, TextAreaField } from '@trada/ui/form'
 import { PageActions, TableActions } from '@trada/ui/layout'
-import { ScrollArea } from '@trada/ui/scrollArea'
 import { ErrorState, InlineStatus, LoadingState, MicroStatus } from '@trada/ui/states'
 import { Modal, ModalActions, Page } from '@trada/ui/surfaces'
-import { DataTableColumnGroup, TableEmptyState, TableToolbar, type DataTableColumnSpec } from '@trada/ui/table'
+import { DataTable, TableToolbar, type DataTableColumn } from '@trada/ui/table'
 import { api, ApiError, toast } from '../api'
 import { getDispatchesCache } from '../dataCache'
 import { formatContractNumbersForBatch, todayDateString } from '../draftBuilder'
@@ -15,18 +14,6 @@ import type { OrderEntryLaunch } from '../draftLaunch'
 import type { PactaDispatchBatch, PactaDispatchLine } from '../types'
 
 type StageFilter = 'pending_pickup' | 'in_transit' | 'received' | 'all'
-
-const DISPATCH_TABLE_COLUMNS: readonly DataTableColumnSpec[] = [
-  { key: 'batch', width: 'identity', minWidth: 168 },
-  { key: 'contracts', width: 'content', minWidth: 150 },
-  { key: 'customerProduct', width: 'wide-content', minWidth: 184 },
-  { key: 'quantities', width: 'quantity', minWidth: 132 },
-  { key: 'warehouses', width: 'content', minWidth: 156 },
-  { key: 'vehicles', width: 'content', minWidth: 140 },
-  { key: 'dates', width: 'date', minWidth: 120 },
-  { key: 'documents', width: 'status', minWidth: 72 },
-  { key: 'actions', width: 'wide-actions', minWidth: 196 },
-]
 
 export function DispatchTransportPage({
   refreshKey = 0,
@@ -234,192 +221,235 @@ export function DispatchTransportPage({
         {loading ? (
           <LoadingState message="正在加载提货与运输列表..." />
         ) : (
-          <ScrollArea className="pacta-table-scroll" viewportClassName="table-viewport">
-            <table className="trada-data-table trada-data-table--sticky-first-col">
-              <DataTableColumnGroup columns={DISPATCH_TABLE_COLUMNS} stickyFirstColumn />
-              <thead>
-                <tr>
-                  <th>批次号</th>
-                  <th>关联合同</th>
-                  <th>客户 / 产品</th>
-                  <th className="pacta-num">订单 / 提货 / 实收</th>
-                  <th>发货大仓 → 收货仓</th>
-                  <th>车辆 / 司机</th>
-                  <th>日期</th>
-                  <th>单据</th>
-                  <th className="pacta-actions-col">操作</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredBatches.length === 0 ? (
-                  <TableEmptyState colSpan={DISPATCH_TABLE_COLUMNS.length} title="当前阶段暂无履约订单" />
-                ) : (
-                  filteredBatches.map((batch) => {
-                    const isPendingPickup = batch.fulfillmentStatus === 'ordered' || batch.fulfillmentStatus === 'draft'
-                    const checked = selectedBatchIds.includes(batch.id)
-                    const saleContracts = formatContractNumbersForBatch(batch, 'sale')
-                    const purchaseContracts = formatContractNumbersForBatch(batch, 'purchase')
-                    const primaryLine = batch.lines[0]
-
-                    return (
-                      <tr key={batch.id} className="pacta-row">
-                        <td>
-                          <div className="pacta-contract-cell">
-                            {isPendingPickup ? (
-                              <Checkbox
-                                ariaLabel={`选择批次 ${batch.code} 参与拼车`}
-                                checked={checked}
-                                onCheckedChange={(next) =>
-                                  setSelectedBatchIds((prev) =>
-                                    next ? [...prev, batch.id] : prev.filter((id) => id !== batch.id),
-                                  )
-                                }
-                              />
-                            ) : null}
-                            <div className="pacta-cell-stack">
-                              <span className="pacta-row-code">{batch.code}</span>
-                              <MicroStatus
-                                tone={
-                                  batch.fulfillmentStatus === 'received'
-                                    ? 'ok'
-                                    : batch.fulfillmentStatus === 'dispatched' ||
-                                        batch.fulfillmentStatus === 'partially_received'
-                                      ? 'info'
-                                      : 'neutral'
-                                }
-                              >
-                                {batch.fulfillmentStatus === 'received'
-                                  ? '已实收'
-                                  : batch.fulfillmentStatus === 'partially_received'
-                                    ? '部分实收'
-                                    : batch.fulfillmentStatus === 'dispatched'
-                                      ? '已派车在途'
-                                      : '待排车'}
-                              </MicroStatus>
-                            </div>
-                          </div>
-                        </td>
-                        <td>
-                          <div className="pacta-cell-stack">
-                            {saleContracts ? <span>销：{saleContracts}</span> : null}
-                            {purchaseContracts ? (
-                              <span className="pacta-cell-secondary">采：{purchaseContracts}</span>
-                            ) : null}
-                            {!saleContracts && !purchaseContracts ? (
-                              <MicroStatus tone="warning">待归属</MicroStatus>
-                            ) : null}
-                          </div>
-                        </td>
-                        <td>
-                          <div className="pacta-cell-stack">
-                            <span className="pacta-cell-primary">
-                              {batch.receivingCompanyName || batch.customerEntityName || batch.customerGroupName || '—'}
-                            </span>
-                            <span className="pacta-cell-secondary">
-                              {batch.lines.map((l) => `${l.productName} ×${l.orderedBoxQty}`).join('；')}
-                            </span>
-                          </div>
-                        </td>
-                        <td className="pacta-num">
-                          {batch.lines.map((l) => (
-                            <div key={l.id}>
-                              {l.orderedBoxQty} / {l.pickupBoxQty ?? '—'} /{' '}
-                              {l.receivedBoxQty != null ? (
-                                <strong className={l.varianceBoxQty ? 'pacta-remaining-warn' : undefined}>
-                                  {l.receivedBoxQty}
-                                </strong>
-                              ) : (
-                                '—'
-                              )}
-                            </div>
-                          ))}
-                        </td>
-                        <td>
-                          <div className="pacta-cell-stack">
-                            <span>{batch.shipFromWarehouseName || '待定仓库'}</span>
-                            <span className="pacta-cell-secondary">
-                              → {batch.shipToLocationName || batch.destinationCity || '—'}
-                            </span>
-                          </div>
-                        </td>
-                        <td>
-                          {batch.vehicles.length > 0 ? (
-                            <div className="pacta-cell-stack">
-                              {batch.vehicles.map((v) => (
-                                <span key={v.id}>
-                                  {v.vehicleNumber || v.code} {v.driverName ? `· ${v.driverName}` : ''}
-                                </span>
-                              ))}
-                            </div>
-                          ) : (
-                            <span className="pacta-cell-secondary">未排车</span>
-                          )}
-                        </td>
-                        <td className="pacta-cell-secondary">
-                          <div>提：{batch.pickupDate || '—'}</div>
-                          <div>到：{batch.arrivalDate || '—'}</div>
-                        </td>
-                        <td>
-                          <span className="pacta-cell-secondary">{batch.documents.length} 份</span>
-                        </td>
-                        <td style={{ textAlign: 'right' }}>
-                          <TableActions>
-                            {isPendingPickup ? (
+          <DataTable<PactaDispatchBatch>
+            ariaLabel="提货与运输台账"
+            rows={filteredBatches}
+            rowKey={(batch) => batch.id}
+            stickyFirstColumn
+            emptyTitle="当前阶段暂无履约订单"
+            columns={[
+              {
+                key: 'batch',
+                title: '批次号',
+                width: 'identity',
+                minWidth: 168,
+                render: (batch) => {
+                  const isPendingPickup = batch.fulfillmentStatus === 'ordered' || batch.fulfillmentStatus === 'draft'
+                  const checked = selectedBatchIds.includes(batch.id)
+                  return (
+                    <div className="pacta-contract-cell">
+                      {isPendingPickup ? (
+                        <Checkbox
+                          ariaLabel={`选择批次 ${batch.code} 参与拼车`}
+                          checked={checked}
+                          onCheckedChange={(next) =>
+                            setSelectedBatchIds((prev) =>
+                              next ? [...prev, batch.id] : prev.filter((id) => id !== batch.id),
+                            )
+                          }
+                        />
+                      ) : null}
+                      <div className="pacta-cell-stack">
+                        <span className="pacta-row-code">{batch.code}</span>
+                        <MicroStatus
+                          tone={
+                            batch.fulfillmentStatus === 'received'
+                              ? 'ok'
+                              : batch.fulfillmentStatus === 'dispatched' ||
+                                  batch.fulfillmentStatus === 'partially_received'
+                                ? 'info'
+                                : 'neutral'
+                          }
+                        >
+                          {batch.fulfillmentStatus === 'received'
+                            ? '已实收'
+                            : batch.fulfillmentStatus === 'partially_received'
+                              ? '部分实收'
+                              : batch.fulfillmentStatus === 'dispatched'
+                                ? '已派车在途'
+                                : '待排车'}
+                        </MicroStatus>
+                      </div>
+                    </div>
+                  )
+                },
+              },
+              {
+                key: 'contracts',
+                title: '关联合同',
+                width: 'content',
+                minWidth: 150,
+                render: (batch) => {
+                  const saleContracts = formatContractNumbersForBatch(batch, 'sale')
+                  const purchaseContracts = formatContractNumbersForBatch(batch, 'purchase')
+                  return (
+                    <div className="pacta-cell-stack">
+                      {saleContracts ? <span>销：{saleContracts}</span> : null}
+                      {purchaseContracts ? (
+                        <span className="pacta-cell-secondary">采：{purchaseContracts}</span>
+                      ) : null}
+                      {!saleContracts && !purchaseContracts ? (
+                        <MicroStatus tone="warning">待归属</MicroStatus>
+                      ) : null}
+                    </div>
+                  )
+                },
+              },
+              {
+                key: 'customerProduct',
+                title: '客户 / 产品',
+                width: 'wide-content',
+                minWidth: 184,
+                render: (batch) => (
+                  <div className="pacta-cell-stack">
+                    <span className="pacta-cell-primary">
+                      {batch.receivingCompanyName || batch.customerEntityName || batch.customerGroupName || '—'}
+                    </span>
+                    <span className="pacta-cell-secondary">
+                      {batch.lines.map((l) => `${l.productName} ×${l.orderedBoxQty}`).join('；')}
+                    </span>
+                  </div>
+                ),
+              },
+              {
+                key: 'quantities',
+                title: '订单 / 提货 / 实收',
+                width: 'quantity',
+                minWidth: 140,
+                numeric: true,
+                render: (batch) => (
+                  <div className="pacta-cell-stack">
+                    {batch.lines.map((l) => (
+                      <div key={l.id}>
+                        {l.orderedBoxQty} / {l.pickupBoxQty ?? '—'} /{' '}
+                        {l.receivedBoxQty != null ? (
+                          <strong className={l.varianceBoxQty ? 'pacta-remaining-warn' : undefined}>
+                            {l.receivedBoxQty}
+                          </strong>
+                        ) : (
+                          '—'
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                ),
+              },
+              {
+                key: 'warehouses',
+                title: '发货大仓 → 收货仓',
+                width: 'content',
+                minWidth: 156,
+                render: (batch) => (
+                  <div className="pacta-cell-stack">
+                    <span>{batch.shipFromWarehouseName || '待定仓库'}</span>
+                    <span className="pacta-cell-secondary">
+                      → {batch.shipToLocationName || batch.destinationCity || '—'}
+                    </span>
+                  </div>
+                ),
+              },
+              {
+                key: 'vehicles',
+                title: '车辆 / 司机',
+                width: 'content',
+                minWidth: 140,
+                render: (batch) =>
+                  batch.vehicles.length > 0 ? (
+                    <div className="pacta-cell-stack">
+                      {batch.vehicles.map((v) => (
+                        <span key={v.id}>
+                          {v.vehicleNumber || v.code} {v.driverName ? `· ${v.driverName}` : ''}
+                        </span>
+                      ))}
+                    </div>
+                  ) : (
+                    <span className="pacta-cell-secondary">未排车</span>
+                  ),
+              },
+              {
+                key: 'dates',
+                title: '日期',
+                width: 'date',
+                minWidth: 128,
+                render: (batch) => (
+                  <div className="pacta-cell-secondary">
+                    <div>提：{batch.pickupDate || '—'}</div>
+                    <div>到：{batch.arrivalDate || '—'}</div>
+                  </div>
+                ),
+              },
+              {
+                key: 'documents',
+                title: '单据',
+                width: 'status',
+                minWidth: 72,
+                render: (batch) => <span className="pacta-cell-secondary">{batch.documents.length} 份</span>,
+              },
+              {
+                key: 'actions',
+                title: '操作',
+                width: 'wide-actions',
+                minWidth: 204,
+                align: 'right',
+                resizable: false,
+                render: (batch) => {
+                  const isPendingPickup = batch.fulfillmentStatus === 'ordered' || batch.fulfillmentStatus === 'draft'
+                  const primaryLine = batch.lines[0]
+                  return (
+                    <TableActions>
+                      {isPendingPickup ? (
+                        <TextAction
+                          icon={<Truck size={13} aria-hidden="true" />}
+                          onClick={() => onLaunchOrderEntry({ mode: 'from_batch', batchId: batch.id })}
+                        >
+                          去制单台排车
+                        </TextAction>
+                      ) : (
+                        <>
+                          {primaryLine && primaryLine.receiptStatus === 'pending_receipt' ? (
+                            <>
                               <TextAction
-                                icon={<Truck size={13} aria-hidden="true" />}
-                                onClick={() => onLaunchOrderEntry({ mode: 'from_batch', batchId: batch.id })}
+                                icon={<CheckCircle2 size={13} aria-hidden="true" />}
+                                onClick={() => void handleQuickFullReceipt(batch, primaryLine)}
                               >
-                                去制单台排车
+                                足额实收
                               </TextAction>
-                            ) : (
-                              <>
-                                {primaryLine && primaryLine.receiptStatus === 'pending_receipt' ? (
-                                  <>
-                                    <TextAction
-                                      icon={<CheckCircle2 size={13} aria-hidden="true" />}
-                                      onClick={() => void handleQuickFullReceipt(batch, primaryLine)}
-                                    >
-                                      足额实收
-                                    </TextAction>
-                                    <TextAction muted onClick={() => openVarianceReceiptModal(batch, primaryLine)}>
-                                      差异回填
-                                    </TextAction>
-                                  </>
-                                ) : null}
-                                <TextAction
-                                  muted
-                                  icon={<FileText size={13} aria-hidden="true" />}
-                                  onClick={() => onLaunchOrderEntry({ mode: 'from_batch', batchId: batch.id })}
-                                >
-                                  进制单台
-                                </TextAction>
-                                {onOpenVehicleFreight && batch.vehicles[0]?.id ? (
-                                  <TextAction
-                                    muted
-                                    onClick={() => onOpenVehicleFreight(batch.vehicles[0]!.id)}
-                                  >
-                                    记运费
-                                  </TextAction>
-                                ) : null}
-                                {onOpenVariances && batch.lines.some((l) => (l.varianceBoxQty ?? 0) > 0) ? (
-                                  <TextAction
-                                    muted
-                                    onClick={() => onOpenVariances()}
-                                  >
-                                    处理货损
-                                  </TextAction>
-                                ) : null}
-                              </>
-                            )}
-                          </TableActions>
-                        </td>
-                      </tr>
-                    )
-                  })
-                )}
-              </tbody>
-            </table>
-          </ScrollArea>
+                              <TextAction muted onClick={() => openVarianceReceiptModal(batch, primaryLine)}>
+                                差异回填
+                              </TextAction>
+                            </>
+                          ) : null}
+                          <TextAction
+                            muted
+                            icon={<FileText size={13} aria-hidden="true" />}
+                            onClick={() => onLaunchOrderEntry({ mode: 'from_batch', batchId: batch.id })}
+                          >
+                            进制单台
+                          </TextAction>
+                          {onOpenVehicleFreight && batch.vehicles[0]?.id ? (
+                            <TextAction
+                              muted
+                              onClick={() => onOpenVehicleFreight(batch.vehicles[0]!.id)}
+                            >
+                              记运费
+                            </TextAction>
+                          ) : null}
+                          {onOpenVariances && batch.lines.some((l) => (l.varianceBoxQty ?? 0) > 0) ? (
+                            <TextAction
+                              muted
+                              onClick={() => onOpenVariances()}
+                            >
+                              处理货损
+                            </TextAction>
+                          ) : null}
+                        </>
+                      )}
+                    </TableActions>
+                  )
+                },
+              },
+            ] satisfies DataTableColumn<PactaDispatchBatch>[]}
+          />
         )}
       </section>
 

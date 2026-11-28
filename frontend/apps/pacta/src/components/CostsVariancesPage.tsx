@@ -4,10 +4,9 @@ import { CheckboxField } from '@trada/ui/checkbox'
 import { Button, TextAction } from '@trada/ui/controls'
 import { Field, FormGrid, SearchField, SelectField, TextAreaField } from '@trada/ui/form'
 import { PageActions, Stack, TableActions } from '@trada/ui/layout'
-import { ScrollArea } from '@trada/ui/scrollArea'
 import { ErrorState, LoadingState, MicroStatus } from '@trada/ui/states'
 import { Modal, ModalActions, Page, Panel } from '@trada/ui/surfaces'
-import { DataTableColumnGroup, TableEmptyState, TableToolbar, type DataTableColumnSpec } from '@trada/ui/table'
+import { DataTable, TableToolbar, type DataTableColumn } from '@trada/ui/table'
 import { api, ApiError, toast } from '../api'
 import { todayDateString } from '../draftBuilder'
 import type {
@@ -60,42 +59,6 @@ const AMOUNT_STATUS_LABELS: Record<string, string> = {
   received: '已收款',
   paid: '已付款',
 }
-
-const FREIGHT_COLUMNS: readonly DataTableColumnSpec[] = [
-  { key: 'vehicle', width: 'identity', minWidth: 168 },
-  { key: 'batches', width: 'content', minWidth: 150 },
-  { key: 'tonnage', width: 'quantity', minWidth: 136 },
-  { key: 'external', width: 'content', minWidth: 132 },
-  { key: 'freight', width: 'wide-content', minWidth: 196 },
-  { key: 'actions', width: 'actions', minWidth: 136 },
-]
-
-const OTHER_COST_COLUMNS: readonly DataTableColumnSpec[] = [
-  { key: 'label', width: 'identity', minWidth: 180 },
-  { key: 'target', width: 'content', minWidth: 164 },
-  { key: 'dates', width: 'date', minWidth: 148 },
-  { key: 'estimated', width: 'amount', minWidth: 108 },
-  { key: 'actual', width: 'amount', minWidth: 108 },
-  { key: 'effective', width: 'amount', minWidth: 112 },
-  { key: 'status', width: 'actions', minWidth: 148 },
-]
-
-const VARIANCE_CANDIDATE_COLUMNS: readonly DataTableColumnSpec[] = [
-  { key: 'batch', width: 'identity', minWidth: 164 },
-  { key: 'product', width: 'wide-content', minWidth: 196 },
-  { key: 'contracts', width: 'content', minWidth: 156 },
-  { key: 'status', width: 'status', minWidth: 96 },
-  { key: 'actions', width: 'actions', minWidth: 144 },
-]
-
-const AMOUNT_ITEM_COLUMNS: readonly DataTableColumnSpec[] = [
-  { key: 'contract', width: 'identity', minWidth: 164 },
-  { key: 'type', width: 'content', minWidth: 164 },
-  { key: 'amount', width: 'amount', minWidth: 118 },
-  { key: 'dates', width: 'date', minWidth: 148 },
-  { key: 'reason', width: 'wide-content', minWidth: 188 },
-  { key: 'status', width: 'actions', minWidth: 132 },
-]
 
 function formatMoney(amount: string | null | undefined, currency = 'CNY'): string {
   if (!amount) return '—'
@@ -535,94 +498,113 @@ export function CostsVariancesPage({
               />
             </TableToolbar>
 
-            <ScrollArea className="pacta-table-scroll" viewportClassName="table-viewport">
-              <table className="trada-data-table trada-data-table--sticky-first-col">
-                <DataTableColumnGroup columns={FREIGHT_COLUMNS} stickyFirstColumn />
-                <thead>
-                  <tr>
-                    <th>车次与车辆</th>
-                    <th>关联履约批次</th>
-                    <th>业务吨数（发 / 收）</th>
-                    <th>外部拼车吨位</th>
-                    <th>已登记整车运费</th>
-                    <th className="pacta-actions-col">操作</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredVehicleGroups.length === 0 ? (
-                    <TableEmptyState
-                      colSpan={FREIGHT_COLUMNS.length}
-                      title="暂无可登记运费的车次"
-                      message="在「提货与运输」中排车后，系统将按车次聚合显示在此。"
-                    />
-                  ) : (
-                    filteredVehicleGroups.map((vg) => (
-                      <tr key={vg.vehicleGroupId} className="pacta-row">
-                        <td>
-                          <div className="pacta-cell-stack">
-                            <span className="pacta-cell-primary">{vg.vehicleGroupCode}</span>
-                            <span className="pacta-cell-secondary">
-                              {[vg.vehicleNumber, vg.vehicleType, vg.driverName].filter(Boolean).join(' · ') || '未填车辆信息'}
-                            </span>
-                          </div>
-                        </td>
-                        <td>
-                          <div className="pacta-cell-stack">
-                            <span>{vg.batchCodes.join('、')}</span>
-                            <span className="pacta-cell-secondary">{vg.lineCount} 条明细</span>
-                          </div>
-                        </td>
-                        <td>
-                          <div>发 {vg.businessDispatchedTonnage} 吨</div>
-                          <div className="pacta-cell-secondary">
-                            收 {vg.hasAllReceivedTonnage ? `${vg.businessReceivedTonnage} 吨` : '部分在途'}
-                          </div>
-                        </td>
-                        <td>
-                          {Number(vg.externalSharedTonnage) > 0 ? (
-                            <div className="pacta-cell-stack">
-                              <span>{vg.externalSharedTonnage} 吨</span>
-                              {vg.externalTonnageNote ? (
-                                <span className="pacta-cell-secondary">{vg.externalTonnageNote}</span>
-                              ) : null}
-                            </div>
-                          ) : (
-                            <span className="pacta-cell-secondary">无外部拼车</span>
-                          )}
-                        </td>
-                        <td>
-                          {vg.existingFreightOrder ? (
-                            <div className="pacta-cell-stack">
-                              <strong>
-                                {formatMoney(vg.existingFreightOrder.amount, vg.existingFreightOrder.currency)}
-                              </strong>
-                              <span className="pacta-cell-secondary">
-                                {vg.existingFreightOrder.carrierName}
-                                {vg.existingFreightOrder.expectedPaymentDate
-                                  ? ` · 预计付 ${vg.existingFreightOrder.expectedPaymentDate}`
-                                  : ' · 未填付款日'}
-                              </span>
-                            </div>
-                          ) : (
-                            <MicroStatus tone="warning">待登记</MicroStatus>
-                          )}
-                        </td>
-                        <td style={{ textAlign: 'right' }}>
-                          <TableActions>
-                            <TextAction
-                              icon={<Truck size={13} aria-hidden="true" />}
-                              onClick={() => openFreightModal(vg)}
-                            >
-                              {vg.existingFreightOrder ? '修改 / 重算' : '登记运费'}
-                            </TextAction>
-                          </TableActions>
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </ScrollArea>
+            <DataTable<PactaVehicleFreightItem>
+              ariaLabel="整车运费台账"
+              rows={filteredVehicleGroups}
+              rowKey={(vg) => vg.vehicleGroupId}
+              stickyFirstColumn
+              emptyTitle="暂无可登记运费的车次"
+              emptyMessage="在「提货与运输」中排车后，系统将按车次聚合显示在此。"
+              columns={[
+                {
+                  key: 'vehicle',
+                  title: '车次与车辆',
+                  width: 'identity',
+                  minWidth: 168,
+                  render: (vg) => (
+                    <div className="pacta-cell-stack">
+                      <span className="pacta-cell-primary">{vg.vehicleGroupCode}</span>
+                      <span className="pacta-cell-secondary">
+                        {[vg.vehicleNumber, vg.vehicleType, vg.driverName].filter(Boolean).join(' · ') || '未填车辆信息'}
+                      </span>
+                    </div>
+                  ),
+                },
+                {
+                  key: 'batches',
+                  title: '关联履约批次',
+                  width: 'content',
+                  minWidth: 150,
+                  render: (vg) => (
+                    <div className="pacta-cell-stack">
+                      <span>{vg.batchCodes.join('、')}</span>
+                      <span className="pacta-cell-secondary">{vg.lineCount} 条明细</span>
+                    </div>
+                  ),
+                },
+                {
+                  key: 'tonnage',
+                  title: '业务吨数（发 / 收）',
+                  width: 'quantity',
+                  minWidth: 144,
+                  render: (vg) => (
+                    <div className="pacta-cell-stack">
+                      <span>发 {vg.businessDispatchedTonnage} 吨</span>
+                      <span className="pacta-cell-secondary">
+                        收 {vg.hasAllReceivedTonnage ? `${vg.businessReceivedTonnage} 吨` : '部分在途'}
+                      </span>
+                    </div>
+                  ),
+                },
+                {
+                  key: 'external',
+                  title: '外部拼车吨位',
+                  width: 'content',
+                  minWidth: 132,
+                  render: (vg) =>
+                    Number(vg.externalSharedTonnage) > 0 ? (
+                      <div className="pacta-cell-stack">
+                        <span>{vg.externalSharedTonnage} 吨</span>
+                        {vg.externalTonnageNote ? (
+                          <span className="pacta-cell-secondary">{vg.externalTonnageNote}</span>
+                        ) : null}
+                      </div>
+                    ) : (
+                      <span className="pacta-cell-secondary">无外部拼车</span>
+                    ),
+                },
+                {
+                  key: 'freight',
+                  title: '已登记整车运费',
+                  width: 'wide-content',
+                  minWidth: 196,
+                  render: (vg) =>
+                    vg.existingFreightOrder ? (
+                      <div className="pacta-cell-stack">
+                        <strong>
+                          {formatMoney(vg.existingFreightOrder.amount, vg.existingFreightOrder.currency)}
+                        </strong>
+                        <span className="pacta-cell-secondary">
+                          {vg.existingFreightOrder.carrierName}
+                          {vg.existingFreightOrder.expectedPaymentDate
+                            ? ` · 预计付 ${vg.existingFreightOrder.expectedPaymentDate}`
+                            : ' · 未填付款日'}
+                        </span>
+                      </div>
+                    ) : (
+                      <MicroStatus tone="warning">待登记</MicroStatus>
+                    ),
+                },
+                {
+                  key: 'actions',
+                  title: '操作',
+                  width: 'actions',
+                  minWidth: 136,
+                  align: 'right',
+                  resizable: false,
+                  render: (vg) => (
+                    <TableActions>
+                      <TextAction
+                        icon={<Truck size={13} aria-hidden="true" />}
+                        onClick={() => openFreightModal(vg)}
+                      >
+                        {vg.existingFreightOrder ? '修改 / 重算' : '登记运费'}
+                      </TextAction>
+                    </TableActions>
+                  ),
+                },
+              ] satisfies DataTableColumn<PactaVehicleFreightItem>[]}
+            />
           </Panel>
         ) : null}
 
@@ -641,154 +623,198 @@ export function CostsVariancesPage({
               />
             </TableToolbar>
 
-            <ScrollArea className="pacta-table-scroll" viewportClassName="table-viewport">
-              <table className="trada-data-table trada-data-table--sticky-first-col">
-                <DataTableColumnGroup columns={OTHER_COST_COLUMNS} stickyFirstColumn />
-                <thead>
-                  <tr>
-                    <th>费用项目</th>
-                    <th>关联归组 / 合同</th>
-                    <th>周期 / 预计付款日</th>
-                    <th>预估金额</th>
-                    <th>实际账单</th>
-                    <th>当前有效额</th>
-                    <th className="pacta-actions-col">状态与操作</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredOtherCosts.length === 0 ? (
-                    <TableEmptyState
-                      colSpan={OTHER_COST_COLUMNS.length}
-                      title="暂无业务杂费记录"
-                      message="点击右上角「登记杂费」记录仓储、装卸、清关、检验、保险或佣金。"
-                    />
-                  ) : (
-                    filteredOtherCosts.map((item) => (
-                      <tr key={item.id} className="pacta-row">
-                        <td>
-                          <div className="pacta-cell-stack">
-                            <span className="pacta-cell-primary">{item.label}</span>
-                            <span className="pacta-cell-secondary">
-                              {OTHER_COST_TYPE_LABELS[item.costType] ?? item.costType}
-                            </span>
-                          </div>
-                        </td>
-                        <td>
-                          <div className="pacta-cell-stack">
-                            {item.dealName ? <span>{item.dealName}</span> : null}
-                            {item.contractNumber ? (
-                              <span className="pacta-cell-secondary">合同 {item.contractNumber}</span>
-                            ) : null}
-                          </div>
-                        </td>
-                        <td>
-                          <div>{item.periodStart || '—'} ~ {item.periodEnd || '—'}</div>
-                          <div className="pacta-cell-secondary">预计付 {item.expectedPaymentDate || '未填'}</div>
-                        </td>
-                        <td>{formatMoney(item.estimatedAmount, item.currency)}</td>
-                        <td>{item.status === 'estimated' ? '—' : formatMoney(item.actualAmount, item.currency)}</td>
-                        <td><strong>{formatMoney(item.effectiveAmount, item.currency)}</strong></td>
-                        <td style={{ textAlign: 'right' }}>
-                          <div className="pacta-inline-actions" style={{ justifyContent: 'flex-end' }}>
-                            <MicroStatus tone={item.status === 'reconciled' ? 'ok' : 'warning'}>
-                              {item.status === 'estimated' ? '预估待对账' : item.status === 'actual' ? '已登记实际' : '已冲抵'}
-                            </MicroStatus>
-                            {item.status === 'estimated' ? (
-                              <TextAction
-                                icon={<Receipt size={13} aria-hidden="true" />}
-                                onClick={() => {
-                                  setReconcileTarget(item)
-                                  setReconcileAmount(item.estimatedAmount)
-                                  setReconcileDate(todayDateString())
-                                  setReconcilePayDate(item.expectedPaymentDate ?? '')
-                                  setReconcileNotes('')
-                                }}
-                              >
-                                登记实际并冲抵
-                              </TextAction>
-                            ) : null}
-                          </div>
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </ScrollArea>
+            <DataTable<PactaOtherCostItemView>
+              ariaLabel="业务其他杂费台账"
+              rows={filteredOtherCosts}
+              rowKey={(item) => item.id}
+              stickyFirstColumn
+              emptyTitle="暂无业务杂费记录"
+              emptyMessage="点击右上角「登记杂费」记录仓储、装卸、清关、检验、保险或佣金。"
+              columns={[
+                {
+                  key: 'label',
+                  title: '费用项目',
+                  width: 'identity',
+                  minWidth: 180,
+                  render: (item) => (
+                    <div className="pacta-cell-stack">
+                      <span className="pacta-cell-primary">{item.label}</span>
+                      <span className="pacta-cell-secondary">
+                        {OTHER_COST_TYPE_LABELS[item.costType] ?? item.costType}
+                      </span>
+                    </div>
+                  ),
+                },
+                {
+                  key: 'target',
+                  title: '关联归组 / 合同',
+                  width: 'content',
+                  minWidth: 164,
+                  render: (item) => (
+                    <div className="pacta-cell-stack">
+                      {item.dealName ? <span>{item.dealName}</span> : null}
+                      {item.contractNumber ? (
+                        <span className="pacta-cell-secondary">合同 {item.contractNumber}</span>
+                      ) : null}
+                    </div>
+                  ),
+                },
+                {
+                  key: 'dates',
+                  title: '周期 / 预计付款日',
+                  width: 'date',
+                  minWidth: 160,
+                  render: (item) => (
+                    <div className="pacta-cell-stack">
+                      <span>{item.periodStart || '—'} ~ {item.periodEnd || '—'}</span>
+                      <span className="pacta-cell-secondary">预计付 {item.expectedPaymentDate || '未填'}</span>
+                    </div>
+                  ),
+                },
+                {
+                  key: 'estimated',
+                  title: '预估金额',
+                  width: 'amount',
+                  minWidth: 116,
+                  numeric: true,
+                  render: (item) => formatMoney(item.estimatedAmount, item.currency),
+                },
+                {
+                  key: 'actual',
+                  title: '实际账单',
+                  width: 'amount',
+                  minWidth: 116,
+                  numeric: true,
+                  render: (item) => (item.status === 'estimated' ? '—' : formatMoney(item.actualAmount, item.currency)),
+                },
+                {
+                  key: 'effective',
+                  title: '当前有效额',
+                  width: 'amount',
+                  minWidth: 120,
+                  numeric: true,
+                  render: (item) => <strong>{formatMoney(item.effectiveAmount, item.currency)}</strong>,
+                },
+                {
+                  key: 'status',
+                  title: '状态与操作',
+                  width: 'actions',
+                  minWidth: 176,
+                  align: 'right',
+                  resizable: false,
+                  render: (item) => (
+                    <div className="pacta-inline-actions" style={{ justifyContent: 'flex-end' }}>
+                      <MicroStatus tone={item.status === 'reconciled' ? 'ok' : 'warning'}>
+                        {item.status === 'estimated' ? '预估待对账' : item.status === 'actual' ? '已登记实际' : '已冲抵'}
+                      </MicroStatus>
+                      {item.status === 'estimated' ? (
+                        <TextAction
+                          icon={<Receipt size={13} aria-hidden="true" />}
+                          onClick={() => {
+                            setReconcileTarget(item)
+                            setReconcileAmount(item.estimatedAmount)
+                            setReconcileDate(todayDateString())
+                            setReconcilePayDate(item.expectedPaymentDate ?? '')
+                            setReconcileNotes('')
+                          }}
+                        >
+                          登记实际并冲抵
+                        </TextAction>
+                      ) : null}
+                    </div>
+                  ),
+                },
+              ] satisfies DataTableColumn<PactaOtherCostItemView>[]}
+            />
           </Panel>
         ) : null}
 
         {!loading && mode === 'variances' ? (
           <>
             <Panel title={`待处理实收短少 / 途损候选（${varianceCandidates.length}）`}>
-              <ScrollArea className="pacta-table-scroll" viewportClassName="table-viewport">
-                <table className="trada-data-table trada-data-table--sticky-first-col">
-                  <DataTableColumnGroup columns={VARIANCE_CANDIDATE_COLUMNS} stickyFirstColumn />
-                  <thead>
-                    <tr>
-                      <th>履约批次 / 实收日</th>
-                      <th>产品与短少数量</th>
-                      <th>关联采销合同</th>
-                      <th>状态</th>
-                      <th className="pacta-actions-col">操作</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {varianceCandidates.length === 0 ? (
-                      <TableEmptyState
-                        colSpan={VARIANCE_CANDIDATE_COLUMNS.length}
-                        title="暂无待处理的实收差异"
-                        message="在「提货与运输」回填实收出现短少或破损时，将自动汇总到此。"
-                      />
-                    ) : (
-                      varianceCandidates.map((c) => (
-                        <tr key={c.fulfillmentLineId} className="pacta-row">
-                          <td>
-                            <div className="pacta-cell-stack">
-                              <span className="pacta-cell-primary">{c.batchCode}</span>
-                              <span className="pacta-cell-secondary">
-                                {[c.vehicleGroupCode, c.actualReceivedDate].filter(Boolean).join(' · ') || '—'}
-                              </span>
-                            </div>
-                          </td>
-                          <td>
-                            <div className="pacta-cell-stack">
-                              <span>{c.productName}</span>
-                              <span className="pacta-cell-secondary">
-                                提货 {c.pickupBoxQty} / 实收 {c.receivedBoxQty} / 短少 {c.varianceBoxQty} {c.packageUnit}
-                              </span>
-                              {c.varianceReason ? <span className="pacta-cell-secondary">{c.varianceReason}</span> : null}
-                            </div>
-                          </td>
-                          <td>
-                            {c.purchaseContractNumber ? <div>采：{c.purchaseContractNumber}</div> : null}
-                            {c.saleContractNumber ? <div>销：{c.saleContractNumber}</div> : null}
-                          </td>
-                          <td>
-                            <MicroStatus tone={c.resolvedAmountItemId ? 'ok' : 'warning'}>
-                              {c.resolvedAmountItemId ? '已登记差额' : '待处理'}
-                            </MicroStatus>
-                          </td>
-                          <td style={{ textAlign: 'right' }}>
-                            {!c.resolvedAmountItemId ? (
-                              <TableActions>
-                                <TextAction
-                                  icon={<AlertTriangle size={13} aria-hidden="true" />}
-                                  onClick={() => openVarianceFromCandidate(c)}
-                                >
-                                  登记赔付 / 扣款
-                                </TextAction>
-                              </TableActions>
-                            ) : (
-                              <MicroStatus tone="ok">已闭环</MicroStatus>
-                            )}
-                          </td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </ScrollArea>
+              <DataTable<PactaVarianceCandidateView>
+                ariaLabel="待处理实收短少与途损候选"
+                rows={varianceCandidates}
+                rowKey={(c) => c.fulfillmentLineId}
+                stickyFirstColumn
+                emptyTitle="暂无待处理的实收差异"
+                emptyMessage="在「提货与运输」回填实收出现短少或破损时，将自动汇总到此。"
+                columns={[
+                  {
+                    key: 'batch',
+                    title: '履约批次 / 实收日',
+                    width: 'identity',
+                    minWidth: 164,
+                    render: (c) => (
+                      <div className="pacta-cell-stack">
+                        <span className="pacta-cell-primary">{c.batchCode}</span>
+                        <span className="pacta-cell-secondary">
+                          {[c.vehicleGroupCode, c.actualReceivedDate].filter(Boolean).join(' · ') || '—'}
+                        </span>
+                      </div>
+                    ),
+                  },
+                  {
+                    key: 'product',
+                    title: '产品与短少数量',
+                    width: 'wide-content',
+                    minWidth: 196,
+                    render: (c) => (
+                      <div className="pacta-cell-stack">
+                        <span>{c.productName}</span>
+                        <span className="pacta-cell-secondary">
+                          提货 {c.pickupBoxQty} / 实收 {c.receivedBoxQty} / 短少 {c.varianceBoxQty} {c.packageUnit}
+                        </span>
+                        {c.varianceReason ? <span className="pacta-cell-secondary">{c.varianceReason}</span> : null}
+                      </div>
+                    ),
+                  },
+                  {
+                    key: 'contracts',
+                    title: '关联采销合同',
+                    width: 'content',
+                    minWidth: 156,
+                    render: (c) => (
+                      <div className="pacta-cell-stack">
+                        {c.purchaseContractNumber ? <span>采：{c.purchaseContractNumber}</span> : null}
+                        {c.saleContractNumber ? <span>销：{c.saleContractNumber}</span> : null}
+                      </div>
+                    ),
+                  },
+                  {
+                    key: 'status',
+                    title: '状态',
+                    width: 'status',
+                    minWidth: 96,
+                    render: (c) => (
+                      <MicroStatus tone={c.resolvedAmountItemId ? 'ok' : 'warning'}>
+                        {c.resolvedAmountItemId ? '已登记差额' : '待处理'}
+                      </MicroStatus>
+                    ),
+                  },
+                  {
+                    key: 'actions',
+                    title: '操作',
+                    width: 'actions',
+                    minWidth: 156,
+                    align: 'right',
+                    resizable: false,
+                    render: (c) =>
+                      !c.resolvedAmountItemId ? (
+                        <TableActions>
+                          <TextAction
+                            icon={<AlertTriangle size={13} aria-hidden="true" />}
+                            onClick={() => openVarianceFromCandidate(c)}
+                          >
+                            登记赔付 / 扣款
+                          </TextAction>
+                        </TableActions>
+                      ) : (
+                        <MicroStatus tone="ok">已闭环</MicroStatus>
+                      ),
+                  },
+                ] satisfies DataTableColumn<PactaVarianceCandidateView>[]}
+              />
             </Panel>
 
             <Panel title={`已登记货损与合同额外金额（${filteredAmountItems.length}）`}>
@@ -805,66 +831,94 @@ export function CostsVariancesPage({
                 />
               </TableToolbar>
 
-              <ScrollArea className="pacta-table-scroll" viewportClassName="table-viewport">
-                <table className="trada-data-table trada-data-table--sticky-first-col">
-                  <DataTableColumnGroup columns={AMOUNT_ITEM_COLUMNS} stickyFirstColumn />
-                  <thead>
-                    <tr>
-                      <th>关联合同 / 归组</th>
-                      <th>类型与财务影响</th>
-                      <th>金额</th>
-                      <th>发生日 / 预计收付日</th>
-                      <th>原因说明</th>
-                      <th className="pacta-actions-col">状态</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredAmountItems.length === 0 ? (
-                      <TableEmptyState colSpan={AMOUNT_ITEM_COLUMNS.length} title="暂无已登记差额记录" />
-                    ) : (
-                      filteredAmountItems.map((item) => (
-                        <tr key={item.id} className="pacta-row">
-                          <td>
-                            <div className="pacta-cell-stack">
-                              <span className="pacta-cell-primary">{item.contractNumber}</span>
-                              {item.dealName ? <span className="pacta-cell-secondary">{item.dealName}</span> : null}
-                            </div>
-                          </td>
-                          <td>
-                            <div>{AMOUNT_TYPE_LABELS[item.amountType] ?? item.amountType}</div>
-                            <div className="pacta-cell-secondary">
-                              {AMOUNT_EFFECT_LABELS[item.financialEffect] ?? item.financialEffect}
-                            </div>
-                          </td>
-                          <td><strong>{formatMoney(item.amount, item.currency)}</strong></td>
-                          <td>
-                            <div>{item.occurredOn}</div>
-                            <div className="pacta-cell-secondary">预计收付 {item.expectedPaymentDate || '未填'}</div>
-                          </td>
-                          <td>{item.reason}</td>
-                          <td style={{ textAlign: 'right' }}>
-                            <SelectField
-                              label="状态"
-                              value={item.status}
-                              onChange={(nextStatus) =>
-                                void api
-                                  .updateVarianceStatus(item.id, { status: nextStatus })
-                                  .then(() => {
-                                    toast('状态已更新')
-                                    return loadData()
-                                  })
-                                  .catch((cause) => toast(cause instanceof ApiError ? cause.message : '更新状态失败', 'error'))
-                              }
-                              options={Object.entries(AMOUNT_STATUS_LABELS).map(([value, label]) => ({ value, label }))}
-                              showEmptyOption={false}
-                            />
-                          </td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </ScrollArea>
+              <DataTable<PactaContractAmountItemView>
+                ariaLabel="已登记货损与合同额外金额"
+                rows={filteredAmountItems}
+                rowKey={(item) => item.id}
+                stickyFirstColumn
+                emptyTitle="暂无已登记差额记录"
+                columns={[
+                  {
+                    key: 'contract',
+                    title: '关联合同 / 归组',
+                    width: 'identity',
+                    minWidth: 164,
+                    render: (item) => (
+                      <div className="pacta-cell-stack">
+                        <span className="pacta-cell-primary">{item.contractNumber}</span>
+                        {item.dealName ? <span className="pacta-cell-secondary">{item.dealName}</span> : null}
+                      </div>
+                    ),
+                  },
+                  {
+                    key: 'type',
+                    title: '类型与财务影响',
+                    width: 'content',
+                    minWidth: 164,
+                    render: (item) => (
+                      <div className="pacta-cell-stack">
+                        <span>{AMOUNT_TYPE_LABELS[item.amountType] ?? item.amountType}</span>
+                        <span className="pacta-cell-secondary">
+                          {AMOUNT_EFFECT_LABELS[item.financialEffect] ?? item.financialEffect}
+                        </span>
+                      </div>
+                    ),
+                  },
+                  {
+                    key: 'amount',
+                    title: '金额',
+                    width: 'amount',
+                    minWidth: 120,
+                    numeric: true,
+                    render: (item) => <strong>{formatMoney(item.amount, item.currency)}</strong>,
+                  },
+                  {
+                    key: 'dates',
+                    title: '发生日 / 预计收付日',
+                    width: 'date',
+                    minWidth: 156,
+                    render: (item) => (
+                      <div className="pacta-cell-stack">
+                        <span>{item.occurredOn}</span>
+                        <span className="pacta-cell-secondary">预计收付 {item.expectedPaymentDate || '未填'}</span>
+                      </div>
+                    ),
+                  },
+                  {
+                    key: 'reason',
+                    title: '原因说明',
+                    width: 'wide-content',
+                    minWidth: 188,
+                    render: (item) => item.reason,
+                  },
+                  {
+                    key: 'status',
+                    title: '状态',
+                    width: 'actions',
+                    minWidth: 148,
+                    align: 'right',
+                    allowOverflow: true,
+                    resizable: false,
+                    render: (item) => (
+                      <SelectField
+                        label="状态"
+                        value={item.status}
+                        onChange={(nextStatus) =>
+                          void api
+                            .updateVarianceStatus(item.id, { status: nextStatus })
+                            .then(() => {
+                              toast('状态已更新')
+                              return loadData()
+                            })
+                            .catch((cause) => toast(cause instanceof ApiError ? cause.message : '更新状态失败', 'error'))
+                        }
+                        options={Object.entries(AMOUNT_STATUS_LABELS).map(([value, label]) => ({ value, label }))}
+                        showEmptyOption={false}
+                      />
+                    ),
+                  },
+                ] satisfies DataTableColumn<PactaContractAmountItemView>[]}
+              />
             </Panel>
           </>
         ) : null}

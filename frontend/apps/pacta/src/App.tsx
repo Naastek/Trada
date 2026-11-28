@@ -738,45 +738,45 @@ export default function App() {
             />
           }
         >
+          {view === 'contracts' || view === 'groups' || view === 'orders' || view === 'dispatch' || view === 'draft' ? (
+            <DocumentTabsBar
+              label="工作区单据"
+              options={[
+                {
+                  value: 'main',
+                  label:
+                    mainLedgerView === 'groups'
+                      ? '合同归组台账'
+                      : mainLedgerView === 'orders'
+                        ? '订单台账'
+                        : mainLedgerView === 'dispatch'
+                          ? '提货运输台账'
+                          : '合同履约台账',
+                  pinned: true,
+                },
+                ...docTabs.map<WorkspaceTab<string>>((t) => ({
+                  value: t.id,
+                  label: t.label,
+                  closable: true,
+                  dirty: t.dirty,
+                })),
+              ]}
+              value={view === 'draft' && activeDocTabId ? activeDocTabId : 'main'}
+              onChange={(nextTab) => {
+                if (nextTab === 'main') {
+                  setActiveDocTabId(null)
+                  setView(mainLedgerView)
+                } else {
+                  setActiveDocTabId(nextTab)
+                  setView('draft')
+                }
+              }}
+              onCloseTab={handleCloseDocTab}
+              onAddTab={handleAddDocTab}
+              addTabLabel="新建制单草稿"
+            />
+          ) : null}
           <ContentRefreshTransition transitionKey={view}>
-            {view === 'contracts' || view === 'groups' || view === 'orders' || view === 'dispatch' || view === 'draft' ? (
-              <DocumentTabsBar
-                label="工作区单据"
-                options={[
-                  {
-                    value: 'main',
-                    label:
-                      mainLedgerView === 'groups'
-                        ? '合同归组台账'
-                        : mainLedgerView === 'orders'
-                          ? '订单台账'
-                          : mainLedgerView === 'dispatch'
-                            ? '提货运输台账'
-                            : '合同履约台账',
-                    pinned: true,
-                  },
-                  ...docTabs.map<WorkspaceTab<string>>((t) => ({
-                    value: t.id,
-                    label: t.label,
-                    closable: true,
-                    dirty: t.dirty,
-                  })),
-                ]}
-                value={view === 'draft' && activeDocTabId ? activeDocTabId : 'main'}
-                onChange={(nextTab) => {
-                  if (nextTab === 'main') {
-                    setActiveDocTabId(null)
-                    setView(mainLedgerView)
-                  } else {
-                    setActiveDocTabId(nextTab)
-                    setView('draft')
-                  }
-                }}
-                onCloseTab={handleCloseDocTab}
-                onAddTab={handleAddDocTab}
-                addTabLabel="新建制单草稿"
-              />
-            ) : null}
             <Suspense fallback={<LoadingState variant="page" message="正在加载页面…" />}>
             {view === 'contract-entry' ? (
               <ContractEntryPage

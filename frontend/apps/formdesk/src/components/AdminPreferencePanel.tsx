@@ -1,5 +1,4 @@
-import { ScrollArea } from '@trada/ui/scrollArea'
-import { DataTableColumnGroup, type DataTableColumnSpec } from '@trada/ui/table'
+import { DataTable, type DataTableColumn } from '@trada/ui/table'
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@trada/ui/controls'
 import { CheckboxField } from '@trada/ui/form'
@@ -65,9 +64,50 @@ export function AdminPreferencePanel({ resource, onSaved }: { resource: Preferen
     finally { busy.current = false; setSaving(false) }
   }
 
-  const adminPreferenceColumns: DataTableColumnSpec[] = [
-    { key: 'resource', width: 'wide-content' },
-    ...rows.map((row) => ({ key: row.user.id, width: 'content' as const })),
+  const adminPreferenceColumns: DataTableColumn<PreferenceOption>[] = [
+    {
+      key: 'resource',
+      title: '资料',
+      width: 'wide-content',
+      render: (option) => (
+        <CheckboxField
+          label={option.label}
+          checked={selectedKeys.includes(option.keys[0])}
+          disabled={saving || !validKeys.has(option.keys[0])}
+          onCheckedChange={(checked) =>
+            setSelectedKeys((current) =>
+              checked ? [...current, option.keys[0]] : current.filter((key) => key !== option.keys[0]),
+            )
+          }
+        />
+      ),
+    },
+    ...rows.map<DataTableColumn<PreferenceOption>>((row) => ({
+      key: row.user.id,
+      title: row.user.name || row.user.username,
+      titleContent: (
+        <CheckboxField
+          label={row.user.name || row.user.username}
+          checked={selectedUsers.includes(row.user.id)}
+          disabled={saving}
+          onCheckedChange={(checked) => toggleUser(row.user.id, checked)}
+        />
+      ),
+      width: 'content',
+      render: (option) => {
+        const ownOption = row.options[resource].find((candidate) => candidate.keys[0] === option.keys[0])
+        return ownOption ? (
+          <Checkbox
+            ariaLabel={`${row.user.name || row.user.username}，${option.label}`}
+            checked={isPreferenceVisible(row.hiddenKeys, resource, ownOption.keys)}
+            disabled={saving || Boolean(error)}
+            onCheckedChange={(checked) => void save([row.user.id], ownOption.keys, checked)}
+          />
+        ) : (
+          '无访问权限'
+        )
+      },
+    })),
   ]
   if (loading) return <LoadingState message="正在加载用户选择…" />
   return <div className="master-data-admin-preferences">
@@ -79,25 +119,13 @@ export function AdminPreferencePanel({ resource, onSaved }: { resource: Preferen
         <Button disabled={saving || batchOptions.length === 0 || Boolean(error)} onClick={() => void save(selectedUsers, batchOptions.flatMap(option => option.keys), true)}>批量显示</Button>
         <Button disabled={saving || batchOptions.length === 0 || Boolean(error)} onClick={() => void save(selectedUsers, batchOptions.flatMap(option => option.keys), false)}>批量隐藏</Button>
       </div>
-      <ScrollArea className="trada-table-scroll-area" viewportClassName="table-viewport" >
-        <table className="trada-data-table data-table">
-          <DataTableColumnGroup columns={adminPreferenceColumns} stickyFirstColumn />
-          <thead><tr><th>资料</th>{rows.map(row => <th key={row.user.id}><CheckboxField
-            label={row.user.name || row.user.username} checked={selectedUsers.includes(row.user.id)} disabled={saving}
-            onCheckedChange={checked => toggleUser(row.user.id, checked)} /></th>)}</tr></thead>
-          <tbody>{[...options.values()].map(option => <tr key={option.keys[0]}>
-            <td><CheckboxField label={option.label} checked={selectedKeys.includes(option.keys[0])}
-              disabled={saving || !validKeys.has(option.keys[0])}
-              onCheckedChange={checked => setSelectedKeys(current => checked ? [...current, option.keys[0]] : current.filter(key => key !== option.keys[0]))} /></td>
-            {rows.map(row => {
-              const ownOption = row.options[resource].find(candidate => candidate.keys[0] === option.keys[0])
-              return <td key={row.user.id}>{ownOption ? <Checkbox ariaLabel={`${row.user.name || row.user.username}，${option.label}`}
-                checked={isPreferenceVisible(row.hiddenKeys, resource, ownOption.keys)} disabled={saving || Boolean(error)}
-                onCheckedChange={checked => void save([row.user.id], ownOption.keys, checked)} /> : '无访问权限'}</td>
-            })}
-          </tr>)}</tbody>
-        </table>
-      </ScrollArea>
+      <DataTable<PreferenceOption>
+        ariaLabel="全员资料可见性设置"
+        rows={[...options.values()]}
+        rowKey={(option) => option.keys[0]}
+        columns={adminPreferenceColumns}
+        stickyFirstColumn
+      />
     </>}
   </div>
 }

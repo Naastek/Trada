@@ -3,10 +3,9 @@ import { Activity, Plus, RefreshCw, Save, ShieldCheck, Warehouse } from 'lucide-
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import { Button, TextAction } from '@trada/ui/controls'
 import { Field, FormActions, FormGrid, SelectField } from '@trada/ui/form'
-import { ScrollArea } from '@trada/ui/scrollArea'
 import { ErrorState, InlineStatus, LoadingState } from '@trada/ui/states'
 import { Panel } from '@trada/ui/surfaces'
-import { DataTableColumnGroup, TableEmptyState, type DataTableColumnSpec } from '@trada/ui/table'
+import { DataTable, type DataTableColumn } from '@trada/ui/table'
 import { WorkspaceTabsPage, type WorkspaceTab } from '@trada/ui/workspaceTabs'
 import { api, ApiError, toast } from '../api'
 import type {
@@ -25,25 +24,6 @@ const ADMIN_TABS: readonly WorkspaceTab<AdminTab>[] = [
   { value: 'roles', label: '账号与权限', icon: <ShieldCheck size={14} aria-hidden="true" /> },
   { value: 'rules', label: '大仓与规则', icon: <Warehouse size={14} aria-hidden="true" /> },
   { value: 'sync', label: '同步与审计', icon: <Activity size={14} aria-hidden="true" /> },
-]
-
-const ROLES_COLUMNS: readonly DataTableColumnSpec[] = [
-  { key: 'account', width: 'identity', minWidth: 168 },
-  { key: 'role', width: 'content', minWidth: 180 },
-  { key: 'groups', width: 'wide-content', minWidth: 220 },
-]
-
-const ALIAS_COLUMNS: readonly DataTableColumnSpec[] = [
-  { key: 'alias', width: 'identity', minWidth: 160 },
-  { key: 'kind', width: 'content', minWidth: 140 },
-  { key: 'actions', width: 'actions', minWidth: 96 },
-]
-
-const AUDIT_COLUMNS: readonly DataTableColumnSpec[] = [
-  { key: 'time', width: 'date', minWidth: 156 },
-  { key: 'actor', width: 'identity', minWidth: 140 },
-  { key: 'action', width: 'content', minWidth: 160 },
-  { key: 'target', width: 'content', minWidth: 160 },
 ]
 
 export function PactaSettingsPage({
@@ -178,55 +158,64 @@ export function PactaSettingsPage({
 
       {!loading && tab === 'roles' ? (
         <section className="panel">
-          <ScrollArea className="pacta-table-scroll" viewportClassName="table-viewport">
-            <table className="trada-data-table trada-data-table--sticky-first-col">
-              <DataTableColumnGroup columns={ROLES_COLUMNS} stickyFirstColumn />
-              <thead>
-                <tr>
-                  <th>账号</th>
-                  <th>权限预设</th>
-                  <th>授权往来集团范围（留空表示全部）</th>
-                </tr>
-              </thead>
-              <tbody>
-                {users.length === 0 ? (
-                  <TableEmptyState colSpan={ROLES_COLUMNS.length} title="暂无账号权限记录" />
-                ) : users.map((user) => (
-                  <tr key={user.authUserId} className="pacta-row">
-                    <td>
-                      <div className="pacta-cell-stack">
-                        <span className="pacta-cell-primary">{user.displayName || user.username}</span>
-                        <span className="pacta-row-code">{user.authUserId}</span>
-                      </div>
-                    </td>
-                    <td style={{ width: 180 }}>
-                      <SelectField
-                        label="权限预设"
-                        value={user.role}
-                        onChange={(v) => void handleSaveUser(user, { role: v === 'admin' ? 'admin' : 'dispatcher' })}
-                        options={[
-                          { value: 'admin', label: '全部权限（全集团）' },
-                          { value: 'dispatcher', label: '普通成员' },
-                        ]}
-                        showEmptyOption={false}
-                      />
-                    </td>
-                    <td>
-                      <ChoiceSelectControl
-                        label="授权往来集团"
-                        options={catalog.groups.map((g) => ({ value: g.id, label: g.name }))}
-                        selectedValues={user.customerGroupIds}
-                        onSelectedValuesChange={(values) => void handleSaveUser(user, { customerGroupIds: values })}
-                        allowMultiSelect
-                        defaultMultiSelect
-                        allLabel="全部集团"
-                      />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </ScrollArea>
+          <DataTable<PactaUserProfile>
+            ariaLabel="账号与权限设置"
+            rows={users}
+            rowKey={(user) => user.authUserId}
+            stickyFirstColumn
+            emptyTitle="暂无账号权限记录"
+            columns={[
+              {
+                key: 'account',
+                title: '账号',
+                width: 'identity',
+                minWidth: 168,
+                render: (user) => (
+                  <div className="pacta-cell-stack">
+                    <span className="pacta-cell-primary">{user.displayName || user.username}</span>
+                    <span className="pacta-row-code">{user.authUserId}</span>
+                  </div>
+                ),
+              },
+              {
+                key: 'role',
+                title: '权限预设',
+                width: 'content',
+                minWidth: 180,
+                allowOverflow: true,
+                render: (user) => (
+                  <SelectField
+                    label="权限预设"
+                    value={user.role}
+                    onChange={(v) => void handleSaveUser(user, { role: v === 'admin' ? 'admin' : 'dispatcher' })}
+                    options={[
+                      { value: 'admin', label: '全部权限（全集团）' },
+                      { value: 'dispatcher', label: '普通成员' },
+                    ]}
+                    showEmptyOption={false}
+                  />
+                ),
+              },
+              {
+                key: 'groups',
+                title: '授权往来集团范围（留空表示全部）',
+                width: 'wide-content',
+                minWidth: 220,
+                allowOverflow: true,
+                render: (user) => (
+                  <ChoiceSelectControl
+                    label="授权往来集团"
+                    options={catalog.groups.map((g) => ({ value: g.id, label: g.name }))}
+                    selectedValues={user.customerGroupIds}
+                    onSelectedValuesChange={(values) => void handleSaveUser(user, { customerGroupIds: values })}
+                    allowMultiSelect
+                    defaultMultiSelect
+                    allLabel="全部集团"
+                  />
+                ),
+              },
+            ] satisfies DataTableColumn<PactaUserProfile>[]}
+          />
         </section>
       ) : null}
 
@@ -260,47 +249,55 @@ export function PactaSettingsPage({
               </Button>
             </div>
 
-            <ScrollArea className="pacta-table-scroll" viewportClassName="table-viewport">
-              <table className="trada-data-table trada-data-table--sticky-first-col">
-                <DataTableColumnGroup columns={ALIAS_COLUMNS} stickyFirstColumn />
-                <thead>
-                  <tr>
-                    <th>匹配关键字</th>
-                    <th>归类性质</th>
-                    <th className="pacta-actions-col">操作</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rules.warehouseAliases.length === 0 ? (
-                    <TableEmptyState colSpan={ALIAS_COLUMNS.length} title="暂无大仓别名规则" />
-                  ) : rules.warehouseAliases.map((rule) => (
-                    <tr key={rule.id} className="pacta-row">
-                      <td className="pacta-cell-primary">{rule.alias}</td>
-                      <td>
-                        {rule.warehouseKind === 'xsy_port_warehouse'
-                          ? '星双耀港口大仓'
-                          : rule.warehouseKind === 'supplier_factory'
-                            ? '上游工厂'
-                            : '其他仓库'}
-                      </td>
-                      <td style={{ textAlign: 'right' }}>
-                        <TextAction
-                          danger
-                          onClick={() =>
-                            setRules((prev) => ({
-                              ...prev,
-                              warehouseAliases: prev.warehouseAliases.filter((r) => r.id !== rule.id),
-                            }))
-                          }
-                        >
-                          移除
-                        </TextAction>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </ScrollArea>
+            <DataTable<PactaRulesConfig['warehouseAliases'][number]>
+              ariaLabel="大仓别名规则"
+              rows={rules.warehouseAliases}
+              rowKey={(rule) => rule.id}
+              stickyFirstColumn
+              emptyTitle="暂无大仓别名规则"
+              columns={[
+                {
+                  key: 'alias',
+                  title: '匹配关键字',
+                  width: 'identity',
+                  minWidth: 160,
+                  render: (rule) => <span className="pacta-cell-primary">{rule.alias}</span>,
+                },
+                {
+                  key: 'kind',
+                  title: '归类性质',
+                  width: 'content',
+                  minWidth: 140,
+                  render: (rule) =>
+                    rule.warehouseKind === 'xsy_port_warehouse'
+                      ? '星双耀港口大仓'
+                      : rule.warehouseKind === 'supplier_factory'
+                        ? '上游工厂'
+                        : '其他仓库',
+                },
+                {
+                  key: 'actions',
+                  title: '操作',
+                  width: 'actions',
+                  minWidth: 96,
+                  align: 'right',
+                  resizable: false,
+                  render: (rule) => (
+                    <TextAction
+                      danger
+                      onClick={() =>
+                        setRules((prev) => ({
+                          ...prev,
+                          warehouseAliases: prev.warehouseAliases.filter((r) => r.id !== rule.id),
+                        }))
+                      }
+                    >
+                      移除
+                    </TextAction>
+                  ),
+                },
+              ] satisfies DataTableColumn<PactaRulesConfig['warehouseAliases'][number]>[]}
+            />
 
             <div className="field">
               <span>制单必须填写合同编号的产品</span>
@@ -370,33 +367,49 @@ export function PactaSettingsPage({
               />
             ) : null}
 
-            <ScrollArea className="pacta-table-scroll" viewportClassName="table-viewport">
-              <table className="trada-data-table trada-data-table--sticky-first-col">
-                <DataTableColumnGroup columns={AUDIT_COLUMNS} stickyFirstColumn />
-                <thead>
-                  <tr>
-                    <th>时间</th>
-                    <th>操作人</th>
-                    <th>动作</th>
-                    <th>对象</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {auditLogs.length === 0 ? (
-                    <TableEmptyState colSpan={AUDIT_COLUMNS.length} title="暂无审计日志" />
-                  ) : auditLogs.map((log) => (
-                    <tr key={log.id} className="pacta-row">
-                      <td className="pacta-cell-secondary">{log.createdAt.slice(0, 19).replace('T', ' ')}</td>
-                      <td>{log.actorAuthUserId}</td>
-                      <td className="pacta-cell-primary">{log.action}</td>
-                      <td className="pacta-row-code">
-                        {log.targetType}:{log.targetId.slice(0, 12)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </ScrollArea>
+            <DataTable<PactaAuditLog>
+              ariaLabel="同步与审计日志"
+              rows={auditLogs}
+              rowKey={(log) => log.id}
+              stickyFirstColumn
+              emptyTitle="暂无审计日志"
+              columns={[
+                {
+                  key: 'time',
+                  title: '时间',
+                  width: 'date',
+                  minWidth: 156,
+                  render: (log) => (
+                    <span className="pacta-cell-secondary">{log.createdAt.slice(0, 19).replace('T', ' ')}</span>
+                  ),
+                },
+                {
+                  key: 'actor',
+                  title: '操作人',
+                  width: 'identity',
+                  minWidth: 140,
+                  render: (log) => log.actorAuthUserId,
+                },
+                {
+                  key: 'action',
+                  title: '动作',
+                  width: 'content',
+                  minWidth: 160,
+                  render: (log) => <span className="pacta-cell-primary">{log.action}</span>,
+                },
+                {
+                  key: 'target',
+                  title: '对象',
+                  width: 'content',
+                  minWidth: 160,
+                  render: (log) => (
+                    <span className="pacta-row-code">
+                      {log.targetType}:{log.targetId.slice(0, 12)}
+                    </span>
+                  ),
+                },
+              ] satisfies DataTableColumn<PactaAuditLog>[]}
+            />
           </div>
         </Panel>
       ) : null}

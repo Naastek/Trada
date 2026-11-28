@@ -19,10 +19,9 @@ import {
 import { Button, SegmentedControl, TextAction } from '@trada/ui/controls'
 import { Field, FormGrid, SearchField, SelectField } from '@trada/ui/form'
 import { PageActions, Stack, TableActions } from '@trada/ui/layout'
-import { ScrollArea } from '@trada/ui/scrollArea'
 import { EmptyState, ErrorState, LoadingState, MicroStatus } from '@trada/ui/states'
 import { Modal, ModalActions, Page, Panel, useConfirmDialog } from '@trada/ui/surfaces'
-import { DataTableColumnGroup, TableEmptyState, TableToolbar, type DataTableColumnSpec } from '@trada/ui/table'
+import { DataTable, TableToolbar, type DataTableColumn } from '@trada/ui/table'
 import { api, ApiError, toast } from '../api'
 import { pactaDealsCache } from '../dataCache'
 import type {
@@ -33,17 +32,6 @@ import type {
   PactaGroupedContract,
 } from '../types'
 import type { OrderEntryLaunch } from '../draftLaunch'
-
-const DEAL_TABLE_COLUMNS: readonly DataTableColumnSpec[] = [
-  { key: 'deal', width: 'identity', minWidth: 196 },
-  { key: 'tradeType', width: 'status', minWidth: 92 },
-  { key: 'group', width: 'content', minWidth: 140 },
-  { key: 'owner', width: 'status', minWidth: 92 },
-  { key: 'contracts', width: 'wide-content', minWidth: 210 },
-  { key: 'progress', width: 'content', minWidth: 168 },
-  { key: 'status', width: 'status', minWidth: 84 },
-  { key: 'actions', width: 'wide-actions', minWidth: 204 },
-]
 
 function directionPill(contract: Pick<PactaGroupedContract, 'direction' | 'folioContractKind'>): {
   short: string
@@ -460,134 +448,163 @@ export function ContractGroupsPage({
             </TableToolbar>
 
             {layout === 'list' ? (
-              <ScrollArea className="pacta-table-scroll" viewportClassName="table-viewport">
-                <table className="trada-data-table trada-data-table--sticky-first-col">
-                  <DataTableColumnGroup columns={DEAL_TABLE_COLUMNS} stickyFirstColumn />
-                  <thead>
-                    <tr>
-                      <th>归组名称</th>
-                      <th>贸易类型</th>
-                      <th>客户集团</th>
-                      <th>负责人</th>
-                      <th>上下游合同</th>
-                      <th>货物执行进度</th>
-                      <th>状态</th>
-                      <th className="pacta-actions-col">操作</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredDeals.length === 0 ? (
-                      <TableEmptyState
-                        colSpan={DEAL_TABLE_COLUMNS.length}
-                        title={query ? '没有匹配的合同归组' : '暂无合同归组'}
-                        message="点击右上角「新建合同归组」创建业务归组，并关联上下游采销合同。"
-                      />
-                    ) : (
-                      filteredDeals.map((deal) => (
-                        <tr key={deal.id} className="pacta-row">
-                          <td>
-                            <div className="pacta-cell-stack">
-                              <span className="pacta-cell-primary">{deal.name}</span>
-                              <span className="pacta-row-code">{deal.code}</span>
-                            </div>
-                          </td>
-                          <td>{deal.tradeType || '—'}</td>
-                          <td>{deal.customerGroupName || '未绑定集团'}</td>
-                          <td>{deal.ownerDisplayName}</td>
-                          <td>
-                            <div className="pacta-cell-stack">
-                              <span>
-                                采 {deal.purchaseCount} / 销 {deal.saleCount}
-                                {deal.otherCount > 0 ? ` / 他 ${deal.otherCount}` : ''}
-                              </span>
-                              {deal.contracts.length > 0 ? (
-                                <div className="pacta-group-contract-chips">
-                                  {deal.contracts.slice(0, 3).map((c) => {
-                                    const pill = directionPill(c)
-                                    return (
-                                      <button
-                                        key={c.legalContractId}
-                                        type="button"
-                                        className="pacta-contract-chip"
-                                        onClick={() => c.folioContractId && onOpenContract(c.folioContractId)}
-                                      >
-                                        <span className={`pacta-dir-badge pacta-dir-badge--${pill.tone}`}>{pill.short}</span>
-                                        <span>{c.contractNumber}</span>
-                                      </button>
-                                    )
-                                  })}
-                                  {deal.contracts.length > 3 ? (
-                                    <span className="pacta-cell-secondary">等 {deal.contracts.length} 份</span>
-                                  ) : null}
-                                </div>
-                              ) : null}
-                            </div>
-                          </td>
-                          <td className="pacta-cell-secondary">{summarizeDealProgress(deal)}</td>
-                          <td>
-                            <MicroStatus tone={deal.status === 'active' ? 'ok' : 'neutral'}>
-                              {deal.status === 'active' ? '进行中' : '已归档'}
-                            </MicroStatus>
-                          </td>
-                          <td style={{ textAlign: 'right' }}>
-                            <TableActions>
-                              {deal.status === 'active' &&
-                              deal.contracts.some(
-                                (c) =>
-                                  (c.direction === 'purchase' || c.direction === 'sale') &&
-                                  c.folioContractId &&
-                                  c.status !== 'archived' &&
-                                  c.status !== 'terminated',
-                              ) ? (
-                                <TextAction
-                                  icon={<Truck size={13} aria-hidden="true" />}
-                                  onClick={() => launchFromDeal(deal)}
+              <DataTable<PactaDealSummary>
+                ariaLabel="合同归组列表"
+                rows={filteredDeals}
+                rowKey={(deal) => deal.id}
+                stickyFirstColumn
+                emptyTitle={query ? '没有匹配的合同归组' : '暂无合同归组'}
+                emptyMessage="点击右上角「新建合同归组」创建业务归组，并关联上下游采销合同。"
+                columns={[
+                  {
+                    key: 'deal',
+                    title: '归组名称',
+                    width: 'identity',
+                    minWidth: 196,
+                    render: (deal) => (
+                      <div className="pacta-cell-stack">
+                        <span className="pacta-cell-primary">{deal.name}</span>
+                        <span className="pacta-row-code">{deal.code}</span>
+                      </div>
+                    ),
+                  },
+                  {
+                    key: 'tradeType',
+                    title: '贸易类型',
+                    width: 'status',
+                    minWidth: 92,
+                    render: (deal) => deal.tradeType || '—',
+                  },
+                  {
+                    key: 'group',
+                    title: '客户集团',
+                    width: 'content',
+                    minWidth: 140,
+                    render: (deal) => deal.customerGroupName || '未绑定集团',
+                  },
+                  {
+                    key: 'owner',
+                    title: '负责人',
+                    width: 'status',
+                    minWidth: 92,
+                    render: (deal) => deal.ownerDisplayName,
+                  },
+                  {
+                    key: 'contracts',
+                    title: '上下游合同',
+                    width: 'wide-content',
+                    minWidth: 210,
+                    render: (deal) => (
+                      <div className="pacta-cell-stack">
+                        <span>
+                          采 {deal.purchaseCount} / 销 {deal.saleCount}
+                          {deal.otherCount > 0 ? ` / 他 ${deal.otherCount}` : ''}
+                        </span>
+                        {deal.contracts.length > 0 ? (
+                          <div className="pacta-group-contract-chips">
+                            {deal.contracts.slice(0, 3).map((c) => {
+                              const pill = directionPill(c)
+                              return (
+                                <button
+                                  key={c.legalContractId}
+                                  type="button"
+                                  className="pacta-contract-chip"
+                                  onClick={() => c.folioContractId && onOpenContract(c.folioContractId)}
                                 >
-                                  排车制单
-                                </TextAction>
-                              ) : null}
+                                  <span className={`pacta-dir-badge pacta-dir-badge--${pill.tone}`}>{pill.short}</span>
+                                  <span>{c.contractNumber}</span>
+                                </button>
+                              )
+                            })}
+                            {deal.contracts.length > 3 ? (
+                              <span className="pacta-cell-secondary">等 {deal.contracts.length} 份</span>
+                            ) : null}
+                          </div>
+                        ) : null}
+                      </div>
+                    ),
+                  },
+                  {
+                    key: 'progress',
+                    title: '货物执行进度',
+                    width: 'content',
+                    minWidth: 168,
+                    render: (deal) => <span className="pacta-cell-secondary">{summarizeDealProgress(deal)}</span>,
+                  },
+                  {
+                    key: 'status',
+                    title: '状态',
+                    width: 'status',
+                    minWidth: 84,
+                    render: (deal) => (
+                      <MicroStatus tone={deal.status === 'active' ? 'ok' : 'neutral'}>
+                        {deal.status === 'active' ? '进行中' : '已归档'}
+                      </MicroStatus>
+                    ),
+                  },
+                  {
+                    key: 'actions',
+                    title: '操作',
+                    width: 'wide-actions',
+                    minWidth: 204,
+                    align: 'right',
+                    resizable: false,
+                    render: (deal) => (
+                      <TableActions>
+                        {deal.status === 'active' &&
+                        deal.contracts.some(
+                          (c) =>
+                            (c.direction === 'purchase' || c.direction === 'sale') &&
+                            c.folioContractId &&
+                            c.status !== 'archived' &&
+                            c.status !== 'terminated',
+                        ) ? (
+                          <TextAction
+                            icon={<Truck size={13} aria-hidden="true" />}
+                            onClick={() => launchFromDeal(deal)}
+                          >
+                            排车制单
+                          </TextAction>
+                        ) : null}
+                        <TextAction
+                          muted
+                          icon={<Receipt size={13} aria-hidden="true" />}
+                          onClick={() => onOpenOtherCostsForDeal(deal.id)}
+                        >
+                          杂费{deal.otherCostCount > 0 ? `(${deal.otherCostCount})` : ''}
+                        </TextAction>
+                        {deal.status === 'active' ? (
+                          <>
+                            <TextAction
+                              muted
+                              icon={<Pencil size={13} aria-hidden="true" />}
+                              onClick={() => openEditModal(deal)}
+                            >
+                              编辑
+                            </TextAction>
+                            <TextAction
+                              muted
+                              icon={<Archive size={13} aria-hidden="true" />}
+                              onClick={() => void handleArchiveDeal(deal)}
+                            >
+                              归档
+                            </TextAction>
+                            {deal.canDelete ? (
                               <TextAction
-                                muted
-                                icon={<Receipt size={13} aria-hidden="true" />}
-                                onClick={() => onOpenOtherCostsForDeal(deal.id)}
+                                danger
+                                icon={<Trash2 size={13} aria-hidden="true" />}
+                                onClick={() => void handleDeleteDeal(deal)}
                               >
-                                杂费{deal.otherCostCount > 0 ? `(${deal.otherCostCount})` : ''}
+                                删除
                               </TextAction>
-                              {deal.status === 'active' ? (
-                                <>
-                                  <TextAction
-                                    muted
-                                    icon={<Pencil size={13} aria-hidden="true" />}
-                                    onClick={() => openEditModal(deal)}
-                                  >
-                                    编辑
-                                  </TextAction>
-                                  <TextAction
-                                    muted
-                                    icon={<Archive size={13} aria-hidden="true" />}
-                                    onClick={() => void handleArchiveDeal(deal)}
-                                  >
-                                    归档
-                                  </TextAction>
-                                  {deal.canDelete ? (
-                                    <TextAction
-                                      danger
-                                      icon={<Trash2 size={13} aria-hidden="true" />}
-                                      onClick={() => void handleDeleteDeal(deal)}
-                                    >
-                                      删除
-                                    </TextAction>
-                                  ) : null}
-                                </>
-                              ) : null}
-                            </TableActions>
-                          </td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </ScrollArea>
+                            ) : null}
+                          </>
+                        ) : null}
+                      </TableActions>
+                    ),
+                  },
+                ] satisfies DataTableColumn<PactaDealSummary>[]}
+              />
             ) : (
               <div className="pacta-deal-tree-shell">
                 <div className="pacta-deal-tree-mobile-tabs" role="tablist" aria-label="树状归组切换">

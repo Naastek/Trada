@@ -4,10 +4,9 @@ import { Checkbox } from '@trada/ui/checkbox'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import { Field, SearchField, SelectField } from '@trada/ui/form'
 import { Stack } from '@trada/ui/layout'
-import { ScrollArea } from '@trada/ui/scrollArea'
 import { ErrorState, LoadingState } from '@trada/ui/states'
 import { Panel } from '@trada/ui/surfaces'
-import { DataTableColumnGroup, TableEmptyState, TableToolbar, type DataTableColumnSpec } from '@trada/ui/table'
+import { DataTable, TableToolbar, type DataTableColumn } from '@trada/ui/table'
 import { WorkspaceTabsPage } from '@trada/ui/workspaceTabs'
 import type { ToastTone } from '@trada/ui/toast'
 import type { BootstrapPayload, CustomerAssignmentsPayload, ProductRecord, UserRecord } from '../../../shared/types'
@@ -56,19 +55,6 @@ function writeUrlSettingsTab(tab: FormDeskSettingsTab, defaultTab: FormDeskSetti
   const search = params.toString()
   window.history.replaceState(null, '', `${window.location.pathname}${search ? `?${search}` : ''}${window.location.hash}`)
 }
-
-const CUSTOMER_ACCESS_COLUMNS: readonly DataTableColumnSpec[] = [
-  { key: 'customer', width: 'wide-content' },
-  { key: 'users', width: 'wide-actions' },
-]
-
-const PRODUCT_SETTINGS_COLUMNS: readonly DataTableColumnSpec[] = [
-  { key: 'product', width: 'wide-content' },
-  { key: 'alias', width: 'content' },
-  { key: 'unit', width: 'status' },
-  { key: 'contract', width: 'status' },
-  { key: 'actions', width: 'actions' },
-]
 
 function CustomerPermissionsPanel({
   bootstrap,
@@ -151,41 +137,44 @@ function CustomerPermissionsPanel({
                 onValueChange={setCustomerQuery}
               />
             </TableToolbar>
-            <ScrollArea className="trada-table-scroll-area" viewportClassName="table-viewport settings-table-viewport">
-              <table className="trada-data-table data-table">
-                <DataTableColumnGroup columns={CUSTOMER_ACCESS_COLUMNS} stickyFirstColumn />
-                <thead>
-                  <tr>
-                    <th>往来主体（客户）</th>
-                    <th>可操作成员</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredCustomers.length === 0 ? (
-                    <TableEmptyState colSpan={2} title={customerQuery.trim() ? '没有匹配的客户' : '暂无客户'} message={customerQuery.trim() ? '请调整搜索关键词后重试。' : '请先在往来主体中维护客户资料。'} />
-                  ) : filteredCustomers.map((customer) => {
+            <DataTable<(typeof filteredCustomers)[number]>
+              ariaLabel="往来主体可操作成员"
+              rows={filteredCustomers}
+              rowKey={(customer) => customer.id}
+              stickyFirstColumn
+              viewportClassName="settings-table-viewport"
+              emptyTitle={customerQuery.trim() ? '没有匹配的客户' : '暂无客户'}
+              emptyMessage={customerQuery.trim() ? '请调整搜索关键词后重试。' : '请先在往来主体中维护客户资料。'}
+              columns={[
+                {
+                  key: 'customer',
+                  title: '往来主体（客户）',
+                  width: 'wide-content',
+                  render: (customer) => formatCustomerName(customer),
+                },
+                {
+                  key: 'users',
+                  title: '可操作成员',
+                  width: 'wide-actions',
+                  allowOverflow: true,
+                  render: (customer) => {
                     const assigned = data.assignments[customer.id] ?? []
                     return (
-                      <tr key={customer.id}>
-                        <td>{formatCustomerName(customer)}</td>
-                        <td>
-                          <ChoiceSelectControl
-                            allowMultiSelect
-                            ariaLabel={`${customer.shortName || customer.name} 可操作成员`}
-                            label="可操作成员"
-                            allLabel="未分配"
-                            disabled={readOnly || savingId === customer.id}
-                            options={data.users.map((user) => ({ value: user.id, label: user.name || user.username }))}
-                            selectedValues={assigned}
-                            onSelectedValuesChange={(next) => void saveAssignment(customer.id, next)}
-                          />
-                        </td>
-                      </tr>
+                      <ChoiceSelectControl
+                        allowMultiSelect
+                        ariaLabel={`${customer.shortName || customer.name} 可操作成员`}
+                        label="可操作成员"
+                        allLabel="未分配"
+                        disabled={readOnly || savingId === customer.id}
+                        options={data.users.map((user) => ({ value: user.id, label: user.name || user.username }))}
+                        selectedValues={assigned}
+                        onSelectedValuesChange={(next) => void saveAssignment(customer.id, next)}
+                      />
                     )
-                  })}
-                </tbody>
-              </table>
-            </ScrollArea>
+                  },
+                },
+              ] satisfies DataTableColumn<(typeof filteredCustomers)[number]>[]}
+            />
           </>
         ) : null}
       </Stack>
@@ -289,71 +278,82 @@ function ProductSettingsAdminPanel({
             onValueChange={setProductQuery}
           />
         </TableToolbar>
-        <ScrollArea className="trada-table-scroll-area" viewportClassName="table-viewport settings-table-viewport">
-          <table className="trada-data-table data-table">
-            <DataTableColumnGroup columns={PRODUCT_SETTINGS_COLUMNS} stickyFirstColumn />
-            <thead>
-              <tr>
-                <th>Folio 产品</th>
-                <th>单据简称</th>
-                <th>单据单位</th>
-                <th>必选合同</th>
-                <th>操作</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredProducts.length === 0 ? (
-                <TableEmptyState colSpan={5} title="没有匹配的产品" message="请调整搜索关键词后重试。" />
-              ) : filteredProducts.map((product) => {
-                const isEditing = editingId === product.id
-                return (
-                  <tr key={product.id}>
-                    <td>{getProductInternalName(product)}</td>
-                    <td>
-                      {isEditing ? (
-                        <Field aria-label="单据简称" label="单据简称" value={aliasName} onChange={setAliasName} />
-                      ) : (
-                        product.aliasName || '—'
-                      )}
-                    </td>
-                    <td>
-                      {isEditing ? (
-                        <Field aria-label="单据单位" label="单据单位" value={unit} onChange={setUnit} />
-                      ) : (
-                        product.unit || '箱'
-                      )}
-                    </td>
-                    <td>
-                      {isEditing ? (
-                        <Checkbox ariaLabel="必选合同" checked={requiresContract} onCheckedChange={setRequiresContract} />
-                      ) : product.requiresContract ? (
-                        '是'
-                      ) : (
-                        '否'
-                      )}
-                    </td>
-                    <td>
-                      {isEditing ? (
-                        <div className="data-table__actions">
-                          <Button variant="primary" disabled={readOnly || savingId === product.id} onClick={() => void saveSettings(product)}>
-                            保存
-                          </Button>
-                          <Button disabled={savingId === product.id} onClick={() => setEditingId('')}>
-                            取消
-                          </Button>
-                        </div>
-                      ) : (
-                        <Button disabled={readOnly} onClick={() => beginEdit(product)}>
-                          配置
-                        </Button>
-                      )}
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
-        </ScrollArea>
+        <DataTable<ProductRecord>
+          ariaLabel="制单产品配置"
+          rows={filteredProducts}
+          rowKey={(product) => product.id}
+          stickyFirstColumn
+          viewportClassName="settings-table-viewport"
+          emptyTitle="没有匹配的产品"
+          emptyMessage="请调整搜索关键词后重试。"
+          columns={[
+            {
+              key: 'product',
+              title: 'Folio 产品',
+              width: 'wide-content',
+              render: (product) => getProductInternalName(product),
+            },
+            {
+              key: 'alias',
+              title: '单据简称',
+              width: 'content',
+              allowOverflow: true,
+              render: (product) =>
+                editingId === product.id ? (
+                  <Field aria-label="单据简称" label="单据简称" value={aliasName} onChange={setAliasName} />
+                ) : (
+                  product.aliasName || '—'
+                ),
+            },
+            {
+              key: 'unit',
+              title: '单据单位',
+              width: 'status',
+              allowOverflow: true,
+              render: (product) =>
+                editingId === product.id ? (
+                  <Field aria-label="单据单位" label="单据单位" value={unit} onChange={setUnit} />
+                ) : (
+                  product.unit || '箱'
+                ),
+            },
+            {
+              key: 'contract',
+              title: '必选合同',
+              width: 'status',
+              render: (product) =>
+                editingId === product.id ? (
+                  <Checkbox ariaLabel="必选合同" checked={requiresContract} onCheckedChange={setRequiresContract} />
+                ) : product.requiresContract ? (
+                  '是'
+                ) : (
+                  '否'
+                ),
+            },
+            {
+              key: 'actions',
+              title: '操作',
+              width: 'actions',
+              align: 'right',
+              resizable: false,
+              render: (product) =>
+                editingId === product.id ? (
+                  <div className="data-table__actions">
+                    <Button variant="primary" disabled={readOnly || savingId === product.id} onClick={() => void saveSettings(product)}>
+                      保存
+                    </Button>
+                    <Button disabled={savingId === product.id} onClick={() => setEditingId('')}>
+                      取消
+                    </Button>
+                  </div>
+                ) : (
+                  <Button disabled={readOnly} onClick={() => beginEdit(product)}>
+                    配置
+                  </Button>
+                ),
+            },
+          ] satisfies DataTableColumn<ProductRecord>[]}
+        />
       </Stack>
     </Panel>
   )

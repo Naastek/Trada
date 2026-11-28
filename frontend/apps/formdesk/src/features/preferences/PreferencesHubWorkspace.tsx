@@ -2,9 +2,8 @@ import { useEffect, useState } from 'react'
 import { Checkbox } from '@trada/ui/checkbox'
 import { SearchField } from '@trada/ui/form'
 import { Stack } from '@trada/ui/layout'
-import { ScrollArea } from '@trada/ui/scrollArea'
 import { Panel } from '@trada/ui/surfaces'
-import { DataTableColumnGroup, TableEmptyState, TableToolbar, type DataTableColumnSpec } from '@trada/ui/table'
+import { DataTable, TableToolbar, type DataTableColumn } from '@trada/ui/table'
 import { WorkspaceTabsPage } from '@trada/ui/workspaceTabs'
 import type { ToastTone } from '@trada/ui/toast'
 import type { BootstrapPayload, ProductRecord } from '../../../shared/types'
@@ -32,13 +31,6 @@ function writeUrlPreferenceTab(tab: PreferencesHubTab) {
   const search = params.toString()
   window.history.replaceState(null, '', `${window.location.pathname}${search ? `?${search}` : ''}${window.location.hash}`)
 }
-
-const FAVORITE_PRODUCT_COLUMNS: readonly DataTableColumnSpec[] = [
-  { key: 'product', width: 'wide-content' },
-  { key: 'alias', width: 'content' },
-  { key: 'unit', width: 'status' },
-  { key: 'favorite', width: 'compact-control' },
-]
 
 function FavoriteProductsPanel({
   bootstrap,
@@ -99,38 +91,48 @@ function FavoriteProductsPanel({
             onValueChange={setProductQuery}
           />
         </TableToolbar>
-        <ScrollArea className="trada-table-scroll-area" viewportClassName="table-viewport settings-table-viewport">
-          <table className="trada-data-table data-table">
-            <DataTableColumnGroup columns={FAVORITE_PRODUCT_COLUMNS} stickyFirstColumn />
-            <thead>
-              <tr>
-                <th>Folio 产品</th>
-                <th>单据简称</th>
-                <th>单据单位</th>
-                <th>我的常用</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredProducts.length === 0 ? (
-                <TableEmptyState colSpan={4} title="没有匹配的产品" message="请调整搜索关键词后重试。" />
-              ) : filteredProducts.map((product) => (
-                <tr key={product.id}>
-                  <td>{getProductInternalName(product)}</td>
-                  <td>{product.aliasName || '—'}</td>
-                  <td>{product.unit || '箱'}</td>
-                  <td>
-                    <Checkbox
-                      ariaLabel={`收藏 ${product.officialName}`}
-                      checked={favoriteIds.has(product.id)}
-                      disabled={readOnly || savingId === product.id}
-                      onCheckedChange={(checked) => void toggleFavorite(product, checked)}
-                    />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </ScrollArea>
+        <DataTable<ProductRecord>
+          ariaLabel="我的常用产品"
+          rows={filteredProducts}
+          rowKey={(product) => product.id}
+          stickyFirstColumn
+          viewportClassName="settings-table-viewport"
+          emptyTitle="没有匹配的产品"
+          emptyMessage="请调整搜索关键词后重试。"
+          columns={[
+            {
+              key: 'product',
+              title: 'Folio 产品',
+              width: 'wide-content',
+              render: (product) => getProductInternalName(product),
+            },
+            {
+              key: 'alias',
+              title: '单据简称',
+              width: 'content',
+              render: (product) => product.aliasName || '—',
+            },
+            {
+              key: 'unit',
+              title: '单据单位',
+              width: 'status',
+              render: (product) => product.unit || '箱',
+            },
+            {
+              key: 'favorite',
+              title: '我的常用',
+              width: 'compact-control',
+              render: (product) => (
+                <Checkbox
+                  ariaLabel={`收藏 ${product.officialName}`}
+                  checked={favoriteIds.has(product.id)}
+                  disabled={readOnly || savingId === product.id}
+                  onCheckedChange={(checked) => void toggleFavorite(product, checked)}
+                />
+              ),
+            },
+          ] satisfies DataTableColumn<ProductRecord>[]}
+        />
       </Stack>
     </Panel>
   )
