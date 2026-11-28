@@ -6,21 +6,13 @@ import { Field, SelectField } from "@trada/ui/form"
 import { Stack } from "@trada/ui/layout"
 import { Panel } from "@trada/ui/surfaces"
 import { EmptyState, ErrorState, LoadingState } from "@trada/ui/states"
-import { type DataTableColumnSpec } from "@trada/ui/table"
+import { DataTable, type DataTableColumn } from "@trada/ui/table"
 import { richerApi, type Bootstrap, type ApiSettingsStatus } from "../api"
-import { Status, Table } from "../components/WorkspacePrimitives"
+import { Status } from "../components/WorkspacePrimitives"
 import { notify } from "../toast"
 import { settingsSummaryItems } from "../summaryItems"
 import type { Selection } from "../workflowTypes"
 import { errorMessage, formatBusinessDate } from "../workspaceModel"
-
-const CATEGORY_COLUMNS: readonly DataTableColumnSpec[] = [
-  { key: "name", width: "identity" },
-  { key: "products", width: "quantity" },
-  { key: "deals", width: "quantity" },
-  { key: "status", width: "status" },
-  { key: "actions", width: "actions" },
-]
 
 export function SettingsView({
   boot,
@@ -103,20 +95,21 @@ export function SettingsView({
       actions={<Button icon={<Plus size={15} />} variant="primary" onClick={() => onOpen({ kind: "category" })}>新增品类</Button>}
     >
       {boot.categories.length ? (
-        <Table columns={CATEGORY_COLUMNS} label="品类">
-          <thead><tr><th>品类名称</th><th>产品数量</th><th>业务数量</th><th>状态</th><th>操作</th></tr></thead>
-          <tbody>
-            {boot.categories.map((row) => (
-              <tr key={row.id}>
-                <td><strong>{row.name}</strong></td>
-                <td>{boot.products.filter((product) => product.categoryId === row.id).length}</td>
-                <td>{boot.deals.filter((deal) => deal.category === row.name).length}</td>
-                <td><Status tone={row.status === "active" ? "positive" : "neutral"}>{row.status === "active" ? "启用" : "停用"}</Status></td>
-                <td><TextAction onClick={() => onOpen({ kind: "categoryEdit", category: row })}>编辑</TextAction></td>
-              </tr>
-            ))}
-          </tbody>
-        </Table>
+        <DataTable
+          ariaLabel="品类"
+          columns={[
+            { key: "name", title: "品类名称", width: "identity", render: (row) => <strong>{row.name}</strong> },
+            { key: "products", title: "产品数量", width: "quantity", numeric: true, render: (row) => boot.products.filter((product) => product.categoryId === row.id).length },
+            { key: "deals", title: "业务数量", width: "quantity", numeric: true, render: (row) => boot.deals.filter((deal) => deal.category === row.name).length },
+            { key: "status", title: "状态", width: "status", render: (row) => <Status tone={row.status === "active" ? "positive" : "neutral"}>{row.status === "active" ? "启用" : "停用"}</Status> },
+            { key: "actions", title: "操作", width: "actions", resizable: false, render: (row) => <TextAction onClick={() => onOpen({ kind: "categoryEdit", category: row })}>编辑</TextAction> },
+          ] satisfies DataTableColumn<Bootstrap["categories"][number]>[]}
+          rowKey={(row) => row.id}
+          rows={boot.categories}
+          stickyFirstColumn
+          tableClassName="richer-table"
+          viewportClassName="richer-table-scroll"
+        />
       ) : (
         <EmptyState title="暂无自定义品类" message="需要细分统计时可新增品类。" />
       )}

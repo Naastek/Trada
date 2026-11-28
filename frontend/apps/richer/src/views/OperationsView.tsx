@@ -5,13 +5,12 @@ import { SearchField } from "@trada/ui/form"
 import { Stack } from "@trada/ui/layout"
 import { Panel } from "@trada/ui/surfaces"
 import { EmptyState } from "@trada/ui/states"
-import { TruncatedCell, type DataTableColumnSpec } from "@trada/ui/table"
+import { DataTable, TruncatedCell, type DataTableColumn } from "@trada/ui/table"
 import { folioReferenceLabel } from '../folioReferenceLabel';
 import { type Bootstrap, type Execution, type LegalContract, type TradeDeal } from "../api"
 import { type BusinessMapTab, dealBusinessPath, businessPortfolioFilterOptions, labelOfParty, formatAmount, labelOfDeal, formatBusinessDate, formatQuantity } from "../workspaceModel";
 import { OrderContractLinks } from "../ContractDetails";
 import type { Selection } from "../workflowTypes";
-import { Table } from "../components/WorkspacePrimitives";
 
 const BORNE_LABELS: Record<"company" | "supplier" | "customer", string> = {
   company: "本公司承担",
@@ -40,63 +39,54 @@ export function OperationsView({ boot, onOpen, onNavigateToBusinessDeal }: { boo
   );
 }
 
-const FREIGHT_COLUMNS: readonly DataTableColumnSpec[] = [
-  { key: "reference", width: "identity" },
-  { key: "carrier", width: "content", minWidth: "10rem" },
-  { key: "borneBy", width: "status", minWidth: "7.5rem" },
-  { key: "amount", width: "amount" },
-  { key: "allocations", width: "wide-content", minWidth: "15rem" },
-]
-
-const EXECUTION_COLUMNS: readonly DataTableColumnSpec[] = [
-  { key: "date", width: "date" },
-  { key: "deal", width: "wide-content" },
-  { key: "basis", width: "wide-content" },
-  { key: "quantity", width: "quantity" },
-  { key: "margin", width: "amount", minWidth: "9.5rem" },
-  { key: "revision", width: "status" },
-]
-
 function FreightTable({ boot }: { boot: Bootstrap }) {
+  const columns: DataTableColumn<Bootstrap["freightOrders"][number]>[] = [
+    { key: "reference", title: "运费单号", width: "identity", render: (row) => row.reference },
+    {
+      key: "carrier",
+      title: "物流商",
+      width: "content",
+      minWidth: "10rem",
+      render: (row) => folioReferenceLabel(row.folioReferences, 'parties', row.carrierPartyId) ?? labelOfParty(boot.parties, row.carrierPartyId),
+    },
+    { key: "borneBy", title: "承担方", width: "status", minWidth: "7.5rem", render: (row) => BORNE_LABELS[row.borneBy] },
+    {
+      key: "amount",
+      title: "金额",
+      width: "amount",
+      numeric: true,
+      render: (row) => {
+        const currency = boot.deals.find((deal) => deal.id === boot.executions.find((execution) => execution.id === row.allocations[0]?.executionId)?.dealId)?.currency;
+        return formatAmount(row.amount, currency);
+      },
+    },
+    {
+      key: "allocations",
+      title: "分摊明细",
+      width: "wide-content",
+      minWidth: "15rem",
+      render: (row) => {
+        const currency = boot.deals.find((deal) => deal.id === boot.executions.find((execution) => execution.id === row.allocations[0]?.executionId)?.dealId)?.currency;
+        return (
+          <TruncatedCell>
+            {row.allocations
+              .map(
+                (allocation) =>
+                  `${labelOfDeal(
+                    boot.deals,
+                    boot.executions.find(
+                      (execution) => execution.id === allocation.executionId,
+                    )?.dealId ?? "",
+                  )}，${formatAmount(allocation.amount, currency)}`,
+              )
+              .join("；")}
+          </TruncatedCell>
+        );
+      },
+    },
+  ];
   return boot.freightOrders.length ? (
-    <Table columns={FREIGHT_COLUMNS} label="运费单">
-      <thead>
-        <tr>
-          <th>运费单号</th>
-          <th>物流商</th>
-          <th>承担方</th>
-          <th>金额</th>
-          <th>分摊明细</th>
-        </tr>
-      </thead>
-      <tbody>
-        {boot.freightOrders.map((row) => {
-          const currency = boot.deals.find((deal) => deal.id === boot.executions.find((execution) => execution.id === row.allocations[0]?.executionId)?.dealId)?.currency;
-          return (
-          <tr key={row.id}>
-            <td>{row.reference}</td>
-            <td>{folioReferenceLabel(row.folioReferences, 'parties', row.carrierPartyId) ?? labelOfParty(boot.parties, row.carrierPartyId)}</td>
-            <td>{BORNE_LABELS[row.borneBy]}</td>
-            <td>{formatAmount(row.amount, currency)}</td>
-            <td>
-              <TruncatedCell>
-                {row.allocations
-                  .map(
-                    (allocation) =>
-                      `${labelOfDeal(
-                        boot.deals,
-                        boot.executions.find(
-                          (execution) => execution.id === allocation.executionId,
-                        )?.dealId ?? "",
-                      )}，${formatAmount(allocation.amount, currency)}`,
-                  )
-                  .join("；")}
-              </TruncatedCell>
-            </td>
-          </tr>
-        );})}
-      </tbody>
-    </Table>
+    <DataTable ariaLabel="运费单" columns={columns} rowKey={(row) => row.id} rows={boot.freightOrders} stickyFirstColumn tableClassName="richer-table" viewportClassName="richer-table-scroll" />
   ) : (
     <EmptyState
       title="暂无运费单"
@@ -133,31 +123,37 @@ function ExecutionTable({
     return row.termsVersion == null ? '历史条款未记录' : `历史条款 v${row.termsVersion}`;
   };
 
+  const columns: DataTableColumn<Execution>[] = [
+    { key: "date", title: "执行日期", width: "date", render: (row) => formatBusinessDate(row.executionDate) },
+    {
+      key: "deal",
+      title: "业务",
+      width: "wide-content",
+      render: (row) => {
+        const deal = row.dealId ? deals.find((item) => item.id === row.dealId) : undefined;
+        return deal && boot ? <>{dealBusinessPath(boot, deal)}<br />{onNavigateToBusinessDeal ? <TextAction onClick={() => onNavigateToBusinessDeal(deal, "orders")}>进入业务</TextAction> : null}</> : row.dealId ? labelOfDeal(deals, row.dealId) : "未归组履约";
+      },
+    },
+    {
+      key: "basis",
+      title: "执行依据",
+      width: "wide-content",
+      render: (row) => onOpen && (row.purchaseContractId || row.saleContractId) ? <OrderContractLinks row={row} contracts={legalContracts} onOpen={onOpen} /> : contractRevisionLabel(row),
+    },
+    { key: "quantity", title: "数量", width: "quantity", numeric: true, render: (row) => formatQuantity(row.quantity) },
+    {
+      key: "margin",
+      title: "快照预估毛利",
+      width: "amount",
+      minWidth: "9.5rem",
+      numeric: true,
+      render: (row) => formatAmount(row.profitSnapshot.contributionMarginAmount, deals.find((deal) => deal.id === row.dealId)?.currency),
+    },
+    { key: "revision", title: "快照版本", width: "status", render: (row) => `v${row.profitSnapshot.revision}` },
+  ];
+
   return rows.length ? (
-    <Table columns={EXECUTION_COLUMNS} label="订单记录">
-      <thead>
-        <tr>
-          <th>执行日期</th>
-          <th>业务</th>
-          <th>执行依据</th>
-          <th>数量</th>
-          <th>快照预估毛利</th>
-          <th>快照版本</th>
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((row) => (
-          <tr key={row.id}>
-            <td>{formatBusinessDate(row.executionDate)}</td>
-            <td>{(() => { const deal = row.dealId ? deals.find((item) => item.id === row.dealId) : undefined; return deal && boot ? <>{dealBusinessPath(boot, deal)}<br />{onNavigateToBusinessDeal ? <TextAction onClick={() => onNavigateToBusinessDeal(deal, "orders")}>进入业务</TextAction> : null}</> : row.dealId ? labelOfDeal(deals, row.dealId) : "未归组履约"; })()}</td>
-            <td>{onOpen && (row.purchaseContractId || row.saleContractId) ? <OrderContractLinks row={row} contracts={legalContracts} onOpen={onOpen} /> : contractRevisionLabel(row)}</td>
-            <td>{formatQuantity(row.quantity)}</td>
-            <td>{formatAmount(row.profitSnapshot.contributionMarginAmount, deals.find((deal) => deal.id === row.dealId)?.currency)}</td>
-            <td>v{row.profitSnapshot.revision}</td>
-          </tr>
-        ))}
-      </tbody>
-    </Table>
+    <DataTable ariaLabel="订单记录" columns={columns} rowKey={(row) => row.id} rows={rows} stickyFirstColumn tableClassName="richer-table" viewportClassName="richer-table-scroll" />
   ) : (
     <EmptyState
       title="暂无订单记录"

@@ -1,4 +1,3 @@
-import { ScrollArea } from '@trada/ui/scrollArea'
 import { useUnsavedChangesGuard } from '@trada/ui/sessionGuard'
 import { notifyFeishuIntegrationNavigation } from '../../../../integrations/feishuIdentity/navigation'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
@@ -7,7 +6,7 @@ import { CheckboxField, DisplayField, Field, SelectField } from '@trada/ui/form'
 import { PageActions, TableActions } from '@trada/ui/layout'
 import { LoadingState } from '@trada/ui/states'
 import { CollapsiblePanel, Section, useConfirmDialog } from '@trada/ui/surfaces'
-import { DataTableColumnGroup, TableEmptyState, type DataTableColumnSpec } from '@trada/ui/table'
+import { DataTable, type DataTableColumn } from '@trada/ui/table'
 import { Link2, Pencil, Plus, Save } from 'lucide-react'
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react'
 
@@ -549,41 +548,53 @@ export function FeishuAdminWorkspace({ ref, active, assetFolders, stampLibraryAs
                   <p className="muted">{feishuCompanyControl
                     ? `已读取“${feishuCompanyControl.name || feishuCompanyControl.id}”的 ${feishuCompanyOptions.length} 个公司主体选项`
                     : '当前公司主体控件没有可用飞书选项，请先选择审批字段中的公司主体控件。'}</p>
-                  <ScrollArea className="trada-table-scroll-area" viewportClassName="archive-table-wrap table-viewport" >
-                    <table className="trada-data-table archive-table feishu-mapping-table">
-                      <DataTableColumnGroup
-                        columns={[
-                          { key: 'company', width: 'wide-content' },
-                          { key: 'folder', width: 'wide-content' },
-                          ...(editing ? [{ key: 'actions', width: 'compact-control' } satisfies DataTableColumnSpec] : []),
-                        ]}
-                        stickyFirstColumn
-                      />
-                      <thead><tr><th>飞书公司主体</th><th>Seal 公司文件夹</th>{editing ? <th>操作</th> : null}</tr></thead>
-                      <tbody>
-                        {feishuCompanyRows.map((row) => {
+                  <DataTable
+                    ariaLabel="公司主体匹配"
+                    columns={[
+                      {
+                        key: 'company',
+                        title: '飞书公司主体',
+                        width: 'wide-content',
+                        allowOverflow: true,
+                        render: (row: FeishuCompanyRow) => {
                           const currentOption = feishuCompanyOptions.find((option) => option.id === row.optionId)
                           const optionChoices = currentOption || !row.optionId
                             ? feishuCompanyOptions
                             : [...feishuCompanyOptions, { id: row.optionId, label: `${row.companyName || row.optionId}（飞书已移除）` }]
-                          return <tr key={row.rowId}>
-                            <td>{editing ? <ChoiceSelectControl ariaLabel="飞书公司主体" label="飞书公司主体" selectedValues={row.optionId ? [row.optionId] : []} onSelectedValuesChange={(values) => {
-                              const previous = row.optionId
-                              const next = values[0] ?? ''
-                              const companyName = feishuCompanyOptions.find((option) => option.id === next)?.label ?? ''
-                              setFeishuStampRows((current) => current.map((item) => item.companyOptionId === previous ? { ...item, companyOptionId: next } : item))
-                              setFeishuCompanyRows((current) => current.map((item) => item.rowId === row.rowId ? { ...item, optionId: next, companyName } : item))
-                            }} options={optionChoices.map((option) => ({ value: option.id, label: option.label }))} allLabel="请选择" sortOptions={false} /> : currentOption?.label || row.companyName || row.optionId}</td>
-                            <td>{editing ? <ChoiceSelectControl ariaLabel="Seal 公司文件夹" label="Seal 公司文件夹" selectedValues={row.folderId ? [row.folderId] : []} onSelectedValuesChange={(values) => setFeishuCompanyRows((current) => current.map((item) => item.rowId === row.rowId ? { ...item, folderId: values[0] ?? '' } : item))} options={assetFolders.map((folder) => ({ value: folder.id, label: folder.name }))} allLabel="请选择" sortOptions={false} /> : assetFolders.find((folder) => folder.id === row.folderId)?.name || '文件夹不可用'}</td>
-                            {editing ? <td><TextAction danger disabled={isSaving} onClick={() => {
-                              setFeishuCompanyRows((current) => current.filter((item) => item.rowId !== row.rowId))
-                              setFeishuStampRows((current) => current.filter((item) => item.companyOptionId !== row.optionId))
-                            }}>删除</TextAction></td> : null}
-                          </tr>
-                        })}
-                      </tbody>
-                    </table>
-                  </ScrollArea>
+                          return editing ? <ChoiceSelectControl ariaLabel="飞书公司主体" label="飞书公司主体" selectedValues={row.optionId ? [row.optionId] : []} onSelectedValuesChange={(values) => {
+                            const previous = row.optionId
+                            const next = values[0] ?? ''
+                            const companyName = feishuCompanyOptions.find((option) => option.id === next)?.label ?? ''
+                            setFeishuStampRows((current) => current.map((item) => item.companyOptionId === previous ? { ...item, companyOptionId: next } : item))
+                            setFeishuCompanyRows((current) => current.map((item) => item.rowId === row.rowId ? { ...item, optionId: next, companyName } : item))
+                          }} options={optionChoices.map((option) => ({ value: option.id, label: option.label }))} allLabel="请选择" sortOptions={false} /> : currentOption?.label || row.companyName || row.optionId
+                        },
+                      },
+                      {
+                        key: 'folder',
+                        title: 'Seal 公司文件夹',
+                        width: 'wide-content',
+                        allowOverflow: true,
+                        render: (row: FeishuCompanyRow) => editing ? <ChoiceSelectControl ariaLabel="Seal 公司文件夹" label="Seal 公司文件夹" selectedValues={row.folderId ? [row.folderId] : []} onSelectedValuesChange={(values) => setFeishuCompanyRows((current) => current.map((item) => item.rowId === row.rowId ? { ...item, folderId: values[0] ?? '' } : item))} options={assetFolders.map((folder) => ({ value: folder.id, label: folder.name }))} allLabel="请选择" sortOptions={false} /> : assetFolders.find((folder) => folder.id === row.folderId)?.name || '文件夹不可用',
+                      },
+                      ...(editing ? [{
+                        key: 'actions',
+                        title: '操作',
+                        width: 'compact-control' as const,
+                        resizable: false,
+                        render: (row: FeishuCompanyRow) => <TextAction danger disabled={isSaving} onClick={() => {
+                          setFeishuCompanyRows((current) => current.filter((item) => item.rowId !== row.rowId))
+                          setFeishuStampRows((current) => current.filter((item) => item.companyOptionId !== row.optionId))
+                        }}>删除</TextAction>,
+                      }] : []),
+                    ] satisfies DataTableColumn<FeishuCompanyRow>[]}
+                    hideEmptyState
+                    rowKey={(row) => row.rowId}
+                    rows={feishuCompanyRows}
+                    stickyFirstColumn
+                    tableClassName="archive-table feishu-mapping-table"
+                    viewportClassName="archive-table-wrap"
+                  />
                   {editing ? <Button disabled={isSaving || feishuCompanyOptions.length === 0} icon={<Plus size={14} />} onClick={() => setFeishuCompanyRows((current) => {
                     const option = feishuCompanyOptions.find((candidate) => !current.some((row) => row.optionId === candidate.id)) ?? feishuCompanyOptions[0]
                     return [...current, { rowId: mappingRowId(), optionId: option?.id ?? '', companyName: option?.label ?? '', folderId: assetFolders[0]?.id ?? '' }]
@@ -598,40 +609,62 @@ export function FeishuAdminWorkspace({ ref, active, assetFolders, stampLibraryAs
                         ? `已读取“${feishuStampControl.name || feishuStampControl.id}”的 ${feishuStampOptions.length} 个选项`
                         : '当前印章类型控件没有可用飞书选项，请先选择审批字段中的印章类型控件。'}</span>
                   </div>
-                  <ScrollArea className="trada-table-scroll-area" viewportClassName="archive-table-wrap table-viewport" >
-                    <table className="trada-data-table archive-table feishu-mapping-table">
-                      <DataTableColumnGroup
-                        columns={[
-                          { key: 'company', width: 'identity' },
-                          { key: 'option', width: 'content' },
-                          { key: 'stamp', width: 'content' },
-                          ...(editing ? [{ key: 'actions', width: 'compact-control' } satisfies DataTableColumnSpec] : []),
-                        ]}
-                        stickyFirstColumn
-                      />
-                      <thead><tr><th>公司主体</th><th>飞书印章选项</th><th>Seal 印章</th>{editing ? <th>操作</th> : null}</tr></thead>
-                      <tbody>
-                        {feishuStampRows.map((row) => {
+                  <DataTable
+                    ariaLabel="公司 × 印章匹配"
+                    columns={[
+                      {
+                        key: 'company',
+                        title: '公司主体',
+                        width: 'identity',
+                        allowOverflow: true,
+                        render: (row: FeishuStampRow) => {
                           const company = feishuCompanyRows.find((item) => item.optionId === row.companyOptionId)
-                          const availableStamps = stampLibraryAssets.filter((asset) => asset.enabled && asset.folderId === company?.folderId)
+                          return editing ? <ChoiceSelectControl ariaLabel="印章所属公司" label="印章所属公司" selectedValues={row.companyOptionId ? [row.companyOptionId] : []} onSelectedValuesChange={(values) => setFeishuStampRows((current) => current.map((item) => item.rowId === row.rowId ? { ...item, companyOptionId: values[0] ?? '', assetId: '' } : item))} options={feishuCompanyRows.filter((item) => item.optionId.trim()).map((item) => ({ value: item.optionId, label: item.companyName || item.optionId }))} allLabel="请选择" sortOptions={false} /> : company?.companyName || '公司不可用'
+                        },
+                      },
+                      {
+                        key: 'option',
+                        title: '飞书印章选项',
+                        width: 'content',
+                        allowOverflow: true,
+                        render: (row: FeishuStampRow) => {
                           const currentOption = electronicStampOptions.find((option) => option.id === row.optionId)
                           const optionChoices = currentOption || !row.optionId
                             ? electronicStampOptions
                             : [...electronicStampOptions, { id: row.optionId, label: `${row.stampName || row.optionId}（飞书已移除）` }]
-                          return <tr key={row.rowId}>
-                            <td>{editing ? <ChoiceSelectControl ariaLabel="印章所属公司" label="印章所属公司" selectedValues={row.companyOptionId ? [row.companyOptionId] : []} onSelectedValuesChange={(values) => setFeishuStampRows((current) => current.map((item) => item.rowId === row.rowId ? { ...item, companyOptionId: values[0] ?? '', assetId: '' } : item))} options={feishuCompanyRows.filter((item) => item.optionId.trim()).map((item) => ({ value: item.optionId, label: item.companyName || item.optionId }))} allLabel="请选择" sortOptions={false} /> : company?.companyName || '公司不可用'}</td>
-                            <td>{editing ? <ChoiceSelectControl ariaLabel="飞书印章选项" label="飞书印章选项" selectedValues={row.optionId ? [row.optionId] : []} onSelectedValuesChange={(values) => {
-                              const optionId = values[0] ?? ''
-                              const stampName = electronicStampOptions.find((option) => option.id === optionId)?.label ?? ''
-                              setFeishuStampRows((current) => current.map((item) => item.rowId === row.rowId ? { ...item, optionId, stampName } : item))
-                            }} options={optionChoices.map((option) => ({ value: option.id, label: option.label }))} allLabel="请选择" sortOptions={false} /> : currentOption?.label || row.stampName || row.optionId}</td>
-                            <td>{editing ? <ChoiceSelectControl ariaLabel="Seal 印章" label="Seal 印章" selectedValues={row.assetId ? [row.assetId] : []} onSelectedValuesChange={(values) => setFeishuStampRows((current) => current.map((item) => item.rowId === row.rowId ? { ...item, assetId: values[0] ?? '' } : item))} options={availableStamps.map((asset) => ({ value: asset.assetId, label: asset.name }))} allLabel="请选择" sortOptions={false} /> : stampLibraryAssets.find((asset) => asset.assetId === row.assetId)?.name || '印章不可用'}</td>
-                            {editing ? <td><TextAction danger disabled={isSaving} onClick={() => setFeishuStampRows((current) => current.filter((item) => item.rowId !== row.rowId))}>删除</TextAction></td> : null}
-                          </tr>
-                        })}
-                      </tbody>
-                    </table>
-                  </ScrollArea>
+                          return editing ? <ChoiceSelectControl ariaLabel="飞书印章选项" label="飞书印章选项" selectedValues={row.optionId ? [row.optionId] : []} onSelectedValuesChange={(values) => {
+                            const optionId = values[0] ?? ''
+                            const stampName = electronicStampOptions.find((option) => option.id === optionId)?.label ?? ''
+                            setFeishuStampRows((current) => current.map((item) => item.rowId === row.rowId ? { ...item, optionId, stampName } : item))
+                          }} options={optionChoices.map((option) => ({ value: option.id, label: option.label }))} allLabel="请选择" sortOptions={false} /> : currentOption?.label || row.stampName || row.optionId
+                        },
+                      },
+                      {
+                        key: 'stamp',
+                        title: 'Seal 印章',
+                        width: 'content',
+                        allowOverflow: true,
+                        render: (row: FeishuStampRow) => {
+                          const company = feishuCompanyRows.find((item) => item.optionId === row.companyOptionId)
+                          const availableStamps = stampLibraryAssets.filter((asset) => asset.enabled && asset.folderId === company?.folderId)
+                          return editing ? <ChoiceSelectControl ariaLabel="Seal 印章" label="Seal 印章" selectedValues={row.assetId ? [row.assetId] : []} onSelectedValuesChange={(values) => setFeishuStampRows((current) => current.map((item) => item.rowId === row.rowId ? { ...item, assetId: values[0] ?? '' } : item))} options={availableStamps.map((asset) => ({ value: asset.assetId, label: asset.name }))} allLabel="请选择" sortOptions={false} /> : stampLibraryAssets.find((asset) => asset.assetId === row.assetId)?.name || '印章不可用'
+                        },
+                      },
+                      ...(editing ? [{
+                        key: 'actions',
+                        title: '操作',
+                        width: 'compact-control' as const,
+                        resizable: false,
+                        render: (row: FeishuStampRow) => <TextAction danger disabled={isSaving} onClick={() => setFeishuStampRows((current) => current.filter((item) => item.rowId !== row.rowId))}>删除</TextAction>,
+                      }] : []),
+                    ] satisfies DataTableColumn<FeishuStampRow>[]}
+                    hideEmptyState
+                    rowKey={(row) => row.rowId}
+                    rows={feishuStampRows}
+                    stickyFirstColumn
+                    tableClassName="archive-table feishu-mapping-table"
+                    viewportClassName="archive-table-wrap"
+                  />
                   {editing ? <Button disabled={isSaving || feishuCompanyRows.length === 0 || electronicStampOptions.length === 0} icon={<Plus size={14} />} onClick={() => setFeishuStampRows((current) => {
                     const companyOptionId = feishuCompanyRows[0]?.optionId ?? ''
                     const option = electronicStampOptions.find((candidate) => !current.some((item) => item.companyOptionId === companyOptionId && item.optionId === candidate.id)) ?? electronicStampOptions[0]
@@ -661,39 +694,54 @@ export function FeishuAdminWorkspace({ ref, active, assetFolders, stampLibraryAs
                 </CollapsiblePanel>
 
                 <CollapsiblePanel defaultOpen={editing} key={`section-6-${editing}`} title="账号绑定管理" titleHint="用户默认通过左下角个人菜单「飞书账号」自助绑定；这里用于系统管理员人工映射或异常兜底。">
-                  <ScrollArea className="trada-table-scroll-area" viewportClassName="archive-table-wrap table-viewport" >
-                    <table className="trada-data-table archive-table feishu-mapping-table">
-                      <DataTableColumnGroup
-                        columns={[
-                          { key: 'connection', width: 'identity' },
-                          { key: 'feishuUser', width: 'identity' },
-                          { key: 'feishuUserId', width: 'content' },
-                          { key: 'tradaUser', width: 'identity' },
-                          ...(editing ? [{ key: 'actions', width: 'actions' } satisfies DataTableColumnSpec] : []),
-                        ]}
-                        stickyFirstColumn
-                      />
-                      <thead><tr><th>飞书连接</th><th>飞书用户名称</th><th>飞书用户 ID</th><th>Trada 用户</th>{editing ? <th>操作</th> : null}</tr></thead>
-                      <tbody>
-                        {feishuAdmin.identityLinks.filter((link) => link.connectionId === selectedFeishuConnectionId).map((link) => {
-                          const connection = feishuAdmin.connections.find((item) => item.id === link.connectionId)
+                  <DataTable
+                    ariaLabel="账号绑定管理"
+                    columns={[
+                      {
+                        key: 'connection',
+                        title: '飞书连接',
+                        width: 'identity',
+                        render: (link) => feishuAdmin.connections.find((item) => item.id === link.connectionId)?.name ?? link.connectionId,
+                      },
+                      {
+                        key: 'feishuUser',
+                        title: '飞书用户名称',
+                        width: 'identity',
+                        render: (link) => link.feishuUserName || '未填写',
+                      },
+                      {
+                        key: 'feishuUserId',
+                        title: '飞书用户 ID',
+                        width: 'content',
+                        render: (link) => link.feishuUserId,
+                      },
+                      {
+                        key: 'tradaUser',
+                        title: 'Trada 用户',
+                        width: 'identity',
+                        render: (link) => {
                           const profile = feishuAdmin.profiles.find((item) => item.authUserId === link.authUserId)
-                          return <tr key={link.id}>
-                            <td>{connection?.name ?? link.connectionId}</td><td>{link.feishuUserName || '未填写'}</td><td>{link.feishuUserId}</td>
-                            <td>{profile ? `${profile.displayName}（${profile.username}）` : '待关联用户'}</td>
-                            {editing ? <td><TableActions><TextAction onClick={() => setFeishuIdentityForm({ connectionId: link.connectionId, feishuUserId: link.feishuUserId, feishuUserName: link.feishuUserName, authUserId: link.authUserId })}>编辑</TextAction><TextAction danger disabled={isSaving} onClick={() => void removeFeishuIdentity(link.id)}>解除绑定</TextAction></TableActions></td> : null}
-                          </tr>
-                        })}
-                        {feishuAdmin.identityLinks.filter((link) => link.connectionId === selectedFeishuConnectionId).length === 0 ? (
-                          <TableEmptyState
-                            colSpan={editing ? 5 : 4}
-                            message="请优先让用户从左下角个人菜单「飞书账号」自助绑定；特殊情况可在下方手动配置。"
-                            title="当前连接暂无绑定"
-                          />
-                        ) : null}
-                      </tbody>
-                    </table>
-                  </ScrollArea>
+                          return profile ? `${profile.displayName}（${profile.username}）` : '待关联用户'
+                        },
+                      },
+                      ...(editing ? [{
+                        key: 'actions',
+                        title: '操作',
+                        width: 'actions' as const,
+                        resizable: false,
+                        render: (link: (typeof feishuAdmin.identityLinks)[number]) => (
+                          <TableActions><TextAction onClick={() => setFeishuIdentityForm({ connectionId: link.connectionId, feishuUserId: link.feishuUserId, feishuUserName: link.feishuUserName, authUserId: link.authUserId })}>编辑</TextAction><TextAction danger disabled={isSaving} onClick={() => void removeFeishuIdentity(link.id)}>解除绑定</TextAction></TableActions>
+                        ),
+                      }] : []),
+                    ] satisfies DataTableColumn<(typeof feishuAdmin.identityLinks)[number]>[]}
+                    emptyMessage="请优先让用户从左下角个人菜单「飞书账号」自助绑定；特殊情况可在下方手动配置。"
+                    emptyTitle="当前连接暂无绑定"
+                    rowKey={(link) => link.id}
+                    rows={feishuAdmin.identityLinks.filter((link) => link.connectionId === selectedFeishuConnectionId)}
+                    stickyFirstColumn
+                    tableClassName="archive-table feishu-mapping-table"
+                    viewportClassName="archive-table-wrap"
+                  />
                   {editing ? <div className="feishu-identity-form">
                     <DisplayField label="飞书连接" value={selectedFeishuConnection?.name ?? selectedFeishuConnectionId} />
                     <Field label="飞书用户 ID" value={feishuIdentityForm.feishuUserId} onChange={(feishuUserId) => setFeishuIdentityForm((current) => ({ ...current, feishuUserId }))} />

@@ -2,10 +2,9 @@ import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { Button, TextAction } from '@trada/ui/controls'
 import { SearchField } from '@trada/ui/form'
 import { TableActions } from '@trada/ui/layout'
-import { ScrollArea } from '@trada/ui/scrollArea'
 import { ErrorState, StatusBadge, type StatusBadgeTone } from '@trada/ui/states'
 import { Panel } from '@trada/ui/surfaces'
-import { DataTableColumnGroup, TableEmptyState, TableFilterHeader, TableFilterOptions, TableSortHeader, TableToolbar, tableAriaSort, type DataTableColumnSpec, type TableActiveFilter, type TableSortDirection } from '@trada/ui/table'
+import { DataTable, TableFilterOptions, TableToolbar, type DataTableColumn, type TableActiveFilter, type TableSortDirection } from '@trada/ui/table'
 import { CheckCircle2, CircleAlert, CircleX, Trash2 } from 'lucide-react'
 import { useMemo, useState, type Dispatch, type ReactElement, type SetStateAction } from 'react'
 import type { FeishuImportFailure,SealCaseRecord } from '../../shared/types'
@@ -128,29 +127,87 @@ export function DraftsView({
     setStatusFilter('')
     setSortState({ key: null, direction: 'none' })
   }
-  const sortDirectionFor = (key: 'title' | 'updatedAt'): TableSortDirection => (sortState.key === key ? sortState.direction : 'none')
-  const toggleSort = (key: 'title' | 'updatedAt', direction: TableSortDirection) => {
-    setSortState(direction === 'none' ? { key: null, direction: 'none' } : { key, direction })
+  const handleSort = (field: string) => {
+    const key = field as 'title' | 'updatedAt'
+    const next: TableSortDirection = sortState.key === key
+      ? (sortState.direction === 'asc' ? 'desc' : sortState.direction === 'desc' ? 'none' : 'asc')
+      : 'asc'
+    setSortState(next === 'none' ? { key: null, direction: 'none' } : { key, direction: next })
   }
 
-  const draftColumns: readonly DataTableColumnSpec[] = feishuOnly
-    ? [
-        { key: 'title', width: 'wide-content' },
-        { key: 'status', width: 'status' },
-        { key: 'operator', width: 'identity' },
-        { key: 'files', width: 'content' },
-        { key: 'updatedAt', width: 'date' },
-        { key: 'actions', width: 'actions' },
-      ]
-    : [
-        { key: 'title', width: 'identity' },
-        { key: 'status', width: 'status' },
-        { key: 'operator', width: 'identity' },
-        { key: 'reason', width: 'wide-content' },
-        { key: 'files', width: 'content' },
-        { key: 'updatedAt', width: 'date' },
-        { key: 'actions', width: 'actions' },
-      ]
+  const draftColumns: readonly DataTableColumn<SealCaseRecord>[] = [
+    {
+      key: 'title',
+      title: feishuOnly ? '用印事由' : '标题',
+      width: feishuOnly ? 'wide-content' : 'identity',
+      sortField: 'title',
+      getCellProps: () => ({ className: 'inbox-task-reason' }),
+      render: (record) => feishuOnly ? caseDisplayReason(record) || caseDisplayTitle(record) : caseDisplayTitle(record),
+    },
+    {
+      key: 'status',
+      title: '状态',
+      width: 'status',
+      filterActive: Boolean(statusFilter),
+      filterControl: ({ close }) => (
+        <TableFilterOptions
+          label="状态"
+          options={statusOptions}
+          value={statusFilter}
+          onChange={setStatusFilter}
+          onRequestClose={close}
+        />
+      ),
+      render: (record) => {
+        const taskStatus = inboxTaskStatus(record)
+        return <StatusBadge indicator="icon" tone={statusTone(taskStatus)}>{taskStatus}</StatusBadge>
+      },
+    },
+    {
+      key: 'operator',
+      title: '操作人',
+      width: 'identity',
+      render: (record) => record.operatorDisplayName,
+    },
+    ...(feishuOnly ? [] : [{
+      key: 'reason',
+      title: '用印事由',
+      width: 'wide-content' as const,
+      render: (record: SealCaseRecord) => caseDisplayReason(record),
+    }]),
+    {
+      key: 'files',
+      title: '文件',
+      width: 'content',
+      render: (record) => <TaskAttachmentNames attachments={taskAttachments(record)} />,
+    },
+    {
+      key: 'updatedAt',
+      title: '更新时间',
+      width: 'date',
+      sortField: 'updatedAt',
+      render: (record) => formatSealDateTime(record.updatedAt),
+    },
+    {
+      key: 'actions',
+      title: '操作',
+      width: 'actions',
+      resizable: false,
+      allowOverflow: true,
+      render: (record) => (
+        <TableActions>
+          <TextAction aria-label={`${feishuOnly || record.source === 'feishu' ? '开始用印' : '继续编辑'} ${caseDisplayTitle(record)}`} disabled={isSaving} onClick={() => openCaseInWorkbench(record)}>
+            {feishuOnly || record.source === 'feishu' ? '开始用印' : '继续编辑'}
+          </TextAction>
+          {record.source === 'feishu' ? transferControls(record) : null}
+          {record.source === 'feishu' && canCloseTask(record) ? taskIsCompleted(record)
+            ? <TextAction aria-label={`移出收件箱 ${caseDisplayTitle(record)}`} disabled={isSaving} onClick={() => void dismissCompletedTask(record)}>移出收件箱</TextAction>
+            : <TextAction danger aria-label={`关闭任务 ${caseDisplayTitle(record)}`} disabled={isSaving} icon={<CircleX size={12} />} onClick={() => startClosingTask(record)}>关闭任务</TextAction> : null}
+          {canDeleteCases && record.source !== 'feishu' ? <TextAction aria-label={`删除草稿 ${caseDisplayTitle(record)}`} danger disabled={isSaving} icon={<Trash2 size={12} />} onClick={() => void deleteDraftCase(record)}>删除</TextAction> : null}
+        </TableActions>
+      ),
+    },
+  ]
   return (
           <section className="archive-view" aria-label={feishuOnly ? '收件箱' : '草稿箱'}>
             {isSealAdmin ? (
@@ -317,75 +374,19 @@ export function DraftsView({
                   ))}
                 </div>
               ) : (
-              <ScrollArea className="trada-table-scroll-area" viewportClassName="archive-table-wrap table-viewport" >
-                <table className="trada-data-table archive-table">
-                  <DataTableColumnGroup columns={draftColumns} stickyFirstColumn />
-                  <thead>
-                    <tr>
-                      <th aria-sort={tableAriaSort(sortDirectionFor('title'))}>
-                        <TableSortHeader direction={sortDirectionFor('title')} label={feishuOnly ? '用印事由' : '标题'} onSort={(direction) => toggleSort('title', direction)} />
-                      </th>
-                      <th>
-                        <TableFilterHeader
-                          active={Boolean(statusFilter)}
-                          filter={({ close }) => (
-                            <TableFilterOptions
-                              label="状态"
-                              options={statusOptions}
-                              value={statusFilter}
-                              onChange={setStatusFilter}
-                              onRequestClose={close}
-                            />
-                          )}
-                          label="状态"
-                        />
-                      </th>
-                      <th>操作人</th>
-                      {feishuOnly ? null : <th>用印事由</th>}
-                      <th>文件</th>
-                      <th aria-sort={tableAriaSort(sortDirectionFor('updatedAt'))}>
-                        <TableSortHeader direction={sortDirectionFor('updatedAt')} label="更新时间" onSort={(direction) => toggleSort('updatedAt', direction)} />
-                      </th>
-                      <th>操作</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {displayedDraftCases.length > 0 ? (
-                      displayedDraftCases.map((record) => {
-                        const taskStatus = inboxTaskStatus(record)
-                        return (
-                        <tr key={record.id}>
-                          <td className="inbox-task-reason">{feishuOnly ? caseDisplayReason(record) || caseDisplayTitle(record) : caseDisplayTitle(record)}</td>
-                          <td><StatusBadge indicator="icon" tone={statusTone(taskStatus)}>{taskStatus}</StatusBadge></td>
-                          <td>{record.operatorDisplayName}</td>
-                          {feishuOnly ? null : <td>{caseDisplayReason(record)}</td>}
-                          <td><TaskAttachmentNames attachments={taskAttachments(record)} /></td>
-                          <td>{formatSealDateTime(record.updatedAt)}</td>
-                          <td>
-                            <TableActions>
-                              <TextAction aria-label={`${feishuOnly || record.source === 'feishu' ? '开始用印' : '继续编辑'} ${caseDisplayTitle(record)}`} disabled={isSaving} onClick={() => openCaseInWorkbench(record)}>
-                                {feishuOnly || record.source === 'feishu' ? '开始用印' : '继续编辑'}
-                              </TextAction>
-                              {record.source === 'feishu' ? transferControls(record) : null}
-                              {record.source === 'feishu' && canCloseTask(record) ? taskIsCompleted(record)
-                                ? <TextAction aria-label={`移出收件箱 ${caseDisplayTitle(record)}`} disabled={isSaving} onClick={() => void dismissCompletedTask(record)}>移出收件箱</TextAction>
-                                : <TextAction danger aria-label={`关闭任务 ${caseDisplayTitle(record)}`} disabled={isSaving} icon={<CircleX size={12} />} onClick={() => startClosingTask(record)}>关闭任务</TextAction> : null}
-                              {canDeleteCases && record.source !== 'feishu' ? <TextAction aria-label={`删除草稿 ${caseDisplayTitle(record)}`} danger disabled={isSaving} icon={<Trash2 size={12} />} onClick={() => void deleteDraftCase(record)}>删除</TextAction> : null}
-                            </TableActions>
-                          </td>
-                        </tr>
-                        )
-                      })
-                    ) : (
-                      <TableEmptyState
-                        colSpan={feishuOnly ? 6 : 7}
-                        title={feishuOnly ? '暂无待办用印任务' : '暂无草稿'}
-                        action={activeFilters.length ? <TextAction onClick={resetFilters}>清除筛选</TextAction> : undefined}
-                      />
-                    )}
-                  </tbody>
-                </table>
-              </ScrollArea>
+              <DataTable
+                ariaLabel={feishuOnly ? '待办用印任务' : '草稿列表'}
+                columns={draftColumns}
+                emptyAction={activeFilters.length ? <TextAction onClick={resetFilters}>清除筛选</TextAction> : undefined}
+                emptyTitle={feishuOnly ? '暂无待办用印任务' : '暂无草稿'}
+                rowKey={(record) => record.id}
+                rows={displayedDraftCases}
+                sort={sortState.key && sortState.direction !== 'none' ? { field: sortState.key, direction: sortState.direction } : null}
+                stickyFirstColumn
+                tableClassName="archive-table"
+                viewportClassName="archive-table-wrap"
+                onSort={handleSort}
+              />
               )}
             </Panel>
           </section>

@@ -1,10 +1,9 @@
 import { Button } from "@trada/ui/controls"
 import { Stack } from "@trada/ui/layout"
 import { Panel } from "@trada/ui/surfaces"
-import { TableEmptyState, TruncatedCell, type DataTableColumnSpec } from "@trada/ui/table"
+import { DataTable, TruncatedCell, type DataTableColumn } from "@trada/ui/table"
 import { type Bootstrap } from "../api"
 import { labelOfExecution, labelOfSettlementPeriod, formatBusinessDate, labelOfParty, labelOfOwnEntity, labelOfOwner } from "../workspaceModel";
-import { Table } from "../components/WorkspacePrimitives";
 
 function labelOfAuditTarget(boot: Bootstrap, targetType: string, targetId: string) {
   if (targetType === "trade_deal") return boot.deals.find((deal) => deal.id === targetId)?.code ?? "业务已不可见";
@@ -42,15 +41,6 @@ function labelOfAuditTarget(boot: Bootstrap, targetType: string, targetId: strin
   if (targetType === "richer_profile") return labelOfOwner(boot, targetId);
   return "历史记录已不可见";
 }
-
-const AUDIT_COLUMNS: readonly DataTableColumnSpec[] = [
-  { key: "time", width: "date", minWidth: "11rem" },
-  { key: "actor", width: "content", minWidth: "8rem" },
-  { key: "action", width: "content", minWidth: "9.5rem" },
-  { key: "targetType", width: "content", minWidth: "9rem" },
-  { key: "target", width: "wide-content" },
-  { key: "reason", width: "wide-content" },
-]
 
 export function AccessView({ boot }: { boot: Bootstrap }) {
   const actionLabels: Record<string, string> = {
@@ -157,36 +147,24 @@ export function AccessView({ boot }: { boot: Bootstrap }) {
         </Button>
       </Panel>
       <Panel title="审计记录">
-        <Table columns={AUDIT_COLUMNS} label="审计记录">
-          <thead>
-            <tr>
-              <th>时间</th>
-              <th>操作者</th>
-              <th>动作</th>
-              <th>对象类型</th>
-              <th>对象</th>
-              <th>原因</th>
-            </tr>
-          </thead>
-          <tbody>
-            {boot.audit.length === 0 ? (
-              <TableEmptyState
-                colSpan={6}
-                title="暂无审计记录"
-                message="完成业务操作后显示。"
-              />
-            ) : boot.audit.map((row) => (
-              <tr key={row.id}>
-                <td>{row.createdAt}</td>
-                <td>{labelOfOwner(boot, row.actorAuthUserId)}</td>
-                <td>{actionLabels[row.action] ?? row.action}</td>
-                <td>{targetLabels[row.targetType] ?? row.targetType}</td>
-                <td>{labelOfAuditTarget(boot, row.targetType, row.targetId)}</td>
-                <td><TruncatedCell>{reasonLabel(row.reason)}</TruncatedCell></td>
-              </tr>
-            ))}
-          </tbody>
-        </Table>
+        <DataTable
+          ariaLabel="审计记录"
+          columns={[
+            { key: "time", title: "时间", width: "date", render: (row) => row.createdAt },
+            { key: "actor", title: "操作者", width: "identity", render: (row) => labelOfOwner(boot, row.actorAuthUserId) },
+            { key: "action", title: "动作", width: "status", minWidth: "7.5rem", render: (row) => actionLabels[row.action] ?? row.action },
+            { key: "targetType", title: "对象类型", width: "status", minWidth: "7.5rem", render: (row) => targetLabels[row.targetType] ?? row.targetType },
+            { key: "target", title: "对象", width: "content", render: (row) => labelOfAuditTarget(boot, row.targetType, row.targetId) },
+            { key: "reason", title: "原因", width: "wide-content", render: (row) => <TruncatedCell>{reasonLabel(row.reason)}</TruncatedCell> },
+          ] satisfies DataTableColumn<Bootstrap["audit"][number]>[]}
+          emptyMessage="完成业务操作后显示。"
+          emptyTitle="暂无审计记录"
+          rowKey={(row) => row.id}
+          rows={boot.audit}
+          stickyFirstColumn
+          tableClassName="richer-table"
+          viewportClassName="richer-table-scroll"
+        />
       </Panel>
     </Stack>
   );

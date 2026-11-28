@@ -578,34 +578,33 @@
 
 @media (max-width: 767px) {
   .seal-workbench-mobile-tabs {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 6px;
-    padding: 8px 10px;
-    border: 1px solid var(--color-border-panel);
-    border-radius: 8px;
-    background: var(--color-surface-subtle);
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    border-bottom: 1px solid var(--color-border-hairline);
+    padding: 0 2px;
   }
 
   .seal-workbench-mobile-tab {
+    flex: 1 1 0;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     min-height: 36px;
-    padding: 6px 8px;
-    border: 1px solid var(--color-border-medium);
-    border-radius: 6px;
-    background: var(--color-surface);
+    padding: 6px 10px;
+    border: 0;
+    border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+    background: transparent;
     color: var(--color-text-secondary);
-    font-size: 12px;
-    font-weight: 650;
+    font-size: 13px;
+    font-weight: 600;
     white-space: nowrap;
   }
 
   .seal-workbench-mobile-tab--active {
-    border-color: var(--color-brand);
-    background: var(--color-brand-soft);
-    color: var(--color-brand);
+    box-shadow: inset 0 -2px 0 var(--color-brand);
+    color: var(--color-brand-strong);
+    font-weight: 700;
   }
 
   .seal-workbench[data-mobile-pane="canvas"] > .workspace-side-panel-scroll-area {

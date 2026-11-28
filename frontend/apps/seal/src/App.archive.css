@@ -34,26 +34,6 @@
   overflow: auto;
 }
 
-.archive-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 13px;
-}
-
-.archive-table th,
-.archive-table td {
-  padding: var(--trada-table-cell-padding);
-  border-bottom: 1px solid var(--color-divider-row);
-  text-align: left;
-  vertical-align: top;
-}
-
-.archive-table th {
-  background: var(--color-surface-subtle);
-  color: var(--color-text-secondary);
-  font-size: 12px;
-}
-
 .archive-record-summary {
   display: grid;
   gap: 3px;

@@ -1,8 +1,7 @@
-import { TableEmptyState, TableFilterHeader, TableFilterOptions, TableToolbar, type DataTableColumnSpec } from '@trada/ui/table'
+import { DataTable, TableFilterOptions, TableToolbar, type DataTableColumn, type DataTableRowGroupSegment } from '@trada/ui/table'
 import { folioReferenceLabel } from '../folioReferenceLabel'
-import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent } from "react"
-import { Archive, ChevronDown, ChevronRight, FolderPlus, Plus, RefreshCw, Trash2 } from "lucide-react"
-import { Checkbox } from "@trada/ui/checkbox"
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react"
+import { Archive, FolderPlus, Plus, RefreshCw, Trash2 } from "lucide-react"
 import { ChoiceSelectControl } from "@trada/ui/choiceSelect"
 import { Button, CopyButton, TextAction } from "@trada/ui/controls"
 import { FloatingPopover } from "@trada/ui/floating"
@@ -33,15 +32,13 @@ import {
   dealBusinessPath,
   formatQuantity,
 } from "../workspaceModel"
-import { Status, Table } from "../components/WorkspacePrimitives"
+import { Status } from "../components/WorkspacePrimitives"
 
 type ContractGroupBy = "none" | "customer" | "product" | "ownEntity"
 
 type ContractLedgerGroup = { key: string; label: string; rows: LegalContract[] }
 
-type ContractLedgerEntry =
-  | { kind: "group"; group: ContractLedgerGroup }
-  | { kind: "contract"; key: string; contract: LegalContract }
+type ContractTableRow = { key: string; group?: ContractLedgerGroup; contract: LegalContract }
 
 const CONTRACT_GROUP_OPTIONS = [
   { value: "none", label: "不分组" },
@@ -203,13 +200,6 @@ export function ContractsView({
     return [...grouped.values()].sort((left, right) => left.label.localeCompare(right.label, "zh-CN"))
   }, [boot.deals, boot.ownEntities, boot.parties, boot.products, groupBy, rows])
 
-  const ledgerEntries = useMemo<ContractLedgerEntry[]>(() => groupBy === "none"
-    ? rows.map((contract) => ({ kind: "contract" as const, key: contract.id, contract }))
-    : groups.flatMap((group) => [
-      { kind: "group" as const, group },
-      ...(collapsedGroups.has(group.key) ? [] : group.rows.map((contract) => ({ kind: "contract" as const, key: `${group.key}:${contract.id}`, contract }))),
-    ]), [collapsedGroups, groupBy, groups, rows])
-
   const quickFilterCounts = useMemo(() => ({
     all: scopedContracts.length,
     ungrouped: scopedContracts.filter((row) => !row.dealId && row.status !== "archived" && row.status !== "terminated").length,
@@ -228,12 +218,6 @@ export function ContractsView({
   })
 
   const canBatchGroup = false
-  const selectableVisibleRows = useMemo(
-    () => rows.filter((row) => row.status !== "archived" && row.status !== "terminated"),
-    [rows],
-  )
-  const allVisibleSelected = selectableVisibleRows.length > 0
-    && selectableVisibleRows.every((row) => selectedContractIds.has(row.id))
   const selectedContractsList = useMemo(
     () => scopedContracts.filter((row) => selectedContractIds.has(row.id)),
     [scopedContracts, selectedContractIds],
@@ -241,27 +225,6 @@ export function ContractsView({
   const selectedPurchaseCount = selectedContractsList.filter((row) => row.direction === "purchase").length
   const selectedSaleCount = selectedContractsList.filter((row) => row.direction === "sale").length
   const activeDeals = useMemo(() => boot.deals.filter((d) => d.status === "active"), [boot.deals])
-
-  const toggleContractSelection = (contractId: string) => {
-    setSelectedContractIds((current) => {
-      const next = new Set(current)
-      if (next.has(contractId)) next.delete(contractId)
-      else next.add(contractId)
-      return next
-    })
-  }
-
-  const toggleAllVisibleSelection = () => {
-    setSelectedContractIds((current) => {
-      const next = new Set(current)
-      if (allVisibleSelected) {
-        for (const row of selectableVisibleRows) next.delete(row.id)
-      } else {
-        for (const row of selectableVisibleRows) next.add(row.id)
-      }
-      return next
-    })
-  }
 
   const openCreateGroupFromSelection = () => {
     const ids = [...selectedContractIds]
@@ -403,21 +366,361 @@ export function ContractsView({
   )
 
   const canCreateContractInDeal = Boolean(deal && deal.status === "active" && boot.capabilities.manageContracts)
-  const colSpan = (canBatchGroup ? 1 : 0) + (deal ? 8 : 9)
-  const contractColumns = useMemo<DataTableColumnSpec[]>(() => [
-    ...(canBatchGroup ? [{ key: "select", width: "compact-control" as const, minWidth: 44 }] : []),
-    { key: "title", width: "wide-content" as const, minWidth: "13rem" },
-    ...(!deal ? [{ key: "deal", width: "content" as const, minWidth: "10.5rem" }] : []),
-    { key: "parties", width: "wide-content" as const, minWidth: "13rem" },
-    { key: "direction", width: "status" as const, minWidth: "7.5rem" },
-    { key: "products", width: "wide-content" as const, minWidth: "12rem" },
-    { key: "progress", width: "content" as const, minWidth: "10rem" },
-    { key: "period", width: "date" as const, minWidth: "11rem" },
-    { key: "status", width: "status" as const, minWidth: "8rem" },
-    { key: "docs", width: "actions" as const, minWidth: "10rem" },
-  ], [canBatchGroup, deal])
-  const frozenCheckStyle = { "--trada-frozen-offset": "0px" } as CSSProperties
-  const frozenTitleStyle = { "--trada-frozen-offset": "44px" } as CSSProperties
+  const contractGroupSegment = useCallback((entry: ContractTableRow): readonly DataTableRowGroupSegment[] => {
+    if (!entry.group) return []
+    return [{
+      key: entry.group.key,
+      label: entry.group.label,
+      summary: `${entry.group.rows.length} 份合同`,
+      ariaLabel: `${entry.group.label}，${entry.group.rows.length} 份合同`,
+    }]
+  }, [])
+
+  const contractColumns = useMemo<DataTableColumn<ContractTableRow>[]>(() => [
+    {
+      key: "title",
+      title: "合同名称 / 编号",
+      width: "wide-content",
+      minWidth: "13rem",
+      pinned: true,
+      render: ({ contract: row }) => {
+        const displayTitle = row.title?.trim() || row.contractNumber
+        const hasDistinctTitle = Boolean(row.title?.trim() && row.title.trim() !== row.contractNumber)
+        const showDistinctFolioCode = Boolean(row.folioCode && row.folioCode !== row.contractNumber)
+        return (
+          <>
+            <div className="richer-contract-title-cell">
+              <TextAction onClick={() => onOpen({ kind: "contractDetails", contract: row })}>
+                <strong>{displayTitle}</strong>
+              </TextAction>
+              {!hasDistinctTitle && row.contractNumber ? (
+                <CopyButton iconOnly label={`复制合同号 ${row.contractNumber}`} value={row.contractNumber} />
+              ) : null}
+            </div>
+            {(hasDistinctTitle || row.folioCode) ? (
+              <div className="richer-contract-code-line">
+                {hasDistinctTitle ? (
+                  <>
+                    <span className="richer-contract-code">{row.contractNumber}</span>
+                    {row.contractNumber ? <CopyButton iconOnly label={`复制合同号 ${row.contractNumber}`} value={row.contractNumber} /> : null}
+                  </>
+                ) : null}
+                {row.folioCode ? (
+                  onOpenFolioContract ? (
+                    <TextAction onClick={() => onOpenFolioContract({ recordId: row.folioContractId, code: row.folioCode })}>
+                      {showDistinctFolioCode ? row.folioCode : "Folio"}
+                    </TextAction>
+                  ) : showDistinctFolioCode ? (
+                    onNavigate ? (
+                      <TextAction onClick={() => onNavigate("folioContracts")}>{row.folioCode}</TextAction>
+                    ) : (
+                      <span className="richer-cell-muted">{row.folioCode}</span>
+                    )
+                  ) : null
+                ) : null}
+              </div>
+            ) : null}
+          </>
+        )
+      },
+    },
+    ...(!deal ? [{
+      key: "deal",
+      title: "所属合同归组",
+      width: "content" as const,
+      minWidth: "10.5rem",
+      filterActive: projectFilter !== "all",
+      filterControl: (
+        <TableFilterOptions
+          allLabel="全部合同归组"
+          label="合同归组"
+          options={dealProjectFilterOptions(boot)}
+          sortOptions={false}
+          value={projectFilter === "all" ? "" : projectFilter}
+          onChange={(value) => setProjectFilter(value || "all")}
+        />
+      ),
+      render: ({ contract: row }: ContractTableRow) => {
+        const rowDeal = row.dealId ? boot.deals.find((item) => item.id === row.dealId) : undefined
+        return rowDeal ? (
+          <div className="richer-contract-group-cell">
+            <TextAction onClick={() => onNavigateToBusinessDeal(rowDeal, "contracts", { locateInTree: true, highlightContractId: row.id, fromView: "globalLedger" })}>
+              <strong>{dealProjectName(rowDeal)}</strong>
+            </TextAction>
+            {rowDeal.customerGroupName && !dealProjectName(rowDeal).includes(rowDeal.customerGroupName) ? (
+              <span className="richer-cell-muted">{rowDeal.customerGroupName}</span>
+            ) : null}
+          </div>
+        ) : row.dealId ? (
+          labelOfDeal(boot.deals, row.dealId)
+        ) : (
+          <Status tone="warning">未归组</Status>
+        )
+      },
+    }] : []),
+    {
+      key: "parties",
+      title: "签约双方",
+      width: "wide-content",
+      minWidth: "13rem",
+      render: ({ contract: row }) => {
+        const ownName = contractOwnEntityName(boot, row)
+        const partyName = contractPartyName(boot, row)
+        return (
+          <div className="richer-contract-parties-cell">
+            <div>
+              <span className="richer-cell-muted">我方：</span>
+              <span className={row.ownEntityId ? undefined : "richer-cell-muted"}>{ownName}</span>
+            </div>
+            <div>
+              <span className="richer-cell-muted">对方：</span>
+              <span className={row.partyId ? undefined : "richer-cell-muted"}>{partyName}</span>
+            </div>
+          </div>
+        )
+      },
+    },
+    {
+      key: "direction",
+      title: "合同类型",
+      width: "status",
+      minWidth: "7.5rem",
+      filterActive: direction !== "all",
+      filterControl: (
+        <TableFilterOptions
+          allLabel="全部类型"
+          label="类型"
+          options={[
+            { value: "purchase", label: "采购合同" },
+            { value: "sale", label: "销售合同" },
+            { value: "other", label: "其他协议" },
+          ]}
+          sortOptions={false}
+          value={direction === "all" ? "" : direction}
+          onChange={(value) => setDirection(value || "all")}
+        />
+      ),
+      render: ({ contract: row }) => (
+        <div className="richer-contract-kind-cell">
+          <span>{contractDirectionLabel(row)}</span>
+          <Status tone={row.contractStructure === "framework" ? "warning" : "neutral"}>{contractDocumentNatureLabel(row)}</Status>
+        </div>
+      ),
+    },
+    {
+      key: "products",
+      title: "产品与报价",
+      width: "wide-content",
+      minWidth: "12rem",
+      render: ({ contract: row }) => {
+        const productSummary = labelOfContractProducts(boot.products, row, boot.deals)
+        return (
+          <>
+            {productSummary !== "未关联产品" ? (
+              <div className="richer-contract-products-summary">{productSummary}</div>
+            ) : null}
+            {row.lines?.length ? (
+              <div className="richer-cell-muted">
+                {row.lines.slice(0, 2).map((line) => `${labelOfProduct(boot.products, line.productId) ?? "产品"} ${line.unitPrice ? formatAmount(line.unitPrice, row.currency ?? "CNY") : line.totalAmount ? formatAmount(line.totalAmount, row.currency ?? "CNY") : "待报价"}`).join("；")}
+                {row.lines.length > 2 ? ` 等 ${row.lines.length} 项` : ""}
+              </div>
+            ) : row.quantity ? (
+              <>
+                <div>
+                  {row.pricingMode === "total_amount"
+                    ? `${formatQuantity(row.quantity)} ${row.quantityUnit ?? ""}，总价 ${formatAmount(row.totalAmount, row.currency ?? "CNY")}`
+                    : `${formatQuantity(row.quantity)} ${row.quantityUnit ?? ""} × ${formatAmount(row.unitPrice, row.currency ?? "CNY")}`}
+                </div>
+                <div className="richer-cell-muted">
+                  税率 {row.taxRate ? `${row.taxRate}%` : "—"} · 账期 {row.paymentDays ?? "—"} 天 · {row.priceBasis === "delivered" ? "到货价" : row.priceBasis === "ex_works" ? "出厂价" : "—"}
+                </div>
+              </>
+            ) : row.totalAmount ? (
+              <div>总额 {formatAmount(row.totalAmount, row.currency ?? "CNY")}</div>
+            ) : (
+              <span className="richer-cell-muted">待补报价</span>
+            )}
+          </>
+        )
+      },
+    },
+    {
+      key: "progress",
+      title: "履约进度",
+      width: "content",
+      minWidth: "10rem",
+      render: ({ contract: row }) => {
+        const prog = row.fulfillmentProgress
+        if (!prog) return <span className="richer-cell-muted">—</span>
+        const unit = prog.agreedUnit ?? "箱"
+        if (prog.isFrameworkUnlimited || prog.agreedTotal === null) {
+          const activeTotal = row.direction === "purchase" ? prog.pickedUpTotal : prog.receivedTotal
+          return (
+            <div className="richer-progress-cell">
+              <span>框架 · 累计 {formatQuantity(String(activeTotal))} {unit}</span>
+              {(prog.inTransitTotal > 0 || prog.orderedPendingPickupTotal > 0) ? (
+                <span className="richer-cell-muted">在途 {formatQuantity(String(prog.inTransitTotal))} · 待提 {formatQuantity(String(prog.orderedPendingPickupTotal))}</span>
+              ) : null}
+            </div>
+          )
+        }
+        const pct = Math.min(100, Math.max(0, prog.completionRate ?? 0))
+        const fillClass = prog.isOverDispatched
+          ? "richer-progress-bar__fill is-over"
+          : pct >= 100
+            ? "richer-progress-bar__fill is-complete"
+            : "richer-progress-bar__fill"
+        return (
+          <div className="richer-progress-cell">
+            <div className="richer-progress-bar" aria-label={`履约进度 ${prog.completionRate ?? 0}%`}>
+              <div className={fillClass} style={{ width: `${pct}%` }} />
+            </div>
+            <div>
+              {prog.isOverDispatched ? (
+                <Status tone="critical">超发 {formatQuantity(String(Math.abs(prog.remainingTotal ?? 0)))} {unit}</Status>
+              ) : (
+                <span>
+                  实收 {formatQuantity(String(prog.receivedTotal))} / 约定 {formatQuantity(String(prog.agreedTotal))} {unit}
+                </span>
+              )}
+            </div>
+            {(prog.inTransitTotal > 0 || prog.orderedPendingPickupTotal > 0) ? (
+              <span className="richer-cell-muted">
+                在途 {formatQuantity(String(prog.inTransitTotal))} · 待提 {formatQuantity(String(prog.orderedPendingPickupTotal))}
+              </span>
+            ) : null}
+          </div>
+        )
+      },
+    },
+    {
+      key: "period",
+      title: "履行区间",
+      width: "date",
+      minWidth: "11rem",
+      render: ({ contract: row }) => {
+        const periodStart = row.executionStartDate || row.effectiveDate
+        const periodEnd = row.executionEndDate || row.expiryDate
+        return periodStart || periodEnd ? `${periodStart || "—"} ~ ${periodEnd || "—"}` : <span className="richer-cell-muted">—</span>
+      },
+    },
+    {
+      key: "status",
+      title: "合同状态",
+      width: "status",
+      minWidth: "8rem",
+      filterActive: status !== "all",
+      filterAriaLabel: status !== "all" ? "状态筛选，已筛选" : "状态筛选",
+      filterControl: (
+        <TableFilterOptions
+          allLabel="全部状态"
+          label="状态"
+          options={[
+            { value: "draft", label: "待核对" },
+            { value: "effective", label: "已生效" },
+            { value: "terminated", label: "已终止" },
+            { value: "expired", label: "已到期" },
+            { value: "archived", label: "已归档" },
+          ]}
+          sortOptions={false}
+          value={status === "all" ? "" : status}
+          onChange={(value) => setStatus(value || "all")}
+        />
+      ),
+      render: ({ contract: row }) => {
+        const documents = boot.documents.filter((item) => item.linkedType === "legal_contract" && item.linkedId === row.id)
+        const currentMain = documents.find((item) => item.documentKind === "main_contract" && item.isCurrent)
+        const completeCommercialTerms = hasCompleteCommercialTerms(row)
+        const hasPricedLines = Boolean(row.lines?.some((line) => line.unitPrice !== null || line.totalAmount !== null))
+        const missingParty = !row.partyId || !row.ownEntityId
+        const readiness = row.status === "archived" || row.status === "terminated" || row.status === "expired"
+          ? null
+          : !currentMain
+            ? { label: "缺合同原件", tone: "critical" as const }
+            : missingParty
+              ? { label: "待补签约主体", tone: "warning" as const }
+              : row.contractStructure === "framework" && !hasPricedLines
+                ? { label: "待补报价行", tone: "warning" as const }
+                : !completeCommercialTerms && !hasPricedLines
+                  ? { label: "待补商业条款", tone: "warning" as const }
+                  : row.status === "draft"
+                    ? { label: "待财务核对", tone: "warning" as const }
+                    : null
+        const rowStatusTone = row.status === "effective" ? "positive" : row.status === "draft" ? "warning" : "neutral"
+        return (
+          <div className="richer-contract-status-cell">
+            <Status tone={rowStatusTone}>{CONTRACT_STATUS_LABELS[row.status]}</Status>
+            {readiness ? <Status tone={readiness.tone}>{readiness.label}</Status> : null}
+            {row.scheduledLegalEvent ? <span className="richer-cell-muted">{row.scheduledLegalEvent.lastExecutableDate} 后停止</span> : null}
+          </div>
+        )
+      },
+    },
+    {
+      key: "docs",
+      title: "资料与修订",
+      width: "actions",
+      minWidth: "10rem",
+      resizable: false,
+      render: ({ contract: row }) => {
+        const documents = boot.documents.filter((item) => item.linkedType === "legal_contract" && item.linkedId === row.id)
+        const unboundDocuments = documents.filter((document) => !document.contractRevisionId)
+        return (
+          <>
+            <details>
+              <summary>资料链，合同 v{row.currentRevision}，{documents.length} 份资料</summary>
+              <ol className="richer-evidence-list richer-contract-evidence-chain">
+                {row.revisions.map((revision) => {
+                  const revisionDocuments = documents.filter((document) => document.contractRevisionId === revision.id)
+                  return (
+                    <li key={revision.id}>
+                      <strong>v{revision.revisionNumber}，{revision.changeReason || "合同修订"}</strong>
+                      <span>，{formatBusinessDate(revision.createdAt)}</span>
+                      {revisionDocuments.length ? (
+                        <ul>
+                          {revisionDocuments.map((document) => (
+                            <li key={document.id}>
+                              <button className="richer-link-button" type="button" onClick={() => void downloadDocument(document)}>
+                                {document.documentKind === "main_contract" ? "主件" : document.documentKind === "quotation" ? "报价单" : document.documentKind === "addendum" ? "补充协议" : document.documentKind === "order" ? "确认订单" : "附件"}，关联合同 v{revision.revisionNumber}，{document.fileName}{document.isCurrent ? "（当前）" : ""}
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <div className="richer-cell-muted">本修订暂无关联文件</div>
+                      )}
+                    </li>
+                  )
+                })}
+                {unboundDocuments.length ? (
+                  <li>
+                    <strong>未绑定修订的历史资料</strong>
+                    <ul>
+                      {unboundDocuments.map((document) => (
+                        <li key={document.id}>
+                          <button className="richer-link-button" type="button" onClick={() => void downloadDocument(document)}>
+                            {document.documentKind === "main_contract" ? "主件" : document.documentKind === "quotation" ? "报价单" : document.documentKind === "addendum" ? "补充协议" : document.documentKind === "order" ? "确认订单" : "附件"}，未绑定合同修订，{document.fileName}{document.isCurrent ? "（当前）" : ""}
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </li>
+                ) : null}
+              </ol>
+            </details>
+            <div className="richer-cell-muted">更新于 {formatBusinessDate(row.updatedAt)}</div>
+          </>
+        )
+      },
+    },
+  ], [boot, deal, direction, onNavigate, onNavigateToBusinessDeal, onOpen, onOpenFolioContract, projectFilter, status])
+
+  const tableRows = useMemo<ContractTableRow[]>(
+    () => groupBy === "none"
+      ? rows.map((contract) => ({ key: contract.id, contract }))
+      : groups.flatMap((group) => group.rows.map((contract) => ({ key: `${group.key}:${contract.id}`, group, contract }))),
+    [groupBy, groups, rows],
+  )
 
   return (
     <Stack>
@@ -541,403 +844,32 @@ export function ContractsView({
           ) : null}
         </TableToolbar>
 
-        <Table
-          className={canBatchGroup ? "richer-contract-table richer-contract-table--with-check" : "richer-contract-table"}
+        <DataTable
+          ariaLabel={deal ? "当前归组合同" : "合同管理"}
+          collapsedGroupKeys={collapsedGroups}
           columns={contractColumns}
-          label={deal ? "当前归组合同" : "合同管理"}
-          stickyFirstColumn={!canBatchGroup}
-        >
-          <thead>
-            <tr>
-              {canBatchGroup ? (
-                <th className="richer-table-check-col trada-data-table__cell--frozen" data-frozen="true" style={frozenCheckStyle}>
-                  <Checkbox
-                    ariaLabel="全选当前列表合同"
-                    checked={allVisibleSelected}
-                    disabled={selectableVisibleRows.length === 0}
-                    size="compact"
-                    onCheckedChange={() => toggleAllVisibleSelection()}
-                  />
-                </th>
-              ) : null}
-              <th
-                className="trada-data-table__cell--frozen trada-data-table__cell--frozen-edge"
-                data-frozen="true"
-                data-frozen-edge="true"
-                style={canBatchGroup ? frozenTitleStyle : undefined}
-              >
-                合同名称 / 编号
-              </th>
-              {!deal ? (
-                <th>
-                  <TableFilterHeader
-                    active={projectFilter !== "all"}
-                    filter={
-                      <TableFilterOptions
-                        allLabel="全部合同归组"
-                        label="合同归组"
-                        options={dealProjectFilterOptions(boot)}
-                        sortOptions={false}
-                        value={projectFilter === "all" ? "" : projectFilter}
-                        onChange={(value) => setProjectFilter(value || "all")}
-                      />
-                    }
-                    label="所属合同归组"
-                  />
-                </th>
-              ) : null}
-              <th>签约双方</th>
-              <th>
-                <TableFilterHeader
-                  active={direction !== "all"}
-                  filter={
-                    <TableFilterOptions
-                      allLabel="全部类型"
-                      label="类型"
-                      options={[
-                        { value: "purchase", label: "采购合同" },
-                        { value: "sale", label: "销售合同" },
-                        { value: "other", label: "其他协议" },
-                      ]}
-                      sortOptions={false}
-                      value={direction === "all" ? "" : direction}
-                      onChange={(value) => setDirection(value || "all")}
-                    />
-                  }
-                  label="合同类型"
-                />
-              </th>
-              <th>产品与报价</th>
-              <th>履约进度</th>
-              <th>履行区间</th>
-              <th>
-                <TableFilterHeader
-                  active={status !== "all"}
-                  filter={
-                    <TableFilterOptions
-                      allLabel="全部状态"
-                      label="状态"
-                      options={[
-                        { value: "draft", label: "待核对" },
-                        { value: "effective", label: "已生效" },
-                        { value: "terminated", label: "已终止" },
-                        { value: "expired", label: "已到期" },
-                        { value: "archived", label: "已归档" },
-                      ]}
-                      sortOptions={false}
-                      value={status === "all" ? "" : status}
-                      onChange={(value) => setStatus(value || "all")}
-                    />
-                  }
-                  filterAriaLabel={status !== "all" ? "状态筛选，已筛选" : "状态筛选"}
-                  label="合同状态"
-                />
-              </th>
-              <th>资料与修订</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.length === 0 ? (
-              <TableEmptyState
-                colSpan={colSpan}
-                title={scopedContracts.length ? "没有匹配的合同" : deal ? "当前归组暂无合同" : "暂无合同"}
-                message={scopedContracts.length ? "调整筛选条件。" : deal ? "点击右上角「新增合同」，或在「合同管理」勾选合同批量移入本归组。" : "请前往 Pacta 或 Folio 录入采购/销售合同，保存后将自动同步至此。"}
-              />
-            ) : ledgerEntries.map((entry) => {
-              if (entry.kind === "group") {
-                const collapsed = collapsedGroups.has(entry.group.key)
-                return (
-                  <tr className="richer-contract-group-row" key={entry.group.key}>
-                    <td colSpan={colSpan}>
-                      <button
-                        aria-expanded={!collapsed}
-                        aria-label={`${collapsed ? "展开" : "收起"}${entry.group.label}分组`}
-                        type="button"
-                        onClick={() => toggleGroup(entry.group.key)}
-                      >
-                        {collapsed ? <ChevronRight size={16} /> : <ChevronDown size={16} />}
-                        <strong>{entry.group.label}</strong>
-                        <span>{entry.group.rows.length} 份合同</span>
-                      </button>
-                    </td>
-                  </tr>
-                )
-              }
-              const row = entry.contract
-              const documents = boot.documents.filter((item) => item.linkedType === "legal_contract" && item.linkedId === row.id)
-              const currentMain = documents.find((item) => item.documentKind === "main_contract" && item.isCurrent)
-              const completeCommercialTerms = hasCompleteCommercialTerms(row)
-              const hasPricedLines = Boolean(row.lines?.some((line) => line.unitPrice !== null || line.totalAmount !== null))
-              const contractNature = contractDocumentNatureLabel(row)
-              const selectable = row.status !== "archived" && row.status !== "terminated"
-              const isSelected = selectedContractIds.has(row.id)
-              const missingParty = !row.partyId || !row.ownEntityId
-              const readiness = row.status === "archived" || row.status === "terminated" || row.status === "expired"
-                ? null
-                : !currentMain
-                  ? { label: "缺合同原件", tone: "critical" as const }
-                  : missingParty
-                    ? { label: "待补签约主体", tone: "warning" as const }
-                    : row.contractStructure === "framework" && !hasPricedLines
-                      ? { label: "待补报价行", tone: "warning" as const }
-                      : !completeCommercialTerms && !hasPricedLines
-                        ? { label: "待补商业条款", tone: "warning" as const }
-                        : row.status === "draft"
-                          ? { label: "待财务核对", tone: "warning" as const }
-                          : null
-              const unboundDocuments = documents.filter((document) => !document.contractRevisionId)
-              const rowStatusTone = row.status === "effective" ? "positive" : row.status === "draft" ? "warning" : "neutral"
-              const displayTitle = row.title?.trim() || row.contractNumber
-              const hasDistinctTitle = Boolean(row.title?.trim() && row.title.trim() !== row.contractNumber)
-              const showDistinctFolioCode = Boolean(row.folioCode && row.folioCode !== row.contractNumber)
-              const ownName = contractOwnEntityName(boot, row)
-              const partyName = contractPartyName(boot, row)
-              const productSummary = labelOfContractProducts(boot.products, row, boot.deals)
-              const periodStart = row.executionStartDate || row.effectiveDate
-              const periodEnd = row.executionEndDate || row.expiryDate
-              return (
-                <tr
-                  aria-controls={actionMenu?.contract.id === row.id ? "richer-contract-row-menu" : undefined}
-                  aria-expanded={canOpenActions ? actionMenu?.contract.id === row.id : undefined}
-                  aria-haspopup={canOpenActions ? "menu" : undefined}
-                  aria-label={canOpenActions ? `打开合同 ${row.contractNumber} 操作` : undefined}
-                  className={`richer-contract-ledger-row${isSelected ? " is-selected" : ""}`}
-                  data-actionable={canOpenActions ? true : undefined}
-                  data-menu-open={actionMenu?.contract.id === row.id ? true : undefined}
-                  key={entry.key}
-                  onClick={canOpenActions ? (event) => {
-                    if ((event.target as HTMLElement).closest("button, a, input, summary, details, label")) return
-                    if (window.getSelection()?.toString().trim()) return
-                    openActionMenu(row, event.currentTarget, event)
-                  } : undefined}
-                  onKeyDown={canOpenActions ? (event) => {
-                    if (event.target !== event.currentTarget || (event.key !== "Enter" && event.key !== " ")) return
-                    event.preventDefault()
-                    openActionMenu(row, event.currentTarget, undefined, true)
-                  } : undefined}
-                  tabIndex={canOpenActions ? 0 : undefined}
-                >
-                  {canBatchGroup ? (
-                    <td
-                      className="richer-table-check-col trada-data-table__cell--frozen"
-                      data-frozen="true"
-                      style={frozenCheckStyle}
-                      onClick={(event) => event.stopPropagation()}
-                    >
-                      <Checkbox
-                        ariaLabel={`勾选合同 ${row.contractNumber}`}
-                        checked={isSelected}
-                        disabled={!selectable}
-                        size="compact"
-                        onCheckedChange={() => toggleContractSelection(row.id)}
-                      />
-                    </td>
-                  ) : null}
-                  <td
-                    className="trada-data-table__cell--frozen trada-data-table__cell--frozen-edge"
-                    data-frozen="true"
-                    data-frozen-edge="true"
-                    style={canBatchGroup ? frozenTitleStyle : undefined}
-                  >
-                    <div className="richer-contract-title-cell">
-                      <TextAction onClick={() => onOpen({ kind: "contractDetails", contract: row })}>
-                        <strong>{displayTitle}</strong>
-                      </TextAction>
-                      {!hasDistinctTitle && row.contractNumber ? (
-                        <CopyButton iconOnly label={`复制合同号 ${row.contractNumber}`} value={row.contractNumber} />
-                      ) : null}
-                    </div>
-                    {(hasDistinctTitle || row.folioCode) ? (
-                      <div className="richer-contract-code-line">
-                        {hasDistinctTitle ? (
-                          <>
-                            <span className="richer-contract-code">{row.contractNumber}</span>
-                            {row.contractNumber ? <CopyButton iconOnly label={`复制合同号 ${row.contractNumber}`} value={row.contractNumber} /> : null}
-                          </>
-                        ) : null}
-                        {row.folioCode ? (
-                          onOpenFolioContract ? (
-                            <TextAction onClick={() => onOpenFolioContract({ recordId: row.folioContractId, code: row.folioCode })}>
-                              {showDistinctFolioCode ? row.folioCode : "Folio"}
-                            </TextAction>
-                          ) : showDistinctFolioCode ? (
-                            onNavigate ? (
-                              <TextAction onClick={() => onNavigate("folioContracts")}>{row.folioCode}</TextAction>
-                            ) : (
-                              <span className="richer-cell-muted">{row.folioCode}</span>
-                            )
-                          ) : null
-                        ) : null}
-                      </div>
-                    ) : null}
-                  </td>
-                  {!deal ? (
-                    <td>
-                      {(() => {
-                        const rowDeal = row.dealId ? boot.deals.find((item) => item.id === row.dealId) : undefined
-                        return rowDeal ? (
-                          <div className="richer-contract-group-cell">
-                            <TextAction onClick={() => onNavigateToBusinessDeal(rowDeal, "contracts", { locateInTree: true, highlightContractId: row.id, fromView: "globalLedger" })}>
-                              <strong>{dealProjectName(rowDeal)}</strong>
-                            </TextAction>
-                            {rowDeal.customerGroupName && !dealProjectName(rowDeal).includes(rowDeal.customerGroupName) ? (
-                              <span className="richer-cell-muted">{rowDeal.customerGroupName}</span>
-                            ) : null}
-                          </div>
-                        ) : row.dealId ? (
-                          labelOfDeal(boot.deals, row.dealId)
-                        ) : (
-                          <Status tone="warning">未归组</Status>
-                        )
-                      })()}
-                    </td>
-                  ) : null}
-                  <td>
-                    <div className="richer-contract-parties-cell">
-                      <div>
-                        <span className="richer-cell-muted">我方：</span>
-                        <span className={row.ownEntityId ? undefined : "richer-cell-muted"}>{ownName}</span>
-                      </div>
-                      <div>
-                        <span className="richer-cell-muted">对方：</span>
-                        <span className={row.partyId ? undefined : "richer-cell-muted"}>{partyName}</span>
-                      </div>
-                    </div>
-                  </td>
-                  <td>
-                    <div className="richer-contract-kind-cell">
-                      <span>{contractDirectionLabel(row)}</span>
-                      <Status tone={row.contractStructure === "framework" ? "warning" : "neutral"}>{contractNature}</Status>
-                    </div>
-                  </td>
-                  <td>
-                    {productSummary !== "未关联产品" ? (
-                      <div className="richer-contract-products-summary">{productSummary}</div>
-                    ) : null}
-                    {row.lines?.length ? (
-                      <div className="richer-cell-muted">
-                        {row.lines.slice(0, 2).map((line) => `${labelOfProduct(boot.products, line.productId) ?? "产品"} ${line.unitPrice ? formatAmount(line.unitPrice, row.currency ?? "CNY") : line.totalAmount ? formatAmount(line.totalAmount, row.currency ?? "CNY") : "待报价"}`).join("；")}
-                        {row.lines.length > 2 ? ` 等 ${row.lines.length} 项` : ""}
-                      </div>
-                    ) : row.quantity ? (
-                      <>
-                        <div>
-                          {row.pricingMode === "total_amount"
-                            ? `${formatQuantity(row.quantity)} ${row.quantityUnit ?? ""}，总价 ${formatAmount(row.totalAmount, row.currency ?? "CNY")}`
-                            : `${formatQuantity(row.quantity)} ${row.quantityUnit ?? ""} × ${formatAmount(row.unitPrice, row.currency ?? "CNY")}`}
-                        </div>
-                        <div className="richer-cell-muted">
-                          税率 {row.taxRate ? `${row.taxRate}%` : "—"} · 账期 {row.paymentDays ?? "—"} 天 · {row.priceBasis === "delivered" ? "到货价" : row.priceBasis === "ex_works" ? "出厂价" : "—"}
-                        </div>
-                      </>
-                    ) : row.totalAmount ? (
-                      <div>总额 {formatAmount(row.totalAmount, row.currency ?? "CNY")}</div>
-                    ) : (
-                      <span className="richer-cell-muted">待补报价</span>
-                    )}
-                  </td>
-                  <td>
-                    {(() => {
-                      const prog = row.fulfillmentProgress
-                      if (!prog) return <span className="richer-cell-muted">—</span>
-                      const unit = prog.agreedUnit ?? "箱"
-                      if (prog.isFrameworkUnlimited || prog.agreedTotal === null) {
-                        const activeTotal = row.direction === "purchase" ? prog.pickedUpTotal : prog.receivedTotal
-                        return (
-                          <div className="richer-progress-cell">
-                            <span>框架 · 累计 {formatQuantity(String(activeTotal))} {unit}</span>
-                            {(prog.inTransitTotal > 0 || prog.orderedPendingPickupTotal > 0) ? (
-                              <span className="richer-cell-muted">在途 {formatQuantity(String(prog.inTransitTotal))} · 待提 {formatQuantity(String(prog.orderedPendingPickupTotal))}</span>
-                            ) : null}
-                          </div>
-                        )
-                      }
-                      const pct = Math.min(100, Math.max(0, prog.completionRate ?? 0))
-                      const fillClass = prog.isOverDispatched
-                        ? "richer-progress-bar__fill is-over"
-                        : pct >= 100
-                          ? "richer-progress-bar__fill is-complete"
-                          : "richer-progress-bar__fill"
-                      return (
-                        <div className="richer-progress-cell">
-                          <div className="richer-progress-bar" aria-label={`履约进度 ${prog.completionRate ?? 0}%`}>
-                            <div className={fillClass} style={{ width: `${pct}%` }} />
-                          </div>
-                          <div>
-                            {prog.isOverDispatched ? (
-                              <Status tone="critical">超发 {formatQuantity(String(Math.abs(prog.remainingTotal ?? 0)))} {unit}</Status>
-                            ) : (
-                              <span>
-                                实收 {formatQuantity(String(prog.receivedTotal))} / 约定 {formatQuantity(String(prog.agreedTotal))} {unit}
-                              </span>
-                            )}
-                          </div>
-                          {(prog.inTransitTotal > 0 || prog.orderedPendingPickupTotal > 0) ? (
-                            <span className="richer-cell-muted">
-                              在途 {formatQuantity(String(prog.inTransitTotal))} · 待提 {formatQuantity(String(prog.orderedPendingPickupTotal))}
-                            </span>
-                          ) : null}
-                        </div>
-                      )
-                    })()}
-                  </td>
-                  <td>{periodStart || periodEnd ? `${periodStart || "—"} ~ ${periodEnd || "—"}` : <span className="richer-cell-muted">—</span>}</td>
-                  <td>
-                    <div className="richer-contract-status-cell">
-                      <Status tone={rowStatusTone}>{CONTRACT_STATUS_LABELS[row.status]}</Status>
-                      {readiness ? <Status tone={readiness.tone}>{readiness.label}</Status> : null}
-                      {row.scheduledLegalEvent ? <span className="richer-cell-muted">{row.scheduledLegalEvent.lastExecutableDate} 后停止</span> : null}
-                    </div>
-                  </td>
-                  <td>
-                    <details>
-                      <summary>资料链，合同 v{row.currentRevision}，{documents.length} 份资料</summary>
-                      <ol className="richer-evidence-list richer-contract-evidence-chain">
-                        {row.revisions.map((revision) => {
-                          const revisionDocuments = documents.filter((document) => document.contractRevisionId === revision.id)
-                          return (
-                            <li key={revision.id}>
-                              <strong>v{revision.revisionNumber}，{revision.changeReason || "合同修订"}</strong>
-                              <span>，{formatBusinessDate(revision.createdAt)}</span>
-                              {revisionDocuments.length ? (
-                                <ul>
-                                  {revisionDocuments.map((document) => (
-                                    <li key={document.id}>
-                                      <button className="richer-link-button" type="button" onClick={() => void downloadDocument(document)}>
-                                        {document.documentKind === "main_contract" ? "主件" : document.documentKind === "quotation" ? "报价单" : document.documentKind === "addendum" ? "补充协议" : document.documentKind === "order" ? "确认订单" : "附件"}，关联合同 v{revision.revisionNumber}，{document.fileName}{document.isCurrent ? "（当前）" : ""}
-                                      </button>
-                                    </li>
-                                  ))}
-                                </ul>
-                              ) : (
-                                <div className="richer-cell-muted">本修订暂无关联文件</div>
-                              )}
-                            </li>
-                          )
-                        })}
-                        {unboundDocuments.length ? (
-                          <li>
-                            <strong>未绑定修订的历史资料</strong>
-                            <ul>
-                              {unboundDocuments.map((document) => (
-                                <li key={document.id}>
-                                  <button className="richer-link-button" type="button" onClick={() => void downloadDocument(document)}>
-                                    {document.documentKind === "main_contract" ? "主件" : document.documentKind === "quotation" ? "报价单" : document.documentKind === "addendum" ? "补充协议" : document.documentKind === "order" ? "确认订单" : "附件"}，未绑定合同修订，{document.fileName}{document.isCurrent ? "（当前）" : ""}
-                                  </button>
-                                </li>
-                              ))}
-                            </ul>
-                          </li>
-                        ) : null}
-                      </ol>
-                    </details>
-                    <div className="richer-cell-muted">更新于 {formatBusinessDate(row.updatedAt)}</div>
-                  </td>
-                </tr>
-              )
-            })}
-          </tbody>
-        </Table>
+          emptyMessage={scopedContracts.length ? "调整筛选条件。" : deal ? "点击右上角「新增合同」，或在「合同管理」勾选合同批量移入本归组。" : "请前往 Pacta 或 Folio 录入采购/销售合同，保存后将自动同步至此。"}
+          emptyTitle={scopedContracts.length ? "没有匹配的合同" : deal ? "当前归组暂无合同" : "暂无合同"}
+          getRowProps={({ contract: row }) => ({
+            "aria-label": canOpenActions ? `打开合同 ${row.contractNumber} 操作` : undefined,
+            className: `richer-contract-ledger-row${selectedContractIds.has(row.id) ? " is-selected" : ""}`,
+            "data-actionable": canOpenActions ? true : undefined,
+            "data-menu-open": actionMenu?.contract.id === row.id ? true : undefined,
+          })}
+          rowGroupPath={groupBy === "none" ? undefined : contractGroupSegment}
+          rowKey={(entry) => entry.key}
+          rowPopupState={canOpenActions ? ({ contract: row }) => ({
+            hasPopup: "menu",
+            expanded: actionMenu?.contract.id === row.id,
+            controls: actionMenu?.contract.id === row.id ? "richer-contract-row-menu" : undefined,
+          }) : undefined}
+          rows={tableRows}
+          stickyFirstColumn
+          tableClassName="richer-table richer-contract-table"
+          viewportClassName="richer-table-scroll"
+          onRowClick={canOpenActions ? ({ contract: row }, meta) => openActionMenu(row, meta.rowElement, meta.trigger === "pointer" ? (meta.event as ReactMouseEvent<HTMLElement>) : undefined, meta.trigger === "keyboard") : undefined}
+          onToggleGroup={toggleGroup}
+        />
         {menu}
       </Panel>
       {confirmDialog}

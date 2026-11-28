@@ -5,7 +5,7 @@ import { Button, TextAction } from "@trada/ui/controls"
 import { Stack } from "@trada/ui/layout"
 import { Panel } from "@trada/ui/surfaces"
 import { EmptyState, ErrorState, LoadingState } from "@trada/ui/states"
-import { TruncatedCell, type DataTableColumnSpec } from "@trada/ui/table"
+import { DataTable, TruncatedCell, type DataTableColumn } from "@trada/ui/table"
 import {
   richerApi,
   type Bootstrap,
@@ -28,7 +28,7 @@ import {
   labelOfParty,
   type BusinessMapTab,
 } from "../workspaceModel"
-import { Metric, Status, Table } from "../components/WorkspacePrimitives"
+import { Metric, Status } from "../components/WorkspacePrimitives"
 
 const HEALTH_LABELS: Record<BusinessHealth, string> = {
   loss: "亏损",
@@ -61,69 +61,6 @@ const EMPTY_CONTRACT_ANALYSIS: ContractAnalysisSummary = {
 
 type DimensionTab = "contracts" | "customers" | "tradeTypes" | "months"
 type ChartPoint = { label: string; value: number; valueLabel: string; emphasized?: boolean }
-
-const REPORTS_CONTRACTS_COLUMNS: readonly DataTableColumnSpec[] = [
-  { key: "contract", width: "identity", minWidth: "11.5rem" },
-  { key: "customer", width: "wide-content" },
-  { key: "product", width: "content", minWidth: "10rem" },
-  { key: "amount", width: "amount", minWidth: "10rem" },
-  { key: "otherCost", width: "amount" },
-  { key: "cashAmount", width: "amount" },
-  { key: "payment", width: "date", minWidth: "11rem" },
-  { key: "status", width: "wide-content", minWidth: "12rem" },
-]
-
-const REPORTS_CUSTOMERS_COLUMNS: readonly DataTableColumnSpec[] = [
-  { key: "customer", width: "identity", minWidth: "11rem" },
-  { key: "counts", width: "content", minWidth: "10.5rem" },
-  { key: "revenue", width: "amount" },
-  { key: "purchase", width: "amount" },
-  { key: "margin", width: "amount", minWidth: "10.5rem" },
-  { key: "outflow", width: "amount" },
-  { key: "inflow", width: "amount" },
-  { key: "peakCash", width: "amount", minWidth: "10.5rem" },
-  { key: "actions", width: "content", minWidth: "10rem" },
-]
-
-const REPORTS_TRADE_TYPES_COLUMNS: readonly DataTableColumnSpec[] = [
-  { key: "tradeType", width: "identity", minWidth: "10rem" },
-  { key: "counts", width: "content", minWidth: "10.5rem" },
-  { key: "revenue", width: "amount" },
-  { key: "purchase", width: "amount", minWidth: "10.5rem" },
-  { key: "margin", width: "amount", minWidth: "10.5rem" },
-  { key: "outflow", width: "amount" },
-  { key: "inflow", width: "amount" },
-  { key: "peakCash", width: "amount", minWidth: "10.5rem" },
-  { key: "actions", width: "actions" },
-]
-
-const REPORTS_MONTHS_COLUMNS: readonly DataTableColumnSpec[] = [
-  { key: "month", width: "date" },
-  { key: "count", width: "quantity" },
-  { key: "outflow", width: "amount", minWidth: "11rem" },
-  { key: "inflow", width: "amount", minWidth: "11rem" },
-  { key: "net", width: "amount" },
-  { key: "peakCash", width: "amount", minWidth: "10.5rem" },
-  { key: "revenue", width: "amount" },
-  { key: "margin", width: "amount" },
-  { key: "notes", width: "wide-content" },
-]
-
-const REPORTS_CASH_EVENTS_COLUMNS: readonly DataTableColumnSpec[] = [
-  { key: "date", width: "date" },
-  { key: "contract", width: "identity" },
-  { key: "deal", width: "wide-content" },
-  { key: "direction", width: "status", minWidth: "8rem" },
-  { key: "amount", width: "amount" },
-  { key: "status", width: "status", minWidth: "7rem" },
-]
-
-const REPORTS_UNSCHEDULED_COLUMNS: readonly DataTableColumnSpec[] = [
-  { key: "contract", width: "identity" },
-  { key: "kind", width: "content" },
-  { key: "deal", width: "content", minWidth: "11rem" },
-  { key: "gaps", width: "wide-content" },
-]
 
 function LineChart({ title, points, tone = "brand" }: { title: string; points: ChartPoint[]; tone?: "brand" | "warning" }) {
   const width = 720
@@ -557,59 +494,62 @@ export function Reports({
               <section aria-label="按合同归组汇总">
                 <h3 className="richer-section-heading">合同归组利润与所需资金</h3>
                 {visibleDeals.length ? (
-                  <Table
+                  <DataTable
+                    ariaLabel="合同归组利润与资金占用表"
                     columns={[
-                      { key: "deal", width: "wide-content" },
-                      ...(reporting.scope === "global" ? [{ key: "owner", width: "status" as const, minWidth: "6.5rem" }] : []),
-                      { key: "contracts", width: "content", minWidth: "11rem" },
-                      { key: "revenue", width: "amount" },
-                      { key: "cost", width: "amount", minWidth: "10.5rem" },
-                      { key: "margin", width: "amount", minWidth: "10.5rem" },
-                      { key: "cash", width: "amount", minWidth: "10.5rem" },
-                      { key: "gaps", width: "content", minWidth: "9.5rem" },
-                      { key: "actions", width: "status", minWidth: "6.5rem" },
-                    ]}
-                    label="合同归组利润与资金占用表"
-                  >
-                    <thead>
-                      <tr>
-                        <th>合同归组 / 客户与贸易类型</th>
-                        {reporting.scope === "global" ? <th>负责人</th> : null}
-                        <th>采销合同与数量</th>
-                        <th>预计销售额</th>
-                        <th>采购成本 / 其他费用</th>
-                        <th>整体毛利 / 毛利率</th>
-                        <th>所需资金（峰值）</th>
-                        <th>口径与缺口</th>
-                        <th>操作</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {visibleDeals.map(row => (
-                        <tr key={`${row.dealId}-${row.currency}`}>
-                          <td>
+                      {
+                        key: "deal",
+                        title: "合同归组 / 客户与贸易类型",
+                        width: "wide-content",
+                        render: (row) => (
+                          <>
                             <strong>{row.name?.trim() || row.code}</strong>
                             <div className="richer-cell-muted">
                               {row.customerGroupName ?? "未归类客户"}
                               {row.tradeType ? ` · ${row.tradeType}` : ""}
                               {` · ${row.code}`}
                             </div>
-                          </td>
-                          {reporting.scope === "global" ? <td>{labelOfOwner(boot, row.ownerAuthUserId)}</td> : null}
-                          <td>
+                          </>
+                        ),
+                      },
+                      ...(reporting.scope === "global" ? [{ key: "owner", title: "负责人", width: "status" as const, minWidth: "6.5rem", render: (row: (typeof visibleDeals)[number]) => labelOfOwner(boot, row.ownerAuthUserId) }] : []),
+                      {
+                        key: "contracts",
+                        title: "采销合同与数量",
+                        width: "content",
+                        minWidth: "11rem",
+                        render: (row) => (
+                          <>
                             <div>采 {row.purchaseContractCount} 份 / 销 {row.saleContractCount} 份</div>
                             <div className="richer-cell-muted">
                               {row.quantityUnit
                                 ? `采 ${row.purchaseQuantity ? formatQuantity(row.purchaseQuantity) : "—"} / 销 ${row.saleQuantity ? formatQuantity(row.saleQuantity) : "—"} ${row.quantityUnit}`
                                 : "数量或单位待补"}
                             </div>
-                          </td>
-                          <td>{formatAmount(row.revenueAmount, row.currency)}</td>
-                          <td>
+                          </>
+                        ),
+                      },
+                      { key: "revenue", title: "预计销售额", width: "amount", numeric: true, render: (row) => formatAmount(row.revenueAmount, row.currency) },
+                      {
+                        key: "cost",
+                        title: "采购成本 / 其他费用",
+                        width: "amount",
+                        minWidth: "10.5rem",
+                        numeric: true,
+                        render: (row) => (
+                          <>
                             <div>{formatAmount(row.purchaseCostAmount, row.currency)}</div>
                             <div className="richer-cell-muted">其他费用 {formatAmount(row.otherCostAmount ?? row.directCostAmount, row.currency)}</div>
-                          </td>
-                          <td>
+                          </>
+                        ),
+                      },
+                      {
+                        key: "margin",
+                        title: "整体毛利 / 毛利率",
+                        width: "amount",
+                        minWidth: "10.5rem",
+                        render: (row) => (
+                          <>
                             <div>
                               <strong>{row.contributionMarginAmount !== null ? formatAmount(row.contributionMarginAmount, row.currency) : "待补条款"}</strong>
                             </div>
@@ -617,32 +557,54 @@ export function Reports({
                               {row.marginRate ? formatPercent(row.marginRate) : "—"}
                               {row.health ? <> · <Status tone={HEALTH_TONES[row.health]}>{HEALTH_LABELS[row.health]}</Status></> : null}
                             </div>
-                          </td>
-                          <td>
+                          </>
+                        ),
+                      },
+                      {
+                        key: "cash",
+                        title: "所需资金（峰值）",
+                        width: "amount",
+                        minWidth: "10.5rem",
+                        render: (row) => (
+                          <>
                             <div>
                               <strong>{row.peakCashOccupationAmount !== null ? formatAmount(row.peakCashOccupationAmount, row.currency) : "暂无法测算"}</strong>
                             </div>
                             <div className="richer-cell-muted">
                               {row.peakDate ? `峰值 ${formatBusinessDate(row.peakDate)}` : row.cashCoverage === "unavailable" ? "缺日期或账期" : "无垫付峰值"}
                             </div>
-                          </td>
-                          <td>
-                            {row.warnings.length ? (
-                              <details>
-                                <summary><Status tone="warning">{row.warnings.length} 项提示</Status></summary>
-                                <ul>{[...row.notes, ...row.warnings].map((note, idx) => <li key={idx}>{note}</li>)}</ul>
-                              </details>
-                            ) : (
-                              <Status tone="positive">条款完整</Status>
-                            )}
-                          </td>
-                          <td>
-                            <TextAction onClick={() => openDeal(row.dealId, "outcome")}>进入归组</TextAction>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </Table>
+                          </>
+                        ),
+                      },
+                      {
+                        key: "gaps",
+                        title: "口径与缺口",
+                        width: "content",
+                        minWidth: "9.5rem",
+                        render: (row) => row.warnings.length ? (
+                          <details>
+                            <summary><Status tone="warning">{row.warnings.length} 项提示</Status></summary>
+                            <ul>{[...row.notes, ...row.warnings].map((note, idx) => <li key={idx}>{note}</li>)}</ul>
+                          </details>
+                        ) : (
+                          <Status tone="positive">条款完整</Status>
+                        ),
+                      },
+                      {
+                        key: "actions",
+                        title: "操作",
+                        width: "status",
+                        minWidth: "6.5rem",
+                        resizable: false,
+                        render: (row) => <TextAction onClick={() => openDeal(row.dealId, "outcome")}>进入归组</TextAction>,
+                      },
+                    ] satisfies DataTableColumn<(typeof visibleDeals)[number]>[]}
+                    rowKey={(row) => `${row.dealId}-${row.currency}`}
+                    rows={visibleDeals}
+                    stickyFirstColumn
+                    tableClassName="richer-table"
+                    viewportClassName="richer-table-scroll"
+                  />
                 ) : (
                   <EmptyState title="暂无合同归组汇总记录" message="在「合同归组」中将相关采销合同归组后将自动生成配对盈亏与资金测算。" />
                 )}
@@ -650,23 +612,15 @@ export function Reports({
 
               <section aria-label="逐份合同资金与条款明细">
                 <h3 className="richer-section-heading">逐份合同明细</h3>
-                <Table columns={REPORTS_CONTRACTS_COLUMNS} label="逐份合同资金与条款明细表">
-                  <thead>
-                    <tr>
-                      <th>合同编号 / 方向</th>
-                      <th>客户与所属归组</th>
-                      <th>产品与数量</th>
-                      <th>合同金额 / 税率</th>
-                      <th>挂接其他费用</th>
-                      <th>含税资金额</th>
-                      <th>账期与预计收付日</th>
-                      <th>状态与缺口</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {visibleContracts.map(row => (
-                      <tr key={row.contractId}>
-                        <td>
+                <DataTable
+                  ariaLabel="逐份合同资金与条款明细表"
+                  columns={[
+                    {
+                      key: "contract",
+                      title: "合同编号 / 方向",
+                      width: "wide-content",
+                      render: (row) => (
+                        <>
                           {onOpen ? (
                             <TextAction onClick={() => openContract(row.contractId)}>
                               <strong>{row.contractNumber}</strong>
@@ -677,31 +631,61 @@ export function Reports({
                           <div className="richer-cell-muted">
                             {row.direction === "purchase" ? "采购（流出）" : "销售（流入）"} · {row.contractStructure === "framework" ? "框架合同" : "完整合同"}
                           </div>
-                        </td>
-                        <td>
+                        </>
+                      ),
+                    },
+                    {
+                      key: "customer",
+                      title: "客户与所属归组",
+                      width: "wide-content",
+                      render: (row) => (
+                        <>
                           <div>{row.customerGroupName ?? "未归类客户"}</div>
                           <div className="richer-cell-muted">
                             {labelOfParty(boot.parties, row.partyId)} · {row.dealName?.trim() || row.dealCode}
                             {row.tradeType ? `（${row.tradeType}）` : ""}
                           </div>
-                        </td>
-                        <td>
+                        </>
+                      ),
+                    },
+                    {
+                      key: "product",
+                      title: "产品与数量",
+                      width: "content",
+                      render: (row) => (
+                        <>
                           <div>{row.productName ?? (row.category || "未指定产品")}</div>
                           <div className="richer-cell-muted">
                             {row.quantity && row.quantityUnit ? `${formatQuantity(row.quantity)} ${row.quantityUnit}` : "数量待补"}
                           </div>
-                        </td>
-                        <td>
+                        </>
+                      ),
+                    },
+                    {
+                      key: "amount",
+                      title: "合同金额 / 税率",
+                      width: "amount",
+                      render: (row) => (
+                        <>
                           <div>{formatAmount(row.contractAmount, row.currency)}</div>
                           <div className="richer-cell-muted">{taxSummaryLabel(row.taxBasis, row.taxRate)}</div>
-                        </td>
-                        <td>
-                          <div>{row.otherCostAmount && row.otherCostAmount !== "0.00" ? formatAmount(row.otherCostAmount, row.currency) : "—"}</div>
-                        </td>
-                        <td>
-                          <strong>{formatAmount(row.cashAmount, row.currency)}</strong>
-                        </td>
-                        <td>
+                        </>
+                      ),
+                    },
+                    {
+                      key: "otherCost",
+                      title: "挂接其他费用",
+                      width: "amount",
+                      numeric: true,
+                      render: (row) => row.otherCostAmount && row.otherCostAmount !== "0.00" ? formatAmount(row.otherCostAmount, row.currency) : "—",
+                    },
+                    { key: "cashAmount", title: "含税资金额", width: "amount", numeric: true, render: (row) => <strong>{formatAmount(row.cashAmount, row.currency)}</strong> },
+                    {
+                      key: "payment",
+                      title: "账期与预计收付日",
+                      width: "date",
+                      render: (row) => (
+                        <>
                           <div>{row.paymentDays !== null ? `账期 ${row.paymentDays} 天` : "账期未填"}</div>
                           <div className="richer-cell-muted">
                             {row.expectedCashDate
@@ -710,84 +694,119 @@ export function Reports({
                                 ? `基准日 ${formatBusinessDate(row.cashBaseDate)}`
                                 : "缺少履行/生效日期"}
                           </div>
-                        </td>
-                        <td>
-                          <div className="richer-attention-labels">
-                            <Status tone={row.status === "effective" ? "positive" : "warning"}>
-                              {row.status === "effective" ? "已生效" : "待核对"}
-                            </Status>
-                            {row.gaps.filter(gap => gap !== "合同待核对生效").map(gap => (
-                              <Status key={gap} tone="warning">{gap}</Status>
-                            ))}
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </Table>
+                        </>
+                      ),
+                    },
+                    {
+                      key: "status",
+                      title: "状态与缺口",
+                      width: "content",
+                      render: (row) => (
+                        <div className="richer-attention-labels">
+                          <Status tone={row.status === "effective" ? "positive" : "warning"}>
+                            {row.status === "effective" ? "已生效" : "待核对"}
+                          </Status>
+                          {row.gaps.filter(gap => gap !== "合同待核对生效").map(gap => (
+                            <Status key={gap} tone="warning">{gap}</Status>
+                          ))}
+                        </div>
+                      ),
+                    },
+                  ] satisfies DataTableColumn<(typeof visibleContracts)[number]>[]}
+                  rowKey={(row) => row.contractId}
+                  rows={visibleContracts}
+                  stickyFirstColumn
+                  tableClassName="richer-table"
+                  viewportClassName="richer-table-scroll"
+                />
               </section>
             </Stack>
           ) : null}
 
           {dimension === "customers" ? (
             visibleCustomers.length ? (
-              <Table columns={REPORTS_CUSTOMERS_COLUMNS} label="按客户资金需求与利润对比表">
-                <thead>
-                  <tr>
-                    <th>往来集团 / 币种</th>
-                    <th>业务与合同数</th>
-                    <th>预计销售额</th>
-                    <th>预计采购成本</th>
-                    <th>预计毛利 / 毛利率</th>
-                    <th>采购资金流出</th>
-                    <th>销售回款流入</th>
-                    <th>预计最大资金占用</th>
-                    <th>缺口与操作</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {visibleCustomers.map(row => (
-                    <tr key={`${row.customerGroupId ?? "unassigned"}-${row.currency}`}>
-                      <td>
+              <DataTable
+                ariaLabel="按客户资金需求与利润对比表"
+                columns={[
+                  {
+                    key: "customer",
+                    title: "往来集团 / 币种",
+                    width: "identity",
+                    render: (row) => (
+                      <>
                         <strong>{row.customerGroupName}</strong>
                         <div className="richer-cell-muted">{row.currency}</div>
-                      </td>
-                      <td>
+                      </>
+                    ),
+                  },
+                  {
+                    key: "counts",
+                    title: "业务与合同数",
+                    width: "content",
+                    render: (row) => (
+                      <>
                         <div>{row.dealCount} 笔业务 · {row.contractCount} 份合同</div>
                         <div className="richer-cell-muted">
                           采 {row.purchaseContractCount} / 销 {row.saleContractCount}
                           {row.frameworkContractCount ? ` · 框架 ${row.frameworkContractCount}` : ""}
                         </div>
-                      </td>
-                      <td>{formatAmount(row.estimatedRevenueAmount, row.currency)}</td>
-                      <td>{formatAmount(row.estimatedPurchaseCostAmount, row.currency)}</td>
-                      <td>
+                      </>
+                    ),
+                  },
+                  { key: "revenue", title: "预计销售额", width: "amount", numeric: true, render: (row) => formatAmount(row.estimatedRevenueAmount, row.currency) },
+                  { key: "cost", title: "预计采购成本", width: "amount", numeric: true, render: (row) => formatAmount(row.estimatedPurchaseCostAmount, row.currency) },
+                  {
+                    key: "margin",
+                    title: "预计毛利 / 毛利率",
+                    width: "amount",
+                    render: (row) => (
+                      <>
                         <div><strong>{row.estimatedContributionMarginAmount !== null ? formatAmount(row.estimatedContributionMarginAmount, row.currency) : "待配齐采销"}</strong></div>
                         <div className="richer-cell-muted">
                           {row.estimatedContributionMarginRate ? formatPercent(row.estimatedContributionMarginRate) : "—"}
                           {row.health ? <> · <Status tone={HEALTH_TONES[row.health]}>{HEALTH_LABELS[row.health]}</Status></> : null}
                         </div>
-                      </td>
-                      <td>{formatAmount(row.totalPurchaseOutflowAmount, row.currency)}</td>
-                      <td>{formatAmount(row.totalSaleInflowAmount, row.currency)}</td>
-                      <td>
+                      </>
+                    ),
+                  },
+                  { key: "outflow", title: "采购资金流出", width: "amount", numeric: true, render: (row) => formatAmount(row.totalPurchaseOutflowAmount, row.currency) },
+                  { key: "inflow", title: "销售回款流入", width: "amount", numeric: true, render: (row) => formatAmount(row.totalSaleInflowAmount, row.currency) },
+                  {
+                    key: "peak",
+                    title: "预计最大资金占用",
+                    width: "amount",
+                    render: (row) => (
+                      <>
                         <div><strong>{row.peakCashOccupationAmount !== null ? formatAmount(row.peakCashOccupationAmount, row.currency) : "暂无法测算"}</strong></div>
                         <div className="richer-cell-muted">
                           {row.peakDate ? `峰值 ${formatBusinessDate(row.peakDate)}` : row.cashCoverage === "unavailable" ? "缺日期或账期" : "无垫付峰值"}
                         </div>
-                      </td>
-                      <td>
+                      </>
+                    ),
+                  },
+                  {
+                    key: "actions",
+                    title: "缺口与操作",
+                    width: "actions",
+                    resizable: false,
+                    render: (row) => (
+                      <>
                         {row.warnings.length ? <div className="richer-cell-muted">{row.warnings[0]}</div> : <Status tone="positive">完整</Status>}
                         {row.customerGroupId ? (
                           <TextAction onClick={() => { setFilters(current => ({ ...current, customerGroupId: row.customerGroupId! })); setDimension("contracts") }}>
                             查看合同明细
                           </TextAction>
                         ) : null}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </Table>
+                      </>
+                    ),
+                  },
+                ] satisfies DataTableColumn<(typeof visibleCustomers)[number]>[]}
+                rowKey={(row) => `${row.customerGroupId ?? "unassigned"}-${row.currency}`}
+                rows={visibleCustomers}
+                stickyFirstColumn
+                tableClassName="richer-table"
+                viewportClassName="richer-table-scroll"
+              />
             ) : (
               <EmptyState title="暂无客户汇总数据" message="登记含币种的合同后，将按往来集团自动汇总资金需求与利润。" />
             )
@@ -795,60 +814,90 @@ export function Reports({
 
           {dimension === "tradeTypes" ? (
             visibleTradeTypes.length ? (
-              <Table columns={REPORTS_TRADE_TYPES_COLUMNS} label="按贸易类型利润与资金对比表">
-                <thead>
-                  <tr>
-                    <th>贸易类型 / 币种</th>
-                    <th>合同组与合同数</th>
-                    <th>预计销售额</th>
-                    <th>采购成本 / 其他费用</th>
-                    <th>整体毛利 / 毛利率</th>
-                    <th>采购与费用流出</th>
-                    <th>销售回款流入</th>
-                    <th>所需资金（峰值）</th>
-                    <th>操作</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {visibleTradeTypes.map(row => (
-                    <tr key={`${row.tradeType}-${row.currency}`}>
-                      <td>
+              <DataTable
+                ariaLabel="按贸易类型利润与资金对比表"
+                columns={[
+                  {
+                    key: "tradeType",
+                    title: "贸易类型 / 币种",
+                    width: "identity",
+                    render: (row) => (
+                      <>
                         <strong>{row.tradeType}</strong>
                         <div className="richer-cell-muted">{row.currency}</div>
-                      </td>
-                      <td>
+                      </>
+                    ),
+                  },
+                  {
+                    key: "counts",
+                    title: "合同组与合同数",
+                    width: "content",
+                    render: (row) => (
+                      <>
                         <div>{row.dealCount} 个合同组 · {row.contractCount} 份合同</div>
                         <div className="richer-cell-muted">采 {row.purchaseContractCount} / 销 {row.saleContractCount}</div>
-                      </td>
-                      <td>{formatAmount(row.estimatedRevenueAmount, row.currency)}</td>
-                      <td>
+                      </>
+                    ),
+                  },
+                  { key: "revenue", title: "预计销售额", width: "amount", numeric: true, render: (row) => formatAmount(row.estimatedRevenueAmount, row.currency) },
+                  {
+                    key: "cost",
+                    title: "采购成本 / 其他费用",
+                    width: "amount",
+                    render: (row) => (
+                      <>
                         <div>{formatAmount(row.estimatedPurchaseCostAmount, row.currency)}</div>
                         <div className="richer-cell-muted">其他费用 {formatAmount(row.estimatedOtherCostAmount, row.currency)}</div>
-                      </td>
-                      <td>
+                      </>
+                    ),
+                  },
+                  {
+                    key: "margin",
+                    title: "整体毛利 / 毛利率",
+                    width: "amount",
+                    render: (row) => (
+                      <>
                         <div><strong>{row.estimatedContributionMarginAmount !== null ? formatAmount(row.estimatedContributionMarginAmount, row.currency) : "待配齐采销"}</strong></div>
                         <div className="richer-cell-muted">
                           {row.estimatedContributionMarginRate ? formatPercent(row.estimatedContributionMarginRate) : "—"}
                           {row.health ? <> · <Status tone={HEALTH_TONES[row.health]}>{HEALTH_LABELS[row.health]}</Status></> : null}
                         </div>
-                      </td>
-                      <td>{formatAmount(row.totalPurchaseOutflowAmount, row.currency)}</td>
-                      <td>{formatAmount(row.totalSaleInflowAmount, row.currency)}</td>
-                      <td>
+                      </>
+                    ),
+                  },
+                  { key: "outflow", title: "采购与费用流出", width: "amount", numeric: true, render: (row) => formatAmount(row.totalPurchaseOutflowAmount, row.currency) },
+                  { key: "inflow", title: "销售回款流入", width: "amount", numeric: true, render: (row) => formatAmount(row.totalSaleInflowAmount, row.currency) },
+                  {
+                    key: "peak",
+                    title: "所需资金（峰值）",
+                    width: "amount",
+                    render: (row) => (
+                      <>
                         <div><strong>{row.peakCashOccupationAmount !== null ? formatAmount(row.peakCashOccupationAmount, row.currency) : "暂无法测算"}</strong></div>
                         <div className="richer-cell-muted">
                           {row.peakDate ? `峰值 ${formatBusinessDate(row.peakDate)}` : row.cashCoverage === "unavailable" ? "缺日期或账期" : "无垫付峰值"}
                         </div>
-                      </td>
-                      <td>
-                        <TextAction onClick={() => { setFilters(current => ({ ...current, tradeType: row.isUnclassified ? "__unclassified__" : row.tradeType })); setDimension("contracts") }}>
-                          查看该类归组
-                        </TextAction>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </Table>
+                      </>
+                    ),
+                  },
+                  {
+                    key: "actions",
+                    title: "操作",
+                    width: "actions",
+                    resizable: false,
+                    render: (row) => (
+                      <TextAction onClick={() => { setFilters(current => ({ ...current, tradeType: row.isUnclassified ? "__unclassified__" : row.tradeType })); setDimension("contracts") }}>
+                        查看该类归组
+                      </TextAction>
+                    ),
+                  },
+                ] satisfies DataTableColumn<(typeof visibleTradeTypes)[number]>[]}
+                rowKey={(row) => `${row.tradeType}-${row.currency}`}
+                rows={visibleTradeTypes}
+                stickyFirstColumn
+                tableClassName="richer-table"
+                viewportClassName="richer-table-scroll"
+              />
             ) : (
               <EmptyState title="暂无贸易类型汇总数据" message="为合同归组标记「贸易类型」（如内贸、进口、出口、转口）后，将按贸易业务类型自动汇总盈亏与资金需求。" />
             )
@@ -857,42 +906,45 @@ export function Reports({
           {dimension === "months" ? (
             <Stack>
               {visibleMonths.length ? (
-                <Table columns={REPORTS_MONTHS_COLUMNS} label="按月份资金需求与利润表">
-                  <thead>
-                    <tr>
-                      <th>月份 / 币种</th>
-                      <th>涉及合同</th>
-                      <th>当月采购付款（流出）</th>
-                      <th>当月销售回款（流入）</th>
-                      <th>当月净现金流</th>
-                      <th>当月峰值资金占用</th>
-                      <th>当月预计销售额</th>
-                      <th>当月预计毛利</th>
-                      <th>说明</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {visibleMonths.map(row => (
-                      <tr key={`${row.month}-${row.currency}`}>
-                        <td>
+                <DataTable
+                  ariaLabel="按月份资金需求与利润表"
+                  columns={[
+                    {
+                      key: "month",
+                      title: "月份 / 币种",
+                      width: "identity",
+                      render: (row) => (
+                        <>
                           <strong>{row.month}</strong>
                           <div className="richer-cell-muted">{row.currency}</div>
-                        </td>
-                        <td>{row.contractCount} 份</td>
-                        <td>{formatAmount(row.purchaseOutflowAmount, row.currency)}</td>
-                        <td>{formatAmount(row.saleInflowAmount, row.currency)}</td>
-                        <td>{formatAmount(row.netCashFlowAmount, row.currency)}</td>
-                        <td>
+                        </>
+                      ),
+                    },
+                    { key: "contracts", title: "涉及合同", width: "status", render: (row) => `${row.contractCount} 份` },
+                    { key: "outflow", title: "当月采购付款（流出）", width: "amount", numeric: true, render: (row) => formatAmount(row.purchaseOutflowAmount, row.currency) },
+                    { key: "inflow", title: "当月销售回款（流入）", width: "amount", numeric: true, render: (row) => formatAmount(row.saleInflowAmount, row.currency) },
+                    { key: "net", title: "当月净现金流", width: "amount", numeric: true, render: (row) => formatAmount(row.netCashFlowAmount, row.currency) },
+                    {
+                      key: "peak",
+                      title: "当月峰值资金占用",
+                      width: "amount",
+                      render: (row) => (
+                        <>
                           <strong>{formatAmount(row.monthPeakCashOccupationAmount, row.currency)}</strong>
                           <div className="richer-cell-muted">{row.monthPeakDate ? `峰值 ${formatBusinessDate(row.monthPeakDate)}` : "无垫付峰值"}</div>
-                        </td>
-                        <td>{formatAmount(row.estimatedRevenueAmount, row.currency)}</td>
-                        <td>{row.estimatedContributionMarginAmount !== null ? formatAmount(row.estimatedContributionMarginAmount, row.currency) : "—"}</td>
-                        <td>{row.warnings.length ? <TruncatedCell className="richer-cell-muted">{row.warnings.join("；")}</TruncatedCell> : <Status tone="positive">完整</Status>}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </Table>
+                        </>
+                      ),
+                    },
+                    { key: "revenue", title: "当月预计销售额", width: "amount", numeric: true, render: (row) => formatAmount(row.estimatedRevenueAmount, row.currency) },
+                    { key: "margin", title: "当月预计毛利", width: "amount", numeric: true, render: (row) => row.estimatedContributionMarginAmount !== null ? formatAmount(row.estimatedContributionMarginAmount, row.currency) : "—" },
+                    { key: "note", title: "说明", width: "content", render: (row) => row.warnings.length ? <TruncatedCell className="richer-cell-muted">{row.warnings.join("；")}</TruncatedCell> : <Status tone="positive">完整</Status> },
+                  ] satisfies DataTableColumn<(typeof visibleMonths)[number]>[]}
+                  rowKey={(row) => `${row.month}-${row.currency}`}
+                  rows={visibleMonths}
+                  stickyFirstColumn
+                  tableClassName="richer-table"
+                  viewportClassName="richer-table-scroll"
+                />
               ) : (
                 <EmptyState title="暂无按月资金排期" message="为合同补齐履行/生效日期和账期天数后，将自动生成月度资金需求表。" />
               )}
@@ -915,34 +967,39 @@ export function Reports({
                   />
                   <details className="richer-chart-details">
                     <summary>查看 {bucket.currency} 逐日资金事件明细（{bucket.cash.events.length} 笔）</summary>
-                    <Table columns={REPORTS_CASH_EVENTS_COLUMNS} label={`${bucket.currency} 合同资金事件明细`}>
-                      <thead>
-                        <tr>
-                          <th>预计收付日</th>
-                          <th>合同编号</th>
-                          <th>客户与业务</th>
-                          <th>方向</th>
-                          <th>含税资金额</th>
-                          <th>合同状态</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {bucket.cash.events.map((event, idx) => (
-                          <tr key={`${event.contractId ?? event.otherCostItemId ?? idx}-${event.date}-${idx}`}>
-                            <td>{formatBusinessDate(event.date)}</td>
-                            <td>
-                              {event.contractId && onOpen ? (
-                                <TextAction onClick={() => openContract(event.contractId!)}>{event.contractNumber}</TextAction>
-                              ) : event.contractNumber}
-                            </td>
-                            <td>{event.customerGroupName ?? "未归类客户"} · {event.dealCode}</td>
-                            <td><Status tone={event.direction === "outflow" ? "warning" : "positive"}>{event.sourceType === "freight" ? "整车运费流出" : event.sourceType === "other_cost" ? "其他费用流出" : event.direction === "outflow" ? "采购流出" : "销售回款"}</Status></td>
-                            <td>{formatAmount(event.amount, event.currency)}</td>
-                            <td><Status tone={event.status === "effective" || event.status === "reconciled" || event.status === "allocated" ? "positive" : "neutral"}>{event.status === "effective" ? "已生效" : event.status === "draft" ? "待核对" : event.status === "reconciled" ? "已冲抵" : event.status === "allocated" ? "已分摊" : event.status === "actual" ? "实际费用" : "预估费用"}</Status></td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </Table>
+                    <DataTable
+                      ariaLabel={`${bucket.currency} 合同资金事件明细`}
+                      columns={[
+                        { key: "date", title: "预计收付日", width: "date", render: (event) => formatBusinessDate(event.date) },
+                        {
+                          key: "contract",
+                          title: "合同编号",
+                          width: "identity",
+                          render: (event) => event.contractId && onOpen ? (
+                            <TextAction onClick={() => openContract(event.contractId!)}>{event.contractNumber}</TextAction>
+                          ) : event.contractNumber,
+                        },
+                        { key: "deal", title: "客户与业务", width: "wide-content", render: (event) => `${event.customerGroupName ?? "未归类客户"} · ${event.dealCode}` },
+                        {
+                          key: "direction",
+                          title: "方向",
+                          width: "status",
+                          render: (event) => <Status tone={event.direction === "outflow" ? "warning" : "positive"}>{event.sourceType === "freight" ? "整车运费流出" : event.sourceType === "other_cost" ? "其他费用流出" : event.direction === "outflow" ? "采购流出" : "销售回款"}</Status>,
+                        },
+                        { key: "amount", title: "含税资金额", width: "amount", numeric: true, render: (event) => formatAmount(event.amount, event.currency) },
+                        {
+                          key: "status",
+                          title: "合同状态",
+                          width: "status",
+                          render: (event) => <Status tone={event.status === "effective" || event.status === "reconciled" || event.status === "allocated" ? "positive" : "neutral"}>{event.status === "effective" ? "已生效" : event.status === "draft" ? "待核对" : event.status === "reconciled" ? "已冲抵" : event.status === "allocated" ? "已分摊" : event.status === "actual" ? "实际费用" : "预估费用"}</Status>,
+                        },
+                      ] satisfies DataTableColumn<(typeof bucket.cash.events)[number]>[]}
+                      rowKey={(event, idx) => `${event.contractId ?? event.otherCostItemId ?? idx}-${event.date}-${idx}`}
+                      rows={bucket.cash.events}
+                      stickyFirstColumn
+                      tableClassName="richer-table"
+                      viewportClassName="richer-table-scroll"
+                    />
                   </details>
                 </Stack>
               ) : null)}
@@ -951,30 +1008,27 @@ export function Reports({
                 <section className="richer-warning-list" aria-label="暂未排入资金时间线的合同">
                   <strong>暂未排入资金时间线的合同（{visibleUnscheduled.length} 份）</strong>
                   <p className="richer-cell-muted">以下合同（含框架合同）因缺少数量、价格、履行/生效日期或账期，未计入上方时间线与峰值资金占用，请如实补全后再测算：</p>
-                  <Table columns={REPORTS_UNSCHEDULED_COLUMNS} label="未排期合同缺口清单">
-                    <thead>
-                      <tr>
-                        <th>合同编号</th>
-                        <th>结构 / 方向</th>
-                        <th>客户与业务</th>
-                        <th>缺口说明</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {visibleUnscheduled.map(row => (
-                        <tr key={row.contractId}>
-                          <td>
-                            {onOpen ? (
-                              <TextAction onClick={() => openContract(row.contractId)}>{row.contractNumber}</TextAction>
-                            ) : row.contractNumber}
-                          </td>
-                          <td>{row.contractStructure === "framework" ? "框架合同" : "完整合同"} · {row.direction === "purchase" ? "采购" : "销售"}</td>
-                          <td>{row.customerGroupName ?? "未归类客户"} · {row.dealCode}</td>
-                          <td>{row.gaps.join("；")}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </Table>
+                  <DataTable
+                    ariaLabel="未排期合同缺口清单"
+                    columns={[
+                      {
+                        key: "contract",
+                        title: "合同编号",
+                        width: "identity",
+                        render: (row) => onOpen ? (
+                          <TextAction onClick={() => openContract(row.contractId)}>{row.contractNumber}</TextAction>
+                        ) : row.contractNumber,
+                      },
+                      { key: "kind", title: "结构 / 方向", width: "content", render: (row) => `${row.contractStructure === "framework" ? "框架合同" : "完整合同"} · ${row.direction === "purchase" ? "采购" : "销售"}` },
+                      { key: "deal", title: "客户与业务", width: "wide-content", render: (row) => `${row.customerGroupName ?? "未归类客户"} · ${row.dealCode}` },
+                      { key: "gaps", title: "缺口说明", width: "wide-content", render: (row) => row.gaps.join("；") },
+                    ] satisfies DataTableColumn<(typeof visibleUnscheduled)[number]>[]}
+                    rowKey={(row) => row.contractId}
+                    rows={visibleUnscheduled}
+                    stickyFirstColumn
+                    tableClassName="richer-table"
+                    viewportClassName="richer-table-scroll"
+                  />
                 </section>
               ) : null}
             </Stack>

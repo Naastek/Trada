@@ -4,8 +4,9 @@ import { Button, TextAction } from "@trada/ui/controls";
 import { DisplayField, FormGrid, SelectField } from "@trada/ui/form";
 import { PageActions, Stack } from "@trada/ui/layout";
 import { Modal, ModalActions, useConfirmDialog } from "@trada/ui/surfaces";
+import { DataTable, type DataTableColumn } from "@trada/ui/table";
 import { richerApi, type Bootstrap, type Execution, type LegalContract, type QuotaDeductionBasis, type TradeDeal } from "./api";
-import { Status, Table } from "./components/WorkspacePrimitives";
+import { Status } from "./components/WorkspacePrimitives";
 import { pactaContractUrl } from "./pactaLinks";
 import { notify } from "./toast";
 import {
@@ -200,51 +201,58 @@ export function ContractDetails({ boot, contract, revisionId, priceIntervalId, o
             ) : null}
           </div>
           {progress && progress.productProgress.length > 0 ? (
-            <Table label="合同分产品履约进度表">
-              <thead>
-                <tr>
-                  <th>产品</th>
-                  <th>约定总量</th>
-                  <th>已下单待提</th>
-                  <th>已提在途</th>
-                  <th>累计提货</th>
-                  <th>客户实收</th>
-                  <th>剩余可用</th>
-                </tr>
-              </thead>
-              <tbody>
-                {progress.productProgress.map((item) => {
-                  const unit = item.agreedUnit || item.packageUnit || "箱";
-                  const overDispatched = item.remainingAvailableQty !== null && item.remainingAvailableQty < 0;
-                  return (
-                    <tr key={item.quotaId}>
-                      <td>
-                        <strong>{item.productName}</strong>
-                        {item.productSpec ? <div className="richer-cell-muted">{item.productSpec}</div> : null}
-                      </td>
-                      <td>
-                        {item.isFrameworkUnlimited
-                          ? <Status tone="neutral">框架不限量</Status>
-                          : item.agreedQuantity !== null ? `${formatQuantity(String(item.agreedQuantity))} ${unit}` : "—"}
-                      </td>
-                      <td>{formatQuantity(String(item.orderedPendingPickupBoxQty))} {item.packageUnit || "箱"}</td>
-                      <td>{formatQuantity(String(item.pickedUpInTransitBoxQty))} {item.packageUnit || "箱"}</td>
-                      <td>{formatQuantity(String(item.actualPickedUpBoxQty))} {item.packageUnit || "箱"}</td>
-                      <td>{formatQuantity(String(item.receivedBoxQty))} {item.packageUnit || "箱"}</td>
-                      <td>
-                        {item.isFrameworkUnlimited ? (
-                          <span className="richer-cell-muted">不限</span>
-                        ) : item.remainingAvailableQty !== null ? (
-                          overDispatched
-                            ? <Status tone="critical">超发 {formatQuantity(String(Math.abs(item.remainingAvailableQty)))} {unit}</Status>
-                            : <strong>{formatQuantity(String(item.remainingAvailableQty))} {unit}</strong>
-                        ) : "—"}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </Table>
+            <DataTable
+              ariaLabel="合同分产品履约进度表"
+              columns={[
+                {
+                  key: "product",
+                  title: "产品",
+                  width: "identity",
+                  render: (item) => (
+                    <>
+                      <strong>{item.productName}</strong>
+                      {item.productSpec ? <div className="richer-cell-muted">{item.productSpec}</div> : null}
+                    </>
+                  ),
+                },
+                {
+                  key: "agreed",
+                  title: "约定总量",
+                  width: "quantity",
+                  render: (item) => {
+                    const unit = item.agreedUnit || item.packageUnit || "箱";
+                    return item.isFrameworkUnlimited
+                      ? <Status tone="neutral">框架不限量</Status>
+                      : item.agreedQuantity !== null ? `${formatQuantity(String(item.agreedQuantity))} ${unit}` : "—";
+                  },
+                },
+                { key: "orderedPending", title: "已下单待提", width: "quantity", numeric: true, render: (item) => `${formatQuantity(String(item.orderedPendingPickupBoxQty))} ${item.packageUnit || "箱"}` },
+                { key: "inTransit", title: "已提在途", width: "quantity", numeric: true, render: (item) => `${formatQuantity(String(item.pickedUpInTransitBoxQty))} ${item.packageUnit || "箱"}` },
+                { key: "pickedUp", title: "累计提货", width: "quantity", numeric: true, render: (item) => `${formatQuantity(String(item.actualPickedUpBoxQty))} ${item.packageUnit || "箱"}` },
+                { key: "received", title: "客户实收", width: "quantity", numeric: true, render: (item) => `${formatQuantity(String(item.receivedBoxQty))} ${item.packageUnit || "箱"}` },
+                {
+                  key: "remaining",
+                  title: "剩余可用",
+                  width: "quantity",
+                  render: (item) => {
+                    const unit = item.agreedUnit || item.packageUnit || "箱";
+                    const overDispatched = item.remainingAvailableQty !== null && item.remainingAvailableQty < 0;
+                    return item.isFrameworkUnlimited ? (
+                      <span className="richer-cell-muted">不限</span>
+                    ) : item.remainingAvailableQty !== null ? (
+                      overDispatched
+                        ? <Status tone="critical">超发 {formatQuantity(String(Math.abs(item.remainingAvailableQty)))} {unit}</Status>
+                        : <strong>{formatQuantity(String(item.remainingAvailableQty))} {unit}</strong>
+                    ) : "—";
+                  },
+                },
+              ] satisfies DataTableColumn<(typeof progress.productProgress)[number]>[]}
+              rowKey={(item) => item.quotaId}
+              rows={progress.productProgress}
+              stickyFirstColumn
+              tableClassName="richer-table"
+              viewportClassName="richer-table-scroll"
+            />
           ) : (
             <p className="richer-cell-muted">暂无 Pacta 关联提货或实收记录，Pacta 录入订单与提货后将自动更新本合同进度。</p>
           )}
@@ -253,45 +261,56 @@ export function ContractDetails({ boot, contract, revisionId, priceIntervalId, o
         <section aria-label="产品与报价明细">
           <h3>产品与报价明细（{lines.length} 行）</h3>
           {lines.length ? (
-            <Table label="合同产品报价行">
-              <thead>
-                <tr>
-                  <th>产品</th>
-                  <th>数量</th>
-                  <th>单价 / 总价</th>
-                  <th>含税 / 税率</th>
-                  {perProductTerms ? <th>贸易术语 / 交付</th> : null}
-                  {perProductTerms ? <th>账期</th> : null}
-                  <th>有效期</th>
-                  <th>说明</th>
-                </tr>
-              </thead>
-              <tbody>
-                {lines.map(line => {
-                  const effectiveTaxBasis = line.taxBasis ?? contract.taxBasis;
-                  const effectiveTaxRate = line.taxRate ?? contract.taxRate;
-                  const effectiveTradeTerm = line.tradeTerm ?? contract.tradeTerm;
-                  const effectivePriceBasis = line.priceBasis ?? contract.priceBasis;
-                  const effectivePaymentDays = line.paymentDays ?? contract.paymentDays;
-                  return (
-                  <tr key={line.id}>
-                    <td><strong>{labelOfProduct(boot.products, line.productId) ?? line.productId}</strong></td>
-                    <td>{line.quantity ? `${formatQuantity(line.quantity)} ${line.quantityUnit ?? ""}` : "—"}</td>
-                    <td>
-                      {line.pricingMode === "total_amount"
-                        ? formatAmount(line.totalAmount, contract.currency)
-                        : line.unitPrice ? formatAmount(line.unitPrice, contract.currency) : <Status tone="warning">待报价</Status>}
-                    </td>
-                    <td>{`${effectiveTaxBasis === "tax_inclusive" ? "含税" : effectiveTaxBasis === "tax_exclusive" ? "未税" : ""}${effectiveTaxRate != null ? `${effectiveTaxBasis ? " " : ""}${effectiveTaxRate}%` : ""}` || "—"}</td>
-                    {perProductTerms ? <td>{[effectiveTradeTerm, effectivePriceBasis === "delivered" ? "到货价" : effectivePriceBasis === "ex_works" ? "出厂价" : null].filter(Boolean).join(" · ") || "—"}</td> : null}
-                    {perProductTerms ? <td>{effectivePaymentDays != null ? `${effectivePaymentDays} 天` : "—"}</td> : null}
-                    <td>{line.validFrom || "不限"} ~ {line.validTo || "长期有效"}</td>
-                    <td>{line.changeReason || "—"}</td>
-                  </tr>
-                  );
-                })}
-              </tbody>
-            </Table>
+            <DataTable
+              ariaLabel="合同产品报价行"
+              columns={[
+                { key: "product", title: "产品", width: "identity", render: (line) => <strong>{labelOfProduct(boot.products, line.productId) ?? line.productId}</strong> },
+                { key: "quantity", title: "数量", width: "quantity", render: (line) => line.quantity ? `${formatQuantity(line.quantity)} ${line.quantityUnit ?? ""}` : "—" },
+                {
+                  key: "price",
+                  title: "单价 / 总价",
+                  width: "amount",
+                  render: (line) => line.pricingMode === "total_amount"
+                    ? formatAmount(line.totalAmount, contract.currency)
+                    : line.unitPrice ? formatAmount(line.unitPrice, contract.currency) : <Status tone="warning">待报价</Status>,
+                },
+                {
+                  key: "tax",
+                  title: "含税 / 税率",
+                  width: "status",
+                  render: (line) => {
+                    const effectiveTaxBasis = line.taxBasis ?? contract.taxBasis;
+                    const effectiveTaxRate = line.taxRate ?? contract.taxRate;
+                    return `${effectiveTaxBasis === "tax_inclusive" ? "含税" : effectiveTaxBasis === "tax_exclusive" ? "未税" : ""}${effectiveTaxRate != null ? `${effectiveTaxBasis ? " " : ""}${effectiveTaxRate}%` : ""}` || "—";
+                  },
+                },
+                ...(perProductTerms ? [{
+                  key: "terms",
+                  title: "贸易术语 / 交付",
+                  width: "content" as const,
+                  render: (line: (typeof lines)[number]) => {
+                    const effectiveTradeTerm = line.tradeTerm ?? contract.tradeTerm;
+                    const effectivePriceBasis = line.priceBasis ?? contract.priceBasis;
+                    return [effectiveTradeTerm, effectivePriceBasis === "delivered" ? "到货价" : effectivePriceBasis === "ex_works" ? "出厂价" : null].filter(Boolean).join(" · ") || "—";
+                  },
+                }, {
+                  key: "paymentDays",
+                  title: "账期",
+                  width: "status" as const,
+                  render: (line: (typeof lines)[number]) => {
+                    const effectivePaymentDays = line.paymentDays ?? contract.paymentDays;
+                    return effectivePaymentDays != null ? `${effectivePaymentDays} 天` : "—";
+                  },
+                }] : []),
+                { key: "valid", title: "有效期", width: "date", render: (line) => `${line.validFrom || "不限"} ~ ${line.validTo || "长期有效"}` },
+                { key: "reason", title: "说明", width: "content", render: (line) => line.changeReason || "—" },
+              ] satisfies DataTableColumn<(typeof lines)[number]>[]}
+              rowKey={(line) => line.id}
+              rows={lines}
+              stickyFirstColumn
+              tableClassName="richer-table"
+              viewportClassName="richer-table-scroll"
+            />
           ) : (
             <p className="richer-cell-muted">
               {contract.contractStructure === "framework"
@@ -304,25 +323,28 @@ export function ContractDetails({ boot, contract, revisionId, priceIntervalId, o
         <section aria-label="合同其他费用">
           <h3>合同其他费用（{contractCosts.length} 项）</h3>
           {contractCosts.length ? (
-            <Table label="合同挂接其他费用">
-              <thead>
-                <tr>
-                  <th>费用类型与名称</th>
-                  <th>预计付款日</th>
-                  <th>当前经营口径</th>
-                  <th>状态</th>
-                </tr>
-              </thead>
-              <tbody>
-                {contractCosts.map((cost) => (
-                  <tr key={cost.id}>
-                    <td>
+            <DataTable
+              ariaLabel="合同挂接其他费用"
+              columns={[
+                {
+                  key: "label",
+                  title: "费用类型与名称",
+                  width: "wide-content",
+                  render: (cost) => (
+                    <>
                       <strong>{cost.label}</strong>
                       <div className="richer-cell-muted">{OTHER_COST_TYPE_LABELS[cost.costType]}</div>
-                    </td>
-                    <td>{formatBusinessDate(cost.expectedPaymentDate ?? undefined)}</td>
-                    <td><strong>{formatAmount(cost.effectiveAmount, cost.currency)}</strong></td>
-                    <td>
+                    </>
+                  ),
+                },
+                { key: "expectedPaymentDate", title: "预计付款日", width: "date", render: (cost) => formatBusinessDate(cost.expectedPaymentDate ?? undefined) },
+                { key: "amount", title: "当前经营口径", width: "amount", numeric: true, render: (cost) => <strong>{formatAmount(cost.effectiveAmount, cost.currency)}</strong> },
+                {
+                  key: "status",
+                  title: "状态",
+                  width: "status",
+                  render: (cost) => (
+                    <>
                       <Status tone={cost.status === "reconciled" ? "positive" : "warning"}>
                         {cost.status === "estimated" ? "预估待对账" : cost.status === "actual" ? "已登记实际" : "已冲抵"}
                       </Status>
@@ -333,11 +355,16 @@ export function ContractDetails({ boot, contract, revisionId, priceIntervalId, o
                           </TextAction>
                         </div>
                       ) : null}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </Table>
+                    </>
+                  ),
+                },
+              ] satisfies DataTableColumn<(typeof contractCosts)[number]>[]}
+              rowKey={(cost) => cost.id}
+              rows={contractCosts}
+              stickyFirstColumn
+              tableClassName="richer-table"
+              viewportClassName="richer-table-scroll"
+            />
           ) : (
             <p className="richer-cell-muted">暂未挂接运费、仓储费、样品费等其他费用；点击上方「记合同费用」即可挂接并自动汇总到所属合同归组。</p>
           )}

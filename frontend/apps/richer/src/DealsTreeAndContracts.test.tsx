@@ -80,7 +80,8 @@ describe('Richer read-only contract management and contract group drill-down', (
 
     const contractTable = await screen.findByRole('table', { name: '合同管理' })
     expect(contractTable).toHaveClass('trada-data-table')
-    expect(contractTable.style.getPropertyValue('--trada-data-table-auto-min-width')).not.toBe('')
+    expect(contractTable.querySelectorAll('colgroup col').length).toBeGreaterThan(0)
+    expect(contractTable.style.minWidth).not.toBe('')
     expect(contractTable.querySelector('thead th[data-frozen="true"]')).not.toBeNull()
     expect(contractTable.querySelector('thead th[data-frozen-edge="true"]')).not.toBeNull()
 

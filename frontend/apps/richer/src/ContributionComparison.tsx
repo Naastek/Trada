@@ -1,22 +1,12 @@
 import { useMemo, useState, type CSSProperties } from 'react'
 import { TextAction } from '@trada/ui/controls'
-import { ScrollArea } from '@trada/ui/scrollArea'
 import { EmptyState } from '@trada/ui/states'
-import { DataTableColumnGroup, type DataTableColumnSpec } from '@trada/ui/table'
+import { DataTable, type DataTableColumn } from '@trada/ui/table'
 import type { Currency } from './api'
 import { buildContributionSegments, contributionMoney, contributionRatio, contributionUsesSignedAmounts, type ContributionItem, type ContributionSegment } from './contributionModel'
 import './contributionComparison.css'
 
 const PALETTE = ['#17664e', '#447f9a', '#90743c', '#796591', '#a76648', '#6e7d80']
-
-const CONTRIBUTION_TABLE_COLUMNS: readonly DataTableColumnSpec[] = [
-  { key: 'subject', width: 'identity', minWidth: '10.5rem' },
-  { key: 'sales', width: 'amount' },
-  { key: 'salesRatio', width: 'status', minWidth: '6.5rem' },
-  { key: 'profit', width: 'amount' },
-  { key: 'profitRatio', width: 'status', minWidth: '6.5rem' },
-  { key: 'profitRate', width: 'status', minWidth: '6.5rem' },
-]
 
 function amount(value: bigint, currency: Currency) {
   const raw = contributionMoney(value)
@@ -86,18 +76,37 @@ export function ContributionComparison({ items, currency, onSelect }: {
     {bar('profit', '业务利润贡献')}
     <div className="richer-contribution-legend" aria-label="对比对象">{segments.map(row => <button type="button" key={row.id} onClick={() => choose(row)} onMouseEnter={() => setHighlighted(row.id)} onMouseLeave={() => setHighlighted(null)} onFocus={() => setHighlighted(row.id)} onBlur={() => setHighlighted(null)}><i style={{ background: PALETTE[row.colorIndex] }} />{row.label}</button>)}</div>
     <p className="richer-contribution-note">两条分别表示各自总额的构成；相同颜色对应同一对象。</p>
-    <ScrollArea className="trada-table-scroll-area richer-contribution-table-scroll" viewportClassName="table-viewport" viewportProps={{ 'aria-label': '贡献金额明细', tabIndex: 0 }}>
-      <table className="trada-data-table richer-contribution-table">
-        <DataTableColumnGroup columns={CONTRIBUTION_TABLE_COLUMNS} stickyFirstColumn />
-        <thead><tr><th>对比对象</th><th>销售额</th><th>销售占比</th><th>业务利润</th><th>利润占比</th><th>利润率</th></tr></thead>
-        <tbody>{tableRows.map(row => <tr key={row.id} className={highlighted === row.id || row.members.includes(highlighted ?? '') ? 'is-highlighted' : ''}>
-          <td><TextAction onClick={() => choose(row)}>{row.label}{row.members.length > 1 ? `（${row.members.length} 项）` : ''}</TextAction></td>
-          <td>{amount(row.sales, currency)}</td><td>{totals.sales > 0n && !hasNegativeSales ? `${contributionRatio(row.sales, totals.sales).toFixed(2)}%` : '不适用'}</td>
-          <td className={row.profit < 0n ? 'richer-contribution-negative' : ''}>{amount(row.profit, currency)}</td><td>{totals.profit > 0n && !hasNegativeProfit ? `${contributionRatio(row.profit, totals.profit).toFixed(2)}%` : '不适用'}</td>
-          <td>{row.sales > 0n ? `${contributionRatio(row.profit, row.sales).toFixed(2)}%` : '不适用'}</td>
-        </tr>)}</tbody>
-      </table>
-    </ScrollArea>
+    <DataTable
+      ariaLabel="贡献金额明细"
+      columns={[
+        {
+          key: 'subject',
+          title: '对比对象',
+          width: 'identity',
+          minWidth: '10.5rem',
+          render: (row) => <TextAction onClick={() => choose(row)}>{row.label}{row.members.length > 1 ? `（${row.members.length} 项）` : ''}</TextAction>,
+        },
+        { key: 'sales', title: '销售额', width: 'amount', numeric: true, render: (row) => amount(row.sales, currency) },
+        { key: 'salesRatio', title: '销售占比', width: 'status', minWidth: '6.5rem', numeric: true, render: (row) => totals.sales > 0n && !hasNegativeSales ? `${contributionRatio(row.sales, totals.sales).toFixed(2)}%` : '不适用' },
+        {
+          key: 'profit',
+          title: '业务利润',
+          width: 'amount',
+          numeric: true,
+          getCellProps: (row) => row.profit < 0n ? { className: 'richer-contribution-negative' } : undefined,
+          render: (row) => amount(row.profit, currency),
+        },
+        { key: 'profitRatio', title: '利润占比', width: 'status', minWidth: '6.5rem', numeric: true, render: (row) => totals.profit > 0n && !hasNegativeProfit ? `${contributionRatio(row.profit, totals.profit).toFixed(2)}%` : '不适用' },
+        { key: 'profitRate', title: '利润率', width: 'status', minWidth: '6.5rem', numeric: true, render: (row) => row.sales > 0n ? `${contributionRatio(row.profit, row.sales).toFixed(2)}%` : '不适用' },
+      ] satisfies DataTableColumn<(typeof tableRows)[number]>[]}
+      rowClassName={(row) => highlighted === row.id || row.members.includes(highlighted ?? '') ? 'is-highlighted' : undefined}
+      rowKey={(row) => row.id}
+      rows={tableRows}
+      stickyFirstColumn
+      tableClassName="richer-contribution-table"
+      viewportClassName="richer-contribution-table-scroll"
+      viewportProps={{ 'aria-label': '贡献金额明细', tabIndex: 0 }}
+    />
     {items.length > 5 ? <TextAction onClick={() => setShowAll(value => !value)}>{showAll ? '收起明细' : `查看全部 ${items.length} 项`}</TextAction> : null}
   </div>
 }

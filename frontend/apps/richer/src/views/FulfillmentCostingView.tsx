@@ -7,7 +7,7 @@ import { Field, FormGrid, SearchField, SelectField } from "@trada/ui/form"
 import { PageActions, RowActions, Stack } from "@trada/ui/layout"
 import { EmptyState, ErrorState, LoadingState } from "@trada/ui/states"
 import { Modal, ModalActions, Panel } from "@trada/ui/surfaces"
-import { TableEmptyState, TableToolbar } from "@trada/ui/table"
+import { DataTable, TableToolbar, type DataTableColumn } from "@trada/ui/table"
 import {
   richerApi,
   type Bootstrap,
@@ -19,7 +19,7 @@ import {
   type RicherVarianceSpecialLossCandidate,
   type RicherVehicleGroupFreightCandidate,
 } from "../api"
-import { Metric, Status, Table } from "../components/WorkspacePrimitives"
+import { Metric, Status } from "../components/WorkspacePrimitives"
 import { pactaContractUrl, pactaFreightUrl, pactaVariancesUrl } from "../pactaLinks"
 import { notify } from "../toast"
 import type { Selection } from "../workflowTypes"
@@ -464,232 +464,306 @@ export function FulfillmentCostingView({
         ) : null}
 
         {subTab === "feed" ? (
-          <Table label="履约核算台账表">
-            <thead>
-              <tr>
-                <th>批次 / 车次</th>
-                <th>产品与数量（下单 / 提货 / 实收）</th>
-                <th>采销合同</th>
-                <th>阶段与同步状态</th>
-                <th>采购成本 / 销售收入</th>
-                <th>运费 / 毛利</th>
-                <th>操作</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredItems.length === 0 ? (
-                <TableEmptyState
-                  colSpan={7}
-                  title="暂无 Pacta 履约记录"
-                  message="在 Pacta 录入订单、提货与实收后，这里将免重录自动读取并生成利润快照。"
-                />
-              ) : filteredItems.map((item) => {
-                const stageMeta = STAGE_LABEL[item.stage]
-                const statusMeta = SYNC_STATUS_LABEL[item.syncStatus]
-                return (
-                  <tr key={item.syncKey}>
-                    <td>
-                      <strong>{item.batchCode}</strong>
-                      <div className="richer-cell-muted">
-                        {[item.vehicleGroupCode, item.vehicleNumber, formatBusinessDate(item.pickupDate ?? item.orderDate ?? undefined)].filter(Boolean).join(" · ")}
-                      </div>
-                    </td>
-                    <td>
-                      <strong>{item.productName}</strong>
-                      <div className="richer-cell-muted">
-                        下单 {formatQuantity(item.orderedQty)} / 提货 {item.pickupQty ? formatQuantity(item.pickupQty) : "—"} / 实收 {item.receivedQty ? formatQuantity(item.receivedQty) : "—"} {item.packageUnit}
-                        {item.varianceQty && Number(item.varianceQty) > 0 ? (
-                          <> · <Status tone="critical">途损 {formatQuantity(item.varianceQty)}</Status></>
-                        ) : null}
-                      </div>
-                    </td>
-                    <td>
-                      <div>
-                        <span className="richer-cell-muted">采：</span>
-                        {item.purchaseContractId ? (
-                          <TextAction onClick={() => {
-                            const c = contractsById.get(item.purchaseContractId!)
-                            if (c) onOpen({ kind: "contractDetails", contract: c })
-                          }}>
-                            {item.purchaseContractNumber}
-                          </TextAction>
-                        ) : "—"}
-                      </div>
-                      <div>
-                        <span className="richer-cell-muted">销：</span>
-                        {item.saleContractId ? (
-                          <TextAction onClick={() => {
-                            const c = contractsById.get(item.saleContractId!)
-                            if (c) onOpen({ kind: "contractDetails", contract: c })
-                          }}>
-                            {item.saleContractNumber}
-                          </TextAction>
-                        ) : "—"}
-                      </div>
-                    </td>
-                    <td>
-                      <div className="richer-contract-status-cell">
-                        <Status tone={stageMeta.tone}>{stageMeta.label}</Status>
-                        <Status tone={statusMeta.tone}>
-                          {statusMeta.label}{item.snapshotRevision ? ` · v${item.snapshotRevision}` : ""}
-                        </Status>
-                      </div>
-                    </td>
-                    <td>
-                      <div>采 {item.purchaseCostAmount ? formatAmount(item.purchaseCostAmount, item.currency ?? "CNY") : "—"}</div>
-                      <div>销 {item.revenueAmount ? formatAmount(item.revenueAmount, item.currency ?? "CNY") : "—"}</div>
-                    </td>
-                    <td>
-                      <div className="richer-cell-muted">运 {item.freightCostAmount ? formatAmount(item.freightCostAmount, item.currency ?? "CNY") : "0.00"}</div>
-                      <div><strong>{item.contributionMarginAmount ? formatAmount(item.contributionMarginAmount, item.currency ?? "CNY") : "—"}</strong></div>
-                    </td>
-                    <td>
-                      <RowActions>
-                        {item.syncStatus === "pending_quote" && boot.capabilities.manageContracts ? (
-                          <TextAction onClick={() => openQuoteModalForItem(item)}>去补录报价</TextAction>
-                        ) : null}
-                        {item.executionId && item.varianceQty && Number(item.varianceQty) > 0 && !item.varianceResolvedAmountItemId && canResolveVariance ? (
-                          <TextAction onClick={() => {
-                            const candidate = overview?.varianceCandidates.find((v) => v.executionId === item.executionId)
-                            if (candidate) openVarianceModal(candidate)
-                          }}>登记途损</TextAction>
-                        ) : null}
-                      </RowActions>
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </Table>
+          <DataTable
+            ariaLabel="履约核算台账表"
+            columns={[
+              {
+                key: "batch",
+                title: "批次 / 车次",
+                width: "identity",
+                render: (item) => (
+                  <>
+                    <strong>{item.batchCode}</strong>
+                    <div className="richer-cell-muted">
+                      {[item.vehicleGroupCode, item.vehicleNumber, formatBusinessDate(item.pickupDate ?? item.orderDate ?? undefined)].filter(Boolean).join(" · ")}
+                    </div>
+                  </>
+                ),
+              },
+              {
+                key: "product",
+                title: "产品与数量（下单 / 提货 / 实收）",
+                width: "wide-content",
+                render: (item) => (
+                  <>
+                    <strong>{item.productName}</strong>
+                    <div className="richer-cell-muted">
+                      下单 {formatQuantity(item.orderedQty)} / 提货 {item.pickupQty ? formatQuantity(item.pickupQty) : "—"} / 实收 {item.receivedQty ? formatQuantity(item.receivedQty) : "—"} {item.packageUnit}
+                      {item.varianceQty && Number(item.varianceQty) > 0 ? (
+                        <> · <Status tone="critical">途损 {formatQuantity(item.varianceQty)}</Status></>
+                      ) : null}
+                    </div>
+                  </>
+                ),
+              },
+              {
+                key: "contracts",
+                title: "采销合同",
+                width: "wide-content",
+                render: (item) => (
+                  <>
+                    <div>
+                      <span className="richer-cell-muted">采：</span>
+                      {item.purchaseContractId ? (
+                        <TextAction onClick={() => {
+                          const c = contractsById.get(item.purchaseContractId!)
+                          if (c) onOpen({ kind: "contractDetails", contract: c })
+                        }}>
+                          {item.purchaseContractNumber}
+                        </TextAction>
+                      ) : "—"}
+                    </div>
+                    <div>
+                      <span className="richer-cell-muted">销：</span>
+                      {item.saleContractId ? (
+                        <TextAction onClick={() => {
+                          const c = contractsById.get(item.saleContractId!)
+                          if (c) onOpen({ kind: "contractDetails", contract: c })
+                        }}>
+                          {item.saleContractNumber}
+                        </TextAction>
+                      ) : "—"}
+                    </div>
+                  </>
+                ),
+              },
+              {
+                key: "stage",
+                title: "阶段与同步状态",
+                width: "content",
+                render: (item) => {
+                  const stageMeta = STAGE_LABEL[item.stage]
+                  const statusMeta = SYNC_STATUS_LABEL[item.syncStatus]
+                  return (
+                    <div className="richer-contract-status-cell">
+                      <Status tone={stageMeta.tone}>{stageMeta.label}</Status>
+                      <Status tone={statusMeta.tone}>
+                        {statusMeta.label}{item.snapshotRevision ? ` · v${item.snapshotRevision}` : ""}
+                      </Status>
+                    </div>
+                  )
+                },
+              },
+              {
+                key: "costRevenue",
+                title: "采购成本 / 销售收入",
+                width: "amount",
+                render: (item) => (
+                  <>
+                    <div>采 {item.purchaseCostAmount ? formatAmount(item.purchaseCostAmount, item.currency ?? "CNY") : "—"}</div>
+                    <div>销 {item.revenueAmount ? formatAmount(item.revenueAmount, item.currency ?? "CNY") : "—"}</div>
+                  </>
+                ),
+              },
+              {
+                key: "freightMargin",
+                title: "运费 / 毛利",
+                width: "amount",
+                render: (item) => (
+                  <>
+                    <div className="richer-cell-muted">运 {item.freightCostAmount ? formatAmount(item.freightCostAmount, item.currency ?? "CNY") : "0.00"}</div>
+                    <div><strong>{item.contributionMarginAmount ? formatAmount(item.contributionMarginAmount, item.currency ?? "CNY") : "—"}</strong></div>
+                  </>
+                ),
+              },
+              {
+                key: "actions",
+                title: "操作",
+                width: "actions",
+                resizable: false,
+                render: (item) => (
+                  <RowActions>
+                    {item.syncStatus === "pending_quote" && boot.capabilities.manageContracts ? (
+                      <TextAction onClick={() => openQuoteModalForItem(item)}>去补录报价</TextAction>
+                    ) : null}
+                    {item.executionId && item.varianceQty && Number(item.varianceQty) > 0 && !item.varianceResolvedAmountItemId && canResolveVariance ? (
+                      <TextAction onClick={() => {
+                        const candidate = overview?.varianceCandidates.find((v) => v.executionId === item.executionId)
+                        if (candidate) openVarianceModal(candidate)
+                      }}>登记途损</TextAction>
+                    ) : null}
+                  </RowActions>
+                ),
+              },
+            ] satisfies DataTableColumn<RicherFulfillmentSyncItem>[]}
+            emptyMessage="在 Pacta 录入订单、提货与实收后，这里将免重录自动读取并生成利润快照。"
+            emptyTitle="暂无 Pacta 履约记录"
+            rowKey={(item) => item.syncKey}
+            rows={filteredItems}
+            stickyFirstColumn
+            tableClassName="richer-table"
+            viewportClassName="richer-table-scroll"
+          />
         ) : null}
 
         {subTab === "vehicles" ? (
-          <Table label="同车运费分摊表">
-            <thead>
-              <tr>
-                <th>车次与车辆信息</th>
-                <th>装载货品与负责人</th>
-                <th>业务吨数（发 / 实收）</th>
-                <th>表外拼车共摊</th>
-                <th>已分摊运费</th>
-                <th>操作</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredVehicles.length === 0 ? (
-                <TableEmptyState
-                  colSpan={6}
-                  title="暂无可分摊的同车分组"
-                  message="在 Pacta 排车提货后，系统将按车次（PV-*）自动聚合整车货品用于一键分摊运费。"
-                />
-              ) : filteredVehicles.map((vg) => (
-                <tr key={vg.vehicleGroupId}>
-                  <td>
+          <DataTable
+            ariaLabel="同车运费分摊表"
+            columns={[
+              {
+                key: "vehicle",
+                title: "车次与车辆信息",
+                width: "identity",
+                render: (vg) => (
+                  <>
                     <strong>{vg.vehicleGroupCode}</strong>
                     <div className="richer-cell-muted">
                       {[vg.vehicleNumber, vg.vehicleType, vg.driverName].filter(Boolean).join(" · ") || "未填车辆信息"}
                     </div>
-                  </td>
-                  <td>
+                  </>
+                ),
+              },
+              {
+                key: "lines",
+                title: "装载货品与负责人",
+                width: "wide-content",
+                render: (vg) => (
+                  <>
                     <div>{vg.lineCount} 笔明细（已入账 {vg.syncedExecutionCount} 笔）</div>
                     <div className="richer-cell-muted">
                       {vg.isCrossOwner ? <Status tone="warning">跨负责人拼车</Status> : null}
                       {vg.ownerAuthUserIds.length ? ` ${vg.ownerAuthUserIds.map((id) => labelOfOwner(boot, id)).join("、")}` : ""}
                     </div>
-                  </td>
-                  <td>
+                  </>
+                ),
+              },
+              {
+                key: "tonnage",
+                title: "业务吨数（发 / 实收）",
+                width: "content",
+                render: (vg) => (
+                  <>
                     <div>发货 {formatTon(vg.businessDispatchedTonnage)}</div>
                     <div className="richer-cell-muted">实收 {vg.hasAllReceivedTonnage ? formatTon(vg.businessReceivedTonnage) : "部分在途"}</div>
-                  </td>
-                  <td>
-                    {Number(vg.externalSharedTonnage) > 0 ? (
-                      <>
-                        <strong>{formatTon(vg.externalSharedTonnage)}</strong>
-                        {vg.externalTonnageNote ? <div className="richer-cell-muted">{vg.externalTonnageNote}</div> : null}
-                      </>
-                    ) : <span className="richer-cell-muted">无表外捎带</span>}
-                  </td>
-                  <td>
-                    {vg.existingFreightOrder ? (
-                      <>
-                        <div>
-                          <strong>{formatAmount(vg.existingFreightOrder.amount, vg.existingFreightOrder.currency ?? "CNY")}</strong>
-                          {vg.existingFreightOrder.externalSharedAmount ? (
-                            <span className="richer-cell-muted">（整车 {formatAmount(vg.existingFreightOrder.grossVehicleAmount, vg.existingFreightOrder.currency ?? "CNY")}）</span>
-                          ) : null}
-                        </div>
-                        <div className="richer-cell-muted">
-                          {labelOfParty(boot.parties, vg.existingFreightOrder.carrierPartyId)}
-                          {vg.existingFreightOrder.expectedPaymentDate ? ` · 预计付 ${formatBusinessDate(vg.existingFreightOrder.expectedPaymentDate)}` : " · 未填付款日"}
-                        </div>
-                        {vg.needsFreightRecalculation ? <Status tone="warning">实收已变，建议重算</Status> : null}
-                      </>
-                    ) : (
-                      <Status tone="warning">待分摊</Status>
-                    )}
-                  </td>
-                  <td>
-                    <a
-                      className="text-action"
-                      href={pactaFreightUrl(vg.vehicleGroupId)}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      <ExternalLink size={13} aria-hidden="true" /> 去 Pacta 维护运费
-                    </a>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </Table>
+                  </>
+                ),
+              },
+              {
+                key: "external",
+                title: "表外拼车共摊",
+                width: "content",
+                render: (vg) => Number(vg.externalSharedTonnage) > 0 ? (
+                  <>
+                    <strong>{formatTon(vg.externalSharedTonnage)}</strong>
+                    {vg.externalTonnageNote ? <div className="richer-cell-muted">{vg.externalTonnageNote}</div> : null}
+                  </>
+                ) : <span className="richer-cell-muted">无表外捎带</span>,
+              },
+              {
+                key: "freight",
+                title: "已分摊运费",
+                width: "wide-content",
+                render: (vg) => vg.existingFreightOrder ? (
+                  <>
+                    <div>
+                      <strong>{formatAmount(vg.existingFreightOrder.amount, vg.existingFreightOrder.currency ?? "CNY")}</strong>
+                      {vg.existingFreightOrder.externalSharedAmount ? (
+                        <span className="richer-cell-muted">（整车 {formatAmount(vg.existingFreightOrder.grossVehicleAmount, vg.existingFreightOrder.currency ?? "CNY")}）</span>
+                      ) : null}
+                    </div>
+                    <div className="richer-cell-muted">
+                      {labelOfParty(boot.parties, vg.existingFreightOrder.carrierPartyId)}
+                      {vg.existingFreightOrder.expectedPaymentDate ? ` · 预计付 ${formatBusinessDate(vg.existingFreightOrder.expectedPaymentDate)}` : " · 未填付款日"}
+                    </div>
+                    {vg.needsFreightRecalculation ? <Status tone="warning">实收已变，建议重算</Status> : null}
+                  </>
+                ) : (
+                  <Status tone="warning">待分摊</Status>
+                ),
+              },
+              {
+                key: "actions",
+                title: "操作",
+                width: "actions",
+                resizable: false,
+                render: (vg) => (
+                  <a
+                    className="text-action"
+                    href={pactaFreightUrl(vg.vehicleGroupId)}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    <ExternalLink size={13} aria-hidden="true" /> 去 Pacta 维护运费
+                  </a>
+                ),
+              },
+            ] satisfies DataTableColumn<RicherVehicleGroupFreightCandidate>[]}
+            emptyMessage="在 Pacta 排车提货后，系统将按车次（PV-*）自动聚合整车货品用于一键分摊运费。"
+            emptyTitle="暂无可分摊的同车分组"
+            rowKey={(vg) => vg.vehicleGroupId}
+            rows={filteredVehicles}
+            stickyFirstColumn
+            tableClassName="richer-table"
+            viewportClassName="richer-table-scroll"
+          />
         ) : null}
 
         {subTab === "pendingQuotes" ? (
           (overview?.pendingQuoteItems.length ?? 0) === 0 ? (
             <EmptyState title="暂无待补报价履约" message="所有已提货履约均已匹配到有效合同报价行。" />
           ) : (
-            <Table label="待补报价履约表">
-              <thead>
-                <tr>
-                  <th>批次 / 提货日</th>
-                  <th>产品与数量</th>
-                  <th>缺报价合同</th>
-                  <th>缺失原因</th>
-                  <th>操作</th>
-                </tr>
-              </thead>
-              <tbody>
-                {overview!.pendingQuoteItems.map((item) => (
-                  <tr key={item.syncKey}>
-                    <td>
+            <DataTable
+              ariaLabel="待补报价履约表"
+              columns={[
+                {
+                  key: "batch",
+                  title: "批次 / 提货日",
+                  width: "identity",
+                  render: (item) => (
+                    <>
                       <strong>{item.batchCode}</strong>
                       <div className="richer-cell-muted">{formatBusinessDate(item.pickupDate ?? item.orderDate ?? undefined)}</div>
-                    </td>
-                    <td>
+                    </>
+                  ),
+                },
+                {
+                  key: "product",
+                  title: "产品与数量",
+                  width: "wide-content",
+                  render: (item) => (
+                    <>
                       <strong>{item.productName}</strong>
                       <div className="richer-cell-muted">提货 {formatQuantity(item.pickupQty ?? item.orderedQty)} {item.packageUnit}</div>
-                    </td>
-                    <td>
+                    </>
+                  ),
+                },
+                {
+                  key: "contracts",
+                  title: "缺报价合同",
+                  width: "content",
+                  render: (item) => (
+                    <>
                       {item.purchaseContractNumber ? <div>采：{item.purchaseContractNumber}</div> : null}
                       {item.saleContractNumber ? <div>销：{item.saleContractNumber}</div> : null}
-                    </td>
-                    <td><Status tone="critical">{item.missingQuoteReason ?? "缺少有效报价行"}</Status></td>
-                    <td>
-                      <a
-                        className="text-action"
-                        href={pactaContractUrl(
-                          contractsById.get(item.saleContractId ?? item.purchaseContractId ?? "")?.folioContractId,
-                        )}
-                        target="_blank"
-                        rel="noreferrer"
-                      >
-                        <ExternalLink size={13} aria-hidden="true" /> 去 Pacta 补录报价
-                      </a>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </Table>
+                    </>
+                  ),
+                },
+                { key: "reason", title: "缺失原因", width: "content", render: (item) => <Status tone="critical">{item.missingQuoteReason ?? "缺少有效报价行"}</Status> },
+                {
+                  key: "actions",
+                  title: "操作",
+                  width: "actions",
+                  resizable: false,
+                  render: (item) => (
+                    <a
+                      className="text-action"
+                      href={pactaContractUrl(
+                        contractsById.get(item.saleContractId ?? item.purchaseContractId ?? "")?.folioContractId,
+                      )}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      <ExternalLink size={13} aria-hidden="true" /> 去 Pacta 补录报价
+                    </a>
+                  ),
+                },
+              ] satisfies DataTableColumn<NonNullable<typeof overview>["pendingQuoteItems"][number]>[]}
+              rowKey={(item) => item.syncKey}
+              rows={overview!.pendingQuoteItems}
+              stickyFirstColumn
+              tableClassName="richer-table"
+              viewportClassName="richer-table-scroll"
+            />
           )
         ) : null}
 
@@ -697,63 +771,79 @@ export function FulfillmentCostingView({
           (overview?.varianceCandidates.length ?? 0) === 0 ? (
             <EmptyState title="暂无途损特殊单候选" message="当 Pacta 登记客户实收短少或破损时，将自动推送至此供财务确认赔付或特殊单处理。" />
           ) : (
-            <Table label="途损特殊单候选表">
-              <thead>
-                <tr>
-                  <th>批次 / 实收日</th>
-                  <th>产品与途损量</th>
-                  <th>采销合同</th>
-                  <th>参考货损成本</th>
-                  <th>处理状态</th>
-                  <th>操作</th>
-                </tr>
-              </thead>
-              <tbody>
-                {overview!.varianceCandidates.map((item) => (
-                  <tr key={item.executionId}>
-                    <td>
+            <DataTable
+              ariaLabel="途损特殊单候选表"
+              columns={[
+                {
+                  key: "batch",
+                  title: "批次 / 实收日",
+                  width: "identity",
+                  render: (item) => (
+                    <>
                       <strong>{item.batchCode}</strong>
                       <div className="richer-cell-muted">
                         {[item.vehicleGroupCode, formatBusinessDate(item.actualReceivedDate ?? undefined)].filter(Boolean).join(" · ")}
                       </div>
-                    </td>
-                    <td>
+                    </>
+                  ),
+                },
+                {
+                  key: "product",
+                  title: "产品与途损量",
+                  width: "wide-content",
+                  render: (item) => (
+                    <>
                       <strong>{item.productName}</strong>
                       <div className="richer-cell-muted">
                         提货 {formatQuantity(item.pickupQty)} / 实收 {formatQuantity(item.receivedQty)} / 途损 <Status tone="critical">{formatQuantity(item.varianceQty)} {item.quantityUnit}</Status>
                       </div>
                       {item.varianceReason ? <div className="richer-cell-muted">{item.varianceReason}</div> : null}
-                    </td>
-                    <td>
+                    </>
+                  ),
+                },
+                {
+                  key: "contracts",
+                  title: "采销合同",
+                  width: "content",
+                  render: (item) => (
+                    <>
                       {item.purchaseContractNumber ? <div>采：{item.purchaseContractNumber}</div> : null}
                       {item.saleContractNumber ? <div>销：{item.saleContractNumber}</div> : null}
-                    </td>
-                    <td>{item.estimatedUnitLossAmount ? formatAmount(item.estimatedUnitLossAmount, item.currency) : "—"}</td>
-                    <td>
-                      {item.resolvedAmountItemId ? (
-                        <Status tone="positive">已登记特殊单</Status>
-                      ) : (
-                        <Status tone="warning">待处理</Status>
-                      )}
-                    </td>
-                    <td>
-                      {!item.resolvedAmountItemId ? (
-                        <a
-                          className="text-action"
-                          href={pactaVariancesUrl(item.purchaseContractId ?? item.saleContractId)}
-                          target="_blank"
-                          rel="noreferrer"
-                        >
-                          <ExternalLink size={13} aria-hidden="true" /> 去 Pacta 处理货损
-                        </a>
-                      ) : (
-                        <Status tone="positive"><CheckCircle2 size={13} /> 已闭环</Status>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </Table>
+                    </>
+                  ),
+                },
+                { key: "loss", title: "参考货损成本", width: "amount", numeric: true, render: (item) => item.estimatedUnitLossAmount ? formatAmount(item.estimatedUnitLossAmount, item.currency) : "—" },
+                {
+                  key: "status",
+                  title: "处理状态",
+                  width: "status",
+                  render: (item) => item.resolvedAmountItemId ? <Status tone="positive">已登记特殊单</Status> : <Status tone="warning">待处理</Status>,
+                },
+                {
+                  key: "actions",
+                  title: "操作",
+                  width: "actions",
+                  resizable: false,
+                  render: (item) => !item.resolvedAmountItemId ? (
+                    <a
+                      className="text-action"
+                      href={pactaVariancesUrl(item.purchaseContractId ?? item.saleContractId)}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      <ExternalLink size={13} aria-hidden="true" /> 去 Pacta 处理货损
+                    </a>
+                  ) : (
+                    <Status tone="positive"><CheckCircle2 size={13} /> 已闭环</Status>
+                  ),
+                },
+              ] satisfies DataTableColumn<RicherVarianceSpecialLossCandidate>[]}
+              rowKey={(item) => item.executionId}
+              rows={overview!.varianceCandidates}
+              stickyFirstColumn
+              tableClassName="richer-table"
+              viewportClassName="richer-table-scroll"
+            />
           )
         ) : null}
       </Panel>

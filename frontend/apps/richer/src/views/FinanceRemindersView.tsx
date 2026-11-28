@@ -7,9 +7,9 @@ import { SearchField } from "@trada/ui/form"
 import { RowActions, Stack } from "@trada/ui/layout"
 import { EmptyState } from "@trada/ui/states"
 import { Panel } from "@trada/ui/surfaces"
-import { TableEmptyState, TableToolbar, TruncatedCell, type DataTableColumnSpec } from "@trada/ui/table"
+import { DataTable, TableToolbar, TruncatedCell, type DataTableColumn } from "@trada/ui/table"
 import { richerApi, type Bootstrap, type Currency, type LegalContract, type OtherCostItem, type PaymentReminderSettlement, type TradeDeal } from "../api"
-import { Metric, Status, Table } from "../components/WorkspacePrimitives"
+import { Metric, Status } from "../components/WorkspacePrimitives"
 import { pactaContractUrl, pactaFreightUrl, pactaGroupUrl, pactaOtherCostsUrl } from "../pactaLinks"
 import { notify } from "../toast"
 import type { Selection } from "../workflowTypes"
@@ -27,35 +27,6 @@ import {
 type ReminderTab = "payable" | "receivable" | "missing"
 type WindowFilter = "all" | "overdue" | "7d" | "30d" | "later"
 type SettlementFilter = "pending" | "settled" | "all"
-
-const PAYABLE_REMINDER_COLUMNS: readonly DataTableColumnSpec[] = [
-  { key: "dueDate", width: "date", minWidth: "9.5rem" },
-  { key: "source", width: "status", minWidth: "7rem" },
-  { key: "title", width: "wide-content" },
-  { key: "counterparty", width: "content", minWidth: "10rem" },
-  { key: "amount", width: "amount", minWidth: "9.5rem" },
-  { key: "basis", width: "wide-content" },
-  { key: "status", width: "status", minWidth: "7rem" },
-  { key: "actions", width: "actions" },
-]
-
-const RECEIVABLE_REMINDER_COLUMNS: readonly DataTableColumnSpec[] = [
-  { key: "dueDate", width: "date", minWidth: "9.5rem" },
-  { key: "title", width: "wide-content" },
-  { key: "counterparty", width: "content", minWidth: "10rem" },
-  { key: "amount", width: "amount", minWidth: "9.5rem" },
-  { key: "basis", width: "wide-content" },
-  { key: "status", width: "status", minWidth: "7rem" },
-  { key: "actions", width: "actions" },
-]
-
-const MISSING_REMINDER_COLUMNS: readonly DataTableColumnSpec[] = [
-  { key: "title", width: "identity", minWidth: "11rem" },
-  { key: "direction", width: "content", minWidth: "9.5rem" },
-  { key: "counterparty", width: "content", minWidth: "10rem" },
-  { key: "reasons", width: "wide-content", minWidth: "14rem" },
-  { key: "actions", width: "actions", minWidth: "11rem" },
-]
 
 type ScheduledReminderItem = {
   id: string
@@ -797,197 +768,280 @@ export function FinanceRemindersView({
         </TableToolbar>
 
         {tab === "payable" ? (
-          <Table columns={PAYABLE_REMINDER_COLUMNS} label="应付打款提醒表">
-            <thead>
-              <tr>
-                <th>预计付款日</th>
-                <th>款项来源</th>
-                <th>合同 / 费用与归组</th>
-                <th>相对方</th>
-                <th>预计付款额</th>
-                <th>账期依据</th>
-                <th>状态</th>
-                <th>操作</th>
-              </tr>
-            </thead>
-            <tbody>
-              {visiblePayables.length === 0 ? (
-                <TableEmptyState
-                  colSpan={8}
-                  title="当前范围暂无应付打款提醒"
-                  message="录入含账期的采购合同，或为合同挂接含预计付款日的其他费用后将自动显示。"
-                />
-              ) : visiblePayables.map((item) => {
-                const isSettled = settledByKey.has(item.id)
-                const badge = isSettled ? { label: "已付结清", tone: "positive" as const } : dueBadge(item.daysUntilDue)
-                return (
-                  <tr key={item.id}>
-                    <td>
+          <DataTable
+            ariaLabel="应付打款提醒表"
+            columns={[
+              {
+                key: "dueDate",
+                title: "预计付款日",
+                width: "date",
+                minWidth: "9.5rem",
+                render: (item) => {
+                  const isSettled = settledByKey.has(item.id)
+                  const badge = isSettled ? { label: "已付结清", tone: "positive" as const } : dueBadge(item.daysUntilDue)
+                  return (
+                    <>
                       <strong>{formatBusinessDate(item.dueDate)}</strong>
                       <div><Status tone={badge.tone}>{badge.label}</Status></div>
-                    </td>
-                    <td>
-                      <Status tone={item.kind === "other_cost" || item.kind === "freight_order" ? "neutral" : "warning"}>
-                        {item.kind === "other_cost"
-                          ? "其他费用"
-                          : item.kind === "freight_order"
-                            ? "整车运费"
-                            : item.kind === "execution_payable"
-                              ? "履约应付"
-                              : item.kind === "contract_amount"
-                                ? "特殊单"
-                                : "采购合同"}
-                      </Status>
-                    </td>
-                    <td>
-                      <strong>{item.title}</strong>
-                      <div className="richer-cell-muted">{item.subtitle}</div>
-                    </td>
-                    <td>{item.counterparty}</td>
-                    <td><strong>{formatAmount(item.amount, item.currency)}</strong></td>
-                    <td><TruncatedCell className="richer-cell-muted">{item.basisText}</TruncatedCell></td>
-                    <td><Status tone={isSettled ? "positive" : item.statusTone}>{isSettled ? "已付" : item.statusText}</Status></td>
-                    <td>
-                      <RowActions>
-                        {canToggleSettlement ? (
-                          <TextAction
-                            disabled={busyKey === item.id}
-                            icon={isSettled ? <RotateCcw size={13} aria-hidden="true" /> : <CheckCircle2 size={13} aria-hidden="true" />}
-                            onClick={() => void handleToggleSettled(item)}
-                          >
-                            {isSettled ? "撤回未结清" : "标记已付"}
-                          </TextAction>
-                        ) : null}
-                        {item.contract ? <TextAction onClick={() => onOpen({ kind: "contractDetails", contract: item.contract! })}>查看合同</TextAction> : null}
-                        {item.deal ? <TextAction onClick={() => onNavigateToBusinessDeal(item.deal!, "overview")}>进入归组</TextAction> : null}
-                      </RowActions>
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </Table>
+                    </>
+                  )
+                },
+              },
+              {
+                key: "source",
+                title: "款项来源",
+                width: "status",
+                minWidth: "7rem",
+                render: (item) => (
+                  <Status tone={item.kind === "other_cost" || item.kind === "freight_order" ? "neutral" : "warning"}>
+                    {item.kind === "other_cost"
+                      ? "其他费用"
+                      : item.kind === "freight_order"
+                        ? "整车运费"
+                        : item.kind === "execution_payable"
+                          ? "履约应付"
+                          : item.kind === "contract_amount"
+                            ? "特殊单"
+                            : "采购合同"}
+                  </Status>
+                ),
+              },
+              {
+                key: "title",
+                title: "合同 / 费用与归组",
+                width: "wide-content",
+                render: (item) => (
+                  <>
+                    <strong>{item.title}</strong>
+                    <div className="richer-cell-muted">{item.subtitle}</div>
+                  </>
+                ),
+              },
+              { key: "counterparty", title: "相对方", width: "content", minWidth: "10rem", render: (item) => item.counterparty },
+              {
+                key: "amount",
+                title: "预计付款额",
+                width: "amount",
+                minWidth: "9.5rem",
+                numeric: true,
+                render: (item) => <strong>{formatAmount(item.amount, item.currency)}</strong>,
+              },
+              {
+                key: "basis",
+                title: "账期依据",
+                width: "wide-content",
+                render: (item) => <TruncatedCell className="richer-cell-muted">{item.basisText}</TruncatedCell>,
+              },
+              {
+                key: "status",
+                title: "状态",
+                width: "status",
+                minWidth: "7rem",
+                render: (item) => {
+                  const isSettled = settledByKey.has(item.id)
+                  return <Status tone={isSettled ? "positive" : item.statusTone}>{isSettled ? "已付" : item.statusText}</Status>
+                },
+              },
+              {
+                key: "actions",
+                title: "操作",
+                width: "actions",
+                resizable: false,
+                render: (item) => {
+                  const isSettled = settledByKey.has(item.id)
+                  return (
+                    <RowActions>
+                      {canToggleSettlement ? (
+                        <TextAction
+                          disabled={busyKey === item.id}
+                          icon={isSettled ? <RotateCcw size={13} aria-hidden="true" /> : <CheckCircle2 size={13} aria-hidden="true" />}
+                          onClick={() => void handleToggleSettled(item)}
+                        >
+                          {isSettled ? "撤回未结清" : "标记已付"}
+                        </TextAction>
+                      ) : null}
+                      {item.contract ? <TextAction onClick={() => onOpen({ kind: "contractDetails", contract: item.contract! })}>查看合同</TextAction> : null}
+                      {item.deal ? <TextAction onClick={() => onNavigateToBusinessDeal(item.deal!, "overview")}>进入归组</TextAction> : null}
+                    </RowActions>
+                  )
+                },
+              },
+            ] satisfies DataTableColumn<(typeof visiblePayables)[number]>[]}
+            emptyMessage="录入含账期的采购合同，或为合同挂接含预计付款日的其他费用后将自动显示。"
+            emptyTitle="当前范围暂无应付打款提醒"
+            rowKey={(item) => item.id}
+            rows={visiblePayables}
+            stickyFirstColumn
+            tableClassName="richer-table"
+            viewportClassName="richer-table-scroll"
+          />
         ) : null}
 
         {tab === "receivable" ? (
-          <Table columns={RECEIVABLE_REMINDER_COLUMNS} label="应收回款提醒表">
-            <thead>
-              <tr>
-                <th>预计回款日</th>
-                <th>销售合同与归组</th>
-                <th>客户往来主体</th>
-                <th>预计回款额</th>
-                <th>账期依据</th>
-                <th>状态</th>
-                <th>操作</th>
-              </tr>
-            </thead>
-            <tbody>
-              {visibleReceivables.length === 0 ? (
-                <TableEmptyState
-                  colSpan={7}
-                  title="当前范围暂无应收回款提醒"
-                  message="录入含回款账期和生效/履行日期的销售合同后，系统将自动生成回款提醒。"
-                />
-              ) : visibleReceivables.map((item) => {
-                const isSettled = settledByKey.has(item.id)
-                const badge = isSettled ? { label: "已收结清", tone: "positive" as const } : dueBadge(item.daysUntilDue)
-                return (
-                  <tr key={item.id}>
-                    <td>
+          <DataTable
+            ariaLabel="应收回款提醒表"
+            columns={[
+              {
+                key: "dueDate",
+                title: "预计回款日",
+                width: "date",
+                minWidth: "9.5rem",
+                render: (item) => {
+                  const isSettled = settledByKey.has(item.id)
+                  const badge = isSettled ? { label: "已收结清", tone: "positive" as const } : dueBadge(item.daysUntilDue)
+                  return (
+                    <>
                       <strong>{formatBusinessDate(item.dueDate)}</strong>
                       <div><Status tone={badge.tone}>{badge.label}</Status></div>
-                    </td>
-                    <td>
-                      <strong>{item.title}</strong>
-                      <div className="richer-cell-muted">{item.subtitle}</div>
-                    </td>
-                    <td>{item.counterparty}</td>
-                    <td><strong>{formatAmount(item.amount, item.currency)}</strong></td>
-                    <td><TruncatedCell className="richer-cell-muted">{item.basisText}</TruncatedCell></td>
-                    <td><Status tone={isSettled ? "positive" : item.statusTone}>{isSettled ? "已收" : item.statusText}</Status></td>
-                    <td>
-                      <RowActions>
-                        {canToggleSettlement ? (
-                          <TextAction
-                            disabled={busyKey === item.id}
-                            icon={isSettled ? <RotateCcw size={13} aria-hidden="true" /> : <CheckCircle2 size={13} aria-hidden="true" />}
-                            onClick={() => void handleToggleSettled(item)}
-                          >
-                            {isSettled ? "撤回未结清" : "标记已收"}
-                          </TextAction>
-                        ) : null}
-                        {item.contract ? <TextAction onClick={() => onOpen({ kind: "contractDetails", contract: item.contract! })}>查看合同</TextAction> : null}
-                        {item.deal ? <TextAction onClick={() => onNavigateToBusinessDeal(item.deal!, "overview")}>进入归组</TextAction> : null}
-                      </RowActions>
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </Table>
+                    </>
+                  )
+                },
+              },
+              {
+                key: "title",
+                title: "销售合同与归组",
+                width: "wide-content",
+                render: (item) => (
+                  <>
+                    <strong>{item.title}</strong>
+                    <div className="richer-cell-muted">{item.subtitle}</div>
+                  </>
+                ),
+              },
+              { key: "counterparty", title: "客户往来主体", width: "content", minWidth: "10rem", render: (item) => item.counterparty },
+              {
+                key: "amount",
+                title: "预计回款额",
+                width: "amount",
+                minWidth: "9.5rem",
+                numeric: true,
+                render: (item) => <strong>{formatAmount(item.amount, item.currency)}</strong>,
+              },
+              {
+                key: "basis",
+                title: "账期依据",
+                width: "wide-content",
+                render: (item) => <TruncatedCell className="richer-cell-muted">{item.basisText}</TruncatedCell>,
+              },
+              {
+                key: "status",
+                title: "状态",
+                width: "status",
+                minWidth: "7rem",
+                render: (item) => {
+                  const isSettled = settledByKey.has(item.id)
+                  return <Status tone={isSettled ? "positive" : item.statusTone}>{isSettled ? "已收" : item.statusText}</Status>
+                },
+              },
+              {
+                key: "actions",
+                title: "操作",
+                width: "actions",
+                resizable: false,
+                render: (item) => {
+                  const isSettled = settledByKey.has(item.id)
+                  return (
+                    <RowActions>
+                      {canToggleSettlement ? (
+                        <TextAction
+                          disabled={busyKey === item.id}
+                          icon={isSettled ? <RotateCcw size={13} aria-hidden="true" /> : <CheckCircle2 size={13} aria-hidden="true" />}
+                          onClick={() => void handleToggleSettled(item)}
+                        >
+                          {isSettled ? "撤回未结清" : "标记已收"}
+                        </TextAction>
+                      ) : null}
+                      {item.contract ? <TextAction onClick={() => onOpen({ kind: "contractDetails", contract: item.contract! })}>查看合同</TextAction> : null}
+                      {item.deal ? <TextAction onClick={() => onNavigateToBusinessDeal(item.deal!, "overview")}>进入归组</TextAction> : null}
+                    </RowActions>
+                  )
+                },
+              },
+            ] satisfies DataTableColumn<(typeof visibleReceivables)[number]>[]}
+            emptyMessage="录入含回款账期和生效/履行日期的销售合同后，系统将自动生成回款提醒。"
+            emptyTitle="当前范围暂无应收回款提醒"
+            rowKey={(item) => item.id}
+            rows={visibleReceivables}
+            stickyFirstColumn
+            tableClassName="richer-table"
+            viewportClassName="richer-table-scroll"
+          />
         ) : null}
 
         {tab === "missing" ? (
           visibleMissing.length === 0 ? (
             <EmptyState title="所有合同与费用均已具备收付排期" message="当前没有缺少账期、生效/履行日期或预计付款日的记录。" />
           ) : (
-            <Table columns={MISSING_REMINDER_COLUMNS} label="待补账期与日期提醒表">
-              <thead>
-                <tr>
-                  <th>项目 / 合同编号</th>
-                  <th>类型</th>
-                  <th>往来方 / 归属</th>
-                  <th>缺失项</th>
-                  <th>操作</th>
-                </tr>
-              </thead>
-              <tbody>
-                {visibleMissing.map((item) => (
-                  <tr key={item.id}>
-                    <td>
+            <DataTable
+              ariaLabel="待补账期与日期提醒表"
+              columns={[
+                {
+                  key: "title",
+                  title: "项目 / 合同编号",
+                  width: "identity",
+                  minWidth: "11rem",
+                  render: (item) => (
+                    <>
                       <strong>{item.title}</strong>
                       {item.deal ? <div className="richer-cell-muted">{dealProjectName(item.deal)}</div> : null}
-                    </td>
-                    <td>{item.directionLabel}</td>
-                    <td>{item.counterparty}</td>
-                    <td>
-                      <div className="richer-attention-labels">
-                        {item.missingReasons.map((reason) => (
-                          <Status key={reason} tone="warning">{reason}</Status>
-                        ))}
-                      </div>
-                    </td>
-                    <td>
-                      <RowActions>
-                        <a
-                          className="text-action"
-                          href={
-                            item.kind === "freight_order"
-                              ? pactaFreightUrl()
-                              : item.kind === "other_cost"
-                                ? pactaOtherCostsUrl({ dealId: item.deal?.id, contractId: item.contract?.id })
-                                : item.contract?.folioContractId
-                                  ? pactaContractUrl(item.contract.folioContractId)
-                                  : item.deal
-                                    ? pactaGroupUrl(item.deal.id)
-                                    : pactaContractUrl()
-                          }
-                          target="_blank"
-                          rel="noreferrer"
-                        >
-                          <ExternalLink size={13} aria-hidden="true" /> 去 Pacta 补全
-                        </a>
-                        {item.contract ? (
-                          <TextAction onClick={() => onOpen({ kind: "contractDetails", contract: item.contract! })}>查看合同</TextAction>
-                        ) : null}
-                        {item.deal ? <TextAction onClick={() => onNavigateToBusinessDeal(item.deal!, "overview")}>进入归组</TextAction> : null}
-                      </RowActions>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </Table>
+                    </>
+                  ),
+                },
+                { key: "direction", title: "类型", width: "content", minWidth: "9.5rem", render: (item) => item.directionLabel },
+                { key: "counterparty", title: "往来方 / 归属", width: "content", minWidth: "10rem", render: (item) => item.counterparty },
+                {
+                  key: "reasons",
+                  title: "缺失项",
+                  width: "wide-content",
+                  minWidth: "14rem",
+                  render: (item) => (
+                    <div className="richer-attention-labels">
+                      {item.missingReasons.map((reason) => (
+                        <Status key={reason} tone="warning">{reason}</Status>
+                      ))}
+                    </div>
+                  ),
+                },
+                {
+                  key: "actions",
+                  title: "操作",
+                  width: "actions",
+                  minWidth: "11rem",
+                  resizable: false,
+                  render: (item) => (
+                    <RowActions>
+                      <a
+                        className="text-action"
+                        href={
+                          item.kind === "freight_order"
+                            ? pactaFreightUrl()
+                            : item.kind === "other_cost"
+                              ? pactaOtherCostsUrl({ dealId: item.deal?.id, contractId: item.contract?.id })
+                              : item.contract?.folioContractId
+                                ? pactaContractUrl(item.contract.folioContractId)
+                                : item.deal
+                                  ? pactaGroupUrl(item.deal.id)
+                                  : pactaContractUrl()
+                        }
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        <ExternalLink size={13} aria-hidden="true" /> 去 Pacta 补全
+                      </a>
+                      {item.contract ? (
+                        <TextAction onClick={() => onOpen({ kind: "contractDetails", contract: item.contract! })}>查看合同</TextAction>
+                      ) : null}
+                      {item.deal ? <TextAction onClick={() => onNavigateToBusinessDeal(item.deal!, "overview")}>进入归组</TextAction> : null}
+                    </RowActions>
+                  ),
+                },
+              ] satisfies DataTableColumn<(typeof visibleMissing)[number]>[]}
+              rowKey={(item) => item.id}
+              rows={visibleMissing}
+              stickyFirstColumn
+              tableClassName="richer-table"
+              viewportClassName="richer-table-scroll"
+            />
           )
         ) : null}
       </Panel>

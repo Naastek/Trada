@@ -220,14 +220,11 @@ describe('Seal workspace', () => {
     expect(appSource).toContain('<TableActions><TextAction onClick={() => setFeishuIdentityForm')
   })
 
-  it('uses the shared table empty state for every empty Seal data table', () => {
-    expect(appSource).toMatch(/import\s*\{[^}]*\bTableEmptyState\b[^}]*\}\s*from\s*'@trada\/ui\/table'/)
-    expect((appSource.match(/<TableEmptyState/g) ?? [])).toHaveLength(3)
-    expect(appSource).toContain("title={feishuOnly ? '暂无待办用印任务' : '暂无草稿'}")
-    expect(appSource).toContain('title="暂无用印归档记录"')
-    expect(appSource).toContain('colSpan={editing ? 5 : 4}')
-    expect(appSource).toContain('{editing ? <th>操作</th> : null}')
-    expect(appSource).toContain('title="当前连接暂无绑定"')
+  it('uses the shared DataTable empty state for every empty Seal data table', () => {
+    expect(appSource).toMatch(/import\s*\{[^}]*\bDataTable\b[^}]*\}\s*from\s*'@trada\/ui\/table'/)
+    expect(appSource).toContain("emptyTitle={feishuOnly ? '暂无待办用印任务' : '暂无草稿'}")
+    expect(appSource).toContain('emptyTitle="暂无用印归档记录"')
+    expect(appSource).toContain('emptyTitle="当前连接暂无绑定"')
   })
 
   it('routes transient Seal feedback through the shared toast seam', () => {

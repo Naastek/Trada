@@ -1,15 +1,6 @@
-import { ScrollArea } from '@trada/ui/scrollArea';
-import { DataTableColumnGroup, type DataTableColumnSpec } from '@trada/ui/table';
+import { DataTable, type DataTableColumn } from '@trada/ui/table';
 import type { Bootstrap, ContractLink } from './api';
 import { contractPairProfit } from './contractPairProfit';
-
-const PAIR_FULL_CYCLE_COLUMNS: readonly DataTableColumnSpec[] = [
-  { key: 'currencyUnit', width: 'identity', minWidth: '9.5rem' },
-  { key: 'revenue', width: 'amount' },
-  { key: 'cost', width: 'amount' },
-  { key: 'margin', width: 'amount' },
-  { key: 'notes', width: 'wide-content' },
-];
 
 function amount(value: string | null, currency: string) {
   if (value === null) return '待补充';
@@ -34,7 +25,21 @@ export function ContractPairProfit({ boot, link }: { boot: Bootstrap; link: Cont
     {result.costOnlyCurrencies.length ? <p className="richer-cell-muted">{result.costOnlyCurrencies.join('、')} 已登记费用，但尚无同币种订单利润依据；请在本组费用记录中查看。</p> : null}
     {result.hasAdjustments ? <p className="richer-cell-muted">本组合同另有折让、赔偿等金额事项，当前快照及全周期预计均未合并这些事项，请结合合同金额记录及对账确认。</p> : null}
     <details><summary>全周期预计</summary>
-      {!result.solePair ? <p className="richer-cell-muted">待明确关联口径：本业务含多份合同或多组关系，不能把整份合同金额重复计入本组。</p> : result.fullCycle.length === 0 ? <p className="richer-cell-muted">暂无全周期测算依据，请补齐有效合同及商业条款。</p> : <ScrollArea className="trada-table-scroll-area" viewportClassName="table-viewport" viewportProps={{ "aria-label": "本组全周期预计", tabIndex: 0 }}><table className="trada-data-table richer-table"><caption className="sr-only">本组全周期预计</caption><DataTableColumnGroup columns={PAIR_FULL_CYCLE_COLUMNS} stickyFirstColumn /><thead><tr><th>币种 / 单位</th><th>预计销售收入</th><th>预计采购成本</th><th>预计经营毛利</th><th>依据与缺口</th></tr></thead><tbody>{result.fullCycle.map((row, index) => <tr key={`${row.currency}-${row.quantityUnit}-${index}`}><td>{row.currency} / {row.quantityUnit}</td><td>{amount(row.revenueAmount, row.currency)}</td><td>{amount(row.purchaseCostAmount, row.currency)}</td><td>{result.hasAdjustments ? '待纳入合同金额事项' : row.contributionMarginAmount !== null ? amount(row.contributionMarginAmount, row.currency) : '待补齐测算依据'}</td><td>{[...row.notes, ...row.warnings].join('；') || '来自当前业务全周期报表'}</td></tr>)}</tbody></table></ScrollArea>}
+      {!result.solePair ? <p className="richer-cell-muted">待明确关联口径：本业务含多份合同或多组关系，不能把整份合同金额重复计入本组。</p> : result.fullCycle.length === 0 ? <p className="richer-cell-muted">暂无全周期测算依据，请补齐有效合同及商业条款。</p> : <DataTable
+        ariaLabel="本组全周期预计"
+        columns={[
+          { key: 'currencyUnit', title: '币种 / 单位', width: 'identity', minWidth: '9.5rem', render: (row) => `${row.currency} / ${row.quantityUnit}` },
+          { key: 'revenue', title: '预计销售收入', width: 'amount', numeric: true, render: (row) => amount(row.revenueAmount, row.currency) },
+          { key: 'cost', title: '预计采购成本', width: 'amount', numeric: true, render: (row) => amount(row.purchaseCostAmount, row.currency) },
+          { key: 'margin', title: '预计经营毛利', width: 'amount', numeric: true, render: (row) => result.hasAdjustments ? '待纳入合同金额事项' : row.contributionMarginAmount !== null ? amount(row.contributionMarginAmount, row.currency) : '待补齐测算依据' },
+          { key: 'notes', title: '依据与缺口', width: 'wide-content', render: (row) => [...row.notes, ...row.warnings].join('；') || '来自当前业务全周期报表' },
+        ] satisfies DataTableColumn<(typeof result.fullCycle)[number]>[]}
+        rowKey={(row, index) => `${row.currency}-${row.quantityUnit}-${index}`}
+        rows={result.fullCycle}
+        stickyFirstColumn
+        tableClassName="richer-table"
+        viewportProps={{ "aria-label": "本组全周期预计", tabIndex: 0 }}
+      />}
     </details>
   </div>;
 }

@@ -8,7 +8,7 @@ import { CheckboxField } from "@trada/ui/form"
 import { PageActions, Stack } from "@trada/ui/layout"
 import { Panel, useConfirmDialog } from "@trada/ui/surfaces"
 import { EmptyState } from "@trada/ui/states"
-import { type DataTableColumnSpec } from "@trada/ui/table"
+import { DataTable, type DataTableColumn } from "@trada/ui/table"
 import { richerApi, type Bootstrap, type BusinessDocument, type BusinessPortfolio, type ContractClosureStatus, type CustomerGroup, type Execution, type LegalContract, type SettlementPeriod, type TradeDeal } from "../api"
 import { VerifiedProfitReviewEntry } from "../VerifiedProfitReview"
 import { type Selection } from "../workflowTypes"
@@ -16,7 +16,7 @@ import { notify } from "../toast"
 import { useDeleteResolution } from "../deleteContext"
 import { dealSummaryItems, type RicherSummaryItem } from "../summaryItems"
 import { hasCompleteCommercialTerms, formatBusinessDate, SETTLEMENT_STATUS_LABELS, businessHealthByDeal, labelOfOwner, formatAmount, formatPercent, type ContractViewMode, type View, type GlobalLedgerTab, readBusinessMapLocation, type BusinessMapLocation, replaceBusinessMapLocation, type BusinessMapTab, errorMessage, formatQuantity } from "../workspaceModel";
-import { Status, Table, BusinessCashOccupationCell, ContractClosureSummary } from "../components/WorkspacePrimitives";
+import { Status, BusinessCashOccupationCell, ContractClosureSummary } from "../components/WorkspacePrimitives";
 import { ContractsView } from "./ContractsView"
 
 function ContextAddButton({ label, onClick }: { label: string; onClick: () => void }) {
@@ -272,13 +272,6 @@ function BusinessActionList({ actions, onRun }: { actions: BusinessAction[]; onR
   </section>;
 }
 
-const SCOPE_TABLE_COLUMNS: readonly DataTableColumnSpec[] = [
-  { key: "deal", width: "wide-content" },
-  { key: "contracts", width: "content", minWidth: "11rem" },
-  { key: "orders", width: "wide-content", minWidth: "13rem" },
-  { key: "fullCycle", width: "wide-content", minWidth: "14rem" },
-]
-
 function BusinessScopeOverview({ boot, deals, title, portfolio, customerGroup, onOpen, onSelect }: { boot: Bootstrap; deals: TradeDeal[]; title: string; portfolio?: BusinessPortfolio; customerGroup?: CustomerGroup; onOpen: (selection: Selection) => void; onSelect: (deal: TradeDeal) => void }) {
   const openDelete = useDeleteResolution();
   const ids = new Set(deals.map((deal) => deal.id));
@@ -306,15 +299,55 @@ function BusinessScopeOverview({ boot, deals, title, portfolio, customerGroup, o
     </header>
     <div className="richer-deal-workspace__body">
       <DynamicSummary preferenceKey="business-scope" title="业务范围摘要" scopeLabel={`${title}，${deals.length} 笔业务`} items={scopeSummaryItems} defaultVisibleCount={5} />
-      {deals.length ? <Table columns={SCOPE_TABLE_COLUMNS} label="范围内具体业务" className="richer-scope-table"><thead><tr><th>业务 / 负责人</th><th>合同与履行</th><th>已登记订单预计</th><th>合同全周期预计</th></tr></thead><tbody>{deals.map((deal) => {
-        const cue = contractClosureCue(deal.contractClosureStatus);
-        const current = currentRows.filter((row) => row.dealId === deal.id);
-        const full = fullRows.filter((row) => row.dealId === deal.id);
-        return <tr key={deal.id}><td><TextAction onClick={() => onSelect(deal)}>{deal.code}</TextAction><strong className="richer-scope-product">{deal.productName ?? deal.category}</strong><span className="richer-cell-muted">{deal.businessPortfolioName ?? boot.businessPortfolios.find((item) => item.id === deal.businessPortfolioId)?.name ?? "未归业务组"}，{labelOfOwner(boot, deal.ownerAuthUserId)}，{deal.status === "active" ? "进行中" : deal.status === "draft" ? "草稿" : "已关闭"}</span></td>
-          <td><Status tone={cue.tone}>{cue.label}</Status><p>{contracts.filter((contract) => contract.dealId === deal.id).length} 份合同，{orders.filter((order) => order.dealId === deal.id).length} 笔订单</p></td>
-          <td>{current.length ? current.map((row, index) => <div className="richer-scope-result" key={`${row.currency}-${row.quantityUnit}-${index}`}><span>{row.currency}，{row.quantityUnit}</span><strong>预计利润 {formatAmount(row.contributionMarginAmount, row.currency)}</strong><span>收入 {formatAmount(row.revenueAmount, row.currency)}，毛利率 {formatPercent(row.marginRate)}</span></div>) : <span className="richer-cell-muted">暂无订单结果，待登记或核对订单</span>}</td>
-          <td>{full.length ? full.map((row, index) => <div className="richer-scope-result" key={`${row.currency}-${row.quantityUnit}-${index}`}><span>{row.currency}，{row.quantityUnit}，{row.coverage === "complete" ? "覆盖完整" : "覆盖不完整"}</span><strong>{row.contributionMarginAmount === null ? "利润待补齐证据" : `预计利润 ${formatAmount(row.contributionMarginAmount, row.currency)}`}</strong>{row.warnings.length || row.notes.length ? <details><summary>依据与缺口</summary><ul>{[...row.notes, ...row.warnings].map((note, i) => <li key={i}>{note}</li>)}</ul></details> : null}</div>) : <span className="richer-cell-muted">暂无合同测算，待补齐生效采销合同及执行依据</span>}</td></tr>;
-      })}</tbody></Table> : <EmptyState title="当前范围暂无具体业务" message="可选择其他集团或业务组；有权限时在业务组下新建具体业务。" />}
+      {deals.length ? <DataTable
+        ariaLabel="范围内具体业务"
+        columns={[
+          {
+            key: "deal",
+            title: "业务 / 负责人",
+            width: "wide-content",
+            render: (deal) => (
+              <>
+                <TextAction onClick={() => onSelect(deal)}>{deal.code}</TextAction>
+                <strong className="richer-scope-product">{deal.productName ?? deal.category}</strong>
+                <span className="richer-cell-muted">{deal.businessPortfolioName ?? boot.businessPortfolios.find((item) => item.id === deal.businessPortfolioId)?.name ?? "未归业务组"}，{labelOfOwner(boot, deal.ownerAuthUserId)}，{deal.status === "active" ? "进行中" : deal.status === "draft" ? "草稿" : "已关闭"}</span>
+              </>
+            ),
+          },
+          {
+            key: "contracts",
+            title: "合同与履行",
+            width: "content",
+            render: (deal) => {
+              const cue = contractClosureCue(deal.contractClosureStatus);
+              return <><Status tone={cue.tone}>{cue.label}</Status><p>{contracts.filter((contract) => contract.dealId === deal.id).length} 份合同，{orders.filter((order) => order.dealId === deal.id).length} 笔订单</p></>;
+            },
+          },
+          {
+            key: "current",
+            title: "已登记订单预计",
+            width: "wide-content",
+            render: (deal) => {
+              const current = currentRows.filter((row) => row.dealId === deal.id);
+              return current.length ? current.map((row, index) => <div className="richer-scope-result" key={`${row.currency}-${row.quantityUnit}-${index}`}><span>{row.currency}，{row.quantityUnit}</span><strong>预计利润 {formatAmount(row.contributionMarginAmount, row.currency)}</strong><span>收入 {formatAmount(row.revenueAmount, row.currency)}，毛利率 {formatPercent(row.marginRate)}</span></div>) : <span className="richer-cell-muted">暂无订单结果，待登记或核对订单</span>;
+            },
+          },
+          {
+            key: "full",
+            title: "合同全周期预计",
+            width: "wide-content",
+            render: (deal) => {
+              const full = fullRows.filter((row) => row.dealId === deal.id);
+              return full.length ? full.map((row, index) => <div className="richer-scope-result" key={`${row.currency}-${row.quantityUnit}-${index}`}><span>{row.currency}，{row.quantityUnit}，{row.coverage === "complete" ? "覆盖完整" : "覆盖不完整"}</span><strong>{row.contributionMarginAmount === null ? "利润待补齐证据" : `预计利润 ${formatAmount(row.contributionMarginAmount, row.currency)}`}</strong>{row.warnings.length || row.notes.length ? <details><summary>依据与缺口</summary><ul>{[...row.notes, ...row.warnings].map((note, i) => <li key={i}>{note}</li>)}</ul></details> : null}</div>) : <span className="richer-cell-muted">暂无合同测算，待补齐生效采销合同及执行依据</span>;
+            },
+          },
+        ] satisfies DataTableColumn<TradeDeal>[]}
+        rowKey={(deal) => deal.id}
+        rows={deals}
+        stickyFirstColumn
+        tableClassName="richer-table richer-scope-table"
+        viewportClassName="richer-table-scroll"
+      /> : <EmptyState title="当前范围暂无具体业务" message="可选择其他集团或业务组；有权限时在业务组下新建具体业务。" />}
     </div>
     {portfolio && boot.capabilities.manageBusinessPortfolios ? <footer className="richer-scope-management" aria-label="范围管理操作"><PageActions><Button variant="danger-subtle" icon={<Trash2 size={15} />} onClick={() => openDelete({ kind: "portfolios", id: portfolio.id, name: portfolio.name })}>删除业务组</Button></PageActions></footer> : null}
   </section>;

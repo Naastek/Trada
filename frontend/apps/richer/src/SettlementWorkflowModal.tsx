@@ -3,9 +3,8 @@ import { useEffect, useMemo, useState } from "react";
 import { Button } from "@trada/ui/controls";
 import { DisplayField, Field, FormGrid, SelectField, TextAreaField } from "@trada/ui/form";
 import { Stack } from "@trada/ui/layout";
-import { ScrollArea } from "@trada/ui/scrollArea";
 import { Modal, ModalActions, useConfirmDialog } from "@trada/ui/surfaces";
-import { DataTableColumnGroup, type DataTableColumnSpec } from "@trada/ui/table";
+import { DataTable, type DataTableColumn } from "@trada/ui/table";
 import { ErrorState } from "@trada/ui/states";
 import { DraftAttachments } from "./DraftAttachments";
 import { InputDraftSaveStatus } from "./InputDraftList";
@@ -45,13 +44,6 @@ function title(kind: Selection["kind"]) {
   if (kind === "reopen") return "重开结算期间";
   return "新增结算调整";
 }
-
-const SETTLEMENT_CONFIRM_COLUMNS: readonly DataTableColumnSpec[] = [
-  { key: "date", width: "date" },
-  { key: "reference", width: "identity" },
-  { key: "quantity", width: "quantity" },
-  { key: "confirmedAmount", width: "wide-content", minWidth: "12rem" },
-];
 
 export function SettlementWorkflowModal({ boot, selection, onClose, onSaved, onDraftPersisted }: Props) {
   const contracts = useMemo(() => settlementContracts(boot, selection), [boot, selection]);
@@ -109,7 +101,7 @@ export function SettlementWorkflowModal({ boot, selection, onClose, onSaved, onD
     <Stack compact>
       {draftEnabled ? <><div className="richer-input-workspace__summary"><p>可以先上传资料，也可以先填写。未完成的内容会自动保存到“我的草稿”。</p><InputDraftSaveStatus state={inputDraft.saveState} savedAt={inputDraft.draft?.updatedAt} error={inputDraft.error} pendingAttachmentCount={pendingAttachmentCount} /></div><details className="richer-input-workspace__attachments"><summary>附件资料{inputDraft.attachments.length ? `，${inputDraft.attachments.length} 份已保存` : "，支持拖拽、粘贴和多选"}</summary><DraftAttachments draftId={inputDraft.draft?.id} attachments={inputDraft.attachments} disabled={saving} uploadAttachment={inputDraft.uploadAttachment} removeAttachment={inputDraft.removeAttachment} defaultRole={"reconciliation_statement" as InputDraftAttachmentRole} onPendingCountChange={setPendingAttachmentCount} /></details></> : null}
       {selection.kind === "settlement" ? <FormGrid><SelectField label="关联合同" required options={contracts.map((contract) => ({ value: contract.id, label: `${contract.direction === "purchase" ? "上游" : "下游"}，${contract.contractNumber}` }))} value={form.settlementContractId} onChange={(value) => { const contract = boot.legalContracts.find((row) => row.id === value); setForm((current) => ({ ...current, settlementContractId: value, dealId: contract?.dealId ?? "", direction: contract?.direction === "purchase" ? "payable" : "receivable", periodStart: selection.settlementStartDate ?? contract?.effectiveDate ?? "", periodEnd: selection.settlementEndDate ?? contract?.expiryDate ?? "" })); }} /><DisplayField label="业务" value={boot.deals.find((row) => row.id === form.dealId)?.code ?? "—"} /><DisplayField label="对账方向" value={form.direction === "receivable" ? "应收" : "应付"} /><Field label="期间开始" required type="date" value={form.periodStart} onChange={set("periodStart")} /><Field label="期间结束" required type="date" value={form.periodEnd} onChange={set("periodEnd")} /></FormGrid> : null}
-      {selection.kind === "confirm" ? <Stack compact><div className="richer-form-section"><strong>确认影响</strong><p className="richer-guidance">确认后锁定整个期间；请逐行核对。</p></div><ScrollArea className="trada-table-scroll-area" viewportClassName="table-viewport"><table className="trada-data-table richer-table" aria-label="本期间逐行确认"><DataTableColumnGroup columns={SETTLEMENT_CONFIRM_COLUMNS} stickyFirstColumn /><thead><tr><th>执行日期</th><th>参考号</th><th>数量</th><th>确认金额</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td>{row.executionDate}</td><td>{executionLabel(row)}</td><td>{row.quantity}</td><td><Field label={`执行记录 ${executionLabel(row)} 确认金额`} required inputMode="decimal" value={confirmedAmounts[row.id] ?? ""} onChange={(value) => setConfirmedAmounts((current) => ({ ...current, [row.id]: value }))} /></td></tr>)}</tbody></table></ScrollArea>{rows.length === 0 ? <ErrorState message="该期间没有可确认的执行记录。" /> : null}</Stack> : null}
+      {selection.kind === "confirm" ? <Stack compact><div className="richer-form-section"><strong>确认影响</strong><p className="richer-guidance">确认后锁定整个期间；请逐行核对。</p></div>{rows.length > 0 ? <DataTable ariaLabel="本期间逐行确认" columns={[{ key: "date", title: "执行日期", width: "date", render: (row: Execution) => row.executionDate }, { key: "reference", title: "参考号", width: "identity", render: (row: Execution) => executionLabel(row) }, { key: "quantity", title: "数量", width: "quantity", numeric: true, render: (row: Execution) => row.quantity }, { key: "amount", title: "确认金额", width: "amount", minWidth: "10rem", allowOverflow: true, render: (row: Execution) => <Field label={`执行记录 ${executionLabel(row)} 确认金额`} required inputMode="decimal" value={confirmedAmounts[row.id] ?? ""} onChange={(value) => setConfirmedAmounts((current) => ({ ...current, [row.id]: value }))} /> }] satisfies DataTableColumn<Execution>[]} rowKey={(row) => row.id} rows={rows} stickyFirstColumn tableClassName="richer-table" /> : <ErrorState message="该期间没有可确认的执行记录。" />}</Stack> : null}
       {selection.kind === "reopen" ? <TextAreaField label="重开原因" required value={form.reason} onChange={set("reason")} /> : null}
       {selection.kind === "adjustment" ? <FormGrid><Field label="执行记录" required value={form.executionId} onChange={set("executionId")} /><Field label="调整金额" required inputMode="decimal" value={form.amount} onChange={set("amount")} /><TextAreaField label="调整原因" required value={form.reason} onChange={set("reason")} /></FormGrid> : null}
       {error ? <ErrorState message={error} /> : null}

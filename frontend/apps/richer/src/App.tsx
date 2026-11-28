@@ -743,7 +743,7 @@ export default function App() {
     >
       <ContentRefreshTransition
         preserveScroll={false}
-        transitionKey={`${view}:${view === "globalLedger" ? globalLedgerTab : view === "business" ? businessLedgerView : ""}`}
+        transitionKey={view}
       >
         {usesWorkspaceTabsPage ? viewContent : <Page title={title} action={pageActions}>{viewNotices}{viewContent}</Page>}
       </ContentRefreshTransition>

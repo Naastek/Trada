@@ -5,13 +5,13 @@ import { SearchField } from "@trada/ui/form"
 import { PageActions, RowActions, Stack } from "@trada/ui/layout"
 import { EmptyState } from "@trada/ui/states"
 import { Panel } from "@trada/ui/surfaces"
-import { TableEmptyState, TableFilterHeader, TableFilterOptions, TableToolbar, type DataTableColumnSpec } from "@trada/ui/table"
+import { DataTable, TableFilterOptions, TableToolbar, type DataTableColumn } from "@trada/ui/table"
 import {
   type Bootstrap,
   type TradeDeal,
 } from "../api"
 import { BusinessDealDocuments } from "../BusinessDealRecords"
-import { Metric, Status, Table } from "../components/WorkspacePrimitives"
+import { Metric, Status } from "../components/WorkspacePrimitives"
 import { pactaGroupUrl, pactaOtherCostsUrl } from "../pactaLinks"
 import { type Selection } from "../workflowTypes"
 import {
@@ -34,28 +34,6 @@ import { ContractsView } from "./ContractsView"
 import { DealTreeWorkspace } from "./DealTreeWorkspace"
 
 type ProjectDetailTab = "overview" | "contracts" | "costs"
-
-const DEAL_COSTS_COLUMNS: readonly DataTableColumnSpec[] = [
-  { key: "label", width: "wide-content" },
-  { key: "source", width: "identity" },
-  { key: "period", width: "wide-content" },
-  { key: "estimated", width: "amount" },
-  { key: "actual", width: "amount" },
-  { key: "effective", width: "amount" },
-  { key: "status", width: "actions" },
-]
-
-const DEAL_LIST_COLUMNS: readonly DataTableColumnSpec[] = [
-  { key: "deal", width: "wide-content" },
-  { key: "tradeType", width: "status", minWidth: "7.5rem" },
-  { key: "customerGroup", width: "content", minWidth: "10rem" },
-  { key: "owner", width: "status", minWidth: "6.5rem" },
-  { key: "contracts", width: "wide-content" },
-  { key: "margin", width: "amount", minWidth: "10rem" },
-  { key: "cash", width: "amount", minWidth: "10rem" },
-  { key: "status", width: "status" },
-  { key: "actions", width: "wide-actions" },
-]
 
 function toDetailTab(tab: BusinessMapTab): ProjectDetailTab {
   if (tab === "contracts") return "contracts"
@@ -328,51 +306,64 @@ export function DealsView({
               }
             >
               {dealCosts.length ? (
-                <Table columns={DEAL_COSTS_COLUMNS} label="合同归组费用列表">
-                  <thead>
-                    <tr>
-                      <th>费用项目</th>
-                      <th>挂接来源</th>
-                      <th>周期 / 预计付款日</th>
-                      <th>预估</th>
-                      <th>实际</th>
-                      <th>当前经营口径</th>
-                      <th>状态与操作</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {dealCosts.map((cost) => {
-                      const attachedContract = cost.contractId ? boot.legalContracts.find((c) => c.id === cost.contractId) : undefined
-                      return (
-                      <tr key={cost.id}>
-                        <td>
+                <DataTable
+                  ariaLabel="合同归组费用列表"
+                  columns={[
+                    {
+                      key: "item",
+                      title: "费用项目",
+                      width: "wide-content",
+                      render: (cost) => (
+                        <>
                           <strong>{cost.label}</strong>
                           <div className="richer-cell-muted">{OTHER_COST_TYPE_LABELS[cost.costType]}</div>
-                        </td>
-                        <td>
-                          {attachedContract ? (
-                            <TextAction onClick={() => onOpen({ kind: "contractDetails", contract: attachedContract })}>
-                              合同 {attachedContract.contractNumber}
-                            </TextAction>
-                          ) : <span className="richer-cell-muted">归组级费用</span>}
-                        </td>
-                        <td>
+                        </>
+                      ),
+                    },
+                    {
+                      key: "source",
+                      title: "挂接来源",
+                      width: "content",
+                      render: (cost) => {
+                        const attachedContract = cost.contractId ? boot.legalContracts.find((c) => c.id === cost.contractId) : undefined
+                        return attachedContract ? (
+                          <TextAction onClick={() => onOpen({ kind: "contractDetails", contract: attachedContract })}>
+                            合同 {attachedContract.contractNumber}
+                          </TextAction>
+                        ) : <span className="richer-cell-muted">归组级费用</span>
+                      },
+                    },
+                    {
+                      key: "period",
+                      title: "周期 / 预计付款日",
+                      width: "date",
+                      render: (cost) => (
+                        <>
                           <div>{cost.periodStart || "—"} 至 {cost.periodEnd || "—"}</div>
                           <div className="richer-cell-muted">预计付款 {cost.expectedPaymentDate || "—"}</div>
-                        </td>
-                        <td>{formatAmount(cost.estimatedAmount, cost.currency)}</td>
-                        <td>{cost.status === "estimated" ? "—" : formatAmount(cost.actualAmount, cost.currency)}</td>
-                        <td><strong>{formatAmount(cost.effectiveAmount, cost.currency)}</strong></td>
-                        <td>
-                          <Status tone={cost.status === "reconciled" ? "positive" : "warning"}>
-                            {cost.status === "estimated" ? "预估待对账" : cost.status === "actual" ? "已登记实际" : "已冲抵"}
-                          </Status>
-                        </td>
-                      </tr>
-                      )
-                    })}
-                  </tbody>
-                </Table>
+                        </>
+                      ),
+                    },
+                    { key: "estimated", title: "预估", width: "amount", numeric: true, render: (cost) => formatAmount(cost.estimatedAmount, cost.currency) },
+                    { key: "actual", title: "实际", width: "amount", numeric: true, render: (cost) => cost.status === "estimated" ? "—" : formatAmount(cost.actualAmount, cost.currency) },
+                    { key: "effective", title: "当前经营口径", width: "amount", numeric: true, render: (cost) => <strong>{formatAmount(cost.effectiveAmount, cost.currency)}</strong> },
+                    {
+                      key: "status",
+                      title: "状态与操作",
+                      width: "status",
+                      render: (cost) => (
+                        <Status tone={cost.status === "reconciled" ? "positive" : "warning"}>
+                          {cost.status === "estimated" ? "预估待对账" : cost.status === "actual" ? "已登记实际" : "已冲抵"}
+                        </Status>
+                      ),
+                    },
+                  ] satisfies DataTableColumn<(typeof dealCosts)[number]>[]}
+                  rowKey={(cost) => cost.id}
+                  rows={dealCosts}
+                  stickyFirstColumn
+                  tableClassName="richer-table"
+                  viewportClassName="richer-table-scroll"
+                />
               ) : (
                 <EmptyState
                   title="当前归组暂无其他费用记录"
@@ -462,95 +453,67 @@ export function DealsView({
             onReload={onReload}
           />
         ) : (
-        <Table columns={DEAL_LIST_COLUMNS} label="合同归组列表">
-          <thead>
-            <tr>
-              <th>合同归组</th>
-              <th>
-                <TableFilterHeader
-                  active={tradeTypeFilter !== "all"}
-                  filter={
-                    <TableFilterOptions
-                      allLabel="全部贸易类型"
-                      label="贸易类型"
-                      options={tradeTypeOptions}
-                      sortOptions={false}
-                      value={tradeTypeFilter === "all" ? "" : tradeTypeFilter}
-                      onChange={(value) => setTradeTypeFilter(value || "all")}
-                    />
-                  }
+        <DataTable
+          ariaLabel="合同归组列表"
+          columns={[
+            {
+              key: "deal",
+              title: "合同归组",
+              width: "wide-content",
+              render: (deal) => (
+                <>
+                  <TextAction onClick={() => openProject(deal, "overview")}>
+                    <strong>{dealProjectName(deal)}</strong>
+                  </TextAction>
+                  <div className="richer-cell-muted">{deal.code}</div>
+                </>
+              ),
+            },
+            {
+              key: "tradeType",
+              title: "贸易类型",
+              width: "status",
+              filterActive: tradeTypeFilter !== "all",
+              filterControl: (
+                <TableFilterOptions
+                  allLabel="全部贸易类型"
                   label="贸易类型"
+                  options={tradeTypeOptions}
+                  sortOptions={false}
+                  value={tradeTypeFilter === "all" ? "" : tradeTypeFilter}
+                  onChange={(value) => setTradeTypeFilter(value || "all")}
                 />
-              </th>
-              <th>
-                <TableFilterHeader
-                  active={groupFilter !== "all"}
-                  filter={
-                    <TableFilterOptions
-                      allLabel="全部往来集团"
-                      label="往来集团"
-                      options={customerGroupOptions.filter((option) => option.value !== "all")}
-                      sortOptions={false}
-                      value={groupFilter === "all" ? "" : groupFilter}
-                      onChange={(value) => setGroupFilter(value || "all")}
-                    />
-                  }
+              ),
+              render: (deal) => deal.tradeType ? <Status tone="neutral">{deal.tradeType}</Status> : <span className="richer-cell-muted">未分类</span>,
+            },
+            {
+              key: "group",
+              title: "往来集团",
+              width: "content",
+              filterActive: groupFilter !== "all",
+              filterControl: (
+                <TableFilterOptions
+                  allLabel="全部往来集团"
                   label="往来集团"
+                  options={customerGroupOptions.filter((option) => option.value !== "all")}
+                  sortOptions={false}
+                  value={groupFilter === "all" ? "" : groupFilter}
+                  onChange={(value) => setGroupFilter(value || "all")}
                 />
-              </th>
-              <th>负责人</th>
-              <th>采 / 销合同</th>
-              <th>整体预计毛利</th>
-              <th>所需资金（峰值）</th>
-              <th>
-                <TableFilterHeader
-                  active={statusFilter !== "active"}
-                  filter={
-                    <TableFilterOptions
-                      allLabel="全部状态"
-                      label="状态"
-                      options={[
-                        { value: "active", label: "进行中" },
-                        { value: "closed", label: "已归档" },
-                      ]}
-                      sortOptions={false}
-                      value={statusFilter === "all" ? "" : statusFilter}
-                      onChange={(value) => setStatusFilter((value || "all") as "all" | "active" | "closed")}
-                    />
-                  }
-                  label="状态"
-                />
-              </th>
-              <th>操作</th>
-            </tr>
-          </thead>
-          <tbody>
-            {filteredDeals.length === 0 ? (
-              <TableEmptyState
-                colSpan={9}
-                title={query || groupFilter !== "all" || tradeTypeFilter !== "all" ? "没有匹配的合同归组" : "暂无合同归组"}
-                message={query || groupFilter !== "all" || tradeTypeFilter !== "all" ? "调整筛选条件后再试。" : "点击右上角「新建合同归组」，勾选相关采销合同即可完成归组。"}
-              />
-            ) : filteredDeals.map((deal) => {
-              const contracts = boot.legalContracts.filter((c) => c.dealId === deal.id)
-              const purchaseCount = contracts.filter((c) => c.direction === "purchase").length
-              const saleCount = contracts.filter((c) => c.direction === "sale").length
-              const analysis = (contractAnalysisByDeal.get(deal.id) ?? [])[0] ?? null
-              const isActive = deal.status === "active"
-              return (
-                <tr key={deal.id}>
-                  <td>
-                    <TextAction onClick={() => openProject(deal, "overview")}>
-                      <strong>{dealProjectName(deal)}</strong>
-                    </TextAction>
-                    <div className="richer-cell-muted">{deal.code}</div>
-                  </td>
-                  <td>
-                    {deal.tradeType ? <Status tone="neutral">{deal.tradeType}</Status> : <span className="richer-cell-muted">未分类</span>}
-                  </td>
-                  <td>{deal.customerGroupName ?? deal.customerName ?? "未绑定集团"}</td>
-                  <td>{labelOfOwner(boot, deal.ownerAuthUserId)}</td>
-                  <td>
+              ),
+              render: (deal) => deal.customerGroupName ?? deal.customerName ?? "未绑定集团",
+            },
+            { key: "owner", title: "负责人", width: "identity", render: (deal) => labelOfOwner(boot, deal.ownerAuthUserId) },
+            {
+              key: "contracts",
+              title: "采 / 销合同",
+              width: "wide-content",
+              render: (deal) => {
+                const contracts = boot.legalContracts.filter((c) => c.dealId === deal.id)
+                const purchaseCount = contracts.filter((c) => c.direction === "purchase").length
+                const saleCount = contracts.filter((c) => c.direction === "sale").length
+                return (
+                  <>
                     <TextAction onClick={() => openProject(deal, "contracts")}>
                       采 {purchaseCount} / 销 {saleCount}
                     </TextAction>
@@ -569,44 +532,89 @@ export function DealsView({
                         {contracts.length > 3 ? <span className="richer-cell-muted">等 {contracts.length} 份</span> : null}
                       </div>
                     ) : null}
-                  </td>
-                  <td>
-                    {analysis?.contributionMarginAmount != null ? (
-                      <>
-                        <strong>{formatAmount(analysis.contributionMarginAmount, analysis.currency)}</strong>
-                        <div className="richer-cell-muted">{analysis.marginRate ? `毛利率 ${formatPercent(analysis.marginRate)}` : ""}</div>
-                      </>
-                    ) : <span className="richer-cell-muted">—</span>}
-                  </td>
-                  <td>
-                    {analysis?.peakCashOccupationAmount != null ? (
-                      <>
-                        <strong>{formatAmount(analysis.peakCashOccupationAmount, analysis.currency)}</strong>
-                        <div className="richer-cell-muted">{analysis.peakDate ? formatBusinessDate(analysis.peakDate) : ""}</div>
-                      </>
-                    ) : <span className="richer-cell-muted">—</span>}
-                  </td>
-                  <td>
-                    <Status tone={isActive ? "positive" : "neutral"}>{isActive ? "进行中" : "已归档"}</Status>
-                  </td>
-                  <td>
-                    <RowActions>
-                      <TextAction onClick={() => openProject(deal, "overview")}>详情</TextAction>
-                      <a
-                        className="text-action"
-                        href={pactaGroupUrl(deal.id)}
-                        target="_blank"
-                        rel="noreferrer"
-                      >
-                        去 Pacta 维护
-                      </a>
-                    </RowActions>
-                  </td>
-                </tr>
-              )
-            })}
-          </tbody>
-        </Table>
+                  </>
+                )
+              },
+            },
+            {
+              key: "margin",
+              title: "整体预计毛利",
+              width: "amount",
+              render: (deal) => {
+                const analysis = (contractAnalysisByDeal.get(deal.id) ?? [])[0] ?? null
+                return analysis?.contributionMarginAmount != null ? (
+                  <>
+                    <strong>{formatAmount(analysis.contributionMarginAmount, analysis.currency)}</strong>
+                    <div className="richer-cell-muted">{analysis.marginRate ? `毛利率 ${formatPercent(analysis.marginRate)}` : ""}</div>
+                  </>
+                ) : <span className="richer-cell-muted">—</span>
+              },
+            },
+            {
+              key: "cash",
+              title: "所需资金（峰值）",
+              width: "amount",
+              render: (deal) => {
+                const analysis = (contractAnalysisByDeal.get(deal.id) ?? [])[0] ?? null
+                return analysis?.peakCashOccupationAmount != null ? (
+                  <>
+                    <strong>{formatAmount(analysis.peakCashOccupationAmount, analysis.currency)}</strong>
+                    <div className="richer-cell-muted">{analysis.peakDate ? formatBusinessDate(analysis.peakDate) : ""}</div>
+                  </>
+                ) : <span className="richer-cell-muted">—</span>
+              },
+            },
+            {
+              key: "status",
+              title: "状态",
+              width: "status",
+              filterActive: statusFilter !== "active",
+              filterControl: (
+                <TableFilterOptions
+                  allLabel="全部状态"
+                  label="状态"
+                  options={[
+                    { value: "active", label: "进行中" },
+                    { value: "closed", label: "已归档" },
+                  ]}
+                  sortOptions={false}
+                  value={statusFilter === "all" ? "" : statusFilter}
+                  onChange={(value) => setStatusFilter((value || "all") as "all" | "active" | "closed")}
+                />
+              ),
+              render: (deal) => {
+                const isActive = deal.status === "active"
+                return <Status tone={isActive ? "positive" : "neutral"}>{isActive ? "进行中" : "已归档"}</Status>
+              },
+            },
+            {
+              key: "actions",
+              title: "操作",
+              width: "actions",
+              resizable: false,
+              render: (deal) => (
+                <RowActions>
+                  <TextAction onClick={() => openProject(deal, "overview")}>详情</TextAction>
+                  <a
+                    className="text-action"
+                    href={pactaGroupUrl(deal.id)}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    去 Pacta 维护
+                  </a>
+                </RowActions>
+              ),
+            },
+          ] satisfies DataTableColumn<TradeDeal>[]}
+          emptyMessage={query || groupFilter !== "all" || tradeTypeFilter !== "all" ? "调整筛选条件后再试。" : "点击右上角「新建合同归组」，勾选相关采销合同即可完成归组。"}
+          emptyTitle={query || groupFilter !== "all" || tradeTypeFilter !== "all" ? "没有匹配的合同归组" : "暂无合同归组"}
+          rowKey={(deal) => deal.id}
+          rows={filteredDeals}
+          stickyFirstColumn
+          tableClassName="richer-table"
+          viewportClassName="richer-table-scroll"
+        />
         )}
       </Panel>
     </Stack>

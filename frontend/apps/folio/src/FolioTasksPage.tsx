@@ -1,12 +1,11 @@
 import type { ReactNode } from 'react'
-import { ScrollArea } from '@trada/ui/scrollArea'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowRightLeft, Check, ChevronDown, ChevronRight, RefreshCw, UserRound } from 'lucide-react'
 import { Button, TextAction } from '@trada/ui/controls'
 import { Field, SearchField, SelectField } from '@trada/ui/form'
 import { EmptyState, ErrorState, LoadingState, StatusBadge } from '@trada/ui/states'
 import { Modal, ModalActions, Page } from '@trada/ui/surfaces'
-import { TableColumnFilter, TableFilterOptions, TableToolbar } from '@trada/ui/table'
+import { DataTable, TableColumnFilter, TableFilterOptions, TableToolbar, type DataTableColumn } from '@trada/ui/table'
 import type { Bootstrap, Catalog, FolioRecord } from './api'
 import { ApiError } from './api'
 import { valueText } from './historyValue'
@@ -354,7 +353,26 @@ export function FolioTasksPage({
         {open ? <div className="folio-task__details">
           <dl><div><dt>负责人</dt><dd>{task.assignee?.displayName || '未分配'}</dd></div><div><dt>创建时间</dt><dd>{timeLabel(task.createdAt)}</dd></div>{task.resolvedAt ? <div><dt>解决时间</dt><dd>{timeLabel(task.resolvedAt)}</dd></div> : null}</dl>
           {task.recordId ? <TextAction onClick={() => onOpenRecord(task.recordId!)}>查看关联资料</TextAction> : null}
-          {taskComparison ? <section className="folio-task__comparison"><h2>冲突值对照</h2><ScrollArea className="trada-table-scroll-area" viewportClassName="table-viewport folio-history__table-wrap" ><table className="folio-history__table" aria-label="冲突值对照"><thead><tr><th scope="col">字段</th><th scope="col">原始值</th><th scope="col">Folio 值</th><th scope="col">{task.type === 'feishu_conflict' ? '飞书值' : '来源值'}</th></tr></thead><tbody><tr><th scope="row">{taskComparison.fieldLabel}</th>{taskComparison.rows.map(row => <td key={row.label}>{row.known ? comparisonValue(row.value, task, task.underlying!.fieldName!, boot.catalogs, boot.records) : '未取得'}</td>)}</tr></tbody></table></ScrollArea>{!taskComparison.complete ? <p className="inline-error">未取得完整的冲突值，暂不能裁决。</p> : null}</section> : task.status !== 'resolved' ? <p className="inline-error">未取得可核对的冲突值，暂不能裁决。</p> : null}
+          {taskComparison ? <section className="folio-task__comparison"><h2>冲突值对照</h2><DataTable
+            ariaLabel="冲突值对照"
+            columns={[
+              { key: 'field', title: '字段', width: 'identity', isRowHeader: true, render: (row: { fieldLabel: string; rows: typeof taskComparison.rows }) => row.fieldLabel },
+              ...taskComparison.rows.map((_row, index) => ({
+                key: `value-${index}`,
+                title: index === 0 ? '原始值' : index === 1 ? 'Folio 值' : (task.type === 'feishu_conflict' ? '飞书值' : '来源值'),
+                width: 'content' as const,
+                render: (entry: { fieldLabel: string; rows: typeof taskComparison.rows }) => {
+                  const cell = entry.rows[index]
+                  return cell?.known ? comparisonValue(cell.value, task, task.underlying!.fieldName!, boot.catalogs, boot.records) : '未取得'
+                },
+              })),
+            ] satisfies DataTableColumn<{ fieldLabel: string; rows: typeof taskComparison.rows }>[]}
+            rowKey={(row) => row.fieldLabel}
+            rows={[{ fieldLabel: taskComparison.fieldLabel, rows: taskComparison.rows }]}
+            stickyFirstColumn
+            tableClassName="folio-history__table"
+            viewportClassName="folio-history__table-wrap"
+          />{!taskComparison.complete ? <p className="inline-error">未取得完整的冲突值，暂不能裁决。</p> : null}</section> : task.status !== 'resolved' ? <p className="inline-error">未取得可核对的冲突值，暂不能裁决。</p> : null}
           <section className="folio-task__events"><h2>流转记录</h2><ol>{task.events.map(event => <li key={event.id}><strong>{actionLabel(event.action)}</strong><span>{eventActorLabel(event.actor)}，{timeLabel(event.createdAt)}</span>{eventDetails(event) ? <span>{eventDetails(event)}</span> : null}{event.note ? <p>{event.note}</p> : null}</li>)}</ol></section>
           {readErrors[task.id] ? <p className="inline-error">{readErrors[task.id]} <TextAction onClick={() => markRead(task)}>重试</TextAction></p> : null}
           {task.status !== 'resolved' ? <div className="folio-task__actions">
