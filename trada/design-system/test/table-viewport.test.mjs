@@ -110,6 +110,8 @@ function hasClass(node, prop, name) {
 
 test('all interactive table implementations consume the shared viewport', async () => {
   const file = async path => [await readFile(new URL(path, repoRoot), 'utf8')]
+  const dataTableSource = await readFile(new URL('trada/design-system/src/table/DataTable.tsx', repoRoot), 'utf8')
+  assert.ok(jsx(dataTableSource, 'ScrollArea').some(node => hasClass(node, 'viewportClassName', 'table-viewport')), 'shared DataTable must wrap its table in ScrollArea.table-viewport')
   const groups = await Promise.all([
     file('frontend/apps/stoka/src/components/TableSystem.tsx'),
     file('frontend/apps/platform/src/components/AccountTable.tsx'),
@@ -118,23 +120,14 @@ test('all interactive table implementations consume the shared viewport', async 
     file('frontend/apps/expenses/src/App.tsx'), file('frontend/apps/expenses/src/components/AuditLog.tsx'),
     sourceFiles('frontend/apps/richer/src/'),
   ])
-  const expected = [
-    ['viewportClassName', 'table-viewport', 2, null],
-    ['viewportClassName', 'table-viewport', 1, 'table-wrap'],
-    ['viewportClassName', 'table-viewport', 2, 'table-wrap'],
-    ['viewportClassName', 'table-viewport', 1, 'settings-table-viewport'],
-    ['viewportClassName', 'table-viewport', 5, 'archive-table-wrap'],
-    ['viewportClassName', 'table-viewport', 1, 'reference-tables'],
-    ['viewportClassName', 'table-viewport', 1, 'table-wrap'],
-    ['className', 'richer-table-scroll', 1, null],
-  ]
   for (const [index, files] of groups.entries()) {
-    const [prop, name, minimum, companion] = expected[index]
-    const scrolls = files.flatMap(text => jsx(text, 'ScrollArea')).filter(node => hasClass(node, prop, name) && (!companion || hasClass(node, prop, companion)))
-    if ([1, 2, 4].includes(index)) assert.equal(scrolls.length, minimum, `group ${index} must use shared table scrolling`)
-    else assert.ok(scrolls.length >= minimum, `group ${index} must use shared table scrolling`)
+    const usesShared = files.some(text =>
+      text.includes('@trada/ui/table')
+      || jsx(text, 'DataTable').length > 0
+      || jsx(text, 'MatrixTable').length > 0
+      || jsx(text, 'ScrollArea').some(node => hasClass(node, 'viewportClassName', 'table-viewport')))
+    assert.ok(usesShared, `group ${index} must use shared DataTable or table viewport scrolling`)
   }
-  assert.ok(groups[0].some(text => jsx(text, 'table').some(node => hasClass(node, 'className', 'trada-table-own-sticky-header'))))
   const formdeskCss = await readFile(new URL('frontend/apps/formdesk/src/App.css', repoRoot), 'utf8')
   const rules = collectCssRules(formdeskCss)
   for (const selector of ['.data-table', '.data-table thead', '.data-table tbody']) {

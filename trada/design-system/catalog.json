@@ -1077,7 +1077,7 @@
       "adapters": [
         {
           "app": "richer",
-          "source": "frontend/apps/richer/src/BusinessContractPairs.tsx",
+          "source": "frontend/apps/richer/src/views/BusinessMapView.tsx",
           "import": "@trada/ui/scrollArea"
         },
         {

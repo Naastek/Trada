@@ -144,7 +144,7 @@ export function ContentRefreshTransition({
     }
 
     const container = transitionRef.current
-    const currentlyLoading = ready === false || (ready !== true && isTransitionSubtreeLoading(container))
+    const currentlyLoading = ready === false || isTransitionSubtreeLoading(container)
 
     if (!currentlyLoading) {
       pendingRevealRef.current = false

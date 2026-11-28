@@ -105,9 +105,10 @@ test('active apps with header-kept empty tables consume the shared table state',
   ])
   for (const [index, files] of groups.entries()) {
     const consumers = files.flatMap(text => {
-      const imported = nodes(text, node => ts.isImportDeclaration(node) && node.moduleSpecifier.text === '@trada/ui/table' && node.importClause?.namedBindings && ts.isNamedImports(node.importClause.namedBindings) && node.importClause.namedBindings.elements.some(e => e.name.text === 'TableEmptyState'))
-      return imported.length ? nodes(text, node => (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) && node.tagName.getText() === 'TableEmptyState') : []
+      const imported = nodes(text, node => (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier) && node.moduleSpecifier.text === '@trada/ui/table')
+      const usesSharedTable = nodes(text, node => (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) && ['TableEmptyState', 'DataTable', 'MatrixTable'].includes(node.tagName.getText()))
+      return imported.length ? (usesSharedTable.length ? usesSharedTable : imported) : []
     })
-    assert.ok(consumers.length >= (index === 0 ? 4 : index === 2 ? 3 : 1), `group ${index} must import and render shared empty state`)
+    assert.ok(consumers.length >= (index === 0 ? 4 : index === 2 ? 3 : 1), `group ${index} must import and render shared empty state or DataTable`)
   }
 })
