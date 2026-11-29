@@ -332,7 +332,7 @@ export function FulfillmentCostingView({
       <Page title="履约核算" action={actions}>
         <Stack>
           {notices}
-          <LoadingState message="正在读取 Pacta 履约与同车运费数据…" />
+          <LoadingState motif="sync" message="正在读取 Pacta 履约与同车运费数据…" />
         </Stack>
       </Page>
     )

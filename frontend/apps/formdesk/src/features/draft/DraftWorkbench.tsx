@@ -2,7 +2,7 @@ import { receivingFeedback } from './receivingFeedback'
 import { useMasterDataPreferences, isPreferenceVisible, localPreferenceKeys } from '../../components/masterDataPreferences'
 import { CheckboxField } from "@trada/ui/checkbox"
 import { ChoiceSelectControl } from "@trada/ui/choiceSelect"
-import { Button } from "@trada/ui/controls"
+import { Button, CopyButton } from "@trada/ui/controls"
 import { FloatingPopover } from "@trada/ui/floating"
 import { FieldFrame,FileInput,FilterGrid,SelectField,TextAreaControl,Field as TextField } from "@trada/ui/form"
 import { Stack } from "@trada/ui/layout"
@@ -10,7 +10,7 @@ import { ScrollArea } from '@trada/ui/scrollArea'
 import { EmptyState, ErrorState, MicroStatus } from "@trada/ui/states"
 import { HelpTip,Modal,ModalActions,Page,Panel } from "@trada/ui/surfaces"
 import type { ToastTone } from "@trada/ui/toast"
-import { AlertCircle,CheckCircle2,ChevronDown,Copy,Download,FileText,Minus,Plus,Signature,Trash2,X } from "lucide-react"
+import { AlertCircle,CheckCircle2,ChevronDown,Download,FileText,Minus,Plus,Signature,Trash2,X } from "lucide-react"
 import { useState,type ReactNode } from "react"
 import { FolioRecordEditorModal,type FolioRecord } from "../../../../../integrations/folioCatalog"
 import { createEmptyLineItem } from "../../../shared/draftModel"
@@ -38,7 +38,8 @@ function RecognitionRawInputBox({
   template,
   value,
   onChange,
-  onCopyTemplate,
+  onCopied,
+  onCopyError,
 }: {
   label: string
   ariaLabel: string
@@ -49,21 +50,23 @@ function RecognitionRawInputBox({
   template: string
   value: string
   onChange: (value: string) => void
-  onCopyTemplate: (text: string) => void
+  onCopied: () => void
+  onCopyError: () => void
 }) {
   return (
     <div className="recognition-cargo-input">
       <div className="recognition-cargo-input__header">
         <span>{label}</span>
         {readOnly ? null : (
-          <Button
+          <CopyButton
             aria-label={copyAriaLabel}
             className="recognition-cargo-input__copy"
-            icon={<Copy aria-hidden="true" size={14} />}
-            onClick={() => onCopyTemplate(rawInputTextForCopy(value, template))}
-          >
-            复制模板
-          </Button>
+            copiedLabel="已复制"
+            getValue={() => rawInputTextForCopy(value, template)}
+            label="复制模板"
+            onCopied={onCopied}
+            onCopyError={onCopyError}
+          />
         )}
       </div>
       <TextAreaControl
@@ -136,7 +139,7 @@ export function DraftWorkbench({
     missingFields, summaryTriggerRef, setSummaryInitialFocus, setIsSummaryOpen,
     isSigningOpen, setIsSigningOpen, canExport, exportBlockers, handleExport,
     summaryInitialFocus, attentionMissingFields, draftCompletionPercent, firstIncompleteField,
-    focusFirstIncompleteField, focusIncompleteField, handleRecognitionModeChange, handleCopyRawInputTemplate, handleRecognize, recognitionAttempted,
+    focusFirstIncompleteField, focusIncompleteField, handleRecognitionModeChange, handleRecognize, recognitionAttempted,
     recognitionVehicleGroups, vehicleRawInputs, updateVehicleRawInput, rawInputs,
     updateRawInput, draftInfoPanelClassName, highlightMissing, visibleLocal,
     selectFolioServiceCompany, upstreamCompanyOptions, upstreamCompanySelectValue, selectFolioUpstreamCompany,
@@ -397,12 +400,13 @@ export function DraftWorkbench({
                       {isMultiLineMode ? '关闭多行模式' : '开启多行模式'}
                     </Button>
                     {isMultiLineMode ? null : (
-                      <Button
-                        icon={<Copy aria-hidden="true" size={14} />}
-                        onClick={() => void handleCopyRawInputTemplate(RAW_INPUT_TEMPLATES[recognitionMode])}
-                      >
-                        复制模板
-                      </Button>
+                      <CopyButton
+                        copiedLabel="已复制"
+                        getValue={() => RAW_INPUT_TEMPLATES[recognitionMode]}
+                        label="复制模板"
+                        onCopied={() => onToast('模板已复制。', 'success')}
+                        onCopyError={() => onToast('复制失败，请手动复制模板。', 'error')}
+                      />
                     )}
                     <Button icon={<FileText aria-hidden="true" size={14} />} onClick={handleRecognize}>
                       识别填入
@@ -436,7 +440,8 @@ export function DraftWorkbench({
                             template={VEHICLE_RAW_INPUT_TEMPLATE}
                             value={vehicleRawInputs[primaryLineIndex] ?? ''}
                             onChange={(value) => updateVehicleRawInput(primaryLineIndex, value)}
-                            onCopyTemplate={(text) => void handleCopyRawInputTemplate(text)}
+                            onCopied={() => onToast('模板已复制。', 'success')}
+                            onCopyError={() => onToast('复制失败，请手动复制模板。', 'error')}
                           />
                           {group.lineIndexes.map((lineIndex, cargoIndex) => (
                             <RecognitionRawInputBox
@@ -450,7 +455,8 @@ export function DraftWorkbench({
                               template={CARGO_RAW_INPUT_TEMPLATE}
                               value={rawInputs[lineIndex] ?? ''}
                               onChange={(value) => updateRawInput(lineIndex, value)}
-                              onCopyTemplate={(text) => void handleCopyRawInputTemplate(text)}
+                              onCopied={() => onToast('模板已复制。', 'success')}
+                              onCopyError={() => onToast('复制失败，请手动复制模板。', 'error')}
                             />
                           ))}
                         </>

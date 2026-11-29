@@ -107,7 +107,7 @@ export function FolioCreateModal({ table, role, title, onClose, onCreated }: Fol
       >
         <Stack compact>
           {syncing ? (
-            <LoadingState message="正在同步资料到当前页面…" />
+            <LoadingState motif="sync" message="正在同步资料到当前页面…" />
           ) : (
             <>
               <ErrorState title="同步未完成" message={syncError} />

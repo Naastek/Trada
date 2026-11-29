@@ -26,60 +26,7 @@ vehicleKeyForLine,
 type RecognitionMode
 } from "./rawInput"
 
-function copyTextWithLegacyCommand(text: string): boolean {
-  if (typeof document.execCommand !== 'function') {
-    return false
-  }
-  const textArea = document.createElement('textarea')
-  const selection = document.getSelection()
-  const ranges = selection
-    ? Array.from({ length: selection.rangeCount }, (_, index) => selection.getRangeAt(index))
-    : []
-
-  textArea.value = text
-  textArea.setAttribute('readonly', '')
-  textArea.style.position = 'fixed'
-  textArea.style.left = '-9999px'
-  textArea.style.top = '0'
-  textArea.style.opacity = '0'
-  document.body.appendChild(textArea)
-  textArea.focus()
-  textArea.select()
-  textArea.setSelectionRange(0, text.length)
-
-  try {
-    return document.execCommand('copy')
-  } catch {
-    return false
-  } finally {
-    document.body.removeChild(textArea)
-    if (selection) {
-      selection.removeAllRanges()
-      ranges.forEach((range) => selection.addRange(range))
-    }
-  }
-}
-
-async function copyTextToClipboard(text: string): Promise<void> {
-  if (navigator.clipboard?.writeText && window.isSecureContext !== false) {
-    try {
-      await navigator.clipboard.writeText(text)
-      return
-    } catch {
-      if (copyTextWithLegacyCommand(text)) {
-        return
-      }
-      throw new Error('Clipboard write failed')
-    }
-  }
-
-  if (copyTextWithLegacyCommand(text)) {
-    return
-  }
-
-  throw new Error('Clipboard unavailable')
-}
-
+import { copyTextToClipboard } from "@trada/ui/controls"
 import { ensureDraftDispatchSessionId, type DraftInputSessionState } from './draftSessionStorage'
 import { useDraftWorkbenchBase } from './useDraftWorkbenchBase'
 export function useDraftWorkbench({
@@ -644,10 +591,10 @@ export function useDraftWorkbench({
       return
     }
 
-    try {
-      await copyTextToClipboard(template)
+    const copied = await copyTextToClipboard(template)
+    if (copied) {
       onToast('模板已复制。', 'success')
-    } catch {
+    } else {
       onToast('复制失败，请手动复制模板。', 'error')
     }
   }

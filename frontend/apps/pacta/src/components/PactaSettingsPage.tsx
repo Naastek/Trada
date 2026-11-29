@@ -154,7 +154,7 @@ export function PactaSettingsPage({
       {error ? (
         <ErrorState message={error} action={<Button onClick={() => void loadTabData(tab)}>重试</Button>} />
       ) : null}
-      {loading ? <LoadingState message="正在加载设置…" /> : null}
+      {loading ? <LoadingState motif="sync" message="正在加载设置…" /> : null}
 
       {!loading && tab === 'roles' ? (
         <section className="panel">

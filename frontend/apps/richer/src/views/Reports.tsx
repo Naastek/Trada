@@ -358,7 +358,7 @@ export function Reports({
           </div>
         }
       >
-        {pending ? <LoadingState message="正在更新经营透视测算…" /> : null}
+        {pending ? <LoadingState motif="stack" message="正在更新经营透视测算…" /> : null}
         {loadError ? <ErrorState message={loadError} action={<Button onClick={() => setRetryNonce(value => value + 1)}>重试</Button>} /> : null}
         {resultsReady && visibleCurrencies.length > 0 ? (
           <Stack compact>

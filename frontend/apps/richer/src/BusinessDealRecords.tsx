@@ -431,7 +431,7 @@ export function BusinessDealDocuments({ boot, deal, onOpen }: DealRecordsProps) 
       /> : <EmptyState title="暂无关联资料" message="上传业务资料，或在合同、订单和对账期中补充附件后，会在此处汇总。" />}
     </Panel>
     <Modal mobilePresentation="sheet" open={Boolean(previewTarget)} title={previewTarget ? `预览：${previewTarget.document.fileName}` : "预览资料"} onClose={() => { setPreviewTarget(null); setFailure(null); }}>
-      {failure?.action === "preview" ? <ErrorState message={failure.message} action={<Button icon={<RefreshCw size={15} />} onClick={() => previewTarget && setPreviewTarget({ ...previewTarget, retry: previewTarget.retry + 1 })}>重试预览</Button>} /> : !preview ? <LoadingState message="正在载入原件…" /> : preview.document.mimeType.startsWith("image/") ? <img className="richer-deal-records__preview-image" src={preview.url} alt={preview.document.fileName} /> : <iframe className="richer-deal-records__preview-frame" src={preview.url} title={`原件预览：${preview.document.fileName}`} />}
+      {failure?.action === "preview" ? <ErrorState message={failure.message} action={<Button icon={<RefreshCw size={15} />} onClick={() => previewTarget && setPreviewTarget({ ...previewTarget, retry: previewTarget.retry + 1 })}>重试预览</Button>} /> : !preview ? <LoadingState motif="document" message="正在载入原件…" /> : preview.document.mimeType.startsWith("image/") ? <img className="richer-deal-records__preview-image" src={preview.url} alt={preview.document.fileName} /> : <iframe className="richer-deal-records__preview-frame" src={preview.url} title={`原件预览：${preview.document.fileName}`} />}
     </Modal>
   </Stack>;
 }

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronRight, FilePenLine, Pencil, Plus, RefreshCw, Truck } from 'lucide-react'
-import { Button, SegmentedControl, TextAction } from '@trada/ui/controls'
+import { Button, CopyButton, SegmentedControl, TextAction } from '@trada/ui/controls'
 import { SearchField } from '@trada/ui/form'
 import { PageActions, TableActions } from '@trada/ui/layout'
 import { ErrorState, LoadingState, MicroStatus } from '@trada/ui/states'
@@ -525,6 +525,15 @@ export function ContractsOrdersPage({
 
   const handleCancelBatch = useCallback(
     async (batchId: string, batchCode: string) => {
+      const ok = await confirm({
+        title: '确认作废发运批次',
+        message: `确定作废批次 ${batchCode} 吗？`,
+        impact: ['作废后该批次下的履约扣减将回滚，操作不可撤销。'],
+        confirmLabel: '按住作废批次',
+        confirmMode: 'hold',
+        confirmVariant: 'danger',
+      })
+      if (!ok) return
       try {
         await api.cancelBatch(batchId, '从合同与订单页作废')
         toast(`已作废批次 ${batchCode}`)
@@ -534,7 +543,7 @@ export function ContractsOrdersPage({
         toast(cause instanceof ApiError ? cause.message : '作废失败', 'error')
       }
     },
-    [loadContracts, onDataChanged],
+    [confirm, loadContracts, onDataChanged],
   )
 
   const resetAllFilters = () => {
@@ -650,10 +659,26 @@ export function ContractsOrdersPage({
                           <ChevronRight size={15} />
                         </button>
                         <div className="pacta-cell-stack">
-                          <span className="pacta-cell-primary">
-                            {row.contract.originalContractNumber || row.contract.title}
+                          <span className="pacta-code-inline">
+                            <span className="pacta-cell-primary">
+                              {row.contract.originalContractNumber || row.contract.title}
+                            </span>
+                            {row.contract.originalContractNumber ? (
+                              <CopyButton
+                                iconOnly
+                                label={`复制原合同号 ${row.contract.originalContractNumber}`}
+                                value={row.contract.originalContractNumber}
+                              />
+                            ) : null}
                           </span>
-                          <span className="pacta-row-code">{row.contract.code}</span>
+                          <span className="pacta-code-inline">
+                            <span className="pacta-row-code">{row.contract.code}</span>
+                            <CopyButton
+                              iconOnly
+                              label={`复制合同号 ${row.contract.code}`}
+                              value={row.contract.code}
+                            />
+                          </span>
                         </div>
                       </div>
                     ),

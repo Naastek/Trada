@@ -8,7 +8,9 @@ export async function confirmGuidedDelete(label: string) {
   fireEvent.click(remove)
   const confirmation = await screen.findByRole('dialog', { name: `确认删除${label}` })
   expect(within(confirmation).getByText(/删除后不可恢复/)).toBeInTheDocument()
-  fireEvent.click(within(confirmation).getByRole('button', { name: '确认永久删除' }))
+  const confirmButton = within(confirmation).getByRole('button', { name: '确认永久删除' })
+  fireEvent.pointerDown(confirmButton, { button: 0, pointerId: 1 })
+  await new Promise((resolve) => setTimeout(resolve, 950))
 }
 
 export const API = '/trada/richer/api'

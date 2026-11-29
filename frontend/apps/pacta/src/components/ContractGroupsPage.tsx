@@ -392,7 +392,9 @@ export function ContractGroupsPage({
     const ok = await confirm({
       title: '确认删除空归组',
       message: `确定永久删除空归组「${deal.name}」（${deal.code}）吗？此操作不可恢复。`,
-      confirmLabel: '永久删除',
+      confirmLabel: '按住永久删除',
+      confirmMode: 'hold',
+      confirmVariant: 'danger',
     })
     if (!ok) return
     try {
