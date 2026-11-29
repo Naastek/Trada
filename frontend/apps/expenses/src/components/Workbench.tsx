@@ -1539,9 +1539,9 @@ export function Workbench({ categories, authUserId = null, isActive = true, sync
               </div>
               <div className="workbench-upload-hub__foot">
                 <span className="workbench-upload-hub__shared-formats" aria-label="支持的文件格式">
-                  <span>共用支持</span>
+                  <span>支持</span>
                   <span className="workbench-upload-hub__formats-code">PDF / JPG / PNG</span>
-                  <span>· 点击、拖拽或粘贴</span>
+                  <span>，点击、拖拽、粘贴上传文件</span>
                 </span>
               </div>
             </section>

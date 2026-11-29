@@ -111,7 +111,9 @@ describe('Workbench', () => {
 
     expect(screen.queryByText('电子 PDF 自动识别')).not.toBeInTheDocument()
     const board = screen.getByRole('region', { name: '分类审核看板' }).querySelector<HTMLElement>('.workbench-review')!
-    expect(within(board).getByText('专票')).toBeInTheDocument()
+    const badge = within(board).getByText('专票')
+    expect(badge.closest('.workbench-item__invoice-type')).not.toBeNull()
+    expect(badge.closest('.workbench-item__main')).toBeNull()
     expect(screen.getByText('还可添加 27 个')).toBeInTheDocument()
   })
 
@@ -149,9 +151,7 @@ describe('Workbench', () => {
     await uploadFile()
 
     const formats = screen.getByLabelText('支持的文件格式')
-    expect(formats).toHaveTextContent('共用支持')
-    expect(formats).toHaveTextContent('PDF / JPG / PNG')
-    expect(formats).toHaveTextContent('点击、拖拽或粘贴')
+    expect(formats).toHaveTextContent('支持PDF / JPG / PNG，点击、拖拽、粘贴上传文件')
 
     const categorySection = screen.getByRole('region', { name: '交通费 分类' })
     const itemButton = categorySection.querySelector<HTMLButtonElement>('[data-workbench-item-id="item-auto"]')

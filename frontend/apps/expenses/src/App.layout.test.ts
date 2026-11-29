@@ -66,4 +66,13 @@ describe('Expenses workbench desktop layout', () => {
     expect(mobileSheetLayout).toContain('.workbench-flow[data-mobile-pane="categories"]')
     expect(mobileSheetLayout).toContain('.submission-review__preview-controls { position: static; }')
   })
+
+  it('keeps hover delete collapsed until hovered without covering the drag handle, aligns the special VAT badge column, and centers upload guidance', () => {
+    const hoverLayout = css.match(/@media \(hover: hover\) and \(pointer: fine\) \{([\s\S]*)\n\}/)?.[1] ?? ''
+    expect(hoverLayout).not.toMatch(/\.workbench-item \.workbench-item__delete \{[^}]*position: absolute/)
+    expect(hoverLayout).toMatch(/\.workbench-item \.workbench-item__delete \{[^}]*max-width: 0;/)
+    expect(hoverLayout).toMatch(/\.workbench-item:hover \.workbench-item__delete,[\s\S]*max-width: 72px;/)
+    expect(css).toMatch(/\.workbench-item__select \{[^}]*grid-template-columns: auto minmax\(0, 1fr\) 36px minmax\(72px, auto\);/)
+    expect(css).toMatch(/\.workbench-upload-hub__foot \{[^}]*justify-content: center;/)
+  })
 })

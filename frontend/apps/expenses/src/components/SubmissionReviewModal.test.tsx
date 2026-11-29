@@ -253,6 +253,9 @@ describe('SubmissionReviewModal', () => {
     expect(screen.getAllByText('招待费.jpg').length).toBeGreaterThan(0)
     expect(screen.getByRole('button', { name: '查看第 1 张发票：招待费.jpg' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '查看第 2 张发票：交通费.pdf' })).toBeInTheDocument()
+    expect(screen.queryByText('1 / 2')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '上一张发票' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '下一张发票' })).not.toBeInTheDocument()
   })
 
   it('shows recognized values over the original and requires every invoice to be reviewed', () => {

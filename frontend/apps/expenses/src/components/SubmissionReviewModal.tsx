@@ -2,7 +2,7 @@ import { requestErrorMessage } from '../errorMessage'
 import { connectOptionLabel } from './connectOptionLabel'
 import { ScrollArea } from '@trada/ui/scrollArea'
 import type { ReviewEvidenceField } from './InvoicePdfReview'
-import { AlertTriangle, Check, CheckCircle2, ChevronDown, ChevronUp, Pencil, Save, Send, Settings, X } from 'lucide-react'
+import { AlertTriangle, Check, CheckCircle2, Pencil, Save, Send, Settings, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Button, IconButton, TextAction } from '@trada/ui/controls'
 import { Field, NumericField, SelectField, TextAreaField } from '@trada/ui/form'
@@ -254,14 +254,6 @@ export function SubmissionReviewModal({
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [dirty, open, orderedItems.length, saving])
 
-  function move(direction: -1 | 1) {
-    if (dirty) {
-      setLocalError('请先保存或撤销当前字段修改，再切换发票。')
-      return
-    }
-    setCurrentIndex((index) => Math.max(0, Math.min(orderedItems.length - 1, index + direction)))
-  }
-
   async function saveDraft(confirmAfterSave = false) {
     const input = draft
     if (!currentItem || mutationsDisabled) return
@@ -472,20 +464,13 @@ export function SubmissionReviewModal({
           <div className="submission-review__revision-note" role="status"><small>沿原审批重新提交{revision?.serialNumber ? `（编号 ${revision.serialNumber}）` : ''}，审批连接和审批流程保持不变。</small>{revision?.returnReason ? <small>退回意见：{revision.returnReason}</small> : null}</div>
         </section> : null}
         <section aria-label="预览与提交操作" className="submission-review__preview-controls">
-          <header className="submission-review__toolbar">
-            <div>
-              <strong>{currentIndex + 1} / {orderedItems.length}</strong>
-              <span>{reviewedIds.size} 张已核对</span>
-              <small>使用键盘 ↑ / ↓ 切换发票</small>
-            </div>
-            <div>
-              <IconButton disabled={currentIndex === 0 || dirty || saving} icon={<ChevronUp aria-hidden="true" size={16} />} label="上一张发票" onClick={() => move(-1)} />
-              <IconButton disabled={currentIndex === orderedItems.length - 1 || dirty || saving} icon={<ChevronDown aria-hidden="true" size={16} />} label="下一张发票" onClick={() => move(1)} />
-            </div>
-          </header>
           <div className="submission-review__actions">
-            <div className="submission-review__invoice-dots" aria-label="发票复核进度">{orderedItems.map((item, index) => <button aria-label={`查看第 ${index + 1} 张发票：${item.original_filename}`} className={index === currentIndex ? 'is-current' : reviewedIds.has(item.id) ? 'is-reviewed' : ''} key={item.id} type="button" onClick={() => { if (!dirty) setCurrentIndex(index); else setLocalError('请先保存或撤销当前字段修改，再切换发票。') }}>{reviewedIds.has(item.id) ? <Check aria-hidden="true" size={12} /> : index + 1}</button>)}</div>
-            <div>
+            <div className="submission-review__nav">
+              <div className="submission-review__invoice-dots" aria-label="发票复核进度">{orderedItems.map((item, index) => <button aria-label={`查看第 ${index + 1} 张发票：${item.original_filename}`} className={index === currentIndex ? 'is-current' : reviewedIds.has(item.id) ? 'is-reviewed' : ''} key={item.id} type="button" onClick={() => { if (!dirty) setCurrentIndex(index); else setLocalError('请先保存或撤销当前字段修改，再切换发票。') }}>{reviewedIds.has(item.id) ? <Check aria-hidden="true" size={12} /> : index + 1}</button>)}</div>
+              <span className="submission-review__reviewed-count">{reviewedIds.size} 张已核对</span>
+              <small className="submission-review__keyboard-hint">使用键盘 ↑ / ↓ 切换发票</small>
+            </div>
+            <div className="submission-review__primary-action">
               <Button disabled={primaryActionDisabled} icon={allReviewed ? <Send size={14} /> : <Check size={14} />} loading={allReviewed && submitting} variant={allReviewed ? 'primary' : 'secondary'} onClick={handlePrimaryAction}>{primaryActionLabel}</Button>
             </div>
           </div>
