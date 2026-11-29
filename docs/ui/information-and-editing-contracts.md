@@ -15,7 +15,7 @@
 
 同一查询的后台刷新默认保留当前内容、筛选、滚动位置和下钻上下文。网络或 5xx 造成的新数据不可得时，App 可以保留最近一次已确认结果，但必须显示数据待确认和更新时间；4xx 权限或参数拒绝则清除无权/无效结果并说明原因。刷新不得悄悄把建议值标为已生效，也不得用旧数据掩盖权限改变。
 
-现有公共请求基础位于 `trada/foundation/shared/src/browserTransport.ts`，会话门禁位于 `trada/design-system/src/sessionGuard.ts`。Stoka 的内容刷新实现和回归位于 `frontend/apps/stoka/src/components/ContentRefreshTransition.tsx`、`frontend/apps/stoka/src/components/ContentRefreshTransition.test.tsx`；每个新增刷新点由所属 App 覆盖成功、取消、5xx 保留和 4xx 清除的行为。
+现有公共请求基础位于 `trada/foundation/shared/src/browserTransport.ts`，会话门禁位于 `trada/design-system/src/sessionGuard.ts`，内容切换过渡为共享 `@trada/ui/motion` 的 `ContentRefreshTransition`。每个新增刷新点由所属 App 覆盖成功、取消、5xx 保留和 4xx 清除的行为。
 
 ## 编辑与 dirty 生命周期
 

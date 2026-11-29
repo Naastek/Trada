@@ -19,7 +19,7 @@ App 身份、端口、路径和生命周期以 `trada/foundation/shared/src/app-
 | 目录与运行时地图 | [docs/architecture/current-repo-map.md](docs/architecture/current-repo-map.md) |
 | 认证、账号、跨 App 身份 | [docs/architecture/auth-boundaries.md](docs/architecture/auth-boundaries.md) |
 | UI 与壳层规范 | [DESIGN.md](DESIGN.md)（硬约束速查）、[docs/ui/trada-ui-design-system.md](docs/ui/trada-ui-design-system.md)（完整规范） |
-| 核心业务规则（Stoka / Pacta / Richer） | [stoka-rules](docs/domain/stoka-rules.md)、[Pacta 说明](backend/apps/pacta/README.md)、[richer-rules](docs/domain/richer-rules.md) |
+| 核心业务规则（Stoka / Pacta / Richer） | [stoka-rules](docs/domain/stoka-rules.md)、[pacta-rules](docs/domain/pacta-rules.md)、[richer-rules](docs/domain/richer-rules.md)（其余应用见 [docs/README.md](docs/README.md#产品与业务)） |
 | 发布、回滚、备份 | [docs/runbooks/release-quickstart.md](docs/runbooks/release-quickstart.md) |
 | 全部文档索引 | [docs/README.md](docs/README.md) |
 

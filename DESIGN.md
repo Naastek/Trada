@@ -7,7 +7,7 @@
 - **工具优先、高密度运营工作台**：首屏直接进入业务工作区，不做营销页、大 Hero、装饰插画或低密度展示；交互数据表保持紧凑可读，不把表格行改造成卡片列表。
 - **主题与色彩**：消费 `@trada/ui/styles/tokens.css` 语义令牌与四套受控品牌预设——`turquoise`（松石绿，默认）、`indigo`（靛蓝）、`terracotta`（赭石）、`graphite`（石墨）；`ThemeProvider scheme` 提供受控明暗角色（账号偏好仅保存四品牌预设）。保留既有语义状态色与覆盖率色板，禁止各 App 私建主题或手写硬编码色值。
 - **字体与图标**：统一使用 `@trada/ui/styles/typography.css` 自托管字体栈（正文 Hanken Grotesk + Noto Sans SC、衬线标题 Newsreader + Noto Serif SC、等宽 Spline Sans Mono + Noto Sans SC、数字 Space Grotesk）；图标统一使用 `lucide-react`。
-- **壳层与几何**：桌面侧栏展开 `184px`、折叠 `72px`，小屏断点 `1023px`（手机底部抽屉/弹层断点 `767px`）；正文 `13px` / `1.5`，辅助文字 ≥ `12px`；控件高度 `--trada-control-height`（桌面 `32px`，窄屏/粗指针 `42px`，移动 Tab/菜单 ≥ `44px`）；面板圆角 `8px`、控件圆角 `6px`；单行横栏控件按等高轨道对齐，禁止混排带上方标签的双层表单字段、挤压按钮或拆字换行。
+- **壳层与几何**：桌面侧栏展开 `184px`、折叠 `72px`，小屏断点 `1023px`（手机底部抽屉/弹层断点 `767px`）；正文 `13px` / `1.5`，辅助文字 ≥ `12px`；控件高度 `--trada-control-height`（桌面 `32px`，窄屏/粗指针 `42px`，移动 Tab/菜单 ≥ `44px`）；面板圆角 `8px`、控件圆角 `6px`；单行横栏控件居中对齐于共享 `--trada-rail-height` 轨道，横栏内禁放带上方可见标签的双层表单字段，禁止挤压按钮或拆字换行。
 - **滚动条、弹窗与下拉交互**：全站及内部浮层统一使用 `@trada/ui` `ScrollArea`「贴边零压盖 + 常态纤细（`4px`）悬停/拖拽变宽（`8px`）」定制滚动条，禁止各 App 裸露原生溢出滚动条；弹窗高度与内容自适应视口不裁切；下拉与筛选候选支持拼音首字母/全拼快查，少量选项直接展开无冗余滚动条。
 - **窄屏表格与手机弹层**：全站手机/窄屏业务表格统一采用**可读列宽 + 冻结首列横滑**——由 `DataTableColumnGroup` 自动累加语义列最小宽度（`--trada-data-table-auto-min-width`），表头不截断，通过 `stickyFirstColumn` / `.trada-data-table--sticky-first-col` 固定首列并依托 `ScrollArea` 横滑态阴影平滑滚动；`Drawer` 窄屏默认转为底部抽屉（支持 `side="bottom"` / `mobilePlacement`），复杂表单 `Modal` 通过 `mobilePresentation="sheet"` 与列筛选 `FloatingPopover mobileSheet` 转为带安全区留白的底部弹层。
 - **局部热更新与版本提示**：前端发布走静态分片热更新，不强行中断未刷新页面的操作；检测到新版本时通过右下角统一新版提示引导用户按需刷新。
@@ -25,7 +25,8 @@
 ## 交互与共享原语边界
 
 - 同类 UI 统一消费 `@trada/ui`（`AppShell`、`Page`、`Panel`/`Section`、`Modal`/`Drawer`、`Button`/`TextAction`/`IconButton`、`Field`/`SelectField`/`ChoiceSelectControl`/`Checkbox`/`Switch`/`FileInput`、`TableEmptyState`/`DataTableColumnGroup`/`TableToolbar`、`FloatingPopover`、`SyncStatusBar`、`ToastProvider`、`FullscreenState`）；业务侧禁止手写原生 `<select>`、`<input type="checkbox">`、`<input type="file">` 或复制壳层、弹窗、浮层 CSS。
-- 下拉与菜单浮层统一由点击/键盘触发（`@trada/ui/floating`），不引入悬停展开的多级子菜单；列表筛选采用顶部搜索加表头列漏斗筛选。
+- 下拉与菜单浮层统一由点击/键盘触发（`@trada/ui/floating`），不引入悬停展开的多级子菜单；清单筛选采用 `TableToolbar` 单行工具条（`SearchField` + 无标签 `ChoiceSelectControl` / `SegmentedControl`）或表头列漏斗筛选，状态、URL 与查询由 App 持有。
+- 数字、金额、数量、百分比与日期时间统一使用 `@trada/ui/format`（精度、单位、ISO 币种、时区由 App 契约传入，缺失值统一显示 `—`，数值列右对齐，严禁跨币种直接相加）。
 - 危险操作（删除、移除、重置密码）从入口到确认均声明危险语义，并与常用新建/编辑分区；表格单元格禁止带「查看」文案的标签按钮；中高危批量/不可逆动作优先复用共享长按防误触原语 `HoldConfirmButton` 或 `ConfirmDialog confirmMode="hold"`（保持等高控件几何，绝不收缩变形）。
 - 共享高频微交互与语义加载统一消费 `@trada/ui` 原语：`CopyButton`（原位滚轮翻字与动态 `getValue` 取值）、`LoadingState` / `FullscreenState`（`motif="ring" | "document" | "sync" | "stack"` 四类纯 CSS 语义加载）、`Button`（内嵌 `progress` 进度环与 `done` 完成勾态）、`Switch`（滑块圆心品牌色墨滴铺展）、`NumericControl showStepper`（按住连续加速步进）及 `Field type="password"`（`revealable` 眨眼显隐与新密码场景 `showStrength` 四段语义强度条）；全部动效严格遵守四套受控主题令牌与 `prefers-reduced-motion: reduce` 静态清晰降级。
 - 视觉与交互调整不得改动业务权限、API 契约、持久化结构或业务计算口径。

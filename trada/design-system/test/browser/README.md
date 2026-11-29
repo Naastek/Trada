@@ -97,3 +97,11 @@ and browser output are never committed. The runner uses synthetic data, new
 loopback ports and empty env files; it closes owned browsers/services and retains
 its synthetic SQLite. A successful replay proves the specified frontend tasks,
 not real OAuth, backend RBAC, production behavior or every App workflow.
+
+## 布局回归（`navigation-width.mjs`）
+
+现有受影响检查扫描应用 CSS 对共享页面外沿和内容流的间距覆写。运行 `node trada/design-system/test/browser/navigation-width.mjs`，在 Chromium 中加载实际应用 CSS，覆盖折叠导航和软件切换、Stoka 筛选条边距、Label 窄屏操作。浏览器依赖通过 `TRADA_PLAYWRIGHT_MODULE` 指定。涉及特定权限、动态工具条或吸顶遮挡时，在真实页面按主规范「顶部工作区 Tab」规则复核。
+
+## 本地全 App 滚动回归（`scrolling-acceptance.mjs`）
+
+`trada/design-system/test/browser/scrolling-acceptance.mjs` 使用真实本地 App 与后端、已登录的隔离测试账号，不模拟 API 响应。通过 `TRADA_UI_ACCEPTANCE_BASE_URL` 指定本机入口，`TRADA_UI_ACCEPTANCE_STORAGE_STATE` 指定私有 Playwright 会话文件，`TRADA_UI_ACCEPTANCE_OUTPUT` 指定全新且被 Git 忽略的证据目录；Playwright 路径可用既有 `TRADA_PLAYWRIGHT_MODULE` 指定。带参数的页面必须通过 `TRADA_UI_ACCEPTANCE_FIXTURES` 提供真实 URL 状态、目标元素及身份参数断言；未提供的参数场景明确记为 skipped，不能计入通过。`--focus` 只运行纸内编辑焦点、窄屏吸顶和已提供的业务详情 Tab 回归，不能替代全量验收。运行 `node trada/design-system/test/browser/scrolling-acceptance.mjs`，检查全部运行 App 的桌面和窄屏页面、下拉键盘可见性、搜索清除、移动导航与原生滚动遗漏，并记录运行前后源码指纹。目录路由中需要真实对象 ID 的详情仍须准备对应样例，不能把缺少对象时的回退页面计作详情验收。

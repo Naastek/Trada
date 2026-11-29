@@ -1,6 +1,6 @@
 # 组件反馈、筛选和原件关联使用说明
 
-本说明记录已实现的 `@trada/ui` 接口，服从[唯一 UI 规范](../ui/trada-ui-design-system.md)。采用来源与实测边界见融合执行记录。共享组件只管理呈现和交互，业务校验、请求、权限、URL、金额和来源可信度由 App 持有。
+本说明记录已实现的 `@trada/ui` 接口，服从[唯一 UI 规范](../ui/trada-ui-design-system.md)。共享组件只管理呈现和交互，业务校验、请求、权限、URL、金额和来源可信度由 App 持有。
 
 ## 保存按钮
 
@@ -57,7 +57,7 @@ import { TableToolbar } from '@trada/ui/table'
 
 列头三态排序使用 `TableSortHeader`（`asc -> desc -> none` 与 `tableAriaSort`），数值区间漏斗使用 `TableFilterNumber`（基于 `NumericControl`），单行溢出按需提示使用 `TruncatedCell`（仅在 `scrollWidth > clientWidth` 时展示浮层），矩阵键盘协议使用 `resolveGridKeyAction` 与 `.trada-cell-wash` 900ms 微光动画；`DataTableColumnWidth` 新增 `amount` 语义列宽，数值列配合 `data-align="right"` 或 `.trada-data-table__cell--numeric` 右对齐并启用 `tabular-nums`。
 
-多个查询参数必须在一个 reset 回调中原子更新。不能连续调用两个都读取旧 URL 闭包的 setter，否则后一次可能恢复前一次刚清除的筛选。Folio 保留排序与印章签名表布局；FormDesk 保留 A4 纸面与多车快编并接入 `NumericControl` 与折叠卡展开聚焦；Richer 保留三排多栏合同登记、带说明虚线附件上传框与原合同分组口径；Stoka 保留左侧产品栏矩阵与跨年表头并接入四向键盘、`trada-cell-wash` 微光与离开守卫。`TableToolbar` 不构成新的表格数据引擎，也没有添加虚拟化。
+多个查询参数必须在一个 reset 回调中原子更新。不能连续调用两个都读取旧 URL 闭包的 setter，否则后一次可能恢复前一次刚清除的筛选。各 App 保留的业务布局（如纸张预览、合同录入、矩阵）见各自 `docs/domain/<app>-rules.md` 的「UI 规范适配」。`TableToolbar` 不构成新的表格数据引擎，也没有添加虚拟化。
 
 ## 原件关联
 
@@ -72,7 +72,7 @@ import { DocumentViewportToolbar, EvidenceMarker, FieldProvenance, useEvidenceSy
 
 `EvidenceMarker` 是有名称的原生 `button type="button"`，支持键盘激活、选中、禁用与 `tone: 'neutral' | 'match' | 'warning' | 'conflict'` 语义分级（待复核/冲突默认附带非色彩角标图标）。`FieldProvenance` 提供紧凑来源标签（`extracted / ai / derived / edited / needs-review`），点击浮层展示真实原文片段、位置、`定位原件` 与 `恢复原值`，严禁编造百分比置信度。`DocumentViewportToolbar` 提供 `32px` 单轨页码、缩放（含 `Ctrl/Cmd + =/-/0` 快捷键）、适应宽度与异常项快跳（`Alt + ↑/↓`）。`useEvidenceSync` 仅通过预览容器的 `scrollTo` / `scrollTop` / `scrollLeft` 定位目标锚点，绝不调用整页 `scrollIntoView`。App 提供来源 ID、页码、坐标、可见内容与激活回调；共享层不读取原件、不生成置信度、不推断财务结论。
 
-Expenses 只把唯一匹配的发票类别、总额、税额标记接到当前编辑字段；模糊匹配仍保留被动高亮。字段到 PDF 的定位只滚动预览内部容器；原件标记到字段只改变焦点，不保存值、不替代提交确认。切换票据时清除旧选中。Buttercheck 使用同一交互原语，仍由自己的证据图层持有坐标和生命周期。
+各 App 接入证据原语时，哪些字段可激活、何为唯一匹配、切换对象时是否清除选中，均由 App 在 `docs/domain/<app>-rules.md` 登记；共享层只保证定位只滚动预览内部容器、跳转只改变焦点、不写入业务值。
 
 ## 主题与动效
 
