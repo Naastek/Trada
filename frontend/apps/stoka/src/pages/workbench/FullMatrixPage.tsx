@@ -535,7 +535,7 @@ export function FullMatrixPage({
         {rangeTruncated ? <p className="muted" role="status">供需明细表的观察范围超过矩阵容量；当前矩阵仅保留 {displayDate(from)} 至 {displayDate(to)}。完整范围仍保留在供需明细表。</p> : null}
         {matrix.truncated ? <p className="muted" role="status">当前显示 {rows.length} / {matrix.totalRowCount} 个组合{urgencySort ? '，已优先显示最紧急的仓库和产品' : ''}；可筛选大仓或产品查看其余组合。</p> : null}
 
-        {initialMatrixLoading ? <LoadingState message="全盘透视加载中" /> : null}
+        {initialMatrixLoading ? <LoadingState motif="stack" message="全盘透视加载中" /> : null}
         {error ? <ErrorState message={lastSyncedAt ? `刷新失败，当前显示上次结果，数据待确认。${error}` : error} /> : null}
         {!loading && !error && !hasRows ? <EmptyState title="暂无可透视组合" /> : null}
 

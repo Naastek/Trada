@@ -1,10 +1,20 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { emptyData, type AppData, type User } from '../../types'
 import { SystemSettingsPage } from './SystemSettingsPage'
+
+async function holdConfirm(button: HTMLElement) {
+  vi.useFakeTimers()
+  try {
+    fireEvent.pointerDown(button, { button: 0, pointerId: 1, pointerType: 'mouse' })
+    await act(async () => { await vi.advanceTimersByTimeAsync(950) })
+  } finally {
+    vi.useRealTimers()
+  }
+}
 
 const settingsResponsiveStyles = readFileSync(resolve(__dirname, '../../styles/settings-responsive.css'), 'utf8')
 const settingsSource = readFileSync(resolve(__dirname, 'SystemSettingsPage.tsx'), 'utf8')
@@ -199,7 +209,7 @@ describe('SystemSettingsPage', () => {
     await actor.click(await screen.findByRole('button', { name: '恢复' }))
     const dialog = await screen.findByRole('dialog', { name: '确认恢复备份' })
     await actor.type(within(dialog).getByRole('textbox'), '确认恢复')
-    await actor.click(within(dialog).getByRole('button', { name: '恢复备份' }))
+    await holdConfirm(within(dialog).getByRole('button', { name: '恢复备份' }))
     await actor.click(screen.getByRole('tab', { name: '计划配置' }))
     await act(async () => { complete(new Response(JSON.stringify({ ok: true }), { status: 200 })) })
     await waitFor(() => expect(onRestoreCompleted).toHaveBeenCalledTimes(1))
@@ -335,7 +345,7 @@ describe('SystemSettingsPage', () => {
     await user.click(screen.getByRole('button', { name: '恢复' }))
     const dialog = await screen.findByRole('dialog', { name: '确认恢复备份' })
     await user.type(within(dialog).getByRole('textbox'), '确认恢复')
-    await user.click(within(dialog).getByRole('button', { name: '恢复备份' }))
+    await holdConfirm(within(dialog).getByRole('button', { name: '恢复备份' }))
 
     await waitFor(() => expect(onRestoreCompleted).toHaveBeenCalledTimes(1))
     expect(reload).not.toHaveBeenCalled()
@@ -368,7 +378,7 @@ describe('SystemSettingsPage', () => {
     await user.click(screen.getByRole('button', { name: '恢复' }))
     const dialog = await screen.findByRole('dialog', { name: '确认恢复备份' })
     await user.type(within(dialog).getByRole('textbox'), '确认恢复')
-    await user.click(within(dialog).getByRole('button', { name: '恢复备份' }))
+    await holdConfirm(within(dialog).getByRole('button', { name: '恢复备份' }))
 
     await waitFor(() => expect(toastMessages).toContain('恢复事务已回滚'))
     expect(onRestoreCompleted).not.toHaveBeenCalled()
@@ -419,7 +429,7 @@ describe('SystemSettingsPage', () => {
       await user.click(screen.getByRole('button', { name: '恢复' }))
       const dialog = await screen.findByRole('dialog', { name: '确认恢复备份' })
       await user.type(within(dialog).getByRole('textbox'), '确认恢复')
-      await user.click(within(dialog).getByRole('button', { name: '恢复备份' }))
+      await holdConfirm(within(dialog).getByRole('button', { name: '恢复备份' }))
     }
 
     await waitFor(() => {

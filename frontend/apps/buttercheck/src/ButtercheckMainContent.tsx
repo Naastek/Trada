@@ -5,7 +5,7 @@ import { ScrollArea } from '@trada/ui/scrollArea'
 import { DocumentViewportToolbar, EvidenceMarker, type EvidenceTone } from '@trada/ui/evidence'
 import { DynamicSummary } from '@trada/ui/dynamicSummary'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
-import { Button, SegmentedControl } from '@trada/ui/controls'
+import { Button, HoldConfirmButton, SegmentedControl } from '@trada/ui/controls'
 import { FileInput, SelectField, TextAreaField } from '@trada/ui/form'
 import { PageActions } from '@trada/ui/layout'
 import { Modal, ModalActions, Page, Panel } from '@trada/ui/surfaces'
@@ -49,7 +49,7 @@ function EvidenceImage({ evidence, generation, label, tone = 'neutral', onReady,
     void protectedBlob(evidence.imageUrl, generation).then((blob) => { if (!active) return; objectUrl = URL.createObjectURL(blob); setUrl(objectUrl) }).catch((cause: unknown) => { if (active) { setError(cause instanceof ApiError ? cause.message : '截图加载失败'); onReadyRef.current(readyKey, false) } }).finally(() => { if (active) setLoading(false) })
     return () => { active = false; if (objectUrl) URL.revokeObjectURL(objectUrl) }
   }, [attempt, evidence.fileId, evidence.id, evidence.imageUrl, generation])
-  if (loading) return <div className="butter-evidence butter-evidence--loading"><LoadingState message="正在加载原件截图…" /></div>
+  if (loading) return <div className="butter-evidence butter-evidence--loading"><LoadingState motif="document" message="正在加载原件截图…" /></div>
   if (error) return <div className="butter-evidence butter-evidence--error"><strong>截图不可用</strong><span>{error}</span><Button onClick={() => setAttempt((current) => current + 1)}>重试加载</Button></div>
   return <figure className="butter-evidence"><EvidenceMarker label={`放大：${label}，第 ${evidence.page} 页`} tone={tone} onActivate={() => onPreview(evidence, label, tone)}><img alt={`${label}，第 ${evidence.page} 页原件截图`} src={url} onError={() => { setError('截图无法显示'); onReady(`${evidence.fileId}:${evidence.id}`, false) }} onLoad={() => onReady(`${evidence.fileId}:${evidence.id}`, true)} /></EvidenceMarker><figcaption>{label}，第 {evidence.page} 页</figcaption></figure>
 }
@@ -140,7 +140,7 @@ export function ButtercheckMainContent({
       <Page title="为了黄油！" action={hasMaterials ? <PageActions><Button disabled={busy} icon={<Upload size={15} />} onClick={() => onSetDialog({ kind: 'upload' })}>补充资料</Button><Button disabled={busy} variant="danger-subtle" onClick={() => { onClearError(); onSetDialog({ kind: 'restart' }) }}>重新开始</Button></PageActions> : undefined}>
           {error && dialog?.kind !== 'restart' ? <ErrorState message={error} action={<Button onClick={onClearError}>关闭</Button>} /> : null}
           {task && hasMaterials && backendGenerationValue ? (
-            <Suspense fallback={<LoadingState variant="page" message="正在加载核对明细…" />}>
+            <Suspense fallback={<LoadingState variant="page" motif="document" message="正在加载核对明细…" />}>
               <AttachmentOverview task={task} busy={busy} onOpen={onOpenOriginal} onRetry={(material) => onMutate(() => buttercheckApi.retry(task.id, task.revision, material.id, backendGenerationValue), '已重新开始处理资料')} onOpenEvidence={onOpenEvidence} />
               <Checks task={task} batch={batch} checks={checks} generation={backendGenerationValue} evidenceReady={evidenceReady} ready={onEvidenceReady} preview={onOpenEvidence} associate={(source) => onSetDialog({ kind: 'associate', source })} busy={busy} setBatch={onSetBatchId} />
             </Suspense>
@@ -200,7 +200,7 @@ export function ButtercheckMainContent({
         {error ? <ErrorState message={error} /> : null}
         <ModalActions>
           <Button disabled={busy} onClick={() => onSetDialog(null)}>取消</Button>
-          <Button disabled={busy} variant="danger" loading={busy} onClick={onRestartCheck}>清除并重新开始</Button>
+          <HoldConfirmButton disabled={busy} variant="danger" loading={busy} onConfirm={onRestartCheck}>清除并重新开始</HoldConfirmButton>
         </ModalActions>
       </Modal>
       <Modal mobilePresentation="sheet" title="补充核对资料" open={dialog?.kind === 'upload'} onClose={onCloseSupplement}>

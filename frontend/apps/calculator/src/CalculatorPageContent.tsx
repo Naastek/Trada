@@ -74,7 +74,7 @@ export function CalculatorPageContent({
             <FormGrid onSubmit={(event) => event.preventDefault()}>
               <NumericField allowNegative={false} label={`买入单价（${input.currency} / ${unitLabel[input.unit]}）`} suffix={`${input.currency}/${unitLabel[input.unit]}`} value={input.purchasePrice} onChange={(value) => onUpdate('purchasePrice', value)} />
               <SelectField label="采购付款时间" value={customDays.purchase ? 'custom' : String(input.purchaseTerms.prepaymentDays)} onChange={(value) => { onCustomDaysChange((current) => ({ ...current, purchase: value === 'custom' })); if (value !== 'custom') onUpdate('purchaseTerms', { ...input.purchaseTerms, prepaymentDays: Number(value) }) }} options={PREPAYMENT_OPTIONS} sortOptions={false} />
-              {customDays.purchase ? <NumericField allowNegative={false} integer label="提前付款天数" suffix="天" value={input.purchaseTerms.prepaymentDays} onChange={() => undefined} onValueChange={(num) => { if (num !== null) onUpdate('purchaseTerms', { ...input.purchaseTerms, prepaymentDays: num }) }} /> : null}
+              {customDays.purchase ? <NumericField allowNegative={false} integer min={0} showStepper step={1} label="提前付款天数" suffix="天" value={input.purchaseTerms.prepaymentDays} onChange={() => undefined} onValueChange={(num) => { if (num !== null) onUpdate('purchaseTerms', { ...input.purchaseTerms, prepaymentDays: num }) }} /> : null}
               {input.purchaseTerms.prepaymentDays > 0 ? <NumericField allowNegative={false} label="预付款资金年利率（%）" suffix="%" value={input.purchaseTerms.annualRate} onChange={(value) => onUpdate('purchaseTerms', { ...input.purchaseTerms, annualRate: value })} /> : null}
             </FormGrid>
           </Panel>
@@ -82,7 +82,7 @@ export function CalculatorPageContent({
             <FormGrid onSubmit={(event) => event.preventDefault()}>
               <NumericField allowNegative={false} label={`卖出单价（${input.currency} / ${unitLabel[input.unit]}）`} suffix={`${input.currency}/${unitLabel[input.unit]}`} value={input.salePrice} onChange={(value) => onUpdate('salePrice', value)} />
               <SelectField label="销售回款时间" value={customDays.sale ? 'custom' : String(input.saleTerms.days)} onChange={(value) => { onCustomDaysChange((current) => ({ ...current, sale: value === 'custom' })); if (value !== 'custom') onUpdate('saleTerms', { ...input.saleTerms, days: Number(value) }) }} options={RECEIVABLE_OPTIONS} sortOptions={false} />
-              {customDays.sale ? <NumericField allowNegative={false} integer label="回款账期（天）" suffix="天" value={input.saleTerms.days} onChange={() => undefined} onValueChange={(num) => { if (num !== null) onUpdate('saleTerms', { ...input.saleTerms, days: num }) }} /> : null}
+              {customDays.sale ? <NumericField allowNegative={false} integer min={0} showStepper step={1} label="回款账期（天）" suffix="天" value={input.saleTerms.days} onChange={() => undefined} onValueChange={(num) => { if (num !== null) onUpdate('saleTerms', { ...input.saleTerms, days: num }) }} /> : null}
               {input.saleTerms.days > 0 ? <NumericField allowNegative={false} label="回款资金年利率（%）" suffix="%" value={input.saleTerms.annualRate} onChange={(value) => onUpdate('saleTerms', { ...input.saleTerms, annualRate: value })} /> : null}
             </FormGrid>
           </Panel>

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
 import { BUTTERCHECK_WORKSPACE_INVALID_EVENT, type Evidence, type Material, type Task } from './api'
@@ -153,7 +153,14 @@ describe('为了黄油！单工作台', () => {
     await screen.findByText('华东 2 月送货单.pdf')
     fireEvent.click(screen.getByRole('button', { name: '重新开始' }))
     await screen.findByText('将清除本次所有附件和核对结果，且无法恢复。')
-    fireEvent.click(screen.getByRole('button', { name: '清除并重新开始' }))
+    const holdConfirmButton = screen.getByRole('button', { name: '清除并重新开始' })
+    vi.useFakeTimers()
+    try {
+      fireEvent.pointerDown(holdConfirmButton, { button: 0, pointerId: 1, pointerType: 'mouse' })
+      await act(async () => { await vi.advanceTimersByTimeAsync(950) })
+    } finally {
+      vi.useRealTimers()
+    }
     await within(screen.getByRole('dialog', { name: '重新开始核对' })).findByText('重新开始失败，请重试。')
     expect(screen.getByText('华东 2 月送货单.pdf')).toBeInTheDocument()
   })
