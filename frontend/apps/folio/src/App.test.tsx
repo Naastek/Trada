@@ -1776,4 +1776,28 @@ describe('Folio catalog navigation state', () => {
     expect(within(createDialog).getByText('整份合同统一')).toBeInTheDocument()
     expect(within(createDialog).getByText('按产品分别设置')).toBeInTheDocument()
   })
+
+  it('renders an inline CopyButton for the record code and uses hold-confirm when archiving a referenced record', async () => {
+    window.history.replaceState(null, '', '/trada/folio/?view=groups&record=group-1')
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request, init?: RequestInit) => {
+      const target = String(url)
+      if (target.includes('/bootstrap')) return json(boot)
+      if (target.includes('/impact')) return json({ references: [{ kind: 'entities', id: 'entity-1', code: 'FE-000001', label: '主体甲' }] })
+      if (init?.method === 'PUT') return json({ record: { ...record, version: 2, fields: { ...record.fields, 资料状态: '归档' } } })
+      return json({ record, revisions: [] })
+    })
+    renderFolio()
+
+    const dialog = await screen.findByRole('dialog', { name: '编辑往来集团' })
+    const copyBtn = within(dialog).getByRole('button', { name: '复制编号 GRP-001' })
+    expect(copyBtn).toHaveClass('trada-copy-button')
+
+    fireEvent.click(within(dialog).getByRole('combobox', { name: '选择资料状态' }))
+    fireEvent.click(await screen.findByRole('option', { name: '归档' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: '保存资料' }))
+
+    const confirmDialog = await screen.findByRole('dialog', { name: '确认归档资料' })
+    const holdBtn = within(confirmDialog).getByRole('button', { name: '确认归档' })
+    expect(holdBtn).toHaveClass('trada-hold-button')
+  })
 })

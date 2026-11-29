@@ -96,6 +96,7 @@ describe('PassAuth Member Directory & Account Lifecycle', () => {
 
     await user.click(within(drawer).getByRole('button', { name: '生成一次性临时密码' }))
     const credDialog = await screen.findByRole('dialog', { name: '一次性临时密码已生成' })
+    expect(within(credDialog).getByRole('button', { name: '复制' })).toHaveClass('trada-copy-button')
     expect(within(credDialog).getByText('operator')).toBeInTheDocument()
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/passauth/accounts/auth-user-operator/temporary-password',
@@ -110,5 +111,23 @@ describe('PassAuth Member Directory & Account Lifecycle', () => {
     render(<App />)
     expect(await screen.findByRole('heading', { name: '登录与诊断' })).toBeInTheDocument()
     expect(window.location.search).toBe('?view=audit')
+  })
+
+  it('provides revealable password toggle and hold-confirm reset in member permission drawer', async () => {
+    const user = userEvent.setup()
+    mockFetchForAdmin()
+
+    render(<App />)
+    await openPermissionManagement(user)
+    const drawer = await openAccountDetail(user, 'operator', 'profile')
+
+    await user.click(within(drawer).getByRole('button', { name: '重置密码' }))
+    const resetDialog = await screen.findByRole('dialog', { name: /重置.*密码/ })
+    const passwordInput = within(resetDialog).getByLabelText(/新密码/) as HTMLInputElement
+    expect(passwordInput.type).toBe('password')
+
+    await user.click(within(resetDialog).getByRole('button', { name: '显示密码' }))
+    expect(passwordInput.type).toBe('text')
+    expect(within(resetDialog).getByRole('button', { name: '确认重置' })).toHaveClass('trada-hold-button')
   })
 })
