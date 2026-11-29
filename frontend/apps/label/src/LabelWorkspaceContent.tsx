@@ -7,7 +7,7 @@ import { Button, CopyButton, HoldConfirmButton, SegmentedControl, TextAction } f
 import { CheckboxField, Field, FormGrid, NumericField, SelectField, TextAreaField } from '@trada/ui/form'
 import { PageActions } from '@trada/ui/layout'
 import { Modal, ModalActions, Page, Panel } from '@trada/ui/surfaces'
-import { ErrorState, InlineStatus } from '@trada/ui/states'
+import { ErrorState, InlineStatus, LoadingState } from '@trada/ui/states'
 import { TOAST_EVENT } from './api'
 import { kindNames, makeField, makeTemplate, templatePlan, type Catalog, type Kind, type LabelContent, type LabelField, type Template } from './model'
 
