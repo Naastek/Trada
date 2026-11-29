@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { closestCenter, type CollisionDetection } from '@dnd-kit/core'
 import { describe, expect, it, vi } from 'vitest'
 import { ToastProvider } from '@trada/ui/toast'
@@ -358,7 +358,10 @@ describe('Workbench', () => {
     fireEvent.click(within(menu).getByRole('menuitem', { name: '删除所选项目' }))
 
     expect(await screen.findByRole('heading', { name: '删除所选发票' })).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '删除所选项目' }))
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    fireEvent.pointerDown(screen.getByRole('button', { name: '删除所选项目' }), { button: 0, pointerId: 1 })
+    await act(async () => { await vi.advanceTimersByTimeAsync(950) })
+    vi.useRealTimers()
 
     await waitFor(() => expect(api.deleteBatchItem).toHaveBeenNthCalledWith(1, batch.id, autoItem.id))
     expect(api.deleteBatchItem).toHaveBeenNthCalledWith(2, batch.id, exceptionItem.id)
@@ -377,7 +380,11 @@ describe('Workbench', () => {
     const board = screen.getByRole('region', { name: '分类审核看板' })
     fireEvent.contextMenu(within(board).getByText(autoItem.original_filename).closest('article')!)
     fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: '删除所选项目' }))
-    fireEvent.click(await screen.findByRole('button', { name: '删除所选项目' }))
+    const deleteConfirmButton = await screen.findByRole('button', { name: '删除所选项目' })
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    fireEvent.pointerDown(deleteConfirmButton, { button: 0, pointerId: 1 })
+    await act(async () => { await vi.advanceTimersByTimeAsync(950) })
+    vi.useRealTimers()
 
     await waitFor(() => expect(api.deleteBatchItem).toHaveBeenCalledWith(batch.id, autoItem.id))
     expect(screen.getByRole('toolbar', { name: '报销批次切换' })).toHaveClass('workbench-batch-tabs--locked')

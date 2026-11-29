@@ -179,7 +179,7 @@ export function FeishuInboxPage({ authUserId = null, isPlatformAdmin = false, op
     <ChoiceSelectControl allLabel="全部状态" ariaLabel="按审批状态筛选" label="审批状态" options={Object.entries(STATUS).map(([value, entry]) => ({ value, label: entry.label }))} selectedValues={statusFilter ? [statusFilter] : []} sortOptions={false} onSelectedValuesChange={(values) => setStatusFilter(values[0] ?? '')} />
   </TableToolbar>
   const content = (records: FeishuApprovalRecord[], totalCount: number, emptyMessage: string, showSubmitter = false) => loading
-    ? <LoadingState message="正在加载审批记录" />
+    ? <LoadingState motif="sync" message="正在加载审批记录" />
     : error
       ? <ErrorState message={error} action={<Button onClick={() => void load()}>重试</Button>} />
       : totalCount

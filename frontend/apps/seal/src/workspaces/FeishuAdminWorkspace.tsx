@@ -413,6 +413,7 @@ export function FeishuAdminWorkspace({ ref, active, assetFolders, stampLibraryAs
       title: '解除账号绑定',
       message: '解除后，新通过的飞书审批将无法推送给该 Trada 用户，直到重新绑定。',
       confirmLabel: '解除绑定',
+      confirmMode: 'hold',
     })
     if (!confirmed) return
     setIsSaving(true)
@@ -457,7 +458,7 @@ export function FeishuAdminWorkspace({ ref, active, assetFolders, stampLibraryAs
   return (
 <section className="feishu-admin-view" aria-label="飞书集成配置">
             {!feishuAdmin ? (
-              <LoadingState message="正在加载飞书集成配置…" />
+              <LoadingState motif="sync" message="正在加载飞书集成配置…" />
             ) : (
                   <Section title={creatingFeishuConnection ? '初始化飞书连接' : selectedFeishuConnection?.name ?? '飞书连接'} action={!creatingFeishuConnection ? <PageActions>
                     {editing
@@ -471,8 +472,8 @@ export function FeishuAdminWorkspace({ ref, active, assetFolders, stampLibraryAs
                     <Field disabled={!creatingFeishuConnection && Boolean(selectedFeishuConnectionId)} label="连接 ID" placeholder="tenant-a" value={feishuConnectionForm.id} onChange={(id) => setFeishuConnectionForm((current) => ({ ...current, id }))} />
                     <Field label="连接名称" placeholder="主体 A 飞书" value={feishuConnectionForm.name} onChange={(name) => setFeishuConnectionForm((current) => ({ ...current, name }))} />
                     <Field label="App ID" placeholder="cli_xxx" value={feishuConnectionForm.appId} onChange={(appId) => setFeishuConnectionForm((current) => ({ ...current, appId }))} />
-                    <Field autoComplete="new-password" label="App Secret" placeholder={selectedFeishuConnection?.appSecretConfigured || feishuDraftAutosave.secrets.appSecretConfigured ? '已安全保存；留空保持不变' : '必填'} type="password" value={feishuConnectionForm.appSecret} onChange={(appSecret) => setFeishuConnectionForm((current) => ({ ...current, appSecret }))} />
-                    <Field autoComplete="new-password" label="Verification Token" placeholder={selectedFeishuConnection?.verificationTokenConfigured || feishuDraftAutosave.secrets.verificationTokenConfigured ? '已安全保存；留空保持不变' : '必填'} type="password" value={feishuConnectionForm.verificationToken} onChange={(verificationToken) => setFeishuConnectionForm((current) => ({ ...current, verificationToken }))} />
+                    <Field autoComplete="new-password" label="App Secret" placeholder={selectedFeishuConnection?.appSecretConfigured || feishuDraftAutosave.secrets.appSecretConfigured ? '已安全保存；留空保持不变' : '必填'} revealable type="password" value={feishuConnectionForm.appSecret} onChange={(appSecret) => setFeishuConnectionForm((current) => ({ ...current, appSecret }))} />
+                    <Field autoComplete="new-password" label="Verification Token" placeholder={selectedFeishuConnection?.verificationTokenConfigured || feishuDraftAutosave.secrets.verificationTokenConfigured ? '已安全保存；留空保持不变' : '必填'} revealable type="password" value={feishuConnectionForm.verificationToken} onChange={(verificationToken) => setFeishuConnectionForm((current) => ({ ...current, verificationToken }))} />
                     <Field label="Tenant Key（可选）" value={feishuConnectionForm.tenantKey} onChange={(tenantKey) => setFeishuConnectionForm((current) => ({ ...current, tenantKey }))} />
                     <Field label="审批定义编码（Approval Code）" value={feishuConnectionForm.approvalCode} onChange={(approvalCode) => setFeishuConnectionForm((current) => ({ ...current, approvalCode }))} />
                     <Field label="OAuth 回调地址" placeholder="https://.../oauth/callback" value={feishuConnectionForm.oauthRedirectUrl} onChange={(oauthRedirectUrl) => setFeishuConnectionForm((current) => ({ ...current, oauthRedirectUrl }))} />

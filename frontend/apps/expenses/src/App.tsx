@@ -328,7 +328,7 @@ export default function App() {
     finally { setSaving(false) }
   }
   async function removeCategory(category: RuleCategory) {
-    if (!(await confirm({ title: '删除报销类目', message: `确定删除“${category.name}”吗？此操作不可恢复。`, confirmLabel: '删除' }))) return
+    if (!(await confirm({ title: '删除报销类目', message: `确定删除“${category.name}”吗？此操作不可恢复。`, confirmLabel: '删除', confirmMode: 'hold' }))) return
     try { await deleteCategory(category.name); await loadState() }
     catch (cause) {
       if (isRuleWritePartialFailure(cause)) { await loadState(); setError('报销类目已删除并自动备份；待处理项目自动重算尚未完成，请稍后重试。') }
@@ -344,7 +344,7 @@ export default function App() {
     finally { setRuleBackupsLoading(false) }
   }
   async function startImport() {
-    if (!importFile || !(await confirm({ title: '导入规则备份', message: '导入将替换当前保存的规则调整。', impact: ['请确认备份文件内容无误。'], confirmLabel: '确认导入' }))) return
+    if (!importFile || !(await confirm({ title: '导入规则备份', message: '导入将替换当前保存的规则调整。', impact: ['请确认备份文件内容无误。'], confirmLabel: '确认导入', confirmMode: 'hold' }))) return
     setSaving(true); setError('')
     try { await importRules(importFile); setImportFile(null); setRuleTransferOpen(false); await loadState() }
     catch (cause) {
@@ -478,10 +478,10 @@ export default function App() {
     )
   }
   if (!state) return <FullscreenState><ErrorState message={error || 'Expenses 加载失败'} action={<Button onClick={() => void loadBootstrap()}>重试</Button>} /></FullscreenState>
-  if ((view === 'feishu' || view === 'feishu-identities') && !integrationEmbed) return <FullscreenState loading><LoadingState message="正在打开飞书集成…" /></FullscreenState>
+  if ((view === 'feishu' || view === 'feishu-identities') && !integrationEmbed) return <FullscreenState loading motif="sync"><LoadingState motif="sync" message="正在打开飞书集成…" /></FullscreenState>
   const integrationContent = view === 'feishu' || view === 'feishu-identities' ? (
       <main className="expenses-integration-embed"><Page title="Expenses 飞书集成" action={view === 'feishu-identities' ? <Button icon={<ArrowLeft size={15} />} onClick={() => navigateTo('feishu')}>返回飞书集成</Button> : undefined}>
-        <Suspense fallback={<LoadingState variant="page" message="正在加载飞书集成…" />}>
+        <Suspense fallback={<LoadingState motif="sync" variant="page" message="正在加载飞书集成…" />}>
           {view === 'feishu' ? <FeishuIntegrationPage categories={categories.map((category) => category.name)} isPlatformAdmin={isPlatformAdmin} preferredConnectionId={preferredFeishuConnectionId} onConnectionChange={setPreferredFeishuConnectionId} onRegisterLeaveGuard={(guard) => { feishuLeaveGuardRef.current = guard }} onOpenIdentityMappings={(connectionId) => { setPreferredFeishuConnectionId(connectionId); navigateTo('feishu-identities') }} /> : isPlatformAdmin ? <FeishuIdentityMappingsPage preferredConnectionId={preferredFeishuConnectionId} onConnectionChange={setPreferredFeishuConnectionId} /> : <EmptyState message="仅系统管理员可以管理账号绑定。" />}
         </Suspense>
       </Page>{confirmDialog}<SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${encodeURIComponent(feishuIntegrationHref('expenses'))}`} /></main>

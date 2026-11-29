@@ -34,7 +34,7 @@ export function InvoiceGroupApprovalModal({ batch, group, title, disabled, savin
     {saveError ? <ErrorState message={saveError} /> : null}
     {!connectionId ? <EmptyState message="请先选择本次报销的飞书组织和流程。" />
       : loadError ? <ErrorState message={loadError} action={<Button onClick={() => { setLoadError(''); setAttempt((value) => value + 1) }}>重试</Button>} />
-      : !fields ? <LoadingState message="正在加载可关联的飞书审批…" />
+      : !fields ? <LoadingState motif="sync" message="正在加载可关联的飞书审批…" />
       : !fields.length ? <EmptyState message="当前报销流程无法为此组绑定单张审批。" />
       : fields.map((field) => {
         const saved = group.bindings[field.widgetId]

@@ -241,7 +241,7 @@ export function PreferencesPage({ authUserId = null, onDirtyChange }: { authUser
           />
         ) : null}
         {receiptLoading ? (
-          <LoadingState message="正在加载收款账户…" />
+          <LoadingState motif="sync" message="正在加载收款账户…" />
         ) : (
           <div className="stack stack--compact">
             <TextAreaField
@@ -334,7 +334,7 @@ export function PreferencesPage({ authUserId = null, onDirtyChange }: { authUser
           />
         ) : null}
         {feishuLoading ? (
-          <LoadingState message="正在加载报销流程…" />
+          <LoadingState motif="sync" message="正在加载报销流程…" />
         ) : currentDefault ? (
           <div className="stack stack--compact">
             <p className="muted">

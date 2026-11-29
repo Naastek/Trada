@@ -440,7 +440,7 @@ export function SubmissionReviewModal({
         <section className="submission-review__connection" aria-label="本次审批连接">
           {connectionId ? <small role="status">{isRevision ? '沿原审批重新提交，审批连接和审批流程保持不变。' : `提交至：${selectedConnectionName}`}</small> : null}
         </section>
-        {error ? <ErrorState message={error} action={onRetry ? <Button onClick={onRetry}>重新加载</Button> : undefined} /> : loadingConnection ? <LoadingState message="正在加载飞书提交信息…" /> : <p>请关闭窗口，在批次顶部选择报销流程。</p>}
+        {error ? <ErrorState message={error} action={onRetry ? <Button onClick={onRetry}>重新加载</Button> : undefined} /> : loadingConnection ? <LoadingState motif="sync" message="正在加载飞书提交信息…" /> : <p>请关闭窗口，在批次顶部选择报销流程。</p>}
         <Button onClick={onClose}>取消</Button>
       </ScrollArea>
     </Modal>
