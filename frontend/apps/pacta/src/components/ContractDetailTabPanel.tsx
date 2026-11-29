@@ -13,7 +13,7 @@ import {
 } from 'lucide-react'
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { TRADA_API_BASE_PATHS } from '@trada/shared/runtimeTopology'
-import { Button, SegmentedControl, TextAction } from '@trada/ui/controls'
+import { Button, CopyButton, SegmentedControl, TextAction } from '@trada/ui/controls'
 import { PageActions, TableActions } from '@trada/ui/layout'
 import { EmptyState, ErrorState, LoadingState, MicroStatus } from '@trada/ui/states'
 import { Page, useConfirmDialog } from '@trada/ui/surfaces'
@@ -351,7 +351,7 @@ export function ContractDetailTabPanel({
       {editMode ? (
         <section className="panel pacta-contract-detail__editor-panel">
           {loadingDetail && !detailContract ? (
-            <LoadingState message="正在加载合同编辑表单…" />
+            <LoadingState motif="document" message="正在加载合同编辑表单…" />
           ) : detailError || !bootstrap || !detailContract || !editForm ? (
             <ErrorState
               message={detailError || '无法加载合同编辑表单'}
@@ -387,7 +387,12 @@ export function ContractDetailTabPanel({
           {/* 1. 合同头与关联概览 */}
           <section className="panel pacta-contract-detail__overview">
             <div className="pacta-contract-detail__head-meta">
-              {resolvedCode ? <span className="pacta-row-code">{resolvedCode}</span> : null}
+              {resolvedCode ? (
+                <span className="pacta-code-inline">
+                  <span className="pacta-row-code">{resolvedCode}</span>
+                  <CopyButton iconOnly label={`复制合同号 ${resolvedCode}`} value={resolvedCode} />
+                </span>
+              ) : null}
               <span
                 className={`pacta-kind-label ${
                   resolvedKind === 'sale'
@@ -725,7 +730,10 @@ export function ContractDetailTabPanel({
                   pixelWidth: 168,
                   render: (order) => (
                     <div className="pacta-cell-stack">
-                      <span className="pacta-row-code">{order.batchCode}</span>
+                      <span className="pacta-code-inline">
+                        <span className="pacta-row-code">{order.batchCode}</span>
+                        <CopyButton iconOnly label={`复制批次号 ${order.batchCode}`} value={order.batchCode} />
+                      </span>
                       {order.allocationMode === 'cross_contract_split' ? (
                         <MicroStatus tone="warning">跨合同拆分</MicroStatus>
                       ) : null}

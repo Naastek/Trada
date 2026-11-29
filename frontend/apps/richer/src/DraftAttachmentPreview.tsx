@@ -22,7 +22,7 @@ export function DraftAttachmentPreview({ draftId, attachment }: { draftId?: stri
     return () => { controller.abort(); if (objectUrl) URL.revokeObjectURL(objectUrl) }
   }, [draftId, attachmentId, retry])
   return <section className="richer-input-preview" aria-label="对照原件">
-    {!attachment ? <EmptyState title="对照原件填写" message="上传附件后可在这里查看，多个文件时选择本次主凭证。" /> : error ? <ErrorState message={error} action={<Button onClick={() => setRetry(value => value + 1)}>重试预览</Button>} /> : !preview ? <LoadingState message="正在载入原件…" /> : <>
+    {!attachment ? <EmptyState title="对照原件填写" message="上传附件后可在这里查看，多个文件时选择本次主凭证。" /> : error ? <ErrorState message={error} action={<Button onClick={() => setRetry(value => value + 1)}>重试预览</Button>} /> : !preview ? <LoadingState motif="document" message="正在载入原件…" /> : <>
       <strong>{attachment.fileName}</strong>
       {preview.mime.startsWith('image/') ? <img src={preview.url} alt={attachment.fileName} /> : <iframe src={preview.url} title={`原件预览：${attachment.fileName}`} />}
     </>}

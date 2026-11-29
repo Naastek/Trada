@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SealCaseRecord } from '../shared/types'
 import type { BootstrapPayload } from './api/client'
@@ -178,7 +178,10 @@ describe('Seal inbox task presentation and cleanup', () => {
     expect(options.map((option)=>option.textContent)).toEqual(['实体印章已用印', '不需要了', '文件上传错误，重新走流程'])
     fireEvent.click(screen.getByRole('option',{name:reason}))
     expect(within(dialog).getByRole('button',{name:'关闭任务'})).toBeEnabled()
-    fireEvent.click(within(dialog).getByRole('button',{name:'关闭任务'}))
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    fireEvent.pointerDown(within(dialog).getByRole('button',{name:'关闭任务'}), { button: 0, pointerId: 1 })
+    await act(async () => { await vi.advanceTimersByTimeAsync(950) })
+    vi.useRealTimers()
     await waitFor(()=>expect(fetchMock).toHaveBeenCalledWith('/trada/seal/api/cases/attachment-1/close',expect.objectContaining({method:'POST',body:JSON.stringify({reason})})))
     if(fails){
       expect(await within(dialog).findByText('任务正在归档，请稍后重试')).toBeInTheDocument()

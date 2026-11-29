@@ -461,6 +461,7 @@ export function OrgRoleManager({ onOpenAccountPermissions }: OrgRoleManagerProps
         : '删除后不可恢复，确定删除此岗位模板吗？',
       confirmLabel: '删除模板',
       confirmVariant: 'danger',
+      confirmMode: 'hold',
     })
     if (!ok) return
     try {

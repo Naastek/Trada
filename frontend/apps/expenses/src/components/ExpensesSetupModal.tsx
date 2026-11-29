@@ -74,7 +74,7 @@ export function ExpensesSetupModal({
   const selectedDefaultConnection = eligibleConnections.find((connection) => connection.id === savedDefaultConnectionId)
   const feishuStepComplete = Boolean(selectedDefaultConnection)
   const renderBindingAction = () => {
-    if (!connectionOptionsLoaded || defaultConnectionLoading) return <LoadingState message="正在读取可绑定的飞书连接…" />
+    if (!connectionOptionsLoaded || defaultConnectionLoading) return <LoadingState motif="sync" message="正在读取可绑定的飞书连接…" />
     if (defaultConnectionError) return <ErrorState message={defaultConnectionError} action={<Button onClick={retryConnectionOptions}>重试</Button>} />
     if (!bindableConnections.length) {
       return isPlatformAdmin
@@ -95,7 +95,7 @@ export function ExpensesSetupModal({
     onClose={() => undefined}
   >
     {error ? <ErrorState message={error} action={<Button onClick={() => void onRefresh()}>重新检查</Button>} /> : null}
-    {loading ? <LoadingState message="正在检查报销配置…" /> : !status ? null : <>
+    {loading ? <LoadingState motif="sync" message="正在检查报销配置…" /> : !status ? null : <>
       <ol className="expenses-setup-steps">
         <li className={feishuStepComplete ? 'expenses-setup-step expenses-setup-step--complete' : 'expenses-setup-step'}>
           <div className="expenses-setup-step__icon">{feishuStepComplete ? <CheckCircle2 aria-hidden="true" size={18} /> : <Link2 aria-hidden="true" size={18} />}</div>
@@ -109,7 +109,7 @@ export function ExpensesSetupModal({
                   <p>请在「偏好设置」中选择日常使用的默认报销流程；提交前仍可临时选择其他流程。</p>
                   {defaultConnectionError ? <ErrorState message={defaultConnectionError} action={<Button onClick={() => void onRefresh()}>重新检查</Button>} /> : null}
                   {defaultConnectionLoading
-                    ? <LoadingState message="正在读取可用飞书连接…" />
+                    ? <LoadingState motif="sync" message="正在读取可用飞书连接…" />
                     : <Button icon={<Link2 size={15} />} variant="primary" onClick={onOpenFeishuSettings}>前往偏好设置</Button>}
                 </>
                 : renderBindingAction()}

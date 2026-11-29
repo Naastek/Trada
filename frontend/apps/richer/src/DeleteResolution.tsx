@@ -47,7 +47,7 @@ export function DeleteResolutionProvider({ boot, children, onRefresh, onInspect,
     if (completed || !target || !plan || !fresh || busyRef.current || plan.references.length || plan.reasons.length) return
     busyRef.current = true; setBusy(true)
     try {
-      const confirmed = await confirm({ title: `确认${verb}${deleteLabels[target.kind]}`, message: `确定${unlink ? '解除' : '永久删除'}“${target.name}”吗？`, impact: [target.kind === 'contractLinks' ? '只解除当前采销合同的关系，合同本身和历史资料会保留。' : target.kind === 'contracts' ? '合同、修订、执行依据和合同附件会一并删除，空的背靠背关系会解除。' : '只删除当前这一条记录，关联项需分别处理。', unlink ? '解除前会重新校验订单与成本引用；如需重新配对，请另行建立关系。' : '删除后不可恢复；系统将在删除时重新校验引用与权限。'], confirmLabel: unlink ? '确认解除' : '确认永久删除' })
+      const confirmed = await confirm({ title: `确认${verb}${deleteLabels[target.kind]}`, message: `确定${unlink ? '解除' : '永久删除'}“${target.name}”吗？`, impact: [target.kind === 'contractLinks' ? '只解除当前采销合同的关系，合同本身和历史资料会保留。' : target.kind === 'contracts' ? '合同、修订、执行依据和合同附件会一并删除，空的背靠背关系会解除。' : '只删除当前这一条记录，关联项需分别处理。', unlink ? '解除前会重新校验订单与成本引用；如需重新配对，请另行建立关系。' : '删除后不可恢复；系统将在删除时重新校验引用与权限。'], confirmLabel: unlink ? '确认解除' : '确认永久删除', confirmMode: 'hold', confirmVariant: 'danger' })
       if (!confirmed) return
       setError(''); setSuccess(''); setFresh(false)
       await deleteRecord(target)

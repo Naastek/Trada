@@ -89,7 +89,7 @@ export function FeishuIdentityMappingsPage({ preferredConnectionId = '', onConne
 
   const currentConnection = connections.find((connection) => connection.id === connectionId) ?? connections[0]
 
-  if (loading && !connections.length) return <LoadingState message="正在读取账号绑定…" />
+  if (loading && !connections.length) return <LoadingState motif="sync" message="正在读取账号绑定…" />
   return <div className="feishu-mappings">
     {error ? <ErrorState message={error} action={<Button onClick={() => setError('')}>关闭</Button>} /> : null}
     {notice ? <SuccessState message={notice} /> : null}

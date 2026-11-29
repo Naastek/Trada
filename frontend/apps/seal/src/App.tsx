@@ -14,7 +14,7 @@ import { TRADA_DEPLOY_BASE_PATHS,TRADA_LOGIN_PATH } from '@trada/shared/runtimeT
 import { appBrandFor, appSwitchOptionsFor } from '@trada/ui/appSwitch'
 import { SessionExpiredDialog,AccessDeniedScreen as SharedAccessDeniedScreen,PassAuthRedirectScreen as SharedPassAuthRedirectScreen,} from '@trada/ui/authScreens'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
-import { Button,TextAction } from '@trada/ui/controls'
+import { Button,HoldConfirmButton,TextAction } from '@trada/ui/controls'
 import { displayRemark } from '@trada/ui/displayRemark'
 import { SelectField } from '@trada/ui/form'
 import { PendingCountBadge } from '@trada/ui/pendingCount'
@@ -661,9 +661,9 @@ export default function App() {
     return <AccessDeniedPage message={error || '请联系系统管理员在 PassAuth（账号）开通 Seal（用印）访问权限。'} />
   }
 
-  if (activeView === 'feishu' && !integrationEmbed) return <FullscreenState loading><LoadingState message="正在打开飞书集成…" /></FullscreenState>
+  if (activeView === 'feishu' && !integrationEmbed) return <FullscreenState loading motif="sync"><LoadingState motif="sync" message="正在打开飞书集成…" /></FullscreenState>
   const integrationContent = activeView === 'feishu' ? (
-    <Suspense fallback={<FullscreenState loading><LoadingState message="正在打开飞书集成…" /></FullscreenState>}>
+    <Suspense fallback={<FullscreenState loading motif="sync"><LoadingState motif="sync" message="正在打开飞书集成…" /></FullscreenState>}>
       <FeishuView
         canOpenFeishu={canOpenView('feishu')}
         bootstrap={bootstrap}
@@ -1070,7 +1070,7 @@ export default function App() {
             {closeTaskError ? <ErrorState title="任务未关闭" message={closeTaskError} /> : null}
             <ModalActions align="end">
               <Button disabled={isSaving} onClick={() => setClosingTask(null)}>取消</Button>
-              <Button disabled={isSaving || !closeReason.trim()} variant="danger" onClick={() => void closeFeishuTask()}>关闭任务</Button>
+              <HoldConfirmButton disabled={isSaving || !closeReason.trim()} loading={isSaving} variant="danger" onConfirm={() => void closeFeishuTask()}>关闭任务</HoldConfirmButton>
             </ModalActions>
           </> : null}
         </Modal>

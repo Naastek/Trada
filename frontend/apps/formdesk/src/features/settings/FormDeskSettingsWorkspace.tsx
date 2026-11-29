@@ -119,7 +119,7 @@ function CustomerPermissionsPanel({
     <Panel title="账号客户权限">
       <Stack>
         <p>控制各成员在制单台可见与可选用的 Folio 往来主体（客户）范围；系统管理员默认可见全部客户。</p>
-        {loading ? <LoadingState message="正在加载客户权限…" /> : null}
+        {loading ? <LoadingState motif="sync" message="正在加载客户权限…" /> : null}
         {error ? <ErrorState message={error} /> : null}
         {!loading && data ? (
           <>

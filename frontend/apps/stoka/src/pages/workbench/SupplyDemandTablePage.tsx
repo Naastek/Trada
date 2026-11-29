@@ -690,7 +690,7 @@ export function SupplyDemandTablePage({ data, user, embedded = false, planModel 
       {response && alertFreshnessStatus === 'stale' ? <div className="supply-demand-notice" role="status">预警批次已过期：当前表格仍读取现有库存、订单和计划快照；刷新只重新读取，不会重新计算预警。{response.calculationFreshness.message ? ` ${response.calculationFreshness.message}` : ''}</div> : null}
       {alertFreshnessStatus === 'missing' ? <div className="supply-demand-notice" role="status">当前没有可用的预警批次：供需行仍可读取；预警统计和风险级别可能不完整。</div> : null}
       {response && response.businessDate !== today() ? <div className="supply-demand-notice" role="status">本快照基准日为 {displayDate(response.businessDate)}，已跨业务日，请刷新以避免跨午夜混用结果。</div> : null}
-      {loading && !response ? <LoadingState message="正在读取供需快照" /> : null}
+      {loading && !response ? <LoadingState motif="sync" message="正在读取供需快照" /> : null}
       {error ? <ErrorState title="供需明细表加载失败" message={response ? `刷新失败，当前显示上次结果，数据待确认。${error}` : error} action={<Button onClick={() => void reload()}>重试</Button>} /> : null}
       {response ? <>
         <DynamicSummary

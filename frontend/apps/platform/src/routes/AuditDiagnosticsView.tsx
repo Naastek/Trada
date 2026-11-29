@@ -203,7 +203,7 @@ export function AuditDiagnosticsView() {
           )}
         </>
       ) : connLoading && connections.length === 0 ? (
-        <LoadingState message="正在检测各业务模块连接..." />
+        <LoadingState motif="sync" message="正在检测各业务模块连接..." />
       ) : connError ? (
         <ErrorState message={connError} action={<Button onClick={() => void loadConnections()}>重试</Button>} />
       ) : (

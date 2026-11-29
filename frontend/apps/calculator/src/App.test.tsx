@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -175,7 +175,18 @@ describe('Calculator', () => {
     const confirmation = await screen.findByRole('dialog', { name: '删除盈利测算记录' })
     expect(within(confirmation).getByText('删除后无法恢复该份盈利测算记录。')).toBeInTheDocument()
     expect(vi.mocked(fetch)).not.toHaveBeenCalledWith('/trada/calculator/api/calculations/calc-august', expect.objectContaining({ method: 'DELETE' }))
-    fireEvent.click(within(confirmation).getByRole('button', { name: '删除记录' }))
+    const holdConfirmButton = within(confirmation).getByRole('button', { name: '删除记录' })
+    fireEvent.pointerDown(holdConfirmButton, { button: 0, pointerId: 1, pointerType: 'mouse' })
+    fireEvent.pointerUp(holdConfirmButton, { button: 0, pointerId: 1, pointerType: 'mouse' })
+    expect(vi.mocked(fetch)).not.toHaveBeenCalledWith('/trada/calculator/api/calculations/calc-august', expect.objectContaining({ method: 'DELETE' }))
+
+    vi.useFakeTimers()
+    try {
+      fireEvent.pointerDown(holdConfirmButton, { button: 0, pointerId: 2, pointerType: 'mouse' })
+      await act(async () => { await vi.advanceTimersByTimeAsync(950) })
+    } finally {
+      vi.useRealTimers()
+    }
 
     await waitFor(() => expect(window.location.search).toBe('?filter=mine'))
     expect(window.location.hash).toBe('#result')

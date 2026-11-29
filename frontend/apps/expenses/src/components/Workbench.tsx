@@ -3,7 +3,7 @@ import { ScrollArea } from '@trada/ui/scrollArea'
 import { DndContext, DragOverlay, KeyboardSensor, PointerSensor, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from '@dnd-kit/core'
 import { AlertCircle, AlertTriangle, ArrowDown, ArrowUp, Check, CheckCircle2, CirclePlus, FileText, Loader2, Paperclip, Pencil, RotateCw, Save, Send, Settings, Trash2, X, ZoomIn } from 'lucide-react'
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type SetStateAction } from 'react'
-import { Button, IconButton, TextAction } from '@trada/ui/controls'
+import { Button, CopyButton, IconButton, TextAction } from '@trada/ui/controls'
 import { PageActions } from '@trada/ui/layout'
 import { FileInput, NumericField, SelectField, TextAreaField, TextAreaControl } from '@trada/ui/form'
 import { Modal, ModalActions, useConfirmDialog } from '@trada/ui/surfaces'
@@ -774,7 +774,7 @@ export function Workbench({ categories, authUserId = null, isActive = true, sync
   }
   async function removeBatch(batch: BatchSummary) {
     if (batch.id === data?.batch.id && batchMutationsBlocked) return
-    if (!(await confirm({ title: '删除报销批次', message: `确定删除“${batchLabel(batch)}”吗？`, impact: ['将永久删除批次中的全部文件和分类记录，并释放该账号的存储空间。'], confirmLabel: '删除批次' }))) return
+    if (!(await confirm({ title: '删除报销批次', message: `确定删除“${batchLabel(batch)}”吗？`, impact: ['将永久删除批次中的全部文件和分类记录，并释放该账号的存储空间。'], confirmLabel: '删除批次', confirmMode: 'hold' }))) return
     setDeletingBatchId(batch.id); setError('')
     try {
       await deleteBatch(batch.id)
@@ -839,7 +839,7 @@ export function Workbench({ categories, authUserId = null, isActive = true, sync
     if (!data || deletingItemId || batchMutationsBlocked || duplicateGroups.length === 0) return
     const plans = duplicateGroups.map((group) => { const keep = automaticDuplicateKeeper(group.members); return { keep, discards: group.members.filter((item) => item.id !== keep.id) } })
     const discardCount = plans.reduce((total, plan) => total + plan.discards.length, 0)
-    if (!(await confirm({ title: '自动处理全部重复票据', message: `将处理 ${plans.length} 组重复票据：每组保留当前排序最前的一张（同序时保留最早上传的一张），共删除其余 ${discardCount} 张。`, impact: ['被判定为重复的其余文件及分类记录将被永久删除；如需自行选择保留项，请取消后逐组处理。'], confirmLabel: '自动保留并删除重复项' }))) return
+    if (!(await confirm({ title: '自动处理全部重复票据', message: `将处理 ${plans.length} 组重复票据：每组保留当前排序最前的一张（同序时保留最早上传的一张），共删除其余 ${discardCount} 张。`, impact: ['被判定为重复的其余文件及分类记录将被永久删除；如需自行选择保留项，请取消后逐组处理。'], confirmLabel: '自动保留并删除重复项', confirmMode: 'hold' }))) return
     const batchId = data.batch.id
     const deletedIds = new Set<string>()
     const failedNames: string[] = []
@@ -876,7 +876,7 @@ export function Workbench({ categories, authUserId = null, isActive = true, sync
   async function removeSelectedItems(itemsToDelete: BatchItem[]) {
     if (!data || deletingItemId || batchMutationsBlocked || itemsToDelete.length === 0) return
     closeCategoryMenu()
-    if (!(await confirm({ title: '删除所选发票', message: `确定从当前批次删除所选的 ${itemsToDelete.length} 张发票吗？`, impact: ['将永久删除这些文件及其分类记录；如有已关联行程单，会转为待重新关联。'], confirmLabel: '删除所选项目' }))) return
+    if (!(await confirm({ title: '删除所选发票', message: `确定从当前批次删除所选的 ${itemsToDelete.length} 张发票吗？`, impact: ['将永久删除这些文件及其分类记录；如有已关联行程单，会转为待重新关联。'], confirmLabel: '删除所选项目', confirmMode: 'hold' }))) return
     const batchId = data.batch.id
     const deletedIds = new Set<string>()
     const failedNames: string[] = []
@@ -1248,7 +1248,7 @@ export function Workbench({ categories, authUserId = null, isActive = true, sync
     onDelete: (item: BatchItem) => void removeItem(item), onOpenCategoryMenu: openCategoryMenu,
     onSelect: requestDetailSelection, onToggle: toggleBatchSelection, selectedItemId: selectedItem?.id ?? null, selectedItemIds,
   }
-  const classificationBoard = restoringBatch ? <LoadingState message="正在加载批次分类结果..." /> : (
+  const classificationBoard = restoringBatch ? <LoadingState motif="document" message="正在加载批次分类结果..." /> : (
     <div className="workbench-board">
       {isInboxView ? (
         uncategorizedItems.length > 0
@@ -1269,7 +1269,7 @@ export function Workbench({ categories, authUserId = null, isActive = true, sync
     </div>
   )
 
-  if (!hasPresentedWorkbench && requestedBatchId && data?.batch.id !== requestedBatchId) return <div className="workbench"><LoadingState message="正在恢复报销批次..." /></div>
+  if (!hasPresentedWorkbench && requestedBatchId && data?.batch.id !== requestedBatchId) return <div className="workbench"><LoadingState motif="document" message="正在恢复报销批次..." /></div>
 
   function startEditingTitle() {
     if (readOnlyApproval || restoringBatch || renamingBatch || (data && batchMutationsBlocked)) return
@@ -1365,7 +1365,7 @@ export function Workbench({ categories, authUserId = null, isActive = true, sync
       <div className="workbench-overview__header">
         <div className="workbench-overview__primary">
           <div className="workbench-overview__identity">
-            {readOnlyApproval ? <span className="workbench-overview__eyebrow">审批记录，只读</span> : data?.batch.feishuRevision ? <span className="workbench-overview__eyebrow">退回修改{data.batch.feishuRevision.serialNumber ? `，编号 ${data.batch.feishuRevision.serialNumber}` : ''}</span> : null}
+            {readOnlyApproval ? <span className="workbench-overview__eyebrow">审批记录，只读</span> : data?.batch.feishuRevision ? <span className="workbench-overview__eyebrow">退回修改{data.batch.feishuRevision.serialNumber ? <>，编号 {data.batch.feishuRevision.serialNumber} <CopyButton iconOnly label="复制审批编号" value={data.batch.feishuRevision.serialNumber} /></> : ''}</span> : null}
             {editingTitle ? (
               <form className="workbench-title-editor" onSubmit={(event) => { event.preventDefault(); void commitBatchTitle() }}>
                 <input
@@ -1722,7 +1722,7 @@ export function Workbench({ categories, authUserId = null, isActive = true, sync
     <Modal className="receipt-account-modal" mobilePresentation="sheet" open={receiptAccountOpen} title="收款账户" onClose={() => { if (!receiptAccountSaving) setReceiptAccountOpen(false) }}>
       <p className="receipt-account-modal__hint">该设置仅属于当前用户（也可在侧栏「偏好设置」中维护）。请完整保留三行格式，提交飞书审批时会自动填入“报销款收款账户”。</p>
       {receiptAccountError ? <ErrorState message={receiptAccountError} action={receiptAccountLoading ? undefined : <Button onClick={() => void openReceiptAccountSettings()}>重试</Button>} /> : null}
-      {receiptAccountLoading ? <LoadingState message="正在加载收款账户…" /> : <TextAreaField id="receipt-account-value" label="报销款收款账户" maxLength={1000} rows={6} value={receiptAccountValue} onChange={setReceiptAccountValue} />}
+      {receiptAccountLoading ? <LoadingState motif="sync" message="正在加载收款账户…" /> : <TextAreaField id="receipt-account-value" label="报销款收款账户" maxLength={1000} rows={6} value={receiptAccountValue} onChange={setReceiptAccountValue} />}
       <ModalActions align="end"><Button disabled={receiptAccountLoading || receiptAccountSaving} icon={<Save size={15} />} variant="primary" onClick={() => void persistReceiptAccountSettings()} loading={receiptAccountSaving}>{'保存收款账户'}</Button><Button disabled={receiptAccountSaving} onClick={() => setReceiptAccountOpen(false)}>取消</Button></ModalActions>
     </Modal>
     {data && bindingGroup ? <InvoiceGroupApprovalModal key={`${data.batch.id}:${bindingGroup.id}`} batch={data.batch} group={bindingGroup} title={`关联审批，发票组 ${invoiceGroups.indexOf(bindingGroup) + 1}`} disabled={batchMutationsBlocked} saving={groupSaving} onChange={persistInvoiceGroups} onClose={() => setBindingGroupId(null)} /> : null}

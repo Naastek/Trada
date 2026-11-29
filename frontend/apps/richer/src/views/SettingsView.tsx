@@ -117,7 +117,7 @@ export function SettingsView({
   ) : null
 
   const apiSettingsSection = !canManageApiSettings ? null : loading ? (
-    <LoadingState message="正在读取 Richer 设置…" />
+    <LoadingState motif="sync" message="正在读取 Richer 设置…" />
   ) : !status ? (
     <ErrorState title="Richer 设置未能加载" message={error || "API 设置暂不可用"} action={<Button onClick={() => void loadSettings()}>重新加载</Button>} />
   ) : (
@@ -128,7 +128,7 @@ export function SettingsView({
           <Field label="API 地址" required value={baseUrl} onChange={setBaseUrl} placeholder="https://dashscope.aliyuncs.com/compatible-mode/v1" autoComplete="url" />
           <SelectField ariaLabel="Qwen 模型" label="Qwen 模型" required options={status.models.map((option) => ({ value: option.id, label: `${option.family}，${option.label}` }))} value={model} onChange={setModel} sortOptions={false} wrapOptionLabels />
           <div className="richer-settings-secret">
-            <Field label="API Key" required={!status.configured} type="password" value={apiKey} onChange={setApiKey} placeholder={status.configured ? "留空以保留当前密钥" : "输入千问 API Key"} autoComplete="new-password" maxLength={500} />
+            <Field label="API Key" required={!status.configured} type="password" revealable value={apiKey} onChange={setApiKey} placeholder={status.configured ? "留空以保留当前密钥" : "输入千问 API Key"} autoComplete="new-password" maxLength={500} />
             <span>{status.configured ? "已配置密钥，留空保持不变" : "尚未配置密钥"}</span>
           </div>
           {status.updatedAt ? <p className="richer-settings-source-note"><LockKeyhole aria-hidden="true" size={14} style={{ verticalAlign: "text-bottom", marginRight: 6 }} />最近更新：{formatBusinessDate(status.updatedAt)}</p> : null}
