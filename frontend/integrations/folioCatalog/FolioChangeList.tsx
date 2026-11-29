@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { historyModule, historyModules, valueText } from './historyValue'
 import { TextAction } from '@trada/ui/controls'
+import { formatDateTime } from '@trada/ui/format'
 import { DataTable, type DataTableColumn } from '@trada/ui/table'
 import type { Actor, Catalog, FolioRecord, HistoryChange } from './api'
 
@@ -10,8 +11,7 @@ const actions: Record<HistoryChange['action'], string> = {
 }
 const apps: Record<string, string> = { formdesk: 'FormDesk', stoka: 'Stoka', richer: 'Richer' }
 function time(value: string | null) {
-  if (!value || Number.isNaN(new Date(value).getTime())) return '时间未取得'
-  return new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'medium', hour12: false }).format(new Date(value))
+  return formatDateTime(value, { timeZone: 'Asia/Shanghai', seconds: true })
 }
 function origin(change: HistoryChange) {
   if (change.origin.system === 'folio') return 'Folio'
@@ -23,7 +23,7 @@ function actorName(change: HistoryChange, actor: Actor) {
   if (change.actor.displayName) return change.actor.displayNameSource === 'directory' ? `${change.actor.displayName}（当前账号名称）` : change.actor.displayName
   if (change.actor.authUserId === actor.authUserId) return `${actor.displayName}（当前账号名称）`
   if (change.actor.authUserId?.startsWith('system:')) return '系统'
-  if (change.actor.authUserId) return `账号 ${change.actor.authUserId}（姓名未记录）`
+  if (change.actor.authUserId) return '未记录姓名的账号'
   return change.evidence.kind === 'snapshot' ? '未记录操作者' : '操作者未取得'
 }
 function summaryTime(change: HistoryChange) {
@@ -106,7 +106,7 @@ export function FolioChangeList({ changes, catalogs, records, actor, showRecord 
             <div><dt>资料</dt><dd>{change.record.code ? `${change.record.code}，` : ''}{change.record.label}</dd></div>
             {change.evidence.kind === 'snapshot' ? <><div><dt>快照记录时间</dt><dd>{time(change.detectedAt)}</dd></div>{change.origin.system === 'feishu' && change.occurredAt ? <div><dt>上游提供时间</dt><dd>{time(change.occurredAt)}</dd></div> : null}</> : <><div><dt>操作时间</dt><dd>{time(change.occurredAt)}</dd></div><div><dt>接收时间</dt><dd>{time(change.detectedAt)}</dd></div></>}
             {change.actor.displayNameSource === 'directory' || !change.actor.displayName && change.actor.authUserId === actor.authUserId ? <div><dt>操作者名称</dt><dd>当前账号名称；历史记录未保存当时名称。</dd></div> : null}
-            {change.actor.externalUserId ? <div><dt>飞书用户标识</dt><dd>{change.actor.externalUserId.openId ?? change.actor.externalUserId.userId ?? change.actor.externalUserId.unionId}</dd></div> : change.actor.authUserId && !change.actor.authUserId.startsWith('system:') ? <div><dt>账号标识</dt><dd>{change.actor.authUserId}</dd></div> : null}
+            {change.actor.externalUserId ? <div><dt>飞书用户标识</dt><dd>{change.actor.externalUserId.openId ?? change.actor.externalUserId.userId ?? change.actor.externalUserId.unionId}</dd></div> : actor.isPlatformAdmin && change.actor.authUserId && !change.actor.authUserId.startsWith('system:') ? <div><dt>账号标识</dt><dd>{change.actor.authUserId}</dd></div> : null}
           </dl>
           {change.evidence.kind === 'snapshot' ? <p className="folio-history__evidence">{snapshotEvidence(change)}</p> : null}
           {change.evidence.kind !== 'snapshot' && change.evidence.note ? <p className="folio-history__evidence">{change.evidence.note}</p> : null}

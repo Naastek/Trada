@@ -9,6 +9,7 @@ import { EmptyState } from "@trada/ui/states"
 import { Panel } from "@trada/ui/surfaces"
 import { DataTable, TableToolbar, TruncatedCell, type DataTableColumn } from "@trada/ui/table"
 import { richerApi, type Bootstrap, type Currency, type LegalContract, type OtherCostItem, type PaymentReminderSettlement, type TradeDeal } from "../api"
+import { addTax, centsToDecimal, decimalToWorking, multiplyToWorking, workingToCents } from "../amountMath"
 import { Metric, Status } from "../components/WorkspacePrimitives"
 import { pactaContractUrl, pactaFreightUrl, pactaGroupUrl, pactaOtherCostsUrl } from "../pactaLinks"
 import { notify } from "../toast"
@@ -40,7 +41,7 @@ type ScheduledReminderItem = {
   deal: TradeDeal | null
   contract: LegalContract | null
   otherCost: OtherCostItem | null
-  currency: Currency
+  currency: Currency | null
   amount: string
   basisText: string
   statusText: string
@@ -83,21 +84,22 @@ function diffCalendarDays(fromDate: string, toDate: string): number {
 function lineGrossAmount(
   line: NonNullable<LegalContract["lines"]>[number],
   contract: LegalContract,
-): number | null {
+): bigint | null {
   const raw = line.pricingMode === "total_amount"
-    ? (line.totalAmount ? Number(line.totalAmount) : null)
-    : (line.quantity && line.unitPrice ? Number(line.quantity) * Number(line.unitPrice) : null)
-  if (raw === null || !Number.isFinite(raw)) return null
+    ? (line.totalAmount ? decimalToWorking(line.totalAmount) : null)
+    : (line.quantity && line.unitPrice ? multiplyToWorking(line.quantity, line.unitPrice) : null)
+  if (raw === null) return null
   const basis = line.taxBasis ?? contract.taxBasis
   const rate = line.taxRate ?? contract.taxRate
   if (basis === "tax_exclusive") {
     if (rate == null) return null
-    return Math.round(raw * (1 + Number(rate) / 100) * 100) / 100
+    const withTax = addTax(raw, String(rate))
+    return withTax === null ? null : workingToCents(withTax)
   }
-  return Math.round(raw * 100) / 100
+  return workingToCents(raw)
 }
 
-function contractGrossAmount(contract: LegalContract): number | null {
+function contractGrossAmount(contract: LegalContract): bigint | null {
   const lines = contract.lines ?? []
   const pricedLines = lines.filter((line) =>
     line.pricingMode === "total_amount"
@@ -105,23 +107,24 @@ function contractGrossAmount(contract: LegalContract): number | null {
       : Boolean(line.quantity && line.unitPrice),
   )
   if (pricedLines.length > 0) {
-    let sum = 0
+    let sum = 0n
     for (const line of pricedLines) {
       const amount = lineGrossAmount(line, contract)
       if (amount === null) return null
       sum += amount
     }
-    return Math.round(sum * 100) / 100
+    return sum
   }
   const raw = contract.pricingMode === "total_amount"
-    ? (contract.totalAmount ? Number(contract.totalAmount) : null)
-    : (contract.quantity && contract.unitPrice ? Number(contract.quantity) * Number(contract.unitPrice) : null)
-  if (raw === null || !Number.isFinite(raw)) return null
+    ? (contract.totalAmount ? decimalToWorking(contract.totalAmount) : null)
+    : (contract.quantity && contract.unitPrice ? multiplyToWorking(contract.quantity, contract.unitPrice) : null)
+  if (raw === null) return null
   if (contract.taxBasis === "tax_exclusive") {
     if (contract.taxRate == null) return null
-    return Math.round(raw * (1 + Number(contract.taxRate) / 100) * 100) / 100
+    const withTax = addTax(raw, String(contract.taxRate))
+    return withTax === null ? null : workingToCents(withTax)
   }
-  return Math.round(raw * 100) / 100
+  return workingToCents(raw)
 }
 
 function dueBadge(daysUntilDue: number): { label: string; tone: "critical" | "warning" | "positive" | "neutral" } {
@@ -141,19 +144,21 @@ function matchesWindow(daysUntilDue: number, windowFilter: WindowFilter): boolea
 }
 
 function summarizeByCurrency(items: ScheduledReminderItem[]): string {
-  if (!items.length) return "¥0.00"
-  const totals = new Map<Currency, number>()
+  if (!items.length) return "—"
+  const totals = new Map<Currency | null, bigint>()
   for (const item of items) {
-    const val = Number(item.amount)
-    if (!Number.isFinite(val)) continue
-    totals.set(item.currency, (totals.get(item.currency) ?? 0) + val)
+    const working = decimalToWorking(item.amount)
+    if (working === null) continue
+    const cents = workingToCents(working)
+    totals.set(item.currency, (totals.get(item.currency) ?? 0n) + cents)
   }
   const entries = [...totals.entries()]
+  if (!entries.length) return "—"
   if (entries.length === 1) {
     const [currency, sum] = entries[0]!
-    return formatAmount(sum.toFixed(2), currency)
+    return formatAmount(sum, currency)
   }
-  return entries.map(([currency, sum]) => formatAmount(sum.toFixed(2), currency)).join(" / ")
+  return entries.map(([currency, sum]) => formatAmount(sum, currency)).join(" / ")
 }
 
 export function FinanceRemindersView({
@@ -227,17 +232,19 @@ export function FinanceRemindersView({
       const deal = execution.dealId ? dealsById.get(execution.dealId) ?? null : null
       const purchaseContract = execution.purchaseContractId ? contractsById.get(execution.purchaseContractId) ?? null : null
       const saleContract = execution.saleContractId ? contractsById.get(execution.saleContractId) ?? null : null
-      const purchaseAmt = Number(execution.profitSnapshot.purchaseCostAmount)
-      const saleAmt = Number(execution.profitSnapshot.revenueAmount)
+      const purchaseWorking = decimalToWorking(execution.profitSnapshot.purchaseCostAmount)
+      const purchaseCents = purchaseWorking !== null ? workingToCents(purchaseWorking) : null
+      const saleWorking = decimalToWorking(execution.profitSnapshot.revenueAmount)
+      const saleCents = saleWorking !== null ? workingToCents(saleWorking) : null
 
-      if (purchaseContract && Number.isFinite(purchaseAmt) && purchaseAmt > 0) {
+      if (purchaseContract && purchaseCents !== null && purchaseCents > 0n) {
         contractsWithSyncedExecutions.add(purchaseContract.id)
         const matchedLine = execution.purchaseContractLineId
           ? purchaseContract.lines?.find((l) => l.id === execution.purchaseContractLineId)
           : undefined
         const paymentDays = matchedLine?.paymentDays ?? purchaseContract.paymentDays ?? null
         const baseDate = execution.pickupDate ?? execution.executionDate
-        const currency = purchaseContract.currency ?? "CNY"
+        const currency = purchaseContract.currency ?? null
         const counterparty = labelOfParty(boot.parties, purchaseContract.partyId)
         if (paymentDays === null) {
           nextMissing.push({
@@ -266,7 +273,7 @@ export function FinanceRemindersView({
             contract: purchaseContract,
             otherCost: null,
             currency,
-            amount: purchaseAmt.toFixed(2),
+            amount: centsToDecimal(purchaseCents),
             basisText: `提货日 ${formatBusinessDate(baseDate)} + ${paymentDays} 天`,
             statusText: execution.settlementQtyStatus === "actual_received" ? "实收核定" : "提货应付",
             statusTone: execution.settlementQtyStatus === "actual_received" ? "positive" : "warning",
@@ -274,14 +281,14 @@ export function FinanceRemindersView({
         }
       }
 
-      if (saleContract && Number.isFinite(saleAmt) && saleAmt > 0) {
+      if (saleContract && saleCents !== null && saleCents > 0n) {
         contractsWithSyncedExecutions.add(saleContract.id)
         const matchedLine = execution.saleContractLineId
           ? saleContract.lines?.find((l) => l.id === execution.saleContractLineId)
           : undefined
         const paymentDays = matchedLine?.paymentDays ?? saleContract.paymentDays ?? null
         const baseDate = execution.actualReceivedDate ?? execution.arrivalDate ?? execution.executionDate
-        const currency = saleContract.currency ?? "CNY"
+        const currency = saleContract.currency ?? null
         const counterparty = labelOfParty(boot.parties, saleContract.partyId)
         if (paymentDays === null) {
           nextMissing.push({
@@ -311,7 +318,7 @@ export function FinanceRemindersView({
             contract: saleContract,
             otherCost: null,
             currency,
-            amount: saleAmt.toFixed(2),
+            amount: centsToDecimal(saleCents),
             basisText: `${isReceived ? "实收日" : "预计到货日"} ${formatBusinessDate(baseDate)} + ${paymentDays} 天`,
             statusText: isReceived ? "实收核定" : "在途预估",
             statusTone: isReceived ? "positive" : "warning",
@@ -375,7 +382,7 @@ export function FinanceRemindersView({
       )
 
       if (pricedLines.length > 0) {
-        const lineBuckets = new Map<number, { paymentDays: number; amount: number; productNames: string[] }>()
+        const lineBuckets = new Map<number, { paymentDays: number; amount: bigint; productNames: string[] }>()
         const missingLineReasons = new Set<string>()
         for (const line of pricedLines) {
           const days = line.paymentDays ?? contract.paymentDays ?? null
@@ -391,7 +398,7 @@ export function FinanceRemindersView({
           }
           const existing = lineBuckets.get(days)
           if (existing) {
-            existing.amount = Math.round((existing.amount + gross) * 100) / 100
+            existing.amount += gross
             if (!existing.productNames.includes(productName)) existing.productNames.push(productName)
           } else {
             lineBuckets.set(days, { paymentDays: days, amount: gross, productNames: [productName] })
@@ -440,7 +447,7 @@ export function FinanceRemindersView({
             contract,
             otherCost: null,
             currency: contract.currency!,
-            amount: bucket.amount.toFixed(2),
+            amount: centsToDecimal(bucket.amount),
             basisText: `${contract.executionStartDate ? "履行日" : "生效日"} ${formatBusinessDate(baseDate!)} + ${bucket.paymentDays} 天${isSplitByProductTerms ? "（分产品账期）" : ""}`,
             statusText: contract.status === "effective" ? "已生效" : "待核对草稿",
             statusTone: contract.status === "effective" ? "positive" : "warning",
@@ -506,7 +513,7 @@ export function FinanceRemindersView({
         contract,
         otherCost: null,
         currency: contract.currency!,
-        amount: amount!.toFixed(2),
+        amount: centsToDecimal(amount!),
         basisText: `${contract.executionStartDate ? "履行日" : "生效日"} ${formatBusinessDate(baseDate!)} + ${effectivePaymentDays} 天`,
         statusText: contract.status === "effective" ? "已生效" : "待核对草稿",
         statusTone: contract.status === "effective" ? "positive" : "warning",
@@ -590,13 +597,13 @@ export function FinanceRemindersView({
         daysUntilDue: diffCalendarDays(today, freight.expectedPaymentDate),
         title,
         subtitle: freight.externalSharedAmount
-          ? `整车 ${formatAmount(freight.grossVehicleAmount, freight.currency ?? "CNY")}（已扣表外共摊 ${formatAmount(freight.externalSharedAmount, freight.currency ?? "CNY")}）`
+          ? `整车 ${formatAmount(freight.grossVehicleAmount, freight.currency)}（已扣表外共摊 ${formatAmount(freight.externalSharedAmount, freight.currency)}）`
           : "我方承担整车运费",
         counterparty: carrierName,
         deal: null,
         contract: null,
         otherCost: null,
-        currency: freight.currency ?? "CNY",
+        currency: freight.currency ?? null,
         amount: freight.amount,
         basisText: `预计付款日 ${formatBusinessDate(freight.expectedPaymentDate)}`,
         statusText: "已分摊",
@@ -610,10 +617,12 @@ export function FinanceRemindersView({
   }, [boot.executions, boot.freightOrders, boot.legalContracts, boot.otherCosts, boot.parties, boot.products, contractsById, dealsById, today])
 
   const currencies = useMemo(() => {
-    const set = new Set<Currency>([
-      ...payables.map((item) => item.currency),
-      ...receivables.map((item) => item.currency),
-    ])
+    const set = new Set<Currency>(
+      [
+        ...payables.map((item) => item.currency),
+        ...receivables.map((item) => item.currency),
+      ].filter((currency): currency is Currency => Boolean(currency)),
+    )
     return [...set].sort()
   }, [payables, receivables])
 

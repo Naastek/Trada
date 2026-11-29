@@ -24,6 +24,7 @@ export interface CalculationResult {
   revenueAmount: string
   purchasePrepaymentFinancingCost: string
   saleFinancingCost: string
+  financingCostAmount: string
   additionalCostAmount: string
   totalCostAmount: string
   profitPerUnit: string
@@ -91,7 +92,7 @@ export function calculateProfit(input: CalculationInput): CalculationResult {
   const contractProfit = revenueAmount.minus(totalCostAmount)
   return {
     purchaseAmount: money(purchaseAmount), revenueAmount: money(revenueAmount), purchasePrepaymentFinancingCost: money(purchasePrepaymentFinancingCost),
-    saleFinancingCost: money(saleFinancingCost), additionalCostAmount: money(additionalCostAmount), totalCostAmount: money(totalCostAmount),
+    saleFinancingCost: money(saleFinancingCost), financingCostAmount: money(purchasePrepaymentFinancingCost.plus(saleFinancingCost)), additionalCostAmount: money(additionalCostAmount), totalCostAmount: money(totalCostAmount),
     profitPerUnit: money(contractProfit.dividedBy(quantity)), contractProfit: money(contractProfit),
     marginRate: rate(revenueAmount.isZero() ? new Decimal(0) : contractProfit.dividedBy(revenueAmount).times(100)), costBreakdown,
   }

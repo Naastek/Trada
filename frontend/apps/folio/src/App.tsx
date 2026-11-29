@@ -28,8 +28,9 @@ import { ErrorState, FullscreenState, LoadingState } from '@trada/ui/states'
 import { notifySessionRevoked, useIdleSessionGuard, useUnsavedChangesGuard } from '@trada/ui/sessionGuard'
 import { checkPassAuthSession } from '../../../integrations/passAuthSession'
 import { createToastDispatcher } from '@trada/ui/toast'
+import { formatDate, formatDateTime } from '@trada/ui/format'
 import { ApiError, FOLIO_SESSION_EXPIRED_EVENT, folioApi, folioBootstrapCache, type Attachment, type Bootstrap, type Catalog, type CatalogField, type FolioRecord, type ProjectionStatus, type SyncConflict, type UncertainRecord } from './api'
-import { FolioTruncatedText, type FolioCatalogTableProps } from './FolioCatalogTable'
+import { FolioCellText, folioCellWraps, type FolioCatalogTableProps } from './FolioCatalogTable'
 import { FolioGroupComboBox } from './FolioGroupComboBox'
 import {
   applyEntityRoleLinkage,
@@ -216,13 +217,10 @@ function sourceAppLabel(app: string) { return ({ formdesk: '制单', stoka: '计
 function sourceTableLabel(table: string) { return ({ customers: '客户', service_companies: '服务主体', upstream_companies: '上游主体', products: '产品', warehouses: '仓库', customer_groups: '往来集团', own_entities: '自有主体', parties: '往来主体' })[table] ?? '资料' }
 function sourceFieldLabel(field: string) { return ({ name: '名称', shortName: '简称', officialName: '正式名称', aliasName: '别名', specification: '规格', customerName: '客户名称', productName: '产品名称', productFamily: '产品系列', warehouseName: '仓库名称', receiverAddress: '收货地址', region: '区域', taxId: '税号' })[field] ?? '资料字段' }
 function syncTime(value: string | null | undefined) {
-  const date = value ? new Date(value) : null
-  if (!date || !Number.isFinite(date.getTime())) return '时间待确认'
-  const options = { timeZone: 'Asia/Shanghai' } as const
-  const day = date.toLocaleDateString('en-CA', options)
-  const today = new Date().toLocaleDateString('en-CA', options)
-  const time = date.toLocaleTimeString('en-GB', { ...options, hour: '2-digit', minute: '2-digit' })
-  return day === today ? time : `${day} ${time}`
+  const timeZone = 'Asia/Shanghai'
+  const full = formatDateTime(value, { timeZone })
+  const today = `${formatDate(new Date(), { timeZone })} `
+  return full.startsWith(today) ? full.slice(today.length) : full
 }
 
 type SyncReadout = { label: string; value: string; detail: string; failed: boolean }
@@ -1129,7 +1127,7 @@ export default function App() {
       const target = boot.catalogs.find(item => item.key === field.target)
       return [...new Set(ids)].map(id => {
         const linked = target && boot.records.find(item => item.kind === target.key && item.id === id)
-        if (!linked) return <FolioTruncatedText key={String(id)} value="关联资料已失效" />
+        if (!linked) return <FolioCellText key={String(id)} value="关联资料已失效" />
         const label = linkOptionLabel(linked, target, boot.catalogs, boot.records)
         return <button key={linked.id} type="button" className="folio-cell-action folio-code-action folio-reference-link"
           disabled={disabled} aria-label={`查看关联资料 · ${label}`} title={label} onClick={() => openRecord(linked)}>{label}</button>
@@ -1164,7 +1162,7 @@ export default function App() {
       onClick={createRecord}>新建{catalog.label}</Button> : null,
     renderCell: (record, columnKey) => columnKey === '往来角色' && Array.isArray(record.fields['往来角色'])
       ? <ChipList>{record.fields['往来角色'].map(role => <Chip key={String(role)}>{String(role)}</Chip>)}</ChipList>
-      : <FolioTruncatedText value={catalogCell(record, columnKey)} />,
+      : <FolioCellText value={catalogCell(record, columnKey)} wrap={folioCellWraps(catalog, columnKey)} />,
   } satisfies Omit<FolioCatalogTableProps, 'rows' | 'emptyKind'>)
   const rowValidationMessage = editingRow ? Object.values(fieldErrors).join(' ') : ''
   const mobileRowEditing = mobileEditor && editingRow && Boolean(selected)
@@ -1180,12 +1178,12 @@ export default function App() {
       const field = catalogColumnField(catalog, key)
       if (!field || field.derived || selected?.readonlyFields.includes(field.name)) {
         const value = key === 'code' ? selected?.code ?? '待编号' : selected ? catalogCell(selected, key) : '—'
-        return <FolioTruncatedText value={value} />
+        return <FolioCellText value={value} wrap={folioCellWraps(catalog, key)} />
       }
       const name = field.name
       if (usesDerivedNetWeight(catalog, draft['计量单位']) && (name === '每包装净重' || name === '净重单位')) {
         const derivedValue = name === '每包装净重' ? draft['每包装净含量'] : draft['计量单位']
-        return <FolioTruncatedText value={fieldText(draft[name] ?? derivedValue)} />
+        return <FolioCellText value={fieldText(draft[name] ?? derivedValue)} wrap={folioCellWraps(catalog, name)} />
       }
       return <div className="folio-cell-editor" title={fieldErrors[name]} data-focus-cell={focusedField === name ? '' : undefined}>
         <DynamicField field={field} label={editorFieldLabel(catalog, name)} value={draft[name]}

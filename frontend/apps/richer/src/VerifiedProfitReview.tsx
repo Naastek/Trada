@@ -8,6 +8,7 @@ import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
 import type { Bootstrap, Currency, TradeDeal } from './api'
 import { verifiedProfitApi, type VerifiedProfitAdjustmentTreatment, type VerifiedProfitComponentDeclaration, type VerifiedProfitComponentState, type VerifiedProfitReview } from './verifiedProfitApi'
 import { contributionApi, type ContributionReport } from './contributionApi'
+import { formatAmount } from './workspaceModel'
 import './verifiedProfitReview.css'
 
 type ComponentKey = 'freight' | 'directCost' | 'otherCost' | 'adjustments' | 'specialLoss'
@@ -19,7 +20,7 @@ const sourceLabels = { freight_orders: '运费单', profit_snapshots: '直接成
 
 function monthNow() { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit' }).format(new Date()) }
 function blank(source: VerifiedProfitComponentDeclaration['source']): UiComponent { return { state: '', source, sourceIds: [], verificationBasis: '', evidenceDocumentIds: [] } }
-function amount(value: string, currency: Currency) { const [whole = '0', fraction = ''] = value.split('.'); return `${whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}${fraction ? `.${fraction}` : ''} ${currency}` }
+function amount(value: string, currency: Currency) { return formatAmount(value, currency) }
 function uuid() { return globalThis.crypto?.randomUUID?.() ?? `verified-profit-${Date.now()}-${Math.random().toString(36).slice(2)}` }
 
 function draftFor(review: VerifiedProfitReview): Draft {

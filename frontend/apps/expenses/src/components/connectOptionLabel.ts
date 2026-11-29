@@ -1,8 +1,9 @@
 import type { FeishuConnectOption } from '../api/client'
+import { formatDisplayDate } from '../formatDisplayDateTime'
 
 export function connectOptionLabel(option: FeishuConnectOption) {
   const timestamp = option.startTime ? Number(option.startTime) : Number.NaN
-  const startDate = Number.isFinite(timestamp) && !Number.isNaN(new Date(timestamp).getTime()) ? new Date(timestamp).toLocaleDateString('zh-CN') : ''
+  const startDate = Number.isFinite(timestamp) && !Number.isNaN(new Date(timestamp).getTime()) ? formatDisplayDate(new Date(timestamp)) : ''
   return [
     option.approvalName,
     option.travelReason ? `出差事由：${option.travelReason}` : '',

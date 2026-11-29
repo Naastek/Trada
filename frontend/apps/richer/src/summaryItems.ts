@@ -7,6 +7,7 @@ import type {
   ReportingSummary,
   TradeDeal,
 } from './api'
+import { formatAmount, formatTimestamp } from './workspaceModel'
 
 export type RicherSummaryItem = {
   id: string
@@ -23,13 +24,8 @@ export type RicherSummaryItem = {
   priority?: number
 }
 
-const summaryDateTimeFormatter = new Intl.DateTimeFormat('zh-CN', {
-  timeZone: 'Asia/Shanghai', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit',
-})
-
-function amount(value: string, currency: string) {
-  const [whole = '0', fraction = ''] = value.split('.')
-  return `${whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}${fraction ? `.${fraction}` : ''} ${currency}`
+function amount(value: string, currency: Currency | 'MIXED' | null | undefined) {
+  return formatAmount(value, currency)
 }
 
 function healthByDeal(rows: Array<{ dealId: string; health: BusinessHealth | null }>) {
@@ -73,7 +69,7 @@ export function analysisSummaryItems(reporting: ReportingSummary, attentionDealC
     { id: 'margin', label: '预估经营毛利', value: marginKnown ? amount(reporting.estimatedContributionMarginAmount!, reporting.currency) : '待核对', description: reporting.currency === 'MIXED' ? '多币种不可汇总' : marginKnown ? '已登记订单预计' : '证据不足', hint: reporting.currency === 'MIXED' ? '不同币种不能合并为单一经营毛利。' : marginKnown ? '按已登记订单预估，不等同于核实利润。' : '当前证据不足，不能将经营毛利记为 0。', severity: marginLoss ? 'critical' : 'normal', state: marginKnown ? 'ready' : 'unknown', statusLabel: '待核对', active: marginLoss, priority: 1 },
     { id: 'cash', label: '预计最大现金占用', value: amount(cash.peakAmount, cash.currency), description: cash.peakDate ? `预计峰值 ${cash.peakDate}` : '当前无可确认的峰值日期', severity: cash.coverage === 'partial' ? 'warning' : 'normal', state: cash.coverage === 'partial' ? 'unknown' : 'ready', statusLabel: '待核对', active: cash.coverage === 'partial', dueAt: cash.peakDate ?? undefined, priority: 2 },
     { id: 'executions', label: '已登记订单', value: `${reporting.executionCount} 笔`, description: '利润与现金测算的当前执行范围', severity: 'info', priority: 3 },
-    { id: 'generated', label: '结果更新时间', value: reporting.generatedAt ? summaryDateTimeFormatter.format(new Date(reporting.generatedAt)) : '待核对', description: '最新测算时间', severity: 'normal', state: reporting.generatedAt ? 'ready' : 'unknown', statusLabel: '待核对', active: !reporting.generatedAt, priority: 4 },
+    { id: 'generated', label: '结果更新时间', value: reporting.generatedAt ? formatTimestamp(reporting.generatedAt) : '待核对', description: '最新测算时间', severity: 'normal', state: reporting.generatedAt ? 'ready' : 'unknown', statusLabel: '待核对', active: !reporting.generatedAt, priority: 4 },
   ]
 }
 

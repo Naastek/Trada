@@ -16,6 +16,7 @@ import {
   type TradeDeal,
 } from "../api"
 import { analysisResultsAreCurrent } from "../analysisState"
+import { decimalToWorking, workingToCents } from "../amountMath"
 import { contractAnalysisSummaryItems, nonReadyAnalysisSummaryItems } from "../summaryItems"
 import type { Selection } from "../workflowTypes"
 import {
@@ -928,12 +929,12 @@ export function Reports({
                     title={`${bucket.currency} 预计资金占用时间线`}
                     tone="warning"
                     points={bucket.cash.timeline.map(point => {
-                      const cumulative = Number(point.cumulativePosition)
-                      const occupation = Number.isFinite(cumulative) ? Math.max(0, -cumulative) : 0
+                      const cumulativeWorking = decimalToWorking(point.cumulativePosition)
+                      const occupationCents = cumulativeWorking !== null && cumulativeWorking < 0n ? workingToCents(-cumulativeWorking) : 0n
                       return {
                         label: point.date,
-                        value: occupation,
-                        valueLabel: formatAmount(occupation.toFixed(2), bucket.currency),
+                        value: Number(occupationCents) / 100,
+                        valueLabel: formatAmount(occupationCents, bucket.currency),
                         emphasized: point.date === bucket.cash.peakDate,
                       }
                     })}

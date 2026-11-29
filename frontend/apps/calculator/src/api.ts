@@ -15,7 +15,7 @@ export type Unit = 'kg' | 'ton' | 'piece' | 'carton'
 export type CostMethod = 'per_unit' | 'fixed' | 'per_vehicle'
 export type AdditionalCost = { id: string; type: string; name: string; method: CostMethod; amount: string; vehicleLoad?: string; vehicleLoadUnit?: 'kg' | 'ton' }
 export type CalculationInput = { currency: 'CNY' | 'USD' | 'EUR' | 'HKD'; unit: Unit; quantity: string; purchasePrice: string; purchaseTerms: { prepaymentDays: number; annualRate: string }; salePrice: string; saleTerms: { days: number; annualRate: string }; costs: AdditionalCost[] }
-export type CalculationResult = { purchaseAmount: string; revenueAmount: string; purchasePrepaymentFinancingCost: string; saleFinancingCost: string; additionalCostAmount: string; totalCostAmount: string; profitPerUnit: string; contractProfit: string; marginRate: string; costBreakdown: Array<{ id: string; name: string; amount: string; perUnit: string }> }
+export type CalculationResult = { purchaseAmount: string; revenueAmount: string; purchasePrepaymentFinancingCost: string; saleFinancingCost: string; financingCostAmount?: string; additionalCostAmount: string; totalCostAmount: string; profitPerUnit: string; contractProfit: string; marginRate: string; costBreakdown: Array<{ id: string; name: string; amount: string; perUnit: string }> }
 export type SavedCalculation = { id: string; name: string; input: CalculationInput; result: CalculationResult; createdAt: string; updatedAt: string; version: number }
 export type Actor = { authUserId: string; username: string; displayName: string; isPlatformAdmin: boolean }
 

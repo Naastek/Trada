@@ -310,7 +310,6 @@ export function OrgChartCanvas({
         <div className="org-board-controls-group">
           <Button
             aria-label="缩小画板"
-            className="org-compact-btn"
             icon={<Minus aria-hidden="true" size={14} />}
             onClick={() => zoomBy(-ZOOM_STEP)}
           >
@@ -321,21 +320,18 @@ export function OrgChartCanvas({
           </span>
           <Button
             aria-label="放大画板"
-            className="org-compact-btn"
             icon={<Plus aria-hidden="true" size={14} />}
             onClick={() => zoomBy(ZOOM_STEP)}
           >
             放大
           </Button>
           <Button
-            className="org-compact-btn"
             icon={<Maximize2 aria-hidden="true" size={14} />}
             onClick={fitToView}
           >
             适应画布
           </Button>
           <Button
-            className="org-compact-btn"
             icon={<RotateCcw aria-hidden="true" size={14} />}
             onClick={resetZoom}
           >
@@ -343,7 +339,6 @@ export function OrgChartCanvas({
           </Button>
           {firstMatchedId ? (
             <Button
-              className="org-compact-btn"
               icon={<Crosshair aria-hidden="true" size={14} />}
               onClick={() => centerOnAccount(firstMatchedId)}
             >

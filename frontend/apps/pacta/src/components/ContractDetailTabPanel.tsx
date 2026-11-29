@@ -16,7 +16,7 @@ import { TRADA_API_BASE_PATHS } from '@trada/shared/runtimeTopology'
 import { Button, CopyButton, SegmentedControl, TextAction } from '@trada/ui/controls'
 import { PageActions, TableActions } from '@trada/ui/layout'
 import { EmptyState, ErrorState, LoadingState, MicroStatus } from '@trada/ui/states'
-import { Page, useConfirmDialog } from '@trada/ui/surfaces'
+import { Page, Panel, useConfirmDialog } from '@trada/ui/surfaces'
 import { DataTable, type DataTableColumn } from '@trada/ui/table'
 import {
   ContractEntryForm,
@@ -40,6 +40,7 @@ import type {
   PactaContractProductProgress,
   PactaContractSummary,
 } from '../types'
+import { formatBoxQty, formatQtyPair, formatTonQty } from '../utils/format'
 
 type QuotaStatusKey = 'normal' | 'low' | 'over' | 'framework'
 
@@ -48,14 +49,6 @@ function classifyQuotaStatus(p: PactaContractProductProgress): QuotaStatusKey {
   if ((p.remainingAvailableQty ?? 0) < 0) return 'over'
   if (p.agreedQuantity > 0 && (p.remainingAvailableQty ?? 0) / p.agreedQuantity <= 0.15) return 'low'
   return 'normal'
-}
-
-function formatQtyPair(boxes: number | null, tons: number | null, unit = '箱'): string {
-  if (boxes == null && tons == null) return '—'
-  const b = boxes != null ? `${boxes.toLocaleString('zh-CN')} ${unit}` : ''
-  const t = tons != null ? `${tons.toLocaleString('zh-CN')} 吨` : ''
-  if (b && t) return `${b} / ${t}`
-  return b || t || '—'
 }
 
 function formatByteSize(bytes: number): string {
@@ -458,7 +451,7 @@ export function ContractDetailTabPanel({
                   <dt>合同总额</dt>
                   <dd>
                     {detailContract?.totalAmount != null
-                      ? formatMoneyAmount(detailContract.totalAmount, detailContract.currency || 'CNY')
+                      ? formatMoneyAmount(detailContract.totalAmount, detailContract.currency)
                       : '—'}
                   </dd>
                 </div>
@@ -528,11 +521,7 @@ export function ContractDetailTabPanel({
           </section>
 
           {/* 2. 约定产品与余量进度 */}
-          <section className="panel">
-            <div className="pacta-contract-detail__section-head">
-              <h2>约定产品与余量进度</h2>
-              <span className="pacta-cell-secondary">共 {productProgress.length} 项产品</span>
-            </div>
+          <Panel title="约定产品与余量进度" hint={`共 ${productProgress.length} 项产品`}>
             {productProgress.length === 0 ? (
               <EmptyState title="未登记约定产品" message="点击右上角「编辑合同」可补充合同约定产品与数量。" />
             ) : (
@@ -567,11 +556,9 @@ export function ContractDetailTabPanel({
                       }
                       return (
                         <div className="pacta-cell-stack">
-                          <span>
-                            {item.agreedQuantity.toLocaleString('zh-CN')} {unit}
-                          </span>
+                          <span>{formatBoxQty(item.agreedQuantity, unit)}</span>
                           {item.agreedQtyTon != null ? (
-                            <span className="pacta-cell-secondary">{item.agreedQtyTon} 吨</span>
+                            <span className="pacta-cell-secondary">{formatTonQty(item.agreedQtyTon)}</span>
                           ) : null}
                         </div>
                       )
@@ -623,7 +610,7 @@ export function ContractDetailTabPanel({
                       if (item.isFrameworkUnlimited || item.remainingAvailableQty == null) {
                         return (
                           <span className="pacta-cell-secondary">
-                            已执行 {committed.toLocaleString('zh-CN')} {unit}
+                            已执行 {formatBoxQty(committed, unit)}
                           </span>
                         )
                       }
@@ -639,9 +626,11 @@ export function ContractDetailTabPanel({
                             }
                           >
                             {item.remainingAvailableQty < 0
-                              ? `超发 ${Math.abs(item.remainingAvailableQty)} ${unit}`
-                              : `${item.remainingAvailableQty.toLocaleString('zh-CN')} ${unit}`}
-                            {item.remainingAvailableTon != null ? ` (${item.remainingAvailableTon}t)` : ''}
+                              ? `超发 ${formatBoxQty(Math.abs(item.remainingAvailableQty), unit)}`
+                              : formatBoxQty(item.remainingAvailableQty, unit)}
+                            {item.remainingAvailableTon != null
+                              ? ` (${formatTonQty(item.remainingAvailableTon, { withUnit: false })}t)`
+                              : ''}
                           </span>
                           <div className="pacta-quota-track" aria-hidden="true">
                             <div
@@ -691,31 +680,29 @@ export function ContractDetailTabPanel({
                 ] satisfies DataTableColumn<PactaContractProductProgress>[]}
               />
             )}
-          </section>
+          </Panel>
 
           {/* 3. 本合同履约批次明细 */}
-          <section className="panel">
-            <div className="pacta-contract-detail__section-head">
-              <h2>本合同履约批次明细</h2>
-              <div className="pacta-inline-actions">
-                {productProgress.length > 1 ? (
-                  <SegmentedControl
-                    ariaLabel="按产品筛选履约批次"
-                    value={productOrderFilter}
-                    onChange={setProductOrderFilter}
-                    options={[
-                      { value: 'all', label: `全部产品（${allOrders.length}）` },
-                      ...productProgress.map((p) => ({
-                        value: p.productId,
-                        label: p.productName,
-                      })),
-                    ]}
-                  />
-                ) : (
-                  <span className="pacta-cell-secondary">共 {allOrders.length} 条履约记录</span>
-                )}
-              </div>
-            </div>
+          <Panel
+            title="本合同履约批次明细"
+            hint={productProgress.length <= 1 ? `共 ${allOrders.length} 条履约记录` : undefined}
+            actions={
+              productProgress.length > 1 ? (
+                <SegmentedControl
+                  ariaLabel="按产品筛选履约批次"
+                  value={productOrderFilter}
+                  onChange={setProductOrderFilter}
+                  options={[
+                    { value: 'all', label: `全部产品（${allOrders.length}）` },
+                    ...productProgress.map((p) => ({
+                      value: p.productId,
+                      label: p.productName,
+                    })),
+                  ]}
+                />
+              ) : undefined
+            }
+          >
             <DataTable<PactaContractOrderItem>
               ariaLabel="合同履约订单明细"
               rows={filteredOrders}
@@ -857,7 +844,7 @@ export function ContractDetailTabPanel({
                 },
               ] satisfies DataTableColumn<PactaContractOrderItem>[]}
             />
-          </section>
+          </Panel>
         </>
       )}
 

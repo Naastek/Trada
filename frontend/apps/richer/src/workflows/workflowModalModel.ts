@@ -1,4 +1,5 @@
 import type { ContractRecognition, RecognitionDocumentType } from "../api";
+import { addTax, centsToWorking, decimalToWorking, multiplyToWorking, removeTax, workingToCents } from "../amountMath";
 
 export const TAX_OPTIONS = [
   { value: "tax_inclusive", label: "报价已含税" },
@@ -210,25 +211,25 @@ export function recognizedContractEntries(recognition: ContractRecognition) {
   ]>).filter(([, field]) => field?.value);
 }
 
+/** 单行小计（分）；数量、单价按十进制精确相乘后四舍五入到分。 */
 export function computeContractLineSubtotal(line: {
   quantity: string;
   pricingMode: "unit_price" | "total_amount";
   unitPrice: string;
   totalAmount: string;
-}): number | null {
+}): bigint | null {
   if (line.pricingMode === "total_amount") {
     const raw = line.totalAmount.trim();
     if (!raw || !/^\d+(?:\.\d+)?$/.test(raw)) return null;
-    const value = Number(raw);
-    return Number.isFinite(value) ? Math.round(value * 100) / 100 : null;
+    const value = decimalToWorking(raw);
+    return value === null ? null : workingToCents(value);
   }
   const qtyRaw = line.quantity.trim();
   const priceRaw = line.unitPrice.trim();
   if (!qtyRaw || !priceRaw || !/^\d+(?:\.\d+)?$/.test(qtyRaw) || !/^\d+(?:\.\d+)?$/.test(priceRaw)) return null;
-  const qty = Number(qtyRaw);
-  const price = Number(priceRaw);
-  if (!Number.isFinite(qty) || !Number.isFinite(price) || qty <= 0) return null;
-  return Math.round(qty * price * 100) / 100;
+  if (!/[1-9]/.test(qtyRaw)) return null;
+  const value = multiplyToWorking(qtyRaw, priceRaw);
+  return value === null ? null : workingToCents(value);
 }
 
 export function computeContractLinesTotal(lines: Array<{
@@ -236,8 +237,8 @@ export function computeContractLinesTotal(lines: Array<{
   pricingMode: "unit_price" | "total_amount";
   unitPrice: string;
   totalAmount: string;
-}>): { total: number | null; pricedLineCount: number } {
-  let sum = 0;
+}>): { total: bigint | null; pricedLineCount: number } {
+  let sum = 0n;
   let pricedLineCount = 0;
   for (const line of lines) {
     const subtotal = computeContractLineSubtotal(line);
@@ -247,7 +248,7 @@ export function computeContractLinesTotal(lines: Array<{
     }
   }
   return {
-    total: pricedLineCount > 0 ? Math.round(sum * 100) / 100 : null,
+    total: pricedLineCount > 0 ? sum : null,
     pricedLineCount,
   };
 }
@@ -278,17 +279,17 @@ export function computeContractLinesTaxSummary(
   fallbackTaxBasis: string,
   perProduct: boolean,
 ): {
-  total: number | null;
-  taxInclusiveTotal: number | null;
-  taxExclusiveTotal: number | null;
+  total: bigint | null;
+  taxInclusiveTotal: bigint | null;
+  taxExclusiveTotal: bigint | null;
   taxBasis: "tax_inclusive" | "tax_exclusive" | "mixed";
   missingTaxRateForMixed: boolean;
   pricedLineCount: number;
 } {
   const defaultBasis = fallbackTaxBasis === "tax_exclusive" ? "tax_exclusive" as const : "tax_inclusive" as const;
-  let rawSum = 0;
-  let inclSum = 0;
-  let exclSum = 0;
+  let rawSum = 0n;
+  let inclSum = 0n;
+  let exclSum = 0n;
   let pricedLineCount = 0;
   let missingRateForIncl = false;
   let missingRateForExcl = false;
@@ -299,21 +300,21 @@ export function computeContractLinesTaxSummary(
     if (subtotal === null) continue;
     pricedLineCount += 1;
     rawSum += subtotal;
+    const working = centsToWorking(subtotal);
     const effectiveBasis = (perProduct ? (line.taxBasis || defaultBasis) : defaultBasis) === "tax_exclusive"
       ? "tax_exclusive" as const
       : "tax_inclusive" as const;
     bases.add(effectiveBasis);
     const rateRaw = (line.taxRate ?? "").trim();
-    const rate = rateRaw && /^\d+(?:\.\d+)?$/.test(rateRaw) ? Number(rateRaw) : null;
-    const validRate = rate !== null && Number.isFinite(rate) && rate >= 0 && rate <= 100 ? rate : null;
+    const validRate = rateRaw && /^\d+(?:\.\d+)?$/.test(rateRaw) && Number(rateRaw) <= 100 ? rateRaw : null;
 
     if (effectiveBasis === "tax_inclusive") {
-      inclSum += subtotal;
-      if (validRate !== null) exclSum += subtotal / (1 + validRate / 100);
+      inclSum += working;
+      if (validRate !== null) exclSum += removeTax(working, validRate)!;
       else missingRateForExcl = true;
     } else {
-      exclSum += subtotal;
-      if (validRate !== null) inclSum += subtotal * (1 + validRate / 100);
+      exclSum += working;
+      if (validRate !== null) inclSum += addTax(working, validRate)!;
       else missingRateForIncl = true;
     }
   }
@@ -329,8 +330,8 @@ export function computeContractLinesTaxSummary(
     };
   }
 
-  const taxInclusiveTotal = missingRateForIncl ? null : Math.round(inclSum * 100) / 100;
-  const taxExclusiveTotal = missingRateForExcl ? null : Math.round(exclSum * 100) / 100;
+  const taxInclusiveTotal = missingRateForIncl ? null : workingToCents(inclSum);
+  const taxExclusiveTotal = missingRateForExcl ? null : workingToCents(exclSum);
 
   if (bases.size > 1) {
     return {
@@ -344,7 +345,7 @@ export function computeContractLinesTaxSummary(
   }
 
   return {
-    total: Math.round(rawSum * 100) / 100,
+    total: rawSum,
     taxInclusiveTotal,
     taxExclusiveTotal,
     taxBasis: [...bases][0]!,

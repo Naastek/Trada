@@ -231,10 +231,10 @@ export function RoleTemplatesView({ onOpenMemberDrawer }: RoleTemplatesViewProps
       }
       if (editingTemplate) {
         await updateRoleTemplate(editingTemplate.id, payload)
-        emitPassAuthToast(`已更新人员角色「${payload.name}」`)
+        emitPassAuthToast(`已更新人员角色「${payload.name}」`, 'success')
       } else {
         await createRoleTemplate(payload)
-        emitPassAuthToast(`已创建人员角色「${payload.name}」`)
+        emitPassAuthToast(`已创建人员角色「${payload.name}」`, 'success')
       }
       setModalOpen(false)
       await loadData()
@@ -258,7 +258,7 @@ export function RoleTemplatesView({ onOpenMemberDrawer }: RoleTemplatesViewProps
     try {
       await deleteRoleTemplate(tpl.id)
       setModalOpen(false)
-      emitPassAuthToast(`已删除人员角色「${tpl.name}」`)
+      emitPassAuthToast(`已删除人员角色「${tpl.name}」`, 'success')
       await loadData()
     } catch (err) {
       emitPassAuthToast(requestErrorMessage(err, '删除人员角色失败'), 'error')
@@ -273,7 +273,7 @@ export function RoleTemplatesView({ onOpenMemberDrawer }: RoleTemplatesViewProps
     try {
       await assignAccountRoleTemplate(acc.id, acc.roleTemplateId, true)
       await loadData()
-      emitPassAuthToast(`已将 ${accountDisplayName(acc)} 对齐至人员角色`)
+      emitPassAuthToast(`已将 ${accountDisplayName(acc)} 对齐至人员角色`, 'success')
     } catch (err) {
       emitPassAuthToast(requestErrorMessage(err, '对齐人员角色失败'), 'error')
     } finally {

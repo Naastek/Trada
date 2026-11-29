@@ -50,7 +50,7 @@ import type {
 } from '@trada/formdesk-domain/types'
 import { CheckboxField } from '@trada/ui/checkbox'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
-import { Button, CopyButton, TextAction } from '@trada/ui/controls'
+import { Button, CopyButton, IconButton, TextAction } from '@trada/ui/controls'
 import { FloatingPopover } from '@trada/ui/floating'
 import {
   Field as TextField,
@@ -106,6 +106,9 @@ import {
   sortAndFormatPactaContractOptions,
   type OrderEntryLaunch,
 } from '../draftLaunch'
+import {
+  formatBoxQty,
+} from '../utils/format'
 import type {
   CrossContractSplitPreview,
   PactaBootstrapResponse,
@@ -1782,7 +1785,7 @@ export function PactaDraftWorkbenchPage({
                           ? '未绑此产品'
                           : purchaseProductProgress.isFrameworkUnlimited || purchaseProductProgress.remainingAvailableQty == null
                             ? '框架不限量'
-                            : `${purchaseProductProgress.remainingAvailableQty.toLocaleString('zh-CN')} ${purchaseProductProgress.agreedUnit || '箱'}`}
+                            : formatBoxQty(purchaseProductProgress.remainingAvailableQty, purchaseProductProgress.agreedUnit || '箱')}
                       </strong>
                       {purchaseSplitPreview?.needsSplit
                         ? `（超出将自动顺延拆分 ${purchaseSplitPreview.allocations.length} 份合同）`
@@ -1804,7 +1807,7 @@ export function PactaDraftWorkbenchPage({
                           ? '未绑此产品'
                           : saleProductProgress.isFrameworkUnlimited || saleProductProgress.remainingAvailableQty == null
                             ? '框架不限量'
-                            : `${saleProductProgress.remainingAvailableQty.toLocaleString('zh-CN')} ${saleProductProgress.agreedUnit || '箱'}`}
+                            : formatBoxQty(saleProductProgress.remainingAvailableQty, saleProductProgress.agreedUnit || '箱')}
                       </strong>
                       {saleSplitPreview?.needsSplit
                         ? `（超出将自动顺延拆分 ${saleSplitPreview.allocations.length} 份合同）`
@@ -2223,9 +2226,10 @@ export function PactaDraftWorkbenchPage({
                                 </span>
                                 <small>{layer.kind === 'stamp' ? '发货章' : '签名'}</small>
                               </button>
-                              <button
-                                aria-label={`删除签章图层 ${layer.name}`}
-                                className="table-action table-action--danger"
+                              <IconButton
+                                danger
+                                label={`删除签章图层 ${layer.name}`}
+                                icon={<Trash2 aria-hidden="true" size={14} />}
                                 onClick={() => {
                                   setSignatureLayers((prev) => ({
                                     ...prev,
@@ -2233,10 +2237,7 @@ export function PactaDraftWorkbenchPage({
                                   }))
                                   setSelectedSignatureLayer((curr) => (curr?.id === layer.id ? null : curr))
                                 }}
-                                type="button"
-                              >
-                                <Trash2 aria-hidden="true" size={14} />
-                              </button>
+                              />
                             </div>
                           )),
                         )}

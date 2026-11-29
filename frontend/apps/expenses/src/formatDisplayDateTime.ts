@@ -1,4 +1,11 @@
-export function formatDisplayDateTime(value: string) {
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? value || '-' : new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'medium', hour12: false }).format(date)
+import { formatDate, formatDateTime, type DateInput } from '@trada/ui/format'
+
+const EXPENSES_TIME_ZONE = 'Asia/Shanghai'
+
+export function formatDisplayDateTime(value: DateInput) {
+  return formatDateTime(value, { timeZone: EXPENSES_TIME_ZONE })
+}
+
+export function formatDisplayDate(value: DateInput) {
+  return formatDate(value, { timeZone: EXPENSES_TIME_ZONE })
 }

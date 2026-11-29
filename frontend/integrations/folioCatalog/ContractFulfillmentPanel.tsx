@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { RefreshCw } from 'lucide-react'
 import { Button } from '@trada/ui/controls'
+import { formatQuantity, MISSING_VALUE } from '@trada/ui/format'
 import { Chip, Stack } from '@trada/ui/layout'
 import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
 import { DataTable, type DataTableColumn } from '@trada/ui/table'
@@ -11,19 +12,18 @@ import {
   type ContractProductProgress,
 } from './api'
 
-function formatQty(value: number | null | undefined, unit?: string | null): string {
-  if (value === null || value === undefined || !Number.isFinite(value)) return '—'
-  const text = Number.isInteger(value) ? value.toLocaleString('zh-CN') : value.toLocaleString('zh-CN', { maximumFractionDigits: 3 })
-  return unit ? `${text} ${unit}` : text
+function formatQty(value: number | bigint | null | undefined, unit?: string | null): string {
+  if (value === null || value === undefined || (typeof value === 'number' && !Number.isFinite(value))) return MISSING_VALUE
+  return formatQuantity(value, { scale: 3, trimZeros: true, unit: unit || undefined })
 }
 
-function formatTon(value: number | null | undefined): string {
-  if (value === null || value === undefined || !Number.isFinite(value)) return ''
-  return `${value.toLocaleString('zh-CN', { minimumFractionDigits: 3, maximumFractionDigits: 3 })} 吨`
+function formatTon(value: number | bigint | null | undefined): string {
+  if (value === null || value === undefined || (typeof value === 'number' && !Number.isFinite(value))) return ''
+  return formatQuantity(value, { scale: 3, unit: '吨' })
 }
 
-function formatQtyWithTon(qty: number | null | undefined, unit: string | null | undefined, ton: number | null | undefined): string {
-  if (qty === null || qty === undefined) return '—'
+function formatQtyWithTon(qty: number | bigint | null | undefined, unit: string | null | undefined, ton: number | bigint | null | undefined): string {
+  if (qty === null || qty === undefined) return MISSING_VALUE
   const base = formatQty(qty, unit)
   if (!ton || unit === '吨') return base
   return `${base}（${formatTon(ton)}）`
@@ -179,9 +179,10 @@ export function ContractFulfillmentPanel({
                       ? Math.min(100, Math.max(0, ((item.agreedQuantity - item.remainingAvailableQty) / item.agreedQuantity) * 100))
                       : null
                   if (item.isFrameworkUnlimited) {
+                    const executedTonMinor = BigInt(Math.round(item.inTransitPendingTon * 1000)) + BigInt(Math.round(item.receivedTon * 1000))
                     return (
                       <div className="folio-fulfillment__meta">
-                        累计已执行 {formatQtyWithTon(item.inTransitPendingBoxQty + item.receivedBoxQty, unit, item.inTransitPendingTon + item.receivedTon)}
+                        累计已执行 {formatQtyWithTon(item.inTransitPendingBoxQty + item.receivedBoxQty, unit, executedTonMinor)}
                       </div>
                     )
                   }

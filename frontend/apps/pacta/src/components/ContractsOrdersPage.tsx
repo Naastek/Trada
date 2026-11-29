@@ -22,6 +22,7 @@ import type {
   PactaContractProductProgress,
   PactaContractSummary,
 } from '../types'
+import { formatBoxQty, formatQtyPair, formatTonQty } from '../utils/format'
 import { ContractDetailTabPanel } from './ContractDetailTabPanel'
 import { NewContractTabPanel } from './NewContractTabPanel'
 
@@ -64,14 +65,6 @@ function classifyQuotaStatus(p: PactaContractProductProgress): QuotaStatusKey {
   if ((p.remainingAvailableQty ?? 0) < 0) return 'over'
   if (p.agreedQuantity > 0 && (p.remainingAvailableQty ?? 0) / p.agreedQuantity <= 0.15) return 'low'
   return 'normal'
-}
-
-function formatQtyPair(boxes: number | null, tons: number | null, unit = '箱'): string {
-  if (boxes == null && tons == null) return '—'
-  const b = boxes != null ? `${boxes.toLocaleString('zh-CN')} ${unit}` : ''
-  const t = tons != null ? `${tons.toLocaleString('zh-CN')} 吨` : ''
-  if (b && t) return `${b} / ${t}`
-  return b || t || '—'
 }
 
 function contractDirectionShort(kind: string | undefined): string {
@@ -795,11 +788,9 @@ export function ContractsOrdersPage({
                       }
                       return (
                         <div className="pacta-cell-stack">
-                          <span>
-                            {row.product.agreedQuantity.toLocaleString('zh-CN')} {unit}
-                          </span>
+                          <span>{formatBoxQty(row.product.agreedQuantity, unit)}</span>
                           {row.product.agreedQtyTon != null ? (
-                            <span className="pacta-cell-secondary">{row.product.agreedQtyTon} 吨</span>
+                            <span className="pacta-cell-secondary">{formatTonQty(row.product.agreedQtyTon)}</span>
                           ) : null}
                         </div>
                       )
@@ -866,7 +857,7 @@ export function ContractsOrdersPage({
                       if (product.isFrameworkUnlimited || product.remainingAvailableQty == null) {
                         return (
                           <span className="pacta-cell-secondary">
-                            已执行 {committed.toLocaleString('zh-CN')} {unit}
+                            已执行 {formatBoxQty(committed, unit)}
                           </span>
                         )
                       }
@@ -882,10 +873,10 @@ export function ContractsOrdersPage({
                             }
                           >
                             {product.remainingAvailableQty < 0
-                              ? `超发 ${Math.abs(product.remainingAvailableQty)} ${unit}`
-                              : `${product.remainingAvailableQty.toLocaleString('zh-CN')} ${unit}`}
+                              ? `超发 ${formatBoxQty(Math.abs(product.remainingAvailableQty), unit)}`
+                              : formatBoxQty(product.remainingAvailableQty, unit)}
                             {product.remainingAvailableTon != null
-                              ? ` (${product.remainingAvailableTon}t)`
+                              ? ` (${formatTonQty(product.remainingAvailableTon, { withUnit: false })}t)`
                               : ''}
                           </span>
                           <div className="pacta-quota-track" aria-hidden="true">

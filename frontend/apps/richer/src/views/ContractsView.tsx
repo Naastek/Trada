@@ -521,22 +521,22 @@ export function ContractsView({
             ) : null}
             {row.lines?.length ? (
               <div className="richer-cell-muted">
-                {row.lines.slice(0, 2).map((line) => `${labelOfProduct(boot.products, line.productId) ?? "产品"} ${line.unitPrice ? formatAmount(line.unitPrice, row.currency ?? "CNY") : line.totalAmount ? formatAmount(line.totalAmount, row.currency ?? "CNY") : "待报价"}`).join("；")}
+                {row.lines.slice(0, 2).map((line) => `${labelOfProduct(boot.products, line.productId) ?? "产品"} ${line.unitPrice ? formatAmount(line.unitPrice, row.currency) : line.totalAmount ? formatAmount(line.totalAmount, row.currency) : "待报价"}`).join("；")}
                 {row.lines.length > 2 ? ` 等 ${row.lines.length} 项` : ""}
               </div>
             ) : row.quantity ? (
               <>
                 <div>
                   {row.pricingMode === "total_amount"
-                    ? `${formatQuantity(row.quantity)} ${row.quantityUnit ?? ""}，总价 ${formatAmount(row.totalAmount, row.currency ?? "CNY")}`
-                    : `${formatQuantity(row.quantity)} ${row.quantityUnit ?? ""} × ${formatAmount(row.unitPrice, row.currency ?? "CNY")}`}
+                    ? `${formatQuantity(row.quantity)} ${row.quantityUnit ?? ""}，总价 ${formatAmount(row.totalAmount, row.currency)}`
+                    : `${formatQuantity(row.quantity)} ${row.quantityUnit ?? ""} × ${formatAmount(row.unitPrice, row.currency)}`}
                 </div>
                 <div className="richer-cell-muted">
                   税率 {row.taxRate ? `${row.taxRate}%` : "—"} · 账期 {row.paymentDays ?? "—"} 天 · {row.priceBasis === "delivered" ? "到货价" : row.priceBasis === "ex_works" ? "出厂价" : "—"}
                 </div>
               </>
             ) : row.totalAmount ? (
-              <div>总额 {formatAmount(row.totalAmount, row.currency ?? "CNY")}</div>
+              <div>总额 {formatAmount(row.totalAmount, row.currency)}</div>
             ) : (
               <span className="richer-cell-muted">待补报价</span>
             )}

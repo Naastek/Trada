@@ -631,6 +631,7 @@ function PasswordEyeIcon({ revealed }: { revealed: boolean }) {
 
 export function Field({
   label,
+  labelVisibility,
   description,
   error,
   value,
@@ -652,6 +653,8 @@ export function Field({
   showStrength = false,
 }: {
   label: string
+  /** `hidden`：无可见标签的紧凑文本输入，标签以 sr-only 保留。 */
+  labelVisibility?: 'visible' | 'hidden'
   description?: ReactNode
   error?: ReactNode
   value: string
@@ -682,7 +685,7 @@ export function Field({
   const resolvedInputMode = inputMode ?? resolveDefaultInputMode(type)
   const effectiveInputType = canReveal && passwordRevealed ? 'text' : type
   return (
-    <FieldFrame label={label} highlight={highlight} description={description} error={error} messageId={messageId}>
+    <FieldFrame label={label} labelVisibility={labelVisibility} highlight={highlight} description={description} error={error} messageId={messageId}>
       {type === 'date' ? (
         <DateInput
           ariaLabel={label}

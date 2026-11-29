@@ -10,6 +10,7 @@ import { Modal } from "@trada/ui/surfaces";
 import { richerApi, type Bootstrap, type BusinessDocument, type Currency, type SettlementPeriod, type TradeDeal } from "./api";
 import type { Selection } from "./workflowTypes";
 import { OrderContractLinks } from "./ContractDetails";
+import { formatAmount, formatBusinessDate, formatQuantity } from "./workspaceModel";
 import "./BusinessDealRecords.css";
 
 type DealRecordsProps = {
@@ -47,21 +48,11 @@ const freightBorneLabels = {
 } as const;
 
 function amount(value?: string | null, currency: Currency | null = null) {
-  if (!value || !/^-?\d+(\.\d+)?$/.test(value)) return "—";
-  const [whole, fraction = ""] = value.replace("-", "").split(".");
-  const sign = value.startsWith("-") ? "-" : "";
-  const symbols: Record<Currency, string> = { CNY: "¥", USD: "$", HKD: "HK$", EUR: "€" };
-  return `${sign}${currency ? symbols[currency] : ""}${whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",")}${fraction ? `.${fraction.slice(0, 2)}` : ""}`;
+  return formatAmount(value, currency);
 }
 
-function quantity(value?: string | null) {
-  if (!value || !/^-?\d+(\.\d+)?$/.test(value)) return "—";
-  return Number(value).toLocaleString("zh-CN", { maximumFractionDigits: 3 });
-}
-
-function date(value?: string | null) {
-  return value?.slice(0, 10) || "—";
-}
+const quantity = formatQuantity;
+const date = formatBusinessDate;
 
 type ExecutionLabelRow = { id: string; reference?: string | null; executionDate?: string | null; quantity?: string | null };
 

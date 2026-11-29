@@ -179,7 +179,8 @@ it('opens the print/PDF dialog and only invokes native printing from its final a
   await renderEditor()
   expect(print).not.toHaveBeenCalled()
   const dialog = await openOutput()
-  expect(within(dialog).getByText('输出确认')).toBeInTheDocument()
+  expect(within(dialog).getByText(/A4 纵向/)).toBeInTheDocument()
+  expect(within(dialog).queryByText('输出确认')).not.toBeInTheDocument()
   expect(within(dialog).getByRole('button', { name: '打印 / 导出 PDF' })).toBeEnabled()
   expect(print).not.toHaveBeenCalled()
 

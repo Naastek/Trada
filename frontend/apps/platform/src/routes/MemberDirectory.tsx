@@ -429,7 +429,7 @@ export function MemberDirectory({
       setNewAccountType('standard')
       setNewRoleTemplateId('')
       setCreatedCredential(credential)
-      emitPassAuthToast(`已创建账号 ${accountDisplayName(account)}`)
+      emitPassAuthToast(`已创建账号 ${accountDisplayName(account)}`, 'success')
     } catch (err) {
       emitPassAuthToast(requestErrorMessage(err, '创建账号失败'), 'error')
     } finally {
@@ -445,7 +445,7 @@ export function MemberDirectory({
     }
     try {
       const { debug } = await createPermissionDebugLaunch(acc.id, firstEnabled.key)
-      emitPassAuthToast(`已开启 ${accountDisplayName(acc)} 的 15 分钟只读模拟`)
+      emitPassAuthToast(`已开启 ${accountDisplayName(acc)} 的 15 分钟只读模拟`, 'success')
       window.open(debug.launchUrl, '_blank', 'noopener,noreferrer')
     } catch (err) {
       emitPassAuthToast(requestErrorMessage(err, '启动只读模拟失败'), 'error')

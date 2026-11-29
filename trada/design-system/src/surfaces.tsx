@@ -1,5 +1,5 @@
 import { Children, isValidElement, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
-import type { CSSProperties, HTMLAttributes, KeyboardEvent as ReactKeyboardEvent, ReactNode, RefObject } from 'react'
+import type { CSSProperties, HTMLAttributes, KeyboardEvent as ReactKeyboardEvent, ReactNode, Ref, RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { ChevronDown, Info, X } from 'lucide-react'
 import { Button, HoldConfirmButton, type ButtonVariant } from './controls'
@@ -116,17 +116,28 @@ export function Panel({
   hint,
   actions,
   children,
+  id,
+  className,
+  tone = 'default',
+  ref,
 }: {
   title: string
   titleHint?: string
   hint?: ReactNode
   actions?: ReactNode
   children: ReactNode
+  id?: string
+  /** 只用于业务布局（网格、间距、容器查询），不改写面板视觉。 */
+  className?: string
+  /** `attention`：本面板存在待处理的必填/异常项。 */
+  tone?: 'default' | 'attention'
+  ref?: Ref<HTMLElement>
 }) {
+  const titleId = useId()
   return (
-    <section className="panel">
+    <section aria-labelledby={titleId} className={classNames(['panel', tone === 'attention' && 'panel--attention', className])} id={id} ref={ref}>
       <div className="panel-heading">
-        <PanelTitle title={title} titleHint={titleHint} />
+        <PanelTitle id={titleId} title={title} titleHint={titleHint} />
         <div className="panel-tools">
           {hint ? <span className="muted">{hint}</span> : null}
           {actions}
@@ -201,10 +212,10 @@ export function CollapsiblePanel({
   )
 }
 
-function PanelTitle({ title, titleHint }: { title: string; titleHint?: string }) {
+function PanelTitle({ id, title, titleHint }: { id?: string; title: string; titleHint?: string }) {
   return (
     <div className="panel-title-row">
-      <h2>{title}</h2>
+      <h2 id={id}>{title}</h2>
       <PanelTitleHelp title={title} titleHint={titleHint} />
     </div>
   )

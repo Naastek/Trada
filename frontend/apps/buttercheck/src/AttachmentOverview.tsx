@@ -111,14 +111,12 @@ export default function AttachmentOverview({ task, busy, onOpen, onRetry, onOpen
         return (
           <div className="butter-attachment-value">
             {evidence && onOpenEvidence ? (
-              <button
-                className="butter-attachment-value__trigger"
+              <TextAction
                 disabled={busy}
-                type="button"
                 onClick={() => onOpenEvidence(evidence, `${item.code}，${row.fieldLabel}`, evidenceTone)}
               >
                 {displayValue}
-              </button>
+              </TextAction>
             ) : displayValue}
             {row.observation && row.observation.raw !== row.observation.value ? (
               <small>用于比对：{row.observation.value || '未识别'}</small>

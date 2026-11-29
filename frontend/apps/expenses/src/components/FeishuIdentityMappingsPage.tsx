@@ -1,4 +1,5 @@
 import { requestErrorMessage } from '../errorMessage'
+import { formatDisplayDateTime } from '../formatDisplayDateTime'
 import { TableActions } from '@trada/ui/layout'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Pencil, Plus, Save } from 'lucide-react'
@@ -139,7 +140,7 @@ export function FeishuIdentityMappingsPage({ preferredConnectionId = '', onConne
               key: 'updated',
               title: '更新时间',
               width: 'date',
-              render: (link: FeishuIdentity) => new Date(link.updatedAt).toLocaleString('zh-CN'),
+              render: (link: FeishuIdentity) => formatDisplayDateTime(link.updatedAt),
             },
             {
               key: 'actions',

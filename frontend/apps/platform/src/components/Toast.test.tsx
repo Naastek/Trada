@@ -6,7 +6,8 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ToastMessage, ToastProvider, ToastViewport, createToastDispatcher, useToast, useToastEventListener } from '@trada/ui/toast'
 
-import { dispatchToast } from './toastEvents'
+import { ToastMessage as PassAuthToastMessage } from './Toast'
+import { PASSAUTH_TOAST_EVENT, dispatchToast, type ToastNotice } from './toastEvents'
 
 const TEST_EVENT = 'platform:test-toast'
 
@@ -129,19 +130,40 @@ describe('shared toast seam', () => {
     expect(screen.queryByText('飞书审批已提交。')).not.toBeInTheDocument()
   })
 
-  it('cleans up the app event listener and leaves PassAuth message-to-tone policy local', () => {
+  it('cleans up the app event listener', () => {
     const removeSpy = vi.spyOn(window, 'removeEventListener')
     const view = render(<ToastHarness />)
 
     view.unmount()
     expect(removeSpy).toHaveBeenCalledWith(TEST_EVENT, expect.any(Function))
+  })
+})
 
-    const received: Array<{ message: string; tone?: string }> = []
+describe('PassAuth toast tone', () => {
+  function PassAuthHarness({ notice }: { notice: ToastNotice | null }) {
+    const { pushToast, toasts } = useToast()
+    useToastEventListener(PASSAUTH_TOAST_EVENT, pushToast)
+    return (
+      <>
+        <PassAuthToastMessage notice={notice} />
+        <ToastViewport toasts={toasts} />
+      </>
+    )
+  }
+
+  it('shows a failure message containing「已」as error instead of guessing from wording', () => {
+    const view = render(<PassAuthHarness notice={null} />)
+    view.rerender(<PassAuthHarness notice={{ message: '已有同名账号', tone: 'error' }} />)
+
+    expect(screen.getByText('已有同名账号')).toHaveClass('trada-toast--error')
+  })
+
+  it('does not infer tone from wording when the caller omits it', () => {
+    const received: Array<{ tone?: string }> = []
     const listener = ((event: Event) => received.push((event as CustomEvent).detail)) as EventListener
-    window.addEventListener('passauth:toast', listener)
+    window.addEventListener(PASSAUTH_TOAST_EVENT, listener)
     dispatchToast('保存成功')
-    dispatchToast('请输入必填项')
-    window.removeEventListener('passauth:toast', listener)
-    expect(received.map((item) => item.tone)).toEqual(['success', 'error'])
+    window.removeEventListener(PASSAUTH_TOAST_EVENT, listener)
+    expect(received.map((item) => item.tone)).toEqual(['info'])
   })
 })

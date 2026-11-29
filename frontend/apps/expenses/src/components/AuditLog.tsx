@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { SearchField } from '@trada/ui/form'
 import { DataTable, TableFilterDateRange, TableFilterOptions, TableToolbar, TruncatedCell, type DataTableColumn } from '@trada/ui/table'
 import type { AuditEntry } from '../api/client'
-import { formatDisplayDateTime } from '../formatDisplayDateTime'
+import { formatDisplayDate, formatDisplayDateTime } from '../formatDisplayDateTime'
 
 const ACTION_LABELS: Record<string, string> = {
   category_saved: '保存分类',
@@ -31,10 +31,7 @@ function displaySummary(entry: AuditEntry) {
 }
 
 function localDateKey(value: string) {
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return value.slice(0, 10)
-  const pad = (part: number) => String(part).padStart(2, '0')
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+  return formatDisplayDate(value)
 }
 
 export function AuditLog({ entries, onOpenCategory }: { entries: AuditEntry[]; onOpenCategory: (categoryName: string) => void }) {

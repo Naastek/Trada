@@ -29,6 +29,7 @@ type DraftInboxOptions = {
   resetWorkbenchLocalState: () => void
   setActiveCaseId: Dispatch<SetStateAction<string>>
   setActiveView: (view: 'archive') => void
+  setBlockerError: (message: string) => void
   setBootstrap: Dispatch<SetStateAction<BootstrapPayload | null>>
   setCaseForm: Dispatch<SetStateAction<{ sealReason: string }>>
   setError: Dispatch<SetStateAction<string>>
@@ -48,29 +49,34 @@ type DraftInboxOptions = {
   writeCaseIdToUrl: (id: string) => void
 }
 
-export function useDraftInbox({ activeCase, activeFeishuBatch, applyFeishuBatch, approvedStampsBlocked, batchStampRequirementsBlocked, canFinalizeCases, canOpenView, canTransferCases, caseForm, clearLocalDraftFiles, currentAuthUserId, hasEffectiveApprovalProof, hasEffectiveSourceFile, isSaving, isSealAdmin, layers, layersDirty, loadBootstrap, persistCurrentDraft, replaceCase, resetWorkbenchLocalState, setActiveCaseId, setActiveView, setBootstrap, setCaseForm, setError, setFeishuBatch, setFinalizedBatchFiles, setFinalizedCase, setFinalizedMode, setIsSaving, setLayers, setLayersDirty, setPageSizes, setSelectedLayerId, setStampVerificationError, setVerifyingStampCaseId, stampRequirementsNeedReview, stampVerificationRef, writeCaseIdToUrl }: DraftInboxOptions) {
+export function useDraftInbox({ activeCase, activeFeishuBatch, applyFeishuBatch, approvedStampsBlocked, batchStampRequirementsBlocked, canFinalizeCases, canOpenView, canTransferCases, caseForm, clearLocalDraftFiles, currentAuthUserId, hasEffectiveApprovalProof, hasEffectiveSourceFile, isSaving, isSealAdmin, layers, layersDirty, loadBootstrap, persistCurrentDraft, replaceCase, resetWorkbenchLocalState, setActiveCaseId, setActiveView, setBlockerError, setBootstrap, setCaseForm, setError, setFeishuBatch, setFinalizedBatchFiles, setFinalizedCase, setFinalizedMode, setIsSaving, setLayers, setLayersDirty, setPageSizes, setSelectedLayerId, setStampVerificationError, setVerifyingStampCaseId, stampRequirementsNeedReview, stampVerificationRef, writeCaseIdToUrl }: DraftInboxOptions) {
   async function finalizeCurrentCase() {
     if (approvedStampsBlocked) return
     if (!canFinalizeCases) {
-      setError('无权正式提交归档')
+      setBlockerError('无权正式提交归档')
+      return
+    }
+    if (activeCase?.source !== 'feishu' && !caseInfoInputFromReason(caseForm.sealReason)) {
+      setBlockerError('请先填写用印标题与事由')
+      return
+    }
+    if (activeCase?.source !== 'feishu' && !hasEffectiveApprovalProof) {
+      setBlockerError('请先上传 OA 审批截图')
+      return
+    }
+    if (!hasEffectiveSourceFile) {
+      setBlockerError('请先上传合同文件')
+      return
+    }
+    if (layers.length === 0) {
+      setBlockerError('请先放置至少一个印章、签名或日期')
       return
     }
 
     setIsSaving(true)
+    setBlockerError('')
     setError('')
     try {
-      if (activeCase?.source !== 'feishu' && !caseInfoInputFromReason(caseForm.sealReason)) {
-        throw new Error('请先填写用印标题与事由')
-      }
-      if (activeCase?.source !== 'feishu' && !hasEffectiveApprovalProof) {
-        throw new Error('请先上传 OA 审批截图')
-      }
-      if (!hasEffectiveSourceFile) {
-        throw new Error('请先上传合同文件')
-      }
-      if (layers.length === 0) {
-        throw new Error('请先放置至少一个印章、签名或日期')
-      }
 
       const targetCase = await persistCurrentDraft({ requireCaseInfo: true })
       const response = await finalizeCase(targetCase.id)
@@ -94,15 +100,16 @@ export function useDraftInbox({ activeCase, activeFeishuBatch, applyFeishuBatch,
   async function reexportCurrentArchivedCase() {
     if (!activeCase || activeCase.status !== 'archived' || approvedStampsBlocked) return
     if (!canFinalizeCases) {
-      setError('无权重新导出归档 PDF')
+      setBlockerError('无权重新导出归档 PDF')
       return
     }
     if (layers.length === 0) {
-      setError('请先放置至少一个印章、签名或日期')
+      setBlockerError('请先放置至少一个印章、签名或日期')
       return
     }
 
     setIsSaving(true)
+    setBlockerError('')
     setError('')
     try {
       const response = await reexportArchivedCase(activeCase.id, layers, activeCase.layersRevision ?? 0)
@@ -182,10 +189,11 @@ export function useDraftInbox({ activeCase, activeFeishuBatch, applyFeishuBatch,
     if (!activeCase || !activeFeishuBatch || caseId === activeCase.id || isSaving) return
     const next = activeFeishuBatch.attachments.find((attachment) => attachment.case.id === caseId)?.case
     if (!next) {
-      setError('该飞书附件已不可访问')
+      setBlockerError('该飞书附件已不可访问')
       return
     }
     setIsSaving(true)
+    setBlockerError('')
     setError('')
     try {
       const refreshedBatch = layersDirty ? await saveCurrentFeishuAttachment() : activeFeishuBatch
@@ -246,10 +254,11 @@ export function useDraftInbox({ activeCase, activeFeishuBatch, applyFeishuBatch,
   async function completeCurrentFeishuAttachment() {
     if (approvedStampsBlocked || !activeCase?.feishuBatchId || !activeFeishuBatch || !canFinalizeCases) return
     if (layers.length === 0) {
-      setError('请先放置至少一个印章、签名或日期')
+      setBlockerError('请先放置至少一个印章、签名或日期')
       return
     }
     setIsSaving(true)
+    setBlockerError('')
     setError('')
     try {
       const targetCase = await persistCurrentDraft()

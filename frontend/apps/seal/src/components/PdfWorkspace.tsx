@@ -10,6 +10,8 @@ import {
   type DragEvent as ReactDragEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react'
+import { Button, IconButton } from '@trada/ui/controls'
+import { Field } from '@trada/ui/form'
 import { Minus, PanelLeftClose, PanelLeftOpen, Plus, RotateCcw, RotateCw, Trash2 } from 'lucide-react'
 import * as pdfjsLib from 'pdfjs-dist'
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.mjs?url'
@@ -799,34 +801,27 @@ export function PdfWorkspace({
       <ScrollArea className="pdf-workspace-toolbar-scroll-area" viewportClassName="pdf-workspace-toolbar"  viewportProps={{ "aria-label": "PDF 右侧工具栏" }}>
         <div className="pdf-workspace-toolbar__group" role="group" aria-label="PDF 预览缩放">
           <span className="pdf-workspace-toolbar__section-label">预览</span>
-          <button
-            aria-label="缩小预览"
+          <IconButton
             disabled={previewZoomPercent <= MIN_PREVIEW_ZOOM_PERCENT}
-            title="缩小预览"
-            type="button"
+            icon={<Minus size={14} />}
+            label="缩小预览"
             onClick={() => setPreviewZoomPercent((current) => clampPreviewZoomPercent(current - PREVIEW_ZOOM_STEP_PERCENT))}
-          >
-            <Minus size={14} />
-          </button>
+          />
           <span className="pdf-workspace-toolbar__value" aria-label="预览比例">{previewZoomPercent}%</span>
-          <button
+          <Button
             aria-label="重置预览比例为 100%"
             disabled={previewZoomPercent === 100}
             title="适应宽度 / 100%"
-            type="button"
             onClick={() => setPreviewZoomPercent(100)}
           >
             适应
-          </button>
-          <button
-            aria-label="放大预览"
+          </Button>
+          <IconButton
             disabled={previewZoomPercent >= MAX_PREVIEW_ZOOM_PERCENT}
-            title="放大预览"
-            type="button"
+            icon={<Plus size={14} />}
+            label="放大预览"
             onClick={() => setPreviewZoomPercent((current) => clampPreviewZoomPercent(current + PREVIEW_ZOOM_STEP_PERCENT))}
-          >
-            <Plus size={14} />
-          </button>
+          />
         </div>
         {selectedLayer ? (
           <div className="pdf-workspace-toolbar__group pdf-workspace-toolbar__layer" role="group" aria-label="选中图层操作">
@@ -836,34 +831,19 @@ export function PdfWorkspace({
               <span>{selectedLayerMeta}</span>
             </span>
             {selectedLayer.type === 'date' ? (
-              <input
-                aria-label="日期文本"
+              <Field
+                label="日期文本"
+                labelVisibility="hidden"
                 value={selectedLayer.text ?? ''}
-                onChange={(event) => onChangeSelectedLayerText?.(event.target.value)}
+                onChange={(text) => onChangeSelectedLayerText?.(text)}
               />
             ) : null}
-            <button type="button" aria-label="缩小图层" title="缩小图层" onClick={() => resizeSelectedLayer(0.92)}>
-              <Minus size={14} />
-            </button>
-            <button type="button" aria-label="放大图层" title="放大图层" onClick={() => resizeSelectedLayer(1.08)}>
-              <Plus size={14} />
-            </button>
+            <IconButton icon={<Minus size={14} />} label="缩小图层" onClick={() => resizeSelectedLayer(0.92)} />
+            <IconButton icon={<Plus size={14} />} label="放大图层" onClick={() => resizeSelectedLayer(1.08)} />
             {selectedLayer.type !== 'date' ? <LayerSizeControl key={selectedLayer.id} layer={selectedLayer} widthMm={selectedLayerWidth} limits={selectedScaleLimits} onResize={resizeSelectedLayer} /> : null}
-            <button type="button" aria-label="逆时针旋转图层" title="逆时针旋转" onClick={() => rotateSelectedLayer(-5)}>
-              <RotateCcw size={14} />
-            </button>
-            <button type="button" aria-label="顺时针旋转图层" title="顺时针旋转" onClick={() => rotateSelectedLayer(5)}>
-              <RotateCw size={14} />
-            </button>
-            <button
-              aria-label="删除图层"
-              className="pdf-workspace-toolbar__danger"
-              type="button"
-              title="删除图层"
-              onClick={onDeleteSelectedLayer}
-            >
-              <Trash2 size={14} />
-            </button>
+            <IconButton icon={<RotateCcw size={14} />} label="逆时针旋转图层" onClick={() => rotateSelectedLayer(-5)} />
+            <IconButton icon={<RotateCw size={14} />} label="顺时针旋转图层" onClick={() => rotateSelectedLayer(5)} />
+            <IconButton danger icon={<Trash2 size={14} />} label="删除图层" onClick={onDeleteSelectedLayer} />
           </div>
         ) : null}
         {selectedConsecutiveLayers.length > 0 ? (

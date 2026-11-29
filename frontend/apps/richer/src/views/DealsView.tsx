@@ -1,6 +1,6 @@
 import { useDeferredValue, useEffect, useMemo, useState, type ReactNode } from "react"
 import { ArrowLeft, ExternalLink, GitFork, List } from "lucide-react"
-import { Button, TextAction } from "@trada/ui/controls"
+import { Button, SegmentedControl, TextAction } from "@trada/ui/controls"
 import { SearchField } from "@trada/ui/form"
 import { PageActions, RowActions, Stack } from "@trada/ui/layout"
 import { EmptyState } from "@trada/ui/states"
@@ -329,34 +329,28 @@ export function DealsView({
             </PageActions>
           }
         >
-          <div
-            className="trada-workspace-tabs__list"
-            role="tablist"
-            aria-label="业务项目详情标签"
-            aria-orientation="horizontal"
-          >
-            {([
+          <SegmentedControl
+            ariaLabel="业务项目详情标签"
+            options={[
               { value: "overview", label: "概览与测算" },
               { value: "contracts", label: `采销合同（${dealContracts.length}）` },
               { value: "costs", label: `费用与附件（${dealCosts.length}）` },
-            ] as const).map((option) => {
-              const isSelected = detailTab === option.value
-              return (
-                <button
-                  key={option.value}
-                  type="button"
-                  role="tab"
-                  aria-selected={isSelected}
-                  className={["trada-workspace-tabs__tab", isSelected ? "trada-workspace-tabs__tab--active" : ""].filter(Boolean).join(" ")}
-                  onClick={() => setDealDetailTab(deal, option.value)}
-                >
-                  <span>{option.label}</span>
-                </button>
-              )
-            })}
-          </div>
+            ]}
+            value={detailTab}
+            onChange={(next) => setDealDetailTab(deal, next)}
+          />
         </Panel>
 
+        <div
+          aria-label={
+            detailTab === "overview"
+              ? "概览与测算"
+              : detailTab === "contracts"
+                ? `采销合同（${dealContracts.length}）`
+                : `费用与附件（${dealCosts.length}）`
+          }
+          role="tabpanel"
+        >
         {detailTab === "overview" ? (
           <Stack>
             <Panel title="归组经营测算">
@@ -451,8 +445,8 @@ export function DealsView({
                       width: "date",
                       render: (cost) => (
                         <>
-                          <div>{cost.periodStart || "—"} 至 {cost.periodEnd || "—"}</div>
-                          <div className="richer-cell-muted">预计付款 {cost.expectedPaymentDate || "—"}</div>
+                          <div>{formatBusinessDate(cost.periodStart)} 至 {formatBusinessDate(cost.periodEnd)}</div>
+                          <div className="richer-cell-muted">预计付款 {formatBusinessDate(cost.expectedPaymentDate)}</div>
                         </>
                       ),
                     },
@@ -486,6 +480,7 @@ export function DealsView({
             <BusinessDealDocuments boot={boot} deal={deal} onOpen={onOpen} onReload={onReload} />
           </Stack>
         ) : null}
+        </div>
       </Stack>
     )
   }

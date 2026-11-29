@@ -6,6 +6,7 @@ import { DocumentViewportToolbar, EvidenceMarker, type EvidenceTone } from '@tra
 import { DynamicSummary } from '@trada/ui/dynamicSummary'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import { Button, HoldConfirmButton, SegmentedControl } from '@trada/ui/controls'
+import { formatDecimal } from '@trada/ui/format'
 import { FileInput, SelectField, TextAreaField } from '@trada/ui/form'
 import { PageActions } from '@trada/ui/layout'
 import { Modal, ModalActions, Page, Panel } from '@trada/ui/surfaces'
@@ -124,8 +125,14 @@ export function ButtercheckMainContent({
     return (
       <div className="butter-upload-fields">
         <FileInput accept="application/pdf,image/jpeg,image/png,text/plain,.pdf,.jpg,.jpeg,.png,.txt" files={files} formats={['PDF', 'JPG', 'PNG', 'TXT']} instruction="选择、拖拽或粘贴资料" label="核对资料" multiple placeholder="选择 PDF、图片或文本资料" onFilesSelect={onSetFiles} />
-        <TextAreaField label="粘贴文字信息" rows={5} value={pastedText} highlight={pastedText.length > MAX_PASTED_TEXT_LENGTH} onChange={onSetPastedText} placeholder="可粘贴司机、车牌或其它随车文字信息" />
-        {pastedText.length > MAX_PASTED_TEXT_LENGTH ? <p className="butter-check-warning" role="alert">粘贴文字不能超过 80,000 个字符。</p> : null}
+        <TextAreaField
+          label="粘贴文字信息"
+          rows={5}
+          value={pastedText}
+          error={pastedText.length > MAX_PASTED_TEXT_LENGTH ? `粘贴文字不能超过 ${formatDecimal(MAX_PASTED_TEXT_LENGTH, { scale: 0 })} 个字符。` : undefined}
+          onChange={onSetPastedText}
+          placeholder="可粘贴司机、车牌或其它随车文字信息"
+        />
       </div>
     )
   }
@@ -139,6 +146,11 @@ export function ButtercheckMainContent({
     <>
       <Page title="为了黄油！" action={hasMaterials ? <PageActions><Button disabled={busy} icon={<Upload size={15} />} onClick={() => onSetDialog({ kind: 'upload' })}>补充资料</Button><Button disabled={busy} variant="danger-subtle" onClick={() => { onClearError(); onSetDialog({ kind: 'restart' }) }}>重新开始</Button></PageActions> : undefined}>
           {error && dialog?.kind !== 'restart' ? <ErrorState message={error} action={<Button onClick={onClearError}>关闭</Button>} /> : null}
+          {task ? (
+            <Suspense fallback={null}>
+              <RecognitionProgress key={task.id} task={task} onInspectFailed={() => { const failedAnchor = document.querySelector<HTMLElement>('.butter-attachment-table'); failedAnchor?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }} />
+            </Suspense>
+          ) : null}
           {task && hasMaterials && backendGenerationValue ? (
             <Suspense fallback={<LoadingState variant="page" motif="document" message="正在加载核对明细…" />}>
               <AttachmentOverview task={task} busy={busy} onOpen={onOpenOriginal} onRetry={(material) => onMutate(() => buttercheckApi.retry(task.id, task.revision, material.id, backendGenerationValue), '已重新开始处理资料')} onOpenEvidence={onOpenEvidence} />
@@ -152,11 +164,6 @@ export function ButtercheckMainContent({
               </PageActions>
             </Panel>
           )}
-          {task ? (
-            <Suspense fallback={null}>
-              <RecognitionProgress key={task.id} task={task} onInspectFailed={() => { const failedAnchor = document.querySelector<HTMLElement>('.butter-attachment-table'); failedAnchor?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }} />
-            </Suspense>
-          ) : null}
       </Page>
       <Modal className="butter-preview-modal" mobilePresentation="sheet" title={dialog?.kind === 'preview' ? (dialog.imageLabel || '原件截图') : '原件截图'} open={dialog?.kind === 'preview'} onClose={() => onSetDialog(null)}>
         {dialog?.kind === 'preview' ? (
@@ -224,6 +231,10 @@ export function ButtercheckMainContent({
   )
 }
 
+function batchLabel(batch: Batch, abnormalCount = 0): string {
+  return `${batch.number} / ${batch.date || '日期待识别'}${abnormalCount ? `，${abnormalCount} 项异常` : ''}`
+}
+
 function Checks({ task, batch, checks, generation, evidenceReady, ready, preview, associate, busy, setBatch }: { task: Task; batch?: Batch; checks: Check[]; generation: number; evidenceReady: Record<string, boolean>; ready: (id: string, ok: boolean) => void; preview: (evidence: Evidence, label: string, tone?: EvidenceTone) => void; associate: (source: { fileId: string; rowId: string; kind: DocumentKind; batchId?: string }) => void; busy: boolean; setBatch: (id: string) => void }) {
   const [scope, setScope] = useState<'all' | 'abnormal'>('all')
   const [activeAbnormalIndex, setActiveAbnormalIndex] = useState(0)
@@ -280,14 +291,14 @@ function Checks({ task, batch, checks, generation, evidenceReady, ready, preview
       {batch ? (
         <Panel title="核对情况">
           <div className="butter-checks-bar">
-            <ChoiceSelectControl label="当前批次" selectedValues={[batch.id]} onSelectedValuesChange={(values) => setBatch(values[0] ?? batch.id)} options={task.batches.map((item) => ({ value: item.id, label: `${item.number} / ${item.date || '日期待识别'}${task.checks.filter((check) => check.batchId === item.id && check.status !== 'consistent').length ? `，${task.checks.filter((check) => check.batchId === item.id && check.status !== 'consistent').length} 项异常` : ''}` }))} sortOptions={false} />
+            <ChoiceSelectControl label="当前批次" selectedValues={[batch.id]} onSelectedValuesChange={(values) => setBatch(values[0] ?? batch.id)} options={task.batches.map((item) => ({ value: item.id, label: batchLabel(item, task.checks.filter((check) => check.batchId === item.id && check.status !== 'consistent').length) }))} sortOptions={false} />
             <div className="butter-checks-bar__controls">
               <SegmentedControl
                 ariaLabel="核对结果筛选"
                 mode="group"
                 options={[
-                  { value: 'all', label: `全部核对项 (${allChecks.length})` },
-                  { value: 'abnormal', label: `仅看异常项 (${abnormalChecks.length})` },
+                  { value: 'all', label: '全部核对项' },
+                  { value: 'abnormal', label: '仅看异常项' },
                 ]}
                 value={scope}
                 onChange={setScope}
@@ -344,4 +355,4 @@ function UnlinkedCandidates({ task, batch, check, generation, evidenceReady, rea
     return <article className="butter-candidate" key={`${candidate.fileId}-${candidate.rowId}`}><strong>{kindLabel(candidate.kind)}：{material?.name || '当前资料'}</strong><div className="butter-candidate-values"><span>送货单批次：{deliveryBatch?.raw || '未识别'}</span><span>送货单生产日期：{deliveryDate?.raw || '未识别'}</span><span>候选批次：原值 {candidateBatch?.raw || '未识别'}{candidateBatch && candidateBatch.raw !== candidateBatch.value ? `；当前识别值 ${candidateBatch.value || '未识别'}` : ''}</span><span>候选生产日期：原值 {candidateDate?.raw || '未识别'}{candidateDate && candidateDate.raw !== candidateDate.value ? `；当前识别值 ${candidateDate.value || '未识别'}` : ''}</span></div>{evidence ? <EvidenceImage key={`${task.revision}:${evidenceKey}`} evidence={evidence.evidence} generation={generation} label={label} tone="warning" onReady={ready} onPreview={preview} /> : <p className="butter-check-warning">候选资料没有可用的对应截图，暂不能关联。</p>}{evidence && !screenshotReady ? <p className="butter-check-warning">候选截图加载完成后才能关联。</p> : null}<Button disabled={busy || !screenshotReady} onClick={() => associate({ ...candidate, batchId: batch.id })}>关联此资料</Button></article>
   })}</div>
 }
-function Association({ open, task, source, busy, close, submit }: { open: boolean; task: Task; source?: { fileId: string; rowId: string; kind: DocumentKind; batchId?: string }; busy: boolean; close: () => void; submit: (batchId: string, candidate: { fileId: string; rowId: string; kind: DocumentKind }) => void }) { const [batchId, setBatchId] = useState(source?.batchId ?? task.batches[0]?.id ?? ''); useEffect(() => { setBatchId(source?.batchId ?? task.batches[0]?.id ?? '') }, [source?.batchId, task.batches]); return <Modal mobilePresentation="sheet" title="确认资料关联" open={open} onClose={close}><p>人工关联不会消除原件中的号码冲突，保存后会重新计算核对结果。</p><SelectField label="关联批次" value={batchId} onChange={setBatchId} options={task.batches.map((batch) => ({ value: batch.id, label: `${batch.number} / ${batch.date}` }))} sortOptions={false} /><ModalActions><Button onClick={close}>取消</Button><Button disabled={busy || !batchId || !source} variant="primary" onClick={() => { if (source) submit(batchId, source) }} loading={busy}>确认关联</Button></ModalActions></Modal> }
+function Association({ open, task, source, busy, close, submit }: { open: boolean; task: Task; source?: { fileId: string; rowId: string; kind: DocumentKind; batchId?: string }; busy: boolean; close: () => void; submit: (batchId: string, candidate: { fileId: string; rowId: string; kind: DocumentKind }) => void }) { const [batchId, setBatchId] = useState(source?.batchId ?? task.batches[0]?.id ?? ''); useEffect(() => { setBatchId(source?.batchId ?? task.batches[0]?.id ?? '') }, [source?.batchId, task.batches]); return <Modal mobilePresentation="sheet" title="确认资料关联" open={open} onClose={close}><p>人工关联不会消除原件中的号码冲突，保存后会重新计算核对结果。</p><SelectField label="关联批次" value={batchId} onChange={setBatchId} options={task.batches.map((batch) => ({ value: batch.id, label: batchLabel(batch) }))} sortOptions={false} /><ModalActions><Button onClick={close}>取消</Button><Button disabled={busy || !batchId || !source} variant="primary" onClick={() => { if (source) submit(batchId, source) }} loading={busy}>确认关联</Button></ModalActions></Modal> }

@@ -1,8 +1,5 @@
 .butter-attachment-scroll { max-height: 360px; overflow: auto; }
 .butter-attachment-group { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 8px; font-weight: 500; }
 .butter-attachment-value { overflow-wrap: anywhere; }
-.butter-attachment-value__trigger { display: inline-flex; align-items: baseline; gap: 4px; padding: 0; border: 0; background: transparent; color: var(--color-text); font: inherit; text-align: left; cursor: pointer; text-decoration: underline; text-decoration-style: dotted; text-underline-offset: 3px; }
-.butter-attachment-value__trigger:hover { color: var(--color-brand); }
-.butter-attachment-value__trigger:focus-visible { outline: 2px solid var(--color-focus-ring); outline-offset: 2px; border-radius: 4px; }
 .butter-attachment-value small, .butter-attachment-relations > span, .butter-attachment-note { display: block; margin-top: 3px; color: var(--color-text-secondary); }
 @media (max-width: 767px) { .butter-attachment-scroll { max-height: 320px; } }

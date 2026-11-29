@@ -606,4 +606,18 @@ describe('SubmissionReviewModal', () => {
     fireEvent.click(settingsButton)
     expect(onOpenWorkflowDefaults).toHaveBeenCalledTimes(1)
   })
+
+  it('formats read-only draft amounts consistently with batch totals and shows 待补充 when missing', () => {
+    const { rerender, props } = renderModal({
+      items: [{ ...firstItem, amount_cents: 105_948, invoice_type: '增值税专用发票', tax_amount_cents: null }],
+      preview: { ...preview, totalAmountCents: 105_948 },
+    })
+
+    const detailSection = screen.getByLabelText('Excel 明细')
+    expect(within(detailSection).getByRole('button', { name: '¥1,059.48' })).toBeInTheDocument()
+    expect(within(detailSection).getByRole('button', { name: '待补充' })).toBeInTheDocument()
+
+    rerender(<SubmissionReviewModal {...props} items={[{ ...firstItem, amount_cents: null }]} />)
+    expect(within(screen.getByLabelText('Excel 明细')).getByRole('button', { name: '待补充' })).toBeInTheDocument()
+  })
 })

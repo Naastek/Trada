@@ -378,7 +378,8 @@ export function DraftsView({
                 ariaLabel={feishuOnly ? '待办用印任务' : '草稿列表'}
                 columns={draftColumns}
                 emptyAction={activeFilters.length ? <TextAction onClick={resetFilters}>清除筛选</TextAction> : undefined}
-                emptyTitle={feishuOnly ? '暂无待办用印任务' : '暂无草稿'}
+                emptyMessage={activeFilters.length ? '调整或清空筛选条件' : undefined}
+                emptyTitle={activeFilters.length ? '没有匹配结果' : feishuOnly ? '暂无待办用印任务' : '暂无草稿'}
                 rowKey={(record) => record.id}
                 rows={displayedDraftCases}
                 sort={sortState.key && sortState.direction !== 'none' ? { field: sortState.key, direction: sortState.direction } : null}

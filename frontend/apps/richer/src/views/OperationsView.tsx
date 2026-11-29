@@ -123,6 +123,20 @@ function ExecutionTable({
     return row.termsVersion == null ? '历史条款未记录' : `历史条款 v${row.termsVersion}`;
   };
 
+  // 订单利润按订单冻结的合同版本币种展示；双方币种不一致为 MIXED，取不到时由 formatAmount 标注「币种待补」，不猜人民币。
+  const executionCurrency = (row: Execution) => {
+    const frozenRevision = (contractId: string | null, revisionId: string | null) => legalContracts
+      .find((contract) => contract.id === contractId)
+      ?.revisions.find((revision) => revision.id === revisionId);
+    const purchaseCurrency = frozenRevision(row.purchaseContractId, row.purchaseContractRevisionId)?.currency ?? null;
+    const saleCurrency = frozenRevision(row.saleContractId, row.saleContractRevisionId)?.currency ?? null;
+    if (purchaseCurrency && saleCurrency && purchaseCurrency !== saleCurrency) return 'MIXED' as const;
+    return saleCurrency
+      ?? purchaseCurrency
+      ?? (row.purchaseContractRevisionId || row.saleContractRevisionId ? null : deals.find((deal) => deal.id === row.dealId)?.currency)
+      ?? null;
+  };
+
   const columns: DataTableColumn<Execution>[] = [
     { key: "date", title: "执行日期", width: "date", render: (row) => formatBusinessDate(row.executionDate) },
     {
@@ -147,7 +161,7 @@ function ExecutionTable({
       width: "amount",
       minWidth: "9.5rem",
       numeric: true,
-      render: (row) => formatAmount(row.profitSnapshot.contributionMarginAmount, deals.find((deal) => deal.id === row.dealId)?.currency),
+      render: (row) => formatAmount(row.profitSnapshot.contributionMarginAmount, executionCurrency(row)),
     },
     { key: "revision", title: "快照版本", width: "status", render: (row) => `v${row.profitSnapshot.revision}` },
   ];

@@ -21,7 +21,7 @@ it('labels an account-directory resolution and a snapshot without inventing an o
   expect(screen.queryByText(/时间未取得/)).not.toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: '查看内容' }))
   expect(screen.getByText('当前账号名称；历史记录未保存当时名称。')).toBeInTheDocument()
-  expect(screen.getByText('former-editor')).toBeInTheDocument()
+  expect(screen.queryByText('former-editor')).not.toBeInTheDocument()
   expect(screen.queryByText('上游提供时间')).not.toBeInTheDocument()
   expect(screen.getByText('这是本地修订快照，保留账号标识和修订记录时间；未保存当时姓名或实际操作时间。')).toBeInTheDocument()
 })
@@ -33,9 +33,19 @@ it('shows an event without an occurrence time as a received record, rather than 
   expect(screen.getByText(/接收时间：.*操作时间未取得/)).toBeInTheDocument()
 })
 
-it('keeps an unresolved historical account ID visible instead of calling its operator unknown', () => {
+it('never uses an unresolved authUserId as the operator name and hides it from non-admins', () => {
   const unresolved = { ...snapshot, id: 'snapshot-unresolved', actor: { authUserId: 'disabled-editor', displayName: null } }
   render(<FolioChangeList changes={[unresolved]} catalogs={[catalog]} records={[record]} actor={actor} />)
-  expect(screen.getByText(/账号 disabled-editor（姓名未记录）/)).toBeInTheDocument()
+  expect(screen.getByText(/未记录姓名的账号/)).toBeInTheDocument()
   expect(screen.queryByText('操作者未取得')).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: '查看内容' }))
+  expect(screen.queryByText(/disabled-editor/)).not.toBeInTheDocument()
+})
+
+it('shows the account ID only as secondary detail to platform admins', () => {
+  const unresolved = { ...snapshot, id: 'snapshot-unresolved', actor: { authUserId: 'disabled-editor', displayName: null } }
+  render(<FolioChangeList changes={[unresolved]} catalogs={[catalog]} records={[record]} actor={{ ...actor, isPlatformAdmin: true }} />)
+  expect(screen.queryByText(/账号 disabled-editor/)).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: '查看内容' }))
+  expect(screen.getByText('disabled-editor')).toBeInTheDocument()
 })

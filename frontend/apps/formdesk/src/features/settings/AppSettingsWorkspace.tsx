@@ -1,6 +1,6 @@
 import { Download } from 'lucide-react'
 import { Button } from '@trada/ui/controls'
-import { HelpTip, Page } from '@trada/ui/surfaces'
+import { Page, Panel } from '@trada/ui/surfaces'
 import type { ToastTone } from '@trada/ui/toast'
 
 import type { BootstrapPayload, UserRecord } from '../../../shared/types'
@@ -82,20 +82,20 @@ export function AppSettingsWorkspace({ bootstrap, onToast, embedded = false }: {
   const content = (
     <div className="app-settings-layout">
       {canExportSavedData ? (
-        <section className="panel app-settings-panel">
-          <div className="panel-heading">
-            <div className="panel-title-row">
-              <h2>数据导出</h2>
-              <HelpTip content="导出 FormDesk 保存的合同、制单配置与签章素材。共同资料请在 Folio 导出。" label="数据导出说明" />
-            </div>
+        <Panel
+          className="app-settings-panel"
+          title="数据导出"
+          titleHint="导出 FormDesk 保存的合同、制单配置与签章素材。共同资料请在 Folio 导出。"
+          actions={(
             <Button disabled={readOnly} variant="primary" className="settings-export-button" icon={<Download aria-hidden="true" size={16} />} onClick={handleExport}>
               导出合同、业务配置与签章
             </Button>
-          </div>
+          )}
+        >
           <div className="export-summary" aria-label="导出范围">
             {exportCounts.map(([label, count]) => <span key={label}>{`${label} ${count}`}</span>)}
           </div>
-        </section>
+        </Panel>
       ) : null}
     </div>
   )

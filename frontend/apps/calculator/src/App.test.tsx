@@ -287,4 +287,42 @@ describe('Calculator', () => {
     expect(fetch).toHaveBeenCalledTimes(requestCount)
     expect(screen.queryByText('测算记录已保存')).not.toBeInTheDocument()
   })
+
+  function mockCalculation(result: Record<string, unknown>) {
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request) => ({
+      ok: true, status: 200,
+      json: async () => String(url).endsWith('/calculate') ? { result: { ...calculationResult, ...result } }
+        : { actor: { authUserId: 'u1', displayName: '测试用户', username: 'tester', isPlatformAdmin: false }, calculations: [] },
+    }) as Response)
+  }
+
+  function financingSubtotal() {
+    return within(screen.getByText('资金成本小计').closest('.result-line') as HTMLElement).getByRole('strong')
+  }
+
+  it('shows the backend financing subtotal instead of adding floats in the browser', async () => {
+    mockCalculation({ purchasePrepaymentFinancingCost: '0.1', saleFinancingCost: '0.2', financingCostAmount: '7890.410959' })
+    render(<App />)
+    await screen.findByText('资金成本小计')
+    await waitFor(() => expect(financingSubtotal()).toHaveTextContent('¥7,890.41'))
+  })
+
+  it('shows a placeholder when a saved result predates the financing subtotal', async () => {
+    mockCalculation({ purchasePrepaymentFinancingCost: '0.1', saleFinancingCost: '0.2' })
+    render(<App />)
+    await screen.findByText('资金成本小计')
+    await waitFor(() => expect(financingSubtotal()).toHaveTextContent('—'))
+  })
+
+  it('keeps small unit profit visible and never shows a red -0', async () => {
+    mockCalculation({ profitPerUnit: '0.0042' })
+    const { unmount } = render(<App />)
+    await waitFor(() => expect(screen.getByText('¥0.0042 / 吨')).toBeInTheDocument())
+    unmount()
+    mockCalculation({ profitPerUnit: '-0.00001', contractProfit: '-0.001', marginRate: '-0.001' })
+    render(<App />)
+    await waitFor(() => expect(screen.getByText('¥0.00 / 吨')).toBeInTheDocument())
+    for (const label of ['总合同盈利', '单位盈利', '销售利润率']) expect(screen.getByText(label).closest('.result-primary')).not.toHaveClass('result-primary--negative')
+    expect(screen.queryByText(/-¥0/)).not.toBeInTheDocument()
+  })
 })

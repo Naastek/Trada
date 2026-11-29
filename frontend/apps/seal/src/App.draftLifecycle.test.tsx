@@ -155,14 +155,14 @@ describe('Seal workspace', () => {
     expect(screen.queryByText('客户年度采购协议')).not.toBeInTheDocument()
     expect(within(archiveTable).getByText('印章：合同专用章，普通章 1处，骑缝章 1组（6页）')).toBeInTheDocument()
     expect(within(archiveTable).queryByText(/×7/)).not.toBeInTheDocument()
-    expect(within(archiveTable).getByText(/2026\/06\/18/)).toBeInTheDocument()
+    expect(within(archiveTable).getByText(/2026-06-18/)).toBeInTheDocument()
     expect(within(archiveTable).queryByText('2026-06-18T01:00:00.000Z')).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: '草稿箱' }))
     expect(await screen.findByRole('button', { name: '继续编辑 客户年度采购协议' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /正式提交并归档/ })).not.toBeInTheDocument()
     const draftTable = screen.getByRole('table')
-    expect(within(draftTable).getByText(/2026\/06\/18/)).toBeInTheDocument()
+    expect(within(draftTable).getByText(/2026-06-18/)).toBeInTheDocument()
     expect(within(draftTable).queryByText('2026-06-18T00:00:00.000Z')).not.toBeInTheDocument()
     expect(screen.queryByText('正式归档合同')).not.toBeInTheDocument()
   })
@@ -447,7 +447,8 @@ describe('Seal workspace', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /正式提交并归档/ }))
 
-    await waitFor(() => expect(toastEvents).toContainEqual(expect.objectContaining({ message: '请先填写用印标题与事由', tone: 'error' })))
+    expect(await screen.findByText('请先填写用印标题与事由')).toBeInTheDocument()
+    expect(toastEvents).not.toContainEqual(expect.objectContaining({ message: '请先填写用印标题与事由', tone: 'error' }))
     expect(fetchMock.mock.calls.some((call) => String(call[0]).endsWith('/api/cases/case-placeholder/finalize'))).toBe(false)
     expect(fetchMock.mock.calls.some((call) => String(call[0]).endsWith('/api/cases/case-placeholder/layers'))).toBe(false)
   })

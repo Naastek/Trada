@@ -1,11 +1,10 @@
 import { DataTable, type DataTableColumn } from '@trada/ui/table';
-import type { Bootstrap, ContractLink } from './api';
+import type { Bootstrap, ContractLink, Currency } from './api';
 import { contractPairProfit } from './contractPairProfit';
+import { formatAmount } from './workspaceModel';
 
-function amount(value: string | null, currency: string) {
-  if (value === null) return '待补充';
-  const [whole, fraction] = value.split('.');
-  return `${whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}${fraction ? `.${fraction}` : ''} ${currency}`;
+function amount(value: string | null, currency: Currency) {
+  return value === null ? '待补充' : formatAmount(value, currency);
 }
 export function ContractPairProfit({ boot, link }: { boot: Bootstrap; link: ContractLink }) {
   const result = contractPairProfit(boot, link);

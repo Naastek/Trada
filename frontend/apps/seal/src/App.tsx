@@ -566,7 +566,12 @@ export default function App() {
     )
   }
 
-  const { finalizeCurrentCase, reexportCurrentArchivedCase, saveCurrentFeishuAttachmentFromFooter, switchFeishuBatchAttachment, verifyCurrentStampRequirements, completeCurrentFeishuAttachment, finalizeCurrentFeishuBatch } = useDraftInbox({ activeCase, activeFeishuBatch, applyFeishuBatch, approvedStampsBlocked, batchStampRequirementsBlocked, canFinalizeCases, canOpenView, canTransferCases, caseForm, clearLocalDraftFiles, currentAuthUserId, hasEffectiveApprovalProof, hasEffectiveSourceFile, isSaving, isSealAdmin, layers, layersDirty, loadBootstrap, persistCurrentDraft, replaceCase, resetWorkbenchLocalState, setActiveCaseId, setActiveView, setBootstrap, setCaseForm, setError, setFeishuBatch, setFinalizedBatchFiles, setFinalizedCase, setFinalizedMode, setIsSaving, setLayers, setLayersDirty, setPageSizes, setSelectedLayerId, setStampVerificationError, setVerifyingStampCaseId, stampRequirementsNeedReview, stampVerificationRef, writeCaseIdToUrl })
+  const [workbenchBlockerError, setWorkbenchBlockerError] = useState('')
+  const { finalizeCurrentCase, reexportCurrentArchivedCase, saveCurrentFeishuAttachmentFromFooter, switchFeishuBatchAttachment, verifyCurrentStampRequirements, completeCurrentFeishuAttachment, finalizeCurrentFeishuBatch } = useDraftInbox({ activeCase, activeFeishuBatch, applyFeishuBatch, approvedStampsBlocked, batchStampRequirementsBlocked, canFinalizeCases, canOpenView, canTransferCases, caseForm, clearLocalDraftFiles, currentAuthUserId, hasEffectiveApprovalProof, hasEffectiveSourceFile, isSaving, isSealAdmin, layers, layersDirty, loadBootstrap, persistCurrentDraft, replaceCase, resetWorkbenchLocalState, setActiveCaseId, setActiveView, setBlockerError: setWorkbenchBlockerError, setBootstrap, setCaseForm, setError, setFeishuBatch, setFinalizedBatchFiles, setFinalizedCase, setFinalizedMode, setIsSaving, setLayers, setLayersDirty, setPageSizes, setSelectedLayerId, setStampVerificationError, setVerifyingStampCaseId, stampRequirementsNeedReview, stampVerificationRef, writeCaseIdToUrl })
+
+  useEffect(() => {
+    setWorkbenchBlockerError('')
+  }, [activeCaseId, activeView, layers.length, caseForm.sealReason, hasEffectiveApprovalProof, hasEffectiveSourceFile])
 
   const { bindFeishuConnection, skipCurrentFeishuBinding } = useFeishuConnections({ feishuBindings, feishuSettingsRef, pendingFeishuBindings, setBootstrap, setError, setFeishuBindingModalOpen, setIsSaving })
 
@@ -902,6 +907,7 @@ export default function App() {
           {activeView === 'workbench' && activeViewAccessible ? <WorkbenchView
             activeCase={activeCase}
             activeFeishuBatch={activeFeishuBatch}
+            blockerError={workbenchBlockerError}
             layersDirty={layersDirty}
             isSaving={isSaving}
             switchFeishuBatchAttachment={switchFeishuBatchAttachment}

@@ -1,10 +1,14 @@
 import { useEffect, useState } from 'react'
 import { Button } from '@trada/ui/controls'
+import { formatDateTime } from '@trada/ui/format'
 import { ErrorState, LoadingState } from '@trada/ui/states'
 import { Panel } from '@trada/ui/surfaces'
 import { listTrustedDevices, removeTrustedDevice, requestErrorMessage, type TrustedDevice } from '../api'
+import { PASSAUTH_TIME_ZONE } from '../routes/passAuthModel'
 
-const formatTime = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' })
+function formatTime(value: string) {
+  return formatDateTime(value, { timeZone: PASSAUTH_TIME_ZONE })
+}
 
 export function TrustedDevicesPanel({ onCurrentDeviceRemoved }: { onCurrentDeviceRemoved: () => void }) {
   const [devices, setDevices] = useState<TrustedDevice[] | null>(null)
@@ -54,8 +58,8 @@ export function TrustedDevicesPanel({ onCurrentDeviceRemoved }: { onCurrentDevic
             <li key={device.id}>
               <div>
                 <strong>{device.name}{device.current ? '（当前设备）' : ''}</strong>
-                <small>最近使用 <time dateTime={device.lastActivityAt}>{formatTime.format(new Date(device.lastActivityAt))}</time></small>
-                <small>到期时间 <time dateTime={device.expiresAt}>{formatTime.format(new Date(device.expiresAt))}</time></small>
+                <small>最近使用 <time dateTime={device.lastActivityAt}>{formatTime(device.lastActivityAt)}</time></small>
+                <small>到期时间 <time dateTime={device.expiresAt}>{formatTime(device.expiresAt)}</time></small>
               </div>
               <Button disabled={removingId !== null} loading={removingId === device.id} loadingLabel="正在移除"
                 onClick={() => void remove(device)}>

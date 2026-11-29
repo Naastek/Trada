@@ -571,8 +571,8 @@ describe('App', () => {
 
     expect(screen.getAllByPlaceholderText('提货件数')[0]).toHaveValue('1800')
     expect(screen.getAllByPlaceholderText('送货件数')[0]).toHaveValue('1875')
-    expect(screen.getAllByPlaceholderText('提货吨数')[0]).toHaveValue('28.8吨')
-    expect(screen.getAllByPlaceholderText('送货吨数')[0]).toHaveValue('30吨')
+    expect(screen.getAllByPlaceholderText('提货吨数')[0]).toHaveValue('28.8')
+    expect(screen.getAllByPlaceholderText('送货吨数')[0]).toHaveValue('30')
     expect(container.querySelector('.pickup-sheet')).toHaveTextContent('28.8吨')
     expect(container.querySelector('.pickup-sheet')).toHaveTextContent('1800 箱')
     expect(container.querySelector('.delivery-sheet__detail')).toHaveTextContent('30吨')
@@ -607,7 +607,7 @@ describe('App', () => {
     await userEvent.clear(screen.getAllByPlaceholderText('提货件数')[0])
     await userEvent.type(screen.getAllByPlaceholderText('提货件数')[0], '1875')
 
-    expect(screen.getAllByPlaceholderText('提货吨数')[0]).toHaveValue('30吨')
+    expect(screen.getAllByPlaceholderText('提货吨数')[0]).toHaveValue('30')
 
     await userEvent.clear(screen.getByLabelText('提货日期'))
     await userEvent.type(screen.getByLabelText('提货日期'), '2026-04-02')

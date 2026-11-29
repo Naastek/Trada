@@ -1,11 +1,13 @@
 import { useMemo } from 'react'
 import { ScrollArea } from '@trada/ui/scrollArea'
 import { CopyButton, TextAction } from '@trada/ui/controls'
+import { formatDate } from '@trada/ui/format'
 import { TableActions } from '@trada/ui/layout'
 import { StatusBadge } from '@trada/ui/states'
 import { DataTable, TableFilterOptions, type DataTableColumn } from '@trada/ui/table'
 
 import type { AccountStatus, AccountType, AccountWithGrants, TemporaryPasswordCredential } from '../api'
+import { PASSAUTH_TIME_ZONE } from '../routes/passAuthModel'
 
 export interface TemporaryPasswordRowState {
   credential: TemporaryPasswordCredential
@@ -37,15 +39,6 @@ function accountDisplayName(account: AccountWithGrants) {
 
 function formatCredential(credential: TemporaryPasswordCredential) {
   return `username: ${credential.username}\npassword: ${credential.password}`
-}
-
-function formatDate(value: string) {
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return value
-  const year = date.getFullYear()
-  const month = String(date.getMonth() + 1).padStart(2, '0')
-  const day = String(date.getDate()).padStart(2, '0')
-  return `${year}/${month}/${day}`
 }
 
 export function AccountTable({
@@ -118,7 +111,7 @@ export function AccountTable({
       key: 'updated-at',
       title: '更新时间',
       width: 'date',
-      render: (account) => formatDate(account.updatedAt),
+      render: (account) => formatDate(account.updatedAt, { timeZone: PASSAUTH_TIME_ZONE }),
     },
     {
       key: 'actions',

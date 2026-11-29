@@ -128,16 +128,6 @@ export function useDraftWorkbenchBase({
   ]
   const canExport = exportBlockers.length === 0 && missingFields.length === 0
   const highlightMissing = attentionMissingFields.length > 0
-  const draftInfoPanelClassName = [
-    'panel draft-info-panel',
-    missingFields.length > 0
-      ? 'panel--needs-attention'
-      : highlightMissing
-        ? 'panel--optional-attention'
-        : '',
-  ]
-    .filter(Boolean)
-    .join(' ')
   const hasMissingField = (label: string): FieldHighlight => {
     if (!highlightMissing) {
       return false
@@ -841,7 +831,7 @@ export function useDraftWorkbenchBase({
     setProductSelectionScope, productSelectionScope, expandedLineItems, unrecognizedItems,
     isSummaryOpen, summaryTriggerRef,
     setSummaryInitialFocus, setIsSummaryOpen, isSigningOpen, setIsSigningOpen,
-    summaryInitialFocus, attentionMissingFields, draftCompletionPercent, draftInfoPanelClassName,
+    summaryInitialFocus, attentionMissingFields, draftCompletionPercent,
     highlightMissing, selectFolioServiceCompany, selectFolioUpstreamCompany, selectFolioShipFromWarehouse, contractRequired,
     upstreamContracts,
     selectFolioWarehouse, selectFolioVehicleWarehouse, downstreamContracts, arrivalOffsetInput,

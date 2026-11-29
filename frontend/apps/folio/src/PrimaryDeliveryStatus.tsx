@@ -1,4 +1,5 @@
 import { Server } from 'lucide-react'
+import { formatDateTime } from '@trada/ui/format'
 import { FeishuMark, SyncStatusBar, SyncStatusReadout } from '@trada/ui/syncStatus'
 import type { DeliveryJob } from './api'
 
@@ -22,7 +23,7 @@ export function PrimaryDeliveryStatus({ jobs, detailsSuspended }: {
       const detail = [
         failures ? `${failures} 项发送失败。` : '',
         pending ? `${pending} 项待发送。` : '',
-        latest ? `最近完成：${new Date(latest).toLocaleString('zh-CN')}。` : '',
+        latest ? `最近完成：${formatDateTime(latest, { timeZone: 'Asia/Shanghai' })}。` : '',
       ].filter(Boolean).join(' ') || `${target.label}${value}。`
       return <span key={target.key} role="status"><SyncStatusReadout
         detailsSuspended={detailsSuspended}

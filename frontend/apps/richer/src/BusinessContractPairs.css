@@ -10,7 +10,7 @@
 .richer-contract-pairs__scroll { border: 0; border-radius: 8px; background: var(--color-surface); }
 .richer-contract-pairs__scroll .table-viewport > .richer-contract-pairs__table { width: 100%; min-width: 640px; border-collapse: separate; border-spacing: 0; table-layout: fixed; text-align: left; }
 .richer-contract-pairs__table th, .richer-contract-pairs__table td { width: 50%; padding: var(--trada-table-cell-padding); border-bottom: 1px solid var(--color-divider); vertical-align: top; }
-.richer-contract-pairs__table th { position: sticky; top: 0; z-index: var(--trada-z-table-header); background: var(--color-surface-subtle); color: var(--color-text-secondary); font-size: 12px; font-weight: 700; }
+.richer-contract-pairs__table th { background: var(--color-surface-subtle); color: var(--color-text-secondary); font-size: 12px; font-weight: 700; }
 .richer-contract-pairs__table tr:last-child > td { border-bottom: 0; }
 .richer-contract-pairs__contract { display: grid; min-width: 0; gap: 10px; padding: 2px; color: var(--color-text); text-align: left; }
 .richer-contract-pairs__contract > header[data-actionable] { cursor: pointer; }
@@ -38,17 +38,16 @@
 .richer-contract-pairs__record-group h5 { display: flex; justify-content: space-between; gap: 6px; margin: 0 0 4px; color: var(--color-heading); font-size: 12px; }
 .richer-contract-pairs__record-group h5 span { color: var(--color-text-secondary); font-size: 12px; font-weight: 500; }
 .richer-contract-pairs__record-group ul { display: grid; gap: 3px; margin: 0; padding-left: 16px; color: var(--color-text-secondary); font-size: 12px; line-height: 1.4; }
-.richer-contract-pairs__record-group p, .richer-contract-pairs__empty { margin: 0; color: var(--color-text-secondary); font-size: 12px; }
+.richer-contract-pairs__record-group p { margin: 0; color: var(--color-text-secondary); font-size: 12px; }
 .richer-contract-pairs__more { margin-top: 3px; list-style: none; }
 .richer-contract-pairs__more summary { color: var(--color-brand-strong); cursor: pointer; }
 .richer-contract-pairs__more ul { margin-top: 4px; }
 .richer-contract-pairs__missing { display: grid; min-height: 160px; place-items: center; border: 1px dashed var(--color-border-medium); border-radius: 6px; color: var(--color-text-secondary); font-size: 12px; text-align: center; }
 .richer-contract-pairs__pair-executions { display: grid; gap: 8px; }
-.richer-contract-pairs__pair-executions > p { margin: 0; color: var(--color-text-secondary); font-size: 12px; }
 .richer-contract-pairs__inner-scroll { border: 0; border-radius: 6px; background: var(--color-surface); }
 .richer-contract-pairs__inner-scroll .table-viewport > table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 12px; text-align: left; }
 .richer-contract-pairs__inner-scroll th, .richer-contract-pairs__inner-scroll td { padding: var(--trada-table-cell-padding); border-bottom: 1px solid var(--color-divider); vertical-align: top; }
-.richer-contract-pairs__inner-scroll th { position: sticky; top: 0; z-index: var(--trada-z-table-header); background: var(--color-surface-subtle); color: var(--color-text-secondary); font-weight: 700; white-space: nowrap; }
+.richer-contract-pairs__inner-scroll th { background: var(--color-surface-subtle); color: var(--color-text-secondary); font-weight: 700; white-space: nowrap; }
 .richer-contract-pairs__inner-scroll tr:last-child > td { border-bottom: 0; }
 .richer-contract-pairs__costs { display: grid; gap: 8px; padding-top: 2px; }
 .richer-contract-pairs__costs > header { display: flex; align-items: end; justify-content: space-between; gap: 12px; }

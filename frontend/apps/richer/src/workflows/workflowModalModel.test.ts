@@ -80,10 +80,13 @@ describe("workflow modal pure model", () => {
       { quantity: "3", pricingMode: "total_amount" as const, unitPrice: "", totalAmount: "450.55" },
       { quantity: "", pricingMode: "unit_price" as const, unitPrice: "100", totalAmount: "" },
     ];
-    expect(computeContractLineSubtotal(lines[0]!)).toBe(1000);
-    expect(computeContractLineSubtotal(lines[1]!)).toBe(450.55);
+    expect(computeContractLineSubtotal(lines[0]!)).toBe(100000n);
+    expect(computeContractLineSubtotal(lines[1]!)).toBe(45055n);
     expect(computeContractLineSubtotal(lines[2]!)).toBeNull();
-    expect(computeContractLinesTotal(lines)).toEqual({ total: 1450.55, pricedLineCount: 2 });
+    expect(computeContractLinesTotal(lines)).toEqual({ total: 145055n, pricedLineCount: 2 });
+    // 浮点相乘会得到 0.30000000000000004 等误差；十进制精确运算必须得到整分
+    expect(computeContractLineSubtotal({ quantity: "0.1", pricingMode: "unit_price", unitPrice: "3", totalAmount: "" })).toBe(30n);
+    expect(computeContractLineSubtotal({ quantity: "1.005", pricingMode: "unit_price", unitPrice: "1", totalAmount: "" })).toBe(101n);
   });
 
   it("detects per-product commercial terms and converts mixed tax-inclusive/tax-exclusive totals accurately", () => {
@@ -96,17 +99,17 @@ describe("workflow modal pure model", () => {
       { quantity: "10", pricingMode: "unit_price" as const, unitPrice: "100", totalAmount: "", taxRate: "9", taxBasis: "tax_exclusive" },
     ];
     expect(computeContractLinesTaxSummary(mixedLines, "tax_inclusive", true)).toEqual({
-      total: 2220,
-      taxInclusiveTotal: 2220,
-      taxExclusiveTotal: 2000,
+      total: 222000n,
+      taxInclusiveTotal: 222000n,
+      taxExclusiveTotal: 200000n,
       taxBasis: "mixed",
       missingTaxRateForMixed: false,
       pricedLineCount: 2,
     });
     expect(computeContractLinesTaxSummary(mixedLines, "tax_inclusive", false)).toEqual({
-      total: 2130,
-      taxInclusiveTotal: 2130,
-      taxExclusiveTotal: 1917.43,
+      total: 213000n,
+      taxInclusiveTotal: 213000n,
+      taxExclusiveTotal: 191743n,
       taxBasis: "tax_inclusive",
       missingTaxRateForMixed: false,
       pricedLineCount: 2,

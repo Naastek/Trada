@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { emptyData, type Product } from '../types'
-import { activeProducts, customerProducts, productSpec, ton } from './format'
+import { activeProducts, customerProducts, displayDate, percent, productSpec, ton } from './format'
 
 describe('business quantity formatting', () => {
   it('excludes pending records from operational product choices even with a stale binding', () => {
@@ -36,5 +36,12 @@ describe('business quantity formatting', () => {
     } satisfies Product
     expect(productSpec(product)).toContain('83.333 箱/吨')
     expect(productSpec(product)).not.toContain('999')
+  })
+
+  it('uses em dash for missing values and formats percentages consistently', () => {
+    expect(displayDate('')).toBe('—')
+    expect(percent(null)).toBe('—')
+    expect(percent(85.25, 1)).toBe('85.3%')
+    expect(percent(120, 2)).toBe('120%')
   })
 })

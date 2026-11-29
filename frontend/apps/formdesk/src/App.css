@@ -492,18 +492,6 @@ button {
   container: draft-lines-panel / inline-size;
 }
 
-.panel--needs-attention {
-  border-color: rgba(177, 36, 36, 0.48);
-  background: rgba(255, 248, 246, 0.96);
-  box-shadow: 0 0 0 2px rgba(177, 36, 36, 0.08);
-}
-
-.panel--optional-attention {
-  border-color: rgba(3, 105, 161, 0.36);
-  background: rgba(240, 249, 255, 0.96);
-  box-shadow: 0 0 0 2px rgba(3, 105, 161, 0.08);
-}
-
 .panel-heading__actions {
   min-width: 0;
   display: inline-flex;
@@ -561,43 +549,6 @@ button {
 
 .recognition-action-stack--multiline .recognition-multiline-toggle {
   grid-column: auto;
-}
-
-.recognition-mode-switch {
-  display: inline-grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  grid-template-rows: minmax(var(--trada-control-height), auto);
-  gap: 2px;
-  width: 180px;
-  min-width: 0;
-  padding: 3px;
-  border: 0;
-  border-radius: 8px;
-  background: var(--color-surface-muted);
-}
-
-.recognition-mode-switch__button {
-  min-height: var(--trada-control-height);
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--color-text-secondary);
-  cursor: pointer;
-  padding: 0 9px;
-  font-size: 12px;
-  font-weight: 750;
-  white-space: nowrap;
-}
-
-.recognition-mode-switch__button:hover,
-.recognition-mode-switch__button:focus-visible {
-  color: var(--color-brand-strong);
-}
-
-.recognition-mode-switch__button--active {
-  background: var(--color-surface);
-  color: var(--color-brand-strong);
-  box-shadow: var(--shadow-soft);
 }
 
 .multi-recognition-list {

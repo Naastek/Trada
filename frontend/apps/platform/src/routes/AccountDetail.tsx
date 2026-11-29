@@ -11,6 +11,7 @@ import { Modal, ModalActions } from "@trada/ui/surfaces"
 import type { AccountStatus, AccountType, AccountWithGrants, BusinessPermissions } from "../api"
 import { PasswordStrength } from "../components/PasswordStrength"
 import { ToastMessage } from "../components/Toast"
+import type { ToastNotice } from "../components/toastEvents"
 import { BusinessPermissionPanel } from "./BusinessPermissionPanel"
 import { MODULE_OPTIONS } from "./accountPermissionModel"
 import { AccountAccessSections } from "./AccountAccessSections"
@@ -79,12 +80,12 @@ export function AccountDetailPanel({
   const [draftAccountType, setDraftAccountType] = useState<AccountType>('standard')
   const [draftStatus, setDraftStatus] = useState<AccountStatus>('active')
   const [sharedConfirmation, setSharedConfirmation] = useState('')
-  const [sharedMessage, setSharedMessage] = useState('')
+  const [sharedMessage, setSharedMessage] = useState<ToastNotice | null>(null)
   const [resetOpen, setResetOpen] = useState(false)
   const [temporaryPassword, setTemporaryPassword] = useState('')
   const [requirePasswordChange, setRequirePasswordChange] = useState(true)
   const [resetConfirmation, setResetConfirmation] = useState('')
-  const [resetMessage, setResetMessage] = useState('')
+  const [resetMessage, setResetMessage] = useState<ToastNotice | null>(null)
   const [isSavingShared, setIsSavingShared] = useState(false)
   const [isResetting, setIsResetting] = useState(false)
   const [businessPermissionDirty, setBusinessPermissionDirty] = useState(false)
@@ -118,7 +119,7 @@ export function AccountDetailPanel({
       setDraftAccountType('standard')
       setDraftStatus('active')
       setSharedConfirmation('')
-      setSharedMessage('')
+      setSharedMessage(null)
       return
     }
 
@@ -135,9 +136,9 @@ export function AccountDetailPanel({
       setTemporaryPassword('')
       setRequirePasswordChange(true)
       setResetConfirmation('')
-      setResetMessage('')
+      setResetMessage(null)
       setSharedConfirmation('')
-      setSharedMessage('')
+      setSharedMessage(null)
     }
   }, [account])
 
@@ -220,17 +221,17 @@ export function AccountDetailPanel({
     const needsConfirmation = statusChanged || accountTypeChanged
 
     if (!statusChanged && !profileChanged && !operatorPhoneChanged) {
-      setSharedMessage('没有未保存的账号设置')
+      setSharedMessage({ message: '没有未保存的账号设置', tone: 'info' })
       return true
     }
 
     if (needsConfirmation && sharedConfirmation !== account.username) {
-      setSharedMessage(`请输入 ${account.username} 确认账号设置变更`)
+      setSharedMessage({ message: `请输入 ${account.username} 确认账号设置变更`, tone: 'error' })
       return false
     }
 
     setIsSavingShared(true)
-    setSharedMessage('')
+    setSharedMessage(null)
 
     try {
       if (profileChanged) {
@@ -254,10 +255,10 @@ export function AccountDetailPanel({
       }
 
       setSharedConfirmation('')
-      setSharedMessage('账号设置已保存')
+      setSharedMessage({ message: '账号设置已保存', tone: 'success' })
       return true
     } catch (error) {
-      setSharedMessage(requestErrorMessage(error, '账号设置保存失败'))
+      setSharedMessage({ message: requestErrorMessage(error, '账号设置保存失败'), tone: 'error' })
       return false
     } finally {
       setIsSavingShared(false)
@@ -292,11 +293,11 @@ export function AccountDetailPanel({
 
   const submitAllChanges = useCallback(async () => {
     if ((hasAccountTypeChange || hasStatusChange) && (businessPermissionDirty || moduleDirty)) {
-      setSharedMessage('请先保存或放弃 App 开通与业务权限修改，再单独保存账号类型或状态。')
+      setSharedMessage({ message: '请先保存或放弃 App 开通与业务权限修改，再单独保存账号类型或状态。', tone: 'error' })
       return false
     }
     if ([...moduleRevocationKeys].some((key) => businessDirtyModules.has(key))) {
-      setSharedMessage('待收回的 App 有未保存业务权限。请先在「App 开通」保存撤权并确认放弃该 App 草稿，再保存其他修改。')
+      setSharedMessage({ message: '待收回的 App 有未保存业务权限。请先在「App 开通」保存撤权并确认放弃该 App 草稿，再保存其他修改。', tone: 'error' })
       return false
     }
     if (businessPermissionDirty) {
@@ -330,7 +331,7 @@ export function AccountDetailPanel({
 
   async function submitPasswordReset() {
     setIsResetting(true)
-    setResetMessage('')
+    setResetMessage(null)
 
     try {
       await onPasswordReset(
@@ -339,12 +340,12 @@ export function AccountDetailPanel({
         resetConfirmation,
         requirePasswordChange,
       )
-      setResetMessage('密码重置完成')
+      setResetMessage({ message: '密码重置完成', tone: 'success' })
       setTemporaryPassword('')
       setRequirePasswordChange(true)
       setResetConfirmation('')
     } catch (error) {
-      setResetMessage(requestErrorMessage(error, '密码重置失败'))
+      setResetMessage({ message: requestErrorMessage(error, '密码重置失败'), tone: 'error' })
     } finally {
       setIsResetting(false)
     }
@@ -453,7 +454,7 @@ export function AccountDetailPanel({
               setDraftAccountType(accountTypeFromAccount(activeAccount))
               setDraftStatus(activeAccount.status)
               setSharedConfirmation('')
-              setSharedMessage('')
+              setSharedMessage(null)
             }}>放弃基本信息修改</Button> : null}
           </section>
 
@@ -465,7 +466,7 @@ export function AccountDetailPanel({
             />
           ) : null}
 
-          <ToastMessage value={sharedMessage} />
+          <ToastMessage notice={sharedMessage} />
 
         </div>
 
@@ -566,7 +567,7 @@ export function AccountDetailPanel({
                   </HoldConfirmButton>
                 </div>
               )}
-              <ToastMessage value={resetMessage} />
+              <ToastMessage notice={resetMessage} />
             </section>
           )}
         </div>

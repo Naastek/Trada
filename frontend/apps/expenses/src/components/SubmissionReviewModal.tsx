@@ -4,22 +4,20 @@ import { ScrollArea } from '@trada/ui/scrollArea'
 import type { ReviewEvidenceField } from './InvoicePdfReview'
 import { AlertTriangle, Check, CheckCircle2, Pencil, Save, Send, Settings, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { toMinorUnits } from '@trada/ui/format'
 import { Button, IconButton, TextAction } from '@trada/ui/controls'
 import { Field, NumericField, SelectField, TextAreaField } from '@trada/ui/form'
 import { Modal } from '@trada/ui/surfaces'
 import { ErrorState, LoadingState } from '@trada/ui/states'
 import { type BatchItem, type BatchRevision,  type FeishuPreview, type PdfExportField, type PdfExportSettings } from '../api/client'
 import { SubmissionReviewPreview } from './SubmissionReviewPreview'
+import { formatAmount } from './workbenchPresentation'
 
 type EditableField = 'category' | 'amount' | 'invoiceType' | 'taxAmount' | 'note' | null
 type ReviewDraft = { category: string; amount: string; invoiceType: '普通发票' | '增值税专用发票'; taxAmount: string; note: string }
 const DEFAULT_PDF_EXPORT_SETTINGS: PdfExportSettings = {
   separator: '/',
   fields: ['sequence', 'filename', 'category', 'amount'],
-}
-
-function formatAmount(cents?: number | null) {
-  return cents == null ? '待补充' : new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'CNY' }).format(cents / 100)
 }
 
 function draftFor(item: BatchItem): ReviewDraft {
@@ -505,7 +503,7 @@ export function SubmissionReviewModal({
               </div>
               <div data-evidence-field="amount" tabIndex={-1} onFocusCapture={() => setActiveEvidenceField('amount')}>
                 <span>金额</span>
-                {editingField === 'amount' ? <NumericField allowNegative={false} disabled={mutationsDisabled} label="修改金额" suffix="元" value={draft.amount} onChange={(value) => setDraft((current) => ({ ...current, amount: value }))} /> : <button disabled={mutationsDisabled} type="button" onClick={() => setEditingField('amount')}>{draft.amount ? `¥${draft.amount}` : '待补充'}</button>}
+                {editingField === 'amount' ? <NumericField allowNegative={false} disabled={mutationsDisabled} label="修改金额" suffix="元" value={draft.amount} onChange={(value) => setDraft((current) => ({ ...current, amount: value }))} /> : <button disabled={mutationsDisabled} type="button" onClick={() => setEditingField('amount')}>{formatAmount(toMinorUnits(draft.amount, 2))}</button>}
               </div>
               <div>
                 <span>发票类型</span>
@@ -517,7 +515,7 @@ export function SubmissionReviewModal({
                   ? <strong>不适用</strong>
                   : editingField === 'taxAmount'
                     ? <NumericField allowNegative={false} disabled={mutationsDisabled} label="修改税额" suffix="元" value={draft.taxAmount} onChange={(value) => setDraft((current) => ({ ...current, taxAmount: value }))} />
-                    : <button disabled={mutationsDisabled} type="button" onClick={() => setEditingField('taxAmount')}>{draft.taxAmount ? `¥${draft.taxAmount}` : '待补充'}</button>}
+                    : <button disabled={mutationsDisabled} type="button" onClick={() => setEditingField('taxAmount')}>{formatAmount(toMinorUnits(draft.taxAmount, 2))}</button>}
               </div>
               <div className="submission-review__metadata-note">
                 <span>备注</span>

@@ -8,6 +8,7 @@ import { Modal, ModalActions, useConfirmDialog } from '@trada/ui/surfaces'
 
 import { richerApi, type Bootstrap } from './api'
 import { inputDraftApi, type InputDraft, type InputDraftFormKind } from './inputDraftApi'
+import { formatTimestamp } from './workspaceModel'
 import './inputDraft.css'
 
 const formKindLabel: Record<InputDraftFormKind, string> = {
@@ -44,11 +45,6 @@ function labelForDraft(draft: InputDraft, boot?: Pick<Bootstrap, 'deals'> & Part
   if (!draft.dealId) return [head, '未关联具体业务'].filter(Boolean).join(' · ')
   const deal = boot?.deals.find((item) => item.id === draft.dealId)
   return deal ? [head, deal.customerGroupName, deal.businessPortfolioName, deal.code, deal.productName].filter(Boolean).join('，') : [head, `业务 ${draft.dealId}`].filter(Boolean).join(' · ')
-}
-
-function formatEditedAt(value: string) {
-  const parsed = new Date(value)
-  return Number.isNaN(parsed.getTime()) ? value : new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' }).format(parsed)
 }
 
 export function InputDraftList({
@@ -135,11 +131,11 @@ export function InputDraftList({
       {!loading && !error && !editableDrafts.length ? <EmptyState title="没有可继续填写的草稿" message="填写或选择附件后保存的录入会显示在这里。" /> : null}
       <div className="richer-input-draft-list__rows">
         {editableDrafts.map((draft) => <article className="richer-input-draft-row" key={draft.id}>
-          <div><strong>{formKindLabel[draft.formKind]}</strong><span>{labelForDraft(draft, boot, previewFolioCodeByDraftId.get(draft.id))}</span><small>最近编辑：{formatEditedAt(draft.updatedAt)}</small></div>
+          <div><strong>{formKindLabel[draft.formKind]}</strong><span>{labelForDraft(draft, boot, previewFolioCodeByDraftId.get(draft.id))}</span><small>最近编辑：{formatTimestamp(draft.updatedAt)}</small></div>
           {draft.status === 'submitting' ? <p className="richer-input-draft-row__submitting">正在提交，正在查询结果，暂不能继续编辑。</p> : <PageActions><Button icon={<FilePenLine size={16} />} onClick={() => { onResume(draft); onClose() }}>继续填写</Button><Button variant="danger-subtle" disabled={archivingId === draft.id} icon={<Archive size={16} />} onClick={() => void archive(draft)}>移除</Button></PageActions>}
         </article>)}
         {completedDrafts.map((draft) => <article className="richer-input-draft-row richer-input-draft-row--completed" key={draft.id}>
-          <div><strong>{formKindLabel[draft.formKind]}</strong><span>{labelForDraft(draft, boot)}</span><small>已完成：{formatEditedAt(draft.updatedAt)}</small></div>
+          <div><strong>{formKindLabel[draft.formKind]}</strong><span>{labelForDraft(draft, boot)}</span><small>已完成：{formatTimestamp(draft.updatedAt)}</small></div>
           <PageActions><Button icon={<CheckCircle2 size={16} />} onClick={() => { onViewCompleted(draft); onClose() }}>查看提交结果</Button></PageActions>
         </article>)}
       </div>

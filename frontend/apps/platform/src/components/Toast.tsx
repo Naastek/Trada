@@ -1,6 +1,6 @@
-import { ToastMessage as SharedToastMessage, type ToastTone } from '@trada/ui/toast'
-import { dispatchToast } from './toastEvents'
+import { ToastMessage as SharedToastMessage } from '@trada/ui/toast'
+import { dispatchToast, type ToastNotice } from './toastEvents'
 
-export function ToastMessage({ value, tone }: { value: string; tone?: ToastTone }) {
-  return <SharedToastMessage dispatch={dispatchToast} message={value} tone={tone} />
+export function ToastMessage({ notice }: { notice: ToastNotice | null }) {
+  return <SharedToastMessage dispatch={dispatchToast} message={notice?.message ?? ''} tone={notice?.tone} />
 }

@@ -6,6 +6,7 @@ import { Field, SearchField, SelectField } from '@trada/ui/form'
 import { EmptyState, ErrorState, LoadingState, StatusBadge } from '@trada/ui/states'
 import { Modal, ModalActions, Page } from '@trada/ui/surfaces'
 import { DataTable, TableColumnFilter, TableFilterOptions, TableToolbar, type DataTableColumn } from '@trada/ui/table'
+import { formatDateTime } from '@trada/ui/format'
 import type { Bootstrap, Catalog, FolioRecord } from './api'
 import { ApiError } from './api'
 import { valueText } from './historyValue'
@@ -56,8 +57,7 @@ function eventDetails(event: taskApi.FolioTaskEvent) {
 }
 
 function timeLabel(value: string | null) {
-  if (!value || Number.isNaN(new Date(value).getTime())) return '时间待确认'
-  return new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short', hour12: false }).format(new Date(value))
+  return formatDateTime(value, { timeZone: 'Asia/Shanghai' })
 }
 
 function eventActorLabel(actor: taskApi.FolioTaskActor) {

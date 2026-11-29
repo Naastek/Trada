@@ -108,7 +108,7 @@ export function OrgReportingView({ onOpenMemberDrawer }: OrgReportingViewProps) 
         ),
       )
       setNotice({ tone: 'success', message: '汇报关系已保存' })
-      emitPassAuthToast('汇报关系已更新')
+      emitPassAuthToast('汇报关系已更新', 'success')
     } catch (err) {
       const msg = requestErrorMessage(err, '更新汇报关系失败')
       setNotice({ tone: 'error', message: msg })

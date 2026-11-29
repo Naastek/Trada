@@ -353,14 +353,6 @@ button {
   padding: 0 14px 14px;
 }
 
-.side-panel-section {
-  border-bottom: 1px solid var(--color-divider);
-}
-
-.side-panel-section:last-child {
-  border-bottom: 0;
-}
-
 textarea {
   resize: vertical;
 }

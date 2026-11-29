@@ -4,8 +4,10 @@ import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import { Button, TextAction } from '@trada/ui/controls'
 import { Field, FileInput, FormActions, FormGrid, SelectField } from '@trada/ui/form'
 import { InlineStatus } from '@trada/ui/states'
+import { Panel } from '@trada/ui/surfaces'
 import { WorkspaceTabsPage, type WorkspaceTab } from '@trada/ui/workspaceTabs'
 import { api, ApiError, toast } from '../api'
+import { formatPactaDate } from '../utils/format'
 import type { PactaCatalog, PactaUserProfile, PersonalSignatureSummary } from '../types'
 
 type PrefTab = 'defaults' | 'signature'
@@ -41,7 +43,7 @@ export function PreferencesPage({
   const [favoriteWarehouses, setFavoriteWarehouses] = useState<string[]>(preferences.favoriteWarehouseIds || [])
   const [savingDefaults, setSavingDefaults] = useState(false)
 
-  const [sigName, setSigName] = useState(signatures[0]?.name || `${preferences.displayName} 电子签名`)
+  const [sigName, setSigName] = useState(signatures[0]?.name || `${preferences.displayName} 个人签名`)
   const [sigFile, setSigFile] = useState<File | null>(null)
   const [uploadingSig, setUploadingSig] = useState(false)
   const [sigError, setSigError] = useState('')
@@ -96,7 +98,7 @@ export function PreferencesPage({
   return (
     <WorkspaceTabsPage title="偏好设置" label="偏好设置分类" options={TABS} value={tab} onChange={setTab}>
       {tab === 'defaults' ? (
-        <section className="panel">
+        <Panel title="常用默认偏好">
           <div className="pacta-form-stack">
             <FormGrid>
               <Field
@@ -136,9 +138,9 @@ export function PreferencesPage({
               </Button>
             </FormActions>
           </div>
-        </section>
+        </Panel>
       ) : (
-        <section className="panel">
+        <Panel title="个人签名">
           <div className="pacta-form-stack">
             {sigError ? <InlineStatus status="error" message={sigError} /> : null}
             {signatures.length > 0 ? (
@@ -146,7 +148,7 @@ export function PreferencesPage({
                 <img src={signatures[0]!.imageUrl} alt={signatures[0]!.name} />
                 <div className="pacta-cell-stack">
                   <span className="pacta-cell-primary">{signatures[0]!.name}</span>
-                  <span className="pacta-cell-secondary">更新于 {signatures[0]!.updatedAt.slice(0, 10)}</span>
+                  <span className="pacta-cell-secondary">更新于 {formatPactaDate(signatures[0]!.updatedAt)}</span>
                 </div>
                 <TextAction
                   danger
@@ -157,7 +159,7 @@ export function PreferencesPage({
                 </TextAction>
               </div>
             ) : (
-              <InlineStatus status="idle" message="尚未上传本人电子签名" />
+              <InlineStatus status="idle" message="尚未上传个人签名" />
             )}
             <FormGrid>
               <Field label="签名名称" value={sigName} onChange={setSigName} />
@@ -179,7 +181,7 @@ export function PreferencesPage({
               </Button>
             </FormActions>
           </div>
-        </section>
+        </Panel>
       )}
     </WorkspaceTabsPage>
   )

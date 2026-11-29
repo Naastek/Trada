@@ -79,7 +79,7 @@ function violations(source, file = 'fixture.tsx') {
         const danger = attributes.get('danger')
         const explicitDanger = control === 'Button'
           ? ['danger', 'danger-subtle'].includes(text(attributes.get('variant')?.initializer))
-          : control === 'TextAction' && danger && (!danger.initializer || (ts.isJsxExpression(danger.initializer) && danger.initializer.expression?.kind === ts.SyntaxKind.TrueKeyword))
+          : ['TextAction', 'IconButton'].includes(control) && danger && (!danger.initializer || (ts.isJsxExpression(danger.initializer) && danger.initializer.expression?.kind === ts.SyntaxKind.TrueKeyword))
         if (destructive && !explicitDanger) issues.push(`${file}:${ast.getLineAndCharacterOfPosition(opening.getStart(ast)).line + 1} ${control} must explicitly use its shared danger variant`)
       }
     }
@@ -92,7 +92,7 @@ function violations(source, file = 'fixture.tsx') {
 test('button policy catches missing/false danger, aliases and icon-only deletion without treating reset as deletion', () => {
   const imports = `import { Button, TextAction as Action, IconButton } from '@trada/ui/controls';`
   assert.equal(violations(`${imports}<><Button>删除客户</Button><Action danger={false}>移除</Action><IconButton label="删除附件" icon={<Trash2 />} /></>`).length, 3)
-  assert.deepEqual(violations(`${imports}<><Button variant="danger">删除客户</Button><Action danger>移除</Action><Action danger={true}>解除关系</Action><Button>重置筛选</Button><Button>取消</Button><Action>移除筛选</Action><Button variant="danger">重置密码</Button></>`), [])
+  assert.deepEqual(violations(`${imports}<><Button variant="danger">删除客户</Button><Button variant="danger-subtle">删除草稿</Button><Action danger>移除</Action><Action danger={true}>解除关系</Action><Button>重置筛选</Button><Button>取消</Button><Action>移除筛选</Action><Button variant="danger">重置密码</Button><IconButton danger label="删除图层" icon={<Trash2 />} /></>`), [])
 })
 
 test('action groups reject mixed button sizes including conditional children', () => {

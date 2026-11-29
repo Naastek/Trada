@@ -16,7 +16,7 @@ import {
 import { getTradaApp } from '@trada/shared/appManifest'
 import { MODULE_KEYS, type ModuleKey } from '@trada/shared/moduleAccess'
 import { Checkbox } from '@trada/ui/checkbox'
-import { Button } from '@trada/ui/controls'
+import { Button, IconButton } from '@trada/ui/controls'
 import { DynamicSummary, type DynamicSummaryItem } from '@trada/ui/dynamicSummary'
 import { Field, SearchField, SelectField } from '@trada/ui/form'
 import { ScrollArea } from '@trada/ui/scrollArea'
@@ -794,19 +794,15 @@ export function OrgRoleManager({ onOpenAccountPermissions }: OrgRoleManagerProps
                                 )}
                               </div>
                             </div>
-                            <Button
-                              aria-label={`将${accountDisplayName(account)}放入画板顶层`}
-                              className="org-compact-btn"
+                            <IconButton
                               disabled={savingManager}
-                              icon={<ArrowUpRight aria-hidden="true" size={13} />}
-                              title="放入画板顶层"
+                              icon={<ArrowUpRight aria-hidden="true" size={15} />}
+                              label={`将${accountDisplayName(account)}放入画板顶层`}
                               onClick={(event) => {
                                 event.stopPropagation()
                                 void handleManagerChange(account.id, null, { inOrgTree: true })
                               }}
-                            >
-                              置顶
-                            </Button>
+                            />
                           </div>
                         </li>
                       )
@@ -872,7 +868,6 @@ export function OrgRoleManager({ onOpenAccountPermissions }: OrgRoleManagerProps
                     />
                     {selectedAccountPlaced && selectedAccount.directSubordinateCount === 0 ? (
                       <Button
-                        className="org-compact-btn"
                         disabled={savingManager}
                         icon={<UserMinus aria-hidden="true" size={14} />}
                         onClick={() => void handleManagerChange(selectedAccount.id, null, { inOrgTree: false })}
@@ -996,7 +991,6 @@ export function OrgRoleManager({ onOpenAccountPermissions }: OrgRoleManagerProps
 
                   <div className="role-template-card-footer">
                     <Button
-                      className="org-compact-btn"
                       icon={<Pencil aria-hidden="true" size={14} />}
                       onClick={() => {
                         setEditingTemplate(template)
@@ -1006,7 +1000,6 @@ export function OrgRoleManager({ onOpenAccountPermissions }: OrgRoleManagerProps
                       编辑
                     </Button>
                     <Button
-                      className="org-compact-btn"
                       icon={<Trash2 aria-hidden="true" size={14} />}
                       variant="danger-subtle"
                       onClick={() => void handleDeleteTemplate(template)}

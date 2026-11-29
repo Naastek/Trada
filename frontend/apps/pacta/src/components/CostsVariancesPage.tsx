@@ -9,6 +9,11 @@ import { Modal, ModalActions, Page, Panel } from '@trada/ui/surfaces'
 import { DataTable, TableToolbar, type DataTableColumn } from '@trada/ui/table'
 import { api, ApiError, toast } from '../api'
 import { todayDateString } from '../draftBuilder'
+import {
+  computeSplitFreightPreview,
+  formatPactaMoney,
+  formatTonQty,
+} from '../utils/format'
 import type {
   PactaContractAmountItemView,
   PactaOtherCostItemView,
@@ -19,10 +24,10 @@ import type {
 export type CostsViewMode = 'freight' | 'other-costs' | 'variances'
 
 const CURRENCY_OPTIONS = [
-  { value: 'CNY', label: 'CNY (¥)' },
-  { value: 'USD', label: 'USD ($)' },
-  { value: 'HKD', label: 'HKD (HK$)' },
-  { value: 'EUR', label: 'EUR (€)' },
+  { value: 'CNY', label: 'CNY' },
+  { value: 'USD', label: 'USD' },
+  { value: 'HKD', label: 'HKD' },
+  { value: 'EUR', label: 'EUR' },
 ]
 
 const OTHER_COST_TYPE_LABELS: Record<string, string> = {
@@ -58,14 +63,6 @@ const AMOUNT_STATUS_LABELS: Record<string, string> = {
   confirmed: '已确认',
   received: '已收款',
   paid: '已付款',
-}
-
-function formatMoney(amount: string | null | undefined, currency = 'CNY'): string {
-  if (!amount) return '—'
-  const n = Number(amount)
-  if (!Number.isFinite(n)) return '—'
-  const sym = currency === 'USD' ? '$' : currency === 'HKD' ? 'HK$' : currency === 'EUR' ? '€' : '¥'
-  return `${sym}${n.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 }
 
 export function CostsVariancesPage({
@@ -246,23 +243,11 @@ export function CostsVariancesPage({
 
   const freightPreview = useMemo(() => {
     if (!freightTarget) return null
-    const gross = Number(grossVehicleAmount)
-    if (!Number.isFinite(gross) || gross <= 0) return null
-    const bizWeight =
+    const bizTonnage =
       allocationBasis === 'received_tonnage' && Number(freightTarget.businessReceivedTonnage) > 0
-        ? Number(freightTarget.businessReceivedTonnage)
-        : Number(freightTarget.businessDispatchedTonnage)
-    const extWeight = includeExternal ? Math.max(0, Number(externalTonnage || 0)) : 0
-    const total = bizWeight + extWeight
-    if (total <= 0) return null
-    const extAmt = extWeight > 0 ? Number(((gross * extWeight) / total).toFixed(2)) : 0
-    const bizAmt = Number((gross - extAmt).toFixed(2))
-    return {
-      bizWeight: bizWeight.toFixed(3),
-      extWeight: extWeight.toFixed(3),
-      bizAmt: bizAmt.toFixed(2),
-      extAmt: extAmt.toFixed(2),
-    }
+        ? freightTarget.businessReceivedTonnage
+        : freightTarget.businessDispatchedTonnage
+    return computeSplitFreightPreview(grossVehicleAmount, bizTonnage, externalTonnage, includeExternal)
   }, [allocationBasis, externalTonnage, freightTarget, grossVehicleAmount, includeExternal])
 
   const handleSaveFreight = async () => {
@@ -539,9 +524,9 @@ export function CostsVariancesPage({
                   minWidth: 144,
                   render: (vg) => (
                     <div className="pacta-cell-stack">
-                      <span>发 {vg.businessDispatchedTonnage} 吨</span>
+                      <span>发 {formatTonQty(vg.businessDispatchedTonnage)}</span>
                       <span className="pacta-cell-secondary">
-                        收 {vg.hasAllReceivedTonnage ? `${vg.businessReceivedTonnage} 吨` : '部分在途'}
+                        收 {vg.hasAllReceivedTonnage ? formatTonQty(vg.businessReceivedTonnage) : '部分在途'}
                       </span>
                     </div>
                   ),
@@ -554,7 +539,7 @@ export function CostsVariancesPage({
                   render: (vg) =>
                     Number(vg.externalSharedTonnage) > 0 ? (
                       <div className="pacta-cell-stack">
-                        <span>{vg.externalSharedTonnage} 吨</span>
+                        <span>{formatTonQty(vg.externalSharedTonnage)}</span>
                         {vg.externalTonnageNote ? (
                           <span className="pacta-cell-secondary">{vg.externalTonnageNote}</span>
                         ) : null}
@@ -572,7 +557,7 @@ export function CostsVariancesPage({
                     vg.existingFreightOrder ? (
                       <div className="pacta-cell-stack">
                         <strong>
-                          {formatMoney(vg.existingFreightOrder.amount, vg.existingFreightOrder.currency)}
+                          {formatPactaMoney(vg.existingFreightOrder.amount, vg.existingFreightOrder.currency)}
                         </strong>
                         <span className="pacta-cell-secondary">
                           {vg.existingFreightOrder.carrierName}
@@ -677,7 +662,7 @@ export function CostsVariancesPage({
                   width: 'amount',
                   minWidth: 116,
                   numeric: true,
-                  render: (item) => formatMoney(item.estimatedAmount, item.currency),
+                  render: (item) => formatPactaMoney(item.estimatedAmount, item.currency),
                 },
                 {
                   key: 'actual',
@@ -685,7 +670,8 @@ export function CostsVariancesPage({
                   width: 'amount',
                   minWidth: 116,
                   numeric: true,
-                  render: (item) => (item.status === 'estimated' ? '—' : formatMoney(item.actualAmount, item.currency)),
+                  render: (item) =>
+                    item.status === 'estimated' ? '—' : formatPactaMoney(item.actualAmount, item.currency),
                 },
                 {
                   key: 'effective',
@@ -693,7 +679,7 @@ export function CostsVariancesPage({
                   width: 'amount',
                   minWidth: 120,
                   numeric: true,
-                  render: (item) => <strong>{formatMoney(item.effectiveAmount, item.currency)}</strong>,
+                  render: (item) => <strong>{formatPactaMoney(item.effectiveAmount, item.currency)}</strong>,
                 },
                 {
                   key: 'status',
@@ -870,7 +856,7 @@ export function CostsVariancesPage({
                     width: 'amount',
                     minWidth: 120,
                     numeric: true,
-                    render: (item) => <strong>{formatMoney(item.amount, item.currency)}</strong>,
+                    render: (item) => <strong>{formatPactaMoney(item.amount, item.currency)}</strong>,
                   },
                   {
                     key: 'dates',
@@ -1006,9 +992,16 @@ export function CostsVariancesPage({
 
           {freightPreview ? (
             <div className="pacta-freight-preview">
-              <span>业务吨位 {freightPreview.bizWeight} 吨 → 我方分摊 <strong>{formatMoney(freightPreview.bizAmt, freightCurrency)}</strong></span>
-              {Number(freightPreview.extWeight) > 0 ? (
-                <span> · 外部拼车 {freightPreview.extWeight} 吨 → 扣减 {formatMoney(freightPreview.extAmt, freightCurrency)}</span>
+              <span>
+                业务吨位 {formatTonQty(freightPreview.bizMilli)} → 我方分摊{' '}
+                <strong>{formatPactaMoney(freightPreview.bizMinor, freightCurrency)}</strong>
+              </span>
+              {freightPreview.extMilli > 0n ? (
+                <span>
+                  {' '}
+                  · 外部拼车 {formatTonQty(freightPreview.extMilli)} → 扣减{' '}
+                  {formatPactaMoney(freightPreview.extMinor, freightCurrency)}
+                </span>
               ) : null}
             </div>
           ) : null}

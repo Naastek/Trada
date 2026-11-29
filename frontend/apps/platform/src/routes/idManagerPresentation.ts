@@ -1,7 +1,11 @@
 import type { ModuleKey } from '@trada/shared/moduleAccess'
+import { formatDateTime } from '@trada/ui/format'
 import type { AccountStatus, AccountWithGrants, ModuleConnectionDiagnostic, PublicAccount } from '../api'
 import type { TemporaryPasswordRowState } from '../components/AccountTable'
 import { type RoleLabelSnapshot, MODULE_OPTIONS, moduleDefaultRoleLabel } from './accountPermissionModel'
+import { PASSAUTH_TIME_ZONE } from './passAuthModel'
+
+export { PASSAUTH_TIME_ZONE }
 
 export type RoleLabelProject =
   | { key: 'passauth'; label: 'PassAuth'; kind: 'platform' }
@@ -69,18 +73,6 @@ export function formatTemporaryCredential(credential: TemporaryPasswordRowState[
   return `username: ${credential.username}\npassword: ${credential.password}`
 }
 
-export function formatLoginTime(value: string) {
-  const date = new Date(value)
-
-  if (Number.isNaN(date.getTime())) {
-    return value
-  }
-
-  const year = date.getFullYear()
-  const month = String(date.getMonth() + 1).padStart(2, '0')
-  const day = String(date.getDate()).padStart(2, '0')
-  const hour = String(date.getHours()).padStart(2, '0')
-  const minute = String(date.getMinutes()).padStart(2, '0')
-  const second = String(date.getSeconds()).padStart(2, '0')
-  return `${year}/${month}/${day} ${hour}:${minute}:${second}`
+export function formatLoginTime(value: string | null | undefined) {
+  return formatDateTime(value, { timeZone: PASSAUTH_TIME_ZONE, seconds: true })
 }

@@ -77,6 +77,171 @@
       ]
     },
     {
+      "entry": "./format",
+      "source": "trada/design-system/src/format.ts",
+      "layer": "foundation",
+      "owner": "@trada/ui",
+      "lifecycle": "candidate",
+      "invariant": "纯函数十进制金额、数量、百分比、最小整数单位换算与上海时区日期时间格式化，缺失值统一回退破折号 —，严禁静默伪造默认币种或掩盖非法输入",
+      "excludes": [
+        "业务数据与权限",
+        "业务汇率与税率换算",
+        "默认业务币种猜测"
+      ],
+      "members": [
+        {
+          "layer": "foundation",
+          "names": [
+            "DateDisplayOptions",
+            "DateInput",
+            "DateTimeDisplayOptions",
+            "DecimalInput",
+            "MISSING_VALUE",
+            "MoneyDisplayOptions",
+            "NumberDisplayOptions",
+            "PercentDisplayOptions",
+            "formatDate",
+            "formatDateTime",
+            "formatDecimal",
+            "formatMoney",
+            "formatPercent",
+            "formatQuantity",
+            "isNegativeDecimal",
+            "toMinorUnits"
+          ]
+        }
+      ],
+      "requiresTwoAdapters": true,
+      "adapters": [
+        {
+          "app": "buttercheck",
+          "source": "frontend/apps/buttercheck/src/ButtercheckMainContent.tsx",
+          "import": "@trada/ui/format"
+        },
+        {
+          "app": "calculator",
+          "source": "frontend/apps/calculator/src/CalculatorPageContent.tsx",
+          "import": "@trada/ui/format"
+        },
+        {
+          "app": "expenses",
+          "source": "frontend/apps/expenses/src/components/SubmissionReviewModal.tsx",
+          "import": "@trada/ui/format"
+        },
+        {
+          "app": "expenses",
+          "source": "frontend/apps/expenses/src/components/workbenchPresentation.ts",
+          "import": "@trada/ui/format"
+        },
+        {
+          "app": "expenses",
+          "source": "frontend/apps/expenses/src/formatDisplayDateTime.ts",
+          "import": "@trada/ui/format"
+        },
+        {
+          "app": "folio",
+          "source": "frontend/apps/folio/src/App.tsx",
+          "import": "@trada/ui/format"
+        },
+        {
+          "app": "folio",
+          "source": "frontend/apps/folio/src/FolioTasksPage.tsx",
+          "import": "@trada/ui/format"
+        },
+        {
+          "app": "folio",
+          "source": "frontend/apps/folio/src/PrimaryDeliveryStatus.tsx",
+          "import": "@trada/ui/format"
+        },
+        {
+          "app": "folio",
+          "source": "frontend/integrations/folioCatalog/ContractFulfillmentPanel.tsx",
+          "import": "@trada/ui/format"
+        },
+        {
+          "app": "folio",
+          "source": "frontend/integrations/folioCatalog/EntityContacts.tsx",
+          "import": "@trada/ui/format"
+        },
+        {
+          "app": "folio",
+          "source": "frontend/integrations/folioCatalog/FolioChangeList.tsx",
+          "import": "@trada/ui/format"
+        },
+        {
+          "app": "folio",
+          "source": "frontend/integrations/folioCatalog/FolioVersions.tsx",
+          "import": "@trada/ui/format"
+        },
+        {
+          "app": "formdesk",
+          "source": "frontend/apps/formdesk/src/features/draft/draftQuantity.ts",
+          "import": "@trada/ui/format"
+        },
+        {
+          "app": "pacta",
+          "source": "frontend/apps/pacta/src/draftBuilder.ts",
+          "import": "@trada/ui/format"
+        },
+        {
+          "app": "pacta",
+          "source": "frontend/apps/pacta/src/utils/format.ts",
+          "import": "@trada/ui/format"
+        },
+        {
+          "app": "passauth",
+          "source": "frontend/apps/platform/src/components/AccountTable.tsx",
+          "import": "@trada/ui/format"
+        },
+        {
+          "app": "passauth",
+          "source": "frontend/apps/platform/src/components/TrustedDevicesPanel.tsx",
+          "import": "@trada/ui/format"
+        },
+        {
+          "app": "passauth",
+          "source": "frontend/apps/platform/src/routes/idManagerPresentation.ts",
+          "import": "@trada/ui/format"
+        },
+        {
+          "app": "passauth",
+          "source": "frontend/apps/platform/src/routes/passAuthModel.ts",
+          "import": "@trada/ui/format"
+        },
+        {
+          "app": "richer",
+          "source": "frontend/apps/richer/src/workspaceModel.ts",
+          "import": "@trada/ui/format"
+        },
+        {
+          "app": "seal",
+          "source": "frontend/apps/seal/src/appPresentation.ts",
+          "import": "@trada/ui/format"
+        },
+        {
+          "app": "stoka",
+          "source": "frontend/apps/stoka/src/pages/analytics/InventoryTimelinePage.tsx",
+          "import": "@trada/ui/format"
+        },
+        {
+          "app": "stoka",
+          "source": "frontend/apps/stoka/src/utils/format.ts",
+          "import": "@trada/ui/format"
+        }
+      ],
+      "evidence": [
+        {
+          "kind": "source",
+          "path": "trada/design-system/src/format.ts"
+        },
+        {
+          "kind": "behavior",
+          "path": "trada/design-system/test/format.test.mjs",
+          "status": "pass"
+        }
+      ]
+    },
+    {
       "entry": "./mobileRefresh",
       "source": "trada/design-system/src/mobileRefresh.ts",
       "layer": "foundation",
@@ -2244,6 +2409,10 @@
       "layer": "foundation",
       "owner": "@trada/ui",
       "purpose": "DOM keyboard and WAI-ARIA interaction contract self-check helper for component tests"
+    },
+    "trada/design-system/src/format.ts": {
+      "layer": "foundation",
+      "owner": "@trada/ui"
     }
   },
   "debts": [],
@@ -10450,17 +10619,17 @@
             {
               "kind": "source",
               "path": "frontend/apps/expenses/src/components/FeishuInboxPage.tsx",
-              "sha256": "6615b09edcf06d87d77d7b14f437590664d3e3de997fb081722355af329c47cd"
+              "sha256": "2baa8c78fd01f0528df15375e0679d20295e9b5c5442992f9e58dfa60bce0cd7"
             },
             {
               "kind": "source",
               "path": "frontend/apps/expenses/src/App.tsx",
-              "sha256": "7d5114358bb3776ab99e28aa4ebb8e936ffc73b0a95f52a2b42ee9d623400171"
+              "sha256": "c8b4f9332de9090e7e978804ccb1a448589b7eef4db0e43e0a78c029294c556d"
             },
             {
               "kind": "test",
               "path": "frontend/apps/expenses/src/App.test.tsx",
-              "sha256": "0ca51e782a1cc93b0005a03147744e9f999211f12a41996666c186e75e9ec5c8"
+              "sha256": "9fa5ef9bf7e77807c3cc65829025a7e4f49a59535f6c4eef44e07d8b729f6102"
             }
           ],
           "urlProof": [
@@ -10487,61 +10656,72 @@
           "listGroup": "approval-inbox",
           "columns": [
             "owner",
+            "identity",
             "amount",
             "status",
-            "file",
+            "quantity",
             "updatedAt"
           ],
           "columnBindings": [
             {
               "table": "approvals",
-              "key": "th@39:1",
+              "key": "submitter",
               "label": "提交人",
               "semantic": "owner",
               "source": "frontend/apps/expenses/src/components/FeishuInboxPage.tsx",
-              "sourceSha256": "6615b09edcf06d87d77d7b14f437590664d3e3de997fb081722355af329c47cd",
-              "line": 39,
-              "kind": "th-position"
+              "sourceSha256": "2baa8c78fd01f0528df15375e0679d20295e9b5c5442992f9e58dfa60bce0cd7",
+              "line": 31,
+              "kind": "keyTitle"
             },
             {
               "table": "approvals",
-              "key": "th@39:2",
+              "key": "batch",
+              "label": "报销批次",
+              "semantic": "identity",
+              "source": "frontend/apps/expenses/src/components/FeishuInboxPage.tsx",
+              "sourceSha256": "2baa8c78fd01f0528df15375e0679d20295e9b5c5442992f9e58dfa60bce0cd7",
+              "line": 42,
+              "kind": "keyTitle"
+            },
+            {
+              "table": "approvals",
+              "key": "amount",
               "label": "报销金额",
               "semantic": "amount",
               "source": "frontend/apps/expenses/src/components/FeishuInboxPage.tsx",
-              "sourceSha256": "6615b09edcf06d87d77d7b14f437590664d3e3de997fb081722355af329c47cd",
-              "line": 39,
-              "kind": "th-position"
+              "sourceSha256": "2baa8c78fd01f0528df15375e0679d20295e9b5c5442992f9e58dfa60bce0cd7",
+              "line": 53,
+              "kind": "keyTitle"
             },
             {
               "table": "approvals",
-              "key": "th@39:3",
+              "key": "status",
               "label": "审批状态",
               "semantic": "status",
               "source": "frontend/apps/expenses/src/components/FeishuInboxPage.tsx",
-              "sourceSha256": "6615b09edcf06d87d77d7b14f437590664d3e3de997fb081722355af329c47cd",
-              "line": 39,
-              "kind": "th-position"
+              "sourceSha256": "2baa8c78fd01f0528df15375e0679d20295e9b5c5442992f9e58dfa60bce0cd7",
+              "line": 60,
+              "kind": "keyTitle"
             },
             {
               "table": "approvals",
-              "key": "th@39:4",
+              "key": "invoiceCount",
               "label": "发票",
-              "semantic": "file",
+              "semantic": "quantity",
               "source": "frontend/apps/expenses/src/components/FeishuInboxPage.tsx",
-              "sourceSha256": "6615b09edcf06d87d77d7b14f437590664d3e3de997fb081722355af329c47cd",
-              "line": 39,
-              "kind": "th-position"
+              "sourceSha256": "2baa8c78fd01f0528df15375e0679d20295e9b5c5442992f9e58dfa60bce0cd7",
+              "line": 74,
+              "kind": "keyTitle"
             },
             {
               "table": "approvals",
-              "key": "th@39:5",
+              "key": "submittedAt",
               "label": "提交时间",
               "semantic": "updatedAt",
               "source": "frontend/apps/expenses/src/components/FeishuInboxPage.tsx",
-              "sourceSha256": "6615b09edcf06d87d77d7b14f437590664d3e3de997fb081722355af329c47cd",
-              "line": 39,
-              "kind": "th-position"
+              "sourceSha256": "2baa8c78fd01f0528df15375e0679d20295e9b5c5442992f9e58dfa60bce0cd7",
+              "line": 80,
+              "kind": "keyTitle"
             }
           ]
         },
@@ -16572,10 +16752,10 @@
       "owner": "frontend/apps/pacta",
       "entry": "frontend/apps/pacta/src/App.tsx",
       "urlState": [
-        "view=contract-entry|contracts|dispatch|pending|preferences|settings",
+        "view=contract-entry|groups|contracts|draft|orders|dispatch|pending|freight|other-costs|variances|folio-groups|folio-counterparties|folio-own-entities|folio-products|folio-locations|folio-signing-assets|preferences|settings",
         "kind=all|sale|purchase"
       ],
-      "task": "合同录入、合同与订单履约台账、提货与运输单据导出、待归属单据处理",
+      "task": "合同录入、归组管理、合同与订单履约台账、提货与运输单据导出、待归属单据处理、运费/杂费与差异管理",
       "disposition": "retain-specialized",
       "runtimeEvidence": "pending",
       "unknowns": [

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { TextAction } from '@trada/ui/controls'
+import { InlineStatus } from '@trada/ui/states'
 import { createToastDispatcher } from '@trada/ui/toast'
 import { BUTTERCHECK_TOAST_EVENT, type Task } from './api'
 
@@ -32,10 +33,13 @@ export default function RecognitionProgress({ task, onInspectFailed }: { task: T
 
   if (!progress) return null
   const percent = progress.total ? Math.round(progress.processed / progress.total * 100) : 100
-  const interactive = progress.failed > 0 && Boolean(onInspectFailed)
-  return <aside className={`butter-recognition-progress${progress.fading ? ' butter-recognition-progress--complete' : ''}${interactive ? ' butter-recognition-progress--interactive' : ''}`} aria-label="资料识别进度">
-    <div className="butter-recognition-progress__label"><strong>{progress.fading ? '处理结束' : '正在识别资料'}</strong><span>{progress.processed} / {progress.total} 份，{percent}%</span></div>
+  const status = progress.fading ? (progress.failed ? 'error' : 'saved') : 'saving'
+  return <section className={`butter-recognition-progress${progress.fading ? ' butter-recognition-progress--complete' : ''}`} aria-label="资料识别进度">
+    <div className="butter-recognition-progress__label">
+      <InlineStatus status={status} message={progress.fading ? '处理结束' : '正在识别资料'} compact />
+      <span>{progress.processed} / {progress.total} 份，{percent}%</span>
+    </div>
     <div className="butter-recognition-progress__track" role="progressbar" aria-label="识别进度" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} aria-valuetext={`已处理 ${progress.processed} 份，共 ${progress.total} 份`}><span style={{ width: `${percent}%` }} /></div>
     {progress.failed ? <span className="butter-recognition-progress__failure"><span>{progress.failed} 份处理失败</span>{onInspectFailed ? <TextAction onClick={onInspectFailed}>定位失败项</TextAction> : null}</span> : null}
-  </aside>
+  </section>
 }

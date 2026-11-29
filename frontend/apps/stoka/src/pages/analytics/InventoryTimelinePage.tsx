@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
+import { formatQuantity } from '@trada/ui/format'
 import { ArrowLeft } from 'lucide-react'
 import { requestErrorMessage, requestErrorStatus, requestJson } from '../../api/client'
 import { AppData } from '../../types'
@@ -145,7 +146,7 @@ function startOfIsoWeek(date: string) {
 
 function fixedTon(value: unknown) {
   const quantity = knownBalance(value)
-  return quantity === null ? '待确认' : quantity.toFixed(3)
+  return quantity === null ? '待确认' : formatQuantity(quantity, { scale: 3 })
 }
 
 function knownBalance(value: unknown): number | null {

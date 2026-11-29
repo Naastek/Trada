@@ -7,6 +7,11 @@
   box-shadow: inset 0 0 0 0.5px var(--color-border-hairline), var(--shadow-resting);
 }
 
+.panel.panel--attention {
+  background: color-mix(in srgb, var(--color-danger-soft) 55%, var(--surface-layer-1, var(--color-panel)));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-danger) 42%, var(--color-border-hairline)), var(--shadow-resting);
+}
+
 .panel .panel,
 .modal-panel .panel,
 [data-surface-layer="2"] {

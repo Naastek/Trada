@@ -14,6 +14,7 @@ import {
   DataTable,
   TableFilterOptions,
   TableToolbar,
+  TruncatedCell,
   type DataTableColumn,
   type DataTableFrozenLayout,
   type TableActiveFilter,
@@ -55,8 +56,19 @@ const SKU_HEADERS: Record<string, string> = {
   sync: '同步状态',
 }
 
-export function FolioTruncatedText({ value }: { value: string }) {
-  return <span className="folio-truncate" title={value}>{value}</span>
+const wrappedQuantityColumns = new Set(['net', 'weight', '每包装净含量', '每包装净重'])
+
+/** 名称列与净含量/净重列是查重和核对判断依据，完整换行显示；其余长文本列仅在真实溢出时用共享浮层展示完整值。 */
+export function folioCellWraps(catalog: Pick<Catalog, 'key' | 'nameField'> | null | undefined, columnKey: string) {
+  return (
+    columnKey === catalog?.nameField
+    || (catalog?.key === 'skus' && columnKey === 'name')
+    || wrappedQuantityColumns.has(columnKey)
+  )
+}
+
+export function FolioCellText({ value, wrap = false }: { value: string; wrap?: boolean }) {
+  return wrap ? <span className="folio-cell-wrap">{value}</span> : <TruncatedCell text={value}>{value}</TruncatedCell>
 }
 
 type CatalogRowEditor = {

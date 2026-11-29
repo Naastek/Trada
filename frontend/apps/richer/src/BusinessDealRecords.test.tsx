@@ -25,8 +25,8 @@ describe("business deal records", () => {
     render(<BusinessDealOrders boot={boot()} deal={deal} onOpen={onOpen} onReload={vi.fn()} />);
     expect(screen.getAllByText("SO-001")).not.toHaveLength(0);
     expect(screen.queryByText("SO-OTHER")).not.toBeInTheDocument();
-    expect(screen.getByText("¥80")).toBeInTheDocument();
-    expect(screen.queryByText("¥120")).not.toBeInTheDocument();
+    expect(screen.getByText(/80\.00 CNY/)).toBeInTheDocument();
+    expect(screen.queryByText(/120\.00/)).not.toBeInTheDocument();
     expect(screen.getByText("10 件")).toBeInTheDocument();
     expect(screen.getByText(/供应商承担/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "登记订单" }));

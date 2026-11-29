@@ -10,7 +10,7 @@ export function errorMessage(value: unknown, fallback: string) { return requestE
 export function itemDragId(id: string) { return `batch-item:${id}` }
 export function categoryDropId(category: string) { return `batch-category:${category}` }
 export function ordered(items: BatchItem[]) { return [...items].sort((a, b) => a.sort_order - b.sort_order) }
-export function uploadTime(value: string) { return new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(value)) }
+export function uploadTime(value: string) { return new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(value)) }
 export function groupByUpload(items: BatchItem[]) {
   const groups = new Map<number, BatchItem[]>()
   for (const item of items) {

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Activity, Plus, RefreshCw, Save, ShieldCheck, Warehouse } from 'lucide-react'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import { Button, TextAction } from '@trada/ui/controls'
@@ -8,6 +8,7 @@ import { Panel } from '@trada/ui/surfaces'
 import { DataTable, type DataTableColumn } from '@trada/ui/table'
 import { WorkspaceTabsPage, type WorkspaceTab } from '@trada/ui/workspaceTabs'
 import { api, ApiError, toast } from '../api'
+import { formatPactaDateTime } from '../utils/format'
 import type {
   PactaAuditLog,
   PactaCatalog,
@@ -25,6 +26,21 @@ const ADMIN_TABS: readonly WorkspaceTab<AdminTab>[] = [
   { value: 'rules', label: '大仓与规则', icon: <Warehouse size={14} aria-hidden="true" /> },
   { value: 'sync', label: '同步与审计', icon: <Activity size={14} aria-hidden="true" /> },
 ]
+
+function resolveAuditActorLabel(
+  log: PactaAuditLog,
+  userNameById: ReadonlyMap<string, string>,
+): string {
+  const detailDisplayName =
+    typeof log.detail?.actorDisplayName === 'string' ? log.detail.actorDisplayName.trim() : ''
+  if (detailDisplayName) return detailDisplayName
+  const detailUsername =
+    typeof log.detail?.actorUsername === 'string' ? log.detail.actorUsername.trim() : ''
+  if (detailUsername) return detailUsername
+  const mapped = userNameById.get(log.actorAuthUserId)
+  if (mapped) return mapped
+  return '未知操作人'
+}
 
 export function PactaSettingsPage({
   catalog,
@@ -52,6 +68,16 @@ export function PactaSettingsPage({
   const [auditLogs, setAuditLogs] = useState<PactaAuditLog[]>([])
   const [rematching, setRematching] = useState(false)
 
+  const userNameById = useMemo(
+    () =>
+      new Map(
+        users
+          .map((u) => [u.authUserId, (u.displayName || u.username || '').trim()] as const)
+          .filter(([, name]) => Boolean(name)),
+      ),
+    [users],
+  )
+
   const loadTabData = async (activeTab: AdminTab) => {
     setLoading(true)
     setError('')
@@ -63,9 +89,15 @@ export function PactaSettingsPage({
         const res = await api.getRules()
         setRules(res.rules)
       } else {
-        const res = await api.getSyncStatus()
-        setSyncStatus(res.status)
-        setAuditLogs(res.auditLogs)
+        const [syncRes, usersRes] = await Promise.all([
+          api.getSyncStatus(),
+          api.listUsers().catch(() => ({ users: [] as PactaUserProfile[] })),
+        ])
+        setSyncStatus(syncRes.status)
+        setAuditLogs(syncRes.auditLogs)
+        if (usersRes.users.length > 0) {
+          setUsers(usersRes.users)
+        }
       }
     } catch (cause) {
       setError(cause instanceof ApiError ? cause.message : '加载管理设置失败')
@@ -157,7 +189,7 @@ export function PactaSettingsPage({
       {loading ? <LoadingState motif="sync" message="正在加载设置…" /> : null}
 
       {!loading && tab === 'roles' ? (
-        <section className="panel">
+        <Panel title="账号与权限">
           <DataTable<PactaUserProfile>
             ariaLabel="账号与权限设置"
             rows={users}
@@ -216,11 +248,11 @@ export function PactaSettingsPage({
               },
             ] satisfies DataTableColumn<PactaUserProfile>[]}
           />
-        </section>
+        </Panel>
       ) : null}
 
       {!loading && tab === 'rules' ? (
-        <section className="panel">
+        <Panel title="大仓别名与制单规则">
           <div className="pacta-form-stack">
             <FormGrid>
               <Field label="大仓别名关键字" value={newAliasText} onChange={setNewAliasText} placeholder="如：上海仓 / 太仓" />
@@ -328,7 +360,7 @@ export function PactaSettingsPage({
               </Button>
             </FormActions>
           </div>
-        </section>
+        </Panel>
       ) : null}
 
       {!loading && tab === 'sync' && syncStatus ? (
@@ -380,7 +412,9 @@ export function PactaSettingsPage({
                   width: 'date',
                   minWidth: 156,
                   render: (log) => (
-                    <span className="pacta-cell-secondary">{log.createdAt.slice(0, 19).replace('T', ' ')}</span>
+                    <span className="pacta-cell-secondary">
+                      {formatPactaDateTime(log.createdAt, { seconds: true })}
+                    </span>
                   ),
                 },
                 {
@@ -388,7 +422,7 @@ export function PactaSettingsPage({
                   title: '操作人',
                   width: 'identity',
                   minWidth: 140,
-                  render: (log) => log.actorAuthUserId,
+                  render: (log) => resolveAuditActorLabel(log, userNameById),
                 },
                 {
                   key: 'action',

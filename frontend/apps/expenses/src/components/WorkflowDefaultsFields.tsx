@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Save } from 'lucide-react'
-import { Button, TextAction } from '@trada/ui/controls'
+import { Button } from '@trada/ui/controls'
 import { Field, SelectField, TextAreaField } from '@trada/ui/form'
 import { ErrorState } from '@trada/ui/states'
 import { Modal, ModalActions } from '@trada/ui/surfaces'
@@ -191,7 +191,7 @@ export function WorkflowDefaultsModal({
       />
       <ModalActions align="end" className="workflow-defaults-modal__actions">
         {hasDifferentCurrent ? (
-          <TextAction className="workflow-defaults-modal__fill-current" disabled={saving} onClick={applyCurrentSelections}>填入本次选择</TextAction>
+          <Button className="workflow-defaults-modal__fill-current" disabled={saving} onClick={applyCurrentSelections}>填入本次选择</Button>
         ) : null}
         <Button disabled={saving} onClick={onClose}>取消</Button>
         <Button

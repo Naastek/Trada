@@ -1,14 +1,15 @@
+import { MISSING_VALUE, formatPercent, formatQuantity } from '@trada/ui/format'
 import { OWNED_WAREHOUSE_TYPE, Product, WarehouseRow, ParameterRow, AppData } from '../types'
 export function dateOnly(value: unknown) {
   return value === null || value === undefined || value === '' ? '' : String(value).slice(0, 10)
 }
 
-export function displayDate(value: unknown, fallback = '-') {
+export function displayDate(value: unknown, fallback = MISSING_VALUE) {
   const normalized = dateOnly(value)
   return normalized ? normalized.replaceAll('-', '/') : fallback
 }
 
-export function displayDateRange(from: unknown, to: unknown, fallback = '-') {
+export function displayDateRange(from: unknown, to: unknown, fallback = MISSING_VALUE) {
   const start = displayDate(from, '')
   const end = displayDate(to, '')
   return start || end ? `${start || fallback} 至 ${end || fallback}` : fallback
@@ -34,25 +35,30 @@ export function numberInputText(value: unknown) {
 }
 
 export function ton(value: unknown) {
-  return n(value).toLocaleString('zh-CN', { maximumFractionDigits: 3 })
+  return formatQuantity(n(value), { scale: 3, trimZeros: true })
 }
 
 export function kg(value: unknown) {
-  return n(value).toLocaleString('zh-CN', { maximumFractionDigits: 3 })
+  return formatQuantity(n(value), { scale: 3, trimZeros: true })
 }
 
 export function boxRate(value: unknown) {
-  return n(value).toLocaleString('zh-CN', { maximumFractionDigits: 3 })
+  return formatQuantity(n(value), { scale: 3, trimZeros: true })
 }
 
 export function ratio(value: unknown) {
-  return n(value).toLocaleString('zh-CN', { maximumFractionDigits: 2 })
+  return formatQuantity(n(value), { scale: 2, trimZeros: true })
+}
+
+export function percent(value: unknown, digits = 1) {
+  if (value === null || value === undefined || value === '') return MISSING_VALUE
+  return formatPercent(String(value), { input: 'percent', scale: digits, trimZeros: true })
 }
 
 export function box(valueTon: unknown, product: Product | undefined) {
-  if (!product) return '-'
+  if (!product) return MISSING_VALUE
   const boxWeightKg = n(product.box_weight_kg)
-  return boxWeightKg > 0 ? Math.round((n(valueTon) * 1000) / boxWeightKg).toLocaleString('zh-CN') : '待配置'
+  return boxWeightKg > 0 ? formatQuantity(Math.round((n(valueTon) * 1000) / boxWeightKg), { scale: 0 }) : '待配置'
 }
 
 export function productPackageUnit(product: Pick<Product, 'package_unit'> | undefined) {
@@ -60,7 +66,7 @@ export function productPackageUnit(product: Pick<Product, 'package_unit'> | unde
 }
 
 export function productSpec(product: Product | undefined) {
-  if (!product) return '-'
+  if (!product) return MISSING_VALUE
   const boxWeightKg = n(product.box_weight_kg)
   const packageUnit = productPackageUnit(product)
   if (boxWeightKg <= 0) return `${product.specification}，重量换算待配置`
@@ -82,7 +88,7 @@ export function parameterInputText(data: AppData, key: string, fallback: number)
 }
 
 export function compactDateTime(value: string | null | undefined) {
-  if (!value) return '-'
+  if (!value) return MISSING_VALUE
   const text = String(value)
   const date = displayDate(text, '')
   return text.length > 10 && date ? `${date} ${text.slice(11, 16)}` : displayDate(text)
@@ -161,7 +167,7 @@ export const alertStatusOptions = [
 ]
 
 export function findName<T extends { id: string }>(items: T[], id: string | null | undefined, pick: (item: T) => string) {
-  if (!id) return '-'
+  if (!id) return MISSING_VALUE
   return items.find((item) => item.id === id) ? pick(items.find((item) => item.id === id) as T) : id
 }
 
@@ -180,14 +186,14 @@ export function warehouseNameFromPort(portName: string | null | undefined) {
 }
 
 export function formatWarehouseName(warehouse: Pick<WarehouseRow, 'warehouse_name' | 'port_name'> | undefined) {
-  if (!warehouse) return '-'
+  if (!warehouse) return MISSING_VALUE
   const port = String(warehouse.port_name ?? '').trim()
   const name = String(warehouse.warehouse_name ?? '').trim()
-  return name || warehouseNameFromPort(port) || '-'
+  return name || warehouseNameFromPort(port) || MISSING_VALUE
 }
 
 export function warehouseName(data: AppData, id: string | null | undefined) {
-  if (!id) return '-'
+  if (!id) return MISSING_VALUE
   const warehouse = data.warehouses.find((item) => item.id === id)
   return warehouse ? formatWarehouseName(warehouse) : id
 }

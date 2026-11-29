@@ -21,6 +21,7 @@ import {
   type RicherVehicleGroupFreightCandidate,
 } from "../api"
 import { Metric, Status } from "../components/WorkspacePrimitives"
+import { centsToDecimal, decimalToScale, decimalToWorking, divideRounded, scaleToDecimal, workingToCents } from "../amountMath"
 import { pactaContractUrl, pactaFreightUrl, pactaVariancesUrl } from "../pactaLinks"
 import { notify } from "../toast"
 import type { Selection } from "../workflowTypes"
@@ -61,9 +62,9 @@ function todayDate() {
 
 function formatTon(value: string | null | undefined) {
   if (!value) return "—"
-  const num = Number(value)
-  if (!Number.isFinite(num) || num <= 0) return "—"
-  return `${num.toFixed(3).replace(/\.?0+$/, "")} 吨`
+  const working = decimalToWorking(value)
+  if (working === null || working <= 0n) return "—"
+  return `${formatQuantity(value, 3)} 吨`
 }
 
 export function FulfillmentCostingView({
@@ -181,23 +182,27 @@ export function FulfillmentCostingView({
 
   const freightPreview = useMemo(() => {
     if (!freightTarget) return null
-    const gross = Number(grossVehicleAmount)
-    if (!Number.isFinite(gross) || gross <= 0) return null
-    const businessWeight =
-      allocationBasis === "received_tonnage" && Number(freightTarget.businessReceivedTonnage) > 0
-        ? Number(freightTarget.businessReceivedTonnage)
-        : Number(freightTarget.businessDispatchedTonnage)
-    const extWeight = includeExternalTonnage ? Math.max(0, Number(externalTonnageOverride || 0)) : 0
-    const totalWeight = businessWeight + extWeight
-    if (totalWeight <= 0) return null
-    const externalAmount = extWeight > 0 ? Number(((gross * extWeight) / totalWeight).toFixed(2)) : 0
-    const businessAmount = Number((gross - externalAmount).toFixed(2))
+    const grossWorking = decimalToWorking(grossVehicleAmount)
+    if (grossWorking === null || grossWorking <= 0n) return null
+    const grossCents = workingToCents(grossWorking)
+    const receivedMilli = decimalToScale(freightTarget.businessReceivedTonnage, 3) ?? 0n
+    const dispatchedMilli = decimalToScale(freightTarget.businessDispatchedTonnage, 3) ?? 0n
+    const businessMilli =
+      allocationBasis === "received_tonnage" && receivedMilli > 0n
+        ? receivedMilli
+        : dispatchedMilli
+    const rawExtMilli = includeExternalTonnage ? (decimalToScale(externalTonnageOverride || "0", 3) ?? 0n) : 0n
+    const extMilli = rawExtMilli > 0n ? rawExtMilli : 0n
+    const totalMilli = businessMilli + extMilli
+    if (totalMilli <= 0n) return null
+    const externalCents = extMilli > 0n ? divideRounded(grossCents * extMilli, totalMilli) : 0n
+    const businessCents = grossCents - externalCents
     return {
-      businessWeight: businessWeight.toFixed(3),
-      extWeight: extWeight.toFixed(3),
-      totalWeight: totalWeight.toFixed(3),
-      businessAmount: businessAmount.toFixed(2),
-      externalAmount: externalAmount.toFixed(2),
+      businessWeight: scaleToDecimal(businessMilli, 3),
+      extWeight: scaleToDecimal(extMilli, 3),
+      totalWeight: scaleToDecimal(totalMilli, 3),
+      businessAmount: centsToDecimal(businessCents),
+      externalAmount: centsToDecimal(externalCents),
     }
   }, [allocationBasis, externalTonnageOverride, freightTarget, grossVehicleAmount, includeExternalTonnage])
 
@@ -545,8 +550,8 @@ export function FulfillmentCostingView({
                 width: "amount",
                 render: (item) => (
                   <>
-                    <div>采 {item.purchaseCostAmount ? formatAmount(item.purchaseCostAmount, item.currency ?? "CNY") : "—"}</div>
-                    <div>销 {item.revenueAmount ? formatAmount(item.revenueAmount, item.currency ?? "CNY") : "—"}</div>
+                    <div>采 {item.purchaseCostAmount ? formatAmount(item.purchaseCostAmount, item.currency) : "—"}</div>
+                    <div>销 {item.revenueAmount ? formatAmount(item.revenueAmount, item.currency) : "—"}</div>
                   </>
                 ),
               },
@@ -556,8 +561,8 @@ export function FulfillmentCostingView({
                 width: "amount",
                 render: (item) => (
                   <>
-                    <div className="richer-cell-muted">运 {item.freightCostAmount ? formatAmount(item.freightCostAmount, item.currency ?? "CNY") : "0.00"}</div>
-                    <div><strong>{item.contributionMarginAmount ? formatAmount(item.contributionMarginAmount, item.currency ?? "CNY") : "—"}</strong></div>
+                    <div className="richer-cell-muted">运 {item.freightCostAmount ? formatAmount(item.freightCostAmount, item.currency) : "—"}</div>
+                    <div><strong>{item.contributionMarginAmount ? formatAmount(item.contributionMarginAmount, item.currency) : "—"}</strong></div>
                   </>
                 ),
               },
@@ -651,9 +656,9 @@ export function FulfillmentCostingView({
                 render: (vg) => vg.existingFreightOrder ? (
                   <>
                     <div>
-                      <strong>{formatAmount(vg.existingFreightOrder.amount, vg.existingFreightOrder.currency ?? "CNY")}</strong>
+                      <strong>{formatAmount(vg.existingFreightOrder.amount, vg.existingFreightOrder.currency)}</strong>
                       {vg.existingFreightOrder.externalSharedAmount ? (
-                        <span className="richer-cell-muted">（整车 {formatAmount(vg.existingFreightOrder.grossVehicleAmount, vg.existingFreightOrder.currency ?? "CNY")}）</span>
+                        <span className="richer-cell-muted">（整车 {formatAmount(vg.existingFreightOrder.grossVehicleAmount, vg.existingFreightOrder.currency)}）</span>
                       ) : null}
                     </div>
                     <div className="richer-cell-muted">

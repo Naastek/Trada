@@ -33,7 +33,7 @@ import {
   validateEntityUsageAndRoles,
 } from './entityRoleRules'
 import { EntityStampsPanel, isOwnEntityRecord } from './EntityStampsPanel'
-import { FolioCatalogTable, FolioLocationTable, FolioTruncatedText, type FolioCatalogTableProps } from './FolioCatalogTable'
+import { FolioCatalogTable, FolioLocationTable, FolioCellText, folioCellWraps, type FolioCatalogTableProps } from './FolioCatalogTable'
 import { FolioGroupComboBox } from './FolioGroupComboBox'
 import { FolioHistory } from './FolioHistory'
 import {
@@ -1010,7 +1010,7 @@ export function FolioCatalogWorkspace({
       const target = boot.catalogs.find((item) => item.key === field.target)
       return [...new Set(ids)].map((id) => {
         const linked = target && boot.records.find((item) => item.kind === target.key && item.id === id)
-        if (!linked) return <FolioTruncatedText key={String(id)} value="关联资料已失效" />
+        if (!linked) return <FolioCellText key={String(id)} value="关联资料已失效" />
         const label = linkOptionLabel(linked, target, boot.catalogs, boot.records)
         return (
           <button
@@ -1070,7 +1070,7 @@ export function FolioCatalogWorkspace({
           ))}
         </ChipList>
       ) : (
-        <FolioTruncatedText value={catalogCell(record, columnKey)} />
+        <FolioCellText value={catalogCell(record, columnKey)} wrap={folioCellWraps(catalog, columnKey)} />
       ),
   }
 
@@ -1089,12 +1089,12 @@ export function FolioCatalogWorkspace({
           const field = catalogColumnField(catalog, key)
           if (!field || field.derived || selected?.readonlyFields.includes(field.name)) {
             const value = key === 'code' ? selected?.code ?? '待编号' : selected ? catalogCell(selected, key) : '—'
-            return <FolioTruncatedText value={value} />
+            return <FolioCellText value={value} wrap={folioCellWraps(catalog, key)} />
           }
           const name = field.name
           if (usesDerivedNetWeight(catalog, draft['计量单位']) && (name === '每包装净重' || name === '净重单位')) {
             const derivedValue = name === '每包装净重' ? draft['每包装净含量'] : draft['计量单位']
-            return <FolioTruncatedText value={fieldText(draft[name] ?? derivedValue)} />
+            return <FolioCellText value={fieldText(draft[name] ?? derivedValue)} wrap={folioCellWraps(catalog, name)} />
           }
           return (
             <div className="folio-cell-editor" title={fieldErrors[name]} data-focus-cell={focusedField === name ? '' : undefined}>

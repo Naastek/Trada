@@ -294,7 +294,7 @@ export function MemberPermissionDrawer({
     setSavingKey(`preview:${targetModule}`)
     try {
       const { debug } = await createPermissionDebugLaunch(account.id, targetModule)
-      emitPassAuthToast(`已开启 ${accountDisplayName(account)} 的 15 分钟只读模拟`)
+      emitPassAuthToast(`已开启 ${accountDisplayName(account)} 的 15 分钟只读模拟`, 'success')
       window.open(debug.launchUrl, '_blank', 'noopener,noreferrer')
     } catch (error) {
       emitPassAuthToast(requestErrorMessage(error, '启动只读模拟失败'), 'error')
@@ -315,7 +315,7 @@ export function MemberPermissionDrawer({
       if (result.syncResult.warnings.length > 0) {
         emitPassAuthToast(`人员角色已更新，部分模块同步提醒：${result.syncResult.warnings.map((w) => w.message).join('；')}`, 'info')
       } else {
-        emitPassAuthToast(nextTemplateId ? '已应用人员角色并同步对应软件细分权限' : '已切换为按人单配')
+        emitPassAuthToast(nextTemplateId ? '已应用人员角色并同步对应软件细分权限' : '已切换为按人单配', 'success')
       }
     } catch (error) {
       emitPassAuthToast(requestErrorMessage(error, '更新人员角色失败'), 'error')
@@ -346,7 +346,7 @@ export function MemberPermissionDrawer({
         : [...account.grants, grant]
       onAccountUpdated({ ...account, grants: nextGrants })
       await onReloadAccounts()
-      emitPassAuthToast(nextEnabled ? `已开通 ${moduleKey}` : `已关闭 ${moduleKey}`)
+      emitPassAuthToast(nextEnabled ? `已开通 ${moduleKey}` : `已关闭 ${moduleKey}`, 'success')
       if (nextEnabled && expandedApp === moduleKey) {
         void loadModuleDetail(account.id, moduleKey)
       }
@@ -389,7 +389,7 @@ export function MemberPermissionDrawer({
       }
       onAccountUpdated({ ...account, ...updated, platformRoleLabel: remarkDraft.trim() || undefined })
       await onReloadAccounts()
-      emitPassAuthToast('账号资料已保存')
+      emitPassAuthToast('账号资料已保存', 'success')
     } catch (error) {
       emitPassAuthToast(requestErrorMessage(error, '保存账号资料失败'), 'error')
     } finally {
@@ -406,7 +406,7 @@ export function MemberPermissionDrawer({
       })
       onAccountUpdated({ ...account, ...updated })
       await onReloadAccounts()
-      emitPassAuthToast('直属上级已更新')
+      emitPassAuthToast('直属上级已更新', 'success')
     } catch (error) {
       emitPassAuthToast(requestErrorMessage(error, '更新直属上级失败'), 'error')
     } finally {
@@ -433,7 +433,7 @@ export function MemberPermissionDrawer({
       const { account: updated } = await setAccountStatus(account.id, nextStatus, account.username)
       onAccountUpdated({ ...account, ...updated })
       await onReloadAccounts()
-      emitPassAuthToast(nextStatus === 'disabled' ? '账号已停用' : '账号已启用')
+      emitPassAuthToast(nextStatus === 'disabled' ? '账号已停用' : '账号已启用', 'success')
     } catch (error) {
       emitPassAuthToast(requestErrorMessage(error, '更新账号状态失败'), 'error')
     } finally {
@@ -449,7 +449,7 @@ export function MemberPermissionDrawer({
       onAccountUpdated({ ...account, ...updated })
       await onReloadAccounts()
       setTempCredential(credential)
-      emitPassAuthToast('已生成一次性临时密码')
+      emitPassAuthToast('已生成一次性临时密码', 'success')
     } catch (error) {
       emitPassAuthToast(requestErrorMessage(error, '生成临时密码失败'), 'error')
     } finally {
@@ -472,7 +472,7 @@ export function MemberPermissionDrawer({
       setResetPasswordOpen(false)
       setNewPasswordDraft('')
       setResetConfirmation('')
-      emitPassAuthToast('密码已重置')
+      emitPassAuthToast('密码已重置', 'success')
     } catch (error) {
       emitPassAuthToast(requestErrorMessage(error, '重置密码失败'), 'error')
     } finally {
@@ -597,7 +597,7 @@ export function MemberPermissionDrawer({
               try {
                 const res = await setCapabilities(account.id, moduleKey, nextDenied, state.version)
                 setCapabilityStates((prev) => ({ ...prev, [moduleKey]: res.permissions }))
-                emitPassAuthToast('细分权限已保存')
+                emitPassAuthToast('细分权限已保存', 'success')
               } catch (error) {
                 emitPassAuthToast(requestErrorMessage(error, '保存细分权限失败'), 'error')
               } finally {
@@ -640,7 +640,7 @@ export function MemberPermissionDrawer({
                         try {
                           const updated = await setFormDeskCustomerPermissions(account.id, customers.map((c) => c.id))
                           setBusinessPerms((prev) => ({ ...prev, formdesk: { ok: true, data: { ...res.data, profile: updated.profile } } }))
-                          emitPassAuthToast('客户范围已保存')
+                          emitPassAuthToast('客户范围已保存', 'success')
                         } catch (error) {
                           emitPassAuthToast(requestErrorMessage(error, '保存失败'), 'error')
                         } finally {
@@ -656,7 +656,7 @@ export function MemberPermissionDrawer({
                         try {
                           const updated = await setFormDeskCustomerPermissions(account.id, [])
                           setBusinessPerms((prev) => ({ ...prev, formdesk: { ok: true, data: { ...res.data, profile: updated.profile } } }))
-                          emitPassAuthToast('已清空客户限制（恢复全部客户）')
+                          emitPassAuthToast('已清空客户限制（恢复全部客户）', 'success')
                         } catch (error) {
                           emitPassAuthToast(requestErrorMessage(error, '保存失败'), 'error')
                         } finally {
@@ -687,7 +687,7 @@ export function MemberPermissionDrawer({
                           try {
                             const updated = await setFormDeskCustomerPermissions(account.id, nextIds)
                             setBusinessPerms((prev) => ({ ...prev, formdesk: { ok: true, data: { ...res.data, profile: updated.profile } } }))
-                            emitPassAuthToast('客户范围已保存')
+                            emitPassAuthToast('客户范围已保存', 'success')
                           } catch (error) {
                             emitPassAuthToast(requestErrorMessage(error, '保存客户范围失败'), 'error')
                           } finally {
@@ -742,7 +742,7 @@ export function MemberPermissionDrawer({
                         ...prev,
                         stoka: { ok: true, data: { ...res.data, profile: updated.profile } },
                       }))
-                      emitPassAuthToast('Stoka 本地状态已保存')
+                      emitPassAuthToast('Stoka 本地状态已保存', 'success')
                     } catch (error) {
                       emitPassAuthToast(requestErrorMessage(error, '保存状态失败'), 'error')
                     } finally {
@@ -772,7 +772,7 @@ export function MemberPermissionDrawer({
                         try {
                           const updated = await setStokaCustomerScope(account.id, customers.map((c) => c.id))
                           setBusinessPerms((prev) => ({ ...prev, stoka: { ok: true, data: { ...res.data, customerScope: updated.customerScope } } }))
-                          emitPassAuthToast('Stoka 客户范围已保存')
+                          emitPassAuthToast('Stoka 客户范围已保存', 'success')
                         } catch (error) {
                           emitPassAuthToast(requestErrorMessage(error, '保存失败'), 'error')
                         } finally {
@@ -788,7 +788,7 @@ export function MemberPermissionDrawer({
                         try {
                           const updated = await setStokaCustomerScope(account.id, [])
                           setBusinessPerms((prev) => ({ ...prev, stoka: { ok: true, data: { ...res.data, customerScope: updated.customerScope } } }))
-                          emitPassAuthToast('已清空客户范围限制')
+                          emitPassAuthToast('已清空客户范围限制', 'success')
                         } catch (error) {
                           emitPassAuthToast(requestErrorMessage(error, '保存失败'), 'error')
                         } finally {
@@ -817,7 +817,7 @@ export function MemberPermissionDrawer({
                         try {
                           const updated = await setStokaCustomerScope(account.id, nextIds)
                           setBusinessPerms((prev) => ({ ...prev, stoka: { ok: true, data: { ...res.data, customerScope: updated.customerScope } } }))
-                          emitPassAuthToast('Stoka 客户范围已保存')
+                          emitPassAuthToast('Stoka 客户范围已保存', 'success')
                         } catch (error) {
                           emitPassAuthToast(requestErrorMessage(error, '保存客户范围失败'), 'error')
                         } finally {
@@ -853,7 +853,7 @@ export function MemberPermissionDrawer({
                       try {
                         const updated = await setStokaDefaultManagedCustomers(account.id, nextIds)
                         setBusinessPerms((prev) => ({ ...prev, stoka: { ok: true, data: { ...res.data, profile: updated.profile } } }))
-                        emitPassAuthToast('默认筛选客户已保存')
+                        emitPassAuthToast('默认筛选客户已保存', 'success')
                       } catch (error) {
                         emitPassAuthToast(requestErrorMessage(error, '保存默认客户失败'), 'error')
                       } finally {
@@ -911,7 +911,7 @@ export function MemberPermissionDrawer({
                             },
                           },
                         }))
-                        emitPassAuthToast('Pacta 客户集团范围已保存')
+                        emitPassAuthToast('Pacta 客户集团范围已保存', 'success')
                       } catch (error) {
                         emitPassAuthToast(requestErrorMessage(error, '保存失败'), 'error')
                       } finally {
@@ -937,7 +937,7 @@ export function MemberPermissionDrawer({
                             },
                           },
                         }))
-                        emitPassAuthToast('已清空集团限制（恢复全部客户集团）')
+                        emitPassAuthToast('已清空集团限制（恢复全部客户集团）', 'success')
                       } catch (error) {
                         emitPassAuthToast(requestErrorMessage(error, '保存失败'), 'error')
                       } finally {
@@ -978,7 +978,7 @@ export function MemberPermissionDrawer({
                             },
                           },
                         }))
-                        emitPassAuthToast('Pacta 客户集团范围已保存')
+                        emitPassAuthToast('Pacta 客户集团范围已保存', 'success')
                       } catch (error) {
                         emitPassAuthToast(requestErrorMessage(error, '保存集团范围失败'), 'error')
                       } finally {
@@ -1037,7 +1037,7 @@ export function MemberPermissionDrawer({
                       try {
                         const updated = await setRicherRole(account.id, currentRole, st)
                         setBusinessPerms((prev) => ({ ...prev, richer: { ok: true, data: updated } }))
-                        emitPassAuthToast('Richer 本地状态已保存')
+                        emitPassAuthToast('Richer 本地状态已保存', 'success')
                       } catch (error) {
                         emitPassAuthToast(requestErrorMessage(error, '保存状态失败'), 'error')
                       } finally {
@@ -1086,7 +1086,7 @@ export function MemberPermissionDrawer({
                         ...prev,
                         seal: { ok: true, data: { ...res.data, profile: updated.profile, pagePermissions: updated.pagePermissions ?? res.data.pagePermissions } },
                       }))
-                      emitPassAuthToast('Seal 本地状态已保存')
+                      emitPassAuthToast('Seal 本地状态已保存', 'success')
                     } catch (error) {
                       emitPassAuthToast(requestErrorMessage(error, '保存状态失败'), 'error')
                     } finally {
@@ -1131,7 +1131,7 @@ export function MemberPermissionDrawer({
               } else {
                 onUpdated({ ...state, effectivePermissionKeys: nextKeys })
               }
-              emitPassAuthToast('细分权限已保存')
+              emitPassAuthToast('细分权限已保存', 'success')
             } catch (error) {
               emitPassAuthToast(requestErrorMessage(error, '保存细分权限失败'), 'error')
             } finally {

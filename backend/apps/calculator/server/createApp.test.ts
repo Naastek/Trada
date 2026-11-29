@@ -33,6 +33,7 @@ describe('Calculator service', () => {
     const result = calculateProfit(input)
     expect(result.purchasePrepaymentFinancingCost).toBe('2465.753425')
     expect(result.saleFinancingCost).toBe('5424.657534')
+    expect(result.financingCostAmount).toBe('7890.410959')
     expect(result.additionalCostAmount).toBe('5000')
     expect(result.contractProfit).toBe('37109.589041')
   })
@@ -40,6 +41,7 @@ describe('Calculator service', () => {
   it('does not create purchase financing cost when there is no prepayment', () => {
     const result = calculateProfit({ ...input, purchaseTerms: { prepaymentDays: 0, annualRate: '99' } })
     expect(result.purchasePrepaymentFinancingCost).toBe('0')
+    expect(result.financingCostAmount).toBe(result.saleFinancingCost)
     expect(result.contractProfit).toBe('39575.342466')
   })
 

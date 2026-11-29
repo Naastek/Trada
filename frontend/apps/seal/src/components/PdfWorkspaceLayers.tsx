@@ -3,7 +3,7 @@ import { useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { GripVertical, Minus, Plus, RotateCcw, RotateCw, Scaling } from 'lucide-react'
 import { Field } from '@trada/ui/form'
 import { FloatingPopover } from '@trada/ui/floating'
-import { Button } from '@trada/ui/controls'
+import { Button, IconButton } from '@trada/ui/controls'
 import type { SealLayer } from '../../shared/types'
 import { assetImageUrl } from '../api/client'
 import { resizeLayerAtCorner, resizeLayerFromCorner, type LayerResizeCorner } from '../layerGeometry'
@@ -101,18 +101,10 @@ export function ConsecutiveSealPreview({
         </div>
         <div className="consecutive-seal-preview__actions">
           <span>整章 {formatMillimeters(totalWidthMm)}mm</span>
-          <button type="button" aria-label="缩小骑缝章" title="缩小骑缝章" onClick={() => onResizeLayer(0.92)}>
-            <Minus size={13} />
-          </button>
-          <button type="button" aria-label="放大骑缝章" title="放大骑缝章" onClick={() => onResizeLayer(1.08)}>
-            <Plus size={13} />
-          </button>
-          <button type="button" aria-label="逆时针旋转骑缝章" title="逆时针旋转骑缝章" onClick={() => onRotateLayer(-5)}>
-            <RotateCcw size={13} />
-          </button>
-          <button type="button" aria-label="顺时针旋转骑缝章" title="顺时针旋转骑缝章" onClick={() => onRotateLayer(5)}>
-            <RotateCw size={13} />
-          </button>
+          <IconButton icon={<Minus size={13} />} label="缩小骑缝章" onClick={() => onResizeLayer(0.92)} />
+          <IconButton icon={<Plus size={13} />} label="放大骑缝章" onClick={() => onResizeLayer(1.08)} />
+          <IconButton icon={<RotateCcw size={13} />} label="逆时针旋转骑缝章" onClick={() => onRotateLayer(-5)} />
+          <IconButton icon={<RotateCw size={13} />} label="顺时针旋转骑缝章" onClick={() => onRotateLayer(5)} />
         </div>
       </header>
       <div className="consecutive-seal-preview__body">

@@ -34,6 +34,10 @@
       "types": "./src/dynamicSummary.tsx",
       "default": "./src/dynamicSummary.tsx"
     },
+    "./format": {
+      "types": "./src/format.ts",
+      "default": "./src/format.ts"
+    },
     "./displayRemark": {
       "types": "./src/displayRemark.ts",
       "default": "./src/displayRemark.ts"

@@ -221,10 +221,6 @@
   box-shadow: 0 12px 28px rgba(24, 31, 28, 0.14);
 }
 
-.pdf-workspace-toolbar__danger {
-  color: var(--color-danger);
-}
-
 .pdf-workspace-toolbar .pdf-workspace-toolbar__preview-toggle {
   width: 32px;
   min-width: 0;

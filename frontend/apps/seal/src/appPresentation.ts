@@ -1,22 +1,12 @@
+import { formatDateTime } from '@trada/ui/format'
 import type { SealAssetFolder, SealAssetVersion, SealCaseRecord, SealLayer } from '../shared/types'
 import { caseFormText, PENDING_CASE_TITLE } from './casePresentation'
 import { layerWidthMillimeters, type PageSizeMillimeters } from './layerGeometry'
 
 export const DEFAULT_PAGE_SIZE: PageSizeMillimeters = { widthMm: 210, heightMm: 297 }
 
-const SEAL_DATE_TIME_FORMATTER = new Intl.DateTimeFormat('zh-CN', {
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-  hour: '2-digit',
-  minute: '2-digit',
-  hour12: false,
-})
-
 export function formatSealDateTime(value: string | null | undefined) {
-  if (!value) return '-'
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? '-' : SEAL_DATE_TIME_FORMATTER.format(date)
+  return formatDateTime(value, { timeZone: 'Asia/Shanghai' })
 }
 
 export function caseDisplayTitle(record: SealCaseRecord | null) {

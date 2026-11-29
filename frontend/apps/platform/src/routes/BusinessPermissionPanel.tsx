@@ -6,7 +6,7 @@ import { type ModuleKey } from '@trada/shared/moduleAccess'
 import { getTradaApp } from '@trada/shared/appManifest'
 import { Button } from '@trada/ui/controls'
 import { Checkbox } from '@trada/ui/checkbox'
-import { SelectField } from '@trada/ui/form'
+import { Field, SelectField } from '@trada/ui/form'
 import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
 import { type AppRolePermissionDefault, type BusinessPermissions, type RicherLocalStatus, type SealLocalStatus, type StokaLocalStatus } from '../api'
 import { ToastMessage } from '../components/Toast'
@@ -260,7 +260,6 @@ export function BusinessPermissionPanel({ account, selectedModule, onBusyChange,
             <EmptyState title={null} message="模块暂未返回可进入状态。" />
           )}
         </section>
-        <ToastMessage value={moduleAccessMessage} />
       </section>
 
       <fieldset className="permission-module-stack" disabled={isLoading || isSavingPermissions || (selectedModule ? failedReads.has(selectedModule as keyof BusinessPermissions) : failedReads.size > 0)}>
@@ -331,13 +330,13 @@ export function BusinessPermissionPanel({ account, selectedModule, onBusyChange,
                   onOverrideChange={setFormDeskPageOverride}
                 />
                 <div className="permission-save-row">
-                  <input
-                    className="passauth-text-input"
-                    aria-label={`输入 ${account.username} 确认 FormDesk`}
+                  <Field
+                    label={`输入 ${account.username} 确认 FormDesk`}
+                    labelVisibility="hidden"
                     disabled={formDeskLocked || isSavingFormDesk}
                     placeholder={`输入 ${account.username} 确认`}
                     value={formDeskConfirmation}
-                    onChange={(event) => setFormDeskConfirmation(event.target.value)}
+                    onChange={setFormDeskConfirmation}
                   />
                   <Button
                     disabled={formDeskLocked || formDeskConfirmation !== account.username || isSavingFormDesk}
@@ -354,8 +353,8 @@ export function BusinessPermissionPanel({ account, selectedModule, onBusyChange,
               />
             )}
             {formDeskMessage ? <Button disabled={isSavingPermissions} title="将用已保存权限替换此 App 的草稿" onClick={() => void reloadSavedModule('formdesk', setFormDeskMessage)}>重新读取实际权限</Button> : null}
-            <InlineModuleMessage value={formDeskMessage} />
-            <ToastMessage value={formDeskMessage} />
+            <InlineModuleMessage notice={formDeskMessage} />
+            <ToastMessage notice={formDeskMessage} />
           </section>
         </section>
 
@@ -454,13 +453,13 @@ export function BusinessPermissionPanel({ account, selectedModule, onBusyChange,
                   onOverrideChange={setStokaPageOverride}
                 />
                 <div className="permission-save-row">
-                  <input
-                    className="passauth-text-input"
-                    aria-label={`输入 ${account.username} 确认 Stoka`}
+                  <Field
+                    label={`输入 ${account.username} 确认 Stoka`}
+                    labelVisibility="hidden"
                     disabled={stokaLocked || isSavingStoka}
                     placeholder={`输入 ${account.username} 确认`}
                     value={stokaConfirmation}
-                    onChange={(event) => setStokaConfirmation(event.target.value)}
+                    onChange={setStokaConfirmation}
                   />
                   <Button
                     disabled={stokaLocked || stokaConfirmation !== account.username || isSavingStoka}
@@ -498,8 +497,8 @@ export function BusinessPermissionPanel({ account, selectedModule, onBusyChange,
               />
             )}
             {stokaMessage ? <Button disabled={isSavingPermissions} title="将用已保存权限替换此 App 的草稿" onClick={() => void reloadSavedModule('stoka', setStokaMessage)}>重新读取实际权限</Button> : null}
-            <InlineModuleMessage value={stokaMessage} />
-            <ToastMessage value={stokaMessage} />
+            <InlineModuleMessage notice={stokaMessage} />
+            <ToastMessage notice={stokaMessage} />
           </section>
         </section>
 
@@ -557,13 +556,13 @@ export function BusinessPermissionPanel({ account, selectedModule, onBusyChange,
                   {sealPermissions?.note || 'Seal 的用印权限、印章库、签名库、归档和审计记录由 Seal 模块独立管理。'}
                 </p>
                 <div className="permission-save-row">
-                  <input
-                    className="passauth-text-input"
-                    aria-label={`输入 ${account.username} 确认 Seal`}
+                  <Field
+                    label={`输入 ${account.username} 确认 Seal`}
+                    labelVisibility="hidden"
                     disabled={sealLocked || isSavingSeal}
                     placeholder={`输入 ${account.username} 确认`}
                     value={sealConfirmation}
-                    onChange={(event) => setSealConfirmation(event.target.value)}
+                    onChange={setSealConfirmation}
                   />
                   <Button
                     disabled={sealLocked || sealConfirmation !== account.username || isSavingSeal}
@@ -580,8 +579,8 @@ export function BusinessPermissionPanel({ account, selectedModule, onBusyChange,
               />
             )}
             {sealMessage ? <Button disabled={isSavingPermissions} title="将用已保存权限替换此 App 的草稿" onClick={() => void reloadSavedModule('seal', setSealMessage)}>重新读取实际权限</Button> : null}
-            <InlineModuleMessage value={sealMessage} />
-            <ToastMessage value={sealMessage} />
+            <InlineModuleMessage notice={sealMessage} />
+            <ToastMessage notice={sealMessage} />
           </section>
         </section>
 
@@ -658,13 +657,13 @@ export function BusinessPermissionPanel({ account, selectedModule, onBusyChange,
                   {richerPermissions?.note ?? '数据范围随角色固定：业务员仅本人业务，财务和管理员为全局范围；审计、权限和 API 密钥只允许管理员。'}
                 </p>
                 <div className="permission-save-row">
-                  <input
-                    className="passauth-text-input"
-                    aria-label={`输入 ${account.username} 确认管理会计`}
+                  <Field
+                    label={`输入 ${account.username} 确认管理会计`}
+                    labelVisibility="hidden"
                     disabled={richerLocked || isSavingRicher}
                     placeholder={`输入 ${account.username} 确认`}
                     value={richerConfirmation}
-                    onChange={(event) => setRicherConfirmation(event.target.value)}
+                    onChange={setRicherConfirmation}
                   />
                   <Button
                     disabled={richerLocked || richerConfirmation !== account.username || isSavingRicher}
@@ -681,8 +680,8 @@ export function BusinessPermissionPanel({ account, selectedModule, onBusyChange,
               />
             )}
             {richerMessage ? <Button disabled={isSavingPermissions} title="将用已保存权限替换此 App 的草稿" onClick={() => void reloadSavedModule('richer', setRicherMessage)}>重新读取实际权限</Button> : null}
-            <InlineModuleMessage value={richerMessage} />
-            <ToastMessage value={richerMessage} />
+            <InlineModuleMessage notice={richerMessage} />
+            <ToastMessage notice={richerMessage} />
           </section>
         </section>
 

@@ -3,6 +3,7 @@ import { Button } from '@trada/ui/controls'
 import { Checkbox } from '@trada/ui/checkbox'
 import { EmptyState, ErrorState, SuccessState } from '@trada/ui/states'
 import type { AppPagePermissionState, BusinessPermissionOverride } from '../api'
+import type { ToastNotice } from '../components/toastEvents'
 import { effectivePermissionKeys, emptyPermissionOverride, normalizeOverride, pagePermissionEffectiveLabels, pagePermissionGroupEntries, updateEffectivePermission } from './businessPermissionUtils'
 
 interface PagePermissionEditorProps {
@@ -97,10 +98,8 @@ export function PagePermissionEditor({
   )
 }
 
-export function InlineModuleMessage({ value }: { value: string }) {
-  if (!value) return null
+export function InlineModuleMessage({ notice }: { notice: ToastNotice | null }) {
+  if (!notice) return null
 
-  const isError = /失败|错误|请输入|请先|不可|无法|未能|待核对|failed|error/i.test(value)
-
-  return isError ? <ErrorState message={value} /> : <SuccessState message={value} />
+  return notice.tone === 'error' ? <ErrorState message={notice.message} /> : <SuccessState message={notice.message} />
 }

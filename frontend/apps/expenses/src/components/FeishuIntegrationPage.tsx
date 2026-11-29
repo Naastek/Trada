@@ -1,5 +1,6 @@
 import { useUnsavedChangesGuard } from '@trada/ui/sessionGuard'
 import { requestErrorMessage } from '../errorMessage'
+import { formatDisplayDateTime } from '../formatDisplayDateTime'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Building2, ExternalLink, KeyRound, Link2, Pencil, Save, Search, ShieldCheck, Trash2, UsersRound, Workflow, X } from 'lucide-react'
 import { Button } from '@trada/ui/controls'
@@ -305,7 +306,7 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin, onOpenIdent
           <div><span>提交模式</span><strong>{draft.submitMode === 'automatic' ? '自动提交' : '提交前确认'}</strong></div>
         </div>
         {isEditingConnection ? <div className="feishu-config-editor">
-          <div className="feishu-config-statuses"><strong>正在编辑：{draft.name || '飞书连接'}</strong><div className={`feishu-draft-status feishu-draft-status--${draftSaveState}`} role="status">{draftSaveState === 'restored' ? `已恢复未提交草稿（${new Date(draftSavedAt).toLocaleString('zh-CN')}）` : draftSaveState === 'saving' ? '正在自动保存草稿…' : draftSaveState === 'saved' ? `草稿已自动保存（${new Date(draftSavedAt).toLocaleString('zh-CN')}）` : draftSaveState === 'error' ? '草稿自动保存失败，请重试。' : '填写内容后会自动保存草稿；空白连接不会生成草稿。'}</div>{status?.eventSync && (status.eventSync.pending > 0 || status.eventSync.failed > 0) ? <div className="feishu-draft-status" role="status">事件同步异常：待处理 {status.eventSync.pending} 条，已停止重试 {status.eventSync.failed} 条。</div> : null}</div>
+          <div className="feishu-config-statuses"><strong>正在编辑：{draft.name || '飞书连接'}</strong><div className={`feishu-draft-status feishu-draft-status--${draftSaveState}`} role="status">{draftSaveState === 'restored' ? `已恢复未提交草稿（${formatDisplayDateTime(draftSavedAt)}）` : draftSaveState === 'saving' ? '正在自动保存草稿…' : draftSaveState === 'saved' ? `草稿已自动保存（${formatDisplayDateTime(draftSavedAt)}）` : draftSaveState === 'error' ? '草稿自动保存失败，请重试。' : '填写内容后会自动保存草稿；空白连接不会生成草稿。'}</div>{status?.eventSync && (status.eventSync.pending > 0 || status.eventSync.failed > 0) ? <div className="feishu-draft-status" role="status">事件同步异常：待处理 {status.eventSync.pending} 条，已停止重试 {status.eventSync.failed} 条。</div> : null}</div>
           <section aria-labelledby="feishu-connection-heading" className="feishu-config-section">
             <div className="feishu-config-section__heading"><span>1</span><div><h3 id="feishu-connection-heading">基础信息与安全凭据</h3><p>连接名称、应用凭据和审批定义编码都只属于当前飞书连接。</p></div></div>
             <div className="feishu-config-section__content">

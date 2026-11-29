@@ -12,7 +12,7 @@
 .result-layout--stale { opacity: 0.6; }
 .result-overview { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 .result-primary { min-width: 0; display: grid; gap: 5px; padding: 14px; border: 0; border-radius: var(--radius); background: var(--color-brand-soft); }
-.result-primary--negative { background: var(--color-danger-soft, rgba(220, 38, 38, 0.08)); }
+.result-primary--negative { background: var(--color-danger-soft); }
 .result-primary span, .result-line span, .result-cost-total span { color: var(--color-text-secondary); font-size: 12px; }
 .result-primary strong { color: var(--color-brand-strong); font-size: 23px; font-variant-numeric: tabular-nums; }
 .result-primary--negative strong { color: var(--color-danger); }

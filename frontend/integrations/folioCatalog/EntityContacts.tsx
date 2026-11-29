@@ -6,6 +6,7 @@ import { Field, FormGrid } from '@trada/ui/form'
 import { TableActions } from '@trada/ui/layout'
 import { ModalActions, useConfirmDialog } from '@trada/ui/surfaces'
 import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
+import { formatDateTime } from '@trada/ui/format'
 import { DataTable, type DataTableColumn } from '@trada/ui/table'
 import { ApiError, folioApi, type Bootstrap, type ContactRevision, type ContactRolePhone, type FolioContact, type FolioRecord } from './api'
 
@@ -152,7 +153,7 @@ export function EntityContacts({ entity, initialContactId, actor, onDirtyChange,
         {revisionsOpen ? <>
           {revisionsLoading ? <LoadingState message="正在加载联系人版本" /> : null}
           {revisionError ? <ErrorState message={revisionError} action={<Button onClick={() => void loadRevisions()}>重试</Button>} /> : null}
-          {revisions?.length ? <ScrollArea viewportClassName="folio-contacts__revisions-viewport"><ul className="folio-contacts__revisions">{revisions.map((revision) => <li key={revision.contact.version}>版本 {revision.contact.version}，{revision.contact.name}，{phoneSummary(revision.contact)}，{revision.contact.status}，{revision.actorDisplayName ?? '未记录操作人'}，{new Date(revision.recordedAt).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false })}</li>)}</ul></ScrollArea> : revisions ? <EmptyState message="暂无资料版本" /> : null}
+          {revisions?.length ? <ScrollArea viewportClassName="folio-contacts__revisions-viewport"><ul className="folio-contacts__revisions">{revisions.map((revision) => <li key={revision.contact.version}>版本 {revision.contact.version}，{revision.contact.name}，{phoneSummary(revision.contact)}，{revision.contact.status}，{revision.actorDisplayName ?? '未记录操作人'}，{formatDateTime(revision.recordedAt, { timeZone: 'Asia/Shanghai' })}</li>)}</ul></ScrollArea> : revisions ? <EmptyState message="暂无资料版本" /> : null}
         </> : null}
       </section> : null}
       <ModalActions align="end">{canWrite ? <Button loading={busy} loadingLabel="正在保存…" variant="primary" onClick={() => void save()}>保存联系人</Button> : null}<Button disabled={busy} onClick={() => void close()}>关闭</Button></ModalActions>

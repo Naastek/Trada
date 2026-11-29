@@ -2,9 +2,9 @@ import { useUnsavedChangesGuard } from '@trada/ui/sessionGuard'
 import { notifyFeishuIntegrationNavigation } from '../../../../integrations/feishuIdentity/navigation'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import { Button, TextAction } from '@trada/ui/controls'
-import { CheckboxField, DisplayField, Field, SelectField } from '@trada/ui/form'
+import { CheckboxField, DisplayField, Field, focusFirstInvalidField, SelectField } from '@trada/ui/form'
 import { PageActions, TableActions } from '@trada/ui/layout'
-import { LoadingState } from '@trada/ui/states'
+import { InlineStatus, LoadingState } from '@trada/ui/states'
 import { CollapsiblePanel, Section, useConfirmDialog } from '@trada/ui/surfaces'
 import { DataTable, type DataTableColumn } from '@trada/ui/table'
 import { Link2, Pencil, Plus, Save } from 'lucide-react'
@@ -97,6 +97,9 @@ export function FeishuAdminWorkspace({ ref, active, assetFolders, stampLibraryAs
   const [feishuConnectionForm, setFeishuConnectionForm] = useState<FeishuConnectionForm>(EMPTY_FEISHU_CONNECTION_FORM)
   const [creatingFeishuConnection, setCreatingFeishuConnection] = useState(false)
   const [editing, setEditing] = useState(false)
+  const [connectionIdError, setConnectionIdError] = useState('')
+  const [mappingError, setMappingError] = useState('')
+  const connectionFormRef = useRef<HTMLFormElement | null>(null)
   const initializedConnectionId = useRef('')
   const navigationEpochRef = useRef(0)
   const feishuAdminLoadRef = useRef<Promise<FeishuAdminConfiguration> | null>(null)
@@ -299,9 +302,10 @@ export function FeishuAdminWorkspace({ ref, active, assetFolders, stampLibraryAs
     const companyOptionIds = feishuCompanyRows.map((row) => row.optionId.trim())
     const stampKeys = feishuStampRows.map((row) => `${row.companyOptionId.trim()}::${row.optionId.trim()}`)
     if (new Set(companyOptionIds).size !== companyOptionIds.length || new Set(stampKeys).size !== stampKeys.length) {
-      setError('飞书公司选项 ID 或公司内印章选项 ID 不能重复')
+      setMappingError('飞书公司选项 ID 或公司内印章选项 ID 不能重复')
       return
     }
+    setMappingError('')
     const companyOptions = Object.fromEntries(feishuCompanyRows.map((row) => [row.optionId.trim(), {
       companyName: feishuCompanyOptions.find((option) => option.id === row.optionId.trim())?.label ?? row.companyName.trim(),
       folderId: row.folderId,
@@ -334,9 +338,11 @@ export function FeishuAdminWorkspace({ ref, active, assetFolders, stampLibraryAs
   async function saveCurrentFeishuConnection() {
     const connectionId = feishuConnectionForm.id.trim()
     if (!connectionId) {
-      setError('请先填写连接 ID')
+      setConnectionIdError('请先填写连接 ID')
+      requestAnimationFrame(() => focusFirstInvalidField(connectionFormRef.current))
       return
     }
+    setConnectionIdError('')
     if (feishuDraftAutosave.pendingRequestRef.current && !await feishuDraftAutosave.pendingRequestRef.current) return
     feishuDraftAutosave.setValidating(true)
     setIsSaving(true)
@@ -467,9 +473,9 @@ export function FeishuAdminWorkspace({ ref, active, assetFolders, stampLibraryAs
                   </PageActions> : undefined}>
                   <div className="feishu-connection-detail">
                   <CollapsiblePanel defaultOpen key={`base-${editing}`} title="基础连接" titleHint="填写企业自建应用信息并验证。密钥只会加密保存，不会回显。">
-                  {editing ? <form className="feishu-connection-form" onSubmit={(event) => { event.preventDefault(); void saveCurrentFeishuConnection() }}>
+                  {editing ? <form className="feishu-connection-form" ref={connectionFormRef} onSubmit={(event) => { event.preventDefault(); void saveCurrentFeishuConnection() }}>
                   <div className="feishu-field-grid feishu-connection-fields">
-                    <Field disabled={!creatingFeishuConnection && Boolean(selectedFeishuConnectionId)} label="连接 ID" placeholder="tenant-a" value={feishuConnectionForm.id} onChange={(id) => setFeishuConnectionForm((current) => ({ ...current, id }))} />
+                    <Field disabled={!creatingFeishuConnection && Boolean(selectedFeishuConnectionId)} error={connectionIdError || undefined} label="连接 ID" placeholder="tenant-a" value={feishuConnectionForm.id} onChange={(id) => { setConnectionIdError(''); setFeishuConnectionForm((current) => ({ ...current, id })) }} />
                     <Field label="连接名称" placeholder="主体 A 飞书" value={feishuConnectionForm.name} onChange={(name) => setFeishuConnectionForm((current) => ({ ...current, name }))} />
                     <Field label="App ID" placeholder="cli_xxx" value={feishuConnectionForm.appId} onChange={(appId) => setFeishuConnectionForm((current) => ({ ...current, appId }))} />
                     <Field autoComplete="new-password" label="App Secret" placeholder={selectedFeishuConnection?.appSecretConfigured || feishuDraftAutosave.secrets.appSecretConfigured ? '已安全保存；留空保持不变' : '必填'} revealable type="password" value={feishuConnectionForm.appSecret} onChange={(appSecret) => setFeishuConnectionForm((current) => ({ ...current, appSecret }))} />
@@ -754,6 +760,7 @@ export function FeishuAdminWorkspace({ ref, active, assetFolders, stampLibraryAs
                 </> : null}
                   </div>
                   {editing && selectedFeishuConnection ? <div className="feishu-connection-actions">
+                    {mappingError ? <InlineStatus status="error" message={mappingError} /> : null}
                     <Button disabled={isSaving || !feishuMappingDirty} icon={<Save size={14} />} variant="primary" onClick={() => void saveCurrentFeishuMapping()}>
                       保存字段映射
                     </Button>

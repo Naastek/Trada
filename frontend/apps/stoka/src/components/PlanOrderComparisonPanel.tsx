@@ -5,7 +5,7 @@ import { MicroStatus, type StatusBadgeTone } from '@trada/ui/states'
 import { requestErrorMessage, requestJson } from '../api/client'
 import { DEFAULT_PLAN_MODEL, PLAN_MODEL_LABELS, type PlanModel } from '../planModel'
 import type { Customer, Product, WarehouseRow } from '../types'
-import { displayDate, displayDateRange, todayLocalDate, ton } from '../utils/format'
+import { displayDate, displayDateRange, percent, todayLocalDate, ton } from '../utils/format'
 import { DataTable, Field, FilterGrid, Panel, SegmentedControl, SelectField } from './Primitives'
 
 type PlanOrderComparisonSummary = {
@@ -70,12 +70,6 @@ type ComparisonTableRow = {
   warehouseName: string
   periodLabel: string
   cell: PlanOrderComparisonCell
-}
-
-function pct(value: unknown) {
-  if (value === null || value === undefined || value === '') return '-'
-  const numeric = Number(value)
-  return Number.isFinite(numeric) ? numeric.toLocaleString('zh-CN', { maximumFractionDigits: 1 }) : '-'
 }
 
 function monthEnd(date: string) {
@@ -457,7 +451,7 @@ export function PlanOrderComparisonPanel({
       <div className="plan-order-summary">
         <span>计划 {ton(summary?.plannedQtyTon ?? 0)} 吨</span>
         <span>订单 {ton(summary?.orderQtyTon ?? 0)} 吨</span>
-        <span>叫货率 {summary?.fillRatePct == null ? '-' : `${pct(summary.fillRatePct)}%`}</span>
+        <span>叫货率 {percent(summary?.fillRatePct, 1)}</span>
         <span>差异 {ton(summary?.varianceQtyTon ?? 0)} 吨</span>
         <span>行数 {summary?.rowCount ?? 0}</span>
       </div>
@@ -521,7 +515,7 @@ export function PlanOrderComparisonPanel({
             width: 'quantity',
             render: (row) => {
               const fillRate = (row as unknown as ComparisonTableRow).cell.fillRatePct
-              return fillRate == null ? '-' : `${pct(fillRate)}%`
+              return percent(fillRate, 1)
             },
           },
           { key: 'uncovered', title: '未下单计划', width: 'quantity', render: (row) => `${ton((row as unknown as ComparisonTableRow).cell.uncoveredPlannedQtyTon)} 吨` },

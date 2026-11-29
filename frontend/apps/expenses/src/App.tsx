@@ -20,12 +20,14 @@ import { AppShell, MobileMenuLogoutAction } from '@trada/ui/shell'
 import { ContentRefreshTransition } from '@trada/ui/motion'
 import { notifySessionRevoked, useIdleSessionGuard, useUnsavedChangesGuard } from '@trada/ui/sessionGuard'
 import { checkPassAuthSession } from '../../../integrations/passAuthSession'
-import { HelpTip, Modal, ModalActions, Page, Panel, useConfirmDialog } from '@trada/ui/surfaces'
+import { Modal, ModalActions, Page, Panel, useConfirmDialog } from '@trada/ui/surfaces'
 import { SummaryPreferencesProvider } from '@trada/ui/dynamicSummary'
 import { EmptyState, ErrorState, FullscreenState, LoadingState } from '@trada/ui/states'
 import { DataTable, type DataTableColumn } from '@trada/ui/table'
 import { clearWorkbench, createFeishuApprovalRevision, deleteCategory, downloadCurrentRules, downloadRuleBackup, fetchAudit, fetchBatches, fetchPassAuthAccount, fetchRuleBackups, fetchState, importRules, isRuleWritePartialFailure, refreshPassAuthSession, revokePassAuthSession, saveCategory, SESSION_EXPIRED_EVENT, testRules, type AuditEntry, type FeishuApprovalRecord, type RuleBackupSummary, type RuleCategory, type RuleTestResponse, type StatePayload } from './api/client'
 import type { RuleFocusRequest } from './components/RuleWorkspace'
+import { formatAmount } from './components/workbenchPresentation'
+import { formatDisplayDateTime } from './formatDisplayDateTime'
 import { clearShellSessionSnapshot, readShellSessionSnapshot, writeShellSessionSnapshot } from './shellSessionSnapshot'
 import { clearExpensesSessionCache, readCachedExpensesAudit, readCachedExpensesBootstrap, writeCachedExpensesAudit, writeCachedExpensesBootstrap } from './sessionDataCache'
 
@@ -281,7 +283,7 @@ export default function App() {
       const drafts = (await fetchBatches()).batches
       if (drafts.length && !(await confirm({
         title: '用审批记录替换当前工作台？',
-        message: `将打开金额为 ${new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'CNY' }).format(approval.totalAmountCents / 100)} 的已提交报销。`,
+        message: `将打开金额为 ${formatAmount(approval.totalAmountCents)} 的已提交报销。`,
         impact: [`当前工作台中的 ${drafts.length} 个报销批次及全部文件会被永久删除。`, '飞书中的审批记录和状态不会受到影响。'],
         confirmLabel: '清空并打开',
       }))) return
@@ -546,7 +548,7 @@ export default function App() {
       <div className="rule-transfer-sections">
         <section>
           <div><strong>自动备份</strong><span>每次规则保存、移动或删除后都会生成服务器备份；导入前会先备份当前规则，可随时下载恢复。</span></div>
-          {ruleBackupsLoading ? <LoadingState message="正在加载自动备份…" /> : ruleBackupsError ? <ErrorState message={ruleBackupsError} action={<Button onClick={() => void openRuleTransfer()}>重试</Button>} /> : ruleBackups.length ? <ScrollArea className="rule-backup-list-scroll-area" viewportClassName="rule-backup-list" >{ruleBackups.map((backup) => <div key={backup.id}><span><strong>{backup.reason}</strong><small>{new Date(backup.createdAt).toLocaleString('zh-CN')}，{backup.actorDisplayName}</small></span><Button icon={<Download size={14} />} onClick={() => void exportRuleBackup(backup)}>下载</Button></div>)}</ScrollArea> : <EmptyState message="首次修改规则后会在这里生成自动备份。" />}
+          {ruleBackupsLoading ? <LoadingState message="正在加载自动备份…" /> : ruleBackupsError ? <ErrorState message={ruleBackupsError} action={<Button onClick={() => void openRuleTransfer()}>重试</Button>} /> : ruleBackups.length ? <ScrollArea className="rule-backup-list-scroll-area" viewportClassName="rule-backup-list" >{ruleBackups.map((backup) => <div key={backup.id}><span><strong>{backup.reason}</strong><small>{formatDisplayDateTime(backup.createdAt)}，{backup.actorDisplayName}</small></span><Button icon={<Download size={14} />} onClick={() => void exportRuleBackup(backup)}>下载</Button></div>)}</ScrollArea> : <EmptyState message="首次修改规则后会在这里生成自动备份。" />}
           <div className="rule-transfer-actions"><Button icon={<Download size={15} />} onClick={() => void exportCurrentRules()}>下载当前规则</Button></div>
         </section>
         <section>
@@ -609,20 +611,17 @@ function RuleTestWorkspace({ state, file, response, error, testing, onFileSelect
   const needsReview = Boolean(response && (response.extraction.truncated || response.result.category === '待人工确认' || response.result.category === '无法读取-待处理' || response.result.status.includes('待')))
   const editableCategory = response ? state.categories.some((category) => category.name === response.result.category) : false
   return <div className="rule-test-workspace">
-    <header className="rule-test-intro">
-      <div><div className="rule-test-title"><h2>用真实发票验证分类结果</h2><HelpTip content="上传一张 PDF，系统会读取票面内容，并按当前有效规则给出分类与判断依据。" label="规则测试说明" /></div></div>
-      <ol className="rule-test-steps" aria-label="规则测试流程"><li><span>1</span><strong>选择 PDF</strong></li><li><span>2</span><strong>识别票面</strong></li><li><span>3</span><strong>核对分类</strong></li></ol>
-    </header>
+    <Panel title="用真实发票验证分类结果">
+      <div className="rule-test-entry">
+        <section className="rule-test-upload" aria-labelledby="rule-test-upload-title">
+          <div className="rule-test-section-heading"><span className="rule-test-section-icon"><FileUp aria-hidden="true" size={18} /></span><div><h3 id="rule-test-upload-title">上传测试发票</h3><p>支持文字型或扫描型 PDF，单个文件最大 15 MiB。</p></div></div>
+          <FileInput accept="application/pdf,.pdf" className="rule-test-file-input" file={file} instruction="选择、拖拽或粘贴 PDF" label="PDF 发票" placeholder="尚未选择测试发票" onFileSelect={onFileSelect} />
+          <div className="rule-test-upload-footer"><span>{testing ? '正在识别票面' : file ? <>已选择 <strong>{file.name}</strong></> : '尚未选择文件'}</span>{file && !testing && error && !response ? <Button icon={<FileSearch size={15} />} onClick={onRun}>重新识别</Button> : null}</div>
+        </section>
 
-    <div className="rule-test-entry">
-      <section className="rule-test-upload" aria-labelledby="rule-test-upload-title">
-        <div className="rule-test-section-heading"><span className="rule-test-section-icon"><FileUp aria-hidden="true" size={18} /></span><div><h3 id="rule-test-upload-title">上传测试发票</h3><p>支持文字型或扫描型 PDF，单个文件最大 15 MiB。</p></div></div>
-        <FileInput accept="application/pdf,.pdf" className="rule-test-file-input" file={file} instruction="选择、拖拽或粘贴 PDF" label="PDF 发票" placeholder="尚未选择测试发票" onFileSelect={onFileSelect} />
-        <div className="rule-test-upload-footer"><span>{testing ? '正在识别票面' : file ? <>已选择 <strong>{file.name}</strong></> : '尚未选择文件'}</span>{file && !testing && error && !response ? <Button icon={<FileSearch size={15} />} onClick={onRun}>重新识别</Button> : null}</div>
-      </section>
-
-      <aside className="rule-test-guidance" aria-label="测试说明"><h3>本次测试会检查</h3><ul><li><ScanText aria-hidden="true" size={16} /><span><strong>票面文字</strong><small>优先读取 PDF 原文，无有效文字时自动 OCR</small></span></li><li><FolderCheck aria-hidden="true" size={16} /><span><strong>当前分类规则</strong><small>按当前保存的分类文件夹和开票项目匹配</small></span></li><li><FileCheck2 aria-hidden="true" size={16} /><span><strong>分类依据</strong><small>展示命中关键词、置信度和候选分类</small></span></li></ul><p>文件名仅用于展示，不参与分类判断。</p></aside>
-    </div>
+        <aside className="rule-test-guidance" aria-label="测试说明"><h3>本次测试会检查</h3><ul><li><ScanText aria-hidden="true" size={16} /><span><strong>票面文字</strong><small>优先读取 PDF 原文，无有效文字时自动 OCR</small></span></li><li><FolderCheck aria-hidden="true" size={16} /><span><strong>当前分类规则</strong><small>按当前保存的分类文件夹和开票项目匹配</small></span></li><li><FileCheck2 aria-hidden="true" size={16} /><span><strong>分类依据</strong><small>展示命中关键词、置信度和候选分类</small></span></li></ul><p>文件名仅用于展示，不参与分类判断。</p></aside>
+      </div>
+    </Panel>
 
     {error ? <ErrorState message={error} /> : null}
     {testing ? <div className="rule-test-processing" aria-live="polite"><ScanText aria-hidden="true" size={18} /><div><strong>正在读取票面并匹配规则</strong><span>文字型 PDF 通常很快；扫描件需要更多识别时间。</span></div></div> : null}

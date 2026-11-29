@@ -388,7 +388,7 @@
   width: 20px;
   height: 20px;
   border-radius: 4px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   flex-shrink: 0;
   background: var(--color-surface-alt);
@@ -620,8 +620,7 @@
   border-top: 1px solid var(--color-divider);
 }
 
-.pacta-contract-detail__subhead,
-.pacta-contract-detail__section-head {
+.pacta-contract-detail__subhead {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -629,16 +628,11 @@
   flex-wrap: wrap;
 }
 
-.pacta-contract-detail__subhead h3,
-.pacta-contract-detail__section-head h2 {
+.pacta-contract-detail__subhead h3 {
   margin: 0;
   font-size: 14px;
   font-weight: 650;
   color: var(--color-heading);
-}
-
-.pacta-contract-detail__section-head {
-  margin-bottom: 10px;
 }
 
 .pacta-contract-detail__file-list {

@@ -1,4 +1,5 @@
 import { SelectField } from '@trada/ui/form'
+import { formatDateTime } from '@trada/ui/format'
 import { HelpTip } from '@trada/ui/surfaces'
 import { DataTable, type DataTableColumn } from '@trada/ui/table'
 import type { Catalog, FolioRecord, RecordRevision } from './api'
@@ -56,7 +57,7 @@ export function FolioVersionSnapshot({ revision: selected, catalog, catalogs, re
   ]
   return <>
       {selected.source === 'system-sync-status' ? <p className="folio-history__evidence">此版本记录同步状态更新。</p> : null}
-      <p>记录时间：{Number.isFinite(Date.parse(selected.createdAt)) ? new Date(selected.createdAt).toLocaleString('zh-CN', {timeZone:'Asia/Shanghai',hour12:false}) : '未记录'}</p>
+      <p>记录时间：{formatDateTime(selected.createdAt, { timeZone: 'Asia/Shanghai' })}</p>
       <DataTable
         ariaLabel="版本资料快照"
         columns={columns}

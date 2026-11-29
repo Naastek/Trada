@@ -10,7 +10,7 @@ import { readAllowedSearchParam } from "@trada/shared/navigationState"
 import { ChoiceSelectControl } from "@trada/ui/choiceSelect"
 import { Button, CopyButton } from "@trada/ui/controls"
 import { Field, SearchField, SelectField } from "@trada/ui/form"
-import { HelpTip, Modal, ModalActions, Page, Section, useConfirmDialog } from "@trada/ui/surfaces"
+import { HelpTip, Modal, ModalActions, Page, Panel, Section, useConfirmDialog } from "@trada/ui/surfaces"
 import { DynamicSummary, type DynamicSummaryItem } from "@trada/ui/dynamicSummary"
 import { EmptyState, ErrorState, LoadingState, StatusBadge, SuccessState } from "@trada/ui/states"
 import { DataTable, TableToolbar, nextTableSortDirection, type DataTableColumn, type TableSortDirection } from "@trada/ui/table"
@@ -18,6 +18,7 @@ import { createAccount, generateAccountTemporaryPassword, getBusinessPermissions
 import { AccountTable } from "../components/AccountTable"
 import type { TemporaryPasswordRowState } from "../components/AccountTable"
 import { ToastMessage } from "../components/Toast"
+import type { ToastNotice } from "../components/toastEvents"
 import { MODULE_OPTIONS, accountMatchesModule } from "./accountPermissionModel"
 import { AccountDetailPanel } from './AccountDetail'
 import type { AccountDetailSection } from './AccountDetail'
@@ -93,7 +94,7 @@ export function IdManager({ currentAccount, onCurrentAccountChange, onRegisterLe
   const [newUsername, setNewUsername] = useState('')
   const [newDisplayName, setNewDisplayName] = useState('')
   const [newAccountType, setNewAccountType] = useState<AccountType>('standard')
-  const [createMessage, setCreateMessage] = useState('')
+  const [createMessage, setCreateMessage] = useState<ToastNotice | null>(null)
   const [createCopyError, setCreateCopyError] = useState('')
   const [createdCredential, setCreatedCredential] = useState<TemporaryPasswordRowState | null>(null)
   const createdCredentialText = createdCredential
@@ -102,7 +103,7 @@ export function IdManager({ currentAccount, onCurrentAccountChange, onRegisterLe
   const [isCreating, setIsCreating] = useState(false)
   const [bulkRoleLabelDrafts, setBulkRoleLabelDrafts] = useState<Record<string, string>>({})
   const [bulkRoleLabelDirtyKeys, setBulkRoleLabelDirtyKeys] = useState<Set<string>>(() => new Set())
-  const [bulkRoleLabelMessage, setBulkRoleLabelMessage] = useState('')
+  const [bulkRoleLabelMessage, setBulkRoleLabelMessage] = useState<ToastNotice | null>(null)
   const [isSavingBulkRoleLabels, setIsSavingBulkRoleLabels] = useState(false)
   const [roleLabelSnapshots, setRoleLabelSnapshots] = useState<RoleLabelSnapshots>({})
   const roleSnapshotGeneration = useRef(new Map<string, number>())
@@ -259,7 +260,7 @@ export function IdManager({ currentAccount, onCurrentAccountChange, onRegisterLe
       }
       return nextKeys
     })
-    setBulkRoleLabelMessage('')
+    setBulkRoleLabelMessage(null)
   }
 
   async function saveBulkRoleLabels() {
@@ -277,12 +278,12 @@ export function IdManager({ currentAccount, onCurrentAccountChange, onRegisterLe
     }
 
     if (changes.length === 0) {
-      setBulkRoleLabelMessage('没有未保存的显示备注')
+      setBulkRoleLabelMessage({ message: '没有未保存的显示备注', tone: 'info' })
       return
     }
 
     setIsSavingBulkRoleLabels(true)
-    setBulkRoleLabelMessage('')
+    setBulkRoleLabelMessage(null)
 
     try {
       for (const change of changes) {
@@ -303,9 +304,9 @@ export function IdManager({ currentAccount, onCurrentAccountChange, onRegisterLe
       }
 
       setBulkRoleLabelDirtyKeys(new Set())
-      setBulkRoleLabelMessage(`已保存 ${changes.length} 项显示备注`)
+      setBulkRoleLabelMessage({ message: `已保存 ${changes.length} 项显示备注`, tone: 'success' })
     } catch (requestError) {
-      setBulkRoleLabelMessage(requestErrorMessage(requestError, '显示备注保存失败'))
+      setBulkRoleLabelMessage({ message: requestErrorMessage(requestError, '显示备注保存失败'), tone: 'error' })
     } finally {
       setIsSavingBulkRoleLabels(false)
     }
@@ -432,7 +433,7 @@ export function IdManager({ currentAccount, onCurrentAccountChange, onRegisterLe
 
   async function submitNewAccount(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    setCreateMessage('')
+    setCreateMessage(null)
     setIsCreating(true)
 
     try {
@@ -444,9 +445,9 @@ export function IdManager({ currentAccount, onCurrentAccountChange, onRegisterLe
       setHasUnsavedDetailChanges(false)
       setCreateCopyError('')
       setCreatedCredential({ credential: response.credential, copied: false })
-      setCreateMessage('账号已创建。初始密码仅在这里显示，请立即复制并安全发送给用户。')
+      setCreateMessage({ message: '账号已创建。初始密码仅在这里显示，请立即复制并安全发送给用户。', tone: 'success' })
     } catch (requestError) {
-      setCreateMessage(requestErrorMessage(requestError, '账号创建失败'))
+      setCreateMessage({ message: requestErrorMessage(requestError, '账号创建失败'), tone: 'error' })
     } finally {
       setIsCreating(false)
     }
@@ -530,7 +531,7 @@ export function IdManager({ currentAccount, onCurrentAccountChange, onRegisterLe
             icon={<UserPlus aria-hidden="true" size={15} />}
             variant="primary"
             onClick={() => {
-              setCreateMessage('')
+              setCreateMessage(null)
               setCreateCopyError('')
               setCreatedCredential(null)
               setCreateAccountOpen(true)
@@ -546,7 +547,7 @@ export function IdManager({ currentAccount, onCurrentAccountChange, onRegisterLe
       )}
     >
 
-      <ToastMessage value={createMessage} />
+      <ToastMessage notice={createMessage} />
       <DynamicSummary defaultVisibleCount={5} items={accountSummaryItems} preferenceKey="user-permissions" scopeLabel="全部账号" title="账号与访问摘要" />
 
       <TableToolbar
@@ -574,13 +575,7 @@ export function IdManager({ currentAccount, onCurrentAccountChange, onRegisterLe
       {isLoading ? <LoadingState message="正在加载账号..." /> : null}
 
       <div className="manager-layout">
-        <section className="table-panel" aria-labelledby="account-table-title">
-          <div className="panel-heading table-panel-heading">
-            <div className="panel-title-row">
-              <h2 id="account-table-title">账号列表</h2>
-              <HelpTip label="账号权限配置说明" content="先开通 App，再配置业务角色、功能权限和数据范围。平台管理员管理全部 App；普通账号在各 App 的角色独立生效。" />
-            </div>
-          </div>
+        <Panel title="账号列表" titleHint="先开通 App，再配置业务角色、功能权限和数据范围。平台管理员管理全部 App；普通账号在各 App 的角色独立生效。">
           <AccountTable
             accounts={filteredAccounts}
             accountTypeFilter={accountTypeFilter}
@@ -595,7 +590,7 @@ export function IdManager({ currentAccount, onCurrentAccountChange, onRegisterLe
             onSelect={(account) => void selectAccount(account)}
             onStatusFilterChange={setStatusFilter}
           />
-        </section>
+        </Panel>
 
         <AccountDetailPanel
           account={selectedAccount}
@@ -666,7 +661,7 @@ export function IdManager({ currentAccount, onCurrentAccountChange, onRegisterLe
         <div className="create-account-dialog-body">
           {createdCredential ? (
             <div className="temporary-password-result create-account-result">
-              <SuccessState message={createMessage} />
+              <SuccessState message={createMessage?.message} />
               <ScrollArea viewportClassName="trada-pre-viewport"><pre>{createdCredentialText}</pre></ScrollArea>
               <CopyButton
                 copiedLabel="已复制"
@@ -698,7 +693,7 @@ export function IdManager({ currentAccount, onCurrentAccountChange, onRegisterLe
                 />
                 <SelectField ariaLabel="账号类型" label="账号类型" options={[{ value: 'standard', label: '普通账号' }, { value: 'platform_admin', label: '平台管理员' }]} sortOptions={false} value={newAccountType} onChange={(value) => setNewAccountType(value as AccountType)} />
               </form>
-              <ToastMessage value={createMessage} />
+              <ToastMessage notice={createMessage} />
             </>
           )}
         </div>
@@ -778,15 +773,7 @@ function LoginRecordsPanel() {
   }
 
   return (
-    <section className="login-records-panel" aria-labelledby="login-records-title">
-      <div className="panel-heading">
-        <div className="panel-title-row">
-          <h2 id="login-records-title">登录记录</h2>
-        </div>
-        <div className="panel-tools">
-          <span className="muted">最近 200 条成功登录</span>
-        </div>
-      </div>
+    <Panel className="login-records-panel" hint="最近 200 条成功登录" title="登录记录">
       {!isLoading && !message && records.length > 0 ? (
         <TableToolbar
           label="筛选登录记录"
@@ -835,7 +822,7 @@ function LoginRecordsPanel() {
               key: 'userAgent',
               title: '用户代理',
               width: 'wide-content',
-              render: (record: LoginRecord) => record.userAgent || '-',
+              render: (record: LoginRecord) => record.userAgent || '—',
             },
           ] satisfies DataTableColumn<LoginRecord>[]}
           emptyMessage="没有匹配的登录记录。"
@@ -851,7 +838,7 @@ function LoginRecordsPanel() {
           }}
         />
       ) : null}
-    </section>
+    </Panel>
   )
 }
 
@@ -889,13 +876,7 @@ function SystemConnectionsPanel() {
   }, [])
 
   return (
-    <section className="system-connections-panel" aria-labelledby="system-connections-title">
-      <div className="panel-heading">
-        <div className="panel-title-row">
-          <h2 id="system-connections-title">系统连接</h2>
-          <HelpTip content="只读诊断模块内部管理接口；不会显示 token 或修改连接配置。" label="系统连接说明" />
-        </div>
-      </div>
+    <Panel className="system-connections-panel" title="系统连接" titleHint="只读诊断模块内部管理接口；不会显示 token 或修改连接配置。">
       {isLoading ? <LoadingState message="正在检查系统连接..." /> : null}
       {message ? <ErrorState message={message} /> : null}
       {!isLoading && !message && connections.length === 0 ? (
@@ -919,7 +900,7 @@ function SystemConnectionsPanel() {
           ))}
         </div>
       ) : null}
-    </section>
+    </Panel>
   )
 }
 
@@ -928,7 +909,7 @@ interface ModuleRoleLabelMatrixProps {
   changeCount: number
   drafts: Record<string, string>
   isSaving: boolean
-  message: string
+  message: ToastNotice | null
   roleLabelSnapshots: RoleLabelSnapshots
   onChange: (account: AccountWithGrants, project: RoleLabelProject, value: string) => void
   onSave: () => void
@@ -1013,20 +994,20 @@ function ModuleRoleLabelMatrix({
               const draftValue = drafts[draftKey] ?? savedRoleLabel
               const isDirty = draftValue.trim() !== savedRoleLabel
               return (
-                <label className="module-role-label-cell">
+                <div className="module-role-label-cell">
                   <span>{currentProjectRoleLabelText(account, project, roleLabelSnapshots)}</span>
-                  <input
-                    className="passauth-text-input"
-                    aria-label={`${account.username} 的 ${project.label} 显示备注`}
+                  <Field
+                    label={`${account.username} 的 ${project.label} 显示备注`}
+                    labelVisibility="hidden"
                     disabled={!supportsDisplayNote(project)}
                     maxLength={40}
                     placeholder="选填，不改变实际角色"
                     value={draftValue}
-                    onChange={(event) => onChange(account, project, event.target.value)}
+                    onChange={(value) => onChange(account, project, value)}
                   />
                   {!supportsDisplayNote(project) ? <small>此 App 直接显示实际角色，不使用备注。</small> : null}
                   {isDirty ? <strong>未保存</strong> : null}
-                </label>
+                </div>
               )
             },
           })),
@@ -1039,8 +1020,8 @@ function ModuleRoleLabelMatrix({
         tableClassName="account-table module-role-label-table"
         viewportClassName="table-wrap"
       />
-      {message ? <p className="module-role-label-message" role="status">{message}</p> : null}
-      <ToastMessage value={message} />
+      {message ? <p className="module-role-label-message" role="status">{message.message}</p> : null}
+      <ToastMessage notice={message} />
     </section>
   )
 }

@@ -179,6 +179,37 @@ test('HelpTip exposes a business-neutral body-ported disclosure contract', async
   })
 })
 
+test('Panel exposes a named region, optional id, caller layout class, ref and attention tone', async () => {
+  await withDom(async (render) => {
+    const ref = React.createRef()
+    await render(h(Panel, { title: '登录记录', id: 'seal-pdf-workspace', className: 'account-grid', tone: 'attention', ref }, h('p', null, '内容')))
+    const section = document.querySelector('section.panel')
+    assert.equal(ref.current, section)
+    assert.equal(section.id, 'seal-pdf-workspace')
+    assert.ok(section.classList.contains('account-grid') && section.classList.contains('panel--attention'))
+    assert.equal(document.getElementById(section.getAttribute('aria-labelledby')).textContent, '登录记录')
+    await render(h(Panel, { title: '默认' }, null))
+    assert.equal(document.querySelector('section.panel').className, 'panel')
+  })
+})
+
+test('Field hidden label stays accessible and IconButton danger uses the shared variant', async () => {
+  const { Field } = await tsImport('../src/form.tsx', import.meta.url)
+  const { IconButton } = await tsImport('../src/controls.tsx', import.meta.url)
+  await withDom(async (render) => {
+    await render(h(React.Fragment, null,
+      h(Field, { label: '品名', labelVisibility: 'hidden', value: '', onChange() {}, error: '必填' }),
+      h(IconButton, { label: '删除图层', icon: null, danger: true }),
+    ))
+    const input = document.querySelector('input')
+    const label = document.getElementById(input.getAttribute('aria-labelledby'))
+    assert.equal(label.textContent, '品名')
+    assert.ok(label.classList.contains('sr-only'))
+    assert.ok(input.getAttribute('aria-describedby'))
+    assert.ok(document.querySelector('button[aria-label="删除图层"]').classList.contains('icon-button--danger'))
+  })
+})
+
 test('ordinary search and checkbox seams are adopted without absorbing business semantics', () => {
   const sourceFor = (path) => readFileSync(new URL(`../../../frontend/apps/${path}`, import.meta.url), 'utf8')
   const platformIdentityManager = sourceFor('platform/src/routes/IdManager.tsx')

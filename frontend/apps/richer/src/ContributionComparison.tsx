@@ -3,15 +3,14 @@ import { TextAction } from '@trada/ui/controls'
 import { EmptyState } from '@trada/ui/states'
 import { DataTable, type DataTableColumn } from '@trada/ui/table'
 import type { Currency } from './api'
-import { buildContributionSegments, contributionMoney, contributionRatio, contributionUsesSignedAmounts, type ContributionItem, type ContributionSegment } from './contributionModel'
+import { buildContributionSegments, contributionRatio, contributionUsesSignedAmounts, type ContributionItem, type ContributionSegment } from './contributionModel'
+import { formatAmount } from './workspaceModel'
 import './contributionComparison.css'
 
 const PALETTE = ['#17664e', '#447f9a', '#90743c', '#796591', '#a76648', '#6e7d80']
 
 function amount(value: bigint, currency: Currency) {
-  const raw = contributionMoney(value)
-  const [whole, fraction] = raw.split('.')
-  return `${whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}.${fraction} ${currency}`
+  return formatAmount(value, currency)
 }
 
 export function ContributionComparison({ items, currency, onSelect }: {

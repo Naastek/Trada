@@ -35,7 +35,8 @@
 }
 .folio-catalog-table .folio-column-menu-trigger { flex: 0 0 24px; }
 .folio-table td:first-child { font-variant-numeric: tabular-nums; }
-.folio-table .folio-truncate { max-inline-size: 20rem; }
+.folio-table .trada-truncated-cell { max-inline-size: 20rem; }
+.folio-cell-wrap { display: block; min-inline-size: 6rem; max-inline-size: 20rem; white-space: normal; overflow-wrap: anywhere; }
 .folio-column-menu-trigger {
   display: grid;
   place-items: center;
@@ -71,13 +72,6 @@
 .folio-attachment-name, .folio-attachment-name > span { min-width: 0; }
 .folio-attachment-name > span { overflow: hidden; text-overflow: ellipsis; }
 .folio-attachment-trigger[aria-invalid="true"] { border-color: var(--color-danger); }
-.folio-truncate {
-  display: block;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .folio-sort {
   display: inline-flex;
   align-items: center;
@@ -723,7 +717,7 @@
 }
 .folio-fulfillment__over {
   font-weight: 600;
-  color: var(--color-danger, #c62828);
+  color: var(--color-danger);
 }
 .folio-fulfillment__remaining {
   display: flex;
@@ -741,18 +735,18 @@
 .folio-fulfillment__bar-fill {
   display: block;
   height: 100%;
-  background: var(--color-accent, #2563eb);
+  background: var(--color-brand);
   border-radius: 999px;
 }
 .folio-fulfillment__bar-fill--over {
-  background: var(--color-danger, #c62828);
+  background: var(--color-danger);
 }
 .folio-fulfillment__badge {
   display: inline-flex;
   align-items: center;
   padding: 1px 6px;
   border-radius: 4px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
   margin-top: 3px;
 }
@@ -761,14 +755,14 @@
   color: var(--color-text-secondary);
 }
 .folio-fulfillment__badge--info {
-  background: color-mix(in srgb, var(--color-accent, #2563eb) 14%, transparent);
-  color: var(--color-accent, #2563eb);
+  background: var(--color-brand-soft);
+  color: var(--color-brand);
 }
 .folio-fulfillment__badge--success {
-  background: color-mix(in srgb, var(--color-success, #16a34a) 14%, transparent);
-  color: var(--color-success, #16a34a);
+  background: var(--color-ok-soft);
+  color: var(--color-ok);
 }
 .folio-fulfillment__badge--warning {
-  background: color-mix(in srgb, var(--color-warning, #d97706) 16%, transparent);
-  color: var(--color-warning, #d97706);
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
 }

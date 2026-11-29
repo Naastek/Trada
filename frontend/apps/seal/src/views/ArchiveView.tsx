@@ -103,7 +103,7 @@ export function ArchiveView({
         <div className="archive-record-summary">
           <strong>{caseDisplayReason(record) || caseDisplayTitle(record)}</strong>
           <small>
-            {record.companyName || '未记录公司主体'}，审批编号 {record.feishuInstanceCode || '-'}
+            {record.companyName || '未记录公司主体'}，审批编号 {record.feishuInstanceCode || '—'}
             {record.feishuInstanceCode ? <CopyButton iconOnly label="复制审批编号" value={record.feishuInstanceCode} /> : null}
           </small>
           {typeof record.summaryJson?.closeReason === 'string' ? <small>关闭原因：{record.summaryJson.closeReason}</small> : null}
@@ -157,14 +157,14 @@ export function ArchiveView({
             </span>
           ))}
         </div>
-      ) : '-',
+      ) : '—',
     },
     {
       key: 'file',
       title: '文件',
       width: 'content',
       getCellProps: () => ({ className: 'task-file-name' }),
-      render: (record) => record.sourceFileName ? <TruncatedCell text={record.sourceFileName}>{record.sourceFileName}</TruncatedCell> : '-',
+      render: (record) => record.sourceFileName ? <TruncatedCell text={record.sourceFileName}>{record.sourceFileName}</TruncatedCell> : '—',
     },
     {
       key: 'proof',
@@ -179,7 +179,7 @@ export function ArchiveView({
         >
           <img alt={`OA 审批截图：${caseDisplayReason(record) || caseDisplayTitle(record)}`} src={caseApprovalProofUrl(record.id, record.updatedAt)} />
         </a>
-      ) : '-',
+      ) : '—',
     },
     {
       key: 'time',
@@ -247,7 +247,8 @@ export function ArchiveView({
                 ariaLabel="用印归档记录"
                 columns={columns}
                 emptyAction={activeFilters.length ? <TextAction onClick={resetAll}>清除筛选</TextAction> : undefined}
-                emptyTitle="暂无用印归档记录"
+                emptyMessage={activeFilters.length ? '调整或清空筛选条件' : undefined}
+                emptyTitle={activeFilters.length ? '没有匹配结果' : '暂无用印归档记录'}
                 rowKey={(record) => record.id}
                 rows={visibleCases}
                 sort={sortState.key && sortState.direction !== 'none' ? { field: sortState.key, direction: sortState.direction } : null}

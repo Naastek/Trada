@@ -1,10 +1,12 @@
 import { useState, type FormEvent } from 'react'
 import { Button } from '@trada/ui/controls'
 import { Field } from '@trada/ui/form'
+import { Panel } from '@trada/ui/surfaces'
 import { evaluatePassword } from '@trada/shared/passwordPolicy'
 
 import { requestErrorMessage, changeOwnPassword } from '../api'
 import { ToastMessage } from './Toast'
+import type { ToastNotice } from './toastEvents'
 import { PasswordStrength } from './PasswordStrength'
 
 interface ChangeOwnPasswordPanelProps {
@@ -22,35 +24,30 @@ export function ChangeOwnPasswordPanel({
 }: ChangeOwnPasswordPanelProps) {
   const [currentPassword, setCurrentPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
-  const [message, setMessage] = useState('')
+  const [message, setMessage] = useState<ToastNotice | null>(null)
   const [isSaving, setIsSaving] = useState(false)
   const canSubmit = currentPassword.length > 0 && evaluatePassword(newPassword).accepted && !isSaving
 
   async function submitPasswordChange(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    setMessage('')
+    setMessage(null)
     setIsSaving(true)
 
     try {
       await changeOwnPassword(currentPassword, newPassword)
       setCurrentPassword('')
       setNewPassword('')
-      setMessage('密码修改成功，请重新登录')
+      setMessage({ message: '密码修改成功，请重新登录', tone: 'success' })
       onPasswordChanged?.()
     } catch (error) {
-      setMessage(requestErrorMessage(error, '密码修改失败'))
+      setMessage({ message: requestErrorMessage(error, '密码修改失败'), tone: 'error' })
     } finally {
       setIsSaving(false)
     }
   }
 
   return (
-    <section className="panel password-panel" aria-labelledby="own-password-title">
-      <div className="panel-heading">
-        <div className="panel-title-row">
-          <h2 id="own-password-title">{title}</h2>
-        </div>
-      </div>
+    <Panel className="password-panel" title={title}>
       {description ? <p className="summary-copy">{description}</p> : null}
       <form className="inline-form-grid" onSubmit={(event) => void submitPasswordChange(event)}>
         {username ? (
@@ -81,7 +78,7 @@ export function ChangeOwnPasswordPanel({
           修改密码
         </Button>
       </form>
-      <ToastMessage value={message} />
-    </section>
+      <ToastMessage notice={message} />
+    </Panel>
   )
 }

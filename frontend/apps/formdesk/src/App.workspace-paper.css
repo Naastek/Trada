@@ -523,10 +523,6 @@
     justify-content: stretch;
   }
 
-  .recognition-mode-switch {
-    width: 100%;
-  }
-
   .recognition-action-stack {
     width: 100%;
     grid-template-columns: repeat(2, minmax(0, 1fr));

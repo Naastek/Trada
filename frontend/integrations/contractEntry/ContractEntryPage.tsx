@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Archive, CheckCircle2, FilePenLine, RefreshCw } from 'lucide-react'
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { Button } from '@trada/ui/controls'
+import { formatDateTime } from '@trada/ui/format'
 import { PageActions } from '@trada/ui/layout'
 import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
 import { Modal, ModalActions, Page, useConfirmDialog } from '@trada/ui/surfaces'
@@ -23,10 +24,7 @@ import {
 } from './model'
 
 function formatEditedAt(value: string) {
-  const parsed = new Date(value)
-  return Number.isNaN(parsed.getTime())
-    ? value
-    : new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' }).format(parsed)
+  return formatDateTime(value, { timeZone: 'Asia/Shanghai' })
 }
 
 interface ContractEntryTab {

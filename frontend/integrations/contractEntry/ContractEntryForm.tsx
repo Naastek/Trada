@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Download, Eye, Plus, RotateCcw, Save, Sparkles, Trash2, X } from 'lucide-react'
-import { Button, SegmentedControl, TextAction } from '@trada/ui/controls'
+import { Button, IconButton, SegmentedControl, TextAction } from '@trada/ui/controls'
 import { FloatingPopover } from '@trada/ui/floating'
 import { DisplayField, Field, FileInput, SelectField, TextAreaField } from '@trada/ui/form'
 import { ErrorState, LoadingState } from '@trada/ui/states'
@@ -857,16 +857,13 @@ export function ContractEntryForm({
                   </div>
                   {form.lines.length > 1 && canSubmit ? (
                     <div className="trada-contract-entry__line-remove">
-                      <Button
-                        type="button"
-                        aria-label={`移除产品 ${index + 1}`}
-                        icon={<Trash2 size={15} />}
-                        variant="danger-subtle"
+                      <IconButton
+                        danger
                         disabled={saving}
+                        label={`移除产品 ${index + 1}`}
+                        icon={<Trash2 aria-hidden="true" size={15} />}
                         onClick={() => removeLine(index)}
-                      >
-                        <span className="sr-only">移除</span>
-                      </Button>
+                      />
                     </div>
                   ) : null}
                 </div>

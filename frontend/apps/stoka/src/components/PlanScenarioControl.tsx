@@ -12,6 +12,7 @@ import { parsePlanAmplificationPercentText } from '../businessInputValidation'
 import { formatPlanPeriod } from '../demandOrderWorkspace'
 import { productSpecification } from '../productSpecification'
 import type { Customer, CustomerPlanRow, Product, WarehouseRow } from '../types'
+import { percent } from '../utils/format'
 import './planScenario.css'
 
 type DraftRow = { amplificationPct: string; expectedRevision: number; originalPct: string }
@@ -19,7 +20,7 @@ type PlanChange = { planId: string; amplificationPct: string; expectedRevision: 
 export type PlanScenarioEditorRequest = { planId?: string; customerId?: string; requestId: number }
 
 function displayPercent(value: string | undefined) {
-  return `${Number(value ?? 100).toLocaleString('zh-CN', { maximumFractionDigits: 2 })}%`
+  return percent(value ?? 100, 2)
 }
 
 function displayTon(value: string | undefined) {

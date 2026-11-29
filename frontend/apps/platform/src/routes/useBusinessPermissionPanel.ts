@@ -4,6 +4,7 @@ import type { CapabilityEditorHandle } from './CapabilityPermissionEditor'
 import { requestErrorMessage, getBusinessPermissions, getModuleAccessStatus, PassAuthApiError, setFormDeskCustomerPermissions, setFormDeskPagePermissions, setFormDeskRole, setStokaBusinessRole, setStokaCustomerScope, setStokaDefaultManagedCustomers, setStokaPagePermissions, setSealPagePermissions, setSealRole, setSealStatus, setRicherPagePermissions, setRicherRole, type CapabilityApp, type AccountWithGrants, type BusinessPermissions, type BusinessPermissionOverride, type FormDeskRole, type FormDeskBusinessPermissions, type ModuleAccessStatusResponse, type RicherBusinessPermissions, type RicherLocalStatus, type RicherRole, type SealBusinessPermissions, type SealLocalStatus, type StokaBusinessPermissions, type StokaLocalStatus, type StokaRole } from '../api'
 import { saveDirtyModulePermissions } from './modulePermissionSavePlan'
 import { useModulePermissionDraft } from './useModulePermissionDraft'
+import type { ToastNotice } from '../components/toastEvents'
 import { MODULE_OPTIONS } from './accountPermissionModel'
 import { stokaLocalStatusLabel, richerLocalStatusLabel, richerRoleLabel, stokaRoleLabel, formDeskRoleLabel, sealRoleLabel } from './businessPermissionPresentation'
 import { canEditBusinessModule, moduleData } from './businessPermissionAccess'
@@ -70,20 +71,20 @@ export function useBusinessPermissionPanel({
   const [moduleAccessMessage, setModuleAccessMessage] = useState('')
   const formDeskDraft = useModulePermissionDraft<FormDeskPermissionDraft>({ customerIds: [], role: 'user', pageOverride: emptyPermissionOverride() })
   const [formDeskConfirmation, setFormDeskConfirmation] = useState('')
-  const [formDeskMessage, setFormDeskMessage] = useState('')
+  const [formDeskMessage, setFormDeskMessage] = useState<ToastNotice | null>(null)
   const stokaDraft = useModulePermissionDraft<StokaPermissionDraft>({ role: 'planner', status: 'active', customerScopeIds: [], defaultManagedCustomerIds: [], pageOverride: emptyPermissionOverride() })
   const [stokaConfirmation, setStokaConfirmation] = useState('')
-  const [stokaMessage, setStokaMessage] = useState('')
+  const [stokaMessage, setStokaMessage] = useState<ToastNotice | null>(null)
   const sealDraft = useModulePermissionDraft<SealPermissionDraft>({ role: 'operator', status: 'active', pageOverride: emptyPermissionOverride() })
   const [sealConfirmation, setSealConfirmation] = useState('')
-  const [sealMessage, setSealMessage] = useState('')
+  const [sealMessage, setSealMessage] = useState<ToastNotice | null>(null)
   const richerDraft = useModulePermissionDraft<RicherPermissionDraft>({ role: 'sales', status: 'active', pageOverride: emptyPermissionOverride() })
   const { replace: replaceFormDeskDraft, mergeSaved: mergeFormDeskSaved, reset: resetFormDeskDraft } = formDeskDraft
   const { replace: replaceStokaDraft, mergeSaved: mergeStokaSaved, reset: resetStokaDraft } = stokaDraft
   const { replace: replaceSealDraft, mergeSaved: mergeSealSaved, reset: resetSealDraft } = sealDraft
   const { replace: replaceRicherDraft, mergeSaved: mergeRicherSaved, reset: resetRicherDraft } = richerDraft
   const [richerConfirmation, setRicherConfirmation] = useState('')
-  const [richerMessage, setRicherMessage] = useState('')
+  const [richerMessage, setRicherMessage] = useState<ToastNotice | null>(null)
   const [isLoading, setIsLoading] = useState(false)
   const [isSavingFormDesk, setIsSavingFormDesk] = useState(false)
   const [isSavingStoka, setIsSavingStoka] = useState(false)
@@ -208,7 +209,7 @@ export function useBusinessPermissionPanel({
     setModuleAccessMessage('')
   }, [account.id, applyPermissionSnapshot])
 
-  async function reloadSavedModule(moduleKey: keyof BusinessPermissions, onMessage: (message: string) => void) {
+  async function reloadSavedModule(moduleKey: keyof BusinessPermissions, onMessage: (notice: ToastNotice) => void) {
     if (permissionSaveInFlightRef.current) return
     permissionSaveInFlightRef.current = true
     setIsReloadingPermissions(true)
@@ -216,9 +217,9 @@ export function useBusinessPermissionPanel({
       await refreshPermissionSnapshot(moduleKey)
       pendingVerificationRef.current.delete(moduleKey as ModuleKey)
       setPendingVerification(new Set(pendingVerificationRef.current))
-      onMessage('已重新读取该 App 的实际权限')
+      onMessage({ message: '已重新读取该 App 的实际权限', tone: 'success' })
     } catch (error) {
-      onMessage(requestErrorMessage(error, '无法读取该 App 的实际权限'))
+      onMessage({ message: requestErrorMessage(error, '无法读取该 App 的实际权限'), tone: 'error' })
     } finally {
       permissionSaveInFlightRef.current = false
       setIsReloadingPermissions(false)
@@ -236,7 +237,7 @@ export function useBusinessPermissionPanel({
     setPermissions(null); setModuleAccessStatus(null); setModuleAccessMessage('')
     resetFormDeskDraft(); resetStokaDraft(); resetSealDraft(); resetRicherDraft()
     setFormDeskConfirmation(''); setStokaConfirmation(''); setSealConfirmation(''); setRicherConfirmation('')
-    setFormDeskMessage(''); setStokaMessage(''); setSealMessage(''); setRicherMessage('')
+    setFormDeskMessage(null); setStokaMessage(null); setSealMessage(null); setRicherMessage(null)
     pendingVerificationRef.current.clear(); setPendingVerification(new Set())
   }, [account.id, resetFormDeskDraft, resetRicherDraft, resetSealDraft, resetStokaDraft])
 
@@ -302,14 +303,14 @@ export function useBusinessPermissionPanel({
   const saveFormDeskCustomerAccess = useCallback(async () => {
     if (failedReadsRef.current.has('formdesk') || pendingVerificationRef.current.has('formdesk')) return false
     if (formDeskConfirmation !== account.username) {
-      setFormDeskMessage(`请输入 ${account.username} 确认`)
+      setFormDeskMessage({ message: `请输入 ${account.username} 确认`, tone: 'error' })
       return false
     }
 
     if (permissionSaveInFlightRef.current) return false
     permissionSaveInFlightRef.current = true
     setIsSavingFormDesk(true)
-    setFormDeskMessage('')
+    setFormDeskMessage(null)
     let completedWrite = false
 
     try {
@@ -321,7 +322,7 @@ export function useBusinessPermissionPanel({
 
       if (!roleChanged && !customersChanged && !pagePermissionsChanged) {
         setFormDeskConfirmation('')
-        setFormDeskMessage('FormDesk 权限没有变化')
+        setFormDeskMessage({ message: 'FormDesk 权限没有变化', tone: 'info' })
         return true
       }
 
@@ -347,11 +348,11 @@ export function useBusinessPermissionPanel({
 
       await refreshPermissionSnapshot('formdesk')
       setFormDeskConfirmation('')
-      setFormDeskMessage('FormDesk 权限已保存')
+      setFormDeskMessage({ message: 'FormDesk 权限已保存', tone: 'success' })
       return true
     } catch (error) {
       markPendingVerification('formdesk', error, completedWrite)
-      setFormDeskMessage(requestErrorMessage(error, 'FormDesk 权限更新失败'))
+      setFormDeskMessage({ message: requestErrorMessage(error, 'FormDesk 权限更新失败'), tone: 'error' })
       return false
     } finally {
       permissionSaveInFlightRef.current = false
@@ -375,14 +376,14 @@ export function useBusinessPermissionPanel({
   const saveStokaBusinessPermissions = useCallback(async () => {
     if (failedReadsRef.current.has('stoka') || pendingVerificationRef.current.has('stoka')) return false
     if (stokaConfirmation !== account.username) {
-      setStokaMessage(`请输入 ${account.username} 确认`)
+      setStokaMessage({ message: `请输入 ${account.username} 确认`, tone: 'error' })
       return false
     }
 
     if (permissionSaveInFlightRef.current) return false
     permissionSaveInFlightRef.current = true
     setIsSavingStoka(true)
-    setStokaMessage('')
+    setStokaMessage(null)
     let completedWrite = false
 
     try {
@@ -398,7 +399,7 @@ export function useBusinessPermissionPanel({
 
       if (!roleChanged && !customerScopeChanged && !defaultManagedChanged && !pagePermissionsChanged) {
         setStokaConfirmation('')
-        setStokaMessage('Stoka 权限没有变化')
+        setStokaMessage({ message: 'Stoka 权限没有变化', tone: 'info' })
         return true
       }
 
@@ -433,11 +434,11 @@ export function useBusinessPermissionPanel({
 
       await refreshPermissionSnapshot('stoka')
       setStokaConfirmation('')
-      setStokaMessage('Stoka 权限已保存')
+      setStokaMessage({ message: 'Stoka 权限已保存', tone: 'success' })
       return true
     } catch (error) {
       markPendingVerification('stoka', error, completedWrite)
-      setStokaMessage(requestErrorMessage(error, 'Stoka 权限更新失败'))
+      setStokaMessage({ message: requestErrorMessage(error, 'Stoka 权限更新失败'), tone: 'error' })
       return false
     } finally {
       permissionSaveInFlightRef.current = false
@@ -465,14 +466,14 @@ export function useBusinessPermissionPanel({
   const saveSealBusinessPermissions = useCallback(async () => {
     if (failedReadsRef.current.has('seal') || pendingVerificationRef.current.has('seal')) return false
     if (sealConfirmation !== account.username) {
-      setSealMessage(`请输入 ${account.username} 确认`)
+      setSealMessage({ message: `请输入 ${account.username} 确认`, tone: 'error' })
       return false
     }
 
     if (permissionSaveInFlightRef.current) return false
     permissionSaveInFlightRef.current = true
     setIsSavingSeal(true)
-    setSealMessage('')
+    setSealMessage(null)
     let completedWrite = false
 
     try {
@@ -484,7 +485,7 @@ export function useBusinessPermissionPanel({
 
       if (!roleChanged && !statusChanged && !pagePermissionsChanged) {
         setSealConfirmation('')
-        setSealMessage('Seal 权限没有变化')
+        setSealMessage({ message: 'Seal 权限没有变化', tone: 'info' })
         return true
       }
 
@@ -510,11 +511,11 @@ export function useBusinessPermissionPanel({
 
       await refreshPermissionSnapshot('seal')
       setSealConfirmation('')
-      setSealMessage('Seal 权限已保存')
+      setSealMessage({ message: 'Seal 权限已保存', tone: 'success' })
       return true
     } catch (error) {
       markPendingVerification('seal', error, completedWrite)
-      setSealMessage(requestErrorMessage(error, 'Seal 权限更新失败'))
+      setSealMessage({ message: requestErrorMessage(error, 'Seal 权限更新失败'), tone: 'error' })
       return false
     } finally {
       permissionSaveInFlightRef.current = false
@@ -538,14 +539,14 @@ export function useBusinessPermissionPanel({
   const saveRicherBusinessPermissions = useCallback(async () => {
     if (failedReadsRef.current.has('richer') || pendingVerificationRef.current.has('richer')) return false
     if (richerConfirmation !== account.username) {
-      setRicherMessage(`请输入 ${account.username} 确认`)
+      setRicherMessage({ message: `请输入 ${account.username} 确认`, tone: 'error' })
       return false
     }
 
     if (permissionSaveInFlightRef.current) return false
     permissionSaveInFlightRef.current = true
     setIsSavingRicher(true)
-    setRicherMessage('')
+    setRicherMessage(null)
     let completedWrite = false
 
     try {
@@ -556,7 +557,7 @@ export function useBusinessPermissionPanel({
 
       if (!roleChanged && !pagePermissionsChanged) {
         setRicherConfirmation('')
-        setRicherMessage('管理会计权限没有变化')
+        setRicherMessage({ message: '管理会计权限没有变化', tone: 'info' })
         return true
       }
 
@@ -577,11 +578,11 @@ export function useBusinessPermissionPanel({
 
       await refreshPermissionSnapshot('richer')
       setRicherConfirmation('')
-      setRicherMessage('管理会计权限已保存')
+      setRicherMessage({ message: '管理会计权限已保存', tone: 'success' })
       return true
     } catch (error) {
       markPendingVerification('richer', error, completedWrite)
-      setRicherMessage(requestErrorMessage(error, '管理会计权限更新失败'))
+      setRicherMessage({ message: requestErrorMessage(error, '管理会计权限更新失败'), tone: 'error' })
       return false
     } finally {
       permissionSaveInFlightRef.current = false

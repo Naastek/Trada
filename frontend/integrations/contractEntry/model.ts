@@ -1,3 +1,4 @@
+import { formatMoney, type DecimalInput } from '@trada/ui/format'
 import type {
   CommercialTermsScope,
   ContractEditorContract,
@@ -344,25 +345,62 @@ export function isContractFormMeaningful(form: ContractFormState): boolean {
   return form.lines.some((line) => Boolean(line.productId || line.quantity.trim() || line.unitPrice.trim() || line.totalAmount.trim()))
 }
 
+interface ParsedPositiveDecimal {
+  digits: bigint
+  scale: number
+}
+
+function parseUnsignedDecimal(raw: string): ParsedPositiveDecimal | null {
+  const trimmed = raw.trim()
+  const match = /^(\d+)(?:\.(\d+))?$/.exec(trimmed)
+  if (!match) return null
+  const frac = match[2] ?? ''
+  return {
+    digits: BigInt(match[1] + frac),
+    scale: frac.length,
+  }
+}
+
+function roundRationalToNearest(numerator: bigint, denominator: bigint): bigint {
+  return (numerator * 2n + denominator) / (2n * denominator)
+}
+
+function minorUnitsToNumber(minor: bigint): number {
+  const negative = minor < 0n
+  const abs = (negative ? -minor : minor).toString().padStart(3, '0')
+  const whole = abs.slice(0, -2)
+  const frac = abs.slice(-2)
+  return Number(`${negative ? '-' : ''}${whole}.${frac}`)
+}
+
+function computeContractLineSubtotalMinor(line: {
+  quantity: string
+  pricingMode: PricingMode
+  unitPrice: string
+  totalAmount: string
+}): bigint | null {
+  if (line.pricingMode === 'total_amount') {
+    const parsed = parseUnsignedDecimal(line.totalAmount)
+    if (!parsed) return null
+    return roundRationalToNearest(parsed.digits * 100n, 10n ** BigInt(parsed.scale))
+  }
+  const qty = parseUnsignedDecimal(line.quantity)
+  const price = parseUnsignedDecimal(line.unitPrice)
+  if (!qty || !price || qty.digits <= 0n) return null
+  return roundRationalToNearest(
+    qty.digits * price.digits * 100n,
+    10n ** BigInt(qty.scale + price.scale),
+  )
+}
+
 export function computeContractLineSubtotal(line: {
   quantity: string
   pricingMode: PricingMode
   unitPrice: string
   totalAmount: string
 }): number | null {
-  if (line.pricingMode === 'total_amount') {
-    const raw = line.totalAmount.trim()
-    if (!raw || !/^\d+(?:\.\d+)?$/.test(raw)) return null
-    const value = Number(raw)
-    return Number.isFinite(value) ? Math.round(value * 100) / 100 : null
-  }
-  const qtyRaw = line.quantity.trim()
-  const priceRaw = line.unitPrice.trim()
-  if (!qtyRaw || !priceRaw || !/^\d+(?:\.\d+)?$/.test(qtyRaw) || !/^\d+(?:\.\d+)?$/.test(priceRaw)) return null
-  const qty = Number(qtyRaw)
-  const price = Number(priceRaw)
-  if (!Number.isFinite(qty) || !Number.isFinite(price) || qty <= 0) return null
-  return Math.round(qty * price * 100) / 100
+  const minor = computeContractLineSubtotalMinor(line)
+  return minor === null ? null : minorUnitsToNumber(minor)
 }
 
 export function computeContractLinesTaxSummary(
@@ -384,36 +422,52 @@ export function computeContractLinesTaxSummary(
   pricedLineCount: number
 } {
   const defaultBasis = fallbackTaxBasis === 'tax_exclusive' ? ('tax_exclusive' as const) : ('tax_inclusive' as const)
-  let rawSum = 0
-  let inclSum = 0
-  let exclSum = 0
+  let rawMinorSum = 0n
+  let inclNum = 0n
+  let inclDen = 1n
+  let exclNum = 0n
+  let exclDen = 1n
   let pricedLineCount = 0
   let missingRateForIncl = false
   let missingRateForExcl = false
   const bases = new Set<'tax_inclusive' | 'tax_exclusive'>()
 
+  const addFraction = (aNum: bigint, aDen: bigint, bNum: bigint, bDen: bigint): [bigint, bigint] => [
+    aNum * bDen + bNum * aDen,
+    aDen * bDen,
+  ]
+
   for (const line of lines) {
-    const subtotal = computeContractLineSubtotal(line)
-    if (subtotal === null) continue
+    const subtotalMinor = computeContractLineSubtotalMinor(line)
+    if (subtotalMinor === null) continue
     pricedLineCount += 1
-    rawSum += subtotal
+    rawMinorSum += subtotalMinor
     const effectiveBasis =
       (perProduct ? line.taxBasis || defaultBasis : defaultBasis) === 'tax_exclusive'
         ? ('tax_exclusive' as const)
         : ('tax_inclusive' as const)
     bases.add(effectiveBasis)
-    const rateRaw = (line.taxRate ?? '').trim()
-    const rate = rateRaw && /^\d+(?:\.\d+)?$/.test(rateRaw) ? Number(rateRaw) : null
-    const validRate = rate !== null && Number.isFinite(rate) && rate >= 0 && rate <= 100 ? rate : null
+
+    const parsedRate = parseUnsignedDecimal(line.taxRate ?? '')
+    const rateTenPow = parsedRate ? 10n ** BigInt(parsedRate.scale) : 1n
+    const validRate = parsedRate && parsedRate.digits <= 100n * rateTenPow ? parsedRate : null
 
     if (effectiveBasis === 'tax_inclusive') {
-      inclSum += subtotal
-      if (validRate !== null) exclSum += subtotal / (1 + validRate / 100)
-      else missingRateForExcl = true
+      ;[inclNum, inclDen] = addFraction(inclNum, inclDen, subtotalMinor, 1n)
+      if (validRate !== null) {
+        const base = 100n * rateTenPow
+        ;[exclNum, exclDen] = addFraction(exclNum, exclDen, subtotalMinor * base, base + validRate.digits)
+      } else {
+        missingRateForExcl = true
+      }
     } else {
-      exclSum += subtotal
-      if (validRate !== null) inclSum += subtotal * (1 + validRate / 100)
-      else missingRateForIncl = true
+      ;[exclNum, exclDen] = addFraction(exclNum, exclDen, subtotalMinor, 1n)
+      if (validRate !== null) {
+        const base = 100n * rateTenPow
+        ;[inclNum, inclDen] = addFraction(inclNum, inclDen, subtotalMinor * (base + validRate.digits), base)
+      } else {
+        missingRateForIncl = true
+      }
     }
   }
 
@@ -427,8 +481,12 @@ export function computeContractLinesTaxSummary(
     }
   }
 
-  const taxInclusiveTotal = missingRateForIncl ? null : Math.round(inclSum * 100) / 100
-  const taxExclusiveTotal = missingRateForExcl ? null : Math.round(exclSum * 100) / 100
+  const taxInclusiveTotal = missingRateForIncl
+    ? null
+    : minorUnitsToNumber(roundRationalToNearest(inclNum, inclDen))
+  const taxExclusiveTotal = missingRateForExcl
+    ? null
+    : minorUnitsToNumber(roundRationalToNearest(exclNum, exclDen))
 
   if (bases.size > 1) {
     return {
@@ -441,7 +499,7 @@ export function computeContractLinesTaxSummary(
   }
 
   return {
-    total: Math.round(rawSum * 100) / 100,
+    total: minorUnitsToNumber(rawMinorSum),
     taxInclusiveTotal,
     taxExclusiveTotal,
     taxBasis: [...bases][0]!,
@@ -449,9 +507,11 @@ export function computeContractLinesTaxSummary(
   }
 }
 
-export function formatMoneyAmount(amount: number, currency: Currency): string {
-  const symbol = currency === 'USD' ? '$' : currency === 'EUR' ? '€' : currency === 'HKD' ? 'HK$' : '¥'
-  return `${symbol}${amount.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+export function formatMoneyAmount(
+  amount: DecimalInput,
+  currency: Currency | string | null | undefined,
+): string {
+  return formatMoney(amount, { currency })
 }
 
 function parseOptionalNumber(raw: string): number | null {

@@ -73,9 +73,9 @@ describe('Seal app presentation and placement', () => {
   })
 
   it('preserves invalid-date fallback and formats valid stored timestamps', () => {
-    expect(formatSealDateTime(null)).toBe('-')
-    expect(formatSealDateTime('invalid')).toBe('-')
-    expect(formatSealDateTime('2026-10-22T00:00:00.000Z')).toMatch(/2026/)
+    expect(formatSealDateTime(null)).toBe('—')
+    expect(formatSealDateTime('invalid')).toBe('—')
+    expect(formatSealDateTime('2026-10-22T00:00:00.000Z')).toBe('2026-10-22 08:00')
   })
 
   it('uses the selected page or A4 fallback and expands clipped consecutive layer width', () => {

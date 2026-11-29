@@ -4,7 +4,7 @@ import { MicroStatus, type StatusBadgeTone } from '@trada/ui/states'
 import type { AppData, CustomerPlanRow, User } from '../../types'
 import { Button, DataTable, PageActions, Panel, SearchField, TableFilterSelect, TableFilterNumber, TableControlSummary, type TableFilterChip, type DataTableColumn } from '../../components/Primitives'
 import { formatPlanPeriod, PLAN_TABLE_PANEL_ID, planRowsForCustomerScope } from '../../demandOrderWorkspace'
-import { productName, todayLocalDate, ton, warehouseName } from '../../utils/format'
+import { percent, productName, todayLocalDate, ton, warehouseName } from '../../utils/format'
 import { createPlanAchievementReader, type PlanAchievement } from './planAchievement'
 import { filterAndSortPlanRows, planTableStateUpdates, readPlanTableState, type PlanTableFilters, type PlanTableRow, type PlanTableSortField } from '../../planTableControls'
 import { replaceSearchParams } from '@trada/shared/navigationState'
@@ -146,7 +146,7 @@ export function PlanEntrySection({
     { key: 'original', title: '原始计划（吨）', width: 'quantity', sortField: 'original', footer: sum('originalQtyTon'), render: (row) => displayQuantity(row.originalQtyTon) },
     { key: 'achievement', title: '计划落实（达成率）', width: 'content', sortField: 'achievement', footer: currentRows.length ? <Achievement value={totals} /> : '—', render: (row) => <Achievement value={reader.forSplit(row.plan, row.split)} ended={expired(row.plan, today)} /> },
     { key: 'remaining', title: '剩余计划（吨）', width: 'quantity', sortField: 'remaining', footer: sum('remainingQtyTon'), render: (row) => displayQuantity(row.remainingQtyTon) },
-    { key: 'amplification', title: '放大比例', width: 'quantity', sortField: 'amplification', render: (row) => row.amplificationPct === null ? '待确认' : `${row.amplificationPct}%` },
+    { key: 'amplification', title: '放大比例', width: 'quantity', sortField: 'amplification', render: (row) => row.amplificationPct === null ? '待确认' : percent(row.amplificationPct, 2) },
     { key: 'adjusted', title: '调整后剩余（吨）', width: 'quantity', sortField: 'adjusted', footer: sum('adjustedQtyTon'), render: (row) => displayQuantity(row.adjustedQtyTon) },
     { key: 'extra', title: '放大新增（吨）', width: 'quantity', sortField: 'extra', footer: sum('extraQtyTon'), render: (row) => row.extraQtyTon === null ? '待确认' : `+${ton(row.extraQtyTon)}` },
   ]

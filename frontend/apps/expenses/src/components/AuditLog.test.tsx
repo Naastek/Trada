@@ -30,13 +30,11 @@ describe('AuditLog', () => {
     expect(onOpenCategory).toHaveBeenCalledWith('交通费')
   })
 
-  it('filters dates using the same local calendar date shown to the user', () => {
+  it('filters dates using the same Asia/Shanghai calendar date shown to the user', () => {
     const value = '2026-07-13T23:30:00.000Z'
     render(<AuditLog entries={[{ ...entries[0], id: 'local-date', when: value }]} onOpenCategory={vi.fn()} />)
 
-    const local = new Date(value)
-    const pad = (part: number) => String(part).padStart(2, '0')
-    const date = `${local.getFullYear()}-${pad(local.getMonth() + 1)}-${pad(local.getDate())}`
+    const date = '2026-07-14'
     fireEvent.click(screen.getByRole('button', { name: '时间筛选' }))
     fireEvent.change(screen.getByLabelText('开始日期'), { target: { value: date } })
     fireEvent.change(screen.getByLabelText('结束日期'), { target: { value: date } })

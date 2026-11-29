@@ -295,7 +295,7 @@ export function SoftwareAccessView({
     setSavingCell(`grant:${acc.id}`)
     try {
       await batchGrantSoftwareAccess(activeApp, [acc.id])
-      emitPassAuthToast(`已为 ${accountDisplayName(acc)} 开通 ${activeDescriptor.label}`)
+      emitPassAuthToast(`已为 ${accountDisplayName(acc)} 开通 ${activeDescriptor.label}`, 'success')
       await Promise.all([loadMembers(activeApp), loadAccounts()])
     } catch (err) {
       emitPassAuthToast(requestErrorMessage(err, '开通失败'), 'error')
@@ -309,7 +309,7 @@ export function SoftwareAccessView({
     setBatchSaving(true)
     try {
       const res = await batchGrantSoftwareAccess(activeApp, batchSelectedIds)
-      emitPassAuthToast(`已批量开通 ${res.grantedAccountIds.length} 人${res.warnings.length ? `（${res.warnings.length} 条提醒）` : ''}`)
+      emitPassAuthToast(`已批量开通 ${res.grantedAccountIds.length} 人${res.warnings.length ? `（${res.warnings.length} 条提醒）` : ''}`, 'success')
       setBatchOpen(false)
       setBatchSelectedIds([])
       await Promise.all([loadMembers(activeApp), loadAccounts()])
@@ -349,7 +349,7 @@ export function SoftwareAccessView({
           setSavingCell(`perm:${member.account.id}`)
           try {
             await setAccountModulePermissions(member.account.id, activeApp, nextKeys)
-            emitPassAuthToast('细分权限已保存')
+            emitPassAuthToast('细分权限已保存', 'success')
             await loadMembers(activeApp)
           } catch (err) {
             emitPassAuthToast(requestErrorMessage(err, '保存细分权限失败'), 'error')
@@ -391,7 +391,7 @@ export function SoftwareAccessView({
           summary={summary}
           onSave={async (nextIds) => {
             await setPactaCustomerGroups(member.account.id, nextIds)
-            emitPassAuthToast('客户集团范围已保存')
+            emitPassAuthToast('客户集团范围已保存', 'success')
             await loadMembers(activeApp)
           }}
         />
@@ -421,7 +421,7 @@ export function SoftwareAccessView({
           summary={summary}
           onSave={async (nextIds) => {
             await setFormDeskCustomerPermissions(member.account.id, nextIds)
-            emitPassAuthToast('FormDesk 客户范围已保存')
+            emitPassAuthToast('FormDesk 客户范围已保存', 'success')
             await loadMembers(activeApp)
           }}
         />
@@ -451,7 +451,7 @@ export function SoftwareAccessView({
           summary={summary}
           onSave={async (nextIds) => {
             await setStokaCustomerScope(member.account.id, nextIds)
-            emitPassAuthToast('Stoka 客户范围已保存')
+            emitPassAuthToast('Stoka 客户范围已保存', 'success')
             await loadMembers(activeApp)
           }}
         />
@@ -499,7 +499,7 @@ export function SoftwareAccessView({
                 setSavingCell(`cap:${member.account.id}`)
                 try {
                   await setCapabilities(member.account.id, activeApp as CapabilityApp, nextDenied, state.version)
-                  emitPassAuthToast('功能开关已保存')
+                  emitPassAuthToast('功能开关已保存', 'success')
                   await loadMembers(activeApp)
                 } catch (err) {
                   emitPassAuthToast(requestErrorMessage(err, '保存失败'), 'error')

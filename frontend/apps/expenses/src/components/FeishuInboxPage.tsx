@@ -13,6 +13,7 @@ import { DataTable, TableToolbar, type DataTableColumn, type TableActiveFilter }
 import { fetchFeishuInbox, type FeishuApprovalRecord } from '../api/client'
 import { formatDisplayDateTime } from '../formatDisplayDateTime'
 import { readCachedExpensesEndpoint, writeCachedExpensesEndpoint } from '../sessionDataCache'
+import { formatAmount } from './workbenchPresentation'
 
 function errorMessage(error: unknown) { return requestErrorMessage(error, '审批进展加载失败') }
 
@@ -23,7 +24,6 @@ const STATUS: Record<FeishuApprovalRecord['status'], { label: string; tone: Stat
   canceled: { label: '已撤销', tone: 'neutral' },
   returned: { label: '已退回', tone: 'warning' },
 }
-function formatAmount(cents: number) { return new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'CNY' }).format(cents / 100) }
 
 function ApprovalTable({ approvals, openingId, showSubmitter, hasFilters, onResetFilters, onOpenApproval, onReviseApproval }: { approvals: FeishuApprovalRecord[]; openingId: string | null; showSubmitter: boolean; hasFilters?: boolean; onResetFilters?: () => void; onOpenApproval?: (approval: FeishuApprovalRecord) => void | Promise<void>; onReviseApproval?: (approval: FeishuApprovalRecord) => void | Promise<void> }) {
   const columns = useMemo<DataTableColumn<FeishuApprovalRecord>[]>(() => [
@@ -32,23 +32,29 @@ function ApprovalTable({ approvals, openingId, showSubmitter, hasFilters, onRese
       title: '提交人',
       width: 'identity' as const,
       render: (approval: FeishuApprovalRecord) => (
-        <div className="feishu-approval-amount">
+        <div className="feishu-approval-stack">
           <strong>{approval.submittedBy?.displayName || '未知用户'}</strong>
           {approval.submittedBy?.username ? <small>{approval.submittedBy.username}</small> : null}
         </div>
       ),
     }] : []),
     {
-      key: 'amount',
-      title: '报销金额',
+      key: 'batch',
+      title: '报销批次',
       width: 'identity',
       render: (approval) => (
-        <div className="feishu-approval-amount">
-          <strong>{formatAmount(approval.totalAmountCents)}</strong>
-          <small>{approval.batchTitle || '报销申请'}</small>
+        <div className="feishu-approval-stack">
+          <strong>{approval.batchTitle || '报销申请'}</strong>
           {approval.serialNumber ? <small>编号：{approval.serialNumber}</small> : null}
         </div>
       ),
+    },
+    {
+      key: 'amount',
+      title: '报销金额',
+      width: 'amount',
+      numeric: true,
+      render: (approval) => <strong>{formatAmount(approval.totalAmountCents)}</strong>,
     },
     {
       key: 'status',

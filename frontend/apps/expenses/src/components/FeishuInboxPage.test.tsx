@@ -27,6 +27,7 @@ describe('FeishuInboxPage', () => {
     expect(screen.getByRole('button', { name: '查看详情' }).closest('.table-actions')).not.toBeNull()
     expect([...container.querySelectorAll('col')].map((column) => column.className)).toEqual([
       'trada-data-table__column trada-data-table__column--identity',
+      'trada-data-table__column trada-data-table__column--amount',
       'trada-data-table__column trada-data-table__column--status',
       'trada-data-table__column trada-data-table__column--quantity',
       'trada-data-table__column trada-data-table__column--date',

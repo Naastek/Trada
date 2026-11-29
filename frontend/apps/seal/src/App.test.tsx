@@ -222,8 +222,8 @@ describe('Seal workspace', () => {
 
   it('uses the shared DataTable empty state for every empty Seal data table', () => {
     expect(appSource).toMatch(/import\s*\{[^}]*\bDataTable\b[^}]*\}\s*from\s*'@trada\/ui\/table'/)
-    expect(appSource).toContain("emptyTitle={feishuOnly ? '暂无待办用印任务' : '暂无草稿'}")
-    expect(appSource).toContain('emptyTitle="暂无用印归档记录"')
+    expect(appSource).toContain("emptyTitle={activeFilters.length ? '没有匹配结果' : feishuOnly ? '暂无待办用印任务' : '暂无草稿'}")
+    expect(appSource).toContain("emptyTitle={activeFilters.length ? '没有匹配结果' : '暂无用印归档记录'}")
     expect(appSource).toContain('emptyTitle="当前连接暂无绑定"')
   })
 

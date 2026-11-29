@@ -3,7 +3,7 @@ import type { MouseEvent as ReactMouseEvent, ReactNode } from "react";
 import { folioReferenceLabel } from './folioReferenceLabel';
 import { Plus } from "lucide-react";
 import { Button, TextAction } from "@trada/ui/controls";
-import { StatusBadge, type StatusBadgeTone } from "@trada/ui/states";
+import { EmptyState, StatusBadge, type StatusBadgeTone } from "@trada/ui/states";
 import { HelpTip } from "@trada/ui/surfaces";
 import { DataTable, type DataTableColumn } from "@trada/ui/table";
 import type {
@@ -20,7 +20,7 @@ import { richerApi } from "./api";
 import type { Selection } from "./workflowTypes";
 import { ContractPairProfit } from "./ContractPairProfitPanel";
 import { notify } from "./toast";
-import { labelOfProduct } from "./workspaceModel";
+import { formatAmount, formatBusinessDate, formatQuantity, labelOfProduct } from "./workspaceModel";
 import "./BusinessContractPairs.css";
 
 type ContractActionHandler = (
@@ -103,20 +103,11 @@ const otherCostLabels: Record<OtherCostItem["costType"], string> = {
   other: "其他成本",
 };
 
-function date(value?: string | null) {
-  return value?.slice(0, 10) || "—";
-}
-
-function quantity(value?: string | null) {
-  if (!value || !/^-?\d+(\.\d+)?$/.test(value)) return "—";
-  return Number(value).toLocaleString("zh-CN", { maximumFractionDigits: 3 });
-}
+const date = formatBusinessDate;
+const quantity = formatQuantity;
 
 function amount(value?: string | null, currency?: Currency | null) {
-  if (!value || !/^-?\d+(\.\d+)?$/.test(value)) return "—";
-  const [whole, fraction = ""] = value.replace("-", "").split(".");
-  const symbol: Record<Currency, string> = { CNY: "¥", USD: "$", HKD: "HK$", EUR: "€" };
-  return `${value.startsWith("-") ? "-" : ""}${currency ? symbol[currency] : ""}${whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",")}${fraction ? `.${fraction.slice(0, 2)}` : ""}`;
+  return formatAmount(value, currency);
 }
 
 function frozenName(contract: LegalContract, table: 'parties' | 'own_entities' | 'products', id: string | null) { return folioReferenceLabel(contract.revisions.find(item => item.revisionNumber === contract.currentRevision)?.folioReferences, table, id); }
@@ -329,7 +320,7 @@ function PairExecutions({ boot, link }: { boot: Bootstrap; link: ContractLink })
       stickyFirstColumn
       viewportClassName="richer-contract-pairs__inner-scroll"
       viewportProps={{ "aria-label": "背靠背订单执行记录", tabIndex: 0 }}
-    /> : <p>暂无同时关联本采购与销售合同的订单；合同范围内的其他订单不会列入本组。</p>}
+    /> : <EmptyState title={null} message="暂无同时关联本采购与销售合同的订单；合同范围内的其他订单不会列入本组。" />}
   </details>;
 }
 
@@ -388,7 +379,7 @@ function PairCosts({ boot, link, onOpen }: { boot: Bootstrap; link: ContractLink
       stickyFirstColumn
       viewportClassName="richer-contract-pairs__inner-scroll"
       viewportProps={{ "aria-label": "背靠背其他成本", tabIndex: 0 }}
-    /> : <p className="richer-contract-pairs__empty">暂无其他成本记录。</p>}
+    /> : <EmptyState title={null} message="暂无其他成本记录。" />}
   </section>;
 }
 

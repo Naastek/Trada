@@ -19,6 +19,7 @@ import type {
   PactaContractSummary,
   PactaDispatchBatch,
 } from './types'
+import { formatBoxQty } from './utils/format'
 
 export interface OrderEntryLaunch {
   mode: 'direct' | 'from_purchase' | 'from_sale' | 'from_batch'
@@ -134,7 +135,7 @@ export function formatContractRemaining(
   if (!prod) return '未绑产品'
   if (prod.isFrameworkUnlimited || prod.remainingAvailableQty == null) return '不限量'
   const unit = prod.agreedUnit || prod.packageUnit || '箱'
-  return `余 ${prod.remainingAvailableQty.toLocaleString('zh-CN')} ${unit}`
+  return `余 ${formatBoxQty(prod.remainingAvailableQty, unit)}`
 }
 
 export function sortAndFormatPactaContractOptions(

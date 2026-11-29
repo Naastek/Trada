@@ -1,6 +1,10 @@
 import { getTradaApp } from '@trada/shared/appManifest'
 import type { ModuleKey } from '@trada/shared/moduleAccess'
+import { formatDate, formatDateTime, MISSING_VALUE } from '@trada/ui/format'
 import type { AccountWithGrants, CapabilityApp, PactaRole, RoleTemplate } from '../api'
+
+/** PassAuth 所有日期时间按业务时区显示，不随浏览器时区漂移。 */
+export const PASSAUTH_TIME_ZONE = 'Asia/Shanghai'
 
 export type SoftwareCategory = '效率工具' | '流程办理' | '业务管理' | '基础服务'
 export type SoftwareParadigm = 'role_scope' | 'capability'
@@ -165,31 +169,30 @@ const DAY_MS = 24 * 60 * 60 * 1000
 const STALE_DAYS = 30
 const TRUSTED_GAP_MS = 5 * 60 * 1000
 
-function pad2(n: number): string {
-  return n < 10 ? `0${n}` : String(n)
+function calendarDayUtcMs(ymd: string): number {
+  return Date.UTC(Number(ymd.slice(0, 4)), Number(ymd.slice(5, 7)) - 1, Number(ymd.slice(8, 10)))
 }
 
 export function formatShortDateTime(iso: string | null | undefined, now = new Date()): string {
   if (!iso) return '从未登录'
-  const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return iso
-  const timeStr = `${pad2(date.getHours())}:${pad2(date.getMinutes())}`
-  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
-  const startOfDate = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()
-  const diffDays = Math.round((startOfToday - startOfDate) / DAY_MS)
-  if (diffDays === 0) return `今天 ${timeStr}`
-  if (diffDays === 1) return `昨天 ${timeStr}`
-  if (date.getFullYear() === now.getFullYear()) {
-    return `${pad2(date.getMonth() + 1)}/${pad2(date.getDate())} ${timeStr}`
+  const full = formatDateTime(iso, { timeZone: PASSAUTH_TIME_ZONE, empty: '' })
+  if (!full) return MISSING_VALUE
+  const datePart = full.slice(0, 10)
+  const timeStr = full.slice(11, 16)
+  const todayPart = formatDate(now, { timeZone: PASSAUTH_TIME_ZONE, empty: '' })
+  if (todayPart) {
+    const diffDays = Math.round((calendarDayUtcMs(todayPart) - calendarDayUtcMs(datePart)) / DAY_MS)
+    if (diffDays === 0) return `今天 ${timeStr}`
+    if (diffDays === 1) return `昨天 ${timeStr}`
+    if (datePart.slice(0, 4) === todayPart.slice(0, 4)) {
+      return `${datePart.slice(5)} ${timeStr}`
+    }
   }
-  return `${date.getFullYear()}/${pad2(date.getMonth() + 1)}/${pad2(date.getDate())}`
+  return datePart
 }
 
 export function formatFullDateTime(iso: string | null | undefined): string {
-  if (!iso) return '—'
-  const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return iso
-  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())} ${pad2(date.getHours())}:${pad2(date.getMinutes())}`
+  return formatDateTime(iso, { timeZone: PASSAUTH_TIME_ZONE })
 }
 
 export function classifyAccountActivity(
@@ -207,8 +210,8 @@ export function classifyAccountActivity(
   const tooltip = tooltipParts.join(' · ')
 
   if (account.status === 'disabled') {
-    const label = Number.isFinite(effectiveTime)
-      ? `${new Date(effectiveTime).getFullYear()}/${pad2(new Date(effectiveTime).getMonth() + 1)}/${pad2(new Date(effectiveTime).getDate())}`
+    const label = effectiveIso
+      ? formatDate(effectiveIso, { timeZone: PASSAUTH_TIME_ZONE })
       : '从未登录'
     return {
       category: 'disabled',
@@ -221,9 +224,11 @@ export function classifyAccountActivity(
   }
 
   if (account.isOnline) {
-    const timePart = Number.isFinite(effectiveTime)
-      ? `${pad2(new Date(effectiveTime).getHours())}:${pad2(new Date(effectiveTime).getMinutes())}`
-      : `${pad2(now.getHours())}:${pad2(now.getMinutes())}`
+    const onlineFull = formatDateTime(Number.isFinite(effectiveTime) ? effectiveIso : now, {
+      timeZone: PASSAUTH_TIME_ZONE,
+      empty: '',
+    })
+    const timePart = onlineFull ? onlineFull.slice(11, 16) : MISSING_VALUE
     return {
       category: 'online',
       label: `在线 ${timePart}`,
@@ -237,10 +242,10 @@ export function classifyAccountActivity(
   if (!Number.isFinite(effectiveTime)) {
     return {
       category: 'never',
-      label: '从未登录',
+      label: effectiveIso ? MISSING_VALUE : '从未登录',
       isTrustedRenewal: false,
       daysInactive: null,
-      tooltip: '尚未完成首次登录',
+      tooltip: effectiveIso ? tooltip : '尚未完成首次登录',
       sortScore: -1e14,
     }
   }

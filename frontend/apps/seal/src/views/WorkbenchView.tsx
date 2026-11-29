@@ -1,8 +1,8 @@
 import { Button, CopyButton } from '@trada/ui/controls'
 import { FileInput,SelectField,TextAreaControl } from '@trada/ui/form'
 import { ScrollArea } from '@trada/ui/scrollArea'
-import { ErrorState,LoadingState } from '@trada/ui/states'
-import { HelpTip } from '@trada/ui/surfaces'
+import { ErrorState, InlineStatus, LoadingState } from '@trada/ui/states'
+import { HelpTip, Panel } from '@trada/ui/surfaces'
 import { Archive,CheckCircle2,CircleX,FileText,PanelLeft,PenLine,Save,Stamp,Trash2 } from 'lucide-react'
 import { useState, type Dispatch, type DragEvent, type SetStateAction } from 'react'
 import type { FeishuBatchWorkbench,SealAssetKind,SealAssetVersion,SealCaseRecord,SealLayer } from '../../shared/types'
@@ -16,6 +16,7 @@ import { type PageSizeMillimeters } from '../layerGeometry'
 type WorkbenchViewProps = {
   activeCase: SealCaseRecord | null
   activeFeishuBatch: FeishuBatchWorkbench | null
+  blockerError?: string
   layersDirty: boolean
   isSaving: boolean
   switchFeishuBatchAttachment: (caseId: string) => Promise<void>
@@ -79,6 +80,7 @@ type WorkbenchViewProps = {
 export function WorkbenchView({
   activeCase,
   activeFeishuBatch,
+  blockerError,
   layersDirty,
   isSaving,
   switchFeishuBatchAttachment,
@@ -176,15 +178,14 @@ export function WorkbenchView({
                 用印工具与信息
               </button>
             </div>
-            <section aria-label="PDF 预览用印" className="pdf-panel panel" id="seal-pdf-workspace" role="region">
-              <div className="panel-heading">
-                <div>
-                  <h2>PDF 预览用印</h2>
-                </div>
-                {paperGeometryReady && pageSizes[activePreviewPageIndex] ? (
-                  <span aria-label="当前纸张尺寸" className="muted">A4，{Math.round(pageSizes[activePreviewPageIndex].widthMm)} × {Math.round(pageSizes[activePreviewPageIndex].heightMm)}mm</span>
-                ) : null}
-              </div>
+            <Panel
+              className="pdf-panel"
+              id="seal-pdf-workspace"
+              title="PDF 预览用印"
+              hint={paperGeometryReady && pageSizes[activePreviewPageIndex] ? (
+                <span aria-label="当前纸张尺寸" className="muted">A4，{Math.round(pageSizes[activePreviewPageIndex].widthMm)} × {Math.round(pageSizes[activePreviewPageIndex].heightMm)}mm</span>
+              ) : undefined}
+            >
               {isReeditingArchived ? (
                 <div className="upload-strip">
                   <FileText size={14} />
@@ -247,17 +248,17 @@ export function WorkbenchView({
                 onPageSizesChange={setPageSizes}
                 onSelectLayer={setSelectedLayerId}
               />}
-            </section>
+            </Panel>
 
-            <ScrollArea as="aside" className="workspace-side-panel-scroll-area" viewportClassName="workspace-side-panel panel" aria-label="操作细节">
+            <ScrollArea as="aside" className="workspace-side-panel-scroll-area" viewportClassName="workspace-side-panel" aria-label="操作细节">
+              {blockerError ? <InlineStatus status="error" message={blockerError} /> : null}
               {activeCase?.source === 'feishu' ? (
-                <section className="side-panel-section">
-                  <div className="panel-heading"><h2>飞书审批信息</h2><HelpTip content="申请信息和附件来自已通过的飞书审批，仅供核对。" label="飞书审批信息说明" /></div>
+                <Panel title="飞书审批信息" titleHint="申请信息和附件来自已通过的飞书审批，仅供核对。">
                   <dl className="feishu-approval-summary">
-                    <div><dt>用印事由</dt><dd>{activeCase.sealReason || '-'}</dd></div>
-                    <div><dt>公司主体</dt><dd>{activeCase.companyName || '-'}</dd></div>
+                    <div><dt>用印事由</dt><dd>{activeCase.sealReason || '—'}</dd></div>
+                    <div><dt>公司主体</dt><dd>{activeCase.companyName || '—'}</dd></div>
                     {!activeFeishuBatch ? <div><dt>审批附件</dt><dd><TaskAttachmentNames attachments={taskAttachments(activeCase)} /></dd></div> : null}
-                    <div><dt>审批编号</dt><dd>{activeCase.feishuInstanceCode || '-'}{activeCase.feishuInstanceCode ? <CopyButton iconOnly label="复制审批编号" value={activeCase.feishuInstanceCode} /> : null}</dd></div>
+                    <div><dt>审批编号</dt><dd>{activeCase.feishuInstanceCode || '—'}{activeCase.feishuInstanceCode ? <CopyButton iconOnly label="复制审批编号" value={activeCase.feishuInstanceCode} /> : null}</dd></div>
                     {Array.isArray(activeCase.summaryJson?.offlineStampOptionIds) && activeCase.summaryJson.offlineStampOptionIds.length > 0 ? (
                       <div><dt>线下用章</dt><dd>另有 {activeCase.summaryJson.offlineStampOptionIds.length} 项未进入 Seal，仍需按飞书审批在线下办理，不代表已完成。</dd></div>
                     ) : null}
@@ -269,16 +270,12 @@ export function WorkbenchView({
                       <p>{activeFeishuBatch.allCompleted ? '所有附件已确认，可批量归档并输出独立 PDF。' : '完成当前附件后会自动进入下一份待处理文件。'}</p>
                     </div>
                   ) : null}
-                </section>
+                </Panel>
               ) : isReeditingArchived && activeCase ? (
-                <section className="side-panel-section">
-                  <div className="panel-heading">
-                    <h2>历史用印信息</h2>
-                    <HelpTip content="历史记录重调模式仅允许调整盖章位置并重新导出，原文件、审批截图与用印信息不可修改。" label="历史用印信息说明" />
-                  </div>
+                <Panel title="历史用印信息" titleHint="历史记录重调模式仅允许调整盖章位置并重新导出，原文件、审批截图与用印信息不可修改。">
                   <dl className="feishu-approval-summary">
-                    <div><dt>用印事由</dt><dd>{activeCase.sealReason || activeCase.title || '-'}</dd></div>
-                    <div><dt>原合同文件</dt><dd>{activeSourceFileName || '-'}</dd></div>
+                    <div><dt>用印事由</dt><dd>{activeCase.sealReason || activeCase.title || '—'}</dd></div>
+                    <div><dt>原合同文件</dt><dd>{activeSourceFileName || '—'}</dd></div>
                     {approvalProofUrl ? (
                       <div>
                         <dt>OA 审批截图</dt>
@@ -290,12 +287,9 @@ export function WorkbenchView({
                       </div>
                     ) : null}
                   </dl>
-                </section>
+                </Panel>
               ) : (
-                <section className="side-panel-section">
-                  <div className="panel-heading">
-                    <h2>用印信息</h2>
-                  </div>
+                <Panel title="用印信息">
                   <div className="case-create-form">
                     <label>
                       用印标题与事由
@@ -310,14 +304,11 @@ export function WorkbenchView({
                     </label>
                     <HelpTip content="第一行会作为草稿箱和归档记录标题。" label="用印标题与事由说明" />
                   </div>
-                </section>
+                </Panel>
               )}
 
               {!isReeditingArchived && activeCase?.source !== 'feishu' && canCreateCases ? (
-              <section className="side-panel-section">
-                <div className="panel-heading">
-                  <h2>OA 审批截图</h2>
-                </div>
+              <Panel title="OA 审批截图">
                 <div className="proof-dropzone">
                   <FileInput
                     accept="image/png,image/jpeg,image/webp"
@@ -349,14 +340,10 @@ export function WorkbenchView({
                     <span className="file-status">尚未上传 OA 截图</span>
                   )}
                 </div>
-              </section>
+              </Panel>
               ) : null}
 
-              <section className="side-panel-section">
-                  <div className="panel-heading">
-                    <h2>用印工具</h2>
-                    {activeCase?.source === 'feishu' ? <HelpTip content="选择普通章或骑缝章后，可在文件中移动并调整大小、角度。" label="用印工具说明" /> : null}
-                  </div>
+              <Panel title="用印工具" titleHint={activeCase?.source === 'feishu' ? '选择普通章或骑缝章后，可在文件中移动并调整大小、角度。' : undefined}>
                 {activeCase?.source === 'feishu' ? (
                   <div className="tool-section approved-stamp-tools">
                     <p className="field-hint">审批指定印章只能用于本任务。</p>
@@ -426,7 +413,7 @@ export function WorkbenchView({
                   </div>
                 </div>
                 )}
-              </section>
+              </Panel>
             </ScrollArea>
             {showFeishuBatchControls && activeFeishuBatch && activeCase ? (
               <section className="feishu-batch-footer" aria-label="飞书附件批量操作">

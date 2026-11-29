@@ -981,7 +981,7 @@ export function useWorkflowModalState({
     });
   };
   const contractLinesSummary = computeContractLinesTaxSummary(selectedContractLines, form.taxBasis || "tax_inclusive", isPerProductTerms);
-  const contractCurrency = (form.currency || "CNY") as Currency;
+  const contractCurrency = (form.currency || null) as Currency | null;
   const contractTaxTag = contractLinesSummary.taxBasis === "mixed"
     ? "折算含税"
     : contractLinesSummary.taxBasis === "tax_exclusive"
@@ -1033,7 +1033,7 @@ export function useWorkflowModalState({
               <SelectField label="增值税率" options={taxRateOptions(row.taxRate)} value={row.taxRate} onChange={(value) => updateContractProductLine(index, { taxRate: value })} sortOptions={false} />
               <div className="richer-contract-line-row__subtotal" aria-label={`产品 ${index + 1} 行小计`}>
                 <span>行小计</span>
-                <strong>{lineSubtotal !== null ? formatAmount(lineSubtotal.toFixed(2), contractCurrency) : "—"}</strong>
+                <strong>{lineSubtotal !== null ? formatAmount(lineSubtotal, contractCurrency) : "—"}</strong>
               </div>
               {selectedContractLines.length > 1 ? (
                 <div className="richer-contract-line-row__remove">
@@ -1097,9 +1097,9 @@ export function useWorkflowModalState({
             {contractLinesSummary.total !== null ? (
               <>
                 <span>预计合同总额（{contractTaxTag}）</span>
-                <strong>{formatAmount(contractLinesSummary.total.toFixed(2), contractCurrency)}</strong>
+                <strong>{formatAmount(contractLinesSummary.total, contractCurrency)}</strong>
                 {contractLinesSummary.taxBasis === "mixed" && contractLinesSummary.taxExclusiveTotal !== null ? (
-                  <small>未税 {formatAmount(contractLinesSummary.taxExclusiveTotal.toFixed(2), contractCurrency)}</small>
+                  <small>未税 {formatAmount(contractLinesSummary.taxExclusiveTotal, contractCurrency)}</small>
                 ) : null}
               </>
             ) : (

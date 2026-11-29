@@ -671,7 +671,7 @@ function createPreviewFixture(signatureLayers?: SignatureLayerState) {
     await userEvent.clear(lineEditorScope.getAllByPlaceholderText('送货吨数')[0])
     await userEvent.type(lineEditorScope.getAllByPlaceholderText('送货吨数')[0], '28.8吨')
 
-    expect(lineEditorScope.getAllByPlaceholderText('提货吨数')[0]).toHaveValue('30吨')
+    expect(lineEditorScope.getAllByPlaceholderText('提货吨数')[0]).toHaveValue('30')
     expect(container.querySelector('.pickup-sheet')).toHaveTextContent('30吨')
     expect(container.querySelector('.pickup-sheet')).toHaveTextContent('1875 箱')
     expect(container.querySelector('.delivery-sheet__detail')).toHaveTextContent('28.8吨')

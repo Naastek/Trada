@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Button } from '@trada/ui/controls'
 import { EmptyState } from '@trada/ui/states'
 import { Field, FileInput } from '@trada/ui/form'
-import { Page } from '@trada/ui/surfaces'
+import { Page, Panel } from '@trada/ui/surfaces'
 import type { ToastTone } from '@trada/ui/toast'
 
 import { requestErrorMessage, requestJson } from '../../api/client'
@@ -121,8 +121,7 @@ export function AccountsWorkspace({
 
   const content = (
     <div className="settings-layout settings-layout--single accounts-layout accounts-layout--single">
-      <section className="panel account-profile-panel" aria-labelledby="account-profile-title">
-        <div className="panel-heading"><h2 id="account-profile-title">当前账号</h2></div>
+      <Panel className="account-profile-panel" title="当前账号">
         <dl className="account-profile-list">
           <div><dt>用户名</dt><dd>{account.username}</dd></div>
           <div><dt>姓名</dt><dd>{account.name || '/'}</dd></div>
@@ -147,13 +146,12 @@ export function AccountsWorkspace({
             保存电话
           </Button>
         </div>
-      </section>
-      <section className="panel account-signature-panel" aria-labelledby="account-signature-title">
-        <div className="panel-heading"><h2 id="account-signature-title">个人签名</h2></div>
+      </Panel>
+      <Panel className="account-signature-panel" title="个人签名">
         <FileInput disabled={readOnly} accept="image/*" file={signatureFile} label="签名图片" placeholder="未选择图片" instruction="选择、拖拽或粘贴图片" onFileSelect={(file) => void readAccountSignatureFile(file)} onReject={(message) => onToast(message, 'error')} />
         {signatureImage ? <div className="account-signature-preview"><img alt="当前账号签名" src={signatureImage} /><Button disabled={readOnly} variant="danger-subtle" onClick={() => setSignatureImage('')}>移除签名</Button></div> : <EmptyState className="muted account-signature-empty" title={null} message="未配置签名图片。" />}
         <div className="form-actions"><Button variant="primary" disabled={isSaving || readOnly} onClick={() => void saveSignature()} loading={isSaving}>保存签名</Button></div>
-      </section>
+      </Panel>
     </div>
   )
 

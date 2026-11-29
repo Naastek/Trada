@@ -63,12 +63,6 @@
   gap: 6px;
 }
 
-.org-compact-btn {
-  min-height: 30px;
-  padding: 4px 10px;
-  font-size: 12.5px;
-}
-
 .org-board-zoom-readout {
   min-width: 46px;
   text-align: center;
@@ -265,7 +259,7 @@
   gap: 3px;
   padding: 2px 7px;
   border-radius: 999px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--color-brand);
   background: color-mix(in srgb, var(--color-brand) 12%, var(--color-surface));
@@ -334,7 +328,7 @@
 .org-node-username {
   display: block;
   font-weight: 400;
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--color-text-muted);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -347,7 +341,7 @@
   gap: 4px;
   padding: 1px 6px;
   border-radius: 4px;
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1.35;
   border: 0;
   background: var(--color-surface-subtle, rgba(0, 0, 0, 0.03));

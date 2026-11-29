@@ -148,8 +148,8 @@ describe('App', () => {
     expect(screen.getByRole('button', { name: '客户收货时间：/' })).not.toHaveClass(
       'paper-field-button--missing',
     )
-    expect(container.querySelector('.draft-info-panel')).toHaveClass('panel--needs-attention')
-    expect(container.querySelector('.draft-lines-panel')).toHaveClass('panel--needs-attention')
+    expect(container.querySelector('.draft-info-panel')).toHaveClass('panel--attention')
+    expect(container.querySelector('.draft-lines-panel')).toHaveClass('panel--attention')
     expect(screen.getByLabelText('产品').closest('.field')).toHaveClass('field--missing')
   })
 

@@ -2,15 +2,16 @@ import { receivingFeedback } from './receivingFeedback'
 import { useMasterDataPreferences, isPreferenceVisible, localPreferenceKeys } from '../../components/masterDataPreferences'
 import { CheckboxField } from "@trada/ui/checkbox"
 import { ChoiceSelectControl } from "@trada/ui/choiceSelect"
-import { Button, CopyButton } from "@trada/ui/controls"
+import { Button, CopyButton, SegmentedControl, TextAction } from "@trada/ui/controls"
 import { FloatingPopover } from "@trada/ui/floating"
-import { FieldFrame,FileInput,FilterGrid,SelectField,TextAreaControl,Field as TextField } from "@trada/ui/form"
+import { FieldFrame,FileInput,FilterGrid,NumericControl,SelectField,TextAreaControl,Field as TextField } from "@trada/ui/form"
 import { Stack } from "@trada/ui/layout"
 import { ScrollArea } from '@trada/ui/scrollArea'
 import { EmptyState, ErrorState, MicroStatus } from "@trada/ui/states"
-import { HelpTip,Modal,ModalActions,Page,Panel } from "@trada/ui/surfaces"
+import { Modal,ModalActions,Page,Panel } from "@trada/ui/surfaces"
 import type { ToastTone } from "@trada/ui/toast"
-import { AlertCircle,CheckCircle2,ChevronDown,Download,FileText,Minus,Plus,Signature,Trash2,X } from "lucide-react"
+import { AlertCircle,CheckCircle2,ChevronDown,Download,FileText,Minus,Plus,Signature,Trash2 } from "lucide-react"
+import { summarizeVehicleDeliveryQuantity, tonnageInputValue, tonnageStorageValue } from "./draftQuantity"
 import { useState,type ReactNode } from "react"
 import { FolioRecordEditorModal,type FolioRecord } from "../../../../../integrations/folioCatalog"
 import { createEmptyLineItem } from "../../../shared/draftModel"
@@ -141,7 +142,7 @@ export function DraftWorkbench({
     summaryInitialFocus, attentionMissingFields, draftCompletionPercent, firstIncompleteField,
     focusFirstIncompleteField, focusIncompleteField, handleRecognitionModeChange, handleRecognize, recognitionAttempted,
     recognitionVehicleGroups, vehicleRawInputs, updateVehicleRawInput, rawInputs,
-    updateRawInput, draftInfoPanelClassName, highlightMissing, visibleLocal,
+    updateRawInput, highlightMissing, visibleLocal,
     selectFolioServiceCompany, upstreamCompanyOptions, upstreamCompanySelectValue, selectFolioUpstreamCompany,
     selectableShipFromOptions, selectedShipFromWarehouseId, selectFolioShipFromWarehouse,
     contractRequired, contractOptions, upstreamContracts, updateDraft,
@@ -194,18 +195,16 @@ export function DraftWorkbench({
   }
   function renderLineItemsPanel() {
     return (
-      <section
-        aria-label="产品和运输信息"
-        className={hasLineMissing ? 'panel draft-lines-panel panel--needs-attention' : 'panel draft-lines-panel'}
+      <Panel
+        className="draft-lines-panel"
+        title="产品和运输信息"
+        tone={hasLineMissing ? 'attention' : 'default'}
+        actions={!isReadOnly ? (
+          <Button aria-pressed={isMultiLineMode} icon={<Plus aria-hidden="true" size={14} />} onClick={handleMultiLineModeToggle}>
+            {isMultiLineMode ? '关闭多行模式' : '开启多行模式'}
+          </Button>
+        ) : undefined}
       >
-        <div className="panel-heading">
-          <h2>产品和运输信息</h2>
-          {!isReadOnly ? (
-            <Button aria-pressed={isMultiLineMode} icon={<Plus aria-hidden="true" size={14} />} onClick={handleMultiLineModeToggle}>
-              {isMultiLineMode ? '关闭多行模式' : '开启多行模式'}
-            </Button>
-          ) : null}
-        </div>
         <div className="line-items__global-controls">
           {recognitionMode === 'single' ? <SelectField showEmptyOption={false} ariaLabel="产品" disabled={isReadOnly} label="产品" options={selectableProductOptions} sortOptions={false} value={draft.productId} onChange={selectFolioProduct} highlight={hasMissingField('产品')} /> : null}
           <Button disabled={isReadOnly} onClick={() => setProductSelectionScope((current) => current === 'favorites' ? 'all' : 'favorites')}>
@@ -218,7 +217,9 @@ export function DraftWorkbench({
             const primary = draft.lineItems[primaryIndex] ?? createEmptyLineItem()
             const isExpanded = expandedLineItems.has(primaryIndex)
             const vehicleIndex = vehicleOffset + 1
-            const quantityLabel = group.lineIndexes.reduce((total, lineIndex) => total + Number.parseFloat((draft.lineItems[lineIndex]?.deliveryQuantity || draft.lineItems[lineIndex]?.pickupQuantity || '0').replace(/[^\d.]/g, '')) || total, 0)
+            const quantityLabel = summarizeVehicleDeliveryQuantity(
+              group.lineIndexes.map((lineIndex) => draft.lineItems[lineIndex] ?? {}),
+            )
 
             return (
               <div className={isExpanded ? 'line-item line-item--expanded' : 'line-item'} key={group.key}>
@@ -228,7 +229,7 @@ export function DraftWorkbench({
                   {recognitionMode === 'multi' ? <span>{primary.receiverWarehouseName || primary.destinationName || '未填送达仓'}</span> : null}
                   <span>{primary.driverName || '未填司机'}</span>
                   <span>{group.lineIndexes.length} 条货物</span>
-                  <span>{quantityLabel ? `${quantityLabel} 件` : '件数未填'}</span>
+                  <span>{quantityLabel}</span>
                   <button aria-expanded={isExpanded} aria-label={isExpanded ? `收起第${vehicleIndex}车明细` : `展开第${vehicleIndex}车明细`} className="line-item__toggle" onClick={() => toggleLineItemExpanded(primaryIndex)} type="button">
                     <ChevronDown aria-hidden="true" className="line-item__toggle-icon" size={16} />
                   </button>
@@ -271,22 +272,20 @@ export function DraftWorkbench({
                             const next = updateLineItem(lineIndex, 'productId', value)
                             if (next) void captureFolioSnapshot('products', value, next)
                           }} sortOptions={false} triggerClassName="choice-select-trigger line-item__choice-trigger" />
-                          <input aria-label={`第${vehicleIndex}车货物${cargoIndex + 1}提货件数`} placeholder="提货件数" readOnly={isReadOnly} title="提货件数" value={item.pickupQuantity} onChange={(event) => updateLineItem(lineIndex, 'pickupQuantity', event.target.value)} />
-                          <input aria-label={`第${vehicleIndex}车货物${cargoIndex + 1}送货件数`} placeholder="送货件数" readOnly={isReadOnly} title="送货件数" value={item.deliveryQuantity} onBlur={() => commitLineItem(lineIndex, 'deliveryQuantity')} onChange={(event) => updateLineItem(lineIndex, 'deliveryQuantity', event.target.value)} />
-                          <input aria-label={`第${vehicleIndex}车货物${cargoIndex + 1}提货吨数`} placeholder="提货吨数" readOnly={isReadOnly} title="提货吨数" value={item.pickupTonnage} onChange={(event) => updateLineItem(lineIndex, 'pickupTonnage', event.target.value)} />
-                          <input aria-label={`第${vehicleIndex}车货物${cargoIndex + 1}送货吨数`} placeholder="送货吨数" readOnly={isReadOnly} title="送货吨数" value={item.deliveryTonnage} onBlur={() => commitLineItem(lineIndex, 'deliveryTonnage')} onChange={(event) => updateLineItem(lineIndex, 'deliveryTonnage', event.target.value)} />
+                          <NumericControl allowNegative={false} ariaLabel={`第${vehicleIndex}车货物${cargoIndex + 1}提货件数`} placeholder="提货件数" readOnly={isReadOnly} value={item.pickupQuantity} onChange={(value) => updateLineItem(lineIndex, 'pickupQuantity', value)} />
+                          <NumericControl allowNegative={false} ariaLabel={`第${vehicleIndex}车货物${cargoIndex + 1}送货件数`} placeholder="送货件数" readOnly={isReadOnly} value={item.deliveryQuantity} onBlur={() => commitLineItem(lineIndex, 'deliveryQuantity')} onChange={(value) => updateLineItem(lineIndex, 'deliveryQuantity', value)} />
+                          <NumericControl allowNegative={false} ariaLabel={`第${vehicleIndex}车货物${cargoIndex + 1}提货吨数`} placeholder="提货吨数" readOnly={isReadOnly} suffix="吨" value={tonnageInputValue(item.pickupTonnage)} onChange={(value) => updateLineItem(lineIndex, 'pickupTonnage', tonnageStorageValue(value))} />
+                          <NumericControl allowNegative={false} ariaLabel={`第${vehicleIndex}车货物${cargoIndex + 1}送货吨数`} placeholder="送货吨数" readOnly={isReadOnly} suffix="吨" value={tonnageInputValue(item.deliveryTonnage)} onBlur={() => commitLineItem(lineIndex, 'deliveryTonnage')} onChange={(value) => updateLineItem(lineIndex, 'deliveryTonnage', tonnageStorageValue(value))} />
                           <TextAreaControl aria-label={`第${vehicleIndex}车货物${cargoIndex + 1}批次`} rootClassName="line-item__batch-scroll-area" className="line-item__batch-input" placeholder="批次" readOnly={isReadOnly} rows={1} value={item.batch} onChange={(event) => updateLineItem(lineIndex, 'batch', event.target.value)} />
-                          <Button
-                            aria-label="删除货物"
+                          <TextAction
                             className="cargo-row__remove"
+                            danger
                             disabled={group.lineIndexes.length <= 1}
-                            icon={<X aria-hidden="true" size={14} />}
-                            title="删除货物"
-                            variant="danger-subtle"
+                            icon={<Trash2 aria-hidden="true" size={14} />}
                             onClick={() => removeCargoFromVehicle(group.key, lineIndex)}
                           >
-                            {null}
-                          </Button>
+                            删除货物
+                          </TextAction>
                         </div>
                       })}
                       {!isReadOnly ? (
@@ -303,7 +302,7 @@ export function DraftWorkbench({
           })}
         </div>
         {recognitionMode === 'multi' ? <Button icon={<Plus aria-hidden="true" size={14} />} onClick={addVehicle}>添加车辆</Button> : null}
-      </section>
+      </Panel>
     )
   }
 
@@ -365,56 +364,48 @@ export function DraftWorkbench({
 
       <PreviewReturnScope>
         <div className="draft-top">
-          <section className="panel draft-raw-panel">
-            <div className="panel-heading">
-              <h2>自动识别</h2>
-              {!isReadOnly ? (
-                <div className="panel-heading__actions">
-                  <div className="recognition-mode-switch" role="group" aria-label="识别模式">
-                    <button
-                      aria-pressed={recognitionMode === 'single'}
-                      className={recognitionMode === 'single' ? 'recognition-mode-switch__button recognition-mode-switch__button--active' : 'recognition-mode-switch__button'}
-                      onClick={() => handleRecognitionModeChange('single')}
-                      type="button"
-                    >
-                      单车模式
-                    </button>
-                    <button
-                      aria-pressed={recognitionMode === 'multi'}
-                      className={recognitionMode === 'multi' ? 'recognition-mode-switch__button recognition-mode-switch__button--active' : 'recognition-mode-switch__button'}
-                      onClick={() => handleRecognitionModeChange('multi')}
-                      type="button"
-                    >
-                      多车模式
-                    </button>
-                  </div>
-                  <div className={isMultiLineMode ? 'recognition-action-stack recognition-action-stack--multiline' : 'recognition-action-stack'}>
-                    <Button
-                      aria-pressed={isMultiLineMode}
-                      className="recognition-multiline-toggle"
-                      icon={isMultiLineMode
-                        ? <Minus aria-hidden="true" size={14} />
-                        : <Plus aria-hidden="true" size={14} />}
-                      onClick={handleMultiLineModeToggle}
-                    >
-                      {isMultiLineMode ? '关闭多行模式' : '开启多行模式'}
-                    </Button>
-                    {isMultiLineMode ? null : (
-                      <CopyButton
-                        copiedLabel="已复制"
-                        getValue={() => RAW_INPUT_TEMPLATES[recognitionMode]}
-                        label="复制模板"
-                        onCopied={() => onToast('模板已复制。', 'success')}
-                        onCopyError={() => onToast('复制失败，请手动复制模板。', 'error')}
-                      />
-                    )}
-                    <Button icon={<FileText aria-hidden="true" size={14} />} onClick={handleRecognize}>
-                      识别填入
-                    </Button>
-                  </div>
+          <Panel
+            className="draft-raw-panel"
+            title="自动识别"
+            actions={!isReadOnly ? (
+              <div className="panel-heading__actions">
+                <SegmentedControl
+                  ariaLabel="识别模式"
+                  mode="group"
+                  options={[
+                    { value: 'single', label: '单车模式' },
+                    { value: 'multi', label: '多车模式' },
+                  ]}
+                  value={recognitionMode}
+                  onChange={handleRecognitionModeChange}
+                />
+                <div className={isMultiLineMode ? 'recognition-action-stack recognition-action-stack--multiline' : 'recognition-action-stack'}>
+                  <Button
+                    aria-pressed={isMultiLineMode}
+                    className="recognition-multiline-toggle"
+                    icon={isMultiLineMode
+                      ? <Minus aria-hidden="true" size={14} />
+                      : <Plus aria-hidden="true" size={14} />}
+                    onClick={handleMultiLineModeToggle}
+                  >
+                    {isMultiLineMode ? '关闭多行模式' : '开启多行模式'}
+                  </Button>
+                  {isMultiLineMode ? null : (
+                    <CopyButton
+                      copiedLabel="已复制"
+                      getValue={() => RAW_INPUT_TEMPLATES[recognitionMode]}
+                      label="复制模板"
+                      onCopied={() => onToast('模板已复制。', 'success')}
+                      onCopyError={() => onToast('复制失败，请手动复制模板。', 'error')}
+                    />
+                  )}
+                  <Button icon={<FileText aria-hidden="true" size={14} />} onClick={handleRecognize}>
+                    识别填入
+                  </Button>
                 </div>
-              ) : null}
-            </div>
+              </div>
+            ) : undefined}
+          >
             <ScrollArea className="multi-recognition-list-scroll-area" viewportClassName="multi-recognition-list" >
               {recognitionVehicleGroups.map((group, vehicleOffset) => {
                 const vehicleIndex = vehicleOffset + 1
@@ -488,16 +479,15 @@ export function DraftWorkbench({
                 )
               })}
             </ScrollArea>
-          </section>
+          </Panel>
 
           <div className="draft-top__right">
-            <section className={draftInfoPanelClassName}>
-              <div className="panel-heading">
-                <h2>提货单信息</h2>
-                {highlightMissing ? (
-                  <span className="muted">必填未完成 {missingFields.length} 项</span>
-                ) : null}
-              </div>
+            <Panel
+              className="draft-info-panel"
+              title="提货单信息"
+              tone={highlightMissing ? 'attention' : 'default'}
+              hint={highlightMissing ? <span className="muted">必填未完成 {missingFields.length} 项</span> : undefined}
+            >
               <div className="draft-document-grid">
               <FilterGrid variant="compact">
                 <SelectField showEmptyOption={false} ariaLabel="提货抬头" disabled={isReadOnly} label="提货抬头" options={visibleLocal('serviceCompanies').map((company) => ({ value: company.id, label: company.shortName || company.name }))} sortOptions={false} value={draft.pickupServiceCompanyId || draft.serviceCompanyId} onChange={(value) => selectFolioServiceCompany(value, 'pickupServiceCompanyId')} highlight={hasMissingField('提货抬头')} createAction={!isReadOnly ? { label: '新增我方主体', onSelect: () => setQuickCreateTarget('pickupServiceCompany') } : undefined} />
@@ -509,13 +499,14 @@ export function DraftWorkbench({
                 <TextField label="填表日期" type="date" value={draft.fillDate} onChange={(value) => updateDraft('fillDate', value)} highlight={hasMissingField('填表日期')} readOnly={isReadOnly} />
               </FilterGrid>
               </div>
-            </section>
+            </Panel>
 
-            <section className={draftInfoPanelClassName}>
-              <div className="panel-heading">
-                <h2>送货单信息</h2>
-                <HelpTip label="收货匹配说明" content="先粘贴原文并点击“识别填入”（如起止：武汉-南昌），再选择具体客户公司，无需补写完整仓名；系统在该客户可用仓库中匹配收货人、电话和地址。换客户会按原仓名重新匹配，手工填写保留。客户收货时间需从原文识别或手工填写。" />
-              </div>
+            <Panel
+              className="draft-info-panel"
+              title="送货单信息"
+              tone={highlightMissing ? 'attention' : 'default'}
+              titleHint="先粘贴原文并点击“识别填入”（如起止：武汉-南昌），再选择具体客户公司，无需补写完整仓名；系统在该客户可用仓库中匹配收货人、电话和地址。换客户会按原仓名重新匹配，手工填写保留。客户收货时间需从原文识别或手工填写。"
+            >
               <div className="draft-document-grid">
               <FilterGrid variant="compact">
                 <SelectField showEmptyOption={false} ariaLabel="送货抬头" disabled={isReadOnly} label="送货抬头" options={visibleLocal('serviceCompanies').map((company) => ({ value: company.id, label: company.shortName || company.name }))} sortOptions={false} value={draft.deliveryServiceCompanyId || draft.serviceCompanyId} onChange={(value) => selectFolioServiceCompany(value, 'deliveryServiceCompanyId')} highlight={hasMissingField('送货抬头')} createAction={!isReadOnly ? { label: '新增我方主体', onSelect: () => setQuickCreateTarget('deliveryServiceCompany') } : undefined} />
@@ -547,7 +538,7 @@ export function DraftWorkbench({
                 <TextField label="收货地址" value={draft.receiverAddress} onChange={(value) => updateDraft('receiverAddress', value)} highlight={hasMissingField('收货地址')} readOnly={isReadOnly} />
               </FilterGrid>
               </div>
-            </section>
+            </Panel>
 
             {renderLineItemsPanel()}
           </div>

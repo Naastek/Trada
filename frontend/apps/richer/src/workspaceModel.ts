@@ -1,4 +1,5 @@
 import { richerApi,type Bootstrap,type BusinessDocument,type BusinessHealth,type Currency,type Execution,type LegalContract,type OwnEntity,type Party,type Product,type SettlementPeriod,type TradeDeal } from "./api";
+import { formatDate, formatDateTime, formatDecimal, formatMoney, formatPercent as formatSharedPercent, formatQuantity as formatSharedQuantity, MISSING_VALUE } from "@trada/ui/format";
 import { errorMessage } from "./errorMessage";
 import { notify } from "./toast";
 
@@ -140,40 +141,33 @@ export function hasCompleteCommercialTerms(contract: LegalContract) {
   );
 }
 
-export function formatAmount(value?: string | null, currency: Currency | 'MIXED' | null = 'CNY') {
-  if (!value || !/^-?\d+(\.\d+)?$/.test(value)) return "—";
-  const negative = value.startsWith("-");
-  const [whole, fraction = ""] = (negative ? value.slice(1) : value).split(".");
-  const formatted =
-    whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",") +
-    (fraction ? `.${fraction.slice(0, 2)}` : "");
-  const symbols: Record<Currency, string> = { CNY: '¥', USD: '$', HKD: 'HK$', EUR: '€' };
-  const effectiveCurrency = currency ?? 'CNY';
-  return `${negative ? "-" : ""}${effectiveCurrency === 'MIXED' ? '' : symbols[effectiveCurrency]}${formatted}`;
+/** Richer 业务时间口径：所有时间戳按上海时间展示。 */
+export const RICHER_TIME_ZONE = "Asia/Shanghai";
+
+/** 金额统一 ISO 币种后缀、2 位小数；bigint 视为分。币种缺失时不猜人民币。 */
+export function formatAmount(value: string | bigint | null | undefined, currency: Currency | "MIXED" | null | undefined) {
+  if (currency === "MIXED") return formatDecimal(value, { scale: 2 });
+  if (!currency) {
+    const number = formatDecimal(value, { scale: 2 });
+    return number === MISSING_VALUE ? number : `${number}（币种待补）`;
+  }
+  return formatMoney(value, { currency });
 }
 
-export function formatQuantity(value?: string, scale = 3) {
-  if (!value || !/^-?\d+(\.\d+)?$/.test(value)) return "—";
-  const negative = value.startsWith("-");
-  const [whole, fraction = ""] = (negative ? value.slice(1) : value).split(".");
-  const formatted = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-  return `${negative ? "-" : ""}${formatted}${
-    scale ? `.${fraction.padEnd(scale, "0").slice(0, scale)}` : ""
-  }`;
+export function formatQuantity(value?: string | null, scale = 3) {
+  return formatSharedQuantity(value, { scale, trimZeros: true });
 }
 
-export function formatBusinessDate(value?: string) {
-  return value && /^\d{4}-\d{2}-\d{2}/.test(value)
-    ? value.slice(0, 10)
-    : value || "—";
+export function formatBusinessDate(value?: string | null) {
+  return formatDate(value, { timeZone: RICHER_TIME_ZONE });
+}
+
+export function formatTimestamp(value?: string | null) {
+  return formatDateTime(value, { timeZone: RICHER_TIME_ZONE });
 }
 
 export function formatPercent(value?: string | null) {
-  if (!value || !/^-?\d+(\.\d+)?$/.test(value)) return "—";
-  return `${Number(value).toLocaleString("zh-CN", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })}%`;
+  return formatSharedPercent(value, { scale: 2, input: "percent" });
 }
 
 export function labelOfParty(parties: Party[], id: string | null | undefined) {
