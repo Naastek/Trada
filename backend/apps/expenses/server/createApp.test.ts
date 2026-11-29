@@ -229,6 +229,42 @@ describe('Expenses API', { timeout: 30_000 }, () => {
     expect(updateReceiptAccountSetting).toHaveBeenCalledWith(value, expect.objectContaining({ authUserId: 'a-1' }))
   })
 
+  it('reads and updates only the current actor workflow defaults setting', async () => {
+    const workflowDefaultsSetting = vi.fn().mockResolvedValue({
+      connectionId: 'guanghui',
+      connectionName: '广荟食品',
+      approvalName: '费用报销',
+      workflowFields: [],
+      companyOptionId: '',
+      workflowValues: { 'guanghui-company': 'guanghui-food' },
+      updatedAt: '2026-07-24T08:00:00.000Z',
+    })
+    const updateWorkflowDefaultsSetting = vi.fn().mockReturnValue({
+      connectionId: 'guanghui',
+      connectionName: '广荟食品',
+      companyOptionId: '',
+      workflowValues: { 'guanghui-company': 'guanghui-food', 'guanghui-business-type': 'daily' },
+      updatedAt: '2026-07-24T08:01:00.000Z',
+    })
+    const settingApp = createApp(repository, {
+      storageDir: join(directory, 'uploads'),
+      feishuIntegration: { workflowDefaultsSetting, updateWorkflowDefaultsSetting } as never,
+      authOverride: { authUserId: 'a-1', username: 'operator', displayName: 'Operator', isPlatformAdmin: false },
+    })
+
+    await request(await testServers.listen(settingApp)).get('/api/feishu/workflow-defaults?connectionId=guanghui').expect(200)
+    await request(await testServers.listen(settingApp))
+      .patch('/api/feishu/workflow-defaults')
+      .send({ connectionId: 'guanghui', companyOptionId: '', workflowValues: { 'guanghui-company': 'guanghui-food', 'guanghui-business-type': 'daily' } })
+      .expect(200)
+
+    expect(workflowDefaultsSetting).toHaveBeenCalledWith(expect.objectContaining({ authUserId: 'a-1' }), 'guanghui')
+    expect(updateWorkflowDefaultsSetting).toHaveBeenCalledWith(
+      { connectionId: 'guanghui', companyOptionId: '', workflowValues: { 'guanghui-company': 'guanghui-food', 'guanghui-business-type': 'daily' } },
+      expect.objectContaining({ authUserId: 'a-1' }),
+    )
+  })
+
   it('reports setup readiness while keeping draft batch APIs available before Feishu binding', async () => {
     const setupStatus = vi.fn().mockReturnValue({ ready: false, connectionConfigured: true, identityConfigured: false, receiptAccountConfigured: false, identity: null, receiptAccountUpdatedAt: '' })
     const assertUserSetupReady = vi.fn(() => { throw new HttpError(409, '请先绑定飞书账号后再使用报销工作台') })

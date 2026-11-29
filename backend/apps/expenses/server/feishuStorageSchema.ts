@@ -43,6 +43,11 @@ export function initializeFeishuStorage(db: DatabaseSync) {
       create table if not exists expenses_feishu_receipt_accounts (
         auth_user_id text primary key, encrypted_value text not null, updated_at text not null
       );
+      create table if not exists expenses_feishu_user_workflow_defaults (
+        auth_user_id text not null, connection_id text not null,
+        company_option_id text not null default '', values_json text not null default '{}',
+        updated_at text not null, primary key(auth_user_id, connection_id)
+      );
       create table if not exists expenses_feishu_submissions (
         id text primary key, batch_id text not null, batch_updated_at text not null, owner_auth_user_id text not null,
         actor_username text not null default '', actor_display_name text not null default '',

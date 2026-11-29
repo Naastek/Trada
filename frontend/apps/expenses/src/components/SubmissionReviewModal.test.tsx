@@ -561,4 +561,46 @@ describe('SubmissionReviewModal', () => {
 
     await waitFor(() => expect(onRerecognize).toHaveBeenCalledWith(firstItem, '招待费'))
   })
+
+  it('shows a default-settings action beside the workflow approval info heading and triggers the callback', () => {
+    const onOpenWorkflowDefaults = vi.fn()
+    render(<SubmissionReviewModal
+      batchId="batch-1"
+      categories={['交通费']}
+      companyOptionId=""
+      connectSelections={{}}
+      connectionId="guanghui"
+      error=""
+      items={[firstItem]}
+      onClearError={vi.fn()}
+      onClose={vi.fn()}
+      onCompanyOptionChange={vi.fn()}
+      onConnectSelectionChange={vi.fn()}
+      onOpenWorkflowDefaults={onOpenWorkflowDefaults}
+      onReimbursementPurposeChange={vi.fn()}
+      onRerecognize={vi.fn()}
+      onSaveItem={vi.fn()}
+      onSubmit={vi.fn()}
+      onWorkflowValueChange={vi.fn()}
+      open
+      preview={{
+        ...preview,
+        connectionId: 'guanghui',
+        connectionName: '广荟食品',
+        companyField: undefined,
+        workflowFields: [
+          { widgetId: 'guanghui-company', selectionKey: 'guanghui-company', name: '公司名称', type: 'radioV2', required: true, placement: 'topLevel', categories: [], options: [{ value: 'gh-1', label: '广荟食品' }] },
+          { widgetId: 'guanghui-business-type', selectionKey: 'guanghui-business-type', name: '业务类型', type: 'radioV2', required: true, placement: 'topLevel', categories: [], options: [{ value: 'daily', label: '日常费用' }] },
+        ],
+      }}
+      reimbursementPurpose=""
+      submitting={false}
+      workflowValues={{}}
+    />)
+
+    const settingsButton = screen.getByRole('button', { name: '设置广荟食品默认审批信息' })
+    expect(settingsButton).toHaveTextContent('默认设置')
+    fireEvent.click(settingsButton)
+    expect(onOpenWorkflowDefaults).toHaveBeenCalledTimes(1)
+  })
 })

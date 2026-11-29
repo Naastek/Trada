@@ -14,9 +14,11 @@ import { useWorkbenchFeishuTargets } from './useWorkbenchFeishuTargets'
 import { feishuSubmissionMessage, batchLabel, defaultBatchTitle, formatAmount } from './workbenchPresentation'
 import { WorkbenchEmptyDetail } from './WorkbenchEmptyDetail'
 import { ErrorState, InlineStatus, LoadingState, type InlineStatusState } from '@trada/ui/states'
-import { batchAttachmentFileUrl, batchItemFileUrl, batchItemReadablePreviewUrl, createBatch, deleteBatch, deleteBatchAttachment, deleteBatchItem, fetchBatch, fetchBatches, fetchReceiptAccountSetting, isRuleWritePartialFailure, requestErrorStatus, previewFeishuSubmission, reconcileFeishuSubmission, recognizeMissingBatchItems, reclassifyItems, renameBatch, reorderItems, rerecognizeBatchItem, resolveException, saveReceiptAccountSetting, saveInvoiceGroups, type InvoiceGroupsChange, submitFeishuApproval, updateBatchItem, uploadBatchAttachments, uploadBatchItems, type BatchAttachment, type BatchItem, type BatchSummary, type Exception, type FeishuApprovalRecord, type FeishuPreview, type ReceiptAccountSetting } from '../api/client'
+import { batchAttachmentFileUrl, batchItemFileUrl, batchItemReadablePreviewUrl, createBatch, deleteBatch, deleteBatchAttachment, deleteBatchItem, fetchBatch, fetchBatches, fetchReceiptAccountSetting, isRuleWritePartialFailure, requestErrorStatus, previewFeishuSubmission, reconcileFeishuSubmission, recognizeMissingBatchItems, reclassifyItems, renameBatch, reorderItems, rerecognizeBatchItem, resolveException, saveFeishuWorkflowDefaults, saveReceiptAccountSetting, saveInvoiceGroups, type InvoiceGroupsChange, submitFeishuApproval, updateBatchItem, uploadBatchAttachments, uploadBatchItems, type BatchAttachment, type BatchItem, type BatchSummary, type Exception, type FeishuApprovalRecord, type FeishuPreview, type FeishuWorkflowDefaultsSetting, type ReceiptAccountSetting } from '../api/client'
 import { readCachedExpensesEndpoint, writeCachedExpensesEndpoint } from '../sessionDataCache'
 import { SubmissionReviewModal } from './SubmissionReviewModal'
+import { WorkflowDefaultsModal } from './WorkflowDefaultsFields'
+import { resolvePreviewWorkflowState } from './workflowDefaultsHelpers'
 import { dispatchExpensesToast } from './toastEvents'
 import { applyReclassificationResponse, dragSelectionItems, pointerFirstCollisionDetection, type WorkbenchBatchPayload } from './workbenchMove'
 type BatchPayload = WorkbenchBatchPayload
@@ -107,6 +109,9 @@ export function Workbench({ categories, authUserId = null, isActive = true, sync
   const [receiptAccountLoading, setReceiptAccountLoading] = useState(false)
   const [receiptAccountSaving, setReceiptAccountSaving] = useState(false)
   const [receiptAccountError, setReceiptAccountError] = useState('')
+  const [workflowDefaultsOpen, setWorkflowDefaultsOpen] = useState(false)
+  const [workflowDefaultsSaving, setWorkflowDefaultsSaving] = useState(false)
+  const [workflowDefaultsError, setWorkflowDefaultsError] = useState('')
   const [batchAuthoritative, setBatchAuthoritative] = useState(false)
   const [authoritativeFetchFailed, setAuthoritativeFetchFailed] = useState(false)
   const [deletingBatchId, setDeletingBatchId] = useState('')
@@ -918,6 +923,7 @@ export function Workbench({ categories, authUserId = null, isActive = true, sync
     if (submissionInFlight.current) return
     ++feishuPreviewRequestSequence.current
     setFeishuReviewOpen(false)
+    setWorkflowDefaultsOpen(false)
     setFeishuPreview(null)
     setFeishuPreviewLoading(false)
     setFeishuSubmitError('')
@@ -951,6 +957,9 @@ export function Workbench({ categories, authUserId = null, isActive = true, sync
       if (requestSequence !== feishuPreviewRequestSequence.current) return
       if (preview.connectionId !== connectionId) throw new Error('飞书主体已变化，请重新加载提交信息。')
       setFeishuPreview(preview)
+      const resolvedDefaults = resolvePreviewWorkflowState(preview, '', {})
+      setFeishuCompanyOptionId(resolvedDefaults.companyOptionId)
+      setFeishuWorkflowValues(resolvedDefaults.workflowValues)
     } catch (cause) {
       if (requestSequence === feishuPreviewRequestSequence.current) setFeishuSubmitError(errorMessage(cause, '加载提交信息失败，请重试。'))
     } finally {
@@ -1018,13 +1027,59 @@ export function Workbench({ categories, authUserId = null, isActive = true, sync
         return false
       }
       setFeishuPreview(preview)
-      setFeishuCompanyOptionId((current) => preview.companyField?.options.some((option) => option.value === current) ? current : '')
-      setFeishuWorkflowValues((current) => Object.fromEntries((preview.workflowFields ?? []).flatMap((field) => field.options.length && !field.options.some((option) => option.value === current[field.selectionKey]) ? [] : current[field.selectionKey] ? [[field.selectionKey, current[field.selectionKey]]] : [])))
+      setFeishuCompanyOptionId((current) => resolvePreviewWorkflowState(preview, current, {}).companyOptionId)
+      setFeishuWorkflowValues((current) => resolvePreviewWorkflowState(preview, '', current).workflowValues)
       return true
     } catch (cause) {
       if (requestSequence === feishuPreviewRequestSequence.current && feishuConnectionIdRef.current === connectionId) setFeishuSubmitError(errorMessage(cause, failureMessage))
       return false
     } finally { if (requestSequence === feishuPreviewRequestSequence.current) setFeishuPreviewLoading(false) }
+  }
+  function openWorkflowDefaultsSettings() {
+    if (!feishuPreview) return
+    setWorkflowDefaultsError('')
+    setWorkflowDefaultsOpen(true)
+  }
+  async function persistWorkflowDefaultsSettings(input: { companyOptionId: string; workflowValues: Record<string, string> }) {
+    if (!feishuPreview || workflowDefaultsSaving) return
+    setWorkflowDefaultsSaving(true)
+    setWorkflowDefaultsError('')
+    try {
+      const result = await saveFeishuWorkflowDefaults({
+        connectionId: feishuPreview.connectionId,
+        companyOptionId: input.companyOptionId,
+        workflowValues: input.workflowValues,
+      })
+      const saved = result.setting
+      setFeishuPreview((current) => current && current.connectionId === saved.connectionId
+        ? { ...current, defaultCompanyOptionId: saved.companyOptionId, defaultWorkflowValues: saved.workflowValues }
+        : current)
+      if (saved.companyOptionId) setFeishuCompanyOptionId(saved.companyOptionId)
+      if (Object.keys(saved.workflowValues).length > 0) {
+        setFeishuWorkflowValues((current) => ({ ...current, ...saved.workflowValues }))
+      }
+      const syncCache = (endpoint: string) => {
+        const cached = readCachedExpensesEndpoint<{ setting: FeishuWorkflowDefaultsSetting | null }>(authUserId, endpoint)
+        if (cached?.data.setting?.connectionId === saved.connectionId) {
+          writeCachedExpensesEndpoint(authUserId, endpoint, {
+            setting: {
+              ...cached.data.setting,
+              companyOptionId: saved.companyOptionId,
+              workflowValues: saved.workflowValues,
+              updatedAt: saved.updatedAt,
+            },
+          })
+        }
+      }
+      syncCache(`/api/feishu/workflow-defaults?connectionId=${encodeURIComponent(saved.connectionId)}`)
+      syncCache('/api/feishu/workflow-defaults')
+      setWorkflowDefaultsOpen(false)
+      dispatchExpensesToast('默认审批信息已保存，下次提交将自动填入。', 'success')
+    } catch (cause) {
+      setWorkflowDefaultsError(errorMessage(cause, '默认审批信息保存失败'))
+    } finally {
+      setWorkflowDefaultsSaving(false)
+    }
   }
   async function confirmFeishuSubmission(reviewedItemIds: string[]) {
     if (!data || !feishuPreview || submissionLocked || submissionInFlight.current) return
@@ -1671,7 +1726,23 @@ export function Workbench({ categories, authUserId = null, isActive = true, sync
       <ModalActions align="end"><Button disabled={receiptAccountLoading || receiptAccountSaving} icon={<Save size={15} />} variant="primary" onClick={() => void persistReceiptAccountSettings()} loading={receiptAccountSaving}>{'保存收款账户'}</Button><Button disabled={receiptAccountSaving} onClick={() => setReceiptAccountOpen(false)}>取消</Button></ModalActions>
     </Modal>
     {data && bindingGroup ? <InvoiceGroupApprovalModal key={`${data.batch.id}:${bindingGroup.id}`} batch={data.batch} group={bindingGroup} title={`关联审批，发票组 ${invoiceGroups.indexOf(bindingGroup) + 1}`} disabled={batchMutationsBlocked} saving={groupSaving} onChange={persistInvoiceGroups} onClose={() => setBindingGroupId(null)} /> : null}
-    <SubmissionReviewModal batchId={data?.batch.id ?? ''} categories={selectableCategories} companyOptionId={feishuCompanyOptionId} connectSelections={feishuConnectSelections} reimbursementPurpose={feishuReimbursementPurpose} workflowValues={feishuWorkflowValues} connectionId={feishuConnectionId} targetLabel={workflowTarget.label} targetApprovalName={workflowTarget.target?.approvalName} error={feishuSubmitError} isRevision={Boolean(data?.batch.feishuRevision)} revision={data?.batch.feishuRevision} items={exportItems} loadingConnection={feishuPreviewLoading} onClearError={() => setFeishuSubmitError('')} onClose={closeSubmissionReview} onRetry={() => void submitToFeishu()} onCompanyOptionChange={setFeishuCompanyOptionId} onConnectSelectionChange={(selectionKey, value) => setFeishuConnectSelections((current) => ({ ...current, [selectionKey]: value }))} onReimbursementPurposeChange={setFeishuReimbursementPurpose} onWorkflowValueChange={(selectionKey, value) => setFeishuWorkflowValues((current) => ({ ...current, [selectionKey]: value }))} onRerecognize={rerecognizeSubmissionReviewItem} onSaveItem={saveSubmissionReviewItem} onSubmit={(reviewedItemIds) => void confirmFeishuSubmission(reviewedItemIds)} open={feishuReviewOpen && Boolean(data)} preview={feishuPreview} submitting={feishuSubmitting} />
+    <SubmissionReviewModal batchId={data?.batch.id ?? ''} categories={selectableCategories} companyOptionId={feishuCompanyOptionId} connectSelections={feishuConnectSelections} reimbursementPurpose={feishuReimbursementPurpose} workflowValues={feishuWorkflowValues} connectionId={feishuConnectionId} targetLabel={workflowTarget.label} targetApprovalName={workflowTarget.target?.approvalName} error={feishuSubmitError} isRevision={Boolean(data?.batch.feishuRevision)} revision={data?.batch.feishuRevision} items={exportItems} loadingConnection={feishuPreviewLoading} onClearError={() => setFeishuSubmitError('')} onClose={closeSubmissionReview} onRetry={() => void submitToFeishu()} onCompanyOptionChange={setFeishuCompanyOptionId} onConnectSelectionChange={(selectionKey, value) => setFeishuConnectSelections((current) => ({ ...current, [selectionKey]: value }))} onReimbursementPurposeChange={setFeishuReimbursementPurpose} onWorkflowValueChange={(selectionKey, value) => setFeishuWorkflowValues((current) => ({ ...current, [selectionKey]: value }))} onOpenWorkflowDefaults={openWorkflowDefaultsSettings} onRerecognize={rerecognizeSubmissionReviewItem} onSaveItem={saveSubmissionReviewItem} onSubmit={(reviewedItemIds) => void confirmFeishuSubmission(reviewedItemIds)} open={feishuReviewOpen && Boolean(data)} preview={feishuPreview} submitting={feishuSubmitting} />
+    {feishuPreview ? (
+      <WorkflowDefaultsModal
+        companyField={feishuPreview.companyField}
+        connectionName={feishuPreview.connectionName}
+        currentCompanyOptionId={feishuCompanyOptionId}
+        currentWorkflowValues={feishuWorkflowValues}
+        error={workflowDefaultsError}
+        open={workflowDefaultsOpen}
+        savedCompanyOptionId={feishuPreview.defaultCompanyOptionId ?? ''}
+        savedWorkflowValues={feishuPreview.defaultWorkflowValues ?? {}}
+        saving={workflowDefaultsSaving}
+        workflowFields={(feishuPreview.workflowFields ?? []).filter((field) => field.placement === 'topLevel')}
+        onClose={() => setWorkflowDefaultsOpen(false)}
+        onSave={persistWorkflowDefaultsSettings}
+      />
+    ) : null}
     {confirmDialog}
   </div>
 }

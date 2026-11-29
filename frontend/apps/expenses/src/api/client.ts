@@ -72,7 +72,25 @@ export interface FeishuConnectOption { instanceCode: string; approvalCode: strin
 export interface FeishuConnectField { groupId?: string; selectedInstanceCode?: string; selectedLabel?: string; widgetId: string; selectionKey: string; name: string; required: boolean; placement: 'topLevel' | 'detailRow'; categories: string[]; options: FeishuConnectOption[]; loadWarning?: string }
 export interface FeishuWorkflowField { widgetId: string; selectionKey: string; name: string; type: 'radio' | 'radioV2' | 'number' | 'amount' | 'input' | 'textarea' | 'date'; required: boolean; placement: 'topLevel' | 'detailRow'; categories: string[]; options: Array<{ value: string; label: string }>; visibleWhen?: { selectionKey: string; values: string[] } }
 export interface FeishuReceiptAccountRequirement { name: string; required: boolean; configured: boolean; visibleWhen?: { selectionKey: string; values: string[] } }
-export interface FeishuPreview { unsupportedInvoiceGroups?: string[]; batchId: string; batchUpdatedAt: string; connectionId: string; connectionName: string; connectionRevision: number; definitionFingerprint?: string; reimbursementPerson: string; totalAmountCents: number; invoiceCount: number; summary: string; details: Array<{ groupId?: string; groupLabel?: string; category: string; reimbursementType: string; amountCents: number; invoiceCount: number }>; submitMode: 'review' | 'automatic'; accountOptionId: string; accountBindingKey?: string; receiptAccount?: FeishuReceiptAccountRequirement; feishuUserId: string; feishuUserName: string; attachments: string[]; itineraryAttachments?: Array<Pick<BatchAttachment, 'id' | 'original_filename' | 'media_type' | 'stored_size_bytes'>>; companyField?: { widgetId: string; name: string; required: boolean; options: Array<{ value: string; label: string }> }; workflowFields?: FeishuWorkflowField[]; connectFields: FeishuConnectField[]; pdfExportSettings: PdfExportSettings; pdfExportSettingsRevision: string; exportDate: string }
+export interface FeishuCompanyField { widgetId: string; name: string; required: boolean; options: Array<{ value: string; label: string }> }
+export interface FeishuWorkflowDefaultsSetting {
+  connectionId: string
+  connectionName: string
+  approvalName?: string
+  companyField?: FeishuCompanyField
+  workflowFields: FeishuWorkflowField[]
+  companyOptionId: string
+  workflowValues: Record<string, string>
+  updatedAt: string
+}
+export interface FeishuWorkflowDefaultsSaveResult {
+  connectionId: string
+  connectionName: string
+  companyOptionId: string
+  workflowValues: Record<string, string>
+  updatedAt: string
+}
+export interface FeishuPreview { unsupportedInvoiceGroups?: string[]; batchId: string; batchUpdatedAt: string; connectionId: string; connectionName: string; connectionRevision: number; definitionFingerprint?: string; reimbursementPerson: string; totalAmountCents: number; invoiceCount: number; summary: string; details: Array<{ groupId?: string; groupLabel?: string; category: string; reimbursementType: string; amountCents: number; invoiceCount: number }>; submitMode: 'review' | 'automatic'; accountOptionId: string; accountBindingKey?: string; receiptAccount?: FeishuReceiptAccountRequirement; feishuUserId: string; feishuUserName: string; attachments: string[]; itineraryAttachments?: Array<Pick<BatchAttachment, 'id' | 'original_filename' | 'media_type' | 'stored_size_bytes'>>; companyField?: FeishuCompanyField; workflowFields?: FeishuWorkflowField[]; defaultCompanyOptionId?: string; defaultWorkflowValues?: Record<string, string>; connectFields: FeishuConnectField[]; pdfExportSettings: PdfExportSettings; pdfExportSettingsRevision: string; exportDate: string }
 export interface FeishuApprovalRecord { id: string; batchId: string; batchTitle: string; connectionId?: string; connectionName?: string; serialNumber?: string; returnReason?: string; submittedBy?: { displayName: string; username: string }; isOwn?: boolean; canOpenDetail?: boolean; canRevise?: boolean; status: 'pending' | 'approved' | 'rejected' | 'canceled' | 'returned'; totalAmountCents: number; invoiceCount: number; submittedAt: string; statusUpdatedAt: string }
 
 interface RequestError extends Error { status?: number }
@@ -180,6 +198,8 @@ export const feishuAuthorizeUrl = (connectionId = '') => apiUrl(`/api/feishu/oau
 export const saveFeishuAccountOption = (connectionId: string, accountOptionId: string) => requestJson<{ identity: FeishuIdentity }>('/api/feishu/identity/account', { method: 'PATCH', body: JSON.stringify({ connectionId, accountOptionId }) })
 export const fetchReceiptAccountSetting = () => requestJson<{ setting: ReceiptAccountSetting }>('/api/feishu/receipt-account')
 export const saveReceiptAccountSetting = (value: string) => requestJson<{ setting: ReceiptAccountSetting }>('/api/feishu/receipt-account', { method: 'PATCH', body: JSON.stringify({ value }) })
+export const fetchFeishuWorkflowDefaults = (connectionId = '') => requestJson<{ setting: FeishuWorkflowDefaultsSetting | null }>(`/api/feishu/workflow-defaults${connectionId ? connectionQuery(connectionId) : ''}`)
+export const saveFeishuWorkflowDefaults = (input: { connectionId?: string; companyOptionId?: string; workflowValues?: Record<string, string> }) => requestJson<{ setting: FeishuWorkflowDefaultsSaveResult }>('/api/feishu/workflow-defaults', { method: 'PATCH', body: JSON.stringify(input) })
 export const fetchFeishuIdentityLinks = (connectionId: string) => requestJson<{ identityLinks: FeishuIdentity[] }>(`/api/feishu/identity-links${connectionQuery(connectionId)}`)
 export const fetchFeishuInbox = () => requestJson<{ approvals: FeishuApprovalRecord[] }>('/api/feishu/inbox')
 export const createFeishuApprovalRevision = (approvalId: string) => requestJson<{ batchId: string }>(`/api/feishu/approvals/${encodeURIComponent(approvalId)}/revision`, { method: 'POST' })

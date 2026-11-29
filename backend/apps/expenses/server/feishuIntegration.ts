@@ -32,6 +32,7 @@ categoryOptionMap,
 definitionFormWidgets,
 hasTopLevelWidgetType,
 hasWidgetType,
+object,
 text,
 widgetById,
 widgetOptionChoices,workflowFields
@@ -513,6 +514,116 @@ export class ExpensesFeishuIntegration {
     try { return { configured: Boolean(this.decrypt(row.encrypted_value).trim()), bindingKey: row.updated_at } }
     catch { return { configured: false, bindingKey: row.updated_at } }
   }
+  private savedWorkflowDefaults(authUserId: string, connectionId: string) {
+    const row = this.db.prepare('select company_option_id, values_json, updated_at from expenses_feishu_user_workflow_defaults where auth_user_id = ? and connection_id = ?')
+      .get(authUserId, connectionId) as { company_option_id: string; values_json: string; updated_at: string } | undefined
+    if (!row) return { companyOptionId: '', workflowValues: {} as Record<string, string>, updatedAt: '' }
+    let workflowValues: Record<string, string> = {}
+    try {
+      const parsed = JSON.parse(row.values_json) as unknown
+      if (object(parsed)) {
+        workflowValues = Object.fromEntries(Object.entries(parsed).flatMap(([key, value]) => {
+          const cleanKey = text(key)
+          const cleanValue = text(value)
+          return cleanKey && cleanValue ? [[cleanKey, cleanValue]] : []
+        }))
+      }
+    } catch { workflowValues = {} }
+    return {
+      companyOptionId: text(row.company_option_id),
+      workflowValues,
+      updatedAt: row.updated_at,
+    }
+  }
+  private resolveWorkflowDefaults(
+    saved: { companyOptionId: string; workflowValues: Record<string, string> },
+    companyField: { options: Array<{ value: string; label: string }> } | undefined,
+    fields: FeishuWorkflowField[],
+  ) {
+    const companyOptionId = companyField && saved.companyOptionId && companyField.options.some((option) => option.value === saved.companyOptionId)
+      ? saved.companyOptionId
+      : ''
+    const workflowValues = Object.fromEntries(fields.flatMap((field) => {
+      const value = text(saved.workflowValues[field.selectionKey])
+      if (!value) return []
+      if (field.options.length && !field.options.some((option) => option.value === value)) return []
+      return [[field.selectionKey, value]]
+    }))
+    return { companyOptionId, workflowValues }
+  }
+  private resolveWorkflowDefaultsConnection(actor: ExpensesActor, connectionIdInput?: unknown) {
+    const requestedId = text(connectionIdInput)
+    if (requestedId) {
+      const connection = this.connection(stableConnectionId(requestedId, false), false)
+      if (!connection || !connection.enabled) throw new HttpError(409, '飞书集成已停用或不存在')
+      return connection
+    }
+    const defaultId = this.resolveDefaultConnection(actor.authUserId).connectionId
+    if (defaultId) {
+      const connection = this.connection(defaultId, false)
+      if (connection?.enabled) return connection
+    }
+    return this.connections().find((connection) => connection.enabled) ?? null
+  }
+  async workflowDefaultsSetting(actor: ExpensesActor, connectionIdInput?: unknown) {
+    const connection = this.resolveWorkflowDefaultsConnection(actor, connectionIdInput)
+    if (!connection) return null
+    const approvalDefinition = await this.api.getApprovalDefinition(connection)
+    const companyWidget = text(connection.fields.company) ? widgetById(approvalDefinition, text(connection.fields.company)) : undefined
+    const companyField = companyWidget ? {
+      widgetId: text(companyWidget.id),
+      name: text(companyWidget.name) || '所属公司',
+      required: true,
+      options: widgetOptionChoices(companyWidget),
+    } : undefined
+    const fields = workflowFields(approvalDefinition, connection.fields, [], {})
+    const saved = this.savedWorkflowDefaults(actor.authUserId, connection.id)
+    const resolved = this.resolveWorkflowDefaults(saved, companyField, fields)
+    return {
+      connectionId: connection.id,
+      connectionName: connection.name,
+      approvalName: connection.approvalName,
+      ...(companyField ? { companyField } : {}),
+      workflowFields: fields,
+      companyOptionId: resolved.companyOptionId,
+      workflowValues: resolved.workflowValues,
+      updatedAt: saved.updatedAt,
+    }
+  }
+  updateWorkflowDefaultsSetting(input: { connectionId?: unknown; companyOptionId?: unknown; workflowValues?: unknown }, actor: ExpensesActor) {
+    const connection = this.resolveWorkflowDefaultsConnection(actor, input.connectionId)
+    if (!connection) throw new HttpError(409, '尚未配置可用的飞书连接')
+    if (input.companyOptionId !== undefined && typeof input.companyOptionId !== 'string') throw new HttpError(400, '默认公司选项格式无效')
+    const companyOptionId = typeof input.companyOptionId === 'string' ? input.companyOptionId.trim() : ''
+    if (companyOptionId.length > 500) throw new HttpError(400, '默认公司选项过长')
+    if (input.workflowValues !== undefined && !object(input.workflowValues)) throw new HttpError(400, '默认审批信息格式无效')
+    const rawEntries = input.workflowValues && object(input.workflowValues) ? Object.entries(input.workflowValues) : []
+    if (rawEntries.length > 100) throw new HttpError(400, '默认审批信息字段过多')
+    const workflowValues: Record<string, string> = {}
+    for (const [rawKey, rawValue] of rawEntries) {
+      if (rawKey.length > 1_000 || typeof rawValue !== 'string' || rawValue.length > 2_000) throw new HttpError(400, '默认审批信息字段内容无效')
+      const cleanKey = rawKey.trim()
+      const cleanValue = rawValue.trim()
+      if (cleanKey && cleanValue) workflowValues[cleanKey] = cleanValue
+    }
+    const timestamp = this.timestamp()
+    this.db.exec('begin immediate')
+    try {
+      this.db.prepare(`insert into expenses_feishu_user_workflow_defaults(auth_user_id,connection_id,company_option_id,values_json,updated_at) values(?,?,?,?,?)
+        on conflict(auth_user_id,connection_id) do update set company_option_id=excluded.company_option_id,values_json=excluded.values_json,updated_at=excluded.updated_at`
+      ).run(actor.authUserId, connection.id, companyOptionId, JSON.stringify(workflowValues), timestamp)
+      this.db.prepare('insert into expenses_audit_logs (id, actor_auth_user_id, actor_display_name, action, category_name, summary, created_at) values (?, ?, ?, ?, ?, ?, ?)')
+        .run(randomUUID(), actor.authUserId, actor.displayName, 'feishu_workflow_defaults_updated', connection.id, `更新本人飞书审批信息默认设置（${connection.name}）`, timestamp)
+      this.db.exec('commit')
+    } catch (error) { this.db.exec('rollback'); throw error }
+    return {
+      connectionId: connection.id,
+      connectionName: connection.name,
+      companyOptionId,
+      workflowValues,
+      updatedAt: timestamp,
+    }
+  }
   canonicalEventTargets() { return canonicalEventTargets(this.db, this.credentialCodec) }
   queueVerifiedEvent(value: unknown, routeConnectionId: string) {
     return queueVerifiedEvent(this.db, this.credentialCodec, value, routeConnectionId, () => this.timestamp())
@@ -803,7 +914,9 @@ export class ExpensesFeishuIntegration {
       ? this.receiptAccountSnapshot(actor.authUserId)
       : null
     if (!forGrouping && !accountRequirement && !identity.accountOptionId) throw new HttpError(409, '请先配置飞书收款账户选项')
-    return { ...preview, details: normalizedDetails, batchId, batchUpdatedAt: detail.batch.updated_at, connectionId: connection.id, connectionName: connection.name, connectionRevision: connection.revision, definitionFingerprint: approvalDefinitionFingerprint(approvalDefinition), submitMode: connection.submitMode, accountOptionId: identity.accountOptionId, accountBindingKey: receiptAccount?.bindingKey ?? receiptAccountState?.bindingKey ?? identity.updatedAt, ...(accountRequirement ? { receiptAccount: { ...accountRequirement, configured: receiptAccountState!.configured } } : {}), feishuUserId: identity.feishuUserId, feishuUserName: identity.feishuUserName, attachments: ['报销明细.xlsx', '报销附件.pdf', ...itineraryAttachments.map((attachment) => attachment.original_filename)], itineraryAttachments, fields: definition.fields, widgetTypes: definition.widgetTypes, companyField, workflowFields: workflow, connectFields, unsupportedInvoiceGroups, exportDate: reimbursementDate(this.options.now?.() ?? new Date()) }
+    const savedDefaults = this.savedWorkflowDefaults(actor.authUserId, connection.id)
+    const resolvedDefaults = this.resolveWorkflowDefaults(savedDefaults, companyField, workflow)
+    return { ...preview, details: normalizedDetails, batchId, batchUpdatedAt: detail.batch.updated_at, connectionId: connection.id, connectionName: connection.name, connectionRevision: connection.revision, definitionFingerprint: approvalDefinitionFingerprint(approvalDefinition), submitMode: connection.submitMode, accountOptionId: identity.accountOptionId, accountBindingKey: receiptAccount?.bindingKey ?? receiptAccountState?.bindingKey ?? identity.updatedAt, ...(accountRequirement ? { receiptAccount: { ...accountRequirement, configured: receiptAccountState!.configured } } : {}), feishuUserId: identity.feishuUserId, feishuUserName: identity.feishuUserName, attachments: ['报销明细.xlsx', '报销附件.pdf', ...itineraryAttachments.map((attachment) => attachment.original_filename)], itineraryAttachments, fields: definition.fields, widgetTypes: definition.widgetTypes, companyField, workflowFields: workflow, defaultCompanyOptionId: resolvedDefaults.companyOptionId, defaultWorkflowValues: resolvedDefaults.workflowValues, connectFields, unsupportedInvoiceGroups, exportDate: reimbursementDate(this.options.now?.() ?? new Date()) }
   }
   private async validateConnectSelection(connection: FeishuConnection, feishuUserId: string, field: Awaited<ReturnType<ExpensesFeishuIntegration['preview']>>['connectFields'][number], instanceCode: string) {
     const option = field.options.find((candidate) => candidate.instanceCode === instanceCode)

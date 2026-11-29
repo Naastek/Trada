@@ -852,6 +852,11 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
 .submission-review__connect-fields > header > div { display: grid; gap: 2px; }
 .submission-review__connect-fields > header strong { font-size: 12px; }
 .submission-review__connect-fields > header small { color: var(--color-text-muted); font-size: 12px; }
+.submission-review__connect-fields > header .text-action { font-size: 12px; white-space: nowrap; }
+.workflow-defaults-fields { display: grid; gap: 12px; }
+.workflow-defaults-modal { width: min(520px, calc(100vw - 32px)); }
+.workflow-defaults-modal__actions { width: 100%; }
+.workflow-defaults-modal__fill-current { margin-right: auto; }
 .submission-review__connect-fields > div { display: grid; grid-template-columns: minmax(88px, 128px) minmax(0, 1fr); align-items: center; gap: 8px; color: var(--color-text-secondary); font-size: 12px; }
 .submission-review__connect-fields > div .field { display: contents; }
 .submission-review__connect-fields > div small { grid-column: 2; color: var(--color-danger); }

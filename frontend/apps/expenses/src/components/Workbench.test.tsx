@@ -7,7 +7,7 @@ import { selectChoice } from '../testChoice'
 import { EXPENSES_TOAST_EVENT } from './toastEvents'
 import { createWorkbenchTestFixture } from './workbenchTestFixture'
 
-const api = vi.hoisted(() => ({ batchAttachmentFileUrl: vi.fn(() => '/itinerary.pdf'), batchItemFileUrl: vi.fn(() => '/preview.pdf'), batchItemReadablePreviewUrl: vi.fn(() => '/readable-preview.png'), createBatch: vi.fn(), deleteBatch: vi.fn(), deleteBatchAttachment: vi.fn(), deleteBatchItem: vi.fn(), downloadBatchExport: vi.fn(), fetchBatch: vi.fn(), fetchBatches: vi.fn(), fetchFeishuStatus: vi.fn(), fetchBatchExpenseTypes: vi.fn(), fetchFeishuOptions: vi.fn(async () => ({ categoryOptions: [] })), fetchFeishuTargets: vi.fn(), updateBatchFeishuTarget: vi.fn(), fetchReceiptAccountSetting: vi.fn(), isRuleWritePartialFailure: vi.fn((value: unknown) => typeof value === 'object' && value !== null && 'status' in value && value.status === 503), previewFeishuSubmission: vi.fn(), reconcileFeishuSubmission: vi.fn(), recognizeMissingBatchItems: vi.fn(), reclassifyItem: vi.fn(), reclassifyItems: vi.fn(), renameBatch: vi.fn(), reorderItems: vi.fn(), rerecognizeBatchItem: vi.fn(), resolveException: vi.fn(), saveReceiptAccountSetting: vi.fn(), saveInvoiceGroups: vi.fn(), fetchInvoiceGroupOptions: vi.fn(), requestErrorStatus: vi.fn(), submitFeishuApproval: vi.fn(), updateBatchItem: vi.fn(), uploadBatchAttachments: vi.fn(), uploadBatchItems: vi.fn() }))
+const api = vi.hoisted(() => ({ batchAttachmentFileUrl: vi.fn(() => '/itinerary.pdf'), batchItemFileUrl: vi.fn(() => '/preview.pdf'), batchItemReadablePreviewUrl: vi.fn(() => '/readable-preview.png'), createBatch: vi.fn(), deleteBatch: vi.fn(), deleteBatchAttachment: vi.fn(), deleteBatchItem: vi.fn(), downloadBatchExport: vi.fn(), fetchBatch: vi.fn(), fetchBatches: vi.fn(), fetchFeishuStatus: vi.fn(), fetchBatchExpenseTypes: vi.fn(), fetchFeishuOptions: vi.fn(async () => ({ categoryOptions: [] })), fetchFeishuTargets: vi.fn(), updateBatchFeishuTarget: vi.fn(), fetchReceiptAccountSetting: vi.fn(), isRuleWritePartialFailure: vi.fn((value: unknown) => typeof value === 'object' && value !== null && 'status' in value && value.status === 503), previewFeishuSubmission: vi.fn(), reconcileFeishuSubmission: vi.fn(), recognizeMissingBatchItems: vi.fn(), reclassifyItem: vi.fn(), reclassifyItems: vi.fn(), renameBatch: vi.fn(), reorderItems: vi.fn(), rerecognizeBatchItem: vi.fn(), resolveException: vi.fn(), saveFeishuWorkflowDefaults: vi.fn(), saveReceiptAccountSetting: vi.fn(), saveInvoiceGroups: vi.fn(), fetchInvoiceGroupOptions: vi.fn(), requestErrorStatus: vi.fn(), submitFeishuApproval: vi.fn(), updateBatchItem: vi.fn(), uploadBatchAttachments: vi.fn(), uploadBatchItems: vi.fn() }))
 vi.mock('../api/client', () => api)
 
 const { batch, autoItem, renderLoaded, uploadInput, uploadFile, loadReviewPreview, openDetail, registerMainHooks } = createWorkbenchTestFixture(api, Workbench, ToastProvider)
@@ -387,6 +387,86 @@ describe('Workbench', () => {
       reviewedItemIds: [autoItem.id],
       workflowValues: {},
     }))
+  })
+
+  it('backfills saved personal workflow defaults on preview and lets the user update them from the review modal', async () => {
+    const guanghuiBatch = { ...batch, feishu_target_connection_id: 'guanghui', feishu_target_approval_code: 'approval-guanghui' }
+    const guanghuiPreview = {
+      batchId: guanghuiBatch.id,
+      batchUpdatedAt: guanghuiBatch.updated_at,
+      connectionId: 'guanghui',
+      connectionName: '广荟食品',
+      connectionRevision: 2,
+      reimbursementPerson: 'Operator',
+      totalAmountCents: 4800,
+      invoiceCount: 1,
+      summary: '报销人：Operator',
+      details: [{ category: '交通费', reimbursementType: '市内交通', amountCents: 4800, invoiceCount: 1 }],
+      submitMode: 'review' as const,
+      accountOptionId: 'bank-option',
+      accountBindingKey: 'account-v1',
+      workflowFields: [
+        { widgetId: 'business-type', selectionKey: 'business-type', name: '业务类型', type: 'radioV2' as const, required: true, placement: 'topLevel' as const, categories: [], options: [{ value: 'daily', label: '日常费用' }, { value: 'project', label: '项目费用' }] },
+        { widgetId: 'reimbursement-method', selectionKey: 'reimbursement-method', name: '报销方式', type: 'radioV2' as const, required: true, placement: 'topLevel' as const, categories: [], options: [{ value: 'personal', label: '个人报销' }] },
+      ],
+      defaultWorkflowValues: { 'business-type': 'daily' },
+      feishuUserId: 'guanghui-operator',
+      feishuUserName: '广荟操作员',
+      attachments: ['报销明细.xlsx'],
+      itineraryAttachments: [],
+      connectFields: [],
+      pdfExportSettings: { separator: '/', fields: ['sequence' as const, 'filename' as const, 'category' as const, 'amount' as const] },
+      pdfExportSettingsRevision: 'pdf-v1',
+      exportDate: '2026-07-25',
+    }
+    setTargets({
+      connections: [{ id: 'guanghui', name: '广荟食品', enabled: true, submitMode: 'review' }],
+      identities: [{ connectionId: 'guanghui', authUserId: 'user-1' }], defaultConnectionId: 'guanghui',
+    })
+    api.fetchBatches.mockResolvedValue({ batches: [guanghuiBatch] })
+    api.previewFeishuSubmission.mockResolvedValue(guanghuiPreview)
+    api.saveFeishuWorkflowDefaults.mockResolvedValue({
+      setting: {
+        connectionId: 'guanghui',
+        connectionName: '广荟食品',
+        companyOptionId: '',
+        workflowValues: { 'business-type': 'project', 'reimbursement-method': 'personal' },
+        updatedAt: '2026-07-25T10:00:00.000Z',
+      },
+    })
+    api.submitFeishuApproval.mockResolvedValue({ instanceCode: 'instance-defaults', status: 'submitted', duplicate: false, localAuditPending: false })
+    renderLoaded({ batch: guanghuiBatch, items: [autoItem], exceptions: [] }, { activeBatchId: guanghuiBatch.id })
+
+    await waitFor(() => expect(screen.getByRole('button', { name: '核对并提交飞书报销' })).toBeEnabled())
+    fireEvent.click(screen.getByRole('button', { name: '核对并提交飞书报销' }))
+    expect(await screen.findByRole('heading', { name: '流程信息与发票核对' })).toBeInTheDocument()
+
+    // Backfilled default value is already selected in the review modal
+    expect(screen.getByLabelText(/业务类型/)).toHaveTextContent('日常费用')
+
+    // Open quick settings modal from the right of「广荟食品审批信息」
+    fireEvent.click(screen.getByRole('button', { name: '设置广荟食品默认审批信息' }))
+    const defaultsDialog = await screen.findByRole('dialog', { name: '广荟食品默认审批信息' })
+    selectChoice(within(defaultsDialog).getByLabelText('业务类型'), 'project')
+    selectChoice(within(defaultsDialog).getByLabelText('报销方式'), 'personal')
+    fireEvent.click(within(defaultsDialog).getByRole('button', { name: '保存默认设置' }))
+
+    await waitFor(() => expect(api.saveFeishuWorkflowDefaults).toHaveBeenCalledWith({
+      connectionId: 'guanghui',
+      companyOptionId: '',
+      workflowValues: { 'business-type': 'project', 'reimbursement-method': 'personal' },
+    }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '广荟食品默认审批信息' })).not.toBeInTheDocument())
+
+    loadReviewPreview()
+    fireEvent.click(screen.getByRole('button', { name: '确认本张无误' }))
+    fireEvent.click(screen.getByRole('button', { name: '提交至「费用报销」' }))
+
+    await waitFor(() => expect(api.submitFeishuApproval).toHaveBeenCalledWith(guanghuiBatch.id, expect.objectContaining({
+      connectionId: 'guanghui',
+      reviewedItemIds: [autoItem.id],
+      workflowValues: { 'business-type': 'project', 'reimbursement-method': 'personal' },
+    })))
   })
 
   it('hides stale workflow fields when the returned Feishu preview does not match the batch connection', async () => {

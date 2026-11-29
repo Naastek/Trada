@@ -7,8 +7,8 @@ export function requiredCapabilities(request: Pick<Request, 'method' | 'path'>):
   const method = request.method === 'HEAD' ? 'GET' : request.method
   if (method === 'GET' && ['/capabilities', '/rules/state'].includes(path)) return []
   // Personal identity connection does not grant any reimbursement action.
-  if (method === 'GET' && ['/identity-connections', '/feishu/status', '/feishu/setup-status', '/feishu/options', '/feishu/targets', '/feishu/oauth/authorize', '/feishu/oauth/callback', '/feishu/receipt-account'].includes(path)) return []
-  if (method === 'PATCH' && ['/feishu/identity/account', '/feishu/receipt-account'].includes(path) || method === 'POST' && path === '/feishu/identity/native-account/sync') return []
+  if (method === 'GET' && ['/identity-connections', '/feishu/status', '/feishu/setup-status', '/feishu/options', '/feishu/targets', '/feishu/oauth/authorize', '/feishu/oauth/callback', '/feishu/receipt-account', '/feishu/workflow-defaults'].includes(path)) return []
+  if (method === 'PATCH' && ['/feishu/identity/account', '/feishu/receipt-account', '/feishu/workflow-defaults'].includes(path) || method === 'POST' && path === '/feishu/identity/native-account/sync') return []
   if (method === 'GET' && path === '/feishu/inbox') return ['approvals.view']
   if (method === 'POST' && /^\/feishu\/approvals\/[^/]+\/revision$/.test(path)) return ['approvals.view', 'batches.create']
   if (/^\/batches(?:\/|$)/.test(path)) {

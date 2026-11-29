@@ -2,9 +2,9 @@ import { requestErrorMessage } from '../errorMessage'
 import { connectOptionLabel } from './connectOptionLabel'
 import { ScrollArea } from '@trada/ui/scrollArea'
 import type { ReviewEvidenceField } from './InvoicePdfReview'
-import { AlertTriangle, Check, CheckCircle2, ChevronDown, ChevronUp, Pencil, Save, Send, X } from 'lucide-react'
+import { AlertTriangle, Check, CheckCircle2, ChevronDown, ChevronUp, Pencil, Save, Send, Settings, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Button, IconButton } from '@trada/ui/controls'
+import { Button, IconButton, TextAction } from '@trada/ui/controls'
 import { Field, NumericField, SelectField, TextAreaField } from '@trada/ui/form'
 import { Modal } from '@trada/ui/surfaces'
 import { ErrorState, LoadingState } from '@trada/ui/states'
@@ -81,6 +81,7 @@ export function SubmissionReviewModal({
   onConnectSelectionChange,
   onReimbursementPurposeChange,
   onWorkflowValueChange,
+  onOpenWorkflowDefaults,
   onRerecognize,
   onSaveItem,
   onSubmit,
@@ -109,6 +110,7 @@ export function SubmissionReviewModal({
   onConnectSelectionChange: (selectionKey: string, value: string) => void
   onReimbursementPurposeChange: (value: string) => void
   onWorkflowValueChange: (selectionKey: string, value: string) => void
+  onOpenWorkflowDefaults?: () => void
   onRerecognize: (item: BatchItem, category: string) => Promise<BatchItem>
   onSaveItem: (item: BatchItem, input: { classification_category: string; amount: number; invoice_type: '普通发票' | '增值税专用发票'; tax_amount: number | null; note: string }) => Promise<BatchItem>
   onSubmit: (reviewedItemIds: string[]) => void
@@ -572,9 +574,24 @@ export function SubmissionReviewModal({
             ) : null}
           </section>
 
-          {preview.companyField ? <section className="submission-review__connect-fields submission-review__company-field"><strong>提交信息</strong><div><SelectField disabled={mutationsDisabled} emptyLabel={preview.companyField.options.length ? `请选择${preview.companyField.name}` : `当前流程没有可选的${preview.companyField.name}`} label={preview.companyField.name} options={preview.companyField.options} required={preview.companyField.required} sortOptions={false} value={companyOptionId} wrapOptionLabels onChange={onCompanyOptionChange} />{preview.companyField.options.length === 0 ? <small>当前飞书连接的审批定义未返回可选公司，请系统管理员重新读取并检查审批定义。</small> : null}</div></section> : null}
+          {preview.companyField ? <section className="submission-review__connect-fields submission-review__company-field">
+            {visibleWorkflowFields.length === 0 && onOpenWorkflowDefaults ? (
+              <header>
+                <strong>提交信息</strong>
+                <TextAction aria-label={`设置${preview.connectionName}默认审批信息`} disabled={mutationsDisabled} icon={<Settings aria-hidden="true" size={14} />} onClick={onOpenWorkflowDefaults}>默认设置</TextAction>
+              </header>
+            ) : <strong>提交信息</strong>}
+            <div><SelectField disabled={mutationsDisabled} emptyLabel={preview.companyField.options.length ? `请选择${preview.companyField.name}` : `当前流程没有可选的${preview.companyField.name}`} label={preview.companyField.name} options={preview.companyField.options} required={preview.companyField.required} sortOptions={false} value={companyOptionId} wrapOptionLabels onChange={onCompanyOptionChange} />{preview.companyField.options.length === 0 ? <small>当前飞书连接的审批定义未返回可选公司，请系统管理员重新读取并检查审批定义。</small> : null}</div>
+          </section> : null}
 
-          {visibleWorkflowFields.length ? <section className="submission-review__connect-fields submission-review__workflow-fields"><strong>{preview.connectionName}审批信息</strong>{visibleWorkflowFields.map((field) => {
+          {visibleWorkflowFields.length ? <section className="submission-review__connect-fields submission-review__workflow-fields">
+            <header>
+              <strong>{preview.connectionName}审批信息</strong>
+              {onOpenWorkflowDefaults && (preview.companyField || preview.workflowFields?.some((field) => field.placement === 'topLevel')) ? (
+                <TextAction aria-label={`设置${preview.connectionName}默认审批信息`} disabled={mutationsDisabled} icon={<Settings aria-hidden="true" size={14} />} onClick={onOpenWorkflowDefaults}>默认设置</TextAction>
+              ) : null}
+            </header>
+            {visibleWorkflowFields.map((field) => {
             const label = field.categories.length ? `${field.categories.join('、')}，${field.name}` : field.name
             return <div key={field.selectionKey}>{field.options.length
               ? <SelectField disabled={mutationsDisabled} emptyLabel={`请选择${field.name}`} label={label} options={field.options} required={field.required} sortOptions={false} value={workflowValues[field.selectionKey] ?? ''} wrapOptionLabels onChange={(value) => onWorkflowValueChange(field.selectionKey, value)} />

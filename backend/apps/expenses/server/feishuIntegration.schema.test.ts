@@ -889,4 +889,62 @@ describe('Expenses Feishu integration', () => {
     await expect(integration.preview('batch-1', actor)).rejects.toThrow('审批定义中找不到以下控件：account')
     integration.close()
   })
+
+  it('stores per-user workflow defaults per connection, filters stale options, and backfills them on preview', async () => {
+    const { api, integration, repository } = await fixture()
+    const definition = guanghuiDefinition()
+    const account = definition.form.find((widget) => widget.id === config().fields.account)!
+    account.type = 'radioV2'
+    account.option = [{ value: 'bank-option-1', text: '工资卡' }]
+    api.getApprovalDefinition.mockResolvedValue(definition)
+    integration.saveConnection({
+      ...config(),
+      id: 'guanghui',
+      name: '广荟食品',
+      appId: 'cli_guanghui',
+      appSecret: 'guanghui-secret',
+      fields: { ...config().fields, company: '', detailAmount: 'guanghui-total-amount' },
+    }, admin)
+    await integration.upsertIdentityLink({ connectionId: 'guanghui', authUserId: actor.authUserId, feishuUserId: 'guanghui-user', feishuUserName: '广荟用户', accountOptionId: 'bank-option-1' }, admin)
+
+    const initial = await integration.workflowDefaultsSetting(actor, 'guanghui')
+    expect(initial).toMatchObject({
+      connectionId: 'guanghui',
+      connectionName: '广荟食品',
+      companyOptionId: '',
+      workflowValues: {},
+    })
+    expect(initial?.workflowFields.map((field) => field.name)).toEqual(expect.arrayContaining(['公司名称', '业务类型', '报销方式']))
+
+    const saved = integration.updateWorkflowDefaultsSetting({
+      connectionId: 'guanghui',
+      workflowValues: {
+        'guanghui-company': 'guanghui-food',
+        'guanghui-business-type': 'daily-expense',
+        'guanghui-reimbursement-method': 'stale-option-id',
+      },
+    }, actor)
+    expect(saved.workflowValues).toEqual({
+      'guanghui-company': 'guanghui-food',
+      'guanghui-business-type': 'daily-expense',
+      'guanghui-reimbursement-method': 'stale-option-id',
+    })
+
+    const reloaded = await integration.workflowDefaultsSetting(actor, 'guanghui')
+    expect(reloaded?.workflowValues).toEqual({
+      'guanghui-company': 'guanghui-food',
+      'guanghui-business-type': 'daily-expense',
+    })
+
+    const anotherUser = await integration.workflowDefaultsSetting({ ...actor, authUserId: 'another-user' }, 'guanghui')
+    expect(anotherUser?.workflowValues).toEqual({})
+
+    integration.selectBatchTarget('batch-1', 'guanghui', repository.getBatch('batch-1', actor.authUserId)!.updated_at, actor)
+    const preview = await integration.preview('batch-1', actor, 'guanghui')
+    expect(preview.defaultWorkflowValues).toEqual({
+      'guanghui-company': 'guanghui-food',
+      'guanghui-business-type': 'daily-expense',
+    })
+    integration.close()
+  })
 })

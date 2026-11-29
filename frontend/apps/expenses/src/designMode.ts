@@ -587,6 +587,18 @@ export function createExpensesDesignModeFetch(): typeof fetch {
         ? { value: '户名：\n收款人账号：\n收款人账号开户行：', configured: false, updatedAt: '' }
         : { value: '户名：张三\n收款人账号：6222 0000 0000 1234\n收款人账号开户行：中国工商银行徐汇支行', configured: true, updatedAt: '2026-07-24T08:00:00.000Z' } })
     })
+    if (pathname === '/api/feishu/workflow-defaults') return respondForMethod(method, ['GET', 'PATCH'], () => jsonResponse({
+      setting: {
+        connectionId: designConnection.id,
+        connectionName: designConnection.name,
+        approvalName: designConnection.approvalName,
+        companyField: designPreview.companyField,
+        workflowFields: designPreview.workflowFields ?? [],
+        companyOptionId: designPreview.companyField?.options[0]?.value ?? '',
+        workflowValues: {},
+        updatedAt: '2026-07-24T08:00:00.000Z',
+      },
+    }))
     if (pathname === '/api/feishu/inbox') return respondForMethod(method, ['GET'], () => jsonResponse({ approvals: [
       { id: 'design-approval-1', batchId: designBatch.id, batchTitle: '上海出差报销', submittedBy: { displayName: designAccount.displayName, username: designAccount.username }, isOwn: true, canOpenDetail: true, status: 'approved', totalAmountCents: 286450, invoiceCount: 8, submittedAt: '2026-07-18T03:00:00.000Z', statusUpdatedAt: '2026-07-18T03:10:00.000Z' },
       { id: 'design-approval-2', batchId: 'design-batch-2', batchTitle: '客户拜访报销', submittedBy: { displayName: '李四', username: 'li-si' }, isOwn: false, canOpenDetail: false, status: 'pending', totalAmountCents: 98600, invoiceCount: 3, submittedAt: '2026-07-17T07:30:00.000Z', statusUpdatedAt: '2026-07-17T07:30:00.000Z' },

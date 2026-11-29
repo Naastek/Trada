@@ -145,6 +145,25 @@ export function registerExpensesFeishuRoutes(app: express.Express, ctx: Pick<Exp
       response.json({ setting: options.feishuIntegration.updateReceiptAccountSetting(payload.value, actor) })
     } catch (error) { next(error) }
   })
+  app.get('/api/feishu/workflow-defaults', async (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      if (!options.feishuIntegration) throw new HttpError(503, '飞书集成尚未启用')
+      response.json({ setting: await options.feishuIntegration.workflowDefaultsSetting(actor, explicitConnectionId(request.query.connectionId)) })
+    } catch (error) { next(error) }
+  })
+  app.patch('/api/feishu/workflow-defaults', (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      if (!options.feishuIntegration) throw new HttpError(503, '飞书集成尚未启用')
+      const payload = isPlainObject(request.body) ? request.body : {}
+      response.json({ setting: options.feishuIntegration.updateWorkflowDefaultsSetting({
+        connectionId: explicitConnectionId(payload.connectionId),
+        companyOptionId: payload.companyOptionId,
+        workflowValues: payload.workflowValues,
+      }, actor) })
+    } catch (error) { next(error) }
+  })
   app.post('/api/feishu/identity/native-account/sync', async (request, response, next) => {
     try {
       void response
