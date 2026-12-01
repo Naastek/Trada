@@ -55,11 +55,14 @@ def references(deploy, journal=None, *, proc_root=Path('/proc'), config_paths=No
 
     roots = {current}
 
-    def retain(candidate, label):
+    def retain(candidate, label, *, allow_missing=False):
         require(isinstance(candidate, str) and os.path.isabs(candidate) and os.path.normpath(candidate) == candidate, f'{label}路径非法')
         target = Path(candidate)
         if target.parent == releases:
-            require(RELEASE_NAME.fullmatch(target.name) and target.is_dir() and not target.is_symlink() and target.resolve() == target, f'{label}越界或失效')
+            require(RELEASE_NAME.fullmatch(target.name), f'{label}越界或失效')
+            if allow_missing and not target.exists() and not target.is_symlink():
+                return
+            require(target.is_dir() and not target.is_symlink() and target.resolve() == target, f'{label}越界或失效')
             roots.add(str(target))
 
     retained_file = current_path / '.trada-retained-backend-roots'
@@ -67,7 +70,29 @@ def references(deploy, journal=None, *, proc_root=Path('/proc'), config_paths=No
         require(retained_file.is_file() and not retained_file.is_symlink() and retained_file.resolve() == retained_file, '后端依赖清单不安全')
         for line in retained_file.read_text().splitlines():
             if line:
-                retain(line, '后端前驱根')
+                retain(line, '后端前驱根', allow_missing=True)
+
+    state_file = deploy / 'state.json'
+    if state_file.exists():
+        state = read_regular_json(state_file, '发布状态')
+        require(isinstance(state, dict) and state.get('schemaVersion') == 1, '发布状态格式非法')
+        for field in ('currentRelease', 'previousRelease'):
+            rel_id = state.get(field)
+            if isinstance(rel_id, str) and rel_id:
+                require(RELEASE_NAME.fullmatch(rel_id), f'发布状态 {field} 非法')
+                candidate = releases / rel_id
+                if candidate.exists():
+                    retain(str(candidate), f'发布状态 {field}')
+        apps = state.get('apps') or {}
+        require(isinstance(apps, dict), '发布状态 apps 非法')
+        for entry in apps.values():
+            if isinstance(entry, dict):
+                rel_id = entry.get('backendRelease')
+                if isinstance(rel_id, str) and rel_id:
+                    require(RELEASE_NAME.fullmatch(rel_id), '发布状态 backendRelease 非法')
+                    candidate = releases / rel_id
+                    if candidate.exists():
+                        retain(str(candidate), '发布状态 backendRelease')
 
     overlay_file = deploy / 'frontend-source.json'
     if overlay_file.exists():

@@ -498,7 +498,9 @@ prune_trada_checkpoints() {
     pair="$richer_root/deploy-$id"
     case "${backup_kind[$id]}" in
       full)
-        if [[ "${backup_coverage[$id]:-}" != identity-complete ||
+        if [[ "${backup_coverage[$id]:-}" == unified-complete ]]; then
+          :
+        elif [[ "${backup_coverage[$id]:-}" != identity-complete ||
               "${quiesced_coverage[$id]:-}" != identity-complete || ! -d "$pair" ]]; then
           checkpoint_incomplete["$id"]=1
         fi ;;

@@ -84,6 +84,30 @@ class PruneTradaRollbacksTest(unittest.TestCase):
             self.assertEqual(result['deleted'], [])
         self.assertEqual(len(list(self.rollbacks.iterdir())), 5)
 
+    def test_protects_releases_referenced_by_state_json(self):
+        current_rel = make_release_name(40)
+        prev_rel = make_release_name(41)
+        app_rel = make_release_name(42)
+        (self.deploy / 'state.json').write_text(json.dumps({
+            'schemaVersion': 1,
+            'currentRelease': current_rel,
+            'previousRelease': prev_rel,
+            'apps': {
+                'pacta': {'backendRelease': app_rel},
+            },
+        }), encoding='utf-8')
+        for idx, name in enumerate((current_rel, prev_rel, app_rel)):
+            self._create_rollback(name, 100 + idx)
+        ordinary = [make_release_name(50 + i) for i in range(4)]
+        for i, name in enumerate(ordinary):
+            self._create_rollback(name, 200 + i)
+        result = m.prune_rollbacks(self.deploy, keep=1, folio_pending=self.folio_pending)
+        self.assertEqual(result['status'], 'complete')
+        self.assertEqual(result['protected'], 3)
+        self.assertEqual(set(result['deleted']), set(ordinary[:3]))
+        for name in (current_rel, prev_rel, app_rel, ordinary[3]):
+            self.assertTrue((self.rollbacks / name).exists())
+
     def test_skips_when_pending_marker_exists(self):
         for i in range(5):
             self._create_rollback(make_release_name(30 + i), 200 + i)

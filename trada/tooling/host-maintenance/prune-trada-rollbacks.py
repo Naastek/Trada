@@ -39,6 +39,19 @@ def active_protected_names(deploy_root: Path) -> set[str]:
             protected.add(current.resolve(strict=True).name)
         except OSError:
             pass
+    state_file = deploy_root / 'state.json'
+    if state_file.is_file() and not state_file.is_symlink():
+        try:
+            state = json.loads(state_file.read_text(encoding='utf-8'))
+            for field in ('currentRelease', 'previousRelease'):
+                rel_id = state.get(field)
+                if isinstance(rel_id, str) and rel_id:
+                    protected.add(rel_id)
+            for entry in (state.get('apps') or {}).values():
+                if isinstance(entry, dict) and isinstance(entry.get('backendRelease'), str) and entry['backendRelease']:
+                    protected.add(entry['backendRelease'])
+        except (OSError, ValueError):
+            raise ValueError('unreadable state.json')
     frontend_source = deploy_root / 'frontend-source.json'
     if frontend_source.is_file() and not frontend_source.is_symlink():
         try:
