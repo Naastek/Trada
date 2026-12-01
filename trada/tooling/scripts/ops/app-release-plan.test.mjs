@@ -240,3 +240,11 @@ test('docs/previews assets and browser test HTML fixtures stay within frontend h
   assert.equal(combined.mode, 'frontend')
   assert.equal(combined.apps.length, manifest.apps.filter((app) => app.runtimeEnabled).length)
 })
+
+test('frontend integration CSS stylesheets stay within scoped frontend hot-swap', () => {
+  const result = plan('frontend/integrations/logisticsDraftWorkbench/draftWorkbench.css')
+  assert.equal(result.mode, 'frontend')
+  assert.deepEqual(result.apps, ['formdesk', 'pacta'])
+  assert.ok(result.reasons.includes('shared-frontend-integration-source'))
+  assert.ok(!result.reasons.includes('unknown-path-changed'))
+})
