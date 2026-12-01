@@ -15,4 +15,4 @@ import './styles.css'
 installMobileRefresh()
 
 const previewController = createBrowserPreviewController()
-createRoot(document.getElementById('root')!).render(<StrictMode><ToastProvider eventName={TOAST_EVENT}>{previewController ? <ReadOnlyPreviewBoundary controller={previewController} appKey="label" blockedReason="保存的标签模板属于个人资料，不能在模拟中查看。"><App /></ReadOnlyPreviewBoundary> : <App />}</ToastProvider></StrictMode>)
+createRoot(document.getElementById('root')!).render(<StrictMode><ToastProvider eventName={TOAST_EVENT}>{previewController ? <ReadOnlyPreviewBoundary controller={previewController} appKey="label"><App /></ReadOnlyPreviewBoundary> : <App />}</ToastProvider></StrictMode>)

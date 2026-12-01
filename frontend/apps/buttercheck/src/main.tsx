@@ -14,4 +14,4 @@ import './styles.css'
 installMobileRefresh()
 
 const previewController = createBrowserPreviewController()
-createRoot(document.getElementById('root')!).render(<StrictMode><ToastProvider eventName="buttercheck:toast">{previewController ? <ReadOnlyPreviewBoundary controller={previewController} appKey="buttercheck" blockedReason="核对原件和结果只属于原登录会话，不能在模拟中查看。"><App /></ReadOnlyPreviewBoundary> : <App />}</ToastProvider></StrictMode>)
+createRoot(document.getElementById('root')!).render(<StrictMode><ToastProvider eventName="buttercheck:toast">{previewController ? <ReadOnlyPreviewBoundary controller={previewController} appKey="buttercheck"><App /></ReadOnlyPreviewBoundary> : <App />}</ToastProvider></StrictMode>)

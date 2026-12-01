@@ -23,7 +23,7 @@ export function ReadOnlyPreviewBanner({ targetName, actorName, expiresAt, expire
     <div className="readonly-preview-banner__identity" role="status">
       <strong>{expired ? '只读模拟已到期' : `只读模拟：${targetName}`}</strong>
       <span className="readonly-preview-banner__session"><span>实际登录：{actorName}</span>{!expired && time ? <span><time dateTime={expiresAt}>{time}</time> 到期</span> : null}</span>
-      <span>无法修改数据；部分私人内容不可查看</span>
+      <span>无法修改数据；密码与登录安全设置不可查看</span>
     </div>
     <Button disabled={busy} onClick={onExit}>{busy ? '正在退出…' : '退出模拟'}</Button>
     {error ? <p className="readonly-preview-banner__error" role="alert">{error}</p> : null}
@@ -46,7 +46,7 @@ export function ReadOnlyPreviewDialog({ open, onClose, accounts, selectedAccount
     <SelectField label="用户" value={selectedAccountId} onChange={onSelectAccount}
       options={accounts.map((account) => ({ value: account.accountId, label: account.displayName ? `${account.displayName}（${account.username}）` : account.username }))}
       disabled={loading || busy} emptyLabel={loading ? '正在加载用户…' : '选择用户'} />
-    <p>模拟持续 15 分钟，仅查看双方已有权限范围内的内容。</p>
+    <p>模拟持续 15 分钟，按目标用户权限只读查看已开通软件，无法修改数据。</p>
     <p>进入或退出将重新加载本浏览器中的应用页面，请先保存正在编辑的内容。</p>
     {!loading && accounts.length === 0 && !error ? <p role="status">没有可模拟的用户</p> : null}
     {error ? <p role="alert">{error}</p> : null}

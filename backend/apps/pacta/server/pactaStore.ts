@@ -486,6 +486,7 @@ export class PactaStore {
     username: string
     displayName: string
     isPlatformAdmin: boolean
+    readOnlyPreview?: boolean
     overrideRole?: PactaRole
     overrideCustomerGroupIds?: string[]
     overridePhone?: string
@@ -510,19 +511,21 @@ export class PactaStore {
         ? 'admin'
         : identity.overrideRole ?? 'dispatcher'
       const initialGroups = identity.overrideCustomerGroupIds ?? []
-      await this.pool.query(
-        `INSERT INTO pacta.user_profiles (auth_user_id, username, display_name, role, phone, customer_group_ids)
-         VALUES ($1, $2, $3, $4, $5, $6::jsonb)
-         ON CONFLICT (auth_user_id) DO UPDATE SET username = EXCLUDED.username, display_name = EXCLUDED.display_name`,
-        [
-          identity.authUserId,
-          identity.username,
-          identity.displayName,
-          initialRole,
-          identity.overridePhone ?? '',
-          JSON.stringify(initialGroups),
-        ],
-      )
+      if (!identity.readOnlyPreview) {
+        await this.pool.query(
+          `INSERT INTO pacta.user_profiles (auth_user_id, username, display_name, role, phone, customer_group_ids)
+           VALUES ($1, $2, $3, $4, $5, $6::jsonb)
+           ON CONFLICT (auth_user_id) DO UPDATE SET username = EXCLUDED.username, display_name = EXCLUDED.display_name`,
+          [
+            identity.authUserId,
+            identity.username,
+            identity.displayName,
+            initialRole,
+            identity.overridePhone ?? '',
+            JSON.stringify(initialGroups),
+          ],
+        )
+      }
       return {
         authUserId: identity.authUserId,
         username: identity.username,

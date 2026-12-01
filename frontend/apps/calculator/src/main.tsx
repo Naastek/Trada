@@ -14,4 +14,4 @@ import './styles.css'
 installMobileRefresh()
 
 const previewController = createBrowserPreviewController()
-createRoot(document.getElementById('root')!).render(<StrictMode><ToastProvider eventName="calculator:toast">{previewController ? <ReadOnlyPreviewBoundary controller={previewController} appKey="calculator" blockedReason="保存的测算属于个人资料，不能在模拟中查看。"><App /></ReadOnlyPreviewBoundary> : <App />}</ToastProvider></StrictMode>)
+createRoot(document.getElementById('root')!).render(<StrictMode><ToastProvider eventName="calculator:toast">{previewController ? <ReadOnlyPreviewBoundary controller={previewController} appKey="calculator"><App /></ReadOnlyPreviewBoundary> : <App />}</ToastProvider></StrictMode>)

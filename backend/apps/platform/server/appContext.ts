@@ -154,6 +154,7 @@ export function createAppContext(repository: PlatformRepository, options: Create
   }
   function previewContext(request: express.Request): ReadOnlyPreviewContext | null {
     const auth = request as AuthenticatedRequest
+    if (auth.readonlyPreview) return auth.readonlyPreview
     const token = parseCookies(request.headers.cookie)[READ_ONLY_PREVIEW_COOKIE]
     if (!token) return null
     const session = repository.readonlyPreview().resolve(token, auth.sessionToken ?? '')

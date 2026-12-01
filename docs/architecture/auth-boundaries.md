@@ -229,7 +229,9 @@ PassAuth 使用服务端会话。浏览器通过 HttpOnly、SameSite=Lax 的 Coo
 
 普通登录保留 1 小时闲置、8 小时绝对时限。`信任此设备` 默认关闭，使用临时密码登录时仍建立普通会话。勾选后，凭据在当前浏览器或已安装 PWA 的存储环境内保留。可见页面的操作通过 `POST /trada/passauth/api/auth/session` 将有效信任会话自上次使用起滚动延长 30 天。状态查询、后台轮询和模块访问校验不会续期信任会话。退出或在「我的账号」移除设备会撤销对应会话，修改或重置密码会使该账号原有信任失效。
 
-`/trada/` 应用切换器不持有业务会话状态：它在初次加载、重新聚焦/可见及每次 App 卡片点击前调用 `/trada/passauth/api/auth/me`，并监听同一跨标签页撤销信号；结果不是已登录账号时不得继续进入业务 App。
+`/trada/` 应用切换器不持有业务会话状态：它在初次加载、重新聚焦/可见及每次 App 卡片点击前调用 `/trada/passauth/api/auth/me` 与 `/trada/passauth/api/passauth/readonly-preview`，并监听同一跨标签页撤销信号；结果不是已登录账号时不得继续进入业务 App。
+
+系统管理员开启「只读模拟」（`passauth_readonly_preview`）后，可按目标用户的真实权限与已开通范围只读查看全部已开通业务软件（含 PassAuth、FormDesk、Stoka、Pacta、Richer、Seal、Expenses、Calculator、Folio、Buttercheck、Label）及 `/trada/`「所有应用」主页，无需维护各软件的手工查询白名单，也不要求管理员本人预先在目标业务软件建有本地 profile；模拟期间拒绝全部写操作、profile 自动创建及密码、信任设备/会话凭证、飞书 OAuth 换绑等账号机密接口，前端通过共享 `ReadOnlyPreviewBoundary` 与 `AppShell` 展示模拟横幅并在目标未开通对应软件或模拟失效时呈现标准受限壳层。
 
 ## 账号迁移规则
 

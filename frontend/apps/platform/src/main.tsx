@@ -25,7 +25,7 @@ async function renderPlatformApp() {
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       <ToastProvider eventName={PASSAUTH_TOAST_EVENT}>
-        {previewController ? <ReadOnlyPreviewBoundary controller={previewController} appKey="passauth" blockedReason="当前按目标用户展示应用入口；账号、密码和安全设置不在模拟范围。"><App /></ReadOnlyPreviewBoundary> : <App />}
+        {previewController ? <ReadOnlyPreviewBoundary controller={previewController} appKey="passauth"><App /></ReadOnlyPreviewBoundary> : <App />}
       </ToastProvider>
     </StrictMode>,
   )

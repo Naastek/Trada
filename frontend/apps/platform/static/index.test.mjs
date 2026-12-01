@@ -114,21 +114,48 @@ function runLauncher(fetch) {
 
 const flushLauncher = () => new Promise(resolve => setImmediate(resolve))
 
-test('root launcher routes active or invalid previews to the shared recovery UI before ordinary session checks', async () => {
-  for (const preview of [{ context: { id: 'synthetic' }, invalid: false }, { context: null, invalid: true }]) {
-    const requests = []
-    const { navigations, elements } = runLauncher(async path => {
-      requests.push(path)
-      return {
-        ok: true,
-        json: async () => path.endsWith('readonly-preview') ? preview : { account: { displayName: '示例用户', grants: [] } },
-      }
-    })
-    await flushLauncher()
-    assert.ok(requests.includes('/trada/passauth/api/passauth/readonly-preview'))
-    assert.deepEqual(navigations, ['/trada/passauth/'])
-    assert.equal(elements.get('app-launcher').hidden, true)
-  }
+test('root launcher shows target apps during active preview and routes invalid previews to recovery UI', async () => {
+  const activeRequests = []
+  const active = runLauncher(async path => {
+    activeRequests.push(path)
+    return {
+      ok: true,
+      json: async () => path.endsWith('readonly-preview')
+        ? {
+            context: {
+              id: 'synthetic',
+              actor: { accountId: 'admin-1', username: 'admin', displayName: '管理员', isPlatformAdmin: true },
+              target: { accountId: 'user-1', username: 'target', displayName: '目标员工' },
+              readOnly: true,
+              expiresAt: '2099-01-01T00:00:00Z',
+            },
+            invalid: false,
+            modules: ['expenses', 'pacta'],
+          }
+        : { ok: false, status: 403 },
+    }
+  })
+  await flushLauncher()
+  assert.ok(activeRequests.includes('/trada/passauth/api/passauth/readonly-preview'))
+  assert.equal(active.elements.get('app-launcher').hidden, false)
+  assert.match(active.elements.get('session-status').textContent, /只读模拟 · 目标员工/)
+  assert.equal(active.elements.get('preview-exit').hidden, false)
+  assert.deepEqual(active.navigations, ['/trada/'])
+
+  const invalidRequests = []
+  const invalid = runLauncher(async path => {
+    invalidRequests.push(path)
+    return {
+      ok: true,
+      json: async () => path.endsWith('readonly-preview')
+        ? { context: null, invalid: true }
+        : { account: { displayName: '示例用户', grants: [] } },
+    }
+  })
+  await flushLauncher()
+  assert.ok(invalidRequests.includes('/trada/passauth/api/passauth/readonly-preview'))
+  assert.deepEqual(invalid.navigations, ['/trada/passauth/'])
+  assert.equal(invalid.elements.get('app-launcher').hidden, true)
 })
 
 test('login check timeout exposes retry and shares one request with pull to refresh', async () => {

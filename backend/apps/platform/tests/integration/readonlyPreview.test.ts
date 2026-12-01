@@ -82,10 +82,15 @@ describe('read-only preview HTTP lifecycle', () => {
     const legacy = repository.createPermissionDebugSession({ actorAccountId: admin, targetAccountId: target, moduleKey: 'seal', expiresAt: '2099-01-01T00:00:00Z' })
     await request(server).get('/internal/passauth/module-access/seal').set('Cookie', `passauth_session=${login}; passauth_debug_seal=${legacy.token}`).expect(403)
   })
-  it('denies platform mutations and private settings, allows explicit exit, then restores real identity', async () => {
+  it('denies platform mutations and credential endpoints, allows target-scoped PassAuth reads, then restores real identity', async () => {
     const cookie = await launch()
-    await request(server).put(`/api/passauth/accounts/${target}/module-grants/seal`).set('Cookie', cookie).send({ enabled: false }).expect(403)
-    await request(server).get('/api/passauth/accounts').set('Cookie', cookie).expect(403)
+    const status = await request(server).get('/api/passauth/readonly-preview').set('Cookie', cookie).expect(200)
+    const previewId = status.body.context.id as string
+    await request(server).put(`/api/passauth/accounts/${target}/module-grants/seal`).set('Cookie', cookie).set('x-trada-preview-id', previewId).send({ enabled: false }).expect(403)
+    await request(server).get('/api/passauth/accounts').set('Cookie', cookie).set('x-trada-preview-id', previewId).expect(403)
+    await request(server).get('/api/auth/trusted-devices').set('Cookie', cookie).set('x-trada-preview-id', previewId).expect(403)
+    await request(server).get(`/api/passauth/accounts/${target}/trusted-devices`).set('Cookie', cookie).set('x-trada-preview-id', previewId).expect(403)
+    await request(server).get('/api/passauth/feishu-identities').set('Cookie', cookie).set('x-trada-preview-id', previewId).expect(200)
     expect(repository.getModuleGrant(target, 'seal').enabled).toBe(true)
     await request(server).delete('/api/passauth/readonly-preview').set('Cookie', cookie).expect(200)
     await request(server).get('/internal/passauth/module-access/seal').set('Cookie', cookie).expect(403)

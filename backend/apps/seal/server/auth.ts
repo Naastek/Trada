@@ -40,7 +40,7 @@ export async function attachActor(
 
   const access = await authenticatePassAuthModuleRequest({
     cookieHeader: request.headers.cookie, requestMethod: request.method, requestPreviewId: request.get('x-trada-preview-id') ?? (typeof request.query.readonlyPreview === 'string' ? request.query.readonlyPreview : undefined),
-    authorizePreviewRead: (access) => ({ ...readonlyPreviewRead(request.path), actorCanRead: Boolean(access.readonlyPreview && repository.getProfileByAuthUserId(access.readonlyPreview.actor.accountId)) }),
+    authorizePreviewRead: () => readonlyPreviewRead(request.path),
     moduleKey: 'seal',
     appLabel: 'Seal',
     platformAuthMode: options.platformAuthMode,

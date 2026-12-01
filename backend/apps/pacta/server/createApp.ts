@@ -123,10 +123,22 @@ export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions
     express.json({ limit: '8mb' })(request, response, next)
   })
 
+  app.use((request, response, next) => {
+    if (request.headers.cookie?.includes('passauth_readonly_preview=')) {
+      response.setHeader('Cache-Control', 'no-store')
+    }
+    next()
+  })
+
   app.use('/api', async (request, _response, next) => {
     try {
       const identity = await resolvePassAuthIdentity(request, options)
-      ;(request as AuthenticatedRequest).actor = await store.getOrInitActorProfile(identity)
+      const authRequest = request as AuthenticatedRequest
+      authRequest.readonlyPreview = identity.readonlyPreview
+      authRequest.actor = await store.getOrInitActorProfile({
+        ...identity,
+        readOnlyPreview: Boolean(identity.readonlyPreview),
+      })
       next()
     } catch (error) {
       next(error)
@@ -134,7 +146,7 @@ export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions
   })
 
   const isReadonlyPreview = (request: express.Request): boolean =>
-    Boolean(request.headers.cookie?.includes('passauth_readonly_preview='))
+    Boolean((request as AuthenticatedRequest).readonlyPreview || request.headers.cookie?.includes('passauth_readonly_preview='))
 
   // --- Bootstrap & Master Catalog ---
   app.get('/api/bootstrap', async (request, response, next) => {

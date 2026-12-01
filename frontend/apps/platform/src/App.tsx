@@ -253,7 +253,7 @@ function MyAccountDashboard({
 
         <ModuleAccessCard account={account} />
 
-        <ChangeOwnPasswordPanel username={account.username} onPasswordChanged={onPasswordChanged} />
+        {!account.readonlyPreview ? <ChangeOwnPasswordPanel username={account.username} onPasswordChanged={onPasswordChanged} /> : null}
         {!account.readonlyPreview ? <TrustedDevicesPanel key={account.id} onCurrentDeviceRemoved={onPasswordChanged} /> : null}
       </div>
     </Page>

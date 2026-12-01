@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { readonlyPreviewRead } from './readonlyPreviewPolicy.js'
 
-describe('label preview private data and side-effect boundary', () => {
-  it.each(["/template", "/future-unreviewed-route", "/unknown/credential"])('does not authorize %s', (path) => {
-    expect(readonlyPreviewRead(path).actorCanRead).toBe(false)
-    expect(readonlyPreviewRead('/api' + path).sideEffectFree).toBe(false)
+describe('label readonly preview policy', () => {
+  it.each(['/bootstrap', '/catalog', '/template', '/capabilities', '/future-read-route'])('authorizes read-only route %s', (path) => {
+    expect(readonlyPreviewRead(path)).toMatchObject({ sideEffectFree: true, actorCanRead: true, targetCanRead: true, containsCredentials: false })
+    expect(readonlyPreviewRead('/api' + path)).toMatchObject({ sideEffectFree: true, actorCanRead: true, targetCanRead: true, containsCredentials: false })
   })
 })

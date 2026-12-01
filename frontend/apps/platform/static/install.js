@@ -13,6 +13,7 @@ if ('serviceWorker' in navigator) {
   const launcher = document.getElementById('app-launcher')
   const retry = document.getElementById('session-retry')
   const loginActions = document.getElementById('login-actions')
+  const previewExit = document.getElementById('preview-exit')
   // Sub-app entry shells load install.js only to register the shared service worker.
   if (!status || !launcher || !retry || !loginActions) return
   const SESSION_IDLE_TIMEOUT_MS = 60 * 60 * 1000
@@ -20,6 +21,7 @@ if ('serviceWorker' in navigator) {
   let lastActivityAt = Date.now()
   let idleTimer = null
   let trusted = false
+  let activePreview = null
   let sessionCheckInFlight = null
   let openingApp = false
 
@@ -47,10 +49,14 @@ if ('serviceWorker' in navigator) {
     launcher.hidden = true
     retry.hidden = false
     loginActions.hidden = false
+    if (previewExit) previewExit.hidden = true
   }
 
-  function showLauncher(account) {
-    status.textContent = `已登录 · ${displayNameFor(account)}`
+  function showLauncher(account, previewContext = null) {
+    status.textContent = previewContext
+      ? `只读模拟 · ${displayNameFor(account)}（实际登录：${displayNameFor(previewContext.actor)}）`
+      : `已登录 · ${displayNameFor(account)}`
+    if (previewExit) previewExit.hidden = !previewContext
     const enabled = new Set((account.grants ?? []).filter(grant => grant.enabled).map(grant => grant.moduleKey))
     for (const group of launcher.querySelectorAll('.launcher-group')) {
       const links = Array.from(group.querySelectorAll('a.app-link'))
@@ -85,11 +91,25 @@ if ('serviceWorker' in navigator) {
         if (!previewResponse.ok) throw new Error('身份状态暂不可用')
         const preview = await previewResponse.json()
         if (!preview || typeof preview.invalid !== 'boolean' || !Object.prototype.hasOwnProperty.call(preview, 'context')) throw new Error('身份状态无效')
-        if (preview.context !== null || preview.invalid) {
+        if (preview.invalid) {
+          activePreview = null
           launcher.hidden = true
+          if (previewExit) previewExit.hidden = true
           window.location.assign('/trada/passauth/')
           return false
         }
+        if (preview.context !== null) {
+          activePreview = preview.context
+          trusted = false
+          scheduleIdleExpiry()
+          showLauncher({
+            ...preview.context.target,
+            isPlatformAdmin: false,
+            grants: (Array.isArray(preview.modules) ? preview.modules : []).map(moduleKey => ({ moduleKey, enabled: true })),
+          }, preview.context)
+          return true
+        }
+        activePreview = null
 
         if (response.status === 401 || response.status === 403) {
           if (redirectOnMissing) showLoginEntry()
@@ -146,7 +166,7 @@ if ('serviceWorker' in navigator) {
     void (async () => {
       const sessionActive = await loadSession({ redirectOnMissing: false })
       if (!sessionActive || link.hidden) return
-      if (trusted) {
+      if (trusted && !activePreview) {
         try {
           const response = await fetchSession('/trada/passauth/api/auth/session', {
             method: 'POST',
@@ -162,6 +182,18 @@ if ('serviceWorker' in navigator) {
       window.location.assign(link.href)
     })().finally(() => { openingApp = false })
   })
+  if (previewExit) {
+    previewExit.addEventListener('click', () => {
+      previewExit.disabled = true
+      void fetchSession('/trada/passauth/api/passauth/readonly-preview', {
+        method: 'DELETE',
+        headers: { accept: 'application/json' },
+      }).finally(() => {
+        previewExit.disabled = false
+        void loadSession({ redirectOnMissing: false })
+      })
+    })
+  }
   window.addEventListener('storage', (event) => {
     if (event.key === SESSION_REVOKED_STORAGE_KEY && event.newValue !== null) showLoginEntry()
   })

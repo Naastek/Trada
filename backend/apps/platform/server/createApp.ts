@@ -105,6 +105,8 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
   })
 
 
+  const BLOCKED_PASSAUTH_PREVIEW_READ_PATH = /^\/api\/(?:auth\/trusted-devices|passauth\/accounts\/[^/]+\/trusted-devices)$/
+
   registerPreviewRoutes(app, ctx)
   app.use((request, response, next) => {
     if (!parseCookies(request.headers.cookie)[READ_ONLY_PREVIEW_COOKIE]) {
@@ -113,12 +115,29 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
       next(); return
     }
     response.set('Cache-Control', 'no-store')
-    // Session keepalive, online presence, and real-session logout are control operations, not target business writes.
+    // Session keepalive, online presence, and internal verification are control operations, not target business writes.
     if (request.path.startsWith('/internal/') || request.path === '/api/auth/session' || ONLINE_PRESENCE_PATHS.has(request.path)) { next(); return }
-    if ((request.method === 'GET' && request.path === '/api/auth/me') || (request.method === 'POST' && request.path === '/api/auth/logout')) {
+    if (request.method === 'POST' && request.path === '/api/auth/logout') {
       try {
         const context = previewContext(request)
         if (!context || request.get('x-trada-preview-id') !== context.id) throw new HttpError(403, '模拟视图已变化，请刷新页面')
+        next()
+      } catch (error) { next(error) }
+      return
+    }
+    if (request.method === 'GET' || request.method === 'HEAD') {
+      if (BLOCKED_PASSAUTH_PREVIEW_READ_PATH.test(request.path)) {
+        next(new HttpError(403, '此内容不在只读模拟的可查看范围内'))
+        return
+      }
+      try {
+        const context = previewContext(request)
+        if (!context || request.get('x-trada-preview-id') !== context.id) throw new HttpError(403, '模拟视图已变化，请刷新页面')
+        const target = repository.getAccountById(context.target.accountId)
+        if (!target) throw new HttpError(403, '只读模拟会话已失效，请退出模拟')
+        const authRequest = request as AuthenticatedRequest
+        authRequest.readonlyPreview = context
+        authRequest.currentAccount = target
         next()
       } catch (error) { next(error) }
       return

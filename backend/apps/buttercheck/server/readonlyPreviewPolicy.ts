@@ -1,9 +1,8 @@
 import type { PreviewReadAuthorization } from '@trada/shared/moduleAccess'
 
-// App-owned allowlist. Existing handler permissions still enforce the target scope.
-// Private data, credentials, unclassified routes and reads with business side effects stay denied.
+// Default-allow read-only queries under the target user's own handler permissions.
+// Writes remain blocked by HTTP method.
 export function readonlyPreviewRead(path: string): PreviewReadAuthorization {
   void path
-  const classified = false
-  return { sideEffectFree: classified, actorCanRead: classified, targetCanRead: true, containsCredentials: false }
+  return { sideEffectFree: true, actorCanRead: true, targetCanRead: true, containsCredentials: false }
 }

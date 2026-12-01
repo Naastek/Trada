@@ -1,8 +1,11 @@
 import type { PreviewReadAuthorization } from '@trada/shared/moduleAccess'
 
-// Reviewed application reads; existing target role/customer checks still apply.
+const BLOCKED_PREVIEW_READ_PATH = /^\/auth\/switch-token$/
+
+// Default-allow read-only queries under the target user's own role/customer checks.
+// Only session-credential endpoints stay denied; writes remain blocked by HTTP method.
 export function readonlyPreviewRead(requestPath: string): PreviewReadAuthorization {
   const path = requestPath.replace(/^\/api(?=\/|$)/, '')
-  const classified = /^\/(?:me|bootstrap|folio-catalog|draft-customer-catalog|master-data\/(?:customers|upstreamCompanies|serviceCompanies|products|contracts|warehouses)|master-data-preferences|customer-header-preferences|signing-presets\/[^/]+\/image)$/.test(path)
-  return { sideEffectFree: classified, actorCanRead: classified, targetCanRead: true, containsCredentials: false }
+  const denied = BLOCKED_PREVIEW_READ_PATH.test(path)
+  return { sideEffectFree: !denied, actorCanRead: !denied, targetCanRead: true, containsCredentials: denied }
 }

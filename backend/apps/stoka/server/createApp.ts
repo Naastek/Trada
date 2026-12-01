@@ -282,7 +282,6 @@ export function createApp(options: CreateAppOptions = {}) {
       })
       authorizePassAuthPreviewRequest({ access, moduleKey: 'stoka', method: request.method, expectedPreviewId: request.get('x-trada-preview-id'), hasPreviewToken: Boolean(request.cookies?.[READ_ONLY_PREVIEW_COOKIE]), read: readonlyPreviewRead(request.path), createHttpError: (status, message) => new HttpError(status, message) })
       if (access.readonlyPreview && request.get('x-stoka-plan-view')) throw new HttpError(403, '只读模拟不能叠加其他用户视图')
-      if (access.readonlyPreview && !await findActiveUserByAuthUserId(request.pool, access.readonlyPreview.actor.accountId)) throw new HttpError(403, '当前管理员尚未开通 Stoka，不能模拟此应用')
       const user = platformAuthMode === 'required'
         ? await findActiveUserByAuthUserId(request.pool, access.accountId)
         : await findActiveUserByUsername(request.pool, access.username)

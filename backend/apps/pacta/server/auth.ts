@@ -1,16 +1,19 @@
 import type express from 'express'
+import { authenticatePassAuthModuleRequest, clearPassAuthModuleVerifierCache, parseRequestCookies } from '@trada/backend-kit/passauthRequest'
 import {
-  createPlatformModuleAccessVerifier,
   createPlatformSessionVerifier,
   normalizePlatformModuleAccessError,
   parseModuleKey,
   parsePlatformAuthMode,
+  READ_ONLY_PREVIEW_COOKIE,
   type PlatformAuthMode,
+  type ReadOnlyPreviewContext,
   type VerifyPlatformModuleAccess,
   type VerifyPlatformSessionIdentity,
 } from '@trada/shared/moduleAccess'
 import { HttpError } from './httpError.js'
 import { hasPactaPermission, type PactaPermissionKey } from './permissions.js'
+import { readonlyPreviewRead } from './readonlyPreviewPolicy.js'
 
 export type PactaRole = 'admin' | 'dispatcher'
 
@@ -27,6 +30,7 @@ export interface PactaActor {
 
 export interface AuthenticatedRequest extends express.Request {
   actor?: PactaActor
+  readonlyPreview?: ReadOnlyPreviewContext
 }
 
 export interface PactaAuthOptions {
@@ -41,21 +45,7 @@ export interface PactaAuthOptions {
 }
 
 const MAX_CACHED_VERIFIERS = 32
-const cachedModuleAccessVerifiers = new Map<string, VerifyPlatformModuleAccess>()
 const cachedSessionVerifiers = new Map<string, VerifyPlatformSessionIdentity>()
-
-function getCachedPactaModuleAccessVerifier(endpointBaseUrl: string, sessionCookieName: string): VerifyPlatformModuleAccess {
-  const key = JSON.stringify([endpointBaseUrl.trim(), sessionCookieName])
-  const existing = cachedModuleAccessVerifiers.get(key)
-  if (existing) return existing
-  if (cachedModuleAccessVerifiers.size >= MAX_CACHED_VERIFIERS) {
-    const oldest = cachedModuleAccessVerifiers.keys().next().value
-    if (oldest !== undefined) cachedModuleAccessVerifiers.delete(oldest)
-  }
-  const verifier = createPlatformModuleAccessVerifier({ endpointBaseUrl, sessionCookieName })
-  cachedModuleAccessVerifiers.set(key, verifier)
-  return verifier
-}
 
 function getCachedPactaSessionVerifier(
   endpointBaseUrl: string,
@@ -75,27 +65,8 @@ function getCachedPactaSessionVerifier(
 }
 
 export function clearPactaPassAuthVerifierCache(): void {
-  cachedModuleAccessVerifiers.clear()
+  clearPassAuthModuleVerifierCache()
   cachedSessionVerifiers.clear()
-}
-
-function parseCookies(header: string | undefined): Record<string, string> {
-  if (!header) return {}
-  return Object.fromEntries(
-    header
-      .split(';')
-      .map((part) => part.trim())
-      .filter(Boolean)
-      .map((part) => {
-        const [name, ...rest] = part.split('=')
-        try {
-          return [name, decodeURIComponent(rest.join('='))]
-        } catch {
-          return [name, '']
-        }
-      })
-      .filter(([name]) => Boolean(name)),
-  )
 }
 
 export async function resolvePassAuthIdentity(
@@ -106,6 +77,7 @@ export async function resolvePassAuthIdentity(
   username: string
   displayName: string
   isPlatformAdmin: boolean
+  readonlyPreview?: ReadOnlyPreviewContext
   overrideRole?: PactaRole
   overrideCustomerGroupIds?: string[]
   overridePhone?: string
@@ -124,45 +96,45 @@ export async function resolvePassAuthIdentity(
     }
   }
 
+  // When Pacta is grantable in app-manifest, prefer module-access verification (with readonly preview enforcement);
+  // while grantable is false (pre-activation), verify the PassAuth session identity directly and refuse preview cookies.
+  const grantableModuleKey = parseModuleKey('pacta')
+  if (grantableModuleKey) {
+    const access = await authenticatePassAuthModuleRequest({
+      cookieHeader: request.headers.cookie,
+      moduleKey: 'pacta',
+      appLabel: 'Pacta',
+      platformAuthMode: options.platformAuthMode,
+      platformAuthVerifyUrl: options.platformAuthVerifyUrl,
+      platformSessionCookieName: options.platformSessionCookieName,
+      verifyPlatformAccess: options.verifyPlatformAccess,
+      createHttpError: (status, message) => new HttpError(status, message),
+      requestMethod: request.method,
+      requestPreviewId: request.get('x-trada-preview-id') ?? (typeof request.query.readonlyPreview === 'string' ? request.query.readonlyPreview : undefined),
+      authorizePreviewRead: () => readonlyPreviewRead(request.path),
+    })
+    return {
+      authUserId: access.accountId,
+      username: access.username,
+      displayName: access.displayName?.trim() || access.username,
+      isPlatformAdmin: access.isPlatformAdmin === true,
+      ...(access.readonlyPreview ? { readonlyPreview: access.readonlyPreview } : {}),
+    }
+  }
+
   const mode = parsePlatformAuthMode(options.platformAuthMode, 'required')
   if (mode !== 'required') {
     throw new HttpError(503, 'Pacta 仅支持 PassAuth required 鉴权模式')
   }
 
   const cookieName = options.platformSessionCookieName ?? 'passauth_session'
-  const cookies = parseCookies(request.headers.cookie)
+  const cookies = parseRequestCookies(request.headers.cookie)
+  if (cookies[READ_ONLY_PREVIEW_COOKIE]) {
+    throw new HttpError(403, '只读模拟会话不可用，请退出后重试')
+  }
   const sessionToken = cookies[cookieName] ?? ''
   if (!sessionToken) {
     throw new HttpError(401, '请先登录 PassAuth')
-  }
-
-  // When Pacta is grantable in app-manifest, prefer module-access verification;
-  // while grantable is false (pre-activation), verify the PassAuth session identity directly.
-  const grantableModuleKey = parseModuleKey('pacta')
-  if (grantableModuleKey) {
-    const verify =
-      options.verifyPlatformAccess ??
-      (options.platformAuthVerifyUrl
-        ? getCachedPactaModuleAccessVerifier(options.platformAuthVerifyUrl, cookieName)
-        : null)
-    if (!verify) {
-      throw new HttpError(503, 'PassAuth 模块访问校验未配置')
-    }
-    try {
-      const access = await verify({
-        moduleKey: grantableModuleKey,
-        sessionToken,
-      })
-      return {
-        authUserId: access.accountId,
-        username: access.username,
-        displayName: access.displayName?.trim() || access.username,
-        isPlatformAdmin: access.isPlatformAdmin === true,
-      }
-    } catch (error) {
-      const normalized = normalizePlatformModuleAccessError(error)
-      throw new HttpError(normalized.status, normalized.message)
-    }
   }
 
   const verifySession =

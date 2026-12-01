@@ -12,13 +12,6 @@ let installNetworkFixture
 
 const themeNames = { turquoise: '松石绿', indigo: '靛蓝', terracotta: '赭石', graphite: '石墨' }
 const themes = Object.keys(themeNames)
-const blockedPreviewReasons = {
-  passauth: '当前按目标用户展示应用入口；账号、密码和安全设置不在模拟范围。',
-  expenses: '个人报销、发票、附件及收款账户不在双方已有权限的交集内，未加载目标用户的私人工作台。',
-  calculator: '保存的测算属于个人资料，不能在模拟中查看。',
-  buttercheck: '核对原件和结果只属于原登录会话，不能在模拟中查看。',
-  label: '保存的标签模板属于个人资料，不能在模拟中查看。',
-}
 const expectedNormalRoles = { passauth: '普通用户', formdesk: '普通用户', stoka: '总览看板',
   seal: '用印员', expenses: '普通用户', richer: '业务员', calculator: '普通用户', folio: '普通用户',
   buttercheck: '普通用户', label: '普通用户' }
@@ -321,26 +314,6 @@ async function runMatrix(run, apps, backend) {
         const page = await context.newPage()
         await page.goto(`${service.origin}/`, { waitUntil: 'networkidle' })
         await page.getByRole('region', { name: '只读模拟状态' }).waitFor()
-        if (entry.key in blockedPreviewReasons) {
-          result.previewMainText = (await page.locator('main').innerText()).slice(0, 1500)
-          assert.ok(result.previewMainText.split(/\n+/).map(line => line.trim()).includes(blockedPreviewReasons[entry.key]),
-            `${entry.key}: the exact restricted-preview reason must be rendered`)
-          await page.locator('.mobile-menu-toggle').click()
-          assert.ok(await page.locator('.mobile-menu').getByText(entry.label, { exact: true }).count(),
-            `${entry.key} blocked preview must still offer the target App entry`)
-          assert.equal(await page.getByRole('menuitemradio').count(), 0,
-            `${entry.key} blocked preview must not render a writable theme selector`)
-          const previewStyle = await styleSnapshot(page)
-          assert.equal(previewStyle.brand, expectedComputed.get('turquoise')?.brand,
-            `${entry.key} blocked preview must use the default theme, not the actor preference`)
-          assert.equal(result.apiCalls.filter(call => call.path.endsWith('/auth/preferences/theme')).length, 0)
-          assert.equal(result.apiCalls.filter(call => call.source === 'synthetic-workbench').length, 0,
-            `${entry.key} restricted preview must not bootstrap the private workbench`)
-          result.checks.push('real-preview-session', 'exact-blocked-reason', 'target-App-entry',
-            'default-theme', 'no-theme-selector', 'no-theme-GET-PUT-in-preview', 'no-private-bootstrap')
-          await run.capture(page, `r1-${entry.key}-preview-390`)
-          return
-        }
         await page.locator('.mobile-menu-toggle').click()
         const options = page.getByRole('menuitemradio')
         await options.first().waitFor()

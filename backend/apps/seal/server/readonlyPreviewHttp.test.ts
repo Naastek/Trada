@@ -42,20 +42,15 @@ describe('Seal preview through real HTTP authentication and repository', () => {
     expect(await readFile(normalized)).toEqual(bytes)
   })
 
-  it('requires the real administrator existing profile and never provisions one while previewing', async () => {
+  it('allows platform admin preview without a local admin profile and never provisions one while previewing', async () => {
     const app = await server()
     const provision = vi.spyOn(repository, 'provisionPlatformUserProfile')
-    await request(app).get('/api/bootstrap').set('Cookie', cookie).set('x-trada-preview-id', 'preview-id').expect(403)
-    expect(provision).not.toHaveBeenCalled()
-    repository.provisionPlatformUserProfile(admin.authUserId, admin)
-    provision.mockClear()
     const response = await request(app).get('/api/bootstrap').set('Cookie', cookie).set('x-trada-preview-id', 'preview-id').expect(200)
     expect(response.body.currentUser.authUserId).toBe(target.authUserId)
     expect(response.body.restrictedContent).toContain('私人签名')
     expect(provision).not.toHaveBeenCalled()
   })
-  it('omits private signature assets and denies their images, write routes, OAuth, unknown and stale-ID requests', async () => {
-    repository.provisionPlatformUserProfile(admin.authUserId, admin)
+  it('omits private signature assets and denies their images, admin-only reads, write routes, OAuth and stale-ID requests', async () => {
     const signature = await repository.createAsset({ buffer: png, originalName: 'synthetic.png', mimeType: 'image/png', kind: 'signature', name: 'PRIVATE-SENTINEL' }, target)
     const app = await server()
     const create = vi.spyOn(repository, 'createCase')
@@ -64,7 +59,7 @@ describe('Seal preview through real HTTP authentication and repository', () => {
     expect(response.body.feishuIdentityLinks).toEqual([])
     expect(response.body.feishuBindings).toEqual([])
     await request(app).get(`/api/assets/${signature.id}/image`).set('Cookie', cookie).set('x-trada-preview-id', 'preview-id').expect(403)
-    for (const path of ['/api/feishu/admin/configuration', '/api/unknown-read']) await request(app).get(path).set('Cookie', cookie).set('x-trada-preview-id', 'preview-id').expect(403)
+    await request(app).get('/api/feishu/admin/configuration').set('Cookie', cookie).set('x-trada-preview-id', 'preview-id').expect(403)
     const completeBinding = vi.fn()
     const oauthApp = await server({ feishuImporter: { completeBinding } as unknown as FeishuApprovalImporter })
     await request(oauthApp).get('/api/integrations/feishu/test/oauth/callback?code=synthetic&state=synthetic').set('Cookie', cookie).set('x-trada-preview-id', 'preview-id').expect(403)

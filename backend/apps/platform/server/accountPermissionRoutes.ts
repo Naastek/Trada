@@ -61,7 +61,9 @@ export function registerAccountPermissionRoutes(app: express.Express, ctx: AppCo
   })
 
   app.get('/api/passauth/accounts/:id/business-permissions', async (request, response) => {
-    const requestActor = requirePlatformAdmin(request as AuthenticatedRequest)
+    const authRequest = request as AuthenticatedRequest
+    const requestActor = requirePlatformAdmin(authRequest)
+    const isReadOnlyPreview = Boolean(authRequest.readonlyPreview)
     const selectedModule = request.query.moduleKey === undefined ? null : parseModuleKey(typeof request.query.moduleKey === 'string' ? request.query.moduleKey : '')
     if (request.query.moduleKey !== undefined && !selectedModule) throw new HttpError(400, 'App 无效')
     response.json(await serializeExistingAdminAccountMutation(requestActor.id, request.params.id, async (account, actor) => {
@@ -72,6 +74,7 @@ export function registerAccountPermissionRoutes(app: express.Express, ctx: AppCo
           ? modulePermissionResult(async () => {
               let currentAccount = account
               if (
+                !isReadOnlyPreview &&
                 (account.isPlatformAdmin || repository.getModuleGrant(account.id, 'formdesk').enabled) &&
                 moduleAdminClient.provisionFormDeskProfile
               ) {
@@ -95,6 +98,7 @@ export function registerAccountPermissionRoutes(app: express.Express, ctx: AppCo
           ? modulePermissionResult(async () => {
               let currentAccount = account
               if (
+                !isReadOnlyPreview &&
                 (account.isPlatformAdmin || repository.getModuleGrant(account.id, 'stoka').enabled) &&
                 moduleAdminClient.provisionStokaProfile
               ) {
@@ -118,6 +122,7 @@ export function registerAccountPermissionRoutes(app: express.Express, ctx: AppCo
           ? modulePermissionResult(async () => {
               let currentAccount = account
               if (
+                !isReadOnlyPreview &&
                 (account.isPlatformAdmin || repository.getModuleGrant(account.id, 'seal').enabled) &&
                 moduleAdminClient.provisionSealProfile
               ) {
@@ -141,6 +146,7 @@ export function registerAccountPermissionRoutes(app: express.Express, ctx: AppCo
           ? modulePermissionResult(async () => {
               let currentAccount = account
               if (
+                !isReadOnlyPreview &&
                 (account.isPlatformAdmin || repository.getModuleGrant(account.id, 'richer').enabled) &&
                 moduleAdminClient.provisionRicherProfile
               ) {
@@ -164,6 +170,7 @@ export function registerAccountPermissionRoutes(app: express.Express, ctx: AppCo
           ? modulePermissionResult(async () => {
               let currentAccount = account
               if (
+                !isReadOnlyPreview &&
                 (account.isPlatformAdmin || repository.getModuleGrant(account.id, 'pacta').enabled) &&
                 moduleAdminClient.provisionPactaProfile
               ) {

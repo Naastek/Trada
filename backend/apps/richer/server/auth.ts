@@ -33,9 +33,6 @@ export async function attachRicherActor(request: RicherAuthenticatedRequest, pro
   })
   request.readonlyPreview = access.readonlyPreview
   request.permissionDebug = access.permissionDebug ?? null
-  if (access.readonlyPreview && !await profiles.getByAuthUserId(access.readonlyPreview.actor.accountId)) {
-    throw new HttpError(403, '当前管理员尚未开通 Richer，不能模拟此应用')
-  }
   const isPlatformAdmin = access.isPlatformAdmin === true
   let profile = await profiles.getByAuthUserId(access.accountId)
   if (!profile && isPlatformAdmin && !access.readonlyPreview) {
