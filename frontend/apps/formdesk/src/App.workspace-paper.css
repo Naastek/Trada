@@ -523,6 +523,10 @@
     justify-content: stretch;
   }
 
+  .draft-raw-panel .trada-segmented-control {
+    width: 100%;
+  }
+
   .recognition-action-stack {
     width: 100%;
     grid-template-columns: repeat(2, minmax(0, 1fr));

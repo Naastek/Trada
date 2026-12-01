@@ -219,7 +219,7 @@
   gap: 8px;
 }
 
-.workspace--draft .panel-heading__actions .secondary-button {
+.workspace--draft .panel-heading__actions .secondary-button:not(.trada-copy-button) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -549,6 +549,9 @@
 .cargo-row .line-item__batch-input {
   height: var(--control-height);
   min-height: var(--control-height);
+  padding: 6px 10px;
+  line-height: 1.4;
+  resize: none;
   overflow-y: auto;
 }
 

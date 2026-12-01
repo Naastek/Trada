@@ -183,6 +183,9 @@
 .cargo-row .line-item__batch-input {
   height: var(--control-height);
   min-height: var(--control-height);
+  padding: 6px 10px;
+  line-height: 1.4;
+  resize: none;
   overflow-y: auto;
 }
 

@@ -100,7 +100,7 @@ button {
   letter-spacing: 0;
 }
 
-.line-item input,
+.line-item input:not(.numeric-control__input),
 .line-item textarea,
 .raw-input {
   width: 100%;
@@ -113,12 +113,12 @@ button {
   transition: border-color 120ms ease, box-shadow 120ms ease, background 120ms ease;
 }
 
-.line-item input {
+.line-item input:not(.numeric-control__input) {
   height: var(--control-height);
   padding: 0 11px;
 }
 
-.line-item input[readonly] {
+.line-item input:not(.numeric-control__input)[readonly] {
   background: var(--color-surface-muted);
   color: var(--color-text-muted);
 }
@@ -134,7 +134,7 @@ button {
   opacity: 1;
 }
 
-.line-item input:focus,
+.line-item input:not(.numeric-control__input):focus,
 .line-item textarea:focus,
 .raw-input:focus {
   border-color: color-mix(in srgb, var(--color-brand-strong) 42%, transparent);
@@ -518,7 +518,11 @@ button {
   gap: 8px;
 }
 
-.panel-heading__actions .secondary-button {
+.draft-raw-panel .trada-segmented-control__item {
+  flex: 1 1 0;
+}
+
+.panel-heading__actions .secondary-button:not(.trada-copy-button) {
   display: inline-flex;
   align-items: center;
   justify-content: center;

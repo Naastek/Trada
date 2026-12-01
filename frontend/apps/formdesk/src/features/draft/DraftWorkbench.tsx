@@ -2,7 +2,7 @@ import { receivingFeedback } from './receivingFeedback'
 import { useMasterDataPreferences, isPreferenceVisible, localPreferenceKeys } from '../../components/masterDataPreferences'
 import { CheckboxField } from "@trada/ui/checkbox"
 import { ChoiceSelectControl } from "@trada/ui/choiceSelect"
-import { Button, CopyButton, SegmentedControl, TextAction } from "@trada/ui/controls"
+import { Button, CopyButton, IconButton, SegmentedControl } from "@trada/ui/controls"
 import { FloatingPopover } from "@trada/ui/floating"
 import { FieldFrame,FileInput,FilterGrid,NumericControl,SelectField,TextAreaControl,Field as TextField } from "@trada/ui/form"
 import { Stack } from "@trada/ui/layout"
@@ -10,7 +10,7 @@ import { ScrollArea } from '@trada/ui/scrollArea'
 import { EmptyState, ErrorState, MicroStatus } from "@trada/ui/states"
 import { Modal,ModalActions,Page,Panel } from "@trada/ui/surfaces"
 import type { ToastTone } from "@trada/ui/toast"
-import { AlertCircle,CheckCircle2,ChevronDown,Download,FileText,Minus,Plus,Signature,Trash2 } from "lucide-react"
+import { AlertCircle,CheckCircle2,ChevronDown,Download,FileText,Minus,Plus,Signature,Trash2,X } from "lucide-react"
 import { summarizeVehicleDeliveryQuantity, tonnageInputValue, tonnageStorageValue } from "./draftQuantity"
 import { useState,type ReactNode } from "react"
 import { FolioRecordEditorModal,type FolioRecord } from "../../../../../integrations/folioCatalog"
@@ -277,15 +277,14 @@ export function DraftWorkbench({
                           <NumericControl allowNegative={false} ariaLabel={`第${vehicleIndex}车货物${cargoIndex + 1}提货吨数`} placeholder="提货吨数" readOnly={isReadOnly} suffix="吨" value={tonnageInputValue(item.pickupTonnage)} onChange={(value) => updateLineItem(lineIndex, 'pickupTonnage', tonnageStorageValue(value))} />
                           <NumericControl allowNegative={false} ariaLabel={`第${vehicleIndex}车货物${cargoIndex + 1}送货吨数`} placeholder="送货吨数" readOnly={isReadOnly} suffix="吨" value={tonnageInputValue(item.deliveryTonnage)} onBlur={() => commitLineItem(lineIndex, 'deliveryTonnage')} onChange={(value) => updateLineItem(lineIndex, 'deliveryTonnage', tonnageStorageValue(value))} />
                           <TextAreaControl aria-label={`第${vehicleIndex}车货物${cargoIndex + 1}批次`} rootClassName="line-item__batch-scroll-area" className="line-item__batch-input" placeholder="批次" readOnly={isReadOnly} rows={1} value={item.batch} onChange={(event) => updateLineItem(lineIndex, 'batch', event.target.value)} />
-                          <TextAction
+                          <IconButton
                             className="cargo-row__remove"
                             danger
                             disabled={group.lineIndexes.length <= 1}
-                            icon={<Trash2 aria-hidden="true" size={14} />}
+                            icon={<X aria-hidden="true" size={14} />}
+                            label="删除货物"
                             onClick={() => removeCargoFromVehicle(group.key, lineIndex)}
-                          >
-                            删除货物
-                          </TextAction>
+                          />
                         </div>
                       })}
                       {!isReadOnly ? (
