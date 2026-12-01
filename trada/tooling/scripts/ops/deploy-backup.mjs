@@ -9,9 +9,10 @@ import { createHash } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
 import {
   chmodSync,
-  createWriteStream,
+  closeSync,
   existsSync,
   mkdirSync,
+  openSync,
   readFileSync,
   renameSync,
   rmSync,
@@ -66,6 +67,25 @@ export async function backupSqliteDatabase(sourcePath, targetPath) {
   return sha256File(targetPath)
 }
 
+export function verifyPgDumpArchive(targetPath, { container = 'richer-postgres-1', runner = null } = {}) {
+  const fd = openSync(targetPath, 'r')
+  try {
+    const verify = runner
+      ? runner(fd)
+      : spawnSync('docker', ['exec', '-i', container, 'pg_restore', '--list'], {
+          stdio: [fd, 'pipe', 'pipe'],
+          encoding: 'utf8',
+          maxBuffer: 32 * 1024 * 1024,
+        })
+    if (verify.error || verify.status !== 0) {
+      throw new Error(`Core PG pg_restore --list verification failed: ${String(verify.stderr || verify.error?.message || '').trim()}`)
+    }
+    return verify.stdout
+  } finally {
+    closeSync(fd)
+  }
+}
+
 export function defaultPgBackupRunner(targetPath, { container = 'richer-postgres-1' } = {}) {
   const dump = spawnSync(
     'docker',
@@ -87,14 +107,7 @@ export function defaultPgBackupRunner(targetPath, { container = 'richer-postgres
   }
   writeFileSync(targetPath, dump.stdout, { mode: 0o600 })
   chmodSync(targetPath, 0o600)
-  const verify = spawnSync('docker', ['exec', '-i', container, 'pg_restore', '--list'], {
-    input: dump.stdout,
-    encoding: 'utf8',
-    maxBuffer: 32 * 1024 * 1024,
-  })
-  if (verify.error || verify.status !== 0) {
-    throw new Error(`Core PG pg_restore --list verification failed: ${String(verify.stderr || verify.error?.message || '').trim()}`)
-  }
+  verifyPgDumpArchive(targetPath, { container })
   return sha256File(targetPath)
 }
 

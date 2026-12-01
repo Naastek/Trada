@@ -8,7 +8,7 @@ import test from 'node:test'
 import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath } from 'node:url'
 
-import { createDeployBackup } from './deploy-backup.mjs'
+import { createDeployBackup, verifyPgDumpArchive } from './deploy-backup.mjs'
 
 const HOST_VERIFIER = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -115,6 +115,39 @@ test('deploy-backup creates verified v3 full unified backup accepted as unified-
     const verifyIncomplete = spawnSync('node', [HOST_VERIFIER, 'trada', incompleteRes.backupDir], { encoding: 'utf8' })
     assert.equal(verifyIncomplete.status, 0, verifyIncomplete.stderr)
     assert.match(verifyIncomplete.stdout, /verified\|trada\|.*\|full\|.*\|clean\|identity-incomplete/)
+  } finally {
+    rmSync(tmp, { recursive: true, force: true })
+  }
+})
+
+test('verifyPgDumpArchive passes file descriptor so early-exit pg_restore --list does not trigger EPIPE', () => {
+  const tmp = mkdtempSync(path.join(os.tmpdir(), 'trada-pg-verify-'))
+  try {
+    const dumpPath = path.join(tmp, 'core-pg.dump')
+    const bigArchive = Buffer.alloc(4 * 1024 * 1024, 0x41)
+    bigArchive.write('PGDMP-TOC-HEADER', 0, 'utf8')
+    writeFileSync(dumpPath, bigArchive, { mode: 0o600 })
+
+    // Simulate `pg_restore --list`: read only the leading header bytes and exit 0 without draining stdin.
+    const tocOutput = verifyPgDumpArchive(dumpPath, {
+      runner: (fd) => spawnSync(
+        process.execPath,
+        ['-e', 'const fs=require("fs");const b=Buffer.alloc(16);fs.readSync(0,b,0,16,null);process.stdout.write(b.toString("utf8"));process.exit(0)'],
+        { stdio: [fd, 'pipe', 'pipe'], encoding: 'utf8' },
+      ),
+    })
+    assert.equal(tocOutput, 'PGDMP-TOC-HEADER')
+
+    assert.throws(
+      () => verifyPgDumpArchive(dumpPath, {
+        runner: (fd) => spawnSync(
+          process.execPath,
+          ['-e', 'process.stderr.write("pg_restore: error: input file does not appear to be a valid archive\\n");process.exit(1)'],
+          { stdio: [fd, 'pipe', 'pipe'], encoding: 'utf8' },
+        ),
+      }),
+      /Core PG pg_restore --list verification failed:.*valid archive/,
+    )
   } finally {
     rmSync(tmp, { recursive: true, force: true })
   }
