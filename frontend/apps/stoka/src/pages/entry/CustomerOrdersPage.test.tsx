@@ -241,5 +241,11 @@ describe('CustomerOrdersPage read-only view', () => {
     expect(within(detailTable).getByText('未提货')).toBeInTheDocument()
     expect(within(detailTable).getByText('缺口 2 吨')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /新增|编辑|删除|保存订单/ })).not.toBeInTheDocument()
+
+    // Quick link to Pacta order entry workbench
+    const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null)
+    await user.click(screen.getByRole('button', { name: '去 Pacta 录单' }))
+    expect(openSpy).toHaveBeenCalledWith('/trada/pacta/?view=orders', '_blank', 'noopener,noreferrer')
+    openSpy.mockRestore()
   })
 })

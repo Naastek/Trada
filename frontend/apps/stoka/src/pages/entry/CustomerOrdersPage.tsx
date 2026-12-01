@@ -6,6 +6,7 @@ import {
   ClipboardCheck,
   Clock,
   Download,
+  ExternalLink,
   FileText,
   PackageCheck,
   ReceiptText,
@@ -13,6 +14,7 @@ import {
   Save,
   Truck,
 } from 'lucide-react'
+import { TRADA_DEPLOY_BASE_PATHS } from '@trada/shared/runtimeTopology'
 import { DynamicSummary } from '@trada/ui/dynamicSummary'
 import { DateInput } from '@trada/ui/form'
 import { LoadingState, ErrorState, MicroStatus } from '@trada/ui/states'
@@ -905,7 +907,20 @@ export function CustomerOrdersPage({
         </div>
       </div>
 
-      <Page title="客户订单">
+      <Page
+        title="客户订单"
+        action={
+          <Button
+            variant="primary"
+            icon={<ExternalLink size={15} />}
+            onClick={() => {
+              window.open(`${TRADA_DEPLOY_BASE_PATHS.pacta}?view=orders`, '_blank', 'noopener,noreferrer')
+            }}
+          >
+            去 Pacta 录单
+          </Button>
+        }
+      >
         <Stack>
           <Message value={message} />
 

@@ -31,6 +31,7 @@ import {
   scrollToSection,
 } from '../../demandOrderWorkspace'
 import { PlanEntrySection } from './PlanEntrySection'
+import { CustomerPlanMatrixWorkspace } from './CustomerPlanMatrixWorkspace'
 import { ALL_CUSTOMERS_VALUE, DEFAULT_CUSTOMERS_VALUE } from '../../demandOrderQuery'
 import { isAllCustomersScope } from '../../demandOrderWorkspace'
 import { DynamicSummary } from '@trada/ui/dynamicSummary'
@@ -229,6 +230,17 @@ export function DemandOrderPage({
         <Message value={message} />
         {summaryItems.length > 0 ? (
           <DynamicSummary preferenceKey="plan-orders" title={summaryLabel} items={summaryItems} defaultVisibleCount={5} />
+        ) : null}
+        {canReadPlans && customerId && !isAllCustomersScope(customerId) && !isDefaultGroup ? (
+          <CustomerPlanMatrixWorkspace
+            customerId={customerId}
+            canEdit={canEditPlans}
+            onSaved={reload}
+          />
+        ) : canReadPlans && canEditPlans ? (
+          <div className="plan-matrix-readonly-banner" role="status">
+            当前为多客户总览只读视图；在顶部切换到单个客户后，即可使用「仓库 × 自然月」矩阵录入或粘贴客户计划。
+          </div>
         ) : null}
         {customerId && !isAllCustomersScope(customerId) && !isDefaultGroup ? (
           <CollapsiblePanel

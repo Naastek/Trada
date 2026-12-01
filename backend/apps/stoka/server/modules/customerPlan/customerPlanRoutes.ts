@@ -2,10 +2,17 @@ import { acknowledgePlanPublication, getPlanPublication, parsePublicationVersion
 import { badRequest } from '../../shared/errors.js'
 import { createMutationAwareRouter } from '../../shared/mutationHandlerCompletion.js'
 import { sendConditionalJson } from '../../shared/conditionalJson.js'
-import { assertCanAccessCustomer, getCustomerScope, requireAnyPermission, requireAuth, requirePermission } from '../auth/permissions.js'
+import { assertCanAccessCustomer, getCustomerScope, getEffectivePermissionKeys, requireAnyPermission, requireAuth, requirePermission } from '../auth/permissions.js'
 import { runCalculation } from '../calculation/calculationService.js'
 import { withTransaction, withAutomaticCalculation } from '../calculation/autoCalculation.js'
+import { publishStokaDataChange } from '../dataEvents/dataEvents.js'
+import { adoptMatrixFolioWarehouse } from '../masterData/coreFolioCatalog.js'
 import { listCustomerPlans } from './customerPlanService.js'
+import {
+  getCustomerPlanMatrix,
+  saveCustomerPlanMatrix,
+  type SaveCustomerPlanMatrixInput,
+} from './customerPlanMatrixService.js'
 import { parsePlanAmplificationChanges, previewPlanAmplification } from './planAmplificationService.js'
 
 function previewPlanAmplificationChange(planId: unknown, query: Record<string, unknown>) {
@@ -20,7 +27,7 @@ function previewPlanAmplificationChange(planId: unknown, query: Record<string, u
   return parsePlanAmplificationChanges([{ planId, amplificationPct, expectedRevision }])[0]!
 }
 
-const retiredCustomerPlanMutationMessage = '客户计划仅以当前飞书多维表格为准；手工新增、编辑、批量编辑和旧导入接口均已退役'
+const retiredCustomerPlanMutationMessage = '请使用网页端自然月矩阵维护客户计划；旧单条、批量编辑和导入接口均已退役'
 
 async function customerScopedFilters(request: Parameters<typeof withAutomaticCalculation>[0]) {
   const filters: Record<string, unknown> = { ...request.query }
@@ -79,6 +86,60 @@ export function createCustomerPlanRoutes() {
   // Old clients must not silently publish a supposedly personal edit.
   router.patch('/plan-amplifications', ...writePlans, (_request, response) => {
     response.status(410).json({ code: 'STOKA_PLAN_PUBLICATION_REQUIRED', message: '个人计划放大请在当前页面应用；全员设置请使用推送给所有人。' })
+  })
+
+  router.get('/customer-plan-matrix', requireAuth, readPlans, async (request, response, next) => {
+    try {
+      const customerId = typeof request.query.customerId === 'string' ? request.query.customerId.trim() : ''
+      if (!customerId) badRequest('请选择具体客户后再查看或录入客户计划矩阵')
+      await assertCanAccessCustomer(request.pool, request.currentUser, customerId)
+      const keys = request.currentUser
+        ? await getEffectivePermissionKeys(request.pool, request.currentUser)
+        : []
+      const keySet = new Set(keys)
+      const permissions = {
+        canReadPlans: keySet.has('entry.demands.read'),
+        canWritePlans: !request.currentUser?.readonlyPreview && keySet.has('entry.demands.write'),
+      }
+      response.json(await getCustomerPlanMatrix(request.pool, customerId, permissions))
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  router.post('/customer-plan-matrix/warehouses/adopt', ...writePlans, async (request, response, next) => {
+    try {
+      const folioRecordId = typeof request.body?.folioRecordId === 'string' ? request.body.folioRecordId.trim() : ''
+      if (!folioRecordId) badRequest('缺少 Folio 仓库 ID')
+      const result = await withAutomaticCalculation(request, async (client) => ({
+        warehouse: await adoptMatrixFolioWarehouse(client, request.currentUser?.id, folioRecordId),
+      }))
+      response.status(201).json(result)
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  router.put('/customer-plan-matrix/customers/:customerId/products/:productId', ...writePlans, async (request, response, next) => {
+    try {
+      const customerId = String(request.params.customerId ?? '').trim()
+      const productId = String(request.params.productId ?? '').trim()
+      if (!customerId) badRequest('缺少客户 ID')
+      if (!productId) badRequest('缺少产品 ID')
+      await assertCanAccessCustomer(request.pool, request.currentUser, customerId)
+      const body = (request.body && typeof request.body === 'object' && !Array.isArray(request.body)
+        ? request.body
+        : {}) as SaveCustomerPlanMatrixInput
+      const result = await withAutomaticCalculation(request, (client) =>
+        saveCustomerPlanMatrix(client, request.currentUser?.id, customerId, productId, body),
+      )
+      if (result.calculation?.calculationRunId) {
+        publishStokaDataChange(request.pool, 'customer-plan-matrix', result.calculation.calculationRunId)
+      }
+      response.json(result)
+    } catch (error) {
+      next(error)
+    }
   })
 
   router.get('/customer-plans', requireAuth, readPlans, async (request, response, next) => {

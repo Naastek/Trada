@@ -17,6 +17,14 @@ vi.mock('../../api/client', async (importOriginal) => {
     putJson: vi.fn(),
     downloadXlsx: vi.fn(async () => undefined),
     requestJson: vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.startsWith('/api/customer-plan-matrix')) return {
+        today: '2026-05-15',
+        currentMonth: '2026-05',
+        permissions: { canReadPlans: true, canWritePlans: true },
+        customer: { id: 'CUST-001', customerCode: 'CUST-001', customerName: '塔斯汀' },
+        products: [],
+        availableWarehouses: [],
+      }
       if (url.startsWith('/api/plan-order-comparison')) return {
         customerId: 'CUST-001',
         from: '2026-05-01',

@@ -3,7 +3,7 @@ import { Router } from 'express'
 import type { Queryable } from '../../shared/types.js'
 import { requireAuth } from '../auth/permissions.js'
 
-export type DataChangeReason = 'plan-amplification' | 'inventory-matrix' | 'feishu-sync' | 'shipment-delay' | 'planning-products' | 'planning-customers'
+export type DataChangeReason = 'plan-amplification' | 'inventory-matrix' | 'customer-plan-matrix' | 'feishu-sync' | 'shipment-delay' | 'planning-products' | 'planning-customers'
 type Change = { revision: string; reason: DataChangeReason }
 type State = { current: Change; listeners: Set<(change: Change) => void> }
 const states = new WeakMap<Queryable, State>()
