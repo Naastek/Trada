@@ -149,4 +149,66 @@ describe('CustomerPlanMatrixWorkspace', () => {
       expect(screen.getByLabelText('上海仓 2027-01 计划（吨）')).toHaveValue('16')
     })
   })
+
+  it('expands read-only historical months to the left in steps and collapses back to current month', async () => {
+    const user = userEvent.setup()
+    const historyPayload: CustomerPlanMatrixPayload = {
+      ...payloadFixture,
+      products: [
+        {
+          ...payloadFixture.products[0],
+          earliestHistoryMonth: '2026-08',
+          rows: [
+            {
+              ...payloadFixture.products[0].rows[0],
+              cellsByMonth: {
+                '2026-08': { boxQty: 250, qtyTon: '4.000' },
+                '2026-10': { boxQty: 375, qtyTon: '6.000' },
+                '2026-12': { boxQty: 500, qtyTon: '8.000' },
+              },
+            },
+            payloadFixture.products[0].rows[1],
+          ],
+        },
+      ],
+    }
+
+    vi.mocked(requestJson).mockImplementation(async (url: string) => {
+      if (url.startsWith('/api/customer-plan-matrix?customerId=')) {
+        return historyPayload
+      }
+      throw new Error(`Unexpected request: ${url}`)
+    })
+
+    const { container } = render(<CustomerPlanMatrixWorkspace customerId="CUST-001" canEdit onSaved={async () => undefined} />)
+
+    await screen.findByLabelText('上海仓 2026-12 计划（吨）')
+    expect(container.querySelector('th[data-month-key="2026-11"]')).toBeNull()
+    expect(screen.queryByRole('button', { name: '回到本月' })).toBeNull()
+
+    const expandBtn = screen.getByRole('button', { name: '向左展开历史月' })
+    expect(expandBtn).toBeEnabled()
+
+    // First click: expands 3 months (2026-09, 2026-10, 2026-11) as read-only
+    await user.click(expandBtn)
+    expect(container.querySelector('th[data-month-key="2026-11"][data-historical="true"]')).not.toBeNull()
+    expect(container.querySelector('th[data-month-key="2026-10"][data-historical="true"]')).not.toBeNull()
+    expect(container.querySelector('th[data-month-key="2026-09"][data-historical="true"]')).not.toBeNull()
+    expect(container.querySelector('th[data-month-key="2026-08"]')).toBeNull()
+    expect(screen.queryByLabelText('上海仓 2026-10 计划（吨）')).toBeNull()
+    const octCell = container.querySelector('td[data-month-key="2026-10"][data-historical="true"]')
+    expect(octCell?.textContent).toBe('6')
+    expect(screen.getByRole('button', { name: '回到本月' })).toBeInTheDocument()
+
+    // Second click: expands remaining 1 month (2026-08) and disables expand button
+    await user.click(expandBtn)
+    expect(container.querySelector('th[data-month-key="2026-08"][data-historical="true"]')).not.toBeNull()
+    expect(expandBtn).toBeDisabled()
+
+    // Collapse back to current month
+    await user.click(screen.getByRole('button', { name: '回到本月' }))
+    expect(container.querySelector('th[data-month-key="2026-11"]')).toBeNull()
+    expect(screen.queryByRole('button', { name: '回到本月' })).toBeNull()
+    expect(expandBtn).toBeEnabled()
+  })
 })

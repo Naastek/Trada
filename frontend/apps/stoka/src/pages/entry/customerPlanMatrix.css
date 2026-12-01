@@ -114,3 +114,65 @@
   font-size: 12.5px;
   color: var(--color-text-secondary);
 }
+
+.plan-matrix-history-controls {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 3px;
+}
+
+.plan-matrix-history-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 22px;
+  padding: 0 6px;
+  border: 1px solid var(--color-border-panel);
+  border-radius: 4px;
+  background: var(--color-surface);
+  color: var(--color-text-secondary);
+  font-family: var(--font-body);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.plan-matrix-history-btn:hover:not(:disabled) {
+  border-color: var(--color-brand);
+  color: var(--color-brand-strong);
+  background: var(--color-brand-soft);
+}
+
+.plan-matrix-history-btn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.plan-matrix-history-btn--reset {
+  border-color: color-mix(in srgb, var(--color-brand) 30%, var(--color-border-panel));
+  color: var(--color-brand-strong);
+  background: var(--color-brand-soft);
+}
+
+.inventory-matrix-table .plan-matrix-th-month--historical {
+  background: color-mix(in srgb, var(--color-surface-muted, #e9ecea) 68%, var(--color-surface-subtle));
+  color: var(--color-text-secondary);
+}
+
+.inventory-matrix-table .plan-matrix-td--historical {
+  background: color-mix(in srgb, var(--color-surface-muted, #e9ecea) 55%, var(--color-surface));
+  color: var(--color-text-muted);
+}
+
+.inventory-matrix-row:hover .plan-matrix-td--historical {
+  background: color-mix(in srgb, var(--color-surface-muted, #e9ecea) 72%, var(--color-surface));
+}
+
+.inventory-matrix-total-row .plan-matrix-td--historical {
+  background: color-mix(in srgb, var(--color-surface-muted, #e9ecea) 70%, var(--color-surface-subtle));
+  color: var(--color-text-secondary);
+}

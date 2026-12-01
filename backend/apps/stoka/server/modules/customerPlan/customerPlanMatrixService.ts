@@ -64,6 +64,7 @@ export type PlanMatrixProductDto = {
   boxWeightKg: string
   matrixVersion: string
   nonMonthlyPlanCount: number
+  earliestHistoryMonth: string | null
   lockedMonths: Record<string, PlanMatrixLockedMonth>
   months: PlanMatrixMonthColumn[]
   rows: PlanMatrixRowDto[]
@@ -336,6 +337,7 @@ export async function getCustomerPlanMatrix(
   // Group plans by product -> warehouse -> monthKey (boxQty sum)
   const boxesByProductWarehouseMonth = new Map<string, Map<string, Map<string, number>>>()
   const activeMonthsByProduct = new Map<string, Set<string>>()
+  const earliestHistoryMonthByProduct = new Map<string, string>()
   const nonMonthlyPlansByProduct = new Map<string, Set<string>>()
   const planIdsByProductMonth = new Map<string, Map<string, Set<string>>>()
   const hiddenWarehouseMonthsByProduct = new Map<string, Set<string>>()
@@ -353,48 +355,57 @@ export async function getCustomerPlanMatrix(
       }
       continue
     }
-    if (monthKey < currentMonth) {
-      // Historical past months are locked and kept out of the editable matrix.
-      continue
-    }
-
-    const monthSet = activeMonthsByProduct.get(row.product_id) ?? new Set<string>()
-    monthSet.add(monthKey)
-    activeMonthsByProduct.set(row.product_id, monthSet)
-
-    const byMonthPlanIds = planIdsByProductMonth.get(row.product_id) ?? new Map<string, Set<string>>()
-    const monthPlanIds = byMonthPlanIds.get(monthKey) ?? new Set<string>()
-    monthPlanIds.add(row.plan_id)
-    byMonthPlanIds.set(monthKey, monthPlanIds)
-    planIdsByProductMonth.set(row.product_id, byMonthPlanIds)
-
-    const productVersionPlans = versionPlansByProduct.get(row.product_id) ?? new Map<string, PlanVersionEntry>()
-    let versionEntry = productVersionPlans.get(row.plan_id)
-    if (!versionEntry) {
-      versionEntry = {
-        planId: row.plan_id,
-        monthKey,
-        totalBoxQty: Number(row.total_box_qty),
-        amplificationPct: String(row.amplification_pct),
-        amplificationRevision: Number(row.amplification_revision),
-        status: row.status,
-        splits: [],
+    const isHistoricalMonth = monthKey < currentMonth
+    if (isHistoricalMonth) {
+      const prevEarliest = earliestHistoryMonthByProduct.get(row.product_id)
+      if (!prevEarliest || monthKey < prevEarliest) {
+        earliestHistoryMonthByProduct.set(row.product_id, monthKey)
       }
-      productVersionPlans.set(row.plan_id, versionEntry)
-      versionPlansByProduct.set(row.product_id, productVersionPlans)
+    } else {
+      const monthSet = activeMonthsByProduct.get(row.product_id) ?? new Set<string>()
+      monthSet.add(monthKey)
+      activeMonthsByProduct.set(row.product_id, monthSet)
+
+      const byMonthPlanIds = planIdsByProductMonth.get(row.product_id) ?? new Map<string, Set<string>>()
+      const monthPlanIds = byMonthPlanIds.get(monthKey) ?? new Set<string>()
+      monthPlanIds.add(row.plan_id)
+      byMonthPlanIds.set(monthKey, monthPlanIds)
+      planIdsByProductMonth.set(row.product_id, byMonthPlanIds)
+
+      const productVersionPlans = versionPlansByProduct.get(row.product_id) ?? new Map<string, PlanVersionEntry>()
+      let versionEntry = productVersionPlans.get(row.plan_id)
+      if (!versionEntry) {
+        versionEntry = {
+          planId: row.plan_id,
+          monthKey,
+          totalBoxQty: Number(row.total_box_qty),
+          amplificationPct: String(row.amplification_pct),
+          amplificationRevision: Number(row.amplification_revision),
+          status: row.status,
+          splits: [],
+        }
+        productVersionPlans.set(row.plan_id, versionEntry)
+        versionPlansByProduct.set(row.product_id, productVersionPlans)
+      }
+      if (row.warehouse_id) {
+        const boxQty = Number(row.split_box_qty ?? 0)
+        if (Number.isFinite(boxQty) && boxQty > 0) {
+          versionEntry.splits.push({ warehouseId: row.warehouse_id, splitBoxQty: boxQty })
+        }
+      }
     }
 
     if (!row.warehouse_id) continue
     const boxQty = Number(row.split_box_qty ?? 0)
     if (!Number.isFinite(boxQty) || boxQty <= 0) continue
 
-    versionEntry.splits.push({ warehouseId: row.warehouse_id, splitBoxQty: boxQty })
-
     if (!warehouseById.has(row.warehouse_id)) {
-      // This month contains a split on an inactive or non-inventory warehouse; lock this month read-only!
-      const hiddenMonths = hiddenWarehouseMonthsByProduct.get(row.product_id) ?? new Set<string>()
-      hiddenMonths.add(monthKey)
-      hiddenWarehouseMonthsByProduct.set(row.product_id, hiddenMonths)
+      if (!isHistoricalMonth) {
+        // This month contains a split on an inactive or non-inventory warehouse; lock this month read-only!
+        const hiddenMonths = hiddenWarehouseMonthsByProduct.get(row.product_id) ?? new Set<string>()
+        hiddenMonths.add(monthKey)
+        hiddenWarehouseMonthsByProduct.set(row.product_id, hiddenMonths)
+      }
       continue
     }
 
@@ -506,6 +517,7 @@ export async function getCustomerPlanMatrix(
       boxWeightKg: String(product.box_weight_kg),
       matrixVersion,
       nonMonthlyPlanCount: nonMonthlyPlansByProduct.get(product.id)?.size ?? 0,
+      earliestHistoryMonth: earliestHistoryMonthByProduct.get(product.id) ?? null,
       lockedMonths,
       months: productMonths,
       rows,

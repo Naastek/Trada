@@ -51,6 +51,9 @@ describe('customer plan matrix routes', () => {
     expect(sku.matrixVersion.length).toBeGreaterThan(0)
     expect(sku.months[0].key).toBe(current.key)
     expect(sku.months.some((m: { key: string }) => m.key === pastMonth.key)).toBe(false)
+    expect(sku.earliestHistoryMonth).toBe(pastMonth.key)
+    const initialWh1 = sku.rows.find((r: { warehouseId: string }) => r.warehouseId === 'WH-001')
+    expect(initialWh1.cellsByMonth[pastMonth.key]).toEqual({ boxQty: 1000, qtyTon: '16.000' })
 
     // 3. Rejects saving a past month
     await admin

@@ -2,10 +2,13 @@ import { describe, expect, it } from 'vitest'
 import {
   addMonthColumn,
   applyPlanClipboardPaste,
+  buildVisiblePlanMonths,
   computePlanMatrixTotals,
   convertPlanDraftUnit,
+  countHistoryMonthsAvailable,
   createPlanCellDraftFromInput,
   createPlanDraftFromProduct,
+  extractChangedMonthsForSave,
   resolvePlanCellDraft,
   resolvePlanCellInput,
   type PlanMatrixProductDto,
@@ -146,5 +149,47 @@ describe('customerPlanMatrixModel', () => {
     const totals = computePlanMatrixTotals(pasted.nextDraft, pasted.nextDraft.months, 'box')
     expect(totals.grandBoxTotal).toBe(1000)
     expect(totals.grandTonTotal).toBe('16')
+  })
+
+  it('prepends historical months without dropping future months and excludes history from save', () => {
+    expect(countHistoryMonthsAvailable('2026-12', null)).toBe(0)
+    expect(countHistoryMonthsAvailable('2026-12', '2026-12')).toBe(0)
+    expect(countHistoryMonthsAvailable('2026-12', '2026-08')).toBe(4)
+
+    const productWithHistory: PlanMatrixProductDto = {
+      ...sampleProduct,
+      earliestHistoryMonth: '2026-08',
+      rows: [
+        {
+          ...sampleProduct.rows[0],
+          cellsByMonth: {
+            '2026-10': { boxQty: 250, qtyTon: '4.000' },
+            '2026-12': { boxQty: 500, qtyTon: '8.000' },
+          },
+        },
+        sampleProduct.rows[1],
+      ],
+    }
+    const draft = createPlanDraftFromProduct(productWithHistory, 'ton')
+    const defaultMonths = buildVisiblePlanMonths(draft.months, draft.rows, 6, '2026-12', 0)
+    expect(defaultMonths[0].key).toBe('2026-12')
+    expect(defaultMonths).toHaveLength(6)
+
+    const expandedMonths = buildVisiblePlanMonths(draft.months, draft.rows, 6, '2026-12', 3)
+    expect(expandedMonths.map((m) => m.key)).toEqual([
+      '2026-09',
+      '2026-10',
+      '2026-11',
+      '2026-12',
+      '2027-01',
+      '2027-02',
+      '2027-03',
+      '2027-04',
+      '2027-05',
+    ])
+
+    // Even if historical cells were mutated in draft, extractChangedMonthsForSave ignores < currentMonth
+    draft.rows[0].cellsByMonth['2026-10'] = createPlanCellDraftFromInput('99', 'ton', '16')
+    expect(extractChangedMonthsForSave(draft, productWithHistory, expandedMonths, 'ton', '2026-12')).toEqual([])
   })
 })

@@ -38,6 +38,7 @@ export type PlanMatrixProductDto = {
   boxWeightKg: string
   matrixVersion: string
   nonMonthlyPlanCount: number
+  earliestHistoryMonth?: string | null
   lockedMonths?: Record<string, PlanMatrixLockedMonth>
   months: PlanMatrixMonthColumn[]
   rows: PlanMatrixRowDto[]
@@ -82,6 +83,7 @@ export type PlanProductDraft = {
   packageUnit: string
   boxWeightKg: string
   matrixVersion: string
+  earliestHistoryMonth: string | null
   lockedMonths: Record<string, PlanMatrixLockedMonth>
   months: PlanMatrixMonthColumn[]
   rows: PlanMatrixRowDraft[]
@@ -107,6 +109,7 @@ export type PlanMonthYearGroup = {
 export const DEFAULT_PLAN_MONTH_COUNT = 12
 export const MIN_AUTO_PLAN_MONTHS = 6
 export const MAX_PLAN_MONTH_COLUMNS = 24
+export const PLAN_HISTORY_STEP_MONTHS = 3
 const WAREHOUSE_COL_WIDTH = 184
 const SUMMARY_COL_WIDTH = 92
 const MONTH_COL_MIN_WIDTH = 78
@@ -314,28 +317,46 @@ export function computeAutoPlanMonthCount(containerWidth: number): number {
   return Math.max(MIN_AUTO_PLAN_MONTHS, Math.min(DEFAULT_PLAN_MONTH_COUNT, fit))
 }
 
+export function countHistoryMonthsAvailable(
+  currentMonth: string,
+  earliestHistoryMonth: string | null | undefined,
+): number {
+  if (!earliestHistoryMonth) return 0
+  const current = parsePlanMonthKey(currentMonth)
+  const earliest = parsePlanMonthKey(earliestHistoryMonth)
+  if (!current || !earliest) return 0
+  const diff = (current.year - earliest.year) * 12 + (current.month - earliest.month)
+  return diff > 0 ? diff : 0
+}
+
 export function buildVisiblePlanMonths(
   baseMonths: PlanMatrixMonthColumn[],
   rows: PlanMatrixRowDraft[],
   autoMonthCount: number,
   currentMonth: string,
+  historyMonthsCount = 0,
 ): PlanMatrixMonthColumn[] {
-  const start = baseMonths[0] ?? parsePlanMonthKey(currentMonth)
+  const futureBaseMonths = baseMonths.filter((m) => m.key >= currentMonth)
+  const start = futureBaseMonths[0] ?? parsePlanMonthKey(currentMonth)
   if (!start) return []
 
   let lastNonEmptyIndex = -1
-  for (let i = 0; i < baseMonths.length; i += 1) {
-    const key = baseMonths[i].key
+  for (let i = 0; i < futureBaseMonths.length; i += 1) {
+    const key = futureBaseMonths[i].key
     if (rows.some((row) => normalizePlanCellInput(row.cellsByMonth[key]?.rawText ?? '') !== '')) {
       lastNonEmptyIndex = i
     }
   }
-  const desiredCount = Math.min(
+  const desiredFutureCount = Math.min(
     MAX_PLAN_MONTH_COLUMNS,
-    Math.max(autoMonthCount, baseMonths.length, lastNonEmptyIndex + 1),
+    Math.max(autoMonthCount, futureBaseMonths.length, lastNonEmptyIndex + 1),
   )
   const result: PlanMatrixMonthColumn[] = []
-  for (let i = 0; i < desiredCount; i += 1) {
+  const safeHistoryCount = Math.max(0, Math.floor(historyMonthsCount))
+  for (let offset = -safeHistoryCount; offset < 0; offset += 1) {
+    result.push(addMonthColumn(start.year, start.month, offset))
+  }
+  for (let i = 0; i < desiredFutureCount; i += 1) {
     result.push(addMonthColumn(start.year, start.month, i))
   }
   return result
@@ -382,6 +403,7 @@ export function createPlanDraftFromProduct(
     packageUnit: product.packageUnit || '箱',
     boxWeightKg: product.boxWeightKg,
     matrixVersion: product.matrixVersion,
+    earliestHistoryMonth: product.earliestHistoryMonth ?? null,
     lockedMonths: { ...(product.lockedMonths ?? {}) },
     months: product.months.map((m) => ({ ...m })),
     rows,
@@ -423,10 +445,12 @@ export function convertPlanDraftUnit(
 export function serializePlanDraftForCompare(
   draft: PlanProductDraft,
   unit: PlanQuantityUnit,
+  currentMonth?: string,
 ): string {
   const entries: Array<[string, string, string]> = []
   for (const row of draft.rows) {
     for (const month of draft.months) {
+      if (currentMonth && month.key < currentMonth) continue
       if (draft.lockedMonths[month.key]) continue
       const cell = row.cellsByMonth[month.key]
       if (!cell) continue
@@ -455,6 +479,7 @@ export function extractChangedMonthsForSave(
   baselineProduct: PlanMatrixProductDto,
   visibleMonths: PlanMatrixMonthColumn[],
   unit: PlanQuantityUnit,
+  currentMonth?: string,
 ): string[] {
   const baselineByMonth = new Map<string, Map<string, number>>()
   for (const row of baselineProduct.rows) {
@@ -468,6 +493,7 @@ export function extractChangedMonthsForSave(
 
   const changedMonths: string[] = []
   for (const month of visibleMonths) {
+    if (currentMonth && month.key < currentMonth) continue
     if (draft.lockedMonths[month.key]) continue
     const currentByWh = new Map<string, number>()
     for (const row of draft.rows) {
@@ -574,6 +600,7 @@ export function applyPlanClipboardPaste(params: {
   startMonthIndex: number
   unit: PlanQuantityUnit
   selectionRange?: PlanCellRange | null
+  currentMonth?: string
 }): {
   nextDraft: PlanProductDraft
   appliedRows: number
@@ -584,7 +611,7 @@ export function applyPlanClipboardPaste(params: {
   pastedCellKeys: string[]
   invalidCells: Array<{ rowIndex: number; monthKey: string; rawValue: string }>
 } {
-  const { draft, clipboardText, startRowIndex, startMonthIndex, unit, selectionRange } = params
+  const { draft, clipboardText, startRowIndex, startMonthIndex, unit, selectionRange, currentMonth } = params
   const grid = parseClipboardGrid(clipboardText)
   if (grid.length === 0) {
     return {
@@ -644,7 +671,7 @@ export function applyPlanClipboardPaste(params: {
       const colIdx = targetStartCol + cOffset
       if (colIdx < 0 || colIdx >= nextMonths.length) continue
       const monthKey = nextMonths[colIdx].key
-      if (draft.lockedMonths[monthKey]) {
+      if ((currentMonth && monthKey < currentMonth) || draft.lockedMonths[monthKey]) {
         skippedLockedCells += 1
         continue
       }
@@ -681,13 +708,14 @@ export function applyPlanClipboardPaste(params: {
 export function clearPlanSelectionCells(
   draft: PlanProductDraft,
   range: PlanCellRange,
+  currentMonth?: string,
 ): PlanProductDraft {
   const nextRows = draft.rows.map((row, rowIndex) => {
     if (rowIndex < range.minRow || rowIndex > range.maxRow) return row
     const nextCells = { ...row.cellsByMonth }
     for (let colIndex = range.minCol; colIndex <= range.maxCol; colIndex += 1) {
       const month = draft.months[colIndex]
-      if (!month || draft.lockedMonths[month.key]) continue
+      if (!month || (currentMonth && month.key < currentMonth) || draft.lockedMonths[month.key]) continue
       delete nextCells[month.key]
     }
     return { ...row, cellsByMonth: nextCells }

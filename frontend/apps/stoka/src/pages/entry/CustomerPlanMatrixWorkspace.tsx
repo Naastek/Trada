@@ -9,7 +9,7 @@ import {
   type KeyboardEvent,
   type MouseEvent,
 } from 'react'
-import { ChevronDown, Lock, Pencil, Plus, RotateCcw, Save, Trash2, Undo2 } from 'lucide-react'
+import { ChevronDown, ChevronLeft, Lock, Pencil, Plus, RotateCcw, Save, Trash2, Undo2 } from 'lucide-react'
 import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
 import { FloatingPopover } from '@trada/ui/floating'
 import { ScrollArea } from '@trada/ui/scrollArea'
@@ -24,12 +24,14 @@ import { notifyDataChanged, postJson, requestErrorMessage, requestJson } from '.
 import { useAutoDataSync } from '../../hooks/useAutoDataSync'
 import type { XsyWarehouseCandidate } from './inventoryMatrixModel'
 import {
+  PLAN_HISTORY_STEP_MONTHS,
   applyPlanClipboardPaste,
   buildVisiblePlanMonths,
   clearPlanSelectionCells,
   computeAutoPlanMonthCount,
   computePlanMatrixTotals,
   convertPlanDraftUnit,
+  countHistoryMonthsAvailable,
   createPlanCellDraftFromInput,
   createPlanDraftFromProduct,
   extractChangedMonthsForSave,
@@ -69,6 +71,7 @@ export function CustomerPlanMatrixWorkspace({
   const [undoSnapshot, setUndoSnapshot] = useState<PlanProductDraft | null>(null)
   const [pastedCells, setPastedCells] = useState<Set<string>>(() => new Set())
   const [saving, setSaving] = useState(false)
+  const [historyMonthsCount, setHistoryMonthsCount] = useState(0)
 
   // Add warehouse dropdown
   const [addDropdownOpen, setAddDropdownOpen] = useState(false)
@@ -147,7 +150,7 @@ export function CustomerPlanMatrixWorkspace({
         const nextDraft = createPlanDraftFromProduct(target, unitRef.current)
         setSelectedProductId(target.productId)
         setDraft(nextDraft)
-        setBaselineHash(serializePlanDraftForCompare(nextDraft, unitRef.current))
+        setBaselineHash(serializePlanDraftForCompare(nextDraft, unitRef.current, next.currentMonth))
         resetTransientState()
       } else {
         setSelectedProductId('')
@@ -182,15 +185,18 @@ export function CustomerPlanMatrixWorkspace({
   )
 
   useEffect(() => {
+    setHistoryMonthsCount(0)
     void loadMatrix()
     // Reload whenever customerId changes
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [customerId])
 
+  const currentMonth = payload?.currentMonth ?? new Date().toISOString().slice(0, 7)
+
   const isDirty = useMemo(() => {
     if (!draft) return false
-    return serializePlanDraftForCompare(draft, unit) !== baselineHash
-  }, [baselineHash, draft, unit])
+    return serializePlanDraftForCompare(draft, unit, currentMonth) !== baselineHash
+  }, [baselineHash, currentMonth, draft, unit])
 
   useUnsavedChangesGuard(isDirty)
 
@@ -213,14 +219,23 @@ export function CustomerPlanMatrixWorkspace({
     [payload, selectedProductId],
   )
 
-  const currentMonth = payload?.currentMonth ?? new Date().toISOString().slice(0, 7)
   const autoMonthCount = useMemo(
     () => computeAutoPlanMonthCount(tableContainerWidth),
     [tableContainerWidth],
   )
+  const availableHistoryMonths = useMemo(
+    () => countHistoryMonthsAvailable(currentMonth, draft?.earliestHistoryMonth),
+    [currentMonth, draft?.earliestHistoryMonth],
+  )
+  const clampedHistoryMonthsCount = Math.min(historyMonthsCount, availableHistoryMonths)
+  const hasEarlierHistory = clampedHistoryMonthsCount < availableHistoryMonths
   const visibleMonths = useMemo(
-    () => (draft ? buildVisiblePlanMonths(draft.months, draft.rows, autoMonthCount, currentMonth) : []),
-    [draft, autoMonthCount, currentMonth],
+    () => (
+      draft
+        ? buildVisiblePlanMonths(draft.months, draft.rows, autoMonthCount, currentMonth, clampedHistoryMonthsCount)
+        : []
+    ),
+    [draft, autoMonthCount, currentMonth, clampedHistoryMonthsCount],
   )
   const yearGroups = useMemo(() => groupPlanMonthsByYear(visibleMonths), [visibleMonths])
   const spansMultipleYears = yearGroups.length > 1
@@ -235,7 +250,7 @@ export function CustomerPlanMatrixWorkspace({
     if (!draft) return errors
     for (const row of draft.rows) {
       for (const month of visibleMonths) {
-        if (draft.lockedMonths[month.key]) continue
+        if (month.key < currentMonth || draft.lockedMonths[month.key]) continue
         const resolved = resolvePlanCellDraft(row.cellsByMonth[month.key], unit, draft.boxWeightKg, draft.packageUnit)
         if (!resolved.ok) {
           errors.set(`${row.warehouseId}::${month.key}`, resolved.error)
@@ -243,7 +258,34 @@ export function CustomerPlanMatrixWorkspace({
       }
     }
     return errors
-  }, [draft, visibleMonths, unit])
+  }, [currentMonth, draft, visibleMonths, unit])
+
+  const scrollMatrixToLeft = useCallback(() => {
+    const scrollEl = tableHostRef.current?.querySelector('.inventory-matrix-scroll') as HTMLElement | null
+    if (!scrollEl) return
+    if (typeof scrollEl.scrollTo === 'function') {
+      scrollEl.scrollTo({ left: 0, behavior: 'smooth' })
+    } else {
+      scrollEl.scrollLeft = 0
+    }
+  }, [])
+
+  function expandHistoryMonths() {
+    if (!hasEarlierHistory) return
+    const nextCount = Math.min(availableHistoryMonths, clampedHistoryMonthsCount + PLAN_HISTORY_STEP_MONTHS)
+    setHistoryMonthsCount(nextCount)
+    requestAnimationFrame(() => {
+      scrollMatrixToLeft()
+    })
+  }
+
+  function collapseHistoryMonths() {
+    if (clampedHistoryMonthsCount === 0) return
+    setHistoryMonthsCount(0)
+    requestAnimationFrame(() => {
+      scrollMatrixToLeft()
+    })
+  }
 
   function switchUnit(nextUnit: PlanQuantityUnit) {
     if (nextUnit === unit) return
@@ -273,7 +315,8 @@ export function CustomerPlanMatrixWorkspace({
     const nextDraft = createPlanDraftFromProduct(target, unit)
     setSelectedProductId(productId)
     setDraft(nextDraft)
-    setBaselineHash(serializePlanDraftForCompare(nextDraft, unit))
+    setBaselineHash(serializePlanDraftForCompare(nextDraft, unit, currentMonth))
+    setHistoryMonthsCount(0)
     resetTransientState()
   }
 
@@ -294,8 +337,9 @@ export function CustomerPlanMatrixWorkspace({
 
   function updateCellValue(warehouseId: string, monthKey: string, value: string) {
     setDraft((current) => {
-      if (!current || current.lockedMonths[monthKey]) return current
-      const nextMonths = current.months.length < visibleMonths.length ? visibleMonths : current.months
+      if (!current || monthKey < currentMonth || current.lockedMonths[monthKey]) return current
+      const futureVisibleMonths = visibleMonths.filter((m) => m.key >= currentMonth)
+      const nextMonths = current.months.length < futureVisibleMonths.length ? futureVisibleMonths : current.months
       const nextCell = createPlanCellDraftFromInput(value, unit, current.boxWeightKg, current.packageUnit)
       return {
         ...current,
@@ -336,8 +380,12 @@ export function CustomerPlanMatrixWorkspace({
       startMonthIndex: monthIndex,
       unit,
       selectionRange: hasMultiSelection ? selectionRange : null,
+      currentMonth,
     })
-    setDraft(result.nextDraft)
+    setDraft({
+      ...result.nextDraft,
+      months: result.nextDraft.months.filter((m) => m.key >= currentMonth),
+    })
     setPastedCells(new Set(result.pastedCellKeys))
 
     const parts = [`已粘贴覆盖 ${result.appliedRows} 行 × ${result.appliedCols} 列`]
@@ -393,7 +441,11 @@ export function CustomerPlanMatrixWorkspace({
     if ((event.key === 'Delete' || event.key === 'Backspace') && hasMultiSelection && selectionRange) {
       event.preventDefault()
       setUndoSnapshot(draft)
-      setDraft(clearPlanSelectionCells({ ...draft, months: visibleMonths }, selectionRange))
+      const cleared = clearPlanSelectionCells({ ...draft, months: visibleMonths }, selectionRange, currentMonth)
+      setDraft({
+        ...cleared,
+        months: draft.months,
+      })
       dispatchToast('已清空所选区域数值，可直接粘贴或点「撤销粘贴」恢复。', 'info')
       return
     }
@@ -533,7 +585,7 @@ export function CustomerPlanMatrixWorkspace({
       dispatchToast(`保存前请修正表格中的 ${cellErrors.size} 处问题：${firstError}`, 'error')
       return
     }
-    const changedMonths = extractChangedMonthsForSave(draft, activeProduct, visibleMonths, unit)
+    const changedMonths = extractChangedMonthsForSave(draft, activeProduct, visibleMonths, unit, currentMonth)
     if (changedMonths.length === 0) {
       dispatchToast('当前没有需要保存的自然月计划改动。', 'info')
       return
@@ -630,6 +682,65 @@ export function CustomerPlanMatrixWorkspace({
   const headerRowSpan = spansMultipleYears ? 2 : 1
   const unitLabel = unit === 'ton' ? '吨' : draft.packageUnit
   const lockedMonthEntries = Object.entries(draft.lockedMonths)
+
+  const historyExpandTitle = availableHistoryMonths === 0
+    ? '暂无更早历史计划'
+    : hasEarlierHistory
+      ? `向左展开前 ${Math.min(PLAN_HISTORY_STEP_MONTHS, availableHistoryMonths - clampedHistoryMonthsCount)} 个历史月（只读）`
+      : `已展示全部历史月份（最早 ${draft.earliestHistoryMonth}）`
+
+  function renderWarehouseHeader() {
+    return (
+      <div className="inventory-matrix-th-warehouse">
+        <div className="inventory-matrix-th-warehouse__top">
+          <span>港口大仓</span>
+          {effectiveCanWrite ? (
+            <button
+              ref={warehouseManageTriggerRef}
+              type="button"
+              className={warehouseManageOpen ? 'inventory-matrix-th-edit-btn inventory-matrix-th-edit-btn--active' : 'inventory-matrix-th-edit-btn'}
+              aria-label="编辑计划仓库"
+              aria-controls={warehouseManagePopoverId}
+              aria-expanded={warehouseManageOpen}
+              aria-haspopup="dialog"
+              disabled={saving}
+              title="管理当前矩阵仓库行"
+              onClick={() => setWarehouseManageOpen((open) => !open)}
+            >
+              <Pencil size={13} aria-hidden="true" />
+            </button>
+          ) : null}
+        </div>
+        <small className="inventory-matrix-th-warehouse__sub">
+          单位：{unitLabel}
+        </small>
+        <div className="plan-matrix-history-controls">
+          <button
+            type="button"
+            className="plan-matrix-history-btn"
+            disabled={!hasEarlierHistory || saving}
+            title={historyExpandTitle}
+            aria-label="向左展开历史月"
+            onClick={expandHistoryMonths}
+          >
+            <ChevronLeft size={12} aria-hidden="true" />
+            <span>历史月</span>
+          </button>
+          {clampedHistoryMonthsCount > 0 ? (
+            <button
+              type="button"
+              className="plan-matrix-history-btn plan-matrix-history-btn--reset"
+              disabled={saving}
+              title="收起历史月份，回到本月"
+              onClick={collapseHistoryMonths}
+            >
+              回到本月
+            </button>
+          ) : null}
+        </div>
+      </div>
+    )
+  }
 
   function cellSelectionClasses(rowIndex: number, colIndex: number): string[] {
     if (!selectionRange) return []
@@ -780,30 +891,7 @@ export function CustomerPlanMatrixWorkspace({
               {spansMultipleYears ? (
                 <tr className="inventory-matrix-year-row">
                   <th className="inventory-matrix-th inventory-matrix-th--warehouse" rowSpan={headerRowSpan}>
-                    <div className="inventory-matrix-th-warehouse">
-                      <div className="inventory-matrix-th-warehouse__top">
-                        <span>港口大仓</span>
-                        {effectiveCanWrite ? (
-                          <button
-                            ref={warehouseManageTriggerRef}
-                            type="button"
-                            className={warehouseManageOpen ? 'inventory-matrix-th-edit-btn inventory-matrix-th-edit-btn--active' : 'inventory-matrix-th-edit-btn'}
-                            aria-label="编辑计划仓库"
-                            aria-controls={warehouseManagePopoverId}
-                            aria-expanded={warehouseManageOpen}
-                            aria-haspopup="dialog"
-                            disabled={saving}
-                            title="管理当前矩阵仓库行"
-                            onClick={() => setWarehouseManageOpen((open) => !open)}
-                          >
-                            <Pencil size={13} aria-hidden="true" />
-                          </button>
-                        ) : null}
-                      </div>
-                      <small className="inventory-matrix-th-warehouse__sub">
-                        单位：{unitLabel}
-                      </small>
-                    </div>
+                    {renderWarehouseHeader()}
                   </th>
                   {yearGroups.map((group, idx) => (
                     <th
@@ -822,52 +910,39 @@ export function CustomerPlanMatrixWorkspace({
               <tr>
                 {!spansMultipleYears ? (
                   <th className="inventory-matrix-th inventory-matrix-th--warehouse">
-                    <div className="inventory-matrix-th-warehouse">
-                      <div className="inventory-matrix-th-warehouse__top">
-                        <span>港口大仓</span>
-                        {effectiveCanWrite ? (
-                          <button
-                            ref={warehouseManageTriggerRef}
-                            type="button"
-                            className={warehouseManageOpen ? 'inventory-matrix-th-edit-btn inventory-matrix-th-edit-btn--active' : 'inventory-matrix-th-edit-btn'}
-                            aria-label="编辑计划仓库"
-                            aria-controls={warehouseManagePopoverId}
-                            aria-expanded={warehouseManageOpen}
-                            aria-haspopup="dialog"
-                            disabled={saving}
-                            title="管理当前矩阵仓库行"
-                            onClick={() => setWarehouseManageOpen((open) => !open)}
-                          >
-                            <Pencil size={13} aria-hidden="true" />
-                          </button>
-                        ) : null}
-                      </div>
-                      <small className="inventory-matrix-th-warehouse__sub">
-                        单位：{unitLabel}
-                      </small>
-                    </div>
+                    {renderWarehouseHeader()}
                   </th>
                 ) : null}
 
                 {visibleMonths.map((month, idx) => {
                   const isCurrent = month.key === currentMonth
+                  const isHistorical = month.key < currentMonth
                   const lockInfo = draft.lockedMonths[month.key]
                   const isYearSplit = spansMultipleYears && idx > 0 && month.year !== visibleMonths[idx - 1].year
                   return (
                     <th
                       key={month.key}
+                      data-month-key={month.key}
+                      data-historical={isHistorical ? 'true' : 'false'}
                       className={[
                         'inventory-matrix-th inventory-matrix-th--week plan-matrix-th-month',
                         isCurrent ? 'inventory-matrix-th--current-week' : '',
+                        isHistorical ? 'plan-matrix-th-month--historical' : '',
                         isYearSplit ? 'inventory-matrix-th--year-split' : '',
                       ].filter(Boolean).join(' ')}
-                      title={lockInfo ? lockInfo.message : `${month.startDate} 至 ${month.endDate}`}
+                      title={
+                        isHistorical
+                          ? `${month.startDate} 至 ${month.endDate}（历史月份只读）`
+                          : lockInfo
+                            ? lockInfo.message
+                            : `${month.startDate} 至 ${month.endDate}`
+                      }
                     >
                       <span className="plan-matrix-month-label">
                         {month.month}月{lockInfo ? ' · 只读' : ''}
                       </span>
                       <small className="plan-matrix-month-sub">
-                        {isCurrent ? '本月' : `${month.year}`}
+                        {isCurrent ? '本月' : isHistorical ? `${month.year} 历史` : `${month.year}`}
                       </small>
                     </th>
                   )
@@ -898,22 +973,30 @@ export function CustomerPlanMatrixWorkspace({
 
                     {visibleMonths.map((month, monthIndex) => {
                       const cellKey = `${row.warehouseId}::${month.key}`
+                      const isHistorical = month.key < currentMonth
                       const lockInfo = draft.lockedMonths[month.key]
                       const cellError = cellErrors.get(cellKey)
                       const value = row.cellsByMonth[month.key]?.rawText ?? ''
-                      const cellEditable = effectiveCanWrite && !lockInfo
+                      const cellEditable = effectiveCanWrite && !isHistorical && !lockInfo
                       const isYearSplit = spansMultipleYears && monthIndex > 0 && month.year !== visibleMonths[monthIndex - 1].year
                       return (
                         <td
                           key={month.key}
+                          data-month-key={month.key}
+                          data-historical={isHistorical ? 'true' : 'false'}
                           className={[
                             'inventory-matrix-td inventory-matrix-td--cell',
+                            isHistorical ? 'plan-matrix-td--historical' : '',
                             isYearSplit ? 'inventory-matrix-td--year-split' : '',
                             cellError ? 'inventory-matrix-td--error' : '',
                             pastedCells.has(cellKey) ? 'inventory-matrix-td--pasted trada-cell-wash' : '',
                             ...(cellEditable ? cellSelectionClasses(rowIndex, monthIndex) : []),
                           ].filter(Boolean).join(' ')}
-                          title={cellError ?? lockInfo?.message ?? `${row.warehouseName} · ${month.key}（${unitLabel}）`}
+                          title={
+                            cellError
+                              ?? (isHistorical ? `${row.warehouseName} · ${month.key}（历史月份只读，${unitLabel}）` : lockInfo?.message)
+                              ?? `${row.warehouseName} · ${month.key}（${unitLabel}）`
+                          }
                           onMouseDown={cellEditable ? (event) => handleCellMouseDown(event, rowIndex, monthIndex) : undefined}
                           onMouseEnter={cellEditable ? () => handleCellMouseEnter(rowIndex, monthIndex) : undefined}
                         >
@@ -970,11 +1053,16 @@ export function CustomerPlanMatrixWorkspace({
                     </button>
                   </th>
                   {visibleMonths.map((month, idx) => {
+                    const isHistorical = month.key < currentMonth
                     const isYearSplit = spansMultipleYears && idx > 0 && month.year !== visibleMonths[idx - 1].year
                     return (
                       <td
                         key={month.key}
-                        className={isYearSplit ? 'inventory-matrix-td inventory-matrix-td--placeholder inventory-matrix-td--year-split' : 'inventory-matrix-td inventory-matrix-td--placeholder'}
+                        className={[
+                          'inventory-matrix-td inventory-matrix-td--placeholder',
+                          isHistorical ? 'plan-matrix-td--historical' : '',
+                          isYearSplit ? 'inventory-matrix-td--year-split' : '',
+                        ].filter(Boolean).join(' ')}
                       >
                         —
                       </td>
@@ -991,6 +1079,7 @@ export function CustomerPlanMatrixWorkspace({
                   合计（{unitLabel}）
                 </th>
                 {visibleMonths.map((month, idx) => {
+                  const isHistorical = month.key < currentMonth
                   const isYearSplit = spansMultipleYears && idx > 0 && month.year !== visibleMonths[idx - 1].year
                   const colTotal = unit === 'ton'
                     ? (totals?.monthTonTotals[month.key] ?? '0')
@@ -998,7 +1087,11 @@ export function CustomerPlanMatrixWorkspace({
                   return (
                     <td
                       key={month.key}
-                      className={isYearSplit ? 'inventory-matrix-td inventory-matrix-td--total-num inventory-matrix-td--year-split' : 'inventory-matrix-td inventory-matrix-td--total-num'}
+                      className={[
+                        'inventory-matrix-td inventory-matrix-td--total-num',
+                        isHistorical ? 'plan-matrix-td--historical' : '',
+                        isYearSplit ? 'inventory-matrix-td--year-split' : '',
+                      ].filter(Boolean).join(' ')}
                     >
                       {colTotal}
                     </td>
