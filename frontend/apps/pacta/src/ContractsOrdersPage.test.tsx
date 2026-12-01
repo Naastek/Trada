@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ContractsOrdersPage } from './components/ContractsOrdersPage'
@@ -8,15 +8,15 @@ import type { PactaContractSummary } from './types'
 const sampleContract: PactaContractSummary = {
   contractId: 'fc-11',
   code: 'FC-000011',
-  title: '2026041004',
+  title: '采购合同2026041004',
   originalContractNumber: '2026041004',
   contractKind: 'purchase',
   documentNature: 'framework',
   customerGroupId: null,
   customerGroupName: '塔斯汀',
   parentContractId: null,
-  ownEntityIds: [],
-  ownEntityNames: [],
+  ownEntityIds: ['own-1'],
+  ownEntityNames: ['上海广荟'],
   counterpartyEntityIds: [],
   counterpartyEntityNames: [],
   effectiveDate: null,
@@ -188,7 +188,7 @@ describe('ContractsOrdersPage DataTable & contract detail tabs', () => {
     )
 
     await waitFor(() => {
-      expect(screen.getByText('2026041004')).toBeTruthy()
+      expect(screen.getByText('采购合同2026041004')).toBeTruthy()
     })
 
     // Pinned main ledger tab exists along with the '+' add-tab button for blank 新录入合同
@@ -201,11 +201,21 @@ describe('ContractsOrdersPage DataTable & contract detail tabs', () => {
     expect(table).not.toBeNull()
     expect(table?.classList.contains('pacta-centered-header-table')).toBe(true)
 
-    // System code and contract title are split into two separate columns
+    // System code, contract title, own entity, remaining/total, and standalone in-transit columns exist; no trailing 操作 column or redundant '>' button
     expect(screen.getByRole('columnheader', { name: /系统编号/ })).toBeTruthy()
     expect(screen.getByRole('columnheader', { name: /合同名称/ })).toBeTruthy()
+    expect(screen.getByRole('columnheader', { name: /我方主体/ })).toBeTruthy()
     expect(screen.getByRole('columnheader', { name: /添加日期/ })).toBeTruthy()
+    expect(screen.getByRole('columnheader', { name: /剩余量 \/ 总量/ })).toBeTruthy()
+    expect(screen.getByRole('columnheader', { name: /在途/ })).toBeTruthy()
+    expect(screen.queryByRole('columnheader', { name: /操作/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: '查看合同详情' })).toBeNull()
+    expect(screen.getByText('上海广荟')).toBeTruthy()
     expect(screen.getByText('2026-04-10')).toBeTruthy()
+
+    // Duplicate original contract number embedded inside title is not rendered on a secondary line, while copy button stays available
+    expect(screen.queryByText('2026041004')).toBeNull()
+    expect(screen.getByRole('button', { name: '复制原合同号 2026041004' })).toBeTruthy()
 
     // Duplicate spec suffix is stripped from the product name line while spec remains on secondary line
     expect(screen.getByText('黄维艺起酥油')).toBeTruthy()
@@ -218,16 +228,23 @@ describe('ContractsOrdersPage DataTable & contract detail tabs', () => {
     expect(companyFilterBtn.querySelector('svg')?.getAttribute('class')).toContain('building-2')
     expect(groupFilterBtn.querySelector('svg')?.getAttribute('class')).toContain('users')
 
+    // Framework contract shows 框架不限量 + 已签收 in 剩余量 / 总量, and picked-up in-transit only in 在途 (no redundant 待排/在途 subline)
+    expect(screen.getByText('框架不限量')).toBeTruthy()
+    expect(screen.getByText('已签收 0 箱 / 0 吨')).toBeTruthy()
     const inTransitText = screen.getByText('716,050 箱 / 11,456.8 吨')
-    const receivedText = screen.getByText('0 箱 / 0 吨')
     expect(inTransitText.closest('td.trada-data-table__cell--numeric')).not.toBeNull()
-    expect(receivedText.closest('td.trada-data-table__cell--numeric')).not.toBeNull()
-    expect(inTransitText.closest('td')).not.toBe(receivedText.closest('td'))
-    const cols = container.querySelectorAll('colgroup > col')
-    expect(cols[8]?.getAttribute('style')).toContain('184px')
+    expect(screen.queryByText(/待排/)).toBeNull()
 
-    // Click row button to open contract detail tab
-    await user.click(screen.getByRole('button', { name: '查看合同详情' }))
+    // Right-click row opens context menu with row actions
+    const firstBodyRow = container.querySelector('tbody > tr') as HTMLElement
+    fireEvent.contextMenu(firstBodyRow, { clientX: 240, clientY: 180 })
+    const menu = await screen.findByRole('menu', { name: '合同 FC-000011 操作' })
+    expect(within(menu).getByRole('menuitem', { name: '排车制单' })).toBeTruthy()
+    expect(within(menu).getByRole('menuitem', { name: '录入订单' })).toBeTruthy()
+    expect(within(menu).getByRole('menuitem', { name: '编辑合同' })).toBeTruthy()
+
+    // Clicking 查看合同详情 opens contract detail tab
+    await user.click(within(menu).getByRole('menuitem', { name: '查看合同详情' }))
     const detailTab = await screen.findByRole('tab', { name: '采 · 2026041004' })
     expect(detailTab).toHaveAttribute('aria-selected', 'true')
     expect(await screen.findByText('DB-000011')).toBeTruthy()
@@ -237,6 +254,73 @@ describe('ContractsOrdersPage DataTable & contract detail tabs', () => {
     await user.click(screen.getByRole('button', { name: '关闭 采 · 2026041004' }))
     expect(screen.queryByRole('tab', { name: '采 · 2026041004' })).toBeNull()
     expect(screen.getByRole('tab', { name: '合同台账' })).toHaveAttribute('aria-selected', 'true')
+  })
+
+  it('computes 剩余量 / 总量 as (total - received) / total and uses packageUnit for ton-agreed in-transit box counts', async () => {
+    const tonContract: PactaContractSummary = {
+      ...sampleContract,
+      contractId: 'fc-ton',
+      code: 'FC-000015',
+      title: '采购合同2026112003',
+      originalContractNumber: '2026112003',
+      documentNature: 'formal',
+      ownEntityIds: ['own-2'],
+      ownEntityNames: ['上海星双耀'],
+      productProgress: [
+        {
+          ...sampleContract.productProgress[0]!,
+          agreedQuantity: 5000,
+          agreedUnit: '吨',
+          agreedQtyTon: 5000,
+          isFrameworkUnlimited: false,
+          packageUnit: '箱',
+          pickedUpInTransitBoxQty: 2800,
+          pickedUpInTransitTon: 44.8,
+          inTransitPendingBoxQty: 2800,
+          inTransitPendingTon: 44.8,
+          receivedBoxQty: 1000,
+          receivedTon: 16,
+          remainingAvailableQty: 4939.2,
+          remainingAvailableTon: 4939.2,
+        },
+      ],
+    }
+    const onLaunchOrderEntry = vi.fn()
+    vi.spyOn(api, 'listContracts').mockResolvedValue({ contracts: [tonContract] })
+    const user = userEvent.setup()
+
+    const { container } = render(
+      <ContractsOrdersPage
+        kindFilter="all"
+        onKindFilterChange={() => {}}
+        onOpenDispatchBatch={() => {}}
+        onLaunchOrderEntry={onLaunchOrderEntry}
+        onDataChanged={() => {}}
+      />,
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText('采购合同2026112003')).toBeTruthy()
+    })
+
+    // Remaining by received: 5000 - 16 = 4,984 吨 / 5,000 吨
+    expect(screen.getByText('4,984 吨 / 5,000 吨')).toBeTruthy()
+    // In-transit uses packageUnit (箱), NOT agreedUnit (吨)
+    expect(screen.getByText('2,800 箱 / 44.8 吨')).toBeTruthy()
+    expect(screen.queryByText('2,800 吨 / 44.8 吨')).toBeNull()
+
+    // Context menu action launches order entry
+    const row = container.querySelector('tbody > tr') as HTMLElement
+    fireEvent.contextMenu(row, { clientX: 200, clientY: 160 })
+    const menu = await screen.findByRole('menu', { name: '合同 FC-000015 操作' })
+    await user.click(within(menu).getByRole('menuitem', { name: '排车制单' }))
+    expect(onLaunchOrderEntry).toHaveBeenCalledWith(
+      expect.objectContaining({
+        mode: 'from_purchase',
+        purchaseContractId: 'fc-ton',
+        primaryAction: 'dispatch',
+      }),
+    )
   })
 
   it('sorts contracts by createdAt desc by default, toggles sort, and supports grouping by customer group', async () => {

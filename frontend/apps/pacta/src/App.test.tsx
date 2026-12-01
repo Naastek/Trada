@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
@@ -572,7 +572,7 @@ describe('Pacta App workspace', () => {
     expect(await screen.findByText('XS-2026-01')).toBeInTheDocument()
     expect(screen.getByText('CG-2026-01')).toBeInTheDocument()
     expect(screen.getAllByText('紫维艺起酥油').length).toBeGreaterThan(0)
-    expect(screen.getByText('500 箱')).toBeInTheDocument()
+    expect(screen.getByText(/500 箱/)).toBeInTheDocument()
 
     // Sidebar tray groups
     expect(screen.getAllByText('合同管理').length).toBeGreaterThan(0)
@@ -582,9 +582,12 @@ describe('Pacta App workspace', () => {
     expect(screen.getAllByRole('button', { name: '制单台' }).length).toBeGreaterThan(0)
     expect(screen.getAllByRole('button', { name: '订单管理' }).length).toBeGreaterThan(0)
 
-    // Entry 1: From downstream sale contract -> jumps to left-sidebar 制单台 page (no modal)
+    // Entry 1: From downstream sale contract via row context menu -> jumps to left-sidebar 制单台 page (no modal)
     // Because deal-1 has exactly 1 active purchase contract (CG-2026-01), both sides auto-fill!
-    await user.click(screen.getAllByRole('button', { name: /录入订单/ })[0]!)
+    const saleRow = screen.getByText('XS-2026-01').closest('tr') as HTMLElement
+    fireEvent.contextMenu(saleRow, { clientX: 200, clientY: 160 })
+    const rowMenu = await screen.findByRole('menu')
+    await user.click(within(rowMenu).getByRole('menuitem', { name: '录入订单' }))
     expect(await screen.findByRole('heading', { level: 1, name: '制单台' })).toBeInTheDocument()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(screen.getByText('自动识别')).toBeInTheDocument()
@@ -651,8 +654,11 @@ describe('Pacta App workspace', () => {
 
     expect(await screen.findByText('XS-2026-01')).toBeInTheDocument()
 
-    // Open inline edit inside contract detail tab (no modal)
-    await user.click(screen.getAllByRole('button', { name: '编辑合同' })[0]!)
+    // Open inline edit inside contract detail tab via row context menu (no modal)
+    const saleRow = screen.getByText('XS-2026-01').closest('tr') as HTMLElement
+    fireEvent.contextMenu(saleRow, { clientX: 200, clientY: 160 })
+    const rowMenu = await screen.findByRole('menu')
+    await user.click(within(rowMenu).getByRole('menuitem', { name: '编辑合同' }))
     expect(await screen.findByRole('tab', { name: '销 · XS-2026-01' })).toHaveAttribute('aria-selected', 'true')
     expect(await screen.findByDisplayValue('正新销售合同')).toBeInTheDocument()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
@@ -701,15 +707,14 @@ describe('Pacta App workspace', () => {
     expect(screen.getByRole('button', { name: '新录入合同' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '新建制单草稿' })).not.toBeInTheDocument()
 
-    // Open two contract detail tabs and switch between them without leaving 合同台账
-    const detailBtns = screen.getAllByRole('button', { name: '查看合同详情' })
-    await user.click(detailBtns[0]!)
+    // Open two contract detail tabs by clicking rows and switch between them without leaving 合同台账
+    await user.click(screen.getByText('XS-2026-01').closest('tr') as HTMLElement)
     expect(await screen.findByRole('tab', { name: '销 · XS-2026-01' })).toHaveAttribute('aria-selected', 'true')
     expect(window.location.search).toContain('view=contracts')
     expect(window.location.search).toContain('contractId=c-old')
 
     await user.click(screen.getByRole('tab', { name: '合同台账' }))
-    await user.click(detailBtns[1]!)
+    await user.click(screen.getByText('CG-2026-01').closest('tr') as HTMLElement)
     expect(await screen.findByRole('tab', { name: '采 · CG-2026-01' })).toHaveAttribute('aria-selected', 'true')
     expect(window.location.search).toContain('contractId=c-buy-1')
 

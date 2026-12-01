@@ -7,13 +7,35 @@
 }
 
 .pacta-centered-header-table > thead > tr > th,
-.pacta-centered-header-table > thead > tr > th.trada-data-table__cell--numeric {
+.pacta-centered-header-table > thead > tr > th.trada-data-table__cell--numeric,
+.pacta-centered-header-table > tbody > tr:not(.trada-data-table__group-row):not(.trada-data-table__empty-row) > td,
+.pacta-centered-header-table > tbody > tr:not(.trada-data-table__group-row):not(.trada-data-table__empty-row) > td.trada-data-table__cell--numeric {
   text-align: center;
 }
 
 .pacta-centered-header-table > thead > tr > th .trada-data-table__header-inner,
 .pacta-centered-header-table > thead > tr > th .trada-data-table__header-inner--right {
   justify-content: center;
+}
+
+.pacta-centered-header-table > tbody > tr:not(.trada-data-table__group-row):not(.trada-data-table__empty-row) > td .pacta-cell-stack,
+.pacta-centered-header-table > tbody > tr:not(.trada-data-table__group-row):not(.trada-data-table__empty-row) > td .pacta-quota-bar {
+  justify-items: center;
+}
+
+.pacta-centered-header-table > tbody > tr:not(.trada-data-table__group-row):not(.trada-data-table__empty-row) > td .pacta-code-inline,
+.pacta-centered-header-table > tbody > tr:not(.trada-data-table__group-row):not(.trada-data-table__empty-row) > td .pacta-contract-cell,
+.pacta-centered-header-table > tbody > tr:not(.trada-data-table__group-row):not(.trada-data-table__empty-row) > td .pacta-group-contract-chips {
+  justify-content: center;
+}
+
+.pacta-centered-header-table > tbody > tr:not(.trada-data-table__group-row):not(.trada-data-table__empty-row) > td .pacta-quota-track {
+  width: 100%;
+  max-width: 132px;
+}
+
+.pacta-centered-header-table > tbody > tr[data-menu-open="true"] > td {
+  background: var(--color-surface-subtle);
 }
 
 .pacta-contract-cell {
@@ -1079,4 +1101,37 @@
 .pacta-batch-paste-modal {
   display: grid;
   gap: 12px;
+}
+
+.pacta-row-context-menu {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+}
+
+.pacta-row-context-menu__header {
+  display: grid;
+  gap: 2px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--color-border-hairline);
+}
+
+.pacta-row-context-menu__header strong {
+  font-size: 13px;
+  color: var(--color-heading);
+}
+
+.pacta-row-context-menu__header span {
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+
+.pacta-row-context-menu__actions {
+  display: grid;
+  gap: 6px;
+}
+
+.pacta-row-context-menu__actions > button {
+  justify-content: flex-start;
+  width: 100%;
 }

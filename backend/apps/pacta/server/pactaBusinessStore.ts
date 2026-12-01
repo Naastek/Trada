@@ -4,6 +4,7 @@ import {
   folioEntityName,
   folioGroupName,
   listContractFulfillmentSummaries,
+  listPriceFreeFolioContracts,
   toDateOnly,
   type Queryable,
 } from '@trada/core-db'
@@ -576,6 +577,7 @@ export class PactaBusinessStore {
       otherCostCountsRes,
       ownersRes,
       fulfillmentSummaries,
+      priceFreeContracts,
       catalog,
       richerToFolioGroupMap,
     ] = await Promise.all([
@@ -660,6 +662,7 @@ export class PactaBusinessStore {
         )
         .catch(() => ({ rows: [] })),
       listContractFulfillmentSummaries(this.pool, { status: 'active' }).catch(() => []),
+      listPriceFreeFolioContracts(this.pool, { status: 'active' }).catch(() => []),
       this.store.loadCatalog(actor),
       this.loadCustomerGroupFolioIdMap(),
     ])
@@ -701,6 +704,14 @@ export class PactaBusinessStore {
       })
     }
 
+    const entityNameById = new Map(catalog.entities.map((e) => [e.id, e.shortName || e.name]))
+    const priceFreeById = new Map(priceFreeContracts.map((c) => [c.id, c]))
+    const resolveFolioEntityLabel = (ids: string[] | undefined): string | null => {
+      if (!ids?.length) return null
+      const names = [...new Set(ids.map((id) => entityNameById.get(id)?.trim()).filter((n): n is string => Boolean(n)))]
+      return names.length ? names.join('、') : null
+    }
+
     const otherCostCountByDeal = new Map(otherCostCountsRes.rows.map((r) => [r.deal_id, Number(r.cnt) || 0]))
     const folioIdByLegalId = new Map<string, string>()
     const knownFolioIds = new Set<string>()
@@ -712,6 +723,7 @@ export class PactaBusinessStore {
         knownFolioIds.add(row.folio_contract_id)
         folioIdByLegalId.set(row.id, row.folio_contract_id)
       }
+      const folioMeta = row.folio_contract_id ? priceFreeById.get(row.folio_contract_id) : undefined
       const item: PactaGroupedContract = {
         legalContractId: row.id,
         folioContractId: row.folio_contract_id,
@@ -722,8 +734,8 @@ export class PactaBusinessStore {
         folioContractKind: row.folio_contract_kind,
         documentNature: row.document_nature,
         status: row.status,
-        partyName: row.party_name,
-        ownEntityName: row.own_entity_name,
+        partyName: row.party_name || resolveFolioEntityLabel(folioMeta?.counterpartyEntityIds),
+        ownEntityName: row.own_entity_name || resolveFolioEntityLabel(folioMeta?.ownEntityIds),
         dealId: row.deal_id,
         createdAt: row.created_at ? toIso(row.created_at) : undefined,
         fulfillment: row.folio_contract_id ? (fulfillmentByFolioId.get(row.folio_contract_id) ?? null) : null,
@@ -744,6 +756,7 @@ export class PactaBusinessStore {
       if (!this.store.canActorAccessCustomerGroup(actor, fc.customer_group_id)) continue
       const direction: 'purchase' | 'sale' | 'other' =
         fc.contract_kind === 'purchase' ? 'purchase' : fc.contract_kind === 'sale' ? 'sale' : 'other'
+      const folioMeta = priceFreeById.get(fc.id)
       ungroupedContracts.push({
         legalContractId: fc.id,
         folioContractId: fc.id,
@@ -754,8 +767,8 @@ export class PactaBusinessStore {
         folioContractKind: fc.contract_kind,
         documentNature: fc.document_nature,
         status: 'effective',
-        partyName: null,
-        ownEntityName: null,
+        partyName: resolveFolioEntityLabel(folioMeta?.counterpartyEntityIds),
+        ownEntityName: resolveFolioEntityLabel(folioMeta?.ownEntityIds),
         dealId: null,
         createdAt: fc.created_at ? toIso(fc.created_at) : undefined,
         fulfillment: fulfillmentByFolioId.get(fc.id) ?? null,

@@ -430,6 +430,11 @@
           "app": "stoka",
           "source": "frontend/apps/stoka/src/components/PlanModelSelector.tsx",
           "import": "@trada/ui/floating"
+        },
+        {
+          "app": "pacta",
+          "source": "frontend/apps/pacta/src/components/ContractsOrdersPage.tsx",
+          "import": "@trada/ui/floating"
         }
       ],
       "evidence": [

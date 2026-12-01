@@ -3,6 +3,7 @@ import {
   Archive,
   ChevronDown,
   ChevronRight,
+  Eye,
   FolderKanban,
   FolderOpen,
   GitFork,
@@ -19,9 +20,10 @@ import {
 } from 'lucide-react'
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
-import { Button, SegmentedControl, TextAction } from '@trada/ui/controls'
+import { Button, CopyButton, SegmentedControl, TextAction } from '@trada/ui/controls'
+import { FloatingPopover } from '@trada/ui/floating'
 import { SearchField, SelectField } from '@trada/ui/form'
-import { PageActions, Stack, TableActions } from '@trada/ui/layout'
+import { PageActions, Stack } from '@trada/ui/layout'
 import { EmptyState, ErrorState, LoadingState, MicroStatus } from '@trada/ui/states'
 import { Modal, ModalActions, Page, Panel, useConfirmDialog } from '@trada/ui/surfaces'
 import {
@@ -30,6 +32,7 @@ import {
   TableFilterOptions,
   TableToolbar,
   type DataTableColumn,
+  type DataTableRowClickMeta,
   type DataTableRowGroupSegment,
   type TableActiveFilter,
   type TableDateRangeFilterValue,
@@ -54,26 +57,50 @@ import {
   summarizeDealProgress,
 } from './DealTabPanels'
 
-type DealGroupBy = 'none' | 'group' | 'tradeType' | 'owner' | 'status'
-type DealSortField = 'deal' | 'tradeType' | 'group' | 'owner' | 'contracts' | 'createdAt' | 'status'
+type DealGroupBy = 'none' | 'ownEntity' | 'group' | 'tradeType' | 'owner' | 'status'
+type DealSortField = 'code' | 'deal' | 'tradeType' | 'ownEntity' | 'group' | 'owner' | 'contracts' | 'createdAt' | 'status'
 
 const DEFAULT_DEAL_SORT: TableSortState = { field: 'createdAt', direction: 'desc' }
 const DESC_FIRST_DEAL_SORT_FIELDS = new Set<string>(['createdAt', 'contracts'])
 
 const DEAL_GROUP_OPTIONS: Array<{ value: DealGroupBy; label: string }> = [
   { value: 'none', label: '不分组' },
+  { value: 'ownEntity', label: '按我方主体' },
   { value: 'group', label: '按往来集团' },
   { value: 'tradeType', label: '按贸易类型' },
   { value: 'owner', label: '按负责人' },
   { value: 'status', label: '按状态' },
 ]
 
+function isDuplicateReference(primary: string, ref: string): boolean {
+  const normPrimary = primary.replace(/\s+/g, '').toLowerCase()
+  const normRef = ref.replace(/\s+/g, '').toLowerCase()
+  return Boolean(normRef && normPrimary.includes(normRef))
+}
+
+function getDealOwnEntityNames(deal: PactaDealSummary): string[] {
+  const names = new Set<string>()
+  for (const contract of deal.contracts) {
+    const raw = contract.ownEntityName?.trim()
+    if (!raw) continue
+    for (const part of raw.split('、')) {
+      const trimmed = part.trim()
+      if (trimmed) names.add(trimmed)
+    }
+  }
+  return [...names]
+}
+
 function compareDealsByField(left: PactaDealSummary, right: PactaDealSummary, field: DealSortField): number {
   switch (field) {
+    case 'code':
+      return left.code.localeCompare(right.code, 'zh-Hans-CN')
     case 'deal':
       return left.name.localeCompare(right.name, 'zh-Hans-CN') || left.code.localeCompare(right.code)
     case 'tradeType':
       return (left.tradeType ?? '').localeCompare(right.tradeType ?? '', 'zh-Hans-CN')
+    case 'ownEntity':
+      return getDealOwnEntityNames(left).join('、').localeCompare(getDealOwnEntityNames(right).join('、'), 'zh-Hans-CN')
     case 'group':
       return (left.customerGroupName ?? '').localeCompare(right.customerGroupName ?? '', 'zh-Hans-CN')
     case 'owner':
@@ -89,6 +116,10 @@ function compareDealsByField(left: PactaDealSummary, right: PactaDealSummary, fi
 
 function getDealGroupInfo(deal: PactaDealSummary, groupBy: Exclude<DealGroupBy, 'none'>): { key: string; label: string } {
   switch (groupBy) {
+    case 'ownEntity': {
+      const label = getDealOwnEntityNames(deal).join('、') || '未填我方主体'
+      return { key: `ownEntity:${label}`, label }
+    }
     case 'group': {
       const label = deal.customerGroupName?.trim() || '未绑定集团'
       return { key: `group:${deal.customerGroupId ?? '__none__'}`, label }
@@ -161,12 +192,19 @@ export function ContractGroupsPage({
   const [query, setQuery] = useState('')
   const deferredQuery = useDeferredValue(query.trim().toLowerCase())
   const [tradeTypeFilter, setTradeTypeFilter] = useState<string[]>([])
+  const [ownEntityFilter, setOwnEntityFilter] = useState<string[]>([])
   const [groupFilter, setGroupFilter] = useState<string[]>([])
   const [ownerFilter, setOwnerFilter] = useState<string[]>([])
   const [createdDateFilter, setCreatedDateFilter] = useState<TableDateRangeFilterValue | null>(null)
   const [sort, setSort] = useState<TableSortState>(DEFAULT_DEAL_SORT)
   const [groupBy, setGroupBy] = useState<DealGroupBy>('none')
   const [collapsedTableGroups, setCollapsedTableGroups] = useState<Set<string>>(() => new Set())
+  const [contextMenu, setContextMenu] = useState<{
+    deal: PactaDealSummary
+    point: { x: number; y: number }
+    initialFocus: boolean
+  } | null>(null)
+  const contextMenuAnchorRef = useRef<HTMLElement | null>(null)
 
   // Multi-document tabs state
   const newTabSeqRef = useRef(0)
@@ -419,15 +457,20 @@ export function ContractGroupsPage({
 
   const dealFilterOptions = useMemo(() => {
     const tradeTypeMap = new Map<string, string>()
+    const ownEntityMap = new Map<string, string>()
     const groupMap = new Map<string, string>()
     const ownerMap = new Map<string, string>()
     for (const d of deals) {
       if (d.tradeType) tradeTypeMap.set(d.tradeType, d.tradeType)
+      for (const name of getDealOwnEntityNames(d)) {
+        ownEntityMap.set(name, name)
+      }
       if (d.customerGroupId && d.customerGroupName) groupMap.set(d.customerGroupId, d.customerGroupName)
       if (d.ownerAuthUserId && d.ownerDisplayName) ownerMap.set(d.ownerAuthUserId, d.ownerDisplayName)
     }
     return {
       tradeTypes: [...tradeTypeMap.entries()].map(([value, label]) => ({ value, label })),
+      ownEntities: [...ownEntityMap.entries()].map(([value, label]) => ({ value, label })),
       groups: [...groupMap.entries()].map(([value, label]) => ({ value, label })),
       owners: [...ownerMap.entries()].map(([value, label]) => ({ value, label })),
     }
@@ -445,6 +488,7 @@ export function ContractGroupsPage({
       if (statusFilter === 'active' && deal.status !== 'active') return false
       if (statusFilter === 'closed' && deal.status !== 'closed') return false
       if (tradeTypeFilter.length && (!deal.tradeType || !tradeTypeFilter.includes(deal.tradeType))) return false
+      if (ownEntityFilter.length && !getDealOwnEntityNames(deal).some((n) => ownEntityFilter.includes(n))) return false
       if (groupFilter.length && (!deal.customerGroupId || !groupFilter.includes(deal.customerGroupId))) return false
       if (ownerFilter.length && !ownerFilter.includes(deal.ownerAuthUserId)) return false
       if (createdEmpty || createdFrom || createdTo) {
@@ -463,16 +507,17 @@ export function ContractGroupsPage({
         deal.name,
         deal.code,
         deal.tradeType ?? '',
+        ...getDealOwnEntityNames(deal),
         deal.customerGroupName ?? '',
         deal.ownerDisplayName,
         deal.createdAt ? formatPactaDate(deal.createdAt) : '',
-        ...deal.contracts.flatMap((c) => [c.title, c.contractNumber, c.folioCode ?? '', c.partyName ?? '']),
+        ...deal.contracts.flatMap((c) => [c.title, c.contractNumber, c.folioCode ?? '', c.partyName ?? '', c.ownEntityName ?? '']),
       ]
         .join(' ')
         .toLowerCase()
       return hay.includes(deferredQuery)
     })
-  }, [deals, statusFilter, tradeTypeFilter, groupFilter, ownerFilter, createdDateFilter, deferredQuery])
+  }, [deals, statusFilter, tradeTypeFilter, ownEntityFilter, groupFilter, ownerFilter, createdDateFilter, deferredQuery])
 
   const sortedDeals = useMemo(() => {
     const list = [...filteredDeals]
@@ -543,6 +588,14 @@ export function ContractGroupsPage({
         onRemove: () => setTradeTypeFilter([]),
       })
     }
+    if (ownEntityFilter.length) {
+      list.push({
+        key: 'ownEntity',
+        label: '我方主体',
+        value: ownEntityFilter.join('、'),
+        onRemove: () => setOwnEntityFilter([]),
+      })
+    }
     if (groupFilter.length) {
       list.push({
         key: 'group',
@@ -571,12 +624,13 @@ export function ContractGroupsPage({
       })
     }
     return list
-  }, [tradeTypeFilter, groupFilter, ownerFilter, hasCreatedDateFilter, createdDateFilter, dealFilterOptions])
+  }, [tradeTypeFilter, ownEntityFilter, groupFilter, ownerFilter, hasCreatedDateFilter, createdDateFilter, dealFilterOptions])
 
   const resetAllFilters = () => {
     setQuery('')
     setStatusFilter('active')
     setTradeTypeFilter([])
+    setOwnEntityFilter([])
     setGroupFilter([])
     setOwnerFilter([])
     setCreatedDateFilter(null)
@@ -584,6 +638,24 @@ export function ContractGroupsPage({
     setCollapsedTableGroups(new Set())
     setSort(DEFAULT_DEAL_SORT)
   }
+
+  const closeContextMenu = useCallback((restoreFocus = true) => {
+    if (!restoreFocus) contextMenuAnchorRef.current = null
+    setContextMenu(null)
+  }, [])
+
+  const openContextMenu = useCallback((deal: PactaDealSummary, meta: DataTableRowClickMeta) => {
+    const rect = meta.rowElement.getBoundingClientRect()
+    const mouseEvent = meta.trigger === 'pointer' ? (meta.event as { clientX?: number; clientY?: number }) : null
+    const pointerX = mouseEvent && typeof mouseEvent.clientX === 'number' && mouseEvent.clientX > 0 ? mouseEvent.clientX : rect.left + rect.width / 2
+    const pointerY = mouseEvent && typeof mouseEvent.clientY === 'number' && mouseEvent.clientY > 0 ? mouseEvent.clientY : rect.bottom
+    contextMenuAnchorRef.current = meta.rowElement
+    setContextMenu({
+      deal,
+      point: { x: pointerX, y: pointerY },
+      initialFocus: meta.trigger === 'keyboard',
+    })
+  }, [])
 
   const filteredUngrouped = useMemo(() => {
     if (!deferredQuery) return ungroupedContracts
@@ -813,34 +885,61 @@ export function ContractGroupsPage({
             </TableToolbar>
 
             {layout === 'list' ? (
-              <DataTable<PactaDealSummary>
-                ariaLabel="合同归组列表"
-                tableClassName="pacta-centered-header-table"
-                rows={sortedDeals}
-                rowKey={(deal) => deal.id}
-                stickyFirstColumn
-                sort={sort}
-                onSort={handleSort}
-                rowGroupPath={groupBy === 'none' ? undefined : dealRowGroupPath}
-                collapsedGroupKeys={collapsedTableGroups}
-                onToggleGroup={toggleTableGroup}
-                onRowClick={(deal) => openDealTab(deal.id)}
-                emptyTitle={query || activeFilters.length ? '没有匹配的合同归组' : '暂无合同归组'}
-                emptyMessage="点击右上角「新建合同归组」创建业务归组，并关联上下游采销合同。"
-                emptyAction={
-                  query || activeFilters.length || statusFilter !== 'active' || groupBy !== 'none' ? (
-                    <Button onClick={resetAllFilters}>清除筛选</Button>
-                  ) : undefined
-                }
-                columns={[
-                  {
-                    key: 'deal',
-                    title: '归组名称',
-                    width: 'identity',
-                    minWidth: 196,
-                    sortField: 'deal',
-                    render: (deal) => (
-                      <div className="pacta-cell-stack">
+              <>
+                <DataTable<PactaDealSummary>
+                  ariaLabel="合同归组列表"
+                  tableClassName="pacta-centered-header-table"
+                  rows={sortedDeals}
+                  rowKey={(deal) => deal.id}
+                  stickyFirstColumn
+                  sort={sort}
+                  onSort={handleSort}
+                  rowGroupPath={groupBy === 'none' ? undefined : dealRowGroupPath}
+                  collapsedGroupKeys={collapsedTableGroups}
+                  onToggleGroup={toggleTableGroup}
+                  onRowClick={(deal) => openDealTab(deal.id)}
+                  onRowContextMenu={openContextMenu}
+                  rowPopupState={(deal) => ({
+                    hasPopup: 'menu',
+                    expanded: contextMenu?.deal.id === deal.id,
+                    controls: contextMenu?.deal.id === deal.id ? 'pacta-deal-row-menu' : undefined,
+                  })}
+                  getRowProps={(deal) => ({
+                    'data-menu-open': contextMenu?.deal.id === deal.id ? true : undefined,
+                  })}
+                  emptyTitle={query || activeFilters.length ? '没有匹配的合同归组' : '暂无合同归组'}
+                  emptyMessage="点击右上角「新建合同归组」创建业务归组，并关联上下游采销合同。"
+                  emptyAction={
+                    query || activeFilters.length || statusFilter !== 'active' || groupBy !== 'none' ? (
+                      <Button onClick={resetAllFilters}>清除筛选</Button>
+                    ) : undefined
+                  }
+                  columns={[
+                    {
+                      key: 'code',
+                      title: '系统编号',
+                      width: 'identity',
+                      pixelWidth: 148,
+                      minWidth: 136,
+                      sortField: 'code',
+                      render: (deal) => (
+                        <span className="pacta-code-inline">
+                          <span className="pacta-row-code pacta-cell-primary">{deal.code}</span>
+                          <CopyButton
+                            iconOnly
+                            label={`复制归组编号 ${deal.code}`}
+                            value={deal.code}
+                          />
+                        </span>
+                      ),
+                    },
+                    {
+                      key: 'deal',
+                      title: '归组名称',
+                      width: 'wide-content',
+                      minWidth: 184,
+                      sortField: 'deal',
+                      render: (deal) => (
                         <TextAction
                           onClick={(event) => {
                             event.stopPropagation()
@@ -849,240 +948,294 @@ export function ContractGroupsPage({
                         >
                           <strong className="pacta-cell-primary">{deal.name}</strong>
                         </TextAction>
-                        <span className="pacta-row-code">{deal.code}</span>
-                      </div>
-                    ),
-                  },
-                  {
-                    key: 'tradeType',
-                    title: '贸易类型',
-                    width: 'status',
-                    minWidth: 100,
-                    sortField: 'tradeType',
-                    filterActive: tradeTypeFilter.length > 0,
-                    filterAriaLabel: '贸易类型筛选',
-                    filterControl: ({ close }) => (
-                      <TableFilterOptions
-                        label="贸易类型"
-                        options={dealFilterOptions.tradeTypes}
-                        value={tradeTypeFilter}
-                        onChange={setTradeTypeFilter}
-                        allowMultiSelect
-                        onRequestClose={close}
-                      />
-                    ),
-                    render: (deal) => deal.tradeType || '—',
-                  },
-                  {
-                    key: 'group',
-                    title: '往来集团',
-                    width: 'content',
-                    minWidth: 148,
-                    sortField: 'group',
-                    filterActive: groupFilter.length > 0,
-                    filterAriaLabel: groupFilter.length > 0 ? '按往来集团筛选，已筛选' : '按往来集团筛选',
-                    filterTitle: groupFilter.length > 0 ? '往来集团已筛选' : '按往来集团筛选',
-                    filterIcon: <Users aria-hidden="true" size={14} strokeWidth={2} />,
-                    filterControl: ({ close }) => (
-                      <TableFilterOptions
-                        label="往来集团"
-                        options={dealFilterOptions.groups}
-                        value={groupFilter}
-                        onChange={setGroupFilter}
-                        allowMultiSelect
-                        onRequestClose={close}
-                      />
-                    ),
-                    render: (deal) => deal.customerGroupName || '未绑定集团',
-                  },
-                  {
-                    key: 'owner',
-                    title: '负责人',
-                    width: 'status',
-                    minWidth: 100,
-                    sortField: 'owner',
-                    filterActive: ownerFilter.length > 0,
-                    filterAriaLabel: '负责人筛选',
-                    filterControl: ({ close }) => (
-                      <TableFilterOptions
-                        label="负责人"
-                        options={dealFilterOptions.owners}
-                        value={ownerFilter}
-                        onChange={setOwnerFilter}
-                        allowMultiSelect
-                        onRequestClose={close}
-                      />
-                    ),
-                    render: (deal) => deal.ownerDisplayName,
-                  },
-                  {
-                    key: 'contracts',
-                    title: '上下游合同',
-                    width: 'wide-content',
-                    minWidth: 210,
-                    sortField: 'contracts',
-                    render: (deal) => (
-                      <div className="pacta-cell-stack">
-                        <span>
-                          采 {deal.purchaseCount} / 销 {deal.saleCount}
-                          {deal.otherCount > 0 ? ` / 他 ${deal.otherCount}` : ''}
+                      ),
+                    },
+                    {
+                      key: 'tradeType',
+                      title: '贸易类型',
+                      width: 'status',
+                      minWidth: 100,
+                      sortField: 'tradeType',
+                      filterActive: tradeTypeFilter.length > 0,
+                      filterAriaLabel: '贸易类型筛选',
+                      filterControl: ({ close }) => (
+                        <TableFilterOptions
+                          label="贸易类型"
+                          options={dealFilterOptions.tradeTypes}
+                          value={tradeTypeFilter}
+                          onChange={setTradeTypeFilter}
+                          allowMultiSelect
+                          onRequestClose={close}
+                        />
+                      ),
+                      render: (deal) => deal.tradeType || '—',
+                    },
+                    {
+                      key: 'ownEntity',
+                      title: '我方主体',
+                      width: 'content',
+                      pixelWidth: 168,
+                      minWidth: 144,
+                      sortField: 'ownEntity',
+                      filterActive: ownEntityFilter.length > 0,
+                      filterAriaLabel: ownEntityFilter.length > 0 ? '按我方主体筛选，已筛选' : '按我方主体筛选',
+                      filterTitle: ownEntityFilter.length > 0 ? '我方主体已筛选' : '按我方主体筛选',
+                      filterControl: ({ close }) => (
+                        <TableFilterOptions
+                          label="我方主体"
+                          options={dealFilterOptions.ownEntities}
+                          value={ownEntityFilter}
+                          onChange={setOwnEntityFilter}
+                          allowMultiSelect
+                          onRequestClose={close}
+                        />
+                      ),
+                      render: (deal) => {
+                        const names = getDealOwnEntityNames(deal)
+                        return names.length ? names.join('、') : '—'
+                      },
+                    },
+                    {
+                      key: 'group',
+                      title: '往来集团',
+                      width: 'content',
+                      minWidth: 148,
+                      sortField: 'group',
+                      filterActive: groupFilter.length > 0,
+                      filterAriaLabel: groupFilter.length > 0 ? '按往来集团筛选，已筛选' : '按往来集团筛选',
+                      filterTitle: groupFilter.length > 0 ? '往来集团已筛选' : '按往来集团筛选',
+                      filterIcon: <Users aria-hidden="true" size={14} strokeWidth={2} />,
+                      filterControl: ({ close }) => (
+                        <TableFilterOptions
+                          label="往来集团"
+                          options={dealFilterOptions.groups}
+                          value={groupFilter}
+                          onChange={setGroupFilter}
+                          allowMultiSelect
+                          onRequestClose={close}
+                        />
+                      ),
+                      render: (deal) => deal.customerGroupName || '未绑定集团',
+                    },
+                    {
+                      key: 'owner',
+                      title: '负责人',
+                      width: 'status',
+                      minWidth: 100,
+                      sortField: 'owner',
+                      filterActive: ownerFilter.length > 0,
+                      filterAriaLabel: '负责人筛选',
+                      filterControl: ({ close }) => (
+                        <TableFilterOptions
+                          label="负责人"
+                          options={dealFilterOptions.owners}
+                          value={ownerFilter}
+                          onChange={setOwnerFilter}
+                          allowMultiSelect
+                          onRequestClose={close}
+                        />
+                      ),
+                      render: (deal) => deal.ownerDisplayName,
+                    },
+                    {
+                      key: 'contracts',
+                      title: '上下游合同',
+                      width: 'wide-content',
+                      minWidth: 210,
+                      sortField: 'contracts',
+                      render: (deal) => (
+                        <div className="pacta-cell-stack">
+                          <span>
+                            采 {deal.purchaseCount} / 销 {deal.saleCount}
+                            {deal.otherCount > 0 ? ` / 他 ${deal.otherCount}` : ''}
+                          </span>
+                          {deal.contracts.length > 0 ? (
+                            <div className="pacta-group-contract-chips">
+                              {deal.contracts.slice(0, 3).map((c) => {
+                                const pill = directionPill(c)
+                                return (
+                                  <button
+                                    key={c.legalContractId}
+                                    type="button"
+                                    className="pacta-contract-chip"
+                                    onClick={(event) => {
+                                      event.stopPropagation()
+                                      if (c.folioContractId) onOpenContract(c.folioContractId)
+                                    }}
+                                  >
+                                    <span className={`pacta-dir-badge pacta-dir-badge--${pill.tone}`}>{pill.short}</span>
+                                    <span>{c.contractNumber}</span>
+                                  </button>
+                                )
+                              })}
+                              {deal.contracts.length > 3 ? (
+                                <span className="pacta-cell-secondary">等 {deal.contracts.length} 份</span>
+                              ) : null}
+                            </div>
+                          ) : null}
+                        </div>
+                      ),
+                    },
+                    {
+                      key: 'createdAt',
+                      title: '添加日期',
+                      width: 'date',
+                      minWidth: 132,
+                      sortField: 'createdAt',
+                      filterActive: hasCreatedDateFilter,
+                      filterAriaLabel: '添加日期筛选',
+                      filterControl: () => (
+                        <TableFilterDateRange
+                          value={createdDateFilter}
+                          onChange={setCreatedDateFilter}
+                          onClear={() => setCreatedDateFilter(null)}
+                        />
+                      ),
+                      render: (deal) => (
+                        <span
+                          className="pacta-cell-secondary"
+                          title={deal.createdAt ? formatPactaDateTime(deal.createdAt) : undefined}
+                        >
+                          {formatPactaDate(deal.createdAt)}
                         </span>
-                        {deal.contracts.length > 0 ? (
-                          <div className="pacta-group-contract-chips">
-                            {deal.contracts.slice(0, 3).map((c) => {
-                              const pill = directionPill(c)
-                              return (
-                                <button
-                                  key={c.legalContractId}
-                                  type="button"
-                                  className="pacta-contract-chip"
-                                  onClick={(event) => {
-                                    event.stopPropagation()
-                                    if (c.folioContractId) onOpenContract(c.folioContractId)
-                                  }}
-                                >
-                                  <span className={`pacta-dir-badge pacta-dir-badge--${pill.tone}`}>{pill.short}</span>
-                                  <span>{c.contractNumber}</span>
-                                </button>
-                              )
-                            })}
-                            {deal.contracts.length > 3 ? (
-                              <span className="pacta-cell-secondary">等 {deal.contracts.length} 份</span>
-                            ) : null}
-                          </div>
-                        ) : null}
+                      ),
+                    },
+                    {
+                      key: 'progress',
+                      title: '货物执行进度',
+                      width: 'content',
+                      minWidth: 168,
+                      render: (deal) => <span className="pacta-cell-secondary">{summarizeDealProgress(deal)}</span>,
+                    },
+                    {
+                      key: 'status',
+                      title: '状态',
+                      width: 'status',
+                      minWidth: 84,
+                      sortField: 'status',
+                      render: (deal) => (
+                        <MicroStatus tone={deal.status === 'active' ? 'ok' : 'neutral'}>
+                          {deal.status === 'active' ? '进行中' : '已归档'}
+                        </MicroStatus>
+                      ),
+                    },
+                  ] satisfies DataTableColumn<PactaDealSummary>[]}
+                />
+                <FloatingPopover
+                  id="pacta-deal-row-menu"
+                  className="pacta-row-context-menu"
+                  exclusiveGroup="pacta-row-actions"
+                  anchorPoint={contextMenu?.point ?? { x: 0, y: 0 }}
+                  open={Boolean(contextMenu)}
+                  initialFocus={Boolean(contextMenu?.initialFocus)}
+                  returnFocusRef={contextMenuAnchorRef}
+                  mobileSheet
+                  role="menu"
+                  width={236}
+                  label={contextMenu ? `合同归组 ${contextMenu.deal.code} 操作` : '合同归组操作'}
+                  onClose={() => closeContextMenu(true)}
+                >
+                  {contextMenu ? (
+                    <>
+                      <div className="pacta-row-context-menu__header">
+                        <strong>{contextMenu.deal.name}</strong>
+                        <span>
+                          {contextMenu.deal.code} · {contextMenu.deal.status === 'active' ? '进行中' : '已归档'}
+                        </span>
                       </div>
-                    ),
-                  },
-                  {
-                    key: 'createdAt',
-                    title: '添加日期',
-                    width: 'date',
-                    minWidth: 132,
-                    sortField: 'createdAt',
-                    filterActive: hasCreatedDateFilter,
-                    filterAriaLabel: '添加日期筛选',
-                    filterControl: () => (
-                      <TableFilterDateRange
-                        value={createdDateFilter}
-                        onChange={setCreatedDateFilter}
-                        onClear={() => setCreatedDateFilter(null)}
-                      />
-                    ),
-                    render: (deal) => (
-                      <span
-                        className="pacta-cell-secondary"
-                        title={deal.createdAt ? formatPactaDateTime(deal.createdAt) : undefined}
-                      >
-                        {formatPactaDate(deal.createdAt)}
-                      </span>
-                    ),
-                  },
-                  {
-                    key: 'progress',
-                    title: '货物执行进度',
-                    width: 'content',
-                    minWidth: 168,
-                    render: (deal) => <span className="pacta-cell-secondary">{summarizeDealProgress(deal)}</span>,
-                  },
-                  {
-                    key: 'status',
-                    title: '状态',
-                    width: 'status',
-                    minWidth: 84,
-                    sortField: 'status',
-                    render: (deal) => (
-                      <MicroStatus tone={deal.status === 'active' ? 'ok' : 'neutral'}>
-                        {deal.status === 'active' ? '进行中' : '已归档'}
-                      </MicroStatus>
-                    ),
-                  },
-                  {
-                    key: 'actions',
-                    title: '操作',
-                    width: 'wide-actions',
-                    minWidth: 224,
-                    align: 'right',
-                    resizable: false,
-                    render: (deal) => (
-                      <TableActions>
-                        <TextAction
-                          onClick={(event) => {
-                            event.stopPropagation()
-                            openDealTab(deal.id)
+                      <div className="pacta-row-context-menu__actions">
+                        <Button
+                          role="menuitem"
+                          variant="secondary"
+                          icon={<Eye size={14} aria-hidden="true" />}
+                          onClick={() => {
+                            const targetId = contextMenu.deal.id
+                            closeContextMenu(false)
+                            openDealTab(targetId)
                           }}
                         >
-                          详情
-                        </TextAction>
-                        {deal.status === 'active' &&
-                        deal.contracts.some(
+                          查看归组详情
+                        </Button>
+                        {contextMenu.deal.status === 'active' &&
+                        contextMenu.deal.contracts.some(
                           (c) =>
                             (c.direction === 'purchase' || c.direction === 'sale') &&
                             c.folioContractId &&
                             c.status !== 'archived' &&
                             c.status !== 'terminated',
                         ) ? (
-                          <TextAction
-                            icon={<Truck size={13} aria-hidden="true" />}
-                            onClick={(event) => {
-                              event.stopPropagation()
-                              launchFromDeal(deal)
+                          <Button
+                            role="menuitem"
+                            variant="secondary"
+                            icon={<Truck size={14} aria-hidden="true" />}
+                            onClick={() => {
+                              const target = contextMenu.deal
+                              closeContextMenu(false)
+                              launchFromDeal(target)
                             }}
                           >
                             排车制单
-                          </TextAction>
+                          </Button>
                         ) : null}
-                        <TextAction
-                          muted
-                          icon={<Receipt size={13} aria-hidden="true" />}
-                          onClick={(event) => {
-                            event.stopPropagation()
-                            onOpenOtherCostsForDeal(deal.id)
+                        <Button
+                          role="menuitem"
+                          variant="secondary"
+                          icon={<Receipt size={14} aria-hidden="true" />}
+                          onClick={() => {
+                            const targetId = contextMenu.deal.id
+                            closeContextMenu(false)
+                            onOpenOtherCostsForDeal(targetId)
                           }}
                         >
-                          杂费{deal.otherCostCount > 0 ? `(${deal.otherCostCount})` : ''}
-                        </TextAction>
-                        {deal.status === 'active' && !readOnlyPreview ? (
+                          杂费{contextMenu.deal.otherCostCount > 0 ? `(${contextMenu.deal.otherCostCount})` : ''}
+                        </Button>
+                        {contextMenu.deal.status === 'active' && !readOnlyPreview ? (
                           <>
-                            <TextAction
-                              muted
-                              icon={<Pencil size={13} aria-hidden="true" />}
-                              onClick={(event) => {
-                                event.stopPropagation()
-                                openDealTab(deal.id, { editMode: true })
+                            <Button
+                              role="menuitem"
+                              variant="secondary"
+                              icon={<Pencil size={14} aria-hidden="true" />}
+                              onClick={() => {
+                                const targetId = contextMenu.deal.id
+                                closeContextMenu(false)
+                                openDealTab(targetId, { editMode: true })
                               }}
                             >
-                              编辑
-                            </TextAction>
-                            <TextAction
-                              muted
-                              icon={<Archive size={13} aria-hidden="true" />}
-                              onClick={(event) => {
-                                event.stopPropagation()
-                                void handleArchiveDeal(deal)
+                              编辑归组
+                            </Button>
+                            <Button
+                              role="menuitem"
+                              variant="secondary"
+                              icon={<Archive size={14} aria-hidden="true" />}
+                              onClick={() => {
+                                const target = contextMenu.deal
+                                closeContextMenu(false)
+                                void handleArchiveDeal(target)
                               }}
                             >
-                              归档
-                            </TextAction>
-                            {deal.canDelete ? (
-                              <TextAction
-                                danger
-                                icon={<Trash2 size={13} aria-hidden="true" />}
-                                onClick={(event) => {
-                                  event.stopPropagation()
-                                  void handleDeleteDeal(deal)
+                              归档归组
+                            </Button>
+                            {contextMenu.deal.canDelete ? (
+                              <Button
+                                role="menuitem"
+                                variant="danger-subtle"
+                                icon={<Trash2 size={14} aria-hidden="true" />}
+                                onClick={() => {
+                                  const target = contextMenu.deal
+                                  closeContextMenu(false)
+                                  void handleDeleteDeal(target)
                                 }}
                               >
-                                删除
-                              </TextAction>
+                                删除空归组
+                              </Button>
                             ) : null}
                           </>
                         ) : null}
-                      </TableActions>
-                    ),
-                  },
-                ] satisfies DataTableColumn<PactaDealSummary>[]}
-              />
+                      </div>
+                    </>
+                  ) : null}
+                </FloatingPopover>
+              </>
             ) : (
               <div className="pacta-deal-tree-shell">
                 <div className="pacta-deal-tree-mobile-tabs" role="tablist" aria-label="树状归组切换">
@@ -1148,9 +1301,14 @@ export function ContractGroupsPage({
                                     <strong>{contract.title}</strong>
                                   </TextAction>
                                   <span className="pacta-cell-secondary">
-                                    {contract.contractNumber}
-                                    {contract.partyName ? ` · ${contract.partyName}` : ''}
-                                    {contract.createdAt ? ` · ${formatPactaDate(contract.createdAt)}` : ''}
+                                    {[
+                                      !isDuplicateReference(contract.title, contract.contractNumber) ? contract.contractNumber : null,
+                                      contract.ownEntityName,
+                                      contract.partyName,
+                                      contract.createdAt ? formatPactaDate(contract.createdAt) : null,
+                                    ]
+                                      .filter(Boolean)
+                                      .join(' · ')}
                                   </span>
                                 </div>
                               </div>
@@ -1222,8 +1380,13 @@ export function ContractGroupsPage({
                                   <div>
                                     <TextAction onClick={() => openDealTab(deal.id)}>
                                       <strong>{deal.name}</strong>
-                                    </TextAction>{' '}
-                                    <span className="pacta-row-code">{deal.code}</span>
+                                    </TextAction>
+                                    {!isDuplicateReference(deal.name, deal.code) ? (
+                                      <>
+                                        {' '}
+                                        <span className="pacta-row-code">{deal.code}</span>
+                                      </>
+                                    ) : null}
                                     {deal.tradeType ? <span className="pacta-cell-secondary"> · {deal.tradeType}</span> : null}
                                   </div>
                                   <div className="pacta-cell-secondary">
@@ -1264,8 +1427,13 @@ export function ContractGroupsPage({
                                               <strong>{contract.title}</strong>
                                             </TextAction>
                                             <span className="pacta-cell-secondary">
-                                              {contract.contractNumber}
-                                              {contract.partyName ? ` · ${contract.partyName}` : ''}
+                                              {[
+                                                !isDuplicateReference(contract.title, contract.contractNumber) ? contract.contractNumber : null,
+                                                contract.ownEntityName,
+                                                contract.partyName,
+                                              ]
+                                                .filter(Boolean)
+                                                .join(' · ')}
                                             </span>
                                           </div>
                                           <div className="pacta-inline-actions">

@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ContractGroupsPage } from './components/ContractGroupsPage'
@@ -249,8 +249,9 @@ describe('ContractGroupsPage multi-document tabs', () => {
     expect(onDataChanged).toHaveBeenCalled()
   })
 
-  it('renders centered headers, createdAt column sorted desc by default, and supports sorting and grouping', async () => {
+  it('renders centered headers, split code/name, ownEntity column, row context menu without actions column, and supports sorting and grouping', async () => {
     vi.spyOn(api, 'listDeals').mockResolvedValue(basePayload)
+    const onOpenOtherCostsForDeal = vi.fn()
     const user = userEvent.setup()
 
     const { container } = render(
@@ -259,7 +260,7 @@ describe('ContractGroupsPage multi-document tabs', () => {
         catalog={catalog}
         onOpenContract={() => {}}
         onLaunchOrderEntry={() => {}}
-        onOpenOtherCostsForDeal={() => {}}
+        onOpenOtherCostsForDeal={onOpenOtherCostsForDeal}
         onDataChanged={() => {}}
       />,
     )
@@ -270,7 +271,12 @@ describe('ContractGroupsPage multi-document tabs', () => {
 
     const table = container.querySelector('table.trada-data-table')
     expect(table?.classList.contains('pacta-centered-header-table')).toBe(true)
+    expect(screen.getByRole('columnheader', { name: /系统编号/ })).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: /归组名称/ })).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: /我方主体/ })).toBeInTheDocument()
     expect(screen.getByRole('columnheader', { name: /添加日期/ })).toBeInTheDocument()
+    expect(screen.queryByRole('columnheader', { name: /操作/ })).toBeNull()
+    expect(screen.getByText('上海广荟')).toBeInTheDocument()
 
     // Default sort is createdAt desc: dealBeta (2026-04-02) before dealAlpha (2026-04-01)
     const getRowTexts = () =>
@@ -278,14 +284,26 @@ describe('ContractGroupsPage multi-document tabs', () => {
     expect(getRowTexts()[0]).toContain('塔斯汀起酥油归组')
     expect(getRowTexts()[1]).toContain('正新薯条年度归组')
 
+    // Right-click dealAlpha row -> opens context menu with row actions
+    const bodyRows = Array.from(container.querySelectorAll('tbody > tr')) as HTMLElement[]
+    fireEvent.contextMenu(bodyRows[1]!, { clientX: 220, clientY: 180 })
+    const menu = await screen.findByRole('menu', { name: '合同归组 DL-2026-001 操作' })
+    expect(within(menu).getByRole('menuitem', { name: '查看归组详情' })).toBeInTheDocument()
+    expect(within(menu).getByRole('menuitem', { name: '排车制单' })).toBeInTheDocument()
+    expect(within(menu).getByRole('menuitem', { name: '编辑归组' })).toBeInTheDocument()
+    expect(within(menu).getByRole('menuitem', { name: '归档归组' })).toBeInTheDocument()
+    expect(within(menu).queryByRole('menuitem', { name: '删除空归组' })).toBeNull()
+    await user.click(within(menu).getByRole('menuitem', { name: '杂费(2)' }))
+    expect(onOpenOtherCostsForDeal).toHaveBeenCalledWith('deal-alpha')
+
     // Click 添加日期 sort button -> toggles to asc
     await user.click(screen.getByRole('button', { name: '添加日期，当前降序' }))
     expect(getRowTexts()[0]).toContain('正新薯条年度归组')
     expect(getRowTexts()[1]).toContain('塔斯汀起酥油归组')
 
-    // Group by customer group
+    // Group by own entity
     await user.click(screen.getByRole('combobox', { name: '分组方式' }))
-    await user.click(screen.getByRole('option', { name: '按往来集团' }))
+    await user.click(screen.getByRole('option', { name: '按我方主体' }))
     expect(container.querySelectorAll('tr.trada-data-table__group-row').length).toBe(2)
   })
 })
