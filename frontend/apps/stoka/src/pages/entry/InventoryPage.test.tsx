@@ -274,14 +274,15 @@ describe('InventoryPage web matrix workspace', () => {
 
   it('overrides shared table-layout: fixed and th position: relative while preserving narrow-screen sticky warehouse column rules', () => {
     const inventoryMatrixCss = readFileSync(resolve(__dirname, './inventoryMatrix.css'), 'utf8')
+    const customerPlanMatrixCss = readFileSync(resolve(__dirname, './customerPlanMatrix.css'), 'utf8')
     const dataTableCss = readFileSync(
       resolve(__dirname, '../../../../../../trada/design-system/src/styles/components/data-table.css'),
       'utf8',
     )
 
-    // Inject inventoryMatrix.css BEFORE data-table.css to prove specificity beats shared rules regardless of chunk order.
+    // Inject matrix CSS BEFORE data-table.css to prove specificity beats shared rules regardless of chunk order.
     const matrixStyle = document.createElement('style')
-    matrixStyle.textContent = inventoryMatrixCss
+    matrixStyle.textContent = `${inventoryMatrixCss}\n${customerPlanMatrixCss}`
     const sharedStyle = document.createElement('style')
     sharedStyle.textContent = dataTableCss
     document.head.append(matrixStyle, sharedStyle)
@@ -294,7 +295,9 @@ describe('InventoryPage web matrix workspace', () => {
             <thead>
               <tr>
                 <th class="inventory-matrix-th inventory-matrix-th--warehouse">仓库</th>
+                <th class="inventory-matrix-th inventory-matrix-th--num">当前库存</th>
                 <th class="inventory-matrix-th inventory-matrix-th--week">W49</th>
+                <th class="inventory-matrix-th inventory-matrix-th--week plan-matrix-th-month">12月</th>
               </tr>
             </thead>
             <tbody>
@@ -305,6 +308,8 @@ describe('InventoryPage web matrix workspace', () => {
                   </div>
                 </th>
                 <td class="inventory-matrix-td">438</td>
+                <td class="inventory-matrix-td">2180</td>
+                <td class="inventory-matrix-td">500</td>
               </tr>
             </tbody>
           </table>
@@ -313,13 +318,24 @@ describe('InventoryPage web matrix workspace', () => {
       document.body.appendChild(host)
       const table = host.querySelector('table')!
       const headerWh = host.querySelector('.inventory-matrix-th--warehouse')!
+      const headerNum = host.querySelector('.inventory-matrix-th--num')!
+      const headerWeek = host.querySelector('.inventory-matrix-th--week:not(.plan-matrix-th-month)')!
+      const headerMonth = host.querySelector('.plan-matrix-th-month')!
       const bodyWh = host.querySelector('.inventory-matrix-td--warehouse')!
 
       expect(getComputedStyle(table).tableLayout).toBe('auto')
       expect(getComputedStyle(headerWh).position).toBe('sticky')
       expect(getComputedStyle(headerWh).minWidth).toBe('184px')
+      expect(getComputedStyle(headerWh).width).toBe('184px')
+      expect(getComputedStyle(headerNum).minWidth).toBe('86px')
+      expect(getComputedStyle(headerNum).width).toBe('88px')
+      expect(getComputedStyle(headerWeek).minWidth).toBe('74px')
+      expect(getComputedStyle(headerWeek).width).toBe('78px')
+      expect(getComputedStyle(headerMonth).minWidth).toBe('78px')
+      expect(getComputedStyle(headerMonth).width).toBe('84px')
       expect(getComputedStyle(bodyWh).position).toBe('sticky')
       expect(getComputedStyle(bodyWh).minWidth).toBe('184px')
+      expect(getComputedStyle(bodyWh).width).toBe('184px')
       host.remove()
     } finally {
       matrixStyle.remove()

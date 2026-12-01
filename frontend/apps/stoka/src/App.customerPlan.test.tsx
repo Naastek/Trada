@@ -232,6 +232,36 @@ describe('App account management', () => {
         ])
       }
 
+      if (url.startsWith('/api/customer-plan-matrix')) {
+        return jsonResponse({
+          today: '2026-06-09',
+          currentMonth: '2026-06',
+          permissions: { canReadPlans: true, canWritePlans: true },
+          customer: { id: 'CUST-001', customerCode: 'CUST-001', customerName: '塔斯汀' },
+          products: [{
+            productId: 'SKU-001',
+            productCode: 'SKU-001',
+            productName: '土维艺起酥油',
+            productFamily: '起酥油系列',
+            specification: '16kg/箱',
+            packageUnit: '箱',
+            boxWeightKg: '16.000',
+            matrixVersion: 'v1',
+            nonMonthlyPlanCount: 0,
+            lockedMonths: {},
+            months: [{ key: '2026-06', year: 2026, month: 6, startDate: '2026-06-01', endDate: '2026-06-30' }],
+            rows: [{
+              warehouseId: 'WH-001',
+              warehouseCode: 'WH-001',
+              warehouseName: '上海仓',
+              portName: '上海',
+              cellsByMonth: { '2026-06': { boxQty: 6250, qtyTon: '100.000' } },
+            }],
+          }],
+          availableWarehouses: [],
+        })
+      }
+
       return rowsResponse()
     })
 
@@ -240,9 +270,9 @@ describe('App account management', () => {
     expect(await screen.findByRole('heading', { level: 1, name: '客户计划' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '操作客户' })).not.toBeInTheDocument()
     expect(within(screen.getByRole('group', { name: '客户' })).getByRole('button', { name: '塔斯汀' })).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.getByRole('heading', { level: 2, name: '已保存计划' })).toBeInTheDocument()
-    expect(screen.getByRole('table', { name: '已保存计划' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /新增计划|编辑计划|管理分摊模板|批量/ })).not.toBeInTheDocument()
+    expect(await screen.findByRole('table', { name: '塔斯汀 土维艺起酥油 自然月计划矩阵' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { level: 2, name: '已保存计划' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^(新增计划|编辑计划|管理分摊模板|批量操作)$/ })).not.toBeInTheDocument()
   })
 
   it('keeps shared plan settings global and discards obsolete personal ratios without losing other navigation state', async () => {
@@ -421,16 +451,46 @@ describe('App account management', () => {
         ])
       }
 
+      if (url.startsWith('/api/customer-plan-matrix')) {
+        return jsonResponse({
+          today: '2026-06-09',
+          currentMonth: '2026-06',
+          permissions: { canReadPlans: true, canWritePlans: true },
+          customer: { id: 'CUST-001', customerCode: 'CUST-001', customerName: '塔斯汀' },
+          products: [{
+            productId: 'SKU-001',
+            productCode: 'SKU-001',
+            productName: '土维艺起酥油',
+            productFamily: '起酥油系列',
+            specification: '16kg/箱',
+            packageUnit: '箱',
+            boxWeightKg: '16.000',
+            matrixVersion: 'v1',
+            nonMonthlyPlanCount: 0,
+            lockedMonths: {},
+            months: [{ key: '2026-06', year: 2026, month: 6, startDate: '2026-06-01', endDate: '2026-06-30' }],
+            rows: [{
+              warehouseId: 'WH-001',
+              warehouseCode: 'WH-001',
+              warehouseName: '上海仓',
+              portName: '上海',
+              cellsByMonth: { '2026-06': { boxQty: 6250, qtyTon: '100.000' } },
+            }],
+          }],
+          availableWarehouses: [],
+        })
+      }
+
       return rowsResponse()
     })
 
     render(<App />)
 
     expect(await screen.findByRole('heading', { level: 1, name: '客户计划' })).toBeInTheDocument()
-    const planTable = screen.getByRole('table', { name: '已保存计划' })
-    expect(within(planTable).getByRole('columnheader', { name: '原始计划（吨）' })).toBeInTheDocument()
-    expect(within(planTable.closest('.panel') as HTMLElement).getByRole('button', { name: '导出 CSV' })).toBeEnabled()
-    expect(screen.queryByRole('button', { name: /新增计划|编辑计划|管理分摊模板|批量/ })).not.toBeInTheDocument()
+    const planTable = await screen.findByRole('table', { name: '塔斯汀 土维艺起酥油 自然月计划矩阵' })
+    expect(within(planTable).getByDisplayValue('100')).toBeInTheDocument()
+    expect(screen.queryByRole('table', { name: '已保存计划' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^(新增计划|编辑计划|管理分摊模板|批量操作)$/ })).not.toBeInTheDocument()
   })
 
   it('uses direct customer tabs and removes legacy demand mode labels', async () => {

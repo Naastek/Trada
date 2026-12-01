@@ -65,6 +65,30 @@ export function resolveWorkspaceCustomerId(
   return preferredCustomerId(customers, user)
 }
 
+export function preferredSingleCustomerId(
+  customers: Array<{ id: string }>,
+  user?: User,
+) {
+  const defaultIds = availableDefaultCustomerIds(customers, user)
+  if (defaultIds.length > 0) return defaultIds[0]
+  return (
+    (user?.defaultCustomerId && customers.some((row) => row.id === user.defaultCustomerId)
+      ? user.defaultCustomerId
+      : '')
+    || user?.defaultManagedCustomerIds?.find((customerId) => customers.some((row) => row.id === customerId))
+    || (customers[0]?.id ?? '')
+  )
+}
+
+export function resolveSingleCustomerId(
+  customers: Array<{ id: string }>,
+  user: User | undefined,
+  urlCustomerId: string | null,
+) {
+  if (urlCustomerId && customers.some((row) => row.id === urlCustomerId)) return urlCustomerId
+  return preferredSingleCustomerId(customers, user)
+}
+
 export function isAllCustomersScope(customerId: string) {
   return customerId === ALL_CUSTOMERS_VALUE
 }

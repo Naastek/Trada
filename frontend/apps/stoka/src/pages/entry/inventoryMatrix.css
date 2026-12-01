@@ -437,7 +437,7 @@
   left: 0;
   z-index: 2;
   min-width: 184px;
-  width: 1%;
+  width: 184px;
   background: var(--color-surface-subtle);
   text-align: left;
   box-shadow: 1px 0 0 var(--color-border-medium);
@@ -492,7 +492,7 @@
   cursor: not-allowed;
 }
 
-.inventory-matrix-th--num {
+.inventory-matrix-table .inventory-matrix-th--num {
   min-width: 86px;
   width: 88px;
 }
@@ -517,8 +517,9 @@
   border-left: 1px solid var(--color-border-medium);
 }
 
-.inventory-matrix-th--week {
+.inventory-matrix-table .inventory-matrix-th--week {
   min-width: 74px;
+  width: 78px;
 }
 
 .inventory-matrix-th--current-week {
@@ -575,7 +576,7 @@
   left: 0;
   z-index: 2;
   min-width: 184px;
-  width: 1%;
+  width: 184px;
   background: var(--color-surface);
   font-weight: 500;
   text-align: left;
@@ -709,6 +710,7 @@
   display: flex;
   align-items: center;
   gap: 2px;
+  min-width: 0;
 }
 
 .inventory-matrix-input {

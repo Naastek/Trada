@@ -117,19 +117,18 @@ describe('plan and order presentation', () => {
     expect(csv).not.toContain('"=1+1"')
   })
 
-  it('uses one top customer selector for both tables and preserves it across remounts', () => {
+  it('resolves to a single customer selector and preserves it across remounts', () => {
     window.history.replaceState(null, '', '/?customerId=__all_customers__')
     const scopedData = { ...data, customerPlans: [...data.customerPlans, plan('other', '2026-09-01', '2026-09-30', '80', 'C2')], actualPickups: [...data.actualPickups, { ...order('other-order', '2026-09-23', '30'), customerId: 'C2' }] }
     const { unmount } = render(<DemandOrderPage data={scopedData} reload={async () => undefined} />)
     const customerBar = screen.getByRole('group', { name: '客户' })
     expect(customerBar.closest('.workspace')).toBeNull()
+    expect(within(customerBar).queryByRole('button', { name: '全部客户' })).not.toBeInTheDocument()
     fireEvent.click(within(customerBar).getByRole('button', { name: '乙客户' }))
-    expect(bodyRows()).toHaveLength(1)
-    expect(bodyRows()[0]).toHaveTextContent('乙客户')
+    expect(screen.getByRole('button', { name: '乙客户' })).toHaveAttribute('aria-pressed', 'true')
     unmount()
     render(<DemandOrderPage data={scopedData} reload={async () => undefined} />)
     expect(screen.getByRole('button', { name: '乙客户' })).toHaveAttribute('aria-pressed', 'true')
-    expect(bodyRows()).toHaveLength(1)
   })
 
   it('omits redundant order columns without displaying cancelled orders as effective', () => {

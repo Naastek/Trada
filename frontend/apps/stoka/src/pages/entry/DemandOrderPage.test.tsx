@@ -6,9 +6,48 @@ import { emptyData, type AppData, type User } from '../../types'
 import { putJson, requestJson } from '../../api/client'
 import { DemandOrderPage } from './DemandOrderPage'
 import { readDemandOrderCustomerId } from '../../demandOrderQuery'
-import { todayLocalDate } from '../../utils/format'
 import { ToastProvider } from '@trada/ui/toast'
 import { STOKA_TOAST_EVENT } from '../../components/toastEvents'
+
+function matrixPayloadFor(customerId: string) {
+  const customerName = customerId === 'CUST-002' ? '正新鸡排' : customerId === 'CUST-003' ? '示例客户丙' : '塔斯汀'
+  return {
+    today: '2026-05-15',
+    currentMonth: '2026-05',
+    permissions: { canReadPlans: true, canWritePlans: true },
+    customer: { id: customerId, customerCode: customerId, customerName },
+    products: [
+      {
+        productId: 'SKU-001',
+        productCode: 'SKU-001',
+        productName: '土维艺起酥油',
+        productFamily: '起酥油',
+        specification: '10kg/箱',
+        packageUnit: '箱',
+        boxWeightKg: '10',
+        matrixVersion: 'v1',
+        nonMonthlyPlanCount: 0,
+        lockedMonths: {},
+        months: [
+          { key: '2026-05', year: 2026, month: 5, startDate: '2026-05-01', endDate: '2026-05-31' },
+          { key: '2026-06', year: 2026, month: 6, startDate: '2026-06-01', endDate: '2026-06-30' },
+        ],
+        rows: [
+          {
+            warehouseId: 'WH-001',
+            warehouseCode: 'WH-001',
+            warehouseName: '上海仓',
+            portName: '上海',
+            cellsByMonth: {
+              '2026-05': { boxQty: customerId === 'CUST-002' ? 8000 : 5000, qtyTon: customerId === 'CUST-002' ? '80.000' : '50.000' },
+            },
+          },
+        ],
+      },
+    ],
+    availableWarehouses: [],
+  }
+}
 
 vi.mock('../../api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../api/client')>()
@@ -17,48 +56,9 @@ vi.mock('../../api/client', async (importOriginal) => {
     putJson: vi.fn(),
     downloadXlsx: vi.fn(async () => undefined),
     requestJson: vi.fn(async (url: string, init?: RequestInit) => {
-      if (url.startsWith('/api/customer-plan-matrix')) return {
-        today: '2026-05-15',
-        currentMonth: '2026-05',
-        permissions: { canReadPlans: true, canWritePlans: true },
-        customer: { id: 'CUST-001', customerCode: 'CUST-001', customerName: '塔斯汀' },
-        products: [],
-        availableWarehouses: [],
-      }
-      if (url.startsWith('/api/plan-order-comparison')) return {
-        customerId: 'CUST-001',
-        from: '2026-05-01',
-        to: '2026-05-31',
-        grain: 'week',
-        planModel: 'iso_week_linear',
-        planModelLabel: '周线性',
-        summary: { plannedQtyTon: '50.000', orderQtyTon: '12.000', varianceQtyTon: '-38.000', fillRatePct: 24, rowCount: 1 },
-        periods: [],
-        rows: [],
-      }
-      if (url.startsWith('/api/feishu-bitable')) {
-        return {
-          capabilityStatus: 'unconfigured',
-          mode: 'mock',
-          credentialsConfigured: true,
-          appIdMasked: null,
-          bitableAppTokenConfigured: false,
-          bitableAppTokenMasked: null,
-          mapping: { plans: {}, orders: {} },
-          tables: {
-            plans: { configured: false, tableId: null, tableName: null, fieldMappingComplete: false, missingFieldLabels: [], lastReadAt: null, lastReadRecordCount: null, lastError: null, capabilityStatus: 'unconfigured' },
-            orders: { configured: false, tableId: null, tableName: null, fieldMappingComplete: false, missingFieldLabels: [], lastReadAt: null, lastReadRecordCount: null, lastError: null, capabilityStatus: 'unconfigured' },
-          },
-          discoveredTables: [],
-          lastProbeAt: null,
-          lastProbeStatus: null,
-          lastProbeError: null,
-          lastSyncAt: null,
-          lastSyncStatus: null,
-          lastSyncError: null,
-          lastSyncSummary: null,
-          notes: ['当前为本地 Mock，不是真实飞书接入。'],
-        }
+      if (url.startsWith('/api/customer-plan-matrix')) {
+        const params = new URLSearchParams(url.split('?')[1] ?? '')
+        return matrixPayloadFor(params.get('customerId') ?? 'CUST-001')
       }
       return actual.requestJson(url, init)
     }),
@@ -83,34 +83,6 @@ const data: AppData = {
     id: 'WH-001', warehouse_code: 'WH-001', warehouse_name: '上海仓', port_name: '上海', region: '华东',
     warehouse_type: '星双耀港口大仓', status: 'active',
   }],
-  customerPlans: [{
-    id: 'PLAN-001', customerId: 'CUST-001', productId: 'SKU-001', planStartDate: '2026-05-01', planEndDate: '2026-05-31',
-    totalQtyTon: '50.000', totalBoxQty: 5000, source: 'feishu_bitable', status: 'confirmed', createdBy: null,
-    createdAt: '2026-05-01T08:00:00.000Z', updatedAt: '2026-05-01T08:00:00.000Z', splits: [],
-  }, {
-    id: 'PLAN-002', customerId: 'CUST-002', productId: 'SKU-001', planStartDate: '2026-06-01', planEndDate: '2026-06-30',
-    totalQtyTon: '80.000', totalBoxQty: 8000, source: 'feishu_bitable', status: 'confirmed', createdBy: null,
-    createdAt: '2026-05-02T08:00:00.000Z', updatedAt: '2026-05-02T08:00:00.000Z', splits: [],
-  }],
-  actualPickups: [{
-    id: 'ORDER-001', customerId: 'CUST-001', warehouseId: 'WH-001', productId: 'SKU-001', arrivalDate: '2026-05-05',
-    qtyTon: '12.000', boxQty: 120, status: 'posted', isExpired: true, source: 'feishu_bitable', createdBy: null,
-    createdAt: '2026-05-05T08:00:00.000Z', cancelledBy: null, cancelledAt: null, remark: null,
-  }, {
-    id: 'ORDER-002', customerId: 'CUST-002', warehouseId: 'WH-001', productId: 'SKU-001', arrivalDate: '2026-06-08',
-    qtyTon: '8.000', boxQty: 80, status: 'posted', isExpired: true, source: 'feishu_bitable', createdBy: null,
-    createdAt: '2026-06-08T08:00:00.000Z', cancelledBy: null, cancelledAt: null, remark: null,
-  }],
-}
-
-const planOnlyUser: User = {
-  id: 'USER-PLAN-ONLY',
-  username: 'plan-only',
-  displayName: '只看计划',
-  role: 'key_account',
-  modulePermissions: {
-    effectivePermissionKeys: ['entry.demands.read', 'entry.demands.write'],
-  },
 }
 
 const orderOnlyUser: User = {
@@ -131,90 +103,77 @@ describe('DemandOrderPage workspace', () => {
 
   afterEach(() => {
     vi.mocked(requestJson).mockClear()
+    vi.mocked(putJson).mockClear()
     vi.useRealTimers()
     window.history.replaceState(null, '', '/trada/stoka/')
   })
 
-  it('shows customer bar, summary, comparison, and saved plans in customer plans workspace', async () => {
-    const user = userEvent.setup()
+  it('renders directly as a single-customer natural-month plan matrix without legacy summary, comparison, or flat plan list', async () => {
     render(<DemandOrderPage data={data} reload={async () => undefined} />)
 
     expect(screen.getByRole('heading', { level: 1, name: '客户计划' })).toBeInTheDocument()
-    expect(screen.getAllByRole('group', { name: '客户' })).toHaveLength(1)
-    expect(screen.getByRole('group', { name: '客户计划概览' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: '已保存计划' })).toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: '客户订单记录' })).not.toBeInTheDocument()
-    expect(screen.getByText('5月份')).toBeInTheDocument()
-    expect(screen.queryAllByRole('button', { name: /^(新增计划|编辑计划|管理分摊模板|新增订单|编辑订单|批量操作)$/ })).toHaveLength(0)
-    expect(screen.queryByText('分摊模板')).not.toBeInTheDocument()
+    const customerGroup = screen.getByRole('group', { name: '客户' })
+    expect(within(customerGroup).getAllByRole('button').map((btn) => btn.textContent)).toEqual(['塔斯汀', '正新鸡排'])
+    expect(within(customerGroup).getByRole('button', { name: '塔斯汀' })).toHaveAttribute('aria-pressed', 'true')
 
-    await user.click(screen.getByRole('button', { name: '计划 vs 订单' }))
-    expect(await screen.findByRole('heading', { name: '计划 vs 订单' })).toBeInTheDocument()
-    expect(screen.getAllByRole('heading', { name: '计划 vs 订单' })).toHaveLength(1)
+    expect(await screen.findByRole('table', { name: '塔斯汀 土维艺起酥油 自然月计划矩阵' })).toBeInTheDocument()
+    expect(screen.getByRole('radiogroup', { name: '计划录入单位切换' })).toBeInTheDocument()
+
+    expect(screen.queryByRole('button', { name: /全部客户|我的默认客户/ })).not.toBeInTheDocument()
+    expect(screen.queryByText(/订单记录/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: '客户计划概览' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '计划 vs 订单' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '已保存计划' })).not.toBeInTheDocument()
+    expect(screen.queryByText(/当前为多客户总览只读视图/)).not.toBeInTheDocument()
   })
 
-  it('keeps the selected customer in the URL and filters plans', async () => {
+  it('switches customer, updates URL, and reloads the natural-month matrix for that customer', async () => {
     const user = userEvent.setup()
     render(<DemandOrderPage data={data} reload={async () => undefined} />)
+
+    expect(await screen.findByRole('table', { name: '塔斯汀 土维艺起酥油 自然月计划矩阵' })).toBeInTheDocument()
 
     const customerGroup = screen.getByRole('group', { name: '客户' })
     await user.click(within(customerGroup).getByRole('button', { name: '正新鸡排' }))
 
-    await act(async () => {
-      await Promise.resolve()
-    })
     expect(readDemandOrderCustomerId()).toBe('CUST-002')
-    expect(screen.getByText('6月份')).toBeInTheDocument()
-    expect(screen.queryByText('5月份')).not.toBeInTheDocument()
+    expect(await screen.findByRole('table', { name: '正新鸡排 土维艺起酥油 自然月计划矩阵' })).toBeInTheDocument()
   })
 
-  it('shows one legible main metric per card and keeps historical orders out of pending shipments', () => {
-    render(<DemandOrderPage data={data} reload={async () => undefined} />)
-    const summary = screen.getByRole('group', { name: '客户计划概览' })
-    const cards = [...summary.querySelectorAll<HTMLButtonElement>('.trada-dynamic-summary__metric')]
-    expect(cards).toHaveLength(5)
-    expect(within(summary).getByRole('button', { name: /未过期计划.*1.*条/ })).toBeInTheDocument()
-    expect(within(summary).getByRole('button', { name: /待到货订单.*0.*吨/ })).toBeInTheDocument()
-    expect(within(summary).getByRole('button', { name: /本周待到货.*0.*吨/ })).toBeInTheDocument()
-    for (const card of cards) {
-      expect(card.querySelectorAll('.trada-dynamic-summary__value')).toHaveLength(1)
+  it('resolves directly to the first prioritized single customer when user prefers all customers or multiple defaults', async () => {
+    window.history.replaceState(null, '', '/trada/stoka/?view=demands&customerId=__default_customers__')
+    const withThirdCustomer: AppData = {
+      ...data,
+      customers: [...data.customers, { id: 'CUST-003', customer_code: 'CUST-003', customer_name: '示例客户丙' }],
     }
-  })
-
-  it.each([
-    { mode: 'unknown', known: false, shortage: null, extraUnknown: false, expected: '待确认' },
-    { mode: 'covered', known: true, shortage: '0.000', extraUnknown: false, expected: '0吨' },
-    { mode: 'partial', known: true, shortage: '4.000', extraUnknown: true, expected: '≥ 4吨' },
-  ])('distinguishes $mode order coverage without treating missing results as zero', ({ mode, known, shortage, extraUnknown, expected }) => {
-    const order = { ...data.actualPickups[0], arrivalDate: todayLocalDate(), isExpired: false, coverageKnown: known, coverageShortageQtyTon: shortage, hasCoverageRisk: Number(shortage) > 0 }
-    const rows = extraUnknown ? [order, { ...order, id: 'ORDER-UNKNOWN', coverageKnown: false, coverageShortageQtyTon: null, hasCoverageRisk: false }] : [order]
-    render(<DemandOrderPage data={{ ...data, actualPickups: rows }} reload={async () => undefined} />)
-    const card = screen.getByRole('button', { name: mode === 'unknown' ? /订单覆盖待确认/ : /两周已知缺口/ })
-    expect(card.querySelector('.trada-dynamic-summary__value')).toHaveTextContent(mode === 'partial' ? '4吨' : expected)
-    expect(card).toHaveClass('trada-dynamic-summary__metric')
-  })
-
-  it('hides the order section without outbound permission while retaining read-only plans', () => {
     render(
       <DemandOrderPage
-        data={data}
+        data={withThirdCustomer}
         reload={async () => undefined}
-        user={planOnlyUser}
-        canReadPlans
-        canEditPlans
-        canReadOrders={false}
-        canEditOrders={false}
+        user={{
+          id: 'PREF-USER',
+          username: 'preferences',
+          displayName: '示例',
+          role: 'planner',
+          defaultCustomerId: 'CUST-002',
+          defaultCustomerIds: ['CUST-002', 'CUST-001'],
+          defaultAllCustomers: true,
+          responsibleCustomerIds: ['CUST-003'],
+        }}
       />,
     )
 
-    expect(screen.getByRole('heading', { name: '已保存计划' })).toBeInTheDocument()
-    expect(screen.queryAllByRole('button', { name: /^(新增计划|编辑计划|管理分摊模板|新增订单|编辑订单|批量操作)$/ })).toHaveLength(0)
-    expect(screen.queryByRole('heading', { name: '客户订单记录' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '新增订单' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '订单 Excel 兼容导入' })).not.toBeInTheDocument()
+    expect(readDemandOrderCustomerId()).toBe('CUST-002')
+    expect(within(screen.getByRole('group', { name: '客户' })).getAllByRole('button').map((btn) => btn.textContent)).toEqual([
+      '正新鸡排',
+      '塔斯汀',
+      '示例客户丙',
+    ])
+    expect(screen.getByRole('button', { name: '正新鸡排' })).toHaveAttribute('aria-pressed', 'true')
+    expect(await screen.findByRole('table', { name: '正新鸡排 土维艺起酥油 自然月计划矩阵' })).toBeInTheDocument()
   })
 
-  it('hides the plan section without demand permission', () => {
+  it('shows empty state without demand read permission', () => {
     render(
       <DemandOrderPage
         data={data}
@@ -222,98 +181,54 @@ describe('DemandOrderPage workspace', () => {
         user={orderOnlyUser}
         canReadPlans={false}
         canEditPlans={false}
-        canReadOrders
-        canEditOrders
       />,
     )
 
-    expect(screen.queryByRole('heading', { name: '已保存计划' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '新增计划' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '管理分摊模板' })).not.toBeInTheDocument()
+    expect(screen.getByText('暂无客户计划查看权限')).toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: '客户' })).not.toBeInTheDocument()
   })
 
-  it('renders cleanly without errors when there are no plans or orders', () => {
-    render(<DemandOrderPage data={{ ...data, customerPlans: [], actualPickups: [] }} reload={async () => undefined} />)
-    expect(screen.getByRole('heading', { name: '客户计划' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '连接飞书多维表格' })).not.toBeInTheDocument()
+  it('shows empty state when there are no planning customers', () => {
+    render(<DemandOrderPage data={{ ...data, customers: [] }} reload={async () => undefined} />)
+    expect(screen.getByText('暂无可录入计划的客户')).toBeInTheDocument()
   })
 
-  it('shows all authorized customers and allows explicitly saving that selection as default', async () => {
-    const user = userEvent.setup()
-    render(<DemandOrderPage data={data} reload={async () => undefined} />)
-    await user.click(within(screen.getByRole('group', { name: '客户' })).getByRole('button', { name: '全部客户' }))
-
-    expect(readDemandOrderCustomerId()).toBe('__all_customers__')
-    expect(screen.getAllByText('塔斯汀').length).toBeGreaterThanOrEqual(1)
-    expect(screen.getAllByText('正新鸡排').length).toBeGreaterThanOrEqual(1)
-    expect(screen.getByRole('button', { name: '设为默认客户' })).toBeEnabled()
-  })
-
-  it('opens multiple personal defaults together and orders the customer selector by saved priority', async () => {
+  it('saves a single customer as default and marks it on a fresh visit', async () => {
     const interaction = userEvent.setup()
-    const withThirdCustomer: AppData = {
-      ...data,
-      customers: [...data.customers, { id: 'CUST-003', customer_code: 'CUST-003', customer_name: '示例客户丙' }],
-      customerPlans: [...data.customerPlans, { ...data.customerPlans[0], id: 'PLAN-THIRD', customerId: 'CUST-003' }],
-      actualPickups: [...data.actualPickups, { ...data.actualPickups[0], id: 'ORDER-THIRD', customerId: 'CUST-003' }],
-    }
-    render(<DemandOrderPage data={withThirdCustomer} reload={async () => undefined} user={{
-      id: 'PREF-USER', username: 'preferences', displayName: '示例', role: 'planner',
-      defaultCustomerId: 'CUST-002', defaultCustomerIds: ['CUST-002', 'CUST-001'],
-      responsibleCustomerIds: ['CUST-003'],
-    }} />)
-    expect(readDemandOrderCustomerId()).toBe('__default_customers__')
-    expect(screen.getByRole('button', { name: '我的默认客户（默认）' })).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.getByRole('button', { name: '已是默认客户' })).toBeDisabled()
-    expect(within(screen.getByRole('group', { name: '客户' })).getAllByRole('button').map((button) => button.textContent)).toEqual([
-      '全部客户', '我的默认客户（默认）', '正新鸡排', '塔斯汀', '示例客户丙',
-    ])
-    expect(screen.getAllByRole('row').some((row) => row.textContent?.includes('示例客户丙'))).toBe(false)
-    await interaction.click(screen.getByRole('button', { name: '全部客户' }))
-    expect(screen.getAllByRole('row').some((row) => row.textContent?.includes('示例客户丙'))).toBe(true)
-    await interaction.click(screen.getByRole('button', { name: '我的默认客户（默认）' }))
-    expect(screen.getAllByRole('row').some((row) => row.textContent?.includes('示例客户丙'))).toBe(false)
-  })
-
-  it('saves all customers, marks the saved default, and opens it on a fresh visit', async () => {
-    const interaction = userEvent.setup()
-    const preferences = { defaultCustomerId: null, defaultAllCustomers: true }
+    const preferences = { defaultCustomerId: 'CUST-002', defaultAllCustomers: false, defaultCustomerIds: ['CUST-002'] }
     vi.mocked(putJson).mockResolvedValueOnce(preferences)
     const onUserPreferencesChange = vi.fn()
     const account: User = { id: 'TEST-DEFAULT', username: 'test-default', displayName: '示例', role: 'planner', defaultCustomerId: 'CUST-001' }
     const view = render(<DemandOrderPage data={data} reload={async () => undefined} user={account} onUserPreferencesChange={onUserPreferencesChange} />)
+
+    expect(await screen.findByRole('table', { name: '塔斯汀 土维艺起酥油 自然月计划矩阵' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '已是默认客户' })).toBeDisabled()
-    await interaction.click(within(screen.getByRole('group', { name: '客户' })).getByRole('button', { name: '全部客户' }))
+
+    await interaction.click(within(screen.getByRole('group', { name: '客户' })).getByRole('button', { name: '正新鸡排' }))
+    expect(screen.getByRole('region', { name: '客户上下文' }).parentElement).not.toHaveClass('plan-customer-preference--default')
     await interaction.click(screen.getByRole('button', { name: '设为默认客户' }))
-    await waitFor(() => expect(putJson).toHaveBeenCalledWith('/api/user-preferences/default-customer', { customerId: null }))
+    await waitFor(() => expect(putJson).toHaveBeenCalledWith('/api/user-preferences/default-customer', { customerId: 'CUST-002' }))
     expect(onUserPreferencesChange).toHaveBeenCalledWith(preferences)
+    expect(screen.getByRole('button', { name: '正新鸡排（默认）' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByRole('button', { name: '已是默认客户' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: '全部客户（默认）' })).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.getByRole('region', { name: '客户上下文' }).parentElement).toHaveClass('plan-customer-preference--default')
 
     view.unmount()
     window.history.replaceState(null, '', '/trada/stoka/?view=demands')
     render(<DemandOrderPage data={data} reload={async () => undefined} user={{ ...account, ...preferences }} />)
-    expect(readDemandOrderCustomerId()).toBe('__all_customers__')
-    expect(screen.getByRole('button', { name: '全部客户（默认）' })).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.getByRole('button', { name: '已是默认客户' })).toBeDisabled()
-
-    vi.mocked(putJson).mockResolvedValueOnce({ defaultCustomerId: 'CUST-002', defaultAllCustomers: false })
-    await interaction.click(within(screen.getByRole('group', { name: '客户' })).getByRole('button', { name: '正新鸡排' }))
-    expect(screen.getByRole('region', { name: '客户上下文' }).parentElement).not.toHaveClass('plan-customer-preference--default')
-    await interaction.click(screen.getByRole('button', { name: '设为默认客户' }))
-    expect(putJson).toHaveBeenLastCalledWith('/api/user-preferences/default-customer', { customerId: 'CUST-002' })
+    expect(readDemandOrderCustomerId()).toBe('CUST-002')
     expect(screen.getByRole('button', { name: '正新鸡排（默认）' })).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.getByRole('button', { name: '已是默认客户' })).toBeDisabled()
+    expect(await screen.findByRole('table', { name: '正新鸡排 土维艺起酥油 自然月计划矩阵' })).toBeInTheDocument()
   })
 
-  it('disables repeated saves while pending and preserves the old default on failure', async () => {
+  it('disables repeated default-customer saves while pending and preserves old state on failure', async () => {
     const interaction = userEvent.setup()
     let rejectSave!: (error: Error) => void
     vi.mocked(putJson).mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectSave = reject }))
     const onUserPreferencesChange = vi.fn()
     render(<ToastProvider eventName={STOKA_TOAST_EVENT}><DemandOrderPage data={data} reload={async () => undefined} onUserPreferencesChange={onUserPreferencesChange} /></ToastProvider>)
-    await interaction.click(screen.getByRole('button', { name: '全部客户' }))
+
+    expect(await screen.findByRole('table', { name: '塔斯汀 土维艺起酥油 自然月计划矩阵' })).toBeInTheDocument()
+    await interaction.click(screen.getByRole('button', { name: '正新鸡排' }))
     const save = screen.getByRole('button', { name: '设为默认客户' })
     await interaction.click(save)
     expect(save).toHaveAttribute('aria-disabled', 'true')
@@ -321,7 +236,7 @@ describe('DemandOrderPage workspace', () => {
     await act(async () => rejectSave(new Error('示例保存失败')))
     expect(screen.getByText('示例保存失败')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '设为默认客户' })).toBeEnabled()
-    expect(screen.queryByRole('button', { name: '全部客户（默认）' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '正新鸡排（默认）' })).not.toBeInTheDocument()
     expect(onUserPreferencesChange).not.toHaveBeenCalled()
   })
 })

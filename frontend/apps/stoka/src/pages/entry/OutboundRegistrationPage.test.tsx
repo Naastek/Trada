@@ -39,6 +39,16 @@ vi.mock('../../api/client', async (importOriginal) => {
     ...actual,
     downloadXlsx: vi.fn(async () => undefined),
     requestJson: vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.startsWith('/api/customer-plan-matrix')) {
+        return {
+          today: '2026-05-15',
+          currentMonth: '2026-05',
+          permissions: { canReadPlans: true, canWritePlans: true },
+          customer: { id: 'CUST-001', customerCode: 'CUST-001', customerName: '塔斯汀' },
+          products: [],
+          availableWarehouses: [],
+        }
+      }
       if (url.startsWith('/api/plan-order-comparison')) return planOrderComparisonResponse
       if (url.startsWith('/api/feishu-bitable')) {
         return {
@@ -210,25 +220,12 @@ describe('DemandOrderPage order workflow UI', () => {
     expect(within(customerGroup).getByRole('button', { name: '塔斯汀' })).toHaveAttribute('aria-pressed', 'false')
   })
 
-  it('shows plan-order comparison beside customer orders with the selected plan model', async () => {
-    const user = userEvent.setup()
+  it('does not render legacy plan-order comparison or order records counter inside customer plans', async () => {
     render(<OrderWorkspace data={data} reload={async () => undefined} planModel="daily_linear" />)
+    await settlePlanOrderComparison()
 
-    await user.click(screen.getByRole('button', { name: '计划 vs 订单' }))
-    expect(await screen.findByRole('heading', { name: '计划 vs 订单' })).toBeInTheDocument()
-    expect(screen.getByText('计划 20 吨')).toBeInTheDocument()
-    expect(screen.getByText('订单 12 吨')).toBeInTheDocument()
-    expect(screen.getByText('叫货率 60%')).toBeInTheDocument()
-    expect(screen.getByText('差异 -8 吨')).toBeInTheDocument()
-    expect(vi.mocked(requestJson)).toHaveBeenCalledWith(
-      expect.stringContaining('/api/plan-order-comparison?'),
-    )
-    expect(vi.mocked(requestJson)).toHaveBeenCalledWith(
-      expect.stringContaining('customerId=CUST-001'),
-    )
-    expect(vi.mocked(requestJson)).toHaveBeenCalledWith(
-      expect.stringContaining('planModel=daily_linear'),
-    )
+    expect(screen.queryByRole('button', { name: '计划 vs 订单' })).not.toBeInTheDocument()
+    expect(screen.queryByText(/订单记录/)).not.toBeInTheDocument()
   })
 
   it('keeps the customer plans workspace read-only without order write actions', async () => {
@@ -247,7 +244,7 @@ describe('DemandOrderPage order workflow UI', () => {
     expect(screen.queryByRole('dialog', { name: '客户订单操作历史' })).not.toBeInTheDocument()
   })
 
-  it('switches the customer scope while retaining the read-only workspace', async () => {
+  it('switches the single customer scope cleanly', async () => {
     const user = userEvent.setup()
     const twoCustomerData: AppData = {
       ...data,
@@ -264,7 +261,6 @@ describe('DemandOrderPage order workflow UI', () => {
 
     const customerContextBar = container.querySelector('.customer-context-bar')
     expect(customerContextBar).not.toBeNull()
-    expect(within(customerContextBar as HTMLElement).getByText('订单记录')).toBeInTheDocument()
     const customerGroup = within(customerContextBar as HTMLElement).getByRole('group', { name: '客户' })
     expect(within(customerGroup).getByRole('button', { name: '塔斯汀' })).toHaveAttribute('aria-pressed', 'true')
     await user.click(within(customerGroup).getByRole('button', { name: '正新鸡排' }))

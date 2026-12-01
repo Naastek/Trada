@@ -757,7 +757,7 @@ export function CustomerPlanMatrixWorkspace({
 
         {activeProduct.nonMonthlyPlanCount > 0 ? (
           <div className="plan-matrix-non-monthly-notice" role="status">
-            当前产品另有 {activeProduct.nonMonthlyPlanCount} 条非整自然月历史计划保留在下方「已保存计划」明细中，矩阵保存不会覆盖它们。
+            当前产品另有 {activeProduct.nonMonthlyPlanCount} 条非整自然月历史计划（矩阵保存不会覆盖它们，可在「计划分析」中查看）。
           </div>
         ) : null}
 
