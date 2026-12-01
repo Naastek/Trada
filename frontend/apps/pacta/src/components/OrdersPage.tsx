@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { FileText, Plus, RefreshCw, Truck } from 'lucide-react'
+import { CheckCircle2, FileText, Paperclip, Plus, RefreshCw, Truck } from 'lucide-react'
 import { Button, CopyButton, SegmentedControl, TextAction } from '@trada/ui/controls'
 import { SearchField } from '@trada/ui/form'
 import { PageActions, TableActions } from '@trada/ui/layout'
@@ -22,6 +22,7 @@ import type {
 } from '../types'
 import type { OrderEntryLaunch } from '../draftLaunch'
 import { BatchOrderEntryPanel } from './BatchOrderEntryPanel'
+import { ReceiptConfirmModal, type ReceiptModalTarget } from './ReceiptConfirmModal'
 
 type ContractKindFilter = 'all' | 'sale' | 'purchase'
 type OrderStatusKey = 'pending_pickup' | 'in_transit' | 'received' | 'variance'
@@ -70,6 +71,32 @@ export function OrdersPage({
   const [batchTabOpen, setBatchTabOpen] = useState(false)
   const [batchTabDirty, setBatchTabDirty] = useState(false)
   const [activeTab, setActiveTab] = useState<OrdersViewTab>('list')
+  const [receiptTarget, setReceiptTarget] = useState<ReceiptModalTarget | null>(null)
+
+  const openReceiptModalForOrder = (contract: PactaContractSummary, order: PactaContractOrderItem) => {
+    setReceiptTarget({
+      fulfillmentLineId: order.fulfillmentLineId,
+      dispatchBatchId: order.dispatchBatchId,
+      batchCode: order.batchCode,
+      productName: order.productName,
+      packageUnit: order.packageUnit,
+      orderedBoxQty: order.lineOrderedBoxQty ?? order.allocatedOrderedBoxQty,
+      pickupBoxQty: order.linePickupBoxQty ?? order.allocatedPickupBoxQty,
+      receivedBoxQty: order.lineReceivedBoxQty ?? order.allocatedReceivedBoxQty,
+      actualReceivedDate: order.actualReceivedDate,
+      varianceReason: order.varianceReason,
+      varianceDisposition: order.varianceDisposition,
+      receiptStatus: order.receiptStatus,
+      receiptFiles: order.receiptFiles ?? [],
+      counterpartyLabel:
+        order.receivingCompanyName ||
+        order.counterpartyName ||
+        contract.counterpartyEntityNames[0] ||
+        contract.customerGroupName ||
+        null,
+      vehicleNumber: order.vehicleNumber,
+    })
+  }
 
   const loadContracts = async (options?: { background?: boolean }) => {
     const background = Boolean(options?.background && ordersCache.read())
@@ -447,28 +474,63 @@ export function OrdersPage({
                   order.allocatedReceivedBoxQty != null ? `${order.allocatedReceivedBoxQty} ${order.packageUnit}` : '—',
               },
               {
+                key: 'receiptFiles',
+                title: '签收单',
+                width: 'status',
+                minWidth: 92,
+                render: ({ contract, order }) => {
+                  const count = order.receiptFileCount ?? order.receiptFiles?.length ?? 0
+                  return count > 0 ? (
+                    <TextAction
+                      icon={<Paperclip size={13} aria-hidden="true" />}
+                      onClick={() => openReceiptModalForOrder(contract, order)}
+                    >
+                      {count} 份
+                    </TextAction>
+                  ) : (
+                    <span className="pacta-cell-secondary">—</span>
+                  )
+                },
+              },
+              {
                 key: 'actions',
                 title: '操作',
-                width: 'actions',
-                minWidth: 156,
+                width: 'wide-actions',
+                minWidth: 220,
                 align: 'right',
                 resizable: false,
-                render: ({ order }) => (
-                  <TableActions>
-                    <TextAction
-                      icon={<Truck size={13} aria-hidden="true" />}
-                      onClick={() => onOpenDispatchBatch(order.dispatchBatchId)}
-                    >
-                      {order.pickupStatus === 'pending_pickup' ? '排车制单' : '提货与实收'}
-                    </TextAction>
-                    <TextAction
-                      danger
-                      onClick={() => void handleCancelBatch(order.dispatchBatchId, order.batchCode)}
-                    >
-                      作废
-                    </TextAction>
-                  </TableActions>
-                ),
+                render: ({ contract, order }) => {
+                  const isReceived = order.receiptStatus !== 'pending_receipt'
+                  return (
+                    <TableActions>
+                      <TextAction
+                        icon={
+                          isReceived ? (
+                            <Paperclip size={13} aria-hidden="true" />
+                          ) : (
+                            <CheckCircle2 size={13} aria-hidden="true" />
+                          )
+                        }
+                        onClick={() => openReceiptModalForOrder(contract, order)}
+                      >
+                        {isReceived ? '签收单/实收' : '确认实收'}
+                      </TextAction>
+                      <TextAction
+                        muted
+                        icon={<Truck size={13} aria-hidden="true" />}
+                        onClick={() => onOpenDispatchBatch(order.dispatchBatchId)}
+                      >
+                        {order.pickupStatus === 'pending_pickup' ? '排车制单' : '提货详情'}
+                      </TextAction>
+                      <TextAction
+                        danger
+                        onClick={() => void handleCancelBatch(order.dispatchBatchId, order.batchCode)}
+                      >
+                        作废
+                      </TextAction>
+                    </TableActions>
+                  )
+                },
               },
               ] satisfies DataTableColumn<OrderRow>[]}
               />
@@ -493,6 +555,19 @@ export function OrdersPage({
           </Page>
         </div>
       ) : null}
+
+      <ReceiptConfirmModal
+        target={receiptTarget}
+        onClose={() => setReceiptTarget(null)}
+        onSaved={async () => {
+          await loadContracts()
+          onDataChanged()
+        }}
+        onFilesChanged={async () => {
+          await loadContracts({ background: true })
+          onDataChanged()
+        }}
+      />
 
       {confirmDialog}
     </>

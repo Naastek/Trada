@@ -23,6 +23,7 @@ import {
   type PactaAuthOptions,
 } from './auth.js'
 import { sendConditionalJson } from './conditionalJson.js'
+import { createPactaFileStorage } from './fileStorage.js'
 import { HttpError } from './httpError.js'
 import { PactaBusinessStore } from './pactaBusinessStore.js'
 import type { PactaStore } from './pactaStore.js'
@@ -89,10 +90,17 @@ function contentDispositionHeader(filename: string): string {
   return `attachment; filename="${asciiFallback}"; filename*=UTF-8''${encodeURIComponent(filename)}`
 }
 
+const MAX_RECEIPT_FILE_BYTES = 10 * 1024 * 1024
+const ALLOWED_RECEIPT_MIME_TYPES = new Set(['application/pdf', 'image/jpeg', 'image/png'])
+
 export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions = {}) {
   const app = express()
   const renderPdf = options.renderPdf ?? renderDocumentPdf
   const businessStore = new PactaBusinessStore(store)
+  const fileStorage = createPactaFileStorage({
+    storageDir: options.storageDir,
+    folioStorageDir: options.folioStorageDir,
+  })
 
   app.disable('x-powered-by')
   app.use((_request, response, next) => {
@@ -116,7 +124,10 @@ export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions
   })
 
   app.use('/api', (request, response, next) => {
-    if (request.path === '/contract-editor/attachments') {
+    if (
+      request.path === '/contract-editor/attachments' ||
+      (request.method === 'POST' && /^\/fulfillment-lines\/[^/]+\/receipt-files$/.test(request.path))
+    ) {
       next()
       return
     }
@@ -171,6 +182,7 @@ export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions
   registerPactaContractEditorRoutes(app, store, {
     storageDir: options.storageDir,
     folioStorageDir: options.folioStorageDir,
+    fileStorage,
     recognitionClient: options.contractRecognitionClient,
   })
 
@@ -447,7 +459,11 @@ export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions
 
   app.post('/api/fulfillment-lines/:lineId/receipt', async (request, response, next) => {
     try {
-      const actor = requireActor(request as AuthenticatedRequest)
+      const actor = requirePermission(
+        request as AuthenticatedRequest,
+        'pacta.fulfillment.write',
+        '没有实收确认权限',
+      )
       const body = request.body as {
         receivedBoxQty?: number
         receivedQtyTon?: number | null
@@ -459,6 +475,7 @@ export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions
           receivedBoxQty: number
           varianceDisposition?: 'keep_open' | 'close_as_fulfilled'
         }>
+        receiptFileIds?: string[]
       }
       if (!Number.isInteger(body?.receivedBoxQty) || Number(body.receivedBoxQty) < 0) {
         throw new HttpError(400, '实收箱数必须是非负整数')
@@ -470,7 +487,99 @@ export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions
         varianceReason: body.varianceReason ?? null,
         varianceDisposition: body.varianceDisposition ?? 'keep_open',
         allocationReceivedOverrides: body.allocationReceivedOverrides,
+        receiptFileIds: Array.isArray(body.receiptFileIds)
+          ? body.receiptFileIds.filter((id): id is string => typeof id === 'string')
+          : undefined,
       })
+      response.json(outcome)
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.post(
+    '/api/fulfillment-lines/:lineId/receipt-files',
+    express.raw({ type: '*/*', limit: `${MAX_RECEIPT_FILE_BYTES}b` }),
+    async (request, response, next) => {
+      try {
+        const actor = requirePermission(
+          request as AuthenticatedRequest,
+          'pacta.fulfillment.write',
+          '没有上传签收单附件权限',
+        )
+        const encoded = request.header('x-file-name')
+        if (!encoded) throw new HttpError(400, '缺少 x-file-name')
+        let name = ''
+        try {
+          name = decodeURIComponent(encoded).trim()
+        } catch {
+          throw new HttpError(400, 'x-file-name 无效')
+        }
+        if (!name || name.length > 255 || /[\\/\0]/.test(name)) {
+          throw new HttpError(400, '签收单附件名称无效')
+        }
+        const type = (request.header('content-type') ?? '').split(';')[0].trim().toLowerCase()
+        if (!ALLOWED_RECEIPT_MIME_TYPES.has(type)) {
+          throw new HttpError(400, '只支持 PDF、PNG 或 JPEG 格式的签收单附件')
+        }
+        if (!Buffer.isBuffer(request.body) || request.body.length === 0 || request.body.length > MAX_RECEIPT_FILE_BYTES) {
+          throw new HttpError(400, '签收单附件大小无效（须不超过 10 MB）')
+        }
+        const lineId = String(request.params.lineId)
+        await store.assertCanAccessFulfillmentLine(actor, lineId)
+
+        const sha256 = createHash('sha256').update(request.body).digest('hex')
+        const ext = path.extname(name).replace(/[^a-zA-Z0-9.]/g, '').slice(0, 16)
+        const storageKey = `${sha256}${ext}`
+        fileStorage.saveFileBytes(storageKey, request.body)
+
+        const outcome = await store.attachReceiptFile(actor, lineId, {
+          fileName: name,
+          mimeType: type,
+          byteSize: request.body.length,
+          sha256,
+          storageKey,
+        })
+        response.status(201).json(outcome)
+      } catch (error) {
+        next(error)
+      }
+    },
+  )
+
+  app.get('/api/fulfillment-lines/:lineId/receipt-files/:fileId', async (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      const file = await store.getReceiptFileForLine(
+        actor,
+        String(request.params.lineId),
+        String(request.params.fileId),
+      )
+      const data = fileStorage.readFileBytes(file.storageKey, '签收单附件文件不存在')
+      const inline = request.query.inline === '1'
+      response.type(file.mimeType)
+      response.setHeader(
+        'content-disposition',
+        `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(file.fileName)}`,
+      )
+      response.send(Buffer.from(data))
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.delete('/api/fulfillment-lines/:lineId/receipt-files/:receiptFileId', async (request, response, next) => {
+    try {
+      const actor = requirePermission(
+        request as AuthenticatedRequest,
+        'pacta.fulfillment.write',
+        '没有删除签收单附件权限',
+      )
+      const outcome = await store.deleteReceiptFile(
+        actor,
+        String(request.params.lineId),
+        String(request.params.receiptFileId),
+      )
       response.json(outcome)
     } catch (error) {
       next(error)

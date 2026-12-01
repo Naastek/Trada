@@ -269,4 +269,216 @@ describe('OrdersPage batch order entry & Excel paste', () => {
     })
     expect(onDataChanged).toHaveBeenCalled()
   })
+
+  it('confirms receipt and uploads receipt attachment directly from OrdersPage', async () => {
+    const user = userEvent.setup()
+    const contractsWithOrder: PactaContractSummary[] = [
+      {
+        ...mockContracts[0]!,
+        orders: [
+          {
+            allocationId: 'alloc-1',
+            fulfillmentLineId: 'line-1',
+            dispatchBatchId: 'batch-1',
+            batchCode: 'PD-000010',
+            sourceKind: 'pacta_native',
+            businessType: 'normal_trade',
+            fulfillmentStatus: 'dispatched',
+            attributionStatus: 'matched',
+            pickupStatus: 'picked_up',
+            receiptStatus: 'pending_receipt',
+            contractDirection: 'sale',
+            allocationMode: 'single',
+            splitSequence: 0,
+            allocationStatus: 'confirmed',
+            productId: 'prod-16',
+            productCode: 'FP-000001',
+            productName: '紫维艺起酥油',
+            productSpec: '16 kg/箱',
+            packageUnit: '箱',
+            unitWeightKg: 16,
+            customerGroupName: '正新集团',
+            counterpartyName: '上海正新',
+            receivingCompanyName: '上海正新食品有限公司',
+            shipFromWarehouseName: '星双耀上海大仓',
+            shipFromWarehouseKind: 'xsy_port_warehouse',
+            shipToLocationName: '正新昆山DC仓',
+            destinationCity: '昆山',
+            vehicleGroupCode: 'PV-000010',
+            vehicleNumber: '沪A88888',
+            orderDate: '2026-06-10',
+            pickupDate: '2026-06-11',
+            shippingDate: '2026-06-11',
+            arrivalDate: '2026-06-12',
+            actualReceivedDate: null,
+            lineOrderedBoxQty: 120,
+            linePickupBoxQty: 120,
+            lineReceivedBoxQty: null,
+            allocatedOrderedBoxQty: 120,
+            allocatedOrderedQtyTon: 1.92,
+            allocatedPickupBoxQty: 120,
+            allocatedPickupQtyTon: 1.92,
+            allocatedReceivedBoxQty: null,
+            allocatedReceivedQtyTon: null,
+            varianceBoxQty: null,
+            varianceReason: null,
+            varianceDisposition: 'keep_open',
+            documentCount: 1,
+            receiptFileCount: 0,
+            receiptFiles: [],
+            notes: null,
+          },
+        ],
+      },
+    ]
+
+    vi.spyOn(api, 'listContracts').mockResolvedValue({ contracts: contractsWithOrder })
+    const uploadSpy = vi.spyOn(api, 'uploadReceiptFile').mockResolvedValue({
+      receiptFile: {
+        id: 'rf-1',
+        fulfillmentLineId: 'line-1',
+        dispatchBatchId: 'batch-1',
+        fileId: 'file-1',
+        fileName: '签收单.png',
+        mimeType: 'image/png',
+        byteSize: 2048,
+        uploadedByAuthUserId: 'admin-1',
+        createdAt: '2026-06-12T10:00:00.000Z',
+      },
+      batch: {
+        id: 'batch-1',
+        code: 'PD-000010',
+        sourceKind: 'pacta_native',
+        sourceExportKey: null,
+        exportRevision: 1,
+        businessType: 'normal_trade',
+        attributionStatus: 'matched',
+        attributionReason: null,
+        fulfillmentStatus: 'dispatched',
+        revisionAlert: null,
+        customerGroupId: 'grp-zx',
+        customerGroupName: '正新集团',
+        customerEntityId: 'cust-1',
+        customerEntityName: '上海正新',
+        receivingCompanyName: '上海正新食品有限公司',
+        upstreamEntityId: null,
+        upstreamEntityName: null,
+        pickupServiceEntityId: null,
+        deliveryServiceEntityId: null,
+        shipFromWarehouseId: 'wh-sh',
+        shipFromWarehouseName: '星双耀上海大仓',
+        shipFromWarehouseKind: 'xsy_port_warehouse',
+        shipFromWarehouseRaw: null,
+        shipToLocationId: 'wh-dc',
+        shipToLocationName: '正新昆山DC仓',
+        shipToWarehouseRaw: null,
+        destinationCity: '昆山',
+        receiverName: null,
+        receiverPhone: null,
+        receiverAddress: null,
+        customerReceivingTime: null,
+        orderDate: '2026-06-10',
+        fillDate: null,
+        pickupDate: '2026-06-11',
+        shippingDate: '2026-06-11',
+        arrivalDate: '2026-06-12',
+        actualReceivedDate: null,
+        rawUpstreamContractNumber: null,
+        rawDownstreamContractNumber: null,
+        notes: null,
+        createdAt: '2026-06-10T00:00:00.000Z',
+        updatedAt: '2026-06-10T00:00:00.000Z',
+        vehicles: [],
+        documents: [],
+        lines: [
+          {
+            id: 'line-1',
+            lineNo: 1,
+            vehicleGroupId: null,
+            vehicleCode: 'PV-000010',
+            vehicleNumber: '沪A88888',
+            productId: 'prod-16',
+            productCode: 'FP-000001',
+            productName: '紫维艺起酥油',
+            productSpec: '16 kg/箱',
+            packageUnit: '箱',
+            unitWeightKg: 16,
+            orderedBoxQty: 120,
+            orderedQtyTon: 1.92,
+            pickupBoxQty: 120,
+            pickupQtyTon: 1.92,
+            pickupStatus: 'picked_up',
+            receivedBoxQty: null,
+            receivedQtyTon: null,
+            varianceBoxQty: null,
+            varianceReason: null,
+            receiptStatus: 'pending_receipt',
+            batchText: null,
+            pickupNotes: null,
+            deliveryNotes: null,
+            allocations: [],
+            receiptFiles: [
+              {
+                id: 'rf-1',
+                fulfillmentLineId: 'line-1',
+                dispatchBatchId: 'batch-1',
+                fileId: 'file-1',
+                fileName: '签收单.png',
+                mimeType: 'image/png',
+                byteSize: 2048,
+                uploadedByAuthUserId: 'admin-1',
+                createdAt: '2026-06-12T10:00:00.000Z',
+              },
+            ],
+          },
+        ],
+      },
+    })
+    const recordSpy = vi.spyOn(api, 'recordReceipt').mockResolvedValue({
+      result: { receiptStatus: 'received_with_variance', varianceBoxQty: 2, batchFulfillmentStatus: 'received' },
+      batch: {} as never,
+    })
+    const onDataChanged = vi.fn()
+
+    render(
+      <OrdersPage
+        catalog={mockCatalog}
+        onLaunchOrderEntry={vi.fn()}
+        onOpenDispatchBatch={vi.fn()}
+        onDataChanged={onDataChanged}
+      />,
+    )
+
+    const confirmBtn = await screen.findByRole('button', { name: '确认实收' })
+    await user.click(confirmBtn)
+
+    expect(await screen.findByText('实收确认与签收单 · PD-000010')).toBeInTheDocument()
+
+    // Upload a signed receipt image
+    const fileInput = screen.getByLabelText('选择签收单附件')
+    const sampleFile = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], '签收单.png', { type: 'image/png' })
+    await user.upload(fileInput, sampleFile)
+
+    await waitFor(() => {
+      expect(uploadSpy).toHaveBeenCalledWith('line-1', sampleFile)
+    })
+    expect(await screen.findByText('签收单.png')).toBeInTheDocument()
+
+    // Update received quantity and submit
+    const qtyInput = screen.getByLabelText(/客户实收数量/)
+    await user.clear(qtyInput)
+    await user.type(qtyInput, '118')
+    await user.click(screen.getByRole('button', { name: '确认实收并同步合同余量' }))
+
+    await waitFor(() => {
+      expect(recordSpy).toHaveBeenCalledWith(
+        'line-1',
+        expect.objectContaining({
+          receivedBoxQty: 118,
+          varianceDisposition: 'keep_open',
+        }),
+      )
+    })
+    expect(onDataChanged).toHaveBeenCalled()
+  })
 })

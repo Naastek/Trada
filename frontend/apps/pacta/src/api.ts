@@ -38,6 +38,7 @@ import type {
   PactaDispatchBatch,
   PactaOtherCostItemView,
   PactaPendingAttributionItem,
+  PactaReceiptFileSummary,
   PactaRole,
   PactaRulesConfig,
   PactaShipFromWarehouseKind,
@@ -271,7 +272,7 @@ export const api = {
     return { blob, filename }
   },
 
-  recordReceipt: (
+  recordReceipt: async (
     lineId: string,
     input: {
       receivedBoxQty: number
@@ -283,11 +284,68 @@ export const api = {
         receivedBoxQty: number
         varianceDisposition?: 'keep_open' | 'close_as_fulfilled'
       }>
+      receiptFileIds?: string[]
     },
-  ) =>
-    requestJson<{ result: { receiptStatus: string; varianceBoxQty: number; batchFulfillmentStatus: string }; batch: PactaDispatchBatch }>(
-      `/fulfillment-lines/${encodeURIComponent(lineId)}/receipt`,
-      { method: 'POST', body: JSON.stringify(input) },
+  ) => {
+    const res = await requestJson<{
+      result: { receiptStatus: string; varianceBoxQty: number; batchFulfillmentStatus: string }
+      batch: PactaDispatchBatch
+    }>(`/fulfillment-lines/${encodeURIComponent(lineId)}/receipt`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    })
+    clearPactaListCaches()
+    return res
+  },
+
+  uploadReceiptFile: async (
+    lineId: string,
+    file: File,
+  ): Promise<{ receiptFile: PactaReceiptFileSummary; batch: PactaDispatchBatch }> => {
+    const response = await fetch(
+      transport.apiUrl(`/fulfillment-lines/${encodeURIComponent(lineId)}/receipt-files`),
+      {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': file.type || 'application/octet-stream',
+          'x-file-name': encodeURIComponent(file.name),
+        },
+        body: file,
+      },
+    )
+    if (response.status === 401) {
+      expire()
+      throw new ApiError('登录状态已失效，请重新登录', 401)
+    }
+    if (!response.ok) {
+      let message = '上传签收单附件失败'
+      if (response.status < 500) {
+        try {
+          const body = (await response.json()) as { error?: string; message?: string }
+          if (body.error || body.message) message = body.error || body.message || message
+        } catch {
+          // ignore
+        }
+      }
+      throw new ApiError(message, response.status)
+    }
+    clearPactaListCaches()
+    return (await response.json()) as { receiptFile: PactaReceiptFileSummary; batch: PactaDispatchBatch }
+  },
+
+  deleteReceiptFile: async (lineId: string, receiptFileId: string) => {
+    const res = await requestJson<{ batch: PactaDispatchBatch }>(
+      `/fulfillment-lines/${encodeURIComponent(lineId)}/receipt-files/${encodeURIComponent(receiptFileId)}`,
+      { method: 'DELETE' },
+    )
+    clearPactaListCaches()
+    return res
+  },
+
+  receiptFileUrl: (lineId: string, fileId: string, options?: { inline?: boolean }) =>
+    transport.apiUrl(
+      `/fulfillment-lines/${encodeURIComponent(lineId)}/receipt-files/${encodeURIComponent(fileId)}${options?.inline ? '?inline=1' : ''}`,
     ),
 
   listPendingAttributions: () =>

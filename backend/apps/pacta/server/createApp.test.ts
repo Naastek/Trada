@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { newDb } from 'pg-mem'
 import request from 'supertest'
 import { describe, expect, it } from 'vitest'
@@ -1338,5 +1341,192 @@ describe('Pacta API end-to-end contract fulfillment lifecycle', () => {
 
     const finalDispatches = await request(adminApp).get('/api/dispatches?stage=pending_pickup').expect(200)
     expect(finalDispatches.body.batches).toHaveLength(2)
+  })
+
+  it('supports uploading, previewing, downloading, and deleting receipt attachments with write permission and customer-group isolation', async () => {
+    const { pool, store, saleOld: saleContract } = await createTestFixture()
+    const storageDir = mkdtempSync(path.join(os.tmpdir(), 'pacta-receipt-test-'))
+    const adminApp = createPactaApp(store, {
+      storageDir,
+      authOverride: {
+        authUserId: 'admin-1',
+        username: 'admin',
+        displayName: '系统管理员',
+        isPlatformAdmin: true,
+      },
+    })
+
+    // Create an order linked to saleContract (grp-zx)
+    const orderRes = await request(adminApp)
+      .post('/api/orders')
+      .send({
+        customerGroupId: 'grp-zx',
+        customerEntityId: 'cust-1',
+        shipFromWarehouseId: 'wh-sh',
+        shipToLocationId: 'wh-dc',
+        orderDate: '2026-06-10',
+        lines: [
+          {
+            productId: 'prod-16',
+            orderedBoxQty: 100,
+            allocations: [
+              {
+                contractDirection: 'sale',
+                folioContractId: saleContract.id,
+                allocatedOrderedBoxQty: 100,
+              },
+            ],
+          },
+        ],
+      })
+      .expect(201)
+    const lineId = orderRes.body.lineIds[0] as string
+
+    // Reject unsupported file MIME type
+    await request(adminApp)
+      .post(`/api/fulfillment-lines/${lineId}/receipt-files`)
+      .set('x-file-name', encodeURIComponent('note.txt'))
+      .set('content-type', 'text/plain')
+      .send(Buffer.from('plain text'))
+      .expect(400)
+
+    // Upload a PNG photo and a PDF scan
+    const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x01])
+    const pdfBytes = Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF')
+
+    const uploadPng = await request(adminApp)
+      .post(`/api/fulfillment-lines/${lineId}/receipt-files`)
+      .set('x-file-name', encodeURIComponent('签收照片1.png'))
+      .set('content-type', 'image/png')
+      .send(pngBytes)
+      .expect(201)
+    expect(uploadPng.body.receiptFile.fileName).toBe('签收照片1.png')
+    expect(uploadPng.body.batch.lines[0].receiptFiles).toHaveLength(1)
+
+    const uploadPdf = await request(adminApp)
+      .post(`/api/fulfillment-lines/${lineId}/receipt-files`)
+      .set('x-file-name', encodeURIComponent('签收单扫描件.pdf'))
+      .set('content-type', 'application/pdf')
+      .send(pdfBytes)
+      .expect(201)
+    expect(uploadPdf.body.batch.lines[0].receiptFiles).toHaveLength(2)
+
+    const pngFileId = uploadPng.body.receiptFile.fileId as string
+    const pdfReceiptFileId = uploadPdf.body.receiptFile.id as string
+
+    // Preview (inline=1) and download return exact bytes and content-disposition
+    const previewRes = await request(adminApp)
+      .get(`/api/fulfillment-lines/${lineId}/receipt-files/${pngFileId}?inline=1`)
+      .expect(200)
+    expect(previewRes.headers['content-type']).toContain('image/png')
+    expect(previewRes.headers['content-disposition']).toContain('inline;')
+    expect(Buffer.compare(Buffer.from(previewRes.body), pngBytes)).toBe(0)
+
+    const downloadRes = await request(adminApp)
+      .get(`/api/fulfillment-lines/${lineId}/receipt-files/${pngFileId}`)
+      .expect(200)
+    expect(downloadRes.headers['content-disposition']).toContain('attachment;')
+
+    // Confirm receipt with slight variance (98/100) and verify contract ledger + orders reflect it
+    const receiptRes = await request(adminApp)
+      .post(`/api/fulfillment-lines/${lineId}/receipt`)
+      .send({
+        receivedBoxQty: 98,
+        actualReceivedDate: '2026-06-12',
+        varianceReason: '破损 2 箱',
+        varianceDisposition: 'keep_open',
+      })
+      .expect(200)
+    expect(receiptRes.body.result.receiptStatus).toBe('received_with_variance')
+    expect(receiptRes.body.result.varianceBoxQty).toBe(2)
+
+    const contractsRes = await request(adminApp).get('/api/contracts?kind=sale&status=active').expect(200)
+    const saleView = contractsRes.body.contracts.find((c: { contractId: string }) => c.contractId === saleContract.id)
+    expect(saleView.productProgress[0].receivedBoxQty).toBe(98)
+    expect(saleView.productProgress[0].remainingAvailableQty).toBe(402)
+    expect(saleView.orders[0].receiptFileCount).toBe(2)
+    expect(saleView.orders[0].receiptFiles).toHaveLength(2)
+
+    // Enforce pacta.fulfillment.write permission (read-only user gets 403 on write, 200 on preview within scope)
+    await pool.query(
+      `INSERT INTO pacta.user_profiles (auth_user_id, username, display_name, role, customer_group_ids, permission_overrides_json)
+       VALUES ($1, $2, $3, 'dispatcher', $4::jsonb, $5::jsonb)`,
+      [
+        'disp-ro-receipt',
+        'disp-ro-receipt',
+        '只读成员',
+        JSON.stringify(['grp-zx']),
+        JSON.stringify({ allow: [], deny: ['pacta.fulfillment.write'] }),
+      ],
+    )
+    const readOnlyApp = createPactaApp(store, {
+      storageDir,
+      authOverride: {
+        authUserId: 'disp-ro-receipt',
+        username: 'disp-ro-receipt',
+        displayName: '只读成员',
+        isPlatformAdmin: false,
+      },
+    })
+    await request(readOnlyApp)
+      .post(`/api/fulfillment-lines/${lineId}/receipt`)
+      .send({ receivedBoxQty: 100 })
+      .expect(403)
+    await request(readOnlyApp)
+      .post(`/api/fulfillment-lines/${lineId}/receipt-files`)
+      .set('x-file-name', encodeURIComponent('extra.png'))
+      .set('content-type', 'image/png')
+      .send(pngBytes)
+      .expect(403)
+    await request(readOnlyApp)
+      .delete(`/api/fulfillment-lines/${lineId}/receipt-files/${pdfReceiptFileId}`)
+      .expect(403)
+    // Within customer group scope, read-only user can still view the receipt attachment
+    await request(readOnlyApp)
+      .get(`/api/fulfillment-lines/${lineId}/receipt-files/${pngFileId}?inline=1`)
+      .expect(200)
+
+    // Enforce customer-group scope isolation (other group user gets 403 on read, upload, receipt, delete)
+    await request(adminApp)
+      .put('/api/admin/users/disp-other-grp')
+      .send({
+        username: 'disp-other-grp',
+        displayName: '其他集团业务员',
+        role: 'dispatcher',
+        customerGroupIds: ['grp-other'],
+      })
+      .expect(200)
+    const otherGroupApp = createPactaApp(store, {
+      storageDir,
+      authOverride: {
+        authUserId: 'disp-other-grp',
+        username: 'disp-other-grp',
+        displayName: '其他集团业务员',
+        isPlatformAdmin: false,
+      },
+    })
+    await request(otherGroupApp)
+      .get(`/api/fulfillment-lines/${lineId}/receipt-files/${pngFileId}?inline=1`)
+      .expect(403)
+    await request(otherGroupApp)
+      .post(`/api/fulfillment-lines/${lineId}/receipt`)
+      .send({ receivedBoxQty: 90 })
+      .expect(403)
+    await request(otherGroupApp)
+      .post(`/api/fulfillment-lines/${lineId}/receipt-files`)
+      .set('x-file-name', encodeURIComponent('cross.png'))
+      .set('content-type', 'image/png')
+      .send(pngBytes)
+      .expect(403)
+    await request(otherGroupApp)
+      .delete(`/api/fulfillment-lines/${lineId}/receipt-files/${pdfReceiptFileId}`)
+      .expect(403)
+
+    // Delete one receipt file as admin
+    const deleteRes = await request(adminApp)
+      .delete(`/api/fulfillment-lines/${lineId}/receipt-files/${pdfReceiptFileId}`)
+      .expect(200)
+    expect(deleteRes.body.batch.lines[0].receiptFiles).toHaveLength(1)
+    rmSync(storageDir, { recursive: true, force: true })
   })
 })

@@ -69,6 +69,18 @@ export interface PactaContractProductProgress {
   remainingAvailableTon: number | null
 }
 
+export interface PactaReceiptFileSummary {
+  id: string
+  fulfillmentLineId: string
+  dispatchBatchId: string
+  fileId: string
+  fileName: string
+  mimeType: string
+  byteSize: number
+  uploadedByAuthUserId: string | null
+  createdAt: string
+}
+
 /**
  * Price-free, PII-free order & pickup line detail exposed to Folio and Pacta contract trees.
  * Explicitly excludes unitPrice, taxRate, totalAmount, profit, receiverPhone, receiverAddress, and driverIdCard.
@@ -108,6 +120,9 @@ export interface PactaContractFulfillmentOrderItem {
   shippingDate: string | null
   arrivalDate: string | null
   actualReceivedDate: string | null
+  lineOrderedBoxQty: number
+  linePickupBoxQty: number | null
+  lineReceivedBoxQty: number | null
   allocatedOrderedBoxQty: number
   allocatedOrderedQtyTon: number | null
   allocatedPickupBoxQty: number | null
@@ -118,6 +133,8 @@ export interface PactaContractFulfillmentOrderItem {
   varianceReason: string | null
   varianceDisposition: PactaVarianceDisposition
   documentCount: number
+  receiptFileCount: number
+  receiptFiles: PactaReceiptFileSummary[]
   notes: string | null
 }
 
@@ -259,6 +276,8 @@ export interface RecordPactaReceiptInput {
     receivedBoxQty: number
     varianceDisposition?: PactaVarianceDisposition
   }>
+  /** Optional folio.files IDs to attach as signed receipt proofs for this line. */
+  receiptFileIds?: string[]
   actorAuthUserId?: string | null
 }
 
@@ -599,6 +618,9 @@ type ContractAllocationJoinRow = QueryResultRow & {
   shipping_date: Date | string | null
   arrival_date: Date | string | null
   actual_received_date: Date | string | null
+  line_ordered_box_qty: number
+  line_pickup_box_qty: number | null
+  line_received_box_qty: number | null
   allocated_ordered_box_qty: number
   allocated_ordered_qty_ton: string | number | null
   allocated_pickup_box_qty: number | null
@@ -609,6 +631,72 @@ type ContractAllocationJoinRow = QueryResultRow & {
   variance_reason: string | null
   variance_disposition: PactaVarianceDisposition
   notes: string | null
+}
+
+export async function loadPactaReceiptFilesByLineIds(
+  client: Queryable,
+  lineIds: string[],
+): Promise<Map<string, PactaReceiptFileSummary[]>> {
+  const result = new Map<string, PactaReceiptFileSummary[]>()
+  const uniqueIds = [...new Set(lineIds.filter(Boolean))]
+  if (!uniqueIds.length) return result
+
+  const hasTable = await client
+    .query(`SELECT 1 FROM pacta.fulfillment_line_receipt_files LIMIT 0`)
+    .then(() => true)
+    .catch(() => false)
+  if (!hasTable) return result
+
+  const placeholders = uniqueIds.map((_, i) => `$${i + 1}`).join(', ')
+  const rows = (
+    await client.query<
+      QueryResultRow & {
+        id: string
+        fulfillment_line_id: string
+        dispatch_batch_id: string
+        file_id: string
+        file_name: string
+        mime_type: string
+        byte_size: number | string
+        uploaded_by_auth_user_id: string | null
+        created_at: Date | string
+      }
+    >(
+      `SELECT rf.id,
+              rf.fulfillment_line_id,
+              rf.dispatch_batch_id,
+              rf.file_id,
+              ff.file_name,
+              ff.mime_type,
+              ff.byte_size,
+              rf.uploaded_by_auth_user_id,
+              rf.created_at
+       FROM pacta.fulfillment_line_receipt_files rf
+       JOIN folio.files ff ON ff.id = rf.file_id
+       WHERE rf.fulfillment_line_id IN (${placeholders})
+       ORDER BY rf.created_at DESC, rf.id ASC`,
+      uniqueIds,
+    )
+  ).rows
+
+  for (const row of rows) {
+    const lineId = String(row.fulfillment_line_id)
+    const list = result.get(lineId) ?? []
+    list.push({
+      id: String(row.id),
+      fulfillmentLineId: lineId,
+      dispatchBatchId: String(row.dispatch_batch_id),
+      fileId: String(row.file_id),
+      fileName: String(row.file_name),
+      mimeType: String(row.mime_type),
+      byteSize: Number(row.byte_size),
+      uploadedByAuthUserId: (row.uploaded_by_auth_user_id as string | null) ?? null,
+      createdAt:
+        row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at ?? ''),
+    })
+    result.set(lineId, list)
+  }
+  return result
 }
 
 async function computeContractFulfillmentProgressBatch(
@@ -664,6 +752,9 @@ async function computeContractFulfillmentProgressBatch(
              db.shipping_date,
              db.arrival_date,
              db.actual_received_date,
+             fl.ordered_box_qty AS line_ordered_box_qty,
+             fl.pickup_box_qty AS line_pickup_box_qty,
+             fl.received_box_qty AS line_received_box_qty,
              ca.allocated_ordered_box_qty,
              ca.allocated_ordered_qty_ton,
              ca.allocated_pickup_box_qty,
@@ -689,7 +780,11 @@ async function computeContractFulfillmentProgressBatch(
     : []
 
   const batchIds = [...new Set(allocRows.map((r) => r.dispatch_batch_id))]
+  const lineIds = [...new Set(allocRows.map((r) => r.fulfillment_line_id))]
   const docCountByBatch = new Map<string, number>()
+  const receiptFilesByLine = hasPactaTables
+    ? await loadPactaReceiptFilesByLineIds(client, lineIds)
+    : new Map<string, PactaReceiptFileSummary[]>()
   if (hasPactaTables && batchIds.length) {
     const docPlaceholders = batchIds.map((_, i) => `$${i + 1}`).join(', ')
     const docRows = (
@@ -900,6 +995,9 @@ async function computeContractFulfillmentProgressBatch(
         shippingDate: toDateOnly(row.shipping_date),
         arrivalDate: toDateOnly(row.arrival_date),
         actualReceivedDate: toDateOnly(row.actual_received_date),
+        lineOrderedBoxQty: Number(row.line_ordered_box_qty),
+        linePickupBoxQty: row.line_pickup_box_qty == null ? null : Number(row.line_pickup_box_qty),
+        lineReceivedBoxQty: row.line_received_box_qty == null ? null : Number(row.line_received_box_qty),
         allocatedOrderedBoxQty: Number(row.allocated_ordered_box_qty),
         allocatedOrderedQtyTon: toNum(row.allocated_ordered_qty_ton),
         allocatedPickupBoxQty: row.allocated_pickup_box_qty == null ? null : Number(row.allocated_pickup_box_qty),
@@ -910,6 +1008,8 @@ async function computeContractFulfillmentProgressBatch(
         varianceReason: row.variance_reason ?? null,
         varianceDisposition: row.variance_disposition,
         documentCount: docCountByBatch.get(row.dispatch_batch_id) ?? 0,
+        receiptFileCount: (receiptFilesByLine.get(row.fulfillment_line_id) ?? []).length,
+        receiptFiles: receiptFilesByLine.get(row.fulfillment_line_id) ?? [],
         notes: row.notes ?? null,
       }
     })
@@ -1553,6 +1653,20 @@ export async function recordPactaReceipt(
      WHERE id = $1`,
     [line.dispatch_batch_id, batchFulfillmentStatus, input.actualReceivedDate ?? null, input.actorAuthUserId ?? null],
   )
+
+  if (Array.isArray(input.receiptFileIds) && input.receiptFileIds.length > 0) {
+    await ensurePactaCoreSchema(client)
+    const uniqueFileIds = [...new Set(input.receiptFileIds.map((id) => id.trim()).filter(Boolean))]
+    for (const fileId of uniqueFileIds) {
+      await client.query(
+        `INSERT INTO pacta.fulfillment_line_receipt_files (
+           id, fulfillment_line_id, dispatch_batch_id, file_id, uploaded_by_auth_user_id
+         ) VALUES ($1, $2, $3, $4, $5)
+         ON CONFLICT (fulfillment_line_id, file_id) DO NOTHING`,
+        [randomUUID(), fulfillmentLineId, line.dispatch_batch_id, fileId, input.actorAuthUserId ?? null],
+      )
+    }
+  }
 
   return {
     fulfillmentLineId,

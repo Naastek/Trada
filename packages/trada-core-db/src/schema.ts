@@ -627,3 +627,26 @@ export const pactaDispatchDocuments = pactaSchema.table(
     check('chk_pacta_dispatch_documents_side', sql`${table.side} in ('pickup', 'delivery')`),
   ],
 )
+
+export const pactaFulfillmentLineReceiptFiles = pactaSchema.table(
+  'fulfillment_line_receipt_files',
+  {
+    id: text('id').primaryKey(),
+    fulfillmentLineId: text('fulfillment_line_id')
+      .notNull()
+      .references(() => pactaFulfillmentLines.id, { onDelete: 'cascade' }),
+    dispatchBatchId: text('dispatch_batch_id')
+      .notNull()
+      .references(() => pactaDispatchBatches.id, { onDelete: 'cascade' }),
+    fileId: text('file_id')
+      .notNull()
+      .references(() => folioFiles.id, { onDelete: 'restrict' }),
+    uploadedByAuthUserId: text('uploaded_by_auth_user_id'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('uq_pacta_receipt_files_line_file').on(table.fulfillmentLineId, table.fileId),
+    index('idx_pacta_receipt_files_line').on(table.fulfillmentLineId, table.createdAt),
+    index('idx_pacta_receipt_files_batch').on(table.dispatchBatchId),
+  ],
+)

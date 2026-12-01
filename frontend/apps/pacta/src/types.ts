@@ -126,6 +126,18 @@ export interface PactaContractProductProgress {
   remainingAvailableTon: number | null
 }
 
+export interface PactaReceiptFileSummary {
+  id: string
+  fulfillmentLineId: string
+  dispatchBatchId: string
+  fileId: string
+  fileName: string
+  mimeType: string
+  byteSize: number
+  uploadedByAuthUserId: string | null
+  createdAt: string
+}
+
 export interface PactaContractOrderItem {
   allocationId: string
   fulfillmentLineId: string
@@ -161,6 +173,9 @@ export interface PactaContractOrderItem {
   shippingDate: string | null
   arrivalDate: string | null
   actualReceivedDate: string | null
+  lineOrderedBoxQty?: number
+  linePickupBoxQty?: number | null
+  lineReceivedBoxQty?: number | null
   allocatedOrderedBoxQty: number
   allocatedOrderedQtyTon: number | null
   allocatedPickupBoxQty: number | null
@@ -171,6 +186,8 @@ export interface PactaContractOrderItem {
   varianceReason: string | null
   varianceDisposition: PactaVarianceDisposition
   documentCount: number
+  receiptFileCount?: number
+  receiptFiles?: PactaReceiptFileSummary[]
   notes: string | null
 }
 
@@ -292,6 +309,7 @@ export interface PactaDispatchLine {
   pickupNotes: string | null
   deliveryNotes: string | null
   allocations: PactaDispatchLineAllocation[]
+  receiptFiles?: PactaReceiptFileSummary[]
 }
 
 export interface PactaDispatchBatch {

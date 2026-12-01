@@ -1,5 +1,4 @@
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import express from 'express'
 import {
@@ -23,6 +22,7 @@ import {
   type FolioContractKind,
 } from '@trada/core-db'
 import { requireActor, type AuthenticatedRequest } from './auth.js'
+import { createPactaFileStorage, type PactaFileStorage } from './fileStorage.js'
 import { HttpError } from './httpError.js'
 import type { PactaStore } from './pactaStore.js'
 
@@ -42,6 +42,7 @@ function mapError(error: unknown): never {
 export interface RegisterPactaContractEditorOptions {
   storageDir?: string
   folioStorageDir?: string
+  fileStorage?: PactaFileStorage
   recognitionClient?: ContractRecognitionClient
 }
 
@@ -50,42 +51,14 @@ export function registerPactaContractEditorRoutes(
   store: PactaStore,
   options: RegisterPactaContractEditorOptions = {},
 ) {
-  const storageDir = options.storageDir ? path.resolve(options.storageDir) : null
-  const folioStorageDir = options.folioStorageDir ? path.resolve(options.folioStorageDir) : null
-  const memoryFiles = new Map<string, Uint8Array>()
-
-  const saveFileBytes = (storageKey: string, data: Buffer) => {
-    const safeName = path.basename(storageKey)
-    if (storageDir) {
-      mkdirSync(storageDir, { recursive: true })
-      writeFileSync(path.join(storageDir, safeName), data)
-    }
-    if (folioStorageDir && folioStorageDir !== storageDir) {
-      try {
-        mkdirSync(folioStorageDir, { recursive: true })
-        writeFileSync(path.join(folioStorageDir, safeName), data)
-      } catch {
-        // Folio storage directory may not be mounted in isolated dev/test environments.
-      }
-    }
-    if (!storageDir) {
-      memoryFiles.set(safeName, new Uint8Array(data))
-    }
-  }
-
-  const readFileBytes = (storageKey: string): Uint8Array => {
-    const safeName = path.basename(storageKey)
-    const candidates = [storageDir, folioStorageDir].filter((dir): dir is string => Boolean(dir))
-    for (const dir of candidates) {
-      const fullPath = path.join(dir, safeName)
-      if (existsSync(fullPath)) {
-        return readFileSync(fullPath)
-      }
-    }
-    const mem = memoryFiles.get(safeName)
-    if (mem) return mem
-    throw new HttpError(404, '合同附件文件不存在')
-  }
+  const fileStorage =
+    options.fileStorage ??
+    createPactaFileStorage({
+      storageDir: options.storageDir,
+      folioStorageDir: options.folioStorageDir,
+    })
+  const saveFileBytes = (storageKey: string, data: Buffer) => fileStorage.saveFileBytes(storageKey, data)
+  const readFileBytes = (storageKey: string): Uint8Array => fileStorage.readFileBytes(storageKey, '合同附件文件不存在')
 
   app.get('/api/contract-editor/bootstrap', async (request, response, next) => {
     try {

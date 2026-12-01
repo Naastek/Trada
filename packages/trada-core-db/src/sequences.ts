@@ -529,7 +529,10 @@ export async function ensurePactaCoreSchema(client: Queryable): Promise<void> {
     .query(`SELECT 1 FROM pacta.dispatch_documents LIMIT 0`)
     .then(() => true)
     .catch(() => false)
-  if (ready) return
+  if (ready) {
+    await ensurePactaReceiptFilesTable(client)
+    return
+  }
 
   await client.query(`
     CREATE TABLE IF NOT EXISTS pacta.dispatch_batches (
@@ -682,6 +685,35 @@ export async function ensurePactaCoreSchema(client: Queryable): Promise<void> {
   `)
   await client.query(
     `CREATE INDEX IF NOT EXISTS idx_pacta_dispatch_documents_batch ON pacta.dispatch_documents (dispatch_batch_id, side, document_revision)`,
+  )
+  await ensurePactaReceiptFilesTable(client)
+}
+
+async function ensurePactaReceiptFilesTable(client: Queryable): Promise<void> {
+  const ready = await client
+    .query(`SELECT 1 FROM pacta.fulfillment_line_receipt_files LIMIT 0`)
+    .then(() => true)
+    .catch(() => false)
+  if (ready) return
+
+  await client.query(`
+    CREATE TABLE IF NOT EXISTS pacta.fulfillment_line_receipt_files (
+      id text PRIMARY KEY,
+      fulfillment_line_id text NOT NULL REFERENCES pacta.fulfillment_lines(id) ON DELETE CASCADE,
+      dispatch_batch_id text NOT NULL REFERENCES pacta.dispatch_batches(id) ON DELETE CASCADE,
+      file_id text NOT NULL REFERENCES folio.files(id) ON DELETE RESTRICT,
+      uploaded_by_auth_user_id text,
+      created_at timestamptz NOT NULL DEFAULT now()
+    )
+  `)
+  await client.query(
+    `CREATE UNIQUE INDEX IF NOT EXISTS uq_pacta_receipt_files_line_file ON pacta.fulfillment_line_receipt_files (fulfillment_line_id, file_id)`,
+  )
+  await client.query(
+    `CREATE INDEX IF NOT EXISTS idx_pacta_receipt_files_line ON pacta.fulfillment_line_receipt_files (fulfillment_line_id, created_at DESC)`,
+  )
+  await client.query(
+    `CREATE INDEX IF NOT EXISTS idx_pacta_receipt_files_batch ON pacta.fulfillment_line_receipt_files (dispatch_batch_id)`,
   )
 }
 

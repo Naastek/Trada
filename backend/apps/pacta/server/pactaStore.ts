@@ -21,11 +21,13 @@ import {
   folioStringArray,
   folioText,
   getContractFulfillmentProgress,
+  getFolioFileById,
   getFolioSigningAssetById,
   isFolioRecordActive,
   listContractFulfillmentSummaries,
   listFolioSigningAssets,
   listPriceFreeFolioContracts,
+  loadPactaReceiptFilesByLineIds,
   nextPactaCode,
   normalizeContractNumberForMatch,
   parseDataUrlBytes,
@@ -34,6 +36,7 @@ import {
   replaceFolioSigningAssetImage,
   toDateOnly,
   updateFolioSigningAsset,
+  upsertFolioFile,
   type AssignPactaDispatchInput,
   type CreatePactaOrderBatchInput,
   type CrossContractSplitPreview,
@@ -48,6 +51,7 @@ import {
   type PactaContractFulfillmentProgress,
   type PactaFulfillmentStatus,
   type PactaPickupStatus,
+  type PactaReceiptFileSummary,
   type PactaReceiptStatus,
   type PactaShipFromWarehouseKind,
   type PactaSourceKind,
@@ -233,6 +237,7 @@ export interface PactaDispatchLineView {
   pickupNotes: string | null
   deliveryNotes: string | null
   allocations: PactaDispatchLineAllocationView[]
+  receiptFiles: PactaReceiptFileSummary[]
 }
 
 export interface PactaDispatchBatchView {
@@ -1462,19 +1467,22 @@ export class PactaStore {
     ])
 
     const lineIds = linesRes.rows.map((l) => String(l.id))
-    const allocRows = lineIds.length
-      ? (
-          await this.pool.query<QueryResultRow & Record<string, unknown>>(
-            `SELECT ca.*, fc.code AS contract_code, fc.original_contract_number
-             FROM pacta.contract_allocations ca
-             JOIN folio.contracts fc ON fc.id = ca.folio_contract_id
-             WHERE ca.fulfillment_line_id IN (${lineIds.map((_, i) => `$${i + 1}`).join(', ')})
-               AND ca.allocation_status <> 'cancelled'
-             ORDER BY ca.contract_direction ASC, ca.split_sequence ASC, ca.id ASC`,
-            lineIds,
-          )
-        ).rows
-      : []
+    const [allocRows, receiptFilesByLine] = await Promise.all([
+      lineIds.length
+        ? this.pool
+            .query<QueryResultRow & Record<string, unknown>>(
+              `SELECT ca.*, fc.code AS contract_code, fc.original_contract_number
+               FROM pacta.contract_allocations ca
+               JOIN folio.contracts fc ON fc.id = ca.folio_contract_id
+               WHERE ca.fulfillment_line_id IN (${lineIds.map((_, i) => `$${i + 1}`).join(', ')})
+                 AND ca.allocation_status <> 'cancelled'
+               ORDER BY ca.contract_direction ASC, ca.split_sequence ASC, ca.id ASC`,
+              lineIds,
+            )
+            .then((r) => r.rows)
+        : Promise.resolve([]),
+      loadPactaReceiptFilesByLineIds(this.pool, lineIds),
+    ])
 
     const groupNameById = new Map(catalog.groups.map((g) => [g.id, g.name]))
     const entityNameById = new Map(catalog.entities.map((e) => [e.id, e.shortName || e.name]))
@@ -1560,6 +1568,7 @@ export class PactaStore {
         pickupNotes: (row.pickup_notes as string | null) ?? null,
         deliveryNotes: (row.delivery_notes as string | null) ?? null,
         allocations: allocsByLine.get(String(row.id)) ?? [],
+        receiptFiles: receiptFilesByLine.get(String(row.id)) ?? [],
       })
       linesByBatch.set(batchId, list)
     }
@@ -2054,6 +2063,180 @@ export class PactaStore {
 
     const batch = await this.getDispatchBatch(actor, result.dispatchBatchId)
     return { result, batch }
+  }
+
+  async assertCanAccessFulfillmentLine(actor: PactaActor, lineId: string): Promise<{ dispatchBatchId: string }> {
+    const lineRow = (
+      await this.pool.query<QueryResultRow & { dispatch_batch_id: string }>(
+        `SELECT dispatch_batch_id FROM pacta.fulfillment_lines WHERE id = $1`,
+        [lineId],
+      )
+    ).rows[0]
+    if (!lineRow) throw new HttpError(404, '履约明细行不存在')
+    await this.getDispatchBatch(actor, lineRow.dispatch_batch_id)
+    return { dispatchBatchId: lineRow.dispatch_batch_id }
+  }
+
+  async attachReceiptFile(
+    actor: PactaActor,
+    lineId: string,
+    input: {
+      fileName: string
+      mimeType: string
+      byteSize: number
+      sha256: string
+      storageKey: string
+    },
+  ): Promise<{ receiptFile: PactaReceiptFileSummary; batch: PactaDispatchBatchView }> {
+    const lineRow = (
+      await this.pool.query<QueryResultRow & { dispatch_batch_id: string }>(
+        `SELECT dispatch_batch_id FROM pacta.fulfillment_lines WHERE id = $1`,
+        [lineId],
+      )
+    ).rows[0]
+    if (!lineRow) throw new HttpError(404, '履约明细行不存在')
+
+    // Scope check before mutation
+    await this.getDispatchBatch(actor, lineRow.dispatch_batch_id)
+
+    const receiptFile = await this.withTransaction(async (client) => {
+      await ensurePactaCoreSchema(client)
+      const file = await upsertFolioFile(client, {
+        fileName: input.fileName,
+        mimeType: input.mimeType,
+        byteSize: input.byteSize,
+        sha256: input.sha256,
+        storageKey: input.storageKey,
+        ownerAuthUserId: actor.authUserId,
+      })
+
+      const existing = (
+        await client.query<QueryResultRow & { id: string; created_at: Date | string; uploaded_by_auth_user_id: string | null }>(
+          `SELECT id, created_at, uploaded_by_auth_user_id
+           FROM pacta.fulfillment_line_receipt_files
+           WHERE fulfillment_line_id = $1 AND file_id = $2
+           LIMIT 1`,
+          [lineId, file.id],
+        )
+      ).rows[0]
+
+      let linkId: string
+      let createdAt: string
+      let uploadedBy: string | null
+      if (existing) {
+        linkId = String(existing.id)
+        createdAt = toIso(existing.created_at)
+        uploadedBy = existing.uploaded_by_auth_user_id ?? null
+      } else {
+        linkId = randomUUID()
+        const inserted = (
+          await client.query<QueryResultRow & { created_at: Date | string }>(
+            `INSERT INTO pacta.fulfillment_line_receipt_files (
+               id, fulfillment_line_id, dispatch_batch_id, file_id, uploaded_by_auth_user_id
+             ) VALUES ($1, $2, $3, $4, $5)
+             RETURNING created_at`,
+            [linkId, lineId, lineRow.dispatch_batch_id, file.id, actor.authUserId],
+          )
+        ).rows[0]
+        createdAt = toIso(inserted?.created_at ?? new Date())
+        uploadedBy = actor.authUserId
+      }
+
+      await this.writeAudit(client, actor.authUserId, 'attach_receipt_file', 'fulfillment_line', lineId, {
+        dispatchBatchId: lineRow.dispatch_batch_id,
+        receiptFileId: linkId,
+        fileId: file.id,
+        fileName: file.fileName,
+      })
+
+      return {
+        id: linkId,
+        fulfillmentLineId: lineId,
+        dispatchBatchId: lineRow.dispatch_batch_id,
+        fileId: file.id,
+        fileName: file.fileName,
+        mimeType: file.mimeType,
+        byteSize: file.byteSize,
+        uploadedByAuthUserId: uploadedBy,
+        createdAt,
+      } satisfies PactaReceiptFileSummary
+    })
+
+    const batch = await this.getDispatchBatch(actor, lineRow.dispatch_batch_id)
+    return { receiptFile, batch }
+  }
+
+  async deleteReceiptFile(
+    actor: PactaActor,
+    lineId: string,
+    receiptFileId: string,
+  ): Promise<{ batch: PactaDispatchBatchView }> {
+    const lineRow = (
+      await this.pool.query<QueryResultRow & { dispatch_batch_id: string }>(
+        `SELECT dispatch_batch_id FROM pacta.fulfillment_lines WHERE id = $1`,
+        [lineId],
+      )
+    ).rows[0]
+    if (!lineRow) throw new HttpError(404, '履约明细行不存在')
+
+    // Scope check before mutation
+    await this.getDispatchBatch(actor, lineRow.dispatch_batch_id)
+
+    await this.withTransaction(async (client) => {
+      const deleted = await client.query<QueryResultRow & { id: string; file_id: string }>(
+        `DELETE FROM pacta.fulfillment_line_receipt_files
+         WHERE id = $1 AND fulfillment_line_id = $2
+         RETURNING id, file_id`,
+        [receiptFileId, lineId],
+      )
+      if (!deleted.rowCount) {
+        throw new HttpError(404, '签收单附件不存在')
+      }
+      await this.writeAudit(client, actor.authUserId, 'delete_receipt_file', 'fulfillment_line', lineId, {
+        dispatchBatchId: lineRow.dispatch_batch_id,
+        receiptFileId,
+        fileId: deleted.rows[0]!.file_id,
+      })
+    })
+
+    const batch = await this.getDispatchBatch(actor, lineRow.dispatch_batch_id)
+    return { batch }
+  }
+
+  async getReceiptFileForLine(
+    actor: PactaActor,
+    lineId: string,
+    fileId: string,
+  ): Promise<{ fileName: string; mimeType: string; storageKey: string }> {
+    const lineRow = (
+      await this.pool.query<QueryResultRow & { dispatch_batch_id: string }>(
+        `SELECT dispatch_batch_id FROM pacta.fulfillment_lines WHERE id = $1`,
+        [lineId],
+      )
+    ).rows[0]
+    if (!lineRow) throw new HttpError(404, '履约明细行不存在')
+
+    // Scope check (customer group isolation)
+    await this.getDispatchBatch(actor, lineRow.dispatch_batch_id)
+
+    const link = (
+      await this.pool.query<QueryResultRow & { file_id: string }>(
+        `SELECT file_id
+         FROM pacta.fulfillment_line_receipt_files
+         WHERE fulfillment_line_id = $1 AND (file_id = $2 OR id = $2)
+         LIMIT 1`,
+        [lineId, fileId],
+      )
+    ).rows[0]
+    if (!link) throw new HttpError(404, '签收单附件不存在')
+
+    const file = await getFolioFileById(this.pool, link.file_id)
+    if (!file) throw new HttpError(404, '签收单附件不存在')
+    return {
+      fileName: file.fileName,
+      mimeType: file.mimeType,
+      storageKey: file.storageKey,
+    }
   }
 
   async countPendingAttributions(actor: PactaActor): Promise<number> {

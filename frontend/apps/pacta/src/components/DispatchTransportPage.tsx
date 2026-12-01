@@ -1,17 +1,18 @@
 import { useEffect, useMemo, useState } from 'react'
-import { CheckCircle2, FileText, Layers, Plus, RefreshCw, Truck } from 'lucide-react'
+import { CheckCircle2, FileText, Layers, Paperclip, Plus, RefreshCw, Truck } from 'lucide-react'
 import { Checkbox } from '@trada/ui/checkbox'
 import { Button, CopyButton, SegmentedControl, TextAction } from '@trada/ui/controls'
-import { Field, FormGrid, NumericField, SearchField, SelectField, TextAreaField } from '@trada/ui/form'
+import { SearchField } from '@trada/ui/form'
 import { PageActions, TableActions } from '@trada/ui/layout'
-import { ErrorState, InlineStatus, LoadingState, MicroStatus } from '@trada/ui/states'
-import { Modal, ModalActions, Page } from '@trada/ui/surfaces'
+import { ErrorState, LoadingState, MicroStatus } from '@trada/ui/states'
+import { Page } from '@trada/ui/surfaces'
 import { DataTable, TableToolbar, type DataTableColumn } from '@trada/ui/table'
 import { api, ApiError, toast } from '../api'
 import { getDispatchesCache } from '../dataCache'
 import { formatContractNumbersForBatch, todayDateString } from '../draftBuilder'
 import type { OrderEntryLaunch } from '../draftLaunch'
 import type { PactaDispatchBatch, PactaDispatchLine } from '../types'
+import { ReceiptConfirmModal, type ReceiptModalTarget } from './ReceiptConfirmModal'
 
 type StageFilter = 'pending_pickup' | 'in_transit' | 'received' | 'all'
 
@@ -36,13 +37,7 @@ export function DispatchTransportPage({
   const [selectedBatchIds, setSelectedBatchIds] = useState<string[]>([])
 
   // Receipt Confirmation Modal state
-  const [receiptTarget, setReceiptTarget] = useState<{ batch: PactaDispatchBatch; line: PactaDispatchLine } | null>(null)
-  const [receivedBoxQty, setReceivedBoxQty] = useState('')
-  const [actualReceivedDate, setActualReceivedDate] = useState(todayDateString())
-  const [varianceReason, setVarianceReason] = useState('')
-  const [varianceDisposition, setVarianceDisposition] = useState<'keep_open' | 'close_as_fulfilled'>('keep_open')
-  const [savingReceipt, setSavingReceipt] = useState(false)
-  const [receiptError, setReceiptError] = useState('')
+  const [receiptTarget, setReceiptTarget] = useState<ReceiptModalTarget | null>(null)
 
   const loadBatches = async (options?: { background?: boolean }) => {
     const cache = getDispatchesCache(stage)
@@ -117,40 +112,25 @@ export function DispatchTransportPage({
     }
   }
 
-  const openVarianceReceiptModal = (batch: PactaDispatchBatch, line: PactaDispatchLine) => {
-    setReceiptTarget({ batch, line })
-    setReceivedBoxQty(String(line.receivedBoxQty ?? line.orderedBoxQty))
-    setActualReceivedDate(batch.actualReceivedDate || todayDateString())
-    setVarianceReason(line.varianceReason || '')
-    setVarianceDisposition('keep_open')
-    setReceiptError('')
-  }
-
-  const handleSubmitReceipt = async () => {
-    if (!receiptTarget) return
-    const qty = Number.parseInt(receivedBoxQty, 10)
-    if (!Number.isInteger(qty) || qty < 0) {
-      setReceiptError('实收箱数必须是非负整数')
-      return
-    }
-    setSavingReceipt(true)
-    setReceiptError('')
-    try {
-      await api.recordReceipt(receiptTarget.line.id, {
-        receivedBoxQty: qty,
-        actualReceivedDate: actualReceivedDate || todayDateString(),
-        varianceReason: varianceReason.trim() || null,
-        varianceDisposition,
-      })
-      toast(`已回填实收 ${qty} ${receiptTarget.line.packageUnit}，合同余量已实时更新`)
-      setReceiptTarget(null)
-      await loadBatches()
-      onDataChanged()
-    } catch (cause) {
-      setReceiptError(cause instanceof ApiError ? cause.message : '实收回填失败')
-    } finally {
-      setSavingReceipt(false)
-    }
+  const openReceiptModal = (batch: PactaDispatchBatch, line: PactaDispatchLine) => {
+    setReceiptTarget({
+      fulfillmentLineId: line.id,
+      dispatchBatchId: batch.id,
+      batchCode: batch.code,
+      productName: line.productName,
+      packageUnit: line.packageUnit,
+      orderedBoxQty: line.orderedBoxQty,
+      pickupBoxQty: line.pickupBoxQty,
+      receivedBoxQty: line.receivedBoxQty,
+      actualReceivedDate: batch.actualReceivedDate,
+      varianceReason: line.varianceReason,
+      varianceDisposition: line.allocations[0]?.varianceDisposition ?? 'keep_open',
+      receiptStatus: line.receiptStatus,
+      receiptFiles: line.receiptFiles ?? [],
+      counterpartyLabel:
+        batch.receivingCompanyName || batch.customerEntityName || batch.customerGroupName || null,
+      vehicleNumber: line.vehicleNumber || batch.vehicles[0]?.vehicleNumber || null,
+    })
   }
 
   const pendingSelectedBatches = batches.filter(
@@ -391,21 +371,43 @@ export function DispatchTransportPage({
               },
               {
                 key: 'documents',
-                title: '单据',
+                title: '单据 / 签收单',
                 width: 'status',
-                minWidth: 72,
-                render: (batch) => <span className="pacta-cell-secondary">{batch.documents.length} 份</span>,
+                minWidth: 108,
+                render: (batch) => {
+                  const receiptFileCount = batch.lines.reduce((sum, l) => sum + (l.receiptFiles?.length ?? 0), 0)
+                  const targetLine =
+                    batch.lines.find((l) => (l.receiptFiles?.length ?? 0) > 0) ??
+                    batch.lines.find((l) => l.receiptStatus === 'pending_receipt') ??
+                    batch.lines[0]
+                  return (
+                    <div className="pacta-cell-stack">
+                      <span className="pacta-cell-secondary">制单 {batch.documents.length} 份</span>
+                      {receiptFileCount > 0 && targetLine ? (
+                        <TextAction
+                          icon={<Paperclip size={12} aria-hidden="true" />}
+                          onClick={() => openReceiptModal(batch, targetLine)}
+                        >
+                          签收单 {receiptFileCount} 份
+                        </TextAction>
+                      ) : (
+                        <span className="pacta-cell-secondary">签收单 0 份</span>
+                      )}
+                    </div>
+                  )
+                },
               },
               {
                 key: 'actions',
                 title: '操作',
                 width: 'wide-actions',
-                minWidth: 204,
+                minWidth: 224,
                 align: 'right',
                 resizable: false,
                 render: (batch) => {
                   const isPendingPickup = batch.fulfillmentStatus === 'ordered' || batch.fulfillmentStatus === 'draft'
-                  const primaryLine = batch.lines[0]
+                  const primaryLine =
+                    batch.lines.find((l) => l.receiptStatus === 'pending_receipt') ?? batch.lines[0]
                   return (
                     <TableActions>
                       {isPendingPickup ? (
@@ -425,10 +427,17 @@ export function DispatchTransportPage({
                               >
                                 足额实收
                               </TextAction>
-                              <TextAction muted onClick={() => openVarianceReceiptModal(batch, primaryLine)}>
-                                差异回填
+                              <TextAction muted onClick={() => openReceiptModal(batch, primaryLine)}>
+                                实收/签收单
                               </TextAction>
                             </>
+                          ) : primaryLine ? (
+                            <TextAction
+                              icon={<Paperclip size={13} aria-hidden="true" />}
+                              onClick={() => openReceiptModal(batch, primaryLine)}
+                            >
+                              签收单/实收
+                            </TextAction>
                           ) : null}
                           <TextAction
                             muted
@@ -464,78 +473,18 @@ export function DispatchTransportPage({
         )}
       </section>
 
-      {/* Receipt Confirmation Modal */}
-      <Modal
-        open={Boolean(receiptTarget)}
+      <ReceiptConfirmModal
+        target={receiptTarget}
         onClose={() => setReceiptTarget(null)}
-        title={receiptTarget ? `到货实收回填 · ${receiptTarget.batch.code}` : '到货实收回填'}
-        mobilePresentation="sheet"
-      >
-        {receiptTarget ? (
-          <div className="pacta-form-stack">
-            <div className="pacta-summary-strip">
-              <div className="pacta-summary-metric">
-                <span>产品</span>
-                <strong>{receiptTarget.line.productName}</strong>
-              </div>
-              <div className="pacta-summary-metric">
-                <span>发运订单量</span>
-                <strong>
-                  {receiptTarget.line.orderedBoxQty} {receiptTarget.line.packageUnit}
-                </strong>
-              </div>
-              <div className="pacta-summary-metric">
-                <span>实际提货量</span>
-                <strong>
-                  {receiptTarget.line.pickupBoxQty ?? receiptTarget.line.orderedBoxQty} {receiptTarget.line.packageUnit}
-                </strong>
-              </div>
-            </div>
-
-            {receiptError ? <InlineStatus status="error" message={receiptError} /> : null}
-
-            <FormGrid>
-              <NumericField
-                label={`客户实收数量（${receiptTarget.line.packageUnit}）`}
-                value={receivedBoxQty}
-                onChange={setReceivedBoxQty}
-                required
-              />
-              <Field
-                label="实际签收日期"
-                type="date"
-                value={actualReceivedDate}
-                onChange={setActualReceivedDate}
-              />
-              <SelectField
-                label="短少途损余量处理"
-                value={varianceDisposition}
-                onChange={(v) => setVarianceDisposition((v as 'keep_open' | 'close_as_fulfilled') || 'keep_open')}
-                options={[
-                  { value: 'keep_open', label: '按实收计履约，释放短少余量' },
-                  { value: 'close_as_fulfilled', label: '不再补发，短少按已履约结清' },
-                ]}
-                showEmptyOption={false}
-              />
-            </FormGrid>
-
-            <TextAreaField
-              label="途损 / 差异原因说明"
-              value={varianceReason}
-              onChange={setVarianceReason}
-              rows={2}
-              placeholder="如：运输途中破损 1 箱（足额实收可留空）"
-            />
-
-            <ModalActions>
-              <Button onClick={() => setReceiptTarget(null)}>取消</Button>
-              <Button variant="primary" loading={savingReceipt} onClick={() => void handleSubmitReceipt()}>
-                确认实收并同步合同余量
-              </Button>
-            </ModalActions>
-          </div>
-        ) : null}
-      </Modal>
+        onSaved={async () => {
+          await loadBatches()
+          onDataChanged()
+        }}
+        onFilesChanged={async () => {
+          await loadBatches({ background: true })
+          onDataChanged()
+        }}
+      />
     </Page>
   )
 }
