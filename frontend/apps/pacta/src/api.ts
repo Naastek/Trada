@@ -160,6 +160,25 @@ export const api = {
     return res
   },
 
+  createOrdersBatch: async (orders: Array<Record<string, unknown>>) => {
+    const res = await requestJson<{
+      createdCount: number
+      pendingAttributionCount: number
+      items: Array<{
+        dispatchBatchId: string
+        batchCode: string
+        lineIds: string[]
+        allocationIds: string[]
+        attributionStatus: string
+      }>
+    }>('/orders/batch', {
+      method: 'POST',
+      body: JSON.stringify({ orders }),
+    })
+    clearPactaListCaches()
+    return res
+  },
+
   updateOrder: async (batchId: string, input: Record<string, unknown>) => {
     const res = await requestJson<{ dispatchBatchId: string; batchCode: string; lineIds: string[]; allocationIds: string[]; batch: PactaDispatchBatch }>(
       `/orders/${encodeURIComponent(batchId)}`,

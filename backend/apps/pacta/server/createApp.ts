@@ -246,6 +246,24 @@ export function createPactaApp(store: PactaStore, options: CreatePactaAppOptions
     }
   })
 
+  app.post('/api/orders/batch', async (request, response, next) => {
+    try {
+      const actor = requirePermission(
+        request as AuthenticatedRequest,
+        'pacta.fulfillment.write',
+        '没有履约录单编辑权限',
+      )
+      const body = request.body as { orders?: Parameters<PactaStore['createOrdersBatch']>[1] }
+      if (!body || !Array.isArray(body.orders) || body.orders.length === 0) {
+        throw new HttpError(400, '批量录单至少需要一条订单记录')
+      }
+      const result = await store.createOrdersBatch(actor, body.orders)
+      response.status(201).json(result)
+    } catch (error) {
+      next(error)
+    }
+  })
+
   app.put('/api/orders/:id', async (request, response, next) => {
     try {
       const actor = requireActor(request as AuthenticatedRequest)

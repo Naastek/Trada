@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import {
   createFolioContract,
   getContractFulfillmentProgress,
+  listStokaCustomerOrdersProjection,
   syncFormDeskExportToPacta,
 } from '@trada/core-db'
 import type { Pool } from 'pg'
@@ -1109,5 +1110,233 @@ describe('Pacta API end-to-end contract fulfillment lifecycle', () => {
 
     const dispBoot = await request(dispatcherApp).get('/api/bootstrap').expect(200)
     expect(dispBoot.body.pendingAttributionCount).toBe(1)
+  })
+
+  it('POST /api/orders/batch creates pending_pickup orders atomically, updates contract quota, projects to Stoka, enforces pacta.fulfillment.write, and blocks cross-group contract allocations', async () => {
+    const { pool, store, adminApp, saleOld, otherGroupSale, purchaseContract } = await createTestFixture()
+
+    const batchRes = await request(adminApp)
+      .post('/api/orders/batch')
+      .send({
+        orders: [
+          {
+            businessType: 'normal_trade',
+            customerGroupId: 'grp-zx',
+            customerEntityId: 'cust-1',
+            receivingCompanyName: '上海正新食品有限公司',
+            shipFromWarehouseId: 'wh-sh',
+            shipToLocationId: 'wh-dc',
+            orderDate: '2026-06-15',
+            arrivalDate: '2026-06-18',
+            rawDownstreamContractNumber: 'XS-2026-01',
+            notes: '第一批排期',
+            lines: [
+              {
+                productId: 'prod-16',
+                packageUnit: '箱',
+                unitWeightKg: 16,
+                orderedBoxQty: 120,
+                allocations: [
+                  {
+                    contractDirection: 'sale',
+                    folioContractId: saleOld.id,
+                    allocatedOrderedBoxQty: 120,
+                    allocationMode: 'single',
+                    splitSequence: 0,
+                    allocationStatus: 'confirmed',
+                  },
+                ],
+              },
+            ],
+          },
+          {
+            businessType: 'normal_trade',
+            customerGroupId: 'grp-zx',
+            customerEntityId: 'cust-1',
+            receivingCompanyName: '上海正新食品有限公司',
+            shipFromWarehouseId: 'wh-sh',
+            shipToLocationId: 'wh-dc',
+            orderDate: '2026-06-15',
+            arrivalDate: '2026-06-20',
+            notes: '待签新合同先排期',
+            lines: [
+              {
+                productId: 'prod-16',
+                packageUnit: '箱',
+                unitWeightKg: 16,
+                orderedBoxQty: 80,
+                allocations: [],
+              },
+            ],
+          },
+        ],
+      })
+      .expect(201)
+
+    expect(batchRes.body.createdCount).toBe(2)
+    expect(batchRes.body.pendingAttributionCount).toBe(1)
+    expect(batchRes.body.items).toHaveLength(2)
+    expect(batchRes.body.items[0].attributionStatus).toBe('matched')
+    expect(batchRes.body.items[1].attributionStatus).toBe('pending_attribution')
+    expect(JSON.stringify(batchRes.body)).not.toMatch(/unitPrice|totalAmount|grossProfit|margin/i)
+
+    // Contract quota deducted by 120 (500 -> 380)
+    const prog = await getContractFulfillmentProgress(pool, saleOld.id)
+    expect(prog?.productProgress[0]?.orderedPendingPickupBoxQty).toBe(120)
+    expect(prog?.productProgress[0]?.remainingAvailableQty).toBe(380)
+
+    // Stoka projection reads both pending_pickup batches (matched + uncontracted pending_attribution)
+    const stokaProjection = await listStokaCustomerOrdersProjection(pool, {
+      customerGroupId: 'grp-zx',
+      shipFromWarehouseId: 'wh-sh',
+    })
+    expect(stokaProjection).toHaveLength(2)
+    expect(stokaProjection.map((p) => p.orderedBoxQty).sort((a, b) => a - b)).toEqual([80, 120])
+    expect(stokaProjection.every((p) => p.pickupStatus === 'pending_pickup' && p.customerGroupId === 'grp-zx')).toBe(true)
+
+    // Rejects xsy_port_warehouse order missing customerGroupId (would be invisible to Stoka)
+    const missingGroupRes = await request(adminApp)
+      .post('/api/orders/batch')
+      .send({
+        orders: [
+          {
+            businessType: 'normal_trade',
+            shipFromWarehouseId: 'wh-sh',
+            lines: [{ productId: 'prod-16', orderedBoxQty: 20, allocations: [] }],
+          },
+        ],
+      })
+      .expect(400)
+    expect(missingGroupRes.body.error).toContain('客户集团')
+
+    // Rejects direction mismatch on allocation (purchase contract allocated as sale)
+    const wrongDirRes = await request(adminApp)
+      .post('/api/orders/batch')
+      .send({
+        orders: [
+          {
+            customerGroupId: 'grp-zx',
+            lines: [
+              {
+                productId: 'prod-16',
+                orderedBoxQty: 10,
+                allocations: [
+                  {
+                    contractDirection: 'sale',
+                    folioContractId: purchaseContract.id,
+                    allocatedOrderedBoxQty: 10,
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      })
+      .expect(400)
+    expect(wrongDirRes.body.error).toContain('合同方向')
+
+    // Atomicity check: invalid 2nd row rolls back 1st row completely
+    const failRes = await request(adminApp)
+      .post('/api/orders/batch')
+      .send({
+        orders: [
+          {
+            customerGroupId: 'grp-zx',
+            lines: [{ productId: 'prod-16', orderedBoxQty: 50, allocations: [] }],
+          },
+          {
+            customerGroupId: 'grp-zx',
+            lines: [{ productId: 'prod-16', orderedBoxQty: 0, allocations: [] }],
+          },
+        ],
+      })
+      .expect(400)
+    expect(failRes.body.error).toContain('第 2 行')
+    const afterFailDispatches = await request(adminApp).get('/api/dispatches?stage=pending_pickup').expect(200)
+    expect(afterFailDispatches.body.batches).toHaveLength(2)
+
+    // Customer-group scope & cross-group contract allocation enforcement
+    await request(adminApp)
+      .put('/api/admin/users/disp-batch')
+      .send({
+        username: 'disp-batch',
+        displayName: '正新调度',
+        role: 'dispatcher',
+        customerGroupIds: ['grp-zx'],
+      })
+      .expect(200)
+
+    const scopedApp = createPactaApp(store, {
+      authOverride: {
+        authUserId: 'disp-batch',
+        username: 'disp-batch',
+        displayName: '正新调度',
+        isPlatformAdmin: false,
+      },
+    })
+
+    // Cannot bypass group isolation by declaring own group on order while referencing another group's contract
+    const crossContractRes = await request(scopedApp)
+      .post('/api/orders/batch')
+      .send({
+        orders: [
+          {
+            customerGroupId: 'grp-zx',
+            lines: [
+              {
+                productId: 'prod-20',
+                orderedBoxQty: 25,
+                allocations: [
+                  {
+                    contractDirection: 'sale',
+                    folioContractId: otherGroupSale.id,
+                    allocatedOrderedBoxQty: 25,
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      })
+      .expect(403)
+    expect(crossContractRes.body.error).toContain('第 1 行')
+    const otherProg = await getContractFulfillmentProgress(pool, otherGroupSale.id)
+    expect(otherProg?.productProgress[0]?.remainingAvailableQty).toBe(300)
+
+    // Read-only member with revoked pacta.fulfillment.write receives 403 and writes nothing
+    await pool.query(
+      `INSERT INTO pacta.user_profiles (auth_user_id, username, display_name, role, customer_group_ids, permission_overrides_json)
+       VALUES ($1, $2, $3, 'dispatcher', $4::jsonb, $5::jsonb)`,
+      [
+        'disp-readonly',
+        'disp-readonly',
+        '只读调度',
+        JSON.stringify(['grp-zx']),
+        JSON.stringify({ allow: [], deny: ['pacta.fulfillment.write'] }),
+      ],
+    )
+    const readOnlyApp = createPactaApp(store, {
+      authOverride: {
+        authUserId: 'disp-readonly',
+        username: 'disp-readonly',
+        displayName: '只读调度',
+        isPlatformAdmin: false,
+      },
+    })
+
+    await request(readOnlyApp)
+      .post('/api/orders/batch')
+      .send({
+        orders: [
+          {
+            customerGroupId: 'grp-zx',
+            lines: [{ productId: 'prod-16', orderedBoxQty: 10, allocations: [] }],
+          },
+        ],
+      })
+      .expect(403)
+
+    const finalDispatches = await request(adminApp).get('/api/dispatches?stage=pending_pickup').expect(200)
+    expect(finalDispatches.body.batches).toHaveLength(2)
   })
 })

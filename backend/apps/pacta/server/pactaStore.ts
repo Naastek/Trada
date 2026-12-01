@@ -978,6 +978,174 @@ export class PactaStore {
     return { ...created, batch }
   }
 
+  async createOrdersBatch(
+    actor: PactaActor,
+    inputs: CreatePactaOrderBatchInput[],
+  ): Promise<{
+    createdCount: number
+    pendingAttributionCount: number
+    items: Array<{
+      dispatchBatchId: string
+      batchCode: string
+      lineIds: string[]
+      allocationIds: string[]
+      attributionStatus: PactaAttributionStatus
+    }>
+  }> {
+    if (!Array.isArray(inputs) || inputs.length === 0) {
+      throw new HttpError(400, '批量录单至少需要一条订单记录')
+    }
+    if (inputs.length > 200) {
+      throw new HttpError(400, '单次批量录单最多支持 200 笔订单，请分批提交')
+    }
+
+    const referencedContractIds = new Set<string>()
+    for (const item of inputs) {
+      if (!item || !Array.isArray(item.lines)) continue
+      for (const line of item.lines) {
+        for (const alloc of line.allocations ?? []) {
+          if (alloc.folioContractId) referencedContractIds.add(alloc.folioContractId)
+        }
+      }
+    }
+
+    const contractById = new Map<string, Awaited<ReturnType<typeof listPriceFreeFolioContracts>>[number]>()
+    if (referencedContractIds.size > 0) {
+      const contracts = await listPriceFreeFolioContracts(this.pool, { status: 'active' })
+      for (const contract of contracts) {
+        if (referencedContractIds.has(contract.id)) {
+          contractById.set(contract.id, contract)
+        }
+      }
+    }
+
+    const prepared: Array<{
+      index: number
+      input: CreatePactaOrderBatchInput
+      customerGroupId: string | null
+      shipFromWarehouseKind: PactaShipFromWarehouseKind
+      attributionStatus: PactaAttributionStatus
+      attributionReason: string | null
+    }> = []
+
+    for (const [idx, item] of inputs.entries()) {
+      const rowNo = idx + 1
+      if (!item || !Array.isArray(item.lines) || item.lines.length === 0) {
+        throw new HttpError(400, `第 ${rowNo} 行：订单至少需要一条产品明细`)
+      }
+      if (!this.canAccessCustomerGroup(actor, item.customerGroupId)) {
+        throw new HttpError(403, `第 ${rowNo} 行：无权为该客户集团录入订单`)
+      }
+
+      let resolvedCustomerGroupId = item.customerGroupId ?? null
+
+      for (const line of item.lines) {
+        if (!line.productId || !line.productId.trim()) {
+          throw new HttpError(400, `第 ${rowNo} 行：请选择产品`)
+        }
+        if (!Number.isInteger(line.orderedBoxQty) || line.orderedBoxQty <= 0) {
+          throw new HttpError(400, `第 ${rowNo} 行：订单箱数必须是正整数`)
+        }
+        for (const alloc of line.allocations ?? []) {
+          const contract = contractById.get(alloc.folioContractId)
+          if (!contract) {
+            throw new HttpError(400, `第 ${rowNo} 行：引用的合同不存在或已归档`)
+          }
+          if (!this.canAccessCustomerGroup(actor, contract.customerGroupId)) {
+            throw new HttpError(403, `第 ${rowNo} 行：无权归属到其他客户集团的合同`)
+          }
+          const expectedKind = alloc.contractDirection === 'purchase' ? 'purchase' : 'sale'
+          if (contract.contractKind !== expectedKind) {
+            throw new HttpError(400, `第 ${rowNo} 行：合同方向与所选合同类型不匹配`)
+          }
+          if (
+            resolvedCustomerGroupId &&
+            contract.customerGroupId &&
+            resolvedCustomerGroupId !== contract.customerGroupId
+          ) {
+            throw new HttpError(400, `第 ${rowNo} 行：订单客户集团与所选合同所属集团不一致`)
+          }
+          if (!resolvedCustomerGroupId && contract.customerGroupId) {
+            resolvedCustomerGroupId = contract.customerGroupId
+          }
+        }
+      }
+
+      if (!this.canAccessCustomerGroup(actor, resolvedCustomerGroupId)) {
+        throw new HttpError(403, `第 ${rowNo} 行：无权为该客户集团录入订单`)
+      }
+
+      const shipFromWarehouseKind = await this.resolveWarehouseKind(
+        item.shipFromWarehouseId,
+        item.shipFromWarehouseRaw,
+        item.shipFromWarehouseKind,
+      )
+      const effectiveBusinessType = item.businessType ?? 'normal_trade'
+      if (
+        effectiveBusinessType === 'normal_trade' &&
+        shipFromWarehouseKind === 'xsy_port_warehouse' &&
+        !resolvedCustomerGroupId
+      ) {
+        throw new HttpError(400, `第 ${rowNo} 行：自有大仓发货订单须确定客户集团，以便同步 Stoka 预测`)
+      }
+
+      const hasAnyAllocation = item.lines.some((line) => Array.isArray(line.allocations) && line.allocations.length > 0)
+      const attributionStatus: PactaAttributionStatus =
+        item.attributionStatus ?? (hasAnyAllocation ? 'matched' : 'pending_attribution')
+      const attributionReason =
+        item.attributionReason ??
+        (attributionStatus === 'pending_attribution' ? '批量录单未绑定采销合同，待人工归属' : null)
+
+      prepared.push({
+        index: idx,
+        input: item,
+        customerGroupId: resolvedCustomerGroupId,
+        shipFromWarehouseKind,
+        attributionStatus,
+        attributionReason,
+      })
+    }
+
+    const items = await this.withTransaction(async (client) => {
+      const createdItems: Array<{
+        dispatchBatchId: string
+        batchCode: string
+        lineIds: string[]
+        allocationIds: string[]
+        attributionStatus: PactaAttributionStatus
+      }> = []
+
+      for (const entry of prepared) {
+        const orderRes = await createPactaOrderBatch(client, {
+          ...entry.input,
+          customerGroupId: entry.customerGroupId,
+          attributionStatus: entry.attributionStatus,
+          attributionReason: entry.attributionReason,
+          shipFromWarehouseKind: entry.shipFromWarehouseKind,
+          actorAuthUserId: actor.authUserId,
+        })
+        createdItems.push({
+          ...orderRes,
+          attributionStatus: entry.attributionStatus,
+        })
+      }
+
+      await this.writeAudit(client, actor.authUserId, 'batch_create_orders', 'dispatch_batch', createdItems[0]!.dispatchBatchId, {
+        count: createdItems.length,
+        batchCodes: createdItems.map((i) => i.batchCode),
+        pendingAttributionCount: createdItems.filter((i) => i.attributionStatus === 'pending_attribution').length,
+      })
+
+      return createdItems
+    })
+
+    return {
+      createdCount: items.length,
+      pendingAttributionCount: items.filter((i) => i.attributionStatus === 'pending_attribution').length,
+      items,
+    }
+  }
+
   async updatePendingOrder(
     actor: PactaActor,
     batchId: string,

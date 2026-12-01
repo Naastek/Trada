@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Plus, RefreshCw, Truck } from 'lucide-react'
+import { FileText, Plus, RefreshCw, Truck } from 'lucide-react'
 import { Button, CopyButton, SegmentedControl, TextAction } from '@trada/ui/controls'
 import { SearchField } from '@trada/ui/form'
 import { PageActions, TableActions } from '@trada/ui/layout'
@@ -12,16 +12,20 @@ import {
   type DataTableColumn,
   type TableActiveFilter,
 } from '@trada/ui/table'
+import { DocumentTabsBar, type WorkspaceTab } from '@trada/ui/workspaceTabs'
 import { api, ApiError, toast } from '../api'
 import { getContractsCache } from '../dataCache'
 import type {
+  PactaCatalog,
   PactaContractOrderItem,
   PactaContractSummary,
 } from '../types'
 import type { OrderEntryLaunch } from '../draftLaunch'
+import { BatchOrderEntryPanel } from './BatchOrderEntryPanel'
 
 type ContractKindFilter = 'all' | 'sale' | 'purchase'
 type OrderStatusKey = 'pending_pickup' | 'in_transit' | 'received' | 'variance'
+type OrdersViewTab = 'list' | 'batch-entry'
 
 interface OrderRow {
   contract: PactaContractSummary
@@ -44,11 +48,13 @@ function classifyOrderStatus(order: PactaContractOrderItem): OrderStatusKey {
 }
 
 export function OrdersPage({
+  catalog,
   refreshKey = 0,
   onLaunchOrderEntry,
   onOpenDispatchBatch,
   onDataChanged,
 }: {
+  catalog: PactaCatalog
   refreshKey?: number
   onLaunchOrderEntry: (launch: OrderEntryLaunch) => void
   onOpenDispatchBatch: (batchId: string) => void
@@ -61,6 +67,9 @@ export function OrdersPage({
   const [kindFilter, setKindFilter] = useState<ContractKindFilter>('all')
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState<string[]>([])
+  const [batchTabOpen, setBatchTabOpen] = useState(false)
+  const [batchTabDirty, setBatchTabDirty] = useState(false)
+  const [activeTab, setActiveTab] = useState<OrdersViewTab>('list')
 
   const loadContracts = async (options?: { background?: boolean }) => {
     const background = Boolean(options?.background && ordersCache.read())
@@ -168,76 +177,128 @@ export function OrdersPage({
     setStatusFilter([])
   }
 
-  return (
-    <Page
-      title="订单管理"
-      action={
-        <PageActions>
-          <Button
-            variant="primary"
-            icon={<Plus size={14} aria-hidden="true" />}
-            disabled={contracts.length === 0}
-            onClick={() => onLaunchOrderEntry({ mode: 'direct', primaryAction: 'order' })}
-          >
-            录入订单
-          </Button>
-          <Button icon={<RefreshCw size={14} aria-hidden="true" />} onClick={() => void loadContracts()}>
-            刷新
-          </Button>
-        </PageActions>
-      }
-    >
-      <section className="panel">
-        <TableToolbar
-          label="筛选订单"
-          activeFilters={activeFilters}
-          onReset={activeFilters.length || search ? resetAllFilters : undefined}
-          summary={`共 ${filteredRows.length} 笔订单`}
-        >
-          <SegmentedControl
-            ariaLabel="合同方向"
-            value={kindFilter}
-            onChange={(v) => setKindFilter(v as ContractKindFilter)}
-            options={[
-              { value: 'all', label: '全部采销' },
-              { value: 'sale', label: '销售订单' },
-              { value: 'purchase', label: '采购订单' },
-            ]}
-          />
-          <SearchField
-            ariaLabel="搜索批次号、合同号、主体、产品或车牌"
-            className="pacta-toolbar-search"
-            placeholder="搜索批次号、合同号、主体、产品、车牌..."
-            value={search}
-            onValueChange={setSearch}
-          />
-        </TableToolbar>
+  const openBatchEntryTab = () => {
+    setBatchTabOpen(true)
+    setActiveTab('batch-entry')
+  }
 
-        {error ? (
-          <ErrorState message={error} action={<Button onClick={() => void loadContracts()}>重试</Button>} />
-        ) : null}
-        {loading ? (
-          <LoadingState message="正在加载订单明细..." />
-        ) : (
-          <DataTable<OrderRow>
-            ariaLabel="订单台账"
-            rows={filteredRows}
-            rowKey={({ contract, order }) => `${contract.contractId}:${order.allocationId}`}
-            stickyFirstColumn
-            emptyTitle="暂无履约订单"
-            emptyAction={
-              activeFilters.length || search ? (
-                <Button onClick={resetAllFilters}>清除筛选</Button>
-              ) : contracts.length > 0 ? (
-                <Button
-                  variant="primary"
-                  icon={<Plus size={14} aria-hidden="true" />}
-                  onClick={() => onLaunchOrderEntry({ mode: 'direct', primaryAction: 'order' })}
-                >
-                  录入订单
-                </Button>
-              ) : undefined
-            }
+  const handleCloseTab = async (tabId: string) => {
+    if (tabId !== 'batch-entry') return
+    if (batchTabDirty) {
+      const ok = await confirm({
+        title: '放弃未保存的批量录单草稿',
+        message: '批量录单工作表中还有尚未保存的订单行，关闭后将清空这些草稿。',
+        confirmLabel: '确认关闭',
+        confirmVariant: 'danger',
+      })
+      if (!ok) return
+    }
+    setBatchTabOpen(false)
+    setBatchTabDirty(false)
+    setActiveTab('list')
+  }
+
+  const tabOptions = useMemo<WorkspaceTab<OrdersViewTab>[]>(() => {
+    const list: WorkspaceTab<OrdersViewTab>[] = [{ value: 'list', label: '订单台账', closable: false }]
+    if (batchTabOpen) {
+      list.push({
+        value: 'batch-entry',
+        label: '批量录单',
+        closable: true,
+        dirty: batchTabDirty,
+      })
+    }
+    return list
+  }, [batchTabOpen, batchTabDirty])
+
+  return (
+    <>
+      <DocumentTabsBar
+        label="订单管理标签"
+        options={tabOptions}
+        value={activeTab}
+        onChange={setActiveTab}
+        onCloseTab={(tabId) => void handleCloseTab(tabId)}
+        onAddTab={openBatchEntryTab}
+        addTabLabel="批量录单"
+      />
+
+      <div hidden={activeTab !== 'list'} style={activeTab === 'list' ? undefined : { display: 'none' }}>
+        <Page
+          title="订单管理"
+          action={
+            <PageActions>
+              <Button
+                variant="primary"
+                icon={<Plus size={14} aria-hidden="true" />}
+                onClick={openBatchEntryTab}
+              >
+                批量录单
+              </Button>
+              <Button
+                variant="secondary"
+                icon={<FileText size={14} aria-hidden="true" />}
+                onClick={() => onLaunchOrderEntry({ mode: 'direct', primaryAction: 'order' })}
+              >
+                去制单台
+              </Button>
+              <Button icon={<RefreshCw size={14} aria-hidden="true" />} onClick={() => void loadContracts()}>
+                刷新
+              </Button>
+            </PageActions>
+          }
+        >
+          <section className="panel">
+            <TableToolbar
+              label="筛选订单"
+              activeFilters={activeFilters}
+              onReset={activeFilters.length || search ? resetAllFilters : undefined}
+              summary={`共 ${filteredRows.length} 笔订单`}
+            >
+              <SegmentedControl
+                ariaLabel="合同方向"
+                value={kindFilter}
+                onChange={(v) => setKindFilter(v as ContractKindFilter)}
+                options={[
+                  { value: 'all', label: '全部采销' },
+                  { value: 'sale', label: '销售订单' },
+                  { value: 'purchase', label: '采购订单' },
+                ]}
+              />
+              <SearchField
+                ariaLabel="搜索批次号、合同号、主体、产品或车牌"
+                className="pacta-toolbar-search"
+                placeholder="搜索批次号、合同号、主体、产品、车牌..."
+                value={search}
+                onValueChange={setSearch}
+              />
+            </TableToolbar>
+
+            {error ? (
+              <ErrorState message={error} action={<Button onClick={() => void loadContracts()}>重试</Button>} />
+            ) : null}
+            {loading ? (
+              <LoadingState message="正在加载订单明细..." />
+            ) : (
+              <DataTable<OrderRow>
+                ariaLabel="订单台账"
+                rows={filteredRows}
+                rowKey={({ contract, order }) => `${contract.contractId}:${order.allocationId}`}
+                stickyFirstColumn
+                emptyTitle="暂无履约订单"
+                emptyAction={
+                  activeFilters.length || search ? (
+                    <Button onClick={resetAllFilters}>清除筛选</Button>
+                  ) : (
+                    <Button
+                      variant="primary"
+                      icon={<Plus size={14} aria-hidden="true" />}
+                      onClick={openBatchEntryTab}
+                    >
+                      批量录单
+                    </Button>
+                  )
+                }
             columns={[
               {
                 key: 'batch',
@@ -409,11 +470,31 @@ export function OrdersPage({
                   </TableActions>
                 ),
               },
-            ] satisfies DataTableColumn<OrderRow>[]}
-          />
-        )}
-      </section>
+              ] satisfies DataTableColumn<OrderRow>[]}
+              />
+            )}
+          </section>
+        </Page>
+      </div>
+
+      {batchTabOpen ? (
+        <div hidden={activeTab !== 'batch-entry'} style={activeTab === 'batch-entry' ? undefined : { display: 'none' }}>
+          <Page title="批量录单">
+            <BatchOrderEntryPanel
+              catalog={catalog}
+              contracts={contracts}
+              onDirtyChange={setBatchTabDirty}
+              onSaved={() => {
+                void loadContracts()
+                onDataChanged()
+                setActiveTab('list')
+              }}
+            />
+          </Page>
+        </div>
+      ) : null}
+
       {confirmDialog}
-    </Page>
+    </>
   )
 }

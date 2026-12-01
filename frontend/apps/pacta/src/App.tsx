@@ -909,10 +909,14 @@ export default function App() {
               <div hidden={view !== 'orders'} style={view === 'orders' ? undefined : { display: 'none' }}>
                 <Suspense fallback={<LoadingState variant="page" message="正在加载页面…" />}>
                   <OrdersPage
+                    catalog={bootstrap.catalog}
                     refreshKey={dataRefreshKey}
                     onLaunchOrderEntry={launchOrderEntry}
                     onOpenDispatchBatch={openDispatchBatch}
-                    onDataChanged={() => void loadBootstrap({ background: true })}
+                    onDataChanged={() => {
+                      setDataRefreshKey((k) => k + 1)
+                      void loadBootstrap({ background: true })
+                    }}
                   />
                 </Suspense>
               </div>

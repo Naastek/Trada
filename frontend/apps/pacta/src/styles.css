@@ -859,3 +859,214 @@
     padding: 0 12px;
   }
 }
+
+/* Batch order entry sheet (inside OrdersPage DocumentTabsBar) */
+.pacta-batch-entry {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: calc(100dvh - 136px);
+}
+
+.pacta-batch-panel {
+  display: grid;
+  gap: 10px;
+}
+
+.pacta-batch-rail {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  min-height: var(--trada-rail-height, 36px);
+}
+
+.pacta-batch-rail__defaults,
+.pacta-batch-rail__actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.pacta-batch-default-select {
+  width: 240px;
+  min-width: 180px;
+}
+
+.pacta-batch-default-select--wh {
+  width: 196px;
+  min-width: 160px;
+}
+
+.pacta-batch-date-input {
+  height: var(--trada-control-height, 32px);
+  padding: 0 8px;
+  border: 1px solid var(--color-border-input);
+  border-radius: var(--radius-sm, 6px);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 13px;
+}
+
+.pacta-batch-scroll {
+  width: 100%;
+}
+
+.pacta-batch-table {
+  width: 100%;
+  min-width: 1260px;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.pacta-batch-table th {
+  padding: 6px 8px;
+  text-align: left;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-text-muted);
+  border-bottom: 1px solid var(--color-border-hairline);
+  white-space: nowrap;
+}
+
+.pacta-batch-table td {
+  padding: 6px 6px;
+  vertical-align: top;
+  border-bottom: 1px solid var(--color-divider-row, var(--color-border-hairline));
+}
+
+.pacta-batch-row--error td {
+  background: color-mix(in srgb, var(--color-danger-soft) 45%, transparent);
+}
+
+.pacta-batch-cell {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.pacta-batch-input {
+  width: 100%;
+  height: var(--trada-control-height, 32px);
+  padding: 0 8px;
+  border: 1px solid var(--color-border-input);
+  border-radius: var(--radius-sm, 6px);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 13px;
+  box-sizing: border-box;
+}
+
+.pacta-batch-input:focus {
+  outline: 2px solid var(--color-focus-ring, var(--color-brand));
+  outline-offset: -1px;
+}
+
+.pacta-batch-input--num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.pacta-batch-hint {
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pacta-batch-hint--warn {
+  color: var(--color-warning);
+}
+
+.pacta-batch-hint--error {
+  color: var(--color-danger);
+}
+
+.pacta-batch-col--idx {
+  width: 34px;
+  text-align: center;
+}
+
+.pacta-batch-col--contract {
+  min-width: 196px;
+}
+
+.pacta-batch-col--product {
+  min-width: 176px;
+}
+
+.pacta-batch-col--qty {
+  width: 124px;
+}
+
+.pacta-batch-col--wh {
+  min-width: 152px;
+}
+
+.pacta-batch-col--customer {
+  min-width: 156px;
+}
+
+.pacta-batch-col--shipto {
+  min-width: 164px;
+}
+
+.pacta-batch-col--date {
+  width: 132px;
+}
+
+.pacta-batch-col--notes {
+  min-width: 136px;
+}
+
+.pacta-batch-col--status {
+  min-width: 108px;
+  white-space: nowrap;
+}
+
+.pacta-batch-col--ops {
+  width: 68px;
+  text-align: right;
+}
+
+.pacta-batch-check-popover {
+  display: grid;
+  gap: 8px;
+  max-height: 300px;
+  overflow-y: auto;
+}
+
+.pacta-batch-check-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.pacta-batch-check-item {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--color-border-hairline);
+}
+
+.pacta-batch-check-item:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.pacta-batch-paste-modal {
+  display: grid;
+  gap: 12px;
+}
