@@ -1,9 +1,10 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ContractsOrdersPage } from './components/ContractsOrdersPage'
 import { api } from './api'
-import type { PactaContractSummary } from './types'
+import { clearAllPactaCaches } from './dataCache'
+import type { PactaActor, PactaCatalog, PactaContractSummary, PactaDealSummary, PactaDealsPayload } from './types'
 
 const sampleContract: PactaContractSummary = {
   contractId: 'fc-11',
@@ -112,6 +113,8 @@ const sampleContract: PactaContractSummary = {
 
 describe('ContractsOrdersPage DataTable & contract detail tabs', () => {
   afterEach(() => {
+    cleanup()
+    clearAllPactaCaches()
     vi.restoreAllMocks()
   })
 
@@ -380,5 +383,214 @@ describe('ContractsOrdersPage DataTable & contract detail tabs', () => {
     await user.click(screen.getByRole('combobox', { name: '分组方式' }))
     await user.click(screen.getByRole('option', { name: '按往来集团' }))
     expect(container.querySelectorAll('tr.trada-data-table__group-row').length).toBe(2)
+  })
+
+  it('supports Scheme 01 left deal tree filtering and opens standalone 归组设置 top tabs alongside contract tabs', async () => {
+    const actor: PactaActor = {
+      authUserId: 'u-1',
+      username: 'alice',
+      displayName: 'Alice',
+      isPlatformAdmin: true,
+      role: 'admin',
+      customerGroupIds: [],
+      phone: '',
+    }
+    const catalog: PactaCatalog = {
+      groups: [
+        { id: 'grp-1', code: 'FG-000001', name: '正新集团' },
+        { id: 'grp-2', code: 'FG-000002', name: '塔斯汀集团' },
+      ],
+      entities: [],
+      serviceCompanies: [],
+      customers: [],
+      upstreamCompanies: [],
+      products: [],
+      locations: [],
+      shipFromWarehouses: [],
+      receivingWarehouses: [],
+    }
+    const dealAlpha: PactaDealSummary = {
+      id: 'deal-alpha',
+      code: 'DL-2026-001',
+      name: '正新薯条年度归组',
+      tradeType: '内贸',
+      customerGroupId: 'grp-1',
+      customerGroupName: '正新集团',
+      ownerAuthUserId: 'u-1',
+      ownerDisplayName: 'Alice',
+      status: 'active',
+      createdAt: '2026-04-01T00:00:00Z',
+      updatedAt: '2026-04-01T00:00:00Z',
+      purchaseCount: 1,
+      saleCount: 0,
+      otherCount: 0,
+      otherCostCount: 2,
+      canDelete: false,
+      contracts: [
+        {
+          legalContractId: 'lc-1',
+          folioContractId: 'fc-grouped',
+          folioCode: 'FC-000021',
+          contractNumber: 'CG-2026-21',
+          title: '正新采购合同',
+          direction: 'purchase',
+          folioContractKind: 'purchase',
+          documentNature: 'formal',
+          status: 'effective',
+          partyName: '星双耀供应商',
+          ownEntityName: '上海广荟',
+          dealId: 'deal-alpha',
+          fulfillment: null,
+        },
+      ],
+    }
+    const dealArchived: PactaDealSummary = {
+      ...dealAlpha,
+      id: 'deal-closed',
+      code: 'DL-2026-009',
+      name: '历史已归档归组',
+      status: 'closed',
+      canDelete: false,
+      contracts: [],
+    }
+    const dealsPayload: PactaDealsPayload = {
+      deals: [dealAlpha, dealArchived],
+      ungroupedContracts: [
+        {
+          legalContractId: 'lc-2',
+          folioContractId: 'fc-11',
+          folioCode: 'FC-000011',
+          contractNumber: '2026041004',
+          title: '采购合同2026041004',
+          direction: 'purchase',
+          folioContractKind: 'purchase',
+          documentNature: 'framework',
+          status: 'effective',
+          partyName: '塔斯汀',
+          ownEntityName: '上海广荟',
+          dealId: null,
+          fulfillment: null,
+        },
+      ],
+      owners: [{ authUserId: 'u-1', displayName: 'Alice' }],
+      tradeTypes: ['内贸', '进口'],
+    }
+    const groupedContract: PactaContractSummary = {
+      ...sampleContract,
+      contractId: 'fc-grouped',
+      code: 'FC-000021',
+      title: '正新采购合同',
+      originalContractNumber: 'CG-2026-21',
+      dealId: 'deal-alpha',
+      dealCode: 'DL-2026-001',
+      dealName: '正新薯条年度归组',
+    }
+
+    vi.spyOn(api, 'listContracts').mockResolvedValue({ contracts: [groupedContract, sampleContract] })
+    vi.spyOn(api, 'listDeals').mockResolvedValue(dealsPayload)
+    const onOpenOtherCostsForDeal = vi.fn()
+    const user = userEvent.setup()
+
+    render(
+      <ContractsOrdersPage
+        actor={actor}
+        catalog={catalog}
+        kindFilter="all"
+        onKindFilterChange={() => {}}
+        onOpenOtherCostsForDeal={onOpenOtherCostsForDeal}
+        onOpenDispatchBatch={() => {}}
+        onLaunchOrderEntry={() => {}}
+        onDataChanged={() => {}}
+      />,
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText('正新采购合同')).toBeTruthy()
+      expect(screen.getByText('采购合同2026041004')).toBeTruthy()
+    })
+
+    // Left tree renders all, ungrouped, active deal, and closed deal
+    const tree = screen.getByRole('tree', { name: '合同归组筛选树' })
+    expect(within(tree).getByText('全部合同')).toBeTruthy()
+    expect(within(tree).getByText('待归组合同')).toBeTruthy()
+    expect(within(tree).getByText('正新薯条年度归组')).toBeTruthy()
+    expect(within(tree).getByText('历史已归档归组')).toBeTruthy()
+
+    // Click 待归组合同 filters right ledger to only ungrouped contract
+    await user.click(within(tree).getByRole('treeitem', { name: /待归组合同/ }))
+    expect(screen.queryByText('正新采购合同')).toBeNull()
+    expect(screen.getByText('采购合同2026041004')).toBeTruthy()
+
+    // Click active deal node filters right ledger AND reveals top-bar 归组设置 button
+    await user.click(within(tree).getByRole('treeitem', { name: /正新薯条年度归组/ }))
+    expect(screen.getByText('正新采购合同')).toBeTruthy()
+    expect(screen.queryByText('采购合同2026041004')).toBeNull()
+    const topSettingsBtn = screen.getByRole('button', { name: '归组设置' })
+    expect(topSettingsBtn).toBeTruthy()
+
+    // Click top-bar 归组设置 button -> opens standalone 归组设置 top tab
+    await user.click(topSettingsBtn)
+    const dealTab = await screen.findByRole('tab', { name: '归组 · 正新薯条年度归组' })
+    expect(dealTab).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByText('DL-2026-001')).toBeTruthy()
+
+    // Open other costs from deal settings tab
+    await user.click(screen.getByRole('button', { name: '杂费（2）' }))
+    expect(onOpenOtherCostsForDeal).toHaveBeenCalledWith('deal-alpha')
+
+    // Return to 合同台账 tab and open archived deal settings via node settings icon -> read-only locked
+    await user.click(screen.getByRole('tab', { name: '合同台账' }))
+    await user.click(screen.getByRole('button', { name: '归组设置：历史已归档归组' }))
+    const archivedTab = await screen.findByRole('tab', { name: '归组 · 历史已归档归组' })
+    expect(archivedTab).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByText('已归档只读')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '编辑' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '删除' })).toBeNull()
+  })
+
+  it('opens standalone 归组设置 tab automatically when initialDealId deep link is provided', async () => {
+    const dealBeta: PactaDealSummary = {
+      id: 'deal-beta',
+      code: 'DL-2026-002',
+      name: '塔斯汀起酥油归组',
+      tradeType: '进口',
+      customerGroupId: null,
+      customerGroupName: '塔斯汀集团',
+      ownerAuthUserId: 'u-1',
+      ownerDisplayName: 'Alice',
+      status: 'active',
+      createdAt: '2026-04-02T00:00:00Z',
+      updatedAt: '2026-04-02T00:00:00Z',
+      purchaseCount: 0,
+      saleCount: 1,
+      otherCount: 0,
+      otherCostCount: 0,
+      canDelete: true,
+      contracts: [],
+    }
+    vi.spyOn(api, 'listContracts').mockResolvedValue({ contracts: [sampleContract] })
+    vi.spyOn(api, 'listDeals').mockResolvedValue({
+      deals: [dealBeta],
+      ungroupedContracts: [],
+      owners: [{ authUserId: 'u-1', displayName: 'Alice' }],
+      tradeTypes: ['内贸', '进口'],
+    })
+    const onClearInitialDealId = vi.fn()
+
+    render(
+      <ContractsOrdersPage
+        kindFilter="all"
+        initialDealId="deal-beta"
+        onClearInitialDealId={onClearInitialDealId}
+        onKindFilterChange={() => {}}
+        onOpenDispatchBatch={() => {}}
+        onLaunchOrderEntry={() => {}}
+        onDataChanged={() => {}}
+      />,
+    )
+
+    const dealTab = await screen.findByRole('tab', { name: '归组 · 塔斯汀起酥油归组' })
+    expect(dealTab).toHaveAttribute('aria-selected', 'true')
+    expect(onClearInitialDealId).toHaveBeenCalledTimes(1)
   })
 })

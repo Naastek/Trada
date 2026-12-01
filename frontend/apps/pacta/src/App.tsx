@@ -9,7 +9,6 @@ import {
   FileCheck2,
   FilePenLine,
   FileText,
-  FolderKanban,
   Inbox,
   LogOut,
   Package,
@@ -70,7 +69,6 @@ import type { PactaBootstrapResponse } from './types'
 const loadContractEntryPage = () => import('../../../integrations/contractEntry').then((m) => ({ default: m.ContractEntryPage }))
 const loadFolioCatalogWorkspace = () => import('../../../integrations/folioCatalog').then((m) => ({ default: m.FolioCatalogWorkspace }))
 const loadFolioSigningAssetsWorkspace = () => import('../../../integrations/folioCatalog').then((m) => ({ default: m.FolioSigningAssetsWorkspace }))
-const loadContractGroupsPage = () => import('./components/ContractGroupsPage').then((m) => ({ default: m.ContractGroupsPage }))
 const loadContractsOrdersPage = () => import('./components/ContractsOrdersPage').then((m) => ({ default: m.ContractsOrdersPage }))
 const loadCostsVariancesPage = () => import('./components/CostsVariancesPage').then((m) => ({ default: m.CostsVariancesPage }))
 const loadDispatchTransportPage = () => import('./components/DispatchTransportPage').then((m) => ({ default: m.DispatchTransportPage }))
@@ -83,7 +81,6 @@ const loadPreferencesPage = () => import('./components/PreferencesPage').then((m
 const ContractEntryPage = lazy(loadContractEntryPage)
 const FolioCatalogWorkspace = lazy(loadFolioCatalogWorkspace)
 const FolioSigningAssetsWorkspace = lazy(loadFolioSigningAssetsWorkspace)
-const ContractGroupsPage = lazy(loadContractGroupsPage)
 const ContractsOrdersPage = lazy(loadContractsOrdersPage)
 const CostsVariancesPage = lazy(loadCostsVariancesPage)
 const DispatchTransportPage = lazy(loadDispatchTransportPage)
@@ -99,7 +96,6 @@ const PACTA_VIEW_PRELOAD_CONFIG: Record<PactaView, { load: () => Promise<unknown
   dispatch: { load: loadDispatchTransportPage, priority: 0 },
   pending: { load: loadPendingAttributionPage, priority: 0 },
   'contract-entry': { load: loadContractEntryPage, priority: 1 },
-  groups: { load: loadContractGroupsPage, priority: 1 },
   contracts: { load: loadContractsOrdersPage, priority: 1 },
   freight: { load: loadCostsVariancesPage, priority: 1 },
   'other-costs': { load: loadCostsVariancesPage, priority: 1 },
@@ -116,7 +112,6 @@ const PACTA_VIEW_PRELOAD_CONFIG: Record<PactaView, { load: () => Promise<unknown
 
 type PactaView =
   | 'contract-entry'
-  | 'groups'
   | 'contracts'
   | 'draft'
   | 'orders'
@@ -141,7 +136,6 @@ const APP_SWITCH_OPTIONS = appSwitchOptionsFor('pacta')
 const LOGIN_HREF = `${TRADA_LOGIN_PATH}?next=${encodeURIComponent('/trada/pacta/')}`
 const VALID_VIEWS: readonly PactaView[] = [
   'contract-entry',
-  'groups',
   'contracts',
   'draft',
   'orders',
@@ -172,6 +166,7 @@ const FOLIO_CATALOG_MAP: Partial<
 
 function readViewFromLocation(): PactaView {
   const value = new URLSearchParams(window.location.search).get('view')
+  if (value === 'groups' || value === 'contract-groups') return 'contracts'
   return VALID_VIEWS.includes(value as PactaView) ? (value as PactaView) : 'contracts'
 }
 
@@ -294,10 +289,17 @@ export default function App() {
     void loadBootstrap({ background: Boolean(initialBootSnapshot) })
     // Launch initial view's primary data fetch concurrently with bootstrap to avoid a serial waterfall.
     const initialAuthUserId = shellSnapshot?.authUserId ?? null
-    if (view === 'contracts' && !getContractsCache(kindFilter, 'active').isFresh(10_000, initialAuthUserId)) {
-      void api.listContracts({ kind: kindFilter, status: 'active' })
-        .then((data) => getContractsCache(kindFilter, 'active').write(data, initialAuthUserId))
-        .catch(() => undefined)
+    if (view === 'contracts') {
+      if (!getContractsCache(kindFilter, 'active').isFresh(10_000, initialAuthUserId)) {
+        void api.listContracts({ kind: kindFilter, status: 'active' })
+          .then((data) => getContractsCache(kindFilter, 'active').write(data, initialAuthUserId))
+          .catch(() => undefined)
+      }
+      if (!pactaDealsCache.isFresh(10_000, initialAuthUserId)) {
+        void api.listDeals()
+          .then((data) => pactaDealsCache.write(data, initialAuthUserId))
+          .catch(() => undefined)
+      }
     } else if (view === 'orders' && !getContractsCache('all', 'active').isFresh(10_000, initialAuthUserId)) {
       void api.listContracts({ kind: 'all', status: 'active' })
         .then((data) => getContractsCache('all', 'active').write(data, initialAuthUserId))
@@ -309,10 +311,6 @@ export default function App() {
     } else if (view === 'pending' && !pactaPendingCache.isFresh(10_000, initialAuthUserId)) {
       void api.listPendingAttributions()
         .then((data) => pactaPendingCache.write(data, initialAuthUserId))
-        .catch(() => undefined)
-    } else if (view === 'groups' && !pactaDealsCache.isFresh(10_000, initialAuthUserId)) {
-      void api.listDeals()
-        .then((data) => pactaDealsCache.write(data, initialAuthUserId))
         .catch(() => undefined)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -340,7 +338,7 @@ export default function App() {
           .then((data) => { if (!cancelled) pactaPendingCache.write(data, authUserId) })
           .catch(() => undefined)
       }
-      if (view !== 'groups' && !pactaDealsCache.isFresh(60_000, authUserId)) {
+      if (view !== 'contracts' && !pactaDealsCache.isFresh(60_000, authUserId)) {
         void api.listDeals()
           .then((data) => { if (!cancelled) pactaDealsCache.write(data, authUserId) })
           .catch(() => undefined)
@@ -388,9 +386,14 @@ export default function App() {
       setView(nextView)
       setKindFilter(readKindFromLocation())
       if (nextView === 'contracts') {
-        const contractId = new URLSearchParams(window.location.search).get('contractId')
+        const params = new URLSearchParams(window.location.search)
+        const contractId = params.get('contractId')
         if (contractId) {
           setOpenContractRequest({ contractId, nonce: Date.now() + Math.random() })
+        }
+        const dealId = params.get('dealId')
+        if (dealId) {
+          setDeepLinkDealId(dealId)
         }
       }
     }
@@ -538,7 +541,6 @@ export default function App() {
       'dispatch',
       'pending',
       'contract-entry',
-      'groups',
       'contracts',
       'freight',
       'other-costs',
@@ -557,14 +559,19 @@ export default function App() {
       if (!authUserId) return base
       switch (key) {
         case 'orders':
-        case 'contracts':
           return { ...base, dataKey: 'pacta-contracts', prefetchData: prefetchContracts }
+        case 'contracts':
+          return {
+            ...base,
+            dataKey: 'pacta-contracts',
+            prefetchData: async () => {
+              await Promise.all([prefetchContracts(), prefetchDeals()])
+            },
+          }
         case 'dispatch':
           return { ...base, prefetchData: prefetchDispatches }
         case 'pending':
           return { ...base, prefetchData: prefetchPending }
-        case 'groups':
-          return { ...base, prefetchData: prefetchDeals }
         case 'freight':
           return { ...base, prefetchData: prefetchFreight }
         case 'other-costs':
@@ -607,7 +614,7 @@ export default function App() {
 
   if (loading && shellSnapshot) {
     const shellGroups = [
-      { label: '合同管理', items: [{ key: 'contract-entry', label: '合同录入', icon: FilePenLine }, { key: 'groups', label: '合同归组', icon: FolderKanban }, { key: 'contracts', label: '合同台账', icon: FileCheck2 }] },
+      { label: '合同管理', items: [{ key: 'contract-entry', label: '合同录入', icon: FilePenLine }, { key: 'contracts', label: '合同台账', icon: FileCheck2 }] },
       { label: '订单与运输', items: [{ key: 'draft', label: '制单台', icon: FileText }, { key: 'orders', label: '订单管理', icon: ClipboardList }, { key: 'dispatch', label: '提货与运输', icon: Truck }, { key: 'pending', label: '待归属单据', icon: Inbox }] },
       { label: '费用与差额', items: [{ key: 'freight', label: '整车运费', icon: Receipt }, { key: 'other-costs', label: '业务杂费', icon: Coins }, { key: 'variances', label: '货损与差额', icon: AlertTriangle }] },
     ]
@@ -706,7 +713,6 @@ export default function App() {
 
   const contractNavItems: NavItem[] = [
     { key: 'contract-entry', label: '合同录入', icon: FilePenLine },
-    { key: 'groups', label: '合同归组', icon: FolderKanban },
     { key: 'contracts', label: '合同台账', icon: FileCheck2 },
   ]
 
@@ -885,41 +891,24 @@ export default function App() {
               </div>
             ) : null}
 
-            {visitedViews.has('groups') ? (
-              <div hidden={view !== 'groups'} style={view === 'groups' ? undefined : { display: 'none' }}>
-                <Suspense fallback={<LoadingState variant="page" message="正在加载页面…" />}>
-                  <ContractGroupsPage
-                    actor={bootstrap.actor}
-                    catalog={bootstrap.catalog}
-                    refreshKey={dataRefreshKey}
-                    initialDealId={deepLinkDealId}
-                    onClearInitialDealId={() => setDeepLinkDealId(null)}
-                    onOpenContract={(folioContractId) => openContractDetail(folioContractId)}
-                    onLaunchOrderEntry={launchOrderEntry}
-                    onOpenOtherCostsForDeal={(dealId) => {
-                      setDeepLinkDealId(dealId)
-                      setView('other-costs')
-                    }}
-                    onDataChanged={() => void loadBootstrap({ background: true })}
-                  />
-                </Suspense>
-              </div>
-            ) : null}
-
             {visitedViews.has('contracts') ? (
               <div hidden={view !== 'contracts'} style={view === 'contracts' ? undefined : { display: 'none' }}>
                 <Suspense fallback={<LoadingState variant="page" message="正在加载页面…" />}>
                   <ContractsOrdersPage
+                    actor={bootstrap.actor}
+                    catalog={bootstrap.catalog}
                     kindFilter={kindFilter}
                     refreshKey={dataRefreshKey}
                     initialActiveContractId={activeContractTabId}
+                    initialDealId={view === 'contracts' ? deepLinkDealId : null}
                     openContractRequest={openContractRequest}
                     onClearOpenContractRequest={() => setOpenContractRequest(null)}
+                    onClearInitialDealId={() => setDeepLinkDealId(null)}
                     onActiveContractIdChange={setActiveContractTabId}
                     onKindFilterChange={setKindFilter}
-                    onOpenDeal={(dealId) => {
+                    onOpenOtherCostsForDeal={(dealId) => {
                       setDeepLinkDealId(dealId)
-                      setView('groups')
+                      setView('other-costs')
                     }}
                     onOpenDispatchBatch={openDispatchBatch}
                     onLaunchOrderEntry={launchOrderEntry}

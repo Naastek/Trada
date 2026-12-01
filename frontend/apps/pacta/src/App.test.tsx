@@ -641,7 +641,7 @@ describe('Pacta App workspace', () => {
     expect(screen.getByRole('tab', { name: '大仓与规则' })).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: '同步与审计' })).toBeInTheDocument()
     expect(screen.queryByRole('tab', { name: '发运章管理' })).not.toBeInTheDocument()
-    expect(screen.getAllByRole('button', { name: '合同归组' }).length).toBeGreaterThan(0)
+    expect(screen.queryByRole('button', { name: '合同归组' })).not.toBeInTheDocument()
     expect(screen.getAllByRole('button', { name: '整车运费' }).length).toBeGreaterThan(0)
     expect(screen.getAllByRole('button', { name: '业务杂费' }).length).toBeGreaterThan(0)
     expect(screen.getAllByRole('button', { name: '货损与差额' }).length).toBeGreaterThan(0)
@@ -687,9 +687,9 @@ describe('Pacta App workspace', () => {
     await user.click(screen.getByRole('button', { name: '按产品分别设置' }))
     expect(screen.getByLabelText(/账期（天）/)).toHaveValue('45')
 
-    // Switch 合同录入 -> 合同归组 -> 合同录入: keeps 合同录入 mounted without losing input or rendering top DocumentTabsBar
-    await user.click(screen.getAllByRole('button', { name: '合同归组' })[0]!)
-    expect(await screen.findByRole('heading', { level: 1, name: '合同归组' })).toBeInTheDocument()
+    // Switch 合同录入 -> 偏好设置 -> 合同录入: keeps 合同录入 mounted without losing input or rendering top DocumentTabsBar
+    await user.click(screen.getAllByRole('button', { name: '偏好设置' })[0]!)
+    expect(await screen.findByRole('tab', { name: '个人签名' })).toBeInTheDocument()
     expect(screen.queryByRole('tablist', { name: '合同台账标签' })).not.toBeInTheDocument()
     expect(screen.queryByRole('tablist', { name: '制单草稿' })).not.toBeInTheDocument()
 

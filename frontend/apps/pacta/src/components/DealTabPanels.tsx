@@ -71,7 +71,7 @@ function launchOrderFromContract(
   }
 }
 
-function launchOrderFromDeal(
+export function launchOrderFromDeal(
   deal: PactaDealSummary,
   onLaunchOrderEntry: (launch: OrderEntryLaunch) => void,
 ) {
@@ -297,7 +297,7 @@ export function DealDetailTabPanel({
                 </Button>
               </div>
             ) : (
-              <MicroStatus tone={isActive ? 'ok' : 'neutral'}>{isActive ? '进行中' : '已归档'}</MicroStatus>
+              <MicroStatus tone={isActive ? 'ok' : 'neutral'}>{isActive ? '进行中' : '已归档只读'}</MicroStatus>
             )
           }
         >
@@ -404,7 +404,7 @@ export function DealDetailTabPanel({
             rowKey={(c) => c.legalContractId}
             stickyFirstColumn
             emptyTitle="该归组暂无关联合同"
-            emptyMessage={isActive ? '可在上方选择待归组合同直接归入，或在总览树状视图拖拽归组。' : '当前已归档归组下无合同。'}
+            emptyMessage={isActive ? '可在上方选择待归组合同直接归入，或在合同台账拖拽合同行到左侧归组目录。' : '当前已归档归组为只读状态，不可增减合同。'}
             columns={[
               {
                 key: 'contract',
@@ -516,6 +516,7 @@ export function NewDealTabPanel({
   owners,
   tradeTypes,
   ungroupedContracts,
+  initialContractIds,
   onTitleChange,
   onDirtyChange,
   onCreated,
@@ -526,6 +527,7 @@ export function NewDealTabPanel({
   owners: Array<{ authUserId: string; displayName: string }>
   tradeTypes: string[]
   ungroupedContracts: PactaGroupedContract[]
+  initialContractIds?: string[]
   onTitleChange: (name: string) => void
   onDirtyChange: (dirty: boolean) => void
   onCreated: (deal: PactaDealSummary) => Promise<void>
@@ -537,7 +539,7 @@ export function NewDealTabPanel({
   const [tradeType, setTradeType] = useState('内贸')
   const [customerGroupId, setCustomerGroupId] = useState(defaultGroupId)
   const [ownerAuthUserId, setOwnerAuthUserId] = useState(actor.authUserId)
-  const [selectedContractIds, setSelectedContractIds] = useState<string[]>([])
+  const [selectedContractIds, setSelectedContractIds] = useState<string[]>(() => initialContractIds ?? [])
   const [saving, setSaving] = useState(false)
 
   const onTitleChangeRef = useRef(onTitleChange)
