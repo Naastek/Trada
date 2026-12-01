@@ -250,6 +250,23 @@ export function connectRequirements(definition: Record<string, unknown>, details
   })
 }
 
+export function detailRowConnectCapability(
+  requirements: ConnectRequirement[],
+  optionId: string,
+): { hasDetailConnect: boolean; detailConnectRequired: boolean; detailConnectLabel?: string } {
+  const matched = requirements.filter(
+    (requirement) =>
+      requirement.placement === 'detailRow'
+      && (requirement.categoryOptionIds.length === 0 || requirement.categoryOptionIds.includes(optionId)),
+  )
+  const labels = [...new Set(matched.map((requirement) => requirement.name.trim()).filter(Boolean))]
+  return {
+    hasDetailConnect: matched.length > 0,
+    detailConnectRequired: matched.some((requirement) => requirement.required),
+    ...(labels.length ? { detailConnectLabel: labels.join(' / ') } : {}),
+  }
+}
+
 function displayWidgetValue(widget: Record<string, unknown>) {
   const choices = new Map(widgetOptionChoices(widget).map((choice) => [choice.value, choice.label]))
   const render = (value: unknown, depth = 0): string => {

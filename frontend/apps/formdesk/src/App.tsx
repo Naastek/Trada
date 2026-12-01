@@ -249,12 +249,20 @@ function AccessDeniedScreen({ message }: { message: string }) {
   return <SharedAccessDeniedScreen eyebrow={APP_BRAND.subtitle} heading="尚未开通 FormDesk 访问权限" message={message} />
 }
 
-function formDeskPreloadItems(navItems: NavItem[]): ChunkPreloadItem[] {
+function formDeskPreloadItems(navItems: NavItem[], authUserId?: string | null): ChunkPreloadItem[] {
   const items: ChunkPreloadItem[] = []
   const hasFolioCatalog = navItems.some((item) => item.id in FOLIO_CATALOG_VIEWS)
+  const prefetchFolio = () =>
+    import('../../../integrations/folioCatalog/api').then((m) => m.prefetchFolioBootstrap(authUserId))
   for (const item of navItems) {
     if (item.id in FOLIO_CATALOG_VIEWS) {
-      items.push({ key: item.id, load: loadFolioCatalogWorkspace, priority: 1 })
+      items.push({
+        key: item.id,
+        load: loadFolioCatalogWorkspace,
+        dataKey: 'folio-bootstrap',
+        prefetchData: prefetchFolio,
+        priority: 1,
+      })
     } else if (item.id === 'signingPresets') {
       items.push({ key: item.id, load: loadFolioSigningAssetsWorkspace, priority: 2 })
     } else if (item.id === 'preferences') {
@@ -278,7 +286,7 @@ function FormDeskSidebarNav({
   activeView: ViewKey
   user: UserRecord
   onNavigate: (view: ViewKey) => Promise<boolean>
-  getPreloadProps?: (key: string) => { onMouseEnter: () => void; onFocus: () => void }
+  getPreloadProps?: (key: string) => { onMouseEnter: () => void; onMouseLeave?: () => void; onFocus: () => void }
 }) {
   const navItems = createNavigationItems(user)
   const draftItems = navItems.filter((item) => item.group === 'draft')
@@ -443,7 +451,7 @@ export default function App() {
   const sessionExpired = useSessionGuard(Boolean(bootstrap) && !needsLogin && !loggingOut)
   useLiveBootstrap(bootstrap, setBootstrap, !loading && !loggingOut && !sessionExpired && !needsLogin && !previewSwitchBusy)
   const preloadItems = useMemo(
-    () => (bootstrap ? formDeskPreloadItems(createNavigationItems(bootstrap.currentUser)) : []),
+    () => (bootstrap ? formDeskPreloadItems(createNavigationItems(bootstrap.currentUser), bootstrap.currentUser.id) : []),
     [bootstrap],
   )
   const { getPreloadProps } = useIdleChunkPreload({

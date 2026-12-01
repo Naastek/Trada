@@ -19,7 +19,7 @@ describe('original plan baseline', () => {
       totalQtyTon: '16.000', splits: [{ warehouseId: 'WH-001', splitQtyTon: '16.000' }],
     }
     const rejected = await agent.post('/api/customer-plans').send({ ...payload, id: 'PLAN-REJECT-OLD', planningBufferPct: 120 }).expect(410)
-    expect(rejected.body.message).toContain('飞书多维表格')
+    expect(rejected.body.message).toContain('网页端自然月矩阵')
     expect((await pool.query("select id from customer_plans where id = 'PLAN-REJECT-OLD'")).rows).toEqual([])
     await createCurrentFeishuPlanFixture(pool, undefined, await installCurrentFeishuTestSource(pool), { ...payload, id: 'PLAN-EDIT-OLD' })
     await createCurrentFeishuPlanFixture(pool, undefined, await installCurrentFeishuTestSource(pool), { ...payload, id: 'PLAN-KEEP-OLD' })

@@ -5,6 +5,7 @@ import sharp from 'sharp'
 import { renderPdfPageWithPoppler } from './pdfPreviewRenderer.js'
 import { shouldOcrRailwayInvoiceText } from './railwayTicket.js'
 import { extractPdfLayoutText, type InvoiceLayoutEvidence } from './pdfLayoutText.js'
+import { normalizeInvoiceHanCharacters, normalizeInvoiceText } from './invoiceTextNormalizer.js'
 
 export type PdfTextMethod = 'pdf_text' | 'ocr' | 'none'
 export interface PdfTextExtraction { text: string; method: PdfTextMethod; pagesProcessed: number; pagesTotal: number; truncated: boolean; layout?: InvoiceLayoutEvidence }
@@ -51,22 +52,22 @@ function hasInvoiceItemDetail(text: string) {
 }
 
 export function hasUsablePdfText(text: string) {
-  const normalized = text.normalize('NFKC')
+  const normalized = normalizeInvoiceText(text)
   const signalCount = INVOICE_TEXT_SIGNALS.filter((signal) => normalized.includes(signal)).length
   // Some electronic invoices expose the table headers through their text layer
   // while painting the actual item rows separately. Treat that header-only layer
   // as incomplete so OCR can recover the visible service name and amount.
   if (normalized.includes('项目名称') && !hasInvoiceItemDetail(normalized)) return false
-  return meaningfulCharacterCount(text) >= 80 || (meaningfulCharacterCount(text) >= 12 && signalCount >= 2)
+  return meaningfulCharacterCount(normalized) >= 80 || (meaningfulCharacterCount(normalized) >= 12 && signalCount >= 2)
 }
 
 export function hasTollInvoiceTable(text: string) {
-  const normalized = text.normalize('NFKC').replace(/\s+/gu, '')
+  const normalized = normalizeInvoiceText(text).replace(/\s+/gu, '')
   return ['车牌号', '车辆类型', '通行日期起', '通行日期止'].every((marker) => normalized.includes(marker))
 }
 
 export function isTollInvoiceText(text: string) {
-  const normalized = text.normalize('NFKC').replace(/\s+/gu, '')
+  const normalized = normalizeInvoiceText(text).replace(/\s+/gu, '')
   return hasTollInvoiceTable(normalized) && normalized.includes('电子发票') && normalized.includes('通行费')
 }
 
@@ -75,7 +76,7 @@ export function shouldUsePopplerForInvoiceOcr(text: string) {
 }
 
 export function normalizeOcrText(text: string) {
-  return text.replace(/(?<=\p{Script=Han})\s+(?=\p{Script=Han})/gu, '').trim()
+  return normalizeInvoiceHanCharacters(text).replace(/(?<=\p{Script=Han})\s+(?=\p{Script=Han})/gu, '').trim()
 }
 
 async function resetWorker() {
@@ -308,17 +309,19 @@ export async function extractPdfText(
   return queueExtractionJob(async () => {
     try {
       const data = typeof input === 'string' ? await readFile(input) : input
-      const { text: embedded, pagesTotal } = await extractEmbeddedText(data, filename)
+      const { text: rawEmbedded, pagesTotal } = await extractEmbeddedText(data, filename)
+      const embedded = normalizeInvoiceHanCharacters(rawEmbedded)
       // Keep mixed/multi-page documents on the established OCR/truncation path.
       if (pagesTotal === 1) {
         const recovered = await (renderers.layout ?? extractPdfLayoutText)(data).catch(() => null)
-        if (recovered && hasUsablePdfText(recovered.text) && !shouldOcrRailwayInvoiceText(recovered.text)) {
-          return { ...recovered, method: 'pdf_text', pagesProcessed: 1, pagesTotal, truncated: false }
+        const normalizedRecovered = recovered ? { ...recovered, text: normalizeInvoiceHanCharacters(recovered.text) } : null
+        if (normalizedRecovered && hasUsablePdfText(normalizedRecovered.text) && !shouldOcrRailwayInvoiceText(normalizedRecovered.text)) {
+          return { ...normalizedRecovered, method: 'pdf_text', pagesProcessed: 1, pagesTotal, truncated: false }
         }
       }
       const forceRailwayOcrFromEmbedded = shouldOcrRailwayInvoiceText(embedded)
       if (!forceRailwayOcrFromEmbedded && hasUsablePdfText(embedded)) return { text: embedded, method: 'pdf_text', pagesProcessed: pagesTotal, pagesTotal, truncated: false }
-      const recoveredOverlay = await extractDirectUnicodeOverlayText(data)
+      const recoveredOverlay = normalizeInvoiceHanCharacters(await extractDirectUnicodeOverlayText(data))
       const embeddedWithOverlay = [embedded, recoveredOverlay].filter(Boolean).join('\n')
       const forceRailwayOcr = shouldOcrRailwayInvoiceText(embeddedWithOverlay)
       if (!forceRailwayOcr && hasUsablePdfText(embeddedWithOverlay)) return { text: embeddedWithOverlay, method: 'pdf_text', pagesProcessed: pagesTotal, pagesTotal, truncated: false }
@@ -329,7 +332,7 @@ export async function extractPdfText(
         ocrPage,
         shouldUsePopplerForInvoiceOcr(embeddedWithOverlay) ? (renderers.poppler ?? renderPdfPageWithPoppler) : (renderers.standard ?? renderPdfPage),
       )
-      const text = [embeddedWithOverlay, ocr.text].filter(Boolean).join('\n')
+      const text = normalizeInvoiceHanCharacters([embeddedWithOverlay, ocr.text].filter(Boolean).join('\n'))
       return {
         text,
         method: ocr.text || forceRailwayOcr ? 'ocr' : embeddedWithOverlay ? 'pdf_text' : 'none',

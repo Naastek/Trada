@@ -22,6 +22,29 @@ async function login(app: Parameters<typeof request.agent>[0], username: string,
   return agent
 }
 
+function isoWeekFromDate(date: Date): { year: number; week: number; key: string; availableDate: string } {
+  const utc = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()))
+  const day = utc.getUTCDay() || 7
+  utc.setUTCDate(utc.getUTCDate() + 4 - day)
+  const yearStart = new Date(Date.UTC(utc.getUTCFullYear(), 0, 1))
+  const week = Math.ceil((((utc.getTime() - yearStart.getTime()) / 86_400_000) + 1) / 7)
+  const year = utc.getUTCFullYear()
+  const sunday = new Date(utc)
+  sunday.setUTCDate(utc.getUTCDate() + 3)
+  return {
+    year,
+    week,
+    key: `${year}-W${String(week).padStart(2, '0')}`,
+    availableDate: sunday.toISOString().slice(0, 10),
+  }
+}
+
+function shiftDays(days: number): Date {
+  const d = new Date()
+  d.setUTCDate(d.getUTCDate() + days)
+  return d
+}
+
 describe('inventory & transit web matrix backend', () => {
   beforeEach(() => {
     resetCoreFolioTableCache()
@@ -55,14 +78,16 @@ describe('inventory & transit web matrix backend', () => {
       warehouseId: 'WH-001', productId: 'SKU-002', onHandQtyTon: 730, balanceDate: '2026-11-17',
       updateSource: 'feishu_sheets', sourceSnapshotId: snapshotId,
     })
+    const pastWeek = isoWeekFromDate(shiftDays(-14))
+    const activeWeek = isoWeekFromDate(shiftDays(7))
     await pool.query(
       `insert into shipment_schedule_lines
         (id, snapshot_id, product_id, target_warehouse_id, quantity_ton, schedule_year, schedule_week, available_date, delay_days, sheet_name, row_number, column_name)
        values
-        ('LINE-PAST', $1, 'SKU-001', 'WH-007', 999, 2026, 46, '2026-11-15', 0, '黄维艺', 3, 'C'),
-        ('LINE-1', $1, 'SKU-001', 'WH-007', 102, 2026, 48, '2026-11-29', 2, '黄维艺', 3, 'D'),
-        ('LINE-2', $1, 'SKU-002', 'WH-001', 121, 2026, 48, '2026-11-29', 3, '紫维艺', 6, 'D')`,
-      [snapshotId],
+        ('LINE-PAST', $1, 'SKU-001', 'WH-007', 999, $2, $3, $4, 0, '黄维艺', 3, 'C'),
+        ('LINE-1', $1, 'SKU-001', 'WH-007', 102, $5, $6, $7, 2, '黄维艺', 3, 'D'),
+        ('LINE-2', $1, 'SKU-002', 'WH-001', 121, $5, $6, $7, 3, '紫维艺', 6, 'D')`,
+      [snapshotId, pastWeek.year, pastWeek.week, pastWeek.availableDate, activeWeek.year, activeWeek.week, activeWeek.availableDate],
     )
 
     const app = await createListeningTestServer(createApp({
@@ -72,18 +97,18 @@ describe('inventory & transit web matrix backend', () => {
     }))
     const admin = await login(app, 'admin', TEST_ONLY_PASSWORDS.admin)
 
-    // 1. Lossless read of existing Feishu snapshot: hides past week (W46), starts from current week (W48) with 12 default weeks
+    // 1. Lossless read of existing Feishu snapshot: hides past week, keeps current/upcoming week with 12 default weeks
     const initial = await admin.get('/api/inventory-matrix').expect(200)
     expect(initial.body.snapshot.id).toBe(snapshotId)
     const sku1Before = initial.body.products.find((p: { productId: string }) => p.productId === 'SKU-001')
     const sku2Before = initial.body.products.find((p: { productId: string }) => p.productId === 'SKU-002')
     expect(sku1Before.weeks.length).toBeGreaterThanOrEqual(12)
-    expect(sku1Before.weeks.some((w: { key: string }) => w.key === '2026-W46')).toBe(false)
+    expect(sku1Before.weeks.some((w: { key: string }) => w.key === pastWeek.key)).toBe(false)
     expect(sku1Before.rows.map((r: { warehouseId: string }) => r.warehouseId)).toEqual(['WH-007', 'WH-001'])
     expect(sku1Before.rows[0].onHandQtyTon).toBe('310.000')
-    expect(sku1Before.rows[0].transitByWeek['2026-W46']).toBeUndefined()
-    expect(sku1Before.rows[0].transitByWeek['2026-W48']).toBe('102.000')
-    expect(sku1Before.rows[0].delayByWeek['2026-W48'].delayDays).toBe(2)
+    expect(sku1Before.rows[0].transitByWeek[pastWeek.key]).toBeUndefined()
+    expect(sku1Before.rows[0].transitByWeek[activeWeek.key]).toBe('102.000')
+    expect(sku1Before.rows[0].delayByWeek[activeWeek.key].delayDays).toBe(2)
     expect(sku2Before.rows[0].onHandQtyTon).toBe('730.000')
 
     // 2. Save SKU-001 with reordered rows (WH-001 before WH-007, plus WH-002) and cross-year weeks (2026-W52, W53, 2027-W01)
@@ -122,8 +147,8 @@ describe('inventory & transit web matrix backend', () => {
 
     expect(sku2After.rows.map((r: { warehouseId: string }) => r.warehouseId)).toEqual(['WH-001'])
     expect(sku2After.rows[0].onHandQtyTon).toBe('730.000')
-    expect(sku2After.rows[0].transitByWeek['2026-W48']).toBe('121.000')
-    expect(sku2After.rows[0].delayByWeek['2026-W48'].delayDays).toBe(3)
+    expect(sku2After.rows[0].transitByWeek[activeWeek.key]).toBe('121.000')
+    expect(sku2After.rows[0].delayByWeek[activeWeek.key].delayDays).toBe(3)
     expect(sku2After.inventoryDate).toBe('2026-11-17')
 
     // 3a. Removing a warehouse from SKU-001 and saving persists independently without pulling it back or affecting SKU-002
@@ -193,14 +218,15 @@ describe('inventory & transit web matrix backend', () => {
       useMemorySession: true,
       runtimeEnvironment: 'test',
     }))
+    const activeWeek = isoWeekFromDate(shiftDays(7))
     const admin = await login(app, 'admin', TEST_ONLY_PASSWORDS.admin)
     await admin.put('/api/inventory-matrix/products/SKU-001').send({
       warehouseIds: ['WH-001'],
       inventoryDate: '2026-11-24',
       inventoryByWarehouse: { 'WH-001': '500' },
       transitDate: '2026-11-24',
-      weeks: [{ year: 2026, week: 48 }],
-      transitCells: [{ warehouseId: 'WH-001', year: 2026, week: 48, quantityTon: '120' }],
+      weeks: [{ year: activeWeek.year, week: activeWeek.week }],
+      transitCells: [{ warehouseId: 'WH-001', year: activeWeek.year, week: activeWeek.week, quantityTon: '120' }],
     }).expect(200)
 
     // AAstar (upstream_china): inventory write only
@@ -232,7 +258,7 @@ describe('inventory & transit web matrix backend', () => {
     const verify = await admin.get('/api/inventory-matrix').expect(200)
     const sku1 = verify.body.products.find((p: { productId: string }) => p.productId === 'SKU-001')
     expect(sku1.rows[0].onHandQtyTon).toBe('620.000')
-    expect(sku1.rows[0].transitByWeek['2026-W48']).toBe('120.000')
+    expect(sku1.rows[0].transitByWeek[activeWeek.key]).toBe('120.000')
 
     // KA (johnson): read-only
     const ka = await login(app, 'johnson', TEST_ONLY_PASSWORDS.compatibleUser)

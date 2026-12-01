@@ -338,6 +338,12 @@ describe('Expenses API', { timeout: 30_000 }, () => {
     await api.patch(`/api/batches/${batchId}/items/category`).send({ item_ids: [itemIds[0], 'not-in-this-batch'], category: '交通费' }).expect(404)
     const unchanged = await api.get(`/api/batches/${batchId}`).expect(200)
     expect(unchanged.body.items).toEqual(expect.arrayContaining(itemIds.map((id: string) => expect.objectContaining({ id, classification_category: '快递费' }))))
+
+    const batchNoted = await api.patch(`/api/batches/${batchId}/items/note`).send({ item_ids: itemIds, note: '统一办公采购' }).expect(200)
+    expect(batchNoted.body.items).toEqual(expect.arrayContaining(itemIds.map((id: string) => expect.objectContaining({ id, note: '统一办公采购' }))))
+    expect(repository.listAudit()).toContainEqual(expect.objectContaining({ action: 'batch_items_note_updated', summary: expect.stringContaining(`报销批次 ${batchId}`) }))
+    await api.patch(`/api/batches/${batchId}/items/note`).send({ item_ids: [itemIds[0], 'not-in-this-batch'], note: '不会写入' }).expect(404)
+    await api.patch(`/api/batches/${batchId}/items/note`).send({ item_ids: itemIds, note: '超'.repeat(501) }).expect(400)
   })
 
   it('does not expose restore-default rule endpoints', async () => {

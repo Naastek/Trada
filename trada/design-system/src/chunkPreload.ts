@@ -1,10 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react'
 
 export type ChunkLoader = () => Promise<unknown>
+export type DataPrefetcher = () => Promise<unknown>
 
 export interface ChunkPreloadItem {
   key: string
   load: ChunkLoader
+  /** Optional read-only data prefetcher warmed on hover-intent / focus and after idle chunk preloads. */
+  prefetchData?: DataPrefetcher
+  /** Optional deduplication key for `prefetchData` when multiple nav items share the same payload (defaults to `key`). */
+  dataKey?: string
   /** Lower number runs first in the background idle queue (default: 0). */
   priority?: number
 }
@@ -22,12 +27,17 @@ export interface UseIdleChunkPreloadOptions {
   idleTimeoutMs?: number
   /** Delay (ms) between consecutive background chunk preloads (default: 120). */
   stepDelayMs?: number
+  /** Hover-intent debounce (ms) before firing `prefetchData` on mouse enter (default: 80). */
+  hoverIntentMs?: number
+  /** Deduplication cooldown (ms) per `dataKey` before allowing another data prefetch (default: 15000). */
+  dataPrefetchCooldownMs?: number
 }
 
 export interface ChunkPreloadController {
   preload: (key: string) => void
   getPreloadProps: (key: string) => {
     onMouseEnter: () => void
+    onMouseLeave: () => void
     onFocus: () => void
   }
 }
@@ -44,6 +54,8 @@ interface NavigatorWithConnection extends Navigator {
 const DEFAULT_INITIAL_DELAY_MS = 400
 const DEFAULT_IDLE_TIMEOUT_MS = 2000
 const DEFAULT_STEP_DELAY_MS = 120
+const DEFAULT_HOVER_INTENT_MS = 80
+const DEFAULT_DATA_PREFETCH_COOLDOWN_MS = 15_000
 const FALLBACK_IDLE_DELAY_MS = 50
 
 /**
@@ -83,8 +95,9 @@ function sortPreloadItems(items: readonly ChunkPreloadItem[]): ChunkPreloadItem[
 }
 
 /**
- * Schedules background idle chunk preloading after first-screen mount and bootstrap,
- * while exposing immediate hover/focus preheating for sidebar navigation items.
+ * Schedules background idle chunk preloading and optional read-only data prefetching
+ * after first-screen mount and bootstrap, while exposing immediate hover/focus preheating
+ * (with hover-intent debounce for data prefetching) for sidebar navigation items.
  */
 export function useIdleChunkPreload({
   enabled,
@@ -93,29 +106,38 @@ export function useIdleChunkPreload({
   initialDelayMs = DEFAULT_INITIAL_DELAY_MS,
   idleTimeoutMs = DEFAULT_IDLE_TIMEOUT_MS,
   stepDelayMs = DEFAULT_STEP_DELAY_MS,
+  hoverIntentMs = DEFAULT_HOVER_INTENT_MS,
+  dataPrefetchCooldownMs = DEFAULT_DATA_PREFETCH_COOLDOWN_MS,
 }: UseIdleChunkPreloadOptions): ChunkPreloadController {
   const startedKeysRef = useRef(new Set<string>())
   const idleFailedKeysRef = useRef(new Set<string>())
+  const inFlightDataKeysRef = useRef(new Set<string>())
+  const completedDataAtRef = useRef(new Map<string, number>())
+  const idlePrefetchedDataKeysRef = useRef(new Set<string>())
+  const hoverTimersRef = useRef(new Map<string, number>())
   const itemsRef = useRef(items)
   const activeKeyRef = useRef(activeKey)
   itemsRef.current = items
   activeKeyRef.current = activeKey
 
-  const loaderMap = useMemo(() => {
-    const map = new Map<string, ChunkLoader>()
+  const itemMap = useMemo(() => {
+    const map = new Map<string, ChunkPreloadItem>()
     for (const item of items) {
       if (!map.has(item.key)) {
-        map.set(item.key, item.load)
+        map.set(item.key, item)
       }
     }
     return map
   }, [items])
 
-  const loaderMapRef = useRef(loaderMap)
-  loaderMapRef.current = loaderMap
+  const itemMapRef = useRef(itemMap)
+  itemMapRef.current = itemMap
 
   const itemsSignature = useMemo(
-    () => items.map((item) => `${item.key}:${item.priority ?? 0}`).join('|'),
+    () =>
+      items
+        .map((item) => `${item.key}:${item.priority ?? 0}:${item.prefetchData ? item.dataKey ?? item.key : ''}`)
+        .join('|'),
     [items],
   )
 
@@ -125,27 +147,109 @@ export function useIdleChunkPreload({
     }
   }, [enabled, activeKey])
 
-  const preload = useCallback((key: string) => {
+  useEffect(() => {
+    return () => {
+      for (const timer of hoverTimersRef.current.values()) {
+        window.clearTimeout(timer)
+      }
+      hoverTimersRef.current.clear()
+    }
+  }, [])
+
+  const preloadChunkOnly = useCallback((key: string) => {
     if (!key || key === activeKeyRef.current) return
     if (startedKeysRef.current.has(key)) return
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return
-    const load = loaderMapRef.current.get(key)
-    if (!load) return
+    const item = itemMapRef.current.get(key)
+    if (!item) return
 
     startedKeysRef.current.add(key)
     void Promise.resolve()
-      .then(() => load())
+      .then(() => item.load())
       .catch(() => {
         startedKeysRef.current.delete(key)
       })
   }, [])
 
+  const runDataPrefetch = useCallback(
+    (item: ChunkPreloadItem): Promise<void> | null => {
+      if (!item.prefetchData) return null
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return null
+      const dedupeKey = item.dataKey ?? item.key
+      if (inFlightDataKeysRef.current.has(dedupeKey)) return null
+      const lastCompletedAt = completedDataAtRef.current.get(dedupeKey)
+      if (lastCompletedAt !== undefined && Date.now() - lastCompletedAt < dataPrefetchCooldownMs) {
+        return null
+      }
+
+      inFlightDataKeysRef.current.add(dedupeKey)
+      return Promise.resolve()
+        .then(() => item.prefetchData?.())
+        .then(() => {
+          completedDataAtRef.current.set(dedupeKey, Date.now())
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          inFlightDataKeysRef.current.delete(dedupeKey)
+        })
+    },
+    [dataPrefetchCooldownMs],
+  )
+
+  const preloadDataByKey = useCallback(
+    (key: string) => {
+      if (!key || key === activeKeyRef.current) return
+      const item = itemMapRef.current.get(key)
+      if (!item?.prefetchData) return
+      void runDataPrefetch(item)
+    },
+    [runDataPrefetch],
+  )
+
+  const cancelHoverIntent = useCallback((key: string) => {
+    const existing = hoverTimersRef.current.get(key)
+    if (existing !== undefined) {
+      window.clearTimeout(existing)
+      hoverTimersRef.current.delete(key)
+    }
+  }, [])
+
+  const preload = useCallback(
+    (key: string) => {
+      preloadChunkOnly(key)
+      preloadDataByKey(key)
+    },
+    [preloadChunkOnly, preloadDataByKey],
+  )
+
   const getPreloadProps = useCallback(
     (key: string) => ({
-      onMouseEnter: () => preload(key),
-      onFocus: () => preload(key),
+      onMouseEnter: () => {
+        preloadChunkOnly(key)
+        if (!key || key === activeKeyRef.current) return
+        const item = itemMapRef.current.get(key)
+        if (!item?.prefetchData) return
+        cancelHoverIntent(key)
+        if (hoverIntentMs <= 0 || typeof window === 'undefined') {
+          preloadDataByKey(key)
+          return
+        }
+        const timer = window.setTimeout(() => {
+          hoverTimersRef.current.delete(key)
+          preloadDataByKey(key)
+        }, hoverIntentMs)
+        hoverTimersRef.current.set(key, timer)
+      },
+      onMouseLeave: () => {
+        cancelHoverIntent(key)
+      },
+      onFocus: () => {
+        cancelHoverIntent(key)
+        preloadChunkOnly(key)
+        preloadDataByKey(key)
+      },
     }),
-    [preload],
+    [cancelHoverIntent, hoverIntentMs, preloadChunkOnly, preloadDataByKey],
   )
 
   useEffect(() => {
@@ -174,41 +278,69 @@ export function useIdleChunkPreload({
       }
     }
 
-    const pickNextItem = (): ChunkPreloadItem | null => {
+    const pickNextTask = ():
+      | { kind: 'chunk'; item: ChunkPreloadItem }
+      | { kind: 'data'; item: ChunkPreloadItem }
+      | null => {
       const sorted = sortPreloadItems(itemsRef.current)
       for (const item of sorted) {
         if (item.key === activeKeyRef.current) continue
         if (startedKeysRef.current.has(item.key)) continue
         if (idleFailedKeysRef.current.has(item.key)) continue
-        return item
+        return { kind: 'chunk', item }
+      }
+      for (const item of sorted) {
+        if (!item.prefetchData) continue
+        if (item.key === activeKeyRef.current) continue
+        const dedupeKey = item.dataKey ?? item.key
+        if (idlePrefetchedDataKeysRef.current.has(dedupeKey)) continue
+        if (inFlightDataKeysRef.current.has(dedupeKey)) continue
+        const lastCompletedAt = completedDataAtRef.current.get(dedupeKey)
+        if (lastCompletedAt !== undefined && Date.now() - lastCompletedAt < dataPrefetchCooldownMs) {
+          idlePrefetchedDataKeysRef.current.add(dedupeKey)
+          continue
+        }
+        return { kind: 'data', item }
       }
       return null
     }
 
     const scheduleIdleStep = () => {
       if (cancelled || !isBackgroundPreloadAllowed()) return
-      if (!pickNextItem()) return
+      if (!pickNextTask()) return
 
       const runStep = () => {
         idleHandle = null
         usingNativeIdle = false
         if (cancelled || !isBackgroundPreloadAllowed()) return
 
-        const next = pickNextItem()
+        const next = pickNextTask()
         if (!next) return
 
-        startedKeysRef.current.add(next.key)
-        void Promise.resolve()
-          .then(() => next.load())
-          .catch(() => {
-            startedKeysRef.current.delete(next.key)
-            idleFailedKeysRef.current.add(next.key)
-          })
-          .finally(() => {
-            if (!cancelled) {
-              scheduleNext(stepDelayMs)
-            }
-          })
+        if (next.kind === 'chunk') {
+          startedKeysRef.current.add(next.item.key)
+          void Promise.resolve()
+            .then(() => next.item.load())
+            .catch(() => {
+              startedKeysRef.current.delete(next.item.key)
+              idleFailedKeysRef.current.add(next.item.key)
+            })
+            .finally(() => {
+              if (!cancelled) {
+                scheduleNext(stepDelayMs)
+              }
+            })
+          return
+        }
+
+        const dedupeKey = next.item.dataKey ?? next.item.key
+        idlePrefetchedDataKeysRef.current.add(dedupeKey)
+        const pending = runDataPrefetch(next.item)
+        void Promise.resolve(pending).finally(() => {
+          if (!cancelled) {
+            scheduleNext(stepDelayMs)
+          }
+        })
       }
 
       if (typeof window.requestIdleCallback === 'function') {
@@ -222,7 +354,7 @@ export function useIdleChunkPreload({
 
     const scheduleNext = (waitMs: number) => {
       if (cancelled) return
-      if (!pickNextItem()) return
+      if (!pickNextTask()) return
       if (!isBackgroundPreloadAllowed()) return
       if (stepTimer !== null || idleHandle !== null) return
 
@@ -256,7 +388,7 @@ export function useIdleChunkPreload({
       document.removeEventListener('visibilitychange', handleResume)
       window.removeEventListener('online', handleResume)
     }
-  }, [enabled, itemsSignature, initialDelayMs, idleTimeoutMs, stepDelayMs])
+  }, [enabled, itemsSignature, initialDelayMs, idleTimeoutMs, stepDelayMs, dataPrefetchCooldownMs, runDataPrefetch])
 
   return useMemo(() => ({ preload, getPreloadProps }), [preload, getPreloadProps])
 }

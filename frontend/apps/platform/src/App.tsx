@@ -39,10 +39,17 @@ import {
 import { ErrorState, FullscreenState, LoadingState, StatusBadge } from '@trada/ui/states'
 import { SessionExpiredDialog } from '@trada/ui/authScreens'
 import { notifySessionRevoked, useIdleSessionGuard } from '@trada/ui/sessionGuard'
+import { clearAllSwrCaches } from '@trada/ui/sessionDataCache'
 import { checkPassAuthSession } from '../../../integrations/passAuthSession'
 
 import { syncBrowserIdentity } from './browserIdentity'
 import { requestErrorMessage, getCurrentAccount, logout, SESSION_EXPIRED_EVENT, type CurrentAccount } from './api'
+import {
+  prefetchMemberDirectoryData,
+  prefetchOrgReportingData,
+  prefetchRoleTemplatesData,
+  prefetchSoftwareAccessData,
+} from './dataCache'
 import { TrustedDevicesPanel } from './components/TrustedDevicesPanel'
 import { ChangeOwnPasswordPanel } from './components/ChangeOwnPasswordPanel'
 import { PASSAUTH_TOAST_EVENT } from './components/toastEvents'
@@ -309,6 +316,8 @@ function PassAuthWorkspace({
   sessionExpired,
 }: PassAuthWorkspaceProps) {
   const [view, setView] = useState<PassAuthView>(initialPassAuthView)
+  const [overviewFlow, setOverviewFlow] = useState<WorkflowChainId>(initialOverviewFlow)
+  const [softwareApp, setSoftwareApp] = useState<ModuleKey>(initialSoftwareApp)
   const preloadItems = useMemo<ChunkPreloadItem[]>(() => {
     const items: ChunkPreloadItem[] = [
       { key: 'feishu-account', load: loadFeishuAccountPage, priority: 1 },
@@ -316,23 +325,41 @@ function PassAuthWorkspace({
     ]
     if (account.isPlatformAdmin) {
       items.push(
-        { key: 'users', load: loadMemberDirectory, priority: 1 },
-        { key: 'roles', load: loadRoleTemplatesView, priority: 1 },
-        { key: 'apps', load: loadSoftwareAccessView, priority: 1 },
-        { key: 'org', load: loadOrgReportingView, priority: 2 },
+        {
+          key: 'users',
+          load: loadMemberDirectory,
+          prefetchData: () => prefetchMemberDirectoryData(account.id),
+          priority: 1,
+        },
+        {
+          key: 'roles',
+          load: loadRoleTemplatesView,
+          prefetchData: () => prefetchRoleTemplatesData(account.id),
+          priority: 1,
+        },
+        {
+          key: 'apps',
+          load: loadSoftwareAccessView,
+          prefetchData: () => prefetchSoftwareAccessData(softwareApp, account.id),
+          priority: 1,
+        },
+        {
+          key: 'org',
+          load: loadOrgReportingView,
+          prefetchData: () => prefetchOrgReportingData(account.id),
+          priority: 2,
+        },
         { key: 'audit', load: loadAuditDiagnosticsView, priority: 2 },
         { key: 'feishu', load: loadFeishuIntegration, priority: 2 },
       )
     }
     return items
-  }, [account.isPlatformAdmin])
+  }, [account.id, account.isPlatformAdmin, softwareApp])
   const { getPreloadProps } = useIdleChunkPreload({
-    enabled: true,
+    enabled: view !== 'overview',
     activeKey: view,
     items: preloadItems,
   })
-  const [overviewFlow, setOverviewFlow] = useState<WorkflowChainId>(initialOverviewFlow)
-  const [softwareApp, setSoftwareApp] = useState<ModuleKey>(initialSoftwareApp)
   const [drawerAccountId, setDrawerAccountId] = useState<string | null>(initialDrawerAccount)
   const [drawerTab, setDrawerTab] = useState<DrawerTab>(initialDrawerTabFromUrl)
   const [drawerExpandedApp, setDrawerExpandedApp] = useState<ModuleKey | null>(null)
@@ -857,6 +884,7 @@ export function App() {
     setLogoutError('')
     try {
       await logout()
+      clearAllSwrCaches()
       notifySessionRevoked()
       const currentPath = `${window.location.pathname}${window.location.search}${window.location.hash}`
       if (isTradaRootNextPath(window.location.pathname) || isLegacyOverviewNextPath(currentPath)) {

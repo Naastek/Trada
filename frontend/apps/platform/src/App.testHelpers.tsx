@@ -1,10 +1,16 @@
 import { useState } from 'react'
 import { render as renderWithTestingLibrary, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { afterEach } from 'vitest'
+import { clearAllSwrCaches } from '@trada/ui/sessionDataCache'
 import { Modal, useConfirmDialog } from '@trada/ui/surfaces'
 import { AppShell } from '@trada/ui/shell'
 import { ToastProvider } from '@trada/ui/toast'
 import { PASSAUTH_TOAST_EVENT } from './components/toastEvents'
+
+afterEach(() => {
+  clearAllSwrCaches()
+})
 
 export function render(
   ui: Parameters<typeof renderWithTestingLibrary>[0],

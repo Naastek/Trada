@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { builtInRuleSet, classify, effectiveItemTypes, effectiveRules, MAX_CLASSIFICATION_TEXT_CHARS, REVIEW_DIR, UNREADABLE_DIR } from './ruleEngine.js'
+import { normalizeInvoiceText } from './invoiceTextNormalizer.js'
+import { builtInRuleSet, classify, effectiveItemTypes, effectiveRules, extractInvoiceLineItems, MAX_CLASSIFICATION_TEXT_CHARS, REVIEW_DIR, UNREADABLE_DIR } from './ruleEngine.js'
 
 const rules = builtInRuleSet()
 const testClassify = (text: string, filename = 'invoice.pdf') => classify(text, filename, filename, rules)
@@ -329,5 +330,144 @@ describe('invoice classification engine', () => {
 
   it('keeps the unreadable empty-text branch unchanged', () => {
     expect(testClassify('')).toMatchObject({ category: UNREADABLE_DIR, status: '待确认', confidence: '无', matched_keywords: [], candidates: [], reason: '未提取到票面文本（扫描件/OFD 需 OCR 或转换），无法按票面内容自动分类' })
+  })
+
+  it('prefers matched VAT line-item names over seller company names while keeping context resolvers and true line-item conflicts', () => {
+    const customRules = {
+      ...builtInRuleSet(),
+      item_types: effectiveItemTypes([{
+        original_key: '高速费',
+        key: '高速费',
+        default_category: '交通费',
+        context_sensitive: false,
+        context_categories: [],
+        keywords: ['通行费'],
+        note: '',
+      }]),
+    }
+
+    expect(classify(
+      '电子发票（普通发票） 销售方：上海沪宁高速公路（上海段）发展有限公司 项目名称 *生产生活服务*通行费 沪ACM5892 5.25',
+      'toll.pdf',
+      'test',
+      customRules,
+    )).toMatchObject({
+      category: '交通费',
+      status: '已分类',
+      matched_keywords: ['通行费'],
+      candidates: ['交通费'],
+    })
+
+    expect(testClassify('销售方：上海某某大酒店有限公司 项目名称 *餐饮服务*餐费 200.00')).toMatchObject({
+      category: '招待费',
+      status: '已分类',
+      matched_keywords: ['餐费', '餐饮服务'],
+    })
+
+    expect(testClassify('销售方：上海某某大酒店有限公司 项目名称 *餐饮服务*餐费 备注：出差用餐 200.00')).toMatchObject({
+      category: '差旅费',
+      status: '已分类',
+      reason: '业务用途关键词已确定分类：出差',
+    })
+
+    expect(testClassify('项目名称 *餐饮服务*餐费 200.00 *住宿服务*住宿费 500.00')).toMatchObject({
+      category: REVIEW_DIR,
+      status: '待确认',
+      candidates: ['差旅费', '招待费'],
+    })
+
+    expect(testClassify('销售方：顺丰速运有限公司 项目名称 *现代服务*服务费 20.00')).toMatchObject({
+      category: REVIEW_DIR,
+      status: '待确认',
+      matched_keywords: [],
+      reason: '开票项目未命中任何分类规则，请人工确认',
+    })
+  })
+
+  it('normalizes Kangxi radicals and CJK radical supplements into standard Han characters', () => {
+    expect(normalizeInvoiceText('2026年07⽉10⽇ *⽣产⽣活服务*通⾏费 客⻋ ⻝品 ⻔票')).toBe('2026年07月10日 *生产生活服务*通行费 客车 食品 门票')
+    expect(testClassify('项目名称\n*⽣产⽣活服务*通⾏费 \t客⻋ \t次 \t32.04 \t3% \t0.96')).toMatchObject({
+      category: '车辆费',
+      status: '已分类',
+      matched_keywords: ['通行费'],
+    })
+  })
+
+  it('reconstructs wrapped multi-line VAT line items and strips glued table columns', () => {
+    expect(extractInvoiceLineItems([
+      '项目名称 单 价 数 量 金 额 税率/征收率 税 额',
+      '*交通运输服务*客运服 61.84 1 61.84 3% 1.86',
+      '务费',
+      '合 计 61.84 ¥ 1.86',
+    ].join('\n'))).toEqual([
+      { taxCategory: '交通运输服务', itemName: '客运服务费', raw: '*交通运输服务*客运服务费' },
+    ])
+
+    expect(extractInvoiceLineItems([
+      '*生产生活服务*代收通行 ***           ***           1        24.0     24.00      不征税',
+      '费',
+      '合计 ¥24.00',
+    ].join('\n'))).toEqual([
+      { taxCategory: '生产生活服务', itemName: '代收通行费', raw: '*生产生活服务*代收通行费' },
+    ])
+
+    expect(extractInvoiceLineItems([
+      '*生产生活服务*停车无平方米                1   22.94     22.94     9%                2.06',
+      '费',
+      '合计 ¥22.94',
+    ].join('\n'))).toEqual([
+      { taxCategory: '生产生活服务', itemName: '停车费', raw: '*生产生活服务*停车费' },
+    ])
+
+    expect(extractInvoiceLineItems([
+      '*金融服务*航空旅客人身 ** 单 1 37.74 37.74 6% 2.26',
+      '意外伤害保险（互联网）',
+      '¥37.74 ¥2.26',
+    ].join('\n'))).toEqual([
+      { taxCategory: '金融服务', itemName: '航空旅客人身意外伤害保险(互联网)', raw: '*金融服务*航空旅客人身意外伤害保险(互联网)' },
+    ])
+
+    expect(extractInvoiceLineItems([
+      '*供电*扫码换电-电费',
+      '度',
+      '67.5',
+    ].join('\n'))).toEqual([
+      { taxCategory: '供电', itemName: '扫码换电-电费', raw: '*供电*扫码换电-电费' },
+    ])
+  })
+
+  it('routes unmatched structured line items to manual review instead of falling back to seller names', () => {
+    expect(testClassify('销售方：某某大酒店有限公司\n*纸制品*一次性纸杯 10.00')).toMatchObject({
+      category: REVIEW_DIR,
+      status: '待确认',
+      matched_keywords: [],
+      reason: '开票项目未命中任何分类规则，请人工确认',
+    })
+  })
+
+  it('classifies EV battery swap invoices with fuel/charging under vehicle expenses instead of utilities', () => {
+    expect(testClassify('销售方：武汉蔚来能源有限公司\n*供电*扫码换电-电费\n度\n67.5')).toMatchObject({
+      category: '车辆费',
+      status: '已分类',
+      matched_keywords: ['扫码换电-电费'],
+    })
+    expect(testClassify('销售方：武汉蔚来能源有限公司\n*供电*扫码换电-服务费\n度\n67.5')).toMatchObject({
+      category: '车辆费',
+      status: '已分类',
+      matched_keywords: ['扫码换电-服务费'],
+    })
+  })
+
+  it('classifies high-purity tax categories and wrapped travel/logistics line items accurately', () => {
+    expect(testClassify('*酒*口子窖五年型兼香 300.00')).toMatchObject({ category: '招待费', status: '已分类' })
+    expect(testClassify('*烟草制品*烟 200.00')).toMatchObject({ category: '招待费', status: '已分类' })
+    expect(testClassify('*预付卡销售*京东E卡 500.00')).toMatchObject({ category: '招待费', status: '已分类' })
+    expect(testClassify('*电信服务*通信服务费 100.00')).toMatchObject({ category: '通讯费', status: '已分类' })
+    expect(testClassify('*交通运输服务*运输费 50.00')).toMatchObject({ category: '快递费', status: '已分类' })
+    expect(testClassify('*生产生活服务*配送服务 18.00')).toMatchObject({ category: '快递费', status: '已分类' })
+    expect(testClassify('*金融服务*航空旅客人身 ** 单 1 37.74 37.74 6% 2.26\n意外伤害保险（互联网）')).toMatchObject({
+      category: '差旅费',
+      status: '已分类',
+    })
   })
 })

@@ -1,4 +1,4 @@
-import { createSessionSwrCache, type SessionSwrCache } from '../../../integrations/folioCatalog/sessionDataCache'
+import { createSessionSwrCache, type SessionSwrCache } from '@trada/ui/sessionDataCache'
 import type {
   PactaBootstrapResponse,
   PactaContractAmountItemView,

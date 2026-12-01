@@ -7,7 +7,8 @@ import { invoiceGroupLabel, type InvoiceApprovalGroup } from './invoiceApprovalG
 
 export function previewFromItems(items: BatchItemForExport[], actor: ExpensesActor, invoiceGroups: InvoiceApprovalGroup[] = [], categoryOptions?: Record<string, string>, attachmentCount = 0) {
   const invoices = exportRows(items)
-  const groupByItem = new Map(invoiceGroups.flatMap((group, index) => group.itemIds.map((id) => [id, { groupId: group.id, groupLabel: invoiceGroupLabel(index) }] as const)))
+  const activeGroups = invoiceGroups.filter((group) => group.itemIds.length > 0)
+  const groupByItem = new Map(activeGroups.flatMap((group, index) => group.itemIds.map((id) => [id, { groupId: group.id, groupLabel: invoiceGroupLabel(index) }] as const)))
   const groups = new Map<string, { category: string; amountCents: number; invoiceCount: number; groupId?: string; groupLabel?: string }>()
   let specialVatCount = 0
   let specialVatTaxCents = 0

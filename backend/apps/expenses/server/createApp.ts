@@ -30,7 +30,7 @@ import { registerExpensesBatchRoutes } from './registerExpensesBatchRoutes.js'
 import { registerExpensesFeishuRoutes } from './registerExpensesFeishuRoutes.js'
 import { registerExpensesRuleRoutes } from './registerExpensesRuleRoutes.js'
 
-export { assertBatchInformationConfirmed,assertBatchUploadTotalSize,assertNoDuplicateInvoices,assertNoOpenBatchExceptions,buildExpensePdf,buildExpenseWorkbook,buildFeishuExpensePdf,createBatchUpload,exportRows,FEISHU_PDF_IMAGE_COMPRESSION,FEISHU_PDF_TARGET_BYTES,MAX_REQUEST_UPLOAD_BYTES,reimbursementDate,storedFilename,validateFeishuMappingTarget } from './expensesFields.js'
+export { assertBatchInformationConfirmed,assertBatchUploadTotalSize,assertNoDuplicateInvoices,assertNoOpenBatchExceptions,buildExpensePdf,buildExpenseWorkbook,buildFeishuExpensePdf,createBatchUpload,exportRows,FEISHU_PDF_IMAGE_COMPRESSION,FEISHU_PDF_TARGET_BYTES,formatInvoiceAttachmentsSummary,isPdfMergeableMediaType,MAX_REQUEST_UPLOAD_BYTES,planExpensePdfPagination,planStandaloneInvoiceAttachments,reimbursementDate,storedAttachmentMediaType,storedFilename,validateFeishuMappingTarget } from './expensesFields.js'
 
 export function resolveDefaultPdfFontPath(): string {
   for (const candidate of [

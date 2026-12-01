@@ -751,8 +751,137 @@ describe('Expenses rule repository', () => {
     }], [{
       id: 'too-many', kind: 'itinerary', originalFilename: '超额行程单.pdf', storedPath: '/tmp/too-many.pdf',
       storedSizeBytes: 1, mediaType: 'application/pdf', contentSha256: 'too-many',
-    }], actor)).toThrow('最多只能保存 20 个行程单附件')
+    }], actor)).toThrow('最多只能保存 20 个整单附件')
     expect(repository.getBatchDetail(batch.id, actor.authUserId)?.items).toEqual([])
     expect(repository.getBatchDetail(batch.id, actor.authUserId)?.attachments).toHaveLength(20)
+  })
+
+  it('clears incompatible matched item types on manual category changes while keeping compatible and railway markers', async () => {
+    directory = await mkdtemp(join(tmpdir(), 'expenses-repository-'))
+    repository = createRepository({ sqlitePath: join(directory, 'rules.sqlite') })
+    const actor = { authUserId: 'operator-1', displayName: 'Operator' }
+    const batch = repository.createBatch('改类目清理旧标签', actor)
+    repository.addBatchItems(batch.id, actor.authUserId, [
+      {
+        id: 'swap-single', kind: 'invoice', originalFilename: '换电1.pdf', storedPath: '/tmp/swap-single.pdf', storedSizeBytes: 1,
+        mediaType: 'application/pdf', contentSha256: 'swap-single', invoiceIdentity: null,
+        extractedText: '*供电*扫码换电-电费', extractedTextExcerpt: '*供电*扫码换电-电费',
+        matchedItemTypeKeys: ['租赁物业'], classificationCategory: '其他', classificationStatus: 'auto', reimbursementPerson: actor.displayName,
+      },
+      {
+        id: 'swap-bulk', kind: 'invoice', originalFilename: '换电2.pdf', storedPath: '/tmp/swap-bulk.pdf', storedSizeBytes: 1,
+        mediaType: 'application/pdf', contentSha256: 'swap-bulk', invoiceIdentity: null,
+        extractedText: '*供电*扫码换电-电费', extractedTextExcerpt: '*供电*扫码换电-电费',
+        matchedItemTypeKeys: ['租赁物业'], classificationCategory: '其他', classificationStatus: 'auto', reimbursementPerson: actor.displayName,
+      },
+      {
+        id: 'toll-keep', kind: 'invoice', originalFilename: '高速.pdf', storedPath: '/tmp/toll-keep.pdf', storedSizeBytes: 1,
+        mediaType: 'application/pdf', contentSha256: 'toll-keep', invoiceIdentity: null,
+        extractedText: '*生产生活服务*通行费', extractedTextExcerpt: '*生产生活服务*通行费',
+        matchedItemTypeKeys: ['高速费'], classificationCategory: '其他', classificationStatus: 'auto', reimbursementPerson: actor.displayName,
+      },
+      {
+        id: 'railway-marker', kind: 'invoice', originalFilename: '火车票.pdf', storedPath: '/tmp/railway-marker.pdf', storedSizeBytes: 1,
+        mediaType: 'application/pdf', contentSha256: 'railway-marker', invoiceIdentity: null,
+        extractedText: '铁路电子客票', extractedTextExcerpt: '铁路电子客票',
+        matchedItemTypeKeys: ['租赁物业', '铁路电子客票'], classificationCategory: '其他', classificationStatus: 'auto', reimbursementPerson: actor.displayName,
+      },
+    ], actor)
+
+    const single = repository.updateBatchItem(batch.id, 'swap-single', { classification_category: '市内交通费' }, actor, new Set(['市内交通费', '交通费', '其他']))
+    expect(single.item).toMatchObject({ id: 'swap-single', classification_category: '市内交通费', classification_status: 'confirmed', matched_item_type_keys: [] })
+
+    const bulk = repository.reclassifyBatchItems(batch.id, { item_ids: ['swap-bulk', 'toll-keep', 'railway-marker'], category: '交通费' }, actor, new Set(['市内交通费', '交通费', '其他']))
+    expect(bulk.items).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: 'swap-bulk', classification_category: '交通费', matched_item_type_keys: [] }),
+      expect.objectContaining({ id: 'toll-keep', classification_category: '交通费', matched_item_type_keys: ['高速费'] }),
+      expect.objectContaining({ id: 'railway-marker', classification_category: '交通费', matched_item_type_keys: ['铁路电子客票'] }),
+    ]))
+  })
+
+  it('refreshes stale matched item types on confirmed draft items during rule reclassification without overwriting their category', async () => {
+    directory = await mkdtemp(join(tmpdir(), 'expenses-repository-'))
+    repository = createRepository({ sqlitePath: join(directory, 'rules.sqlite') })
+    const actor = { authUserId: 'operator-1', displayName: 'Operator' }
+    const batch = repository.createBatch('规则刷新确认项标签', actor)
+    repository.addBatchItems(batch.id, actor.authUserId, [
+      {
+        id: 'confirmed-stale', kind: 'invoice', originalFilename: '换电旧标签.pdf', storedPath: '/tmp/confirmed-stale.pdf', storedSizeBytes: 1,
+        mediaType: 'application/pdf', contentSha256: 'confirmed-stale', invoiceIdentity: null,
+        extractedText: '*供电*扫码换电-电费度 69', extractedTextExcerpt: '*供电*扫码换电-电费度 69',
+        matchedItemTypeKeys: ['租赁物业'], classificationCategory: '市内交通费', classificationStatus: 'confirmed', reimbursementPerson: actor.displayName,
+      },
+      {
+        id: 'confirmed-cleared', kind: 'invoice', originalFilename: '手动清空标签.pdf', storedPath: '/tmp/confirmed-cleared.pdf', storedSizeBytes: 1,
+        mediaType: 'application/pdf', contentSha256: 'confirmed-cleared', invoiceIdentity: null,
+        extractedText: '*供电*扫码换电-电费度 69', extractedTextExcerpt: '*供电*扫码换电-电费度 69',
+        matchedItemTypeKeys: [], classificationCategory: '市内交通费', classificationStatus: 'confirmed', reimbursementPerson: actor.displayName,
+      },
+    ], actor)
+
+    expect(repository.reclassifyRuleAffectedInvoices(actor, 'startup')).toBe(0)
+    expect(repository.getBatchDetail(batch.id, actor.authUserId)?.items).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: 'confirmed-stale', classification_category: '市内交通费', classification_status: 'confirmed', matched_item_type_keys: ['车辆相关费用'] }),
+      expect.objectContaining({ id: 'confirmed-cleared', classification_category: '市内交通费', classification_status: 'confirmed', matched_item_type_keys: [] }),
+    ]))
+  })
+
+  it('stores per-invoice attachments, cascades cleanup on invoice deletion, and remaps batch_item_id on revision copy', async () => {
+    directory = await mkdtemp(join(tmpdir(), 'expenses-repository-'))
+    repository = createRepository({ sqlitePath: join(directory, 'rules.sqlite') })
+    const actor = { authUserId: 'operator-1', displayName: 'Operator' }
+    const batch = repository.createBatch('单票附件测试', actor)
+    repository.addBatchItems(batch.id, actor.authUserId, [
+      {
+        id: 'inv-1', kind: 'invoice', originalFilename: '发票1.pdf', storedPath: join(directory, 'inv-1.pdf'), storedSizeBytes: 100,
+        mediaType: 'application/pdf', contentSha256: 'hash-inv-1', invoiceIdentity: null,
+        extractedText: '餐饮服务', extractedTextExcerpt: '餐饮服务', classificationCategory: '招待费', classificationStatus: 'confirmed', reimbursementPerson: actor.displayName,
+      },
+      {
+        id: 'inv-2', kind: 'invoice', originalFilename: '发票2.pdf', storedPath: join(directory, 'inv-2.pdf'), storedSizeBytes: 100,
+        mediaType: 'application/pdf', contentSha256: 'hash-inv-2', invoiceIdentity: null,
+        extractedText: '交通费', extractedTextExcerpt: '交通费', classificationCategory: '交通费', classificationStatus: 'confirmed', reimbursementPerson: actor.displayName,
+      },
+    ], actor)
+
+    const savedItemAtts = repository.addBatchItemAttachments(batch.id, 'inv-1', actor.authUserId, [
+      { id: 'att-i1', kind: 'itinerary', originalFilename: '截图.png', storedPath: join(directory, 'att-i1.png'), storedSizeBytes: 50, mediaType: 'image/png', contentSha256: 'h1' },
+      { id: 'att-i2', kind: 'itinerary', originalFilename: '清单.xlsx', storedPath: join(directory, 'att-i2.xlsx'), storedSizeBytes: 60, mediaType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', contentSha256: 'h2' },
+    ], actor)
+    expect(savedItemAtts).toEqual([
+      expect.objectContaining({ id: 'att-i1', batch_item_id: 'inv-1' }),
+      expect.objectContaining({ id: 'att-i2', batch_item_id: 'inv-1' }),
+    ])
+    const savedBatchAtts = repository.addBatchAttachments(batch.id, actor.authUserId, [
+      { id: 'att-b1', kind: 'itinerary', originalFilename: '整单说明.docx', storedPath: join(directory, 'att-b1.docx'), storedSizeBytes: 70, mediaType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', contentSha256: 'h3' },
+    ], actor)
+    expect(savedBatchAtts[0]).toMatchObject({ id: 'att-b1', batch_item_id: null })
+
+    // Deleting inv-2 does not touch inv-1's attachments, while deleting inv-1 cascades its attachments.
+    repository.addBatchItemAttachments(batch.id, 'inv-2', actor.authUserId, [
+      { id: 'att-i3', kind: 'itinerary', originalFilename: '票2附件.txt', storedPath: join(directory, 'att-i3.txt'), storedSizeBytes: 20, mediaType: 'text/plain', contentSha256: 'h4' },
+    ], actor)
+    const deletion = repository.beginBatchItemDeletion(batch.id, 'inv-2', actor)
+    expect(deletion.storedPaths).toEqual([join(directory, 'inv-2.pdf'), join(directory, 'att-i3.txt')])
+    repository.deleteMarkedBatchItem(batch.id, 'inv-2', actor)
+    expect(repository.getBatchDetail(batch.id, actor.authUserId)?.attachments.map((entry) => entry.id)).toHaveLength(3)
+    expect(repository.getBatchDetail(batch.id, actor.authUserId)?.attachments.map((entry) => entry.id)).toEqual(expect.arrayContaining(['att-i1', 'att-i2', 'att-b1']))
+
+    // Revision copy remaps per-invoice attachments to the new invoice ID while keeping batch-level attachments null.
+    repository.beginBatchExport(batch.id, actor.authUserId)
+    repository.markBatchSubmitted(batch.id, actor.authUserId)
+    repository.prepareBatchRevision(batch.id, 'rev-batch', join(directory, 'rev'), {
+      sourceSubmissionId: 'sub-1', connectionId: 'conn-1', approvalCode: 'code-1', serialNumber: 'SN-1', returnReason: '补材料',
+    }, actor)
+    repository.finalizeBatchRevision('rev-batch', actor)
+    const revised = repository.getBatchDetail('rev-batch', actor.authUserId)!
+    expect(revised.items).toHaveLength(1)
+    const revisedInvoiceId = revised.items[0]!.id
+    expect(revisedInvoiceId).not.toBe('inv-1')
+    expect(revised.attachments).toEqual(expect.arrayContaining([
+      expect.objectContaining({ original_filename: '截图.png', batch_item_id: revisedInvoiceId }),
+      expect.objectContaining({ original_filename: '清单.xlsx', batch_item_id: revisedInvoiceId }),
+      expect.objectContaining({ original_filename: '整单说明.docx', batch_item_id: null }),
+    ]))
   })
 })

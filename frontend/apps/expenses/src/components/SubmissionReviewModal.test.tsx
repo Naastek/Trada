@@ -620,4 +620,110 @@ describe('SubmissionReviewModal', () => {
     rerender(<SubmissionReviewModal {...props} items={[{ ...firstItem, amount_cents: null }]} />)
     expect(within(screen.getByLabelText('Excel 明细')).getByRole('button', { name: '待补充' })).toBeInTheDocument()
   })
+
+  it('orders detail-row connect fields above top-level connect fields and collapses optional unselected top-level connect by default', () => {
+    const onConnectSelectionChange = vi.fn()
+    const layeredPreview = {
+      ...preview,
+      connectFields: [
+        {
+          widgetId: 'top-connect',
+          selectionKey: 'top-connect',
+          name: '关联审批',
+          required: false,
+          placement: 'topLevel' as const,
+          categories: [],
+          options: [
+            { instanceCode: 'top-1', approvalCode: 'general', approvalName: '通用审批', title: '专项预算', serialId: 'TOP001', status: 'approved', startTime: '', endTime: '' },
+          ],
+        },
+        {
+          widgetId: 'activity-connect',
+          selectionKey: 'activity-connect:entertainment:group-1',
+          groupId: 'group-1',
+          name: '招待费 · 发票组 1 → 活动经费申请',
+          required: true,
+          placement: 'detailRow' as const,
+          categories: ['招待费'],
+          selectedInstanceCode: 'act-1',
+          selectedLabel: '活动经费申请 #ACT001',
+          options: [
+            { instanceCode: 'act-1', approvalCode: 'activity', approvalName: '活动经费申请', title: '客户晚宴', serialId: 'ACT001', status: 'approved', startTime: '', endTime: '' },
+          ],
+        },
+        {
+          widgetId: 'travel-connect',
+          selectionKey: 'travel-connect:travel',
+          name: '差旅费 → 出差申请',
+          required: true,
+          placement: 'detailRow' as const,
+          categories: ['差旅费'],
+          options: [
+            { instanceCode: 'trv-1', approvalCode: 'travel', approvalName: '出差申请', title: '上海出差', serialId: 'TRV001', status: 'approved', startTime: '', endTime: '' },
+          ],
+        },
+      ],
+    }
+
+    renderModal({ connectSelections: {}, items: [firstItem], onConnectSelectionChange, preview: layeredPreview })
+
+    const connectSection = screen.getByRole('region', { name: '关联审批' })
+    const detailSection = within(connectSection).getByLabelText('明细行关联审批')
+    const topLevelSection = within(connectSection).getByLabelText('整单关联审批（选填）')
+
+    // 明细行关联必须在整单关联上方
+    expect(detailSection.compareDocumentPosition(topLevelSection) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+
+    // 明细行分组项显示清晰只读核对，未分组明细行标明「费用类型（明细行）→ 审批名」
+    expect(detailSection).toHaveTextContent('招待费 · 组 1 → 活动经费申请 #ACT001')
+    expect(within(detailSection).getByRole('combobox', { name: '选择差旅费（明细行）→ 出差申请' })).toBeInTheDocument()
+
+    // 顶层非必填且未选中时默认折叠，不直接展示下拉框
+    expect(within(topLevelSection).queryByRole('combobox')).not.toBeInTheDocument()
+    const expandButton = within(topLevelSection).getByRole('button', { name: '展开填写' })
+    fireEvent.click(expandButton)
+
+    // 展开后可选择顶层整单关联审批
+    const topSelect = within(topLevelSection).getByRole('combobox', { name: '选择整单关联审批（选填）' })
+    selectChoice(topSelect, 'top-1')
+    expect(onConnectSelectionChange).toHaveBeenCalledWith('top-connect', 'top-1')
+  })
+
+  it('keeps required top-level connect expanded and marks missing grouped detail bindings clearly', () => {
+    const requiredTopPreview = {
+      ...preview,
+      connectFields: [
+        {
+          widgetId: 'top-connect',
+          selectionKey: 'top-connect',
+          name: '关联审批',
+          required: true,
+          placement: 'topLevel' as const,
+          categories: [],
+          options: [
+            { instanceCode: 'top-1', approvalCode: 'general', approvalName: '通用审批', title: '预算申请', serialId: 'TOP001', status: 'approved', startTime: '', endTime: '' },
+          ],
+        },
+        {
+          widgetId: 'activity-connect',
+          selectionKey: 'activity-connect:entertainment:group-2',
+          groupId: 'group-2',
+          name: '招待费 · 组 1 → 活动经费申请',
+          required: true,
+          placement: 'detailRow' as const,
+          categories: ['招待费'],
+          options: [],
+        },
+      ],
+    }
+
+    renderModal({ connectSelections: {}, items: [firstItem], preview: requiredTopPreview })
+
+    const detailSection = screen.getByLabelText('明细行关联审批')
+    expect(detailSection).toHaveTextContent('未绑定审批，请关闭窗口并在分类审核看板为该组选择关联审批')
+
+    const topLevelSection = screen.getByLabelText('整单关联审批')
+    expect(within(topLevelSection).queryByRole('button', { name: '展开填写' })).not.toBeInTheDocument()
+    expect(within(topLevelSection).getByRole('combobox', { name: '选择整单关联审批' })).toBeInTheDocument()
+  })
 })

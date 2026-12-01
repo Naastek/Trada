@@ -170,6 +170,7 @@ describe('Expenses API', { timeout: 30_000 }, () => {
       '发票类型',
       '税额',
       '备注',
+      '发票附件',
     ])
     expect(sheet.getRow(2).values).toEqual([
       undefined,
@@ -181,6 +182,7 @@ describe('Expenses API', { timeout: 30_000 }, () => {
       '普通发票',
       undefined,
       '客户资料寄送',
+      '',
     ])
     const rows = sheet.getColumn(3).values.slice(2)
     expect(rows).toEqual(['scan.pdf', 'taxi.pdf'])
@@ -249,4 +251,67 @@ describe('Expenses API', { timeout: 30_000 }, () => {
     const detail = await api.get(`/api/batches/${batchId}`).expect(200)
     expect(detail.body.items[0]).not.toHaveProperty('reimbursement_person')
   })
+
+  it('uploads per-invoice attachments in multiple formats, enforces safe download headers, and aligns exported PDF page numbers with Excel', async () => {
+    const api = request(await testServers.listen(app()))
+    const batchId = (await api.post('/api/batches').send({ title: '发票附件导出' }).expect(201)).body.batch.id as string
+    const uploaded = await api.post(`/api/batches/${batchId}/items`)
+      .attach('files', await pdf('courier'), 'invoice-1.pdf')
+      .expect(201)
+    const itemId = uploaded.body.items[0].id as string
+    await api.patch(`/api/batches/${batchId}/items/${itemId}`).send({ classification_category: '快递费', amount: 88 }).expect(200)
+
+    const pngBuffer = Buffer.from([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+      0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+      0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+      0x08, 0x02, 0x00, 0x00, 0x00, 0x90, 0x77, 0x53, 0xde,
+      0x00, 0x00, 0x00, 0x0c, 0x49, 0x44, 0x41, 0x54,
+      0x08, 0xd7, 0x63, 0xf8, 0xcf, 0xc0, 0x00, 0x00,
+      0x03, 0x01, 0x01, 0x00, 0x18, 0xdd, 0x8d, 0xb0,
+      0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44,
+      0xae, 0x42, 0x60, 0x82,
+    ])
+    const docxBuffer = Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00])
+    const extraPdf = await pdf('EXTRA PROOF PDF')
+
+    await api.post(`/api/batches/${batchId}/items/${itemId}/attachments`)
+      .attach('files', Buffer.from('not-zip'), 'spoof.docx')
+      .expect(400)
+
+    const attachResponse = await api.post(`/api/batches/${batchId}/items/${itemId}/attachments`)
+      .attach('files', pngBuffer, 'pay.png')
+      .attach('files', extraPdf, 'proof.pdf')
+      .attach('files', docxBuffer, 'memo.docx')
+      .expect(201)
+    expect(attachResponse.body.attachments).toHaveLength(3)
+    expect(attachResponse.body.attachments.every((entry: { batch_item_id: string | null }) => entry.batch_item_id === itemId)).toBe(true)
+
+    const pngAtt = attachResponse.body.attachments.find((entry: { original_filename: string }) => entry.original_filename === 'pay.png')
+    const docxAtt = attachResponse.body.attachments.find((entry: { original_filename: string }) => entry.original_filename === 'memo.docx')
+    const pngDownload = await api.get(`/api/batches/${batchId}/attachments/${pngAtt.id}/file`).expect(200)
+    expect(pngDownload.headers['content-disposition']).toMatch(/^inline;/u)
+    expect(pngDownload.headers['x-content-type-options']).toBe('nosniff')
+    const docxDownload = await api.get(`/api/batches/${batchId}/attachments/${docxAtt.id}/file`).expect(200)
+    expect(docxDownload.headers['content-disposition']).toMatch(/^attachment;/u)
+    expect(docxDownload.headers['x-content-type-options']).toBe('nosniff')
+
+    const xlsxRes = await api.get(`/api/batches/${batchId}/export.xlsx`).buffer(true).parse((response, callback) => {
+      const chunks: Buffer[] = []
+      response.on('data', (chunk: Buffer) => chunks.push(chunk))
+      response.on('end', () => callback(null, Buffer.concat(chunks)))
+    }).expect(200)
+    const workbook = new ExcelJS.Workbook()
+    await workbook.xlsx.load(xlsxRes.body)
+    const sheet = workbook.getWorksheet('报销台账')!
+    expect(sheet.getRow(2).getCell(9).value).toBe('PDF第2页（pay.png）；PDF第3页（proof.pdf）；独立附件：序号01-memo.docx')
+
+    const pdfRes = await api.get(`/api/batches/${batchId}/export.pdf`).buffer(true).parse((response, callback) => {
+      const chunks: Buffer[] = []
+      response.on('data', (chunk: Buffer) => chunks.push(chunk))
+      response.on('end', () => callback(null, Buffer.concat(chunks)))
+    }).expect(200)
+    const mergedPdf = await PDFDocument.load(pdfRes.body)
+    expect(mergedPdf.getPageCount()).toBe(3)
+  }, 15_000)
 })

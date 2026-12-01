@@ -1,5 +1,6 @@
 import builtInItemTypes from './data/itemTypes.json' with { type: 'json' }
 import builtInRules from './data/rules.json' with { type: 'json' }
+import { normalizeInvoiceText } from './invoiceTextNormalizer.js'
 import { isRailwayElectronicTicketText } from './railwayTicket.js'
 
 export interface RuleCategory { name: string; form: string; required_attachments: string[]; note?: string }
@@ -43,7 +44,7 @@ export function legacyCategoryAliases(customCategories: CustomCategory[] = []) {
 export function canonicalCategoryName(name: string, aliases: ReadonlyMap<string, string> = LEGACY_CATEGORY_MAP) { return aliases.get(name) ?? name }
 export function builtInItemTypeSet(): ItemType[] { return clone(builtInItemTypes.item_types) as ItemType[] }
 export function builtInRuleSet(): RuleSet { return { ...(clone(builtInRules) as Omit<RuleSet, 'item_types'>), item_types: builtInItemTypeSet() } }
-export function normalizeText(text: string): string { return text.replace(/\s+/g, ' ').trim() }
+export function normalizeText(text: string): string { return normalizeInvoiceText(text).replace(/\s+/g, ' ').trim() }
 
 function normalizeFolderSignal(value: string) {
   return value
@@ -164,8 +165,67 @@ function matchedKeywords(text: string, keywords: string[]) {
   }
 }
 
+export interface InvoiceLineItem {
+  taxCategory: string
+  itemName: string
+  raw: string
+}
+
+const TAX_CATEGORY_TAG_RE = /\*(\p{Script=Han}[^*\r\n\s]{0,29})\*/gu
+const LINE_ITEM_TRAILING_COLUMN_RE = /(?:\t|\s{2,}|\s+(?:[-+]?\d|\*{2,}|[¥￥]|不征税|免税|备注[:：]|合\s*计|价\s*税\s*合\s*计|销\s*售\s*方|购\s*买\s*方|[京津沪渝冀豫云辽黑湘皖鲁新苏浙赣鄂桂甘晋蒙陕吉闽贵粤青藏川宁琼][A-Z][A-Z0-9]{4,6}\b|(?:次|个|单|项|份|天|晚|度|元|张|套|瓶|盒|箱|批|升|千克|公斤|米|平方米|台|件|根|包|袋|罐|支|把|本|卷|无)(?:\s|$))|[¥￥]).*$/u
+const LINE_ITEM_GLUED_SUFFIX_RE = /(?:无平方米|无次|无项)$/u
+const LINE_ITEM_CONTINUATION_STOP_RE = /^(?:合\s*计|价\s*税\s*合\s*计|备\s*注|开\s*票\s*人|出\s*行\s*人|购\s*买\s*方|销\s*售\s*方|名\s*称|统\s*一\s*社\s*会|发\s*票\s*号\s*码|开\s*票\s*日\s*期|项\s*目\s*名\s*称|规\s*格\s*型\s*号|行\s*程\s*信\s*息|不\s*动\s*产\s*地\s*址|[¥￥]|[-+]?\d)/u
+const LINE_ITEM_STANDALONE_UNIT_RE = /^(?:次|个|单|项|份|天|晚|度|元|张|套|瓶|盒|箱|批|升|千克|公斤|米|平方米|台|件|根|包|袋|罐|支|把|本|卷|无|块|听|杯|碗|盘|斤|两|克)$/u
+
+function cleanLineItemName(fragment: string): string {
+  return fragment
+    .replace(LINE_ITEM_TRAILING_COLUMN_RE, '')
+    .trim()
+    .replace(LINE_ITEM_GLUED_SUFFIX_RE, '')
+    .trim()
+}
+
+function isLineItemContinuation(line: string): boolean {
+  const trimmed = line.trim()
+  if (!trimmed || trimmed.length > 24) return false
+  if (trimmed.includes('*') || trimmed.includes('\t')) return false
+  if (LINE_ITEM_CONTINUATION_STOP_RE.test(trimmed)) return false
+  if (LINE_ITEM_STANDALONE_UNIT_RE.test(trimmed)) return false
+  if (/\s+[-+]?\d+(?:\.\d+)?%?/.test(trimmed) || /[¥￥]/.test(trimmed)) return false
+  return /\p{Script=Han}/u.test(trimmed)
+}
+
+export function extractInvoiceLineItems(text: string): InvoiceLineItem[] {
+  const normalized = normalizeInvoiceText(text)
+  const lines = normalized.split(/\r?\n/u)
+  const items: InvoiceLineItem[] = []
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index]!
+    const matches = [...line.matchAll(TAX_CATEGORY_TAG_RE)]
+    if (!matches.length) continue
+    for (let matchIndex = 0; matchIndex < matches.length; matchIndex += 1) {
+      const current = matches[matchIndex]!
+      const taxCategory = current[1]!
+      const contentStart = (current.index ?? 0) + current[0].length
+      const contentEnd = matches[matchIndex + 1]?.index ?? line.length
+      let itemName = cleanLineItemName(line.slice(contentStart, contentEnd))
+      if (matches.length === 1) {
+        let consumed = 0
+        while (consumed < 2 && index + 1 < lines.length && isLineItemContinuation(lines[index + 1]!)) {
+          index += 1
+          consumed += 1
+          itemName += lines[index]!.trim()
+        }
+      }
+      if (!itemName) continue
+      items.push({ taxCategory, itemName, raw: `*${taxCategory}*${itemName}` })
+    }
+  }
+  return items
+}
+
 export function classify(text: string, filename: string, source: string, rules: RuleSet, userCategoryFolders: string[] = []): ClassificationResult {
-  const classificationText = text.slice(0, MAX_CLASSIFICATION_TEXT_CHARS)
+  const classificationText = normalizeInvoiceText(text.slice(0, MAX_CLASSIFICATION_TEXT_CHARS))
   const normalizedText = normalizeText(classificationText)
   const compactJoined = normalizedText.replace(/\s+/gu, '')
   const tollInvoiceStructure = ['车牌号', '车辆类型', '通行日期起', '通行日期止'].every((marker) => compactJoined.includes(marker))
@@ -192,7 +252,12 @@ export function classify(text: string, filename: string, source: string, rules: 
     return result(REVIEW_DIR, '待确认', '低', sortedFolderNames([...base.matched_keywords, folder]), sortedFolderNames([...base.candidates, base.category, folder].filter((name) => !RESERVED_CATEGORY_NAMES.has(name))), '分类文件夹与当前规则结果不一致，需要人工确认')
   }
   const resolverHits = rules.context_resolvers.map((resolver) => ({ category: resolver.category, keywords: resolver.keywords.filter((word) => classificationText.includes(word)) })).filter((resolver) => resolver.keywords.length)
-  const keywordMatches = matchedKeywords(joined, rules.item_types.flatMap((itemType) => itemType.keywords))
+  const allKeywords = rules.item_types.flatMap((itemType) => itemType.keywords)
+  const lineItems = extractInvoiceLineItems(classificationText)
+  const lineItemText = lineItems.map((item) => item.raw).join(' ')
+  const hasStructuredLineItems = lineItems.length > 0
+  const matchSource = hasStructuredLineItems ? lineItemText : joined
+  const keywordMatches = matchedKeywords(matchSource, allKeywords)
   const matches = rules.item_types.map((itemType) => {
     const itemKeywords = itemType.keywords.filter((word) => keywordMatches.keywords.includes(word))
     const resolved = itemType.context_sensitive ? resolverHits.filter((resolver) => itemType.context_categories?.includes(resolver.category)) : []
@@ -200,7 +265,7 @@ export function classify(text: string, filename: string, source: string, rules: 
     const override = categories.length === 1 && categories[0] !== itemType.default_category ? categories[0] : ''
     return { itemType, keywords: itemKeywords, category: override || itemType.default_category, override, contextCategories: categories, resolverKeywords: [...new Set(resolved.flatMap((resolver) => resolver.keywords))].sort() }
   }).filter((entry) => entry.keywords.length)
-  if (!matches.length) return applyFolderRouting(result(REVIEW_DIR, '待确认', '无', [], [], '未命中任何开票项目关键词'))
+  if (!matches.length) return applyFolderRouting(result(REVIEW_DIR, '待确认', '无', [], [], hasStructuredLineItems ? '开票项目未命中任何分类规则，请人工确认' : '未命中任何开票项目关键词'))
   const contextConflicts = matches.filter((entry) => entry.contextCategories.length > 1)
   if (contextConflicts.length) return applyFolderRouting(result(
     REVIEW_DIR,
@@ -223,7 +288,7 @@ export function classify(text: string, filename: string, source: string, rules: 
   // because “机动车保险” contains the travel keyword “动车”, which was suppressed
   // as a nested-only hit.  Length alone is not classification evidence: unrelated
   // ties such as “培训费 快递服务” must remain in manual review.
-  const nestedOverlapWinners = tied.filter((entry) => entry.keywords.some((keyword) => tied.some((other) => other !== entry && other.entries.some((otherEntry) => otherEntry.itemType.keywords.some((otherKeyword) => otherKeyword.length < keyword.length && keyword.includes(otherKeyword) && joined.includes(otherKeyword))))))
+  const nestedOverlapWinners = tied.filter((entry) => entry.keywords.some((keyword) => tied.some((other) => other !== entry && other.entries.some((otherEntry) => otherEntry.itemType.keywords.some((otherKeyword) => otherKeyword.length < keyword.length && keyword.includes(otherKeyword) && matchSource.includes(otherKeyword))))))
   if (tied.length > 1 && nestedOverlapWinners.length !== 1) return applyFolderRouting(result(REVIEW_DIR, '待确认', '低', [...new Set(tied.flatMap((entry) => entry.keywords))].sort(), tied.map((entry) => entry.category).sort(), '多个费用类别得分相同，需要结合业务用途确认'))
   const winner = nestedOverlapWinners[0] || scores[0]
   const overrides = winner.entries.filter((entry) => entry.override)

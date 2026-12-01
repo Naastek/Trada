@@ -342,6 +342,20 @@ test('data-table styles enforce numeric right-alignment, tabular-nums, sticky tf
   assert.equal(props(tableRule)['border-collapse'], 'separate')
   const sortLabelRule = find('.trada-table-sort-header__label')
   assert.equal(props(sortLabelRule)['text-overflow'], undefined)
+
+  // Header, frozen header, and body rows share consistent surface tokens to prevent light/dark inversion.
+  const headerBg = 'var(--trada-table-header-bg, var(--color-surface-subtle))'
+  const headerRule = rules.find(rule => rule.selector.trim() === '.trada-data-table th')
+  assert.ok(headerRule)
+  assert.equal(props(headerRule).background, headerBg)
+  assert.equal(props(find('.trada-data-table > thead > tr > :is(.trada-data-table__cell--frozen, [data-frozen="true"])')).background, headerBg)
+  assert.equal(props(find('.trada-data-table > thead > tr > .trada-data-table__cell--frozen-end')).background, headerBg)
+  const bodyRowRule = find('.trada-data-table tbody tr:not(.trada-table-empty-state):not(.trada-data-table__group-row):not(.trada-data-table__virtual-spacer)')
+  assert.ok(bodyRowRule)
+  assert.equal(props(bodyRowRule)['--trada-table-row-bg'], 'var(--color-surface)')
+  assert.equal(props(bodyRowRule).background, 'var(--trada-table-row-bg)')
+  assert.equal(props(find('.trada-data-table__cell--frozen')).background, 'var(--trada-table-row-bg, var(--color-surface))')
+  assert.equal(props(find('.trada-data-table__cell--frozen-end')).background, 'var(--trada-table-row-bg, var(--color-surface))')
 })
 
 test('DataTableColumnGroup auto-computes readable table min-width and opt-in sticky first column without clobbering explicit overrides', async () => {

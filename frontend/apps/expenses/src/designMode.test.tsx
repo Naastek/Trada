@@ -137,4 +137,38 @@ describe('Expenses Design Mode', () => {
     await userEvent.click(await screen.findByRole('button', { name: '编辑配置' }))
     expect(await screen.findByLabelText('连接名称')).toHaveValue('总部飞书')
   })
+
+  it('serves detail-connect metadata, category connect options, and empty invoice group persistence in design mode', async () => {
+    const designFetch = createExpensesDesignModeFetch()
+
+    const expenseTypes = await (await designFetch('/api/batches/DESIGN-EXPENSES-BATCH/feishu/expense-types')).json() as {
+      categoryOptions: Array<{ label: string; hasDetailConnect?: boolean; detailConnectRequired?: boolean }>
+    }
+    expect(expenseTypes.categoryOptions).toEqual(expect.arrayContaining([
+      expect.objectContaining({ label: '差旅费', hasDetailConnect: true, detailConnectRequired: true }),
+      expect.objectContaining({ label: '招待费', hasDetailConnect: true, detailConnectRequired: true }),
+      expect.objectContaining({ label: '交通费', hasDetailConnect: false }),
+      expect.objectContaining({ label: '办公费', hasDetailConnect: false }),
+    ]))
+
+    const travelOptions = await (await designFetch('/api/batches/DESIGN-EXPENSES-BATCH/feishu/invoice-group-options?connectionId=DESIGN-EXPENSES-FEISHU-CONNECTION&category=%E5%B7%AE%E6%97%85%E8%B4%B9')).json() as {
+      connectFields: Array<{ widgetId: string; options: Array<{ instanceCode: string }> }>
+    }
+    expect(travelOptions.connectFields).toHaveLength(1)
+    expect(travelOptions.connectFields[0]?.options.length).toBeGreaterThan(0)
+
+    const createdEmpty = await (await designFetch('/api/batches/DESIGN-EXPENSES-BATCH/invoice-groups', {
+      method: 'PATCH',
+      body: JSON.stringify({ groups: [{ id: 'empty-g1', category: '差旅费', itemIds: [] }] }),
+    })).json() as { batch: { invoiceApprovalGroups: Array<{ id: string; itemIds: string[]; bindings: Record<string, { instanceCode: string }> }> } }
+    expect(createdEmpty.batch.invoiceApprovalGroups).toEqual([
+      expect.objectContaining({ id: 'empty-g1', itemIds: [], bindings: {} }),
+    ])
+
+    const bound = await (await designFetch('/api/batches/DESIGN-EXPENSES-BATCH/invoice-groups', {
+      method: 'PATCH',
+      body: JSON.stringify({ selection: { groupId: 'empty-g1', widgetId: 'travel-connect', instanceCode: 'DESIGN-TRAVEL-001' } }),
+    })).json() as { batch: { invoiceApprovalGroups: Array<{ id: string; bindings: Record<string, { instanceCode: string }> }> } }
+    expect(bound.batch.invoiceApprovalGroups[0]?.bindings['travel-connect']?.instanceCode).toBe('DESIGN-TRAVEL-001')
+  })
 })

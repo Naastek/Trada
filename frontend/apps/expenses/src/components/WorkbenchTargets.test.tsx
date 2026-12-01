@@ -51,19 +51,16 @@ describe('Workbench saved approval target', () => {
     expect(api.submitFeishuApproval).not.toHaveBeenCalled()
   })
 
-  it('blocks an unlinked legacy draft until the user confirms the current fixed workflow', async () => {
+  it('automatically binds an unlinked legacy draft to the default fixed workflow without showing a confirmation prompt', async () => {
     const unselected = { ...batch, feishu_target_connection_id: '', feishu_target_approval_code: '' }
     api.fetchBatches.mockResolvedValue({ batches: [unselected] })
     renderLoaded({ batch: unselected, items: [autoItem], exceptions: [] }, { activeBatchId: unselected.id })
     await screen.findByRole('button', { name: /拖动.*交通发票/ })
-    const submit = screen.getByRole('button', { name: '核对并提交飞书报销' })
-    expect(submit).toBeDisabled()
-    expect(screen.queryByRole('combobox', { name: '选择报销审批流程' })).not.toBeInTheDocument()
-    expect(await screen.findByText('当前草稿尚未绑定报销流程，请先确认使用当前流程。')).toBeInTheDocument()
-    expect(api.fetchBatchExpenseTypes).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByRole('button', { name: '确认使用当前流程' }))
     await waitFor(() => expect(api.updateBatchFeishuTarget).toHaveBeenCalledWith(unselected.id, 'primary', unselected.updated_at))
-    await waitFor(() => expect(submit).toBeEnabled())
+    expect(screen.queryByText('当前草稿尚未绑定报销流程，请先确认使用当前流程。')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '确认使用当前流程' })).not.toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: /办公费0¥0\.00/ })).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('button', { name: '核对并提交飞书报销' })).toBeEnabled())
   })
 
   it('retries loading expense types after a transient read failure', async () => {
@@ -76,9 +73,6 @@ describe('Workbench saved approval target', () => {
     expect(screen.queryByText('未归入当前表单的发票')).not.toBeInTheDocument()
     const tabs = screen.getByRole('group', { name: '报销类目' })
     expect(within(tabs).queryByRole('button')).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: /^发票分类\s*0$/ }))
-    expect(screen.getByRole('combobox', { name: '本次文件分类' })).toBeDisabled()
-    fireEvent.click(screen.getByRole('button', { name: '关闭' }))
     await act(async () => failRead(new Error('飞书表单读取失败')))
     expect(await screen.findByText('飞书表单读取失败')).toBeInTheDocument()
 

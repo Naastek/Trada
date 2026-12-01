@@ -214,9 +214,15 @@ export function registerExpensesFeishuRoutes(app: express.Express, ctx: Pick<Exp
     try {
       const actor = requireActor(request as AuthenticatedRequest)
       if (!options.feishuIntegration) throw new HttpError(503, '飞书集成尚未启用')
-      const groupId = request.query.groupId
-      if (typeof groupId !== 'string' || !groupId) throw new HttpError(400, '缺少发票组')
-      const preview = await options.feishuIntegration.preview(stringParam(request, 'id'), actor, explicitConnectionId(request.query.connectionId), groupId)
+      const groupId = typeof request.query.groupId === 'string' ? request.query.groupId.trim() : ''
+      const category = typeof request.query.category === 'string' ? request.query.category.trim() : ''
+      if (!groupId && !category) throw new HttpError(400, '缺少发票组或费用分类')
+      const preview = await options.feishuIntegration.preview(
+        stringParam(request, 'id'),
+        actor,
+        explicitConnectionId(request.query.connectionId),
+        { ...(groupId ? { groupId } : {}), ...(category ? { category } : {}) },
+      )
       response.json({ connectFields: preview.connectFields })
     } catch (error) { next(error) }
   })

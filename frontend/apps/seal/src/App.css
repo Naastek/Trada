@@ -389,14 +389,14 @@ textarea {
   min-height: 0;
   display: grid;
   grid-template-rows: auto auto minmax(0, 1fr);
-  height: clamp(560px, calc(100dvh - 128px), 960px);
+  height: max(560px, calc(100dvh - 128px));
   overflow: hidden;
 }
 
 @media (min-width: 1024px) {
   .seal-workbench--feishu-batch .pdf-panel,
   .seal-workbench--feishu-batch .workspace-side-panel {
-    height: clamp(440px, calc(100dvh - 316px), 720px);
-    max-height: clamp(440px, calc(100dvh - 316px), 720px);
+    height: max(440px, calc(100dvh - 316px));
+    max-height: max(440px, calc(100dvh - 316px));
   }
 }

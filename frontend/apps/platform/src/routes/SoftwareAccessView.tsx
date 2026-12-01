@@ -33,6 +33,7 @@ import {
 } from '../api'
 import { GranularPermissionChecklist } from '../components/GranularPermissionChecklist'
 import { ActivityCell } from '../components/PassAuthPrimitives'
+import { getPlatformSoftwareMembersCache, platformAccountsCache } from '../dataCache'
 import { emitPassAuthToast } from '../components/toastEvents'
 import {
   BUSINESS_APP_BY_KEY,
@@ -214,9 +215,11 @@ export function SoftwareAccessView({
   onOpenMemberDrawer,
 }: SoftwareAccessViewProps) {
   const [activeApp, setActiveApp] = useState<ModuleKey>(initialApp)
-  const [allAccounts, setAllAccounts] = useState<AccountWithGrants[]>([])
-  const [data, setData] = useState<SoftwareMembersResponse | null>(null)
-  const [loading, setLoading] = useState(true)
+  const initialAccounts = platformAccountsCache.read()
+  const initialMembers = getPlatformSoftwareMembersCache(initialApp).read()
+  const [allAccounts, setAllAccounts] = useState<AccountWithGrants[]>(() => initialAccounts ?? [])
+  const [data, setData] = useState<SoftwareMembersResponse | null>(() => initialMembers)
+  const [loading, setLoading] = useState(() => !initialMembers)
   const [error, setError] = useState('')
   const [search, setSearch] = useState('')
   const [showUnauthorized, setShowUnauthorized] = useState(false)
@@ -230,6 +233,7 @@ export function SoftwareAccessView({
   const loadAccounts = useCallback(async () => {
     try {
       const res = await listAccounts()
+      platformAccountsCache.write(res.accounts)
       setAllAccounts(res.accounts)
     } catch {
       // ignore; members API handles primary error
@@ -237,13 +241,24 @@ export function SoftwareAccessView({
   }, [])
 
   const loadMembers = useCallback(async (moduleKey: ModuleKey) => {
-    setLoading(true)
-    setError('')
+    const cache = getPlatformSoftwareMembersCache(moduleKey)
+    const cached = cache.read()
+    if (cached) {
+      setData(cached)
+      setLoading(false)
+    } else {
+      setLoading(true)
+      setError('')
+    }
     try {
       const res = await getSoftwareMembers(moduleKey, false)
+      cache.write(res)
       setData(res)
+      setError('')
     } catch (err) {
-      setError(requestErrorMessage(err, '无法加载该软件授权成员'))
+      if (!cached) {
+        setError(requestErrorMessage(err, '无法加载该软件授权成员'))
+      }
     } finally {
       setLoading(false)
     }

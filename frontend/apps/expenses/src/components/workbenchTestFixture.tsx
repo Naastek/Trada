@@ -1,14 +1,14 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import type { ComponentProps } from 'react'
 import { afterEach, beforeEach, vi, type Mock } from 'vitest'
-import type { Batch, BatchItem, Exception } from '../api/client'
+import type { Batch, BatchAttachment, BatchItem, Exception } from '../api/client'
 import { EXPENSES_TOAST_EVENT } from './toastEvents'
 
 type WorkbenchMockApi = Record<
   'createBatch' | 'uploadBatchItems' | 'fetchBatch' | 'fetchBatches' |
   'fetchFeishuStatus' | 'fetchBatchExpenseTypes' | 'fetchFeishuTargets' | 'updateBatchFeishuTarget' | 'fetchReceiptAccountSetting' | 'saveReceiptAccountSetting',
   Mock
->
+> & { fetchFeishuOptions?: Mock }
 
 export function createWorkbenchTestFixture(
   api: WorkbenchMockApi,
@@ -21,29 +21,33 @@ export function createWorkbenchTestFixture(
   const itinerary: BatchItem = { id: 'item-itinerary', batch_id: batch.id, kind: 'itinerary', original_filename: '行程单.pdf', media_type: 'application/pdf', recognition_method: 'pdf_text', requires_manual_review: false, extracted_text_excerpt: '', classification_category: '交通费', classification_status: 'confirmed', amount_cents: null, amount_verification_status: 'missing', information_confirmed: true, note: '', paired_item_id: autoItem.id, sort_order: 2, created_at: batch.created_at, updated_at: batch.updated_at }
   const exception: Exception = { id: 'exception-1', batch_id: batch.id, batch_item_id: exceptionItem.id, reason: '无法确定分类', candidates: ['交通费'], matched_keywords: ['出租车'], item_type_candidates: [{ key: '交通服务', default_category: '交通费' }], status: 'open', resolved_category: null, resolved_by: null, resolved_at: null, created_at: batch.created_at }
 
-  function renderLoaded(payload = { batch, items: [autoItem, exceptionItem, itinerary], exceptions: [exception] }, props: Partial<ComponentProps<typeof Workbench>> = {}) {
+  function renderLoaded(payload: { batch: Batch; items: BatchItem[]; attachments?: BatchAttachment[]; exceptions: Exception[] } = { batch, items: [autoItem, exceptionItem, itinerary], exceptions: [exception] }, props: Partial<ComponentProps<typeof Workbench>> = {}) {
     const categories = props.categories ?? ['交通费', '办公费']
     api.fetchBatchExpenseTypes.mockResolvedValue({ categoryOptions: categories.map((label) => ({ label, value: label })) })
+    api.fetchFeishuOptions?.mockResolvedValue({ categoryOptions: categories.map((label) => ({ label, value: label })) })
     api.createBatch.mockResolvedValue({ batch })
     api.uploadBatchItems.mockResolvedValue({ items: payload.items, exceptions: payload.exceptions })
     api.fetchBatch.mockResolvedValue(payload)
     return render(<ToastProvider eventName={EXPENSES_TOAST_EVENT}><Workbench categories={categories} {...props} /></ToastProvider>)
   }
   function uploadInput() {
-    const input = document.querySelector<HTMLInputElement>('.workbench-queue-file-input .file-input-native')
+    const input = document.querySelector<HTMLInputElement>('.workbench-inline-upload input[type="file"]')
+      ?? document.querySelector<HTMLInputElement>('.workbench-review-pane input[type="file"]')
     if (!input) throw new Error('报销文件选择器不存在')
     return input
   }
-  function uploadFrame() { return screen.getByRole('button', { name: '发票上传区' }) }
-  function openInvoiceClassifyModal() {
-    fireEvent.click(screen.getByRole('button', { name: /^发票分类\s*\d+$/ }))
+  function uploadFrame() {
+    const frame = document.querySelector<HTMLElement>('.workbench-inline-upload')
+    if (!frame) throw new Error('发票上传区不存在')
+    return frame
+  }
+  function openAttachmentsTab() {
+    fireEvent.click(screen.getByRole('button', { name: /整单附件/ }))
   }
   async function uploadFile() {
     const input = uploadInput()
     fireEvent.change(input, { target: { files: [new File(['invoice'], 'invoice.pdf', { type: 'application/pdf' })] } })
-    openInvoiceClassifyModal()
-    fireEvent.click(screen.getByRole('button', { name: '创建批次并自动分类' }))
-    await screen.findByText(/已添加 \d+ 个文件。/)
+    await screen.findByText(/已上传 \d+ 张发票/)
   }
   function loadReviewPreview() {
     fireEvent.load(screen.getByRole('img', { name: /发票预览：/ }))
@@ -81,7 +85,7 @@ export function createWorkbenchTestFixture(
 
   return {
     batch, autoItem, exceptionItem, itinerary, exception,
-    renderLoaded, uploadInput, uploadFrame, openInvoiceClassifyModal, uploadFile, loadReviewPreview, openDetail,
+    renderLoaded, uploadInput, uploadFrame, openAttachmentsTab, uploadFile, loadReviewPreview, openDetail,
     registerMainHooks, registerDuplicateHooks,
   }
 }

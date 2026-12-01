@@ -39,9 +39,15 @@ export const TRADA_MOTION_DURATION_MS = {
   micro: 120,
   fast: 160,
   panel: 220,
-  tab: 240,
-  page: 280,
+  tab: 700,
+  page: 700,
 } as const
+
+/** Extra cleanup buffer beyond CSS transition duration so animating classes are never stripped mid-flight. */
+const TRANSITION_CLEANUP_BUFFER_MS = 160
+
+/** Wait threshold (ms) after which deferred async reveal settles in place with fade-only (no horizontal slide). */
+export const LOADING_SETTLE_FADE_THRESHOLD_MS = 180
 
 export type MotionTransitionDirection = 'forward' | 'backward'
 
@@ -111,10 +117,12 @@ export function ContentRefreshTransition({
   const previousKeyRef = useRef(transitionKey)
   const previousIndexRef = useRef(transitionIndex)
   const pendingRevealRef = useRef(false)
+  const loadingWaitStartedAtRef = useRef<number | null>(null)
   const timerRef = useRef<number | null>(null)
   const scrollYRef = useRef(0)
   const scrollXRef = useRef(0)
   const [animating, setAnimating] = useState(false)
+  const [settledFade, setSettledFade] = useState(false)
   const [activeDirection, setActiveDirection] = useState<MotionTransitionDirection>(direction ?? 'forward')
   const [pulse, setPulse] = useState<0 | 1>(0)
 
@@ -125,14 +133,16 @@ export function ContentRefreshTransition({
     }
   }
 
-  const triggerEntrance = () => {
+  const triggerEntrance = (fadeOnly = false) => {
     clearAnimationTimer()
+    setSettledFade(fadeOnly)
     setAnimating(true)
     setPulse((current) => (current === 0 ? 1 : 0))
     timerRef.current = window.setTimeout(() => {
       timerRef.current = null
       setAnimating(false)
-    }, transitionDurationMs)
+      setSettledFade(false)
+    }, transitionDurationMs + TRANSITION_CLEANUP_BUFFER_MS)
   }
 
   useEffect(() => () => clearAnimationTimer(), [])
@@ -189,13 +199,16 @@ export function ContentRefreshTransition({
 
     if (!currentlyLoading) {
       pendingRevealRef.current = false
-      triggerEntrance()
+      loadingWaitStartedAtRef.current = null
+      triggerEntrance(false)
       return undefined
     }
 
     // Defer entrance until async chunk / data loading placeholder clears and real content mounts.
     pendingRevealRef.current = true
+    loadingWaitStartedAtRef.current = Date.now()
     setAnimating(false)
+    setSettledFade(false)
 
     if (!container || typeof MutationObserver === 'undefined') return undefined
 
@@ -206,9 +219,11 @@ export function ContentRefreshTransition({
       }
       if (ready === false) return
       if (!isTransitionSubtreeLoading(container)) {
+        const waitedMs = loadingWaitStartedAtRef.current === null ? 0 : Date.now() - loadingWaitStartedAtRef.current
         pendingRevealRef.current = false
+        loadingWaitStartedAtRef.current = null
         observer.disconnect()
-        triggerEntrance()
+        triggerEntrance(waitedMs >= LOADING_SETTLE_FADE_THRESHOLD_MS)
       }
     })
     observer.observe(container, {
@@ -224,8 +239,10 @@ export function ContentRefreshTransition({
   useLayoutEffect(() => {
     if (!pendingRevealRef.current || ready !== true) return
     if (isTransitionSubtreeLoading(transitionRef.current)) return
+    const waitedMs = loadingWaitStartedAtRef.current === null ? 0 : Date.now() - loadingWaitStartedAtRef.current
     pendingRevealRef.current = false
-    triggerEntrance()
+    loadingWaitStartedAtRef.current = null
+    triggerEntrance(waitedMs >= LOADING_SETTLE_FADE_THRESHOLD_MS)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready])
 
@@ -237,7 +254,8 @@ export function ContentRefreshTransition({
         'trada-content-transition',
         animating && 'content-refresh-transition--animating',
         animating && 'trada-content-transition--animating',
-        animating && (activeDirection === 'backward' ? 'trada-content-transition--dir-backward' : 'trada-content-transition--dir-forward'),
+        animating && settledFade && 'trada-content-transition--settled',
+        animating && !settledFade && (activeDirection === 'backward' ? 'trada-content-transition--dir-backward' : 'trada-content-transition--dir-forward'),
         animating && (pulse === 0 ? 'trada-content-transition--pulse-a' : 'trada-content-transition--pulse-b'),
         className,
       ])}

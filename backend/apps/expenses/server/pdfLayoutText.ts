@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 
+import { normalizeInvoiceHanCharacters, normalizeInvoiceText } from './invoiceTextNormalizer.js'
+
 const execFileAsync = promisify(execFile)
 const MAX_TEXT_BYTES = 2 * 1024 * 1024
 const MAX_WORDS = 10_000
@@ -17,7 +19,7 @@ export interface InvoiceLayoutEvidence {
 interface Word { text: string; x: number; y: number; width: number; height: number }
 
 function normalize(text: string) {
-  return text.normalize('NFKC').replace(/(?<=\p{Script=Han})[ \t]+(?=\p{Script=Han})/gu, '').trim()
+  return normalizeInvoiceText(text).replace(/(?<=\p{Script=Han})[ \t]+(?=\p{Script=Han})/gu, '').trim()
 }
 
 /** Poppler TSV positions are page-local. This adapter deliberately accepts one page only. */
@@ -65,7 +67,7 @@ export async function extractPdfLayoutText(data: Buffer): Promise<{ text: string
     await writeFile(source, data, { mode: 0o600 })
     const options = { timeout: 5_000, maxBuffer: MAX_TEXT_BYTES, encoding: 'utf8' as const }
     const { stdout } = await execFileAsync('pdftotext', ['-layout', '-enc', 'UTF-8', '-f', '1', '-l', '1', source, '-'], options)
-    const text = stdout.replace(/(?<=\p{Script=Han})[ \t]+(?=\p{Script=Han})/gu, '').trim()
+    const text = normalizeInvoiceHanCharacters(stdout).replace(/(?<=\p{Script=Han})[ \t]+(?=\p{Script=Han})/gu, '').trim()
     if (!text) return null
     const positions = await execFileAsync('pdftotext', ['-tsv', '-r', '72', '-enc', 'UTF-8', '-f', '1', '-l', '1', source, '-'], options)
     return { text, layout: locateInvoiceFields(positions.stdout) }

@@ -114,6 +114,10 @@
       "types": "./src/sessionGuard.ts",
       "default": "./src/sessionGuard.ts"
     },
+    "./sessionDataCache": {
+      "types": "./src/sessionDataCache.ts",
+      "default": "./src/sessionDataCache.ts"
+    },
     "./motion": {
       "types": "./src/motion.tsx",
       "default": "./src/motion.tsx"

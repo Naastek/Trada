@@ -26,6 +26,43 @@ export function mergeById<T extends { id: string }>(current: T[], additions: T[]
 export function isSelectableCategory(category: string) { return !RESERVED_WORKBENCH_CATEGORY_NAMES.has(category) }
 export function usesReadablePdfPreview(item: BatchItem) { return item.media_type === 'application/pdf' }
 export function isUnrecognizedInvoice(item: BatchItem) { return item.kind === 'invoice' && item.classification_status === 'exception' }
+export const INVOICE_FILE_ACCEPT = 'application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png'
+export const ATTACHMENT_FILE_ACCEPT = 'application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png,.docx,.doc,.xlsx,.xls,.csv,.txt,.zip'
+export function isPdfMergeableAttachmentMediaType(mediaType: string) {
+  return mediaType === 'application/pdf' || mediaType === 'image/jpeg' || mediaType === 'image/png'
+}
+export function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false
+  if (target.isContentEditable) return true
+  const tag = target.tagName
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT'
+}
+export function extractClipboardFiles(clipboardData: DataTransfer | null | undefined): File[] {
+  if (!clipboardData) return []
+  const collected: File[] = []
+  const seen = new Set<string>()
+  const push = (file: File | null) => {
+    if (!file) return
+    const key = `${file.name}\u0000${file.size}\u0000${file.lastModified}\u0000${file.type}`
+    if (seen.has(key)) return
+    seen.add(key)
+    collected.push(file)
+  }
+  if (clipboardData.items) {
+    for (const item of Array.from(clipboardData.items)) {
+      if (item.kind === 'file') push(item.getAsFile())
+    }
+  }
+  if (collected.length === 0 && clipboardData.files) {
+    for (const file of Array.from(clipboardData.files)) push(file)
+  }
+  return collected
+}
+export function attachmentExtensionLabel(filename: string): string {
+  const dot = filename.lastIndexOf('.')
+  if (dot <= 0 || dot === filename.length - 1) return '文件'
+  return filename.slice(dot + 1).toUpperCase()
+}
 export function isLikelyItineraryFile(file: File) { return /(?:行程单|行程报销单|itinerary)/iu.test(file.name) }
 export function fileIdentity(file: File) { return `${file.name}\u0000${file.size}\u0000${file.lastModified}` }
 export function mergeFiles(current: File[], additions: File[]) {
@@ -81,3 +118,8 @@ export function sameDetailDraft(left: DetailDraft, right: DetailDraft) {
   return left.category === right.category && left.amount === right.amount && left.invoiceType === right.invoiceType && left.taxAmount === right.taxAmount && left.note === right.note
 }
 export function detailDraftAttemptKey(itemId: string, draft: DetailDraft) { return `${itemId}\u0000${JSON.stringify(draft)}` }
+export function isNativeFileDrag(event: { dataTransfer?: { types?: Iterable<string> | ArrayLike<string> } | null }): boolean {
+  const types = event.dataTransfer?.types
+  if (!types) return false
+  return Array.from(types).includes('Files')
+}

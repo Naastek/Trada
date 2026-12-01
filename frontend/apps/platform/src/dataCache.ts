@@ -1,0 +1,114 @@
+import { createSessionSwrCache, type SessionSwrCache } from '@trada/ui/sessionDataCache'
+import type {
+  AccountWithGrants,
+  AppPermissionCatalogEntry,
+  OrgTreeAccount,
+  RoleTemplate,
+  SoftwareMembersResponse,
+} from './api'
+import {
+  getOrgTree,
+  getPermissionCatalogs,
+  getSoftwareMembers,
+  listAccounts,
+  listRoleTemplates,
+} from './api'
+import type { ModuleKey } from '@trada/shared/moduleAccess'
+
+export const platformAccountsCache: SessionSwrCache<AccountWithGrants[]> = createSessionSwrCache({
+  key: 'platform.accounts.v1',
+})
+
+export const platformRoleTemplatesCache: SessionSwrCache<RoleTemplate[]> = createSessionSwrCache({
+  key: 'platform.role-templates.v1',
+})
+
+export const platformPermissionCatalogsCache: SessionSwrCache<AppPermissionCatalogEntry[]> = createSessionSwrCache({
+  key: 'platform.permission-catalogs.v1',
+})
+
+export const platformOrgTreeCache: SessionSwrCache<{
+  accounts: OrgTreeAccount[]
+  templates: RoleTemplate[]
+}> = createSessionSwrCache({
+  key: 'platform.org-tree.v1',
+})
+
+const softwareMembersCacheByApp = new Map<ModuleKey, SessionSwrCache<SoftwareMembersResponse>>()
+
+export function getPlatformSoftwareMembersCache(moduleKey: ModuleKey): SessionSwrCache<SoftwareMembersResponse> {
+  let cache = softwareMembersCacheByApp.get(moduleKey)
+  if (!cache) {
+    cache = createSessionSwrCache<SoftwareMembersResponse>({
+      key: `platform.software-members.${moduleKey}.v1`,
+    })
+    softwareMembersCacheByApp.set(moduleKey, cache)
+  }
+  return cache
+}
+
+const PREFETCH_FRESH_MS = 60_000
+
+export async function prefetchMemberDirectoryData(authUserId?: string | null): Promise<void> {
+  const tasks: Promise<unknown>[] = []
+  if (!platformAccountsCache.isFresh(PREFETCH_FRESH_MS, authUserId)) {
+    tasks.push(
+      listAccounts()
+        .then((res) => platformAccountsCache.write(res.accounts, authUserId))
+        .catch(() => undefined),
+    )
+  }
+  if (!platformRoleTemplatesCache.isFresh(PREFETCH_FRESH_MS, authUserId)) {
+    tasks.push(
+      listRoleTemplates()
+        .then((res) => platformRoleTemplatesCache.write(res.templates, authUserId))
+        .catch(() => undefined),
+    )
+  }
+  await Promise.all(tasks)
+}
+
+export async function prefetchRoleTemplatesData(authUserId?: string | null): Promise<void> {
+  const tasks: Promise<unknown>[] = [prefetchMemberDirectoryData(authUserId)]
+  if (!platformPermissionCatalogsCache.isFresh(PREFETCH_FRESH_MS, authUserId)) {
+    tasks.push(
+      getPermissionCatalogs()
+        .then((res) => platformPermissionCatalogsCache.write(res.catalogs, authUserId))
+        .catch(() => undefined),
+    )
+  }
+  await Promise.all(tasks)
+}
+
+export async function prefetchOrgReportingData(authUserId?: string | null): Promise<void> {
+  if (platformOrgTreeCache.isFresh(PREFETCH_FRESH_MS, authUserId)) return
+  try {
+    const res = await getOrgTree()
+    platformOrgTreeCache.write({ accounts: res.accounts, templates: res.templates }, authUserId)
+  } catch {
+    // Non-blocking background warm-up.
+  }
+}
+
+export async function prefetchSoftwareAccessData(
+  moduleKey: ModuleKey,
+  authUserId?: string | null,
+): Promise<void> {
+  const membersCache = getPlatformSoftwareMembersCache(moduleKey)
+  const tasks: Promise<unknown>[] = []
+  if (!platformAccountsCache.isFresh(PREFETCH_FRESH_MS, authUserId)) {
+    tasks.push(
+      listAccounts()
+        .then((res) => platformAccountsCache.write(res.accounts, authUserId))
+        .catch(() => undefined),
+    )
+  }
+  if (!membersCache.isFresh(PREFETCH_FRESH_MS, authUserId)) {
+    tasks.push(
+      getSoftwareMembers(moduleKey, false)
+        .then((res) => membersCache.write(res, authUserId))
+        .catch(() => undefined),
+    )
+  }
+  await Promise.all(tasks)
+}

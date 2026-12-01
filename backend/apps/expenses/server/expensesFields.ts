@@ -6,7 +6,7 @@ import multer from 'multer'
 import { createHash,randomUUID } from 'node:crypto'
 import { createWriteStream } from 'node:fs'
 import { lstat,mkdir,realpath,rm } from 'node:fs/promises'
-import { basename,isAbsolute,join,relative,resolve } from 'node:path'
+import { basename,extname,isAbsolute,join,relative,resolve } from 'node:path'
 import { PDFDocument,rgb,type PDFFont,type PDFPage } from 'pdf-lib'
 import sharp from 'sharp'
 
@@ -17,7 +17,7 @@ import { HttpError } from './httpError.js'
 import { sortInvoicesByIssueDate } from './invoiceDate.js'
 import { InvalidPdfError } from './pdfTextExtractor.js'
 import { isRailwayElectronicTicketText } from './railwayTicket.js'
-import { type BatchException,type BatchItem,type BatchItemForExport,type PdfExportField,type PdfExportSettings } from './repository.js'
+import { type AttachmentMediaType,type BatchAttachmentForExport,type BatchException,type BatchItem,type BatchItemForExport,type InvoiceMediaType,type PdfExportField,type PdfExportSettings } from './repository.js'
 import { REVIEW_DIR,UNREADABLE_DIR,type ClassificationResult } from './ruleEngine.js'
 
 export const MAX_REQUEST_UPLOAD_BYTES = 48 * 1024 * 1024
@@ -159,13 +159,86 @@ export function createBatchUpload(storageDir: string, maxTotalBytes = MAX_REQUES
     limits: { fileSize: 15 * 1024 * 1024, files: maxFiles },
   })
 }
-type StoredMediaType = 'application/pdf' | 'image/jpeg' | 'image/png'
-export function storedMediaType(data: Buffer, filename: string): StoredMediaType {
+const OLE2_MAGIC = Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1])
+function isZipContainer(data: Buffer) {
+  return data.length >= 4
+    && data[0] === 0x50
+    && data[1] === 0x4b
+    && ((data[2] === 0x03 && data[3] === 0x04) || (data[2] === 0x05 && data[3] === 0x06) || (data[2] === 0x07 && data[3] === 0x08))
+}
+function isPlainTextBuffer(data: Buffer) {
+  return !data.includes(0x00)
+}
+export function storedMediaType(data: Buffer, filename: string): InvoiceMediaType {
   if (data.subarray(0, 5).toString('ascii') === '%PDF-') return 'application/pdf'
   if (data.length >= 3 && data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff) return 'image/jpeg'
   if (data.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'image/png'
   if (/\.pdf$/iu.test(filename)) throw new InvalidPdfError(filename)
   throw new HttpError(400, `仅支持 PDF、JPG 或 PNG 文件：${filename}`)
+}
+export function storedAttachmentMediaType(data: Buffer, filename: string): AttachmentMediaType {
+  if (data.subarray(0, 5).toString('ascii') === '%PDF-') return 'application/pdf'
+  if (data.length >= 3 && data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff) return 'image/jpeg'
+  if (data.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'image/png'
+  const extension = extname(filename).toLowerCase()
+  if (extension === '.pdf') throw new InvalidPdfError(filename)
+  if (extension === '.jpg' || extension === '.jpeg' || extension === '.png') {
+    throw new HttpError(400, `文件内容与图片格式不匹配：${filename}`)
+  }
+  if (extension === '.docx') {
+    if (!isZipContainer(data)) throw new HttpError(400, `文件内容不是有效的 DOCX 文档：${filename}`)
+    return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+  }
+  if (extension === '.xlsx') {
+    if (!isZipContainer(data)) throw new HttpError(400, `文件内容不是有效的 XLSX 表格：${filename}`)
+    return 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+  }
+  if (extension === '.zip') {
+    if (!isZipContainer(data)) throw new HttpError(400, `文件内容不是有效的 ZIP 压缩包：${filename}`)
+    return 'application/zip'
+  }
+  if (extension === '.doc') {
+    if (data.length < OLE2_MAGIC.length || !data.subarray(0, OLE2_MAGIC.length).equals(OLE2_MAGIC)) {
+      throw new HttpError(400, `文件内容不是有效的 DOC 文档：${filename}`)
+    }
+    return 'application/msword'
+  }
+  if (extension === '.xls') {
+    if (data.length < OLE2_MAGIC.length || !data.subarray(0, OLE2_MAGIC.length).equals(OLE2_MAGIC)) {
+      throw new HttpError(400, `文件内容不是有效的 XLS 表格：${filename}`)
+    }
+    return 'application/vnd.ms-excel'
+  }
+  if (extension === '.csv') {
+    if (!isPlainTextBuffer(data)) throw new HttpError(400, `文件内容不是有效的 CSV 文本：${filename}`)
+    return 'text/csv'
+  }
+  if (extension === '.txt') {
+    if (!isPlainTextBuffer(data)) throw new HttpError(400, `文件内容不是有效的 TXT 文本：${filename}`)
+    return 'text/plain'
+  }
+  throw new HttpError(400, `仅支持 JPG、PNG、PDF、DOCX、DOC、XLSX、XLS、CSV、TXT、ZIP 文件：${filename}`)
+}
+export function isPdfMergeableMediaType(mediaType: AttachmentMediaType): mediaType is InvoiceMediaType {
+  return mediaType === 'application/pdf' || mediaType === 'image/jpeg' || mediaType === 'image/png'
+}
+export function standaloneInvoiceAttachmentFilename(invoiceIndex: number, originalFilename: string, usedNames: Set<string>) {
+  const prefix = `序号${String(invoiceIndex + 1).padStart(2, '0')}-`
+  const baseCandidate = storedFilename(`${prefix}${originalFilename}`)
+  if (!usedNames.has(baseCandidate)) {
+    usedNames.add(baseCandidate)
+    return baseCandidate
+  }
+  const dot = baseCandidate.lastIndexOf('.')
+  const stem = dot > 0 ? baseCandidate.slice(0, dot) : baseCandidate
+  const extension = dot > 0 ? baseCandidate.slice(dot) : ''
+  for (let suffix = 2; ; suffix += 1) {
+    const candidate = storedFilename(`${stem}(${suffix})${extension}`)
+    if (!usedNames.has(candidate)) {
+      usedNames.add(candidate)
+      return candidate
+    }
+  }
 }
 export function exportRows<T extends BatchItem>(items: T[]) { return items.filter((item) => item.kind === 'invoice' && !item.paired_item_id) }
 export function assertNoOpenBatchExceptions(exceptions: BatchException[]) {
@@ -238,17 +311,194 @@ export function pdfInfoLayout(font: PDFFont, config: PdfExportSettings, exportDa
   const lines = text ? wrapPdfText(font, text, 8, Math.max(40, pageWidth - margin * 2)) : ['未配置信息项']
   return { height: Math.max(64, 38 + lines.length * 11), lines }
 }
-export function drawPdfInfoBand(page: PDFPage, font: PDFFont, height: number, lines: string[]) {
+export function attachmentPdfInfoLayout(font: PDFFont, config: PdfExportSettings, item: BatchItem, index: number, attachment: Pick<BatchAttachmentForExport, 'original_filename'>, pageWidth: number) {
   const margin = 14
+  const parts = [
+    `序号 ${index + 1}`,
+    `类目 ${compactLabel(item.classification_category ?? '待确认')}`,
+    `对应发票 ${compactLabel(item.original_filename, PDF_INFO_DEFAULT_MAX_CHARS)}`,
+    `附件 ${compactLabel(attachment.original_filename, PDF_INFO_DEFAULT_MAX_CHARS)}`,
+  ]
+  const lines = wrapPdfText(font, parts.join(` ${config.separator} `), 8, Math.max(40, pageWidth - margin * 2))
+  return { height: Math.max(64, 38 + lines.length * 11), lines }
+}
+export function drawPdfInfoBand(
+  page: PDFPage,
+  font: PDFFont,
+  height: number,
+  lines: string[],
+  options: { title?: string; pageNumber?: number; totalPages?: number } = {},
+) {
+  const margin = 14
+  const title = options.title ?? '发票信息'
+  const pageLabel = options.pageNumber && options.totalPages ? `第 ${options.pageNumber} / ${options.totalPages} 页` : ''
   page.drawRectangle({ x: 0, y: 0, width: page.getWidth(), height, color: rgb(0.965, 0.976, 0.972) })
   page.drawLine({ start: { x: 0, y: height }, end: { x: page.getWidth(), y: height }, thickness: 0.7, color: rgb(0.72, 0.78, 0.75) })
-  page.drawText('发票信息', { x: margin, y: height - 18, size: 8, font, color: rgb(0.18, 0.34, 0.28) })
+  if (pageLabel) {
+    const titleWidth = font.widthOfTextAtSize(title, 8)
+    const labelWidth = font.widthOfTextAtSize(pageLabel, 8)
+    const rightX = page.getWidth() - margin - labelWidth
+    if (rightX >= margin + titleWidth + 8) {
+      page.drawText(title, { x: margin, y: height - 18, size: 8, font, color: rgb(0.18, 0.34, 0.28) })
+      page.drawText(pageLabel, { x: rightX, y: height - 18, size: 8, font, color: rgb(0.18, 0.34, 0.28) })
+    } else {
+      page.drawText(`${title} · ${pageLabel}`, { x: margin, y: height - 18, size: 7, font, color: rgb(0.18, 0.34, 0.28) })
+    }
+  } else {
+    page.drawText(title, { x: margin, y: height - 18, size: 8, font, color: rgb(0.18, 0.34, 0.28) })
+  }
   lines.forEach((line, lineIndex) => page.drawText(line, { x: margin, y: height - 34 - lineIndex * 11, size: 8, font, color: rgb(0.08, 0.16, 0.13) }))
 }
 
-export async function buildExpenseWorkbook(detail: { items: BatchItemForExport[]; batch?: { invoiceApprovalGroups?: InvoiceApprovalGroup[] } }) {
-  const groups = detail.batch?.invoiceApprovalGroups ?? []
-  const groupByItem = new Map(groups.flatMap((group, index) => group.itemIds.map((id) => [id, {
+export interface PlannedPdfAttachment {
+  attachment: BatchAttachmentForExport
+  startPage: number
+  endPage: number
+  pageCount: number
+}
+export interface PlannedStandaloneAttachment {
+  attachment: BatchAttachmentForExport
+  invoiceIndex: number
+  uploadFilename: string
+}
+export interface PlannedInvoicePdfLayout {
+  itemId: string
+  invoiceIndex: number
+  invoiceStartPage: number
+  invoiceEndPage: number
+  mergedAttachments: PlannedPdfAttachment[]
+  standaloneAttachments: PlannedStandaloneAttachment[]
+}
+export interface ExpensePdfPlan {
+  totalPages: number
+  byItemId: Map<string, PlannedInvoicePdfLayout>
+  standaloneAttachments: PlannedStandaloneAttachment[]
+}
+
+function activeItemAttachmentsByItemId(attachments: BatchAttachmentForExport[] = []) {
+  const map = new Map<string, BatchAttachmentForExport[]>()
+  for (const attachment of attachments) {
+    if (attachment.status !== 'active' || !attachment.batch_item_id) continue
+    const list = map.get(attachment.batch_item_id) ?? []
+    list.push(attachment)
+    map.set(attachment.batch_item_id, list)
+  }
+  return map
+}
+
+function pairedItinerariesByItemId(items: BatchItemForExport[]) {
+  const map = new Map<string, BatchItemForExport[]>()
+  for (const itinerary of items.filter((item) => item.paired_item_id)) {
+    const entries = map.get(itinerary.paired_item_id!) ?? []
+    entries.push(itinerary)
+    map.set(itinerary.paired_item_id!, entries)
+  }
+  return map
+}
+
+export function planStandaloneInvoiceAttachments(
+  detail: { items: BatchItemForExport[]; attachments?: BatchAttachmentForExport[] },
+): PlannedStandaloneAttachment[] {
+  const sortedInvoices = sortInvoicesByIssueDate(exportRows(detail.items))
+  const itemAttachments = activeItemAttachmentsByItemId(detail.attachments)
+  const batchAttachments = (detail.attachments ?? []).filter((attachment) => attachment.status === 'active' && !attachment.batch_item_id)
+  const usedNames = new Set<string>(['报销明细.xlsx', '报销附件.pdf', ...batchAttachments.map((attachment) => attachment.original_filename)])
+  const standalone: PlannedStandaloneAttachment[] = []
+  for (const [index, item] of sortedInvoices.entries()) {
+    for (const attachment of itemAttachments.get(item.id) ?? []) {
+      if (isPdfMergeableMediaType(attachment.media_type)) continue
+      standalone.push({
+        attachment,
+        invoiceIndex: index,
+        uploadFilename: standaloneInvoiceAttachmentFilename(index, attachment.original_filename, usedNames),
+      })
+    }
+  }
+  return standalone
+}
+
+export async function planExpensePdfPagination(
+  detail: { items: BatchItemForExport[]; attachments?: BatchAttachmentForExport[] },
+  readPdfFile: (path: string) => Promise<Buffer>,
+): Promise<ExpensePdfPlan> {
+  const sortedInvoices = sortInvoicesByIssueDate(exportRows(detail.items))
+  const pairedItineraries = pairedItinerariesByItemId(detail.items)
+  const itemAttachments = activeItemAttachmentsByItemId(detail.attachments)
+  const batchAttachments = (detail.attachments ?? []).filter((attachment) => attachment.status === 'active' && !attachment.batch_item_id)
+  const usedNames = new Set<string>(['报销明细.xlsx', '报销附件.pdf', ...batchAttachments.map((attachment) => attachment.original_filename)])
+  const byItemId = new Map<string, PlannedInvoicePdfLayout>()
+  const allStandalone: PlannedStandaloneAttachment[] = []
+  let currentPage = 1
+
+  const countPages = async (source: { stored_path: string; original_filename: string; media_type: InvoiceMediaType }) => {
+    if (source.media_type !== 'application/pdf') return 1
+    const data = await readPdfFile(source.stored_path)
+    try {
+      return (await PDFDocument.load(data)).getPageCount()
+    } catch {
+      throw new HttpError(400, `文件不是有效 PDF：${source.original_filename}`)
+    }
+  }
+
+  for (const [index, item] of sortedInvoices.entries()) {
+    const invoiceStartPage = currentPage
+    let invoicePageCount = 0
+    for (const source of [item, ...(pairedItineraries.get(item.id) ?? [])]) {
+      invoicePageCount += await countPages(source)
+    }
+    const invoiceEndPage = invoicePageCount > 0 ? invoiceStartPage + invoicePageCount - 1 : invoiceStartPage
+    currentPage += invoicePageCount
+
+    const mergedAttachments: PlannedPdfAttachment[] = []
+    const standaloneAttachments: PlannedStandaloneAttachment[] = []
+    for (const attachment of itemAttachments.get(item.id) ?? []) {
+      if (isPdfMergeableMediaType(attachment.media_type)) {
+        const pageCount = await countPages({ stored_path: attachment.stored_path, original_filename: attachment.original_filename, media_type: attachment.media_type })
+        if (pageCount > 0) {
+          const startPage = currentPage
+          const endPage = currentPage + pageCount - 1
+          currentPage += pageCount
+          mergedAttachments.push({ attachment, startPage, endPage, pageCount })
+        }
+      } else {
+        const entry: PlannedStandaloneAttachment = {
+          attachment,
+          invoiceIndex: index,
+          uploadFilename: standaloneInvoiceAttachmentFilename(index, attachment.original_filename, usedNames),
+        }
+        standaloneAttachments.push(entry)
+        allStandalone.push(entry)
+      }
+    }
+    byItemId.set(item.id, { itemId: item.id, invoiceIndex: index, invoiceStartPage, invoiceEndPage, mergedAttachments, standaloneAttachments })
+  }
+
+  return { totalPages: currentPage - 1, byItemId, standaloneAttachments: allStandalone }
+}
+
+export function formatInvoiceAttachmentsSummary(plan?: PlannedInvoicePdfLayout) {
+  if (!plan) return ''
+  const entries = [
+    ...plan.mergedAttachments.map(({ attachment, startPage, endPage }) => (
+      startPage === endPage
+        ? `PDF第${startPage}页（${attachment.original_filename}）`
+        : `PDF第${startPage}-${endPage}页（${attachment.original_filename}）`
+    )),
+    ...plan.standaloneAttachments.map(({ uploadFilename }) => `独立附件：${uploadFilename}`),
+  ]
+  return entries.join('；')
+}
+
+export async function buildExpenseWorkbook(
+  detail: { items: BatchItemForExport[]; attachments?: BatchAttachmentForExport[]; batch?: { invoiceApprovalGroups?: InvoiceApprovalGroup[] } },
+  options: { pdfPlan?: ExpensePdfPlan; readPdfFile?: (path: string) => Promise<Buffer> } = {},
+) {
+  const hasActiveInvoiceAttachments = (detail.attachments ?? []).some((attachment) => attachment.status === 'active' && Boolean(attachment.batch_item_id))
+  const pdfPlan = options.pdfPlan ?? (hasActiveInvoiceAttachments && options.readPdfFile
+    ? await planExpensePdfPagination(detail, options.readPdfFile)
+    : undefined)
+  const activeGroups = (detail.batch?.invoiceApprovalGroups ?? []).filter((group) => group.itemIds.length > 0)
+  const groupByItem = new Map(activeGroups.flatMap((group, index) => group.itemIds.map((id) => [id, {
     group: invoiceGroupLabel(index), approval: Object.values(group.bindings).map((binding) => binding.label).join('、'),
   }] as const)))
   const workbook = new ExcelJS.Workbook()
@@ -262,7 +512,8 @@ export async function buildExpenseWorkbook(detail: { items: BatchItemForExport[]
     { header: '发票类型', key: 'invoiceType', width: 20 },
     { header: '税额', key: 'taxAmount', width: 16, style: { numFmt: '¥#,##0.00' } },
     { header: '备注', key: 'note', width: 42 },
-    ...(groups.length ? [{ header: '发票组', key: 'group', width: 16 }, { header: '关联审批', key: 'approval', width: 36 }] : []),
+    { header: '发票附件', key: 'attachments', width: 46, style: { alignment: { wrapText: true } } },
+    ...(activeGroups.length ? [{ header: '发票组', key: 'group', width: 16 }, { header: '关联审批', key: 'approval', width: 36 }] : []),
   ]
   sortInvoicesByIssueDate(exportRows(detail.items)).forEach((item, index) => sheet.addRow({
     number: index + 1,
@@ -273,11 +524,12 @@ export async function buildExpenseWorkbook(detail: { items: BatchItemForExport[]
     invoiceType: item.invoice_type,
     taxAmount: item.tax_amount_cents === null ? null : item.tax_amount_cents / 100,
     note: item.note,
+    attachments: formatInvoiceAttachmentsSummary(pdfPlan?.byItemId.get(item.id)),
     ...groupByItem.get(item.id),
   }))
   sheet.getRow(1).font = { bold: true }
   sheet.views = [{ state: 'frozen', ySplit: 1 }]
-  sheet.autoFilter = { from: 'A1', to: groups.length ? 'J1' : 'H1' }
+  sheet.autoFilter = { from: 'A1', to: activeGroups.length ? 'K1' : 'I1' }
   return Buffer.from(await workbook.xlsx.writeBuffer())
 }
 
@@ -289,66 +541,91 @@ interface ExpensePdfBuildOptions {
   imageCompression?: { maxDimension: number; jpegQuality: number }
 }
 
-export async function buildExpensePdf(detail: { items: BatchItemForExport[] }, options: ExpensePdfBuildOptions) {
+export async function buildExpensePdf(detail: { items: BatchItemForExport[]; attachments?: BatchAttachmentForExport[] }, options: ExpensePdfBuildOptions) {
   const output = await PDFDocument.create()
   output.registerFontkit(fontkit)
   let annotationFont: PDFFont
   try { annotationFont = await output.embedFont(await options.readPdfFile(options.pdfFontPath), { subset: false }) }
   catch { throw new HttpError(503, 'PDF 中文标注字体不可用，请检查 Expenses 字体资源。') }
-  const pairedItineraries = new Map<string, BatchItemForExport[]>()
-  for (const itinerary of detail.items.filter((item) => item.paired_item_id)) {
-    const entries = pairedItineraries.get(itinerary.paired_item_id!) ?? []
-    entries.push(itinerary)
-    pairedItineraries.set(itinerary.paired_item_id!, entries)
+  const pairedItineraries = pairedItinerariesByItemId(detail.items)
+  const itemAttachments = activeItemAttachmentsByItemId(detail.attachments)
+  const renderedPages: Array<{ page: PDFPage; infoHeight: number; infoLines: string[]; title: string }> = []
+
+  const appendSource = async (
+    source: { stored_path: string; original_filename: string; media_type: InvoiceMediaType },
+    title: string,
+    layoutForWidth: (pageWidth: number) => { height: number; lines: string[] },
+  ) => {
+    const sourceData = await options.readPdfFile(source.stored_path)
+    if (source.media_type === 'application/pdf') {
+      let sourcePdf: PDFDocument
+      try { sourcePdf = await PDFDocument.load(sourceData) } catch { throw new HttpError(400, `文件不是有效 PDF：${source.original_filename}`) }
+      for (const sourcePage of sourcePdf.getPages()) {
+        const { width, height } = sourcePage.getSize()
+        const info = layoutForWidth(width)
+        const page = output.addPage([width, height + info.height])
+        if (sourcePage.node.Contents()) {
+          const embeddedPage = await output.embedPage(sourcePage)
+          page.drawPage(embeddedPage, { x: 0, y: info.height, width, height })
+        }
+        renderedPages.push({ page, infoHeight: info.height, infoLines: info.lines, title })
+      }
+      return
+    }
+    const imagePipeline = sharp(sourceData, { limitInputPixels: 40_000_000 }).rotate()
+    const normalizedImage = options.imageCompression
+      ? await imagePipeline
+          .resize({ width: options.imageCompression.maxDimension, height: options.imageCompression.maxDimension, fit: 'inside', withoutEnlargement: true })
+          .flatten({ background: '#ffffff' })
+          .jpeg({ quality: options.imageCompression.jpegQuality, mozjpeg: true })
+          .toBuffer()
+      : source.media_type === 'image/png'
+        ? await imagePipeline.png().toBuffer()
+        : await imagePipeline.jpeg({ quality: 92 }).toBuffer()
+    const image = options.imageCompression || source.media_type === 'image/jpeg'
+      ? await output.embedJpg(normalizedImage)
+      : await output.embedPng(normalizedImage)
+    const maxWidth = 595.28; const maxHeight = 841.89
+    const scale = Math.min(maxWidth / image.width, maxHeight / image.height)
+    const contentWidth = image.width * scale; const contentHeight = image.height * scale
+    const pageWidth = Math.max(contentWidth, 200)
+    const info = layoutForWidth(pageWidth)
+    const page = output.addPage([pageWidth, contentHeight + info.height])
+    page.drawImage(image, { x: (pageWidth - contentWidth) / 2, y: info.height, width: contentWidth, height: contentHeight })
+    renderedPages.push({ page, infoHeight: info.height, infoLines: info.lines, title })
   }
+
   for (const [index, item] of sortInvoicesByIssueDate(exportRows(detail.items)).entries()) {
     for (const source of [item, ...(pairedItineraries.get(item.id) ?? [])]) {
-      const sourceData = await options.readPdfFile(source.stored_path)
-      let pages: Array<{ page: PDFPage; infoHeight: number; infoLines: string[] }>
-      if (source.media_type === 'application/pdf') {
-        let sourcePdf: PDFDocument
-        try { sourcePdf = await PDFDocument.load(sourceData) } catch { throw new HttpError(400, `文件不是有效 PDF：${source.original_filename}`) }
-        pages = []
-        for (const sourcePage of sourcePdf.getPages()) {
-          const { width, height } = sourcePage.getSize()
-          const info = pdfInfoLayout(annotationFont, options.pdfExportSettings, options.exportDate, item, index, width)
-          const page = output.addPage([width, height + info.height])
-          if (sourcePage.node.Contents()) {
-            const embeddedPage = await output.embedPage(sourcePage)
-            page.drawPage(embeddedPage, { x: 0, y: info.height, width, height })
-          }
-          pages.push({ page, infoHeight: info.height, infoLines: info.lines })
-        }
-      } else {
-        const imagePipeline = sharp(sourceData, { limitInputPixels: 40_000_000 }).rotate()
-        const normalizedImage = options.imageCompression
-          ? await imagePipeline
-              .resize({ width: options.imageCompression.maxDimension, height: options.imageCompression.maxDimension, fit: 'inside', withoutEnlargement: true })
-              .flatten({ background: '#ffffff' })
-              .jpeg({ quality: options.imageCompression.jpegQuality, mozjpeg: true })
-              .toBuffer()
-          : source.media_type === 'image/png'
-            ? await imagePipeline.png().toBuffer()
-            : await imagePipeline.jpeg({ quality: 92 }).toBuffer()
-        const image = options.imageCompression || source.media_type === 'image/jpeg'
-          ? await output.embedJpg(normalizedImage)
-          : await output.embedPng(normalizedImage)
-        const maxWidth = 595.28; const maxHeight = 841.89
-        const scale = Math.min(maxWidth / image.width, maxHeight / image.height)
-        const contentWidth = image.width * scale; const contentHeight = image.height * scale
-        const info = pdfInfoLayout(annotationFont, options.pdfExportSettings, options.exportDate, item, index, contentWidth)
-        const page = output.addPage([contentWidth, contentHeight + info.height])
-        page.drawImage(image, { x: 0, y: info.height, width: contentWidth, height: contentHeight })
-        pages = [{ page, infoHeight: info.height, infoLines: info.lines }]
-      }
-      for (const { page, infoHeight, infoLines } of pages) drawPdfInfoBand(page, annotationFont, infoHeight, infoLines)
+      await appendSource(
+        source,
+        '发票信息',
+        (pageWidth) => pdfInfoLayout(annotationFont, options.pdfExportSettings, options.exportDate, item, index, pageWidth),
+      )
+    }
+    for (const attachment of itemAttachments.get(item.id) ?? []) {
+      if (!isPdfMergeableMediaType(attachment.media_type)) continue
+      await appendSource(
+        { stored_path: attachment.stored_path, original_filename: attachment.original_filename, media_type: attachment.media_type },
+        '发票附件',
+        (pageWidth) => attachmentPdfInfoLayout(annotationFont, options.pdfExportSettings, item, index, attachment, pageWidth),
+      )
     }
   }
+  const totalPages = renderedPages.length
+  renderedPages.forEach(({ page, infoHeight, infoLines, title }, pageIndex) => {
+    drawPdfInfoBand(page, annotationFont, infoHeight, infoLines, {
+      title,
+      pageNumber: pageIndex + 1,
+      totalPages,
+    })
+  })
   return Buffer.from(await output.save())
 }
 
-export async function buildFeishuExpensePdf(detail: { items: BatchItemForExport[] }, options: Omit<ExpensePdfBuildOptions, 'imageCompression'>) {
+export async function buildFeishuExpensePdf(detail: { items: BatchItemForExport[]; attachments?: BatchAttachmentForExport[] }, options: Omit<ExpensePdfBuildOptions, 'imageCompression'>) {
   const hasCompressibleImages = detail.items.some((item) => item.media_type !== 'application/pdf')
+    || (detail.attachments ?? []).some((attachment) => attachment.status === 'active' && Boolean(attachment.batch_item_id) && (attachment.media_type === 'image/jpeg' || attachment.media_type === 'image/png'))
   for (const imageCompression of FEISHU_PDF_COMPRESSION_PROFILES) {
     const pdf = await buildExpensePdf(detail, { ...options, imageCompression })
     if (pdf.byteLength <= FEISHU_PDF_TARGET_BYTES) return pdf

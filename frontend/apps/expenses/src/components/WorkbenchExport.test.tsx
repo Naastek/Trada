@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { ToastProvider } from '@trada/ui/toast'
 import { Workbench } from './Workbench'
@@ -50,8 +50,6 @@ describe('Workbench', () => {
     openDetail(autoItem.original_filename)
     fireEvent.click(screen.getAllByRole('button', { name: '下移' }).find((button) => !button.hasAttribute('disabled'))!)
     await waitFor(() => expect(api.reorderItems).toHaveBeenCalledWith(batch.id, ['item-exception', 'item-auto']))
-    const summary = screen.getByRole('group', { name: '批次摘要' })
-    expect(within(summary).queryByText('还不能提交飞书审批')).not.toBeInTheDocument()
     const requirements = screen.getByRole('note', { name: '提交前待完成事项' })
     expect(requirements).toHaveTextContent('等待当前保存或上传操作完成')
     expect(screen.getByRole('button', { name: '核对并提交飞书报销' })).toBeDisabled()
@@ -97,22 +95,16 @@ describe('Workbench', () => {
     api.uploadBatchItems.mockImplementation(() => new Promise((resolve) => { resolveUpload = resolve }))
     render(<Workbench activeBatchId={batch.id} categories={['交通费']} onActiveBatchChange={onActiveBatchChange} />)
 
-    await screen.findByRole('button', { name: /^发票分类\s*0$/ })
+    await screen.findByRole('button', { name: `拖动 ${autoItem.original_filename} 以调整分类` })
     fireEvent.change(uploadInput(), { target: { files: [new File(['stale upload'], 'stale-upload.pdf', { type: 'application/pdf' })] } })
-    fireEvent.click(screen.getByRole('button', { name: /^发票分类\s*1$/ }))
-    fireEvent.click(screen.getByRole('button', { name: '追加并自动分类' }))
-    await waitFor(() => expect(api.uploadBatchItems).toHaveBeenCalledWith(batch.id, [expect.objectContaining({ name: 'stale-upload.pdf' })]))
+    await waitFor(() => expect(api.uploadBatchItems).toHaveBeenCalledWith(batch.id, [expect.objectContaining({ name: 'stale-upload.pdf' })], '交通费'))
 
     fireEvent.click(screen.getByRole('tab', { name: /^八月报销/ }))
     expect(onActiveBatchChange).not.toHaveBeenCalledWith(nextBatch.id)
-    const itineraryInput = document.querySelector<HTMLInputElement>('.workbench-itinerary-file-input .file-input-native')
-    expect(itineraryInput).toBeDisabled()
-    expect(screen.getByRole('button', { name: '其他附件上传区' })).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.getByRole('button', { name: '上传发票到交通费' })).toBeDisabled()
 
     resolveUpload?.({ items: [{ ...autoItem, id: 'item-stale', original_filename: 'stale-upload.pdf' }], exceptions: [] })
-    await waitFor(() => expect(screen.getByRole('button', { name: /^发票分类\s*0$/ })).toBeInTheDocument())
-    fireEvent.click(screen.getByRole('button', { name: /^发票分类\s*0$/ }))
-    expect(screen.getByRole('button', { name: '追加并自动分类' })).toBeDisabled()
+    await waitFor(() => expect(screen.getByRole('button', { name: '上传发票到交通费' })).toBeEnabled())
 
     // The refresh after upload is authoritative.  Do not keep an optimistic
     // upload result when the server's current batch does not contain it.

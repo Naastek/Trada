@@ -22,6 +22,7 @@ import {
   partitionOrgAccounts,
   recomputeOrgAccountCounts,
 } from './orgRoleModel'
+import { platformOrgTreeCache } from '../dataCache'
 import { BUSINESS_APPS, accountDisplayName, enabledModulesCount } from './passAuthModel'
 
 interface OrgReportingViewProps {
@@ -29,26 +30,32 @@ interface OrgReportingViewProps {
 }
 
 export function OrgReportingView({ onOpenMemberDrawer }: OrgReportingViewProps) {
-  const [accounts, setAccounts] = useState<OrgTreeAccount[]>([])
-  const [templates, setTemplates] = useState<RoleTemplate[]>([])
-  const [loading, setLoading] = useState(true)
+  const initialOrgTree = platformOrgTreeCache.read()
+  const [accounts, setAccounts] = useState<OrgTreeAccount[]>(() => initialOrgTree?.accounts ?? [])
+  const [templates, setTemplates] = useState<RoleTemplate[]>(() => initialOrgTree?.templates ?? [])
+  const [loading, setLoading] = useState(() => !initialOrgTree)
   const [error, setError] = useState('')
   const [showDisabled, setShowDisabled] = useState(false)
-  const [selectedAccountId, setSelectedAccountId] = useState<string | null>(null)
+  const [selectedAccountId, setSelectedAccountId] = useState<string | null>(() => initialOrgTree?.accounts[0]?.id ?? null)
   const [draggingAccountId, setDraggingAccountId] = useState<string | null>(null)
   const [dropTargetId, setDropTargetId] = useState<string | 'root' | 'pool' | null>(null)
   const [notice, setNotice] = useState<CanvasNotice | null>(null)
   const [saving, setSaving] = useState(false)
 
   const loadData = useCallback(async () => {
-    setError('')
+    const hasCached = Boolean(platformOrgTreeCache.read())
+    if (!hasCached) setError('')
     try {
       const res = await getOrgTree()
+      platformOrgTreeCache.write({ accounts: res.accounts, templates: res.templates })
       setAccounts(res.accounts)
       setTemplates(res.templates)
+      setError('')
       setSelectedAccountId((current) => current ?? res.accounts[0]?.id ?? null)
     } catch (err) {
-      setError(requestErrorMessage(err, '无法加载组织汇报树'))
+      if (!hasCached) {
+        setError(requestErrorMessage(err, '无法加载组织汇报树'))
+      }
     } finally {
       setLoading(false)
     }

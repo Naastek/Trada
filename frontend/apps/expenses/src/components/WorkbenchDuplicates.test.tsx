@@ -112,8 +112,8 @@ describe('Workbench duplicate warnings', () => {
   vi.useRealTimers()
 
   expect(await screen.findByText(/删除后刷新失败；当前批次操作保持禁用。 删除结果：已删除 1 张，另有 1 张删除失败（第二张副本.pdf）。/)).toBeInTheDocument()
-  fireEvent.click(screen.getByRole('button', { name: /^发票分类\s*0$/ }))
-  expect(screen.getByRole('button', { name: '追加并自动分类' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: '核对并提交飞书报销' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: '刷新' })).toBeDisabled()
   })
 
   it('merges duplicate and classification tasks without rendering duplicate members twice', async () => {

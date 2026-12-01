@@ -162,4 +162,78 @@ describe('useIdleChunkPreload', () => {
     })
     expect(loadA).toHaveBeenCalledTimes(1)
   })
+
+  it('debounces prefetchData by hover-intent, cancels on mouseleave, and deduplicates shared dataKey', async () => {
+    const loadA = vi.fn().mockResolvedValue({})
+    const loadB = vi.fn().mockResolvedValue({})
+    const prefetchShared = vi.fn().mockResolvedValue({})
+
+    const { getByRole } = render(
+      <TestHarness
+        enabled={false}
+        activeKey="home"
+        items={[
+          { key: 'folio-a', load: loadA, dataKey: 'folio-bootstrap', prefetchData: prefetchShared },
+          { key: 'folio-b', load: loadB, dataKey: 'folio-bootstrap', prefetchData: prefetchShared },
+        ]}
+      />,
+    )
+
+    const btnA = getByRole('button', { name: 'folio-a' })
+    const btnB = getByRole('button', { name: 'folio-b' })
+
+    // Quick pass-through (< 80ms) preloads chunk but cancels data prefetch
+    await act(async () => {
+      btnA.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+      await vi.advanceTimersByTimeAsync(40)
+      btnA.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }))
+      await vi.advanceTimersByTimeAsync(100)
+    })
+    expect(loadA).toHaveBeenCalledTimes(1)
+    expect(prefetchShared).not.toHaveBeenCalled()
+
+    // Sustained hover (>= 80ms) fires data prefetch once, and sibling sharing dataKey deduplicates
+    await act(async () => {
+      btnA.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+      await vi.advanceTimersByTimeAsync(90)
+    })
+    expect(prefetchShared).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      btnB.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+      await vi.advanceTimersByTimeAsync(100)
+    })
+    expect(loadB).toHaveBeenCalledTimes(1)
+    expect(prefetchShared).toHaveBeenCalledTimes(1)
+  })
+
+  it('runs idle data prefetch in priority order after chunks finish preloading', async () => {
+    const events: string[] = []
+    render(
+      <TestHarness
+        enabled
+        activeKey="home"
+        items={[
+          {
+            key: 'first',
+            priority: 0,
+            load: vi.fn().mockImplementation(async () => { events.push('chunk:first') }),
+            prefetchData: vi.fn().mockImplementation(async () => { events.push('data:first') }),
+          },
+          {
+            key: 'second',
+            priority: 1,
+            load: vi.fn().mockImplementation(async () => { events.push('chunk:second') }),
+            prefetchData: vi.fn().mockImplementation(async () => { events.push('data:second') }),
+          },
+        ]}
+      />,
+    )
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000)
+    })
+
+    expect(events).toEqual(['chunk:first', 'chunk:second', 'data:first', 'data:second'])
+  })
 })

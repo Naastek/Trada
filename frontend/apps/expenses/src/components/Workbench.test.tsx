@@ -2,15 +2,15 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { describe, expect, it, vi } from 'vitest'
 import { ToastProvider } from '@trada/ui/toast'
 import { Workbench } from './Workbench'
-import type { Batch } from '../api/client'
+import type { Batch, BatchAttachment } from '../api/client'
 import { selectChoice } from '../testChoice'
 import { EXPENSES_TOAST_EVENT } from './toastEvents'
 import { createWorkbenchTestFixture } from './workbenchTestFixture'
 
-const api = vi.hoisted(() => ({ batchAttachmentFileUrl: vi.fn(() => '/itinerary.pdf'), batchItemFileUrl: vi.fn(() => '/preview.pdf'), batchItemReadablePreviewUrl: vi.fn(() => '/readable-preview.png'), createBatch: vi.fn(), deleteBatch: vi.fn(), deleteBatchAttachment: vi.fn(), deleteBatchItem: vi.fn(), downloadBatchExport: vi.fn(), fetchBatch: vi.fn(), fetchBatches: vi.fn(), fetchFeishuStatus: vi.fn(), fetchBatchExpenseTypes: vi.fn(), fetchFeishuOptions: vi.fn(async () => ({ categoryOptions: [] })), fetchFeishuTargets: vi.fn(), updateBatchFeishuTarget: vi.fn(), fetchReceiptAccountSetting: vi.fn(), isRuleWritePartialFailure: vi.fn((value: unknown) => typeof value === 'object' && value !== null && 'status' in value && value.status === 503), previewFeishuSubmission: vi.fn(), reconcileFeishuSubmission: vi.fn(), recognizeMissingBatchItems: vi.fn(), reclassifyItem: vi.fn(), reclassifyItems: vi.fn(), renameBatch: vi.fn(), reorderItems: vi.fn(), rerecognizeBatchItem: vi.fn(), resolveException: vi.fn(), saveFeishuWorkflowDefaults: vi.fn(), saveReceiptAccountSetting: vi.fn(), saveInvoiceGroups: vi.fn(), fetchInvoiceGroupOptions: vi.fn(), requestErrorStatus: vi.fn(), submitFeishuApproval: vi.fn(), updateBatchItem: vi.fn(), uploadBatchAttachments: vi.fn(), uploadBatchItems: vi.fn() }))
+const api = vi.hoisted(() => ({ batchAttachmentFileUrl: vi.fn(() => '/itinerary.pdf'), batchItemFileUrl: vi.fn(() => '/preview.pdf'), batchItemReadablePreviewUrl: vi.fn(() => '/readable-preview.png'), createBatch: vi.fn(), deleteBatch: vi.fn(), deleteBatchAttachment: vi.fn(), deleteBatchItem: vi.fn(), downloadBatchExport: vi.fn(), fetchBatch: vi.fn(), fetchBatches: vi.fn(), fetchFeishuStatus: vi.fn(), fetchBatchExpenseTypes: vi.fn(), fetchFeishuOptions: vi.fn(async () => ({ categoryOptions: [] })), fetchFeishuTargets: vi.fn(), updateBatchFeishuTarget: vi.fn(), fetchReceiptAccountSetting: vi.fn(), isRuleWritePartialFailure: vi.fn((value: unknown) => typeof value === 'object' && value !== null && 'status' in value && value.status === 503), previewFeishuSubmission: vi.fn(), reconcileFeishuSubmission: vi.fn(), recognizeMissingBatchItems: vi.fn(), reclassifyItem: vi.fn(), reclassifyItems: vi.fn(), renameBatch: vi.fn(), reorderItems: vi.fn(), rerecognizeBatchItem: vi.fn(), resolveException: vi.fn(), saveFeishuWorkflowDefaults: vi.fn(), saveReceiptAccountSetting: vi.fn(), saveInvoiceGroups: vi.fn(), fetchInvoiceGroupOptions: vi.fn(), requestErrorStatus: vi.fn(), submitFeishuApproval: vi.fn(), updateBatchItem: vi.fn(), uploadBatchAttachments: vi.fn(), uploadBatchItemAttachments: vi.fn(), uploadBatchItems: vi.fn() }))
 vi.mock('../api/client', () => api)
 
-const { batch, autoItem, renderLoaded, uploadInput, uploadFile, loadReviewPreview, openDetail, registerMainHooks } = createWorkbenchTestFixture(api, Workbench, ToastProvider)
+const { batch, autoItem, renderLoaded, uploadInput, openAttachmentsTab, uploadFile, loadReviewPreview, openDetail, registerMainHooks } = createWorkbenchTestFixture(api, Workbench, ToastProvider)
 
 function setTargets(status: { connections: { id: string; name: string; enabled: boolean; submitMode?: string }[]; identities: { connectionId: string; authUserId?: string }[]; defaultConnectionId: string }) {
   api.fetchFeishuTargets.mockResolvedValue({
@@ -22,53 +22,138 @@ function setTargets(status: { connections: { id: string; name: string; enabled: 
 describe('Workbench', () => {
   registerMainHooks()
 
-  it('groups selected invoices before choosing an approval and restores both saved groups', async () => {
-    const itemB = { ...autoItem, id: 'item-b', original_filename: '另一张交通发票.pdf', sort_order: 1 }
+  it('dynamically enables grouping only for categories with detail connect, caches category options, supports empty groups and inline approval binding', async () => {
+    const travelA = { ...autoItem, id: 'item-travel-a', original_filename: '高铁票A.pdf', classification_category: '差旅费', amount_cents: 12000, sort_order: 0 }
+    const travelB = { ...autoItem, id: 'item-travel-b', original_filename: '酒店发票B.pdf', classification_category: '差旅费', amount_cents: 20000, sort_order: 1 }
+    const officeItem = { ...autoItem, id: 'item-office', original_filename: '办公用品.pdf', classification_category: '办公费', amount_cents: 5000, sort_order: 2 }
     let draft = { ...batch, invoiceApprovalGroups: [] as NonNullable<Batch['invoiceApprovalGroups']> }
-    const items = [autoItem, itemB]
+    const items = [travelA, travelB, officeItem]
     api.fetchBatches.mockResolvedValue({ batches: [draft] })
     api.saveInvoiceGroups.mockImplementation(async (_batch, change) => {
       const groups = change.groups?.map((group: { id: string; category: string; itemIds: string[] }) => ({
         ...group, bindings: draft.invoiceApprovalGroups.find((saved) => saved.id === group.id)?.bindings ?? {},
-      })) ?? draft.invoiceApprovalGroups.map((group) => group.id === change.selection.groupId ? {
-        ...group, bindings: { outing: { instanceCode: change.selection.instanceCode, label: `外出申请 #${change.selection.instanceCode}` } },
-      } : group)
+      })) ?? draft.invoiceApprovalGroups.map((group) => {
+        if (group.id !== change.selection.groupId) return group
+        const nextBindings = { ...group.bindings }
+        if (!change.selection.instanceCode) delete nextBindings[change.selection.widgetId]
+        else nextBindings[change.selection.widgetId] = { instanceCode: change.selection.instanceCode, label: `出差申请 #${change.selection.instanceCode}` }
+        return { ...group, bindings: nextBindings }
+      })
       draft = { ...draft, invoiceApprovalGroups: groups }
       return { batch: draft }
     })
-    api.fetchInvoiceGroupOptions.mockImplementation(async (_batch, _connection, groupId) => ({
+    api.fetchInvoiceGroupOptions.mockImplementation(async (_batch, _connection, target) => ({
       connectFields: [{
-        widgetId: 'outing', selectionKey: groupId, name: '交通费 → 外出申请', options: [
-          { instanceCode: 'A', approvalName: '外出申请', serialId: 'A' },
-          { instanceCode: 'B', approvalName: '外出申请', serialId: 'B' },
+        widgetId: 'travel-connect',
+        selectionKey: typeof target === 'string' ? target : target.category ?? '',
+        name: '差旅费 → 出差申请',
+        required: true,
+        placement: 'detailRow',
+        categories: ['差旅费'],
+        options: [
+          { instanceCode: 'A', approvalName: '出差申请', serialId: 'A', title: '北京出差', status: 'approved', startTime: '', endTime: '', approvalCode: 'travel' },
+          { instanceCode: 'B', approvalName: '出差申请', serialId: 'B', title: '上海出差', status: 'approved', startTime: '', endTime: '', approvalCode: 'travel' },
         ],
       }],
     }))
-    const view = renderLoaded({ batch: draft, items, exceptions: [] }, { activeBatchId: draft.id })
-    for (const [index, item] of items.entries()) {
-      const category = await screen.findByRole('region', { name: index ? '交通费，未分组 分类' : '交通费 分类' })
-      fireEvent.click(within(category).getByRole('checkbox', { name: `选择发票：${item.original_filename}` }))
-      fireEvent.click(screen.getByRole('button', { name: '将已选发票新建为组' }))
-      const group = await screen.findByRole('region', { name: `发票组 ${index + 1} 分类` })
-      expect(within(group).getByText(item.original_filename)).toBeInTheDocument()
-      fireEvent.click(within(group).getByRole('button', { name: '选择审批' }))
-      const dialog = await screen.findByRole('dialog')
-      selectChoice(await within(dialog).findByRole('combobox'), index ? 'B' : 'A')
-      await within(group).findByText(`外出申请 #${index ? 'B' : 'A'}`)
-      fireEvent.click(within(dialog).getByRole('button', { name: '关闭弹窗' }))
-    }
-    view.unmount()
-    renderLoaded({ batch: draft, items, exceptions: [] }, { activeBatchId: draft.id })
-    expect(within(await screen.findByRole('region', { name: '发票组 1 分类' })).getByText('外出申请 #A')).toBeInTheDocument()
-    expect(within(await screen.findByRole('region', { name: '发票组 2 分类' })).getByText('外出申请 #B')).toBeInTheDocument()
+    api.fetchBatchExpenseTypes.mockResolvedValue({
+      categoryOptions: [
+        { value: 'travel', label: '差旅费', hasDetailConnect: true, detailConnectRequired: false, detailConnectLabel: '出差申请' },
+        { value: 'office', label: '办公费', hasDetailConnect: false },
+      ],
+    })
+    api.fetchBatch.mockResolvedValue({ batch: draft, items, exceptions: [] })
+    const mounted = render(<ToastProvider eventName={EXPENSES_TOAST_EVENT}><Workbench activeBatchId={draft.id} categories={['差旅费', '办公费']} /></ToastProvider>)
+
+    // 普通类目（办公费）保持单栏简洁样式，不显示未分组后缀与分组按钮
+    const officeRegion = await screen.findByRole('region', { name: '办公费 分类' })
+    expect(within(officeRegion).getByText('办公用品.pdf')).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: '办公费 · 未分组 分类' })).not.toBeInTheDocument()
+
+    // 可关联类目（差旅费）显示未分组区与「新增一组」按钮
+    const travelUngrouped = await screen.findByRole('region', { name: '差旅费 · 未分组 分类' })
+    expect(within(travelUngrouped).getByText('2 张，¥320.00')).toBeInTheDocument()
+
+    // 勾选两张差旅费发票新建为组 1，核对组内张数与金额合计统计
+    fireEvent.click(within(travelUngrouped).getByRole('checkbox', { name: '选择发票：高铁票A.pdf' }))
+    fireEvent.click(within(travelUngrouped).getByRole('checkbox', { name: '选择发票：酒店发票B.pdf' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增一组（带入 2 张）' }))
+
+    const group1 = await screen.findByRole('region', { name: '差旅费 · 组 1' })
+    expect(within(group1).getByText('2 张，¥320.00')).toBeInTheDocument()
+    expect(within(group1).getByText('高铁票A.pdf')).toBeInTheDocument()
+    expect(within(group1).getByText('酒店发票B.pdf')).toBeInTheDocument()
+
+    // 未勾选发票时点「新增一组」直接创建空组 2（itemIds: []）
+    fireEvent.click(screen.getByRole('button', { name: '新增一组' }))
+    const group2 = await screen.findByRole('region', { name: '差旅费 · 组 2' })
+    expect(within(group2).getByText('0 张，¥0.00')).toBeInTheDocument()
+    expect(within(group2).getByText('点击选择、拖入或粘贴本地发票，也可拖动已有发票到此组')).toBeInTheDocument()
+    expect(api.saveInvoiceGroups).toHaveBeenLastCalledWith(
+      expect.objectContaining({ id: draft.id }),
+      {
+        groups: [
+          expect.objectContaining({ category: '差旅费', itemIds: ['item-travel-a', 'item-travel-b'] }),
+          expect.objectContaining({ category: '差旅费', itemIds: [] }),
+        ],
+      },
+    )
+
+    // 同一个类目两个分组只按 category 查询一次飞书候选审批
+    const group1Select = await within(group1).findByRole('combobox', { name: '差旅费 组 1 出差申请' })
+    const group2Select = await within(group2).findByRole('combobox', { name: '差旅费 组 2 出差申请' })
+    expect(api.fetchInvoiceGroupOptions).toHaveBeenCalledTimes(1)
+    expect(api.fetchInvoiceGroupOptions).toHaveBeenCalledWith(draft.id, 'primary', { category: '差旅费' })
+
+    // 直接在右侧内联下拉选择绑定（无需弹窗），并支持清空与空组绑定
+    selectChoice(group1Select, 'A')
+    await waitFor(() => expect(group1Select).toHaveTextContent(/出差申请.*#A/))
+    selectChoice(group2Select, 'B')
+    await waitFor(() => expect(group2Select).toHaveTextContent(/出差申请.*#B/))
+    fireEvent.click(group2Select)
+    fireEvent.click(screen.getByRole('button', { name: '未绑定审批' }))
+    await waitFor(() => expect(group2Select).toHaveTextContent('未绑定审批'))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+    // 解散空组 2
+    fireEvent.click(within(group2).getByRole('button', { name: '解散组' }))
+    await waitFor(() => expect(screen.queryByRole('region', { name: '差旅费 · 组 2' })).not.toBeInTheDocument())
+
+    // 重新挂载后仍保留已保存的分组与审批绑定
+    mounted.unmount()
+    api.fetchBatch.mockResolvedValue({ batch: draft, items, exceptions: [] })
+    render(<ToastProvider eventName={EXPENSES_TOAST_EVENT}><Workbench activeBatchId={draft.id} categories={['差旅费', '办公费']} /></ToastProvider>)
+    const restoredGroup1 = await screen.findByRole('region', { name: '差旅费 · 组 1' })
+    expect(await within(restoredGroup1).findByRole('combobox', { name: '差旅费 组 1 出差申请' })).toHaveTextContent(/出差申请.*#A/)
+  })
+
+  it('keeps legacy saved groups visible for viewing and dissolving even when the category no longer has detail connect', async () => {
+    const legacyGroup = { id: 'legacy-group-1', category: '办公费', itemIds: [autoItem.id], bindings: { old: { instanceCode: 'OLD-1', label: '旧活动审批 #OLD-1' } } }
+    const officeItem = { ...autoItem, classification_category: '办公费' }
+    let draft = { ...batch, invoiceApprovalGroups: [legacyGroup] }
+    api.fetchBatches.mockResolvedValue({ batches: [draft] })
+    api.saveInvoiceGroups.mockImplementation(async (_batch, change) => {
+      draft = { ...draft, invoiceApprovalGroups: change.groups?.map((g: { id: string; category: string; itemIds: string[] }) => ({ ...g, bindings: {} })) ?? [] }
+      return { batch: draft }
+    })
+    api.fetchInvoiceGroupOptions.mockResolvedValue({ connectFields: [] })
+    api.fetchBatchExpenseTypes.mockResolvedValue({ categoryOptions: [{ value: 'office', label: '办公费', hasDetailConnect: false }] })
+    api.fetchBatch.mockResolvedValue({ batch: draft, items: [officeItem], exceptions: [] })
+    render(<ToastProvider eventName={EXPENSES_TOAST_EVENT}><Workbench activeBatchId={draft.id} categories={['办公费']} /></ToastProvider>)
+
+    const groupRegion = await screen.findByRole('region', { name: '办公费 · 组 1' })
+    expect(await within(groupRegion).findByText('旧活动审批 #OLD-1')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /新增一组/ })).not.toBeInTheDocument()
+    fireEvent.click(within(groupRegion).getByRole('button', { name: '解散组' }))
+    await waitFor(() => expect(screen.queryByRole('region', { name: '办公费 · 组 1' })).not.toBeInTheDocument())
   })
 
   it('creates a batch then uploads all selected files', async () => {
     renderLoaded()
-    expect(screen.getByRole('button', { name: '发票上传区' })).toBeInTheDocument()
-    const formats = screen.getByLabelText('支持的文件格式')
-    for (const format of ['PDF', 'JPG', 'PNG']) expect(formats).toHaveTextContent(format)
-    expect(document.querySelectorAll('.workbench-upload-hub .file-input-native')).toHaveLength(2)
+    const uploadZone = await screen.findByRole('button', { name: '上传发票并自动分类' })
+    expect(uploadZone).toBeInTheDocument()
+    for (const format of ['PDF', 'JPG', 'PNG']) expect(uploadZone).toHaveTextContent(format)
+    expect(document.querySelector('.workbench-compact-strip')).not.toBeInTheDocument()
     expect(document.querySelector('.workbench-import-panel')).not.toBeInTheDocument()
     await uploadFile()
     expect(api.createBatch).toHaveBeenCalledWith(expect.stringMatching(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/))
@@ -114,7 +199,10 @@ describe('Workbench', () => {
     const badge = within(board).getByText('专票')
     expect(badge.closest('.workbench-item__invoice-type')).not.toBeNull()
     expect(badge.closest('.workbench-item__main')).toBeNull()
-    expect(screen.getByText('还可添加 27 个')).toBeInTheDocument()
+    const attachmentsTab = screen.getByRole('button', { name: /整单附件/ })
+    expect(attachmentsTab).toHaveTextContent('整单附件1上限 20')
+    fireEvent.click(attachmentsTab)
+    expect(await screen.findByText(/还可添加 19 个/)).toBeInTheDocument()
   })
 
   it('keeps Feishu subject settings out of the workbench', async () => {
@@ -136,27 +224,20 @@ describe('Workbench', () => {
     expect(screen.queryByRole('button', { name: '摘要设置' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '一键复制信息' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '同时导出 Excel 和 PDF' })).not.toBeInTheDocument()
-
-    const summary = screen.getByRole('group', { name: '批次摘要' })
-    expect([...summary.querySelectorAll('[data-summary-id]')].map((node) => node.getAttribute('data-summary-id'))).toEqual([
-      'invoice-count',
-      'reimbursement-total',
-      'review-required',
-      'other-attachments',
-    ])
+    expect(screen.queryByRole('group', { name: '批次摘要' })).not.toBeInTheDocument()
   })
 
   it('shows shared upload guidance in the footer and hides duplicate category text inside grouped invoice rows', async () => {
     renderLoaded({ batch, items: [autoItem], exceptions: [] })
     await uploadFile()
 
-    const formats = screen.getByLabelText('支持的文件格式')
-    expect(formats).toHaveTextContent('支持PDF / JPG / PNG，点击、拖拽、粘贴上传文件')
-
     const categorySection = screen.getByRole('region', { name: '交通费 分类' })
     const itemButton = categorySection.querySelector<HTMLButtonElement>('[data-workbench-item-id="item-auto"]')
     if (!itemButton) throw new Error('发票条目按钮不存在')
     expect(within(itemButton).queryByText('交通费')).not.toBeInTheDocument()
+
+    fireEvent.click(await screen.findByRole('button', { name: /整单附件/ }))
+    expect(await screen.findByRole('region', { name: '整单附件列表' })).toHaveTextContent(/支持 JPG\/PNG\/PDF\/Word\/Excel\/CSV\/TXT\/ZIP/)
   })
 
   it('uploads a payment record as a standalone other attachment instead of creating a reimbursement item', async () => {
@@ -166,17 +247,16 @@ describe('Workbench', () => {
     api.uploadBatchAttachments.mockResolvedValue({ attachments: [attachment] })
     api.fetchBatch.mockResolvedValue({ ...payload, attachments: [attachment] })
 
-    const input = document.querySelector<HTMLInputElement>('.workbench-itinerary-file-input .file-input-native')
-    if (!input) throw new Error('行程单选择器不存在')
+    await screen.findByRole('button', { name: /整单附件/ })
+    openAttachmentsTab()
+    const input = document.querySelector<HTMLInputElement>('.workbench-batch-attachments-board input[type="file"]')
+    if (!input) throw new Error('整单附件选择器不存在')
     const file = new File(['taxi trip'], attachment.original_filename, { type: 'application/pdf' })
     fireEvent.change(input, { target: { files: [file] } })
     await waitFor(() => expect(api.uploadBatchAttachments).toHaveBeenCalledWith(batch.id, [file]))
-    expect(screen.queryByRole('list', { name: '已上传的其他附件' })).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '管理已上传附件（1 个）' }))
-    const dialog = await screen.findByRole('dialog', { name: '管理其他附件（1 / 28）' })
-    expect(await within(within(dialog).getByRole('list', { name: '已上传的其他附件' })).findByText(attachment.original_filename)).toBeInTheDocument()
-    expect(document.querySelector('[data-summary-id="other-attachments"]')).toHaveTextContent('1 个')
-    expect(document.querySelector('[data-summary-id="invoice-count"]')).toHaveTextContent('1 张')
+    const board = await screen.findByRole('region', { name: '整单附件列表' })
+    expect(await within(board).findByText(attachment.original_filename)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /全部发票1/ })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: `查看发票：${attachment.original_filename}` })).not.toBeInTheDocument()
   })
 
@@ -184,8 +264,10 @@ describe('Workbench', () => {
     const payload = { batch, items: [autoItem], attachments: [], exceptions: [] }
     renderLoaded(payload)
     api.uploadBatchAttachments.mockRejectedValue(new Error('附件服务暂不可用'))
-    const input = document.querySelector<HTMLInputElement>('.workbench-itinerary-file-input .file-input-native')
-    if (!input) throw new Error('行程单选择器不存在')
+    await screen.findByRole('button', { name: /整单附件/ })
+    openAttachmentsTab()
+    const input = document.querySelector<HTMLInputElement>('.workbench-batch-attachments-board input[type="file"]')
+    if (!input) throw new Error('整单附件选择器不存在')
     const file = new File(['payment'], '支付记录.pdf', { type: 'application/pdf' })
 
     fireEvent.change(input, { target: { files: [file] } })
@@ -223,16 +305,8 @@ describe('Workbench', () => {
 
     fireEvent.change(uploadInput(), { target: { files: [invoiceFile, ...itineraryFiles] } })
 
-    expect(screen.getByRole('button', { name: /^发票分类\s*1$/ })).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: /^发票分类\s*1$/ }))
-    expect(screen.getByLabelText('本次待导入发票')).toHaveTextContent('交通发票.pdf')
-    expect(screen.getByLabelText('本次待导入发票')).not.toHaveTextContent(attachmentNames[0]!)
-    fireEvent.click(screen.getByRole('button', { name: '关闭' }))
-    expect(screen.getByRole('note', { name: '提交前待完成事项' })).toHaveTextContent('上传 1 个已选择的发票')
-    expect(screen.queryByText('还不能提交飞书审批')).not.toBeInTheDocument()
-
+    await waitFor(() => expect(api.uploadBatchItems).toHaveBeenCalledWith(batch.id, [invoiceFile]))
     await waitFor(() => expect(api.uploadBatchAttachments).toHaveBeenCalledWith(batch.id, itineraryFiles))
-    expect(api.uploadBatchItems).not.toHaveBeenCalled()
   })
 
   it('cross-disables invoice upload controls while the first itinerary batch is being created', async () => {
@@ -240,15 +314,15 @@ describe('Workbench', () => {
     renderLoaded({ batch, items: [], exceptions: [] })
     api.createBatch.mockImplementation(() => new Promise((resolve) => { resolveCreate = resolve }))
     api.uploadBatchAttachments.mockResolvedValue({ attachments: [] })
-    const itineraryInput = document.querySelector<HTMLInputElement>('.workbench-itinerary-file-input .file-input-native')
-    if (!itineraryInput) throw new Error('行程单选择器不存在')
-    fireEvent.change(itineraryInput, { target: { files: [new File(['trip'], '出租车行程单.pdf', { type: 'application/pdf' })] } })
+    await screen.findByRole('button', { name: /整单附件/ })
+    openAttachmentsTab()
+    const attachmentInput = document.querySelector<HTMLInputElement>('.workbench-batch-attachments-board input[type="file"]')
+    if (!attachmentInput) throw new Error('整单附件选择器不存在')
+    fireEvent.change(attachmentInput, { target: { files: [new File(['trip'], '出租车行程单.pdf', { type: 'application/pdf' })] } })
     await waitFor(() => expect(api.createBatch).toHaveBeenCalledTimes(1))
 
-    await waitFor(() => expect(uploadInput()).toBeDisabled())
-    fireEvent.click(screen.getByRole('button', { name: /^发票分类\s*\d+$/ }))
-    expect(screen.getByLabelText('本次文件分类')).toBeDisabled()
-    expect(screen.getByRole('button', { name: '创建批次并自动分类' })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: /全部发票/ }))
+    await waitFor(() => expect(screen.getByRole('button', { name: '上传发票并自动分类' })).toHaveAttribute('aria-disabled', 'true'))
 
     resolveCreate?.({ batch })
     await waitFor(() => expect(api.uploadBatchAttachments).toHaveBeenCalled())
@@ -258,14 +332,14 @@ describe('Workbench', () => {
     let resolveCreate: ((value: { batch: Batch }) => void) | undefined
     renderLoaded({ batch, items: [], exceptions: [] })
     api.createBatch.mockImplementation(() => new Promise((resolve) => { resolveCreate = resolve }))
+    await screen.findByRole('button', { name: /整单附件/ })
     fireEvent.change(uploadInput(), { target: { files: [new File(['invoice'], '出租车发票.pdf', { type: 'application/pdf' })] } })
-    fireEvent.click(screen.getByRole('button', { name: /^发票分类\s*\d+$/ }))
-    fireEvent.click(screen.getByRole('button', { name: '创建批次并自动分类' }))
     await waitFor(() => expect(api.createBatch).toHaveBeenCalledTimes(1))
 
-    const itineraryInput = document.querySelector<HTMLInputElement>('.workbench-itinerary-file-input .file-input-native')
-    if (!itineraryInput) throw new Error('行程单选择器不存在')
-    expect(itineraryInput).toBeDisabled()
+    openAttachmentsTab()
+    const attachmentInput = document.querySelector<HTMLInputElement>('.workbench-batch-attachments-board input[type="file"]')
+    if (!attachmentInput) throw new Error('整单附件选择器不存在')
+    expect(attachmentInput).toBeDisabled()
     expect(api.uploadBatchAttachments).not.toHaveBeenCalled()
 
     resolveCreate?.({ batch })
@@ -275,20 +349,16 @@ describe('Workbench', () => {
   it('assigns the selected category only to the current file upload', async () => {
     api.fetchBatches.mockResolvedValue({ batches: [batch] })
     renderLoaded({ batch, items: [autoItem], exceptions: [] }, { activeBatchId: batch.id, categories: ['交通费', '招待费'] })
-    await screen.findByRole('button', { name: /招待费0¥0\.00/ })
+    const hospitalityTab = await screen.findByRole('button', { name: /招待费0¥0\.00/ })
+    fireEvent.click(hospitalityTab)
     const firstFile = new File(['hospitality'], '招待发票.pdf', { type: 'application/pdf' })
     fireEvent.change(uploadInput(), { target: { files: [firstFile] } })
-    fireEvent.click(screen.getByRole('button', { name: /^发票分类\s*1$/ }))
-    selectChoice(screen.getByLabelText('本次文件分类'), '招待费')
-    fireEvent.click(screen.getByRole('button', { name: '追加并归入招待费' }))
 
     await waitFor(() => expect(api.uploadBatchItems).toHaveBeenCalledWith('batch-1', [firstFile], '招待费'))
 
+    fireEvent.click(screen.getByRole('button', { name: /inbox/ }))
     const nextFile = new File(['courier'], '快递发票.pdf', { type: 'application/pdf' })
     fireEvent.change(uploadInput(), { target: { files: [nextFile] } })
-    fireEvent.click(screen.getByRole('button', { name: /^发票分类\s*1$/ }))
-    expect(screen.getByLabelText('本次文件分类')).toHaveValue('')
-    fireEvent.click(screen.getByRole('button', { name: '追加并自动分类' }))
     await waitFor(() => expect(api.uploadBatchItems).toHaveBeenLastCalledWith('batch-1', [nextFile]))
   })
 
@@ -561,11 +631,11 @@ describe('Workbench', () => {
     renderLoaded({ batch: unknownBatch, items: [autoItem], exceptions: [] }, { activeBatchId: batch.id, onActiveBatchChange })
     const check = await screen.findByRole('button', { name: '核对回执' })
     expect(screen.getByRole('toolbar', { name: '报销批次切换' })).toHaveClass('workbench-batch-tabs--locked')
-    expect(screen.getByRole('button', { name: '发票上传区' })).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.getByRole('button', { name: '上传发票到交通费' })).toBeDisabled()
     expect(screen.queryByRole('button', { name: '核对并提交飞书报销' })).not.toBeInTheDocument()
     openDetail(autoItem.original_filename)
     expect(screen.getByLabelText('金额（元）*')).toBeDisabled()
-    expect(screen.getByRole('button', { name: `删除文件：${autoItem.original_filename}` })).toBeDisabled()
+    expect(screen.getByRole('button', { name: `从当前批次删除：${autoItem.original_filename}` })).toBeDisabled()
     let finishCheck!: (value: { status: string; instanceCode: string; duplicate: boolean }) => void
     api.reconcileFeishuSubmission.mockImplementationOnce(() => new Promise((resolve) => { finishCheck = resolve }))
     fireEvent.click(check)
@@ -740,15 +810,15 @@ describe('Workbench', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: '核对并提交飞书报销' })).toBeEnabled())
     fireEvent.click(screen.getByRole('button', { name: '核对并提交飞书报销' }))
     expect(await screen.findByRole('heading', { name: '流程信息与发票核对' })).toBeInTheDocument()
-    const travelSelect = screen.getByRole('combobox', { name: '选择差旅费 → 出差申请' })
+    const travelSelect = screen.getByRole('combobox', { name: '选择差旅费（明细行）→ 出差申请' })
     fireEvent.click(travelSelect)
     expect(screen.getByRole('option', { name: /出差申请，出差事由：客户项目现场沟通，出差行程：上海、深圳、2026-07-25/u })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('option', { name: /出差事由：客户项目现场沟通/u }))
-    const entertainmentSelect = screen.getByRole('combobox', { name: '选择招待费 → 活动经费申请' })
+    const entertainmentSelect = screen.getByRole('combobox', { name: '选择招待费（明细行）→ 活动经费申请' })
     fireEvent.click(entertainmentSelect)
     expect(screen.getByRole('option', { name: /活动经费类型：招待费，活动说明：客户晚宴/u })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('option', { name: /活动经费类型：招待费/u }))
-    const teamBuildingSelect = screen.getByRole('combobox', { name: '选择团建费 → 活动经费申请' })
+    const teamBuildingSelect = screen.getByRole('combobox', { name: '选择团建费（明细行）→ 活动经费申请' })
     fireEvent.click(teamBuildingSelect)
     expect(screen.getByRole('option', { name: /活动经费类型：团建费，活动说明：研发团队拓展/u })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('option', { name: /活动经费类型：团建费/u }))
@@ -780,11 +850,208 @@ describe('Workbench', () => {
     fireEvent.click(screen.getByRole('button', { name: '核对并提交飞书报销' }))
 
     expect(await screen.findByRole('heading', { name: '流程信息与发票核对' })).toBeInTheDocument()
-    expect(screen.getByRole('combobox', { name: '选择出差申请' })).toHaveTextContent('暂无已通过的出差申请')
+    expect(screen.getByRole('combobox', { name: '选择差旅费（明细行）→ 出差申请' })).toHaveTextContent('暂无已通过的出差申请')
     expect(screen.getByText(/请先在飞书提交并通过对应审批/)).toBeInTheDocument()
     loadReviewPreview()
     fireEvent.click(screen.getByRole('button', { name: '确认本张无误' }))
     expect(screen.getByRole('button', { name: '提交至「费用报销」' })).toBeDisabled()
     expect(api.submitFeishuApproval).not.toHaveBeenCalled()
+  })
+
+  it('uploads and manages per-invoice attachments in the invoice detail pane without mixing them into batch-level attachments', async () => {
+    const itemB = { ...autoItem, id: 'item-2', original_filename: '第二张交通发票.pdf', sort_order: 1 }
+    let currentAttachments: BatchAttachment[] = [
+      {
+        id: 'batch-att-1',
+        batch_id: batch.id,
+        batch_item_id: null,
+        kind: 'itinerary' as const,
+        original_filename: '整单行程单.pdf',
+        stored_size_bytes: 2048,
+        media_type: 'application/pdf' as const,
+        status: 'active' as const,
+        created_at: '2026-07-01T00:00:00Z',
+        updated_at: '2026-07-01T00:00:00Z',
+      },
+    ]
+    api.fetchBatches.mockResolvedValue({ batches: [batch] })
+    api.uploadBatchItemAttachments.mockImplementation(async (_batchId: string, itemId: string) => {
+      const added = [
+        {
+          id: 'item-att-1',
+          batch_id: batch.id,
+          batch_item_id: itemId,
+          kind: 'itinerary' as const,
+          original_filename: '付款截图.png',
+          stored_size_bytes: 4096,
+          media_type: 'image/png' as const,
+          status: 'active' as const,
+          created_at: '2026-07-01T00:01:00Z',
+          updated_at: '2026-07-01T00:01:00Z',
+        },
+        {
+          id: 'item-att-2',
+          batch_id: batch.id,
+          batch_item_id: itemId,
+          kind: 'itinerary' as const,
+          original_filename: '采购明细.docx',
+          stored_size_bytes: 5120,
+          media_type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' as const,
+          status: 'active' as const,
+          created_at: '2026-07-01T00:02:00Z',
+          updated_at: '2026-07-01T00:02:00Z',
+        },
+      ]
+      currentAttachments = [...currentAttachments, ...added]
+      return { attachments: added }
+    })
+    api.deleteBatchAttachment.mockImplementation(async (_batchId: string, attachmentId: string) => {
+      currentAttachments = currentAttachments.filter((entry) => entry.id !== attachmentId)
+      return { deleted: attachmentId }
+    })
+
+    renderLoaded({ batch, items: [autoItem, itemB], attachments: currentAttachments, exceptions: [] }, { activeBatchId: batch.id })
+    api.fetchBatch.mockImplementation(async () => ({ batch, items: [autoItem, itemB], attachments: currentAttachments, exceptions: [] }))
+    await screen.findByRole('region', { name: '分类审核看板' })
+    openDetail(autoItem.original_filename)
+
+    const detailRegion = screen.getByRole('region', { name: '发票附件' })
+    const fileInput = within(detailRegion).getByLabelText('上传发票附件') as HTMLInputElement
+    const pngFile = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], '付款截图.png', { type: 'image/png' })
+    const docxFile = new File([new Uint8Array([0x50, 0x4b, 0x03, 0x04])], '采购明细.docx', { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' })
+    fireEvent.change(fileInput, { target: { files: [pngFile, docxFile] } })
+
+    await waitFor(() => expect(api.uploadBatchItemAttachments).toHaveBeenCalledWith(batch.id, autoItem.id, [pngFile, docxFile]))
+    expect(await within(detailRegion).findByText('付款截图.png')).toBeInTheDocument()
+    expect(within(detailRegion).getByText('合并入PDF')).toBeInTheDocument()
+    expect(within(detailRegion).getByText('采购明细.docx')).toBeInTheDocument()
+    expect(within(detailRegion).getByText('独立提交')).toBeInTheDocument()
+    expect(screen.getByText('附件 2')).toBeInTheDocument()
+    // Batch-level attachment count stays 1 (isolated from invoice-level attachments)
+    expect(screen.getByRole('button', { name: /整单附件/ })).toHaveTextContent('整单附件1上限 20')
+
+    // Switching to itemB shows empty invoice attachments
+    await openDetail(itemB.original_filename)
+    expect(within(screen.getByRole('region', { name: '发票附件' })).getByText(/暂无发票附件/)).toBeInTheDocument()
+
+    // Switching back and deleting one invoice attachment
+    await openDetail(autoItem.original_filename)
+    fireEvent.click(within(screen.getByRole('region', { name: '发票附件' })).getByRole('button', { name: '删除发票附件：付款截图.png' }))
+    const confirmDialog = await screen.findByRole('dialog', { name: '删除发票附件' })
+    fireEvent.click(within(confirmDialog).getByRole('button', { name: '删除附件' }))
+    await waitFor(() => expect(api.deleteBatchAttachment).toHaveBeenCalledWith(batch.id, 'item-att-1'))
+    await waitFor(() => expect(within(screen.getByRole('region', { name: '发票附件' })).queryByText('付款截图.png')).not.toBeInTheDocument())
+  })
+
+  it('starts required-approval categories directly in Group 1, auto-assigns ungrouped invoices, and only allows deleting extra empty groups', async () => {
+    const hospitalityItem = { ...autoItem, id: 'item-hosp-1', original_filename: '客户晚宴.pdf', classification_category: '招待费', amount_cents: 26000, sort_order: 0 }
+    let draft = { ...batch, invoiceApprovalGroups: [] as NonNullable<Batch['invoiceApprovalGroups']> }
+    api.fetchBatches.mockResolvedValue({ batches: [draft] })
+    api.saveInvoiceGroups.mockImplementation(async (_batch, change) => {
+      const groups = change.groups?.map((group: { id: string; category: string; itemIds: string[] }) => ({
+        ...group, bindings: draft.invoiceApprovalGroups.find((saved) => saved.id === group.id)?.bindings ?? {},
+      })) ?? draft.invoiceApprovalGroups
+      draft = { ...draft, invoiceApprovalGroups: groups, updated_at: `2026-07-13T00:00:0${groups.length}Z` }
+      return { batch: draft }
+    })
+    api.fetchInvoiceGroupOptions.mockResolvedValue({
+      connectFields: [{
+        widgetId: 'connect-activity',
+        name: '活动经费申请',
+        required: true,
+        options: [{ instanceCode: 'ACT-1', approvalName: '活动经费申请', serialId: 'ACT-1', title: '客户答谢', status: 'approved', startTime: '', endTime: '', approvalCode: 'act' }],
+      }],
+    })
+    api.fetchBatchExpenseTypes.mockResolvedValue({
+      categoryOptions: [
+        { value: 'hospitality', label: '招待费', hasDetailConnect: true, detailConnectRequired: true, detailConnectLabel: '活动经费申请' },
+        { value: 'travel', label: '差旅费', hasDetailConnect: true, detailConnectRequired: true, detailConnectLabel: '出差申请' },
+      ],
+    })
+    api.fetchBatch.mockImplementation(async () => ({ batch: draft, items: [hospitalityItem], exceptions: [] }))
+
+    render(<ToastProvider eventName={EXPENSES_TOAST_EVENT}><Workbench activeBatchId={draft.id} categories={['招待费', '差旅费']} /></ToastProvider>)
+
+    // 已有未归组发票自动归入组 1，且绝不渲染「招待费 · 未分组」
+    const group1 = await screen.findByRole('region', { name: '招待费 · 组 1' })
+    expect(screen.queryByRole('region', { name: '招待费 · 未分组 分类' })).not.toBeInTheDocument()
+    expect(within(group1).getByText('客户晚宴.pdf')).toBeInTheDocument()
+    await waitFor(() => expect(api.saveInvoiceGroups).toHaveBeenCalledWith(
+      expect.objectContaining({ id: draft.id }),
+      { groups: [expect.objectContaining({ category: '招待费', itemIds: ['item-hosp-1'] })] },
+    ))
+    // 唯一分组不可解散/删除
+    expect(within(group1).queryByRole('button', { name: /解散组|删除空组/ })).not.toBeInTheDocument()
+
+    // 新增空组 2 后，非空的组 1 仍不可删除，空组 2 显示「删除空组」
+    fireEvent.click(screen.getByRole('button', { name: '新增一组' }))
+    const group2 = await screen.findByRole('region', { name: '招待费 · 组 2' })
+    expect(within(group1).queryByRole('button', { name: /解散组|删除空组/ })).not.toBeInTheDocument()
+    const deleteEmptyBtn = within(group2).getByRole('button', { name: '删除空组' })
+    fireEvent.click(deleteEmptyBtn)
+    await waitFor(() => expect(screen.queryByRole('region', { name: '招待费 · 组 2' })).not.toBeInTheDocument())
+
+    // 切换到空的强制绑定类目「差旅费」，直接看到默认可用组 1 且可点击/拖入/粘贴上传
+    fireEvent.click(screen.getByRole('button', { name: /差旅费0¥0\.00/ }))
+    const emptyTravelGroup = await screen.findByRole('region', { name: '差旅费 · 组 1' })
+    expect(screen.queryByRole('region', { name: '差旅费 · 未分组 分类' })).not.toBeInTheDocument()
+    expect(within(emptyTravelGroup).getByRole('button', { name: '点击、拖入或粘贴发票到差旅费 组 1' })).toBeInTheDocument()
+  })
+
+  it('distinguishes inbox and all-invoices tabs visually, manages batch attachments from the bottom sidebar item, and ignores pastes inside editable inputs', async () => {
+    let currentAttachments: BatchAttachment[] = []
+    api.fetchBatches.mockResolvedValue({ batches: [batch] })
+    api.fetchBatch.mockImplementation(async () => ({ batch, items: [autoItem], attachments: currentAttachments, exceptions: [] }))
+    api.uploadBatchAttachments.mockImplementation(async (_batchId: string, uploaded: File[]) => {
+      const added: BatchAttachment[] = uploaded.map((file, idx) => ({
+        id: `batch-att-${idx + 1}`,
+        batch_id: batch.id,
+        kind: 'itinerary',
+        original_filename: file.name,
+        stored_size_bytes: 4096,
+        media_type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        status: 'active',
+        created_at: batch.created_at,
+        updated_at: batch.updated_at,
+      }))
+      currentAttachments = [...currentAttachments, ...added]
+      return { attachments: added }
+    })
+    api.deleteBatchAttachment.mockImplementation(async (_batchId: string, id: string) => {
+      currentAttachments = currentAttachments.filter((entry) => entry.id !== id)
+      return { deleted: id }
+    })
+
+    renderLoaded({ batch, items: [autoItem], attachments: [], exceptions: [] }, { activeBatchId: batch.id })
+    api.fetchBatch.mockImplementation(async () => ({ batch, items: [autoItem], attachments: currentAttachments, exceptions: [] }))
+    await screen.findByRole('region', { name: '交通费 分类' })
+
+    // inbox 与全部发票具备差异化系统样式，整单附件位于报销类目最下方
+    const sidebarButtons = within(screen.getByRole('group', { name: '报销类目' })).getAllByRole('button')
+    expect(sidebarButtons[0]).toHaveClass('workbench-category-tab--system')
+    expect(sidebarButtons[1]).toHaveClass('workbench-category-tab--system', 'workbench-category-tab--all')
+    const attachmentsTab = sidebarButtons.at(-1)!
+    expect(attachmentsTab).toHaveClass('workbench-category-tab--system', 'workbench-category-tab--attachments')
+    expect(attachmentsTab).toHaveTextContent('整单附件')
+
+    // 焦点在备注输入框内粘贴文件不应误触发上传
+    openDetail(autoItem.original_filename)
+    const noteInput = screen.getByLabelText(/^备注/)
+    noteInput.focus()
+    fireEvent.paste(noteInput, { clipboardData: { items: [{ kind: 'file', getAsFile: () => new File(['img'], '误粘贴.png', { type: 'image/png' }) }] } })
+    expect(api.uploadBatchItems).not.toHaveBeenCalled()
+
+    // 拖放 Word 说明文档到左侧「整单附件」栏目自动切入并上传，可在右侧查看详情并删除
+    const docFile = new File(['doc'], '差旅说明.docx', { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' })
+    fireEvent.drop(attachmentsTab, { dataTransfer: { types: ['Files'], files: [docFile] } })
+    await waitFor(() => expect(api.uploadBatchAttachments).toHaveBeenCalledWith(batch.id, [docFile]))
+    const attachmentBoard = await screen.findByRole('region', { name: '整单附件列表' })
+    expect(await within(attachmentBoard).findByText('差旅说明.docx')).toBeInTheDocument()
+    const detailPane = screen.getByRole('complementary', { name: '附件详情' })
+    expect(detailPane).toHaveTextContent('差旅说明.docx')
+    fireEvent.click(within(detailPane).getByRole('button', { name: '删除附件' }))
+    const confirmDialog = await screen.findByRole('dialog', { name: '删除整单附件' })
+    fireEvent.click(within(confirmDialog).getByRole('button', { name: '删除附件' }))
+    await waitFor(() => expect(api.deleteBatchAttachment).toHaveBeenCalledWith(batch.id, 'batch-att-1'))
   })
 })

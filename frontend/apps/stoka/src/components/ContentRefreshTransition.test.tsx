@@ -2,7 +2,7 @@ import { act, render } from '@testing-library/react'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { TRADA_MOTION_DURATION_MS } from '@trada/ui/motion'
+import { LOADING_SETTLE_FADE_THRESHOLD_MS, TRADA_MOTION_DURATION_MS } from '@trada/ui/motion'
 import { ContentRefreshTransition } from './ContentRefreshTransition'
 
 const sharedMotionCss = readFileSync(resolve(__dirname, '../../../../../trada/design-system/src/motion.css'), 'utf8')
@@ -91,6 +91,13 @@ describe('ContentRefreshTransition', () => {
       vi.advanceTimersByTime(TRADA_MOTION_DURATION_MS.page)
     })
 
+    // Cleanup fallback waits beyond the 700ms CSS duration so the animation is never cut short.
+    expect(root).toHaveClass('trada-content-transition--animating')
+
+    act(() => {
+      vi.advanceTimersByTime(200)
+    })
+
     expect(root).not.toHaveClass('trada-content-transition--animating')
   })
 
@@ -105,5 +112,37 @@ describe('ContentRefreshTransition', () => {
     expect(sharedMotionCss).toContain('.trada-route-loading')
     expect(sharedMotionCss).toContain('.trada-route-loading::before')
     expect(sharedMotionCss).toContain('@keyframes trada-motion-route-loading-pulse')
+  })
+
+  it('settles in place with fade-only (no horizontal slide) when async loading exceeds 180ms', () => {
+    vi.useFakeTimers()
+    vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined)
+    const { container, rerender } = render(
+      <ContentRefreshTransition ready={true} transitionKey="view-a">
+        <section>视图 A</section>
+      </ContentRefreshTransition>,
+    )
+
+    const root = container.firstElementChild
+    rerender(
+      <ContentRefreshTransition ready={false} transitionKey="view-b">
+        <div className="loading-state">加载中…</div>
+      </ContentRefreshTransition>,
+    )
+    expect(root).not.toHaveClass('trada-content-transition--animating')
+
+    act(() => {
+      vi.advanceTimersByTime(LOADING_SETTLE_FADE_THRESHOLD_MS + 40)
+    })
+
+    rerender(
+      <ContentRefreshTransition ready={true} transitionKey="view-b">
+        <section>视图 B</section>
+      </ContentRefreshTransition>,
+    )
+
+    expect(root).toHaveClass('trada-content-transition--animating')
+    expect(root).toHaveClass('trada-content-transition--settled')
+    expect(root).not.toHaveClass('trada-content-transition--dir-forward')
   })
 })

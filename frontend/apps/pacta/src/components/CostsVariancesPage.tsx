@@ -8,6 +8,7 @@ import { ErrorState, LoadingState, MicroStatus } from '@trada/ui/states'
 import { Modal, ModalActions, Page, Panel } from '@trada/ui/surfaces'
 import { DataTable, TableToolbar, type DataTableColumn } from '@trada/ui/table'
 import { api, ApiError, toast } from '../api'
+import { pactaFreightCache, pactaOtherCostsCache, pactaVariancesCache } from '../dataCache'
 import { todayDateString } from '../draftBuilder'
 import {
   computeSplitFreightPreview,
@@ -80,14 +81,20 @@ export function CostsVariancesPage({
   onClearDeepLink?: () => void
   onDataChanged: () => void
 }) {
-  const [loading, setLoading] = useState(true)
+  const initialFreight = mode === 'freight' ? pactaFreightCache.read() : null
+  const initialOtherCosts = mode === 'other-costs' ? pactaOtherCostsCache.read() : null
+  const initialVariances = mode === 'variances' ? pactaVariancesCache.read() : null
+  const hasInitialCache = Boolean(
+    mode === 'freight' ? initialFreight : mode === 'other-costs' ? initialOtherCosts : initialVariances,
+  )
+  const [loading, setLoading] = useState(() => !hasInitialCache)
   const [error, setError] = useState('')
   const [query, setQuery] = useState('')
   const deferredQuery = useDeferredValue(query.trim().toLowerCase())
 
   // Freight state
-  const [vehicleGroups, setVehicleGroups] = useState<PactaVehicleFreightItem[]>([])
-  const [carriers, setCarriers] = useState<Array<{ id: string; name: string }>>([])
+  const [vehicleGroups, setVehicleGroups] = useState<PactaVehicleFreightItem[]>(() => initialFreight?.vehicleGroups ?? [])
+  const [carriers, setCarriers] = useState<Array<{ id: string; name: string }>>(() => initialFreight?.carriers ?? [])
   const [freightTarget, setFreightTarget] = useState<PactaVehicleFreightItem | null>(null)
   const [carrierPartyId, setCarrierPartyId] = useState('')
   const [freightRef, setFreightRef] = useState('')
@@ -102,11 +109,11 @@ export function CostsVariancesPage({
   const [savingFreight, setSavingFreight] = useState(false)
 
   // Other costs state
-  const [otherCosts, setOtherCosts] = useState<PactaOtherCostItemView[]>([])
-  const [costDeals, setCostDeals] = useState<Array<{ id: string; code: string; name: string }>>([])
+  const [otherCosts, setOtherCosts] = useState<PactaOtherCostItemView[]>(() => initialOtherCosts?.items ?? [])
+  const [costDeals, setCostDeals] = useState<Array<{ id: string; code: string; name: string }>>(() => initialOtherCosts?.deals ?? [])
   const [costContracts, setCostContracts] = useState<
     Array<{ id: string; contractNumber: string; title: string; dealId: string | null }>
-  >([])
+  >(() => initialOtherCosts?.contracts ?? [])
   const [costModalOpen, setCostModalOpen] = useState(false)
   const [costDealId, setCostDealId] = useState('')
   const [costContractId, setCostContractId] = useState('')
@@ -131,11 +138,11 @@ export function CostsVariancesPage({
   const [savingReconcile, setSavingReconcile] = useState(false)
 
   // Variances state
-  const [varianceCandidates, setVarianceCandidates] = useState<PactaVarianceCandidateView[]>([])
-  const [amountItems, setAmountItems] = useState<PactaContractAmountItemView[]>([])
+  const [varianceCandidates, setVarianceCandidates] = useState<PactaVarianceCandidateView[]>(() => initialVariances?.candidates ?? [])
+  const [amountItems, setAmountItems] = useState<PactaContractAmountItemView[]>(() => initialVariances?.amountItems ?? [])
   const [varianceContracts, setVarianceContracts] = useState<
     Array<{ id: string; contractNumber: string; title: string; direction: string }>
-  >([])
+  >(() => initialVariances?.contracts ?? [])
   const [varianceModalOpen, setVarianceModalOpen] = useState(false)
   const [varianceExecutionId, setVarianceExecutionId] = useState<string | null>(null)
   const [varianceContractId, setVarianceContractId] = useState('')
@@ -150,36 +157,57 @@ export function CostsVariancesPage({
   const [varianceNotes, setVarianceNotes] = useState('')
   const [savingVariance, setSavingVariance] = useState(false)
 
-  const loadData = useCallback(async () => {
-    setLoading(true)
-    setError('')
+  const loadData = useCallback(async (options?: { background?: boolean }) => {
+    const cachedForMode =
+      mode === 'freight'
+        ? pactaFreightCache.read()
+        : mode === 'other-costs'
+          ? pactaOtherCostsCache.read()
+          : pactaVariancesCache.read()
+    const background = Boolean(options?.background && cachedForMode)
+    if (!background) {
+      setLoading(true)
+      setError('')
+    }
     try {
       if (mode === 'freight') {
         const res = await api.listVehicleFreight()
+        pactaFreightCache.write(res)
         setVehicleGroups(res.vehicleGroups)
         setCarriers(res.carriers)
       } else if (mode === 'other-costs') {
         const res = await api.listOtherCosts()
+        pactaOtherCostsCache.write(res)
         setOtherCosts(res.items)
         setCostDeals(res.deals)
         setCostContracts(res.contracts)
       } else {
         const res = await api.listVariances()
+        pactaVariancesCache.write(res)
         setVarianceCandidates(res.candidates)
         setAmountItems(res.amountItems)
         setVarianceContracts(res.contracts)
       }
     } catch (cause) {
-      setError(cause instanceof ApiError ? cause.message : '加载费用与差额数据失败')
+      if (!background) {
+        setError(cause instanceof ApiError ? cause.message : '加载费用与差额数据失败')
+      }
     } finally {
-      setLoading(false)
+      if (!background) setLoading(false)
     }
   }, [mode])
 
   useEffect(() => {
     setQuery('')
-    void loadData()
-  }, [loadData])
+    const hasCache = Boolean(
+      mode === 'freight'
+        ? pactaFreightCache.read()
+        : mode === 'other-costs'
+          ? pactaOtherCostsCache.read()
+          : pactaVariancesCache.read(),
+    )
+    void loadData({ background: hasCache })
+  }, [loadData, mode])
 
   const openFreightModal = useCallback(
     (vg: PactaVehicleFreightItem) => {

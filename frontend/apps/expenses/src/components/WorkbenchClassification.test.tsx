@@ -73,12 +73,7 @@ describe('Workbench', () => {
     renderLoaded({ batch, items: [autoItem, missingAmountItem], exceptions: [] }, { activeBatchId: batch.id })
 
     expect(await screen.findByRole('button', { name: '1 张缺少金额，点击定位' })).toBeInTheDocument()
-    const summary = screen.getByRole('group', { name: '批次摘要' })
-    const amountCard = summary.querySelector<HTMLElement>('[data-summary-id="reimbursement-total"]')
-    if (!amountCard) throw new Error('报销金额摘要卡不存在')
-    expect(amountCard).toHaveAttribute('data-summary-state', 'partial')
-    expect(within(amountCard).getByText('¥48.00')).toBeInTheDocument()
-    expect(within(amountCard).getByText('1 张待补')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /全部发票2¥48\.00/ })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '核对并提交飞书报销' })).toBeDisabled()
     fireEvent.click(screen.getByRole('button', { name: '1 张缺少金额，点击定位' }))
 
@@ -103,7 +98,8 @@ describe('Workbench', () => {
     await uploadFile()
     openDetail(railwayItem.original_filename)
 
-    expect(screen.getByText('金额已从铁路电子客票票价读取。')).toBeInTheDocument()
+    expect(screen.queryByText('金额已从铁路电子客票票价读取。')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('金额（元）*')).toHaveValue('261.00')
   })
 
   it('asks before closing or switching away from unsaved invoice details', async () => {
@@ -212,7 +208,7 @@ describe('Workbench', () => {
     const officeTarget = await screen.findByRole('button', { name: /办公费0¥0\.00/ })
     expect(officeTarget).toBeVisible()
     fireEvent.click(officeTarget)
-    expect(screen.getByRole('region', { name: '办公费 分类' })).toHaveTextContent('拖到此处调整分类')
+    expect(screen.getByRole('region', { name: '办公费 分类' })).toHaveTextContent('点击选择、拖入或粘贴本地发票，也可拖动已有发票到此分类')
   })
 
   it('places inbox above all invoices with pure-number counts and filters uncategorized or single-category views', async () => {
@@ -305,7 +301,7 @@ describe('Workbench', () => {
     renderLoaded({ batch, items: [autoItem, exceptionItem, confirmedItem], exceptions: [exception] })
     await uploadFile()
 
-    const cancelAll = screen.getByRole('button', { name: '取消全选' })
+    const cancelAll = screen.getByRole('button', { name: '取消选择' })
     expect(cancelAll).toBeDisabled()
     fireEvent.click(screen.getByRole('button', { name: '全选发票' }))
 
@@ -464,15 +460,10 @@ describe('Workbench', () => {
     render(<Workbench categories={['交通费', '办公费']} />)
     const input = uploadInput()
     fireEvent.change(input, { target: { files: [new File(['invoice'], 'invoice.pdf', { type: 'application/pdf' })] } })
-    fireEvent.click(screen.getByRole('button', { name: /^发票分类\s*1$/ }))
-    fireEvent.click(screen.getByRole('button', { name: '创建批次并自动分类' }))
     await screen.findByText(/刷新失败；当前批次操作保持禁用。/)
     expect(within(screen.getByRole('region', { name: '待处理 分类' })).getByText('未知发票.pdf')).toBeInTheDocument()
     expect(screen.queryByText('还有 1 项未处理')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '核对并提交飞书报销' })).toBeDisabled()
-    fireEvent.click(screen.getByRole('button', { name: /^发票分类\s*0$/ }))
-    expect(screen.getByRole('button', { name: '追加并自动分类' })).toBeDisabled()
-    fireEvent.click(screen.getByRole('button', { name: '关闭' }))
     expect(screen.getByRole('button', { name: '正在处理…' })).toBeDisabled()
     openDetail(autoItem.original_filename)
     expect(screen.getByLabelText('金额（元）*')).toBeDisabled()
@@ -537,5 +528,204 @@ describe('Workbench', () => {
     await uploadFile()
 
     expect(screen.queryByLabelText('设为以后默认')).not.toBeInTheDocument()
+  })
+
+  it('resolves a multi-rule conflict exception without saving a default rule', async () => {
+    const conflictException: Exception = {
+      ...exception,
+      reason: '多个费用类别得分相同，需要结合业务用途确认',
+      candidates: ['交通费', '车辆费'],
+      matched_keywords: ['通行费', '高速公路'],
+      item_type_candidates: [
+        { key: '高速费', default_category: '交通费' },
+        { key: '车辆相关费用', default_category: '车辆费' },
+      ],
+    }
+    api.resolveException.mockResolvedValue({
+      exception: { ...conflictException, status: 'resolved', resolved_category: '交通费' },
+      item: { ...exceptionItem, classification_category: '交通费', classification_status: 'confirmed' },
+    })
+    renderLoaded({ batch, items: [autoItem, exceptionItem], exceptions: [conflictException] }, { categories: ['交通费', '车辆费'] })
+    await uploadFile()
+
+    const category = screen.getByLabelText(`处理异常 ${exceptionItem.original_filename}`)
+    await waitFor(() => expect(category).toBeEnabled())
+    selectChoice(category, '交通费')
+    const resolveButton = screen.getByRole('button', { name: '解决异常' })
+    expect(resolveButton).toBeEnabled()
+    fireEvent.click(resolveButton)
+
+    await waitFor(() => expect(api.resolveException).toHaveBeenCalledWith(batch.id, conflictException.id, { category: '交通费', applyAsDefault: false }))
+  })
+
+  it('drags a single invoice onto a target category tab and reclassifies it', async () => {
+    const officeItem = { ...autoItem, id: 'item-office', original_filename: '办公发票.pdf', classification_category: '办公费', classification_status: 'confirmed' as const, sort_order: 1 }
+    api.reclassifyItems.mockResolvedValue({
+      batch,
+      items: [{ ...autoItem, classification_category: '办公费', classification_status: 'confirmed' }, officeItem],
+      exceptions: [],
+    })
+    renderLoaded({ batch, items: [autoItem, officeItem], exceptions: [] })
+    await uploadFile()
+
+    const travelRegion = await screen.findByRole('region', { name: '交通费 分类' })
+    const officeRegion = screen.getByRole('region', { name: '办公费 分类' })
+    const handle = within(travelRegion).getByRole('button', { name: `拖动 ${autoItem.original_filename} 以调整分类` })
+    const officeTab = screen.getByRole('button', { name: /办公费1¥48\.00/ })
+    const travelTab = screen.getByRole('button', { name: /交通费1¥48\.00/ })
+    const newGroupDrop = document.querySelector<HTMLElement>('.workbench-group-drop')
+    if (newGroupDrop) vi.spyOn(newGroupDrop, 'getBoundingClientRect').mockReturnValue({ x: 900, y: 1300, left: 900, top: 1300, right: 1200, bottom: 1360, width: 300, height: 60, toJSON: () => ({}) } as DOMRect)
+    vi.spyOn(travelRegion, 'getBoundingClientRect').mockReturnValue({ x: 900, y: 900, left: 900, top: 900, right: 1200, bottom: 1000, width: 300, height: 100, toJSON: () => ({}) } as DOMRect)
+    vi.spyOn(officeRegion, 'getBoundingClientRect').mockReturnValue({ x: 900, y: 1100, left: 900, top: 1100, right: 1200, bottom: 1200, width: 300, height: 100, toJSON: () => ({}) } as DOMRect)
+    vi.spyOn(travelTab, 'getBoundingClientRect').mockReturnValue({ x: 900, y: 700, left: 900, top: 700, right: 1000, bottom: 740, width: 100, height: 40, toJSON: () => ({}) } as DOMRect)
+    vi.spyOn(handle.closest('article')!, 'getBoundingClientRect').mockReturnValue({ x: 300, y: 120, left: 300, top: 120, right: 340, bottom: 160, width: 40, height: 40, toJSON: () => ({}) } as DOMRect)
+    vi.spyOn(officeTab, 'getBoundingClientRect').mockReturnValue({ x: 275, y: 120, left: 275, top: 120, right: 315, bottom: 160, width: 40, height: 40, toJSON: () => ({}) } as DOMRect)
+
+    const cardSelect = travelRegion.querySelector<HTMLButtonElement>(`[data-workbench-item-id="${autoItem.id}"]`)!
+    expect(cardSelect).not.toHaveAttribute('aria-roledescription', 'draggable')
+    fireEvent.keyDown(cardSelect, { key: ' ', code: 'Space' })
+    expect(screen.queryByText('移动分类')).not.toBeInTheDocument()
+
+    handle.focus()
+    fireEvent.keyDown(handle, { key: ' ', code: 'Space' })
+    expect(await screen.findByText('移动分类')).toBeInTheDocument()
+    fireEvent.keyDown(document, { key: 'ArrowLeft', code: 'ArrowLeft' })
+    fireEvent.keyDown(document, { key: ' ', code: 'Space' })
+
+    await waitFor(() => expect(api.reclassifyItems).toHaveBeenCalledWith(batch.id, [autoItem.id], '办公费'))
+  })
+
+  it('drags a cross-category multi-selection onto an active category tab to move all selected invoices', async () => {
+    const officeItem = { ...autoItem, id: 'item-office', original_filename: '办公发票.pdf', classification_category: '办公费', classification_status: 'confirmed' as const, sort_order: 1 }
+    const courierItem = { ...autoItem, id: 'item-courier', original_filename: '快递发票.pdf', classification_category: '快递费', classification_status: 'confirmed' as const, sort_order: 2 }
+    api.reclassifyItems.mockResolvedValue({
+      batch,
+      items: [
+        autoItem,
+        { ...officeItem, classification_category: '交通费' },
+        { ...courierItem, classification_category: '交通费' },
+      ],
+      exceptions: [],
+    })
+    renderLoaded({ batch, items: [autoItem, officeItem, courierItem], exceptions: [] }, { categories: ['交通费', '办公费', '快递费'] })
+    await uploadFile()
+
+    for (const item of [autoItem, officeItem, courierItem]) {
+      fireEvent.click(screen.getByRole('checkbox', { name: `选择发票：${item.original_filename}` }))
+    }
+    const travelTab = screen.getByRole('button', { name: /交通费1¥48\.00/ })
+    const officeTab = screen.getByRole('button', { name: /办公费1¥48\.00/ })
+    const courierTab = screen.getByRole('button', { name: /快递费1¥48\.00/ })
+    fireEvent.click(travelTab)
+    expect(travelTab).toHaveAttribute('aria-pressed', 'true')
+
+    const travelRegion = screen.getByRole('region', { name: '交通费 分类' })
+    const handle = within(travelRegion).getByRole('button', { name: `拖动 ${autoItem.original_filename} 以调整分类` })
+    const newGroupDrop = document.querySelector<HTMLElement>('.workbench-group-drop')
+    if (newGroupDrop) vi.spyOn(newGroupDrop, 'getBoundingClientRect').mockReturnValue({ x: 900, y: 1300, left: 900, top: 1300, right: 1200, bottom: 1360, width: 300, height: 60, toJSON: () => ({}) } as DOMRect)
+    vi.spyOn(travelRegion, 'getBoundingClientRect').mockReturnValue({ x: 900, y: 900, left: 900, top: 900, right: 1200, bottom: 1000, width: 300, height: 100, toJSON: () => ({}) } as DOMRect)
+    vi.spyOn(officeTab, 'getBoundingClientRect').mockReturnValue({ x: 900, y: 700, left: 900, top: 700, right: 1000, bottom: 740, width: 100, height: 40, toJSON: () => ({}) } as DOMRect)
+    vi.spyOn(courierTab, 'getBoundingClientRect').mockReturnValue({ x: 900, y: 760, left: 900, top: 760, right: 1000, bottom: 800, width: 100, height: 40, toJSON: () => ({}) } as DOMRect)
+    vi.spyOn(handle.closest('article')!, 'getBoundingClientRect').mockReturnValue({ x: 300, y: 120, left: 300, top: 120, right: 340, bottom: 160, width: 40, height: 40, toJSON: () => ({}) } as DOMRect)
+    vi.spyOn(travelTab, 'getBoundingClientRect').mockReturnValue({ x: 275, y: 120, left: 275, top: 120, right: 315, bottom: 160, width: 40, height: 40, toJSON: () => ({}) } as DOMRect)
+
+    const cardSelect = travelRegion.querySelector<HTMLButtonElement>(`[data-workbench-item-id="${autoItem.id}"]`)!
+    expect(cardSelect).not.toHaveAttribute('aria-roledescription', 'draggable')
+    fireEvent.keyDown(cardSelect, { key: ' ', code: 'Space' })
+    expect(screen.queryByText('移动分类')).not.toBeInTheDocument()
+
+    handle.focus()
+    fireEvent.keyDown(handle, { key: ' ', code: 'Space' })
+    expect(await screen.findByText('3 张一起移动')).toBeInTheDocument()
+    fireEvent.keyDown(document, { key: 'ArrowLeft', code: 'ArrowLeft' })
+    fireEvent.keyDown(document, { key: ' ', code: 'Space' })
+
+    await waitFor(() => expect(api.reclassifyItems).toHaveBeenCalledWith(batch.id, [officeItem.id, courierItem.id], '交通费'))
+  })
+
+  it('supports Shift+click range selection across rows via both checkboxes and invoice rows across categories', async () => {
+    const travelSecond = { ...autoItem, id: 'item-travel-2', original_filename: '交通发票2.pdf', amount_cents: 3200, sort_order: 1 }
+    const officeItem = { ...autoItem, id: 'item-office', original_filename: '办公发票.pdf', classification_category: '办公费', classification_status: 'confirmed' as const, amount_cents: 10000, sort_order: 2 }
+    const courierItem = { ...autoItem, id: 'item-courier', original_filename: '快递发票.pdf', classification_category: '快递费', classification_status: 'confirmed' as const, amount_cents: 2000, sort_order: 3 }
+    renderLoaded(
+      { batch, items: [autoItem, travelSecond, officeItem, courierItem], exceptions: [] },
+      { categories: ['交通费', '办公费', '快递费'] },
+    )
+    await uploadFile()
+    await screen.findByRole('region', { name: '交通费 分类' })
+
+    // 1. 普通勾选第 1 张作为锚点，按住 Shift 点击跨分类第 3 张的复选框 -> 连续选中 1~3
+    fireEvent.click(screen.getByRole('checkbox', { name: `选择发票：${autoItem.original_filename}` }))
+    fireEvent.click(screen.getByRole('checkbox', { name: `选择发票：${officeItem.original_filename}` }), { shiftKey: true })
+
+    expect(screen.getByText('3 张已选')).toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: `选择发票：${autoItem.original_filename}` })).toBeChecked()
+    expect(screen.getByRole('checkbox', { name: `选择发票：${travelSecond.original_filename}` })).toBeChecked()
+    expect(screen.getByRole('checkbox', { name: `选择发票：${officeItem.original_filename}` })).toBeChecked()
+    expect(screen.getByRole('checkbox', { name: `选择发票：${courierItem.original_filename}` })).not.toBeChecked()
+
+    // 2. 继续按住 Shift 点击第 4 张发票行主体 -> 跨分类扩展到全部 4 张并进入批量备注详情
+    const courierRowButton = screen.getByRole('region', { name: '快递费 分类' }).querySelector<HTMLButtonElement>(`[data-workbench-item-id="${courierItem.id}"]`)!
+    fireEvent.click(courierRowButton, { shiftKey: true })
+    expect(screen.getByText('4 张已选')).toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: `选择发票：${courierItem.original_filename}` })).toBeChecked()
+    expect(screen.getByRole('textbox', { name: '批量备注' })).toBeInTheDocument()
+
+    // 3. 取消选择清空锚点后，点击第 2 张发票行选中详情设新锚点，再 Shift 点击第 4 张发票行 -> 只选中 2~4
+    fireEvent.click(screen.getByRole('button', { name: '取消选择' }))
+    expect(screen.queryByText(/^\d+ 张已选$/)).not.toBeInTheDocument()
+    const travelSecondRowButton = screen.getByRole('region', { name: '交通费 分类' }).querySelector<HTMLButtonElement>(`[data-workbench-item-id="${travelSecond.id}"]`)!
+    fireEvent.click(travelSecondRowButton)
+    fireEvent.click(courierRowButton, { shiftKey: true })
+    expect(screen.getByText('3 张已选')).toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: `选择发票：${autoItem.original_filename}` })).not.toBeChecked()
+    expect(screen.getByRole('checkbox', { name: `选择发票：${travelSecond.original_filename}` })).toBeChecked()
+    expect(screen.getByRole('checkbox', { name: `选择发票：${officeItem.original_filename}` })).toBeChecked()
+    expect(screen.getByRole('checkbox', { name: `选择发票：${courierItem.original_filename}` })).toBeChecked()
+  })
+
+  it('updates detail counter to match the focused sidebar category and switches previewed invoices with arrow keys', async () => {
+    const travelSecond = { ...autoItem, id: 'item-travel-2', original_filename: '高铁票.pdf', sort_order: 1 }
+    const officeItem = { ...autoItem, id: 'item-office', original_filename: '办公用品.pdf', classification_category: '办公费', sort_order: 2 }
+    renderLoaded({ batch, items: [autoItem, travelSecond, officeItem], exceptions: [] })
+    await uploadFile()
+
+    openDetail(autoItem.original_filename)
+    const detailPane = screen.getByRole('complementary', { name: '发票详情' })
+    expect(within(detailPane).getByText('1 / 3')).toBeInTheDocument()
+
+    // 切到左侧「交通费」类目，计数变为当前类目内的 1 / 2
+    fireEvent.click(screen.getByRole('button', { name: /^交通费2/ }))
+    expect(within(detailPane).getByText('1 / 2')).toBeInTheDocument()
+
+    // 切到左侧「办公费」类目，详情自动切到该类目第 1 张，计数变为 1 / 1
+    fireEvent.click(screen.getByRole('button', { name: /^办公费1/ }))
+    expect(within(detailPane).getByText('1 / 1')).toBeInTheDocument()
+    expect(within(detailPane).getByRole('img', { name: `发票预览：${officeItem.original_filename}` })).toBeInTheDocument()
+
+    // 切回「全部发票」并打开放大预览，验证上下左右方向键切换前后发票
+    fireEvent.click(screen.getByRole('button', { name: /^全部发票3/ }))
+    expect(within(detailPane).getByText('3 / 3')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: `放大查看：${officeItem.original_filename}` }))
+    expect(screen.getByRole('dialog', { name: `查看发票：${officeItem.original_filename}` })).toBeInTheDocument()
+
+    fireEvent.keyDown(window, { key: 'ArrowLeft' })
+    expect(screen.getByRole('dialog', { name: `查看发票：${travelSecond.original_filename}` })).toBeInTheDocument()
+    fireEvent.keyDown(window, { key: 'ArrowUp' })
+    expect(screen.getByRole('dialog', { name: `查看发票：${autoItem.original_filename}` })).toBeInTheDocument()
+    fireEvent.keyDown(window, { key: 'ArrowDown' })
+    expect(screen.getByRole('dialog', { name: `查看发票：${travelSecond.original_filename}` })).toBeInTheDocument()
+    fireEvent.keyDown(window, { key: 'ArrowRight' })
+    expect(screen.getByRole('dialog', { name: `查看发票：${officeItem.original_filename}` })).toBeInTheDocument()
+  })
+
+  it('shows missing special VAT tax validation inline under the tax field instead of in the detail header', async () => {
+    renderLoaded({ batch, items: [autoItem], exceptions: [] })
+    await uploadFile()
+    openDetail(autoItem.original_filename)
+
+    selectChoice(screen.getByRole('combobox', { name: '发票类型 *' }), '增值税专用发票')
+    expect(await screen.findByText('请填写增值税专用发票税额。', {}, { timeout: 1500 })).toBeInTheDocument()
+    expect(screen.queryByText('税额格式无效')).not.toBeInTheDocument()
   })
 })

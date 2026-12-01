@@ -46,7 +46,7 @@
 
 .trada-data-table th {
   position: relative;
-  background: var(--trada-table-header-bg, var(--color-surface));
+  background: var(--trada-table-header-bg, var(--color-surface-subtle));
   border-bottom: 1px solid var(--color-border-hairline);
   color: var(--color-text-muted);
   font-size: 12px;
@@ -54,8 +54,9 @@
   white-space: nowrap;
 }
 
-.trada-data-table tbody tr {
+.trada-data-table tbody tr:not(.trada-table-empty-state):not(.trada-data-table__group-row):not(.trada-data-table__virtual-spacer) {
   --trada-table-row-bg: var(--color-surface);
+  background: var(--trada-table-row-bg);
   transition: background-color var(--trada-motion-duration-micro, 120ms) ease;
 }
 
@@ -200,10 +201,14 @@
   box-shadow: inset 1px 0 0 var(--color-divider-row);
 }
 
-.trada-data-table > thead > tr > .trada-data-table__cell--frozen-end,
+.trada-data-table > thead > tr > .trada-data-table__cell--frozen-end {
+  z-index: calc(var(--trada-z-table-header) + 1);
+  background: var(--trada-table-header-bg, var(--color-surface-subtle));
+}
+
 .trada-data-table > tfoot > tr > .trada-data-table__cell--frozen-end {
   z-index: calc(var(--trada-z-table-header) + 1);
-  background: var(--trada-table-header-bg, var(--color-surface));
+  background: var(--color-surface-subtle);
 }
 
 .trada-data-table__column-groups th {
@@ -534,8 +539,15 @@ button.trada-table-state-chip:hover {
 }
 
 :is(.trada-data-table--sticky-first-col, .trada-data-table[data-sticky-first-col="true"])
-  > :is(thead, tfoot) > tr > :is(th, td):first-child:not([colspan]),
-.trada-data-table > :is(thead, tfoot) > tr > :is(.trada-data-table__cell--frozen, [data-frozen="true"]) {
+  > thead > tr > :is(th, td):first-child:not([colspan]),
+.trada-data-table > thead > tr > :is(.trada-data-table__cell--frozen, [data-frozen="true"]) {
+  z-index: calc(var(--trada-z-table-header) + 1);
+  background: var(--trada-table-header-bg, var(--color-surface-subtle));
+}
+
+:is(.trada-data-table--sticky-first-col, .trada-data-table[data-sticky-first-col="true"])
+  > tfoot > tr > :is(th, td):first-child:not([colspan]),
+.trada-data-table > tfoot > tr > :is(.trada-data-table__cell--frozen, [data-frozen="true"]) {
   z-index: calc(var(--trada-z-table-header) + 1);
   background: var(--color-surface-subtle);
 }

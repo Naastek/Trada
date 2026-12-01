@@ -171,6 +171,19 @@ export const folioBootstrapCache = createSessionSwrCache<Bootstrap>({
   maxBytes: 3_000_000,
 })
 
+/** Quietly warm Folio bootstrap cache on sidebar hover-intent or idle preload. */
+export async function prefetchFolioBootstrap(
+  authUserId?: string | null,
+  freshWithinMs = 60_000,
+): Promise<void> {
+  if (folioBootstrapCache.isFresh(freshWithinMs, authUserId)) return
+  try {
+    await folioApi.bootstrap()
+  } catch {
+    // Non-blocking background warm-up.
+  }
+}
+
 export const folioHistoryDefaultCache = createSessionSwrCache<{
   changes: HistoryChange[]
   nextCursor?: string

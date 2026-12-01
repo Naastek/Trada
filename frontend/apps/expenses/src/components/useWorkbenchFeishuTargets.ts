@@ -1,13 +1,13 @@
 import { requestErrorMessage } from '../errorMessage'
 import { useCallback, useEffect, useState } from 'react'
-import { fetchBatchExpenseTypes, fetchFeishuTargets, type Batch, type FeishuTarget } from '../api/client'
+import { fetchBatchExpenseTypes, fetchFeishuOptions, fetchFeishuTargets, type Batch, type FeishuExpenseTypeOption, type FeishuTarget } from '../api/client'
 
 export function workflowTargetLabel(target: FeishuTarget) { return `${target.connectionName}，${target.approvalName || '未命名审批流程'}` }
 
 export function useWorkbenchFeishuTargets(batch?: Batch, readOnly = false) {
   const batchId = batch?.id
   const [targetResult, setTargetResult] = useState<{ targets?: FeishuTarget[]; defaultConnectionId?: string; error?: string }>()
-  const [expenseTypesCache, setExpenseTypesCache] = useState<Record<string, { labels: string[]; error?: string; revision: number }>>({})
+  const [expenseTypesCache, setExpenseTypesCache] = useState<Record<string, { labels: string[]; options: FeishuExpenseTypeOption[]; error?: string; revision: number }>>({})
   const [revision, setRevision] = useState(0)
   const reload = useCallback(() => setRevision((value) => value + 1), [])
   const targets = targetResult?.targets ?? []
@@ -39,24 +39,31 @@ export function useWorkbenchFeishuTargets(batch?: Batch, readOnly = false) {
     : fallbackTarget
   const needsSync = Boolean(batch && !batch.feishuRevision && !explicitConnectionId && !loading && !error && fallbackTarget)
   const invalid = Boolean(!loading && !error && explicitConnectionId && (!target || !target.enabled || (batch?.feishu_target_approval_code && target.approvalCode !== batch.feishu_target_approval_code)))
-  const expenseTypesKey = batchId && explicitConnectionId && target && !invalid && !readOnly
-    ? JSON.stringify([explicitConnectionId, batch?.feishu_target_approval_code ?? '', target.connectionRevision ?? ''])
+  const draftConnectionId = !explicitConnectionId && fallbackTarget?.enabled ? fallbackTarget.connectionId : ''
+  const expenseTypesKey = !readOnly && !invalid && target && target.enabled
+    ? batchId && explicitConnectionId
+      ? JSON.stringify(['batch', explicitConnectionId, batch?.feishu_target_approval_code ?? '', target.connectionRevision ?? ''])
+      : draftConnectionId
+        ? JSON.stringify(['draft', draftConnectionId, target.approvalCode ?? '', target.connectionRevision ?? ''])
+        : ''
     : ''
   const cachedExpenseTypes = expenseTypesKey ? expenseTypesCache[expenseTypesKey] : undefined
   const shouldFetchExpenseTypes = Boolean(
-    batchId
-    && expenseTypesKey
+    expenseTypesKey
     && (!cachedExpenseTypes || cachedExpenseTypes.revision !== revision),
   )
   useEffect(() => {
-    if (!batchId || !expenseTypesKey || !shouldFetchExpenseTypes) return
+    if (!expenseTypesKey || !shouldFetchExpenseTypes) return
     const controller = new AbortController()
     void (async () => {
       try {
-        const result = await fetchBatchExpenseTypes(batchId, controller.signal)
+        const result = batchId && explicitConnectionId
+          ? await fetchBatchExpenseTypes(batchId, controller.signal)
+          : await fetchFeishuOptions(draftConnectionId || connectionId, controller.signal)
         if (!controller.signal.aborted) {
-          const labels = result.categoryOptions.map(({ label }) => label)
-          setExpenseTypesCache((current) => ({ ...current, [expenseTypesKey]: { labels, revision } }))
+          const options = result.categoryOptions
+          const labels = options.map(({ label }) => label)
+          setExpenseTypesCache((current) => ({ ...current, [expenseTypesKey]: { labels, options, revision } }))
         }
       } catch (cause) {
         if (!controller.signal.aborted) {
@@ -66,15 +73,15 @@ export function useWorkbenchFeishuTargets(batch?: Batch, readOnly = false) {
             if (existing && !existing.error && existing.labels.length > 0) {
               return { ...current, [expenseTypesKey]: { ...existing, revision } }
             }
-            return { ...current, [expenseTypesKey]: { labels: [], error: message, revision } }
+            return { ...current, [expenseTypesKey]: { labels: [], options: [], error: message, revision } }
           })
         }
       }
     })()
     return () => controller.abort()
-  }, [batchId, expenseTypesKey, revision, shouldFetchExpenseTypes])
+  }, [batchId, connectionId, draftConnectionId, expenseTypesKey, explicitConnectionId, revision, shouldFetchExpenseTypes])
   const currentExpenseTypes = cachedExpenseTypes
-    ? { key: expenseTypesKey, labels: cachedExpenseTypes.labels, ...(cachedExpenseTypes.error ? { error: cachedExpenseTypes.error } : {}) }
+    ? { key: expenseTypesKey, labels: cachedExpenseTypes.labels, options: cachedExpenseTypes.options, ...(cachedExpenseTypes.error ? { error: cachedExpenseTypes.error } : {}) }
     : undefined
   const label = target ? workflowTargetLabel(target)
     : loading ? '正在加载报销流程…'

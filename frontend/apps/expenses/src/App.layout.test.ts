@@ -15,7 +15,7 @@ describe('Expenses workbench desktop layout', () => {
   it('gives every invoice column an independent desktop scroll container', () => {
     const desktopLayout = css.match(/@media \(min-width: 1181px\) \{([\s\S]*?)\n\}/)?.[1] ?? ''
 
-    expect(desktopLayout).toMatch(/\.workbench \{[\s\S]*height: max\(650px, calc\(100dvh - var\(--page-padding-y\) - 32px\)\);[\s\S]*flex-direction: column;/)
+    expect(desktopLayout).toMatch(/\.workbench \{[\s\S]*height: max\(650px, calc\(100dvh - 2 \* var\(--page-padding-y\)\)\);[\s\S]*flex-direction: column;/)
     expect(desktopLayout).toMatch(/\.workbench-flow \{[\s\S]*height: auto;[\s\S]*flex: 1 1 0;/)
     expect(desktopLayout).toMatch(/align-items: stretch;/)
     expect(desktopLayout).toMatch(/overflow: hidden;/)
@@ -24,10 +24,10 @@ describe('Expenses workbench desktop layout', () => {
     expect(desktopLayout).not.toMatch(/position: sticky|translate3d|will-change/)
   })
 
-  it('keeps the desktop detail column, centered top header, and compact strip in the base workbench grid', () => {
+  it('keeps the desktop detail column, unified topbar, and flexible review header in the base workbench layout', () => {
     expect(css).toMatch(/\.workbench-flow \{[^}]*grid-template-columns: minmax\(210px, max-content\) minmax\(360px, 1fr\) 320px;/)
-    expect(css).toMatch(/\.workbench-overview__header \{[^}]*grid-template-columns: minmax\(0, auto\) minmax\(0, 1fr\) auto;/)
-    expect(css).toMatch(/\.workbench-compact-strip \{[^}]*grid-template-columns: minmax\(360px, 0\.95fr\) minmax\(0, 1\.25fr\);/)
+    expect(css).toMatch(/\.workbench-topbar \{[^}]*display: flex;[^}]*align-items: center;/)
+    expect(css).toMatch(/\.workbench-review-pane > header\.workbench-review__header \{[^}]*flex-wrap: wrap;[^}]*justify-content: space-between;/)
     expect(css).not.toContain('workbench-flow--detail-open')
   })
 
@@ -44,8 +44,13 @@ describe('Expenses workbench desktop layout', () => {
     expect(css).not.toMatch(/inset [34]px 0 0/)
   })
 
-  it('keeps the review toolbar inside narrow workspaces', () => {
-    expect(css).toMatch(/@media \(max-width: 720px\) \{[\s\S]*?\.workbench-review > header \{[^}]*flex-direction: column;/)
+  it('keeps the review toolbar frozen above the scroll area, keeps narrow workspaces aligned, and locks detail pane width', () => {
+    expect(css).toMatch(/\.workbench-review-pane \{[^}]*display: flex;[^}]*flex-direction: column;/)
+    expect(css).toMatch(/\.workbench-review-pane > header\.workbench-review__header \{[^}]*flex: 0 0 auto;/)
+    expect(css).toMatch(/\.workbench-detail-scroll-area \{[^}]*width: 100%;[^}]*max-width: 100%;[^}]*overflow: hidden;/)
+    expect(css).toMatch(/\.workbench-detail \{[^}]*overflow-x: hidden;/)
+    expect(css).toMatch(/\.workbench-detail \.trada-inline-status \{[^}]*white-space: normal;[^}]*overflow-wrap: anywhere;/)
+    expect(css).toMatch(/@media \(max-width: 720px\) \{[\s\S]*?\.workbench-review-pane > header\.workbench-review__header \{[^}]*flex-direction: column;/)
     expect(css).toMatch(/@media \(max-width: 720px\) \{[\s\S]*?\.workbench-compact-strip \{[^}]*grid-template-columns: 1fr;/)
   })
 
@@ -62,9 +67,15 @@ describe('Expenses workbench desktop layout', () => {
   it('switches workbench panes and unsticks submission review controls on narrow mobile screens', () => {
     const mobileSheetLayout = css.match(/@media \(max-width: 767px\) \{([\s\S]*)\n\}/)?.[1] ?? ''
     expect(css).toContain('.workbench-mobile-tabs { display: none; }')
-    expect(mobileSheetLayout).toContain('.workbench-mobile-tabs {')
+    expect(mobileSheetLayout).toMatch(/\.workbench-flow \{[\s\S]*grid-template-rows: auto minmax\(0, 1fr\);[\s\S]*align-content: start;[\s\S]*min-height: 0;/)
+    expect(mobileSheetLayout).toMatch(/\.workbench-mobile-tabs \{[\s\S]*align-self: start;/)
     expect(mobileSheetLayout).toContain('.workbench-flow[data-mobile-pane="categories"]')
     expect(mobileSheetLayout).toContain('.submission-review__preview-controls { position: static; }')
+    expect(css).toMatch(/\.workbench-upload-count-btn \{[^}]*min-height: var\(--trada-control-height, 32px\);/)
+    expect(css).toMatch(/\.workbench-document-zone \.file-input-control--compact \{[^}]*min-height: var\(--trada-control-height, 32px\);/)
+    expect(css).toMatch(/\.workbench-item__handle \{[^}]*touch-action: none;/)
+    const touchHandleLayout = css.match(/@media \(max-width: 1023px\), \(pointer: coarse\) \{([\s\S]*?)\n\}/)?.[1] ?? ''
+    expect(touchHandleLayout).toMatch(/\.workbench-item__handle \{[\s\S]*width: 36px;[\s\S]*min-height: 40px;/)
   })
 
   it('keeps hover delete collapsed until hovered without covering the drag handle, aligns the special VAT badge column, and centers upload guidance', () => {
@@ -72,7 +83,7 @@ describe('Expenses workbench desktop layout', () => {
     expect(hoverLayout).not.toMatch(/\.workbench-item \.workbench-item__delete \{[^}]*position: absolute/)
     expect(hoverLayout).toMatch(/\.workbench-item \.workbench-item__delete \{[^}]*max-width: 0;/)
     expect(hoverLayout).toMatch(/\.workbench-item:hover \.workbench-item__delete,[\s\S]*max-width: 72px;/)
-    expect(css).toMatch(/\.workbench-item__select \{[^}]*grid-template-columns: auto minmax\(0, 1fr\) 36px minmax\(72px, auto\);/)
+    expect(css).toMatch(/\.workbench-item__select \{[^}]*grid-template-columns: auto minmax\(0, 1fr\) minmax\(0, auto\) 36px minmax\(72px, auto\);/)
     expect(css).toMatch(/\.workbench-upload-hub__foot \{[^}]*justify-content: center;/)
   })
 })

@@ -26,6 +26,11 @@ import {
 import { GranularPermissionChecklist } from '../components/GranularPermissionChecklist'
 import { emitPassAuthToast } from '../components/toastEvents'
 import {
+  platformAccountsCache,
+  platformPermissionCatalogsCache,
+  platformRoleTemplatesCache,
+} from '../dataCache'
+import {
   BUSINESS_APPS,
   accountDisplayName,
   templateOverrideSummary,
@@ -75,11 +80,14 @@ function summarizeTemplateAppPermissions(
 
 export function RoleTemplatesView({ onOpenMemberDrawer }: RoleTemplatesViewProps) {
   const { confirm, confirmDialog } = useConfirmDialog()
+  const initialTemplates = platformRoleTemplatesCache.read()
+  const initialAccounts = platformAccountsCache.read()
+  const initialCatalogs = platformPermissionCatalogsCache.read()
   const [mode, setMode] = useState<RoleViewMode>('matrix')
-  const [templates, setTemplates] = useState<RoleTemplate[]>([])
-  const [accounts, setAccounts] = useState<AccountWithGrants[]>([])
-  const [catalogs, setCatalogs] = useState<AppPermissionCatalogEntry[]>([])
-  const [loading, setLoading] = useState(true)
+  const [templates, setTemplates] = useState<RoleTemplate[]>(() => initialTemplates ?? [])
+  const [accounts, setAccounts] = useState<AccountWithGrants[]>(() => initialAccounts ?? [])
+  const [catalogs, setCatalogs] = useState<AppPermissionCatalogEntry[]>(() => initialCatalogs ?? [])
+  const [loading, setLoading] = useState(() => !(initialTemplates && initialAccounts))
   const [error, setError] = useState('')
 
   // Reconcile filters
@@ -98,18 +106,25 @@ export function RoleTemplatesView({ onOpenMemberDrawer }: RoleTemplatesViewProps
   const [saving, setSaving] = useState(false)
 
   const loadData = useCallback(async () => {
-    setError('')
+    const hasCached = Boolean(platformRoleTemplatesCache.read() && platformAccountsCache.read())
+    if (!hasCached) setError('')
     try {
       const [tplRes, accRes, catRes] = await Promise.all([
         listRoleTemplates(),
         listAccounts(),
         getPermissionCatalogs().catch(() => ({ catalogs: [] as AppPermissionCatalogEntry[] })),
       ])
+      platformRoleTemplatesCache.write(tplRes.templates)
+      platformAccountsCache.write(accRes.accounts)
+      platformPermissionCatalogsCache.write(catRes.catalogs)
       setTemplates(tplRes.templates)
       setAccounts(accRes.accounts)
       setCatalogs(catRes.catalogs)
+      setError('')
     } catch (err) {
-      setError(requestErrorMessage(err, '无法加载人员角色数据'))
+      if (!hasCached) {
+        setError(requestErrorMessage(err, '无法加载人员角色数据'))
+      }
     } finally {
       setLoading(false)
     }

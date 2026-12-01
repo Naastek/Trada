@@ -345,11 +345,19 @@ function StokaWorkspace({
   const canOpenInventoryTimeline = hasStokaPermission(user, 'workbench.sku_timeline.read', ['admin', 'planner', 'sales_assistant', 'key_account', 'dashboard_viewer'])
   const stokaPreloadItems = useMemo<ChunkPreloadItem[]>(() => {
     const items: ChunkPreloadItem[] = []
+    const folioViews = new Set(['products', 'warehouses', 'customer_workbench'])
+    const prefetchFolio = () =>
+      import('../../../integrations/folioCatalog/api').then((m) => m.prefetchFolioBootstrap(user?.id))
     for (const group of visibleNavGroups) {
       for (const item of group.items) {
         const config = STOKA_VIEW_PRELOAD_CONFIG[item.id]
         if (config) {
-          items.push({ key: item.id, load: config.load, priority: config.priority })
+          items.push({
+            key: item.id,
+            load: config.load,
+            priority: config.priority,
+            ...(folioViews.has(item.id) ? { dataKey: 'folio-bootstrap', prefetchData: prefetchFolio } : {}),
+          })
         }
       }
     }

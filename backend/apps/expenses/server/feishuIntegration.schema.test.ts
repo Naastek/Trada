@@ -5,7 +5,8 @@ import { createApp } from './createApp.js'
 import { createRepository } from './repository.js'
 import { ExpensesFeishuIntegration } from './feishuIntegration.js'
 import { readFileSync } from 'node:fs'
-import { rm } from 'node:fs/promises'
+import { rm, writeFile } from 'node:fs/promises'
+import { PDFDocument } from 'pdf-lib'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createFeishuIntegrationFixture } from '../tests/fixtures/feishuIntegrationFixture.js'
 
@@ -101,7 +102,7 @@ describe('Expenses Feishu integration', () => {
       expect(xlsx).toBeDefined()
       await workbook.xlsx.load((xlsx as unknown as [unknown, string, Buffer])[2] as unknown as ExcelJS.Buffer)
       const sheet = workbook.getWorksheet('报销台账')!
-      expect([2, 3, 4].map((row) => [sheet.getCell(`I${row}`).value, sheet.getCell(`J${row}`).value])).toEqual([
+      expect([2, 3, 4].map((row) => [sheet.getCell(`J${row}`).value, sheet.getCell(`K${row}`).value])).toEqual([
         ['发票组 1', '活动经费申请 #activity-A'], ['发票组 2', '活动经费申请 #activity-B'], ['发票组 1', '活动经费申请 #activity-A'],
       ])
       expect((await http.get(path).expect(200)).body.batch).toMatchObject({ status: 'submitted', invoiceApprovalGroups: reopened.invoiceApprovalGroups })
@@ -308,8 +309,10 @@ describe('Expenses Feishu integration', () => {
       const path = `/api/batches/${batch.id}`
       await http.get(`${path}/feishu/expense-types`).expect(200, {
         categoryOptions: [
-          { value: 'travel-option', label: '差旅费' }, { value: 'transport-option', label: '市内交通费' },
-          { value: 'gh-training', label: '培训费' }, { value: 'gh-office', label: '办公费' },
+          { value: 'travel-option', label: '差旅费', hasDetailConnect: false, detailConnectRequired: false },
+          { value: 'transport-option', label: '市内交通费', hasDetailConnect: false, detailConnectRequired: false },
+          { value: 'gh-training', label: '培训费', hasDetailConnect: false, detailConnectRequired: false },
+          { value: 'gh-office', label: '办公费', hasDetailConnect: false, detailConnectRequired: false },
         ],
       })
       await http.patch(`${path}/items/category`).send({ item_ids: ['training'], category: '固定资产' }).expect(400)
@@ -946,5 +949,326 @@ describe('Expenses Feishu integration', () => {
       'guanghui-business-type': 'daily-expense',
     })
     integration.close()
+  })
+
+  it('merges invoice image/PDF attachments into the Feishu PDF and uploads non-visual invoice docs with sequence prefixes alongside batch attachments', async () => {
+    const { api, integration: fixtureIntegration, directory, sourcePath } = await fixture()
+    fixtureIntegration.close()
+    const sqlitePath = join(directory, 'item-attachments.sqlite')
+    const storageDir = join(directory, 'uploads')
+    const repository = createRepository({ sqlitePath })
+    const integration = new ExpensesFeishuIntegration(sqlitePath, repository, 'test-encryption-key', api, {
+      now: () => new Date('2026-07-19T08:00:00+08:00'),
+      storageDir,
+      pdfFontPath: resolve('server/assets/NotoSansCJKsc-Regular.otf'),
+    })
+    try {
+      integration.saveConnection(config(), admin)
+      await integration.upsertIdentityLink({ authUserId: actor.authUserId, feishuUserId: 'feishu-user-1', feishuUserName: '测试用户', accountOptionId: 'bank-option-1' }, admin)
+      const batch = repository.createBatch('单票附件提交', actor, { connectionId: 'primary', approvalCode: 'approval-1' })
+      repository.addBatchItems(batch.id, actor.authUserId, [{
+        id: 'inv-1', kind: 'invoice', originalFilename: '交通票.pdf', storedPath: sourcePath,
+        storedSizeBytes: readFileSync(sourcePath).length, mediaType: 'application/pdf', recognitionMethod: 'pdf_text',
+        contentSha256: 'hash-inv-1', invoiceIdentity: null, extractedText: '交通费', extractedTextExcerpt: '交通费',
+        matchedItemTypeKeys: [], classificationCategory: '交通费', classificationStatus: 'confirmed',
+        amountCents: 4800, amountVerificationStatus: 'verified',
+      }], actor)
+
+      const docxPath = join(directory, 'detail.docx')
+      const batchTxtPath = join(directory, 'batch-note.txt')
+      await writeFile(docxPath, Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00]))
+      await writeFile(batchTxtPath, Buffer.from('整单说明', 'utf8'))
+
+      repository.addBatchItemAttachments(batch.id, 'inv-1', actor.authUserId, [
+        { id: 'item-pdf-att', kind: 'itinerary', originalFilename: '发票补充页.pdf', storedPath: sourcePath, storedSizeBytes: readFileSync(sourcePath).length, mediaType: 'application/pdf', contentSha256: 'hash-item-pdf' },
+        { id: 'item-docx-att', kind: 'itinerary', originalFilename: '明细表.docx', storedPath: docxPath, storedSizeBytes: 6, mediaType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', contentSha256: 'hash-item-docx' },
+      ], actor)
+      repository.addBatchAttachments(batch.id, actor.authUserId, [
+        { id: 'batch-txt-att', kind: 'itinerary', originalFilename: '整单说明.txt', storedPath: batchTxtPath, storedSizeBytes: 12, mediaType: 'text/plain', contentSha256: 'hash-batch-txt' },
+      ], actor)
+
+      const preview = await integration.preview(batch.id, actor)
+      expect(preview.attachments).toEqual(['报销明细.xlsx', '报销附件.pdf', '序号01-明细表.docx', '整单说明.txt'])
+      expect(preview.itineraryAttachments?.map((entry) => entry.original_filename)).toEqual(['整单说明.txt'])
+      expect(preview.invoiceAttachments).toEqual(expect.arrayContaining([
+        expect.objectContaining({ original_filename: '发票补充页.pdf', batch_item_id: 'inv-1', delivery: 'pdf', upload_filename: null }),
+        expect.objectContaining({ original_filename: '明细表.docx', batch_item_id: 'inv-1', delivery: 'standalone', upload_filename: '序号01-明细表.docx' }),
+      ]))
+
+      await integration.submit(batch.id, actor, {
+        ...preview,
+        reviewedItemIds: ['inv-1'],
+      })
+
+      const uploadedNames = api.uploadFile.mock.calls.map(([, name]) => name)
+      expect(uploadedNames).toEqual(['报销明细.xlsx', '报销附件.pdf', '序号01-明细表.docx', '整单说明.txt'])
+
+      const pdfCall = api.uploadFile.mock.calls.find(([, name]) => name === '报销附件.pdf')
+      const mergedPdf = await PDFDocument.load((pdfCall as unknown as [unknown, string, Buffer])[2])
+      expect(mergedPdf.getPageCount()).toBe(2)
+
+      const xlsxCall = api.uploadFile.mock.calls.find(([, name]) => name === '报销明细.xlsx')
+      const workbook = new ExcelJS.Workbook()
+      await workbook.xlsx.load((xlsxCall as unknown as [unknown, string, Buffer])[2] as unknown as ExcelJS.Buffer)
+      const sheet = workbook.getWorksheet('报销台账')!
+      expect(sheet.getRow(2).getCell(9).value).toBe('PDF第2页（发票补充页.pdf）；独立附件：序号01-明细表.docx')
+    } finally {
+      integration.close()
+      repository.close()
+    }
+  })
+
+  it('reports per-category detailRow connect capabilities on expense-types while ignoring topLevel connects', async () => {
+    const { api, integration: fixtureIntegration, directory } = await fixture()
+    fixtureIntegration.close()
+    const sqlitePath = join(directory, 'expense-types-connect.sqlite')
+    const repository = createRepository({ sqlitePath })
+    const storageDir = join(directory, 'uploads')
+    const integration = new ExpensesFeishuIntegration(sqlitePath, repository, 'test-encryption-key', api, {
+      storageDir, pdfFontPath: resolve('server/assets/NotoSansCJKsc-Regular.otf'),
+    })
+    try {
+      const definition = mixedExpenseConnectDefinition()
+      const details = definition.form.find((widget) => widget.id === config().fields.details)! as { children: Array<Record<string, unknown>> }
+      const detailType = details.children.find((widget) => widget.id === config().fields.detailType)!
+      detailType.option = [
+        { value: 'travel-option', text: '差旅费' },
+        { value: 'entertainment-option', text: '招待费' },
+        { value: 'office-option', text: '办公费' },
+      ]
+      details.children.push({
+        id: 'optional-travel-connect',
+        name: '行程补充审批',
+        type: 'connect',
+        required: false,
+        option: { definitionIds: ['extra-travel'] },
+        display_condition: { expressions: [{ source_widget: { id: config().fields.detailType }, compare_type: 'is', standard_value: 'travel-option' }] },
+      })
+      definition.form.push({
+        id: 'top-level-connect',
+        name: '顶层预算审批',
+        type: 'connect',
+        required: true,
+        option: { definitionIds: ['budget-approval'] },
+      } as never)
+      api.getApprovalDefinition.mockResolvedValue(definition)
+      integration.saveConnection(config(), admin)
+      await integration.upsertIdentityLink({ authUserId: actor.authUserId, feishuUserId: 'feishu-user-1', feishuUserName: '张三', accountOptionId: 'bank-option-1' }, admin)
+      const batch = repository.createBatch('类目能力校验', actor, { connectionId: 'primary', approvalCode: 'approval-1' })
+      const http = request(await testServers.listen(createApp(repository, { authOverride: actor, feishuIntegration: integration, storageDir })))
+
+      await http.get(`/api/batches/${batch.id}/feishu/expense-types`).expect(200, {
+        categoryOptions: [
+          { value: 'travel-option', label: '差旅费', hasDetailConnect: true, detailConnectRequired: true, detailConnectLabel: '出差申请 / 行程补充审批' },
+          { value: 'entertainment-option', label: '招待费', hasDetailConnect: true, detailConnectRequired: true, detailConnectLabel: '关联审批' },
+          { value: 'office-option', label: '办公费', hasDetailConnect: false, detailConnectRequired: false },
+        ],
+      })
+
+      details.children.push({
+        id: 'global-detail-connect',
+        name: '通用证明审批',
+        type: 'connect',
+        required: false,
+        option: { notLimitScope: true },
+      })
+      await http.get(`/api/batches/${batch.id}/feishu/expense-types`).expect(200, {
+        categoryOptions: [
+          { value: 'travel-option', label: '差旅费', hasDetailConnect: true, detailConnectRequired: true, detailConnectLabel: '出差申请 / 行程补充审批 / 通用证明审批' },
+          { value: 'entertainment-option', label: '招待费', hasDetailConnect: true, detailConnectRequired: true, detailConnectLabel: '关联审批 / 通用证明审批' },
+          { value: 'office-option', label: '办公费', hasDetailConnect: true, detailConnectRequired: false, detailConnectLabel: '通用证明审批' },
+        ],
+      })
+    } finally {
+      await testServers.closeAll()
+      integration.close()
+      repository.close()
+    }
+  })
+
+  it('persists empty invoice groups, loads options by category or empty group, binds/clears approvals, and safely skips empty groups on preview, submit, and Excel export', async () => {
+    const { api, integration: fixtureIntegration, directory, sourcePath } = await fixture()
+    fixtureIntegration.close()
+    const sqlitePath = join(directory, 'empty-groups.sqlite')
+    const now = () => new Date('2026-07-19T08:00:00+08:00')
+    const storageDir = join(directory, 'uploads')
+    const repository = createRepository({ sqlitePath })
+    const integration = new ExpensesFeishuIntegration(sqlitePath, repository, 'test-encryption-key', api, {
+      now, storageDir, pdfFontPath: resolve('server/assets/NotoSansCJKsc-Regular.otf'),
+    })
+    try {
+      const definition = mixedExpenseConnectDefinition()
+      const details = definition.form.find((widget) => widget.id === config().fields.details)! as { children: Array<Record<string, unknown>> }
+      const categoryWidget = details.children.find((widget) => widget.id === config().fields.detailType)!
+      categoryWidget.option = [
+        { value: 'travel-option', text: '差旅费' },
+        { value: 'entertainment-option', text: '招待费' },
+        { value: 'team-building-option', text: '团建费' },
+        { value: 'office-option', text: '办公费' },
+      ]
+      const approvalWidget = details.children.find((widget) => widget.id === 'activity-connect')!
+      Object.assign(approvalWidget, { option: { definitionIds: ['activity-approval'] } })
+      api.getApprovalDefinition.mockResolvedValue(definition)
+      api.queryApprovalInstances.mockResolvedValue([
+        {
+          approval: { code: 'activity-approval', approval_id: '9000000000000000001', name: '活动经费申请' },
+          instance: { code: 'activity-A', user_id: 'feishu-user-1', serial_id: 'activity-A', status: 'APPROVED', start_time: '1784851200000' },
+        },
+        {
+          approval: { code: 'activity-approval', approval_id: '9000000000000000001', name: '活动经费申请' },
+          instance: { code: 'activity-B', user_id: 'feishu-user-1', serial_id: 'activity-B', status: 'APPROVED', start_time: '1784851200001' },
+        },
+      ])
+      api.getApprovalInstance.mockResolvedValue(activityInstance('交际应酬（招待）', '客户晚宴'))
+      integration.saveConnection({
+        ...config(),
+        categoryOptions: { 差旅费: 'travel-option', 招待费: 'entertainment-option', 团建费: 'team-building-option' },
+      }, admin)
+      await integration.upsertIdentityLink({ authUserId: actor.authUserId, feishuUserId: 'feishu-user-1', feishuUserName: '测试用户', accountOptionId: 'bank-option-1' }, admin)
+
+      const batch = repository.createBatch('空组验收', actor, { connectionId: 'primary', approvalCode: 'approval-1' })
+      // Add only an office invoice first so 招待费 has zero invoices yet.
+      repository.addBatchItems(batch.id, actor.authUserId, [{
+        id: 'inv-office', kind: 'invoice', originalFilename: 'office.pdf', storedPath: sourcePath, storedSizeBytes: readFileSync(sourcePath).length,
+        classificationCategory: '办公费', classificationStatus: 'confirmed', extractedTextExcerpt: '', matchedItemTypeKeys: [],
+        recognitionMethod: 'pdf_text', amountCents: 500, amountVerificationStatus: 'verified',
+      }], actor)
+
+      const http = request(await testServers.listen(createApp(repository, { authOverride: actor, feishuIntegration: integration, storageDir, now })))
+      const path = `/api/batches/${batch.id}`
+
+      // Missing both groupId and category -> 400
+      await http.get(`${path}/feishu/invoice-group-options?connectionId=primary`).expect(400)
+
+      // Fetch detailRow connect options by category even when no invoice of that category exists
+      const byCategory = (await http.get(`${path}/feishu/invoice-group-options?connectionId=primary&category=${encodeURIComponent('招待费')}`).expect(200)).body.connectFields
+      expect(byCategory).toHaveLength(1)
+      expect(byCategory[0]).toMatchObject({
+        widgetId: 'activity-connect',
+        placement: 'detailRow',
+        required: true,
+        categories: ['招待费'],
+      })
+      expect(byCategory[0].options.map((option: { instanceCode: string }) => option.instanceCode)).toEqual(['activity-B', 'activity-A'])
+
+      // Save an empty group (itemIds: []) and verify invalid category / duplicate id are still rejected
+      let draft = (await http.get(path).expect(200)).body.batch
+      await http.patch(`${path}/invoice-groups`).send({
+        expectedUpdatedAt: draft.updated_at,
+        groups: [{ id: 'bad-cat', category: '不存在的类目', itemIds: [] }],
+      }).expect(400)
+      await http.patch(`${path}/invoice-groups`).send({
+        expectedUpdatedAt: draft.updated_at,
+        groups: [{ id: 'dup', category: '招待费', itemIds: [] }, { id: 'dup', category: '招待费', itemIds: [] }],
+      }).expect(400)
+      await http.patch(`${path}/invoice-groups`).send({
+        expectedUpdatedAt: draft.updated_at,
+        groups: [{ id: 'wrong-item', category: '招待费', itemIds: ['inv-office'] }],
+      }).expect(400)
+
+      draft = (await http.patch(`${path}/invoice-groups`).send({
+        expectedUpdatedAt: draft.updated_at,
+        groups: [{ id: 'group-empty', category: '招待费', itemIds: [] }],
+      }).expect(200)).body.batch
+      expect(draft.invoiceApprovalGroups).toEqual([{ id: 'group-empty', category: '招待费', itemIds: [], bindings: {} }])
+
+      // Fetch options by empty groupId
+      const byEmptyGroup = (await http.get(`${path}/feishu/invoice-group-options?connectionId=primary&groupId=group-empty`).expect(200)).body.connectFields
+      expect(byEmptyGroup).toHaveLength(1)
+      expect(byEmptyGroup[0]).toMatchObject({ groupId: 'group-empty', widgetId: 'activity-connect', selectedInstanceCode: '' })
+      expect(byEmptyGroup[0].options.map((option: { instanceCode: string }) => option.instanceCode)).toEqual(['activity-B', 'activity-A'])
+
+      // Bind an approval to the empty group, then clear it, then bind again
+      draft = (await http.patch(`${path}/invoice-groups`).send({
+        expectedUpdatedAt: draft.updated_at,
+        selection: { groupId: 'group-empty', widgetId: 'activity-connect', instanceCode: 'activity-A' },
+      }).expect(200)).body.batch
+      expect(draft.invoiceApprovalGroups[0].bindings['activity-connect']).toMatchObject({ instanceCode: 'activity-A' })
+
+      draft = (await http.patch(`${path}/invoice-groups`).send({
+        expectedUpdatedAt: draft.updated_at,
+        selection: { groupId: 'group-empty', widgetId: 'activity-connect', instanceCode: '' },
+      }).expect(200)).body.batch
+      expect(draft.invoiceApprovalGroups[0].bindings).toEqual({})
+
+      draft = (await http.patch(`${path}/invoice-groups`).send({
+        expectedUpdatedAt: draft.updated_at,
+        selection: { groupId: 'group-empty', widgetId: 'activity-connect', instanceCode: 'activity-B' },
+      }).expect(200)).body.batch
+      expect(draft.invoiceApprovalGroups[0].bindings['activity-connect']).toMatchObject({ instanceCode: 'activity-B' })
+
+      // Preview & submit with an empty group present: must skip empty group (no zero-amount row, no submission block)
+      const preview = (await http.get(`${path}/feishu/preview?connectionId=primary`).expect(200)).body
+      expect(preview.unsupportedInvoiceGroups).toEqual([])
+      expect(preview.details).toHaveLength(1)
+      expect(preview.details[0]).toMatchObject({ category: '办公费', amountCents: 500, invoiceCount: 1 })
+      expect(preview.connectFields).toEqual([])
+
+      await http.post(`${path}/feishu/submit`).send({
+        ...preview,
+        reviewedItemIds: ['inv-office'],
+      }).expect(200)
+
+      const form = api.createInstance.mock.calls[0]?.[1].form as Array<{ id: string; value: unknown[][] }>
+      const submittedDetails = form.find((field) => field.id === config().fields.details)?.value ?? []
+      expect(submittedDetails).toHaveLength(1)
+
+      const workbook = new ExcelJS.Workbook()
+      const xlsx = api.uploadFile.mock.calls.find(([, name]) => name === '报销明细.xlsx')
+      expect(xlsx).toBeDefined()
+      await workbook.xlsx.load((xlsx as unknown as [unknown, string, Buffer])[2] as unknown as ExcelJS.Buffer)
+      const sheet = workbook.getWorksheet('报销台账')!
+      expect(sheet.rowCount).toBe(2)
+      expect(sheet.getCell('I1').value).toBe('发票附件')
+      expect(sheet.getCell('J1').value).toBeNull()
+
+      // Verify a second batch where an empty group is pre-bound, then receives an invoice alongside another still-empty group
+      const batch2 = repository.createBatch('空组预绑后入票', actor, { connectionId: 'primary', approvalCode: 'approval-1' })
+      repository.addBatchItems(batch2.id, actor.authUserId, [{
+        id: 'inv-ent-1', kind: 'invoice', originalFilename: 'ent.pdf', storedPath: sourcePath, storedSizeBytes: readFileSync(sourcePath).length,
+        classificationCategory: '招待费', classificationStatus: 'confirmed', extractedTextExcerpt: '', matchedItemTypeKeys: [],
+        recognitionMethod: 'pdf_text', amountCents: 800, amountVerificationStatus: 'verified',
+      }], actor)
+      const path2 = `/api/batches/${batch2.id}`
+      let draft2 = (await http.get(path2).expect(200)).body.batch
+      draft2 = (await http.patch(`${path2}/invoice-groups`).send({
+        expectedUpdatedAt: draft2.updated_at,
+        groups: [
+          { id: 'group-still-empty', category: '招待费', itemIds: [] },
+          { id: 'group-prebound', category: '招待费', itemIds: [] },
+        ],
+      }).expect(200)).body.batch
+      draft2 = (await http.patch(`${path2}/invoice-groups`).send({
+        expectedUpdatedAt: draft2.updated_at,
+        selection: { groupId: 'group-prebound', widgetId: 'activity-connect', instanceCode: 'activity-A' },
+      }).expect(200)).body.batch
+      draft2 = (await http.patch(`${path2}/invoice-groups`).send({
+        expectedUpdatedAt: draft2.updated_at,
+        groups: [
+          { id: 'group-still-empty', category: '招待费', itemIds: [] },
+          { id: 'group-prebound', category: '招待费', itemIds: ['inv-ent-1'] },
+        ],
+      }).expect(200)).body.batch
+      expect(draft2.invoiceApprovalGroups[1].bindings['activity-connect']).toMatchObject({ instanceCode: 'activity-A' })
+
+      const preview2 = (await http.get(`${path2}/feishu/preview?connectionId=primary`).expect(200)).body
+      expect(preview2.unsupportedInvoiceGroups).toEqual([])
+      expect(preview2.details).toHaveLength(1)
+      expect(preview2.details[0]).toMatchObject({ groupId: 'group-prebound', groupLabel: '发票组 1', amountCents: 800, invoiceCount: 1 })
+      await http.post(`${path2}/feishu/submit`).send({
+        ...preview2,
+        reviewedItemIds: ['inv-ent-1'],
+      }).expect(200)
+      const form2 = api.createInstance.mock.calls[1]?.[1].form as Array<{ id: string; value: unknown[][] }>
+      expect(form2.find((field) => field.id === config().fields.details)?.value.map((row) =>
+        row.filter((widget) => ['activity-connect', config().fields.detailAmount].includes((widget as { id: string }).id)),
+      )).toEqual([
+        [{ id: config().fields.detailAmount, type: 'amount', value: 8 }, { id: 'activity-connect', type: 'connect', value: ['activity-A'] }],
+      ])
+    } finally {
+      await testServers.closeAll()
+      integration.close()
+      repository.close()
+    }
   })
 })

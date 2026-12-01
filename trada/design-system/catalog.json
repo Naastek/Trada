@@ -50,6 +50,7 @@
             "ChunkLoader",
             "ChunkPreloadController",
             "ChunkPreloadItem",
+            "DataPrefetcher",
             "UseIdleChunkPreloadOptions",
             "isBackgroundPreloadAllowed",
             "useIdleChunkPreload"
@@ -1361,6 +1362,52 @@
       ]
     },
     {
+      "entry": "./sessionDataCache",
+      "source": "trada/design-system/src/sessionDataCache.ts",
+      "layer": "integration",
+      "owner": "@trada/ui",
+      "lifecycle": "candidate",
+      "invariant": "按当前账号与登出撤销边界隔离的浏览器内存与持久化 SWR 缓存原语，只读预览态自动停用",
+      "excludes": [
+        "业务数据/权限/金额计算",
+        "业务API与写入流程"
+      ],
+      "members": [
+        {
+          "layer": "integration",
+          "names": [
+            "CachedSwrRecord",
+            "DEFAULT_PERSISTENT_TTL_MS",
+            "SessionSwrCache",
+            "clearAllSwrCaches",
+            "createSessionSwrCache",
+            "readActiveShellAuthUserId",
+            "readRevokedAtMs"
+          ]
+        }
+      ],
+      "requiresTwoAdapters": true,
+      "adapters": [
+        {
+          "app": "pacta",
+          "source": "frontend/apps/pacta/src/dataCache.ts",
+          "import": "@trada/ui/sessionDataCache"
+        },
+        {
+          "app": "passauth",
+          "source": "frontend/apps/platform/src/dataCache.ts",
+          "import": "@trada/ui/sessionDataCache"
+        }
+      ],
+      "evidence": [
+        {
+          "kind": "source",
+          "path": "trada/design-system/src/sessionDataCache.ts",
+          "status": "inspected"
+        }
+      ]
+    },
+    {
       "entry": "./motion",
       "source": "trada/design-system/src/motion.tsx",
       "layer": "component",
@@ -1398,6 +1445,7 @@
         {
           "layer": "foundation",
           "names": [
+            "LOADING_SETTLE_FADE_THRESHOLD_MS",
             "TRADA_MOTION_DURATION_MS"
           ]
         }
@@ -2245,6 +2293,13 @@
       ],
       "pendingEvidence": [
         "真实App键盘/触控/错误恢复及动效验收"
+      ]
+    },
+    "trada/design-system/src/sessionDataCache.ts": {
+      "layer": "integration",
+      "owner": "@trada/ui",
+      "systemImports": [
+        "@trada/shared/browserTransport"
       ]
     },
     "trada/design-system/src/sessionGuard.ts": {

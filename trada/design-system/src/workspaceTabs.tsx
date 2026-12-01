@@ -167,7 +167,7 @@ export interface WorkspaceTabsPageProps<Value extends string> {
   children: ReactNode
 }
 
-const TAB_PANEL_MOTION_DURATION_MS = 240
+const TAB_PANEL_MOTION_DURATION_MS = 860
 
 /** Callers own URL validation, permissions and panel lifetimes. */
 export function WorkspaceTabsPage<Value extends string>({

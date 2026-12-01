@@ -2,14 +2,14 @@ import { requestErrorMessage } from '../errorMessage'
 import { connectOptionLabel } from './connectOptionLabel'
 import { ScrollArea } from '@trada/ui/scrollArea'
 import type { ReviewEvidenceField } from './InvoicePdfReview'
-import { AlertTriangle, Check, CheckCircle2, Pencil, Save, Send, Settings, X } from 'lucide-react'
+import { AlertTriangle, Check, CheckCircle2, ChevronDown, ChevronRight, Pencil, Save, Send, Settings, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toMinorUnits } from '@trada/ui/format'
 import { Button, IconButton, TextAction } from '@trada/ui/controls'
 import { Field, NumericField, SelectField, TextAreaField } from '@trada/ui/form'
 import { Modal } from '@trada/ui/surfaces'
 import { ErrorState, LoadingState } from '@trada/ui/states'
-import { type BatchItem, type BatchRevision,  type FeishuPreview, type PdfExportField, type PdfExportSettings } from '../api/client'
+import { batchAttachmentFileUrl, type BatchItem, type BatchRevision, type FeishuConnectField, type FeishuPreview, type PdfExportField, type PdfExportSettings } from '../api/client'
 import { SubmissionReviewPreview } from './SubmissionReviewPreview'
 import { formatAmount } from './workbenchPresentation'
 
@@ -56,6 +56,36 @@ function pdfFieldText(field: PdfExportField, item: BatchItem, index: number, exp
     note: `备注 ${compactPdfLabel(item.note || '无', PDF_INFO_NOTE_MAX_CHARS)}`,
   }
   return values[field]
+}
+
+function detailConnectFieldLabel(field: FeishuConnectField) {
+  if (field.name.includes('（明细行）')) return field.name
+  const arrowIndex = field.name.indexOf(' → ')
+  if (arrowIndex !== -1) {
+    const prefix = field.name.slice(0, arrowIndex).trim()
+    const approvalName = field.name.slice(arrowIndex + 3).trim()
+    return `${prefix}（明细行）→ ${approvalName}`
+  }
+  if (field.categories.length > 0) {
+    return `${field.categories.join('、')}（明细行）→ ${field.name}`
+  }
+  return `${field.name}（明细行）`
+}
+
+function groupedConnectDisplay(field: FeishuConnectField) {
+  const arrowIndex = field.name.indexOf(' → ')
+  const rawPrefix = arrowIndex !== -1 ? field.name.slice(0, arrowIndex).trim() : field.name
+  const approvalName = arrowIndex !== -1 ? field.name.slice(arrowIndex + 3).trim() : ''
+  const groupPrefix = rawPrefix.replace(/ · 发票组 (\d+)/, ' · 组 $1')
+  const isStale = Boolean(field.selectedInstanceCode && !field.options.some((option) => option.instanceCode === field.selectedInstanceCode))
+  return { groupPrefix, approvalName, isStale }
+}
+
+function topLevelConnectFieldLabel(field: FeishuConnectField) {
+  const base = field.required ? '整单关联审批' : '整单关联审批（选填）'
+  const normalizedName = field.name.trim()
+  if (!normalizedName || normalizedName === '关联审批' || normalizedName === '整单关联审批') return base
+  return `${base} · ${normalizedName}`
 }
 
 export function SubmissionReviewModal({
@@ -128,6 +158,7 @@ export function SubmissionReviewModal({
   const [saving, setSaving] = useState(false)
   const [previewState, setPreviewState] = useState<{ itemId: string; status: 'loading' | 'ready' | 'error' }>({ itemId: '', status: 'loading' })
   const [localError, setLocalError] = useState('')
+  const [topLevelConnectExpanded, setTopLevelConnectExpanded] = useState(false)
   const reviewRef = useRef<HTMLDivElement>(null)
   const focusEvidenceField = useCallback((field: ReviewEvidenceField) => {
     setActiveEvidenceField(field)
@@ -160,6 +191,12 @@ export function SubmissionReviewModal({
   const requiredWorkflowMissing = missingRequiredWorkflowFields.length > 0
   const receiptAccountVisible = Boolean(preview?.receiptAccount && (!preview.receiptAccount.visibleWhen || preview.receiptAccount.visibleWhen.values.includes(workflowValues[preview.receiptAccount.visibleWhen.selectionKey] ?? '')))
   const receiptAccountMissing = Boolean(receiptAccountVisible && preview?.receiptAccount?.required && !preview.receiptAccount.configured)
+  const detailConnectFields = preview?.connectFields.filter((field) => field.placement === 'detailRow') ?? []
+  const topLevelConnectFields = preview?.connectFields.filter((field) => field.placement === 'topLevel') ?? []
+  const hasRequiredTopLevelConnect = topLevelConnectFields.some((field) => field.required)
+  const hasSelectedTopLevelConnect = topLevelConnectFields.some((field) => Boolean(connectSelections[field.selectionKey]))
+  const canCollapseTopLevelConnect = detailConnectFields.length > 0 && topLevelConnectFields.length > 0 && !hasRequiredTopLevelConnect && !hasSelectedTopLevelConnect
+  const isTopLevelConnectExpanded = !canCollapseTopLevelConnect || topLevelConnectExpanded
   const missingRequiredConnectFields = preview?.connectFields.filter((field) => !field.groupId && field.required && !connectSelections[field.selectionKey]) ?? []
   const groupFields = preview?.connectFields.filter((field) => field.groupId) ?? []
   const incompleteGroup = groupFields.find((field) => (field.selectedInstanceCode && !field.options.some((option) => option.instanceCode === field.selectedInstanceCode))
@@ -226,6 +263,7 @@ export function SubmissionReviewModal({
     setEditingField(null)
     setModulePickerOpen(false)
     setLocalError('')
+    setTopLevelConnectExpanded(false)
   }, [open, previewConnectionId])
 
   useEffect(() => {
@@ -521,6 +559,19 @@ export function SubmissionReviewModal({
                 <span>备注</span>
                 {editingField === 'note' ? <Field disabled={mutationsDisabled} label="修改备注" maxLength={500} value={draft.note} onChange={(value) => setDraft((current) => ({ ...current, note: value }))} /> : <button disabled={mutationsDisabled} type="button" onClick={() => setEditingField('note')}>{draft.note || '无备注'}</button>}
               </div>
+              {(preview.invoiceAttachments?.filter((entry) => entry.batch_item_id === currentItem.id).length ?? 0) > 0 ? (
+                <div className="submission-review__metadata-note submission-review__metadata-attachments">
+                  <span>发票附件</span>
+                  <ul>
+                    {preview.invoiceAttachments!.filter((entry) => entry.batch_item_id === currentItem.id).map((attachment) => (
+                      <li key={attachment.id}>
+                        <a href={batchAttachmentFileUrl(batchId, attachment.id)} rel="noreferrer" target="_blank">{attachment.original_filename}</a>
+                        <small>{attachment.delivery === 'pdf' ? '合并入报销附件.pdf' : `独立上传：${attachment.upload_filename ?? attachment.original_filename}`}</small>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
             </div>
             {dirty || editingField ? <div className="submission-review__edit-actions"><Button disabled={mutationsDisabled || !dirty} icon={<Save size={14} />} loading={saving} variant="primary" onClick={() => void saveDraft()}>{saving ? '正在保存…' : '保存本张修改'}</Button>{dirty && previewStatus === 'ready' ? <Button disabled={mutationsDisabled} icon={<Check size={14} />} loading={saving} onClick={() => void saveDraft(true)}>{remainingUnreviewedCount === 1 ? '保存并确认无误' : '保存并确认下一张'}</Button> : null}<Button disabled={mutationsDisabled} onClick={() => { setDraft(baseline); setEditingField(null); setLocalError('') }}>撤销</Button></div> : null}
           </section>
@@ -540,6 +591,20 @@ export function SubmissionReviewModal({
             <div><span>随审批提交</span><strong>{preview.attachments.join('、')}</strong></div>
           </section>
 
+          {preview.invoiceAttachments?.length ? (
+            <section className="submission-review__attachments" aria-label="随发票关联的附件">
+              <strong>发票附件（{preview.invoiceAttachments.length}）</strong>
+              <ul>
+                {preview.invoiceAttachments.map((attachment) => (
+                  <li key={attachment.id}>
+                    {attachment.original_filename}
+                    {' · '}
+                    {attachment.delivery === 'pdf' ? '合并入报销附件.pdf' : `独立提交：${attachment.upload_filename ?? attachment.original_filename}`}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
           {preview.itineraryAttachments?.length ? <section className="submission-review__attachments" aria-label="随飞书提交的其他附件"><strong>其他附件</strong><ul>{preview.itineraryAttachments.map((attachment) => <li key={attachment.id}>{attachment.original_filename}</li>)}</ul></section> : null}
 
           <section className="submission-review__connect-fields submission-review__purpose-field">
@@ -585,7 +650,116 @@ export function SubmissionReviewModal({
 
           {receiptAccountVisible && receiptAccountMissing ? <section className="submission-review__connect-fields"><strong>{preview.receiptAccount?.name}</strong><small>当前报销方式需要收款账户。请关闭本窗口后，在工作台右上角「收款账户」或侧栏「偏好设置」完成填写，再重新预览提交。</small></section> : null}
 
-          {preview.connectFields.length ? <section className="submission-review__connect-fields"><header><div><strong>关联审批</strong><small>已通过的关联审批可以重复使用，不会因之前提交过报销而失效。</small></div>{canSelectLatestConnectFields ? <Button disabled={mutationsDisabled} onClick={selectLatestConnectFields}>选择每项最新一条</Button> : null}</header>{preview.connectFields.map((field) => field.groupId ? <div key={field.selectionKey}><strong>{field.name}</strong><p>{field.selectedLabel || '请在分类审核看板绑定审批'}</p></div> : <div key={field.selectionKey}><SelectField disabled={mutationsDisabled} emptyLabel={field.options.length ? `请选择${field.name}` : `暂无已通过的${field.name}`} label={field.name} options={field.options.map((option) => ({ value: option.instanceCode, label: connectOptionLabel(option) }))} required={field.required} sortOptions={false} value={connectSelections[field.selectionKey] ?? ''} wrapOptionLabels onChange={(value) => onConnectSelectionChange(field.selectionKey, value)} />{field.options.length === 0 ? <small>请先在飞书提交并通过对应审批，然后重新打开本窗口。</small> : field.loadWarning ? <small>{field.loadWarning}</small> : null}</div>)}</section> : null}
+          {preview.connectFields.length ? (
+            <section aria-label="关联审批" className="submission-review__connect-fields submission-review__connect-fields--structured">
+              <header>
+                <div>
+                  <strong>关联审批</strong>
+                  <small>已通过的关联审批可以重复使用，不会因之前提交过报销而失效。</small>
+                </div>
+                {canSelectLatestConnectFields ? (
+                  <Button disabled={mutationsDisabled} onClick={selectLatestConnectFields}>选择每项最新一条</Button>
+                ) : null}
+              </header>
+
+              {detailConnectFields.length > 0 ? (
+                <div aria-label="明细行关联审批" className="submission-review__connect-subsection">
+                  {detailConnectFields.map((field) => {
+                    if (field.groupId) {
+                      const { groupPrefix, approvalName, isStale } = groupedConnectDisplay(field)
+                      const bound = Boolean(field.selectedInstanceCode && field.selectedLabel && !isStale)
+                      return (
+                        <div className="submission-review__connect-group-row" key={field.selectionKey}>
+                          {bound ? (
+                            <p className="submission-review__connect-group-summary">
+                              <strong>{groupPrefix}</strong>
+                              <span aria-hidden="true"> → </span>
+                              <span>{field.selectedLabel}</span>
+                            </p>
+                          ) : isStale ? (
+                            <p className="submission-review__connect-group-summary submission-review__connect-group-summary--missing">
+                              <strong>{groupPrefix}</strong>
+                              <span>已绑定的「{field.selectedLabel || field.selectedInstanceCode}」当前不可用，请关闭窗口在分类审核看板重新选择</span>
+                            </p>
+                          ) : (
+                            <p className="submission-review__connect-group-summary submission-review__connect-group-summary--missing">
+                              <strong>{groupPrefix}{approvalName ? `（${approvalName}）` : ''}</strong>
+                              <span>未绑定审批，请关闭窗口并在分类审核看板为该组选择关联审批</span>
+                            </p>
+                          )}
+                        </div>
+                      )
+                    }
+                    const label = detailConnectFieldLabel(field)
+                    return (
+                      <div className="submission-review__connect-field-row" key={field.selectionKey}>
+                        <SelectField
+                          disabled={mutationsDisabled}
+                          emptyLabel={field.options.length ? `请选择${field.name}` : `暂无已通过的${field.name}`}
+                          label={label}
+                          options={field.options.map((option) => ({ value: option.instanceCode, label: connectOptionLabel(option) }))}
+                          required={field.required}
+                          sortOptions={false}
+                          value={connectSelections[field.selectionKey] ?? ''}
+                          wrapOptionLabels
+                          onChange={(value) => onConnectSelectionChange(field.selectionKey, value)}
+                        />
+                        {field.options.length === 0 ? <small>请先在飞书提交并通过对应审批，然后重新打开本窗口。</small> : field.loadWarning ? <small>{field.loadWarning}</small> : null}
+                      </div>
+                    )
+                  })}
+                </div>
+              ) : null}
+
+              {topLevelConnectFields.length > 0 ? (
+                <div aria-label={hasRequiredTopLevelConnect ? '整单关联审批' : '整单关联审批（选填）'} className="submission-review__connect-top-level">
+                  <div className="submission-review__connect-top-level-head">
+                    <div>
+                      <strong>{hasRequiredTopLevelConnect ? '整单关联审批' : '整单关联审批（选填）'}</strong>
+                      <small>
+                        {hasRequiredTopLevelConnect
+                          ? '当前流程要求为整张报销单选择关联审批。'
+                          : '适用于整张报销单共用的关联审批，如已在明细行关联可留空。'}
+                      </small>
+                    </div>
+                    {canCollapseTopLevelConnect ? (
+                      <TextAction
+                        aria-expanded={isTopLevelConnectExpanded}
+                        icon={isTopLevelConnectExpanded ? <ChevronDown aria-hidden="true" size={14} /> : <ChevronRight aria-hidden="true" size={14} />}
+                        onClick={() => setTopLevelConnectExpanded((value) => !value)}
+                      >
+                        {isTopLevelConnectExpanded ? '收起' : '展开填写'}
+                      </TextAction>
+                    ) : null}
+                  </div>
+                  {isTopLevelConnectExpanded ? (
+                    <div className="submission-review__connect-subsection">
+                      {topLevelConnectFields.map((field) => {
+                        const label = topLevelConnectFieldLabel(field)
+                        return (
+                          <div className="submission-review__connect-field-row" key={field.selectionKey}>
+                            <SelectField
+                              disabled={mutationsDisabled}
+                              emptyLabel={field.options.length ? (field.required ? `请选择${field.name}` : '不关联（留空）') : `暂无已通过的${field.name}`}
+                              label={label}
+                              options={field.options.map((option) => ({ value: option.instanceCode, label: connectOptionLabel(option) }))}
+                              required={field.required}
+                              showEmptyOption={!field.required && field.options.length > 0}
+                              sortOptions={false}
+                              value={connectSelections[field.selectionKey] ?? ''}
+                              wrapOptionLabels
+                              onChange={(value) => onConnectSelectionChange(field.selectionKey, value)}
+                            />
+                            {field.options.length === 0 ? <small>请先在飞书提交并通过对应审批，然后重新打开本窗口。</small> : field.loadWarning ? <small>{field.loadWarning}</small> : null}
+                          </div>
+                        )
+                      })}
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+            </section>
+          ) : null}
         </ScrollArea>
       </div>
     </div> : null}

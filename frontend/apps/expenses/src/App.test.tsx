@@ -51,7 +51,7 @@ describe('Expenses app', () => {
     render(<App />)
     expect(await screen.findByRole('heading', { name: '上传发票与其他附件' })).toBeInTheDocument()
     expect(screen.queryByRole('dialog', { name: '完成报销设置' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '发票上传区' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: '上传发票并自动分类' })).not.toHaveAttribute('aria-disabled', 'true')
     expect(screen.getByRole('button', { name: '核对并提交飞书报销' })).toBeDisabled()
   })
 
@@ -60,7 +60,8 @@ describe('Expenses app', () => {
     expect(await screen.findByRole('heading', { name: '上传发票与其他附件' })).toBeInTheDocument()
     expect(screen.getByText('王小明')).toBeInTheDocument()
     expect(screen.getByText('系统管理员')).toBeInTheDocument()
-    expect(screen.getByRole('group', { name: '批次摘要' })).toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: '批次摘要' })).not.toBeInTheDocument()
+    expect(screen.getByRole('group', { name: '报销类目' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '报销工作台' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '审批进展' })).toBeInTheDocument()
     const primaryNavigation = screen.getByRole('navigation', { name: 'Expenses 主导航' })
@@ -145,7 +146,8 @@ describe('Expenses app', () => {
 
     expect(await screen.findByText('正在查看已提交报销')).toBeInTheDocument()
     expect(vi.mocked(fetch)).toHaveBeenCalledWith(expect.stringContaining('/api/batches'), expect.objectContaining({ method: 'DELETE' }))
-    expect(screen.getByText('这是已提交审批的文件快照，只能查看。')).toBeInTheDocument()
+    expect(screen.getByText(/此处仅供核对，不能修改或再次提交。/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '上传发票并自动分类' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '返回审批进展' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '核对并提交飞书报销' })).not.toBeInTheDocument()
   })
@@ -462,7 +464,7 @@ describe('Expenses app', () => {
 
     expect(storage.has('expenses:active-batch-id:u-1')).toBe(false)
     expect(screen.getByRole('heading', { name: '新报销批次' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /^发票分类\s*0$/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '上传发票并自动分类' })).toBeInTheDocument()
   })
 
   it('ignores a batch selection saved by a different account', async () => {

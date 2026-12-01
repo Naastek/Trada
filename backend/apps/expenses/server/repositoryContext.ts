@@ -30,6 +30,8 @@ export const baseItemTypes = builtInItemTypeSet()
 export const baseItemTypeByKey = new Map(baseItemTypes.map((itemType) => [itemType.key, itemType]))
 export const MAX_BATCH_ITEM_COUNT = 100
 export const MAX_BATCH_ATTACHMENT_COUNT = 20
+export const MAX_INVOICE_ATTACHMENT_COUNT = 10
+export const MAX_TOTAL_BATCH_ATTACHMENT_COUNT = 100
 export const MAX_BATCH_STORED_BYTES = 80 * 1024 * 1024
 export const MAX_USER_BATCH_COUNT = 6
 export const MAX_CUSTOM_CATEGORY_COUNT = 500
@@ -154,10 +156,10 @@ export function createRepositoryContext({ sqlitePath }: { sqlitePath: string }) 
   const rowToBatchException = (row: BatchExceptionRow, item?: BatchItemRow): BatchException => ({ id: row.id, batch_id: row.batch_id, batch_item_id: row.batch_item_id, reason: row.reason, candidates: stringList(JSON.parse(row.candidates_json)), matched_keywords: stringList(JSON.parse(row.matched_keywords_json)), item_type_candidates: item ? matchedItemTypeCandidates(item) : [], status: row.status, resolved_category: row.resolved_category, apply_as_default: row.apply_as_default === null ? null : Boolean(row.apply_as_default), resolved_by: row.resolved_by, resolved_at: row.resolved_at, created_at: row.created_at })
   const readBatch = (id: string, ownerAuthUserId: string) => db.prepare('select * from expenses_batches where id = ? and owner_auth_user_id = ?').get(id, ownerAuthUserId) as unknown as BatchRow | undefined
   const readBatchItems = (batchId: string) => (db.prepare('select * from expenses_batch_items where batch_id = ? order by sort_order, created_at, id').all(batchId) as unknown as BatchItemRow[])
-  const readBatchAttachments = (batchId: string) => (db.prepare('select * from expenses_batch_attachments where batch_id = ? order by created_at, id').all(batchId) as unknown as BatchAttachmentRow[])
+  const readBatchAttachments = (batchId: string) => (db.prepare('select * from expenses_batch_attachments where batch_id = ? order by created_at, rowid, id').all(batchId) as unknown as BatchAttachmentRow[]).map((row) => ({ ...row, batch_item_id: row.batch_item_id ?? null }))
   const readBatchExceptions = (batchId: string) => (db.prepare("select * from expenses_exceptions where batch_id = ? and status in ('open', 'resolved') order by created_at, id").all(batchId) as unknown as BatchExceptionRow[])
   const publicAttachment = (row: BatchAttachmentRow): BatchAttachment => {
-    const attachment = { ...row }
+    const attachment = { ...row, batch_item_id: row.batch_item_id ?? null }
     Reflect.deleteProperty(attachment, 'stored_path')
     return attachment
   }
@@ -359,8 +361,10 @@ export function createRepositoryContext({ sqlitePath }: { sqlitePath: string }) 
       const batch = requireMutableBatch(batchId, ownerAuthUserId)
       const existingItems = readBatchItems(batchId)
       const existingAttachments = readBatchAttachments(batchId)
+      const existingBatchLevelAttachments = existingAttachments.filter((attachment) => !attachment.batch_item_id)
       if (existingItems.length + uploadItems.length > MAX_BATCH_ITEM_COUNT) throw new HttpError(400, `该报销批次最多只能保存 ${MAX_BATCH_ITEM_COUNT} 个发票文件`)
-      if (existingAttachments.length + uploadAttachments.length > MAX_BATCH_ATTACHMENT_COUNT) throw new HttpError(400, `每个报销批次最多只能保存 ${MAX_BATCH_ATTACHMENT_COUNT} 个行程单附件`)
+      if (existingBatchLevelAttachments.length + uploadAttachments.length > MAX_BATCH_ATTACHMENT_COUNT) throw new HttpError(400, `每个报销批次最多只能保存 ${MAX_BATCH_ATTACHMENT_COUNT} 个整单附件`)
+      if (existingAttachments.length + uploadAttachments.length > MAX_TOTAL_BATCH_ATTACHMENT_COUNT) throw new HttpError(400, `每个报销批次最多只能保存 ${MAX_TOTAL_BATCH_ATTACHMENT_COUNT} 个附件`)
       const addedBytes = allSizes.reduce((sum, size) => sum + size, 0)
       const batchBytes = existingItems.reduce((sum, item) => sum + item.stored_size_bytes, 0) + existingAttachments.reduce((sum, attachment) => sum + attachment.stored_size_bytes, 0)
       if (batchBytes + addedBytes > MAX_BATCH_STORED_BYTES) throw new HttpError(400, `该报销批次文件总大小不能超过 ${Math.floor(MAX_BATCH_STORED_BYTES / 1024 / 1024)} MiB，请新建批次或分拆报销材料。`)
@@ -387,9 +391,9 @@ export function createRepositoryContext({ sqlitePath }: { sqlitePath: string }) 
       }
       if (uploadAttachments.length) {
         const insertAttachment = db.prepare(`insert into expenses_batch_attachments
-          (id,batch_id,kind,original_filename,stored_path,stored_size_bytes,media_type,content_sha256,status,created_at,updated_at)
-          values(?,?,?,?,?,?,?,?, 'active',?,?)`)
-        for (const attachment of uploadAttachments) insertAttachment.run(attachment.id, batchId, attachment.kind, attachment.originalFilename, attachment.storedPath, attachment.storedSizeBytes, attachment.mediaType, attachment.contentSha256, createdAt, createdAt)
+          (id,batch_id,batch_item_id,kind,original_filename,stored_path,stored_size_bytes,media_type,content_sha256,status,created_at,updated_at)
+          values(?,?,?,?,?,?,?,?,?, 'active',?,?)`)
+        for (const attachment of uploadAttachments) insertAttachment.run(attachment.id, batchId, attachment.batchItemId ?? null, attachment.kind, attachment.originalFilename, attachment.storedPath, attachment.storedSizeBytes, attachment.mediaType, attachment.contentSha256, createdAt, createdAt)
       }
       touchBatch(batchId)
       if (uploadItems.length) writeAudit(actor, 'batch_items_uploaded', null, `向报销批次 ${batchId} 上传 ${uploadItems.length} 个发票文件`)

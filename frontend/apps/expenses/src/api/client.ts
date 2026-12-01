@@ -38,7 +38,22 @@ export interface BatchRevision { sourceSubmissionId: string; connectionId: strin
 export interface InvoiceApprovalGroup { id: string; category: string; itemIds: string[]; bindings: Record<string, { instanceCode: string; label: string }> }
 export interface Batch { invoiceApprovalGroups?: InvoiceApprovalGroup[]; id: string; owner_auth_user_id: string; title: string; status: string; pdf_corner_config: PdfCornerConfig; feishu_target_connection_id?: string; feishu_target_approval_code?: string; feishuRevision?: BatchRevision; created_at: string; updated_at: string }
 export interface BatchSummary extends Batch { item_count: number; attachment_count?: number }
-export interface BatchAttachment { id: string; batch_id: string; kind: 'itinerary'; original_filename: string; stored_size_bytes: number; media_type: 'application/pdf' | 'image/jpeg' | 'image/png'; status: 'active' | 'deleting'; created_at: string; updated_at: string }
+export type AttachmentMediaType =
+  | 'application/pdf'
+  | 'image/jpeg'
+  | 'image/png'
+  | 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+  | 'application/msword'
+  | 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+  | 'application/vnd.ms-excel'
+  | 'text/csv'
+  | 'text/plain'
+  | 'application/zip'
+export const ATTACHMENT_FILE_ACCEPT = 'application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png,.docx,.doc,.xlsx,.xls,.csv,.txt,.zip'
+export function isPdfMergeableAttachmentMediaType(mediaType: string) {
+  return mediaType === 'application/pdf' || mediaType === 'image/jpeg' || mediaType === 'image/png'
+}
+export interface BatchAttachment { id: string; batch_id: string; batch_item_id?: string | null; kind: 'itinerary'; original_filename: string; stored_size_bytes: number; media_type: AttachmentMediaType; status: 'active' | 'deleting'; created_at: string; updated_at: string }
 export interface BatchItem { id: string; batch_id: string; kind: 'invoice' | 'itinerary'; original_filename: string; media_type: 'application/pdf' | 'image/jpeg' | 'image/png'; recognition_method: 'pdf_text' | 'ocr' | 'none'; requires_manual_review: boolean; extracted_text_excerpt: string; matched_item_type_keys?: string[]; classification_category: string | null; classification_status: 'auto' | 'confirmed' | 'exception' | 'deleting'; amount_cents?: number | null; amount_verification_status: 'verified' | 'uppercase_verified' | 'missing' | 'mismatch' | 'manual'; invoice_type?: '普通发票' | '增值税专用发票'; invoice_date?: string | null; tax_amount_cents?: number | null; information_confirmed: boolean; note?: string; paired_item_id: string | null; sort_order: number; upload_sequence?: number; duplicate_warning?: { duplicate_of_item_id: string; reason: '文件内容完全相同' | '发票代码和号码相同' | '发票号码相同' } | null; created_at: string; updated_at: string }
 export interface ItemTypeCandidate { key: string; default_category: string }
 export interface Exception { id: string; batch_id: string; batch_item_id: string; reason: string; candidates: string[]; matched_keywords: string[]; item_type_candidates: ItemTypeCandidate[]; status: 'open' | 'resolved' | 'dismissed'; resolved_category: string | null; resolved_by: string | null; resolved_at: string | null; created_at: string }
@@ -51,8 +66,15 @@ export type FeishuDefaultConnectionResolution = 'saved' | 'auto_assigned' | 'aut
 export interface FeishuStatus { connections: FeishuConnection[]; connectionDrafts?: FeishuConnectionDraft[]; identities: FeishuIdentity[]; defaultConnectionId: string; defaultConnectionResolution?: FeishuDefaultConnectionResolution; eventSync?: { pending: number; failed: number } }
 export interface FeishuTarget { connectionId: string; connectionName: string; tenantKey: string; approvalName: string; approvalCode: string; approvalDefinitionId: string; connectionRevision: number; enabled: boolean; bound: boolean; selfBindAllowed: boolean; verifyOwnIdentityAllowed?: boolean; identityReason?: 'shared_identity_unavailable' | 'legacy_verification_required' | 'organization_verification_required' | 'admin_managed'; feishuUserName?: string }
 export interface FeishuTargets { targets: FeishuTarget[]; defaultConnectionId: string; defaultConnectionResolution: FeishuDefaultConnectionResolution }
+export interface FeishuExpenseTypeOption {
+  value: string
+  label: string
+  hasDetailConnect?: boolean
+  detailConnectRequired?: boolean
+  detailConnectLabel?: string
+}
 export const fetchFeishuTargets = (signal?: AbortSignal) => requestJson<FeishuTargets>('/api/feishu/targets', { signal })
-export const fetchBatchExpenseTypes = (batchId: string, signal?: AbortSignal) => requestJson<{ categoryOptions: Array<{ value: string; label: string }> }>(`/api/batches/${encodeURIComponent(batchId)}/feishu/expense-types`, { signal })
+export const fetchBatchExpenseTypes = (batchId: string, signal?: AbortSignal) => requestJson<{ categoryOptions: FeishuExpenseTypeOption[] }>(`/api/batches/${encodeURIComponent(batchId)}/feishu/expense-types`, { signal })
 export const updateBatchFeishuTarget = (batchId: string, connectionId: string, expectedUpdatedAt: string) => requestJson<{ batch: Batch }>(`/api/batches/${encodeURIComponent(batchId)}/feishu/target`, { method: 'PATCH', body: JSON.stringify({ connectionId, expectedUpdatedAt }) })
 export interface ReceiptAccountSetting { value: string; configured: boolean; updatedAt: string }
 export interface ExpensesSetupStatus {
@@ -90,7 +112,12 @@ export interface FeishuWorkflowDefaultsSaveResult {
   workflowValues: Record<string, string>
   updatedAt: string
 }
-export interface FeishuPreview { unsupportedInvoiceGroups?: string[]; batchId: string; batchUpdatedAt: string; connectionId: string; connectionName: string; connectionRevision: number; definitionFingerprint?: string; reimbursementPerson: string; totalAmountCents: number; invoiceCount: number; summary: string; details: Array<{ groupId?: string; groupLabel?: string; category: string; reimbursementType: string; amountCents: number; invoiceCount: number }>; submitMode: 'review' | 'automatic'; accountOptionId: string; accountBindingKey?: string; receiptAccount?: FeishuReceiptAccountRequirement; feishuUserId: string; feishuUserName: string; attachments: string[]; itineraryAttachments?: Array<Pick<BatchAttachment, 'id' | 'original_filename' | 'media_type' | 'stored_size_bytes'>>; companyField?: FeishuCompanyField; workflowFields?: FeishuWorkflowField[]; defaultCompanyOptionId?: string; defaultWorkflowValues?: Record<string, string>; connectFields: FeishuConnectField[]; pdfExportSettings: PdfExportSettings; pdfExportSettingsRevision: string; exportDate: string }
+export interface FeishuPreviewInvoiceAttachment extends Pick<BatchAttachment, 'id' | 'original_filename' | 'media_type' | 'stored_size_bytes'> {
+  batch_item_id: string
+  delivery: 'pdf' | 'standalone'
+  upload_filename: string | null
+}
+export interface FeishuPreview { unsupportedInvoiceGroups?: string[]; batchId: string; batchUpdatedAt: string; connectionId: string; connectionName: string; connectionRevision: number; definitionFingerprint?: string; reimbursementPerson: string; totalAmountCents: number; invoiceCount: number; summary: string; details: Array<{ groupId?: string; groupLabel?: string; category: string; reimbursementType: string; amountCents: number; invoiceCount: number }>; submitMode: 'review' | 'automatic'; accountOptionId: string; accountBindingKey?: string; receiptAccount?: FeishuReceiptAccountRequirement; feishuUserId: string; feishuUserName: string; attachments: string[]; itineraryAttachments?: Array<Pick<BatchAttachment, 'id' | 'original_filename' | 'media_type' | 'stored_size_bytes'>>; invoiceAttachments?: FeishuPreviewInvoiceAttachment[]; companyField?: FeishuCompanyField; workflowFields?: FeishuWorkflowField[]; defaultCompanyOptionId?: string; defaultWorkflowValues?: Record<string, string>; connectFields: FeishuConnectField[]; pdfExportSettings: PdfExportSettings; pdfExportSettingsRevision: string; exportDate: string }
 export interface FeishuApprovalRecord { id: string; batchId: string; batchTitle: string; connectionId?: string; connectionName?: string; serialNumber?: string; returnReason?: string; submittedBy?: { displayName: string; username: string }; isOwn?: boolean; canOpenDetail?: boolean; canRevise?: boolean; status: 'pending' | 'approved' | 'rejected' | 'canceled' | 'returned'; totalAmountCents: number; invoiceCount: number; submittedAt: string; statusUpdatedAt: string }
 
 interface RequestError extends Error { status?: number }
@@ -154,7 +181,7 @@ export const testRules = (file: File) => { const form = new FormData(); form.app
 export const importRules = (file: File) => { const form = new FormData(); form.append('file', file); return requestJson<{ categories: RuleCategory[]; item_types: ItemType[] }>('/api/rules/import', { method: 'POST', body: form }) }
 export const fetchPdfExportSettings = () => requestJson<PdfExportSettingsResponse>('/api/settings/pdf-export')
 export const savePdfExportSettings = (input: PdfExportSettings) => requestJson<PdfExportSettingsResponse>('/api/settings/pdf-export', { method: 'PATCH', body: JSON.stringify(input) })
-export const createBatch = (title?: string) => requestJson<{ batch: Batch }>('/api/batches', { method: 'POST', body: JSON.stringify({ title, useDefaultFeishuTarget: false }) })
+export const createBatch = (title?: string) => requestJson<{ batch: Batch }>('/api/batches', { method: 'POST', body: JSON.stringify({ title }) })
 export const renameBatch = (batchId: string, title: string) => requestJson<{ batch: Batch }>(`/api/batches/${encodeURIComponent(batchId)}`, { method: 'PATCH', body: JSON.stringify({ title }) })
 export const fetchBatches = () => conditionalGet<{ batches: BatchSummary[] }>('/api/batches')
 export const clearWorkbench = () => requestJson<{ deleted: string[] }>('/api/batches', { method: 'DELETE' })
@@ -162,12 +189,14 @@ export const deleteBatch = (batchId: string) => requestJson<{ deleted: string }>
 export const deleteBatchItem = (batchId: string, itemId: string) => requestJson<{ deleted: string }>(`/api/batches/${encodeURIComponent(batchId)}/items/${encodeURIComponent(itemId)}`, { method: 'DELETE' })
 export const uploadBatchItems = (batchId: string, files: File[], category = '') => { const form = new FormData(); files.forEach((file) => form.append('files', file)); if (category) form.append('category', category); return requestJson<{ items: BatchItem[]; attachments?: BatchAttachment[]; exceptions: Exception[] }>(`/api/batches/${encodeURIComponent(batchId)}/items`, { method: 'POST', body: form }) }
 export const uploadBatchAttachments = (batchId: string, files: File[]) => { const form = new FormData(); files.forEach((file) => form.append('files', file)); return requestJson<{ attachments: BatchAttachment[] }>(`/api/batches/${encodeURIComponent(batchId)}/attachments`, { method: 'POST', body: form }) }
+export const uploadBatchItemAttachments = (batchId: string, itemId: string, files: File[]) => { const form = new FormData(); files.forEach((file) => form.append('files', file)); return requestJson<{ attachments: BatchAttachment[] }>(`/api/batches/${encodeURIComponent(batchId)}/items/${encodeURIComponent(itemId)}/attachments`, { method: 'POST', body: form }) }
 export const fetchBatch = (batchId: string) => conditionalGet<{ batch: Batch; items: BatchItem[]; attachments: BatchAttachment[]; exceptions: Exception[] }>(`/api/batches/${encodeURIComponent(batchId)}`)
 export const recognizeMissingBatchItems = (batchId: string) => requestJson<{ batch: Batch; items: BatchItem[]; attachments: BatchAttachment[]; exceptions: Exception[] }>(`/api/batches/${encodeURIComponent(batchId)}/recognize-missing`, { method: 'POST' })
 export const rerecognizeBatchItem = (batchId: string, itemId: string, category: string) => requestJson<{ item: BatchItem }>(`/api/batches/${encodeURIComponent(batchId)}/items/${encodeURIComponent(itemId)}/recognize`, { method: 'POST', body: JSON.stringify({ category }) })
 export const updateBatchItem = (batchId: string, itemId: string, input: { classification_category?: string; amount?: number | null; invoice_type?: '普通发票' | '增值税专用发票'; tax_amount?: number | null; note?: string; confirm_information?: true }) => requestJson<ReclassifyItemResponse>(`/api/batches/${encodeURIComponent(batchId)}/items/${encodeURIComponent(itemId)}`, { method: 'PATCH', body: JSON.stringify(input) })
 export const reclassifyItem = (batchId: string, itemId: string, category: string) => updateBatchItem(batchId, itemId, { classification_category: category })
 export const reclassifyItems = (batchId: string, itemIds: string[], category: string) => requestJson<{ batch: Batch; items: BatchItem[]; attachments?: BatchAttachment[]; exceptions: Exception[] }>(`/api/batches/${encodeURIComponent(batchId)}/items/category`, { method: 'PATCH', body: JSON.stringify({ item_ids: itemIds, category }) })
+export const updateBatchItemsNote = (batchId: string, itemIds: string[], note: string) => requestJson<{ batch: Batch; items: BatchItem[]; attachments?: BatchAttachment[]; exceptions: Exception[] }>(`/api/batches/${encodeURIComponent(batchId)}/items/note`, { method: 'PATCH', body: JSON.stringify({ item_ids: itemIds, note }) })
 export const batchItemFileUrl = (batchId: string, itemId: string) => apiUrl(`/api/batches/${encodeURIComponent(batchId)}/items/${encodeURIComponent(itemId)}/file`)
 export const batchItemReadablePreviewUrl = (batchId: string, itemId: string, pageNumber = 1) => {
   if (import.meta.env.DEV && import.meta.env.VITE_DESIGN_MODE === 'true') {
@@ -193,7 +222,7 @@ export const verifyFeishuConnection = (connectionId: string) => requestJson<{ ok
 export const subscribeFeishuApprovalEvents = (connectionId: string) => requestJson<{ ok: boolean; approvalCode: string }>('/api/feishu/events/subscribe', { method: 'POST', body: JSON.stringify({ connectionId }) })
 export const readFeishuDefinition = (connectionId: string) => requestJson<FeishuDefinitionReadResult>('/api/feishu/definition/read', { method: 'POST', body: JSON.stringify({ connectionId }) })
 function connectionQuery(connectionId: string) { return `?connectionId=${encodeURIComponent(connectionId)}` }
-export const fetchFeishuOptions = (connectionId: string, signal?: AbortSignal) => requestJson<{ accountOptions: Array<{ value: string; label: string }>; accountWidgetType: string; categoryOptions: Array<{ value: string; label: string }> }>(`/api/feishu/options${connectionQuery(connectionId)}`, { signal })
+export const fetchFeishuOptions = (connectionId: string, signal?: AbortSignal) => requestJson<{ accountOptions: Array<{ value: string; label: string }>; accountWidgetType: string; categoryOptions: FeishuExpenseTypeOption[] }>(`/api/feishu/options${connectionQuery(connectionId)}`, { signal })
 export const feishuAuthorizeUrl = (connectionId = '') => apiUrl(`/api/feishu/oauth/authorize${connectionId ? connectionQuery(connectionId) : ''}`)
 export const saveFeishuAccountOption = (connectionId: string, accountOptionId: string) => requestJson<{ identity: FeishuIdentity }>('/api/feishu/identity/account', { method: 'PATCH', body: JSON.stringify({ connectionId, accountOptionId }) })
 export const fetchReceiptAccountSetting = () => requestJson<{ setting: ReceiptAccountSetting }>('/api/feishu/receipt-account')
@@ -205,7 +234,14 @@ export const fetchFeishuInbox = () => requestJson<{ approvals: FeishuApprovalRec
 export const createFeishuApprovalRevision = (approvalId: string) => requestJson<{ batchId: string }>(`/api/feishu/approvals/${encodeURIComponent(approvalId)}/revision`, { method: 'POST' })
 export const saveFeishuIdentityLink = (input: Pick<FeishuIdentity, 'connectionId' | 'authUserId' | 'feishuUserId' | 'feishuUserName' | 'accountOptionId'>) => requestJson<{ identity: FeishuIdentity }>(`/api/feishu/identity-links/${encodeURIComponent(input.authUserId)}`, { method: 'PUT', body: JSON.stringify(input) })
 export const fetchFeishuMappingAccounts = () => requestJson<{ accounts: FeishuMappingAccount[] }>(`${TRADA_API_BASE_PATHS.passauth}/passauth/accounts`)
-export const fetchInvoiceGroupOptions = (batchId: string, connectionId: string, groupId: string, signal?: AbortSignal) => requestJson<{ connectFields: FeishuConnectField[] }>(`/api/batches/${encodeURIComponent(batchId)}/feishu/invoice-group-options${connectionQuery(connectionId)}&groupId=${encodeURIComponent(groupId)}`, { signal })
+export type InvoiceGroupOptionsTarget = string | { groupId?: string; category?: string }
+export const fetchInvoiceGroupOptions = (batchId: string, connectionId: string, target: InvoiceGroupOptionsTarget, signal?: AbortSignal) => {
+  const params = typeof target === 'string' ? { groupId: target } : target
+  const search = new URLSearchParams({ connectionId })
+  if (params.groupId) search.set('groupId', params.groupId)
+  if (params.category) search.set('category', params.category)
+  return requestJson<{ connectFields: FeishuConnectField[] }>(`/api/batches/${encodeURIComponent(batchId)}/feishu/invoice-group-options?${search.toString()}`, { signal })
+}
 export type InvoiceGroupsChange = { groups: Array<Pick<InvoiceApprovalGroup, 'id' | 'category' | 'itemIds'>> } | { selection: { groupId: string; widgetId: string; instanceCode: string } }
 export const saveInvoiceGroups = (batch: Batch, change: InvoiceGroupsChange) => requestJson<{ batch: Batch }>(`/api/batches/${encodeURIComponent(batch.id)}/invoice-groups`, { method: 'PATCH', body: JSON.stringify({ ...change, expectedUpdatedAt: batch.updated_at }) })
 export const previewFeishuSubmission = (batchId: string, connectionId: string) => requestJson<FeishuPreview>(`/api/batches/${encodeURIComponent(batchId)}/feishu/preview${connectionQuery(connectionId)}`)

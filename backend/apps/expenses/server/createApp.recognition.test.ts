@@ -489,7 +489,7 @@ describe('Expenses API', { timeout: 30_000 }, () => {
     ])
     expect(uploaded.body.attachments[0]).not.toHaveProperty('stored_path')
     await api.get(`/api/batches/${batchId}/attachments/${attachment.id}/file`).expect('content-type', /application\/pdf/).expect(200)
-    await request(await testServers.listen(app('a-2'))).get(`/api/batches/${batchId}/attachments/${attachment.id}/file`).expect(404, { message: '未找到该行程单附件' })
+    await request(await testServers.listen(app('a-2'))).get(`/api/batches/${batchId}/attachments/${attachment.id}/file`).expect(404, { message: '未找到该附件' })
     await request(await testServers.listen(app('a-2'))).delete(`/api/batches/${batchId}/attachments/${attachment.id}`).expect(404, { message: '未找到该批次' })
 
     await api.delete(`/api/batches/${batchId}/attachments/${attachment.id}`).expect(500)

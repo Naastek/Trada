@@ -8,11 +8,37 @@ import { validateInvoiceGroups } from './invoiceApprovalGroups.js'
 import { HttpError } from './httpError.js'
 import { recognizeInvoiceTax,type InvoiceType } from './invoiceTax.js'
 import { isRailwayElectronicTicketText } from './railwayTicket.js'
-import { AuditRow,baseByName,baseItemTypeByKey,baseItemTypes,BatchAttachmentRow,BatchExceptionRow,BatchItemRow,BatchRow,BatchSummaryRow,createRepositoryContext,CustomCategoryRow,DEFAULT_PDF_CORNER_CONFIG,DEFAULT_PDF_EXPORT_SETTINGS,DELETED_ITEM_TYPE_NOTE,MAX_BATCH_ATTACHMENT_COUNT,MAX_BATCH_ITEM_COUNT,MAX_BATCH_STORED_BYTES,MAX_CUSTOM_CATEGORY_COUNT,MAX_USER_BATCH_COUNT,MAX_USER_STORED_BYTES,now,plainObject,RULE_RECLASSIFICATION_PENDING_KEY,stableKeywords } from './repositoryContext.js'
+import { AuditRow,baseByName,baseItemTypeByKey,baseItemTypes,BatchAttachmentRow,BatchExceptionRow,BatchItemRow,BatchRow,BatchSummaryRow,createRepositoryContext,CustomCategoryRow,DEFAULT_PDF_CORNER_CONFIG,DEFAULT_PDF_EXPORT_SETTINGS,DELETED_ITEM_TYPE_NOTE,MAX_BATCH_ATTACHMENT_COUNT,MAX_BATCH_ITEM_COUNT,MAX_BATCH_STORED_BYTES,MAX_CUSTOM_CATEGORY_COUNT,MAX_INVOICE_ATTACHMENT_COUNT,MAX_TOTAL_BATCH_ATTACHMENT_COUNT,MAX_USER_BATCH_COUNT,MAX_USER_STORED_BYTES,now,plainObject,RULE_RECLASSIFICATION_PENDING_KEY,stableKeywords } from './repositoryContext.js'
 import type { AmountVerificationStatus,Batch,BatchAttachmentForExport,BatchDeletion,BatchException,BatchItemDeletion,BatchItemForExport,BatchRevisionCopy,RecognitionMethod,Repository,RuleBackup,WorkbenchDeletion } from './repositoryTypes.js'
-import { builtInRuleSet,classify,effectiveItemTypes,effectiveRules,legacyCategoryAliases,REVIEW_DIR,UNREADABLE_DIR,type CustomCategory,type CustomItemType } from './ruleEngine.js'
-export { DEFAULT_PDF_CORNER_CONFIG,DEFAULT_PDF_EXPORT_SETTINGS,DELETED_ITEM_TYPE_NOTE,MAX_BATCH_ATTACHMENT_COUNT,MAX_BATCH_ITEM_COUNT,MAX_BATCH_STORED_BYTES,MAX_CUSTOM_CATEGORY_COUNT,MAX_USER_BATCH_COUNT,MAX_USER_STORED_BYTES } from './repositoryContext.js'
-export type { AmountVerificationStatus,AuditActor,AuditEntry,Batch,BatchAttachment,BatchAttachmentForExport,BatchDeletion,BatchException,BatchItem,BatchItemDeletion,BatchItemForExport,BatchRevisionCopy,BatchSummary,DuplicateWarning,FeishuBatchRevision,PdfCornerConfig,PdfCornerField,PdfCornerSeparator,PdfExportField,PdfExportSettings,RecognitionMethod,Repository,RuleBackup,RuleBackupSummary,UploadBatchAttachment,UploadBatchItem,WorkbenchDeletion } from './repositoryTypes.js'
+import { builtInRuleSet,classify,effectiveItemTypes,effectiveRules,legacyCategoryAliases,REVIEW_DIR,UNREADABLE_DIR,type CustomCategory,type CustomItemType,type ItemType } from './ruleEngine.js'
+export { DEFAULT_PDF_CORNER_CONFIG,DEFAULT_PDF_EXPORT_SETTINGS,DELETED_ITEM_TYPE_NOTE,MAX_BATCH_ATTACHMENT_COUNT,MAX_BATCH_ITEM_COUNT,MAX_BATCH_STORED_BYTES,MAX_CUSTOM_CATEGORY_COUNT,MAX_INVOICE_ATTACHMENT_COUNT,MAX_TOTAL_BATCH_ATTACHMENT_COUNT,MAX_USER_BATCH_COUNT,MAX_USER_STORED_BYTES } from './repositoryContext.js'
+export type { AmountVerificationStatus,AttachmentMediaType,AuditActor,AuditEntry,Batch,BatchAttachment,BatchAttachmentForExport,BatchDeletion,BatchException,BatchItem,BatchItemDeletion,BatchItemForExport,BatchRevisionCopy,BatchSummary,DuplicateWarning,FeishuBatchRevision,InvoiceMediaType,PdfCornerConfig,PdfCornerField,PdfCornerSeparator,PdfExportField,PdfExportSettings,RecognitionMethod,Repository,RuleBackup,RuleBackupSummary,UploadBatchAttachment,UploadBatchItem,WorkbenchDeletion } from './repositoryTypes.js'
+
+const PRESERVED_DOCUMENT_ITEM_TYPE_KEYS = new Set(['铁路电子客票'])
+
+function parseMatchedItemTypeKeys(value: string): string[] {
+  try {
+    const parsed = JSON.parse(value) as unknown
+    return Array.isArray(parsed)
+      ? parsed.filter((entry): entry is string => typeof entry === 'string' && Boolean(entry.trim())).map((entry) => entry.trim())
+      : []
+  } catch { return [] }
+}
+
+function itemTypeMatchesCategory(itemType: ItemType, category: string): boolean {
+  return itemType.key === category
+    || itemType.default_category === category
+    || Boolean(itemType.context_categories?.includes(category))
+}
+
+function retainCategoryCompatibleItemTypes(matchedKeysJson: string, category: string, itemTypes: readonly ItemType[]): string[] {
+  const byKey = new Map(itemTypes.map((itemType) => [itemType.key, itemType]))
+  return parseMatchedItemTypeKeys(matchedKeysJson).filter((key) => {
+    if (PRESERVED_DOCUMENT_ITEM_TYPE_KEYS.has(key) || key === category) return true
+    const itemType = byKey.get(key)
+    return Boolean(itemType && itemTypeMatchesCategory(itemType, category))
+  })
+}
 
 
 export function createRepository({ sqlitePath }: { sqlitePath: string }): Repository {
@@ -273,17 +299,18 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
         }
         const groups = rowToBatch(source).invoiceApprovalGroups ?? []
         if (groups.length) {
-          const copiedGroups = groups.map((group) => ({ ...group, itemIds: group.itemIds.map((id) => itemIds.get(id)!) }))
+          const copiedGroups = groups.map((group) => ({ ...group, itemIds: group.itemIds.flatMap((id) => { const mapped = itemIds.get(id); return mapped ? [mapped] : [] }) }))
           db.prepare('update expenses_batches set invoice_approval_groups_json = ? where id = ?').run(JSON.stringify(copiedGroups), revisionBatchId)
         }
         const insertAttachment = db.prepare(`insert into expenses_batch_attachments(
-          id,batch_id,kind,original_filename,stored_path,stored_size_bytes,media_type,content_sha256,status,created_at,updated_at
-        ) values(?,?,?,?,?,?,?,?, 'active',?,?)`)
+          id,batch_id,batch_item_id,kind,original_filename,stored_path,stored_size_bytes,media_type,content_sha256,status,created_at,updated_at
+        ) values(?,?,?,?,?,?,?,?,?, 'active',?,?)`)
         for (const attachment of sourceAttachments) {
           const id = randomUUID()
           const destinationPath = join(destinationDirectory, `${id}${extname(attachment.stored_path)}`)
           copies.push({ sourcePath: attachment.stored_path, destinationPath })
-          insertAttachment.run(id, revisionBatchId, attachment.kind, attachment.original_filename, destinationPath, attachment.stored_size_bytes, attachment.media_type, attachment.content_sha256, createdAt, createdAt)
+          const copiedItemId = attachment.batch_item_id ? itemIds.get(attachment.batch_item_id) ?? null : null
+          insertAttachment.run(id, revisionBatchId, copiedItemId, attachment.kind, attachment.original_filename, destinationPath, attachment.stored_size_bytes, attachment.media_type, attachment.content_sha256, createdAt, createdAt)
         }
         const insertException = db.prepare(`insert into expenses_exceptions(
           id,batch_id,batch_item_id,reason,candidates_json,matched_keywords_json,status,resolved_category,
@@ -343,13 +370,14 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
         where b.owner_auth_user_id = ? and b.status <> 'submitted'
         order by b.updated_at desc, b.id desc`).all(ownerAuthUserId) as unknown as BatchSummaryRow[]).map(rowToBatchSummary)
     },
-    saveInvoiceApprovalGroups(batchId, expectedUpdatedAt, input, actor, selection) {
+    saveInvoiceApprovalGroups(batchId, expectedUpdatedAt, input, actor, selection, allowedCategories) {
       db.exec('begin immediate')
       try {
         const batch = requireMutableBatch(batchId, actor.authUserId)
         if (batch.updated_at !== expectedUpdatedAt) throw new HttpError(409, '报销批次已变化，请刷新后重试')
         const previous = rowToBatch(batch).invoiceApprovalGroups ?? []
-        const groups = selection ? previous : validateInvoiceGroups(input, previous, readBatchItems(batchId))
+        const validCategories = allowedCategories ?? new Set(readEffectiveRules().categories.map((category) => category.name))
+        const groups = selection ? previous : validateInvoiceGroups(input, previous, readBatchItems(batchId), validCategories)
         if (selection) {
           const group = groups.find((entry) => entry.id === selection.groupId)
           if (!group) throw new HttpError(400, '未找到该发票组')
@@ -566,12 +594,21 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
         if (batch.status === 'copying' || batch.status === 'resubmit_unknown') throw new HttpError(409, '该报销批次正在准备或等待重提确认，不能删除发票。')
         const item = db.prepare('select * from expenses_batch_items where id = ? and batch_id = ?').get(itemId, batchId) as unknown as BatchItemRow | undefined
         if (!item) throw new HttpError(404, '未找到该发票')
+        const otherDeletingAttachment = db.prepare("select id from expenses_batch_attachments where batch_id = ? and status = 'deleting' and (batch_item_id is null or batch_item_id <> ?) limit 1").get(batchId, itemId)
+        if (otherDeletingAttachment) throw new HttpError(409, '该报销批次有其他附件正在删除，请稍后重试。')
+        const itemAttachments = db.prepare('select * from expenses_batch_attachments where batch_id = ? and batch_item_id = ? order by created_at, id').all(batchId, itemId) as unknown as BatchAttachmentRow[]
         if (item.classification_status !== 'deleting') {
           const anotherDeletion = db.prepare("select id from expenses_batch_items where batch_id = ? and classification_status = 'deleting' and id <> ? limit 1").get(batchId, itemId)
           if (anotherDeletion) throw new HttpError(409, '该报销批次有其他发票正在删除，请稍后重试。')
-          db.prepare("update expenses_batch_items set classification_status = 'deleting', updated_at = ? where id = ? and batch_id = ?").run(now(), itemId, batchId)
+          const updatedAt = now()
+          db.prepare("update expenses_batch_items set classification_status = 'deleting', updated_at = ? where id = ? and batch_id = ?").run(updatedAt, itemId, batchId)
+          if (itemAttachments.length) {
+            db.prepare("update expenses_batch_attachments set status = 'deleting', updated_at = ? where batch_id = ? and batch_item_id = ?").run(updatedAt, batchId, itemId)
+          }
+        } else if (itemAttachments.some((attachment) => attachment.status !== 'deleting')) {
+          db.prepare("update expenses_batch_attachments set status = 'deleting', updated_at = ? where batch_id = ? and batch_item_id = ?").run(now(), batchId, itemId)
         }
-        deletion = { storedPaths: [item.stored_path] }
+        deletion = { storedPaths: [item.stored_path, ...itemAttachments.map((attachment) => attachment.stored_path)] }
         db.exec('commit')
       } catch (error) { db.exec('rollback'); throw error }
       return deletion
@@ -590,6 +627,7 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
           ? new Set((db.prepare("select id from expenses_batch_items where batch_id = ? and kind = 'itinerary' and paired_item_id = ?").all(batchId, itemId) as Array<{ id: string }>).map((entry) => entry.id))
           : new Set<string>()
         db.prepare('delete from expenses_exceptions where batch_id = ? and batch_item_id = ?').run(batchId, itemId)
+        db.prepare('delete from expenses_batch_attachments where batch_id = ? and batch_item_id = ?').run(batchId, itemId)
         if (affectedItineraryIds.size) db.prepare('update expenses_batch_items set paired_item_id = null, classification_category = ?, classification_status = ?, updated_at = ? where batch_id = ? and paired_item_id = ?').run(REVIEW_DIR, 'exception', updatedAt, batchId, itemId)
         db.prepare('delete from expenses_batch_items where id = ? and batch_id = ?').run(itemId, batchId)
         if (affectedItineraryIds.size) {
@@ -655,15 +693,17 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
       return { items: detail.items.filter((item) => uploadedIds.has(item.id)), exceptions: detail.exceptions.filter((exception) => uploadedIds.has(exception.batch_item_id)) }
     },
     addBatchAttachments(batchId, ownerAuthUserId, uploadAttachments, actor) {
-      if (!uploadAttachments.length || uploadAttachments.length > MAX_BATCH_ATTACHMENT_COUNT) throw new HttpError(400, `请上传 1 到 ${MAX_BATCH_ATTACHMENT_COUNT} 个行程单文件`)
-      if (uploadAttachments.some((attachment) => attachment.kind !== 'itinerary')) throw new HttpError(400, '这里只能上传出租车票行程单')
+      if (!uploadAttachments.length || uploadAttachments.length > MAX_BATCH_ATTACHMENT_COUNT) throw new HttpError(400, `请上传 1 到 ${MAX_BATCH_ATTACHMENT_COUNT} 个整单附件`)
+      if (uploadAttachments.some((attachment) => attachment.kind !== 'itinerary')) throw new HttpError(400, '附件类型无效')
       if (uploadAttachments.some((attachment) => !Number.isSafeInteger(attachment.storedSizeBytes) || attachment.storedSizeBytes < 0)) throw new HttpError(400, '上传文件大小无效')
       db.exec('begin immediate')
       try {
         requireMutableBatch(batchId, ownerAuthUserId)
         const existingAttachments = readBatchAttachments(batchId)
-        if (existingAttachments.length + uploadAttachments.length > MAX_BATCH_ATTACHMENT_COUNT) throw new HttpError(400, `每个报销批次最多只能保存 ${MAX_BATCH_ATTACHMENT_COUNT} 个行程单附件`)
-        if (existingAttachments.some((attachment) => attachment.status !== 'active')) throw new HttpError(409, '该报销批次有行程单正在删除，请稍后重试。')
+        const existingBatchLevel = existingAttachments.filter((attachment) => !attachment.batch_item_id)
+        if (existingBatchLevel.length + uploadAttachments.length > MAX_BATCH_ATTACHMENT_COUNT) throw new HttpError(400, `每个报销批次最多只能保存 ${MAX_BATCH_ATTACHMENT_COUNT} 个整单附件`)
+        if (existingAttachments.length + uploadAttachments.length > MAX_TOTAL_BATCH_ATTACHMENT_COUNT) throw new HttpError(400, `每个报销批次最多只能保存 ${MAX_TOTAL_BATCH_ATTACHMENT_COUNT} 个附件`)
+        if (existingAttachments.some((attachment) => attachment.status !== 'active')) throw new HttpError(409, '该报销批次有附件正在删除，请稍后重试。')
         const itemBytes = readBatchItems(batchId).reduce((total, item) => total + item.stored_size_bytes, 0)
         const attachmentBytes = existingAttachments.reduce((total, attachment) => total + attachment.stored_size_bytes, 0)
           + uploadAttachments.reduce((total, attachment) => total + attachment.storedSizeBytes, 0)
@@ -672,14 +712,51 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
         const userAttachmentBytes = (db.prepare('select coalesce(sum(a.stored_size_bytes), 0) as total_stored_bytes from expenses_batch_attachments a join expenses_batches b on b.id = a.batch_id where b.owner_auth_user_id = ?').get(ownerAuthUserId) as { total_stored_bytes: number }).total_stored_bytes
         if (userItemBytes + userAttachmentBytes + uploadAttachments.reduce((total, attachment) => total + attachment.storedSizeBytes, 0) > MAX_USER_STORED_BYTES) throw new HttpError(400, `当前账号的报销文件总大小不能超过 ${Math.floor(MAX_USER_STORED_BYTES / 1024 / 1024)} MiB，请联系管理员清理历史批次后再上传。`)
         const insert = db.prepare(`insert into expenses_batch_attachments
-          (id,batch_id,kind,original_filename,stored_path,stored_size_bytes,media_type,content_sha256,status,created_at,updated_at)
-          values(?,?,?,?,?,?,?,?, 'active',?,?)`)
+          (id,batch_id,batch_item_id,kind,original_filename,stored_path,stored_size_bytes,media_type,content_sha256,status,created_at,updated_at)
+          values(?,?,null,?,?,?,?,?,?, 'active',?,?)`)
         const createdAt = now()
         for (const attachment of uploadAttachments) {
           insert.run(attachment.id, batchId, attachment.kind, attachment.originalFilename, attachment.storedPath, attachment.storedSizeBytes, attachment.mediaType, attachment.contentSha256, createdAt, createdAt)
         }
         touchBatch(batchId)
-        writeAudit(actor, 'batch_itineraries_attached', null, `添加报销行程单附件：${uploadAttachments.length} 个`)
+        writeAudit(actor, 'batch_itineraries_attached', null, `添加报销整单附件：${uploadAttachments.length} 个`)
+        db.exec('commit')
+      } catch (error) { db.exec('rollback'); throw error }
+      const uploadedIds = new Set(uploadAttachments.map((attachment) => attachment.id))
+      return readBatchAttachments(batchId).filter((attachment) => uploadedIds.has(attachment.id)).map(publicAttachment)
+    },
+    addBatchItemAttachments(batchId, itemId, ownerAuthUserId, uploadAttachments, actor) {
+      if (!uploadAttachments.length || uploadAttachments.length > MAX_INVOICE_ATTACHMENT_COUNT) throw new HttpError(400, `单张发票每次请上传 1 到 ${MAX_INVOICE_ATTACHMENT_COUNT} 个附件`)
+      if (uploadAttachments.some((attachment) => attachment.kind !== 'itinerary')) throw new HttpError(400, '附件类型无效')
+      if (uploadAttachments.some((attachment) => !Number.isSafeInteger(attachment.storedSizeBytes) || attachment.storedSizeBytes < 0)) throw new HttpError(400, '上传文件大小无效')
+      db.exec('begin immediate')
+      try {
+        requireMutableBatch(batchId, ownerAuthUserId)
+        const item = db.prepare('select id, kind, classification_status from expenses_batch_items where id = ? and batch_id = ?').get(itemId, batchId) as { id: string; kind: string; classification_status: string } | undefined
+        if (!item) throw new HttpError(404, '未找到该发票')
+        if (item.kind !== 'invoice') throw new HttpError(400, '只有发票可以上传发票附件')
+        if (item.classification_status === 'deleting') throw new HttpError(409, '该发票正在删除，不能上传附件。')
+        const existingAttachments = readBatchAttachments(batchId)
+        const existingForItem = existingAttachments.filter((attachment) => attachment.batch_item_id === itemId)
+        if (existingForItem.length + uploadAttachments.length > MAX_INVOICE_ATTACHMENT_COUNT) throw new HttpError(400, `单张发票最多只能保存 ${MAX_INVOICE_ATTACHMENT_COUNT} 个附件`)
+        if (existingAttachments.length + uploadAttachments.length > MAX_TOTAL_BATCH_ATTACHMENT_COUNT) throw new HttpError(400, `每个报销批次最多只能保存 ${MAX_TOTAL_BATCH_ATTACHMENT_COUNT} 个附件`)
+        if (existingAttachments.some((attachment) => attachment.status !== 'active')) throw new HttpError(409, '该报销批次有附件正在删除，请稍后重试。')
+        const itemBytes = readBatchItems(batchId).reduce((total, entry) => total + entry.stored_size_bytes, 0)
+        const attachmentBytes = existingAttachments.reduce((total, attachment) => total + attachment.stored_size_bytes, 0)
+          + uploadAttachments.reduce((total, attachment) => total + attachment.storedSizeBytes, 0)
+        if (itemBytes + attachmentBytes > MAX_BATCH_STORED_BYTES) throw new HttpError(400, `该报销批次文件总大小不能超过 ${Math.floor(MAX_BATCH_STORED_BYTES / 1024 / 1024)} MiB，请新建批次或分拆报销材料。`)
+        const userItemBytes = (db.prepare('select coalesce(sum(i.stored_size_bytes), 0) as total_stored_bytes from expenses_batch_items i join expenses_batches b on b.id = i.batch_id where b.owner_auth_user_id = ?').get(ownerAuthUserId) as { total_stored_bytes: number }).total_stored_bytes
+        const userAttachmentBytes = (db.prepare('select coalesce(sum(a.stored_size_bytes), 0) as total_stored_bytes from expenses_batch_attachments a join expenses_batches b on b.id = a.batch_id where b.owner_auth_user_id = ?').get(ownerAuthUserId) as { total_stored_bytes: number }).total_stored_bytes
+        if (userItemBytes + userAttachmentBytes + uploadAttachments.reduce((total, attachment) => total + attachment.storedSizeBytes, 0) > MAX_USER_STORED_BYTES) throw new HttpError(400, `当前账号的报销文件总大小不能超过 ${Math.floor(MAX_USER_STORED_BYTES / 1024 / 1024)} MiB，请联系管理员清理历史批次后再上传。`)
+        const insert = db.prepare(`insert into expenses_batch_attachments
+          (id,batch_id,batch_item_id,kind,original_filename,stored_path,stored_size_bytes,media_type,content_sha256,status,created_at,updated_at)
+          values(?,?,?,?,?,?,?,?,?, 'active',?,?)`)
+        const createdAt = now()
+        for (const attachment of uploadAttachments) {
+          insert.run(attachment.id, batchId, itemId, attachment.kind, attachment.originalFilename, attachment.storedPath, attachment.storedSizeBytes, attachment.mediaType, attachment.contentSha256, createdAt, createdAt)
+        }
+        touchBatch(batchId)
+        writeAudit(actor, 'batch_item_attachments_added', null, `为发票 ${itemId} 添加附件：${uploadAttachments.length} 个`)
         db.exec('commit')
       } catch (error) { db.exec('rollback'); throw error }
       const uploadedIds = new Set(uploadAttachments.map((attachment) => attachment.id))
@@ -696,14 +773,16 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
         if (batch.status === 'submitted') throw new HttpError(409, '该报销审批已提交，只能从审批进展中查看。')
         if (batch.status === 'copying' || batch.status === 'resubmit_unknown') throw new HttpError(409, '该报销批次正在准备或等待重提确认，不能删除行程单。')
         const row = db.prepare('select * from expenses_batch_attachments where id = ? and batch_id = ?').get(attachmentId, batchId) as unknown as BatchAttachmentRow | undefined
-        if (!row) throw new HttpError(404, '未找到该行程单附件')
+        if (!row) throw new HttpError(404, '未找到该附件')
+        const deletingItem = db.prepare("select id from expenses_batch_items where batch_id = ? and classification_status = 'deleting' limit 1").get(batchId)
+        if (deletingItem) throw new HttpError(409, '该报销批次有发票正在删除，请稍后重试。')
         if (row.status !== 'deleting') {
           const anotherDeletion = db.prepare("select id from expenses_batch_attachments where batch_id = ? and status = 'deleting' and id <> ? limit 1").get(batchId, attachmentId)
-          if (anotherDeletion) throw new HttpError(409, '该报销批次有其他行程单正在删除，请稍后重试。')
+          if (anotherDeletion) throw new HttpError(409, '该报销批次有其他附件正在删除，请稍后重试。')
           const updatedAt = now()
           db.prepare("update expenses_batch_attachments set status = 'deleting', updated_at = ? where id = ? and batch_id = ?").run(updatedAt, attachmentId, batchId)
-          attachment = { ...row, status: 'deleting', updated_at: updatedAt }
-        } else attachment = row
+          attachment = { ...row, batch_item_id: row.batch_item_id ?? null, status: 'deleting', updated_at: updatedAt }
+        } else attachment = { ...row, batch_item_id: row.batch_item_id ?? null }
         db.exec('commit')
       } catch (error) { db.exec('rollback'); throw error }
       return attachment
@@ -738,6 +817,13 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
           category = validateCategoryName(input.classification_category, allowedCategories, item.classification_category)
           changes.push("classification_category = ?", "classification_status = 'confirmed'")
           params.push(category)
+          if (category !== item.classification_category) {
+            const retainedKeysJson = JSON.stringify(retainCategoryCompatibleItemTypes(item.matched_item_type_keys_json, category, readEffectiveRules().item_types))
+            if (retainedKeysJson !== item.matched_item_type_keys_json) {
+              changes.push('matched_item_type_keys_json = ?')
+              params.push(retainedKeysJson)
+            }
+          }
         }
         if (input.amount !== undefined) {
           if (input.amount !== null && (typeof input.amount !== 'number' || !Number.isFinite(input.amount) || input.amount < 0 || input.amount > 100_000_000)) throw new HttpError(400, '金额必须是 0 到 100000000 之间的数字')
@@ -822,17 +908,50 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
         if (selectedItems.length !== itemIds.length) throw new HttpError(404, '部分所选发票不属于当前批次')
         if (selectedItems.some((item) => item.kind !== 'invoice')) throw new HttpError(400, '只能批量调整发票分类')
         const changedItems = selectedItems.filter((item) => item.classification_category !== category)
+        const currentItemTypes = changedItems.length ? readEffectiveRules().item_types : []
         const updatedAt = now()
-        const updateItem = db.prepare("update expenses_batch_items set classification_category = ?, classification_status = 'confirmed', information_confirmed = 0, updated_at = ? where id = ? and batch_id = ?")
+        const updateItem = db.prepare("update expenses_batch_items set matched_item_type_keys_json = ?, classification_category = ?, classification_status = 'confirmed', information_confirmed = 0, updated_at = ? where id = ? and batch_id = ?")
         const findException = db.prepare("select * from expenses_exceptions where batch_id = ? and batch_item_id = ? and status = 'open' order by created_at limit 1")
         for (const item of changedItems) {
-          updateItem.run(category, updatedAt, item.id, batchId)
+          const retainedKeysJson = JSON.stringify(retainCategoryCompatibleItemTypes(item.matched_item_type_keys_json, category, currentItemTypes))
+          updateItem.run(retainedKeysJson, category, updatedAt, item.id, batchId)
           const exception = findException.get(batchId, item.id) as unknown as BatchExceptionRow | undefined
           if (exception) saveExceptionResolution(exception, category, false, actor)
         }
         if (changedItems.length) {
           touchBatch(batchId)
           writeAudit(actor, 'batch_items_reclassified', category, `批量调整报销批次 ${batchId} 的 ${changedItems.length} 张发票分类（项目：${changedItems.map((item) => item.id).join('、')}）→ ${category}`)
+        }
+        db.exec('commit')
+      } catch (error) { db.exec('rollback'); throw error }
+      const batch = readBatch(batchId, actor.authUserId)
+      if (!batch) throw new HttpError(404, '未找到该批次')
+      const itemRows = readBatchItems(batchId)
+      const byId = new Map(itemRows.map((item) => [item.id, item]))
+      return { batch: rowToBatch(batch), items: withDuplicateWarnings(itemRows), exceptions: readBatchExceptions(batchId).map((exception) => rowToBatchException(exception, byId.get(exception.batch_item_id))) }
+    },
+    updateBatchItemsNote(batchId, input, actor) {
+      db.exec('begin immediate')
+      try {
+        requireMutableBatch(batchId, actor.authUserId)
+        if (!plainObject(input) || !Array.isArray(input.item_ids)) throw new HttpError(400, 'item_ids 必须是项目 ID 数组')
+        const itemIds = input.item_ids.map((id) => typeof id === 'string' ? id.trim() : '')
+        if (!itemIds.length || itemIds.length > MAX_BATCH_ITEM_COUNT || itemIds.some((id) => !id) || new Set(itemIds).size !== itemIds.length) throw new HttpError(400, `item_ids 必须包含 1 到 ${MAX_BATCH_ITEM_COUNT} 个不重复的项目 ID`)
+        if (typeof input.note !== 'string' || input.note.trim().length > 500) throw new HttpError(400, '备注不能超过 500 字')
+        const note = input.note.trim()
+        const placeholders = itemIds.map(() => '?').join(', ')
+        const selectedItems = db.prepare(`select * from expenses_batch_items where batch_id = ? and id in (${placeholders})`).all(batchId, ...itemIds) as unknown as BatchItemRow[]
+        if (selectedItems.length !== itemIds.length) throw new HttpError(404, '部分所选发票不属于当前批次')
+        if (selectedItems.some((item) => item.kind !== 'invoice')) throw new HttpError(400, '只能批量修改发票备注')
+        const changedItems = selectedItems.filter((item) => (item.note ?? '') !== note)
+        const updatedAt = now()
+        const updateItem = db.prepare('update expenses_batch_items set note = ?, updated_at = ? where id = ? and batch_id = ?')
+        for (const item of changedItems) {
+          updateItem.run(note, updatedAt, item.id, batchId)
+        }
+        if (changedItems.length) {
+          touchBatch(batchId)
+          writeAudit(actor, 'batch_items_note_updated', null, `批量更新报销批次 ${batchId} 的 ${changedItems.length} 张发票备注（项目：${changedItems.map((item) => item.id).join('、')}）`)
         }
         db.exec('commit')
       } catch (error) { db.exec('rollback'); throw error }
@@ -890,7 +1009,8 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
             writeAudit(actor, 'item_type_moved', itemType.key, `异常处理设为默认分类：${itemType.key} → ${resolvedCategory}`)
             writeRuleBackup(actor, `从报销批次调整规则：${itemType.key} → ${resolvedCategory}`)
           }
-          db.prepare("update expenses_batch_items set classification_category = ?, classification_status = 'confirmed', updated_at = ? where id = ?").run(resolvedCategory, now(), item.id)
+          const retainedKeysJson = JSON.stringify(retainCategoryCompatibleItemTypes(item.matched_item_type_keys_json, resolvedCategory, readEffectiveRules().item_types))
+          db.prepare("update expenses_batch_items set matched_item_type_keys_json = ?, classification_category = ?, classification_status = 'confirmed', updated_at = ? where id = ?").run(retainedKeysJson, resolvedCategory, now(), item.id)
           exception = saveExceptionResolution(exception, resolvedCategory, applyAsDefault, actor)
         } else throw new HttpError(400, '行程单合并功能已停用，请删除该行程单')
         touchBatch(batchId)
@@ -949,8 +1069,7 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
       let reclassified = 0
       db.exec('begin immediate')
       try {
-        const rules = effectiveRules(readCustom())
-        rules.item_types = effectiveItemTypes(readItemTypes(), readCategoryAliases())
+        const rules = readEffectiveRules()
         const baseNames = new Set(builtInRuleSet().categories.map((category) => category.name))
         const folders = readCustom().filter((category) => !baseNames.has(category.original_name ?? category.name)).map((category) => category.name)
         const items = db.prepare(`
@@ -965,7 +1084,13 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
             ))
           )
         `).all() as unknown as BatchItemRow[]
+        const confirmedItems = db.prepare(`
+          select i.* from expenses_batch_items i
+          join expenses_batches b on b.id = i.batch_id
+          where i.kind = 'invoice' and b.status = 'draft' and i.classification_status = 'confirmed'
+        `).all() as unknown as BatchItemRow[]
         const updateItem = db.prepare('update expenses_batch_items set matched_item_type_keys_json = ?, classification_category = ?, classification_status = ?, updated_at = ? where id = ?')
+        const updateConfirmedItemTypes = db.prepare('update expenses_batch_items set matched_item_type_keys_json = ?, updated_at = ? where id = ?')
         const updateException = db.prepare("update expenses_exceptions set reason = ?, candidates_json = ?, matched_keywords_json = ? where batch_id = ? and batch_item_id = ? and status = 'open'")
         const dismissException = db.prepare("update expenses_exceptions set status = 'dismissed', resolved_category = ?, resolved_by = ?, resolved_at = ? where batch_id = ? and batch_item_id = ? and status = 'open'")
         const findOpenException = db.prepare("select id from expenses_exceptions where batch_id = ? and batch_item_id = ? and status = 'open' limit 1")
@@ -987,6 +1112,23 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
           }
           if (item.classification_category !== result.category || item.classification_status !== nextStatus) {
             reclassified += 1
+            touchedBatches.add(item.batch_id)
+          }
+        }
+        for (const item of confirmedItems) {
+          const result = classify(item.extracted_text || item.extracted_text_excerpt, item.original_filename, item.original_filename, rules, folders)
+          const matchedKeys = rules.item_types.filter((itemType) => itemType.keywords.some((keyword) => result.matched_keywords.includes(keyword))).map((itemType) => itemType.key)
+          const previousKeys = parseMatchedItemTypeKeys(item.matched_item_type_keys_json)
+          const preservedKeys = previousKeys.filter((key) => PRESERVED_DOCUMENT_ITEM_TYPE_KEYS.has(key) && !matchedKeys.includes(key))
+          const candidateKeys = [...matchedKeys, ...preservedKeys]
+          const nextKeys = previousKeys.length > 0
+            ? candidateKeys
+            : item.classification_category
+              ? retainCategoryCompatibleItemTypes(JSON.stringify(candidateKeys), item.classification_category, rules.item_types)
+              : []
+          const nextKeysJson = JSON.stringify(nextKeys)
+          if (nextKeysJson !== item.matched_item_type_keys_json) {
+            updateConfirmedItemTypes.run(nextKeysJson, now(), item.id)
             touchedBatches.add(item.batch_id)
           }
         }

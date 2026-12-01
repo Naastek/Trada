@@ -7,12 +7,15 @@ import type {
   BatchItem,
   BatchSummary,
   Exception,
+  FeishuConnectField,
   FeishuConnection,
   FeishuConnectionDraft,
+  FeishuExpenseTypeOption,
   FeishuFieldMapping,
   FeishuIdentity,
   FeishuMappingAccount,
   FeishuPreview,
+  InvoiceApprovalGroup,
   PdfExportSettings,
   RuleBackupSummary,
   StatePayload,
@@ -456,11 +459,124 @@ function designBatchBundle(targetBatchId: string) {
   return { batch: designBatch, items: designItems, attachments: designAttachments, exceptions: [] as Exception[] }
 }
 
+const designExpenseTypeOptions: FeishuExpenseTypeOption[] = [
+  { value: 'traffic', label: '交通费', hasDetailConnect: false },
+  { value: 'travel', label: '差旅费', hasDetailConnect: true, detailConnectRequired: true, detailConnectLabel: '出差申请' },
+  { value: 'entertainment', label: '招待费', hasDetailConnect: true, detailConnectRequired: true, detailConnectLabel: '活动经费申请' },
+  { value: 'communication', label: '通讯费', hasDetailConnect: false },
+  { value: 'office', label: '办公费', hasDetailConnect: false },
+  { value: 'advertising', label: '广告宣传费', hasDetailConnect: false },
+  { value: 'other', label: '其他', hasDetailConnect: false },
+]
+
+function designConnectFieldsForCategory(category: string): FeishuConnectField[] {
+  if (category === '差旅费') {
+    return [{
+      widgetId: 'travel-connect',
+      selectionKey: 'travel-connect:travel',
+      name: '出差申请',
+      required: true,
+      placement: 'detailRow',
+      categories: ['差旅费'],
+      options: [
+        {
+          instanceCode: 'DESIGN-TRAVEL-001',
+          approvalCode: 'design_travel_approval',
+          approvalName: '出差申请',
+          title: '北京客户现场沟通',
+          serialId: '202607180001',
+          status: 'approved',
+          startTime: '1784332800000',
+          endTime: '',
+          travelReason: '华北客户季度拜访',
+          travelItinerary: '上海 → 北京',
+        },
+        {
+          instanceCode: 'DESIGN-TRAVEL-002',
+          approvalCode: 'design_travel_approval',
+          approvalName: '出差申请',
+          title: '深圳供应链巡检',
+          serialId: '202607150002',
+          status: 'approved',
+          startTime: '1784073600000',
+          endTime: '',
+          travelReason: '工厂设备验收',
+          travelItinerary: '上海 → 深圳',
+        },
+      ],
+    }]
+  }
+  if (category === '招待费') {
+    return [{
+      widgetId: 'activity-connect',
+      selectionKey: 'activity-connect:entertainment',
+      name: '活动经费申请',
+      required: true,
+      placement: 'detailRow',
+      categories: ['招待费'],
+      options: [
+        {
+          instanceCode: 'DESIGN-ACTIVITY-001',
+          approvalCode: 'design_activity_approval',
+          approvalName: '活动经费申请',
+          title: '华东客户复盘晚宴',
+          serialId: '202607190003',
+          status: 'approved',
+          startTime: '1784419200000',
+          endTime: '',
+          activityType: '招待费',
+          activityDescription: '华东客户季度复盘晚宴',
+        },
+        {
+          instanceCode: 'DESIGN-ACTIVITY-002',
+          approvalCode: 'design_activity_approval',
+          approvalName: '活动经费申请',
+          title: '渠道合作伙伴答谢',
+          serialId: '202607120004',
+          status: 'approved',
+          startTime: '1783814400000',
+          endTime: '',
+          activityType: '招待费',
+          activityDescription: '重点渠道答谢餐叙',
+        },
+      ],
+    }]
+  }
+  return []
+}
+
+function designTopLevelConnectField(): FeishuConnectField {
+  return {
+    widgetId: 'top-level-connect',
+    selectionKey: 'top-level-connect',
+    name: '关联审批',
+    required: false,
+    placement: 'topLevel',
+    categories: [],
+    options: [
+      {
+        instanceCode: 'DESIGN-TOP-001',
+        approvalCode: 'design_general_approval',
+        approvalName: '通用审批',
+        title: '2026 Q3 客户差旅与招待专项预算',
+        serialId: '202607010008',
+        status: 'approved',
+        startTime: '1782864000000',
+        endTime: '',
+      },
+    ],
+  }
+}
+
 export function isExpensesDesignModeEnabled(env: DesignModeEnv) {
   return env.DEV === true && env.VITE_DESIGN_MODE === 'true'
 }
 
 export function createExpensesDesignModeFetch(): typeof fetch {
+  const groupsByBatch = new Map<string, InvoiceApprovalGroup[]>([
+    [batchId, []],
+    [secondaryBatchId, []],
+  ])
   return async (input, init) => {
     const method = requestMethod(input, init)
     const path = requestPath(input)
@@ -490,14 +606,63 @@ export function createExpensesDesignModeFetch(): typeof fetch {
 
     if (pathname === '/api/settings/pdf-export') return respondForMethod(method, ['GET', 'PATCH'], () => jsonResponse({ can_manage: true, config: designPdfSettings }))
 
-    if (pathname === '/api/batches') return respondForMethod(method, ['GET', 'POST'], () => method === 'POST' ? jsonResponse({ batch: designBatch }, 201) : jsonResponse({ batches: [designBatch, designSecondaryBatch] }))
+    if (pathname === '/api/batches') return respondForMethod(method, ['GET', 'POST'], () => method === 'POST'
+      ? jsonResponse({ batch: { ...designBatch, invoiceApprovalGroups: groupsByBatch.get(batchId) ?? [] } }, 201)
+      : jsonResponse({ batches: [
+        { ...designBatch, invoiceApprovalGroups: groupsByBatch.get(batchId) ?? [] },
+        { ...designSecondaryBatch, invoiceApprovalGroups: groupsByBatch.get(secondaryBatchId) ?? [] },
+      ] }))
     const batchMatch = pathname.match(/^\/api\/batches\/([^/]+)(.*)$/)
     if (batchMatch && (batchMatch[1] === batchId || batchMatch[1] === secondaryBatchId)) {
       const currentBatchId = batchMatch[1]
       const suffix = batchMatch[2]
-      const bundle = designBatchBundle(currentBatchId)
+      const baseBundle = designBatchBundle(currentBatchId)
+      const currentGroups = groupsByBatch.get(currentBatchId) ?? []
+      const bundle = { ...baseBundle, batch: { ...baseBundle.batch, invoiceApprovalGroups: currentGroups } }
       if (suffix === '') return respondForMethod(method, ['GET', 'DELETE'], () => method === 'DELETE' ? jsonResponse({ deleted: currentBatchId }) : jsonResponse(bundle))
       if (suffix === '/title') return respondForMethod(method, ['PATCH'], async () => { const body = await requestJsonBody(input, init); return jsonResponse({ batch: { ...bundle.batch, title: typeof body.title === 'string' ? body.title : bundle.batch.title } }) })
+      if (suffix === '/invoice-groups') {
+        return respondForMethod(method, ['PATCH'], async () => {
+          const body = await requestJsonBody(input, init)
+          let nextGroups = currentGroups
+          if (Array.isArray(body.groups)) {
+            nextGroups = (body.groups as Array<{ id: string; category: string; itemIds: string[] }>).map((group) => ({
+              id: group.id,
+              category: group.category,
+              itemIds: Array.isArray(group.itemIds) ? group.itemIds : [],
+              bindings: currentGroups.find((existing) => existing.id === group.id)?.bindings ?? {},
+            }))
+          } else if (body.selection && typeof body.selection === 'object') {
+            const selection = body.selection as { groupId?: string; widgetId?: string; instanceCode?: string }
+            nextGroups = currentGroups.map((group) => {
+              if (group.id !== selection.groupId || !selection.widgetId) return group
+              const nextBindings = { ...group.bindings }
+              if (!selection.instanceCode) {
+                delete nextBindings[selection.widgetId]
+              } else {
+                const candidate = designConnectFieldsForCategory(group.category)
+                  .find((field) => field.widgetId === selection.widgetId)?.options
+                  .find((option) => option.instanceCode === selection.instanceCode)
+                nextBindings[selection.widgetId] = {
+                  instanceCode: selection.instanceCode,
+                  label: candidate ? `${candidate.approvalName} #${candidate.serialId}` : selection.instanceCode,
+                }
+              }
+              return { ...group, bindings: nextBindings }
+            })
+          }
+          groupsByBatch.set(currentBatchId, nextGroups)
+          return jsonResponse({ batch: { ...bundle.batch, invoiceApprovalGroups: nextGroups } })
+        })
+      }
+      if (suffix === '/feishu/invoice-group-options') {
+        return respondForMethod(method, ['GET'], () => {
+          const categoryParam = url.searchParams.get('category') ?? ''
+          const groupIdParam = url.searchParams.get('groupId') ?? ''
+          const resolvedCategory = categoryParam || currentGroups.find((group) => group.id === groupIdParam)?.category || ''
+          return jsonResponse({ connectFields: resolvedCategory ? designConnectFieldsForCategory(resolvedCategory) : [] })
+        })
+      }
       if (suffix === '/recognize-missing') return respondForMethod(method, ['POST'], () => jsonResponse(bundle))
       if (suffix === '/items') return respondForMethod(method, ['POST'], () => jsonResponse({ items: bundle.items, attachments: bundle.attachments, exceptions: [] }))
       if (suffix === '/attachments') return respondForMethod(method, ['POST'], () => jsonResponse({ attachments: bundle.attachments }))
@@ -513,6 +678,27 @@ export function createExpensesDesignModeFetch(): typeof fetch {
         const connectionId = url.searchParams.get('connectionId')
         const connection = connectionId === designSecondaryConnection.id ? designSecondaryConnection : designConnection
         const identity = connection.id === designSecondaryConnection.id ? designSecondaryIdentity : designIdentity
+        const groupConnectFields: FeishuConnectField[] = []
+        const groupIndexByCategory = new Map<string, number>()
+        for (const group of currentGroups) {
+          if (group.itemIds.length === 0) continue
+          const nextIdx = (groupIndexByCategory.get(group.category) ?? 0) + 1
+          groupIndexByCategory.set(group.category, nextIdx)
+          for (const field of designConnectFieldsForCategory(group.category)) {
+            const binding = group.bindings[field.widgetId]
+            groupConnectFields.push({
+              ...field,
+              groupId: group.id,
+              selectionKey: `${field.widgetId}:${group.category}:${group.id}`,
+              name: `${group.category} · 组 ${nextIdx} → ${field.name}`,
+              selectedInstanceCode: binding?.instanceCode,
+              selectedLabel: binding?.label,
+            })
+          }
+        }
+        const previewConnectFields = groupConnectFields.length > 0
+          ? [designTopLevelConnectField(), ...groupConnectFields]
+          : []
         if (currentBatchId === secondaryBatchId) {
           return jsonResponse({
             ...designPreview,
@@ -541,12 +727,13 @@ export function createExpensesDesignModeFetch(): typeof fetch {
             attachments: designSecondaryItems.map((item) => item.original_filename),
             itineraryAttachments: [],
             companyField: connection.id === designConnection.id ? designPreview.companyField : undefined,
+            connectFields: previewConnectFields,
           })
         }
-        return jsonResponse({ ...designPreview, connectionId: connection.id, connectionName: connection.name, connectionRevision: connection.revision, feishuUserId: identity.feishuUserId, feishuUserName: identity.feishuUserName, companyField: connection.id === designConnection.id ? designPreview.companyField : undefined })
+        return jsonResponse({ ...designPreview, connectionId: connection.id, connectionName: connection.name, connectionRevision: connection.revision, feishuUserId: identity.feishuUserId, feishuUserName: identity.feishuUserName, companyField: connection.id === designConnection.id ? designPreview.companyField : undefined, connectFields: previewConnectFields })
       })
       if (suffix === '/feishu/target') return respondForMethod(method, ['PATCH'], () => jsonResponse({ batch: bundle.batch }))
-      if (suffix === '/feishu/expense-types') return respondForMethod(method, ['GET'], () => jsonResponse({ categoryOptions: [{ value: 'traffic', label: '交通费' }, { value: 'travel', label: '差旅费' }, { value: 'entertainment', label: '招待费' }, { value: 'communication', label: '通讯费' }, { value: 'office', label: '办公费' }, { value: 'advertising', label: '广告宣传费' }, { value: 'other', label: '其他' }] }))
+      if (suffix === '/feishu/expense-types') return respondForMethod(method, ['GET'], () => jsonResponse({ categoryOptions: designExpenseTypeOptions }))
       if (suffix === '/feishu/submit') {
         return respondForMethod(method, ['POST'], async () => {
           const submitted = await requestJsonBody(input, init)

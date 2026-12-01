@@ -47,8 +47,8 @@ import {
   FeishuSettingsSidebarAction,
 } from '../../../integrations/feishuIdentity'
 import type { FolioCatalogKey, FolioEntityPresetFilter } from '../../../integrations/folioCatalog'
-import { FOLIO_SESSION_EXPIRED_EVENT } from '../../../integrations/folioCatalog/api'
-import { clearAllSwrCaches, readActiveShellAuthUserId } from '../../../integrations/folioCatalog/sessionDataCache'
+import { FOLIO_SESSION_EXPIRED_EVENT, prefetchFolioBootstrap } from '../../../integrations/folioCatalog/api'
+import { clearAllSwrCaches, readActiveShellAuthUserId } from '@trada/ui/sessionDataCache'
 import { checkPassAuthSession } from '../../../integrations/passAuthSession'
 import { api, ApiError, SESSION_EXPIRED_EVENT, TOAST_EVENT, toast } from './api'
 import {
@@ -57,7 +57,10 @@ import {
   getDispatchesCache,
   pactaBootstrapCache,
   pactaDealsCache,
+  pactaFreightCache,
+  pactaOtherCostsCache,
   pactaPendingCache,
+  pactaVariancesCache,
 } from './dataCache'
 import type { OpenContractRequest } from './components/ContractsOrdersPage'
 import type { OrderEntryLaunch } from './draftLaunch'
@@ -491,6 +494,44 @@ export default function App() {
   }
 
   const pactaPreloadItems = useMemo<ChunkPreloadItem[]>(() => {
+    const authUserId = bootstrap?.actor.authUserId
+    const prefetchContracts = async () => {
+      if (getContractsCache('all', 'active').isFresh(60_000, authUserId)) return
+      const data = await api.listContracts({ kind: 'all', status: 'active' })
+      getContractsCache('all', 'active').write(data, authUserId)
+    }
+    const prefetchDispatches = async () => {
+      if (getDispatchesCache('pending_pickup').isFresh(60_000, authUserId)) return
+      const data = await api.listDispatches({ stage: 'pending_pickup' })
+      getDispatchesCache('pending_pickup').write(data, authUserId)
+    }
+    const prefetchPending = async () => {
+      if (pactaPendingCache.isFresh(60_000, authUserId)) return
+      const data = await api.listPendingAttributions()
+      pactaPendingCache.write(data, authUserId)
+    }
+    const prefetchDeals = async () => {
+      if (pactaDealsCache.isFresh(60_000, authUserId)) return
+      const data = await api.listDeals()
+      pactaDealsCache.write(data, authUserId)
+    }
+    const prefetchFreight = async () => {
+      if (pactaFreightCache.isFresh(60_000, authUserId)) return
+      const data = await api.listVehicleFreight()
+      pactaFreightCache.write(data, authUserId)
+    }
+    const prefetchOtherCosts = async () => {
+      if (pactaOtherCostsCache.isFresh(60_000, authUserId)) return
+      const data = await api.listOtherCosts()
+      pactaOtherCostsCache.write(data, authUserId)
+    }
+    const prefetchVariances = async () => {
+      if (pactaVariancesCache.isFresh(60_000, authUserId)) return
+      const data = await api.listVariances()
+      pactaVariancesCache.write(data, authUserId)
+    }
+    const prefetchFolio = () => prefetchFolioBootstrap(authUserId)
+
     const keys: PactaView[] = [
       'draft',
       'orders',
@@ -511,8 +552,36 @@ export default function App() {
       'preferences',
       ...(bootstrap?.actor.isPlatformAdmin || bootstrap?.actor.role === 'admin' ? (['settings'] as const) : []),
     ]
-    return keys.map((key) => ({ key, ...PACTA_VIEW_PRELOAD_CONFIG[key] }))
-  }, [bootstrap?.actor.isPlatformAdmin, bootstrap?.actor.role])
+    return keys.map((key) => {
+      const base = { key, ...PACTA_VIEW_PRELOAD_CONFIG[key] }
+      if (!authUserId) return base
+      switch (key) {
+        case 'orders':
+        case 'contracts':
+          return { ...base, dataKey: 'pacta-contracts', prefetchData: prefetchContracts }
+        case 'dispatch':
+          return { ...base, prefetchData: prefetchDispatches }
+        case 'pending':
+          return { ...base, prefetchData: prefetchPending }
+        case 'groups':
+          return { ...base, prefetchData: prefetchDeals }
+        case 'freight':
+          return { ...base, prefetchData: prefetchFreight }
+        case 'other-costs':
+          return { ...base, prefetchData: prefetchOtherCosts }
+        case 'variances':
+          return { ...base, prefetchData: prefetchVariances }
+        case 'folio-groups':
+        case 'folio-counterparties':
+        case 'folio-own-entities':
+        case 'folio-products':
+        case 'folio-locations':
+          return { ...base, dataKey: 'folio-bootstrap', prefetchData: prefetchFolio }
+        default:
+          return base
+      }
+    })
+  }, [bootstrap?.actor.authUserId, bootstrap?.actor.isPlatformAdmin, bootstrap?.actor.role])
 
   const { getPreloadProps } = useIdleChunkPreload({
     enabled: Boolean(bootstrap) && !loading,

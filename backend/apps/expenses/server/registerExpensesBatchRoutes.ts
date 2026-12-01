@@ -15,7 +15,7 @@ import { extractImageText,extractPdfText } from './pdfTextExtractor.js'
 import { type UploadBatchAttachment,type UploadBatchItem } from './repository.js'
 import { classify,MAX_CLASSIFICATION_TEXT_CHARS,REVIEW_DIR,UNREADABLE_DIR } from './ruleEngine.js'
 
-import { assertBatchInformationConfirmed,assertBatchUploadTotalSize,assertNoDuplicateInvoices,assertNoOpenBatchExceptions,batchUploadFiles,buildExpensePdf,buildExpenseWorkbook,isItineraryResult,isPlainObject,reimbursementDate,removeBatchUploadFiles,requireReviewForTruncatedScan,sanitizeFilename,storedFilename,storedMediaType,stringParam } from './expensesFields.js'
+import { assertBatchInformationConfirmed,assertBatchUploadTotalSize,assertNoDuplicateInvoices,assertNoOpenBatchExceptions,batchUploadFiles,buildExpensePdf,buildExpenseWorkbook,isItineraryResult,isPdfMergeableMediaType,isPlainObject,reimbursementDate,removeBatchUploadFiles,requireReviewForTruncatedScan,sanitizeFilename,storedAttachmentMediaType,storedFilename,storedMediaType,stringParam } from './expensesFields.js'
 import type { ExpensesRouteContext } from './expensesRouteContext.js'
 
 export function registerExpensesBatchRoutes(app: express.Express, ctx: Pick<ExpensesRouteContext, 'requireActor' | 'repository' | 'options' | 'storageDir' | 'pdfFontPath' | 'now' | 'batchUpload' | 'attachmentUpload' | 'deleteStoredBatchFiles' | 'readPdfFile' | 'renderPdfPreview' | 'readablePreviewCache' | 'userCategoryFolders' | 'finalizeRuleChange'>) {
@@ -60,7 +60,11 @@ export function registerExpensesBatchRoutes(app: express.Express, ctx: Pick<Expe
         response.json({ batch: await options.feishuIntegration.saveInvoiceGroupBinding(batchId, actor, version, selection.groupId, selection.widgetId, selection.instanceCode) })
         return
       }
-      response.json({ batch: repository.saveInvoiceApprovalGroups(batchId, version, payload.groups, actor) })
+      repository.checkMutableBatch(batchId, actor.authUserId)
+      const allowedCategories = Array.isArray(payload.groups) && payload.groups.length > 0
+        ? await selectedExpenseTypes(batchId, actor)
+        : undefined
+      response.json({ batch: repository.saveInvoiceApprovalGroups(batchId, version, payload.groups, actor, undefined, allowedCategories) })
     } catch (error) { next(error) }
   })
   app.patch('/api/batches/:id/pdf-corners', (request, response) => {
@@ -203,7 +207,7 @@ export function registerExpensesBatchRoutes(app: express.Express, ctx: Pick<Expe
     const files = batchUploadFiles(request)
     const writtenPaths: string[] = []
     try {
-      if (!files.length) throw new HttpError(400, '请至少上传一个出租车票行程单')
+      if (!files.length) throw new HttpError(400, '请至少上传一个附件文件')
       assertBatchUploadTotalSize(files)
       const batchDir = join(storageDir, batchId)
       await mkdir(batchDir, { recursive: true })
@@ -217,15 +221,68 @@ export function registerExpensesBatchRoutes(app: express.Express, ctx: Pick<Expe
         const fileData = await readFile(storedPath)
         attachments.push({
           id,
+          batchItemId: null,
           kind: 'itinerary',
           originalFilename,
           storedPath,
           storedSizeBytes: file.size,
-          mediaType: storedMediaType(fileData, originalFilename),
+          mediaType: storedAttachmentMediaType(fileData, originalFilename),
           contentSha256: createHash('sha256').update(fileData).digest('hex'),
         })
       }
       const saved = repository.addBatchAttachments(batchId, actor.authUserId, attachments, actor)
+      response.status(201).json({ attachments: saved })
+    } catch (error) {
+      await Promise.all([removeBatchUploadFiles(files), ...writtenPaths.map((path) => rm(path, { force: true }))])
+      next(error)
+    }
+  })
+  app.post('/api/batches/:id/items/:itemId/attachments', (request, _response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      const detail = repository.getBatchDetail(stringParam(request, 'id'), actor.authUserId)
+      if (!detail) throw new HttpError(404, '未找到该批次')
+      const item = detail.items.find((entry) => entry.id === stringParam(request, 'itemId'))
+      if (!item) throw new HttpError(404, '未找到该发票')
+      if (item.kind !== 'invoice') throw new HttpError(400, '只有发票可以上传发票附件')
+      next()
+    } catch (error) { next(error) }
+  }, (request, response, next) => {
+    attachmentUpload.array('files', 10)(request, response, (error) => {
+      if (!error) { next(); return }
+      removeBatchUploadFiles(batchUploadFiles(request)).then(() => next(error), next)
+    })
+  }, async (request, response, next) => {
+    const actor = requireActor(request as AuthenticatedRequest)
+    const batchId = stringParam(request, 'id')
+    const itemId = stringParam(request, 'itemId')
+    const files = batchUploadFiles(request)
+    const writtenPaths: string[] = []
+    try {
+      if (!files.length) throw new HttpError(400, '请至少上传一个发票附件')
+      assertBatchUploadTotalSize(files)
+      const batchDir = join(storageDir, batchId)
+      await mkdir(batchDir, { recursive: true })
+      const attachments: UploadBatchAttachment[] = []
+      for (const file of files) {
+        const id = randomUUID()
+        const originalFilename = sanitizeFilename(file.originalname)
+        const storedPath = join(batchDir, `${id}-${storedFilename(originalFilename)}`)
+        await rename(file.path, storedPath)
+        writtenPaths.push(storedPath)
+        const fileData = await readFile(storedPath)
+        attachments.push({
+          id,
+          batchItemId: itemId,
+          kind: 'itinerary',
+          originalFilename,
+          storedPath,
+          storedSizeBytes: file.size,
+          mediaType: storedAttachmentMediaType(fileData, originalFilename),
+          contentSha256: createHash('sha256').update(fileData).digest('hex'),
+        })
+      }
+      const saved = repository.addBatchItemAttachments(batchId, itemId, actor.authUserId, attachments, actor)
       response.status(201).json({ attachments: saved })
     } catch (error) {
       await Promise.all([removeBatchUploadFiles(files), ...writtenPaths.map((path) => rm(path, { force: true }))])
@@ -237,9 +294,11 @@ export function registerExpensesBatchRoutes(app: express.Express, ctx: Pick<Expe
       const actor = requireActor(request as AuthenticatedRequest)
       const detail = repository.getBatchExportDetail(stringParam(request, 'id'), actor.authUserId)
       const attachment = detail?.attachments.find((entry) => entry.id === stringParam(request, 'attachmentId') && entry.status === 'active')
-      if (!attachment) throw new HttpError(404, '未找到该行程单附件')
+      if (!attachment) throw new HttpError(404, '未找到该附件')
+      const disposition = isPdfMergeableMediaType(attachment.media_type) ? 'inline' : 'attachment'
       response.type(attachment.media_type)
-      response.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(attachment.original_filename)}`)
+      response.setHeader('X-Content-Type-Options', 'nosniff')
+      response.setHeader('Content-Disposition', `${disposition}; filename*=UTF-8''${encodeURIComponent(attachment.original_filename)}`)
       response.sendFile(resolve(attachment.stored_path), (error) => { if (error) next(error) })
     } catch (error) { next(error) }
   })
@@ -406,6 +465,11 @@ export function registerExpensesBatchRoutes(app: express.Express, ctx: Pick<Expe
     const allowedCategories = await selectedExpenseTypes(batchId, actor)
     response.json(repository.reclassifyBatchItems(batchId, request.body, actor, allowedCategories))
   })
+  app.patch('/api/batches/:id/items/note', (request, response) => {
+    const actor = requireActor(request as AuthenticatedRequest)
+    const batchId = stringParam(request, 'id')
+    response.json(repository.updateBatchItemsNote(batchId, request.body, actor))
+  })
   app.patch('/api/batches/:id/items/:itemId', async (request, response) => {
     const actor = requireActor(request as AuthenticatedRequest)
     const batchId = stringParam(request, 'id')
@@ -441,7 +505,7 @@ export function registerExpensesBatchRoutes(app: express.Express, ctx: Pick<Expe
       assertNoOpenBatchExceptions(detail.exceptions)
       assertNoDuplicateInvoices(detail.items)
       assertBatchInformationConfirmed(detail.items)
-      const payload = await buildExpenseWorkbook(detail)
+      const payload = await buildExpenseWorkbook(detail, { readPdfFile })
       repository.recordBatchExport(batchId, actor.authUserId, 'xlsx', actor)
       response.type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
       response.attachment('报销台账.xlsx')

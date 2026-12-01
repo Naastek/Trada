@@ -488,7 +488,7 @@
   }
 
   .pdf-panel {
-    height: clamp(520px, calc(100dvh - 120px), 840px);
+    height: max(520px, calc(100dvh - 120px));
   }
 }
 
@@ -510,7 +510,7 @@
     flex-wrap: wrap;
   }
   .pdf-panel {
-    height: clamp(500px, calc(100dvh - 108px), 760px);
+    height: max(500px, calc(100dvh - 108px));
   }
 
   .pdf-workspace {

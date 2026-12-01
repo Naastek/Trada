@@ -29,6 +29,10 @@ import {
 } from '../api'
 import { ActivityCell, CountedColumnFilter, type CountedFilterOption } from '../components/PassAuthPrimitives'
 import { emitPassAuthToast } from '../components/toastEvents'
+import {
+  platformAccountsCache,
+  platformRoleTemplatesCache,
+} from '../dataCache'
 import { MemberPermissionDrawer, type DrawerTab } from './MemberPermissionDrawer'
 import {
   BUSINESS_APPS,
@@ -57,9 +61,11 @@ export function MemberDirectory({
   initialExpandedApp = null,
   onDrawerAccountChange,
 }: MemberDirectoryProps) {
-  const [accounts, setAccounts] = useState<AccountWithGrants[]>([])
-  const [templates, setTemplates] = useState<RoleTemplate[]>([])
-  const [loading, setLoading] = useState(true)
+  const initialAccounts = platformAccountsCache.read(currentAccount.id)
+  const initialTemplates = platformRoleTemplatesCache.read(currentAccount.id)
+  const [accounts, setAccounts] = useState<AccountWithGrants[]>(() => initialAccounts ?? [])
+  const [templates, setTemplates] = useState<RoleTemplate[]>(() => initialTemplates ?? [])
+  const [loading, setLoading] = useState(() => !initialAccounts)
   const [error, setError] = useState('')
 
   const [search, setSearch] = useState('')
@@ -86,18 +92,24 @@ export function MemberDirectory({
   const [createdCredential, setCreatedCredential] = useState<TemporaryPasswordCredential | null>(null)
 
   const loadData = useCallback(async () => {
-    setError('')
+    const hasCached = Boolean(platformAccountsCache.read(currentAccount.id))
+    if (!hasCached) setError('')
     try {
       const [accountsRes, templatesRes] = await Promise.all([
         listAccounts(),
         listRoleTemplates().catch(() => ({ templates: [] as RoleTemplate[] })),
       ])
+      platformAccountsCache.write(accountsRes.accounts, currentAccount.id)
+      platformRoleTemplatesCache.write(templatesRes.templates, currentAccount.id)
       setAccounts(accountsRes.accounts)
       setTemplates(templatesRes.templates)
+      setError('')
       const me = accountsRes.accounts.find((a) => a.id === currentAccount.id)
       if (me) onCurrentAccountChange({ ...currentAccount, ...me })
     } catch (err) {
-      setError(requestErrorMessage(err, '无法加载成员目录'))
+      if (!hasCached) {
+        setError(requestErrorMessage(err, '无法加载成员目录'))
+      }
     } finally {
       setLoading(false)
     }

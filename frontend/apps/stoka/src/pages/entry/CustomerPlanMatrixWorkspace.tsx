@@ -112,7 +112,7 @@ export function CustomerPlanMatrixWorkspace({
     return () => observer.disconnect()
   }, [hasDraft])
 
-  const effectiveCanWrite = !readonlyPreview && canEdit && (payload?.permissions.canWritePlans ?? true)
+  const effectiveCanWrite = !readonlyPreview && canEdit && (payload?.permissions?.canWritePlans ?? true)
 
   const selectionRange = useMemo(
     () => (selectionAnchor && selectionFocus ? normalizePlanCellRange(selectionAnchor, selectionFocus) : null),
@@ -163,7 +163,7 @@ export function CustomerPlanMatrixWorkspace({
     async (preferredProductId?: string) => {
       if (!customerId) return
       const seq = ++requestSeq.current
-      setLoading((prev) => (payload?.customer.id === customerId ? prev : true))
+      setLoading((prev) => (payload?.customer?.id === customerId ? prev : true))
       setLoadError('')
       try {
         const next = await requestJson<CustomerPlanMatrixPayload>(
@@ -178,7 +178,7 @@ export function CustomerPlanMatrixWorkspace({
         if (seq === requestSeq.current) setLoading(false)
       }
     },
-    [applyLoadedPayload, customerId, payload?.customer.id],
+    [applyLoadedPayload, customerId, payload?.customer?.id],
   )
 
   useEffect(() => {
@@ -209,7 +209,7 @@ export function CustomerPlanMatrixWorkspace({
   )
 
   const activeProduct = useMemo(
-    () => payload?.products.find((p) => p.productId === selectedProductId) ?? null,
+    () => payload?.products?.find((p) => p.productId === selectedProductId) ?? null,
     [payload, selectedProductId],
   )
 
@@ -617,7 +617,7 @@ export function CustomerPlanMatrixWorkspace({
       />
     )
   }
-  if (!payload || payload.products.length === 0 || !draft || !activeProduct) {
+  if (!payload || !Array.isArray(payload.products) || payload.products.length === 0 || !draft || !activeProduct) {
     return (
       <EmptyState
         title="该客户暂无可录入的绑定产品"

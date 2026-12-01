@@ -802,7 +802,7 @@ describe('Seal workspace', () => {
   it('keeps PDF preview controls in a narrow floating right-side tool rail and reserves stable preview height', () => {
     expect(appStyles).toContain('.pdf-panel {\n  min-width: 0;\n  min-height: 0;\n  display: grid;')
     expect(appStyles).toContain('grid-template-rows: auto auto minmax(0, 1fr);')
-    expect(appStyles).toContain('height: clamp(560px, calc(100dvh - 128px), 960px);')
+    expect(appStyles).toContain('height: max(560px, calc(100dvh - 128px));')
     expect(appStyles).toContain('.pdf-workspace {\n  position: relative;\n  --pdf-thumbnail-strip-width: 62px;\n  --pdf-toolbar-rail-width: 44px;')
     expect(appStyles).toContain('min-height: 0;\n  height: 100%;\n  display: grid;')
     expect(appStyles).toContain('grid-template-columns: minmax(0, 1fr);')
