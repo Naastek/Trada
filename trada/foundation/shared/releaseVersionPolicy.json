@@ -4,6 +4,7 @@
     "frontend/integrations/feishuIdentity/",
     "frontend/integrations/passAuthSession.ts",
     "frontend/integrations/themePreference/",
+    "frontend/integrations/tableViewPreference/",
     "trada/design-system/",
     "trada/foundation/shared/",
     "trada/foundation/contracts/",

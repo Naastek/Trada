@@ -45,6 +45,7 @@ import {
   SAFE_HTTP_METHODS,
 } from './routeSupport.js'
 import { ThemePreferenceHttpError } from './themePreferenceRoutes.js'
+import { TableViewPreferenceHttpError } from './tableViewPreferenceRoutes.js'
 export type { CreateAppOptions } from './createAppTypes.js'
 
 export function createApp(repository: PlatformRepository, options: CreateAppOptions = {}) {
@@ -105,7 +106,7 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
   })
 
 
-  const BLOCKED_PASSAUTH_PREVIEW_READ_PATH = /^\/api\/(?:auth\/trusted-devices|passauth\/accounts\/[^/]+\/trusted-devices)$/
+  const BLOCKED_PASSAUTH_PREVIEW_READ_PATH = /^\/api\/(?:auth\/trusted-devices|passauth\/accounts\/[^/]+\/trusted-devices|auth\/preferences\/table-views(?:\/[^/]+)?)$/
 
   registerPreviewRoutes(app, ctx)
   app.use((request, response, next) => {
@@ -175,6 +176,10 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
       return
     }
     if (error instanceof ThemePreferenceHttpError) {
+      response.status(error.status).json({ message: error.message, ...(error.code ? { code: error.code } : {}) })
+      return
+    }
+    if (error instanceof TableViewPreferenceHttpError) {
       response.status(error.status).json({ message: error.message, ...(error.code ? { code: error.code } : {}) })
       return
     }

@@ -61,6 +61,7 @@
     "generate:app-manifest": "npm --workspace ./trada/foundation/shared run generate:app-manifest",
     "test:tooling": "node --import tsx --test trada/tooling/config-presets/config-loading.test.ts trada/tooling/config-presets/release.test.ts trada/tooling/config-presets/theme-boot.test.ts && node --test trada/tooling/scripts/verify.test.mjs trada/tooling/scripts/path-ownership.test.mjs trada/tooling/scripts/verification-dependencies.test.mjs trada/tooling/scripts/dependency-security.test.mjs trada/tooling/test-fixtures/http-server.test.mjs trada/tooling/scripts/deploy-preflight.test.mjs",
     "test:theme-integration": "NODE_OPTIONS=--no-experimental-webstorage vitest run --config frontend/integrations/themePreference/vitest.config.ts",
+    "test:table-view-integration": "NODE_OPTIONS=--no-experimental-webstorage vitest run --config frontend/integrations/tableViewPreference/vitest.config.ts",
     "bundle:frontends": "node trada/tooling/scripts/ops/app-release-bundle.mjs build"
   },
   "devDependencies": {

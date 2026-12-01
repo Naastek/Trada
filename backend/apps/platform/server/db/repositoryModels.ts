@@ -3,6 +3,12 @@ import type { ModuleGrant, ModuleKey } from '@trada/shared/moduleAccess'
 import type { ReadOnlyPreviewStore } from './readOnlyPreview.js'
 import type { PlatformAdminOperationLock, PlatformAdminOperationLockOptions } from './adminOperationLock.js'
 import type { ThemePreference, ThemePreferenceSnapshot } from './themePreference.js'
+import type {
+  DeleteTableViewPreferenceResult,
+  SetTableViewPreferenceResult,
+  TableViewPreferenceSnapshot,
+  TableViewPreferenceSummary,
+} from './tableViewPreference.js'
 
 export interface TrustedDevice {
   id: string
@@ -170,6 +176,20 @@ export interface InitialAdminBootstrapResult {
 export interface PlatformRepository {
   getThemePreference(accountId: string): ThemePreferenceSnapshot
   setThemePreference(accountId: string, theme: ThemePreference, expectedRevision: number): ThemePreferenceSnapshot | null
+  listTableViewPreferences(accountId: string): TableViewPreferenceSummary[]
+  getTableViewPreference(accountId: string, tableId: string): TableViewPreferenceSnapshot
+  setTableViewPreference(
+    accountId: string,
+    tableId: string,
+    schemaVersion: number,
+    stateJson: string,
+    expectedRevision: number,
+  ): SetTableViewPreferenceResult
+  deleteTableViewPreference(
+    accountId: string,
+    tableId: string,
+    expectedRevision: number,
+  ): DeleteTableViewPreferenceResult
   readonlyPreview(): ReadOnlyPreviewStore
   bootstrapInitialAdmin(input: { username: string; passwordHash: string }): InitialAdminBootstrapResult
   close(): void

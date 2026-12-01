@@ -10,6 +10,7 @@ import { registerOnlinePresenceRoutes } from './onlinePresence.js'
 import { permissionDebugAccount, requireStrongPassword } from './profileSupport.js'
 import { HttpError, parseCookies, requireAccount } from './routeSupport.js'
 import { registerThemePreferenceRoutes } from './themePreferenceRoutes.js'
+import { registerTableViewPreferenceRoutes } from './tableViewPreferenceRoutes.js'
 
 function deviceName(userAgent: string) {
   const platform = userAgent.match(/iPhone|iPad|Android|Windows|Macintosh|Linux/)?.[0]
@@ -176,6 +177,7 @@ export function registerAuthRoutes(app: express.Express, ctx: AppContext) {
   })
 
   registerThemePreferenceRoutes(app, repository, requireAccount)
+  registerTableViewPreferenceRoutes(app, repository, requireAccount)
   registerOnlinePresenceRoutes(app, repository, onlinePresence)
 
   app.post('/api/auth/password', async (request, response) => {

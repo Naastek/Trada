@@ -134,6 +134,7 @@ if (base) {
   for (const dir of [...selected].sort()) {
     const scripts = packages.get(dir)?.scripts ?? {}
     if (dir === 'frontend/integrations/themePreference') commands.push(npm('run', 'test:theme-integration'))
+    if (dir === 'frontend/integrations/tableViewPreference') commands.push(npm('run', 'test:table-view-integration'))
     if (scripts.lint) commands.push(npm('--workspace', `./${dir}`, 'run', 'lint'))
     const test = scripts['test:run'] ? 'test:run' : scripts.test ? 'test' : null
     if (test) commands.push(npm('--workspace', `./${dir}`, 'run', test))

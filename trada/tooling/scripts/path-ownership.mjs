@@ -110,6 +110,13 @@ export const FRONTEND_PRODUCT_INTEGRATIONS = Object.freeze([
     integrationTestScript: 'test:theme-integration',
   }),
   Object.freeze({
+    path: 'frontend/integrations/tableViewPreference',
+    kind: 'dir',
+    scope: 'all-frontends',
+    frontendApps: Object.freeze([]),
+    integrationTestScript: 'test:table-view-integration',
+  }),
+  Object.freeze({
     path: 'frontend/integrations/folioCatalog',
     kind: 'dir',
     scope: 'apps',

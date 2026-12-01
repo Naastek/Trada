@@ -10,6 +10,7 @@ import { createSessionToken, hashSessionToken } from '../auth/session.js'
 import { migratePlatformDatabase } from './migrate.js'
 import { createReadOnlyPreviewStore } from './readOnlyPreview.js'
 import { createThemePreferenceStore } from './themePreference.js'
+import { createTableViewPreferenceStore } from './tableViewPreference.js'
 import { MODULE_KEYS } from '@trada/shared/moduleAccess'
 import {
   PlatformCommitOutcomeUnknownError,
@@ -404,6 +405,7 @@ export function createRepository(options: CreateRepositoryOptions): PlatformRepo
   const debug = createRepositoryPermissionDebug(db, getAccountById, runImmediateTransaction, insertAuditLog)
   const repository: PlatformRepository = {
     ...createThemePreferenceStore(db),
+    ...createTableViewPreferenceStore(db),
     readonlyPreview: () => previewStore,
     bootstrapInitialAdmin(input) {
       return runImmediateTransaction(() => {

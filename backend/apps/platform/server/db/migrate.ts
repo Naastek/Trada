@@ -174,6 +174,18 @@ export function migratePlatformDatabase(db: DatabaseSync) {
       created_at text not null,
       updated_at text not null
     );
+    create table if not exists user_table_views (
+      account_id text not null references shared_accounts(id) on delete cascade,
+      table_id text not null,
+      schema_version integer not null default 1,
+      state_json text not null,
+      revision integer not null default 0,
+      created_at text not null,
+      updated_at text not null,
+      primary key (account_id, table_id)
+    );
+    create index if not exists idx_user_table_views_account_updated
+      on user_table_views(account_id, updated_at desc);
     create index if not exists idx_shared_accounts_manager on shared_accounts(manager_account_id);
     create index if not exists idx_shared_accounts_role_template on shared_accounts(role_template_id);
     create index if not exists idx_shared_accounts_last_online_at on shared_accounts(last_online_at);
