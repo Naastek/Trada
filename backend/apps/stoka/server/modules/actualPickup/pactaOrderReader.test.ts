@@ -11,7 +11,6 @@ import {
 import type { Queryable } from '../../shared/types.js'
 import { listActualPickups, listOrderCoverageOrders } from './actualPickupService.js'
 import { getCustomerOrdersOverview } from './pactaOrderReader.js'
-import { migrateStokaActualPickupsToPacta } from './migrateLegacyPickupsToPacta.js'
 import { loadCycleOrderedBoxes } from '../customerPlan/customerPlanService.js'
 import {
   filterOrdersAfterInventoryBalance,
@@ -439,34 +438,5 @@ describe('Pacta order projection, zero-double-deduction, and overview', () => {
     const pickups = await listActualPickups(pool, {})
     expect(pickups).toHaveLength(3)
     expect(pickups.every((p) => p.source === 'pacta')).toBe(true)
-  })
-
-  it('idempotently migrates legacy actual_pickups into Pacta without duplicates', async () => {
-    const pool = await createIntegratedTestPool()
-    await pool.query(
-      `INSERT INTO actual_pickups (id, customer_id, warehouse_id, product_id, arrival_date, qty_ton, box_qty, status, source, remark)
-       VALUES
-         ('LEG-1', 'CUST-ZX', 'WH-SH', 'SKU-OIL', '2026-11-05', 16.000, 1000, 'posted', 'feishu_bitable', '历史单'),
-         ('LEG-2', 'CUST-ZX', 'WH-SH', 'SKU-OIL', '2026-11-20', 8.000, 500, 'posted', 'feishu_bitable', '未来单'),
-         ('LEG-CANCEL', 'CUST-ZX', 'WH-SH', 'SKU-OIL', '2026-11-22', 8.000, 500, 'cancelled', 'feishu_bitable', '已取消')`,
-    )
-
-    const dry = await migrateStokaActualPickupsToPacta(pool, { dryRun: true, today: '2026-11-12' })
-    expect(dry).toMatchObject({ dryRun: true, scanned: 2, migrated: 2, skippedAlreadyMigrated: 0 })
-
-    const first = await migrateStokaActualPickupsToPacta(pool, { today: '2026-11-12' })
-    expect(first).toMatchObject({ dryRun: false, scanned: 2, migrated: 2, skippedAlreadyMigrated: 0 })
-
-    // Running a second time is a complete no-op
-    const second = await migrateStokaActualPickupsToPacta(pool, { today: '2026-11-12' })
-    expect(second).toMatchObject({ dryRun: false, scanned: 2, migrated: 0, skippedAlreadyMigrated: 2 })
-
-    const overview = await getCustomerOrdersOverview(pool, {
-      startDate: '2026-11-01',
-      endDate: '2026-11-30',
-      today: '2026-11-12',
-    })
-    expect(overview.source).toBe('pacta')
-    expect(overview.orders).toHaveLength(2)
   })
 })

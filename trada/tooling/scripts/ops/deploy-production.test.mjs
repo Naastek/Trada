@@ -48,8 +48,7 @@ test('production launcher rejects implicit or stale confirmation before loading 
       [...productionDeployArgs(committedDeploy.head), '--app', 'unknown'],
       [...productionDeployArgs(committedDeploy.head), '--app', 'unknown'],
       [...productionDeployArgs(committedDeploy.head), '--app', 'expenses', '--full'],
-      [...productionDeployArgs(committedDeploy.head), '--folio-read-model', '--recover-failed-commit', 'f'.repeat(12)],
-      [...productionDeployArgs(committedDeploy.head), '--full', '--recover-failed-commit', 'f'.repeat(40)],
+      [...productionDeployArgs(committedDeploy.head), '--folio-read-model'],
     ]) {
       const rejected = spawnSync('bash', args, { cwd: process.cwd(), encoding: 'utf8', env })
       assert.equal(rejected.status, 2, rejected.stderr)
@@ -75,32 +74,6 @@ test('production launcher rejects implicit or stale confirmation before loading 
   } finally {
     await rm(root, { recursive: true, force: true })
   }
-})
-
-test('confirmed launcher transports exact failed-SHA markers without App scope', async () => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'trada-recovery-launcher-'))
-  try {
-    const bin = path.join(root, 'bin'), key = path.join(root, 'key.pem'), nginxConfig = path.join(root, 'nginx.conf')
-    const log = path.join(root, 'markers.log')
-    await mkdir(bin)
-    await writeFile(key, 'fixture-only')
-    await writeFile(nginxConfig, 'fixture nginx')
-    const committedDeploy = await createCommittedDeployRepository(root)
-    await executable(path.join(bin, 'git'), '#!/usr/bin/env bash\nexec "$TRADA_TEST_REAL_GIT" -C "$TRADA_TEST_DEPLOY_REPO" "$@"\n')
-    await executable(path.join(bin, 'rsync'), '#!/usr/bin/env bash\nif [[ "$*" == *--version* ]]; then exit 1; fi\nsource_dir="$(printf "%s\\n" "$@" | tail -n 2 | head -n 1)"\nsource_dir="$(printf "%s" "$source_dir" | sed "s:/$::")"\nprintf "failed=%s\\n" "$(cat "$source_dir/.trada-folio-read-model-recovery")" >> "$TRADA_TEST_RECOVERY_LOG"\nif [[ -e "$source_dir/.trada-app-scope" ]]; then printf "unexpected-app-scope\\n" >> "$TRADA_TEST_RECOVERY_LOG"; fi\nif [[ -e "$source_dir/.trada-tools-only" ]]; then printf "tools\\n" >> "$TRADA_TEST_RECOVERY_LOG"; fi\nif [[ -e "$source_dir/.trada-folio-read-model" ]]; then printf "folio\\n" >> "$TRADA_TEST_RECOVERY_LOG"; fi\nexit 23\n')
-    await executable(path.join(bin, 'ssh'), '#!/usr/bin/env bash\ncat >/dev/null || true\nexit 0\n')
-    const failed = 'f'.repeat(40)
-    for (const mode of ['--tools-only', '--folio-read-model']) {
-      const result = spawnSync('bash', [...productionDeployArgs(committedDeploy.head), mode, '--recover-failed-commit', failed], {
-        cwd: process.cwd(), encoding: 'utf8',
-        env: { ...launcherTransportEnv({ bin, committedDeploy, key, nginxConfig, root, transportMarker: path.join(root, 'transport') }), TRADA_TEST_RECOVERY_LOG: log },
-      })
-      assert.equal(result.status, 23, result.stdout + result.stderr)
-    }
-    const markers = await readFile(log, 'utf8')
-    assert.equal(markers, 'failed=' + failed + '\ntools\nfailed=' + failed + '\nfolio\n')
-    assert.doesNotMatch(markers, /unexpected-app-scope/)
-  } finally { await rm(root, { recursive: true, force: true }) }
 })
 
 test('launcher refuses a newly enabled App without maintenance and backup coverage before reading production config', async () => {
@@ -335,7 +308,7 @@ test('confirmed migration failure during maintenance retains evidence without ro
   const remote = await readFile(remoteUrl, 'utf8')
   const handler = remote.match(/^handle_exit\(\) \{[\s\S]*?^\}/m)?.[0]
   assert.ok(handler)
-  const script = `set -u\n${handler}\nterminate_stoka_guard_child(){ :; }\nrollback_deployment(){ echo ROLLBACK; }\ncleanup_failed_release(){ echo CLEANUP; }\nrelease_identity_lifecycle_lock(){ :; }\nfolio_read_model_preserve_failure(){ echo FENCED; }\ndeployment_stage=backup; deployment_stage_start=0; deployment_timing_start=0; current_release_link=/nonexistent; release_root=/candidate; rollback_root=/evidence; deployment_backups_root=/backup; deployment_committed=0; folio_read_model_fenced=0; maintenance_activation_failed=0; migration_release=1; maintenance_active=1; mutation_started=1; deployment_interrupted=0; stoka_lock_pid=''; stoka_lock_input_fd=''\nhandle_exit 42\n`
+  const script = `set -u\n${handler}\nterminate_stoka_guard_child(){ :; }\nrollback_deployment(){ echo ROLLBACK; }\ncleanup_failed_release(){ echo CLEANUP; }\nrelease_identity_lifecycle_lock(){ :; }\ndeployment_stage=backup; deployment_stage_start=0; deployment_timing_start=0; current_release_link=/nonexistent; release_root=/candidate; rollback_root=/evidence; deployment_backups_root=/backup; deployment_committed=0; maintenance_activation_failed=0; migration_release=1; maintenance_active=1; mutation_started=1; deployment_interrupted=0; stoka_lock_pid=''; stoka_lock_input_fd=''\nhandle_exit 42\n`
   const result = spawnSync('bash', ['-c', script], { encoding:'utf8' })
   assert.equal(result.status, 42)
   assert.match(result.stderr, /retaining gate and evidence/)

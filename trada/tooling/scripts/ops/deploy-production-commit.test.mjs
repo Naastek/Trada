@@ -135,7 +135,7 @@ test('existing Folio service without SQLite database refuses release before live
     const before = await liveSnapshot(fixture)
     const result = runRemote(fixture)
     assert.notEqual(result.status, 0)
-    assert.match(result.stderr, /Folio production projection identity preflight failed/)
+    assert.match(result.stderr, /Folio service exists but its SQLite database is missing/)
     assert.deepEqual(await liveSnapshot(fixture), before)
     const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
     assert.doesNotMatch(log, /systemctl:(restart|enable|daemon-reload)/)

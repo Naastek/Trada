@@ -26,9 +26,7 @@ FormDesk 使用具体往来主体、我方主体、上游主体、产品/SKU 和
 - 原有版本历史保留，并作为历史快照读取；已有操作者 ID、来源和本地保存时间不因新增审计而丢失。此前未记录的姓名或飞书中间编辑不能事后编造。
 - 飞书冲突由有 Folio 编辑权限的用户处理，应用投影冲突仍由平台管理员处理；记录裁决人及选择，不引入审批流程。
 
-接口：`GET /api/records/:kind/:id/history` 保留 `revisions` 并新增 `changes`。审计证据与资料同属 Folio SQLite 及备份边界，不进入 PassAuth 或共享组件。
-
-飞书事件结构参考：[多维表格记录变更](https://open.feishu.cn/document/server-docs/docs/drive-v1/event/list/bitable-record-changed)。兼容模式的事件验证与加密配置见[飞书删除事件与恢复运维](FOLIO_DELETION_OPERATIONS.md)。
+接口：`GET /api/records/:kind/:id/history` 保留 `revisions` 并新增 `changes`。审计证据与资料同属 Folio 数据及备份边界，不进入 PassAuth 或共享组件。
 
 ## 文案分类与验证
 

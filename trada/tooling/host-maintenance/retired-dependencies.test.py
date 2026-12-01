@@ -44,9 +44,7 @@ class CompactTest(unittest.TestCase):
 
 # 原有压缩回归之外，验证历史自引用不会覆盖真实运行/恢复保护。
 class ReferenceTest(unittest.TestCase):
-    def test_planner_protection_and_live_backend_closure_ignore_historical_self_reference(self):
-        from unittest.mock import patch
-        from types import SimpleNamespace
+    def test_current_retained_roots_and_live_backend_closure_ignore_historical_self_reference(self):
         import json
         with tempfile.TemporaryDirectory() as tmp:
             deploy = Path(tmp).resolve()
@@ -55,14 +53,10 @@ class ReferenceTest(unittest.TestCase):
             current, previous, unused, live = [releases / name for name in ['current-code', 'previous-code', 'unused-code', 'live-code']]
             for root in [current, previous, unused, live]: root.mkdir()
             (deploy / 'current').symlink_to(current)
-            journal = deploy / 'journal.json'
-            journal.write_text(json.dumps({'phase': 'active', 'commit': 'a' * 40, 'history': [str(unused)]}))
+            (current / '.trada-retained-backend-roots').write_text(f'{previous}\n')
             (unused / '.trada-backends.json').write_text(json.dumps({'schemaVersion': 1, 'backends': {'old': {'root': str(unused)}}}))
             (current / '.trada-backends.json').write_text(json.dumps({'schemaVersion': 1, 'backends': {'app': {'root': str(live)}}}))
-            planner = deploy / 'planner.mjs'; planner.write_text('test entry')
-            plan = {'commit': 'a' * 40, 'current': str(current), 'protected': [{'root': str(current)}, {'root': str(previous)}], 'review': [{'root': str(unused)}]}
-            with patch.object(m.subprocess, 'run', return_value=SimpleNamespace(stdout=json.dumps(plan))):
-                roots = m.references(deploy, journal, planner=planner, proc_root=deploy / 'proc', config_paths=[], web_root=deploy / 'web', inspect_containers=False)
+            roots = m.references(deploy, proc_root=deploy / 'proc', config_paths=[], web_root=deploy / 'web', inspect_containers=False)
             self.assertIn(str(current), roots)
             self.assertIn(str(previous), roots)
             self.assertIn(str(live), roots)
@@ -101,87 +95,61 @@ class OperationalReferenceTest(unittest.TestCase):
             roots = {name: releases / name for name in ['current', 'process', 'http', 'symlink', 'container', 'process-backend']}
             for p in roots.values(): p.mkdir()
             (deploy / 'current').symlink_to(roots['current'])
-            journal = deploy / 'journal.json'; journal.write_text(json.dumps({'phase': 'active', 'commit': 'b' * 40}))
-            planner = deploy / 'planner.mjs'; planner.write_text('fixture')
             proc = deploy / 'proc/1'; proc.mkdir(parents=True)
             (proc / 'cmdline').write_text('node ' + str(roots['process'] / 'server.js'))
             (proc / 'maps').write_text('')
             (roots['process'] / '.trada-backends.json').write_text(json.dumps({'schemaVersion': 1, 'backends': {'app': {'root': str(roots['process-backend'])}}}))
             config = deploy / 'site.conf'; config.write_text('root ' + str(roots['http'] / 'dist'))
             web = deploy / 'web'; web.mkdir(); (web / 'site').symlink_to(roots['symlink'])
-            plan = {'current': str(roots['current']), 'commit': 'b' * 40, 'protected': [{'root': str(roots['current'])}]}
             def command(args, **kwargs):
-                if args[0] == 'node': return SimpleNamespace(stdout=json.dumps(plan))
                 if args[1] == 'ps': return SimpleNamespace(stdout='fixture-container')
                 return SimpleNamespace(stdout=str(roots['container']))
             with patch.object(m.subprocess, 'run', side_effect=command):
-                protected = m.references(deploy, journal, planner=planner, proc_root=deploy / 'proc', config_paths=[config], web_root=web)
+                protected = m.references(deploy, proc_root=deploy / 'proc', config_paths=[config], web_root=web)
             self.assertTrue({str(p) for p in roots.values()} <= protected)
 
-    def test_core_pg_without_folio_fence_anchors_to_current_release_and_handles_frontend_overlay(self):
+    def test_current_release_protects_overlay_and_tooling_roots_and_accepts_optional_legacy_journal(self):
         import json
-        import subprocess
-        real_planner = Path(__file__).resolve().parents[1] / 'scripts/ops/folio-release-retention.mjs'
         with tempfile.TemporaryDirectory() as tmp:
             deploy = Path(tmp).resolve()
             releases = deploy / 'releases'
             releases.mkdir()
             prev = releases / '111111111111-20261127T010000Z-1'
             curr = releases / '222222222222-20261127T020000Z-2'
-            for root, commit in [(prev, '1' * 40), (curr, '2' * 40)]:
+            tooling = releases / '333333333333-20261127T030000Z-3'
+            rollback = releases / '444444444444-20261127T040000Z-4'
+            for root, commit in [(prev, '1' * 40), (curr, '2' * 40), (tooling, '3' * 40), (rollback, '4' * 40)]:
                 root.mkdir()
                 (root / '.trada-release.json').write_text(json.dumps({'source': {'commit': commit, 'dirty': False}}))
                 (root / '.trada-backends.json').write_text(json.dumps({'schemaVersion': 1, 'backends': {'folio': {'root': str(root)}}}))
             (prev / '.trada-retained-backend-roots').write_text('')
             (curr / '.trada-retained-backend-roots').write_text(f'{prev}\n')
             (deploy / 'current').symlink_to(curr)
-            # Historical active journal pointing at already-retired releases.
-            journal = deploy / 'pending.json'
-            journal.write_text(json.dumps({
-                'schemaVersion': 1,
-                'phase': 'active',
-                'commit': '9' * 40,
-                'sourceIdentity': 'a' * 64,
-                'backupDigest': 'b' * 64,
-                'releasePath': str(releases / '999999999999-20261126T010000Z-9'),
-                'previousRelease': str(releases / '888888888888-20261125T010000Z-8'),
-                'sqlitePath': str(deploy / 'folio.sqlite'),
-                'history': [{'phase': 'prepared', 'at': '2026-11-25T00:00:00Z'}, {'phase': 'initializing', 'at': '2026-11-25T00:00:01Z'}, {'phase': 'validating', 'at': '2026-11-25T00:00:02Z'}, {'phase': 'active', 'at': '2026-11-25T00:00:03Z'}],
-            }))
-            # Frontend-only hot-deploy overlay whose transient release directory was already deleted.
             (deploy / 'frontend-source.json').write_text(json.dumps({
                 'schemaVersion': 2,
                 'runtimeCommit': '2' * 40,
                 'runtimeRelease': curr.name,
-                'inventory': {'schemaVersion': 1, 'commit': '3' * 40, 'files': {'package.json': '100644:' + 'c' * 40}, 'nginxHash': 'sha256:' + 'd' * 64},
-                'frontends': {'formdesk': {'commit': '3' * 40}},
+                'frontends': {'formdesk': {'commit': '5' * 40}},
                 'backends': {},
-                'backendRollbacks': {},
+                'backendRollbacks': {'folio': {'root': str(rollback)}},
             }))
-            absent_fence = deploy / 'no-fence.conf'
+            (deploy / 'tooling-source.json').write_text(json.dumps({
+                'schemaVersion': 1,
+                'runtimeCommit': '2' * 40,
+                'runtimeRelease': curr.name,
+                'toolRoot': str(tooling),
+                'toolCommit': '3' * 40,
+                'files': {},
+            }))
             protected = m.references(
-                deploy, journal,
-                planner=real_planner,
+                deploy,
+                deploy / 'nonexistent-legacy-journal.json',
                 proc_root=deploy / 'proc',
                 config_paths=[],
                 web_root=deploy / 'web',
                 inspect_containers=False,
-                folio_fence=absent_fence,
             )
-            self.assertEqual(protected, {str(curr), str(prev)})
-            # When the legacy fence drop-in IS present, drift must still fail.
-            present_fence = deploy / '90-read-model-fence.conf'
-            present_fence.write_text('[Service]\n')
-            with self.assertRaises(subprocess.CalledProcessError):
-                m.references(
-                    deploy, journal,
-                    planner=real_planner,
-                    proc_root=deploy / 'proc',
-                    config_paths=[],
-                    web_root=deploy / 'web',
-                    inspect_containers=False,
-                    folio_fence=present_fence,
-                )
+            self.assertEqual(protected, {str(curr), str(prev), str(tooling), str(rollback)})
 
 
 
@@ -264,20 +232,13 @@ class VerifiedSourceTest(unittest.TestCase):
 
 class WorkspaceLinkTest(unittest.TestCase):
     def test_link_from_retained_code_protects_dependency_source(self):
-        from unittest.mock import patch
-        from types import SimpleNamespace
-        import json
         with tempfile.TemporaryDirectory() as tmp:
             deploy = Path(tmp).resolve(); releases = deploy / 'releases'; releases.mkdir()
             current = releases / 'current'; current.mkdir()
             dependency = releases / 'dependency'; dependency.mkdir()
             (current / 'linked-package').symlink_to(dependency)
             (deploy / 'current').symlink_to(current)
-            journal = deploy / 'journal.json'; journal.write_text(json.dumps({'phase': 'active', 'commit': 'd' * 40}))
-            planner = deploy / 'planner.mjs'; planner.write_text('fixture')
-            plan = {'current': str(current), 'commit': 'd' * 40, 'protected': [{'root': str(current)}]}
-            with patch.object(m.subprocess, 'run', return_value=SimpleNamespace(stdout=json.dumps(plan))):
-                roots = m.references(deploy, journal, planner=planner, proc_root=deploy / 'proc', config_paths=[], web_root=deploy / 'web', inspect_containers=False)
+            roots = m.references(deploy, proc_root=deploy / 'proc', config_paths=[], web_root=deploy / 'web', inspect_containers=False)
             self.assertIn(str(dependency), roots)
 
 if __name__ == '__main__': unittest.main()

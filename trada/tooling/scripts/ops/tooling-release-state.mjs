@@ -44,7 +44,7 @@ export function isToolingPath(sourcePath) {
   if (sourcePath === 'trada/tooling/scripts/ops/release-coverage.json') return true
   // This Python verifier executes in the production controller and must be
   // covered by the same reviewed tooling receipt as its shell caller.
-  if (['trada/tooling/scripts/ops/prebuilt-container-bundle.py', 'trada/tooling/scripts/ops/stoka-projection-lock.py'].includes(sourcePath)) return true
+  if (sourcePath === 'trada/tooling/scripts/ops/prebuilt-container-bundle.py') return true
   return /^(?:trada\/tooling\/scripts\/ops|scripts\/ops)\/[A-Za-z0-9][A-Za-z0-9._-]*\.(?:mjs|sh)$/.test(sourcePath)
     || /^(?:trada\/tooling\/scripts\/release|scripts\/release)\/[A-Za-z0-9][A-Za-z0-9._-]*\.mjs$/.test(sourcePath)
 }

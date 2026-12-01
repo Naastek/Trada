@@ -40,8 +40,6 @@ npm run deploy:production -- --confirm-production-head "$(git rev-parse HEAD)" -
 | 显式 `--full` | 完整发布 |
 | 上次切换留下 `frontend-pending`、`app-pending` 或 `stoka-retirement-pending.json` | 拒绝所有发布模式，先恢复 |
 
-Folio 持久保护记录校验通过且处于 `active` 时，纯前端和其他应用的局部发布继续沿用原保护记录；Folio 后端局部发布停服并验证备份后更新绑定，启动后核验就绪探针与实际运行目录。完整发布使用 `--folio-read-model`。
-
 ## 普通协调发布与工具叠加
 
 共享运行时、根依赖和构建配置、PassAuth 后端、selector 字体及未知路径由完整安装器协调切换全部服务，验证仍按实际影响执行。获批的 Trada Nginx 路由新增可通过私有发布环境设置 `TRADA_DEPLOY_NGINX_BASELINE` 和 `TRADA_DEPLOY_NGINX_CONFIG` 走完整发布。
@@ -144,25 +142,6 @@ node --test --test-name-pattern='deployment keeps only Trada|quiesced backup fai
 npm run check:architecture
 TRADA_RUN_DOCKER_STOKA_STATIC_TEST=1 node --test docs/ops/stoka-static-bindmount.test.mjs
 ```
-
-## Folio primary 升级与失败恢复门禁
-
-用于已启用 primary 的完整升级与失败恢复（当前生产已统一为 Core PostgreSQL，常规发布直接使用 `npm run deploy:production`）：
-
-1. **维护前预检**：PassAuth 与 Folio 私有 env 均须具备一致的强 `TRADA_INTERNAL_TOKEN`；公开构建输出权限规范为文件 `0644`、目录 `0755` 并验证 `www-data` 可读。
-2. **同会话许可转换**：一致性备份、持久 fence 与消费者启动在受控维护内执行；Folio 投影前原 PostgreSQL 会话先取 `821074002` 共享许可再释放同键独占许可，持续保留 `821074001` 备份/恢复独占锁、部署 flock 与 watchdog。
-3. **有界认证 readiness**：正式内部探针总超时 180 秒、单次 5 秒，仅认证响应 `ready === true` 视为通过；超时保留维护。
-4. **基线与开门**：readiness 后记录九个业务后端真实运行基线，late-health 后复核再原子切换 `current`。
-5. **提交后保护**：`current` 已切至候选后，不因清理失败停止已提交 Folio 或回滚数据库；未提交且 fence 已建立时保留维护与证据，不删 journal 解锁。
-
-### 失败候选后的向前换版
-
-当生产 `current` 仍指向旧版本且 journal 处于指定失败 SHA 的 `recovery-required`、其余服务/镜像/静态字节均与失败 release 一致且 PostgreSQL 身份快照可验证时，在**新完整提交**中依次执行：
-
-1. `--tools-only --recover-failed-commit <失败完整 SHA>` + `--confirm-production-head <新完整 HEAD>`
-2. `--folio-read-model --recover-failed-commit <同一失败完整 SHA>` + `--confirm-production-head <新完整 HEAD>`
-
-新备份通过后 journal 在锁内 CAS 转为新 SHA 的 `prepared`，通过全部消费者、Folio readiness、后端基线与公网验证后原子切换 `current`，并保留原失败 release 与备份证据。
 
 ## 有效源码组合与安装范围
 

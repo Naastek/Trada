@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""只读收集 Trada 真实运行与恢复引用，替代历史目录存在即永久保护。"""
+"""只读收集 Trada 真实运行与恢复引用，基于当前发布根、前后端/工具层状态与运行配置保护活跃版本。"""
 import argparse
 import json
 import os
@@ -7,10 +7,29 @@ from pathlib import Path
 import re
 import subprocess
 
+SHA = re.compile(r'^[a-f0-9]{40}$')
+RELEASE_NAME = re.compile(r'^[A-Za-z0-9._-]+$')
+
 
 def require(ok, message):
     if not ok:
         raise ValueError(message)
+
+
+def read_regular_json(path, label):
+    require(path.is_file() and not path.is_symlink() and path.resolve() == path, f'{label}不安全')
+    return json.loads(path.read_text())
+
+
+def read_release_commit(release_root):
+    meta_path = release_root / '.trada-release.json'
+    if not meta_path.exists():
+        return None
+    meta = read_regular_json(meta_path, '发布身份')
+    source = meta.get('source') if isinstance(meta, dict) else None
+    commit = source.get('commit') if isinstance(source, dict) else None
+    require(isinstance(commit, str) and SHA.fullmatch(commit), '发布身份提交号非法')
+    return commit
 
 
 def configuration_paths(systemd=Path('/etc/systemd/system'), nginx=Path('/etc/nginx')):
@@ -19,37 +38,73 @@ def configuration_paths(systemd=Path('/etc/systemd/system'), nginx=Path('/etc/ng
             *systemd.glob('*.service'), *systemd.glob('*.service.d/*.conf')]
 
 
-def references(deploy, journal, *, planner=Path('/usr/local/libexec/shared-maintenance/trada-release-retention/folio-release-retention.mjs'),
-               proc_root=Path('/proc'), config_paths=None, web_root=Path('/var/www'), inspect_containers=True,
-               folio_fence=Path('/etc/systemd/system/trada-folio.service.d/90-read-model-fence.conf')):
+def references(deploy, journal=None, *, proc_root=Path('/proc'), config_paths=None,
+               web_root=Path('/var/www'), inspect_containers=True):
+    # journal 参数保留为可选兼容位，供宿主机旧版调用平滑过渡；活跃保护直接以当前发布根与状态文件为准。
+    _ = journal
+    deploy = deploy.resolve(strict=True)
     releases = deploy / 'releases'
-    current = str((deploy / 'current').resolve(strict=True))
-    state = json.loads(journal.read_text())
-    require(state.get('phase') == 'active', 'Folio 仍待恢复')
+    require(releases.is_dir() and not releases.is_symlink() and releases.resolve() == releases, '发布目录不安全')
     for name in ['app-pending', 'frontend-pending', 'stoka-retirement-pending.json', 'folio-v2-pending.json']:
         require(not (deploy / name).exists(), '仍有待恢复发布')
-    require(planner.is_file() and not planner.is_symlink(), '缺少正式引用规划器')
-    release_meta_path = Path(current) / '.trada-release.json'
-    current_commit = None
-    if release_meta_path.is_file():
-        release_meta = json.loads(release_meta_path.read_text())
-        if isinstance(release_meta, dict) and isinstance(release_meta.get('source'), dict):
-            current_commit = release_meta['source'].get('commit')
-    fence_active = folio_fence is not None and folio_fence.exists()
-    if fence_active or not current_commit:
-        commit = state['commit']
-        command = ['node', str(planner), 'plan', str(deploy), str(journal), commit]
-    else:
-        commit = current_commit
-        command = ['node', str(planner), 'plan', str(deploy), str(journal), commit, '--allow-historical-journal']
-    output = subprocess.run(command, check=True, capture_output=True, text=True)
-    plan = json.loads(output.stdout)
-    require(plan.get('current') == current and plan.get('commit') == commit, '引用规划锚点改变')
+
+    current_path = (deploy / 'current').resolve(strict=True)
+    require(current_path.parent == releases and RELEASE_NAME.fullmatch(current_path.name) and current_path.is_dir(), 'current 越界或失效')
+    current = str(current_path)
+    current_commit = read_release_commit(current_path)
+
     roots = {current}
-    for row in plan['protected']:
-        root = Path(row['root'])
-        require(root.parent == releases and root.resolve() == root and root.is_dir(), '保护根越界或失效')
-        roots.add(str(root))
+
+    def retain(candidate, label):
+        require(isinstance(candidate, str) and os.path.isabs(candidate) and os.path.normpath(candidate) == candidate, f'{label}路径非法')
+        target = Path(candidate)
+        if target.parent == releases:
+            require(RELEASE_NAME.fullmatch(target.name) and target.is_dir() and not target.is_symlink() and target.resolve() == target, f'{label}越界或失效')
+            roots.add(str(target))
+
+    retained_file = current_path / '.trada-retained-backend-roots'
+    if retained_file.exists():
+        require(retained_file.is_file() and not retained_file.is_symlink() and retained_file.resolve() == retained_file, '后端依赖清单不安全')
+        for line in retained_file.read_text().splitlines():
+            if line:
+                retain(line, '后端前驱根')
+
+    overlay_file = deploy / 'frontend-source.json'
+    if overlay_file.exists():
+        overlay = read_regular_json(overlay_file, '前后端叠加状态')
+        require(isinstance(overlay, dict) and overlay.get('schemaVersion') in (1, 2)
+                and overlay.get('runtimeRelease') == current_path.name, '叠加状态锚点不一致')
+        if current_commit is not None:
+            require(overlay.get('runtimeCommit') == current_commit, '叠加状态提交号不一致')
+        for key in ('backends', 'backendRollbacks'):
+            entries = overlay.get(key) or {}
+            require(isinstance(entries, dict), f'叠加状态 {key} 非法')
+            for entry in entries.values():
+                require(isinstance(entry, dict) and isinstance(entry.get('root'), str)
+                        and Path(entry['root']).parent == releases, '叠加后端根越界')
+                retain(entry['root'], '叠加后端或回滚根')
+        frontends = overlay.get('frontends') or {}
+        require(isinstance(frontends, dict), '叠加前端状态非法')
+        frontend_commits = set()
+        for entry in frontends.values():
+            require(isinstance(entry, dict) and isinstance(entry.get('commit'), str)
+                    and SHA.fullmatch(entry['commit']), '叠加前端提交号非法')
+            frontend_commits.add(entry['commit'])
+        if frontend_commits:
+            for child in sorted(releases.iterdir()):
+                if child.is_dir() and not child.is_symlink() and RELEASE_NAME.fullmatch(child.name):
+                    if read_release_commit(child) in frontend_commits:
+                        roots.add(str(child))
+
+    for tooling_name in ('tooling-source.json', 'tooling-source.previous.json'):
+        tooling_file = deploy / tooling_name
+        if not tooling_file.exists():
+            continue
+        state = read_regular_json(tooling_file, '工具层状态')
+        require(isinstance(state, dict) and state.get('schemaVersion') == 1, '工具层状态格式非法')
+        if state.get('runtimeRelease') == current_path.name and (current_commit is None or state.get('runtimeCommit') == current_commit):
+            retain(state.get('toolRoot'), '工具层发布根')
+
     pattern = re.escape(str(releases)) + r'/[A-Za-z0-9._-]+'
     # 运行进程包括 cwd、参数和已映射库，补足手工进程及实际运行的旧依赖。
     for proc in proc_root.glob('[0-9]*'):
@@ -78,14 +133,14 @@ def references(deploy, journal, *, planner=Path('/usr/local/libexec/shared-maint
             fmt = '{{json .Mounts}}|{{index .Config.Labels "com.docker.compose.project.working_dir"}}|{{index .Config.Labels "com.docker.compose.project.config_files"}}'
             raw = subprocess.run(['docker', 'inspect', '--format', fmt, *ids], check=True, capture_output=True, text=True).stdout
             roots.update(re.findall(pattern, raw))
-    # 仅展开受保护根的后端库存，不把每个历史目录的自引用当成运行引用。
-    # 历史成功/失败闭包由原规划器判定，不递归 ordinary predecessor 的整条历史。
-    pattern = re.escape(str(releases)) + r'/[A-Za-z0-9._-]+'
+
+    # 仅展开受保护根的后端库存与内部符号链接，不把每个历史目录的自引用当成运行引用。
     seen = set()
     while roots - seen:
         root = Path(next(iter(roots - seen)))
         seen.add(str(root))
-        # 已保留代码内的真实链接也是依赖边；不跟随目录链接扫描业务数据。
+        if not root.is_dir():
+            continue
         for directory, dirs, files in os.walk(root, followlinks=False):
             for name in dirs + files:
                 entry = Path(directory) / name
@@ -107,7 +162,7 @@ def references(deploy, journal, *, planner=Path('/usr/local/libexec/shared-maint
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--deploy-root', required=True, type=Path)
-    p.add_argument('--journal', required=True, type=Path)
+    p.add_argument('--journal', type=Path, default=None, help='已退役的兼容参数，保留供宿主机脚本平滑过渡')
     p.add_argument('--lines', action='store_true')
     args = p.parse_args()
     roots = sorted(references(args.deploy_root, args.journal))

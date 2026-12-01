@@ -151,8 +151,6 @@ rollback_running=0
 termination_signal=""
 nginx_mutated=0
 maintenance_active=0
-# This helper only defines guarded cutover functions; sourcing does not mutate state.
-source "$incoming_release/trada/tooling/scripts/ops/folio-read-model-deploy.sh"
 maintenance_activation_failed=0
 stoka_env_mutated=0
 previous_stoka_container=""
@@ -579,7 +577,6 @@ assert_stoka_deploy_locks_held() {
     return 1
   fi
   wait_for_lock_marker "$marker" || return 1
-  if [[ "${stoka_projection_phase:-0}" == 1 ]]; then verify_stoka_projection_locks assert; fi
 }
 
 wait_for_systemd() {
@@ -937,21 +934,10 @@ prepare_trada_maintenance() {
     echo 'Live Nginx site is required to build the bounded Trada maintenance gate.' >&2
     return 1
   }
-  if [[ -n "$folio_read_model_recovery_expected" ]]; then
-    # The live site is already the verified maintenance gate. Reuse its exact
-    # bytes; the normal generator rejects an existing reserved gate by design.
-    node "$release_root/trada/tooling/scripts/ops/create-trada-maintenance-nginx.mjs" \
-      "$release_root/docs/ops/nginx-trada-dual-app.conf" "$maintenance_candidate"
-  else
-    node "$release_root/trada/tooling/scripts/ops/create-trada-maintenance-nginx.mjs" \
-      "$nginx_readable_snapshot" "$maintenance_candidate"
-  fi
-  local verifier_args=(--allow-maintenance-gate)
-  if [[ -n "$folio_read_model_recovery_expected" ]]; then
-    verifier_args+=(--allow-live-maintenance-gate)
-  fi
+  node "$release_root/trada/tooling/scripts/ops/create-trada-maintenance-nginx.mjs" \
+    "$nginx_readable_snapshot" "$maintenance_candidate"
   node "$release_root/trada/tooling/scripts/ops/verify-preserved-nginx-locations.mjs" \
-    "$nginx_readable_snapshot" "$maintenance_candidate" "${verifier_args[@]}"
+    "$nginx_readable_snapshot" "$maintenance_candidate" --allow-maintenance-gate
 }
 
 activate_trada_maintenance() {
@@ -1012,7 +998,6 @@ verify_previous_services() {
 }
 
 rollback_deployment() {
-  [[ "${stoka_projection_phase_attempted:-0}" == 0 ]] || { echo "Projection phase entered; preserve candidate and database for recovery." >&2; return 1; }
   [[ "$rollback_running" == 1 ]] && return 1
   rollback_running=1
   set +e
@@ -1268,9 +1253,7 @@ handle_exit() {
   terminate_stoka_guard_child
   # Atomic current is authoritative if a signal arrived just after rename.
   if [[ -L "$current_release_link" && "$(readlink -f "$current_release_link")" == "$release_root" ]]; then deployment_committed=1; fi
-  if [[ "$status" != 0 && "$folio_read_model_fenced" == 1 && "$deployment_committed" != 1 ]]; then
-    folio_read_model_preserve_failure || status=1
-  elif [[ "$status" != 0 && "$maintenance_activation_failed" == 1 && "$deployment_committed" != 1 ]]; then
+  if [[ "$status" != 0 && "$maintenance_activation_failed" == 1 && "$deployment_committed" != 1 ]]; then
     echo 'Maintenance activation failed before application mutation; refusing rollback mutations and retaining evidence.' >&2
     status=1
   elif [[ "$status" != 0 && "$migration_release" == 1 && "$maintenance_active" == 1 && "$deployment_committed" != 1 ]]; then
@@ -1289,9 +1272,7 @@ handle_exit() {
       status=1
     fi
   fi
-  if [[ "$status" != 0 && "$folio_read_model_fenced" == 1 && "$deployment_committed" != 1 ]]; then
-    echo "Read-model candidate and rollback evidence retained at $release_root and $rollback_root" >&2
-  elif [[ "$status" != 0 && "$deployment_interrupted" == 1 && "$mutation_started" == 1 && "$deployment_committed" != 1 ]]; then
+  if [[ "$status" != 0 && "$deployment_interrupted" == 1 && "$mutation_started" == 1 && "$deployment_committed" != 1 ]]; then
     echo "Interruption evidence retained for ${termination_signal:-unknown-signal} at $rollback_root; release retained at $release_root" >&2
   elif [[ "$status" != 0 && "$maintenance_activation_failed" == 1 && "$deployment_committed" != 1 ]]; then
     echo "Maintenance activation evidence retained at $rollback_root; release retained at $release_root" >&2
@@ -1330,21 +1311,6 @@ fi
 # cutover must be recovered before either path can touch the active deployment.
 [[ ! -e "$deploy_root/app-pending" && ! -L "$deploy_root/app-pending" ]] || { echo 'Interrupted App release requires recovery before deployment.' >&2; exit 1; }
 [[ ! -e "$deploy_root/frontend-pending" ]] || { echo 'Interrupted frontend release requires recovery before deployment.' >&2; exit 1; }
-folio_read_model_preflight
-if [[ -n "$folio_read_model_recovery_expected" ]]; then
-  folio_read_model_verify_failed_topology
-  # The current symlink is the old logical release, while all inspected
-  # services, images and static files belong to the failed candidate.
-  # Keep that distinction alongside the new backup/rollback evidence.
-  (umask 077
-    printf 'schemaVersion=1\nlogicalCurrent=%s\nfailedCommit=%s\nfailedRelease=%s\nproof=systemd,docker,static-bytes,postgres,maintenance\n' \
-      "$previous_active_release" "$folio_read_model_recovery_expected" "$folio_read_model_failed_release" \
-      > "$rollback_root/folio-recovery-topology.txt")
-  if [[ ! -f "$release_root/.trada-tools-only" ]]; then
-    node "$release_root/trada/tooling/scripts/ops/tooling-release-state.mjs" proof \
-      "$deploy_root" "$previous_active_release" "$confirmed_release_head"
-  fi
-fi
 # All release modes require current maintenance/backup coverage, including tools-only.
 # This is read-only: it neither runs retention nor creates/restores a backup.
 sudo node "$release_root/trada/tooling/scripts/ops/verify-release-coverage.mjs" "$release_root" --installed
@@ -1364,7 +1330,6 @@ fi
 source "$release_root/trada/tooling/scripts/ops/deploy-app-remote.sh"
 source "$release_root/trada/tooling/scripts/ops/deploy-frontend-remote.sh"
 try_frontend_release
-folio_read_model_require_backend_mode
 try_app_release
 [[ -f "$release_root/.trada-force-full" ]] || { echo 'Full release requires explicit --full; no automatic scope widening.' >&2; exit 1; }
 node "$release_root/trada/tooling/scripts/ops/frontend-release-artifacts.mjs" candidate-paths "$label_web_root" \
@@ -1384,9 +1349,6 @@ node "$release_root/trada/tooling/scripts/ops/frontend-release-artifacts.mjs" ca
   "$seal_sqlite_path" "$expenses_sqlite_path" "$calculator_sqlite_path" "$folio_sqlite_path" \
   "$label_sqlite_path" "$buttercheck_sqlite_path" "$nginx_site"
 node "$release_root/trada/tooling/scripts/ops/frontend-release-artifacts.mjs" retained-backends "$previous_active_release" "$deploy_root/frontend-source.json" > "$release_root/.trada-retained-backend-roots"
-if [[ -n "$folio_read_model_failed_release" ]]; then
-  printf '%s\n' "$folio_read_model_failed_release" >> "$release_root/.trada-retained-backend-roots"
-fi
 [[ -r "$stoka_env_file" ]] || { echo "Stoka production env is not readable" >&2; exit 1; }
 sudo bash -c '
 set -euo pipefail
@@ -1812,7 +1774,6 @@ feishu_identity_service_uid="$(id -u ubuntu)"
 acquire_identity_lifecycle_lock
 feishu_identity_state="$(preflight_feishu_identity_storage)"
 preflight_passauth_production_env
-folio_read_model_probe_preflight
 preflight_expenses_production_env
 preflight_richer_production_env
 sudo test -s "$formdesk_auth_bridge_env_file" || { echo 'FormDesk auth bridge env must exist before deployment' >&2; exit 1; }
@@ -2171,12 +2132,8 @@ if sudo test -e "$nginx_site"; then
   sudo cp -p -- "$nginx_site" "$rollback_root/nginx.site"
   previous_nginx_present=1
   (umask 077; sudo cat -- "$rollback_root/nginx.site" > "$nginx_readable_snapshot")
-  nginx_preflight_args=(--allow-managed-location-additions)
-  if [[ -n "$folio_read_model_recovery_expected" ]]; then
-    nginx_preflight_args+=(--allow-live-maintenance-gate)
-  fi
   node "$release_root/trada/tooling/scripts/ops/verify-preserved-nginx-locations.mjs" \
-    "$nginx_readable_snapshot" "$release_root/docs/ops/nginx-trada-dual-app.conf" "${nginx_preflight_args[@]}"
+    "$nginx_readable_snapshot" "$release_root/docs/ops/nginx-trada-dual-app.conf" --allow-managed-location-additions
 fi
 
 previous_stoka_container="$(sudo env STOKA_STATIC_PARENT="$stoka_static_parent" docker compose -p "$stoka_project" --env-file "$stoka_env_file" -f "$previous_active_release/backend/apps/stoka/docker-compose.yml" ps -q app)"
@@ -2234,10 +2191,6 @@ elif sudo test -e "$systemd_unit_dir/calculator.service"; then
 fi
 if sudo systemctl is-active --quiet trada-folio; then
   wait_for_http_status baseline-folio http://127.0.0.1:8797/api/bootstrap '401'
-elif [[ -n "$folio_read_model_recovery_expected" ]]; then
-  # An exact journal and PID-zero preflight established the intentionally
-  # stopped failed candidate. No other release gets this exception.
-  :
 elif sudo test -e "$systemd_unit_dir/trada-folio.service"; then
   echo 'Existing Folio unit is inactive; refusing deployment.' >&2
   exit 1
@@ -2495,8 +2448,6 @@ checkpoint after-richer-backup
 run_with_stoka_lock_watchdog create_quiesced_deployment_backup
 assert_stoka_deploy_locks_held
 checkpoint after-quiesced-backup
-if [[ "$folio_read_model_requested" == 1 ]]; then folio_read_model_fenced=1; fi
-run_with_stoka_lock_watchdog folio_read_model_prepare
 swap_web_root "$passauth_web_root" "$passauth_stage" "$passauth_old" passauth_swapped
 checkpoint after-passauth-swap
 swap_web_root "$trada_selector_root" "$selector_stage" "$selector_old" selector_swapped
@@ -2619,8 +2570,6 @@ run_with_stoka_lock_watchdog wait_for_http_status stoka http://127.0.0.1:3000/ap
 run_with_stoka_lock_watchdog verify_postgres_runtime
 assert_stoka_deploy_locks_held
 checkpoint consumers-healthy
-folio_read_model_allow_projections
-run_with_stoka_lock_watchdog folio_primary_initialize
 run_with_stoka_lock_watchdog sudo systemctl restart trada-folio
 run_with_stoka_lock_watchdog wait_for_systemd trada-folio
 run_with_stoka_lock_watchdog wait_for_http_status folio http://127.0.0.1:8797/api/bootstrap '401'
@@ -2630,7 +2579,6 @@ run_with_stoka_lock_watchdog wait_for_systemd trada-pacta
 run_with_stoka_lock_watchdog wait_for_http_status pacta http://127.0.0.1:8800/api/bootstrap '401'
 run_with_stoka_lock_watchdog wait_for_http_status pacta-health http://127.0.0.1:8800/api/health '200'
 checkpoint pacta-started
-run_with_stoka_lock_watchdog folio_read_model_verify_ready
 run_with_stoka_lock_watchdog record_full_backend_baseline
 # Delegation contract: bash trada/tooling/scripts/ops/install-nginx-config.sh
 maintenance_active=0
@@ -2696,13 +2644,7 @@ if ! release_stoka_deploy_locks; then
   echo 'Production release is committed and healthy, but Stoka deployment-lock cleanup needs operator attention; rollback was not attempted.' >&2
   exit 1
 fi
-if [[ "$folio_read_model_requested" == 1 ]]; then
-  if ! folio_read_model_cleanup_releases; then
-    echo 'Release committed; bounded source cleanup needs attention. Fence and recovery evidence remain intact.' >&2
-    exit 1
-  fi
-  echo "Read-model release committed; obsolete committed sources retired; durable fence and recovery evidence retained."
-elif ! cleanup_success_artifacts; then
+if ! cleanup_success_artifacts; then
   echo 'Release committed, but bounded rollback artifact cleanup needs operator attention.' >&2
   exit 1
 fi

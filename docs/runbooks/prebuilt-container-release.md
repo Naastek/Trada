@@ -31,11 +31,11 @@ Docker classic 的 inspect ID 与 containerd 的 manifest/index ID 含义不同�
 在 H 的 clean checkout 中，使用已核对的 bundle 目录和可信 manifest SHA：
 
 ```bash
-npm run deploy:production -- --confirm-production-head "$H" --folio-read-model \
+npm run deploy:production -- --confirm-production-head "$H" --full \
   --prebuilt-images "$BUNDLE" --prebuilt-manifest-sha256 "$MANIFEST_SHA"
 ```
 
-普通完整发布可将 `--folio-read-model` 换为 `--full`，前提是任务授权与原有清理策略允许。当前主档切换须使用 read-model 模式以保留其恢复证据。镜像入口另支持显式 `--app stoka` / `--app richer`；不支持 tools-only 或镜像隐式 auto 模式。显式请求中任何缺失/空值/身份失败均停止，绝不回退生产 Docker build。
+镜像入口支持显式 `--full` 或 `--app stoka` / `--app richer`；不支持 tools-only 或镜像隐式 auto 模式。显式请求中任何缺失/空值/身份失败均停止，绝不回退生产 Docker build。
 
 两份传输压缩包在导入前同时存在，容量测量必须计入总量。两候选绑定成功后只删除此次上传的两个压缩包；manifest、请求摘要、成功收据和耐久 attempt journal 留在 `.trada-deploy/prebuilt-imports/<release-id>/`，独立于失败 release 目录的清理。新建临时 import tag 在候选绑定后移除，既有相同 tag 保留；从不按 image ID 删除共享层，不运行 prune。
 

@@ -438,7 +438,7 @@ prune_trada_checkpoints() {
   declare -A backup_coverage=() quiesced_coverage=() checkpoint_incomplete=()
   local release id row name sha unique_count=0 evidence kind keys eligibility coverage pair quiesced scan
   # 用运行/恢复闭包替代“全部发布目录存在即保护同名检查点”。
-  scan="$(python3 -B /usr/local/libexec/shared-maintenance/trada-release-references.py --deploy-root /opt/trada/.trada-deploy --journal /var/lib/trada-folio-cutover/pending.json --lines)" || fail 'Trada live/recovery reference plan failed'
+  scan="$(python3 -B /usr/local/libexec/shared-maintenance/trada-release-references.py --deploy-root /opt/trada/.trada-deploy --lines)" || fail 'Trada live/recovery reference plan failed'
   while IFS= read -r release; do
     [[ -n "$release" ]] || continue
     id="$(basename "$release")"

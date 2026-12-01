@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { createServer } from 'node:http'
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { extname, join, resolve } from 'node:path'
 import { after, test } from 'node:test'
 import { build } from 'vite'
@@ -13,7 +14,7 @@ const fixtures: string[] = []
 after(async () => { await Promise.all(fixtures.map((root) => rm(root, { recursive: true, force: true }))) })
 
 test('all runtime Apps use one hashed classic script at their manifest base path', () => {
-  assert.equal(RUNTIME_ENABLED_APPS.length, 10)
+  assert.equal(RUNTIME_ENABLED_APPS.length, 11)
   const hash = createHash('sha256').update(THEME_BOOT_SOURCE).digest('hex').slice(0, 12)
   assert.equal(themeBootAssetName(), `assets/theme-boot.${hash}.js`)
   assert.notEqual(themeBootAssetName(`${THEME_BOOT_SOURCE}// changed\n`), themeBootAssetName())
@@ -76,7 +77,7 @@ test('runtime Apps leave brand and sidebar preset definitions in shared tokens',
 })
 
 async function buildFixture(appKey: RuntimeEnabledAppKey) {
-  const root = await mkdtemp(join(process.cwd(), '.codex-local', `theme-boot-${appKey}-`))
+  const root = await mkdtemp(join(tmpdir(), `trada-theme-boot-${appKey}-`))
   fixtures.push(root)
   await writeFile(join(root, 'index.html'), '<!doctype html><html><head><meta charset="utf-8"><title>Fixture</title></head><body><div id="root"></div><script type="module" src="./main.js"></script></body></html>')
   await writeFile(join(root, 'main.js'), "import './style.css'; document.querySelector('#root').textContent = 'ready'\n")
@@ -85,7 +86,7 @@ async function buildFixture(appKey: RuntimeEnabledAppKey) {
   return join(root, 'dist')
 }
 
-test('ten Vite outputs serve the same hashed script over local production-layout HTTP', async () => {
+test('all runtime Vite outputs serve the same hashed script over local production-layout HTTP', async () => {
   const name = themeBootAssetName()
   const nginx = await readFile(new URL('../../../docs/ops/nginx-trada-dual-app.conf', import.meta.url), 'utf8')
   const outputs = new Map<string, { directory: string; csp: string }>()

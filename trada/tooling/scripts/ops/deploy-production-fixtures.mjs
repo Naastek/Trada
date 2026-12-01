@@ -17,7 +17,7 @@ export const realGit = execFileSync('bash', ['-lc', 'command -v git'], { encodin
 
 export const productionHead = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
 
-export const deploymentHelpers = ['prebuilt-container-bundle.py', '../verification-dependencies.mjs', '../path-ownership.mjs', 'release-dependency-context.mjs', 'frontend-release-plan.mjs', 'frontend-release-artifacts.mjs', 'frontend-release-build.mjs', 'release-build-runner.mjs', 'deploy-frontend-remote.sh', 'verify-candidate-source.mjs', 'app-release-plan.mjs', 'app-release-bundle.mjs', 'app-release-build.mjs', 'app-release-runtime.mjs', 'container-runtime-proof.mjs', 'app-release-schema.mjs', 'tooling-release-state.mjs', 'create-app-maintenance-nginx.mjs', 'deploy-app-remote.sh', 'create-deploy-backups.mjs', 'prepare-capability-env.mjs', 'verify-release-coverage.mjs', 'release-coverage.json', 'backup-integrity.mjs', 'create-trada-maintenance-nginx.mjs', 'verify-preserved-nginx-locations.mjs', 'trada-maintenance-page.mjs', 'install-nginx-config.sh', 'passauth-production-preflight.mjs', 'feishu-identity-storage.mjs', 'feishu-identity-lifecycle.mjs', 'bootstrap-feishu-identity.mjs', 'expenses-production-preflight.mjs', 'folio-read-model-cutover.mjs', 'folio-read-model-deploy.sh', 'folio-release-retention.mjs', 'stoka-projection-lock.py', 'folio-read-model-probe.mjs', 'public-static-files.mjs', 'folio-runtime-fence.mjs']
+export const deploymentHelpers = ['prebuilt-container-bundle.py', '../verification-dependencies.mjs', '../path-ownership.mjs', 'release-dependency-context.mjs', 'frontend-release-plan.mjs', 'frontend-release-artifacts.mjs', 'frontend-release-build.mjs', 'release-build-runner.mjs', 'deploy-frontend-remote.sh', 'verify-candidate-source.mjs', 'app-release-plan.mjs', 'app-release-bundle.mjs', 'app-release-build.mjs', 'app-release-runtime.mjs', 'container-runtime-proof.mjs', 'app-release-schema.mjs', 'tooling-release-state.mjs', 'create-app-maintenance-nginx.mjs', 'deploy-app-remote.sh', 'create-deploy-backups.mjs', 'prepare-capability-env.mjs', 'verify-release-coverage.mjs', 'release-coverage.json', 'backup-integrity.mjs', 'create-trada-maintenance-nginx.mjs', 'verify-preserved-nginx-locations.mjs', 'trada-maintenance-page.mjs', 'install-nginx-config.sh', 'passauth-production-preflight.mjs', 'feishu-identity-storage.mjs', 'feishu-identity-lifecycle.mjs', 'bootstrap-feishu-identity.mjs', 'expenses-production-preflight.mjs', 'public-static-files.mjs']
 
 export async function copyDeploymentHelpers(destination) {
   await mkdir(destination, { recursive: true })
@@ -465,7 +465,7 @@ sys.exit("deployment flock was not held")' "$candidate_root/../../deploy.lock"
         exec "${process.execPath}" "$@"
       fi
       [[ "\${2:-}" != nginx ]] || exec "${process.execPath}" "$@" ;;
-    *folio-read-model-cutover.mjs|-e|-p) exec "${process.execPath}" "$@" ;;
+    -e|-p) exec "${process.execPath}" "$@" ;;
     --input-type=module) [[ "\${2:-}" != -e ]] || exec "${process.execPath}" "$@" ;;
   esac
 fi

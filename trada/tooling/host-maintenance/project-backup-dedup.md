@@ -85,7 +85,7 @@ sudo python3 -B /usr/local/libexec/shared-maintenance/project-backup-dedup.py ch
 
 ## 发布代码冷归档与引用边界
 
-`trada-release-references.py` 复用正式 Folio/前后端/tooling 规划器的当前、上一、未闭环失败及 overlay 引用，再合并进程 cwd/参数/映射、Nginx、systemd 配置、Web 链接、容器挂载及 Compose 路径，最后展开所有受保护根的后端库存和符号链接依赖。只有未被该闭包引用的历史根才能处理。历史目录自己的后端库存不再成为永久自引用；未加载的隐藏 systemd 暂存副本也不作为运行配置。
+`trada-release-references.py` 直接基于当前发布根（`current`）、`.trada-retained-backend-roots`、前后端叠加状态（`frontend-source.json`）与工具层状态（`tooling-source*.json`）收集保护根，再合并进程 cwd/参数/映射、Nginx、systemd 配置、Web 链接、容器挂载及 Compose 路径，最后展开所有受保护根的后端库存和符号链接依赖。只有未被该闭包引用的历史根才能处理。历史目录自己的后端库存不再成为永久自引用；未加载的隐藏 systemd 暂存副本也不作为运行配置。
 
 `retired-dependencies.py` 的本轮旧代码整理已将三份依赖、一百四十个编译目录和已核对 Git blob 的历史源码冷存入 **Trada 自己的仓库**。各根的 `.trada-cold-artifacts.json` / `.trada-cold-sources.json` 与私有状态目录内 `code-archive-*.json` / `source-archive-*.json` 记录快照、清单路径及摘要。全部物化后核对字节、权限、uid/gid、链接，再完整读取仓库、复核实时引用，才清展开副本。私有、数据库、上传、配置及无法核对的文件原地保留，旧根未整体删除。
 

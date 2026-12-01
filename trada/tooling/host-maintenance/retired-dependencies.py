@@ -280,7 +280,7 @@ def archive_verified_sources(deploy, journal, repository, reference_reader=refer
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--deploy-root', required=True, type=Path)
-    p.add_argument('--journal', required=True, type=Path)
+    p.add_argument('--journal', type=Path, default=None)
     p.add_argument('--release')
     p.add_argument('--migrate-report', action='append', type=Path)
     p.add_argument('--archive-sources', action='store_true')

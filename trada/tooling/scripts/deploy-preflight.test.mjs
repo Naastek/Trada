@@ -14,7 +14,7 @@ import {
 } from './ops/deploy-preflight.mjs'
 
 const SHA = 'a'.repeat(40)
-const production = { online: true, releaseCommit: SHA, journal: null, maintenanceGates: 0, deployLockUsers: 0 }
+const production = { online: true, releaseCommit: SHA, maintenanceGates: 0, deployLockUsers: 0 }
 
 test('actual Nginx and symlink blockers do not suggest an executable release', () => {
   const reasons = ['nginx-config-changed', 'changed-symbolic-link']
@@ -47,12 +47,11 @@ test('parses quoted and exported deploy environment values', () => {
 })
 
 test('parses the tab-separated production state', () => {
-  const state = parseRemoteState([SHA, '/opt/trada/current', 'active', SHA, '0', '0'].join('\t') + '\n')
+  const state = parseRemoteState([SHA, '/opt/trada/current', '0', '0'].join('\t') + '\n')
   assert.equal(state.releaseCommit, SHA)
-  assert.deepEqual(state.journal, { phase: 'active', commit: SHA })
+  assert.equal(state.releasePath, '/opt/trada/current')
   assert.equal(state.maintenanceGates, 0)
   assert.equal(state.deployLockUsers, 0)
-  assert.equal(parseRemoteState([SHA, '/opt/trada/current', '', '', '0', '0'].join('\t')).journal, null)
 })
 
 
@@ -101,31 +100,10 @@ test('shared and dependency full plans need no receipt or confirmation flag', ()
   assert.doesNotMatch(result.command,/reviewed|confirm-risky/)
 })
 
-test('migration plan uses one confirmation and retains the existing runtime mode', () => {
-  const result=suggestDeployCommand({plan:{mode:'full',apps:['stoka'],reasons:[],requiresConfirmation:true},production:{...production,journal:{phase:'active',commit:SHA}},metadataError:null,dirty:false,baseline:SHA})
-  assert.equal(result.ready,true)
-  assert.ok(result.command.endsWith(' --folio-read-model --confirm-risky-change'))
-})
-
-test('core-pg production with historical active journal suggests normal --full instead of retired --folio-read-model', () => {
-  const parsed = parseRemoteState([SHA, '/opt/trada/current', 'active:core-pg', SHA, '0', '0'].join('\t') + '\n')
-  assert.deepEqual(parsed.journal, { phase: 'active', commit: SHA, corePg: true })
-  const result = suggestDeployCommand({
-    plan: { mode: 'full', apps: [], reasons: ['shared-runtime-changed'] },
-    production: { ...production, journal: parsed.journal },
-    metadataError: null,
-    dirty: false,
-    baseline: SHA,
-  })
+test('migration plan uses --full with one confirmation flag', () => {
+  const result = suggestDeployCommand({ plan: { mode: 'full', apps: ['stoka'], reasons: [], requiresConfirmation: true }, production, metadataError: null, dirty: false, baseline: SHA })
   assert.equal(result.ready, true)
-  assert.ok(result.command.endsWith(' --full'))
-  assert.doesNotMatch(result.command, /--folio-read-model/)
-})
-
-test('failed runtime journal requires recovery even for a normal full plan', () => {
-  const result=suggestDeployCommand({plan:{mode:'full',apps:[],reasons:[]},production:{...production,journal:{phase:'recovery-required',commit:SHA}},metadataError:null,dirty:false,baseline:SHA})
-  assert.equal(result.ready,false)
-  assert.deepEqual(result.blockers,['folio-journal-recovery-required'])
+  assert.ok(result.command.endsWith(' --full --confirm-risky-change'))
 })
 
 
@@ -156,7 +134,7 @@ test('does not require production deployment for documentation-only changes', ()
 
 test('effective source state is explicit and invalid or absent overlay evidence never becomes a full baseline',()=>{
   const inventory={schemaVersion:1,commit:'b'.repeat(40),nginxHash:'sha256:'+ 'f'.repeat(64),files:{'frontend/apps/calculator/src/App.tsx':'100644:'+SHA}}
-  const prefix=[SHA,'/opt/trada/current','','','0','0']
+  const prefix=[SHA,'/opt/trada/current','0','0']
   assert.deepEqual(parseRemoteState([...prefix,JSON.stringify(inventory)].join('\t')).sourceInventory,inventory)
   assert.equal(parseRemoteState([...prefix,'unavailable'].join('\t')).sourceInventory,null)
   const result=suggestDeployCommand({plan:{mode:'blocked',apps:[],reasons:['production-effective-source-unavailable']},production,metadataError:null,dirty:false,head:SHA})

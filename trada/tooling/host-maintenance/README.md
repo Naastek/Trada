@@ -18,7 +18,7 @@
 
 ## 历史依赖压缩（限本次存量整改）
 
-`retired-dependencies.py` 沿用原任务实现，部署在 `/usr/local/libexec/shared-maintenance/`；只压缩根 `node_modules`，不压缩源码、配置或业务备份。持有既有部署和备份锁，拒绝 pending、非 active journal，以及 current、JSON、后端依赖清单和进程中仍被引用的发布。历史引用保守保留，不擅自宣布失败恢复结束。
+`retired-dependencies.py` 沿用原任务实现，部署在 `/usr/local/libexec/shared-maintenance/`；只压缩根 `node_modules`，不压缩源码、配置或业务备份。持有既有部署和备份锁，拒绝 pending，以及 current、前后端/工具层状态、后端依赖清单和进程中仍被引用的发布。历史引用保守保留，不擅自宣布失败恢复结束。
 
 工具先构建归档并解压到本次临时目录，对比全部普通文件 SHA-256、权限、目录和符号链接，再复核原依赖未变。归档落盘并同步后才移除展开依赖；已有归档时拒绝重做，防止覆盖中断现场。此操作不是共享运行依赖池，也不改变各项目版本约束。
 

@@ -41,13 +41,9 @@ async function prepareConfirmedMigration(fixture) {
     await writeFile(path.join(root, '.trada-release.json'), JSON.stringify({ source: { commit: value.commit, dirty: false } }))
   }
   await writeFile(path.join(candidate, '.trada-confirm-risky-change'), productionHead)
-  await writeFile(path.join(candidate, '.trada-folio-read-model'), '')
   await mkdir(path.join(oldRoot, 'node_modules'), { recursive: true })
   await symlink(path.dirname(createRequire(import.meta.url).resolve('typescript/package.json')), path.join(oldRoot, 'node_modules/typescript'))
-  const cutover = path.join(fixture.root, 'folio-cutover')
-  await mkdir(cutover)
-  await writeFile(path.join(cutover, 'pending.json'), JSON.stringify({ schemaVersion: 1, phase: 'active', runtimeMode: 'primary', primaryBackupInitialized: true, commit: previous, sourceIdentity: 'b'.repeat(64), backupDigest: 'c'.repeat(64), releasePath: oldRoot, previousRelease: oldRoot, sqlitePath: path.join(fixture.root, 'folio-data/folio.sqlite'), history: ['prepared', 'initializing', 'validating', 'active'].map(phase => ({ phase })) }))
-  return { candidate, changed, env: { TRADA_TEST_REAL_REVIEW_GATE: '1', TRADA_FOLIO_CUTOVER_DIR: cutover } }
+  return { candidate, changed, env: { TRADA_TEST_REAL_REVIEW_GATE: '1' } }
 }
 
 test('deployment uploads into an isolated incoming tree and validates the full release before live mutation', async () => {
@@ -600,21 +596,19 @@ test('confirmed migration backup failure retains maintenance and evidence in the
   } finally { await rm(fixture.root, { recursive: true, force: true }) }
 })
 
-test('confirmed migration reaches the real Folio fence after both backups', async () => {
+test('confirmed migration completes both backups and commits cleanly', async () => {
   const fixture = await deployFixture()
   try {
     const { env } = await prepareConfirmedMigration(fixture)
     const result = runRemote(fixture, '', env)
-    assert.equal(result.status, 1, result.stdout + result.stderr)
-    assert.match(result.stderr, /Root installation required/)
-    assert.match(result.stderr, /Folio read-model recovery required/)
+    assert.equal(result.status, 0, result.stdout + result.stderr)
+    assert.match(result.stdout, /TRADA_DEPLOY_RESULT full - /)
     const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
     assert.match(log, /flock:acquired/)
     assert.match(log, /--operation production-deploy:test-release/)
     assert.match(log, /--operation production-deploy-quiesced:test-release/)
     await readFile(path.join(fixture.remoteRoot, '.trada-deploy/backups/test-release/backup-manifest.json'))
     await readFile(path.join(fixture.remoteRoot, '.trada-deploy/backups/test-release-quiesced/backup-manifest.json'))
-    await readFile(path.join(fixture.state, 'maintenance-active'))
   } finally { await rm(fixture.root, { recursive: true, force: true }) }
 })
 

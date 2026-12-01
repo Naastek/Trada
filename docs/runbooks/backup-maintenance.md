@@ -24,15 +24,9 @@ Expenses 仅备份 SQLite 中的文字记录、用户归属、权限与必要关
 
 ## 三类备份
 
-### Folio 持久运行模式的源码保留
+### 发布源码引用保护
 
-read-model / primary 完整发布在运行身份核验和 `current` 提交之后写入 `.trada-committed.json`。源码回收仅处理带匹配成功凭据的旧 release，保留当前、上一版本、后台/工具引用，以及未关闭失败候选和其记录的前序依赖。无凭据的历史目录进入复核清单；不能以目录年龄或 journal 中曾到达 `active` 作为自动删除许可。
-
-`folio-release-retention.mjs plan <deploy-root> <journal> <full-commit>` 仅输出只读计划。正式控制器在同一部署锁内生成计划并退役其中的源码目录；清理失败会报告非零退出，但不会回滚已提交服务。journal、启动 guard、primary 原库、数据库备份及 rollback 证据保持原归属，不由源码清理器删除。历史 `previousBindings` 是审计记录，不将所有历史源码永久固定；未关闭失败链仍保护，缺少依赖记录时拒绝清理。
-
-成功源码保留规则不等于整台主机已完成清理。历史无凭据产物、备份配对和镜像标签须分别盘点并取得对应删除授权；其数量和容量必须在运维结果中显式报告，不能称为已自动回收。
-
-Folio 完整发布成功后，还会删除本次控制器生成、路径与当前发布 ID 严格匹配的静态旧树。先检查全部路径再删除；不会扫描或删除其它发布的旧树、失败现场、rollback 记录或镜像标签。
+宿主机维护脚本 `trada-release-references.py --deploy-root /opt/trada/.trada-deploy --lines` 直接基于当前发布根（`current`）、`.trada-retained-backend-roots`、前后端叠加状态（`frontend-source.json`）、工具层状态（`tooling-source*.json`），以及运行进程、Nginx、systemd、Web 符号链接与容器挂载收集活跃与回滚引用；未被引用闭包覆盖的历史目录才允许按授权回收。数据库备份及 rollback 证据保持原归属，不由源码清理器删除。
 
 | 类型 | 用途 | 边界 |
 |---|---|---|

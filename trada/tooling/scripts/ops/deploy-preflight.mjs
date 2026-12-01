@@ -43,7 +43,7 @@ export function parseEnvFile(contents) {
 export function parseRemoteState(stdout) {
   const line = String(stdout || '').trim().split(/\r?\n/).filter(Boolean).at(-1)
   if (!line) throw new Error('production state returned no data')
-  const [releaseCommit, releasePath, journalPhase, journalCommit, maintenanceGates, deployLockUsers, effectiveSource] = line.split('\t')
+  const [releaseCommit, releasePath, maintenanceGates, deployLockUsers, effectiveSource] = line.split('\t')
   if (!/^[a-f0-9]{40}$/.test(releaseCommit || '')) throw new Error('production state returned an invalid release commit')
   let sourceInventory = null
   let sourceError = null
@@ -51,13 +51,10 @@ export function parseRemoteState(stdout) {
     try { sourceInventory = validateInventory(JSON.parse(effectiveSource)) }
     catch { sourceError = 'production-effective-source-unavailable-or-invalid' }
   }
-  const isCorePgJournal = journalPhase === 'active:core-pg'
-  const normalizedPhase = isCorePgJournal ? 'active' : journalPhase
   return {
     ...(effectiveSource ? { sourceInventory, sourceError } : {}),
     releaseCommit,
     releasePath,
-    journal: normalizedPhase ? { phase: normalizedPhase, commit: journalCommit || null, ...(isCorePgJournal ? { corePg: true } : {}) } : null,
     maintenanceGates: Number(maintenanceGates || 0),
     deployLockUsers: Number(deployLockUsers || 0),
   }
@@ -76,17 +73,6 @@ export function remoteStateScript(env, { includeSource = false } = {}) {
     'deploy_root='+shellQuote(deployRoot),
     'release_path="$(readlink -f \"$deploy_root/current\")"',
     'release_commit="$(sudo node -e \'console.log(require(process.argv[1]).source.commit)\' "$release_path/.trada-release.json")"',
-    'journal_phase=""',
-    'journal_commit=""',
-    'folio_env_file='+shellQuote(env.TRADA_FOLIO_ENV_FILE || '/etc/trada/folio.env'),
-    'if sudo test -f /var/lib/trada-folio-cutover/pending.json; then',
-    '  journal="$(sudo node -e \'const j=require(process.argv[1]);console.log(j.phase+" "+j.commit)\' /var/lib/trada-folio-cutover/pending.json)"',
-    '  journal_phase="$(printf %s "$journal" | cut -d" " -f1)"',
-    '  journal_commit="$(printf %s "$journal" | cut -d" " -f2)"',
-    '  if [[ "$journal_phase" == active ]] && sudo test -f "$folio_env_file" && sudo grep -Eq "^[[:space:]]*(export[[:space:]]+)?DATABASE_URL=.+" "$folio_env_file" && ! sudo test -e /etc/systemd/system/trada-folio.service.d/90-read-model-fence.conf; then',
-    '    journal_phase="active:core-pg"',
-    '  fi',
-    'fi',
     'maintenance="$(sudo grep -rl TRADA_MAINTENANCE_GATE /etc/nginx/sites-enabled 2>/dev/null | wc -l | tr -d " " || true)"',
     'lock_users="$(sudo fuser /opt/trada/.trada-deploy/deploy.lock 2>/dev/null | wc -w | tr -d " " || true)"',
     ...(includeSource ? [
@@ -96,8 +82,8 @@ export function remoteStateScript(env, { includeSource = false } = {}) {
       '  [[ -z "$retained" ]] || tool_root="$retained"',
       '  if inventory="$(node "$tool_root/trada/tooling/scripts/ops/frontend-release-artifacts.mjs" source-inventory "$release_path" "$deploy_root/frontend-source.json" '+roots.map(shellQuote).join(' ')+' 2>/dev/null)"; then source_json="$inventory"; fi',
       'fi',
-      'printf "%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\n" "$release_commit" "$release_path" "$journal_phase" "$journal_commit" "$maintenance" "$lock_users" "$source_json"',
-    ] : ['printf "%s\\t%s\\t%s\\t%s\\t%s\\t%s\\n" "$release_commit" "$release_path" "$journal_phase" "$journal_commit" "$maintenance" "$lock_users"']),
+      'printf "%s\\t%s\\t%s\\t%s\\t%s\\n" "$release_commit" "$release_path" "$maintenance" "$lock_users" "$source_json"',
+    ] : ['printf "%s\\t%s\\t%s\\t%s\\n" "$release_commit" "$release_path" "$maintenance" "$lock_users"']),
   ].join('\n')
 }
 
@@ -132,12 +118,6 @@ export function readProductionState({ offline = false, includeSource = false, en
   }
 }
 
-function describeJournal(journal) {
-  if (!journal) return 'none'
-  return journal.phase + (journal.commit ? ' @ ' + journal.commit.slice(0, 8) : '')
-}
-
-
 // A migration or seed file counts as relocated when every significant line
 // already exists in another baseline file of the same App. New SQL or seed rows
 // cannot satisfy that, so a real schema or data change still needs review.
@@ -158,14 +138,12 @@ function relocatedMigrationPaths(baselineCommit, head, changedPaths, manifest) {
   return relocated
 }
 
-export function suggestDeployCommand({ plan, production, metadataError, dirty, baseline, head = baseline }) {
+export function suggestDeployCommand({ plan, metadataError, dirty, baseline, head = baseline }) {
   if (dirty) return { ready: false, blockers: ['工作区不干净：先提交或切换到干净 worktree'], maintenance: false }
   if (metadataError) return { ready: false, blockers: [metadataError], hint: '核对构建版本身份与目标提交', maintenance: false }
   if (!plan) return { ready: false, blockers: ['无法计算发布范围（缺少生产基线）'], maintenance: false }
   if (plan.mode === 'full') {
-    if (production.journal && production.journal.phase !== 'active') return { ready: false, blockers: ['folio-journal-recovery-required'], hint: '先恢复已有失败记录，不要删除 journal。', maintenance: false }
-    const command = 'npm run deploy:production -- --confirm-production-head ' + head
-      + (production.journal && !production.journal.corePg ? ' --folio-read-model' : ' --full')
+    const command = 'npm run deploy:production -- --confirm-production-head ' + head + ' --full'
       + (plan.requiresConfirmation ? ' --confirm-risky-change' : '')
     return { ready: true, command, message: plan.requiresConfirmation
       ? '迁移或 seed 变化：说明影响并取得一次人工确认后使用此命令；无需生成审查记录。'
@@ -173,7 +151,6 @@ export function suggestDeployCommand({ plan, production, metadataError, dirty, b
   }
   if (plan.mode === 'noop') return { ready: true, command: null, message: '无运行代码变化，无需生产发布。', maintenance: false }
   if (plan.mode === 'tooling') return { ready: true, command: 'npm run deploy:production -- --confirm-production-head ' + head + ' --tools-only', message: '仅发布工具变更。', maintenance: false }
-  if (plan.mode === 'frontend' && production.journal && production.journal.phase !== 'active') return { ready: false, blockers: ['folio-journal-recovery-required'], hint: '先恢复 Folio 保护记录，再发布前端；不得删除 journal。', maintenance: false }
   if (plan.mode === 'frontend') return { ready: true, command: 'npm run deploy:production -- --confirm-production-head ' + head, message: '前端范围发布；已验证的主线提交可直接部署。', maintenance: false }
   if (plan.mode === 'app') {
     if (plan.apps.length === 1) return { ready: true, command: 'npm run deploy:production -- --confirm-production-head ' + head + ' --app ' + plan.apps[0], maintenance: false }
@@ -231,7 +208,7 @@ export function formatStatus(report) {
   lines.push('Trada deploy status')
   lines.push('repository: ' + report.branch + ' @ ' + report.head.slice(0, 8) + ' (' + (report.dirty.length ? report.dirty.length + ' dirty paths' : 'clean') + ')')
   lines.push('production: ' + (report.production.online
-    ? report.production.releaseCommit.slice(0, 8) + '  read-model=' + describeJournal(report.production.journal) + '  maintenanceGates=' + report.production.maintenanceGates + '  deployLockUsers=' + report.production.deployLockUsers
+    ? report.production.releaseCommit.slice(0, 8) + '  maintenanceGates=' + report.production.maintenanceGates + '  deployLockUsers=' + report.production.deployLockUsers
     : 'unavailable (' + report.production.reason + ')'))
   lines.push('next: npm run deploy:plan')
   return lines.join('\n')
@@ -242,7 +219,7 @@ export function formatReport(report) {
   lines.push('Trada deploy preflight')
   lines.push('repository: ' + report.branch + ' @ ' + report.head.slice(0, 8) + ' (' + (report.dirty.length ? report.dirty.length + ' dirty paths' : 'clean') + ')')
   lines.push('production: ' + (report.production.online
-    ? report.production.releaseCommit.slice(0, 8) + '  read-model=' + describeJournal(report.production.journal) + '  maintenanceGates=' + report.production.maintenanceGates + '  deployLockUsers=' + report.production.deployLockUsers
+    ? report.production.releaseCommit.slice(0, 8) + '  maintenanceGates=' + report.production.maintenanceGates + '  deployLockUsers=' + report.production.deployLockUsers
     : 'unavailable (' + report.production.reason + ')'))
   lines.push('baseline: ' + (report.baseline ? report.baseline.slice(0, 8) : 'unknown'))
   if (report.production.sourceInventory) lines.push('baseline source: verified runtime + App overlays + tooling overlay')

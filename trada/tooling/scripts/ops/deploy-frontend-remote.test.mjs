@@ -79,7 +79,7 @@ async function writeRelease(releaseRoot, inventory) {
     }),
     readFile('trada/tooling/scripts/verification-dependencies.mjs').then(contents=>writeFile(path.join(releaseRoot,'trada/tooling/scripts/verification-dependencies.mjs'),contents)),
     readFile('trada/tooling/scripts/path-ownership.mjs').then((contents) => writeFile(path.join(releaseRoot, 'trada/tooling/scripts/path-ownership.mjs'), contents)),
-    ...['app-release-bundle.mjs', 'app-release-build.mjs', 'release-build-runner.mjs', 'release-dependency-context.mjs','app-release-plan.mjs', 'verify-candidate-source.mjs', 'app-release-runtime.mjs', 'folio-runtime-fence.mjs', 'folio-read-model-cutover.mjs', 'public-static-files.mjs', 'tooling-release-state.mjs', 'verify-preserved-nginx-locations.mjs', 'trada-maintenance-page.mjs'].map((file) => readFile(path.join('trada/tooling/scripts/ops', file)).then((contents) => writeFile(path.join(releaseRoot, 'trada/tooling/scripts/ops', file), contents))),
+    ...['app-release-bundle.mjs', 'app-release-build.mjs', 'release-build-runner.mjs', 'release-dependency-context.mjs','app-release-plan.mjs', 'verify-candidate-source.mjs', 'app-release-runtime.mjs', 'public-static-files.mjs', 'tooling-release-state.mjs', 'verify-preserved-nginx-locations.mjs', 'trada-maintenance-page.mjs'].map((file) => readFile(path.join('trada/tooling/scripts/ops', file)).then((contents) => writeFile(path.join(releaseRoot, 'trada/tooling/scripts/ops', file), contents))),
     writeFile(path.join(releaseRoot, '.trada-source.json'), `${JSON.stringify(inventory)}\n`),
     writeFile(path.join(releaseRoot, '.trada-release.json'), `${JSON.stringify({ source: { commit: inventory.commit, dirty: false } })}\n`),
     writeFile(path.join(releaseRoot, 'trada', 'foundation', 'shared', 'src', 'app-manifest.json'), `${JSON.stringify(manifest())}\n`),
@@ -757,114 +757,6 @@ test('unrecognized backup, overlapping static roots, and pending cutovers are re
       await rm(fixture.root, { recursive: true, force: true })
     }
   }
-})
-
-async function installPersistentFolioFence(fixture, phase = 'active') {
-  const state = path.join(fixture.root, 'folio-fence')
-  await mkdir(state)
-  const phases = phase === 'recovery-required' ? ['prepared', phase]
-    : ['prepared', 'initializing', 'validating', 'active'].slice(0, ['prepared', 'initializing', 'validating', 'active'].indexOf(phase) + 1)
-  const journal = path.join(state, 'pending.json')
-  await writeFile(journal, JSON.stringify({ schemaVersion: 1, phase, commit: runtimeCommit,
-    sourceIdentity: 'b'.repeat(64), backupDigest: 'd'.repeat(64), history: phases.map(phase => ({ phase })),
-    releasePath: fixture.previous, previousRelease: fixture.previous, sqlitePath: path.join(state, 'folio.sqlite') }), { mode: 0o644 })
-  const harness = path.join(fixture.root, 'harness.sh')
-  const guard = fileURLToPath(new URL('./folio-read-model-deploy.sh', import.meta.url))
-  await writeFile(harness, (await readFile(harness, 'utf8')).replace('source "$TRADA_TEST_CONTROLLER"',
-    `require_systemd_unquoted_path() { [[ "$2" == /* ]]; }\nfolio_v2_cutover=0\nsource "${guard}"\nfolio_read_model_preflight\nsource "$TRADA_TEST_CONTROLLER"`)
-    + '\nfolio_read_model_require_backend_mode\nprintf "backend-path-reached\\n"\n')
-  fixture.environment.TRADA_FOLIO_CUTOVER_DIR = state
-  return journal
-}
-
-for (const phase of ['active', 'prepared', 'initializing', 'validating', 'recovery-required', 'malformed']) {
-  test(`persistent Folio fence ${phase}: frontend release respects journal before mutation`, async () => {
-    const fixture = await createFixture({ changedApps: ['passauth'] })
-    try {
-      const journal = await installPersistentFolioFence(fixture, phase === 'malformed' ? 'active' : phase)
-      if (phase === 'malformed') await writeFile(journal, '{invalid')
-      const before = await readFile(journal, 'utf8')
-      const result = runFixture(fixture)
-      if (phase === 'active') {
-        assert.equal(result.status, 0, result.stderr)
-        assert.match(result.stdout, /TRADA_DEPLOY_RESULT frontend passauth/)
-        assert.match(await staticLabel(fixture.webRoots.passauth), /passauth candidate/)
-        assert.match(await contentsOrEmpty(fixture.npmLog), /build:workspace/)
-      } else {
-        assert.notEqual(result.status, 0, result.stdout)
-        assert.equal(await contentsOrEmpty(fixture.npmLog), '')
-        assert.match(await staticLabel(fixture.webRoots.passauth), /passauth baseline/)
-      }
-      assert.equal(await readFile(journal, 'utf8'), before)
-      assert.equal(await readFile(fixture.backendCurrent, 'utf8'), 'runtime-backend-release\n')
-      assert.doesNotMatch(result.stdout, /backend-path-reached/)
-    } finally { await rm(fixture.root, { recursive: true, force: true }) }
-  })
-}
-
-for (const full of [false, true]) {
-  test(`persistent Folio fence ${full ? 'blocks full release' : 'allows unrelated backend'} after scope planning`, async () => {
-    const fixture = await createFixture()
-    try {
-      await installPersistentFolioFence(fixture)
-      // Isolate the gate after a trusted planner result. Backend identity and
-      // source-plan validation have their own integration suites.
-      await writeFile(path.join(fixture.releaseRoot, 'trada/tooling/scripts/ops/frontend-release-artifacts.mjs'),
-        `if(!['plan', 'plan-full'].includes(process.argv[2])) process.exit(93); console.log(JSON.stringify({mode:'app',apps:['expenses'],backendApps:['expenses'],frontendApps:[],reasons:[]}))`)
-      if (full) await writeFile(path.join(fixture.releaseRoot, '.trada-force-full'), '')
-      const result = runFixture(fixture)
-      assert.equal(result.status === 0, !full, result.stderr)
-      if (full) { assert.match(result.stderr, /persistently fenced/); assert.doesNotMatch(result.stdout, /backend-path-reached/) }
-      else { assert.doesNotMatch(result.stderr, /persistently fenced/); assert.match(result.stdout, /backend-path-reached/) }
-      assert.equal(await contentsOrEmpty(fixture.npmLog), '')
-    } finally { await rm(fixture.root, { recursive: true, force: true }) }
-  })
-}
-
-test('core-pg Folio with historical active journal and no drop-in fence allows normal --full release', async () => {
-  const fixture = await createFixture()
-  try {
-    await installPersistentFolioFence(fixture, 'active')
-    const folioEnv = path.join(fixture.root, 'folio.env')
-    const unitDir = path.join(fixture.root, 'units')
-    await mkdir(unitDir, { recursive: true })
-    await writeFile(folioEnv, 'DATABASE_URL=postgresql://folio:secret@127.0.0.1:5432/richer\n')
-    await writeFile(path.join(fixture.releaseRoot, 'trada/tooling/scripts/ops/frontend-release-artifacts.mjs'),
-      `if(!['plan', 'plan-full'].includes(process.argv[2])) process.exit(93); console.log(JSON.stringify({mode:'full',apps:[],backendApps:[],frontendApps:[],reasons:[]}))`)
-    await writeFile(path.join(fixture.releaseRoot, '.trada-force-full'), '')
-    const harness = path.join(fixture.root, 'harness.sh')
-    await writeFile(harness, (await readFile(harness, 'utf8')).replace('folio_v2_cutover=0',
-      `folio_v2_cutover=0\nfolio_env_file=${JSON.stringify(folioEnv)}\nsystemd_unit_dir=${JSON.stringify(unitDir)}`))
-    const result = runFixture(fixture)
-    assert.equal(result.status, 0, result.stderr)
-    assert.doesNotMatch(result.stderr, /persistently fenced/)
-    assert.match(result.stdout, /backend-path-reached/)
-  } finally { await rm(fixture.root, { recursive: true, force: true }) }
-})
-
-for (const matches of [true, false]) {
-  test(`scoped Folio backend gate ${matches ? 'accepts' : 'rejects'} the planned journal binding`, async () => {
-    const fixture = await createFixture()
-    try {
-      const journal = await installPersistentFolioFence(fixture)
-      const plan = { mode: 'app', apps: ['folio'], backendApps: ['folio'], frontendApps: [],
-        expectedBackends: { folio: { readModelFence: { journalPath: matches ? journal : journal + '.other', journalBinding: { phase: 'active' } } } } }
-      await writeFile(path.join(fixture.releaseRoot, 'trada/tooling/scripts/ops/frontend-release-artifacts.mjs'),
-        `if(process.argv[2]!=='plan') process.exit(93); console.log(${JSON.stringify(JSON.stringify(plan))})`)
-      const result = runFixture(fixture)
-      assert.equal(result.status, matches ? 0 : 1, result.stderr)
-      assert.equal(result.stdout.includes('backend-path-reached'), matches)
-    } finally { await rm(fixture.root, { recursive: true, force: true }) }
-  })
-}
-
-test('production controller keeps journal validation before frontend and backend gate before backend execution', async () => {
-  const source = await readFile(new URL('./deploy-production-remote.sh', import.meta.url), 'utf8')
-  const preflight = source.indexOf('\nfolio_read_model_preflight\n')
-  const frontend = source.indexOf('\ntry_frontend_release\n')
-  const gate = source.indexOf('\nfolio_read_model_require_backend_mode\n')
-  const backend = source.indexOf('\ntry_app_release\n')
-  assert.ok(preflight > 0 && preflight < frontend && frontend < gate && gate < backend)
 })
 
 for (const failBuild of [false,true]) test(`mixed tools install independently of frontend build ${failBuild?'failure':'success'}`,async()=>{
