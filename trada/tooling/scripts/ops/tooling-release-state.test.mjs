@@ -192,3 +192,43 @@ test('explicit installation proves unchanged tools for a business-only recovery 
     assert.throws(() => proveToolingState(f.deploy, f.runtime, sha('b')), /content differs/)
   } finally { rmSync(f.root, { recursive: true, force: true }) }
 })
+
+test('upgrading past a retired tooling path validates legacy tooling-source.json and records its removal', () => {
+  const f = fixture()
+  try {
+    const retired = 'trada/tooling/scripts/ops/stoka-projection-lock.py'
+    assert.equal(isToolingPath(retired), false)
+    const runtimeFiles = {
+      ...f.runtimeFiles,
+      [retired]: write(f.runtime, retired, 'print("legacy lock")\n', '100755'),
+    }
+    release(f.runtime, sha('a'), runtimeFiles)
+    const legacyTool = path.join(f.deploy, 'releases', 'legacy-tooling')
+    const legacyToolFiles = {
+      [f.runtimeTool]: write(legacyTool, f.runtimeTool, '#!/usr/bin/env bash\necho legacy\n', '100755'),
+      [retired]: write(legacyTool, retired, 'print("legacy lock v2")\n', '100755'),
+      'package.json': write(legacyTool, 'package.json', '{"legacy":true}\n'),
+    }
+    release(legacyTool, sha('d'), legacyToolFiles)
+    const legacyState = {
+      schemaVersion: 1,
+      runtimeCommit: sha('a'),
+      runtimeRelease: path.basename(f.runtime),
+      toolRoot: legacyTool,
+      toolCommit: sha('d'),
+      files: {
+        [f.runtimeTool]: legacyToolFiles[f.runtimeTool],
+        [retired]: legacyToolFiles[retired],
+      },
+    }
+    writeFileSync(path.join(f.deploy, 'tooling-source.json'), `${JSON.stringify(legacyState, null, 2)}\n`)
+
+    const upgraded = commitToolingState(f.deploy, f.runtime, f.candidate, sha('b'))
+    assert.equal(upgraded.files[retired], null)
+    assert.deepEqual(proveToolingState(f.deploy, f.runtime, sha('b')), upgraded)
+    assert.deepEqual(retainedToolingRoots(path.join(f.deploy, 'tooling-source.json'), f.runtime).sort(), [f.candidate, legacyTool].sort())
+    const applied = applyToolingState(inventory(sha('a'), runtimeFiles), path.join(f.deploy, 'tooling-source.json'), f.runtime)
+    assert.equal(Object.hasOwn(applied.files, retired), false)
+    assert.deepEqual(rollbackToolingState(f.deploy, f.runtime, sha('b')), legacyState)
+  } finally { rmSync(f.root, { recursive: true, force: true }) }
+})

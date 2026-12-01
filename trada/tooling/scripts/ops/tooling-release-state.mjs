@@ -38,6 +38,16 @@ function safePath(value) {
     && !value.startsWith('/') && value.split('/').every((part) => part && part !== '.' && part !== '..')
 }
 
+/**
+ * Retired tooling paths still present in older production runtime inventories or
+ * persisted tooling-source*.json states.
+ * Retirement condition: remove once production runtime and retained tooling
+ * states no longer reference commits containing these files.
+ */
+const RETIRED_TOOLING_PATHS = new Set([
+  'trada/tooling/scripts/ops/stoka-projection-lock.py',
+])
+
 /** The only source files a tools-only release may overlay. */
 export function isToolingPath(sourcePath) {
   if (!safePath(sourcePath)) return false
@@ -47,6 +57,10 @@ export function isToolingPath(sourcePath) {
   if (sourcePath === 'trada/tooling/scripts/ops/prebuilt-container-bundle.py') return true
   return /^(?:trada\/tooling\/scripts\/ops|scripts\/ops)\/[A-Za-z0-9][A-Za-z0-9._-]*\.(?:mjs|sh)$/.test(sourcePath)
     || /^(?:trada\/tooling\/scripts\/release|scripts\/release)\/[A-Za-z0-9][A-Za-z0-9._-]*\.mjs$/.test(sourcePath)
+}
+
+function isAllowedToolingPath(sourcePath, { allowRetired = false } = {}) {
+  return isToolingPath(sourcePath) || (allowRetired && RETIRED_TOOLING_PATHS.has(sourcePath))
 }
 
 function readRegularJson(filename, label) {
@@ -112,8 +126,8 @@ function gitBlob(bytes) {
   return createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex')
 }
 
-function verifyToolFile(root, sourcePath, entry) {
-  if (!isToolingPath(sourcePath) || typeof entry !== 'string' || !ENTRY.test(entry)) fail(`invalid tooling source entry: ${sourcePath}`)
+function verifyToolFile(root, sourcePath, entry, options = {}) {
+  if (!isAllowedToolingPath(sourcePath, options) || typeof entry !== 'string' || !ENTRY.test(entry)) fail(`invalid tooling source entry: ${sourcePath}`)
   const [, mode, blob] = ENTRY.exec(entry)
   const filename = assertNoSymlinkAncestors(root, sourcePath)
   const stat = lstatSync(filename)
@@ -123,8 +137,8 @@ function verifyToolFile(root, sourcePath, entry) {
   if (gitBlob(readFileSync(filename)) !== blob) fail(`tooling source content differs from inventory: ${sourcePath}`)
 }
 
-function toolingEntries(inventory) {
-  return Object.fromEntries(Object.entries(inventory.files).filter(([sourcePath]) => isToolingPath(sourcePath)))
+function toolingEntries(inventory, options = {}) {
+  return Object.fromEntries(Object.entries(inventory.files).filter(([sourcePath]) => isAllowedToolingPath(sourcePath, options)))
 }
 
 function validateStateFilePath(stateFile, deployRoot, { previous = false } = {}) {
@@ -147,10 +161,10 @@ function validateState(stateFile, runtimeRoot, options = {}) {
   const layout = releaseLayout(deploy, runtime, state.toolRoot)
   const tool = releaseIdentity(layout.candidate, 'retained tooling release')
   if (tool.inventory.commit !== state.toolCommit) fail('tooling state commit differs from retained tooling release')
-  const currentTools = toolingEntries(tool.inventory)
+  const currentTools = toolingEntries(tool.inventory, { allowRetired: true })
   const nonNull = Object.create(null)
   for (const [sourcePath, entry] of Object.entries(state.files)) {
-    if (!isToolingPath(sourcePath) || (entry !== null && (typeof entry !== 'string' || !ENTRY.test(entry)))) fail(`tooling state has an invalid file mapping: ${sourcePath}`)
+    if (!isAllowedToolingPath(sourcePath, { allowRetired: true }) || (entry !== null && (typeof entry !== 'string' || !ENTRY.test(entry)))) fail(`tooling state has an invalid file mapping: ${sourcePath}`)
     if (entry === null) {
       const filename = path.join(layout.candidate, sourcePath)
       try { lstatSync(filename); fail(`deleted tooling source still exists: ${sourcePath}`) }
@@ -158,7 +172,7 @@ function validateState(stateFile, runtimeRoot, options = {}) {
     } else {
       nonNull[sourcePath] = entry
       if (currentTools[sourcePath] !== entry) fail(`tooling state file mapping differs from retained release: ${sourcePath}`)
-      verifyToolFile(layout.candidate, sourcePath, entry)
+      verifyToolFile(layout.candidate, sourcePath, entry, { allowRetired: true })
     }
   }
   if (JSON.stringify(nonNull) !== JSON.stringify(currentTools)) fail('tooling state does not describe every retained tooling source file')
@@ -212,9 +226,9 @@ export function commitToolingState(deployRoot, runtimeRoot, candidateRoot, expec
   const candidate = releaseIdentity(layout.candidate, 'candidate release')
   if (candidate.inventory.commit !== expectedCommit) fail('candidate source identity does not match expected commit')
   const candidateTools = toolingEntries(candidate.inventory)
-  const runtimeTools = toolingEntries(runtime.inventory)
+  const runtimeTools = toolingEntries(runtime.inventory, { allowRetired: true })
   for (const [sourcePath, entry] of Object.entries(candidateTools)) verifyToolFile(layout.candidate, sourcePath, entry)
-  for (const [sourcePath, entry] of Object.entries(runtimeTools)) verifyToolFile(layout.runtime, sourcePath, entry)
+  for (const [sourcePath, entry] of Object.entries(runtimeTools)) verifyToolFile(layout.runtime, sourcePath, entry, { allowRetired: true })
   const files = Object.create(null)
   for (const [sourcePath, entry] of Object.entries(candidateTools)) files[sourcePath] = entry
   for (const sourcePath of Object.keys(runtimeTools)) if (!Object.hasOwn(candidateTools, sourcePath)) files[sourcePath] = null
