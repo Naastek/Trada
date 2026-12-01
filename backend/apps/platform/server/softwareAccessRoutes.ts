@@ -16,6 +16,7 @@ import {
   modulePermissionResult,
 } from './profileSupport.js'
 import { HttpError, requirePlatformAdmin } from './routeSupport.js'
+import { syncModulePermissionsForAccount } from './rolePermissionSync.js'
 
 const ROLE_BASED_MODULES = new Set<ModuleKey>(['formdesk', 'stoka', 'seal', 'richer', 'pacta'])
 
@@ -187,6 +188,7 @@ export function registerSoftwareAccessRoutes(app: express.Express, ctx: AppConte
 
         const currentGrant = repository.getModuleGrant(account.id, moduleKey)
         try {
+          let newlyGranted = false
           if (!currentGrant.enabled) {
             await ensureModuleProfile(moduleKey, moduleAdminClient, account, actor)
             repository.setModuleGrantWithAudit(
@@ -207,8 +209,29 @@ export function registerSoftwareAccessRoutes(app: express.Express, ctx: AppConte
                 },
               },
             )
-            await finalizeCommittedModuleProfiles(repository, moduleAdminClient, account.id, [moduleKey], actor)
+            const finalizedAccount = await finalizeCommittedModuleProfiles(
+              repository,
+              moduleAdminClient,
+              account.id,
+              [moduleKey],
+              actor,
+            )
             grantedAccountIds.push(accountId)
+            newlyGranted = true
+
+            if (!requestedRole) {
+              const syncResult = await syncModulePermissionsForAccount({
+                moduleKey,
+                account: finalizedAccount,
+                actor,
+                repository,
+                moduleAdminClient,
+                capabilityAdminClient: options.capabilityAdminClient,
+              })
+              if (syncResult.warning) {
+                warnings.push({ accountId, message: syncResult.warning })
+              }
+            }
           } else {
             skippedAccountIds.push(accountId)
           }
@@ -231,6 +254,8 @@ export function registerSoftwareAccessRoutes(app: express.Express, ctx: AppConte
             } else if (moduleKey === 'pacta' && (requestedRole === 'admin' || requestedRole === 'dispatcher') && moduleAdminClient?.setPactaRole) {
               await moduleAdminClient.setPactaRole(account.id, { ...actorInput, role: requestedRole as PactaRole })
             }
+          } else if (!newlyGranted) {
+            // Already enabled and no explicit role requested: keep existing permissions untouched.
           }
         } catch (error) {
           const message = error instanceof HttpError ? error.message : moduleErrorMessage(error)

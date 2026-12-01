@@ -117,9 +117,9 @@ function initialOverviewFlow(): WorkflowChainId {
   return isWorkflowChainId(value) ? value : DEFAULT_WORKFLOW_CHAIN_ID
 }
 
-function initialSoftwareApp(): ModuleKey {
+function initialSoftwareApp(): 'matrix' | ModuleKey {
   const value = new URLSearchParams(window.location.search).get('app')
-  return (value ? parseModuleKey(value) : null) ?? 'formdesk'
+  return (value ? parseModuleKey(value) : null) ?? 'matrix'
 }
 
 function initialDrawerAccount(): string | null {
@@ -317,7 +317,7 @@ function PassAuthWorkspace({
 }: PassAuthWorkspaceProps) {
   const [view, setView] = useState<PassAuthView>(initialPassAuthView)
   const [overviewFlow, setOverviewFlow] = useState<WorkflowChainId>(initialOverviewFlow)
-  const [softwareApp, setSoftwareApp] = useState<ModuleKey>(initialSoftwareApp)
+  const [softwareApp, setSoftwareApp] = useState<'matrix' | ModuleKey>(initialSoftwareApp)
   const preloadItems = useMemo<ChunkPreloadItem[]>(() => {
     const items: ChunkPreloadItem[] = [
       { key: 'feishu-account', load: loadFeishuAccountPage, priority: 1 },
@@ -745,7 +745,14 @@ function PassAuthWorkspace({
               ) : view === 'apps' && account.isPlatformAdmin ? (
                 <SoftwareAccessView
                   initialApp={softwareApp}
-                  onOpenMemberDrawer={(id, mod) => openMemberDrawerFromAnyView(id, mod)}
+                  onTabChange={(nextTab) => {
+                    setSoftwareApp(nextTab)
+                    const url = new URL(window.location.href)
+                    if (nextTab === 'matrix') url.searchParams.delete('app')
+                    else url.searchParams.set('app', nextTab)
+                    window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`)
+                  }}
+                  onOpenMemberDrawer={(id, mod) => openMemberDrawerFromAnyView(id, mod ?? null)}
                 />
               ) : view === 'org' && account.isPlatformAdmin ? (
                 <OrgReportingView onOpenMemberDrawer={(id) => openMemberDrawerFromAnyView(id)} />

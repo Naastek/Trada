@@ -44,6 +44,7 @@ import {
   ProfileReconciliationRequiredError,
   requirePlatformAdmin,
 } from './routeSupport.js'
+import { syncModulePermissionsForAccount, type ModuleGrantPermissionSyncResult } from './rolePermissionSync.js'
 
 function assertOptionalConfirmation(payload: Record<string, unknown>, username: string) {
   if (hasOwnField(payload, 'confirmation') && stringField(payload, 'confirmation') !== username) {
@@ -586,7 +587,7 @@ export function registerAccountPermissionRoutes(app: express.Express, ctx: AppCo
     const payload = isPlainObject(request.body) ? request.body : {}
     const enabled = booleanField(payload, 'enabled')
     const roleLabel = roleLabelField(payload, 'roleLabel')
-    const grant = await serializeExistingAdminAccountMutation(requestActor.id, request.params.id, async (lockedAccount, actor) => {
+    const result = await serializeExistingAdminAccountMutation(requestActor.id, request.params.id, async (lockedAccount, actor) => {
       const profileSyncTarget = repository.getProfileSyncTarget(lockedAccount.id)
       if (!profileSyncTarget) throw new HttpError(404, '共享账号不存在')
       const account = profileSyncTarget.account
@@ -603,7 +604,7 @@ export function registerAccountPermissionRoutes(app: express.Express, ctx: AppCo
       const effectiveRoleLabel = roleLabel === undefined ? (previousGrant.roleLabel ?? '') : roleLabel
       let committedGrant: ReturnType<PlatformRepository['setModuleGrantWithAudit']>
       try {
-        committedGrant = repository.setModuleGrantWithAudit(
+        committedGrant = await repository.setModuleGrantWithAudit(
           account.id,
           moduleKey,
           enabled,
@@ -677,18 +678,34 @@ export function registerAccountPermissionRoutes(app: express.Express, ctx: AppCo
         throw error
       }
 
+      let permissionSync: ModuleGrantPermissionSyncResult | undefined
       if (enabled) {
-        await finalizeCommittedModuleProfiles(
+        const finalizedAccount = await finalizeCommittedModuleProfiles(
           repository,
           moduleAdminClient,
           account.id,
           [moduleKey],
           actor,
         )
+        if (!previousGrant.enabled && !finalizedAccount.isPlatformAdmin) {
+          permissionSync = await syncModulePermissionsForAccount({
+            moduleKey,
+            account: finalizedAccount,
+            actor,
+            repository,
+            moduleAdminClient,
+            capabilityAdminClient: options.capabilityAdminClient,
+          })
+        }
       }
-      return committedGrant
+      return {
+        grant: committedGrant,
+        ...(permissionSync && (permissionSync.source !== 'skipped' || permissionSync.warning)
+          ? { permissionSync }
+          : {}),
+      }
     })
-    response.json({ grant })
+    response.json(result)
   })
 
   app.put('/api/passauth/accounts/:id/module-grants/:moduleKey/role-label', async (request, response) => {

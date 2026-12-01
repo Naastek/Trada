@@ -545,6 +545,14 @@ export async function generateAccountTemporaryPassword(accountId: string) {
   )
 }
 
+export interface ModuleGrantPermissionSyncResult {
+  source: 'role_template_permissions' | 'role_template_role' | 'minimal_default' | 'skipped'
+  roleTemplateName?: string | null
+  role?: string
+  permissionKeys?: string[]
+  warning?: string
+}
+
 export async function setModuleGrant(
   accountId: string,
   moduleKey: ModuleKey,
@@ -558,10 +566,13 @@ export async function setModuleGrant(
     ...(roleLabel !== undefined ? { roleLabel } : {}),
   }
 
-  return requestJson<{ grant: ModuleGrant }>(`/api/passauth/accounts/${accountId}/module-grants/${moduleKey}`, {
-    method: 'PUT',
-    body: JSON.stringify(payload),
-  })
+  return requestJson<{ grant: ModuleGrant; permissionSync?: ModuleGrantPermissionSyncResult }>(
+    `/api/passauth/accounts/${accountId}/module-grants/${moduleKey}`,
+    {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    },
+  )
 }
 
 export async function setModuleRoleLabel(accountId: string, moduleKey: ModuleKey, roleLabel: string) {

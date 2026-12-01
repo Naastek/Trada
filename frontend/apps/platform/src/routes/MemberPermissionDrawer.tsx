@@ -63,9 +63,11 @@ import { ActivityCell, InlineSwitch } from '../components/PassAuthPrimitives'
 import { canAssignManager, collectDescendantIds } from './orgRoleModel'
 import {
   BUSINESS_APPS,
+  BUSINESS_APP_BY_KEY,
   accountDisplayName,
   enabledModulesCount,
   formatFullDateTime,
+  formatModuleGrantToast,
   isCapabilityModule,
   isModuleEnabledForAccount,
   templateOverrideSummary,
@@ -340,13 +342,34 @@ export function MemberPermissionDrawer({
     }
     setSavingKey(`grant:${moduleKey}`)
     try {
-      const { grant } = await setModuleGrant(account.id, moduleKey, nextEnabled, confirmation)
+      const { grant, permissionSync } = await setModuleGrant(account.id, moduleKey, nextEnabled, confirmation)
       const nextGrants = account.grants.some((g) => g.moduleKey === moduleKey)
         ? account.grants.map((g) => (g.moduleKey === moduleKey ? grant : g))
         : [...account.grants, grant]
       onAccountUpdated({ ...account, grants: nextGrants })
       await onReloadAccounts()
-      emitPassAuthToast(nextEnabled ? `已开通 ${moduleKey}` : `已关闭 ${moduleKey}`, 'success')
+      const appLabel = BUSINESS_APP_BY_KEY[moduleKey]?.label ?? moduleKey
+      if (nextEnabled) {
+        const toast = formatModuleGrantToast(accountDisplayName(account), appLabel, permissionSync)
+        emitPassAuthToast(toast.message, toast.tone)
+      } else {
+        emitPassAuthToast(`已关闭 ${accountDisplayName(account)} 的 ${appLabel}`, 'success')
+      }
+      if (nextEnabled) {
+        if (isCapabilityModule(moduleKey)) {
+          setCapabilityStates((prev) => {
+            const next = { ...prev }
+            delete next[moduleKey]
+            return next
+          })
+        } else {
+          setBusinessPerms((prev) => {
+            const next = { ...prev }
+            delete next[moduleKey as keyof BusinessPermissions]
+            return next
+          })
+        }
+      }
       if (nextEnabled && expandedApp === moduleKey) {
         void loadModuleDetail(account.id, moduleKey)
       }

@@ -91,10 +91,9 @@ export async function prefetchOrgReportingData(authUserId?: string | null): Prom
 }
 
 export async function prefetchSoftwareAccessData(
-  moduleKey: ModuleKey,
+  tab: 'matrix' | ModuleKey,
   authUserId?: string | null,
 ): Promise<void> {
-  const membersCache = getPlatformSoftwareMembersCache(moduleKey)
   const tasks: Promise<unknown>[] = []
   if (!platformAccountsCache.isFresh(PREFETCH_FRESH_MS, authUserId)) {
     tasks.push(
@@ -103,12 +102,22 @@ export async function prefetchSoftwareAccessData(
         .catch(() => undefined),
     )
   }
-  if (!membersCache.isFresh(PREFETCH_FRESH_MS, authUserId)) {
+  if (!platformRoleTemplatesCache.isFresh(PREFETCH_FRESH_MS, authUserId)) {
     tasks.push(
-      getSoftwareMembers(moduleKey, false)
-        .then((res) => membersCache.write(res, authUserId))
+      listRoleTemplates()
+        .then((res) => platformRoleTemplatesCache.write(res.templates, authUserId))
         .catch(() => undefined),
     )
+  }
+  if (tab !== 'matrix') {
+    const membersCache = getPlatformSoftwareMembersCache(tab)
+    if (!membersCache.isFresh(PREFETCH_FRESH_MS, authUserId)) {
+      tasks.push(
+        getSoftwareMembers(tab, false)
+          .then((res) => membersCache.write(res, authUserId))
+          .catch(() => undefined),
+      )
+    }
   }
   await Promise.all(tasks)
 }

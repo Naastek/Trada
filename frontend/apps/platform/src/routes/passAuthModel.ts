@@ -1,7 +1,13 @@
 import { getTradaApp } from '@trada/shared/appManifest'
 import type { ModuleKey } from '@trada/shared/moduleAccess'
 import { formatDate, formatDateTime, MISSING_VALUE } from '@trada/ui/format'
-import type { AccountWithGrants, CapabilityApp, PactaRole, RoleTemplate } from '../api'
+import type {
+  AccountWithGrants,
+  CapabilityApp,
+  ModuleGrantPermissionSyncResult,
+  PactaRole,
+  RoleTemplate,
+} from '../api'
 
 /** PassAuth 所有日期时间按业务时区显示，不随浏览器时区漂移。 */
 export const PASSAUTH_TIME_ZONE = 'Asia/Shanghai'
@@ -305,6 +311,39 @@ export function templateOverrideSummary(
     ...missing.map((k) => `关闭 ${BUSINESS_APP_BY_KEY[k]?.label ?? k}`),
   ]
   return { count: items.length, items }
+}
+
+export function formatModuleGrantToast(
+  memberName: string,
+  appLabel: string,
+  permissionSync?: ModuleGrantPermissionSyncResult,
+): { message: string; tone: 'success' | 'info' } {
+  if (permissionSync?.warning) {
+    return {
+      message: `已为 ${memberName} 开通 ${appLabel}，权限同步提醒：${permissionSync.warning}`,
+      tone: 'info',
+    }
+  }
+  if (
+    permissionSync &&
+    (permissionSync.source === 'role_template_permissions' || permissionSync.source === 'role_template_role') &&
+    permissionSync.roleTemplateName
+  ) {
+    return {
+      message: `已为 ${memberName} 开通 ${appLabel}（已套用「${permissionSync.roleTemplateName}」角色权限）`,
+      tone: 'success',
+    }
+  }
+  if (permissionSync?.source === 'minimal_default') {
+    return {
+      message: `已为 ${memberName} 开通 ${appLabel}（已按最小基础权限初始化）`,
+      tone: 'success',
+    }
+  }
+  return {
+    message: `已为 ${memberName} 开通 ${appLabel}`,
+    tone: 'success',
+  }
 }
 
 export function parseUserAgentDevice(userAgent: string): string {
