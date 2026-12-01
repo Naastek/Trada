@@ -3,7 +3,6 @@ import { MODULE_KEYS, parseModuleKey, type ModuleKey } from '@trada/shared/modul
 import { isPlainObject, stringField } from './accountFieldParsers.js'
 import { accountDisplayName } from './accountPresentation.js'
 import type { AppContext } from './appContext.js'
-import { isCapabilityApp } from './capabilityAdminClient.js'
 import type { AuthenticatedRequest } from './createAppTypes.js'
 import {
   toPublicAccount,
@@ -11,14 +10,13 @@ import {
   type RoleTemplateModulePermissionsMap,
   type RoleTemplateModuleRoleMap,
 } from './db/repository.js'
-import type { ProfilePermissionModuleKey } from './moduleAdminClient.js'
 import {
   ensureModuleProfile,
   finalizeCommittedModuleProfiles,
   moduleErrorMessage,
-  moduleMutationActorInput,
 } from './profileSupport.js'
 import { HttpError, requirePlatformAdmin } from './routeSupport.js'
+import { syncModulePermissionsForAccount } from './rolePermissionSync.js'
 
 const VALID_FORMDESK_ROLES = new Set(['admin', 'user'])
 const VALID_STOKA_ROLES = new Set([
@@ -385,7 +383,6 @@ export function registerOrgRoleRoutes(app: express.Express, ctx: AppContext) {
         }
 
         if (template && applyPermissions && !updatedAccount.isPlatformAdmin) {
-          const actorInput = moduleMutationActorInput(actor, updatedAccount)
           const templateModuleSet = new Set<ModuleKey>(template.moduleKeys)
 
           if (revokeUnlistedModules) {
@@ -462,93 +459,25 @@ export function registerOrgRoleRoutes(app: express.Express, ctx: AppContext) {
                 syncResult.enabledModules.push(moduleKey)
               }
 
-              const templatePermissions = template.modulePermissions?.[moduleKey]
-              if (templatePermissions !== undefined) {
-                if (isCapabilityApp(moduleKey)) {
-                  if (!options.capabilityAdminClient) {
-                    throw new HttpError(503, `${moduleKey} 权限接口未配置`)
-                  }
-                  const current = await options.capabilityAdminClient.get(moduleKey, updatedAccount.id, false)
-                  const desiredSet = new Set(templatePermissions)
-                  const deniedKeys = current.catalog
-                    .filter((item) => !item.adminOnly && !desiredSet.has(item.key))
-                    .map((item) => item.key)
-                  const updated = await options.capabilityAdminClient.set(moduleKey, updatedAccount.id, {
-                    deniedKeys,
-                    version: current.version,
-                    actorAuthUserId: actor.id,
-                    targetIsPlatformAdmin: false,
-                  })
-                  syncResult.syncedPermissions.push({
-                    moduleKey,
-                    permissionKeys: updated.effectivePermissionKeys,
-                  })
-                } else {
-                  if (!moduleAdminClient?.setModuleEffectivePermissions) {
-                    throw new HttpError(503, `${moduleKey} 细分权限接口未配置`)
-                  }
-                  await ensureModuleProfile(moduleKey, moduleAdminClient, profileSyncTarget.account, actor)
-                  const updated = await moduleAdminClient.setModuleEffectivePermissions(
-                    moduleKey as ProfilePermissionModuleKey,
-                    updatedAccount.id,
-                    {
-                      ...actorInput,
-                      permissionKeys: templatePermissions,
-                    },
-                  )
-                  syncResult.syncedPermissions.push({
-                    moduleKey,
-                    permissionKeys: updated.pagePermissions?.effectivePermissionKeys ?? templatePermissions,
-                  })
-                }
-              } else if (moduleKey === 'formdesk' && template.moduleRoles.formdesk) {
-                if (!moduleAdminClient?.setFormDeskRole) {
-                  throw new HttpError(503, 'FormDesk 角色权限接口未配置')
-                }
-                await moduleAdminClient.setFormDeskRole(updatedAccount.id, {
-                  ...actorInput,
-                  role: template.moduleRoles.formdesk,
+              const permSync = await syncModulePermissionsForAccount({
+                moduleKey,
+                account: profileSyncTarget.account,
+                actor,
+                repository,
+                moduleAdminClient,
+                capabilityAdminClient: options.capabilityAdminClient,
+                template,
+                fallbackToMinimal: false,
+              })
+              if (permSync.warning) {
+                syncResult.warnings.push({ moduleKey, message: permSync.warning })
+              } else if (permSync.source === 'role_template_permissions' && permSync.permissionKeys) {
+                syncResult.syncedPermissions.push({
+                  moduleKey,
+                  permissionKeys: permSync.permissionKeys,
                 })
-                syncResult.syncedRoles.push({ moduleKey, role: template.moduleRoles.formdesk })
-              } else if (moduleKey === 'stoka' && template.moduleRoles.stoka) {
-                if (!moduleAdminClient?.setStokaRole) {
-                  throw new HttpError(503, 'Stoka 角色权限接口未配置')
-                }
-                await moduleAdminClient.setStokaRole(updatedAccount.id, {
-                  ...actorInput,
-                  role: template.moduleRoles.stoka,
-                  status: 'active',
-                })
-                syncResult.syncedRoles.push({ moduleKey, role: template.moduleRoles.stoka })
-              } else if (moduleKey === 'seal' && template.moduleRoles.seal) {
-                if (!moduleAdminClient?.setSealRole) {
-                  throw new HttpError(503, 'Seal 角色权限接口未配置')
-                }
-                await moduleAdminClient.setSealRole(updatedAccount.id, {
-                  ...actorInput,
-                  role: template.moduleRoles.seal,
-                })
-                syncResult.syncedRoles.push({ moduleKey, role: template.moduleRoles.seal })
-              } else if (moduleKey === 'richer' && template.moduleRoles.richer) {
-                if (!moduleAdminClient?.setRicherRole) {
-                  throw new HttpError(503, 'Richer 角色权限接口未配置')
-                }
-                await moduleAdminClient.setRicherRole(updatedAccount.id, {
-                  ...actorInput,
-                  role: template.moduleRoles.richer,
-                  status: 'active',
-                  reason: `PassAuth 岗位模板「${template.name}」同步管理会计角色`,
-                })
-                syncResult.syncedRoles.push({ moduleKey, role: template.moduleRoles.richer })
-              } else if (moduleKey === 'pacta' && template.moduleRoles.pacta) {
-                if (!moduleAdminClient?.setPactaRole) {
-                  throw new HttpError(503, 'Pacta 角色权限接口未配置')
-                }
-                await moduleAdminClient.setPactaRole(updatedAccount.id, {
-                  ...actorInput,
-                  role: template.moduleRoles.pacta,
-                })
-                syncResult.syncedRoles.push({ moduleKey, role: template.moduleRoles.pacta })
+              } else if (permSync.source === 'role_template_role' && permSync.role) {
+                syncResult.syncedRoles.push({ moduleKey, role: permSync.role })
               }
             } catch (error) {
               const message = error instanceof HttpError ? error.message : moduleErrorMessage(error)

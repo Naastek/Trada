@@ -942,6 +942,59 @@
   text-overflow: ellipsis;
 }
 
+/* Software Access all-members × 10-apps grant matrix */
+.pa-grant-matrix-table .pa-grant-matrix-th-cell {
+  min-width: 68px;
+  padding-inline: 3px;
+  text-align: center;
+  vertical-align: middle;
+}
+
+.pa-grant-matrix-th-btn {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 2px 3px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--color-text);
+  cursor: pointer;
+  line-height: 1.2;
+}
+
+.pa-grant-matrix-th-btn:hover {
+  background: var(--color-surface-subtle);
+  color: var(--color-brand-strong);
+}
+
+.pa-grant-matrix-th-btn__en {
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.pa-grant-matrix-th-btn__meta {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.pa-grant-matrix-cell {
+  text-align: center;
+  vertical-align: middle;
+  padding-inline: 3px;
+}
+
+.pa-grant-matrix-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
 /* Responsive */
 @media (max-width: 1023px) {
   .pa-org-layout {

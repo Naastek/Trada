@@ -92,8 +92,9 @@ describe('PassAuth Business Permissions, Roles, Software Access & Org Views', ()
     await screen.findByRole('heading', { name: /我的账号/i })
     await user.click(screen.getByRole('button', { name: /软件授权/i }))
 
-    const tablist = await screen.findByRole('tablist', { name: '选择业务软件' })
-    expect(within(tablist).getAllByRole('tab')).toHaveLength(10)
+    const tablist = await screen.findByRole('tablist', { name: '选择软件授权视图' })
+    expect(within(tablist).getAllByRole('tab')).toHaveLength(11)
+    expect(within(tablist).getByRole('tab', { name: /授权矩阵/ })).toHaveAttribute('aria-selected', 'true')
 
     await user.click(within(tablist).getByRole('tab', { name: /Pacta/ }))
     expect(await screen.findByText('好利来集团')).toBeInTheDocument()

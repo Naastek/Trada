@@ -1,23 +1,26 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronDown, Plus, Settings2 } from 'lucide-react'
+import { ChevronDown, LayoutGrid, Plus, Settings2 } from 'lucide-react'
 import type { ModuleKey } from '@trada/shared/moduleAccess'
 import { Checkbox } from '@trada/ui/checkbox'
+import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import { Button, TextAction } from '@trada/ui/controls'
 import { SearchField } from '@trada/ui/form'
 import { FloatingPopover } from '@trada/ui/floating'
 import { RowActions } from '@trada/ui/layout'
-import { ErrorState, LoadingState } from '@trada/ui/states'
-import { HelpTip, Modal, ModalActions } from '@trada/ui/surfaces'
+import { ErrorState, LoadingState, StatusBadge } from '@trada/ui/states'
+import { HelpTip, Modal, ModalActions, useConfirmDialog } from '@trada/ui/surfaces'
 import { WorkspaceTabsPage } from '@trada/ui/workspaceTabs'
 import { DataTable, TableToolbar, type DataTableColumn } from '@trada/ui/table'
 import {
   batchGrantSoftwareAccess,
   getSoftwareMembers,
   listAccounts,
+  listRoleTemplates,
   requestErrorMessage,
   setAccountModulePermissions,
   setCapabilities,
   setFormDeskCustomerPermissions,
+  setModuleGrant,
   setPactaCustomerGroups,
   setStokaCustomerScope,
   type AccountWithGrants,
@@ -26,6 +29,7 @@ import {
   type FormDeskBusinessPermissions,
   type PactaBusinessPermissions,
   type RicherBusinessPermissions,
+  type RoleTemplate,
   type SealBusinessPermissions,
   type SoftwareAccessMember,
   type SoftwareMembersResponse,
@@ -33,15 +37,24 @@ import {
 } from '../api'
 import { GranularPermissionChecklist } from '../components/GranularPermissionChecklist'
 import { ActivityCell } from '../components/PassAuthPrimitives'
-import { getPlatformSoftwareMembersCache, platformAccountsCache } from '../dataCache'
+import {
+  getPlatformSoftwareMembersCache,
+  platformAccountsCache,
+  platformRoleTemplatesCache,
+} from '../dataCache'
 import { emitPassAuthToast } from '../components/toastEvents'
 import {
   BUSINESS_APP_BY_KEY,
   BUSINESS_APPS,
   accountDisplayName,
+  enabledModulesCount,
+  formatModuleGrantToast,
   isCapabilityModule,
   isModuleEnabledForAccount,
+  templateOverrideSummary,
 } from './passAuthModel'
+
+export type SoftwareAccessTab = 'matrix' | ModuleKey
 
 interface ScopePickerPopoverProps {
   label: string
@@ -206,23 +219,39 @@ function PermissionPickerPopover({
 }
 
 interface SoftwareAccessViewProps {
-  initialApp?: ModuleKey
-  onOpenMemberDrawer: (accountId: string, moduleKey: ModuleKey) => void
+  initialApp?: SoftwareAccessTab
+  onTabChange?: (nextTab: SoftwareAccessTab) => void
+  onOpenMemberDrawer: (accountId: string, moduleKey?: ModuleKey) => void
 }
 
 export function SoftwareAccessView({
-  initialApp = 'formdesk',
+  initialApp = 'matrix',
+  onTabChange,
   onOpenMemberDrawer,
 }: SoftwareAccessViewProps) {
-  const [activeApp, setActiveApp] = useState<ModuleKey>(initialApp)
+  const { confirm, confirmDialog } = useConfirmDialog()
+  const [activeTab, setActiveTab] = useState<SoftwareAccessTab>(initialApp)
   const initialAccounts = platformAccountsCache.read()
-  const initialMembers = getPlatformSoftwareMembersCache(initialApp).read()
+  const initialTemplates = platformRoleTemplatesCache.read()
+  const initialMembers = initialApp !== 'matrix' ? getPlatformSoftwareMembersCache(initialApp).read() : null
+
   const [allAccounts, setAllAccounts] = useState<AccountWithGrants[]>(() => initialAccounts ?? [])
+  const [templates, setTemplates] = useState<RoleTemplate[]>(() => initialTemplates ?? [])
+  const [accountsLoading, setAccountsLoading] = useState(() => !initialAccounts)
+  const [accountsError, setAccountsError] = useState('')
+
+  // Single-app tab state
   const [data, setData] = useState<SoftwareMembersResponse | null>(() => initialMembers)
-  const [loading, setLoading] = useState(() => !initialMembers)
+  const [loading, setLoading] = useState(() => initialApp !== 'matrix' && !initialMembers)
   const [error, setError] = useState('')
   const [search, setSearch] = useState('')
   const [showUnauthorized, setShowUnauthorized] = useState(false)
+
+  // Matrix tab filters
+  const [matrixSearch, setMatrixSearch] = useState('')
+  const [matrixRoleFilter, setMatrixRoleFilter] = useState<string>('')
+  const [showDisabled, setShowDisabled] = useState(false)
+
   const [savingCell, setSavingCell] = useState<string | null>(null)
 
   // Batch grant modal
@@ -230,13 +259,40 @@ export function SoftwareAccessView({
   const [batchSelectedIds, setBatchSelectedIds] = useState<string[]>([])
   const [batchSaving, setBatchSaving] = useState(false)
 
-  const loadAccounts = useCallback(async () => {
+  useEffect(() => {
+    setActiveTab(initialApp)
+  }, [initialApp])
+
+  const handleSelectTab = useCallback(
+    (nextTab: SoftwareAccessTab) => {
+      setActiveTab(nextTab)
+      onTabChange?.(nextTab)
+    },
+    [onTabChange],
+  )
+
+  const loadAccountsAndTemplates = useCallback(async () => {
+    const hasCachedAccounts = Boolean(platformAccountsCache.read())
+    if (!hasCachedAccounts) {
+      setAccountsLoading(true)
+      setAccountsError('')
+    }
     try {
-      const res = await listAccounts()
-      platformAccountsCache.write(res.accounts)
-      setAllAccounts(res.accounts)
-    } catch {
-      // ignore; members API handles primary error
+      const [accRes, tplRes] = await Promise.all([
+        listAccounts(),
+        listRoleTemplates().catch(() => ({ templates: [] as RoleTemplate[] })),
+      ])
+      platformAccountsCache.write(accRes.accounts)
+      platformRoleTemplatesCache.write(tplRes.templates)
+      setAllAccounts(accRes.accounts)
+      setTemplates(tplRes.templates)
+      setAccountsError('')
+    } catch (err) {
+      if (!hasCachedAccounts) {
+        setAccountsError(requestErrorMessage(err, '无法加载账号与软件授权数据'))
+      }
+    } finally {
+      setAccountsLoading(false)
     }
   }, [])
 
@@ -265,14 +321,16 @@ export function SoftwareAccessView({
   }, [])
 
   useEffect(() => {
-    void loadAccounts()
-  }, [loadAccounts])
+    void loadAccountsAndTemplates()
+  }, [loadAccountsAndTemplates])
 
   useEffect(() => {
-    void loadMembers(activeApp)
-  }, [activeApp, loadMembers])
+    if (activeTab !== 'matrix') {
+      void loadMembers(activeTab)
+    }
+  }, [activeTab, loadMembers])
 
-  const activeDescriptor = BUSINESS_APP_BY_KEY[activeApp]
+  const templateById = useMemo(() => new Map(templates.map((t) => [t.id, t])), [templates])
 
   const activeCountsByApp = useMemo(() => {
     const activeUsers = allAccounts.filter((a) => a.status === 'active')
@@ -283,10 +341,102 @@ export function SoftwareAccessView({
     return { map, totalActive: activeUsers.length }
   }, [allAccounts])
 
+  const disabledAccountsCount = useMemo(
+    () => allAccounts.filter((a) => a.status === 'disabled').length,
+    [allAccounts],
+  )
+
+  const matrixRoleOptions = useMemo(() => {
+    const opts = [
+      ...templates.map((tpl) => ({ value: `tpl:${tpl.id}`, label: tpl.name })),
+      { value: 'unbound', label: '按人单配（未绑角色）' },
+      { value: 'admin', label: '系统管理员' },
+    ]
+    return opts
+  }, [templates])
+
+  const filteredMatrixAccounts = useMemo(() => {
+    const q = matrixSearch.trim().toLowerCase()
+    const visible = allAccounts.filter((acc) => {
+      if (!showDisabled && acc.status === 'disabled') return false
+      if (matrixRoleFilter === 'admin' && !acc.isPlatformAdmin) return false
+      if (matrixRoleFilter === 'unbound' && (acc.isPlatformAdmin || Boolean(acc.roleTemplateId))) return false
+      if (matrixRoleFilter.startsWith('tpl:')) {
+        const targetId = matrixRoleFilter.slice(4)
+        if (acc.isPlatformAdmin || acc.roleTemplateId !== targetId) return false
+      }
+      if (!q) return true
+      const tplName = acc.roleTemplateId ? (templateById.get(acc.roleTemplateId)?.name ?? acc.roleTemplateName ?? '') : ''
+      const hay = `${accountDisplayName(acc)} ${acc.username} ${tplName}`.toLowerCase()
+      return hay.includes(q)
+    })
+    return [...visible].sort((a, b) => {
+      if (a.status !== b.status) return a.status === 'active' ? -1 : 1
+      if (a.isPlatformAdmin !== b.isPlatformAdmin) return a.isPlatformAdmin ? -1 : 1
+      return accountDisplayName(a).localeCompare(accountDisplayName(b), 'zh-CN')
+    })
+  }, [allAccounts, showDisabled, matrixRoleFilter, matrixSearch, templateById])
+
+  const matrixGrantedCellCount = useMemo(
+    () => filteredMatrixAccounts.reduce((sum, acc) => sum + enabledModulesCount(acc), 0),
+    [filteredMatrixAccounts],
+  )
+
+  async function handleMatrixToggleGrant(account: AccountWithGrants, moduleKey: ModuleKey, nextEnabled: boolean) {
+    if (account.isPlatformAdmin || account.status === 'disabled') return
+    const app = BUSINESS_APP_BY_KEY[moduleKey]
+    const memberName = accountDisplayName(account)
+
+    let confirmation: string | undefined
+    if (!nextEnabled) {
+      const ok = await confirm({
+        title: `关闭 ${app.label} 访问权限`,
+        message: `关闭后，${memberName}（@${account.username}）将无法再进入 ${app.label} ${app.cn}。`,
+        confirmLabel: '确认关闭',
+        confirmVariant: 'danger',
+      })
+      if (!ok) return
+      confirmation = account.username
+    }
+
+    const cellKey = `matrix:${account.id}:${moduleKey}`
+    setSavingCell(cellKey)
+    try {
+      const { grant, permissionSync } = await setModuleGrant(account.id, moduleKey, nextEnabled, confirmation)
+      setAllAccounts((prev) => {
+        const next = prev.map((item) => {
+          if (item.id !== account.id) return item
+          const nextGrants = item.grants.some((g) => g.moduleKey === moduleKey)
+            ? item.grants.map((g) => (g.moduleKey === moduleKey ? grant : g))
+            : [...item.grants, grant]
+          return { ...item, grants: nextGrants }
+        })
+        platformAccountsCache.write(next)
+        return next
+      })
+      getPlatformSoftwareMembersCache(moduleKey).clear()
+      if (nextEnabled) {
+        const toast = formatModuleGrantToast(memberName, `${app.label} ${app.cn}`, permissionSync)
+        emitPassAuthToast(toast.message, toast.tone)
+      } else {
+        emitPassAuthToast(`已关闭 ${memberName} 的 ${app.label} 权限`, 'success')
+      }
+    } catch (err) {
+      emitPassAuthToast(requestErrorMessage(err, nextEnabled ? '开通软件失败' : '关闭软件失败'), 'error')
+    } finally {
+      setSavingCell(null)
+    }
+  }
+
+  // Single-app derived state
+  const activeApp: ModuleKey | null = activeTab === 'matrix' ? null : activeTab
+  const activeDescriptor = activeApp ? BUSINESS_APP_BY_KEY[activeApp] : null
+
   const unauthorizedActiveAccounts = useMemo(() => {
+    if (!activeApp) return []
     const authorizedIds = new Set((data?.members ?? []).map((m) => m.account.id))
     return allAccounts.filter((acc) => acc.status === 'active' && !authorizedIds.has(acc.id))
-  }, [allAccounts, data])
+  }, [activeApp, allAccounts, data])
 
   const filteredMembers = useMemo(() => {
     const q = search.trim().toLowerCase()
@@ -307,11 +457,13 @@ export function SoftwareAccessView({
   }, [showUnauthorized, unauthorizedActiveAccounts, search])
 
   async function handleQuickGrantOne(acc: AccountWithGrants) {
+    if (!activeApp || !activeDescriptor) return
     setSavingCell(`grant:${acc.id}`)
     try {
-      await batchGrantSoftwareAccess(activeApp, [acc.id])
-      emitPassAuthToast(`已为 ${accountDisplayName(acc)} 开通 ${activeDescriptor.label}`, 'success')
-      await Promise.all([loadMembers(activeApp), loadAccounts()])
+      const { permissionSync } = await setModuleGrant(acc.id, activeApp, true)
+      const toast = formatModuleGrantToast(accountDisplayName(acc), activeDescriptor.label, permissionSync)
+      emitPassAuthToast(toast.message, toast.tone)
+      await Promise.all([loadMembers(activeApp), loadAccountsAndTemplates()])
     } catch (err) {
       emitPassAuthToast(requestErrorMessage(err, '开通失败'), 'error')
     } finally {
@@ -320,14 +472,17 @@ export function SoftwareAccessView({
   }
 
   async function handleBatchGrant() {
-    if (batchSelectedIds.length === 0) return
+    if (!activeApp || batchSelectedIds.length === 0) return
     setBatchSaving(true)
     try {
       const res = await batchGrantSoftwareAccess(activeApp, batchSelectedIds)
-      emitPassAuthToast(`已批量开通 ${res.grantedAccountIds.length} 人${res.warnings.length ? `（${res.warnings.length} 条提醒）` : ''}`, 'success')
+      emitPassAuthToast(
+        `已批量开通 ${res.grantedAccountIds.length} 人（已按各成员所属角色权限同步）${res.warnings.length ? `，${res.warnings.length} 条提醒` : ''}`,
+        res.warnings.length ? 'info' : 'success',
+      )
       setBatchOpen(false)
       setBatchSelectedIds([])
-      await Promise.all([loadMembers(activeApp), loadAccounts()])
+      await Promise.all([loadMembers(activeApp), loadAccountsAndTemplates()])
     } catch (err) {
       emitPassAuthToast(requestErrorMessage(err, '批量开通失败'), 'error')
     } finally {
@@ -336,6 +491,7 @@ export function SoftwareAccessView({
   }
 
   function renderGranularPermCell(member: SoftwareAccessMember) {
+    if (!activeApp || !activeDescriptor) return null
     if (member.account.isPlatformAdmin) {
       return (
         <span className="pa-role-text pa-role-text--admin">系统管理员 · 全部权限</span>
@@ -377,6 +533,7 @@ export function SoftwareAccessView({
   }
 
   function renderScopeCell(member: SoftwareAccessMember) {
+    if (!activeApp) return null
     if (member.account.isPlatformAdmin) {
       return <span className="pa-muted-text">全局范围</span>
     }
@@ -491,6 +648,7 @@ export function SoftwareAccessView({
   }
 
   function renderCapabilityCell(member: SoftwareAccessMember) {
+    if (!activeApp) return null
     const capRes = member.capabilities
     if (!capRes) return <span className="pa-muted-text">—</span>
     if (!capRes.ok) return <span className="pa-error-inline">{capRes.error.message}</span>
@@ -531,174 +689,354 @@ export function SoftwareAccessView({
     )
   }
 
-  const isCapApp = isCapabilityModule(activeApp)
+  const isCapApp = activeApp ? isCapabilityModule(activeApp) : false
 
   return (
     <WorkspaceTabsPage
       title="软件授权"
-      label="选择业务软件"
-      value={activeApp}
-      onChange={setActiveApp}
-      options={BUSINESS_APPS.map((app) => {
-        const count = activeCountsByApp.map.get(app.key) ?? 0
-        return {
-          value: app.key,
-          label: `${app.label} · ${app.cn} (${count})`,
-        }
-      })}
+      label="选择软件授权视图"
+      value={activeTab}
+      onChange={handleSelectTab}
+      options={[
+        {
+          value: 'matrix' as SoftwareAccessTab,
+          label: '授权矩阵',
+          icon: <LayoutGrid aria-hidden="true" size={13} />,
+          pinned: true,
+        },
+        ...BUSINESS_APPS.map((app) => {
+          const count = activeCountsByApp.map.get(app.key) ?? 0
+          return {
+            value: app.key as SoftwareAccessTab,
+            label: `${app.label} · ${app.cn} (${count})`,
+          }
+        }),
+      ]}
     >
-
-      <TableToolbar
-        actions={
-          <div className="pa-toolbar-right">
-            <HelpTip content={activeDescriptor.dataBoundaryHint} label="数据边界" triggerText="数据边界" />
-            <Button
-              disabled={unauthorizedActiveAccounts.length === 0}
-              icon={<Plus aria-hidden="true" size={15} />}
-              variant="primary"
-              onClick={() => {
-                setBatchSelectedIds([])
-                setBatchOpen(true)
-              }}
-            >
-              批量开通
-            </Button>
-          </div>
-        }
-        summary={`已开通 ${data?.members.length ?? 0} / ${activeCountsByApp.totalActive} 人`}
-      >
-        <SearchField
-          ariaLabel="搜索授权成员"
-          className="pa-search-input"
-          clearable
-          placeholder="搜索成员姓名或用户名"
-          size="compact"
-          value={search}
-          onValueChange={setSearch}
-        />
-        <Checkbox checked={showUnauthorized} size="compact" onCheckedChange={setShowUnauthorized}>
-          <span>显示未开通成员（{unauthorizedActiveAccounts.length}）</span>
-        </Checkbox>
-      </TableToolbar>
-
-      {loading ? (
-        <LoadingState message={`正在加载 ${activeDescriptor.label} 授权成员...`} />
-      ) : error ? (
-        <ErrorState message={error} action={<Button onClick={() => void loadMembers(activeApp)}>重试</Button>} />
-      ) : (
-        <div className="pa-table-surface">
-          <DataTable
-            ariaLabel={`${activeDescriptor.label} 授权成员`}
-            columns={[
-              {
-                key: 'member',
-                title: '成员',
-                width: 'identity',
-                getCellProps: () => ({ className: 'pa-cell-member' }),
-                render: (row) => {
-                  const account = row.kind === 'member' ? row.member.account : row.account
-                  return (
-                    <div className="pa-member-inline">
-                      <strong className="pa-member-inline__name">{accountDisplayName(account)}</strong>
-                      <span className="pa-member-inline__user">@{account.username}</span>
-                    </div>
-                  )
-                },
-              },
-              {
-                key: 'permissions',
-                title: '细分权限',
-                width: 'wide-content',
-                render: (row) => row.kind === 'member'
-                  ? (isCapApp ? renderCapabilityCell(row.member) : renderGranularPermCell(row.member))
-                  : <span className="pa-muted-text">未开通 {activeDescriptor.label}</span>,
-              },
-              ...(isCapApp ? [] : [{
-                key: 'scope',
-                title: '数据范围',
-                width: 'content' as const,
-                render: (row: { kind: 'member'; id: string; member: SoftwareAccessMember } | { kind: 'unauthorized'; id: string; account: AccountWithGrants }) =>
-                  row.kind === 'member' ? renderScopeCell(row.member) : <span className="pa-muted-text">—</span>,
-              }]),
-              {
-                key: 'activity',
-                title: '最后活跃',
-                width: 'date',
-                render: (row) => <ActivityCell account={row.kind === 'member' ? row.member.account : row.account} />,
-              },
-              {
-                key: 'actions',
-                title: '操作',
-                width: 'actions',
-                getCellProps: () => ({ className: 'pa-cell-actions' }),
-                render: (row) => (
-                  <RowActions className="pa-row-actions" revealOnHover>
-                    {row.kind === 'member' ? (
-                      <TextAction
-                        icon={<Settings2 aria-hidden="true" size={13} />}
-                        onClick={() => onOpenMemberDrawer(row.member.account.id, activeApp)}
-                      >
-                        配置
-                      </TextAction>
-                    ) : (
-                      <TextAction
-                        disabled={savingCell === `grant:${row.account.id}`}
-                        onClick={() => void handleQuickGrantOne(row.account)}
-                      >
-                        开通
-                      </TextAction>
-                    )}
-                  </RowActions>
-                ),
-              },
-            ] satisfies DataTableColumn<{ kind: 'member'; id: string; member: SoftwareAccessMember } | { kind: 'unauthorized'; id: string; account: AccountWithGrants }>[]}
-            emptyMessage="暂无符合条件的成员。"
-            rowClassName={(row) => row.kind === 'unauthorized' ? 'pa-directory-row pa-directory-row--muted' : 'pa-directory-row'}
-            rowKey={(row) => row.id}
-            rows={[
-              ...filteredMembers.map((member) => ({ kind: 'member' as const, id: member.account.id, member })),
-              ...filteredUnauthorized.map((account) => ({ kind: 'unauthorized' as const, id: account.id, account })),
-            ]}
-            stickyFirstColumn
-            tableClassName="pa-directory-table"
-            viewportClassName="pa-table-scroll"
-          />
-        </div>
-      )}
-
-      <Modal open={batchOpen} title={`批量开通 ${activeDescriptor.label} ${activeDescriptor.cn}`} onClose={() => setBatchOpen(false)}>
-        <div className="stack">
-          <div className="pa-drawer-subpanel__label">
-            选择未开通的在用成员（已选 {batchSelectedIds.length}/{unauthorizedActiveAccounts.length}）
-          </div>
-          <div className="pa-check-grid">
-            {unauthorizedActiveAccounts.map((acc) => (
-              <Checkbox
-                key={acc.id}
-                checked={batchSelectedIds.includes(acc.id)}
-                size="compact"
-                onCheckedChange={(next) => {
-                  setBatchSelectedIds((prev) => (next ? [...prev, acc.id] : prev.filter((id) => id !== acc.id)))
-                }}
-              >
-                <span>{accountDisplayName(acc)} (@{acc.username})</span>
+      {activeTab === 'matrix' ? (
+        <>
+          <TableToolbar
+            actions={
+              <div className="pa-toolbar-right">
+                <HelpTip
+                  content="勾选开通某款软件时，系统会自动套用该成员所属人员角色的对应软件权限；若该角色未配置此软件或成员未绑定角色，则仅初始化最小基础权限，不会默认全功能全开通。点击表头软件名可进入单款软件页签微调细分权限与数据范围。"
+                  label="开通规则"
+                  triggerText="开通规则"
+                />
+              </div>
+            }
+            summary={`共 ${filteredMatrixAccounts.length} 人 · 已开通 ${matrixGrantedCellCount} 项次`}
+            onReset={
+              matrixSearch || matrixRoleFilter || showDisabled
+                ? () => {
+                    setMatrixSearch('')
+                    setMatrixRoleFilter('')
+                    setShowDisabled(false)
+                  }
+                : undefined
+            }
+          >
+            <SearchField
+              ariaLabel="搜索授权矩阵成员"
+              className="pa-search-input"
+              clearable
+              placeholder="搜索成员姓名、用户名或角色"
+              size="compact"
+              value={matrixSearch}
+              onValueChange={setMatrixSearch}
+            />
+            <ChoiceSelectControl
+              allLabel="全部人员角色"
+              label="人员角色"
+              options={matrixRoleOptions}
+              selectedValues={matrixRoleFilter ? [matrixRoleFilter] : []}
+              onSelectedValuesChange={(values) => setMatrixRoleFilter(values[0] ?? '')}
+            />
+            {disabledAccountsCount > 0 ? (
+              <Checkbox checked={showDisabled} size="compact" onCheckedChange={setShowDisabled}>
+                <span>显示已停用（{disabledAccountsCount}）</span>
               </Checkbox>
-            ))}
-          </div>
+            ) : null}
+          </TableToolbar>
 
-          <ModalActions>
-            <Button onClick={() => setBatchOpen(false)}>取消</Button>
-            <Button
-              disabled={batchSelectedIds.length === 0}
-              loading={batchSaving}
-              variant="primary"
-              onClick={() => void handleBatchGrant()}
-            >
-              确认开通（{batchSelectedIds.length} 人）
-            </Button>
-          </ModalActions>
-        </div>
-      </Modal>
+          {accountsLoading ? (
+            <LoadingState message="正在加载全员软件授权矩阵..." />
+          ) : accountsError ? (
+            <ErrorState message={accountsError} action={<Button onClick={() => void loadAccountsAndTemplates()}>重试</Button>} />
+          ) : (
+            <div className="pa-table-surface">
+              <DataTable
+                ariaLabel="全员软件授权矩阵"
+                columns={[
+                  {
+                    key: 'member',
+                    title: '成员',
+                    width: 'identity',
+                    getCellProps: () => ({ className: 'pa-cell-member' }),
+                    render: (acc: AccountWithGrants) => (
+                      <div className="pa-member-inline">
+                        <strong className="pa-member-inline__name">{accountDisplayName(acc)}</strong>
+                        <span className="pa-member-inline__user">@{acc.username}</span>
+                        {acc.status === 'disabled' ? <StatusBadge tone="neutral">已停用</StatusBadge> : null}
+                      </div>
+                    ),
+                  },
+                  {
+                    key: 'role',
+                    title: '人员角色',
+                    width: 'content',
+                    render: (acc: AccountWithGrants) => {
+                      if (acc.isPlatformAdmin) {
+                        return <span className="pa-role-text pa-role-text--admin">系统管理员</span>
+                      }
+                      const tpl = acc.roleTemplateId ? templateById.get(acc.roleTemplateId) ?? null : null
+                      const roleName = tpl?.name ?? acc.roleTemplateName ?? null
+                      const diff = templateOverrideSummary(acc, tpl)
+                      if (!roleName) {
+                        return <span className="pa-muted-text">按人单配</span>
+                      }
+                      return (
+                        <span className="pa-role-text" title={diff.count > 0 ? diff.items.join('，') : undefined}>
+                          <span>{roleName}</span>
+                          {diff.count > 0 ? <span className="pa-override-tag">微调</span> : null}
+                        </span>
+                      )
+                    },
+                  },
+                  ...BUSINESS_APPS.map((app): DataTableColumn<AccountWithGrants> => {
+                    const count = activeCountsByApp.map.get(app.key) ?? 0
+                    return {
+                      key: app.key,
+                      title: `${app.label} ${app.cn}`,
+                      width: 'status',
+                      headerCellProps: { className: 'pa-grant-matrix-th-cell' },
+                      titleContent: (
+                        <button
+                          className="pa-grant-matrix-th-btn"
+                          title={`进入 ${app.label} · ${app.cn} 细分权限与数据范围`}
+                          type="button"
+                          onClick={() => handleSelectTab(app.key)}
+                        >
+                          <span className="pa-grant-matrix-th-btn__en">{app.label}</span>
+                          <span className="pa-grant-matrix-th-btn__meta">
+                            {app.cn} · {count}
+                          </span>
+                        </button>
+                      ),
+                      getCellProps: () => ({ className: 'pa-grant-matrix-cell' }),
+                      render: (acc: AccountWithGrants) => {
+                        const enabled = isModuleEnabledForAccount(acc, app.key)
+                        const cellKey = `matrix:${acc.id}:${app.key}`
+                        const isSaving = savingCell === cellKey
+                        const locked = acc.isPlatformAdmin || acc.status === 'disabled'
+                        const memberName = accountDisplayName(acc)
+                        const label = acc.isPlatformAdmin
+                          ? `${memberName} 为系统管理员，默认拥有 ${app.label}`
+                          : acc.status === 'disabled'
+                            ? `${memberName} 已停用，${app.label} 授权已冻结`
+                            : enabled
+                              ? `关闭 ${memberName} 的 ${app.label}`
+                              : `为 ${memberName} 开通 ${app.label}`
+                        return (
+                          <div className="pa-grant-matrix-check" title={label}>
+                            <Checkbox
+                              ariaLabel={label}
+                              checked={enabled}
+                              disabled={locked || isSaving}
+                              size="compact"
+                              onCheckedChange={(next) => void handleMatrixToggleGrant(acc, app.key, next)}
+                            />
+                          </div>
+                        )
+                      },
+                    }
+                  }),
+                  {
+                    key: 'actions',
+                    title: '操作',
+                    width: 'actions',
+                    getCellProps: () => ({ className: 'pa-cell-actions' }),
+                    render: (acc: AccountWithGrants) => (
+                      <RowActions className="pa-row-actions" revealOnHover>
+                        <TextAction
+                          icon={<Settings2 aria-hidden="true" size={13} />}
+                          onClick={() => onOpenMemberDrawer(acc.id)}
+                        >
+                          配置
+                        </TextAction>
+                      </RowActions>
+                    ),
+                  },
+                ]}
+                emptyMessage="暂无符合条件的成员。"
+                rowClassName={(acc) =>
+                  acc.status === 'disabled' ? 'pa-directory-row pa-directory-row--muted' : 'pa-directory-row'
+                }
+                rowKey={(acc) => acc.id}
+                rows={filteredMatrixAccounts}
+                stickyFirstColumn
+                tableClassName="pa-directory-table pa-grant-matrix-table"
+                viewportClassName="pa-table-scroll"
+              />
+            </div>
+          )}
+        </>
+      ) : activeApp && activeDescriptor ? (
+        <>
+          <TableToolbar
+            actions={
+              <div className="pa-toolbar-right">
+                <HelpTip content={activeDescriptor.dataBoundaryHint} label="数据边界" triggerText="数据边界" />
+                <Button
+                  disabled={unauthorizedActiveAccounts.length === 0}
+                  icon={<Plus aria-hidden="true" size={15} />}
+                  variant="primary"
+                  onClick={() => {
+                    setBatchSelectedIds([])
+                    setBatchOpen(true)
+                  }}
+                >
+                  批量开通
+                </Button>
+              </div>
+            }
+            summary={`已开通 ${data?.members.length ?? 0} / ${activeCountsByApp.totalActive} 人`}
+          >
+            <SearchField
+              ariaLabel="搜索授权成员"
+              className="pa-search-input"
+              clearable
+              placeholder="搜索成员姓名或用户名"
+              size="compact"
+              value={search}
+              onValueChange={setSearch}
+            />
+            <Checkbox checked={showUnauthorized} size="compact" onCheckedChange={setShowUnauthorized}>
+              <span>显示未开通成员（{unauthorizedActiveAccounts.length}）</span>
+            </Checkbox>
+          </TableToolbar>
+
+          {loading ? (
+            <LoadingState message={`正在加载 ${activeDescriptor.label} 授权成员...`} />
+          ) : error ? (
+            <ErrorState message={error} action={<Button onClick={() => void loadMembers(activeApp)}>重试</Button>} />
+          ) : (
+            <div className="pa-table-surface">
+              <DataTable
+                ariaLabel={`${activeDescriptor.label} 授权成员`}
+                columns={[
+                  {
+                    key: 'member',
+                    title: '成员',
+                    width: 'identity',
+                    getCellProps: () => ({ className: 'pa-cell-member' }),
+                    render: (row) => {
+                      const account = row.kind === 'member' ? row.member.account : row.account
+                      return (
+                        <div className="pa-member-inline">
+                          <strong className="pa-member-inline__name">{accountDisplayName(account)}</strong>
+                          <span className="pa-member-inline__user">@{account.username}</span>
+                        </div>
+                      )
+                    },
+                  },
+                  {
+                    key: 'permissions',
+                    title: '细分权限',
+                    width: 'wide-content',
+                    render: (row) => row.kind === 'member'
+                      ? (isCapApp ? renderCapabilityCell(row.member) : renderGranularPermCell(row.member))
+                      : <span className="pa-muted-text">未开通 {activeDescriptor.label}</span>,
+                  },
+                  ...(isCapApp ? [] : [{
+                    key: 'scope',
+                    title: '数据范围',
+                    width: 'content' as const,
+                    render: (row: { kind: 'member'; id: string; member: SoftwareAccessMember } | { kind: 'unauthorized'; id: string; account: AccountWithGrants }) =>
+                      row.kind === 'member' ? renderScopeCell(row.member) : <span className="pa-muted-text">—</span>,
+                  }]),
+                  {
+                    key: 'activity',
+                    title: '最后活跃',
+                    width: 'date',
+                    render: (row) => <ActivityCell account={row.kind === 'member' ? row.member.account : row.account} />,
+                  },
+                  {
+                    key: 'actions',
+                    title: '操作',
+                    width: 'actions',
+                    getCellProps: () => ({ className: 'pa-cell-actions' }),
+                    render: (row) => (
+                      <RowActions className="pa-row-actions" revealOnHover>
+                        {row.kind === 'member' ? (
+                          <TextAction
+                            icon={<Settings2 aria-hidden="true" size={13} />}
+                            onClick={() => onOpenMemberDrawer(row.member.account.id, activeApp)}
+                          >
+                            配置
+                          </TextAction>
+                        ) : (
+                          <TextAction
+                            disabled={savingCell === `grant:${row.account.id}`}
+                            onClick={() => void handleQuickGrantOne(row.account)}
+                          >
+                            开通
+                          </TextAction>
+                        )}
+                      </RowActions>
+                    ),
+                  },
+                ] satisfies DataTableColumn<{ kind: 'member'; id: string; member: SoftwareAccessMember } | { kind: 'unauthorized'; id: string; account: AccountWithGrants }>[]}
+                emptyMessage="暂无符合条件的成员。"
+                rowClassName={(row) => row.kind === 'unauthorized' ? 'pa-directory-row pa-directory-row--muted' : 'pa-directory-row'}
+                rowKey={(row) => row.id}
+                rows={[
+                  ...filteredMembers.map((member) => ({ kind: 'member' as const, id: member.account.id, member })),
+                  ...filteredUnauthorized.map((account) => ({ kind: 'unauthorized' as const, id: account.id, account })),
+                ]}
+                stickyFirstColumn
+                tableClassName="pa-directory-table"
+                viewportClassName="pa-table-scroll"
+              />
+            </div>
+          )}
+
+          <Modal open={batchOpen} title={`批量开通 ${activeDescriptor.label} ${activeDescriptor.cn}`} onClose={() => setBatchOpen(false)}>
+            <div className="stack">
+              <div className="pa-drawer-subpanel__label">
+                选择未开通的在用成员（已选 {batchSelectedIds.length}/{unauthorizedActiveAccounts.length}，将按各自所属角色自动同步权限）
+              </div>
+              <div className="pa-check-grid">
+                {unauthorizedActiveAccounts.map((acc) => (
+                  <Checkbox
+                    key={acc.id}
+                    checked={batchSelectedIds.includes(acc.id)}
+                    size="compact"
+                    onCheckedChange={(next) => {
+                      setBatchSelectedIds((prev) => (next ? [...prev, acc.id] : prev.filter((id) => id !== acc.id)))
+                    }}
+                  >
+                    <span>{accountDisplayName(acc)} (@{acc.username})</span>
+                  </Checkbox>
+                ))}
+              </div>
+
+              <ModalActions>
+                <Button onClick={() => setBatchOpen(false)}>取消</Button>
+                <Button
+                  disabled={batchSelectedIds.length === 0}
+                  loading={batchSaving}
+                  variant="primary"
+                  onClick={() => void handleBatchGrant()}
+                >
+                  确认开通（{batchSelectedIds.length} 人）
+                </Button>
+              </ModalActions>
+            </div>
+          </Modal>
+        </>
+      ) : null}
+      {confirmDialog}
     </WorkspaceTabsPage>
   )
 }
