@@ -522,7 +522,7 @@ Trada 的动效只用于说明层级、状态变化和用户操作反馈，不�
 - Tab 栏相对 AppShell 的实际主 viewport 吸顶。窄屏页头占独立布局行，主 viewport 已位于页头下方，Tab 不再重复加页头高度；层级低于移动页头及所有弹窗。页面使用共享组件自带的 `overflow: clip` 几何，不能用 `overflow: hidden/auto` 制造阻断吸顶的中间滚动容器。
 - 视觉统一采用方案 07「阶梯微压浮雕」（详见「模块与导航」L2a/L2b）：沉降未激活态 `--color-tab-inactive-bg` 与微凸 `--color-surface` 暖白激活面板，保留可见焦点，窄屏触达高度至少 `44px`。列表必须提供可读名称及 `tablist/tab/tabpanel` 关联；Tab 键进入当前项，左右方向键循环切换，Home/End 跳到首尾，继续 Tab 进入内容或栏内操作。多个实例的 ID 不得冲突。
 - 业务页面只向组件传入权限过滤后的非空选项、有效选中值、切换回调和内容。URL 解析、权限回退、刷新定位、未保存草稿拦截及保留无关 query/hash 由页面负责；组件不读写 URL，不持有业务数据或权限。表单是否保留挂载由页面决定，切换后关闭不再活跃的确认弹窗。
-- **页面级右侧操作统一收归顶栏 `actions` 插槽**：带有 `DocumentTabsBar` 或 `WorkspaceTabsPage` 的页面，页面级右侧动作（新建、刷新、提交、编辑、归档等）必须直接放入顶栏右侧 `actions` 插槽（多单据常驻面板可通过 `actionsRef` 将当前激活标签页的操作区 Portal 投射到顶栏右侧），由共享组件自带左侧竖向分隔线（`border-left: 1px solid var(--color-border-medium)`）固定于右侧且桌面/平板端不折行，禁止在标签栏上方或下方再套 `<Page action={...}>` 形成双层顶栏；仅在手机窄屏（`<= 767px`）整块换行并取消左侧竖线。客户、时间、仓库、状态等只改变当前列表数据范围的筛选继续使用 `TableToolbar` 内的筛选控件，不赋予工作区 Tab 语义。
+- **页面级右侧操作统一收归顶栏 `actions` 插槽**：带有 `DocumentTabsBar` 或 `WorkspaceTabsPage` 的页面（含各子应用 `frontend/apps/*`、跨应用公共模块 `frontend/integrations/*` 及外层标签页内嵌视图），页面级右侧动作（新建、刷新、提交、编辑、归档等）必须直接放入顶栏右侧 `actions` 插槽（多单据常驻面板可通过 `actionsRef` 将当前激活标签页的操作区 Portal 投射到顶栏右侧），由共享组件自带左侧竖向分隔线（`border-left: 1px solid var(--color-border-medium)`）固定于右侧且桌面/平板端不折行，禁止在标签栏上方或下方再套 `<Page action={...}>` 形成双层顶栏（由 `@trada/ui` 全仓守卫测试自动拦截）；仅在手机窄屏（`<= 767px`）整块换行并取消左侧竖线。客户、时间、仓库、状态等只改变当前列表数据范围的筛选继续使用 `TableToolbar` 内的筛选控件，不赋予工作区 Tab 语义。
 
 ### 表格系统
 

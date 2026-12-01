@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Receipt, Stamp } from 'lucide-react'
+import { ArrowLeft, Receipt, Stamp } from 'lucide-react'
 import { getTradaApp } from '@trada/shared/appManifest'
+import { Button } from '@trada/ui/controls'
 import { Page } from '@trada/ui/surfaces'
 import { WorkspaceTabsPage } from '@trada/ui/workspaceTabs'
 import { EmptyState, ErrorState } from '@trada/ui/states'
@@ -75,12 +76,17 @@ export function FeishuAccountPage() {
   </Page>
 }
 
+function selectedIntegrationPage(section: AdminFeishuIntegrationSection): 'settings' | 'identities' {
+  return section === 'expenses' && new URLSearchParams(window.location.search).get('integrationPage') === 'identities' ? 'identities' : 'settings'
+}
+
 export function FeishuIntegration({ account, onRegisterLeaveGuard }: {
   account: CurrentAccount
   onRegisterLeaveGuard: (guard: (() => Promise<boolean>) | null) => void
 }) {
   const [leaveBlocked, setLeaveBlocked] = useState(false)
   const [section, setSection] = useState<AdminFeishuIntegrationSection>(() => selectedAdminSection())
+  const [integrationPage, setIntegrationPage] = useState<'settings' | 'identities'>(() => selectedIntegrationPage(selectedAdminSection()))
   const [frameRevision, setFrameRevision] = useState(0)
   const acceptedLocation = useRef(window.location.pathname + window.location.search + window.location.hash)
   const acceptedHistoryIndex = useRef(detailHistoryIndex() ?? 0)
@@ -131,6 +137,7 @@ export function FeishuIntegration({ account, onRegisterLeaveGuard }: {
       setSection(next)
       setSource(frameSource(next))
     }
+    setIntegrationPage(selectedIntegrationPage(next))
     currentRoute.current = integrationRouteKey()
     acceptedLocation.current = window.location.pathname + window.location.search + window.location.hash
     acceptedHistoryIndex.current = detailHistoryIndex() ?? acceptedHistoryIndex.current
@@ -147,6 +154,7 @@ export function FeishuIntegration({ account, onRegisterLeaveGuard }: {
       else url.searchParams.delete('connection')
       if (section === 'expenses' && event.data.page === 'identities') url.searchParams.set('integrationPage', 'identities')
       else url.searchParams.delete('integrationPage')
+      setIntegrationPage(section === 'expenses' && event.data.page === 'identities' ? 'identities' : 'settings')
       const destination = url.pathname + url.search
       if (destination !== window.location.pathname + window.location.search) pushPassAuthViewHistory(url)
       currentRoute.current = integrationRouteKey()
@@ -160,6 +168,7 @@ export function FeishuIntegration({ account, onRegisterLeaveGuard }: {
         if (!allowed) return
         const next = normalizeAdminSectionUrl()
         setSection(next)
+        setIntegrationPage(selectedIntegrationPage(next))
         setSource(frameSource(next))
         setFrameRevision(value => value + 1)
         currentRoute.current = integrationRouteKey()
@@ -180,7 +189,21 @@ export function FeishuIntegration({ account, onRegisterLeaveGuard }: {
     url.searchParams.delete('integrationPage')
     pushPassAuthViewHistory(url)
     setSection(next)
+    setIntegrationPage('settings')
     setSource(frameSource(next))
+    currentRoute.current = integrationRouteKey()
+    acceptedLocation.current = window.location.pathname + window.location.search + window.location.hash
+    acceptedHistoryIndex.current = detailHistoryIndex() ?? acceptedHistoryIndex.current
+  }
+
+  async function returnToExpensesSettings() {
+    if (section !== 'expenses' || integrationPage !== 'identities' || !await prepareLeave()) return
+    const url = new URL(window.location.href)
+    url.searchParams.delete('integrationPage')
+    pushPassAuthViewHistory(url)
+    setIntegrationPage('settings')
+    setSource(frameSource('expenses'))
+    setFrameRevision(value => value + 1)
     currentRoute.current = integrationRouteKey()
     acceptedLocation.current = window.location.pathname + window.location.search + window.location.hash
     acceptedHistoryIndex.current = detailHistoryIndex() ?? acceptedHistoryIndex.current
@@ -204,6 +227,13 @@ export function FeishuIntegration({ account, onRegisterLeaveGuard }: {
       label="飞书集成选项"
       value={section}
       onChange={(next) => void select(next)}
+      actions={
+        section === 'expenses' && integrationPage === 'identities' ? (
+          <Button icon={<ArrowLeft size={15} />} onClick={() => void returnToExpensesSettings()}>
+            返回飞书集成
+          </Button>
+        ) : undefined
+      }
       options={adminSections.map(({ key, label, icon: Icon }) => ({
         value: key,
         label,

@@ -167,7 +167,6 @@ export interface WorkspaceTabsPageProps<Value extends string> {
   addTabLabel?: string
   actions?: ReactNode
   actionsRef?: Ref<HTMLDivElement>
-  beforeTabs?: ReactNode
   children: ReactNode
 }
 
@@ -175,7 +174,7 @@ const TAB_PANEL_MOTION_DURATION_MS = 860
 
 /** Callers own URL validation, permissions and panel lifetimes. */
 export function WorkspaceTabsPage<Value extends string>({
-  title, label, options, value, onChange, variant = 'default', onCloseTab, onAddTab, addTabLabel = '新建标签页', actions, actionsRef, beforeTabs, children,
+  title, label, options, value, onChange, variant = 'default', onCloseTab, onAddTab, addTabLabel = '新建标签页', actions, actionsRef, children,
 }: WorkspaceTabsPageProps<Value>) {
   const id = useId()
   const listRef = useRef<HTMLDivElement>(null)
@@ -224,7 +223,6 @@ export function WorkspaceTabsPage<Value extends string>({
 
   return (
     <Page title={title} className="trada-workspace-tabs-page">
-      {beforeTabs}
       {variant === 'document' ? (
         <DocumentTabsBar
           actions={actions}

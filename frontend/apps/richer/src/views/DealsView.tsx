@@ -314,22 +314,6 @@ export function DealsView({
         <Panel
           title={`${deal.customerGroupName ?? "未归类集团"} · ${dealProjectName(deal)}`}
           titleHint={`归组编号 ${deal.code}${deal.tradeType ? ` · 贸易类型 ${deal.tradeType}` : ""} · 负责人 ${labelOfOwner(boot, deal.ownerAuthUserId)}`}
-          actions={
-            <PageActions>
-              <Button icon={<ArrowLeft size={15} />} onClick={backToList}>返回合同归组</Button>
-              {fromView === "globalLedger" ? (
-                <Button onClick={() => onNavigateToGlobalLedger("contracts")}>返回合同台账</Button>
-              ) : null}
-              <a
-                className="button button--secondary"
-                href={pactaGroupUrl(deal.id)}
-                target="_blank"
-                rel="noreferrer"
-              >
-                <ExternalLink size={14} aria-hidden="true" /> 去 Pacta 维护归组
-              </a>
-            </PageActions>
-          }
         >
           <SegmentedControl
             ariaLabel="业务项目详情标签"
@@ -487,6 +471,27 @@ export function DealsView({
     )
   }
 
+  const activeDeal = effectiveActiveTab === "list" ? null : dealsById.get(effectiveActiveTab) ?? null
+  const topBarActions = activeDeal ? (
+    <>
+      <PageActions>
+        <Button icon={<ArrowLeft size={15} />} onClick={backToList}>返回合同归组</Button>
+        {fromView === "globalLedger" ? (
+          <Button onClick={() => onNavigateToGlobalLedger("contracts")}>返回合同台账</Button>
+        ) : null}
+        <a
+          className="secondary-button"
+          href={pactaGroupUrl(activeDeal.id)}
+          target="_blank"
+          rel="noreferrer"
+        >
+          <ExternalLink size={14} aria-hidden="true" /> 去 Pacta 维护归组
+        </a>
+      </PageActions>
+      {actions}
+    </>
+  ) : actions
+
   return (
     <>
       <DocumentTabsBar
@@ -495,7 +500,7 @@ export function DealsView({
         value={effectiveActiveTab}
         onChange={selectTab}
         onCloseTab={closeDealTab}
-        actions={actions}
+        actions={topBarActions}
       />
 
       <Page title="业务总览">

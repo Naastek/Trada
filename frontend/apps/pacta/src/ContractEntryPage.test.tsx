@@ -112,12 +112,16 @@ describe('ContractEntryPage multi-tab concurrent entry', () => {
     })
 
     const user = userEvent.setup()
-    render(<ContractEntryPage apiBasePath="/trada/pacta/api" />)
+    const { container } = render(<ContractEntryPage apiBasePath="/trada/pacta/api" />)
 
     // Initial single blank tab shows Folio nextCode and is not closable
     const firstTab = await screen.findByRole('tab', { name: 'FC-000021' })
     expect(firstTab).toHaveAttribute('aria-selected', 'true')
     expect(screen.queryByRole('button', { name: '关闭 FC-000021' })).toBeNull()
+    const tabBarActions = container.querySelector('.trada-workspace-tabs__actions')
+    expect(tabBarActions).not.toBeNull()
+    expect(within(tabBarActions as HTMLElement).getByRole('button', { name: /^草稿/ })).toBeInTheDocument()
+    expect(container.querySelector('.workspace-header')).toBeNull()
 
     // Typing title updates first tab label live
     const firstTitleInput = screen.getByPlaceholderText('请填写合同名称')

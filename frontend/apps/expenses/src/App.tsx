@@ -7,7 +7,7 @@ import { FeishuSettingsProvider, FeishuSettingsSidebarAction, FeishuSettingsMobi
 import { SidebarNavGroup, SidebarUserMenu, SidebarUserMenuAction } from '@trada/ui/shell'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useIdleChunkPreload, type ChunkPreloadItem } from '@trada/ui/chunkPreload'
-import { ArrowLeft, Bell, CheckCircle2, Download, FileCheck2, FileJson, FileSearch, FileUp, FolderCheck, History, Inbox, LogOut, Plus, ScanText, Save, Settings2, SlidersHorizontal, TriangleAlert } from 'lucide-react'
+import { Bell, CheckCircle2, Download, FileCheck2, FileJson, FileSearch, FileUp, FolderCheck, History, Inbox, LogOut, Plus, ScanText, Save, Settings2, SlidersHorizontal, TriangleAlert } from 'lucide-react'
 import { getAppReleaseVersion } from '@trada/shared/releaseVersions'
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
 import { readAllowedSearchParam, replaceSearchParams } from '@trada/shared/navigationState'
@@ -482,7 +482,7 @@ export default function App() {
   if (!state) return <FullscreenState><ErrorState message={error || 'Expenses 加载失败'} action={<Button onClick={() => void loadBootstrap()}>重试</Button>} /></FullscreenState>
   if ((view === 'feishu' || view === 'feishu-identities') && !integrationEmbed) return <FullscreenState loading motif="sync"><LoadingState motif="sync" message="正在打开飞书集成…" /></FullscreenState>
   const integrationContent = view === 'feishu' || view === 'feishu-identities' ? (
-      <main className="expenses-integration-embed"><Page title="Expenses 飞书集成" action={view === 'feishu-identities' ? <Button icon={<ArrowLeft size={15} />} onClick={() => navigateTo('feishu')}>返回飞书集成</Button> : undefined}>
+      <main className="expenses-integration-embed"><Page title="Expenses 飞书集成">
         <Suspense fallback={<LoadingState motif="sync" variant="page" message="正在加载飞书集成…" />}>
           {view === 'feishu' ? <FeishuIntegrationPage categories={categories.map((category) => category.name)} isPlatformAdmin={isPlatformAdmin} preferredConnectionId={preferredFeishuConnectionId} onConnectionChange={setPreferredFeishuConnectionId} onRegisterLeaveGuard={(guard) => { feishuLeaveGuardRef.current = guard }} onOpenIdentityMappings={(connectionId) => { setPreferredFeishuConnectionId(connectionId); navigateTo('feishu-identities') }} /> : isPlatformAdmin ? <FeishuIdentityMappingsPage preferredConnectionId={preferredFeishuConnectionId} onConnectionChange={setPreferredFeishuConnectionId} /> : <EmptyState message="仅系统管理员可以管理账号绑定。" />}
         </Suspense>

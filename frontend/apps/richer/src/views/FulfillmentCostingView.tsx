@@ -367,6 +367,21 @@ export function FulfillmentCostingView({
   }
 
   const varianceContract = varianceContractId ? contractsById.get(varianceContractId) : undefined
+  const topBarActions = canSync ? (
+    <>
+      <PageActions>
+        <Button
+          variant="primary"
+          icon={<RefreshCw size={15} />}
+          disabled={syncing}
+          onClick={() => void handleSync()}
+        >
+          {syncing ? "正在同步…" : "同步履约并计价"}
+        </Button>
+      </PageActions>
+      {actions}
+    </>
+  ) : actions
 
   return (
     <>
@@ -375,56 +390,7 @@ export function FulfillmentCostingView({
       label="履约核算视角"
       value={subTab}
       onChange={setSubTab}
-      actions={actions}
-      beforeTabs={
-        <Stack>
-          {notices}
-          <Panel
-            title="履约与运费核算"
-            actions={
-              <PageActions>
-                {canSync ? (
-                  <Button
-                    variant="primary"
-                    icon={<RefreshCw size={15} />}
-                    disabled={syncing}
-                    onClick={() => void handleSync()}
-                  >
-                    {syncing ? "正在同步…" : "同步履约并计价"}
-                  </Button>
-                ) : null}
-              </PageActions>
-            }
-          >
-            <div className="richer-metrics">
-              <Metric
-                label="已同步入账"
-                value={`${summary.syncedCount} 笔`}
-                tone="positive"
-                note={`在途预估 ${summary.inTransitCount} · 实收核定 ${summary.actualReceivedCount}`}
-              />
-              <Metric
-                label="待同步 / 待更新"
-                value={`${summary.readyToSyncCount} 笔`}
-                tone={summary.readyToSyncCount > 0 ? "warning" : undefined}
-                note={`已下单待提 ${summary.pendingPickupCount} 笔`}
-              />
-              <Metric
-                label="待分摊车次"
-                value={`${summary.unallocatedVehicleCount} 车`}
-                tone={summary.unallocatedVehicleCount > 0 ? "warning" : undefined}
-                note={`共 ${overview?.vehicleGroups.length ?? 0} 个同车分组`}
-              />
-              <Metric
-                label="待补报价 / 途损待处理"
-                value={`${summary.pendingQuoteCount} / ${summary.unresolvedVarianceCount}`}
-                tone={summary.pendingQuoteCount > 0 || summary.unresolvedVarianceCount > 0 ? "critical" : "positive"}
-                note="补录报价后自动重算，途损可一键登记赔付"
-              />
-            </div>
-          </Panel>
-        </Stack>
-      }
+      actions={topBarActions}
       options={[
         { value: "feed", label: `履约核算台账（${overview?.items.length ?? 0}）` },
         { value: "vehicles", label: `同车运费分摊（${overview?.vehicleGroups.length ?? 0}）` },
@@ -433,6 +399,35 @@ export function FulfillmentCostingView({
       ]}
     >
       <Stack>
+      {notices}
+      <Panel title="履约与运费核算">
+        <div className="richer-metrics">
+          <Metric
+            label="已同步入账"
+            value={`${summary.syncedCount} 笔`}
+            tone="positive"
+            note={`在途预估 ${summary.inTransitCount} · 实收核定 ${summary.actualReceivedCount}`}
+          />
+          <Metric
+            label="待同步 / 待更新"
+            value={`${summary.readyToSyncCount} 笔`}
+            tone={summary.readyToSyncCount > 0 ? "warning" : undefined}
+            note={`已下单待提 ${summary.pendingPickupCount} 笔`}
+          />
+          <Metric
+            label="待分摊车次"
+            value={`${summary.unallocatedVehicleCount} 车`}
+            tone={summary.unallocatedVehicleCount > 0 ? "warning" : undefined}
+            note={`共 ${overview?.vehicleGroups.length ?? 0} 个同车分组`}
+          />
+          <Metric
+            label="待补报价 / 途损待处理"
+            value={`${summary.pendingQuoteCount} / ${summary.unresolvedVarianceCount}`}
+            tone={summary.pendingQuoteCount > 0 || summary.unresolvedVarianceCount > 0 ? "critical" : "positive"}
+            note="补录报价后自动重算，途损可一键登记赔付"
+          />
+        </div>
+      </Panel>
       <Panel title="履约核算明细">
         {(subTab === "feed" || subTab === "vehicles") ? (
           <TableToolbar

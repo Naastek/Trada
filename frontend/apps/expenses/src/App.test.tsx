@@ -107,7 +107,7 @@ describe('Expenses app', () => {
     render(<App />)
 
     expect(await screen.findByRole('heading', { name: '账号绑定管理' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '返回飞书集成' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '返回飞书集成' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '飞书用户匹配' })).not.toBeInTheDocument()
     expect(screen.queryByRole('combobox', { name: '飞书连接' })).not.toBeInTheDocument()
     expect(window.location.search).toBe('?view=feishu-identities&connection=secondary&integrationEmbed=1')

@@ -54,11 +54,15 @@ describe('Richer DealsView multi-document tabs (read-only)', () => {
     await user.click(within(dealTable).getByRole('button', { name: '华南现货' }))
     const tab1 = await within(tablist).findByRole('tab', { name: '华南现货' })
     expect(tab1).toHaveAttribute('aria-selected', 'true')
+    const tabBarActions = container.querySelector('.trada-workspace-tabs__actions') as HTMLElement
+    expect(tabBarActions).not.toBeNull()
+    expect(within(tabBarActions).getByRole('button', { name: '返回合同归组' })).toBeInTheDocument()
+    expect(within(tabBarActions).getByRole('link', { name: '去 Pacta 维护归组' })).toBeInTheDocument()
     await user.click(screen.getByRole('tab', { name: /采销合同/ }))
     expect(screen.getByRole('tab', { name: /采销合同/ })).toHaveAttribute('aria-selected', 'true')
 
     // Return to overview via 返回合同归组 (keeps tab1 open!) and open second deal tab
-    await user.click(screen.getByRole('button', { name: '返回合同归组' }))
+    await user.click(within(tabBarActions).getByRole('button', { name: '返回合同归组' }))
     expect(within(tablist).getByRole('tab', { name: '合同归组' })).toHaveAttribute('aria-selected', 'true')
     expect(within(tablist).getByRole('tab', { name: '华南现货' })).toBeInTheDocument()
 

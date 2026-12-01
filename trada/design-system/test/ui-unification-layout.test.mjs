@@ -305,3 +305,84 @@ test('search inputs across apps and integrations use shared SearchField', async 
     `Use @trada/ui/form SearchField instead of hand-written <input type="search">:${formatList(violations)}`,
   )
 })
+
+test('tabbed pages and embedded tab views across apps and shared integrations keep single-row top bars', async () => {
+  const files = await collectAppSrcFiles((name) => /\.(tsx|jsx)$/.test(name) && !/\.(test|spec)\./.test(name))
+  const violations = []
+
+  const hasTag = (root, name) => {
+    let found = false
+    const scan = (node) => {
+      if (found) return
+      if (opening(node, name)) {
+        found = true
+        return
+      }
+      ts.forEachChild(node, scan)
+    }
+    scan(root)
+    return found
+  }
+
+  for (const fileUrl of files) {
+    const source = await readFile(fileUrl, 'utf8')
+    const path = repoPath(fileUrl)
+    const file = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
+
+    const visit = (node, context) => {
+      let nextContext = context
+
+      if (ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node)) {
+        const tag = ts.isJsxElement(node) ? node.openingElement : node
+        const tagName = tag.tagName.getText(file)
+        const line = file.getLineAndCharacterOfPosition(tag.getStart(file)).line + 1
+
+        if (tagName === 'WorkspaceTabsPage') {
+          if (attr(tag, 'beforeTabs')) {
+            violations.push(`${path}:${line} <WorkspaceTabsPage beforeTabs=...> is retired; move summary/notices into children and actions into top-bar actions`)
+          }
+          nextContext = { ...nextContext, insideWorkspaceTabsPage: true }
+        }
+
+        const classValues = strings(attr(tag, 'className')?.initializer)
+        if (classValues.some((value) => /-integration-embed\b/.test(value))) {
+          nextContext = { ...nextContext, insideIntegrationEmbed: true }
+        }
+
+        if (tagName === 'Page' && attr(tag, 'action')) {
+          if (context.insideWorkspaceTabsPage) {
+            violations.push(`${path}:${line} <Page action=...> nested inside <WorkspaceTabsPage> creates a double-layer top bar`)
+          }
+          if (context.insideIntegrationEmbed) {
+            violations.push(`${path}:${line} <Page action=...> inside an embedded integration view creates a double-layer top bar under the host tabs`)
+          }
+          if (context.pairedWithDocumentTabsBar) {
+            violations.push(`${path}:${line} <Page action=...> rendered alongside <DocumentTabsBar> creates a double-layer top bar; move actions into DocumentTabsBar actions/actionsRef`)
+          }
+        }
+      }
+
+      if (
+        (ts.isJsxFragment(node) || ts.isJsxElement(node)) &&
+        !context.pairedWithDocumentTabsBar &&
+        node.children.some((child) => hasTag(child, 'DocumentTabsBar'))
+      ) {
+        nextContext = { ...nextContext, pairedWithDocumentTabsBar: true }
+      }
+
+      ts.forEachChild(node, (child) => visit(child, nextContext))
+    }
+
+    visit(file, {
+      insideWorkspaceTabsPage: false,
+      insideIntegrationEmbed: false,
+      pairedWithDocumentTabsBar: false,
+    })
+  }
+
+  assert.deepEqual(
+    violations,
+    [],
+    `Tabbed workspaces and embedded tab views across frontend/apps and frontend/integrations must keep page-level actions in the single top tab bar:${formatList(violations)}`,
+  )
+})

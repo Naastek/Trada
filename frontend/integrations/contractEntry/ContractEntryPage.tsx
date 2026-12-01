@@ -451,10 +451,11 @@ export function ContractEntryPage({
           onCloseTab={(tabId) => void handleCloseTab(tabId)}
           onAddTab={handleAddTab}
           addTabLabel="新建合同录入"
+          actions={headerActions}
         />
       ) : null}
 
-      <Page title="合同录入" action={headerActions}>
+      <Page title="合同录入">
         {loading && !bootstrap ? (
           <LoadingState message="正在加载合同录入工作区…" />
         ) : loadError || !bootstrap ? (

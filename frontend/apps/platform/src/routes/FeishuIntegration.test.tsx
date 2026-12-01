@@ -47,8 +47,17 @@ describe('central Feishu integration', () => {
   })
   it('keeps the contextual identity page and selected connection in old link redirects', () => {
     window.history.replaceState(null, '', '/trada/passauth/?view=feishu&integration=expenses&integrationPage=identities&connection=secondary')
-    render(<FeishuIntegration account={adminAccount} onRegisterLeaveGuard={() => undefined} />)
+    const { container } = render(<FeishuIntegration account={adminAccount} onRegisterLeaveGuard={() => undefined} />)
     expect(screen.getByTitle('Expenses 飞书集成')).toHaveAttribute('src', '/trada/expenses/?view=feishu-identities&integrationEmbed=1&connection=secondary')
+    const actionsSlot = container.querySelector('.trada-workspace-tabs__actions')
+    expect(actionsSlot).not.toBeNull()
+    const backButton = screen.getByRole('button', { name: '返回飞书集成' })
+    expect(actionsSlot).toContainElement(backButton)
+    fireEvent.click(backButton)
+    return waitFor(() => {
+      expect(screen.queryByRole('button', { name: '返回飞书集成' })).not.toBeInTheDocument()
+      expect(screen.getByTitle('Expenses 飞书集成')).toHaveAttribute('src', '/trada/expenses/?view=feishu&integrationEmbed=1&connection=secondary')
+    })
   })
   it('waits for the existing editor guard before switching options', async () => {
     render(<FeishuIntegration account={adminAccount} onRegisterLeaveGuard={() => undefined} />)
