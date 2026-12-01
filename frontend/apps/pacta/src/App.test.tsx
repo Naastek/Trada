@@ -72,6 +72,7 @@ const mockContracts: PactaContractSummary[] = [
     parentContractId: null,
     effectiveDate: '2026-05-01',
     expiryDate: '2026-08-31',
+    createdAt: '2026-05-02T00:00:00Z',
     ownEntityIds: ['own-hw'],
     ownEntityNames: ['恒伟实创'],
     counterpartyEntityIds: ['cust-1'],
@@ -125,6 +126,7 @@ const mockContracts: PactaContractSummary[] = [
     parentContractId: null,
     effectiveDate: '2026-05-01',
     expiryDate: '2026-09-30',
+    createdAt: '2026-05-01T00:00:00Z',
     ownEntityIds: ['own-hw'],
     ownEntityNames: ['恒伟实创'],
     counterpartyEntityIds: ['sup-1'],
@@ -790,6 +792,7 @@ describe('Pacta App workspace', () => {
     expect(window.location.search).toContain('contractId=c-new-1')
 
     await user.click(screen.getByRole('tab', { name: '合同台账' }))
-    expect((await screen.findAllByText('CG-2026-NEW')).some((el) => el.classList.contains('pacta-cell-primary'))).toBe(true)
+    expect((await screen.findAllByText('新建采购框架合同')).some((el) => el.classList.contains('pacta-cell-primary'))).toBe(true)
+    expect((await screen.findAllByText('CG-2026-NEW')).some((el) => el.classList.contains('pacta-row-code'))).toBe(true)
   })
 })

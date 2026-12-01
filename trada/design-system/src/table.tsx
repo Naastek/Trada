@@ -403,6 +403,8 @@ export interface TableColumnFilterProps {
   buttonRef?: Ref<HTMLButtonElement>
   ariaLabel?: string
   title?: string
+  /** Optional custom icon inside the trigger button (defaults to ListFilter). */
+  icon?: ReactNode
   /** Present as a bottom sheet on narrow mobile screens (<= 767px). Defaults to true. */
   mobileSheet?: boolean
 }
@@ -419,6 +421,7 @@ export function TableColumnFilter({
   buttonRef,
   ariaLabel,
   title,
+  icon,
   mobileSheet = true,
 }: TableColumnFilterProps) {
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false)
@@ -460,7 +463,7 @@ export function TableColumnFilter({
           setOpen(!open)
         }}
       >
-        <ListFilter aria-hidden="true" size={14} strokeWidth={2.2} />
+        {icon ?? <ListFilter aria-hidden="true" size={14} strokeWidth={2.2} />}
       </button>
       <FloatingPopover
         anchorRef={anchorRef}

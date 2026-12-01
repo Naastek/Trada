@@ -6,6 +6,16 @@
   max-width: 340px;
 }
 
+.pacta-centered-header-table > thead > tr > th,
+.pacta-centered-header-table > thead > tr > th.trada-data-table__cell--numeric {
+  text-align: center;
+}
+
+.pacta-centered-header-table > thead > tr > th .trada-data-table__header-inner,
+.pacta-centered-header-table > thead > tr > th .trada-data-table__header-inner--right {
+  justify-content: center;
+}
+
 .pacta-contract-cell {
   display: flex;
   align-items: center;

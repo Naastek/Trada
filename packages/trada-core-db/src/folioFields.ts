@@ -68,6 +68,48 @@ export function folioProductShortOrFullName(fields: Record<string, unknown>): st
   return folioText(fields['产品名称'] ?? fields['产品全名'])
 }
 
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+export function stripDuplicateProductSpecificationSuffix(
+  name: string,
+  specification?: string | null,
+): string {
+  const trimmedName = name.trim()
+  const trimmedSpec = specification?.trim() ?? ''
+  if (!trimmedName || !trimmedSpec) {
+    return trimmedName
+  }
+
+  const normalizedSpec = trimmedSpec.normalize('NFKC').replace(/\s+/g, '')
+  if (!normalizedSpec) {
+    return trimmedName
+  }
+
+  const tokens = normalizedSpec.match(/\d+(?:\.\d+)?|[A-Za-z]+|./g) ?? []
+  if (tokens.length === 0) {
+    return trimmedName
+  }
+
+  const flexibleSpecPattern = tokens.map(escapeRegExp).join('\\s*')
+  const suffixRegex = new RegExp(
+    `(?:\\s+|[（(\\[【\\-_/])\\s*${flexibleSpecPattern}\\s*[）)\\]】]*$`,
+    'i',
+  )
+  const stripped = trimmedName.replace(suffixRegex, '').trim()
+  return stripped || trimmedName
+}
+
+export function folioProductDisplayName(
+  fields: Record<string, unknown>,
+  specification?: string | null,
+): string {
+  const raw = folioProductShortOrFullName(fields)
+  if (!raw) return ''
+  return stripDuplicateProductSpecificationSuffix(raw, specification ?? extractFolioProductSpecification(fields))
+}
+
 export function folioLocationName(fields: Record<string, unknown>): string {
   return folioText(fields['仓库名称'])
 }

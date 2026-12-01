@@ -49,6 +49,10 @@ export interface DataTableColumn<Row = Record<string, unknown>> {
   filterActive?: boolean
   /** Custom aria-label for column funnel button. */
   filterAriaLabel?: string
+  /** Optional custom icon for column funnel button. */
+  filterIcon?: ReactNode
+  /** Optional tooltip title for column funnel button. */
+  filterTitle?: string
   /** Footer summary cell content. */
   footer?: ReactNode
   /** Allow cell content overflow (e.g. inline editor overlay). */

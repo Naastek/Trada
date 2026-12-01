@@ -17,7 +17,7 @@ import {
   folioEntityShortName,
   folioGroupName,
   folioLocationName,
-  folioProductName,
+  folioProductDisplayName,
 } from './folioFields.js'
 import { ensurePactaCoreSchema, nextPactaCode, type Queryable } from './sequences.js'
 
@@ -133,6 +133,7 @@ export interface PactaContractFulfillmentProgress {
   parentContractId: string | null
   effectiveDate: string | null
   expiryDate: string | null
+  createdAt: string
   productProgress: PactaContractProductProgress[]
   orders: PactaContractFulfillmentOrderItem[]
   summary: {
@@ -822,12 +823,13 @@ async function computeContractFulfillmentProgressBatch(
         remainingAvailableTon = round3(quota.agreedQtyTon - committedTon)
       }
 
+      const productSpec = extractFolioProductSpecification(prodFields)
       return {
         quotaId: quota?.id ?? `${contract.id}:${productId}`,
         productId,
         productCode: prodRec?.code ?? null,
-        productName: folioProductName(prodFields) || prodRec?.code || productId,
-        productSpec: extractFolioProductSpecification(prodFields),
+        productName: folioProductDisplayName(prodFields, productSpec) || prodRec?.code || productId,
+        productSpec,
         packageUnit,
         unitWeightKg,
         agreedQuantity: quota?.agreedQuantity ?? null,
@@ -861,6 +863,7 @@ async function computeContractFulfillmentProgressBatch(
       const shipFromRec = row.ship_from_warehouse_id ? recordsMap.get(row.ship_from_warehouse_id) : undefined
       const shipToRec = row.ship_to_location_id ? recordsMap.get(row.ship_to_location_id) : undefined
 
+      const orderProductSpec = extractFolioProductSpecification(prodFields)
       return {
         allocationId: row.allocation_id,
         fulfillmentLineId: row.fulfillment_line_id,
@@ -878,8 +881,8 @@ async function computeContractFulfillmentProgressBatch(
         allocationStatus: row.allocation_status,
         productId: row.product_id,
         productCode: prodRec?.code ?? null,
-        productName: folioProductName(prodFields) || prodRec?.code || row.product_id,
-        productSpec: extractFolioProductSpecification(prodFields),
+        productName: folioProductDisplayName(prodFields, orderProductSpec) || prodRec?.code || row.product_id,
+        productSpec: orderProductSpec,
         packageUnit: row.package_unit,
         unitWeightKg: toNum(row.unit_weight_kg),
         customerGroupName: groupRec ? folioGroupName(groupRec.fields) || groupRec.code : null,
@@ -924,6 +927,7 @@ async function computeContractFulfillmentProgressBatch(
       parentContractId: contract.parentContractId,
       effectiveDate: contract.effectiveDate,
       expiryDate: contract.expiryDate,
+      createdAt: contract.createdAt,
       productProgress,
       orders,
       summary: {

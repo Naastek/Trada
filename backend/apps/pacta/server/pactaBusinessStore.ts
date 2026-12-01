@@ -36,6 +36,7 @@ export interface PactaGroupedContract {
   partyName: string | null
   ownEntityName: string | null
   dealId: string | null
+  createdAt?: string
   fulfillment: PactaGroupedContractFulfillment | null
 }
 
@@ -614,12 +615,14 @@ export class PactaBusinessStore {
           party_name: string | null
           own_entity_name: string | null
           party_customer_group_id: string | null
+          created_at: Date | string | null
         }
       >(
         `SELECT lc.id, lc.deal_id, lc.direction, lc.folio_contract_kind, lc.document_nature,
                 lc.contract_number, lc.title, lc.status, lc.folio_contract_id, lc.folio_code,
                 p.name AS party_name, oe.name AS own_entity_name,
-                p.customer_group_id AS party_customer_group_id
+                p.customer_group_id AS party_customer_group_id,
+                lc.created_at
          FROM legal_contracts lc
          LEFT JOIN parties p ON p.id = lc.party_id
          LEFT JOIN own_entities oe ON oe.id = lc.own_entity_id
@@ -636,9 +639,10 @@ export class PactaBusinessStore {
             document_nature: string
             status: string
             customer_group_id: string | null
+            created_at: Date | string | null
           }
         >(
-          `SELECT id, code, title, original_contract_number, contract_kind, document_nature, status, customer_group_id
+          `SELECT id, code, title, original_contract_number, contract_kind, document_nature, status, customer_group_id, created_at
            FROM folio.contracts
            ORDER BY created_at DESC`,
         )
@@ -721,6 +725,7 @@ export class PactaBusinessStore {
         partyName: row.party_name,
         ownEntityName: row.own_entity_name,
         dealId: row.deal_id,
+        createdAt: row.created_at ? toIso(row.created_at) : undefined,
         fulfillment: row.folio_contract_id ? (fulfillmentByFolioId.get(row.folio_contract_id) ?? null) : null,
       }
       if (row.deal_id) {
@@ -752,6 +757,7 @@ export class PactaBusinessStore {
         partyName: null,
         ownEntityName: null,
         dealId: null,
+        createdAt: fc.created_at ? toIso(fc.created_at) : undefined,
         fulfillment: fulfillmentByFolioId.get(fc.id) ?? null,
       })
     }

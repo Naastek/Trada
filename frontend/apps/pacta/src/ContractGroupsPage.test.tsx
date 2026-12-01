@@ -248,4 +248,44 @@ describe('ContractGroupsPage multi-document tabs', () => {
     expect(await screen.findByRole('table', { name: '华北新品专项组 组内合同列表' })).toBeInTheDocument()
     expect(onDataChanged).toHaveBeenCalled()
   })
+
+  it('renders centered headers, createdAt column sorted desc by default, and supports sorting and grouping', async () => {
+    vi.spyOn(api, 'listDeals').mockResolvedValue(basePayload)
+    const user = userEvent.setup()
+
+    const { container } = render(
+      <ContractGroupsPage
+        actor={actor}
+        catalog={catalog}
+        onOpenContract={() => {}}
+        onLaunchOrderEntry={() => {}}
+        onOpenOtherCostsForDeal={() => {}}
+        onDataChanged={() => {}}
+      />,
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText('正新薯条年度归组')).toBeInTheDocument()
+    })
+
+    const table = container.querySelector('table.trada-data-table')
+    expect(table?.classList.contains('pacta-centered-header-table')).toBe(true)
+    expect(screen.getByRole('columnheader', { name: /添加日期/ })).toBeInTheDocument()
+
+    // Default sort is createdAt desc: dealBeta (2026-04-02) before dealAlpha (2026-04-01)
+    const getRowTexts = () =>
+      Array.from(container.querySelectorAll('tbody > tr')).map((tr) => tr.textContent ?? '')
+    expect(getRowTexts()[0]).toContain('塔斯汀起酥油归组')
+    expect(getRowTexts()[1]).toContain('正新薯条年度归组')
+
+    // Click 添加日期 sort button -> toggles to asc
+    await user.click(screen.getByRole('button', { name: '添加日期，当前降序' }))
+    expect(getRowTexts()[0]).toContain('正新薯条年度归组')
+    expect(getRowTexts()[1]).toContain('塔斯汀起酥油归组')
+
+    // Group by customer group
+    await user.click(screen.getByRole('combobox', { name: '分组方式' }))
+    await user.click(screen.getByRole('option', { name: '按往来集团' }))
+    expect(container.querySelectorAll('tr.trada-data-table__group-row').length).toBe(2)
+  })
 })

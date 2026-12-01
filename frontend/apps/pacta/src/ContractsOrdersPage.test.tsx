@@ -21,6 +21,7 @@ const sampleContract: PactaContractSummary = {
   counterpartyEntityNames: [],
   effectiveDate: null,
   expiryDate: null,
+  createdAt: '2026-04-10T02:00:00Z',
   status: 'active',
   summary: {
     totalOrderLines: 1,
@@ -198,6 +199,24 @@ describe('ContractsOrdersPage DataTable & contract detail tabs', () => {
 
     const table = container.querySelector('table.trada-data-table')
     expect(table).not.toBeNull()
+    expect(table?.classList.contains('pacta-centered-header-table')).toBe(true)
+
+    // System code and contract title are split into two separate columns
+    expect(screen.getByRole('columnheader', { name: /系统编号/ })).toBeTruthy()
+    expect(screen.getByRole('columnheader', { name: /合同名称/ })).toBeTruthy()
+    expect(screen.getByRole('columnheader', { name: /添加日期/ })).toBeTruthy()
+    expect(screen.getByText('2026-04-10')).toBeTruthy()
+
+    // Duplicate spec suffix is stripped from the product name line while spec remains on secondary line
+    expect(screen.getByText('黄维艺起酥油')).toBeTruthy()
+    expect(screen.queryByText('黄维艺起酥油 16KG/箱')).toBeNull()
+    expect(screen.getByText('16 kg/箱')).toBeTruthy()
+
+    // Company and group filter triggers use distinct icons
+    const companyFilterBtn = screen.getByRole('button', { name: '按往来主体（公司）筛选' })
+    const groupFilterBtn = screen.getByRole('button', { name: '按往来集团筛选' })
+    expect(companyFilterBtn.querySelector('svg')?.getAttribute('class')).toContain('building-2')
+    expect(groupFilterBtn.querySelector('svg')?.getAttribute('class')).toContain('users')
 
     const inTransitText = screen.getByText('716,050 箱 / 11,456.8 吨')
     const receivedText = screen.getByText('0 箱 / 0 吨')
@@ -205,7 +224,7 @@ describe('ContractsOrdersPage DataTable & contract detail tabs', () => {
     expect(receivedText.closest('td.trada-data-table__cell--numeric')).not.toBeNull()
     expect(inTransitText.closest('td')).not.toBe(receivedText.closest('td'))
     const cols = container.querySelectorAll('colgroup > col')
-    expect(cols[6]?.getAttribute('style')).toContain('184px')
+    expect(cols[8]?.getAttribute('style')).toContain('184px')
 
     // Click row button to open contract detail tab
     await user.click(screen.getByRole('button', { name: '查看合同详情' }))
@@ -218,5 +237,64 @@ describe('ContractsOrdersPage DataTable & contract detail tabs', () => {
     await user.click(screen.getByRole('button', { name: '关闭 采 · 2026041004' }))
     expect(screen.queryByRole('tab', { name: '采 · 2026041004' })).toBeNull()
     expect(screen.getByRole('tab', { name: '合同台账' })).toHaveAttribute('aria-selected', 'true')
+  })
+
+  it('sorts contracts by createdAt desc by default, toggles sort, and supports grouping by customer group', async () => {
+    const olderContract: PactaContractSummary = {
+      ...sampleContract,
+      contractId: 'fc-old',
+      code: 'FC-000001',
+      title: '较早采购合同',
+      originalContractNumber: 'OLD-001',
+      customerGroupId: 'grp-1',
+      customerGroupName: '正新集团',
+      createdAt: '2026-04-01T01:00:00Z',
+    }
+    const newerContract: PactaContractSummary = {
+      ...sampleContract,
+      contractId: 'fc-new',
+      code: 'FC-000099',
+      title: '最新采购合同',
+      originalContractNumber: 'NEW-099',
+      customerGroupId: 'grp-2',
+      customerGroupName: '塔斯汀集团',
+      createdAt: '2026-04-20T01:00:00Z',
+    }
+    vi.spyOn(api, 'listContracts').mockResolvedValue({ contracts: [olderContract, newerContract] })
+    const user = userEvent.setup()
+
+    const { container } = render(
+      <ContractsOrdersPage
+        kindFilter="all"
+        onKindFilterChange={() => {}}
+        onOpenDispatchBatch={() => {}}
+        onLaunchOrderEntry={() => {}}
+        onDataChanged={() => {}}
+      />,
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText('最新采购合同')).toBeTruthy()
+    })
+
+    // Default sort: createdAt desc -> newer contract appears first
+    const getBodyRowTexts = () =>
+      Array.from(container.querySelectorAll('tbody > tr')).map((tr) => tr.textContent ?? '')
+    expect(getBodyRowTexts()[0]).toContain('FC-000099')
+    expect(getBodyRowTexts()[1]).toContain('FC-000001')
+
+    // Secondary line shows original contract number when distinct from title
+    expect(screen.getByText('NEW-099')).toBeTruthy()
+    expect(screen.getByText('OLD-001')).toBeTruthy()
+
+    // Click 添加日期 sort header -> toggles to asc -> older contract appears first
+    await user.click(screen.getByRole('button', { name: '添加日期，当前降序' }))
+    expect(getBodyRowTexts()[0]).toContain('FC-000001')
+    expect(getBodyRowTexts()[1]).toContain('FC-000099')
+
+    // Group by customer group via toolbar ChoiceSelectControl
+    await user.click(screen.getByRole('combobox', { name: '分组方式' }))
+    await user.click(screen.getByRole('option', { name: '按往来集团' }))
+    expect(container.querySelectorAll('tr.trada-data-table__group-row').length).toBe(2)
   })
 })

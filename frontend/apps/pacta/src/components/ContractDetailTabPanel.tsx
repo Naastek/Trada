@@ -13,6 +13,7 @@ import {
 } from 'lucide-react'
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { TRADA_API_BASE_PATHS } from '@trada/shared/runtimeTopology'
+import { stripDuplicateSpecificationSuffix } from '@trada/formdesk-domain/productDisplay'
 import { Button, CopyButton, SegmentedControl, TextAction } from '@trada/ui/controls'
 import { PageActions, TableActions } from '@trada/ui/layout'
 import { EmptyState, ErrorState, LoadingState, MicroStatus } from '@trada/ui/states'
@@ -538,7 +539,9 @@ export function ContractDetailTabPanel({
                     pixelWidth: 220,
                     render: (item) => (
                       <div className="pacta-cell-stack">
-                        <span className="pacta-cell-primary">{item.productName}</span>
+                        <span className="pacta-cell-primary">
+                          {stripDuplicateSpecificationSuffix(item.productName, item.productSpec)}
+                        </span>
                         {item.productSpec ? <span className="pacta-cell-secondary">{item.productSpec}</span> : null}
                       </div>
                     ),
@@ -696,7 +699,7 @@ export function ContractDetailTabPanel({
                     { value: 'all', label: `全部产品（${allOrders.length}）` },
                     ...productProgress.map((p) => ({
                       value: p.productId,
-                      label: p.productName,
+                      label: stripDuplicateSpecificationSuffix(p.productName, p.productSpec),
                     })),
                   ]}
                 />
@@ -734,7 +737,7 @@ export function ContractDetailTabPanel({
                   pixelWidth: 160,
                   render: (order) => (
                     <div className="pacta-cell-stack">
-                      <span>{order.productName}</span>
+                      <span>{stripDuplicateSpecificationSuffix(order.productName, order.productSpec)}</span>
                       {order.productSpec ? <span className="pacta-cell-secondary">{order.productSpec}</span> : null}
                     </div>
                   ),

@@ -653,7 +653,9 @@ export function DataTable<Row = Record<string, unknown>>({
                             <TableColumnFilter
                               active={column.filterActive}
                               ariaLabel={column.filterAriaLabel}
+                              icon={column.filterIcon}
                               label={column.title}
+                              title={column.filterTitle}
                             >
                               {column.filterControl}
                             </TableColumnFilter>

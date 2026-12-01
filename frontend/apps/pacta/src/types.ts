@@ -187,6 +187,7 @@ export interface PactaContractSummary {
   parentContractId: string | null
   effectiveDate: string | null
   expiryDate: string | null
+  createdAt?: string
   ownEntityIds: string[]
   ownEntityNames: string[]
   counterpartyEntityIds: string[]
@@ -462,6 +463,7 @@ export interface PactaGroupedContract {
   partyName: string | null
   ownEntityName: string | null
   dealId: string | null
+  createdAt?: string
   fulfillment: PactaGroupedContractFulfillment | null
 }
 

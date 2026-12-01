@@ -845,23 +845,25 @@ export class PactaStore {
     const groupById = new Map(catalog.groups.map((g) => [g.id, g.name]))
     const entityById = new Map(catalog.entities.map((e) => [e.id, e.shortName || e.name]))
 
-    return visibleSummaries.map((item) => {
-      const meta = contractById.get(item.contractId)
-      const ownEntityIds = meta?.ownEntityIds ?? []
-      const counterpartyEntityIds = meta?.counterpartyEntityIds ?? []
-      const deal = dealByContractId.get(item.contractId) ?? null
-      return {
-        ...item,
-        customerGroupName: item.customerGroupId ? (groupById.get(item.customerGroupId) ?? null) : null,
-        ownEntityIds,
-        ownEntityNames: ownEntityIds.map((id) => entityById.get(id) ?? id),
-        counterpartyEntityIds,
-        counterpartyEntityNames: counterpartyEntityIds.map((id) => entityById.get(id) ?? id),
-        dealId: deal?.dealId ?? null,
-        dealCode: deal?.dealCode ?? null,
-        dealName: deal?.dealName ?? null,
-      }
-    })
+    return visibleSummaries
+      .map((item) => {
+        const meta = contractById.get(item.contractId)
+        const ownEntityIds = meta?.ownEntityIds ?? []
+        const counterpartyEntityIds = meta?.counterpartyEntityIds ?? []
+        const deal = dealByContractId.get(item.contractId) ?? null
+        return {
+          ...item,
+          customerGroupName: item.customerGroupId ? (groupById.get(item.customerGroupId) ?? null) : null,
+          ownEntityIds,
+          ownEntityNames: ownEntityIds.map((id) => entityById.get(id) ?? id),
+          counterpartyEntityIds,
+          counterpartyEntityNames: counterpartyEntityIds.map((id) => entityById.get(id) ?? id),
+          dealId: deal?.dealId ?? null,
+          dealCode: deal?.dealCode ?? null,
+          dealName: deal?.dealName ?? null,
+        }
+      })
+      .sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? '') || b.code.localeCompare(a.code))
   }
 
   async getContractDetail(actor: PactaActor, contractId: string): Promise<PactaContractSummaryView> {

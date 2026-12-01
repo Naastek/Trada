@@ -15,14 +15,26 @@ import {
   Trash2,
   Truck,
   Unlink,
+  Users,
 } from 'lucide-react'
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
+import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import { Button, SegmentedControl, TextAction } from '@trada/ui/controls'
 import { SearchField, SelectField } from '@trada/ui/form'
 import { PageActions, Stack, TableActions } from '@trada/ui/layout'
 import { EmptyState, ErrorState, LoadingState, MicroStatus } from '@trada/ui/states'
 import { Modal, ModalActions, Page, Panel, useConfirmDialog } from '@trada/ui/surfaces'
-import { DataTable, TableToolbar, type DataTableColumn } from '@trada/ui/table'
+import {
+  DataTable,
+  TableFilterDateRange,
+  TableFilterOptions,
+  TableToolbar,
+  type DataTableColumn,
+  type DataTableRowGroupSegment,
+  type TableActiveFilter,
+  type TableDateRangeFilterValue,
+  type TableSortState,
+} from '@trada/ui/table'
 import { DocumentTabsBar, type WorkspaceTab } from '@trada/ui/workspaceTabs'
 import { api, ApiError, toast } from '../api'
 import { pactaDealsCache } from '../dataCache'
@@ -34,12 +46,67 @@ import type {
   PactaGroupedContract,
 } from '../types'
 import type { OrderEntryLaunch } from '../draftLaunch'
+import { formatPactaDate, formatPactaDateTime } from '../utils/format'
 import {
   DealDetailTabPanel,
   NewDealTabPanel,
   dealDirectionPill as directionPill,
   summarizeDealProgress,
 } from './DealTabPanels'
+
+type DealGroupBy = 'none' | 'group' | 'tradeType' | 'owner' | 'status'
+type DealSortField = 'deal' | 'tradeType' | 'group' | 'owner' | 'contracts' | 'createdAt' | 'status'
+
+const DEFAULT_DEAL_SORT: TableSortState = { field: 'createdAt', direction: 'desc' }
+const DESC_FIRST_DEAL_SORT_FIELDS = new Set<string>(['createdAt', 'contracts'])
+
+const DEAL_GROUP_OPTIONS: Array<{ value: DealGroupBy; label: string }> = [
+  { value: 'none', label: '不分组' },
+  { value: 'group', label: '按往来集团' },
+  { value: 'tradeType', label: '按贸易类型' },
+  { value: 'owner', label: '按负责人' },
+  { value: 'status', label: '按状态' },
+]
+
+function compareDealsByField(left: PactaDealSummary, right: PactaDealSummary, field: DealSortField): number {
+  switch (field) {
+    case 'deal':
+      return left.name.localeCompare(right.name, 'zh-Hans-CN') || left.code.localeCompare(right.code)
+    case 'tradeType':
+      return (left.tradeType ?? '').localeCompare(right.tradeType ?? '', 'zh-Hans-CN')
+    case 'group':
+      return (left.customerGroupName ?? '').localeCompare(right.customerGroupName ?? '', 'zh-Hans-CN')
+    case 'owner':
+      return left.ownerDisplayName.localeCompare(right.ownerDisplayName, 'zh-Hans-CN')
+    case 'contracts':
+      return left.contracts.length - right.contracts.length
+    case 'createdAt':
+      return (left.createdAt ?? '').localeCompare(right.createdAt ?? '') || left.code.localeCompare(right.code)
+    case 'status':
+      return left.status.localeCompare(right.status)
+  }
+}
+
+function getDealGroupInfo(deal: PactaDealSummary, groupBy: Exclude<DealGroupBy, 'none'>): { key: string; label: string } {
+  switch (groupBy) {
+    case 'group': {
+      const label = deal.customerGroupName?.trim() || '未绑定集团'
+      return { key: `group:${deal.customerGroupId ?? '__none__'}`, label }
+    }
+    case 'tradeType': {
+      const label = deal.tradeType?.trim() || '未设贸易类型'
+      return { key: `tradeType:${label}`, label }
+    }
+    case 'owner': {
+      const label = deal.ownerDisplayName || '未指定负责人'
+      return { key: `owner:${deal.ownerAuthUserId}`, label }
+    }
+    case 'status': {
+      const label = deal.status === 'active' ? '进行中' : '已归档'
+      return { key: `status:${deal.status}`, label }
+    }
+  }
+}
 
 type OpenDealTab =
   | {
@@ -93,6 +160,13 @@ export function ContractGroupsPage({
   const [statusFilter, setStatusFilter] = useState<'active' | 'closed' | 'all'>('active')
   const [query, setQuery] = useState('')
   const deferredQuery = useDeferredValue(query.trim().toLowerCase())
+  const [tradeTypeFilter, setTradeTypeFilter] = useState<string[]>([])
+  const [groupFilter, setGroupFilter] = useState<string[]>([])
+  const [ownerFilter, setOwnerFilter] = useState<string[]>([])
+  const [createdDateFilter, setCreatedDateFilter] = useState<TableDateRangeFilterValue | null>(null)
+  const [sort, setSort] = useState<TableSortState>(DEFAULT_DEAL_SORT)
+  const [groupBy, setGroupBy] = useState<DealGroupBy>('none')
+  const [collapsedTableGroups, setCollapsedTableGroups] = useState<Set<string>>(() => new Set())
 
   // Multi-document tabs state
   const newTabSeqRef = useRef(0)
@@ -343,10 +417,47 @@ export function ContractGroupsPage({
     onClearInitialDealId?.()
   }, [initialDealId, openDealTab, onClearInitialDealId])
 
+  const dealFilterOptions = useMemo(() => {
+    const tradeTypeMap = new Map<string, string>()
+    const groupMap = new Map<string, string>()
+    const ownerMap = new Map<string, string>()
+    for (const d of deals) {
+      if (d.tradeType) tradeTypeMap.set(d.tradeType, d.tradeType)
+      if (d.customerGroupId && d.customerGroupName) groupMap.set(d.customerGroupId, d.customerGroupName)
+      if (d.ownerAuthUserId && d.ownerDisplayName) ownerMap.set(d.ownerAuthUserId, d.ownerDisplayName)
+    }
+    return {
+      tradeTypes: [...tradeTypeMap.entries()].map(([value, label]) => ({ value, label })),
+      groups: [...groupMap.entries()].map(([value, label]) => ({ value, label })),
+      owners: [...ownerMap.entries()].map(([value, label]) => ({ value, label })),
+    }
+  }, [deals])
+
+  const hasCreatedDateFilter = Boolean(
+    createdDateFilter?.empty || createdDateFilter?.from?.trim() || createdDateFilter?.to?.trim(),
+  )
+
   const filteredDeals = useMemo(() => {
+    const createdFrom = createdDateFilter?.from?.trim() || ''
+    const createdTo = createdDateFilter?.to?.trim() || ''
+    const createdEmpty = Boolean(createdDateFilter?.empty)
     return deals.filter((deal) => {
       if (statusFilter === 'active' && deal.status !== 'active') return false
       if (statusFilter === 'closed' && deal.status !== 'closed') return false
+      if (tradeTypeFilter.length && (!deal.tradeType || !tradeTypeFilter.includes(deal.tradeType))) return false
+      if (groupFilter.length && (!deal.customerGroupId || !groupFilter.includes(deal.customerGroupId))) return false
+      if (ownerFilter.length && !ownerFilter.includes(deal.ownerAuthUserId)) return false
+      if (createdEmpty || createdFrom || createdTo) {
+        const dateStr = deal.createdAt ? formatPactaDate(deal.createdAt) : ''
+        const validDate = /^\d{4}-\d{2}-\d{2}$/.test(dateStr) ? dateStr : ''
+        if (createdEmpty) {
+          if (validDate) return false
+        } else {
+          if (!validDate) return false
+          if (createdFrom && validDate < createdFrom) return false
+          if (createdTo && validDate > createdTo) return false
+        }
+      }
       if (!deferredQuery) return true
       const hay = [
         deal.name,
@@ -354,13 +465,125 @@ export function ContractGroupsPage({
         deal.tradeType ?? '',
         deal.customerGroupName ?? '',
         deal.ownerDisplayName,
+        deal.createdAt ? formatPactaDate(deal.createdAt) : '',
         ...deal.contracts.flatMap((c) => [c.title, c.contractNumber, c.folioCode ?? '', c.partyName ?? '']),
       ]
         .join(' ')
         .toLowerCase()
       return hay.includes(deferredQuery)
     })
-  }, [deals, statusFilter, deferredQuery])
+  }, [deals, statusFilter, tradeTypeFilter, groupFilter, ownerFilter, createdDateFilter, deferredQuery])
+
+  const sortedDeals = useMemo(() => {
+    const list = [...filteredDeals]
+    const dir = sort.direction === 'asc' ? 1 : -1
+    const field = sort.field as DealSortField
+    list.sort((left, right) => {
+      if (layout === 'list' && groupBy !== 'none') {
+        const leftGroup = getDealGroupInfo(left, groupBy)
+        const rightGroup = getDealGroupInfo(right, groupBy)
+        const groupCmp = leftGroup.label.localeCompare(rightGroup.label, 'zh-Hans-CN')
+        if (groupCmp !== 0) return groupCmp
+      }
+      const primaryCmp = compareDealsByField(left, right, field) * dir
+      if (primaryCmp !== 0) return primaryCmp
+      return (right.createdAt ?? '').localeCompare(left.createdAt ?? '') || right.code.localeCompare(left.code)
+    })
+    return list
+  }, [filteredDeals, sort, layout, groupBy])
+
+  const dealGroupCounts = useMemo(() => {
+    if (groupBy === 'none') return new Map<string, number>()
+    const counts = new Map<string, number>()
+    for (const deal of sortedDeals) {
+      const info = getDealGroupInfo(deal, groupBy)
+      counts.set(info.key, (counts.get(info.key) ?? 0) + 1)
+    }
+    return counts
+  }, [sortedDeals, groupBy])
+
+  const dealRowGroupPath = useCallback(
+    (deal: PactaDealSummary): readonly DataTableRowGroupSegment[] => {
+      if (groupBy === 'none') return []
+      const info = getDealGroupInfo(deal, groupBy)
+      const count = dealGroupCounts.get(info.key) ?? 0
+      return [{ key: info.key, label: info.label, summary: `${count} 个归组` }]
+    },
+    [groupBy, dealGroupCounts],
+  )
+
+  const handleSort = useCallback((field: string) => {
+    setSort((current) => {
+      if (current.field === field) {
+        return { field, direction: current.direction === 'asc' ? 'desc' : 'asc' }
+      }
+      return {
+        field,
+        direction: DESC_FIRST_DEAL_SORT_FIELDS.has(field) ? 'desc' : 'asc',
+      }
+    })
+  }, [])
+
+  const toggleTableGroup = useCallback((groupKey: string) => {
+    setCollapsedTableGroups((prev) => {
+      const next = new Set(prev)
+      if (next.has(groupKey)) next.delete(groupKey)
+      else next.add(groupKey)
+      return next
+    })
+  }, [])
+
+  const activeFilters = useMemo<TableActiveFilter[]>(() => {
+    const list: TableActiveFilter[] = []
+    if (tradeTypeFilter.length) {
+      list.push({
+        key: 'tradeType',
+        label: '贸易类型',
+        value: tradeTypeFilter.join('、'),
+        onRemove: () => setTradeTypeFilter([]),
+      })
+    }
+    if (groupFilter.length) {
+      list.push({
+        key: 'group',
+        label: '往来集团',
+        value: groupFilter.map((v) => dealFilterOptions.groups.find((o) => o.value === v)?.label ?? v).join('、'),
+        onRemove: () => setGroupFilter([]),
+      })
+    }
+    if (ownerFilter.length) {
+      list.push({
+        key: 'owner',
+        label: '负责人',
+        value: ownerFilter.map((v) => dealFilterOptions.owners.find((o) => o.value === v)?.label ?? v).join('、'),
+        onRemove: () => setOwnerFilter([]),
+      })
+    }
+    if (hasCreatedDateFilter) {
+      const value = createdDateFilter?.empty
+        ? '为空'
+        : `${createdDateFilter?.from || '不限'} ~ ${createdDateFilter?.to || '不限'}`
+      list.push({
+        key: 'createdAt',
+        label: '添加日期',
+        value,
+        onRemove: () => setCreatedDateFilter(null),
+      })
+    }
+    return list
+  }, [tradeTypeFilter, groupFilter, ownerFilter, hasCreatedDateFilter, createdDateFilter, dealFilterOptions])
+
+  const resetAllFilters = () => {
+    setQuery('')
+    setStatusFilter('active')
+    setTradeTypeFilter([])
+    setGroupFilter([])
+    setOwnerFilter([])
+    setCreatedDateFilter(null)
+    setGroupBy('none')
+    setCollapsedTableGroups(new Set())
+    setSort(DEFAULT_DEAL_SORT)
+  }
 
   const filteredUngrouped = useMemo(() => {
     if (!deferredQuery) return ungroupedContracts
@@ -562,8 +785,9 @@ export function ContractGroupsPage({
           >
             <TableToolbar
               label="筛选合同归组"
-              summary={`${filteredDeals.length} 个归组 · 待归组合同 ${ungroupedContracts.length} 份`}
-              onReset={query || statusFilter !== 'active' ? () => { setQuery(''); setStatusFilter('active') } : undefined}
+              activeFilters={activeFilters}
+              summary={`${sortedDeals.length} 个归组 · 待归组合同 ${ungroupedContracts.length} 份`}
+              onReset={query || statusFilter !== 'active' || activeFilters.length || groupBy !== 'none' ? resetAllFilters : undefined}
             >
               <SearchField
                 ariaLabel="搜索合同归组"
@@ -571,23 +795,50 @@ export function ContractGroupsPage({
                 value={query}
                 onValueChange={setQuery}
               />
+              {layout === 'list' ? (
+                <ChoiceSelectControl
+                  ariaLabel="分组方式"
+                  label="分组方式"
+                  options={DEAL_GROUP_OPTIONS}
+                  selectedValues={[groupBy]}
+                  showEmptyOption={false}
+                  onSelectedValuesChange={(values) => {
+                    const next = (values[0] as DealGroupBy) ?? 'none'
+                    setGroupBy(next)
+                    setCollapsedTableGroups(new Set())
+                  }}
+                  sortOptions={false}
+                />
+              ) : null}
             </TableToolbar>
 
             {layout === 'list' ? (
               <DataTable<PactaDealSummary>
                 ariaLabel="合同归组列表"
-                rows={filteredDeals}
+                tableClassName="pacta-centered-header-table"
+                rows={sortedDeals}
                 rowKey={(deal) => deal.id}
                 stickyFirstColumn
+                sort={sort}
+                onSort={handleSort}
+                rowGroupPath={groupBy === 'none' ? undefined : dealRowGroupPath}
+                collapsedGroupKeys={collapsedTableGroups}
+                onToggleGroup={toggleTableGroup}
                 onRowClick={(deal) => openDealTab(deal.id)}
-                emptyTitle={query ? '没有匹配的合同归组' : '暂无合同归组'}
+                emptyTitle={query || activeFilters.length ? '没有匹配的合同归组' : '暂无合同归组'}
                 emptyMessage="点击右上角「新建合同归组」创建业务归组，并关联上下游采销合同。"
+                emptyAction={
+                  query || activeFilters.length || statusFilter !== 'active' || groupBy !== 'none' ? (
+                    <Button onClick={resetAllFilters}>清除筛选</Button>
+                  ) : undefined
+                }
                 columns={[
                   {
                     key: 'deal',
                     title: '归组名称',
                     width: 'identity',
                     minWidth: 196,
+                    sortField: 'deal',
                     render: (deal) => (
                       <div className="pacta-cell-stack">
                         <TextAction
@@ -606,21 +857,62 @@ export function ContractGroupsPage({
                     key: 'tradeType',
                     title: '贸易类型',
                     width: 'status',
-                    minWidth: 92,
+                    minWidth: 100,
+                    sortField: 'tradeType',
+                    filterActive: tradeTypeFilter.length > 0,
+                    filterAriaLabel: '贸易类型筛选',
+                    filterControl: ({ close }) => (
+                      <TableFilterOptions
+                        label="贸易类型"
+                        options={dealFilterOptions.tradeTypes}
+                        value={tradeTypeFilter}
+                        onChange={setTradeTypeFilter}
+                        allowMultiSelect
+                        onRequestClose={close}
+                      />
+                    ),
                     render: (deal) => deal.tradeType || '—',
                   },
                   {
                     key: 'group',
                     title: '往来集团',
                     width: 'content',
-                    minWidth: 140,
+                    minWidth: 148,
+                    sortField: 'group',
+                    filterActive: groupFilter.length > 0,
+                    filterAriaLabel: groupFilter.length > 0 ? '按往来集团筛选，已筛选' : '按往来集团筛选',
+                    filterTitle: groupFilter.length > 0 ? '往来集团已筛选' : '按往来集团筛选',
+                    filterIcon: <Users aria-hidden="true" size={14} strokeWidth={2} />,
+                    filterControl: ({ close }) => (
+                      <TableFilterOptions
+                        label="往来集团"
+                        options={dealFilterOptions.groups}
+                        value={groupFilter}
+                        onChange={setGroupFilter}
+                        allowMultiSelect
+                        onRequestClose={close}
+                      />
+                    ),
                     render: (deal) => deal.customerGroupName || '未绑定集团',
                   },
                   {
                     key: 'owner',
                     title: '负责人',
                     width: 'status',
-                    minWidth: 92,
+                    minWidth: 100,
+                    sortField: 'owner',
+                    filterActive: ownerFilter.length > 0,
+                    filterAriaLabel: '负责人筛选',
+                    filterControl: ({ close }) => (
+                      <TableFilterOptions
+                        label="负责人"
+                        options={dealFilterOptions.owners}
+                        value={ownerFilter}
+                        onChange={setOwnerFilter}
+                        allowMultiSelect
+                        onRequestClose={close}
+                      />
+                    ),
                     render: (deal) => deal.ownerDisplayName,
                   },
                   {
@@ -628,6 +920,7 @@ export function ContractGroupsPage({
                     title: '上下游合同',
                     width: 'wide-content',
                     minWidth: 210,
+                    sortField: 'contracts',
                     render: (deal) => (
                       <div className="pacta-cell-stack">
                         <span>
@@ -662,6 +955,30 @@ export function ContractGroupsPage({
                     ),
                   },
                   {
+                    key: 'createdAt',
+                    title: '添加日期',
+                    width: 'date',
+                    minWidth: 132,
+                    sortField: 'createdAt',
+                    filterActive: hasCreatedDateFilter,
+                    filterAriaLabel: '添加日期筛选',
+                    filterControl: () => (
+                      <TableFilterDateRange
+                        value={createdDateFilter}
+                        onChange={setCreatedDateFilter}
+                        onClear={() => setCreatedDateFilter(null)}
+                      />
+                    ),
+                    render: (deal) => (
+                      <span
+                        className="pacta-cell-secondary"
+                        title={deal.createdAt ? formatPactaDateTime(deal.createdAt) : undefined}
+                      >
+                        {formatPactaDate(deal.createdAt)}
+                      </span>
+                    ),
+                  },
+                  {
                     key: 'progress',
                     title: '货物执行进度',
                     width: 'content',
@@ -673,6 +990,7 @@ export function ContractGroupsPage({
                     title: '状态',
                     width: 'status',
                     minWidth: 84,
+                    sortField: 'status',
                     render: (deal) => (
                       <MicroStatus tone={deal.status === 'active' ? 'ok' : 'neutral'}>
                         {deal.status === 'active' ? '进行中' : '已归档'}
@@ -832,6 +1150,7 @@ export function ContractGroupsPage({
                                   <span className="pacta-cell-secondary">
                                     {contract.contractNumber}
                                     {contract.partyName ? ` · ${contract.partyName}` : ''}
+                                    {contract.createdAt ? ` · ${formatPactaDate(contract.createdAt)}` : ''}
                                   </span>
                                 </div>
                               </div>
@@ -864,11 +1183,11 @@ export function ContractGroupsPage({
                   </section>
 
                   <section aria-label="合同归组树" className="pacta-deal-tree-canvas">
-                    {filteredDeals.length === 0 ? (
+                    {sortedDeals.length === 0 ? (
                       <EmptyState title="暂无合同归组" message="点击右上角「新建合同归组」，再拖入合同。" />
                     ) : (
                       <div className="pacta-deal-tree-branches">
-                        {filteredDeals.map((deal) => {
+                        {sortedDeals.map((deal) => {
                           const collapsed = collapsedIds.has(deal.id)
                           const isActive = deal.status === 'active'
                           const isTarget = dragOverTarget === deal.id
@@ -908,7 +1227,7 @@ export function ContractGroupsPage({
                                     {deal.tradeType ? <span className="pacta-cell-secondary"> · {deal.tradeType}</span> : null}
                                   </div>
                                   <div className="pacta-cell-secondary">
-                                    {deal.customerGroupName || '未绑定集团'} · 负责人 {deal.ownerDisplayName} · 采 {deal.purchaseCount} / 销 {deal.saleCount} · {summarizeDealProgress(deal)}
+                                    {deal.customerGroupName || '未绑定集团'} · 负责人 {deal.ownerDisplayName} · 添加于 {formatPactaDate(deal.createdAt)} · 采 {deal.purchaseCount} / 销 {deal.saleCount} · {summarizeDealProgress(deal)}
                                   </div>
                                 </div>
                                 <div className="pacta-inline-actions">
