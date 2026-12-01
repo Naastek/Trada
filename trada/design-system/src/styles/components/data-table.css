@@ -814,3 +814,719 @@ button.trada-table-state-chip:hover {
   }
 }
 
+
+
+/* ==========================================================================
+   Scheme 03: Bitable-Style Compact Console + Direct Header Controls
+   ========================================================================== */
+
+.trada-table-shell--engine {
+  gap: 0;
+  border-radius: var(--radius-md, 8px);
+  background: var(--color-surface);
+  overflow: hidden;
+}
+
+.trada-table-engine-header {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* Layer 1: Bitable-style integrated View Tabs */
+.trada-table-viewbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 10px 0;
+  background: var(--color-surface-subtle);
+  border-bottom: 1px solid var(--color-border-hairline);
+  min-width: 0;
+}
+
+.trada-table-viewtabs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  overflow-x: auto;
+  min-width: 0;
+  scrollbar-width: none;
+}
+
+.trada-table-viewtabs::-webkit-scrollbar {
+  display: none;
+}
+
+.trada-table-vtab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 6px 6px 0 0;
+  background: transparent;
+  color: var(--color-text-secondary);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  flex: 0 0 auto;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.trada-table-vtab:hover:not(:disabled) {
+  color: var(--color-text);
+  background: color-mix(in srgb, var(--color-text) 4%, transparent);
+}
+
+.trada-table-vtab:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: -2px;
+}
+
+.trada-table-vtab:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.trada-table-vtab--active {
+  background: var(--color-surface);
+  color: var(--color-brand);
+  font-weight: 700;
+  box-shadow: inset 0 2px 0 var(--color-brand);
+}
+
+.trada-table-vtab--add {
+  padding: 0 8px;
+}
+
+.trada-table-vtab__dirty-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--color-warning);
+  flex: 0 0 auto;
+}
+
+.trada-table-viewbar__actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-bottom: 5px;
+  flex: 0 0 auto;
+}
+
+.trada-table-sync-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+.trada-table-sync-pill--ok {
+  color: var(--color-ok);
+}
+
+.trada-table-sync-pill--local {
+  color: var(--color-text-secondary);
+}
+
+.trada-table-sync-pill--readonly {
+  color: var(--color-warning);
+}
+
+.trada-table-sync-pill--error {
+  color: var(--color-danger);
+}
+
+.trada-table-lock-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: var(--radius-sm, 6px);
+  background: var(--color-warning-soft, color-mix(in srgb, var(--color-warning) 12%, transparent));
+  color: var(--color-warning);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* Layer 2: Compact Bitable Action Ribbon */
+.trada-table-ribbon {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 6px 10px;
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-border-hairline);
+  min-width: 0;
+}
+
+.trada-table-ribbon--compact {
+  background: var(--color-surface-subtle);
+  padding: 5px 10px;
+}
+
+.trada-table-ribbon__left,
+.trada-table-ribbon__right {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.trada-table-tool {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--color-text-secondary);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.trada-table-tool:hover:not(:disabled) {
+  background: var(--color-surface-subtle);
+  color: var(--color-text);
+}
+
+.trada-table-ribbon--compact .trada-table-tool:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--color-text) 6%, transparent);
+}
+
+.trada-table-tool:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 1px;
+}
+
+.trada-table-tool:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.trada-table-tool--active {
+  background: var(--color-brand-soft);
+  color: var(--color-brand);
+}
+
+.trada-table-tool--view-capsule {
+  background: var(--color-surface);
+  color: var(--color-text);
+  box-shadow: inset 0 0 0 1px var(--color-border-hairline);
+}
+
+.trada-table-tool__meta {
+  font-weight: 500;
+  opacity: 0.9;
+}
+
+.trada-table-tool__badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--color-brand);
+  color: var(--color-brand-contrast);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.trada-table-tool-icon-btn {
+  width: 26px;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+}
+
+.trada-table-tool-icon-btn:hover {
+  background: color-mix(in srgb, var(--color-text) 7%, transparent);
+  color: var(--color-text);
+}
+
+.trada-table-tool-icon-btn:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 1px;
+}
+
+.trada-table-ribbon__hint {
+  font-size: 12px;
+  color: var(--color-text-muted);
+  margin-right: 4px;
+  white-space: nowrap;
+}
+
+.trada-table-ribbon__search {
+  width: 184px;
+  max-width: 100%;
+}
+
+.trada-table-ribbon__search .trada-search-field {
+  min-height: 26px;
+  height: 26px;
+  width: 100%;
+  min-width: 0;
+  padding: 0 8px;
+  gap: 6px;
+  border-radius: var(--radius-sm, 6px);
+  font-size: 12px;
+}
+
+/* Layer 3: Active Condition Chips Bar */
+.trada-table-chips-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 10px;
+  background: color-mix(in srgb, var(--color-surface-subtle) 65%, var(--color-surface));
+  border-bottom: 1px solid var(--color-border-hairline);
+}
+
+.trada-table-cond-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 5px;
+  background: var(--color-brand-soft);
+  color: var(--color-brand-strong);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.trada-table-cond-chip__tag {
+  font-weight: 700;
+  opacity: 0.85;
+}
+
+.trada-table-cond-chip__x {
+  width: 16px;
+  height: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  opacity: 0.72;
+}
+
+.trada-table-cond-chip__x:hover {
+  opacity: 1;
+  background: color-mix(in srgb, var(--color-brand) 16%, transparent);
+}
+
+.trada-table-chips-bar__clear {
+  margin-left: auto;
+  height: 22px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--color-text-secondary);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.trada-table-chips-bar__clear:hover {
+  background: color-mix(in srgb, var(--color-text) 6%, transparent);
+  color: var(--color-text);
+}
+
+/* Header Direct Operations: Drag, Pin Mark & Quick Menu Trigger */
+.trada-data-table__header-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.trada-data-table__header-inner--right .trada-data-table__header-main {
+  justify-content: flex-end;
+}
+
+.trada-data-table__pin-mark {
+  display: inline-flex;
+  align-items: center;
+  color: var(--color-brand);
+  flex: 0 0 auto;
+}
+
+.trada-data-table__th--draggable {
+  cursor: grab;
+}
+
+.trada-data-table__th--dragging {
+  opacity: 0.5;
+  cursor: grabbing;
+}
+
+.trada-data-table__th--drop-target {
+  box-shadow: inset 2px 0 0 var(--color-brand);
+  background: color-mix(in srgb, var(--color-brand-soft) 65%, var(--color-surface-subtle));
+}
+
+.trada-data-table__header-menu-trigger {
+  width: 20px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: pointer;
+  flex: 0 0 auto;
+  opacity: 0.72;
+  transition: opacity 120ms ease, background-color 120ms ease, color 120ms ease;
+}
+
+.trada-data-table th:hover .trada-data-table__header-menu-trigger,
+.trada-data-table__header-menu-trigger:focus-visible,
+.trada-data-table__header-menu-trigger--open {
+  opacity: 1;
+  background: color-mix(in srgb, var(--color-text) 8%, transparent);
+  color: var(--color-text);
+}
+
+.trada-data-table__header-menu-trigger:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 1px;
+}
+
+/* Popovers for Fields / Filter / Group / Sort / Freeze / Header Menu */
+.trada-table-view-popover {
+  min-width: 220px;
+  max-width: min(440px, calc(100vw - 24px));
+}
+
+.trada-table-view-popover--fields {
+  min-width: 310px;
+}
+
+.trada-table-view-popover--filter {
+  min-width: 380px;
+}
+
+.trada-table-view-popover--sort {
+  min-width: 330px;
+}
+
+.trada-table-view-popover--menu {
+  min-width: 210px;
+}
+
+.trada-table-view-popover > .trada-floating-surface__viewport {
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.trada-table-view-popover__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--color-border-hairline);
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--color-heading);
+}
+
+.trada-table-view-popover__meta {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--color-text-muted);
+}
+
+.trada-table-view-popover__empty {
+  margin: 4px 0;
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+
+.trada-table-view-popover__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--color-border-hairline);
+}
+
+.trada-table-view-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.trada-table-view-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+
+.trada-table-view-menu-item > span {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.trada-table-view-menu-item:hover:not(:disabled) {
+  background: var(--color-surface-subtle);
+}
+
+.trada-table-view-menu-item:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.trada-table-view-menu-item--active {
+  background: var(--color-brand-soft);
+  color: var(--color-brand);
+  font-weight: 700;
+}
+
+.trada-table-view-menu-item--danger {
+  color: var(--color-danger);
+}
+
+.trada-table-view-menu-item--danger:hover:not(:disabled) {
+  background: var(--color-danger-soft, color-mix(in srgb, var(--color-danger) 10%, transparent));
+}
+
+.trada-table-fields-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.trada-table-field-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  background: var(--color-surface-subtle);
+  border: 1px solid transparent;
+  font-size: 12px;
+}
+
+.trada-table-field-item--dragging {
+  opacity: 0.5;
+}
+
+.trada-table-field-item--drop-target {
+  border-color: var(--color-brand);
+  background: var(--color-brand-soft);
+}
+
+.trada-table-field-item__grip {
+  color: var(--color-text-muted);
+  cursor: grab;
+  display: inline-flex;
+  flex: 0 0 auto;
+}
+
+.trada-table-field-item__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.trada-table-field-item__actions {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: 0 0 auto;
+}
+
+.trada-table-mini-btn {
+  width: 22px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: pointer;
+}
+
+.trada-table-mini-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--color-text) 8%, transparent);
+  color: var(--color-text);
+}
+
+.trada-table-mini-btn--pinned {
+  color: var(--color-brand);
+  background: var(--color-brand-soft);
+}
+
+.trada-table-mini-btn:disabled {
+  opacity: 0.32;
+  cursor: not-allowed;
+}
+
+.trada-table-config-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.trada-table-config-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.trada-table-config-select {
+  min-height: 28px;
+  font-size: 12px;
+}
+
+.trada-table-config-select--field {
+  min-width: 112px;
+}
+
+.trada-table-config-select--op {
+  min-width: 84px;
+}
+
+.trada-table-config-select--value {
+  min-width: 110px;
+}
+
+.trada-table-config-input {
+  flex: 1 1 110px;
+  min-width: 96px;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--color-border-input);
+  border-radius: var(--radius-sm, 6px);
+  background: var(--color-surface-control, var(--color-surface));
+  color: var(--color-text);
+  font: inherit;
+  font-size: 12px;
+}
+
+.trada-table-config-input:focus {
+  outline: none;
+  border-color: var(--color-brand);
+}
+
+.trada-table-sort-rank {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: var(--color-brand-soft);
+  color: var(--color-brand-strong);
+  font-size: 11px;
+  font-weight: 700;
+  flex: 0 0 auto;
+}
+
+.trada-table-view-modal__body {
+  padding: 4px 0 8px;
+}
+
+.trada-table-view-modal__input {
+  width: 100%;
+  min-height: 34px;
+}
+
+@media (max-width: 1023px) {
+  .trada-table-ribbon__hint {
+    display: none;
+  }
+
+  .trada-table-ribbon__search {
+    width: 160px;
+  }
+}
+
+@media (max-width: 640px) {
+  .trada-table-view-popover--filter,
+  .trada-table-view-popover--sort,
+  .trada-table-view-popover--fields {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .trada-table-config-row {
+    flex-wrap: wrap;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .trada-table-vtab,
+  .trada-table-tool,
+  .trada-data-table__header-menu-trigger {
+    transition: none;
+  }
+}
+
+.trada-table-view-btn {
+  min-height: 26px;
+  padding-block: 0;
+  padding-inline: 10px;
+  font-size: 12px;
+}

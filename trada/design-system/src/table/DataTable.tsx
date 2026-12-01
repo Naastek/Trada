@@ -13,7 +13,7 @@ import {
   type Ref,
   type ThHTMLAttributes,
 } from 'react'
-import { ArrowDown, ArrowUp, ChevronRight, GripVertical, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, ChevronRight, GripVertical, Pin, X } from 'lucide-react'
 import { Checkbox, type CheckedState } from '../checkbox'
 import { Button } from '../controls'
 import { ScrollArea } from '../scrollArea'
@@ -48,6 +48,22 @@ import {
   type TableSortStack,
   type TableSortState,
 } from './tableModel'
+import {
+  extractColumnRawValue,
+  isColumnDraggable,
+  isColumnSortable,
+  processTableRows,
+  tableViewConfigToColumnSettings,
+  type DataTableViewMode,
+  type DataTableViewProcessingMode,
+  type TableViewConfig,
+  type TableViewDefinition,
+  type TableViewPersistenceAdapter,
+  type TableViewPresetInput,
+  type TableViewProtection,
+} from './tableViewModel'
+import { useTableViewController } from './TableViewProvider'
+import { TableHeaderQuickMenu, TableViewControls } from './TableViewControls'
 
 const ROW_CLICK_INTERACTIVE_SELECTOR = [
   'a',
@@ -192,6 +208,26 @@ export interface DataTableProps<Row = Record<string, unknown>> {
   tableRef?: Ref<HTMLTableElement>
   viewportRef?: Ref<HTMLDivElement>
   onTableKeyDown?: (event: ReactKeyboardEvent<HTMLTableElement>) => void
+  /** Semantic stable table identifier for personal view persistence (e.g. `pacta.contracts_orders`). */
+  tableId?: string
+  /** Scheme 03 view engine mode: 'off' (default, zero change for legacy callers), 'full' (Tier 1 main ledgers), 'compact' (Tier 2 sub-tables). */
+  viewMode?: DataTableViewMode
+  /** Optional preset views when viewMode is 'full' or 'compact'. */
+  presetViews?: readonly TableViewPresetInput[]
+  /** Optional persistence adapter override (defaults to TableViewProvider context or built-in localStorage fallback). */
+  viewAdapter?: TableViewPersistenceAdapter | null
+  /** Special scene protection switches (e.g. `{ inlineEditing: true }` locks column order, visibility, grouping and view switching). */
+  viewProtection?: TableViewProtection
+  /** Client-side (default) vs manual/server-side row processing when viewMode is enabled. */
+  viewProcessingMode?: DataTableViewProcessingMode
+  /** Notifies caller whenever the active view or working view configuration changes. */
+  onViewStateChange?: (config: TableViewConfig, activeView: TableViewDefinition) => void
+  /** Enable header drag-and-drop column reordering (defaults to true when viewMode !== 'off'). */
+  enableHeaderDrag?: boolean
+  /** Enable Bitable-style header quick menu `▾` (defaults to true when viewMode !== 'off'). */
+  enableHeaderMenu?: boolean
+  /** Show subtle header interaction hint in full-mode ribbon (defaults to true). */
+  showViewHint?: boolean
 }
 
 function DataTableBulkSelectionBar({ bulkSelection }: { bulkSelection: DataTableBulkSelection }) {
@@ -285,12 +321,39 @@ export function DataTable<Row = Record<string, unknown>>({
   tableRef: externalTableRef,
   viewportRef: externalViewportRef,
   onTableKeyDown,
+  tableId,
+  viewMode = 'off',
+  presetViews,
+  viewAdapter,
+  viewProtection,
+  viewProcessingMode = 'client',
+  onViewStateChange,
+  enableHeaderDrag,
+  enableHeaderMenu,
+  showViewHint = true,
 }: DataTableProps<Row>) {
   const internalViewportRef = useRef<HTMLDivElement | null>(null)
   const internalTableRef = useRef<HTMLTableElement | null>(null)
+  const resizingRef = useRef(false)
   const [viewportState, setViewportState] = useState({ scrollLeft: 0, scrollTop: 0, width: 0 })
   const [resizedColumnWidths, setResizedColumnWidths] = useState<Record<string, number>>({})
+  const [draggingHeaderKey, setDraggingHeaderKey] = useState<string | null>(null)
+  const [dropHeaderKey, setDropHeaderKey] = useState<string | null>(null)
   const canResize = Boolean(resizable || onColumnResize)
+
+  const viewEnabled = viewMode === 'full' || viewMode === 'compact'
+  const headerDragEnabled = enableHeaderDrag ?? viewEnabled
+  const headerMenuEnabled = enableHeaderMenu ?? viewEnabled
+
+  const viewController = useTableViewController({
+    enabled: viewEnabled,
+    tableId,
+    columns,
+    presetViews,
+    adapter: viewAdapter,
+    protection: viewProtection,
+    onViewStateChange,
+  })
 
   useEffect(() => {
     const element = internalViewportRef.current
@@ -304,26 +367,37 @@ export function DataTable<Row = Record<string, unknown>>({
     return () => observer.disconnect()
   }, [])
 
-  const activeSorts = sortStackFromValue(sort)
+  const effectiveSortValue = sort !== undefined ? sort : (viewEnabled ? viewController.working.sorts : null)
+  const effectiveOnSort = onSort ?? (viewEnabled && !viewController.protection.lockSorting ? viewController.toggleSort : undefined)
+  const activeSorts = sortStackFromValue(effectiveSortValue)
+
   const effectiveSettings = useMemo<TableColumnSettingsState | undefined>(() => {
-    if (!columnSettings && !pinnedColumnsProp) return undefined
-    if (!pinnedColumnsProp) return columnSettings
-    const mergedColumns = { ...(columnSettings?.columns ?? {}) }
-    for (const column of columns) {
-      if (pinnedColumnsProp.includes(column.key)) {
-        mergedColumns[column.key] = { ...mergedColumns[column.key], pinned: true }
-      } else if (columnSettings?.columns?.[column.key]?.pinned === undefined) {
-        mergedColumns[column.key] = { ...mergedColumns[column.key], pinned: false }
+    const viewSettings = viewEnabled ? tableViewConfigToColumnSettings(viewController.working) : undefined
+    if (!viewSettings && !columnSettings && !pinnedColumnsProp) return undefined
+
+    const baseOrder = columnSettings?.order ?? viewSettings?.order
+    const mergedColumns: Record<string, { visible?: boolean; pinned?: boolean; pixelWidth?: number } | undefined> = {
+      ...(viewSettings?.columns ?? {}),
+      ...(columnSettings?.columns ?? {}),
+    }
+
+    if (pinnedColumnsProp) {
+      for (const column of columns) {
+        if (pinnedColumnsProp.includes(column.key)) {
+          mergedColumns[column.key] = { ...mergedColumns[column.key], pinned: true }
+        } else if (columnSettings?.columns?.[column.key]?.pinned === undefined && !viewSettings?.columns?.[column.key]?.pinned) {
+          mergedColumns[column.key] = { ...mergedColumns[column.key], pinned: false }
+        }
       }
     }
-    return { order: columnSettings?.order, columns: mergedColumns }
-  }, [columnSettings, columns, pinnedColumnsProp])
+    return { order: baseOrder, columns: mergedColumns }
+  }, [viewEnabled, viewController.working, columnSettings, columns, pinnedColumnsProp])
 
   const visibleColumns = useMemo(() => orderedVisibleColumns(columns, effectiveSettings), [columns, effectiveSettings])
 
   const columnWidth = (column: DataTableColumn<Row>) => clampColumnWidth(
     resizedColumnWidths[column.key]
-      ?? columnSettings?.columns?.[column.key]?.pixelWidth
+      ?? effectiveSettings?.columns?.[column.key]?.pixelWidth
       ?? defaultTableColumnWidth(column as DataTableColumn<unknown>),
   )
 
@@ -347,7 +421,7 @@ export function DataTable<Row = Record<string, unknown>>({
     }
     return fitting
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [requestedPinnedColumns, viewportState.width, pinnedEndWidth, resizedColumnWidths, columnSettings])
+  }, [requestedPinnedColumns, viewportState.width, pinnedEndWidth, resizedColumnWidths, effectiveSettings])
 
   const frozenLayout = useMemo<DataTableFrozenLayout>(() => {
     const offsets: Record<string, number> = {}
@@ -360,7 +434,7 @@ export function DataTable<Row = Record<string, unknown>>({
     }
     return { offsets, width, lastKey }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pinnedColumns, resizedColumnWidths, columnSettings])
+  }, [pinnedColumns, resizedColumnWidths, effectiveSettings])
 
   const lastFrozenSnapshotRef = useRef<string>('')
   useEffect(() => {
@@ -371,7 +445,7 @@ export function DataTable<Row = Record<string, unknown>>({
     onFrozenLayoutChange(frozenLayout)
   }, [frozenLayout, onFrozenLayoutChange])
 
-  const useStickyFirstColumn = Boolean(stickyFirstColumn && visibleColumns.length > 1 && pinnedColumns.length === 0 && !horizontalWindow)
+  const useStickyFirstColumn = Boolean(stickyFirstColumn && !viewEnabled && visibleColumns.length > 1 && pinnedColumns.length === 0 && !horizontalWindow)
   const scrollableColumns = visibleColumns.filter((column) => !pinnedColumns.includes(column) && !column.pinnedEnd)
   const pinnedWidth = frozenLayout.width
 
@@ -432,7 +506,7 @@ export function DataTable<Row = Record<string, unknown>>({
     }))
 
   const hasCustomWidths = Object.keys(resizedColumnWidths).length > 0
-    || Boolean(columnSettings?.columns && Object.values(columnSettings.columns).some((pref) => pref?.pixelWidth !== undefined))
+    || Boolean(effectiveSettings?.columns && Object.values(effectiveSettings.columns).some((pref) => pref?.pixelWidth !== undefined))
     || visibleColumns.some((column) => column.pixelWidth !== undefined)
   const fixedGeometry = Boolean(hasCustomWidths || pinnedColumns.length > 0 || horizontalConfig || canResize)
   const tablePixelWidth = visibleColumns.reduce((sum, column) => sum + columnWidth(column), 0)
@@ -442,8 +516,47 @@ export function DataTable<Row = Record<string, unknown>>({
   const hasColumnGroups = visibleColumns.some((column) => Boolean(column.groupTitle))
   const columnGroups = groupedColumns(renderedColumns)
 
-  const collapsedKeys = useMemo(() => new Set(collapsedGroupKeys ?? []), [collapsedGroupKeys])
-  const bodyEntries = useMemo(() => buildGroupedEntries(rows, rowGroupPath, collapsedKeys), [rows, rowGroupPath, collapsedKeys])
+  const processedViewRows = useMemo(() => {
+    if (!viewEnabled || viewProcessingMode !== 'client') return null
+    return processTableRows(rows, columns, viewController.working)
+  }, [viewEnabled, viewProcessingMode, rows, columns, viewController.working])
+
+  const effectiveRows = processedViewRows ? processedViewRows.rows : rows
+
+  const activeGroupColumn = useMemo(() => {
+    if (!viewEnabled || rowGroupPath || !viewController.working.groupBy) return null
+    return columns.find((col) => col.key === viewController.working.groupBy) ?? null
+  }, [viewEnabled, rowGroupPath, viewController.working.groupBy, columns])
+
+  const autoGroupKeys = useMemo(() => {
+    if (!activeGroupColumn || !processedViewRows?.grouped) return []
+    return [...processedViewRows.groupCounts.keys()].map((val) => `${activeGroupColumn.key}\u001f${val}`)
+  }, [activeGroupColumn, processedViewRows])
+
+  const effectiveRowGroupPath = useMemo(() => {
+    if (rowGroupPath) return rowGroupPath
+    if (!activeGroupColumn || !processedViewRows?.grouped) return undefined
+    const groupCol = activeGroupColumn
+    const groupCounts = processedViewRows.groupCounts
+    const groupRowsMap = processedViewRows.groupRowsMap
+    return (row: Row): readonly DataTableRowGroupSegment[] => {
+      const raw = extractColumnRawValue(row, groupCol)
+      const groupVal = raw === null || raw === undefined || String(raw).trim() === '' ? '未分类' : String(raw)
+      const count = groupCounts.get(groupVal) ?? 0
+      const groupRows = groupRowsMap.get(groupVal) ?? []
+      return [{
+        key: `${groupCol.key}\u001f${groupVal}`,
+        label: `${groupCol.title}：${groupVal}`,
+        summary: groupCol.groupSummary ? groupCol.groupSummary(groupRows, groupVal) : `${count} 条`,
+      }]
+    }
+  }, [rowGroupPath, activeGroupColumn, processedViewRows])
+
+  const effectiveCollapsedGroupKeys = collapsedGroupKeys ?? (activeGroupColumn ? viewController.collapsedGroupKeys : undefined)
+  const effectiveOnToggleGroup = onToggleGroup ?? (activeGroupColumn ? viewController.toggleGroupCollapse : undefined)
+
+  const collapsedKeys = useMemo(() => new Set(effectiveCollapsedGroupKeys ?? []), [effectiveCollapsedGroupKeys])
+  const bodyEntries = useMemo(() => buildGroupedEntries(effectiveRows, effectiveRowGroupPath, collapsedKeys), [effectiveRows, effectiveRowGroupPath, collapsedKeys])
 
   const virtualConfig = virtualRows === true ? {} : virtualRows || undefined
   const virtualRowHeight = virtualConfig?.rowHeight ?? 40
@@ -467,6 +580,7 @@ export function DataTable<Row = Record<string, unknown>>({
   const applyResize = (column: DataTableColumn<Row>, width: number) => {
     const nextWidth = clampColumnWidth(width)
     setResizedColumnWidths((current) => ({ ...current, [column.key]: nextWidth }))
+    if (viewEnabled) viewController.setColumnWidth(column.key, nextWidth)
     onColumnResize?.(column.key, nextWidth)
   }
 
@@ -474,11 +588,13 @@ export function DataTable<Row = Record<string, unknown>>({
     if (event.button !== 0) return
     event.preventDefault()
     event.stopPropagation()
+    resizingRef.current = true
     const pointerStart = event.clientX
     const handle = event.currentTarget
     handle.setPointerCapture?.(event.pointerId)
     const onPointerMove = (moveEvent: PointerEvent) => applyResize(column, startWidth + moveEvent.clientX - pointerStart)
     const onPointerEnd = () => {
+      resizingRef.current = false
       window.removeEventListener('pointermove', onPointerMove)
       window.removeEventListener('pointerup', onPointerEnd)
       window.removeEventListener('pointercancel', onPointerEnd)
@@ -505,8 +621,31 @@ export function DataTable<Row = Record<string, unknown>>({
     ...(viewportProps?.style ?? {}),
   } as CSSProperties
 
+  const visibleOrderKeys = useMemo(() => visibleColumns.map((col) => col.key), [visibleColumns])
+
   return (
-    <div className={['trada-table-shell', className].filter(Boolean).join(' ')}>
+    <div
+      className={[
+        'trada-table-shell',
+        viewEnabled ? 'trada-table-shell--engine' : undefined,
+        viewMode === 'compact' ? 'trada-table-shell--compact' : undefined,
+        className,
+      ].filter(Boolean).join(' ')}
+      data-table-view-mode={viewEnabled ? viewMode : undefined}
+    >
+      {viewEnabled ? (
+        <TableViewControls
+          columns={columns}
+          controller={viewController}
+          enableHeaderDrag={headerDragEnabled}
+          enableHeaderMenu={headerMenuEnabled}
+          groupKeys={autoGroupKeys}
+          mode={viewMode}
+          rows={rows}
+          showHint={showViewHint}
+          visibleColumns={visibleColumns}
+        />
+      ) : null}
       {controlsPosition === 'top' ? controlBar : null}
       <ScrollArea
         className="trada-table-scroll-area"
@@ -583,14 +722,22 @@ export function DataTable<Row = Record<string, unknown>>({
                   return <th aria-hidden="true" className="trada-data-table__spacer" key={entry.key} />
                 }
                 const { column } = entry
-                const activeSortIndex = column.sortField
-                  ? activeSorts.findIndex((item) => item.field === column.sortField)
+                const resolvedSortField = column.sortField ?? (viewEnabled && isColumnSortable(column) ? column.key : undefined)
+                const activeSortIndex = resolvedSortField
+                  ? activeSorts.findIndex((item) => item.field === resolvedSortField)
                   : -1
                 const activeSort = activeSortIndex >= 0 ? activeSorts[activeSortIndex] : undefined
                 const isPinnedStart = entry.pinnedOffset !== undefined
                 const isPinnedEnd = Boolean(column.pinnedEnd)
                 const alignRight = column.align === 'right' || Boolean(column.numeric)
                 const extraThProps = column.headerCellProps
+                const canDragColumn = Boolean(
+                  viewEnabled
+                  && headerDragEnabled
+                  && !viewController.protection.lockColumnOrder
+                  && isColumnDraggable(column),
+                )
+                const showQuickMenu = Boolean(viewEnabled && headerMenuEnabled && !isPinnedEnd)
 
                 return (
                   <th
@@ -598,7 +745,7 @@ export function DataTable<Row = Record<string, unknown>>({
                     aria-colindex={entry.sourceIndex + 1}
                     aria-sort={
                       extraThProps?.['aria-sort']
-                      ?? (column.sortField
+                      ?? (resolvedSortField
                         ? (activeSort ? (activeSort.direction === 'asc' ? 'ascending' : 'descending') : 'none')
                         : undefined)
                     }
@@ -607,47 +754,91 @@ export function DataTable<Row = Record<string, unknown>>({
                       entry.isLastPinned ? 'trada-data-table__cell--frozen-edge' : undefined,
                       isPinnedEnd ? 'trada-data-table__cell--frozen-end' : undefined,
                       canResize && !isPinnedEnd ? 'trada-data-table__column--resizable' : undefined,
+                      canDragColumn ? 'trada-data-table__th--draggable' : undefined,
+                      draggingHeaderKey === column.key ? 'trada-data-table__th--dragging' : undefined,
+                      dropHeaderKey === column.key ? 'trada-data-table__th--drop-target' : undefined,
                       alignRight ? 'trada-data-table__cell--numeric' : undefined,
                       extraThProps?.className,
                     ].filter(Boolean).join(' ') || undefined}
                     data-align={alignRight ? 'right' : undefined}
+                    data-col-key={column.key}
                     data-frozen={isPinnedStart ? 'true' : undefined}
                     data-frozen-edge={entry.isLastPinned ? 'true' : undefined}
                     data-frozen-end={isPinnedEnd ? 'true' : undefined}
+                    draggable={canDragColumn || undefined}
                     key={column.key}
                     scope="col"
                     style={{
                       ...(isPinnedStart ? ({ '--trada-frozen-offset': `${entry.pinnedOffset}px` } as CSSProperties) : {}),
                       ...(extraThProps?.style ?? {}),
                     }}
+                    onDragEnd={() => {
+                      if (!canDragColumn) return
+                      setDraggingHeaderKey(null)
+                      setDropHeaderKey(null)
+                    }}
+                    onDragLeave={() => {
+                      if (dropHeaderKey === column.key) setDropHeaderKey(null)
+                    }}
+                    onDragOver={(event) => {
+                      if (!canDragColumn || !draggingHeaderKey || draggingHeaderKey === column.key) return
+                      event.preventDefault()
+                      if (dropHeaderKey !== column.key) setDropHeaderKey(column.key)
+                    }}
+                    onDragStart={(event: DragEvent<HTMLTableCellElement>) => {
+                      if (!canDragColumn || resizingRef.current) {
+                        event.preventDefault()
+                        return
+                      }
+                      setDraggingHeaderKey(column.key)
+                      event.dataTransfer.effectAllowed = 'move'
+                      event.dataTransfer.setData('text/plain', column.key)
+                    }}
+                    onDrop={(event) => {
+                      if (!canDragColumn) return
+                      event.preventDefault()
+                      const fromKey = draggingHeaderKey ?? event.dataTransfer.getData('text/plain')
+                      if (fromKey && fromKey !== column.key) {
+                        viewController.reorderColumn(fromKey, column.key)
+                      }
+                      setDraggingHeaderKey(null)
+                      setDropHeaderKey(null)
+                    }}
                   >
                     <div className={['trada-data-table__header-inner', alignRight ? 'trada-data-table__header-inner--right' : undefined].filter(Boolean).join(' ')}>
-                      {column.sortField && onSort ? (
-                        <button
-                          aria-label={activeSort ? `${column.title}，当前${activeSort.direction === 'asc' ? '升序' : '降序'}` : `${column.title}，点击排序`}
-                          className={[
-                            'trada-data-table__sort-button',
-                            activeSort ? 'trada-data-table__sort-button--active' : undefined,
-                          ].filter(Boolean).join(' ')}
-                          type="button"
-                          onClick={() => onSort(column.sortField as string)}
-                        >
+                      <span className="trada-data-table__header-main">
+                        {viewEnabled && isPinnedStart ? (
+                          <span aria-hidden="true" className="trada-data-table__pin-mark" title="已冻结">
+                            <Pin size={11} strokeWidth={2.2} />
+                          </span>
+                        ) : null}
+                        {resolvedSortField && effectiveOnSort ? (
+                          <button
+                            aria-label={activeSort ? `${column.title}，当前${activeSort.direction === 'asc' ? '升序' : '降序'}` : `${column.title}，点击排序`}
+                            className={[
+                              'trada-data-table__sort-button',
+                              activeSort ? 'trada-data-table__sort-button--active' : undefined,
+                            ].filter(Boolean).join(' ')}
+                            type="button"
+                            onClick={() => effectiveOnSort(resolvedSortField)}
+                          >
+                            <span className="trada-data-table__header-label">{column.titleContent ?? column.title}</span>
+                            {activeSort ? (
+                              <span className="trada-data-table__sort-indicator">
+                                {activeSorts.length > 1 ? (
+                                  <span className="trada-data-table__sort-priority">{activeSortIndex + 1}</span>
+                                ) : null}
+                                {activeSort.direction === 'asc'
+                                  ? <ArrowUp aria-hidden="true" size={13} strokeWidth={2.2} />
+                                  : <ArrowDown aria-hidden="true" size={13} strokeWidth={2.2} />}
+                              </span>
+                            ) : null}
+                          </button>
+                        ) : (
                           <span className="trada-data-table__header-label">{column.titleContent ?? column.title}</span>
-                          {activeSort ? (
-                            <span className="trada-data-table__sort-indicator">
-                              {activeSorts.length > 1 ? (
-                                <span className="trada-data-table__sort-priority">{activeSortIndex + 1}</span>
-                              ) : null}
-                              {activeSort.direction === 'asc'
-                                ? <ArrowUp aria-hidden="true" size={13} strokeWidth={2.2} />
-                                : <ArrowDown aria-hidden="true" size={13} strokeWidth={2.2} />}
-                            </span>
-                          ) : null}
-                        </button>
-                      ) : (
-                        <span className="trada-data-table__header-label">{column.titleContent ?? column.title}</span>
-                      )}
-                      {column.filterControl || column.headerMenu ? (
+                        )}
+                      </span>
+                      {column.filterControl || column.headerMenu || showQuickMenu ? (
                         <span className="trada-data-table__header-tools">
                           {column.filterControl ? (
                             <TableColumnFilter
@@ -661,6 +852,15 @@ export function DataTable<Row = Record<string, unknown>>({
                             </TableColumnFilter>
                           ) : null}
                           {column.headerMenu}
+                          {showQuickMenu ? (
+                            <TableHeaderQuickMenu
+                              column={column}
+                              columnIndex={entry.sourceIndex}
+                              controller={viewController}
+                              visibleCount={visibleColumns.length}
+                              visibleOrderKeys={visibleOrderKeys}
+                            />
+                          ) : null}
                         </span>
                       ) : null}
                     </div>
@@ -703,13 +903,29 @@ export function DataTable<Row = Record<string, unknown>>({
                   <LoadingState message={loadingMessage} />
                 </td>
               </tr>
-            ) : rows.length === 0 ? (
+            ) : effectiveRows.length === 0 ? (
               hideEmptyState ? null : (
                 <TableEmptyState
-                  action={emptyAction}
+                  action={
+                    viewEnabled && viewProcessingMode === 'client' && rows.length > 0
+                      ? (
+                        <Button variant="secondary" onClick={viewController.clearAllConditions}>
+                          清空条件
+                        </Button>
+                      )
+                      : emptyAction
+                  }
                   colSpan={renderedColumns.length}
-                  message={emptyMessage}
-                  title={emptyTitle}
+                  message={
+                    viewEnabled && viewProcessingMode === 'client' && rows.length > 0
+                      ? '当前搜索或筛选条件下无匹配记录'
+                      : emptyMessage
+                  }
+                  title={
+                    viewEnabled && viewProcessingMode === 'client' && rows.length > 0
+                      ? '无匹配记录'
+                      : emptyTitle
+                  }
                 />
               )
             ) : (
@@ -723,7 +939,7 @@ export function DataTable<Row = Record<string, unknown>>({
                   if (entry.type === 'group') {
                     const groupContent = (
                       <>
-                        {onToggleGroup ? (
+                        {effectiveOnToggleGroup ? (
                           <ChevronRight
                             aria-hidden="true"
                             className={['trada-data-table__group-icon', entry.collapsed ? undefined : 'trada-data-table__group-icon--expanded'].filter(Boolean).join(' ')}
@@ -741,13 +957,13 @@ export function DataTable<Row = Record<string, unknown>>({
                           scope="rowgroup"
                           style={{ '--trada-table-group-depth': entry.depth } as CSSProperties}
                         >
-                          {onToggleGroup ? (
+                          {effectiveOnToggleGroup ? (
                             <button
                               aria-expanded={!entry.collapsed}
                               aria-label={entry.group.ariaLabel ?? `${entry.collapsed ? '展开' : '折叠'} ${String(entry.group.label)}`}
                               className="trada-data-table__group-toggle"
                               type="button"
-                              onClick={() => onToggleGroup(entry.group.key)}
+                              onClick={() => effectiveOnToggleGroup(entry.group.key)}
                             >
                               {groupContent}
                             </button>

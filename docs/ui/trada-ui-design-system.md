@@ -542,6 +542,13 @@ Trada 的动效只用于说明层级、状态变化和用户操作反馈，不�
 - **列筛选、排序与合计**：同类清单在 App 内保持一致的 `TableToolbar`（`SearchField` + 无标签 `ChoiceSelectControl` / `SegmentedControl` + 单轨 `activeFilters` 胶囊 + 同轨覆盖 `batchSelection`）与表头列筛选（`TableColumnFilter` 在 `<= 767px` 自动启用 `mobileSheet` 底部弹层，渲染为顶层 portal 不被面板裁切）；可加总列合计跟随当前已筛选可见行固定在表底，不可加总列显示 `—`。
 - **行级上下文菜单**：行级操作若使用右键/上下文菜单，必须同时支持普通点击或键盘（ContextMenu 键 / `Shift+F10`）呼出、按页面权限过滤菜单项、关闭后焦点回到原行；悬停或右键不能是唯一入口。各 App 具体表格的列、筛选与合计口径登记在各自规则文档。
 
+**方案 03 高级表格视图与表头直操引擎**：
+
+- **双模式分层接入与零破坏兼容**：`<DataTable>` 默认 `viewMode="off"`，存量调用方零视觉/行为改动。主台账与分析宽表启用 `viewMode="full"`（两层紧凑控台：上层个人视图标签栏 + 下层「字段配置 / 筛选 / 分组 / 排序 / 冻结 + 搜索」精简操作条 + 生效条件胶囊行）；详情子表、配置表与弹窗小表启用 `viewMode="compact"`（单行紧凑控台：视图胶囊下拉 + 高频配置按钮 + 搜索），避免小表头重脚轻。表格个人视图标签严格留在表格舞台内部（`.trada-table-viewbar`），严禁混入顶层方案 07 阶梯微压浮雕横向标签栏。
+- **完整 9 项能力与表头直操**：支持全局搜索、多条件组合筛选（按列类型自动匹配文本/枚举/数值/日期运算符）、可折叠分组（复用粘性分组头与虚拟滚动）、多列排序、真实多列冻结（`sticky` 左偏移实时重算 + 窄视口安全余量保护）、字段显隐、字段排序（字段面板拖拽/上下步进 + 表头直接拖拽排顺 + 表头 `▾` 快捷菜单：升/降序、按此列分组、冻结至此列、左右移列、隐藏列）、命名视图管理（保存、另存、切换、重命名、删除、放弃未保存修改、恢复系统默认）。支持客户端引擎（`viewProcessingMode="client"`，默认）与服务端分页/查询透传（`viewProcessingMode="manual"` + `onViewStateChange`）。
+- **特殊场景保护开关（`viewProtection`）**：支持 `inlineEditing`（行内编辑态自动锁定列序、列显隐、分组与视图切换，防止输入焦点丢失）及按需细粒度锁（`lockColumnOrder` / `lockColumnVisibility` / `lockGrouping` / `lockFreeze` / `lockSorting` / `lockViews` / `readOnlyPersistence`）。
+- **个人持久化适配器边界**：共享组件通过 `TableViewProvider` / `viewAdapter` 接收标准异步 `TableViewPersistenceAdapter`（`readLocal` / `writeLocal` / `load` / `save` / `readOnly` / `userLabel`），未注入时默认内置 `createLocalStorageTableViewAdapter` 本地兜底；只保存列 key、筛选/排序/分组/冻结/列序配置，不存业务行数据或敏感金额；列 schema 变更时自动过滤失效列并补入新增列；只读模拟预览态（`readOnly` / `readOnlyPersistence`）仅在会话内存生效，禁止覆盖任何持久层数据。
+
 ### 数据表格窄屏与溢出
 
 - 交互数据表格必须放入共享 `.table-viewport` 容器（`DataTable` 已内置）。页面宽度或高度缩小时，第一响应是保持列宽、表头、行高和操作区的可读版式，让超出部分进入横向/纵向滚动区；禁止优先压缩列宽、强制断词，或在窄屏把同一张表改造成结构不同的卡片列表。

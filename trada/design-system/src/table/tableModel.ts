@@ -61,6 +61,28 @@ export interface DataTableColumn<Row = Record<string, unknown>> {
   isRowHeader?: boolean
   /** Disable resize handle on this specific column (e.g. action column). */
   resizable?: boolean
+  /** Raw value extractor for view-engine search, filter, sort and group. Defaults to `row[column.key]`. */
+  getValue?: (row: Row) => unknown
+  /** Filter value kind for multi-condition filtering. Inferred when omitted. */
+  filterType?: 'text' | 'enum' | 'number' | 'date'
+  /** Explicit enum filter options (when omitted on enum columns, distinct values are derived from rows). */
+  filterOptions?: readonly { value: string; label: string }[]
+  /** Include this column in global table search (defaults to true for data columns). */
+  searchable?: boolean
+  /** Allow multi-condition filtering on this column (defaults to true for data columns). */
+  filterable?: boolean
+  /** Allow view-engine sorting on this column (defaults to true for non-action columns). */
+  sortable?: boolean
+  /** Allow view-engine row grouping on this column (defaults to true for non-action columns). */
+  groupable?: boolean
+  /** Custom summary renderer on collapsible group header rows when grouped by this column. */
+  groupSummary?: (groupRows: readonly Row[], groupValue: string) => ReactNode
+  /** Allow hiding this column in field settings (defaults to `!required`). */
+  hideable?: boolean
+  /** Allow freezing this column (defaults to `!pinnedEnd`). */
+  freezable?: boolean
+  /** Allow dragging this column header to reorder (defaults to `!pinnedEnd`). */
+  draggable?: boolean
 }
 
 export interface TableColumnPreference {
