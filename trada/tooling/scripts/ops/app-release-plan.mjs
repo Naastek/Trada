@@ -265,6 +265,12 @@ export function planAppRelease(baselineValue, candidateValue, manifestValue, { d
       continue
     }
     if (sourcePath.startsWith('trada/design-system/src/')) {
+      const scopedUi = matchScopedSharedModule(sourcePath)
+      if (scopedUi) {
+        for (const key of scopedUi.frontendApps) if (apps.some((app) => app.key === key)) frontendApps.add(key)
+        reasons.add(scopedUi.reason)
+        continue
+      }
       sharedUiSource = true
       reasons.add('shared-ui-frontend-source')
       continue

@@ -174,7 +174,7 @@ export function suggestDeployCommand({ plan, production, metadataError, dirty, b
   if (plan.mode === 'noop') return { ready: true, command: null, message: '无运行代码变化，无需生产发布。', maintenance: false }
   if (plan.mode === 'tooling') return { ready: true, command: 'npm run deploy:production -- --confirm-production-head ' + head + ' --tools-only', message: '仅发布工具变更。', maintenance: false }
   if (plan.mode === 'frontend' && production.journal && production.journal.phase !== 'active') return { ready: false, blockers: ['folio-journal-recovery-required'], hint: '先恢复 Folio 保护记录，再发布前端；不得删除 journal。', maintenance: false }
-  if (plan.mode === 'frontend') return { ready: true, command: 'npm run deploy:production -- --confirm-production-head ' + head, message: '前端范围发布；发布前仍需 verify:affected。', maintenance: false }
+  if (plan.mode === 'frontend') return { ready: true, command: 'npm run deploy:production -- --confirm-production-head ' + head, message: '前端范围发布；已验证的主线提交可直接部署。', maintenance: false }
   if (plan.mode === 'app') {
     if (plan.apps.length === 1) return { ready: true, command: 'npm run deploy:production -- --confirm-production-head ' + head + ' --app ' + plan.apps[0], maintenance: false }
     return { ready: true, command: 'npm run deploy:production -- --confirm-production-head ' + head, message: '多 App 批次自动计划；确认候选范围后执行。', maintenance: false }

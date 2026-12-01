@@ -51,15 +51,33 @@ export function classifyReleasePaths(paths, { apps, policy }) {
   for (const path of [...new Set(paths.map(normalizeRepoPath).filter(Boolean))]) {
     if (isNonRuntimePath(path)) continue
     if (ignoredPaths.some((prefix) => pathMatches(path, prefix))) continue
-    if (allAppsPaths.some((prefix) => pathMatches(path, prefix))) {
-      for (const appKey of appKeys) affected.add(appKey)
-      continue
-    }
+    // Most-specific matching rule wins: a scoped sharedPaths entry (e.g. a
+    // single file or sub-directory under trada/design-system/ or
+    // packages/trada-core-db/) takes precedence over coarser allAppsPaths or
+    // parent sharedPaths prefixes.
+    let bestShared = null
     for (const [prefix, targetApps] of Object.entries(sharedPaths)) {
       if (!pathMatches(path, prefix)) continue
-      for (const targetKey of targetApps) {
+      const specificity = normalizeRepoPath(prefix).length
+      if (!bestShared || specificity > bestShared.specificity) {
+        bestShared = { specificity, targetApps }
+      }
+    }
+    let bestAllApps = -1
+    for (const prefix of allAppsPaths) {
+      if (!pathMatches(path, prefix)) continue
+      const specificity = normalizeRepoPath(prefix).length
+      if (specificity > bestAllApps) bestAllApps = specificity
+    }
+    if (bestShared && bestShared.specificity > bestAllApps) {
+      for (const targetKey of bestShared.targetApps) {
         if (appKeySet.has(targetKey)) affected.add(targetKey)
       }
+      continue
+    }
+    if (bestAllApps >= 0) {
+      for (const appKey of appKeys) affected.add(appKey)
+      continue
     }
     for (const app of apps) {
       const prefixes = [`${normalizeRepoPath(app.frontend.workspace)}/`, `${normalizeRepoPath(app.backend.workspace)}/`,

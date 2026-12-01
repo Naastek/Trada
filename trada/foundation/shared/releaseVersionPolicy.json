@@ -49,12 +49,42 @@
       "seal",
       "pacta"
     ],
+    "packages/trada-core-db/src/contractEditor.ts": [
+      "folio",
+      "pacta",
+      "richer"
+    ],
+    "packages/trada-core-db/src/contracts.ts": [
+      "folio",
+      "formdesk",
+      "pacta",
+      "richer",
+      "stoka"
+    ],
+    "packages/trada-core-db/src/folioFields.ts": [
+      "folio",
+      "formdesk",
+      "pacta",
+      "richer",
+      "stoka"
+    ],
+    "packages/trada-core-db/src/pacta.ts": [
+      "folio",
+      "formdesk",
+      "pacta",
+      "richer",
+      "stoka"
+    ],
     "packages/document-text/": [
       "expenses",
       "buttercheck"
     ],
     "packages/feishu-identity/": [
       "passauth",
+      "seal",
+      "expenses"
+    ],
+    "packages/feishu-identity/src/client.ts": [
       "seal",
       "expenses"
     ],
@@ -68,68 +98,193 @@
     ],
     "backend/integrations/feishu-ingress/": [
       "passauth"
+    ],
+    "trada/foundation/shared/src/navigationState.ts": [
+      "passauth",
+      "stoka",
+      "seal",
+      "expenses"
+    ],
+    "trada/foundation/contracts/src/platform.ts": [],
+    "trada/foundation/contracts/src/passauth.ts": [],
+    "trada/foundation/contracts/src/formdesk.ts": [],
+    "trada/foundation/contracts/src/stoka.ts": [],
+    "trada/foundation/backend-kit/src/capabilityPermissions.ts": [
+      "buttercheck",
+      "calculator",
+      "expenses",
+      "folio",
+      "label"
+    ],
+    "trada/foundation/backend-kit/src/httpError.ts": [
+      "buttercheck",
+      "calculator",
+      "expenses",
+      "folio",
+      "formdesk",
+      "label",
+      "richer",
+      "seal"
+    ],
+    "trada/foundation/backend-kit/src/passauthRequest.ts": [
+      "formdesk",
+      "stoka",
+      "seal",
+      "expenses",
+      "richer",
+      "calculator",
+      "folio",
+      "buttercheck",
+      "label"
+    ],
+    "trada/design-system/src/table.tsx": [
+      "buttercheck",
+      "expenses",
+      "folio",
+      "formdesk",
+      "label",
+      "pacta",
+      "passauth",
+      "richer",
+      "seal",
+      "stoka"
+    ],
+    "trada/design-system/src/table/": [
+      "buttercheck",
+      "expenses",
+      "folio",
+      "formdesk",
+      "label",
+      "pacta",
+      "passauth",
+      "richer",
+      "seal",
+      "stoka"
+    ],
+    "trada/design-system/src/chunkPreload.ts": [
+      "buttercheck",
+      "expenses",
+      "folio",
+      "formdesk",
+      "label",
+      "pacta",
+      "passauth",
+      "richer",
+      "seal",
+      "stoka"
+    ],
+    "trada/design-system/src/sessionDataCache.ts": [
+      "folio",
+      "formdesk",
+      "label",
+      "pacta",
+      "passauth",
+      "richer",
+      "seal",
+      "stoka"
+    ],
+    "trada/design-system/src/workspaceTabs.tsx": [
+      "expenses",
+      "folio",
+      "formdesk",
+      "pacta",
+      "passauth",
+      "richer",
+      "stoka"
+    ],
+    "trada/design-system/src/dynamicSummary.tsx": [
+      "buttercheck",
+      "expenses",
+      "passauth",
+      "richer",
+      "stoka"
+    ],
+    "trada/design-system/src/pendingCount.tsx": [
+      "folio",
+      "pacta",
+      "seal"
+    ],
+    "trada/design-system/src/deletionNotices.tsx": [
+      "folio",
+      "richer"
+    ],
+    "trada/design-system/src/evidence.tsx": [
+      "buttercheck",
+      "expenses"
+    ],
+    "trada/design-system/src/radio.tsx": [
+      "passauth",
+      "stoka"
+    ],
+    "trada/design-system/src/radio.css": [
+      "passauth",
+      "stoka"
+    ],
+    "trada/design-system/src/syncStatus.tsx": [
+      "folio",
+      "stoka"
     ]
   },
   "appPaths": {},
-  "baselineCommit": "f6fd70ce7237b33da98115d84f9d947a7d316694",
+  "baselineCommit": "870283dc96097dad4efe2feea6ec717af11cb532",
   "trada": {
-    "version": "1.43.0"
+    "version": "1.148.0"
   },
   "apps": {
     "passauth": {
-      "version": "1.12.0",
-      "lastChangedCommit": "f6fd70ce7237b33da98115d84f9d947a7d316694",
-      "lastChangedAt": "2026-11-25T12:59:56Z"
+      "version": "1.61.0",
+      "lastChangedCommit": "870283dc96097dad4efe2feea6ec717af11cb532",
+      "lastChangedAt": "2026-12-01T10:04:34Z"
     },
     "formdesk": {
-      "version": "1.11.0",
-      "lastChangedCommit": "f6fd70ce7237b33da98115d84f9d947a7d316694",
-      "lastChangedAt": "2026-11-25T12:59:56Z"
+      "version": "1.75.0",
+      "lastChangedCommit": "870283dc96097dad4efe2feea6ec717af11cb532",
+      "lastChangedAt": "2026-12-01T10:04:34Z"
     },
     "stoka": {
-      "version": "1.17.0",
-      "lastChangedCommit": "f6fd70ce7237b33da98115d84f9d947a7d316694",
-      "lastChangedAt": "2026-11-25T12:59:56Z"
+      "version": "1.84.1",
+      "lastChangedCommit": "870283dc96097dad4efe2feea6ec717af11cb532",
+      "lastChangedAt": "2026-12-01T10:04:34Z"
     },
     "seal": {
-      "version": "1.9.0",
-      "lastChangedCommit": "f6fd70ce7237b33da98115d84f9d947a7d316694",
-      "lastChangedAt": "2026-11-25T12:59:56Z"
+      "version": "1.70.0",
+      "lastChangedCommit": "870283dc96097dad4efe2feea6ec717af11cb532",
+      "lastChangedAt": "2026-12-01T10:04:34Z"
     },
     "expenses": {
-      "version": "1.10.0",
-      "lastChangedCommit": "f6fd70ce7237b33da98115d84f9d947a7d316694",
-      "lastChangedAt": "2026-11-25T12:59:56Z"
+      "version": "1.66.5",
+      "lastChangedCommit": "870283dc96097dad4efe2feea6ec717af11cb532",
+      "lastChangedAt": "2026-12-01T10:04:34Z"
     },
     "richer": {
-      "version": "1.9.0",
-      "lastChangedCommit": "f6fd70ce7237b33da98115d84f9d947a7d316694",
-      "lastChangedAt": "2026-11-25T12:59:56Z"
+      "version": "1.76.0",
+      "lastChangedCommit": "870283dc96097dad4efe2feea6ec717af11cb532",
+      "lastChangedAt": "2026-12-01T10:04:34Z"
     },
     "calculator": {
-      "version": "1.8.0",
-      "lastChangedCommit": "f6fd70ce7237b33da98115d84f9d947a7d316694",
-      "lastChangedAt": "2026-11-25T12:59:56Z"
+      "version": "1.55.0",
+      "lastChangedCommit": "870283dc96097dad4efe2feea6ec717af11cb532",
+      "lastChangedAt": "2026-12-01T10:04:34Z"
     },
     "folio": {
-      "version": "1.20.0",
-      "lastChangedCommit": "f6fd70ce7237b33da98115d84f9d947a7d316694",
-      "lastChangedAt": "2026-11-25T12:59:56Z"
+      "version": "1.79.0",
+      "lastChangedCommit": "870283dc96097dad4efe2feea6ec717af11cb532",
+      "lastChangedAt": "2026-12-01T10:04:34Z"
     },
     "buttercheck": {
-      "version": "1.8.0",
-      "lastChangedCommit": "f6fd70ce7237b33da98115d84f9d947a7d316694",
-      "lastChangedAt": "2026-11-25T12:59:56Z"
+      "version": "1.56.0",
+      "lastChangedCommit": "870283dc96097dad4efe2feea6ec717af11cb532",
+      "lastChangedAt": "2026-12-01T10:04:34Z"
     },
     "label": {
-      "version": "1.9.0",
-      "lastChangedCommit": "f6fd70ce7237b33da98115d84f9d947a7d316694",
-      "lastChangedAt": "2026-11-25T12:59:56Z"
+      "version": "1.64.0",
+      "lastChangedCommit": "870283dc96097dad4efe2feea6ec717af11cb532",
+      "lastChangedAt": "2026-12-01T10:04:34Z"
     },
     "pacta": {
-      "version": "1.0.0",
-      "lastChangedCommit": "f6fd70ce7237b33da98115d84f9d947a7d316694",
-      "lastChangedAt": "2026-11-25T12:59:56Z"
+      "version": "1.66.0",
+      "lastChangedCommit": "870283dc96097dad4efe2feea6ec717af11cb532",
+      "lastChangedAt": "2026-12-01T10:04:34Z"
     }
   }
 }

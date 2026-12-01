@@ -132,12 +132,17 @@ test('expanded shared frontend and contract modules route to scoped frontend or 
 })
 
 test('expanded business backend shared libraries route to scoped app releases without PassAuth', () => {
-  for (const file of ['packages/trada-core-db/src/folioFields.ts', 'packages/trada-core-db/src/contracts.ts']) {
+  for (const file of ['packages/trada-core-db/src/folioFields.ts', 'packages/trada-core-db/src/contracts.ts', 'packages/trada-core-db/src/pacta.ts']) {
     const coreDb = plan(file)
     assert.equal(coreDb.mode, 'app', file)
     assert.deepEqual(coreDb.frontendApps, [], file)
-    assert.deepEqual(coreDb.backendApps, ['formdesk', 'stoka', 'seal', 'richer', 'folio', 'pacta'], file)
+    assert.deepEqual(coreDb.backendApps, ['formdesk', 'stoka', 'richer', 'folio', 'pacta'], file)
   }
+
+  const contractEditor = plan('packages/trada-core-db/src/contractEditor.ts')
+  assert.equal(contractEditor.mode, 'app')
+  assert.deepEqual(contractEditor.frontendApps, [])
+  assert.deepEqual(contractEditor.backendApps, ['richer', 'folio', 'pacta'])
 
   const capPerms = plan('trada/foundation/backend-kit/src/capabilityPermissions.ts')
   assert.equal(capPerms.mode, 'app')

@@ -49,7 +49,7 @@ npm run verify:affected -- --base HEAD~1 # 对基线以来的变更做增量验�
 node trada/tooling/scripts/verify.mjs --base HEAD~1 --json # 查看计划
 ```
 
-增量验证按工作区及传递依赖选择 lint、test 和 App 构建，仅构建所需共享依赖；未归属路径在计划的 `unmapped` 中列出，由开发者按需补充检查；纯文档不执行测试。CI 复用同一入口。
+增量验证按工作区及实际消费子模块选择 lint、test 和 App 构建，仅构建所需共享依赖；未归属路径在计划的 `unmapped` 中列出，由开发者按需补充检查；纯文档不执行测试。
 
 ### 测试 Fixture 约定
 
@@ -74,11 +74,9 @@ node trada/tooling/scripts/verify.mjs --base HEAD~1 --json # 查看计划
 
 侧栏显示版本号，悬停可核对完整提交和时间。正式构建的 `release-metadata.json` 保留当前构建和 App 身份；无 Git 构建校验 `.trada-release.json` 的完整性和目标提交。
 
-## 提交、CI 与生产发布
+## 提交与生产发布
 
-授权与提交流程见 [AGENTS](../AGENTS.md#git--提交约定)。发布前先跑 `npm run deploy:status` 和 `npm run deploy:plan`；操作卡见 [发布 Quickstart](runbooks/release-quickstart.md)，范围分流与故障恢复见 [按范围发布](runbooks/scoped-release.md)。生产发布仍须完成备份、迁移门禁、线上版本与业务验收。
-
-CI 对 PR、main 和手动事件运行受影响检查，工作流不执行生产部署。
+Trada 以本机主线（`/Users/junyu/DevProjects/Trada`）为准，更新完本机直接推送部署到生产服务器。授权与提交流程见 [AGENTS](../AGENTS.md#git--提交约定)。已通过 `verify:affected` 验证的主线提交上线时不重复跑全套本地测试；发布前跑 `npm run deploy:status` 和 `npm run deploy:plan`，操作卡见 [发布 Quickstart](runbooks/release-quickstart.md)，范围分流与故障恢复见 [按范围发布](runbooks/scoped-release.md)。生产发布仍须完成备份、真实表结构/迁移/权限门禁、线上版本与业务验收。
 
 ## Definition of Done
 

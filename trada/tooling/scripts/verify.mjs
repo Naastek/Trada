@@ -5,7 +5,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { calculateDependencyImpact } from './verification-dependencies.mjs'
 import { fullPlan, npm } from './verify-plan.mjs'
-import { frontendWorkspaceForAppKey, matchFrontendIntegration } from './path-ownership.mjs'
+import { backendWorkspaceForAppKey, frontendWorkspaceForAppKey, matchFrontendIntegration, matchScopedSharedCompanionDist, matchScopedSharedModule } from './path-ownership.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
 const readJson = file => JSON.parse(readFileSync(path.join(root, file), 'utf8'))
@@ -71,30 +71,50 @@ if (base) {
     dependencyUnmapped.push(...analysis.unmapped)
   }
   const allFrontendWorkspaces = manifest.apps.map(app => app.frontend.workspace).filter(dir => existsSync(path.join(root, dir, 'package.json')))
-  const owners = [...files, ...dependencyFiles].filter(file => !documentationOnly(file)).flatMap(file => {
+  const allChangedRuntimeFiles = [...files, ...dependencyFiles].filter(file => !documentationOnly(file))
+  const fanOutSelected = new Set()
+  const scopedOnlySelected = new Set()
+  for (const file of allChangedRuntimeFiles) {
+    if (file === 'trada/foundation/shared/releaseVersionPolicy.json') {
+      scopedOnlySelected.add('trada/foundation/shared')
+      continue
+    }
     const integration = matchFrontendIntegration(file)
     if (integration) {
+      if (integration.kind === 'dir') scopedOnlySelected.add(integration.path)
       const consumers = integration.scope === 'all-frontends'
         ? allFrontendWorkspaces
         : integration.frontendApps.map(key => frontendWorkspaceForAppKey(key, manifest)).filter(dir => dir && existsSync(path.join(root, dir, 'package.json')))
-      return [...(integration.kind === 'dir' ? [integration.path] : []), ...consumers]
+      for (const dir of consumers) fanOutSelected.add(dir)
+      continue
+    }
+    const scopedModule = matchScopedSharedModule(file) ?? matchScopedSharedCompanionDist(file)
+    if (scopedModule) {
+      const ownerWorkspace = workspaces.find(dir => file.startsWith(`${dir}/`))
+      if (ownerWorkspace) scopedOnlySelected.add(ownerWorkspace)
+      const frontends = scopedModule.scope === 'all-frontends'
+        ? allFrontendWorkspaces
+        : scopedModule.frontendApps.map(key => frontendWorkspaceForAppKey(key, manifest)).filter(dir => dir && existsSync(path.join(root, dir, 'package.json')))
+      const backends = scopedModule.backendApps.map(key => backendWorkspaceForAppKey(key, manifest)).filter(dir => dir && existsSync(path.join(root, dir, 'package.json')))
+      for (const dir of [...frontends, ...backends]) fanOutSelected.add(dir)
+      continue
     }
     const workspace = workspaces.find(dir => file.startsWith(`${dir}/`))
-    return workspace ? [workspace] : []
-  })
-  const selected = new Set(owners)
-  // Follow declared workspace dependencies, including transitive consumers.
+    if (workspace) fanOutSelected.add(workspace)
+  }
+  // Follow declared workspace dependencies only for non-scoped workspace changes.
   let changed = true
   while (changed) {
     changed = false
-    const names = new Set([...selected].map(dir => packages.get(dir)?.name).filter(Boolean))
+    const names = new Set([...fanOutSelected].map(dir => packages.get(dir)?.name).filter(Boolean))
     for (const [dir, pkg] of packages) {
       const dependencies = {...pkg.dependencies, ...pkg.devDependencies, ...pkg.peerDependencies, ...pkg.optionalDependencies}
-      if (!selected.has(dir) && Object.keys(dependencies).some(name => names.has(name))) {
-        selected.add(dir); changed = true
+      if (!fanOutSelected.has(dir) && Object.keys(dependencies).some(name => names.has(name))) {
+        fanOutSelected.add(dir); changed = true
       }
     }
   }
+  const selected = new Set([...fanOutSelected, ...scopedOnlySelected])
   const commands = []
   // Build only prerequisites of selected workspaces, in dependency order.
   const built = new Set()

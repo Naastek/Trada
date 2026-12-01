@@ -59,7 +59,7 @@
     "deploy:plan": "node trada/tooling/scripts/ops/deploy-preflight.mjs plan",
     "deploy:production": "bash trada/tooling/scripts/ops/deploy-production.sh",
     "generate:app-manifest": "npm --workspace ./trada/foundation/shared run generate:app-manifest",
-    "test:tooling": "node --import tsx --test trada/tooling/config-presets/config-loading.test.ts trada/tooling/config-presets/release.test.ts trada/tooling/config-presets/theme-boot.test.ts && node --test trada/tooling/scripts/verify.test.mjs trada/tooling/scripts/verification-dependencies.test.mjs trada/tooling/scripts/dependency-security.test.mjs trada/tooling/scripts/github-actions.test.mjs trada/tooling/test-fixtures/http-server.test.mjs trada/tooling/scripts/deploy-preflight.test.mjs",
+    "test:tooling": "node --import tsx --test trada/tooling/config-presets/config-loading.test.ts trada/tooling/config-presets/release.test.ts trada/tooling/config-presets/theme-boot.test.ts && node --test trada/tooling/scripts/verify.test.mjs trada/tooling/scripts/path-ownership.test.mjs trada/tooling/scripts/verification-dependencies.test.mjs trada/tooling/scripts/dependency-security.test.mjs trada/tooling/test-fixtures/http-server.test.mjs trada/tooling/scripts/deploy-preflight.test.mjs",
     "test:theme-integration": "NODE_OPTIONS=--no-experimental-webstorage vitest run --config frontend/integrations/themePreference/vitest.config.ts",
     "bundle:frontends": "node trada/tooling/scripts/ops/app-release-bundle.mjs build"
   },

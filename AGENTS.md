@@ -53,16 +53,16 @@ App 身份、端口、路径和生命周期以 `trada/foundation/shared/src/app-
 
 ### Git / 提交约定
 - 提交信息用英文祈使句。
-- 本地提交无需单独授权；用户说“合并”即包含提交和合并；push 与生产部署按明确授权范围执行。发布前跑 `npm run deploy:status` 和 `npm run deploy:plan`，按 plan 执行；plan 报 blocked 时先处理原因。
-- 不自行 pull、建 PR、强推或删分支。修改 Nginx 或共享服务器资源前先确认；任务已授权的部署脚本治理直接实施。服务器信息在仓库外：`/Users/junyu/DevProjects/SC Server Info/`。
+- 以本机主线（`/Users/junyu/DevProjects/Trada`）为准，更新完本机直接推送部署到生产服务器。本地提交无需单独授权；用户说“合并”即包含提交和合并；生产部署按明确授权范围执行。发布前跑 `npm run deploy:status` 和 `npm run deploy:plan`，按 plan 执行；plan 报 blocked 时先处理原因。
+- 不自行 pull、强推或删分支。修改 Nginx 或共享服务器资源前先确认；任务已授权的部署脚本治理直接实施。服务器信息在仓库外：`/Users/junyu/DevProjects/SC Server Info/`。
 
 ## 工作方式
 
 - 改动小而聚焦，不顺手重构无关代码，不覆盖他人未提交的改动。
 - 修 bug 先复现；涉及数据、金额、权限、认证的修复补最小回归测试；其余修复按实际风险决定，不为纯文档、样式或工具清理新增测试。
 - 同类 UI 用共享 `@trada/ui` 组件，不在各 App 重造；细则见 UI 规范。
-- 验证按风险分级：开发中跑受影响 App 的相关测试；共享包、认证、根依赖改动及发布前统一跑 `npm run verify:affected -- --base <sha>`（`verify:release` 为同一入口）。纯文档、样式微调只核对改动结果。
-- 文档写当前真实状态；计划、执行报告、审计不进仓库（放 PR 描述或私有目录），完成后靠 git 历史追溯。
+- 验证按风险分级：开发中跑受影响 App 的相关测试；共享包、认证、根依赖改动跑 `npm run verify:affected -- --base <sha>`（`verify:release` 为同一入口）。已通过受影响验证的主线提交上线时不再重复跑全套本地测试；纯文档、样式微调只核对改动结果。
+- 文档写当前真实状态；计划、执行报告、审计不进仓库，完成后靠 git 历史追溯。
 
 ## 本地可验收交付
 

@@ -29,8 +29,8 @@ npm run deploy:production -- --confirm-production-head "$(git rev-parse HEAD)" -
 | 条件 | 模式 |
 | --- | --- |
 | manifest 中一个或多个 `runtimeEnabled` App 的前端 sourceRoots 变化（可附带文档或测试） | `frontend` |
-| 共享 UI 的 `trada/design-system/src/**`、纯前端共享模块（`trada/foundation/shared/src/{browserTransport,browserPreview,releaseVersions,navigationState}.ts` 及其伴随 `dist/*.{js,d.ts}`）、纯类型契约文件（`trada/foundation/contracts/src/{platform,passauth,formdesk,stoka}.ts`） | `frontend`、`noop`（仅类型契约且无运行时消费端时），或随同批业务改动进入 `app`（排版 selector、字体资源、孤立 `dist` 变更除外） |
-| 支持按应用发布的业务 App 普通后端源码及无表结构/无 PassAuth 后端影响的共享后端库（`packages/formdesk-domain/src/**`、`packages/document-text/src/**`、`packages/trada-core-db/src/{folioFields,contracts,index}.ts`、`packages/feishu-identity/src/client.ts`、`trada/foundation/backend-kit/src/{capabilityPermissions,httpError,passauthRequest}.ts`） | `app` |
+| 共享 UI 的 `trada/design-system/src/**`（叶子模块如 `table`、`deletionNotices`、`evidence`、`pendingCount`、`radio`、`syncStatus`、`dynamicSummary`、`workspaceTabs`、`sessionDataCache`、`chunkPreload` 仅路由到实际消费端，其余共享 UI 路由到全部前端）、纯前端共享模块（`trada/foundation/shared/src/{browserTransport,browserPreview,releaseVersions,navigationState}.ts` 及其伴随 `dist/*.{js,d.ts}`）、纯类型契约文件（`trada/foundation/contracts/src/{platform,passauth,formdesk,stoka}.ts`） | `frontend`、`noop`（仅类型契约且无运行时消费端时），或随同批业务改动进入 `app`（排版 selector、字体资源、孤立 `dist` 变更除外） |
+| 支持按应用发布的业务 App 普通后端源码及无表结构/无 PassAuth 后端影响的共享后端库（`packages/formdesk-domain/src/**`、`packages/document-text/src/**`、`packages/trada-core-db/src/{contractEditor,contracts,folioFields,pacta}.ts` 按实际消费子应用路由、`packages/feishu-identity/src/client.ts`、`trada/foundation/backend-kit/src/{capabilityPermissions,httpError,passauthRequest}.ts`） | `app` |
 | 应用本地 Vite / TypeScript 配置 | 对应应用的 `frontend` / `app` |
 | 仅发布工具或其受控 wrapper/测试变化 | `tooling`（显式 `--tools-only`） |
 | 工具与可局部发布的业务源码混合 | 先安装独立工具 overlay，再按实际业务范围执行 `frontend` / `app` |
@@ -52,12 +52,10 @@ Stoka 静态拓扑基线需在私有配置中设置专用目录 `TRADA_STOKA_STA
 
 ## 迁移与一次人工确认
 
-迁移、seed、内联启动结构变化、删除数据、不可逆迁移与权限变更前，说明实际影响并取得一次人工确认，使用 `--confirm-risky-change` 绑定目标候选 SHA：
+真实数据库表结构 / DDL、迁移、seed、删除数据、不可逆迁移与权限变更前，说明实际影响并取得一次人工确认，使用 `--confirm-risky-change` 绑定目标候选 SHA（普通业务模块增删与非 DDL SQL 查询无需此确认）：
 
 ```bash
 npm run deploy:production -- --confirm-production-head <完整SHA> --full --confirm-risky-change
-# 已有 Folio 持久保护记录时：
-npm run deploy:production -- --confirm-production-head <完整SHA> --folio-read-model --confirm-risky-change
 ```
 
 迁移发布保持维护窗口、一致备份与失败现场，不自动覆盖已写入的业务数据库；确认参数不绕过并发锁、待恢复状态或备份失败。
