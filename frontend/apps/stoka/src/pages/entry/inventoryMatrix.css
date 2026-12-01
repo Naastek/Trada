@@ -254,9 +254,16 @@
 .inventory-matrix-scroll > .inventory-matrix-table {
   width: 100%;
   min-width: max-content;
+  table-layout: auto;
   border-collapse: separate;
   border-spacing: 0;
   font-size: 13px;
+}
+
+/* Outweigh shared .table-viewport > .trada-data-table (0,2,0) regardless of CSS chunk order. */
+.inventory-matrix-scroll.table-viewport > .trada-data-table.inventory-matrix-table {
+  min-width: max-content;
+  table-layout: auto;
 }
 
 .inventory-matrix-scroll[data-scrolled-x="true"] .inventory-matrix-th--warehouse,
@@ -404,37 +411,6 @@
   .inventory-matrix-kpi__value {
     font-size: 15px;
   }
-
-  .inventory-matrix-th--warehouse,
-  .inventory-matrix-td--warehouse {
-    width: 120px;
-    min-width: 112px;
-    max-width: 136px;
-  }
-
-  .inventory-matrix-warehouse-name {
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .inventory-matrix-th-warehouse__sub {
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .inventory-matrix-input {
-    height: 34px;
-    font-size: 14px;
-  }
-
-  .inventory-matrix-th-edit-btn {
-    width: 28px;
-    height: 28px;
-  }
-
-  .inventory-matrix-add-trigger {
-    min-height: 34px;
-  }
 }
 
 .inventory-matrix-table--selecting {
@@ -456,11 +432,13 @@
   border-right: none;
 }
 
-.inventory-matrix-th--warehouse {
+.inventory-matrix-table .inventory-matrix-th--warehouse {
   position: sticky;
   left: 0;
   z-index: 2;
-  min-width: 176px;
+  min-width: 184px;
+  width: 1%;
+  background: var(--color-surface-subtle);
   text-align: left;
   box-shadow: 1px 0 0 var(--color-border-medium);
 }
@@ -541,7 +519,6 @@
 
 .inventory-matrix-th--week {
   min-width: 74px;
-  width: 74px;
 }
 
 .inventory-matrix-th--current-week {
@@ -593,10 +570,12 @@
   border-right: none;
 }
 
-.inventory-matrix-td--warehouse {
+.inventory-matrix-table .inventory-matrix-td--warehouse {
   position: sticky;
   left: 0;
   z-index: 2;
+  min-width: 184px;
+  width: 1%;
   background: var(--color-surface);
   font-weight: 500;
   text-align: left;
@@ -800,6 +779,7 @@
   align-items: center;
   gap: 5px;
   width: 100%;
+  box-sizing: border-box;
   min-height: 28px;
   padding: 2px 6px;
   border: 1px dashed var(--color-border-medium);
@@ -1047,4 +1027,47 @@
   background: var(--color-brand-soft);
   color: var(--color-brand-strong);
   font-weight: 700;
+}
+
+@media (max-width: 767px) {
+  .inventory-matrix-table .inventory-matrix-th--warehouse,
+  .inventory-matrix-table .inventory-matrix-td--warehouse {
+    width: 120px;
+    min-width: 112px;
+    max-width: 136px;
+  }
+
+  .inventory-matrix-th-warehouse,
+  .inventory-matrix-warehouse-cell {
+    max-width: 124px;
+    overflow: hidden;
+  }
+
+  .inventory-matrix-warehouse-name,
+  .inventory-matrix-th-warehouse__sub {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .inventory-matrix-add-trigger {
+    min-height: 34px;
+    max-width: 124px;
+    overflow: hidden;
+  }
+
+  .inventory-matrix-add-trigger > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .inventory-matrix-input {
+    height: 34px;
+    font-size: 14px;
+  }
+
+  .inventory-matrix-th-edit-btn {
+    width: 28px;
+    height: 28px;
+  }
 }

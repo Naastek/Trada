@@ -271,4 +271,66 @@ describe('InventoryPage web matrix workspace', () => {
     expect(inventoryMatrixCss).toMatch(/\.trada-table-scroll-area:has\(>\s*\.inventory-matrix-scroll\)\s*\{[^}]*width:\s*100%/s)
     expect(inventoryMatrixCss).toMatch(/\.inventory-matrix-scroll\s*>\s*\.inventory-matrix-table\s*\{[^}]*width:\s*100%/s)
   })
+
+  it('overrides shared table-layout: fixed and th position: relative while preserving narrow-screen sticky warehouse column rules', () => {
+    const inventoryMatrixCss = readFileSync(resolve(__dirname, './inventoryMatrix.css'), 'utf8')
+    const dataTableCss = readFileSync(
+      resolve(__dirname, '../../../../../../trada/design-system/src/styles/components/data-table.css'),
+      'utf8',
+    )
+
+    // Inject inventoryMatrix.css BEFORE data-table.css to prove specificity beats shared rules regardless of chunk order.
+    const matrixStyle = document.createElement('style')
+    matrixStyle.textContent = inventoryMatrixCss
+    const sharedStyle = document.createElement('style')
+    sharedStyle.textContent = dataTableCss
+    document.head.append(matrixStyle, sharedStyle)
+
+    try {
+      const host = document.createElement('div')
+      host.innerHTML = `
+        <div class="table-viewport inventory-matrix-scroll">
+          <table class="trada-data-table trada-matrix-table inventory-matrix-table">
+            <thead>
+              <tr>
+                <th class="inventory-matrix-th inventory-matrix-th--warehouse">仓库</th>
+                <th class="inventory-matrix-th inventory-matrix-th--week">W49</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr class="inventory-matrix-row">
+                <th scope="row" class="inventory-matrix-td inventory-matrix-td--warehouse">
+                  <div class="inventory-matrix-warehouse-cell">
+                    <span class="inventory-matrix-warehouse-name">广州黄埔/深圳蛇口仓</span>
+                  </div>
+                </th>
+                <td class="inventory-matrix-td">438</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      `
+      document.body.appendChild(host)
+      const table = host.querySelector('table')!
+      const headerWh = host.querySelector('.inventory-matrix-th--warehouse')!
+      const bodyWh = host.querySelector('.inventory-matrix-td--warehouse')!
+
+      expect(getComputedStyle(table).tableLayout).toBe('auto')
+      expect(getComputedStyle(headerWh).position).toBe('sticky')
+      expect(getComputedStyle(headerWh).minWidth).toBe('184px')
+      expect(getComputedStyle(bodyWh).position).toBe('sticky')
+      expect(getComputedStyle(bodyWh).minWidth).toBe('184px')
+      host.remove()
+    } finally {
+      matrixStyle.remove()
+      sharedStyle.remove()
+    }
+
+    // Mobile compact sticky warehouse column override must come after desktop warehouse rules.
+    const desktopWarehousePos = inventoryMatrixCss.indexOf('.inventory-matrix-table .inventory-matrix-td--warehouse')
+    const mobileWarehousePos = inventoryMatrixCss.lastIndexOf('@media (max-width: 767px)')
+    expect(desktopWarehousePos).toBeGreaterThan(-1)
+    expect(mobileWarehousePos).toBeGreaterThan(desktopWarehousePos)
+    expect(inventoryMatrixCss.slice(mobileWarehousePos)).toMatch(/max-width:\s*136px/)
+  })
 })
