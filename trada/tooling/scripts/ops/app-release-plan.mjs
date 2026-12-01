@@ -11,6 +11,7 @@ import { isSharedMigrationOrSchemaPath, matchAppOwnedPackage, matchFrontendInteg
 const BUSINESS_KIND = 'business-app'
 const MARKDOWN = /\.(?:md|mdx)$/i
 const SOURCE_FILE = /\.[cm]?[jt]sx?$/i
+const FRONTEND_INTEGRATION_FILE = /\.(?:[cm]?[jt]sx?|css)$/i
 const TEST_FILE = /(?:\.(?:test|spec)|(?:^|\/)tests?\/).*(?:[cm]?[jt]sx?|html)$/i
 const SHIPPED_DOCS_FILE = 'docs/ops/postgres-logging.override.yml'
 // Repository files that never reach an App runtime or the production build.
@@ -254,7 +255,7 @@ export function planAppRelease(baselineValue, candidateValue, manifestValue, { d
     }
     const frontendIntegration = matchFrontendIntegration(sourcePath)
     if (frontendIntegration) {
-      if (!SOURCE_FILE.test(sourcePath) && !TEST_FILE.test(sourcePath)) { addBlocker('unknown-path-changed'); continue }
+      if (!FRONTEND_INTEGRATION_FILE.test(sourcePath) && !TEST_FILE.test(sourcePath)) { addBlocker('unknown-path-changed'); continue }
       if (frontendIntegration.scope === 'all-frontends') {
         sharedUiSource = true
       } else {
