@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Archive, Check, ExternalLink, Pencil, Plus, Receipt, Trash2, Truck, Unlink } from 'lucide-react'
 import { Checkbox } from '@trada/ui/checkbox'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
@@ -104,6 +105,8 @@ export function launchOrderFromDeal(
 }
 
 export function DealDetailTabPanel({
+  active = true,
+  actionsSlot = null,
   deal,
   loading,
   actor,
@@ -124,6 +127,8 @@ export function DealDetailTabPanel({
   onMoveContract,
   onSaved,
 }: {
+  active?: boolean
+  actionsSlot?: HTMLElement | null
   deal: PactaDealSummary | null
   loading: boolean
   actor: PactaActor
@@ -241,44 +246,48 @@ export function DealDetailTabPanel({
     setAddContractId('')
   }
 
+  const headerActions = (
+    <PageActions>
+      {canLaunchDispatch ? (
+        <Button
+          variant="primary"
+          icon={<Truck size={14} aria-hidden="true" />}
+          onClick={() => launchOrderFromDeal(deal, onLaunchOrderEntry)}
+        >
+          排车制单
+        </Button>
+      ) : null}
+      <Button
+        icon={<Receipt size={14} aria-hidden="true" />}
+        onClick={() => onOpenOtherCostsForDeal(deal.id)}
+      >
+        杂费{deal.otherCostCount > 0 ? `（${deal.otherCostCount}）` : ''}
+      </Button>
+      {isActive && !readOnly && !editing ? (
+        <Button icon={<Pencil size={14} aria-hidden="true" />} onClick={() => startEdit(deal)}>
+          编辑
+        </Button>
+      ) : null}
+      {isActive && !readOnly ? (
+        <Button icon={<Archive size={14} aria-hidden="true" />} onClick={() => void onArchiveDeal(deal)}>
+          归档
+        </Button>
+      ) : null}
+      {isActive && !readOnly && deal.canDelete ? (
+        <Button variant="danger" icon={<Trash2 size={14} aria-hidden="true" />} onClick={() => void onDeleteDeal(deal)}>
+          删除
+        </Button>
+      ) : null}
+    </PageActions>
+  )
+
   return (
-    <Page
-      title={deal.name || deal.code}
-      action={
-        <PageActions>
-          {canLaunchDispatch ? (
-            <Button
-              variant="primary"
-              icon={<Truck size={14} aria-hidden="true" />}
-              onClick={() => launchOrderFromDeal(deal, onLaunchOrderEntry)}
-            >
-              排车制单
-            </Button>
-          ) : null}
-          <Button
-            icon={<Receipt size={14} aria-hidden="true" />}
-            onClick={() => onOpenOtherCostsForDeal(deal.id)}
-          >
-            杂费{deal.otherCostCount > 0 ? `（${deal.otherCostCount}）` : ''}
-          </Button>
-          {isActive && !readOnly && !editing ? (
-            <Button icon={<Pencil size={14} aria-hidden="true" />} onClick={() => startEdit(deal)}>
-              编辑
-            </Button>
-          ) : null}
-          {isActive && !readOnly ? (
-            <Button icon={<Archive size={14} aria-hidden="true" />} onClick={() => void onArchiveDeal(deal)}>
-              归档
-            </Button>
-          ) : null}
-          {isActive && !readOnly && deal.canDelete ? (
-            <Button variant="danger" icon={<Trash2 size={14} aria-hidden="true" />} onClick={() => void onDeleteDeal(deal)}>
-              删除
-            </Button>
-          ) : null}
-        </PageActions>
-      }
-    >
+    <>
+      {active && actionsSlot ? createPortal(headerActions, actionsSlot) : null}
+      <Page
+        title={deal.name || deal.code}
+        action={actionsSlot ? undefined : headerActions}
+      >
       <Stack>
         <Panel
           title="归组信息"
@@ -507,10 +516,13 @@ export function DealDetailTabPanel({
         </Panel>
       </Stack>
     </Page>
+    </>
   )
 }
 
 export function NewDealTabPanel({
+  active = true,
+  actionsSlot = null,
   actor,
   catalog,
   owners,
@@ -522,6 +534,8 @@ export function NewDealTabPanel({
   onCreated,
   onCancel,
 }: {
+  active?: boolean
+  actionsSlot?: HTMLElement | null
   actor: PactaActor
   catalog: PactaCatalog
   owners: Array<{ authUserId: string; displayName: string }>
@@ -598,23 +612,27 @@ export function NewDealTabPanel({
     }
   }
 
+  const headerActions = (
+    <PageActions>
+      <Button onClick={onCancel}>取消</Button>
+      <Button
+        variant="primary"
+        icon={<Plus size={14} aria-hidden="true" />}
+        loading={saving}
+        onClick={() => void handleSubmit()}
+      >
+        创建合同归组
+      </Button>
+    </PageActions>
+  )
+
   return (
-    <Page
-      title={name.trim() || '新建合同归组'}
-      action={
-        <PageActions>
-          <Button onClick={onCancel}>取消</Button>
-          <Button
-            variant="primary"
-            icon={<Plus size={14} aria-hidden="true" />}
-            loading={saving}
-            onClick={() => void handleSubmit()}
-          >
-            创建合同归组
-          </Button>
-        </PageActions>
-      }
-    >
+    <>
+      {active && actionsSlot ? createPortal(headerActions, actionsSlot) : null}
+      <Page
+        title={name.trim() || '新建合同归组'}
+        action={actionsSlot ? undefined : headerActions}
+      >
       <Stack>
         <Panel title="基本信息">
           <FormGrid>
@@ -683,5 +701,6 @@ export function NewDealTabPanel({
         ) : null}
       </Stack>
     </Page>
+    </>
   )
 }

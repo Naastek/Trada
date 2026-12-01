@@ -248,12 +248,8 @@ export function OrdersPage({
         onCloseTab={(tabId) => void handleCloseTab(tabId)}
         onAddTab={openBatchEntryTab}
         addTabLabel="批量录单"
-      />
-
-      <div hidden={activeTab !== 'list'} style={activeTab === 'list' ? undefined : { display: 'none' }}>
-        <Page
-          title="订单管理"
-          action={
+        actions={
+          activeTab === 'list' ? (
             <PageActions>
               <Button
                 variant="primary"
@@ -273,8 +269,12 @@ export function OrdersPage({
                 刷新
               </Button>
             </PageActions>
-          }
-        >
+          ) : undefined
+        }
+      />
+
+      <div hidden={activeTab !== 'list'} style={activeTab === 'list' ? undefined : { display: 'none' }}>
+        <Page title="订单管理">
           <section className="panel">
             <TableToolbar
               label="筛选订单"

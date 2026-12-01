@@ -417,6 +417,7 @@ export function ContractsOrdersPage({
   const [sort, setSort] = useState<TableSortState>(DEFAULT_CONTRACT_SORT)
   const [groupBy, setGroupBy] = useState<ContractGroupBy>('none')
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => new Set())
+  const [tabsActionsSlot, setTabsActionsSlot] = useState<HTMLDivElement | null>(null)
   const [contextMenu, setContextMenu] = useState<{
     row: ContractProductRow
     point: { x: number; y: number }
@@ -1743,12 +1744,9 @@ export function ContractsOrdersPage({
         onCloseTab={(tabId) => void handleCloseTab(tabId)}
         onAddTab={openNewContractTab}
         addTabLabel="新录入合同"
-      />
-
-      <div hidden={activeTab !== 'list'} style={activeTab === 'list' ? undefined : { display: 'none' }}>
-        <Page
-          title="合同台账"
-          action={
+        actionsRef={setTabsActionsSlot}
+        actions={
+          activeTab === 'list' ? (
             <PageActions>
               {selectedDeal ? (
                 <Button
@@ -1783,8 +1781,12 @@ export function ContractsOrdersPage({
                 刷新
               </Button>
             </PageActions>
-          }
-        >
+          ) : undefined
+        }
+      />
+
+      <div hidden={activeTab !== 'list'} style={activeTab === 'list' ? undefined : { display: 'none' }}>
+        <Page title="合同台账">
           <div className="pacta-ledger-split">
             <DealDirectoryTree
               deals={deals}
@@ -2059,6 +2061,8 @@ export function ContractsOrdersPage({
           return (
             <div key={tab.tabId} hidden={!isCurrent} style={isCurrent ? undefined : { display: 'none' }}>
               <DealDetailTabPanel
+                active={isCurrent}
+                actionsSlot={tabsActionsSlot}
                 deal={dealsById.get(tab.dealId) ?? null}
                 loading={dealsLoading}
                 actor={actor}
@@ -2099,6 +2103,8 @@ export function ContractsOrdersPage({
           return (
             <div key={tab.tabId} hidden={!isCurrent} style={isCurrent ? undefined : { display: 'none' }}>
               <NewDealTabPanel
+                active={isCurrent}
+                actionsSlot={tabsActionsSlot}
                 actor={actor}
                 catalog={catalog}
                 owners={dealOwners}
@@ -2128,6 +2134,8 @@ export function ContractsOrdersPage({
         return (
           <div key={tab.tabId} hidden={!isCurrent} style={isCurrent ? undefined : { display: 'none' }}>
             <ContractDetailTabPanel
+              active={isCurrent}
+              actionsSlot={tabsActionsSlot}
               contractId={tab.contractId}
               summary={contractsById.get(tab.contractId) ?? null}
               initialEditMode={tab.enterEditMode}

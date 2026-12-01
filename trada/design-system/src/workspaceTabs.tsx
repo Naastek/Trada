@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react'
 import { Pin, Plus, X } from 'lucide-react'
 import { ScrollArea } from './scrollArea'
 import { Page } from './surfaces'
@@ -24,6 +24,8 @@ export interface DocumentTabsBarProps<Value extends string> {
   onAddTab?: () => void
   addTabLabel?: string
   actions?: ReactNode
+  /** Optional ref to the right-side pinned actions container so active tab panels can portal their actions into the top bar. */
+  actionsRef?: Ref<HTMLDivElement>
   className?: string
 }
 
@@ -63,6 +65,7 @@ export function DocumentTabsBar<Value extends string>({
   onAddTab,
   addTabLabel = '新建标签页',
   actions,
+  actionsRef,
   className,
 }: DocumentTabsBarProps<Value>) {
   const id = useId()
@@ -147,7 +150,7 @@ export function DocumentTabsBar<Value extends string>({
           </button>
         ) : null}
       </ScrollArea>
-      {actions ? <div className="trada-workspace-tabs__actions">{actions}</div> : null}
+      {actions || actionsRef ? <div ref={actionsRef} className="trada-workspace-tabs__actions">{actions}</div> : null}
     </div>
   )
 }
@@ -163,6 +166,7 @@ export interface WorkspaceTabsPageProps<Value extends string> {
   onAddTab?: () => void
   addTabLabel?: string
   actions?: ReactNode
+  actionsRef?: Ref<HTMLDivElement>
   beforeTabs?: ReactNode
   children: ReactNode
 }
@@ -171,7 +175,7 @@ const TAB_PANEL_MOTION_DURATION_MS = 860
 
 /** Callers own URL validation, permissions and panel lifetimes. */
 export function WorkspaceTabsPage<Value extends string>({
-  title, label, options, value, onChange, variant = 'default', onCloseTab, onAddTab, addTabLabel = '新建标签页', actions, beforeTabs, children,
+  title, label, options, value, onChange, variant = 'default', onCloseTab, onAddTab, addTabLabel = '新建标签页', actions, actionsRef, beforeTabs, children,
 }: WorkspaceTabsPageProps<Value>) {
   const id = useId()
   const listRef = useRef<HTMLDivElement>(null)
@@ -224,6 +228,7 @@ export function WorkspaceTabsPage<Value extends string>({
       {variant === 'document' ? (
         <DocumentTabsBar
           actions={actions}
+          actionsRef={actionsRef}
           addTabLabel={addTabLabel}
           label={label}
           options={options}
@@ -306,7 +311,7 @@ export function WorkspaceTabsPage<Value extends string>({
               </button>
             ) : null}
           </ScrollArea>
-          {actions ? <div className="trada-workspace-tabs__actions">{actions}</div> : null}
+          {actions || actionsRef ? <div ref={actionsRef} className="trada-workspace-tabs__actions">{actions}</div> : null}
         </div>
       )}
       <div

@@ -263,11 +263,12 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
 .workbench-overview h2 { font-size: 16px; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 280px; }
 .workbench-overview p { margin-top: 4px; color: var(--color-text-secondary); font-size: 12px; }
 .workbench-overview__header { display: grid; grid-template-columns: minmax(0, auto) minmax(0, 1fr) auto; align-items: center; gap: 8px 14px; min-height: 34px; }
-.workbench-batch-tabs { position: static; min-height: 0; padding: 0; border-bottom: 0; background: transparent; }
+.workbench-batch-tabs { flex: 1 1 auto; min-width: 0; position: static; min-height: 0; padding: 0; border-bottom: 0; background: transparent; }
 .workbench-batch-tabs .trada-workspace-tabs__list--document { padding: 2px 2px 2px 0; }
 .workbench-batch-tabs .trada-workspace-tabs__list[data-can-scroll-x="true"] { padding-bottom: 6px; }
-.workbench-batch-tabs .trada-workspace-tabs__actions { padding-bottom: 0; }
-.workbench-batch-tabs--locked { opacity: .72; pointer-events: none; }
+.workbench-batch-tabs .trada-workspace-tabs__actions { margin-bottom: 0; }
+.workbench-batch-tabs .workbench-export-actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; margin: 0; }
+.workbench-batch-tabs--locked .trada-workspace-tabs__scroll { opacity: .72; pointer-events: none; }
 .workbench-batch-tabs-status { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 7px; background: var(--color-danger-soft); color: var(--color-danger); font-size: 12px; }
 .workbench-overview__identity { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; }
 .workbench-overview__title-row { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; }
@@ -701,7 +702,8 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
   .workbench-topbar { flex-wrap: wrap; gap: 8px; }
   .workbench-topbar__tabs { flex: 1 1 100%; }
   .workbench-topbar__actions { width: 100%; padding-left: 0; border-left: 0; }
-  .workbench-topbar__actions .workbench-export-actions { width: 100%; display: grid; grid-template-columns: 1fr; justify-content: stretch; }
+  .workbench-topbar__actions .workbench-export-actions,
+  .workbench-batch-tabs .workbench-export-actions { width: 100%; display: grid; grid-template-columns: 1fr; justify-content: stretch; }
   .workbench-overview__header { grid-template-columns: 1fr; }
   .workbench-overview__status { justify-content: flex-start; }
   .workbench-submit-status { justify-content: flex-start; flex-wrap: wrap; white-space: normal; }

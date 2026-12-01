@@ -2059,45 +2059,51 @@ export function Workbench({ categories, authUserId = null, isActive = true, sync
     ...(activeBatchTabValue === NEW_BATCH_TAB_VALUE ? [{ value: NEW_BATCH_TAB_VALUE, label: pendingBatchTitle || '新报销批次', closable: false }] : []),
   ]
   const showCategorySidebarItems = categoryNames.length > 0
+  const workbenchExportActions = (
+    <div className="workbench-export-actions">
+      <div className="workbench-export-actions__bar">
+        <Button aria-label="收款账户" className={receiptAccountMissing ? 'workbench-receipt-account-btn--missing' : undefined} icon={receiptAccountMissing ? <AlertTriangle size={15} /> : <Settings size={15} />} title={receiptAccountMissing ? '收款账户未填写，填写后才可提交报销' : undefined} onClick={() => void openReceiptAccountSettings()}>收款账户{receiptAccountMissing ? <span className="workbench-receipt-account-badge">未填写</span> : null}</Button>
+        {receiptPending ? <Button aria-describedby={submissionStatusId} disabled={reconciling || feishuSubmitting} icon={<RotateCw size={15} />} variant="primary" onClick={() => void checkSubmissionReceipt()}>{reconciling ? '正在核对回执…' : '核对回执'}</Button> : <Button aria-describedby={submissionRequirementText ? submissionStatusId : undefined} aria-label={data?.batch.feishuRevision ? '重新提交原飞书审批' : '核对并提交飞书报销'} disabled={exportBlocked || receiptAccountMissing || feishuSubmitting || !workflowTarget.ready} icon={<Send size={15} />} variant="primary" onClick={() => void submitToFeishu()} loading={feishuSubmitting}>{data?.batch.feishuRevision ? '重新提交原审批' : '核对并提交'}</Button>}
+      </div>
+    </div>
+  )
 
   return <div className={readOnlyApproval ? 'workbench workbench--readonly' : 'workbench'}>
     <h2 className="sr-only">上传发票与其他附件</h2>
     <div className="workbench-topbar">
       {!readOnlyApproval ? (
-        <>
-          <div className="workbench-topbar__tabs">
-            {batchesError ? (
+        batchesError ? (
+          <>
+            <div className="workbench-topbar__tabs">
               <div className="workbench-batch-tabs-status" role="alert"><span>{batchesError}</span><TextAction onClick={() => void loadBatches()}>重试</TextAction></div>
-            ) : (
-              <DocumentTabsBar
-                actions={batchesLoading && !batchesLoaded ? <span className="workbench-batch-tabs__loading">正在加载批次…</span> : undefined}
-                addTabLabel="新建报销批次"
-                className={batchTabsLocked ? 'workbench-batch-tabs workbench-batch-tabs--locked' : 'workbench-batch-tabs'}
-                label="报销批次"
-                options={batchTabOptions}
-                value={activeBatchTabValue}
-                onAddTab={() => { if (!batchTabsLocked) startNewBatch() }}
-                onChange={(nextValue) => {
-                  if (batchTabsLocked || nextValue === NEW_BATCH_TAB_VALUE) return
-                  openBatch(nextValue)
-                }}
-                onCloseTab={(batchId) => {
-                  if (batchTabsLocked) return
-                  const target = batches.find((entry) => entry.id === batchId)
-                  if (target) void removeBatch(target)
-                }}
-              />
-            )}
-          </div>
-          <div className="workbench-topbar__actions">
-            <div className="workbench-export-actions">
-              <div className="workbench-export-actions__bar">
-                <Button aria-label="收款账户" className={receiptAccountMissing ? 'workbench-receipt-account-btn--missing' : undefined} icon={receiptAccountMissing ? <AlertTriangle size={15} /> : <Settings size={15} />} title={receiptAccountMissing ? '收款账户未填写，填写后才可提交报销' : undefined} onClick={() => void openReceiptAccountSettings()}>收款账户{receiptAccountMissing ? <span className="workbench-receipt-account-badge">未填写</span> : null}</Button>
-                {receiptPending ? <Button aria-describedby={submissionStatusId} disabled={reconciling || feishuSubmitting} icon={<RotateCw size={15} />} variant="primary" onClick={() => void checkSubmissionReceipt()}>{reconciling ? '正在核对回执…' : '核对回执'}</Button> : <Button aria-describedby={submissionRequirementText ? submissionStatusId : undefined} aria-label={data?.batch.feishuRevision ? '重新提交原飞书审批' : '核对并提交飞书报销'} disabled={exportBlocked || receiptAccountMissing || feishuSubmitting || !workflowTarget.ready} icon={<Send size={15} />} variant="primary" onClick={() => void submitToFeishu()} loading={feishuSubmitting}>{data?.batch.feishuRevision ? '重新提交原审批' : '核对并提交'}</Button>}
-              </div>
             </div>
-          </div>
-        </>
+            <div className="workbench-topbar__actions">{workbenchExportActions}</div>
+          </>
+        ) : (
+          <DocumentTabsBar
+            actions={
+              <>
+                {batchesLoading && !batchesLoaded ? <span className="workbench-batch-tabs__loading">正在加载批次…</span> : null}
+                {workbenchExportActions}
+              </>
+            }
+            addTabLabel="新建报销批次"
+            className={batchTabsLocked ? 'workbench-batch-tabs workbench-batch-tabs--locked' : 'workbench-batch-tabs'}
+            label="报销批次"
+            options={batchTabOptions}
+            value={activeBatchTabValue}
+            onAddTab={() => { if (!batchTabsLocked) startNewBatch() }}
+            onChange={(nextValue) => {
+              if (batchTabsLocked || nextValue === NEW_BATCH_TAB_VALUE) return
+              openBatch(nextValue)
+            }}
+            onCloseTab={(batchId) => {
+              if (batchTabsLocked) return
+              const target = batches.find((entry) => entry.id === batchId)
+              if (target) void removeBatch(target)
+            }}
+          />
+        )
       ) : (
         <div className="workbench-readonly-banner" role="status"><span><strong>正在查看已提交报销</strong><small>审批状态：{{ pending: '审批中', approved: '已通过', rejected: '已拒绝', canceled: '已撤销', returned: '已退回' }[readOnlyApproval.status]}。此处仅供核对，不能修改或再次提交。</small></span><Button onClick={onCloseReadOnly}>返回审批进展</Button></div>
       )}

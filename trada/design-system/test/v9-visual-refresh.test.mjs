@@ -144,6 +144,24 @@ test('light-tint borderless secondary buttons and tactile step surface horizonta
   const panelRule = tabsRules.find((r) => splitSelectorList(r.selector).includes('.trada-workspace-tabs__panel'))
   assert.ok(panelRule)
   assert.equal(declarations(panelRule)['overflow-x'], 'clip')
+  const scrollRule = tabsRules.find((r) => splitSelectorList(r.selector).includes('.trada-workspace-tabs__scroll'))
+  assert.ok(scrollRule)
+  assert.equal(declarations(scrollRule).flex, '1 1 auto')
+  assert.equal(declarations(scrollRule)['min-width'], '0')
+  assert.equal(declarations(scrollRule).overflow, 'hidden')
+  const actionsRule = tabsRules.find((r) => splitSelectorList(r.selector).includes('.trada-workspace-tabs__actions'))
+  assert.ok(actionsRule)
+  assert.equal(declarations(actionsRule)['flex-wrap'], 'nowrap')
+  assert.match(declarations(actionsRule)['border-left'] ?? '', /1px solid/)
+
+  const portalDoc = render(h(DocumentTabsBar, {
+    label: '单据操作槽',
+    options: [{ value: 'list', label: '列表', pinned: true }],
+    value: 'list',
+    onChange: () => {},
+    actionsRef: () => {},
+  }))
+  assert.ok(portalDoc.querySelector('.trada-workspace-tabs__actions'))
 
   const docTabsDoc = render(h(DocumentTabsBar, {
     label: '报销批次',

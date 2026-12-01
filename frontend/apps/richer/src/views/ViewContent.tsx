@@ -68,7 +68,6 @@ export function ViewContent({
   businessLedgerView,
   globalLedgerTab,
   contractViewMode,
-  businessMapDealSelected,
   onBusinessLedgerViewChange,
   onGlobalLedgerTabChange,
   onContractViewModeChange,
@@ -127,7 +126,7 @@ export function ViewContent({
 
   const businessNode = (
     <Suspense fallback={fallback}>
-      <DealsView boot={boot} ledgerView={businessLedgerView} contractViewMode={contractViewMode} onLedgerViewChange={onBusinessLedgerViewChange} onContractViewModeChange={onContractViewModeChange} onNavigate={onNavigate} onNavigateToGlobalLedger={onNavigateToGlobalLedger} onBusinessMapDealSelectedChange={onBusinessMapDealSelectedChange} onOpenFolioContract={onOpenFolioContract} onOpen={onOpen} onReload={onReload} notices={businessMapDealSelected ? pageNotices : undefined} />
+      <DealsView boot={boot} ledgerView={businessLedgerView} contractViewMode={contractViewMode} onLedgerViewChange={onBusinessLedgerViewChange} onContractViewModeChange={onContractViewModeChange} onNavigate={onNavigate} onNavigateToGlobalLedger={onNavigateToGlobalLedger} onBusinessMapDealSelectedChange={onBusinessMapDealSelectedChange} onOpenFolioContract={onOpenFolioContract} onOpen={onOpen} onReload={onReload} actions={pageActions} notices={pageNotices} />
     </Suspense>
   )
 
@@ -135,7 +134,7 @@ export function ViewContent({
     <>
       {visitedKeepAliveViews.has("business") ? (
         <div hidden={view !== "business"} style={view === "business" ? undefined : { display: "none" }}>
-          {businessMapDealSelected ? businessNode : <Page title="业务总览" action={pageActions}>{pageNotices}{businessNode}</Page>}
+          {businessNode}
         </div>
       ) : null}
       {visitedKeepAliveViews.has("globalLedger") ? (

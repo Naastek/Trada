@@ -562,13 +562,6 @@ function StokaWorkspace({
       case 'shortage_processing':
         return (
           <Suspense fallback={<PageLoadingFallback />}>
-            {canAccessWorkbenchSubview('overview', user) ? (
-              <Button onClick={() => {
-                setWorkbenchSubview('overview')
-                setAnalysisContext({})
-                replaceSearchParams({ sdtContext: null })
-              }}>返回总览</Button>
-            ) : null}
             <ResultPage
               data={data}
               embedded
@@ -615,12 +608,22 @@ function StokaWorkspace({
   }
 
   function renderSupplyWorkbenchView() {
+    const workbenchActions =
+      workbenchSubview === 'shortage_processing' && canAccessWorkbenchSubview('overview', user) ? (
+        <Button onClick={() => {
+          setWorkbenchSubview('overview')
+          setAnalysisContext({})
+          replaceSearchParams({ sdtContext: null })
+        }}>返回总览</Button>
+      ) : undefined
+
     return (
       <WorkspaceTabsPage
         title="全盘透视"
         label="工作台视角"
         options={workbenchSubviewOptions}
         value={workbenchSubview === 'shortage_processing' && canAccessWorkbenchSubview('overview', user) ? 'overview' : workbenchSubview}
+        actions={workbenchActions}
         onChange={(nextSubview) => {
           if (workbenchSubview !== nextSubview) {
             setAnalysisContext({})

@@ -28,7 +28,12 @@
   margin: calc(-1 * var(--page-padding-y)) calc(-1 * var(--page-padding-x)) 4px;
 }
 
-.trada-workspace-tabs__scroll { min-width: 0; max-width: 100%; }
+.trada-workspace-tabs__scroll {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+}
 
 .trada-workspace-tabs__list {
   position: relative;
@@ -279,10 +284,26 @@
   margin-left: auto;
   display: inline-flex;
   align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
+  gap: 8px;
+  flex-wrap: nowrap;
   min-height: var(--trada-rail-height, 32px);
-  padding-bottom: 6px;
+  margin-bottom: 6px;
+  padding-left: 12px;
+  border-left: 1px solid var(--color-border-medium);
+}
+
+.trada-workspace-tabs__actions:empty {
+  display: none;
+}
+
+.trada-workspace-tabs__actions > .page-actions {
+  flex-wrap: nowrap;
+  gap: 8px;
+}
+
+.trada-workspace-tabs__actions button,
+.trada-workspace-tabs__actions a {
+  white-space: nowrap;
 }
 
 .trada-workspace-tabs__panel {
@@ -333,10 +354,6 @@
 }
 
 @media (max-width: 1023px) {
-  .trada-workspace-tabs__bar {
-    flex-wrap: wrap;
-  }
-
   .trada-workspace-tabs__list .trada-workspace-tabs__tab {
     min-height: 44px;
   }
@@ -356,14 +373,27 @@
 }
 
 @media (max-width: 767px) {
+  .trada-workspace-tabs__bar {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
   .trada-workspace-tabs__scroll {
     flex: 1 1 100%;
   }
 
   .trada-workspace-tabs__actions {
     margin-left: 0;
+    margin-bottom: 6px;
+    padding-left: 0;
+    border-left: 0;
     width: 100%;
+    flex-wrap: wrap;
     justify-content: flex-start;
+  }
+
+  .trada-workspace-tabs__actions > .page-actions {
+    flex-wrap: wrap;
   }
 }
 

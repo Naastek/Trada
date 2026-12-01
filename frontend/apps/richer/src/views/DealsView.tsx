@@ -4,7 +4,7 @@ import { Button, SegmentedControl, TextAction } from "@trada/ui/controls"
 import { SearchField } from "@trada/ui/form"
 import { PageActions, RowActions, Stack } from "@trada/ui/layout"
 import { EmptyState } from "@trada/ui/states"
-import { Panel } from "@trada/ui/surfaces"
+import { Page, Panel } from "@trada/ui/surfaces"
 import { DataTable, TableFilterOptions, TableToolbar, type DataTableColumn } from "@trada/ui/table"
 import { DocumentTabsBar, type WorkspaceTab } from "@trada/ui/workspaceTabs"
 import {
@@ -57,6 +57,7 @@ export function DealsView({
   onOpenFolioContract,
   onOpen,
   onReload,
+  actions,
   notices,
 }: {
   boot: Bootstrap
@@ -70,6 +71,7 @@ export function DealsView({
   onOpenFolioContract?: (target: { recordId?: string | null; code?: string | null }) => void
   onOpen: (selection: Selection) => void
   onReload: () => void
+  actions?: ReactNode
   notices?: ReactNode
 }) {
   const initialLocation = useMemo(() => readBusinessMapLocation(), [])
@@ -486,17 +488,21 @@ export function DealsView({
   }
 
   return (
-    <Stack>
-      {notices}
+    <>
       <DocumentTabsBar
         label="合同归组标签"
         options={tabOptions}
         value={effectiveActiveTab}
         onChange={selectTab}
         onCloseTab={closeDealTab}
+        actions={actions}
       />
 
-      <div hidden={effectiveActiveTab !== "list"} style={effectiveActiveTab === "list" ? undefined : { display: "none" }}>
+      <Page title="业务总览">
+        <Stack>
+          {notices}
+
+          <div hidden={effectiveActiveTab !== "list"} style={effectiveActiveTab === "list" ? undefined : { display: "none" }}>
         <Stack>
           <Panel title="合同归组总览">
             <div className="richer-metrics">
@@ -743,6 +749,8 @@ export function DealsView({
           </div>
         )
       })}
-    </Stack>
+        </Stack>
+      </Page>
+    </>
   )
 }

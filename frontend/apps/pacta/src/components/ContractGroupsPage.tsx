@@ -222,6 +222,7 @@ export function ContractGroupsPage({
   const [assignTarget, setAssignTarget] = useState<PactaGroupedContract | null>(null)
   const [assignDealId, setAssignDealId] = useState('')
   const [savingAssign, setSavingAssign] = useState(false)
+  const [tabsActionsSlot, setTabsActionsSlot] = useState<HTMLDivElement | null>(null)
 
   const loadDeals = useCallback(async (options?: { background?: boolean }) => {
     const background = Boolean(options?.background && pactaDealsCache.read())
@@ -801,12 +802,9 @@ export function ContractGroupsPage({
         onCloseTab={(tabId) => void handleCloseTab(tabId)}
         onAddTab={readOnlyPreview ? undefined : openNewDealTab}
         addTabLabel="新建合同归组"
-      />
-
-      <div hidden={activeTab !== 'list'} style={activeTab === 'list' ? undefined : { display: 'none' }}>
-        <Page
-          title="合同归组"
-          action={
+        actionsRef={setTabsActionsSlot}
+        actions={
+          activeTab === 'list' ? (
             <PageActions>
               <Button icon={<RefreshCw size={14} aria-hidden="true" />} onClick={() => void loadDeals()}>
                 刷新
@@ -817,8 +815,12 @@ export function ContractGroupsPage({
                 </Button>
               ) : null}
             </PageActions>
-          }
-        >
+          ) : undefined
+        }
+      />
+
+      <div hidden={activeTab !== 'list'} style={activeTab === 'list' ? undefined : { display: 'none' }}>
+        <Page title="合同归组">
       <Stack>
         {error ? <ErrorState message={error} action={<Button onClick={() => void loadDeals()}>重试</Button>} /> : null}
         {loading && !payload ? <LoadingState message="正在加载合同归组..." /> : null}
@@ -1484,6 +1486,8 @@ export function ContractGroupsPage({
           return (
             <div key={tab.tabId} hidden={!isCurrent} style={isCurrent ? undefined : { display: 'none' }}>
               <NewDealTabPanel
+                active={isCurrent}
+                actionsSlot={tabsActionsSlot}
                 actor={actor}
                 catalog={catalog}
                 owners={owners}
@@ -1511,6 +1515,8 @@ export function ContractGroupsPage({
         return (
           <div key={tab.tabId} hidden={!isCurrent} style={isCurrent ? undefined : { display: 'none' }}>
             <DealDetailTabPanel
+              active={isCurrent}
+              actionsSlot={tabsActionsSlot}
               deal={dealsById.get(tab.dealId) ?? null}
               loading={loading}
               actor={actor}

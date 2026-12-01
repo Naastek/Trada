@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import {
   Download,
   Eye,
@@ -77,6 +78,8 @@ function triggerBlobDownload(blob: Blob, filename: string) {
 }
 
 export interface ContractDetailTabPanelProps {
+  active?: boolean
+  actionsSlot?: HTMLElement | null
   contractId: string
   summary: PactaContractSummary | null
   initialEditMode?: boolean
@@ -92,6 +95,8 @@ export interface ContractDetailTabPanelProps {
 }
 
 export function ContractDetailTabPanel({
+  active = true,
+  actionsSlot = null,
   contractId,
   summary,
   initialEditMode = false,
@@ -341,7 +346,9 @@ export function ContractDetailTabPanel({
   )
 
   return (
-    <Page title={resolvedTitle} action={headerActions}>
+    <>
+      {active && actionsSlot ? createPortal(headerActions, actionsSlot) : null}
+      <Page title={resolvedTitle} action={actionsSlot ? undefined : headerActions}>
       {editMode ? (
         <section className="panel pacta-contract-detail__editor-panel">
           {loadingDetail && !detailContract ? (
@@ -853,5 +860,6 @@ export function ContractDetailTabPanel({
 
       {confirmDialog}
     </Page>
+    </>
   )
 }
