@@ -578,6 +578,8 @@ export async function verifyPublicEndpoints({
   backendApps = [],
   expectedCommit,
   fetchImpl = fetch,
+  retryTimeoutMs = 6000,
+  retryIntervalMs = 200,
 }) {
   const prevTls = process.env.NODE_TLS_REJECT_UNAUTHORIZED
   process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0'
@@ -585,27 +587,46 @@ export async function verifyPublicEndpoints({
     const checks = []
     const allApps = [...new Set([...frontendApps, ...backendApps])]
 
+    const fetchWithReloadRetry = async (url, validate) => {
+      const deadline = Date.now() + retryTimeoutMs
+      let lastTransientError = null
+      while (true) {
+        let res
+        try {
+          res = await fetchImpl(url, { signal: AbortSignal.timeout(5000) })
+        } catch (error) {
+          lastTransientError = error instanceof Error ? error.message : String(error)
+          if (Date.now() >= deadline) throw new Error(lastTransientError)
+          await new Promise(r => setTimeout(r, retryIntervalMs))
+          continue
+        }
+        // Nginx reload is asynchronous: draining workers from the maintenance gate can briefly return 503/502.
+        if ((res.status === 503 || res.status === 502) && Date.now() < deadline) {
+          lastTransientError = `HTTP ${res.status}`
+          await new Promise(r => setTimeout(r, retryIntervalMs))
+          continue
+        }
+        return await validate(res)
+      }
+    }
+
     for (const appKey of frontendApps) {
       checks.push(
-        (async () => {
-          const url = `${publicOrigin}/trada/${appKey}/release-metadata.json`
-          const res = await fetchImpl(url, { signal: AbortSignal.timeout(5000) })
+        fetchWithReloadRetry(`${publicOrigin}/trada/${appKey}/release-metadata.json`, async (res) => {
           if (res.status !== 200) throw new Error(`${appKey} release-metadata.json returned HTTP ${res.status}`)
           const body = await res.json()
           if (body?.source?.commit !== expectedCommit) {
             throw new Error(`${appKey} release-metadata.json commit mismatch: got ${body?.source?.commit}, expected ${expectedCommit}`)
           }
-        })(),
+        }),
       )
     }
 
     for (const appKey of allApps) {
       checks.push(
-        (async () => {
-          const apiUrl = `${publicOrigin}${protectedApiPath(appKey)}`
-          const res = await fetchImpl(apiUrl, { signal: AbortSignal.timeout(5000) })
+        fetchWithReloadRetry(`${publicOrigin}${protectedApiPath(appKey)}`, async (res) => {
           if (res.status !== 401) throw new Error(`${appKey} anonymous ${protectedApiPath(appKey)} returned HTTP ${res.status}, expected 401`)
-        })(),
+        }),
       )
     }
 

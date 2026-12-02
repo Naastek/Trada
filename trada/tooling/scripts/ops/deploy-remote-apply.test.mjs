@@ -22,6 +22,7 @@ import {
   ensureAndLinkDeps,
   STOKA_RESTORE_MAINTENANCE_LOCK_KEY,
   verifyBackendProcessIdentity,
+  verifyPublicEndpoints,
 } from './deploy-remote-apply.mjs'
 
 const COMMIT_A = '1'.repeat(40)
@@ -550,4 +551,42 @@ test('legacy stale-plan guard detects frontend-source.json drift even when curre
   } finally {
     rmSync(tmp, { recursive: true, force: true })
   }
+})
+
+test('verifyPublicEndpoints retries transient 503 during async nginx reload and fails closed if 503 persists', async () => {
+  const attempts = new Map()
+  const ok = await verifyPublicEndpoints({
+    publicOrigin: 'https://example.test',
+    frontendApps: ['folio'],
+    backendApps: ['folio'],
+    expectedCommit: COMMIT_B,
+    retryTimeoutMs: 500,
+    retryIntervalMs: 10,
+    fetchImpl: async (url) => {
+      const count = (attempts.get(url) || 0) + 1
+      attempts.set(url, count)
+      if (url.endsWith('/release-metadata.json') && count === 1) {
+        return { status: 503, json: async () => ({}) }
+      }
+      if (url.endsWith('/release-metadata.json')) {
+        return { status: 200, json: async () => ({ source: { commit: COMMIT_B } }) }
+      }
+      return { status: 401, json: async () => ({}) }
+    },
+  })
+  assert.equal(ok.verified, true)
+  assert.equal(attempts.get('https://example.test/trada/folio/release-metadata.json'), 2)
+
+  await assert.rejects(
+    () => verifyPublicEndpoints({
+      publicOrigin: 'https://example.test',
+      frontendApps: ['folio'],
+      backendApps: [],
+      expectedCommit: COMMIT_B,
+      retryTimeoutMs: 60,
+      retryIntervalMs: 10,
+      fetchImpl: async () => ({ status: 503, json: async () => ({}) }),
+    }),
+    /folio release-metadata\.json returned HTTP 503/,
+  )
 })
