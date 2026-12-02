@@ -428,23 +428,34 @@ test('shared motion styles deliver 1s top-to-bottom staggered cascade and cross-
   assert.match(motionCss, /--trada-motion-duration-page:\s*1000ms/)
   assert.match(motionCss, /--trada-motion-duration-tab:\s*1000ms/)
   assert.match(motionCss, /--trada-motion-duration-stage:\s*1000ms/)
-  assert.match(motionCss, /--trada-motion-ease-page:\s*cubic-bezier\(0\.16,\s*1,\s*0\.3,\s*1\)/)
+  assert.match(motionCss, /--trada-motion-ease-page:\s*cubic-bezier\(0\.25,\s*1,\s*0\.5,\s*1\)/)
   assert.match(motionCss, /\.app-shell > \.sidebar\s*\{\s*view-transition-name:\s*trada-sidebar;/s)
   assert.match(motionCss, /::view-transition-group\(trada-sidebar\)\s*\{\s*animation-duration:\s*0ms;/s)
   assert.match(motionCss, /::view-transition-group\(root\)/)
-  assert.match(motionCss, /@keyframes trada-motion-app-exit[\s\S]*?translateX\(-4px\)/)
-  assert.match(motionCss, /@keyframes trada-motion-app-enter[\s\S]*?opacity:\s*0;[\s\S]*?translateX\(14px\)/)
-  assert.match(motionCss, /@keyframes trada-motion-view-content-enter[\s\S]*?opacity:\s*0;[\s\S]*?translateY\(-14px\)/)
-  assert.match(motionCss, /@keyframes trada-motion-cascade-enter-a[\s\S]*?opacity:\s*0;[\s\S]*?translateY\(-14px\)/)
-  assert.match(motionCss, /@keyframes trada-motion-cascade-settle-a[\s\S]*?opacity:\s*0;[\s\S]*?translateY\(-8px\)/)
+  const keyframeBlock = (css, name) => {
+    const match = css.match(new RegExp(`@keyframes ${name} \\{[\\s\\S]*?\\n\\}`))
+    assert.ok(match, `missing @keyframes ${name}`)
+    return match[0]
+  }
+  assert.match(keyframeBlock(motionCss, 'trada-motion-app-exit'), /opacity:\s*0;/)
+  assert.doesNotMatch(keyframeBlock(motionCss, 'trada-motion-app-exit'), /translateX/)
+  assert.match(keyframeBlock(motionCss, 'trada-motion-app-enter'), /opacity:\s*0;/)
+  assert.doesNotMatch(keyframeBlock(motionCss, 'trada-motion-app-enter'), /translateX/)
+  assert.doesNotMatch(keyframeBlock(motionCss, 'trada-motion-stage-enter'), /translateX/)
+  assert.match(keyframeBlock(motionCss, 'trada-motion-view-content-enter'), /opacity:\s*0;[\s\S]*?translateY\(-5px\)/)
+  assert.match(keyframeBlock(motionCss, 'trada-motion-cascade-enter-a'), /opacity:\s*0;[\s\S]*?translateY\(-5px\)/)
+  assert.match(keyframeBlock(motionCss, 'trada-motion-cascade-settle-a'), /opacity:\s*0;/)
+  assert.doesNotMatch(keyframeBlock(motionCss, 'trada-motion-cascade-settle-a'), /translateY/)
   assert.match(motionCss, /@keyframes trada-motion-nav-indicator-enter[\s\S]*?scaleY\(0\.35\)/)
   assert.match(motionCss, /@keyframes trada-motion-drawer-enter[\s\S]*?translateX\(24px\)/)
   assert.match(dialogsCss, /@keyframes trada-drawer-enter-right[\s\S]*?translateX\(24px\)/)
 
   // Launcher cross-document view transitions stay aligned with shared motion.
   assert.match(launcherCss, /::view-transition-group\(root\)/)
-  assert.match(launcherCss, /@keyframes trada-launcher-exit[\s\S]*?translateX\(-8px\)/)
-  assert.match(launcherCss, /@keyframes trada-launcher-enter[\s\S]*?translateX\(14px\)/)
+  assert.match(keyframeBlock(launcherCss, 'trada-launcher-exit'), /opacity:\s*0;/)
+  assert.doesNotMatch(keyframeBlock(launcherCss, 'trada-launcher-exit'), /translateX/)
+  assert.match(keyframeBlock(launcherCss, 'trada-launcher-enter'), /opacity:\s*0;/)
+  assert.doesNotMatch(keyframeBlock(launcherCss, 'trada-launcher-enter'), /translateX/)
 
   // Prevent horizontal scrollbar flicker without creating an intermediate scroll container (preserves sticky tabs).
   const baseTransitionRule = rule(motionCss, '.trada-content-transition')

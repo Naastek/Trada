@@ -304,8 +304,10 @@ test('ContentRefreshTransition cascades top-to-bottom over 1s, animates page ske
       await new Promise((resolve) => setTimeout(resolve, 20))
     })
     assert.equal(wrapper.classList.contains('trada-content-transition--animating'), true)
+    assert.equal(wrapper.classList.contains('trada-content-transition--settled'), true)
     const realTargets = [...wrapper.querySelectorAll('.panel[data-trada-cascade]')]
     assert.equal(realTargets.length, 3)
+    assert.ok(realTargets.every((el) => el.getAttribute('data-trada-cascade')?.startsWith('settled-')))
 
     // Switch to route-c containing a local block-level LoadingState inside a panel: does NOT trigger a second page handoff when that local loader finishes.
     await act(async () => root.render(

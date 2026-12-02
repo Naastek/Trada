@@ -134,6 +134,7 @@ export function ContentRefreshTransition({
   const previousKeyRef = useRef(transitionKey)
   const previousIndexRef = useRef(transitionIndex)
   const pendingRevealRef = useRef(false)
+  const skeletonShownRef = useRef(false)
   const loadingWaitStartedAtRef = useRef<number | null>(null)
   const timerRef = useRef<number | null>(null)
   const pulseRef = useRef<0 | 1>(0)
@@ -179,6 +180,14 @@ export function ContentRefreshTransition({
       pulse: nextPulse,
       settled: fadeOnly,
     })
+    const containerEl = transitionRef.current
+    if (containerEl) {
+      containerEl.classList.add('content-refresh-transition--animating', 'trada-content-transition--animating')
+      containerEl.classList.toggle('trada-content-transition--cascade', stamped.length > 0)
+      containerEl.classList.toggle('trada-content-transition--settled', fadeOnly)
+      containerEl.classList.toggle('trada-content-transition--pulse-a', nextPulse === 0)
+      containerEl.classList.toggle('trada-content-transition--pulse-b', nextPulse === 1)
+    }
     setSettledFade(fadeOnly)
     setCascadeActive(stamped.length > 0)
     setAnimating(true)
@@ -194,9 +203,11 @@ export function ContentRefreshTransition({
 
   const triggerRealContentHandoff = () => {
     const waitedMs = loadingWaitStartedAtRef.current === null ? 0 : Date.now() - loadingWaitStartedAtRef.current
+    const hadVisibleSkeleton = skeletonShownRef.current
     pendingRevealRef.current = false
+    skeletonShownRef.current = false
     loadingWaitStartedAtRef.current = null
-    if (waitedMs >= LOADING_SETTLE_FADE_THRESHOLD_MS) {
+    if (hadVisibleSkeleton || waitedMs >= LOADING_SETTLE_FADE_THRESHOLD_MS) {
       triggerEntrance({
         durationMs: Math.min(transitionDurationMs, TRADA_PAGE_SETTLE_DURATION_MS),
         fadeOnly: true,
@@ -271,18 +282,21 @@ export function ContentRefreshTransition({
 
     if (!currentlyLoading) {
       pendingRevealRef.current = false
+      skeletonShownRef.current = false
       loadingWaitStartedAtRef.current = null
       triggerEntrance({ durationMs: transitionDurationMs, fadeOnly: false })
       return undefined
     }
 
     // Immediately slide in the lightweight page skeleton / frame without waiting,
-    // while observing in parallel for real content arrival to seamlessly cascade it in.
+    // while observing in parallel for real content arrival to seamlessly settle it in.
     pendingRevealRef.current = true
     loadingWaitStartedAtRef.current = Date.now()
     if (hasVisibleSubtreeContent(container)) {
+      skeletonShownRef.current = true
       triggerEntrance({ durationMs: transitionDurationMs, fadeOnly: false })
     } else {
+      skeletonShownRef.current = false
       setAnimating(false)
       setCascadeActive(false)
       setSettledFade(false)
