@@ -92,10 +92,32 @@ const ROW_CLICK_INTERACTIVE_SELECTOR = [
   '[data-row-click-ignore]',
 ].join(',')
 
-function isInteractiveRowClickTarget(target: EventTarget | null, rowElement: HTMLTableRowElement): boolean {
+const ROW_CONTEXT_MENU_INTERACTIVE_SELECTOR = [
+  'a',
+  'input',
+  'select',
+  'textarea',
+  '[contenteditable]:not([contenteditable="false"])',
+  '[role="link"]',
+  '[data-row-context-menu-ignore]',
+].join(',')
+
+function isTargetMatchingSelector(
+  target: EventTarget | null,
+  rowElement: HTMLTableRowElement,
+  selector: string,
+): boolean {
   if (!(target instanceof Element)) return false
-  const interactiveElement = target.closest(ROW_CLICK_INTERACTIVE_SELECTOR)
+  const interactiveElement = target.closest(selector)
   return Boolean(interactiveElement && interactiveElement !== rowElement && rowElement.contains(interactiveElement))
+}
+
+function isInteractiveRowClickTarget(target: EventTarget | null, rowElement: HTMLTableRowElement): boolean {
+  return isTargetMatchingSelector(target, rowElement, ROW_CLICK_INTERACTIVE_SELECTOR)
+}
+
+function isInteractiveRowContextMenuTarget(target: EventTarget | null, rowElement: HTMLTableRowElement): boolean {
+  return isTargetMatchingSelector(target, rowElement, ROW_CONTEXT_MENU_INTERACTIVE_SELECTOR)
 }
 
 function assignRef<T>(ref: Ref<T> | undefined, value: T | null) {
@@ -1163,7 +1185,7 @@ export function DataTable<Row = Record<string, unknown>>({
                       onContextMenu={(event) => {
                         extraRowProps?.onContextMenu?.(event)
                         if (event.defaultPrevented) return
-                        if (isInteractiveRowClickTarget(event.target, event.currentTarget)) return
+                        if (isInteractiveRowContextMenuTarget(event.target, event.currentTarget)) return
                         const meta: DataTableRowClickMeta = {
                           event,
                           rowElement: event.currentTarget,

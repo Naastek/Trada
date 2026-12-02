@@ -387,7 +387,19 @@ describe('DataTable column controls', () => {
         onRowContextMenu={onRowContextMenu}
         rowPopupState={() => ({ hasPopup: 'menu' })}
         columns={[
-          { key: 'plan', title: '计划', width: 'identity', render: (row) => <><span>{String(row.plan)}</span><button type="button">编辑计划</button></> },
+          {
+            key: 'plan',
+            title: '计划',
+            width: 'identity',
+            render: (row) => (
+              <>
+                <span>{String(row.plan)}</span>
+                <button type="button">编辑计划</button>
+                <a href="#plan-detail">查看链接</a>
+                <input aria-label="计划备注" defaultValue="" />
+              </>
+            ),
+          },
         ]}
       />,
     )
@@ -413,10 +425,16 @@ describe('DataTable column controls', () => {
     expect(onRowClick).toHaveBeenLastCalledWith(expect.objectContaining({ id: '1' }), expect.objectContaining({ rowElement: row, trigger: 'keyboard' }))
 
     const editButton = screen.getByRole('button', { name: '编辑计划' })
-    expect(fireEvent.contextMenu(editButton)).toBe(true)
+    expect(fireEvent.contextMenu(editButton)).toBe(false)
     fireEvent.click(editButton)
-    expect(onRowContextMenu).toHaveBeenCalledTimes(3)
+    expect(onRowContextMenu).toHaveBeenCalledTimes(4)
     expect(onRowClick).toHaveBeenCalledTimes(1)
+
+    const detailLink = screen.getByRole('link', { name: '查看链接' })
+    const noteInput = screen.getByRole('textbox', { name: '计划备注' })
+    expect(fireEvent.contextMenu(detailLink)).toBe(true)
+    expect(fireEvent.contextMenu(noteInput)).toBe(true)
+    expect(onRowContextMenu).toHaveBeenCalledTimes(4)
   })
 
   it('opens a column filter menu from the matching header filter button', async () => {

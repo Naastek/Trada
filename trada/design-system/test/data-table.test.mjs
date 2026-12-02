@@ -621,3 +621,93 @@ test('DataTable auto-fits column widths to header labels/buttons and cell conten
     try { await act(async () => root.unmount()) } finally { dom.window.close() }
   }
 })
+
+test('DataTable row context menu triggers on TruncatedCell and buttons while preserving native menu on inputs and links', async () => {
+  const dom = new JSDOM('<!doctype html><div id="root"></div>', { url: 'http://localhost', pretendToBeVisual: true })
+  globalThis.window = dom.window
+  globalThis.document = dom.window.document
+  globalThis.HTMLElement = dom.window.HTMLElement
+  globalThis.Element = dom.window.Element
+  globalThis.Node = dom.window.Node
+  globalThis.MouseEvent = dom.window.MouseEvent
+  globalThis.KeyboardEvent = dom.window.KeyboardEvent
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  dom.window.matchMedia = () => ({ matches: true })
+  const root = createRoot(document.getElementById('root'))
+  const rowClicks = []
+  const rowContextMenus = []
+  try {
+    await act(async () => root.render(
+      React.createElement(DataTable, {
+        ariaLabel: '合同列表',
+        rows: [{ id: 'c1', code: 'FC-001', kind: '正式合同' }],
+        onRowClick: (row) => rowClicks.push(row.id),
+        onRowContextMenu: (row) => rowContextMenus.push(row.id),
+        columns: [
+          {
+            key: 'code',
+            title: '编号',
+            width: 'identity',
+            render: (row) => React.createElement('button', { type: 'button' }, row.code),
+          },
+          {
+            key: 'kind',
+            title: '类型',
+            width: 'content',
+            render: (row) => React.createElement(TruncatedCell, { text: row.kind }, row.kind),
+          },
+          {
+            key: 'extras',
+            title: '其他',
+            width: 'content',
+            render: () => React.createElement(
+              React.Fragment,
+              null,
+              React.createElement('a', { href: '#detail' }, '详情链接'),
+              React.createElement('input', { 'aria-label': '备注输入', defaultValue: '' }),
+              React.createElement('textarea', { 'aria-label': '多行备注', defaultValue: '' }),
+              React.createElement('div', { contentEditable: true, suppressContentEditableWarning: true }, '可编辑内容'),
+            ),
+          },
+        ],
+      }),
+    ))
+
+    const codeButton = document.querySelector('tbody button')
+    const truncatedSpan = document.querySelector('tbody .trada-truncated-cell')
+    const link = document.querySelector('tbody a')
+    const input = document.querySelector('tbody input')
+    const textarea = document.querySelector('tbody textarea')
+    const editable = document.querySelector('tbody [contenteditable]')
+
+    // Right-clicking TruncatedCell and button should invoke onRowContextMenu (defaultPrevented = true -> dispatchEvent returns false)
+    let truncatedAllowed
+    let buttonAllowed
+    await act(async () => {
+      truncatedAllowed = truncatedSpan.dispatchEvent(new dom.window.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 50, clientY: 60 }))
+      buttonAllowed = codeButton.dispatchEvent(new dom.window.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 20, clientY: 60 }))
+    })
+    assert.equal(truncatedAllowed, false)
+    assert.equal(buttonAllowed, false)
+    assert.deepEqual(rowContextMenus, ['c1', 'c1'])
+
+    // Left-clicking button and TruncatedCell still must not trigger onRowClick
+    await act(async () => {
+      codeButton.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, cancelable: true }))
+      truncatedSpan.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, cancelable: true }))
+    })
+    assert.deepEqual(rowClicks, [])
+
+    // Right-clicking link, input, textarea, contenteditable must preserve native context menu
+    for (const el of [link, input, textarea, editable]) {
+      let allowed
+      await act(async () => {
+        allowed = el.dispatchEvent(new dom.window.MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
+      })
+      assert.equal(allowed, true)
+    }
+    assert.deepEqual(rowContextMenus, ['c1', 'c1'])
+  } finally {
+    try { await act(async () => root.unmount()) } finally { dom.window.close() }
+  }
+})

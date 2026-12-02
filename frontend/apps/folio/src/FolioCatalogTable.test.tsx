@@ -576,4 +576,77 @@ describe('Folio catalog search and row activation', () => {
     expect(onStageSelect).toHaveBeenCalledTimes(1)
     expect(onStageSelect.mock.calls[0][0].map((r: FolioRecord) => r.id)).toEqual(['a2'])
   })
+
+  it('opens contract row context menu when right-clicking TruncatedCell text, contract name button, or code button', () => {
+    const contractCatalog: Catalog = {
+      key: 'contracts',
+      label: '合同',
+      nameField: '合同名称',
+      fields: [
+        { name: '合同名称', type: 'text' },
+        { name: '合同类型', type: 'select', options: ['正式合同', '补充协议'] },
+      ],
+    }
+    const contractRecord: FolioRecord = {
+      ...record,
+      id: 'c-1',
+      kind: 'contracts',
+      code: 'FC-000001',
+      fields: { 合同名称: '华东采购框架合同', 合同类型: '正式合同' },
+    }
+    const onOpen = vi.fn()
+    const onDelete = vi.fn()
+
+    render(
+      <FolioCatalogTable
+        catalog={contractCatalog}
+        query=""
+        onQueryChange={vi.fn()}
+        statusScope="active"
+        onStatusScopeChange={vi.fn()}
+        onResetFilters={vi.fn()}
+        sort={null}
+        onSort={vi.fn()}
+        rows={[contractRecord]}
+        emptyKind={null}
+        disabled={false}
+        onOpen={onOpen}
+        rowContextMenu={{
+          label: (rec) => `合同操作 · ${rec.code ?? rec.id}`,
+          items: (rec) => [
+            { key: 'open', label: '编辑合同', onSelect: () => onOpen(rec) },
+            { key: 'delete', label: '删除合同', variant: 'danger', onSelect: () => onDelete(rec) },
+          ],
+        }}
+        renderCell={(rec, column) => {
+          const text = String(rec.fields[column] ?? rec.code ?? '')
+          return column === '合同名称'
+            ? <span className="folio-cell-wrap">{text}</span>
+            : <span className="trada-truncated-cell" tabIndex={0}>{text}</span>
+        }}
+      />,
+    )
+
+    // Right-click on TruncatedCell text
+    const typeText = screen.getByText('正式合同')
+    expect(fireEvent.contextMenu(typeText, { clientX: 120, clientY: 180 })).toBe(false)
+    expect(screen.getByRole('menu', { name: '合同操作 · FC-000001' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('menuitem', { name: '删除合同' }))
+    expect(onDelete).toHaveBeenCalledTimes(1)
+
+    // Right-click on contract name button
+    const nameButton = screen.getByText('华东采购框架合同').closest('button')!
+    expect(fireEvent.contextMenu(nameButton, { clientX: 140, clientY: 200 })).toBe(false)
+    expect(screen.getByRole('menu', { name: '合同操作 · FC-000001' })).toBeInTheDocument()
+
+    // Right-click on contract code button
+    const codeButton = screen.getByRole('button', { name: '查看资料 · FC-000001' })
+    expect(fireEvent.contextMenu(codeButton, { clientX: 80, clientY: 200 })).toBe(false)
+    expect(screen.getByRole('menu', { name: '合同操作 · FC-000001' })).toBeInTheDocument()
+
+    // Left-click on contract name/code buttons still opens record
+    fireEvent.click(nameButton)
+    fireEvent.click(codeButton)
+    expect(onOpen).toHaveBeenCalledTimes(2)
+  })
 })
