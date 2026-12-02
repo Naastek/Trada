@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useId,
   useMemo,
@@ -16,6 +17,7 @@ import {
 import { ArrowDown, ArrowUp, ChevronRight, GripVertical, Pin, X } from 'lucide-react'
 import { Checkbox, type CheckedState } from '../checkbox'
 import { Button } from '../controls'
+import { FloatingPopover } from '../floating'
 import { ScrollArea } from '../scrollArea'
 import { LoadingState } from '../states'
 import {
@@ -37,6 +39,7 @@ import {
   type DataTableFrozenLayout,
   type DataTableHorizontalWindow,
   type DataTableRowClickMeta,
+  type DataTableRowContextMenuConfig,
   type DataTableRowGroupSegment,
   type DataTableRowPopupState,
   type DataTableRowProps,
@@ -175,6 +178,7 @@ export interface DataTableProps<Row = Record<string, unknown>> {
   getRowProps?: (row: Row, index: number) => DataTableRowProps | undefined
   onRowClick?: (row: Row, meta: DataTableRowClickMeta) => void
   onRowContextMenu?: (row: Row, meta: DataTableRowClickMeta) => void
+  rowContextMenu?: DataTableRowContextMenuConfig<Row>
   rowPopupState?: (row: Row) => DataTableRowPopupState | undefined
   /** Controlled column visibility, order, width and pinning. */
   columnSettings?: TableColumnSettingsState
@@ -298,6 +302,7 @@ export function DataTable<Row = Record<string, unknown>>({
   getRowProps,
   onRowClick,
   onRowContextMenu,
+  rowContextMenu,
   rowPopupState,
   columnSettings,
   resizable = false,
@@ -340,6 +345,44 @@ export function DataTable<Row = Record<string, unknown>>({
   const [draggingHeaderKey, setDraggingHeaderKey] = useState<string | null>(null)
   const [dropHeaderKey, setDropHeaderKey] = useState<string | null>(null)
   const canResize = Boolean(resizable || onColumnResize)
+  const contextMenuId = useId()
+  const contextMenuAnchorRef = useRef<HTMLElement | null>(null)
+  const [builtInContextMenu, setBuiltInContextMenu] = useState<{
+    row: Row
+    rowKey: string | number
+    point: { x: number; y: number }
+    initialFocus: boolean
+  } | null>(null)
+
+  const closeBuiltInContextMenu = useCallback((restoreFocus = true) => {
+    if (!restoreFocus) contextMenuAnchorRef.current = null
+    setBuiltInContextMenu(null)
+  }, [])
+
+  const openBuiltInContextMenu = useCallback(
+    (row: Row, resolvedKey: string | number, meta: DataTableRowClickMeta) => {
+      if (!rowContextMenu) return
+      const items = rowContextMenu.items(row)
+      if (!items.length) return
+      const rect = meta.rowElement.getBoundingClientRect()
+      const pointerX =
+        meta.trigger === 'pointer' && typeof meta.clientX === 'number' && meta.clientX > 0
+          ? meta.clientX
+          : rect.left + rect.width / 2
+      const pointerY =
+        meta.trigger === 'pointer' && typeof meta.clientY === 'number' && meta.clientY > 0
+          ? meta.clientY
+          : rect.bottom
+      contextMenuAnchorRef.current = meta.rowElement
+      setBuiltInContextMenu({
+        row,
+        rowKey: resolvedKey,
+        point: { x: pointerX, y: pointerY },
+        initialFocus: meta.trigger === 'keyboard',
+      })
+    },
+    [rowContextMenu],
+  )
 
   const viewEnabled = viewMode === 'full' || viewMode === 'compact'
   const headerDragEnabled = enableHeaderDrag ?? viewEnabled
@@ -980,8 +1023,18 @@ export function DataTable<Row = Record<string, unknown>>({
                   const { row, sourceIndex } = entry
                   const resolvedKey = rowKey ? rowKey(row, sourceIndex) : resolveDefaultRowKey(row, sourceIndex)
                   const extraRowProps = getRowProps?.(row, sourceIndex)
-                  const interactiveRow = Boolean(onRowClick || onRowContextMenu)
-                  const popupState = interactiveRow ? rowPopupState?.(row) : undefined
+                  const hasBuiltInContextMenu = Boolean(rowContextMenu && !onRowContextMenu)
+                  const isBuiltInMenuOpen = hasBuiltInContextMenu && builtInContextMenu?.rowKey === resolvedKey
+                  const interactiveRow = Boolean(onRowClick || onRowContextMenu || rowContextMenu)
+                  const popupState = interactiveRow
+                    ? rowPopupState?.(row) ?? (hasBuiltInContextMenu
+                        ? {
+                            hasPopup: 'menu' as const,
+                            expanded: isBuiltInMenuOpen,
+                            controls: isBuiltInMenuOpen ? contextMenuId : undefined,
+                          }
+                        : undefined)
+                    : undefined
                   const combinedRowClass = [
                     rowClassName?.(row, sourceIndex),
                     interactiveRow ? 'trada-data-table__row--clickable' : undefined,
@@ -995,6 +1048,7 @@ export function DataTable<Row = Record<string, unknown>>({
                       aria-expanded={extraRowProps?.['aria-expanded'] ?? popupState?.expanded}
                       aria-haspopup={extraRowProps?.['aria-haspopup'] ?? popupState?.hasPopup}
                       className={combinedRowClass}
+                      data-menu-open={extraRowProps?.['data-menu-open'] ?? (isBuiltInMenuOpen ? true : undefined)}
                       key={resolvedKey}
                       tabIndex={extraRowProps?.tabIndex ?? (interactiveRow ? 0 : undefined)}
                       onClick={(event) => {
@@ -1011,23 +1065,31 @@ export function DataTable<Row = Record<string, unknown>>({
                       }}
                       onContextMenu={(event) => {
                         extraRowProps?.onContextMenu?.(event)
-                        if (event.defaultPrevented || !onRowContextMenu) return
+                        if (event.defaultPrevented) return
                         if (isInteractiveRowClickTarget(event.target, event.currentTarget)) return
-                        event.preventDefault()
-                        onRowContextMenu(row, {
+                        const meta: DataTableRowClickMeta = {
                           event,
                           rowElement: event.currentTarget,
                           trigger: 'pointer',
                           clientX: event.clientX,
                           clientY: event.clientY,
-                        })
+                        }
+                        if (onRowContextMenu) {
+                          event.preventDefault()
+                          onRowContextMenu(row, meta)
+                        } else if (rowContextMenu) {
+                          event.preventDefault()
+                          openBuiltInContextMenu(row, resolvedKey, meta)
+                        }
                       }}
                       onKeyDown={(event) => {
                         extraRowProps?.onKeyDown?.(event)
                         if (event.defaultPrevented || !interactiveRow || event.target !== event.currentTarget) return
-                        if (onRowContextMenu && (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) {
+                        if ((onRowContextMenu || rowContextMenu) && (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) {
                           event.preventDefault()
-                          onRowContextMenu(row, { event, rowElement: event.currentTarget, trigger: 'keyboard' })
+                          const meta: DataTableRowClickMeta = { event, rowElement: event.currentTarget, trigger: 'keyboard' }
+                          if (onRowContextMenu) onRowContextMenu(row, meta)
+                          else openBuiltInContextMenu(row, resolvedKey, meta)
                           return
                         }
                         if (onRowClick && (event.key === 'Enter' || event.key === ' ')) {
@@ -1138,6 +1200,55 @@ export function DataTable<Row = Record<string, unknown>>({
         </table>
       </ScrollArea>
       {controlsPosition === 'bottom' ? controlBar : null}
+      {rowContextMenu && !onRowContextMenu ? (
+        <FloatingPopover
+          anchorPoint={builtInContextMenu?.point ?? { x: 0, y: 0 }}
+          className="trada-data-table__row-context-menu"
+          exclusiveGroup={rowContextMenu.exclusiveGroup ?? 'trada-data-table-row-menu'}
+          id={contextMenuId}
+          initialFocus={Boolean(builtInContextMenu?.initialFocus)}
+          label={builtInContextMenu ? (rowContextMenu.label?.(builtInContextMenu.row) ?? '行操作') : '行操作'}
+          mobileSheet
+          onClose={() => closeBuiltInContextMenu(true)}
+          open={Boolean(builtInContextMenu)}
+          returnFocusRef={contextMenuAnchorRef}
+          role="menu"
+          width={rowContextMenu.width ?? 236}
+        >
+          {builtInContextMenu ? (() => {
+            const titleNode = rowContextMenu.title?.(builtInContextMenu.row)
+            const subtitleNode = rowContextMenu.subtitle?.(builtInContextMenu.row)
+            const menuItems = rowContextMenu.items(builtInContextMenu.row)
+            return (
+              <>
+                {titleNode || subtitleNode ? (
+                  <div className="trada-data-table__row-context-menu-header">
+                    {titleNode ? <strong>{titleNode}</strong> : null}
+                    {subtitleNode ? <span>{subtitleNode}</span> : null}
+                  </div>
+                ) : null}
+                <div className="trada-data-table__row-context-menu-actions">
+                  {menuItems.map((item) => (
+                    <Button
+                      disabled={item.disabled}
+                      icon={item.icon}
+                      key={item.key}
+                      onClick={() => {
+                        closeBuiltInContextMenu(false)
+                        item.onSelect()
+                      }}
+                      role="menuitem"
+                      variant={item.variant === 'danger' ? 'danger' : 'secondary'}
+                    >
+                      {item.label}
+                    </Button>
+                  ))}
+                </div>
+              </>
+            )
+          })() : null}
+        </FloatingPopover>
+      ) : null}
     </div>
   )
 }

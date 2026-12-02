@@ -22,7 +22,6 @@ import {
   createBlankDraftValues,
   createEmptyLineItem,
   DEFAULT_ARRIVAL_OFFSET_DAYS,
-  draftRequiresContract,
   findReceiverWarehouseMatch,
   getDraftAttentionMissingFields,
   getDraftExportMissingFields,
@@ -579,11 +578,20 @@ export function PactaDraftWorkbenchPage({
   )
 
   const arrivalOffsetDays = readArrivalOffsetDays(draft.pickupDate, draft.arrivalDate)
-  const contractRequired = draftRequiresContract(draft, docBootstrap.masterData.products)
-  const missingFields = getDraftExportMissingFields(draft, docBootstrap.masterData.products)
-  const attentionMissingFields = getDraftAttentionMissingFields(draft, docBootstrap.masterData.products)
+  const baseMissingFields = getDraftExportMissingFields(draft, docBootstrap.masterData.products)
+  const missingFields = purchaseContractId
+    ? baseMissingFields
+    : baseMissingFields.includes('合同编号')
+      ? baseMissingFields
+      : [...baseMissingFields, '上游采购合同']
+  const baseAttentionMissingFields = getDraftAttentionMissingFields(draft, docBootstrap.masterData.products)
+  const attentionMissingFields = purchaseContractId
+    ? baseAttentionMissingFields
+    : baseAttentionMissingFields.includes('合同编号') || baseAttentionMissingFields.includes('上游采购合同')
+      ? baseAttentionMissingFields
+      : [...baseAttentionMissingFields, '上游采购合同']
   const canExport = missingFields.length === 0
-  const canSavePending = activeDraftLines.length > 0
+  const canSavePending = activeDraftLines.length > 0 && Boolean(purchaseContractId)
   const highlightMissing = attentionMissingFields.length > 0
   const draftCompletionPercent = Math.round(
     ((Math.max(0, 12 - missingFields.length) / 12) * 100),
@@ -1206,11 +1214,7 @@ export function PactaDraftWorkbenchPage({
       const modeLabel =
         purchaseContract && saleContract
           ? '双合同余量已同步占住'
-          : purchaseContract
-            ? '上游采购合同余量已占住'
-            : saleContract
-              ? '下游销售合同余量已占住'
-              : '已进入待归属单据'
+          : '上游采购合同余量已占住'
       toast(`${editingBatch ? '已更新' : '已保存'}待排车订单 ${saved.batchCode}（${modeLabel}）`, 'success')
       await loadContracts()
       onDataChanged()
@@ -1608,14 +1612,14 @@ export function PactaDraftWorkbenchPage({
                     createAction={{ label: '新增上游公司', onSelect: () => setQuickCreateTarget('upstreamCompany') }}
                   />
                   <SelectField
-                    ariaLabel={contractRequired ? '上游采购合同' : '上游采购合同（可选）'}
-                    label={contractRequired ? '上游采购合同' : '上游采购合同（可选）'}
-                    emptyLabel="不扣减采购合同（大仓现货直发）"
+                    ariaLabel="上游采购合同"
+                    label="上游采购合同"
+                    emptyLabel="请选择上游采购合同"
                     options={purchaseOptions.map((o) => ({ value: o.value, label: o.label }))}
                     sortOptions={false}
                     value={purchaseContractId}
                     onChange={handleSelectPurchaseContract}
-                    highlight={hasMissingField('合同编号')}
+                    highlight={hasMissingField('上游采购合同') || hasMissingField('合同编号')}
                   />
                   <TextField
                     label="提货仓"
@@ -1794,9 +1798,11 @@ export function PactaDraftWorkbenchPage({
                             ? '框架不限量'
                             : formatBoxQty(purchaseProductProgress.remainingAvailableQty, purchaseProductProgress.agreedUnit || '箱')}
                       </strong>
-                      {purchaseSplitPreview?.needsSplit
-                        ? `（超出将自动顺延拆分 ${purchaseSplitPreview.allocations.length} 份合同）`
-                        : ''}
+                      {purchaseSplitPreview?.overflowPendingBoxQty
+                        ? `（超出可用余量 ${purchaseSplitPreview.overflowPendingBoxQty} 箱，请补充续签采购合同或调减数量）`
+                        : purchaseSplitPreview?.needsSplit
+                          ? `（超出将自动顺延拆分 ${purchaseSplitPreview.allocations.length} 份合同）`
+                          : ''}
                     </span>
                   ) : null}
                   {saleContract ? (

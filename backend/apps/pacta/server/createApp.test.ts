@@ -978,7 +978,7 @@ describe('Pacta API end-to-end contract fulfillment lifecycle', () => {
   })
 
   it('updates a pending-dispatch order via PUT /api/orders/:id when switching contracts and completes quickDispatch', async () => {
-    const { pool, store, saleOld: saleA, saleNew: saleB } = await createTestFixture()
+    const { pool, store, saleOld: saleA, saleNew: saleB, purchaseContract } = await createTestFixture()
     const adminApp = createPactaApp(store, {
       platformAuthMode: 'off',
       authOverride: {
@@ -990,7 +990,24 @@ describe('Pacta API end-to-end contract fulfillment lifecycle', () => {
       },
     })
 
-    // 1. Save pending-dispatch order without vehicles on saleA (100 boxes; saleA agreed=500, saleB agreed=1000)
+    // Rejects order without upstream purchase contract
+    await request(adminApp)
+      .post('/api/orders')
+      .send({
+        businessType: 'normal_trade',
+        customerGroupId: 'grp-zx',
+        customerEntityId: 'cust-1',
+        lines: [
+          {
+            productId: 'prod-16',
+            orderedBoxQty: 100,
+            allocations: [{ contractDirection: 'sale', folioContractId: saleA.id, allocatedOrderedBoxQty: 100 }],
+          },
+        ],
+      })
+      .expect(400)
+
+    // 1. Save pending-dispatch order without vehicles on purchaseContract + saleA (100 boxes; saleA agreed=500, saleB agreed=1000)
     const createdRes = await request(adminApp)
       .post('/api/orders')
       .send({
@@ -1003,6 +1020,7 @@ describe('Pacta API end-to-end contract fulfillment lifecycle', () => {
             productId: 'prod-16',
             orderedBoxQty: 100,
             allocations: [
+              { contractDirection: 'purchase', folioContractId: purchaseContract.id, allocatedOrderedBoxQty: 100 },
               { contractDirection: 'sale', folioContractId: saleA.id, allocatedOrderedBoxQty: 100 },
             ],
           },
@@ -1028,6 +1046,7 @@ describe('Pacta API end-to-end contract fulfillment lifecycle', () => {
             productId: 'prod-16',
             orderedBoxQty: 150,
             allocations: [
+              { contractDirection: 'purchase', folioContractId: purchaseContract.id, allocatedOrderedBoxQty: 150 },
               { contractDirection: 'sale', folioContractId: saleB.id, allocatedOrderedBoxQty: 150 },
             ],
           },
@@ -1135,6 +1154,14 @@ describe('Pacta API end-to-end contract fulfillment lifecycle', () => {
                 orderedBoxQty: 120,
                 allocations: [
                   {
+                    contractDirection: 'purchase',
+                    folioContractId: purchaseContract.id,
+                    allocatedOrderedBoxQty: 120,
+                    allocationMode: 'single',
+                    splitSequence: 0,
+                    allocationStatus: 'confirmed',
+                  },
+                  {
                     contractDirection: 'sale',
                     folioContractId: saleOld.id,
                     allocatedOrderedBoxQty: 120,
@@ -1155,14 +1182,23 @@ describe('Pacta API end-to-end contract fulfillment lifecycle', () => {
             shipToLocationId: 'wh-dc',
             orderDate: '2026-06-15',
             arrivalDate: '2026-06-20',
-            notes: '待签新合同先排期',
+            notes: '仅绑上游采购合同先排期',
             lines: [
               {
                 productId: 'prod-16',
                 packageUnit: '箱',
                 unitWeightKg: 16,
                 orderedBoxQty: 80,
-                allocations: [],
+                allocations: [
+                  {
+                    contractDirection: 'purchase',
+                    folioContractId: purchaseContract.id,
+                    allocatedOrderedBoxQty: 80,
+                    allocationMode: 'single',
+                    splitSequence: 0,
+                    allocationStatus: 'confirmed',
+                  },
+                ],
               },
             ],
           },
@@ -1171,11 +1207,26 @@ describe('Pacta API end-to-end contract fulfillment lifecycle', () => {
       .expect(201)
 
     expect(batchRes.body.createdCount).toBe(2)
-    expect(batchRes.body.pendingAttributionCount).toBe(1)
+    expect(batchRes.body.pendingAttributionCount).toBe(0)
     expect(batchRes.body.items).toHaveLength(2)
     expect(batchRes.body.items[0].attributionStatus).toBe('matched')
-    expect(batchRes.body.items[1].attributionStatus).toBe('pending_attribution')
+    expect(batchRes.body.items[1].attributionStatus).toBe('matched')
     expect(JSON.stringify(batchRes.body)).not.toMatch(/unitPrice|totalAmount|grossProfit|margin/i)
+
+    // Rejects batch order missing upstream purchase contract
+    await request(adminApp)
+      .post('/api/orders/batch')
+      .send({
+        orders: [
+          {
+            businessType: 'normal_trade',
+            customerGroupId: 'grp-zx',
+            shipFromWarehouseId: 'wh-sh',
+            lines: [{ productId: 'prod-16', orderedBoxQty: 20, allocations: [] }],
+          },
+        ],
+      })
+      .expect(400)
 
     // Contract quota deducted by 120 (500 -> 380)
     const prog = await getContractFulfillmentProgress(pool, saleOld.id)
@@ -1192,6 +1243,20 @@ describe('Pacta API end-to-end contract fulfillment lifecycle', () => {
     expect(stokaProjection.every((p) => p.pickupStatus === 'pending_pickup' && p.customerGroupId === 'grp-zx')).toBe(true)
 
     // Rejects xsy_port_warehouse order missing customerGroupId (would be invisible to Stoka)
+    const purchaseNoGroup = await createFolioContract(pool, {
+      title: '无集团采购合同 CG-NOGROUP',
+      contractKind: 'purchase',
+      documentNature: 'formal',
+      ownEntityIds: ['own-hw'],
+      counterpartyEntityIds: ['sup-1'],
+      customerGroupId: null,
+      productIds: ['prod-16'],
+      productQuotas: [{ productId: 'prod-16', agreedQuantity: 500, agreedUnit: '箱' }],
+      effectiveDate: '2026-05-01',
+      currency: 'CNY',
+      totalAmount: 50000,
+      actorAuthUserId: 'admin-1',
+    })
     const missingGroupRes = await request(adminApp)
       .post('/api/orders/batch')
       .send({
@@ -1199,7 +1264,19 @@ describe('Pacta API end-to-end contract fulfillment lifecycle', () => {
           {
             businessType: 'normal_trade',
             shipFromWarehouseId: 'wh-sh',
-            lines: [{ productId: 'prod-16', orderedBoxQty: 20, allocations: [] }],
+            lines: [
+              {
+                productId: 'prod-16',
+                orderedBoxQty: 20,
+                allocations: [
+                  {
+                    contractDirection: 'purchase',
+                    folioContractId: purchaseNoGroup.id,
+                    allocatedOrderedBoxQty: 20,
+                  },
+                ],
+              },
+            ],
           },
         ],
       })
@@ -1239,7 +1316,19 @@ describe('Pacta API end-to-end contract fulfillment lifecycle', () => {
         orders: [
           {
             customerGroupId: 'grp-zx',
-            lines: [{ productId: 'prod-16', orderedBoxQty: 50, allocations: [] }],
+            lines: [
+              {
+                productId: 'prod-16',
+                orderedBoxQty: 50,
+                allocations: [
+                  {
+                    contractDirection: 'purchase',
+                    folioContractId: purchaseContract.id,
+                    allocatedOrderedBoxQty: 50,
+                  },
+                ],
+              },
+            ],
           },
           {
             customerGroupId: 'grp-zx',
@@ -1338,7 +1427,7 @@ describe('Pacta API end-to-end contract fulfillment lifecycle', () => {
   })
 
   it('supports uploading, previewing, downloading, and deleting receipt attachments with write permission and customer-group isolation', async () => {
-    const { pool, store, saleOld: saleContract } = await createTestFixture()
+    const { pool, store, saleOld: saleContract, purchaseContract } = await createTestFixture()
     const storageDir = mkdtempSync(path.join(os.tmpdir(), 'pacta-receipt-test-'))
     const adminApp = createPactaApp(store, {
       storageDir,
@@ -1364,6 +1453,11 @@ describe('Pacta API end-to-end contract fulfillment lifecycle', () => {
             productId: 'prod-16',
             orderedBoxQty: 100,
             allocations: [
+              {
+                contractDirection: 'purchase',
+                folioContractId: purchaseContract.id,
+                allocatedOrderedBoxQty: 100,
+              },
               {
                 contractDirection: 'sale',
                 folioContractId: saleContract.id,

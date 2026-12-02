@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { api } from './api'
@@ -176,6 +176,58 @@ const mockContracts: PactaContractSummary[] = [
     orders: [],
     summary: { totalOrderLines: 0, pendingPickupLines: 0, pickedUpInTransitLines: 0, receivedLines: 0 },
   },
+  {
+    contractId: 'c-buy-1',
+    code: 'FC-000002',
+    title: '南侨采购合同 CG-2026-01',
+    contractKind: 'purchase',
+    documentNature: 'formal',
+    status: 'active',
+    customerGroupId: 'grp-zx',
+    customerGroupName: '正新集团',
+    parentContractId: null,
+    effectiveDate: '2026-05-01',
+    expiryDate: '2026-08-31',
+    ownEntityIds: ['own-hw'],
+    ownEntityNames: ['恒伟实创'],
+    counterpartyEntityIds: [],
+    counterpartyEntityNames: ['南侨食品'],
+    dealId: null,
+    dealCode: null,
+    dealName: null,
+    productProgress: [
+      {
+        quotaId: 'q-2',
+        productId: 'prod-16',
+        productCode: 'FP-000001',
+        productName: '紫维艺起酥油',
+        productSpec: '16 kg/箱',
+        packageUnit: '箱',
+        unitWeightKg: 16,
+        agreedQuantity: 500,
+        agreedUnit: '箱',
+        agreedQtyTon: 8,
+        isFrameworkUnlimited: false,
+        quotaDeductionBasis: 'auto_direction',
+        orderedPendingPickupBoxQty: 0,
+        orderedPendingPickupTon: 0,
+        pickedUpInTransitBoxQty: 0,
+        pickedUpInTransitTon: 0,
+        inTransitPendingBoxQty: 0,
+        inTransitPendingTon: 0,
+        actualPickedUpBoxQty: 0,
+        actualPickedUpTon: 0,
+        receivedBoxQty: 0,
+        receivedTon: 0,
+        closedVarianceBoxQty: 0,
+        closedVarianceTon: 0,
+        remainingAvailableQty: 500,
+        remainingAvailableTon: 8,
+      },
+    ],
+    orders: [],
+    summary: { totalOrderLines: 0, pendingPickupLines: 0, pickedUpInTransitLines: 0, receivedLines: 0 },
+  },
 ]
 
 describe('OrdersPage batch order entry & Excel paste', () => {
@@ -226,6 +278,10 @@ describe('OrdersPage batch order entry & Excel paste', () => {
     await user.click(screen.getAllByRole('button', { name: /批量录单/ })[0]!)
     expect(screen.getByRole('table', { name: '批量录入待排车订单表' })).toBeInTheDocument()
 
+    // Select default upstream purchase contract so pasted rows bind to it
+    await user.click(screen.getByText('默认采购合同 *'))
+    await user.click(await screen.findByRole('option', { name: /南侨采购合同 CG-2026-01/ }))
+
     // Open Excel paste modal and paste schedule text containing 1 received row + 2 pending rows
     await user.click(screen.getByRole('button', { name: /粘贴 Excel/ }))
     const textarea = screen.getByRole('textbox', { name: '粘贴 Excel 表格区域' })
@@ -233,7 +289,7 @@ describe('OrdersPage batch order entry & Excel paste', () => {
       '合同号\t产品\t发货仓\t收货公司\t收货仓\t预计到货日\t订单箱数\t实收箱数\t备注',
       'XS-2026-01\t紫维艺\t上海大仓\t上海正新\t昆山DC仓\t2026/6/01\t100\t100\t已实收历史',
       'XS-2026-01\t紫维艺\t上海大仓\t上海正新\t昆山DC仓\t2026/6/18\t200\t\t正常排期',
-      '\t紫维艺\t上海大仓\t上海正新\t昆山DC仓\t2026/6/22\t150\t\t待归属排期',
+      '\t紫维艺\t上海大仓\t上海正新\t昆山DC仓\t2026/6/22\t150\t\t仅采购合同排期',
     ].join('\n')
 
     await user.click(textarea)
@@ -262,7 +318,7 @@ describe('OrdersPage batch order entry & Excel paste', () => {
       arrivalDate: '2026-06-18',
     })
     expect(sentOrders[1]).toMatchObject({
-      attributionStatus: 'pending_attribution',
+      attributionStatus: 'matched',
       shipFromWarehouseId: 'wh-sh',
       arrivalDate: '2026-06-22',
     })
@@ -448,8 +504,10 @@ describe('OrdersPage batch order entry & Excel paste', () => {
       />,
     )
 
-    const confirmBtn = await screen.findByRole('button', { name: '确认实收' })
-    await user.click(confirmBtn)
+    const orderRow = (await screen.findByText('PD-000010')).closest('tr') as HTMLElement
+    fireEvent.contextMenu(orderRow, { clientX: 200, clientY: 160 })
+    const rowMenu = await screen.findByRole('menu')
+    await user.click(within(rowMenu).getByRole('menuitem', { name: '实收/签收单' }))
 
     expect(await screen.findByText('实收确认与签收单 · PD-000010')).toBeInTheDocument()
 

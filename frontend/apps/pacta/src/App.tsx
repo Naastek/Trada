@@ -9,14 +9,12 @@ import {
   FileCheck2,
   FilePenLine,
   FileText,
-  Inbox,
   LogOut,
   Package,
   Receipt,
   Settings,
   SlidersHorizontal,
   Stamp,
-  Truck,
   Users,
   Warehouse,
 } from 'lucide-react'
@@ -26,7 +24,6 @@ import { appBrandFor, appSwitchOptionsFor } from '@trada/ui/appSwitch'
 import { AccessDeniedScreen, PassAuthRedirectScreen, SessionExpiredDialog } from '@trada/ui/authScreens'
 import { Button } from '@trada/ui/controls'
 import { ContentRefreshTransition } from '@trada/ui/motion'
-import { PendingCountBadge } from '@trada/ui/pendingCount'
 import {
   AppShell,
   MobileMenuLogoutAction,
@@ -54,12 +51,10 @@ import { api, ApiError, SESSION_EXPIRED_EVENT, TOAST_EVENT, toast } from './api'
 import {
   clearAllPactaCaches,
   getContractsCache,
-  getDispatchesCache,
   pactaBootstrapCache,
   pactaDealsCache,
   pactaFreightCache,
   pactaOtherCostsCache,
-  pactaPendingCache,
   pactaVariancesCache,
 } from './dataCache'
 import type { OpenContractRequest } from './components/ContractsOrdersPage'
@@ -72,11 +67,9 @@ const loadFolioCatalogWorkspace = () => import('../../../integrations/folioCatal
 const loadFolioSigningAssetsWorkspace = () => import('../../../integrations/folioCatalog').then((m) => ({ default: m.FolioSigningAssetsWorkspace }))
 const loadContractsOrdersPage = () => import('./components/ContractsOrdersPage').then((m) => ({ default: m.ContractsOrdersPage }))
 const loadCostsVariancesPage = () => import('./components/CostsVariancesPage').then((m) => ({ default: m.CostsVariancesPage }))
-const loadDispatchTransportPage = () => import('./components/DispatchTransportPage').then((m) => ({ default: m.DispatchTransportPage }))
 const loadOrdersPage = () => import('./components/OrdersPage').then((m) => ({ default: m.OrdersPage }))
 const loadPactaDraftWorkbenchPage = () => import('./components/PactaDraftWorkbenchPage').then((m) => ({ default: m.PactaDraftWorkbenchPage }))
 const loadPactaSettingsPage = () => import('./components/PactaSettingsPage').then((m) => ({ default: m.PactaSettingsPage }))
-const loadPendingAttributionPage = () => import('./components/PendingAttributionPage').then((m) => ({ default: m.PendingAttributionPage }))
 const loadPreferencesPage = () => import('./components/PreferencesPage').then((m) => ({ default: m.PreferencesPage }))
 
 const ContractEntryPage = lazy(loadContractEntryPage)
@@ -84,18 +77,14 @@ const FolioCatalogWorkspace = lazy(loadFolioCatalogWorkspace)
 const FolioSigningAssetsWorkspace = lazy(loadFolioSigningAssetsWorkspace)
 const ContractsOrdersPage = lazy(loadContractsOrdersPage)
 const CostsVariancesPage = lazy(loadCostsVariancesPage)
-const DispatchTransportPage = lazy(loadDispatchTransportPage)
 const OrdersPage = lazy(loadOrdersPage)
 const PactaDraftWorkbenchPage = lazy(loadPactaDraftWorkbenchPage)
 const PactaSettingsPage = lazy(loadPactaSettingsPage)
-const PendingAttributionPage = lazy(loadPendingAttributionPage)
 const PreferencesPage = lazy(loadPreferencesPage)
 
 const PACTA_VIEW_PRELOAD_CONFIG: Record<PactaView, { load: () => Promise<unknown>; priority: number }> = {
   draft: { load: loadPactaDraftWorkbenchPage, priority: 0 },
   orders: { load: loadOrdersPage, priority: 0 },
-  dispatch: { load: loadDispatchTransportPage, priority: 0 },
-  pending: { load: loadPendingAttributionPage, priority: 0 },
   'contract-entry': { load: loadContractEntryPage, priority: 1 },
   contracts: { load: loadContractsOrdersPage, priority: 1 },
   freight: { load: loadCostsVariancesPage, priority: 1 },
@@ -116,8 +105,6 @@ type PactaView =
   | 'contracts'
   | 'draft'
   | 'orders'
-  | 'dispatch'
-  | 'pending'
   | 'freight'
   | 'other-costs'
   | 'variances'
@@ -140,8 +127,6 @@ const VALID_VIEWS: readonly PactaView[] = [
   'contracts',
   'draft',
   'orders',
-  'dispatch',
-  'pending',
   'freight',
   'other-costs',
   'variances',
@@ -168,6 +153,7 @@ const FOLIO_CATALOG_MAP: Partial<
 function readViewFromLocation(): PactaView {
   const value = new URLSearchParams(window.location.search).get('view')
   if (value === 'groups' || value === 'contract-groups') return 'contracts'
+  if (value === 'dispatch' || value === 'pending') return 'orders'
   return VALID_VIEWS.includes(value as PactaView) ? (value as PactaView) : 'contracts'
 }
 
@@ -300,14 +286,6 @@ export default function App() {
       void api.listContracts({ kind: 'all', status: 'active' })
         .then((data) => getContractsCache('all', 'active').write(data, initialAuthUserId))
         .catch(() => undefined)
-    } else if (view === 'dispatch' && !getDispatchesCache('pending_pickup').isFresh(10_000, initialAuthUserId)) {
-      void api.listDispatches({ stage: 'pending_pickup' })
-        .then((data) => getDispatchesCache('pending_pickup').write(data, initialAuthUserId))
-        .catch(() => undefined)
-    } else if (view === 'pending' && !pactaPendingCache.isFresh(10_000, initialAuthUserId)) {
-      void api.listPendingAttributions()
-        .then((data) => pactaPendingCache.write(data, initialAuthUserId))
-        .catch(() => undefined)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loadBootstrap])
@@ -322,16 +300,6 @@ export default function App() {
       if (view !== 'contracts' && !getContractsCache('all', 'active').isFresh(60_000, authUserId)) {
         void api.listContracts({ kind: 'all', status: 'active' })
           .then((data) => { if (!cancelled) getContractsCache('all', 'active').write(data, authUserId) })
-          .catch(() => undefined)
-      }
-      if (view !== 'dispatch' && !getDispatchesCache('pending_pickup').isFresh(60_000, authUserId)) {
-        void api.listDispatches({ stage: 'pending_pickup' })
-          .then((data) => { if (!cancelled) getDispatchesCache('pending_pickup').write(data, authUserId) })
-          .catch(() => undefined)
-      }
-      if (view !== 'pending' && !pactaPendingCache.isFresh(60_000, authUserId)) {
-        void api.listPendingAttributions()
-          .then((data) => { if (!cancelled) pactaPendingCache.write(data, authUserId) })
           .catch(() => undefined)
       }
       if (view !== 'contracts' && !pactaDealsCache.isFresh(60_000, authUserId)) {
@@ -499,16 +467,6 @@ export default function App() {
       const data = await api.listContracts({ kind: 'all', status: 'active' })
       getContractsCache('all', 'active').write(data, authUserId)
     }
-    const prefetchDispatches = async () => {
-      if (getDispatchesCache('pending_pickup').isFresh(60_000, authUserId)) return
-      const data = await api.listDispatches({ stage: 'pending_pickup' })
-      getDispatchesCache('pending_pickup').write(data, authUserId)
-    }
-    const prefetchPending = async () => {
-      if (pactaPendingCache.isFresh(60_000, authUserId)) return
-      const data = await api.listPendingAttributions()
-      pactaPendingCache.write(data, authUserId)
-    }
     const prefetchDeals = async () => {
       if (pactaDealsCache.isFresh(60_000, authUserId)) return
       const data = await api.listDeals()
@@ -534,8 +492,6 @@ export default function App() {
     const keys: PactaView[] = [
       'draft',
       'orders',
-      'dispatch',
-      'pending',
       'contract-entry',
       'contracts',
       'freight',
@@ -573,10 +529,6 @@ export default function App() {
               await Promise.all([prefetchContracts(), prefetchDeals()])
             },
           }
-        case 'dispatch':
-          return { ...base, prefetchData: prefetchDispatches }
-        case 'pending':
-          return { ...base, prefetchData: prefetchPending }
         case 'freight':
           return { ...base, prefetchData: prefetchFreight }
         case 'other-costs':
@@ -626,7 +578,7 @@ export default function App() {
   if (loading && shellSnapshot) {
     const shellGroups = [
       { label: '合同管理', items: [{ key: 'contract-entry', label: '合同录入', icon: FilePenLine }, { key: 'contracts', label: '合同台账', icon: FileCheck2 }] },
-      { label: '订单与运输', items: [{ key: 'draft', label: '制单台', icon: FileText }, { key: 'orders', label: '订单管理', icon: ClipboardList }, { key: 'dispatch', label: '提货与运输', icon: Truck }, { key: 'pending', label: '待归属单据', icon: Inbox }] },
+      { label: '订单与运输', items: [{ key: 'draft', label: '制单台', icon: FileText }, { key: 'orders', label: '订单管理', icon: ClipboardList }] },
       { label: '费用与差额', items: [{ key: 'freight', label: '整车运费', icon: Receipt }, { key: 'other-costs', label: '业务杂费', icon: Coins }, { key: 'variances', label: '货损与差额', icon: AlertTriangle }] },
     ]
     const shellFolioItems = [
@@ -712,14 +664,12 @@ export default function App() {
     )
   }
 
-  const pendingCount = bootstrap.pendingAttributionCount
   const roleLabel = isAdmin ? '系统管理员' : '普通用户'
 
   type NavItem = {
     key: PactaView
     label: string
     icon: typeof FileCheck2
-    badge?: number
   }
 
   const contractNavItems: NavItem[] = [
@@ -730,8 +680,6 @@ export default function App() {
   const fulfillmentNavItems: NavItem[] = [
     { key: 'draft', label: '制单台', icon: FileText },
     { key: 'orders', label: '订单管理', icon: ClipboardList },
-    { key: 'dispatch', label: '提货与运输', icon: Truck },
-    { key: 'pending', label: '待归属单据', icon: Inbox, badge: pendingCount },
   ]
 
   const costNavItems: NavItem[] = [
@@ -770,7 +718,6 @@ export default function App() {
         >
           <Icon size={17} aria-hidden="true" />
           <span>{item.label}</span>
-          {item.badge && item.badge > 0 ? <PendingCountBadge count={item.badge} label="待归属单据" /> : null}
         </button>
       )
     })
@@ -789,7 +736,6 @@ export default function App() {
         >
           <Icon size={17} aria-hidden="true" />
           <span>{item.label}</span>
-          {item.badge && item.badge > 0 ? <PendingCountBadge count={item.badge} label="待归属单据" /> : null}
         </button>
       )
     })
@@ -984,36 +930,12 @@ export default function App() {
                     refreshKey={dataRefreshKey}
                     onLaunchOrderEntry={launchOrderEntry}
                     onOpenDispatchBatch={openDispatchBatch}
+                    onOpenVariances={() => setView('variances')}
                     onDataChanged={() => {
                       setDataRefreshKey((k) => k + 1)
                       void loadBootstrap({ background: true })
                     }}
                   />
-                </Suspense>
-              </div>
-            ) : null}
-
-            {effectiveVisitedViews.has('dispatch') ? (
-              <div hidden={view !== 'dispatch'} style={view === 'dispatch' ? undefined : { display: 'none' }}>
-                <Suspense fallback={<LoadingState variant="page" message="正在加载页面…" />}>
-                  <DispatchTransportPage
-                    refreshKey={dataRefreshKey}
-                    onLaunchOrderEntry={launchOrderEntry}
-                    onOpenVehicleFreight={(vehicleGroupId) => {
-                      setDeepLinkVehicleGroupId(vehicleGroupId)
-                      setView('freight')
-                    }}
-                    onOpenVariances={() => setView('variances')}
-                    onDataChanged={() => void loadBootstrap({ background: true })}
-                  />
-                </Suspense>
-              </div>
-            ) : null}
-
-            {effectiveVisitedViews.has('pending') ? (
-              <div hidden={view !== 'pending'} style={view === 'pending' ? undefined : { display: 'none' }}>
-                <Suspense fallback={<LoadingState variant="page" message="正在加载页面…" />}>
-                  <PendingAttributionPage onDataChanged={() => void loadBootstrap({ background: true })} />
                 </Suspense>
               </div>
             ) : null}

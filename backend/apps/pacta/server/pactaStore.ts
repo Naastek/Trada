@@ -938,6 +938,18 @@ export class PactaStore {
     if (!this.canAccessCustomerGroup(actor, input.customerGroupId)) {
       throw new HttpError(403, '无权为该客户集团录入订单')
     }
+    if (!Array.isArray(input.lines) || input.lines.length === 0) {
+      throw new HttpError(400, '订单至少需要一条产品明细')
+    }
+    const effectiveBusinessType = input.businessType ?? 'normal_trade'
+    const hasPurchaseContract = input.lines.some((line) =>
+      (line.allocations ?? []).some(
+        (alloc) => alloc.contractDirection === 'purchase' && Boolean(alloc.folioContractId),
+      ),
+    )
+    if (effectiveBusinessType !== 'sample' && (input.sourceKind ?? 'pacta_native') !== 'formdesk_sync' && !hasPurchaseContract) {
+      throw new HttpError(400, '发运/制单必须绑定上游采购合同')
+    }
     const shipFromKind = await this.resolveWarehouseKind(
       input.shipFromWarehouseId,
       input.shipFromWarehouseRaw,
@@ -1092,7 +1104,15 @@ export class PactaStore {
         item.shipFromWarehouseRaw,
         item.shipFromWarehouseKind,
       )
+      const hasPurchaseAllocation = item.lines.some((line) =>
+        (line.allocations ?? []).some(
+          (alloc) => alloc.contractDirection === 'purchase' && Boolean(alloc.folioContractId),
+        ),
+      )
       const effectiveBusinessType = item.businessType ?? 'normal_trade'
+      if (effectiveBusinessType !== 'sample' && !hasPurchaseAllocation) {
+        throw new HttpError(400, `第 ${rowNo} 行：批量录单必须绑定上游采购合同`)
+      }
       if (
         effectiveBusinessType === 'normal_trade' &&
         shipFromWarehouseKind === 'xsy_port_warehouse' &&
@@ -1101,12 +1121,8 @@ export class PactaStore {
         throw new HttpError(400, `第 ${rowNo} 行：自有大仓发货订单须确定客户集团，以便同步 Stoka 预测`)
       }
 
-      const hasAnyAllocation = item.lines.some((line) => Array.isArray(line.allocations) && line.allocations.length > 0)
-      const attributionStatus: PactaAttributionStatus =
-        item.attributionStatus ?? (hasAnyAllocation ? 'matched' : 'pending_attribution')
-      const attributionReason =
-        item.attributionReason ??
-        (attributionStatus === 'pending_attribution' ? '批量录单未绑定采销合同，待人工归属' : null)
+      const attributionStatus: PactaAttributionStatus = item.attributionStatus ?? 'matched'
+      const attributionReason = item.attributionReason ?? null
 
       prepared.push({
         index: idx,
@@ -1193,6 +1209,15 @@ export class PactaStore {
     }
     if (!Array.isArray(input.lines) || input.lines.length === 0) {
       throw new HttpError(400, '订单至少需要一条产品明细')
+    }
+    const effectiveBusinessType = input.businessType ?? existing.businessType ?? 'normal_trade'
+    const hasPurchaseContract = input.lines.some((line) =>
+      (line.allocations ?? []).some(
+        (alloc) => alloc.contractDirection === 'purchase' && Boolean(alloc.folioContractId),
+      ),
+    )
+    if (effectiveBusinessType !== 'sample' && existing.sourceKind !== 'formdesk_sync' && !hasPurchaseContract) {
+      throw new HttpError(400, '发运/制单必须绑定上游采购合同')
     }
 
     const shipFromKind = await this.resolveWarehouseKind(

@@ -128,6 +128,30 @@ export interface DataTableRowPopupState {
   controls?: string
 }
 
+export interface DataTableRowContextMenuItem {
+  key: string
+  label: ReactNode
+  icon?: ReactNode
+  variant?: 'secondary' | 'danger'
+  disabled?: boolean
+  onSelect: () => void
+}
+
+export interface DataTableRowContextMenuConfig<Row = Record<string, unknown>> {
+  /** Optional header title rendered at the top of the menu. */
+  title?: (row: Row) => ReactNode
+  /** Optional header subtitle rendered under the title. */
+  subtitle?: (row: Row) => ReactNode
+  /** Accessible menu label (defaults to `'行操作'`). */
+  label?: (row: Row) => string
+  /** Menu items for the right-clicked or keyboard-invoked row. Empty array suppresses opening. */
+  items: (row: Row) => readonly DataTableRowContextMenuItem[]
+  /** Popover width in pixels (defaults to 236). */
+  width?: number
+  /** Exclusive group name for FloatingPopover (defaults to `'trada-data-table-row-menu'`). */
+  exclusiveGroup?: string
+}
+
 export interface DataTableBulkAction {
   key: string
   label: string

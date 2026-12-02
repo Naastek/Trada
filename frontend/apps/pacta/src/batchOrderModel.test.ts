@@ -194,6 +194,58 @@ const mockContracts: PactaContractSummary[] = [
     orders: [],
     summary: { totalOrderLines: 0, pendingPickupLines: 0, pickedUpInTransitLines: 0, receivedLines: 0 },
   },
+  {
+    contractId: 'c-buy-1',
+    code: 'FC-000002',
+    title: '南侨采购合同 CG-2026-01',
+    contractKind: 'purchase',
+    documentNature: 'formal',
+    status: 'active',
+    customerGroupId: 'grp-zx',
+    customerGroupName: '正新集团',
+    parentContractId: null,
+    effectiveDate: '2026-05-01',
+    expiryDate: '2026-08-31',
+    ownEntityIds: ['own-hw'],
+    ownEntityNames: ['恒伟实创'],
+    counterpartyEntityIds: [],
+    counterpartyEntityNames: ['南侨食品'],
+    dealId: 'deal-1',
+    dealCode: '20260501-ZX-001',
+    dealName: '正新项目',
+    productProgress: [
+      {
+        quotaId: 'q-2',
+        productId: 'prod-16',
+        productCode: 'FP-000001',
+        productName: '紫维艺起酥油',
+        productSpec: '16 kg/箱',
+        packageUnit: '箱',
+        unitWeightKg: 16,
+        agreedQuantity: 500,
+        agreedUnit: '箱',
+        agreedQtyTon: 8,
+        isFrameworkUnlimited: false,
+        quotaDeductionBasis: 'auto_direction',
+        orderedPendingPickupBoxQty: 0,
+        orderedPendingPickupTon: 0,
+        pickedUpInTransitBoxQty: 0,
+        pickedUpInTransitTon: 0,
+        inTransitPendingBoxQty: 0,
+        inTransitPendingTon: 0,
+        actualPickedUpBoxQty: 0,
+        actualPickedUpTon: 0,
+        receivedBoxQty: 0,
+        receivedTon: 0,
+        closedVarianceBoxQty: 0,
+        closedVarianceTon: 0,
+        remainingAvailableQty: 500,
+        remainingAvailableTon: 8,
+      },
+    ],
+    orders: [],
+    summary: { totalOrderLines: 0, pendingPickupLines: 0, pickedUpInTransitLines: 0, receivedLines: 0 },
+  },
 ]
 
 describe('batchOrderModel', () => {
@@ -258,6 +310,7 @@ describe('batchOrderModel', () => {
 
   it('validates cumulative contract over-quota across multiple rows and builds API payloads', () => {
     const row1 = createEmptyBatchOrderRow({
+      purchaseContractId: 'c-buy-1',
       saleContractId: 'c-sale-1',
       productId: 'prod-16',
       shipFromWarehouseId: 'wh-sh',
@@ -268,6 +321,7 @@ describe('batchOrderModel', () => {
     row1.arrivalDate = '2026-06-10'
 
     const row2 = createEmptyBatchOrderRow({
+      purchaseContractId: 'c-buy-1',
       saleContractId: 'c-sale-1',
       productId: 'prod-16',
       shipFromWarehouseId: 'wh-sh',
@@ -284,10 +338,9 @@ describe('batchOrderModel', () => {
     row3.orderedBoxQtyInput = '100'
 
     const summary = validateBatchOrderRows([row1, row2, row3], mockContracts, mockCatalog)
-    expect(summary.validCount).toBe(3)
-    expect(summary.errorRowCount).toBe(0)
-    expect(summary.pendingAttributionCount).toBe(1)
-    expect(summary.totalBoxQty).toBe(650)
+    expect(summary.validCount).toBe(2)
+    expect(summary.errorRowCount).toBe(1)
+    expect(summary.totalBoxQty).toBe(550)
 
     const v1 = summary.rowsById.get(row1.id)!
     expect(v1.remainingAfterRow).toBe(150)
@@ -297,13 +350,17 @@ describe('batchOrderModel', () => {
     expect(v2.remainingAfterRow).toBe(-50)
     expect(v2.overQuotaBoxQty).toBe(50)
 
+    const v3 = summary.rowsById.get(row3.id)!
+    expect(v3.isValid).toBe(false)
+    expect(v3.errors.some((e) => e.includes('上游采购合同'))).toBe(true)
+
     const payloads = buildBatchOrderPayloads({
       rows: [row1, row2, row3],
       contracts: mockContracts,
       catalog: mockCatalog,
       orderDate: '2026-06-01',
     })
-    expect(payloads).toHaveLength(3)
+    expect(payloads).toHaveLength(2)
     expect(payloads[0]).toMatchObject({
       attributionStatus: 'matched',
       customerGroupId: 'grp-zx',
@@ -311,10 +368,6 @@ describe('batchOrderModel', () => {
       shipFromWarehouseKind: 'xsy_port_warehouse',
       shipToLocationId: 'wh-dc',
       arrivalDate: '2026-06-10',
-    })
-    expect(payloads[2]).toMatchObject({
-      attributionStatus: 'pending_attribution',
-      shipFromWarehouseId: 'wh-sh',
     })
   })
 
@@ -365,21 +418,29 @@ describe('batchOrderModel', () => {
     expect(res.rows[0]!.unmatchedHints.shipToLocation).toBe('星双耀上海大仓')
   })
 
-  it('blocks xsy_port_warehouse orders without a resolved customerGroupId while allowing uncontracted orders with explicit group', () => {
+  it('blocks xsy_port_warehouse orders without a resolved customerGroupId while allowing purchase-contracted orders with explicit group', () => {
+    const purchaseNoGroup: PactaContractSummary = {
+      ...mockContracts[1]!,
+      contractId: 'c-buy-no-group',
+      customerGroupId: null,
+      customerGroupName: null,
+    }
     const rowMissingGroup = createEmptyBatchOrderRow({
+      purchaseContractId: 'c-buy-no-group',
       productId: 'prod-16',
       shipFromWarehouseId: 'wh-sh',
     })
     rowMissingGroup.orderedBoxQtyInput = '50'
 
     const rowWithGroup = createEmptyBatchOrderRow({
+      purchaseContractId: 'c-buy-1',
       productId: 'prod-16',
       shipFromWarehouseId: 'wh-sh',
       customerGroupId: 'grp-zx',
     })
     rowWithGroup.orderedBoxQtyInput = '60'
 
-    const summary = validateBatchOrderRows([rowMissingGroup, rowWithGroup], mockContracts, mockCatalog)
+    const summary = validateBatchOrderRows([rowMissingGroup, rowWithGroup], [...mockContracts, purchaseNoGroup], mockCatalog)
     const vMissing = summary.rowsById.get(rowMissingGroup.id)!
     expect(vMissing.isValid).toBe(false)
     expect(vMissing.needsCustomerGroupSelection).toBe(true)
@@ -387,7 +448,7 @@ describe('batchOrderModel', () => {
 
     const vOk = summary.rowsById.get(rowWithGroup.id)!
     expect(vOk.isValid).toBe(true)
-    expect(vOk.attributionMode).toBe('pending_attribution')
+    expect(vOk.attributionMode).toBe('matched')
     expect(vOk.resolvedCustomerGroupId).toBe('grp-zx')
   })
 

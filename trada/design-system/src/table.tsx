@@ -1085,6 +1085,8 @@ export {
   type DataTableFrozenLayout,
   type DataTableHorizontalWindow,
   type DataTableRowClickMeta,
+  type DataTableRowContextMenuConfig,
+  type DataTableRowContextMenuItem,
   type DataTableRowGroupSegment,
   type DataTableRowPopupState,
   type DataTableRowProps,

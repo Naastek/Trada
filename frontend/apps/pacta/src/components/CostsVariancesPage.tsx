@@ -482,7 +482,7 @@ export function CostsVariancesPage({
               rowKey={(vg) => vg.vehicleGroupId}
               stickyFirstColumn
               emptyTitle="暂无可登记运费的车次"
-              emptyMessage="在「提货与运输」中排车后，系统将按车次聚合显示在此。"
+              emptyMessage="在「订单管理」或「制单台」中排车后，系统将按车次聚合显示在此。"
               columns={[
                 {
                   key: 'vehicle',
@@ -712,7 +712,7 @@ export function CostsVariancesPage({
                 rowKey={(c) => c.fulfillmentLineId}
                 stickyFirstColumn
                 emptyTitle="暂无待处理的实收差异"
-                emptyMessage="在「提货与运输」回填实收出现短少或破损时，将自动汇总到此。"
+                emptyMessage="在「订单管理」回填实收出现短少或破损时，将自动汇总到此。"
                 columns={[
                   {
                     key: 'batch',

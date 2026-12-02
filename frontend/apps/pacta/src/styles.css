@@ -34,10 +34,6 @@
   max-width: 132px;
 }
 
-.pacta-centered-header-table > tbody > tr[data-menu-open="true"] > td {
-  background: var(--color-surface-subtle);
-}
-
 .pacta-contract-cell {
   display: flex;
   align-items: center;
@@ -1113,39 +1109,6 @@
 .pacta-batch-paste-modal {
   display: grid;
   gap: 12px;
-}
-
-.pacta-row-context-menu {
-  display: grid;
-  gap: 8px;
-  padding: 10px;
-}
-
-.pacta-row-context-menu__header {
-  display: grid;
-  gap: 2px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--color-border-hairline);
-}
-
-.pacta-row-context-menu__header strong {
-  font-size: 13px;
-  color: var(--color-heading);
-}
-
-.pacta-row-context-menu__header span {
-  font-size: 12px;
-  color: var(--color-text-muted);
-}
-
-.pacta-row-context-menu__actions {
-  display: grid;
-  gap: 6px;
-}
-
-.pacta-row-context-menu__actions > button {
-  justify-content: flex-start;
-  width: 100%;
 }
 
 /* Scheme 01: Left Deal Directory Tree + Right Contract Ledger */

@@ -17,7 +17,6 @@ import {
 import { stripDuplicateSpecificationSuffix } from '@trada/formdesk-domain/productDisplay'
 import { isReadOnlyPreviewActive } from '@trada/shared/browserTransport'
 import { Button, CopyButton, SegmentedControl } from '@trada/ui/controls'
-import { FloatingPopover } from '@trada/ui/floating'
 import { SelectField } from '@trada/ui/form'
 import { PageActions } from '@trada/ui/layout'
 import { ErrorState, LoadingState, MicroStatus } from '@trada/ui/states'
@@ -29,7 +28,7 @@ import {
   TableFilterOptions,
   TableToolbar,
   type DataTableColumn,
-  type DataTableRowClickMeta,
+  type DataTableRowContextMenuItem,
   type TableActiveFilter,
   type TableDateRangeFilterValue,
   type TableViewPresetInput,
@@ -322,12 +321,6 @@ export function ContractsOrdersPage({
   const [quotaFilter, setQuotaFilter] = useState<string[]>([])
   const [createdDateFilter, setCreatedDateFilter] = useState<TableDateRangeFilterValue | null>(null)
   const [tabsActionsSlot, setTabsActionsSlot] = useState<HTMLDivElement | null>(null)
-  const [contextMenu, setContextMenu] = useState<{
-    row: ContractProductRow
-    point: { x: number; y: number }
-    initialFocus: boolean
-  } | null>(null)
-  const contextMenuAnchorRef = useRef<HTMLElement | null>(null)
 
   const newTabSeqRef = useRef(0)
   const newDealTabSeqRef = useRef(0)
@@ -1143,24 +1136,6 @@ export function ContractsOrdersPage({
     setCreatedDateFilter(null)
   }
 
-  const closeContextMenu = useCallback((restoreFocus = true) => {
-    if (!restoreFocus) contextMenuAnchorRef.current = null
-    setContextMenu(null)
-  }, [])
-
-  const openContextMenu = useCallback((row: ContractProductRow, meta: DataTableRowClickMeta) => {
-    const rect = meta.rowElement.getBoundingClientRect()
-    const mouseEvent = meta.trigger === 'pointer' ? (meta.event as { clientX?: number; clientY?: number }) : null
-    const pointerX = mouseEvent && typeof mouseEvent.clientX === 'number' && mouseEvent.clientX > 0 ? mouseEvent.clientX : rect.left + rect.width / 2
-    const pointerY = mouseEvent && typeof mouseEvent.clientY === 'number' && mouseEvent.clientY > 0 ? mouseEvent.clientY : rect.bottom
-    contextMenuAnchorRef.current = meta.rowElement
-    setContextMenu({
-      row,
-      point: { x: pointerX, y: pointerY },
-      initialFocus: meta.trigger === 'keyboard',
-    })
-  }, [])
-
   const ungroupedContractCount = useMemo(
     () => contracts.filter((c) => !c.dealId).length,
     [contracts],
@@ -1560,11 +1535,6 @@ export function ContractsOrdersPage({
     })),
   ]
 
-  const contextMenuContractDeal = contextMenu?.row.contract.dealId
-    ? dealsById.get(contextMenu.row.contract.dealId) ?? null
-    : null
-  const contextMenuDealLocked = Boolean(contextMenuContractDeal && contextMenuContractDeal.status !== 'active')
-
   return (
     <>
       <DocumentTabsBar
@@ -1690,17 +1660,83 @@ export function ContractsOrdersPage({
                     ) : undefined
                   }
                   onRowClick={(row) => openContractTab(row.contract.contractId)}
-                  onRowContextMenu={openContextMenu}
-                  rowPopupState={(row) => ({
-                    hasPopup: 'menu',
-                    expanded: contextMenu?.row.rowKey === row.rowKey,
-                    controls: contextMenu?.row.rowKey === row.rowKey ? 'pacta-contract-row-menu' : undefined,
-                  })}
+                  rowContextMenu={{
+                    exclusiveGroup: 'pacta-row-actions',
+                    title: (row) => resolveContractPrimaryTitle(row.contract),
+                    subtitle: (row) =>
+                      `${row.contract.code} · ${row.contract.contractKind === 'sale' ? '销售合同' : '采购合同'}`,
+                    label: (row) => `合同 ${row.contract.code} 操作`,
+                    items: (row) => {
+                      const rowDeal = row.contract.dealId ? dealsById.get(row.contract.dealId) ?? null : null
+                      const dealLocked = Boolean(rowDeal && rowDeal.status !== 'active')
+                      const items: DataTableRowContextMenuItem[] = [
+                        {
+                          key: 'view',
+                          label: '查看合同详情',
+                          icon: <Eye size={14} aria-hidden="true" />,
+                          onSelect: () => openContractTab(row.contract.contractId),
+                        },
+                        {
+                          key: 'dispatch',
+                          label: '排车制单',
+                          icon: <Truck size={14} aria-hidden="true" />,
+                          onSelect: () => handleLaunchFromContract(row.contract, row.product, 'dispatch'),
+                        },
+                        {
+                          key: 'order',
+                          label: '录入订单',
+                          icon: <Plus size={14} aria-hidden="true" />,
+                          onSelect: () => handleLaunchFromContract(row.contract, row.product, 'order'),
+                        },
+                        {
+                          key: 'edit',
+                          label: '编辑合同',
+                          icon: <Pencil size={14} aria-hidden="true" />,
+                          onSelect: () => openContractTab(row.contract.contractId, { editMode: true }),
+                        },
+                      ]
+                      if (!readOnlyPreview && !dealLocked) {
+                        items.push({
+                          key: 'assign-deal',
+                          label: row.contract.dealId ? '更换所属归组…' : '归入合同归组…',
+                          icon: <FolderInput size={14} aria-hidden="true" />,
+                          onSelect: () => openAssignModalForContract(row.contract),
+                        })
+                      }
+                      if (row.contract.dealId) {
+                        const targetDealId = row.contract.dealId
+                        items.push({
+                          key: 'deal-settings',
+                          label: '打开所属归组设置',
+                          icon: <Settings size={14} aria-hidden="true" />,
+                          onSelect: () => {
+                            setSelectedDealFilter(targetDealId)
+                            openDealSettingsTab(targetDealId)
+                          },
+                        })
+                      }
+                      if (row.contract.dealId && !readOnlyPreview && !dealLocked) {
+                        items.push({
+                          key: 'unassign-deal',
+                          label: '移出当前归组',
+                          icon: <Unlink size={14} aria-hidden="true" />,
+                          onSelect: () => {
+                            void assignContractToDeal(
+                              row.contract.contractId,
+                              resolveContractPrimaryTitle(row.contract),
+                              row.contract.dealId ?? null,
+                              null,
+                            )
+                          },
+                        })
+                      }
+                      return items
+                    },
+                  }}
                   getRowProps={(row) => {
                     const rowDeal = row.contract.dealId ? dealsById.get(row.contract.dealId) : null
                     const canDrag = !readOnlyPreview && (!rowDeal || rowDeal.status === 'active')
                     return {
-                      'data-menu-open': contextMenu?.row.rowKey === row.rowKey ? true : undefined,
                       draggable: canDrag,
                       onDragStart: canDrag
                         ? (event) => {
@@ -1713,130 +1749,6 @@ export function ContractsOrdersPage({
                   columns={tableColumns}
                 />
               )}
-
-              <FloatingPopover
-                id="pacta-contract-row-menu"
-                className="pacta-row-context-menu"
-                exclusiveGroup="pacta-row-actions"
-                anchorPoint={contextMenu?.point ?? { x: 0, y: 0 }}
-                open={Boolean(contextMenu)}
-                initialFocus={Boolean(contextMenu?.initialFocus)}
-                returnFocusRef={contextMenuAnchorRef}
-                mobileSheet
-                role="menu"
-                width={236}
-                label={contextMenu ? `合同 ${contextMenu.row.contract.code} 操作` : '合同操作'}
-                onClose={() => closeContextMenu(true)}
-              >
-                {contextMenu ? (
-                  <>
-                    <div className="pacta-row-context-menu__header">
-                      <strong>{resolveContractPrimaryTitle(contextMenu.row.contract)}</strong>
-                      <span>
-                        {contextMenu.row.contract.code} · {contextMenu.row.contract.contractKind === 'sale' ? '销售合同' : '采购合同'}
-                      </span>
-                    </div>
-                    <div className="pacta-row-context-menu__actions">
-                      <Button
-                        role="menuitem"
-                        variant="secondary"
-                        icon={<Eye size={14} aria-hidden="true" />}
-                        onClick={() => {
-                          const targetId = contextMenu.row.contract.contractId
-                          closeContextMenu(false)
-                          openContractTab(targetId)
-                        }}
-                      >
-                        查看合同详情
-                      </Button>
-                      <Button
-                        role="menuitem"
-                        variant="secondary"
-                        icon={<Truck size={14} aria-hidden="true" />}
-                        onClick={() => {
-                          const target = contextMenu.row
-                          closeContextMenu(false)
-                          handleLaunchFromContract(target.contract, target.product, 'dispatch')
-                        }}
-                      >
-                        排车制单
-                      </Button>
-                      <Button
-                        role="menuitem"
-                        variant="secondary"
-                        icon={<Plus size={14} aria-hidden="true" />}
-                        onClick={() => {
-                          const target = contextMenu.row
-                          closeContextMenu(false)
-                          handleLaunchFromContract(target.contract, target.product, 'order')
-                        }}
-                      >
-                        录入订单
-                      </Button>
-                      <Button
-                        role="menuitem"
-                        variant="secondary"
-                        icon={<Pencil size={14} aria-hidden="true" />}
-                        onClick={() => {
-                          const targetId = contextMenu.row.contract.contractId
-                          closeContextMenu(false)
-                          openContractTab(targetId, { editMode: true })
-                        }}
-                      >
-                        编辑合同
-                      </Button>
-                      {!readOnlyPreview && !contextMenuDealLocked ? (
-                        <Button
-                          role="menuitem"
-                          variant="secondary"
-                          icon={<FolderInput size={14} aria-hidden="true" />}
-                          onClick={() => {
-                            const target = contextMenu.row.contract
-                            closeContextMenu(false)
-                            openAssignModalForContract(target)
-                          }}
-                        >
-                          {contextMenu.row.contract.dealId ? '更换所属归组…' : '归入合同归组…'}
-                        </Button>
-                      ) : null}
-                      {contextMenu.row.contract.dealId ? (
-                        <Button
-                          role="menuitem"
-                          variant="secondary"
-                          icon={<Settings size={14} aria-hidden="true" />}
-                          onClick={() => {
-                            const targetDealId = contextMenu.row.contract.dealId!
-                            closeContextMenu(false)
-                            setSelectedDealFilter(targetDealId)
-                            openDealSettingsTab(targetDealId)
-                          }}
-                        >
-                          打开所属归组设置
-                        </Button>
-                      ) : null}
-                      {contextMenu.row.contract.dealId && !readOnlyPreview && !contextMenuDealLocked ? (
-                        <Button
-                          role="menuitem"
-                          variant="secondary"
-                          icon={<Unlink size={14} aria-hidden="true" />}
-                          onClick={() => {
-                            const target = contextMenu.row.contract
-                            closeContextMenu(false)
-                            void assignContractToDeal(
-                              target.contractId,
-                              resolveContractPrimaryTitle(target),
-                              target.dealId ?? null,
-                              null,
-                            )
-                          }}
-                        >
-                          移出当前归组
-                        </Button>
-                      ) : null}
-                    </div>
-                  </>
-                ) : null}
-              </FloatingPopover>
             </section>
           </div>
         </Page>

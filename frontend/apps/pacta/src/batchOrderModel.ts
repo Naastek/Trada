@@ -636,6 +636,7 @@ export function parseExcelPasteToBatchRows(
     catalog: PactaCatalog
     contracts: PactaContractSummary[]
     defaults?: {
+      purchaseContractId?: string
       saleContractId?: string
       shipFromWarehouseId?: string
     }
@@ -727,7 +728,8 @@ export function parseExcelPasteToBatchRows(
       if (matchedContract) {
         activeSaleContract = matchedContract
         row.saleContractId = matchedContract.contractId
-        row.purchaseContractId = resolveAutoPairedPurchaseContractId(matchedContract, contracts)
+        row.purchaseContractId =
+          resolveAutoPairedPurchaseContractId(matchedContract, contracts) || defaults?.purchaseContractId || ''
         row.customerGroupId = matchedContract.customerGroupId ?? ''
         row.customerEntityId = matchedContract.counterpartyEntityIds[0] ?? ''
       } else {
@@ -741,9 +743,17 @@ export function parseExcelPasteToBatchRows(
     } else if (defaultSaleContract) {
       activeSaleContract = defaultSaleContract
       row.saleContractId = defaultSaleContract.contractId
-      row.purchaseContractId = resolveAutoPairedPurchaseContractId(defaultSaleContract, contracts)
+      row.purchaseContractId =
+        resolveAutoPairedPurchaseContractId(defaultSaleContract, contracts) || defaults?.purchaseContractId || ''
       row.customerGroupId = defaultSaleContract.customerGroupId ?? ''
       row.customerEntityId = defaultSaleContract.counterpartyEntityIds[0] ?? ''
+    } else if (defaults?.purchaseContractId) {
+      row.purchaseContractId = defaults.purchaseContractId
+      const defaultPurchaseContract =
+        contracts.find((c) => c.contractId === defaults.purchaseContractId) ?? null
+      if (!row.customerGroupId && defaultPurchaseContract?.customerGroupId) {
+        row.customerGroupId = defaultPurchaseContract.customerGroupId
+      }
     }
 
     // 2. Product
@@ -872,7 +882,7 @@ export function validateBatchOrderRows(
   let validCount = 0
   let errorRowCount = 0
   let warningRowCount = 0
-  let pendingAttributionCount = 0
+  const pendingAttributionCount = 0
   let totalBoxQty = 0
   let totalTon = 0
 
@@ -926,8 +936,10 @@ export function validateBatchOrderRows(
 
     const saleContract = row.saleContractId ? contractById.get(row.saleContractId) ?? null : null
     const purchaseContract = row.purchaseContractId ? contractById.get(row.purchaseContractId) ?? null : null
-    const attributionMode: 'matched' | 'pending_attribution' =
-      saleContract || purchaseContract ? 'matched' : 'pending_attribution'
+    if (!purchaseContract) {
+      errors.push('请选择上游采购合同')
+    }
+    const attributionMode: 'matched' | 'pending_attribution' = 'matched'
 
     const { groupId: resolvedCustomerGroupId, ambiguous: groupAmbiguous } = resolveRowCustomerGroup(
       row,
@@ -947,12 +959,8 @@ export function validateBatchOrderRows(
       )
     }
 
-    if (attributionMode === 'pending_attribution') {
-      warnings.push('未选合同，保存后进入「待归属单据」')
-    }
-
     if (row.unmatchedHints.saleContract && !row.saleContractId) {
-      warnings.push(`合同「${row.unmatchedHints.saleContract}」未匹配，已暂按待归属处理`)
+      warnings.push(`销售合同「${row.unmatchedHints.saleContract}」未匹配，已暂按不绑销售合同处理`)
     }
     if (row.unmatchedHints.shipFromWarehouse && !row.shipFromWarehouseId) {
       warnings.push(`发货大仓「${row.unmatchedHints.shipFromWarehouse}」未唯一匹配，请手动选定大仓`)
@@ -968,17 +976,19 @@ export function validateBatchOrderRows(
 
     let overQuotaBoxQty = 0
     let remainingAfterRow: number | null = null
-    if (saleContract && product && orderedBoxQty !== null) {
-      const progress = saleContract.productProgress.find((p) => p.productId === product.id)
+    const quotaCheckContract = purchaseContract ?? saleContract
+    if (quotaCheckContract && product && orderedBoxQty !== null) {
+      const progress = quotaCheckContract.productProgress.find((p) => p.productId === product.id)
+      const contractLabel = quotaCheckContract.contractKind === 'purchase' ? '采购合同' : '销售合同'
       if (!progress) {
-        warnings.push('所选销售合同未约定该产品，请确认合同归属')
+        warnings.push(`所选${contractLabel}未约定该产品，请确认合同归属`)
       } else if (!progress.isFrameworkUnlimited && progress.remainingAvailableQty != null) {
         const tonContract = isTonUnit(progress.agreedUnit)
         const effectiveUnitWeightKg = product.unitWeightKg ?? progress.unitWeightKg
         if (tonContract && (!effectiveUnitWeightKg || effectiveUnitWeightKg <= 0)) {
           warnings.push('吨位合同缺少单箱净重，无法换算箱数余量')
         } else {
-          const key = `${saleContract.contractId}:${product.id}`
+          const key = `${quotaCheckContract.contractId}:${product.id}`
           const usedBefore = cumulativeByContractProduct.get(key) ?? 0
           const nextUsed = usedBefore + orderedBoxQty
           cumulativeByContractProduct.set(key, nextUsed)
@@ -990,7 +1000,7 @@ export function validateBatchOrderRows(
           remainingAfterRow = availableBoxes - nextUsed
           if (remainingAfterRow < 0) {
             overQuotaBoxQty = Math.abs(remainingAfterRow)
-            warnings.push(`超发 ${overQuotaBoxQty} ${product.packageUnit || '箱'}`)
+            warnings.push(`${contractLabel}超发 ${overQuotaBoxQty} ${product.packageUnit || '箱'}`)
           }
         }
       }
@@ -1004,9 +1014,6 @@ export function validateBatchOrderRows(
     const isValid = errors.length === 0
     if (isValid) {
       validCount += 1
-      if (attributionMode === 'pending_attribution') {
-        pendingAttributionCount += 1
-      }
       if (orderedBoxQty !== null) {
         totalBoxQty += orderedBoxQty
       }
@@ -1074,6 +1081,7 @@ export function buildBatchOrderPayloads(input: {
 
     const saleContract = row.saleContractId ? contractById.get(row.saleContractId) ?? null : null
     const purchaseContract = row.purchaseContractId ? contractById.get(row.purchaseContractId) ?? null : null
+    if (!purchaseContract) continue
     const shipFrom = row.shipFromWarehouseId ? locationById.get(row.shipFromWarehouseId) ?? null : null
     const shipTo = row.shipToLocationId ? locationById.get(row.shipToLocationId) ?? null : null
 

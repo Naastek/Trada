@@ -601,6 +601,9 @@ export function buildPactaOrderPayloadFromDraft(input: {
   if (activeLines.length === 0) {
     return { payload: null, error: '请至少选择产品并填写正整数件数/箱数' }
   }
+  if (!purchaseContract) {
+    return { payload: null, error: '请先选择上游采购合同' }
+  }
 
   const shipFromName = draft.pickupWarehouseName.trim()
   const matchedShipFrom = shipFromName
@@ -662,24 +665,14 @@ export function buildPactaOrderPayloadFromDraft(input: {
     }
   })
 
-  const overflowReasons: string[] = []
   if (useSingleLineSplit && purchaseSplitPreview && purchaseSplitPreview.overflowPendingBoxQty > 0) {
-    overflowReasons.push(`上游采购合同尾量超出 ${purchaseSplitPreview.overflowPendingBoxQty} 箱`)
+    return {
+      payload: null,
+      error: `上游采购合同余量不足（超出 ${purchaseSplitPreview.overflowPendingBoxQty} 箱），请先补充或续签采购合同，或调减发运数量`,
+    }
   }
-  if (useSingleLineSplit && saleSplitPreview && saleSplitPreview.overflowPendingBoxQty > 0) {
-    overflowReasons.push(`下游销售合同尾量超出 ${saleSplitPreview.overflowPendingBoxQty} 箱`)
-  }
-  const hasContracts = Boolean(purchaseContract || saleContract)
-  const attributionStatus = !hasContracts
-    ? 'pending_attribution'
-    : overflowReasons.length > 0
-      ? 'pending_attribution'
-      : 'matched'
-  const attributionReason = !hasContracts
-    ? '制单台未绑定采销合同，待人工归属'
-    : overflowReasons.length > 0
-      ? `${overflowReasons.join('；')}，待续签新合同建档后归属`
-      : null
+  const attributionStatus = 'matched'
+  const attributionReason = null
 
   const customerGroupId =
     saleContract?.customerGroupId ??

@@ -54,6 +54,7 @@ export function BatchOrderEntryPanel({
   onSaved: (result: { createdCount: number; pendingAttributionCount: number }) => void
 }) {
   const [rows, setRows] = useState<BatchOrderDraftRow[]>(createInitialRows)
+  const [defaultPurchaseContractId, setDefaultPurchaseContractId] = useState('')
   const [defaultSaleContractId, setDefaultSaleContractId] = useState('')
   const [defaultShipFromWarehouseId, setDefaultShipFromWarehouseId] = useState('')
   const [orderDate, setOrderDate] = useState(todayDateString)
@@ -68,6 +69,10 @@ export function BatchOrderEntryPanel({
   const [checkPopoverOpen, setCheckPopoverOpen] = useState(false)
   const checkTriggerRef = useRef<HTMLButtonElement>(null)
 
+  const activePurchaseContracts = useMemo(
+    () => contracts.filter((c) => c.contractKind === 'purchase' && c.status === 'active'),
+    [contracts],
+  )
   const activeSaleContracts = useMemo(
     () => contracts.filter((c) => c.contractKind === 'sale' && c.status === 'active'),
     [contracts],
@@ -86,6 +91,21 @@ export function BatchOrderEntryPanel({
         searchText: `${g.name} ${g.code ?? ''}`,
       })),
     [catalog.groups],
+  )
+
+  const purchaseContractOptions = useMemo(
+    () =>
+      activePurchaseContracts.map((c) => {
+        const ref = c.title || c.code
+        const party = c.counterpartyEntityNames[0] || c.title
+        const rem = formatContractRemaining(c, '')
+        return {
+          value: c.contractId,
+          label: `${ref} · ${party}（${rem}）`,
+          searchText: `${ref} ${c.code} ${c.title} ${party} ${c.customerGroupName ?? ''}`,
+        }
+      }),
+    [activePurchaseContracts],
   )
 
   const saleContractOptions = useMemo(
@@ -163,15 +183,32 @@ export function BatchOrderEntryPanel({
       catalog,
       contracts,
       defaults: {
+        purchaseContractId: defaultPurchaseContractId || undefined,
         saleContractId: defaultSaleContractId || undefined,
         shipFromWarehouseId: defaultShipFromWarehouseId || undefined,
       },
       skipReceivedRows,
     })
-  }, [pasteText, catalog, contracts, defaultSaleContractId, defaultShipFromWarehouseId, skipReceivedRows])
+  }, [pasteText, catalog, contracts, defaultPurchaseContractId, defaultSaleContractId, defaultShipFromWarehouseId, skipReceivedRows])
 
   const updateRow = (rowId: string, updater: (row: BatchOrderDraftRow) => BatchOrderDraftRow) => {
     setRows((prev) => prev.map((row) => (row.id === rowId ? updater(row) : row)))
+  }
+
+  const handlePurchaseContractChange = (rowId: string, purchaseContractId: string) => {
+    const contract = purchaseContractId ? contractById.get(purchaseContractId) ?? null : null
+    updateRow(rowId, (row) => {
+      const nextGroupId = row.customerGroupId || contract?.customerGroupId || ''
+      const nextProductId =
+        row.productId ||
+        (contract && contract.productProgress.length === 1 ? contract.productProgress[0]!.productId : '')
+      return {
+        ...row,
+        purchaseContractId,
+        customerGroupId: nextGroupId,
+        productId: nextProductId,
+      }
+    })
   }
 
   const handleSaleContractChange = (rowId: string, saleContractId: string) => {
@@ -188,7 +225,7 @@ export function BatchOrderEntryPanel({
       return {
         ...row,
         saleContractId,
-        purchaseContractId: pairedPurchaseId,
+        purchaseContractId: pairedPurchaseId || row.purchaseContractId,
         customerGroupId: nextGroupId,
         customerEntityId: nextCustomerId,
         productId: nextProductId,
@@ -257,19 +294,24 @@ export function BatchOrderEntryPanel({
   }
 
   const handleAddRow = () => {
-    const defaultContract = defaultSaleContractId ? contractById.get(defaultSaleContractId) ?? null : null
+    const defaultSaleContract = defaultSaleContractId ? contractById.get(defaultSaleContractId) ?? null : null
+    const effectivePurchaseId =
+      defaultPurchaseContractId || resolveAutoPairedPurchaseContractId(defaultSaleContract, contracts)
+    const defaultPurchaseContract = effectivePurchaseId ? contractById.get(effectivePurchaseId) ?? null : null
     const singleProdId =
-      defaultContract && defaultContract.productProgress.length === 1
-        ? defaultContract.productProgress[0]!.productId
-        : ''
+      defaultPurchaseContract && defaultPurchaseContract.productProgress.length === 1
+        ? defaultPurchaseContract.productProgress[0]!.productId
+        : defaultSaleContract && defaultSaleContract.productProgress.length === 1
+          ? defaultSaleContract.productProgress[0]!.productId
+          : ''
     setRows((prev) => [
       ...prev,
       createEmptyBatchOrderRow({
         saleContractId: defaultSaleContractId,
-        purchaseContractId: resolveAutoPairedPurchaseContractId(defaultContract, contracts),
+        purchaseContractId: effectivePurchaseId,
         productId: singleProdId,
         shipFromWarehouseId: defaultShipFromWarehouseId,
-        customerEntityId: defaultContract?.counterpartyEntityIds[0] ?? '',
+        customerEntityId: defaultSaleContract?.counterpartyEntityIds[0] ?? '',
       }),
     ])
   }
@@ -298,10 +340,11 @@ export function BatchOrderEntryPanel({
   }
 
   const handleApplyDefaultsToEmpty = () => {
-    if (!defaultSaleContractId && !defaultShipFromWarehouseId) {
-      toast('请先在上方选择默认销售合同或默认发货大仓', 'info')
+    if (!defaultPurchaseContractId && !defaultSaleContractId && !defaultShipFromWarehouseId) {
+      toast('请先在上方选择默认采购合同、销售合同或发货大仓', 'info')
       return
     }
+    const defaultPurchase = defaultPurchaseContractId ? contractById.get(defaultPurchaseContractId) ?? null : null
     const defaultContract = defaultSaleContractId ? contractById.get(defaultSaleContractId) ?? null : null
     const pairedPurchaseId = resolveAutoPairedPurchaseContractId(defaultContract, contracts)
     const defaultWh = catalog.shipFromWarehouses.find((w) => w.id === defaultShipFromWarehouseId)
@@ -311,9 +354,21 @@ export function BatchOrderEntryPanel({
         if (isRowBlank(row)) return row
         let changed = false
         const next = { ...row }
+        if (defaultPurchaseContractId && !row.purchaseContractId) {
+          next.purchaseContractId = defaultPurchaseContractId
+          if (!next.customerGroupId && defaultPurchase?.customerGroupId) {
+            next.customerGroupId = defaultPurchase.customerGroupId
+          }
+          if (!next.productId && defaultPurchase?.productProgress.length === 1) {
+            next.productId = defaultPurchase.productProgress[0]!.productId
+          }
+          changed = true
+        }
         if (defaultSaleContractId && !row.saleContractId) {
           next.saleContractId = defaultSaleContractId
-          next.purchaseContractId = pairedPurchaseId
+          if (!next.purchaseContractId && pairedPurchaseId) {
+            next.purchaseContractId = pairedPurchaseId
+          }
           if (!next.customerEntityId && defaultContract?.counterpartyEntityIds[0]) {
             next.customerEntityId = defaultContract.counterpartyEntityIds[0]
           }
@@ -425,13 +480,7 @@ export function BatchOrderEntryPanel({
     setSaving(true)
     try {
       const result = await api.createOrdersBatch(payloads)
-      const matchedCount = result.createdCount - result.pendingAttributionCount
-      const detailParts: string[] = []
-      if (matchedCount > 0) detailParts.push(`${matchedCount} 笔已归属合同`)
-      if (result.pendingAttributionCount > 0) detailParts.push(`${result.pendingAttributionCount} 笔进入待归属单据`)
-      toast(
-        `已批量保存 ${result.createdCount} 笔待排车订单（${detailParts.join('、')}），已同步 Stoka 预测`,
-      )
+      toast(`已批量保存 ${result.createdCount} 笔待排车订单，已同步 Stoka 预测`)
       setRows(createInitialRows())
       setCheckPopoverOpen(false)
       onSaved({
@@ -464,8 +513,17 @@ export function BatchOrderEntryPanel({
         <div className="pacta-batch-rail" role="group" aria-label="批量录单默认项与粘贴工具">
           <div className="pacta-batch-rail__defaults">
             <ChoiceSelectControl
+              ariaLabel="默认采购合同"
+              allLabel="默认采购合同 *"
+              label="默认采购合同"
+              options={purchaseContractOptions}
+              rootClassName="pacta-batch-default-select"
+              selectedValues={defaultPurchaseContractId ? [defaultPurchaseContractId] : []}
+              onSelectedValuesChange={(vals) => setDefaultPurchaseContractId(vals[0] ?? '')}
+            />
+            <ChoiceSelectControl
               ariaLabel="默认销售合同"
-              allLabel="默认合同：逐行选择 / 待归属"
+              allLabel="默认销售合同（可选）"
               label="默认销售合同"
               options={saleContractOptions}
               rootClassName="pacta-batch-default-select"
@@ -491,7 +549,7 @@ export function BatchOrderEntryPanel({
             <Button
               variant="secondary"
               icon={<Wand2 size={13} aria-hidden="true" />}
-              disabled={!defaultSaleContractId && !defaultShipFromWarehouseId}
+              disabled={!defaultPurchaseContractId && !defaultSaleContractId && !defaultShipFromWarehouseId}
               onClick={handleApplyDefaultsToEmpty}
             >
               填入空行
@@ -526,6 +584,7 @@ export function BatchOrderEntryPanel({
             <thead>
               <tr>
                 <th className="pacta-batch-col--idx">#</th>
+                <th className="pacta-batch-col--contract">采购合同 *</th>
                 <th className="pacta-batch-col--contract">销售合同（可空）</th>
                 <th className="pacta-batch-col--product">产品 *</th>
                 <th className="pacta-batch-col--qty">订单箱数 *</th>
@@ -560,8 +619,20 @@ export function BatchOrderEntryPanel({
                     <td className="pacta-batch-col--contract">
                       <div className="pacta-batch-cell">
                         <ChoiceSelectControl
+                          ariaLabel={`第 ${idx + 1} 行采购合同`}
+                          allLabel="选择采购合同 *"
+                          label="采购合同"
+                          options={purchaseContractOptions}
+                          selectedValues={row.purchaseContractId ? [row.purchaseContractId] : []}
+                          onSelectedValuesChange={(vals) => handlePurchaseContractChange(row.id, vals[0] ?? '')}
+                        />
+                      </div>
+                    </td>
+                    <td className="pacta-batch-col--contract">
+                      <div className="pacta-batch-cell">
+                        <ChoiceSelectControl
                           ariaLabel={`第 ${idx + 1} 行销售合同`}
-                          allLabel="暂不绑合同（待归属）"
+                          allLabel="不绑销售合同（可选）"
                           label="销售合同"
                           options={saleContractOptions}
                           selectedValues={row.saleContractId ? [row.saleContractId] : []}
@@ -721,8 +792,6 @@ export function BatchOrderEntryPanel({
                         <MicroStatus tone="danger">{rowVal.errors[0]}</MicroStatus>
                       ) : rowVal.overQuotaBoxQty > 0 ? (
                         <MicroStatus tone="warning">超发 {rowVal.overQuotaBoxQty}</MicroStatus>
-                      ) : rowVal.attributionMode === 'pending_attribution' ? (
-                        <MicroStatus tone="info">待归属</MicroStatus>
                       ) : (
                         <MicroStatus tone="ok">就绪</MicroStatus>
                       )}
@@ -767,7 +836,7 @@ export function BatchOrderEntryPanel({
               ? '可直接逐行填写，或粘贴 Excel 排期区域'
               : `有效 ${validation.validCount} / ${validation.nonBlankCount} 笔 · 合计 ${formatBoxQty(validation.totalBoxQty, '箱')}${
                   validation.totalTon > 0 ? ` / ${formatTonQty(validation.totalTon)} 吨` : ''
-                }${validation.pendingAttributionCount > 0 ? ` · ${validation.pendingAttributionCount} 笔待归属` : ''}`}
+                }`}
           </span>
         </div>
 

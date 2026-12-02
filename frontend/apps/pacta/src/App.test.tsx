@@ -604,21 +604,22 @@ describe('Pacta App workspace', () => {
       ]),
     )
 
-    // Entry 2: Navigate to 提货与运输 and click「去制单台」-> jumps to blank 制单台
-    await user.click(screen.getAllByRole('button', { name: /提货与运输/ })[0]!)
+    // Entry 2: Navigate to 订单管理 and click「去制单台」-> jumps to blank 制单台
+    await user.click(screen.getAllByRole('button', { name: /订单管理/ })[0]!)
     const startBtn = await screen.findByRole('button', { name: '去制单台' })
     await user.click(startBtn)
     expect(await screen.findByRole('heading', { level: 1, name: '制单台' })).toBeInTheDocument()
   })
 
-  it('keeps the current page selected when the app reloads via URL query', async () => {
+  it('keeps the current page selected when the app reloads via URL query and silently redirects legacy dispatch/pending views', async () => {
     window.history.replaceState(null, '', '/trada/pacta/?view=dispatch')
     render(<App />)
 
-    expect(await screen.findByText('PD-000001')).toBeInTheDocument()
-    expect(window.location.search).toContain('view=dispatch')
-    const dispatchNav = screen.getAllByRole('button', { name: /提货与运输/ })[0]
-    expect(dispatchNav).toHaveAttribute('aria-current', 'page')
+    expect(await screen.findByRole('heading', { level: 1, name: '订单管理' })).toBeInTheDocument()
+    const ordersNav = screen.getAllByRole('button', { name: /订单管理/ })[0]
+    expect(ordersNav).toHaveAttribute('aria-current', 'page')
+    expect(screen.queryByRole('button', { name: /提货与运输/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /待归属单据/ })).not.toBeInTheDocument()
   })
 
   it('switches to Preferences and admin Pacta Settings from the bottom sidebar tray', async () => {

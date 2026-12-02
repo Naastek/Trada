@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
-import { CheckCircle2, FileText, Paperclip, Plus, RefreshCw, Truck } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, FileText, Layers, Paperclip, Plus, RefreshCw, Trash2, Truck } from 'lucide-react'
+import { Checkbox } from '@trada/ui/checkbox'
 import { Button, CopyButton, SegmentedControl, TextAction } from '@trada/ui/controls'
-import { PageActions, TableActions } from '@trada/ui/layout'
+import { PageActions } from '@trada/ui/layout'
 import { ErrorState, LoadingState, MicroStatus } from '@trada/ui/states'
 import { Page, useConfirmDialog } from '@trada/ui/surfaces'
 import {
@@ -9,12 +10,14 @@ import {
   TableFilterOptions,
   TableToolbar,
   type DataTableColumn,
+  type DataTableRowContextMenuItem,
   type TableActiveFilter,
   type TableViewPresetInput,
 } from '@trada/ui/table'
 import { DocumentTabsBar, type WorkspaceTab } from '@trada/ui/workspaceTabs'
 import { api, ApiError, toast } from '../api'
 import { getContractsCache } from '../dataCache'
+import { todayDateString } from '../draftBuilder'
 import type {
   PactaCatalog,
   PactaContractOrderItem,
@@ -71,12 +74,14 @@ export function OrdersPage({
   refreshKey = 0,
   onLaunchOrderEntry,
   onOpenDispatchBatch,
+  onOpenVariances,
   onDataChanged,
 }: {
   catalog: PactaCatalog
   refreshKey?: number
   onLaunchOrderEntry: (launch: OrderEntryLaunch) => void
   onOpenDispatchBatch: (batchId: string) => void
+  onOpenVariances?: () => void
   onDataChanged: () => void
 }) {
   const ordersCache = getContractsCache('all', 'active')
@@ -85,6 +90,7 @@ export function OrdersPage({
   const [error, setError] = useState('')
   const [kindFilter, setKindFilter] = useState<ContractKindFilter>('all')
   const [statusFilter, setStatusFilter] = useState<string[]>([])
+  const [selectedBatchIds, setSelectedBatchIds] = useState<string[]>([])
   const [batchTabOpen, setBatchTabOpen] = useState(false)
   const [batchTabDirty, setBatchTabDirty] = useState(false)
   const [activeTab, setActiveTab] = useState<OrdersViewTab>('list')
@@ -196,6 +202,29 @@ export function OrdersPage({
     }
   }
 
+  const handleQuickFullReceipt = async (order: PactaContractOrderItem) => {
+    const qty = order.lineOrderedBoxQty ?? order.allocatedOrderedBoxQty
+    try {
+      await api.recordReceipt(order.fulfillmentLineId, {
+        receivedBoxQty: qty,
+        actualReceivedDate: todayDateString(),
+        varianceDisposition: 'keep_open',
+      })
+      toast(`已确认足额实收 ${qty} ${order.packageUnit}（${order.batchCode}）`)
+      await loadContracts()
+      onDataChanged()
+    } catch (cause) {
+      toast(cause instanceof ApiError ? cause.message : '实收确认失败', 'error')
+    }
+  }
+
+  const pendingSelectedBatchIds = useMemo(() => {
+    const validPending = new Set(
+      rows.filter(({ order }) => order.pickupStatus === 'pending_pickup').map(({ order }) => order.dispatchBatchId),
+    )
+    return selectedBatchIds.filter((id) => validPending.has(id))
+  }, [rows, selectedBatchIds])
+
   const resetAllFilters = () => {
     setStatusFilter([])
   }
@@ -247,6 +276,21 @@ export function OrdersPage({
         actions={
           activeTab === 'list' ? (
             <PageActions>
+              {pendingSelectedBatchIds.length >= 2 ? (
+                <Button
+                  variant="primary"
+                  icon={<Layers size={14} aria-hidden="true" />}
+                  onClick={() =>
+                    onLaunchOrderEntry({
+                      mode: 'from_batch',
+                      batchId: pendingSelectedBatchIds[0]!,
+                      mergeBatchIds: pendingSelectedBatchIds.slice(1),
+                    })
+                  }
+                >
+                  拼车派单制单 ({pendingSelectedBatchIds.length})
+                </Button>
+              ) : null}
               <Button
                 variant="primary"
                 icon={<Plus size={14} aria-hidden="true" />}
@@ -323,21 +367,42 @@ export function OrdersPage({
                 key: 'batch',
                 title: '批次号',
                 width: 'identity',
-                minWidth: 148,
+                minWidth: 168,
                 required: true,
                 groupable: false,
                 getValue: ({ order }) => order.batchCode,
-                render: ({ order }) => (
-                  <div className="pacta-cell-stack">
-                    <span className="pacta-code-inline">
-                      <span className="pacta-row-code">{order.batchCode}</span>
-                      <CopyButton iconOnly label={`复制批次号 ${order.batchCode}`} value={order.batchCode} />
-                    </span>
-                    {order.allocationMode === 'cross_contract_split' ? (
-                      <MicroStatus tone="warning">跨合同拆分</MicroStatus>
-                    ) : null}
-                  </div>
-                ),
+                render: ({ order }) => {
+                  const isPendingPickup = order.pickupStatus === 'pending_pickup'
+                  const checked = selectedBatchIds.includes(order.dispatchBatchId)
+                  return (
+                    <div className="pacta-contract-cell">
+                      {isPendingPickup ? (
+                        <Checkbox
+                          ariaLabel={`选择批次 ${order.batchCode} 参与拼车`}
+                          checked={checked}
+                          onCheckedChange={(next) =>
+                            setSelectedBatchIds((prev) =>
+                              next
+                                ? prev.includes(order.dispatchBatchId)
+                                  ? prev
+                                  : [...prev, order.dispatchBatchId]
+                                : prev.filter((id) => id !== order.dispatchBatchId),
+                            )
+                          }
+                        />
+                      ) : null}
+                      <div className="pacta-cell-stack">
+                        <span className="pacta-code-inline">
+                          <span className="pacta-row-code">{order.batchCode}</span>
+                          <CopyButton iconOnly label={`复制批次号 ${order.batchCode}`} value={order.batchCode} />
+                        </span>
+                        {order.allocationMode === 'cross_contract_split' ? (
+                          <MicroStatus tone="warning">跨合同拆分</MicroStatus>
+                        ) : null}
+                      </div>
+                    </div>
+                  )
+                },
               },
               {
                 key: 'status',
@@ -506,48 +571,70 @@ export function OrdersPage({
                   )
                 },
               },
-              {
-                key: 'actions',
-                title: '操作',
-                width: 'wide-actions',
-                minWidth: 220,
-                align: 'right',
-                pinnedEnd: true,
-                resizable: false,
-                render: ({ contract, order }) => {
-                  const isReceived = order.receiptStatus !== 'pending_receipt'
-                  return (
-                    <TableActions>
-                      <TextAction
-                        icon={
-                          isReceived ? (
-                            <Paperclip size={13} aria-hidden="true" />
-                          ) : (
-                            <CheckCircle2 size={13} aria-hidden="true" />
-                          )
-                        }
-                        onClick={() => openReceiptModalForOrder(contract, order)}
-                      >
-                        {isReceived ? '签收单/实收' : '确认实收'}
-                      </TextAction>
-                      <TextAction
-                        muted
-                        icon={<Truck size={13} aria-hidden="true" />}
-                        onClick={() => onOpenDispatchBatch(order.dispatchBatchId)}
-                      >
-                        {order.pickupStatus === 'pending_pickup' ? '排车制单' : '提货详情'}
-                      </TextAction>
-                      <TextAction
-                        danger
-                        onClick={() => void handleCancelBatch(order.dispatchBatchId, order.batchCode)}
-                      >
-                        作废
-                      </TextAction>
-                    </TableActions>
-                  )
-                },
-              },
               ] satisfies DataTableColumn<OrderRow>[]}
+              rowContextMenu={{
+                exclusiveGroup: 'pacta-row-actions',
+                title: ({ order }) => order.batchCode,
+                subtitle: ({ contract, order }) => `${order.productName} · ${contract.title || contract.code}`,
+                label: ({ order }) => `批次 ${order.batchCode} 操作`,
+                items: ({ contract, order }) => {
+                  const items: DataTableRowContextMenuItem[] = []
+                  if (order.pickupStatus === 'pending_pickup') {
+                    items.push({
+                      key: 'dispatch',
+                      label: '排车制单',
+                      icon: <Truck size={14} aria-hidden="true" />,
+                      onSelect: () => onOpenDispatchBatch(order.dispatchBatchId),
+                    })
+                  } else {
+                    if (order.receiptStatus === 'pending_receipt') {
+                      items.push(
+                        {
+                          key: 'quick-receipt',
+                          label: '足额实收',
+                          icon: <CheckCircle2 size={14} aria-hidden="true" />,
+                          onSelect: () => void handleQuickFullReceipt(order),
+                        },
+                        {
+                          key: 'receipt-modal',
+                          label: '实收/签收单',
+                          icon: <Paperclip size={14} aria-hidden="true" />,
+                          onSelect: () => openReceiptModalForOrder(contract, order),
+                        },
+                      )
+                    } else {
+                      items.push({
+                        key: 'receipt-modal',
+                        label: '签收单/实收',
+                        icon: <Paperclip size={14} aria-hidden="true" />,
+                        onSelect: () => openReceiptModalForOrder(contract, order),
+                      })
+                    }
+                    items.push({
+                      key: 'workbench',
+                      label: '进制单台',
+                      icon: <FileText size={14} aria-hidden="true" />,
+                      onSelect: () => onOpenDispatchBatch(order.dispatchBatchId),
+                    })
+                    if (onOpenVariances && (order.varianceBoxQty ?? 0) > 0) {
+                      items.push({
+                        key: 'variances',
+                        label: '处理货损',
+                        icon: <AlertTriangle size={14} aria-hidden="true" />,
+                        onSelect: () => onOpenVariances(),
+                      })
+                    }
+                  }
+                  items.push({
+                    key: 'cancel-batch',
+                    label: '作废批次',
+                    icon: <Trash2 size={14} aria-hidden="true" />,
+                    variant: 'danger',
+                    onSelect: () => void handleCancelBatch(order.dispatchBatchId, order.batchCode),
+                  })
+                  return items
+                },
+              }}
               />
             )}
           </section>

@@ -403,7 +403,7 @@ export function PactaSettingsPage({
             {syncStatus.revisionAlertCount > 0 ? (
               <InlineStatus
                 status="error"
-                message={`当前有 ${syncStatus.revisionAlertCount} 笔上游制单台修订提醒，请前往待归属单据复核。`}
+                message={`当前有 ${syncStatus.revisionAlertCount} 笔上游制单台修订提醒，请前往订单管理复核。`}
               />
             ) : null}
 
