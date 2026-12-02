@@ -188,7 +188,7 @@ function stageFrontendArtifacts({ repoRoot, appsByKey, frontendApps, destDir }) 
   }
 }
 
-function stageRuntimeRelease({
+export function stageRuntimeRelease({
   repoRoot,
   appsByKey,
   workspaceRelPaths,
@@ -236,6 +236,18 @@ function stageRuntimeRelease({
     }
     if (existsSync(distServer)) {
       cpSync(distServer, path.join(destDir, ws, 'dist-server'), { recursive: true })
+    }
+    const srcAssetsDir = path.join(repoRoot, ws, 'server/assets')
+    if (backendApps.includes(app.key) && existsSync(srcAssetsDir)) {
+      const destAssetsDir = path.join(destDir, ws, 'dist-server/server/assets')
+      for (const entry of readdirSync(srcAssetsDir, { recursive: true, withFileTypes: true })) {
+        if (!entry.isFile()) continue
+        const relPath = path.relative(srcAssetsDir, path.join(entry.parentPath, entry.name))
+        const stagedAsset = path.join(destAssetsDir, relPath)
+        if (!existsSync(stagedAsset)) {
+          throw new Error(`Missing built backend server/assets for ${app.key}: ${stagedAsset}`)
+        }
+      }
     }
     for (const extra of ['drizzle', 'scripts']) {
       const extraSrc = path.join(repoRoot, ws, extra)

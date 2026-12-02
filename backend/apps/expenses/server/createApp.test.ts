@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto'
+import { existsSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import request from 'supertest'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createApp, validateFeishuMappingTarget } from './createApp.js'
+import { createApp, resolveDefaultPdfFontPath, validateFeishuMappingTarget } from './createApp.js'
 import { HttpError } from './httpError.js'
 import { createRepository, type Repository } from './repository.js'
 import { createExpensesApiTestFixture } from '../tests/fixtures/createAppTestFixture.js'
@@ -294,5 +295,11 @@ describe('Expenses API', { timeout: 30_000 }, () => {
     await expect(validateFeishuMappingTarget('disabled-user', { platformAuthBaseUrl: 'http://passauth.test', fetchImpl })).rejects.toThrow('有效的 Trada 用户')
     await expect(validateFeishuMappingTarget('missing-user', { platformAuthBaseUrl: 'http://passauth.test', fetchImpl })).rejects.toThrow('有效的 Trada 用户')
     expect(fetchImpl).toHaveBeenCalledWith(new URL('http://passauth.test/api/passauth/accounts'), expect.objectContaining({ headers: expect.objectContaining({ cookie: 'passauth_session=test' }) }))
+  })
+
+  it('resolves an existing default PDF annotation font path', () => {
+    const fontPath = resolveDefaultPdfFontPath()
+    expect(fontPath.endsWith('server/assets/NotoSansCJKsc-Regular.otf')).toBe(true)
+    expect(existsSync(fontPath)).toBe(true)
   })
 })
